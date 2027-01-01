@@ -133,7 +133,7 @@ pub struct SiftSliceSwapC {
 }
 /// C-ABI mirror of `SiftKeySubState` (1000 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct SiftKeySubStateC {
     pub all: SiftScopeCubeAccC,
     pub months: SiftScopeMonthTableC,
@@ -149,10 +149,10 @@ pub struct SiftKeySubStateC {
 sift_pg_base::from_zeros!(SiftKeySubStateC);
 /// C-ABI mirror of `SiftMemberships` (120 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftMembershipsC {
     pub cx: *mut HostMemCtx,
-    pub file: *mut sift_abi::HostBufFile,
+    pub file: Option<sift_pg_base::pg::SpillFile>,
     pub items: *mut SiftMembershipC,
     pub runs: *mut SiftMemberRunC,
     pub mtab: *mut c_void,
@@ -174,7 +174,7 @@ pub struct SiftMembershipsC {
 }
 /// C-ABI mirror of `KeyExclAcc` (840 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct KeyExclAccC {
     pub all: SiftScopeCubeAccC,
     pub months: SiftScopeMonthTableC,
@@ -182,7 +182,6 @@ pub struct KeyExclAccC {
 }
 /// C-ABI mirror of `KeyAcc` (2448 bytes).
 #[repr(C)]
-#[derive(Copy, Clone)]
 pub struct KeyAccC {
     pub ord: u32,
     pub idx: u32,

@@ -1,6 +1,6 @@
 use core::ffi::c_void;
 use sift_abi::handles::{SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftSecInput, SiftSpool};
-use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::FileSet;
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_error_seg_corrupt(p0: *mut sift_abi::HostRel, p1: *const core::ffi::c_char, u1: u64);
@@ -39,12 +39,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_mem_used_fuse_par_merge_worker(p0: *mut sift_abi::HostMemTracker, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_mem_end(p0: *mut sift_abi::HostMemTracker);
     pub(super) fn sift_f2s_pg_init_string_info(p0: *mut sift_abi::ffi::CStringInfoData);
-    pub(super) fn sift_f2s_pg_spool_new_file(p0: *mut sift_abi::HostMemCtx, p1: *mut sift_abi::HostMemTracker, out_p3: *mut *mut HostBufFile);
-    pub(super) fn sift_f2s_pg_fs_create(p0: *mut HostMemCtx, p1: *mut PgSharedFileSet, p2: *const core::ffi::c_char, u1: u64, out_p3: *mut *mut HostBufFile);
-    pub(super) fn sift_f2s_pg_fs_open(p0: *mut sift_abi::HostMemCtx, p1: *mut PgSharedFileSet, p2: *const core::ffi::c_char, u1: u64, out_p3: *mut *mut HostBufFile);
-    pub(super) fn sift_f2s_pg_buffile_write(p0: *mut HostBufFile, p1: *const c_void, u1: u64);
-    pub(super) fn sift_f2s_pg_buf_file_read_exact(p0: *mut HostBufFile, p1: *mut c_void, u1: u64);
-    pub(super) fn sift_f2s_pg_buf_file_export_file_set(p0: *mut sift_abi::HostBufFile, u1: u64);
     pub(super) fn sift_f2s_pg_file_set_init(p0: *mut PgSharedFileSet, p2: *mut HostMemCtx, u1: u64);
     pub(super) fn sift_f2s_pg_file_set_create(p0: *mut PgSharedFileSet, p1: *const core::ffi::c_char, out_i0: *mut i64);
     pub(super) fn sift_f2s_pg_file_set_open(p0: *mut FileSet, p1: *const core::ffi::c_char, out_i0: *mut i64);

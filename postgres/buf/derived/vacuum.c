@@ -375,7 +375,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_keystore_word_codes(void *p0, void *p1, void *p2,
 											 (uint32 *) p3, (uint32 *) p4, (bool *) p5, (uint32) u2);)
 PG_LEAF(SiftStatus sift_f2s_pg_keystore_find(int64 i0, void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_keystore_find((Relation) p0, (AttrNumber) i0);)
 PG_LEAF(SiftStatus sift_f2s_pg_cdict_intern(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_cdict_intern((SiftCDict *) p0, (const char *) p1, (uint32) u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_pair_iter_close(void *p0, SiftErrBuf *error), sift_pair_iter_close((SiftPairIter *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_derived_identity(void *p0, void *p1, void *p2, void *p3, SiftErrBuf *error), SiftDerivedBase base = {.rel = (Relation) p0, .store = (SiftF2Store *) p1};
 	*(SiftDerivedLinkHeader *) p3 = sift_derived_identity(&base, (Relation) p2);)
 PG_LEAF(SiftStatus sift_f2s_pg_col_meta_read_transform_find_lineage_ref(void *p0, void *p1, uint64 *out_u1,

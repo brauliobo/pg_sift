@@ -97,7 +97,7 @@ pub(super) fn preagg_spec(
             if paths.group < 0
                 && func != SPM_COUNT_DISTINCT
                 && (func == SPM_COUNT_STAR || mkind != 0)
-                && preagg_cond_parse_raw_rs(d.filter_expr[m], heap, base_leaf, schema, &mut cp)?
+                && preagg_cond_parse_raw_rs(d.filter_expr[m], &*heap, base_leaf, schema, &mut cp)?
             {
                 let cur_n = s_ref.ncond_streams;
                 let found = sift_preagg_cond_find_stream(
@@ -192,7 +192,7 @@ pub(super) fn preagg_spec(
         }
         let fin_why = sift_rs_preagg_spec_finalize_body(
             s,
-            index,
+            &*index,
             base,
             schema,
             (&raw const d.paths).cast(),
@@ -254,7 +254,7 @@ pub(crate) fn preagg_index_uses_part_partials_rs(
 ) -> Result<bool, SiftError> {
     unsafe {
         let index = index.as_ptr();
-        if preagg_index_granularity_rs(index.cast()) != PDL_PREAGG_PART {
+        if preagg_index_granularity_rs(&*index.cast::<sift_abi::HostRel>()) != PDL_PREAGG_PART {
             return Ok(false);
         }
         if base.is_some_and(|base| !base.rel.is_null() && rel_kind(base.rel.cast()) == PDL_RELKIND_RELATION) {
@@ -370,7 +370,12 @@ pub unsafe extern "C" fn sift_preagg_index_prepare(
                 sift_list_lookup_ddl(&(*s).lookup);
             }
             let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
-            sift_rs_preagg_spec_prepare_finish(s, base, preagg_index_granularity_rs(index.cast()), pr.cast());
+            sift_rs_preagg_spec_prepare_finish(
+                s,
+                base,
+                preagg_index_granularity_rs(&*index.cast::<sift_abi::HostRel>()),
+                pr.cast(),
+            );
             Ok(s.cast())
         })
     }

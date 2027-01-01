@@ -67,10 +67,10 @@ impl<'a> Participant<'a> {
     }
 
     /// Runs `unit` in a context of its own, then shares the records it emitted.
-    fn run_unit(&self, cx: *mut HostMemCtx, unit: impl FnOnce() -> Result<(), SiftError>) -> Result<(), SiftError> {
+    fn run_unit(&self, cx: &HostMemCtx, unit: impl FnOnce() -> Result<(), SiftError>) -> Result<(), SiftError> {
         // SAFETY: `cx` is live, and the units keep only plain values across PostgreSQL calls.
         unsafe {
-            let entered = PgMcxtGuard::switch(cx);
+            let entered = PgMcxtGuard::switch(cx.as_ptr());
             let ran = pg_try_call(unit);
             drop(entered);
             ran??;
@@ -80,7 +80,7 @@ impl<'a> Participant<'a> {
                 self.update(|b| (b.ledger.n, b.ledger.records) = (0, CountedArray::default()));
                 records.free();
             }
-            mcxt_reset(cx)?;
+            mcxt_reset(cx.as_ptr())?;
             pg_try_call(|| sift_host_derived_trim_part_scratch())
         }
     }
@@ -103,7 +103,7 @@ impl<'a> Participant<'a> {
         let cx = mcxt_create(sift_pdl_current_context(), name, false)?;
         while let Some(at) = self.shared.claim(limit) {
             let start = self.read(SourceStart::of);
-            self.run_unit(cx, || unit(at as usize))?;
+            self.run_unit(unsafe { sift_pg_base::pg::context(cx) }, || unit(at as usize))?;
             #[cfg(feature = "testing")]
             if self.worker && config.ndirty > 0 {
                 sift_pdl_pg_test_phase_wait(117)?; // SIFT_TEST_PHASE_DERIVED_RANGE_DONE
@@ -122,7 +122,8 @@ impl<'a> Participant<'a> {
 
     fn run_parts(&self) -> Result<(), SiftError> {
         let env = self.env;
-        let Some(build_part) = derived_ops_rs(env.index)?.build_part else {
+        let Some(build_part) = derived_ops_rs(unsafe { env.index.cast::<sift_abi::HostRel>().as_ref() })?.build_part
+        else {
             return Err(SiftError::invariant("a derived index method cannot build one part"));
         };
         let parts = self.shared.parts();
@@ -142,8 +143,10 @@ impl<'a> Participant<'a> {
             let has_view = shared.config().view_bytes > 0;
             (
                 spec.granularity == SIFT_PREAGG_GRANULE as i32 || !spec.lookup.decl.is_null(),
-                pg_try_call(|| has_view.then(|| sift_host_derived_preagg_verdict(env.index)))?
-                    .unwrap_or(ptr::null_mut()),
+                pg_try_call(|| {
+                    has_view.then(|| sift_host_derived_preagg_verdict(env.index.cast::<sift_abi::HostRel>().as_ref()))
+                })?
+                .unwrap_or(ptr::null_mut()),
             )
         };
         let previous = self.read(|b| b.previous.map(ptr::from_ref));
@@ -211,7 +214,7 @@ impl<'a> Participant<'a> {
         let stage = self.shared.stage(at);
         self.update(|b| b.budget = self.shared.config().budget);
         // SAFETY: `new` requires live arguments.
-        self.run_unit(cx, || unsafe {
+        self.run_unit(unsafe { sift_pg_base::pg::context(cx) }, || unsafe {
             let part = &self.shared.parts()[0];
             let job = CubeJob::new(env.heap, &*env.index, &*env.base, &*env.spec, part);
             build_cubes(&job.only(stage.first..stage.end).staged(&stage), &mut *env.build)
@@ -307,7 +310,7 @@ unsafe fn append_records(
     records: &[SiftDerivedRecord],
     priors: &[SiftDerivedRecord],
 ) -> Result<(), SiftError> {
-    let part_id = derived_part_id_rs(env.index);
+    let part_id = derived_part_id_rs(unsafe { &*env.index });
     let carried = |generation| priors.iter().any(|p| p.link.derived_gen == generation);
     // SAFETY: as for `Finished::collect`.
     let build = unsafe { &mut *env.build };

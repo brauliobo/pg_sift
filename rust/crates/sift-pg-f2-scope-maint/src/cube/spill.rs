@@ -2,31 +2,28 @@ use super::evict::spill_codec;
 use super::{palloc_in, pfree};
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::cube::abi::SectionRead;
-use crate::cube::abi::pg::{close_temp_file, cube_reads};
+use crate::cube::abi::pg::cube_reads;
 use crate::cube::abi::sift_f2a_phase_visit_spill;
 use crate::cube::out::ScopeOut;
 use crate::f2::consts::SIFT_SCOPE_SPILL_SLOTS;
 use crate::f2::scope::common::SIFT_LZ4F_MAGIC;
-use crate::host::{sift_colz_available, sift_colz_compress, sift_colz_decompress};
 use crate::scope::store::pg::sift_pg_damage_other_data;
+use core::borrow::Borrow;
 use core::ffi::CStr;
 use core::ptr;
-use sift_abi::bytes::{u32_at, u64_at};
+use sift_abi::bytes::{Record, u32_at, u64_at};
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostBufFile, HostMemCtx, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::c::{buffile_read_exact, buffile_seek, buffile_write, sift_host_buffile_create_temp};
 use sift_pg_base::colz;
 use sift_pg_base::cstr::cstring_lossy;
-use sift_pg_base::guard::{copy_opt, opt_slice};
-use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::check_interrupts;
-use sift_pg_base::zero::FromZeros;
+use sift_pg_base::pg::{SharedSpill, SpillFile, SpillPos};
 
 pub(crate) const DIRECTORY_PAGE: usize = 64;
 const SPILL_CACHE_SLOTS: usize = SIFT_SCOPE_SPILL_SLOTS as usize;
-const SEGMENT_BYTES: u64 = 1 << 30;
 const FOOTER_BYTES: usize = 24;
 const SMALL_BUDGET: usize = 2048 * 1024;
 
@@ -34,10 +31,11 @@ const SMALL_BUDGET: usize = 2048 * 1024;
 ///
 /// A block size of 0 stores them as they are, for one append pass and then ordered reads.
 /// The first bytes of the file may live in memory instead, in `prefix`.
+/// `F` is the file: its own, one that other processes read later, or a borrowed one.
 #[repr(C)]
 #[derive(Debug)]
-pub struct Spill {
-    file: *mut HostBufFile,
+pub struct Spill<F = SpillFile> {
+    file: Option<F>,
     mcxt: *mut HostMemCtx,
     name: Option<&'static CStr>,
     block: u32,
@@ -52,8 +50,8 @@ pub struct Spill {
     count: u32,
     ends: [u64; DIRECTORY_PAGE + 1],
     packed: [bool; DIRECTORY_PAGE],
-    ends_file: *mut HostBufFile,
-    packed_file: *mut HostBufFile,
+    ends_file: Option<SpillFile>,
+    packed_file: Option<SpillFile>,
     directory_moved: bool,
     refills: u64,
     pending: *mut u8,
@@ -65,40 +63,28 @@ pub struct Spill {
     uses: u64,
     decompressed: u64,
 }
-sift_pg_base::from_zeros!(Spill);
-
-/// # Safety
-/// `file` is open.
-unsafe fn seek(file: *mut HostBufFile, off: u64) -> Result<(), SiftError> {
-    unsafe { buffile_seek(file, (off / SEGMENT_BYTES) as i32, (off % SEGMENT_BYTES) as i64, 0) }
-}
-struct EncodedBlock {
-    start: u64,
-    span: usize,
-    raw: usize,
-    packed: bool,
-}
+// `None` is all zeros for both files.
+sift_pg_base::from_zeros!(Spill, Spill<SharedSpill<'static>>);
 
 fn damaged(msg: &str) -> Result<(), SiftError> {
     let (msg, hint) = (cstring_lossy(msg), c"Retry the scope build and check temporary storage.");
     unsafe { sift_pg_damage_other_data(msg.as_ptr(), hint.as_ptr()) }
 }
-fn compression_level(codec: i32, bytes: usize) -> i32 {
+fn compression_level(codec: u8, bytes: usize) -> i32 {
     let small_budget = || crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) <= SMALL_BUDGET;
-    if codec == i32::from(SIFT_CC_ALG_ZSTD) && bytes > BLCKSZ as usize && small_budget() { 12 } else { 1 }
+    if codec == SIFT_CC_ALG_ZSTD && bytes > BLCKSZ as usize && small_budget() { 12 } else { 1 }
 }
 fn directory_bytes(nblocks: u32) -> u64 {
     if nblocks == 0 { 0 } else { (u64::from(nblocks) + 1) * size_of::<u64>() as u64 + u64::from(nblocks) }
 }
 
-impl SectionRead for Spill {
+impl<F: Borrow<SpillFile>> SectionRead for Spill<F> {
     fn read_at(&mut self, mut off: u64, mut dst: &mut [u8]) -> Result<(), SiftError> {
         if self.block == 0 {
-            let file = self.open_file()?;
             if off != self.disk_len {
                 self.seek(off)?;
             }
-            unsafe { buffile_read_exact(file, dst.as_mut_ptr(), dst.len()) }?;
+            self.open_file()?.read(dst)?;
             self.disk_len = off + dst.len() as u64;
             return Ok(());
         }
@@ -117,7 +103,7 @@ impl SectionRead for Spill {
         Ok(())
     }
 }
-impl ScopeOut for Spill {
+impl<F: Borrow<SpillFile>> ScopeOut for Spill<F> {
     fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
         Self::append(self, bytes)
     }
@@ -126,27 +112,64 @@ impl ScopeOut for Spill {
     }
 }
 impl Spill {
+    pub(crate) fn create_file(&mut self) -> Result<(), SiftError> {
+        self.file = Some(SpillFile::for_query()?);
+        Ok(())
+    }
+}
+impl<F: Borrow<SpillFile>> Spill<F> {
     /// # Safety
-    /// `mcxt` outlives the spill, and so does `file` unless it is null.
+    /// `mcxt` outlives the spill.
     pub(crate) unsafe fn new(
-        file: *mut HostBufFile,
+        file: Option<F>,
         mcxt: *mut HostMemCtx,
         name: &'static CStr,
         block: u32,
         slots: u32,
     ) -> Self {
         let slots = slots.min(SPILL_CACHE_SLOTS as u32);
-        Self { file, mcxt, name: Some(name), block, slots, ..Self::new_zeroed() }
+        Self { file, mcxt, name: Some(name), block, slots, ..Self::empty() }
     }
-    /// A spill in a file that the caller made, with the block size of the build.
+    const fn empty() -> Self {
+        Self {
+            file: None,
+            mcxt: ptr::null_mut(),
+            name: None,
+            block: 0,
+            slots: 0,
+            raw_len: 0,
+            disk_len: 0,
+            prefix: ptr::null_mut(),
+            prefix_cap: 0,
+            owns_prefix: false,
+            nblocks: 0,
+            first: 0,
+            count: 0,
+            ends: [0; DIRECTORY_PAGE + 1],
+            packed: [false; DIRECTORY_PAGE],
+            ends_file: None,
+            packed_file: None,
+            directory_moved: false,
+            refills: 0,
+            pending: ptr::null_mut(),
+            pending_len: 0,
+            file_moved: false,
+            cached: [ptr::null_mut(); SPILL_CACHE_SLOTS],
+            cached_block: [0; SPILL_CACHE_SLOTS],
+            cached_use: [0; SPILL_CACHE_SLOTS],
+            uses: 0,
+            decompressed: 0,
+        }
+    }
+    /// A spill in `file`, with the block size of the build.
     ///
     /// # Safety
-    /// `file` and `mcxt` outlive the spill.
-    pub(crate) unsafe fn for_file(file: *mut HostBufFile, mcxt: *mut HostMemCtx) -> Self {
+    /// `mcxt` outlives the spill.
+    pub(crate) unsafe fn for_file(file: F, mcxt: &HostMemCtx) -> Self {
         let mut block = 0;
         unsafe {
             cube_reads::sift_pg_cube_read_spill_block(&raw mut block);
-            Self::new(file, mcxt, c"scope summary", block, 2)
+            Self::new(Some(file), mcxt.as_ptr(), c"scope summary", block, 2)
         }
     }
     pub(crate) fn name(&self) -> &'static str {
@@ -154,10 +177,10 @@ impl Spill {
     }
     #[cfg(feature = "testing")]
     pub(crate) fn file_bytes(&self) -> usize {
-        if self.is_open() { unsafe { sift_pg_sys::pg::GetMemoryChunkSpace(self.file.cast()) } } else { 0 }
+        if self.is_open() { size_of::<sift_pg_sys::pg::BufFile>() } else { 0 }
     }
     pub(crate) fn is_open(&self) -> bool {
-        !self.file.is_null()
+        self.file.is_some()
     }
     pub(crate) fn block(&self) -> u32 {
         self.block
@@ -175,7 +198,7 @@ impl Spill {
         !self.prefix.is_null()
     }
     pub(crate) fn has_directory_file(&self) -> bool {
-        !self.ends_file.is_null()
+        self.ends_file.is_some()
     }
     pub(crate) fn blocks(&self) -> u32 {
         self.nblocks + u32::from(self.pending_len != 0)
@@ -193,25 +216,15 @@ impl Spill {
             self.block = block;
         }
     }
-    pub(crate) fn create_file(&mut self) -> Result<(), SiftError> {
-        self.file = self.temp_file()?;
-        Ok(())
-    }
     fn buffer(&self, bytes: usize) -> Result<*mut u8, SiftError> {
-        let p = unsafe { palloc_in(self.mcxt, bytes, false) };
+        let p = unsafe { palloc_in(sift_pg_base::pg::context(self.mcxt), bytes, true) };
         if p.is_null() { Err(crate::err_of(SiftStatus::ErrOom, "out of memory")) } else { Ok(p) }
     }
-    fn temp_file(&self) -> Result<*mut HostBufFile, SiftError> {
-        let _mcxt = unsafe { PgMcxtGuard::switch(self.mcxt) };
-        let mut file = ptr::null_mut();
-        crate::call_host_ptr(|err| unsafe { sift_host_buffile_create_temp(false, &mut file, err) })?;
-        Ok(file)
-    }
-    fn open_file(&self) -> Result<*mut HostBufFile, SiftError> {
-        if self.is_open() { Ok(self.file) } else { Err(SiftError::invariant(format!("{}: no file", self.name()))) }
+    fn open_file(&self) -> Result<&SpillFile, SiftError> {
+        self.file.as_ref().map(Borrow::borrow).ok_or_else(|| SiftError::invariant(format!("{}: no file", self.name())))
     }
     fn seek(&self, off: u64) -> Result<(), SiftError> {
-        unsafe { seek(self.open_file()?, off - off.min(self.prefix_cap)) }
+        self.open_file()?.seek(SpillPos::after(off - off.min(self.prefix_cap)))
     }
 
     /// Keeps `len` bytes at `prefix` as the first bytes of the empty spill, and compresses them there.
@@ -231,9 +244,9 @@ impl Spill {
     /// Reads the whole sealed spill into memory.
     pub(crate) fn load(&mut self) -> Result<(), SiftError> {
         let prefix = self.buffer(self.disk_len as usize)?;
-        let read = self
-            .seek(0)
-            .and_then(|()| unsafe { buffile_read_exact(self.open_file()?, prefix, self.disk_len as usize) });
+        // SAFETY: the new buffer holds that many bytes, all zero.
+        let bytes = unsafe { opt_slice_mut(prefix, self.disk_len as usize) };
+        let read = self.seek(0).and_then(|()| self.open_file()?.read(bytes));
         if read.is_err() {
             unsafe { pfree(prefix) };
             return read;
@@ -244,7 +257,7 @@ impl Spill {
 
     pub(crate) fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
         if self.block == 0 {
-            unsafe { buffile_write(self.open_file()?, bytes.as_ptr(), bytes.len()) }?;
+            self.open_file()?.write(bytes)?;
             self.disk_len += bytes.len() as u64;
             return Ok(());
         }
@@ -279,17 +292,10 @@ impl Spill {
         }
         let codec = spill_codec();
         let raw = unsafe { opt_slice(self.pending, len) };
-        if !sift_colz_available(codec) {
-            self.store_block(raw, false)?;
-        } else {
-            let cap = colz::bound(codec as u8, len);
-            let out = self.buffer(cap)?;
-            let level = compression_level(codec, len);
-            let bytes = unsafe { sift_colz_compress(codec, level, self.pending, len, out, cap) };
-            let packed = bytes > 0 && bytes < len;
-            let stored = self.store_block(if packed { unsafe { opt_slice(out, bytes) } } else { raw }, packed);
-            unsafe { pfree(out) };
-            stored?;
+        let mut out = vec![0; colz::bound(codec, len)];
+        match colz::shrink(codec, compression_level(codec, len), raw, &mut out) {
+            Some(bytes) => self.store_block(&out[..bytes], true)?,
+            None => self.store_block(raw, false)?,
         }
         self.pending_len = 0;
         Ok(())
@@ -300,13 +306,13 @@ impl Spill {
     }
     fn write_encoded(&mut self, mut src: &[u8]) -> Result<(), SiftError> {
         sift_f2a_phase_visit_spill(5);
-        let file = self.open_file()?;
         if self.file_moved {
             self.seek(self.disk_len)?;
             self.file_moved = false;
         }
         if self.owns_prefix && self.disk_len + src.len() as u64 > self.prefix_cap {
-            unsafe { buffile_write(file, self.prefix, self.disk_len as usize) }?;
+            // SAFETY: the first `disk_len` bytes of the prefix are written.
+            self.open_file()?.write(unsafe { opt_slice(self.prefix, self.disk_len as usize) })?;
             self.free_prefix();
         }
         if self.disk_len < self.prefix_cap {
@@ -314,7 +320,7 @@ impl Spill {
             unsafe { copy_opt(now.as_ptr(), self.prefix.add(self.disk_len as usize), now.len()) };
             src = rest;
         }
-        if src.is_empty() { Ok(()) } else { unsafe { buffile_write(file, src.as_ptr(), src.len()) } }
+        if src.is_empty() { Ok(()) } else { self.open_file()?.write(src) }
     }
     fn index_block(&mut self, bytes: u32, packed: bool) -> Result<(), SiftError> {
         sift_f2a_phase_visit_spill(1);
@@ -331,24 +337,20 @@ impl Spill {
             self.count += 1;
         } else {
             if n == DIRECTORY_PAGE {
-                self.ends_file = self.temp_file()?;
-                self.packed_file = self.temp_file()?;
-                unsafe {
-                    buffile_write(self.ends_file, self.ends.as_ptr().cast(), size_of_val(&self.ends))?;
-                    buffile_write(self.packed_file, self.packed.as_ptr().cast(), DIRECTORY_PAGE)?;
+                let (ends, flags) = (SpillFile::for_query()?, SpillFile::for_query()?);
+                ends.write_all(&self.ends)?;
+                flags.write_all(&self.packed.map(u8::from))?;
+                (self.ends_file, self.packed_file) = (Some(ends), Some(flags));
+            }
+            if let (Some(ends), Some(flags)) = (&self.ends_file, &self.packed_file) {
+                if self.directory_moved {
+                    ends.seek(SpillPos::after((n as u64 + 1) * size_of::<u64>() as u64))?;
+                    flags.seek(SpillPos::after(n as u64))?;
                 }
+                ends.write_all(&[end])?;
+                flags.write(&[u8::from(packed)])?;
             }
-            if self.directory_moved {
-                unsafe {
-                    seek(self.ends_file, (n as u64 + 1) * size_of::<u64>() as u64)?;
-                    seek(self.packed_file, n as u64)?;
-                }
-                self.directory_moved = false;
-            }
-            unsafe {
-                buffile_write(self.ends_file, (&raw const end).cast(), size_of::<u64>())?;
-                buffile_write(self.packed_file, (&raw const packed).cast(), 1)?;
-            }
+            self.directory_moved = false;
         }
         self.disk_len = end;
         self.nblocks += 1;
@@ -377,22 +379,28 @@ impl Spill {
         let count = (DIRECTORY_PAGE as u32).min(self.nblocks - first);
         let keep = usize::from(self.count > 0 && first == self.first + self.count);
         let local = self.has_directory_file();
-        let (ends_file, packed_file) =
-            if local { (self.ends_file, self.packed_file) } else { (self.open_file()?, self.open_file()?) };
         let ends_at = if local { 0 } else { self.disk_len };
         let packed_at = if local { 0 } else { ends_at + (u64::from(self.nblocks) + 1) * size_of::<u64>() as u64 };
         if keep == 1 {
             self.ends[0] = self.ends[self.count as usize];
         }
         self.count = 0;
-        let ends = &mut self.ends[keep..=count as usize];
         let mut packed = [0u8; DIRECTORY_PAGE];
-        unsafe {
-            seek(ends_file, ends_at + (u64::from(first) + keep as u64) * size_of::<u64>() as u64)?;
-            buffile_read_exact(ends_file, ends.as_mut_ptr().cast(), size_of_val(ends))?;
-            seek(packed_file, packed_at + u64::from(first))?;
-            buffile_read_exact(packed_file, packed.as_mut_ptr(), count as usize)?;
-        }
+        let (ends_file, packed_file) = match (&self.ends_file, &self.packed_file) {
+            (Some(ends), Some(flags)) => (ends, flags),
+            _ => {
+                let file = self
+                    .file
+                    .as_ref()
+                    .map(Borrow::borrow)
+                    .ok_or_else(|| SiftError::invariant("a spill directory without a file"))?;
+                (file, file)
+            }
+        };
+        ends_file.seek(SpillPos::after(ends_at + (u64::from(first) + keep as u64) * size_of::<u64>() as u64))?;
+        ends_file.read_all(&mut self.ends[keep..=count as usize])?;
+        packed_file.seek(SpillPos::after(packed_at + u64::from(first)))?;
+        packed_file.read(&mut packed[..count as usize])?;
         self.packed = packed.map(|flag| flag != 0);
         self.directory_moved = local;
         self.first = first;
@@ -416,7 +424,8 @@ impl Spill {
         }
         self.seek(off.max(self.prefix_cap))?;
         self.file_moved = true;
-        unsafe { buffile_read_exact(self.open_file()?, dst, len) }
+        // SAFETY: the caller passes `len` initialized bytes, of which these are the rest.
+        self.open_file()?.read(unsafe { opt_slice_mut(dst, len) })
     }
     fn block_len(&self, block: u32) -> usize {
         let start = u64::from(block) * u64::from(self.block);
@@ -427,19 +436,10 @@ impl Spill {
         if !encoded.packed {
             return unsafe { self.read_encoded(&encoded, dst) };
         }
-        let src = self.buffer(encoded.span)?;
-        let whole = unsafe {
-            let read = self.read_encoded(&encoded, src);
-            let ok = read.is_ok() && sift_colz_decompress(spill_codec(), src, encoded.span, dst, encoded.raw);
-            pfree(src);
-            read?;
-            ok
-        };
-        if whole {
-            Ok(())
-        } else {
-            Err(SiftError::invariant(format!("{}: damaged compressed spill block", self.name())))
-        }
+        let mut encoded = vec![0; span];
+        unsafe { self.read_encoded(start, encoded.as_mut_ptr(), span)? };
+        colz::decompress(spill_codec(), &encoded, unsafe { opt_slice_mut(dst, raw) })
+            .map_err(|_| SiftError::invariant(format!("{}: damaged compressed spill block", self.name())))
     }
     fn cached_block(&mut self, block: u32) -> Result<*const u8, SiftError> {
         self.uses += 1;
@@ -484,16 +484,19 @@ impl Spill {
         unsafe { copy_opt(self.pending, bytes.as_mut_ptr(), tail) };
         each(&bytes[..tail])
     }
-    pub(crate) fn append_block(&mut self, from: &mut Self, block: u32, buf: &mut Vec<u8>) -> Result<(), SiftError> {
-        let encoded = from.locate(block)?;
-        buf.resize(encoded.raw, 0);
-        if encoded.raw != self.block as usize || self.pending_len != 0 {
-            unsafe { from.read_block(encoded, buf.as_mut_ptr()) }?;
-            return self.append(buf);
-        }
-        unsafe { from.read_encoded(&encoded, buf.as_mut_ptr()) }?;
-        self.store_block(&buf[..encoded.span], encoded.packed)?;
-        self.raw_len += encoded.raw as u64;
+    /// Copies a whole block of `from`, which has the same block size, without decompressing it.
+    pub(crate) fn append_block<G: Borrow<SpillFile>>(
+        &mut self,
+        from: &mut Spill<G>,
+        block: u32,
+        buf: &mut Vec<u8>,
+    ) -> Result<(), SiftError> {
+        let raw = from.block;
+        let (start, span, packed) = from.locate(block, raw as usize)?;
+        buf.resize(raw as usize, 0);
+        unsafe { from.read_encoded(start, buf.as_mut_ptr(), span) }?;
+        self.store_block(&buf[..span], packed)?;
+        self.raw_len += u64::from(raw);
         Ok(())
     }
     pub(crate) fn seal(&mut self) -> Result<(), SiftError> {
@@ -503,19 +506,18 @@ impl Spill {
     }
 
     /// Ends a file that another process reads: appends the block directory and a footer, and returns the bytes on disk.
-    pub(crate) fn finish(&mut self) -> Result<u64, SiftError> {
+    /// Gives back the file, too.
+    pub(crate) fn finish(&mut self) -> Result<(u64, Option<F>), SiftError> {
         self.seal()?;
-        let file = self.open_file()?;
         if self.file_moved {
             self.seek(self.disk_len)?;
         }
         if self.nblocks > 0 {
-            let ends = (u64::from(self.nblocks) + 1) * size_of::<u64>() as u64;
-            let (ends_buf, packed_buf) = (self.ends.as_mut_ptr().cast(), self.packed.as_mut_ptr().cast());
-            unsafe {
-                append_column(file, self.ends_file, ends_buf, size_of_val(&self.ends), ends)?;
-                append_column(file, self.packed_file, packed_buf, DIRECTORY_PAGE, u64::from(self.nblocks))?;
-            }
+            let file =
+                self.file.as_ref().map(Borrow::borrow).ok_or_else(|| SiftError::invariant("a spill without a file"))?;
+            append_column(file, self.ends_file.as_ref(), &mut self.ends, self.nblocks as usize + 1)?;
+            let mut packed = self.packed.map(u8::from);
+            append_column(file, self.packed_file.as_ref(), &mut packed, self.nblocks as usize)?;
         }
         let directory_at = self.disk_len - self.disk_len.min(self.prefix_cap);
         let mut footer = [0u8; FOOTER_BYTES];
@@ -523,10 +525,11 @@ impl Spill {
         footer[4..8].copy_from_slice(&self.nblocks.to_le_bytes());
         footer[8..16].copy_from_slice(&self.raw_len.to_le_bytes());
         footer[16..].copy_from_slice(&directory_at.to_le_bytes());
-        unsafe { buffile_write(file, footer.as_ptr(), FOOTER_BYTES) }?;
+        self.open_file()?.write(&footer)?;
         let total = directory_at + directory_bytes(self.nblocks) + FOOTER_BYTES as u64;
-        self.free();
-        Ok(total)
+        let file = self.take_file();
+        self.close();
+        Ok((total, file))
     }
     /// Reads the directory of a spill that [`Self::finish`] ended.
     pub(crate) fn open_finished(&mut self, disk_len: u64) -> Result<(), SiftError> {
@@ -535,10 +538,8 @@ impl Spill {
         };
         let file = self.open_file()?;
         let mut footer = [0u8; FOOTER_BYTES];
-        unsafe {
-            seek(file, directory_end)?;
-            buffile_read_exact(file, footer.as_mut_ptr(), FOOTER_BYTES)?;
-        }
+        file.seek(SpillPos::after(directory_end))?;
+        file.read(&mut footer)?;
         let (nblocks, raw_len, directory_at) = (u32_at(&footer, 4), u64_at(&footer, 8), u64_at(&footer, 16));
         if u32_at(&footer, 0) != SIFT_LZ4F_MAGIC
             || directory_end.checked_sub(directory_at) != Some(directory_bytes(nblocks))
@@ -557,48 +558,41 @@ impl Spill {
         }
         (self.prefix, self.prefix_cap, self.owns_prefix) = (ptr::null_mut(), 0, false);
     }
-    /// Releases everything but the file, which stays with the caller that made it.
-    pub(crate) fn free(&mut self) {
+    /// Releases the memory and drops the files.
+    pub(crate) fn close(&mut self) {
         self.free_prefix();
         unsafe {
             pfree(self.pending);
-            close_temp_file(&mut self.ends_file);
-            close_temp_file(&mut self.packed_file);
             self.cached.iter().for_each(|&slot| pfree(slot));
         }
-        *self = Self::new_zeroed();
+        *self = Self::empty();
     }
-    pub(crate) fn close(&mut self) {
-        unsafe { close_temp_file(&mut self.file) };
-        self.free();
+    pub(crate) fn take_file(&mut self) -> Option<F> {
+        self.file.take()
     }
     pub(crate) fn close_files(&mut self) {
-        for file in [&mut self.file, &mut self.ends_file, &mut self.packed_file] {
-            unsafe { close_temp_file(file) };
-        }
+        (self.file, self.ends_file, self.packed_file) = (None, None, None);
     }
 }
 
-unsafe fn append_column(
-    to: *mut HostBufFile,
-    from: *mut HostBufFile,
-    buf: *mut u8,
-    cap: usize,
-    mut left: u64,
+/// Appends `left` records to `to`: those of `from`, read through `page`, or else those that `page` holds.
+fn append_column<R: Record>(
+    to: &SpillFile,
+    from: Option<&SpillFile>,
+    page: &mut [R],
+    mut left: usize,
 ) -> Result<(), SiftError> {
-    if !from.is_null() {
-        unsafe { seek(from, 0) }?;
+    if let Some(from) = from {
+        from.rewind()?;
     }
     while left > 0 {
-        let n = left.min(cap as u64) as usize;
+        let now = left.min(page.len());
         check_interrupts()?;
-        unsafe {
-            if !from.is_null() {
-                buffile_read_exact(from, buf, n)?;
-            }
-            buffile_write(to, buf, n)?;
+        if let Some(from) = from {
+            from.read_all(&mut page[..now])?;
         }
-        left -= n as u64;
+        to.write_all(&page[..now])?;
+        left -= now;
     }
     Ok(())
 }

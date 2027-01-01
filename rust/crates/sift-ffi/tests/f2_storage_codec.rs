@@ -17,9 +17,7 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_f2_wire::key_marks::{SIFT_KEY_COLS_MAX, SiftKeyCol, SiftKeyKind, SiftKeySpec};
-use sift_pg_f2_storage::storage::cube::core::{
-    SiftScopeListMeasuresC, SiftScopeMapMeasureC, SiftScopeMapMeasuresC, sift_dset_filter_pick,
-};
+use sift_pg_f2_storage::storage::cube::core::{SiftScopeMapMeasureC, SiftScopeMapMeasuresC, sift_dset_filter_pick};
 use sift_pg_f2_storage::storage::cube::fit::{SiftTimeStrideC, sift_tstride_build};
 use sift_pg_f2_storage::storage::meta::aux_budget::{
     sift_aux_begin, sift_aux_bloom_ok, sift_aux_charge, sift_aux_col_stats, sift_aux_kll_k, sift_aux_marks,
@@ -443,7 +441,7 @@ fn tier_obj_ttl_and_cube_helpers() {
             complete: 1,
             bin_cut: [1.0, 2.0],
         };
-        assert_eq!(sift_dset_filter_pick(&maps, ptr::null::<SiftScopeListMeasuresC>()), 7);
+        assert_eq!(sift_dset_filter_pick(Some(&maps), None), 7);
 
         let times = [10i64, 5, 20];
         let mut st = [SiftTimeStrideC::default(); 2];

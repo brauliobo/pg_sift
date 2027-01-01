@@ -5,7 +5,7 @@ pub use crate::f2::scope::store::common::CScopeChunkExtent;
 use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeHotSubKey};
 use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
-use crate::scope::store::{CRelFileLocator, CScopeEmSpan, CScopePlaneSpan, SIFT_SCOPE_SECTIONS_CAP};
+use crate::scope::store::{CRelFileLocator, CScopeEmSpan, SIFT_SCOPE_SECTIONS_CAP, ScopePlaneSpan};
 use core::ffi::c_void;
 pub use sift_f2_scope_store::store_chunk_tree_abi_types::{
     CScopeChunkTreeHdr, CScopePackedRange, CScopeStreamChunkPlan, CScopeSubChunk, CScopeSubIdxWin,
@@ -95,7 +95,7 @@ pub struct CScopeChunkReader {
     pub pad0: [u8; 6],
     pub hot_start: *mut u64,
     pub cold_start: *mut u64,
-    pub spans: [CScopePlaneSpan; SIFT_SCOPE_SECTIONS_CAP],
+    pub spans: [ScopePlaneSpan; SIFT_SCOPE_SECTIONS_CAP],
     pub nspans: u32,
     pub pad1: u32,
     pub cold_end: u64,
@@ -113,7 +113,7 @@ pub struct CScopeChunkReader {
     pub em_spans: *mut CScopeEmSpan,
     pub nem_spans: u32,
     pub em_cached: u32,
-    pub em_entries: *mut u8,
+    pub em_entries: *mut crate::scope::store::CSiftScopeEntityMonthEntry,
     pub route_start: u64,
     pub tail_start: u64,
     pub rawlen: u64,

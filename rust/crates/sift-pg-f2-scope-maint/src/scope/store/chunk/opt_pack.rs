@@ -1,10 +1,8 @@
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
-use crate::scope::store::chunk::part_pack::{
-    CScopeOptSubEntry, sift_f2b_hook_ctree_route_opt_info, sift_rs_f2b_opt_read_old_ents,
-};
+use crate::scope::store::chunk::part_pack::{CScopeOptSubEntry, load_old_opt_ents, sift_f2b_hook_ctree_route_opt_info};
 use crate::scope::store::chunk::part_plan::CSiftScopeSecEntry;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_ctree_has_cow;
+
 use crate::scope::store::pack_par::{OptPackBatch, compress_opt_block_zstd};
 use crate::scope::store::{SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_SECTIONS_CAP};
 use core::ffi::c_void;
@@ -19,22 +17,6 @@ pub(crate) fn push_opt_blocks(ents: &mut Vec<CScopeOptSubEntry>, start: u64, end
     for off in (start..end).step_by(blk_sz as usize) {
         let len = (end - off).min(blk_sz) as u32;
         ents.push(CScopeOptSubEntry { raw_off: off, blob_off: 0, raw_len: len, comp_len: 0, crc: 0, pad: 0 });
-    }
-}
-fn load_old_opt_ents(
-    old_ctree: *mut c_void,
-    old_blob_off: u64,
-    old_blob_len: u64,
-) -> Result<Vec<CScopeOptSubEntry>, SiftError> {
-    unsafe {
-        let mut old_cnt = 0u32;
-        let old_ptr = sift_rs_f2b_opt_read_old_ents(old_ctree, old_blob_off, old_blob_len, &mut old_cnt)?;
-        let mut vec = Vec::new();
-        if !old_ptr.is_null() && old_cnt > 0 {
-            vec.extend_from_slice(sift_pg_base::guard::opt_slice(old_ptr, old_cnt as usize));
-            crate::scope::store::host_pfree(old_ptr);
-        }
-        Ok(vec)
     }
 }
 pub(crate) fn try_mark_opt_reused(
@@ -126,15 +108,19 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
         let mut old_has_cow = false;
         let old_ents_vec = if !old_ctree.is_null() {
             sift_f2b_hook_ctree_route_opt_info(
-                old_ctree.cast(),
+                &*old_ctree.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>(),
                 &mut old_route_start,
                 &mut old_blob_off,
                 &mut old_blob_len,
                 &mut _oo,
                 &mut _ol,
             );
-            old_has_cow = sift_f2b_hook_ctree_has_cow(old_ctree.cast());
-            load_old_opt_ents(old_ctree, old_blob_off, old_blob_len)?
+            old_has_cow = !(*old_ctree.cast::<super::tree_types::CScopeChunkReader>()).cow.is_null();
+            load_old_opt_ents(
+                old_ctree.cast::<super::tree_types::CScopeChunkReader>().as_mut(),
+                old_blob_off,
+                old_blob_len,
+            )?
         } else {
             Vec::new()
         };
@@ -252,7 +238,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
     start: u64,
     raw_len: u64,
     out: &mut dyn ScopeOut,
-    old_ctree: *mut c_void,
+    old_ctree: *mut crate::scope::store::chunk::tree_types::CScopeChunkReader,
 ) -> Result<(u64, u64), SiftError> {
     unsafe {
         let (base_off, has_mark_reused) = (out.len(), out.takes_reused_marks());
@@ -264,14 +250,18 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
         let (mut _rs, mut _r0, mut _r1, mut old_blob_off, mut old_blob_len) = (0u64, 0u64, 0u64, 0u64, 0u64);
         let old_ents_vec = if !old_ctree.is_null() {
             sift_f2b_hook_ctree_route_opt_info(
-                old_ctree.cast(),
+                &*old_ctree.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>(),
                 &mut _rs,
                 &mut _r0,
                 &mut _r1,
                 &mut old_blob_off,
                 &mut old_blob_len,
             );
-            load_old_opt_ents(old_ctree, old_blob_off, old_blob_len)?
+            load_old_opt_ents(
+                old_ctree.cast::<super::tree_types::CScopeChunkReader>().as_mut(),
+                old_blob_off,
+                old_blob_len,
+            )?
         } else {
             Vec::new()
         };
@@ -305,7 +295,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
                     continue;
                 }
                 reused = crate::scope::store::pack_par_opt::copy_old_sub(
-                    old_ctree.cast(),
+                    &mut *old_ctree.cast(),
                     out,
                     ent,
                     oe,

@@ -2,7 +2,7 @@ use crate::cube::abi::{Section, record_bytes};
 use crate::cube::out::ScopeOut;
 use crate::f2::consts::{SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP};
 use crate::f2::scope::common::SEC_SCOPE_COW_MM;
-use crate::scope::store::CScopePlaneSpan;
+use crate::scope::store::ScopePlaneSpan;
 use crate::scope::store::chunk::em::sift_rs_f2b_em_pack;
 use crate::scope::store::chunk::opt_pack::{sift_rs_f2b_pack_opt_dir, sift_rs_f2b_pack_route_subs};
 use crate::scope::store::chunk::pack::{
@@ -18,7 +18,7 @@ fn pack_aux_subs(
     raw_obj: Section<'_>,
     start: u64,
     raw_len: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
     out: &mut dyn ScopeOut,
     has_mark: bool,
     old_ctree: *mut CScopeChunkReader,
@@ -52,7 +52,7 @@ pub(crate) fn pack_tail_and_patch(
     out: &mut dyn ScopeOut,
     old_ctree: *mut CScopeChunkReader,
     dir: &[CSiftScopeSecEntry],
-    spans_s: &[CScopePlaneSpan],
+    spans_s: &[ScopePlaneSpan],
     chunks: &[CScopeKeyRangeChunk],
     has_mark: bool,
     has_mark_reused: bool,
@@ -200,7 +200,7 @@ pub(crate) fn pack_tail_and_patch(
         };
         if em_raw_len > 0 && has_mark {
             em_off = out.len();
-            em_len = sift_rs_f2b_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, pair_data, old_ctree.cast(), out)?;
+            em_len = sift_rs_f2b_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, pair_data, old_ctree, out)?;
         } else if !pack_aux(out, em_start, em_raw_len, old_em_quad, &mut em_off, &mut em_len)? {
             return Ok(false);
         }

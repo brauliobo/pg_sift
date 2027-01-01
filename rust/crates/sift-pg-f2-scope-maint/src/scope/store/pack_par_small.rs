@@ -2,16 +2,16 @@ use super::impact_members::CScopeKeyRangeChunk;
 use super::pack_par::{
     PackQueue, SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, sift_f2b_hook_pack_budget, sift_f2b_hook_pack_threads,
 };
-use super::{CScopePlaneSpan, SEC_SCOPE_COW_CHUNK};
+use super::{SEC_SCOPE_COW_CHUNK, ScopePlaneSpan};
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 use crate::f2::consts::L1_NODE_SIZE;
-use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
 use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
 use crate::scope::store::chunk::planes_io::{align_chunk_out, copy_reused_chunk};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk};
 use core::mem::size_of;
 use core::ptr;
+use sift_f2_scope_store::chunk_planes::chunk_planes;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES};
 use sift_f2_wire::page::crc32c;
 use sift_pg_base::colz;
@@ -33,7 +33,7 @@ struct SmallPackWindow {
     jobs: *mut SmallPackJob,
     njobs: u32,
     cap: usize,
-    spans: *const CScopePlaneSpan,
+    spans: *const ScopePlaneSpan,
     nspans: u32,
     level: i32,
     queue: PackQueue,
@@ -42,17 +42,15 @@ fn small_pack_one(w: &SmallPackWindow, i: u32) {
     unsafe {
         let jb = &mut *w.jobs.add(i as usize);
         let zsrc = if !jb.l1_buf.is_null() { jb.l1_buf.cast_const() } else { jb.raw };
-        let transposed = w.nspans > 0 && {
-            sift_scope_chunk_planes(
-                jb.scratch,
-                zsrc,
+        let transposed = !jb.scratch.is_null()
+            && chunk_planes(
+                sift_pg_base::guard::opt_slice_mut(jb.scratch, jb.rlen as usize),
+                opt_slice(zsrc, jb.rlen as usize),
                 jb.start,
                 jb.rlen,
                 opt_slice(w.spans, w.nspans as usize),
-                w.nspans,
                 true,
-            )
-        };
+            );
         let eff_level = if jb.cold && transposed { SIFT_SCOPE_PACK_LEVEL } else { w.level };
         let src = opt_slice(if transposed { jb.scratch.cast_const() } else { zsrc }, jb.rlen as usize);
         let packed = colz::shrink(SIFT_CC_ALG_ZSTD, eff_level, src, sift_pg_base::guard::opt_slice_mut(jb.slot, w.cap));
@@ -66,20 +64,20 @@ fn small_pack_one(w: &SmallPackWindow, i: u32) {
 pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
     raw_obj: Section<'_>,
     out: &mut dyn ScopeOut,
-    plan_ptr: *mut CScopeStreamChunkPlan,
+    plan_ptr: &mut [CScopeStreamChunkPlan],
     nplan: u16,
     cold_end: u64,
-    spans_ptr: *const CScopePlaneSpan,
+    spans_ptr: *const ScopePlaneSpan,
     nspans: u32,
     level: i32,
     is_hot: bool,
     old_ctree: *mut CScopeChunkReader,
-    chunks_ptr: *mut CScopeKeyRangeChunk,
+    chunks_ptr: &mut [CScopeKeyRangeChunk],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (plan, chunks) = (
-            sift_pg_base::guard::opt_slice_mut(plan_ptr, usize::from(nplan)),
-            sift_pg_base::guard::opt_slice_mut(chunks_ptr, usize::from(nplan)),
+            sift_pg_base::guard::opt_slice_mut(plan_ptr.as_mut_ptr(), usize::from(nplan)),
+            sift_pg_base::guard::opt_slice_mut(chunks_ptr.as_mut_ptr(), usize::from(nplan)),
         );
         let spans = if nspans == 0 || spans_ptr.is_null() {
             &[]
@@ -227,7 +225,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                         (*st).last_total_chunks += 1;
                         (*st).last_reused_chunks += 1;
                     }
-                    chunk_off = copy_reused_chunk(out, old_ctree.cast(), plan[c].old_off, plan[c].old_len, is_hot)?;
+                    chunk_off = copy_reused_chunk(out, &mut *old_ctree, plan[c].old_off, plan[c].old_len, is_hot)?;
                     chunk_len = plan[c].old_len;
                     chunk_crc = plan[c].crc;
                 } else if plan[c].action == 2 {

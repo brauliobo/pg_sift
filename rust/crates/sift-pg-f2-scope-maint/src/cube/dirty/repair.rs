@@ -71,27 +71,23 @@ fn apply_day_table_repair(
     loss: &SiftScopeSubLossC,
     fix_time: bool,
 ) {
-    unsafe {
-        let dn = usize::from(dr.shape.nmeas);
-        let sn = usize::from(l1_sh.nmeas);
-        for de in opt_slice_mut(dr.e, dr.n as usize) {
-            for se in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
-                if se.day_id == de.day_id {
-                    let (dst, src) = (
-                        opt_slice_mut(dr.meas.add(de.slot as usize * dn), dn),
-                        opt_slice(sr.meas.add(se.slot as usize * sn), dn),
-                    );
-                    repair_leaf_array(dst, src, se.row_count, loss);
-                    if fix_time && se.has_time {
-                        de.has_time = true;
-                        de.time_min = se.time_min;
-                        de.time_max = se.time_max;
-                        de.time_nn = se.time_nn;
-                        de.time_min_cnt = se.time_min_cnt;
-                        de.time_max_cnt = se.time_max_cnt;
-                    }
-                    break;
+    let dn = usize::from(dr.shape.nmeas);
+    let _ = l1_sh;
+    for idx in 0..(dr.n as usize) {
+        let (de, dst) = dr.entry_and_leaves_mut(idx);
+        for se in sr.entries() {
+            if se.day_id == de.day_id {
+                let src = &sr.leaf_slice(se.slot)[..dn];
+                repair_leaf_array(dst, src, se.row_count, loss);
+                if fix_time && se.has_time {
+                    de.has_time = true;
+                    de.time_min = se.time_min;
+                    de.time_max = se.time_max;
+                    de.time_nn = se.time_nn;
+                    de.time_min_cnt = se.time_min_cnt;
+                    de.time_max_cnt = se.time_max_cnt;
                 }
+                break;
             }
         }
     }
@@ -177,7 +173,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                     &mut ok,
                 );
                 if status.is_ok() && ok {
-                    status = project_cube_to_shape(&raw mut n_all, l2r.l1_sh);
+                    status = project_cube_to_shape(&mut n_all, l2r.l1_sh);
                 }
                 if status.is_ok() && ok && nd.nmonths > 0 {
                     match load_node_months(blk, 0, nd.month_dir_off, u32::from(nd.nmonths), l2r.l1_sh, &raw mut n_mo) {
@@ -238,7 +234,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             if status.is_ok() && ok {
                 let na = &mut n_all;
                 if need_all {
-                    sift_scope_fold_repair(&mut *r_all, na, &mut l2r.all, &leaf_loss, &mut seen_all);
+                    sift_scope_fold_repair(&mut *r_all, na, &mut l2r.all, &leaf_loss, &mut seen_all)?;
                     if time_all {
                         crate::f2::cube::cube::ops::scube_merge_time(r_all, na);
                     }

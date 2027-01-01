@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     key_lo: u32,
     key_hi: u32,
     st: *mut SiftEmitStreamState,
-    root_cx: *mut HostMemCtx,
+    root_cx: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let jr = {
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         let mut cursor = vec![0u32; nsrc.max(1)];
         let cur_cx = sift_host_current_mcxt();
         let mut key_cx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(cur_cx, c"scope merge key".as_ptr(), &mut key_cx)?;
+        sift_f2a_allocset_exact_create(sift_pg_base::pg::context(cur_cx), c"scope merge key".as_ptr(), &mut key_cx)?;
         let pmr = &*jr.pm;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if key_lo < key_hi && key_lo > 0 {
@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 }
             }
         }
-        sift_f2a_mcxt_delete_release(key_cx);
+        sift_f2a_mcxt_delete_release(sift_pg_base::pg::context(key_cx));
         status
     }
 }
@@ -292,7 +292,7 @@ fn em_has_at_most(sec: Section<'_>, limit: u64) -> Result<bool, sift_host::SiftE
 }
 unsafe fn merge_entity_months(
     job: &SiftScopeMergeJobC,
-    pool: *mut SiftScopePoolC,
+    pool: &mut SiftScopePoolC,
     pool_limit: u64,
     res_out: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
@@ -311,7 +311,7 @@ unsafe fn merge_entity_months(
         }
         if secs.len() > 1 {
             let mcxt = sift_host_current_mcxt();
-            sift_rs_f2a_scpool_init(pool, mcxt, pool_limit)?;
+            sift_rs_f2a_scpool_init(pool, sift_pg_base::pg::context(mcxt), pool_limit)?;
             em_merge_sections(&secs, &EmMerge::default(), &mut *pool)?;
             (*res_out).set(sift_scpool_section(pool));
         }
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             &mut spec_opt_v2,
         );
     }
-    let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, root_cx);
+    let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, unsafe { sift_pg_base::pg::context(root_cx) });
     let pb = if !spec_pb.is_null() { spec_pb } else { &mut local_budget };
     if !jr.peak_bytes.is_null() {
         unsafe { *jr.peak_bytes = 0 };
@@ -450,13 +450,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let pcw = &mut pcw;
     let mut mp_inited = false;
     let mut st_ptr = ptr::null_mut();
-    let mut status = unsafe { sift_rs_f2a_emit_stream_begin(dest, em, pool_limit, root_cx, &mut st_ptr) };
+    let mut status =
+        unsafe { sift_rs_f2a_emit_stream_begin(dest, em, pool_limit, sift_pg_base::pg::context(root_cx), &mut st_ptr) };
     if status.is_ok() {
         unsafe {
             sift_emit_stream_set_budget(&mut *st_ptr, pb);
             sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
-            sift_emit_stream_set_peak(&mut *st_ptr, root_cx, jr.peak_bytes);
-            merge_sample_peak(jr, root_cx);
+            sift_emit_stream_set_peak(&mut *st_ptr, sift_pg_base::pg::context(root_cx), jr.peak_bytes);
+            merge_sample_peak(jr, sift_pg_base::pg::context(root_cx));
         }
         em.l0.clear();
         em.l0_entries = ptr::null();
@@ -466,7 +467,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     }
     if status.is_ok() {
         if let Some(merge_months) = merge_months.filter(|_| all_em) {
-            status = unsafe { sift_rs_f2a_scpool_init(em_pool, root_cx, pool_limit) };
+            status = unsafe { sift_rs_f2a_scpool_init(em_pool, sift_pg_base::pg::context(root_cx), pool_limit) };
             if status.is_ok() {
                 unsafe { sift_scpool_attach_budget(em_pool, pb) };
                 status = merge_months(&mut *em_pool);
@@ -513,7 +514,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         }
     }
     if status.is_ok() {
-        status = unsafe { sift_rs_f2a_scpool_init(mp_pool, root_cx, pool_limit) };
+        status = unsafe { sift_rs_f2a_scpool_init(mp_pool, sift_pg_base::pg::context(root_cx), pool_limit) };
         if status.is_ok() {
             mp_inited = true;
             unsafe { sift_scpool_attach_budget(mp_pool, pb) };
@@ -557,7 +558,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                     em.hdr.flags &= !flag;
                 }
             }
-            unsafe { merge_sample_peak(jr, root_cx) };
+            unsafe { merge_sample_peak(jr, sift_pg_base::pg::context(root_cx)) };
             status = unsafe { sift_rs_f2a_emit_stream_finish(st_ptr, em) };
             if status.is_ok() {
                 st_ptr = ptr::null_mut();
@@ -604,7 +605,7 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
             0,
             nkeys,
             pass.st,
-            pass.root_cx,
+            sift_pg_base::pg::context(pass.root_cx),
         )
     }
 }

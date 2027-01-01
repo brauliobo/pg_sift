@@ -2,6 +2,7 @@
 //! `f2b_pg_hooks10.c`, `f2b_pg_hooks12_ext.c`, `f2b_pg_hooks12_ext2.c`,
 //! `f2b_pg_hooks13_ext.c`, `f2b_pg_hooks2.c`, and `f2b_pg_hooks7.c`.
 
+use sift_f2_cube::host_abi_types::SiftScopeL1NodeC;
 use std::collections::{BTreeMap, HashSet};
 
 pub const SIFT_SCOPE_MEAS_CAP: usize = 128;
@@ -207,24 +208,6 @@ pub fn map_key_try_append(
 // 2. Handoff L1 node offset shifting & L0 slice remapping (`f2b_pg_hooks10.c`)
 // ---------------------------------------------------------------------------
 
-/// Offset/length subset of `SiftScopeL1Node` needed for handoff rewrite.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct L1NodeShift {
-    pub flags: u32,
-    pub nmonths: u16,
-    pub ref_off: u32,
-    pub ref_len: u32,
-    pub bloom_off: u32,
-    pub bloom_len: u32,
-    pub all_cube_off: u32,
-    pub all_cube_len: u32,
-    pub month_dir_off: u32,
-    pub day_off: u32,
-    pub day_len: u32,
-    pub excl_off: u32,
-    pub excl_len: u32,
-}
-
 fn shift_u32(val: u32, delta: i64, what: &'static str) -> Result<u32, &'static str> {
     let next = i64::from(val) + delta;
     if next < 0 || next > i64::from(u32::MAX) {
@@ -237,7 +220,7 @@ fn shift_u32(val: u32, delta: i64, what: &'static str) -> Result<u32, &'static s
 /// inline `SiftScopeMonthCell` table, returning `(hi_u32, needs_64bit)`.
 /// Replaces the 65-line offset relocation block in `sift_f2b_hook_handoff_build_object_run`.
 pub fn handoff_patch_l1_node(
-    nd: &mut L1NodeShift,
+    nd: &mut SiftScopeL1NodeC,
     blk: &mut [u8],
     orig_slen: u32,
     orig_ref_len: u32,
@@ -627,6 +610,7 @@ pub fn plan_input_slice_take(part_nbytes: &[u64], blcksz: u64, cap: u64) -> (u32
 }
 
 /// Aggregate metadata computed across sliced `SiftScopeInputPart`s.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct InputSliceSummary {
     pub rows: u64,

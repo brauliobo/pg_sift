@@ -77,20 +77,28 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
     len: u64,
     nvirtual: c_int,
 ) -> *mut CPreaggPart {
-    unsafe { crate::pg_result_val(rel, || section::open_within(rel, part, tag, off, len, nvirtual)) }
+    unsafe {
+        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
+            section::open_within(rel, part, tag, off, len, nvirtual)
+        })
+    }
 }
 pub unsafe fn sift_preagg_part_open_section(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> *mut CPreaggPart {
-    unsafe { crate::pg_result_val(rel, || section::open_section(rel, part, tag)) }
+    unsafe {
+        crate::pg_result_val(rel, || {
+            section::open_section(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part, tag)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_preagg_part_open(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut CPreaggPart {
-    unsafe { crate::pg_result_val(rel, || section::open_preagg(rel, part)) }
+    unsafe { crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || section::open_preagg(rel, part)) }
 }
 pub unsafe extern "C" fn sift_preagg_gran_read(
     rel: *mut sift_abi::HostRel,
@@ -99,7 +107,11 @@ pub unsafe extern "C" fn sift_preagg_gran_read(
     g: u32,
     out: *mut CPreaggGran,
 ) {
-    unsafe { *out = crate::pg_result_val(rel, || PreaggSection::new(rel, pp).granule(cube, g, false, None)) };
+    unsafe {
+        *out = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
+            PreaggSection::new(rel, pp).granule(cube, g, false, None)
+        })
+    };
 }
 pub unsafe extern "C" fn sift_preagg_gran_read_view(
     rel: *mut sift_abi::HostRel,
@@ -108,7 +120,11 @@ pub unsafe extern "C" fn sift_preagg_gran_read_view(
     g: u32,
     out: *mut CPreaggGran,
 ) {
-    unsafe { *out = crate::pg_result_val(rel, || PreaggSection::new(rel, pp).granule(cube, g, true, None)) };
+    unsafe {
+        *out = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
+            PreaggSection::new(rel, pp).granule(cube, g, true, None)
+        })
+    };
 }
 pub unsafe extern "C" fn sift_preagg_dist_span_read(
     rel: *mut sift_abi::HostRel,
@@ -116,7 +132,9 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
     off: u64,
     len: u64,
 ) -> *mut u8 {
-    unsafe { crate::pg_result_val(rel, || PreaggSection::new(rel, pp).values(off, len)) }
+    unsafe {
+        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || PreaggSection::new(rel, pp).values(off, len))
+    }
 }
 pub unsafe extern "C" fn sift_preagg_dist_read(
     rel: *mut sift_abi::HostRel,
@@ -130,7 +148,9 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_read(
     gran: *const CPreaggGran,
     dref: *const crate::shared::SiftPreaggDistRef,
 ) -> *mut u8 {
-    unsafe { crate::pg_result_val(rel, || section::distinct_values(&*gran, &*dref)) }
+    unsafe {
+        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || section::distinct_values(&*gran, &*dref))
+    }
 }
 /// Makes the section of the first `ng` granules of a build. Returns `None` if it is too large.
 ///
@@ -260,7 +280,7 @@ pub unsafe fn sift_preagg_v2_cube_granule(
 ) -> bool {
     // SAFETY: the caller upholds the same contract.
     unsafe {
-        crate::pg_result_val(ptr::null_mut(), || {
+        crate::pg_result_val(None, || {
             sift_rs_preagg_v2_cube_granule(
                 cd, sketches, cols, ncols, nrows, dicts, selected, &*plan, budget, cells, dist, ncells, cflags,
             )

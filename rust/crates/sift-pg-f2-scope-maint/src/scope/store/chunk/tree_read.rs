@@ -1,20 +1,20 @@
 use crate::c::sift_host_alloc;
 use crate::scope::store::chunk::cow::CScopeHotSubKey;
-use crate::scope::store::chunk::em::sift_scope_em_decode;
-use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
+use crate::scope::store::chunk::em::decode_entries;
 use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeSubChunk, SIFT_SCOPE_IDX_WIN_LEN, SIFT_SCOPE_IDX_WIN_SLOTS, SIFT_SCOPE_STREAM_COMPACT,
     SIFT_SCOPE_STREAM_EM_RANGE, SIFT_SCOPE_STREAM_HOT_HDR, compute_sub_key, range_within,
 };
 pub(crate) use crate::scope::store::pg_leaf::sift_pg_colz_require as sift_f2b_hook_colz_require;
-use crate::scope::store::pg_leaf::{sift_f2b_hook_part_gen, sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt};
+use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
 use crate::scope::store::{CSiftScopeEntityMonthEntry, host_pfree};
 use core::ffi::CStr;
 use core::mem::size_of;
 use core::ptr;
 pub(crate) use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_scope_store::chunk_planes::chunk_planes;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_SUB_FLAGS, SIFT_SCOPE_SUB_L1_DELTA,
     SIFT_SCOPE_SUB_PLANES,
@@ -25,7 +25,7 @@ use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 #[inline]
 pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {
-    unsafe { sift_f2b_hook_part_gen(r.part.cast()) }
+    unsafe { (*r.part).hdr().part_gen }
 }
 pub(crate) fn seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftError> {
     unsafe { sift_f2b_hook_cow_seg_corrupt(r.rel, part_gen_of(r), msg.as_ptr()) }
@@ -34,32 +34,17 @@ pub(crate) fn packed_read(r: &mut CScopeChunkReader, off: u64, dst: &mut [u8]) -
     if dst.is_empty() {
         return Ok(());
     }
-    unsafe {
-        crate::scope::store::pg_leaf::ctree_packed_read(
-            core::ptr::from_mut(r).cast(),
-            off,
-            dst.len() as u64,
-            dst.as_mut_ptr().cast(),
-        )
-    }
+    unsafe { crate::scope::store::pg_leaf::ctree_packed_read(r, off, dst) }
 }
-pub(crate) fn cx_alloc(cx: *mut HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
+pub(crate) fn cx_alloc(cx: &HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, false, &mut eb) };
+    let p = unsafe { sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 8, false, &mut eb) };
     if p.is_null() {
         return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(p.cast::<u8>())
 }
-fn hot_copy(key: &CScopeHotSubKey, off: u32, len: u32, expect_total: u32, dst: *mut u8) -> Result<bool, SiftError> {
-    Ok(unsafe { crate::scope::store::hot_cache::sift_scope_hot_sub_copy(key, off, len, expect_total, dst) })
-}
-pub(crate) fn hot_put(key: &CScopeHotSubKey, relhash: u32, raw: &[u8]) -> Result<bool, SiftError> {
-    let len = raw.len() as u32;
-    sift_pg_base::guard::result_out(false, |ok| unsafe {
-        crate::scope::store::hot_cache::sift_rs_f2b_hot_sub_put(key, relhash, raw.as_ptr(), len, ok)
-    })
-}
+pub(crate) use crate::scope::store::hot_cache::hot_put;
 #[inline]
 pub(crate) fn scope_sub_is_reused(r: &CScopeChunkReader, key: &CScopeHotSubKey) -> bool {
     let pgen = part_gen_of(r);
@@ -69,12 +54,11 @@ pub(crate) fn reader_cached(
     r: &CScopeChunkReader,
     key: &CScopeHotSubKey,
     off: u32,
-    len: u32,
     total: u32,
-    dst: *mut u8,
+    dst: &mut [u8],
     reused: bool,
 ) -> Result<bool, SiftError> {
-    let hit = if r.verify { false } else { hot_copy(key, off, len, total, dst)? };
+    let hit = !r.verify && crate::scope::store::hot_cache::copy_hot_sub(key, off, total, dst);
     #[cfg(feature = "testing")]
     if !r.verify && reused {
         unsafe {
@@ -89,13 +73,9 @@ pub(crate) fn reader_cached(
     let _ = reused;
     Ok(hit)
 }
-pub(crate) fn reader_hot_hdr_read(
-    r: &mut CScopeChunkReader,
-    local: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), SiftError> {
+pub(crate) fn reader_hot_hdr_read(r: &mut CScopeChunkReader, local: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     unsafe {
+        let len = dst.len() as u64;
         let raw_len = r.hdr.hot_hdr_raw_len;
         if !range_within(local, len, u64::from(raw_len)) {
             return seg_corrupt(r, c"Scope hot header read out of range.");
@@ -104,7 +84,7 @@ pub(crate) fn reader_hot_hdr_read(
             return Ok(());
         }
         if !r.hot_hdr_raw.is_null() {
-            sift_pg_base::guard::copy_opt(r.hot_hdr_raw.add(local as usize), dst, len as usize);
+            sift_pg_base::guard::copy_opt(r.hot_hdr_raw.add(local as usize), dst.as_mut_ptr(), dst.len());
             return Ok(());
         }
         let key = compute_sub_key(
@@ -116,10 +96,18 @@ pub(crate) fn reader_hot_hdr_read(
             r.hdr.hot_hdr_crc,
         );
         if !r.verify {
-            let buf = cx_alloc(r.cx, raw_len as usize)?;
-            if hot_copy(&key, 0, raw_len, raw_len, buf)? {
+            let buf = cx_alloc(sift_pg_base::pg::context(r.cx), raw_len as usize)?;
+            if crate::scope::store::hot_cache::with_hot_sub(&key, |bytes| {
+                if bytes.len() != raw_len as usize {
+                    return false;
+                }
+                sift_pg_base::guard::write_slice(buf, bytes);
+                true
+            })
+            .unwrap_or(false)
+            {
                 r.hot_hdr_raw = buf;
-                sift_pg_base::guard::copy_opt(buf.add(local as usize), dst, len as usize);
+                sift_pg_base::guard::copy_opt(buf.add(local as usize), dst.as_mut_ptr(), dst.len());
                 return Ok(());
             }
             host_pfree(buf);
@@ -143,10 +131,10 @@ pub(crate) fn reader_hot_hdr_read(
         if r.hdr.hot_hdr_crc != crc32c(&raw[..raw_len as usize]) {
             return seg_corrupt(r, c"Scope hot header checksum mismatch.");
         }
-        sift_pg_base::guard::copy_opt(raw.as_ptr().add(local as usize), dst, len as usize);
+        sift_pg_base::guard::copy_opt(raw.as_ptr().add(local as usize), dst.as_mut_ptr(), dst.len());
         let cached = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw[..raw_len as usize])?;
         if !cached {
-            let buf = cx_alloc(r.cx, (raw_len as usize).max(1))?;
+            let buf = cx_alloc(sift_pg_base::pg::context(r.cx), (raw_len as usize).max(1))?;
             if raw_len > 0 {
                 sift_pg_base::guard::copy_opt(raw.as_ptr(), buf, raw_len as usize);
             }
@@ -240,7 +228,7 @@ fn lru_keep(
             dst_ptr = ptr::null_mut();
         }
         if dst_ptr.is_null() {
-            dst_ptr = cx_alloc(r.cx, raw.len().max(1))?;
+            dst_ptr = cx_alloc(sift_pg_base::pg::context(r.cx), raw.len().max(1))?;
         }
         sift_pg_base::guard::write_slice(dst_ptr, raw.as_ref());
         r.lru_clock += 1;
@@ -258,9 +246,8 @@ fn lru_try_read(
     stream_id: u32,
     sub_idx: u32,
     in_sub: u32,
-    take: u64,
     sub_raw_len: u32,
-    dst: *mut u8,
+    dst: &mut [u8],
 ) -> (bool, usize) {
     let nlru = (r.nlru as usize).min(r.lru.len());
     let mut victim = 0usize;
@@ -269,7 +256,7 @@ fn lru_try_read(
         if sl.used != 0 && sl.stream_id == stream_id && sl.sub_idx == sub_idx && sl.len == sub_raw_len {
             r.lru_clock += 1;
             r.lru[s].used = r.lru_clock;
-            unsafe { sift_pg_base::guard::copy_opt(r.lru[s].bytes.add(in_sub as usize), dst, take as usize) };
+            unsafe { sift_pg_base::guard::copy_opt(r.lru[s].bytes.add(in_sub as usize), dst.as_mut_ptr(), dst.len()) };
             return (true, victim);
         }
         if sl.used < r.lru[victim].used {
@@ -318,15 +305,7 @@ fn decode_sub_raw(
             let _ = reused;
             if transposed {
                 let planes = raw.clone();
-                let ok = sift_scope_chunk_planes(
-                    raw.as_mut_ptr(),
-                    planes.as_ptr(),
-                    plane_off,
-                    raw_len,
-                    opt_slice(r.spans.as_ptr(), r.nspans as usize),
-                    r.nspans,
-                    false,
-                );
+                let ok = chunk_planes(&mut raw, &planes, plane_off, raw_len, &r.spans[..r.nspans as usize], false);
                 if !ok {
                     seg_corrupt(r, corrupt_plane)?;
                     return Ok(Vec::new());
@@ -366,9 +345,9 @@ pub(crate) fn reader_sub_read(
     plane_base_off: u64,
     use_planes: bool,
     mut local: u64,
-    mut len: u64,
-    mut dst: *mut u8,
+    mut dst: &mut [u8],
 ) -> Result<(), SiftError> {
+    let mut len = dst.len() as u64;
     unsafe {
         if len == 0 || stream_raw_len == 0 {
             return Ok(());
@@ -381,8 +360,9 @@ pub(crate) fn reader_sub_read(
             let sub_raw_len = chunk_b.min(stream_raw_len - u64::from(sub_idx) * chunk_b) as u32;
             let key = compute_sub_key(r, part_gen_of(r), blob_off, blob_len, stream_id, sub_idx);
             let reused = scope_sub_is_reused(r, &key);
-            if !reader_cached(r, &key, in_sub, take as u32, sub_raw_len, dst, reused)? {
-                let (hit, victim_idx) = lru_try_read(r, stream_id, sub_idx, in_sub, take, sub_raw_len, dst);
+            if !reader_cached(r, &key, in_sub, sub_raw_len, &mut dst[..take as usize], reused)? {
+                let (hit, victim_idx) =
+                    lru_try_read(r, stream_id, sub_idx, in_sub, sub_raw_len, &mut dst[..take as usize]);
                 if !hit {
                     let sub = reader_sub_entry(r, stream_id, blob_off, blob_len, stream_raw_len, sub_idx)?;
                     let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
@@ -409,7 +389,7 @@ pub(crate) fn reader_sub_read(
                         c"Invalid scope sub-chunk L1 delta layout.",
                         c"Scope sub-chunk checksum mismatch.",
                     )?;
-                    sift_pg_base::guard::copy_opt(raw.as_ptr().add(in_sub as usize), dst, take as usize);
+                    sift_pg_base::guard::copy_opt(raw.as_ptr().add(in_sub as usize), dst.as_mut_ptr(), take as usize);
                     let stored = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw)?;
                     if !stored {
                         lru_keep(r, victim_idx, stream_id, sub_idx, &raw)?;
@@ -417,7 +397,7 @@ pub(crate) fn reader_sub_read(
                 }
             }
             local += take;
-            dst = dst.add(take as usize);
+            dst = &mut dst[take as usize..];
             len -= take;
         }
         Ok(())
@@ -426,9 +406,9 @@ pub(crate) fn reader_sub_read(
 pub(crate) fn reader_compact_read(
     r: &mut CScopeChunkReader,
     mut local: u64,
-    mut len: u64,
-    mut dst: *mut u8,
+    mut dst: &mut [u8],
 ) -> Result<(), SiftError> {
+    let mut len = dst.len() as u64;
     unsafe {
         let (ch, total_raw) = (*r.chunks, r.hot_hdr_start);
         if len == 0 || total_raw == 0 {
@@ -454,8 +434,9 @@ pub(crate) fn reader_compact_read(
                 sub_idx,
             );
             let reused = scope_sub_is_reused(r, &key);
-            if !reader_cached(r, &key, in_sub, take as u32, sub_raw_len, dst, reused)? {
-                let (hit, _) = lru_try_read(r, SIFT_SCOPE_STREAM_COMPACT, sub_idx, in_sub, take, sub_raw_len, dst);
+            if !reader_cached(r, &key, in_sub, sub_raw_len, &mut dst[..take as usize], reused)? {
+                let (hit, _) =
+                    lru_try_read(r, SIFT_SCOPE_STREAM_COMPACT, sub_idx, in_sub, sub_raw_len, &mut dst[..take as usize]);
                 if !hit {
                     let hdr_sz = 4 + size_of::<CScopeSubChunk>();
                     if (ch.hot_len as usize) < hdr_sz {
@@ -494,7 +475,7 @@ pub(crate) fn reader_compact_read(
                         c"Invalid compact scope L1 delta layout.",
                         c"Compact scope checksum mismatch.",
                     )?;
-                    sift_pg_base::guard::copy_opt(raw.as_ptr().add(local as usize), dst, len as usize);
+                    sift_pg_base::guard::copy_opt(raw.as_ptr().add(local as usize), dst.as_mut_ptr(), dst.len());
                     let mut si = 0u32;
                     while u64::from(si) * chunk_b < total_raw {
                         let soff = u64::from(si) * chunk_b;
@@ -532,18 +513,14 @@ pub(crate) fn reader_compact_read(
                 }
             }
             local += take;
-            dst = dst.add(take as usize);
+            dst = &mut dst[take as usize..];
             len -= take;
         }
         Ok(())
     }
 }
-pub(crate) fn read_em_ranges(
-    r: &mut CScopeChunkReader,
-    mut off: u64,
-    mut len: u64,
-    mut dst: *mut u8,
-) -> Result<(), SiftError> {
+pub(crate) fn read_em_ranges(r: &mut CScopeChunkReader, mut off: u64, mut dst: &mut [u8]) -> Result<(), SiftError> {
+    let mut len = dst.len() as u64;
     unsafe {
         let n = r.nem_spans as usize;
         let em_spans = sift_pg_base::guard::opt_slice(r.em_spans, n);
@@ -566,20 +543,25 @@ pub(crate) fn read_em_ranges(
                         0,
                         false,
                         0,
-                        u64::from(s.encoded_len),
-                        encoded.as_mut_ptr(),
+                        &mut encoded,
                     )?;
                     if r.em_entries.is_null() {
-                        r.em_entries = cx_alloc(r.cx, SIFT_SCOPE_CHUNK_BYTES)?;
+                        r.em_entries = cx_alloc(sift_pg_base::pg::context(r.cx), SIFT_SCOPE_CHUNK_BYTES)?.cast();
                     }
-                    let ok =
-                        sift_scope_em_decode(&s, encoded.as_ptr(), r.em_entries.cast::<CSiftScopeEntityMonthEntry>());
-                    if !ok {
+                    let entries = sift_pg_base::guard::opt_slice_mut(
+                        r.em_entries,
+                        s.raw_len as usize / size_of::<CSiftScopeEntityMonthEntry>(),
+                    );
+                    if !decode_entries(&s, &encoded, entries) {
                         return seg_corrupt(r, c"Invalid entity-month chunk entries.");
                     }
                     r.em_cached = i as u32;
                 }
-                sift_pg_base::guard::copy_opt(r.em_entries.add(local as usize), dst, take as usize);
+                sift_pg_base::guard::copy_opt(
+                    r.em_entries.cast::<u8>().add(local as usize),
+                    dst.as_mut_ptr(),
+                    take as usize,
+                );
             } else {
                 let em_off = r.em_off;
                 reader_sub_read(
@@ -591,12 +573,11 @@ pub(crate) fn read_em_ranges(
                     0,
                     false,
                     u64::from(local),
-                    take,
-                    dst,
+                    &mut dst[..take as usize],
                 )?;
             }
             off += take;
-            dst = dst.add(take as usize);
+            dst = &mut dst[take as usize..];
             len -= take;
             i += 1;
         }

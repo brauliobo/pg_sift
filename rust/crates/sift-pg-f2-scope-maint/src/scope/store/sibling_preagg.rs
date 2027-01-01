@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::sibling_preagg_exec::{
     DecodedLeafAgg, PreaggGranWireCfg, SCOPE_DIMS_CAP, SCOPE_MEAS_CAP, decode_preagg_gran_cells,
-    decode_preagg_group_measures, sibling_scope_eligible,
+    decode_preagg_group_measures,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -138,59 +138,4 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
     *cells_out = buf;
     *ncells_out = decoded.len() as u32;
     Ok(())
-}
-pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
-    excl_leaf: i32,
-    has_mem: bool,
-    ndsets: u8,
-    nlist_meas: u16,
-    path_meas: SiftMeasMaskC,
-    bin_meas: SiftMeasMaskC,
-    scope_nmeas: u16,
-    dim_kinds: *const u8,
-    ndims: u16,
-    ncols: i32,
-    col_parents: &[i32],
-    map_val_leaves: *const u16,
-    map_key_leaves: *const u16,
-    map_slots: *const u16,
-    nmaps: u16,
-    has_maps_out: &mut bool,
-    map_group_out: &mut i32,
-    map_key_out: &mut i32,
-    map_val_out: &mut i32,
-    map_mask_out: &mut SiftMeasMaskC,
-) -> bool {
-    let (dk, cp, mvl, mkl, ms) = unsafe {
-        (
-            opt_slice(dim_kinds, usize::from(ndims)),
-            col_parents,
-            opt_slice(map_val_leaves, usize::from(nmaps)),
-            opt_slice(map_key_leaves, usize::from(nmaps)),
-            opt_slice(map_slots, usize::from(nmaps)),
-        )
-    };
-    let Some((has_maps, mg, mk, mv, mask)) = sibling_scope_eligible(
-        excl_leaf,
-        has_mem,
-        ndsets,
-        nlist_meas,
-        path_meas.to_wire(),
-        bin_meas.to_wire(),
-        scope_nmeas,
-        dk,
-        ncols,
-        cp,
-        mvl,
-        mkl,
-        ms,
-    ) else {
-        return false;
-    };
-    *has_maps_out = has_maps;
-    *map_group_out = mg;
-    *map_key_out = mk;
-    *map_val_out = mv;
-    *map_mask_out = SiftMeasMaskC::from_wire(mask);
-    true
 }

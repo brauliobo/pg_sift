@@ -126,7 +126,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             !c.info.is_null(),
             build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS,
             &ledger_facts(prev),
-        ) && sift_derived_schedule(c.heap, c.index, c.base.cast(), c.info, c.build.cast())
+        ) && sift_derived_schedule(&*c.heap, &*c.index, c.base.cast(), c.info, c.build.cast())
         {
             if !c.step.is_null() {
                 *c.step = if build.ledger.header.derived_state == SIFT_DERIVED_BUILDING {
@@ -138,8 +138,8 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
         } else if c.scope_snapshot {
             let mut synced_ver = 0u64;
             sift_host_derived_scope_snapshot_begin(
-                c.base_rel.cast(),
-                c.index,
+                c.base_rel.cast::<sift_abi::HostRel>().as_ref(),
+                &*c.index,
                 c.info,
                 c.build,
                 &mut synced_ver,
@@ -151,19 +151,31 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             let mut mver = 0u64;
             let mut trows = 0u64;
             if c.plan.is_null() {
-                c.plan = sift_host_derived_plan_get(c.base_rel.cast(), true, true, &mut mver, &mut trows);
+                c.plan = sift_host_derived_plan_get(
+                    c.base_rel.cast::<sift_abi::HostRel>().as_ref(),
+                    true,
+                    true,
+                    &mut mver,
+                    &mut trows,
+                );
             } else {
-                sift_host_derived_plan_hydrate(c.base_rel.cast(), &mut c.plan);
-                let _ = sift_host_derived_plan_get(c.base_rel.cast(), false, false, &mut mver, &mut trows);
+                sift_host_derived_plan_hydrate(c.base_rel.cast::<sift_abi::HostRel>().as_ref(), &mut c.plan);
+                let _ = sift_host_derived_plan_get(
+                    c.base_rel.cast::<sift_abi::HostRel>().as_ref(),
+                    false,
+                    false,
+                    &mut mver,
+                    &mut trows,
+                );
             }
             if !has_build_op && !c.current && build.ledger.validated.version == 0 {
                 sift_host_derived_capture_epochs_pg(c.base_rel.cast(), c.plan.cast(), &mut build.ledger);
             }
             if !has_build_op && !c.current && c.same && c.same_mode {
-                build.unchanged = unchanged_sources_cb(c.index, c.ops, c.plan.cast(), c.previous, &build.ledger);
+                build.unchanged = unchanged_sources_cb(&*c.index, c.ops, c.plan.cast(), c.previous, &build.ledger);
             }
             if !c.info.is_null() && has_build_op && trows > 0 {
-                sift_host_derived_progress_build_parts_raw(c.index, trows);
+                sift_host_derived_progress_build_parts_raw(&*c.index, trows);
             }
             build.ledger.header.synced_base_manifest_version = mver;
             build.ledger.header.derived_state = SIFT_DERIVED_READY;
@@ -177,17 +189,21 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             && prev.header.derived_state == SIFT_DERIVED_READY
             && !has_build_op
             && (c.current
-                || (derived_epochs_sufficient(c.index, c.ops, c.meta_buf, c.previous)
-                    && l1_parts_current_cb(
-                        c.heap,
-                        c.index,
-                        c.base.cast(),
-                        c.ops,
-                        c.previous,
-                        c.plan.cast(),
-                        true,
-                        &build.unchanged,
-                    )));
+                || (derived_epochs_sufficient(
+                    c.index.cast::<sift_abi::HostRel>().as_ref(),
+                    c.ops,
+                    c.meta_buf,
+                    c.previous,
+                ) && l1_parts_current_cb(
+                    &*c.heap,
+                    &*c.index,
+                    c.base.cast(),
+                    c.ops,
+                    c.previous,
+                    c.plan.cast(),
+                    true,
+                    &build.unchanged,
+                )));
         if fast_current {
             if c.info.is_null() {
                 sift_host_derived_progress_phase(c"scan".as_ptr(), 0);
@@ -223,10 +239,21 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
         let scope_delta_only = kind == SIFT_AM_SCOPE
             && !c.plan.is_null()
             && build.ledger.header.synced_base_manifest_version != prev.header.synced_base_manifest_version
-            && sift_host_derived_scope_delta_only(c.base_rel.cast(), c.index, c.previous, c.plan.cast());
+            && sift_host_derived_scope_delta_only(
+                c.base_rel.cast::<sift_abi::HostRel>().as_ref(),
+                &*c.index,
+                c.previous,
+                c.plan.cast(),
+            );
         let op_refresh_needed = has_build_op
             && !c.plan.is_null()
-            && sift_host_derived_ops_refresh_needed(c.ops, c.base_rel.cast(), c.index, c.previous, true);
+            && sift_host_derived_ops_refresh_needed(
+                c.ops,
+                c.base_rel.cast::<sift_abi::HostRel>().as_ref(),
+                &*c.index,
+                c.previous,
+                true,
+            );
         let need_step = sift_f2_derived::orchestrate::derived_needs_refresh_step(
             sift_f2_derived::orchestrate::DerivedNeedsRefreshStepArgs {
                 has_output: build.ledger.output.open,
@@ -252,10 +279,10 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             build.ledger.next_slice_id = old.next_slice_id;
         }
         let building = !c.same || prev.header.derived_state == SIFT_DERIVED_BUILDING;
-        let is_global = kind == SIFT_AM_PREAGG && sift_host_derived_is_preagg_global(c.index);
+        let is_global = kind == SIFT_AM_PREAGG && sift_host_derived_is_preagg_global(&*c.index);
         let cap = sift_derived_step_cap(build.budget, building, has_build_op, !c.step.is_null(), is_global);
         if kind == SIFT_AM_SCOPE && sift_maint_step_active() {
-            build.publication_cost = derived_ledger_write_cost(c.index, c.previous);
+            build.publication_cost = derived_ledger_write_cost(&*c.index, c.previous);
         }
         let mut parts = SIFT_MSTEP_DONE;
         let mut scope = SIFT_MSTEP_DONE;
@@ -273,8 +300,8 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             }
             if !c.plan.is_null() && !has_build_op {
                 parts = build_parts_cb(
-                    c.heap,
-                    c.index,
+                    &*c.heap,
+                    &*c.index,
                     c.base.cast(),
                     old,
                     c.plan.cast(),
@@ -291,8 +318,8 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             }
             scope = sift_host_derived_ops_call_build(
                 c.ops,
-                c.heap,
-                c.index,
+                &*c.heap,
+                &*c.index,
                 c.base,
                 old,
                 c.plan.cast(),
@@ -326,7 +353,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             build.ledger.header.synced_base_manifest_version = 0;
             if !c.same || prev.header.derived_state == SIFT_DERIVED_BUILDING {
                 build.ledger.header.derived_state = SIFT_DERIVED_BUILDING;
-                sift_host_derived_note_building(c.index, kind == SIFT_AM_SCOPE);
+                sift_host_derived_note_building(&*c.index, kind == SIFT_AM_SCOPE);
             }
         }
         if kind == SIFT_AM_PREAGG
@@ -373,7 +400,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             );
             if c.scope_snapshot && !scope_more {
                 has_superseded =
-                    sift_host_derived_scope_pre_publish(c.heap, c.index, c.base, c.build.cast(), &mut superseded);
+                    sift_host_derived_scope_pre_publish(&*c.heap, &*c.index, c.base, c.build.cast(), &mut superseded);
             }
             if c.info.is_null() {
                 sift_maint_set_phase(SIFT_PHASE_PUBLISH);
@@ -384,7 +411,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             }
             sift_derived_ledger_write(c.index, &build.ledger, c.previous, &mut build.guard);
             if has_superseded {
-                sift_host_derived_scope_post_publish(c.index, &superseded, c.build);
+                sift_host_derived_scope_post_publish(&*c.index, &superseded, c.build);
             }
             sift_host_derived_publish_hooks(c.index.cast(), c.info, false, false, is_more, true);
             if !c.step.is_null()
@@ -392,7 +419,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
                 && kind == SIFT_AM_SCOPE
                 && build.ledger.n > 0
                 && !build.cow_clean
-                && sift_host_derived_scope_needs_repack(c.index, c.build)
+                && sift_host_derived_scope_needs_repack(&*c.index, c.build)
             {
                 *c.step = SIFT_MSTEP_MORE;
             }
@@ -425,8 +452,8 @@ unsafe fn refresh_try_catch(c: &mut RefreshTryCtx<'_>) {
     }
 }
 pub(crate) unsafe fn sift_derived_refresh(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     base: *const u8,
     populate: bool,
     info: *const sift_abi::PgIndexInfo,
@@ -454,7 +481,7 @@ pub(crate) unsafe fn sift_derived_refresh(
         let has_build_op = sift_host_derived_ops_has_build(ops);
         let guarded = !base_rel.is_null() && populate && sift_horizon_read_guard(base_rel.cast());
         let bridge_pin = if !base_rel.is_null() && populate && kind == SIFT_AM_SCOPE {
-            sift_f2s_bridge_build_begin(base_rel.cast())
+            sift_f2s_bridge_build_begin(&*base_rel.cast::<sift_abi::HostRel>())
         } else {
             -1
         };
@@ -465,16 +492,27 @@ pub(crate) unsafe fn sift_derived_refresh(
         let mut plan: *const c_void = ptr::null();
         let mut current = false;
         if populate && !base_rel.is_null() && !has_build_op && info.is_null() {
-            sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut previous, true);
+            sift_derived_ledger_read(
+                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                meta_buf.as_ptr().cast(),
+                &mut previous,
+                true,
+            );
             if sift_derived_same_base(&build_ref.ledger.header, &previous.header)
                 && previous.header.derived_state == SIFT_DERIVED_READY
             {
                 let mut mver = 0u64;
                 let mut trows = 0u64;
-                plan = sift_host_derived_plan_get(base_rel.cast(), true, false, &mut mver, &mut trows);
+                plan = sift_host_derived_plan_get(
+                    base_rel.cast::<sift_abi::HostRel>().as_ref(),
+                    true,
+                    false,
+                    &mut mver,
+                    &mut trows,
+                );
                 if checked_epochs_cb(
                     index,
-                    base_rel.cast(),
+                    &*base_rel.cast::<sift_abi::HostRel>(),
                     ops,
                     plan.cast(),
                     &previous,
@@ -492,10 +530,10 @@ pub(crate) unsafe fn sift_derived_refresh(
         let scope_snapshot = !base_rel.is_null() && populate && kind == SIFT_AM_SCOPE && (!same || previous.n == 0);
         let same_mode = (build_ref.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
             == (previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS);
-        (*build).guard = UncommittedGuard::new(index);
+        (*build).guard = UncommittedGuard::new(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
         let mut ctx = RefreshTryCtx {
-            heap,
-            index,
+            heap: heap.as_ptr(),
+            index: index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
             base,
             base_rel,
             ops,
@@ -536,7 +574,7 @@ pub(crate) unsafe fn sift_derived_refresh(
         let eff_trigger = effective_refresh_trigger(sift_maint_step_active(), build_ref.trigger) as c_int;
         sift_host_derived_refresh_finish_obs(
             index,
-            base_rel.cast(),
+            base_rel.cast::<sift_abi::HostRel>().as_ref(),
             info.cast(),
             populate,
             ctx.changed,

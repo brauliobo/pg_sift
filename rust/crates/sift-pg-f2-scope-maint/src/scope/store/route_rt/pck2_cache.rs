@@ -1,18 +1,15 @@
 use super::super::MAX_ALLOC_SIZE;
 use super::super::dj_rt::sift_f2b_hook_pck2_read_hdr;
-use super::super::route_members::{
-    CSiftPairCkptV2Hdr, CSiftScopeMultiKeyList, copy_slice_to_pg, finish_route_members_keys, wire_get_var,
-    wire_skip_var,
-};
+use super::super::route_members::{CSiftPairCkptV2Hdr, RoutedMembers, finish_route_members_keys};
 use super::pck2_keyset::{KeyMemberSet, PCK2_KEY_INDEX_MAX_MEMBERS, PCK2_KEY_INDEX_MAX_SPAN, probe_key_member_set};
 use crate::cube::abi::Section;
 use crate::cube::abi::SiftPairBlockV2C;
+use crate::cube::wire::WireCursor;
 use crate::f2::consts::{SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON};
 use crate::f2::cube::wire::wire_unzig;
 use crate::pg::check_interrupts;
 use core::mem::size_of;
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 
 use sift_f2_scope_store::pck2_block::{
     DecodedPck2Block, KeyProbeTrack, PCK2_DECODED_CACHE_MAX, PCK2_DIR_CACHE_MAX, PCK2_KEY_INDEX_CACHE_MAX,
@@ -31,114 +28,98 @@ fn decode_pck2_block(
     hdr: &CSiftPairCkptV2Hdr,
     blk: &SiftPairBlockV2C,
 ) -> Result<DecodedPck2Block, SiftError> {
-    unsafe {
-        let bytes = s.view(hdr.data_off + blk.data_off, u64::from(blk.data_len))?;
-        let view = bytes.as_ptr();
-        let n = usize::from(blk.nmembers);
-        let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-        let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-        let mut cur_p = view;
-        let cur_end = view.add(blk.data_len as usize);
-        let mut cur_bad = false;
-        let mut cur_mem = blk.first_member;
-        let out = if singleton && !has_mult {
-            let mut members = Vec::with_capacity(n);
-            let mut keys = Vec::with_capacity(n);
-            for i in 0..n {
-                if i != 0 {
-                    let (np, delta, nb) = wire_get_var(cur_p, cur_end);
-                    cur_p = np;
-                    cur_bad |= nb;
-                    cur_mem = cur_mem.wrapping_add(delta as i64);
-                }
-                let (np, v, nb) = wire_get_var(cur_p, cur_end);
-                cur_p = np;
-                cur_bad |= nb;
-                if cur_bad {
-                    break;
-                }
-                members.push(cur_mem);
-                keys.push(wire_unzig(v));
+    let bytes = s.view(hdr.data_off + blk.data_off, u64::from(blk.data_len))?;
+    let mut cur = WireCursor::new(&bytes);
+    let n = usize::from(blk.nmembers);
+    let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+    let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+
+    let mut cur_mem = blk.first_member;
+    let out = if singleton && !has_mult {
+        let mut members = Vec::with_capacity(n);
+        let mut keys = Vec::with_capacity(n);
+        for i in 0..n {
+            if i != 0 {
+                let delta = cur.get_var();
+                cur_mem = cur_mem.wrapping_add(delta as i64);
             }
-            DecodedPck2Block { members: members.into_boxed_slice(), keys: keys.into_boxed_slice(), offs: Box::new([]) }
-        } else {
-            let mut members = Vec::with_capacity(n);
-            let mut offs = Vec::with_capacity(n + 1);
-            let mut keys = Vec::with_capacity(n * 2);
-            for i in 0..n {
-                if i != 0 {
-                    let (np, delta, nb) = wire_get_var(cur_p, cur_end);
-                    cur_p = np;
-                    cur_bad |= nb;
-                    cur_mem = (cur_mem as u64).wrapping_add(delta) as i64;
-                }
-                let nd = if singleton {
-                    1u64
-                } else {
-                    let (np, v, nb) = wire_get_var(cur_p, cur_end);
-                    cur_p = np;
-                    cur_bad |= nb;
-                    v
-                };
-                if cur_bad {
+            let v = cur.get_var();
+            if cur.bad {
+                break;
+            }
+            members.push(cur_mem);
+            keys.push(wire_unzig(v));
+        }
+        DecodedPck2Block { members: members.into_boxed_slice(), keys: keys.into_boxed_slice(), offs: Box::new([]) }
+    } else {
+        let mut members = Vec::with_capacity(n);
+        let mut offs = Vec::with_capacity(n + 1);
+        let mut keys = Vec::with_capacity(n * 2);
+        for i in 0..n {
+            if i != 0 {
+                let delta = cur.get_var();
+                cur_mem = (cur_mem as u64).wrapping_add(delta) as i64;
+            }
+            let nd = if singleton {
+                1u64
+            } else {
+                let v = cur.get_var();
+                v
+            };
+            if cur.bad {
+                break;
+            }
+            let start = keys.len();
+            offs.push(start as u32);
+            let mut k = 0i64;
+            let mut prev_k = 0i64;
+            let mut unsorted = false;
+            for j in 0..nd {
+                let v = cur.get_var();
+                if cur.bad {
                     break;
                 }
-                let start = keys.len();
-                offs.push(start as u32);
-                let mut k = 0i64;
-                let mut prev_k = 0i64;
-                let mut unsorted = false;
-                for j in 0..nd {
-                    let (np, v, nb) = wire_get_var(cur_p, cur_end);
-                    cur_p = np;
-                    cur_bad |= nb;
-                    if cur_bad {
+                k = if j == 0 { wire_unzig(v) } else { (k as u64).wrapping_add(v) as i64 };
+                if has_mult {
+                    cur.skip_vars(1);
+                    if cur.bad {
                         break;
                     }
-                    k = if j == 0 { wire_unzig(v) } else { (k as u64).wrapping_add(v) as i64 };
-                    if has_mult {
-                        let (mp, mb) = wire_skip_var(cur_p, cur_end);
-                        cur_p = mp;
-                        cur_bad |= mb;
-                        if cur_bad {
-                            break;
-                        }
-                    }
-                    if j == 0 || k != prev_k {
-                        if j > 0 && k < prev_k {
-                            unsorted = true;
-                        }
-                        keys.push(k);
-                        prev_k = k;
-                    }
                 }
-                if cur_bad {
-                    offs.pop();
-                    keys.truncate(start);
-                    break;
-                }
-                if unsorted {
-                    keys[start..].sort_unstable();
-                    let mut w = start;
-                    for r in start..keys.len() {
-                        if w == start || keys[r] != keys[w - 1] {
-                            keys[w] = keys[r];
-                            w += 1;
-                        }
+                if j == 0 || k != prev_k {
+                    if j > 0 && k < prev_k {
+                        unsorted = true;
                     }
-                    keys.truncate(w);
+                    keys.push(k);
+                    prev_k = k;
                 }
-                members.push(cur_mem);
             }
-            offs.push(keys.len() as u32);
-            DecodedPck2Block {
-                members: members.into_boxed_slice(),
-                keys: keys.into_boxed_slice(),
-                offs: offs.into_boxed_slice(),
+            if cur.bad {
+                offs.pop();
+                keys.truncate(start);
+                break;
             }
-        };
-        Ok(out)
-    }
+            if unsorted {
+                keys[start..].sort_unstable();
+                let mut w = start;
+                for r in start..keys.len() {
+                    if w == start || keys[r] != keys[w - 1] {
+                        keys[w] = keys[r];
+                        w += 1;
+                    }
+                }
+                keys.truncate(w);
+            }
+            members.push(cur_mem);
+        }
+        offs.push(keys.len() as u32);
+        DecodedPck2Block {
+            members: members.into_boxed_slice(),
+            keys: keys.into_boxed_slice(),
+            offs: offs.into_boxed_slice(),
+        }
+    };
+    Ok(out)
 }
 
 #[derive(Debug)]
@@ -455,71 +436,41 @@ impl Pck2Cache {
         Ok(())
     }
 
-    pub(super) unsafe fn route_members_keys(
-        &mut self,
-        s: Section<'_>,
-        members: &[i64],
-        keys_out: &mut *mut i64,
-        nkeys_out: &mut u32,
-        multi_out: *mut CSiftScopeMultiKeyList,
-        keyless_out: &mut *mut i64,
-        nkeyless_out: &mut u32,
-    ) -> Result<(), SiftError> {
-        unsafe {
-            *multi_out = FromZeros::new_zeroed();
-            if members.is_empty() {
-                let (kbuf, klbuf) = (copy_slice_to_pg::<i64>(&[], 16)?, copy_slice_to_pg::<i64>(&[], 1)?);
-                (*keys_out, *keyless_out, *nkeys_out, *nkeyless_out) = (kbuf, klbuf, 0, 0);
-                return Ok(());
-            }
-            if !self.valid {
-                let (kbuf, klbuf) = (copy_slice_to_pg::<i64>(&[], 16)?, copy_slice_to_pg(members, 1)?);
-                (*keys_out, *nkeys_out, *keyless_out, *nkeyless_out) = (kbuf, 0, klbuf, members.len() as u32);
-                return Ok(());
-            }
-            let mut keys_vec: Vec<i64> = Vec::with_capacity(members.len().max(16));
-            let mut keyless_vec: Vec<i64> = Vec::new();
-            let mut multi_offs: Vec<u32> = Vec::new();
-            let mut multi_cnts: Vec<u32> = Vec::new();
-            let mut multi_keys: Vec<i64> = Vec::new();
-            let mut bidx = self.last_blk_idx;
-            let mut idx = self.last_member_idx;
-            for (i, &mem) in members.iter().enumerate() {
-                if (i & 1023) == 0 {
-                    check_interrupts()?;
-                }
-                let found = self.with_member_keys(s, mem, &mut bidx, &mut idx, |mk| {
-                    if mk.len() == 1 {
-                        keys_vec.push(mk[0]);
-                        true
-                    } else if !mk.is_empty() {
-                        multi_offs.push(multi_keys.len() as u32);
-                        multi_cnts.push(mk.len() as u32);
-                        multi_keys.extend_from_slice(mk);
-                        true
-                    } else {
-                        false
-                    }
-                })?;
-                if !found.unwrap_or(false) {
-                    keyless_vec.push(mem);
-                }
-            }
-            self.last_blk_idx = bidx;
-            self.last_member_idx = idx;
-            finish_route_members_keys(
-                &mut keys_vec,
-                &keyless_vec,
-                &multi_offs,
-                &multi_cnts,
-                &multi_keys,
-                keys_out,
-                nkeys_out,
-                multi_out,
-                keyless_out,
-                nkeyless_out,
-            )
+    pub(super) fn route_members_keys(&mut self, s: Section<'_>, members: &[i64]) -> Result<RoutedMembers, SiftError> {
+        if members.is_empty() || !self.valid {
+            return finish_route_members_keys(&mut Vec::new(), members, &[], &[], &[]);
         }
+        let mut keys_vec: Vec<i64> = Vec::with_capacity(members.len().max(16));
+        let mut keyless_vec: Vec<i64> = Vec::new();
+        let mut multi_offs: Vec<u32> = Vec::new();
+        let mut multi_cnts: Vec<u32> = Vec::new();
+        let mut multi_keys: Vec<i64> = Vec::new();
+        let mut bidx = self.last_blk_idx;
+        let mut idx = self.last_member_idx;
+        for (i, &mem) in members.iter().enumerate() {
+            if (i & 1023) == 0 {
+                check_interrupts()?;
+            }
+            let found = self.with_member_keys(s, mem, &mut bidx, &mut idx, |mk| {
+                if mk.len() == 1 {
+                    keys_vec.push(mk[0]);
+                    true
+                } else if !mk.is_empty() {
+                    multi_offs.push(multi_keys.len() as u32);
+                    multi_cnts.push(mk.len() as u32);
+                    multi_keys.extend_from_slice(mk);
+                    true
+                } else {
+                    false
+                }
+            })?;
+            if !found.unwrap_or(false) {
+                keyless_vec.push(mem);
+            }
+        }
+        self.last_blk_idx = bidx;
+        self.last_member_idx = idx;
+        finish_route_members_keys(&mut keys_vec, &keyless_vec, &multi_offs, &multi_cnts, &multi_keys)
     }
 
     pub fn from_decoded_blocks(blocks_in: Vec<(Vec<i64>, Vec<Vec<i64>>)>, key_index_budget: usize) -> Self {

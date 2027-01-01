@@ -119,7 +119,7 @@ pub(super) fn eval_lookup_btree(
         let np = cand.nprobe as usize;
         if !r.qual.is_null()
             && match_const_scankey(
-                idx,
+                unsafe { &*idx },
                 i,
                 a,
                 expr.cast(),
@@ -136,7 +136,7 @@ pub(super) fn eval_lookup_btree(
         }
         break;
     }
-    let is_unique = (rel_indflags(idx.cast()) & 4) != 0;
+    let is_unique = (rel_indflags(unsafe { idx.cast::<sift_abi::HostRel>().as_ref() }) & 4) != 0;
     let scored = sift_f2_part::lookup::dict::score_lookup_btree(cand.mask, want, is_unique, partial, nconst, nind);
     if !scored.ok {
         return Ok(false);
@@ -153,11 +153,11 @@ pub(super) fn eval_lookup_btree(
 }
 pub(super) fn lookup_btree_candidate(
     r: &CPdlListLookupResolved,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     idx: &sift_abi::HostRel,
     cand: &mut BtreeCand,
 ) -> Result<bool, SiftError> {
-    if sift_pdl_btree_usable(idx.as_ptr().cast(), snap) == 0 {
+    if sift_pdl_btree_usable(idx.as_ptr().cast(), snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) == 0 {
         return Ok(false);
     }
     if sift_pdl_has_predicate(idx.as_ptr().cast()) == 0 && sift_pdl_no_expr(idx.as_ptr().cast()) != 0 {
@@ -167,7 +167,7 @@ pub(super) fn lookup_btree_candidate(
 }
 pub(super) fn pack_lookup_probe(
     cand: &BtreeCand,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
     size_out: &mut usize,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
@@ -185,7 +185,7 @@ pub(super) fn pack_lookup_probe(
                 bytes += de as usize;
             }
         }
-        let ma = sift_pdl_pg_memory_context_alloc_zero(cx, bytes as u64)?;
+        let ma = sift_pdl_pg_memory_context_alloc_zero(cx.as_ptr(), bytes as u64)?;
         let probe = ma as *mut LookupProbeHdr;
         *size_out = bytes;
         let probe_ref = &mut *probe;
@@ -219,8 +219,8 @@ pub(super) fn pack_lookup_probe(
 }
 pub(crate) fn derived_lookup_plan_rs(
     r: &CPdlListLookupResolved,
-    snap: *mut sift_abi::HostSnap,
-    cx: *mut sift_abi::HostMemCtx,
+    snap: Option<&sift_abi::HostSnap>,
+    cx: &sift_abi::HostMemCtx,
     size: &mut usize,
     status: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
@@ -234,7 +234,9 @@ pub(crate) fn derived_lookup_plan_rs(
             blocked = true;
             continue;
         }
-        if !idx.is_null() && sift_pdl_xmin_pending(idx.cast(), snap) != 0 {
+        if !idx.is_null()
+            && sift_pdl_xmin_pending(idx.cast(), snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) != 0
+        {
             blocked = true;
         }
         let mut cand = BtreeCand::default();

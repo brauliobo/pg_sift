@@ -11,7 +11,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scube_dset_append, sift_scube_dset_ids, sift_scube_free, sift_smonth_find, sift_smonth_free, sift_smonth_init,
+    sift_scube_free, sift_smonth_find, sift_smonth_free, sift_smonth_init,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
@@ -131,14 +131,6 @@ unsafe fn rec_m(rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupMC {
 unsafe fn rec_ext(s: &SiftScopeShapeC, rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupExtC {
     unsafe { rec.add(((nk as usize) + 1) * size_of::<i64>() + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>()) }
         .cast::<SiftScopeGroupExtC>()
-}
-#[inline]
-fn repair_dim(cube: &mut SiftScopeCubeAccC, d: u32) -> *mut SiftScopeDimC {
-    if d < u32::from(cube.shape.ndims) {
-        &mut cube.dim[d as usize]
-    } else {
-        &mut cube.rollup[(d - u32::from(cube.shape.ndims)) as usize]
-    }
 }
 fn note_push(v: &mut Vec<SiftScopeMemberKeyC>, key: i64, member: i64) -> Result<(), sift_host::SiftError> {
     let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();

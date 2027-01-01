@@ -1,9 +1,9 @@
 //! Adds the parts a summary names to the parts of a read.
 use super::super::bridge_rt::{BridgeDeletes, BridgedPart, sift_f2s_bridge_deletes, sift_f2s_bridge_lookup};
-use super::super::ent_rt::sift_f2s_parts_add;
 use super::super::pg::{pg_try_copy, sift_pg_w5b_pdel_idx_build};
 use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_store_time_cols};
 use super::super::structs::CScopeParts;
+use super::super::structs::CScopeSlot;
 use super::bridge_read::{BridgeRead, UnnamedPart};
 use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 use crate::cube::object::part_at;
@@ -20,6 +20,7 @@ use sift_f2_scope_store::named_parts::{
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{free_opt, opt_slice_mut};
+use sift_pg_base::pg::pg_try_call;
 struct Resolver<'a> {
     p: *mut CScopeParts,
     plan: PlanSnapshotView<'a>,
@@ -38,9 +39,9 @@ struct Resolver<'a> {
 /// The pointers are the live parts, plan snapshot and open summary of one read, and `p` was
 /// allocated in the current memory context.
 pub(crate) unsafe fn add_named_parts(
-    p: *mut CScopeParts,
-    plan: *const CPlanSnapshot,
-    meta: *const SiftScopeMetaC,
+    p: &mut CScopeParts,
+    plan: &CPlanSnapshot,
+    meta: &SiftScopeMetaC,
 ) -> Result<NamedParts, SiftError> {
     // SAFETY: by contract.
     let (plan, meta, bridge) = unsafe { (PlanSnapshotView::new(&*plan), &*meta, BridgeRead::of(&*p)) };
@@ -110,9 +111,9 @@ impl<'a> Resolver<'a> {
         let (mut first, mut second, mut time_col) = (0, 0, 0);
         // SAFETY: `p` holds the open store and the configuration of the read.
         let time_leaf = unsafe {
-            let store = (*self.p).store.cast();
+            let store = (*self.p).store_ptr().cast();
             sift_pg_w5a_store_time_cols(store, &mut first, &mut second, &mut time_col);
-            (*(*self.p).sc).time_leaf
+            (*self.p).cfg().time_leaf
         };
         let flag = match time_leaf + 1 {
             col if col == first => Some(SIFT_CDLA_DIRTY_TIME0),
@@ -176,7 +177,7 @@ impl NamedPartsHost for Resolver<'_> {
     }
     fn lookup(&mut self, part_gen: u64) -> Result<Option<BridgeRecord>, SiftError> {
         // SAFETY: `p` holds the open relation.
-        let found = unsafe { pg_try_copy(|| sift_f2s_bridge_lookup((*self.p).rel, part_gen)) }?;
+        let found = unsafe { sift_f2s_bridge_lookup(((*self.p).rel).cast::<sift_abi::HostRel>().as_ref(), part_gen) }?;
         Ok(found.map(|part| {
             let record = BridgeRecord {
                 handle: self.retired.len() as u32,
@@ -193,7 +194,16 @@ impl NamedPartsHost for Resolver<'_> {
         // SAFETY: `desc` is a part of the plan or of a bridge record held by `self`.
         unsafe {
             let (rel, snap) = ((*self.p).rel, (*self.p).snap);
-            pg_try_copy(|| sift_f2s_bridge_deletes(rel, snap, (&raw const desc).cast(), part_id, sig, dead))
+            pg_try_copy(|| {
+                sift_f2s_bridge_deletes(
+                    sift_pg_base::pg::held(rel),
+                    sift_pg_base::pg::held(snap),
+                    (&raw const desc).cast(),
+                    part_id,
+                    sig,
+                    dead,
+                )
+            })
         }
     }
     fn mark_replacements(&mut self, new_gens: &[(u64, u64)]) -> Result<(), SiftError> {
@@ -235,14 +245,12 @@ impl NamedPartsHost for Resolver<'_> {
     fn add(&mut self, entry: u32, source: PartSource, part_id: u64, dead: Option<u32>) -> Result<(), SiftError> {
         let e = self.entry(entry)?;
         let (desc, dead) = (self.desc(source)?, self.dead_index(dead));
-        // SAFETY: `desc` is live and copied into the slot that `p` returns.
+        // SAFETY: `desc` is live and copied into the slot, and the parts are not borrowed.
         unsafe {
-            pg_try_copy(|| {
-                let (base, n) = (e.base_granule_idx, e.ngranules);
-                let slot = sift_f2s_parts_add(&*self.p, (&raw const desc).cast(), part_id, base, n);
-                (*slot).bridge_dead = dead;
-                (*slot).phys_first = sift_v3_part_phys_first_at(self.meta, entry);
-            })
+            let first = pg_try_call(|| sift_v3_part_phys_first_at(self.meta, entry))?;
+            let slot = CScopeSlot::new(&*ptr::from_ref(&desc).cast(), part_id, e.base_granule_idx, e.ngranules, first);
+            (*self.p).add_slot(CScopeSlot { bridge_dead: dead, ..slot })?;
         }
+        Ok(())
     }
 }

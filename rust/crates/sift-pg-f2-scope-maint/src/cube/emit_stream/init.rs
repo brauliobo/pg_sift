@@ -4,7 +4,7 @@ use crate::cube::ring_io::put_ring_as;
 use sift_pg_base::colz;
 use sift_pg_base::zero::FromZeros;
 unsafe fn emit_stream_alloc_init(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     wide: bool,
     nrings: u32,
     has_time: bool,
@@ -63,14 +63,15 @@ unsafe fn emit_stream_alloc_init(
         ]
         .into_iter()
         .filter(|(used, ..)| *used)
-        .try_for_each(|(_, pool, flag)| init_pool(pool, &mut *flag, mcxt, cap));
+        .try_for_each(|(_, pool, flag)| init_pool(pool, &mut *flag, sift_pg_base::pg::context(mcxt), cap));
         if let Err(e) = status {
             stream_close(raw);
             return Err(e);
         }
         if !shard_mode && use_opt {
-            let ow = palloc_in(mcxt, size_of::<SiftOptWritersC>(), true).cast::<SiftOptWritersC>();
-            sift_opt_writers_init(ow, mcxt, cap, ptr::null_mut());
+            let ow = palloc_in(sift_pg_base::pg::context(mcxt), size_of::<SiftOptWritersC>(), true)
+                .cast::<SiftOptWritersC>();
+            sift_opt_writers_init(ow, sift_pg_base::pg::context(mcxt), cap, ptr::null_mut());
             s.opt = ow;
         }
         Ok(raw)
@@ -80,7 +81,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     out: &mut (dyn ScopeOut + 'static),
     em: *const SiftEmitC,
     pool_limit: u64,
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     st_out: &mut *mut SiftEmitStreamState,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -143,7 +144,16 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
     unsafe {
         let caller = sift_host_current_mcxt();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let raw = match emit_stream_alloc_init(caller, wide, nrings, has_time, has_excl, true, false, pool_limit) {
+        let raw = match emit_stream_alloc_init(
+            sift_pg_base::pg::context(caller),
+            wide,
+            nrings,
+            has_time,
+            has_excl,
+            true,
+            false,
+            pool_limit,
+        ) {
             Ok(p) => p,
             Err(e) => {
                 drop(_mcxt);

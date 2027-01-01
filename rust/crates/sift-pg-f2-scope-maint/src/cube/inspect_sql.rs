@@ -7,7 +7,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftManifestScopeRef;
 unsafe fn inspect_row(
     rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     base: *mut u8,
     sref: &SiftManifestScopeRef,
     section_sizes: bool,
@@ -20,7 +20,7 @@ unsafe fn inspect_row(
         let mut a_flag0: bool = Default::default();
         crate::call_host_ptr(|err| {
             cube::sift_pg_cube_part_open(
-                rel.cast(),
+                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
                 core::ptr::from_ref(sref).cast::<sift_abi::ffi::CSiftManifestScopeRef>().cast_mut(),
                 m.as_mut_ptr().cast(),
                 &raw mut a_value0,
@@ -44,7 +44,7 @@ unsafe fn inspect_row(
         crate::call_host_ptr(|err| {
             cube::sift_pg_cube_scope_specs(
                 rsi.cast(),
-                rel.cast(),
+                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
                 base.cast(),
                 core::ptr::from_ref(sref).cast::<sift_abi::ffi::CSiftManifestScopeRef>().cast_mut(),
                 m.as_mut_ptr().cast(),
@@ -106,7 +106,13 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
                 let base_rel = ba_ptr3;
                 vac_began = !base_rel.is_null();
                 if res.is_ok() && ba_flag0 {
-                    res = inspect_row(rsi.cast(), rel.cast(), base_rel.cast(), &sref, section_sizes);
+                    res = inspect_row(
+                        rsi.cast(),
+                        rel.cast::<sift_abi::HostRel>().as_ref(),
+                        base_rel.cast(),
+                        &sref,
+                        section_sizes,
+                    );
                 }
             } else if kind == 2 {
                 let mut ra_ptr1: *mut u8 = core::ptr::null_mut();
@@ -124,7 +130,13 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
                     let nref = ra_number1 as usize;
                     for &sref in sift_pg_base::guard::opt_slice(refs, nref) {
                         if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-                            res = inspect_row(rsi.cast(), rel.cast(), ptr::null_mut(), &sref, section_sizes);
+                            res = inspect_row(
+                                rsi.cast(),
+                                rel.cast::<sift_abi::HostRel>().as_ref(),
+                                ptr::null_mut(),
+                                &sref,
+                                section_sizes,
+                            );
                             if res.is_err() {
                                 break;
                             }

@@ -14,13 +14,7 @@ struct SubLosses {
     time_ex: bool,
 }
 
-struct RepairCubeGuard(SiftScopeCubeAccC);
-impl Drop for RepairCubeGuard {
-    fn drop(&mut self) {
-        unsafe { sift_scube_free(&mut self.0) };
-    }
-}
-
+#[repr(transparent)]
 struct SubStateGuard(SiftKeySubStateC);
 impl Drop for SubStateGuard {
     fn drop(&mut self) {
@@ -74,7 +68,7 @@ unsafe fn repair_l2_from_slices(
         if l2r.has_time || l2r.dual_excl {
             return Ok(false);
         }
-        let mut repair = RepairCubeGuard(FromZeros::new_zeroed());
+        let mut repair = crate::cube::cube::CubeGuard::default();
         scube_init_inner(&raw mut repair.0, l2r.shape)?;
         let mut seen = mm_zero();
         let mut exact = true;
@@ -109,7 +103,7 @@ unsafe fn repair_l2_from_slices(
                 sift_f2a_scope_slice_cube_needs(old, gref.slice_id, true, true, &raw mut cube, &mut ok)?;
                 exact = ok;
                 if exact {
-                    sift_scope_fold_repair(&mut repair.0, &raw mut cube, &mut l2r.all, loss_all, &mut seen);
+                    sift_scope_fold_repair(&mut repair.0, &cube, &mut l2r.all, loss_all, &mut seen)?;
                     sift_scube_free(&raw mut cube);
                 }
             }
@@ -268,14 +262,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     }
                 }
                 if exact && !all_dirty {
-                    let raw_grans: Vec<SiftKeySubStateC> = grans.iter().map(|g| g.0).collect();
                     let mut pok = false;
                     sift_rs_f2a_scope_patch_node(
                         old,
                         &node,
                         mask,
-                        raw_grans.as_ptr(),
-                        raw_grans.len() as u32,
+                        grans.as_ptr().cast(),
+                        grans.len() as u32,
                         ptr::null(),
                         ptr::null(),
                         l2.l1_sh,
@@ -309,11 +302,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     }
                 }
                 if exact && !psub.is_null() && !grans.is_empty() {
-                    let raw_grans: Vec<SiftKeySubStateC> = grans.iter().map(|g| g.0).collect();
                     let mut pid = 0u64;
                     sift_f2a_scope_node_part_id(old, &node, &mut pid)?;
                     let mut pok = false;
-                    sift_rs_f2a_psub_sub_many(psub, pid, raw_grans.as_ptr(), raw_grans.len() as u32, &mut pok)?;
+                    sift_rs_f2a_psub_sub_many(psub, pid, grans.as_ptr().cast(), grans.len() as u32, &mut pok)?;
                     if !pok {
                         exact = false;
                     }
@@ -414,7 +406,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         })();
         sift_psub_free(psub.cast());
         if run_res.is_ok() && exact {
-            sift_scope_keep_l2(&mut *p, &mut *l2);
+            sift_scope_keep_l2(&mut *p, &mut *l2)?;
             if any_patched {
                 pr.patched_nodes = patched;
             } else if !patched.is_null() {

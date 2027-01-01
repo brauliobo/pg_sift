@@ -93,7 +93,7 @@ unsafe fn finish_patch_plan(
             status?;
             return Ok(false);
         }
-        sift_scope_keep_l2(&mut *p, &mut *l2);
+        sift_scope_keep_l2(&mut *p, &mut *l2)?;
         let pr = &mut *p;
         pr.patched_nodes = patched;
         dl.rows.sort_unstable();
@@ -332,7 +332,11 @@ unsafe fn patch_mem_node(
             }
             let caller_cx = sift_host_current_mcxt();
             let mut gran_cx = ptr::null_mut();
-            status = sift_f2a_allocset_exact_create(caller_cx, c"scope mem patch granule".as_ptr(), &mut gran_cx);
+            status = sift_f2a_allocset_exact_create(
+                sift_pg_base::pg::context(caller_cx),
+                c"scope mem patch granule".as_ptr(),
+                &mut gran_cx,
+            );
             if status.is_err() {
                 sift_scube_free(&raw mut slice);
                 sift_scope_sub_state_free(&mut g_st);
@@ -399,7 +403,7 @@ unsafe fn patch_mem_node(
                         *next_new_sid += 1;
                         s
                     };
-                    status = put_slice_swap(dl, sid, gidx, &raw const slice);
+                    status = put_slice_swap(dl, sid, gidx, &slice);
                     gref.slice_id = sid;
                 } else if !was_sliced {
                     gref.slice_id = SIFT_SCOPE_INLINE_SCAN;

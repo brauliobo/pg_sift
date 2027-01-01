@@ -4,7 +4,7 @@ use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
     entry: *mut CLookupDirtyView,
     r: *const CPdlListLookupResolved,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     h: *const SiftDerivedListHdr,
 ) -> bool {
     pg_call_val(|| {
@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
                     rv.heap[idx],
                     rv.journal[idx],
                     stamp.cast(),
-                    snap.cast(),
+                    snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
                     (&raw mut d).cast(),
                     us[0],
                     us[1],
@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
                 &mut ev.entity_bloom_union,
             )?;
         }
-        let lk_mask = lookup_attrs_mask(hv, ptr::null_mut(), ptr::null_mut(), rv.where_str, rv.qual.cast())?;
+        let lk_mask = lookup_attrs_mask(hv, None, None, rv.where_str, rv.qual.cast())?;
         if let Some(mut lk) = fetch_dirty(1, &raw const hv.lookup_stamp, [lk_mask, u64::from(spec_sig), spec64])? {
             ev.lookup_exact = lk.ok && lk.map_exact;
             ev.lookup_unchanged = lk.unchanged;
@@ -76,14 +76,14 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
     nslots: u32,
     base: *mut u8,
     schema: *const CColSchema,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> bool {
     unsafe {
         pg_call_val(|| {
             let lp = &*lookup;
             let index = lp.source;
             let opts = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
-            let list = list_lookup_option_ptr(index.cast());
+            let list = list_lookup_option_ptr(sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()));
             if !lp.deps_loaded() {
                 sift_pg_base::pg::pg_try_call(|| {
                     sift_derived_list_load_deps(lookup);
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 (*schema).ncols,
                 ptr::null(),
                 snap,
-                root_cx.cast(),
+                sift_pg_base::pg::context(root_cx.cast()),
                 val_buf.as_mut_ptr().cast(),
             )?;
             drop(_mcxt);
@@ -169,7 +169,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
     unsafe {
         pg_call_val(|| {
             *row_card_out = ptr::null_mut();
-            if list_lookup_option_ptr(index.cast()).is_null() {
+            if list_lookup_option_ptr(sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>())).is_null() {
                 return Ok(ptr::null_mut());
             }
             let pa = sift_pdl_pg_col_options_preagg(index.cast())?;
@@ -177,7 +177,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
             if dis != 0 {
                 return Ok(ptr::null_mut());
             }
-            let source = list_lookup_source_rs(index)?;
+            let source = list_lookup_source_rs(&*index)?;
             let cache = sift_pg_base::pg::pg_try_call(|| {
                 sift_host_lookup_begin_open(
                     (&raw const source).cast(),
@@ -392,7 +392,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
 }
 pub(crate) unsafe fn sift_derived_cache_prepare_view(
     r: *const CPdlListLookupResolved,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
 ) -> CDerivedListBuildView {
     unsafe {
         let mut out = <CDerivedListBuildView as FromZeros>::new_zeroed();
@@ -411,7 +411,16 @@ pub unsafe extern "C" fn sift_derived_cache_open(
     parent_cx: *mut sift_abi::HostMemCtx,
     validation: *mut c_void,
 ) -> *mut CDerivedListCache {
-    pg_call_val(|| derived_cache_open_rs(unsafe { &*source }, ncols, view, snap, parent_cx, validation))
+    pg_call_val(|| {
+        derived_cache_open_rs(
+            unsafe { &*source },
+            ncols,
+            view,
+            unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() },
+            unsafe { sift_pg_base::pg::context(parent_cx) },
+            validation,
+        )
+    })
 }
 pub unsafe extern "C" fn sift_list_lookup_ddl(source: *const CListLookupSource) {
     pg_call(|| {
@@ -419,7 +428,7 @@ pub unsafe extern "C" fn sift_list_lookup_ddl(source: *const CListLookupSource) 
         let mut r = CPdlListLookupResolved::default();
         if !s.decl.is_null() && list_lookup_resolve_rs(s, &mut r, true, None)? == PDL_LOOKUP_OK {
             clear_lookup_columns(unsafe { &*s.index.cast() }, None)?;
-            depend_on_lookup(s.index, &r)?;
+            depend_on_lookup(unsafe { sift_pg_base::pg::held(s.index) }, &r)?;
         }
         list_lookup_resolved_close_rs(&mut r, PDL_NO_LOCK)
     });
@@ -434,7 +443,7 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, b
             if lookup.is_null() {
                 return Ok(());
             }
-            let current = list_lookup_option_ptr(index.cast());
+            let current = list_lookup_option_ptr(&*index.cast::<sift_abi::HostRel>());
             if !current.is_null() && cstr_to_str(lookup) == cstr_to_str(current) {
                 return Ok(());
             }

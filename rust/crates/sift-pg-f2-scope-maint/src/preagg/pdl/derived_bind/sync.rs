@@ -8,7 +8,7 @@ pub unsafe extern "C" fn sift_derived_identity(
 ) -> SiftDerivedLinkHeader {
     unsafe {
         pg_call_val(|| {
-            let ops = derived_ops_rs(index.cast())?;
+            let ops = derived_ops_rs(index.cast::<sift_abi::HostRel>().as_ref())?;
             let sh = sift_pdl_pg_describe_columns(index.cast(), ptr::from_ref(ops).cast())?;
             let mut h = SiftDerivedLinkHeader {
                 spec_hash: sh as u32,
@@ -16,8 +16,8 @@ pub unsafe extern "C" fn sift_derived_identity(
                 ..SiftDerivedLinkHeader::default()
             };
             if derived_kind_rs(rel_am(index.cast())) == PDL_AM_PREAGG
-                && (preagg_index_granularity_rs(index.cast()) == PDL_PREAGG_GRANULE
-                    || !list_lookup_option_ptr(index.cast()).is_null()
+                && (preagg_index_granularity_rs(&*index.cast::<sift_abi::HostRel>()) == PDL_PREAGG_GRANULE
+                    || !list_lookup_option_ptr(&*index.cast::<sift_abi::HostRel>()).is_null()
                     || preagg_index_uses_part_partials_rs(base.as_ref(), &*index)?)
             {
                 h.link_mode = PDL_DERIVED_GRANULE_LINKS;
@@ -34,19 +34,22 @@ pub unsafe extern "C" fn sift_derived_identity(
     }
 }
 pub unsafe extern "C" fn sift_derived_set_options(index: *mut sift_abi::HostRel, cmds: *const sift_abi::PgList) {
-    pg_call(|| derived_set_options_rs(index, cmds.cast()));
+    pg_call(|| derived_set_options_rs(unsafe { &*index }, cmds.cast()));
 }
 pub unsafe extern "C" fn sift_derived_localize_base(index: *mut sift_abi::HostRel) {
-    pg_call(|| derived_localize_base_rs(index));
+    pg_call(|| derived_localize_base_rs(unsafe { &*index }));
 }
 pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::HostRel) {
     pg_call(|| {
         let heap = sift_pdl_pg_table_open(u64::from(rel_indrelid(index.cast())), PDL_NO_LOCK, u64::from(true))?;
-        let old = derived_base_oid_rs(heap.cast(), rel_oid(index.cast()))?;
-        let baseoid = pinned_base(heap.cast(), index)?;
+        let old = derived_base_oid_rs(
+            unsafe { sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) },
+            rel_oid(index.cast()),
+        )?;
+        let baseoid = pinned_base(unsafe { &*heap.cast::<sift_abi::HostRel>() }, unsafe { &*index })?;
         if baseoid != 0 {
             let base = sift_pdl_pg_index_open(u64::from(baseoid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
-            derived_depend_rs(index, old, base.cast())?;
+            derived_depend_rs(unsafe { &*index }, old, base.cast())?;
             sift_pdl_pg_index_close(base, PDL_ACCESS_SHARE_LOCK)?;
         }
         sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
@@ -59,7 +62,7 @@ pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
         let children = ch;
         unsafe { sift_derived_sync_parent_depend(parent.cast()) };
         for child in unsafe { sift_pg_base::pg::ast::list_iter_oid(children.cast()) } {
-            sync_attached(parent.cast(), child, false)?;
+            sync_attached(unsafe { sift_pg_base::pg::held(parent.cast::<sift_abi::HostRel>()) }, child, false)?;
         }
         list_free_pg(children.cast())?;
         sift_pdl_pg_index_close(parent, PDL_NO_LOCK)
@@ -89,7 +92,11 @@ pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut sift_abi::PgNode)
                         if unsafe { sift_am_oid_is_derived(am_a as u32) } {
                             let idx = sift_pdl_pg_index_open(u64::from(parent), PDL_NO_LOCK, u64::from(true))?;
                             let cr = sift_pdl_pg_range_var_get_relid(name.cast(), PDL_NO_LOCK, 0)?;
-                            sync_attached(idx.cast(), cr as u32, true)?;
+                            sync_attached(
+                                unsafe { sift_pg_base::pg::held(idx.cast::<sift_abi::HostRel>()) },
+                                cr as u32,
+                                true,
+                            )?;
                             sift_pdl_pg_index_close(idx, PDL_NO_LOCK)?;
                         }
                     } else {

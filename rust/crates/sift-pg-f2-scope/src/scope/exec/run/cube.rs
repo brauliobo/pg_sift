@@ -5,7 +5,6 @@ use crate::scope::exec::run::pg::{PfreeGuard, cstring_to_text};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::ptr;
-use sift_abi::HostScopeEntity;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 
@@ -43,9 +42,9 @@ impl OwnedCube {
     }
 
     /// Adds the distinct values of set `d`, or `None` when there are too many to keep.
-    pub(crate) fn add_dset(&mut self, d: usize, ids: Option<&[i64]>) {
-        // SAFETY: the cube owns its sets and `d` is checked against them.
-        unsafe { scube_dset_append(&mut self.0, d as u32, ids) };
+    pub(crate) fn add_dset(&mut self, d: usize, ids: Option<&[i64]>) -> Result<(), SiftError> {
+        // SAFETY: the cube owns its sets.
+        unsafe { self.0.append_dset(d, ids) }
     }
 
     pub(crate) fn merge(&mut self, other: &Self) -> Result<(), SiftError> {
@@ -78,10 +77,7 @@ pub unsafe fn scube_free(c: &mut SiftScopeCubeAccC) {
     unsafe { crate::f2::cube::cube::sift_scube_free(c) };
 }
 
-#[inline]
-pub unsafe fn scube_copy(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) {
-    unsafe { crate::f2::cube::cube::sift_scube_copy(dst, src) };
-}
+pub(crate) use crate::f2::cube::cube::sift_scube_copy as scube_copy;
 
 #[inline]
 pub unsafe fn scube_merge(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), SiftError> {
@@ -96,12 +92,6 @@ pub unsafe fn scube_flatten_leaves(c: &mut SiftScopeCubeAccC) {
 pub(crate) use crate::f2::cube::cube::sift_scube_distinct as scube_distinct;
 pub(crate) use crate::f2::cube::cube::sift_scube_dset_ids as scube_dset_ids;
 pub(crate) use crate::f2::cube::cube::sift_scube_none as scube_none;
-
-#[inline]
-pub unsafe fn scube_dset_append(cube: &mut SiftScopeCubeAccC, d: u32, ids: Option<&[i64]>) {
-    let (from, n) = ids.map_or((ptr::null(), 1), |s| (s.as_ptr(), s.len() as u32));
-    unsafe { crate::f2::cube::cube::sift_scube_dset_append(cube, d, from, n) };
-}
 
 pub unsafe fn scube_take_out(
     acc: &mut SiftScopeCubeAccC,
@@ -142,12 +132,11 @@ pub unsafe fn scube_add_row_checked(
 pub unsafe fn scope_months_live_vec(
     meta: &SiftScopeMetaC,
     root: &SiftScopeL2RootC,
-    entity: Option<&HostScopeEntity>,
+    entity: crate::f2::scope::store::entity::ScopeEntity<'_>,
 ) -> Result<Vec<i32>, SiftError> {
-    let ent_p = entity.map_or(ptr::null(), ptr::from_ref);
     unsafe {
         let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
-        crate::f2::cube::delta::sift_rs_f2a_scope_months_live(meta, root, ent_p, &mut m_ptr, &mut nm)?;
+        crate::f2::cube::delta::sift_rs_f2a_scope_months_live(meta, root, entity, &mut m_ptr, &mut nm)?;
         let _guard = PfreeGuard(m_ptr);
         Ok(crate::guard::opt_slice(m_ptr, nm as usize).to_vec())
     }
@@ -157,11 +146,10 @@ pub unsafe fn scope_overlay_classify_checked(
     meta: &SiftScopeMetaC,
     root: Option<&SiftScopeL2RootC>,
     key: i64,
-    entity: Option<&HostScopeEntity>,
+    entity: crate::f2::scope::store::entity::ScopeEntity<'_>,
     changed: &[i64],
 ) -> Result<SiftScopeEditC, SiftError> {
     let root_p = root.map_or(ptr::null(), ptr::from_ref);
-    let ent_p = entity.map_or(ptr::null(), ptr::from_ref);
     let changed_p = if changed.is_empty() { ptr::null() } else { changed.as_ptr() };
     let mut ed = SiftScopeEditC::default();
     unsafe {
@@ -169,7 +157,7 @@ pub unsafe fn scope_overlay_classify_checked(
             meta,
             root_p,
             key,
-            ent_p,
+            entity,
             changed_p,
             ptr::null(),
             changed.len() as u32,

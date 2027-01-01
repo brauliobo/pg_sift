@@ -262,7 +262,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
 ) -> Result<Option<DistMemberIds<'a>>, sift_host::SiftError> {
     if let Some(d) = cube_dset_at(c, 0) {
         if !d.overflow {
-            if d.n > max_members {
+            if d.count() > max_members {
                 return Ok(None);
             }
             return Ok(Some(DistMemberIds::Borrowed(pg_scope_dset_ids(c, 0))));
@@ -553,7 +553,7 @@ impl<'a> EmCubeReader<'a> {
                     return Ok(false);
                 }
                 let (mut cube, mut has) = (SiftScopeCubeAccC::default(), [false; 1]);
-                sc.members_cubes(&[eid], to_f2b_span(use_span), core::slice::from_mut(&mut cube), &mut has)?;
+                sc.entity().members_cubes(&[eid], to_f2b_span(use_span), core::slice::from_mut(&mut cube), &mut has)?;
                 if !has[0] {
                     return Ok(false);
                 }

@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_preagg_apply_corrections<'a>(
         if !spec.predicate.is_null() || section.is_empty() {
             return None;
         }
-        crate::pg_result_val(core::ptr::null_mut(), || {
+        crate::pg_result_val(None, || {
             let ncols = spec.plan.ncols.max(0) as usize;
             let dicts: Vec<_> =
                 opt_slice(dicts, ncols).iter().map(|d| d.as_ref().map(|d| dict_enc_strings(d))).collect();

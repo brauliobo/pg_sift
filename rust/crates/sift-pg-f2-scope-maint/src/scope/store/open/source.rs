@@ -5,7 +5,8 @@ use super::super::cfg::structs::{CF2Store, CScopeCfgFull};
 use super::super::dims::rt::sift_f2s_dims_of;
 use super::super::list::meas_exec::CSiftScopeListMeasures;
 use super::super::list::meas_rt::{sift_f2s_list_value_leaf, sift_f2s_lists_of, sift_f2s_lists_possible};
-use super::super::pg::{pg_try_copy, sift_pg_w4_readiness};
+use super::super::pg::pg_try_copy;
+use super::super::scan_storage::base_readiness;
 use super::super::state::CSiftScopeListMeasure;
 use super::super::storage_api::sift_scope_storage_open;
 use super::super::types::{sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end};
@@ -79,7 +80,7 @@ impl<'r> ScopeSource<'r> {
         let storage = CSiftScopeStorage::new(base, summaries);
         // SAFETY: the index is open; its store lives with it.
         let store = unsafe {
-            sift_pg_f2_store_open(base, &mut store)?;
+            sift_pg_f2_store_open(base.cast::<sift_abi::HostRel>().as_ref(), &mut store)?;
             store.cast::<CF2Store>().as_ref()
         };
         Ok(Self { storage, store: store.ok_or_else(|| SiftError::invariant("an index without a store"))?, ord })
@@ -90,10 +91,10 @@ impl<'r> ScopeSource<'r> {
     }
     /// Whether the scope can answer for `snap` and its layout can be read.
     pub fn is_ready(&self, snap: &HostSnap) -> Result<bool, SiftError> {
-        let (base, mut readiness) = (self.storage.base, 0);
+        let base = self.storage.base;
         // SAFETY: the relation is open and the snapshot live.
         unsafe {
-            sift_pg_w4_readiness(base, snap.as_ptr(), &mut readiness)?;
+            let readiness = pg_try_copy(|| base_readiness(base, snap.as_ptr()))??;
             Ok(readiness == SIFT_SCOPE_READY
                 && (self.storage.summaries != base || pg_try_copy(|| sift_f2s_supported(self.store, self.ord))?))
         }
@@ -157,10 +158,9 @@ impl<'r> ScopeSource<'r> {
         // SAFETY: the store, the configuration and the open summary are borrowed for the calls.
         unsafe {
             let fits = pg_try_copy(|| {
-                let fits = sift_f2s_maps_of(cfg_ptr.cast(), store.cast(), ptr::from_ref(meta).cast())
-                    && sift_f2s_lists_of(cfg_ptr, store, meta);
+                let fits = sift_f2s_maps_of(&mut *cfg_ptr, self.store, meta) && sift_f2s_lists_of(cfg_ptr, store, meta);
                 if fits {
-                    sift_f2s_dims_of(cfg_ptr, store, meta);
+                    sift_f2s_dims_of(&mut *cfg_ptr, self.store, meta);
                 }
                 fits
             })?;

@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 pub(crate) unsafe fn sift_pg_mc_gran_spans(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     f: *const c_void,
     keys: *const c_void,
@@ -19,22 +19,29 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            nspans =
-                crate::host::sift_f2_granule_spans(rel, part, f.cast(), keys.cast(), plan.cast(), sp_buf.cast(), mcxt);
+            nspans = crate::host::sift_f2_granule_spans(
+                rel.as_ptr(),
+                part,
+                f.cast(),
+                keys.cast(),
+                plan.cast(),
+                sp_buf.cast(),
+                mcxt,
+            );
             *items_out = *(sp_buf.cast::<*const [u32; 2]>());
         })
     }?;
     Ok(nspans)
 }
 pub(crate) unsafe fn sift_pg_mc_skip_open(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     part: *mut sift_pg_col::host::types::CSiftPart,
     def: *const c_void,
     has_mem: bool,
     lf: i32,
     vals: *const CColVal,
     n: u32,
-    ps_cx: *mut HostMemCtx,
+    ps_cx: &HostMemCtx,
     sk_out: &mut *mut c_void,
     q_out: &mut *mut c_void,
     skip_all_out: &mut bool,
@@ -69,15 +76,15 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         }
         crate::scope::store::pg::pg_try_copy(|| {
             let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
-            ps.cx = ps_cx;
-            let sk = crate::host::sift_skip_open(rel, part);
+            ps.cx = ps_cx.as_ptr();
+            let sk = crate::host::sift_skip_open(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part);
             *sk_out = sk.cast();
             *q_out = crate::host::sift_skip_query(sk, def.cast(), &pr, dc.cast(), (&raw mut ps).cast()).cast();
         })
     }
 }
 pub(crate) unsafe fn sift_pg_mc_skip_probe(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     part: *mut sift_pg_col::host::types::CSiftPart,
     sk: *mut c_void,
     q: *mut c_void,
@@ -86,7 +93,14 @@ pub(crate) unsafe fn sift_pg_mc_skip_probe(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            *prune_out = crate::host::sift_skip_probe(rel, part, sk.cast(), q.cast(), g, false) == 0; // SIFT_SKIP_PRUNE
+            *prune_out = crate::host::sift_skip_probe(
+                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                part,
+                sk.cast(),
+                q.cast(),
+                g,
+                false,
+            ) == 0; // SIFT_SKIP_PRUNE
         })
     }
 }
@@ -97,14 +111,14 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     n: u32,
     mz: *const CSiftZone,
     nrows: u16,
-    ps_cx: *mut HostMemCtx,
+    ps_cx: &HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
     let mut none = false;
     let pr = CColPred { col: lf, op: COL_CMP_IN, nvals: n as i32, vals: vals.cast(), ..Default::default() };
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
-            ps.cx = ps_cx;
+            ps.cx = ps_cx.as_ptr();
             none = matches!(
                 crate::host::sift_f2_zone_verdict(
                     def.cast(),

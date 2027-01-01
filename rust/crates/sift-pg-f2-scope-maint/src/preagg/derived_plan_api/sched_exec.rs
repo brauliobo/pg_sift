@@ -235,7 +235,8 @@ unsafe fn flush_claims(s: &mut CSchedule) {
             );
             let records: RecordSpool<SiftDerivedRecord> = RecordSpool::from_raw(records.cast());
             for _ in 0..c.records.len as usize / size_of::<SiftDerivedRecord>() {
-                let record = crate::pg_result_val(s.leader.index, || records.read());
+                let record =
+                    crate::pg_result_val(s.leader.index.cast::<sift_abi::HostRel>().as_ref(), || records.read());
                 pg_global::result(|| (*s.build).append(&record, false));
             }
             (*s.build).base_rows_rescanned += c.rows;
@@ -435,7 +436,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: *co
         let mw = &*walk;
         ledger.validated.version = mw.version;
         ledger.output = SiftDerivedOutput {
-            pending: Some(crate::pg_result_val(ptr::null_mut(), || RecordSpool::begin(8192))),
+            pending: Some(crate::pg_result_val(None, || RecordSpool::begin(8192))),
             open: true,
             ..Default::default()
         };

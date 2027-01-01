@@ -76,7 +76,7 @@ impl MergeRow {
     fn cube(&self, shape: SiftScopeShapeC) -> Result<OwnedCube, SiftError> {
         let mut cube = OwnedCube::with_leaves(shape, self.count, &self.leaf)?;
         for (d, ids) in self.dsets.iter().enumerate().take(usize::from(shape.ndsets)) {
-            cube.add_dset(d, ids.as_deref());
+            cube.add_dset(d, ids.as_deref())?;
         }
         Ok(cube)
     }

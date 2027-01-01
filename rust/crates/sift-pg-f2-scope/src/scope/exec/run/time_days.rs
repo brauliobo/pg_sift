@@ -26,7 +26,6 @@ use sift_f2_cube::shape::{
     scope_month_first,
 };
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 
 const SIFT_SCOPE_DAY_GROUP_MAX: i64 = 4096;
 
@@ -215,7 +214,7 @@ where
             && crate::f2::cube::object::key_is_part_local(sc.meta(), key_ord)?;
         let batched_v3 = is_v3_pl && ndays <= 1096;
         let slot_stride = if batched_v3 { ndays as usize } else { 31usize };
-        let mut day: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); slot_stride * 2];
+        let mut day: Vec<SiftScopeCubeAccC> = super::super::empty_cubes(slot_stride * 2);
         let mut has: Vec<bool> = vec![false; slot_stride * 2];
         let mut pend_acc = SiftScopeCubeAccC::default();
         let mut has_pend = false;
@@ -305,8 +304,7 @@ where
                                 }
                             }
                             if !ac.is_null() {
-                                let mut ac_val = *ac;
-                                let r = take_cube(&mut acc, &mut have, &mut ac_val, true);
+                                let r = take_cube(&mut acc, &mut have, &mut *ac, true);
                                 drop(PfreeGuard(ac));
                                 r?;
                             }
@@ -338,7 +336,7 @@ where
                                             emit(&pend_acc, key, pend_bucket)?;
                                             scube_free(&mut pend_acc);
                                         }
-                                        pend_acc = acc;
+                                        pend_acc = core::mem::take(&mut acc);
                                         pend_datum = out_datum;
                                         pend_bucket = bk;
                                         has_pend = true;
@@ -472,7 +470,7 @@ pub unsafe fn dist_check(
         if c.shape.ndsets == 0
             || c.dset[0].is_null()
             || (*c.dset[0]).overflow
-            || (*c.dset[0]).n > DIST_FALLBACK_MAX_MEMBERS
+            || (*c.dset[0]).count() > DIST_FALLBACK_MAX_MEMBERS
         {
             return Ok(false);
         }
@@ -482,9 +480,7 @@ pub unsafe fn dist_check(
         if dp.has_whole && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 || meta.entity_month.len() == 0) {
             return Ok(false);
         }
-        let mut n = 0u32;
-        let ids_p = scube_dset_ids(c, 0, &mut n);
-        let ids = crate::guard::opt_slice(ids_p, n as usize);
+        let ids = scube_dset_ids(c, 0);
         let mut cnt = 0u64;
         let mut rem: Vec<i64> = Vec::new();
         for &eid in ids {
@@ -519,7 +515,7 @@ pub unsafe fn dist_check(
             }
         }
         if dp.nedges > 0 && !rem.is_empty() {
-            let mut cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+            let mut cubes: Vec<SiftScopeCubeAccC> = super::super::empty_cubes(SIFT_SCOPE_MEMBERS_BATCH);
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
             for e in 0..(dp.nedges as usize) {
                 if rem.is_empty() {
@@ -529,7 +525,7 @@ pub unsafe fn dist_check(
                 for batch in rem.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
                     let nb = batch.len();
                     check_interrupts_rs()?;
-                    sc.members_cubes(batch, to_f2b_span(dp.edges[e]), &mut cubes, &mut has)?;
+                    sc.entity().members_cubes(batch, to_f2b_span(dp.edges[e]), &mut cubes, &mut has)?;
                     let mut ok = true;
                     for k in 0..nb {
                         let mut hit = false;

@@ -69,6 +69,7 @@ sift-f2-fsm.workspace = true
 sift-f2-manifest.workspace = true
 sift-f2-derived.workspace = true
 sift-f2-part.workspace = true
+sift-f2-scope-store.workspace = true
 sift-f2-l0.workspace = true
 
 [lints.rust]

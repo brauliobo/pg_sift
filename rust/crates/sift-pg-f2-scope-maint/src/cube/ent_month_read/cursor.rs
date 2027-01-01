@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
             let cube_len = u64::from(e.cube_len);
             let mut process_bytes = |bytes: *const c_char| -> Result<(), SiftError> {
                 if any {
-                    if let Some(folded_ok) = scube_fold_bytes_into(bytes, e.cube_len, out) {
+                    if let Some(folded_ok) = scube_fold_bytes_into(bytes, e.cube_len, &mut *out)? {
                         if !folded_ok {
                             return Err(damaged_cube());
                         }

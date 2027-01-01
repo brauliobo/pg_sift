@@ -1,12 +1,12 @@
+use super::tree_types::CScopeChunkReader;
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 use crate::scope::store::{
-    CScopePlaneSpan, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_HDR, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1,
-    SEC_SCOPE_L2, SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_TOPK, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_PAGE_PAYLOAD,
+    SEC_SCOPE_COW_CHUNK, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_HDR, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2,
+    SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_TOPK, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_PAGE_PAYLOAD,
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_META_MAGIC,
-    SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SEC_TOPK_BLOCKS, SIFT_SMETA_TOPK_WIDE,
+    SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SEC_TOPK_BLOCKS, SIFT_SMETA_TOPK_WIDE, ScopePlaneSpan,
 };
-use core::ffi::c_void;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const L0_SLICE_ENTRY_SIZE: u32 = 32;
@@ -16,10 +16,9 @@ const TOPK_ENTRY_WIDE_SIZE: u32 = 16;
 const TOPK_BLOCK_SIZE: u64 = 8;
 pub(crate) use crate::f2::scope::store::chunk::part_plan::{le_u32, le_u64};
 pub(crate) use crate::host::read_u16_le as le_u16;
-use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_packed_read;
+use crate::scope::store::pg_leaf::ctree_packed_read;
 pub(crate) use crate::scope::store::pg_leaf::{
     count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused, count_reused_payload,
-    sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow,
 };
 use crate::scope::store::syn_rt::ctree_verify_part as sift_f2b_hook_ctree_verify_part;
 fn footer_span_sec(
@@ -27,7 +26,7 @@ fn footer_span_sec(
     e_off: u64,
     e_len: u64,
     width: u32,
-) -> Result<Option<Option<CScopePlaneSpan>>, SiftError> {
+) -> Result<Option<Option<ScopePlaneSpan>>, SiftError> {
     if e_len < 16 {
         return Ok(None);
     }
@@ -42,136 +41,124 @@ fn footer_span_sec(
     }
     let span_off = e_off + e_len - 16 - extra - span_bytes;
     if span_off <= u64::from(u32::MAX) && span_bytes <= u64::from(u32::MAX) - span_off {
-        return Ok(Some(Some(CScopePlaneSpan { off: span_off as u32, nrec, width })));
+        return Ok(Some(Some(ScopePlaneSpan { off: span_off as u32, nrec, width })));
     }
     Ok(Some(None))
 }
-pub(crate) unsafe fn sift_rs_f2b_plane_spans(
-    obj: Section<'_>,
-    spans: *mut CScopePlaneSpan,
-    count_out: *mut i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let obj_len = obj.len();
-        if obj_len < 16 {
-            *count_out = -1;
-            return Ok(());
-        }
-        let mut tr = [0u8; 16];
-        obj.read_into(obj_len - 16, &mut tr)?;
-        let magic = le_u32(&tr, 0);
-        let nsec = le_u32(&tr, 4);
-        let dir_off = le_u64(&tr, 8);
-        if magic != SIFT_SCOPE_META_MAGIC
-            || nsec as usize > SIFT_SCOPE_SECTIONS_CAP
-            || dir_off > obj_len - 16
-            || obj_len - 16 - dir_off != u64::from(nsec) * 24
-        {
-            *count_out = -1;
-            return Ok(());
-        }
-        let mut dir_buf = vec![0u8; (nsec as usize) * 24];
-        if !dir_buf.is_empty() {
-            obj.read_into(dir_off, &mut dir_buf)?;
-        }
-        let mut hdr = [0u8; 160];
-        let mut have_hdr = false;
-        for i in 0..(nsec as usize) {
-            let b = &dir_buf[i * 24..(i + 1) * 24];
-            let tag = le_u16(b, 0);
-            let off = le_u64(b, 8);
-            let len = le_u64(b, 16);
-            if tag == SEC_SCOPE_HDR && len >= 160 {
-                obj.read_into(off, &mut hdr)?;
-                have_hdr = le_u32(&hdr, 0) == SIFT_SCOPE_META_MAGIC;
-            }
-        }
-        if !have_hdr {
-            *count_out = -1;
-            return Ok(());
-        }
-        let hdr_flags = le_u32(&hdr, 8);
-        let hdr_nkeys = le_u32(&hdr, 16);
-        let ring = if (hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0 { TOPK_ENTRY_WIDE_SIZE } else { TOPK_ENTRY_SIZE };
-        let mut out_spans: Vec<CScopePlaneSpan> = Vec::with_capacity(SIFT_SCOPE_SECTIONS_CAP);
-        for i in 0..(nsec as usize) {
-            let b = &dir_buf[i * 24..(i + 1) * 24];
-            let tag = le_u16(b, 0);
-            let flags = le_u16(b, 2);
-            let off = le_u64(b, 8);
-            let len = le_u64(b, 16);
-            match tag {
-                SEC_SCOPE_L0_SLICE | SEC_SCOPE_L1 | SEC_SCOPE_L2 => {
-                    let rec_sz = match tag {
-                        SEC_SCOPE_L0_SLICE => L0_SLICE_ENTRY_SIZE,
-                        SEC_SCOPE_L1 => L1_NODE_SIZE,
-                        _ => L2_ROOT_SIZE,
-                    };
-                    match footer_span_sec(obj, off, len, rec_sz)? {
-                        Some(Some(sp)) => out_spans.push(sp),
-                        Some(None) => {}
-                        None => {
-                            *count_out = -1;
-                            return Ok(());
-                        }
-                    }
-                }
-                SEC_SCOPE_TOPK => {
-                    if flags == 0 {
-                        let nrec = len / u64::from(ring);
-                        if off <= u64::from(u32::MAX)
-                            && nrec <= u64::from(u32::MAX)
-                            && nrec * u64::from(ring) <= u64::from(u32::MAX) - off
-                        {
-                            out_spans.push(CScopePlaneSpan { off: off as u32, nrec: nrec as u32, width: ring });
-                        }
-                    } else if flags == SIFT_SEC_TOPK_BLOCKS as u16 && len >= TOPK_BLOCK_SIZE {
-                        let nblocks = u64::from(hdr_nkeys).div_ceil(SIFT_SCOPE_KEY_BLOCK as u64) + 1;
-                        let body = len.wrapping_sub(nblocks * TOPK_BLOCK_SIZE);
-                        let nrec = body / u64::from(ring);
-                        let mut end = [0u8; 8];
-                        obj.read_into(off + len - TOPK_BLOCK_SIZE, &mut end)?;
-                        let end_raw = u64::from(le_u32(&end, 0));
-                        let end_stored = u64::from(le_u32(&end, 4));
-                        if end_raw == body
-                            && end_stored == body
-                            && off <= u64::from(u32::MAX)
-                            && nrec <= u64::from(u32::MAX)
-                            && nrec * u64::from(ring) <= u64::from(u32::MAX) - off
-                        {
-                            out_spans.push(CScopePlaneSpan { off: off as u32, nrec: nrec as u32, width: ring });
-                        }
-                    }
-                }
-                SEC_SCOPE_ENT_ROUTE | SEC_SCOPE_MEMBER_KEYS
-                    if len >= 32 && out_spans.len() + 2 <= SIFT_SCOPE_SECTIONS_CAP =>
-                {
-                    let mut rh = [0u8; 32];
-                    obj.read_into(off, &mut rh)?;
-                    let r_magic = le_u32(&rh, 0);
-                    let r_ver = le_u16(&rh, 4);
-                    let nentities = le_u32(&rh, 8);
-                    let nhome = le_u32(&rh, 16);
-                    let nfences = le_u32(&rh, 20);
-                    if r_magic == SIFT_ENT_ROUTE_MAGIC && r_ver == SIFT_ENT_ROUTE_VER && nentities > 0 {
-                        let ids_off = off + 32 + 8 * u64::from(nhome) + 8 * u64::from(nfences);
-                        let refs_off = ids_off + 8 * u64::from(nentities);
-                        let refs_end = refs_off + 4 * u64::from(nentities);
-                        if refs_end <= off + len && refs_end <= u64::from(u32::MAX) {
-                            for (o, w) in [(ids_off as u32, 8u32), (refs_off as u32, 4u32)] {
-                                out_spans.push(CScopePlaneSpan { off: o, nrec: nentities, width: w });
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        out_spans.sort_by_key(|s| s.off);
-        sift_pg_base::guard::write_slice(spans, out_spans.as_ref());
-        *count_out = out_spans.len() as i32;
-        Ok(())
+pub(crate) fn sift_rs_f2b_plane_spans(obj: Section<'_>) -> Result<Vec<ScopePlaneSpan>, SiftError> {
+    let obj_len = obj.len();
+    if obj_len < 16 {
+        return Err(SiftError::corrupt_index("scope summary: invalid chunk layout"));
     }
+    let mut tr = [0u8; 16];
+    obj.read_into(obj_len - 16, &mut tr)?;
+    let magic = le_u32(&tr, 0);
+    let nsec = le_u32(&tr, 4);
+    let dir_off = le_u64(&tr, 8);
+    if magic != SIFT_SCOPE_META_MAGIC
+        || nsec as usize > SIFT_SCOPE_SECTIONS_CAP
+        || dir_off > obj_len - 16
+        || obj_len - 16 - dir_off != u64::from(nsec) * 24
+    {
+        return Err(SiftError::corrupt_index("scope summary: invalid chunk layout"));
+    }
+    let mut dir_buf = vec![0u8; (nsec as usize) * 24];
+    if !dir_buf.is_empty() {
+        obj.read_into(dir_off, &mut dir_buf)?;
+    }
+    let mut hdr = [0u8; 160];
+    let mut have_hdr = false;
+    for i in 0..(nsec as usize) {
+        let b = &dir_buf[i * 24..(i + 1) * 24];
+        let tag = le_u16(b, 0);
+        let off = le_u64(b, 8);
+        let len = le_u64(b, 16);
+        if tag == SEC_SCOPE_HDR && len >= 160 {
+            obj.read_into(off, &mut hdr)?;
+            have_hdr = le_u32(&hdr, 0) == SIFT_SCOPE_META_MAGIC;
+        }
+    }
+    if !have_hdr {
+        return Err(SiftError::corrupt_index("scope summary: invalid chunk layout"));
+    }
+    let hdr_flags = le_u32(&hdr, 8);
+    let hdr_nkeys = le_u32(&hdr, 16);
+    let ring = if (hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0 { TOPK_ENTRY_WIDE_SIZE } else { TOPK_ENTRY_SIZE };
+    let mut out_spans: Vec<ScopePlaneSpan> = Vec::with_capacity(SIFT_SCOPE_SECTIONS_CAP);
+    for i in 0..(nsec as usize) {
+        let b = &dir_buf[i * 24..(i + 1) * 24];
+        let tag = le_u16(b, 0);
+        let flags = le_u16(b, 2);
+        let off = le_u64(b, 8);
+        let len = le_u64(b, 16);
+        match tag {
+            SEC_SCOPE_L0_SLICE | SEC_SCOPE_L1 | SEC_SCOPE_L2 => {
+                let rec_sz = match tag {
+                    SEC_SCOPE_L0_SLICE => L0_SLICE_ENTRY_SIZE,
+                    SEC_SCOPE_L1 => L1_NODE_SIZE,
+                    _ => L2_ROOT_SIZE,
+                };
+                match footer_span_sec(obj, off, len, rec_sz)? {
+                    Some(Some(sp)) => out_spans.push(sp),
+                    Some(None) => {}
+                    None => {
+                        return Err(SiftError::corrupt_index("scope summary: invalid chunk layout"));
+                    }
+                }
+            }
+            SEC_SCOPE_TOPK => {
+                if flags == 0 {
+                    let nrec = len / u64::from(ring);
+                    if off <= u64::from(u32::MAX)
+                        && nrec <= u64::from(u32::MAX)
+                        && nrec * u64::from(ring) <= u64::from(u32::MAX) - off
+                    {
+                        out_spans.push(ScopePlaneSpan { off: off as u32, nrec: nrec as u32, width: ring });
+                    }
+                } else if flags == SIFT_SEC_TOPK_BLOCKS as u16 && len >= TOPK_BLOCK_SIZE {
+                    let nblocks = u64::from(hdr_nkeys).div_ceil(SIFT_SCOPE_KEY_BLOCK as u64) + 1;
+                    let body = len.wrapping_sub(nblocks * TOPK_BLOCK_SIZE);
+                    let nrec = body / u64::from(ring);
+                    let mut end = [0u8; 8];
+                    obj.read_into(off + len - TOPK_BLOCK_SIZE, &mut end)?;
+                    let end_raw = u64::from(le_u32(&end, 0));
+                    let end_stored = u64::from(le_u32(&end, 4));
+                    if end_raw == body
+                        && end_stored == body
+                        && off <= u64::from(u32::MAX)
+                        && nrec <= u64::from(u32::MAX)
+                        && nrec * u64::from(ring) <= u64::from(u32::MAX) - off
+                    {
+                        out_spans.push(ScopePlaneSpan { off: off as u32, nrec: nrec as u32, width: ring });
+                    }
+                }
+            }
+            SEC_SCOPE_ENT_ROUTE | SEC_SCOPE_MEMBER_KEYS
+                if len >= 32 && out_spans.len() + 2 <= SIFT_SCOPE_SECTIONS_CAP =>
+            {
+                let mut rh = [0u8; 32];
+                obj.read_into(off, &mut rh)?;
+                let r_magic = le_u32(&rh, 0);
+                let r_ver = le_u16(&rh, 4);
+                let nentities = le_u32(&rh, 8);
+                let nhome = le_u32(&rh, 16);
+                let nfences = le_u32(&rh, 20);
+                if r_magic == SIFT_ENT_ROUTE_MAGIC && r_ver == SIFT_ENT_ROUTE_VER && nentities > 0 {
+                    let ids_off = off + 32 + 8 * u64::from(nhome) + 8 * u64::from(nfences);
+                    let refs_off = ids_off + 8 * u64::from(nentities);
+                    let refs_end = refs_off + 4 * u64::from(nentities);
+                    if refs_end <= off + len && refs_end <= u64::from(u32::MAX) {
+                        for (o, w) in [(ids_off as u32, 8u32), (refs_off as u32, 4u32)] {
+                            out_spans.push(ScopePlaneSpan { off: o, nrec: nentities, width: w });
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out_spans.sort_by_key(|s| s.off);
+    Ok(out_spans)
 }
 /* ---- pack_chunk_io.c ---- */
 pub(crate) fn align_chunk_out(out: &mut dyn ScopeOut, len: u32) -> Result<(), SiftError> {
@@ -184,7 +171,7 @@ pub(crate) fn align_chunk_out(out: &mut dyn ScopeOut, len: u32) -> Result<(), Si
 /// Appends a packed chunk of `old`, by reference when the output can, and returns where the chunk is.
 pub(crate) unsafe fn copy_reused_chunk(
     out: &mut dyn ScopeOut,
-    old: *mut c_void,
+    old: &mut CScopeChunkReader,
     old_off: u64,
     old_len: u32,
     align_page: bool,
@@ -193,14 +180,12 @@ pub(crate) unsafe fn copy_reused_chunk(
         return Ok(old_off);
     }
     let start = out.len();
-    let old_has_cow = !old.is_null() && unsafe { sift_f2b_hook_ctree_has_cow(old.cast()) };
+    let old_has_cow = !old.cow.is_null();
     if old_has_cow && out.mark_reused(old_off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)? {
         return Ok(start);
     }
     count_reused_payload(u64::from(old_len));
-    let read_packed = |off: u64, dst: &mut [u8]| unsafe {
-        sift_f2b_hook_ctree_packed_read(old, off, dst.len() as u64, dst.as_mut_ptr().cast())
-    };
+    let mut read_packed = |off: u64, dst: &mut [u8]| unsafe { ctree_packed_read(old, off, dst) };
     let off = if align_page && old_len as usize <= SIFT_PAGE_PAYLOAD {
         let mut buf = vec![0u8; old_len as usize];
         read_packed(old_off, &mut buf)?;
@@ -228,7 +213,7 @@ pub unsafe fn sift_rs_f2b_ctree_verify(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || sift_f2b_hook_ctree_verify_part(rel, part);
+        let _f = || sift_f2b_hook_ctree_verify_part(&*rel, &*part);
         crate::guard::run_ffi(err, _f)
     }
 }

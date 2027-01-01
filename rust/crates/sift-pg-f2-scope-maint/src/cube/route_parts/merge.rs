@@ -1,6 +1,7 @@
 use super::*;
 use crate::cube::abi::Section;
 use crate::f2::cube::pool::sift_scpool_close;
+use sift_pg_f2_storage::host::record_bytes;
 unsafe fn route_merge_parts(
     out: &mut dyn ScopeOut,
     secs: &[Section<'_>],
@@ -86,7 +87,7 @@ unsafe fn route_merge_parts(
                 2 => over_p.as_mut_ptr().cast(),
                 _ => tr_p.as_mut_ptr().cast(),
             };
-            if let Err(e) = sift_f2a_scpool_init(p_ptr, mcxt, plim) {
+            if let Err(e) = sift_f2a_scpool_init(p_ptr, sift_pg_base::pg::context(mcxt), plim) {
                 close_pools(pools_inited, &mut ids_p, &mut refs_p, &mut over_p, &mut tr_p);
                 return Err(e);
             }
@@ -129,8 +130,8 @@ unsafe fn route_merge_parts(
             if !have_ent || rec.entity_id != cur_ent {
                 if have_ent {
                     if let Err(e) = flush_entity_homes(
-                        refs_p.as_mut_ptr().cast(),
-                        over_p.as_mut_ptr().cast(),
+                        &mut *refs_p.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>(),
+                        &mut *over_p.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>(),
                         &ehomes[..en as usize],
                         &mut overflow,
                     ) {
@@ -147,7 +148,9 @@ unsafe fn route_merge_parts(
                         break;
                     }
                 }
-                if let Err(e) = sift_f2a_scpool_append(ids_p.as_mut_ptr().cast(), ptr::from_ref(&cur_ent).cast(), 8) {
+                if let Err(e) =
+                    (*ids_p.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).append(&cur_ent.to_ne_bytes())
+                {
                     status = Err(e);
                     break;
                 }
@@ -165,19 +168,17 @@ unsafe fn route_merge_parts(
                 en += 1;
             }
             let tr = SiftEntRoutePartTripleC { entity_idx: e_idx, home_idx: hidx, part_idx: pidx };
-            if let Err(e) = sift_f2a_scpool_append(
-                tr_p.as_mut_ptr().cast(),
-                ptr::from_ref(&tr).cast(),
-                size_of::<SiftEntRoutePartTripleC>() as u64,
-            ) {
+            if let Err(e) = (*tr_p.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>())
+                .append(record_bytes(core::slice::from_ref(&tr)))
+            {
                 status = Err(e);
                 break;
             }
         }
         if status.is_ok() && have_ent {
             status = flush_entity_homes(
-                refs_p.as_mut_ptr().cast(),
-                over_p.as_mut_ptr().cast(),
+                &mut *refs_p.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>(),
+                &mut *over_p.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>(),
                 &ehomes[..en as usize],
                 &mut overflow,
             );
@@ -186,19 +187,19 @@ unsafe fn route_merge_parts(
             close_pools(pools_inited, &mut ids_p, &mut refs_p, &mut over_p, &mut tr_p);
             return status;
         }
-        if let Err(e) = stream_and_close_one_pool(out, ids_p.as_mut_ptr().cast(), false) {
+        if let Err(e) = stream_and_close_one_pool(out, &mut *ids_p.as_mut_ptr().cast(), false) {
             for p in [refs_p.as_mut_ptr(), over_p.as_mut_ptr(), tr_p.as_mut_ptr()] {
                 sift_scpool_close(p.cast());
             }
             return Err(e);
         }
-        if let Err(e) = stream_and_close_one_pool(out, refs_p.as_mut_ptr().cast(), true) {
+        if let Err(e) = stream_and_close_one_pool(out, &mut *refs_p.as_mut_ptr().cast(), true) {
             for p in [over_p.as_mut_ptr(), tr_p.as_mut_ptr()] {
                 sift_scpool_close(p.cast());
             }
             return Err(e);
         }
-        status = stream_and_close_one_pool(out, over_p.as_mut_ptr().cast(), true);
+        status = stream_and_close_one_pool(out, &mut *over_p.as_mut_ptr().cast(), true);
         if status.is_ok() {
             status = out.put(&ph);
         }
@@ -209,28 +210,28 @@ unsafe fn route_merge_parts(
             sift_scpool_close(tr_p.as_mut_ptr().cast());
             return status;
         }
-        stream_and_close_one_pool(out, tr_p.as_mut_ptr().cast(), true)
+        stream_and_close_one_pool(out, &mut *tr_p.as_mut_ptr().cast(), true)
     }
 }
-unsafe fn flush_entity_homes(
-    refs_p: *mut crate::cube::abi::SiftScopePoolC,
-    over_p: *mut crate::cube::abi::SiftScopePoolC,
+fn flush_entity_homes(
+    refs_p: &mut dyn ScopeOut,
+    over_p: &mut dyn ScopeOut,
     ehomes: &[u32],
     overflow: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let en = ehomes.len() as u32;
     let r = if en == 1 { ehomes[0] } else { *overflow | SIFT_ENT_ROUTE_MULTI };
-    unsafe { sift_f2a_scpool_append(refs_p, ptr::from_ref(&r).cast(), 4) }?;
+    refs_p.put(&r)?;
     if en > 1 {
-        unsafe { sift_f2a_scpool_append(over_p, ptr::from_ref(&en).cast(), 4) }?;
-        unsafe { sift_f2a_scpool_append(over_p, ehomes.as_ptr().cast(), u64::from(en) * 4) }?;
+        over_p.put(&en)?;
+        over_p.put_all(ehomes)?;
         *overflow += 1 + en;
     }
     Ok(())
 }
 unsafe fn stream_and_close_one_pool(
     out: &mut dyn ScopeOut,
-    pool: *mut crate::cube::abi::SiftScopePoolC,
+    pool: &mut crate::cube::abi::SiftScopePoolC,
     pad: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

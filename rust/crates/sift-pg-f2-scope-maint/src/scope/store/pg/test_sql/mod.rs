@@ -90,10 +90,9 @@ pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     Ok(())
 }
 pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool) {
-    let (mut df, mut dp, mut dc) = (0i32, 0i32, 0i32);
     unsafe {
         let last = SIFT_F2_SCOPE_LAST_BUILD.as_ptr();
-        sift_rs_f2b_telemetry_note(mode, built, &*last, &mut df, &mut dp, &mut dc);
+        let (df, dp, dc) = sift_rs_f2b_telemetry_note(sift_pg_base::guard::opt_cstr(mode), built, &*last);
         let r = &mut *SIFT_F2_SCOPE_REFRESHES.as_ptr();
         if df > 0 {
             r.full += df;
@@ -109,14 +108,14 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool
 }
 /* ---- Test SQL Arg / Datum Helpers (zero live Drop across pg_rs_call) ---- */
 pub(super) unsafe fn sql_output<T: Copy + Default>(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     call: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus,
 ) -> T {
     let mut output = T::default();
-    unsafe { pg_rs_call(rel, |err| call(&raw mut output, err)) };
+    unsafe { pg_rs_call(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), |err| call(&raw mut output, err)) };
     output
 }
-pub(super) unsafe fn sql_try<T: Copy>(rel: *mut HostRel, f: impl FnOnce() -> T) -> T {
+pub(super) unsafe fn sql_try<T: Copy>(rel: Option<&HostRel>, f: impl FnOnce() -> T) -> T {
     unsafe { crate::pg_result_val(rel, || sift_pg_base::pg::pg_try_call(f)) }
 }
 pub(super) unsafe fn open_column_index(fcinfo: *mut sift_abi::HostCallInfo, lock: u64) -> *mut c_void {
@@ -126,37 +125,37 @@ pub(super) unsafe fn open_column_index(fcinfo: *mut sift_abi::HostCallInfo, lock
         _ => sift_pg_base::abi::consts::ACCESS_EXCLUSIVE_LOCK,
     };
     unsafe {
-        sql_try(ptr::null_mut(), || {
+        sql_try(None, || {
             sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_col_index(fcinfo, mode).cast()
         })
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(super) index_heap(rel: *mut HostRel, oid: u32, missing_ok: bool) -> u64 => u64::from(sql_try(rel, || { sift_pg_sys::pg::IndexGetRelation(oid, missing_ok) }));
-    pub(super) open_share(rel: *mut HostRel, oid: u64) -> *mut c_void => sql_try(rel, || { sift_pg_base::pg::server::table_open(oid as u32, sift_pg_base::abi::consts::SHARE_LOCK) .cast() });
+    pub(super) index_heap(rel: *mut HostRel, oid: u32, missing_ok: bool) -> u64 => u64::from(sql_try(rel.as_ref(), || { sift_pg_sys::pg::IndexGetRelation(oid, missing_ok) }));
+    pub(super) open_share(rel: *mut HostRel, oid: u64) -> *mut c_void => sql_try(rel.as_ref(), || { sift_pg_base::pg::server::table_open(oid as u32, sift_pg_base::abi::consts::SHARE_LOCK) .cast() });
     pub(super) nargs(fcinfo: *mut sift_abi::HostCallInfo) -> u64 => sift_pg_base::sys::pg_fcinfo_nargs(fcinfo.cast()) as u64;
     pub(super) arg_is_null(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> bool => (*fcinfo).args().is_null(idx as usize);
     pub(super) arg_bool(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> bool => (*fcinfo).args().value::<bool>(idx as usize);
     pub(super) arg_int32(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> i32 => (*fcinfo).args().value::<i32>(idx as usize);
     pub(super) arg_int64(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> i64 => (*fcinfo).args().value::<i64>(idx as usize);
     pub(super) arg_oid(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> u32 => (*fcinfo).args().value::<u32>(idx as usize);
-    pub(super) arg_cstr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> *mut c_char => sql_try(ptr::null_mut(), || sift_pg_sys::pg::text_to_cstring((*fcinfo).args().value::<i64>(idx as usize) as *const _));
+    pub(super) arg_cstr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> *mut c_char => sql_try(None, || sift_pg_sys::pg::text_to_cstring((*fcinfo).args().value::<i64>(idx as usize) as *const _));
 }
 #[inline]
 pub(super) unsafe fn text_datum(data: *const u8) -> usize {
     unsafe {
         let len = sift_pg_base::cstr::cstr_bytes(data.cast()).len() as core::ffi::c_int;
-        sql_try(ptr::null_mut(), || sift_pg_base::pg::server::cstring_to_text_with_len(data.cast(), len) as usize)
+        sql_try(None, || sift_pg_base::pg::server::cstring_to_text_with_len(data.cast(), len) as usize)
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(super) jsonb_datum(data: *const u8) -> usize => sql_output(ptr::null_mut(), |out, err| { sift_pg_scope_test_direct_function_call1(data as *mut _, out, err) }) as usize;
-    pub(super) text_with_length(data: *const u8, length: i64) -> usize => sql_try(ptr::null_mut(), || { sift_pg_base::pg::server::cstring_to_text_with_len(data.cast(), length as core::ffi::c_int,) as usize });
-    pub(super) float_array(data: *const u8, length: i64) -> usize => sql_try(ptr::null_mut(), || construct_array(data as *mut _, length as core::ffi::c_int, FLOAT8OID, 8, true, b'd' as c_char) as usize);
-    pub(super) array_datum(data: *const u8, length: i64, oid: u64) -> usize => sql_try(ptr::null_mut(), || { construct_array_builtin(data as *mut _, length as core::ffi::c_int, oid as u32,) as usize });
-    pub(super) result_row(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(ptr::null_mut(), || { sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(fcinfo, values as *mut _, nulls as *mut _,) as usize });
-    pub(super) record_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(ptr::null_mut(), || { f2t_record_result(fcinfo, values as *mut _, nulls as *mut _) });
-    pub(super) composite_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_output(ptr::null_mut(), |out, err| { sift_pg_col::pg_prim::sift_cpg_tuple_form_datum(&*fcinfo, values.cast(), nulls.cast(), &mut *out, &mut *err,) });
+    pub(super) jsonb_datum(data: *const u8) -> usize => sql_output(None, |out, err| { sift_pg_scope_test_direct_function_call1(data as *mut _, out, err) }) as usize;
+    pub(super) text_with_length(data: *const u8, length: i64) -> usize => sql_try(None, || { sift_pg_base::pg::server::cstring_to_text_with_len(data.cast(), length as core::ffi::c_int,) as usize });
+    pub(super) float_array(data: *const u8, length: i64) -> usize => sql_try(None, || construct_array(data as *mut _, length as core::ffi::c_int, FLOAT8OID, 8, true, b'd' as c_char) as usize);
+    pub(super) array_datum(data: *const u8, length: i64, oid: u64) -> usize => sql_try(None, || { construct_array_builtin(data as *mut _, length as core::ffi::c_int, oid as u32,) as usize });
+    pub(super) result_row(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(None, || { sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(fcinfo, values as *mut _, nulls as *mut _,) as usize });
+    pub(super) record_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(None, || { f2t_record_result(fcinfo, values as *mut _, nulls as *mut _) });
+    pub(super) composite_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_output(None, |out, err| { sift_pg_col::pg_prim::sift_cpg_tuple_form_datum(&*fcinfo, values.cast(), nulls.cast(), &mut *out, &mut *err,) });
     pub(super) float_datum(bits: u64) -> usize => bits as usize;
 }
 pub(super) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
@@ -196,12 +195,10 @@ pub(crate) unsafe fn return_i64_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &
     }
 }
 pub(super) fn rel_must_exist(oid: u32) -> u32 {
-    unsafe {
-        sql_output(ptr::null_mut(), |out, eb| sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, &mut *out, &mut *eb))
-    }
+    unsafe { sql_output(None, |out, eb| sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, &mut *out, &mut *eb)) }
 }
 pub(super) fn active_snap() -> *mut sift_abi::HostSnap {
-    unsafe { sql_try(ptr::null_mut(), || sift_pg_base::pg::server::GetActiveSnapshot()) }
+    unsafe { sql_try(None, || sift_pg_base::pg::server::GetActiveSnapshot()) }
 }
 pub(super) fn test_scoped_relid(relid: u32) -> u32 {
     unsafe {
@@ -220,7 +217,7 @@ pub(super) fn test_scoped_relid(relid: u32) -> u32 {
         };
         let am = ra_u2 as u32;
         if am != ca_u3 as u32 && am != ca_u4 as u32 {
-            let name = sql_try(ptr::null_mut(), || sift_pg_sys::pg::get_rel_name(relid));
+            let name = sql_try(None, || sift_pg_sys::pg::get_rel_name(relid));
             let rname = if name.is_null() { "?" } else { { CStr::from_ptr(name.cast()) }.to_str().unwrap_or("?") };
             let mut buf = [0u8; 256];
             let s = format!("\"{rname}\" is not a sift_col index or sift_table\0");
@@ -237,7 +234,7 @@ pub(super) unsafe fn test_open_scoped_rel(fcinfo: *mut sift_abi::HostCallInfo) -
     unsafe {
         let oid = arg_oid(fcinfo, 0);
         let _ = test_scoped_relid(rel_must_exist(oid));
-        sql_try(ptr::null_mut(), || {
+        sql_try(None, || {
             sift_pg_f2_storage_maint::storage::test_sql::common_capi::f2t_open_index(
                 fcinfo,
                 sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
@@ -247,10 +244,10 @@ pub(super) unsafe fn test_open_scoped_rel(fcinfo: *mut sift_abi::HostCallInfo) -
     }
 }
 /// Opens the summary stored in the index or table itself, whatever the statement could read.
-unsafe fn open_test_scope<'a>(rel: *mut HostRel, ord: i32) -> OpenScope<'a> {
+unsafe fn open_test_scope<'a>(rel: &HostRel, ord: i32) -> OpenScope<'a> {
     unsafe {
         let mut read = ScopeRead {
-            base: &*rel,
+            base: &*rel.as_ptr(),
             summary: None,
             summary_gen: 0,
             ord,
@@ -271,12 +268,12 @@ unsafe fn open_test_scope<'a>(rel: *mut HostRel, ord: i32) -> OpenScope<'a> {
                 retried: false,
             },
         };
-        crate::pg_result_val(rel, || read.open()).unwrap_or_else(|| err_no_summary(rel, ord))
+        crate::pg_result_val(Some(rel), || read.open()).unwrap_or_else(|| err_no_summary(rel, ord))
     }
 }
-pub(crate) unsafe fn err_no_summary(rel: *mut HostRel, ord: i32) -> ! {
+pub(crate) unsafe fn err_no_summary(rel: &HostRel, ord: i32) -> ! {
     unsafe {
-        let rname = sift_pg_base::guard::opt_cstr(sift_pg_rel_name(rel)).unwrap_or("?");
+        let rname = sift_pg_base::guard::opt_cstr(sift_pg_rel_name(rel.as_ptr())).unwrap_or("?");
         let mut buf = [0u8; 256];
         let s = format!("index \"{rname}\" has no summary for scope {ord}\0");
         let n = s.len().min(buf.len() - 1);
@@ -290,15 +287,13 @@ pub(super) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
         let heap = index_heap(ptr::null_mut(), relid, true);
         let heapoid = heap as u32;
         if heapoid != 0 {
-            sql_try(ptr::null_mut(), || {
-                LockRelationOid(heapoid, sift_pg_base::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK)
-            });
+            sql_try(None, || LockRelationOid(heapoid, sift_pg_base::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK));
         }
-        let rel = sql_try(ptr::null_mut(), || {
+        let rel = sql_try(None, || {
             sift_pg_base::pg::server::relation_open(relid, sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK)
         });
         let n = if force {
-            crate::scope::store::refresh::main_rt::sift_f2_scope_refresh_stale(rel.cast())
+            crate::scope::store::refresh::main_rt::sift_f2_scope_refresh_stale(&*rel.cast::<sift_abi::HostRel>())
         } else {
             crate::scope::store::refresh::main_rt::sift_f2_scope_refresh(rel.cast())
         };
@@ -330,20 +325,11 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
             3 => {
                 let r = &*SIFT_F2_SCOPE_REFRESHES.as_ptr();
                 let cur_base = [r.full, r.parts, r.dirty, r.combined];
-                let mut s = [0i64; 18];
-                let mut base = [0i32; 4];
                 let mut mode_buf = [0; 64];
                 let mut v = [0usize; 25];
                 let nulls = [false; 25];
                 {
-                    sift_rs_f2b_telemetry_build_read(
-                        arg_bool(fcinfo, 0),
-                        cur_base.as_ptr(),
-                        s.as_mut_ptr(),
-                        base.as_mut_ptr(),
-                        mode_buf.as_mut_ptr(),
-                        mode_buf.len(),
-                    );
+                    let (s, base) = sift_rs_f2b_telemetry_build_read(arg_bool(fcinfo, 0), cur_base, &mut mode_buf);
                     for i in 0..13 {
                         v[i] = s[i] as usize;
                     }
@@ -363,31 +349,18 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
                 }
             }
             4 => {
-                let mut s = [0i64; 12];
                 let mut reason = [0; 128];
-                let mut json_buf = ptr::null_mut::<c_char>();
+                let mut json_buf = [0; 16384];
                 {
-                    pg_rs_call(ptr::null_mut(), |eb| {
-                        json_buf = crate::f2::scope::store::common::host_alloc_cur(16384, false, eb).cast();
-                        if json_buf.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-                    });
-                    sift_rs_f2b_telemetry_refresh_read(
-                        arg_bool(fcinfo, 0),
-                        s.as_mut_ptr(),
-                        reason.as_mut_ptr(),
-                        reason.len(),
-                        json_buf,
-                        16384,
-                    );
+                    let s = sift_rs_f2b_telemetry_refresh_read(arg_bool(fcinfo, 0), &mut reason, &mut json_buf);
                     let mut v = [0usize; 14];
                     let nulls = [false; 14];
                     v[0] = s[0] as usize;
                     v[1] = text_datum(reason.as_ptr().cast());
-                    v[2] = jsonb_datum(json_buf.cast());
+                    v[2] = jsonb_datum(json_buf.as_ptr().cast());
                     for i in 1..12 {
                         v[i + 2] = s[i] as usize;
                     }
-                    crate::c::sift_host_free(json_buf);
                     composite_result(fcinfo, v.as_ptr().cast(), nulls.as_ptr().cast())
                 }
             }
@@ -395,7 +368,10 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
                 let oid = rel_must_exist(arg_oid(fcinfo, 0));
                 let part_id = arg_int64(fcinfo, 1) as u64;
                 let rel = open_rel_by_oid(oid);
-                let dropped = crate::scope::store::bridge_rt::sift_f2s_bridge_drop_part(rel.cast(), part_id);
+                let dropped = crate::scope::store::bridge_rt::sift_f2s_bridge_drop_part(
+                    sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+                    part_id,
+                );
                 sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
                 dropped as u32 as usize
             }
@@ -403,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
                 let rel = open_column_index(fcinfo, 1);
                 let part_id = arg_int64(fcinfo, 1) as u64;
                 let compacted = {
-                    sql_output(rel.cast(), |out, eb| {
+                    sql_output(rel.cast::<sift_abi::HostRel>().as_ref(), |out, eb| {
                         sift_pg_scope_test_partition_compact_opts(fcinfo.cast(), rel.cast(), part_id, out, eb)
                     })
                 };
@@ -510,9 +486,9 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
             23 => {
                 let rel = test_open_scoped_rel(fcinfo);
                 let ord = arg_int32(fcinfo, 1);
-                let mut sc = open_test_scope(rel.cast(), ord);
-                if crate::pg_result_val(rel.cast(), || sc.load_ring(0)).is_none() {
-                    err_no_summary(rel.cast(), ord);
+                let mut sc = open_test_scope(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord);
+                if crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || sc.load_ring(0)).is_none() {
+                    err_no_summary(&*rel.cast::<sift_abi::HostRel>(), ord);
                 }
                 let mut hex = [0; 33];
                 {
@@ -569,7 +545,13 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
                 let mut cx = ptr::null_mut();
                 {
                     pg_rs_call(ptr::null_mut(), |eb| {
-                        sift_pg_mcxt_create(cur_cx, c"sift test scope meta linear".as_ptr(), false, &mut cx, eb)
+                        sift_pg_mcxt_create(
+                            sift_pg_base::pg::context(cur_cx),
+                            c"sift test scope meta linear".as_ptr(),
+                            false,
+                            &mut cx,
+                            eb,
+                        )
                     });
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -577,7 +559,12 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
                 let steps_ptr = crate::scope::store::slot_rt::SIFT_F2S_META_PROBE_STEPS.as_ptr();
                 {
                     *steps_ptr = 0;
-                    sift_rs_f2b_test_meta_linear(cx, active_snap(), nparts, &mut ok);
+                    sift_rs_f2b_test_meta_linear(
+                        sift_pg_base::pg::context(cx),
+                        sift_pg_base::pg::held(active_snap()),
+                        nparts,
+                        &mut ok,
+                    );
                 }
                 let v = [{ *steps_ptr } as usize, usize::from(ok)];
                 let n = [false; 2];
@@ -606,7 +593,13 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
         let opened = if sift_pg_w5b_rel_is_scope_am(rel.cast()) {
             let idx = sift_pg_sys::pg_relation_index(rel.cast());
             let hoid = if idx.is_null() { 0 } else { sift_pg_sys::pg_pg_index_indrelid(idx) };
-            let heap = { open_test_relation(rel.cast(), hoid, storage::sift_f2s_pg_table_open_collect_derived_vec) };
+            let heap = {
+                open_test_relation(
+                    sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+                    hoid,
+                    storage::sift_f2s_pg_table_open_collect_derived_vec,
+                )
+            };
             let mut ba_u2: u64 = 0;
             {
                 pg_rs_call(rel.cast(), |eb| {
@@ -621,7 +614,11 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
             let base_oid = ba_u2 as u32;
             let mut op = false;
             if base_oid != 0 {
-                let base = open_test_relation(rel.cast(), base_oid, storage::sift_f2s_pg_relation_open);
+                let base = open_test_relation(
+                    sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+                    base_oid,
+                    storage::sift_f2s_pg_relation_open,
+                );
                 let stg = CScopeStorageFull {
                     base: base.cast(),
                     summaries: rel.cast(),
@@ -640,11 +637,16 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
             sift_pg_base::pg::externs::table_close(heap, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
             op
         } else {
-            crate::scope::store::cur_rt::sift_f2s_object(rel.cast(), ord, &mut meta, 0)
+            crate::scope::store::cur_rt::sift_f2s_object(
+                sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+                ord,
+                &mut meta,
+                0,
+            )
         };
         if !opened {
             sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
-            err_no_summary(rel.cast(), ord);
+            err_no_summary(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord);
         }
         let compat_v3 = {
             sift_pg_rel_nblocks(rel.cast()) > 0
@@ -655,7 +657,7 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
         };
         let mut s = [0i64; 10];
         let mut is_v3 = false;
-        sift_rs_f2b_test_v3_info(&meta, s.as_mut_ptr(), &mut is_v3);
+        sift_rs_f2b_test_v3_info(&meta, &mut s[..10], &mut is_v3);
         let mut v = [0usize; 12];
         let nulls = [false; 12];
         v[0] = sift_abi::datum::from_i32(s[0] as i32);
@@ -675,13 +677,13 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
 use crate::scope::store::pg::test_sql::inspect::*;
 #[inline]
 unsafe fn open_test_relation(
-    rel: *mut HostRel,
+    rel: &HostRel,
     oid: u32,
     open: unsafe extern "C" fn(u64, *mut *mut HostRel, *mut SiftErrBuf) -> SiftStatus,
 ) -> *mut HostRel {
     unsafe {
         let mut result = core::ptr::null_mut();
-        pg_rs_call(rel, |eb| open(u64::from(oid), &mut result, eb));
+        pg_rs_call(rel.as_ptr(), |eb| open(u64::from(oid), &mut result, eb));
         result
     }
 }

@@ -48,7 +48,7 @@ use crate::f2::cube::overlay::span_meets as span_meets_local;
 unsafe fn scan_months(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     bound: Option<&SiftScopeNewestC>,
     set: &mut NewestSet<'_>,
 ) -> Result<(), sift_host::SiftError> {
@@ -119,8 +119,8 @@ unsafe fn read_key_refs(
         Ok(refs)
     }
 }
-unsafe fn scan_granule_strides<C>(
-    e: *const sift_abi::HostScopeEntity,
+fn scan_granule_strides<C>(
+    e: ScopeEntity<'_>,
     gr: SiftScopeGranRefC,
     scope_key: i64,
     reverse: bool,
@@ -129,30 +129,20 @@ unsafe fn scan_granule_strides<C>(
     mut want_stride: impl FnMut(&C, &SiftTimeStrideC) -> bool,
     mut on_row: impl FnMut(&mut C, SiftScopeNewestC),
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut st_ptr, mut nst) = (ptr::null(), 0u32);
-        sift_f2a_ent_strides(e, gr.global_granule_idx, &mut st_ptr, &mut nst)?;
-        let strides = if nst == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(st_ptr, nst as usize) };
-        let n = strides.len();
-        for step in 0..n {
-            let s = if reverse { n - 1 - step } else { step };
-            if !want_stride(ctx, &strides[s]) {
-                continue;
-            }
-            let nr = sift_f2a_ent_scan_stride(
-                e,
-                gr.global_granule_idx,
-                s as u32,
-                gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
-                scope_key,
-                rows.as_mut_ptr(),
-            )?;
-            for &row in &rows[..nr as usize] {
-                on_row(ctx, row);
-            }
+    let strides = e.strides(gr.global_granule_idx)?;
+    let n = strides.len();
+    for step in 0..n {
+        let s = if reverse { n - 1 - step } else { step };
+        if !want_stride(ctx, &strides[s]) {
+            continue;
         }
-        Ok(())
+        let impure = gr.slice_id != SIFT_SCOPE_PURE_GRANULE;
+        let nr = e.scan_stride(gr.global_granule_idx, s as u32, impure, scope_key, rows)?;
+        for &row in &rows[..nr as usize] {
+            on_row(ctx, row);
+        }
     }
+    Ok(())
 }
 #[derive(Copy, Clone)]
 struct RingGran {
@@ -163,7 +153,7 @@ unsafe fn ring_granules(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     lo: i64,
     hi: i64,
     bound: Option<&SiftScopeNewestC>,
@@ -172,9 +162,8 @@ unsafe fn ring_granules(
         let refs = read_key_refs(m, r)?;
         let mut g = Vec::with_capacity(refs.len());
         for &gr in &refs {
-            let (mut zmin, mut zmax) = (0i64, 0i64);
-            let ok = sift_f2a_ent_ring_zone(e, gr.global_granule_idx, ring, &mut zmin, &mut zmax)?;
-            if !ok || zmax < lo || zmin > hi || bound.is_some_and(|b| zmin > b.time) {
+            let Some((zmin, zmax)) = e.ring_zone(gr.global_granule_idx, ring)? else { continue };
+            if zmax < lo || zmin > hi || bound.is_some_and(|b| zmin > b.time) {
                 continue;
             }
             g.push(RingGran { zmax, gr });
@@ -189,7 +178,7 @@ unsafe fn ring_walk(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     bound: Option<&SiftScopeNewestC>,
     set: &mut NewestSet<'_>,
 ) -> Result<(), sift_host::SiftError> {
@@ -200,16 +189,9 @@ unsafe fn ring_walk(
             if set.n == set.e.len() && rg.zmax < set.e[0].time {
                 break;
             }
-            let nr = sift_f2a_ent_scan_ring(
-                e,
-                rg.gr.global_granule_idx,
-                ring,
-                rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
-                r.scope_key,
-                i64::MIN,
-                i64::MAX,
-                rows.as_mut_ptr(),
-            )?;
+            let impure = rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE;
+            let all = (i64::MIN, i64::MAX);
+            let nr = e.scan_ring(rg.gr.global_granule_idx, ring, impure, r.scope_key, all, &mut rows)?;
             for &row in &rows[..nr as usize] {
                 if bound.is_none_or(|b| NewestSet::older(&row, b)) {
                     set.offer(row);
@@ -226,7 +208,7 @@ unsafe fn latest_ring_raw(
     ring: u32,
     n: u32,
     filtered: bool,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     out: &mut [SiftScopeNewestC],
     from_ring: &mut u32,
 ) -> Result<u32, sift_host::SiftError> {
@@ -242,9 +224,8 @@ unsafe fn latest_ring_raw(
             let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut k = 0u32;
             scope_topk_get_ring_inner(m, r, ring, slot.as_mut_ptr(), &mut k)?;
-            let excl_cov = sift_f2a_ent_meta_excl_covered(e);
             let mut excl_mask = 0u64;
-            if excl_cov {
+            if e.meta_excl_covered() {
                 sift_rs_f2a_scope_ring_excl_mask(m, r, ring, &mut excl_mask)?;
             }
             let partial = sift_scope_ring_partial(r, ring);
@@ -256,8 +237,7 @@ unsafe fn latest_ring_raw(
                     continue;
                 }
                 let row = slot[idx as usize];
-                let is_live = sift_f2a_ent_live(e, row.gidx, row.row_ord)?;
-                if is_live {
+                if e.live(row.gidx, row.row_ord)? {
                     out[set_n] = row;
                     set_n += 1;
                 }
@@ -292,7 +272,7 @@ pub unsafe fn sift_rs_f2a_scope_latest(
     r: &SiftScopeL2RootC,
     n: u32,
     filtered: bool,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
     got_out: *mut u32,
@@ -318,7 +298,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
     ring: u32,
     n: u32,
     filtered: bool,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
     tie_at_cut: *mut bool,
@@ -355,7 +335,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     r: *const SiftScopeL2RootC,
     ring: u32,
     value: i64,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     out: &mut *mut SiftScopeNewestC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -393,16 +373,9 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
             let g = ring_granules(m, rr, ring, e, value, value, None)?;
             let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
             for rg in g {
-                let nr = sift_f2a_ent_scan_ring(
-                    e,
-                    rg.gr.global_granule_idx,
-                    ring,
-                    rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
-                    rr.scope_key,
-                    value,
-                    value,
-                    rows.as_mut_ptr(),
-                )?;
+                let impure = rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE;
+                let tied = (value, value);
+                let nr = e.scan_ring(rg.gr.global_granule_idx, ring, impure, rr.scope_key, tied, &mut rows)?;
                 ties.extend_from_slice(&rows[..nr as usize]);
             }
         }

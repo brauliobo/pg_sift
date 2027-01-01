@@ -16,6 +16,24 @@ pub unsafe fn cstr_bytes<'a>(ptr: *const c_char) -> &'a [u8] {
     unsafe { CStr::from_ptr(ptr) }.to_bytes()
 }
 
+/// Borrows a NUL-terminated C string, or `None` when `ptr` is null.
+///
+/// # Safety
+/// When `ptr` is non-null, it must point to a valid NUL-terminated C string readable for `'a`.
+#[inline]
+pub unsafe fn opt_c_str<'a>(ptr: *const c_char) -> Option<&'a CStr> {
+    (!ptr.is_null()).then(|| unsafe { CStr::from_ptr(ptr) })
+}
+
+/// Borrows a NUL-terminated C string (`c""` if null).
+///
+/// # Safety
+/// When `ptr` is non-null, it must point to a valid NUL-terminated C string readable for `'a`.
+#[inline]
+pub unsafe fn c_str<'a>(ptr: *const c_char) -> &'a CStr {
+    unsafe { opt_c_str(ptr) }.unwrap_or_default()
+}
+
 /// Reads a nullable NUL-terminated C string pointer as raw bytes including the
 /// trailing NUL (`b"\0"` if null).
 ///

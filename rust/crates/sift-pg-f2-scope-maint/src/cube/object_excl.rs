@@ -1,5 +1,6 @@
 use crate::cube::abi::Record;
 use crate::cube::abi::Section;
+use crate::cube::dayblock::unpack::DayDestination;
 use crate::cube::object::key_is_part_local;
 use crate::cube::object::sift_rs_f2a_scope_root_ordinal;
 use crate::f2::cube::abi::{
@@ -152,9 +153,8 @@ impl<'a> ExclReadCtx<'a> {
     }
     unsafe fn read_cube(&self, coff: u64, clen: u32) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
         unsafe {
-            let mut cube = SiftScopeCubeAccC::default();
-            let found = scube_read_ext_inner(Some(&*self.m), self.excl_sec, coff, clen, self.need, &mut cube)?;
-            Ok(found.then_some(cube))
+            Ok(scube_read_ext_inner(Some(&*self.m), self.excl_sec, coff, clen, self.need)?
+                .map(crate::cube::cube::CubeGuard::into_inner))
         }
     }
 }
@@ -252,9 +252,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
             key_ord,
             lo_day,
             hi_day,
-            out,
-            &mut any,
-            false,
+            DayDestination::aggregate(lo_day, hi_day, out, &mut any),
             &mut ok,
         )?;
         *ok_out = ok && any;
@@ -284,9 +282,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
             key_ord,
             lo_day,
             hi_day,
-            day,
-            has,
-            true,
+            DayDestination::cubes(lo_day, hi_day, day, has),
             ok_out,
         )
     }

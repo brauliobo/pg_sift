@@ -68,6 +68,9 @@ pub struct CF2Store {
     pub spec: crate::abi::sift_types::CSiftPartSpec,
     pub host_data: *mut c_void,
 }
+impl sift_pg_base::pg::Held for CF2Store {
+    const KIND: &'static str = "column store";
+}
 /// C-ABI mirror of `SiftListLookupSource` (`src/col/f2/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

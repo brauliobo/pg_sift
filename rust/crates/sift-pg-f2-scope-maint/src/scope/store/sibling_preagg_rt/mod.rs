@@ -1,5 +1,5 @@
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
-use super::sibling_preagg::{sift_rs_f2b_preagg_measures_to_leaves, sift_rs_f2b_sibling_scope_eligible};
+use super::sibling_preagg::sift_rs_f2b_preagg_measures_to_leaves;
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::SiftScopeShapeC;
@@ -10,14 +10,14 @@ use crate::scope::store::pg::{
     sift_pg_rel_nblocks, sift_pg_w4_pag_cell_size, sift_pg_w4_preagg_candidates, sift_pg_w4_preagg_ensure_ledger,
     sift_pg_w4_preagg_open, sift_pg_w4_preagg_pred_exact,
 };
-use crate::scope::store::sibling::{
-    SiblingMatchInFfi, SiblingMatchOutFfi, sift_rs_f2b_sibling_cmp_cand, sift_rs_f2b_sibling_match_cube,
-};
+use crate::scope::store::sibling::{SiblingMatchInFfi, SiblingMatchOutFfi, sift_rs_f2b_sibling_match_cube};
 use crate::shared::{SiftMeasMaskC, SiftScopeLeafAggC};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::col::SIFT_COLT_DATE;
+use sift_f2_scope_store::sibling_preagg_exec::sibling_scope_eligible;
+use sift_f2_scope_store::sibling_preagg_match::cmp_sibling_cand;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
@@ -34,7 +34,7 @@ pub(super) use crate::f2::scope::common::{
 pub(crate) use crate::scope::store::abi::SiftDerivedRecord;
 /// Exact C ABI mirror of `SiftPreaggGran` (96 bytes).
 pub(super) use crate::shared::CPreaggGran;
-use crate::shared::CSiftPreaggStored as CPreaggStored;
+use crate::shared::CSiftPreaggStored;
 pub(crate) use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc as CPreaggCubeFull;
 pub(crate) use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 const _: () = {
@@ -46,6 +46,15 @@ const _: () = {
     assert!(offset_of!(CPreaggCubeFull, meas_leaf) == 80);
     assert!(offset_of!(CPreaggCubeFull, bin_meas) == 132);
     assert!(offset_of!(CPreaggCubeFull, bin_cut) == 136);
+    assert!(size_of::<CSiftPreaggStored>() == 7816);
+    assert!(offset_of!(CSiftPreaggStored, ledger.header.link_mode) == 33);
+    assert!(offset_of!(CSiftPreaggStored, granularity) == 416);
+    assert!(offset_of!(CSiftPreaggStored, has_lookup) == 420);
+    assert!(offset_of!(CSiftPreaggStored, ndims) == 421);
+    assert!(offset_of!(CSiftPreaggStored, derived_bytes) == 432);
+    assert!(offset_of!(CSiftPreaggStored, nblocks) == 440);
+    assert!(offset_of!(CSiftPreaggStored, plan_layout.ncubes) == 448);
+    assert!(offset_of!(CSiftPreaggStored, plan_layout.cube) == 456);
     assert!(size_of::<CPreaggPart>() == 13512);
     assert!(offset_of!(CPreaggPart, hdr.ncubes) == 14);
     assert!(offset_of!(CPreaggPart, hdr.ngranules) == 16);
@@ -58,7 +67,7 @@ const _: () = {
 };
 #[repr(C)]
 pub(super) struct SiblingPreaggCand {
-    stored: CPreaggStored,
+    stored: CSiftPreaggStored,
     cube: i32,
     member_dim: i32,
     time_dim: i32,
@@ -88,8 +97,8 @@ pub(super) fn sift_pg_w4_preagg_same_cube(a: &CPreaggCubeFull, b: &CPreaggCubeFu
     unsafe { crate::f2::preagg::v2_join::sift_preagg_same_cube(a, b) }
 }
 #[inline]
-pub(super) unsafe fn sift_pg_w4_view_counts_cells(p: &CScopeParts, s: *const CScopeSlot) -> bool {
-    unsafe { super::absorb::sift_f2s_view_counts_cells(p, s.cast()) }
+pub(super) unsafe fn sift_pg_w4_view_counts_cells(p: &CScopeParts, s: &CScopeSlot) -> bool {
+    unsafe { super::absorb::sift_f2s_view_counts_cells(p, s) }
 }
 pub(super) unsafe fn match_cube(
     cd: &CPreaggCubeFull,
@@ -179,14 +188,14 @@ pub(super) unsafe fn match_cube(
     }
 }
 pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
-    heap: *mut HostRel,
-    base: *mut sift_abi::HostRel,
+    heap: Option<&HostRel>,
+    base: Option<&sift_abi::HostRel>,
     store_ptr: *const CF2Store,
     sc_ptr: *const CScopeCfgFull,
     excl_leaf: i32,
 ) -> *mut CSiblingPreagg {
     unsafe {
-        if heap.is_null() || base.is_null() || store_ptr.is_null() || sc_ptr.is_null() {
+        if heap.is_none() || base.is_none() || store_ptr.is_null() || sc_ptr.is_null() {
             return ptr::null_mut();
         }
         let (store, sc) = (&*store_ptr, &*sc_ptr);
@@ -208,47 +217,45 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
         let cols = (*store.schema).cols;
         let col_parents: Vec<i32> = (0..ncols).map(|c| i32::from((*cols.add(c)).parent)).collect();
         let nlist = if !sc.list_meas.is_null() { (*sc.list_meas.cast::<CSiftScopeListMeasures>()).n } else { 0 };
-        let (mut has_maps, mut map_group_leaf, mut map_key_leaf, mut map_val_leaf) = (false, -1, -1, -1);
-        let mut map_slot_mask_c = SiftMeasMaskC { w: [0, 0] };
-        if !(sift_rs_f2b_sibling_scope_eligible(
+        let (ndims, nmaps) =
+            (usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP), usize::from(nmaps).min(SIFT_SCOPE_MEAS_CAP));
+        let Some((has_maps, map_group_leaf, map_key_leaf, map_val_leaf, map_slots)) = sibling_scope_eligible(
             excl_leaf,
             !sc.mem.is_null(),
             sc.shape.ndsets,
             nlist,
-            SiftMeasMaskC { w: sc.path_meas.w },
-            sc.shape.bin_meas,
+            SiftMeasMaskC { w: sc.path_meas.w }.to_wire(),
+            sc.shape.bin_meas.to_wire(),
             sc.shape.nmeas,
-            dim_kinds.as_ptr(),
-            sc.shape.ndims,
+            &dim_kinds[..ndims],
             store.ncols,
-            opt_slice(
-                if col_parents.is_empty() { ptr::null() } else { col_parents.as_ptr() },
-                store.ncols.max(0) as usize,
-            ),
-            map_val_leaves.as_ptr(),
-            map_key_leaves.as_ptr(),
-            map_slots.as_ptr(),
-            nmaps,
-            &mut has_maps,
-            &mut map_group_leaf,
-            &mut map_key_leaf,
-            &mut map_val_leaf,
-            &mut map_slot_mask_c,
-        )) {
+            &col_parents,
+            &map_val_leaves[..nmaps],
+            &map_key_leaves[..nmaps],
+            &map_slots[..nmaps],
+        ) else {
             return ptr::null_mut();
-        }
-        let map_slot_mask = CSiftMeasMask { w: map_slot_mask_c.w };
+        };
+        let map_slot_mask = CSiftMeasMask { w: SiftMeasMaskC::from_wire(map_slots).w };
         let (mut oids, mut n_oids) = (ptr::null_mut::<u32>(), 0i32);
-        crate::pg_result(base.cast(), || sift_pg_w4_preagg_candidates(heap, &mut oids, &mut n_oids));
+        crate::pg_result(base.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), || {
+            sift_pg_w4_preagg_candidates(heap, &mut oids, &mut n_oids)
+        });
         if n_oids <= 0 || oids.is_null() {
             return ptr::null_mut();
         }
-        let base_nblocks = sift_pg_w4_rel_nblocks(base.cast());
+        let base_nblocks = sift_pg_w4_rel_nblocks(base.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast());
         let parent_cx = sift_host_current_mcxt();
-        crate::pg_result_val(base.cast(), || -> Result<*mut CSiblingPreagg, sift_host::SiftError> {
+        crate::pg_result_val(base, || -> Result<*mut CSiblingPreagg, sift_host::SiftError> {
             let mut cx = ptr::null_mut();
             if let Err(e) = sift_pg_base::guard::call_host(|eb| {
-                sift_pg_mcxt_create(parent_cx, c"sift scope sibling preagg".as_ptr(), false, &mut cx, eb)
+                sift_pg_mcxt_create(
+                    sift_pg_base::pg::context(parent_cx),
+                    c"sift scope sibling preagg".as_ptr(),
+                    false,
+                    &mut cx,
+                    eb,
+                )
             }) {
                 sift_host_free(oids);
                 return Err(e);
@@ -288,7 +295,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         heap,
                         base,
                         oid,
-                        sc.predicate,
+                        sc.predicate.cast(),
                         map_group_leaf,
                         &mut opened,
                     )?;
@@ -359,7 +366,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             if sp.ncands > 1 {
                 let sl = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands.max(0) as usize);
                 sift_host::sort::sort_by(&mut sl[..], &mut |x, y| {
-                    let c = sift_rs_f2b_sibling_cmp_cand(
+                    cmp_sibling_cand(
                         x.stored.granularity as u8,
                         x.stored.derived_bytes,
                         x.stored.nblocks,
@@ -368,12 +375,17 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         y.stored.derived_bytes,
                         y.stored.nblocks,
                         u32::from(y.stored.ndims),
-                    );
-                    c.cmp(&0)
+                    )
                 });
             }
             let rcx_res = sift_pg_base::guard::call_host(|eb| {
-                sift_pg_mcxt_create(cx, c"sift scope sibling preagg read".as_ptr(), false, &mut sp.read_cx, eb)
+                sift_pg_mcxt_create(
+                    sift_pg_base::pg::context(cx),
+                    c"sift scope sibling preagg read".as_ptr(),
+                    false,
+                    &mut sp.read_cx,
+                    eb,
+                )
             });
             drop(_mcxt);
             if let Err(e) = rcx_res {

@@ -1,13 +1,12 @@
+use super::tree_types::CScopeChunkReader;
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 use crate::scope::store::chunk::planes_io::{
     count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused, le_u16, le_u32, le_u64,
-    sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow,
 };
 use crate::scope::store::{
     CScopeEmSpan, CSiftScopeEntityMonthEntry, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_COW_EM, SIFT_SCOPE_CHUNK_BYTES,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::chunk_wire::{ScopeEmSpan, decode_em_span};
@@ -35,8 +34,8 @@ fn member_range(member: i64) -> u64 {
 }
 struct EmPackCtx<'a> {
     raw: Section<'a>,
-    old_ctree: *mut c_void,
-    old_has_cow: bool,
+    old_ctree: *mut CScopeChunkReader,
+    old_cow: *const super::cow::CScopeCowDir,
     old_em_start: u64,
     old_em_off: u64,
     old_spans: &'a [CScopeEmSpan],
@@ -80,7 +79,7 @@ impl<'a> EmPackCtx<'a> {
         };
         let off = self.out.len();
         let old_off = self.old_em_off + old_s.blob_off;
-        if !self.old_has_cow || !self.out.mark_reused(old_off, u64::from(old_s.blob_len), self.tag)? {
+        if self.old_cow.is_null() || !self.out.mark_reused(old_off, u64::from(old_s.blob_len), self.tag)? {
             return Ok(false);
         }
         count_member_spans_reused(1);
@@ -127,7 +126,7 @@ impl<'a> EmPackCtx<'a> {
         if self.old_ctree.is_null() || self.old_spans.is_empty() {
             return None;
         }
-        unsafe { crate::cube::pool::sift_scpool_find_source(self.raw, off, len, self.old_ctree) }
+        unsafe { crate::cube::pool::sift_scpool_find_source(self.raw, off, len, self.old_ctree.cast()) }
     }
     fn emit_raw(&mut self, start: u64, end: u64, is_cube: bool) -> Result<(), SiftError> {
         let max_step = (16 * SIFT_SCOPE_CHUNK_BYTES) as u64;
@@ -162,11 +161,9 @@ impl<'a> EmPackCtx<'a> {
             part_slot: le_u32(&buf, 28),
         })
     }
-    fn stores_old(&self, old_s: &CScopeEmSpan) -> Result<bool, SiftError> {
+    fn stores_old(&self, old_s: &CScopeEmSpan) -> bool {
         let (off, len) = (self.old_em_off + old_s.blob_off, u64::from(old_s.blob_len));
-        let mut ok = false;
-        unsafe { sift_f2b_hook_cow_has_range(self.old_ctree.cast(), off, len, self.tag, &mut ok) }?;
-        Ok(ok)
+        unsafe { super::cow::sift_scope_cow_has_range(self.old_cow, off, len, self.tag) }
     }
     fn encode_em_entry(encoded: &mut Vec<u8>, e: CSiftScopeEntityMonthEntry, member: &mut u64, month: &mut i64) {
         let cur = e.entity_id as u64;
@@ -237,13 +234,16 @@ impl<'a> EmPackCtx<'a> {
         Ok(())
     }
     fn try_reuse_whole_em(&mut self, section_len: u64) -> Result<bool, SiftError> {
-        if self.old_ctree.is_null() || !self.old_has_cow || self.old_spans.is_empty() || !self.out.takes_reused_marks()
+        if self.old_ctree.is_null()
+            || self.old_cow.is_null()
+            || self.old_spans.is_empty()
+            || !self.out.takes_reused_marks()
         {
             return Ok(false);
         }
-        let same =
-            unsafe { crate::cube::pool::sift_scpool_find_source(self.raw, self.em_start, section_len, self.old_ctree) }
-                == Some(self.old_em_start);
+        let same = unsafe {
+            crate::cube::pool::sift_scpool_find_source(self.raw, self.em_start, section_len, self.old_ctree.cast())
+        } == Some(self.old_em_start);
         if !same {
             return Ok(false);
         }
@@ -254,7 +254,7 @@ impl<'a> EmPackCtx<'a> {
             }
             if old_s.raw_off != covered
                 || old_s.raw_off + u64::from(old_s.raw_len) > section_len
-                || !self.stores_old(&old_s)?
+                || !self.stores_old(&old_s)
             {
                 return Ok(false);
             }
@@ -295,34 +295,22 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     len: u64,
     section_len: u64,
     pair_data: u64,
-    old_ctree: *mut c_void,
+    old_ctree: *mut CScopeChunkReader,
     out: &mut dyn ScopeOut,
 ) -> Result<u64, sift_host::SiftError> {
     unsafe {
-        let (mut old_em_start, mut old_em_off, mut old_spans_ptr) = (0u64, 0u64, ptr::null());
-        let mut old_nspans = 0u32;
-        let old_has_cow = if !old_ctree.is_null() {
-            sift_f2b_hook_ctree_em_info(
-                old_ctree.cast(),
-                &mut old_em_start,
-                &mut old_em_off,
-                &mut old_spans_ptr,
-                &mut old_nspans,
-            );
-            sift_f2b_hook_ctree_has_cow(old_ctree.cast())
-        } else {
-            false
-        };
-        let old_spans: &[CScopeEmSpan] = if !old_spans_ptr.is_null() && old_nspans > 0 {
-            sift_pg_base::guard::opt_slice(old_spans_ptr, old_nspans as usize)
-        } else {
-            &[]
-        };
+        let old = old_ctree.as_ref();
+        let old_em_start = old.map_or(0, |r| r.em_start);
+        let old_em_off = old.map_or(0, |r| r.em_off);
+        let old_cow = old.map_or(ptr::null(), |r| r.cow);
+        let old_spans = old
+            .filter(|r| !r.em_spans.is_null())
+            .map_or(&[][..], |r| sift_pg_base::guard::opt_slice(r.em_spans, r.nem_spans as usize));
         let packed_start = out.len();
         let mut ctx = EmPackCtx {
             raw,
             old_ctree,
-            old_has_cow,
+            old_cow,
             old_em_start,
             old_em_off,
             old_spans,
@@ -368,48 +356,33 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         Ok(total)
     }
 }
-pub unsafe fn sift_scope_em_decode(
-    s: &CScopeEmSpan,
-    encoded: *const u8,
-    entries: *mut CSiftScopeEntityMonthEntry,
-) -> bool {
-    unsafe {
-        if encoded.is_null() && entries.is_null() {
-            return false;
-        }
-        let cs = *s;
-        let span = ScopeEmSpan {
-            raw_off: cs.raw_off,
-            blob_off: cs.blob_off,
-            cube_base: cs.cube_base,
-            raw_len: cs.raw_len,
-            blob_len: cs.blob_len,
-            encoded_len: cs.encoded_len,
-            entries: cs.entries,
-        };
-        let enc_slice = if cs.encoded_len == 0 {
-            &[][..]
-        } else {
-            if encoded.is_null() {
-                return false;
-            }
-            sift_pg_base::guard::opt_slice(encoded, cs.encoded_len as usize)
-        };
-        let Ok(decoded) = decode_em_span(&span, enc_slice) else {
-            return false;
-        };
-        for (i, e) in decoded.iter().enumerate() {
-            *entries.add(i) = CSiftScopeEntityMonthEntry {
-                entity_id: e.entity_id,
-                month_id: e.month_id,
-                cube_len: e.cube_len,
-                cube_off: e.cube_off,
-                is_excl: e.is_excl,
-                day_mask_len: e.day_mask_len,
-                pad: 0,
-                part_slot: e.part_slot,
-            };
-        }
-        true
+pub(super) fn decode_entries(cs: &CScopeEmSpan, encoded: &[u8], entries: &mut [CSiftScopeEntityMonthEntry]) -> bool {
+    let span = ScopeEmSpan {
+        raw_off: cs.raw_off,
+        blob_off: cs.blob_off,
+        cube_base: cs.cube_base,
+        raw_len: cs.raw_len,
+        blob_len: cs.blob_len,
+        encoded_len: cs.encoded_len,
+        entries: cs.entries,
+    };
+    let Ok(decoded) = decode_em_span(&span, encoded) else {
+        return false;
+    };
+    if entries.len() != decoded.len() {
+        return false;
     }
+    for (entry, e) in entries.iter_mut().zip(decoded) {
+        *entry = CSiftScopeEntityMonthEntry {
+            entity_id: e.entity_id,
+            month_id: e.month_id,
+            cube_len: e.cube_len,
+            cube_off: e.cube_off,
+            is_excl: e.is_excl,
+            day_mask_len: e.day_mask_len,
+            pad: 0,
+            part_slot: e.part_slot,
+        };
+    }
+    true
 }

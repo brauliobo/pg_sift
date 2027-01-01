@@ -123,7 +123,8 @@ unsafe extern "C" fn sift_test_dayblocks_read(kind: u32, bytes: *const u8, len: 
             0 => sift_rs_f2a_l1_days_read(p, len, &mut days, &mut ok),
             1 => sift_rs_f2a_l1_excl_read(p, len, &mut all, &mut months, &mut days, &mut ok),
             _ => {
-                let input = Section::from(buffer(bytes, len));
+                let data = buffer(bytes, len);
+                let input = Section::from(data);
                 let entry_len = size_of::<SiftScopeDayBlockEntryC>() as u64;
                 if input.len() < entry_len {
                     return Ok(());
@@ -133,7 +134,7 @@ unsafe extern "C" fn sift_test_dayblocks_read(kind: u32, bytes: *const u8, len: 
                 if (entry.flags & SIFT_DAYBLOCK_LZ4) == 0 {
                     entry.raw_len = entry.len;
                 }
-                sift_rs_f2a_dayblock_unpack_to_table(p.add(entry_len as usize), &entry, &mut days, &mut ok)
+                sift_rs_f2a_dayblock_unpack_to_table(&data[entry_len as usize..], &entry, &mut days).map(|_| ())
             }
         });
         sift_sday_free(&mut days);
@@ -179,7 +180,7 @@ unsafe fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftEr
         }
         sift_rs_f2a_smonth_merge_cube(&mut months, cube.shape, month, &cube)?;
         match kind {
-            0 => sift_rs_f2a_l1_days_write(&days, out),
+            0 => sift_rs_f2a_l1_days_write(&mut days, out),
             1 => sift_rs_f2a_l1_excl_write(&cube, &months, &days, out),
             _ => {
                 let (mut block, mut entry) = (Vec::new(), SiftScopeDayBlockEntryC::default());
@@ -198,7 +199,7 @@ unsafe fn seed_entity_months(out: &mut dyn ScopeOut) -> Result<(), SiftError> {
     let cube = seed_cube(3, 0, 3600);
     unsafe {
         let cx = xact::current_context();
-        sift_rs_f2a_em_begin(cx, cube.shape, ptr::null(), 1 << 20, 0, &mut months)?;
+        sift_rs_f2a_em_begin(sift_pg_base::pg::context(cx), cube.shape, ptr::null(), 1 << 20, 0, &mut months)?;
         for entity in 0..40i32 {
             let (month, excluded) = (590 + entity % 5, (entity % 2) as u8);
             sift_rs_f2a_em_add_cube(months, i64::from(entity) * 7 - 20, month, excluded, &cube)?;
@@ -253,7 +254,11 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
 }
 
 unsafe extern "C" fn sift_test_pool_init(pool: *mut SiftScopePoolC, limit: u64) {
-    unsafe { rs_void(|| crate::cube::pool::sift_rs_f2a_scpool_init(pool, xact::current_context(), limit)) };
+    unsafe {
+        rs_void(|| {
+            crate::cube::pool::sift_rs_f2a_scpool_init(pool, sift_pg_base::pg::context(xact::current_context()), limit)
+        })
+    };
 }
 
 #[repr(C)]
@@ -276,10 +281,11 @@ unsafe extern "C" fn sift_test_mpost_build(
 ) {
     use crate::cube::mpost::{serialize::sift_rs_f2a_mpost_finish_ver, *};
     let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
-    let mut budget = crate::cube::common::new_pool_budget(16 << 20, ptr::null_mut());
+    let mut budget =
+        crate::cube::common::new_pool_budget(16 << 20, unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
     unsafe {
         rs_void(|| {
-            sift_rs_f2a_mpost_init(&mut acc, xact::current_context(), &mut budget)?;
+            sift_rs_f2a_mpost_init(&mut acc, sift_pg_base::pg::context(xact::current_context()), &mut budget)?;
             for note in sift_pg_base::guard::opt_slice(notes, nnotes as usize) {
                 sift_rs_f2a_mpost_note(&mut acc, note.part_id, note.member, note.granule)?;
             }

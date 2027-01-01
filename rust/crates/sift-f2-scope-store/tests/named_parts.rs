@@ -99,3 +99,27 @@ fn unresolved_part_is_skipped_or_missing() {
         assert_eq!((out.missing, out.skipped), (missing, skipped));
     }
 }
+
+#[test]
+fn generation_index_keeps_colliding_parts_and_replaces_earlier_slots() {
+    use sift_f2_scope_store::slot_dims::{gen_map_capacity, gen_map_find, gen_map_put};
+
+    for count in [1, 8, 9, 31, 64, 257] {
+        let capacity = gen_map_capacity(count);
+        let mask = capacity - 1;
+        let mut generations = vec![0; capacity as usize];
+        let mut slots = vec![0; capacity as usize];
+        let generation = |i: u32| 1 + ((u64::from(i) * u64::from(capacity)) << 32);
+        for round in 0..2 {
+            for i in 0..count {
+                let steps = gen_map_put(&mut generations, &mut slots, mask, generation(i), round * count + i);
+                assert_eq!(steps, i + 1);
+            }
+            for i in 0..count {
+                assert_eq!(gen_map_find(&generations, &slots, mask, generation(i)), Some(round * count + i));
+            }
+            assert_eq!(gen_map_find(&generations, &slots, mask, generation(count)), None);
+            assert_eq!(gen_map_find(&generations, &slots, mask, 0), None);
+        }
+    }
+}

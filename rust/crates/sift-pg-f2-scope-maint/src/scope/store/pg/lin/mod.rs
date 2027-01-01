@@ -1,24 +1,23 @@
+use crate::scope::store::abi::CScopeDimPlan;
 pub mod derived;
 pub mod remap;
 use crate::c::sift_host_free;
+use crate::cube::abi::{record_bytes, record_bytes_mut};
 use crate::f2::scope::store::common;
 use crate::host::p_list_free;
-use crate::scope::store::dims::p1::CSiftScopeDimPlan;
-use crate::scope::store::lineage::api;
+use crate::scope::store::dims::p1::unpack_plan;
 use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::phase_stats::{
-    sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_rel_is_index,
-    sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_open_fs,
-};
+use crate::scope::store::pg::phase_stats::sift_pg_rel_is_index;
 use crate::scope::store::pg::storage;
 use crate::scope::store::prebuilt_lineage::{CSiftLineageFoldBuf, CSiftLineageLog};
 use crate::shared;
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::guard;
+use sift_pg_base::pg::{FileSetRef, SharedSpill, SpillFile};
 use sift_pg_col::host::types;
 #[repr(C)]
 pub(crate) struct ScopeLineagePrepared {
@@ -80,78 +79,50 @@ pub(crate) struct TransformEventView {
     pub(crate) _rest: [u64; 16],
 }
 /* ---- Dim Plan FileSet I/O ---- */
+/// # Safety
+/// The values of `plan` have its lengths.
 pub(crate) unsafe fn sift_pg_dim_plan_write_fs(
-    fs: *mut sift_abi::PgSharedFileSet,
-    name: *const c_char,
-    plan: *const CSiftScopeDimPlan,
+    files: FileSetRef<'_>,
+    name: &CStr,
+    plan: &CScopeDimPlan,
 ) -> Result<(), sift_host::SiftError> {
+    // SAFETY: the caller answers for the arguments.
     unsafe {
-        let mut f = ptr::null_mut();
-        sift_pg_w6b_buffile_create_fs(fs, name, &mut f)?;
-        let pl = &*plan;
-        let st2 = sift_pg_buffile_write(f, pl.dict_len.cast(), u64::from(pl.ndict) * (size_of::<u32>() as u64));
-        if st2.is_err() {
-            let _ = sift_pg_buffile_close(&mut f, true);
-            return st2;
+        let file = SharedSpill::create_in(files, name)?;
+        let lens = guard::opt_slice(plan.dict_len, plan.ndict as usize);
+        file.write(record_bytes(lens))?;
+        for (k, &len) in lens.iter().enumerate().filter(|(_, len)| **len > 0) {
+            file.write(guard::opt_slice((*plan.dict_str.add(k)).cast(), len as usize))?;
         }
-        for (k, &len) in guard::opt_slice(pl.dict_len, pl.ndict as usize).iter().enumerate() {
-            if len > 0 {
-                let st3 = sift_pg_buffile_write(f, (*pl.dict_str.add(k)).cast(), u64::from(len));
-                if st3.is_err() {
-                    let _ = sift_pg_buffile_close(&mut f, true);
-                    return st3;
-                }
-            }
-        }
-        sift_pg_buffile_close(&mut f, false)
+        file.finish()
     }
 }
+/// # Safety
+/// `plan` can be written.
 pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
-    fs: *mut sift_abi::PgSharedFileSet,
-    name: *const c_char,
+    files: FileSetRef<'_>,
+    name: &CStr,
     n: u32,
     dbytes: usize,
-    plan: *mut CSiftScopeDimPlan,
+    plan: *mut CScopeDimPlan,
 ) -> Result<(), sift_host::SiftError> {
+    // SAFETY: the caller answers for the arguments.
     unsafe {
-        let mut f = ptr::null_mut();
-        sift_pg_w6b_buffile_open_fs(fs, name, &mut f)?;
-        let lens = match crate::scope::store::pg::pg_alloc_raw::<u32>(n as usize, false) {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = sift_pg_buffile_close(&mut f, true);
-                return Err(e);
-            }
-        };
-        let data = match crate::scope::store::pg::pg_alloc_raw::<c_char>(dbytes, false) {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = sift_pg_buffile_close(&mut f, true);
-                return Err(e);
-            }
-        };
-        if let Err(e) = sift_pg_buffile_read_exact(f, lens.cast(), u64::from(n) * (size_of::<u32>() as u64)) {
-            let _ = sift_pg_buffile_close(&mut f, true);
-            return Err(e);
-        }
-        if dbytes > 0 {
-            if let Err(e) = sift_pg_buffile_read_exact(f, data.cast(), dbytes as u64) {
-                let _ = sift_pg_buffile_close(&mut f, true);
-                return Err(e);
-            }
-        }
-        sift_pg_buffile_close(&mut f, false)?;
-        let st5 = crate::scope::store::pg::pg_try_copy(|| {
-            api::sift_f2s_dim_plan_unpack(n, lens, data, plan);
-        });
+        let file = SpillFile::open_in(files, name)?;
+        let lens = crate::scope::store::pg::pg_alloc_raw::<u32>(n as usize, true)?;
+        let data = crate::scope::store::pg::pg_alloc_raw::<c_char>(dbytes, true)?;
+        file.read(record_bytes_mut(guard::opt_slice_mut(lens, n as usize)))?;
+        file.read(guard::opt_slice_mut(data.cast(), dbytes))?;
+        drop(file);
+        let result = unpack_plan(guard::opt_slice(lens, n as usize), data, &mut *plan);
         sift_host_free(lens);
-        st5
+        result
     }
 }
 /* ---- Transform Log / Derived Dependents / Subxact ---- */
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_part_blocks(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     keep: *const sift_pg_col::host::types::CSiftPart,
     ext_out: &mut *mut CSiftExtent,
@@ -162,25 +133,25 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
         *ext_out = ptr::null_mut();
         *n_out = 0;
         crate::scope::store::pg::pg_try_copy(|| {
-            handled = crate::host::sift_transform_part_blocks(&*rel, part, keep, ext_out, n_out)
+            handled = crate::host::sift_transform_part_blocks(&*rel.as_ptr(), part, keep, ext_out, n_out)
         })
     }?;
     Ok(handled)
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_to_scope_log(
-    rel: *mut HostRel,
+    rel: &HostRel,
     log: *mut CSiftLineageLog<'_>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_transform_to_scope_log(&*rel, log))
+        crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_transform_to_scope_log(&*rel.as_ptr(), log))
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
-    rel: *mut HostRel,
+    rel: &HostRel,
     sref: *mut CSiftManifestScopeRef,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -189,7 +160,7 @@ pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
             let mut a_u1: u64 = 0;
             unsafe {
                 let st = storage::sift_f2s_pg_col_meta_read_transform_find_lineage_ref(
-                    rel.cast(),
+                    rel.as_ptr().cast(),
                     sref.cast(),
                     &raw mut a_u1,
                     err,
@@ -201,7 +172,7 @@ pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
     }
 }
 pub(crate) unsafe fn sift_pg_transform_prepare_generic(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pid: u64,
     in_p: *const u8,
     st_sz: usize,
@@ -220,7 +191,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
             let mut d: shared::CSiftTransformDraft = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::host::sift_transform_draft_capture_generic(crate::host::SiftTransformDraftCaptureGenericArgs {
                 d: &mut d,
-                rel,
+                rel: rel.as_ptr(),
                 part_id: pid,
                 inputs: in_p.cast(),
                 stride: st_sz,
@@ -235,7 +206,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
             });
             if d.populated {
                 let prep = &mut *pr;
-                prep.xform = crate::host::sift_transform_prepare_batch(&*rel, &d, 1);
+                prep.xform = crate::host::sift_transform_prepare_batch(&*rel.as_ptr(), &d, 1);
                 prep.active = prep.xform.active;
                 crate::host::sift_transform_draft_free(&mut d);
             }
@@ -243,7 +214,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
     }
 }
 pub(crate) unsafe fn sift_pg_transform_attach_draft(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pid: u64,
     dr_raw: *mut u8,
     in_p: *const u8,
@@ -258,7 +229,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
         crate::scope::store::pg::pg_try_copy(|| {
             (*dr).part_id = pid;
             crate::host::sift_transform_draft_add_folds(dr, fb);
-            np = crate::host::sift_transform_collect_inline_inputs(&*rel, in_p.cast(), st_sz, no, &mut prom);
+            np = crate::host::sift_transform_collect_inline_inputs(&*rel.as_ptr(), in_p.cast(), st_sz, no, &mut prom);
         })?;
         let prep = &mut *pr;
         if np > 0 {
@@ -268,7 +239,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
             sift_pg_base::guard::copy_opt(prom, b, np_u);
             sift_pg_base::guard::copy_opt(dr, b.add(np_u), 1);
             let res = crate::scope::store::pg::pg_try_copy(|| {
-                prep.xform = crate::host::sift_transform_prepare_batch(&*rel, b, np + 1);
+                prep.xform = crate::host::sift_transform_prepare_batch(&*rel.as_ptr(), b, np + 1);
                 for i in 0..np_u {
                     crate::host::sift_transform_draft_free(prom.add(i));
                 }
@@ -279,29 +250,29 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
             return res;
         }
         crate::scope::store::pg::pg_try_copy(|| {
-            prep.xform = crate::host::sift_transform_prepare_batch(&*rel, dr, 1);
+            prep.xform = crate::host::sift_transform_prepare_batch(&*rel.as_ptr(), dr, 1);
             prep.active = prep.xform.active;
         })
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_abort(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pr: *mut ScopeLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let prep = &mut *pr;
-            crate::host::sift_transform_abort(&*rel, &mut prep.xform);
+            crate::host::sift_transform_abort(&*rel.as_ptr(), &mut prep.xform);
             prep.active = false;
         })
     }
 }
 #[inline]
-unsafe fn transform_root_present(rel: *mut HostRel) -> bool {
+unsafe fn transform_root_present(rel: Option<&HostRel>) -> bool {
     unsafe {
         let mut rv: shared::CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
-        if crate::host::sift_transform_read_root(rel, &mut rv) {
+        if crate::host::sift_transform_read_root(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &mut rv) {
             crate::host::sift_transform_root_free(&mut rv);
             true
         } else {
@@ -312,32 +283,32 @@ unsafe fn transform_root_present(rel: *mut HostRel) -> bool {
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_has_folded_check(
     rel: *mut HostRel,
-    ret: *const u64,
-    nret: u32,
-    donly: bool,
-    rows: *mut u64,
-    has_root_out: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    let mut res = false;
+    retired: &[u64],
+    deltas_only: bool,
+    rows: Option<&mut u64>,
+) -> Result<Option<bool>, sift_host::SiftError> {
     unsafe {
-        *has_root_out = false;
         crate::scope::store::pg::pg_try_copy(|| {
-            if transform_root_present(rel) {
-                *has_root_out = true;
-                res = crate::host::sift_transform_has_folded(&*rel, ret, nret, donly, rows);
-            }
+            transform_root_present(rel.cast::<sift_abi::HostRel>().as_ref()).then(|| {
+                crate::host::sift_transform_has_folded(
+                    &*rel,
+                    retired.as_ptr(),
+                    retired.len() as u32,
+                    deltas_only,
+                    rows.map_or(ptr::null_mut(), core::ptr::from_mut),
+                )
+            })
         })
-    }?;
-    Ok(res)
+    }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_transform_root_exists(rel: *mut HostRel) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn sift_pg_transform_root_exists(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     let mut exists = false;
-    (unsafe { crate::scope::store::pg::pg_try_copy(|| exists = transform_root_present(rel)) })?;
+    (unsafe { crate::scope::store::pg::pg_try_copy(|| exists = transform_root_present(Some(rel))) })?;
     Ok(exists)
 }
 pub(crate) unsafe fn sift_pg_transform_read_part_ev(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pt: *mut types::CSiftPart,
     flags_out: &mut u32,
     srcs_out: &mut *mut u64,
@@ -348,7 +319,7 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
         let (mut found, mut ev) = (false, <TransformEventView as sift_pg_base::zero::FromZeros>::new_zeroed());
         (*found_out, *srcs_out, *nsrc_out) = (false, ptr::null_mut(), 0);
         let st = host_try_copy(err, || {
-            found = crate::host::sift_transform_read_part_event(&*rel, pt, (&raw mut ev).cast());
+            found = crate::host::sift_transform_read_part_event(&*rel.as_ptr(), pt, (&raw mut ev).cast());
         });
         if st != SiftStatus::Ok || !found {
             return st;
@@ -379,25 +350,25 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
-    rel: *mut HostRel,
+    rel: &HostRel,
     cur: &CSiftManifestScopeRef,
     upd: &CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_transform_root_cache_repoint(&*rel, cur, upd);
+            crate::host::sift_transform_root_cache_repoint(&*rel.as_ptr(), cur, upd);
         })
     }
 }
-pub(crate) unsafe fn collect_derived_vec(rel: *mut HostRel, preagg: bool) -> Result<Vec<u32>, sift_host::SiftError> {
+pub(crate) unsafe fn collect_derived_vec(rel: &HostRel, preagg: bool) -> Result<Vec<u32>, sift_host::SiftError> {
     unsafe {
         let (scope_am, preagg_am) = crate::scope::store::pg::pg_catalog_ams()?;
         let am = if preagg { preagg_am } else { scope_am };
-        let base = crate::scope::store::pg::phase_stats::sift_pg_rel_oid(rel);
-        let is_ix = sift_pg_rel_is_index(rel);
+        let base = crate::scope::store::pg::phase_stats::sift_pg_rel_oid(rel.as_ptr());
+        let is_ix = sift_pg_rel_is_index(rel.as_ptr());
         let h = if is_ix {
             let indrelid = {
-                let idx = sift_pg_sys::pg_relation_index(rel.cast());
+                let idx = sift_pg_sys::pg_relation_index(rel.as_ptr().cast());
                 if idx.is_null() { 0 } else { sift_pg_sys::pg_pg_index_indrelid(idx) }
             };
             let mut oa_p0 = ptr::null_mut();
@@ -406,13 +377,13 @@ pub(crate) unsafe fn collect_derived_vec(rel: *mut HostRel, preagg: bool) -> Res
             })?;
             oa_p0
         } else {
-            rel.cast()
+            rel.as_ptr().cast()
         };
         let mut oids = ptr::null_mut();
         if let Err(e) =
             sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_relation_get_index_list(h, &raw mut oids, err))
         {
-            if h != rel.cast() {
+            if h != rel.as_ptr().cast() {
                 sift_pg_base::pg::externs::table_close(h, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
             }
             return Err(e);
@@ -434,7 +405,7 @@ pub(crate) unsafe fn collect_derived_vec(rel: *mut HostRel, preagg: bool) -> Res
             Ok(())
         })();
         p_list_free(oids.cast());
-        if h != rel.cast() {
+        if h != rel.as_ptr().cast() {
             sift_pg_base::pg::externs::table_close(h, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         }
         res?;

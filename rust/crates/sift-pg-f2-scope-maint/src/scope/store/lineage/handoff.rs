@@ -1,17 +1,14 @@
-use crate::c::sift_host_free;
 use crate::cube::abi::Section;
 use crate::cube::abi::{ScopeGenerationRunV3C, ScopePartitionV3C};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::scope::store::common::CScopeNewPart;
 use crate::scope::store::host_palloc;
-use crate::scope::store::lineage::remap::{CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap};
-use crate::scope::store::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
+use crate::scope::store::lineage::remap::{CSiftScopeGenSwap, RemapChanges, plan_remap};
+use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::state::{CSiftScopePartMapEntry, alloc_copy_host as copy_to_host};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::lineage_handoff::{HandoffEventInput, HandoffGranMap};
 use sift_f2_scope_store::lineage_handoff_exec::{
     V3AffPart, V3ExtraSource, V3HandoffHost, V3RemapFallback, V3RootHeader, execute_plan_handoff_map,
@@ -59,40 +56,15 @@ pub struct CLineageHandoffOut {
     pub remap: *mut u32,
     pub v3_part_dir_data: *mut u8,
 }
-pub type LhMapHoldsFn = unsafe fn(
-    ev: &CSiftLineageEvent<'_>,
-    gm: &CSiftLineageGranMap,
-    absorbed: *const c_void,
-    read_bloom: u64,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-pub type LhV3FindPartFn = unsafe fn(
-    old: *const crate::cube::abi::SiftScopeMetaC,
-    part_id: u64,
-    found_out: *mut bool,
-    pidx_out: *mut u64,
-    pdir_out: *mut ScopePartitionV3C,
-) -> Result<(), SiftError>;
-pub type LhV3RemapFn = unsafe fn(
-    *const crate::cube::abi::SiftScopeMetaC,
-    *const CSiftF2PartDiff,
-    *const CSiftLineageLog<'_>,
-    *mut V3AffPart,
-    u32,
-    u32,
-    *mut ScopeGenerationRunV3C,
-    u64,
-    *mut bool,
-    *mut CSiftHandoffRemap,
-) -> Result<(), SiftError>;
-pub type LhV3CrcFn = unsafe fn(buf: *const u8, len: u64) -> u32;
+use crate::cube::abi::{SiftScopeAbsorbedC, SiftScopeMetaC};
+use crate::f2::cube::native_v3::{sift_rs_f2a_v3_part_dir_find_at, sift_v3_part_dir_crc};
+use crate::scope::store::Phase;
+use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_map_holds;
 unsafe fn build_event_inputs(
     log: &CSiftLineageLog<'_>,
-    absorbed: *const c_void,
+    absorbed: &SiftScopeAbsorbedC,
     read_bloom: u64,
-    map_holds_cb: LhMapHoldsFn,
-) -> Result<Vec<HandoffEventInput>, SiftError> {
+) -> Vec<HandoffEventInput> {
     unsafe {
         let evs = log.events();
         let mut out = Vec::with_capacity(evs.len());
@@ -106,12 +78,8 @@ unsafe fn build_event_inputs(
                 let mut gms = Vec::with_capacity(ev.gran_map().len());
                 for g in ev.gran_map() {
                     if holds {
-                        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                            map_holds_cb(ev, g, absorbed, read_bloom, output, eb)
-                        })?;
-                        if !ok {
-                            holds = false;
-                        }
+                        Phase::MapsHold.visit();
+                        holds = sift_f2b_hook_lineage_map_holds(ev, g, absorbed, read_bloom);
                     }
                     gms.push(HandoffGranMap {
                         old_gen: g.old_gen,
@@ -135,7 +103,7 @@ unsafe fn build_event_inputs(
                 maps_hold,
             });
         }
-        Ok(out)
+        out
     }
 }
 fn materialize_extra_parts(
@@ -162,37 +130,13 @@ fn materialize_extra_parts(
         Ok((parts_ptr, bytes_ptr))
     }
 }
-fn free_remap_allocs(rm: &mut CSiftHandoffRemap) {
-    let ptrs: [*mut c_void; 6] = [
-        rm.extra.parts.cast(),
-        rm.extra.bytes.cast(),
-        rm.gen_swaps.cast(),
-        rm.rem_retired.cast(),
-        rm.emit_runs.cast(),
-        rm.emit_cnts.cast(),
-    ];
-    for p in ptrs {
-        if !p.is_null() {
-            unsafe { sift_host_free(p) };
-        }
-    }
-    rm.extra.parts = ptr::null_mut();
-    rm.extra.bytes = ptr::null_mut();
-    rm.gen_swaps = ptr::null_mut();
-    rm.rem_retired = ptr::null_mut();
-    rm.emit_runs = ptr::null_mut();
-    rm.emit_cnts = ptr::null_mut();
-}
 struct PgV3Host<'a, 'log> {
-    old: *const crate::cube::abi::SiftScopeMetaC,
-    part_dir: Section<'a>,
-    diff: *const CSiftF2PartDiff,
+    old: &'a SiftScopeMetaC,
+    diff: &'a CSiftF2PartDiff,
     log: &'a CSiftLineageLog<'log>,
+    absorbed: &'a SiftScopeAbsorbedC,
     read_bloom: u64,
-    find_part_cb: LhV3FindPartFn,
-    remap_cb: LhV3RemapFn,
-    crc_cb: LhV3CrcFn,
-    remap_out: Option<CSiftHandoffRemap>,
+    remap_out: Option<RemapChanges>,
 }
 impl V3HandoffHost for PgV3Host<'_, '_> {
     type Error = SiftError;
@@ -200,107 +144,46 @@ impl V3HandoffHost for PgV3Host<'_, '_> {
         let mut found = false;
         let mut pidx = 0u64;
         let mut pdir = ScopePartitionV3C::default();
-        unsafe { (self.find_part_cb)(self.old, part_id, &mut found, &mut pidx, &mut pdir)? };
+        unsafe { sift_rs_f2a_v3_part_dir_find_at(self.old, part_id, &mut pidx, &mut pdir, &mut found)? };
         Ok(found.then_some((pidx, pdir)))
     }
     fn read_part_dir(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        self.part_dir.read_into(off, dst)
+        self.old.part_dir.get().read_into(off, dst)
     }
     fn plan_remap_fallback(
         &mut self,
         aff: &[V3AffPart],
-        runs: &[ScopeGenerationRunV3C],
+        _runs: &[ScopeGenerationRunV3C],
     ) -> Result<Option<V3RemapFallback>, SiftError> {
-        unsafe {
-            let mut c_aff = aff.to_vec();
-            let mut c_runs = runs.to_vec();
-            let mut ok = false;
-            let mut rm = CSiftHandoffRemap {
-                extra: crate::scope::store::lineage::remap::CSiftHandoffExtra {
-                    parts: ptr::null_mut(),
-                    bytes: ptr::null_mut(),
-                    n: 0,
-                    min_added: 0,
-                    nprod: 0,
-                    pad: 0,
-                },
-                gen_swaps: ptr::null_mut(),
-                ngen_swaps: 0,
-                pad0: 0,
-                max_gen: 0,
-                rem_retired: ptr::null_mut(),
-                nrem_retired: 0,
-                pad1: 0,
-                emit_runs: ptr::null_mut(),
-                emit_cnts: ptr::null_mut(),
-            };
-            (self.remap_cb)(
-                self.old,
-                self.diff,
-                self.log,
-                c_aff.as_mut_ptr(),
-                c_aff.len() as u32,
-                c_runs.len() as u32,
-                c_runs.as_mut_ptr(),
-                self.read_bloom,
-                &mut ok,
-                &mut rm,
-            )?;
-            if !ok {
-                return Ok(None);
-            }
-            let emit_cnts = opt_slice(rm.emit_cnts, aff.len()).to_vec();
-            let local_offs: Vec<u32> = c_aff.iter().map(|a| a.local_off).collect();
-            let mut emit_total = 0usize;
-            for (lo, cnt) in local_offs.iter().zip(emit_cnts.iter()) {
-                emit_total = emit_total.max((*lo as usize) + (*cnt as usize));
-            }
-            let emit_runs = opt_slice(rm.emit_runs, emit_total).to_vec();
-            let has_extra_or_rem = rm.extra.n > 0 || rm.nrem_retired > 0;
-            let nprod = rm.extra.nprod;
-            let new_max_gen = rm.max_gen;
-            if !rm.emit_runs.is_null() {
-                sift_host_free(rm.emit_runs);
-                rm.emit_runs = ptr::null_mut();
-            }
-            if !rm.emit_cnts.is_null() {
-                sift_host_free(rm.emit_cnts);
-                rm.emit_cnts = ptr::null_mut();
-            }
-            self.remap_out = Some(rm);
-            Ok(Some(V3RemapFallback { has_extra_or_rem, nprod, new_max_gen, emit_runs, emit_cnts, local_offs }))
-        }
+        let result = unsafe { plan_remap(self.old, self.diff, self.log, self.absorbed, aff, self.read_bloom)? };
+        Ok(result.map(|(runs, changes)| {
+            self.remap_out = Some(changes);
+            runs
+        }))
     }
     fn discard_remap_fallback(&mut self) {
-        if let Some(mut rm) = self.remap_out.take() {
-            free_remap_allocs(&mut rm);
-        }
+        self.remap_out = None;
     }
     fn crc32c(&self, buf: &[u8]) -> u32 {
-        unsafe { (self.crc_cb)(buf.as_ptr(), buf.len() as u64) }
+        unsafe { sift_v3_part_dir_crc(buf.as_ptr().cast(), buf.len() as u64) }
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
-    old: *const crate::cube::abi::SiftScopeMetaC,
-    part_dir: Section<'_>,
-    root_v3: *const CScopeRootV3,
+    old: &SiftScopeMetaC,
+    root_v3: &CScopeRootV3,
     old_nparts: u32,
     old_total_g: u64,
     old_max_gen: u64,
-    diff: *const CSiftF2PartDiff,
+    diff: &CSiftF2PartDiff,
     log: &CSiftLineageLog<'_>,
-    absorbed: *const c_void,
+    absorbed: &SiftScopeAbsorbedC,
     read_bloom: u64,
     allow_extra: bool,
-    map_holds_cb: LhMapHoldsFn,
-    find_part_cb: LhV3FindPartFn,
-    remap_cb: LhV3RemapFn,
-    crc_cb: LhV3CrcFn,
     out: &mut CLineageHandoffOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (r_in, d_in, l_in) = (&*root_v3, &*diff, &*log);
-        let events = build_event_inputs(l_in, absorbed, read_bloom, map_holds_cb)?;
+        let events = build_event_inputs(l_in, absorbed, read_bloom);
         let (retired, added) =
             (opt_slice(d_in.retired, d_in.nretired as usize), opt_slice(d_in.added, d_in.nadded as usize));
         let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();
@@ -317,8 +200,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
             crc32c: r_in.crc32c,
             reserved: r_in.reserved,
         };
-        let mut host =
-            PgV3Host { old, part_dir, diff, log, read_bloom, find_part_cb, remap_cb, crc_cb, remap_out: None };
+        let mut host = PgV3Host { old, diff: d_in, log, absorbed, read_bloom, remap_out: None };
         let res = execute_plan_handoff_v3(
             &mut host,
             old_root,
@@ -353,35 +235,19 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
                 (ep, eb, extra_indices.len() as u32, 0u32, nprod, sp, c_swaps.len() as u32, ptr::null_mut(), 0u32)
             }
             V3ExtraSource::RemapFallback { nprod } => {
-                let rm = host.remap_out.take().unwrap_or(CSiftHandoffRemap {
-                    extra: crate::scope::store::lineage::remap::CSiftHandoffExtra {
-                        parts: ptr::null_mut(),
-                        bytes: ptr::null_mut(),
-                        n: 0,
-                        min_added: 0,
-                        nprod,
-                        pad: 0,
-                    },
-                    gen_swaps: ptr::null_mut(),
-                    ngen_swaps: 0,
-                    pad0: 0,
-                    max_gen: plan.new_max_gen,
-                    rem_retired: ptr::null_mut(),
-                    nrem_retired: 0,
-                    pad1: 0,
-                    emit_runs: ptr::null_mut(),
-                    emit_cnts: ptr::null_mut(),
-                });
+                let rm = host.remap_out.take().ok_or_else(|| {
+                    crate::err_of(sift_abi::SiftStatus::ErrInvariant, "scope handoff: missing remap changes")
+                })?;
                 (
-                    rm.extra.parts,
-                    rm.extra.bytes,
-                    rm.extra.n,
-                    rm.extra.min_added,
-                    rm.extra.nprod,
-                    rm.gen_swaps,
-                    rm.ngen_swaps,
-                    rm.rem_retired,
-                    rm.nrem_retired,
+                    copy_to_host(&rm.parts)?,
+                    copy_to_host(&rm.bytes)?,
+                    rm.parts.len() as u32,
+                    rm.min_added,
+                    nprod,
+                    copy_to_host(&rm.swaps)?,
+                    rm.swaps.len() as u32,
+                    copy_to_host(&rm.retired)?,
+                    rm.retired.len() as u32,
                 )
             }
         };
@@ -418,16 +284,15 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
     old_nparts: u32,
     old_total_g: u64,
     old_max_gen: u64,
-    diff: *const CSiftF2PartDiff,
+    diff: &CSiftF2PartDiff,
     log: &CSiftLineageLog<'_>,
-    absorbed: *const c_void,
+    absorbed: &SiftScopeAbsorbedC,
     read_bloom: u64,
     allow_extra: bool,
-    map_holds_cb: LhMapHoldsFn,
     out: &mut CLineageHandoffOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (d_in, l_in) = (&*diff, &*log);
+        let (d_in, l_in) = (diff, &*log);
         let np = old_nparts as usize;
         let mut pm_bytes = vec![0u8; np * size_of::<CSiftScopePartMapEntry>()];
         partmap.read_into(0, &mut pm_bytes)?;
@@ -438,7 +303,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
         } else {
             None
         };
-        let events = build_event_inputs(l_in, absorbed, read_bloom, map_holds_cb)?;
+        let events = build_event_inputs(l_in, absorbed, read_bloom);
         let (retired, added) =
             (opt_slice(d_in.retired, d_in.nretired as usize), opt_slice(d_in.added, d_in.nadded as usize));
         let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();

@@ -2,14 +2,10 @@ use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
 use super::super::cur_rt::{SiftF2sPairEditsArgs, sift_f2s_pair_edits, sift_f2s_route_deltas_clear};
-use super::super::io_api::{
-    sift_scope_member_mask_multi, sift_scope_pck2_cursor_lookup, sift_scope_pck2_cursor_open,
-    sift_scope_route_members_keys,
-};
 use super::super::mem_replace::sift_f2s_mem_leaf;
 use super::super::open::sift_f2s_storage_cfg;
 use super::super::pg_leaf::sift_host_current_mcxt;
-use super::super::route_members::{CSiftScopePck2Cursor, sift_scope_pck2_cursor_close};
+use super::super::route_members::{CheckpointCursor, RoutedMembers, route_members_keys, sift_rs_f2b_member_mask_multi};
 use super::super::route_reader::{
     CSiftScopeRoutePart, sift_rs_f2b_i64_in_sorted, sift_rs_f2b_route_mask_worth, sift_rs_f2b_route_sort_parts,
     sift_rs_f2b_route_time_safe,
@@ -18,7 +14,7 @@ use super::super::scan_storage::CSiftScopeStorage;
 use super::super::slot_abi::CPlanSnapshot;
 use super::super::twohop_rt::probe_edited;
 use super::*;
-use crate::c::sift_host_free;
+
 use crate::f2::cube::abi::SiftScopeGranSourceC;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
@@ -27,25 +23,24 @@ use crate::host::sift_scope_router_wants_part;
 use crate::scope::store::cfg::api::sift_f2s_cfg;
 use crate::scope::store::cfg::maps::{sift_f2s_nscopes, sift_f2s_supported};
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
-use crate::scope::store::over::rowset::{sift_rs_f2b_route_collect_members, sift_rs_f2b_route_probe_members};
 use crate::scope::store::pg::{sift_pg_w5b_f2_rel_time_info, sift_pg_w5b_scope_ops_readable};
 use crate::scope::store::rt::scope_part_at;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_IN, SIFT_COLS_INT};
 use sift_abi::{HostRel, SiftStatus};
+use sift_f2_scope_store::over_exec::probe_members_against_keys;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) unsafe fn router_of(
-    rel: *mut HostRel,
+    rel: &HostRel,
     m: &SiftScopeMetaC,
     mask: &SiftScopeReadMaskC,
     plan: &CPlanSnapshot,
 ) -> *mut CScopeRouter {
     let mut r_ptr: *mut CScopeRouter = ptr::null_mut();
     unsafe {
-        pg_rs_call(rel, |eb| {
+        pg_rs_call(rel.as_ptr(), |eb| {
             r_ptr = crate::f2::scope::store::common::host_alloc_cur(size_of::<CScopeRouter>(), true, eb).cast();
             if r_ptr.is_null() {
                 return SiftStatus::ErrOom;
@@ -84,11 +79,11 @@ pub(super) unsafe fn router_of(
         let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let partitions = plan_v.partitions();
         for (i, pe) in partitions.iter().enumerate() {
-            if sift_pg_w5b_part_l0_head(rel, core::ptr::from_ref(pe).cast()) != INVALID_BLOCK_NUMBER {
+            if sift_pg_w5b_part_l0_head(Some(rel), core::ptr::from_ref(pe).cast()) != INVALID_BLOCK_NUMBER {
                 r.parts_touched += 1;
             }
-            let _ = crate::pg_result_val(rel, || {
-                plan_v.visit_parts(&*rel, i, |pd| {
+            let _ = crate::pg_result_val(Some(rel), || {
+                plan_v.visit_parts(&*rel.as_ptr(), i, |pd| {
                     if sift_scope_router_wants_part(r_ptr.cast(), pd.part_gen) {
                         r.parts_touched += 1;
                     }
@@ -100,10 +95,10 @@ pub(super) unsafe fn router_of(
     r_ptr
 }
 pub(super) unsafe fn build_router_with(
-    storage_ptr: *const CSiftScopeStorage,
+    storage_ptr: &CSiftScopeStorage,
     ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    mcxt: *mut sift_abi::HostMemCtx,
+    snap: Option<&sift_abi::HostSnap>,
+    mcxt: &sift_abi::HostMemCtx,
     mask_fn: impl FnOnce(
         *const CSiftScopeStorage,
         *mut CF2Store,
@@ -115,26 +110,38 @@ pub(super) unsafe fn build_router_with(
 ) -> *mut CScopeRouter {
     let mut out: *mut CScopeRouter = ptr::null_mut();
     unsafe {
-        with_scope_meta(storage_ptr, ord, snap, mcxt, c"sift scope router", |st, store, plan, slot, meta| {
-            let mut mask = SiftScopeReadMaskC::default();
-            if mask_fn(st, store, plan, slot, meta, &mut mask) {
-                let bytes = (u64::from(mask.n).div_ceil(64).max(1) as usize) * 8;
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-                let mut cp: *mut u64 = ptr::null_mut();
-                pg_rs_call((*st).base.cast(), |eb| {
-                    cp = crate::f2::scope::store::common::host_alloc_cur(bytes, false, eb).cast();
-                    if cp.is_null() {
-                        return SiftStatus::ErrOom;
-                    }
-                    if !mask.want.is_null() {
-                        sift_pg_base::guard::copy_opt(mask.want.cast::<u8>(), cp.cast(), bytes);
-                    }
-                    SiftStatus::Ok
-                });
-                mask.want = cp;
-                out = router_of((*st).base.cast(), &*meta, &mask, &*plan);
-            }
-        });
+        with_scope_meta(
+            storage_ptr,
+            ord,
+            snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+            mcxt.as_ptr(),
+            c"sift scope router",
+            |st, store, plan, slot, meta| {
+                let mut mask = SiftScopeReadMaskC::default();
+                if mask_fn(st, store, plan, slot, meta, &mut mask) {
+                    let bytes = (u64::from(mask.n).div_ceil(64).max(1) as usize) * 8;
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
+                    let mut cp: *mut u64 = ptr::null_mut();
+                    pg_rs_call((*st).base.cast(), |eb| {
+                        cp = crate::f2::scope::store::common::host_alloc_cur(bytes, false, eb).cast();
+                        if cp.is_null() {
+                            return SiftStatus::ErrOom;
+                        }
+                        if !mask.want.is_null() {
+                            sift_pg_base::guard::copy_opt(mask.want.cast::<u8>(), cp.cast(), bytes);
+                        }
+                        SiftStatus::Ok
+                    });
+                    mask.want = cp;
+                    out = router_of(
+                        sift_pg_base::pg::held((*st).base.cast::<sift_abi::HostRel>()),
+                        &*meta,
+                        &mask,
+                        &*plan,
+                    );
+                }
+            },
+        );
     }
     out
 }
@@ -162,42 +169,56 @@ pub unsafe fn sift_f2_scope_build_router_storage(
     }: SiftF2ScopeBuildRouterStorageArgs,
 ) -> *mut CScopeRouter {
     unsafe {
-        build_router_with(storage_ptr, ord, snap, mcxt, |st, store, plan, _slot, m, mask| {
-            let rel = (*st).base;
-            let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
-            let mut span = span_ptr;
-            let mut cfg = CScopeCfgFull::default();
-            sift_f2s_storage_cfg(st, store, ord, &mut cfg);
-            if !(*span).all {
-                let (mut slot, mut unit) = (0i32, 1i64);
-                let safe = if sift_pg_w5b_f2_rel_time_info(rel.cast(), &mut slot, &mut unit) {
-                    if unit == 1 {
-                        true
-                    } else {
-                        let flag = if slot == 0 { SIFT_PARTENTRY_HAS_TIME0 } else { SIFT_PARTENTRY_HAS_TIME1 };
-                        let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
-                        let parts = plan_v.partitions();
-                        let np = parts.len();
-                        let mut has = Vec::with_capacity(np.max(1));
-                        let mut mins = Vec::with_capacity(np.max(1));
-                        let mut maxs = Vec::with_capacity(np.max(1));
-                        for e in parts {
-                            has.push((e.flags & flag) != 0);
-                            mins.push(e.time_min[slot as usize]);
-                            maxs.push(e.time_max[slot as usize]);
+        build_router_with(
+            &*storage_ptr,
+            ord,
+            snap.cast::<sift_abi::HostSnap>().as_ref(),
+            sift_pg_base::pg::context(mcxt),
+            |st, store, plan, _slot, m, mask| {
+                let rel = (*st).base;
+                let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
+                let mut span = span_ptr;
+                let mut cfg = CScopeCfgFull::default();
+                sift_f2s_storage_cfg(st, store, ord, &mut cfg);
+                if !(*span).all {
+                    let (mut slot, mut unit) = (0i32, 1i64);
+                    let safe = if sift_pg_w5b_f2_rel_time_info(
+                        sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+                        &mut slot,
+                        &mut unit,
+                    ) {
+                        if unit == 1 {
+                            true
+                        } else {
+                            let flag = if slot == 0 { SIFT_PARTENTRY_HAS_TIME0 } else { SIFT_PARTENTRY_HAS_TIME1 };
+                            let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
+                            let parts = plan_v.partitions();
+                            let np = parts.len();
+                            let mut has = Vec::with_capacity(np.max(1));
+                            let mut mins = Vec::with_capacity(np.max(1));
+                            let mut maxs = Vec::with_capacity(np.max(1));
+                            for e in parts {
+                                has.push((e.flags & flag) != 0);
+                                mins.push(e.time_min[slot as usize]);
+                                maxs.push(e.time_max[slot as usize]);
+                            }
+                            sift_rs_f2b_route_time_safe(unit, &has, &mins, &maxs, np as u32)
                         }
-                        sift_rs_f2b_route_time_safe(unit, &has, &mins, &maxs, np as u32)
+                    } else {
+                        false
+                    };
+                    if !safe {
+                        span = &all;
                     }
-                } else {
-                    false
-                };
-                if !safe {
-                    span = &all;
                 }
-            }
-            let (mut changed, mut nchanged) = (ptr::null_mut::<i64>(), 0u32);
-            if !sift_f2s_route_deltas_clear(rel.cast(), store, &cfg, !(*span).all, (*plan).manifest_version)
-                || !sift_f2s_pair_edits(SiftF2sPairEditsArgs {
+                let (mut changed, mut nchanged) = (ptr::null_mut::<i64>(), 0u32);
+                if !sift_f2s_route_deltas_clear(
+                    sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+                    &*store,
+                    &cfg,
+                    !(*span).all,
+                    (*plan).manifest_version,
+                ) || !sift_f2s_pair_edits(SiftF2sPairEditsArgs {
                     rel: (*st).summaries.cast(),
                     ord,
                     m,
@@ -207,25 +228,24 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                     km,
                     out: &mut changed,
                     nout: &mut nchanged,
-                })
-            {
-                return false;
-            }
-            if nchanged == 0 {
-                sift_scope_rmask_build(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), span.cast(), mask);
-            } else {
-                let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
-                if schema.col_i32(cfg.member_leaf).is_some_and(|col| sift_f2s_mem_leaf(core::ptr::from_ref(col).cast()))
-                {
+                }) {
                     return false;
                 }
-                let Some((p, _fact)) = named_parts_open(&*rel, store, plan, m, &cfg, snap) else {
-                    return false;
-                };
-                sift_f2s_read_mask(&*p, m, keys, nkeys, changed, nchanged, span, mask);
-            }
-            sift_rs_f2b_route_mask_worth(mask.kept, mask.n)
-        })
+                if nchanged == 0 {
+                    sift_scope_rmask_build(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), span.cast(), mask);
+                } else {
+                    let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
+                    if schema.col_i32(cfg.member_leaf).is_some_and(|col| sift_f2s_mem_leaf(col)) {
+                        return false;
+                    }
+                    let Some((p, _fact)) = named_parts_open(&*rel, &mut *store, &*plan, &*m, &cfg, &*snap) else {
+                        return false;
+                    };
+                    sift_f2s_read_mask(&*p, &*m, keys, nkeys, changed, nchanged, span, mask);
+                }
+                sift_rs_f2b_route_mask_worth(mask.kept, mask.n)
+            },
+        )
     }
 }
 #[derive(Debug)]
@@ -256,47 +276,20 @@ pub unsafe fn sift_f2_scope_build_router(
         })
     }
 }
-pub(super) struct RouteProbeCtx {
-    edits: *mut SiftScopePairMapC,
-    pcur: *mut CSiftScopePck2Cursor,
-}
-pub(super) unsafe fn route_edited_owns_cb(
-    ctx: *mut c_void,
-    mem: i64,
-    skeys: *const i64,
-    nkeys: u32,
-    hit_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn edited_owns(edits: &SiftScopePairMapC, mem: i64, keys: &[i64]) -> Result<bool, sift_host::SiftError> {
+    let mut it = SiftScopeOwnersC::default();
     unsafe {
-        let rc = &*ctx.cast::<RouteProbeCtx>();
-        let mut it = SiftScopeOwnersC::default();
-        sift_rs_f2a_spm_owners(rc.edits, mem, &mut it)?;
-        *hit_out = false;
+        sift_rs_f2a_spm_owners(edits, mem, &mut it)?;
         loop {
-            let (mut kord, mut has) = (0u32, false);
-            sift_rs_f2a_spm_next(&mut it, &mut kord, &mut has)?;
+            let (mut ord, mut has) = (0, false);
+            sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)?;
             if !has {
-                break;
+                return Ok(false);
             }
-            if sift_rs_f2b_i64_in_sorted(opt_slice(skeys, nkeys as usize), *(*rc.edits).scope_keys.add(kord as usize)) {
-                *hit_out = true;
-                break;
+            if sift_rs_f2b_i64_in_sorted(keys, *edits.scope_keys.add(ord as usize)) {
+                return Ok(true);
             }
         }
-        Ok(())
-    }
-}
-pub(super) unsafe fn route_ckpt_lookup_cb(
-    ctx: *mut c_void,
-    mem: i64,
-    buf: *mut i64,
-    cap: u32,
-    got_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let rc = &*ctx.cast::<RouteProbeCtx>();
-        *got_out = sift_scope_pck2_cursor_lookup(&mut *rc.pcur, mem, buf, cap);
-        Ok(())
     }
 }
 #[derive(Debug)]
@@ -331,7 +324,7 @@ pub unsafe fn sift_f2_scope_probe_members(
     let mut ok = false;
     let cur_cx = sift_host_current_mcxt();
     unsafe {
-        with_scope_meta(storage_ptr, ord, snap, cur_cx, c"sift scope probe members", |st, store, plan, slot, m| {
+        with_scope_meta(&*storage_ptr, ord, snap, cur_cx, c"sift scope probe members", |st, store, plan, slot, m| {
             if (*m).pair_ckpt_v2.len() == 0 {
                 return;
             }
@@ -355,16 +348,17 @@ pub unsafe fn sift_f2_scope_probe_members(
             let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
             if nchanged > 0 {
                 let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
-                if schema.col_i32(cfg.member_leaf).is_some_and(|col| sift_f2s_mem_leaf(core::ptr::from_ref(col).cast()))
-                {
+                if schema.col_i32(cfg.member_leaf).is_some_and(|col| sift_f2s_mem_leaf(col)) {
                     return;
                 }
-                let Some((p, _fact)) = named_parts_open(&*rel, store, plan, m, &cfg, snap) else {
+                let Some((p, _fact)) =
+                    named_parts_open(&*rel, &mut *store, &*plan, &*m, &cfg, sift_pg_base::pg::held(snap))
+                else {
                     return;
                 };
                 (*p).pair_changed.set(changed);
                 (*p).npair_changed.set(nchanged);
-                edits = crate::pg_result_val(rel.cast(), || {
+                edits = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
                     (*p).read_keys(opt_slice(keys, nkeys as usize))?;
                     probe_edited(&*p)
                 });
@@ -397,40 +391,30 @@ pub unsafe fn sift_f2_scope_probe_members(
                 }
                 let mem_sl = opt_slice(members, nmembers as usize);
                 let keep_sl = opt_slice_mut(keep, nmembers as usize);
-                let mut rctx = RouteProbeCtx { edits, pcur: ptr::null_mut() };
+
                 crate::pg_result(rel.cast(), || {
                     for (i, &mem) in mem_sl.iter().enumerate() {
                         if schanged.binary_search(&mem).is_ok() {
-                            let mut hit = false;
-                            route_edited_owns_cb(
-                                (&raw mut rctx).cast(),
-                                mem,
-                                skeys.as_ptr(),
-                                skeys.len() as u32,
-                                &mut hit,
-                            )?;
-                            keep_sl[i] = hit;
+                            keep_sl[i] = edited_owns(&*edits, mem, &skeys)?;
                         }
                     }
                     Ok(())
                 });
             }
             if !handled_cached {
-                let mut pcur = CSiftScopePck2Cursor::default();
-                sift_scope_pck2_cursor_open(&mut pcur, (*m).pair_ckpt_v2.get());
-                let mut rctx = RouteProbeCtx { edits, pcur: &mut pcur };
                 crate::pg_result(rel.cast(), || {
-                    sift_rs_f2b_route_probe_members(
+                    let mut cursor = CheckpointCursor::open(pck2_sec)?;
+                    let mut buf = vec![0i64; 64];
+                    let hits = probe_members_against_keys(
                         opt_slice(keys, nkeys as usize),
                         opt_slice(changed, nchanged as usize),
                         opt_slice(members, nmembers as usize),
-                        (&raw mut rctx).cast(),
-                        route_edited_owns_cb,
-                        route_ckpt_lookup_cb,
-                        opt_slice_mut(keep, nmembers as usize),
-                    )
+                        |mem, ks| edited_owns(&*edits, mem, ks),
+                        |mem, ks| Ok(cursor.keys(mem, &mut buf)?.iter().any(|key| ks.binary_search(key).is_ok())),
+                    )?;
+                    opt_slice_mut(keep, nmembers as usize).copy_from_slice(&hits);
+                    Ok(())
                 });
-                sift_scope_pck2_cursor_close(&mut pcur);
             }
             if !edits.is_null() {
                 let _ = sift_rs_f2a_spm_free(edits);
@@ -449,81 +433,62 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CScopeRouter {
     unsafe {
-        build_router_with(storage_ptr, ord, snap, mcxt, |st, store, plan, slot, m, mask| {
-            let rel = (*st).base;
-            let mut cfg = CScopeCfgFull::default();
-            sift_f2s_storage_cfg(st, store, ord, &mut cfg);
-            let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
-            if ((*m).pair_ckpt_v2.len() == 0 && (*m).member_keys.len() == 0)
-                || ((*m).hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) != 0
-                || schema.col_i32(cfg.member_leaf).is_none_or(|col| col.store != SIFT_COLS_INT)
-                || !sift_f2s_route_deltas_clear(rel.cast(), store, &cfg, false, (*plan).manifest_version)
-            {
-                return false;
-            }
-            let (mut keys, mut keyless) = (ptr::null_mut::<i64>(), ptr::null_mut::<i64>());
-            let (mut nkeys, mut nkeyless) = (0u32, 0u32);
-            let mut multi = [0u64; 5];
-            let mut routed_cached = false;
-            if (*m).pair_ckpt_v2.len() > 0 {
-                let pck2_sec = (*m).pair_ckpt_v2.get();
-                crate::pg_result(rel.cast(), || {
-                    routed_cached = with_slot_pck2_cache(slot, |cache| {
-                        cache.route_members_keys(
-                            pck2_sec,
-                            opt_slice(members, nmembers as usize),
-                            &mut keys,
-                            &mut nkeys,
-                            multi.as_mut_ptr().cast(),
-                            &mut keyless,
-                            &mut nkeyless,
-                        )
-                    })?;
-                    Ok(())
-                });
-            }
-            if !routed_cached {
-                sift_scope_route_members_keys(
-                    m.cast(),
-                    members,
-                    nmembers,
-                    &mut keys,
-                    &mut nkeys,
-                    multi.as_mut_ptr().cast(),
-                    &mut keyless,
-                    &mut nkeyless,
-                );
-            }
-            if nkeyless == 0 {
-                sift_scope_rmask_members(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), mask);
-            } else {
-                let Some((p, _fact)) = named_parts_open(&*rel, store, plan, m, &cfg, snap) else {
+        build_router_with(
+            &*storage_ptr,
+            ord,
+            snap.cast::<sift_abi::HostSnap>().as_ref(),
+            sift_pg_base::pg::context(mcxt),
+            |st, store, plan, slot, m, mask| {
+                let rel = (*st).base;
+                let mut cfg = CScopeCfgFull::default();
+                sift_f2s_storage_cfg(st, store, ord, &mut cfg);
+                let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
+                if ((*m).pair_ckpt_v2.len() == 0 && (*m).member_keys.len() == 0)
+                    || ((*m).hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) != 0
+                    || schema.col_i32(cfg.member_leaf).is_none_or(|col| col.store != SIFT_COLS_INT)
+                    || !sift_f2s_route_deltas_clear(
+                        sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+                        &*store,
+                        &cfg,
+                        false,
+                        (*plan).manifest_version,
+                    )
+                {
                     return false;
-                };
-                let src = SiftScopeGranSourceC::new(p, &MEMBER_ZONES);
-                sift_scope_rmask_members(&*m, keys, nkeys, keyless, nkeyless, &src, mask);
-            }
-            if !sift_rs_f2b_route_mask_worth(mask.kept, mask.n) {
-                return false;
-            }
-            #[repr(C)]
-            struct MultiHdr {
-                _head: [u8; 24],
-                n: u32,
-            }
-            const _: () = assert!(core::mem::offset_of!(MultiHdr, n) == 24);
-            let nmulti = core::ptr::read_unaligned(&raw const (*multi.as_ptr().cast::<MultiHdr>()).n);
-            if nmulti > 0 {
-                sift_scope_member_mask_multi(
-                    m,
-                    keys,
-                    nkeys,
-                    multi.as_ptr().cast(),
-                    (mask as *mut SiftScopeReadMaskC).cast(),
-                );
-            }
-            sift_rs_f2b_route_mask_worth(mask.kept, mask.n)
-        })
+                }
+                let members = opt_slice(members, nmembers as usize);
+                let RoutedMembers { keys, nkeys, keyless, nkeyless, multi } =
+                    crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
+                        let mut routed = None;
+                        if (*m).pair_ckpt_v2.len() > 0 {
+                            let sec = (*m).pair_ckpt_v2.get();
+                            with_slot_pck2_cache(slot, |cache| {
+                                routed = Some(cache.route_members_keys(sec, members)?);
+                                Ok(())
+                            })?;
+                        }
+                        routed.map_or_else(|| route_members_keys(&*m, members), Ok)
+                    });
+                if nkeyless == 0 {
+                    sift_scope_rmask_members(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), mask);
+                } else {
+                    let Some((p, _fact)) = named_parts_open(&*rel, &mut *store, &*plan, &*m, &cfg, &*snap) else {
+                        return false;
+                    };
+                    let src = SiftScopeGranSourceC::new(&*p, &MEMBER_ZONES);
+                    sift_scope_rmask_members(&*m, keys, nkeys, keyless, nkeyless, &src, mask);
+                }
+                if !sift_rs_f2b_route_mask_worth(mask.kept, mask.n) {
+                    return false;
+                }
+                if multi.nmulti > 0 {
+                    crate::pg_result(rel.cast(), || {
+                        sift_rs_f2b_member_mask_multi(&*m, opt_slice(keys, nkeys as usize), &multi, mask)
+                    });
+                }
+                sift_rs_f2b_route_mask_worth(mask.kept, mask.n)
+            },
+        )
     }
 }
 #[unsafe(no_mangle)]
@@ -538,7 +503,9 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
         return ptr::null_mut();
     }
     let mut store_raw = ptr::null_mut();
-    unsafe { crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store_raw)) };
+    unsafe {
+        crate::pg_result(rel, || sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store_raw))
+    };
     let nscopes = unsafe { sift_f2s_nscopes(&*store_raw.cast()) };
     let st = CSiftScopeStorage::new(rel.cast(), rel.cast());
     for i in 0..npreds.max(0) as usize {
@@ -551,26 +518,22 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
                 continue;
             }
             let mut cfg = CScopeCfgFull::default();
-            unsafe { sift_f2s_cfg(rel, store_raw, ord, (&raw mut cfg).cast()) };
+            unsafe { sift_f2s_cfg(&*rel, &*store_raw, ord, (&raw mut cfg).cast()) };
             if cfg.member_leaf != pred.col {
                 continue;
             }
             let nv = pred.nvals.max(0) as usize;
-            let (mut members, mut nm) = (ptr::null_mut::<i64>(), 0u32);
-            let collect_res = {
-                let vals: Vec<i64> =
-                    (0..nv).map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).v as i64 }).collect();
-                let nulls: Vec<bool> =
-                    (0..nv).map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).isnull }).collect();
-                sift_rs_f2b_route_collect_members(vals.as_slice(), nulls.as_slice(), &mut members, &mut nm)
+            let mut members: Vec<i64> = (0..nv)
+                .filter_map(|i| unsafe {
+                    let cell = &*pred.vals.add(i).cast::<CColVal>();
+                    (!cell.isnull).then_some(cell.v as i64)
+                })
+                .collect();
+            members.sort_unstable();
+            members.dedup();
+            let r = unsafe {
+                sift_f2_scope_build_member_router_storage(&st, ord, snap, members.as_ptr(), members.len() as u32, mcxt)
             };
-            unsafe {
-                crate::pg_result(rel, || collect_res);
-            }
-            let r = unsafe { sift_f2_scope_build_member_router_storage(&st, ord, snap, members, nm, mcxt) };
-            if !members.is_null() {
-                unsafe { sift_host_free(members) };
-            }
             if !r.is_null() {
                 return r;
             }

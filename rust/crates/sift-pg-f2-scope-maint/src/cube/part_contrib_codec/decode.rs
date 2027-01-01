@@ -36,14 +36,8 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             return Ok(false);
         }
         if hdr.all_len > 0 {
-            let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            let ok = scube_read_slice(&sl[pos..pos + hdr.all_len as usize], true, true, &raw mut c)?;
-            if !ok {
-                return Ok(false);
-            }
-            let res = scube_merge_inner(all, &c);
-            sift_scube_free(&mut c);
-            res?;
+            let Some(c) = scube_read_slice(&sl[pos..pos + hdr.all_len as usize], true, true)? else { return Ok(false) };
+            scube_merge_inner(all, &c.0)?;
             pos += hdr.all_len as usize;
         }
         if hdr.months_len > 0 {

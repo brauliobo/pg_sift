@@ -242,7 +242,7 @@ fn scan_list_cube(
             return Ok(false);
         }
         let clean = crate::f2::scope::store::list::cube::list_cube_clean(sc);
-        let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc, false) else {
+        let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc.meta(), false)? else {
             st.read.reject(c"list cube section is missing or incomplete");
             return Ok(false);
         };

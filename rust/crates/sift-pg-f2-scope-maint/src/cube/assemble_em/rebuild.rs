@@ -18,14 +18,22 @@ unsafe fn rebuild_affected_em(
         let filt = (sinfo.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
         let cur_cx = sift_host_current_mcxt();
         let (mut em_cx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
-        sift_f2a_allocset_create(cur_cx, c"scope refresh em".as_ptr(), &mut em_cx)?;
-        let st = sift_f2a_allocset_create(em_cx, c"scope refresh em gran".as_ptr(), &mut gcx);
+        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope refresh em".as_ptr(), &mut em_cx)?;
+        let st =
+            sift_f2a_allocset_create(sift_pg_base::pg::context(em_cx), c"scope refresh em gran".as_ptr(), &mut gcx);
         if !st.is_ok() {
             sift_f2a_mcxt_delete(em_cx);
             return st;
         }
         let mut acc = ptr::null_mut();
-        let st = sift_rs_f2a_em_begin(em_cx, sinfo.shape, sinfo.bin_cut_ptr, sinfo.em_budget, 0, &mut acc);
+        let st = sift_rs_f2a_em_begin(
+            sift_pg_base::pg::context(em_cx),
+            sinfo.shape,
+            sinfo.bin_cut_ptr,
+            sinfo.em_budget,
+            0,
+            &mut acc,
+        );
         if !st.is_ok() {
             sift_f2a_mcxt_delete(em_cx);
             return st;
@@ -126,7 +134,7 @@ unsafe fn rebuild_affected_em(
             sift_f2a_mcxt_delete(em_cx);
             return status;
         }
-        let st = sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline);
+        let st = sift_rs_f2a_scpool_init(out_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
         if !st.is_ok() {
             sift_em_drop(acc);
             sift_f2a_mcxt_delete(em_cx);
@@ -168,7 +176,7 @@ unsafe fn finish_em_merge_into_pool(
             secs.push(fresh.entity_month.get());
         }
         let cur_cx = sift_host_current_mcxt();
-        if let Err(e) = sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline) {
+        if let Err(e) = sift_rs_f2a_scpool_init(out_pool, sift_pg_base::pg::context(cur_cx), pool_inline) {
             if have_rebuilt {
                 sift_scpool_close(rebuilt_pool);
             }

@@ -1,7 +1,8 @@
 use super::*;
 use crate::cube::common::pg_bytes;
+use crate::cube::evict::spill_codec;
 use sift_pg_base::colz;
-use sift_pg_base::pg::PgBytes;
+use sift_pg_base::pg::{PgBytes, SpillFile};
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_em_merge_slot(
     a: *mut SiftEntityMonthAccC,
@@ -25,7 +26,7 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
         if !ar.slot_dims.is_null() {
             let ds = em_slot_dims(ar, slot_dim_slot(&*src_slot.cast::<EmSlotHdrC>()));
             for i in 0..(ar.ndim_all as usize) {
-                sift_sdim_release(ds.add(i));
+                sift_sdim_release(&mut *ds.add(i));
             }
         }
         Ok(())
@@ -42,7 +43,7 @@ pub unsafe fn sift_rs_f2a_em_rehash(a: *mut SiftEntityMonthAccC, cap: u32) -> Re
             ar.ht = if sz > PG_MAX_ALLOC_SIZE {
                 palloc_huge(sz, true).cast::<u32>()
             } else {
-                palloc_in(ar.mcxt, sz, true).cast::<u32>()
+                palloc_in(sift_pg_base::pg::context(ar.mcxt), sz, true).cast::<u32>()
             };
             drop(_mcxt);
             let mask = cap - 1;
@@ -72,7 +73,7 @@ fn em_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
     }
 }
 pub unsafe fn sift_rs_f2a_em_begin(
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     shape: SiftScopeShapeC,
     bin_cut: *const [f64; 2],
     budget: usize,
@@ -82,7 +83,7 @@ pub unsafe fn sift_rs_f2a_em_begin(
     unsafe {
         let a_ptr = palloc_in(mcxt, size_of::<SiftEntityMonthAccC>(), true).cast::<SiftEntityMonthAccC>();
         let a = &mut *a_ptr;
-        a.mcxt = mcxt;
+        a.mcxt = mcxt.as_ptr();
         a.shape = em_shape(shape);
         a.ndim_all = u32::from(a.shape.ndims) + u32::from(a.shape.nrollups);
         a.has_cut = !bin_cut.is_null();
@@ -148,13 +149,10 @@ pub unsafe fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
     }
 }
 pub(super) fn em_close_runs(a: &mut SiftEntityMonthAccC) {
-    unsafe {
-        for r in 0..(a.nruns as usize) {
-            close_temp_file(&mut a.runs[r].f);
-        }
-        a.nruns = 0;
-        a.spills = 0;
+    for run in &mut a.runs[..a.nruns as usize] {
+        run.f = None;
     }
+    (a.nruns, a.spills) = (0, 0);
 }
 unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
     unsafe {
@@ -194,80 +192,61 @@ pub(crate) unsafe fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
     unsafe { em_drop_impl(a, true) };
 }
 #[inline]
-fn em_spill_codec() -> u8 {
-    if colz::available(SIFT_CC_ALG_ZSTD) { SIFT_CC_ALG_ZSTD } else { SIFT_CC_ALG_LZ4 }
+pub fn sift_rs_f2a_em_flush_frame(file: &SpillFile, frame: &mut PgBytes<'_>) -> Result<(), sift_host::SiftError> {
+    if frame.is_empty() {
+        return Ok(());
+    }
+    sift_pg_base::pg::error::check_interrupts()?;
+    let raw = frame.as_slice();
+    let codec = spill_codec();
+    let mut packed = Vec::new();
+    if colz::available(codec) {
+        packed.resize(colz::bound(codec, raw.len()), 0);
+        let len = colz::compress(codec, if codec == SIFT_CC_ALG_ZSTD { 5 } else { 0 }, raw, &mut packed)?;
+        packed.truncate(if len < raw.len() { len } else { 0 });
+    }
+    file.write_all(&[raw.len() as u32, packed.len() as u32])?;
+    file.write(if packed.is_empty() { raw } else { &packed })?;
+    frame.clear();
+    Ok(())
 }
-pub unsafe fn sift_rs_f2a_em_flush_frame(
-    f: *mut HostBufFile,
-    frame: &mut PgBytes<'_>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if frame.is_empty() {
+/// The frame of a spill file that is read now.
+#[derive(Debug, Default)]
+pub(crate) struct EmFrameIn {
+    bytes: Vec<u8>,
+    pos: usize,
+}
+impl EmFrameIn {
+    pub(crate) fn rest(&self) -> &[u8] {
+        &self.bytes[self.pos..]
+    }
+    pub(crate) fn skip(&mut self, len: usize) {
+        self.pos += len;
+    }
+    pub(crate) fn cursor(&self) -> WireCursor<'_> {
+        WireCursor::new(self.rest())
+    }
+    /// Reads the next frame of `file` when this one is used up.
+    pub(crate) fn fill(&mut self, file: &SpillFile) -> Result<(), sift_host::SiftError> {
+        if self.pos < self.bytes.len() {
             return Ok(());
         }
         sift_pg_base::pg::error::check_interrupts()?;
-        let raw = frame.as_slice();
-        let raw_len = raw.len();
-        let mut fh = EmFrameHdr { raw_len: raw_len as u32, comp_len: 0 };
-        let codec = em_spill_codec();
-        let mut packed = Vec::new();
-        let mut body = raw.as_ptr();
-        let mut wlen = raw_len;
-        if colz::available(codec) {
-            let cap = colz::bound(codec, raw_len);
-            packed.resize(cap, 0);
-            let level = if codec == SIFT_CC_ALG_ZSTD { 5 } else { 0 };
-            let clen = colz::compress(codec, level, raw, &mut packed)?;
-            if clen < raw_len {
-                fh.comp_len = clen as u32;
-                body = packed.as_ptr();
-                wlen = clen;
-            }
+        let [raw_len, packed_len] = file.read_one::<[u32; 2]>()?.map(|len| len as usize);
+        self.bytes.resize(raw_len, 0);
+        self.pos = 0;
+        if packed_len == 0 {
+            return file.read(&mut self.bytes);
         }
-        crate::call_host_ptr(|err| {
-            sift_host_buffile_write(f, ptr::from_ref(&fh).cast::<u8>(), size_of::<EmFrameHdr>(), err)
-        })?;
-        crate::call_host_ptr(|err| sift_host_buffile_write(f, body, wlen, err))?;
-        frame.clear();
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_f2a_em_frame_next(
-    f: *mut HostBufFile,
-    in_f: *mut EmFrameInC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::pg::error::check_interrupts()?;
-        let mut fh = EmFrameHdr::default();
-        crate::call_host_ptr(|err| {
-            sift_host_buffile_read_exact(f, ptr::from_mut(&mut fh).cast::<u8>(), size_of::<EmFrameHdr>(), err)
-        })?;
-        let inf = &mut *in_f;
-        if fh.raw_len > inf.cap {
-            inf.cap = fh.raw_len;
-            inf.buf = repalloc_or_alloc(inf.buf.cast(), inf.cap as usize).cast::<c_char>();
-        }
-        if fh.comp_len > 0 {
-            let mut packed = vec![0u8; fh.comp_len as usize];
-            crate::call_host_ptr(|err| {
-                sift_host_buffile_read_exact(f, packed.as_mut_ptr(), fh.comp_len as usize, err)
-            })?;
-            let raw = crate::guard::opt_slice_mut(inf.buf.cast::<u8>(), fh.raw_len as usize);
-            if colz::decompress(em_spill_codec(), &packed[..fh.comp_len as usize], raw).is_err() {
-                return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged compressed spill frame"));
-            }
-        } else {
-            crate::call_host_ptr(|err| {
-                sift_host_buffile_read_exact(f, inf.buf.cast::<u8>(), fh.raw_len as usize, err)
-            })?;
-        }
-        inf.pos = 0;
-        inf.len = fh.raw_len;
-        Ok(())
+        let mut packed = vec![0; packed_len];
+        file.read(&mut packed)?;
+        colz::decompress(spill_codec(), &packed, &mut self.bytes)
+            .map_err(|_| sift_host::SiftError::invariant("entity_month: damaged compressed spill frame"))
     }
 }
 pub(super) struct EmRunWriter<'a> {
-    pub(super) run: EmSpillRunC,
+    pub(super) file: SpillFile,
+    pub(super) n: u64,
     pub(super) prev: u64,
     cube: Vec<u8>,
     pub(super) frame: PgBytes<'a>,
@@ -275,12 +254,8 @@ pub(super) struct EmRunWriter<'a> {
 }
 impl EmRunWriter<'_> {
     pub(super) unsafe fn begin(frame_blk: u32) -> Result<Self, sift_host::SiftError> {
-        unsafe {
-            let frame = pg_bytes(1024)?;
-            let mut f = ptr::null_mut();
-            crate::call_host_ptr(|err| sift_host_buffile_create_temp(false, &mut f, err))?;
-            Ok(Self { run: EmSpillRunC { f: f.cast(), n: 0 }, prev: 0, cube: Vec::new(), frame, frame_blk })
-        }
+        let (frame, file) = (unsafe { pg_bytes(1024) }?, SpillFile::for_query()?);
+        Ok(Self { file, n: 0, prev: 0, cube: Vec::new(), frame, frame_blk })
     }
     pub(super) unsafe fn put(
         &mut self,
@@ -299,7 +274,7 @@ impl EmRunWriter<'_> {
             let dm_bytes = (self.cube.len() as u32 - clen) as u16;
             let rec_len = 24u32 + self.cube.len() as u32;
             if !self.frame.is_empty() && self.frame.len() as u32 + rec_len > self.frame_blk {
-                sift_rs_f2a_em_flush_frame(self.run.f.cast(), &mut self.frame)?;
+                sift_rs_f2a_em_flush_frame(&self.file, &mut self.frame)?;
             }
             let mut hdr = Vec::with_capacity(40);
             put_var(&mut hdr, (k.entity_id as u64).wrapping_sub(self.prev));
@@ -320,7 +295,7 @@ impl EmRunWriter<'_> {
             self.prev = k.entity_id as u64;
             self.frame.append(&hdr)?;
             self.frame.append(&self.cube)?;
-            self.run.n += 1;
+            self.n += 1;
             Ok(())
         }
     }

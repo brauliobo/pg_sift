@@ -18,12 +18,12 @@ pub use sift_pg_base::pg::frame::pg_result;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn pg_result_val<T>(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     f: impl FnOnce() -> Result<T, sift_host::SiftError>,
 ) -> T {
     let mut out = None;
     unsafe {
-        pg_result(rel, || {
+        pg_result(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), || {
             out = Some(f()?);
             Ok(())
         });

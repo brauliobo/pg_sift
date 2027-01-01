@@ -21,9 +21,9 @@ pub(super) fn refresh_run_stream_assembly(
     wide: bool,
     pool_inline: u64,
     live_granules: u64,
-    cur_cx: *mut HostMemCtx,
+    cur_cx: &HostMemCtx,
     own_scratch: bool,
-    scratch_pool: *mut SiftScopePoolC,
+    scratch_pool: &mut SiftScopePoolC,
     base_order: *mut u32,
     skip_opt_seed: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -38,7 +38,7 @@ pub(super) fn refresh_run_stream_assembly(
             && oldr.hdr.nkeys > 0
             && u64::from(snap.nplans) * 4 < u64::from(oldr.hdr.nkeys) * 3
         {
-            sift_rs_f2a_opt_writers_seed(sift_emit_stream_opt(st_ptr), old)?;
+            sift_rs_f2a_opt_writers_seed(sift_emit_stream_opt(st_ptr).as_mut(), old)?;
         }
         sift_scpool_close(pool);
         sift_scpool_close(entries_pool);
@@ -53,7 +53,7 @@ pub(super) fn refresh_run_stream_assembly(
         if track_pcontrib {
             sift_rs_f2a_pcw_init_budget(&raw mut pcw, cur_cx, pool_inline, ptr::null_mut())?;
             crate::f2::cube::part_contrib::sift_rs_f2a_pcw_set_borrow_source(
-                &raw mut pcw,
+                Some(&mut pcw),
                 sinfo.output.borrow_source(),
             );
             old_pcur = ContribCursor::open(old)?;
@@ -101,13 +101,14 @@ pub(super) fn refresh_run_stream_assembly(
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         while res.is_ok() && (ik < oldr.hdr.nkeys || ip < snap.nplans) {
             let mut obuf = SiftScopeL2RootC::default();
-            let (has_o, step) = match peek_merge_step(Some(old), ik, &mut obuf, ip, snap, key_cx) {
-                Ok(v) => v,
-                Err(e) => {
-                    res = Err(e);
-                    break;
-                }
-            };
+            let (has_o, step) =
+                match peek_merge_step(Some(old), ik, &mut obuf, ip, snap, sift_pg_base::pg::context(key_cx)) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        res = Err(e);
+                        break;
+                    }
+                };
             let prev_cx = step.prev_cx;
             res = step.res.and_then(|()| {
                 if step.take_left {
@@ -121,7 +122,7 @@ pub(super) fn refresh_run_stream_assembly(
                         (Some(old), ik, &obuf, &mut old_pcur)
                     };
                     let pcw_opt = track_pcontrib.then_some((&raw mut pcw, out_ord, pcur));
-                    copy_key_and_pcontrib(st_ptr, (src_m, src_o, src_r), remap, pcw_opt)?;
+                    copy_key_and_pcontrib(&mut *st_ptr, (src_m, src_o, src_r), remap, pcw_opt)?;
                     out_ord += 1;
                     ik += 1;
                 } else {
@@ -147,7 +148,7 @@ pub(super) fn refresh_run_stream_assembly(
                     ip += 1;
                     sift_rs_f2a_refresh_kept_load(job, &mut kp)?;
                     if same && !has_f && pl.ndrop == 0 && kp.kept_cube.is_null() {
-                        sift_rs_f2a_join_rec_copy_stream(st_ptr, src_old, src_ord, src_root, remap)?;
+                        sift_rs_f2a_join_rec_copy_stream(&mut *st_ptr, src_old, src_ord, &*src_root, remap)?;
                         if track_pcontrib {
                             sift_rs_f2a_pcw_copy_key_filtered(
                                 &raw mut pcw,
@@ -192,7 +193,7 @@ pub(super) fn refresh_run_stream_assembly(
                                         pl.patched_pcontrib,
                                         pl.npatched_pcontrib as usize,
                                     ) {
-                                        sift_rs_f2a_pcw_add_bytes(&raw mut pcw, out_ord, pc.part_id, pc.bytes, pc.len)?;
+                                        sift_rs_f2a_pcw_add_bytes(&mut pcw, out_ord, pc.part_id, pc.bytes, pc.len)?;
                                     }
                                 }
                                 if has_f {
@@ -230,7 +231,7 @@ pub(super) fn refresh_run_stream_assembly(
         let fin_res = res.and_then(|()| {
             if track_pcontrib {
                 sift_rs_f2a_pcw_finish(
-                    &raw mut pcw,
+                    &mut pcw,
                     sinfo.shape,
                     sinfo.time_leaf >= 0,
                     (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
@@ -252,18 +253,18 @@ pub(super) fn refresh_run_stream_assembly(
                             src,
                             added_grans,
                             pool_inline,
-                            &raw mut em_pool,
+                            &mut em_pool,
                             true,
                             &mut have_em_pool,
                         )?;
                     }
-                    em_finish_pool(em, &raw const em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
+                    em_finish_pool(em, &mut em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
                 } else if snap.nretired_gens == 0 && added_grans == 0 {
                     em.entity_month.set(oldr.entity_month.get());
                 } else if snap.nretired_gens == 0 && fresh_has_em {
                     if fresh.entity_month.len() > 0 && oldr.entity_month.len() > 0 {
                         let em_secs = [oldr.entity_month.get(), fresh.entity_month.get()];
-                        sift_rs_f2a_scpool_init(&raw mut em_pool, cur_cx, pool_inline)?;
+                        crate::cube::pool::sift_scpool_init(&mut em_pool, cur_cx, pool_inline)?;
                         let emp = &mut em_pool;
                         emp.borrow_source = sinfo.output.borrow_source();
                         have_em_pool = true;
@@ -297,27 +298,27 @@ pub(super) fn refresh_run_stream_assembly(
                         live_granules - added_grans,
                         added_grans,
                         pool_inline,
-                        &raw mut em_pool,
+                        &mut em_pool,
                         &mut have_em_pool,
                     )?;
-                    em_finish_pool(em, &raw const em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
+                    em_finish_pool(em, &mut em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
                 } else {
                     em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
                 }
             }
-            sift_rs_f2a_scpool_init(&raw mut mp_pool, cur_cx, pool_inline)?;
+            crate::cube::pool::sift_scpool_init(&mut mp_pool, cur_cx, pool_inline)?;
             mp_inited = true;
-            merge_mpost_checked(old, fresh, job, &raw mut mp_pool, &mut em.member_postings)?;
+            merge_mpost_checked(old, fresh, &*job, &mut mp_pool, &mut em.member_postings)?;
             sift_rs_f2a_emit_stream_finish(st_ptr, em)
         });
         if mp_inited {
-            sift_scpool_close(&raw mut mp_pool);
+            sift_scpool_close(&mut mp_pool);
         }
         if track_pcontrib {
-            let _ = sift_rs_f2a_pcw_close(&raw mut pcw);
+            let _ = sift_rs_f2a_pcw_close(&mut pcw);
         }
         if have_em_pool {
-            sift_scpool_close(&raw mut em_pool);
+            sift_scpool_close(&mut em_pool);
         }
         let _ = sift_rs_f2a_scope_meta_close(&mut windowed);
         if own_scratch {

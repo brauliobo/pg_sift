@@ -4,7 +4,6 @@ pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::extrema::{
     dim_rec, leaf_at, meas_cmp_shape, mm_andnot, mm_any, mm_or, mm_set, mm_test, rec_ext_mut, rec_m_mut,
 };
-use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -21,48 +20,49 @@ pub use sift_f2_cube::wire_codec::{
 use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
 #[derive(Copy, Clone, Debug)]
-#[repr(C)]
-pub struct WireCurC {
-    pub p: *const c_char,
-    pub end: *const c_char,
+pub struct WireCursor<'a> {
+    bytes: &'a [u8],
     pub bad: bool,
 }
-impl WireCurC {
-    #[inline]
-    pub fn from_raw(p: *const c_char, len: usize) -> Self {
-        Self { p, end: if len == 0 { p } else { p.wrapping_add(len) }, bad: false }
+impl<'a> WireCursor<'a> {
+    pub fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, bad: false }
     }
-    #[inline]
     pub fn avail(&self) -> usize {
-        if self.end >= self.p { unsafe { self.end.offset_from(self.p) as usize } } else { 0 }
+        self.bytes.len()
     }
-    #[inline]
-    pub fn rem(&self) -> usize {
-        self.avail()
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+    pub fn remaining(&self) -> &'a [u8] {
+        self.bytes
+    }
+    pub fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        self.bytes.split_off(..len)
     }
     #[inline]
     pub fn get_u8(&mut self) -> u8 {
-        if self.p >= self.end {
-            self.bad = true;
-            return 0;
+        match self.bytes.split_off_first() {
+            Some(&byte) => byte,
+            None => {
+                self.bad = true;
+                0
+            }
         }
-        let b = unsafe { *self.p as u8 };
-        self.p = unsafe { self.p.add(1) };
-        b
     }
     #[inline]
     fn get_var_bits(&mut self, max_bits: u32, max_shift: u32) -> u128 {
         let mut v = 0u128;
         for shift in (0..max_shift).step_by(7) {
             let b = self.get_u8();
+            if self.bad {
+                return 0;
+            }
             if shift < max_bits {
                 v |= u128::from(b & 0x7F) << shift;
             }
             if (b & 0x80) == 0 {
                 return v;
-            }
-            if self.bad {
-                return 0;
             }
         }
         self.bad = true;
@@ -70,6 +70,12 @@ impl WireCurC {
     }
     #[inline]
     pub fn get_var(&mut self) -> u64 {
+        if let Some((&b, tail)) = self.bytes.split_first()
+            && b < 0x80
+        {
+            self.bytes = tail;
+            return u64::from(b);
+        }
         self.get_var_bits(64, 70) as u64
     }
     #[inline]
@@ -78,51 +84,34 @@ impl WireCurC {
     }
     #[inline]
     pub fn get_bytes(&mut self, dst: &mut [u8]) {
-        if dst.is_empty() {
-            return;
-        }
-        if self.avail() < dst.len() {
+        if let Some(bytes) = self.take(dst.len()) {
+            dst.copy_from_slice(bytes);
+        } else {
             self.bad = true;
             dst.fill(0);
-            return;
-        }
-        unsafe {
-            dst.copy_from_slice(opt_slice(self.p.cast(), dst.len()));
-            self.p = self.p.add(dst.len());
         }
     }
-    #[inline]
     pub fn skip_bytes(&mut self, n: usize) {
-        if n == 0 {
-            return;
-        }
-        if self.avail() < n {
+        if self.take(n).is_none() {
             self.bad = true;
-            self.p = self.end;
-            return;
+            self.bytes = &[];
         }
-        self.p = unsafe { self.p.add(n) };
     }
     #[inline]
     fn skip_var_n(&mut self, count: u64, max_bytes: u32) {
-        let (mut p, end) = (self.p, self.end);
         for _ in 0..count {
-            let mut n = 0u32;
+            let mut n = 0;
             loop {
-                if p >= end || n >= max_bytes {
-                    self.p = p;
+                if n == max_bytes || self.is_empty() {
                     self.bad = true;
                     return;
                 }
-                let b = unsafe { *p as u8 };
-                p = unsafe { p.add(1) };
-                if (b & 0x80) == 0 {
+                if self.get_u8() & 0x80 == 0 {
                     break;
                 }
                 n += 1;
             }
         }
-        self.p = p;
     }
     #[inline]
     pub fn skip_vars(&mut self, count: u64) {
@@ -258,7 +247,7 @@ pub fn cube_has_exact_counts(a: &SiftScopeCubeAccC) -> bool {
     !cube_dims_any_ext(a, false, 0)
 }
 #[inline]
-fn wire_get_cnt_p2(c: &mut WireCurC) -> u64 {
+fn wire_get_cnt_p2(c: &mut WireCursor<'_>) -> u64 {
     let v = c.get_var();
     if c.bad || v > u64::MAX - 2 {
         c.bad = true;
@@ -269,7 +258,7 @@ fn wire_get_cnt_p2(c: &mut WireCurC) -> u64 {
 pub fn put_time_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
     encode_time_counts(out, a.has_time, a.time_nn, a.time_min, a.time_max, a.time_min_cnt, a.time_max_cnt);
 }
-pub fn get_time_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
+pub fn get_time_counts(c: &mut WireCursor<'_>, a: &mut SiftScopeCubeAccC) {
     if !a.has_time {
         return;
     }
@@ -321,7 +310,7 @@ pub fn put_leaf_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
         }
     }
 }
-pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
+pub fn get_leaf_ext_counts(c: &mut WireCursor<'_>, a: &mut SiftScopeCubeAccC) {
     unsafe {
         let nmeas = u32::from(a.shape.nmeas);
         let min_mask = c.get_mm(nmeas);
@@ -397,7 +386,7 @@ fn put_top2_pack(out: &mut Vec<u8>, pack: u32) {
     put_var(out, u64::from(ext_pack_cnt(pack) - 1));
 }
 #[inline]
-fn get_top2_pack(c: &mut WireCurC, max_cnt2: u64, pack: &mut u32) {
+fn get_top2_pack(c: &mut WireCursor<'_>, max_cnt2: u64, pack: &mut u32) {
     let d = c.get_var();
     let v = c.get_var();
     if c.bad
@@ -442,7 +431,7 @@ pub fn put_leaf_ext_top2(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, top2_min: u32
         }
     }
 }
-pub fn get_leaf_ext_top2(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
+pub fn get_leaf_ext_top2(c: &mut WireCursor<'_>, a: &mut SiftScopeCubeAccC) {
     let nmeas = u32::from(a.shape.nmeas);
     let min2_mask = c.get_mm(nmeas);
     let max2_mask = c.get_mm(nmeas);
@@ -528,7 +517,7 @@ pub fn put_dim_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScop
         }
     }
 }
-pub fn get_dim_ext_counts_nnc(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, nnc: u32) {
+pub fn get_dim_ext_counts_nnc(c: &mut WireCursor<'_>, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, nnc: u32) {
     unsafe {
         if nnc == 0 {
             return;
@@ -573,7 +562,7 @@ pub fn get_dim_ext_counts_nnc(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftS
         }
     }
 }
-pub fn skip_dim_ext_counts(c: &mut WireCurC, nnc: u32) {
+pub fn skip_dim_ext_counts(c: &mut WireCursor<'_>, nnc: u32) {
     if nnc == 0 {
         return;
     }
@@ -581,10 +570,10 @@ pub fn skip_dim_ext_counts(c: &mut WireCurC, nnc: u32) {
     let nbytes = nbits.div_ceil(8);
     if c.avail() < nbytes {
         c.bad = true;
-        c.p = c.end;
+        c.skip_bytes(c.avail());
         return;
     }
-    let sl = unsafe { opt_slice(c.p.cast::<u8>(), nbytes) };
+    let sl = &c.remaining()[..nbytes];
     let mut nvars = 0u64;
     let full = nbits >> 3;
     for &b in &sl[..full] {
@@ -594,10 +583,10 @@ pub fn skip_dim_ext_counts(c: &mut WireCurC, nnc: u32) {
         let mask = (1u8 << (nbits & 7)) - 1;
         nvars += u64::from((sl[full] & mask).count_ones());
     }
-    c.p = unsafe { c.p.add(nbytes) };
+    c.skip_bytes(nbytes);
     c.skip_vars(nvars);
 }
-pub fn skip_dim_ext_top2(c: &mut WireCurC, ngroups: u32) {
+pub fn skip_dim_ext_top2(c: &mut WireCursor<'_>, ngroups: u32) {
     let n = c.get_var();
     if c.bad || n > u64::from(ngroups) {
         c.bad = true;
@@ -670,7 +659,7 @@ pub fn put_dim_ext_top2(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScopeD
         }
     }
 }
-pub fn get_dim_ext_top2(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
+pub fn get_dim_ext_top2(c: &mut WireCursor<'_>, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
     unsafe {
         let n = c.get_var();
         if c.bad || n > u64::from(d.ngroups) {

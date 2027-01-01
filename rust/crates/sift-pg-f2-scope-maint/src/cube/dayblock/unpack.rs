@@ -1,49 +1,10 @@
-use crate::cube::out::ScopeOut;
-use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn sparse_read_and_put_day(
-    c: &mut WireCurC,
-    sh: &SiftScopeShapeC,
-    vf: u8,
-    day_id: i32,
-    want: bool,
-    out_slot: *mut SiftScopeCubeAccC,
-    any_slot: *mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut day_cube = SiftScopeCubeAccC::default();
-        if !sparse_read_day_inner(c, sh, vf, day_id, want, &raw mut day_cube)? {
-            return Ok(false);
-        }
-        if want {
-            let mut dc = day_cube;
-            if !dayblock_put_inner(out_slot, any_slot, &mut dc)? {
-                c.bad = true;
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-}
 use super::*;
-unsafe fn sday_read_cube(
-    t: &SiftScopeDayTableC,
-    bytes: &[u8],
-    cube: *mut SiftScopeCubeAccC,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if !scube_read_slice(bytes, true, true, cube)? {
-            return Ok(false);
-        }
-        if t.cap == 0 || sift_scope_shape_compatible(&t.shape, &(&*cube).shape) {
-            return Ok(true);
-        }
-        sift_scube_free(cube);
-        Ok(false)
-    }
-}
+use crate::cube::cube::CubeGuard;
+use crate::cube::out::ScopeOut;
+
 unsafe fn wire_day_merge_mask(
-    c: &mut WireCurC,
-    dst: *mut SiftScopeDayTableC,
+    c: &mut WireCursor<'_>,
+    dst: &mut SiftScopeDayTableC,
     day: i32,
     meas_mask: SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
@@ -53,26 +14,23 @@ unsafe fn wire_day_merge_mask(
             c.bad = true;
             return Ok(());
         }
-        let bytes = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
-        let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
-        let ok = sday_read_cube(&*dst, bytes, &raw mut cube)?;
-        if !ok {
+        let bytes = &c.remaining()[..clen as usize];
+        let Some(cube) = scube_read_slice(bytes, true, true)? else {
+            c.bad = true;
+            return Ok(());
+        };
+        if dst.cap != 0 && !sift_scope_shape_compatible(&dst.shape, &cube.0.shape) {
             c.bad = true;
             return Ok(());
         }
-        let res = sday_merge_cube_mask_inner(dst, cube.shape, day, &cube, meas_mask);
-        sift_scube_free(&mut cube);
-        res?;
-        c.p = c.p.add(clen as usize);
+        sday_merge_cube_mask_inner(dst, cube.0.shape, day, &cube.0, meas_mask)?;
+        c.skip_bytes(clen as usize);
         Ok(())
     }
 }
-unsafe fn wire_day_merge(c: &mut WireCurC, dst: *mut SiftScopeDayTableC, day: i32) -> Result<(), sift_host::SiftError> {
-    unsafe { wire_day_merge_mask(c, dst, day, mm_all()) }
-}
 unsafe fn wire_days_merge_range(
-    c: &mut WireCurC,
-    dst: *mut SiftScopeDayTableC,
+    c: &mut WireCursor<'_>,
+    dst: &mut SiftScopeDayTableC,
     lo_day: i32,
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
@@ -89,199 +47,180 @@ unsafe fn wire_days_merge_range(
                 c.bad = true;
                 break;
             }
-            c.p = unsafe { c.p.add(clen as usize) };
+            c.skip_bytes(clen as usize);
         } else {
             unsafe { wire_day_merge_mask(c, dst, day, meas_mask) }?;
         }
     }
     Ok(())
 }
-enum DayDestination {
-    Table(*mut SiftScopeDayTableC),
-    Cubes(DaySlots),
+pub(crate) enum DayDestination<'a> {
+    Table(&'a mut SiftScopeDayTableC),
+    Cubes { first: i32, last: i32, cubes: &'a mut [SiftScopeCubeAccC], filled: &'a mut [bool] },
 }
-enum DaySlots {
-    Aggregate(*mut SiftScopeCubeAccC, *mut bool),
-    Days(*mut SiftScopeCubeAccC, *mut bool, i32),
-}
-impl DaySlots {
-    unsafe fn slot(&self, day: u32) -> (*mut SiftScopeCubeAccC, *mut bool) {
-        match *self {
-            Self::Days(cubes, flags, shift) => {
-                let at = (shift + day as i32) as usize;
-                unsafe { (cubes.add(at), flags.add(at)) }
+impl<'a> DayDestination<'a> {
+    pub(crate) unsafe fn cubes(first: i32, last: i32, out: *mut SiftScopeCubeAccC, flags: *mut bool) -> Self {
+        let len = (i64::from(last) - i64::from(first) + 1) as usize;
+        unsafe { Self::Cubes { first, last, cubes: opt_slice_mut(out, len), filled: opt_slice_mut(flags, len) } }
+    }
+
+    pub(crate) fn aggregate(first: i32, last: i32, out: &'a mut SiftScopeCubeAccC, any: &'a mut bool) -> Self {
+        Self::Cubes { first, last, cubes: core::slice::from_mut(out), filled: core::slice::from_mut(any) }
+    }
+
+    fn wants(&self, day: i32) -> bool {
+        match self {
+            Self::Table(_) => true,
+            Self::Cubes { first, last, .. } => (*first..=*last).contains(&day),
+        }
+    }
+
+    unsafe fn put(&mut self, day: i32, cube: CubeGuard) -> Result<bool, SiftError> {
+        match self {
+            Self::Table(dst) => {
+                if dst.cap != 0 && !sift_scope_shape_compatible(&dst.shape, &cube.0.shape) {
+                    return Ok(false);
+                }
+                sday_merge_cube_mask_inner(dst, cube.0.shape, day, &cube.0, mm_all())?;
             }
-            Self::Aggregate(cube, flag) => (cube, flag),
+            Self::Cubes { first, cubes, filled, .. } => {
+                let i = if cubes.len() == 1 { 0 } else { (i64::from(day) - i64::from(*first)) as usize };
+                let slot = &mut cubes[i];
+                if filled[i] {
+                    if !sift_scope_shape_compatible(&slot.shape, &cube.0.shape) {
+                        return Ok(false);
+                    }
+                    unsafe { scube_merge_inner(slot, &cube.0)? };
+                } else {
+                    *slot = cube.into_inner();
+                    filled[i] = true;
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    pub(crate) unsafe fn read_sparse(
+        &mut self,
+        c: &mut WireCursor<'_>,
+        sh: &SiftScopeShapeC,
+        vf: u8,
+        day: i32,
+    ) -> Result<bool, SiftError> {
+        unsafe {
+            if !self.wants(day) {
+                return sparse_read_day_inner(c, sh, vf, day, None);
+            }
+            let mut cube = CubeGuard::default();
+            if !sparse_read_day_inner(c, sh, vf, day, Some(&mut cube.0))? || !self.put(day, cube)? {
+                c.bad = true;
+                return Ok(false);
+            }
+            Ok(true)
+        }
+    }
+
+    unsafe fn read_dense(&mut self, c: &mut WireCursor<'_>, day: i32) -> Result<bool, SiftError> {
+        unsafe {
+            let len = c.get_var();
+            if c.bad || len > c.avail() as u64 {
+                return Ok(false);
+            }
+            if self.wants(day) {
+                let bytes = &c.remaining()[..len as usize];
+                let Some(cube) = scube_read_slice(bytes, true, true)? else { return Ok(false) };
+                if !self.put(day, cube)? {
+                    return Ok(false);
+                }
+            }
+            c.skip_bytes(len as usize);
+            Ok(true)
         }
     }
 }
-unsafe fn day_walk_inner(
-    bytes: *const c_char,
+
+pub(crate) unsafe fn day_walk_inner(
+    bytes: &[u8],
     entry: &SiftScopeDayBlockEntryC,
-    want_mask: u32,
-    target: DayDestination,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
+    target: &mut DayDestination<'_>,
+) -> Result<bool, SiftError> {
+    if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 {
+        return Ok(false);
+    }
+    let mut raw_vec = Vec::new();
+    let Some(raw) = dayblock_raw_inner(bytes, entry, &mut raw_vec)? else { return Ok(false) };
+    let mut c = WireCursor::new(&raw);
+    if entry.flags & SIFT_DAYBLOCK_KEY_PACK != 0 {
+        return unsafe { sparse_key_walk_inner(&mut c, entry, target) };
+    }
+    let sparse = entry.flags & SIFT_DAYBLOCK_SPARSE != 0;
+    let (mut sh, mut vf) = (SiftScopeShapeC::default(), 0);
+    if sparse && !sparse_read_header_inner(&mut c, &mut sh, &mut vf) {
+        return Ok(false);
+    }
+    let start = sift_scope_day_of(sift_scope_month_start(entry.month_id));
+    for d in 0..31 {
+        if (entry.day_mask >> d) & 1 == 0 {
+            continue;
+        }
+        let day = start + d;
+        let ok =
+            unsafe { if sparse { target.read_sparse(&mut c, &sh, vf, day)? } else { target.read_dense(&mut c, day)? } };
+        if !ok {
             return Ok(false);
         }
-        if !matches!(target, DayDestination::Table(_)) && (entry.day_mask & want_mask) == 0 {
-            return Ok(true);
-        }
-        let mut raw_vec = Vec::new();
-        let Some(raw_slice) = dayblock_raw_inner(bytes, entry, &mut raw_vec)? else {
-            return Ok(false);
-        };
-        let mut c = WireCurC::from_raw(raw_slice.as_ptr().cast::<c_char>(), raw_slice.len());
-        if (entry.flags & SIFT_DAYBLOCK_SPARSE) != 0 {
-            let mstart = sift_scope_day_of(sift_scope_month_start(entry.month_id));
-            let (mut sh, mut vf) = (SiftScopeShapeC::default(), 0u8);
-            if sparse_read_header_inner(&mut c, &mut sh, &mut vf) {
-                for d in 0..31u32 {
-                    if c.bad {
-                        break;
-                    }
-                    if ((entry.day_mask >> d) & 1) == 0 {
-                        continue;
-                    }
-                    if let DayDestination::Table(dst) = target {
-                        if !sparse_merge_day_inner(&mut c, &sh, vf, mstart + (d as i32), dst)? {
-                            break;
-                        }
-                    } else if let DayDestination::Cubes(slots) = &target {
-                        let want = ((want_mask >> d) & 1) != 0;
-                        let (cube, any) = if want { slots.slot(d) } else { (ptr::null_mut(), ptr::null_mut()) };
-                        if !sparse_read_and_put_day(&mut c, &sh, vf, mstart + (d as i32), want, cube, any)? {
-                            break;
-                        }
-                    }
-                }
-            }
-        } else if let DayDestination::Table(dst) = target {
-            let mstart_day = sift_scope_day_of(sift_scope_month_start(entry.month_id));
-            for d in 0..31u32 {
-                if c.bad {
-                    break;
-                }
-                if ((entry.day_mask >> d) & 1) != 0 {
-                    wire_day_merge(&mut c, dst, mstart_day + (d as i32))?;
-                }
-            }
-        } else if let DayDestination::Cubes(slots) = &target {
-            for d in 0..31u32 {
-                if ((entry.day_mask >> d) & 1) == 0 {
-                    continue;
-                }
-                let clen = c.get_var();
-                if c.bad || clen > c.avail() as u64 {
-                    c.bad = true;
-                    break;
-                }
-                if ((want_mask >> d) & 1) != 0 {
-                    let cbytes = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
-                    let mut day_cube = SiftScopeCubeAccC::default();
-                    let ok = scube_read_slice(cbytes, true, true, &raw mut day_cube)?;
-                    if !ok {
-                        c.bad = true;
-                        break;
-                    }
-                    let mut dc = day_cube;
-                    let (cube, any) = slots.slot(d);
-                    if !dayblock_put_inner(cube, any, &mut dc)? {
-                        c.bad = true;
-                        break;
-                    }
-                }
-                c.p = c.p.add(clen as usize);
-            }
-        }
-        Ok(!c.bad && c.p == c.end)
     }
+    Ok(!c.bad && c.is_empty())
 }
-pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
-    bytes: *const c_char,
-    entry: &SiftScopeDayBlockEntryC,
-    want_mask: u32,
-    out: *mut SiftScopeCubeAccC,
-    any: *mut bool,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = day_walk_inner(bytes, &*entry, want_mask, DayDestination::Cubes(DaySlots::Aggregate(out, any)))?;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
-    bytes: *const c_char,
-    entry: &SiftScopeDayBlockEntryC,
-    want_mask: u32,
-    shift: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = day_walk_inner(bytes, &*entry, want_mask, DayDestination::Cubes(DaySlots::Days(day, has, shift)))?;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_f2a_l1_days_write(
-    days: *const SiftScopeDayTableC,
+pub fn sift_rs_f2a_l1_days_write(
+    dr: &mut SiftScopeDayTableC,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     use sift_f2_cube::day_pack_policy::DayPackMode;
-    unsafe {
-        if days.is_null() {
-            return Ok(());
-        }
-        let dr = &*days;
-        if dr.n == 0 {
-            return Ok(());
-        }
-        sift_sday_sort(days);
-        let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
-        let (mode, vf) = pack::day_pack_mode_for_range(dr, 0, dr.n, force_dense);
-        let mut sp_out = Vec::new();
-        if mode != DayPackMode::DenseOnly {
-            let mut sp_raw = Vec::new();
-            sparse_write_header_vec(&mut sp_raw, &dr.shape, vf);
-            put_var(&mut sp_raw, u64::from(dr.n));
-            for i in 0..dr.n {
-                let did = sift_pg_base::guard::opt_slice(dr.e, dr.n as usize)[i as usize].day_id;
-                if i == 0 {
-                    put_var(&mut sp_raw, wire_zig(i64::from(did)));
-                } else {
-                    let prev = sift_pg_base::guard::opt_slice(dr.e, dr.n as usize)[(i - 1) as usize].day_id;
-                    put_var(&mut sp_raw, (i64::from(did) - i64::from(prev) - 1) as u64);
-                }
-                sparse_write_day_vec(&mut sp_raw, dr, i, vf)?;
+    if dr.n == 0 {
+        return Ok(());
+    }
+    dr.sort();
+    let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
+    let (mode, vf) = pack::day_pack_mode_for_range(dr, 0, dr.n, force_dense);
+    let mut sp_out = Vec::new();
+    if mode != DayPackMode::DenseOnly {
+        let mut sp_raw = Vec::new();
+        sparse_write_header_vec(&mut sp_raw, &dr.shape, vf);
+        put_var(&mut sp_raw, u64::from(dr.n));
+        let entries = dr.entries();
+        for (i, de) in entries.iter().enumerate() {
+            if i == 0 {
+                put_var(&mut sp_raw, wire_zig(i64::from(de.day_id)));
+            } else {
+                put_var(&mut sp_raw, (i64::from(de.day_id) - i64::from(entries[i - 1].day_id) - 1) as u64);
             }
-            lz4_wrap_write_alg_vec(&sp_raw, 2, &mut sp_out);
-            if mode == DayPackMode::SparseOnly {
-                return out.append(&sp_out);
-            }
+            sparse_write_day_vec(&mut sp_raw, dr, i as u32, vf)?;
         }
-        let (mut dense_raw, mut cb) = (Vec::new(), Vec::new());
-        write_dense_days_vec(dr, &mut dense_raw, &mut cb)?;
-        let mut dense_out = Vec::new();
-        lz4_wrap_write_alg_vec(&dense_raw, 0, &mut dense_out);
-        if mode == DayPackMode::TrialBoth && sp_out.len() < dense_out.len() {
+        lz4_wrap_write_alg_vec(&sp_raw, 2, &mut sp_out);
+        if mode == DayPackMode::SparseOnly {
             return out.append(&sp_out);
         }
-        out.append(&dense_out)
     }
+    let (mut dense_raw, mut cb) = (Vec::new(), Vec::new());
+    write_dense_days_vec(dr, &mut dense_raw, &mut cb)?;
+    let mut dense_out = Vec::new();
+    lz4_wrap_write_alg_vec(&dense_raw, 0, &mut dense_out);
+    if mode == DayPackMode::TrialBoth && sp_out.len() < dense_out.len() {
+        return out.append(&sp_out);
+    }
+    out.append(&dense_out)
 }
-unsafe fn write_dense_days_vec(
+fn write_dense_days_vec(
     dr: &SiftScopeDayTableC,
     raw: &mut Vec<u8>,
     cb: &mut Vec<u8>,
 ) -> Result<(), sift_host::SiftError> {
     put_var(raw, u64::from(dr.n));
-    for i in 0..dr.n {
+    for (i, de) in dr.entries().iter().enumerate() {
         cb.clear();
-        sday_write_cube_vec(dr, i, cb)?;
-        let did = unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n as usize)[i as usize].day_id };
-        put_var(raw, wire_zig(i64::from(did)));
+        sday_write_cube_vec(dr, i as u32, cb)?;
+        put_var(raw, wire_zig(i64::from(de.day_id)));
         put_var(raw, cb.len() as u64);
         raw.extend_from_slice(cb);
     }
@@ -308,7 +247,7 @@ pub unsafe fn sift_rs_f2a_l1_days_read_range(
             *ok_out = false;
             return Ok(());
         }
-        let mut c = WireCurC::from_raw(raw, rlen as usize);
+        let mut c = WireCursor::new(sift_pg_base::guard::opt_slice(raw.cast(), rlen as usize));
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         let mut stopped_early = false;
         if is_sparse {
@@ -339,9 +278,9 @@ pub unsafe fn sift_rs_f2a_l1_days_read_range(
                         break;
                     }
                     let res = if day_id < i64::from(lo_day) {
-                        sparse_read_day_inner(&mut c, &sh, vf, day_id as i32, false, ptr::null_mut())
+                        sparse_read_day_inner(&mut c, &sh, vf, day_id as i32, None)
                     } else {
-                        sparse_merge_day_mask_inner(&mut c, &sh, vf, day_id as i32, meas_mask, dst)
+                        sparse_merge_day_mask_inner(&mut c, &sh, vf, day_id as i32, meas_mask, &mut *dst)
                     };
                     match res {
                         Ok(true) => {}
@@ -354,13 +293,13 @@ pub unsafe fn sift_rs_f2a_l1_days_read_range(
                 }
             }
         } else {
-            status = wire_days_merge_range(&mut c, dst, lo_day, hi_day, meas_mask);
+            status = wire_days_merge_range(&mut c, &mut *dst, lo_day, hi_day, meas_mask);
         }
         if owned {
             pfree(raw);
         }
         status?;
-        *ok_out = !c.bad && (stopped_early || c.p == c.end);
+        *ok_out = !c.bad && (stopped_early || c.is_empty());
         Ok(())
     }
 }
@@ -387,7 +326,7 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
             return Ok(());
         }
         let (mut raw, mut cb) = (Vec::new(), Vec::new());
-        scube_write_ex_vec(&mut cb, ar, ptr::null_mut(), 2)?;
+        scube_write_ex_vec(&mut cb, ar, None, 2)?;
         put_var(&mut raw, cb.len() as u64);
         raw.extend_from_slice(&cb);
         sift_smonth_sort(months);
@@ -397,7 +336,7 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
         for i in 0..mr.n {
             let me = &e_s[i as usize];
             cb.clear();
-            scube_write_ex_vec(&mut cb, &me.cube, ptr::null_mut(), 2)?;
+            scube_write_ex_vec(&mut cb, &me.cube, None, 2)?;
             put_var(&mut raw, wire_zig(i64::from(me.month_id)));
             put_var(&mut raw, cb.len() as u64);
             raw.extend_from_slice(&cb);
@@ -426,7 +365,7 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
         if !ok {
             return Ok(false);
         }
-        let mut c = WireCurC::from_raw(raw, rlen as usize);
+        let mut c = WireCursor::new(sift_pg_base::guard::opt_slice(raw.cast(), rlen as usize));
         let alen = c.get_var();
         if c.bad || alen > c.avail() as u64 {
             if owned {
@@ -435,10 +374,10 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
             return Ok(false);
         }
         if !all.is_null() {
-            let aslice = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), alen as usize);
-            match scube_read_slice(aslice, true, true, all) {
-                Ok(true) => {}
-                Ok(false) => {
+            let aslice = &c.remaining()[..alen as usize];
+            match scube_read_slice(aslice, true, true) {
+                Ok(Some(cube)) => all.write(cube.into_inner()),
+                Ok(None) => {
                     if owned {
                         pfree(raw);
                     }
@@ -452,7 +391,7 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
                 }
             }
         }
-        c.p = c.p.add(alen as usize);
+        c.skip_bytes(alen as usize);
         let nm = c.get_var();
         let mut mshape = SiftScopeShapeC::default();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
@@ -467,23 +406,23 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
                 break;
             }
             if !months.is_null() {
-                let mslice = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
-                let mut mc: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                match scube_read_slice(mslice, true, true, &raw mut mc) {
-                    Ok(true) => {
+                let mslice = &c.remaining()[..clen as usize];
+                match scube_read_slice(mslice, true, true) {
+                    Ok(Some(cube)) => {
+                        let mc = &cube.0;
                         let compat = i == 0 || sift_scope_shape_compatible(&mc.shape, &mshape);
                         if !compat {
                             c.bad = true;
                         } else {
-                            status = sift_rs_f2a_smonth_merge_cube(months, mc.shape, mid, &mc);
+                            status = sift_rs_f2a_smonth_merge_cube(months, mc.shape, mid, mc);
                         }
                         mshape = mc.shape;
-                        sift_scube_free(&mut mc);
+
                         if status.is_err() {
                             break;
                         }
                     }
-                    Ok(false) => {
+                    Ok(None) => {
                         c.bad = true;
                         break;
                     }
@@ -493,10 +432,10 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
                     }
                 }
             }
-            c.p = c.p.add(clen as usize);
+            c.skip_bytes(clen as usize);
         }
         if status.is_ok() {
-            status = wire_days_merge_range(&mut c, days, lo_day, hi_day, meas_mask);
+            status = wire_days_merge_range(&mut c, &mut *days, lo_day, hi_day, meas_mask);
         }
         if owned {
             pfree(raw);
@@ -507,7 +446,7 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
             }
             return Err(e);
         }
-        if c.bad || c.p != c.end {
+        if c.bad || !c.is_empty() {
             if !all.is_null() {
                 sift_scube_free(all);
             }
@@ -569,19 +508,11 @@ pub unsafe fn sift_rs_f2a_l1_excl_read(
     }
 }
 pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
-    bytes: *const c_char,
-    er: &SiftScopeDayBlockEntryC,
-    dst: *mut SiftScopeDayTableC,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = if (er.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
-            sparse_key_walk_inner(bytes, er, 0, 0, ptr::null_mut(), ptr::null_mut(), false, dst)?
-        } else {
-            day_walk_inner(bytes, er, u32::MAX, DayDestination::Table(dst))?
-        };
-        Ok(())
-    }
+    bytes: &[u8],
+    entry: &SiftScopeDayBlockEntryC,
+    dst: &mut SiftScopeDayTableC,
+) -> Result<bool, SiftError> {
+    unsafe { day_walk_inner(bytes, entry, &mut DayDestination::Table(dst)) }
 }
 pub unsafe fn sift_scube_flatten_leaves(a: *mut SiftScopeCubeAccC) {
     unsafe {
@@ -601,14 +532,41 @@ pub unsafe fn sift_scube_flatten_leaves(a: *mut SiftScopeCubeAccC) {
     }
 }
 pub unsafe fn sift_rs_f2a_scube_merge_leaves(
-    dst: *mut SiftScopeCubeAccC,
-    src_in: *const SiftScopeCubeAccC,
+    dr: &mut SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut wide = core::mem::MaybeUninit::<[SiftScopeLeafAggC; SIFT_SCOPE_MEAS_CAP as usize]>::uninit();
-        let mut tmp = SiftScopeCubeAccC::default();
-        let src = sift_scube_align_leaves(dst, src_in, &raw mut tmp, wide.as_mut_ptr().cast::<SiftScopeLeafAggC>());
-        let (dr, sr) = (&mut *dst, &*src);
+        if dr.shape.nmeas < src.shape.nmeas {
+            crate::cube::dim::scube_widen_inner(dr, &src.shape)?;
+        }
+        let mut wide;
+        let tmp;
+        let sr = if src.shape.nmeas < dr.shape.nmeas {
+            wide = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
+            let shape = SiftScopeShapeC {
+                nmeas: dr.shape.nmeas,
+                float_meas: dr.shape.float_meas,
+                bin_meas: dr.shape.bin_meas,
+                minmax: src.shape.minmax,
+                ..Default::default()
+            };
+            for m in 0..u32::from(src.shape.nmeas) {
+                wide[m as usize] = crate::cube::extrema::leaf_at(src, m);
+            }
+            sift_sday_null_leaves(&shape, wide.as_mut_ptr(), u32::from(src.shape.nmeas), src.row_count);
+            tmp = SiftScopeCubeAccC {
+                shape,
+                leaf: wide.as_mut_ptr(),
+                null_leaves: Default::default(),
+                dim: Default::default(),
+                rollup: Default::default(),
+                dset: Default::default(),
+                ..*src
+            };
+            &tmp
+        } else {
+            src
+        };
         let s = dr.shape;
         if s.nmeas != sr.shape.nmeas
             || !mm_eq(s.float_meas, sr.shape.float_meas)
@@ -616,7 +574,6 @@ pub unsafe fn sift_rs_f2a_scube_merge_leaves(
         {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope cube leaf merge: measure shapes differ"));
         }
-        crate::f2::cube::cube::ops::scube_fold_leaves_and_time(dst, src);
-        Ok(())
+        crate::f2::cube::cube::ops::scube_fold_leaves_and_time(dr, sr)
     }
 }

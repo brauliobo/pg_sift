@@ -6,23 +6,20 @@ pub(crate) use crate::scope::store::pg::gate_scope_lookup;
 pub(crate) use crate::scope::store::pg::sift_pg_scan_pair_fold;
 pub(crate) use crate::scope::store::pg::{
     gate_build_scan, gate_scope, gate_scope_deltas, gate_scope_handoff, gate_scope_handoff_end, gate_scope_next,
-    sift_pg_bridge_coverage, sift_pg_buffile_close, sift_pg_buffile_create_temp, sift_pg_buffile_read_exact,
-    sift_pg_buffile_write, sift_pg_bulk_run_eligible, sift_pg_col_meta_compat_flags, sift_pg_col_meta_high_water,
+    sift_pg_bridge_coverage, sift_pg_bulk_run_eligible, sift_pg_col_meta_compat_flags, sift_pg_col_meta_high_water,
     sift_pg_derived_get, sift_pg_derived_ledger_write_below, sift_pg_derived_move_idle_tail, sift_pg_derived_tail_cut,
-    sift_pg_fileset_create_parts, sift_pg_fileset_export_close, sift_pg_fileset_open_parts_rd, sift_pg_fsm_alloc_below,
-    sift_pg_fsm_move_meta_below, sift_pg_fsm_note_orphans, sift_pg_fsm_release, sift_pg_gen_map_init,
-    sift_pg_hold_interrupts, sift_pg_horizon_vac_begin, sift_pg_index_ready_ok, sift_pg_limit_exceeded_err,
-    sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_mcxt_create_exact, sift_pg_mcxt_parent,
-    sift_pg_meta_map, sift_pg_part_blocks, sift_pg_part_move_tail, sift_pg_part_move_tail_guarded,
-    sift_pg_part_write_scope, sift_pg_plan_cache_get, sift_pg_read_next_fxid, sift_pg_readiness_env,
-    sift_pg_rel_locator_copy, sift_pg_rel_nblocks, sift_pg_scan_build_on_granule, sift_pg_scan_build_try_preagg,
-    sift_pg_scan_granule_done,
+    sift_pg_fsm_alloc_below, sift_pg_fsm_move_meta_below, sift_pg_fsm_note_orphans, sift_pg_fsm_release,
+    sift_pg_gen_map_init, sift_pg_hold_interrupts, sift_pg_horizon_vac_begin, sift_pg_index_ready_ok,
+    sift_pg_limit_exceeded_err, sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes,
+    sift_pg_mcxt_create_exact, sift_pg_meta_map, sift_pg_part_blocks, sift_pg_part_move_tail,
+    sift_pg_part_move_tail_guarded, sift_pg_part_write_scope, sift_pg_plan_cache_get, sift_pg_read_next_fxid,
+    sift_pg_readiness_env, sift_pg_rel_locator_copy, sift_pg_rel_nblocks, sift_pg_scan_build_on_granule,
+    sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done,
 };
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_scan_parts_add, sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_open, sift_pg_scope_am_ref,
-    sift_pg_scope_am_ref_header, sift_pg_source_next, sift_pg_struct_walk_partitions, sift_pg_tail_blocks_from,
-    sift_pg_tail_write_below_cut, sift_pg_tail_write_preferred, sift_pg_transform_part_blocks,
-    sift_pg_uncommitted_track_extents,
+    sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_open, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
+    sift_pg_source_next, sift_pg_struct_walk_partitions, sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut,
+    sift_pg_tail_write_preferred, sift_pg_transform_part_blocks, sift_pg_uncommitted_track_extents,
 };
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::shared::CSiftPartitionEntry;
@@ -38,6 +35,9 @@ pub struct CScopeObjectOutput {
     pub pool: SiftScopePoolC,
     pub limit: u64,
 }
+pub use super::input_parts::CScopeInput;
+pub(crate) use super::input_parts::CScopeInputPart;
+pub(crate) use crate::f2::cube::abi::SiftScopePartSourceC as CScopePartSource;
 /// Exact C ABI mirror of `SiftPartHeaderData` (104 bytes).
 pub(crate) use crate::shared::CPartHeaderData;
 /// Exact C ABI mirror of `SiftPartMove` (40 bytes).
@@ -46,43 +46,12 @@ pub(crate) use crate::shared::CSecInput;
 /// Exact C ABI mirror of `SiftPart` (264 bytes).
 pub(crate) use crate::shared::CSiftPart;
 pub(crate) use sift_f2_scope_store::store_records::{CDerivedBuildCow, CScopePartMapEntry};
-/// Exact C ABI mirror of `SiftScopeInputPart` (328 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CScopeInputPart {
-    pub d: CSiftPartDesc,
-    pub part_id: u64,
-    pub base: u32,
-    pub _pad: u32,
-}
-/// Exact C ABI mirror of `SiftScopeInput` (4056 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeInput {
-    pub files: [u8; 44],
-    pub _pad0: [u8; 4],
-    pub(crate) local: [CScopeInputPart; 12],
-    pub has_l0: bool,
-    pub _pad1: [u8; 3],
-    pub nparts: u32,
-    pub granules: u32,
-    pub ndistinct_parts: u32,
-    pub first_part_id: u64,
-    pub last_part_id: u64,
-    pub rows: u64,
-    pub pages: u64,
-    pub max_gen: u64,
-    pub multi_part_ids: bool,
-    pub _pad2: [u8; 7],
-    pub frontier: *const CScopeInput,
-}
-pub(crate) use crate::f2::cube::abi::SiftScopePartSourceC as CScopePartSource;
 /// Exact C ABI mirror of `SiftScopeCursor` (232 bytes under testing, 216 otherwise).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CScopeCursor {
     pub input: *mut CScopeInput,
-    pub file: *mut sift_abi::HostBufFile,
+    pub file: Option<sift_pg_base::pg::SpillFile>,
     pub cx: *mut sift_abi::HostMemCtx,
     pub rel: *mut HostRel,
     pub heap: *mut HostRel,
@@ -162,11 +131,6 @@ const _: () = {
     assert!(offset_of!(CSecInput, fill) == 32);
     assert!(offset_of!(CSecInput, fill_arg) == 40);
     assert!(size_of::<CSiftPartMove>() == 40);
-    assert!(size_of::<CScopeInputPart>() == 328);
-    assert!(size_of::<CScopeInput>() == 4056);
-    assert!(offset_of!(CScopeInput, nparts) == 3988);
-    assert!(offset_of!(CScopeInput, max_gen) == 4032);
-    assert!(offset_of!(CScopeInput, frontier) == 4048);
     assert!(size_of::<CSourcePage>() == 5000);
     assert!(size_of::<CScopeStorageFull>() == 40);
     assert!(offset_of!(CScopeStorageFull, publication_cost) == 32);
@@ -197,12 +161,10 @@ pub(crate) unsafe fn sift_pg_uncommitted_abort_quiet(guard: *mut sift_abi::HostB
     unsafe { (*guard.cast::<UncommittedGuard>()).abort() };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scan_sibling_preagg_close(sp: *mut c_void) {
+pub(crate) unsafe fn sift_pg_scan_sibling_preagg_close(
+    sp: *mut crate::scope::store::sibling_preagg_rt::CSiblingPreagg,
+) {
     unsafe { crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_close(sp.cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_gen_map_put(gm: *mut CGenMap, gen_val: u64, val: u32) {
-    unsafe { crate::scope::store::slot_rt::sift_f2s_gen_map_put(gm, gen_val, val) };
 }
 pub(crate) use sift_derived_part_hi_block as sift_pg_derived_part_hi_block;
 pub(crate) use sift_derived_part_touches_tail as sift_pg_derived_part_touches_tail;
@@ -213,8 +175,8 @@ pub(crate) use sift_scope_am_owner as sift_pg_scope_am_owner;
 pub(crate) use sift_scope_build_reports_granule as sift_pg_scan_build_reports;
 pub(crate) use sift_source_begin as sift_pg_source_begin;
 #[inline]
-pub(crate) unsafe fn sift_scope_am_owner(st: *const CSiftScopeStorage) -> *mut c_void {
-    unsafe { crate::f2::scope::common::sift_scope_am_owner(st.cast()).cast() }
+pub(crate) unsafe fn sift_scope_am_owner(st: &CSiftScopeStorage) -> *mut c_void {
+    unsafe { crate::f2::scope::common::sift_scope_am_owner(core::ptr::from_ref(st).cast()).cast() }
 }
 pub(crate) use crate::f2::preagg::derived_maint_api::tail::{
     sift_derived_part_hi_block, sift_derived_part_touches_tail,
@@ -239,11 +201,11 @@ pub(crate) fn payload_pages(bytes: u64) -> u64 {
     if bytes == 0 { 0 } else { bytes.div_ceil(p) }
 }
 pub(crate) unsafe fn enter_temp_mcxt_vac(
-    rel: *mut HostRel,
+    rel: &HostRel,
     name: *const c_char,
 ) -> Result<(*mut sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
     let (cx, old) = unsafe { crate::scope::store::pg_leaf::enter_temp_mcxt(name)? };
-    if let Err(e) = unsafe { sift_pg_horizon_vac_begin(rel) } {
+    if let Err(e) = unsafe { sift_pg_horizon_vac_begin(rel.as_ptr()) } {
         drop(old);
         unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast()) };
         return Err(e);
@@ -256,5 +218,4 @@ sift_pg_base::from_zeros!(CSourcePage);
 sift_pg_base::from_zeros!(CManifestRead);
 sift_pg_base::from_zeros!(CScopeCursor);
 sift_pg_base::from_zeros!(CScopeObjectOutput);
-sift_pg_base::from_zeros!(CScopeInputPart);
 sift_pg_base::from_zeros!(CGenMap);

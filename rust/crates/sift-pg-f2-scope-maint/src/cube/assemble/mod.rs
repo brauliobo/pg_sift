@@ -56,7 +56,7 @@ pub(super) unsafe fn peek_merge_step(
     buf: &mut SiftScopeL2RootC,
     ip: u32,
     snap: &SiftRefreshJobSnapC,
-    key_cx: *mut HostMemCtx,
+    key_cx: &HostMemCtx,
 ) -> Result<(bool, PeekStep), sift_host::SiftError> {
     unsafe {
         let current = meta.filter(|m| idx < m.hdr.nkeys);
@@ -64,7 +64,7 @@ pub(super) unsafe fn peek_merge_step(
         if let Some(meta) = current {
             *buf = root_at(meta, idx)?;
         }
-        let prev_cx = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
+        let prev_cx = sift_pg_base::pg::PgMcxtGuard::switch(key_cx.as_ptr());
         let res = sift_pg_base::pg::check_interrupts();
         let take_left = ip >= snap.nplans
             || (has && {
@@ -155,8 +155,8 @@ use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_init_budget, sift_scope_parts_base_order,
 };
 use crate::f2::cube::pool::{
-    pool_take, sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init,
-    sift_rs_f2a_scpool_init_entries, sift_scpool_close, sift_scpool_section,
+    pool_take, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_entries,
+    sift_scpool_close, sift_scpool_section,
 };
 use crate::f2::cube::repair_plan::sift_rs_f2a_plan_key_repair;
 use crate::f2::cube::row_delta::sift_scope_slice_swaps;
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         }
         let cx = sift_host_current_mcxt();
         let mut repair_cx = ptr::null_mut();
-        sift_f2a_allocset_create(cx, c"scope refresh key repair".as_ptr(), &mut repair_cx)?;
+        sift_f2a_allocset_create(sift_pg_base::pg::context(cx), c"scope refresh key repair".as_ptr(), &mut repair_cx)?;
         let _repair_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(repair_cx);
         let (mut exact_grans, mut after_part_grans) = (0u64, 0u64);
         let st = sift_rs_f2a_plan_key_repair(
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
         )
     }
 }
-fn em_finish_pool(em: &mut SiftEmitC, pool: *const SiftScopePoolC, have_pool: bool, keep_dm: bool) {
+fn em_finish_pool(em: &mut SiftEmitC, pool: &mut SiftScopePoolC, have_pool: bool, keep_dm: bool) {
     if have_pool {
         unsafe { em.entity_month.set(sift_scpool_section(pool)) };
         if !keep_dm {

@@ -4,7 +4,7 @@ use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeGranRefC, SiftScopeL2RootC};
 use crate::f2::cube::object::{sift_rs_f2a_scope_key_refs, sift_rs_f2a_scope_l2_find_ord};
 use crate::f2::cube::overlay::{sift_rs_f2a_scope_overlay_classify, sift_scope_edit_free};
 use crate::host::{show_heap_rows, show_slab};
-use crate::scope::store::dv_rt::sift_f2b_hook_slot_dirty_run;
+use crate::scope::store::dv_rt::slot_dirty;
 use crate::scope::store::ent_rt::sift_f2s_owns;
 use crate::scope::store::list::cube::{
     CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
@@ -86,7 +86,7 @@ unsafe fn extract_and_add_rowbuf(
     elem_strs: &mut Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]>,
     elem_vals: &mut Vec<[Option<f64>; SIFT_SLC_MAX_VAL]>,
 ) -> bool {
-    if rb_ptr.is_null() || !unsafe { extract_rowbuf_fact(rb_ptr, r, grp, elem_strs, elem_vals) } {
+    if rb_ptr.is_null() || !unsafe { extract_rowbuf_fact(&*rb_ptr, r, grp, elem_strs, elem_vals) } {
         return false;
     }
     unsafe { add_fact_owned_keys(p_ptr, added, keys, m, tb, elem_strs, elem_vals) };
@@ -113,12 +113,12 @@ pub unsafe fn list_cube_overlay(
         }
         let p_ptr = sc.source.parts();
         let p = &*p_ptr;
-        if (p.meta_dual_excl && !p.meta_excl_covered) || p.sc.is_null() || p.store.is_null() {
+        if (p.meta_dual_excl && !p.meta_excl_covered) || !p.is_bound() {
             return Ok(None);
         }
-        let cfg = &*p.sc;
+        let cfg = p.cfg();
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-        let ng = sift_f2b_hook_list_cube_detect(p.store, p.sc, groups.as_mut_ptr());
+        let ng = sift_f2b_hook_list_cube_detect(p.f2_store(), p.cfg(), &mut groups);
         if usize::from(gi) >= usize::from(ng) {
             return Ok(None);
         }
@@ -143,7 +143,7 @@ pub unsafe fn list_cube_overlay(
                     &sc.meta,
                     r,
                     sk,
-                    (&raw const sc.entity).cast(),
+                    sc.entity(),
                     sc.changed,
                     ptr::null(),
                     sc.nchanged,
@@ -180,8 +180,13 @@ pub unsafe fn list_cube_overlay(
         let parent_cx = sift_host_current_mcxt();
         let mut gcx = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        if sift_pg_mcxt_create(parent_cx, c"sift scope slc overlay".as_ptr(), false, &mut gcx, &mut eb)
-            != SiftStatus::Ok
+        if sift_pg_mcxt_create(
+            sift_pg_base::pg::context(parent_cx),
+            c"sift scope slc overlay".as_ptr(),
+            false,
+            &mut gcx,
+            &mut eb,
+        ) != SiftStatus::Ok
         {
             return Ok(None);
         }
@@ -232,25 +237,21 @@ pub unsafe fn list_cube_overlay(
         if ok && p.any_dirty {
             for &gidx in &base_refs {
                 let mut g = 0u32;
-                let s_ptr = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
-                if s_ptr.is_null() {
-                    continue;
-                }
-                let mut dirty = false;
-                if sift_f2b_hook_slot_dirty_run(&*p_ptr, s_ptr, &mut dirty).is_err() {
+                let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
+                let Ok(dirty) = slot_dirty(&*p_ptr, s) else {
                     ok = false;
                     break;
-                }
+                };
                 if !dirty {
                     continue;
                 }
                 let mut ords_ptr = ptr::null();
-                let nd = sift_f2s_granule_gone(&*p_ptr, s_ptr, g, &mut ords_ptr);
+                let nd = sift_f2s_granule_gone(&*p_ptr, s, g, &mut ords_ptr);
                 if nd == 0 {
                     continue;
                 }
                 let ords = opt_slice(ords_ptr, nd as usize);
-                match ctx.scan_granule(s_ptr, g, Some(ords), false, None, |m, tb, es, ev| {
+                match ctx.scan_granule(s, g, Some(ords), false, None, |m, tb, es, ev| {
                     for &sk in keys {
                         let is_added = added_by_key.get(&sk).is_some_and(|v| v.binary_search(&m).is_ok());
                         if !is_added && sift_f2s_owns(&*p_ptr, m, sk) {
@@ -342,7 +343,7 @@ pub unsafe fn list_cube_overlay(
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                     let step_ok = (|| -> bool {
                         let mut rb = ptr::null_mut();
-                        if sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb).is_err() || rb.is_null() {
+                        if sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb).is_err() || rb.is_null() {
                             return false;
                         }
                         let inner_ok = if sref.is_href {
@@ -350,7 +351,7 @@ pub unsafe fn list_cube_overlay(
                                 false
                             } else {
                                 let want_tids: Vec<u64> = items.iter().map(|&(idx, _, _)| *af.tid.add(idx)).collect();
-                                if show_heap_rows(&*p.rel, &(*p.store).spec, p.snap, &want_tids, rb.cast()).is_err() {
+                                if show_heap_rows(&*p.rel, &p.store().spec, p.snap, &want_tids, rb.cast()).is_err() {
                                     false
                                 } else {
                                     let rb_tid = (&*rb).tid.cast_const();
@@ -375,7 +376,7 @@ pub unsafe fn list_cube_overlay(
                                 }
                             }
                         } else {
-                            let spec = &(*p.store).spec;
+                            let spec = &p.store().spec;
                             show_slab(&*p.rel, sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())
                                 .is_ok()
                                 && items.iter().all(|&(idx, m, tb)| {
@@ -413,8 +414,8 @@ pub unsafe fn list_cube_overlay(
                     }
                     ords.sort_unstable();
                     ords.dedup();
-                    let s_ptr = p.s.add(slot_idx as usize);
-                    match ctx.scan_granule(s_ptr, g, Some(&ords), false, None, |m, tb, es, ev| {
+                    let s = &p.slots()[slot_idx as usize];
+                    match ctx.scan_granule(s, g, Some(&ords), false, None, |m, tb, es, ev| {
                         add_fact_owned_keys(&*p_ptr, &mut added, keys, m, tb, es, ev);
                     })? {
                         true => {}
@@ -431,11 +432,8 @@ pub unsafe fn list_cube_overlay(
         if ok && !all_removed_members.is_empty() {
             for &gidx in &base_refs {
                 let mut g = 0u32;
-                let s_ptr = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
-                if s_ptr.is_null() {
-                    continue;
-                }
-                match ctx.scan_granule(s_ptr, g, None, false, Some(&all_removed_members), |m, tb, es, ev| {
+                let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
+                match ctx.scan_granule(s, g, None, false, Some(&all_removed_members), |m, tb, es, ev| {
                     add_fact_from_key_map(&mut removed, keys, &removed_by_key, m, tb, es, ev);
                 })? {
                     true => {}
@@ -450,10 +448,10 @@ pub unsafe fn list_cube_overlay(
         // Source 3b: Pair edits — added members (live base rows only)
         if ok && !all_added_members.is_empty() {
             for si in 0..p.n.get().max(0) as usize {
-                let s_ptr = p.s.add(si);
-                let ng_slot = (*s_ptr).ng;
+                let s = &p.slots()[si];
+                let ng_slot = s.ng;
                 for g in 0..ng_slot {
-                    match ctx.scan_granule(s_ptr, g, None, true, Some(&all_added_members), |m, tb, es, ev| {
+                    match ctx.scan_granule(s, g, None, true, Some(&all_added_members), |m, tb, es, ev| {
                         add_fact_from_key_map(&mut added, keys, &added_by_key, m, tb, es, ev);
                     })? {
                         true => {}

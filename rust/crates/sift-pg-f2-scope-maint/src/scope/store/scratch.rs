@@ -1,6 +1,6 @@
 use super::ent_rt::{DEC_BATCH, SIFT_F2S_NEED_ALL, decode_sel};
 use super::pg_leaf::sift_pg_mcxt_create;
-use super::slot_abi::CScopeRowsFull;
+use super::slot_abi::SiftScopeRowsFullC;
 use super::structs::{CScopeParts, CScopeSlot};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char};
@@ -18,7 +18,9 @@ impl ScopeCx {
         if self.0.get().is_null() {
             let mut cx = ptr::null_mut();
             // SAFETY: `parts.cx` is the context the scope lives in, so it outlives this call.
-            call_host(|err| unsafe { sift_pg_mcxt_create(parts.cx, name.as_ptr(), false, &mut cx, err) })?;
+            call_host(|err| unsafe {
+                sift_pg_mcxt_create(sift_pg_base::pg::context(parts.cx), name.as_ptr(), false, &mut cx, err)
+            })?;
             self.0.set(cx);
         }
         Ok(self.0.get())
@@ -65,15 +67,15 @@ impl<K: Copy + PartialEq, T: Copy> GranuleCache<K, T> {
 }
 /// All columns, including members, belong to the last-granule context.
 #[derive(Copy, Clone)]
-pub(crate) struct CubeRows(CScopeRowsFull);
+pub(crate) struct CubeRows(SiftScopeRowsFullC);
 impl CubeRows {
-    pub(crate) unsafe fn decode(p: &CScopeParts, slot: *mut CScopeSlot, g: u32) -> Self {
+    pub(crate) unsafe fn decode(p: &CScopeParts, slot: &CScopeSlot, g: u32) -> Self {
         unsafe {
-            let rings = (*p.sc).nrings;
-            let mut rows: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
+            let rings = p.cfg().nrings;
+            let mut rows: SiftScopeRowsFullC = sift_pg_base::zero::FromZeros::new_zeroed();
             rows.want_extra = if rings > 1 { ((1u32 << (rings - 1)) - 1) as u8 } else { 0 };
             rows.want_filter = p.excl_leaf >= 0;
-            decode_sel(p, slot, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH, &mut rows);
+            decode_sel(p, slot, g, None, SIFT_F2S_NEED_ALL, DEC_BATCH, &mut rows);
             #[cfg(feature = "testing")]
             if sift_pg_col::test::gucs::SIFT_TEST_SCOPE_OMIT_MEMBERS.load(core::sync::atomic::Ordering::Relaxed) {
                 rows.member = ptr::null();
@@ -82,7 +84,7 @@ impl CubeRows {
             Self(rows)
         }
     }
-    pub(crate) fn rows(&self) -> &CScopeRowsFull {
+    pub(crate) fn rows(&self) -> &SiftScopeRowsFullC {
         &self.0
     }
 }

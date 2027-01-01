@@ -527,33 +527,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_mem_init_sub(void *p0, void *p1, void *p2, uint64
 PG_LEAF(SiftStatus sift_f2s_pg_mem_used_fuse_par_merge_worker(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = (uint64) sift_mem_used((SiftMemTracker *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_mem_end(void *p0, SiftErrBuf *error), sift_mem_end((SiftMemTracker *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_init_string_info(void *p0, SiftErrBuf *error), initStringInfo((StringInfo) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_spool_new_file(void *p0, void *p1, void **out_p3, SiftErrBuf *error),
-		MemoryContext old = p0 != NULL ? MemoryContextSwitchTo((MemoryContext) p0) : NULL;
-		(*out_p3) = BufFileCreateTemp(false);
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
-		if (p1 != NULL)(void) sift_mem_used((SiftMemTracker *) p1);)
-PG_LEAF(SiftStatus sift_f2s_pg_fs_create(void *p0, void *p1, void *p2, uint64 u1, void **out_p3, SiftErrBuf *error),
-		MemoryContext old = p0 != NULL ? MemoryContextSwitchTo((MemoryContext) p0) : NULL;
-		FileSet *fs = u1 != 0 ? &((SharedFileSet *) p1)->fs : (FileSet *) p1;
-		(*out_p3) = BufFileCreateFileSet(fs, (const char *) p2);
-		if (old != NULL) MemoryContextSwitchTo(old);)
-PG_LEAF(SiftStatus sift_f2s_pg_fs_open(void *p0, void *p1, void *p2, uint64 u1, void **out_p3, SiftErrBuf *error),
-		MemoryContext old = p0 != NULL ? MemoryContextSwitchTo((MemoryContext) p0) : NULL;
-		FileSet *fs = u1 != 0 ? &((SharedFileSet *) p1)->fs : (FileSet *) p1;
-		(*out_p3) = BufFileOpenFileSet(fs, (const char *) p2, O_RDONLY, false);
-		if (old != NULL) MemoryContextSwitchTo(old);)
-PG_LEAF(SiftStatus sift_f2s_pg_buffile_write(void *p0, void *p1, uint64 u1, SiftErrBuf *error), BufFileWrite((BufFile *) p0, p1, (Size) u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_buf_file_read_exact(void *p0, void *p1, uint64 u1, SiftErrBuf *error), BufFileReadExact((BufFile *) p0, p1, (Size) u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_buf_file_export_file_set(void *p0, uint64 u1, SiftErrBuf *error),
-		BufFile *volatile p = *(BufFile **) p0;
-		if (u1 == 2 && p != NULL)
-			BufFileExportFileSet(p);
-			if (u1 == 1)
-			sift_buffile_close_unwind(&p);
-		else if (p != NULL || u1 == 0)
-			sift_buffile_close(&p);
-		*(BufFile **) p0 = p;)
 PG_LEAF(SiftStatus sift_f2s_pg_file_set_create(void *p0, void *p1, int64 *out_i0, SiftErrBuf *error), (*out_i0) = FileSetCreate((FileSet *) p0, (const char *) p1);)
 PG_LEAF(SiftStatus sift_f2s_pg_file_set_open(void *p0, void *p1, int64 *out_i0, SiftErrBuf *error), (*out_i0) = FileSetOpen((FileSet *) p0, (const char *) p1, O_RDONLY);)
 PG_LEAF(SiftStatus sift_f2s_pg_check_for_interrupts(int64 i0, int64 i1, void *p0, uint64 u1, uint64 u3,

@@ -209,3 +209,26 @@ fn key_presence_candidates_follow_all_others() {
     assert_eq!(infer_dim_candidates(&mut host, &input), Ok(()));
     assert_eq!(host.cands, [Cand::Dict(0, 2), Cand::Dict(1, 2), Cand::Kex(0)]);
 }
+
+#[test]
+fn dimension_codes_keep_input_order_and_count_duplicates_when_full() {
+    let mut strings = sift_f2_scope_store::dim_infer::DimStrings::new(3, 5);
+    for value in [b"z".as_slice(), b"", b"a", b"z"] {
+        assert!(strings.add(value, false).unwrap());
+    }
+    assert!(!strings.add(b"b", false).unwrap());
+    assert!(strings.add(b"b", true).unwrap());
+    assert_eq!(strings.take(), [(b"z".to_vec(), 2), (vec![], 1), (b"a".to_vec(), 1)]);
+    assert!(!strings.add(b"12345", false).unwrap());
+    assert!(strings.add(b"1234", false).unwrap());
+}
+#[test]
+fn sampled_flags_skip_invalid_or_overlong_text_without_using_a_code() {
+    let mut strings = sift_f2_scope_store::dim_infer::DimStrings::new(2, 0);
+    for value in [&[255u8][..], &[b'a'; 64]] {
+        assert!(!strings.add(value, false).unwrap());
+        assert!(strings.add(value, true).unwrap());
+    }
+    assert!(strings.add(&[b'a'; 63], false).unwrap());
+    assert_eq!(strings.take(), [(vec![b'a'; 63], 1)]);
+}

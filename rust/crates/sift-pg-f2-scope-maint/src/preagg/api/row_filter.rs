@@ -59,7 +59,9 @@ impl RowFilter<'_> {
     ) -> Result<Option<usize>, SiftError> {
         let (input, columns, scratch) = (&self.input, self.columns, self.scratch.as_ptr());
         // SAFETY: the caller upholds the same contract, and the part is open.
-        guard(|| unsafe { retain_passing_rows(input, columns, granule, desc, rows, scratch) })?
+        guard(|| unsafe {
+            retain_passing_rows(input, columns, granule, desc, rows, sift_pg_base::pg::context(scratch))
+        })?
     }
 
     /// Whether no row passes that `deletes` have in a granule and `stored` lack in `stored_slot`.
@@ -78,7 +80,17 @@ impl RowFilter<'_> {
         let deletes = deletes.map_or(ptr::null(), |d| d.as_ptr()).cast();
         // SAFETY: the caller upholds the same contract, and the part is open.
         guard(|| unsafe {
-            sift_preagg_dv_diff_excluded(input, desc, granule, stored, stored_slot, deletes, wanted, columns, scratch)
+            sift_preagg_dv_diff_excluded(
+                input,
+                desc,
+                granule,
+                stored,
+                stored_slot,
+                deletes,
+                wanted,
+                columns,
+                sift_pg_base::pg::context(scratch),
+            )
         })?
     }
 

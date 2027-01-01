@@ -7,7 +7,7 @@ pub(super) unsafe fn pack_day_table(
     entries: *mut *mut SiftScopeDayBlockEntryC,
     ne: *mut u32,
     cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
+    dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if dt.is_null() {
@@ -21,8 +21,8 @@ pub(super) unsafe fn pack_day_table(
         if !sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed) {
             let mut kp_block = Vec::new();
             let (mut kp_entry, mut kp_ok) = (SiftScopeDayBlockEntryC::default(), false);
-            sift_rs_f2a_dayblock_pack_key(key_ord, dt, &mut kp_block, &mut kp_entry, &mut kp_ok)?;
-            let day_entries = sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize);
+            sift_rs_f2a_dayblock_pack_key(key_ord, dtr, &mut kp_block, &mut kp_entry, &mut kp_ok)?;
+            let day_entries = dtr.entries();
             if kp_ok {
                 let mut pm_buf = Vec::new();
                 let mut pm_entries: Vec<SiftScopeDayBlockEntryC> = Vec::with_capacity(16);
@@ -57,7 +57,7 @@ pub(super) unsafe fn pack_day_table(
                 return Ok(());
             }
         }
-        let day_entries = sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize);
+        let day_entries = dtr.entries();
         let mut i = 0u32;
         for run in day_entries.chunk_by(|a, b| {
             scope_month_of(sift_scope_day_start(a.day_id)) == scope_month_of(sift_scope_day_start(b.day_id))
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     entries: *mut *mut SiftScopeDayBlockEntryC,
     ne: *mut u32,
     cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
+    dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rr = &*r;
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_dayblocks(
     unsafe {
         emit_dir_section::<SiftScopeDayBlockEntryC>(out, nrecs, |out, i, b, d, n, c, m| {
             let rec = recs.add(i as usize);
-            sift_rs_f2a_emit_dayblocks_key(i, rec, out, b, d, n, c, m)
+            sift_rs_f2a_emit_dayblocks_key(i, rec, out, b, d, n, c, sift_pg_base::pg::context(m))
         })
     }
 }

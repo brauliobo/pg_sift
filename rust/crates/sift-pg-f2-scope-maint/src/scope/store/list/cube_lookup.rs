@@ -34,11 +34,18 @@ struct CScopeReloptions {
 }
 const _: () = assert!(core::mem::offset_of!(CScopeReloptions, list_lookup) == 68);
 
-unsafe fn scope_list_lookup_opt(scope_rel: *mut sift_abi::HostRel, base_rel: *mut sift_abi::HostRel) -> *const c_char {
-    if scope_rel.is_null() || scope_rel == base_rel {
+unsafe fn scope_list_lookup_opt(
+    scope_rel: Option<&sift_abi::HostRel>,
+    base_rel: Option<&sift_abi::HostRel>,
+) -> *const c_char {
+    if scope_rel.is_none()
+        || scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
+            == base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
+    {
         return ptr::null();
     }
-    let opts = unsafe { pg_relation_options(scope_rel.cast()) }.cast::<CScopeReloptions>();
+    let opts = unsafe { pg_relation_options(scope_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) }
+        .cast::<CScopeReloptions>();
     if opts.is_null() {
         return ptr::null();
     }
@@ -77,7 +84,10 @@ impl SlcLookupState {
                 return None;
             }
             let st = &*store.cast::<CF2Store>();
-            let scope_opt = scope_list_lookup_opt(scope_rel, base_rel);
+            let scope_opt = scope_list_lookup_opt(
+                scope_rel.cast::<sift_abi::HostRel>().as_ref(),
+                base_rel.cast::<sift_abi::HostRel>().as_ref(),
+            );
             let from_scope = !scope_opt.is_null();
             let source = if from_scope {
                 let decl = sift_list_lookup_parse(scope_opt, ptr::null());
@@ -191,7 +201,7 @@ impl SlcLookupState {
     pub(crate) unsafe fn read_granule_meta(
         &self,
         p_ptr: &CScopeParts,
-        s_ptr: *mut u8,
+        s: &crate::scope::store::structs::CScopeSlot,
         v: &CGranuleView,
         nr: usize,
         member_leaf: i32,
@@ -203,7 +213,7 @@ impl SlcLookupState {
                 (mem.to_vec(), mn.to_vec())
             } else {
                 let mut fp = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), self.fk_leaf, false, &mut fp)?;
+                sift_pg_slot_phys_direct(p_ptr, s, self.fk_leaf, false, &mut fp)?;
                 if fp < 0 {
                     return Ok(None);
                 }
@@ -215,7 +225,7 @@ impl SlcLookupState {
             let mut bypass = vec![false; nr];
             if self.bypass_leaf >= 0 {
                 let mut bp = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), self.bypass_leaf, false, &mut bp)?;
+                sift_pg_slot_phys_direct(p_ptr, s, self.bypass_leaf, false, &mut bp)?;
                 if bp < 0 {
                     return Ok(None);
                 }

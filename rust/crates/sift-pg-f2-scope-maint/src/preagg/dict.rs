@@ -54,22 +54,29 @@ pub(crate) fn dict_enc<'a>(
 ///
 /// # Safety
 /// As for [`part_dictionary`].
-pub(crate) unsafe fn load_part_dict(rel: *mut HostRel, part: *const CSiftPart, leaf: c_int) -> *const SiftPartDictC {
+pub(crate) unsafe fn load_part_dict(
+    rel: Option<&HostRel>,
+    part: *const CSiftPart,
+    leaf: c_int,
+) -> *const SiftPartDictC {
     // SAFETY: the caller upholds the same contract.
-    unsafe { sift_part_dict_load(rel, part, leaf, SIFT_DICT_KIND_STR as i32) }.cast()
+    unsafe {
+        sift_part_dict_load(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part, leaf, SIFT_DICT_KIND_STR as i32)
+    }
+    .cast()
 }
 /// The dictionary that a stored part has for a column, or null. It stays valid as long as the current context.
 ///
 /// # Safety
 /// The part is one of `rel`, and stays open as long.
 pub(crate) unsafe fn part_dictionary(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     leaf: c_int,
 ) -> Result<*mut SiftDictEnc, SiftError> {
     // SAFETY: the caller upholds the same contract.
     unsafe {
-        let Some(stored) = guard(|| load_part_dict(rel, part, leaf))?.as_ref() else {
+        let Some(stored) = guard(|| load_part_dict(Some(rel), part, leaf))?.as_ref() else {
             return Ok(ptr::null_mut());
         };
         Ok(dict_enc(McxtRef::from_raw(ptr::null_mut()), &part_dict_strings(stored), &[])?)

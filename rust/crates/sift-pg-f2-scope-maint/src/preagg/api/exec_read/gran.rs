@@ -397,7 +397,7 @@ pub(crate) unsafe fn delta_elem_layout_exec(
     }
 }
 pub(crate) unsafe fn gran_open_and_subtract_exec(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     bpart: *const CPart,
     gd: *const CSiftGranuleDesc,
     g: u32,
@@ -420,12 +420,12 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
             eb.as_mut_ptr(),
         )
         .cast::<c_char>();
-        sift_part_read_granule_into(base_rel, bpart, g, want, gd, bytes);
+        sift_part_read_granule_into(base_rel.as_ptr(), bpart, g, want, gd, bytes);
         #[cfg(feature = "testing")]
         {
             sift_preagg_refresh_stats.base_granules_decoded += 1;
         }
-        let v = sift_granule_open_part(base_rel, bpart, bytes, gd_ref.data_len, gd);
+        let v = sift_granule_open_part(base_rel.as_ptr(), bpart, bytes, gd_ref.data_len, gd);
         let mut ok = true;
         for k in 0..(ncubes as usize) {
             if !ok {
@@ -454,8 +454,8 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
     att_bloom: u64,
     input_leaves: *const sift_abi::PgBitmapset,
     cd_digests: *mut CdDigest,
-    work_cx: *mut sift_abi::HostMemCtx,
-    gran_cx: *mut sift_abi::HostMemCtx,
+    work_cx: &sift_abi::HostMemCtx,
+    gran_cx: &sift_abi::HostMemCtx,
     corr: *mut CCorrRowBuf,
     fold_rows_out: &mut u64,
     scanned_bytes_out: &mut u64,
@@ -474,7 +474,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             local_dicts: ptr::null_mut(),
         };
         let phys_want = sift_preagg_physical_columns((&raw const pinput).cast(), want);
-        sift_corr_row_init(corr, base_ref.rel, work_cx);
+        sift_corr_row_init(corr, base_ref.rel, work_cx.as_ptr());
         (*corr).enabled = true;
         let (mut dvi, mut fold_rows, mut scanned) = (0usize, 0u64, 0u64);
         let ng = (*bpart).hdr().ngranules;
@@ -497,7 +497,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 continue;
             }
             cd_digests_s[g as usize] = cd_granule_digest_exec(gm, att_bloom, input_leaves, base_ref.store);
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.as_ptr());
             let rb = sift_rowbuf_new(layout);
             let gd = &opt_slice(dir, ng as usize)[g as usize];
             let bytes = host_alloc_bytes(gd.data_len.max(1) as usize, false).cast::<c_char>();
@@ -527,7 +527,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             }
             sift_corr_row_diff_after_fold(corr, snap, rb.cast(), part.part_gen, g, 0, dead.cast());
             drop(_mcxt);
-            MemoryContextReset(gran_cx);
+            MemoryContextReset(gran_cx.as_ptr());
             if (*corr).overflow {
                 return false;
             }

@@ -192,23 +192,20 @@ pub struct CFuseScope {
     pub pairs_off: usize,
     pub merge_active: bool,
     pub _pad2: [u8; 7],
-    pub merge_peak_bytes: u64,
+    pub merge_peak_bytes: core::sync::atomic::AtomicU64,
     pub merge_plan: SiftScopeParMergePlanC,
 }
 pub use sift_pg_f2_storage::host::{CF2ScopeFuse, CFuseBuilder, CFuseHdr};
-/// C ABI mirror of `FuseParSrcs` (56 bytes).
+/// The files of all participants of a fused build, opened to merge one scope.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFuseParSrcs {
-    pub files: *mut *mut sift_abi::HostBufFile,
     pub readers: *mut crate::f2::cube::spill::Spill,
     pub metas: *mut crate::f2::cube::abi::SiftScopeMetaC,
     pub src: *mut crate::f2::cube::abi::SiftScopeMergeSrcC,
-    pub reader_open: *mut bool,
     pub meta_open: *mut bool,
     pub nsrc: i32,
-    pub owns_files: bool,
-    pub _pad: [u8; 3],
+    pub _pad: i32,
 }
 /// C ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
 pub use crate::shared::CBuildSharedCodecs;
@@ -232,7 +229,6 @@ const _: () = {
     assert!(offset_of!(CScopeBuildSpec, output) == 2520);
     assert!(offset_of!(CScopeBuildSpec, absorbed) == 2648);
     assert!(offset_of!(CScopeBuildSpec, source) == 2688);
-    assert!(size_of::<CScopeInput>() == 4056);
     assert!(size_of::<CScopeDimPlan>() == 32);
     assert!(size_of::<CHandoffLen>() == 24);
     assert!(size_of::<CMemTracker>() == 112);
@@ -242,7 +238,6 @@ const _: () = {
     assert!(size_of::<CFuseHdr>() == 104);
     assert!(size_of::<CFuseBuilder>() == 19968);
     assert!(size_of::<CF2ScopeFuse>() == 280);
-    assert!(size_of::<CFuseParSrcs>() == 56);
     assert!(size_of::<CBuildSharedCodecs>() == 13616);
 };
 

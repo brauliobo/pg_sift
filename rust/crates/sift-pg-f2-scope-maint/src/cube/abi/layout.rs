@@ -209,13 +209,11 @@ const _: () = {
     assert!(size_of::<SiftPairCkptV2HdrC>() == 48);
     assert!(size_of::<SiftPairBlockV2C>() == 24);
     assert!(size_of::<SiftPairRunC>() == 24);
-    assert!(size_of::<SiftPairIterC>() == 24);
     assert!(size_of::<SiftPck2StageC>() == 3104);
     assert!(offset_of!(SiftPck2StageC, run_off) == 2048);
     assert!(offset_of!(SiftPck2StageC, nmembers) == 3076);
     assert!(offset_of!(SiftPck2StageC, keys) == 3080);
     assert!(size_of::<EmPartFileC>() == 48);
-    assert!(size_of::<EmFrameInC>() == 24);
     assert!(size_of::<SiftEntityMonthAccC>() == 14904);
     assert!(offset_of!(SiftEntityMonthAccC, has_cut) == 80);
     assert!(offset_of!(SiftEntityMonthAccC, bin_cut) == 88);

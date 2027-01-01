@@ -1,14 +1,10 @@
-use crate::c::{
-    sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_buffile_write,
-};
 use crate::f2::cube::abi::{
-    EM_HLL_M, EM_MAX_RUNS, EM_PARTS_MAX, EmFrameInC, EmKeyC, EmLeafC, EmSlotHdrC, EmSpillRunC, PG_MAX_ALLOC_SIZE,
+    EM_HLL_M, EM_MAX_RUNS, EM_PARTS_MAX, EmKeyC, EmLeafC, EmSlotHdrC, EmSpillRunC, PG_MAX_ALLOC_SIZE,
     SIFT_EM_DM_WIDE_LEN, SIFT_MEAS_ASIDE, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SLA_BINS, SIFT_SLA_FLOAT,
     SIFT_SLA_SKIP, SiftEmDayMasksC, SiftEntityMonthAccC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGranCubeC,
-    SiftScopeGranHeadC, SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC, close_temp_file,
-    sift_f2a_em_budget_limit, sift_f2a_em_close_parts, sift_f2a_em_gate, sift_f2a_em_spill_debug_log,
-    sift_f2a_em_test_note_slot_cache_hit, sift_f2a_em_test_note_sparse_drop, sift_f2a_phase_visit_em,
-    sift_f2a_temp_file_limit,
+    SiftScopeGranHeadC, SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
+    sift_f2a_em_budget_limit, sift_f2a_em_close_parts, sift_f2a_em_gate, sift_f2a_em_test_note_slot_cache_hit,
+    sift_f2a_em_test_note_sparse_drop, sift_f2a_phase_visit_em, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_scube_view, sift_scube_free,
@@ -30,14 +26,14 @@ use crate::f2::cube::ent_month_read::EmOut;
 use crate::f2::cube::extrema::{
     ext_add_one2_raw, ext_merge2_raw, f8_add_kept, mm_any, mm_set, mm_test, shape_bin_add, time_merge,
 };
-use crate::f2::cube::wire::{WireCurC, put_var, wire_unzig, wire_zig};
-use crate::f2::cube::{palloc_huge, palloc_in, pfree, repalloc_huge, repalloc_or_alloc};
+use crate::f2::cube::wire::{WireCursor, put_var, wire_unzig, wire_zig};
+use crate::f2::cube::{palloc_huge, palloc_in, pfree, repalloc_huge};
 use core::cmp::Ordering;
 use core::ffi::c_char;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
-use sift_abi::{HostBufFile, HostMemCtx, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod finish;
 pub(crate) mod run_writer;
@@ -45,7 +41,7 @@ pub(crate) mod spill;
 pub(crate) use finish::{sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule};
 pub(crate) use run_writer::{
     sift_em_drop, sift_em_set_part, sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin, sift_rs_f2a_em_flush_frame,
-    sift_rs_f2a_em_frame_next, sift_rs_f2a_em_rehash,
+    sift_rs_f2a_em_rehash,
 };
 use sift_abi::pg::BLCKSZ;
 pub use spill::sift_rs_f2a_em_spill;
@@ -55,13 +51,7 @@ use crate::f2::consts::EM_CHECK_STRIDE;
 const EM_FAN_IN: usize = 32;
 use crate::f2::consts::EM_PART_MEM;
 use crate::f2::cube::common::SIFT_ENT_MONTH_MIN_ROWS;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct EmFrameHdr {
-    raw_len: u32,
-    comp_len: u32,
-}
+use sift_abi::format::SIFT_CC_ALG_ZSTD;
 #[inline]
 fn mm_clear(m: &mut crate::f2::cube::abi::SiftMeasMaskC, bit: u32) {
     m.w[(bit / 64) as usize] &= !(1u64 << (bit % 64));
@@ -169,7 +159,7 @@ fn em_release_dims(a: &mut SiftEntityMonthAccC, free_arr: bool) {
     if !a.slot_dims.is_null() {
         let total = (a.n as usize) * (a.ndim_all as usize);
         for i in 0..total {
-            unsafe { sift_sdim_release(a.slot_dims.add(i)) };
+            unsafe { sift_sdim_release(&mut *a.slot_dims.add(i)) };
         }
     }
     a.dim_bytes = 0;
@@ -245,14 +235,16 @@ unsafe fn em_slot_to_cube(
         }
         if !a.slot_dims.is_null() {
             let sd = em_slot_dims(a, slot_dim_slot(h));
-            let sd_slice = sift_pg_base::guard::opt_slice_mut(sd, a.ndim_all as usize);
-            for dim in sd_slice.iter_mut() {
+            let source = sift_pg_base::guard::opt_slice(sd, a.ndim_all as usize);
+            let dest =
+                dr.dim[..usize::from(a.shape.ndims)].iter_mut().chain(&mut dr.rollup[..usize::from(a.shape.nrollups)]);
+            for (view, dim) in dest.zip(source) {
                 sift_sdim_sort(&a.shape, dim);
+                view.ngroups = dim.ngroups;
+                view.nk = dim.nk;
+                view.overflow = dim.overflow;
+                view.groups = dim.groups;
             }
-            let ndims = usize::from(a.shape.ndims);
-            let nrollups = usize::from(a.shape.nrollups);
-            dr_view.dims_mut().copy_from_slice(&sd_slice[..ndims]);
-            dr_view.rollups_mut().copy_from_slice(&sd_slice[ndims..ndims + nrollups]);
         }
         Ok(())
     }

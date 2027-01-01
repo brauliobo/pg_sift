@@ -4,7 +4,7 @@ use crate::f2::cube::abi::{
     KeyAccC, NodeRecC, SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_IMPURE, SiftScopeL1NodeC,
     SiftScopeMonthTableC, SiftScopeShapeC, sift_f2a_bld_mem_used, sift_f2a_l1_encode_full_ex,
     sift_f2a_mcxt_mem_allocated, sift_f2a_sbld_append_node, sift_f2a_sbld_bump_l1_flushes, sift_f2a_sbld_ensure_excl,
-    sift_f2a_sbld_l1_info, sift_f2a_sbld_l1_materialize, sift_f2a_scpool_len,
+    sift_f2a_sbld_l1_materialize,
 };
 use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::cube::{
@@ -20,7 +20,7 @@ use crate::f2::cube::pfree;
 use core::ptr;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::PgBytes;
-use sift_pg_base::zero::FromZeros;
+
 const SIFT_EXT_TOP2_KEY_ROWS: u64 = 4096;
 #[inline]
 const fn ext_top2_key_min(row_count: u64) -> u32 {
@@ -57,25 +57,17 @@ struct SbldL1Info {
     acc_limit: usize,
     l1pool: *mut crate::cube::abi::SiftScopePoolC,
 }
-sift_pg_base::from_zeros!(SbldL1Info);
-unsafe fn sbld_l1_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
-    unsafe {
-        let mut info: SbldL1Info = FromZeros::new_zeroed();
-        info.time_leaf = -1;
-        let SbldL1Info { shape, time_leaf, l1_meas_only, l1_full_shape, no_opt_streams, acc_cx, acc_limit, l1pool } =
-            &mut info;
-        sift_f2a_sbld_l1_info(
-            b,
-            shape,
-            &mut *time_leaf,
-            &mut *l1_meas_only,
-            &mut *l1_full_shape,
-            &mut *no_opt_streams,
-            &mut *acc_cx,
-            &mut *acc_limit,
-            &mut *l1pool,
-        );
-        info
+
+fn sbld_l1_info(b: &mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
+    SbldL1Info {
+        shape: b.spec.shape,
+        time_leaf: b.spec.time_leaf,
+        l1_meas_only: (b.spec.flags & crate::cube::abi::SIFT_SMETA_L1_MEAS_ONLY) != 0 && !b.spec.l1_full_shape,
+        l1_full_shape: b.spec.l1_full_shape,
+        no_opt_streams: b.spec.no_opt_streams,
+        acc_cx: b.acc_cx,
+        acc_limit: b.acc_limit,
+        l1pool: &raw mut b.l1pool,
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_sbld_encode_l1_node<'a>(
@@ -84,7 +76,7 @@ pub(crate) unsafe fn sift_rs_f2a_sbld_encode_l1_node<'a>(
     n: *mut NodeRecC,
 ) -> Result<PgBytes<'a>, sift_host::SiftError> {
     unsafe {
-        let SbldL1Info { shape, time_leaf, l1_meas_only, l1_full_shape, no_opt_streams, .. } = sbld_l1_info(b);
+        let SbldL1Info { shape, time_leaf, l1_meas_only, l1_full_shape, no_opt_streams, .. } = sbld_l1_info(&mut *b);
         let l1_shape = if l1_meas_only { meas_only_shape(shape) } else { shape };
         let roll_day_to_month =
             time_leaf >= 0 && (l1_meas_only || (shape.ndims == 0 && shape.nrollups == 0 && shape.ndsets == 0));
@@ -208,7 +200,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let SbldL1Info { shape, l1_meas_only, .. } = sbld_l1_info(b);
+        let SbldL1Info { shape, l1_meas_only, .. } = sbld_l1_info(&mut *b);
         let kr = &mut *k;
         let excl = !kr.l1_excl.is_null() && { (&*kr.l1_excl).all.row_count > 0 };
         if excl {
@@ -246,7 +238,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
         if kr.nrefs == 0 {
             return Ok(());
         }
-        let SbldL1Info { shape, l1_meas_only, acc_cx, acc_limit, l1pool, .. } = sbld_l1_info(b);
+        let SbldL1Info { shape, l1_meas_only, acc_cx, acc_limit, l1pool, .. } = sbld_l1_info(&mut *b);
         let l1_shape = if l1_meas_only { meas_only_shape(shape) } else { shape };
         let mut n = NodeRecC {
             d: SiftScopeL1NodeC::default(),
@@ -262,9 +254,9 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
         let blk = sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n)?;
         sift_rs_f2a_sbld_fold_l1_to_l2(b, k)?;
         step_note(b, bld_view(&mut *b).write_max, from);
-        let allocd = sift_f2a_mcxt_mem_allocated(acc_cx, true);
+        let allocd = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(acc_cx), true);
         open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2)?;
-        n.block_off = sift_f2a_scpool_len(l1pool);
+        n.block_off = (*l1pool).len;
         (*l1pool).append(blk.as_slice())?;
         drop(blk);
         sift_f2a_sbld_append_node(&mut *b, &n)

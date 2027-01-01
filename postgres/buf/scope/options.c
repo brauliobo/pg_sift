@@ -391,8 +391,6 @@ PG_READ(uint64 sift_f2s_pg_w6b_log_refresh_fallback(void *p0, void *p1),
 		ereport(LOG, (errmsg("sift: %s: scope incremental refresh fallback rebuild (reason=%s)",
 							 RelationGetRelationName((Relation) p0), p1 != NULL ? (const char *) p1 : "unknown")));
 		return 0;)
-PG_READ(uint64 sift_f2s_pg_memory_context_get_parent(void *p0, void **out_p0), *out_p0 = p0;
-		return (uint64) (uintptr_t) ((*out_p0) = (void *) MemoryContextGetParent((MemoryContext) (*out_p0)));)
 PG_READ(void sift_f2s_pg_unregister_snapshot_from_owner(void *p0, void *p1), UnregisterSnapshotFromOwner((Snapshot) p0, (ResourceOwner) p1);)
 PG_READ(uint64 sift_f2s_pg_mem_used_w5a_batch_room(SiftMemTracker *mem, uint64 room),
 		const Size held = mem != NULL ? sift_mem_used(mem) : 0;
@@ -538,8 +536,6 @@ PG_READ(uint64 sift_f2s_pg_f2_l0_bounds_wanted(void *p0, void *p1, void *p2),
 												 sift_f2_spec_key_sig(&((const SiftF2Store *) p0)->spec));)
 PG_READ(uint64 sift_f2s_pg_scope_reconcile_should_rebuild(void *p0), return (uint64) sift_scope_reconcile_should_rebuild((const SiftScopeReconcileCost *) p0);)
 PG_READ(uint64 sift_f2s_pg_tail_blocks_from(void *p0, uint64 u1, uint64 u2), return sift_tail_blocks_from((const SiftExtent *) p0, (uint32) u1, (BlockNumber) u2);)
-PG_READ(void sift_f2s_pg_buffile_close_unwind(void *p0, uint64 u1), u1 != 0 ? sift_buffile_close_unwind((BufFile *volatile *) p0) : sift_buffile_close((BufFile *volatile *) p0);)
-PG_READ(void sift_f2s_pg_buf_file_delete_file_set(void *p0, void *p1), BufFileDeleteFileSet((FileSet *) p0, (const char *) p1, true);)
 PG_READ(void sift_f2s_pg_file_close(int64 i0), FileClose((File) i0);)
 PG_READ(void sift_f2s_pg_f2_spans_release(void *p0), sift_f2_spans_release((SiftF2Spans *) p0);)
 PG_READ(void sift_f2s_pg_fsm_note_orphans(void *p0), sift_fsm_note_orphans(&((Relation) p0)->rd_locator);)

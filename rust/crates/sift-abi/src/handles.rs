@@ -314,7 +314,6 @@ opaque_handle!(
     SiftOrdMerge,
     SiftOwnerSql,
     SiftPageEdit,
-    SiftPairIter,
     SiftPar,
     SiftParBarrier,
     SiftParCoord,

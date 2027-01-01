@@ -61,8 +61,8 @@ pub(crate) unsafe fn derived_report_telemetry(
     unsafe { sift_progress_build_refresh(&raw const telemetry) };
 }
 pub(crate) unsafe fn derived_parallel_refresh(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const u8,
     previous: &SiftDerivedLedger,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
@@ -77,7 +77,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
     defer_reasons: &mut u16,
 ) -> bool {
     unsafe {
-        let ops = sift_derived_ops(index);
+        let ops = sift_derived_ops(Some(index));
         let is_preagg = sift_host_derived_ops_kind(ops) == SIFT_AM_PREAGG;
         let preagg = if is_preagg { spec.as_ref() } else { None };
         let has_lookup = preagg.is_some_and(|spec| !spec.lookup.decl.is_null());
@@ -133,7 +133,9 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     0
                 };
                 let part_gen = pp.source.part.part_gen;
-                if crate::pg_result_val(base_rel.cast(), || derived_part_needs_repack(previous, part_gen)) {
+                if crate::pg_result_val(base_rel.cast::<sift_abi::HostRel>().as_ref(), || {
+                    derived_part_needs_repack(previous, part_gen)
+                }) {
                     if start_gran > 0 {
                         ok = false;
                     } else {
@@ -143,7 +145,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                         state.add(i as usize).write(PartDisp::Lineage);
                     }
                 } else {
-                    let split_ok = crate::pg_result_val(base_rel.cast(), || {
+                    let split_ok = crate::pg_result_val(base_rel.cast::<sift_abi::HostRel>().as_ref(), || {
                         split.split_part(&*base_rel.cast(), previous, part, att_bloom, start_gran)
                     });
                     if !split_ok {
@@ -160,7 +162,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 ok = false;
             }
         }
-        let env = BuildEnv { heap, index, base: base.cast(), spec, build: build.cast() };
+        let env = BuildEnv { heap: heap.as_ptr(), index: index.as_ptr(), base: base.cast(), spec, build: build.cast() };
         let mut ran = false;
         let ndirty = split.dirty().len() as c_int;
         if ok && scan.splits_ranges(ndirty, dplan.totals.candidate_granules) {
@@ -227,7 +229,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     }
                     disp => disp,
                 };
-                let old = crate::pg_result_val(index, || match sources.previous {
+                let old = crate::pg_result_val(Some(index), || match sources.previous {
                     Some(previous) if pp.has_old && matches!(disp, PartDisp::UnsettledCarry | PartDisp::Lineage) => {
                         Ok(previous.find(src_gen)?.map(|(_, record)| record))
                     }
@@ -235,7 +237,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 });
                 let old = old.as_ref();
                 if disp != PartDisp::Lineage {
-                    crate::pg_result(index, || sources.carry(disp, source, old, None, &mut *build));
+                    crate::pg_result(index.as_ptr(), || sources.carry(disp, source, old, None, &mut *build));
                     continue;
                 }
                 (*build).global_member_invalidated |= is_global_member(old);
@@ -252,7 +254,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     build.cast(),
                 );
                 (*build).plan_dirty = CountedArray::default();
-                let end = crate::pg_result_val(index, || sources.finish(source, old, start, merged, &mut *build));
+                let end = crate::pg_result_val(Some(index), || sources.finish(source, old, start, merged, &mut *build));
                 lineage_cursor = end.cursor;
                 lineage_yielded = end.yielded;
                 lineage_more |= end.more;
@@ -261,7 +263,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 }
             }
             for record in split.carried() {
-                crate::pg_result(index, || (*build).append(record, true));
+                crate::pg_result(index.as_ptr(), || (*build).append(record, true));
                 (*build).reused_batches += 1;
                 (*build).count_carried_rows(record.part.nrows);
                 #[cfg(feature = "testing")]

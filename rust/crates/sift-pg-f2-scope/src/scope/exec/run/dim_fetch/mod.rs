@@ -666,7 +666,7 @@ pub(crate) unsafe fn read_cube(
         if open_ended && sc.changed().is_empty() {
             let own = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
             let root = root.unwrap_or(&own);
-            months = Some(crate::scope::exec::run::pg::scope_months_live_vec(sc.meta(), root, sc.entity().as_ref())?);
+            months = Some(crate::scope::exec::run::pg::scope_months_live_vec(sc.meta(), root, sc.entity())?);
         } else if open_ended {
             let all = whole(&CSiftScopeQueryNeeds {
                 month: SIFT_SCOPE_NO_MONTH,

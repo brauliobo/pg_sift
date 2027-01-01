@@ -2,38 +2,11 @@ use crate::c::sift_host_alloc;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_cube::SIFT_SCOPE_MEAS_CAP;
 pub use sift_f2_cube::router::SiftScopeRoutePart;
 use sift_f2_cube::router::{
     intersect_pass, router_filter_spans, router_part_granules, router_part_ngranules, router_sparse,
     router_wants_granule, router_wants_part, wanted_named_parts,
 };
-use sift_f2_scope_store::chunk_planes::{ScopePlaneSpan as RsPlaneSpan, spans_valid};
-
-/// C-ABI mirror of `ScopePlaneSpan` in `src/col/skip/skip.h` (12 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ScopePlaneSpan {
-    pub off: u32,
-    pub nrec: u32,
-    pub width: u32,
-}
-const _: () = assert!(core::mem::size_of::<ScopePlaneSpan>() == 12);
-
-pub unsafe fn sift_scope_spans_valid(spans: *const ScopePlaneSpan, nspans: u32, rawlen: u64) -> bool {
-    let n = nspans as usize;
-    if n == 0 {
-        return true;
-    }
-    if spans.is_null() {
-        return false;
-    }
-    let c_spans = unsafe { sift_pg_base::guard::opt_slice(spans, n) };
-    let r_spans: Vec<RsPlaneSpan> =
-        c_spans.iter().map(|s| RsPlaneSpan { off: s.off, nrec: s.nrec, width: s.width }).collect();
-    let _ = SIFT_SCOPE_MEAS_CAP;
-    spans_valid(&r_spans, rawlen)
-}
 
 /// C-ABI mirror of `SiftScopeReadMask` in `src/col/f2/del/pend.h` (24 bytes).
 #[repr(C)]

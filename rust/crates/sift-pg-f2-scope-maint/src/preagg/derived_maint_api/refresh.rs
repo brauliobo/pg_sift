@@ -83,8 +83,8 @@ use sift_pg_core::sys::runtime::spool::RecordSpool;
 use sift_pg_f2_storage::host::SiftDerivedOutput;
 
 pub(super) unsafe fn build_parts_cb<'a>(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const c_void,
     previous: Option<&'a SiftDerivedLedger>,
     plan: *const sift_pg_sys::pg::Plan,
@@ -95,7 +95,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
 ) -> c_int {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_BUILD_PARTS);
     unsafe {
-        let ops = sift_derived_ops(index);
+        let ops = sift_derived_ops(Some(index));
         let spec = sift_host_derived_ops_prepare(ops, heap, index, base.cast());
         if spec.is_null() {
             (*build).ledger.header.derived_state = SIFT_DERIVED_DETACHED;
@@ -130,8 +130,8 @@ pub(super) unsafe fn build_parts_cb<'a>(
         let mut cursor = previous.map_or_else(SiftDerivedResumeCursor::default, |p| p.resume);
         let kind = sift_host_derived_ops_kind(ops);
         let inputs = DerivedPlanInputs {
-            heap,
-            index: &*index,
+            heap: heap.as_ptr(),
+            index: &*index.as_ptr(),
             base: &*base.cast(),
             ops,
             spec: if kind == SIFT_AM_PREAGG { spec.as_ref() } else { None },
@@ -141,7 +141,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
             verdict: previous.map_or(ptr::null_mut(), |ledger| ledger.verdict),
         };
         let purpose = Purpose::Refresh { cursor, scan_cap: if info.is_null() { cap } else { 0 } };
-        let dplan = crate::pg_result_val(index, || DirtyPlan::from_sorted(inputs, sorted.cast(), purpose));
+        let dplan = crate::pg_result_val(Some(index), || DirtyPlan::from_sorted(inputs, sorted.cast(), purpose));
         let n = dplan.parts.len() as c_int;
         cursor = dplan.cursor;
         build_ref.trigger = refresh_trigger(build_ref.trigger, dplan.totals.rebuild_reasons);
@@ -181,7 +181,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
                 && dplan.totals.rebuild_reasons == SIFT_DREBUILD_LINEAGE
                 && n == previous.n)
         {
-            sift_fsm_reclaim_maintenance(&*index);
+            sift_fsm_reclaim_maintenance(&*index.as_ptr());
         }
         let mut next_cursor = SiftDerivedResumeCursor::default();
         let mut pos = 0;
@@ -190,7 +190,8 @@ pub(super) unsafe fn build_parts_cb<'a>(
             if info.is_null() {
                 sift_maint_stage(phase, 0, n as u64);
             }
-            let env = BuildEnv { heap, index, base: base.cast(), spec, build: build.cast() };
+            let env =
+                BuildEnv { heap: heap.as_ptr(), index: index.as_ptr(), base: base.cast(), spec, build: build.cast() };
             sift_derived_parallel_build(env, info.cast(), opt_slice(parts, parallel_n as usize))
         } {
             step.stop_for_waiter(sift_maint_step_lock_waiter());
@@ -240,7 +241,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
             if info.is_null() && dplan.totals.dirty_parts > 0 {
                 sift_maint_stage(phase, 0, dplan.totals.dirty_parts);
             }
-            let records = crate::pg_result_val(index, || RecordSpool::begin((build_ref.budget / 8) as usize));
+            let records = crate::pg_result_val(Some(index), || RecordSpool::begin((build_ref.budget / 8) as usize));
             build_ref.ledger.output = SiftDerivedOutput { records: Some(records), open: true, ..Default::default() };
             build_ref.checked_missing_prev = true;
             build_ref.settled =
@@ -257,7 +258,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
             for pp in dplan.parts.iter() {
                 let s = &pp.source;
                 let build_ref = &mut *build;
-                let old = crate::pg_result_val(index, || match sources.previous {
+                let old = crate::pg_result_val(Some(index), || match sources.previous {
                     Some(previous) => {
                         let missing = &mut build_ref.has_missing_prev;
                         source_record(previous, s.part.part_gen, &mut pos, &mut last_prev_gen, missing)
@@ -278,7 +279,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
                 }
                 let disp = step.place(pp.flags(), || (*build).budget_hit());
                 if !matches!(disp, PartDisp::Lineage | PartDisp::Rebuild) {
-                    crate::pg_result(index, || sources.carry(disp, s, old, Some(&mut pos), &mut *build));
+                    crate::pg_result(index.as_ptr(), || sources.carry(disp, s, old, Some(&mut pos), &mut *build));
                 } else {
                     (*build).global_member_invalidated |= is_global_member(old);
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
@@ -287,7 +288,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
                         && cursor.granule > 0
                         && by_granule
                         && old.is_some()
-                        && let Some(stale) = crate::pg_result_val(index, || {
+                        && let Some(stale) = crate::pg_result_val(Some(index), || {
                             sources.carry_prefix(index, ops, s, cursor.granule, &mut *build)
                         })
                     {
@@ -318,7 +319,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
                         break;
                     }
                     let whole = !(*build).yielded && !prefix_stale;
-                    let end = crate::pg_result_val(index, || sources.finish(s, old, start, merged, &mut *build));
+                    let end = crate::pg_result_val(Some(index), || sources.finish(s, old, start, merged, &mut *build));
                     next_cursor = end.cursor;
                     step.built(end.yielded, end.more || prefix_stale);
                     if whole {
@@ -342,7 +343,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
                     step.leave_part(enough, || sift_maint_step_cap_yield());
                 }
                 if !info.is_null() {
-                    sift_host_derived_progress_part_done(index, s.part.nrows);
+                    sift_host_derived_progress_part_done(index.as_ptr(), s.part.nrows);
                 }
             }
             MemoryContextDelete(part_cx.cast());
@@ -381,9 +382,9 @@ pub(super) unsafe fn build_parts_cb<'a>(
         if info.is_null() {
             sift_maint_set_phase(SIFT_PHASE_FINISH);
         }
-        sift_host_derived_progress_phase_finish(index.cast(), info.cast());
+        sift_host_derived_progress_phase_finish(index.as_ptr().cast(), info.cast());
         if let Some(previous) = previous.filter(|_| (*build).checked_missing_prev) {
-            crate::pg_result(index, || (*build).note_missing_sources(previous, pos, last_prev_gen));
+            crate::pg_result(index.as_ptr(), || (*build).note_missing_sources(previous, pos, last_prev_gen));
         }
         (*build).partial_step = step.run.more;
         if sift_f2_derived::orchestrate::should_run_ops_finish(
@@ -416,8 +417,8 @@ pub(super) unsafe fn build_parts_cb<'a>(
     }
 }
 pub(super) unsafe fn checked_epochs_cb(
-    index: *mut sift_abi::HostRel,
-    base_rel: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
+    base_rel: &sift_abi::HostRel,
     ops: &crate::preagg::api::abi::CDerivedOps,
     plan: *const sift_pg_sys::pg::Plan,
     previous: &SiftDerivedLedger,
@@ -433,15 +434,15 @@ pub(super) unsafe fn checked_epochs_cb(
         if cd.ncd > 0 {
             return false;
         }
-        sift_host_derived_capture_epochs_pg(base_rel, plan.cast(), check);
+        sift_host_derived_capture_epochs_pg(base_rel.as_ptr(), plan.cast(), check);
         if ledger_facts(previous).epochs_at(check.validated.version) {
             return true;
         }
-        derived_epochs_current(index, previous, check)
+        derived_epochs_current(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), previous, check)
     }
 }
 pub(super) unsafe fn unchanged_sources_cb(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     ops: &crate::preagg::api::abi::CDerivedOps,
     plan: *const sift_pg_sys::pg::Plan,
     previous: &SiftDerivedLedger,
@@ -452,7 +453,7 @@ pub(super) unsafe fn unchanged_sources_cb(
         if !ledger_facts(previous).can_skip_unchanged()
             || previous.epochs.is_empty()
             || fresh.epochs.is_empty()
-            || !derived_epochs_sufficient(index, ops, ptr::null(), previous)
+            || !derived_epochs_sufficient(Some(index), ops, ptr::null(), previous)
         {
             return CountedArray::default();
         }
@@ -474,8 +475,8 @@ pub(super) unsafe fn unchanged_sources_cb(
     }
 }
 pub(super) unsafe fn l1_parts_current_cb(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const c_void,
     ops: &crate::preagg::api::abi::CDerivedOps,
     ledger: &SiftDerivedLedger,
@@ -487,7 +488,7 @@ pub(super) unsafe fn l1_parts_current_cb(
         if ledger.header.derived_state != SIFT_DERIVED_READY {
             return false;
         }
-        let prev_gens = crate::pg_result_val(index, || ledger.source_count());
+        let prev_gens = crate::pg_result_val(Some(index), || ledger.source_count());
         sift_host_derived_l1_parts_current_pg(
             heap,
             index,

@@ -2,13 +2,12 @@ use super::host_palloc;
 use super::impact_members::CScopeKeyRangeChunk;
 use super::state::{CSiftScopePartMapEntry, alloc_copy_host};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange};
+use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
 use sift_f2_scope_store::ctree_flip_exec::{
-    CtreeChunkWire, CtreeHdrWire, KEY_RANGE_CHUNK_BYTES, PLANE_SPAN_BYTES, PackedRangeWire,
-    fast_flip_build_rewrite_prefix, fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span, handoff_gen_stays,
-    mpost_extract_v3_partmap, parse_ctree_directory, validate_ctree_hdr_prefix,
+    KEY_RANGE_CHUNK_BYTES, PLANE_SPAN_BYTES, fast_flip_build_rewrite_prefix, fast_flip_inplace_span, handoff_gen_stays,
+    mpost_extract_v3_partmap, parse_ctree_directory,
 };
 /// Exact C ABI mirror of `F2bFlipSpan` (24 bytes) in `f2b_pg_hooks12_ext.c`.
 #[derive(Copy, Clone, Debug, Default)]
@@ -18,141 +17,63 @@ pub struct CF2bFlipSpan {
     pub src: u64,
     pub len: u64,
 }
-fn to_hdr_wire(h: &CScopeChunkTreeHdr) -> CtreeHdrWire {
-    CtreeHdrWire {
-        magic: h.magic,
-        version: h.version,
-        nchunks: h.nchunks,
-        hot_hdr_off: h.hot_hdr_off,
-        hot_hdr_len: h.hot_hdr_len,
-        hot_hdr_raw_len: h.hot_hdr_raw_len,
-        hot_hdr_crc: h.hot_hdr_crc,
-        cold_stream_off: h.cold_stream_off,
-        raw_total_len: h.raw_total_len,
-        chunks_off: h.chunks_off,
-        reserved: h.reserved,
-    }
-}
-fn to_chunk_wire(c: &CScopeKeyRangeChunk) -> CtreeChunkWire {
-    CtreeChunkWire {
-        key_lo: c.key_lo,
-        key_hi: c.key_hi,
-        hot_off: c.hot_off,
-        cold_off: c.cold_off,
-        key_first: c.key_first,
-        key_count: c.key_count,
-        l1_first: c.l1_first,
-        l1_count: c.l1_count,
-        l0_first: c.l0_first,
-        l0_count: c.l0_count,
-        hot_len: c.hot_len,
-        hot_raw_len: c.hot_raw_len,
-        hot_crc: c.hot_crc,
-        cold_len: c.cold_len,
-        cold_raw_len: c.cold_raw_len,
-        cold_crc: c.cold_crc,
-    }
-}
-fn to_pr_wire(p: &CScopePackedRange) -> PackedRangeWire {
-    PackedRangeWire { raw_off: p.raw_off, raw_len: p.raw_len, blob_off: p.blob_off, blob_len: p.blob_len }
-}
-fn from_pr_wire(p: PackedRangeWire) -> CScopePackedRange {
-    CScopePackedRange { raw_off: p.raw_off, raw_len: p.raw_len, blob_off: p.blob_off, blob_len: p.blob_len }
-}
-pub(crate) fn sift_rs_f2b_ctree_validate_hdr(
-    first: &[u8],
-    packed_len: u64,
-    has_cow: bool,
-    nextents: u32,
-    hdr_out: &mut CScopeChunkTreeHdr,
-    nspans_out: &mut u32,
-) -> bool {
-    let raw = first;
-    let Some((h, nspans)) = validate_ctree_hdr_prefix(raw, packed_len, has_cow, nextents) else {
-        return false;
-    };
-    *hdr_out = CScopeChunkTreeHdr {
-        magic: h.magic,
-        version: h.version,
-        nchunks: h.nchunks,
-        hot_hdr_off: h.hot_hdr_off,
-        hot_hdr_len: h.hot_hdr_len,
-        hot_hdr_raw_len: h.hot_hdr_raw_len,
-        hot_hdr_crc: h.hot_hdr_crc,
-        cold_stream_off: h.cold_stream_off,
-        raw_total_len: h.raw_total_len,
-        chunks_off: h.chunks_off,
-        reserved: h.reserved,
-    };
-    *nspans_out = nspans;
-    true
-}
-pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
-    r: *mut CScopeChunkReader,
-    hbuf: *const u8,
+pub(crate) unsafe fn populate_reader(
+    reader: &mut CScopeChunkReader,
+    buf: &[u8],
     nspans: u32,
     packed_len: u64,
     has_cow: bool,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let _f = || {
-            let reader = &mut *r;
-            let hdr_wire = to_hdr_wire(&reader.hdr);
-            let buf = opt_slice(hbuf, reader.hdr.hot_hdr_off as usize);
-            let Some(meta) = parse_ctree_directory(buf, &hdr_wire, packed_len, has_cow) else {
-                *ok_out = false;
-                return Ok(());
-            };
-            let nc = usize::from(reader.hdr.nchunks);
-            let chunks_ptr = host_palloc(nc * size_of::<CScopeKeyRangeChunk>(), false)?.cast::<CScopeKeyRangeChunk>();
-            reader.rawlen = reader.hdr.raw_total_len;
-            reader.nspans = nspans;
-            if nspans > 0 {
-                sift_pg_base::guard::copy_opt(
-                    hbuf.add(size_of::<CScopeChunkTreeHdr>()),
-                    reader.spans.as_mut_ptr().cast::<u8>(),
-                    (nspans as usize) * PLANE_SPAN_BYTES,
-                );
-            }
-            sift_pg_base::guard::copy_opt(
-                hbuf.add(reader.hdr.chunks_off as usize),
-                chunks_ptr.cast::<u8>(),
-                nc * KEY_RANGE_CHUNK_BYTES,
-            );
-            reader.chunks = chunks_ptr;
-            reader.cold_end = meta.cold_end;
-            reader.hot_hdr_start = meta.hot_hdr_start;
-            reader.route_start = meta.route_start;
-            reader.tail_start = meta.tail_start;
-            reader.em_start = meta.em_start;
-            reader.em_off = meta.em_off;
-            reader.em_len = meta.em_len;
-            reader.dict_start = meta.dict_start;
-            reader.dict_off = meta.dict_off;
-            reader.dict_len = meta.dict_len;
-            reader.monthmap = from_pr_wire(meta.monthmap);
-            reader.dset_stream = from_pr_wire(meta.dset_stream);
-            reader.lazy_groups = from_pr_wire(meta.lazy_groups);
-            reader.opt_dir = from_pr_wire(meta.opt_dir);
-            reader.hot_start = alloc_copy_host(&meta.hot_start)?;
-            reader.cold_start = alloc_copy_host(&meta.cold_start)?;
-            reader.nkey_chunks = meta.key_chunks.len() as u16;
-            reader.key_chunks = if meta.key_chunks.is_empty() {
-                host_palloc(nc.max(1) * size_of::<u16>(), true)?.cast()
-            } else {
-                alloc_copy_host(&meta.key_chunks)?
-            };
-            reader.key_chunk_max_hi = if meta.key_chunk_max_hi.is_empty() {
-                host_palloc(nc.max(1) * size_of::<i64>(), true)?.cast()
-            } else {
-                alloc_copy_host(&meta.key_chunk_max_hi)?
-            };
-            *ok_out = true;
-            Ok(())
+) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        let Some(meta) = parse_ctree_directory(buf, &reader.hdr, packed_len, has_cow) else {
+            return Ok(false);
         };
-        crate::guard::run_ffi(err, _f)
-    })
+        let nc = usize::from(reader.hdr.nchunks);
+        let chunks_ptr = host_palloc(nc * size_of::<CScopeKeyRangeChunk>(), false)?.cast::<CScopeKeyRangeChunk>();
+        reader.rawlen = reader.hdr.raw_total_len;
+        reader.nspans = nspans;
+        if nspans > 0 {
+            sift_pg_base::guard::copy_opt(
+                buf.as_ptr().add(size_of::<CScopeChunkTreeHdr>()),
+                reader.spans.as_mut_ptr().cast::<u8>(),
+                (nspans as usize) * PLANE_SPAN_BYTES,
+            );
+        }
+        sift_pg_base::guard::copy_opt(
+            buf.as_ptr().add(reader.hdr.chunks_off as usize),
+            chunks_ptr.cast::<u8>(),
+            nc * KEY_RANGE_CHUNK_BYTES,
+        );
+        reader.chunks = chunks_ptr;
+        reader.cold_end = meta.cold_end;
+        reader.hot_hdr_start = meta.hot_hdr_start;
+        reader.route_start = meta.route_start;
+        reader.tail_start = meta.tail_start;
+        reader.em_start = meta.em_start;
+        reader.em_off = meta.em_off;
+        reader.em_len = meta.em_len;
+        reader.dict_start = meta.dict_start;
+        reader.dict_off = meta.dict_off;
+        reader.dict_len = meta.dict_len;
+        reader.monthmap = meta.monthmap;
+        reader.dset_stream = meta.dset_stream;
+        reader.lazy_groups = meta.lazy_groups;
+        reader.opt_dir = meta.opt_dir;
+        reader.hot_start = alloc_copy_host(&meta.hot_start)?;
+        reader.cold_start = alloc_copy_host(&meta.cold_start)?;
+        reader.nkey_chunks = meta.key_chunks.len() as u16;
+        reader.key_chunks = if meta.key_chunks.is_empty() {
+            host_palloc(nc.max(1) * size_of::<u16>(), true)?.cast()
+        } else {
+            alloc_copy_host(&meta.key_chunks)?
+        };
+        reader.key_chunk_max_hi = if meta.key_chunk_max_hi.is_empty() {
+            host_palloc(nc.max(1) * size_of::<i64>(), true)?.cast()
+        } else {
+            alloc_copy_host(&meta.key_chunk_max_hi)?
+        };
+        Ok(true)
+    }
 }
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
     r: &CScopeChunkReader,
@@ -167,19 +88,17 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
 ) -> bool {
     unsafe {
         let reader = r;
-        let hdr = to_hdr_wire(&reader.hdr);
-        let c_chunks = opt_slice(reader.chunks, usize::from(reader.hdr.nchunks));
-        let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
+        let chunks = opt_slice(reader.chunks, usize::from(reader.hdr.nchunks));
         let Some(hsp) = fast_flip_inplace_span(
-            &hdr,
-            &chunks,
+            &reader.hdr,
+            chunks,
             reader.em_off,
             reader.em_len,
             reader.dict_off,
             reader.dict_len,
-            to_pr_wire(&reader.dset_stream),
-            to_pr_wire(&reader.lazy_groups),
-            to_pr_wire(&reader.opt_dir),
+            reader.dset_stream,
+            reader.lazy_groups,
+            reader.opt_dir,
             sec_off,
             sec_len,
             sec_inline,
@@ -194,24 +113,8 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
         true
     }
 }
-pub(crate) fn sift_rs_f2b_fast_flip_find_hdr(
-    hraw: &[u8],
-    hot_hdr_start: u64,
-    dict_start: u64,
-    tail_start: u64,
-    rawlen: u64,
-    min_hdr_len: u64,
-    off_out: &mut u64,
-) -> bool {
-    let Some(off) = fast_flip_find_meta_hdr_in_hraw(hraw, hot_hdr_start, dict_start, tail_start, rawlen, min_hdr_len)
-    else {
-        return false;
-    };
-    *off_out = off as u64;
-    true
-}
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
-    r: *const CScopeChunkReader,
+    r: &CScopeChunkReader,
     hlz4_len: u32,
     new_hot_hdr_crc: u32,
     pfx_out: &mut *mut u8,
@@ -222,21 +125,17 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let reader = &*r;
-        let hdr = to_hdr_wire(&reader.hdr);
+        let reader = r;
         let nsp = reader.nspans as usize;
-        let (raw_spans, c_chunks) = (
+        let (raw_spans, chunks) = (
             opt_slice(reader.spans.as_ptr().cast::<u8>(), nsp * PLANE_SPAN_BYTES),
             opt_slice(reader.chunks, usize::from(reader.hdr.nchunks)),
         );
-        let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
-        let (dr, lr, orng) =
-            (to_pr_wire(&reader.dset_stream), to_pr_wire(&reader.lazy_groups), to_pr_wire(&reader.opt_dir));
         let Some(plan) = fast_flip_build_rewrite_prefix(
-            &hdr,
+            &reader.hdr,
             raw_spans,
             reader.nspans as i32,
-            &chunks,
+            chunks,
             reader.cold_end,
             reader.hot_hdr_start,
             reader.route_start,
@@ -247,9 +146,9 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
             reader.dict_start,
             reader.dict_off,
             reader.dict_len,
-            dr,
-            lr,
-            orng,
+            reader.dset_stream,
+            reader.lazy_groups,
+            reader.opt_dir,
             hlz4_len,
             new_hot_hdr_crc,
         ) else {

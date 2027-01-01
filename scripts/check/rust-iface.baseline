@@ -37,7 +37,7 @@ sift-f2-part many_args 7
 sift-f2-part out_param 7
 sift-f2-preagg many_args 32
 sift-f2-preagg out_param 52
-sift-f2-scope-store many_args 31
+sift-f2-scope-store many_args 30
 sift-f2-scope-store out_param 15
 sift-f2-tier many_args 1
 sift-f2-wire many_args 1

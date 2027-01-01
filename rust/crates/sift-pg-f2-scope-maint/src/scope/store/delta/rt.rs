@@ -9,8 +9,8 @@ pub use crate::host::sift_cache_room;
 use crate::scope::store::caches::CGonePartsKey;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_cache_create_cx, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info,
-    sift_pg_mcxt_of, sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store,
+    sift_pg_cache_create_cx, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in, sift_pg_mcxt_of,
+    sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store,
     sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env, sift_pg_probe_register_syscache,
     sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
 };
@@ -158,8 +158,8 @@ unsafe fn copy_delta_payload(
         }
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_dv_entry_nselected(val: *const CScopeDvDeltaEntry) -> u32 {
-    unsafe { (*val).nselected }
+pub(crate) fn sift_f2b_hook_dv_entry_nselected(val: &CScopeDvDeltaEntry) -> u32 {
+    val.nselected
 }
 unsafe fn alloc_cache_blob(
     name: *const c_char,
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     unsafe { sift_pg_cache_create_cx(c"sift cache scope live cube".as_ptr(), &mut cx) }?;
     let mut c_ptr: *mut c_void = ptr::null_mut();
     if !cube.is_null() {
-        c_ptr = unsafe { copy_cube_in_cx(cx, cube)? };
+        c_ptr = unsafe { copy_cube_in_cx(sift_pg_base::pg::context(cx), cube)? };
     }
     unsafe {
         *cx_out = cx;
@@ -271,21 +271,11 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     }
     Ok(())
 }
-unsafe fn copy_cube_in_cx(cx: *mut HostMemCtx, cube: *const c_void) -> Result<*mut c_void, sift_host::SiftError> {
+unsafe fn copy_cube_in_cx(cx: &HostMemCtx, cube: *const c_void) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let mut copy = ptr::null_mut();
-        let res = sift_pg_base::guard::call_host(|err| {
-            copy = crate::f2::scope::store::common::host_alloc_in(cx, size_of::<SiftScopeCubeAccC>(), false, err);
-            if copy.is_null() {
-                SiftStatus::ErrOom
-            } else {
-                sift_scube_copy(copy.cast(), cube.cast());
-                SiftStatus::Ok
-            }
-        });
-        drop(_mcxt);
-        res?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let copy = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?;
+        sift_scube_copy(copy.cast(), &*cube.cast())?;
         Ok(copy.cast())
     }
 }
@@ -295,19 +285,19 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let mut cx = ptr::null_mut();
     unsafe { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx) }?;
-    let copy = unsafe { copy_cube_in_cx(cx, cube)? };
+    let copy = unsafe { copy_cube_in_cx(sift_pg_base::pg::context(cx), cube)? };
     *cx_out = cx;
     Ok(copy)
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
 pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
     p_ptr: &CScopeParts,
-    s_ptr: *mut CScopeSlot,
-    loc_out: *mut CRelFileLocator,
+    s: &CScopeSlot,
+    loc_out: &mut CRelFileLocator,
     part_gen_out: &mut u64,
     ng_out: &mut u32,
 ) {
-    let (p, s) = unsafe { (p_ptr, &*s_ptr) };
+    let p = p_ptr;
     unsafe {
         crate::scope::store::types::sift_pg_rel_locator_copy(p.rel, loc_out);
         *part_gen_out = s.part_gen;
@@ -316,27 +306,34 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
 }
 pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     p: &crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut CScopeSlot,
-    miss: *const u64,
-    nmiss: u32,
+    s: &CScopeSlot,
+    miss: &[u64],
     hits_tid_out: &mut *mut u64,
     hits_gran_out: &mut *mut u32,
     nhits_out: &mut u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
+    let nmiss = miss.len() as u32;
     unsafe {
         *ok_out = false;
         *hits_tid_out = ptr::null_mut();
         *hits_gran_out = ptr::null_mut();
         *nhits_out = 0;
         let mut part = ptr::null_mut();
-        sift_pg_over_slot_part(p, s_ptr.cast(), &mut part)?;
-        let s = &*s_ptr.cast::<CScopeSlot>();
-        if sift_pg_part_section(part, SEC_TID_HASH).is_null() || u64::from(nmiss) * 2 >= u64::from(s.ng) {
+        sift_pg_over_slot_part(p, s, &mut part)?;
+        if sift_pg_part_section(&*part, SEC_TID_HASH).is_null() || u64::from(nmiss) * 2 >= u64::from(s.ng) {
             return Ok(());
         }
-        let st =
-            sift_pg_tid_hash_find_batch(p.rel, part, s.d.nrows, miss, nmiss, hits_tid_out, hits_gran_out, nhits_out);
+        let st = sift_pg_tid_hash_find_batch(
+            sift_pg_base::pg::held(p.rel),
+            part,
+            s.d.nrows,
+            miss.as_ptr(),
+            nmiss,
+            hits_tid_out,
+            hits_gran_out,
+            nhits_out,
+        );
         if st.is_ok() {
             *ok_out = true;
         }
@@ -345,7 +342,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) {
     let p = p_ptr;
-    let sc = unsafe { &*p.sc };
+    let sc = p.cfg();
     unsafe {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let o = &mut *out;

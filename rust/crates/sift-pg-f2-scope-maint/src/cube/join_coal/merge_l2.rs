@@ -30,7 +30,7 @@ unsafe fn dayblocks_unpack_sec(
     entries_off: u64,
     cnt: u32,
     key_ord: u32,
-    dst: *mut SiftScopeDayTableC,
+    dst: &mut SiftScopeDayTableC,
 ) -> Result<(), SiftError> {
     unsafe {
         let lo = crate::f2::cube::lower_bound_u32(cnt, |mid| {
@@ -46,10 +46,7 @@ unsafe fn dayblocks_unpack_sec(
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope dayblock: entry outside section"));
             }
             let bytes = sec.view(e.off, u64::from(e.len))?;
-            let mut ok = false;
-            let st = sift_rs_f2a_dayblock_unpack_to_table(bytes.as_ptr().cast(), &e, dst, &mut ok);
-            st?;
-            if !ok {
+            if !sift_rs_f2a_dayblock_unpack_to_table(&bytes, &e, dst)? {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope dayblock: damaged dayblock"));
             }
         }
@@ -60,7 +57,7 @@ unsafe fn dayblocks_unpack_sec(
 pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
     m: &SiftScopeMetaC,
     key_ord: u32,
-    dst: *mut SiftScopeDayTableC,
+    dst: &mut SiftScopeDayTableC,
 ) -> Result<(), SiftError> {
     unsafe {
         let mr = m;
@@ -271,7 +268,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
             let ord =
                 if sr.root_ord != u32::MAX { sr.root_ord } else { sift_rs_f2a_scope_root_ordinal(&*m, &*sr.root)? };
             if !days.is_null() && mr.dayblocks.len() > 0 && ord != u32::MAX {
-                sift_rs_f2a_scope_dayblocks_unpack_key(&*m, ord, days)?;
+                sift_rs_f2a_scope_dayblocks_unpack_key(&*m, ord, &mut *days)?;
             }
             if (flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len() > 0 && ord != u32::MAX {
                 sift_rs_f2a_scope_excl_merge_key(&*m, ord, shape, excl)?;

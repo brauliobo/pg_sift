@@ -1,7 +1,7 @@
 use crate::host::p_list_nth;
 use crate::scope::store::cfg::maps;
 use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_predicate_col;
-use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CScopeCfgFull};
+use crate::scope::store::cfg::structs::{CChunkRef, CGranuleView, CScopeCfgFull};
 use crate::scope::store::map_cells::CSiftScopeMapMeasure;
 use crate::scope::store::pg::phase_stats::{sift_pg_col_value_lanes, sift_pg_store_is_table, sift_pg_w5a_col_map_info};
 use crate::scope::store::pg::{pg_alloc_copy, pg_try_copy, reads, storage};
@@ -108,7 +108,7 @@ struct ClauseTest {
 #[derive(Copy, Clone)]
 enum Cells<'a> {
     Buffered(*const CSiftRowBuf),
-    Granule { views: &'a [CColView], slot: *mut CScopeSlot, granule: &'a CGranuleView },
+    Granule { views: &'a [CColView], slot: &'a CScopeSlot, granule: &'a CGranuleView },
 }
 /// An open column chunk of a granule.
 struct OpenChunk(CChunk);
@@ -119,7 +119,7 @@ impl CScopeParts {
     }
     fn leaf_def(&self, leaf: i32) -> &CColDef {
         // SAFETY: the store and its schema live as long as the parts, and a leaf is a column of it.
-        unsafe { &*(*(*self.store.cast::<CF2Store>()).schema).cols.add(leaf as usize) }
+        unsafe { &*(*self.f2_store().schema).cols.add(leaf as usize) }
     }
     fn refused(&self, what: &str, leaf: i32) -> SiftError {
         // SAFETY: a column has a name.
@@ -130,13 +130,13 @@ impl CScopeParts {
     ///
     /// # Safety
     /// The slot is one of these parts.
-    unsafe fn stored_column(&self, slot: *mut CScopeSlot, leaf: i32) -> Result<i32, SiftError> {
+    unsafe fn stored_column(&self, slot: &CScopeSlot, leaf: i32) -> Result<i32, SiftError> {
         // SAFETY: the caller answers for the slot.
         unsafe {
             let column = pg_try_copy(|| sift_f2s_slot_phys(self, slot, leaf))?;
             let mut mode = 0;
-            if !(*slot).map.is_null() {
-                sift_pg_w5a_col_map_info((*slot).map, leaf, ptr::null_mut(), &mut mode, ptr::null_mut());
+            if !slot.map.get().is_null() {
+                sift_pg_w5a_col_map_info(slot.map.get(), leaf, ptr::null_mut(), &mut mode, ptr::null_mut());
             }
             if column < 0 || mode != 0 { Err(self.refused("column", leaf)) } else { Ok(column) }
         }
@@ -150,7 +150,7 @@ impl ScopePredicate {
     pub(crate) unsafe fn of(p: &CScopeParts) -> Result<*const Self, SiftError> {
         // SAFETY: the caller answers for the parts.
         unsafe {
-            let clause = (*p.sc).predicate;
+            let clause = p.cfg().predicate;
             if clause.is_null() {
                 return Ok(ptr::null());
             }
@@ -160,7 +160,12 @@ impl ScopePredicate {
                     continue;
                 }
                 let mut leaf = -1;
-                sift_f2b_hook_cfg_predicate_col(p.rel, &*p.store.cast(), att, &mut leaf)?;
+                sift_f2b_hook_cfg_predicate_col(
+                    p.rel.cast::<sift_abi::HostRel>().as_ref(),
+                    &*p.store_ptr().cast(),
+                    att,
+                    &mut leaf,
+                )?;
                 columns.push(ClauseColumn { att: att.into(), leaf, lanes: sift_pg_col_value_lanes(p.leaf_def(leaf)) });
             }
             let test = match null_test(p, clause, &columns)? {
@@ -177,7 +182,7 @@ impl ScopePredicate {
     pub(crate) unsafe fn mark_read(
         &self,
         p: &CScopeParts,
-        slot: *mut CScopeSlot,
+        slot: &CScopeSlot,
         want: &mut [bool],
     ) -> Result<(), SiftError> {
         for leaf in self.columns.iter().flat_map(|column| column.leaf..column.leaf + column.lanes) {
@@ -204,7 +209,7 @@ impl ScopePredicate {
                     let tag = if view.tag.is_null() { 0 } else { *view.tag.add(row) };
                     eval_null_match(
                         p.leaf_def(leaf).r#type,
-                        sift_pg_store_is_table(p.store),
+                        sift_pg_store_is_table(p.store_ptr()),
                         want,
                         *view.isnull.add(row),
                         tag,
@@ -223,7 +228,7 @@ impl ScopePredicate {
     pub(crate) unsafe fn filter(
         &self,
         p: &CScopeParts,
-        slot: *mut CScopeSlot,
+        slot: &CScopeSlot,
         granule: &CGranuleView,
         at: Option<&[u16]>,
         n: usize,
@@ -243,7 +248,7 @@ impl ScopePredicate {
                     let (validity, tags) = (chunk.validity(), chunk.tags());
                     let valid: Vec<bool> = (0..n).map(|i| validity.is_valid(row(i))).collect();
                     let tags = tags.map(|tags| (0..n).map(|i| tags[row(i)]).collect::<Vec<u8>>());
-                    let (kind, table) = (p.leaf_def(leaf).r#type, sift_pg_store_is_table(p.store));
+                    let (kind, table) = (p.leaf_def(leaf).r#type, sift_pg_store_is_table(p.store_ptr()));
                     let mut failed = vec![0; n];
                     let left = apply_null_filter_rows(kind, table, want, before, &valid, tags.as_deref(), &mut failed)
                         .map_err(|_| p.refused("value in column", leaf))?;
@@ -271,14 +276,14 @@ impl ScopePredicate {
     unsafe fn decode(
         &self,
         p: &CScopeParts,
-        slot: *mut CScopeSlot,
+        slot: &CScopeSlot,
         granule: &CGranuleView,
         at: Option<&[u16]>,
         n: usize,
     ) -> Result<Vec<CColView>, SiftError> {
         // SAFETY: the caller answers for the slot and the granule.
         unsafe {
-            let ncols = (*p.store.cast::<CF2Store>()).ncols.max(1) as usize;
+            let ncols = p.f2_store().ncols.max(1) as usize;
             let (rows, at) = (i32::from((*granule.hdr).nrows), at.map_or(ptr::null(), <[u16]>::as_ptr));
             let mut views = vec![CColView::new_zeroed(); ncols];
             for leaf in self.columns.iter().flat_map(|column| column.leaf..column.leaf + column.lanes) {
@@ -308,7 +313,7 @@ unsafe fn null_test(
         })?;
         let column = columns.iter().find(|column| single != 0 && i64::from(column.att) == att);
         Ok(column
-            .filter(|column| maps::sift_f2s_plain_leaf(ptr::from_ref(p.leaf_def(column.leaf)).cast()))
+            .filter(|column| maps::sift_f2s_plain_leaf(p.leaf_def(column.leaf)))
             .map(|column| Test::Null { leaf: column.leaf, want: want != 0 }))
     }
 }
@@ -368,7 +373,7 @@ impl ClauseTest {
                         stored.into(),
                         row as i64,
                         p.rel,
-                        p.store,
+                        p.store_ptr(),
                         self.slot,
                         granule.cast(),
                         view.cast(),

@@ -4,24 +4,24 @@ use sift_f2_derived::status::{DueInput, maint_due, state_label};
 use sift_pg_base::pg::subxact_read;
 pub(crate) unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
-    heap: *mut sift_abi::HostRel,
-    base: *mut c_void,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    base: Option<&sift_abi::HostRel>,
+    index: &sift_abi::HostRel,
 ) {
     unsafe {
         pg_call(|| {
             let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
-            let st = crate::host::sift_f2_inspect_free(&*index);
+            sift_pdl_pg_col_meta_read(index.as_ptr().cast(), (&raw mut meta).cast())?;
+            let st = crate::host::sift_f2_inspect_free(&*index.as_ptr());
             let check_lag = sift_pdl_check_lag(row) != 0;
-            let is_scope = rel_am(index.cast()) == sift_pdl_scope_am();
-            let rel_blocks = i64::from(rel_nblocks(index.cast()));
+            let is_scope = rel_am(index.as_ptr().cast()) == sift_pdl_scope_am();
+            let rel_blocks = i64::from(rel_nblocks(index.as_ptr().cast()));
             let size = rel_blocks * (BLCKSZ as i64);
             let reusable_bytes = st.reusable_blocks as i64 * (BLCKSZ as i64);
             let free_bytes =
                 (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks) as i64 * (BLCKSZ as i64);
             let info = sift_pdl_pg_api_shrink_blocked_by(
-                index.cast(),
+                index.as_ptr().cast(),
                 u64::from(meta.shrink_blocked),
                 u64::from(meta.high_water),
                 rel_blocks as u64,
@@ -55,8 +55,11 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 ))?;
                 state_str = c"failing".as_ptr();
             } else {
-                let hw =
-                    i64::from(crate::host::sift_fsm_effective_high_water(&*index, meta.high_water, rel_blocks as u32));
+                let hw = i64::from(crate::host::sift_fsm_effective_high_water(
+                    &*index.as_ptr(),
+                    meta.high_water,
+                    rel_blocks as u32,
+                ));
                 let due = DueInput {
                     state: out.state,
                     lagging: out.lagging,
@@ -98,8 +101,8 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
         });
     }
 }
-pub(crate) unsafe fn sift_host_derived_note_building(index: *mut sift_abi::HostRel, is_scope: bool) {
-    crate::host::sift_maint_note_derived_building(rel_oid(index.cast()), is_scope);
+pub(crate) unsafe fn sift_host_derived_note_building(index: &sift_abi::HostRel, is_scope: bool) {
+    crate::host::sift_maint_note_derived_building(rel_oid(index.as_ptr().cast()), is_scope);
 }
 pub(crate) unsafe fn sift_host_derived_publish_hooks(
     _index: *mut c_void,
@@ -181,11 +184,11 @@ pub(crate) unsafe fn sift_host_derived_step_open(indexoid: u32, is_manual: bool,
             let in_queue = (sift_pdl_maintenance_flags() & 64) != 0;
             let bad = index.is_null()
                 || !{ sift_am_oid_is_derived(rel_am(index.cast())) }
-                || (rel_indflags(index.cast()) & 1) == 0
+                || (rel_indflags(index.cast::<sift_abi::HostRel>().as_ref()) & 1) == 0
                 || (!is_manual
                     && in_queue
                     && (!{ crate::host::sift_maint_worker_options(index.cast()) }
-                        || !derived_allows_async_refresh_rs(index.cast())?));
+                        || !derived_allows_async_refresh_rs(&*index.cast::<sift_abi::HostRel>())?));
             if bad {
                 if !index.is_null() {
                     sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
@@ -215,11 +218,16 @@ pub(crate) unsafe fn sift_host_derived_step_open(indexoid: u32, is_manual: bool,
                 }
             }
             let mut locks = ptr::null_mut();
-            let locked =
-                { crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(heap.cast(), index.cast(), &mut locks) };
+            let locked = {
+                crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(
+                    sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()),
+                    &*index.cast::<sift_abi::HostRel>(),
+                    &mut locks,
+                )
+            };
             if !locked {
                 {
-                    crate::f2::scope::store::cur_rt::sift_f2s_scope_tables_unlock(locks.cast())
+                    crate::f2::scope::store::cur_rt::sift_f2s_scope_tables_unlock(&mut *locks.cast())
                 };
                 sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
                 sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;

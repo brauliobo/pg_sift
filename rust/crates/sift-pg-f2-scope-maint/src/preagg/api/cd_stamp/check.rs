@@ -89,7 +89,7 @@ unsafe fn record_stale(
         Some(scratch) => scratch.mcxt().switch(|| unsafe {
             let index = index.as_ptr();
             let part = guard(|| sift_part_open_desc(index, &record.part, SIFT_DERIVED_PART_ID))?;
-            Ok::<_, SiftError>(GranuleStates::from_section(read_stamps(index, record, part)?))
+            Ok::<_, SiftError>(GranuleStates::from_section(read_stamps(sift_pg_base::pg::held(index), record, part)?))
         })?,
         None => None,
     };
@@ -116,7 +116,7 @@ unsafe fn record_stale(
 /// # Safety
 /// The index is open, and `granules` are those of the base part.
 pub(crate) unsafe fn part_deletes<'a>(
-    index: *mut HostRel,
+    index: &HostRel,
     record: &SiftDerivedRecord,
     granules: &[CSiftGranuleDesc],
 ) -> Result<Option<Deletes<'a>>, SiftError> {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn dicts_match(
     // SAFETY: the caller upholds the same contract.
     Ok(guard(|| unsafe {
         bms_iter(spec.dict_leaves.cast()).filter(|&leaf| !bms_is_member(leaf, local)).all(|leaf| {
-            let stored = load_part_dict(index, part, leaf);
+            let stored = load_part_dict(index.cast::<sift_abi::HostRel>().as_ref(), part, leaf);
             f2c_phase_visit(F2C_PV_CD_SAME_DICT);
             same_dictionary(stored, dicts[leaf as usize])
         })
@@ -184,7 +184,7 @@ pub(crate) struct StoredImages<'a> {
 /// # Safety
 /// The index is open, and what the arguments point to is valid.
 pub(crate) unsafe fn images_cover(
-    index: *mut HostRel,
+    index: &HostRel,
     images: StoredImages<'_>,
     input: &CPreaggPartInput,
     spec: &CPreaggIndexSpec,

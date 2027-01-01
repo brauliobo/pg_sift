@@ -6,11 +6,10 @@ use crate::f2::cube::abi::{
     SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL2RootC,
     SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeShapeC, SiftScopeYearCellC, SiftScopeYearEntryC,
     sift_f2a_phase_visit_build_time, sift_f2a_sbld_build_close_files, sift_f2a_sbld_end_close_files,
-    sift_f2a_sbld_key_rec_set_l2, sift_f2a_sbld_run_close_files, sift_f2a_sbld_time_info, sift_f2a_scope_stream_range,
-    sift_f2a_scpool_append, sift_f2a_scpool_attach_budget, sift_f2a_scpool_init_blk, sift_f2a_scpool_init_entries,
-    sift_f2a_scpool_len, sift_f2a_scpool_seal, sift_f2a_scpool_section, sift_f2a_scpool_set_limit,
-    sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_init_time, sift_f2a_scsort_len, sift_f2a_scsort_put,
-    sift_f2a_temp_file_limit,
+    sift_f2a_sbld_key_rec_set_l2, sift_f2a_sbld_run_close_files, sift_f2a_scope_stream_range,
+    sift_f2a_scpool_attach_budget, sift_f2a_scpool_init_blk, sift_f2a_scpool_init_entries, sift_f2a_scpool_section,
+    sift_f2a_scpool_set_limit, sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_init_time,
+    sift_f2a_scsort_len, sift_f2a_scsort_put, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, scube_merge_inner, sift_scube_bytes, sift_scube_free, sift_smonth_bytes,
@@ -28,6 +27,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::record_bytes;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TimeCellC {
@@ -49,24 +49,16 @@ struct SbldTimeInfo {
     directory: *mut crate::cube::abi::SiftScopePoolC,
     block: *mut crate::cube::abi::SiftScopePoolC,
 }
-unsafe fn sbld_time_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldTimeInfo {
-    let mut shape = SiftScopeShapeC::default();
-    let (mut budget, mut pool_budget) = (0usize, ptr::null_mut());
-    let (mut order, mut cubes, mut directory, mut block) =
-        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    unsafe {
-        sift_f2a_sbld_time_info(
-            b,
-            &mut shape,
-            &mut budget,
-            &mut pool_budget,
-            &mut order,
-            &mut cubes,
-            &mut directory,
-            &mut block,
-        );
+fn sbld_time_info(b: &mut crate::cube::abi::RustScopeBuild) -> SbldTimeInfo {
+    SbldTimeInfo {
+        shape: b.spec.shape,
+        budget: b.budget,
+        pool_budget: b.pool_budget.cast(),
+        order: (&raw mut b.end_work.time_order).cast(),
+        cubes: &raw mut b.end_work.time_cubes,
+        directory: &raw mut b.end_work.time_directory,
+        block: &raw mut b.end_work.time_block,
     }
-    SbldTimeInfo { shape, budget, pool_budget, order, cubes, directory, block }
 }
 pub unsafe extern "C" fn sift_f2a_time_cell_cmp(a: *const c_void, b: *const c_void) -> i32 {
     let (x, y) = unsafe { (&*a.cast::<TimeCellC>(), &*b.cast::<TimeCellC>()) };
@@ -86,7 +78,7 @@ unsafe fn save_time(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for i in 0..(mn + dn) {
             let is_day = i >= mn;
-            let off = sift_f2a_scpool_len(cubes);
+            let off = (*cubes).len;
             let mut cell = TimeCellC {
                 off,
                 len: 0,
@@ -99,7 +91,7 @@ unsafe fn save_time(
             buf.clear();
             if is_day {
                 let j = i - mn;
-                cell.day = sift_pg_base::guard::opt_slice(days.e, dn as usize)[j as usize].day_id;
+                cell.day = days.entries()[j as usize].day_id;
                 cell.month = scope_month_of(sift_scope_day_start(cell.day));
                 status = sift_rs_f2a_sday_write_cube(days, j, &mut buf);
             } else {
@@ -132,7 +124,8 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
     finish: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let SbldTimeInfo { shape: _, budget, pool_budget, order, cubes, directory: _, block: _ } = sbld_time_info(b);
+        let SbldTimeInfo { shape: _, budget, pool_budget, order, cubes, directory: _, block: _ } =
+            sbld_time_info(&mut *b);
         let kr = &mut *k;
         let mut used = sift_smonth_bytes(&kr.l2_months) + sift_sday_bytes(&kr.l2_days);
         let mut key_used = used + sift_scube_bytes(&kr.l2_all);
@@ -148,8 +141,14 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
         }
         if order_n == 0 {
             let mcxt = sift_host_current_mcxt();
-            sift_f2a_scsort_init_time(order, mcxt, pool_budget, size_of::<TimeCellC>())?;
-            sift_f2a_scpool_init_blk(cubes, mcxt, (budget / 4) as u64, SIFT_SCOPE_SPILL_BLK, 1)?;
+            sift_f2a_scsort_init_time(order, sift_pg_base::pg::context(mcxt), pool_budget, size_of::<TimeCellC>())?;
+            sift_f2a_scpool_init_blk(
+                cubes,
+                sift_pg_base::pg::context(mcxt),
+                (budget / 4) as u64,
+                SIFT_SCOPE_SPILL_BLK,
+                1,
+            )?;
             sift_f2a_scpool_attach_budget(cubes, pool_budget);
         }
         save_time(order.cast(), cubes, &mut kr.l2_months, &mut kr.l2_days, false)?;
@@ -164,7 +163,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
 }
 unsafe fn write_cube(
     out: &mut dyn ScopeOut,
-    cube: *const SiftScopeCubeAccC,
+    cube: &SiftScopeCubeAccC,
     len_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -198,11 +197,8 @@ unsafe fn end_year(out: &mut TimeOutput, excl: bool) -> Result<(), sift_host::Si
             if status.is_ok() {
                 let cell = SiftScopeYearCellC { key_ord, year: out.year.year, cube_off, cube_len, pad: 0 };
                 let pool = if excl { out.st.excl_year_pool } else { out.st.year_desc_pool };
-                status = sift_f2a_scpool_append(
-                    pool.cast(),
-                    ptr::from_ref(&cell).cast(),
-                    size_of::<SiftScopeYearCellC>() as u64,
-                );
+                status = (*pool.cast::<crate::cube::abi::SiftScopePoolC>())
+                    .append(record_bytes(core::slice::from_ref(&cell)));
                 if status.is_ok() {
                     if excl {
                         out.excl.nyears += 1;
@@ -222,11 +218,11 @@ unsafe fn end_month(
     out: &mut TimeOutput,
     excl: bool,
     month: i32,
-    cube: *mut SiftScopeCubeAccC,
+    cube: &SiftScopeCubeAccC,
     days: *mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cr, dr) = (&*cube, &*days);
+        let (cr, dr) = (cube, &*days);
         if cr.row_count > 0 {
             let year = sift_scope_year_of(month);
             let n_ptr = if excl { &mut out.excl.nmonths } else { &mut (&mut *out.root).nmonths };
@@ -252,22 +248,14 @@ unsafe fn end_month(
                 let mut cube_len = 0u32;
                 write_cube(&mut *out.st.excl_pool, cube, &mut cube_len)?;
                 let cell = SiftScopeExclMonthCellC { month_id: month, cube_len, cube_off };
-                sift_f2a_scpool_append(
-                    out.st.excl_month_pool,
-                    ptr::from_ref(&cell).cast(),
-                    size_of::<SiftScopeExclMonthCellC>() as u64,
-                )?;
+                (*out.st.excl_month_pool).append(record_bytes(core::slice::from_ref(&cell)))?;
                 *out.st.nexcl_months += 1;
             } else {
                 let cube_off = (&*out.block).len as u32;
                 let mut cube_len = 0u32;
                 write_cube(&mut *out.block, cube, &mut cube_len)?;
                 let cell = SiftScopeMonthCellC { month_id: month, cube_off, cube_len };
-                sift_f2a_scpool_append(
-                    out.directory,
-                    ptr::from_ref(&cell).cast(),
-                    size_of::<SiftScopeMonthCellC>() as u64,
-                )?;
+                (*out.directory).append(record_bytes(core::slice::from_ref(&cell)))?;
             }
         }
         if dr.n > 0 {
@@ -277,11 +265,7 @@ unsafe fn end_month(
             let blocks = &mut *if excl { out.st.excl_pool } else { out.st.day_pool };
             sift_rs_f2a_dayblock_pack_month(key_ord, month, days, 0, dr.n, blocks, 0, &mut entry)?;
             let pool = if excl { out.st.excl_db_pool } else { out.st.day_desc_pool };
-            sift_f2a_scpool_append(
-                pool.cast(),
-                ptr::from_ref(&entry).cast(),
-                size_of::<SiftScopeDayBlockEntryC>() as u64,
-            )?;
+            (*pool.cast::<crate::cube::abi::SiftScopePoolC>()).append(record_bytes(core::slice::from_ref(&entry)))?;
             if excl {
                 *out.st.nexcl_dbs += 1;
             } else {
@@ -398,7 +382,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             cubes: cubes_pool,
             directory: dir_pool,
             block: blk_pool,
-        } = sbld_time_info(b);
+        } = sbld_time_info(&mut *b);
         let order_sec = sift_f2a_scsort_finish(order_sort)?;
         let mut out = TimeOutput {
             st: crate::f2::cube::emit_stream::finish::sift_emit_stream_stitch_info(st_stream.cast()),
@@ -410,14 +394,14 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             have_year: false,
         };
         let mcxt = sift_host_current_mcxt();
-        sift_f2a_scpool_init_entries(dir_pool, mcxt)?;
+        sift_f2a_scpool_init_entries(dir_pool, sift_pg_base::pg::context(mcxt))?;
         if sift_f2a_temp_file_limit() == 0 {
             sift_f2a_scpool_set_limit(&mut *dir_pool, budget as u64);
         }
         sift_f2a_scpool_attach_budget(dir_pool, pool_budget);
-        sift_f2a_scpool_init_blk(blk_pool, mcxt, budget as u64, SIFT_SCOPE_SPILL_BLK, 1)?;
+        sift_f2a_scpool_init_blk(blk_pool, sift_pg_base::pg::context(mcxt), budget as u64, SIFT_SCOPE_SPILL_BLK, 1)?;
         sift_f2a_scpool_attach_budget(blk_pool, pool_budget);
-        sift_f2a_scpool_seal(cubes_pool)?;
+        (*cubes_pool).seal()?;
         let (kr, recr) = (&mut *k, &mut *rec);
         write_cube(&mut *blk_pool, &kr.l2_all, &mut recr.root.all_cube_len)?;
         if !recr.excl.is_null() {
@@ -438,11 +422,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             return st;
         }
         if !recr.excl.is_null() {
-            sift_f2a_scpool_append(
-                out.st.excl_key_pool,
-                ptr::from_ref(&out.excl).cast(),
-                size_of::<SiftScopeExclKeyC>() as u64,
-            )?;
+            (*out.st.excl_key_pool).append(record_bytes(core::slice::from_ref(&out.excl)))?;
             *out.st.nexcl_keys += 1;
             recr.excl = ptr::null_mut();
         }
@@ -460,7 +440,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             recr.root.month_dir_off = blk_len0 as u32;
             sift_f2a_scope_stream_range(&mut *blk_pool, dir_sec, 0, dir_sec.len())?;
         }
-        sift_f2a_scpool_seal(blk_pool)?;
+        (*blk_pool).seal()?;
         let blk_sec = sift_f2a_scpool_section(blk_pool);
         let final_len = (&*blk_pool).len as u32;
         sift_f2a_sbld_key_rec_set_l2(&mut *rec, blk_sec, final_len);
@@ -482,12 +462,12 @@ pub(crate) unsafe fn sift_scope_build_abort(b: *mut crate::cube::abi::RustScopeB
     }
     unsafe {
         crate::f2::cube::part_contrib::sift_pcw_abort(b.cast());
-        sift_f2a_sbld_build_close_files(b);
+        sift_f2a_sbld_build_close_files(&mut *b);
     }
 }
 pub(crate) unsafe extern "C" fn sift_scope_build_reset_cb(arg: *mut c_void) {
-    unsafe { sift_f2a_sbld_build_close_files(arg.cast()) };
+    unsafe { sift_f2a_sbld_build_close_files(&mut *arg.cast()) };
 }
 pub(crate) unsafe extern "C" fn sift_scope_build_run_reset_cb(arg: *mut c_void) {
-    unsafe { sift_f2a_sbld_run_close_files(arg.cast()) };
+    unsafe { sift_f2a_sbld_run_close_files(&mut *arg.cast()) };
 }

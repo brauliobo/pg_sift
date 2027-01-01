@@ -11,7 +11,7 @@ use sift_f2_scope_store::scope_journal::{
     order_and_group_journals_by_heap, order_dedup_start_journals, plan_journal_fill, scope_floor_lineage_changed,
 };
 use sift_f2_scope_store::sibling_preagg_match::{
-    PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, cmp_sibling_cand, match_sibling_preagg_cube,
+    PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, match_sibling_preagg_cube,
 };
 /* ---- 1. sibling_preagg.c FFI ---- */
 #[derive(Copy, Clone, Debug)]
@@ -113,22 +113,6 @@ pub(crate) fn sift_rs_f2b_sibling_match_cube(
         }
     }
     Ok(())
-}
-pub(crate) fn sift_rs_f2b_sibling_cmp_cand(
-    a_gran: u8,
-    a_bytes: u64,
-    a_nblocks: u32,
-    a_ndims: u32,
-    b_gran: u8,
-    b_bytes: u64,
-    b_nblocks: u32,
-    b_ndims: u32,
-) -> i32 {
-    match cmp_sibling_cand(a_gran, a_bytes, a_nblocks, a_ndims, b_gran, b_bytes, b_nblocks, b_ndims) {
-        core::cmp::Ordering::Less => -1,
-        core::cmp::Ordering::Equal => 0,
-        core::cmp::Ordering::Greater => 1,
-    }
 }
 /* ---- 2. col/scope/journal.c FFI ---- */
 #[derive(Debug)]

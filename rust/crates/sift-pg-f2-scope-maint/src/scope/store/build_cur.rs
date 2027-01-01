@@ -1,14 +1,14 @@
-use crate::scope::store::state::{alloc_copy_host, opt_slice};
+use crate::scope::store::state::opt_slice;
 use core::cell::RefCell;
 use sift_f2_scope_store::build_scope_alg::{
-    DualExclCand, PartRunSlot, count_distinct_i64, select_dual_excl_leaf, solve_par_build_budget, sum_part_runs_rows,
+    DualExclCand, PartRunSlot, count_distinct_i64, select_dual_excl_leaf, sum_part_runs_rows,
 };
 use sift_f2_scope_store::cur_bridge_alg::{
     BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, diff_superseded_cow_spans, extents_overlap_range,
-    find_duplicate_hop, propagate_bridge_named, select_pair_btree, snapshot_fields_equal,
+    find_duplicate_hop, select_pair_btree,
 };
 pub use sift_f2_scope_store::store_build_cur_abi_types::{
-    CCowBlockRef, CDualExclCand, CParBudgetOut, CPartRunSlot, SiftRsF2bBtreeMemoPutArgs, SiftRsF2bFindDupHopArgs,
+    CCowBlockRef, CDualExclCand, CPartRunSlot, SiftRsF2bBtreeMemoPutArgs, SiftRsF2bFindDupHopArgs,
 };
 pub(crate) fn sift_rs_f2b_select_dual_excl(cands: &[CDualExclCand]) -> i16 {
     let cs: Vec<DualExclCand> =
@@ -29,75 +29,9 @@ pub(crate) fn sift_rs_f2b_sum_part_runs_rows(
     let slots: Vec<_> = slots.iter().map(run_slot).collect();
     sum_part_runs_rows(&slots, shape, granule_rows)
 }
-pub(crate) fn sift_rs_f2b_solve_par_budget(
-    max_np: u32,
-    budget: usize,
-    held: usize,
-    slice_min: usize,
-    sort_bytes: usize,
-    obj_limit: u64,
-    nkeys: u32,
-    key_bytes_per_key: u64,
-    spill_blk: u64,
-    base_layout_bytes: usize,
-    handoff_len_size: usize,
-    builder_part: u64,
-    out: &mut CParBudgetOut,
-) {
-    let sol = solve_par_build_budget(
-        max_np,
-        budget,
-        held,
-        slice_min,
-        sort_bytes,
-        obj_limit,
-        nkeys,
-        key_bytes_per_key,
-        spill_blk,
-        base_layout_bytes,
-        handoff_len_size,
-        builder_part,
-    );
-    *out = match sol {
-        Some(s) => CParBudgetOut {
-            found: true,
-            pad: [0; 3],
-            nworkers: s.nworkers,
-            handoff_bytes: s.handoff_bytes,
-            merge_handoff_bytes: s.merge_handoff_bytes,
-            share: s.share,
-            merge_share: s.merge_share,
-        },
-        None => CParBudgetOut::default(),
-    };
-}
 pub(crate) fn sift_rs_f2b_extents_overlap(extents_pairs: &[[u32; 2]], start: u32, nblocks: u32) -> bool {
     let pairs: Vec<(u32, u32)> = extents_pairs.iter().map(|p| (p[0], p[1])).collect();
     extents_overlap_range(&pairs, start, nblocks)
-}
-pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
-    old_ptrs: &[*const u64],
-    old_lens: &[u32],
-    new_ptrs: &[*const u64],
-    new_lens: &[u32],
-    named: &mut [bool],
-    n: u32,
-    max_hops: u32,
-) {
-    let nu = n as usize;
-    if nu == 0 {
-        return;
-    }
-    unsafe {
-        let ops = old_ptrs;
-        let ols = old_lens;
-        let nps = new_ptrs;
-        let nls = new_lens;
-        let old_slices: Vec<&[u64]> = (0..nu).map(|i| opt_slice(ops[i], ols[i] as usize)).collect();
-        let new_slices: Vec<&[u64]> = (0..nu).map(|i| opt_slice(nps[i], nls[i] as usize)).collect();
-        let named_s = named;
-        propagate_bridge_named(&old_slices, &new_slices, named_s, max_hops as usize);
-    }
 }
 type BtreeMemoKey = (u32, u32, i16, i16);
 type BtreeMemoVal = (u32, u32, u32);
@@ -118,27 +52,11 @@ pub(crate) fn sift_rs_f2b_bhold_defer(slot: i32, subxid: u32) {
 pub(crate) fn sift_rs_f2b_bhold_remove(slot: i32) {
     BRIDGE_HOLDS.with(|h| h.borrow_mut().remove(slot));
 }
-pub(crate) unsafe fn sift_rs_f2b_bhold_drain(out: *mut i32, cap: u32) -> u32 {
-    let drained = BRIDGE_HOLDS.with(|h| h.borrow_mut().drain_all());
-    let take = drained.len().min(cap as usize);
-    if take > 0 {
-        unsafe { sift_pg_base::guard::opt_slice_mut(out, take).copy_from_slice(&drained[..take]) };
-    }
-    take as u32
+pub(crate) fn drain_holds() -> Vec<i32> {
+    BRIDGE_HOLDS.with(|h| h.borrow_mut().drain_all())
 }
-pub(crate) unsafe fn sift_rs_f2b_bhold_subxact(
-    is_abort: bool,
-    my_subid: u32,
-    parent_subid: u32,
-    released_out: *mut i32,
-    cap: u32,
-) -> u32 {
-    let rel = BRIDGE_HOLDS.with(|h| h.borrow_mut().on_subxact(is_abort, my_subid, parent_subid));
-    let take = rel.len().min(cap as usize);
-    if take > 0 {
-        unsafe { sift_pg_base::guard::opt_slice_mut(released_out, take).copy_from_slice(&rel[..take]) };
-    }
-    take as u32
+pub(crate) fn subxact_holds(is_abort: bool, my_subid: u32, parent_subid: u32) -> Vec<i32> {
+    BRIDGE_HOLDS.with(|h| h.borrow_mut().on_subxact(is_abort, my_subid, parent_subid))
 }
 pub(crate) fn sift_rs_f2b_diff_cow_superseded(
     old_spans: &[CCowBlockRef],
@@ -146,19 +64,9 @@ pub(crate) fn sift_rs_f2b_diff_cow_superseded(
     new_blks: &[u32],
 
     invalid_blk: u32,
-    out_refs: &mut *mut CCowBlockRef,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let (os, nb) = (old_spans, new_blks);
-    let pairs: Vec<(u32, u64)> = os.iter().map(|r| (r.header_blk, r.part_gen)).collect();
-    let diff: Vec<CCowBlockRef> = diff_superseded_cow_spans(&pairs, nb, invalid_blk)
-        .into_iter()
-        .map(|(header_blk, part_gen)| CCowBlockRef { header_blk, pad: 0, part_gen })
-        .collect();
-    let ptr = alloc_copy_host(&diff)?;
-    *out_refs = ptr;
-    *n_out = diff.len() as u32;
-    Ok(())
+) -> Vec<(u32, u64)> {
+    let pairs: Vec<_> = old_spans.iter().map(|r| (r.header_blk, r.part_gen)).collect();
+    diff_superseded_cow_spans(&pairs, new_blks, invalid_blk)
 }
 pub fn sift_rs_f2b_btree_memo_get(index_oid: u32, rel_oid: u32, member: i16, key: i16) -> u32 {
     BTREE_MEMO.with(|m| {
@@ -223,43 +131,4 @@ pub fn sift_rs_f2b_find_dup_hop(
     SiftRsF2bFindDupHopArgs { r0, a0, b0, r1, a1, b1, r2, a2, b2 }: SiftRsF2bFindDupHopArgs,
 ) -> i32 {
     find_duplicate_hop([(r0, a0, b0), (r1, a1, b1), (r2, a2, b2)]).map_or(-1, |i| i as i32)
-}
-pub(crate) unsafe fn sift_rs_f2b_snapshot_same(
-    a_xmin: u32,
-    a_xmax: u32,
-    a_curcid: u32,
-    a_suboverflowed: bool,
-    a_xip: *const u32,
-    a_xcnt: u32,
-    a_subxip: *const u32,
-    a_subxcnt: i32,
-    b_xmin: u32,
-    b_xmax: u32,
-    b_curcid: u32,
-    b_suboverflowed: bool,
-    b_xip: *const u32,
-    b_xcnt: u32,
-    b_subxip: *const u32,
-    b_subxcnt: i32,
-) -> bool {
-    if a_subxcnt != b_subxcnt || a_xcnt != b_xcnt {
-        return false;
-    }
-    let sx = a_subxcnt.max(0) as usize;
-    unsafe {
-        snapshot_fields_equal(
-            a_xmin,
-            a_xmax,
-            a_curcid,
-            a_suboverflowed,
-            opt_slice(a_xip, a_xcnt as usize),
-            opt_slice(a_subxip, sx),
-            b_xmin,
-            b_xmax,
-            b_curcid,
-            b_suboverflowed,
-            opt_slice(b_xip, b_xcnt as usize),
-            opt_slice(b_subxip, sx),
-        )
-    }
 }

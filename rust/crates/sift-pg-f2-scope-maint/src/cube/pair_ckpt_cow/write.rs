@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
         }
         let mut pool = [0u64; 184];
         let mcxt = sift_host_current_mcxt();
-        sift_f2a_scpool_init(pool.as_mut_ptr().cast(), mcxt, SIFT_SCOPE_POOL_INLINE)?;
+        sift_f2a_scpool_init(pool.as_mut_ptr().cast(), sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
         let mut stage = SiftPck2StageC::default_empty();
         let mut dec = CowBlockBuf::new();
         let mut raw = Vec::new();
@@ -68,10 +68,10 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             };
             if ci_end == ci {
                 let mut out_blk = blk;
-                out_blk.data_off = sift_f2a_scpool_len((pool.as_ptr()).cast());
+                out_blk.data_off = (*(pool.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len;
                 if blk.data_len > 0 {
                     status = sift_f2a_scpool_append_section(
-                        pool.as_mut_ptr().cast(),
+                        &mut (*pool.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()),
                         p.sec.get(),
                         p.h.data_off + blk.data_off,
                         u64::from(blk.data_len),
@@ -183,7 +183,11 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
         let p = &mut *arg.cast::<CowOverlayState>();
         if !p.has_mat {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.mcxt);
-            let st = sift_f2a_scpool_init(p.mat_pool.as_mut_ptr().cast(), p.mcxt, SIFT_SCOPE_POOL_INLINE);
+            let st = sift_f2a_scpool_init(
+                p.mat_pool.as_mut_ptr().cast(),
+                sift_pg_base::pg::context(p.mcxt),
+                SIFT_SCOPE_POOL_INLINE,
+            );
             if !st.is_ok() {
                 drop(_mcxt);
                 return st;

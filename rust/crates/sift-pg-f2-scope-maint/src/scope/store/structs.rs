@@ -1,14 +1,14 @@
 use super::caches::CSiftScopeSpan;
 use super::scratch::{CubeRows, GranuleCache, HeaderBatch, MemberRows, ScopeCx};
 use super::sibling_preagg_rt::CPreaggPart;
-use super::slot_abi::{CCachedSlabRef, CChainStamp, CScopeRowsFull, CSiftZone};
+use super::slot_abi::{CCachedSlabRef, CChainStamp, CSiftZone};
 use super::types::{CGenMap, CManifestRead};
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranSourceC, SiftScopeMetaC, SiftScopeMonthTableC,
     SiftScopeNeedMaskC, SiftScopeReadMaskC, SiftScopeRowsFullC, SiftScopeShapeC,
 };
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
-use crate::scope::store::cfg::structs::{CRowBuf, CScopeCfgFull};
+use crate::scope::store::cfg::structs::{CF2Store, CRowBuf, CScopeCfgFull};
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::shared::{CSiftPartTailView, CXidCache};
@@ -19,35 +19,11 @@ use sift_abi::HostMemCtx;
 use sift_abi::ffi::{CRelFileLocator, CSiftGranuleDesc};
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::{McxtOps, McxtRef};
-use sift_pg_table::types::CSiftColDeltaPartMap;
-/// Exact C ABI mirror of `SiftScopeEntity` (168 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CScopeEntity {
-    pub arg: *mut CScopeParts,
-    pub live: *const c_void,
-    pub strides: *const c_void,
-    pub scan_stride: *const c_void,
-    pub member_cube: *const c_void,
-    pub part_dirty: *const c_void,
-    pub dead_count: *const c_void,
-    pub dead_rows: *const c_void,
-    pub granule_rows: *const c_void,
-    pub granule_cube: *const c_void,
-    pub owns: *const c_void,
-    pub ring_zone: *const c_void,
-    pub scan_ring: *const c_void,
-    pub added_cube: *const c_void,
-    pub added_months: *const c_void,
-    pub gone_cube: *const c_void,
-    pub owns_count: *const c_void,
-    pub members_cubes: *const c_void,
-    pub old_owns: *const c_void,
-    pub any_dirty: *const c_void,
-    pub meta_excl_covered: bool,
-    pub _pad: [u8; 7],
-}
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef, held};
+use sift_pg_base::zero::FromZeros;
+use sift_pg_table::types::{CSiftColDeltaPartMap, CSiftF2Store};
+use std::ptr::NonNull;
 /// One open scope summary.
 pub struct ScopeHandle {
     pub(crate) patched_leaves: *const bool,
@@ -58,7 +34,7 @@ pub struct ScopeHandle {
     pub(crate) meta: SiftScopeMetaC,
     pub(crate) changed: *mut i64,
     pub(crate) nchanged: u32,
-    pub(crate) entity: CScopeEntity,
+    pub(crate) parts: *mut CScopeParts,
     pub(crate) source: SiftScopeGranSourceC,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) max_part_gen: u64,
@@ -91,44 +67,44 @@ pub(crate) struct CScopeSlot {
     pub base: u32,
     pub ng: u32,
     pub phys_first: u32,
-    pub part: *mut sift_pg_col::host::types::CSiftPart,
-    pub map: *mut c_void,
-    pub map_read: bool,
-    pub gdir: *mut CSiftGranuleDesc,
-    pub zones: *mut *mut CSiftZone,
-    pub excl_zones: *mut CSiftZone,
-    pub excl_all_null: bool,
+    pub part: Cell<*mut sift_pg_col::host::types::CSiftPart>,
+    pub map: Cell<*mut c_void>,
+    pub map_read: Cell<bool>,
+    pub gdir: Cell<*mut CSiftGranuleDesc>,
+    pub zones: Cell<*mut *mut CSiftZone>,
+    pub excl_zones: Cell<*mut CSiftZone>,
+    pub excl_all_null: Cell<bool>,
     pub dirty: bool,
-    pub dv: *mut CScopeDv,
-    pub dv_stream_len: u32,
-    pub dv_read: bool,
-    pub dv_stamp_read: bool,
-    pub dv_stamp: CChainStamp,
+    pub dv: Cell<*mut CScopeDv>,
+    pub dv_stream_len: Cell<u32>,
+    pub dv_read: Cell<bool>,
+    pub dv_stamp_read: Cell<bool>,
+    pub dv_stamp: Cell<CChainStamp>,
     pub bridge_dead: *const c_void,
-    pub px: *const c_void,
-    pub tix: *mut c_void,
-    pub px_gran: *mut u32,
-    pub px_ngran: u32,
-    pub px_gran_built: bool,
-    pub unseen: bool,
-    pub px_lazy: bool,
-    pub partition: i32,
-    pub pruned: bool,
-    pub replaced: *mut u64,
-    pub nreplaced: u32,
-    pub map_code_known: CSiftMeasMask,
-    pub map_code: [i32; 128],
-    pub map_codes: *mut c_void,
-    pub exc_read: bool,
-    pub nexc: u32,
-    pub exc: *const CVariantExcSummary,
-    pub preagg: *const CPreaggPart,
-    pub preagg_read: bool,
+    pub px: Cell<*const c_void>,
+    pub tix: Cell<*mut c_void>,
+    pub px_gran: Cell<*mut u32>,
+    pub px_ngran: Cell<u32>,
+    pub px_gran_built: Cell<bool>,
+    pub unseen: Cell<bool>,
+    pub px_lazy: Cell<bool>,
+    pub partition: Cell<i32>,
+    pub pruned: Cell<bool>,
+    pub replaced: Cell<*mut u64>,
+    pub nreplaced: Cell<u32>,
+    pub map_code_known: Cell<CSiftMeasMask>,
+    pub map_code: [Cell<i32>; 128],
+    pub map_codes: Cell<*mut c_void>,
+    pub exc_read: Cell<bool>,
+    pub nexc: Cell<u32>,
+    pub exc: Cell<*const CVariantExcSummary>,
+    pub preagg: Cell<*const CPreaggPart>,
+    pub preagg_read: Cell<bool>,
     pub scan: *mut c_void,
     pub window: *mut sift_abi::HostMemCtx,
-    pub first: u32,
-    pub count: u32,
-    pub end: u32,
+    pub first: Cell<u32>,
+    pub count: Cell<u32>,
+    pub end: Cell<u32>,
 }
 /// What a decoded span holds.
 #[derive(Copy, Clone, Debug)]
@@ -160,8 +136,8 @@ pub struct CScopeParts {
     pub(crate) rel: *mut sift_abi::HostRel,
     pub(crate) locator: CRelFileLocator,
     pub(crate) rel_hash: u32,
-    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
-    pub sc: *const CScopeCfgFull,
+    store: Option<NonNull<CSiftF2Store>>,
+    cfg: Option<NonNull<CScopeCfgFull>>,
     pub(crate) s: *mut CScopeSlot,
     pub(crate) n: Cell<i32>,
     pub(crate) nadd: i32,
@@ -174,8 +150,8 @@ pub struct CScopeParts {
     pub(crate) xcx: ScopeCx,
     pub(crate) scx: ScopeCx,
     pub(crate) dcx: ScopeCx,
-    pub(crate) dead_rows: Cell<*mut *mut CScopeRowsFull>,
-    pub(crate) stride_rows: GranuleCache<(i32, u32), CScopeRowsFull>,
+    pub(crate) dead_rows: Cell<*mut *mut SiftScopeRowsFullC>,
+    pub(crate) stride_rows: GranuleCache<(i32, u32), SiftScopeRowsFullC>,
     pub(crate) gen_map: Cell<CGenMap>,
     pub(crate) gen_map_n: Cell<i32>,
     pub(crate) snap: *mut sift_abi::HostSnap,
@@ -191,11 +167,11 @@ pub struct CScopeParts {
     pub(crate) absorbed: *mut c_void,
     pub(crate) absorbed_old: *mut c_void,
     pub(crate) view: Cell<i32>,
-    pub(crate) dim_plan: Cell<*const c_void>,
+    pub(crate) dim_plan: Cell<*const super::abi::CScopeDimPlan>,
     pub(crate) keys: ScopeKeys,
     pub(crate) changed: *const i64,
     pub(crate) nchanged: u32,
-    pub(crate) key_edits: *mut c_void,
+    pub(crate) key_edits: *mut crate::cube::abi::SiftScopeDirtyC,
     pub(crate) nkey_edits: u32,
     pub(crate) membership_epoch: u64,
     pub(crate) pair_gen: u64,
@@ -233,7 +209,7 @@ pub struct CScopeParts {
     pub(crate) gone_loaded: Cell<CSiftScopeSpan>,
     pub(crate) gone_many: Cell<bool>,
     pub(crate) cd_cx: ScopeCx,
-    pub(crate) cd_slot: Cell<*mut CScopeSlot>,
+    pub(crate) cd_slot: Cell<*const CScopeSlot>,
     pub(crate) cd: Cell<*mut CSiftColDeltaPartMap>,
     pub(crate) live_overlay: Cell<bool>,
     pub(crate) read_slab: Cell<*mut bool>,
@@ -256,7 +232,70 @@ pub struct CScopeParts {
     pub(crate) slot_order: *mut i32,
     pub(crate) lazy_extra_rows: u64,
 }
+impl CScopeSlot {
+    /// The granules `base..base + ng` of the scope, which the part holds from `phys_first` on.
+    pub(crate) fn new(d: &CSiftPartDesc, part_id: u64, base: u32, ng: u32, phys_first: u32) -> Self {
+        Self { part_gen: d.part_gen, part_id, d: *d, base, ng, phys_first, ..Self::new_zeroed() }
+    }
+}
 impl CScopeParts {
+    /// # Safety
+    /// `store` and `cfg` stay alive while these parts are used.
+    pub(crate) unsafe fn bind(&mut self, store: &mut CSiftF2Store, cfg: &CScopeCfgFull) {
+        self.store = NonNull::new(store);
+        self.cfg = Some(NonNull::from(cfg));
+    }
+    /// # Safety
+    /// `cfg` stays alive and unchanged while these parts use it.
+    pub(crate) unsafe fn bind_cfg(&mut self, cfg: &CScopeCfgFull) {
+        self.cfg = Some(NonNull::from(cfg));
+    }
+    pub(crate) fn is_bound(&self) -> bool {
+        self.store.is_some() && self.cfg.is_some()
+    }
+    pub(crate) fn cfg(&self) -> &CScopeCfgFull {
+        // SAFETY: `bind` was given a configuration that lives as long as these parts.
+        unsafe { held(self.cfg.map_or(core::ptr::null(), |cfg| cfg.as_ptr().cast_const())) }
+    }
+    pub(crate) fn store_ptr(&self) -> *mut CSiftF2Store {
+        self.store.map_or(core::ptr::null_mut(), NonNull::as_ptr)
+    }
+    pub(crate) fn store(&self) -> &CSiftF2Store {
+        // SAFETY: `bind` was given a store that lives as long as these parts.
+        unsafe { held(self.store_ptr()) }
+    }
+    pub(crate) fn f2_store(&self) -> &CF2Store {
+        // SAFETY: both types mirror the C store, which `bind` was given and which outlives these parts.
+        unsafe { held(self.store_ptr().cast::<CF2Store>()) }
+    }
+    /// The parts read, first those that the summary names.
+    pub(crate) fn slots(&self) -> &[CScopeSlot] {
+        // SAFETY: `s` holds `n` slots of the summary and `nadd` more; what a statement reads later is in cells.
+        unsafe { opt_slice(self.s, (self.n.get() + self.nadd).max(0) as usize) }
+    }
+    /// The parts that the summary names.
+    pub(crate) fn base_slots(&self) -> &[CScopeSlot] {
+        &self.slots()[..self.n.get().max(0) as usize]
+    }
+    /// Where a slot is in `slots`, or -1 for one of other parts.
+    pub(crate) fn slot_index(&self, slot: &CScopeSlot) -> i32 {
+        self.slots().element_offset(slot).map_or(-1, |at| at as i32)
+    }
+    /// Adds a part that the summary names, before any that it does not.
+    pub(crate) fn add_slot(&self, slot: CScopeSlot) -> Result<&CScopeSlot, sift_host::SiftError> {
+        let at = self.n.get();
+        if at >= self.cap || self.nadd != 0 {
+            return Err(sift_host::SiftError::invariant("scope parts overflow"));
+        }
+        // SAFETY: `s` has room for `cap` slots, and none past the first `n` is borrowed.
+        let slot = unsafe {
+            let to = self.s.add(at as usize);
+            to.write(slot);
+            &*to
+        };
+        self.n.set(at + 1);
+        Ok(slot)
+    }
     /// Reads only `keys` from now on.
     pub(crate) fn read_keys(&mut self, keys: &[i64]) -> Result<(), sift_host::SiftError> {
         // SAFETY: the parts were allocated in `cx`, so they do not outlive it.
@@ -299,7 +338,6 @@ pub(crate) struct CScopeRowSet {
     pub key_off: *mut u32,
     pub key_run: *mut u32,
     pub shape: SiftScopeShapeC,
-    pub sc: *const CScopeCfgFull,
     pub need: SiftScopeNeedMaskC,
     pub src: *mut u32,
     pub g: *mut u32,
@@ -368,8 +406,6 @@ pub(crate) struct CScopeDv {
     pub gran: *mut CScopeDvGran,
 }
 const _: () = {
-    assert!(size_of::<CScopeEntity>() == 168);
-    assert!(offset_of!(CScopeEntity, added_cube) == 104);
     assert!(size_of::<CScopeKeyDecl>() == 96);
     assert!(offset_of!(CScopeKeyDecl, joined) == 56);
     assert!(offset_of!(CScopeKeyDecl, cols) == 72);

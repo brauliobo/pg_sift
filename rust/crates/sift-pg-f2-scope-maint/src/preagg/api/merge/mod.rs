@@ -143,7 +143,7 @@ impl<'a> PreaggMergeJob<'a> {
     fn dictionary(&self, leaf: c_int) -> Result<*mut SiftDictEnc, SiftError> {
         let (rel, part) = (self.cubes.base.rel, ptr::from_ref(self.part).cast());
         // SAFETY: the base is open, and the part is one of it.
-        unsafe { part_dictionary(rel, part, leaf) }
+        unsafe { part_dictionary(&*rel, part, leaf) }
     }
 
     fn shape(&self, rows: u64, ngranules: u32) -> PayloadShape {
@@ -241,7 +241,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
     // SAFETY: the caller has the relations open, and passes the spec of the index, one of the parts of the base, the
     // published ledger or null, and the build.
     unsafe {
-        crate::pg_result_val(index, || {
+        crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || {
             let Some(previous) = previous.as_ref() else {
                 return Ok(false);
             };

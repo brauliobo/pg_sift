@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const
 }
 pub unsafe fn sift_rs_f2a_homes_init(
     s: *mut SiftHomeSetC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     budget: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -40,7 +40,7 @@ pub unsafe fn sift_rs_f2a_homes_runs(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
-    caller: *mut HostMemCtx,
+    caller: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (sr, hr) = (s, &*h);
@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_f2a_homes_runs(
             return Ok(());
         }
         let runs = sift_pg_base::guard::opt_slice_mut(sr.runs, 1 << SIFT_GRANULE_ROW_BITS);
-        sr.nruns = in_context(caller, || (*src).runs(gidx, runs))?.len() as u32;
+        sr.nruns = in_context(caller.as_ptr(), || (*src).runs(gidx, runs))?.len() as u32;
         if sr.nruns > hr.nrows {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: entity runs exceed granule row count"));
         }

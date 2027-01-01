@@ -35,8 +35,6 @@ extern const struct {
 #define sift_f2s3_chk_heap_tid_step_rs (sift_fn_tbl_22_heap.sift_f2s3_chk_heap_tid_step_rs)
 #define sift_f2s3_chk_heap_recheck_slice_rs (sift_fn_tbl_22_heap.sift_f2s3_chk_heap_recheck_slice_rs)
 #define sift_f2s3_chk_heap_recheck_clear_rs (sift_fn_tbl_22_heap.sift_f2s3_chk_heap_recheck_clear_rs)
-static inline bool sift_mm_test(SiftMeasMask m, uint32_t i) { return ((m.w[i >> 6] >> (i & 63U)) & 1U) != 0; }
-static inline void sift_mm_set(SiftMeasMask *m, uint32_t i) { m->w[i >> 6] |= UINT64_C(1) << (i & 63U); }
 typedef struct ChkKeyCounts {
 	uint64 parts;
 	uint64 granules;
@@ -69,27 +67,6 @@ Datum sift_test_journal_slot_probes(PG_FUNCTION_ARGS) { PG_RETURN_INT64(sift_f2s
 Datum sift_test_journal_lookup_stats(PG_FUNCTION_ARGS) { PG_RETURN_INT64(sift_f2s3_jrnl_test_read_rs(PG_GETARG_INT32(0) == 0 ? 1 : 2, PG_GETARG_BOOL(1))); }
 #endif
 SiftRehomeStats	  sift_rehome_stats;
-void sift_scope_meta_fit(const SiftScopeMeta *m, SiftScopeCubeAcc *a)
-{
-	const SiftScopeMapMeasures *maps = &m->map_meas;
-	SiftScopeShape				to = a->shape;
-	if (!maps->n || m->list_meas.n || !a->shape.nmeas || a->shape.nmeas >= maps->entry[0].slot + maps->n)
-		return;
-	to.nmeas = maps->entry[0].slot + maps->n;
-	for (int i = 0; i < maps->n; i++) {
-		const SiftScopeMapMeasure *e = &maps->entry[i];
-		int						   first = 0;
-		while (maps->entry[first].val_leaf != e->val_leaf)
-			first++;
-		if (e->slot >= a->shape.nmeas) {
-			if (sift_mm_test(a->shape.float_meas, maps->entry[first].slot))
-				sift_mm_set(&to.float_meas, e->slot);
-			if (sift_mm_test(a->shape.bin_meas, maps->entry[first].slot))
-				sift_mm_set(&to.bin_meas, e->slot);
-		}
-	}
-	sift_scube_widen(a, &to);
-}
 typedef Datum (*ReadWideBlob)(Relation, const char *, uint32, Oid, int16, MemoryContext);
 typedef struct WideCheck {
 	Relation	 rel;

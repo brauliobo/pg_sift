@@ -40,10 +40,7 @@ use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_init_budget, sift_rs_f2a_pcw_set_borrow_source, sift_scope_part_id_in, sift_u64_in_sorted,
 };
 use crate::f2::cube::part_contrib_codec::pcontrib_hdr;
-use crate::f2::cube::pool::{
-    pool_take, sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_seal, sift_scpool_close,
-    sift_scpool_section,
-};
+use crate::f2::cube::pool::{pool_take, sift_rs_f2a_scpool_init, sift_scpool_close, sift_scpool_section};
 use crate::f2::cube::ring_io::{sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append};
 use crate::f2::cube::route::{sift_rs_f2a_scope_ent_route, sift_rs_f2a_scope_member_keys};
 use crate::f2::cube::{palloc, pfree};

@@ -14,7 +14,7 @@ use crate::host::{
     DerivedPayloadRange, SiftConnStamp, SiftDerivedLedger, SiftDerivedListPart, SiftDerivedRecord,
     SiftDerivedSourcePart, SiftLookupDirtyView,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ops::Range;
 use core::ptr;
@@ -22,7 +22,6 @@ use sift_abi::pg::BLCKSZ;
 use sift_f2_derived::lookup::{SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_UNUSED};
 use sift_f2_derived::record::{SIFT_DERIVED_PART_ID, apply_conn_stamp_cert, is_synthetic_gen};
 use sift_f2_part::lookup::cache::PlanPayloadCache;
-use sift_f2_part::lookup::decl::lookup_impact_label;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps as _, McxtRef};
@@ -599,15 +598,5 @@ pub unsafe fn sift_lookup_plan_part(
             return Ok(true);
         }
         Ok(false)
-    }
-}
-pub fn sift_lookup_impact_label(kinds: u32) -> *const c_char {
-    match lookup_impact_label(kinds) {
-        "entity+mapping" => c"entity+mapping".as_ptr(),
-        "entity" => c"entity".as_ptr(),
-        "mapping" => c"mapping".as_ptr(),
-        "route-only" => c"route-only".as_ptr(),
-        "unused" => c"unused".as_ptr(),
-        _ => c"lookup".as_ptr(),
     }
 }

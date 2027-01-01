@@ -145,7 +145,7 @@ pub struct SiftRefreshSpecInfoC {
 sift_pg_base::from_zeros!(SiftRefreshSpecInfoC);
 /// C-ABI mirror of `SiftEntityMonthAcc`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftEntityMonthAccC {
     pub mcxt: *mut HostMemCtx,
     pub shape: SiftScopeShapeC,
@@ -255,7 +255,7 @@ pub struct SiftScopeSubLossC {
 sift_pg_base::from_zeros!(SiftScopeSubLossC);
 /// C-ABI mirror of `SiftScopeMonthEntry`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftScopeMonthEntryC {
     pub month_id: i32,
     pub cube: SiftScopeCubeAccC,
@@ -276,7 +276,7 @@ pub struct SiftScopeMonthTableC {
 sift_pg_base::from_zeros!(SiftScopeMonthTableC);
 /// C-ABI mirror of `SiftMaxHeap`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug, Default)]
 pub struct SiftMaxHeapC {
     pub n: u32,
     pub cap: u32,
@@ -372,7 +372,6 @@ pub struct SiftScopeDirtyC {
     pub rows_only: bool,
 }
 pub use sift_pg_f2_storage::host::SiftScopePairMapC;
-pub type SiftGroupFnC = unsafe fn(a: *const SiftScopeCubeAccC, dst: *mut c_char, src: *const c_char, nk: u32);
 pub type SiftKeepPartFnC = unsafe fn(arg: *mut c_void, part_gen: u64) -> bool;
 
 sift_pg_base::from_zeros!(SiftScopeParMergePlanC, SiftOptStreamWriterC, SiftScopeDictC, SiftScopeAbsorbedC);

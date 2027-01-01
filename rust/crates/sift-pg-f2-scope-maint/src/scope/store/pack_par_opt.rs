@@ -2,12 +2,12 @@ use super::pack_par::{
     OptPackBatch, PackQueue, PackWindow, PackedSub, PackedSubs, SIFT_CC_ALG_ZSTD, append_unit, compress_opt_block_zstd,
     pack_slots, reuse_unit, run_pack_window, sift_f2b_hook_pack_threads,
 };
-use super::{CScopePlaneSpan, SIFT_SCOPE_EXTENT_BIT, host_pfree};
+use super::{SIFT_SCOPE_EXTENT_BIT, ScopePlaneSpan};
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 use crate::f2::consts::{SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2};
 use crate::scope::store::chunk::opt_pack::{try_mark_opt_reused, write_opt_block_payload};
-use crate::scope::store::chunk::part_pack::{CScopeOptSubEntry, sift_rs_f2b_opt_read_old_ents};
+use crate::scope::store::chunk::part_pack::{CScopeOptSubEntry, load_old_opt_ents};
 use crate::scope::store::chunk::planes_io::{le_u16, le_u32, le_u64};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopePackedRange, CScopeSubChunk, SubIndexPatch};
 use core::mem::size_of;
@@ -19,16 +19,16 @@ use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 use sift_pg_base::colz;
 fn spans_match_range(
-    a: &[CScopePlaneSpan],
+    a: &[ScopePlaneSpan],
     a_base: u64,
     a_len: u64,
-    b: &[CScopePlaneSpan],
+    b: &[ScopePlaneSpan],
     b_base: u64,
     b_len: u64,
 ) -> bool {
     let (mut a_rest, mut b_rest) = (a, b);
     let (a_end, b_end) = (a_base + a_len, b_base + b_len);
-    let skip_out = |sl: &[CScopePlaneSpan], base: u64, end: u64| {
+    let skip_out = |sl: &[ScopePlaneSpan], base: u64, end: u64| {
         sl.iter()
             .take_while(|sp| {
                 u64::from(sp.off) + u64::from(sp.nrec) * u64::from(sp.width) <= base || u64::from(sp.off) >= end
@@ -57,7 +57,7 @@ pub(crate) unsafe fn pack_or_reuse_subs(
     raw_obj: Section<'_>,
     start: u64,
     raw_len: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
     level: i32,
     out: &mut dyn ScopeOut,
     old_ctree: *mut CScopeChunkReader,
@@ -85,12 +85,7 @@ pub(crate) unsafe fn pack_or_reuse_subs(
                     }
                 }
                 let mut nb = [0u8; 4];
-                crate::scope::store::pg_leaf::ctree_packed_read(
-                    old_ctree.cast(),
-                    old_blob_off,
-                    4,
-                    nb.as_mut_ptr().cast(),
-                )?;
+                crate::scope::store::pg_leaf::ctree_packed_read(&mut *old_ctree, old_blob_off, &mut nb)?;
                 old_nsub = u32::from_le_bytes(nb);
                 if old_nsub == 0 || 4 + u64::from(old_nsub) * (size_of::<CScopeSubChunk>() as u64) > old_blob_len {
                     old_nsub = 0;
@@ -104,10 +99,9 @@ pub(crate) unsafe fn pack_or_reuse_subs(
             old_idx.resize(old_nsub as usize, CScopeSubChunk::default());
             let ob = (old_nsub as usize) * size_of::<CScopeSubChunk>();
             crate::scope::store::pg_leaf::ctree_packed_read(
-                old_ctree.cast(),
+                &mut *old_ctree,
                 old_blob_off + 4,
-                ob as u64,
-                old_idx.as_mut_ptr().cast(),
+                sift_pg_base::guard::opt_slice_mut(old_idx.as_mut_ptr().cast(), ob),
             )?;
         }
         if !old_idx.is_empty()
@@ -176,7 +170,7 @@ pub(crate) unsafe fn pack_or_reuse_subs(
                 let off = out.len() - base_off;
                 let len = if sub.reused {
                     let copy = &mut slots[i * cap..][..sub.clen as usize];
-                    reuse_unit(out, old_ctree, old_blob_off + old_idx[gi].off, copy)?;
+                    reuse_unit(out, &mut *old_ctree, old_blob_off + old_idx[gi].off, copy)?;
                     sub.clen | old_idx[gi].len & SIFT_SCOPE_SUB_PLANES
                 } else {
                     let payload = sub.payload(i, &slots, cap, &raw);
@@ -191,7 +185,7 @@ pub(crate) unsafe fn pack_or_reuse_subs(
 }
 /// Appends the stored bytes of `old_ent` again, read through `copy`, and says whether they are usable.
 pub(crate) unsafe fn copy_old_sub(
-    old_ctree: *mut CScopeChunkReader,
+    old_ctree: &mut CScopeChunkReader,
     out: &mut dyn ScopeOut,
     ent: &mut CScopeOptSubEntry,
     old_ent: &CScopeOptSubEntry,
@@ -206,7 +200,7 @@ pub(crate) unsafe fn copy_old_sub(
     copy.resize(copy.len().max(clen as usize), 0);
     let copy = &mut copy[..clen as usize];
     let off = old_blob_off + old_ent.blob_off;
-    unsafe { super::pg_leaf::ctree_packed_read(old_ctree.cast(), off, u64::from(clen), copy.as_mut_ptr().cast()) }?;
+    unsafe { super::pg_leaf::ctree_packed_read(old_ctree, off, copy) }?;
     out.append(copy)?;
     ent.comp_len = old_ent.comp_len;
     Ok(true)
@@ -309,13 +303,7 @@ pub(crate) unsafe fn pack_opt_subs(
         if !is_v2 {
             crate::scope::store::chunk::opt_pack::push_opt_blocks(&mut ents, ft_restarts_off, raw_len, max_sub);
         }
-        let mut old_cnt = 0u32;
-        let old_ptr = sift_rs_f2b_opt_read_old_ents(old_ctree.cast(), old_blob_off, old_blob_len, &mut old_cnt)?;
-        let mut old_ents: Vec<CScopeOptSubEntry> = Vec::new();
-        if !old_ptr.is_null() && old_cnt > 0 {
-            old_ents.extend_from_slice(sift_pg_base::guard::opt_slice(old_ptr, old_cnt as usize));
-            host_pfree(old_ptr);
-        }
+        let old_ents = load_old_opt_ents(old_ctree.as_mut(), old_blob_off, old_blob_len)?;
         out.put(&SIFT_SCOPE_OPT_VAR_BIT)?;
         let mut copy: Vec<u8> = Vec::new();
         let mut fallback_comp: Vec<u8> = Vec::new();
@@ -339,7 +327,7 @@ pub(crate) unsafe fn pack_opt_subs(
                         if try_mark_opt_reused(out, old_blob_off, old_blob_len, &oe, ent)? {
                             return Ok(());
                         }
-                        reused = copy_old_sub(old_ctree, out, ent, &oe, old_blob_off, old_blob_len, &mut copy)?;
+                        reused = copy_old_sub(&mut *old_ctree, out, ent, &oe, old_blob_off, old_blob_len, &mut copy)?;
                     }
                     if !reused {
                         let comp = if sub.compressed {

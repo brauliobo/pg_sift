@@ -11,7 +11,6 @@ use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 
 /// The rows of each member in edge `e`, to be added to the member's stored whole months if the window has any.
 /// Stored months keep no distinct sets, so the edges that join them are read without theirs.
@@ -23,7 +22,7 @@ pub(crate) fn joined_edge_cubes(
     cubes: &mut [SiftScopeCubeAccC],
     has: &mut [bool],
 ) -> Result<(), SiftError> {
-    sc.members_cubes(members, to_f2b_span(dp.edges[e]), cubes, has)?;
+    sc.entity().members_cubes(members, to_f2b_span(dp.edges[e]), cubes, has)?;
     if dp.has_whole {
         // A set that the shape no longer counts stays owned by its cube, which frees it.
         cubes.iter_mut().for_each(|cube| cube.shape.ndsets = 0);
@@ -49,7 +48,7 @@ where
 {
     unsafe {
         let mut reader = EmCubeReader::open(meta, need)?;
-        let mut edge_cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+        let mut edge_cubes: Vec<SiftScopeCubeAccC> = super::super::empty_cubes(SIFT_SCOPE_MEMBERS_BATCH);
         let mut edge_has = [false; SIFT_SCOPE_MEMBERS_BATCH];
         if sp.by_month {
             if dp.has_whole {
@@ -107,7 +106,12 @@ where
                     }
                     check_interrupts_rs()?;
                     let nb = batch.len();
-                    sc.members_cubes(batch, to_f2b_span(edge_span), &mut edge_cubes[..nb], &mut edge_has[..nb])?;
+                    sc.entity().members_cubes(
+                        batch,
+                        to_f2b_span(edge_span),
+                        &mut edge_cubes[..nb],
+                        &mut edge_has[..nb],
+                    )?;
                     let mut err_opt: Option<SiftError> = None;
                     for (i, &eid) in batch.iter().enumerate() {
                         if !edge_has[i] {
@@ -168,8 +172,7 @@ where
                             }
                             scube_free(&mut edge_cubes[i]);
                         } else {
-                            accs[i].0 = edge_cubes[i];
-                            edge_cubes[i] = FromZeros::new_zeroed();
+                            accs[i].0 = core::mem::take(&mut edge_cubes[i]);
                             have[i] = true;
                             if let Err(err) = crate::f2::cube::abi::sift_f2a_scope_meta_fit(meta, &mut accs[i].0) {
                                 err_opt = Some(err);
@@ -195,7 +198,7 @@ where
                         if *hr {
                             scube_merge(ro, &accs[i].0)?;
                         } else {
-                            scube_copy(ro, &accs[i].0);
+                            scube_copy(ro, &accs[i].0)?;
                             *hr = true;
                         }
                     }

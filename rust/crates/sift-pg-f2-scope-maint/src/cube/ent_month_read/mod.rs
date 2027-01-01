@@ -69,7 +69,7 @@ impl<'a> EmOut<'a> {
         let limit = if pool_limit == 0 { sift_f2a_em_default_pool_limit() } else { pool_limit };
         let pool = || unsafe {
             let mut pool = SiftScopePoolC::new_zeroed();
-            sift_rs_f2a_scpool_init(&mut pool, sift_host_current_mcxt(), limit)?;
+            sift_rs_f2a_scpool_init(&mut pool, sift_pg_base::pg::context(sift_host_current_mcxt()), limit)?;
             sift_scpool_attach_budget(&mut pool, budget);
             Ok::<_, SiftError>(pool)
         };

@@ -2,7 +2,6 @@ use super::*;
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_sbld_ref_append as sift_f2a_sbld_preagg_ref_append;
-pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_sbld_key_acc as sift_f2a_sbld_preagg_key_acc;
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap as sift_f2a_scope_inline_pool_cap;
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth as sift_f2a_scope_ring_depth;
 pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_key_gross_cube as sift_f2a_scope_key_gross_cube;
@@ -21,7 +20,6 @@ pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_hits_any as
 pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_refs as sift_f2a_scope_node_refs;
 pub(crate) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_sbld_part_switch as sift_f2a_sbld_preagg_part_switch;
 pub(crate) use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id as sift_f2a_scope_node_part_id;
-pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_append as sift_f2a_scpool_append;
 pub(crate) use crate::f2::cube::pool::sort::{
     sift_rs_f2a_scpool_append_section as sift_f2a_scpool_append_section, sift_scpool_section as sift_f2a_scpool_section,
 };
@@ -36,20 +34,19 @@ pub(crate) unsafe fn sift_f2a_scpool_attach_budget(p: *mut crate::cube::abi::Sif
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_init(
     p: *mut c_void,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_init(p.cast(), mcxt, limit) }
 }
 pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_init_blk as sift_f2a_scpool_init_blk;
 pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_init_entries as sift_f2a_scpool_init_entries;
-pub(crate) use crate::f2::cube::pool::sort::sift_rs_f2a_scpool_seal as sift_f2a_scpool_seal;
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_stream_and_close(
     out: &mut dyn ScopeOut,
     p: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close(out, p.cast()) }
+    unsafe { crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close(out, &mut *p.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_finish(s: *mut c_void) -> Result<Section<'static>, sift_host::SiftError> {
@@ -113,7 +110,7 @@ pub(crate) unsafe fn sift_f2a_scsort_close(s: *mut c_void) -> Result<(), sift_ho
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_init_mpost(
     s: *mut c_void,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     budget: *mut c_void,
     rec_size: usize,
 ) -> Result<(), sift_host::SiftError> {
@@ -132,7 +129,7 @@ pub(crate) unsafe fn sift_f2a_scsort_init_mpost(
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_init_route(
     s: *mut c_void,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     budget: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -150,7 +147,7 @@ pub(crate) unsafe fn sift_f2a_scsort_init_route(
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_init_time(
     s: *mut c_void,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     budget: *mut c_void,
     rec_size: usize,
 ) -> Result<(), sift_host::SiftError> {

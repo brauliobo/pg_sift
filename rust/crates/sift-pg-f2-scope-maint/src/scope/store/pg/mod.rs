@@ -110,8 +110,8 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
 #[inline]
 pub(crate) unsafe fn pg_open_keymap_rel(
     sub: u64,
-    heap: *mut HostRel,
-    ix: *mut sift_abi::HostRel,
+    heap: &HostRel,
+    ix: &sift_abi::HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
     second_att: bool,
     write: bool,
@@ -126,8 +126,8 @@ pub(crate) unsafe fn pg_open_keymap_rel(
         let mut a_u1: u64 = 0;
         sift_pg_base::guard::call_host(|err| match sub {
             12 => crate::scope::store::pg::storage::sift_f2s_pg_scope_relation(
-                heap,
-                ix,
+                heap.as_ptr(),
+                ix.as_ptr(),
                 spec.cast(),
                 &raw mut a_i1,
                 &raw mut a_i2,
@@ -135,8 +135,8 @@ pub(crate) unsafe fn pg_open_keymap_rel(
                 err,
             ),
             13 => crate::scope::store::pg::storage::sift_f2s_pg_scope_relation_index(
-                heap,
-                ix,
+                heap.as_ptr(),
+                ix.as_ptr(),
                 spec.cast(),
                 &raw mut a_i1,
                 &raw mut a_i2,
@@ -196,7 +196,7 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_enter(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     name: *const core::ffi::c_char,
 ) -> Result<(*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
     let mut scx = ptr::null_mut();

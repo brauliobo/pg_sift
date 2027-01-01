@@ -54,7 +54,7 @@ const MERGE_SEC_WIN_BYTES: u64 = 16 * 1024;
 const MERGE_SEC_WIN_SLACK: u64 = 2 * 1024;
 use crate::f2::cube::common::em_min_rows;
 #[inline]
-unsafe fn merge_sample_peak(job: &SiftScopeMergeJobC, root_cx: *mut HostMemCtx) {
+unsafe fn merge_sample_peak(job: &SiftScopeMergeJobC, root_cx: &HostMemCtx) {
     unsafe {
         if !job.peak_bytes.is_null() {
             let cur = sift_f2a_mcxt_mem_allocated(root_cx, true) as u64;

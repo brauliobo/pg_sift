@@ -273,6 +273,7 @@ dependencies = [
  "sift-f2-l0",
  "sift-f2-manifest",
  "sift-f2-part",
+ "sift-f2-scope-store",
  "sift-f2-wire",
  "sift-host",
  "sift-maint",

@@ -7,7 +7,7 @@ fn damaged_summary() -> sift_host::SiftError {
     crate::err_of(SiftStatus::ErrInvariant, "scope cube subtract: damaged summary")
 }
 pub(crate) unsafe fn scube_group_sub_inner(
-    a: &SiftScopeCubeAccC,
+    shape: &SiftScopeShapeC,
     drec: *mut c_char,
     srec: *const c_char,
     nk: u32,
@@ -17,21 +17,21 @@ pub(crate) unsafe fn scube_group_sub_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ((dm, de, db), (sm, se, sb)) =
-            (ops::rec_agg_ptrs(&a.shape, drec, nk), ops::rec_agg_ptrs(&a.shape, srec.cast_mut(), nk));
+            (ops::rec_agg_ptrs(shape, drec, nk), ops::rec_agg_ptrs(shape, srec.cast_mut(), nk));
         let rem_cnt = {
             let dc = rec_cnt_mut(drec, nk);
             *dc = (*dc).checked_sub(*rec_cnt_mut(srec.cast_mut(), nk)).ok_or_else(damaged_summary)?;
             *dc
         };
-        let nmeas = usize::from(a.shape.nmeas);
-        let nbins = crate::cube::extrema::shape_nbins(&a.shape) as usize;
+        let nmeas = usize::from(shape.nmeas);
+        let nbins = crate::cube::extrema::shape_nbins(shape) as usize;
         let dm = sift_pg_base::guard::opt_slice_mut(dm, nmeas);
         let sm = sift_pg_base::guard::opt_slice(sm, nmeas);
         let de = sift_pg_base::guard::opt_slice_mut(de, nmeas);
         let se = sift_pg_base::guard::opt_slice(se, nmeas);
         let db = sift_pg_base::guard::opt_slice_mut(db, nbins);
         let sb = sift_pg_base::guard::opt_slice(sb, nbins);
-        for m in 0..u32::from(a.shape.nmeas) {
+        for m in 0..u32::from(shape.nmeas) {
             if !mm_test(meas_mask, m) {
                 continue;
             }
@@ -40,11 +40,11 @@ pub(crate) unsafe fn scube_group_sub_inner(
             dg.nn = dg.nn.checked_sub(sg.nn).ok_or_else(damaged_summary)?;
             if !de.is_empty() {
                 let (dex, sex) = (&mut de[mi], &se[mi]);
-                if crate::cube::extrema::dset::ext_sub2_rec(&a.shape, m, sg.nn > 0, dg.nn, dex, sex) {
+                if crate::cube::extrema::dset::ext_sub2_rec(shape, m, sg.nn > 0, dg.nn, dex, sex) {
                     mm_set(ext_loss, m);
                 }
             }
-            if mm_test(a.shape.float_meas, m) {
+            if mm_test(shape.float_meas, m) {
                 let gross = dg.val.sum_f;
                 dg.val.sum_f -= sg.val.sum_f;
                 if dg.nn == 0 {
@@ -56,8 +56,8 @@ pub(crate) unsafe fn scube_group_sub_inner(
                 let s = i128_from_a8(dg.val.sum).wrapping_sub(i128_from_a8(sg.val.sum));
                 dg.val.sum = i128_to_a8(s);
             }
-            if !db.is_empty() && mm_test(a.shape.bin_meas, m) {
-                let bi = shape_bin_ord(&a.shape, m) as usize;
+            if !db.is_empty() && mm_test(shape.bin_meas, m) {
+                let bi = shape_bin_ord(shape, m) as usize;
                 let (dbin, sbin) = (&mut db[bi], &sb[bi]);
                 for b in 0..5 {
                     if dbin.bin_n[b] < sbin.bin_n[b] {
@@ -78,31 +78,17 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
     mask_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut tmp, mut copied) = (NONE_CUBE.0, false);
+        let mut tmp = CubeGuard::default();
         let meas_mask = mm_or(need.meas_mask, need.map_mask);
         let (init_ndims, init_nrollups) = (u32::from((&*dst).shape.ndims), u32::from((&*dst).shape.nrollups));
         let groups = need_group_mask(need, init_ndims, init_nrollups);
-        let src = match scube_align(dst, src_in, &mut tmp, &mut copied) {
-            Ok(p) => p,
-            Err(st) => {
-                if copied {
-                    sift_scube_free(&mut tmp);
-                }
-                return Err(st);
-            }
-        };
-        let (dr, sr, lr) = (&mut *dst, &*src, &mut *loss);
+        let (dr, lr) = (&mut *dst, &mut *loss);
+        let sr = scube_align(dr, &*src_in, &mut tmp)?;
         let s = dr.shape;
         if dr.row_count < sr.row_count {
-            if copied {
-                sift_scube_free(&mut tmp);
-            }
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope cube subtract: more rows out than in"));
         }
         if !shape_equal_ref(&s, &sr.shape) {
-            if copied {
-                sift_scube_free(&mut tmp);
-            }
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope cube subtract: shapes differ"));
         }
         let (mut mask, rem_rows) = (0u32, dr.row_count - sr.row_count);
@@ -179,9 +165,9 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
         }
         let ndall = ndim_all(dr);
         for i in 0..ndall {
-            let dd = dim_at_ptr(dst, i);
-            let sd = dim_at_ptr(src.cast_mut(), i);
-            let (dd_ovf, sd_ovf) = ((&*dd).overflow, (&*sd).overflow);
+            let dd = dim_at_mut(dr, i);
+            let sd = dim_at(sr, i);
+            let (dd_ovf, sd_ovf) = (dd.overflow, sd.overflow);
             if (groups & (1u16 << i)) == 0 || dd_ovf {
                 continue;
             }
@@ -190,11 +176,8 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             } else {
                 let mut ext_loss = SiftMeasMaskC::default();
                 let mut flt_loss = SiftMeasMaskC::default();
-                let st = sdim_sub_checked(dr, dd, sd, meas_mask, &mut ext_loss, &mut flt_loss);
+                let st = sdim_sub_checked(&s, dd, sd, meas_mask, &mut ext_loss, &mut flt_loss);
                 if !st.is_ok() {
-                    if copied {
-                        sift_scube_free(&mut tmp);
-                    }
                     return st;
                 }
                 lr.groups = mm_or(lr.groups, ext_loss);
@@ -214,15 +197,12 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             let ds = sr.dset[d as usize];
             if !ds.is_null() {
                 let ds = &*ds;
-                let (dn, dovf) = (ds.n, ds.overflow);
+                let (dn, dovf) = (ds.count(), ds.overflow);
                 if dn > 0 || dovf {
                     lr.dsets |= 1u32 << d;
                     mask |= SIFT_SUB_DSETS;
                 }
             }
-        }
-        if copied {
-            sift_scube_free(&mut tmp);
         }
         *mask_out = mask;
         Ok(())
@@ -231,7 +211,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
 pub unsafe fn sift_scube_group(a: *const SiftScopeCubeAccC, dim: u32, key: i64) -> *const c_char {
     unsafe {
         let sh = ptr::addr_of!((&*a).shape);
-        let d_ptr = dim_at_ptr(a.cast_mut(), dim);
+        let d_ptr = dim_at(&*a, dim);
         sift_sdim_sort(&*sh, d_ptr);
         if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) { dim_rec(&*sh, &*d_ptr, at) } else { ptr::null() }
     }
@@ -254,7 +234,7 @@ pub(crate) unsafe fn sift_smonth_clear(t: *mut SiftScopeMonthTableC) {
         tr.bytes = (tr.cap as usize) * size_of::<SiftScopeMonthEntryC>();
     }
 }
-pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
+pub unsafe fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
     unsafe {
         sift_smonth_clear(t);
         pfree((&*t).e);

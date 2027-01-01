@@ -82,8 +82,14 @@ unsafe fn merge_ranges<'a>(
     let flags = ranges.iter().fold(0, |flags, r| flags | r.format_flags);
     // SAFETY: the index is open, and the bytes of a range stay while it is merged.
     unsafe {
-        let mut open =
-            |at: usize| open_range(index, spec.plan.ncols, &ranges[at], crate::pg_result_val(index, || read(at)));
+        let mut open = |at: usize| {
+            open_range(
+                index,
+                spec.plan.ncols,
+                &ranges[at],
+                crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || read(at)),
+            )
+        };
         sift_preagg_merge_inputs(&mut open, ranges.len() as c_int, granules, flags, granularity, None)
     }
 }
@@ -154,7 +160,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
             let shape = PayloadShape { level, ncols, rows: part.nrows, ngranules: part.ngranules, granule_rows };
             // SAFETY: as above. There are no dictionaries.
             let rolled =
-                guard(|| unsafe { sift_preagg_rollup_partials(index.as_ptr(), ptr::null(), shape, partials) })?;
+                guard(|| unsafe { sift_preagg_rollup_partials(&*index.as_ptr(), ptr::null(), shape, partials) })?;
             payload = rolled.map(summary);
             match &mut payload {
                 Some(payload) => payload.push(PayloadSection::new(SiftSectionTag::SecPreaggRollup, partials)),

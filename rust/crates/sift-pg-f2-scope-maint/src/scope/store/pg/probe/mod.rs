@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     overlaps
 }
 pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     version: u64,
     mut bloom: u64,
     gated: bool,
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     let mut a_u4: u64 = 0;
     sift_pg_base::guard::call_host(|err| unsafe {
         access::sift_f2s_pg_struct_read_begin(
-            rel.cast(),
+            rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
             ptr::null_mut(),
             (&raw mut bloom).cast(),
             1,
@@ -228,19 +228,19 @@ pub(crate) unsafe fn pairs_lead(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_key_map_open_rel(
-    heap: *mut HostRel,
-    ix: *mut c_void,
-    spec: *const c_void,
+    heap: &HostRel,
+    ix: *mut HostRel,
+    spec: *const sift_abi::handles::SiftAggSpec,
     write: bool,
     out: &mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sub = if heap == ix.cast() { 13 } else { 12 };
+        let sub = if heap.as_ptr() == ix.cast() { 13 } else { 12 };
 
         crate::scope::store::pg::pg_open_keymap_rel(
             sub,
             heap,
-            ix.cast(),
+            &*ix.cast::<sift_abi::HostRel>(),
             spec.cast(),
             true,
             write,

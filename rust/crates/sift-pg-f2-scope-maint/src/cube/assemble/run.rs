@@ -1,6 +1,8 @@
 use super::*;
 use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::record_bytes;
 pub unsafe fn sift_rs_f2a_refresh_run(
     job: *mut crate::cube::abi::RustRefreshJob,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -156,11 +158,10 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let cur_cx = sift_host_current_mcxt();
         let mut pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut entries_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        sift_rs_f2a_scpool_init(&raw mut pool, cur_cx, pool_inline)?;
-        sift_rs_f2a_scpool_init_entries(&raw mut entries_pool, cur_cx)?;
+        sift_rs_f2a_scpool_init(&raw mut pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        sift_rs_f2a_scpool_init_entries(&raw mut entries_pool, sift_pg_base::pg::context(cur_cx))?;
         let (pool, entries_pool) = (&mut pool, &mut entries_pool);
         pool.borrow_source = sinfo.output.borrow_source();
-        let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
         let mut nentries = 0u32;
         let swap_s = sift_pg_base::guard::opt_slice(swap, (base) as usize);
         for i in 0..base {
@@ -176,14 +177,15 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 if !sw.is_null() {
                     let swr = &*sw;
                     e = swr.entry;
-                    sift_rs_f2a_scpool_append(pool, swr.bytes.cast(), u64::from(e.cube_len))?;
+                    (*pool)
+                        .append(sift_pg_base::guard::opt_slice(swr.bytes.cast(), (u64::from(e.cube_len)) as usize))?;
                 } else {
                     let coff = sift_rs_f2a_scope_l0_cube_off(&*old, i, &e)?;
-                    pool_take(pool, oldr.l0.get(), coff, u64::from(e.cube_len))?;
+                    pool_take(&mut *pool, oldr.l0.get(), coff, u64::from(e.cube_len))?;
                 }
             }
             e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;
-            sift_rs_f2a_scpool_append(entries_pool, ptr::from_ref(&e).cast(), esz)?;
+            (*entries_pool).append(record_bytes(core::slice::from_ref(&e)))?;
             nentries += 1;
         }
         pfree(swap);
@@ -201,9 +203,9 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             for &sw in &added {
                 let swr = &*sw;
                 let mut e = swr.entry;
-                sift_rs_f2a_scpool_append(pool, swr.bytes.cast(), u64::from(e.cube_len))?;
+                (*pool).append(sift_pg_base::guard::opt_slice(swr.bytes.cast(), (u64::from(e.cube_len)) as usize))?;
                 e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;
-                sift_rs_f2a_scpool_append(entries_pool, ptr::from_ref(&e).cast(), esz)?;
+                (*entries_pool).append(record_bytes(core::slice::from_ref(&e)))?;
                 nentries += 1;
             }
         }
@@ -211,9 +213,9 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             let mut e = SiftScopeL0SliceEntryC::default();
             scope_slice_at(fresh, i, &mut e)?;
             let coff = sift_rs_f2a_scope_l0_cube_off(fresh, i, &e)?;
-            sift_rs_f2a_scpool_append_section(pool, fresh.l0.get(), coff, u64::from(e.cube_len))?;
+            sift_rs_f2a_scpool_append_section(&mut (*pool), fresh.l0.get(), coff, u64::from(e.cube_len))?;
             e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;
-            sift_rs_f2a_scpool_append(entries_pool, ptr::from_ref(&e).cast(), esz)?;
+            (*entries_pool).append(record_bytes(core::slice::from_ref(&e)))?;
             nentries += 1;
         }
         let mut em: SiftEmitC = FromZeros::new_zeroed();
@@ -332,7 +334,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             wide,
             pool_inline,
             live_granules,
-            cur_cx,
+            sift_pg_base::pg::context(cur_cx),
             own_scratch,
             &raw mut scratch_pool,
             base_order,

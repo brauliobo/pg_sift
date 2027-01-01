@@ -1,30 +1,18 @@
 use super::{
     SIFT_MPOST_PART_COARSE, SiftBuildViewC, SiftEntityMonthAccC, SiftMpostWriterC, SiftRefreshJobSnapC,
     SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeGranMaskC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
-    SiftScopePartMapEntryC, SiftScopePoolC, sift_f2a_bld_view, sift_f2a_pcw_pools_fields, sift_f2a_rjob_get,
+    SiftScopePartMapEntryC, SiftScopePoolC, sift_f2a_pcw_pools_fields, sift_f2a_rjob_get,
 };
 use crate::cube::abi::Section;
 use crate::cube::gran_source::GranuleMove;
 use crate::cube::out::OutRef;
 use crate::f2::cube::abi::pg::cube_reads;
-use crate::f2::cube::wire::WireCurC;
+use crate::f2::cube::wire::WireCursor;
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostScopeBuildStats, SiftStatus};
 use sift_pg_base::pg::xact;
-#[inline]
-pub(crate) unsafe fn sift_f2a_bld_source_active_part_id(
-    b: *const crate::cube::abi::RustScopeBuild,
-    has_write_owners_out: &mut bool,
-) -> u64 {
-    unsafe {
-        let src = (&*b).spec.source;
-        let has_wo = !src.is_null() && (*src).has_owners;
-        *has_write_owners_out = has_wo;
-        if has_wo { (&*src).active_part_id } else { 0 }
-    }
-}
 pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
     job_v: *mut crate::cube::abi::RustRefreshJob,
     slice_base: u32,
@@ -145,18 +133,10 @@ pub(crate) unsafe fn sift_f2a_em_close_parts(a: *mut SiftEntityMonthAccC) {
     unsafe {
         let ar = &mut *a;
         if ar.parted {
-            let np = (ar.nparts as usize).min(ar.parts.len());
-            for p in 0..np {
-                crate::cube::abi::close_temp_file(&mut ar.parts[p].f);
-            }
+            ar.parts.iter_mut().for_each(|part| part.f = None);
             ar.parted = false;
         }
-        if !ar.pend.is_null() {
-            let pend_s = sift_pg_base::guard::opt_slice_mut(ar.pend, ar.npend as usize);
-            for pe in pend_s {
-                crate::cube::abi::close_temp_file(&mut pe.f);
-            }
-        }
+        sift_pg_base::guard::opt_slice_mut(ar.pend, ar.npend as usize).iter_mut().for_each(|part| part.f = None);
         ar.npend = 0;
     }
 }
@@ -202,104 +182,94 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void) -> Result<(), sift
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn get_bld_view(b: *mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
+pub(crate) fn get_bld_view(b: &mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
     let mut v = SiftBuildViewC::default();
-    unsafe {
-        sift_f2a_bld_view(b, &raw mut v);
-        v
-    }
+    super::pg::fill_bld_view(b, &mut v);
+    v
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    caller_cx: *mut HostMemCtx,
+    b: &mut crate::cube::abi::RustScopeBuild,
+    caller_cx: &HostMemCtx,
     base_gidx: u32,
 ) {
     unsafe {
-        let v = get_bld_view(b);
-        *v.caller_ptr = caller_cx;
-        *v.in_granule = true;
-        let cur_pid = if *v.has_part_ids {
-            let mut has_wo = false;
-            let active_pid = sift_f2a_bld_source_active_part_id(b, &mut has_wo);
-            if has_wo {
-                active_pid
+        b.caller = caller_cx.as_ptr();
+        b.in_granule = true;
+        let cur_pid = if b.has_part_ids {
+            if let Some(src) = b.spec.source.as_ref().filter(|s| s.has_owners) {
+                src.active_part_id
             } else {
                 crate::f2::cube::part_contrib::sift_scope_part_id_in(
-                    *v.parts_ptr,
+                    b.parts,
                     ptr::null(),
-                    *v.part_ids_ptr,
-                    *v.nparts,
+                    b.part_ids,
+                    b.nparts,
                     base_gidx,
                 )
             }
         } else {
             0
         };
-        *v.cur_part_id = cur_pid;
-        crate::f2::cube::ent_month::run_writer::sift_em_set_part(*v.em_ptr, cur_pid);
+        b.cur_part_id = cur_pid;
+        crate::f2::cube::ent_month::run_writer::sift_em_set_part(b.em, cur_pid);
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     member: i64,
     month_id: i32,
     cube: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let v = get_bld_view(b);
-        crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(*v.em_ptr, member, month_id, 0, cube)
-    }
+    unsafe { crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(b.em, member, month_id, 0, cube) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     gidx: u32,
-    head: *const SiftScopeGranHeadC,
+    head: &SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let v = get_bld_view(b);
-        let mp = v.mpost;
-        if mp.is_null() || !(&*mp).active {
+        let mp = &mut b.mpost;
+        if !mp.active {
             return Ok(());
         }
-        let mask = *v.mask_ptr;
+        let mask = b.mask;
         if !mask.is_null() && (gidx < (&*mask).all_lo || gidx >= (&*mask).all_hi) {
             return Ok(());
         }
-        let (h, pid) = (&*head, *v.cur_part_id);
+        let (h, pid) = (head, b.cur_part_id);
         if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
             crate::f2::cube::mpost::sift_rs_f2a_mpost_note_granule(
                 mp,
                 pid,
                 gidx,
-                &*head,
+                head,
                 ptr::null(),
                 ptr::null(),
-                *v.caller_ptr,
+                sift_pg_base::pg::context(b.caller),
             )
         } else {
             let (lo, hi) = if h.member.has_min_max { (h.member.min, h.member.max) } else { (i64::MIN, i64::MAX) };
-            crate::f2::cube::mpost::sift_mpost_note_coarse(&mut *mp, pid, lo, hi);
+            crate::f2::cube::mpost::sift_mpost_note_coarse(mp, pid, lo, hi);
             Ok(())
         }
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     ngranules: u32,
     commit_stats: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let v = get_bld_view(b);
         if commit_stats {
-            *v.stats_core += u64::from(ngranules);
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[4] += 1;
-            *v.run_granules += ngranules;
+            b.stats_core[0] += u64::from(ngranules);
+            b.stats_core[4] += 1;
+            b.run_granules += ngranules;
         }
-        *v.in_granule = false;
+        b.in_granule = false;
         if commit_stats { crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_enforce_budget(b) } else { Ok(()) }
     }
 }
@@ -321,7 +291,11 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         };
         let mut out = (*job).spec.scratch;
         if out.is_null() {
-            crate::f2::cube::pool::sift_rs_f2a_scpool_init(scratch_pool, ptr::null_mut(), pool_inline)?;
+            crate::f2::cube::pool::sift_rs_f2a_scpool_init(
+                scratch_pool,
+                sift_pg_base::pg::context(ptr::null_mut()),
+                pool_inline,
+            )?;
             out = scratch_pool;
         }
         let bs = sift_f2a_rjob_subbuild_spec_init(job, slice_base, &mut *out);
@@ -406,7 +380,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
             let mut pb = 0u32;
             {
                 add_part_owned_at(
-                    b,
+                    &mut *b,
                     pe.part_gen,
                     pe.ngranules,
                     sift_pg_base::guard::opt_slice(part_ids, nparts as usize),
@@ -434,27 +408,6 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
             };
         }
         st
-    }
-}
-#[inline]
-fn wire_get_var(cur: &mut WireCurC) -> u64 {
-    unsafe {
-        let (mut val, mut shift) = (0u64, 0u32);
-        while cur.p < cur.end {
-            let b = (*cur.p) as u8;
-            cur.p = cur.p.add(1);
-            val |= u64::from(b & 0x7f) << shift;
-            if (b & 0x80) == 0 {
-                return val;
-            }
-            shift += 7;
-            if shift >= 64 {
-                cur.bad = true;
-                return 0;
-            }
-        }
-        cur.bad = true;
-        0
     }
 }
 pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
@@ -498,18 +451,14 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                         return Err(e);
                     }
                 };
-                let mut cur = WireCurC {
-                    p: raw.as_ptr().cast(),
-                    end: raw.as_ptr().cast::<c_char>().add(blk.data_len as usize),
-                    bad: false,
-                };
+                let mut cur = WireCursor::new(&raw[..blk.data_len as usize]);
                 let mut cur_mem = blk.first_member;
                 for i in 0..blk.nmembers {
                     if cur.bad || overflow {
                         break;
                     }
                     if i > 0 {
-                        cur_mem = (cur_mem as u64).wrapping_add(wire_get_var(&mut cur)) as i64;
+                        cur_mem = (cur_mem as u64).wrapping_add(cur.get_var()) as i64;
                     }
                     let st_a = sift_f2a_rdep_add(rdep_h.cast(), cur_mem, pi, &mut overflow);
                     if st_a.is_err() {
@@ -528,7 +477,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
     }
 }
 unsafe fn add_part_owned_at(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
     part_ids: &[u64],

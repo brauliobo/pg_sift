@@ -71,7 +71,7 @@ impl BridgeRead {
         ensure_callbacks();
         let (mut lock_rel, mut subxid) = (0, 0);
         // SAFETY: `of` takes live parts, whose relation is open.
-        unsafe { sift_pg_bridge_pin_rel((*self.0).rel, &mut lock_rel, &mut subxid) }?;
+        unsafe { sift_pg_bridge_pin_rel(&*((*self.0).rel), &mut lock_rel, &mut subxid) }?;
         self.update(|held| held.pin = Some(Pin { lock_rel, subxid }))
     }
     pub(super) fn unpin(self) {

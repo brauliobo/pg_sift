@@ -86,9 +86,11 @@ impl ScopeOpenHost for Host {
     fn pair_edits(&mut self) -> Result<Option<u32>, Infallible> {
         Ok(Some(self.edits))
     }
-    fn stamp_generation(&mut self) {}
-    fn take_edits(&mut self) -> bool {
-        false
+    fn stamp_generation(&mut self) -> Result<(), Infallible> {
+        Ok(())
+    }
+    fn take_edits(&mut self) -> Result<bool, Infallible> {
+        Ok(false)
     }
     fn translate_stored(&mut self) -> Result<Option<(u32, bool)>, Infallible> {
         Ok(None)
@@ -105,8 +107,9 @@ impl ScopeOpenHost for Host {
     fn key_unmoved(&mut self, _: u32) -> Result<bool, Infallible> {
         Ok(self.unmoved)
     }
-    fn drop_edits(&mut self) {
+    fn drop_edits(&mut self) -> Result<(), Infallible> {
         self.edits = 0;
+        Ok(())
     }
     fn dirty_keys(&mut self) -> Result<(), Infallible> {
         self.dirty = true;

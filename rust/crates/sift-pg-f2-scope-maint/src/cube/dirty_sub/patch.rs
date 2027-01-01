@@ -46,7 +46,7 @@ fn recompute_time_bounds(ar: &mut SiftScopeCubeAccC, dr: &SiftScopeDayTableC, mr
     ar.time_min_cnt = 0;
     ar.time_max_cnt = 0;
     if dr.n > 0 {
-        for de in unsafe { opt_slice(dr.e, dr.n as usize) } {
+        for de in dr.entries() {
             merge_day_time(ar, de);
         }
     } else {
@@ -63,10 +63,9 @@ unsafe fn repair_node_from_days(
     loss_mo: &mut SiftScopeSubLossC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let dnm = usize::from(dr.shape.nmeas);
-        let days = opt_slice(dr.e, dr.n as usize);
+        let days = dr.entries();
         let months = opt_slice_mut(mr.e, mr.n as usize);
-        let day_leaves = |slot: usize| opt_slice(dr.meas.add(slot * dnm), dnm);
+        let day_leaves = |slot: usize| dr.leaf_slice(slot as u32);
         if sub_loss_any_leaf(loss_mo) {
             let mut unrepaired_mo = false;
             for me in months.iter_mut() {

@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                 }
             }
             let (none, desc) = (ptr::null(), dir.add(g as usize));
-            let is_read = crate::pg_result_val(ptr::null_mut(), || {
+            let is_read = crate::pg_result_val(None, || {
                 Ok(guard(|| {
                     let (input, cols) = (input.cast(), cols.cast());
                     let (rows, selected) = (&raw mut nrows, &mut selected);
@@ -175,7 +175,7 @@ impl CubeSource<'_> {
                 &mut len,
             );
             if !data.is_null() {
-                sift_preagg_family_meta_ensure_compat(index);
+                sift_preagg_family_meta_ensure_compat(&*index);
             }
             (data, len)
         })?;
@@ -195,7 +195,7 @@ impl CubeSource<'_> {
                 &mut len,
             )?;
             if !data.is_null() {
-                sift_preagg_family_meta_ensure_compat(index);
+                sift_preagg_family_meta_ensure_compat(&*index);
             }
             Ok::<_, SiftError>((data, len))
         })??;
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
     unsafe {
         let mut len = 0u64;
         let raw = read_optional_sec(
-            rel,
+            &*rel,
             part.cast(),
             sift_f2_wire::tags::SiftSectionTag::SecPreaggCondStreams as u16,
             &mut len,

@@ -18,17 +18,6 @@ pub struct CPartRunSlot {
     pub pad: u32,
 }
 
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CParBudgetOut {
-    pub found: bool,
-    pub pad: [u8; 3],
-    pub nworkers: i32,
-    pub handoff_bytes: u64,
-    pub merge_handoff_bytes: u64,
-    pub share: usize,
-    pub merge_share: usize,
-}
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCowBlockRef {

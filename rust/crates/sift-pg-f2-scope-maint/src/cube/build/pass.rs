@@ -67,7 +67,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         }
         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[CUBE_GRANULES] += 1;
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
-            status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr);
+            status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
             if status.is_ok() {
                 let pgen = if has_source { active_gen } else { part_gen_in(*v.parts_ptr, *v.nparts, gidx) };
                 status = sift_rs_f2a_homes_keep_part(&mut *v.homes, pgen);
@@ -79,8 +79,15 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 || (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max))
         {
             let homes = if (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 { v.homes.cast_const() } else { ptr::null() };
-            status =
-                sift_rs_f2a_mpost_note_granule(v.mpost, *v.cur_part_id, gidx, &h, ptr::null(), homes, *v.caller_ptr);
+            status = sift_rs_f2a_mpost_note_granule(
+                v.mpost,
+                *v.cur_part_id,
+                gidx,
+                &h,
+                ptr::null(),
+                homes,
+                sift_pg_base::pg::context(*v.caller_ptr),
+            );
         }
         let mut nlive = 0u32;
         if status.is_ok() {
@@ -139,7 +146,8 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                     status = spm_key_ordinal_res(&*v.pm, h.key.min, &mut ord);
                 }
                 if status.is_ok() && (sp.flags & SIFT_SMETA_CLUSTERED_11) != 0 {
-                    status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr);
+                    status =
+                        sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
                 }
                 let (mut fit, o) = (0u32, ord as u32);
                 if status.is_ok() {
@@ -179,7 +187,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                             &h,
                             src,
                             ptr::null(),
-                            *v.caller_ptr,
+                            sift_pg_base::pg::context(*v.caller_ptr),
                         );
                     }
                     if status.is_ok() {
@@ -198,7 +206,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         if status.is_ok() {
             *v.run_granules += 1;
             *v.in_granule = false;
-            status = sift_rs_f2a_sbld_enforce_budget(b);
+            status = sift_rs_f2a_sbld_enforce_budget(&mut *b);
         } else {
             *v.in_granule = false;
         }

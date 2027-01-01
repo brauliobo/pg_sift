@@ -12,14 +12,14 @@ sift_pg_base::pg_plain_fns! {
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     head: u32,
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let st = crate::host::sift_l0_slab_stamp(rel, part_id, head);
+            let st = crate::host::sift_l0_slab_stamp(rel.as_ptr(), part_id, head);
             sift_pg_base::guard::copy_opt(
                 (&raw const st).cast::<u8>(),
                 out.cast::<u8>(),
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_pg_keystore_word_codes(
     })
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_mem_open_rel(heap: *mut HostRel, index: *mut HostRel, spec: *const sift_abi::handles::SiftAggSpec, write: bool, map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap, oid: *mut u32) -> Result<(), sift_host::SiftError> => super::pg_open_keymap_rel(12, heap, index, spec, false, write, map, oid);
+    pub(crate) sift_pg_mem_open_rel(heap: *mut HostRel, index: *mut HostRel, spec: *const sift_abi::handles::SiftAggSpec, write: bool, map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap, oid: *mut u32) -> Result<(), sift_host::SiftError> => super::pg_open_keymap_rel(12, sift_pg_base::pg::held(heap), sift_pg_base::pg::held(index), spec, false, write, map, oid);
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w4_cdict_create(cx: *mut sift_abi::HostMemCtx, out: *mut *mut c_void) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| *out = crate::host::sift_cdict_create(cx).cast());
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_pg_cdict_intern(
     })
 }
 pub(crate) unsafe fn sift_pg_part_dict_code(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     key_leaf: i32,
     key: *const c_char,
@@ -177,11 +177,16 @@ pub(crate) unsafe fn sift_pg_part_dict_code(
 ) -> Result<(), sift_host::SiftError> {
     let mut dict = ptr::null();
     *code_out = -1;
-    let st = unsafe { sift_pg_part_dict_load(rel, part, key_leaf, &mut dict) };
+    let st = unsafe { sift_pg_part_dict_load(Some(rel), part, key_leaf, &mut dict) };
     if st.is_ok() && !dict.is_null() {
         unsafe {
             let d = &*dict;
-            *code_out = crate::scope::store::map_rows::sift_scope_dict_code(d.n, d.off, d.bytes, key);
+            *code_out = crate::scope::store::map_rows::sift_scope_dict_code(
+                d.n,
+                d.off,
+                d.bytes,
+                sift_pg_base::cstr::cstr_bytes(key),
+            );
         }
     }
     st
@@ -291,7 +296,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_setup(
     nworkers: i32,
     sh_sz: usize,
     parts_sz: usize,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
@@ -300,7 +305,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_setup(
             crate::scope::store::pg::storage::sift_f2s_pg_register_snapshot_w6b_par_setup(
                 i64::from(nworkers),
                 ldr.cast(),
-                snap,
+                snap.as_ptr(),
                 sh_sz as u64,
                 parts_sz as u64,
                 &raw mut a_u3,
@@ -314,7 +319,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_setup(
 pub(crate) unsafe fn sift_pg_w6b_par_launch(
     ldr: *mut c_void,
     label: *const c_char,
-    idx: *mut HostRel,
+    idx: &HostRel,
     nworkers: i32,
     phase: *mut c_void,
     launched_out: &mut i32,
@@ -327,7 +332,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_launch(
             i64::from(nworkers),
             ldr.cast(),
             label.cast(),
-            idx,
+            idx.as_ptr(),
             phase.cast(),
             &raw mut result_i1,
             &raw mut result_u1,
@@ -340,7 +345,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_launch(
 }
 pub(crate) unsafe fn sift_pg_mpost_build_layout(
     part_id: u64,
-    np: *const c_void,
+    np: *const crate::f2::cube::abi::SiftScopePartMapEntryC,
     pids: *const u64,
     nparts: u32,
     gen_hash_out: &mut u64,
@@ -379,7 +384,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     plan: *mut sift_pg_sys::pg::Plan,
     sfs: *mut sift_abi::PgSharedFileSet,
     pfx: *const c_char,
-    scx: *mut sift_abi::HostMemCtx,
+    scx: &sift_abi::HostMemCtx,
     mem_budget: u64,
     pk_io: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -389,7 +394,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
                 (&raw mut mem).cast(),
                 c"scope_fused_par_merge".as_ptr().cast(),
-                scx,
+                scx.as_ptr(),
                 mem_budget,
                 err,
             )

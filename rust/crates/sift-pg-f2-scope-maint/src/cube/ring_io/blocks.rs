@@ -46,7 +46,11 @@ impl TopKBlocks {
             return Ok(true);
         }
         unsafe {
-            sift_f2a_allocset_create(self.parent_cx, c"sift scope ring blocks".as_ptr(), &mut self.cx)?;
+            sift_f2a_allocset_create(
+                sift_pg_base::pg::context(self.parent_cx),
+                c"sift scope ring blocks".as_ptr(),
+                &mut self.cx,
+            )?;
             let loaded = self.load_fences();
             if !matches!(loaded, Ok(true)) {
                 sift_f2a_mcxt_delete(core::mem::replace(&mut self.cx, ptr::null_mut()));
@@ -68,7 +72,8 @@ impl TopKBlocks {
             return Ok(false);
         };
         let fences = unsafe {
-            self.fences = palloc_in(self.cx, n * size_of::<SiftScopeTopKBlock64C>(), true).cast();
+            self.fences =
+                palloc_in(sift_pg_base::pg::context(self.cx), n * size_of::<SiftScopeTopKBlock64C>(), true).cast();
             sift_pg_base::guard::opt_slice_mut(self.fences, n)
         };
         if self.wide {

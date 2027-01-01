@@ -73,7 +73,7 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
         }
     });
 }
-pub(crate) unsafe fn sift_rs_f2b_unnamed_written(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_f2b_unnamed_written(rel: &sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let need_reg = UNNAMED_REGISTERED.with(|reg| {
             let mut r = reg.borrow_mut();
@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_rs_f2b_unnamed_written(rel: *mut sift_abi::HostRel) ->
 }
 pub unsafe fn sift_f2s_unnamed_named(rel: *mut sift_abi::HostRel) {
     let (mut loc, mut subid) = (CRelFileLocator::default(), 0u32);
-    unsafe { sift_f2b_hook_unnamed_rel_info(rel, &mut loc, &mut subid) };
+    unsafe { sift_f2b_hook_unnamed_rel_info(&*rel, &mut loc, &mut subid) };
     UNNAMED.with(|cell| {
         let mut list = cell.borrow_mut();
         if let Some(pos) = list.iter().position(|e| e.loc == loc && e.subid == subid) {
@@ -353,7 +353,7 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
 use crate::scope::store::dj_rt::{
     sift_pg_par_bg_env as sift_f2b_hook_par_bg_env, sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok,
 };
-pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: *mut sift_abi::HostRel) -> i32 {
+pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: &sift_abi::HostRel) -> i32 {
     let mut env = CParBgPolicyEnv::default();
     unsafe { sift_f2b_hook_par_bg_env(storage, heap, &mut env) };
     if env.blocked || (!env.standalone && env.paced) {
@@ -371,17 +371,13 @@ pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: *mut 
     }
     workers.max(0)
 }
-pub(crate) unsafe fn sift_f2s_par_defer_ok(
-    storage: *const c_void,
-    heap: *mut sift_abi::HostRel,
-    nmap_meas: i32,
-) -> bool {
+pub(crate) unsafe fn sift_f2s_par_defer_ok(storage: *const c_void, heap: &sift_abi::HostRel, nmap_meas: i32) -> bool {
     unsafe {
         let mut env = CParBgPolicyEnv::default();
         sift_f2b_hook_par_bg_env(storage, heap, &mut env);
         if env.standalone {
             return sift_f2s_par_bg_workers(storage, heap) > 0;
         }
-        nmap_meas == 0 && sift_f2b_hook_par_maint_ok(storage, heap)
+        nmap_meas == 0 && sift_f2b_hook_par_maint_ok(storage, heap.as_ptr())
     }
 }

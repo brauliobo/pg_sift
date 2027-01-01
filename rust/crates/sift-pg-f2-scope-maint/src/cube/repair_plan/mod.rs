@@ -317,18 +317,11 @@ unsafe fn sub_cube_dsets_exact(
         if dsr.overflow {
             continue;
         }
-        let mut w = 0u32;
-        for i in 0..dsr.n {
-            let id = unsafe { sift_pg_base::guard::opt_slice(dsr.ids, (dsr.n) as usize)[i as usize] };
+        dsr.retain(|id| {
             let mut is_gone = false;
             unsafe { sift_f2a_call_dset_gone(gone, d, id, month, part_id, &mut is_gone) }?;
-            if !is_gone {
-                unsafe { sift_pg_base::guard::opt_slice_mut(dsr.ids, (dsr.n) as usize)[w as usize] = id };
-                w += 1;
-            }
-        }
-        dsr.sorted = if dsr.sorted == dsr.n { w } else { dsr.sorted.min(w) };
-        dsr.n = w;
+            Ok(!is_gone)
+        })?;
         loss.dsets &= !(1u32 << d);
     }
     Ok(())

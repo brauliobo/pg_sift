@@ -278,7 +278,7 @@ unsafe fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Re
         let derived = guard(|| sift_am_oid_is_derived(am))?;
         let refreshes = !derived || sift_derived_options_async_refresh(new.cast());
         let refreshed = !derived || sift_derived_options_async_refresh(old.cast());
-        let allowed = !derived || guard(|| sift_derived_allows_async_refresh(index))?;
+        let allowed = !derived || guard(|| sift_derived_allows_async_refresh(sift_pg_base::pg::held(index)))?;
         let was_enabled = old.cast::<CSiftMaintOptions>().as_ref().is_none_or(|options| options.enabled && refreshed);
         if am == cat.col_am {
             guard(|| sift_col_alter_check(&*index, before.options as usize))?;

@@ -9,8 +9,8 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free, sift_smonth_init};
 use crate::f2::cube::dayblock::{sift_sday_free, sift_sday_init};
+use crate::f2::cube::pfree;
 use crate::f2::cube::pool::sift_scpool_close;
-use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -43,12 +43,12 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
         let kept_pool = ptr::from_mut(&mut job.kept).cast();
         let limit = sift_refresh_pool_inline(spec);
         let mcxt = sift_host_current_mcxt();
-        sift_f2a_scpool_init(kept_pool, mcxt, limit)?;
+        sift_f2a_scpool_init(kept_pool, sift_pg_base::pg::context(mcxt), limit)?;
         sift_f2a_scpool_attach_budget(kept_pool.cast(), pool_budget);
         Ok(())
     }
 }
-pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe extern "C" fn(*mut T)) {
+pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe fn(*mut T)) {
     if !p.is_null() {
         unsafe {
             free_inner(p);
@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         };
         let dp =
             if !pr.kept_days.is_null() { pr.kept_days as *const SiftScopeDayTableC } else { ptr::from_ref(&no_days) };
-        sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp)?;
+        sift_f2a_key_tables_put(&mut buf, &*pr.kept_cube, mp, dp)?;
         if !pr.kept_excl.is_null() {
             let ex = &*pr.kept_excl;
             sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days)?;
@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let kept_pool: *mut c_void = (&raw const job.kept).cast::<core::ffi::c_void>().cast_mut();
         let shape = job.spec.shape;
         let klen = pr.kept_len as usize;
-        let buf = palloc(klen, false).cast::<c_char>();
+        let buf = sift_pg_base::pg::palloc_checked(klen)?.cast::<c_char>();
         let st = (*kept_pool.cast::<SiftScopePoolC>())
             .read_at(pr.kept_off, sift_pg_base::guard::opt_slice_mut(buf.cast(), klen));
         if !st.is_ok() {
@@ -137,7 +137,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             return st;
         }
         let flags = *buf.cast::<u8>();
-        pr.kept_cube = palloc(size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
+        pr.kept_cube = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?.cast::<SiftScopeCubeAccC>();
         let st = scube_init_inner(pr.kept_cube, shape);
         if !st.is_ok() {
             pfree(buf);
@@ -146,8 +146,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let mut no_months = SiftScopeMonthTableC::default();
         let mut no_days = SiftScopeDayTableC::default();
         if (flags & KEPT_TIME) != 0 {
-            pr.kept_months = palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
-            pr.kept_days = palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
+            pr.kept_months =
+                sift_pg_base::pg::palloc_checked(size_of::<SiftScopeMonthTableC>())?.cast::<SiftScopeMonthTableC>();
+            pr.kept_days =
+                sift_pg_base::pg::palloc_checked(size_of::<SiftScopeDayTableC>())?.cast::<SiftScopeDayTableC>();
         }
         let mp = if !pr.kept_months.is_null() { pr.kept_months } else { (&raw mut no_months) };
         let dp = if !pr.kept_days.is_null() { pr.kept_days } else { (&raw mut no_days) };
@@ -155,13 +157,13 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         sift_sday_init(dp);
         let end = buf.add(klen);
         let mut at = ptr::null();
-        let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, pr.kept_cube, mp, dp, &mut at);
+        let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, &mut *pr.kept_cube, mp, dp, &mut at);
         if !st.is_ok() {
             pfree(buf);
             return st;
         }
         if (flags & KEPT_EXCL) != 0 {
-            pr.kept_excl = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
+            pr.kept_excl = sift_pg_base::pg::palloc0_checked(size_of::<SiftKeyExclC>())?.cast::<SiftKeyExclC>();
             let st = {
                 let ex = &mut *pr.kept_excl;
                 let st = scube_init_inner(&mut ex.all, shape);

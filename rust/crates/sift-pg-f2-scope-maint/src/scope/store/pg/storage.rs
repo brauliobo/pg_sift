@@ -2,8 +2,8 @@ use core::ffi::c_void;
 use sift_abi::handles::{
     ColView, SiftByteRange, SiftCDict, SiftColPred, SiftConnKeys, SiftConnPred, SiftDerivedLinkHeader,
     SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2Store, SiftGranuleView, SiftKeyMap, SiftKeyStore,
-    SiftListLookupDecl, SiftPairIter, SiftParBarrier, SiftParLeader, SiftParMember, SiftPart, SiftPartDict,
-    SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftXlog,
+    SiftListLookupDecl, SiftParBarrier, SiftParLeader, SiftParMember, SiftPart, SiftPartDict, SiftPartTailView,
+    SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftXlog,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::{ExprState, ScanKeyData, Tuplesortstate};
@@ -93,7 +93,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_keystore_word_codes(p0: *mut SiftKeyStore, p1: *const i64, p2: *mut i64, p3: *mut u32, p4: *mut u32, p5: *mut bool, u1: u64, u2: u64, out_u3: *mut u64);
     pub(super) fn sift_f2s_pg_keystore_find(i0: i64, p0: *mut sift_abi::HostRel, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_cdict_intern(p0: *mut SiftCDict, p1: *const core::ffi::c_char, u1: u64, out_u2: *mut u64);
-    pub(super) fn sift_f2s_pg_pair_iter_close(p0: *mut SiftPairIter);
     pub(super) fn sift_f2s_pg_derived_identity(p0: *mut sift_abi::HostRel, p1: *mut sift_pg_table::types::CSiftF2Store, p2: *mut sift_abi::HostRel, p3: *mut SiftDerivedLinkHeader);
     pub(super) fn sift_f2s_pg_col_meta_read_transform_find_lineage_ref(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::ffi::CSiftManifestScopeRef, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_run_in_subxact(p0: *mut c_void, p1: *mut sift_abi::HostRel, u1: u64, u2: u64, out_u3: *mut u64);

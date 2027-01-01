@@ -1,17 +1,12 @@
 use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use crate::scope::store::host_palloc;
-use crate::scope::store::over::core::CSiftScopeNewest;
 use crate::shared::SiftMeasMaskC;
-use core::ffi::c_void;
 use core::mem::size_of;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::dims_slot_ent_exec::{
-    DecodeSelInput, DimColMeta, EntColumns, check_single_day_time_zone, dim_needs_zones, dim_reads_leaf,
-    ent_owns_count_mem, invert_nulls_to_excluded, mark_project_want_base, plan_decode_sel, scan_ring_entries,
-    scan_stride_entries, select_granule_cube_rows, validate_explicit_dim_list,
+    DecodeSelInput, DimColMeta, dim_needs_zones, dim_reads_leaf, invert_nulls_to_excluded, plan_decode_sel,
+    validate_explicit_dim_list,
 };
-use sift_f2_scope_store::over_exec::scale_time;
 pub use sift_f2_scope_store::store_dims_slot_ent_abi_types::{DimColMetaFfi, F2bDecodeSelPlanC};
 use sift_host::SiftError;
 pub(crate) fn to_dim_meta(c: &DimColMetaFfi) -> DimColMeta {
@@ -57,167 +52,6 @@ pub(crate) fn sift_rs_f2b_dims_validate_explicit(raw_cols: &[DimColMetaFfi], lea
     let metas: Vec<DimColMeta> = raw_cols.iter().map(to_dim_meta).collect();
     validate_explicit_dim_list(&metas, leaves)
 }
-pub(crate) fn sift_rs_f2b_single_day_time(
-    zflags: u32,
-    nnull: u32,
-    zmin: i64,
-    zmax: i64,
-    time_unit: i64,
-    tmin_out: &mut i64,
-    tmax_out: &mut i64,
-    day_out: &mut i32,
-    month_out: &mut i32,
-) -> bool {
-    let Some((tmin, tmax, day, month)) = check_single_day_time_zone(zflags, nnull, zmin, zmax, time_unit) else {
-        return false;
-    };
-    *tmin_out = tmin;
-    *tmax_out = tmax;
-    *day_out = day;
-    *month_out = month;
-    true
-}
-pub(crate) unsafe fn sift_rs_f2b_project_want_base(
-    want: &mut [bool],
-    member_leaf: i32,
-    time_leaf: i32,
-    excl_phys: i32,
-    need_member: bool,
-    need_time: bool,
-    need_meas: bool,
-    meas_mask: SiftMeasMaskC,
-    base_meas_leaves: *const i32,
-    nbase_meas: u32,
-    ring_leaves: &[i32],
-    want_extra: u8,
-) {
-    let (w, bml, rl) = unsafe { (want, opt_slice(base_meas_leaves, nbase_meas as usize), ring_leaves) };
-    mark_project_want_base(
-        w,
-        member_leaf,
-        time_leaf,
-        excl_phys,
-        need_member,
-        need_time,
-        need_meas,
-        meas_mask.to_wire(),
-        bml,
-        rl,
-        want_extra,
-    );
-}
-pub type EntOwnsFn =
-    unsafe fn(arg: *mut c_void, member: i64, key: i64, owns_out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-unsafe fn write_newest_entries(rows: &[(i64, u32, u32)], out: *mut CSiftScopeNewest) -> u32 {
-    unsafe {
-        let dst = opt_slice_mut(out, rows.len());
-        for (d, &(time, gidx, row_ord)) in dst.iter_mut().zip(rows.iter()) {
-            *d = CSiftScopeNewest { time, gidx, row_ord };
-        }
-        rows.len() as u32
-    }
-}
-unsafe fn ent_columns<'a>(
-    n: u32,
-    vals: *const i64,
-    val_null: *const u8,
-    excluded: *const u8,
-    dead: *const u16,
-    ndead: u32,
-    members: *const i64,
-    member_null: *const u8,
-) -> EntColumns<'a> {
-    let nu = n as usize;
-    unsafe {
-        EntColumns {
-            vals: opt_slice(vals, nu),
-            val_null: opt_slice(val_null, nu),
-            excluded: (!excluded.is_null()).then(|| opt_slice(excluded, nu)),
-            dead: opt_slice(dead, ndead as usize),
-            members: opt_slice(members, nu),
-            member_null: opt_slice(member_null, nu),
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
-    gidx: u32,
-    stride: u32,
-    impure: bool,
-    n: u32,
-    times: *const i64,
-    time_null: *const u8,
-    excluded: *const u8,
-    dead: *const u16,
-    ndead: u32,
-    members: *const i64,
-    member_null: *const u8,
-    owns: impl FnMut(i64) -> Result<bool, SiftError>,
-    out: *mut CSiftScopeNewest,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let cols = ent_columns(n, times, time_null, excluded, dead, ndead, members, member_null);
-        let rows = scan_stride_entries::<SiftError>(gidx, stride, impure, &cols, owns)?;
-        Ok(write_newest_entries(&rows, out))
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
-    gidx: u32,
-    impure: bool,
-    lo: i64,
-    hi: i64,
-    n: u32,
-    vals: *const i64,
-    val_null: *const u8,
-    excluded: *const u8,
-    gone: *const u16,
-    ngone: u32,
-    members: *const i64,
-    member_null: *const u8,
-    owns: impl FnMut(i64) -> Result<bool, SiftError>,
-    out: *mut CSiftScopeNewest,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let cols = ent_columns(n, vals, val_null, excluded, gone, ngone, members, member_null);
-        let rows = scan_ring_entries::<SiftError>(gidx, impure, lo, hi, &cols, owns)?;
-        Ok(write_newest_entries(&rows, out))
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_select_granule_cube_rows(
-    n: u32,
-    month: i32,
-    excluded: *const u8,
-    times: &[i64],
-    time_null: &[u8],
-    out_rows: &mut [u32],
-) -> u32 {
-    let nu = n as usize;
-    let (ex, ts, tn, out) =
-        unsafe { (if excluded.is_null() { None } else { Some(opt_slice(excluded, nu)) }, times, time_null, out_rows) };
-    let sel = select_granule_cube_rows(nu, month, ex, ts, tn);
-    out[..sel.len()].copy_from_slice(&sel);
-    sel.len() as u32
-}
-pub(crate) unsafe fn sift_rs_f2b_scale_tstrides_inplace(
-    base: *mut u8,
-    n: u32,
-    stride_bytes: usize,
-    min_off: usize,
-    max_off: usize,
-    unit: i64,
-) {
-    if unit == 1 || base.is_null() || n == 0 {
-        return;
-    }
-    for i in 0..(n as usize) {
-        let row_off = i * stride_bytes;
-        unsafe {
-            let pmin = base.add(row_off + min_off).cast::<i64>();
-            let pmax = base.add(row_off + max_off).cast::<i64>();
-            *pmin = scale_time(*pmin, unit);
-            *pmax = scale_time(*pmax, unit);
-        }
-    }
-}
 fn gather_col<T: Copy>(src: *const T, ords: &[u16], few: bool, nd: usize) -> Result<*const T, SiftError> {
     let raw = host_palloc(nd.max(1) * size_of::<T>(), false)?.cast::<T>();
     unsafe {
@@ -230,7 +64,7 @@ fn gather_col<T: Copy>(src: *const T, ords: &[u16], few: bool, nd: usize) -> Res
     Ok(raw)
 }
 pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
-    all: *const SiftScopeRowsFullC,
+    all: &SiftScopeRowsFullC,
     ords: &[u16],
     nd: u32,
     few: bool,
@@ -325,21 +159,4 @@ pub(crate) fn sift_rs_f2b_invert_nulls(enl: &[u8], n: u32, out: &mut [u8]) {
     let _nu = n as usize;
     let (s, d) = (enl, out);
     invert_nulls_to_excluded(s, d);
-}
-pub(crate) fn sift_rs_f2b_ent_owns_count_mem(
-    member_ids: &[i64],
-    nmembers: u32,
-    offsets: &[u64],
-    key_ordinals: &[u32],
-    scope_keys: &[i64],
-    member: i64,
-    keys: &[i64],
-    nkeys: u32,
-    semi: bool,
-) -> u32 {
-    if nmembers == 0 || nkeys == 0 {
-        return 0;
-    }
-    let (mids, offs, ords, sks, ks) = (member_ids, offsets, key_ordinals, scope_keys, keys);
-    ent_owns_count_mem(mids, offs, ords, sks, member, ks, semi)
 }

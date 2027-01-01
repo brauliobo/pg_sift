@@ -7,11 +7,12 @@ use crate::scope::store::chunk::planes_io::{align_chunk_out, copy_reused_chunk};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk, SubIndexPatch};
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::{
-    CScopePlaneSpan, SEC_SCOPE_COW_CHUNK, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_SECTIONS_CAP,
+    SEC_SCOPE_COW_CHUNK, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_SECTIONS_CAP, ScopePlaneSpan,
 };
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_f2_scope_store::chunk_planes::chunk_planes;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS,
     SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES,
@@ -22,7 +23,7 @@ use sift_pg_base::colz;
 pub(crate) const SIFT_SCOPE_DERIVED_LEVEL: i32 = 9;
 pub(crate) use crate::scope::store::pg_leaf::sift_pg_opt_stats_set as sift_f2b_hook_opt_stats_set;
 #[inline]
-fn clip_span(s: CScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {
+fn clip_span(s: ScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {
     let (s_off, w) = (u64::from(s.off), u64::from(s.width));
     if off + u64::from(len) <= s_off || off >= s_off + u64::from(s.nrec) * w {
         return None;
@@ -31,38 +32,13 @@ fn clip_span(s: CScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {
     let end = u64::from(s.nrec).min((off + u64::from(len) - s_off) / w) as u32;
     (end > first && end - first >= 2).then_some((first, end))
 }
-pub unsafe fn sift_scope_chunk_planes(
-    to: *mut u8,
-    from: *const u8,
-    off: u64,
-    len: u32,
-    spans_ptr: &[CScopePlaneSpan],
-    nspans: u32,
-    put: bool,
-) -> bool {
-    if to.is_null() || from.is_null() || spans_ptr.is_empty() || nspans == 0 {
-        return false;
-    }
-    let (spans, to_s, from_s) = unsafe {
-        (
-            spans_ptr,
-            sift_pg_base::guard::opt_slice_mut(to, len as usize),
-            sift_pg_base::guard::opt_slice(from, len as usize),
-        )
-    };
-    let wire_spans: Vec<sift_f2_scope_store::chunk_planes::ScopePlaneSpan> = spans
-        .iter()
-        .map(|s| sift_f2_scope_store::chunk_planes::ScopePlaneSpan { off: s.off, nrec: s.nrec, width: s.width })
-        .collect();
-    sift_f2_scope_store::chunk_planes::chunk_planes(to_s, from_s, off, len, &wire_spans, put)
-}
 #[derive(Copy, Clone, Eq, PartialEq)]
 struct ClipSpan {
     at: u32,
     nrec: u32,
     width: u32,
 }
-fn collect_clipped(off: u64, len: u32, spans: &[CScopePlaneSpan]) -> Vec<ClipSpan> {
+fn collect_clipped(off: u64, len: u32, spans: &[ScopePlaneSpan]) -> Vec<ClipSpan> {
     let mut out = Vec::with_capacity(SIFT_SCOPE_SECTIONS_CAP);
     for &s in spans {
         if let Some((first, end)) = clip_span(s, off, len) {
@@ -79,8 +55,8 @@ pub(crate) fn spans_match_relative(
     old_off: u64,
     new_off: u64,
     len: u32,
-    old_spans: &[CScopePlaneSpan],
-    new_spans: &[CScopePlaneSpan],
+    old_spans: &[ScopePlaneSpan],
+    new_spans: &[ScopePlaneSpan],
 ) -> bool {
     collect_clipped(old_off, len, old_spans) == collect_clipped(new_off, len, new_spans)
 }
@@ -101,7 +77,7 @@ pub(crate) fn hot_chunks(
     raw_obj: Section<'_>,
     start: u64,
     len: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
 ) -> Result<u64, SiftError> {
     if len > SIFT_SCOPE_CHUNK_BYTES as u64 {
         return Ok(len.div_ceil(SIFT_PAGE_PAYLOAD as u64));
@@ -127,7 +103,7 @@ pub(crate) fn pack_single_blob(
     start: u64,
     rlen: u32,
     cold_end: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
     level: i32,
 ) -> Result<(Vec<u8>, u32), SiftError> {
     unsafe {
@@ -153,15 +129,7 @@ pub(crate) fn pack_single_blob(
             );
             let src_for_planes: &[u8] = if l1_delta { &work } else { &raw };
             planes.resize(rlen_u, 0);
-            transposed = sift_scope_chunk_planes(
-                planes.as_mut_ptr(),
-                src_for_planes.as_ptr(),
-                start,
-                rlen,
-                &spans,
-                spans.len() as u32,
-                true,
-            );
+            transposed = chunk_planes(&mut planes, src_for_planes, start, rlen, spans, true);
             if transposed { &planes } else { src_for_planes }
         } else {
             &raw
@@ -199,7 +167,7 @@ pub(crate) fn estimate_packed(
     start: u64,
     len: u64,
     cold_end: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
 ) -> Result<u64, SiftError> {
     let sample_len = len.min(SIFT_SCOPE_CHUNK_BYTES as u64) as u32;
     let samples = if sample_len == 0 { 0 } else { 8u32.min((len / u64::from(sample_len)) as u32) };
@@ -229,7 +197,7 @@ fn put_planned_chunk(
     out: &mut dyn ScopeOut,
     p: &CScopeStreamChunkPlan,
     cold_end: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
     level: i32,
     is_hot: bool,
     old_ctree: *mut CScopeChunkReader,
@@ -240,7 +208,7 @@ fn put_planned_chunk(
     unsafe {
         let cur_len = out.len();
         let mut copy_reused = |add_total: bool| -> Result<u64, SiftError> {
-            let off = copy_reused_chunk(out, old_ctree.cast(), p.old_off, p.old_len, is_hot)?;
+            let off = copy_reused_chunk(out, &mut *old_ctree, p.old_off, p.old_len, is_hot)?;
             #[cfg(feature = "testing")]
             {
                 let st = &mut *crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
@@ -340,7 +308,7 @@ pub(crate) fn pack_stream_chunks(
     nchunks: u16,
     stream_end: u64,
     cold_end: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
     level: i32,
     is_hot: bool,
     old_ctree: *mut CScopeChunkReader,
@@ -521,7 +489,7 @@ pub(crate) fn pack_stream_chunks(
                 crate::scope::store::pack_par_small::sift_rs_f2b_pack_small_run(
                     raw_obj,
                     out,
-                    plan[c0..].as_mut_ptr(),
+                    &mut plan[c0..],
                     (c1 - c0) as u16,
                     cold_end,
                     spans.as_ptr(),
@@ -529,7 +497,7 @@ pub(crate) fn pack_stream_chunks(
                     level,
                     is_hot,
                     old_ctree,
-                    chunks[c0..].as_mut_ptr(),
+                    &mut chunks[c0..],
                 )?;
             }
             c0 = c1;

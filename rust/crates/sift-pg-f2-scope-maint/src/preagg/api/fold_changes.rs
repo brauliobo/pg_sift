@@ -165,8 +165,8 @@ impl<'a> ChangeFold<'a> {
                     spec.att_bloom,
                     spec.input_leaves,
                     digests,
-                    cx.as_ptr(),
-                    scratch.mcxt().as_ptr(),
+                    sift_pg_base::pg::context(cx.as_ptr()),
+                    sift_pg_base::pg::context(scratch.mcxt().as_ptr()),
                     &mut corrections,
                     &mut rows,
                     &mut bytes,
@@ -251,7 +251,7 @@ impl<'a> ChangeFold<'a> {
             if !remap.is_null() {
                 return Ok(false);
             }
-            let prior = part_deletes(index.as_ptr(), self.old, granules)?;
+            let prior = part_deletes(sift_pg_base::pg::held(index.as_ptr()), self.old, granules)?;
             if prior.is_none() && link.src_dv_gen != 0 {
                 return Ok(false);
             }

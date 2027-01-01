@@ -1,14 +1,15 @@
 use crate::cube::abi::ScopeGenerationRunV3C;
+use crate::cube::abi::{SiftScopeAbsorbedC, SiftScopeMetaC};
 use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
+use crate::scope::store::Phase;
 use crate::scope::store::common::CScopeNewPart;
-use crate::scope::store::host_palloc;
+use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_map_holds;
 use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::pg::BLCKSZ;
-use std::collections::HashSet;
+use sift_f2_scope_store::lineage_handoff_exec::{V3AffPart, V3RemapFallback};
+use std::collections::{HashMap, HashSet};
 const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 32;
 pub use crate::shared::CSiftLineageGranMap;
 #[repr(C)]
@@ -17,44 +18,15 @@ pub struct CSiftScopeGenSwap {
     pub old_gen: u64,
     pub new_gen: u64,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHandoffExtra {
-    pub parts: *mut CScopeNewPart,
-    pub bytes: *mut u64,
-    pub n: u32,
+#[derive(Debug)]
+pub(super) struct RemapChanges {
+    pub parts: Vec<CScopeNewPart>,
+    pub bytes: Vec<u64>,
     pub min_added: u32,
-    pub nprod: u32,
-    pub pad: u32,
+    pub swaps: Vec<CSiftScopeGenSwap>,
+    pub retired: Vec<u64>,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHandoffRemap {
-    pub extra: CSiftHandoffExtra,
-    pub gen_swaps: *mut CSiftScopeGenSwap,
-    pub ngen_swaps: u32,
-    pub pad0: u32,
-    pub max_gen: u64,
-    pub rem_retired: *mut u64,
-    pub nrem_retired: u32,
-    pub pad1: u32,
-    pub emit_runs: *mut ScopeGenerationRunV3C,
-    pub emit_cnts: *mut u32,
-}
-#[derive(Copy, Clone)]
-struct TrackRun {
-    local_base: u64,
-    part_gen: u64,
-    physical_first: u32,
-    granule_count: u32,
-    orig_gen: u64,
-    orig_phys: u32,
-}
-#[derive(Copy, Clone)]
-struct EvGm {
-    ev_idx: u32,
-    gm: CSiftLineageGranMap,
-}
+use sift_f2_scope_store::lineage_remap::{Relocation, TrackedRun, relocate};
 fn push_gap_part(
     np: CScopeNewPart,
     nb: u64,
@@ -77,249 +49,89 @@ fn push_gap_part(
         mand_bytes.push(gb);
     }
 }
-fn concat_host_vecs<T: Copy>(a: &[T], b: &[T]) -> Result<*mut T, sift_host::SiftError> {
-    unsafe {
-        let ntot = a.len() + b.len();
-        if ntot == 0 {
-            return Ok(ptr::null_mut());
-        }
-        let p = host_palloc(ntot * size_of::<T>(), false)? as *mut T;
-        sift_pg_base::guard::write_slice(p, a.as_ref());
-        if !b.is_empty() {
-            sift_pg_base::guard::write_slice(p.add(a.len()), b.as_ref());
-        }
-        Ok(p)
-    }
-}
 const _: () = assert!(size_of::<CSiftLineageGranMap>() == 32);
 const _: () = assert!(size_of::<ScopeGenerationRunV3C>() == 24);
 const _: () = assert!(size_of::<CSiftScopeGenSwap>() == 16);
-const _: () = assert!(size_of::<CSiftHandoffExtra>() == 32);
-const _: () = assert!(size_of::<CSiftHandoffRemap>() == 88);
-use crate::scope::store::dims::lin_rt::{
-    sift_f2b_hook_gen_map_find, sift_f2b_hook_lineage_aff_read_runs, sift_f2b_hook_lineage_aff_set_off,
-    sift_f2b_hook_lineage_map_holds, sift_f2b_hook_lineage_plan_init,
-};
-fn find_first_gm(gms: &[EvGm], old_gen: u64, cur: u32) -> usize {
-    gms.partition_point(|x| {
-        x.gm.old_gen < old_gen || (x.gm.old_gen == old_gen && x.gm.old_granule + x.gm.ngranules <= cur)
-    })
-}
-pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
-    old: *const c_void,
-    diff: *const CSiftF2PartDiff,
-    log: *const c_void,
-    aff: *mut c_void,
-    naff: u32,
-    _naff_runs: u32,
-    runs: *mut ScopeGenerationRunV3C,
-    part_to_aff: *const c_void,
+pub(super) unsafe fn plan_remap(
+    old: &SiftScopeMetaC,
+    d: &CSiftF2PartDiff,
+    log: &CSiftLineageLog<'_>,
+    absorbed: &SiftScopeAbsorbedC,
+    aff: &[V3AffPart],
     read_bloom: u64,
-    out: *mut CSiftHandoffRemap,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<(V3RemapFallback, RemapChanges)>, sift_host::SiftError> {
     unsafe {
-        let mut absorbed_buf = [0u64; 16]; // SiftScopeAbsorbed <= 128 bytes
-        let mut max_gen = 0u64;
-        let nevents = {
-            let mut __ho_val = 0u32;
-            let output = &mut __ho_val;
-            (sift_f2b_hook_lineage_plan_init(
-                old.cast(),
-                log.cast(),
-                absorbed_buf.as_mut_ptr().cast(),
-                &mut max_gen,
-                output,
-            ))
-            .map(|()| __ho_val)
-        }?;
-        let absorbed_ptr = absorbed_buf.as_ptr();
-        let naff_u = naff as usize;
-        let mut ptruns: Vec<Vec<TrackRun>> = Vec::with_capacity(naff_u);
+        Phase::LineagePlanRemap.visit();
+        let retired = sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize);
+        let added = sift_pg_base::guard::opt_slice(d.added, d.nadded as usize);
+        let retired_set: HashSet<_> = retired.iter().copied().collect();
+        let added_set: HashSet<_> = added.iter().map(|p| p.part_gen).collect();
+        let part_to_aff: HashMap<_, _> = aff.iter().enumerate().map(|(i, part)| (part.part_id, i)).collect();
+        let mut max_gen = old.hdr.max_part_gen;
+        let naff_u = aff.len();
+        let mut ptruns: Vec<Vec<TrackedRun>> = Vec::with_capacity(naff_u);
         let mut aff_orig_gens: HashSet<u64> = HashSet::new();
-        for a in 0..naff {
-            let (rcnt, local_off) = {
-                let mut __ho_val = (0u32, 0u32);
-                let (rcnt, local_off) = &mut __ho_val;
-                (sift_f2b_hook_lineage_aff_read_runs(old.cast(), aff.cast(), a, runs, rcnt, local_off))
-                    .map(|()| __ho_val)
-            }?;
-            let mut v = Vec::with_capacity(rcnt as usize);
-            for r in 0..rcnt {
-                let sr = *runs.add((local_off + r) as usize);
-                v.push(TrackRun {
-                    local_base: sr.local_base,
-                    part_gen: sr.part_gen,
-                    physical_first: sr.physical_first,
-                    granule_count: sr.granule_count,
-                    orig_gen: sr.part_gen,
-                    orig_phys: sr.physical_first,
-                });
-                if sr.part_gen != 0 {
-                    aff_orig_gens.insert(sr.part_gen);
-                }
+        let mut original = Vec::new();
+        for part in aff {
+            original.resize(part.rcnt as usize, ScopeGenerationRunV3C::default());
+            if !original.is_empty() {
+                old.part_dir.get().read_slice(part.pdir.generation_runs_off, &mut original)?;
             }
-            ptruns.push(v);
+            aff_orig_gens.extend(original.iter().map(|r| r.part_gen).filter(|&g| g != 0));
+            ptruns.push(original.iter().copied().map(TrackedRun::from).collect());
         }
-        let ne = nevents as usize;
-        let mut ev_aidx = vec![naff; ne];
-        let mut ev_off = vec![0usize; ne];
-        let mut ev_cnt = vec![0usize; ne];
-        let mut by_old: Vec<EvGm> = Vec::new();
-        for (e, event) in (0..nevents).zip((*log.cast::<CSiftLineageLog<'_>>()).events()) {
-            let (flags, part_id, gm_slice) = (event.header().flags, event.header().part_id, event.gran_map());
-            let is_full_pure = (flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP))
-                == (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP);
-            let is_partial_pure = (flags & SIFT_LINEAGE_F_PARTIAL_MAP) != 0;
-            let mut aidx = naff;
-            let has_aff = sift_f2b_hook_gen_map_find(part_to_aff, part_id + 1, &mut aidx);
-            if !(is_full_pure || is_partial_pure) || gm_slice.is_empty() || !has_aff {
+        let mut moves = Vec::new();
+        for event in log.events() {
+            let flags = event.header().flags;
+            let pure = SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP;
+            if flags & pure != pure && flags & SIFT_LINEAGE_F_PARTIAL_MAP == 0 {
                 continue;
             }
-            let ev_valid = gm_slice.iter().all(|gm| {
-                gm.ngranules > 0
-                    && gm.old_gen != 0
-                    && gm.new_gen != 0
-                    && u64::from(gm.old_granule) + u64::from(gm.ngranules) <= u64::from(u32::MAX)
-                    && u64::from(gm.new_granule) + u64::from(gm.ngranules) <= u64::from(u32::MAX)
-            });
-            if !ev_valid {
-                continue;
-            }
-            let off = by_old.len();
-            for gm in gm_slice {
-                if sift_f2b_hook_lineage_map_holds(event, gm, absorbed_ptr.cast(), read_bloom) {
-                    by_old.push(EvGm { ev_idx: e, gm: *gm });
+            let Some(&idx) = part_to_aff.get(&event.header().part_id) else { continue };
+            moves.clear();
+            for gm in event.gran_map() {
+                let relocation = Relocation {
+                    source: (gm.old_gen, gm.old_granule),
+                    target: (gm.new_gen, gm.new_granule),
+                    count: gm.ngranules,
+                };
+                if !relocation.valid() {
+                    moves.clear();
+                    break;
+                }
+                if sift_f2b_hook_lineage_map_holds(event, gm, absorbed, read_bloom) {
+                    moves.push(relocation);
                 }
             }
-            let cnt = by_old.len() - off;
-            if cnt > 0 {
-                ev_aidx[e as usize] = aidx;
-                ev_off[e as usize] = off;
-                ev_cnt[e as usize] = cnt;
-            }
+            relocate(&mut ptruns[idx], &mut moves);
         }
-        if by_old.len() > 1 {
-            let mut by_new = by_old.clone();
-            sift_host::sort::sort_unstable_by_key(&mut by_old[..], |x| (x.ev_idx, x.gm.old_gen, x.gm.old_granule));
-            sift_host::sort::sort_unstable_by_key(&mut by_new[..], |x| (x.ev_idx, x.gm.new_gen, x.gm.new_granule));
-            for i in 1..by_old.len() {
-                if by_old[i].ev_idx == by_old[i - 1].ev_idx
-                    && by_old[i].gm.old_gen == by_old[i - 1].gm.old_gen
-                    && by_old[i].gm.old_granule < by_old[i - 1].gm.old_granule + by_old[i - 1].gm.ngranules
-                {
-                    ev_aidx[by_old[i].ev_idx as usize] = naff;
-                }
-                if by_new[i].ev_idx == by_new[i - 1].ev_idx
-                    && by_new[i].gm.new_gen == by_new[i - 1].gm.new_gen
-                    && by_new[i].gm.new_granule < by_new[i - 1].gm.new_granule + by_new[i - 1].gm.ngranules
-                {
-                    ev_aidx[by_new[i].ev_idx as usize] = naff;
-                }
-            }
-        }
-        for e in 0..ne {
-            let aidx = ev_aidx[e] as usize;
-            if aidx >= naff_u {
-                continue;
-            }
-            let gms = &by_old[ev_off[e]..ev_off[e] + ev_cnt[e]];
-            let any_match = ptruns[aidx].iter().any(|tr| {
-                if tr.part_gen == 0 {
-                    return false;
-                }
-                let m = find_first_gm(gms, tr.part_gen, 0);
-                m < gms.len() && gms[m].gm.old_gen == tr.part_gen
-            });
-            if !any_match {
-                continue;
-            }
-            let mut next_tr: Vec<TrackRun> = Vec::with_capacity(ptruns[aidx].len());
-            for &tr in &ptruns[aidx] {
-                if tr.part_gen == 0 {
-                    next_tr.push(tr);
-                    continue;
-                }
-                let mut cur = tr.physical_first;
-                let end = tr.physical_first + tr.granule_count;
-                let m = find_first_gm(gms, tr.part_gen, cur);
-                for item in &gms[m..] {
-                    if cur >= end {
-                        break;
-                    }
-                    let gm = item.gm;
-                    if gm.old_gen != tr.part_gen || gm.old_granule >= end {
-                        break;
-                    }
-                    let lo = cur.max(gm.old_granule);
-                    let hi = end.min(gm.old_granule + gm.ngranules);
-                    if lo > cur {
-                        next_tr.push(TrackRun {
-                            local_base: tr.local_base + u64::from(cur - tr.physical_first),
-                            part_gen: tr.part_gen,
-                            physical_first: cur,
-                            granule_count: lo - cur,
-                            orig_gen: tr.orig_gen,
-                            orig_phys: tr.orig_phys + (cur - tr.physical_first),
-                        });
-                    }
-                    next_tr.push(TrackRun {
-                        local_base: tr.local_base + u64::from(lo - tr.physical_first),
-                        part_gen: gm.new_gen,
-                        physical_first: gm.new_granule + (lo - gm.old_granule),
-                        granule_count: hi - lo,
-                        orig_gen: tr.orig_gen,
-                        orig_phys: tr.orig_phys + (lo - tr.physical_first),
-                    });
-                    cur = hi;
-                }
-                if cur < end {
-                    next_tr.push(TrackRun {
-                        local_base: tr.local_base + u64::from(cur - tr.physical_first),
-                        part_gen: tr.part_gen,
-                        physical_first: cur,
-                        granule_count: end - cur,
-                        orig_gen: tr.orig_gen,
-                        orig_phys: tr.orig_phys + (cur - tr.physical_first),
-                    });
-                }
-            }
-            ptruns[aidx] = next_tr;
-        }
-        let d = &*diff;
-        let retired: HashSet<u64> =
-            sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize).iter().copied().collect();
-        let added: HashSet<u64> =
-            sift_pg_base::guard::opt_slice(d.added, d.nadded as usize).iter().map(|p| p.part_gen).collect();
         let mut still_retired: HashSet<u64> = HashSet::new();
         let mut nremapped_g = 0u64;
         let mut gen_swaps: Vec<CSiftScopeGenSwap> = Vec::new();
         let mut cov: Vec<(u64, u32, u32)> = Vec::new();
         for runs_a in &mut ptruns {
             for tr in runs_a.iter_mut() {
-                if tr.part_gen == 0 {
+                if tr.run.part_gen == 0 {
                     continue;
                 }
-                if tr.part_gen != tr.orig_gen {
-                    if !added.contains(&tr.part_gen) {
-                        tr.part_gen = tr.orig_gen;
-                        tr.physical_first = tr.orig_phys;
+                if tr.run.part_gen != tr.original_gen {
+                    if !added_set.contains(&tr.run.part_gen) {
+                        tr.restore();
                     } else {
-                        nremapped_g += u64::from(tr.granule_count);
-                        gen_swaps.push(CSiftScopeGenSwap { old_gen: tr.orig_gen, new_gen: tr.part_gen });
-                        cov.push((tr.part_gen, tr.physical_first, tr.granule_count));
+                        nremapped_g += u64::from(tr.run.granule_count);
+                        gen_swaps.push(CSiftScopeGenSwap { old_gen: tr.original_gen, new_gen: tr.run.part_gen });
+                        cov.push((tr.run.part_gen, tr.run.physical_first, tr.run.granule_count));
                     }
                 }
-                if tr.part_gen != 0 && retired.contains(&tr.part_gen) {
-                    still_retired.insert(tr.part_gen);
+                if tr.run.part_gen != 0 && retired_set.contains(&tr.run.part_gen) {
+                    still_retired.insert(tr.run.part_gen);
                 }
             }
         }
         gen_swaps.sort_unstable();
         gen_swaps.dedup();
         if nremapped_g == 0 {
-            *ok_out = false;
-            return Ok(());
+            return Ok(None);
         }
         let want_bytes = !d.added_bytes.is_null();
         sift_host::sort::sort_unstable_by_key(&mut cov[..], |&(pg, pf, _)| (pg, pf));
@@ -328,7 +140,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         let mut opt_parts: Vec<CScopeNewPart> = Vec::new();
         let mut opt_bytes: Vec<u64> = Vec::new();
         let mut nprod = 0u32;
-        for (i, &np) in sift_pg_base::guard::opt_slice(d.added, d.nadded as usize).iter().enumerate() {
+        for (i, &np) in added.iter().enumerate() {
             let nb = if want_bytes { *d.added_bytes.add(i) } else { 0 };
             let lo = cov.partition_point(|&(pg, _, _)| pg < np.part_gen);
             let mut cur = 0u32;
@@ -338,8 +150,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                     break;
                 }
                 if pf < cur || u64::from(pf) + u64::from(cnt) > u64::from(np.ngranules) {
-                    *ok_out = false;
-                    return Ok(());
+                    return Ok(None);
                 }
                 any_cov = true;
                 if pf > cur {
@@ -364,71 +175,28 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 }
             }
         }
-        let nmand = mand_parts.len();
-        let ntot = nmand + opt_parts.len();
-        let ex_parts = concat_host_vecs(&mand_parts, &opt_parts)?;
-        let ex_bytes = if want_bytes { concat_host_vecs(&mand_bytes, &opt_bytes)? } else { ptr::null_mut() };
-        let gs_ptr = if !gen_swaps.is_empty() {
-            let p = host_palloc(gen_swaps.len() * size_of::<CSiftScopeGenSwap>(), false)? as *mut CSiftScopeGenSwap;
-            sift_pg_base::guard::write_slice(p, gen_swaps.as_ref());
-            p
-        } else {
-            ptr::null_mut()
-        };
-        let mut rem_vec: Vec<u64> = Vec::new();
-        for &rg in sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize) {
-            if !aff_orig_gens.contains(&rg) || still_retired.contains(&rg) {
-                rem_vec.push(rg);
-            }
+        let min_added = mand_parts.len() as u32;
+        mand_parts.append(&mut opt_parts);
+        mand_bytes.append(&mut opt_bytes);
+        let retired: Vec<_> =
+            retired.iter().copied().filter(|g| !aff_orig_gens.contains(g) || still_retired.contains(g)).collect();
+        let mut emit_runs = Vec::with_capacity(ptruns.iter().map(Vec::len).sum());
+        let mut emit_cnts = Vec::with_capacity(naff_u);
+        let mut local_offs = Vec::with_capacity(naff_u);
+        for group in ptruns {
+            local_offs.push(emit_runs.len() as u32);
+            emit_cnts.push(group.len() as u32);
+            emit_runs.extend(group.into_iter().map(|tr| tr.run));
         }
-        let rem_ptr = if !rem_vec.is_empty() {
-            let p = host_palloc(rem_vec.len() * size_of::<u64>(), false)? as *mut u64;
-            sift_pg_base::guard::write_slice(p, rem_vec.as_ref());
-            p
-        } else {
-            ptr::null_mut()
-        };
-        let total_tr: usize = ptruns.iter().map(Vec::len).sum();
-        let emit_runs = if total_tr > 0 {
-            host_palloc(total_tr * size_of::<ScopeGenerationRunV3C>(), false)? as *mut ScopeGenerationRunV3C
-        } else {
-            ptr::null_mut()
-        };
-        let emit_cnts = host_palloc(naff_u.max(1) * size_of::<u32>(), true)? as *mut u32;
-        let mut off = 0usize;
-        for (a, runs_a) in ptruns.iter().enumerate() {
-            sift_f2b_hook_lineage_aff_set_off(aff.cast(), a as u32, off as u32);
-            *emit_cnts.add(a) = runs_a.len() as u32;
-            for tr in runs_a {
-                *emit_runs.add(off) = ScopeGenerationRunV3C {
-                    local_base: tr.local_base,
-                    part_gen: tr.part_gen,
-                    physical_first: tr.physical_first,
-                    granule_count: tr.granule_count,
-                };
-                off += 1;
-            }
-        }
-        *out = CSiftHandoffRemap {
-            extra: CSiftHandoffExtra {
-                parts: ex_parts,
-                bytes: ex_bytes,
-                n: ntot as u32,
-                min_added: nmand as u32,
-                nprod,
-                pad: 0,
-            },
-            gen_swaps: gs_ptr,
-            ngen_swaps: gen_swaps.len() as u32,
-            pad0: 0,
-            max_gen,
-            rem_retired: rem_ptr,
-            nrem_retired: rem_vec.len() as u32,
-            pad1: 0,
+        let runs = V3RemapFallback {
+            has_extra_or_rem: !mand_parts.is_empty() || !retired.is_empty(),
+            nprod,
+            new_max_gen: max_gen,
             emit_runs,
             emit_cnts,
+            local_offs,
         };
-        *ok_out = true;
-        Ok(())
+        let changes = RemapChanges { parts: mand_parts, bytes: mand_bytes, min_added, swaps: gen_swaps, retired };
+        Ok(Some((runs, changes)))
     }
 }

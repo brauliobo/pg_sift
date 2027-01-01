@@ -3,6 +3,7 @@ use super::*;
 use crate::cube::abi::Section;
 use crate::cube::ring_io::pack_block_vec;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_f2_storage::host::record_bytes;
 unsafe fn stream_topk_key(
     s: &mut SiftEmitStreamState,
     rec: &SiftKeyRecC,
@@ -56,14 +57,14 @@ unsafe fn ensure_l1_hi_pool(s: &mut SiftEmitStreamState, mut zeros_before: u32) 
         if s.has_l1_hi_pool {
             return Ok(());
         }
-        init_pool(&mut s.l1_hi_pool, &mut s.has_l1_hi_pool, s.mcxt, s.desc_limit)?;
+        init_pool(&mut s.l1_hi_pool, &mut s.has_l1_hi_pool, sift_pg_base::pg::context(s.mcxt), s.desc_limit)?;
         if !s.pool_budget.is_null() {
             sift_scpool_attach_budget(&mut s.l1_hi_pool, s.pool_budget);
         }
         let zbuf = [0u32; 256];
         while zeros_before > 0 {
             let n = zeros_before.min(zbuf.len() as u32);
-            sift_rs_f2a_scpool_append(&mut s.l1_hi_pool, zbuf.as_ptr().cast(), u64::from(n) * 4)?;
+            s.l1_hi_pool.append(record_bytes(&zbuf[..n as usize]))?;
             zeros_before -= n;
         }
         Ok(())
@@ -88,7 +89,7 @@ unsafe fn stitch_l1_desc_with_dayindex(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *st;
-        sift_rs_f2a_scpool_append(&mut s.l1_desc_pool, d.cast(), size_of::<SiftScopeL1NodeC>() as u64)?;
+        s.l1_desc_pool.append(record_bytes(core::slice::from_ref(&*d)))?;
         if need_off64 {
             s.l1_off64 = true;
         }
@@ -96,7 +97,7 @@ unsafe fn stitch_l1_desc_with_dayindex(
             if !s.has_l1_hi_pool {
                 ensure_l1_hi_pool(s, s.nnodes)?;
             }
-            sift_rs_f2a_scpool_append(&mut s.l1_hi_pool, ptr::from_ref(&hi).cast(), 4)?;
+            s.l1_hi_pool.append(&hi.to_ne_bytes())?;
         }
         if !s.shard_mode {
             s.l1_dayindex.push(dayindex_entry);
@@ -141,7 +142,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
         )?;
         let entry = if !s.shard_mode {
             let mut cache = (s.l1_dayindex_src_meta, s.l1_dayindex_src_sec);
-            let e = compute_l1_dayindex_entry(&*nr, Some(&mut cache));
+            let e = compute_l1_dayindex_entry(&*nr, Some(&mut cache))?;
             s.l1_dayindex_src_meta = cache.0;
             s.l1_dayindex_src_sec = cache.1;
             e
@@ -161,9 +162,7 @@ pub(super) unsafe fn stream_record_root(
     root: &SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
     let key_ord = s.nkeys;
-    unsafe {
-        sift_rs_f2a_scpool_append(&mut s.root_pool, ptr::from_ref(root).cast(), size_of::<SiftScopeL2RootC>() as u64)
-    }?;
+    s.root_pool.append(record_bytes(core::slice::from_ref(root)))?;
     s.nkeys += 1;
     if !s.shard_mode && key_ord.is_multiple_of(SIFT_SCOPE_KEY_BLOCK) {
         s.keydir.push(root.scope_key);
@@ -201,7 +200,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             }
             (&mut s.mm_pool as &mut dyn ScopeOut).pad()?;
         }
-        sift_rs_f2a_emit_l2_root(&mut s.l2_pool, 0, rec, &mut root, &mut s.off64, s.opt)?;
+        sift_rs_f2a_emit_l2_root(&mut s.l2_pool, 0, rec, &mut root, &mut s.off64, s.opt.as_mut())?;
         let append_desc = |pool: &mut SiftScopePoolC,
                            ptr_raw: *const c_void,
                            n: u32,
@@ -211,7 +210,8 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             if n == 0 {
                 return Ok(());
             }
-            sift_rs_f2a_scpool_append(pool, ptr_raw.cast(), u64::from(n) * (rec_sz as u64))?;
+            (*pool)
+                .append(sift_pg_base::guard::opt_slice(ptr_raw.cast(), (u64::from(n) * (rec_sz as u64)) as usize))?;
             *total += n;
             Ok(())
         };
@@ -225,8 +225,8 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 &mut s.tmp_years,
                 &mut ny,
                 &mut s.cap_tmp_years,
-                s.mcxt,
-                s.opt,
+                sift_pg_base::pg::context(s.mcxt),
+                s.opt.as_mut(),
             )?;
             append_desc(&mut s.year_desc_pool, s.tmp_years.cast(), ny, size_of::<SiftScopeYearCellC>(), &mut s.nyears)?;
             let mut nd = 0u32;
@@ -238,7 +238,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 &mut s.tmp_days,
                 &mut nd,
                 &mut s.cap_tmp_days,
-                s.mcxt,
+                sift_pg_base::pg::context(s.mcxt),
             )?;
             append_desc(
                 &mut s.day_desc_pool,
@@ -267,8 +267,8 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 &mut s.tmp_edbs,
                 &mut ndb,
                 &mut s.cap_tmp_edbs,
-                s.mcxt,
-                s.opt,
+                sift_pg_base::pg::context(s.mcxt),
+                s.opt.as_mut(),
             )?;
             let tmp_ekeys_s = sift_pg_base::guard::opt_slice_mut(s.tmp_ekeys, (nk) as usize);
             for i in 0..nk {

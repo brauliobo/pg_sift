@@ -224,7 +224,7 @@ unsafe fn time_never_null(
             scube_free(&mut c);
             rc
         };
-        let months = scope_months_live_vec(sc.meta(), root_ref, sc.entity().as_ref())?;
+        let months = scope_months_live_vec(sc.meta(), root_ref, sc.entity())?;
         let mut in_months = 0u64;
         for mo in months {
             if in_months >= all {
@@ -368,14 +368,7 @@ unsafe fn topn_collect_key(
         if edited && !flat.is_empty() {
             let mut m: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); flat.len()];
             let ml = sc.member_leaf();
-            crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
-                sc,
-                flat.as_ptr().cast(),
-                flat.len() as i32,
-                &ml,
-                1,
-                m.as_mut_ptr(),
-            )?;
+            crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(sc, &flat, core::slice::from_ref(&ml), &mut m)?;
             let mut ow = 0usize;
             for i in 0..flat.len() {
                 if owns_cell(sc, &m[i], key)? {
@@ -389,24 +382,12 @@ unsafe fn topn_collect_key(
             *why = Some(c"the members the key lost since the summary leave its ring short of the limit");
             return Ok(None);
         }
-        let mut added_ptr: *mut crate::f2::scope::store::added_rows::CSiftF2ScopeAdded = ptr::null_mut();
-        let mut nadded = 0u32;
-        crate::f2::scope::store::added_rows::sift_rs_f2b_added_top_ring(
-            sc,
-            key,
-            ring,
-            sp.limit as u32,
-            lo,
-            hi,
-            &mut added_ptr,
-            &mut nadded,
-        )?;
-        let _added_guard = PfreeGuard(added_ptr);
-        if nadded == u32::MAX {
+        let Some(added) =
+            crate::f2::scope::store::added_rows::sift_rs_f2b_added_top_ring(sc, key, ring, sp.limit as u32, lo, hi)?
+        else {
             *why = Some(c"the rows the summary lacks at the cut of the key exceed the overlay limit");
             return Ok(None);
-        }
-        let added = crate::guard::opt_slice(added_ptr, nadded as usize);
+        };
         let mut tr = Vec::new();
         let mut ta = Vec::new();
         if sp.tie_col > 0 {
@@ -415,21 +396,17 @@ unsafe fn topn_collect_key(
             if !flat.is_empty() {
                 crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
                     sc,
-                    flat.as_ptr().cast(),
-                    flat.len() as i32,
-                    &tie_leaf,
-                    1,
-                    tr.as_mut_ptr(),
+                    &flat,
+                    core::slice::from_ref(&tie_leaf),
+                    &mut tr,
                 )?;
             }
             if !added.is_empty() {
                 crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
                     sc,
-                    added.as_ptr(),
-                    added.len() as i32,
-                    &tie_leaf,
-                    1,
-                    ta.as_mut_ptr(),
+                    &added,
+                    core::slice::from_ref(&tie_leaf),
+                    &mut ta,
                 )?;
             }
         }
@@ -474,7 +451,7 @@ unsafe fn topn_collect_key(
                 add_row: a.row,
             });
         }
-        drop(_added_guard);
+        drop(added);
         topn_sort_rows(&mut c_rows, sp.tie_desc);
         let have = c_rows.len().min(sp.limit.max(0) as usize);
         if (have as i32) != sp.limit && !not_null {
@@ -483,9 +460,9 @@ unsafe fn topn_collect_key(
         }
         if edited {
             let cut = if (have as i32) == sp.limit { c_rows[have - 1].time } else { i64::MIN };
-            let mut ed = scope_overlay_classify_checked(sc.meta(), root, key, sc.entity().as_ref(), sc.changed())?;
+            let mut ed = scope_overlay_classify_checked(sc.meta(), root, key, sc.entity(), sc.changed())?;
             let (gained, ng) = if ed.exact { (ed.added, ed.nadded as usize) } else { (ed.own, ed.nown as usize) };
-            let mut cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+            let mut cubes: Vec<SiftScopeCubeAccC> = super::super::empty_cubes(SIFT_SCOPE_MEMBERS_BATCH);
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
             let mut rank = false;
             for batch in crate::guard::opt_slice(gained, ng).chunks(SIFT_SCOPE_MEMBERS_BATCH) {
@@ -493,7 +470,7 @@ unsafe fn topn_collect_key(
                     break;
                 }
                 let nb = batch.len();
-                if let Err(e) = sc.members_cubes(batch, to_f2b_span(ScopeSpanC::ALL), &mut cubes, &mut has) {
+                if let Err(e) = sc.entity().members_cubes(batch, to_f2b_span(ScopeSpanC::ALL), &mut cubes, &mut has) {
                     crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
                     return Err(e);
                 }
@@ -570,24 +547,10 @@ pub(super) unsafe fn topn_multi(
         let mut cr: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); rr.len() * nleaves];
         let mut ca: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); aa.len() * nleaves];
         if !rr.is_empty() {
-            crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
-                sc,
-                rr.as_ptr().cast(),
-                rr.len() as i32,
-                leaves.as_ptr(),
-                nleaves as i32,
-                cr.as_mut_ptr(),
-            )?;
+            crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(sc, &rr, leaves, &mut cr)?;
         }
         if !aa.is_empty() {
-            crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
-                sc,
-                aa.as_ptr(),
-                aa.len() as i32,
-                leaves.as_ptr(),
-                nleaves as i32,
-                ca.as_mut_ptr(),
-            )?;
+            crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(sc, &aa, leaves, &mut ca)?;
         }
         let mut out: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); merged.len() * nleaves];
         let (mut ir, mut ia) = (0usize, 0usize);

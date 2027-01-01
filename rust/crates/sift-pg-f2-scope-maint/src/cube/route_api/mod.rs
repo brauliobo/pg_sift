@@ -11,8 +11,8 @@ use super::topk::{
     sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_ngranules, sift_rs_f2a_scope_monthmap_nmonths,
     sift_rs_f2a_scope_topk_get_ring,
 };
+use crate::scope::store::entity::ScopeEntity;
 use core::ptr;
-use sift_abi::HostScopeEntity;
 #[inline]
 pub(crate) unsafe fn rs_void(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     unsafe { pg_global::result(f) };
@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_scope_overlay_classify(
     m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     key: i64,
-    e: *const HostScopeEntity,
+    e: ScopeEntity<'_>,
     changed: *const i64,
     kept: *const bool,
     n: u32,
@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_scope_latest(
     r: &SiftScopeL2RootC,
     n: u32,
     filtered: bool,
-    e: *const HostScopeEntity,
+    e: ScopeEntity<'_>,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
 ) -> u32 {
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_scope_latest_ring(
     ring: u32,
     n: u32,
     filtered: bool,
-    e: *const HostScopeEntity,
+    e: ScopeEntity<'_>,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
     tie_at_cut: *mut bool,

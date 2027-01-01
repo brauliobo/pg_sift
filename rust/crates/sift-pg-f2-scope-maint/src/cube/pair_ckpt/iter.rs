@@ -21,7 +21,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
             return st;
         }
         let raw = s.view(h.data_off + blk.data_off, u64::from(blk.data_len))?;
-        let mut cur = WireCurC::from_raw(raw.as_ptr().cast(), blk.data_len as usize);
+        let mut cur = WireCursor::new(&raw[..blk.data_len as usize]);
         let mut cur_mem = blk.first_member;
         let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
         let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
@@ -70,7 +70,30 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
     }
 }
 /* ---- Streaming Iterators (Pck2Iter, SpmIter, RouteIter) ---- */
-struct Pck2IterState<'a> {
+pub(crate) enum PairIter<'a> {
+    Pck2(Pck2IterState<'a>),
+    Spm(SpmIterState<'a>),
+    Route(RouteIterState<'a>),
+}
+impl Drop for PairIter<'_> {
+    fn drop(&mut self) {
+        let phase = match self {
+            Self::Pck2(_) => 7,
+            Self::Spm(_) | Self::Route(_) => 10,
+        };
+        sift_f2a_phase_visit_pck2(phase);
+    }
+}
+impl PairIter<'_> {
+    pub(crate) fn next(&mut self) -> Result<Option<SiftPairRunC>, SiftError> {
+        match self {
+            Self::Pck2(it) => it.next(),
+            Self::Spm(it) => it.next(),
+            Self::Route(it) => it.next(),
+        }
+    }
+}
+pub(crate) struct Pck2IterState<'a> {
     s: Section<'a>,
     h: SiftPairCkptV2HdrC,
     blk_idx: u64,
@@ -85,246 +108,184 @@ struct Pck2IterState<'a> {
     prev_key: i64,
 }
 impl<'a> Pck2IterState<'a> {
-    unsafe fn fetch_block(&mut self, idx: u64) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            sift_f2a_phase_visit_pck2(5);
-            pck2_read_block(self.s, &self.h, idx, &mut self.blk)?;
-            let dlen = self.blk.data_len as usize;
-            self.buf.resize(dlen, 0);
-            if dlen > 0 {
-                self.s.read_slice(self.h.data_off + self.blk.data_off, &mut self.buf[..dlen])?;
-            }
-            self.cur_off = 0;
-            self.cur_bad = false;
-            Ok(())
+    fn fetch_block(&mut self, idx: u64) -> Result<(), SiftError> {
+        sift_f2a_phase_visit_pck2(5);
+        unsafe { pck2_read_block(self.s, &self.h, idx, &mut self.blk)? };
+        let dlen = self.blk.data_len as usize;
+        self.buf.resize(dlen, 0);
+        if dlen > 0 {
+            self.s.read_slice(self.h.data_off + self.blk.data_off, &mut self.buf[..dlen])?;
         }
+        self.cur_off = 0;
+        self.cur_bad = false;
+        Ok(())
     }
-    fn cur(&self) -> WireCurC {
-        let mut c = WireCurC::from_raw(
-            self.buf.as_ptr().wrapping_add(self.cur_off).cast::<c_char>(),
-            self.buf.len().saturating_sub(self.cur_off),
-        );
-        c.bad = self.cur_bad;
-        c
-    }
-    fn save_cur(&mut self, c: &WireCurC) {
-        self.cur_off = (c.p as usize).saturating_sub(self.buf.as_ptr() as usize);
-        self.cur_bad = c.bad;
-    }
-}
-pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
-    arg: *mut c_void,
-    out: *mut SiftPairRunC,
-    has_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe {
-            let it = {
-                sift_f2a_phase_visit_pck2(6);
-                *has_out = false;
-                &mut *arg.cast::<Pck2IterState<'_>>()
-            };
-            loop {
-                if it.keys_rem > 0 {
-                    let mut c = it.cur();
-                    let k = if it.key_idx == 0 {
-                        wire_unzig(c.get_var())
-                    } else {
-                        (it.prev_key as u64).wrapping_add(c.get_var()) as i64
-                    };
-                    let mult = if (it.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0 { c.get_var() + 1 } else { 1 };
-                    it.save_cur(&c);
-                    if it.cur_bad {
-                        return Ok(());
-                    }
-                    it.prev_key = k;
-                    it.key_idx += 1;
-                    it.keys_rem -= 1;
-                    *out = SiftPairRunC { member: it.cur_mem, key: k, mult };
-                    *has_out = true;
-                    return Ok(());
+    fn next(&mut self) -> Result<Option<SiftPairRunC>, SiftError> {
+        sift_f2a_phase_visit_pck2(6);
+        loop {
+            if self.keys_rem > 0 {
+                let mut c = WireCursor::new(&self.buf[self.cur_off..]);
+                c.bad = self.cur_bad;
+                let k = if self.key_idx == 0 {
+                    wire_unzig(c.get_var())
+                } else {
+                    (self.prev_key as u64).wrapping_add(c.get_var()) as i64
+                };
+                let mult = if (self.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0 { c.get_var() + 1 } else { 1 };
+                self.cur_off = self.buf.len() - c.avail();
+                self.cur_bad = c.bad;
+                if self.cur_bad {
+                    return Ok(None);
                 }
-                if it.mem_idx >= it.blk.nmembers {
-                    if it.blk_idx >= it.h.nblocks {
-                        return Ok(());
-                    }
-                    let bidx = it.blk_idx;
-                    it.blk_idx += 1;
-                    it.fetch_block(bidx)?;
-                    it.mem_idx = 0;
-                    it.cur_mem = it.blk.first_member;
-                    it.keys_rem = 0;
-                    it.key_idx = 0;
+                self.prev_key = k;
+                self.key_idx += 1;
+                self.keys_rem -= 1;
+                return Ok(Some(SiftPairRunC { member: self.cur_mem, key: k, mult }));
+            }
+            if self.mem_idx >= self.blk.nmembers {
+                if self.blk_idx >= self.h.nblocks {
+                    return Ok(None);
                 }
-                let mut c = it.cur();
-                if it.mem_idx > 0 {
-                    it.cur_mem = (it.cur_mem as u64).wrapping_add(c.get_var()) as i64;
-                }
-                it.keys_rem = if (it.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0 { 1 } else { c.get_var() };
-                it.save_cur(&c);
-                it.key_idx = 0;
-                it.mem_idx += 1;
-                if it.cur_bad {
-                    return Ok(());
-                }
+                let bidx = self.blk_idx;
+                self.blk_idx += 1;
+                self.fetch_block(bidx)?;
+                self.mem_idx = 0;
+                self.cur_mem = self.blk.first_member;
+                self.keys_rem = 0;
+                self.key_idx = 0;
+            }
+            let mut c = WireCursor::new(&self.buf[self.cur_off..]);
+            c.bad = self.cur_bad;
+            if self.mem_idx > 0 {
+                self.cur_mem = (self.cur_mem as u64).wrapping_add(c.get_var()) as i64;
+            }
+            self.keys_rem = if (self.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0 { 1 } else { c.get_var() };
+            self.cur_off = self.buf.len() - c.avail();
+            self.cur_bad = c.bad;
+            self.key_idx = 0;
+            self.mem_idx += 1;
+            if self.cur_bad {
+                return Ok(None);
             }
         }
-    })
+    }
 }
-unsafe fn pck2_iter_open_opt(
-    s: Section<'_>,
-    start_member: Option<i64>,
-) -> Result<*mut SiftPairIterC, sift_host::SiftError> {
-    unsafe {
-        let mut out = ptr::null_mut();
-        let Some(h) = pck2_begin_open(s, 8, &mut out)? else {
-            return Ok(out);
-        };
-        let mut st_box = Pck2IterState {
-            s,
-            h,
-            blk_idx: 0,
-            blk: SiftPairBlockV2C::default(),
-            buf: Vec::new(),
-            cur_off: 0,
-            cur_bad: false,
-            mem_idx: 0,
-            cur_mem: 0,
-            keys_rem: 0,
-            key_idx: 0,
-            prev_key: 0,
-        };
-        if let Some(start_member) = start_member
-            && st_box.h.nblocks > 0
-        {
-            let (mut bidx, mut found) = (0u64, false);
-            sift_rs_f2a_pck2_find_block(s, &st_box.h, start_member, &mut bidx, ptr::null_mut(), &mut found)?;
-            if found {
-                st_box.blk_idx = bidx + 1;
-                st_box.fetch_block(bidx)?;
-                st_box.cur_mem = st_box.blk.first_member;
-                let singleton = (st_box.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-                let has_mult = (st_box.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-                let mut c = st_box.cur();
-                while st_box.mem_idx < st_box.blk.nmembers && !c.bad {
-                    if st_box.mem_idx > 0 {
-                        st_box.cur_mem = (st_box.cur_mem as u64).wrapping_add(c.get_var()) as i64;
-                    }
-                    let nd = if singleton { 1 } else { c.get_var() };
-                    st_box.mem_idx += 1;
-                    if st_box.cur_mem >= start_member {
-                        st_box.keys_rem = nd;
+pub(crate) fn pck2_iter_open<'a>(s: Section<'a>, start_member: Option<i64>) -> Result<Option<PairIter<'a>>, SiftError> {
+    sift_f2a_phase_visit_pck2(8);
+    let Some(h) = (unsafe { pck2_read_hdr_opt(s)? }) else {
+        return Ok(None);
+    };
+    let mut st = Pck2IterState {
+        s,
+        h,
+        blk_idx: 0,
+        blk: SiftPairBlockV2C::default(),
+        buf: Vec::new(),
+        cur_off: 0,
+        cur_bad: false,
+        mem_idx: 0,
+        cur_mem: 0,
+        keys_rem: 0,
+        key_idx: 0,
+        prev_key: 0,
+    };
+    if let Some(start_member) = start_member
+        && st.h.nblocks > 0
+    {
+        let (mut bidx, mut found) = (0u64, false);
+        unsafe { sift_rs_f2a_pck2_find_block(s, &st.h, start_member, &mut bidx, ptr::null_mut(), &mut found)? };
+        if found {
+            st.blk_idx = bidx + 1;
+            st.fetch_block(bidx)?;
+            st.cur_mem = st.blk.first_member;
+            let singleton = (st.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+            let has_mult = (st.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+            let mut c = WireCursor::new(&st.buf[st.cur_off..]);
+            c.bad = st.cur_bad;
+            while st.mem_idx < st.blk.nmembers && !c.bad {
+                if st.mem_idx > 0 {
+                    st.cur_mem = (st.cur_mem as u64).wrapping_add(c.get_var()) as i64;
+                }
+                let nd = if singleton { 1 } else { c.get_var() };
+                st.mem_idx += 1;
+                if st.cur_mem >= start_member {
+                    st.keys_rem = nd;
+                    break;
+                }
+                for _ in 0..nd {
+                    if c.bad {
                         break;
                     }
-                    for _ in 0..nd {
-                        if c.bad {
-                            break;
-                        }
+                    let _ = c.get_var();
+                    if has_mult {
                         let _ = c.get_var();
-                        if has_mult {
-                            let _ = c.get_var();
-                        }
                     }
                 }
-                st_box.save_cur(&c);
             }
+            st.cur_off = st.buf.len() - c.avail();
+            st.cur_bad = c.bad;
         }
-        sift_f2a_pck2_make_iter(st_box, &mut out)?;
-        Ok(out)
     }
+    Ok(Some(PairIter::Pck2(st)))
 }
-pub unsafe fn sift_rs_f2a_pck2_iter_open(
-    s: Section<'_>,
-    out: *mut *mut SiftPairIterC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { *out = pck2_iter_open_opt(s, None)? };
-    Ok(())
-}
-pub unsafe fn sift_rs_f2a_pck2_iter_open_from(
-    s: Section<'_>,
-    start_member: i64,
-    out: *mut *mut SiftPairIterC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { *out = pck2_iter_open_opt(s, Some(start_member))? };
-    Ok(())
-}
-struct SpmIterState {
-    pm: *const SiftScopePairMapC,
+pub(crate) struct SpmIterState<'a> {
+    pm: &'a SiftScopePairMapC,
     m_idx: u32,
     span: SiftScopeMemberSpanC,
     pos: u64,
 }
-pub unsafe extern "C" fn sift_rs_f2a_spm_iter_next(
-    arg: *mut c_void,
-    out: *mut SiftPairRunC,
-    has_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
+impl SpmIterState<'_> {
+    fn next(&mut self) -> Result<Option<SiftPairRunC>, SiftError> {
+        sift_f2a_phase_visit_pck2(9);
         unsafe {
-            let it = {
-                sift_f2a_phase_visit_pck2(9);
-                *has_out = false;
-                &mut *arg.cast::<SpmIterState>()
-            };
-            let pmr = &*it.pm;
-            while it.pos >= it.span.end {
-                if it.m_idx >= pmr.nmembers {
-                    return Ok(());
+            while self.pos >= self.span.end {
+                if self.m_idx >= self.pm.nmembers {
+                    return Ok(None);
                 }
-                let idx = it.m_idx;
-                it.m_idx += 1;
-                spm_member_at_res(pmr, idx, &mut it.span)?;
-                it.pos = it.span.first;
+                let idx = self.m_idx;
+                self.m_idx += 1;
+                spm_member_at_res(self.pm, idx, &mut self.span)?;
+                self.pos = self.span.first;
             }
-            let p0 = it.pos;
-            it.pos += 1;
+            let p0 = self.pos;
+            self.pos += 1;
             let mut ord0 = 0u32;
-            spm_ordinal_at_res(pmr, p0, &mut ord0)?;
+            spm_ordinal_at_res(self.pm, p0, &mut ord0)?;
             let mut k = 0i64;
-            spm_key_of_res(pmr, ord0, &mut k)?;
+            spm_key_of_res(self.pm, ord0, &mut k)?;
             let mut mult = 1u64;
-            while it.pos < it.span.end {
+            while self.pos < self.span.end {
                 let mut ord = 0u32;
-                spm_ordinal_at_res(pmr, it.pos, &mut ord)?;
+                spm_ordinal_at_res(self.pm, self.pos, &mut ord)?;
                 let mut nk = 0i64;
-                spm_key_of_res(pmr, ord, &mut nk)?;
+                spm_key_of_res(self.pm, ord, &mut nk)?;
                 if nk != k {
                     break;
                 }
-                it.pos += 1;
+                self.pos += 1;
                 mult += 1;
             }
-            *out = SiftPairRunC { member: it.span.id, key: k, mult };
-            *has_out = true;
-            Ok(())
+            Ok(Some(SiftPairRunC { member: self.span.id, key: k, mult }))
         }
-    })
-}
-pub unsafe fn sift_rs_f2a_spm_iter_open(
-    pm: *const SiftScopePairMapC,
-    out: *mut *mut SiftPairIterC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_pck2(11);
-        sift_f2a_pck2_make_spm_iter(SpmIterState { pm, m_idx: 0, span: SiftScopeMemberSpanC::default(), pos: 0 }, out)
     }
 }
-pub unsafe fn sift_rs_f2a_spm_iter_open_from(
-    pm: *const SiftScopePairMapC,
-    start_member: i64,
-    out: *mut *mut SiftPairIterC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_pck2(11);
-        let mut lb = 0u32;
-        spm_member_lower_bound_res(&*pm, start_member, &mut lb)?;
-        sift_f2a_pck2_make_spm_iter(SpmIterState { pm, m_idx: lb, span: SiftScopeMemberSpanC::default(), pos: 0 }, out)
-    }
+pub(crate) unsafe fn spm_iter_open<'a>(
+    pm: &'a SiftScopePairMapC,
+    start_member: Option<i64>,
+) -> Result<PairIter<'a>, SiftError> {
+    sift_f2a_phase_visit_pck2(11);
+    let m_idx = match start_member {
+        None => 0,
+        Some(start) => {
+            let mut lb = 0u32;
+            unsafe { spm_member_lower_bound_res(pm, start, &mut lb)? };
+            lb
+        }
+    };
+    Ok(PairIter::Spm(SpmIterState { pm, m_idx, span: SiftScopeMemberSpanC::default(), pos: 0 }))
 }
-pub(super) struct RouteIterState {
-    pub(super) v: SiftRouteViewC<'static>,
+pub(crate) struct RouteIterState<'a> {
+    pub(super) v: SiftRouteViewC<'a>,
     pub(super) m_idx: u32,
     pub(super) cur_mem: i64,
     pub(super) pos: u64,

@@ -27,7 +27,6 @@ use crate::f2::cube::ent_month_read::{EmOut, sift_rs_f2a_em_split, sift_rs_f2a_e
 use crate::f2::cube::merge::{sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with};
 use crate::f2::cube::opt_stream::{sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months};
 use crate::f2::cube::pairmap::spm_key_of_res;
-use crate::f2::cube::pool::sift_rs_f2a_scpool_append;
 use crate::f2::cube::topk::sift_rings_bytes;
 use crate::host::sift_host_current_mcxt;
 use crate::scope::store::spill_handoff::CSiftHandoffReader;
@@ -333,8 +332,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
         sift_f2a_par_worker_budgets(job, &mut part_budget, &mut shard_lim, &mut spec_pb);
         let cur_cx = sift_host_current_mcxt();
         let mut wcx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(cur_cx, c"scope par merge worker".as_ptr(), &mut wcx)?;
-        let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, wcx);
+        sift_f2a_allocset_exact_create(
+            sift_pg_base::pg::context(cur_cx),
+            c"scope par merge worker".as_ptr(),
+            &mut wcx,
+        )?;
+        let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, sift_pg_base::pg::context(wcx));
         let pb = if !spec_pb.is_null() { spec_pb } else { &mut local_budget };
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         loop {
@@ -369,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 slot_cap,
                 fs,
                 name.as_ptr().cast::<c_char>(),
-                wcx,
+                sift_pg_base::pg::context(wcx),
             );
             if item_st.is_ok() {
                 let wr = &mut *hw.as_mut_ptr().cast::<crate::scope::store::spill_handoff::CSiftHandoffWriter>();
@@ -398,7 +401,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                             it.key_lo,
                             it.key_hi,
                             st_ptr,
-                            wcx,
+                            sift_pg_base::pg::context(wcx),
                         );
                     }
                     if item_st.is_ok() {
@@ -434,7 +437,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 break;
             }
             drop(_mcxt);
-            sift_f2a_mcxt_reset_release(wcx);
+            sift_f2a_mcxt_reset_release(sift_pg_base::pg::context(wcx));
             if is_key_item && !jr.range_done.is_null() {
                 status = sift_f2a_merge_job_range_done(job);
                 if !status.is_ok() {
@@ -442,7 +445,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 }
             }
         }
-        sift_f2a_mcxt_delete_release(wcx);
+        sift_f2a_mcxt_delete_release(sift_pg_base::pg::context(wcx));
         status
     }
 }

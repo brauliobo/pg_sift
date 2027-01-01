@@ -1,5 +1,6 @@
 use super::cube_rt::{ListElements, list_cube_builder};
 use crate::f2::cube::abi::SiftScopeRowsFullC;
+use crate::scope::store::absorb::sift_rs_f2b_exclude_absorbed;
 use crate::scope::store::cfg::structs::{
     CF2sGranView, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group,
     sift_pg_slot_phys_direct, sift_pg_view_open_project,
@@ -7,7 +8,6 @@ use crate::scope::store::cfg::structs::{
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::maps_rt::scale_time;
-use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::slot_rt::sift_f2s_slot_of;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
@@ -27,12 +27,12 @@ pub(super) const SLC_OVERLAY_MAX_ROWS: usize = 4096;
 
 pub(super) unsafe fn mark_leaf(
     p_ptr: &CScopeParts,
-    s_ptr: *mut CScopeSlot,
+    s: &CScopeSlot,
     leaf: i32,
     want: &mut [bool],
 ) -> Result<i32, sift_host::SiftError> {
     let mut phys = -1i32;
-    unsafe { sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), leaf, false, &mut phys)? };
+    unsafe { sift_pg_slot_phys_direct(p_ptr, s, leaf, false, &mut phys)? };
     if phys >= 0 && (phys as usize) < want.len() {
         want[phys as usize] = true;
     }
@@ -50,7 +50,7 @@ pub(super) unsafe fn replacement_touches_list_cube(
     if p.patched_leaves.get().is_null() || !p.predicate.is_null() {
         return true;
     }
-    let ncols = unsafe { (*p.store).ncols };
+    let ncols = p.store().ncols;
     let is_patched =
         |leaf: i32| -> bool { leaf >= 0 && leaf < ncols && unsafe { *p.patched_leaves.get().add(leaf as usize) } };
     is_patched(cfg.member_leaf)
@@ -81,28 +81,28 @@ unsafe fn open_granule_filtered(
     cfg: &CScopeCfgFull,
     excl_leaf: i32,
     grp: Option<&CSiftScopeListCubeGroup>,
-    s_ptr: *mut CScopeSlot,
+    s: &CScopeSlot,
     g: u32,
     selected_rows: Option<&[u16]>,
     member_filter: Option<&[i64]>,
 ) -> Result<Option<OpenedGranule>, sift_host::SiftError> {
     unsafe {
         let mut part_ptr = ptr::null_mut();
-        sift_pg_over_slot_part(p, s_ptr.cast(), &mut part_ptr)?;
+        sift_pg_over_slot_part(p, s, &mut part_ptr)?;
         let ncols = usize::from((*part_ptr).hdr().ncols);
         let mut want = vec![false; ncols.max(1)];
-        let mp = mark_leaf(p, s_ptr, cfg.member_leaf, &mut want)?;
-        let tp = mark_leaf(p, s_ptr, cfg.time_leaf, &mut want)?;
+        let mp = mark_leaf(p, s, cfg.member_leaf, &mut want)?;
+        let tp = mark_leaf(p, s, cfg.time_leaf, &mut want)?;
         if mp < 0 || tp < 0 {
             return Ok(None);
         }
-        let ep = if excl_leaf >= 0 { mark_leaf(p, s_ptr, excl_leaf, &mut want)? } else { -1 };
+        let ep = if excl_leaf >= 0 { mark_leaf(p, s, excl_leaf, &mut want)? } else { -1 };
         if let Some(predicate) = p.predicate() {
-            predicate.mark_read(p, s_ptr, &mut want)?;
+            predicate.mark_read(p, s, &mut want)?;
         }
         let (mut pp, mut sp, mut vp) = (-1i32, [-1i32; SIFT_SLC_MAX_STR], [-1i32; SIFT_SLC_MAX_VAL]);
         if let Some(ginfo) = grp {
-            pp = mark_leaf(p, s_ptr, i32::from(ginfo.parent_leaf), &mut want)?;
+            pp = mark_leaf(p, s, i32::from(ginfo.parent_leaf), &mut want)?;
             if pp < 0 {
                 return Ok(None);
             }
@@ -111,7 +111,7 @@ unsafe fn open_granule_filtered(
                 (&ginfo.val_leaf[..usize::from(ginfo.nval)], &mut vp[..]),
             ] {
                 for (j, &leaf) in leaves.iter().enumerate() {
-                    slots[j] = mark_leaf(p, s_ptr, i32::from(leaf), &mut want)?;
+                    slots[j] = mark_leaf(p, s, i32::from(leaf), &mut want)?;
                     if slots[j] < 0 {
                         return Ok(None);
                     }
@@ -119,7 +119,7 @@ unsafe fn open_granule_filtered(
             }
         }
         let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_view_open_project(&mut gv, p, s_ptr.cast(), g, want.as_mut_ptr(), mp, ep)?;
+        sift_pg_view_open_project(&mut gv, p, s, g, want.as_mut_ptr(), mp, ep)?;
         let nr = usize::from(gv.gd.nrows);
         if nr == 0 {
             return Ok(Some(OpenedGranule {
@@ -174,9 +174,9 @@ unsafe fn open_granule_filtered(
             ex_vec.extend(enl.iter().map(|&n| u8::from(!n)));
             rows.excluded = ex_vec.as_mut_ptr();
         }
-        sift_f2s_exclude_absorbed(p, s_ptr.cast(), g, ptr::null(), nr as u32, (&raw mut rows).cast());
+        sift_rs_f2b_exclude_absorbed(p, s, g, None, nr as u32, &mut rows)?;
         if let Some(predicate) = p.predicate() {
-            if !predicate.filter(p, s_ptr, &gv.v, None, nr, &mut rows.excluded)? {
+            if !predicate.filter(p, s, &gv.v, None, nr, &mut rows.excluded)? {
                 return Ok(Some(OpenedGranule { gv, nr: 0, mem, mn, tm, tn, ex_vec, rows, pp, sp, vp }));
             }
         }
@@ -201,7 +201,7 @@ impl<'a> GranScanCtx<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn scan_granule<F>(
         &mut self,
-        s_ptr: *mut CScopeSlot,
+        s: &CScopeSlot,
         g: u32,
         selected_rows: Option<&[u16]>,
         skip_dead: bool,
@@ -225,7 +225,7 @@ impl<'a> GranScanCtx<'a> {
                     self.cfg,
                     self.excl_leaf,
                     Some(self.grp),
-                    s_ptr,
+                    s,
                     g,
                     selected_rows,
                     member_filter,
@@ -238,12 +238,12 @@ impl<'a> GranScanCtx<'a> {
                 }
                 let mut dead_ords_ptr = ptr::null();
                 let dead_sl = if skip_dead {
-                    let nd = sift_f2s_granule_gone(&*self.p_ptr, s_ptr, g, &mut dead_ords_ptr);
+                    let nd = sift_f2s_granule_gone(&*self.p_ptr, s, g, &mut dead_ords_ptr);
                     opt_slice(dead_ords_ptr, nd as usize)
                 } else {
                     &[]
                 };
-                let t_unit = (*p.sc).time_unit;
+                let t_unit = p.cfg().time_unit;
                 let mut matched_rows: Vec<usize> = Vec::new();
                 let check_row = |r: usize, matched: &mut Vec<usize>| {
                     if r >= og.nr || og.mn[r] || og.tn[r] {
@@ -340,14 +340,11 @@ impl<'a> GranScanCtx<'a> {
     ) -> Result<Option<HashSet<(i64, i32)>>, sift_host::SiftError> {
         unsafe {
             let p = &*self.p_ptr;
-            let t_unit = (*p.sc).time_unit;
+            let t_unit = p.cfg().time_unit;
             let mut live_md: HashSet<(i64, i32)> = HashSet::new();
             for &gidx in base_refs {
                 let mut g = 0u32;
-                let s_ptr = sift_f2s_slot_of(&*self.p_ptr, gidx, &mut g);
-                if s_ptr.is_null() {
-                    continue;
-                }
+                let s = sift_f2s_slot_of(&*self.p_ptr, gidx, &mut g);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.gcx);
                 let step_ok = (|| -> Result<bool, sift_host::SiftError> {
                     let Some(og) = open_granule_filtered(
@@ -355,7 +352,7 @@ impl<'a> GranScanCtx<'a> {
                         self.cfg,
                         self.excl_leaf,
                         None,
-                        s_ptr,
+                        s,
                         g,
                         None,
                         Some(probe_mems),
@@ -367,7 +364,7 @@ impl<'a> GranScanCtx<'a> {
                         return Ok(true);
                     }
                     let mut dead_ords_ptr = ptr::null();
-                    let nd = sift_f2s_granule_gone(&*self.p_ptr, s_ptr, g, &mut dead_ords_ptr);
+                    let nd = sift_f2s_granule_gone(&*self.p_ptr, s, g, &mut dead_ords_ptr);
                     let dead_sl = opt_slice(dead_ords_ptr, nd as usize);
                     for r in 0..og.nr {
                         if og.mn[r]
@@ -418,7 +415,7 @@ unsafe fn rowbuf_leaf_is_null(rb: &CRowBuf, leaf: usize, idx: usize) -> bool {
 }
 
 pub(super) unsafe fn extract_rowbuf_fact<'a>(
-    rb_ptr: *const CRowBuf,
+    rb_ptr: &CRowBuf,
     r: usize,
     grp: &CSiftScopeListCubeGroup,
     elem_strs: &mut Vec<[Option<&'a [u8]>; SIFT_SLC_MAX_STR]>,
@@ -430,7 +427,7 @@ pub(super) unsafe fn extract_rowbuf_fact<'a>(
             return false;
         }
         let pl = usize::from(grp.parent_leaf);
-        if !sift_pg_rowbuf_is_group(rb_ptr.cast(), pl as i32) || rowbuf_leaf_tagged(rb, pl, r) {
+        if !sift_pg_rowbuf_is_group(core::ptr::from_ref(rb_ptr).cast(), pl as i32) || rowbuf_leaf_tagged(rb, pl, r) {
             return false;
         }
         let es = *rb.estart.add(pl);

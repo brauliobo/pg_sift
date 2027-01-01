@@ -34,7 +34,12 @@ pub unsafe extern "C" fn sift_list_lookup_predicate(
 ) -> bool {
     pg_call_val(|| {
         let mut q = ptr::null_mut();
-        let ok = list_lookup_predicate_rs(index, lookup.cast(), text, &mut q)?;
+        let ok = list_lookup_predicate_rs(
+            unsafe { index.cast::<sift_abi::HostRel>().as_ref() },
+            lookup.cast(),
+            text,
+            &mut q,
+        )?;
         unsafe { *qual = q.cast() };
         Ok(ok)
     })
@@ -60,7 +65,7 @@ pub(crate) unsafe fn sift_list_lookup_resolve(
     unsafe { pg_call_val(|| list_lookup_resolve_rs(&*source, &mut *r, ddl, journals.cast::<[u32; 2]>().as_ref())) }
 }
 pub unsafe extern "C" fn sift_list_lookup_format1(index: *mut sift_abi::HostRel) {
-    if !list_lookup_option_ptr(index.cast()).is_null() {
+    if !list_lookup_option_ptr(unsafe { &*index.cast::<sift_abi::HostRel>() }).is_null() {
         pg_call(|| {
             ereport_err(
                 PDL_ERR_FEATURE_NOT_SUPPORTED,

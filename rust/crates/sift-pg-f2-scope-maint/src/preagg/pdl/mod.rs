@@ -107,12 +107,16 @@ pub(crate) fn rel_name(rel: *const sift_abi::HostRel) -> String {
     unsafe { cstr_to_str(rel_name_ptr(rel)).to_owned() }
 }
 #[inline]
-pub(crate) fn rel_indflags(rel: *const sift_abi::HostRel) -> u64 {
-    sift_pdl_index_flags(rel.cast())
+pub(crate) fn rel_indflags(rel: Option<&sift_abi::HostRel>) -> u64 {
+    sift_pdl_index_flags(rel.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
 }
 #[inline]
-pub(crate) fn rel_loc(rel: *const sift_abi::HostRel) -> [u32; 3] {
-    [sift_pdl_tablespace(rel.cast()), sift_pdl_database(rel.cast()), sift_pdl_rel_number(rel.cast())]
+pub(crate) fn rel_loc(rel: &sift_abi::HostRel) -> [u32; 3] {
+    [
+        sift_pdl_tablespace(rel.as_ptr().cast()),
+        sift_pdl_database(rel.as_ptr().cast()),
+        sift_pdl_rel_number(rel.as_ptr().cast()),
+    ]
 }
 pub(crate) fn depend_scan_each(
     oid: u32,

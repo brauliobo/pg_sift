@@ -180,12 +180,6 @@ pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: *const SiftScopeBuildSpecC, k
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_view(vb: *mut RustScopeBuild, v: *mut SiftBuildViewC) {
-    unsafe {
-        fill_bld_view(&mut *vb, &mut *v);
-    }
-}
-#[inline]
 pub unsafe fn sift_f2a_bld_spec_snap(vspec: *const SiftScopeBuildSpecC, out: *mut SiftBuildSpecSnapC) {
     unsafe {
         fill_spec_snap(&*vspec, &mut *out);
@@ -201,7 +195,11 @@ pub unsafe fn sift_f2a_bld_alloc_build(
     unsafe {
         let spec = &*vspec;
         let mut cx = ptr::null_mut();
-        sift_f2a_allocset_create(xact::current_context(), c"scope summary build".as_ptr(), &mut cx)?;
+        sift_f2a_allocset_create(
+            sift_pg_base::pg::context(xact::current_context()),
+            c"scope summary build".as_ptr(),
+            &mut cx,
+        )?;
         let out_cx = crate::host::pg_mcxt_parent(cx);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let b = palloc(core::mem::size_of::<RustScopeBuild>(), true).cast::<RustScopeBuild>();
@@ -230,7 +228,7 @@ pub unsafe fn sift_f2a_bld_alloc_build(
             (&mut br.run_cx, c"scope summary build run"),
             (&mut br.acc_cx, c"scope summary build keys"),
         ] {
-            sift_f2a_allocset_exact_create(cx, label.as_ptr(), slot)?;
+            sift_f2a_allocset_exact_create(sift_pg_base::pg::context(cx), label.as_ptr(), slot)?;
         }
         *out_b = b;
         Ok(())
@@ -239,23 +237,25 @@ pub unsafe fn sift_f2a_bld_alloc_build(
 
 /// Releases what the run took when its context goes.
 #[inline]
-pub unsafe fn sift_f2a_bld_register_run_cb(vb: *mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2a_bld_register_run_cb(vb: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
-        McxtRef::from_raw((*vb).run_cx).on_reset(crate::f2::cube::build_time::sift_scope_build_run_reset_cb, vb.cast())
+        McxtRef::from_raw(vb.run_cx)
+            .on_reset(crate::f2::cube::build_time::sift_scope_build_run_reset_cb, ptr::from_mut(vb).cast())
     }
 }
 /// Releases what a key took when its context is reset.
 #[inline]
 pub unsafe fn sift_f2a_bld_register_key_cb(
     vb: *mut RustScopeBuild,
-    key_cx: *mut HostMemCtx,
+    key_cx: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { McxtRef::from_raw(key_cx).on_reset(crate::f2::cube::build_time::sift_sbld_key_reset_cb, vb.cast()) }
+    unsafe {
+        McxtRef::from_raw(key_cx.as_ptr()).on_reset(crate::f2::cube::build_time::sift_sbld_key_reset_cb, vb.cast())
+    }
 }
 
-pub unsafe fn sift_f2a_bld_run_init_pg(vb: *mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2a_bld_run_init_pg(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let b = &mut *vb;
         b.key_index.init(b.acc_cx, 128)?;
         b.excl_cx = sift_pg_base::pg::pg_try_call(|| {
             SlabContextCreate(
@@ -269,47 +269,24 @@ pub unsafe fn sift_f2a_bld_run_init_pg(vb: *mut RustScopeBuild) -> Result<(), si
     }
 }
 
-#[inline]
-pub unsafe fn sift_f2a_bld_key_index_insert(
-    vb: *mut RustScopeBuild,
-    ord: u32,
-    idx_io: *mut u32,
-    found_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let b = &mut *vb;
-        b.key_index.insert(b.acc_cx, ord, &mut *idx_io, &mut *found_out)
-    }
-}
 sift_pg_base::pg_plain_fns! {
     pub sift_f2a_bld_mem_used(vb: *mut RustScopeBuild) -> usize => sift_mem_used(ptr::from_mut(&mut (&mut *vb).mem));
 }
 #[inline]
-pub unsafe fn sift_f2a_bld_env_info(
-    vb: *const RustScopeBuild,
-    used_out: &mut usize,
-    budget_out: &mut usize,
-    soft_out: &mut usize,
-) -> bool {
-    unsafe {
-        let env = (&*vb).spec.envelope;
-        if env.is_null() {
-            return false;
-        }
-        *used_out = sift_mem_used(env);
-        let env = &*env;
-        *budget_out = env.budget;
-        *soft_out = env.soft_limit;
-        true
+pub unsafe fn sift_f2a_bld_env_info(b: &RustScopeBuild) -> Option<(usize, usize, usize)> {
+    let env = b.spec.envelope;
+    if env.is_null() {
+        return None;
     }
+    unsafe { Some((sift_mem_used(env), (*env).budget, (*env).soft_limit)) }
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_f2a_bld_mem_pressure_ok(vb: *const RustScopeBuild) -> bool => sift_mem_shared_pressure(ptr::from_ref(&(&*vb).mem)) == 0;
 }
 #[inline]
-pub unsafe fn sift_f2a_bld_mem_end(vb: *mut RustScopeBuild) {
+pub unsafe fn sift_f2a_bld_mem_end(b: &mut RustScopeBuild) {
     unsafe {
-        sift_mem_end(ptr::from_mut(&mut (&mut *vb).mem));
+        sift_mem_end(&mut b.mem);
     }
 }
 
@@ -323,10 +300,6 @@ pub fn sift_f2a_bld_progress_rows(rows: u64) {
     sift_progress_build_rows(rows as u32);
 }
 
-#[inline]
-pub fn sift_f2a_bld_colz_available(alg: i32) -> bool {
-    crate::host::sift_colz_available(alg)
-}
 #[inline]
 pub unsafe fn sift_f2a_bld_scope_pool_inline_limit() -> u64 {
     unsafe {
@@ -369,13 +342,6 @@ pub unsafe fn sift_f2a_bld_stats_copy(vb: *const RustScopeBuild, stats: *mut sif
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_testing_before_evict(vb: *mut RustScopeBuild, live: usize) {
-    unsafe {
-        let b = &mut *vb;
-        b.testing_before_evict = b.testing_before_evict.max(live);
-    }
-}
-#[inline]
 pub unsafe fn sift_f2a_bld_testing_fanout_folds(add: u64) {
     {
         #[cfg(feature = "testing")]
@@ -395,14 +361,14 @@ pub fn sift_f2a_bld_testing_member_spill() {
 }
 #[inline]
 pub unsafe fn sift_f2a_bld_source_active(
-    vb: *const RustScopeBuild,
+    vb: &RustScopeBuild,
     active_gen: &mut u64,
     active_part_id: &mut u64,
     has_source: &mut bool,
     has_write_owners: &mut bool,
 ) {
     unsafe {
-        let src = (&*vb).spec.source;
+        let src = vb.spec.source;
         *has_source = !src.is_null();
         *has_write_owners = !src.is_null() && (*src).has_owners;
         *active_gen = if src.is_null() { 0 } else { (&*src).active_gen };
@@ -432,12 +398,9 @@ pub fn sift_f2a_bld_coalesced_cmp_cb() -> Option<SiftSortCmpFn> {
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_zero_time_runs(vb: *mut RustScopeBuild) {
-    unsafe {
-        let b = &mut *vb;
-        b.end_work.time_order = sift_pg_base::zero::FromZeros::new_zeroed();
-        b.end_work.time_cubes = sift_pg_base::zero::FromZeros::new_zeroed();
-        b.end_work.time_directory = sift_pg_base::zero::FromZeros::new_zeroed();
-        b.end_work.time_block = sift_pg_base::zero::FromZeros::new_zeroed();
-    }
+pub fn sift_f2a_bld_zero_time_runs(b: &mut RustScopeBuild) {
+    b.end_work.time_order = sift_pg_base::zero::FromZeros::new_zeroed();
+    b.end_work.time_cubes = sift_pg_base::zero::FromZeros::new_zeroed();
+    b.end_work.time_directory = sift_pg_base::zero::FromZeros::new_zeroed();
+    b.end_work.time_block = sift_pg_base::zero::FromZeros::new_zeroed();
 }

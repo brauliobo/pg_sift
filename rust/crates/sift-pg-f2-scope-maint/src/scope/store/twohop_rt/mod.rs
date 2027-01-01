@@ -17,7 +17,6 @@ use crate::scope::store::pg::probe::key_index::key_index;
 use crate::scope::store::pg::probe::key_probe::{KeyProbe, PairSink};
 use crate::scope::store::pg::probe::pair_scan::{KeyMapRef, PairColumn, PairScan};
 use core::ffi::{CStr, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, HostSnap};
@@ -30,16 +29,6 @@ use sift_pg_sys::pg::GetMemoryChunkSpace;
 mod pair_merge;
 pub use self::pair_merge::live_members;
 pub(crate) use self::pair_merge::{read_members, sift_f2s_merge_pairs};
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CConnKeysFull {
-    pub keys: *mut i64,
-    pub kept: *mut u8,
-    pub _pad0: u64,
-    pub n: u32,
-    pub _tail: [u8; 12],
-}
-const _: () = assert!(size_of::<CConnKeysFull>() == 40);
 pub(crate) fn sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
@@ -48,12 +37,12 @@ pub(crate) fn sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void {
     out
 }
 #[cfg(feature = "testing")]
-unsafe fn map_bytes(pm: *mut SiftScopePairMapC) -> usize {
+unsafe fn map_bytes(pm: &mut SiftScopePairMapC) -> usize {
     use super::pg_leaf::sift_pg_mcxt_allocated;
     use crate::cube::abi::SiftScopePairProbeC;
     use crate::scope::store::delta::rt::sift_pg_mcxt_of;
     unsafe {
-        let map = &*pm;
+        let map = &mut *pm;
         let held = if map.probe.is_null() {
             GetMemoryChunkSpace(map.member_ids.cast())
                 + GetMemoryChunkSpace(map.scope_keys.cast())
@@ -63,7 +52,7 @@ unsafe fn map_bytes(pm: *mut SiftScopePairMapC) -> usize {
             let probe = &*map.probe.cast::<SiftScopePairProbeC>();
             sift_pg_mcxt_allocated(sift_pg_mcxt_of(probe.arg.cast())) as usize
         };
-        held + GetMemoryChunkSpace(pm.cast())
+        held + GetMemoryChunkSpace(core::ptr::from_mut(&mut *pm).cast())
     }
 }
 /// The map of the pairs in a spool.
@@ -85,7 +74,7 @@ pub(super) fn pair_map(
     drop(pairs);
     #[cfg(feature = "testing")]
     // SAFETY: the map is new.
-    crate::scope::common::note_memory(_name, _memory.budget(), unsafe { map_bytes(map) });
+    crate::scope::common::note_memory(_name, _memory.budget(), unsafe { map_bytes(&mut *map) });
     Ok(map)
 }
 /// Whether the read of the pairs wants a key, by its code.
@@ -405,7 +394,7 @@ pub(crate) unsafe fn probe_pairs(
 pub(crate) unsafe fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, SiftError> {
     // SAFETY: the parts keep their relations, their configuration, the snapshot, the maps and the lists.
     let (reader, changed, wanted) = unsafe {
-        let sc = &*p.sc;
+        let sc = p.cfg();
         let owner = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let members = sift_f2s_mem_map(sc.mem.cast());
         let reader = PairReader::new(&*p.heap, &*owner, &*sc.spec, &*p.snap, members, p.km);
@@ -436,5 +425,3 @@ pub(crate) unsafe fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairM
     ));
     Ok(map)
 }
-
-sift_pg_base::from_zeros!(CConnKeysFull);

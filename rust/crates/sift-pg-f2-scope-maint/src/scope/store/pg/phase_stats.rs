@@ -191,7 +191,7 @@ macro_rules! test_records {
 }
 test_records! {
     record_scope_build(a_val: u64, s: *const c_char) { unsafe { test_sql::sift_rs_f2b_scope_note(s, a_val != 0) } }
-    record_fallback_reason(s: *const c_char) { unsafe { sift_f2_scope_note_fallback_reason(s) } }
+    record_fallback_reason(s: *const c_char) { sift_f2_scope_note_fallback_reason(unsafe { sift_pg_base::guard::opt_cstr(s) }) }
     record_dirty_members(a_val: u64, b_val: u64) { sift_f2_scope_note_dirty(a_val as u32 as u64, b_val as u32 as u64) }
     record_rebuilt_partitions(a_val: u64) { sift_f2_scope_note_rebuilt_partitions(a_val) }
     record_folded_rows(a_val: u64) { sift_f2_scope_note_folded_rows(a_val) }
@@ -199,7 +199,7 @@ test_records! {
     record_parallel_workers(a_val: u64) { sift_f2_scope_note_par_workers(a_val as i32) }
     clear_rebuild_reason() { unsafe { (*test_sql::SIFT_F2_SCOPE_LAST_BUILD.as_ptr()).internal_rebuild_reason = ptr::null() } }
     record_full_build(a_val: u64, s: *const c_char) {
-        unsafe { sift_f2_scope_note_full_build(s) };
+        sift_f2_scope_note_full_build(unsafe { sift_pg_base::guard::opt_cstr(s) });
         let n = if a_val > 0 {
             a_val
         } else {
@@ -375,30 +375,21 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mcxt_of(ptr: *const crate::scope::store::structs::CScopeParts) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr as *mut _);
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_mcxt_parent(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
+pub(crate) unsafe fn sift_pg_w6b_mcxt_set_parent(cx: &sift_abi::HostMemCtx, parent: &sift_abi::HostMemCtx) {
     unsafe {
-        let mut a_p0 = core::ptr::null_mut();
-
-        reads::sift_f2s_pg_memory_context_get_parent(cx, &raw mut a_p0);
-        a_p0.cast()
+        sift_pg_base::pg::externs::MemoryContextSetParent(cx.as_ptr(), parent.as_ptr());
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mcxt_set_parent(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostMemCtx) {
+pub(crate) unsafe fn sift_pg_snap_unregister(snap: &sift_abi::HostSnap) {
     unsafe {
-        sift_pg_base::pg::externs::MemoryContextSetParent(cx, parent);
+        sift_pg_base::pg::externs::UnregisterSnapshot(snap.as_ptr());
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_snap_unregister(snap: *mut sift_abi::HostSnap) {
+pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(snap: &sift_abi::HostSnap, owner: *mut c_void) {
     unsafe {
-        sift_pg_base::pg::externs::UnregisterSnapshot(snap);
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(snap: *mut sift_abi::HostSnap, owner: *mut c_void) {
-    unsafe {
-        reads::sift_f2s_pg_unregister_snapshot_from_owner(snap.cast(), owner.cast());
+        reads::sift_f2s_pg_unregister_snapshot_from_owner(snap.as_ptr().cast(), owner.cast());
     }
 }
 #[inline]
@@ -413,28 +404,24 @@ pub(crate) unsafe fn sift_pg_w5a_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> 
             == sift_pg_base::abi::consts_shared::SNAPSHOT_MVCC
     }
 }
-pub(crate) unsafe fn sift_pg_w5b_snap_fields(
-    snap: *mut sift_abi::HostSnap,
-    xmin: &mut u32,
-    xmax: &mut u32,
-    curcid: &mut u32,
-    xcnt: &mut u32,
-    subxcnt: &mut i32,
-    subovf: &mut bool,
-    xip: &mut *const u32,
-    subxip: &mut *const u32,
-) {
+pub(crate) fn pair_snapshot(snap: &sift_abi::HostSnap) -> sift_f2_scope_store::cur_bridge_alg::PairSnapshot<'_> {
     let layout = sift_pg_sys::pg_layout();
-    let base = snap.cast::<u8>();
+    let base = snap.as_ptr().cast::<u8>();
+    // SAFETY: the active or registered snapshot owns both transaction arrays.
     unsafe {
-        *xmin = sift_pg_sys::pg_snap_xmin(snap.cast());
-        *xmax = sift_pg_sys::pg_snap_xmax(snap.cast());
-        *curcid = sift_pg_sys::pg_snap_cid(snap.cast());
-        *xcnt = base.byte_add(layout.snap_xcnt).cast::<u32>().read_unaligned();
-        *subxcnt = base.byte_add(layout.snap_subxcnt).cast::<i32>().read_unaligned();
-        *subovf = base.byte_add(layout.snap_overflow).cast::<bool>().read();
-        *xip = base.byte_add(layout.snap_xip).cast::<*const u32>().read();
-        *subxip = base.byte_add(layout.snap_subxip).cast::<*const u32>().read();
+        let xcnt = base.byte_add(layout.snap_xcnt).cast::<u32>().read_unaligned();
+        let subxcnt = base.byte_add(layout.snap_subxcnt).cast::<i32>().read_unaligned();
+        let xip = base.byte_add(layout.snap_xip).cast::<*const u32>().read();
+        let subxip = base.byte_add(layout.snap_subxip).cast::<*const u32>().read();
+        sift_f2_scope_store::cur_bridge_alg::PairSnapshot {
+            xmin: sift_pg_sys::pg_snap_xmin(base.cast()),
+            xmax: sift_pg_sys::pg_snap_xmax(base.cast()),
+            curcid: sift_pg_sys::pg_snap_cid(base.cast()),
+            suboverflowed: base.byte_add(layout.snap_overflow).cast::<bool>().read(),
+            subxcnt,
+            xip: sift_pg_base::guard::opt_slice(xip, xcnt as usize),
+            subxip: sift_pg_base::guard::opt_slice(subxip, subxcnt.max(0) as usize),
+        }
     }
 }
 sift_pg_base::pg_plain_fns! {
@@ -443,10 +430,10 @@ sift_pg_base::pg_plain_fns! {
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_reparent(
     rb: *mut crate::scope::store::cfg::structs::CRowBuf,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
 ) {
     unsafe {
-        reads::sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(rb.cast(), cx);
+        reads::sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(rb.cast(), cx.as_ptr());
     }
 }
 sift_pg_base::pg_plain_fns! {
@@ -474,10 +461,10 @@ pub(crate) unsafe fn sift_pg_rel_locator_copy(rel: *mut HostRel, loc_out: *mut C
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
+pub(crate) unsafe fn sift_pg_rel_locator(rel: Option<&HostRel>) -> CRelFileLocator {
     unsafe {
         let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(rel, &mut loc);
+        sift_pg_rel_locator_copy(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &mut loc);
         loc
     }
 }
@@ -488,20 +475,21 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5b_scope_stamp_key_of(rel: *mut HostRel, ord: i32) -> bool => reads::sift_f2s_pg_scope_stamp_key_of(i64::from(ord), rel.cast()) != 0;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scope_spec_at(rel: *mut HostRel, ord: i32) -> *const CScopeKeyDecl {
+pub(crate) unsafe fn sift_pg_scope_spec_at(rel: &HostRel, ord: i32) -> *const CScopeKeyDecl {
     unsafe {
         let mut a_p1 = core::ptr::null_mut();
 
-        reads::sift_f2s_pg_scope_specs_scope_spec_at(i64::from(ord), rel.cast(), &raw mut a_p1);
+        reads::sift_f2s_pg_scope_specs_scope_spec_at(i64::from(ord), rel.as_ptr().cast(), &raw mut a_p1);
         a_p1.cast()
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(rel: *mut HostRel, slot_out: &mut i32, unit_out: &mut i64) -> bool {
+pub(crate) unsafe fn sift_pg_w5b_f2_rel_time_info(rel: &HostRel, slot_out: &mut i32, unit_out: &mut i64) -> bool {
     {
         let mut a_i0: i64 = 0;
         let mut a_i1: i64 = 0;
-        let ok = unsafe { reads::sift_f2s_pg_w5b_f2_rel_time_info(rel.cast(), &raw mut a_i0, &raw mut a_i1) != 0 };
+        let ok =
+            unsafe { reads::sift_f2s_pg_w5b_f2_rel_time_info(rel.as_ptr().cast(), &raw mut a_i0, &raw mut a_i1) != 0 };
         if ok {
             *slot_out = a_i0 as i32;
             *unit_out = a_i1;
@@ -525,7 +513,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_col_meta_high_water(rel: *mut HostRel) -> u32 => reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel.cast()) as u32;
 }
 pub(crate) unsafe fn sift_pg_rel_and_store_meta(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *const c_void,
     loc_out: *mut CRelFileLocator,
     schema_hash_out: &mut u64,
@@ -541,7 +529,7 @@ pub(crate) unsafe fn sift_pg_rel_and_store_meta(
     let mut a_u3: u64 = 0;
     unsafe {
         reads::sift_f2s_pg_rel_and_store_meta(
-            rel.cast(),
+            rel.as_ptr().cast(),
             store.cast(),
             loc_out.cast(),
             &raw mut a_i0,

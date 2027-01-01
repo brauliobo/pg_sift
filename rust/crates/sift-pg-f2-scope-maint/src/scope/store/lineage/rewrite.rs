@@ -2,13 +2,12 @@ use crate::cube::abi::Section;
 use crate::cube::abi::{Record, SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC};
 use crate::cube::out::ScopeOut;
 use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
+use crate::scope::store::handoff_exec_rt::HandoffLayout;
 use crate::scope::store::handoff_rt::{
     copy_stream_bytes, sift_f2b_hook_ent_route_invariant, sift_f2b_hook_ent_route_rewrite_hdr,
-    sift_f2b_hook_handoff_plan_swaps,
 };
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
-use core::ptr;
 fn resolve_gen(swaps: &[CSiftScopeGenSwap], mut gen_id: u64) -> u64 {
     for _ in 0..swaps.len() {
         let mut moved = false;
@@ -30,21 +29,14 @@ fn read_vec<T: Record + Default>(sec: Section<'_>, off: u64, n: usize) -> Result
     sec.read_slice(off, &mut v)?;
     Ok(v)
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
+pub(crate) unsafe fn rewrite_ent_route(
     out: &mut dyn ScopeOut,
     old_sec: Section<'_>,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: &HandoffLayout,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut swaps_ptr = ptr::null();
-        let mut nswaps = 0u32;
-        let mut new_max_gen = 0u64;
-        sift_f2b_hook_handoff_plan_swaps(plan.cast(), &mut swaps_ptr, &mut nswaps, &mut new_max_gen);
-        let swaps = if nswaps > 0 && !swaps_ptr.is_null() {
-            sift_pg_base::guard::opt_slice(swaps_ptr, nswaps as usize)
-        } else {
-            &[]
-        };
+        let swaps = sift_pg_base::guard::opt_slice(plan.gen_swaps, plan.ngen_swaps as usize);
+        let new_max_gen = plan.new_max_gen;
         let mut base_len = 0u64;
         let mut has_parts = false;
         let hdr_size = {
@@ -102,5 +94,3 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         out.pad()
     }
 }
-pub(crate) use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_build_object_run as sift_rs_f2b_handoff_build_object;
-pub(crate) use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_rewrite_mpost_run as sift_rs_f2b_handoff_rewrite_mpost;

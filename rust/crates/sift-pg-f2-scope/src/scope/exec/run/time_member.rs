@@ -55,7 +55,7 @@ pub(super) unsafe fn take_cube(
             scube_free(c);
             r
         } else {
-            *acc = *c;
+            *acc = core::mem::take(c);
             *have = true;
             Ok(())
         }
@@ -96,7 +96,7 @@ pub unsafe fn key_months(
     unsafe {
         let zero = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
         let r_ref = root.unwrap_or(&zero);
-        let ent = sc.entity().as_ref();
+        let ent = sc.entity();
         let mut all = scope_months_live_vec(sc.meta(), r_ref, ent)?;
         if sc.changed().is_empty() {
             return Ok(all);
@@ -130,7 +130,7 @@ pub unsafe fn key_months(
         crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
         let mut ok = true;
         if !need.is_empty() {
-            let mut cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+            let mut cubes: Vec<SiftScopeCubeAccC> = super::super::empty_cubes(SIFT_SCOPE_MEMBERS_BATCH);
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
             for batch in need.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
                 if !ok {
@@ -138,7 +138,7 @@ pub unsafe fn key_months(
                 }
                 let nb = batch.len();
                 check_interrupts_rs()?;
-                sc.members_cubes(batch, to_f2b_span(ScopeSpanC::ALL), &mut cubes, &mut has)?;
+                sc.entity().members_cubes(batch, to_f2b_span(ScopeSpanC::ALL), &mut cubes, &mut has)?;
                 for i in 0..nb {
                     if has[i] {
                         if cubes[i].has_time {
@@ -292,9 +292,8 @@ where
                 if q.unfiltered_excl && m.excl.len() > 0 {
                     read_year_stored_into(sc.meta(), key_ord, bk, need_m, true, !q.distinct, &mut acc)?;
                 }
-                let mut ac = SiftScopeCubeAccC::default();
                 let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
-                if sc.added_cube(key, to_f2b_span(span), &mut ac)? {
+                if let Some(mut ac) = sc.entity().added_cube(key, to_f2b_span(span))? {
                     acc.take(&mut ac, !q.distinct)?;
                 }
             } else {

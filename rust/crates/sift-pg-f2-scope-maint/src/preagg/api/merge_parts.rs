@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
     }
 }
 pub(crate) unsafe fn sift_preagg_union_part_dicts(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     leaf: c_int,
     parts: *const *const sift_pg_col::host::types::CSiftPart,
     n: c_int,
@@ -111,7 +111,7 @@ pub unsafe fn sift_preagg_cell_merge(cd: *const SiftPreaggCubeDesc, out: *mut c_
     unsafe {
         let cd = &*cd;
         let out = opt_slice_mut(out.cast::<u8>(), cd.cell_size());
-        crate::pg_result_val(ptr::null_mut(), || {
+        crate::pg_result_val(None, || {
             let mut cell = PreaggCell::decode_aos(cd, WireLayout::LegacyRc8, out)?;
             let other = PreaggCell::decode_aos(cd, WireLayout::LegacyRc8, opt_slice(inp.cast::<u8>(), cd.cell_size()))?;
             let mut enc = Vec::with_capacity(out.len());
@@ -142,7 +142,9 @@ pub(crate) unsafe fn sift_preagg_section_open(
     let payload = Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, section));
     // SAFETY: the caller upholds the same contract.
     unsafe {
-        let (part, _) = crate::pg_result_val(op.index, || payload.in_memory(&*op.index, shape));
+        let (part, _) = crate::pg_result_val(op.index.cast::<sift_abi::HostRel>().as_ref(), || {
+            payload.in_memory(&*op.index, shape)
+        });
         sift_preagg_part_open(op.index, part)
     }
 }
@@ -176,8 +178,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs<'a>(
         let input_cx = sift_mem_allocset_create(cx.cast(), c"sift merge preagg input".as_ptr());
         let mut cx_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
         // The state lives in the context, so that an error frees it with the context.
-        let owned =
-            crate::pg_result_val(ptr::null_mut(), || McxtRef::from_raw(cx.cast()).own(None::<MergeGroupsState>));
+        let owned = crate::pg_result_val(None, || McxtRef::from_raw(cx.cast()).own(None::<MergeGroupsState>));
         let groups = owned.into_mut()?;
         const EMPTY_BUF: SiftPartBuf = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         let mut cube = <[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] as FromZeros>::new_zeroed();
@@ -392,7 +393,7 @@ pub(crate) unsafe fn global_subtract_ledger<'a>(
         return Ok(None);
     }
     // SAFETY: as above.
-    let left = guard(|| unsafe { sift_preagg_contrib_patch_parts(index.as_ptr(), from, &retired, &[]) })?;
+    let left = guard(|| unsafe { sift_preagg_contrib_patch_parts(&*index.as_ptr(), from, &retired, &[]) })?;
     let Some(left) = left else {
         return Ok(None);
     };

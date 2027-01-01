@@ -113,11 +113,11 @@ pub(super) fn f2t_srf_put_rs(
     sift_pdl_pg_f2t_srf_put(rsi.cast(), vals.as_ptr().cast(), nulls.as_ptr().cast())
 }
 pub(super) fn f2t_find_parts_rs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     fcinfo: *mut sift_abi::HostCallInfo,
     entry: &mut [u8; 192],
 ) -> Result<(*mut crate::shared::SiftPartDesc, i32), SiftError> {
-    let a = sift_pdl_pg_f2t_find_parts(1, 2, fcinfo.cast(), rel.cast(), entry.as_mut_ptr().cast())?;
+    let a = sift_pdl_pg_f2t_find_parts(1, 2, fcinfo.cast(), rel.as_ptr().cast(), entry.as_mut_ptr().cast())?;
     Ok((a.1.cast(), a.0 as i32))
 }
 pub(super) fn read_derived_state(
@@ -169,9 +169,9 @@ pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
             let part = crate::host::sift_part_open_desc(rel, desc.cast(), part_id as u32).cast::<CPart>();
             if v.mode == 0 {
                 let sn = sift_pdl_pg_get_active_snapshot()?;
-                sift_rs_test_derived_list_report_part(rel, part, v.rsi, sn, v.paired);
+                sift_rs_test_derived_list_report_part(&*rel, part, v.rsi, sift_pg_base::pg::held(sn), v.paired);
             } else if v.mode == 1 {
-                sift_rs_test_derived_list_report_cubes(rel, part, v.rsi);
+                sift_rs_test_derived_list_report_cubes(&*rel, part, v.rsi);
             } else {
                 let mut len = 0u64;
                 let data = crate::host::sift_part_read_section(rel, part.cast(), SEC_DERIVED_LIST, &mut len);

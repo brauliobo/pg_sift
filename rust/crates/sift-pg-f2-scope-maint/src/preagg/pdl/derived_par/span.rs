@@ -134,7 +134,13 @@ unsafe fn work_on_claims(participant: *mut CParticipant) -> Result<(), SiftError
             let p = &*participant;
             (p.heap, p.index, p.base)
         };
-        let spec = call_ops_prepare(derived_ops_rs(index)?, heap, index, base, false)?;
+        let spec = call_ops_prepare(
+            derived_ops_rs(index.cast::<sift_abi::HostRel>().as_ref())?,
+            sift_pg_base::pg::held(heap),
+            &*index,
+            base,
+            false,
+        )?;
         if spec.is_null() {
             ereport_err(PDL_ERR_OBJ_NOT_IN_STATE, "open the validated preaggregate specification", None, None)?;
         }

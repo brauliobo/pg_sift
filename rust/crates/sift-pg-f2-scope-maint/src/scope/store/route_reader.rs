@@ -39,22 +39,31 @@ unsafe fn read_sec(
     off: u64,
     dst: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_part_read_sec_bytes(rel, part.cast_mut(), sec, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
+    unsafe {
+        sift_pg_part_read_sec_bytes(
+            rel.cast::<sift_abi::HostRel>().as_ref(),
+            part.cast_mut(),
+            sec,
+            off,
+            dst.len() as u64,
+            dst.as_mut_ptr().cast(),
+        )
+    }
 }
 pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    sec: *const CSiftSecDirEntry,
+    rel: &HostRel,
+    part: &CSiftPart,
+    sec: &CSiftSecDirEntry,
     sec_len: u64,
     ok_out: &mut bool,
     rawlen_out: &mut u64,
     handle_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let opened = SafeRouteReader::open(sec_len, |off, dst| unsafe { read_sec(rel, part, sec, off, dst) })?;
+    let opened = SafeRouteReader::open(sec_len, |off, dst| unsafe { read_sec(rel.as_ptr(), part, sec, off, dst) })?;
     match opened {
         Some(inner) => {
             let rawlen = inner.rawlen();
-            let handle = Box::into_raw(Box::new(RouteReaderHandle { rel, part, sec, inner }));
+            let handle = Box::into_raw(Box::new(RouteReaderHandle { rel: rel.as_ptr(), part, sec, inner }));
             ROUTE_READERS.with(|reg| {
                 reg.borrow_mut().0.insert(handle as usize);
             });
@@ -70,9 +79,9 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(handle: *mut RouteReaderHandle, rel: *mut HostRel) {
+pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(handle: *mut RouteReaderHandle, rel: Option<&HostRel>) {
     if !handle.is_null() {
-        unsafe { (*handle.cast::<RouteReaderHandle>()).rel = rel };
+        unsafe { (*handle.cast::<RouteReaderHandle>()).rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()) };
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut RouteReaderHandle) {
@@ -89,7 +98,7 @@ impl SectionRead for RouteReaderHandle {
         let read = self.inner.read_range(
             off,
             dst,
-            |sec_off, buf| unsafe { read_sec(rel, part, sec, sec_off, buf) },
+            |sec_off, buf| unsafe { read_sec(rel, &*part, &*sec, sec_off, buf) },
             |src, buf| {
                 let mut ok = false;
                 unsafe { sift_pg_w5b_colz_zstd_decomp(src.as_ptr(), src.len(), buf.as_mut_ptr(), buf.len(), &mut ok) }?;

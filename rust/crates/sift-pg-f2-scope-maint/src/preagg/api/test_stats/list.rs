@@ -2,14 +2,14 @@ use super::*;
 use crate::f2::consts::{SEC_DERIVED_LIST, SIFT_DERIVED_LEAF_BASE};
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
 pub unsafe fn sift_rs_test_derived_list_report_part(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const CPart,
     rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     paired: bool,
 ) {
     unsafe {
-        let dl = sift_derived_list_open(rel, part.cast());
+        let dl = sift_derived_list_open(rel.as_ptr(), part.cast());
         if dl.is_null() {
             return;
         }
@@ -22,7 +22,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
         let pa = (*dl).preagg.cast::<CPreaggPart>();
         let d0 = &*(sift_derived_list_dict(dl.cast(), 0));
         let d1 = if paired { sift_derived_list_dict(dl.cast(), 1) } else { ptr::null() };
-        let current = sift_derived_list_mvcc_ok(dl, snap);
+        let current = sift_derived_list_mvcc_ok(dl, snap.as_ptr());
         for k in 0..c_int::from((*pa).hdr.ncubes) {
             let cd = &(*pa).cube[k as usize];
             if usize::from(cd.ndims) != ndims
@@ -37,7 +37,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
             let fact_bins_off = meas_base + usize::from(cd.nmeasures) * size_of::<SiftPreaggMeasure>();
             for g in 0..(*pa).hdr.ngranules {
                 let mut gran = CPreaggGran::default();
-                sift_preagg_gran_read(rel, pa, k, g, &mut gran);
+                sift_preagg_gran_read(rel.as_ptr(), pa, k, g, &mut gran);
                 for i in 0..(gran.ncells as usize) {
                     let cell = gran.cells.cast::<u8>().add(i * csz);
                     let gh = &*cell.cast::<SiftPreaggGroupHdr>();
@@ -97,12 +97,12 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
     }
 }
 pub unsafe fn sift_rs_test_derived_list_report_cubes(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const CPart,
     rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
 ) {
     unsafe {
-        let dl = sift_derived_list_open(rel, part.cast());
+        let dl = sift_derived_list_open(rel.as_ptr(), part.cast());
         let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST);
         if dl.is_null() {
             return;
@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
             let cd = &pa.cube[k];
             let dir = host_alloc_bytes(bytes, false).cast::<u32>();
             sift_part_read_section_bytes(
-                rel,
+                rel.as_ptr(),
                 part.cast(),
                 sec,
                 u64::from(preagg_off) + u64::from(cd.gran_dir_off),

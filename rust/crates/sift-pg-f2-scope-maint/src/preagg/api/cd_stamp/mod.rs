@@ -89,7 +89,7 @@ impl SourceDeltas<'_> {
 /// # Safety
 /// The index is open, and `part` is the part of `record`.
 pub(super) unsafe fn read_stamps(
-    index: *mut HostRel,
+    index: &HostRel,
     record: &SiftDerivedRecord,
     part: *const CSiftPart,
 ) -> Result<*mut c_void, SiftError> {
@@ -98,14 +98,14 @@ pub(super) unsafe fn read_stamps(
         return Ok(ptr::null_mut());
     }
     // SAFETY: the caller upholds the same contract.
-    let section = unsafe { read_granule_states(index, part) }?;
+    let section = unsafe { read_granule_states(index.as_ptr(), part) }?;
     if !section.is_null() {
         return Ok(section);
     }
     let mut len = 0;
     // SAFETY: as above.
     let old = guard(|| unsafe {
-        sift_part_read_section(index, part, SiftSectionTag::SecPreaggCdStamps as u16, &mut len).cast::<u8>()
+        sift_part_read_section(index.as_ptr(), part, SiftSectionTag::SecPreaggCdStamps as u16, &mut len).cast::<u8>()
     })?;
     if old.is_null() {
         return Ok(ptr::null_mut());
@@ -122,7 +122,7 @@ pub(super) unsafe fn read_stamps(
     let detail = c"The pre-aggregate column delta stamp section is invalid.";
     // SAFETY: as above.
     Ok(guard(|| unsafe {
-        sift_host_derived_seg_corrupt(index, (*part.cast::<CPart>()).hdr().part_gen, detail.as_ptr())
+        sift_host_derived_seg_corrupt(index.as_ptr(), (*part.cast::<CPart>()).hdr().part_gen, detail.as_ptr())
     })?)
 }
 
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
         let Some(record) = record.as_ref() else {
             return ptr::null_mut();
         };
-        crate::pg_result_val(index, || read_stamps(index, record, part)).cast()
+        crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || read_stamps(&*index, record, part)).cast()
     }
 }
 
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
             part_gen,
             ngranules,
             g,
-            snap,
+            snap.cast::<sift_abi::HostSnap>().as_ref(),
             att_bloom,
             inputs.cast(),
             store,
@@ -217,14 +217,14 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
     }
 }
 pub(crate) unsafe fn read_derived_part_section(
-    index: *mut HostRel,
+    index: &HostRel,
     rec: *const SiftDerivedRecord,
     tag: u16,
     len_out: &mut u64,
 ) -> (*mut CSiftPart, *mut c_void) {
     unsafe {
-        let part = sift_part_open_desc(index, &(*rec).part, SIFT_DERIVED_PART_ID);
-        let data = sift_part_read_section(index, part, tag, len_out);
+        let part = sift_part_open_desc(index.as_ptr(), &(*rec).part, SIFT_DERIVED_PART_ID);
+        let data = sift_part_read_section(index.as_ptr(), part, tag, len_out);
         (part, data)
     }
 }
@@ -234,7 +234,7 @@ pub(crate) unsafe fn read_derived_part_section(
 /// The index is open, `dicts` is null or has a dictionary or null for each column, and the current context
 /// outlives `'a`.
 pub(crate) unsafe fn sift_preagg_rollup_partials<'a>(
-    index: *mut HostRel,
+    index: &HostRel,
     dicts: *const *const SiftDictEnc,
     shape: PayloadShape,
     partials: &[u8],
@@ -243,12 +243,19 @@ pub(crate) unsafe fn sift_preagg_rollup_partials<'a>(
         return None;
     }
     let PayloadShape { level, ncols, rows, ngranules, granule_rows } = shape;
-    let opener = CPreaggSectionOpener { index, ncols, level: level as u8, _pad0: [0; 3], granule_rows, _pad1: 0 };
+    let opener = CPreaggSectionOpener {
+        index: index.as_ptr(),
+        ncols,
+        level: level as u8,
+        _pad0: [0; 3],
+        granule_rows,
+        _pad1: 0,
+    };
     let dictionaries = SiftPreaggMergeDictsC { base: dicts, derived: ptr::null(), ncols, nderived: 0 };
     // SAFETY: the caller upholds the same contract.
     unsafe {
         let part = sift_preagg_section_open(&opener, partials, rows, ngranules);
-        let whole = CPreaggMergePart::whole(index, part, ptr::null());
+        let whole = CPreaggMergePart::whole(index.as_ptr(), part, ptr::null());
         merge_parts(&[whole], SIFT_PREAGG_PART as i32, Some(&dictionaries))
     }
 }

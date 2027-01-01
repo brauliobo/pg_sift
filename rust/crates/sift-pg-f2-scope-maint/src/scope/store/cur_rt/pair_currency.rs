@@ -2,40 +2,56 @@ use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::cur_twohop::{RANGE_RESUME, WATERMARK};
 use super::super::open::cuts_as_declared;
 use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
+use super::super::scan_storage::base_readiness;
 use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_in_xact_xid};
-use super::super::storage_api::sift_f2s_readiness_memo;
-use super::super::twohop_rt::CConnKeysFull;
 use super::*;
 use crate::c::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
-use crate::scope::store::build_cur::sift_rs_f2b_snapshot_same;
 use crate::scope::store::cfg::api::sift_f2s_cfg;
 use crate::scope::store::cfg::maps::sift_f2s_supported;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
-use crate::scope::store::ckpt_diff_rt::{CCkptDiff, sift_f2b_hook_checkpoint_diff_free};
+use crate::scope::store::ckpt_diff_rt::checkpoint_diff;
+use crate::scope::store::ckpt_diff_rt::{CCkptDiff, free_checkpoint};
 use crate::scope::store::cow::api::sift_f2_scope_open_ref;
-use crate::scope::store::lineage::api::sift_f2s_checkpoint_diff;
 use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::pg::probe::input_locks::InputLocks;
 use crate::scope::store::pg::{
-    sift_pg_w5b_mcxt_reg_cb, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_snap_fields,
+    pair_snapshot, sift_pg_w5b_mcxt_reg_cb, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed,
 };
 use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
 use crate::scope::store::types::sift_pg_rel_locator_copy;
 use core::cell::Cell;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftStatus};
+use sift_f2_scope_store::cur_bridge_alg::{PairSnapshot, delta_journal_answers};
 use sift_f2_scope_store::cur_twohop_exec::journal_stamps_from_meta;
 use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
-#[repr(C)]
-pub(super) struct PairDelta {
+#[derive(Default)]
+pub(crate) struct JournalRead {
+    pub changed: SiftConnKeysC,
+    pub edits: *mut SiftScopePairMapC,
+    pub fallback: Option<&'static core::ffi::CStr>,
+    why: i32,
+    nraw: u32,
+}
+
+impl JournalRead {
+    pub fn known(&self) -> bool {
+        self.why == SIFT_CONN_OK
+    }
+    fn current(&self) -> bool {
+        self.known() && self.changed.n == 0
+    }
+}
+
+struct PairDelta {
     cx: *mut sift_abi::HostMemCtx,
     locator: CRelFileLocator,
     ord: i32,
@@ -49,14 +65,9 @@ pub(super) struct PairDelta {
     suboverflowed: bool,
     xip: *mut u32,
     subxip: *mut u32,
-    written: bool,
     journal_cx: *mut sift_abi::HostMemCtx,
-    why: i32,
     cap: u32,
-    nraw: u32,
-    changed: CConnKeysFull,
-    edits: *mut SiftScopePairMapC,
-    fallback: *const c_char,
+    read: JournalRead,
     ckpt: CCkptDiff,
 }
 sift_pg_base::pg_backend_local! {
@@ -69,418 +80,332 @@ pub(super) unsafe extern "C" fn delta_forget(arg: *mut c_void) {
         }
     });
 }
-pub(super) unsafe fn delta_of(
-    rel: *mut HostRel,
-    ord: i32,
-    m: &SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-) -> *mut PairDelta {
-    unsafe {
-        let d_ptr = PARKED.with(|p| p.get());
-        let mg = meta_part_gen(m);
-        if d_ptr.is_null() || mg == 0 {
-            return ptr::null_mut();
-        }
-        let (d, mut loc) = (&*d_ptr, CRelFileLocator::default());
-        sift_pg_rel_locator_copy(rel, &mut loc);
-        if d.gen_id != mg || d.ord != ord || d.locator != loc {
-            return ptr::null_mut();
-        }
-        let (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip) = read_snap_fields(snap);
-        if sift_rs_f2b_snapshot_same(
-            d.xmin,
-            d.xmax,
-            d.curcid,
-            d.suboverflowed,
-            d.xip,
-            d.xcnt,
-            d.subxip,
-            d.subxcnt,
-            xmin,
-            xmax,
-            curcid,
-            subovf,
-            xip,
-            xcnt,
-            subxip,
-            subxcnt,
-        ) {
-            d_ptr
-        } else {
-            ptr::null_mut()
+impl PairDelta {
+    fn snapshot(&self) -> PairSnapshot<'_> {
+        // SAFETY: both copies live in the same transaction context as the delta.
+        unsafe {
+            PairSnapshot {
+                xmin: self.xmin,
+                xmax: self.xmax,
+                curcid: self.curcid,
+                suboverflowed: self.suboverflowed,
+                subxcnt: self.subxcnt,
+                xip: opt_slice(self.xip, self.xcnt as usize),
+                subxip: opt_slice(self.subxip, self.subxcnt.max(0) as usize),
+            }
         }
     }
 }
-pub(super) unsafe fn delta_park(
-    rel: *mut HostRel,
-    ord: i32,
-    m: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    written: bool,
-) -> *mut PairDelta {
-    unsafe {
-        let cur = delta_of(rel, ord, &*m, snap);
-        if !cur.is_null() && (*cur).written == written {
-            return cur;
+
+impl PairJournal<'_> {
+    fn delta(&self) -> *mut PairDelta {
+        unsafe {
+            let (rel, ord, m) = (self.rel.as_ptr(), self.ord, self.meta);
+            let d_ptr = PARKED.with(|p| p.get());
+            let mg = meta_part_gen(m);
+            if d_ptr.is_null() || mg == 0 {
+                return ptr::null_mut();
+            }
+            let (d, mut loc) = (&*d_ptr, CRelFileLocator::default());
+            sift_pg_rel_locator_copy(rel, &mut loc);
+            if d.gen_id != mg || d.ord != ord || d.locator != loc {
+                return ptr::null_mut();
+            }
+            if d.snapshot() == pair_snapshot(self.snap) { d_ptr } else { ptr::null_mut() }
         }
-        let prev = PARKED.with(|p| p.get());
-        if !prev.is_null() {
-            let prev = &mut *prev;
-            {
-                if !prev.ckpt.cx.is_null() {
-                    sift_f2b_hook_checkpoint_diff_free(&mut prev.ckpt);
+    }
+    fn park(&self) -> *mut PairDelta {
+        unsafe {
+            let rel = self.rel.as_ptr();
+            let cur = self.delta();
+            if !cur.is_null() {
+                return cur;
+            }
+            let prev = PARKED.with(|p| p.get());
+            if !prev.is_null() {
+                let prev = &mut *prev;
+                {
+                    if !prev.ckpt.cx.is_null() {
+                        free_checkpoint(&mut prev.ckpt);
+                    }
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((prev.cx).cast());
                 }
-                sift_pg_base::pg::mcxt::pg_mcxt_delete((prev.cx).cast());
             }
-        }
-        let mg = meta_part_gen(&*m);
-        if mg == 0 {
-            return ptr::null_mut();
-        }
-        let mut cx = ptr::null_mut();
-        let mut d_ptr: *mut PairDelta = ptr::null_mut();
-        let (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip) = read_snap_fields(snap);
-        crate::pg_result(rel, || -> Result<(), sift_host::SiftError> {
-            sift_pg_base::guard::call_host(|eb| {
-                sift_pg_mcxt_create(sift_pg_w5b_top_xact_cx(), c"sift scope pair delta".as_ptr(), false, &mut cx, eb)
-            })?;
-            let alloc_in = |sz: usize, zero: bool| -> Result<*mut u8, sift_host::SiftError> {
-                let mut p = ptr::null_mut();
+            let mg = meta_part_gen(self.meta);
+            if mg == 0 {
+                return ptr::null_mut();
+            }
+            let mut cx = ptr::null_mut();
+            let mut d_ptr: *mut PairDelta = ptr::null_mut();
+            let view = pair_snapshot(self.snap);
+            crate::pg_result(rel, || -> Result<(), sift_host::SiftError> {
                 sift_pg_base::guard::call_host(|eb| {
-                    p = sift_host_alloc(cx, ptr::null_mut(), sz, 0, zero, eb);
-                    if p.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
+                    sift_pg_mcxt_create(
+                        sift_pg_base::pg::context(sift_pg_w5b_top_xact_cx()),
+                        c"sift scope pair delta".as_ptr(),
+                        false,
+                        &mut cx,
+                        eb,
+                    )
                 })?;
-                Ok(p)
-            };
-            d_ptr = alloc_in(size_of::<PairDelta>(), true)?.cast();
-            let xc = alloc_in((xcnt.max(1) as usize) * 4, false)?.cast::<u32>();
-            let sc = alloc_in((subxcnt.max(1) as usize) * 4, false)?.cast::<u32>();
-            if xcnt > 0 {
-                sift_pg_base::guard::copy_opt(xip, xc, xcnt as usize);
-            }
-            if subxcnt > 0 {
-                sift_pg_base::guard::copy_opt(subxip, sc, subxcnt.max(0) as usize);
-            }
-            let d = &mut *d_ptr;
-            d.cx = cx;
-            sift_pg_rel_locator_copy(rel, &mut d.locator);
-            d.ord = ord;
-            d.gen_id = mg;
-            d.xmin = xmin;
-            d.xmax = xmax;
-            d.curcid = curcid;
-            d.xcnt = xcnt;
-            d.subxcnt = subxcnt;
-            d.suboverflowed = subovf;
-            d.xip = xc;
-            d.subxip = sc;
-            d.written = written;
-            d.stamp = journal_stamps(rel, ord, &*m);
-            sift_pg_w5b_mcxt_reg_cb(cx, delta_forget, d_ptr.cast())
-        });
-        PARKED.with(|p| p.set(d_ptr));
-        d_ptr
-    }
-}
-pub(super) unsafe fn refresh_edits_read(
-    rel: *mut HostRel,
-    ord: i32,
-    m: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    cap: u32,
-    changed: *mut CConnKeysFull,
-    edits: &mut *mut SiftScopePairMapC,
-    allow_write: bool,
-    fb: *mut *const c_char,
-    why_out: &mut i32,
-    nraw_out: &mut u32,
-) -> bool {
-    unsafe {
-        *why_out = pair_changes(rel, ord, m, snap, cap, ptr::null(), 0, ptr::null_mut(), changed);
-        *nraw_out = (*changed).n;
-        if *why_out != SIFT_CONN_OK {
-            return false;
-        }
-        let ed = if sift_pg_w5b_rel_is_scope_am(rel) {
-            sift_f2s_changed_pairs(rel.cast(), ord, m, snap, changed, allow_write, fb)
-        } else {
-            ptr::null_mut()
-        };
-        *edits = ed;
-        let mg = meta_part_gen(&*m);
-        if !ed.is_null() && (*changed).n == 0 && mg != 0 && !sift_pg_w5a_in_xact_xid() {
-            let mut st = JournalStamps::default();
-            let mut tw = 0i32;
-            crate::pg_result(rel, || sift_pg_w5b_scope_take(rel, ord, snap, &mut st, &mut tw));
-            if tw == SIFT_CONN_OK {
-                let mut loc = CRelFileLocator::default();
-                sift_pg_rel_locator_copy(rel, &mut loc);
-                WATERMARK.with(|w| w.borrow_mut().update(loc, mg, st));
-            }
-        }
-        true
-    }
-}
-pub(crate) unsafe fn sift_f2s_refresh_edits(
-    rel: *mut HostRel,
-    ord: i32,
-    m: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    cap: u32,
-    changed: &mut CConnKeysFull,
-    edits: &mut *mut SiftScopePairMapC,
-    allow_write: bool,
-    fb: *mut *const c_char,
-    journal_lagged: *mut bool,
-) -> bool {
-    unsafe {
-        sift_pg_base::guard::write_opt(fb, ptr::null());
-        let wm_ahead = watermark_ahead_for(rel, ord, m);
-        let d_ptr = delta_of(rel, ord, &*m, snap);
-        let hit = if !d_ptr.is_null() {
-            let d = &*d_ptr;
-            let stamp = journal_stamps(rel, ord, &*m);
-            !d.journal_cx.is_null()
-                && !(allow_write && !d.written)
-                && stamp == d.stamp
-                && sift_f2_scope_store::cur_bridge_alg::delta_journal_answers(
-                    d.why == SIFT_CONN_OK,
-                    d.why == SIFT_CONN_OVERFLOW,
-                    d.nraw,
-                    d.cap,
-                    cap,
-                )
-        } else {
-            false
-        };
-        if !hit {
-            let (mut why, mut nraw) = (0i32, 0u32);
-            let ok = refresh_edits_read(rel, ord, m, snap, cap, changed, edits, allow_write, fb, &mut why, &mut nraw);
-            sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || nraw > 0);
-            return ok;
-        }
-        let d = &mut *d_ptr;
-        sift_pg_w5b_mcxt_reparent(d.journal_cx, sift_host_current_mcxt());
-        d.journal_cx = ptr::null_mut();
-        *changed = d.changed;
-        *edits = d.edits;
-        sift_pg_base::guard::write_opt(fb, d.fallback);
-        sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || d.nraw > 0);
-        d.why == SIFT_CONN_OK
-    }
-}
-pub(crate) unsafe fn sift_f2s_pair_journals_current(
-    rel: *mut HostRel,
-    ord: i32,
-    m: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    for_refresh: bool,
-    journal_lagged: *mut bool,
-) -> bool {
-    unsafe {
-        let cap = if for_refresh {
-            CSiftScopeRefreshBudget::default().member_cap()
-        } else {
-            SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
-        };
-        let wm_ahead = watermark_ahead_for(rel, ord, m);
-        let d_ptr = if for_refresh { delta_park(rel, ord, m, snap, true) } else { ptr::null_mut() };
-        let mut _mcxt = None;
-        if !d_ptr.is_null() {
-            let d = &mut *d_ptr;
-            if !d.journal_cx.is_null() {
-                sift_pg_base::pg::mcxt::pg_mcxt_delete((d.journal_cx).cast());
-            }
-            pg_rs_call(rel, |eb| {
-                sift_pg_mcxt_create(d.cx, c"sift scope pair delta journal".as_ptr(), false, &mut d.journal_cx, eb)
+                let alloc_in = |sz: usize, zero: bool| -> Result<*mut u8, sift_host::SiftError> {
+                    let mut p = ptr::null_mut();
+                    sift_pg_base::guard::call_host(|eb| {
+                        p = sift_host_alloc(cx, ptr::null_mut(), sz, 0, zero, eb);
+                        if p.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
+                    })?;
+                    Ok(p)
+                };
+                d_ptr = alloc_in(size_of::<PairDelta>(), true)?.cast();
+                let copy_ids = |ids: &[u32]| -> Result<*mut u32, sift_host::SiftError> {
+                    if ids.is_empty() {
+                        return Ok(ptr::null_mut());
+                    }
+                    let dst = alloc_in(core::mem::size_of_val(ids), false)?.cast();
+                    sift_pg_base::guard::copy_opt(ids.as_ptr(), dst, ids.len());
+                    Ok(dst)
+                };
+                let d = &mut *d_ptr;
+                d.cx = cx;
+                sift_pg_rel_locator_copy(rel, &mut d.locator);
+                d.ord = self.ord;
+                d.gen_id = mg;
+                d.xmin = view.xmin;
+                d.xmax = view.xmax;
+                d.curcid = view.curcid;
+                d.xcnt = view.xip.len() as u32;
+                d.subxcnt = view.subxcnt;
+                d.suboverflowed = view.suboverflowed;
+                d.xip = copy_ids(view.xip)?;
+                d.subxip = copy_ids(view.subxip)?;
+                d.stamp = self.stamps();
+                sift_pg_w5b_mcxt_reg_cb(cx, delta_forget, d_ptr.cast())
             });
-            _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(d.journal_cx));
+            PARKED.with(|p| p.set(d_ptr));
+            d_ptr
         }
-        let mut changed = CConnKeysFull::default();
-        let (mut edits, mut fb) = (ptr::null_mut::<SiftScopePairMapC>(), ptr::null::<c_char>());
-        let (mut why, mut nraw) = (0i32, 0u32);
-        let ok = refresh_edits_read(
-            rel,
-            ord,
-            m,
-            snap,
-            cap,
-            &mut changed,
-            &mut edits,
-            for_refresh,
-            &mut fb,
-            &mut why,
-            &mut nraw,
-        );
-        let current = ok && changed.n == 0;
-        drop(_mcxt);
-        sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || nraw > 0);
-        if !d_ptr.is_null() {
-            let d = &mut *d_ptr;
-            d.why = why;
-            d.cap = cap;
-            d.nraw = nraw;
-            d.changed = changed;
-            d.edits = edits;
-            d.fallback = fb;
-            return current;
-        }
-        if !edits.is_null() {
-            let _ = sift_rs_f2a_spm_free(edits);
-        }
-        sift_pg_w5b_conn_keys_free(&mut changed);
-        current
     }
-}
-pub(crate) unsafe fn sift_f2s_checkpoint_changed(
-    owner: *mut sift_abi::HostRel,
-    heap: *mut HostRel,
-    cfg_ptr: *const CScopeCfgFull,
-    old: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    park: bool,
-) -> bool {
-    unsafe {
-        let parkable = ((*old).hdr.flags & SIFT_SMETA_CODED_MEM) == 0;
-        let d_ptr =
-            if park && parkable { delta_park(owner.cast(), (*cfg_ptr).ord, old, snap, true) } else { ptr::null_mut() };
-        let mut diff: CCkptDiff = FromZeros::new_zeroed();
-        let cap = CSiftScopeRefreshBudget::default().member_cap();
-        let exact = sift_f2s_checkpoint_diff(
-            heap,
-            owner,
-            cfg_ptr.cast(),
-            snap,
-            old.cast(),
-            !d_ptr.is_null(),
-            cap,
-            (&raw mut diff).cast(),
-        );
-        let changed = !exact || diff.n > 0;
-        if !d_ptr.is_null() {
-            let d = &mut *d_ptr;
-            if !d.ckpt.cx.is_null() {
-                sift_f2b_hook_checkpoint_diff_free(&mut d.ckpt);
+    fn read(&self, cap: u32, allow_write: bool) -> JournalRead {
+        unsafe {
+            let mut changed = SiftConnKeysC::default();
+            let why = self.changes(cap, &[], None, &mut changed);
+            let mut read = JournalRead { why, nraw: changed.n, changed, ..Default::default() };
+            let rel = self.rel.as_ptr();
+            if !read.known() || read.nraw == 0 || !sift_pg_w5b_rel_is_scope_am(rel) {
+                return read;
             }
-            if exact {
-                sift_pg_w5b_mcxt_reparent(diff.cx, d.cx);
-                d.ckpt = diff;
+            match self.changed_pairs(&mut read.changed, allow_write) {
+                Ok(edits) => read.edits = edits,
+                Err(reason) => {
+                    #[cfg(feature = "testing")]
+                    debug1_str(&format!("scope pair edit fallback: reason={}", reason.to_string_lossy()));
+                    read.fallback = Some(reason);
+                    return read;
+                }
+            }
+            let mg = meta_part_gen(self.meta);
+            if !read.edits.is_null() && read.changed.n == 0 && mg != 0 && !sift_pg_w5a_in_xact_xid() {
+                let mut st = JournalStamps::default();
+                let mut tw = 0i32;
+                crate::pg_result(rel, || {
+                    sift_pg_w5b_scope_take(
+                        &*rel,
+                        self.ord,
+                        sift_pg_base::pg::held(self.snap.as_ptr()),
+                        &mut st,
+                        &mut tw,
+                    )
+                });
+                if tw == SIFT_CONN_OK {
+                    let mut loc = CRelFileLocator::default();
+                    sift_pg_rel_locator_copy(rel, &mut loc);
+                    WATERMARK.with(|w| w.borrow_mut().update(loc, mg, st));
+                }
+            }
+            read
+        }
+    }
+    pub(crate) fn refresh_edits(&self, cap: u32, allow_write: bool) -> (JournalRead, bool) {
+        let ahead = self.watermark_ahead();
+        unsafe {
+            if let Some(d) = self.delta().as_mut() {
+                if !d.journal_cx.is_null()
+                    && self.stamps() == d.stamp
+                    && delta_journal_answers(d.read.known(), d.read.why == SIFT_CONN_OVERFLOW, d.read.nraw, d.cap, cap)
+                {
+                    sift_pg_w5b_mcxt_reparent(
+                        sift_pg_base::pg::context(d.journal_cx),
+                        sift_pg_base::pg::context(sift_host_current_mcxt()),
+                    );
+                    d.journal_cx = ptr::null_mut();
+                    let lagged = ahead || d.read.nraw > 0;
+                    return (core::mem::take(&mut d.read), lagged);
+                }
+            }
+        }
+        let read = self.read(cap, allow_write);
+        let lagged = ahead || read.nraw > 0;
+        (read, lagged)
+    }
+    pub(crate) fn current(&self, for_refresh: bool) -> (bool, bool) {
+        unsafe {
+            let rel = self.rel.as_ptr();
+            let cap = if for_refresh {
+                CSiftScopeRefreshBudget::default().member_cap()
             } else {
-                d.ckpt.cx = ptr::null_mut();
+                SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
+            };
+            let wm_ahead = self.watermark_ahead();
+            let d_ptr = if for_refresh { self.park() } else { ptr::null_mut() };
+            let mut _mcxt = None;
+            if !d_ptr.is_null() {
+                let d = &mut *d_ptr;
+                if !d.journal_cx.is_null() {
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((d.journal_cx).cast());
+                }
+                pg_rs_call(rel, |eb| {
+                    sift_pg_mcxt_create(
+                        sift_pg_base::pg::context(d.cx),
+                        c"sift scope pair delta journal".as_ptr(),
+                        false,
+                        &mut d.journal_cx,
+                        eb,
+                    )
+                });
+                _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(d.journal_cx));
             }
-        } else if exact {
-            sift_f2b_hook_checkpoint_diff_free(&mut diff);
+            let mut read = self.read(cap, for_refresh);
+            drop(_mcxt);
+            let outcome = (read.current(), wm_ahead || read.nraw > 0);
+            if let Some(d) = d_ptr.as_mut() {
+                d.cap = cap;
+                d.read = read;
+            } else {
+                if !read.edits.is_null() {
+                    let _ = sift_rs_f2a_spm_free(read.edits);
+                }
+                sift_conn_keys_free(&mut read.changed);
+            }
+            outcome
         }
-        changed
+    }
+    pub(crate) fn checkpoint_changed(&self, heap: &HostRel, cfg: &CScopeCfgFull, park: bool) -> bool {
+        unsafe {
+            let d_ptr =
+                if park && self.meta.hdr.flags & SIFT_SMETA_CODED_MEM == 0 { self.park() } else { ptr::null_mut() };
+            let diff = crate::pg_result_val(self.rel.as_ptr().cast::<sift_abi::HostRel>().as_ref(), || {
+                checkpoint_diff(heap, self.rel, cfg, self.snap, self.meta, !d_ptr.is_null())
+            });
+            let changed = diff.as_ref().is_none_or(|diff| diff.n > 0);
+            if let Some(d) = d_ptr.as_mut() {
+                if !d.ckpt.cx.is_null() {
+                    free_checkpoint(&mut d.ckpt);
+                }
+                if let Some(diff) = diff {
+                    sift_pg_w5b_mcxt_reparent(sift_pg_base::pg::context(diff.cx), sift_pg_base::pg::context(d.cx));
+                    d.ckpt = diff;
+                }
+            } else if let Some(mut diff) = diff {
+                free_checkpoint(&mut diff);
+            }
+            changed
+        }
+    }
+    pub(crate) fn checkpoint_changes(
+        &self,
+        heap: &HostRel,
+        cfg: &CScopeCfgFull,
+    ) -> Result<Option<CCkptDiff>, sift_host::SiftError> {
+        unsafe {
+            if self.meta.hdr.flags & SIFT_SMETA_CODED_MEM == 0
+                && let Some(d) = self.delta().as_mut()
+                && !d.ckpt.cx.is_null()
+            {
+                sift_pg_w5b_mcxt_reparent(
+                    sift_pg_base::pg::context(d.ckpt.cx),
+                    sift_pg_base::pg::context(sift_host_current_mcxt()),
+                );
+                return Ok(Some(core::mem::replace(&mut d.ckpt, FromZeros::new_zeroed())));
+            }
+        }
+        checkpoint_diff(heap, self.rel, cfg, self.snap, self.meta, true)
     }
 }
-pub(crate) unsafe fn sift_f2s_checkpoint_changes(
-    owner: *mut sift_abi::HostRel,
-    heap: *mut HostRel,
-    cfg_ptr: *const CScopeCfgFull,
-    old: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    out: *mut CCkptDiff,
-) -> bool {
-    unsafe {
-        let parkable = ((*old).hdr.flags & SIFT_SMETA_CODED_MEM) == 0;
-        let d_ptr = if parkable { delta_of(owner.cast(), (*cfg_ptr).ord, &*old, snap) } else { ptr::null_mut() };
-        if d_ptr.is_null() || { (*d_ptr).ckpt.cx.is_null() } {
-            let cap = CSiftScopeRefreshBudget::default().member_cap();
-            return sift_f2s_checkpoint_diff(heap, owner, cfg_ptr.cast(), snap, old.cast(), true, cap, out.cast());
-        }
-        let d = &mut *d_ptr;
-        sift_pg_w5b_mcxt_reparent(d.ckpt.cx, sift_host_current_mcxt());
-        *out = core::mem::replace(&mut d.ckpt, FromZeros::new_zeroed());
-        true
-    }
-}
-pub(crate) unsafe fn sift_f2s_range_resume_record(
-    owner: *mut sift_abi::HostRel,
-    ord: i32,
-    part_gen: u64,
-    after_member: i64,
-    snap: *mut sift_abi::HostSnap,
-) {
+pub(crate) fn record_range_resume(owner: &HostRel, ord: i32, part_gen: u64, after_member: i64, snap: &HostSnap) {
     unsafe {
         let mut st = JournalStamps::default();
         let mut why = -1i32;
         let ok = part_gen != 0 && after_member < i64::MAX && {
-            crate::pg_result(owner.cast(), || sift_pg_w5b_scope_take(owner.cast(), ord, snap, &mut st, &mut why));
+            crate::pg_result(owner.as_ptr(), || {
+                sift_pg_w5b_scope_take(&*owner.as_ptr(), ord, &*snap.as_ptr(), &mut st, &mut why)
+            });
             why == SIFT_CONN_OK
         };
         let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(owner.cast(), &mut loc);
+        sift_pg_rel_locator_copy(owner.as_ptr(), &mut loc);
         RANGE_RESUME.with(|r| r.borrow_mut().record(loc, ord, part_gen, after_member, ok.then_some(st)));
     }
 }
-pub(crate) unsafe fn sift_f2s_range_resume_clear(owner: *mut sift_abi::HostRel, ord: i32) {
+pub(crate) fn clear_range_resume(owner: &HostRel, ord: i32) {
     let mut loc = CRelFileLocator::default();
-    unsafe { sift_pg_rel_locator_copy(owner.cast(), &mut loc) };
+    unsafe { sift_pg_rel_locator_copy(owner.as_ptr(), &mut loc) };
     RANGE_RESUME.with(|r| r.borrow_mut().clear(loc, ord));
 }
-pub(crate) unsafe fn sift_f2s_range_resume_start(
-    owner: *mut sift_abi::HostRel,
-    ord: i32,
-    old: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    start_out: &mut i64,
-) -> bool {
-    unsafe {
-        let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(owner.cast(), &mut loc);
-        let generation = meta_part_gen(&*old);
-        let Some((start, st)) = RANGE_RESUME.with(|r| r.borrow().match_start(loc, ord, generation)) else {
-            return false;
-        };
-        let mut probe = CConnKeysFull::default();
-        let mut why = 0i32;
-        {
-            crate::pg_result(owner.cast(), || {
-                sift_pg_w5b_scope_changed(
-                    owner.cast(),
-                    ord,
-                    st.as_flattened().as_ptr(),
-                    snap,
-                    1,
-                    ptr::null(),
-                    0,
-                    ptr::null_mut(),
-                    &mut probe,
-                    &mut why,
-                )
-            });
+impl PairJournal<'_> {
+    pub(crate) fn resume_start(&self) -> Result<Option<i64>, sift_host::SiftError> {
+        unsafe {
+            let (owner, ord, snap) = (self.rel.as_ptr(), self.ord, self.snap.as_ptr());
+            let mut loc = CRelFileLocator::default();
+            sift_pg_rel_locator_copy(owner, &mut loc);
+            let generation = meta_part_gen(self.meta);
+            let Some((start, st)) = RANGE_RESUME.with(|r| r.borrow().match_start(loc, ord, generation)) else {
+                return Ok(None);
+            };
+            let mut probe = SiftConnKeysC::default();
+            let mut why = 0;
+            sift_pg_w5b_scope_changed(
+                &*owner,
+                ord,
+                st.as_flattened().as_ptr(),
+                &*snap,
+                1,
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                &mut probe,
+                &mut why,
+            )?;
             let unchanged = why == SIFT_CONN_OK && probe.n == 0;
-            sift_pg_w5b_conn_keys_free(&mut probe);
+            sift_conn_keys_free(&mut probe);
             if !unchanged {
                 RANGE_RESUME.with(|r| r.borrow_mut().invalidate());
-                return false;
             }
-            *start_out = start;
+            Ok(unchanged.then_some(start))
         }
-        true
     }
 }
 pub(crate) use super::super::open::schema_matches_store as sift_f2s_schema_matches;
 pub unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
-    let snap = unsafe { crate::pg_result_val(ptr::null_mut(), || Ok(RegisteredSnap::fresh()?)) };
+    let snap = unsafe { crate::pg_result_val(None, || Ok(RegisteredSnap::fresh()?)) };
     snap.map_or(ptr::null_mut(), RegisteredSnap::into_raw)
 }
 pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> bool {
     unsafe {
-        let Some(snap) = crate::pg_result_val(rel, || Ok(RegisteredSnap::fresh()?)) else {
+        let Some(snap) =
+            crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || Ok(RegisteredSnap::fresh()?))
+        else {
             return false;
         };
         let snap = snap.as_ptr();
         let mut store_raw = ptr::null_mut();
-        crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut store_raw));
+        crate::pg_result(rel, || sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store_raw));
         let store = store_raw.cast::<CF2Store>();
         let mut ok = false;
         crate::pg_try_fn(rel, || {
             sift_pg_w4_horizon_begin(rel)?;
             if sift_f2s_supported(&*store_raw.cast(), ord) {
                 let mut plan_raw = ptr::null();
-                let s2 = sift_pg_w4_plan_cache_get(rel, &mut plan_raw);
+                let s2 = sift_pg_w4_plan_cache_get(rel.cast::<sift_abi::HostRel>().as_ref(), &mut plan_raw);
                 if s2.is_err() {
                     sift_pg_w4_horizon_end(rel);
                     return s2;
@@ -489,11 +414,11 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
                 if !sref.is_null() {
                     let mut cfg = CScopeCfgFull::default();
                     let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
-                    sift_f2s_cfg(rel, store_raw, ord, (&raw mut cfg).cast());
-                    sift_f2_scope_open_ref(rel, sref, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
-                    ok = sift_f2s_schema_matches(store, &m)
+                    sift_f2s_cfg(&*rel, &*store_raw, ord, (&raw mut cfg).cast());
+                    sift_f2_scope_open_ref(&*rel, &*sref, (&raw mut m).cast(), SIFT_SMETA_OPEN_LAZY_TOPK);
+                    ok = sift_f2s_schema_matches(&*store, &m)
                         && cuts_as_declared(&cfg, &*store, &m)
-                        && parts_match(&*rel, &*plan_raw.cast::<CPlanSnapshot>(), &m, snap, false)
+                        && parts_match(&*rel, &*plan_raw.cast::<CPlanSnapshot>(), &m, &*snap, false)
                         && sift_f2s_pairs_unchanged(rel, ord, &m, snap);
                     sift_scope_meta_close(&mut m);
                 }
@@ -509,15 +434,11 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
 ///
 /// # Safety
 /// The relation is an index with a stored aggregate or scope summary on the table.
-pub(crate) unsafe fn sift_derived_lock_inputs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    locks: &mut *mut c_void,
-) -> bool {
+pub(crate) unsafe fn sift_derived_lock_inputs(heap: &HostRel, index: &HostRel, locks: &mut *mut c_void) -> bool {
     // SAFETY: the caller answers for the relations.
     *locks = unsafe {
-        crate::pg_result_val(index, || {
-            let held = InputLocks::of_derived(&*heap, &*index)?;
+        crate::pg_result_val(Some(index), || {
+            let held = InputLocks::of_derived(&*heap.as_ptr(), &*index.as_ptr())?;
             Ok(held.map_or(ptr::null_mut(), |held| Box::into_raw(Box::new(held)).cast()))
         })
     };
@@ -525,13 +446,13 @@ pub(crate) unsafe fn sift_derived_lock_inputs(
 }
 /// # Safety
 /// The locks are null or those of one call of [`sift_derived_lock_inputs`], and nothing uses them after this.
-pub(crate) unsafe fn sift_f2s_scope_tables_unlock(locks: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_scope_tables_unlock(locks: &mut InputLocks) {
     // SAFETY: the caller gives the locks back once.
-    drop(unsafe { sift_pg_base::guard::take_raw_box(locks.cast::<InputLocks>()) });
+    drop(unsafe { sift_pg_base::guard::take_raw_box(locks) });
 }
 pub unsafe extern "C" fn sift_f2_scope_current_nowait(rel: *mut HostRel, ord: i32, current: *mut bool) -> bool {
     unsafe {
-        crate::pg_result_val(rel, || {
+        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
             let Some(_locks) = InputLocks::of_scope(&*rel, ord)? else {
                 return Ok(false);
             };
@@ -541,37 +462,22 @@ pub unsafe extern "C" fn sift_f2_scope_current_nowait(rel: *mut HostRel, ord: i3
     }
 }
 pub unsafe extern "C" fn sift_f2s_readiness(rel: *mut HostRel, snap: *mut sift_abi::HostSnap) -> i32 {
-    unsafe { sift_f2s_readiness_memo(rel, snap.cast()) }
+    unsafe { crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || base_readiness(rel, snap)) }
 }
-unsafe fn read_snap_fields(snap: *mut sift_abi::HostSnap) -> (u32, u32, u32, u32, i32, bool, *const u32, *const u32) {
-    let (mut xmin, mut xmax, mut curcid, mut xcnt, mut subxcnt, mut subovf) = (0, 0, 0, 0, 0, false);
-    let (mut xip, mut subxip) = (ptr::null(), ptr::null());
-    unsafe {
-        sift_pg_w5b_snap_fields(
-            snap,
-            &mut xmin,
-            &mut xmax,
-            &mut curcid,
-            &mut xcnt,
-            &mut subxcnt,
-            &mut subovf,
-            &mut xip,
-            &mut subxip,
-        );
-    }
-    (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip)
-}
-unsafe fn watermark_ahead_for(rel: *mut HostRel, ord: i32, m: *const SiftScopeMetaC) -> bool {
-    unsafe {
-        let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(rel, &mut loc);
-        let mg = meta_part_gen(&*m);
-        if mg == 0 {
-            return false;
+impl PairJournal<'_> {
+    fn watermark_ahead(&self) -> bool {
+        unsafe {
+            let rel = self.rel.as_ptr();
+            let mut loc = CRelFileLocator::default();
+            sift_pg_rel_locator_copy(rel, &mut loc);
+            let mg = meta_part_gen(self.meta);
+            if mg == 0 {
+                return false;
+            }
+            let count = journal_count(self.rel, self.ord);
+            let meta = self.meta;
+            let stamps = journal_stamps_from_meta(&meta.hdr.stamps[..count]);
+            WATERMARK.with(|w| w.borrow().ahead_of_meta(loc, mg, &stamps, count))
         }
-        let count = journal_count(rel, ord);
-        let meta = &*m;
-        let stamps = journal_stamps_from_meta(&meta.hdr.stamps[..count]);
-        WATERMARK.with(|w| w.borrow().ahead_of_meta(loc, mg, &stamps, count))
     }
 }

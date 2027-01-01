@@ -3,7 +3,6 @@
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
-use core::ptr;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::synopses::{
     SIFT_SCOPE_SYNOPSIS_MAGIC, SIFT_SCOPE_SYNOPSIS_VERSION, SiftScopePlanSynopsis, SiftScopePlanSynopsisHdr,
@@ -48,10 +47,7 @@ fn scope_plan_synopsis_decodes_keys_from_four_byte_offset_tail() {
     meta.nderived_links = 3;
 
     let mut decoded: CScopePlanSynopsis = FromZeros::new_zeroed();
-    // SAFETY: `meta`, `tail`, and `decoded` are valid for the duration of the call.
-    let ok = unsafe {
-        sift_scope_plan_synopsis_decode(ptr::from_ref(&meta).cast(), tail.as_ptr().cast(), tail.len(), &raw mut decoded)
-    };
+    let ok = sift_scope_plan_synopsis_decode(&meta, tail, &mut decoded);
     assert!(ok);
     assert_eq!(decoded.hdr.ntop_keys, 2);
     assert_eq!(&decoded.top_keys[..2], keys.as_slice());

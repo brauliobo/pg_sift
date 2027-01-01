@@ -185,7 +185,7 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
     }
 }
 unsafe fn collect_sample_records(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     ledger: &SiftDerivedLedger,
     root_blk: u32,
     root_gen: u64,
@@ -220,7 +220,13 @@ unsafe fn collect_sample_records(
                 tmp_meta.derived_link_blk = root_blk;
                 tmp_meta.nderived_links = ledger.n as u32;
                 tmp_meta.derived_link_gen = root_gen;
-                sift_derived_dir_read(index, (&raw const tmp_meta).cast(), &mut tmp_ledger, true, &mut item);
+                sift_derived_dir_read(
+                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                    (&raw const tmp_meta).cast(),
+                    &mut tmp_ledger,
+                    true,
+                    &mut item,
+                );
                 if item.link.derived_gen != 0 && item.part.header_blk != INVALID_BLOCK_NUMBER {
                     samples.add(0).write(item);
                     *nsamples_out = 1;
@@ -276,7 +282,7 @@ unsafe fn collect_sample_records(
     }
 }
 pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     ledger: &SiftDerivedLedger,
     root_blk: u32,
     root_gen: u64,
@@ -285,7 +291,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
 ) -> bool {
     unsafe {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        if index.is_null() || !sift_host_preagg_synopsis_allowed(index) {
+        if index.is_none() || !sift_host_preagg_synopsis_allowed(index) {
             return false;
         }
         let out_ref = &mut *out;
@@ -300,7 +306,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
             let mut has_cur = false;
             let mut tlen = 0usize;
             let meta: super::abi::CColMetaPageData = pod_cast(crate::host::sift_col_meta_read_tail(
-                index,
+                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
                 (&raw mut cur).cast(),
                 size_of::<SiftPreaggCostSynopsisC>(),
                 &mut tlen,
@@ -348,17 +354,21 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
             &mut total_parts,
             &mut is_global,
         ) {
-            let part_id = sift_derived_part_id(index);
+            let part_id = sift_derived_part_id(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
             let mut fm = <SiftPreaggFamilyMeta as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut fm_sampled = 0u32;
             let mut has_fm = false;
             for i in 0..(nsamples as usize) {
-                let part = sift_part_open_desc(index, &samples[i].part, part_id);
+                let part = sift_part_open_desc(
+                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                    &samples[i].part,
+                    part_id,
+                );
                 if part.is_null() {
                     continue;
                 }
                 if i == 0 {
-                    let pp = sift_preagg_summary_open(index, part);
+                    let pp = sift_preagg_summary_open(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part);
                     if !pp.is_null() && (*pp).hdr.ncubes > 0 && ((*pp).hdr.ncubes as usize) <= SIFT_PREAGG_MAX_CUBES {
                         let out_ref = &mut *out;
                         out_ref.hdr.ncubes = (*pp).hdr.ncubes;
@@ -366,7 +376,12 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                         out_ref.hdr.flags |= u32::from(SIFT_PSYN_HAS_CUBE_STATS);
                         for k in 0..((*pp).hdr.ncubes as usize) {
                             let (st_bytes, st_est_cells) = sift_preagg_part_cube_stats(pp, k as c_int);
-                            let sample = sift_preagg_sample_soa_cube(index, pp, k as c_int, st_est_cells);
+                            let sample = sift_preagg_sample_soa_cube(
+                                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                                pp,
+                                k as c_int,
+                                st_est_cells,
+                            );
                             out_ref.cube[k].cube_bytes = st_bytes;
                             out_ref.cube[k].cube_cells = (sample.cells + 0.5).max(0.0) as u64;
                             out_ref.cube[k].soa_blocks = sample.blocks;
@@ -375,11 +390,12 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                     }
                 }
                 let mut pm = <SiftPreaggFamilyMeta as sift_pg_base::zero::FromZeros>::new_zeroed();
-                let mut got_pm = sift_preagg_family_meta_read(index, part, &mut pm);
+                let mut got_pm =
+                    sift_preagg_family_meta_read(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part, &mut pm);
                 if !got_pm && is_global {
                     let mut pag_len = 0u64;
                     let pag_raw = sift_part_read_section(
-                        index,
+                        index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
                         part,
                         sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
                         &mut pag_len,
@@ -547,21 +563,21 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
 }
 /* ---- 2. Quantile KLL sketch folding replacing col/f2/preagg/quantile.c ---- */
 unsafe fn kll_fold_part(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     record: *const SiftDerivedRecord,
     leaf: c_int,
     sketch: *mut c_void,
 ) -> bool {
     unsafe {
         let record_ref = &*record;
-        let part = sift_part_open_desc(index, &record_ref.part, SIFT_DERIVED_PART_ID);
+        let part = sift_part_open_desc(index.as_ptr(), &record_ref.part, SIFT_DERIVED_PART_ID);
         let sliced = (*record).is_slice();
         let tag = if sliced && (record_ref.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 {
             sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16
         } else {
             sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16
         };
-        let pp = sift_preagg_part_open_section(index, part, tag);
+        let pp = sift_preagg_part_open_section(Some(index), part, tag);
         if pp.is_null() {
             return false;
         }
@@ -578,14 +594,14 @@ unsafe fn kll_fold_part(
         for g in g0..g1 {
             let mut gran = <CPreaggGran as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_host_preagg_check_interrupts();
-            sift_preagg_gran_read(index, pp, 0, g, &mut gran);
+            sift_preagg_gran_read(index.as_ptr(), pp, 0, g, &mut gran);
             for c in 0..gran.ncells {
                 let grp = gran.cells.cast::<u8>().add((c as usize) * csz);
                 let sref = grp.add(sk_base + (at as usize) * 8).cast::<u32>();
                 let off = *sref;
                 let slen = *sref.add(1);
                 if slen != 0 {
-                    let blob = sift_preagg_dist_span_read(index, pp, u64::from(off), u64::from(slen));
+                    let blob = sift_preagg_dist_span_read(index.as_ptr(), pp, u64::from(off), u64::from(slen));
                     let ok = sift_kll_merge_wire(
                         sketch.cast::<sift_pg_core::kll::SiftKll>().as_mut(),
                         sift_pg_base::guard::opt_slice(blob, slen as usize),
@@ -607,20 +623,20 @@ unsafe fn kll_fold_part(
 /// # Safety
 /// The relations are open, `base` is bound to its relation, and `sketch` is a live sketch of the leaf's type.
 unsafe fn fold_quantile(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: &super::abi::CDerivedBase,
     leaf: c_int,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     sketch: *mut SiftKll,
 ) -> bool {
     unsafe {
-        let guarded = sift_horizon_read_guard(index);
+        let guarded = sift_horizon_read_guard(index.as_ptr());
         let mut ok = false;
         'done: {
             let cx = sift_f2c_current_mem_ctx();
             let mut plan = sift_plan_cache_get::<sift_abi::handles::SiftPlanSnapshot>(base.rel, cx);
-            if heap != base.rel && sift_stage_has_pending(base.rel) {
+            if heap.as_ptr() != base.rel && sift_stage_has_pending(base.rel) {
                 break 'done;
             }
             sift_plan_ensure_hydrated(base.rel, (&raw mut plan).cast(), cx);
@@ -631,12 +647,12 @@ unsafe fn fold_quantile(
             ) {
                 break 'done;
             }
-            let identity = sift_derived_identity(base, index);
-            let meta = sift_col_meta_read(index);
+            let identity = sift_derived_identity(base, index.as_ptr());
+            let meta = sift_col_meta_read(index.as_ptr());
             let visible: CPreaggVisibleParts = pod_cast(crate::host::sift_agg_preagg_visible_parts(
-                heap,
+                heap.as_ptr(),
                 base.rel.cast(),
-                snap,
+                snap.as_ptr(),
                 (&raw mut plan).cast(),
                 u64::MAX,
             ));
@@ -646,7 +662,7 @@ unsafe fn fold_quantile(
             let clean = visible.clean;
             let nclean = visible.nclean;
             let mut ledger = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_derived_ledger_read(index, (&raw const meta).cast(), &mut ledger, false);
+            sift_derived_ledger_read(index.as_ptr(), (&raw const meta).cast(), &mut ledger, false);
             if ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&ledger.header, &identity) {
                 break 'done;
             }
@@ -688,7 +704,7 @@ unsafe fn fold_quantile(
             }
             ok = true;
         }
-        sift_horizon_read_unguard(index, guarded);
+        sift_horizon_read_unguard(index.as_ptr(), guarded);
         ok
     }
 }
@@ -706,7 +722,7 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
         let mut binding_buf = [0u8; 64];
         let mut leaf: c_int = -1;
         if !sift_host_preagg_kll_open(
-            heap,
+            &*heap,
             indexoid,
             att,
             &mut base,
@@ -718,9 +734,9 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
         }
         let binding = &*binding_buf.as_ptr().cast::<super::abi::CDerivedBase>();
         let mut covered = false;
-        let read = crate::pg_result_val(index, || {
-            read_or_skip(index, "could not be read for quantile", || {
-                covered = guard(|| fold_quantile(heap, index, binding, leaf, snap, sketch))?;
+        let read = crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || {
+            read_or_skip(&*index, "could not be read for quantile", || {
+                covered = guard(|| fold_quantile(&*heap, &*index, binding, leaf, &*snap, sketch))?;
                 Ok(())
             })
         });

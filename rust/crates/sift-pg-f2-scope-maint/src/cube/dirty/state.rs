@@ -1,15 +1,16 @@
 use super::*;
+use crate::cube::cube::{CubeGuard, dim_at, dim_at_mut};
 use crate::f2::cube::views::{CubeAccView, CubeAccViewMut};
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_scope_fold_repair(
     repair: &mut SiftScopeCubeAccC,
-    src: *mut SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
     all: &mut SiftScopeCubeAccC,
     loss: &SiftScopeSubLossC,
     seen: &mut SiftMeasMaskC,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (rr, sr, ar, lr, seen_r) = (repair, &mut *src, &mut *all, loss, &mut *seen);
+        let (rr, sr, ar, lr, seen_r) = (repair, src, &mut *all, loss, &mut *seen);
         let nmeas = u32::from(ar.shape.nmeas);
         let src_row_count = sr.row_count;
         let ash = ar.shape;
@@ -25,16 +26,19 @@ pub unsafe fn sift_scope_fold_repair(
         if mm_any(mm_or(lr.groups, lr.float_groups)) {
             let total_d = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
             for d in 0..total_d {
-                if (*repair_dim(ar, d)).overflow {
+                if dim_at(ar, d).overflow {
                     continue;
                 }
-                let sd = &*repair_dim(sr, d);
-                let dd = repair_dim(rr, d);
-                let dd_nk = u32::from((&*dd).nk);
-                let (sd_nk, ash, ssh, rsh) = (u32::from(sd.nk), ar.shape, sr.shape, rr.shape);
+                let sd = dim_at(sr, d);
+                let rsh = rr.shape;
+                let dd = dim_at_mut(rr, d);
+                let dd_nk = u32::from(dd.nk);
+                let (sd_nk, ash, ssh) = (u32::from(sd.nk), ar.shape, sr.shape);
                 for j in 0..sd.ngroups {
                     let from = dim_rec(&ssh, sd, j);
-                    let to = sift_sdim_group_for(&rsh, dd, from.cast::<i64>());
+                    let key = sift_pg_base::guard::opt_slice(crate::cube::extrema::rec_key(from), sd_nk as usize);
+                    let Some(at) = sift_sdim_group_for(&rsh, dd, key)? else { break };
+                    let to = dim_rec(&rsh, dd, at);
                     let sm = rec_m(from, sd_nk);
                     let se = rec_ext(&ssh, from, sd_nk);
                     let dm = rec_m(to, dd_nk);
@@ -62,18 +66,11 @@ pub unsafe fn sift_scope_fold_repair(
         }
         for d in 0..u32::from(ar.shape.ndsets) {
             if ((lr.dsets >> d) & 1) != 0 {
-                if let Some(ds) = CubeAccView::new(sr).dset(d as usize) {
-                    let mut n = 0u32;
-                    let ids = sift_scube_dset_ids(sr, d, &mut n);
-                    if ds.overflow {
-                        sift_scube_dset_append(rr, d, ptr::null(), 1);
-                    } else {
-                        sift_scube_dset_append(rr, d, ids, n);
-                    }
-                }
+                crate::cube::cube::ops::dset_fold(rr, sr, d as usize)?;
             }
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_scope_apply_repair(
     all: &mut SiftScopeCubeAccC,
@@ -100,21 +97,21 @@ pub unsafe fn sift_scope_apply_repair(
             let total_d = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
             let (ash, rsh) = (ar.shape, rr.shape);
             for d in 0..total_d {
-                let sd = repair_dim(rr, d);
-                let dd = &*(repair_dim(ar, d));
+                let sd = dim_at(rr, d);
+                let dd = dim_at(ar, d);
                 if dd.overflow {
                     continue;
                 }
                 sift_sdim_sort(&rsh, sd);
-                let (dd_ng, dd_nk, sd_nk) = (dd.ngroups, u32::from(dd.nk), u32::from((&*sd).nk));
+                let (dd_ng, dd_nk, sd_nk) = (dd.ngroups, u32::from(dd.nk), u32::from(sd.nk));
                 for j in 0..dd_ng {
-                    let to = dim_rec(&ash, &*dd, j);
+                    let to = dim_rec(&ash, dd, j);
                     let key = {
                         let ptr: *const i64 = to.cast();
                         sift_pg_base::guard::opt_slice(ptr, sd_nk as usize)
                     };
-                    if let Ok(idx) = sift_sdim_search(&rsh, &*sd, key) {
-                        let from = dim_rec(&rsh, &*sd, idx);
+                    if let Ok(idx) = sift_sdim_search(&rsh, sd, key) {
+                        let from = dim_rec(&rsh, sd, idx);
                         let se = rec_ext(&rsh, from, sd_nk);
                         let de = rec_ext(&ash, to, dd_nk);
                         let sm = rec_m(from, sd_nk);
@@ -189,24 +186,19 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(st: *mut SiftKeySubStateC)
     }
 }
 pub(super) unsafe fn project_cube_to_shape(
-    c: *mut SiftScopeCubeAccC,
+    c: &mut SiftScopeCubeAccC,
     want: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if shape_equal_ref(&(&*c).shape, &want) {
-            return Ok(());
-        }
-        let mut proj = SiftScopeCubeAccC::default();
-        scube_init_inner(&raw mut proj, want)?;
-        let st = sift_rs_f2a_scube_merge_leaves(&raw mut proj, c);
-        if !st.is_ok() {
-            sift_scube_free(&raw mut proj);
-            return st;
-        }
-        sift_scube_free(c);
-        *c = proj;
-        Ok(())
+    if shape_equal_ref(&c.shape, &want) {
+        return Ok(());
     }
+    let mut proj = CubeGuard::default();
+    unsafe {
+        scube_init_inner(&mut proj.0, want)?;
+        sift_rs_f2a_scube_merge_leaves(&mut proj.0, c)?;
+    }
+    core::mem::swap(c, &mut proj.0);
+    Ok(())
 }
 pub(super) unsafe fn load_node_months(
     blk: *const c_char,
@@ -239,7 +231,7 @@ pub(super) unsafe fn load_node_months(
                 &mut ok,
             )?;
             if ok {
-                let res = project_cube_to_shape(&raw mut mc, l1_sh)
+                let res = project_cube_to_shape(&mut mc, l1_sh)
                     .and_then(|()| sift_rs_f2a_smonth_merge_cube(months, l1_sh, cell.month_id, &raw const mc));
                 sift_scube_free(&raw mut mc);
                 res?;
@@ -278,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
             &mut ok,
         );
         if status.is_ok() && ok {
-            status = project_cube_to_shape(all, l1_sh);
+            status = project_cube_to_shape(&mut *all, l1_sh);
         }
         if status.is_ok() && ok && ndr.nmonths > 0 {
             match load_node_months(

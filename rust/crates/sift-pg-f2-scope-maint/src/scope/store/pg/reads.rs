@@ -5,7 +5,7 @@ use sift_abi::handles::{
     SiftPreaggCubeDesc, SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures, SiftScopePairMap,
     SiftScopeReconcileCost, SiftScopeSpec, SiftScopeSpecs, SiftScopeStorage,
 };
-use sift_pg_sys::pg::{FileSet, Integer, ResourceOwnerData, String};
+use sift_pg_sys::pg::{Integer, ResourceOwnerData, String};
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(super) fn sift_f2s_pg_note_dir_load();
@@ -32,7 +32,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_par_pool_usable(u0: u64) -> u64;
     pub(super) fn sift_f2s_pg_get_pgproc_by_number(i0: i64, i1: i64) -> u64;
     pub(super) fn sift_f2s_pg_w6b_log_refresh_fallback(p0: *mut sift_abi::HostRel, p1: *const core::ffi::c_char) -> u64;
-    pub(super) fn sift_f2s_pg_memory_context_get_parent(p0: *mut sift_abi::HostMemCtx, out_p0: *mut *mut sift_abi::HostMemCtx) -> u64;
     pub(super) fn sift_f2s_pg_unregister_snapshot_from_owner(p0: *mut sift_abi::HostSnap, p1: *mut ResourceOwnerData);
     pub(super) fn sift_f2s_pg_mem_used_w5a_batch_room(p0: *mut sift_pg_base::abi::engine::CMemTracker, u1: u64) -> u64;
     pub(super) fn sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(p0: *mut sift_abi::HostRowBuf, p1: *mut sift_abi::HostMemCtx);
@@ -86,8 +85,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_f2_l0_bounds_wanted(p0: *const SiftF2Store, p1: *const SiftPartTailView, p2: *const SiftF2KeySet) -> u64;
     pub(super) fn sift_f2s_pg_scope_reconcile_should_rebuild(p0: *const SiftScopeReconcileCost) -> u64;
     pub(super) fn sift_f2s_pg_tail_blocks_from(p0: *const sift_abi::ffi::CSiftExtent, u1: u64, u2: u64) -> u64;
-    pub(super) fn sift_f2s_pg_buffile_close_unwind(p0: *mut sift_abi::HostBufFile, u1: u64);
-    pub(super) fn sift_f2s_pg_buf_file_delete_file_set(p0: *mut FileSet, p1: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_file_close(i0: i64);
     pub(super) fn sift_f2s_pg_f2_spans_release(p0: *mut sift_pg_base::abi::CSiftF2Spans);
     pub(super) fn sift_f2s_pg_fsm_note_orphans(p0: *mut sift_abi::HostRel);

@@ -41,17 +41,12 @@ impl<'m> ScopeCube<'m> {
     pub(crate) fn member_count(&self, d: usize) -> Option<u32> {
         // SAFETY: a set of a filled cube is null or lives as long as the cube.
         let set = unsafe { self.raw.dset.get(d).filter(|_| d < usize::from(self.raw.shape.ndsets))?.as_ref() };
-        set.map_or(Some(0), |set| (!set.overflow).then_some(set.n))
+        set.map_or(Some(0), |set| (!set.overflow).then_some(set.count()))
     }
     /// The members of distinct set `d`, in order.
     pub(crate) fn members(&mut self, d: usize) -> &[i64] {
         assert!(d < usize::from(self.raw.shape.ndsets), "distinct set {d} of a scope cube");
-        let mut n = 0;
-        // SAFETY: the exclusive borrow lets the set be put in order in place; it then holds `n` members.
-        unsafe {
-            let ids = scube_dset_ids(self.raw.raw_mut(), d as u32, &mut n);
-            opt_slice(ids, n as usize)
-        }
+        unsafe { scube_dset_ids(&self.raw, d as u32) }
     }
     pub(crate) fn merge(&mut self, other: &Self) -> Result<(), SiftError> {
         self.cx.switch(|| self.raw.merge(&other.raw))

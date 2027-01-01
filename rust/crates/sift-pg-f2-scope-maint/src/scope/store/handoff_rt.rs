@@ -1,7 +1,6 @@
 use super::ctree_flip::{sift_rs_f2b_handoff_gen_stays, sift_rs_f2b_mpost_extract_v3};
-use super::hooks_exec::{sift_rs_f2b_handoff_patch_l1_node, sift_rs_f2b_handoff_remap_l0_slices};
-use super::pairs_probe::CSiftScopePartMapEntry;
-use super::pg_leaf::sift_pg_invariant_fail;
+use super::hooks_exec::sift_rs_f2b_handoff_remap_l0_slices;
+
 use super::{
     SIFT_L1_REL_OFF, SIFT_L2_HAS_TOPK, SIFT_SCOPE_META_MAGIC, SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64,
     SIFT_SMETA_TOPK_WIDE,
@@ -31,41 +30,29 @@ use crate::f2::scope::common::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK, SIFT_ENT_ROUTE_HAS_PARTS,
     SIFT_SCOPE_L1_CAP,
 };
-/// Exact C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
-pub(crate) use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
+pub(crate) use crate::f2::scope::store::handoff_exec_rt::HandoffLayout;
 use crate::scope::store::dims::lin_rt::sift_pg_mpost_build_layout;
-use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
-use crate::scope::store::lineage::rewrite::{sift_rs_f2b_handoff_rewrite_ent_route, sift_rs_f2b_handoff_rewrite_mpost};
-use crate::scope::store::types::{CGenMap, CScopePartMapEntry, sift_pg_gen_map_init, sift_pg_gen_map_put};
+use crate::scope::store::lineage::rewrite::rewrite_ent_route;
+use crate::scope::store::types::CScopePartMapEntry;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_f2_cube::section::outside;
+use sift_f2_scope_store::hooks_exec::handoff_patch_l1_node;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const _: () = {
-    assert!(size_of::<CScopeHandoffPlan>() == 4584);
-    assert!(offset_of!(CScopeHandoffPlan, v3_part_dir) == 72);
-    assert!(offset_of!(CScopeHandoffPlan, new_parts) == 96);
-    assert!(offset_of!(CScopeHandoffPlan, gen_swaps) == 120);
-    assert!(offset_of!(CScopeHandoffPlan, ngen_swaps) == 128);
+    assert!(size_of::<HandoffLayout>() == 136);
+    assert!(offset_of!(HandoffLayout, v3_part_dir) == 72);
+    assert!(offset_of!(HandoffLayout, new_parts) == 96);
+    assert!(offset_of!(HandoffLayout, gen_swaps) == 120);
+    assert!(offset_of!(HandoffLayout, ngen_swaps) == 128);
     assert!(size_of::<SiftMemberPostHdrC>() == 40);
     assert!(size_of::<SiftMemberPostPartC>() == 56);
     assert!(size_of::<SiftScopeTrailerC>() == 16);
     assert!(size_of::<SiftScopeSecEntryC>() == 24);
 };
 /* ---- 1. lineage_handoff_rewrite hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_handoff_plan_swaps(
-    p_ptr: *const CScopeHandoffPlan,
-    sw: &mut *const CSiftScopeGenSwap,
-    n: &mut u32,
-    mg: &mut u64,
-) {
-    let p = unsafe { &*p_ptr };
-    *sw = p.gen_swaps;
-    *n = p.ngen_swaps;
-    *mg = p.new_max_gen;
-}
 pub(crate) use super::pg_leaf::sift_pg_invariant_fail as sift_f2b_hook_ent_route_invariant;
 pub(crate) fn sift_f2b_hook_ent_route_rewrite_hdr(
     out: &mut dyn ScopeOut,
@@ -88,7 +75,7 @@ pub(crate) fn sift_f2b_hook_ent_route_rewrite_hdr(
     h.max_part_gen = h.max_part_gen.max(nmg);
     out.put(&h)
 }
-pub(super) unsafe fn copy_stream_bytes(
+pub(super) fn copy_stream_bytes(
     out: &mut dyn ScopeOut,
     src: Section<'_>,
     mut off: u64,
@@ -104,14 +91,12 @@ pub(super) unsafe fn copy_stream_bytes(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
+pub(crate) unsafe fn rewrite_mpost(
     out: &mut dyn ScopeOut,
-    old_ptr: *const SiftScopeMetaC,
-    plan_ptr: *const CScopeHandoffPlan,
+    old: &SiftScopeMetaC,
+    plan: &HandoffLayout,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old = &*old_ptr.cast::<SiftScopeMetaC>();
-        let plan = &*plan_ptr.cast::<CScopeHandoffPlan>();
         let mp_sec = old.member_postings.get();
         if old.member_postings.len() < size_of::<SiftMemberPostHdrC>() as u64 || plan.any_remapped {
             return copy_stream_bytes(out, mp_sec, 0, old.member_postings.len());
@@ -163,20 +148,16 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
     }
 }
 unsafe fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
-    let p = unsafe { &*arg.cast::<CScopeHandoffPlan>() };
+    let p = unsafe { &*arg.cast::<HandoffLayout>() };
     unsafe { sift_rs_f2b_handoff_gen_stays(opt_slice(p.gen_swaps, p.ngen_swaps as usize), gen_id) }
 }
-pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
-    old_ptr: *const SiftScopeMetaC,
-    plan_ptr: *const CScopeHandoffPlan,
-    summary_ptr: *const CSiftPartDesc,
+pub(crate) unsafe fn build_handoff_object(
+    old: &SiftScopeMetaC,
+    plan: &HandoffLayout,
+    summary: Option<&CSiftPartDesc>,
     sw: &mut dyn ScopeOut,
-    nh_out: *mut SiftScopeMetaHeaderC,
-    nr_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(SiftScopeMetaHeaderC, bool), sift_host::SiftError> {
     unsafe {
-        let old = &*old_ptr.cast::<SiftScopeMetaC>();
-        let plan = &*plan_ptr.cast::<CScopeHandoffPlan>();
         let whole = old.l0.get().whole(old.len);
         let tr: SiftScopeTrailerC = whole.read(whole.len() - size_of::<SiftScopeTrailerC>() as u64)?;
         let mut idir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
@@ -186,8 +167,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
         nh.nparts = plan.new_nparts;
         nh.total_granules = plan.new_total_g;
         nh.max_part_gen = plan.new_max_gen;
-        if !summary_ptr.is_null() {
-            let sm = &*summary_ptr.cast::<CSiftPartDesc>();
+        if let Some(sm) = summary {
             nh.meta_epoch = if old.hdr.meta_epoch != 0 { old.hdr.meta_epoch } else { sm.part_gen };
         }
         let wo = (old.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
@@ -230,13 +210,17 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                     sw.append(opt_slice(plan.v3_part_dir.data.cast(), plan.v3_part_dir.len as usize))
                 }
                 SEC_SCOPE_PART_OWNER => sw.put_all(opt_slice(plan.owners, plan.new_nparts as usize)),
-                SEC_SCOPE_ENT_ROUTE => sift_rs_f2b_handoff_rewrite_ent_route(sw, old.ent_route.get(), plan_ptr.cast()),
-                SEC_SCOPE_MEMBER_POSTINGS => sift_rs_f2b_handoff_rewrite_mpost(sw, old_ptr, plan_ptr),
+                SEC_SCOPE_ENT_ROUTE => rewrite_ent_route(sw, old.ent_route.get(), plan),
+                SEC_SCOPE_MEMBER_POSTINGS => rewrite_mpost(sw, old, plan),
                 SEC_SCOPE_ABSORBED => {
                     let mut a = SiftScopeAbsorbedC::default();
                     let mut r1 = sift_rs_f2a_scope_absorbed_read((*(&raw const old.absorbed)).get(), &mut a);
                     if r1.is_ok() {
-                        r1 = sift_rs_f2a_scope_absorbed_keep(&mut a, gen_stays_cb, plan_ptr as *mut _);
+                        r1 = sift_rs_f2a_scope_absorbed_keep(
+                            &mut a,
+                            gen_stays_cb,
+                            ptr::from_ref(plan).cast_mut().cast(),
+                        );
                     }
                     if r1.is_ok() && (a.nentries > 0 || a.seen != 0) {
                         sift_rs_f2a_scope_absorbed_write(sw, &a)
@@ -294,16 +278,12 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
         let otr = SiftScopeTrailerC { magic: SIFT_SCOPE_META_MAGIC, nsec: onsec as u32, dir_off: sw.len() };
         sw.put_all(&odir[..onsec])?;
         sw.put(&otr)?;
-        if !nh_out.is_null() {
-            ptr::write_unaligned(nh_out.cast::<SiftScopeMetaHeaderC>(), nh);
-        }
-        sift_pg_base::guard::write_opt(nr_out, nr);
-        Ok(())
+        Ok((nh, nr))
     }
 }
 unsafe fn rewrite_l1_section(
     old: &SiftScopeMetaC,
-    plan: &CScopeHandoffPlan,
+    plan: &HandoffLayout,
     sw: &mut dyn ScopeOut,
     sec_start: u64,
     l1_64: &mut bool,
@@ -355,11 +335,15 @@ unsafe fn rewrite_l1_section(
                 break;
             }
             let sw_off = sw.len() - sec_start;
-            let mut is64 = false;
-            status = sift_rs_f2b_handoff_patch_l1_node(&mut nd, &mut merged, slen, orl, sw_off, &mut hi[k], &mut is64);
-            if status.is_err() {
-                break;
-            }
+            let is64;
+            (hi[k], is64) = match handoff_patch_l1_node(&mut nd, &mut merged, slen, orl, sw_off) {
+                Ok(patched) => patched,
+                Err(what) => {
+                    let detail = format!("{what} offset out of range");
+                    status = Err(sift_host::SiftError::limit(detail, "Rebuild the scope summary."));
+                    break;
+                }
+            };
             status = sw.append(&merged);
             if status.is_err() {
                 break;
@@ -381,7 +365,7 @@ unsafe fn rewrite_l1_section(
 }
 unsafe fn rewrite_topk_section(
     old: &SiftScopeMetaC,
-    plan: &CScopeHandoffPlan,
+    plan: &HandoffLayout,
     sw: &mut dyn ScopeOut,
     roots: &mut [SiftScopeL2RootC],
     wn: bool,
@@ -437,23 +421,4 @@ unsafe fn rewrite_topk_section(
         drop(owned_bufs);
         Ok(())
     }
-}
-/* ---- 2. build_fused_par helper hooks (from bottom of f2_scope_pg_dims_h.c) ---- */
-pub(crate) unsafe fn sift_f2b_hook_gen_map_init_put(
-    gm: *mut CGenMap,
-    pts_ptr: *const CSiftScopePartMapEntry,
-    n: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_gen_map_init(gm, n.max(1)) }?;
-    let pts = pts_ptr.cast::<CScopePartMapEntry>();
-    for i in 0..n {
-        let g = unsafe { (*pts.add(i as usize)).part_gen };
-        if g != 0 {
-            unsafe { sift_pg_gen_map_put(gm, g, i) };
-        }
-    }
-    Ok(())
-}
-pub(crate) unsafe fn sift_f2b_hook_fuse_part_missing_inv(_pg: u64, _ng: u32) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_invariant_fail(c"scope fused build: part missing from manifest".as_ptr()) }
 }

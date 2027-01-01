@@ -147,7 +147,7 @@ impl SourceRefresh<'_> {
     /// `index` is open and has the operations `ops`.
     pub(crate) unsafe fn carry_prefix(
         &self,
-        index: *mut HostRel,
+        index: &HostRel,
         ops: &crate::preagg::api::abi::CDerivedOps,
         source: &SiftDerivedSourcePart,
         limit: u32,
@@ -247,7 +247,7 @@ impl SourceRefresh<'_> {
         // SAFETY: the caller upholds the same contract, and the spool ends here.
         unsafe {
             if let Some(previous) = self.previous.filter(|_| !gives_up) {
-                derived_retain_superseded(base_rel, previous, build, pending)?;
+                derived_retain_superseded(&*base_rel, previous, build, pending)?;
             }
             pending.close();
         }

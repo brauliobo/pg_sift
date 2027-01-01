@@ -1,5 +1,5 @@
+use super::host_pfree;
 use super::pack_open::CSiftManifestScopeRef;
-use super::{host_palloc, host_pfree};
 use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_SNAPSHOT};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -33,124 +33,57 @@ sift_pg_base::pg_backend_local! {
     });
 }
 use super::storage_rt::{
-    sift_f2b_hook_base_readiness, sift_f2b_hook_commit_scopes_cas_run, sift_f2b_hook_commit_scopes_run,
-    sift_f2b_hook_cursor_source, sift_f2b_hook_read_manifest_scopes, sift_f2b_hook_readiness_env,
-    sift_f2b_hook_readiness_eval_uncached, sift_f2b_hook_release_made_quiet, sift_f2b_hook_storage_open_ref,
-    sift_f2b_hook_storage_ref_run,
+    release_made_quiet, sift_f2b_hook_read_manifest_scopes, sift_f2b_hook_readiness_env,
+    sift_f2b_hook_readiness_eval_uncached, sift_f2b_hook_storage_open_ref, storage_ref,
 };
 /* ---- 1. build_scan.c ---- */
-pub(crate) use super::storage_rt::sift_f2b_hook_capture_run as sift_rs_f2b_capture;
 pub(crate) use super::storage_rt::sift_f2b_hook_snapshot_run as sift_rs_f2b_snapshot;
-pub(crate) unsafe fn sift_f2s_cursor_source(scan: *mut sift_abi::HostIndexScan) {
-    unsafe { sift_f2b_hook_cursor_source(scan.cast()) };
-}
-pub(crate) use super::storage_rt::sift_f2b_hook_cursor_begin_pass_run as sift_rs_f2b_cursor_begin_pass;
-pub(crate) use super::storage_rt::sift_f2b_hook_cursor_close_run as sift_rs_f2b_cursor_close;
-pub(crate) use super::storage_rt::sift_f2b_hook_cursor_find_run as sift_rs_f2b_cursor_find;
-pub(crate) use super::storage_rt::sift_f2b_hook_cursor_part_run as sift_rs_f2b_cursor_part;
-pub(crate) use super::storage_rt::sift_f2b_hook_scan_run as sift_rs_f2b_scan;
 /* ---- 2. storage.c ---- */
-pub(crate) use super::storage_rt::sift_f2b_hook_storage_ref_run as sift_rs_f2b_storage_ref;
-pub(crate) unsafe fn sift_rs_f2b_storage_open(
-    storage: *const CSiftScopeStorage,
+pub(crate) unsafe fn storage_open(
+    storage: &CSiftScopeStorage,
     ord: i32,
     meta: *mut c_void,
     flags: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let sref = {
-            let mut __ho_val = ptr::null();
-            let output = &mut __ho_val;
-            (sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output)).map(|()| __ho_val)
-        }?;
+        let sref = storage_ref(storage, ptr::null(), ord)?;
         if sref.is_null() {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
-        let summaries = (*storage).summaries;
-        sift_f2b_hook_storage_open_ref(summaries.cast(), sref, meta, flags)?;
-        *ok_out = true;
-        Ok(())
-    }
-}
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_rs_f2b_storage_publish(
-    storage: &CSiftScopeStorage,
-    sref: *mut CSiftManifestScopeRef,
-    expected: *const CSiftManifestScopeRef,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let summaries = storage.summaries;
-        (|| sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out))()
+        sift_f2b_hook_storage_open_ref(storage.summaries.cast::<sift_abi::HostRel>().as_ref(), &*sref, meta, flags)?;
+        Ok(true)
     }
 }
 pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2b_write_sections;
-pub(crate) unsafe fn sift_rs_f2b_expect_refs(
-    rel: *mut HostRel,
-    nscope: i32,
-) -> Result<*mut CSiftManifestScopeRef, sift_host::SiftError> {
+pub(crate) unsafe fn expected_refs(
+    rel: &HostRel,
+    refs: &mut [CSiftManifestScopeRef],
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut old = ptr::null_mut();
-        let n = {
-            let mut __ho_val = 0i32;
-            let output = &mut __ho_val;
-            (sift_f2b_hook_read_manifest_scopes(rel, &mut old, output)).map(|()| __ho_val)
-        }?;
-        let alloc_n = nscope.max(1) as usize;
-        let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)? as *mut CSiftManifestScopeRef;
-        let cur_s = sift_pg_base::guard::opt_slice_mut(cur, nscope.max(0) as usize);
-        for s in 0..(nscope.max(0) as usize) {
-            cur_s[s].scope_ord = s as u16;
+        let (mut old, mut count) = (ptr::null_mut(), 0);
+        sift_f2b_hook_read_manifest_scopes(rel, &mut old, &mut count)?;
+        for (ord, entry) in refs.iter_mut().enumerate() {
+            *entry = CSiftManifestScopeRef { scope_ord: ord as u16, ..Default::default() };
         }
-        for &entry in sift_pg_base::guard::opt_slice(old, n.max(0) as usize) {
-            if i32::from(entry.scope_ord) < nscope {
-                *cur.add(usize::from(entry.scope_ord)) = entry;
+        for &entry in sift_pg_base::guard::opt_slice(old, count.max(0) as usize) {
+            if let Some(slot) = refs.get_mut(usize::from(entry.scope_ord)) {
+                *slot = entry;
             }
         }
-        host_pfree(old as *mut u8);
-        Ok(cur)
+        host_pfree(old);
+        Ok(())
     }
-}
-pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
-    rel: *mut HostRel,
-    refs: *mut CSiftManifestScopeRef,
-    nrefs: i32,
-    committed: *mut bool,
-    released_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    if nrefs == 0 {
-        *released_out = false;
-        return Ok(());
-    }
-    unsafe { sift_f2b_hook_commit_scopes_run(rel, refs, nrefs, committed, released_out) }
 }
 pub unsafe fn sift_f2s_release_made_quiet(rel: *mut HostRel, refs: *mut CSiftManifestScopeRef, nrefs: i32) {
     if refs.is_null() || nrefs <= 0 {
         return;
     }
-    unsafe { sift_f2b_hook_release_made_quiet(rel, refs, nrefs) };
-}
-pub(crate) unsafe fn sift_rs_f2b_commit_scopes_cas(
-    rel: *mut HostRel,
-    refs: *mut CSiftManifestScopeRef,
-    expect: *const CSiftManifestScopeRef,
-    nrefs: i32,
-    applied_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if nrefs == 0 {
-            *applied_out = true;
-            return Ok(());
-        }
-        sift_f2b_hook_commit_scopes_cas_run(rel, refs, expect, nrefs, applied_out)
-    }
+    unsafe { release_made_quiet(&*rel, sift_pg_base::guard::opt_slice_mut(refs, nrefs as usize)) };
 }
 fn readiness_memo_eval_with_env(
-    base: *mut sift_abi::HostRel,
-    summary: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
+    base: &sift_abi::HostRel,
+    summary: Option<&sift_abi::HostRel>,
+    snap: Option<&sift_abi::HostSnap>,
     is_ser: bool,
     is_mvcc: bool,
     has_memo: bool,
@@ -164,7 +97,7 @@ fn readiness_memo_eval_with_env(
     let key = ReadinessKey {
         base_oid,
         summary_oid: sum_oid,
-        snap_flags: u8::from(!snap.is_null()) | (u8::from(is_ser) << 1) | (u8::from(is_mvcc) << 2),
+        snap_flags: u8::from(!snap.is_none()) | (u8::from(is_ser) << 1) | (u8::from(is_mvcc) << 2),
     };
     if has_memo {
         let hit = READINESS_MEMO.with(|cell| {
@@ -184,7 +117,15 @@ fn readiness_memo_eval_with_env(
     let status = {
         let mut __ho_val = SIFT_SCOPE_READY;
         let output = &mut __ho_val;
-        (unsafe { sift_f2b_hook_readiness_eval_uncached(base, summary.cast(), snap.cast(), output) }).map(|()| __ho_val)
+        (unsafe {
+            sift_f2b_hook_readiness_eval_uncached(
+                base.as_ptr(),
+                summary.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+                snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+                output,
+            )
+        })
+        .map(|()| __ho_val)
     }?;
     if has_memo {
         READINESS_MEMO.with(|cell| {
@@ -199,9 +140,9 @@ fn readiness_memo_eval_with_env(
     Ok(status)
 }
 fn readiness_memo_eval(
-    base: *mut sift_abi::HostRel,
-    summary: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
+    base: &sift_abi::HostRel,
+    summary: &sift_abi::HostRel,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<i32, sift_host::SiftError> {
     let (mut is_ser, mut is_mvcc, mut has_memo) = (false, false, false);
     let (mut epoch, mut inval) = (0u64, 0u64);
@@ -209,8 +150,8 @@ fn readiness_memo_eval(
     unsafe {
         sift_f2b_hook_readiness_env(
             base,
-            summary.cast(),
-            snap.cast(),
+            summary.as_ptr().cast(),
+            snap,
             &mut is_ser,
             &mut is_mvcc,
             &mut has_memo,
@@ -223,10 +164,21 @@ fn readiness_memo_eval(
         );
     }
     readiness_memo_eval_with_env(
-        base, summary, snap, is_ser, is_mvcc, has_memo, epoch, base_oid, sum_oid, inval, cid, snap_cid,
+        base,
+        Some(summary),
+        snap,
+        is_ser,
+        is_mvcc,
+        has_memo,
+        epoch,
+        base_oid,
+        sum_oid,
+        inval,
+        cid,
+        snap_cid,
     )
 }
-pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
+pub(crate) unsafe fn base_readiness(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<i32, sift_host::SiftError> {
@@ -235,9 +187,9 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     let (mut bo, mut so, mut cid, mut scid) = (0u32, 0u32, 0u32, 0u32);
     unsafe {
         sift_f2b_hook_readiness_env(
-            rel,
+            &*rel,
             ptr::null_mut(),
-            snap.cast(),
+            snap.cast::<sift_abi::HostSnap>().as_ref(),
             &mut is_ser,
             &mut is_mvcc,
             &mut has_memo,
@@ -255,9 +207,9 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
         SIFT_SCOPE_SNAPSHOT
     } else {
         readiness_memo_eval_with_env(
-            rel,
-            ptr::null_mut(),
-            snap,
+            unsafe { &*rel },
+            None,
+            unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() },
             is_ser,
             is_mvcc,
             has_memo,
@@ -271,17 +223,16 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     };
     Ok(status)
 }
-pub(crate) unsafe fn sift_rs_f2b_derived_readiness(
-    base: *mut sift_abi::HostRel,
-    summary: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
-    status_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    let base_status = unsafe { sift_f2b_hook_base_readiness(base.cast(), snap.cast()) }?;
-    let status =
-        if base_status != SIFT_SCOPE_READY { base_status } else { readiness_memo_eval(base, summary, snap.cast())? };
-    *status_out = status;
-    Ok(())
+pub(crate) unsafe fn derived_readiness(
+    base: &sift_abi::HostRel,
+    summary: &sift_abi::HostRel,
+    snap: Option<&sift_abi::HostSnap>,
+) -> Result<i32, sift_host::SiftError> {
+    let status = unsafe { base_readiness(base.as_ptr(), snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) }?;
+    if status != SIFT_SCOPE_READY {
+        return Ok(status);
+    }
+    readiness_memo_eval(base, summary, snap)
 }
 /* ---- 3. am_tail.c ---- */
 pub(crate) use super::tail_rt::sift_f2b_hook_relocate_tail_run as sift_rs_f2b_relocate_tail;

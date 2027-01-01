@@ -1,10 +1,7 @@
 use super::impact_members::CSiftScopeImpactPlan;
-use sift_f2_scope_store::hooks_exec::{
-    ImpactPartInfo, InputSliceSummary, apply_pair_impact, compute_base_impact, input_slice_accum_part,
-    plan_input_slice_take,
-};
-pub use sift_f2_scope_store::store_impact_slice_wire_types::{ImpactPartInfoC, InputSliceAccC};
-pub(crate) unsafe fn sift_rs_f2b_impact_base(
+use sift_f2_scope_store::hooks_exec::{ImpactPartInfo, apply_pair_impact, compute_base_impact, plan_input_slice_take};
+pub use sift_f2_scope_store::store_impact_slice_wire_types::ImpactPartInfoC;
+pub(crate) fn sift_rs_f2b_impact_base(
     all_added: &[u64],
     dirty_added: &[u64],
     parts: &[ImpactPartInfoC],
@@ -14,38 +11,32 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
     meta_part_dir_len: u64,
     meta_hdr_bytes: u64,
     ledger_first_nbytes: u64,
-    out: *mut CSiftScopeImpactPlan,
+    out: &mut CSiftScopeImpactPlan,
 ) {
-    unsafe {
-        let (all_sl, dirty_sl, p_sl) = (all_added, dirty_added, parts);
-        let infos: Vec<ImpactPartInfo> = p_sl
-            .iter()
-            .map(
-                |&ImpactPartInfoC {
-                     part_gen, ngranules, dirty_granules, nrows, ndead, nbytes, has_col_delta, ..
-                 }| {
-                    ImpactPartInfo { part_gen, ngranules, dirty_granules, nrows, ndead, nbytes, has_col_delta }
-                },
-            )
-            .collect();
-        let res = compute_base_impact(
-            all_sl,
-            dirty_sl,
-            &infos,
-            have_handoff,
-            nretired,
-            any_col_delta,
-            meta_part_dir_len,
-            meta_hdr_bytes,
-            ledger_first_nbytes,
-        );
-        let o = &mut *out;
-        o.dirty_parts += res.dirty_parts;
-        o.dirty_granules += res.dirty_granules;
-        o.dirty_rows += res.dirty_rows;
-        o.est_rewrite_bytes += res.est_rewrite_bytes;
-        o.metadata_only_handoff |= res.metadata_only_handoff;
-    }
+    let (all_sl, dirty_sl, p_sl) = (all_added, dirty_added, parts);
+    let infos: Vec<ImpactPartInfo> = p_sl
+        .iter()
+        .map(|&ImpactPartInfoC { part_gen, ngranules, dirty_granules, nrows, ndead, nbytes, has_col_delta, .. }| {
+            ImpactPartInfo { part_gen, ngranules, dirty_granules, nrows, ndead, nbytes, has_col_delta }
+        })
+        .collect();
+    let res = compute_base_impact(
+        all_sl,
+        dirty_sl,
+        &infos,
+        have_handoff,
+        nretired,
+        any_col_delta,
+        meta_part_dir_len,
+        meta_hdr_bytes,
+        ledger_first_nbytes,
+    );
+    let o = &mut *out;
+    o.dirty_parts += res.dirty_parts;
+    o.dirty_granules += res.dirty_granules;
+    o.dirty_rows += res.dirty_rows;
+    o.est_rewrite_bytes += res.est_rewrite_bytes;
+    o.metadata_only_handoff |= res.metadata_only_handoff;
 }
 pub(crate) fn sift_rs_f2b_impact_pair(
     out: &mut CSiftScopeImpactPlan,
@@ -92,34 +83,4 @@ pub(crate) fn sift_rs_f2b_input_slice_take(nbytes: &[u64], blcksz: u64, cap: u64
     let (take, bytes) = plan_input_slice_take(sl, blcksz, cap);
     *bytes_out = bytes;
     take
-}
-pub(crate) fn sift_rs_f2b_input_slice_accum(
-    a: &mut InputSliceAccC,
-    part_gen: u64,
-    nrows: u64,
-    nbytes: u64,
-    ngranules: u32,
-    part_id: u64,
-    page_payload: u64,
-) -> u32 {
-    let mut sum = InputSliceSummary {
-        rows: a.rows,
-        pages: a.pages,
-        max_gen: a.max_gen,
-        granules: a.granules,
-        first_part_id: a.first_part_id,
-        last_part_id: a.last_part_id,
-        ndistinct_parts: a.ndistinct_parts,
-        multi_part_ids: a.multi_part_ids,
-    };
-    let base = input_slice_accum_part(&mut sum, part_gen, nrows, nbytes, ngranules, part_id, page_payload);
-    a.rows = sum.rows;
-    a.pages = sum.pages;
-    a.max_gen = sum.max_gen;
-    a.granules = sum.granules;
-    a.first_part_id = sum.first_part_id;
-    a.last_part_id = sum.last_part_id;
-    a.ndistinct_parts = sum.ndistinct_parts;
-    a.multi_part_ids = sum.multi_part_ids;
-    base
 }

@@ -135,14 +135,8 @@ unsafe fn v3_blob_month_cube(
         for_each_month_blob_entry(months_bytes, nmonths, |mid, slice| {
             let wanted = !filter_months || (mid >= lo_m && mid <= hi_m);
             if wanted {
-                let mut mc: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                let ok = scube_read_slice(slice, distinct, dim_bins, &raw mut mc)?;
-                if !ok {
-                    return Ok(false);
-                }
-                let res = v3_merge_cube_acc(out, have, &mc);
-                sift_scube_free(&mut mc);
-                res?;
+                let Some(mc) = scube_read_slice(slice, distinct, dim_bins)? else { return Ok(false) };
+                v3_merge_cube_acc(out, have, &mc.0)?;
             }
             Ok(true)
         })
@@ -369,21 +363,16 @@ unsafe fn v3_days_scan(
         v3_days_scan_with_root(m, &r, excl_mode, lo_day, hi_day, meas_mask, target)
     }
 }
-pub(crate) unsafe fn open_l1_dayindex(
-    m: &crate::cube::abi::SiftScopeMetaC,
-) -> Result<Option<Section<'_>>, sift_host::SiftError> {
+pub fn open_l1_dayindex(m: &crate::cube::abi::SiftScopeMetaC) -> Result<Option<Section<'_>>, sift_host::SiftError> {
     let sec = m.l1_dayindex.get();
-    let hdr_len = sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN as u64;
-    if sec.len() < hdr_len {
+    if sec.is_empty() {
         return Ok(None);
     }
     let mut raw_hdr = [0u8; sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN];
     sec.read_slice(0, &mut raw_hdr)?;
-    let Ok(dh) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_hdr(&raw_hdr) else {
-        return Ok(None);
-    };
+    let dh = sift_f2_cube::l1_dayindex::decode_l1_dayindex_hdr(&raw_hdr)?;
     if dh.nnodes != m.hdr.nl1_nodes || sec.len() != sift_f2_cube::l1_dayindex::l1_dayindex_byte_len(dh.nnodes) {
-        return Ok(None);
+        return Err(sift_host::SiftError::corrupt_data("scope day index size or node count mismatch"));
     }
     Ok(Some(sec))
 }
@@ -469,7 +458,7 @@ unsafe fn v3_days_scan_with_root(
             minmax: days.shape.minmax,
             ..SiftScopeShapeC::default()
         };
-        for de in sift_pg_base::guard::opt_slice(days.e, days.n.max(0) as usize) {
+        for de in days.entries() {
             if de.day_id < lo_day || de.day_id > hi_day || de.row_count == 0 {
                 continue;
             }

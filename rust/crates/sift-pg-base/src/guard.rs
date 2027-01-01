@@ -644,6 +644,15 @@ pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
     }
 }
 
+/// Converts a `(ptr, len)` pair into a slice, or `None` when `ptr` is null.
+///
+/// # Safety
+/// When `len > 0 && !ptr.is_null()`, `ptr` must be valid for `len` readable `T` elements.
+#[inline]
+pub unsafe fn some_slice<'a, T>(ptr: *const T, len: usize) -> Option<&'a [T]> {
+    (!ptr.is_null()).then(|| unsafe { opt_slice(ptr, len) })
+}
+
 /// Initializes a host output buffer from a Rust slice.
 ///
 /// # Safety

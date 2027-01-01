@@ -24,7 +24,9 @@ pub(super) fn find_journal(
         if j.is_null() {
             continue;
         }
-        if journal_index_rs(j.cast(), heap_oid)? && !unsafe { crate::host::sift_index_quarantined(j.cast()) } {
+        if journal_index_rs(unsafe { sift_pg_base::pg::held(j.cast::<sift_abi::HostRel>()) }, heap_oid)?
+            && !unsafe { crate::host::sift_index_quarantined(j.cast()) }
+        {
             let mut jid = CPdlJournalIdentity::default();
             sift_pdl_pg_f2_journal_resolve(i64::from(ref_key), heap.cast(), j, (&raw mut jid).cast(), 1)?;
             let rdy = sift_pdl_pg_f2_journal_ready(heap.cast(), j.cast())?;
@@ -43,7 +45,10 @@ pub(super) fn find_journal(
                         let mut jid2 = CPdlJournalIdentity::default();
                         sift_pdl_pg_f2_journal_resolve(i64::from(ref_key), heap.cast(), j, (&raw mut jid2).cast(), 1)?;
                         let rdy2 = sift_pdl_pg_f2_journal_ready(heap.cast(), j.cast())?;
-                        if !journal_index_rs(j.cast(), heap_oid)? || rdy2 == 0 || jid2.status != PDL_JID_OK {
+                        if !journal_index_rs(unsafe { &*j.cast::<sift_abi::HostRel>() }, heap_oid)?
+                            || rdy2 == 0
+                            || jid2.status != PDL_JID_OK
+                        {
                             ereport_err(
                                 PDL_ERR_OBJ_NOT_IN_STATE,
                                 &format!("list_lookup journal \"{}\" changed during binding", rel_name(j.cast())),
@@ -81,7 +86,7 @@ pub(super) fn find_journal(
         sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_LOCK)?;
         found = sift_pdl_pg_try_index_open(u64::from(candidate), PDL_SHARE_UPDATE_EXCL_LOCK)?.cast();
         if !found.is_null()
-            && journal_index_rs(found.cast(), heap_oid)?
+            && journal_index_rs(unsafe { &*found.cast::<sift_abi::HostRel>() }, heap_oid)?
             && !unsafe { crate::host::sift_index_quarantined(found.cast()) }
         {
             sift_pdl_pg_f2_track_install(heap.cast(), found.cast(), 0)?;
@@ -394,7 +399,12 @@ pub(crate) fn list_lookup_resolve_rs(
             r.where_columns = op.1;
         }
     } else {
-        if !list_lookup_predicate_rs(index, r.heap[1], d.where_sql, unsafe { &mut *(&raw mut r.qual).cast() })? {
+        if !list_lookup_predicate_rs(
+            unsafe { index.cast::<sift_abi::HostRel>().as_ref() },
+            r.heap[1],
+            d.where_sql,
+            unsafe { &mut *(&raw mut r.qual).cast() },
+        )? {
             return Ok(PDL_LOOKUP_PREDICATE);
         }
         let _ = walk_where_value_atts(r.qual.cast(), (&raw mut r.where_value_atts).cast());
@@ -439,13 +449,13 @@ pub unsafe extern "C" fn sift_rs_pdl_validate_list_lookup(value: *const c_char) 
     }
 }
 pub unsafe extern "C" fn sift_list_lookup_option(index: *mut sift_abi::HostRel) -> *const c_char {
-    list_lookup_option_ptr(index.cast())
+    list_lookup_option_ptr(unsafe { &*index.cast::<sift_abi::HostRel>() })
 }
 pub unsafe extern "C" fn sift_list_lookup_source(index: *mut sift_abi::HostRel) -> CListLookupSource {
     let mut out =
         CListLookupSource { index: ptr::null_mut(), base: ptr::null_mut(), schema: ptr::null(), decl: ptr::null() };
     pg_call(|| {
-        out = list_lookup_source_rs(index)?;
+        out = list_lookup_source_rs(unsafe { &*index })?;
         Ok(())
     });
     out

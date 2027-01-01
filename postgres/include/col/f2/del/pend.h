@@ -33,7 +33,6 @@ typedef struct SiftScopeBaseBins
 struct SiftScopeSection;
 struct SiftScopeMeta;
 struct SiftScopeCubeAcc;
-extern void sift_scope_meta_fit(const struct SiftScopeMeta *m, struct SiftScopeCubeAcc *a);
 #define SIFT_SCOPE_LIST_MAX			4
 #define SIFT_SCOPE_LIST_ENUM_MAX	12
 #define SIFT_SCOPE_LIST_VAL_BYTES	64
@@ -152,20 +151,6 @@ typedef struct SiftScopeCubeAcc
 	SiftScopeDim rollup[SIFT_SCOPE_ROLLUPS_CAP];
 	SiftScopeDSet *dset[SIFT_SCOPE_DSETS_CAP];
 } SiftScopeCubeAcc;
-typedef struct SiftScopeDayEntry SiftScopeDayEntry;
-typedef struct SiftScopeDayTable
-{
-	uint32		n;
-	uint32		cap;
-	uint32		last;
-	bool		unsorted;
-	SiftScopeShape shape;
-	uint32	   *ht;
-	uint32		ht_cap;
-	Size		bytes;
-	SiftScopeDayEntry *e;
-	SiftScopeLeafAgg *meas;
-} SiftScopeDayTable;
 typedef struct SiftScopeMonthEntry SiftScopeMonthEntry;
 typedef struct SiftScopeMonthTable
 {
@@ -424,30 +409,6 @@ typedef struct SiftScopeSpan
 	int64 lo;
 	int64 hi;
 } SiftScopeSpan;
-typedef struct SiftScopeEntity
-{
-	void	   *arg;
-	bool		(*live) (void *arg, uint32 gidx, uint32 row_ord);
-	uint32		(*strides) (void *arg, uint32 gidx, const SiftTimeStride **s);
-	uint32		(*scan_stride) (void *arg, uint32 gidx, uint32 stride, bool impure, int64 scope_key, SiftScopeNewest *out);
-	bool		(*member_cube) (void *arg, int64 member, SiftScopeSpan span, SiftScopeCubeAcc *out);
-	bool		(*part_dirty) (void *arg, uint64 part_gen);
-	uint32		(*dead_count) (void *arg, uint32 gidx, uint32 *nrows);
-	void		(*dead_rows) (void *arg, uint32 gidx, SiftScopeRows *r);
-	void		(*granule_rows) (void *arg, uint32 gidx, SiftScopeRows *r, const uint8 **dead);
-	bool		(*granule_cube) (void *arg, uint32 gidx, int32 month, SiftScopeCubeAcc *out);
-	bool		(*owns) (void *arg, int64 member, int64 scope_key);
-	bool		(*ring_zone) (void *arg, uint32 gidx, uint32 ring, int64 *min, int64 *max);
-	uint32		(*scan_ring) (void *arg, uint32 gidx, uint32 ring, bool impure, int64 scope_key, int64 lo, int64 hi, SiftScopeNewest *out);
-	bool		(*added_cube) (void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
-	uint32		(*added_months) (void *arg, int64 scope_key, const int32 **months);
-	SiftScopeGone (*gone_cube) (void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
-	uint32		(*owns_count) (void *arg, int64 member, const int64 *keys, uint32 nkeys, bool semi);
-	void		(*members_cubes) (void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has);
-	bool		(*old_owns) (void *arg, int64 member, int64 scope_key, bool *owns);
-	bool		(*any_dirty) (void *arg);
-	bool		meta_excl_covered;
-} SiftScopeEntity;
 #define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[309])
 #define sift_tstride_read ((bool (*)(const char *p, uint64 len, uint32 gidx, SiftTimeStride *out, uint32 *n)) sift_vtbl_f2_storage_host[14])
 typedef struct SiftScopeQueryNeeds

@@ -79,7 +79,7 @@ unsafe fn init_delta_vecs(
     sh: SiftScopeShapeC,
 ) -> Result<(), SiftError> {
     unsafe {
-        all_v.resize(nm, FromZeros::new_zeroed());
+        all_v.resize_with(nm, SiftScopeCubeAccC::default);
         for c in all_v.iter_mut() {
             scube_init(c, sh)?;
         }
@@ -285,7 +285,7 @@ where
         let r_opt = scope_l2_find(meta, key)?;
         let r_ref = r_opt.as_ref();
         let mut delta = MemberDeltaBuf::default();
-        let runs = sc.added_runs(key)?;
+        let runs = sc.entity().added_runs(key)?;
         let incl_excl = sp.excl_col == 0;
         let mut members: Vec<i64> = Vec::new();
         let mut used_live_members = false;
@@ -315,16 +315,14 @@ where
                     members = live;
                     used_live_members = true;
                 } else {
-                    let mut nb = 0u32;
-                    let ids = scube_dset_ids(&base_all.0, 0, &mut nb);
-                    members.extend_from_slice(crate::guard::opt_slice(ids, nb as usize));
+                    members.extend_from_slice(scube_dset_ids(&base_all.0, 0));
                 }
             }
         }
         let mut added_members: Vec<i64> = Vec::new();
         let changed = sc.changed();
         if !changed.is_empty() && (!used_live_members || sc.any_dirty()) {
-            let mut ed = scope_overlay_classify_checked(sc.meta(), r_ref, key, sc.entity().as_ref(), changed)?;
+            let mut ed = scope_overlay_classify_checked(sc.meta(), r_ref, key, sc.entity(), changed)?;
             if !ed.exact {
                 crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
                 *inexact = true;
@@ -357,7 +355,7 @@ where
             let parts = sc.part_map();
             if !added_members.is_empty() && !parts.is_empty() {
                 for pm in parts {
-                    if sc.part_dirty(pm.part_gen)? {
+                    if sc.entity().part_dirty(pm.part_gen)? {
                         for off in 0..pm.ngranules {
                             dirty_gidxs.push(pm.base_granule_idx + off);
                         }
@@ -379,7 +377,7 @@ where
                         &mut pid,
                         &mut found_g,
                     )?;
-                    if found_g && sc.part_dirty(part_gen)? {
+                    if found_g && sc.entity().part_dirty(part_gen)? {
                         dirty_gidxs.push(rf.global_granule_idx);
                     }
                 }
@@ -389,7 +387,7 @@ where
                 let mut total_gone = 0u64;
                 let slot_cut = sc.meta().map_meas.slot_cut.as_ptr();
                 for &gidx in &dirty_gidxs {
-                    let dc = sc.dead_count(gidx)?;
+                    let (_, dc) = sc.entity().dead_count(gidx)?;
                     if dc == 0 {
                         continue;
                     }
@@ -398,7 +396,7 @@ where
                         *inexact = true;
                         return Ok(false);
                     }
-                    let mut drows = sc.dead_rows(gidx)?;
+                    let mut drows = *sc.entity().dead_rows(gidx)?.as_rows();
                     drows.dset_filter_meas_p1 = 0;
                     for i in 0..(drows.n as usize) {
                         if (!drows.excluded.is_null() && *drows.excluded.add(i) != 0)
@@ -519,7 +517,7 @@ where
                                 if *hr {
                                     scube_merge(ro, &acc.0)?;
                                 } else {
-                                    scube_copy(ro, &acc.0);
+                                    scube_copy(ro, &acc.0)?;
                                     *hr = true;
                                 }
                             }

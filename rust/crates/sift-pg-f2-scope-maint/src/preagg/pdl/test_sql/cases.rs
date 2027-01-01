@@ -21,9 +21,9 @@ pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {
 pub(crate) fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {
     sift_pdl_note_reads(pages as usize, records as usize);
 }
-pub(crate) unsafe fn sift_host_derived_test_track_retired(part_cx: *mut sift_abi::HostMemCtx, live: *mut u64) {
+pub(crate) unsafe fn sift_host_derived_test_track_retired(part_cx: &sift_abi::HostMemCtx, live: *mut u64) {
     pg_call(|| {
-        sift_pdl_pg_palloc_object(part_cx.cast(), live.cast())?;
+        sift_pdl_pg_palloc_object(part_cx.as_ptr().cast(), live.cast())?;
         unsafe {
             *live += 1;
             if *live > sift_retired_peak {
@@ -94,8 +94,8 @@ pub(crate) unsafe fn sift_host_test_list_emit_cube(
         f2t_srf_put_rs(rsi, &v, &[false; 5])
     });
 }
-pub(crate) unsafe fn sift_host_rel_is_derived(rel: *mut sift_abi::HostRel) -> bool {
-    unsafe { sift_am_oid_is_derived(rel_am(rel.cast())) }
+pub(crate) unsafe fn sift_host_rel_is_derived(rel: &sift_abi::HostRel) -> bool {
+    unsafe { sift_am_oid_is_derived(rel_am(rel.as_ptr().cast())) }
 }
 pub(crate) fn sift_host_test_nan_add(is_f4: bool, a: f64, b: f64) -> f64 {
     pg_call_val(|| {

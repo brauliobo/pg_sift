@@ -6,23 +6,21 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     ordinal: u32,
     is_dset: bool,
     count_stats: bool,
-    buf_out: &mut *mut c_char,
-    len_out: &mut u32,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<Option<sift_pg_f2_storage::host::HostBytes>, sift_host::SiftError> {
     unsafe {
         let sec = if is_dset { m.dset_streams.get() } else { m.lazy_groups.get() };
         let opt_dir = m.opt_dir.get();
         let cache = &mut *m.opt_cache[usize::from(!is_dset)].as_ptr();
         if !cache.ft_valid {
             let Some((_, ft)) = opt_footer(sec, opt_dir, expect_magic)? else {
-                return Ok(false);
+                return Ok(None);
             };
             cache.ft = ft;
             cache.ft_valid = true;
             cache.block_valid = false;
         }
         if cache.ft.magic != expect_magic || ordinal >= cache.ft.nframes {
-            return Ok(false);
+            return Ok(None);
         }
         let pay_lim = payload_limit(sec, opt_dir, &cache.ft);
         let block = ordinal / SIFT_OPT_STREAM_RESTART;
@@ -36,21 +34,15 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         let mut off = cache.block_off;
         for &l in &cache.lens[..in_block] {
             if off > pay_lim || u64::from(l) > pay_lim - off {
-                return Ok(false);
+                return Ok(None);
             }
             off += u64::from(l);
         }
         let flen = cache.lens[in_block];
         if off > pay_lim || u64::from(flen) > pay_lim - off {
-            return Ok(false);
+            return Ok(None);
         }
-        let buf = palloc(flen.max(1) as usize, false);
-        if flen > 0 {
-            if let Err(e) = sec.read_into(off, sift_pg_base::guard::opt_slice_mut(buf, flen as usize)) {
-                pfree(buf);
-                return Err(e);
-            }
-        }
+        let buf = sec.read_owned(off, flen as usize)?;
         #[cfg(feature = "testing")]
         if count_stats {
             {
@@ -66,9 +58,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         }
         #[cfg(not(feature = "testing"))]
         let _ = count_stats;
-        *buf_out = buf.cast::<c_char>();
-        *len_out = flen;
-        Ok(true)
+        Ok(Some(buf))
     }
 }
 /// The footer of the `magic` stream `sec`, and the section that holds its restarts and lengths.
@@ -134,7 +124,7 @@ pub unsafe fn sift_opt_dset_present_mask(a: &SiftScopeCubeAccC) -> u8 {
             let ds = ar.dset[d];
             if !ds.is_null() {
                 let ds = &*ds;
-                let (ovf, n) = (ds.overflow, ds.n);
+                let (ovf, n) = (ds.overflow, ds.count());
                 if ovf || n > 0 {
                     mask |= 1u8 << d;
                 }
@@ -163,10 +153,8 @@ pub(crate) fn put_one_dset_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: u32)
                 return;
             }
         }
-        let mut n = 0u32;
-        let ids = sift_scube_dset_ids(a, d, &mut n);
-        put_var(out, u64::from(n));
-        let ids = sift_pg_base::guard::opt_slice(ids, n as usize);
+        let ids = sift_scube_dset_ids(a, d);
+        put_var(out, ids.len() as u64);
         if let Some((&first, rest)) = ids.split_first() {
             put_var(out, wire_zig(first));
             for (&prev, &value) in ids.iter().zip(rest) {
@@ -184,47 +172,52 @@ pub(crate) fn put_dset_frame_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, prese
         |sub, d| put_one_dset_vec(sub, a, d as u32),
     );
 }
-pub unsafe fn sift_opt_get_one_dset(cr: &mut WireCurC, a: *mut SiftScopeCubeAccC, d: u32, signed64: bool) -> bool {
+pub unsafe fn sift_opt_get_one_dset(
+    cr: &mut WireCursor<'_>,
+    a: &mut SiftScopeCubeAccC,
+    d: u32,
+    signed64: bool,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let n = cr.get_var();
         if cr.bad {
-            return false;
+            return Ok(false);
         }
         if n == u64::MAX {
-            sift_scube_dset_append(a, d, ptr::null(), 1);
-            return true;
+            a.append_dset(d as usize, None)?;
+            return Ok(true);
         }
         if n > u64::from(SIFT_SCOPE_DSET_CAP) || n > cr.avail() as u64 {
-            return false;
+            return Ok(false);
         }
         let mut ids = Vec::with_capacity(n as usize);
         let mut prev = 0i64;
         for i in 0..n {
             let v = cr.get_var();
             if cr.bad || (i > 0 && v == 0) {
-                return false;
+                return Ok(false);
             }
             if signed64 {
                 let next = if i == 0 { wire_unzig(v) } else { (prev as u64).wrapping_add(v) as i64 };
                 if i > 0 && next <= prev {
-                    return false;
+                    return Ok(false);
                 }
                 prev = next;
                 ids.push(next);
             } else {
                 let next = if i == 0 { v } else { (prev as u64).wrapping_add(v) };
                 if next > u64::from(u32::MAX) {
-                    return false;
+                    return Ok(false);
                 }
                 prev = next as i64;
                 ids.push(prev);
             }
         }
-        sift_scube_dset_append(a, d, ids.as_ptr(), n as u32);
-        true
+        a.append_dset(d as usize, Some(&ids))?;
+        Ok(true)
     }
 }
-pub(super) fn read_sub_lens(c: &mut WireCurC, mask: u16, n: u32, sub_len: &mut [u64]) -> bool {
+pub(super) fn read_sub_lens(c: &mut WireCursor<'_>, mask: u16, n: u32, sub_len: &mut [u64]) -> bool {
     let mut nsub = 0usize;
     for i in 0..n {
         if ((mask >> i) & 1) != 0 {
@@ -237,60 +230,49 @@ pub(super) fn read_sub_lens(c: &mut WireCurC, mask: u16, n: u32, sub_len: &mut [
     }
     !c.bad
 }
-pub(super) fn slice_sub_frame(c: &mut WireCurC, sl: u64, sub: &mut WireCurC) -> bool {
-    if sl > c.avail() as u64 {
-        return false;
-    }
-    *sub = WireCurC::from_raw(c.p, sl as usize);
-    c.p = unsafe { c.p.add(sl as usize) };
-    true
-}
 pub unsafe fn sift_opt_get_dset_frame(
-    p: *const c_char,
-    len: u32,
-    a: *mut SiftScopeCubeAccC,
+    frame: &[u8],
+    ar: &mut SiftScopeCubeAccC,
     expect_mask: u8,
     want_mask: u8,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let ndsets = u32::from((&*a).shape.ndsets);
-        let mut c = WireCurC::from_raw(p, len as usize);
+        let ndsets = u32::from(ar.shape.ndsets);
+        let mut c = WireCursor::new(&frame);
         let mask = c.get_u8();
         if c.bad || mask != expect_mask || (mask >> ndsets) != 0 {
-            return false;
+            return Ok(false);
         }
         let mut sub_len = [0u64; SIFT_SCOPE_DSETS_CAP];
         if !read_sub_lens(&mut c, u16::from(mask), ndsets, &mut sub_len) {
-            return false;
+            return Ok(false);
         }
         for_each_masked_subframe(&mut c, u16::from(mask), u16::from(want_mask), ndsets, &sub_len, |d, sub| {
-            sift_opt_get_one_dset(&mut *sub, a, d, true)
+            sift_opt_get_one_dset(sub, ar, d, true)
         })
     }
 }
 pub(super) fn for_each_masked_subframe(
-    c: &mut WireCurC,
+    c: &mut WireCursor<'_>,
     mask: u16,
     want_mask: u16,
     n: u32,
     sub_len: &[u64],
-    mut on_wanted: impl FnMut(u32, &mut WireCurC) -> bool,
-) -> bool {
+    mut on_wanted: impl FnMut(u32, &mut WireCursor<'_>) -> Result<bool, sift_host::SiftError>,
+) -> Result<bool, sift_host::SiftError> {
     let mut si = 0usize;
     for i in 0..n {
         if ((mask >> i) & 1) == 0 {
             continue;
         }
-        let mut sub = WireCurC::from_raw(ptr::null(), 0);
-        if !slice_sub_frame(c, sub_len[si], &mut sub) {
-            return false;
-        }
+        let Some(bytes) = usize::try_from(sub_len[si]).ok().and_then(|len| c.take(len)) else { return Ok(false) };
+        let mut sub = WireCursor::new(bytes);
         si += 1;
-        if ((want_mask >> i) & 1) != 0 && (!on_wanted(i, &mut sub) || sub.bad || sub.p != sub.end) {
-            return false;
+        if ((want_mask >> i) & 1) != 0 && (!on_wanted(i, &mut sub)? || sub.bad || !sub.is_empty()) {
+            return Ok(false);
         }
     }
-    !c.bad && c.p == c.end
+    Ok(!c.bad && c.is_empty())
 }
 pub(crate) fn put_dim_sparse_vec(
     out: &mut Vec<u8>,
@@ -302,9 +284,8 @@ pub(crate) fn put_dim_sparse_vec(
 ) {
     unsafe {
         let ndims = u32::from(a.shape.ndims);
-        let d_ptr: *const SiftScopeDimC = if i < ndims { &a.dim[i as usize] } else { &a.rollup[(i - ndims) as usize] };
-        sift_sdim_sort(&a.shape, d_ptr.cast_mut());
-        let d = &*d_ptr;
+        let d = if i < ndims { &a.dim[i as usize] } else { &a.rollup[(i - ndims) as usize] };
+        sift_sdim_sort(&a.shape, d);
         let (nk, ng) = (u32::from(d.nk), d.ngroups);
         let mask_bytes = (ng as usize).div_ceil(8);
         let mut nn_bits = vec![0u8; mask_bytes];

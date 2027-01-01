@@ -232,14 +232,21 @@ close_pool(void *arg)
 static void
 test_pool_close_on_full_disk(void)
 {
-	const MemberNote note = {10, 100, 0};
+	MemberNote	notes[4000];
 	SiftScopePartMapEntry part = {.part_gen = 11, .base_granule_idx = 0, .ngranules = 4};
 	uint64		part_id = 10;
 	SiftScopePool pool;
 	SiftScopeSection sec;
 
+	/* Write enough incompressible bytes to flush both Spill's block and SpillFile's buffer to BufFileWrite. */
+	int64		key = 1;
+	for (uint32 i = 0; i < lengthof(notes); i++)
+	{
+		key += 1 + (int64) (((i * 2654435761u) ^ (i >> 3)) & 0x3ffffu);
+		notes[i] = (MemberNote) {10, key, 0};
+	}
 	sift_test_pool_init(&pool, 1);
-	sift_test_mpost_build(&part, &part_id, 1, &note, 1, true, &pool, &sec);
+	sift_test_mpost_build(&part, &part_id, 1, notes, lengthof(notes), true, &pool, &sec);
 	SIFT_CHECKF(pgshim_buffile_live() == 1, "the pool has a file (%zu)", pgshim_buffile_live());
 	pgshim_buffile_close_raises = true;
 	SIFT_CHECKF(pgshim_try(close_pool, &pool), "closing the pool raised: %s", pgshim_errmsg);

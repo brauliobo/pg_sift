@@ -76,13 +76,13 @@ unsafe fn build_as_worker(
                     plan.cast::<CPlanSnapshot>().as_ref()
                 })?;
             }
-            let ops = derived_ops_rs(worker.index)?;
+            let ops = derived_ops_rs(worker.index.cast::<sift_abi::HostRel>().as_ref())?;
             let creating = config.ndirty == 0 && config.nranges > 0;
             let env = BuildEnv {
                 heap: worker.heap,
                 index: worker.index,
                 base,
-                spec: call_ops_prepare(ops, worker.heap, worker.index, base, creating)?.cast(),
+                spec: call_ops_prepare(ops, &*worker.heap, &*worker.index, base, creating)?.cast(),
                 build: build.cast(),
             };
             let participant = Participant::new(env, shared, true);
@@ -94,25 +94,22 @@ unsafe fn build_as_worker(
     }
 }
 
-pub(crate) unsafe fn sift_derived_refresh_max_workers(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-) -> c_int {
+pub(crate) unsafe fn sift_derived_refresh_max_workers(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> c_int {
     let fl = sift_pdl_maintenance_flags();
     let max_pw = sift_pdl_max_workers();
     let max_pmw = sift_pdl_max_maintenance_workers();
     if (fl & (1 | 2 | 4 | 8)) != 0
         || sift_pg_sys::pg::IsInParallelMode()
         || sift_pdl_parallel_worker() != 0
-        || sift_pdl_local(heap.cast()) != 0
-        || sift_pdl_local(index.cast()) != 0
+        || sift_pdl_local(heap.as_ptr().cast()) != 0
+        || sift_pdl_local(index.as_ptr().cast()) != 0
         || max_pw <= 0
         || max_pmw <= 0
         || ((fl & 16) != 0 && (fl & 32) == 0)
     {
         return 0;
     }
-    let rel_pw = sift_pdl_parallel_workers(heap.cast());
+    let rel_pw = sift_pdl_parallel_workers(heap.as_ptr().cast());
     let cap = max_pmw.min(max_pw);
     if rel_pw >= 0 { rel_pw.min(cap) } else { cap }
 }
@@ -213,12 +210,12 @@ pub(crate) unsafe fn sift_derived_parallel_build(
         f2c_phase_visit(148);
         let refresh = info.is_null();
         let requested =
-            if refresh { sift_derived_refresh_max_workers(env.heap, env.index) } else { sift_pdl_workers(info) };
+            if refresh { sift_derived_refresh_max_workers(&*env.heap, &*env.index) } else { sift_pdl_workers(info) };
         let view = (*env.build).lookup_view;
         if sift_pg_sys::pg::IsInParallelMode() || view.is_some_and(|view| view.snapshot().is_null()) {
             return Ok(false);
         }
-        let preagg = derived_ops_rs(env.index)?.kind == PDL_AM_PREAGG;
+        let preagg = derived_ops_rs(env.index.cast::<sift_abi::HostRel>().as_ref())?.kind == PDL_AM_PREAGG;
         let spec = env.spec.as_ref().filter(|_| preagg).map(|spec| BuildSpec {
             preagg,
             granular: spec.granularity == PDL_PREAGG_GRANULE,

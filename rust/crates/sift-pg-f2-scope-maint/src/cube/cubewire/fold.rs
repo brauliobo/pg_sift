@@ -7,31 +7,15 @@ use sift_pg_base::zero::FromZeros;
 const STACK_NG: usize = 256;
 
 #[inline(always)]
-pub(crate) fn fast_get_var(cr: &mut WireCurC) -> u64 {
-    if cr.p < cr.end {
-        let b = unsafe { *cr.p as u8 };
-        if b < 0x80 {
-            cr.p = unsafe { cr.p.add(1) };
-            return u64::from(b);
-        }
-    }
-    cr.get_var()
-}
-
-#[inline(always)]
 fn ne_i64_at(s: &[u8], off: usize) -> i64 {
     i64::from_ne_bytes([s[off], s[off + 1], s[off + 2], s[off + 3], s[off + 4], s[off + 5], s[off + 6], s[off + 7]])
 }
 
 #[inline(always)]
-pub(crate) fn fast_get_f64(cr: &mut WireCurC) -> f64 {
-    if cr.avail() >= 8 {
-        let b = unsafe {
-            let s = sift_pg_base::guard::opt_slice(cr.p.cast::<u8>(), 8);
-            [s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]
-        };
-        cr.p = unsafe { cr.p.add(8) };
-        f64::from_ne_bytes(b)
+pub(crate) fn fast_get_f64(cr: &mut WireCursor<'_>) -> f64 {
+    if let Some((b, _)) = cr.remaining().split_first_chunk::<8>() {
+        cr.skip_bytes(8);
+        f64::from_ne_bytes(*b)
     } else {
         cr.bad = true;
         0.0
@@ -39,28 +23,24 @@ pub(crate) fn fast_get_f64(cr: &mut WireCurC) -> f64 {
 }
 
 #[inline(always)]
-pub(crate) fn fast_get_extrema(cr: &mut WireCurC, float_bits: bool) -> (i64, i64) {
+pub(crate) fn fast_get_extrema(cr: &mut WireCursor<'_>, float_bits: bool) -> (i64, i64) {
     if float_bits {
-        if cr.avail() >= 16 {
-            let s = unsafe { sift_pg_base::guard::opt_slice(cr.p.cast::<u8>(), 16) };
-            let mn = i64::from_ne_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]);
-            let mx = i64::from_ne_bytes([s[8], s[9], s[10], s[11], s[12], s[13], s[14], s[15]]);
-            cr.p = unsafe { cr.p.add(16) };
-            (mn, mx)
+        if let Some(s) = cr.take(16) {
+            (ne_i64_at(s, 0), ne_i64_at(s, 8))
         } else {
             cr.bad = true;
             (0, 0)
         }
     } else {
-        let v1 = wire_unzig(fast_get_var(cr));
-        let v2 = wire_unzig(fast_get_var(cr));
+        let v1 = wire_unzig(cr.get_var());
+        let v2 = wire_unzig(cr.get_var());
         (v1, v2)
     }
 }
 
 #[inline(always)]
-fn fast_get_cnt_p2(cr: &mut WireCurC) -> u64 {
-    let v = fast_get_var(cr);
+fn fast_get_cnt_p2(cr: &mut WireCursor<'_>) -> u64 {
+    let v = cr.get_var();
     if cr.bad || v > u64::MAX - 2 {
         cr.bad = true;
         return 0;
@@ -69,34 +49,22 @@ fn fast_get_cnt_p2(cr: &mut WireCurC) -> u64 {
 }
 
 #[inline]
-pub(crate) fn read_sparse_nns(cr: &mut WireCurC, mode: u8, nn_bits: &[u8], nns: &mut [u64]) -> Option<u64> {
+pub(crate) fn read_sparse_nns(cr: &mut WireCursor<'_>, mode: u8, nn_bits: &[u8], nns: &mut [u64]) -> Option<u64> {
     if mode == 1 {
-        let (mut p, end) = (cr.p, cr.end);
         for dst_nn in nns.iter_mut() {
-            if p < end {
-                let b = unsafe { *p as u8 };
-                if b < 0x80 {
-                    p = unsafe { p.add(1) };
-                    *dst_nn = u64::from(b) + 1;
-                    continue;
-                }
-            }
-            cr.p = p;
             let nn = cr.get_var().wrapping_add(1);
             if cr.bad || nn == 0 {
                 cr.bad = true;
                 return None;
             }
             *dst_nn = nn;
-            p = cr.p;
         }
-        cr.p = p;
         return Some(nns.len() as u64);
     }
     let mut cnt = 0u64;
     for (g, dst_nn) in nns.iter_mut().enumerate() {
         if ((nn_bits[g >> 3] >> (g & 7)) & 1) != 0 {
-            let nn = fast_get_var(cr).wrapping_add(1);
+            let nn = cr.get_var().wrapping_add(1);
             if nn == 0 {
                 cr.bad = true;
                 return None;
@@ -112,7 +80,7 @@ pub(crate) fn read_sparse_nns(cr: &mut WireCurC, mode: u8, nn_bits: &[u8], nns: 
 
 #[inline]
 pub(crate) fn read_ext_counts_for_diff(
-    cr: &mut WireCurC,
+    cr: &mut WireCursor<'_>,
     nns: &[u64],
     diff_g: &[u32],
     mut on_counts: impl FnMut(usize, u32, u32),
@@ -149,42 +117,14 @@ pub(crate) fn read_ext_counts_for_diff(
 }
 
 #[inline]
-pub(crate) fn read_dim_bins_buf(cr: &mut WireCurC, mode: u8, nns: &[u64], bins_buf: &mut [[u64; 5]]) -> bool {
-    if mode == 1 {
-        let (mut p, end) = (cr.p, cr.end);
-        for b in 0..5 {
-            for (g, &nn) in nns.iter().enumerate() {
-                let v = if p < end && unsafe { *p as u8 } < 0x80 {
-                    let x = u64::from(unsafe { *p as u8 });
-                    p = unsafe { p.add(1) };
-                    x
-                } else {
-                    cr.p = p;
-                    let x = cr.get_var();
-                    if cr.bad {
-                        return false;
-                    }
-                    p = cr.p;
-                    x
-                };
-                if v > nn {
-                    cr.p = p;
-                    cr.bad = true;
-                    return false;
-                }
-                bins_buf[g][b] = v;
-            }
-        }
-        cr.p = p;
-        return true;
-    }
+pub(crate) fn read_dim_bins_buf(cr: &mut WireCursor<'_>, mode: u8, nns: &[u64], bins_buf: &mut [[u64; 5]]) -> bool {
     for b in 0..5 {
         for (g, &nn) in nns.iter().enumerate() {
-            if nn == 0 {
+            if mode != 1 && nn == 0 {
                 continue;
             }
-            let v = fast_get_var(cr);
-            if v > nn {
+            let v = cr.get_var();
+            if cr.bad || v > nn {
                 cr.bad = true;
                 return false;
             }
@@ -259,37 +199,41 @@ pub(crate) fn slice_or_vec<'a, T: Copy>(stack: &'a mut [T], heap: &'a mut Vec<T>
     }
 }
 
-unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32, wire_dim_bins: bool, ext_mode: u8) {
+unsafe fn fold_dim_sparse(
+    cr: &mut WireCursor<'_>,
+    ar: &mut SiftScopeCubeAccC,
+    i: u32,
+    wire_dim_bins: bool,
+    ext_mode: u8,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ar = &mut *dst;
         let ndims = u32::from(ar.shape.ndims);
-        let d_ptr: *mut SiftScopeDimC =
-            if i < ndims { &mut ar.dim[i as usize] } else { &mut ar.rollup[(i - ndims) as usize] };
+        let dim = if i < ndims { &mut ar.dim[i as usize] } else { &mut ar.rollup[(i - ndims) as usize] };
         if i >= ndims {
             let def = ar.shape.rollup[(i - ndims) as usize];
             let nd = cr.get_u8();
             if cr.bad || nd != def.nd {
                 cr.bad = true;
-                return;
+                return Ok(());
             }
             let mut rdims = [0u8; crate::f2::cube::abi::SIFT_SCOPE_RDIMS_CAP];
             cr.get_bytes(&mut rdims[..usize::from(nd)]);
             if cr.bad || rdims[..usize::from(nd)] != def.dim[..usize::from(nd)] {
                 cr.bad = true;
-                return;
+                return Ok(());
             }
         }
-        let ng = fast_get_var(cr);
+        let ng = cr.get_var();
         let ovf = cr.get_u8() != 0;
-        let nk = u32::from((*d_ptr).nk);
-        if cr.bad || ng > u64::from(crate::f2::cube::cube::sift_dim_limit(&*d_ptr)) {
+        let nk = u32::from(dim.nk);
+        if cr.bad || ng > u64::from(crate::f2::cube::cube::sift_dim_limit(dim)) {
             cr.bad = true;
-            return;
+            return Ok(());
         }
         if ovf {
-            sift_sdim_overflow(d_ptr);
+            sift_sdim_overflow(dim);
         }
-        if (*d_ptr).overflow {
+        if dim.overflow {
             cr.skip_vars(ng.saturating_mul(u64::from(nk) + 1));
             if !cr.bad {
                 crate::f2::cube::opt_stream::rebind::skip_dim_measures_sparse(
@@ -301,7 +245,7 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
                     ext_mode,
                 );
             }
-            return;
+            return Ok(());
         }
         let ng_u = ng as usize;
         let mut stack_idx = [0u32; STACK_NG];
@@ -312,27 +256,24 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
         let mut overflowed = false;
         for g in 0..ng_u {
             if cr.bad {
-                return;
+                return Ok(());
             }
             if nk == 1 {
-                key[0] =
-                    if g == 0 { wire_unzig(fast_get_var(cr)) } else { key[0].wrapping_add(fast_get_var(cr) as i64) };
+                key[0] = if g == 0 { wire_unzig(cr.get_var()) } else { key[0].wrapping_add(cr.get_var() as i64) };
             } else if g == 0 {
                 for k in key.iter_mut().take(nk as usize) {
-                    *k = wire_unzig(fast_get_var(cr));
+                    *k = wire_unzig(cr.get_var());
                 }
             } else {
                 for k in key.iter_mut().take(nk as usize) {
-                    *k = k.wrapping_add(wire_unzig(fast_get_var(cr)));
+                    *k = k.wrapping_add(wire_unzig(cr.get_var()));
                 }
             }
             if !overflowed {
-                let drec = crate::f2::cube::dim::sift_sdim_group_for(&ar.shape, d_ptr, key.as_ptr());
-                if drec.is_null() {
-                    overflowed = true;
+                if let Some(at) = crate::f2::cube::dim::sift_sdim_group_for(&ar.shape, dim, &key)? {
+                    didx[g] = at;
                 } else {
-                    let base = (*d_ptr).groups;
-                    didx[g] = (drec.offset_from(base) as usize / gs) as u32;
+                    overflowed = true;
                 }
             }
         }
@@ -348,14 +289,14 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
                     ext_mode,
                 );
             }
-            return;
+            return Ok(());
         }
-        let base = (*d_ptr).groups;
+        let base = dim.groups;
         for &di in didx.iter() {
             if cr.bad {
-                return;
+                return Ok(());
             }
-            let cnt = fast_get_var(cr);
+            let cnt = cr.get_var();
             *rec_cnt_mut(base.add((di as usize) * gs), nk) += cnt;
         }
         let lay = DimRecLayout::new(&ar.shape, nk);
@@ -386,12 +327,12 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
         let sh = &ar.shape;
         for m in 0..u32::from(sh.nmeas) {
             if cr.bad {
-                return;
+                return Ok(());
             }
             let mode = cr.get_u8();
             if cr.bad || mode > 2 {
                 cr.bad = true;
-                return;
+                return Ok(());
             }
             if mode == 0 {
                 continue;
@@ -399,11 +340,11 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
             if mode == 2 {
                 cr.get_bytes(nn_bits);
                 if cr.bad {
-                    return;
+                    return Ok(());
                 }
             }
             if read_sparse_nns(cr, mode, nn_bits, nns).is_none() {
-                return;
+                return Ok(());
             }
             let mi = m as usize;
             let is_flt = mm_test(sh.float_meas, m);
@@ -412,10 +353,10 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
                 let need_bytes = ng_u * 8;
                 if cr.avail() < need_bytes {
                     cr.bad = true;
-                    return;
+                    return Ok(());
                 }
-                let src = sift_pg_base::guard::opt_slice(cr.p.cast::<u8>(), need_bytes);
-                cr.p = cr.p.add(need_bytes);
+                let src = &cr.remaining()[..need_bytes];
+                cr.skip_bytes(need_bytes);
                 for g in 0..ng_u {
                     let gm = &mut *base.add((didx[g] as usize) * gs + m_off).cast::<SiftScopeGroupMC>();
                     had_old[g] = gm.nn > 0;
@@ -449,7 +390,7 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
                     }
                 }
                 if cr.bad {
-                    return;
+                    return Ok(());
                 }
             }
             if sh.minmax {
@@ -458,10 +399,10 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
                     let need_bytes = ng_u * 16;
                     if cr.avail() < need_bytes {
                         cr.bad = true;
-                        return;
+                        return Ok(());
                     }
-                    let src = sift_pg_base::guard::opt_slice(cr.p.cast::<u8>(), need_bytes);
-                    cr.p = cr.p.add(need_bytes);
+                    let src = &cr.remaining()[..need_bytes];
+                    cr.skip_bytes(need_bytes);
                     for g in 0..ng_u {
                         let off = g * 16;
                         let (mn, mx) = (ne_i64_at(src, off), ne_i64_at(src, off + 8));
@@ -477,7 +418,7 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
                         init_ext_entry(sh, m, g, nn, mn, mx, want_counts, &mut s_ext[g], diff_g, &mut nnc);
                     }
                     if cr.bad {
-                        return;
+                        return Ok(());
                     }
                 }
                 if want_counts
@@ -486,7 +427,7 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
                         s_ext[g].max_cnt = hi;
                     })
                 {
-                    return;
+                    return Ok(());
                 }
                 let e_off = e_base + mi * size_of::<SiftScopeGroupExtC>();
                 for g in 0..ng_u {
@@ -502,7 +443,7 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
                 let b_off = b_base + ord * size_of::<SiftScopeGroupBinsC>();
                 let bins_buf = slice_or_vec(&mut stack_bins, &mut heap_bins, ng_u, [0u64; 5]);
                 if !read_dim_bins_buf(cr, mode, nns, bins_buf) {
-                    return;
+                    return Ok(());
                 }
                 for g in 0..ng_u {
                     if nns[g] == 0 {
@@ -517,17 +458,22 @@ unsafe fn fold_dim_sparse(cr: &mut WireCurC, dst: *mut SiftScopeCubeAccC, i: u32
             }
         }
     }
+    Ok(())
 }
 
 /// Directly fold an inline sparse-column cube wire slice into an existing `dst`
 /// accumulator without allocating a temporary `SiftScopeCubeAccC` or running
 /// `sift_rs_f2a_scube_merge`. Returns `None` if the wire format uses any flag
 /// or shape that requires the general decode+merge path (leaving `dst` untouched).
-pub(crate) unsafe fn scube_fold_bytes_into(p: *const c_char, len: u32, dst: *mut SiftScopeCubeAccC) -> Option<bool> {
+pub(crate) unsafe fn scube_fold_bytes_into(
+    p: *const c_char,
+    len: u32,
+    dr: &mut SiftScopeCubeAccC,
+) -> Result<Option<bool>, sift_host::SiftError> {
     unsafe {
         let hsz = size_of::<SiftScopeCubeHeaderC>() as u32;
         if len < hsz {
-            return None;
+            return Ok(None);
         }
         let mut h = SiftScopeCubeHeaderC::default();
         sift_pg_base::guard::copy_opt(p.cast::<u8>(), ptr::from_mut(&mut h).cast::<u8>(), hsz as usize);
@@ -545,9 +491,9 @@ pub(crate) unsafe fn scube_fold_bytes_into(p: *const c_char, len: u32, dst: *mut
             || h.comp_len != h.raw_len
             || h.comp_len != len - hsz
         {
-            return None;
+            return Ok(None);
         }
-        let dr = &mut *dst;
+
         let wire_dim_bins = (h.flags & SIFT_SCUBE_DIM_BINS) != 0;
         let minmax = (h.flags & SIFT_SCUBE_MINMAX) != 0;
         if h.nleaf_aggs != dr.shape.nmeas
@@ -558,9 +504,9 @@ pub(crate) unsafe fn scube_fold_bytes_into(p: *const c_char, len: u32, dst: *mut
             || dr.shape.ndsets != 0
             || mm_any(dr.null_leaves)
         {
-            return None;
+            return Ok(None);
         }
-        let mut c = WireCurC::from_raw(p.add(hsz as usize), h.raw_len as usize);
+        let mut c = WireCursor::new(sift_pg_base::guard::opt_slice(p.add(hsz as usize).cast(), h.raw_len as usize));
         let has_time = c.get_u8() != 0;
         let (time_min, time_max) = fast_get_extrema(&mut c, true);
         let mut tmp_acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
@@ -592,15 +538,15 @@ pub(crate) unsafe fn scube_fold_bytes_into(p: *const c_char, len: u32, dst: *mut
             get_leaf_ext_counts(&mut c, &mut tmp_acc);
         }
         if c.bad {
-            return Some(false);
+            return Ok(Some(false));
         }
         if wire_dim_bins && !mm_any(tmp_acc.shape.bin_meas) {
-            return Some(false);
+            return Ok(Some(false));
         }
         if !mm_eq(tmp_acc.shape.float_meas, dr.shape.float_meas)
             || (wire_dim_bins && !mm_eq(tmp_acc.shape.bin_meas, dr.shape.bin_meas))
         {
-            return None;
+            return Ok(None);
         }
         let dst_rows = dr.row_count;
         for mi in 0..nmeas {
@@ -614,11 +560,11 @@ pub(crate) unsafe fn scube_fold_bytes_into(p: *const c_char, len: u32, dst: *mut
             if c.bad {
                 break;
             }
-            fold_dim_sparse(&mut c, dst, i, wire_dim_bins, ext_mode);
+            fold_dim_sparse(&mut c, dr, i, wire_dim_bins, ext_mode)?;
         }
-        if c.bad || c.p != c.end {
-            return Some(false);
+        if c.bad || !c.is_empty() {
+            return Ok(Some(false));
         }
-        Some(true)
+        Ok(Some(true))
     }
 }

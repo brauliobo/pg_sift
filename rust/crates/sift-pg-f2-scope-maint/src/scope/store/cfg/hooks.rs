@@ -1,88 +1,16 @@
-use crate::guard::{opt_slice, opt_slice_mut};
-use core::ffi::{CStr, c_char};
+use core::ffi::CStr;
 use sift_f2_scope_store::cfg_plan::{
     CfgColMeta, classify_ring_kind, is_measure_leaf, is_mem_leaf, is_member_ok, is_path_leaf, is_plain_leaf,
-    parse_measure_token, select_auto_cfg_cols, validate_measures_option,
+    validate_measures_option,
 };
 use sift_f2_scope_store::hooks_exec2::{
-    ScopeRefId, build_group_estart, cow_dir_any_moved, cow_dir_patch_headers, filter_live_replaced_rows,
-    merge_unique_i64, pair_pages_bsearch_span, scope_refs_cas_match, scope_refs_superseded_pairs,
-    select_delta_patch_rows,
+    ScopeRefId, build_group_estart, cow_dir_any_moved, pair_pages_bsearch_span, scope_refs_cas_match,
+    scope_refs_superseded_pairs,
 };
-pub(crate) unsafe fn sift_rs_f2b_build_group_estart(
-    counts: &[i64],
-    isnull: &[bool],
-    nrows: u32,
-    estart_out: *mut u32,
-) -> u32 {
-    unsafe {
-        let _nr = nrows as usize;
-        let (cs, nl) = (counts, isnull);
-        let est = build_group_estart(cs, nl);
-        let last = *est.last().unwrap_or(&0);
-        opt_slice_mut(estart_out, est.len()).copy_from_slice(&est);
-        last
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_select_delta_patch_rows(
-    patch_atts: &[i16],
-    patch_rows: &[u32],
-    npatches: u32,
-    nrows: u32,
-    is_table: bool,
-    att_first: &[i32],
-    ncols: u32,
-    has_px: bool,
-    want: &[bool],
-    patched_leaves: &mut [bool],
-    rows_out: *mut u16,
-    nrows_out: &mut u32,
-    bad_row_out: &mut u32,
-) -> bool {
-    unsafe {
-        let _np = npatches as usize;
-        let (atts, prows, af, w, pl) = (patch_atts, patch_rows, att_first, want, patched_leaves);
-        let pairs: Vec<(i16, u32)> = atts.iter().copied().zip(prows.iter().copied()).collect();
-        match select_delta_patch_rows(&pairs, nrows, is_table, af, ncols as usize, has_px, w, pl) {
-            Ok(rows) => {
-                if !rows.is_empty() {
-                    opt_slice_mut(rows_out, rows.len()).copy_from_slice(&rows);
-                }
-                *nrows_out = rows.len() as u32;
-                true
-            }
-            Err(bad) => {
-                *bad_row_out = bad;
-                false
-            }
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
-    g: u32,
-    rows: *const u16,
-    n: u32,
-    dead_sorted: &[u16],
-    inserted_ok: *const bool,
-    encoded_out: *mut u64,
-    live_out: *mut u16,
-) -> u32 {
-    unsafe {
-        let nu = n as usize;
-        let (rs, ds, ins) = (
-            opt_slice(rows, nu),
-            dead_sorted,
-            if inserted_ok.is_null() { None } else { Some(opt_slice(inserted_ok, nu)) },
-        );
-        let (enc, live) = filter_live_replaced_rows(g, rs, ds, ins);
-        if !enc.is_empty() {
-            opt_slice_mut(encoded_out, enc.len()).copy_from_slice(&enc);
-        }
-        if !live.is_empty() {
-            opt_slice_mut(live_out, live.len()).copy_from_slice(&live);
-        }
-        live.len() as u32
-    }
+pub(crate) fn group_starts(counts: &[i64], isnull: &[bool], dst: &mut [u32]) -> u32 {
+    let starts = build_group_estart(counts, isnull);
+    dst.copy_from_slice(&starts);
+    starts.last().copied().unwrap_or(0)
 }
 pub use sift_f2_scope_store::store_cfg_hooks_wire_types::{F2bCfgColMetaC, F2bScopeRefIdC};
 fn to_ref_ids(sl: &[F2bScopeRefIdC]) -> Vec<ScopeRefId> {
@@ -93,54 +21,17 @@ fn to_ref_ids(sl: &[F2bScopeRefIdC]) -> Vec<ScopeRefId> {
 pub(crate) fn sift_rs_f2b_scope_refs_cas_match(c: &[F2bScopeRefIdC], e: &[F2bScopeRefIdC]) -> bool {
     scope_refs_cas_match(&to_ref_ids(c), &to_ref_ids(e))
 }
-pub(crate) unsafe fn sift_rs_f2b_scope_refs_superseded(
-    o: &[F2bScopeRefIdC],
-    r: &[F2bScopeRefIdC],
-    held_flag: u8,
-    old_idx_out: *mut u32,
-    new_idx_out: *mut u32,
-) -> u32 {
-    unsafe {
-        let pairs = scope_refs_superseded_pairs(&to_ref_ids(o), &to_ref_ids(r), held_flag);
-        let oo = opt_slice_mut(old_idx_out, pairs.len());
-        let no = opt_slice_mut(new_idx_out, pairs.len());
-        for (k, &(oi, ni)) in pairs.iter().enumerate() {
-            oo[k] = oi as u32;
-            no[k] = ni as u32;
-        }
-        pairs.len() as u32
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_cow_dir_patch_headers(
-    span_gens: *const u64,
-    span_blks: *mut u32,
-    nspans: u32,
-    moved_gens: &[u64],
-    moved_blks: &[u32],
-) -> bool {
-    let (sg, sb, mg, mb) = unsafe {
-        (opt_slice(span_gens, nspans as usize), opt_slice_mut(span_blks, nspans as usize), moved_gens, moved_blks)
-    };
-    cow_dir_patch_headers(sg, sb, mg, mb)
+pub(crate) fn superseded_pairs(old: &[F2bScopeRefIdC], new: &[F2bScopeRefIdC], held: u8) -> Vec<(usize, usize)> {
+    scope_refs_superseded_pairs(&to_ref_ids(old), &to_ref_ids(new), held)
 }
 pub(crate) fn sift_rs_f2b_cow_dir_any_moved(span_gens: &[u64], moved_gens: &[u64]) -> bool {
     let (sg, mg) = (span_gens, moved_gens);
     cow_dir_any_moved(sg, mg)
 }
-pub(crate) unsafe fn sift_rs_f2b_merge_unique_i64(a: &[i64], b: &[i64], out: *mut i64) -> u32 {
-    unsafe {
-        let (sa, sb) = (a, b);
-        let merged = merge_unique_i64(sa, sb);
-        if !merged.is_empty() {
-            opt_slice_mut(out, merged.len()).copy_from_slice(&merged);
-        }
-        merged.len() as u32
-    }
-}
 pub(crate) fn sift_rs_f2b_pair_pages_bsearch(span_ids: &[i64], target: i64) -> u32 {
     pair_pages_bsearch_span(span_ids, target) as u32
 }
-fn to_cfg_meta(c: &F2bCfgColMetaC) -> CfgColMeta {
+pub(crate) fn to_cfg_meta(c: &F2bCfgColMetaC) -> CfgColMeta {
     CfgColMeta {
         parent: c.parent,
         flags: c.flags,
@@ -172,70 +63,7 @@ pub(crate) fn sift_rs_f2b_cfg_is_mem_leaf(c: &F2bCfgColMetaC) -> bool {
 pub(crate) fn sift_rs_f2b_cfg_is_member_ok(is_table: bool, c: &F2bCfgColMetaC) -> bool {
     is_member_ok(is_table, &to_cfg_meta(&*c))
 }
-pub(crate) unsafe fn sift_rs_f2b_cfg_parse_measure_token(
-    input: *const c_char,
-    name_start_out: &mut usize,
-    name_len_out: &mut usize,
-    next_off_out: &mut usize,
-    has_bins_out: &mut bool,
-    cut_out: *mut f64,
-) -> bool {
-    unsafe {
-        if input.is_null() {
-            return false;
-        }
-        let bytes = CStr::from_ptr(input).to_bytes();
-        let Some(tok) = parse_measure_token(bytes, 0) else {
-            return false;
-        };
-        *name_start_out = tok.name_start;
-        *name_len_out = tok.name_len;
-        *next_off_out = tok.next_pos;
-        *has_bins_out = tok.has_bins;
-        *cut_out = tok.cut[0];
-        *cut_out.add(1) = tok.cut[1];
-        true
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_cfg_validate_measures(val: *const c_char, max_meas: u32) -> bool {
-    let bytes = if val.is_null() { None } else { Some(unsafe { CStr::from_ptr(val) }.to_bytes()) };
+pub(crate) fn sift_rs_f2b_cfg_validate_measures(val: Option<&CStr>, max_meas: u32) -> bool {
+    let bytes = val.map(CStr::to_bytes);
     validate_measures_option(bytes, max_meas as usize)
-}
-pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
-    cols: &[F2bCfgColMetaC],
-    member_leaf: i32,
-    time_leaf: i32,
-    auto_dims: bool,
-    auto_meas: bool,
-    cur_nmeas: u32,
-    cur_ndims: u32,
-    meas_cap: u32,
-    dims_cap: u32,
-    meas_out: *mut i32,
-    nmeas_out: &mut u32,
-    dims_out: *mut i32,
-    ndims_out: &mut u32,
-) {
-    unsafe {
-        let metas: Vec<CfgColMeta> = cols.iter().map(to_cfg_meta).collect();
-        let sel = select_auto_cfg_cols(
-            &metas,
-            member_leaf,
-            time_leaf,
-            auto_dims,
-            auto_meas,
-            cur_nmeas as usize,
-            cur_ndims as usize,
-            meas_cap as usize,
-            dims_cap as usize,
-        );
-        if !sel.meas_leaves.is_empty() {
-            opt_slice_mut(meas_out, sel.meas_leaves.len()).copy_from_slice(&sel.meas_leaves);
-        }
-        *nmeas_out = sel.meas_leaves.len() as u32;
-        if !sel.bool_dim_leaves.is_empty() {
-            opt_slice_mut(dims_out, sel.bool_dim_leaves.len()).copy_from_slice(&sel.bool_dim_leaves);
-        }
-        *ndims_out = sel.bool_dim_leaves.len() as u32;
-    }
 }

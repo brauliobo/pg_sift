@@ -281,7 +281,7 @@ impl TreeBuild<'_> {
                     }
                     let added: Vec<_> = added.iter().map(open).collect::<Result<_, _>>()?;
                     let index = self.index.as_ptr();
-                    let patched = guard(|| sift_preagg_contrib_patch_parts(index, part, &left, &added))?;
+                    let patched = guard(|| sift_preagg_contrib_patch_parts(&*index, part, &left, &added))?;
                     let Some(patched) = patched else {
                         return Ok(None);
                     };
@@ -351,7 +351,7 @@ impl TreeBuild<'_> {
                 let is_image = bms_is_member(leaf, self.spec.image_leaves.cast());
                 let dict = dicts.add(leaf as usize);
                 if !sift_preagg_union_part_dicts(
-                    index,
+                    index.cast::<sift_abi::HostRel>().as_ref(),
                     leaf,
                     parts.as_ptr(),
                     n as c_int,
@@ -417,24 +417,24 @@ impl TreeBuild<'_> {
         // SAFETY: the payload was just written.
         let keys = unsafe {
             let part = open_payload(self.index, &record.part)?;
-            guard(|| key_bounds(self.index.as_ptr(), part))?
+            guard(|| key_bounds(&*self.index.as_ptr(), part))?
         };
         Ok(ContributionNode::new(record, covered, stream_caps, keys))
     }
 }
 
 /// Lowest and highest group keys of a part, or empty bounds if it has no groups.
-unsafe fn key_bounds(index: *mut HostRel, part: *const CSiftPart) -> (ContribKeyBound, ContribKeyBound) {
+unsafe fn key_bounds(index: &HostRel, part: *const CSiftPart) -> (ContribKeyBound, ContribKeyBound) {
     // SAFETY: the caller passes an open part, and the cells of a granule have their number.
     unsafe {
-        let Some(summary) = sift_preagg_part_open(index, part).as_ref() else {
+        let Some(summary) = sift_preagg_part_open(index.as_ptr(), part).as_ref() else {
             return Default::default();
         };
         if summary.hdr.ncubes < 1 || summary.hdr.ngranules < 1 {
             return Default::default();
         }
         let mut granule = CPreaggGran::default();
-        sift_preagg_gran_read(index, summary, 0, 0, &mut granule);
+        sift_preagg_gran_read(index.as_ptr(), summary, 0, 0, &mut granule);
         if granule.ncells == 0 {
             sift_pg_base::guard::free_opt(granule.cells);
             return Default::default();

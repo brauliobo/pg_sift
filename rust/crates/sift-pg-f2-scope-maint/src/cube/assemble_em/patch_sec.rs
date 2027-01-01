@@ -3,6 +3,7 @@ use crate::cube::abi::Record;
 use crate::cube::abi::Section;
 use crate::cube::native_v3::v3_route_hdr;
 use crate::cube::out::ScopeOut;
+use sift_pg_f2_storage::host::record_bytes;
 pub(super) unsafe fn read_sec_footer(
     sec: Section<'_>,
     rec_size: u32,
@@ -177,7 +178,7 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
     old: &SiftScopeMetaC,
     pat_sec: Section<'_>,
     snap: &SiftRefreshJobSnapC,
-    pc_pool: *mut SiftScopePoolC,
+    pc_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
         let oldr = old;
@@ -189,20 +190,21 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
         if old_nentries == 0 && pat_nentries == 0 {
             return Ok(Section::EMPTY);
         }
-        let append_or_borrow = |sec: Section<'_>, off: u64, len: u64| -> Result<(), sift_host::SiftError> {
-            if len == 0 { Ok(()) } else { pool_take(pc_pool, sec, off, len) }
-        };
-        append_or_borrow(oldr.part_cubes.get(), 0, old_blob_len)?;
-        let pc_delta = (&*pc_pool).len;
-        append_or_borrow(pat_sec, 0, pat_dir_off)?;
-        let dir_off = (&*pc_pool).len;
+        pool_take(pc_pool, oldr.part_cubes.get(), 0, old_blob_len)?;
+        let pc_delta = pc_pool.len;
+        pool_take(pc_pool, pat_sec, 0, pat_dir_off)?;
+        let dir_off = pc_pool.len;
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
         let (mut out_n, mut cur, mut pi) = (0u32, 0u32, 0u32);
-        let append_old_entries = |from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
+        let append_old_entries = |pool: &mut SiftScopePoolC,
+                                  from: u32,
+                                  count: u32,
+                                  out_n: &mut u32|
+         -> Result<(), sift_host::SiftError> {
             if count == 0 {
                 return Ok(());
             }
-            append_or_borrow(oldr.key_part_route.get(), old_dir_off + u64::from(from) * esz, u64::from(count) * esz)?;
+            pool_take(pool, oldr.key_part_route.get(), old_dir_off + u64::from(from) * esz, u64::from(count) * esz)?;
             *out_n += count;
             Ok(())
         };
@@ -214,7 +216,7 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                     sec_key_bound(oldr.key_part_route.get(), old_dir_off, cur, old_nentries, esz as u32, ord, false)?;
                 let hi =
                     sec_key_bound(oldr.key_part_route.get(), old_dir_off, lo, old_nentries, esz as u32, ord, true)?;
-                append_old_entries(cur, lo.saturating_sub(cur), &mut out_n)?;
+                append_old_entries(pc_pool, cur, lo.saturating_sub(cur), &mut out_n)?;
                 cur = hi;
             }
             for idx in pi..pat_nentries {
@@ -227,20 +229,16 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                     break;
                 }
                 pe.cube_off += pc_delta;
-                sift_rs_f2a_scpool_append(pc_pool, ptr::from_ref(&pe).cast(), esz)?;
+                pc_pool.append(record_bytes(core::slice::from_ref(&pe)))?;
                 out_n += 1;
                 pi = idx + 1;
             }
         }
-        append_old_entries(cur, old_nentries.saturating_sub(cur), &mut out_n)?;
+        append_old_entries(pc_pool, cur, old_nentries.saturating_sub(cur), &mut out_n)?;
         if out_n > 0 {
             let hdr = SiftScopePartContribHdrC { magic: SIFT_PART_CONTRIB_MAGIC, nentries: out_n, dir_off };
-            sift_rs_f2a_scpool_append(
-                pc_pool,
-                ptr::from_ref(&hdr).cast(),
-                size_of::<SiftScopePartContribHdrC>() as u64,
-            )?;
-            sift_rs_f2a_scpool_seal(pc_pool)?;
+            pc_pool.append(record_bytes(core::slice::from_ref(&hdr)))?;
+            pc_pool.seal()?;
             return Ok(sift_scpool_section(pc_pool));
         }
         Ok(Section::EMPTY)

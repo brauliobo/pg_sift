@@ -267,7 +267,7 @@ impl EntColumns<'_> {
 }
 
 /// Scans one time stride `[stride * 256, min(n, (stride + 1) * 256))` of a decoded
-/// granule, emitting visible `(time, gidx, row_ord)` entries (`ent_scan_stride` in `ent.c`).
+/// granule, emitting visible `(time, gidx, row_ord)` entries.
 pub fn scan_stride_entries<E>(
     gidx: u32,
     stride: u32,
@@ -286,7 +286,7 @@ pub fn scan_stride_entries<E>(
     Ok(out)
 }
 
-/// Scans an extra-ring column of a decoded granule in `[lo, hi]` (`ent_scan_ring` in `ent.c`).
+/// Scans an extra-ring column of a decoded granule in `[lo, hi]`.
 pub fn scan_ring_entries<E>(
     gidx: u32,
     impure: bool,
@@ -305,7 +305,7 @@ pub fn scan_ring_entries<E>(
 }
 
 /// Collects row indices matching `month` (or all non-excluded rows when
-/// `month == SIFT_SCOPE_NO_MONTH`) (`ent_granule_cube` in `ent.c`).
+/// `month == SIFT_SCOPE_NO_MONTH`).
 pub fn select_granule_cube_rows(
     n: usize,
     month: i32,
@@ -453,49 +453,23 @@ pub fn invert_nulls_to_excluded(enl: &[u8], out: &mut [u8]) {
     }
 }
 
-/// Adaptive 2-way intersection counting how many queried `keys` (sorted ascending)
-/// `member` owns in an in-memory CSR pair map (`ent_owns_count` in `ent.c`).
-/// Stops at 1 when `semi` is true.
-pub fn ent_owns_count_mem(
+/// Whether `member` owns one of `keys` (sorted ascending) in a pair map in memory.
+pub fn ent_owns_any_mem(
     member_ids: &[i64],
     offsets: &[u64],
     key_ordinals: &[u32],
     scope_keys: &[i64],
     member: i64,
     keys: &[i64],
-    semi: bool,
-) -> u32 {
-    if keys.is_empty() || member_ids.is_empty() {
-        return 0;
-    }
-    let Ok(mi) = member_ids.binary_search(&member) else {
-        return 0;
+) -> bool {
+    let Ok(at) = member_ids.binary_search(&member) else {
+        return false;
     };
-    let start = offsets[mi] as usize;
-    let end = offsets[mi + 1] as usize;
-    let owned = &key_ordinals[start..end];
-    let mut owners = 0u32;
+    let owned = &key_ordinals[offsets[at] as usize..offsets[at + 1] as usize];
     if owned.len() <= keys.len() {
-        for &ord in owned {
-            let k = scope_keys[ord as usize];
-            if keys.binary_search(&k).is_ok() {
-                owners += 1;
-                if semi {
-                    return 1;
-                }
-            }
-        }
+        owned.iter().any(|&ord| keys.binary_search(&scope_keys[ord as usize]).is_ok())
     } else {
-        for &k in keys {
-            if let Ok(kord) = scope_keys.binary_search(&k)
-                && owned.binary_search(&(kord as u32)).is_ok()
-            {
-                owners += 1;
-                if semi {
-                    return 1;
-                }
-            }
-        }
+        let owns = |key| scope_keys.binary_search(key).is_ok_and(|ord| owned.binary_search(&(ord as u32)).is_ok());
+        keys.iter().any(owns)
     }
-    owners
 }

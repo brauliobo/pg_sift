@@ -35,14 +35,11 @@ pub struct CScopeBuildStatsIn {
 }
 sift_pg_base::from_zeros!(CScopeBuildStatsIn);
 pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
-    mode: *const c_char,
+    mode: Option<&str>,
     built: bool,
     l: &CScopeBuildStatsIn,
-    d_full: &mut i32,
-    d_parts: &mut i32,
-    d_combined: &mut i32,
-) {
-    let mode_s = unsafe { opt_cstr(mode) }.unwrap_or("none");
+) -> (i32, i32, i32) {
+    let mode_s = mode.unwrap_or("none");
     let snap = BuildStatsSnapshot {
         granules: l.granules,
         skipped: l.skipped,
@@ -65,10 +62,7 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_note(
         internal_full_rebuilds: l.internal_full_rebuilds,
     };
     let ireason = unsafe { opt_cstr(l.internal_rebuild_reason) };
-    let (df, dp, dc) = TELEMETRY.with(|t| t.borrow_mut().note(mode_s, built, &snap, ireason));
-    *d_full = df;
-    *d_parts = dp;
-    *d_combined = dc;
+    TELEMETRY.with(|t| t.borrow_mut().note(mode_s, built, &snap, ireason))
 }
 pub extern "C" fn sift_f2_scope_note_validated() {
     TELEMETRY.with(|t| t.borrow_mut().validated_calls += 1);
@@ -76,12 +70,10 @@ pub extern "C" fn sift_f2_scope_note_validated() {
 pub extern "C" fn sift_f2_scope_note_qual() {
     TELEMETRY.with(|t| t.borrow_mut().qual_calls += 1);
 }
-pub unsafe fn sift_f2_scope_note_fallback_reason(reason: *const c_char) {
-    let r = unsafe { opt_cstr(reason) };
+pub fn sift_f2_scope_note_fallback_reason(r: Option<&str>) {
     TELEMETRY.with(|t| t.borrow_mut().note_fallback_reason(r));
 }
-pub unsafe fn sift_f2_scope_note_full_build(reason: *const c_char) {
-    let r = unsafe { opt_cstr(reason) };
+pub fn sift_f2_scope_note_full_build(r: Option<&str>) {
     TELEMETRY.with(|t| t.borrow_mut().note_full_build(r));
 }
 pub fn sift_f2_scope_note_decoded(part_id: u64, nrows: u64) {
@@ -130,64 +122,50 @@ pub(crate) fn sift_rs_f2b_telemetry_map_puts(reset: bool) -> i64 {
         v
     })
 }
-fn write_cstr_buf(s: &str, dst: *mut c_char, cap: usize) {
-    if !dst.is_null() && cap > 0 {
-        let bytes = s.as_bytes();
-        let n = bytes.len().min(cap - 1);
-        unsafe { sift_pg_base::guard::write_cstr(dst.cast::<u8>(), &bytes[..n]) };
+fn write_cstr_buf(s: &str, dst: &mut [u8]) {
+    if let Some((_, prefix)) = dst.split_last_mut() {
+        let n = s.len().min(prefix.len());
+        dst[..n].copy_from_slice(&s.as_bytes()[..n]);
+        dst[n] = 0;
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_telemetry_build_read(
+pub(crate) fn sift_rs_f2b_telemetry_build_read(
     reset: bool,
-    cur_base: *const i32,
-    out_i64: *mut i64,
-    base_out: *mut i32,
-    mode_buf: *mut c_char,
-    mode_cap: usize,
-) {
-    unsafe {
-        TELEMETRY.with(|t| {
-            let mut g = t.borrow_mut();
-            let b = g.build;
-            let vals: [i64; 18] = [
-                b.granules as i64,
-                b.skipped as i64,
-                b.pure as i64,
-                b.impure as i64,
-                b.cube_reads as i64,
-                b.tail_reads as i64,
-                b.route_granules as i64,
-                b.row_decodes as i64,
-                b.l1_flushes as i64,
-                b.evictions as i64,
-                b.l2_spills as i64,
-                b.l2_spill_bytes as i64,
-                b.peak_live as i64,
-                g.overlay_skipped,
-                g.validated_calls,
-                b.runs as i64,
-                g.qual_calls,
-                g.physical_granule_visits,
-            ];
-            let base_vals = [g.base.full, g.base.parts, g.base.dirty, g.base.combined];
-            sift_pg_base::guard::write_slice(out_i64, vals.as_ref());
-            sift_pg_base::guard::write_slice(base_out, base_vals.as_ref());
-            write_cstr_buf(&g.last_mode, mode_buf, mode_cap);
-            if reset {
-                let cb = sift_pg_base::guard::opt_slice(cur_base, 4);
-                g.reset_build(RefreshesBase { full: cb[0], parts: cb[1], dirty: cb[2], combined: cb[3] });
-            }
-        });
-    }
+    cb: [i32; 4],
+    mode_buf: &mut [u8],
+) -> ([i64; 18], [i32; 4]) {
+    TELEMETRY.with(|t| {
+        let mut g = t.borrow_mut();
+        let b = g.build;
+        let vals: [i64; 18] = [
+            b.granules as i64,
+            b.skipped as i64,
+            b.pure as i64,
+            b.impure as i64,
+            b.cube_reads as i64,
+            b.tail_reads as i64,
+            b.route_granules as i64,
+            b.row_decodes as i64,
+            b.l1_flushes as i64,
+            b.evictions as i64,
+            b.l2_spills as i64,
+            b.l2_spill_bytes as i64,
+            b.peak_live as i64,
+            g.overlay_skipped,
+            g.validated_calls,
+            b.runs as i64,
+            g.qual_calls,
+            g.physical_granule_visits,
+        ];
+        let base_vals = [g.base.full, g.base.parts, g.base.dirty, g.base.combined];
+        write_cstr_buf(&g.last_mode, mode_buf);
+        if reset {
+            g.reset_build(RefreshesBase { full: cb[0], parts: cb[1], dirty: cb[2], combined: cb[3] });
+        }
+        (vals, base_vals)
+    })
 }
-pub(crate) unsafe fn sift_rs_f2b_telemetry_refresh_read(
-    reset: bool,
-    out_i64: *mut i64,
-    reason_buf: *mut c_char,
-    reason_cap: usize,
-    json_buf: *mut c_char,
-    json_cap: usize,
-) {
+pub(crate) fn sift_rs_f2b_telemetry_refresh_read(reset: bool, reason_buf: &mut [u8], json_buf: &mut [u8]) -> [i64; 12] {
     TELEMETRY.with(|t| {
         let mut g = t.borrow_mut();
         let r = &g.refresh;
@@ -206,11 +184,11 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_refresh_read(
             r.em_repair_rows,
         ];
         let json = g.format_decoded_by_partition();
-        unsafe { sift_pg_base::guard::write_slice(out_i64, vals.as_ref()) };
-        write_cstr_buf(&g.refresh.rebuild_reason, reason_buf, reason_cap);
-        write_cstr_buf(&json, json_buf, json_cap);
+        write_cstr_buf(&g.refresh.rebuild_reason, reason_buf);
+        write_cstr_buf(&json, json_buf);
         if reset {
             g.reset_refresh();
         }
-    });
+        vals
+    })
 }

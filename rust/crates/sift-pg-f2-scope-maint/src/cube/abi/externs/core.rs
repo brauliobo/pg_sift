@@ -211,13 +211,13 @@ pub unsafe fn sift_f2a_scope_index_check(i: u32, n: u32) -> Result<(), sift_host
 sift_pg_base::pg_plain_fns! {}
 #[inline]
 pub unsafe fn sift_f2a_allocset_create(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     name: *const c_char,
     out: &mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::compact::runner::adopt_api::sift_mem_allocset_create(parent, name)
+            sift_pg_f2_storage::storage::compact::runner::adopt_api::sift_mem_allocset_create(parent.as_ptr(), name)
         })?;
         Ok(())
     }
@@ -241,157 +241,6 @@ pub fn sift_f2a_derived_classify_leaf(l1_ok: bool, has_delta: bool, has_dv: bool
         delta_bounded: false,
     };
     crate::f2::preagg::common::sift_derived_classify_leaf(&inp)
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_added_cube(
-    e: *const sift_abi::HostScopeEntity,
-    key: i64,
-    span: SiftScopeSpanC,
-    out: *mut SiftScopeCubeAccC,
-    has_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *has_out = false;
-        let ent = e.cast::<SiftScopeEntityC>();
-        if !ent.is_null()
-            && let Some(f) = (&*ent).added_cube
-        {
-            *has_out = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, key, span, out))?;
-        }
-        Ok(())
-    }
-}
-#[inline]
-pub(super) unsafe fn ent_call_opt_u32<F: Copy>(
-    e: *const sift_abi::HostScopeEntity,
-    get: impl FnOnce(&SiftScopeEntityC) -> Option<F>,
-    call: impl FnOnce(F, *mut u8) -> u32,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    *out = 0;
-    let ent = e.cast::<SiftScopeEntityC>();
-    if !ent.is_null()
-        && let Some(f) = get(unsafe { &*ent })
-    {
-        let arg = unsafe { (&*ent).arg };
-        *out = unsafe { sift_pg_base::pg::pg_try_call(|| call(f, arg)) }?;
-    }
-    Ok(())
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_dead_count(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    nrows: *mut u32,
-    dead_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { ent_call_opt_u32(e, |ent| ent.dead_count, |f, a| f(a, gidx, nrows), dead_out) }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_granule_rows(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    rows: *mut SiftScopeRowsFullC,
-    dead_out: *mut *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ent = &*e.cast::<SiftScopeEntityC>();
-
-        sift_pg_base::pg::pg_try_call(|| {
-            if let Some(f) = ent.granule_rows {
-                f(ent.arg, gidx, rows, dead_out);
-            }
-        })
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_member_cubes(
-    e: *const sift_abi::HostScopeEntity,
-    members: *const i64,
-    nmembers: u32,
-    span: SiftScopeSpanC,
-    out: *mut SiftScopeCubeAccC,
-    has: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let ent = unsafe { &*e.cast::<SiftScopeEntityC>() };
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            if let Some(f) = ent.members_cubes {
-                f(ent.arg, members, nmembers, span, out, has);
-            } else {
-                if let Some(f) = ent.member_cube {
-                    let has_s = sift_pg_base::guard::opt_slice_mut(has, nmembers as usize);
-                    let members_s = sift_pg_base::guard::opt_slice(members, nmembers as usize);
-                    for i in 0..nmembers as usize {
-                        has_s[i] = f(ent.arg, members_s[i], span, out.add(i));
-                    }
-                }
-            }
-        })
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_old_owns(
-    e: *const sift_abi::HostScopeEntity,
-    member: i64,
-    key: i64,
-    answered: &mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    let mut owns_result = false;
-    *answered = false;
-    let ent = e.cast::<SiftScopeEntityC>();
-    if !ent.is_null()
-        && let Some(f) = unsafe { (&*ent).old_owns }
-    {
-        let mut owns = false;
-        let ans = unsafe { sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, member, key, &raw mut owns)) }?;
-        *answered = ans;
-        owns_result = owns;
-    }
-    Ok(owns_result)
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_owns(
-    e: *const sift_abi::HostScopeEntity,
-    member: i64,
-    key: i64,
-    owns_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ent = &*e.cast::<SiftScopeEntityC>();
-        *owns_out =
-            sift_pg_base::pg::pg_try_call(|| if let Some(f) = ent.owns { f(ent.arg, member, key) } else { false })?;
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_part_dirty(
-    e: *const sift_abi::HostScopeEntity,
-    part_gen: u64,
-    dirty_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *dirty_out = false;
-        let ent = e.cast::<SiftScopeEntityC>();
-        if !ent.is_null()
-            && let Some(f) = (&*ent).part_dirty
-        {
-            *dirty_out = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, part_gen))?;
-        }
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_strides(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    st_out: *mut *const SiftTimeStrideC,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *st_out = ptr::null();
-        ent_call_opt_u32(e, |ent| ent.strides, |f, a| f(a, gidx, st_out), n_out)
-    }
 }
 #[inline]
 pub unsafe fn sift_f2a_mcxt_delete(cx: *mut HostMemCtx) {

@@ -26,7 +26,7 @@ pub(crate) use crate::scope::store::cow::rt::{
     sift_f2b_hook_cow_same_payload,
 };
 use crate::scope::store::cow::rt::{sift_f2b_hook_cow_open_raw, sift_f2b_phase_visit_cow_span_index};
-pub(crate) use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_cow_ptr;
+
 use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
 #[inline]
 pub(crate) unsafe fn cow_spans<'a>(dir: *const CScopeCowDir) -> &'a [CScopeCowSpan] {
@@ -103,8 +103,8 @@ struct CowOpenRaw {
     raw_ptr: *mut u8,
 }
 unsafe fn cow_open_raw(
-    rel: *mut HostRel,
-    root: *const sift_pg_col::host::types::CSiftPart,
+    rel: Option<&HostRel>,
+    root: &sift_pg_col::host::types::CSiftPart,
     data_sec: *const u8,
 ) -> Result<CowOpenRaw, SiftError> {
     let (g, blk, dlen, slen, p) = {
@@ -114,12 +114,14 @@ unsafe fn cow_open_raw(
     }?;
     Ok(CowOpenRaw { root_gen: g, root_blk: blk, data_len: dlen, sec_len: slen, raw_ptr: p })
 }
-fn cow_corrupt(rel: *mut HostRel, root_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
-    unsafe { sift_f2b_hook_cow_seg_corrupt(rel, root_gen, msg.as_ptr()) }
+fn cow_corrupt(rel: Option<&HostRel>, root_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
+    unsafe {
+        sift_f2b_hook_cow_seg_corrupt(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), root_gen, msg.as_ptr())
+    }
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_open(
-    rel: *mut HostRel,
-    root: *const sift_pg_col::host::types::CSiftPart,
+    rel: Option<&HostRel>,
+    root: &sift_pg_col::host::types::CSiftPart,
     data_sec: *const u8,
     dir_out: &mut *const CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
@@ -235,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
     nspans_p: &mut u32,
     cap_p: &mut u32,
     borrowed_total: &mut u64,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

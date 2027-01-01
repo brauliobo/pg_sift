@@ -50,16 +50,19 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         let h = fz.h;
         let fs = h.add(1).cast::<CFuseScope>().add(s_idx as usize);
         let plcx = crate::scope::store::pg::pg_cur_mcxt();
-        let (scx, prev) = crate::scope::store::pg::pg_mcxt_enter(plcx, c"sift scope fused par check".as_ptr())?;
+        let (scx, prev) = crate::scope::store::pg::pg_mcxt_enter(
+            sift_pg_base::pg::context(plcx),
+            c"sift scope fused par check".as_ptr(),
+        )?;
         let res: Result<(), sift_host::SiftError> = (|| {
             let mut cfg = CScopeCfgFull::default();
             let mut pm = SiftScopePairMapC::default();
             crate::scope::store::pg::bridge::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm)?;
             crate::scope::store::pg::pg_try_copy(|| {
                 crate::scope::store::build_fused_rt::sift_f2s_fuse_cfg(
-                    fz.index,
-                    store.cast(),
-                    fs,
+                    sift_pg_base::pg::held(fz.index),
+                    &*store.cast(),
+                    &*fs,
                     &(*fs).maps,
                     &mut cfg,
                 );
@@ -75,11 +78,11 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             }
             let mut p_ptr = ptr::null_mut();
             crate::scope::store::pg::bridge::sift_pg_scan_parts_new(
-                fz.index,
+                sift_pg_base::pg::held(fz.index),
                 store,
-                fz.heap,
+                sift_pg_base::pg::held(fz.heap),
                 (&raw const cfg).cast(),
-                fz.snap,
+                sift_pg_base::pg::held(fz.snap),
                 (&raw mut pm).cast(),
                 nest,
                 &mut p_ptr,
@@ -103,16 +106,14 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                     if ng == 0 {
                         continue;
                     }
-                    let mut sl = ptr::null_mut();
-                    crate::scope::store::pg::bridge::sift_pg_scan_parts_add(&*p_ptr, ds.add(k), rid, bs, ng, &mut sl)?;
-                    (*(sl.cast::<CScopeSlot>())).part = pt;
+                    (*p_ptr).add_slot(CScopeSlot::new(&*ds.add(k), rid, bs, ng, 0))?.part.set(pt);
                     bs += ng;
                 }
             }
             crate::scope::store::pg::pg_try_copy(|| {
                 *held_out = crate::scope::store::build_fused_rt::sift_f2s_fuse_holds(
-                    fz_raw,
-                    store.cast(),
+                    &mut *fz_raw,
+                    &mut *store.cast(),
                     s_idx,
                     p_ptr,
                     &mut pm,
@@ -123,7 +124,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 let p = &*p_ptr;
                 if p.n.get() > 0 {
                     let n = p.n.get() as usize;
-                    let slots = sift_pg_base::guard::opt_slice(p.s, n);
+                    let slots = p.base_slots();
                     let mut entries: Vec<crate::f2::cube::abi::SiftScopePartMapEntryC> = Vec::with_capacity(n);
                     let mut pids: Vec<u64> = Vec::with_capacity(n);
                     for sl in slots {
@@ -134,8 +135,11 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                         });
                         pids.push(sl.part_id);
                     }
-                    let use_pids =
-                        crate::scope::store::rt::parts_allow_part_align(entries.as_ptr(), pids.as_ptr(), n as u32);
+                    let use_pids = crate::scope::store::rt::parts_allow_part_align(
+                        &entries[..(n as u32) as usize],
+                        &pids[..(n as u32) as usize],
+                        n as u32,
+                    );
                     (*fs).spec.multi_part_ids = use_pids && crate::f2::cube::abi::part_ids_has_multi(&pids);
                     if (*pl_io).is_null() {
                         let _pl_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plcx);
@@ -162,8 +166,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     }
 }
 pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
-    old: *const SiftScopeMetaC,
-    live: *const SiftScopePairMapC,
+    old: &SiftScopeMetaC,
+    live: &SiftScopePairMapC,
     resumed: bool,
     start_member: i64,
     on_change: &mut dyn FnMut(i64) -> Result<(), sift_host::SiftError>,
@@ -171,57 +175,31 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
     np_out: &mut u64,
     has_iter_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *has_iter_out = false;
-        let mut oi: *mut c_void = ptr::null_mut();
-        crate::scope::store::pg::pg_try_copy(|| {
-            let m = &*old;
-            oi = if resumed {
-                crate::f2::cube::api::sift_pck2_iter_open_from(m.pair_ckpt_v2.get(), start_member).cast()
-            } else {
-                crate::f2::cube::api_build::sift_scope_member_iter_open(m).cast()
-            };
-        })?;
-        let nkeys = (*(old)).hdr.nkeys;
-        if oi.is_null() && nkeys != 0 {
-            return Ok(());
-        }
-        let mut ni: *mut c_void = ptr::null_mut();
-        let res = crate::scope::store::pg::pg_try_copy(|| {
-            ni = if resumed {
-                crate::f2::cube::api_io::sift_spm_iter_open_from(live, start_member).cast()
-            } else {
-                crate::f2::cube::api_io::sift_spm_iter_open(live).cast()
-            };
-        })
-        .and_then(|()| {
-            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pair_iter_diff(
-                oi.cast(),
-                ni.cast(),
-                on_change,
-                op_out,
-                np_out,
-            )
-        });
-        for it in [oi, ni] {
-            if !it.is_null() {
-                let _ = sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_pair_iter_close(it.cast(), err));
-            }
-        }
-        res?;
-        *has_iter_out = true;
-        Ok(())
+    *has_iter_out = false;
+    let mut oi = if resumed {
+        crate::f2::cube::pair_ckpt::pck2_iter_open(old.pair_ckpt_v2.get(), Some(start_member))?
+    } else {
+        crate::f2::cube::pair_ckpt::view::scope_member_iter_open(old)?
+    };
+    if oi.is_none() && old.hdr.nkeys != 0 {
+        return Ok(());
     }
+    let mut ni = unsafe { crate::f2::cube::pair_ckpt::spm_iter_open(live, resumed.then_some(start_member))? };
+    let (op, np) = crate::f2::cube::pair_ckpt::view::pair_iter_diff(oi.as_mut(), Some(&mut ni), on_change)?;
+    *op_out = op;
+    *np_out = np;
+    *has_iter_out = true;
+    Ok(())
 }
 pub(crate) unsafe fn sift_pg_fileset_init_files(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
     fs: *mut sift_abi::PgSharedFileSet,
     mem_out: *mut i32,
     keys_out: *mut i32,
     ords_out: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::access::sift_f2s_pg_file_set_init(fs, cx, 1, err)
+        crate::scope::store::pg::access::sift_f2s_pg_file_set_init(fs, cx.as_ptr(), 1, err)
     })?;
     let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
     let outs = [mem_out, keys_out, ords_out];

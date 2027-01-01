@@ -25,7 +25,7 @@ pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
     if row_count >= 4096 { SIFT_EXT_TOP2_MIN_ROWS } else { 0 }
 }
 unsafe fn dir_grow_huge<T>(
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     p: *mut T,
     cap: &mut u32,
     init_cap: u32,
@@ -35,7 +35,7 @@ unsafe fn dir_grow_huge<T>(
     let mut out: *mut u8 = ptr::null_mut();
     crate::call_host_ptr(|err| unsafe {
         out = if p.is_null() {
-            sift_host_alloc_huge(mcxt, bytes, 8, false, err)
+            sift_host_alloc_huge(mcxt.as_ptr(), bytes, 8, false, err)
         } else {
             sift_host_realloc_huge(p.cast(), bytes, err)
         };
@@ -47,7 +47,7 @@ unsafe fn dir_grow_huge<T>(
 unsafe fn stream_cube(
     out: &mut dyn ScopeOut,
     cube: &SiftScopeCubeAccC,
-    opt: *mut SiftOptWritersC,
+    opt: Option<&mut SiftOptWritersC>,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let mut cb = Vec::new();
@@ -61,16 +61,15 @@ unsafe fn copy_or_rebind_cube(
     sec: Section<'_>,
     off: u64,
     len: u32,
-    opt: *mut SiftOptWritersC,
+    opt: Option<&mut SiftOptWritersC>,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if len == 0 {
             return Ok(0);
         }
-        let can_stream = if opt.is_null() {
-            (*m).dset_streams.is_empty() && (*m).lazy_groups.is_empty()
-        } else {
-            (&*opt).base_src == m
+        let can_stream = match &opt {
+            None => m.dset_streams.is_empty() && m.lazy_groups.is_empty(),
+            Some(w) => w.base_src == m,
         };
         if can_stream {
             sift_f2a_scope_stream_range(out, sec, off, u64::from(len))?;
@@ -138,7 +137,7 @@ unsafe fn copy_dayblock_run(
     entries: *mut *mut SiftScopeDayBlockEntryC,
     ne: *mut u32,
     cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
+    dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let e_sz = size_of::<SiftScopeDayBlockEntryC>() as u64;
@@ -166,8 +165,8 @@ unsafe fn copy_year_from_meta(
     cells: *mut *mut SiftScopeYearCellC,
     nc: *mut u32,
     cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
-    opt: *mut SiftOptWritersC,
+    dir_mcxt: &HostMemCtx,
+    mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (l2_year, _, _) = (m.l2_year.get(), m.dayblocks.get(), m.excl.get());
@@ -187,7 +186,7 @@ unsafe fn copy_year_from_meta(
                 break;
             }
             let at = out.len() - base;
-            let clen = copy_or_rebind_cube(out, m, l2_year, cell.cube_off, cell.cube_len, opt)?;
+            let clen = copy_or_rebind_cube(out, m, l2_year, cell.cube_off, cell.cube_len, opt.as_deref_mut())?;
             let yc = SiftScopeYearCellC { key_ord: new_ord, year: cell.year, cube_off: at, cube_len: clen, pad: 0 };
             excl::dir_push(dir_mcxt, cells, nc, cap, 64, yc)?;
         }
@@ -202,8 +201,8 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
     cells: *mut *mut SiftScopeYearCellC,
     nc: *mut u32,
     cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
-    opt: *mut SiftOptWritersC,
+    dir_mcxt: &HostMemCtx,
+    opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rr = &*r;
@@ -267,7 +266,17 @@ pub(crate) unsafe fn sift_rs_f2a_emit_years(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         emit_dir_section::<SiftScopeYearCellC>(out, nrecs, |out, i, base, dir, n, cap, mcxt| {
-            sift_rs_f2a_emit_years_key(i, recs.add(i as usize), out, base, dir, n, cap, mcxt, ptr::null_mut())
+            sift_rs_f2a_emit_years_key(
+                i,
+                recs.add(i as usize),
+                out,
+                base,
+                dir,
+                n,
+                cap,
+                sift_pg_base::pg::context(mcxt),
+                None,
+            )
         })
     }
 }

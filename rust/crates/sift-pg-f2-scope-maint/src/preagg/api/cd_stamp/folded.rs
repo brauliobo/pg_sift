@@ -170,7 +170,7 @@ struct UnknownColumns;
 /// # Safety
 /// The index is open.
 pub(crate) unsafe fn deletes_aligned(
-    index: *mut HostRel,
+    index: &HostRel,
     ledger: &SiftDerivedLedger,
     source: &CSiftCompactLineageSrc,
 ) -> Result<bool, SiftError> {
@@ -205,7 +205,7 @@ pub(crate) unsafe fn deletes_aligned(
 
 /// How many rows some granules of a stored part left out, unless its deletes cannot be compared with those of `source`.
 unsafe fn slice_dead_rows(
-    index: *mut HostRel,
+    index: &HostRel,
     record: &SiftDerivedRecord,
     source: &CSiftCompactLineageSrc,
     slots: Range<u32>,
@@ -213,9 +213,9 @@ unsafe fn slice_dead_rows(
     let (tag, mut len) = (SiftSectionTag::SecDelvec as u16, 0);
     // SAFETY: the caller has the index open.
     let (listed, list) = guard(|| unsafe {
-        let part = sift_part_open_desc(index, &record.part, SIFT_DERIVED_PART_ID);
+        let part = sift_part_open_desc(index.as_ptr(), &record.part, SIFT_DERIVED_PART_ID);
         let listed = !sift_part_section(part, tag).is_null();
-        (listed, if listed { sift_part_read_section(index, part, tag, &mut len) } else { ptr::null_mut() })
+        (listed, if listed { sift_part_read_section(index.as_ptr(), part, tag, &mut len) } else { ptr::null_mut() })
     })?;
     if !listed {
         return Ok(Some(0));

@@ -1,5 +1,6 @@
 use crate::cube::abi::Section;
 use crate::cube::object::part_at;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DUAL_EXCL,
     SIFT_SMETA_L1_MEAS_ONLY, SiftCubeKeyPlanC, SiftKeyExclC, SiftPartContribWriterC, SiftScopeCubeAccC,
@@ -8,10 +9,9 @@ use crate::f2::cube::abi::{
     SiftScopeSectionC, SiftScopeShapeC, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
     sift_f2a_merge_job_pcontrib_info, sift_f2a_pcw_pools_abort, sift_f2a_pcw_pools_close, sift_f2a_pcw_pools_create,
     sift_f2a_pcw_pools_fields, sift_f2a_phase_visit_pcontrib, sift_f2a_refresh_job_dirty_parts_info,
-    sift_f2a_sbld_ensure_excl, sift_f2a_sbld_pcontrib_info, sift_f2a_sbld_pcontrib_set_ready, sift_f2a_scpool_append,
-    sift_f2a_scpool_append_section, sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_len,
-    sift_f2a_scpool_seal, sift_f2a_scpool_section, sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_put,
-    sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
+    sift_f2a_sbld_ensure_excl, sift_f2a_sbld_pcontrib_set_ready, sift_f2a_scpool_append_section,
+    sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_section, sift_f2a_scsort_close,
+    sift_f2a_scsort_finish, sift_f2a_scsort_put, sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
@@ -35,6 +35,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::pcontrib_order::{PcontribOrderState, PcontribPushAction};
+use sift_pg_f2_storage::host::record_bytes;
 pub(crate) mod flush;
 pub(crate) mod fold;
 pub(crate) use flush::{
@@ -219,7 +220,7 @@ pub unsafe extern "C" fn sift_f2a_pcontrib_entry_cmp(a: *const c_void, b: *const
 }
 pub unsafe fn sift_rs_f2a_pcw_init_budget(
     w: *mut SiftPartContribWriterC,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     pool_inline: u64,
     mut budget: *mut SiftScopePoolBudgetC,
 ) -> Result<(), sift_host::SiftError> {
@@ -229,7 +230,7 @@ pub unsafe fn sift_rs_f2a_pcw_init_budget(
             *w = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *w
         };
-        wr.cx = cx;
+        wr.cx = cx.as_ptr();
         wr.pool_inline = pool_inline;
         if budget.is_null() {
             wr.local_budget =
@@ -307,15 +308,16 @@ unsafe fn pcw_push_entry(
         match ost.observe_push(prev, key_ord, part_id) {
             PcontribPushAction::AppendOrdered => {
                 if !ost.dir_inited() {
-                    sift_f2a_scpool_init(dir_pool, wr.own_cx, wr.pool_inline)?;
+                    sift_f2a_scpool_init(dir_pool, sift_pg_base::pg::context(wr.own_cx), wr.pool_inline)?;
                     sift_f2a_scpool_attach_budget(dir_pool.cast(), sort_budget);
                     ost.set_dir_inited(true);
                 }
-                sift_f2a_scpool_append(dir_pool.cast(), ptr::from_ref(&e).cast(), esz)?;
+                (*dir_pool.cast::<crate::cube::abi::SiftScopePoolC>())
+                    .append(record_bytes(core::slice::from_ref(&e)))?;
             }
             PcontribPushAction::SpillToSort => {
                 if ost.dir_inited() {
-                    sift_f2a_scpool_seal(dir_pool.cast())?;
+                    (*dir_pool.cast::<crate::cube::abi::SiftScopePoolC>()).seal()?;
                     let dir_sec = sift_f2a_scpool_section(dir_pool.cast());
                     for i in 0..wr.nentries {
                         let old_e: SiftScopePartContribEntryC = dir_sec.read(u64::from(i) * esz)?;
@@ -342,7 +344,7 @@ unsafe fn append_contribution(
     key_ord: u32,
     part_id: u64,
     len: u32,
-    append: impl FnOnce(*mut crate::cube::abi::SiftScopePoolC, u64) -> Result<(), sift_host::SiftError>,
+    append: impl FnOnce(&mut dyn ScopeOut, u64) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     if len == 0 || part_id == 0 {
         return Ok(());
@@ -350,8 +352,8 @@ unsafe fn append_contribution(
     unsafe {
         let wr = &mut *w;
         let (raw, _, _, _) = flush::pcw_pools_fields(wr.p);
-        let pool = raw.cast();
-        let off = sift_f2a_scpool_len(pool);
+        let pool = &mut *raw.cast::<crate::cube::abi::SiftScopePoolC>();
+        let off = pool.len;
         append(pool, u64::from(len))?;
         pcw_push_entry(wr, key_ord, part_id, off, len)
     }
@@ -364,7 +366,9 @@ pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        append_contribution(w, key_ord, part_id, len, |pool, len| sift_f2a_scpool_append(pool, bytes.cast(), len))
+        append_contribution(w, key_ord, part_id, len, |pool, len| {
+            pool.append(sift_pg_base::guard::opt_slice(bytes.cast(), len as usize))
+        })
     }
 }
 pub unsafe fn sift_rs_f2a_pcw_copy_section(

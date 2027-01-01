@@ -175,7 +175,7 @@ impl<'a> MergeInputs<'a> {
     pub unsafe fn keep_dicts(&mut self) -> Result<bool, SiftError> {
         for leaf in self.leaves() {
             // SAFETY: the caller upholds the same contract.
-            let dict = unsafe { part_dictionary(self.index.as_ptr(), self.parts[0], leaf) }?;
+            let dict = unsafe { part_dictionary(sift_pg_base::pg::held(self.index.as_ptr()), self.parts[0], leaf) }?;
             if dict.is_null() && !self.is_image(leaf) {
                 return Ok(false);
             }
@@ -192,7 +192,17 @@ impl<'a> MergeInputs<'a> {
             let (index, parts, image) = (self.index.as_ptr(), self.parts.as_ptr(), self.is_image(leaf));
             let (dict, maps) = (&mut self.dicts[leaf as usize], codes.as_mut_ptr());
             // SAFETY: the caller upholds the same contract, and there is a map for each part.
-            if !unsafe { sift_preagg_union_part_dicts(index, leaf, parts, nparts as c_int, image, dict, maps) } {
+            if !unsafe {
+                sift_preagg_union_part_dicts(
+                    index.cast::<sift_abi::HostRel>().as_ref(),
+                    leaf,
+                    parts,
+                    nparts as c_int,
+                    image,
+                    dict,
+                    maps,
+                )
+            } {
                 return Ok(false);
             }
             if !self.dicts[leaf as usize].is_null() {
@@ -290,7 +300,7 @@ impl<'a> MergeInputs<'a> {
                     *map = moved.as_ptr();
                     continue;
                 }
-                let Some(own) = part_dictionary(index, part, leaf)?.as_ref() else {
+                let Some(own) = part_dictionary(&*index, part, leaf)?.as_ref() else {
                     return Ok(false);
                 };
                 let Some(codes) = compose_dict_remap(opt_slice(*map, own.n as usize), moved) else {
@@ -325,7 +335,13 @@ impl<'a> MergeInputs<'a> {
         let summaries = self.cx.alloc_zeroed_slice::<*const CPreaggPart>(self.parts.len())?;
         for (at, (summary, &part)) in summaries.iter_mut().zip(self.parts).enumerate() {
             // SAFETY: the caller upholds the same contract.
-            *summary = unsafe { sift_preagg_part_open_section(self.index.as_ptr(), part, tag_of(at) as u16) };
+            *summary = unsafe {
+                sift_preagg_part_open_section(
+                    self.index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    part,
+                    tag_of(at) as u16,
+                )
+            };
         }
         Ok(summaries)
     }

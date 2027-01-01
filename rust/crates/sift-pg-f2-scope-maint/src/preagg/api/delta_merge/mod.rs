@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             let gran_ref = &mut *gran;
             let elem_offsets =
                 (!offsets.is_null() && offsets_len > 0).then(|| opt_slice(offsets, offsets_len as usize));
-            ok = crate::pg_result_val(gran_ref.rel, || {
+            ok = crate::pg_result_val(gran_ref.rel.cast::<sift_abi::HostRel>().as_ref(), || {
                 subtract_cells(
                     cdr,
                     opt_slice_mut(work, ncells as usize * cdr.cell_size()),
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         if ncells > 0 {
             sift_pg_base::guard::copy_opt(gran.cells.cast::<u8>(), work, (u64::from(ncells) * size) as usize);
         }
-        let ok = crate::pg_result_val(ptr::null_mut(), || {
+        let ok = crate::pg_result_val(None, || {
             let cells = opt_slice_mut(work, ncells as usize * cdr.cell_size());
             let (values, isnull) = (opt_slice(values, usize::from(nrows)), opt_slice(isnull, usize::from(nrows)));
             repatch_cells(cdr, cells, &rv, m.max(0) as usize, values, isnull)
@@ -440,7 +440,11 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section<'a>(
                         return None;
                     }
                     if ck.dim_kind[d] == SIFT_PDIM_DICT32 {
-                        let pd = load_part_dict(index, target_part, c_int::from(ck.dim_leaf[d]));
+                        let pd = load_part_dict(
+                            index.cast::<sift_abi::HostRel>().as_ref(),
+                            target_part,
+                            c_int::from(ck.dim_leaf[d]),
+                        );
                         dicts[d] = pd;
                         if pd.is_null() {
                             return None;
@@ -481,7 +485,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section<'a>(
                 for gr in dp.granules.iter() {
                     let _gran_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.cast());
                     let ok = super::exec_read::gran_open_and_subtract_exec(
-                        base_rel,
+                        &*base_rel,
                         bpart.cast(),
                         bdir.add(gr.granule as usize),
                         gr.granule,

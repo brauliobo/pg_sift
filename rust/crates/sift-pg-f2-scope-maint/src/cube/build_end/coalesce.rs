@@ -265,7 +265,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         let (mut have_coal, ordered) = (false, v.end_ordered);
         sift_scsort_init(
             ordered,
-            cur_cx,
+            sift_pg_base::pg::context(cur_cx),
             *v.pool_budget_ptr,
             size_of::<CoalescedRec>() as u32,
             sift_f2a_bld_coalesced_cmp_cb(),
@@ -338,7 +338,13 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 .and_then(|(blk, next_j)| {
                     j = next_j;
                     if !have_coal {
-                        sift_rs_f2a_scpool_init_blk(&raw mut coal_pool, cur_cx, coal_limit, SIFT_SCOPE_SPILL_BLK, 1)?;
+                        sift_rs_f2a_scpool_init_blk(
+                            &raw mut coal_pool,
+                            sift_pg_base::pg::context(cur_cx),
+                            coal_limit,
+                            SIFT_SCOPE_SPILL_BLK,
+                            1,
+                        )?;
                         sift_scpool_attach_budget(&raw mut coal_pool, *v.pool_budget_ptr);
                         have_coal = true;
                     }
@@ -491,7 +497,7 @@ unsafe fn settle_tables(
         }
         if (&*d).n > 0 {
             sift_sday_sort(d);
-        } else if !(&*d).e.is_null() || !(&*d).meas.is_null() || !(&*d).ht.is_null() {
+        } else if (&*d).has_alloc() {
             sift_sday_free(d);
         }
     }
@@ -532,7 +538,7 @@ pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
         pfree(k);
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_stream_room(b: *mut crate::cube::abi::RustScopeBuild) -> u64 {
+pub unsafe fn sift_rs_f2a_sbld_stream_room(b: &mut crate::cube::abi::RustScopeBuild) -> u64 {
     unsafe {
         let used = sift_f2a_bld_mem_used(b);
         let room = sift_rs_f2a_sbld_room(b, used);
@@ -540,7 +546,7 @@ pub unsafe fn sift_rs_f2a_sbld_stream_room(b: *mut crate::cube::abi::RustScopeBu
     }
 }
 pub(super) unsafe fn update_stream_room(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     st: &mut SiftEmitStreamState,
 ) {
@@ -572,7 +578,7 @@ pub(super) unsafe fn end_next_key(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !raw.is_null() {
-            return sift_rs_f2a_sbld_raw_next(b, &mut *raw, l1_sec, nodes, nnodes, k_out);
+            return sift_rs_f2a_sbld_raw_next(&mut *b, &mut *raw, l1_sec, nodes, nnodes, k_out);
         }
         let nactive = *v.nactive;
         if ki == nactive {

@@ -158,8 +158,8 @@ unsafe fn report_schedule(s: &CSchedule, workers: c_int, dsm: usize) {
 }
 
 pub(crate) unsafe fn sift_derived_schedule(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const CDerivedBase,
     info: *const sift_abi::PgIndexInfo,
     build: *mut SiftDerivedBuild<'_>,
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_derived_schedule(
     unsafe {
         pg_call_val(|| {
             f2c_phase_visit(151);
-            let ops = derived_ops_rs(index.cast())?;
+            let ops = derived_ops_rs(Some(index))?;
             let spec = call_ops_prepare(ops, heap, index, base, false)?.cast::<CPreaggIndexSpec>();
             let Some(spec) = spec.as_ref() else {
                 return Ok(false);
@@ -181,8 +181,8 @@ pub(crate) unsafe fn sift_derived_schedule(
             let s = palloc_pg(size_of::<CSchedule>(), true)?.cast::<CSchedule>();
             let schedule = &mut *s;
             schedule.scratch = scratch;
-            schedule.leader.heap = heap;
-            schedule.leader.index = index;
+            schedule.leader.heap = heap.as_ptr();
+            schedule.leader.index = index.as_ptr();
             schedule.leader.base = base;
             schedule.leader.spec = spec;
             schedule.build = build.cast();
@@ -206,8 +206,8 @@ pub(crate) unsafe fn sift_derived_schedule(
                     sift_pdl_workers(info.cast())
                 } else {
                     let pw = sift_pdl_pg_plan_create_index_workers(
-                        u64::from(rel_oid(heap.cast())),
-                        u64::from(rel_oid(index.cast())),
+                        u64::from(rel_oid(heap.as_ptr().cast())),
+                        u64::from(rel_oid(index.as_ptr().cast())),
                     )?;
                     pw as i32
                 };

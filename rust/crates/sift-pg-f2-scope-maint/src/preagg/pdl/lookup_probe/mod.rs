@@ -293,7 +293,7 @@ pub(super) fn index_col_matches(
     Ok(eq2 != 0)
 }
 pub(super) fn match_const_scankey(
-    idx: *mut sift_abi::HostRel,
+    idx: &sift_abi::HostRel,
     col: usize,
     att: i16,
     expr: *mut sift_abi::PgNode,
@@ -304,9 +304,9 @@ pub(super) fn match_const_scankey(
 ) -> Result<bool, SiftError> {
     let (opfamily, opcintype, coll) = unsafe {
         (
-            *(sift_pdl_opfamily(idx.cast())).add(col),
-            *(sift_pdl_opcintype(idx.cast())).add(col),
-            *(sift_pdl_indcollation(idx.cast())).add(col),
+            *(sift_pdl_opfamily(idx.as_ptr().cast())).add(col),
+            *(sift_pdl_opcintype(idx.as_ptr().cast())).add(col),
+            *(sift_pdl_indcollation(idx.as_ptr().cast())).add(col),
         )
     };
     for clause in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(qual.cast()) } {

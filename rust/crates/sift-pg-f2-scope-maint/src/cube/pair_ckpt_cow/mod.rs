@@ -4,7 +4,7 @@ use crate::f2::cube::abi::{
     SIFT_PCK2_BLK_SINGLETON, SIFT_PCK2_EXACT, SIFT_PCK2_MULT, SiftPairBlockV2C, SiftPairCkptV2HdrC, SiftPck2StageC,
     SiftScopeL1NodeC, SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC, SiftScopeSectionC,
     sift_f2a_cow_init_probe, sift_f2a_scope_stream_range, sift_f2a_scpool_append_section, sift_f2a_scpool_init,
-    sift_f2a_scpool_len, sift_f2a_scpool_section,
+    sift_f2a_scpool_section,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_node_has_member;
 use crate::f2::cube::pair_ckpt::{
@@ -17,7 +17,7 @@ use crate::f2::cube::pairmap::{
 };
 use crate::f2::cube::pool::sift_scpool_close;
 use crate::f2::cube::repalloc_or_alloc;
-use crate::f2::cube::wire::WireCurC;
+use crate::f2::cube::wire::WireCursor;
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -114,7 +114,7 @@ unsafe fn cow_decode_block(
         if dlen > 0 {
             s.read_slice(h.data_off + blk.data_off, &mut raw_buf[..dlen])?;
         }
-        let mut cur = WireCurC::from_raw(raw_buf.as_ptr().cast::<core::ffi::c_char>(), dlen);
+        let mut cur = WireCursor::new(&raw_buf[..dlen]);
         let mut cur_mem = blk.first_member;
         let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
         let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
@@ -142,7 +142,7 @@ unsafe fn cow_decode_block(
             }
             out.run_off[i + 1] = out.keys.len() as u32;
         }
-        if cur.bad || cur.rem() != 0 {
+        if cur.bad || !cur.is_empty() {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "invalid pair checkpoint block"));
         }
         Ok(())

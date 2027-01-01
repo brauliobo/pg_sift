@@ -91,13 +91,8 @@ fn src_needs_ref_rewrite(s: &SiftJoinSrcC, nd: &SiftScopeL1NodeC, remap: bool) -
         || !s.part_gidx_map.is_null()
         || ((s.slice_base != 0 || remap) && (nd.flags & SIFT_L1_HAS_IMPURE) != 0)
 }
-fn decode_refs_buf(
-    p: *const c_char,
-    len: u32,
-    nrefs: u32,
-    out: &mut [SiftScopeGranRefC],
-) -> Result<(), sift_host::SiftError> {
-    crate::f2::cube::decode_gran_refs(p, len, nrefs, out, "scope join: a damaged ref list")
+fn decode_refs_buf(bytes: &[u8], nrefs: u32, out: &mut [SiftScopeGranRefC]) -> Result<(), sift_host::SiftError> {
+    crate::f2::cube::decode_gran_refs(bytes, nrefs, out, "scope join: a damaged ref list")
 }
 fn finish_node_refs(nr: &mut SiftKeyNodeRecC, mut blk: PgBytes<'_>, old_len: u32) -> Result<(), sift_host::SiftError> {
     let block_len = blk.len() as u32;
@@ -170,7 +165,11 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
         let nrefs = nrr.node.nrefs as usize;
         let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1)];
         if !nrr.block.is_null() {
-            decode_refs_buf(nrr.block, old_len, u32::from(nrr.node.nrefs), &mut refs)?;
+            decode_refs_buf(
+                sift_pg_base::guard::opt_slice(nrr.block.cast(), old_len as usize),
+                u32::from(nrr.node.nrefs),
+                &mut refs,
+            )?;
         } else {
             let mut _got = 0u32;
             sift_rs_f2a_scope_node_refs(&*nrr.from.cast::<SiftScopeMetaC>(), &nrr.node, refs.as_mut_ptr(), &mut _got)?;
@@ -302,7 +301,11 @@ unsafe fn ensure_refs(
     if ns.nd.ref_len > nl.blk_len {
         return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 ref range outside block"));
     }
-    decode_refs_buf(nl.blk, ns.nd.ref_len, u32::from(ns.nd.nrefs), &mut nl.refs)?;
+    decode_refs_buf(
+        unsafe { sift_pg_base::guard::opt_slice(nl.blk.cast(), ns.nd.ref_len as usize) },
+        u32::from(ns.nd.nrefs),
+        &mut nl.refs,
+    )?;
     nl.nrefs = u32::from(ns.nd.nrefs);
     for q in 0..(nl.nrefs as usize) {
         let mut rf = nl.refs[q];

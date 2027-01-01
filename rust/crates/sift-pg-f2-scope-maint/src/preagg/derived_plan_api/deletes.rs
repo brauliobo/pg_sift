@@ -147,8 +147,13 @@ impl<'a> Compared<'a> {
                 Some(remap) => remap(base.store.cast(), base.rel.cast(), part.cast(), cx.as_ptr().cast()).cast(),
                 None => ptr::null(),
             };
-            let local =
-                sift_preagg_part_dicts(base.rel, part, remap, spec, Cell::from_mut(&mut *dicts).as_slice_of_cells())?;
+            let local = sift_preagg_part_dicts(
+                sift_pg_base::pg::held(base.rel),
+                part,
+                remap,
+                spec,
+                Cell::from_mut(&mut *dicts).as_slice_of_cells(),
+            )?;
             let shares_dicts = bms_iter(spec.dict_leaves.cast()).any(|leaf| !bms_is_member(leaf, local));
             let deletes = if desc.dv_blk != INVALID_BLOCK_NUMBER && !diff.unsettled {
                 Deletes::from_ptr(sift_dv_read(base.rel, desc, source.part_id, rows.as_ptr()).cast_const())
@@ -183,7 +188,7 @@ impl<'a> Compared<'a> {
         let (index, granules) = (diff.inputs.index.as_ptr(), diff.granules);
         if !diff.by_granule {
             // SAFETY: `DeleteDiff::open` promises that the inputs are valid.
-            return unsafe { part_deletes(index, first, granules) };
+            return unsafe { part_deletes(&*index, first, granules) };
         }
         let payload = self.payload(first)?.part;
         // SAFETY: as above, and both parts are open.

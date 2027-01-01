@@ -22,17 +22,19 @@ use sift_abi::{HostRel, HostSnap};
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- chunk_part_pack / chunk_cow / pack_open / chunk_tree ---- */
 pub(crate) unsafe fn sift_scope_cow_open(
-    rel: *mut HostRel,
-    root: *const sift_pg_col::host::types::CSiftPart,
+    rel: &HostRel,
+    root: &sift_pg_col::host::types::CSiftPart,
     data: *const u8,
 ) -> *const CScopeCowDir {
     let mut d = ptr::null();
-    unsafe { crate::pg_result(rel, || sift_rs_f2b_cow_open(rel, root, data.cast(), &mut d)) };
+    unsafe { crate::pg_result(rel.as_ptr(), || sift_rs_f2b_cow_open(Some(rel), root, data.cast(), &mut d)) };
     d
 }
-pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: *mut HostRel, root: *const sift_abi::HostPlannerInfo) -> bool {
+pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: &HostRel, root: *const sift_abi::HostPlannerInfo) -> bool {
     let mut need = false;
-    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_cow_needs_repack(rel, root.cast(), &mut need)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_rs_f2b_cow_needs_repack(rel, &*root.cast(), &mut need))
+    };
     need
 }
 pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
@@ -42,11 +44,11 @@ pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
     total_bytes: *mut u64,
 ) {
     unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_cow_dead_bytes(rel, root.cast(), dead_bytes, total_bytes));
+        crate::pg_result(rel, || sift_rs_f2b_cow_dead_bytes(&*rel, &*root.cast(), &mut *dead_bytes, &mut *total_bytes));
     }
 }
 pub(crate) unsafe fn sift_scope_cow_repack(
-    rel: *mut HostRel,
+    rel: &HostRel,
     build: *mut sift_abi::HostBuildGuard,
     root: *mut sift_abi::HostPlannerInfo,
     publication_cost: u64,
@@ -54,17 +56,19 @@ pub(crate) unsafe fn sift_scope_cow_repack(
 ) -> bool {
     let mut done = true;
     unsafe {
-        crate::pg_result(rel, || sift_rs_f2b_cow_repack(rel, build, root, publication_cost, started, &mut done));
+        crate::pg_result(rel.as_ptr(), || {
+            sift_rs_f2b_cow_repack(rel, build, &mut *root, publication_cost, started, &mut done)
+        });
     }
     done
 }
 pub(crate) unsafe fn sift_scope_cow_link(
-    rel: *mut HostRel,
+    rel: &HostRel,
     root: *const sift_abi::HostPlannerInfo,
     staging: *const c_void,
     build: *mut SiftDerivedBuild<'_>,
 ) {
-    unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_cow_link(rel, root, staging, build)) };
+    unsafe { crate::pg_try_fn(rel.as_ptr(), || sift_rs_f2b_cow_link(rel, &*root, staging, build)) };
 }
 pub unsafe extern "C" fn sift_f2_scope_open_part(
     rel: *mut HostRel,
@@ -74,29 +78,21 @@ pub unsafe extern "C" fn sift_f2_scope_open_part(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_scope_open_part(rel, part, m.cast(), flags, &mut ok));
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_f2b_scope_open_part(&*rel, &*part, m.cast(), flags, &mut ok)
+        });
     }
     ok
 }
-pub(crate) unsafe fn sift_f2_scope_open_ref(
-    rel: *mut HostRel,
-    sref: *const CSiftManifestScopeRef,
-    m: *mut c_void,
-    flags: u32,
-) {
-    unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_scope_open_ref(rel, sref, m, flags)) };
+pub(crate) unsafe fn sift_f2_scope_open_ref(rel: &HostRel, sref: &CSiftManifestScopeRef, m: *mut c_void, flags: u32) {
+    unsafe { crate::pg_try_fn(rel.as_ptr(), || sift_rs_f2b_scope_open_ref(Some(rel), sref, m, flags)) };
 }
 impl SectionRead for CScopeChunkReader {
     fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
-        let (rel, r) = (self.rel, ptr::from_mut(self));
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::pg_result(rel, || sift_rs_f2b_ctree_read(r, off, dst.len() as u64, dst.as_mut_ptr().cast()))
-            })
-        }
+        unsafe { sift_rs_f2b_ctree_read(self, off, dst) }
     }
 }
-pub unsafe fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen {
+pub unsafe fn sift_handoff_finish(w: &mut CSiftHandoffWriter) -> CSiftHandoffLen {
     let mut out = CSiftHandoffLen::default();
     unsafe {
         pg_global::result(|| sift_rs_f2b_handoff_finish(&mut *w, &raw mut out));
@@ -104,23 +100,23 @@ pub unsafe fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen
     }
 }
 pub unsafe fn sift_handoff_reader_open(
-    r: *mut CSiftHandoffReader,
+    r: &mut CSiftHandoffReader,
     shm: *mut c_char,
     len: CSiftHandoffLen,
-    fs: *mut sift_abi::PgSharedFileSet,
+    fs: &mut sift_abi::PgSharedFileSet,
     name: *const c_char,
 ) {
     unsafe {
         pg_global::result(|| sift_rs_f2b_handoff_reader_open(r, shm.cast(), len, fs, name));
     }
 }
-pub(crate) unsafe fn sift_handoff_reader_close(r: *mut CSiftHandoffReader) {
-    unsafe { pg_global::result(|| sift_rs_f2b_handoff_reader_close(r)) };
+pub(crate) unsafe fn sift_handoff_reader_close(r: &mut CSiftHandoffReader) {
+    unsafe { pg_global::result(|| sift_rs_f2b_handoff_reader_close(&mut *r)) };
 }
 /* ---- MVCC hot caches / tid_granules / probe_cache ---- */
 pub(crate) unsafe fn sift_scope_dv_delta_put(
     key: &CSiftDvDeltaKey,
-    snap: *const HostSnap,
+    snap: &HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const u8,
@@ -131,7 +127,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_put(
 }
 pub(crate) unsafe fn sift_scope_slab_cache_put(
     key: &CSiftSlabCacheKey,
-    snap: *const HostSnap,
+    snap: &HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const u8,
@@ -142,7 +138,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_put(
 }
 pub(crate) unsafe fn sift_scope_live_cube_get(
     key: *const CSiftLiveCubeKey,
-    snap: *const HostSnap,
+    snap: Option<&HostSnap>,
     snap_xmin: u64,
     out: *mut c_void,
     is_empty: &mut bool,
@@ -155,7 +151,7 @@ pub(crate) unsafe fn sift_scope_live_cube_get(
 }
 pub(crate) unsafe fn sift_scope_live_cube_put(
     key: &CSiftLiveCubeKey,
-    snap: *const HostSnap,
+    snap: &HostSnap,
     settled: bool,
     settled_after: u64,
     cube: *const c_void,

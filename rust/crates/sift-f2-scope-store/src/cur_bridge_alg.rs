@@ -251,27 +251,15 @@ pub fn select_pair_btree(cands: &[PairBtreeCand], want_named: bool) -> PairBtree
     PairBtreeChoice::NoneFound
 }
 
-/// Checks whether a parked `PairDelta` snapshot matches a live PG snapshot.
-pub fn snapshot_fields_equal(
-    a_xmin: u32,
-    a_xmax: u32,
-    a_curcid: u32,
-    a_suboverflowed: bool,
-    a_xip: &[u32],
-    a_subxip: &[u32],
-    b_xmin: u32,
-    b_xmax: u32,
-    b_curcid: u32,
-    b_suboverflowed: bool,
-    b_xip: &[u32],
-    b_subxip: &[u32],
-) -> bool {
-    a_xmin == b_xmin
-        && a_xmax == b_xmax
-        && a_curcid == b_curcid
-        && a_suboverflowed == b_suboverflowed
-        && a_xip == b_xip
-        && a_subxip == b_subxip
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PairSnapshot<'a> {
+    pub xmin: u32,
+    pub xmax: u32,
+    pub curcid: u32,
+    pub suboverflowed: bool,
+    pub subxcnt: i32,
+    pub xip: &'a [u32],
+    pub subxip: &'a [u32],
 }
 
 /// Checks whether a parked journal result (`why`, `nraw`, `parked_cap`) answers a read with `cap`.

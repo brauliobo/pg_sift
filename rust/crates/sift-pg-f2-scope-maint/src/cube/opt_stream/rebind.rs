@@ -1,10 +1,8 @@
 use super::frames::read_sub_lens;
 use super::*;
-use crate::cube::abi::Section;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
+use crate::cube::abi::{Section, SiftScopeShapeC};
 use sift_pg_f2_storage::host::record_bytes;
-pub fn sift_opt_get_extrema(cr: &mut WireCurC, mn: &mut i64, mx: &mut i64, float_bits: bool) {
+pub fn sift_opt_get_extrema(cr: &mut WireCursor<'_>, mn: &mut i64, mx: &mut i64, float_bits: bool) {
     if float_bits {
         let mut b = [0u8; 16];
         cr.get_bytes(&mut b);
@@ -17,49 +15,52 @@ pub fn sift_opt_get_extrema(cr: &mut WireCurC, mn: &mut i64, mx: &mut i64, float
         *mx = v2;
     }
 }
-unsafe fn parse_dim_meta(cr: &mut WireCurC, ar: &mut SiftScopeCubeAccC, i: u32) -> Option<(*mut SiftScopeDimC, u64)> {
-    unsafe {
-        let ndims = u32::from(ar.shape.ndims);
-        let d_ptr: *mut SiftScopeDimC =
-            if i < ndims { &mut ar.dim[i as usize] } else { &mut ar.rollup[(i - ndims) as usize] };
-        if i >= ndims {
-            let def = &mut ar.shape.rollup[(i - ndims) as usize];
-            def.nd = cr.get_u8();
-            if def.nd < 1 || usize::from(def.nd) > SIFT_SCOPE_RDIMS_CAP {
-                cr.bad = true;
-            }
-            if cr.bad {
-                return None;
-            }
-            cr.get_bytes(&mut def.dim[..usize::from(def.nd)]);
-            for &dj in &def.dim[..usize::from(def.nd)] {
-                if u16::from(dj) >= ar.shape.ndims {
-                    cr.bad = true;
-                }
-            }
-            (*d_ptr).nk = def.nd;
-        }
-        let ng = cr.get_var();
-        let ovf = cr.get_u8() != 0;
-        (*d_ptr).overflow = ovf;
-        if cr.bad || ng > u64::from(sift_dim_limit(&*d_ptr)) {
+fn parse_dim_meta<'a>(
+    cr: &mut WireCursor<'_>,
+    ar: &'a mut SiftScopeCubeAccC,
+    i: u32,
+) -> Option<(&'a SiftScopeShapeC, &'a mut SiftScopeDimC, u64)> {
+    let ndims = u32::from(ar.shape.ndims);
+    let dim = if i < ndims { &mut ar.dim[i as usize] } else { &mut ar.rollup[(i - ndims) as usize] };
+    if i >= ndims {
+        let def = &mut ar.shape.rollup[(i - ndims) as usize];
+        def.nd = cr.get_u8();
+        if def.nd < 1 || usize::from(def.nd) > SIFT_SCOPE_RDIMS_CAP {
             cr.bad = true;
+        }
+        if cr.bad {
             return None;
         }
-        Some((d_ptr, ng))
-    }
-}
-pub unsafe fn sift_opt_get_dim_head(c: &mut WireCurC, a: *mut SiftScopeCubeAccC, i: u32) -> *mut SiftScopeDimC {
-    unsafe {
-        let (cr, ar) = (c, &mut *a);
-        let Some((d_ptr, ng)) = parse_dim_meta(cr, ar, i) else {
-            return ptr::null_mut();
-        };
-        let nk = u32::from((*d_ptr).nk);
-        if ng > 0 {
-            sift_dim_size(a, &mut *d_ptr, ng as u32);
+        cr.get_bytes(&mut def.dim[..usize::from(def.nd)]);
+        for &dj in &def.dim[..usize::from(def.nd)] {
+            if u16::from(dj) >= ar.shape.ndims {
+                cr.bad = true;
+            }
         }
-        let (sh, dref) = (&(*a).shape, &*d_ptr);
+        dim.nk = def.nd;
+    }
+    let ng = cr.get_var();
+    let ovf = cr.get_u8() != 0;
+    dim.overflow = ovf;
+    if cr.bad || ng > u64::from(sift_dim_limit(dim)) {
+        cr.bad = true;
+        return None;
+    }
+    Some((&ar.shape, dim, ng))
+}
+pub unsafe fn sift_opt_get_dim_head<'a>(
+    cr: &mut WireCursor<'_>,
+    ar: &'a mut SiftScopeCubeAccC,
+    i: u32,
+) -> Result<Option<(&'a SiftScopeCubeAccC, &'a SiftScopeDimC)>, sift_host::SiftError> {
+    unsafe {
+        let Some((sh, dref, ng)) = parse_dim_meta(cr, ar, i) else {
+            return Ok(None);
+        };
+        let nk = u32::from(dref.nk);
+        if ng > 0 {
+            sift_dim_size(sh, dref, ng as u32)?;
+        }
         if nk == 1 {
             let gs = rec_size(sh, 1);
             let mut rec = dref.groups;
@@ -93,7 +94,9 @@ pub unsafe fn sift_opt_get_dim_head(c: &mut WireCurC, a: *mut SiftScopeCubeAccC,
             let cnt = cr.get_var();
             *rec_cnt_mut(dim_rec(sh, dref, g), nk) = cnt;
         }
-        d_ptr
+        let n = u32::from(ar.shape.ndims);
+        let dim = if i < n { &ar.dim[i as usize] } else { &ar.rollup[(i - n) as usize] };
+        Ok(Some((ar, dim)))
     }
 }
 #[inline]
@@ -111,7 +114,7 @@ fn count_nn_bits(bits: &[u8], ngroups: u32) -> u64 {
     cnt
 }
 fn skip_dim_meas_after_mode(
-    cr: &mut WireCurC,
+    cr: &mut WireCursor<'_>,
     ar: &SiftScopeCubeAccC,
     ngroups: u32,
     m: u32,
@@ -165,7 +168,7 @@ fn skip_dim_meas_after_mode(
     }
 }
 #[inline]
-fn next_sparse_mode(cr: &mut WireCurC) -> Option<u8> {
+fn next_sparse_mode(cr: &mut WireCursor<'_>) -> Option<u8> {
     let mode = cr.get_u8();
     if cr.bad || mode > 2 {
         cr.bad = true;
@@ -174,7 +177,7 @@ fn next_sparse_mode(cr: &mut WireCurC) -> Option<u8> {
     Some(mode)
 }
 pub(crate) unsafe fn skip_dim_measures_sparse(
-    cr: &mut WireCurC,
+    cr: &mut WireCursor<'_>,
     ar: &SiftScopeCubeAccC,
     ng32: u32,
     wire_dim_bins: bool,
@@ -200,9 +203,9 @@ pub(crate) unsafe fn skip_dim_measures_sparse(
                 cr.bad = true;
                 return;
             }
-            let bits = unsafe { opt_slice(cr.p.cast::<u8>(), mask_bytes) };
+            let bits = &cr.remaining()[..mask_bytes];
             let cnt = count_nn_bits(bits, ng32);
-            cr.p = unsafe { cr.p.add(mask_bytes) };
+            cr.skip_bytes(mask_bytes);
             cnt
         };
         skip_dim_meas_after_mode(cr, ar, ng32, m, nn_cnt, wire_dim_bins, float_bits, ext_mode);
@@ -210,19 +213,18 @@ pub(crate) unsafe fn skip_dim_measures_sparse(
 }
 
 pub unsafe fn sift_opt_skip_dim_sparse(
-    c: *mut WireCurC,
-    a: *mut SiftScopeCubeAccC,
+    cr: &mut WireCursor<'_>,
+    ar: &mut SiftScopeCubeAccC,
     i: u32,
     wire_dim_bins: bool,
     float_bits: bool,
     ext_mode: u8,
 ) {
     unsafe {
-        let (cr, ar) = (&mut *c, &mut *a);
-        let Some((d_ptr, ng)) = parse_dim_meta(cr, ar, i) else {
+        let Some((_, dim, ng)) = parse_dim_meta(cr, ar, i) else {
             return;
         };
-        let nk = u32::from((*d_ptr).nk);
+        let nk = u32::from(dim.nk);
         cr.skip_vars(ng.saturating_mul(u64::from(nk) + 1));
         if cr.bad {
             return;
@@ -235,16 +237,15 @@ unsafe fn rec_group_nn(rec: *mut c_char, m_off: usize) -> u64 {
     unsafe { (*rec.add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn }
 }
 pub unsafe fn sift_opt_get_dim_meas_tail(
-    c: *mut WireCurC,
-    a: *mut SiftScopeCubeAccC,
-    d: *mut SiftScopeDimC,
+    cr: &mut WireCursor<'_>,
+    ar: &SiftScopeCubeAccC,
+    dr: &SiftScopeDimC,
     m: u32,
     wire_dim_bins: bool,
     float_bits: bool,
     ext_mode: u8,
 ) {
     unsafe {
-        let (cr, ar, dr) = (&mut *c, &*a, &*d);
         let (nk, mi) = (u32::from(dr.nk), m as usize);
         let is_flt = mm_test(ar.shape.float_meas, m);
         let gs = rec_size(&ar.shape, nk);
@@ -340,25 +341,23 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
     }
 }
 pub unsafe fn sift_opt_get_dim_sparse(
-    c: *mut WireCurC,
-    a: *mut SiftScopeCubeAccC,
+    cr: &mut WireCursor<'_>,
+    a: &mut SiftScopeCubeAccC,
     i: u32,
     wire_dim_bins: bool,
     float_bits: bool,
     ext_mode: u8,
     want_meas: SiftMeasMaskC,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         use crate::f2::cube::abi::{SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC};
         use crate::f2::cube::cubewire::fold::{
             DimRecLayout, fast_get_extrema, fast_get_f64, init_ext_entry, read_dim_bins_buf, read_ext_counts_for_diff,
             read_sparse_nns, slice_or_vec,
         };
-        let d = sift_opt_get_dim_head(&mut *c, a, i);
-        if d.is_null() {
-            return;
-        }
-        let (cr, ar, dr) = (&mut *c, &*a, &*d);
+        let Some((ar, dr)) = sift_opt_get_dim_head(cr, a, i)? else {
+            return Ok(());
+        };
         let nk = u32::from(dr.nk);
         let ng_u = dr.ngroups as usize;
         let lay = DimRecLayout::new(&ar.shape, nk);
@@ -382,7 +381,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
                 break;
             }
             let Some(mode) = next_sparse_mode(cr) else {
-                return;
+                return Ok(());
             };
             if mode == 0 {
                 continue;
@@ -390,7 +389,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
             if mode == 2 {
                 cr.get_bytes(nn_bits);
                 if cr.bad {
-                    return;
+                    return Ok(());
                 }
             }
             if !mm_test(want_meas, m) {
@@ -399,7 +398,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
                 continue;
             }
             let Some(nn_cnt) = read_sparse_nns(cr, mode, nn_bits, nns) else {
-                return;
+                return Ok(());
             };
             let mi = m as usize;
             let is_flt = mm_test(ar.shape.float_meas, m);
@@ -422,7 +421,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
                 rec = rec.add(gs);
             }
             if cr.bad {
-                return;
+                return Ok(());
             }
             if ar.shape.minmax {
                 let e_off = e_base + mi * size_of::<SiftScopeGroupExtC>();
@@ -438,7 +437,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
                     rec = rec.add(gs);
                 }
                 if cr.bad {
-                    return;
+                    return Ok(());
                 }
                 if want_counts
                     && !read_ext_counts_for_diff(cr, nns, &diff_g[..nnc], |g, lo, hi| {
@@ -447,7 +446,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
                         ext.max_cnt = hi;
                     })
                 {
-                    return;
+                    return Ok(());
                 }
                 if (ext_mode & SIFT_EXT_WIRE_TOP2) != 0 && !cr.bad {
                     get_dim_ext_top2(cr, ar, dr, m);
@@ -461,7 +460,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
                     let b_off = b_base + ord * size_of::<SiftScopeGroupBinsC>();
                     let bins_buf = slice_or_vec(&mut stack_bins, &mut heap_bins, ng_u, [0u64; 5]);
                     if !read_dim_bins_buf(cr, mode, nns, bins_buf) {
-                        return;
+                        return Ok(());
                     }
                     let mut rec = base;
                     for (g, &nn) in nns.iter().enumerate() {
@@ -475,6 +474,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
             }
         }
     }
+    Ok(())
 }
 pub(crate) fn put_group_frame_vec(
     out: &mut Vec<u8>,
@@ -491,38 +491,36 @@ pub(crate) fn put_group_frame_vec(
     });
 }
 pub unsafe fn sift_opt_get_group_frame(
-    p: *const c_char,
-    len: u32,
-    a: *mut SiftScopeCubeAccC,
+    frame: &[u8],
+    ar: &mut SiftScopeCubeAccC,
     expect_mask: u16,
     want_mask: u16,
     want_dim_bins: bool,
     ext_mode: u8,
     want_meas: SiftMeasMaskC,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let ar = &mut *a;
         let n = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
-        let mut c = WireCurC::from_raw(p, len as usize);
+        let mut c = WireCursor::new(&frame);
         let mut mb = [0u8; 2];
         c.get_bytes(&mut mb);
         let mask = u16::from_ne_bytes(mb);
         let wire_bin_meas = c.get_mm(u32::from(ar.shape.nmeas));
         if c.bad || mask != expect_mask || (n < 16 && (mask >> n) != 0) {
-            return false;
+            return Ok(false);
         }
         if mm_any(mm_andnot(wire_bin_meas, ar.shape.bin_meas)) {
-            return false;
+            return Ok(false);
         }
         ar.shape.dim_bins = mm_any(wire_bin_meas) && want_dim_bins && mm_any(ar.shape.bin_meas);
         let mut sub_len = [0u64; SIFT_SCOPE_DIMS_CAP + SIFT_SCOPE_ROLLUPS_CAP];
         if !read_sub_lens(&mut c, mask, n, &mut sub_len) {
-            return false;
+            return Ok(false);
         }
         let has_wbm = mm_any(wire_bin_meas);
         frames::for_each_masked_subframe(&mut c, mask, want_mask, n, &sub_len, |i, sub| {
-            sift_opt_get_dim_sparse(sub, a, i, has_wbm, true, ext_mode, want_meas);
-            true
+            sift_opt_get_dim_sparse(sub, ar, i, has_wbm, true, ext_mode, want_meas)?;
+            Ok(true)
         })
     }
 }
@@ -532,7 +530,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
     sec: Section<'_>,
     off: u64,
     len: u32,
-    dst_opt: *mut SiftOptWritersC,
+    dst_opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
@@ -540,83 +538,60 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: truncated or invalid cube"));
         }
         let bytes = sec.view(off, u64::from(len))?;
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        let all_need = crate::f2::cube::delta::need_all_mask();
-        if (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0 {
-            if dst_opt.is_null() {
-                let sl = &bytes[..len as usize];
-                out.extend_from_slice(sl);
-            } else {
-                let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                match scube_read_ext_inner(src, sec, off, len, all_need, &raw mut c) {
-                    Ok(true) => {
-                        status = scube_write_ex_vec(out, &c, dst_opt, SIFT_EXT_TOP2_MIN_ROWS);
-                        sift_scube_free(&mut c);
-                    }
-                    Ok(false) => {
-                        status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: damaged inline cube"));
-                    }
-                    Err(e) => status = Err(e),
-                }
+        let external = h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS) != 0;
+        let dopt = match (external, dst_opt) {
+            (false, None) => {
+                out.extend_from_slice(&bytes);
+                return Ok(());
             }
-        } else if dst_opt.is_null() {
-            let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            match scube_read_ext_inner(src, sec, off, len, all_need, &raw mut c) {
-                Ok(true) => {
-                    status = scube_write_ex_vec(out, &c, ptr::null_mut(), 2);
-                    sift_scube_free(&mut c);
-                }
-                Ok(false) => {
-                    status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: damaged external cube"));
-                }
-                Err(e) => status = Err(e),
+            (true, Some(writer)) => writer,
+            (_, writer) => {
+                let (threshold, message) = if external {
+                    (2, "scope opt rebind: damaged external cube")
+                } else {
+                    (SIFT_EXT_TOP2_MIN_ROWS, "scope opt rebind: damaged inline cube")
+                };
+                let need = crate::f2::cube::delta::need_all_mask();
+                let cube = scube_read_ext_inner(src, sec, off, len, need)?
+                    .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, message))?;
+                return scube_write_ex_vec(out, &cube.0, writer, threshold);
             }
-        } else {
-            let ext_src = src.filter(|src| !(src.dset_streams.is_empty() && src.lazy_groups.is_empty()));
-            let body_end = hlen + h.comp_len;
-            if ext_src.is_none() || body_end > len {
-                status =
-                    Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: invalid external cube framing"));
-            } else if let (Some(src), Some((dmask, gmask, dord, gord))) = (
-                ext_src,
-                crate::f2::cube::cubewire::read::decode_ext_tail(
-                    bytes.as_ptr().cast::<c_char>().add(body_end as usize),
-                    len - body_end,
-                    h.flags,
-                ),
-            ) {
-                let body = &bytes[..body_end as usize];
-                out.extend_from_slice(body);
-                put_u8(out, dmask);
-                out.extend_from_slice(&gmask.to_ne_bytes());
-                let dopt = &mut *dst_opt;
-                if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
-                    status = rebind_one_opt_frame(
-                        src,
-                        SIFT_OPT_STREAM_MAGIC_DSET,
-                        dord as u32,
-                        true,
-                        &mut dopt.dset,
-                        out,
-                        "scope opt rebind: missing dset frame",
-                    );
-                }
-                if status.is_ok() && (h.flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 {
-                    status = rebind_one_opt_frame(
-                        src,
-                        SIFT_OPT_STREAM_MAGIC_GROUP,
-                        gord as u32,
-                        false,
-                        &mut dopt.group,
-                        out,
-                        "scope opt rebind: missing group frame",
-                    );
-                }
-            } else {
-                status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: malformed external reference"));
-            }
+        };
+        let body_end = hlen as usize + h.comp_len as usize;
+        let Some(src) =
+            src.filter(|src| body_end <= bytes.len() && !(src.dset_streams.is_empty() && src.lazy_groups.is_empty()))
+        else {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: invalid external cube framing"));
+        };
+        let (dmask, gmask, dord, gord) = crate::f2::cube::cubewire::read::decode_ext_tail(&bytes[body_end..], h.flags)
+            .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: malformed external reference"))?;
+        let body = &bytes[..body_end];
+        out.extend_from_slice(body);
+        put_u8(out, dmask);
+        out.extend_from_slice(&gmask.to_ne_bytes());
+        if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
+            rebind_one_opt_frame(
+                src,
+                SIFT_OPT_STREAM_MAGIC_DSET,
+                dord as u32,
+                true,
+                &mut dopt.dset,
+                out,
+                "scope opt rebind: missing dset frame",
+            )?;
         }
-        status
+        if (h.flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 {
+            rebind_one_opt_frame(
+                src,
+                SIFT_OPT_STREAM_MAGIC_GROUP,
+                gord as u32,
+                false,
+                &mut dopt.group,
+                out,
+                "scope opt rebind: missing group frame",
+            )?;
+        }
+        Ok(())
     }
 }
 unsafe fn rebind_one_opt_frame(
@@ -629,23 +604,11 @@ unsafe fn rebind_one_opt_frame(
     missing_msg: &str,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut fbuf, mut flen) = (ptr::null_mut(), 0u32);
-        match opt_stream_read_frame_inner(src, magic, ord, is_dset, false, &mut fbuf, &mut flen) {
-            Ok(true) => {
-                let fsl = if flen == 0 { &[][..] } else { opt_slice(fbuf.cast::<u8>(), flen as usize) };
-                let app = opt_stream_append_inner(dst_stream, fsl);
-                pfree(fbuf);
-                match app {
-                    Ok(new_ord) => {
-                        put_var(out, u64::from(new_ord));
-                        Ok(())
-                    }
-                    Err(e) => Err(e),
-                }
-            }
-            Ok(false) => Err(crate::err_of(SiftStatus::ErrInvariant, missing_msg)),
-            Err(e) => Err(e),
-        }
+        let frame = opt_stream_read_frame_inner(src, magic, ord, is_dset, false)?
+            .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, missing_msg))?;
+        let new_ord = opt_stream_append_inner(dst_stream, &frame)?;
+        put_var(out, u64::from(new_ord));
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_opt_rebind_cube(
@@ -654,7 +617,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     sec: Section<'_>,
     off: u64,
     len: u32,
-    dst_opt: *mut SiftOptWritersC,
+    dst_opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut buf = Vec::new();
@@ -672,7 +635,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
     orig_all_len: u32,
     new_all_rel: u32,
     new_all_len: u32,
-    opt: *mut SiftOptWritersC,
+    opt: &mut SiftOptWritersC,
     blk: &mut dyn ScopeOut,
 ) -> Result<u32, sift_host::SiftError> {
     let mut mdir_rel_result = 0;
@@ -692,7 +655,14 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
             let cat = cur_len;
             let before = out_buf.len();
             if cell.cube_len > 0 {
-                opt_rebind_cube_vec(&mut out_buf, src, sec, cbase + u64::from(cell.cube_off), cell.cube_len, opt)?;
+                opt_rebind_cube_vec(
+                    &mut out_buf,
+                    src,
+                    sec,
+                    cbase + u64::from(cell.cube_off),
+                    cell.cube_len,
+                    Some(opt),
+                )?;
             }
             let wrote = (out_buf.len() - before) as u32;
             cell.cube_off = cat;

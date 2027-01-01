@@ -12,3 +12,7 @@ pub mod run;
 pub mod spec_pack;
 pub mod two_scope;
 pub mod views;
+
+fn empty_cubes(count: usize) -> Vec<crate::shared::SiftScopeCubeAccC> {
+    std::iter::repeat_with(crate::shared::SiftScopeCubeAccC::default).take(count).collect()
+}

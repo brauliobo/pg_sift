@@ -110,16 +110,16 @@ pub trait ScopeOpenHost {
     fn serves_null_filter(&mut self) -> Result<bool, Self::Error>;
     /// Number of pair edits since the summary, `None` if they cannot be told.
     fn pair_edits(&mut self) -> Result<Option<u32>, Self::Error>;
-    fn stamp_generation(&mut self);
+    fn stamp_generation(&mut self) -> Result<(), Self::Error>;
     /// Hands the edits to the parts; `true` when members are stored as codes.
-    fn take_edits(&mut self) -> bool;
+    fn take_edits(&mut self) -> Result<bool, Self::Error>;
     /// Codes of the edited members: the count and whether all have a stored one.
     fn translate_stored(&mut self) -> Result<Option<(u32, bool)>, Self::Error>;
     fn translate_transient(&mut self) -> Result<Option<u32>, Self::Error>;
     fn object_pairs(&mut self) -> Result<(), Self::Error>;
     fn probe_pairs(&mut self) -> Result<(), Self::Error>;
     fn key_unmoved(&mut self, key: u32) -> Result<bool, Self::Error>;
-    fn drop_edits(&mut self);
+    fn drop_edits(&mut self) -> Result<(), Self::Error>;
     fn dirty_keys(&mut self) -> Result<(), Self::Error>;
     fn open_overlay(&mut self) -> Result<bool, Self::Error>;
     fn finish(&mut self) -> Result<(), Self::Error>;
@@ -301,13 +301,13 @@ fn apply_edits<H: ScopeOpenHost>(host: &mut H, req: &OpenRequest, named: NamedPa
         }
         edits = n;
     }
-    host.stamp_generation();
+    host.stamp_generation()?;
     if edits == 0 {
         return Ok(());
     }
     edits = load_edit_pairs(host, edits)?;
     if edits > 0 && keys_unmoved(host, req.nkeys)? {
-        host.drop_edits();
+        host.drop_edits()?;
         return Ok(());
     }
     if edits > 0 && req.nkeys == 0 {
@@ -318,7 +318,7 @@ fn apply_edits<H: ScopeOpenHost>(host: &mut H, req: &OpenRequest, named: NamedPa
 
 /// Loads the pairs the edited members belong to; returns the edits left.
 fn load_edit_pairs<H: ScopeOpenHost>(host: &mut H, edits: u32) -> Step<u32, H::Error> {
-    if !host.take_edits() {
+    if !host.take_edits()? {
         host.object_pairs()?;
         return Ok(edits);
     }

@@ -192,7 +192,7 @@ fn add_distinct(
 }
 pub unsafe fn sift_rs_preagg_spec_finalize_body(
     s: *mut CPreaggIndexSpec,
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const CDerivedBase,
     schema: *const CColSchema,
     d_paths: *const CPreaggPathSpec,
@@ -310,8 +310,12 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
         }
         let elem_slice = opt_slice(elem_dims, nelem_dims.max(0) as usize);
         if !dp.list_lookup.is_null() {
-            s.lookup =
-                CListLookupSource { index, base: base.rel.cast(), schema: (*base.store).schema, decl: dp.list_lookup };
+            s.lookup = CListLookupSource {
+                index: index.as_ptr(),
+                base: base.rel.cast(),
+                schema: (*base.store).schema,
+                decl: dp.list_lookup,
+            };
             s.input_leaves = bms_add_member(s.input_leaves, p.fk);
             for raw_leaf in p.raw {
                 if raw_leaf >= 0 {

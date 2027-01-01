@@ -1,79 +1,31 @@
-use crate::c::sift_host_free;
-use crate::cube::abi::ScopeGenerationRunV3C;
-use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::scope::store::common;
 use crate::host::{p_list_free, p_list_len};
 use crate::scope::store::abi::CExtVec;
 use crate::scope::store::lineage::api;
-use crate::scope::store::lineage::remap::CSiftHandoffRemap;
 use crate::scope::store::pg::access;
 use crate::scope::store::pg::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
 use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
 use crate::scope::store::pg::{reads, storage};
-use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
-use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::slot_rt;
-use crate::scope::store::types::CGenMap;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftExtent;
-use sift_f2_scope_store::lineage_handoff_exec::V3AffPart;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard;
-pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
-    old: *const SiftScopeMetaC,
-    diff: *const CSiftF2PartDiff,
-    log: *const CSiftLineageLog<'_>,
-    aff: *mut V3AffPart,
-    naff: u32,
-    naff_runs: u32,
-    runs: *mut ScopeGenerationRunV3C,
-    read_bloom: u64,
-    ok_out: *mut bool,
-    out: *mut CSiftHandoffRemap,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut part_to_aff = CGenMap::default();
-        crate::scope::store::pg::pg_try_copy(|| {
-            slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
-            let aff_s = sift_pg_base::guard::opt_slice(aff, (naff) as usize);
-            for a in 0..naff {
-                slot_rt::sift_f2s_gen_map_put(&mut part_to_aff, aff_s[a as usize].part_id + 1, a);
-            }
-        })?;
-        let res = crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = api::sift_f2s_lineage_plan_remap(
-                old.cast(),
-                diff,
-                log.cast(),
-                aff.cast(),
-                naff,
-                naff_runs,
-                runs,
-                (&raw const part_to_aff).cast(),
-                read_bloom,
-                out,
-            )
-        });
-        if !part_to_aff.gen_arr.is_null() {
-            sift_host_free(part_to_aff.gen_arr);
-        }
-        if !part_to_aff.val_arr.is_null() {
-            sift_host_free(part_to_aff.val_arr);
-        }
-        res
-    }
-}
 pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
-    heap: *mut HostRel,
+    heap: Option<&HostRel>,
     oids_out: &mut *mut u32,
     n_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut oids: *mut u8 = ptr::null_mut();
         crate::scope::store::pg::pg_try_copy(|| {
-            oids = crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null()).cast();
+            oids = crate::host::sift_preagg_stored_candidates(
+                heap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                0,
+                ptr::null(),
+            )
+            .cast();
         })?;
         let n = p_list_len(oids.cast());
         let arr = if n > 0 {
@@ -131,7 +83,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     Ok(())
 }
 pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
-    index: *mut HostRel,
+    index: &HostRel,
     creating: bool,
     pred_attnos: *mut i16,
     max_attnos: i32,
@@ -141,17 +93,17 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     unsafe {
         *nattnos_out = 0;
         *ok_out = false;
-        let specs = super::super::probe::scope_specs(index.cast());
+        let specs = super::super::probe::scope_specs(index.as_ptr().cast());
         let mut exprs = ptr::null_mut();
         sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_relation_get_index_expressions(index.cast(), &raw mut exprs, err)
+            storage::sift_f2s_pg_relation_get_index_expressions(index.as_ptr().cast(), &raw mut exprs, err)
         })?;
         let mut pred = ptr::null_mut();
         sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_relation_get_index_predicate(index.cast(), &raw mut pred, err)
+            storage::sift_f2s_pg_relation_get_index_predicate(index.as_ptr().cast(), &raw mut pred, err)
         })?;
-        let nkey = i32::from(sift_pg_sys::pg_pg_index_nkeyatts(sift_pg_sys::pg_relation_index(index.cast())));
-        let pairs = sift_scope_am_pairs(index);
+        let nkey = i32::from(sift_pg_sys::pg_pg_index_nkeyatts(sift_pg_sys::pg_relation_index(index.as_ptr().cast())));
+        let pairs = sift_scope_am_pairs(index.as_ptr());
         let mut pred_ok = true;
         if !pred.is_null() {
             let mut pok_u1: u64 = 0;
@@ -195,13 +147,13 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
-    index: *mut HostRel,
+    index: &HostRel,
     hdr: u32,
     gen_val: u64,
     vec: &mut CExtVec,
 ) -> Result<(), sift_host::SiftError> {
     let mut cp = ptr::null_mut();
-    unsafe { sift_pg_part_open(index, hdr, gen_val, 0, &mut cp) }?;
+    unsafe { sift_pg_part_open(Some(index), hdr, gen_val, 0, &mut cp) }?;
     let mut cb = 0i32;
     let mut cext = ptr::null_mut();
     unsafe { sift_pg_part_blocks(cp, &mut cb, &mut cext) }?;
@@ -229,25 +181,25 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
     }
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
-    rel: *mut HostRel,
+    rel: &HostRel,
     is_col_or_tbl_out: &mut bool,
     is_scoped_out: &mut bool,
     has_deps_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let ok = unsafe { reads::sift_f2s_pg_w6a_bridge_rel_flags(rel.cast()) != 0 };
+    let ok = unsafe { reads::sift_f2s_pg_w6a_bridge_rel_flags(rel.as_ptr().cast()) != 0 };
     *is_col_or_tbl_out = ok;
     *is_scoped_out = false;
     *has_deps_out = false;
     if !ok {
         return Ok(());
     }
-    let scoped = unsafe { reads::sift_f2s_pg_f2_scoped(rel.cast()) != 0 };
+    let scoped = unsafe { reads::sift_f2s_pg_f2_scoped(rel.as_ptr().cast()) != 0 };
     *is_scoped_out = scoped;
     if !scoped {
         let mut scopes: *mut u8 = ptr::null_mut();
         sift_pg_base::guard::call_host(|err| unsafe {
             host_try_copy(err, || {
-                scopes = api::sift_f2s_scope_dependents(rel).cast();
+                scopes = api::sift_f2s_scope_dependents(rel.as_ptr()).cast();
             })
         })?;
         *has_deps_out = !scopes.is_null();
@@ -256,7 +208,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     Ok(())
 }
 pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     desc: *const D,
     dvext_out: &mut *mut CSiftExtent,
@@ -270,14 +222,14 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
         *nblocks_out = 0;
         {
             crate::scope::store::pg::pg_try_copy(|| {
-                *ndv_out = crate::host::sift_dv_extents(&*rel, desc.cast(), dvext_out)
+                *ndv_out = crate::host::sift_dv_extents(&*rel.as_ptr(), desc.cast(), dvext_out)
             })
         }?;
         let d = &*desc.cast::<CSiftPartDesc>();
         if (d.ext_flags & 1) == 0 {
             let mut part = ptr::null_mut();
             crate::scope::store::pg::part_manifest::sift_pg_part_open_desc(
-                rel,
+                rel.as_ptr(),
                 ptr::from_ref(d).cast(),
                 part_id as u32,
                 &mut part,

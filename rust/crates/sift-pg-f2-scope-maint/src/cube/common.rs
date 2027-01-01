@@ -10,13 +10,33 @@ use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBytes};
 use sift_pg_base::zero::FromZeros;
 #[inline]
-pub(crate) unsafe fn palloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
+pub(crate) unsafe fn try_regrow_in(
+    cx: &HostMemCtx,
+    p: *mut u8,
+    new_bytes: usize,
+    zero: bool,
+) -> Result<core::ptr::NonNull<u8>, SiftError> {
     let mut eb = SiftErrBuf::uninit_header();
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, eb.as_mut_ptr()).cast::<u8>() }
+    let out = if p.is_null() {
+        unsafe {
+            sift_host_alloc(cx.as_ptr(), ptr::null_mut(), new_bytes.max(1), 8, zero, eb.as_mut_ptr()).cast::<u8>()
+        }
+    } else {
+        unsafe { sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr()) }
+    };
+    if let Some(nn) = core::ptr::NonNull::new(out) {
+        return Ok(nn);
+    }
+    Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, unsafe { &*eb.as_mut_ptr() }))
+}
+#[inline]
+pub(crate) unsafe fn palloc_in(cx: &HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
+    let mut eb = SiftErrBuf::uninit_header();
+    unsafe { sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 8, zero, eb.as_mut_ptr()).cast::<u8>() }
 }
 #[inline]
 pub(crate) unsafe fn palloc(bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { palloc_in(ptr::null_mut(), bytes, zero) }
+    unsafe { palloc_in(sift_pg_base::pg::context(ptr::null_mut()), bytes, zero) }
 }
 #[inline]
 pub(crate) unsafe fn repalloc_or_alloc(p: *mut u8, new_bytes: usize) -> *mut u8 {
@@ -26,7 +46,7 @@ pub(crate) unsafe fn repalloc_or_alloc(p: *mut u8, new_bytes: usize) -> *mut u8 
 pub(crate) unsafe fn regrow_in(cx: *mut HostMemCtx, p: *mut u8, new_bytes: usize) -> *mut u8 {
     unsafe {
         if p.is_null() {
-            palloc_in(cx, new_bytes, false)
+            palloc_in(sift_pg_base::pg::context(cx), new_bytes, false)
         } else {
             let mut eb = SiftErrBuf::uninit_header();
             sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr())
@@ -68,8 +88,8 @@ pub(crate) unsafe fn read_init_opt<T: FromZeros>(
     Ok(ok.then_some(val))
 }
 #[inline]
-pub(crate) fn new_pool_budget(limit: usize, live_cx: *mut HostMemCtx) -> abi::SiftScopePoolBudgetC {
-    abi::SiftScopePoolBudgetC { limit: limit as u64, used: 0, peak: 0, live_cx }
+pub(crate) fn new_pool_budget(limit: usize, live_cx: &HostMemCtx) -> abi::SiftScopePoolBudgetC {
+    abi::SiftScopePoolBudgetC { limit: limit as u64, used: 0, peak: 0, live_cx: live_cx.as_ptr() }
 }
 #[inline]
 pub(crate) unsafe fn sort_lazy_table<T, K: Ord>(
@@ -114,7 +134,8 @@ pub(crate) unsafe fn ensure_key_excl(
         if !(&*ex).is_null() {
             return Ok(());
         }
-        let p = palloc(core::mem::size_of::<abi::SiftKeyExclC>(), true).cast::<abi::SiftKeyExclC>();
+        let p =
+            sift_pg_base::pg::palloc0_checked(core::mem::size_of::<abi::SiftKeyExclC>())?.cast::<abi::SiftKeyExclC>();
         let excl = &mut *p;
         let st = cube::scube_init_inner(&mut excl.all, shape);
         if !st.is_ok() {
@@ -149,7 +170,7 @@ pub(crate) unsafe fn free_excl_tables(
 pub(crate) unsafe fn create_temp_mcxt(name: *const core::ffi::c_char) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let caller_cx = crate::host::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    unsafe { abi::sift_f2a_allocset_exact_create(caller_cx, name, &mut cx)? };
+    unsafe { abi::sift_f2a_allocset_exact_create(sift_pg_base::pg::context(caller_cx), name, &mut cx)? };
     Ok(cx)
 }
 #[inline]
@@ -176,13 +197,12 @@ pub(crate) unsafe fn for_each_timed_row(
     }
 }
 pub(crate) fn decode_gran_refs(
-    p: *const core::ffi::c_char,
-    len: u32,
+    bytes: &[u8],
     nrefs: u32,
     out: &mut [abi::SiftScopeGranRefC],
     err_msg: &str,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = wire::WireCurC::from_raw(p, len as usize);
+    let mut c = wire::WireCursor::new(bytes);
     let mut prev = 0i64;
     for (idx, slot) in out.iter_mut().take(nrefs as usize).enumerate() {
         let g = c.get_var();
@@ -209,7 +229,7 @@ pub(crate) const fn ord_i32(o: core::cmp::Ordering) -> i32 {
 }
 #[inline]
 pub(crate) unsafe fn pg_vec_push_in<T>(
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     ptr: &mut *mut T,
     len: &mut u32,
     cap: &mut u32,
@@ -219,7 +239,7 @@ pub(crate) unsafe fn pg_vec_push_in<T>(
     unsafe {
         if *len == *cap {
             let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
-            *ptr = regrow_in(mcxt, ptr.cast(), (ncap as usize) * core::mem::size_of::<T>()).cast::<T>();
+            *ptr = regrow_in(mcxt.as_ptr(), ptr.cast(), (ncap as usize) * core::mem::size_of::<T>()).cast::<T>();
             *cap = ncap;
         }
         ptr.add(*len as usize).write(val);
@@ -228,7 +248,7 @@ pub(crate) unsafe fn pg_vec_push_in<T>(
 }
 #[inline]
 pub(crate) unsafe fn pg_vec_push<T>(ptr: &mut *mut T, len: &mut u32, cap: &mut u32, init_cap: u32, val: T) {
-    unsafe { pg_vec_push_in(ptr::null_mut(), ptr, len, cap, init_cap, val) }
+    unsafe { pg_vec_push_in(sift_pg_base::pg::context(ptr::null_mut()), ptr, len, cap, init_cap, val) }
 }
 pub(crate) unsafe fn permute_fixed_records(buf: *mut u8, n: usize, rec_size: usize, order: &[usize]) {
     unsafe {
@@ -289,5 +309,4 @@ pub const fn em_min_rows(has_map_meas: bool, ndims: u16) -> u64 {
 }
 pub const SIFT_EXT_TOP2_MIN_ROWS: u32 = 128;
 pub const SIFT_L1_ROWBUF_FOLD_SMALL: usize = 512 * 1024;
-pub const SIFT_PATCH_OK: u32 = 0;
 pub use crate::f2::consts::SIFT_SCOPE_POOL_INLINE;

@@ -1,6 +1,8 @@
 use super::*;
 use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::pool::sift_scpool_close;
+use sift_pg_f2_storage::host::record_bytes;
 fn encode_member_grans(
     dst: &mut Vec<u8>,
     run_tmp: &mut Vec<u8>,
@@ -46,29 +48,29 @@ fn encode_member_grans(
     Ok(())
 }
 unsafe fn append_postings(
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
+    out_pool: &mut dyn ScopeOut,
     hdr: &SiftMemberPostHdrC,
     wr: &SiftMpostWriterC,
     data: Section<'_>,
     rdep: &[u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_f2a_scpool_append(out_pool, ptr::from_ref(hdr).cast(), size_of::<SiftMemberPostHdrC>() as u64)?;
+        out_pool.append(record_bytes(core::slice::from_ref(hdr)))?;
         let parts = u64::from(wr.nparts) * size_of::<SiftMemberPostPartC>() as u64;
         let blocks = u64::from(wr.nblocks) * size_of::<SiftMemberPostBlockC>() as u64;
         if parts > 0 {
-            sift_f2a_scpool_append(out_pool, wr.parts.cast(), parts)?;
+            out_pool.append(sift_pg_base::guard::opt_slice(wr.parts.cast(), (parts) as usize))?;
         }
         if blocks > 0 {
-            sift_f2a_scpool_append(out_pool, wr.blocks.cast(), blocks)?;
+            out_pool.append(sift_pg_base::guard::opt_slice(wr.blocks.cast(), (blocks) as usize))?;
         }
         sift_f2a_scpool_append_section(out_pool, data, 0, data.len())?;
-        let tail = sift_f2a_scpool_len(out_pool) & 7;
+        let tail = out_pool.len() & 7;
         if tail != 0 {
-            sift_f2a_scpool_append(out_pool, [0u8; 8].as_ptr().cast(), 8 - tail)?;
+            out_pool.append(&[0; 8][..(8 - tail) as usize])?;
         }
         if !rdep.is_empty() {
-            sift_f2a_scpool_append(out_pool, rdep.as_ptr().cast(), rdep.len() as u64)?;
+            out_pool.append(rdep)?;
         }
     }
     Ok(())
@@ -97,7 +99,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         hdr.blocks_off = hdr.parts_off + u64::from(wr.nparts) * (size_of::<SiftMemberPostPartC>() as u64);
         hdr.data_off = hdr.blocks_off + u64::from(wr.nblocks) * (size_of::<SiftMemberPostBlockC>() as u64);
         let written = append_postings(
-            out_pool,
+            &mut *out_pool,
             &hdr,
             wr,
             dsec,
@@ -134,7 +136,7 @@ struct PartBuildState {
 impl PartBuildState {
     fn new(w: &SiftMpostWriterC, pl: &SiftMpostLayoutC, force_coarse: bool, clo: i64, chi: i64) -> Self {
         let base_granule = if pl.nspans > 0 { unsafe { (&*pl.spans).global_base } } else { 0 };
-        let start_data_len = unsafe { sift_f2a_scpool_len((w.data.as_ptr()).cast()) };
+        let start_data_len = unsafe { (*(w.data.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len };
         let mut part = SiftMemberPostPartC {
             part_id: pl.part_id,
             part_gen_hash: pl.gen_hash,
@@ -173,11 +175,11 @@ impl PartBuildState {
                 return Ok(());
             }
             if !self.over_budget {
-                let cur_len = sift_f2a_scpool_len((w.data.as_ptr()).cast());
+                let cur_len = (*(w.data.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len;
                 if (cur_len - self.start_data_len) + (self.blk_buf.len() as u64) > self.budget {
                     self.over_budget = true;
                     w.nblocks = self.start_nblocks;
-                    sift_f2a_scpool_set_len((w.data.as_mut_ptr()).cast(), self.start_data_len);
+                    (*w.data.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).len = self.start_data_len;
                 } else {
                     mw_push_block_inner(
                         w,
@@ -279,7 +281,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         let budget = if !ar.budget.is_null() { ar.budget } else { out_shared };
         let mut w: SiftMpostWriterC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
-        sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, budget)?;
+        sift_rs_f2a_mpost_mw_init(&raw mut w, sift_pg_base::pg::context(mcxt), out_limit, budget)?;
         let w = &mut w;
         w.use_v2 = use_v2;
         let mut grans: Vec<u32> = Vec::with_capacity(64);
@@ -415,7 +417,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
         st
     }
 }
-pub fn sift_f2a_mpost_skip_gran_list(cr: &mut WireCurC, is_v2: bool) -> bool {
+pub fn sift_f2a_mpost_skip_gran_list(cr: &mut WireCursor<'_>, is_v2: bool) -> bool {
     let tag = cr.get_var();
     if cr.bad {
         return false;
@@ -427,11 +429,11 @@ pub fn sift_f2a_mpost_skip_gran_list(cr: &mut WireCurC, is_v2: bool) -> bool {
     let payload_n = if is_v2 { tag >> 2 } else { tag >> 1 };
     if is_bitmap {
         let nbytes = payload_n.div_ceil(8);
-        if (cr.rem() as u64) < nbytes {
+        if (cr.avail() as u64) < nbytes {
             cr.bad = true;
             return false;
         }
-        cr.p = cr.p.wrapping_add(nbytes as usize);
+        cr.skip_bytes(nbytes as usize);
     } else {
         for _ in 0..payload_n {
             if cr.bad {

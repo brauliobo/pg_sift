@@ -4,8 +4,9 @@ use sift_f2_cube::{
     abi_types_core::*, abi_types_io::*, abi_types_meta::*, abi_types_refresh::*, host_abi_types::*,
     opt_dir::OptDirHeader,
 };
+use sift_f2_scope_store::chunk_planes::ScopePlaneSpan;
 use sift_f2_scope_store::store_chunk_tree_abi_types::{CScopeChunkTreeHdr, CScopePackedRange, CScopeSubChunk};
-use sift_f2_scope_store::store_common_abi_types::{CScopeEmSpan, CScopePlaneSpan};
+use sift_f2_scope_store::store_common_abi_types::{CScopeEmSpan, CSiftScopeMemberKey};
 use sift_f2_scope_store::store_records::CScopePartMapEntry;
 
 crate::records! {
@@ -14,6 +15,8 @@ crate::records! {
         ndims, nmeasures, ndistinct, flags, gran_dir_off, cells_off, dim_leaf, dim_kind,
         meas_kind, meas_leaf, dist_leaf, max_groups_per_gran, bin_meas, nsketches, enum_leaf, bin_cut,
     }
+    sift_pg_base::abi::sift_types::CSiftPartDesc { part_gen, level, ext_flags, flags, header_blk, dv_blk, dv_nblocks, dv_gen, min_xid, max_xid, dv_max_xid, nrows, ndead, nbytes, key_lo, key_hi, time_min, time_max, tid_min, tid_max, col_delta_blk, col_delta_nblocks, col_delta_gen, ngranules, section_flags, dv_nrows, dv_time_min, dv_time_max, variant_exact_mask, member_min, member_max, member_bloom }
+    CSiftScopeMemberKey { member, key }
     SiftScopeTopKBlockC { raw_off, stored_off }
     SiftScopeTopKBlock64C { raw_off, stored_off }
     SiftScopeCubeHeaderC { flags, nleaf_aggs, ndims, nrollups, raw_len, comp_len, row_count }
@@ -57,7 +60,7 @@ crate::records! {
     CScopePartMapEntry { part_gen, base_granule_idx, ngranules }
     CScopePackedRange { raw_off, raw_len, blob_off, blob_len }
     CScopeSubChunk { off, len, crc }
-    CScopePlaneSpan { off, nrec, width }
+    ScopePlaneSpan { off, nrec, width }
     CScopeEmSpan { raw_off, blob_off, cube_base, raw_len, blob_len, encoded_len, entries }
     CScopeChunkTreeHdr {
         magic, version, nchunks, hot_hdr_off, hot_hdr_len, hot_hdr_raw_len, hot_hdr_crc, cold_stream_off, raw_total_len,

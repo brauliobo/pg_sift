@@ -576,12 +576,7 @@ StaticAssertDecl(sizeof(SiftScopeChunkStats) == 232, "SiftScopeChunkStats Rust A
 #endif
 StaticAssertDecl(sizeof(SiftScopeMemberKey) == 16, "SiftScopeMemberKey Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeSpill) == 1376, "SiftScopeSpill Rust ABI parity");
-StaticAssertDecl(sizeof(SiftHandoffLen) == 24, "SiftHandoffLen Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopePoolBudget) == 32, "SiftScopePoolBudget Rust ABI parity");
-StaticAssertDecl(sizeof(SiftHandoffWriter) == 1456, "SiftHandoffWriter Rust ABI parity");
-#ifdef SIFT_TESTING
-StaticAssertDecl(sizeof(SiftHandoffReader) == 1456, "SiftHandoffReader Rust ABI parity");
-#endif
 #include "utils/inval.h"
 #include "utils/syscache.h"
 StaticAssertDecl(sizeof(SiftScopeNeedMask) == 48, "SiftScopeNeedMask Rust ABI parity");
@@ -609,7 +604,6 @@ typedef struct CProbeEnv
 #include "col/f2/preagg/v2.h"
 StaticAssertDecl(sizeof(SiftMeasMask) == 16, "SiftMeasMask Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeShape) == 72, "SiftScopeShape Rust ABI parity");
-StaticAssertDecl(sizeof(SiftScopeNewest) == 16, "SiftScopeNewest Rust ABI parity");
 StaticAssertDecl(sizeof(SiftF2ScopeCell) == 32, "SiftF2ScopeCell Rust ABI parity");
 StaticAssertDecl(sizeof(SiftPendDelIndex) == 64, "SiftPendDelIndex Rust ABI parity");
 StaticAssertDecl(sizeof(MapDispatch) == 4096, "MapDispatch Rust ABI parity");

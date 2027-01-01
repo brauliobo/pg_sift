@@ -118,7 +118,6 @@ opaque_handle!(
     HostRowBuf,
     HostScan,
     HostScopeBuildStats,
-    HostScopeEntity,
     HostSlot,
     PgCustomScanState,
     HostTableState,

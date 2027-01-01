@@ -129,47 +129,30 @@ pub(crate) fn sift_rs_f2b_list_reads(has_parent: bool, cols: &[ListColMetaFfi], 
     let cs = to_col_metas(cols);
     list_reads(has_parent, &cs, leaf as usize)
 }
-pub(crate) unsafe fn sift_rs_f2b_lists_validate_bind(
-    cols: *const ListColMetaFfi,
-    ncols: u32,
+pub(crate) fn sift_rs_f2b_lists_validate_bind(
+    cols: &[ListColMetaFfi],
     base_nmeas: u16,
-    lists: *const CSiftScopeListMeasures,
+    lists: &CSiftScopeListMeasures,
 ) -> bool {
-    unsafe {
-        if lists.is_null() {
-            return true;
-        }
-        let l = &*lists;
-        if l.n == 0 {
-            return true;
-        }
-        if usize::from(l.n) > LIST_MAX {
-            return false;
-        }
-        let cs = to_col_metas(opt_slice(cols, ncols as usize));
-        let ms = to_measure_metas(l);
-        validate_bind_lists(&cs, base_nmeas, &ms)
-    }
+    usize::from(lists.n) <= LIST_MAX && validate_bind_lists(&to_col_metas(cols), base_nmeas, &to_measure_metas(lists))
 }
-pub(crate) unsafe fn sift_rs_f2b_lists_buckets_match(
+pub(crate) fn sift_rs_f2b_lists_buckets_match(
     has_parent: bool,
     cols: &[ListColMetaFfi],
     base_nmeas: u16,
     map_n: u16,
-    lists: *const CSiftScopeListMeasures,
+    lists: Option<&CSiftScopeListMeasures>,
 ) -> bool {
-    unsafe {
-        let cs = to_col_metas(cols);
-        let ms = if lists.is_null() { Vec::new() } else { to_measure_metas(&*lists) };
-        lists_buckets_match(has_parent, &cs, usize::from(base_nmeas), usize::from(map_n), &ms)
-    }
+    let cs = to_col_metas(cols);
+    let ms = lists.map_or_else(Vec::new, to_measure_metas);
+    lists_buckets_match(has_parent, &cs, usize::from(base_nmeas), usize::from(map_n), &ms)
 }
 pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     has_parent: bool,
     base_nmeas: u16,
     cols: &[ListColMetaFfi],
     p1_cols: &[ListP1ColFfi],
-    lists_out: *mut CSiftScopeListMeasures,
+    lists_out: &mut CSiftScopeListMeasures,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -292,17 +275,17 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
         *nel_out = uniq.len() as i32;
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_list_find_slot(
-    lists: *const CSiftScopeListMeasures,
+pub(crate) fn sift_rs_f2b_list_find_slot(
+    lists: Option<&CSiftScopeListMeasures>,
     slot: u16,
     entry_idx_out: &mut i32,
     kind_out: &mut u8,
     enum_idx_out: &mut i32,
 ) -> bool {
-    if lists.is_null() {
+    let Some(lists) = lists else {
         return false;
-    }
-    let ms = to_measure_metas(unsafe { &*lists });
+    };
+    let ms = to_measure_metas(lists);
     let Some((ei, kind, en)) = find_list_slot_owner(&ms, slot) else {
         return false;
     };

@@ -1,13 +1,12 @@
 use super::TCheck;
 use crate::cube::abi::Section;
-use crate::cube::gran_source::GranuleOps;
+use crate::cube::gran_source::SourceOps;
 use crate::cube::out::OutRef;
 use crate::f2::cube::abi::{
     SIFT_SMETA_ENTITY_MONTH, SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeGranSourceC, SiftScopeMemberKeyC,
     SiftScopeMetaC, SiftScopePairMapC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeZoneC,
 };
 use crate::f2::cube::palloc;
-use crate::scope::store::structs::CScopeParts;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
 struct TestBuildReq {
@@ -132,7 +131,7 @@ impl SynthWorld {
         out
     }
 }
-unsafe fn synth_head(arg: *mut CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
+unsafe fn synth_head(arg: *const (), gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
     unsafe {
         let w = &*arg.cast::<SynthWorld>();
         let g = &w.grans[gidx as usize];
@@ -143,7 +142,7 @@ unsafe fn synth_head(arg: *mut CScopeParts, gidx: u32) -> Result<SiftScopeGranHe
         Ok(h)
     }
 }
-unsafe fn synth_rows(arg: *mut CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), sift_host::SiftError> {
+unsafe fn synth_rows(arg: *const (), gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let w = &*arg.cast::<SynthWorld>();
         let g = &w.grans[gidx as usize];
@@ -156,8 +155,7 @@ unsafe fn synth_rows(arg: *mut CScopeParts, gidx: u32, r: &mut SiftScopeRowsFull
         Ok(())
     }
 }
-static SYNTH_OPS: GranuleOps =
-    GranuleOps { head: synth_head, rows: Some(synth_rows), cube: None, member_mask: None, members: None };
+static SYNTH_OPS: SourceOps = SourceOps::Synthetic { head: synth_head, rows: synth_rows };
 fn build_and_verify(w: &mut SynthWorld, t: &mut TCheck, mem_budget: usize, flags: u32) -> (u64, u64, u64, u64, u32) {
     unsafe {
         let n = w.pairs.len();
@@ -177,7 +175,7 @@ fn build_and_verify(w: &mut SynthWorld, t: &mut TCheck, mem_budget: usize, flags
             nparts: w.nparts,
             granules_per_part: w.g_per_part,
             pm,
-            src: SiftScopeGranSourceC::new(core::ptr::from_mut(w).cast(), &SYNTH_OPS),
+            src: SiftScopeGranSourceC::synthetic(w, &SYNTH_OPS),
             out: &raw mut out_buf,
             evictions_out: &raw mut evictions,
             l1_flushes_out: &raw mut l1_flushes,
@@ -322,7 +320,7 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
             shape.nmeas = 1;
             let mut em_acc = ptr::null_mut();
             let st_b = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
-                ptr::null_mut(),
+                sift_pg_base::pg::context(ptr::null_mut()),
                 shape,
                 ptr::null(),
                 0,

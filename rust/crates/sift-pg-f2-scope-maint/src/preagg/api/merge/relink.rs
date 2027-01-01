@@ -140,7 +140,7 @@ impl MergeRunHost for StoredRuns<'_, '_> {
     fn check_dv_aligned(&mut self, si: u32) -> Result<bool, SiftError> {
         let source = &self.job.lineage.sources[si as usize];
         // SAFETY: the index is open.
-        unsafe { deletes_aligned(self.job.cubes.index.as_ptr(), self.job.previous, source) }
+        unsafe { deletes_aligned(&*self.job.cubes.index.as_ptr(), self.job.previous, source) }
     }
 
     fn check_lookup_slot(&mut self, rec_slot: usize, phys_off: u32) -> Result<LookupState, SiftError> {

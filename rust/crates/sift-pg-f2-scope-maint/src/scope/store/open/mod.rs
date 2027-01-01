@@ -19,13 +19,11 @@ use super::caches::CSiftScopeSpan;
 use super::common::host_palloc;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg::phase_stats::note_fallback;
-use super::pg::{
-    pg_try_copy, sift_pg_w4_readiness, sift_pg_w4_table_close_nolock, sift_pg_w5b_open_stale_err, sift_pg_w5b_plan_get,
-};
+use super::pg::{pg_try_copy, sift_pg_w4_table_close_nolock, sift_pg_w5b_open_stale_err, sift_pg_w5b_plan_get};
 use super::pg_leaf::sift_pg_mcxt_create;
-use super::scan_storage::CSiftScopeStorage;
+use super::scan_storage::{CSiftScopeStorage, base_readiness};
 use super::slot_abi::CPlanSnapshot;
-use super::storage_api::sift_scope_storage_ref;
+use super::storage_rt::storage_ref;
 use super::structs::{CScopeParts, ScopeHandle};
 use super::types::{sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end};
 use crate::f2::cube::abi::SiftScopeMetaC;
@@ -124,11 +122,11 @@ impl<'a> ScopeRead<'a, '_> {
         }
     }
     fn unready(&self) -> Result<Option<&'static CStr>, SiftError> {
-        let (base, mut readiness) = (self.base.as_ptr(), 0);
+        let base = self.base.as_ptr();
         // SAFETY: the relation is open and the snapshot live.
         unsafe {
             let store = self.store()?;
-            sift_pg_w4_readiness(base, self.snap.as_ptr(), &mut readiness)?;
+            let readiness = pg_try_copy(|| base_readiness(base, self.snap.as_ptr()))??;
             Ok(match readiness {
                 0 if self.summary.is_some() => None,
                 0 => {
@@ -145,7 +143,7 @@ impl<'a> ScopeRead<'a, '_> {
     fn store(&self) -> Result<*mut CF2Store, SiftError> {
         let mut store = ptr::null_mut();
         // SAFETY: the base relation is open.
-        unsafe { sift_pg_f2_store_open(self.base.as_ptr(), &mut store) }?;
+        unsafe { sift_pg_f2_store_open(self.base.as_ptr().cast::<sift_abi::HostRel>().as_ref(), &mut store) }?;
         Ok(store.cast())
     }
     /// Opens the summary as it is: the caller checked that it can be read. The scope takes the summary over.
@@ -154,10 +152,10 @@ impl<'a> ScopeRead<'a, '_> {
         loop {
             // SAFETY: the relations of the read are open and its snapshot is live.
             let stale = unsafe {
-                let mut opener = Opener::new(self, store)?;
+                let mut opener = Opener::new(self, &mut *store)?;
                 match opener.run()? {
                     Opened::Served => {
-                        let scope = opener.sc;
+                        let scope = ptr::from_mut(opener.sc);
                         return Ok(OpenScope::from_served(scope, self.summary.take()));
                     }
                     Opened::Refused(why) => {
@@ -184,79 +182,67 @@ impl<'a> ScopeRead<'a, '_> {
     }
 }
 /// One attempt to open a summary; everything it allocates is in `cx`.
-struct Opener<'a> {
-    read: &'a ScopeRead<'a, 'a>,
+struct Opener<'r, 'cx> {
+    read: &'r ScopeRead<'r, 'r>,
     rel: *mut HostRel,
     /// The relation the summary is stored in.
     owner: *mut HostRel,
     heap: *mut HostRel,
-    store: *mut CF2Store,
+    store: &'cx mut CF2Store,
     cx: *mut HostMemCtx,
-    plan: *const CPlanSnapshot,
-    sref: *const CSiftManifestScopeRef,
-    sc: *mut ScopeHandle,
-    cfg: *mut CScopeCfgFull,
-    p: *mut CScopeParts,
+    plan: &'cx CPlanSnapshot,
+    sref: Option<&'cx CSiftManifestScopeRef>,
+    sc: &'cx mut ScopeHandle,
+    cfg: &'cx mut CScopeCfgFull,
+    p: Option<&'cx mut CScopeParts>,
     /// The members changed since the summary, before their translation to codes.
-    edits: (*const i64, u32),
+    edits: &'cx [i64],
 }
-impl<'a> Opener<'a> {
-    unsafe fn new(read: &'a ScopeRead<'a, 'a>, store: *mut CF2Store) -> Result<Self, SiftError> {
+fn unopened() -> SiftError {
+    SiftError::invariant("scope parts are read before they are opened")
+}
+impl<'r, 'cx> Opener<'r, 'cx> {
+    /// # Safety
+    /// The relations of the read are open and its snapshot is live while the opened scope is used.
+    unsafe fn new(read: &'r ScopeRead<'r, 'r>, store: &'cx mut CF2Store) -> Result<Self, SiftError> {
         let (rel, mut cx, mut plan) = (read.base.as_ptr(), ptr::null_mut(), ptr::null());
-        // SAFETY: the relation of the read is open.
+        // SAFETY: the relation of the read is open; `cx` holds the handle, the plan and the reference.
         unsafe {
             sift_pg_base::guard::call_host(|eb| {
                 let name = c"sift scope reader".as_ptr();
-                sift_pg_mcxt_create(mcxt_current(), name, false, &mut cx, eb)
+                sift_pg_mcxt_create(sift_pg_base::pg::context(mcxt_current()), name, false, &mut cx, eb)
             })?;
-            sift_pg_w5b_plan_get(rel, cx, true, &mut plan)?;
+            sift_pg_w5b_plan_get(&*rel, sift_pg_base::pg::context(cx), true, &mut plan)?;
+            let _cx = PgMcxtGuard::switch(cx);
+            let sc = &mut *host_palloc(size_of::<ScopeHandle>(), true)?.cast::<ScopeHandle>();
+            let cfg = &mut *host_palloc(size_of::<CScopeCfgFull>(), false)?.cast::<CScopeCfgFull>();
+            let sref = pg_try_copy(|| storage_ref(&read.storage(), plan.cast(), read.ord))??.as_ref();
+            let heap = if sift_pg_store_is_table(ptr::from_ref(store).cast()) {
+                rel
+            } else {
+                FactTable::of(&*rel)?.into_raw()
+            };
+            let (owner, plan) = (read.summaries(), &*plan.cast::<CPlanSnapshot>());
+            Ok(Self { read, rel, owner, heap, store, cx, plan, sref, sc, cfg, p: None, edits: &[] })
         }
-        Ok(Self {
-            read,
-            rel,
-            owner: read.summaries(),
-            heap: ptr::null_mut(),
-            store,
-            cx,
-            plan: plan.cast(),
-            sref: ptr::null(),
-            sc: ptr::null_mut(),
-            cfg: ptr::null_mut(),
-            p: ptr::null_mut(),
-            edits: (ptr::null(), 0),
-        })
     }
     unsafe fn run(&mut self) -> Result<Opened, SiftError> {
-        // SAFETY: `new` created `cx`, and `load` fills what `ScopeOpenHost` reads.
+        // SAFETY: `new` created `cx`.
         unsafe {
             let _cx = PgMcxtGuard::switch(self.cx);
-            self.load()?;
             open_scope(self, &self.read.request)
         }
     }
-    unsafe fn load(&mut self) -> Result<(), SiftError> {
-        // SAFETY: the storage relations are open and the plan is a snapshot of the base.
-        unsafe {
-            self.sc = host_palloc(size_of::<ScopeHandle>(), true)?.cast();
-            self.cfg = host_palloc(size_of::<CScopeCfgFull>(), false)?.cast();
-            let (plan, read) = (self.plan.cast(), self.read);
-            self.sref = pg_try_copy(|| sift_scope_storage_ref(&read.storage(), plan, read.ord))?;
-            if sift_pg_store_is_table(self.store.cast()) {
-                self.heap = self.rel;
-                return Ok(());
-            }
-            self.heap = FactTable::of(&*self.rel)?.into_raw();
-            Ok(())
-        }
-    }
     fn meta(&self) -> &SiftScopeMetaC {
-        // SAFETY: `load` allocated the handle zeroed, and the summary is opened into it.
-        unsafe { &(*self.sc).meta }
+        &self.sc.meta
+    }
+    fn parts(&mut self) -> Result<&mut CScopeParts, SiftError> {
+        self.p.as_deref_mut().ok_or_else(unopened)
     }
     unsafe fn abandon(self) -> Result<(), SiftError> {
-        // SAFETY: `run` allocated the handle; nothing of `cx` is used afterwards.
+        // SAFETY: `new` allocated the handle; nothing of `cx` is used afterwards.
         unsafe {
-            (*self.sc).close_reader()?;
+            self.sc.close_reader()?;
             pg_mcxt_delete(self.cx);
             if self.heap != self.rel {
                 sift_pg_w4_table_close_nolock(self.heap);

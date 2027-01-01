@@ -5,13 +5,6 @@ use core::ptr;
 pub(crate) unsafe fn sift_pck2_exact(s: Section<'_>) -> bool {
     unsafe { rs_out(false, |o| crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(s, o)) }
 }
-pub(crate) unsafe fn sift_pck2_iter_open_from(s: Section<'_>, start_member: i64) -> *mut SiftPairIterC {
-    unsafe {
-        rs_out(ptr::null_mut(), |o| {
-            crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_open_from(s, start_member, o)
-        })
-    }
-}
 pub(crate) unsafe fn sift_pck2_overlay_pairmap(
     s: Section<'_>,
     edits: *mut SiftScopePairMapC,
@@ -28,7 +21,7 @@ pub(crate) unsafe fn sift_pck2_overlay_pairmap(
     }
 }
 pub(crate) unsafe fn sift_scope_build_add_part_owned(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
     part_id: u64,

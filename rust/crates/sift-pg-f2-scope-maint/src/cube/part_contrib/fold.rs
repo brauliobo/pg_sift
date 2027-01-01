@@ -23,33 +23,30 @@ pub(super) struct SbldPcontribInfo {
     pub(super) nactive: u32,
     pub(super) keys: *mut *mut KeyAccC,
 }
-pub(super) unsafe fn sbld_pcontrib_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldPcontribInfo {
-    let mut info = SbldPcontribInfo { time_leaf: -1, ..Default::default() };
-    unsafe {
-        sift_f2a_sbld_pcontrib_info(
-            b,
-            &mut info.track,
-            &mut info.has_part_ids,
-            &mut info.l1_full_shape,
-            &mut info.cur_part_id,
-            &mut info.cur_part_gen,
-            &mut info.shape,
-            &mut info.time_leaf,
-            &mut info.flags,
-            &mut info.run_cx,
-            &mut info.acc_cx,
-            &mut info.l1pool_limit,
-            &mut info.pool_budget,
-            &mut info.pcw,
-            &mut info.pcw_sec,
-            &mut info.pcw_hdr,
-            &mut info.pcw_ready,
-            &mut info.nruns,
-            &mut info.nactive,
-            &mut info.keys,
-        );
+pub(super) fn sbld_pcontrib_info(b: &mut crate::cube::abi::RustScopeBuild) -> SbldPcontribInfo {
+    SbldPcontribInfo {
+        track: b.multi_part_ids
+            && (b.spec.flags & crate::cube::abi::SIFT_SMETA_L1_MEAS_ONLY) != 0
+            && shape_needs_pcontrib(b.spec.shape),
+        has_part_ids: b.has_part_ids,
+        l1_full_shape: b.spec.l1_full_shape,
+        cur_part_id: b.cur_part_id,
+        cur_part_gen: b.cur_part_gen,
+        shape: b.spec.shape,
+        time_leaf: b.spec.time_leaf,
+        flags: b.spec.flags,
+        run_cx: b.run_cx,
+        acc_cx: b.acc_cx,
+        l1pool_limit: b.l1pool.limit,
+        pool_budget: b.pool_budget,
+        pcw: &raw mut b.pcw,
+        pcw_sec: &raw mut b.pcw_sec,
+        pcw_hdr: &raw mut b.pcw_hdr,
+        pcw_ready: b.pcw_ready,
+        nruns: b.nruns,
+        nactive: b.nactive,
+        keys: b.keys,
     }
-    info
 }
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -58,7 +55,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     key_ord: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let SbldPcontribInfo { shape, time_leaf, flags, pcw_sec, pcw_hdr, pcw_ready, .. } = sbld_pcontrib_info(b);
+        let SbldPcontribInfo { shape, time_leaf, flags, pcw_sec, pcw_hdr, pcw_ready, .. } = sbld_pcontrib_info(&mut *b);
         if !pcw_ready {
             return Ok(false);
         }
@@ -140,7 +137,8 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let SbldPcontribInfo { has_part_ids, l1_full_shape, cur_part_id, cur_part_gen, .. } = sbld_pcontrib_info(b);
+        let SbldPcontribInfo { has_part_ids, l1_full_shape, cur_part_id, cur_part_gen, .. } =
+            sbld_pcontrib_info(&mut *b);
         let kr = &mut *k;
         if l1_full_shape && cur_part_gen != 0 {
             if kr.open_part_gen != 0 && kr.open_part_gen != cur_part_gen {
@@ -186,7 +184,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
             nactive,
             keys,
             ..
-        } = sbld_pcontrib_info(b);
+        } = sbld_pcontrib_info(&mut *b);
         if !(&*pcw).inited {
             return Ok(());
         }
@@ -229,7 +227,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
             } else {
                 pool_limit.min(u64::from(SIFT_SCOPE_SPILL_BLK))
             };
-            return sift_rs_f2a_pcw_init_budget(out_pcw, run_cx, plim, pool_budget);
+            return sift_rs_f2a_pcw_init_budget(out_pcw, sift_pg_base::pg::context(run_cx), plim, pool_budget);
         }
         Ok(())
     }
@@ -282,7 +280,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
             }
         }
         let mcxt = sift_host_current_mcxt();
-        if let Err(e) = sift_rs_f2a_pcw_init_budget(pcw, mcxt, pool_limit, pool_budget) {
+        if let Err(e) = sift_rs_f2a_pcw_init_budget(pcw, sift_pg_base::pg::context(mcxt), pool_limit, pool_budget) {
             pfree(metas.cast_mut());
             return Err(e);
         }

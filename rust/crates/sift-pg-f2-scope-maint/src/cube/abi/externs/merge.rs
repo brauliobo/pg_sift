@@ -3,7 +3,6 @@ use crate::cube::out::OutRef;
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::host::{sift_mem_delete_release, sift_mem_reset_release, sift_progress_build_count};
-use core::ptr;
 use sift_pg_base::pg::PgBytes;
 #[inline]
 pub unsafe fn sift_f2a_part_source_info(
@@ -117,15 +116,15 @@ pub unsafe fn sift_f2a_spec_join_full_info(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_mcxt_delete_release(cx: *mut HostMemCtx) {
+pub unsafe fn sift_f2a_mcxt_delete_release(cx: &HostMemCtx) {
     unsafe {
-        sift_mem_delete_release(cx);
+        sift_mem_delete_release(cx.as_ptr());
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_mcxt_reset_release(cx: *mut HostMemCtx) {
+pub unsafe fn sift_f2a_mcxt_reset_release(cx: &HostMemCtx) {
     unsafe {
-        sift_mem_reset_release(cx);
+        sift_mem_reset_release(cx.as_ptr());
     }
 }
 #[inline]
@@ -274,15 +273,15 @@ pub unsafe fn sift_f2a_handoff_writer_init(
     slot_cap: u64,
     fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
-    wcx: *mut HostMemCtx,
+    wcx: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     {
         unsafe {
             crate::f2::scope::store::spill_handoff::sift_handoff_writer_init(
-                hw.cast(),
+                &mut *hw.cast(),
                 slot_shm.cast(),
                 slot_cap,
-                fs,
+                &mut *fs,
                 name,
                 wcx,
             );
@@ -296,17 +295,15 @@ pub unsafe fn sift_f2a_handoff_finish(
     len_out: *mut SiftHandoffLenC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let len = sift_pg_base::pg::pg_try_call(|| crate::scope::store::cow::api::sift_handoff_finish(hw.cast()))?;
+        let len =
+            sift_pg_base::pg::pg_try_call(|| crate::scope::store::cow::api::sift_handoff_finish(&mut *hw.cast()))?;
         *len_out.cast::<crate::scope::store::spill_handoff::CSiftHandoffLen>() = len;
         Ok(())
     }
 }
 #[inline]
 pub unsafe fn sift_f2a_handoff_writer_abort(hw: *mut crate::f2::scope::store::spill_handoff::CSiftHandoffWriter) {
-    unsafe {
-        let w = &mut *hw;
-        close_temp_file(ptr::from_mut(&mut w.file).cast());
-    }
+    unsafe { &mut *hw }.lz4.close_files();
 }
 #[inline]
 pub unsafe fn sift_f2a_handoff_reader_open(
@@ -323,19 +320,17 @@ pub unsafe fn sift_f2a_handoff_reader_open(
     };
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::scope::store::cow::api::sift_handoff_reader_open(hr, slot_shm.cast(), hlen, fs, name)
+            crate::scope::store::cow::api::sift_handoff_reader_open(&mut *hr, slot_shm.cast(), hlen, &mut *fs, name)
         })
     }
 }
 #[inline]
 pub unsafe fn sift_f2a_handoff_reader_close(hr: *mut crate::scope::store::spill_handoff::CSiftHandoffReader) {
     unsafe {
-        crate::f2::scope::store::cow::api::sift_handoff_reader_close(hr);
+        crate::f2::scope::store::cow::api::sift_handoff_reader_close(&mut *hr);
     }
 }
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_handoff_delete_file(fs: *mut sift_abi::PgSharedFileSet, name: *const c_char) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_buf_file_delete_file_set(fs.cast(), name.cast(), err) });
-}
+pub(crate) use crate::scope::store::spill_handoff::sift_handoff_delete_file as sift_f2a_handoff_delete_file;
 #[inline]
 pub unsafe fn sift_f2a_merge_job_range_done(job: *const SiftScopeMergeJobC) -> Result<(), sift_host::SiftError> {
     unsafe {

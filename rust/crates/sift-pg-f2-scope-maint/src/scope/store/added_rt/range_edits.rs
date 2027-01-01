@@ -1,10 +1,9 @@
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_PATCH_MEMBERS, SiftScopeCubeAccC, SiftScopeDirtyC, SiftScopeEditC, SiftScopeL2RootC,
-    SiftScopeQueryNeedsC, SiftScopeSpanC,
+    SIFT_SCOPE_PATCH_MEMBERS, SiftScopeCubeAccC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeQueryNeedsC, SiftScopeSpanC,
 };
-use crate::f2::cube::cube::{sift_scube_dset_append, sift_scube_dset_ids, sift_scube_free};
+use crate::f2::cube::cube::{sift_scube_dset_ids, sift_scube_free};
 use crate::f2::cube::dayblock::{sift_rs_f2a_scube_merge_leaves, sift_scube_flatten_leaves};
-use crate::f2::cube::delta::patch::fetch_member_cubes;
+use crate::f2::cube::delta::patch::{fetch_member_cubes, free_member_cubes};
 use crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out;
 use crate::f2::cube::overlay::{sift_rs_f2a_scope_overlay_classify, sift_scope_edit_free};
 use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
@@ -19,7 +18,7 @@ pub(crate) struct ExtraDsets {
 }
 
 impl ExtraDsets {
-    pub(crate) unsafe fn collect_from(&mut self, cube: *const SiftScopeCubeAccC) {
+    pub(crate) unsafe fn collect_from(&mut self, cube: &SiftScopeCubeAccC) {
         unsafe {
             let c = &*cube;
             let nd = usize::from(c.shape.ndsets).min(2);
@@ -31,30 +30,31 @@ impl ExtraDsets {
                 if (*ds).overflow {
                     self.overflow[d] = true;
                 } else {
-                    let mut n = 0u32;
-                    let ids = sift_scube_dset_ids(cube, d as u32, &mut n);
-                    if n > 0 && !ids.is_null() {
-                        self.ids[d].extend_from_slice(opt_slice(ids, n as usize));
-                    }
+                    self.ids[d].extend_from_slice(sift_scube_dset_ids(c, d as u32));
                 }
             }
         }
     }
 
-    pub(crate) unsafe fn apply_to(&self, sc: &ScopeHandle, out_ptr: *mut SiftScopeCubeAccC) {
+    pub(crate) unsafe fn apply_to(
+        &self,
+        sc: &ScopeHandle,
+        out_ptr: &mut SiftScopeCubeAccC,
+    ) -> Result<(), sift_host::SiftError> {
         unsafe {
-            let p = &*sc.entity.arg;
+            let p = sc.parts();
             let out = &mut *out_ptr;
-            let nd = (*p.sc).shape.ndsets;
+            let nd = p.cfg().shape.ndsets;
             out.shape.ndsets = nd;
             for d in 0..usize::from(nd).min(2) {
                 if self.overflow[d] {
-                    sift_scube_dset_append(out_ptr, d as u32, ptr::null(), 1);
+                    out.append_dset(d, None)?;
                 } else if !self.ids[d].is_empty() {
-                    sift_scube_dset_append(out_ptr, d as u32, self.ids[d].as_ptr(), self.ids[d].len() as u32);
+                    out.append_dset(d, Some(&self.ids[d]))?;
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -62,21 +62,18 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
     sc: &ScopeHandle,
     key: i64,
     found_root: bool,
-    rb: *const SiftScopeL2RootC,
+    rb: &SiftScopeL2RootC,
     any_dirty: bool,
-    ed_out: *mut SiftScopeEditC,
+    ed_out: &mut SiftScopeEditC,
     can_range: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ed_out = SiftScopeEditC::default();
         *can_range = true;
-        let p = &*sc.entity.arg;
+        let p = sc.parts();
         let (mut ch, mut nch): (*const i64, u32) = (sc.changed.cast_const(), sc.nchanged);
         if !p.key_edits.is_null() && p.nkey_edits > 0 {
-            let edits = {
-                let ptr: *const SiftScopeDirtyC = p.key_edits.cast();
-                opt_slice(ptr, p.nkey_edits as usize)
-            };
+            let edits = opt_slice(p.key_edits, p.nkey_edits as usize);
             if let Ok(idx) = edits.binary_search_by_key(&key, |e| e.key) {
                 ch = edits[idx].members;
                 nch = edits[idx].nmembers;
@@ -88,16 +85,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
             return Ok(());
         }
         let r_ptr = if found_root { rb } else { ptr::null() };
-        sift_rs_f2a_scope_overlay_classify(
-            &sc.meta,
-            r_ptr,
-            key,
-            (&raw const sc.entity).cast(),
-            ch,
-            ptr::null(),
-            nch,
-            ed_out,
-        )?;
+        sift_rs_f2a_scope_overlay_classify(&sc.meta, r_ptr, key, sc.entity(), ch, ptr::null(), nch, ed_out)?;
         let ed = &*ed_out;
         let nedit = ed.nadded + ed.nremoved;
         if nedit == 0 {
@@ -117,11 +105,11 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
 pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
     sc: &ScopeHandle,
     ed: &SiftScopeEditC,
-    q_ptr: *const CSiftScopeQueryNeeds,
+    q_ptr: &CSiftScopeQueryNeeds,
     lo: i64,
     hi: i64,
     want_dist_days: bool,
-    out_ptr: *mut SiftScopeCubeAccC,
+    out_ptr: &mut SiftScopeCubeAccC,
     have: &mut bool,
     extra_dsets: &mut ExtraDsets,
     ok: &mut bool,
@@ -139,9 +127,8 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
             return Ok(());
         }
         let span = SiftScopeSpanC { lo, hi, all: false, hi_open: false };
-        let (cubes, mut has) = fetch_member_cubes((&raw const sc.entity).cast(), &all, span)?;
-        let n = all.len();
-        let mut sub_q = *q_ptr.cast::<SiftScopeQueryNeedsC>();
+        let mut cubes = fetch_member_cubes(sc.entity(), &all, span)?;
+        let mut sub_q = *core::ptr::from_ref(q_ptr).cast::<SiftScopeQueryNeedsC>();
         if want_dist_days {
             sub_q.distinct = false;
             sub_q.need.distinct = false;
@@ -151,10 +138,10 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
         if *have {
             for &rm in rem_s {
                 let at = all.partition_point(|&v| v < rm);
-                if at < n && has[at] {
-                    sift_scube_flatten_leaves(cubes.add(at));
+                if let Some(cube) = &mut cubes[at] {
+                    sift_scube_flatten_leaves(cube);
                     let mut sub_ok = false;
-                    let st = sift_rs_f2a_scope_cube_take_out(out_ptr, cubes.add(at), &sub_q, &mut sub_ok);
+                    let st = sift_rs_f2a_scope_cube_take_out(out_ptr, cube, &sub_q, &mut sub_ok);
                     if st.is_err() {
                         status = st;
                         break;
@@ -169,31 +156,24 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
         if status.is_ok() && *ok {
             for &ad in add_s {
                 let at = all.partition_point(|&v| v < ad);
-                if at < n && has[at] {
-                    if want_dist_days {
-                        extra_dsets.collect_from(cubes.add(at));
-                    }
-                    sift_scube_flatten_leaves(cubes.add(at));
-                    if *have {
-                        let st = sift_rs_f2a_scube_merge_leaves(out_ptr, cubes.add(at));
-                        if st.is_err() {
-                            status = st;
-                            break;
-                        }
-                    } else {
-                        ptr::write(out_ptr, ptr::read(cubes.add(at)));
-                        has[at] = false;
-                        *have = true;
-                    }
+                let Some(mut cube) = cubes[at].take() else { continue };
+                if want_dist_days {
+                    extra_dsets.collect_from(&cube);
+                }
+                sift_scube_flatten_leaves(&mut cube);
+                if !*have {
+                    *out_ptr = cube;
+                    *have = true;
+                    continue;
+                }
+                status = sift_rs_f2a_scube_merge_leaves(&mut *out_ptr, &cube);
+                sift_scube_free(&mut cube);
+                if status.is_err() {
+                    break;
                 }
             }
         }
-        for (i, &h) in has.iter().take(n).enumerate() {
-            if h {
-                sift_scube_free(cubes.add(i));
-            }
-        }
-        crate::scope::store::host_pfree(cubes.cast::<u8>());
+        free_member_cubes(&mut cubes);
         status
     }
 }

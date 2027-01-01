@@ -2,12 +2,12 @@ use super::host_palloc;
 use crate::cube::abi::ScopePartitionV3C;
 pub use crate::f2::scope::store::common::CSiftScopePartMapEntry;
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
-use core::ffi::c_char;
+
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::lineage_handoff::HandoffMapPlanOutput;
-use sift_f2_scope_store::list_meas::compute_elem_offsets;
-use sift_f2_scope_store::slot_dims::{compute_exact_mask, gen_map_find, gen_map_put, plan_dict_binary_search};
+
+use sift_f2_scope_store::slot_dims::compute_exact_mask;
 use sift_host::SiftError;
 pub use sift_pg_f2_storage::host::{CSiftScopeListEnum, CSiftScopeListMeasure};
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
@@ -65,65 +65,9 @@ pub(super) fn alloc_handoff_map_arrays(plan: &HandoffMapPlanOutput) -> Result<Ha
         ngen_swaps: c_swaps.len() as u32,
     })
 }
-/* ---- 2. list_meas.c FFI ---- */
-pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
-    lens: *const i64,
-    len_null: *const bool,
-    nr: u32,
-    eoff_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        {
-            let _f = || {
-                {
-                    let ls = opt_slice(lens, nr as usize);
-                    let nl = opt_slice(len_null, nr as usize);
-                    let eoff = compute_elem_offsets(ls, nl);
-                    sift_pg_base::guard::write_slice(eoff_out, eoff.as_ref());
-                }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
-    })
-}
 /* ---- 3. slot.c & dims.c FFI ---- */
-pub(crate) unsafe fn sift_rs_f2b_gen_map_put(gens: *mut u64, vals: *mut u32, mask: u32, gen_val: u64, val: u32) -> u32 {
-    let cap = (mask as usize) + 1;
-    let (gs, vs) =
-        unsafe { (sift_pg_base::guard::opt_slice_mut(gens, cap), sift_pg_base::guard::opt_slice_mut(vals, cap)) };
-    gen_map_put(gs, vs, mask, gen_val, val)
-}
-pub(crate) fn sift_rs_f2b_gen_map_find(gens: &[u64], vals: &[u32], mask: u32, gen_val: u64, val_out: &mut u32) -> bool {
-    let _cap = (mask as usize) + 1;
-    let (gs, vs) = (gens, vals);
-    if let Some(v) = gen_map_find(gs, vs, mask, gen_val) {
-        *val_out = v;
-        true
-    } else {
-        false
-    }
-}
 pub(crate) fn sift_rs_f2b_exact_mask(exc_cols: &[u32], phys: u32, mask_out: &mut u64) -> bool {
     let (mask, exact) = compute_exact_mask(exc_cols, phys);
     *mask_out = mask;
     exact
-}
-pub(crate) unsafe fn sift_rs_f2b_plan_dict_find(
-    strs: &[*const c_char],
-    lens: &[u32],
-    n: u32,
-    target: *const c_char,
-    tlen: u32,
-) -> i64 {
-    if n == 0 || strs.is_empty() || lens.is_empty() {
-        return -1;
-    }
-    unsafe {
-        let s_sl = strs;
-        let l_sl = lens;
-        let tgt = opt_slice(target.cast::<u8>(), tlen as usize);
-        plan_dict_binary_search(n as usize, |i| opt_slice(s_sl[i].cast::<u8>(), l_sl[i] as usize), tgt)
-            .map_or(-1, |idx| idx as i64)
-    }
 }

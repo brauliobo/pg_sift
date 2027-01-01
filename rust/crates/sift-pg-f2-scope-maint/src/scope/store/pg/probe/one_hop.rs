@@ -19,7 +19,7 @@ pub(crate) unsafe fn reread_changed(
 ) -> Result<*mut SiftScopePairMapC, SiftError> {
     // SAFETY: the parts keep their relations, their configuration, the snapshot and the lists.
     let (heap, owner, sc, snap, changed, wanted) = unsafe {
-        let sc = &*p.sc;
+        let sc = p.cfg();
         let owner = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let changed = opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize);
         (&*p.heap, &*owner, sc, &*p.snap, changed, &*p.keys)

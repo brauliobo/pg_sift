@@ -23,9 +23,7 @@ use crate::f2::cube::emit::{
 };
 use crate::f2::cube::opt_stream::{sift_opt_writers_init, sift_opt_writers_set_budget, sift_rs_f2a_opt_writers_close};
 use crate::f2::cube::out::{OutRef, ScopeOut};
-use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close,
-};
+use crate::f2::cube::pool::{sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close};
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rings_bytes};
 use crate::f2::cube::{align8_u64, palloc_in, pfree};
 use crate::host::sift_host_current_mcxt;
@@ -202,7 +200,7 @@ impl SiftEmitStreamState {
     unsafe fn sample_peak(&self) {
         unsafe {
             if !self.peak_bytes.is_null() && !self.peak_root.is_null() {
-                let cur = sift_f2a_mcxt_mem_allocated(self.peak_root, true) as u64;
+                let cur = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(self.peak_root), true) as u64;
                 if cur > *self.peak_bytes {
                     *self.peak_bytes = cur;
                 }
@@ -213,7 +211,7 @@ impl SiftEmitStreamState {
 unsafe fn init_pool(
     p: *mut SiftScopePoolC,
     flag: &mut bool,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_scpool_init(p, mcxt, limit) }?;
@@ -222,16 +220,15 @@ unsafe fn init_pool(
 }
 pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     out: &mut dyn ScopeOut,
-    p: *mut SiftScopePoolC,
+    p: &mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pr = &mut *p;
-        let st = if pr.nrefs > 0 {
-            sift_rs_f2a_scope_stream_range(out, sift_scpool_section(p), 0, pr.len)
-        } else if !pr.spill.is_open() {
-            out.append(opt_slice(pr.bytes.data.cast(), pr.bytes.len as usize))
+        let st = if p.nrefs > 0 {
+            sift_rs_f2a_scope_stream_range(out, sift_scpool_section(p), 0, p.len)
+        } else if !p.spill.is_open() {
+            out.append(opt_slice(p.bytes.data.cast(), p.bytes.len as usize))
         } else {
-            pr.spill.for_each_block(|bytes| out.append(bytes))
+            p.spill.for_each_block(|bytes| out.append(bytes))
         };
         if st.is_ok() {
             sift_scpool_close(p);
@@ -241,7 +238,7 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
 }
 unsafe fn stream_and_close_pool(
     out: &mut dyn ScopeOut,
-    p: *mut SiftScopePoolC,
+    p: &mut SiftScopePoolC,
     flag: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if !*flag {
@@ -254,7 +251,7 @@ unsafe fn stream_and_close_pool(
     st
 }
 pub unsafe fn sift_emit_stream_mem_used(st: &SiftEmitStreamState) -> u64 {
-    unsafe { sift_f2a_mcxt_mem_allocated(st.mcxt, true) as u64 }
+    unsafe { sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(st.mcxt), true) as u64 }
 }
 fn stream_pool_share_limit(cap: u64, avail: u64) -> u64 {
     let lim_cap = SIFT_MEM_POOL_MAX_INLINE;
@@ -300,8 +297,8 @@ pub fn sift_emit_stream_share_room(s: &mut SiftEmitStreamState, room: u64) {
     s.sharing_room = true;
     stream_share_room(s);
 }
-pub unsafe fn sift_emit_stream_set_peak(st: &mut SiftEmitStreamState, root_cx: *mut HostMemCtx, peak_bytes: *mut u64) {
-    st.peak_root = root_cx;
+pub unsafe fn sift_emit_stream_set_peak(st: &mut SiftEmitStreamState, root_cx: &HostMemCtx, peak_bytes: *mut u64) {
+    st.peak_root = root_cx.as_ptr();
     st.peak_bytes = peak_bytes;
 }
 pub unsafe fn sift_emit_stream_opt(st: *mut SiftEmitStreamState) -> *mut SiftOptWritersC {

@@ -135,7 +135,7 @@ pub(super) unsafe fn read_rows(
 }
 /* ---- 4. Contrib patching replacing col/f2/preagg/contrib_patch.c ---- */
 unsafe fn load_patch_inputs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     parts: &[*const sift_pg_col::host::types::CSiftPart],
     ncols: c_int,
 ) -> Option<*mut SiftContribPatchInputC> {
@@ -152,13 +152,18 @@ unsafe fn load_patch_inputs(
     }
 }
 unsafe fn load_patch_input(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ncols: c_int,
 ) -> Option<SiftContribPatchInputC> {
     unsafe {
         let mut len = 0u64;
-        let sec = sift_part_read_section(index, part, sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16, &mut len);
+        let sec = sift_part_read_section(
+            index.as_ptr(),
+            part,
+            sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
+            &mut len,
+        );
         if sec.is_null() || len == 0 {
             return None;
         }
@@ -166,7 +171,7 @@ unsafe fn load_patch_input(
             if ncols > 0 { host_alloc_array::<*const SiftPartDictC>(ncols as usize, true) } else { ptr::null_mut() };
         let dicts_s = sift_pg_base::guard::opt_slice_mut(dicts, (ncols) as usize);
         for c in 0..ncols {
-            dicts_s[c as usize] = load_part_dict(index, part, c);
+            dicts_s[c as usize] = load_part_dict(Some(index), part, c);
         }
         Some(SiftContribPatchInputC { sec_data: sec.cast(), sec_len: len, dicts, ndicts: ncols })
     }
@@ -176,7 +181,7 @@ unsafe fn load_patch_input(
 /// # Safety
 /// The parts are open parts of `index`, and the current context outlives `'a`.
 pub(crate) unsafe fn sift_preagg_contrib_patch_parts<'a>(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     prior_part: *const sift_pg_col::host::types::CSiftPart,
     retired: &[*const sift_pg_col::host::types::CSiftPart],
     added: &[*const sift_pg_col::host::types::CSiftPart],
@@ -202,7 +207,7 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts<'a>(
                 break 'done;
             };
             _mcxt.take();
-            result = crate::pg_result_val(ptr::null_mut(), || {
+            result = crate::pg_result_val(None, || {
                 patched_contrib_section(
                     &prior_in,
                     opt_slice(added_in, added.len()),

@@ -1,14 +1,12 @@
 pub use crate::f2::scope::store::common::CScopeChunkExtent;
 use crate::scope::store::chunk::cow::CScopeCowSpan;
-use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use core::ffi::c_void;
 use core::mem::size_of;
 use sift_abi::HostRel;
 use sift_f2_wire::page::crc32c;
 const _: () = assert!(size_of::<CScopeChunkExtent>() == 24);
-use crate::scope::store::cow::ext_rt::{
-    sift_f2b_hook_cow_move_chunk_run, sift_f2b_hook_cow_obj_limit, sift_f2b_hook_cow_publish_borrowed_run,
-};
+use crate::scope::store::cow::ext_rt::sift_f2b_hook_cow_move_chunk_run;
+pub(crate) use crate::scope::store::cow::ext_rt::sift_f2s_obj_limit;
 pub(crate) unsafe fn sift_rs_f2b_cow_root_crc(
     owner_gen: u64,
     first_gen: u64,
@@ -43,41 +41,6 @@ pub(crate) unsafe fn sift_rs_f2b_cow_logical_to_phys(
         off - sub
     }
 }
-pub(crate) fn sift_f2s_obj_limit() -> u64 {
-    sift_f2b_hook_cow_obj_limit()
-}
-pub(crate) use crate::scope::store::cow::ext_rt::{
-    sift_f2b_hook_cow_obj_close as sift_rs_f2b_obj_close, sift_f2b_hook_cow_obj_init as sift_rs_f2b_obj_init,
-    sift_f2b_hook_cow_reserve_pub as sift_rs_f2b_reserve_publication,
-};
-pub(crate) use crate::scope::store::cow::root_rt::sift_f2b_hook_cow_write_object_run as sift_rs_f2b_write_object;
-pub(crate) unsafe fn sift_rs_f2b_publish_borrowed_object(
-    storage: *const c_void,
-    ord: i32,
-    old: *const c_void,
-    out: *mut c_void,
-    smeta_flags: u32,
-    allow_borrow: bool,
-    sref: *mut CSiftManifestScopeRef,
-    summary: *mut c_void,
-    started: u64,
-    written_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2b_hook_cow_publish_borrowed_run(
-            storage,
-            ord,
-            old.cast(),
-            out.cast(),
-            smeta_flags,
-            allow_borrow,
-            sref,
-            summary,
-            started,
-            written_out,
-        )
-    }
-}
 pub(crate) use crate::scope::store::cow::ext_rt::{
     sift_f2b_hook_cow_extent_open_run as sift_rs_f2b_scope_extent_open,
     sift_f2b_hook_cow_extent_read_run as sift_rs_f2b_scope_extent_read,
@@ -85,7 +48,7 @@ pub(crate) use crate::scope::store::cow::ext_rt::{
     sift_f2b_hook_cow_write_root_hdr_run as sift_rs_f2b_write_root_header,
 };
 pub(crate) unsafe fn sift_rs_f2b_move_chunk(
-    rel: *mut HostRel,
+    rel: &HostRel,
     ord: i32,
     slot: u32,
     gen_id: u64,

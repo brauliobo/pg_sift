@@ -88,48 +88,6 @@ pub(crate) fn leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
     }
 }
 
-pub(crate) fn dset_mark_overflow(s: &mut SiftScopeDSetC) {
-    if !s.ids.is_null() {
-        unsafe { pfree(s.ids) };
-    }
-    s.ids = ptr::null_mut();
-    s.n = 0;
-    s.sorted = 0;
-    s.cap = 0;
-    s.overflow = true;
-}
-
-pub(crate) fn dset_has_one(s: &SiftScopeDSetC, id: i64) -> bool {
-    if s.n == 0 || s.ids.is_null() {
-        return false;
-    }
-    let sl = unsafe { sift_pg_base::guard::opt_slice(s.ids, s.n as usize) };
-    sl.binary_search(&id).is_ok()
-}
-
-pub(crate) fn dset_full_has(s: &SiftScopeDSetC, ids: &[i64]) -> bool {
-    if ids.len() == 1 {
-        return dset_has_one(s, ids[0]);
-    }
-    let dst = unsafe { sift_pg_base::guard::opt_slice(s.ids, s.n as usize) };
-    sift_f2_cube::extrema_sub::dset_slice_contains_all(dst, ids)
-}
-
-pub(crate) fn dset_norm(s: &mut SiftScopeDSetC) {
-    if s.overflow || s.sorted == s.n || s.ids.is_null() {
-        return;
-    }
-    let (sorted, total) = (s.sorted as usize, s.n as usize);
-    let ids = unsafe { sift_pg_base::guard::opt_slice_mut(s.ids, total) };
-    match sift_f2_cube::extrema_sub::dset_normalize_slice(ids, sorted, SIFT_SCOPE_DSET_CAP as usize) {
-        Some(u) => {
-            s.n = u as u32;
-            s.sorted = u as u32;
-        }
-        None => dset_mark_overflow(s),
-    }
-}
-
 #[inline]
 pub(crate) fn ext_sub2_rec(
     s: &SiftScopeShapeC,

@@ -27,7 +27,7 @@ pub unsafe extern "C" fn sift_scube_widen(a: *mut SiftScopeCubeAccC, to: *const 
     unsafe { rs_void(|| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(&mut *a, &*to)) };
 }
 pub unsafe fn sift_scube_write(out: *mut sift_abi::ffi::CStringInfoData, a: *const SiftScopeCubeAccC) {
-    unsafe { rs_void(|| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(PgBytes::from_mut(out.cast()), a)) };
+    unsafe { rs_void(|| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(PgBytes::from_mut(out.cast()), &*a)) };
 }
 pub(crate) unsafe fn sift_sday_add_rows(
     t: *mut SiftScopeDayTableC,
@@ -45,7 +45,7 @@ pub unsafe fn sift_sday_merge_cube(
     day_id: i32,
     src: *const SiftScopeCubeAccC,
 ) {
-    unsafe { rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(t, shape, day_id, &*src)) };
+    unsafe { rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(&mut *t, shape, day_id, &*src)) };
 }
 pub(crate) unsafe fn sift_smonth_add_rows(
     t: *mut SiftScopeMonthTableC,
@@ -71,16 +71,6 @@ pub unsafe fn sift_smonth_merge_cube(
 pub(crate) unsafe fn sift_spm_free(pm: *mut SiftScopePairMapC) {
     unsafe { rs_void(|| crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm)) };
 }
-pub(crate) unsafe fn sift_spm_iter_open(pm: *const SiftScopePairMapC) -> *mut SiftPairIterC {
-    unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_spm_iter_open(pm, o)) }
-}
-pub(crate) unsafe fn sift_spm_iter_open_from(pm: *const SiftScopePairMapC, start_member: i64) -> *mut SiftPairIterC {
-    unsafe {
-        rs_out(ptr::null_mut(), |o| {
-            crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_spm_iter_open_from(pm, start_member, o)
-        })
-    }
-}
 pub(crate) unsafe fn sift_spm_member_at(pm: &SiftScopePairMapC, pos: u32) -> SiftScopeMemberSpanC {
     unsafe {
         rs_out(SiftScopeMemberSpanC::default(), |o| {
@@ -102,7 +92,7 @@ pub(crate) unsafe fn sift_spm_patched(
         rs_out(ptr::null_mut(), |o| crate::f2::cube::pairmap::sift_rs_f2a_spm_patched(pm, members, nm, now, nnow, o))
     }
 }
-pub(crate) unsafe fn sift_topk_order_add(o: *mut SiftTopKOrderC, cx: *mut HostMemCtx, base: u32, rank: u32) {
+pub(crate) unsafe fn sift_topk_order_add(o: *mut SiftTopKOrderC, cx: &HostMemCtx, base: u32, rank: u32) {
     unsafe { rs_void(|| crate::f2::cube::heap::sift_rs_f2a_topk_order_add(o, cx, base, rank)) };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -159,7 +149,4 @@ pub(crate) unsafe fn sift_scope_dirty_fast(
             crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(old, pm, members, nm, ptr::null(), 0, false, out, o)
         })
     }
-}
-pub unsafe fn sift_scube_view(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC, leaf: *mut SiftScopeLeafAggC) {
-    unsafe { rs_void(|| crate::f2::cube::cube::sift_rs_f2a_scube_view(a, shape, leaf)) };
 }

@@ -249,7 +249,7 @@ impl<'a> CubeBuilder<'a> {
                         input.dv.cast(),
                         wanted,
                         stored,
-                        self.granule_cx.mcxt().as_ptr(),
+                        sift_pg_base::pg::context(self.granule_cx.mcxt().as_ptr()),
                     )?))
         }
     }
@@ -324,7 +324,7 @@ impl<'a> CubeBuilder<'a> {
             if maps_codes {
                 let cx = McxtRef::from_raw(ptr::null_mut());
                 let stored = cx.alloc_zeroed_slice(spec.plan.ncols as usize)?;
-                if !load_dicts(index, part, local, Cell::from_mut(&mut *stored).as_slice_of_cells())? {
+                if !load_dicts(&*index, part, local, Cell::from_mut(&mut *stored).as_slice_of_cells())? {
                     return Ok(None);
                 }
                 dicts = Some(&*stored);
@@ -349,7 +349,11 @@ impl<'a> CubeBuilder<'a> {
                 }
                 (*prior.lookup).preagg.cast()
             } else if !self.layout.by_granule && flags & SIFT_DERIVED_PART_PARTIALS != 0 {
-                sift_preagg_part_open_section(index, part.cast_mut(), SiftSectionTag::SecPreaggRollup as u16)
+                sift_preagg_part_open_section(
+                    index.cast::<sift_abi::HostRel>().as_ref(),
+                    part.cast_mut(),
+                    SiftSectionTag::SecPreaggRollup as u16,
+                )
             } else if self.layout.by_granule || own_deletes {
                 sift_preagg_part_open(index, part.cast_mut())
             } else {
@@ -358,7 +362,7 @@ impl<'a> CubeBuilder<'a> {
             let Some(cubes) = prior.cubes.as_ref() else {
                 return Ok(None);
             };
-            prior.stamps = GranuleStates::from_section(read_stamps(index, record, part)?);
+            prior.stamps = GranuleStates::from_section(read_stamps(&*index, record, part)?);
             let section = sift_part_view_section(index, part, sift_part_section(part, cubes.sec_tag));
             prior.section = section.cast::<c_char>().add(cubes.sec_base as usize);
             Ok(Some(prior))
@@ -435,15 +439,16 @@ impl<'a> CubeBuilder<'a> {
             let part = open_payload(self.job.index, &record.part)?;
             let first = if own_deletes { record.granule - record.slice_offset() } else { 0 };
             let images = StoredImages { record: &record, part, deletes: self.stored_deletes(&record, part), first };
-            let covers = images_cover(index, images, input, self.job.spec, (*input.predicate).attrs, start..covered)?;
-            Ok((covers && load_dicts(index, part, input.local_dicts, self.dicts)?).then_some(covered))
+            let covers = images_cover(&*index, images, input, self.job.spec, (*input.predicate).attrs, start..covered)?;
+            Ok((covers && load_dicts(sift_pg_base::pg::held(index), part, input.local_dicts, self.dicts)?)
+                .then_some(covered))
         }
     }
 }
 
 /// Loads the dictionaries of `leaves` from a stored payload. Returns `false` if it lacks one.
 unsafe fn load_dicts(
-    index: *mut HostRel,
+    index: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     leaves: *const sift_abi::PgBitmapset,
     dicts: &[Cell<*const SiftDictEnc>],

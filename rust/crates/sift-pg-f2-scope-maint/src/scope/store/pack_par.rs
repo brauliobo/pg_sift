@@ -1,14 +1,14 @@
-use super::{CScopePlaneSpan, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK};
+use super::{MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, ScopePlaneSpan};
 use crate::c::sift_host_interrupt_pending;
 use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
-use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeSubChunk, SubIndexPatch};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 pub(crate) use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_f2_scope_store::chunk_planes::chunk_planes;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLANES};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
@@ -117,7 +117,7 @@ pub(crate) struct PackWindow {
     pub(crate) start: u64,
     pub(crate) len: u32,
     pub(crate) nsub: u32,
-    pub(crate) spans: *const CScopePlaneSpan,
+    pub(crate) spans: *const ScopePlaneSpan,
     pub(crate) nspans: u32,
     pub(crate) old_idx: *const CScopeSubChunk,
     pub(crate) old_nsub: u32,
@@ -165,17 +165,15 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
         }
         let planes_ptr =
             if w.planes.is_null() { ptr::null_mut() } else { w.planes.add((thread as usize) * SIFT_SCOPE_CHUNK_BYTES) };
-        let transposed = w.nspans > 0 && {
-            sift_scope_chunk_planes(
-                planes_ptr,
-                raw_ptr,
+        let transposed = !planes_ptr.is_null()
+            && chunk_planes(
+                sift_pg_base::guard::opt_slice_mut(planes_ptr, len as usize),
+                opt_slice(raw_ptr, len as usize),
                 w.start + u64::from(off),
                 len,
                 opt_slice(w.spans, w.nspans as usize),
-                w.nspans,
                 true,
-            )
-        };
+            );
         let src_ptr = if transposed { planes_ptr.cast_const() } else { raw_ptr };
         let (src, slot) = (crate::guard::opt_slice(src_ptr, len as usize), w.slots.add(i as usize * w.cap));
         let slot = crate::guard::opt_slice_mut(slot, w.cap);
@@ -203,15 +201,14 @@ pub(crate) fn append_unit(out: &mut dyn ScopeOut, bytes: &[u8]) -> Result<(), Si
 /// Refers to the unit of `old_ctree` at `old_off`, or copies it through `copy`.
 pub(crate) unsafe fn reuse_unit(
     out: &mut dyn ScopeOut,
-    old_ctree: *mut CScopeChunkReader,
+    old_ctree: &mut CScopeChunkReader,
     old_off: u64,
     copy: &mut [u8],
 ) -> Result<(), SiftError> {
     if copy.is_empty() || out.mark_reused(old_off, copy.len() as u64, SEC_SCOPE_COW_CHUNK)? {
         return Ok(());
     }
-    let len = copy.len() as u64;
-    unsafe { super::pg_leaf::ctree_packed_read(old_ctree.cast(), old_off, len, copy.as_mut_ptr().cast()) }?;
+    unsafe { super::pg_leaf::ctree_packed_read(old_ctree, old_off, copy) }?;
     append_unit(out, copy)
 }
 /// Where a packed stream starts and ends, and the index to write once the output is complete.
@@ -251,7 +248,7 @@ pub(crate) fn pack_subs(
     raw_obj: Section<'_>,
     start: u64,
     raw_len: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
     level: i32,
     out: &mut dyn ScopeOut,
     raw_crc_out: Option<&mut u32>,
@@ -337,7 +334,7 @@ pub(crate) fn pack_subs_vec(
     raw_obj: Section<'_>,
     start: u64,
     raw_len: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &[ScopePlaneSpan],
     level: i32,
 ) -> Result<Vec<u8>, SiftError> {
     let mut blob = Vec::new();

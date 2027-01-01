@@ -289,7 +289,7 @@ impl<'a> CubeBuilder<'a> {
                     .cast();
                     old_deletes = sift_pg_f2_storage::storage::abi::Deletes::from_ptr(raw);
                 } else {
-                    old_deletes = part_deletes(index.as_ptr(), &record, granules)?;
+                    old_deletes = part_deletes(&*index.as_ptr(), &record, granules)?;
                     old = old.filter(|_| record.link.src_dv_gen == 0 || old_deletes.is_some());
                 }
             }
@@ -298,7 +298,8 @@ impl<'a> CubeBuilder<'a> {
         let dicts = &*Cell::from_mut(outer.alloc_zeroed_slice(spec.plan.ncols as usize)?).as_slice_of_cells();
         // SAFETY: as above.
         let columns = unsafe {
-            input.local_dicts = sift_preagg_part_dicts(base.rel, input.part.cast(), input.remap, spec, dicts)?;
+            input.local_dicts =
+                sift_preagg_part_dicts(sift_pg_base::pg::held(base.rel), input.part.cast(), input.remap, spec, dicts)?;
             guard(|| ReadColumns::new(input, spec))?
         };
         let slices_partials = partials
@@ -579,7 +580,7 @@ impl<'a> CubeBuilder<'a> {
                 Ok(code.map(i64::from))
             };
             let map_key = has_images.then_some(&mut remap as &mut MapKey<'_>);
-            crate::pg_result_val(self.job.index.as_ptr(), || {
+            crate::pg_result_val(self.job.index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), || {
                 let granule = &*ptr::from_ref(desc).cast();
                 sift_preagg_v2_copy_granule(cubes, &*prior.cubes, prior.section, stored_slot, slot, granule, map_key)
             })
@@ -676,7 +677,14 @@ impl<'a> CubeBuilder<'a> {
         let shape = PayloadShape { level, ncols, rows, ngranules, granule_rows: self.granule_rows };
         let bytes = partials.bytes().unwrap_or_default();
         // SAFETY: the caller upholds the same contract.
-        let summary = unsafe { sift_preagg_rollup_partials(self.job.index.as_ptr(), self.source.dicts, shape, bytes) };
+        let summary = unsafe {
+            sift_preagg_rollup_partials(
+                sift_pg_base::pg::held(self.job.index.as_ptr()),
+                self.source.dicts,
+                shape,
+                bytes,
+            )
+        };
         made.summary = summary.map(|bytes| PayloadSection::new(SiftSectionTag::SecPreagg, bytes));
         made.partials = made.summary.and(made.partials);
     }

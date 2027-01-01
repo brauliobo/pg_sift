@@ -302,7 +302,7 @@ pub(super) fn for_each_ent_month_cube(
             }
             let from = chunk_idx * SIFT_SCOPE_MEMBERS_BATCH;
             let nb = batch.len();
-            let mut accs = ScopedCubes(vec![SiftScopeCubeAccC::default(); nb]);
+            let mut accs = ScopedCubes(super::empty_cubes(nb));
             let mut have = [false; SIFT_SCOPE_MEMBERS_BATCH];
             if prep.dp.has_whole {
                 for (i, &id) in batch.iter().enumerate() {
@@ -333,7 +333,7 @@ pub(super) fn for_each_ent_month_cube(
                 if ret_err.is_some() {
                     break;
                 }
-                let mut edge_cubes = ScopedCubes(vec![SiftScopeCubeAccC::default(); nb]);
+                let mut edge_cubes = ScopedCubes(super::empty_cubes(nb));
                 let mut edge_has = [false; SIFT_SCOPE_MEMBERS_BATCH];
                 if let Err(err) =
                     joined_edge_cubes(sc, batch, &prep.dp, e, &mut edge_cubes.0[..nb], &mut edge_has[..nb])
@@ -352,8 +352,7 @@ pub(super) fn for_each_ent_month_cube(
                             ret_err = Some(err);
                         }
                     } else {
-                        accs.0[i] = edge_cubes.0[i];
-                        edge_cubes.0[i] = SiftScopeCubeAccC::default();
+                        accs.0[i] = core::mem::take(&mut edge_cubes.0[i]);
                         have[i] = true;
                         if !meta_ptr.is_null()
                             && let Err(err) =

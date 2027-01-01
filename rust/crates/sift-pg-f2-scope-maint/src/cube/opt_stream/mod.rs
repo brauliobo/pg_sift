@@ -6,12 +6,9 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_DSET_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SCOPE_SPILL_BLK,
     SiftMeasMaskC, SiftOptStreamWriterC, SiftOptWritersC, SiftScopeCubeAccC, SiftScopeCubeHeaderC, SiftScopeDimC,
     SiftScopeMonthCellC, SiftScopeOptStreamFooterC, SiftScopeSecEntryC, sift_f2a_scope_stream_range,
-    sift_f2a_scpool_append, sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_init_blk,
-    sift_f2a_scpool_len, sift_f2a_scpool_stream_and_close,
+    sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_init_blk, sift_f2a_scpool_stream_and_close,
 };
-use crate::f2::cube::cube::{
-    sift_dim_limit, sift_dim_size, sift_scube_dset_append, sift_scube_dset_ids, sift_scube_free,
-};
+use crate::f2::cube::cube::{sift_dim_limit, sift_dim_size, sift_scube_dset_ids};
 use crate::f2::cube::cubewire::{scube_read_ext_inner, scube_read_header_inner, scube_write_ex_vec};
 use crate::f2::cube::dim::sift_sdim_sort;
 use crate::f2::cube::emit::tail::emit_sec_with;
@@ -22,11 +19,10 @@ use crate::f2::cube::extrema::{
 use crate::f2::cube::pool::sift_scpool_close;
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_SCUBE_EXTERNAL_DSETS,
-    SIFT_SCUBE_EXTERNAL_GROUPS, WireCurC, ext_top2_min_rows, get_dim_ext_counts_nnc, get_dim_ext_top2,
+    SIFT_SCUBE_EXTERNAL_GROUPS, WireCursor, ext_top2_min_rows, get_dim_ext_counts_nnc, get_dim_ext_top2,
     put_dim_ext_counts, put_dim_ext_top2, put_mm, put_pod, put_u8, put_var, put_var128, skip_dim_ext_counts,
     skip_dim_ext_top2, wire_unzig, wire_unzig128, wire_zig, wire_zig128,
 };
-use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -65,7 +61,7 @@ use crate::abi::consts::MAXIMUM_ALIGNOF;
 unsafe fn writer_init_one(
     w: *mut SiftOptStreamWriterC,
     magic: u32,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     limit: u64,
     budget: *mut crate::cube::abi::SiftScopePoolBudgetC,
 ) {
@@ -73,7 +69,7 @@ unsafe fn writer_init_one(
         let w = &mut *w;
         *w = sift_pg_base::zero::FromZeros::new_zeroed();
         w.magic = magic;
-        w.mcxt = mcxt;
+        w.mcxt = mcxt.as_ptr();
         w.limit = limit;
         w.budget = budget.cast();
     }
@@ -85,9 +81,15 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC) -> Result<(), sift_host:
         }
         let rlim = (w.limit / 8).max(4096);
         let llim = (w.limit / 4).max(8192);
-        sift_f2a_scpool_init_blk(w.payload.as_mut_ptr().cast(), w.mcxt, w.limit, SIFT_SCOPE_SPILL_BLK, 1)?;
+        sift_f2a_scpool_init_blk(
+            w.payload.as_mut_ptr().cast(),
+            sift_pg_base::pg::context(w.mcxt),
+            w.limit,
+            SIFT_SCOPE_SPILL_BLK,
+            1,
+        )?;
         for (pool, lim) in [(w.restarts.as_mut_ptr().cast(), rlim), (w.lengths.as_mut_ptr().cast(), llim)] {
-            sift_f2a_scpool_init(pool, w.mcxt, lim)?;
+            sift_f2a_scpool_init(pool, sift_pg_base::pg::context(w.mcxt), lim)?;
         }
         if !w.budget.is_null() {
             sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), w.budget);
@@ -105,7 +107,7 @@ unsafe fn writer_close_one(w: &mut SiftOptStreamWriterC) {
         }
     }
 }
-pub unsafe fn sift_opt_writers_init(w: *mut SiftOptWritersC, mcxt: *mut HostMemCtx, limit: u64, budget: *mut c_void) {
+pub unsafe fn sift_opt_writers_init(w: *mut SiftOptWritersC, mcxt: &HostMemCtx, limit: u64, budget: *mut c_void) {
     unsafe {
         let w = &mut *w;
         writer_init_one(ptr::addr_of_mut!(w.dset), SIFT_OPT_STREAM_MAGIC_DSET, mcxt, limit, budget.cast());
@@ -154,26 +156,13 @@ unsafe fn writer_seed_one(
         Ok(true)
     }
 }
-unsafe fn pool_append_bytes(
-    pool: *mut crate::cube::abi::SiftScopePoolC,
-    bytes: &[u8],
-) -> Result<(), sift_host::SiftError> {
-    if bytes.is_empty() {
-        return Ok(());
-    }
-    unsafe { sift_f2a_scpool_append(pool, bytes.as_ptr().cast(), bytes.len() as u64) }?;
-    Ok(())
-}
 pub unsafe fn sift_rs_f2a_opt_writers_seed(
-    w: *mut SiftOptWritersC,
+    w: Option<&mut SiftOptWritersC>,
     old: &crate::cube::abi::SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if w.is_null() {
-            return Ok(());
-        }
+        let Some(wr) = w else { return Ok(()) };
         let opt_dir = old.opt_dir.get();
-        let wr = &mut *w;
         let ok1 = writer_seed_one(&mut wr.dset, old.dset_streams.get(), opt_dir)?;
         if ok1 {
             let ok2 = writer_seed_one(&mut wr.group, old.lazy_groups.get(), opt_dir)?;
@@ -198,14 +187,14 @@ pub(crate) unsafe fn opt_stream_append_inner(
         let ord = w.nframes;
         writer_activate(w)?;
         if ord.is_multiple_of(SIFT_OPT_STREAM_RESTART) {
-            let plen = sift_f2a_scpool_len((w.payload.as_ptr()).cast());
+            let plen = (*(w.payload.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len;
             let off = w.base_pay_len + plen;
-            pool_append_bytes(w.restarts.as_mut_ptr().cast(), &off.to_ne_bytes())?;
+            (*w.restarts.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).append(&off.to_ne_bytes())?;
             w.nrestarts += 1;
         }
-        pool_append_bytes(w.payload.as_mut_ptr().cast(), data)?;
+        (*w.payload.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).append(data)?;
         let len32 = data.len() as u32;
-        pool_append_bytes(w.lengths.as_mut_ptr().cast(), &len32.to_ne_bytes())?;
+        (*w.lengths.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).append(&len32.to_ne_bytes())?;
         w.nframes += 1;
         Ok(ord)
     }

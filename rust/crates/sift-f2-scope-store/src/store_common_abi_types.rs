@@ -10,14 +10,6 @@ pub const SIFT_SCOPE_EXTENT_BIT: u64 = 1u64 << 63;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopePlaneSpan {
-    pub off: u32,
-    pub nrec: u32,
-    pub width: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopeEmSpan {
     pub raw_off: u64,
     pub blob_off: u64,
@@ -39,23 +31,6 @@ pub struct CSiftScopeEntityMonthEntry {
     pub day_mask_len: u8,
     pub pad: u16,
     pub part_slot: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopeDeltaJournalHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub base_part_gen: u64,
-    pub base_header_blk: u32,
-    pub base_nbytes: u32,
-    pub nkeys: u32,
-    pub raw_len: u32,
-    pub comp_len: u32,
-    pub crc32c: u32,
-    pub total_delta_bytes: u64,
-    pub reserved: [u64; 2],
 }
 
 #[repr(C)]

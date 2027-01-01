@@ -7,21 +7,17 @@ pub(crate) fn day_entry_as_cube_direct(
     de: &SiftScopeDayEntryC,
     cshape: SiftScopeShapeC,
 ) -> SiftScopeCubeAccC {
-    unsafe {
-        let nm = usize::from(cshape.nmeas);
-        let mut acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
-        let p = &mut acc;
-        p.shape = cshape;
-        p.leaf = if nm > 0 { days.meas.add((de.slot as usize) * nm) } else { ptr::null_mut() };
-        p.row_count = de.row_count;
-        p.has_time = de.has_time;
-        p.time_min = de.time_min;
-        p.time_max = de.time_max;
-        p.time_nn = u64::from(de.time_nn);
-        p.time_min_cnt = u64::from(de.time_min_cnt);
-        p.time_max_cnt = u64::from(de.time_max_cnt);
-        acc
-    }
+    let mut acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
+    acc.shape = cshape;
+    acc.leaf = days.leaf_ptr_mut(de.slot);
+    acc.row_count = de.row_count;
+    acc.has_time = de.has_time;
+    acc.time_min = de.time_min;
+    acc.time_max = de.time_max;
+    acc.time_nn = u64::from(de.time_nn);
+    acc.time_min_cnt = u64::from(de.time_min_cnt);
+    acc.time_max_cnt = u64::from(de.time_max_cnt);
+    acc
 }
 pub(crate) fn day_entry_as_cube(
     days: &SiftScopeDayTableC,
@@ -45,7 +41,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
             ..SiftScopeShapeC::default()
         };
         let dr = &*days;
-        for de in sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize) {
+        for de in dr.entries() {
             let acc = day_entry_as_cube_direct(dr, de, cshape);
             let mid = scope_month_of(sift_scope_day_start(de.day_id));
             sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc)?;
@@ -106,29 +102,25 @@ pub(crate) fn sday_write_cube_vec(
     idx: u32,
     out: &mut Vec<u8>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let de = &sift_pg_base::guard::opt_slice(t.e, t.n as usize)[idx as usize];
-        let cshape = SiftScopeShapeC {
-            nmeas: t.shape.nmeas,
-            float_meas: t.shape.float_meas,
-            bin_meas: t.shape.bin_meas,
-            minmax: t.shape.minmax,
-            ..SiftScopeShapeC::default()
-        };
-        let acc = day_entry_as_cube_direct(t, de, cshape);
-        scube_write_ex_vec(out, &acc, ptr::null_mut(), SIFT_EXT_TOP2_MIN_ROWS)
-    }
+    let de = &t.entries()[idx as usize];
+    let cshape = SiftScopeShapeC {
+        nmeas: t.shape.nmeas,
+        float_meas: t.shape.float_meas,
+        bin_meas: t.shape.bin_meas,
+        minmax: t.shape.minmax,
+        ..SiftScopeShapeC::default()
+    };
+    let acc = day_entry_as_cube_direct(t, de, cshape);
+    unsafe { scube_write_ex_vec(out, &acc, None, SIFT_EXT_TOP2_MIN_ROWS) }
 }
-pub unsafe fn sift_rs_f2a_sday_write_cube(
-    t: *const SiftScopeDayTableC,
+pub fn sift_rs_f2a_sday_write_cube(
+    t: &SiftScopeDayTableC,
     idx: u32,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut buf = Vec::new();
-        sday_write_cube_vec(&*t, idx, &mut buf)?;
-        out.append(&buf)
-    }
+    let mut buf = Vec::new();
+    sday_write_cube_vec(t, idx, &mut buf)?;
+    out.append(&buf)
 }
 pub(super) fn day_pack_mode_for_range(
     dtr: &SiftScopeDayTableC,
@@ -140,11 +132,8 @@ pub(super) fn day_pack_mode_for_range(
     if force_dense || nentries == 0 {
         return (choose_day_pack_mode(nentries, 0, force_dense), 0);
     }
-    let cand_singletons = (0..nentries)
-        .filter(|&i| unsafe {
-            sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(start + i) as usize].row_count == 1
-        })
-        .count() as u32;
+    let entries = dtr.entries();
+    let cand_singletons = (0..nentries).filter(|&i| entries[(start + i) as usize].row_count == 1).count() as u32;
     if cand_singletons == 0 {
         return (choose_day_pack_mode(nentries, 0, force_dense), 0);
     }
@@ -245,48 +234,28 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_month(
         out.append(&buf)
     }
 }
-pub(crate) unsafe fn dayblock_raw_inner<'a>(
-    bytes: *const c_char,
+pub(crate) fn dayblock_raw_inner<'a>(
+    bytes: &'a [u8],
     entry: &SiftScopeDayBlockEntryC,
     raw_vec: &'a mut Vec<u8>,
 ) -> Result<Option<&'a [u8]>, sift_host::SiftError> {
-    unsafe {
-        if (entry.flags & SIFT_DAYBLOCK_LZ4) == 0 {
-            if entry.raw_len != entry.len {
-                return Ok(None);
-            }
-            return Ok(Some(sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), entry.len as usize)));
-        }
-        if entry.raw_len == 0
-            || u64::from(entry.raw_len) > u64::from(entry.len) * DAYBLOCK_LZ4_MAX_RATIO
-            || (entry.raw_len as usize) > PG_MAX_ALLOC_SIZE
-        {
+    if bytes.len() != entry.len as usize {
+        return Ok(None);
+    }
+    if (entry.flags & SIFT_DAYBLOCK_LZ4) == 0 {
+        if entry.raw_len != entry.len {
             return Ok(None);
         }
-        require_lz4()?;
-        raw_vec.resize(entry.raw_len as usize, 0);
-        let src = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), entry.len as usize);
-        if lz4_decompress_exact(src, raw_vec.as_mut_slice()) { Ok(Some(raw_vec.as_slice())) } else { Ok(None) }
+        return Ok(Some(bytes));
     }
-}
-pub(crate) unsafe fn dayblock_put_inner(
-    out: *mut SiftScopeCubeAccC,
-    any: *mut bool,
-    c: &mut SiftScopeCubeAccC,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if *any {
-            if !sift_scope_shape_compatible(&(&*out).shape, &(&*c).shape) {
-                sift_scube_free(c);
-                return Ok(false);
-            }
-            let res = scube_merge_inner(out, c);
-            sift_scube_free(c);
-            res?;
-        } else {
-            *out = *c;
-            *any = true;
-        }
-        Ok(true)
+    if entry.raw_len == 0
+        || u64::from(entry.raw_len) > u64::from(entry.len) * DAYBLOCK_LZ4_MAX_RATIO
+        || (entry.raw_len as usize) > PG_MAX_ALLOC_SIZE
+    {
+        return Ok(None);
     }
+    require_lz4()?;
+    raw_vec.resize(entry.raw_len as usize, 0);
+
+    if lz4_decompress_exact(bytes, raw_vec.as_mut_slice()) { Ok(Some(raw_vec.as_slice())) } else { Ok(None) }
 }

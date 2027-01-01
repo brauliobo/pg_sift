@@ -1,6 +1,4 @@
-use super::impact_members::{
-    CSiftScopeDirty, CSiftScopeImpactPlan, sift_f2s_mark_dirty_chunks, sift_f2s_sorted_members,
-};
+use super::impact_members::{CSiftScopeImpactPlan, sift_f2s_mark_dirty_chunks, sift_f2s_sorted_members};
 use super::impact_slice::{ImpactPartInfoC, sift_rs_f2b_impact_base, sift_rs_f2b_impact_pair};
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC};
@@ -13,10 +11,8 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_col_meta_manifest_version, sift_pg_cur_delta_and_bloom, sift_pg_cur_lineage_handoff_extra,
     sift_pg_cur_lock_and_edits, sift_pg_dv_refresh_dirty, sift_pg_plan_ensure_inputs, sift_pg_scope_dirty_fast,
 };
-use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::refresh::rt::sift_f2b_hook_diff_parts_run;
+use crate::scope::store::refresh::rt::diff_parts;
 use crate::scope::store::types::CManifestRead;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -32,17 +28,17 @@ fn part_at_watermark(pd: &CSiftPartDesc, meta_flags: u32) -> bool {
     (meta_flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2
 }
 unsafe fn plan_base_impact(
-    base: *mut c_void,
-    index: *mut HostRel,
+    base: *mut HostRel,
+    index: &HostRel,
     ledger: &SiftDerivedLedger,
-    mut plan_ptr: *const c_void,
+    mut plan_ptr: *const PlanSnapshotPrefixC,
     meta: &SiftScopeMetaC,
-    out: *mut CSiftScopeImpactPlan,
+    out: &mut CSiftScopeImpactPlan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut delta_only = false;
         let bloom = sift_pg_cur_delta_and_bloom(
-            base.cast(),
+            &*base.cast::<sift_abi::HostRel>(),
             index,
             core::ptr::from_ref(meta).cast(),
             plan_ptr.cast(),
@@ -53,7 +49,7 @@ unsafe fn plan_base_impact(
             return Ok(());
         }
         sift_pg_plan_ensure_inputs(base.cast(), &mut plan_ptr)?;
-        let plan = &*plan_ptr.cast::<PlanSnapshotPrefixC>();
+        let plan = &*plan_ptr;
         let mr = CManifestRead {
             entries: plan.raw_partitions(),
             n: plan.npartitions() as i32,
@@ -61,12 +57,11 @@ unsafe fn plan_base_impact(
             version: plan.manifest_version,
             _rest: 0,
         };
-        let mut diff = CSiftF2PartDiff::default();
-        sift_f2b_hook_diff_parts_run(base.cast(), meta, &mr, true, &mut diff)?;
+        let diff = diff_parts(base.cast(), meta, &mr, true)?;
         let (mut have_handoff, mut extra_gens, mut nextra) = (false, ptr::null_mut(), 0u32);
         if diff.nretired > 0 {
             let st = sift_pg_cur_lineage_handoff_extra(
-                base.cast(),
+                &*base.cast::<sift_abi::HostRel>(),
                 core::ptr::from_ref(meta).cast(),
                 &diff,
                 bloom,
@@ -134,7 +129,7 @@ unsafe fn plan_base_impact(
                     continue;
                 }
                 let mut dg = 0u32;
-                let st = sift_pg_dv_refresh_dirty(base.cast(), &mut pd, ng, &mut dg);
+                let st = sift_pg_dv_refresh_dirty(&*base.cast::<sift_abi::HostRel>(), &mut pd, ng, &mut dg);
                 if st.is_err() {
                     if !diff.retired.is_null() {
                         sift_host_free(diff.retired);
@@ -179,12 +174,12 @@ unsafe fn plan_base_impact(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
-    _heap: *mut HostRel,
-    base: *mut c_void,
-    index: *mut HostRel,
-    ledger_ptr: *const c_void,
-    plan: *const c_void,
-    out: *mut CSiftScopeImpactPlan,
+    _heap: &HostRel,
+    base: *mut HostRel,
+    index: &HostRel,
+    ledger_ptr: *const SiftDerivedLedger,
+    plan: &PlanSnapshotPrefixC,
+    out: &mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -193,11 +188,11 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
         if base.is_null() || ledger_ptr.is_null() {
             return Ok(());
         }
-        let ledger = &*ledger_ptr.cast::<SiftDerivedLedger>();
+        let ledger = &*ledger_ptr;
         let Some(first) = ledger.records.first().filter(|_| ledger.header.derived_state == SIFT_DERIVED_READY) else {
             return Ok(());
         };
-        let mut meta = super::dj_rt::open_desc_lazy(index, first.part.header_blk, first.part.part_gen)?;
+        let mut meta = super::dj_rt::open_desc_lazy(Some(index), first.part.header_blk, first.part.part_gen)?;
         let res: Result<(), sift_host::SiftError> = (|| {
             if sift_pg_col_meta_manifest_version(base.cast()) > ledger.header.synced_base_manifest_version {
                 plan_base_impact(base, index, ledger, plan, &meta, out)?;
@@ -223,7 +218,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                 let pair_res: Result<(), sift_host::SiftError> = (|| {
                     if !got_edits {
                         sift_rs_f2b_impact_pair(
-                            &mut *out,
+                            out,
                             0,
                             0,
                             ocr_nchunks,
@@ -252,7 +247,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                     sift_f2s_mark_dirty_chunks(
                                         ocr.cast(),
                                         ptr::null(),
-                                        dirty.cast::<CSiftScopeDirty>(),
+                                        dirty.cast(),
                                         nd,
                                         ptr::null_mut(),
                                         &mut est_b,
@@ -261,7 +256,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                     0
                                 };
                                 sift_rs_f2b_impact_pair(
-                                    &mut *out,
+                                    out,
                                     if !ocr.is_null() { 1 } else { 2 },
                                     nkeys,
                                     ocr_nchunks,
@@ -277,7 +272,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                             dirty_res?;
                         } else {
                             sift_rs_f2b_impact_pair(
-                                &mut *out,
+                                out,
                                 3,
                                 nkeys,
                                 0,

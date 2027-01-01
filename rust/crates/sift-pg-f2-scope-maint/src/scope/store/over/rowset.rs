@@ -3,7 +3,7 @@ use crate::f2::consts::{SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART};
 use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
 use crate::guard::{err_from_buf, opt_slice, opt_slice_mut};
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::state::alloc_copy_host;
+
 use crate::scope::store::structs::CScopeRowSet;
 use crate::scope::store::{host_palloc, host_pfree};
 use crate::shared::{SiftMeasMaskC, SiftScopeNeedMaskC};
@@ -13,8 +13,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_plan::SpanBounds;
 use sift_f2_scope_store::over_exec::{
-    collect_unique_sorted_nonnull_i64, compute_run_first, match_cached_slab_tids, permute_column_in_place,
-    probe_members_against_keys, rowset_next_cap, rowset_sort_perm, span_meets_entry_bounds,
+    compute_run_first, match_cached_slab_tids, permute_column_in_place, rowset_next_cap, rowset_sort_perm,
 };
 use sift_host::SiftError;
 const SIFT_SCOPE_TOPK_EXTRA: usize = 3;
@@ -122,40 +121,33 @@ fn grow_rowset_inner(
     a.cap = new_cap_u32;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_rowset_room(
-    a: *mut CScopeRowSet,
+pub(crate) fn sift_rs_f2b_rowset_room(
+    a: &mut CScopeRowSet,
     extra: u32,
     has_time: bool,
     nrings: u32,
     ndims: u16,
     nmeas: u16,
 ) -> Result<(), sift_host::SiftError> {
-    let rs = unsafe { &mut *a };
+    let rs = &mut *a;
     grow_rowset_inner(rs, extra, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))
 }
 pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
-    a: *mut CScopeRowSet,
-    r: *const SiftScopeRowsFullC,
-    rows_arr: *const u16,
-    n: u32,
-    single_i: u32,
-    single_row: u32,
+    a: &mut CScopeRowSet,
+    src_r: &SiftScopeRowsFullC,
+    rows: impl Iterator<Item = (usize, u32)>,
     nrings: u32,
     ndims: u16,
     nmeas: u16,
 ) {
     unsafe {
         let rs = &mut *a;
-        let src_r = &*r;
-        let count = if rows_arr.is_null() { 1 } else { n as usize };
         let src_tag = SIFT_F2S_SRC_PART | (rs.cur_slot as u32);
         let cur_g = rs.cur_g;
         let nr = (nrings as usize).min(SIFT_SCOPE_TOPK_EXTRA + 1);
         let nd = usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP);
         let nm = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
-        for idx in 0..count {
-            let (i, raw_row) =
-                if rows_arr.is_null() { (single_i as usize, single_row) } else { (idx, u32::from(*rows_arr.add(idx))) };
+        for (i, raw_row) in rows {
             let k = rs.n as usize;
             *rs.member.add(k) = *src_r.member.add(i);
             *rs.src.add(k) = src_tag;
@@ -191,7 +183,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
-    a: *mut CScopeRowSet,
+    a: &mut CScopeRowSet,
     nrings: u32,
     ndims: u16,
     nmeas: u16,
@@ -272,8 +264,8 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
-    a: *mut CScopeRowSet,
-    c: *const CSiftSlabCacheEntry,
+    a: &mut CScopeRowSet,
+    c: &CSiftSlabCacheEntry,
     slot: i32,
     has_time: bool,
     nrings: u32,
@@ -282,7 +274,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rs = &mut *a;
-        let ce = &*c;
+        let ce = c;
         let n = ce.columns.nrows as usize;
         if n == 0 {
             return Ok(());
@@ -330,13 +322,13 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
-    a: *const CScopeRowSet,
+    a: &CScopeRowSet,
     at: u32,
     nrings: u8,
-    out: *mut CSiftSlabCacheEntry,
+    out: &mut CSiftSlabCacheEntry,
 ) {
     unsafe {
-        let (rs, off) = (&*a, at as usize);
+        let (rs, off) = (a, at as usize);
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let v = &mut *out;
         v.columns.nrows = rs.n - at;
@@ -378,7 +370,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
-    a: *mut CScopeRowSet,
+    a: &mut CScopeRowSet,
     c: *const CSiftSlabCacheEntry,
     cidx: u32,
     matched: u32,
@@ -449,8 +441,8 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_slab_entry_alloc(
-    val: *mut CSiftSlabCacheEntry,
+pub(crate) fn sift_rs_f2b_slab_entry_alloc(
+    val: &mut CSiftSlabCacheEntry,
     cap: u32,
     has_time: bool,
     nrings: u32,
@@ -461,7 +453,7 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_alloc(
         return Ok(());
     }
     let n = cap as usize;
-    let v = unsafe { &mut *val };
+    let v = &mut *val;
     v.columns.member = host_palloc(n * size_of::<i64>(), false)?.cast();
     v.tid = host_palloc(n * size_of::<u64>(), false)?.cast();
     v.raw_row = host_palloc(n * size_of::<u32>(), false)?.cast();
@@ -482,9 +474,9 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_alloc(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(val: *mut CSiftSlabCacheEntry, nrings: u32, ndims: u16, nbase: u16) {
+pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(val: &CSiftSlabCacheEntry, nrings: u32, ndims: u16, nbase: u16) {
     unsafe {
-        let v = &*val;
+        let v = val;
         let maybe_free = |p: *mut c_void| {
             if !p.is_null() {
                 host_pfree(p);
@@ -514,8 +506,8 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(val: *mut CSiftSlabCacheEntry, 
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_dv_entry_alloc(
-    out: *mut CSiftDvDeltaEntry,
+pub(crate) fn sift_rs_f2b_dv_entry_alloc(
+    out: &mut CSiftDvDeltaEntry,
     total: u32,
     retain_selection: bool,
     need: SiftScopeNeedMaskC,
@@ -524,7 +516,7 @@ pub(crate) unsafe fn sift_rs_f2b_dv_entry_alloc(
         return Ok(());
     }
     let n = total as usize;
-    let e = unsafe { &mut *out };
+    let e = &mut *out;
     if retain_selection {
         e.selected = host_palloc(n * size_of::<u64>(), false)?.cast();
     }
@@ -567,106 +559,4 @@ pub(crate) fn sift_rs_f2b_match_slab_tids(
         }
     }
 }
-pub(crate) fn sift_rs_f2b_entry_meets_span(
-    span: CSiftScopeSpan,
-    time_leaf: i32,
-    time_unit: i64,
-    time_col0: i16,
-    time_col1: i16,
-    entry_flags: u32,
-    has_time0_flag: u32,
-    has_time1_flag: u32,
-    dirty_time0_flag: u32,
-    dirty_time1_flag: u32,
-    time_min0: i64,
-    time_max0: i64,
-    time_min1: i64,
-    time_max1: i64,
-    has_col_delta: bool,
-    cd_flags: u32,
-) -> bool {
-    let sb = SpanBounds { all: span.all, hi_open: span.hi_open, lo: span.lo, hi: span.hi };
-    span_meets_entry_bounds(
-        sb,
-        time_leaf,
-        time_unit,
-        [time_col0, time_col1],
-        entry_flags,
-        [has_time0_flag, has_time1_flag],
-        [dirty_time0_flag, dirty_time1_flag],
-        [time_min0, time_min1],
-        [time_max0, time_max1],
-        has_col_delta,
-        cd_flags,
-    )
-}
-pub type RouteEditedOwnsFn = unsafe fn(
-    ctx: *mut c_void,
-    member: i64,
-    skeys: *const i64,
-    nkeys: u32,
-    hit_out: *mut bool,
-) -> Result<(), sift_host::SiftError>;
-pub type RouteCkptLookupFn = unsafe fn(
-    ctx: *mut c_void,
-    member: i64,
-    buf: *mut i64,
-    cap: u32,
-    got_out: *mut u32,
-) -> Result<(), sift_host::SiftError>;
-pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
-    keys: &[i64],
-
-    changed: &[i64],
-
-    members: &[i64],
-
-    cb_ctx: *mut c_void,
-    edited_cb: RouteEditedOwnsFn,
-    ckpt_cb: RouteCkptLookupFn,
-    keep_out: &mut [bool],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (ks, ch, ms, keep) = (keys, changed, members, keep_out);
-        let mut cbuf: Vec<i64> = vec![0i64; 64];
-        let res = probe_members_against_keys::<SiftError, _, _>(
-            ks,
-            ch,
-            ms,
-            |mem, skeys| {
-                let mut hit = false;
-                edited_cb(cb_ctx, mem, skeys.as_ptr(), skeys.len() as u32, &mut hit)?;
-                Ok(hit)
-            },
-            |mem, skeys| {
-                let lookup = |buf: &mut [i64]| -> Result<u32, SiftError> {
-                    let mut got = 0u32;
-                    ckpt_cb(cb_ctx, mem, buf.as_mut_ptr(), buf.len() as u32, &mut got)?;
-                    Ok(got)
-                };
-                let mut got = lookup(&mut cbuf)? as usize;
-                if got > cbuf.len() {
-                    cbuf.resize(got, 0);
-                    got = lookup(&mut cbuf)? as usize;
-                }
-                Ok(cbuf[..got].iter().any(|&ck| skeys.binary_search(&ck).is_ok()))
-            },
-        )?;
-        keep.copy_from_slice(&res);
-        Ok(())
-    }
-}
-pub(crate) fn sift_rs_f2b_route_collect_members(
-    vs: &[i64],
-    nls: &[bool],
-    out_ptr: &mut *mut i64,
-    out_n: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let uniq = collect_unique_sorted_nonnull_i64(vs, nls);
-    let ptr = alloc_copy_host(&uniq)?;
-    *out_ptr = ptr;
-    *out_n = uniq.len() as u32;
-    Ok(())
-}
-
 sift_pg_base::from_zeros!(CSiftSlabCacheEntry);

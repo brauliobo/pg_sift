@@ -183,7 +183,9 @@ impl<'a> CubeStream<'a> {
         };
         let (plan, nruns) = (self.groups.plan, self.nruns as i32);
         let dicts = SiftPreaggMergeDictsC { base: dicts, derived: ptr::null(), ncols: plan.ncols, nderived: 0 };
-        let mut run = |at| unsafe { crate::pg_result_val(opener.index, || read_run(runs, opener, at)) };
+        let mut run = |at| unsafe {
+            crate::pg_result_val(opener.index.cast::<sift_abi::HostRel>().as_ref(), || read_run(runs, opener, at))
+        };
         // SAFETY: as above. Each run is read once for each cube, in the order in which they were written.
         Ok(self.cx.guarded(|| unsafe {
             let flags = compute_plan_flags(plan);

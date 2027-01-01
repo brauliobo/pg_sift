@@ -1,12 +1,10 @@
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_DSET_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP, SIFT_SLA_SUMSQ_OVF, SiftCI128A8, SiftMeasMaskC,
-    SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC,
-    SiftScopeLeafAggC, SiftScopeNeedMaskC, SiftScopeShapeC,
+    SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP, SIFT_SLA_SUMSQ_OVF, SiftCI128A8, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeNeedMaskC,
+    SiftScopeShapeC,
 };
-use crate::f2::cube::pfree;
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::ptr;
 use sift_f2_wire::meas_mask::SiftMeasMask;
 pub(crate) mod dset;
 pub(crate) use dset::*;

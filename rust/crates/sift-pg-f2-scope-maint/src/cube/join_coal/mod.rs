@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             dr.flags |= SIFT_L1_HAS_BLOOM;
         }
         dr.all_cube_off = blk.len() as u32;
-        sift_rs_f2a_scube_write_ex(blk, all, ptr::null_mut(), top2_min_rows)?;
+        sift_rs_f2a_scube_write_ex(blk, ar, None, top2_min_rows)?;
         dr.all_cube_len = blk.len() as u32 - dr.all_cube_off;
         if mr.n > u32::from(u16::MAX) {
             return Err(crate::err_of_hint(
@@ -162,9 +162,8 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 let mut drows = 0u64;
                 let mut mrows = 0u64;
                 let mut shape_ok = true;
-                let e_s = sift_pg_base::guard::opt_slice(dyr.e, dyr.n as usize);
-                for i in 0..(dyr.n as usize) {
-                    drows += e_s[i].row_count;
+                for de in dyr.entries() {
+                    drows += de.row_count;
                 }
                 let e_s = sift_pg_base::guard::opt_slice(mr.e, mr.n as usize);
                 for i in 0..(mr.n as usize) {
@@ -192,7 +191,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                     months,
                     dr.all_cube_off,
                     dr.all_cube_len,
-                    ptr::null_mut(),
+                    None,
                     top2_min_rows,
                     &mut mdoff,
                 )?;
@@ -202,7 +201,9 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         if !days.is_null() {
             if (&*days).n > 0 {
                 dr.day_off = blk.len() as u32;
-                sift_rs_f2a_l1_days_write(days, blk)?;
+                if !days.is_null() {
+                    sift_rs_f2a_l1_days_write(&mut *days.cast_mut(), blk)?;
+                }
                 dr.day_len = blk.len() as u32 - dr.day_off;
             }
         }

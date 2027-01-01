@@ -23,12 +23,6 @@ pub unsafe fn sift_f2a_scpool_meta(
         *shared_out = pr.shared;
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_scpool_set_len(p: *mut SiftScopePoolC, len: u64) {
-    unsafe {
-        (&mut *p).len = len;
-    }
-}
 /// The part map of `src` and the partitions that own the parts, or null when it does not know them, as palloc'd arrays.
 pub(super) unsafe fn collect_parts(
     src: &SiftScopePartSourceC,
@@ -158,30 +152,6 @@ pub unsafe fn sift_f2a_refresh_job_mpost_info(
         *nparts = j.nparts;
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_pair_iter_next(
-    it: *mut SiftPairIterC,
-    out: *mut SiftPairRunC,
-    has_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let it = &*it;
-        let f: unsafe extern "C" fn(*mut u8, *mut SiftPairRunC) -> bool = crate::cast_fn_ptr(it.next);
-        *has_out = sift_pg_base::pg::pg_try_call(|| f(it.arg.cast(), out))?;
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_pair_iter_close(it: *mut SiftPairIterC) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !it.is_null() {
-            let it = &*it;
-            let f: unsafe extern "C" fn(*mut u8) = crate::cast_fn_ptr(it.close);
-            sift_pg_base::pg::pg_try_call(|| f(it.arg.cast()))?;
-        }
-        Ok(())
-    }
-}
 sift_pg_base::pg_plain_fns! {}
 #[inline]
 pub unsafe fn sift_f2a_pck2_probe_write(
@@ -219,8 +189,33 @@ pub fn sift_f2a_em_default_pool_limit() -> u64 {
         a_value0
     }
 }
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_scope_meta_fit(m: *const SiftScopeMetaC, out: *mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_meta_fit(m.cast(), out.cast(), err) });
+pub unsafe fn sift_f2a_scope_meta_fit(
+    m: *const SiftScopeMetaC,
+    out: *mut SiftScopeCubeAccC,
+) -> Result<(), sift_host::SiftError> {
+    let (m, a) = unsafe { (&*m, &mut *out) };
+    let maps = &m.map_meas;
+    let b = m.list_meas[0].to_ne_bytes();
+    let list_n = u16::from_ne_bytes([b[0], b[1]]);
+    if maps.n == 0 || list_n != 0 || a.shape.nmeas == 0 || a.shape.nmeas >= maps.entry[0].slot + maps.n {
+        return Ok(());
+    }
+    let mut to = a.shape;
+    to.nmeas = maps.entry[0].slot + maps.n;
+    let entries = &maps.entry[..usize::from(maps.n)];
+    for e in entries {
+        if let Some(first) = entries.iter().find(|f| f.val_leaf == e.val_leaf)
+            && e.slot >= a.shape.nmeas
+        {
+            if crate::f2::cube::extrema::mm_test(a.shape.float_meas, u32::from(first.slot)) {
+                crate::f2::cube::extrema::mm_set(&mut to.float_meas, u32::from(e.slot));
+            }
+            if crate::f2::cube::extrema::mm_test(a.shape.bin_meas, u32::from(first.slot)) {
+                crate::f2::cube::extrema::mm_set(&mut to.bin_meas, u32::from(e.slot));
+            }
+        }
+    }
+    unsafe { crate::cube::dim::sift_rs_f2a_scube_widen(a, &to) }
 }
 #[inline]
 pub fn sift_f2a_em_budget_limit(budget: usize) -> usize {
@@ -234,17 +229,13 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_em_gate() -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_sift_f2_gate(err) });
 }
 #[inline]
-pub unsafe fn sift_f2a_em_spill_debug_log(f: *mut sift_abi::HostBufFile, n: u64) {
-    #[cfg(feature = "testing")]
-    unsafe {
-        let mut fileno = 0;
-        let mut offset = 0i64;
-        BufFileTell(f, &mut fileno, &mut offset);
-        let msg = format!("sift entity-month spill: {n} records, {fileno} segments, {offset} bytes\0");
-        cube_reads::sift_pg_cube_read_debug(msg.as_ptr().cast());
-    }
-    #[cfg(not(feature = "testing"))]
-    let _ = (f, n);
+#[cfg(feature = "testing")]
+pub fn sift_f2a_em_spill_debug_log(file: &sift_pg_base::pg::SpillFile, n: u64) -> Result<(), sift_host::SiftError> {
+    let sift_pg_base::pg::SpillPos { part, at } = file.position()?;
+    crate::scope::store::pg_leaf::debug1_str(&format!(
+        "sift entity-month spill: {n} records, {part} segments, {at} bytes"
+    ));
+    Ok(())
 }
 #[inline]
 pub fn sift_f2a_em_test_note_sparse_drop() {

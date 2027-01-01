@@ -9,7 +9,6 @@ use crate::scope::store::cfg::structs::{
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::dims::decode_rt::sift_f2s_dim_canon_str;
-use crate::scope::store::list::lineage::sift_rs_f2b_preagg_step_gran;
 use crate::scope::store::pg::sift_pg_w4_derived_granule_span;
 use crate::scope::store::pg::{
     sift_pg_w4_derived_is_slice, sift_pg_w4_derived_payload_slot, sift_pg_w4_pag_cell_size,
@@ -19,31 +18,32 @@ use crate::scope::store::pg::{
 use crate::shared::SiftMeasMaskC;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_f2_scope_store::sibling_preagg_exec::step_preagg_gran_record;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 pub(super) unsafe fn leaf_direct_exact(
     p: &CScopeParts,
-    s: *mut CScopeSlot,
+    s: &CScopeSlot,
     leaf: i32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut ph = -1i32;
-        sift_pg_slot_phys_direct(p, s.cast(), leaf, false, &mut ph)?;
+        sift_pg_slot_phys_direct(p, s, leaf, false, &mut ph)?;
         if ph != leaf {
             return Ok(false);
         }
         let mut ex = false;
-        sift_pg_slot_leaf_exact(p, s.cast(), leaf, &mut ex)?;
+        sift_pg_slot_leaf_exact(p, s, leaf, &mut ex)?;
         Ok(ex)
     }
 }
 pub(super) unsafe fn slot_leaves_direct_exact(
     p: &CScopeParts,
-    s: *mut CScopeSlot,
+    s: &CScopeSlot,
     sp: &CSiblingPreagg,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let sc = &*p.sc;
+        let sc = p.cfg();
         if !leaf_direct_exact(p, s, sc.member_leaf)? {
             return Ok(false);
         }
@@ -72,27 +72,27 @@ pub(super) struct PreaggDimMaps {
 }
 pub(super) unsafe fn load_dim_maps(
     p: &CScopeParts,
-    s: *mut CScopeSlot,
+    s: &CScopeSlot,
     sp: &CSiblingPreagg,
-    index: *mut HostRel,
+    index: &HostRel,
     ppart: *mut sift_pg_col::host::types::CSiftPart,
     cd: &CPreaggCubeFull,
     cand: &SiblingPreaggCand,
 ) -> Result<Option<PreaggDimMaps>, sift_host::SiftError> {
     unsafe {
-        let sc = &*p.sc;
+        let sc = p.cfg();
         let mut dm = PreaggDimMaps { code: core::array::from_fn(|_| Vec::new()), key_to_slot: Vec::new() };
         let mut base_part = ptr::null_mut();
         let load_dict = |leaf: i32,
                          base_part: &mut *mut sift_pg_col::host::types::CSiftPart|
          -> Result<*const CPartDict, sift_host::SiftError> {
             let mut dict = ptr::null();
-            sift_pg_part_dict_load(index, ppart, leaf, &mut dict)?;
+            sift_pg_part_dict_load(Some(index), ppart, leaf, &mut dict)?;
             if dict.is_null() {
                 if base_part.is_null() {
                     sift_pg_over_slot_part(p, s, base_part)?;
                 }
-                sift_pg_part_dict_load(p.rel, *base_part, leaf, &mut dict)?;
+                sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), *base_part, leaf, &mut dict)?;
             }
             Ok(dict)
         };
@@ -109,7 +109,10 @@ pub(super) unsafe fn load_dim_maps(
             dm.code[d].reserve(dr.n as usize);
             for c in 0..dr.n as usize {
                 let (o0, o1) = (*dr.off.add(c), *dr.off.add(c + 1));
-                let canon = sift_f2s_dim_canon_str(p, dr.bytes.add(o0 as usize), o1 - o0);
+                let canon = sift_f2s_dim_canon_str(
+                    p,
+                    sift_pg_base::guard::opt_slice(dr.bytes.add(o0 as usize).cast(), (o1 - o0) as usize),
+                );
                 dm.code[d].push(if canon >= 0 { canon } else { SIFT_SCOPE_DIM_DICT_UNSEEN });
             }
         }
@@ -146,7 +149,7 @@ pub(super) struct PreaggRecSpan {
     ngrans: u32,
 }
 pub(super) unsafe fn collect_part_records(
-    stored: &mut CPreaggStored,
+    stored: &mut CSiftPreaggStored,
     desc: &CSiftPartDesc,
     phys_lo: u32,
     phys_hi: u32,
@@ -190,27 +193,27 @@ pub(super) unsafe fn collect_part_records(
                 return Ok(false);
             }
             let rec = *rec_p;
-            let (mut take, mut step_bytes) = (0u32, 0u64);
-            let ok = rec.link.derived_gen != 0
+            let usable = rec.link.derived_gen != 0
                 && sift_pg_w4_preagg_dv_current(rec_p, desc)
                 && rec.link.src_dv_gen == 0
                 && rec.link.src_ndead == 0
                 && (rec.link.flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) == 0
-                && recs.len() < SIFT_SCOPE_L1_CAP
-                && sift_rs_f2b_preagg_step_gran(
-                    g,
-                    phys_hi,
-                    desc.ngranules,
-                    rec.granule,
-                    sift_pg_w4_derived_granule_span(rec_p),
-                    rec.part.nbytes,
-                    rec.part.ngranules,
-                    &mut take,
-                    &mut step_bytes,
-                );
-            if !ok {
+                && recs.len() < SIFT_SCOPE_L1_CAP;
+            if !usable {
                 return Ok(false);
             }
+            let step = step_preagg_gran_record(
+                g,
+                phys_hi,
+                desc.ngranules,
+                rec.granule,
+                sift_pg_w4_derived_granule_span(rec_p),
+                rec.part.nbytes,
+                rec.part.ngranules,
+            );
+            let Some((take, step_bytes)) = step else {
+                return Ok(false);
+            };
             recs.push(PreaggRecSpan { rec, phys_g0: g, ngrans: take });
             bytes += step_bytes;
             g += take;
@@ -220,12 +223,11 @@ pub(super) unsafe fn collect_part_records(
     }
 }
 pub(crate) unsafe fn sift_f2s_part_preagg(
-    p_ptr: *mut CScopeParts,
+    p: &CScopeParts,
     granules: core::ops::Range<u32>,
     visit: crate::cube::gran_source::CellVisitor<'_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let p = &*p_ptr;
         let (base_gidx, ngranules) = (granules.start, granules.len() as u32);
         if p.sibling_preagg.is_null() || p.view.get() != SIFT_F2S_VIEW_NEW || p.excl_leaf >= 0 || ngranules == 0 {
             return Ok(false);
@@ -234,13 +236,8 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
         if sp.ncands == 0 {
             return Ok(false);
         }
-        let (mut s_raw, mut g0) = (ptr::null_mut(), 0u32);
-        sift_pg_over_slot_of(&*p_ptr, base_gidx, &mut s_raw, &mut g0)?;
-        if s_raw.is_null() {
-            return Ok(false);
-        }
-        let s_ptr = s_raw.cast::<CScopeSlot>();
-        let s = &*s_ptr;
+        let mut g0 = 0;
+        let s = sift_pg_over_slot_of(p, base_gidx, &mut g0)?;
         if g0 + ngranules > s.ng {
             return Ok(false);
         }
@@ -251,11 +248,11 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
             || s.d.ndead != 0
             || s.d.dv_blk != INVALID_BLOCK_NUMBER
             || s.d.col_delta_blk != INVALID_BLOCK_NUMBER
-            || sift_pg_w4_view_counts_cells(&*p_ptr, s_ptr)
+            || sift_pg_w4_view_counts_cells(p, s)
         {
             return Ok(false);
         }
-        if !slot_leaves_direct_exact(&*p_ptr, s_ptr, sp)? {
+        if !slot_leaves_direct_exact(p, s, sp)? {
             return Ok(false);
         }
         let whole_part = phys_lo == 0 && phys_hi == s.d.ngranules;
@@ -263,7 +260,7 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
             if whole_part { s.d.nbytes } else { (s.d.nbytes * u64::from(ngranules)) / u64::from(s.d.ngranules.max(1)) };
         let sub_nrows =
             if whole_part { s.d.nrows } else { (s.d.nrows * u64::from(ngranules)) / u64::from(s.d.ngranules.max(1)) };
-        let sc = &*p.sc;
+        let sc = p.cfg();
         let mut recs = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let cands_s = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands as usize);
         for i in 0..sp.ncands as usize {
@@ -292,7 +289,7 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
                         (!whole_part || sliced) && (rs_rec.rec.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0;
                     let (mut ppart, mut pp_ptr) = (ptr::null_mut(), ptr::null_mut::<CPreaggPart>());
                     sift_pg_w4_preagg_open_part_sec(
-                        cand.stored.index,
+                        cand.stored.index.cast::<sift_abi::HostRel>().as_ref(),
                         (&raw const rs_rec.rec.part).cast(),
                         if use_rollup { SEC_PREAGG_ROLLUP } else { SEC_PREAGG },
                         &mut ppart,
@@ -312,7 +309,7 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
                     {
                         return Ok(false);
                     }
-                    let Some(dmaps) = load_dim_maps(&*p_ptr, s_ptr, sp, cand.stored.index, ppart, &pp.cube[ci], cand)?
+                    let Some(dmaps) = load_dim_maps(p, s, sp, &*cand.stored.index, &mut *ppart, &pp.cube[ci], cand)?
                     else {
                         return Ok(false);
                     };
@@ -345,7 +342,13 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
                     };
                     for g in rg0..rg1 {
                         let mut gran = CPreaggGran::default();
-                        sift_pg_w4_preagg_gran_read(cand.stored.index, pp_ptr, cand.cube, g, &mut gran)?;
+                        sift_pg_w4_preagg_gran_read(
+                            cand.stored.index.cast::<sift_abi::HostRel>().as_ref(),
+                            pp_ptr,
+                            cand.cube,
+                            g,
+                            &mut gran,
+                        )?;
                         total_cells += u64::from(gran.ncells);
                         let (mut dec_ok, mut cells_p, mut ncells) = (false, ptr::null_mut(), 0u32);
                         if total_cells * 4 > sub_nrows {

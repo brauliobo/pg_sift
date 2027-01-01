@@ -24,7 +24,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_pg_replace_patch_rb(
     p: &CScopeParts,
-    s: *mut CScopeSlot,
+    s: &CScopeSlot,
     gm: *const CSiftColDeltaGranMap,
     want: *const bool,
     rows: *const u16,
@@ -34,12 +34,12 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
 ) -> Result<*mut CRowBuf, sift_host::SiftError> {
     unsafe {
         let mut v: CGranuleView = FromZeros::new_zeroed();
-        sift_pg_w4_granule_open_part(p.rel, (*s).part, rec, (*gd).data_len, gd, &mut v)?;
+        sift_pg_w4_granule_open_part(p.rel, s.part.get(), rec, (*gd).data_len, gd, &mut v)?;
         let mut rb_ptr = ptr::null_mut();
-        sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb_ptr)?;
+        sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb_ptr)?;
         let rb = &mut *rb_ptr.cast::<RowBufWritable>();
-        let store = &*p.store.cast::<CF2Store>();
-        let ncols = if sift_pg_store_is_table(p.store) { store.natts } else { rb.ncols };
+        let store = p.f2_store();
+        let ncols = if sift_pg_store_is_table(p.store_ptr()) { store.natts } else { rb.ncols };
         let views = crate::scope::store::pg::pg_alloc_raw::<CColView>(ncols.max(1) as usize, true)?;
         let tid = crate::scope::store::pg::pg_alloc_raw::<u64>(SIFT_GRANULE_ROWS, false)?;
         rb.n = i32::from((*gd).nrows);
@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             let want_s = sift_pg_base::guard::opt_slice(want, (rb_ncols) as usize);
             for c in 0..rb_ncols {
                 if want_s[c as usize] {
-                    let idx = (sift_pg_f2_delta_attnum(p.store, c) - 1) as usize;
+                    let idx = (sift_pg_f2_delta_attnum(p.store_ptr(), c) - 1) as usize;
                     let cv = crate::host::sift_f2_decode_view(
                         cols.add(c as usize).cast(),
                         (&raw const v),
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             if !want_s[c] {
                 continue;
             }
-            let idx = (sift_pg_f2_delta_attnum(p.store, c as i32) - 1) as usize;
+            let idx = (sift_pg_f2_delta_attnum(p.store_ptr(), c as i32) - 1) as usize;
             let vw = &*views.add(idx);
             i_s[c] = vw.i.cast_mut();
             f_s[c] = vw.f.cast_mut();
@@ -106,11 +106,10 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                 let es = crate::f2::scope::store::common::host_palloc(((rb.n + 1) as usize) * size_of::<u32>(), true)?
                     .cast::<u32>();
                 estart_s[c] = es;
-                nelem_s[c] = crate::scope::store::cfg::hooks::sift_rs_f2b_build_group_estart(
+                nelem_s[c] = crate::scope::store::cfg::hooks::group_starts(
                     opt_slice(vw.i, (rb.n as u32) as usize),
                     opt_slice(vw.isnull, (rb.n as u32) as usize),
-                    rb.n as u32,
-                    es,
+                    sift_pg_base::guard::opt_slice_mut(es, rb.n as usize + 1),
                 );
             }
         }
@@ -119,7 +118,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
 }
 /* ---- TID Hash / RowBuf Copy / Preagg Granule / Granule Open & Tags / Keyset & Skip ---- */
 pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     nrows: u64,
     miss: *const u64,
@@ -139,7 +138,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         let mut hg = Vec::<u32>::with_capacity(nmiss as usize + 16);
         let mut hdr = Default::default();
         for &tid in opt_slice(miss, nmiss as usize) {
-            for hit in crate::host::sift_tid_hash_find(&*rel, &*part.cast(), nrows, tid, &mut hdr)? {
+            for hit in crate::host::sift_tid_hash_find(&*rel.as_ptr(), &*part.cast(), nrows, tid, &mut hdr)? {
                 ht.push(tid);
                 hg.push(hit.granule_id);
             }
@@ -177,18 +176,18 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
     row: i32,
     leaves: *const i32,
     nleaves: i32,
-    cells: *mut c_void,
-    out: *mut sift_abi::HostMemCtx,
+    cells: *mut CSiftF2ScopeCell,
+    out: &sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.as_ptr());
         let st = sift_pg_rowbuf_copy_cells(rb.cast(), row, leaves, nleaves, cells.cast());
         drop(_mcxt);
         st
     }
 }
 pub(crate) unsafe fn sift_pg_preagg_gran_step(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pp: *const c_void,
     cube: i32,
     g: u32,
@@ -199,7 +198,7 @@ pub(crate) unsafe fn sift_pg_preagg_gran_step(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut gran: crate::shared::CPreaggGran = FromZeros::new_zeroed();
-        sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut gran)?;
+        sift_pg_w4_preagg_gran_read(Some(rel), pp, cube, g, &mut gran)?;
         *has_cells = gran.ncells != 0;
         for i in 0..gran.ncells {
             let (key0, _, rc, mask) = read_group(cube, pp.cast_mut(), gran.cells, u64::from(i))?;
@@ -216,7 +215,7 @@ pub(crate) unsafe fn sift_pg_preagg_gran_step(
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pp: *const P,
     cube: i32,
     g: u32,
@@ -230,7 +229,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     unsafe {
         *ok_out = false;
         let mut pg: crate::shared::CPreaggGran = FromZeros::new_zeroed();
-        sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg)?;
+        sift_pg_w4_preagg_gran_read(Some(rel), pp, cube, g, &mut pg)?;
         if pg.ncells == 1 {
             let (_, grp, rc, _) = read_group(cube, pp.cast(), pg.cells, 0)?;
             let mut ok = true;
@@ -284,7 +283,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     }
 }
 pub(crate) unsafe fn sift_pg_granule_read_open(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     g: u32,
     want: *const bool,
@@ -294,7 +293,7 @@ pub(crate) unsafe fn sift_pg_granule_read_open(
     let mut a_p4 = core::ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_part_read_granule_cols(
-            rel,
+            rel.as_ptr(),
             part,
             want.cast(),
             gd_out,
@@ -305,16 +304,16 @@ pub(crate) unsafe fn sift_pg_granule_read_open(
     })?;
     let rec = a_p4.cast::<c_char>();
     let data_len = unsafe { (*gd_out).data_len };
-    unsafe { sift_pg_w4_granule_open_part(rel, part, rec, data_len, gd_out, gv_out) }
+    unsafe { sift_pg_w4_granule_open_part(rel.as_ptr(), part, rec, data_len, gd_out, gv_out) }
 }
 pub(crate) unsafe fn sift_pg_granule_open_cols(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     g: u32,
     leaves: *const i32,
     nleaves: i32,
     nrows_out: *mut i32,
-    v_buf: *mut c_void,
+    v_buf: *mut CGranuleView,
 ) -> Result<(), sift_host::SiftError> {
     let ncols = unsafe { (*(part)).hdr().ncols } as usize;
     let mut want = vec![false; ncols.max(1)];
@@ -376,7 +375,7 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
     Ok(ok)
 }
 pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
-    rel: *mut HostRel,
+    rel: &HostRel,
     f: *const c_void,
     col: i32,
     hlo: bool,
@@ -409,7 +408,7 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     let pr_ptr = pr.as_ptr();
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), pr_ptr, np as i32, ks.cast())
+            *ok_out = crate::host::sift_f2_key_set(rel.as_ptr(), f.cast(), pr_ptr, np as i32, ks.cast())
         })
     }
 }
@@ -424,7 +423,7 @@ unsafe fn key_set_in_pred(col: i32, vals: *const CColVal, nvals: u32) -> CColPre
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_f2_key_set_in(
-    rel: *mut HostRel,
+    rel: &HostRel,
     f: *const c_void,
     col: i32,
     vals: *const CColVal,
@@ -439,12 +438,12 @@ pub(crate) unsafe fn sift_pg_f2_key_set_in(
         let pr = key_set_in_pred(col, vals, nvals);
 
         crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::host::sift_f2_key_set(rel, f.cast(), &pr, 1, ks.cast())
+            *ok_out = crate::host::sift_f2_key_set(rel.as_ptr(), f.cast(), &pr, 1, ks.cast())
         })
     }
 }
 pub(crate) unsafe fn sift_pg_mc_key_plan(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *const CF2Store,
     col: i32,
     vals: *const CColVal,

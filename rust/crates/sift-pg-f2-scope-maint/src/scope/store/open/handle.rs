@@ -75,7 +75,7 @@ impl ScopeHandle {
     pub(super) unsafe fn close_reader(&mut self) -> Result<(), SiftError> {
         // SAFETY: the opener stored the pairs and the summary; the caller promises the rest.
         unsafe {
-            let pairs = self.entity.arg.as_ref().map_or(ptr::null_mut(), |p| p.pm.get());
+            let pairs = self.parts.as_ref().map_or(ptr::null_mut(), |p| p.pm.get());
             let pairs = pairs.cast::<SiftScopePairMapC>();
             let freed = match pairs.as_ref() {
                 Some(map) if !map.probe.is_null() => sift_rs_f2a_spm_free(pairs),
@@ -105,7 +105,7 @@ fn open_summary(oid: u32) -> Result<Option<OpenRel>, SiftError> {
 pub unsafe extern "C" fn sift_f2_scope_plan_keymap(rel: *mut HostRel, summary_oid: u32, ord: i32) -> *mut CSiftKeyMap {
     // SAFETY: the caller's promise; an error leaves after the summary was closed.
     unsafe {
-        crate::pg_result_val(rel, || {
+        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
             if summary_oid == INVALID_OID {
                 return pg_try_copy(|| sift_f2_scope_keymap(rel, ord));
             }

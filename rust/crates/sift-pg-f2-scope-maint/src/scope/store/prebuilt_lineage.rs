@@ -1,6 +1,4 @@
 use super::{host_palloc, host_pfree};
-use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -25,8 +23,8 @@ const _: () = assert!(size_of::<CSiftLineageFoldedRow>() == 24);
 const _: () = assert!(size_of::<CSiftLineageLog<'_>>() == 40);
 const _: () = assert!(size_of::<CSiftLineageFoldBuf>() == 40);
 use crate::scope::store::lineage::rt::{
-    sift_f2b_hook_fold_buf_grow, sift_f2b_hook_lineage_abort_run, sift_f2b_hook_lineage_has_folded_run,
-    sift_f2b_hook_lineage_prune_run, sift_f2b_hook_lineage_read_run, sift_f2b_hook_lineage_retired_lossless_run,
+    sift_f2b_hook_fold_buf_grow, sift_f2b_hook_lineage_abort_run, sift_f2b_hook_lineage_prune_run,
+    sift_f2b_hook_lineage_read_run,
 };
 /* ---- 1. prebuilt.c ---- */
 #[inline]
@@ -102,13 +100,10 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: *mut i64)
         *out.add(2) = vals[2];
     }
 }
-pub(crate) use super::prebuilt_refresh::{
-    sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable,
-    sift_f2b_hook_validate_one_run as sift_rs_f2b_validate_one,
-};
+pub(crate) use super::prebuilt_refresh::sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable;
 /* ---- 2. lineage.c ---- */
 pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
-    buf: *mut CSiftLineageFoldBuf,
+    buf: Option<&mut CSiftLineageFoldBuf>,
     old_gen: u64,
     tid: u64,
     old_granule: u32,
@@ -116,9 +111,9 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
     flags: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if buf.is_null() {
+        let Some(buf) = buf else {
             return Ok(());
-        }
+        };
         let b = &mut *buf;
         if (flags & SIFT_LINEAGE_ROW_DEL) != 0 {
             b.ndel += 1;
@@ -139,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
             let new_rows = {
                 let mut __ho_val = ptr::null_mut();
                 let output = &mut __ho_val;
-                (sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, output)).map(|()| __ho_val)
+                (sift_f2b_hook_fold_buf_grow(sift_pg_base::pg::context(b.cx), b.rows, bytes, output)).map(|()| __ho_val)
             }?;
             b.rows = new_rows;
             b.cap = cap;
@@ -152,11 +147,11 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
 pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
     raw: *mut u8,
     len: u64,
-    log: *mut CSiftLineageLog<'_>,
+    log: &mut CSiftLineageLog<'_>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let log = &mut *log;
+        let log = log;
         *log = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok_out = false;
         let Ok(len) = usize::try_from(len) else { return Ok(()) };
@@ -266,59 +261,26 @@ pub unsafe fn sift_rs_f2b_lineage_read(
     log: *mut CSiftLineageLog<'_>,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2b_hook_lineage_read_run(rel, log, ok_out) }
+    unsafe { sift_f2b_hook_lineage_read_run(&*rel, &mut *log, &mut *ok_out) }
 }
 pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run,
     sift_f2b_hook_lineage_prepare_run as sift_rs_f2b_lineage_prepare,
 };
 pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
-    rel: *mut HostRel,
-    prep: *mut c_void,
+    rel: &HostRel,
+    prep: *mut crate::scope::store::pg::lin::ScopeLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
     if prep.is_null() {
         return Ok(());
     }
-    unsafe { sift_f2b_hook_lineage_abort_run(rel, prep) }
-}
-pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
-    rel: *mut HostRel,
-    retired: *const u64,
-    nretired: u32,
-    deltas_only: bool,
-    rows: *mut u64,
-    folded_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    if nretired == 0 {
-        *folded_out = false;
-        return Ok(());
-    }
-    unsafe { sift_f2b_hook_lineage_has_folded_run(rel, retired, nretired, deltas_only, rows, folded_out) }
-}
-pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
-    rel: *mut HostRel,
-    diff: *const CSiftF2PartDiff,
-    parts: &crate::scope::store::structs::CScopeParts,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if diff.is_null() {
-            *ok_out = false;
-            return Ok(());
-        }
-        let d = &*diff;
-        if d.nretired == 0 || d.nadded == 0 {
-            *ok_out = false;
-            return Ok(());
-        }
-        sift_f2b_hook_lineage_retired_lossless_run(rel, diff, parts, ok_out)
-    }
+    unsafe { sift_f2b_hook_lineage_abort_run(rel, &mut *prep) }
 }
 pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_commit_lineage_cas_run as sift_rs_f2b_commit_lineage_cas,
     sift_f2b_hook_foreach_summary_run as sift_rs_f2b_foreach_summary,
     sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents,
 };
-pub(crate) unsafe fn sift_rs_f2b_lineage_prune(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_rs_f2b_lineage_prune(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2b_hook_lineage_prune_run(rel) }
 }

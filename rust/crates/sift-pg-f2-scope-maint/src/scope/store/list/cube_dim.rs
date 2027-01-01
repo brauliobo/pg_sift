@@ -59,7 +59,7 @@ impl GranuleDimValues {
     pub(crate) fn read_granule_dims(
         cfg: &SlcDimConfig,
         p_ptr: &CScopeParts,
-        s_ptr: *mut CScopeSlot,
+        s: &CScopeSlot,
         v: &CGranuleView,
         nr: usize,
     ) -> Result<Self, sift_host::SiftError> {
@@ -68,7 +68,7 @@ impl GranuleDimValues {
         unsafe {
             for d in &cfg.descs {
                 let mut phys = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), d.leaf, false, &mut phys)?;
+                sift_pg_slot_phys_direct(p_ptr, s, d.leaf, false, &mut phys)?;
                 if phys < 0 {
                     invalid_dims.push(d.dim_idx);
                     continue;

@@ -163,7 +163,12 @@ impl BuildWorker {
             sift_pdl_pg_index_open(u64::from(base_oid), PDL_ACCESS_SHARE_LOCK, 0)?.cast()
         };
         let store = sift_pdl_pg_f2_store_open(rel)?;
-        derived_base_of_rs(self.heap, self.index, rel, store.cast())
+        derived_base_of_rs(
+            unsafe { &*self.heap },
+            unsafe { &*self.index },
+            unsafe { sift_pg_base::pg::held(rel) },
+            store.cast(),
+        )
     }
 
     pub(super) fn with_snapshot<R>(&self, body: impl FnOnce() -> Result<R, SiftError>) -> Result<R, SiftError> {

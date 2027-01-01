@@ -1,4 +1,3 @@
-use crate::c::sift_host_buffile_close;
 use crate::cube::abi::Section;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_HOMES_LACK, SIFT_SCOPE_BUILD_MEM_DEF, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP,
@@ -19,7 +18,7 @@ use crate::f2::cube::build_member::{
 };
 use crate::f2::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part;
 use crate::f2::cube::build_run::{
-    sift_rs_f2a_sbld_cut_if_full, sift_rs_f2a_sbld_key_acc, sift_rs_f2a_sbld_state_begin, sift_rs_f2a_scope_ring_depth,
+    KeyId, sift_rs_f2a_sbld_cut_if_full, sift_rs_f2a_sbld_state_begin, sift_rs_f2a_scope_ring_depth,
 };
 use crate::f2::cube::cube::{scube_init_inner, sift_rs_f2a_scube_add_rows, sift_rs_f2a_scube_merge, sift_scube_free};
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_write_opt;
@@ -37,7 +36,6 @@ use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_wants};
 use crate::f2::cube::mpost::{sift_rs_f2a_mpost_note_granule, sift_rs_f2a_mpost_note_rows};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_range_hits, spm_key_ordinal_res, spm_next_res, spm_owners_res};
 use crate::f2::cube::part_contrib::{sift_rs_f2a_sbld_part_switch, sift_scope_part_id_in};
-use crate::f2::cube::pool::sift_rs_f2a_scpool_append;
 use crate::f2::cube::route::{sift_rs_f2a_homes_fit, sift_rs_f2a_homes_keep_part, sift_rs_f2a_homes_runs};
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_get, sift_sdict_init, sift_sdict_intern};
 use crate::f2::cube::{palloc_in, pfree, repalloc_or_alloc};
@@ -150,11 +148,11 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
             depth_s[r as usize] = sift_rs_f2a_scope_ring_depth(&*spec, pm_nkeys, r);
         }
         *v.spec_flags = if nrings > 1 { sp.flags | SIFT_SMETA_MULTI_TOPK } else { sp.flags & !SIFT_SMETA_MULTI_TOPK };
-        sift_sdict_init(v.dict, v.mcxt);
+        sift_sdict_init(v.dict, sift_pg_base::pg::context(v.mcxt));
         *v.env_cap = budget as usize;
         *v.acc_limit = (budget as usize) / 2;
         *v.acc_room = (budget as usize) / 2;
-        let st = sift_rs_f2a_sbld_state_begin(b);
+        let st = sift_rs_f2a_sbld_state_begin(&mut *b);
         if st.is_ok() {
             *out = b;
         }
@@ -162,13 +160,13 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
     }
 }
 unsafe fn grow_part_column<T>(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
     column: &mut *mut T,
     cap: usize,
     zero: bool,
 ) -> Result<(), sift_host::SiftError> {
     *column = if column.is_null() {
-        sift_pg_base::pg::alloc_typed_in(cx, cap, zero)?
+        sift_pg_base::pg::alloc_typed_in(cx.as_ptr(), cap, zero)?
     } else {
         unsafe { sift_pg_base::pg::grow_typed(*column, cap)? }
     };
@@ -190,9 +188,9 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
         if *v.nparts == *v.cap_parts {
             let old = *v.cap_parts as usize;
             let cap = sift_pg_base::pg::checked_grow_cap(old, (old + 1).max(16), u32::MAX as usize)?;
-            grow_part_column(v.mcxt, &mut *v.parts_ptr, cap, false)?;
-            grow_part_column(v.mcxt, &mut *v.part_ids_ptr, cap, true)?;
-            grow_part_column(v.mcxt, &mut *v.part_phys_first_ptr, cap, true)?;
+            grow_part_column(sift_pg_base::pg::context(v.mcxt), &mut *v.parts_ptr, cap, false)?;
+            grow_part_column(sift_pg_base::pg::context(v.mcxt), &mut *v.part_ids_ptr, cap, true)?;
+            grow_part_column(sift_pg_base::pg::context(v.mcxt), &mut *v.part_phys_first_ptr, cap, true)?;
             *v.cap_parts = cap as u32;
         }
         let idx = *v.nparts as usize;
@@ -392,14 +390,15 @@ pub fn sift_rs_f2a_sbld_ref_append(k: &mut KeyAccC, gidx: u32, slice_id: u32) {
     kr.narrivals += 1;
 }
 pub(super) unsafe fn sbld_prepare_key(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     ord: u32,
-) -> Result<*mut KeyAccC, sift_host::SiftError> {
+) -> Result<KeyId, sift_host::SiftError> {
     unsafe {
         sift_rs_f2a_sbld_cut_if_full(b)?;
-        let k = sift_rs_f2a_sbld_key_acc(b, ord)?;
+        let id = b.key_id(ord)?;
+        let k = ptr::from_mut(b.key_mut(id));
         sift_rs_f2a_sbld_part_switch(b, k)?;
-        Ok(k)
+        Ok(id)
     }
 }
 pub(crate) mod cut;

@@ -1,6 +1,6 @@
 use super::pack_open::sift_rs_f2b_scope_open_part;
 use super::pg_leaf::{
-    PartHdrPrefix, sift_pg_bms_add_member, sift_pg_col_meta_caps, sift_pg_col_meta_tail_apply, sift_pg_page_col_meta,
+    sift_pg_bms_add_member, sift_pg_col_meta_caps, sift_pg_col_meta_tail_apply, sift_pg_page_col_meta,
     sift_pg_part_section, sift_pg_rel_and_store_meta, sift_pg_seg_corrupt,
 };
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
@@ -20,7 +20,7 @@ use crate::f2::scope::common::{
 };
 use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::delta::journal::sift_rs_f2b_dj_verify;
+use crate::scope::store::delta::journal::verify_journal;
 use crate::scope::store::over::core::CSiftMeasMask;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -31,11 +31,11 @@ use sift_abi::{HostRel, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(crate) use sift_f2_scope_store::store_syn_rt_records::CScopeLayoutListCube;
 use sift_f2_scope_store::store_syn_rt_records::{CScopeTopKDesc, SIFT_F25_SCOPE_SYNOPSIS};
-use sift_f2_wire::page::crc32c;
+
 use sift_f2_wire::synopses::{
     SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_TOPK_RINGS_CAP,
     SIFT_SSYN_HAS_BASE_BINS, SIFT_SSYN_HAS_DSETS, SIFT_SSYN_HAS_EM_DAY_MASKS, SIFT_SSYN_HAS_ENTITY_MONTH,
-    SiftScopeLayoutRollup, SiftScopePlanSynopsisHdr,
+    SiftScopeLayoutRollup,
 };
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 const SIFT_META_TAIL_SYNOPSIS_MASK: u64 = (1u64 << 53) | (1u64 << 60) | (1u64 << 61);
@@ -70,19 +70,19 @@ pub(crate) struct CSiftF2ScopeLayout {
     pub list_cubes: [CScopeLayoutListCube; 4],
 }
 pub(crate) unsafe fn ctree_verify_part(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    rel: &HostRel,
+    part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null() {
-            return (|| sift_rs_f2b_dj_verify(rel, part))();
+            return verify_journal(rel, part);
         }
-        let part_gen = (*part.cast::<PartHdrPrefix>()).part_gen;
+        let part_gen = (*part).hdr().part_gen;
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut opened = false;
         ((|| sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast(), 0, &mut opened))())?;
         if !opened {
-            return sift_pg_seg_corrupt(rel, part_gen, c"The scope summary does not open.".as_ptr());
+            return sift_pg_seg_corrupt(rel.as_ptr(), part_gen, c"The scope summary does not open.".as_ptr());
         }
         let r = &mut *m.chunk_reader.cast::<CScopeChunkReader>();
         r.verify = true;
@@ -101,7 +101,7 @@ pub(crate) unsafe fn ctree_verify_part(
                 return st;
             }
             let n = (SIFT_SCOPE_CHUNK_BYTES as u64).min(r.rawlen - off);
-            let st = { (|| sift_rs_f2b_ctree_read(r, off, n, buf.as_mut_ptr().cast()))() };
+            let st = sift_rs_f2b_ctree_read(r, off, &mut buf[..n as usize]);
             if st.is_err() {
                 let _ = sift_rs_f2a_scope_meta_close(&mut m);
                 return st;
@@ -114,23 +114,29 @@ pub(crate) unsafe fn ctree_verify_part(
         if !matches!(verified, Ok(true)) {
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
             verified?;
-            return sift_pg_seg_corrupt(rel, part_gen, c"Invalid scope optional stream directory.".as_ptr());
+            return sift_pg_seg_corrupt(rel.as_ptr(), part_gen, c"Invalid scope optional stream directory.".as_ptr());
         }
         sift_rs_f2a_scope_meta_close(&mut m)
     }
 }
 pub(crate) unsafe fn syn_collect(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     ledger_ptr: *const SiftDerivedLedger,
     raw_out: *mut CPlanSynopsisBuildRaw,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *raw_out = sift_pg_base::zero::FromZeros::new_zeroed();
-        if index.is_null() || ledger_ptr.is_null() {
+        if index.is_none() || ledger_ptr.is_null() {
             return Ok(());
         }
         let (mut is_scope_am, mut minor, mut ext_ok, mut _f25) = (false, 0u16, false, false);
-        sift_pg_col_meta_caps(index, &mut is_scope_am, &mut minor, &mut ext_ok, &mut _f25);
+        sift_pg_col_meta_caps(
+            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+            &mut is_scope_am,
+            &mut minor,
+            &mut ext_ok,
+            &mut _f25,
+        );
         if !is_scope_am || !ext_ok || minor < SIFT_F2_FMT_2_4 {
             return Ok(());
         }
@@ -277,14 +283,15 @@ pub(crate) unsafe fn syn_collect(
     }
 }
 pub(crate) unsafe fn syn_apply(
-    page: *mut u8,
-    syn: *const CScopePlanSynopsis,
+    page: &mut [u8; sift_f2_wire::page::BLCKSZ],
+    syn: &CScopePlanSynopsis,
     syn_bytes: usize,
     has_syn: bool,
     crc_off: usize,
     crc_from: usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let page = page.as_mut_ptr();
         if !has_syn {
             return {
                 sift_pg_col_meta_tail_apply(
@@ -316,53 +323,23 @@ pub(crate) unsafe fn syn_apply(
         }
     }
 }
-pub(crate) unsafe fn syn_links_match(
-    meta: *const SiftColMetaPageData,
-    link_gen: u64,
-    link_blk: u32,
-    nlinks: u32,
-) -> bool {
-    let m = unsafe { &*meta };
+pub(crate) fn syn_links_match(meta: &SiftColMetaPageData, link_gen: u64, link_blk: u32, nlinks: u32) -> bool {
+    let m = meta;
     link_gen == m.derived_link_gen && link_blk == m.derived_link_blk && nlinks == m.nderived_links
 }
-pub(crate) unsafe fn syn_crc_ok(tail: *const c_void, tail_len: usize, crc_from: usize, crc: u32) -> bool {
-    if tail_len < crc_from {
-        return false;
-    }
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(tail.cast::<u8>().add(crc_from), tail_len - crc_from) };
-    crc32c(bytes) == crc
-}
-pub(crate) unsafe fn syn_tail_check(
-    meta: *const c_void,
-    tail: *const c_void,
-    tail_len: usize,
-    hdr_size: usize,
-    hdr_out: *mut SiftScopePlanSynopsisHdr,
-) -> bool {
-    unsafe {
-        crate::host::sift_col_meta_tail_check_hdr(
-            meta.cast(),
-            SIFT_F25_SCOPE_SYNOPSIS,
-            tail.cast(),
-            tail_len,
-            hdr_size,
-            (hdr_out.cast::<c_void>()).cast(),
-        )
-    }
-}
 pub(crate) unsafe fn syn_fill_layout_apply(
-    rel: *mut HostRel,
+    rel: &HostRel,
     _owner: *mut c_void,
     store: *const sift_abi::handles::SiftF2Store,
     time_leaf: i32,
-    syn_ptr: *const CScopePlanSynopsis,
+    syn_ptr: &CScopePlanSynopsis,
     dims_layout_ptr: *mut CSiftF2ScopeLayout,
     has_base_bins: &mut bool,
     base_bins_ptr: *mut SiftScopeBaseBinsC,
     summary_gen: &mut u64,
     topk: &mut i32,
     rings: &mut *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         {
@@ -383,7 +360,7 @@ pub(crate) unsafe fn syn_fill_layout_apply(
                 &mut cols_ptr,
             );
         }
-        let (syn, layout) = (&*syn_ptr, &mut *dims_layout_ptr);
+        let (syn, layout) = (syn_ptr, &mut *dims_layout_ptr);
         if syn.hdr.link_hdr.base_relnumber != loc.rel_number
             || syn.hdr.link_hdr.base_spc_oid != loc.spc_oid
             || u64::from(syn.hdr.link_hdr.base_schema_hash) != shash

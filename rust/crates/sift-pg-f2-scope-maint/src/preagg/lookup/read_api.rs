@@ -80,29 +80,36 @@ unsafe fn refs_corrupt(list: &SiftDerivedListPart) -> ! {
     unsafe { list_corrupt(list, c"A derived list granule reference is truncated.", None) }
 }
 unsafe fn read_dl_hdr_checked(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
     check_len: bool,
 ) -> (CDerivedListHdr, u64) {
     unsafe {
-        let len = sift_part_section_length(rel, part, sec);
+        let len = sift_part_section_length(rel.as_ptr(), part, sec);
         if check_len && len < (size_of::<CDerivedListHdr>() as u64) {
             sift_host_lookup_seg_corrupt(
-                rel,
+                rel.as_ptr(),
                 (*part).hdr().part_gen,
                 c"The derived list header is truncated.".as_ptr(),
                 ptr::null(),
             );
         }
         let mut hdr: CDerivedListHdr = FromZeros::new_zeroed();
-        sift_part_read_section_bytes(rel, part, sec, 0, size_of::<CDerivedListHdr>() as u64, (&raw mut hdr).cast());
+        sift_part_read_section_bytes(
+            rel.as_ptr(),
+            part,
+            sec,
+            0,
+            size_of::<CDerivedListHdr>() as u64,
+            (&raw mut hdr).cast(),
+        );
         if (hdr.preagg_off as usize) < size_of::<CDerivedListHdr>()
             || u64::from(hdr.preagg_off) > len
             || (hdr.preagg_off as usize) > PG_MAX_ALLOC_SIZE
         {
             sift_host_lookup_seg_corrupt(
-                rel,
+                rel.as_ptr(),
                 (*part).hdr().part_gen,
                 c"The derived list prefix lies outside the section.".as_ptr(),
                 ptr::null(),
@@ -113,7 +120,7 @@ unsafe fn read_dl_hdr_checked(
 }
 /// Puts a list in a memory context of its own and makes that the current one.
 unsafe fn new_list(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     hdr: CDerivedListHdr,
     cx_name: &CStr,
@@ -121,7 +128,7 @@ unsafe fn new_list(
     unsafe {
         let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name.as_ptr());
         let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let mut list = SiftDerivedListPart::new(cx.cast(), rel, part, hdr);
+        let mut list = SiftDerivedListPart::new(cx.cast(), rel.as_ptr(), part, hdr);
         list.has_raw_cube = !sift_part_section(part, SEC_LOOKUP_RAW_CUBE).is_null();
         let place = host_alloc_array::<SiftDerivedListPart>(1, false);
         place.write(list);
@@ -202,7 +209,7 @@ unsafe fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
     }
 }
 unsafe fn derived_list_open_impl(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     load_deps: bool,
 ) -> *mut SiftDerivedListPart {
@@ -218,7 +225,7 @@ unsafe fn derived_list_open_impl(
         sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), data, size_of::<CDerivedListHdr>());
         let rem = u64::from(hdr.preagg_off) - (size_of::<CDerivedListHdr>() as u64);
         sift_part_read_section_bytes(
-            rel,
+            rel.as_ptr(),
             part,
             sec,
             size_of::<CDerivedListHdr>() as u64,
@@ -236,7 +243,7 @@ unsafe fn derived_list_open_impl(
         );
         if !error.is_null() {
             sift_host_lookup_seg_corrupt(
-                rel,
+                rel.as_ptr(),
                 part_ref.hdr().part_gen,
                 c"The derived list section is damaged: %s.".as_ptr(),
                 error,
@@ -263,20 +270,22 @@ unsafe fn derived_list_open_impl(
         let pa_off = u64::from(dh.preagg_off);
         let pa_len = u64::from(dh.preagg_len);
         let n_out = c_int::from(dh.n_out);
-        (*dlp).preagg =
-            crate::pg_result_val(rel, || open_embedded(&*rel, part, SEC_DERIVED_LIST, pa_off, pa_len, n_out)).cast();
+        (*dlp).preagg = crate::pg_result_val(Some(rel), || {
+            open_embedded(&*rel.as_ptr(), part, SEC_DERIVED_LIST, pa_off, pa_len, n_out)
+        })
+        .cast();
         drop(old);
         dlp
     }
 }
 pub unsafe fn sift_derived_list_open(rel: *mut sift_abi::HostRel, part: *const CSiftPart) -> *mut SiftDerivedListPart {
-    unsafe { derived_list_open_impl(rel, part, true) }
+    unsafe { derived_list_open_impl(&*rel, part, true) }
 }
 pub unsafe extern "C" fn sift_derived_list_open_query(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
-    unsafe { derived_list_open_impl(rel, part, false) }
+    unsafe { derived_list_open_impl(&*rel, part, false) }
 }
 pub unsafe fn sift_derived_list_open_plan(
     rel: *mut sift_abi::HostRel,
@@ -289,7 +298,7 @@ pub unsafe fn sift_derived_list_open_plan(
         if sec.is_null() {
             return ptr::null_mut();
         }
-        let (hdr, len) = read_dl_hdr_checked(rel, part, sec, true);
+        let (hdr, len) = read_dl_hdr_checked(&*rel, part, sec, true);
         let mut rc: c_int = 0;
         let ncols = i32::from(part_ref.hdr().ncols);
         pg_global::result(|| sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc));
@@ -306,7 +315,7 @@ pub unsafe fn sift_derived_list_open_plan(
                 msg,
             );
         }
-        let (dlp, old) = new_list(rel, part, hdr, c"sift derived list plan");
+        let (dlp, old) = new_list(&*rel, part, hdr, c"sift derived list plan");
         if hdr.where_str_len != 0 {
             if !span_ok(hdr.where_str_off, hdr.where_str_len, u64::from(hdr.preagg_off)) {
                 sift_host_lookup_seg_corrupt(

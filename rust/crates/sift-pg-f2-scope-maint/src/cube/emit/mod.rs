@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
     months: *const SiftScopeMonthTableC,
     all_off: u32,
     all_len: u32,
-    opt: *mut SiftOptWritersC,
+    mut opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
     dir_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -247,9 +247,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
         for i in 0..mt.n {
             let mut at = blk.len() as u32;
             let me = &e_s[i as usize];
-            sift_rs_f2a_scube_write_ex(blk, &me.cube, opt, top2_min_rows)?;
+            sift_rs_f2a_scube_write_ex(blk, &me.cube, opt.as_deref_mut(), top2_min_rows)?;
             let len = blk.len() as u32 - at;
-            if opt.is_null() && mt.n == 1 && len == all_len {
+            if opt.is_none() && mt.n == 1 && len == all_len {
                 let bytes = blk.as_slice();
                 if bytes[all_off as usize..][..len as usize] == bytes[at as usize..] {
                     blk.truncate(at as usize);
@@ -285,13 +285,13 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     root: &mut SiftScopeL2RootC,
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
-    opt: *mut SiftOptWritersC,
+    mut opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (rr, mt) = (&mut *root, &*months);
         rr.all_cube_off = blk.len() as u32;
-        sift_rs_f2a_scube_write_ex(blk, all, opt, top2_min_rows)?;
+        sift_rs_f2a_scube_write_ex(blk, &*all, opt.as_deref_mut(), top2_min_rows)?;
         rr.all_cube_len = blk.len() as u32 - rr.all_cube_off;
         sift_smonth_sort(months);
         if mt.n > u32::from(u16::MAX) {
@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
         rr.nmonths = mt.n as u16;
         if mt.n > 0 {
             let mut reuse_all = false;
-            if !opt.is_null() && mt.n == 1 {
+            if opt.is_some() && mt.n == 1 {
                 same_cube_inline(
                     crate::f2::cube::views::CubeAccView::new(&*all),
                     crate::f2::cube::views::CubeAccView::new(&(&*mt.e).cube),

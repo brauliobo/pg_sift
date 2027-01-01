@@ -98,7 +98,12 @@ pub(super) unsafe fn refresh_try_delta_journal(
         }
         let cur_cx = sift_host_current_mcxt();
         let mut delta_pcw: SiftPartContribWriterC = FromZeros::new_zeroed();
-        sift_rs_f2a_pcw_init_budget(&raw mut delta_pcw, cur_cx, pool_inline, ptr::null_mut())?;
+        sift_rs_f2a_pcw_init_budget(
+            &raw mut delta_pcw,
+            sift_pg_base::pg::context(cur_cx),
+            pool_inline,
+            ptr::null_mut(),
+        )?;
         let delta_pcw = &mut delta_pcw;
         let mut ov_pcur = ContribCursor::default();
         if let Some(ov_meta) = ov {
@@ -109,14 +114,20 @@ pub(super) unsafe fn refresh_try_delta_journal(
         let base_nbytes = if oldr.len > 0 { oldr.len } else { u64::from(oldr.delta_base_nbytes) };
         let mut journal = JournalOut { kept: BoundedDeltaBuf::new(dj_max_raw_bytes(base_nbytes)), len: 0 };
         let mut dst = ptr::null_mut();
-        sift_rs_f2a_emit_stream_begin(&mut journal, &delta_em, pool_inline, cur_cx, &mut dst)?;
+        sift_rs_f2a_emit_stream_begin(
+            &mut journal,
+            &delta_em,
+            pool_inline,
+            sift_pg_base::pg::context(cur_cx),
+            &mut dst,
+        )?;
         let mut key_cx = ptr::null_mut();
-        sift_f2a_allocset_create(cur_cx, c"scope delta journal key".as_ptr(), &mut key_cx)?;
+        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope delta journal key".as_ptr(), &mut key_cx)?;
         let (mut ovi, mut ip, mut fresh_ik, mut out_keys) = (0u32, 0u32, 0u32, 0u32);
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         while res.is_ok() && !journal.kept.exceeded() && (ovi < ov_nkeys || ip < snap.nplans) {
             let mut ovbuf = SiftScopeL2RootC::default();
-            let (_, step) = match peek_merge_step(ov, ovi, &mut ovbuf, ip, snap, key_cx) {
+            let (_, step) = match peek_merge_step(ov, ovi, &mut ovbuf, ip, snap, sift_pg_base::pg::context(key_cx)) {
                 Ok(v) => v,
                 Err(e) => {
                     res = Err(e);
@@ -127,7 +138,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
             res = step.res.and_then(|()| {
                 if step.take_left {
                     let pcw_opt = Some((ptr::from_mut(delta_pcw), out_keys, &mut ov_pcur));
-                    copy_key_and_pcontrib(dst, (ov, ovi, &ovbuf), None, pcw_opt)?;
+                    copy_key_and_pcontrib(&mut *dst, (ov, ovi, &ovbuf), None, pcw_opt)?;
                     out_keys += 1;
                     ovi += 1;
                 } else {
@@ -138,15 +149,16 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     let mut kp = *pl;
                     sift_rs_f2a_refresh_kept_load(job, &mut kp)?;
                     let mut emitted = false;
-                    join_key_plain(
+                    crate::cube::assemble::sift_rs_f2a_refresh_join_key_stream(
                         dst,
                         &*job,
                         fresh,
                         &kp,
                         pl.old_ord,
-                        has_f.then_some(&fbuf),
+                        (has_f.then_some(&fbuf)).map_or(core::ptr::null(), core::ptr::from_ref),
                         wide,
                         track_pcontrib,
+                        None,
                         &mut emitted,
                     )?;
                     if emitted {
@@ -186,7 +198,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         }
         sift_f2a_mcxt_delete(key_cx);
         if res.is_err() || journal.kept.exceeded() {
-            sift_emit_stream_abort(dst);
+            sift_emit_stream_abort(dst.as_mut());
             let _ = sift_rs_f2a_pcw_close(delta_pcw);
             PgBytes::from_mut(sinfo.delta_out.cast()).clear();
             return res.map(|()| false);
@@ -201,7 +213,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         match pcw_res {
             Ok(sec) => delta_em.part_contrib.set(sec),
             Err(e) => {
-                sift_emit_stream_abort(dst);
+                sift_emit_stream_abort(dst.as_mut());
                 let _ = sift_rs_f2a_pcw_close(delta_pcw);
                 PgBytes::from_mut(sinfo.delta_out.cast()).clear();
                 return Err(e);

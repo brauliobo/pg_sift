@@ -244,7 +244,6 @@ SiftStatus sift_pg_cube_palloc0(void *p_0, void *p_1, void **p_2, uint64 u_0, ui
 		pm->probe = &b->probe;
 		(*p_2) = pm;
 	); }
-SiftStatus sift_pg_cube_scope_meta_fit(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_scope_meta_fit(p_0, p_1)); }
 SiftStatus sift_pg_cube_sift_f2_gate(SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_EM)); }
 SiftStatus sift_pg_cube_scope_par_merge_stitch_hook(void *p_0, uint32 n_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 #ifdef SIFT_TESTING
@@ -252,7 +251,6 @@ SiftStatus sift_pg_cube_scope_par_merge_stitch_hook(void *p_0, uint32 n_1, SiftE
 					sift_scope_par_merge_stitch_hook(n_1, p_0);
 #endif
 	); }
-SiftStatus sift_pg_cube_buf_file_delete_file_set(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(BufFileDeleteFileSet(&((SharedFileSet *) p_0)->fs, p_1, true)); }
 SiftStatus sift_pg_cube_api_check_desc(void *p_0, void *p_1, void **p_2, void **p_3, uint32 *n_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		static const Oid stypes[12] = {INT2OID, TEXTOID, INT8OID, INT8OID, INT8OID, INT4OID, INT4OID, INT4OID, INT4OID, INT8OID, INT4OID, BOOLOID};
 		static const Oid ztypes[5] = {INT2OID, INT8OID, INT8OID, INT8OID, INT8OID};
@@ -339,11 +337,6 @@ SiftStatus sift_pg_cube_horizon_vacuum_read_end(void *p_0, void *p_1, void *p_2,
 		sift_api_close(p_0, AccessShareLock);
 	); }
 void sift_pg_cube_read_f2a_phase_visit(uint32 n_0) { f2a_phase_visit(n_0); }
-void sift_pg_cube_read_debug(void *p_0) {
-#ifdef SIFT_TESTING
-	elog(DEBUG1, "%s", (const char *) p_0);
-#endif
-}
 void sift_pg_cube_read_internal_rebuild(void *p_0, void *p_1) {
 #ifdef SIFT_TESTING
 	sift_scope_internal_rebuild(p_0, p_1);
@@ -361,7 +354,6 @@ void sift_pg_cube_read_mem_par_budget(uint64 u_0, uint64 u_1, uint64 *u_2, uint6
 	(*u_2) = (uint64) pb;
 	(*u_3) = u_1 != 0 ? u_1 : sift_scope_inline_pool_cap((uint64) sift_mem_pool_cap(pb, (int) n_2));
 }
-void sift_pg_cube_read_buffile_close_unwind(void *p_0) { sift_buffile_close_unwind((BufFile *volatile *) p_0); }
 PG_FUNCTION_INFO_V1(sift_scope_stats);
 PG_FUNCTION_INFO_V1(sift_scope_section_sizes);
 Datum sift_scope_stats(PG_FUNCTION_ARGS)

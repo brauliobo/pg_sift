@@ -1,33 +1,30 @@
 use super::{MAX_ALLOC_SIZE, host_pfree};
-use crate::c::{
-    sift_host_alloc, sift_host_buffile_close, sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_realloc,
-};
+use crate::c::{sift_host_alloc, sift_host_realloc};
+use crate::cube::abi::{record_bytes, record_bytes_mut};
 use crate::scope::store::Phase;
 use core::cell::UnsafeCell;
 use core::ffi::CStr;
-use core::marker::PhantomData;
+
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::spill::{JoinStep, SpoolStream};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::pg::{SpillFile, SpillPos};
 const FAN_IN: usize = 8;
 const SIFT_PAIR_INIT_ROWS: u32 = (4 * 1024) / 16;
 use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
 pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
 const _: () = assert!(size_of::<CSiftScopeMemberKey>() == 16);
-use super::dj_rt::sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed;
-use super::pg_leaf::{
-    sift_f2b_hook_log_pair_sort, sift_pg_mem_sort_kb as sift_f2b_hook_mem_sort_kb,
-    sift_pg_spool_new_file as sift_f2b_hook_spool_new_file,
-};
+use super::pg_leaf::{sift_f2b_hook_log_pair_sort, sift_pg_mem_sort_kb as sift_f2b_hook_mem_sort_kb};
+use crate::host::sift_mem_would_exceed as sift_f2b_hook_mem_would_exceed;
 /// Pairs of a member and a key, in memory up to the budget of the read and in a file after that.
 #[derive(Debug)]
 pub struct ScopeSpool<'m> {
-    mem: *mut CMemTracker,
+    mem: &'m UnsafeCell<CMemTracker>,
     keys: Option<Box<ScopeSpool<'m>>>,
-    file: *mut HostBufFile,
+    file: Option<SpillFile>,
     total: u64,
     at: u64,
     n: u32,
@@ -39,51 +36,29 @@ pub struct ScopeSpool<'m> {
     comparisons: u64,
     run_limit: usize,
     rows: *mut CSiftScopeMemberKey,
-    memory: PhantomData<&'m PairMemory>,
 }
-fn new_file(mem: *mut CMemTracker) -> Result<*mut HostBufFile, SiftError> {
-    let mut file = ptr::null_mut();
-    // SAFETY: the tracker of a spool outlives it.
-    unsafe { sift_f2b_hook_spool_new_file(mem.cast(), &mut file) }?;
-    Ok(file)
+/// The file of `slot`, which `open` makes when there is none.
+pub(crate) fn get_or_open<F>(
+    slot: &mut Option<F>,
+    open: impl FnOnce() -> Result<F, SiftError>,
+) -> Result<&F, SiftError> {
+    let file = match slot.take() {
+        Some(file) => file,
+        None => open()?,
+    };
+    Ok(slot.insert(file))
 }
-fn seek_row(file: *mut HostBufFile, row: u64) -> Result<(), SiftError> {
-    let byte_off = row * (size_of::<CSiftScopeMemberKey>() as u64);
-    let fileno = (byte_off / (1u64 << 30)) as i32;
-    let offset = (byte_off % (1u64 << 30)) as i64;
-    unsafe { sift_pg_base::c::buffile_seek(file, fileno, offset, 0) }
-}
-fn rw_rows(file: *mut HostBufFile, ptr: *mut u8, bytes: usize, write: bool) -> Result<(), SiftError> {
-    unsafe {
-        if bytes == 0 {
-            return Ok(());
-        }
-        super::call_eb(|eb| {
-            if write {
-                sift_host_buffile_write(file, ptr.cast_const(), bytes, eb)
-            } else {
-                sift_host_buffile_read_exact(file, ptr, bytes, eb)
-            }
-        })
-    }
-}
-fn write_rows(file: *mut HostBufFile, rows: &[CSiftScopeMemberKey]) -> Result<(), SiftError> {
-    rw_rows(file, rows.as_ptr().cast::<u8>().cast_mut(), core::mem::size_of_val(rows), true)
-}
-fn read_rows(file: *mut HostBufFile, dst: &mut [CSiftScopeMemberKey]) -> Result<(), SiftError> {
-    rw_rows(file, dst.as_mut_ptr().cast::<u8>(), core::mem::size_of_val(dst), false)
+fn row_at(row: u64) -> SpillPos {
+    SpillPos::after(row * size_of::<CSiftScopeMemberKey>() as u64)
 }
 fn write_run(s: &mut ScopeSpool<'_>, rows: &mut [CSiftScopeMemberKey]) -> Result<(), SiftError> {
-    if s.file.is_null() {
-        s.file = new_file(s.mem)?;
-    }
     let mut comps = 0u64;
     sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| {
         comps += 1;
         a.cmp(b)
     });
     s.comparisons += comps;
-    write_rows(s.file, rows)?;
+    get_or_open(&mut s.file, SpillFile::for_query)?.write(record_bytes(rows))?;
     s.writes += rows.len() as u64;
     Ok(())
 }
@@ -108,11 +83,11 @@ struct MergeRun {
     pos: usize,
     page: Vec<CSiftScopeMemberKey>,
 }
-fn load_page(s: &mut ScopeSpool<'_>, r: &mut MergeRun) -> Result<(), SiftError> {
+fn load_page(s: &mut ScopeSpool<'_>, from: &SpillFile, r: &mut MergeRun) -> Result<(), SiftError> {
     let count = u64::from(s.page_rows).min(r.end - r.at) as usize;
     crate::pg::check_interrupts()?;
-    seek_row(s.file, r.at)?;
-    read_rows(s.file, &mut r.page[..count])?;
+    from.seek(row_at(r.at))?;
+    from.read(record_bytes_mut(&mut r.page[..count]))?;
     r.pos = 0;
     s.reads += count as u64;
     Ok(())
@@ -120,7 +95,7 @@ fn load_page(s: &mut ScopeSpool<'_>, r: &mut MergeRun) -> Result<(), SiftError> 
 fn merge_runs(
     s: &mut ScopeSpool<'_>,
     runs: &mut [MergeRun],
-    out: *mut HostBufFile,
+    (from, out): (&SpillFile, &SpillFile),
     start: u64,
     width: u64,
 ) -> Result<(), SiftError> {
@@ -128,7 +103,7 @@ fn merge_runs(
     for (idx, i) in (start..s.total).step_by(width as usize).take(FAN_IN).enumerate() {
         runs[idx].at = i;
         runs[idx].end = (i + width).min(s.total);
-        load_page(s, &mut runs[idx])?;
+        load_page(s, from, &mut runs[idx])?;
         n = idx + 1;
     }
     loop {
@@ -145,21 +120,25 @@ fn merge_runs(
             break;
         };
         let row = runs[w].page[runs[w].pos];
-        write_rows(out, &[row])?;
+        out.write(record_bytes(&[row]))?;
         s.writes += 1;
         runs[w].at += 1;
         runs[w].pos += 1;
         if runs[w].at < runs[w].end && runs[w].pos == s.page_rows as usize {
-            load_page(s, &mut runs[w])?;
+            load_page(s, from, &mut runs[w])?;
         }
     }
     Ok(())
 }
 fn merge_passes(s: &mut ScopeSpool<'_>, run_rows: u32) -> Result<(), SiftError> {
+    let Some(mut file) = s.file.take() else {
+        s.at = 0;
+        return Ok(());
+    };
     unsafe {
         let sort_kb = sift_f2b_hook_mem_sort_kb(128).max(1) as usize;
         let mut bytes = sort_kb * 1024 / 2;
-        if sift_f2b_hook_mem_would_exceed(s.mem.cast(), bytes) {
+        if sift_f2b_hook_mem_would_exceed(s.mem.get(), bytes) {
             bytes = FAN_IN * 32 * size_of::<CSiftScopeMemberKey>();
         }
         let page_rows = (bytes / FAN_IN / size_of::<CSiftScopeMemberKey>()).max(1);
@@ -172,30 +151,27 @@ fn merge_passes(s: &mut ScopeSpool<'_>, run_rows: u32) -> Result<(), SiftError> 
             let nw = w * (FAN_IN as u64);
             (nw < total).then_some(nw)
         }) {
-            let out = new_file(s.mem)?;
+            let out = SpillFile::for_query()?;
             for i in (0..total).step_by(FAN_IN * (width as usize)) {
-                merge_runs(s, &mut runs, out, i, width)?;
+                merge_runs(s, &mut runs, (&file, &out), i, width)?;
             }
-            sift_host_buffile_close(s.file);
-            s.file = out;
+            file = out;
             s.passes += 1;
         }
-        if !s.file.is_null() {
-            seek_row(s.file, 0)?;
-        }
-        s.at = 0;
+        file.rewind()?;
+        (s.file, s.at) = (Some(file), 0);
         Ok(())
     }
 }
 impl<'m> ScopeSpool<'m> {
     /// # Safety
     /// The tracker has started, and it outlives the spool.
-    unsafe fn new(tracker: *mut CMemTracker, spooled: Spooled) -> Result<Self, SiftError> {
+    unsafe fn new(tracker: &'m UnsafeCell<CMemTracker>, spooled: Spooled) -> Result<Self, SiftError> {
         const ROW: usize = size_of::<CSiftScopeMemberKey>();
         // SAFETY: the caller answers for the tracker.
         unsafe {
-            let (root_cx, budget) = ((*tracker).root_cx, (*tracker).budget);
-            let small = sift_f2b_hook_mem_would_exceed(tracker.cast(), SIFT_PAIR_INIT_ROWS as usize * ROW);
+            let (root_cx, budget) = ((*tracker.get()).root_cx, (*tracker.get()).budget);
+            let small = sift_f2b_hook_mem_would_exceed(tracker.get(), SIFT_PAIR_INIT_ROWS as usize * ROW);
             let run_rows = if small { (SIFT_MEM_EXACT_BLOCK / ROW).max(1) } else { SIFT_PAIR_INIT_ROWS as usize };
             let bytes = run_rows * ROW;
             let mut eb = SiftErrBuf::default();
@@ -203,7 +179,7 @@ impl<'m> ScopeSpool<'m> {
             if rows.is_null() {
                 return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
-            crate::host::sift_mem_used(tracker);
+            crate::host::sift_mem_used(tracker.get());
             let mut spool = Self::empty(tracker);
             spool.keys = (spooled == Spooled::PairsAndKeys).then(|| Box::new(Self::empty(tracker)));
             spool.rows = rows.cast();
@@ -212,11 +188,11 @@ impl<'m> ScopeSpool<'m> {
             Ok(spool)
         }
     }
-    fn empty(mem: *mut CMemTracker) -> Self {
+    fn empty(mem: &'m UnsafeCell<CMemTracker>) -> Self {
         Self {
             mem,
             keys: None,
-            file: ptr::null_mut(),
+            file: None,
             total: 0,
             at: 0,
             n: 0,
@@ -228,7 +204,6 @@ impl<'m> ScopeSpool<'m> {
             comparisons: 0,
             run_limit: 0,
             rows: ptr::null_mut(),
-            memory: PhantomData,
         }
     }
     pub(crate) fn put(&mut self, a: i64, b: i64) -> Result<(), SiftError> {
@@ -246,8 +221,7 @@ impl<'m> ScopeSpool<'m> {
         let bytes = (self.run_rows as usize).saturating_mul(2 * size_of::<CSiftScopeMemberKey>());
         // SAFETY: the tracker outlives its spools, and `rows` is an allocation of this value.
         unsafe {
-            if !self.file.is_null() || bytes > self.run_limit || sift_f2b_hook_mem_would_exceed(self.mem.cast(), bytes)
-            {
+            if self.file.is_some() || bytes > self.run_limit || sift_f2b_hook_mem_would_exceed(self.mem.get(), bytes) {
                 return Ok(false);
             }
             let mut eb = SiftErrBuf::default();
@@ -257,7 +231,7 @@ impl<'m> ScopeSpool<'m> {
             }
             self.rows = rows.cast();
             self.run_rows *= 2;
-            crate::host::sift_mem_used(self.mem.cast());
+            crate::host::sift_mem_used(self.mem.get());
         }
         Ok(true)
     }
@@ -284,14 +258,14 @@ impl<'m> ScopeSpool<'m> {
         self.keys.as_deref_mut().map_or(Ok(()), |keys| merge_passes(keys, run_rows))
     }
     pub(crate) fn seek(&mut self, row: u64) -> Result<(), SiftError> {
-        if self.spilled() {
-            seek_row(self.file, row)?;
+        if let Some(file) = &self.file {
+            file.seek(row_at(row))?;
         }
         self.at = row;
         Ok(())
     }
     pub(crate) fn spilled(&self) -> bool {
-        !self.file.is_null()
+        self.file.is_some()
     }
     /// The pairs that are in memory.
     pub(crate) fn rows_mut(&mut self) -> &mut [CSiftScopeMemberKey] {
@@ -306,13 +280,13 @@ impl<'m> ScopeSpool<'m> {
         if self.at == self.total {
             return Ok(None);
         }
-        let row = if self.file.is_null() {
-            unsafe { *self.rows.add(self.at as usize) }
-        } else {
+        let row = if let Some(file) = &self.file {
             let mut row = CSiftScopeMemberKey::default();
-            read_rows(self.file, slice::from_mut(&mut row))?;
+            file.read(record_bytes_mut(slice::from_mut(&mut row)))?;
             self.reads += 1;
             row
+        } else {
+            unsafe { *self.rows.add(self.at as usize) }
         };
         self.at += 1;
         Ok(Some((row.member, row.key)))
@@ -322,14 +296,9 @@ impl Drop for ScopeSpool<'_> {
     fn drop(&mut self) {
         let (reads, writes) = (self.reads, self.writes);
         sift_f2b_hook_log_pair_sort(self.total, self.passes, reads, writes, self.comparisons, self.keys.is_some());
-        // SAFETY: the file and the rows are this value's, and nothing reads them after it.
-        unsafe {
-            if !self.file.is_null() {
-                sift_host_buffile_close(self.file);
-            }
-            if !self.rows.is_null() {
-                host_pfree(self.rows);
-            }
+        if !self.rows.is_null() {
+            // SAFETY: the rows are this value's, and nothing reads them after it.
+            unsafe { host_pfree(self.rows) };
         }
     }
 }
@@ -362,7 +331,7 @@ impl PairMemory {
     pub(crate) fn new(name: &'static CStr, share: i32) -> Result<Self, SiftError> {
         let memory = Self(Box::new(UnsafeCell::new(CMemTracker::default())));
         // SAFETY: the tracker keeps its place for as long as this value lives.
-        unsafe { super::pg::sift_pg_w5b_mem_init(memory.tracker().cast(), name.as_ptr(), share) }?;
+        unsafe { super::pg::sift_pg_w5b_mem_init(memory.0.get().cast(), name.as_ptr(), share) }?;
         Ok(memory)
     }
     /// At most `bytes`.
@@ -375,33 +344,25 @@ impl PairMemory {
         super::pg::sift_pg_mem_init_within(memory.get_mut(), name, cx, bytes)?;
         Ok(Self(memory))
     }
-    fn tracker(&self) -> *mut CMemTracker {
-        self.0.get()
-    }
     pub(crate) fn lent(&self) -> SpoolMemory<'_> {
-        SpoolMemory(self.tracker(), PhantomData)
+        SpoolMemory(&self.0)
     }
     #[cfg(feature = "testing")]
     pub(crate) fn budget(&self) -> usize {
         // SAFETY: nothing writes the tracker during the read.
-        unsafe { (*self.tracker()).budget }
+        unsafe { (*self.0.get()).budget }
     }
 }
 impl Drop for PairMemory {
     fn drop(&mut self) {
         // SAFETY: the tracker is this value's. One that did not start has nothing to end.
-        let _ = unsafe { super::pg::pg_try_copy(|| crate::host::sift_mem_end(self.tracker())) };
+        let _ = unsafe { super::pg::pg_try_copy(|| crate::host::sift_mem_end(self.0.get())) };
     }
 }
 /// The memory that spools take their rows from.
 #[derive(Copy, Clone)]
-pub(crate) struct SpoolMemory<'m>(*mut CMemTracker, PhantomData<&'m PairMemory>);
+pub(crate) struct SpoolMemory<'m>(pub(crate) &'m UnsafeCell<CMemTracker>);
 impl<'m> SpoolMemory<'m> {
-    /// # Safety
-    /// The tracker has started, and it lives for `'m`.
-    pub(crate) unsafe fn from_raw(tracker: *mut CMemTracker) -> Self {
-        Self(tracker, PhantomData)
-    }
     pub(crate) fn spool(self, spooled: Spooled) -> Result<ScopeSpool<'m>, SiftError> {
         // SAFETY: the tracker lives for `'m`.
         unsafe { ScopeSpool::new(self.0, spooled) }

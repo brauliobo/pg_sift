@@ -4,11 +4,10 @@ use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
 use crate::scope::store::chunk::cow::{
     CScopeCowDir, CScopeCowSpan, cow_spans, cow_spans_mut, sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch,
     sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
-    sift_f2b_hook_cow_same_payload, sift_f2b_hook_ctree_cow_ptr, sift_scope_cow_size,
+    sift_f2b_hook_cow_same_payload, sift_scope_cow_size,
 };
 use crate::scope::store::pg_leaf::{count_cow_spans_deduplicated, count_cow_spans_reused};
 use crate::scope::store::{SEC_SCOPE_COW_CHUNK, host_palloc};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_wire::page::crc32c;
@@ -78,9 +77,9 @@ fn span_crc(packed: Section<'_>, base_off: u64, len: u64) -> Result<u32, SiftErr
     Ok(crc32c(&span))
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_plan(
-    rel: *mut HostRel,
+    rel: &HostRel,
     packed: Section<'_>,
-    old: *mut c_void,
+    old: *mut super::tree_types::CScopeChunkReader,
     spans_ptr: &[CScopeCowSpan],
     nspans: i32,
     local: &mut dyn ScopeOut,
@@ -90,7 +89,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     unsafe {
         let n = nspans.max(0) as usize;
         let in_spans = spans_ptr;
-        let prior_ptr = if old.is_null() { ptr::null() } else { sift_f2b_hook_ctree_cow_ptr(old.cast()) };
+        let prior_ptr =
+            if old.is_null() { ptr::null() } else { (*old.cast::<super::tree_types::CScopeChunkReader>()).cow };
         let prior_spans: &[CScopeCowSpan] = if prior_ptr.is_null() { &[] } else { cow_spans(prior_ptr) };
         let mut slots = vec![0u32; prior_spans.len()];
         let need_prior_index = !prior_spans.is_empty() && in_spans.iter().any(|s| s.part_gen == 0);
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                     let prev = &prior_spans[p];
                     let mut matched = false;
                     if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
-                        matched = sift_f2b_hook_cow_same_payload(old.cast(), prev, packed, in_s.off)?;
+                        matched = sift_f2b_hook_cow_same_payload(&mut *old.cast(), &*prev, packed, in_s.off)?;
                     }
                     if matched {
                         s.part_gen = prev.part_gen;
@@ -181,8 +181,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     }
 }
 pub(crate) unsafe fn cow_dir_write_cost_rs(
-    rel: *mut HostRel,
-    dir: *const CScopeCowDir,
+    rel: &HostRel,
+    dir: &CScopeCowDir,
 ) -> Result<(bool, u64), sift_host::SiftError> {
     unsafe {
         let spans = cow_spans(dir);
@@ -203,7 +203,7 @@ pub(crate) unsafe fn cow_dir_write_cost_rs(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
-    rel: *mut HostRel,
+    rel: &HostRel,
     build: *mut sift_abi::HostBuildGuard,
     packed: Section<'_>,
     src_dir: *const CScopeCowDir,
@@ -218,32 +218,21 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
         let _ = cow_dir_select_slice(&src_spans, Some(&mut write));
         let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> = vec![ptr::null_mut(); src_spans.len()];
         cow_dir_batches_exec(&src_spans, &write, |tag, idxs, blen| {
-            sift_f2b_hook_cow_flush_batch(
-                rel,
-                build,
-                packed,
-                src_dir,
-                parts_cache.as_mut_ptr(),
-                dir,
-                tag,
-                idxs.as_ptr(),
-                idxs.len() as u32,
-                blen,
-            )
+            sift_f2b_hook_cow_flush_batch(rel, build, packed, &*src_dir, &mut parts_cache, dir, tag, &idxs, blen)
         })
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_write(
-    rel: *mut HostRel,
+    rel: &HostRel,
     build: *mut sift_abi::HostBuildGuard,
     packed: Section<'_>,
-    dir: *mut CScopeCowDir,
+    dir: &mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2b_cow_write_from(rel, build, packed, dir, dir) }
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
-    rel: *mut HostRel,
-    root: *const sift_abi::HostPlannerInfo,
+    rel: &HostRel,
+    root: &sift_abi::HostPlannerInfo,
     need_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -261,10 +250,10 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
-    rel: *mut HostRel,
-    root: *const sift_abi::HostPlannerInfo,
-    dead_out: *mut u64,
-    total_out: *mut u64,
+    rel: &HostRel,
+    root: &sift_abi::HostPlannerInfo,
+    dead_out: &mut u64,
+    total_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut dir, mut cx, mut prev) = (ptr::null(), ptr::null_mut(), None);
@@ -277,9 +266,9 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_repack(
-    rel: *mut HostRel,
+    rel: &HostRel,
     build: *mut sift_abi::HostBuildGuard,
-    root: *mut sift_abi::HostPlannerInfo,
+    root: &mut sift_abi::HostPlannerInfo,
     publication_cost: u64,
     started: u64,
     done_out: &mut bool,

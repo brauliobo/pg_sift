@@ -12,19 +12,19 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::SectionBytes;
-pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
+pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: &HostMemCtx) {
     if d.is_null() {
         return;
     }
     unsafe {
         *d = FromZeros::new_zeroed();
-        (&mut *d).mcxt = mcxt;
+        (&mut *d).mcxt = mcxt.as_ptr();
     }
 }
 fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
     let bytes = (nslot as usize) * size_of::<u32>();
     unsafe {
-        let slot = palloc_in(d.mcxt, bytes, true).cast::<u32>();
+        let slot = palloc_in(sift_pg_base::pg::context(d.mcxt), bytes, true).cast::<u32>();
         let new_slots = opt_slice_mut(slot, nslot as usize);
         let strs = opt_slice(d.str_arr, d.n as usize);
         let lens = opt_slice(d.len, d.n as usize);
@@ -74,7 +74,7 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
             let slots_after = opt_slice(dr.slot, dr.nslot as usize);
             slot_idx = sdict_find_empty_slot(slots_after, hash);
         }
-        let dst = palloc_in(dr.mcxt, (len as usize) + 1, false).cast::<c_char>();
+        let dst = palloc_in(sift_pg_base::pg::context(dr.mcxt), (len as usize) + 1, false).cast::<c_char>();
         if len > 0 && !dst.is_null() {
             sift_pg_base::guard::copy_opt(s, dst, len as usize);
         }

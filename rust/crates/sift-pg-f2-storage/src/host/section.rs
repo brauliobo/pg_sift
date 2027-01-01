@@ -39,6 +39,14 @@ macro_rules! scalar_records {
 }
 scalar_records!(u8, i8, u16, i16, u32, i32, u64, i64, usize, f64);
 
+#[cfg(feature = "host-pg")]
+records! {
+    sift_f2_scope_store::ctree_flip_exec::CScopeKeyRangeChunk {
+        key_lo, key_hi, hot_off, cold_off, key_first, key_count, l1_first, l1_count, l0_first, l0_count, hot_len,
+        hot_raw_len, hot_crc, cold_len, cold_raw_len, cold_crc,
+    }
+}
+
 // SAFETY: arrays add no padding between their elements.
 unsafe impl<T: Record, const N: usize> Record for [T; N] {}
 
@@ -272,9 +280,13 @@ impl<'a> Section<'a> {
         if let Some(bytes) = self.memory() {
             return Ok(SectionBytes::Mapped(&bytes[off as usize..(off + len) as usize]));
         }
-        let mut copy = HostBytes::zeroed(len as usize)?;
+        Ok(SectionBytes::Copied(self.read_owned(off, len as usize)?, PhantomData))
+    }
+
+    pub fn read_owned(&self, off: u64, len: usize) -> Result<HostBytes, SiftError> {
+        let mut copy = HostBytes::zeroed(len)?;
         self.read_into(off, &mut copy)?;
-        Ok(SectionBytes::Copied(copy, PhantomData))
+        Ok(copy)
     }
 }
 

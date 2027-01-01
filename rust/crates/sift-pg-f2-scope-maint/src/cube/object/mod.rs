@@ -29,15 +29,14 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_free, sift_smonth_init};
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_ext, sift_rs_f2a_scube_read_needs};
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_dayblock_unpack_days, sift_rs_f2a_dayblock_unpack_mask, sift_rs_f2a_l1_days_read,
-    sift_rs_f2a_smonth_from_days, sift_scope_day_of, sift_scope_day_start, sift_scope_month_start, sift_scope_year_of,
-    sift_sday_free, sift_sday_init,
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_smonth_from_days, sift_scope_day_of, sift_scope_day_start,
+    sift_scope_month_start, sift_scope_year_of, sift_sday_free, sift_sday_init,
 };
-use crate::f2::cube::dayblock_sparse::sift_rs_f2a_dayblock_sparse_key_walk;
+
 use crate::f2::cube::native_v3::{runs_base_off, sift_rs_f2a_v3_gidx_part, sift_rs_f2a_v3_meta_open};
 use crate::f2::cube::ring_io::sift_rs_f2a_scope_topk_open_blocks;
 use crate::f2::cube::route::sift_rs_f2a_ent_route_check;
-use crate::f2::cube::wire::{WireCurC, wire_unzig};
+use crate::f2::cube::wire::{WireCursor, wire_unzig};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};

@@ -1,20 +1,22 @@
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUP_TUPLES,
-    SiftGroupFnC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
-    SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeShapeC,
+    SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC,
+    SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeShapeC,
 };
 use crate::f2::cube::cube::{scube_group_merge_inner, scube_group_sub_inner};
 use crate::f2::cube::extrema::{
     bin_idx, dim_rec, ext_add_one2_raw, i128_from_a8, i128_to_a8, leaf_flags, mm_and, mm_andnot, mm_any, mm_low_bits,
     mm_or, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord, shape_nbins,
 };
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
+use crate::f2::cube::pfree;
 use core::cmp::Ordering;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{palloc_checked, palloc0_checked, repalloc_checked};
 const SDIM_SORTED_MAX: u32 = 32;
 const SDIM_HT_MIN: u32 = 128;
 #[inline]
@@ -54,69 +56,65 @@ pub(crate) fn sift_sdim_search(sr: &SiftScopeShapeC, dr: &SiftScopeDimC, key: &[
 }
 fn ht_put(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, idx: u32) {
     unsafe {
-        let mask = d.ht_cap - 1;
+        let mask = d.ht_cap.get() - 1;
         let rec = dim_rec(s, d, idx);
         let mut at = key_hash(record_key(rec, u32::from(d.nk))) & mask;
-        let slots = opt_slice_mut(d.ht, d.ht_cap as usize);
+        let slots = opt_slice_mut(d.ht.get(), d.ht_cap.get() as usize);
         while slots[at as usize] != 0 {
             at = (at + 1) & mask;
         }
         slots[at as usize] = (idx + 1) as u16;
     }
 }
-fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) {
+fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) -> Result<(), SiftError> {
     unsafe {
         let cap = (want * 2).next_power_of_two().max(SDIM_HT_MIN);
-        if !d.ht.is_null() {
-            pfree(d.ht);
-            d.ht = ptr::null_mut();
-            d.ht_cap = 0;
-        }
-        d.ht = palloc((cap as usize) * size_of::<u16>(), true).cast::<u16>();
-        d.ht_cap = cap;
+        pfree(d.ht.take());
+        d.ht_cap.set(0);
+        let table = palloc0_checked((cap as usize) * size_of::<u16>()).inspect_err(|_| sift_sdim_sort(s, d))?;
+        d.ht.set(table.cast());
+        d.ht_cap.set(cap);
         for i in 0..d.ngroups {
             ht_put(s, d, i);
         }
     }
+    Ok(())
 }
-fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: &[i64]) -> *mut c_char {
+fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: &[i64]) -> Option<u32> {
     unsafe {
-        let (mask, nk) = (d.ht_cap - 1, u32::from(d.nk));
+        let (mask, nk) = (d.ht_cap.get() - 1, u32::from(d.nk));
         let mut at = key_hash(key) & mask;
-        let slots = opt_slice(d.ht, d.ht_cap as usize);
+        let slots = opt_slice(d.ht.get(), d.ht_cap.get() as usize);
         loop {
             let slot = slots[at as usize];
             if slot == 0 {
-                return ptr::null_mut();
+                return None;
             }
             let rec = dim_rec(s, d, u32::from(slot - 1));
             if record_key(rec, nk) == key {
-                return rec;
+                return Some(u32::from(slot - 1));
             }
             at = (at + 1) & mask;
         }
     }
 }
-pub unsafe fn sift_sdim_release(d: *mut SiftScopeDimC) {
+pub(crate) unsafe fn clear_index(d: &SiftScopeDimC) {
+    unsafe { pfree(d.ht.take()) };
+    d.ht_cap.set(0);
+    d.unsorted.set(false);
+}
+pub unsafe fn sift_sdim_release(dr: &mut SiftScopeDimC) {
     unsafe {
-        if d.is_null() {
-            return;
-        }
-        let dr = &mut *d;
         pfree(dr.groups);
-        pfree(dr.ht);
+        clear_index(dr);
         dr.groups = ptr::null_mut();
-        dr.ht = ptr::null_mut();
-        dr.ht_cap = 0;
         dr.cap = 0;
         dr.ngroups = 0;
-        dr.unsorted = false;
     }
 }
-pub unsafe fn sift_sdim_sort(s: &SiftScopeShapeC, d: *mut SiftScopeDimC) {
+pub unsafe fn sift_sdim_sort(sr: &SiftScopeShapeC, dr: &SiftScopeDimC) {
     unsafe {
-        let (sr, dr) = (s, &mut *d);
-        if !dr.unsorted {
+        if !dr.unsorted.get() {
             return;
         }
         let (ng, nk) = (dr.ngroups as usize, u32::from(dr.nk));
@@ -129,10 +127,7 @@ pub unsafe fn sift_sdim_sort(s: &SiftScopeShapeC, d: *mut SiftScopeDimC) {
             });
             crate::f2::cube::permute_fixed_records(dr.groups.cast::<u8>(), ng, gs, &order);
         }
-        pfree(dr.ht);
-        dr.ht = ptr::null_mut();
-        dr.ht_cap = 0;
-        dr.unsorted = false;
+        clear_index(dr);
     }
 }
 const DIM_DOUBLE_MAX: usize = 128 * 1024;
@@ -140,57 +135,60 @@ const DIM_DOUBLE_MAX: usize = 128 * 1024;
 const fn grown_cap(cap: u32, rec: usize) -> u32 {
     if cap as usize * rec < DIM_DOUBLE_MAX { if cap == 0 { 1 } else { cap * 2 } } else { cap + cap.div_ceil(4) }
 }
-fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) {
-    if need <= d.cap {
-        return;
+unsafe fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) -> Result<(), SiftError> {
+    if need > d.cap {
+        let rec = rec_size(s, u32::from(d.nk));
+        let cap = need.max(grown_cap(d.cap, rec));
+        d.groups = unsafe { repalloc_checked(d.groups.cast(), cap as usize * rec)? }.cast();
+        d.cap = cap;
     }
-    let rec = rec_size(s, u32::from(d.nk));
-    d.cap = need.max(grown_cap(d.cap, rec));
-    let bytes = d.cap as usize * rec;
-    d.groups = unsafe { repalloc_or_alloc(d.groups.cast(), bytes) }.cast::<c_char>();
+    Ok(())
 }
-pub unsafe fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
-    unsafe {
-        sift_sdim_release(d);
-        (&mut *d).overflow = true;
-    }
+pub unsafe fn sift_sdim_overflow(d: &mut SiftScopeDimC) {
+    unsafe { sift_sdim_release(d) };
+    d.overflow = true;
 }
-pub unsafe fn sift_sdim_group_for(s: &SiftScopeShapeC, d: *mut SiftScopeDimC, key: *const i64) -> *mut c_char {
+pub unsafe fn sift_sdim_group_for(
+    sr: &SiftScopeShapeC,
+    dr: &mut SiftScopeDimC,
+    key: &[i64],
+) -> Result<Option<u32>, SiftError> {
     unsafe {
-        let (sr, dr) = (s, &mut *d);
         let nk = u32::from(dr.nk);
         let gs = rec_size(sr, nk);
         if dr.overflow {
-            return ptr::null_mut();
+            return Ok(None);
         }
-        let key = opt_slice(key, nk as usize);
+        let key = &key[..nk as usize];
         let mut at;
-        if dr.unsorted {
-            let rec = ht_find(sr, dr, key);
-            if !rec.is_null() {
-                return rec;
+        if dr.unsorted.get() {
+            if let Some(idx) = ht_find(sr, dr, key) {
+                return Ok(Some(idx));
             }
             at = dr.ngroups;
         } else {
             match sift_sdim_search(sr, dr, key) {
-                Ok(idx) => return dim_rec(sr, dr, idx),
+                Ok(idx) => return Ok(Some(idx)),
                 Err(idx) => at = idx,
             }
         }
         if dr.ngroups >= dim_limit_of(dr) {
-            sift_sdim_overflow(d);
-            return ptr::null_mut();
+            sift_sdim_overflow(dr);
+            return Ok(None);
         }
-        dim_grow(sr, dr, dr.ngroups + 1);
-        if !dr.unsorted && at < dr.ngroups {
+        dim_grow(sr, dr, dr.ngroups + 1)?;
+        if !dr.unsorted.get() && at < dr.ngroups {
             if dr.ngroups < SDIM_SORTED_MAX {
                 let tail = (dr.ngroups - at) as usize;
                 ptr::copy(dr.groups.add((at as usize) * gs), dr.groups.add((at as usize + 1) * gs), tail * gs);
             } else {
-                dr.unsorted = true;
-                ht_build(sr, dr, dr.ngroups + 1);
+                ht_build(sr, dr, dr.ngroups + 1)?;
+                dr.unsorted.set(true);
                 at = dr.ngroups;
             }
+        }
+        if dr.unsorted.get() && (dr.ngroups + 1) * 2 > dr.ht_cap.get() {
+            ht_build(sr, dr, dr.ngroups + 1)?;
         }
         dr.ngroups += 1;
         let rec = dim_rec(sr, dr, at);
@@ -200,14 +198,10 @@ pub unsafe fn sift_sdim_group_for(s: &SiftScopeShapeC, d: *mut SiftScopeDimC, ke
             opt_slice_mut(ptr, nk as usize)
         }
         .copy_from_slice(key);
-        if dr.unsorted {
-            if dr.ngroups * 2 > dr.ht_cap {
-                ht_build(sr, dr, dr.ngroups);
-            } else {
-                ht_put(sr, dr, at);
-            }
+        if dr.unsorted.get() {
+            ht_put(sr, dr, at);
         }
-        rec
+        Ok(Some(at))
     }
 }
 #[inline]
@@ -221,31 +215,30 @@ unsafe fn cmp_rec_keys(x: *const c_char, y: *const c_char, nk: u32) -> Ordering 
     }
 }
 pub unsafe fn sift_sdim_merge(
-    a: *const SiftScopeCubeAccC,
-    dd: *mut SiftScopeDimC,
-    sd: *mut SiftScopeDimC,
-    fn_cb: SiftGroupFnC,
-) {
+    s: &SiftScopeShapeC,
+    ddr: &mut SiftScopeDimC,
+    sdr: &SiftScopeDimC,
+) -> Result<(), SiftError> {
     unsafe {
-        let (ar, ddr, sdr) = (&*a, &mut *dd, &mut *sd);
-        let (s, nk) = (&ar.shape, u32::from(ddr.nk));
+        let nk = u32::from(ddr.nk);
         let gs = rec_size(s, nk);
         let limit = dim_limit_of(ddr);
-        sift_sdim_sort(s, dd);
-        sift_sdim_sort(s, sd);
+        sift_sdim_sort(s, ddr);
+        sift_sdim_sort(s, sdr);
         if sdr.ngroups == 0 {
-            return;
+            return Ok(());
         }
         if ddr.ngroups == 0 {
             let bytes = (sdr.ngroups as usize) * gs;
             if ddr.cap < sdr.ngroups {
-                pfree(ddr.groups);
-                ddr.groups = palloc(bytes, false).cast::<c_char>();
+                pfree(core::mem::take(&mut ddr.groups));
+                ddr.cap = 0;
+                ddr.groups = palloc_checked(bytes)?.cast::<c_char>();
                 ddr.cap = sdr.ngroups;
             }
             sift_pg_base::guard::copy_opt(sdr.groups.cast::<u8>(), ddr.groups.cast::<u8>(), bytes);
             ddr.ngroups = sdr.ngroups;
-            return;
+            return Ok(());
         }
         let (mut i, mut j, mut union_n) = (0u32, 0u32, 0u32);
         loop {
@@ -264,8 +257,8 @@ pub unsafe fn sift_sdim_merge(
         }
         union_n += (ddr.ngroups - i) + (sdr.ngroups - j);
         if union_n > limit {
-            sift_sdim_overflow(dd);
-            return;
+            sift_sdim_overflow(ddr);
+            return Ok(());
         }
         if union_n == ddr.ngroups {
             let mut di = 0u32;
@@ -276,7 +269,7 @@ pub unsafe fn sift_sdim_merge(
                     match cmp_rec_keys(x, y, nk) {
                         Ordering::Less => di += 1,
                         Ordering::Equal => {
-                            fn_cb(a, x, y, nk);
+                            scube_group_merge_inner(s, x, y, nk);
                             di += 1;
                             break;
                         }
@@ -284,10 +277,10 @@ pub unsafe fn sift_sdim_merge(
                     }
                 }
             }
-            return;
+            return Ok(());
         }
         if ddr.cap < union_n {
-            ddr.groups = repalloc_or_alloc(ddr.groups.cast(), (union_n as usize) * gs).cast::<c_char>();
+            ddr.groups = repalloc_checked(ddr.groups.cast(), (union_n as usize) * gs)?.cast::<c_char>();
             ddr.cap = union_n;
         }
         let (mut i, mut j, mut n) = (ddr.ngroups, sdr.ngroups, union_n);
@@ -302,25 +295,25 @@ pub unsafe fn sift_sdim_merge(
                 sift_pg_base::guard::copy_opt(pick.cast::<u8>(), dst.cast::<u8>(), gs);
             }
             if c == Ordering::Equal {
-                fn_cb(a, dst, y, nk);
+                scube_group_merge_inner(s, dst, y, nk);
             }
             i -= u32::from(c != Ordering::Less);
             j -= u32::from(c != Ordering::Greater);
         }
     }
+    Ok(())
 }
 unsafe fn sdim_sub_with(
     s: &SiftScopeShapeC,
-    dd: *mut SiftScopeDimC,
-    sd: *mut SiftScopeDimC,
+    ddr: &mut SiftScopeDimC,
+    sdr: &SiftScopeDimC,
     mut on_match: impl FnMut(*mut c_char, *const c_char, u32) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ddr, sdr) = (&mut *dd, &mut *sd);
         let nk = u32::from(ddr.nk);
         let gs = rec_size(s, nk);
-        sift_sdim_sort(s, dd);
-        sift_sdim_sort(s, sd);
+        sift_sdim_sort(s, ddr);
+        sift_sdim_sort(s, sdr);
         let (mut w, mut j) = (0u32, 0u32);
         for r in 0..ddr.ngroups {
             let drec = dim_rec(s, ddr, r);
@@ -350,16 +343,16 @@ unsafe fn sdim_sub_with(
     }
 }
 pub(crate) unsafe fn sdim_sub_checked(
-    a: &SiftScopeCubeAccC,
-    dd: *mut SiftScopeDimC,
-    sd: *mut SiftScopeDimC,
+    s: &SiftScopeShapeC,
+    ddr: &mut SiftScopeDimC,
+    sdr: &SiftScopeDimC,
     meas_mask: SiftMeasMaskC,
     ext_loss: &mut SiftMeasMaskC,
     flt_loss: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sdim_sub_with(&a.shape, dd, sd, |drec, srec, nk| {
-            scube_group_sub_inner(a, drec, srec, nk, meas_mask, ext_loss, flt_loss)
+        sdim_sub_with(s, ddr, sdr, |drec, srec, nk| {
+            scube_group_sub_inner(s, drec, srec, nk, meas_mask, ext_loss, flt_loss)
         })
     }
 }

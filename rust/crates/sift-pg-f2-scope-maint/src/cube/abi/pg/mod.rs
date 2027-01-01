@@ -58,79 +58,9 @@ pub struct SiftScopePairProbeC {
     pub first_multi: i64,
 }
 
-/// C-ABI mirror of `SiftScopeEntity` (168 bytes, `col/f2/del/pend.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeEntityC {
-    pub arg: *mut u8,
-    pub live: Option<unsafe extern "C" fn(*mut u8, u32, u32) -> bool>,
-    pub strides: Option<unsafe extern "C" fn(*mut u8, u32, *mut *const crate::cube::abi::SiftTimeStrideC) -> u32>,
-    pub scan_stride:
-        Option<unsafe extern "C" fn(*mut u8, u32, u32, bool, i64, *mut crate::cube::abi::SiftScopeNewestC) -> u32>,
-    pub member_cube: Option<
-        unsafe extern "C" fn(
-            *mut u8,
-            i64,
-            crate::cube::abi::SiftScopeSpanC,
-            *mut crate::cube::abi::SiftScopeCubeAccC,
-        ) -> bool,
-    >,
-    pub part_dirty: Option<unsafe extern "C" fn(*mut u8, u64) -> bool>,
-    pub dead_count: Option<unsafe extern "C" fn(*mut u8, u32, *mut u32) -> u32>,
-    pub dead_rows: Option<unsafe extern "C" fn(*mut u8, u32, *mut crate::cube::abi::SiftScopeRowsFullC)>,
-    pub granule_rows:
-        Option<unsafe extern "C" fn(*mut u8, u32, *mut crate::cube::abi::SiftScopeRowsFullC, *mut *const u8)>,
-    pub granule_cube: Option<unsafe extern "C" fn(*mut u8, u32, i32, *mut crate::cube::abi::SiftScopeCubeAccC) -> bool>,
-    pub owns: Option<unsafe extern "C" fn(*mut u8, i64, i64) -> bool>,
-    pub ring_zone: Option<unsafe extern "C" fn(*mut u8, u32, u32, *mut i64, *mut i64) -> bool>,
-    pub scan_ring: Option<
-        unsafe extern "C" fn(*mut u8, u32, u32, bool, i64, i64, i64, *mut crate::cube::abi::SiftScopeNewestC) -> u32,
-    >,
-    pub added_cube: Option<
-        unsafe extern "C" fn(
-            *mut u8,
-            i64,
-            crate::cube::abi::SiftScopeSpanC,
-            *mut crate::cube::abi::SiftScopeCubeAccC,
-        ) -> bool,
-    >,
-    pub added_months: Option<unsafe extern "C" fn(*mut u8, i64, *mut *const i32) -> u32>,
-    pub gone_cube: Option<unsafe extern "C" fn(*mut u8, i64, i32, *mut crate::cube::abi::SiftScopeCubeAccC) -> u32>,
-    pub owns_count: *const u8,
-    pub members_cubes: Option<
-        unsafe extern "C" fn(
-            *mut u8,
-            *const i64,
-            u32,
-            crate::cube::abi::SiftScopeSpanC,
-            *mut crate::cube::abi::SiftScopeCubeAccC,
-            *mut bool,
-        ),
-    >,
-    pub old_owns: Option<unsafe extern "C" fn(*mut u8, i64, i64, *mut bool) -> bool>,
-    pub any_dirty: Option<unsafe extern "C" fn(*mut u8) -> bool>,
-    pub meta_excl_covered: bool,
-}
-const _: () = {
-    assert!(size_of::<SiftScopeEntityC>() == 168);
-};
 pub use crate::pg::externs::{
     MemoryContextMemAllocated, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
 };
-/// Closes a temporary file that nobody needs any more, and leaves null behind.
-///
-/// Closing writes out the last bytes. An error there is not reported: the resource owner removes the file.
-///
-/// # Safety
-/// `fp` points to null or to an open file that this backend made.
-#[inline]
-pub(crate) unsafe fn close_temp_file(fp: *mut *mut sift_abi::HostBufFile) {
-    unsafe {
-        if !(*fp).is_null() {
-            cube_reads::sift_pg_cube_read_buffile_close_unwind(fp.cast());
-        }
-    }
-}
 #[inline]
 pub(crate) unsafe fn f2a_fit_cube_if_ok(
     meta: &crate::cube::abi::SiftScopeMetaC,
@@ -332,9 +262,8 @@ impl KeyIdxTab {
         &mut self,
         cx: *mut HostMemCtx,
         ord: u32,
-        idx_io: &mut u32,
-        found_out: &mut bool,
-    ) -> Result<(), sift_host::SiftError> {
+        idx: u32,
+    ) -> Result<Option<u32>, sift_host::SiftError> {
         if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
             let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
             let old_slots = self.slots;
@@ -368,15 +297,12 @@ impl KeyIdxTab {
             if !slot.used {
                 slot.used = true;
                 slot.ord = ord;
-                slot.idx = *idx_io;
+                slot.idx = idx;
                 self.len += 1;
-                *found_out = false;
-                return Ok(());
+                return Ok(None);
             }
             if slot.ord == ord {
-                *idx_io = slot.idx;
-                *found_out = true;
-                return Ok(());
+                return Ok(Some(slot.idx));
             }
             p = (p + 1) & mask;
         }

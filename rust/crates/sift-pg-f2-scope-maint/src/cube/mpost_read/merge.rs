@@ -118,7 +118,7 @@ fn inline_budget() -> SiftScopePoolBudgetC {
 unsafe fn init_inline_mpost_acc(
     acc: *mut SiftMpostAccC,
     budget: &mut SiftScopePoolBudgetC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_f2a_mpost_init(acc, mcxt, budget) }
 }
@@ -254,7 +254,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
             let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
             let mcxt = sift_host_current_mcxt();
-            sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, out_shared)?;
+            sift_rs_f2a_mpost_mw_init(&raw mut w, sift_pg_base::pg::context(mcxt), out_limit, out_shared)?;
             let w = &mut w;
             let mut tmp_pool = [0u64; 184];
             let mut tmp_pool_open = false;
@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 if !merge_pids.is_empty() {
                     let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
                     let mut budget = inline_budget();
-                    init_inline_mpost_acc(&raw mut acc, &mut budget, mcxt)?;
+                    init_inline_mpost_acc(&raw mut acc, &mut budget, sift_pg_base::pg::context(mcxt))?;
                     let acc = &mut acc;
                     let dec_res = (|| -> Result<(), SiftError> {
                         let mut span_buf: Vec<SiftMpostSpanC> = Vec::with_capacity(8);
@@ -301,7 +301,11 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                             }
                         }
                         if ok {
-                            sift_f2a_scpool_init(tmp_pool.as_mut_ptr().cast(), mcxt, SIFT_SCOPE_POOL_INLINE)?;
+                            sift_f2a_scpool_init(
+                                tmp_pool.as_mut_ptr().cast(),
+                                sift_pg_base::pg::context(mcxt),
+                                SIFT_SCOPE_POOL_INLINE,
+                            )?;
                             tmp_pool_open = true;
                             let (f_parts, f_pids) = filter_entries_for_pids(
                                 &out_layout,
@@ -446,7 +450,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
         let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
-        sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, out_shared)?;
+        sift_rs_f2a_mpost_mw_init(&raw mut w, sift_pg_base::pg::context(mcxt), out_limit, out_shared)?;
         let w = &mut w;
         let find_part = |sec: Section<'_>,
                          h: &SiftMemberPostHdrC,
@@ -500,7 +504,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                 } else if in_old || in_fresh {
                     let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
                     let mut budget = inline_budget();
-                    init_inline_mpost_acc(&raw mut acc, &mut budget, mcxt)?;
+                    init_inline_mpost_acc(&raw mut acc, &mut budget, sift_pg_base::pg::context(mcxt))?;
                     let acc = &mut acc;
                     let dec_res = (|| -> Result<(), SiftError> {
                         for (active, meta, cache, hdr, part) in
@@ -513,7 +517,11 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                         }
                         if ok {
                             let mut tmp_pool = [0u64; 184];
-                            sift_f2a_scpool_init(tmp_pool.as_mut_ptr().cast(), mcxt, SIFT_SCOPE_POOL_INLINE)?;
+                            sift_f2a_scpool_init(
+                                tmp_pool.as_mut_ptr().cast(),
+                                sift_pg_base::pg::context(mcxt),
+                                SIFT_SCOPE_POOL_INLINE,
+                            )?;
                             let pool_res = (|| -> Result<(), SiftError> {
                                 let (f_parts, f_pids) =
                                     filter_entries_for_pids(&out_layout, parts, part_ids, nparts, &[pid]);

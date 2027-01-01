@@ -13,10 +13,9 @@ pub(crate) unsafe fn scube_read_slice(
     bytes: &[u8],
     distinct: bool,
     dim_bins: bool,
-    a: *mut SiftScopeCubeAccC,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<Option<crate::cube::cube::CubeGuard>, sift_host::SiftError> {
     let need = need_with_flags(distinct, dim_bins);
-    unsafe { scube_read_ext_inner(None, bytes.into(), 0, bytes.len() as u32, need, a) }
+    unsafe { scube_read_ext_inner(None, bytes.into(), 0, bytes.len() as u32, need) }
 }
 pub unsafe fn sift_rs_f2a_scube_read_needs(
     s: Section<'_>,
@@ -40,59 +39,57 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sl = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };
-        *ok_out = scube_read_slice(sl, distinct, dim_bins, a)?;
+        let cube = scube_read_slice(sl, distinct, dim_bins)?;
+        *ok_out = cube.is_some();
+        if let Some(cube) = cube {
+            a.write(cube.into_inner());
+        }
         Ok(())
     }
 }
 fn get_leaf_nn(
-    p: *const c_char,
-    len: u32,
+    bytes: &[u8],
     h: &SiftScopeCubeHeaderC,
     meas_mask: SiftMeasMaskC,
     nnull_out_s: &mut [core::mem::MaybeUninit<u64>],
     zflags_out_s: &mut [core::mem::MaybeUninit<u16>],
 ) -> bool {
-    unsafe {
-        let mut c = WireCurC::from_raw(p, len as usize);
-        let (mut shape, mut rem) = (SiftScopeShapeC::default(), meas_mask);
-        let mut tmp: SiftScopeCubeAccC = FromZeros::new_zeroed();
-        let tmp = {
-            (*&raw mut tmp).row_count = h.row_count;
-            &mut tmp
-        };
-        if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
-            get_time_compact(&mut c, &mut tmp.has_time, &mut tmp.time_min, &mut tmp.time_max);
-        } else {
-            tmp.has_time = c.get_u8() != 0;
-            let mut b = [0u8; 16];
-            c.get_bytes(&mut b);
-            tmp.time_min = i64::from_ne_bytes(b[0..8].try_into().unwrap_or([0; 8]));
-            tmp.time_max = i64::from_ne_bytes(b[8..16].try_into().unwrap_or([0; 8]));
+    let mut c = WireCursor::new(bytes);
+    let (mut shape, mut rem) = (SiftScopeShapeC::default(), meas_mask);
+    let mut tmp: SiftScopeCubeAccC = FromZeros::new_zeroed();
+    tmp.row_count = h.row_count;
+    if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
+        get_time_compact(&mut c, &mut tmp.has_time, &mut tmp.time_min, &mut tmp.time_max);
+    } else {
+        tmp.has_time = c.get_u8() != 0;
+        let mut b = [0u8; 16];
+        c.get_bytes(&mut b);
+        tmp.time_min = i64::from_ne_bytes(b[0..8].try_into().unwrap_or([0; 8]));
+        tmp.time_max = i64::from_ne_bytes(b[8..16].try_into().unwrap_or([0; 8]));
+    }
+    if (h.flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 {
+        get_time_counts(&mut c, &mut tmp);
+    }
+    let nulls = get_null_leaves(&mut c, h, &mut shape);
+    let float_bits = (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0;
+    for m in 0..u32::from(h.nleaf_aggs) {
+        if c.bad {
+            break;
         }
-        if (h.flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 {
-            get_time_counts(&mut c, tmp);
-        }
-        let nulls = get_null_leaves(&mut c, h, &mut shape);
-        let float_bits = (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0;
-        for m in 0..u32::from(h.nleaf_aggs) {
-            if c.bad {
+        let mut l = SiftScopeLeafAggC::default();
+        get_leaf(&mut c, &mut l, &mut shape, m, nulls, h.row_count, float_bits);
+        zflags_out_s[m as usize].write(l.zflags);
+        nnull_out_s[m as usize].write(l.nnull);
+        if mm_any(meas_mask) {
+            let mut rw = rem.to_wire();
+            rw.clear(m);
+            rem = SiftMeasMaskC::from_wire(rw);
+            if !mm_any(rem) {
                 break;
             }
-            let mut l = SiftScopeLeafAggC::default();
-            get_leaf(&mut c, &mut l, &mut shape, m, nulls, h.row_count, float_bits);
-            zflags_out_s[m as usize].write(l.zflags);
-            nnull_out_s[m as usize].write(l.nnull);
-            if mm_any(meas_mask) {
-                let mut rw = rem.to_wire();
-                rw.clear(m);
-                rem = SiftMeasMaskC::from_wire(rw);
-                if !mm_any(rem) {
-                    break;
-                }
-            }
         }
-        !c.bad
     }
+    !c.bad
 }
 pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     p: *const c_char,
@@ -120,7 +117,13 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         let zflags_out = sift_pg_base::guard::opt_slice_mut(zflags_out, usize::from(h.nleaf_aggs));
         if (h.flags & SIFT_SCUBE_LZ4) == 0 {
             let ok = h.comp_len == h.raw_len
-                && get_leaf_nn(p.add(hlen as usize), h.raw_len, &h, meas_mask, nnull_out, zflags_out);
+                && get_leaf_nn(
+                    sift_pg_base::guard::opt_slice(p.add(hlen as usize).cast(), h.raw_len as usize),
+                    &h,
+                    meas_mask,
+                    nnull_out,
+                    zflags_out,
+                );
             *ok_out = ok;
             return Ok(());
         }
@@ -131,22 +134,20 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         require_lz4()?;
         let mut raw = vec![0u8; h.raw_len as usize];
         let src = sift_pg_base::guard::opt_slice(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize);
-        let ok = lz4_decompress_exact(src, &mut raw)
-            && get_leaf_nn(raw.as_ptr().cast::<c_char>(), h.raw_len, &h, meas_mask, nnull_out, zflags_out);
+        let ok = lz4_decompress_exact(src, &mut raw) && get_leaf_nn(&raw, &h, meas_mask, nnull_out, zflags_out);
         *ok_out = ok;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_scube_dump(
     out: &mut dyn ScopeOut,
-    a: *const SiftScopeCubeAccC,
+    ar: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ar = &*a;
         if ar.partial {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope cube: refusing to dump partially loaded cube"));
         }
-        sift_scube_sort(a);
+        sift_scube_sort(ar);
         let mut buf = Vec::new();
         put_pod(&mut buf, &ar.shape);
         put_pod(&mut buf, &ar.row_count);
@@ -178,38 +179,19 @@ pub unsafe fn sift_rs_f2a_scube_dump(
             }
         }
         for s in 0..u32::from(ar.shape.ndsets) {
-            let ds = ar.dset[s as usize];
-            let ovf = if ds.is_null() { false } else { (&*ds).overflow };
-            let mut n = 0u32;
-            let ids = if ovf { ptr::null() } else { sift_scube_dset_ids(a, s, &mut n) };
-            let wn = if ovf {
-                u32::MAX
-            } else if ids.is_null() {
-                0
+            if ar.dset[s as usize].as_ref().is_some_and(|set| set.overflow) {
+                put_pod(&mut buf, &u32::MAX);
             } else {
-                n
-            };
-            put_pod(&mut buf, &wn);
-            if !ovf && wn > 0 {
-                let isl = sift_pg_base::guard::opt_slice(ids.cast::<u8>(), (wn as usize) * 8);
-                buf.extend_from_slice(isl);
+                let ids = sift_scube_dset_ids(ar, s);
+                put_pod(&mut buf, &(ids.len() as u32));
+                buf.extend_from_slice(sift_pg_base::guard::opt_slice(ids.as_ptr().cast::<u8>(), size_of_val(ids)));
             }
         }
         out.append(&buf)
     }
 }
-fn raw_take<'a>(c: &mut WireCurC, n: usize) -> Option<&'a [u8]> {
-    unsafe {
-        if c.avail() < n {
-            return None;
-        }
-        let sl = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), n);
-        c.p = c.p.add(n);
-        Some(sl)
-    }
-}
-fn raw_take_pod<T: Copy>(c: &mut WireCurC, dst: &mut T) -> bool {
-    let Some(sl) = raw_take(c, size_of::<T>()) else {
+fn raw_take_pod<T: Copy>(c: &mut WireCursor<'_>, dst: &mut T) -> bool {
+    let Some(sl) = c.take(size_of::<T>()) else {
         return false;
     };
     unsafe { sift_pg_base::guard::write_slice(ptr::from_mut(dst).cast::<u8>(), sl.as_ref()) };
@@ -218,16 +200,15 @@ fn raw_take_pod<T: Copy>(c: &mut WireCurC, dst: &mut T) -> bool {
 pub unsafe fn sift_rs_f2a_scube_undump(
     p: *const c_char,
     len: u32,
-    a: *mut SiftScopeCubeAccC,
+    ar: &mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut c = WireCurC::from_raw(p, len as usize);
+        let mut c = WireCursor::new(sift_pg_base::guard::opt_slice(p.cast(), len as usize));
         let mut shape = SiftScopeShapeC::default();
         if !raw_take_pod(&mut c, &mut shape) {
             return Ok(false);
         }
-        scube_init_group_inner(a, shape)?;
-        let ar = &mut *a;
+        scube_init_group_inner(ar, shape)?;
         let mut ok = raw_take_pod(&mut c, &mut ar.row_count)
             && raw_take_pod(&mut c, &mut ar.time_min)
             && raw_take_pod(&mut c, &mut ar.time_max)
@@ -240,8 +221,8 @@ pub unsafe fn sift_rs_f2a_scube_undump(
         if ok {
             let bytes =
                 (u32::from(shape.nmeas) - mm_popcount(ar.null_leaves)) as usize * size_of::<SiftScopeLeafAggC>();
-            ar.leaf = palloc(bytes, false).cast::<SiftScopeLeafAggC>();
-            if let Some(sl) = raw_take(&mut c, bytes) {
+            ar.leaf = sift_pg_base::pg::palloc_checked(bytes)?.cast::<SiftScopeLeafAggC>();
+            if let Some(sl) = c.take(bytes) {
                 if bytes > 0 {
                     sift_pg_base::guard::copy_opt(sl.as_ptr(), ar.leaf.cast::<u8>(), bytes);
                 }
@@ -255,25 +236,24 @@ pub unsafe fn sift_rs_f2a_scube_undump(
             if !ok {
                 break;
             }
-            let d_ptr: *mut SiftScopeDimC = if i < ndims { &mut ar.dim[i] } else { &mut ar.rollup[i - ndims] };
+            let dim = if i < ndims { &mut ar.dim[i] } else { &mut ar.rollup[i - ndims] };
             let (mut ng, mut ovf) = (0u32, false);
             if !raw_take_pod(&mut c, &mut ng) || !raw_take_pod(&mut c, &mut ovf) {
                 ok = false;
                 break;
             }
             let nk = {
-                let d_ptr_ref = &mut *d_ptr;
-                d_ptr_ref.overflow = ovf;
-                u32::from(d_ptr_ref.nk)
+                dim.overflow = ovf;
+                u32::from(dim.nk)
             };
             let gbytes = (ng as usize) * rec_size(&shape, nk);
-            let Some(gsl) = raw_take(&mut c, gbytes) else {
+            let Some(gsl) = c.take(gbytes) else {
                 ok = false;
                 break;
             };
             if ng > 0 {
-                sift_dim_size(a, &mut *d_ptr, ng);
-                sift_pg_base::guard::copy_opt(gsl.as_ptr(), (&*d_ptr).groups.cast::<u8>(), gbytes);
+                sift_dim_size(&shape, dim, ng)?;
+                sift_pg_base::guard::copy_opt(gsl.as_ptr(), dim.groups.cast::<u8>(), gbytes);
             }
         }
         for s in 0..u32::from(shape.ndsets) {
@@ -286,9 +266,9 @@ pub unsafe fn sift_rs_f2a_scube_undump(
                 break;
             }
             if n == u32::MAX {
-                sift_scube_dset_append(a, s, ptr::null(), 1);
+                ar.append_dset(s as usize, None)?;
             } else if n > 0 {
-                let Some(isl) = raw_take(&mut c, (n as usize) * 8) else {
+                let Some(isl) = c.take((n as usize) * 8) else {
                     ok = false;
                     break;
                 };
@@ -300,11 +280,11 @@ pub unsafe fn sift_rs_f2a_scube_undump(
                         let base = (off + k) * 8;
                         *slot = i64::from_ne_bytes(isl[base..base + 8].try_into().unwrap_or([0; 8]));
                     }
-                    sift_scube_dset_append(a, s, buf.as_ptr(), take as u32);
+                    ar.append_dset(s as usize, Some(&buf[..take]))?;
                     off += take;
                 }
             }
         }
-        Ok(ok && c.p == c.end)
+        Ok(ok && c.is_empty())
     }
 }

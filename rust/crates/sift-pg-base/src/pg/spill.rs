@@ -1,5 +1,6 @@
 //! Temporary files. `spill_pg` keeps them in PostgreSQL, `spill_embed` in the host of an embedded library.
 
+use core::borrow::Borrow;
 use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ops::Deref;
@@ -29,6 +30,12 @@ pub struct FileSetRef<'a>(pub(super) Set, pub(super) PhantomData<&'a FileSet>);
 #[repr(transparent)]
 #[must_use = "other processes can open the file only after finish"]
 pub struct SharedSpill<'a>(pub(super) SpillFile, pub(super) PhantomData<FileSetRef<'a>>);
+
+impl Borrow<SpillFile> for SharedSpill<'_> {
+    fn borrow(&self) -> &SpillFile {
+        &self.0
+    }
+}
 
 impl Deref for SharedSpill<'_> {
     type Target = SpillFile;

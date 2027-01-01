@@ -282,10 +282,10 @@ pub(super) unsafe fn mw_copy_part_verbatim(
             }
             if contiguous {
                 let total_len = expected_off - first_off;
-                let dst_base_off = crate::f2::cube::abi::sift_f2a_scpool_len(w.data.as_ptr().cast());
+                let dst_base_off = (*w.data.as_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).len;
                 if total_len > 0 {
                     crate::f2::cube::abi::sift_f2a_scpool_append_section(
-                        w.data.as_mut_ptr().cast(),
+                        &mut (*w.data.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()),
                         src,
                         sh.data_off + first_off,
                         total_len,
@@ -342,7 +342,7 @@ pub(super) unsafe fn decode_part_to_acc(
             }
             let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b))?;
             let raw = src.view(sh.data_off + sb.data_off, u64::from(sb.data_len))?;
-            let mut cur = WireCurC::from_raw(raw.as_ptr().cast(), sb.data_len as usize);
+            let mut cur = WireCursor::new(&raw[..sb.data_len as usize]);
             let mut cur_mem = sb.first_member;
             let res = (|| -> Result<(), sift_host::SiftError> {
                 for i in 0..sb.nmembers {
@@ -367,7 +367,7 @@ pub(super) unsafe fn decode_part_to_acc(
                         sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx)?;
                     }
                 }
-                if cur.bad || cur.rem() != 0 {
+                if cur.bad || !cur.is_empty() {
                     ok = false;
                 }
                 Ok(())

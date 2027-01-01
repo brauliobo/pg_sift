@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
     cur_dv: *const c_void,
     pred_want: *const bool,
     pred_phys: *const bool,
-    gran_cx: *mut sift_abi::HostMemCtx,
+    gran_cx: &sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
         let inp = &*input;
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
 /// # Safety
 /// The part is one of `rel`, and stays open as long as the current context. `remap` is null or that of the part.
 pub(crate) unsafe fn sift_preagg_part_dicts(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     remap: *const super::abi::CSiftColRemap,
     spec: &CPreaggIndexSpec,
@@ -237,13 +237,13 @@ pub(super) unsafe fn retain_passing_rows(
     granule: u32,
     desc: &CSiftGranuleDesc,
     rows: &mut [u16],
-    scratch: *mut sift_abi::HostMemCtx,
+    scratch: &sift_abi::HostMemCtx,
 ) -> Result<Option<usize>, SiftError> {
     let input = CPreaggPartInput { dv: ptr::null(), ..*input };
     let (none, mut selected) = (ptr::null(), ptr::null());
     // SAFETY: the caller upholds the same contract. A selection has an entry for each row of the granule.
     unsafe {
-        let kept = McxtRef::from_raw(scratch).switch(|| {
+        let kept = McxtRef::from_raw(scratch.as_ptr()).switch(|| {
             let cols = host_alloc_array::<SiftColIn>((*(*input.base).store).spec.ncols.max(1) as usize, false);
             let is_read = read_granule_exec(
                 &input,
@@ -265,7 +265,7 @@ pub(super) unsafe fn retain_passing_rows(
                 retain_selected_rows(rows, selection)
             }))
         });
-        MemoryContextReset(scratch);
+        MemoryContextReset(scratch.as_ptr());
         kept
     }
 }

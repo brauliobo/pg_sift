@@ -1,10 +1,13 @@
 use super::*;
 use crate::cube::object::root_at;
+use crate::scope::store::entity::store_span;
+/// The cube of each member asked for that has rows; `free_member_cubes` frees them.
+pub(crate) type MemberCubes = Vec<Option<SiftScopeCubeAccC>>;
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
     has_out: *mut bool,
@@ -18,19 +21,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
             return Ok(());
         }
         let (rr, qr) = (&*r, &*q);
-        let mut added = SiftScopeCubeAccC::default();
-        let mut has_added = false;
-        let st = sift_f2a_ent_added_cube(e, rr.scope_key, span_month(qr.month), &raw mut added, &mut has_added);
-        if !st.is_ok() {
+        let read = e.added_cube(rr.scope_key, store_span(span_month(qr.month))).inspect_err(|_| {
             if have {
                 sift_scube_free(out);
             }
-            return st;
-        }
-        if !has_added {
+        })?;
+        let Some(mut added) = read else {
             *has_out = have;
             return Ok(());
-        }
+        };
         if have {
             let st = scube_merge_inner(out, &raw const added);
             sift_scube_free(&raw mut added);
@@ -48,7 +47,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
 pub unsafe fn sift_rs_f2a_scope_months_live(
     m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
-    e: *const sift_abi::HostScopeEntity,
+    e: ScopeEntity<'_>,
     months: &mut *mut i32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -56,8 +55,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         let (mr, rr) = (m, &*r);
         let mut nm = 0u32;
         sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nm)?;
-        let (mut more, mut nmore) = (ptr::null(), 0u32);
-        sift_f2a_ent_added_months(e, rr.scope_key, &mut more, &mut nmore)?;
+        let more = e.added_months(rr.scope_key)?;
         let (mut excl_m, mut nexcl) = (ptr::null_mut(), 0u32);
         if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len() > 0 {
             let ord = sift_rs_f2a_scope_root_ordinal(m, &*r)?;
@@ -74,14 +72,12 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
                 return st;
             }
         }
-        let total = (nm + nmore + nexcl) as usize;
+        let total = more.len() + (nm + nexcl) as usize;
         let mut v = Vec::with_capacity(total);
         for b in &bk[..nm as usize] {
             v.push(b.month_id);
         }
-        if nmore > 0 && !more.is_null() {
-            v.extend_from_slice(sift_pg_base::guard::opt_slice(more, nmore as usize));
-        }
+        v.extend_from_slice(&more);
         if nexcl > 0 && !excl_m.is_null() {
             v.extend_from_slice(sift_pg_base::guard::opt_slice(excl_m, nexcl as usize));
         }
@@ -96,95 +92,71 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
-    acc: *mut SiftScopeCubeAccC,
-    q: *const SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
-    added: *const i64,
-    nadded: u32,
-    removed: *const i64,
-    nremoved: u32,
-    rc_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+    acc: &mut SiftScopeCubeAccC,
+    q: &SiftScopeQueryNeedsC,
+    e: ScopeEntity<'_>,
+    added: &[i64],
+    removed: &[i64],
+) -> Result<bool, sift_host::SiftError> {
+    if added.len() + removed.len() > SIFT_SCOPE_PATCH_MEMBERS as usize {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvariant,
+            "scope patch: more changed members than the fast path takes",
+        ));
+    }
+    let mut all = Vec::with_capacity(added.len() + removed.len());
+    all.extend_from_slice(added);
+    all.extend_from_slice(removed);
+    all.sort_unstable();
+    all.dedup();
+    let mut cubes = fetch_member_cubes(e, &all, span_month(q.month))?;
+    let done = unsafe { patch_members(acc, q, &all, &cubes, added, removed) };
+    unsafe { free_member_cubes(&mut cubes) };
+    done
+}
+unsafe fn patch_members(
+    acc: &mut SiftScopeCubeAccC,
+    q: &SiftScopeQueryNeedsC,
+    all: &[i64],
+    cubes: &MemberCubes,
+    added: &[i64],
+    removed: &[i64],
+) -> Result<bool, sift_host::SiftError> {
+    let cube_of = |member: i64| all.binary_search(&member).ok().and_then(|at| cubes[at].as_ref());
     unsafe {
-        if nadded + nremoved > SIFT_SCOPE_PATCH_MEMBERS {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope patch: more changed members than the fast path takes",
-            ));
-        }
-        let qr = &*q;
-        let add_s = if nadded > 0 { sift_pg_base::guard::opt_slice(added, nadded as usize) } else { &[] };
-        let rem_s = if nremoved > 0 { sift_pg_base::guard::opt_slice(removed, nremoved as usize) } else { &[] };
-        let mut all = Vec::with_capacity(add_s.len() + rem_s.len());
-        all.extend_from_slice(add_s);
-        all.extend_from_slice(rem_s);
-        all.sort_unstable();
-        all.dedup();
-        let n = all.len();
-        let (cubes, has) = fetch_member_cubes(e, &all, span_month(qr.month))?;
-        let mut rc = SIFT_PATCH_OK;
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        for &rm in rem_s {
-            if rc != SIFT_PATCH_OK {
-                break;
-            }
-            let at = all.partition_point(|&v| v < rm);
-            if at < n && has[at] {
+        for &member in removed {
+            if let Some(cube) = cube_of(member) {
                 let mut ok = false;
-                let st = sift_rs_f2a_scope_cube_take_out(acc, cubes.add(at), q, &mut ok);
-                if !st.is_ok() {
-                    status = st;
-                    break;
-                }
+                sift_rs_f2a_scope_cube_take_out(acc, cube, q, &mut ok)?;
                 if !ok {
-                    rc = SIFT_PATCH_RESCAN;
+                    return Ok(false);
                 }
             }
         }
-        if status.is_ok() && rc == SIFT_PATCH_OK {
-            for &ad in add_s {
-                let at = all.partition_point(|&v| v < ad);
-                if at < n && has[at] {
-                    let st = scube_merge_inner(acc, cubes.add(at));
-                    if !st.is_ok() {
-                        status = st;
-                        break;
-                    }
-                }
+        for &member in added {
+            if let Some(cube) = cube_of(member) {
+                scube_merge_inner(acc, cube)?;
             }
         }
-        free_member_cubes(cubes, &has, n);
-        status?;
-        *rc_out = rc;
-        Ok(())
     }
+    Ok(true)
 }
-pub(crate) unsafe fn fetch_member_cubes(
-    e: *const sift_abi::HostScopeEntity,
+pub(crate) fn fetch_member_cubes(
+    e: ScopeEntity<'_>,
     ids: &[i64],
-    month: SiftScopeSpanC,
-) -> Result<(*mut SiftScopeCubeAccC, Vec<bool>), sift_host::SiftError> {
-    unsafe {
-        let n = ids.len();
-        let cubes = palloc(n.max(1) * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
-        let mut has = vec![false; n.max(1)];
-        if n > 0 {
-            if let Err(e) = sift_f2a_ent_member_cubes(e, ids.as_ptr(), n as u32, month, cubes, has.as_mut_ptr()) {
-                pfree(cubes);
-                return Err(e);
-            }
-        }
-        Ok((cubes, has))
+    span: SiftScopeSpanC,
+) -> Result<MemberCubes, sift_host::SiftError> {
+    let (mut cubes, mut has) =
+        (ids.iter().map(|_| SiftScopeCubeAccC::default()).collect::<Vec<_>>(), vec![false; ids.len()]);
+    if !ids.is_empty() {
+        e.members_cubes(ids, store_span(span), &mut cubes, &mut has)?;
     }
+    Ok(cubes.into_iter().zip(has).map(|(cube, has)| has.then_some(cube)).collect())
 }
-unsafe fn free_member_cubes(cubes: *mut SiftScopeCubeAccC, has: &[bool], n: usize) {
-    unsafe {
-        for (i, &h) in has.iter().take(n).enumerate() {
-            if h {
-                sift_scube_free(cubes.add(i));
-            }
-        }
-        pfree(cubes);
+pub(crate) unsafe fn free_member_cubes(cubes: &mut MemberCubes) {
+    for cube in cubes.iter_mut().flatten() {
+        // SAFETY: `fetch_member_cubes` filled the cube, which the caller frees once.
+        unsafe { sift_scube_free(cube) };
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(

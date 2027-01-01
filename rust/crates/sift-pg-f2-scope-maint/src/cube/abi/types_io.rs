@@ -8,7 +8,7 @@ pub use sift_pg_f2_storage::host::SiftScopeMetaC;
 pub use sift_pg_f2_storage::host::SiftScopeReadMaskC;
 /// C-ABI mirror of `SiftKeyExcl` (888 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftKeyExclC {
     pub all: SiftScopeCubeAccC,
     pub years: SiftScopeYearTableC,
@@ -48,7 +48,7 @@ pub use sift_pg_f2_storage::host::{
 };
 /// C-ABI mirror of `SiftScopeYearEntry`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftScopeYearEntryC {
     pub year: i32,
     pub cube: SiftScopeCubeAccC,
@@ -129,14 +129,6 @@ pub struct SiftPairRunC {
     pub mult: u64,
 }
 sift_pg_base::from_zeros!(SiftPairRunC);
-/// C-ABI mirror of `SiftPairIter`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPairIterC {
-    pub next: *const c_void,
-    pub close: *const c_void,
-    pub arg: *mut c_void,
-}
 /// C-ABI mirror of `SiftPck2Stage`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -167,30 +159,21 @@ impl SiftPck2StageC {
     }
 }
 /// C-ABI mirror of `EmSpillRun`.
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug, Default)]
 #[repr(C)]
 pub struct EmSpillRunC {
-    pub f: *mut sift_abi::HostBufFile,
+    pub f: Option<sift_pg_base::pg::SpillFile>,
     pub n: u64,
 }
 /// C-ABI mirror of `EmPartFile`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug, Default)]
 pub struct EmPartFileC {
-    pub f: *mut sift_abi::HostBufFile,
+    pub f: Option<sift_pg_base::pg::SpillFile>,
     pub n: u64,
     pub frame: StringInfoDataC,
     pub used: u32,
     pub pad: u32,
-}
-/// C-ABI mirror of `EmFrameIn`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct EmFrameInC {
-    pub buf: *mut c_char,
-    pub pos: u32,
-    pub len: u32,
-    pub cap: u32,
 }
 /// C-ABI mirror of `EmLeaf` (48 bytes; `sum_f` overlays `sum.lo`).
 #[repr(C)]

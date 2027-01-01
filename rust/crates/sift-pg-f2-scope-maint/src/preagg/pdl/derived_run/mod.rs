@@ -27,7 +27,7 @@ pub use crate::f2::preagg::derived_maint_api::step::CStepOpen;
 pub(crate) use crate::preagg::pdl::derived_run::status::*;
 /* ---- 1. Derived page raw reads, guard, and predicate C-ABI helpers ---- */
 pub(crate) unsafe fn sift_derived_read_root_branches_raw(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     root_blk: u32,
     gen_v: u64,
     magic: u32,
@@ -37,7 +37,12 @@ pub(crate) unsafe fn sift_derived_read_root_branches_raw(
 ) {
     pg_call(|| {
         let mut img = [0u8; BLCKSZ];
-        let a = sift_pdl_pg_read_link(index.cast(), img.as_mut_ptr().cast(), u64::from(root_blk), gen_v)?;
+        let a = sift_pdl_pg_read_link(
+            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+            img.as_mut_ptr().cast(),
+            u64::from(root_blk),
+            gen_v,
+        )?;
         let sum_ok = a.0 != 0;
         let used = a.1 as usize;
         let pg_data = &img[SIFT_PAGE_DATA_OFFSET..];
@@ -46,7 +51,7 @@ pub(crate) unsafe fn sift_derived_read_root_branches_raw(
         let bytes = (n as usize) * size_of::<DerivedBranchEntry>();
         if !sum_ok || header.magic != magic || i32::from(header.n) != n || used < start + bytes {
             let msg = format!("Block {root_blk} has an invalid derived root branch.\0");
-            sift_pdl_pg_corrupt(index.cast(), msg.as_ptr().cast())?;
+            sift_pdl_pg_corrupt(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), msg.as_ptr().cast())?;
         }
         unsafe {
             sift_pg_base::guard::copy_opt(pg_data.as_ptr().add(start), out.cast::<u8>(), bytes);
@@ -63,14 +68,14 @@ pub(crate) fn sift_derived_v3_phase_visit(which: i32) {
 /// # Safety
 /// `index` is open.
 pub unsafe fn read_or_skip(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     what: &str,
     body: impl FnOnce() -> Result<(), SiftError>,
 ) -> Result<bool, SiftError> {
     // SAFETY: the caller keeps the index open.
-    let known_out = || unsafe { crate::host::sift_index_known_out(index) };
-    if unsafe { pg_try_call(|| crate::host::sift_index_quarantined(index)) }? {
-        unsafe { pg_try_call(|| crate::host::sift_quarantine_planned(index)) }?;
+    let known_out = || unsafe { crate::host::sift_index_known_out(index.as_ptr()) };
+    if unsafe { pg_try_call(|| crate::host::sift_index_quarantined(index.as_ptr())) }? {
+        unsafe { pg_try_call(|| crate::host::sift_quarantine_planned(index.as_ptr())) }?;
         return Ok(false);
     }
     // SAFETY: a setting of this backend.
@@ -81,12 +86,12 @@ pub unsafe fn read_or_skip(
     if !sift_rs_quar_consume_damage(error.sqlstate().0) || !known_out() {
         return Err(error);
     }
-    let kind = match derived_kind_rs(rel_am(index)) {
+    let kind = match derived_kind_rs(rel_am(index.as_ptr())) {
         PDL_AM_PROJ => "sift_proj",
         PDL_AM_SCOPE => "sift_scope",
         _ => "sift_preagg",
     };
-    warn_failed(&error, &format!("{kind} index \"{}\" {what}; skipping candidate", rel_name(index)))?;
+    warn_failed(&error, &format!("{kind} index \"{}\" {what}; skipping candidate", rel_name(index.as_ptr())))?;
     Ok(false)
 }
 #[repr(C)]
@@ -154,14 +159,19 @@ pub unsafe extern "C" fn sift_derived_predicate_ok(predicate: *mut sift_abi::PgL
     })
 }
 pub(crate) unsafe fn sift_host_derived_read_link_page_raw(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     blk: u32,
     gen_v: u64,
     page_out: *mut u8,
     used_out: &mut u32,
 ) {
     pg_call(|| {
-        let a = sift_pdl_pg_verify_link(index.cast(), page_out.cast(), u64::from(blk), gen_v)?;
+        let a = sift_pdl_pg_verify_link(
+            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+            page_out.cast(),
+            u64::from(blk),
+            gen_v,
+        )?;
         *used_out = a.1 as u32;
         Ok(())
     });
@@ -186,12 +196,16 @@ pub(crate) fn sift_host_derived_ledger_crash_and_phase(which: c_int, cond: bool)
     });
 }
 pub(crate) unsafe fn sift_host_derived_meta_xlog_begin(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     xlog_out: *mut c_void,
     horizon_out: *mut u64,
 ) -> *mut u8 {
     pg_call_val(|| {
-        let a = sift_pdl_pg_col_meta_lock(index.cast(), xlog_out, horizon_out.cast())?;
+        let a = sift_pdl_pg_col_meta_lock(
+            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+            xlog_out,
+            horizon_out.cast(),
+        )?;
         Ok(a.cast())
     })
 }
@@ -200,23 +214,19 @@ pub unsafe fn sift_host_derived_corrupt(index: *mut sift_abi::HostRel, msg: *con
     pg_call(|| sift_pdl_pg_corrupt(index.cast(), msg.cast()));
     sift_pg_base::guard::diverge_abort("sift_host_derived_corrupt")
 }
-pub unsafe fn sift_host_derived_corrupt_fmt(
-    index: *mut sift_abi::HostRel,
-    fmt: *const c_char,
-    arg: *const c_char,
-) -> ! {
+pub unsafe fn sift_host_derived_corrupt_fmt(index: &sift_abi::HostRel, fmt: *const c_char, arg: *const c_char) -> ! {
     unsafe {
         let f = sift_pg_base::cstr::cstr_lossy(fmt);
         let s = sift_pg_base::cstr::cstr_lossy(arg);
         let msg = format!("{}\0", f.replacen("%s", &s, 1));
-        sift_host_derived_corrupt(index, msg.as_ptr().cast())
+        sift_host_derived_corrupt(index.as_ptr(), msg.as_ptr().cast())
     }
 }
-pub unsafe fn sift_host_derived_corrupt_blk(index: *mut sift_abi::HostRel, blk: u32, msg: *const c_char) -> ! {
+pub unsafe fn sift_host_derived_corrupt_blk(index: Option<&sift_abi::HostRel>, blk: u32, msg: *const c_char) -> ! {
     unsafe {
         let f = sift_pg_base::cstr::cstr_lossy(msg);
         let out = format!("{}\0", f.replacen("%u", &blk.to_string(), 1));
-        sift_host_derived_corrupt(index, out.as_ptr().cast())
+        sift_host_derived_corrupt(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), out.as_ptr().cast())
     }
 }
 pub unsafe fn sift_host_derived_seg_corrupt(index: *mut sift_abi::HostRel, gen_v: u64, msg: *const c_char) -> ! {
@@ -229,44 +239,45 @@ pub(crate) fn sift_host_derived_check_interrupts() {
 pub(crate) fn sift_host_derived_crash_tail_move_post_p2() {
     pg_call(|| sift_pdl_pg_crash_point());
 }
-pub(crate) unsafe fn sift_host_derived_index_has_lookup(index: *mut sift_abi::HostRel) -> bool {
-    let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
+pub(crate) unsafe fn sift_host_derived_index_has_lookup(index: Option<&sift_abi::HostRel>) -> bool {
+    let opt =
+        rel_options(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()).cast::<CPdlPreaggIndexOptions>();
     !opt.is_null() && unsafe { (*opt).list_lookup != 0 }
 }
-pub(crate) unsafe fn sift_host_derived_rel_oid(rel: *mut sift_abi::HostRel) -> u32 {
-    rel_oid(rel.cast())
+pub(crate) unsafe fn sift_host_derived_rel_oid(rel: Option<&sift_abi::HostRel>) -> u32 {
+    rel_oid(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast())
 }
-pub(crate) unsafe fn sift_host_derived_rel_nblocks(rel: *mut sift_abi::HostRel) -> u32 {
-    rel_nblocks(rel.cast())
+pub(crate) unsafe fn sift_host_derived_rel_nblocks(rel: Option<&sift_abi::HostRel>) -> u32 {
+    rel_nblocks(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast())
 }
 pub(crate) fn sift_host_derived_my_db_id() -> u32 {
     sift_pdl_my_database()
 }
-pub(crate) unsafe fn sift_host_derived_rel_relnumber(rel: *mut sift_abi::HostRel) -> u32 {
-    sift_pdl_rel_number(rel.cast())
+pub(crate) unsafe fn sift_host_derived_rel_relnumber(rel: Option<&sift_abi::HostRel>) -> u32 {
+    sift_pdl_rel_number(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast())
 }
-pub(crate) unsafe fn sift_host_derived_index_heap_oid(index: *mut sift_abi::HostRel) -> u32 {
-    rel_indrelid(index.cast())
+pub(crate) unsafe fn sift_host_derived_index_heap_oid(index: &sift_abi::HostRel) -> u32 {
+    rel_indrelid(index.as_ptr().cast())
 }
-pub(crate) unsafe fn sift_host_derived_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
-    rel_kind(rel.cast()) == PDL_RELKIND_INDEX
+pub(crate) unsafe fn sift_host_derived_rel_is_index(rel: &sift_abi::HostRel) -> bool {
+    rel_kind(rel.as_ptr().cast()) == PDL_RELKIND_INDEX
 }
-pub(crate) unsafe fn sift_host_derived_meta_hw(index: *mut sift_abi::HostRel, nblocks_out: &mut u32) -> u32 {
+pub(crate) unsafe fn sift_host_derived_meta_hw(index: &sift_abi::HostRel, nblocks_out: &mut u32) -> u32 {
     pg_call_val(|| {
-        *nblocks_out = rel_nblocks(index.cast());
+        *nblocks_out = rel_nblocks(index.as_ptr().cast());
         let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
-        sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
+        sift_pdl_pg_col_meta_read(index.as_ptr().cast(), (&raw mut meta).cast())?;
         Ok(meta.high_water)
     })
 }
 pub(crate) unsafe fn sift_host_derived_tail_page_peek(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     blk: u32,
     ptype_out: &mut u16,
     pgen_out: &mut u64,
 ) {
     pg_call(|| {
-        let a = sift_pdl_pg_page_type(index.cast(), u64::from(blk))?;
+        let a = sift_pdl_pg_page_type(index.as_ptr().cast(), u64::from(blk))?;
         *ptype_out = a.0 as u16;
         *pgen_out = a.1;
         Ok(())
@@ -288,12 +299,12 @@ pub(crate) fn sift_host_derived_check_run_steps(
         r
     });
 }
-pub(crate) unsafe fn sift_host_derived_check_kind(index: *mut sift_abi::HostRel) -> c_int {
-    derived_kind_rs(rel_am(index.cast()))
+pub(crate) unsafe fn sift_host_derived_check_kind(index: Option<&sift_abi::HostRel>) -> c_int {
+    derived_kind_rs(rel_am(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()))
 }
 pub(crate) unsafe fn sift_host_derived_check_bind_base(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base_buf: *mut CDerivedBase,
     info_out: *mut CCheckBaseInfo,
 ) {
@@ -310,7 +321,7 @@ pub(crate) unsafe fn sift_host_derived_check_bind_base(
         Ok(())
     });
 }
-pub(crate) unsafe fn sift_host_derived_note_unusable_pg(index: *mut sift_abi::HostRel, state: u8, arm: *const c_char) {
+pub(crate) unsafe fn sift_host_derived_note_unusable_pg(index: &sift_abi::HostRel, state: u8, arm: *const c_char) {
     pg_call(|| {
         let why = if state == PDL_DERIVED_STALE {
             PDL_AGG_REFUSE_STALE
@@ -319,6 +330,6 @@ pub(crate) unsafe fn sift_host_derived_note_unusable_pg(index: *mut sift_abi::Ho
         } else {
             PDL_AGG_REFUSE_UNLINKED
         };
-        sift_pdl_pg_agg_arms_noted(index.cast(), arm.cast(), why)
+        sift_pdl_pg_agg_arms_noted(index.as_ptr().cast(), arm.cast(), why)
     });
 }

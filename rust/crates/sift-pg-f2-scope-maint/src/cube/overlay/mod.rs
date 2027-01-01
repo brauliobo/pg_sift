@@ -2,10 +2,8 @@ use crate::cube::object::node_at;
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PATCH_MEMBERS, SIFT_SMETA_DUAL_EXCL,
     SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NULL_FILTERED, SiftScopeCubeAccC, SiftScopeDeltaStatsC, SiftScopeEditC,
-    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeQueryNeedsC, SiftScopeRowsC, SiftScopeRowsFullC,
-    SiftScopeShapeC, SiftScopeSpanC, sift_f2a_derived_classify_leaf, sift_f2a_ent_added_cube, sift_f2a_ent_dead_count,
-    sift_f2a_ent_granule_rows, sift_f2a_ent_member_cubes, sift_f2a_ent_old_owns, sift_f2a_ent_owns,
-    sift_f2a_ent_part_dirty, sift_f2a_ent_strides, sift_f2a_monthmap_granules, sift_f2a_monthmap_ngranules,
+    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeQueryNeedsC, SiftScopeRowsC, SiftScopeShapeC,
+    SiftScopeSpanC, sift_f2a_derived_classify_leaf, sift_f2a_monthmap_granules, sift_f2a_monthmap_ngranules,
     sift_f2a_scope_cube_live, sift_f2a_scope_cube_patch, sift_f2a_scope_gidx_part, sift_f2a_scope_key_gross_cube,
     sift_f2a_scope_key_refs, sift_f2a_scope_l1_can_serve, sift_f2a_scope_node_gross_cube,
     sift_f2a_scope_node_has_member, sift_f2a_scope_node_hits_any, sift_f2a_scope_node_refs,
@@ -15,29 +13,20 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::dayblock::sift_rs_f2a_scube_merge_leaves;
 use crate::f2::cube::{palloc, pfree};
+use crate::scope::store::entity::{RowsAsked, ScopeEntity};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostScopeEntity, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn merge_and_free_cubes(
     dst: *mut SiftScopeCubeAccC,
-    cubes: *mut SiftScopeCubeAccC,
-    has: &[bool],
+    mut cubes: MemberCubes,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut mst: Result<(), sift_host::SiftError> = Ok(());
-        for (i, &h) in has.iter().enumerate() {
-            if h {
-                let cptr = cubes.add(i);
-                if mst.is_ok() {
-                    mst = scube_merge_inner(dst, cptr);
-                }
-                sift_scube_free(cptr);
-            }
-        }
-        pfree(cubes);
-        mst
+        let merged = cubes.iter().flatten().try_for_each(|cube| scube_merge_inner(dst, cube));
+        free_member_cubes(&mut cubes);
+        merged
     }
 }
 pub(crate) mod apply;
@@ -48,7 +37,7 @@ enum OldMember {
     Yes,
     Maybe,
 }
-use crate::f2::cube::common::{SIFT_COV_DIRECT, SIFT_PATCH_OK};
+use crate::f2::cube::common::SIFT_COV_DIRECT;
 #[inline]
 fn span_empty(s: &SiftScopeSpanC) -> bool {
     !s.all && !s.hi_open && s.lo >= s.hi
@@ -73,7 +62,7 @@ fn span_has(s: &SiftScopeSpanC, ts: i64, is_null: bool) -> bool {
     }
     ts >= s.lo && (s.hi_open || ts < s.hi)
 }
-use crate::f2::cube::delta::span_month;
+use crate::f2::cube::delta::{MemberCubes, fetch_member_cubes, free_member_cubes, span_month};
 #[inline]
 fn span_last_month(s: &SiftScopeSpanC) -> i32 {
     if s.hi_open { scope_month_of(i64::MAX) } else { scope_month_of(s.hi - 1) }
@@ -81,15 +70,13 @@ fn span_last_month(s: &SiftScopeSpanC) -> i32 {
 unsafe fn old_member(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
-    e: *const HostScopeEntity,
+    e: ScopeEntity<'_>,
     key: i64,
     member: i64,
 ) -> Result<OldMember, sift_host::SiftError> {
     unsafe {
         if !r.is_null() {
-            let mut answered = false;
-            let owns = sift_f2a_ent_old_owns(e, member, key, &mut answered)?;
-            if answered {
+            if let Some(owns) = e.old_owns(member, key)? {
                 return Ok(if owns { OldMember::Yes } else { OldMember::No });
             }
             let rr = &*r;
@@ -115,7 +102,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     key: i64,
-    e: *const HostScopeEntity,
+    e: ScopeEntity<'_>,
     changed: *const i64,
     kept: *const bool,
     n: u32,
@@ -154,8 +141,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
                 }
             }
             let mem = sift_pg_base::guard::opt_slice(changed, n as usize)[i as usize];
-            let mut own = false;
-            sift_f2a_ent_owns(e, mem, key, &mut own)?;
+            let own = e.owns(mem, key)?;
             let was = old_member(m, r, e, key, mem)?;
             or.changed.add(or.nchanged as usize).write(mem);
             or.nchanged += 1;
@@ -219,19 +205,10 @@ pub(crate) unsafe fn for_each_node_part_gen(
 unsafe fn node_has_dead(
     m: &crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    e: *const HostScopeEntity,
+    e: ScopeEntity<'_>,
 ) -> Result<bool, sift_host::SiftError> {
     let all_clean = unsafe {
-        for_each_node_part_gen(m, nd, |gidx, gen_val| {
-            let mut dirty = false;
-            sift_f2a_ent_part_dirty(e, gen_val, &mut dirty)?;
-            if !dirty {
-                return Ok(true);
-            }
-            let (mut nrows, mut dead) = (0u32, 0u32);
-            sift_f2a_ent_dead_count(e, gidx, &mut nrows, &mut dead)?;
-            Ok(dead == 0)
-        })?
+        for_each_node_part_gen(m, nd, |gidx, gen_val| Ok(!e.part_dirty(gen_val)? || e.dead_count(gidx)?.1 == 0))?
     };
     Ok(!all_clean)
 }
@@ -274,7 +251,7 @@ unsafe fn scan_node(
     r: &SiftScopeL2RootC,
     nd: &SiftScopeL1NodeC,
     q: &SiftScopeQueryNeedsC,
-    e: *const HostScopeEntity,
+    e: ScopeEntity<'_>,
     ed: &SiftScopeEditC,
     sum: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -284,16 +261,8 @@ unsafe fn scan_node(
         sift_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut n)?;
         let want_filter = (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !q.unfiltered_excl;
         for gr in &refs[..n as usize] {
-            let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
-            let rows = {
-                let p = &mut rows;
-                p.want_filter = want_filter;
-                p.has_need = q.has_need;
-                p.need = q.need;
-                &mut rows
-            };
-            let mut dead = ptr::null();
-            sift_f2a_ent_granule_rows(e, gr.global_granule_idx, rows, &mut dead)?;
+            let asked = RowsAsked { filter: want_filter, need: q.has_need.then_some(q.need), span: None };
+            let (rows, dead) = e.granule_rows(gr.global_granule_idx, asked)?;
             let rows = rows.as_rows();
             let member_s = sift_pg_base::guard::opt_slice(rows.member, (rows.n) as usize);
             for i in 0..rows.n {
@@ -301,9 +270,7 @@ unsafe fn scan_node(
                     continue;
                 }
                 let mem = member_s[i as usize];
-                let mut owns = false;
-                sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns)?;
-                if !owns || has_member(opt_slice(ed.own, ed.nown as usize), ed.nown, mem) {
+                if !e.owns(mem, r.scope_key)? || has_member(opt_slice(ed.own, ed.nown as usize), ed.nown, mem) {
                     continue;
                 }
                 scube_add_row_inner(sum, rows, i, slot_cut)?;
@@ -319,7 +286,7 @@ unsafe fn nodes_cube(
     r: *const SiftScopeL2RootC,
     shape: SiftScopeShapeC,
     q: &SiftScopeQueryNeedsC,
-    e: *const HostScopeEntity,
+    e: ScopeEntity<'_>,
     ed: &SiftScopeEditC,
     out: *mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
@@ -348,8 +315,11 @@ unsafe fn nodes_cube(
                 } else {
                     let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
                     if sift_f2a_scope_node_gross_cube(m, &nd, q, &raw mut c)? {
-                        let mres =
-                            if l1_meas { sift_rs_f2a_scube_merge_leaves(out, &c) } else { scube_merge_inner(out, &c) };
+                        let mres = if l1_meas {
+                            sift_rs_f2a_scube_merge_leaves(&mut *out, &c)
+                        } else {
+                            scube_merge_inner(out, &c)
+                        };
                         sift_scube_free(&mut c);
                         mres?;
                     }
@@ -357,15 +327,8 @@ unsafe fn nodes_cube(
             }
         }
         if ed.nown > 0 {
-            let sp = span_month(q.month);
-            let nown = ed.nown as usize;
-            let all = palloc(nown * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
-            let mut has = vec![false; nown];
-            if let Err(e) = sift_f2a_ent_member_cubes(e, ed.own, ed.nown, sp, all, has.as_mut_ptr()) {
-                pfree(all);
-                return Err(e);
-            }
-            merge_and_free_cubes(out, all, &has)?;
+            let own = opt_slice(ed.own, ed.nown as usize);
+            merge_and_free_cubes(out, fetch_member_cubes(e, own, span_month(q.month))?)?;
         }
         Ok(true)
     }

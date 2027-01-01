@@ -111,7 +111,7 @@ pub(crate) unsafe fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), Sift
         if acc.has_cube {
             unsafe { scube_merge(&mut acc.cube, c) }
         } else {
-            unsafe { scube_copy(&mut acc.cube, c) };
+            unsafe { scube_copy(&mut acc.cube, c) }?;
             acc.has_cube = true;
             Ok(())
         }

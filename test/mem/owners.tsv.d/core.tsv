@@ -119,7 +119,6 @@ postgres/buf/derived/deps.c	read	sift_f2c_par_read_wide
 postgres/buf/derived/deps.c	sql	sift_clear_tier_policy sift_tier_status
 postgres/buf/wal/tail.c		sift_f2s3_tail_visit
 postgres/buf/wal/tail.c	loop	chk_heap_flush_recheck f2r_seal_state sift_f2s3_chk_par_run_try
-postgres/buf/wal/tail.c	loop*2	sift_scope_meta_fit
 postgres/buf/page/pin.c		f2r_visit_admit_directory f2r_visit_fingerprint f2r_visit_load f2r_visit_plan_scope_map_get f2r_visit_plan_scope_map_put
 postgres/buf/page/pin.c	allocate*2 loop	sift_f2s3_pin_win_attach_part_try
 postgres/buf/page/pin.c	allocate*4 loop*3	sift_f2s3_pin_win_take_check_try

@@ -13,9 +13,9 @@ use crate::f2::cube::mpost::{
     sift_rs_f2a_mpost_mw_init, sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
 };
 use crate::f2::cube::pfree;
-use crate::f2::cube::wire::WireCurC;
+use crate::f2::cube::wire::WireCursor;
 use crate::host::sift_host_current_mcxt;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_part::rdep::RdepDir;
@@ -78,7 +78,7 @@ unsafe fn mpost_read_hdr(
     Ok(true)
 }
 fn decode_member_grans(
-    cur: &mut WireCurC,
+    cur: &mut WireCursor<'_>,
     is_v2: bool,
     ngranules: u32,
     grans: Option<&mut Vec<u32>>,
@@ -118,11 +118,11 @@ fn decode_member_grans(
             return false;
         }
         let nbytes = nbits.div_ceil(8);
-        if (cur.rem() as u64) < nbytes {
+        if (cur.avail() as u64) < nbytes {
             cur.bad = true;
             return false;
         }
-        let bm = unsafe { sift_pg_base::guard::opt_slice(cur.p.cast::<u8>(), nbytes as usize) };
+        let bm = &cur.remaining()[..nbytes as usize];
         if (nbits & 7) != 0 && (bm[bm.len() - 1] & !((1u8 << (nbits & 7)) - 1)) != 0 {
             cur.bad = true;
             return false;
@@ -147,7 +147,7 @@ fn decode_member_grans(
             cur.bad = true;
             return false;
         }
-        cur.p = cur.p.wrapping_add(nbytes as usize);
+        cur.skip_bytes(nbytes as usize);
     } else {
         let nruns = payload_n;
         if nruns == 0 || nruns > u64::from(ngranules) {
@@ -182,7 +182,7 @@ fn decode_member_grans(
     }
     !cur.bad
 }
-fn mpost_step_member(cur: &mut WireCurC, cur_mem: &mut i64, member_hi: i64) -> bool {
+fn mpost_step_member(cur: &mut WireCursor<'_>, cur_mem: &mut i64, member_hi: i64) -> bool {
     let delta = cur.get_var();
     if cur.bad || delta == 0 || delta > (i64::MAX as u64).wrapping_sub(*cur_mem as u64) {
         cur.bad = true;
@@ -207,11 +207,10 @@ pub(super) unsafe fn mpost_with_block_view<R>(
     s: Section<'_>,
     h: &SiftMemberPostHdrC,
     blk: &SiftMemberPostBlockC,
-    run: impl FnOnce(*const c_char) -> Result<R, sift_host::SiftError>,
+    run: impl FnOnce(&[u8]) -> Result<R, sift_host::SiftError>,
 ) -> Result<R, sift_host::SiftError> {
     let raw = s.view(h.data_off + blk.data_off, u64::from(blk.data_len))?;
-    let res = run(raw.as_ptr().cast());
-    res
+    run(&raw)
 }
 unsafe fn mpost_validate_block(
     s: Section<'_>,
@@ -233,7 +232,7 @@ unsafe fn mpost_validate_block(
     }
     unsafe {
         mpost_with_block_view(s, h, blk, |raw| {
-            let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
+            let mut cur = WireCursor::new(raw);
             let mut cur_mem = blk.first_member;
             let is_v2 = h.version == SIFT_MPOST_V2_VER;
             let mut ok = true;
@@ -247,7 +246,7 @@ unsafe fn mpost_validate_block(
                     break;
                 }
             }
-            if ok && (cur.bad || cur.rem() != 0) {
+            if ok && (cur.bad || !cur.is_empty()) {
                 ok = false;
             }
             if ok && let Some(lm) = last_member_out {
@@ -376,7 +375,7 @@ unsafe fn mpost_lookup_in_part(
             return Ok(LookupStatus::Corrupt);
         }
         mpost_with_block_view(s, h, &blk, |raw| {
-            let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
+            let mut cur = WireCursor::new(raw);
             let mut cur_mem = blk.first_member;
             let is_v2 = h.version == SIFT_MPOST_V2_VER;
             let mut status = LookupStatus::Absent;

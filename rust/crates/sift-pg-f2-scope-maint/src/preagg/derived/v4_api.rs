@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_derived_quarantine_guard(
             let _cx = sift_pg_base::pg::PgMcxtGuard::switch(run_cx);
             sift_pg_base::pg::pg_try_call(|| fn_cb(arg))
         };
-        crate::pg_result_val(index, || read_or_skip(index, what, body))
+        crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || read_or_skip(&*index, what, body))
     }
 }
 pub unsafe extern "C" fn sift_derived_predicate_end(p: *mut SiftDerivedPredicateC) {

@@ -160,7 +160,12 @@ impl SharedBuild {
         // SAFETY: `create` packed the view right after the header, and nobody else has the copy.
         unsafe {
             let view = pg_try_call(|| {
-                NonNull::new(sift_derived_list_view_unpack(self.head.add(1).cast(), bytes, snapshot, cx))
+                NonNull::new(sift_derived_list_view_unpack(
+                    self.head.add(1).cast(),
+                    bytes,
+                    &*snapshot,
+                    sift_pg_base::pg::context(cx),
+                ))
             })?;
             Ok(LookupView::new(view.ok_or_else(|| SiftError::invariant("a packed lookup view cannot be read"))?))
         }

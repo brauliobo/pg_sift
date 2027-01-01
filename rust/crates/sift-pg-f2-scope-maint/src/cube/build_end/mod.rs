@@ -45,7 +45,7 @@ use crate::f2::cube::evict::{
     sift_rs_f2a_sbld_unspill,
 };
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_low_bits};
-use crate::f2::cube::heap::{sift_mheap_free, sift_topk_release};
+use crate::f2::cube::heap::sift_topk_release;
 use crate::f2::cube::join_coal::{sift_rs_f2a_join_coal_fold_members, sift_rs_f2a_l1_encode_full_ex};
 use crate::f2::cube::mpost::{sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish_source};
 use crate::f2::cube::part_contrib::{
@@ -53,9 +53,8 @@ use crate::f2::cube::part_contrib::{
     sift_rs_f2a_sbld_pcontrib_prepare,
 };
 use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_seal, sift_rs_f2a_scsort_finish,
-    sift_rs_f2a_scsort_put, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section, sift_scsort_close,
-    sift_scsort_init,
+    sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put,
+    sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section, sift_scsort_close, sift_scsort_init,
 };
 use crate::f2::cube::topk::{sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_write, sift_rs_f2a_rings_write};
 use crate::f2::cube::{palloc, pfree};
@@ -124,14 +123,6 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_coalesced_cmp(a: *const c_void, b: *co
         Ordering::Equal => 0,
     }
 }
-fn decode_l1_refs(
-    blk: *const c_char,
-    ref_len: u32,
-    nrefs: u32,
-    out: &mut [SiftScopeGranRefC; SIFT_SCOPE_L1_CAP],
-) -> Result<(), sift_host::SiftError> {
-    crate::f2::cube::decode_gran_refs(blk, ref_len, nrefs, out, "scope build: damaged L1 ref list")
-}
 fn end_node_section<'a>(l1_sec: Section<'a>, nd: &NodeRecC) -> Result<Section<'a>, sift_host::SiftError> {
     let len = u64::from(nd.block_len);
     if !l1_sec.fits(nd.block_off, len) {
@@ -172,7 +163,12 @@ unsafe fn load_end_node_at(
             end.block.set(end_node_section(l1_sec, &node)?);
         }
         let bytes = end.block.get().view(u64::from(node.d.ref_off), u64::from(node.d.ref_len))?;
-        let st = decode_l1_refs(bytes.as_ptr().cast(), node.d.ref_len, u32::from(node.d.nrefs), &mut end.refs);
+        let st = crate::f2::cube::decode_gran_refs(
+            &bytes,
+            u32::from(node.d.nrefs),
+            &mut end.refs,
+            "scope build: damaged L1 ref list",
+        );
         drop(bytes);
         st?;
         end.nrefs = u32::from(node.d.nrefs);

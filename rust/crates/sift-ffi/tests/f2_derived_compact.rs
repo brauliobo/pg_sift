@@ -5,6 +5,7 @@ mod no_server;
 
 use core::ffi::{CStr, c_void};
 use core::ptr;
+use sift_f2_scope_store::chunk_planes::{ScopePlaneSpan, spans_valid};
 use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
@@ -22,9 +23,8 @@ use sift_pg_f2_storage::storage::compact::core::{
 };
 use sift_pg_f2_storage::storage::compact::epoch::{cut_splits, epoch_of_part, sift_epoch_parse};
 use sift_pg_f2_storage::storage::cube::scope::{
-    ScopePlaneSpan, SiftScopeReadMask, SiftScopeRoutePart, SiftScopeRouter, sift_scope_router_equal,
-    sift_scope_router_intersect, sift_scope_router_part_granules, sift_scope_router_sparse, sift_scope_router_wants,
-    sift_scope_spans_valid,
+    SiftScopeReadMask, SiftScopeRoutePart, SiftScopeRouter, sift_scope_router_equal, sift_scope_router_intersect,
+    sift_scope_router_part_granules, sift_scope_router_sparse, sift_scope_router_wants,
 };
 use sift_pg_f2_storage::storage::derived::core::{
     SiftPendDelHead, SiftProjServeIn, SiftProjVisIn, sift_proj_dv_unchanged, sift_proj_links,
@@ -270,11 +270,8 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
 #[test]
 fn scope_planes_and_router_ffi_roundtrip() {
     let spans = [ScopePlaneSpan { off: 0, nrec: 16, width: 8 }];
-    // SAFETY: valid spans.
-    unsafe {
-        assert!(sift_scope_spans_valid(spans.as_ptr(), 1, 128));
-        assert!(!sift_scope_spans_valid(spans.as_ptr(), 1, 127));
-    }
+    assert!(spans_valid(&spans, 128));
+    assert!(!spans_valid(&spans, 127));
 
     let mut w_a = [0b1010_0101u64];
     let mut w_b = [0b1100_0111u64];

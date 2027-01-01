@@ -24,8 +24,8 @@ mod options;
 pub use crate::preagg::pdl::derived_am::alter::*;
 pub use crate::preagg::pdl::derived_am::options::*;
 pub(super) const DERIVED_DEPS_MAX: usize = 16;
-pub(super) fn derived_opts(index: *const sift_abi::HostRel) -> CPdlDerivedOptions {
-    let p = rel_options(index);
+pub(super) fn derived_opts(index: &sift_abi::HostRel) -> CPdlDerivedOptions {
+    let p = rel_options(index.as_ptr());
     if p.is_null() {
         CPdlDerivedOptions {
             refresh: PDL_DERIVED_ASYNC,
@@ -38,7 +38,7 @@ pub(super) fn derived_opts(index: *const sift_abi::HostRel) -> CPdlDerivedOption
         unsafe { *p.cast::<CPdlDerivedOptions>() }
     }
 }
-pub(crate) fn derived_policy_rs(index: *const sift_abi::HostRel, live: u64, dirty: u64) -> CPdlRefreshPolicy {
+pub(crate) fn derived_policy_rs(index: &sift_abi::HostRel, live: u64, dirty: u64) -> CPdlRefreshPolicy {
     let o = derived_opts(index);
     let thr = if o.threshold < 0 { sift_pdl_refresh_threshold() } else { o.threshold };
     let sc = if o.scale < 0.0 { f64::from_bits(sift_pdl_refresh_scale()) } else { o.scale };
@@ -52,8 +52,8 @@ pub(crate) fn derived_policy_rs(index: *const sift_abi::HostRel, live: u64, dirt
         _pad1: [0; 7],
     }
 }
-pub(crate) fn derived_base_name_ptr(index: *const sift_abi::HostRel) -> *const c_char {
-    let p = rel_options(index);
+pub(crate) fn derived_base_name_ptr(index: &sift_abi::HostRel) -> *const c_char {
+    let p = rel_options(index.as_ptr());
     if p.is_null() {
         return ptr::null();
     }
@@ -64,14 +64,14 @@ pub(crate) fn derived_base_name_ptr(index: *const sift_abi::HostRel) -> *const c
     }
     if unsafe { cstr_to_str(s) } != "auto" { s } else { ptr::null() }
 }
-pub(crate) fn derived_async_build_rs(index: *const sift_abi::HostRel) -> bool {
+pub(crate) fn derived_async_build_rs(index: &sift_abi::HostRel) -> bool {
     derived_opts(index).populate != 0
 }
-pub(crate) fn derived_refresh_mode_rs(index: *const sift_abi::HostRel) -> c_int {
+pub(crate) fn derived_refresh_mode_rs(index: &sift_abi::HostRel) -> c_int {
     derived_opts(index).refresh
 }
-pub(crate) fn derived_ops_rs(index: *const sift_abi::HostRel) -> Result<&'static CDerivedOps, SiftError> {
-    let am = rel_am(index);
+pub(crate) fn derived_ops_rs(index: Option<&sift_abi::HostRel>) -> Result<&'static CDerivedOps, SiftError> {
+    let am = rel_am(index.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()));
     let ops = match derived_kind_rs(am) {
         PDL_AM_PROJ => sift_pdl_proj_vtable(),
         PDL_AM_PREAGG => sift_pdl_preagg_vtable(),
@@ -89,54 +89,60 @@ pub(crate) fn derived_ops_rs(index: *const sift_abi::HostRel) -> Result<&'static
     // SAFETY: each derived AM vtable is a static C struct.
     Ok(unsafe { &*ops.cast::<CDerivedOps>() })
 }
-pub(crate) fn derived_part_id_rs(index: *const sift_abi::HostRel) -> u32 {
-    if derived_kind_rs(rel_am(index)) == PDL_AM_SCOPE { 0 } else { PDL_PROJ_PART_ID }
+pub(crate) fn derived_part_id_rs(index: &sift_abi::HostRel) -> u32 {
+    if derived_kind_rs(rel_am(index.as_ptr())) == PDL_AM_SCOPE { 0 } else { PDL_PROJ_PART_ID }
 }
 pub(super) fn call_ops_validate(
     ops: &CDerivedOps,
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const CDerivedBase,
     creating: bool,
 ) -> Result<bool, SiftError> {
-    let a = sift_pdl_pg_validate(ptr::from_ref(ops).cast(), index.cast(), base.cast(), u64::from(creating))?;
+    let a = sift_pdl_pg_validate(ptr::from_ref(ops).cast(), index.as_ptr().cast(), base.cast(), u64::from(creating))?;
     Ok(a != 0)
 }
 pub(crate) fn call_ops_prepare(
     ops: &CDerivedOps,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const CDerivedBase,
     creating: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let a =
-        sift_pdl_pg_prepare(ptr::from_ref(ops).cast(), heap.cast(), index.cast(), base.cast(), u64::from(creating))?;
+    let a = sift_pdl_pg_prepare(
+        ptr::from_ref(ops).cast(),
+        heap.as_ptr().cast(),
+        index.as_ptr().cast(),
+        base.cast(),
+        u64::from(creating),
+    )?;
     Ok(a)
 }
 pub(crate) fn call_ops_base_error(
     ops: &CDerivedOps,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const CDerivedBase,
 ) -> Result<*const c_char, SiftError> {
-    let a = sift_pdl_pg_base_error(ptr::from_ref(ops).cast(), heap.cast(), index.cast(), base.cast())?;
+    let a =
+        sift_pdl_pg_base_error(ptr::from_ref(ops).cast(), heap.as_ptr().cast(), index.as_ptr().cast(), base.cast())?;
     Ok(a.cast())
 }
 pub(crate) fn call_ops_covers(
     ops: &CDerivedOps,
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: *const CDerivedBase,
 ) -> Result<bool, SiftError> {
-    let a = sift_pdl_pg_covers(ptr::from_ref(ops).cast(), index.cast(), base.cast())?;
+    let a = sift_pdl_pg_covers(ptr::from_ref(ops).cast(), index.as_ptr().cast(), base.cast())?;
     Ok(a != 0)
 }
 pub(super) fn derived_validate_spec(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     base: &CDerivedBase,
     creating: bool,
     async_build: bool,
 ) -> Result<bool, SiftError> {
-    let ops = derived_ops_rs(index.cast())?;
+    let ops = derived_ops_rs(Some(index))?;
     if !ops.validate.is_null() {
         return call_ops_validate(ops, index, base, creating);
     }
@@ -152,58 +158,62 @@ pub(super) fn derived_validate_spec(
     }
     Ok(!spec.is_null())
 }
-pub(super) fn derived_building_flag(index: *const sift_abi::HostRel) -> u8 {
-    if derived_kind_rs(rel_am(index)) == PDL_AM_SCOPE { PDL_REFRESH_BUILDING_SCOPE } else { PDL_REFRESH_BUILDING_FAST }
+pub(super) fn derived_building_flag(index: &sift_abi::HostRel) -> u8 {
+    if derived_kind_rs(rel_am(index.as_ptr())) == PDL_AM_SCOPE {
+        PDL_REFRESH_BUILDING_SCOPE
+    } else {
+        PDL_REFRESH_BUILDING_FAST
+    }
 }
-pub(super) fn derived_uses_lookup(index: *const sift_abi::HostRel) -> bool {
-    if derived_kind_rs(rel_am(index)) != PDL_AM_PREAGG {
+pub(super) fn derived_uses_lookup(index: &sift_abi::HostRel) -> bool {
+    if derived_kind_rs(rel_am(index.as_ptr())) != PDL_AM_PREAGG {
         return false;
     }
-    let opt = rel_options(index).cast::<CPdlPreaggIndexOptions>();
+    let opt = rel_options(index.as_ptr()).cast::<CPdlPreaggIndexOptions>();
     !opt.is_null() && unsafe { (*opt).list_lookup != 0 }
 }
-fn read_is_building(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    let guarded = sift_pdl_pg_horizon_read_guard(index)?;
+fn read_is_building(index: &sift_abi::HostRel) -> Result<bool, SiftError> {
+    let guarded = sift_pdl_pg_horizon_read_guard(index.as_ptr())?;
     let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
-    sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
+    sift_pdl_pg_col_meta_read(index.as_ptr().cast(), (&raw mut meta).cast())?;
     let mut header = SiftDerivedLinkHeader::default();
     // SAFETY: the caller opened the index, and the page and the header are values of this frame.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_derived_ledger_first(index, (&raw const meta).cast(), &mut header, ptr::null_mut())
+            sift_derived_ledger_first(Some(index), (&raw const meta).cast(), &mut header, ptr::null_mut())
         })
     }?;
-    sift_pdl_pg_horizon_read_unguard(index, guarded)?;
+    sift_pdl_pg_horizon_read_unguard(index.as_ptr(), guarded)?;
     Ok(header.derived_state == 0 || header.derived_state == PDL_DERIVED_BUILDING)
 }
-pub(super) fn derived_is_building(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+pub(super) fn derived_is_building(index: &sift_abi::HostRel) -> Result<bool, SiftError> {
     let building = subxact_or_warn(index, "could not be inspected while queueing refresh", || read_is_building(index))?;
     Ok(building.unwrap_or(false))
 }
-pub(crate) fn derived_allows_async_refresh_rs(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    if derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC {
+pub(crate) fn derived_allows_async_refresh_rs(index: &sift_abi::HostRel) -> Result<bool, SiftError> {
+    if derived_refresh_mode_rs(index) == PDL_DERIVED_ASYNC {
         return Ok(true);
     }
-    Ok(derived_async_build_rs(index.cast()) && derived_is_building(index)?)
+    Ok(derived_async_build_rs(index) && derived_is_building(index)?)
 }
-pub(crate) fn derived_request_rs(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+pub(crate) fn derived_request_rs(index: &sift_abi::HostRel) -> Result<(), SiftError> {
     if !derived_allows_async_refresh_rs(index)? {
         return Ok(());
     }
     let pol = CPdlRefreshPolicy {
-        flags: if derived_is_building(index)? { derived_building_flag(index.cast()) } else { 0 },
+        flags: if derived_is_building(index)? { derived_building_flag(index) } else { 0 },
         ..CPdlRefreshPolicy::default()
     };
-    sift_pdl_pg_f2_queue_refresh_wake(index.cast(), (&raw const pol).cast(), 0)
+    sift_pdl_pg_f2_queue_refresh_wake(index.as_ptr().cast(), (&raw const pol).cast(), 0)
 }
-pub(crate) fn derived_request_delayed_rs(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    if derived_async_build_rs(index.cast()) && derived_is_building(index)? {
+pub(crate) fn derived_request_delayed_rs(index: &sift_abi::HostRel) -> Result<(), SiftError> {
+    if derived_async_build_rs(index) && derived_is_building(index)? {
         return derived_request_rs(index);
     }
-    if derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC {
-        let mut pol = derived_policy_rs(index.cast(), 0, 0);
+    if derived_refresh_mode_rs(index) == PDL_DERIVED_ASYNC {
+        let mut pol = derived_policy_rs(index, 0, 0);
         pol.trigger = f64::MAX;
-        sift_pdl_pg_f2_queue_refresh(index.cast(), (&raw const pol).cast(), 0)?;
+        sift_pdl_pg_f2_queue_refresh(index.as_ptr().cast(), (&raw const pol).cast(), 0)?;
     }
     Ok(())
 }
@@ -226,7 +236,14 @@ pub(super) fn populate_index(
     }
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let _ = sift_derived_refresh(heap, index, ptr::from_ref(base).cast(), sync, info, ptr::null_mut());
+            let _ = sift_derived_refresh(
+                &*heap,
+                index.cast::<sift_abi::HostRel>().as_ref(),
+                ptr::from_ref(base).cast(),
+                sync,
+                info,
+                ptr::null_mut(),
+            );
             crate::host::sift_fsm_meta_pool_drain(&*index);
             crate::host::sift_fsm_mark_clean_init(&*index);
             let _ = crate::host::sift_fsm_tail_shrink(&*index, false);
@@ -239,14 +256,14 @@ pub(super) fn populate_index(
 }
 /// What `body` read or did in a subtransaction, or `None` after a warning that `index` was left as it is.
 pub(super) fn subxact_or_warn<T>(
-    index: *const sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     what: &str,
     body: impl FnOnce() -> Result<T, SiftError>,
 ) -> Result<Option<T>, SiftError> {
     match subxact(body)? {
         Ok(value) => Ok(Some(value)),
         Err(error) => {
-            warn_failed(&error, &format!("derived index \"{}\" {what}", rel_name(index)))?;
+            warn_failed(&error, &format!("derived index \"{}\" {what}", rel_name(index.as_ptr())))?;
             Ok(None)
         }
     }
@@ -260,7 +277,7 @@ pub(super) fn visit_derived_deps(
     let baseoid = rel_oid(base.cast());
     let cm = sift_pdl_pg_catmemo_begin()?;
     let gen_v = cm;
-    if is_idx && (rel_indflags(base.cast()) & 3) != 3 {
+    if is_idx && (rel_indflags(unsafe { base.cast::<sift_abi::HostRel>().as_ref() }) & 3) != 3 {
         return Ok(false);
     }
     let mut deps = [0u32; DERIVED_DEPS_MAX];
@@ -300,7 +317,7 @@ pub(super) fn visit_derived_deps(
             }
         };
         if unsafe { sift_am_oid_is_derived(am_a as u32) } {
-            match derived_base_oid_rs(heap.cast(), oid) {
+            match derived_base_oid_rs(unsafe { sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) }, oid) {
                 Ok(b) if b == baseoid => {
                     if (ndeps as usize) < DERIVED_DEPS_MAX {
                         deps[ndeps as usize] = oid;
@@ -349,33 +366,37 @@ pub(super) fn request_derived_index(
         return Ok(());
     }
     let res = (|| -> Result<(), SiftError> {
-        if (rel_indflags(index.cast()) & 3) == 3 && (compressed || !derived_uses_lookup(index.cast())) {
+        if (rel_indflags(unsafe { index.cast::<sift_abi::HostRel>().as_ref() }) & 3) == 3
+            && (compressed || !derived_uses_lookup(unsafe { &*index.cast::<sift_abi::HostRel>() }))
+        {
             let trig = if compressed { PDL_DTRIG_BASE_DV } else { PDL_DTRIG_BASE_L0 };
-            if wake && derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC {
+            if wake && derived_refresh_mode_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }) == PDL_DERIVED_ASYNC {
                 if compressed && !*have_live {
                     let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
                     sift_pdl_pg_col_meta_read(base.cast(), (&raw mut meta).cast())?;
                     *live = meta.total_rows.saturating_sub(u64::from_ne_bytes(meta._mid3));
                     *have_live = true;
                 }
-                let mut pol = derived_policy_rs(index.cast(), *live, dirty);
+                let mut pol = derived_policy_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }, *live, dirty);
                 if !compressed {
                     pol.trigger = f64::MAX;
                 }
                 if (changes & PDL_BASE_REBUILT) != 0 {
-                    pol.flags = derived_building_flag(index.cast());
+                    pol.flags = derived_building_flag(unsafe { &*index.cast::<sift_abi::HostRel>() });
                 }
                 let db = sift_pdl_my_database();
 
                 crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig);
 
                 sift_pdl_pg_f2_queue_refresh(index, (&raw const pol).cast(), u64::from(rel_oid(base.cast())))?;
-            } else if derived_async_build_rs(index.cast()) && derived_is_building(index.cast())? {
+            } else if derived_async_build_rs(unsafe { &*index.cast::<sift_abi::HostRel>() })
+                && derived_is_building(unsafe { &*index.cast::<sift_abi::HostRel>() })?
+            {
                 let db = sift_pdl_my_database();
 
                 crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig);
 
-                derived_request_rs(index.cast())?;
+                derived_request_rs(unsafe { &*index.cast::<sift_abi::HostRel>() })?;
             }
         }
         Ok(())

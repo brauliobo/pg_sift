@@ -8,9 +8,8 @@ use crate::f2::cube::abi::{
     SiftMonthMapAccC, SiftMonthMapEntryC, SiftScopeGranRefC, SiftScopeL2ExtraTopKC, SiftScopeL2RootC,
     SiftScopeMetaHeaderC, SiftScopeMonthBucketC, SiftScopeMonthCellC, SiftScopeMonthMapHeaderC, SiftScopeNewestC,
     SiftScopeRingCandC, SiftScopeSpanC, SiftScopeTopKEntryC, SiftScopeTopKEntryWideC, SiftTimeStrideC, SiftTopKHeapC,
-    sift_f2a_ent_live, sift_f2a_ent_meta_excl_covered, sift_f2a_ent_ring_zone, sift_f2a_ent_scan_ring,
-    sift_f2a_ent_scan_stride, sift_f2a_ent_strides, sift_f2a_l2_month_dir_off, sift_f2a_monthmap_offset,
-    sift_f2a_ring_offset, sift_f2a_scope_key_refs, sift_f2a_spec_rings_info, sift_f2a_spec_rings_set,
+    sift_f2a_l2_month_dir_off, sift_f2a_monthmap_offset, sift_f2a_ring_offset, sift_f2a_scope_key_refs,
+    sift_f2a_spec_rings_info, sift_f2a_spec_rings_set,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{sift_scope_month_end, sift_scope_month_start};
@@ -20,6 +19,7 @@ use crate::f2::cube::object::topk_desc;
 use crate::f2::cube::object_excl::{sift_rs_f2a_scope_excl_months, sift_rs_f2a_scope_ring_excl_mask};
 use crate::f2::cube::wire::put_pod;
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
+use crate::scope::store::entity::ScopeEntity;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -114,28 +114,28 @@ pub unsafe fn sift_ring_start(r: *const SiftScopeL2RootC, ring: u32, wide: bool)
 }
 pub use self::sift_ring_start as sift_rings_bytes;
 pub unsafe fn sift_rs_f2a_rings_write(
-    rings: *const SiftTopKHeapC,
-    nrings: u32,
+    rings: &[SiftTopKHeapC],
     mut partial: u32,
     wide: bool,
     out: &mut dyn ScopeOut,
     rr: &mut SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
-    if !(1..=SIFT_SCOPE_TOPK_RINGS_CAP as u32).contains(&nrings) {
+    if !(1..=SIFT_SCOPE_TOPK_RINGS_CAP).contains(&rings.len()) {
         return Err(crate::err_of(SiftStatus::ErrInvariant, "scope ring: invalid ring count"));
     }
-    for r in 0..nrings {
-        if unsafe { sift_topk_truncated(rings.add(r as usize)) } {
+    for (r, ring) in rings.iter().enumerate() {
+        if sift_topk_truncated(ring) {
             partial |= 1u32 << r;
         }
     }
     let mut wn0 = 0u32;
-    unsafe { sift_rs_f2a_topk_write(rings, wide, &mut *out, &mut wn0) }?;
+    unsafe { sift_rs_f2a_topk_write(&rings[0], wide, out, &mut wn0) }?;
     rr.topk_count = wn0 as u16;
     let mut x = SiftScopeL2ExtraTopKC::default();
-    for r in 1..nrings {
+    for (r, ring) in rings.iter().enumerate().skip(1) {
+        let r = r as u32;
         let mut wn = 0u32;
-        unsafe { sift_rs_f2a_topk_write(rings.add(r as usize), wide, &mut *out, &mut wn) }?;
+        unsafe { sift_rs_f2a_topk_write(ring, wide, out, &mut wn) }?;
         x.extra_count[(r - 1) as usize] = wn as u16;
         x.extra_flags |= l2x_present(r);
         if ((partial >> r) & 1) != 0 {
@@ -152,11 +152,8 @@ pub unsafe fn sift_rs_f2a_rings_write(
     rr.flags |= SIFT_L2_HAS_TOPK | if (partial & 1) != 0 { SIFT_L2_TOPK_PARTIAL } else { 0 };
     Ok(())
 }
-pub unsafe fn sift_rings_excl_masks(rings: *const SiftTopKHeapC, nrings: u32, masks: *mut u64) {
-    for r in 0..SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
-        let m = if r < nrings { unsafe { sift_topk_excl_mask(rings.add(r as usize)) } } else { 0 };
-        unsafe { masks.add(r as usize).write(m) };
-    }
+pub unsafe fn sift_rings_excl_masks(rings: &[SiftTopKHeapC]) -> [u64; SIFT_SCOPE_TOPK_RINGS_CAP] {
+    core::array::from_fn(|i| rings.get(i).map_or(0, |ring| unsafe { sift_topk_excl_mask(ring) }))
 }
 pub(crate) struct IdixTable<'a> {
     pub(crate) unsorted: &'a mut bool,
@@ -174,16 +171,6 @@ impl<'a> IdixTable<'a> {
             ht_cap: &mut tr.ht_cap,
             entries: tr.e.cast(),
             stride: size_of::<crate::f2::cube::abi::SiftScopeMonthEntryC>(),
-            n: tr.n,
-        }
-    }
-    pub(crate) fn from_days(tr: &'a mut crate::f2::cube::abi::SiftScopeDayTableC) -> Self {
-        Self {
-            unsorted: &mut tr.unsorted,
-            ht: &mut tr.ht,
-            ht_cap: &mut tr.ht_cap,
-            entries: tr.e.cast(),
-            stride: size_of::<crate::f2::cube::abi::SiftScopeDayEntryC>(),
             n: tr.n,
         }
     }

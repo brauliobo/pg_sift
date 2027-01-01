@@ -1,10 +1,7 @@
 AllocSetContextCreate
 BarrierArriveAndWait
 BufFileCreateFileSet
-BufFileCreateTemp
 BufFileOpenFileSet
-BufFileReadExact
-BufFileWrite
 BuildIndexInfo
 ConditionalLockRelation
 CreateExecutorState
@@ -419,8 +416,6 @@ sift_f2s3_loc_register_cache
 sift_f2s3_loc_rel_meta
 sift_f2s3_loc_visit_build
 sift_f2s3_wr_overlay_rows
-sift_f2s_pg_buf_file_delete_file_set
-sift_f2s_pg_buffile_close_unwind
 sift_f2s_pg_cancel_on_dsm_detach
 sift_f2s_pg_col_meta_read_col_meta_compat_flags
 sift_f2s_pg_col_meta_read_col_meta_high_water
@@ -514,8 +509,6 @@ sift_page_edit_begin
 sift_page_edit_end
 sift_page_edit_extra
 sift_par_host_ordering_desc
-sift_pg_cube_read_buffile_close_unwind
-sift_pg_cube_read_debug
 sift_pg_cube_read_mem_par_budget
 sift_pg_cube_read_scope_inline_pool_cap
 sift_pg_exec_custom_scan

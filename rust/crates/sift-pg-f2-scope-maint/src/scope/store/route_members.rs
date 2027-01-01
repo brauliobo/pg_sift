@@ -1,47 +1,41 @@
 use super::{MAX_ALLOC_SIZE, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, host_palloc, host_pfree};
 use crate::cube::abi::Section;
 use crate::cube::abi::SiftPairBlockV2C;
-use core::ffi::c_void;
+
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 const SIFT_ROUTE_KEY_MASK_CACHE_MAX: u64 = 16 * 1024 * 1024;
+use crate::cube::wire::{WireCursor, wire_unzig};
 use crate::f2::consts::{
     SIFT_ENT_ROUTE_EXACT, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_MULT, SIFT_ENT_ROUTE_MULTI, SIFT_PCK2_BLK_HAS_MULT,
     SIFT_PCK2_BLK_SINGLETON,
 };
 use crate::f2::scope::common::SIFT_ENT_ROUTE_HAS_PARTS;
 pub use sift_f2_scope_store::store_route_members_wire_types::CSiftPairCkptV2Hdr;
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopePck2Cursor {
-    pub s: Section<'static>,
-    pub h: CSiftPairCkptV2Hdr,
-    pub valid: bool,
-    pub pad0: [u8; 7],
-    pub bidx: u64,
-    pub blk: SiftPairBlockV2C,
-    pub has_next_first: bool,
-    pub pad1: [u8; 7],
-    pub next_first: i64,
-    pub raw: *const u8,
-    pub owned: *mut u8,
-    pub cur_p: *const u8,
-    pub cur_end: *const u8,
-    pub cur_bad: bool,
-    pub pad2: u8,
-    pub mem_idx: u16,
-    pub pad3: u32,
-    pub cur_mem: i64,
-    pub cur_nd: u64,
-    pub peek_valid: bool,
-    pub have_last: bool,
-    pub pad4: [u8; 6],
-    pub last_mem: i64,
-    pub last_val_p: *const u8,
-    pub last_nd: u64,
-    pub have_prev_query: bool,
-    pub pad5: [u8; 7],
-    pub prev_query_mem: i64,
+use sift_pg_f2_storage::host::SectionBytes;
+#[derive(Debug, Default)]
+pub struct CheckpointCursor<'a> {
+    s: Section<'a>,
+    h: CSiftPairCkptV2Hdr,
+    valid: bool,
+    bidx: u64,
+    blk: SiftPairBlockV2C,
+    has_next_first: bool,
+    next_first: i64,
+    block: Option<SectionBytes<'a>>,
+    pos: usize,
+    cur_bad: bool,
+    mem_idx: u16,
+    cur_mem: i64,
+    cur_nd: u64,
+    peek_valid: bool,
+    have_last: bool,
+    last_mem: i64,
+    last_pos: usize,
+    last_nd: u64,
+    have_prev_query: bool,
+    prev_query_mem: i64,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -54,154 +48,31 @@ pub struct CSiftScopeMultiKeyList {
     pub cap_keys: u32,
     pub pad: u32,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeReadMask {
-    pub n: u32,
-    pub pad: u32,
-    pub want: *mut u64,
-    pub kept: u64,
-}
-impl Default for CSiftScopeReadMask {
-    fn default() -> Self {
-        Self { n: 0, pad: 0, want: ptr::null_mut(), kept: 0 }
-    }
-}
-use super::dj_rt::{sift_f2b_hook_meta_route_secs, sift_f2b_hook_pck2_read_hdr, sift_f2b_hook_rmask_member_one};
+use super::dj_rt::sift_f2b_hook_pck2_read_hdr;
+use crate::cube::abi::SiftScopeReadMaskC;
+use crate::cube::mask::sift_rs_f2a_scope_rmask_members;
 use crate::host::maxalign64 as mroute_pad8;
 use crate::pg::check_interrupts;
-#[inline(never)]
-fn wire_get_var_slow(mut cur: *const u8, end: *const u8, b0: u8) -> (*const u8, u64, bool) {
-    unsafe {
-        let (mut v, mut shift) = (u64::from(b0 & 0x7F), 7u32);
-        let len = end.offset_from(cur).max(0) as usize;
-        for _ in 0..len {
-            let b = *cur;
-            cur = cur.add(1);
-            v |= u64::from(b & 0x7F) << shift;
-            if b < 0x80 {
-                return (cur, v, false);
-            }
-            shift += 7;
-            if shift >= 64 {
-                return (cur, 0, true);
-            }
+fn decode_keys(cur: &mut WireCursor<'_>, nd: u64, has_mult: bool, keys: &mut [i64]) -> u32 {
+    let (mut total, mut k) = (0u64, 0i64);
+    for j in 0..nd {
+        if cur.bad {
+            break;
         }
-        (cur, 0, true)
+        let v = cur.get_var();
+        k = if j == 0 { wire_unzig(v) } else { k.wrapping_add(v as i64) };
+        let mult = if has_mult { cur.get_var().wrapping_add(1) } else { 1 };
+        let next = total.saturating_add(mult);
+        if total < keys.len() as u64 {
+            let end = next.min(keys.len() as u64) as usize;
+            keys[total as usize..end].fill(k);
+        }
+        total = next;
     }
+    total.min(u32::MAX as u64) as u32
 }
-#[inline(always)]
-pub(super) fn wire_get_var(cur: *const u8, end: *const u8) -> (*const u8, u64, bool) {
-    unsafe {
-        if cur >= end {
-            return (cur, 0, true);
-        }
-        let (b0, next) = (*cur, cur.add(1));
-        if b0 < 0x80 {
-            return (next, u64::from(b0), false);
-        }
-        if next < end {
-            let b1 = *next;
-            if b1 < 0x80 {
-                return (next.add(1), u64::from(b0 & 0x7F) | (u64::from(b1) << 7), false);
-            }
-        }
-        if end.addr() - cur.addr() >= 4 {
-            let word = (cur.cast::<u32>().read_unaligned()).to_le();
-            let low = u64::from((word & 0x7f) | ((word >> 1) & 0x3f80) | ((word >> 2) & 0x1fc000));
-            if word & 0x0080_0000 == 0 {
-                return (cur.wrapping_add(3), low, false);
-            }
-            if word & 0x8000_0000 == 0 {
-                return (cur.wrapping_add(4), low | u64::from(word >> 24) << 21, false);
-            }
-        }
-        wire_get_var_slow(next, end, b0)
-    }
-}
-#[inline(always)]
-pub(super) fn wire_skip_var(cur: *const u8, end: *const u8) -> (*const u8, bool) {
-    unsafe {
-        if cur >= end {
-            return (cur, true);
-        }
-        let (byte, next) = (*cur, cur.add(1));
-        if byte < 0x80 {
-            return (next, false);
-        }
-        if end.addr() - next.addr() >= 8 {
-            let word = (next.cast::<u64>().read_unaligned()).to_le();
-            let ends = !word & 0x8080_8080_8080_8080;
-            if ends != 0 {
-                return (next.wrapping_add(1 + ends.trailing_zeros() as usize / 8), false);
-            }
-        }
-        let mut p = next;
-        for _ in 1..10 {
-            if p >= end {
-                break;
-            }
-            let byte = *p;
-            p = p.wrapping_add(1);
-            if byte < 0x80 {
-                return (p, false);
-            }
-        }
-        (p, true)
-    }
-}
-use crate::f2::cube::wire::wire_unzig;
-fn pck2_decode_keys(
-    p: &mut *const u8,
-    end: *const u8,
-    bad: &mut bool,
-    nd: u64,
-    has_mult: bool,
-    keys: *mut i64,
-    max: u32,
-) -> u32 {
-    unsafe {
-        if nd == 1 && !has_mult && !*bad {
-            let (next, value, invalid) = wire_get_var(*p, end);
-            *p = next;
-            *bad = invalid;
-            if max != 0 && !keys.is_null() {
-                keys.write(wire_unzig(value));
-            }
-            return 1;
-        }
-        let (mut cur, mut cur_bad, mut total, mut k) = (*p, *bad, 0u64, 0i64);
-        for j in 0..nd {
-            if cur_bad {
-                break;
-            }
-            let (np, v, nb) = wire_get_var(cur, end);
-            cur = np;
-            cur_bad = nb;
-            k = if j == 0 { wire_unzig(v) } else { (k as u64).wrapping_add(v) as i64 };
-            let mult = if has_mult {
-                let (mp, mv, mb) = wire_get_var(cur, end);
-                cur = mp;
-                cur_bad |= mb;
-                mv.wrapping_add(1)
-            } else {
-                1
-            };
-            let next = total.saturating_add(mult);
-            if total < u64::from(max) && !keys.is_null() {
-                let count = next.min(u64::from(max)) - total;
-                (sift_pg_base::guard::opt_slice_mut(keys.add(total as usize), count as usize)).fill(k);
-            }
-            total = next;
-        }
-        *p = cur;
-        *bad = cur_bad;
-        total.min(u64::from(u32::MAX)) as u32
-    }
-}
-fn pck2_reset_block(c: &mut CSiftScopePck2Cursor) {
-    c.cur_p = c.raw;
-    c.cur_end = unsafe { c.raw.add(c.blk.data_len as usize) };
+fn pck2_reset_block(c: &mut CheckpointCursor<'_>) {
+    c.pos = 0;
     c.cur_bad = false;
     c.mem_idx = 0;
     c.cur_mem = c.blk.first_member;
@@ -210,195 +81,125 @@ fn pck2_reset_block(c: &mut CSiftScopePck2Cursor) {
     c.have_last = false;
     c.have_prev_query = false;
 }
-fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftError> {
-    unsafe {
-        if !c.owned.is_null() {
-            host_pfree(c.owned);
-            c.owned = ptr::null_mut();
-        }
-        let nread = if bidx + 1 < c.h.nblocks { 2 } else { 1 };
-        let mut pair = [SiftPairBlockV2C::default(); 2];
-        c.s.read_slice(c.h.blocks_off + bidx * size_of::<SiftPairBlockV2C>() as u64, &mut pair[..nread])?;
-        c.blk = pair[0];
-        c.has_next_first = nread == 2;
-        c.next_first = if nread == 2 { pair[1].first_member } else { 0 };
-        c.bidx = bidx;
-        c.raw = c.s.view(c.h.data_off + c.blk.data_off, u64::from(c.blk.data_len))?.into_raw().cast();
-        c.owned = if c.s.is_stream() { c.raw.cast_mut() } else { ptr::null_mut() };
-        pck2_reset_block(c);
-        Ok(())
-    }
+fn pck2_load_block(c: &mut CheckpointCursor<'_>, bidx: u64) -> Result<(), SiftError> {
+    let nread = if bidx + 1 < c.h.nblocks { 2 } else { 1 };
+    let mut pair = [SiftPairBlockV2C::default(); 2];
+    c.s.read_slice(c.h.blocks_off + bidx * size_of::<SiftPairBlockV2C>() as u64, &mut pair[..nread])?;
+    c.blk = pair[0];
+    c.has_next_first = nread == 2;
+    c.next_first = if nread == 2 { pair[1].first_member } else { 0 };
+    c.bidx = bidx;
+    c.block = Some(c.s.view(c.h.data_off + c.blk.data_off, u64::from(c.blk.data_len))?);
+    pck2_reset_block(c);
+    Ok(())
 }
-fn pck2_bsearch(c: &CSiftScopePck2Cursor, lo: u64, hi: u64, member: i64) -> Result<u64, SiftError> {
+fn pck2_bsearch(c: &CheckpointCursor<'_>, lo: u64, hi: u64, member: i64) -> Result<u64, SiftError> {
     sift_host::sort::try_partition_point_u64(lo, hi, |mid| {
         let b: SiftPairBlockV2C = c.s.read_nth(c.h.blocks_off, mid)?;
         Ok(b.first_member <= member)
     })
 }
-fn pck2_lookup_inner(c: &mut CSiftScopePck2Cursor, member: i64, keys: *mut i64, max: u32) -> Result<u32, SiftError> {
-    if !c.valid {
-        return Ok(0);
-    }
-    if c.have_last && c.last_mem == member {
-        let (mut rp, mut rbad) = (c.last_val_p, false);
-        return Ok(pck2_decode_keys(
-            &mut rp,
-            c.cur_end,
-            &mut rbad,
-            c.last_nd,
-            (c.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0,
-            keys,
-            max,
-        ));
-    }
-    if c.bidx == u64::MAX || member < c.blk.first_member {
-        let hi = if c.bidx == u64::MAX { c.h.nblocks } else { c.bidx };
-        let lo = pck2_bsearch(c, 0, hi, member)?;
-        if lo == 0 {
+impl<'a> CheckpointCursor<'a> {
+    pub fn lookup(&mut self, member: i64, keys: &mut [i64]) -> Result<u32, SiftError> {
+        if !self.valid {
             return Ok(0);
         }
-        pck2_load_block(c, lo - 1)?;
-    } else if c.has_next_first && member >= c.next_first {
-        pck2_load_block(c, c.bidx + 1)?;
-        if c.has_next_first && member >= c.next_first {
-            let lo = pck2_bsearch(c, c.bidx + 2, c.h.nblocks, member)?;
-            pck2_load_block(c, lo - 1)?;
+        if self.have_last && self.last_mem == member {
+            let bytes = self.block.as_deref().unwrap_or_default();
+            return Ok(decode_keys(
+                &mut WireCursor::new(&bytes[self.last_pos..]),
+                self.last_nd,
+                self.blk.flags & SIFT_PCK2_BLK_HAS_MULT != 0,
+                keys,
+            ));
         }
-    } else if c.peek_valid && member < c.cur_mem {
-        if c.have_prev_query && member >= c.prev_query_mem {
-            c.prev_query_mem = member;
-            return Ok(0);
+        if self.bidx == u64::MAX || member < self.blk.first_member {
+            let hi = if self.bidx == u64::MAX { self.h.nblocks } else { self.bidx };
+            let lo = pck2_bsearch(self, 0, hi, member)?;
+            if lo == 0 {
+                return Ok(0);
+            }
+            pck2_load_block(self, lo - 1)?;
+        } else if self.has_next_first && member >= self.next_first {
+            pck2_load_block(self, self.bidx + 1)?;
+            if self.has_next_first && member >= self.next_first {
+                let lo = pck2_bsearch(self, self.bidx + 2, self.h.nblocks, member)?;
+                pck2_load_block(self, lo - 1)?;
+            }
+        } else if self.peek_valid && member < self.cur_mem {
+            if self.have_prev_query && member >= self.prev_query_mem {
+                self.prev_query_mem = member;
+                return Ok(0);
+            }
+            pck2_reset_block(self);
+        } else if !self.peek_valid && self.mem_idx > 0 && member <= self.cur_mem {
+            pck2_reset_block(self);
         }
-        pck2_reset_block(c);
-    } else if !c.peek_valid && c.mem_idx > 0 && member <= c.cur_mem {
-        pck2_reset_block(c);
-    }
-    let singleton = (c.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
-    let has_mult = (c.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
-    let (nmembers, cur_end) = (c.blk.nmembers, c.cur_end);
-    let (mut cur_p, mut cur_bad) = (c.cur_p, c.cur_bad);
-    let (mut mem_idx, mut cur_mem, mut cur_nd, mut peek_valid) = (c.mem_idx, c.cur_mem, c.cur_nd, c.peek_valid);
-    let mut found_total = 0u32;
-    if singleton && !has_mult && !cur_bad {
-        cur_nd = 1;
-        for idx in mem_idx..nmembers {
-            mem_idx = idx;
-            if !peek_valid && idx != 0 {
-                let (next, delta, bad) = wire_get_var(cur_p, cur_end);
-                cur_p = next;
-                cur_mem = cur_mem.wrapping_add(delta as i64);
-                cur_bad = bad;
-            }
-            peek_valid = true;
-            if cur_bad || cur_mem >= member {
-                break;
-            }
-            (cur_p, cur_bad) = wire_skip_var(cur_p, cur_end);
-            mem_idx = idx + 1;
-            peek_valid = false;
-            if cur_bad {
-                break;
-            }
-        }
-    } else {
-        loop {
-            if mem_idx >= nmembers || cur_bad {
+        let singleton = (self.blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
+        let has_mult = (self.blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
+        let bytes = self.block.as_deref().unwrap_or_default();
+        let mut cur = WireCursor::new(&bytes[self.pos..]);
+        cur.bad = self.cur_bad;
+        let (mut mem_idx, mut cur_mem, mut cur_nd, mut peek_valid) =
+            (self.mem_idx, self.cur_mem, self.cur_nd, self.peek_valid);
+        let mut found_total = 0;
+        for _ in mem_idx..self.blk.nmembers {
+            if cur.bad {
                 break;
             }
             if !peek_valid {
                 if mem_idx > 0 {
-                    let (np, d, nb) = wire_get_var(cur_p, cur_end);
-                    cur_p = np;
-                    cur_bad = nb;
-                    cur_mem = (cur_mem as u64).wrapping_add(d) as i64;
+                    cur_mem = cur_mem.wrapping_add(cur.get_var() as i64);
                 }
-                if singleton {
-                    cur_nd = 1;
-                } else {
-                    let (np, nd, nb) = wire_get_var(cur_p, cur_end);
-                    cur_p = np;
-                    cur_bad |= nb;
-                    cur_nd = nd;
-                }
+                cur_nd = if singleton { 1 } else { cur.get_var() };
                 peek_valid = true;
-                if cur_bad {
-                    break;
-                }
             }
-            if cur_mem < member {
-                for _ in 0..cur_nd {
-                    if cur_bad {
-                        break;
-                    }
-                    (cur_p, cur_bad) = wire_skip_var(cur_p, cur_end);
-                    if has_mult && !cur_bad {
-                        (cur_p, cur_bad) = wire_skip_var(cur_p, cur_end);
-                    }
-                }
-                mem_idx += 1;
-                peek_valid = false;
-                continue;
+            if cur.bad || cur_mem >= member {
+                break;
             }
-            break;
+            cur.skip_vars(if has_mult { cur_nd.saturating_mul(2) } else { cur_nd });
+            mem_idx += 1;
+            peek_valid = false;
         }
+        if peek_valid && !cur.bad && cur_mem == member {
+            self.have_last = true;
+            self.last_mem = member;
+            self.last_pos = bytes.len() - cur.avail();
+            self.last_nd = cur_nd;
+            found_total = decode_keys(&mut cur, cur_nd, has_mult, keys);
+            mem_idx += 1;
+            peek_valid = false;
+        }
+        self.mem_idx = mem_idx;
+        self.cur_mem = cur_mem;
+        self.cur_nd = cur_nd;
+        self.peek_valid = peek_valid;
+        self.have_prev_query = true;
+        self.prev_query_mem = member;
+        self.pos = bytes.len() - cur.avail();
+        self.cur_bad = cur.bad;
+        Ok(found_total)
     }
-    if peek_valid && !cur_bad && cur_mem == member {
-        c.have_last = true;
-        c.last_mem = member;
-        c.last_val_p = cur_p;
-        c.last_nd = cur_nd;
-        found_total = pck2_decode_keys(&mut cur_p, cur_end, &mut cur_bad, cur_nd, has_mult, keys, max);
-        mem_idx += 1;
-        peek_valid = false;
+    pub(super) fn keys<'b>(&mut self, member: i64, buf: &'b mut Vec<i64>) -> Result<&'b [i64], SiftError> {
+        let count = self.lookup(member, buf)? as usize;
+        if count > buf.len() {
+            buf.resize(count, 0);
+            self.lookup(member, buf)?;
+        }
+        Ok(&buf[..count])
     }
-    c.mem_idx = mem_idx;
-    c.cur_mem = cur_mem;
-    c.cur_nd = cur_nd;
-    c.peek_valid = peek_valid;
-    c.have_prev_query = true;
-    c.prev_query_mem = member;
-    c.cur_p = cur_p;
-    c.cur_bad = cur_bad;
-    Ok(found_total)
-}
-pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_open(
-    c: *mut CSiftScopePck2Cursor,
-    s: Section<'_>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *c = CSiftScopePck2Cursor { s: s.unbound(), bidx: u64::MAX, ..CSiftScopePck2Cursor::default() };
-        let cur = &mut *c;
+
+    pub fn open(s: Section<'a>) -> Result<Self, SiftError> {
+        let mut cur = Self { s, bidx: u64::MAX, ..Self::default() };
         if !s.is_empty() {
-            let ok = {
-                let mut __ho_val = false;
-                let output = &mut __ho_val;
-                (sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, output)).map(|()| __ho_val)
-            }?;
+            let mut ok = false;
+            unsafe {
+                sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, &mut ok)?;
+            }
             cur.valid = ok && cur.h.nblocks > 0;
         }
-        Ok(())
+        Ok(cur)
     }
-}
-pub(crate) unsafe fn sift_scope_pck2_cursor_close(c: *mut CSiftScopePck2Cursor) {
-    if c.is_null() {
-        return;
-    }
-    unsafe {
-        let c = &mut *c;
-        if !c.owned.is_null() {
-            host_pfree(c.owned);
-            c.owned = ptr::null_mut();
-        }
-    }
-}
-pub(crate) fn sift_rs_f2b_pck2_cursor_lookup(
-    cur: &mut CSiftScopePck2Cursor,
-    member: i64,
-    keys: *mut i64,
-    max: u32,
-) -> Result<u32, sift_host::SiftError> {
-    let cnt = pck2_lookup_inner(cur, member, keys, max)?;
-    Ok(cnt)
 }
 pub(super) fn copy_slice_to_pg<T: Copy>(src: &[T], min_elems: usize) -> Result<*mut T, SiftError> {
     let n = src.len().max(min_elems);
@@ -406,261 +207,214 @@ pub(super) fn copy_slice_to_pg<T: Copy>(src: &[T], min_elems: usize) -> Result<*
     unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
     Ok(dst)
 }
-pub(super) unsafe fn finish_route_members_keys(
-    keys_vec: &mut Vec<i64>,
-    keyless_vec: &[i64],
-    multi_offs: &[u32],
-    multi_cnts: &[u32],
+pub(super) struct RoutedMembers {
+    pub keys: *mut i64,
+    pub nkeys: u32,
+    pub keyless: *mut i64,
+    pub nkeyless: u32,
+    pub multi: CSiftScopeMultiKeyList,
+}
+pub(super) fn finish_route_members_keys(
+    keys: &mut Vec<i64>,
+    keyless: &[i64],
+    offs: &[u32],
+    cnts: &[u32],
     multi_keys: &[i64],
-    keys_out: &mut *mut i64,
-    nkeys_out: &mut u32,
-    multi_out: *mut CSiftScopeMultiKeyList,
-    keyless_out: &mut *mut i64,
-    nkeyless_out: &mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        keys_vec.sort_unstable();
-        keys_vec.dedup();
-        let kbuf = copy_slice_to_pg(keys_vec, 1)?;
-        let klbuf = copy_slice_to_pg(keyless_vec, 1)?;
-        *keys_out = kbuf;
-        *nkeys_out = keys_vec.len() as u32;
-        *keyless_out = klbuf;
-        *nkeyless_out = keyless_vec.len() as u32;
-        if !multi_offs.is_empty() {
-            let obuf = copy_slice_to_pg(multi_offs, 1)?;
-            let cbuf = copy_slice_to_pg(multi_cnts, 1)?;
-            let mkbuf = copy_slice_to_pg(multi_keys, 1)?;
-            *multi_out = CSiftScopeMultiKeyList {
-                keys: mkbuf,
-                offs: obuf,
-                cnts: cbuf,
-                nmulti: multi_offs.len() as u32,
+) -> Result<RoutedMembers, SiftError> {
+    keys.sort_unstable();
+    keys.dedup();
+    Ok(RoutedMembers {
+        keys: copy_slice_to_pg(keys, 1)?,
+        nkeys: keys.len() as u32,
+        keyless: copy_slice_to_pg(keyless, 1)?,
+        nkeyless: keyless.len() as u32,
+        multi: if offs.is_empty() {
+            sift_pg_base::zero::FromZeros::new_zeroed()
+        } else {
+            CSiftScopeMultiKeyList {
+                offs: copy_slice_to_pg(offs, 1)?,
+                cnts: copy_slice_to_pg(cnts, 1)?,
+                keys: copy_slice_to_pg(multi_keys, 1)?,
+                nmulti: offs.len() as u32,
                 nkeys: multi_keys.len() as u32,
                 cap_keys: multi_keys.len() as u32,
                 pad: 0,
-            };
-        }
-        Ok(())
-    }
+            }
+        },
+    })
 }
-pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
-    m: *const c_void,
-    members_ptr: &[i64],
-    nmembers: u32,
-    keys_out: &mut *mut i64,
-    nkeys_out: &mut u32,
-    multi_out: *mut CSiftScopeMultiKeyList,
-    keyless_out: &mut *mut i64,
-    nkeyless_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut s_ptr, mut pck2_ptr) = (Section::EMPTY, Section::EMPTY);
-        sift_f2b_hook_meta_route_secs(m.cast(), &mut s_ptr, &mut pck2_ptr);
-        let members = members_ptr;
-        *multi_out = sift_pg_base::zero::FromZeros::new_zeroed();
-        if nmembers == 0 {
-            let (kbuf, klbuf) = (copy_slice_to_pg::<i64>(&[], 16)?, copy_slice_to_pg::<i64>(&[], 1)?);
-            (*keys_out, *keyless_out, *nkeys_out, *nkeyless_out) = (kbuf, klbuf, 0, 0);
-            return Ok(());
-        }
-        let use_pck2 = !pck2_ptr.is_empty();
-        let mut pcur = CSiftScopePck2Cursor::default();
-        let mut pcur_open = false;
-        let mut keys_vec: Vec<i64> = Vec::with_capacity((nmembers as usize).max(16));
-        let mut keyless_vec: Vec<i64> = Vec::new();
-        let mut multi_offs: Vec<u32> = Vec::new();
-        let mut multi_cnts: Vec<u32> = Vec::new();
-        let mut multi_keys: Vec<i64> = Vec::new();
-        let mut tmp: Vec<i64> = Vec::with_capacity(16);
-        let mut all_keyless = false;
-        let (mut keys_off, mut fences_off, mut ids_off, mut refs_off, mut over_off) = (0u64, 0u64, 0u64, 0u64, 0u64);
-        let (mut h_nentities, mut h_nhome, mut h_nfences, mut h_noverflow) = (0u32, 0u32, 0u32, 0u32);
-        if use_pck2 {
-            sift_rs_f2b_pck2_cursor_open(&raw mut pcur, pck2_ptr)?;
-            pcur_open = true;
+pub(super) fn route_members_keys(
+    m: &crate::cube::abi::SiftScopeMetaC,
+    members: &[i64],
+) -> Result<RoutedMembers, SiftError> {
+    let (s_ptr, pck2_ptr) = (m.member_keys.get(), m.pair_ckpt_v2.get());
+    if members.is_empty() {
+        return finish_route_members_keys(&mut Vec::new(), members, &[], &[], &[]);
+    }
+    let use_pck2 = !pck2_ptr.is_empty();
+    let mut pcur = CheckpointCursor::open(pck2_ptr)?;
+    let mut keys_vec: Vec<i64> = Vec::with_capacity(members.len().max(16));
+    let mut keyless_vec: Vec<i64> = Vec::new();
+    let mut multi_offs: Vec<u32> = Vec::new();
+    let mut multi_cnts: Vec<u32> = Vec::new();
+    let mut multi_keys: Vec<i64> = Vec::new();
+    let mut tmp: Vec<i64> = Vec::with_capacity(16);
+    let mut all_keyless = false;
+    let (mut keys_off, mut fences_off, mut ids_off, mut refs_off, mut over_off) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let (mut h_nentities, mut h_nhome, mut h_nfences, mut h_noverflow) = (0u32, 0u32, 0u32, 0u32);
+    if !use_pck2 {
+        let slen = s_ptr.len();
+        if slen < 32 {
+            all_keyless = true;
         } else {
-            let slen = s_ptr.len();
-            if slen < 32 {
+            let mut hb = [0u8; 32];
+            s_ptr.read_into(0, &mut hb)?;
+            let magic = u32::from_le_bytes([hb[0], hb[1], hb[2], hb[3]]);
+            let ver = u16::from_le_bytes([hb[4], hb[5]]);
+            let flags = u16::from_le_bytes([hb[6], hb[7]]);
+            h_nentities = u32::from_le_bytes([hb[8], hb[9], hb[10], hb[11]]);
+            h_noverflow = u32::from_le_bytes([hb[12], hb[13], hb[14], hb[15]]);
+            h_nhome = u32::from_le_bytes([hb[16], hb[17], hb[18], hb[19]]);
+            h_nfences = u32::from_le_bytes([hb[20], hb[21], hb[22], hb[23]]);
+            let base_len = 32
+                + 8 * u64::from(h_nhome)
+                + 8 * u64::from(h_nfences)
+                + 8 * u64::from(h_nentities)
+                + mroute_pad8(4 * u64::from(h_nentities))
+                + mroute_pad8(4 * u64::from(h_noverflow));
+            let allowed = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
+            let expected_fences = u64::from(h_nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
+            let len_ok = if (flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 { base_len + 16 <= slen } else { base_len == slen };
+            if magic != SIFT_ENT_ROUTE_MAGIC
+                || ver != SIFT_ENT_ROUTE_VER
+                || (flags & !allowed) != 0
+                || h_nentities == 0
+                || u64::from(h_nfences) != expected_fences
+                || !len_ok
+            {
                 all_keyless = true;
             } else {
-                let mut hb = [0u8; 32];
-                s_ptr.read_into(0, &mut hb)?;
-                let magic = u32::from_le_bytes([hb[0], hb[1], hb[2], hb[3]]);
-                let ver = u16::from_le_bytes([hb[4], hb[5]]);
-                let flags = u16::from_le_bytes([hb[6], hb[7]]);
-                h_nentities = u32::from_le_bytes([hb[8], hb[9], hb[10], hb[11]]);
-                h_noverflow = u32::from_le_bytes([hb[12], hb[13], hb[14], hb[15]]);
-                h_nhome = u32::from_le_bytes([hb[16], hb[17], hb[18], hb[19]]);
-                h_nfences = u32::from_le_bytes([hb[20], hb[21], hb[22], hb[23]]);
-                let base_len = 32
-                    + 8 * u64::from(h_nhome)
-                    + 8 * u64::from(h_nfences)
-                    + 8 * u64::from(h_nentities)
-                    + mroute_pad8(4 * u64::from(h_nentities))
-                    + mroute_pad8(4 * u64::from(h_noverflow));
-                let allowed = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
-                let expected_fences = u64::from(h_nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
-                let len_ok =
-                    if (flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 { base_len + 16 <= slen } else { base_len == slen };
-                if magic != SIFT_ENT_ROUTE_MAGIC
-                    || ver != SIFT_ENT_ROUTE_VER
-                    || (flags & !allowed) != 0
-                    || h_nentities == 0
-                    || u64::from(h_nfences) != expected_fences
-                    || !len_ok
-                {
-                    all_keyless = true;
-                } else {
-                    keys_off = 32;
-                    fences_off = keys_off + 8 * u64::from(h_nhome);
-                    ids_off = fences_off + 8 * u64::from(h_nfences);
-                    refs_off = ids_off + 8 * u64::from(h_nentities);
-                    over_off = refs_off + mroute_pad8(4 * u64::from(h_nentities));
-                }
+                keys_off = 32;
+                fences_off = keys_off + 8 * u64::from(h_nhome);
+                ids_off = fences_off + 8 * u64::from(h_nfences);
+                refs_off = ids_off + 8 * u64::from(h_nentities);
+                over_off = refs_off + mroute_pad8(4 * u64::from(h_nentities));
             }
         }
-        let mut cur_f = 0u32;
-        let mut blk_f = u32::MAX;
-        let mut blk_cnt = 0usize;
-        let mut blk_ids = [0i64; SIFT_ENT_ROUTE_FENCE as usize];
-        if !all_keyless {
-            for &mem in members {
-                check_interrupts()?;
-                tmp.clear();
-                if use_pck2 {
-                    let cur_ref = &mut pcur;
-                    tmp.resize(16, 0);
-                    let cnt = pck2_lookup_inner(cur_ref, mem, tmp.as_mut_ptr(), 16)?;
-                    if cnt == 0 {
-                        keyless_vec.push(mem);
-                        continue;
+    }
+    let mut cur_f = 0u32;
+    let mut blk_f = u32::MAX;
+    let mut blk_cnt = 0usize;
+    let mut blk_ids = [0i64; SIFT_ENT_ROUTE_FENCE as usize];
+    if !all_keyless {
+        for &mem in members {
+            check_interrupts()?;
+            tmp.clear();
+            if use_pck2 {
+                tmp.resize(16, 0);
+                let count = pcur.keys(mem, &mut tmp)?.len();
+                if count == 0 {
+                    keyless_vec.push(mem);
+                    continue;
+                }
+                tmp.truncate(count);
+            } else {
+                let lo = sift_host::sort::try_partition_point_usize(cur_f as usize, h_nfences as usize, |mid| {
+                    Ok(s_ptr.read::<i64>(fences_off + (mid as u64) * 8)? <= mem)
+                })? as u32;
+                if lo == 0 {
+                    keyless_vec.push(mem);
+                    continue;
+                }
+                let f = lo - 1;
+                cur_f = f;
+                if f != blk_f {
+                    blk_cnt = SIFT_ENT_ROUTE_FENCE.min(h_nentities - f * SIFT_ENT_ROUTE_FENCE) as usize;
+                    let mut raw_ids = vec![0u8; blk_cnt * 8];
+                    s_ptr.read_into(ids_off + u64::from(f) * u64::from(SIFT_ENT_ROUTE_FENCE) * 8, &mut raw_ids)?;
+                    for idx in 0..blk_cnt {
+                        let s = &raw_ids[idx * 8..(idx + 1) * 8];
+                        blk_ids[idx] = i64::from_le_bytes(s.try_into().unwrap_or([0; 8]));
                     }
-                    if cnt > 16 {
-                        tmp.resize(cnt as usize, 0);
-                        let _ = pck2_lookup_inner(cur_ref, mem, tmp.as_mut_ptr(), cnt)?;
-                    } else {
-                        tmp.truncate(cnt as usize);
-                    }
-                } else {
-                    let lo = sift_host::sort::try_partition_point_usize(cur_f as usize, h_nfences as usize, |mid| {
-                        Ok(s_ptr.read::<i64>(fences_off + (mid as u64) * 8)? <= mem)
-                    })? as u32;
-                    if lo == 0 {
-                        keyless_vec.push(mem);
-                        continue;
-                    }
-                    let f = lo - 1;
-                    cur_f = f;
-                    if f != blk_f {
-                        blk_cnt = SIFT_ENT_ROUTE_FENCE.min(h_nentities - f * SIFT_ENT_ROUTE_FENCE) as usize;
-                        let mut raw_ids = vec![0u8; blk_cnt * 8];
-                        s_ptr.read_into(ids_off + u64::from(f) * u64::from(SIFT_ENT_ROUTE_FENCE) * 8, &mut raw_ids)?;
-                        for idx in 0..blk_cnt {
-                            let s = &raw_ids[idx * 8..(idx + 1) * 8];
-                            blk_ids[idx] = i64::from_le_bytes(s.try_into().unwrap_or([0; 8]));
-                        }
-                        blk_f = f;
-                    }
-                    let Ok(b_lo) = blk_ids[..blk_cnt].binary_search(&mem) else {
-                        keyless_vec.push(mem);
-                        continue;
-                    };
-                    let at = f * SIFT_ENT_ROUTE_FENCE + (b_lo as u32);
-                    let r = s_ptr.read::<u32>(refs_off + u64::from(at) * 4)?;
-                    let (cnt, off) = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
-                        let o = r & !SIFT_ENT_ROUTE_MULTI;
-                        if o >= h_noverflow {
-                            all_keyless = true;
-                            break;
-                        }
-                        let c = s_ptr.read::<u32>(over_off + u64::from(o) * 4)?;
-                        if c == 0 || c > h_noverflow - (o + 1) {
-                            all_keyless = true;
-                            break;
-                        }
-                        (c, o + 1)
-                    } else {
-                        if r >= h_nhome {
-                            all_keyless = true;
-                            break;
-                        }
-                        (1u32, 0u32)
-                    };
-                    for q in 0..cnt {
-                        let k = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
-                            let kval = s_ptr.read::<u32>(over_off + u64::from(off + q) * 4)?;
-                            if kval >= h_nhome {
-                                all_keyless = true;
-                                break;
-                            }
-                            kval
-                        } else {
-                            r
-                        };
-                        tmp.push(s_ptr.read::<i64>(keys_off + u64::from(k) * 8)?);
-                    }
-                    if all_keyless {
+                    blk_f = f;
+                }
+                let Ok(b_lo) = blk_ids[..blk_cnt].binary_search(&mem) else {
+                    keyless_vec.push(mem);
+                    continue;
+                };
+                let at = f * SIFT_ENT_ROUTE_FENCE + (b_lo as u32);
+                let r = s_ptr.read::<u32>(refs_off + u64::from(at) * 4)?;
+                let (cnt, off) = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
+                    let o = r & !SIFT_ENT_ROUTE_MULTI;
+                    if o >= h_noverflow {
+                        all_keyless = true;
                         break;
                     }
+                    let c = s_ptr.read::<u32>(over_off + u64::from(o) * 4)?;
+                    if c == 0 || c > h_noverflow - (o + 1) {
+                        all_keyless = true;
+                        break;
+                    }
+                    (c, o + 1)
+                } else {
+                    if r >= h_nhome {
+                        all_keyless = true;
+                        break;
+                    }
+                    (1u32, 0u32)
+                };
+                for q in 0..cnt {
+                    let k = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
+                        let kval = s_ptr.read::<u32>(over_off + u64::from(off + q) * 4)?;
+                        if kval >= h_nhome {
+                            all_keyless = true;
+                            break;
+                        }
+                        kval
+                    } else {
+                        r
+                    };
+                    tmp.push(s_ptr.read::<i64>(keys_off + u64::from(k) * 8)?);
                 }
-                tmp.sort_unstable();
-                tmp.dedup();
-                if tmp.len() == 1 {
-                    keys_vec.push(tmp[0]);
-                } else if !tmp.is_empty() {
-                    multi_offs.push(multi_keys.len() as u32);
-                    multi_cnts.push(tmp.len() as u32);
-                    multi_keys.extend_from_slice(&tmp);
+                if all_keyless {
+                    break;
                 }
             }
+            tmp.sort_unstable();
+            tmp.dedup();
+            if tmp.len() == 1 {
+                keys_vec.push(tmp[0]);
+            } else if !tmp.is_empty() {
+                multi_offs.push(multi_keys.len() as u32);
+                multi_cnts.push(tmp.len() as u32);
+                multi_keys.extend_from_slice(&tmp);
+            }
         }
-        if pcur_open {
-            sift_scope_pck2_cursor_close(&raw mut pcur);
-        }
-        if all_keyless {
-            let (kbuf, klbuf) = (copy_slice_to_pg::<i64>(&[], 16)?, copy_slice_to_pg(members, 1)?);
-            (*keys_out, *nkeys_out, *keyless_out, *nkeyless_out) = (kbuf, 0, klbuf, nmembers);
-            return Ok(());
-        }
-        finish_route_members_keys(
-            &mut keys_vec,
-            &keyless_vec,
-            &multi_offs,
-            &multi_cnts,
-            &multi_keys,
-            keys_out,
-            nkeys_out,
-            multi_out,
-            keyless_out,
-            nkeyless_out,
-        )
     }
+    drop(pcur);
+    if all_keyless {
+        return finish_route_members_keys(&mut Vec::new(), members, &[], &[], &[]);
+    }
+    finish_route_members_keys(&mut keys_vec, &keyless_vec, &multi_offs, &multi_cnts, &multi_keys)
 }
-fn fetch_rmask_one(m: *const crate::cube::abi::SiftScopeMetaC, key: i64) -> Result<CSiftScopeReadMask, SiftError> {
-    {
-        let mut __ho_val = CSiftScopeReadMask::default();
-        let output = &mut __ho_val;
-        (unsafe { sift_f2b_hook_rmask_member_one(m, key, output) }).map(|()| __ho_val)
+unsafe fn fetch_rmask_one(m: &crate::cube::abi::SiftScopeMetaC, key: i64) -> Result<SiftScopeReadMaskC, SiftError> {
+    let mut mask = SiftScopeReadMaskC::default();
+    unsafe {
+        sift_rs_f2a_scope_rmask_members(m, &key, 1, ptr::null(), 0, ptr::null(), &mut mask)?;
     }
+    Ok(mask)
 }
 pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    keys_ptr: *const i64,
-    nkeys: u32,
+    m: &crate::cube::abi::SiftScopeMetaC,
+    keys: &[i64],
     multi: &CSiftScopeMultiKeyList,
-    mask: &mut CSiftScopeReadMask,
+    mask: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let words = usize::try_from(u64::from(mask.n).div_ceil(64)).unwrap_or(0);
         if multi.nmulti == 0 || words == 0 {
             return Ok(());
         }
-        let keys = if nkeys == 0 || keys_ptr.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(keys_ptr, nkeys as usize)
-        };
         let (offs, cnts, mkeys) = (
             sift_pg_base::guard::opt_slice(multi.offs, multi.nmulti as usize),
             sift_pg_base::guard::opt_slice(multi.cnts, multi.nmulti as usize),

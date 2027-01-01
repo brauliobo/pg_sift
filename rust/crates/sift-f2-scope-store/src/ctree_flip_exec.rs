@@ -12,6 +12,7 @@ use crate::dims_slot_ent_exec::{
 };
 use crate::lineage_handoff::HandoffPartSlot;
 use crate::lineage_handoff_exec::{V3_PDIR_BYTES, V3_RUN_BYTES, V3RootHeader, decode_v3_pdir, decode_v3_run};
+use crate::store_chunk_tree_abi_types::{CScopeChunkTreeHdr, CScopePackedRange};
 
 pub(crate) const SIFT_SCOPE_SECTIONS_CAP: usize = 32;
 
@@ -28,23 +29,7 @@ pub(crate) const SEC_SCOPE_HDR: u16 = 1025;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub(crate) const MAX_GENERIC_XLOG_PAGES: u64 = 4;
 
-/// Decoded `ScopeChunkTreeHdr` (64 bytes).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CtreeHdrWire {
-    pub magic: u32,
-    pub version: u16,
-    pub nchunks: u16,
-    pub raw_total_len: u64,
-    pub chunks_off: u64,
-    pub hot_hdr_off: u32,
-    pub hot_hdr_len: u32,
-    pub hot_hdr_raw_len: u32,
-    pub hot_hdr_crc: u32,
-    pub cold_stream_off: u64,
-    pub reserved: [u64; 2],
-}
-
-impl CtreeHdrWire {
+impl CScopeChunkTreeHdr {
     pub fn decode(b: &[u8]) -> Option<Self> {
         if b.len() < CTREE_HDR_BYTES {
             return None;
@@ -83,8 +68,9 @@ impl CtreeHdrWire {
 }
 
 /// Decoded `ScopeKeyRangeChunk` (80 bytes).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CtreeChunkWire {
+pub struct CScopeKeyRangeChunk {
     pub key_lo: i64,
     pub key_hi: i64,
     pub hot_off: u64,
@@ -103,7 +89,7 @@ pub struct CtreeChunkWire {
     pub cold_crc: u32,
 }
 
-impl CtreeChunkWire {
+impl CScopeKeyRangeChunk {
     pub fn decode(b: &[u8]) -> Option<Self> {
         if b.len() < KEY_RANGE_CHUNK_BYTES {
             return None;
@@ -150,16 +136,7 @@ impl CtreeChunkWire {
     }
 }
 
-/// Decoded `ScopePackedRange` (32 bytes).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct PackedRangeWire {
-    pub raw_off: u64,
-    pub raw_len: u64,
-    pub blob_off: u64,
-    pub blob_len: u64,
-}
-
-impl PackedRangeWire {
+impl CScopePackedRange {
     pub fn decode(b: &[u8]) -> Option<Self> {
         if b.len() < PACKED_RANGE_BYTES {
             return None;
@@ -189,8 +166,8 @@ pub fn validate_ctree_hdr_prefix(
     packed_len: u64,
     has_cow: bool,
     nextents: u32,
-) -> Option<(CtreeHdrWire, u32)> {
-    let hdr = CtreeHdrWire::decode(first)?;
+) -> Option<(CScopeChunkTreeHdr, u32)> {
+    let hdr = CScopeChunkTreeHdr::decode(first)?;
     let ver = hdr.version;
     if hdr.magic != SIFT_SCOPE_CTREE_MAGIC
         || (ver != SIFT_SCOPE_CTREE_VER_OPT_SPLIT && ver != SIFT_SCOPE_CTREE_VER && ver != SIFT_SCOPE_CTREE_VER_V4)
@@ -242,10 +219,10 @@ pub struct ParsedCtreeMeta {
     pub dict_start: u64,
     pub dict_off: u64,
     pub dict_len: u64,
-    pub monthmap: PackedRangeWire,
-    pub dset_stream: PackedRangeWire,
-    pub lazy_groups: PackedRangeWire,
-    pub opt_dir: PackedRangeWire,
+    pub monthmap: CScopePackedRange,
+    pub dset_stream: CScopePackedRange,
+    pub lazy_groups: CScopePackedRange,
+    pub opt_dir: CScopePackedRange,
     pub hot_start: Vec<u64>,
     pub cold_start: Vec<u64>,
     pub key_chunks: Vec<u16>,
@@ -256,7 +233,7 @@ pub struct ParsedCtreeMeta {
 /// (`sift_f2b_hook_ctree_open_run`).
 pub fn parse_ctree_directory(
     hbuf: &[u8],
-    hdr: &CtreeHdrWire,
+    hdr: &CScopeChunkTreeHdr,
     packed_len: u64,
     has_cow: bool,
 ) -> Option<ParsedCtreeMeta> {
@@ -265,7 +242,7 @@ pub fn parse_ctree_directory(
     let chunks_off = hdr.chunks_off as usize;
     for c in 0..nc {
         let o = chunks_off + c * KEY_RANGE_CHUNK_BYTES;
-        chunks.push(CtreeChunkWire::decode(hbuf.get(o..o + KEY_RANGE_CHUNK_BYTES)?)?);
+        chunks.push(CScopeKeyRangeChunk::decode(hbuf.get(o..o + KEY_RANGE_CHUNK_BYTES)?)?);
     }
     let mut at = chunks_off + nc * KEY_RANGE_CHUNK_BYTES;
     let rd_u64 = |pos: &mut usize| -> Option<u64> {
@@ -284,21 +261,21 @@ pub fn parse_ctree_directory(
     let dict_start = rd_u64(&mut at)?;
     let dict_off = rd_u64(&mut at)?;
     let dict_len = rd_u64(&mut at)?;
-    let mut monthmap = PackedRangeWire::default();
+    let mut monthmap = CScopePackedRange::default();
     if has_cow {
-        monthmap = PackedRangeWire::decode(hbuf.get(at..at + PACKED_RANGE_BYTES)?)?;
+        monthmap = CScopePackedRange::decode(hbuf.get(at..at + PACKED_RANGE_BYTES)?)?;
         at += PACKED_RANGE_BYTES;
     }
-    let mut dset_stream = PackedRangeWire::default();
-    let mut lazy_groups = PackedRangeWire::default();
-    let mut opt_dir = PackedRangeWire::default();
+    let mut dset_stream = CScopePackedRange::default();
+    let mut lazy_groups = CScopePackedRange::default();
+    let mut opt_dir = CScopePackedRange::default();
     if hdr.version >= SIFT_SCOPE_CTREE_VER {
-        dset_stream = PackedRangeWire::decode(hbuf.get(at..at + PACKED_RANGE_BYTES)?)?;
+        dset_stream = CScopePackedRange::decode(hbuf.get(at..at + PACKED_RANGE_BYTES)?)?;
         at += PACKED_RANGE_BYTES;
-        lazy_groups = PackedRangeWire::decode(hbuf.get(at..at + PACKED_RANGE_BYTES)?)?;
+        lazy_groups = CScopePackedRange::decode(hbuf.get(at..at + PACKED_RANGE_BYTES)?)?;
         at += PACKED_RANGE_BYTES;
         if hdr.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT {
-            opt_dir = PackedRangeWire::decode(hbuf.get(at..at + PACKED_RANGE_BYTES)?)?;
+            opt_dir = CScopePackedRange::decode(hbuf.get(at..at + PACKED_RANGE_BYTES)?)?;
         }
     }
     let rawlen = hdr.raw_total_len;
@@ -370,15 +347,15 @@ pub fn parse_ctree_directory(
 /// Checks in-place fast-flip section bounds & WAL page budget (`f2b_fast_flip_inplace`).
 /// Returns `Some(hsp)` if in-place patching is permitted.
 pub fn fast_flip_inplace_span(
-    hdr: &CtreeHdrWire,
-    chunks: &[CtreeChunkWire],
+    hdr: &CScopeChunkTreeHdr,
+    chunks: &[CScopeKeyRangeChunk],
     em_off: u64,
     em_len: u64,
     dict_off: u64,
     dict_len: u64,
-    dset: PackedRangeWire,
-    lazy: PackedRangeWire,
-    opt_dir: PackedRangeWire,
+    dset: CScopePackedRange,
+    lazy: CScopePackedRange,
+    opt_dir: CScopePackedRange,
     sec_off: u64,
     sec_len: u64,
     sec_inline: bool,
@@ -496,10 +473,10 @@ pub struct FlipRewritePlan {
 /// Computes the complete fast-flip rewrite prefix buffer and verbatim copy spans
 /// (`f2b_fast_flip_write` non-in-place path).
 pub fn fast_flip_build_rewrite_prefix(
-    orig_hdr: &CtreeHdrWire,
+    orig_hdr: &CScopeChunkTreeHdr,
     raw_spans_bytes: &[u8],
     nspans: i32,
-    orig_chunks: &[CtreeChunkWire],
+    orig_chunks: &[CScopeKeyRangeChunk],
     cold_end: u64,
     hot_hdr_start: u64,
     route_start: u64,
@@ -510,9 +487,9 @@ pub fn fast_flip_build_rewrite_prefix(
     dict_start: u64,
     dict_off: u64,
     dict_len: u64,
-    mut dr: PackedRangeWire,
-    mut lr: PackedRangeWire,
-    mut orng: PackedRangeWire,
+    mut dr: CScopePackedRange,
+    mut lr: CScopePackedRange,
+    mut orng: CScopePackedRange,
     hlz4_len: u32,
     new_hot_hdr_crc: u32,
 ) -> Option<FlipRewritePlan> {

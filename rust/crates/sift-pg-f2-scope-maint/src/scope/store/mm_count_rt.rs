@@ -1,10 +1,9 @@
-use super::hooks_exec::{sift_rs_f2b_mm_key_append, sift_rs_f2b_mm_raw_add_granule};
-use super::map_cells::{CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
+use super::hooks_exec::{sift_rs_f2b_mm_key_append, sift_rs_f2b_mm_key_known, sift_rs_f2b_mm_raw_add_granule};
+use super::map_cells::{CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_map_accum_cells};
 use super::mm_rt::{
     finalize_pick, for_each_map_granule, map_phys_of, phys_direct_triple, put_key_to_sink, scan_map_granules,
     sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort,
 };
-use super::scan_rt::sift_f2b_hook_cursor_part_run;
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_map_selected;
@@ -13,10 +12,10 @@ use crate::scope::store::cfg::structs::{
     sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_preagg_part_open,
     sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
 };
-use crate::scope::store::delta::api::sift_f2s_map_accum_cells;
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::pg::pred::finish_map_sort;
+use crate::scope::store::structs::CScopeSlot;
 use crate::scope::store::types::CScopeCursor;
 use core::ffi::c_void;
 use core::ptr;
@@ -26,25 +25,25 @@ use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn sift_f2b_hook_mm_count(
     p: &crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
+    s: &CScopeSlot,
     sink: Option<unsafe extern "C" fn(*mut c_void, *const CSiftScopeMapMeasure, u64)>,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let st = &*p.store.cast::<CF2Store>();
+        let st = p.f2_store();
         let mut part_ptr = ptr::null_mut();
-        sift_pg_over_slot_part(p, s_ptr.cast(), &mut part_ptr)?;
+        sift_pg_over_slot_part(p, s, &mut part_ptr)?;
         let mut pp_ptr = ptr::null();
-        sift_pg_preagg_part_open(p.rel, part_ptr, &mut pp_ptr)?;
+        sift_pg_preagg_part_open(sift_pg_base::pg::held(p.rel), part_ptr, &mut pp_ptr)?;
         let cols = (*st.schema).cols;
         let cols_s = sift_pg_base::guard::opt_slice(cols, (st.ncols) as usize);
         for v in 0..st.ncols {
-            let key = sift_f2b_hook_mm_key_leaf(p.store.cast(), v);
-            if key < 0 || !sift_f2b_hook_cfg_map_selected(st, &*p.sc, v) {
+            let key = sift_f2b_hook_mm_key_leaf(p.f2_store(), v);
+            if key < 0 || !sift_f2b_hook_cfg_map_selected(st, p.cfg(), v) {
                 continue;
             }
             let par = i32::from(cols_s[v as usize].parent);
-            let (k, vp, ppp) = phys_direct_triple(p, s_ptr, key, v, par)?;
+            let (k, vp, ppp) = phys_direct_triple(p, s, key, v, par)?;
             if k < 0 || vp < 0 {
                 continue;
             }
@@ -55,7 +54,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
             if !inex {
                 for &ph in &[ppp, k, vp] {
                     let mut ex_ok = false;
-                    sift_pg_slot_leaf_exact(p, s_ptr, ph, &mut ex_ok)?;
+                    sift_pg_slot_leaf_exact(p, s, ph, &mut ex_ok)?;
                     if !ex_ok {
                         inex = true;
                         break;
@@ -63,7 +62,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 }
             }
             let mut d_ptr = ptr::null();
-            sift_pg_part_dict_load(p.rel, part_ptr, k, &mut d_ptr)?;
+            sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), part_ptr, k, &mut d_ptr)?;
             if d_ptr.is_null() {
                 let mut ok = !inex;
                 if ok {
@@ -71,8 +70,14 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     let mut ml = [0u32; SIFT_SCOPE_MEAS_CAP];
                     let mut mc = [0u64; SIFT_SCOPE_MEAS_CAP];
                     let mut mn = 0u32;
-                    ok = scan_map_granules(p, s_ptr, part_ptr, ppp, k, |ks| {
-                        sift_rs_f2b_mm_raw_add_granule(mk.as_mut_ptr(), ml.as_mut_ptr(), mc.as_mut_ptr(), &mut mn, &ks)
+                    ok = scan_map_granules(p, s, &mut *part_ptr, ppp, k, |ks| {
+                        sift_rs_f2b_mm_raw_add_granule(
+                            &mut mk[..SIFT_SCOPE_MEAS_CAP],
+                            &mut ml[..SIFT_SCOPE_MEAS_CAP],
+                            &mut mc[..SIFT_SCOPE_MEAS_CAP],
+                            &mut mn,
+                            &ks,
+                        )
                     })?;
                     for i in 0..(mn as usize) {
                         if !ok {
@@ -111,7 +116,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 }
             }
             let mut cov = if cb >= 0 {
-                sift_f2s_map_accum_cells(p.rel, pp_ptr.cast(), cb, d.n, cnts.as_mut_ptr(), &mut inex)
+                sift_rs_f2b_map_accum_cells(&*p.rel, pp_ptr.cast(), cb, d.n, &mut cnts, &mut inex)?
             } else {
                 false
             };
@@ -120,16 +125,11 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 cov = true;
             }
             if !cov && d.n > 0 && ppp >= 0 {
-                cov = for_each_map_granule(
-                    s_ptr.cast(),
-                    part_ptr,
-                    ppp,
-                    k,
-                    c"sift map count granule".as_ptr(),
-                    |g, want| {
+                cov =
+                    for_each_map_granule(s, &mut *part_ptr, ppp, k, c"sift map count granule".as_ptr(), |g, want| {
                         let mut gd = CSiftGranuleDesc::default();
                         let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-                        sift_pg_granule_read_open(p.rel, part_ptr, g, want.as_ptr(), &mut gd, &mut gv)?;
+                        sift_pg_granule_read_open(&*p.rel, part_ptr, g, want.as_ptr(), &mut gd, &mut gv)?;
                         let nr = usize::from(gd.nrows);
                         let mut ln = vec![0i64; nr.max(1)];
                         let mut lnl = vec![false; nr.max(1)];
@@ -153,8 +153,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                             }
                         }
                         Ok(true)
-                    },
-                )?;
+                    })?;
             }
             if !cov && d.n > 0 {
                 inex = true;
@@ -181,30 +180,33 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_pick(
     sort: *mut c_void,
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    st_ptr: &sift_pg_table::types::CSiftF2Store,
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (im, ic) = finish_map_sort(sort)?;
-        finalize_pick(im.as_ptr(), ic.as_ptr(), im.len() as u32, ptr::null(), 0, st_ptr, c_ptr.cast(), ms_ptr.cast());
+        finalize_pick(&im, &ic[..im.len()], &[], st_ptr, &mut *c_ptr.cast(), &mut *ms_ptr.cast());
     }
     Ok(())
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    st_ptr: &sift_pg_table::types::CSiftF2Store,
     cd_ptr: *const CBuildSharedCodecs,
-    c_ptr: *mut c_void,
-    ms_ptr: *mut CScopeMapMeasures,
-    ok_out: *mut bool,
+    c_ptr: &mut crate::scope::store::cfg::structs::CScopeCfgFull,
+    ms_ptr: &mut CScopeMapMeasures,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *(ms_ptr.cast::<CScopeMapMeasures>()) = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !sift_f2b_hook_mm_possible(st_ptr, c_ptr.cast()) {
+        *(core::ptr::from_mut(ms_ptr).cast::<CScopeMapMeasures>()) = sift_pg_base::zero::FromZeros::new_zeroed();
+        if !sift_f2b_hook_mm_possible(
+            &*core::ptr::from_ref(st_ptr).cast::<CF2Store>(),
+            &*core::ptr::from_mut(c_ptr).cast::<crate::scope::store::cfg::structs::CScopeCfgFull>(),
+        ) {
             *ok_out = true;
             return Ok(());
         }
-        let st = &*st_ptr.cast::<CF2Store>();
+        let st = &*core::ptr::from_ref(st_ptr).cast::<CF2Store>();
         if cd_ptr.is_null() {
             *ok_out = false;
             return Ok(());
@@ -220,8 +222,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
         let mut pre: Vec<u16> = Vec::new();
         let mut ok = true;
         for v in 0..st.ncols {
-            let key = sift_f2b_hook_mm_key_leaf(st_ptr.cast(), v);
-            if key < 0 || !sift_f2b_hook_cfg_map_selected(st, &*c_ptr.cast(), v) {
+            let key = sift_f2b_hook_mm_key_leaf(&*core::ptr::from_ref(st_ptr).cast::<CF2Store>(), v);
+            if key < 0 || !sift_f2b_hook_cfg_map_selected(st, &*core::ptr::from_mut(c_ptr).cast(), v) {
                 continue;
             }
             let par = i32::from((*cols.add(v as usize)).parent);
@@ -257,16 +259,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
             }
         }
         if ok {
-            finalize_pick(
-                im.as_ptr(),
-                ic.as_ptr(),
-                im.len() as u32,
-                pre.as_ptr(),
-                pre.len() as u32,
-                st_ptr,
-                c_ptr.cast(),
-                ms_ptr,
-            );
+            finalize_pick(&im, &ic[..im.len()], &pre, st_ptr, &mut *core::ptr::from_mut(c_ptr).cast(), ms_ptr);
         }
         *ok_out = ok;
         Ok(())
@@ -277,34 +270,38 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let sc = unsafe { &*sc_ptr.cast::<CScopeCursor>() };
-    if !unsafe { sift_f2b_hook_mm_possible(sc.store, c_ptr.cast()) } {
+    let sc = unsafe { &mut *sc_ptr };
+    if !unsafe {
+        sift_f2b_hook_mm_possible(
+            &*sc.store.cast::<CF2Store>(),
+            &*c_ptr.cast::<crate::scope::store::cfg::structs::CScopeCfgFull>(),
+        )
+    } {
         return Ok(());
     }
     let mut sort = ptr::null_mut();
-    unsafe { sift_f2b_hook_mm_sort(c_ptr, &mut sort) }?;
-    let nparts = unsafe { (*sc.input).nparts };
+    unsafe { sift_f2b_hook_mm_sort(&*c_ptr.cast(), &mut sort) }?;
+    let nparts = unsafe { (*sc.input).nparts() };
     for i in 0..nparts {
-        let mut p_ptr = ptr::null_mut();
-        unsafe { sift_f2b_hook_cursor_part_run(sc_ptr, i, &mut p_ptr) }?;
-        let s_ptr = unsafe { (*p_ptr).s }.cast();
+        let p_ptr = unsafe { sc.part_at(i)? };
+        let slot = unsafe { &(&(*p_ptr).slots())[0] };
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) };
         let rs = unsafe {
-            sift_f2b_hook_mm_count(&*p_ptr, s_ptr, Some(crate::scope::store::cfg::api::sift_f2s_maps_sort_put), sort)
+            sift_f2b_hook_mm_count(&*p_ptr, slot, Some(crate::scope::store::cfg::api::sift_f2s_maps_sort_put), sort)
         };
         drop(_mcxt);
         rs?;
     }
-    unsafe { sift_f2b_hook_mm_pick(sort, sc.store, c_ptr, ms_ptr) }
+    unsafe { sift_f2b_hook_mm_pick(sort, &*sc.store, c_ptr, ms_ptr) }
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_want(
     p: &crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
+    s: &CScopeSlot,
     mm: CSiftMeasMask,
-    w: *mut bool,
+    w: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ms_ptr = ((*p.sc).map_meas).cast::<CScopeMapMeasures>();
+        let ms_ptr = (p.cfg().map_meas).cast::<CScopeMapMeasures>();
         if ms_ptr.is_null() {
             return Ok(());
         }
@@ -312,11 +309,11 @@ pub(crate) unsafe fn sift_f2b_hook_mm_want(
         for i in 0..usize::from(ms.n) {
             let m = &ms.entry[i];
             if mm.test(u32::from(m.slot))
-                && let Some((pr, k, v)) = map_phys_of(p, s_ptr, m)?
+                && let Some((pr, k, v)) = map_phys_of(p, s, m)?
             {
-                *w.add(pr as usize) = true;
-                *w.add(k as usize) = true;
-                *w.add(v as usize) = true;
+                w[pr as usize] = true;
+                w[k as usize] = true;
+                w[v as usize] = true;
             }
         }
         Ok(())
@@ -324,31 +321,28 @@ pub(crate) unsafe fn sift_f2b_hook_mm_want(
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
     p_ptr: &crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
+    s: &CScopeSlot,
     m_ptr: &CSiftScopeMapMeasure,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let Some((pr, k, v)) = map_phys_of(p_ptr, s_ptr, m_ptr)? else {
-            *ok_out = false;
-            return Ok(());
+        let Some((pr, k, v)) = map_phys_of(p_ptr, s, m_ptr)? else {
+            return Ok(false);
         };
         let mut ok = true;
         for ph in [pr, k, v] {
             let mut ex = false;
-            sift_pg_slot_leaf_exact(p_ptr, s_ptr, ph, &mut ex)?;
+            sift_pg_slot_leaf_exact(p_ptr, s, ph, &mut ex)?;
             if !ex {
                 ok = false;
                 break;
             }
         }
-        *ok_out = ok;
-        Ok(())
+        Ok(ok)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
-    rel: *mut HostRel,
-    pt: *mut sift_pg_col::host::types::CSiftPart,
+    rel: &HostRel,
+    pt: &mut sift_pg_col::host::types::CSiftPart,
     g: u32,
     w: *const bool,
     par: i32,
@@ -381,73 +375,68 @@ pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
         Ok(())
     }
 }
-unsafe fn map_key_check_or_append(
-    ms: *const CScopeMapMeasures,
-    rep: *const CSiftScopeMapMeasure,
-    s: *const u8,
-    l: u32,
-    ap: *mut CScopeMapMeasures,
-) -> bool {
-    unsafe {
-        Phase::MapKey.visit();
-        if !ap.is_null() {
-            let a = &mut *ap;
-            return sift_rs_f2b_mm_key_append(
-                a.entry.as_mut_ptr(),
-                &mut a.n,
-                a.slot_cut.as_mut_ptr(),
-                rep,
-                opt_slice(s, l as usize),
-                true,
-            );
+/// The map measures that keys are looked up in, and added to when their owner grows them.
+enum MapKeys<'a> {
+    Known(&'a CScopeMapMeasures),
+    Growing(&'a mut CScopeMapMeasures),
+}
+impl MapKeys<'_> {
+    fn measures(&self) -> &CScopeMapMeasures {
+        match self {
+            Self::Known(ms) => ms,
+            Self::Growing(ms) => ms,
         }
-        let m = &*ms;
-        let mut n_ro = m.n;
-        sift_rs_f2b_mm_key_append(
-            m.entry.as_ptr().cast_mut(),
-            &mut n_ro,
-            m.slot_cut.as_ptr().cast_mut(),
-            rep,
-            opt_slice(s, l as usize),
-            false,
-        )
+    }
+    fn accept(&mut self, rep: &CSiftScopeMapMeasure, key: &[u8]) -> bool {
+        Phase::MapKey.visit();
+        match self {
+            Self::Known(ms) => {
+                let n = usize::from(ms.n).min(SIFT_SCOPE_MEAS_CAP);
+                sift_rs_f2b_mm_key_known(&ms.entry[..n], rep, key)
+            }
+            Self::Growing(ms) => {
+                let CScopeMapMeasures { entry, n, slot_cut, .. } = &mut **ms;
+                sift_rs_f2b_mm_key_append(entry, n, slot_cut, rep, key)
+            }
+        }
     }
 }
 unsafe fn map_leaf_complete(
     p_ptr: &crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
-    ms: *const CScopeMapMeasures,
+    s: &CScopeSlot,
+    keys: &mut MapKeys<'_>,
     rep: &CSiftScopeMapMeasure,
-    ap: *mut CScopeMapMeasures,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let Some((pr, k, v)) = map_phys_of(p_ptr, s_ptr, rep)? else {
+        let Some((pr, k, v)) = map_phys_of(p_ptr, s, rep)? else {
             return Ok(false);
         };
         for ph in [pr, k, v] {
             let mut ex = false;
-            sift_pg_slot_leaf_exact(p_ptr, s_ptr, ph, &mut ex)?;
+            sift_pg_slot_leaf_exact(p_ptr, s, ph, &mut ex)?;
             if !ex {
                 return Ok(false);
             }
         }
         let (p, mut part) = (p_ptr, ptr::null_mut());
-        sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part)?;
+        sift_pg_over_slot_part(p_ptr, s, &mut part)?;
         let mut d_ptr = ptr::null();
-        sift_pg_part_dict_load(p.rel, part, k, &mut d_ptr)?;
+        sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), part, k, &mut d_ptr)?;
         if !d_ptr.is_null() {
             let d = &*d_ptr;
             for c in 0..(d.n as usize) {
                 let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
-                if !map_key_check_or_append(ms, rep, d.bytes.add(o0 as usize).cast(), o1 - o0, ap) {
+                let key = sift_pg_base::guard::opt_slice(d.bytes.add(o0 as usize).cast(), (o1 - o0) as usize);
+                if !keys.accept(rep, key) {
                     return Ok(false);
                 }
             }
             return Ok(true);
         }
-        scan_map_granules(p_ptr, s_ptr, part, pr, k, |ks| {
+        scan_map_granules(p_ptr, s, &mut *part, pr, k, |ks| {
             for cell in ks {
-                if cell.isnull || !map_key_check_or_append(ms, rep, cell.p.cast(), cell.len, ap) {
+                if cell.isnull || !keys.accept(rep, sift_pg_base::guard::opt_slice(cell.p.cast(), (cell.len) as usize))
+                {
                     return false;
                 }
             }
@@ -457,14 +446,12 @@ unsafe fn map_leaf_complete(
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
     p_ptr: &crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    s: &CScopeSlot,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (p, mut ok) = (p_ptr, true);
-        let s_end = p.s.add(p.n.get().max(0) as usize);
-        if (s_ptr as usize) >= (s_end as usize) {
-            let ms_ptr = ((*p.sc).map_meas).cast::<CScopeMapMeasures>();
+        if p.slot_index(s) >= p.n.get() {
+            let ms_ptr = (p.cfg().map_meas).cast::<CScopeMapMeasures>();
             if !ms_ptr.is_null() {
                 let ms = &*ms_ptr;
                 for i in 0..usize::from(ms.n) {
@@ -481,45 +468,43 @@ pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
                         if m.complete == 0 {
                             ok = false;
                         } else {
-                            ok = map_leaf_complete(p_ptr, s_ptr, ms_ptr, m, ptr::null_mut())?;
+                            ok = map_leaf_complete(p_ptr, s, &mut MapKeys::Known(ms), m)?;
                         }
                     }
                 }
             }
         }
-        *ok_out = ok;
-        Ok(())
+        Ok(ok)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_append(
     p: &crate::scope::store::structs::CScopeParts,
-    ms_ptr: *mut CScopeMapMeasures,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    ms: &mut CScopeMapMeasures,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let meta = &*p.meta;
-        let ap = if (meta.list_meas[0] as u16) == 0 { ms_ptr } else { ptr::null_mut() };
-        let ms = &*ms_ptr;
+        let grows = (meta.list_meas[0] as u16) == 0;
+        let mut keys = if grows { MapKeys::Growing(ms) } else { MapKeys::Known(ms) };
         Phase::MapsAppend.visit();
         let (mut ok, mut s_i) = (true, p.n.get() - 1);
         while s_i >= 0 && ok {
-            let slot = p.s.add(s_i as usize);
-            if u64::from((*slot).base) < meta.hdr.total_granules {
+            let slot = &p.slots()[s_i as usize];
+            if u64::from(slot.base) < meta.hdr.total_granules {
                 break;
             }
-            let n = usize::from(ms.n);
-            for i in 0..n {
+            for i in 0..usize::from(keys.measures().n) {
                 if !ok {
                     break;
                 }
-                let first = (0..i).all(|j| ms.entry[j].val_leaf != ms.entry[i].val_leaf);
-                if first && ms.entry[i].complete != 0 {
-                    ok = map_leaf_complete(p, slot.cast(), ms_ptr, &ms.entry[i], ap)?;
+                let entry = &keys.measures().entry;
+                let first = (0..i).all(|j| entry[j].val_leaf != entry[i].val_leaf);
+                if first && entry[i].complete != 0 {
+                    let rep = entry[i];
+                    ok = map_leaf_complete(p, slot, &mut keys, &rep)?;
                 }
             }
             s_i -= 1;
         }
-        *ok_out = ok;
-        Ok(())
+        Ok(ok)
     }
 }

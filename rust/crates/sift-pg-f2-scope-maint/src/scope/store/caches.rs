@@ -5,9 +5,10 @@ use crate::host::{
     sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_evict_one, sift_pin_cache_fill,
     sift_pin_cache_oldest, sift_pin_cache_pin, sift_pin_cache_replace, sift_pin_cache_unpin,
 };
+use crate::scope::store::structs::CScopeSlot;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::{SiftCacheSlot, SiftPinCache};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -35,19 +36,10 @@ struct MemoSlot {
 }
 sift_pg_base::from_zeros!(MemoSlot);
 #[repr(C)]
+#[derive(Default)]
 pub(crate) struct CacheCounts {
     pub(crate) hits: u64,
     pub(crate) misses: u64,
-}
-#[repr(C)]
-pub(crate) struct CacheKind {
-    pub(crate) name: *const c_char,
-    pub(crate) oldest: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
-    pub(crate) evict_one: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    pub(crate) evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub(crate) counts: *mut CacheCounts,
-    pub(crate) bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
-    pub(crate) ctx: *mut c_void,
 }
 pub use sift_pg_f2_storage::host::CSiftScopeSpan;
 const _: () = assert!(size_of::<CSiftScopeSpan>() == 24);
@@ -80,10 +72,6 @@ pub struct CProbeEnv {
     pub top_xid: u32,
     pub is_mvcc: bool,
     pub is_serializable: bool,
-}
-#[inline]
-pub(crate) unsafe fn sift_cache_register(kind: *const CacheKind) {
-    unsafe { crate::host::sift_cache_register(kind.cast()) };
 }
 #[inline]
 pub unsafe fn sift_cache_room(bytes: usize) -> Result<bool, SiftError> {
@@ -150,29 +138,35 @@ fn try_with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> Option<R> {
         Some(f(st))
     })
 }
-unsafe extern "C" fn memo_oldest_cb(_ctx: *mut c_void) -> u64 {
+pub(crate) trait LocalPool {
+    fn try_with<R>(f: impl FnOnce(&mut SiftPinCache) -> R) -> Option<R>;
+}
+impl LocalPool for MemoState {
+    fn try_with<R>(f: impl FnOnce(&mut SiftPinCache) -> R) -> Option<R> {
+        try_with_memo(|st| f(&mut st.cache))
+    }
+}
+unsafe extern "C" fn oldest<P: LocalPool>(_: *mut c_void) -> u64 {
     crate::ffi_catch_or!(
         u64::MAX,
-        try_with_memo(|st| unsafe { sift_pin_cache_oldest((&raw mut *st.cache).cast()) }).unwrap_or(u64::MAX)
+        P::try_with(|pool| unsafe { sift_pin_cache_oldest(ptr::from_mut(pool).cast()) }).unwrap_or(u64::MAX)
     )
 }
-unsafe extern "C" fn memo_evict_one_cb(_ctx: *mut c_void) -> bool {
+unsafe extern "C" fn evict_one<P: LocalPool>(_: *mut c_void) -> bool {
     crate::ffi_catch_or!(
         false,
-        try_with_memo(|st| unsafe { sift_pin_cache_evict_one((&raw mut *st.cache).cast()) }).unwrap_or(false)
+        P::try_with(|pool| unsafe { sift_pin_cache_evict_one(ptr::from_mut(pool).cast()) }).unwrap_or(false)
     )
 }
-unsafe extern "C" fn memo_evict_all_cb(_ctx: *mut c_void) {
+unsafe extern "C" fn evict_all<P: LocalPool>(_: *mut c_void) {
     crate::ffi_catch_or!((), {
-        let _ = try_with_memo(|st| {
-            unsafe { sift_pin_cache_drop_all((&raw mut *st.cache).cast()) };
-        });
+        let _ = P::try_with(|pool| unsafe { sift_pin_cache_drop_all(ptr::from_mut(pool).cast()) });
     });
 }
-unsafe extern "C" fn memo_bytes_cb(_ctx: *mut c_void) -> usize {
+unsafe extern "C" fn bytes<P: LocalPool>(_: *mut c_void) -> usize {
     crate::ffi_catch_or!(
         0,
-        try_with_memo(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.cache).cast()) }).unwrap_or(0)
+        P::try_with(|pool| unsafe { sift_pin_cache_bytes(ptr::from_mut(pool).cast()) }).unwrap_or(0)
     )
 }
 unsafe extern "C" fn memo_invalidate_cb(_hash: u32) {
@@ -186,19 +180,24 @@ unsafe extern "C" fn memo_same(s: *const SiftCacheSlot, key: *const c_void) -> b
     let (e, k) = unsafe { (&*(s.cast::<MemoSlot>()), &*(key.cast::<MemoSlot>())) };
     e.part_gen == k.part_gen && e.locator == k.locator
 }
-pub(crate) fn register_once(
+pub(crate) fn register_once<P: LocalPool>(
     counts: Option<*mut c_void>,
     name: &'static core::ffi::CStr,
-    oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-    evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-    evict_all: unsafe extern "C" fn(*mut c_void),
-    bytes: unsafe extern "C" fn(*mut c_void) -> usize,
     invalidate: Option<unsafe extern "C" fn(u32)>,
 ) -> Result<(), sift_host::SiftError> {
     let Some(counts) = counts else { return Ok(()) };
-    let (oldest, evict_one, evict_all, bytes) = (Some(oldest), Some(evict_one), Some(evict_all), Some(bytes));
-    let register =
-        || register_pin_cache_kind(name, oldest, evict_one, evict_all, bytes, counts, ptr::null_mut(), invalidate);
+    let register = || {
+        register_pin_cache_kind(
+            name,
+            Some(oldest::<P>),
+            Some(evict_one::<P>),
+            Some(evict_all::<P>),
+            Some(bytes::<P>),
+            counts,
+            ptr::null_mut(),
+            invalidate,
+        )
+    };
     // SAFETY: the closure owns nothing.
     unsafe { crate::scope::store::pg::pg_try_copy(register) }
 }
@@ -211,18 +210,18 @@ pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) -> Result<(), SiftEr
 pub(crate) unsafe fn drop_if_unchanged(
     pool: *mut crate::shared::SiftPinCache,
     slot: *mut crate::shared::SiftCacheSlot,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     used: u64,
 ) {
     unsafe {
         let slot_ref = &*slot;
-        if slot_ref.in_use && slot_ref.cx == cx && slot_ref.used == used {
+        if slot_ref.in_use && slot_ref.cx == cx.as_ptr() && slot_ref.used == used {
             sift_pin_cache_drop(pool, slot);
         }
     }
 }
 fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
-    register_once(
+    register_once::<MemoState>(
         with_memo(|st| {
             (!st.registered).then(|| {
                 st.registered = true;
@@ -230,16 +229,12 @@ fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
             })
         }),
         c"scope_tid_memo",
-        memo_oldest_cb,
-        memo_evict_one_cb,
-        memo_evict_all_cb,
-        memo_bytes_cb,
         Some(memo_invalidate_cb),
     )
 }
 pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     p: &crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
+    s: &CScopeSlot,
     tids_ptr: *mut u64,
     n_in: u32,
     gran_out: &mut *mut u32,
@@ -250,7 +245,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
         let mut locator = CRelFileLocator::default();
         let mut part_gen = 0u64;
         let mut ng = 0u32;
-        sift_f2b_hook_tid_slot_info(p, s.cast(), &mut locator, &mut part_gen, &mut ng);
+        sift_f2b_hook_tid_slot_info(p, s, &mut locator, &mut part_gen, &mut ng);
         let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
             Vec::new()
         } else {
@@ -308,16 +303,8 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             let mut h_grans = ptr::null_mut();
             let mut nhits = 0u32;
             let mut resolved = false;
-            if let Err(e) = sift_f2b_hook_tid_resolve(
-                p,
-                s.cast(),
-                miss.as_ptr(),
-                miss.len() as u32,
-                &mut h_tids,
-                &mut h_grans,
-                &mut nhits,
-                &mut resolved,
-            ) {
+            if let Err(e) = sift_f2b_hook_tid_resolve(p, s, &miss, &mut h_tids, &mut h_grans, &mut nhits, &mut resolved)
+            {
                 if !pin.is_null() {
                     sift_pin_cache_unpin(pin);
                 }
@@ -407,7 +394,12 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                     Some((pool, slot, used)) => {
                                         commit_or_drop_slot(|| {
                                             with_memo(|_| {
-                                                drop_if_unchanged(pool, &raw mut (*slot).slot, cx, used);
+                                                drop_if_unchanged(
+                                                    pool,
+                                                    &raw mut (*slot).slot,
+                                                    sift_pg_base::pg::context(cx),
+                                                    used,
+                                                );
                                             });
                                         })?;
                                     }

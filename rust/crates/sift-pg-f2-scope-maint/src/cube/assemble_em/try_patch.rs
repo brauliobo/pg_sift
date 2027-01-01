@@ -198,14 +198,14 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             && (emr.ndims_meta > 0 || emr.nrollups_meta > 0 || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);
         let mut opt_wr: SiftOptWritersC = FromZeros::new_zeroed();
         if use_opt {
-            sift_opt_writers_init(&raw mut opt_wr, cur_cx, pool_inline, ptr::null_mut());
+            sift_opt_writers_init(&raw mut opt_wr, sift_pg_base::pg::context(cur_cx), pool_inline, ptr::null_mut());
             (*&raw mut opt_wr).v2 = emr.opt_stream_v2;
             if oldr.dset_streams.len() > 0 || oldr.lazy_groups.len() > 0 {
-                sift_rs_f2a_opt_writers_seed(&raw mut opt_wr, old)?;
+                sift_rs_f2a_opt_writers_seed(Some(&mut opt_wr), old)?;
             }
         }
         let mut pat_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        sift_rs_f2a_scpool_init(&raw mut pat_pool, cur_cx, pool_inline)?;
+        sift_rs_f2a_scpool_init(&raw mut pat_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
         let zero_sec = Section::EMPTY;
         let mut pat_em = emr.alias();
         pat_em.l0.set(zero_sec);
@@ -219,7 +219,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         pat_em.entity_month.set(zero_sec);
         pat_em.no_opt_streams = true;
         let mut pst = ptr::null_mut();
-        sift_rs_f2a_emit_stream_begin(&mut pat_pool, &pat_em, pool_inline, cur_cx, &mut pst)?;
+        sift_rs_f2a_emit_stream_begin(
+            &mut pat_pool,
+            &pat_em,
+            pool_inline,
+            sift_pg_base::pg::context(cur_cx),
+            &mut pst,
+        )?;
         if use_opt {
             sift_emit_stream_set_opt(pst, &raw mut opt_wr);
         }
@@ -227,13 +233,18 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut old_pcur = ContribCursor::default();
         let mut fresh_pcur = ContribCursor::default();
         if track_pcontrib {
-            sift_rs_f2a_pcw_init_budget(&raw mut pat_pcw, cur_cx, pool_inline, ptr::null_mut())?;
+            sift_rs_f2a_pcw_init_budget(
+                &raw mut pat_pcw,
+                sift_pg_base::pg::context(cur_cx),
+                pool_inline,
+                ptr::null_mut(),
+            )?;
             sift_rs_f2a_pcw_set_borrow_source(&raw mut pat_pcw, out.borrow_source());
             old_pcur = ContribCursor::open(old)?;
             fresh_pcur = ContribCursor::open(fresh)?;
         }
         let mut key_cx = ptr::null_mut();
-        sift_f2a_allocset_create(cur_cx, c"scope patch key".as_ptr(), &mut key_cx)?;
+        sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope patch key".as_ptr(), &mut key_cx)?;
         let mut fresh_ik = 0u32;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans.max(0) as usize) {
@@ -541,7 +552,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             oldr.keydir.get().read_slice(0, &mut keydir[..nkeydir as usize])?;
         }
         let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        sift_rs_f2a_scpool_init(&raw mut mp_pool, cur_cx, pool_inline)?;
+        sift_rs_f2a_scpool_init(&raw mut mp_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
         let mut pc_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut pc_pool_inited = false;
         let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
@@ -558,7 +569,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             } else if fresh_has_em {
                 if freshr.entity_month.len() > 0 && oldr.entity_month.len() > 0 {
                     let em_secs = [oldr.entity_month.get(), freshr.entity_month.get()];
-                    status = sift_rs_f2a_scpool_init(&raw mut em_pool, cur_cx, pool_inline);
+                    status = sift_rs_f2a_scpool_init(&raw mut em_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
                     if status.is_ok() {
                         em_pool.borrow_source = out.borrow_source();
                         have_em_pool = true;
@@ -595,11 +606,11 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             )
             .map(|sec| pat_pcontrib = sec);
             if status.is_ok() {
-                status = sift_rs_f2a_scpool_init(&raw mut pc_pool, cur_cx, pool_inline);
+                status = sift_rs_f2a_scpool_init(&raw mut pc_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
                 if status.is_ok() {
                     pc_pool_inited = true;
                     pc_pool.borrow_source = out.borrow_source();
-                    status = build_patched_pcontrib_pool(old, pat_pcontrib, &snap, &raw mut pc_pool)
+                    status = build_patched_pcontrib_pool(old, pat_pcontrib, &snap, &mut pc_pool)
                         .map(|sec| emr.part_contrib.set(sec));
                 }
             }

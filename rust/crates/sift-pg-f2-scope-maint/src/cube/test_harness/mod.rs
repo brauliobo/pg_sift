@@ -22,11 +22,14 @@ unsafe fn sift_f2a_test_probed_pairmap(
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let mut cx = ptr::null_mut();
-        let _ =
-            super::abi::sift_f2a_allocset_exact_create(xact::current_context(), c"scope probe test".as_ptr(), &mut cx);
+        let _ = super::abi::sift_f2a_allocset_exact_create(
+            sift_pg_base::pg::context(xact::current_context()),
+            c"scope probe test".as_ptr(),
+            &mut cx,
+        );
         let mut mem: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         crate::host::sift_mem_init_sub(&raw mut mem, c"scope probe test".as_ptr(), cx, true, 32 * 1024);
-        let mut rows = SpoolMemory::from_raw(&raw mut mem).spool(Spooled::PairsAndKeys)?;
+        let mut rows = SpoolMemory(core::cell::UnsafeCell::from_mut(&mut mem)).spool(Spooled::PairsAndKeys)?;
         for p in sift_pg_base::guard::opt_slice(pairs, n as usize) {
             rows.put(p.member, p.key)?;
         }
@@ -128,7 +131,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             super::emit::sift_rs_f2a_scope_shift_u32(u32::MAX - 4, 16, c"test level-1".as_ptr(), &mut shift_out);
         t.chk(st_shift.as_ref().err().map(|e| e.status()) == Some(SiftStatus::ErrLimit), "shift_u32 overflow guard");
         let mut sd = SiftScopeDictC::default();
-        super::sdict::sift_sdict_init(&mut sd, ptr::null_mut());
+        super::sdict::sift_sdict_init(&mut sd, sift_pg_base::pg::context(ptr::null_mut()));
         super::sdict::sift_sdict_intern(&mut sd, c"alpha".as_ptr(), 5);
         super::sdict::sift_sdict_intern(&mut sd, c"beta".as_ptr(), 4);
         let mut sec_bytes: Vec<u8> = Vec::new();
@@ -237,7 +240,7 @@ fn scenario_probed(t: &mut TCheck) {
         let sorted = palloc(bytes, false).cast::<SiftScopeMemberKeyC>();
         sift_pg_base::guard::copy_opt(pairs, sorted, N);
         let held = super::pairmap::sift_spm_build(sorted, N as u64, false);
-        let probed = crate::pg_result_val(ptr::null_mut(), || sift_f2a_test_probed_pairmap(pairs, N as u32));
+        let probed = crate::pg_result_val(None, || sift_f2a_test_probed_pairmap(pairs, N as u32));
         for member in -5i64..2200 {
             let (mut lo, mut hi, mut has) = (0u64, 0u64, false);
             let (mut plo, mut phi, mut phas) = (0u64, 0u64, false);

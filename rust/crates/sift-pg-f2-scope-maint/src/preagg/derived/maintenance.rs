@@ -83,25 +83,26 @@ unsafe fn sift_mem_init(
     unsafe { crate::host::sift_mem_init(m.cast(), name, parent, strict, budget, num, den) }
 }
 use crate::host::sift_f2_progress_parts;
-pub unsafe fn sift_host_derived_reclaim_pending(index: *mut sift_abi::HostRel) -> u64 {
+pub unsafe fn sift_host_derived_reclaim_pending(index: &sift_abi::HostRel) -> u64 {
     unsafe {
         if !sift_maint_standby_streams()
-            && !sift_fsm_scanned_here(index)
-            && ConditionalLockRelation(index, ACCESS_EXCLUSIVE_LOCK)
+            && !sift_fsm_scanned_here(index.as_ptr())
+            && ConditionalLockRelation(index.as_ptr(), ACCESS_EXCLUSIVE_LOCK)
         {
-            let reading = sift_pg_base::pg::entry::run(index, || Ok(sift_horizon_vacuum_reading(index)?));
+            let reading =
+                sift_pg_base::pg::entry::run(index.as_ptr(), || Ok(sift_horizon_vacuum_reading(index.as_ptr())?));
             if !reading && !sift_maint_standby_streams() {
-                let _ = sift_fsm_reclaim_exclusive(&*index, true);
+                let _ = sift_fsm_reclaim_exclusive(&*index.as_ptr(), true);
             }
-            UnlockRelation(index, ACCESS_EXCLUSIVE_LOCK);
+            UnlockRelation(index.as_ptr(), ACCESS_EXCLUSIVE_LOCK);
         } else {
-            sift_fsm_reclaim_maintenance(&*index);
+            sift_fsm_reclaim_maintenance(&*index.as_ptr());
         }
-        sift_fsm_reusable_blocks(&*index)
+        sift_fsm_reusable_blocks(&*index.as_ptr())
     }
 }
 pub unsafe fn sift_host_derived_try_move_tail_loop(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     previous: &SiftDerivedLedger,
     next: &mut SiftDerivedLedger,
     parts: *const *const sift_pg_col::host::types::CSiftPart,
@@ -114,13 +115,13 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
     guard: &mut UncommittedGuard,
 ) -> bool {
     unsafe {
-        let prev_meta = sift_fsm_meta_move_set(index);
+        let prev_meta = sift_fsm_meta_move_set(index.as_ptr());
         let mut state = (false, guard, next);
         run_with_try_with(
             &mut state,
             |(moved, guard, next)| {
                 *moved = sift_rs_derived_move_tail_attempts(
-                    index,
+                    index.as_ptr(),
                     previous,
                     next,
                     parts.cast_mut(),
@@ -142,7 +143,7 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
     }
 }
 pub unsafe fn sift_host_derived_move_ready_tail(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     skip_gen_from: u64,
     has_relocate_out: &mut bool,
 ) -> bool {
@@ -153,15 +154,22 @@ pub unsafe fn sift_host_derived_move_ready_tail(
         let Some(relocate_fn) = relocate else {
             return false;
         };
-        let meta = sift_col_meta_read(index);
+        let meta = sift_col_meta_read(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
         let mut previous = SiftDerivedLedger::default();
         sift_derived_previous(index, (&raw const meta).cast(), &mut previous);
         let mut moved = false;
         if previous.header.derived_state == SIFT_DERIVED_READY {
-            let mut state = (false, UncommittedGuard::new(index));
+            let mut state = (false, UncommittedGuard::new(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())));
             run_with_try_with(
                 &mut state,
-                |(moved, guard)| *moved = relocate_fn(index.cast(), &previous, guard, skip_gen_from),
+                |(moved, guard)| {
+                    *moved = relocate_fn(
+                        index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+                        &previous,
+                        guard,
+                        skip_gen_from,
+                    )
+                },
                 |(_, guard)| guard.finish(false),
             );
             moved = state.0;
@@ -215,66 +223,69 @@ pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
     }
 }
 pub unsafe fn sift_host_derived_check_proj_begin(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     layout_out: &mut *mut c_void,
 ) {
     unsafe {
-        let mut base = sift_derived_bind(heap, index);
+        let mut base = sift_derived_bind(heap.as_ptr(), index.as_ptr());
         if base.rel.is_null() {
-            sift_host_derived_corrupt(index, c"The derived projection has no covering base relation.".as_ptr());
+            sift_host_derived_corrupt(
+                index.as_ptr(),
+                c"The derived projection has no covering base relation.".as_ptr(),
+            );
         }
         let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
         let mut spec = [0u32; PROJ_SPEC_BYTES / 4];
         let layout = host_alloc_bytes(PROJ_PART_SPEC_BYTES, true).cast::<u8>();
         if !sift_derived_proj_spec(
-            index,
+            index.as_ptr(),
             (&raw const base).cast(),
             (&raw const cols).cast(),
             spec.as_mut_ptr().cast(),
             false,
         ) {
-            sift_derived_base_close(&mut base, heap);
+            sift_derived_base_close(&mut base, heap.as_ptr());
             sift_host_derived_corrupt(
-                index,
+                index.as_ptr(),
                 c"The derived projection definition does not match its base relation.".as_ptr(),
             );
         }
         sift_proj_part_spec(base.store.cast(), spec.as_ptr().cast(), (&raw const cols).cast(), layout.cast());
-        sift_derived_base_close(&mut base, heap);
+        sift_derived_base_close(&mut base, heap.as_ptr());
         *layout_out = layout.cast();
     }
 }
 pub unsafe fn sift_host_derived_check_scope_part(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
 ) {
     unsafe {
         let scope = host_alloc_bytes(SCOPE_META_BYTES, true).cast::<u8>();
-        if !sift_f2_scope_open_part(index, part, scope.cast(), OPEN_CHECK_EM) {
+        if !sift_f2_scope_open_part(index.as_ptr(), part, scope.cast(), OPEN_CHECK_EM) {
             sift_host_free(scope);
-            sift_host_derived_corrupt(index, c"The scope summary of the derived index is damaged.".as_ptr());
+            sift_host_derived_corrupt(index.as_ptr(), c"The scope summary of the derived index is damaged.".as_ptr());
         }
         let absorbed_len = core::ptr::read_unaligned(scope.byte_add(SCOPE_META_ABSORBED_LEN_OFF).cast::<u64>());
         if absorbed_len > 0 {
-            let mut base = sift_derived_bind(heap, index);
+            let mut base = sift_derived_bind(heap.as_ptr(), index.as_ptr());
             if base.rel.is_null() {
                 sift_host_free(scope);
                 sift_host_derived_corrupt(
-                    index,
+                    index.as_ptr(),
                     c"The scope summary leaves out deleted rows of a base relation it has no more.".as_ptr(),
                 );
             }
             sift_f2s_absorbed_verify(index, base.rel.cast(), scope.cast());
-            sift_derived_base_close(&mut base, heap);
+            sift_derived_base_close(&mut base, heap.as_ptr());
         }
         sift_scope_meta_close(scope.cast());
         sift_host_free(scope);
     }
 }
 pub unsafe fn sift_host_derived_inspect_meta_info(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     meta: *const CColMetaPageData,
     base: *const CDerivedBase,
     ledger: &SiftDerivedLedger,
@@ -286,9 +297,9 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
         let m = &*meta;
         let o = &mut *out;
         o.derived_links = m.nderived_links;
-        o.is_scope = sift_host_derived_check_kind(index) == SIFT_AM_SCOPE;
+        o.is_scope = sift_host_derived_check_kind(Some(index)) == SIFT_AM_SCOPE;
         o.granule_rows = sift_f2_granule_rows().max(1) as u64;
-        o.has_lookup_opt = sift_host_derived_index_has_lookup(index);
+        o.has_lookup_opt = sift_host_derived_index_has_lookup(Some(index));
         if !base.is_null() {
             let b = &*base;
             if !b.rel.is_null() {
@@ -304,9 +315,9 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
                 {
                     o.obs_synced_ver = sift_maint_rel_obs_synced_ver(
                         sift_host_derived_my_db_id(),
-                        sift_host_derived_rel_oid(index),
-                        sift_host_derived_rel_relnumber(index),
-                        sift_host_derived_rel_relnumber(b.rel),
+                        sift_host_derived_rel_oid(Some(index)),
+                        sift_host_derived_rel_relnumber(Some(index)),
+                        sift_host_derived_rel_relnumber(b.rel.cast::<sift_abi::HostRel>().as_ref()),
                     );
                 }
                 let partitions_s = plan.partitions();
@@ -322,8 +333,8 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
     }
 }
 pub unsafe fn sift_host_derived_scope_snapshot_begin(
-    base_rel: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    base_rel: Option<&sift_abi::HostRel>,
+    index: &sift_abi::HostRel,
     info: *const sift_abi::PgIndexInfo,
     build: *mut SiftDerivedBuild<'_>,
     synced_ver_out: &mut u64,
@@ -341,7 +352,7 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
             1,
             1,
         );
-        *consumer_out = sift_f2s_lineage_consumer_begin(base_rel, sift_host_derived_rel_oid(index));
+        *consumer_out = sift_f2s_lineage_consumer_begin(base_rel, sift_host_derived_rel_oid(Some(index)));
         let root_cx = *mem.byte_add(MEM_TRACKER_ROOT_CX_OFF).cast::<*mut c_void>();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(root_cx.cast());
         let input = sift_f2s_snapshot(base_rel, synced_ver_out);
@@ -352,14 +363,14 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
         if !info.is_null() {
             let rows = core::ptr::read_unaligned(input.byte_add(SCOPE_INPUT_ROWS_OFF).cast::<i64>());
             if rows > 0 {
-                sift_f2_progress_parts(&*index, rows as u64, 0);
+                sift_f2_progress_parts(&*index.as_ptr(), rows as u64, 0);
             }
         }
     }
 }
 pub unsafe fn sift_host_derived_refresh_finish_obs(
-    index: *mut sift_abi::HostRel,
-    base_rel: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
+    base_rel: Option<&sift_abi::HostRel>,
     _info: *const c_void,
     populate: bool,
     changed: bool,
@@ -379,13 +390,19 @@ pub unsafe fn sift_host_derived_refresh_finish_obs(
 ) {
     unsafe {
         sift_host_derived_log_io_debug(has_io, io_snap);
-        sift_f2s_bridge_build_end(bridge_pin, changed && !sift_index_ready(index));
-        if changed && !base_rel.is_null() && is_scope {
+        sift_f2s_bridge_build_end(
+            bridge_pin,
+            changed && !sift_index_ready(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())),
+        );
+        if changed
+            && is_scope
+            && let Some(base_rel) = base_rel
+        {
             sift_f2s_bridge_prune_shm(base_rel);
         }
         let db = sift_host_derived_my_db_id();
         let idx_oid = sift_host_derived_rel_oid(index);
-        if populate && !base_rel.is_null() && derived_state == SIFT_DERIVED_READY && synced_ver > 0 && step_done {
+        if populate && !base_rel.is_none() && derived_state == SIFT_DERIVED_READY && synced_ver > 0 && step_done {
             sift_maint_rel_obs_note_synced(
                 db,
                 idx_oid,
@@ -410,7 +427,7 @@ pub unsafe fn sift_host_derived_refresh_finish_obs(
     }
 }
 pub unsafe fn sift_host_derived_wants_restart_open(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     heap_out: &mut *mut sift_abi::HostRel,
     locks_out: &mut *mut c_void,
     heapoid_out: &mut u32,
@@ -429,8 +446,8 @@ pub unsafe fn sift_host_derived_wants_restart_open(
             UnlockRelationOid(heapoid, ACCESS_SHARE_LOCK);
             return false;
         }
-        if !sift_derived_lock_inputs(heap, index, &mut locks) {
-            sift_f2s_scope_tables_unlock(locks.cast());
+        if !sift_derived_lock_inputs(sift_pg_base::pg::held(heap), index, &mut locks) {
+            sift_f2s_scope_tables_unlock(&mut *locks.cast());
             relation_close(heap, NO_LOCK);
             UnlockRelationOid(heapoid, ACCESS_SHARE_LOCK);
             return false;
@@ -442,7 +459,7 @@ pub unsafe fn sift_host_derived_wants_restart_open(
 }
 pub unsafe fn sift_host_derived_wants_restart_close(heap: *mut sift_abi::HostRel, locks: *mut c_void, heapoid: u32) {
     unsafe {
-        sift_f2s_scope_tables_unlock(locks.cast());
+        sift_f2s_scope_tables_unlock(&mut *locks.cast());
         relation_close(heap, NO_LOCK);
         UnlockRelationOid(heapoid, ACCESS_SHARE_LOCK);
     }
@@ -460,7 +477,7 @@ pub unsafe fn sift_host_derived_step_close(
 ) {
     unsafe {
         let o = &*open;
-        let blocks_after = sift_host_derived_rel_nblocks(o.index);
+        let blocks_after = sift_host_derived_rel_nblocks(o.index.cast::<sift_abi::HostRel>().as_ref());
         let m_after = if have_meta_after { *meta_after_buf } else { sift_col_meta_read(o.index) };
         let shrink_blocked = if fresh_tail && m_after.shrink_blocked == 0 {
             0u16
@@ -473,7 +490,7 @@ pub unsafe fn sift_host_derived_step_close(
         let trig = if !sift_maint_step_active() { SIFT_DTRIG_MANUAL } else { NO_DERIVED_TRIGGER };
         sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs {
             db: sift_host_derived_my_db_id(),
-            rel: sift_host_derived_rel_oid(o.index),
+            rel: sift_host_derived_rel_oid(o.index.cast::<sift_abi::HostRel>().as_ref()),
             kind: DERIVED_REFRESH_KIND as u32,
             tier: SIFT_TIER_P2 as u32,
             step: step as u32,
@@ -489,7 +506,7 @@ pub unsafe fn sift_host_derived_step_close(
         });
         index_close(o.index, SHARE_UPDATE_EXCLUSIVE_LOCK);
         sift_derived_base_close(base_buf.cast(), o.heap);
-        sift_f2s_scope_tables_unlock(o.locks.cast());
+        sift_f2s_scope_tables_unlock(&mut *o.locks.cast());
         table_close(o.heap, ACCESS_SHARE_LOCK);
     }
 }
@@ -500,7 +517,7 @@ pub unsafe extern "C" fn sift_derived_capture_identity(
     spec_hash: *mut u32,
 ) -> bool {
     unsafe {
-        if !sift_host_derived_rel_is_index(index) {
+        if !sift_host_derived_rel_is_index(&*index) {
             return false;
         }
         let mut base = sift_derived_bind(heap, index);
@@ -521,7 +538,7 @@ pub unsafe extern "C" fn sift_derived_rekey(
     old_spec_hash: u32,
 ) {
     unsafe {
-        if !sift_host_derived_rel_is_index(index) {
+        if !sift_host_derived_rel_is_index(&*index) {
             return;
         }
         let mut base = sift_derived_bind(heap, index);

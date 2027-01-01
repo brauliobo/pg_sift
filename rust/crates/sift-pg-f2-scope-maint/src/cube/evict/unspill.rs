@@ -3,6 +3,7 @@ use crate::cube::abi::Section;
 use crate::cube::common::pg_bytes;
 use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::record_bytes;
 pub unsafe fn sift_rs_f2a_sbld_unspill(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -91,7 +92,13 @@ unsafe fn spill_l2_months(
         if !unsafe { *v.spills_open } {
             let lim = unsafe { (&*v.l1pool).limit }.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
             status = unsafe {
-                sift_rs_f2a_scpool_init_blk(v.spills, v.run_cx, lim, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS)
+                sift_rs_f2a_scpool_init_blk(
+                    v.spills,
+                    sift_pg_base::pg::context(v.run_cx),
+                    lim,
+                    SIFT_SCOPE_SPILL_BLK,
+                    SIFT_SCOPE_SPILL_SLOTS,
+                )
             };
             if status.is_ok() {
                 unsafe {
@@ -105,10 +112,10 @@ unsafe fn spill_l2_months(
     if status.is_ok() {
         kr.spill_file = 0;
         kr.spill_off = unsafe { (&*v.spills).len } as i64;
-        status = unsafe { spill_head_write(v.spills, &h, &mut head_len) };
+        status = unsafe { spill_head_write(&mut *v.spills, &h, &mut head_len) };
     }
     if status.is_ok() && !dir.is_empty() {
-        status = unsafe { sift_rs_f2a_scpool_append(v.spills, dir.as_ptr().cast(), (ntotal * 2 * 4) as u64) };
+        status = unsafe { (*v.spills).append(record_bytes(&dir)) };
     }
     if status.is_ok() && !cubes.is_empty() {
         status = unsafe { &mut *v.spills }.append(cubes.as_slice());
@@ -198,7 +205,7 @@ unsafe fn drop_largest_l2(
     did_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let idx = sift_mheap_top(v.l2m_heap);
+        let idx = (*v.l2m_heap).top();
         let Some(k) = take_evict_key(v, idx, did_out)? else {
             return Ok(());
         };
@@ -213,9 +220,9 @@ unsafe fn flush_largest_open(
     did_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut idx = sift_mheap_top(v.open);
+        let mut idx = (*v.open).top();
         if idx == u32::MAX {
-            idx = sift_mheap_top(v.open_small);
+            idx = (*v.open_small).top();
         }
         let Some(k) = take_evict_key(v, idx, did_out)? else {
             return Ok(());
@@ -274,64 +281,57 @@ const fn evict_admit(room: usize) -> usize {
     (room / 5) * 4
 }
 #[inline]
-fn acc_limit_floor(v: &SiftBuildViewC) -> usize {
-    (unsafe { *v.env_cap } / 2).min(512 * 1024)
+fn acc_limit_floor(b: &crate::cube::abi::RustScopeBuild) -> usize {
+    (b.env_cap / 2).min(512 * 1024)
 }
-unsafe fn envelope_room(b: *const crate::cube::abi::RustScopeBuild, used: usize) -> usize {
-    let mut env_used = 0usize;
-    let mut env_budget = 0usize;
-    let mut env_soft = 0usize;
-    if !unsafe { sift_f2a_bld_env_info(b, &mut env_used, &mut env_budget, &mut env_soft) } {
+unsafe fn envelope_room(b: &crate::cube::abi::RustScopeBuild, used: usize) -> usize {
+    let Some((env_used, env_budget, env_soft)) = (unsafe { sift_f2a_bld_env_info(b) }) else {
         return usize::MAX;
-    }
+    };
     let limit = if unsafe { sift_f2a_temp_file_limit() } == 0 { env_budget } else { env_soft };
     let outside = env_used.saturating_sub(used);
     limit.saturating_sub(outside)
 }
-pub unsafe fn sift_rs_f2a_sbld_room(b: *mut crate::cube::abi::RustScopeBuild, used: usize) -> usize {
-    let v = unsafe { bld_view(&mut *b) };
-    unsafe { (*v.budget).min(envelope_room(b, used)) }
+pub unsafe fn sift_rs_f2a_sbld_room(b: &crate::cube::abi::RustScopeBuild, used: usize) -> usize {
+    b.budget.min(unsafe { envelope_room(b, used) })
 }
-pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut crate::cube::abi::RustScopeBuild) {
+pub unsafe fn sift_rs_f2a_sbld_measure(b: &mut crate::cube::abi::RustScopeBuild) {
     unsafe {
-        let v = bld_view(&mut *b);
-        let used = step_note(b, v.granule_max, *v.step_from);
-        let acc = sift_f2a_mcxt_mem_allocated(v.acc_cx, true);
-        let gran = sift_f2a_mcxt_mem_allocated(v.gran_cx, true);
-        *v.gran_peak = (*v.gran_peak).max(gran);
-        let held = used.saturating_sub(acc).saturating_sub(gran) + *v.gran_peak;
+        let used = sift_f2a_bld_mem_used(b);
+        b.granule_max = b.granule_max.max(used.saturating_sub(b.step_from));
+        let acc = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.acc_cx), true);
+        let gran = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.gran_cx), true);
+        b.gran_peak = (b.gran_peak).max(gran);
+        let held = used.saturating_sub(acc).saturating_sub(gran) + b.gran_peak;
         let room = envelope_room(b, used);
-        let budget = *v.budget;
+        let budget = b.budget;
         let share = budget.saturating_sub(held).min(evict_admit(room.saturating_sub(held)));
         let eff = if sift_f2a_bld_mem_pressure_ok(b) { share } else { share / 2 };
-        *v.env_cap = budget.min(room);
-        let floor = acc_limit_floor(&v);
-        *v.acc_limit = eff.max(floor);
-        let live = *v.live;
-        *v.acc_room = if live > 0 && acc > live && acc >= floor {
-            (((*v.acc_limit as f64) * (live as f64) / (acc as f64)) as usize).max(floor)
+        b.env_cap = budget.min(room);
+        let floor = acc_limit_floor(b);
+        b.acc_limit = eff.max(floor);
+        let live = b.live;
+        b.acc_room = if live > 0 && acc > live && acc >= floor {
+            (((b.acc_limit as f64) * (live as f64) / (acc as f64)) as usize).max(floor)
         } else {
-            *v.acc_limit
+            b.acc_limit
         };
         crate::host::sift_progress_build_mem(
             used as u64,
             budget as u64,
-            sift_pg_base::guard::opt_slice(v.stats_core, 16)[ST_RUNS]
-                + sift_pg_base::guard::opt_slice(v.stats_core, 16)[ST_L2_SPILLS],
+            b.stats_core[ST_RUNS] + b.stats_core[ST_L2_SPILLS],
         );
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_over_budget(b: *const crate::cube::abi::RustScopeBuild) -> bool {
+pub unsafe fn sift_rs_f2a_sbld_over_budget(b: &crate::cube::abi::RustScopeBuild) -> bool {
     unsafe {
-        let v = bld_view(&mut *b.cast_mut());
-        let sp = bld_spec(&v);
-        let acc = sift_f2a_mcxt_mem_allocated(v.acc_cx, true);
-        let total = sift_f2a_mcxt_mem_allocated(v.mcxt, true);
-        acc >= *v.acc_limit || (total >= sbld_hard_cap(b, &v, &sp) && acc >= acc_limit_floor(&v))
+        let acc = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.acc_cx), true);
+        let total = sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(b.mcxt), true);
+        acc >= b.acc_limit || (total >= sbld_hard_cap(b) && acc >= acc_limit_floor(b))
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_enforce_budget(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_rs_f2a_sbld_measure(b);
@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_f2a_sbld_enforce_budget(
             let mut _over = false;
             sift_rs_f2a_sbld_evict_if_over(b, &mut _over)?;
         }
-        *bld_view(&mut *b).step_from = sift_f2a_bld_mem_used(b);
+        b.step_from = sift_f2a_bld_mem_used(b);
         Ok(())
     }
 }
@@ -354,20 +354,23 @@ unsafe fn cut_frees(b: &crate::cube::abi::RustScopeBuild, v: &SiftBuildViewC) ->
 fn acc_cx_allocated(v: &SiftBuildViewC) -> usize {
     unsafe {
         let excl_cx = *v.excl_cx_ptr;
-        sift_f2a_mcxt_mem_allocated(v.acc_cx, false)
-            + if !excl_cx.is_null() { sift_f2a_mcxt_mem_allocated(excl_cx, false) } else { 0 }
+        sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(v.acc_cx), false)
+            + if !excl_cx.is_null() {
+                sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(excl_cx), false)
+            } else {
+                0
+            }
     }
 }
 unsafe fn sbld_cut_needed(
-    b: *const crate::cube::abi::RustScopeBuild,
+    b: &crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
     can_cut: bool,
     cut_cap: usize,
 ) -> bool {
     can_cut
         && acc_cx_allocated(v) > cut_cap
-        && unsafe { sift_f2a_mcxt_mem_allocated(v.mcxt, true) } > unsafe { sbld_hard_cap(b, v, sp) }
+        && unsafe { sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(v.mcxt), true) } > unsafe { sbld_hard_cap(b) }
 }
 pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -377,7 +380,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
-            sift_f2a_bld_testing_before_evict(&mut *b, *v.live);
+            (*b).testing_before_evict = (*b).testing_before_evict.max((*b).live);
             (v, sp)
         };
         let can_drop_l2 = l2_can_drop(&v, &sp);
@@ -408,7 +411,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                 evicted = true;
                 let r2 = evict_room(&v);
                 fit_l2(b, &v, &sp, r2)?;
-                if sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) {
+                if sbld_cut_needed(&*b, &v, can_cut, cut_cap) {
                     cut = true;
                     break 'evict;
                 }
@@ -419,7 +422,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                 break;
             }
         }
-        if !cut && (*v.live > *v.acc_room || sift_rs_f2a_sbld_over_budget(b)) && !cut_frees(&*b, &v) {
+        if !cut && (*v.live > *v.acc_room || sift_rs_f2a_sbld_over_budget(&*b)) && !cut_frees(&*b, &v) {
             loop {
                 if *v.live <= (*v.acc_room * 3) / 4 {
                     break;
@@ -436,14 +439,14 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                 if !did {
                     break;
                 }
-                if sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) {
+                if sbld_cut_needed(&*b, &v, can_cut, cut_cap) {
                     break;
                 }
             }
         }
         let peak = v.stats_core.add(ST_PEAK_LIVE);
         *peak = core::cmp::max(*peak, *v.live as u64);
-        *over_out = cut || *v.live > *v.acc_room || sbld_cut_needed(b, &v, &sp, can_cut, cut_cap);
+        *over_out = cut || *v.live > *v.acc_room || sbld_cut_needed(&*b, &v, can_cut, cut_cap);
         Ok(())
     }
 }
@@ -464,7 +467,7 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
         };
         let cur = sift_host_current_mcxt();
         let cx = if cur == v.acc_cx { *v.excl_cx_ptr } else { cur };
-        let e = palloc_in(cx, size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
+        let e = palloc_in(sift_pg_base::pg::context(cx), size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
         let e_ref = &mut *e;
         scube_init_group_inner(&mut e_ref.all, sp.shape)?;
         sift_smonth_init(&mut e_ref.months);
@@ -481,7 +484,8 @@ pub(crate) unsafe fn ensure_l1_excl(
     if !unsafe { (&*k).l1_excl.is_null() } {
         return Ok(());
     }
-    let e = unsafe { palloc_in(*v.excl_cx_ptr, size_of::<KeyExclAccC>(), true) }.cast::<KeyExclAccC>();
+    let e = unsafe { palloc_in(sift_pg_base::pg::context(*v.excl_cx_ptr), size_of::<KeyExclAccC>(), true) }
+        .cast::<KeyExclAccC>();
     unsafe {
         let excl = &mut *e;
         scube_init_group_inner(&mut excl.all, sbld_l1_shape(sp))?;
@@ -506,7 +510,7 @@ pub(super) unsafe fn fold_months_leaves(
             if !only_oob || !sift_day_time_ok(ms) {
                 let mut slot = ptr::null_mut();
                 sift_rs_f2a_smonth_get(dst, mo, l1_sh, &mut slot)?;
-                sift_rs_f2a_scube_merge_leaves(slot, &entry.cube)?;
+                sift_rs_f2a_scube_merge_leaves(&mut *slot, &entry.cube)?;
             }
         }
         Ok(())

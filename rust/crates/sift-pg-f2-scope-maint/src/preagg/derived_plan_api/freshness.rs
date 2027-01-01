@@ -99,7 +99,14 @@ impl<'a> SourceCheck<'a> {
 
     fn lookups_certified(&self) -> Result<bool, SiftError> {
         // SAFETY: as in `record_current`.
-        Ok(guard(|| unsafe { derived_epochs_sufficient(self.index.as_ptr(), self.ops, ptr::null(), self.ledger) })?)
+        Ok(guard(|| unsafe {
+            derived_epochs_sufficient(
+                self.index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                self.ops,
+                ptr::null(),
+                self.ledger,
+            )
+        })?)
     }
 
     /// Whether the records of a part, of which `first` is the first one, are true of it now.
@@ -158,7 +165,7 @@ impl<'a> SourceCheck<'a> {
 /// # Safety
 /// The relation is open, and what the records point to is valid. `meta` is its metapage or null.
 pub(crate) unsafe fn derived_epochs_sufficient(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     ops: &CDerivedOps,
     meta: *const c_void,
     ledger: &SiftDerivedLedger,

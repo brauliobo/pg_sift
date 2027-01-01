@@ -8,7 +8,7 @@ use crate::host::{
 use crate::scope::store::chunk::cow::CScopeHotSubKey;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
@@ -175,29 +175,10 @@ pub(crate) struct LiveCubeSlot {
     pub(crate) cube: *mut c_void,
 }
 sift_pg_base::from_zeros!(LiveCubeSlot);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct SiftCacheCounts {
-    pub(crate) hits: u64,
-    pub(crate) misses: u64,
-}
-#[repr(C)]
-struct SiftCacheKind {
-    name: *const c_char,
-    oldest: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
-    evict_one: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
-    counts: *mut SiftCacheCounts,
-    bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
-    ctx: *mut c_void,
-}
+use super::caches::CacheCounts as SiftCacheCounts;
 pub(crate) use super::caches::{
     sift_cache_adopt, sift_cache_commit, sift_cache_cx_bytes, sift_cache_room, sift_cache_tick,
 };
-#[inline]
-unsafe fn sift_cache_register(kind: *const SiftCacheKind) {
-    unsafe { crate::host::sift_cache_register(kind.cast()) };
-}
 use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
 use crate::pg::externs::sift_f2_invalidator_register;
 use crate::scope::store::delta::rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
@@ -484,7 +465,7 @@ pub(crate) fn register_pin_cache_kind(
     ctx: *mut c_void,
     invalidator: Option<unsafe extern "C" fn(u32)>,
 ) {
-    let kind = Box::leak(Box::new(SiftCacheKind {
+    let kind = Box::leak(Box::new(crate::shared::CCacheKind {
         name: name.as_ptr(),
         oldest,
         evict_one,
@@ -494,7 +475,7 @@ pub(crate) fn register_pin_cache_kind(
         ctx,
     }));
     unsafe {
-        sift_cache_register(kind);
+        crate::host::sift_cache_register(kind);
         if let Some(inv) = invalidator {
             sift_f2_invalidator_register(inv);
         }
@@ -542,20 +523,23 @@ pub(crate) fn settled_visible(mv: &HotVis, snap_xmin: u64) -> bool {
     mv.settled && snap_xmin != 0 && (mv.settled_after == 0 || mv.settled_after < snap_xmin)
 }
 #[inline]
-pub(crate) unsafe fn mvcc_matches(mv: &HotVis, snap: *const HostSnap, snap_xmin: u64) -> bool {
-    settled_visible(mv, snap_xmin) || unsafe { sift_snap_vis_equal(&raw const mv.vis, snap) }
+pub(crate) unsafe fn mvcc_matches(mv: &HotVis, snap: Option<&HostSnap>, snap_xmin: u64) -> bool {
+    settled_visible(mv, snap_xmin)
+        || unsafe {
+            sift_snap_vis_equal(&raw const mv.vis, snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()))
+        }
 }
 pub(crate) fn build_hot_vis(
-    cx: *mut HostMemCtx,
-    snap: *const HostSnap,
+    cx: &HostMemCtx,
+    snap: Option<&HostSnap>,
     settled: bool,
     settled_after: u64,
 ) -> Result<HotVis, sift_host::SiftError> {
     unsafe {
-        let bytes = sift_snap_vis_bytes(snap);
+        let bytes = sift_snap_vis_bytes(snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()));
         let xids = if bytes > 0 {
             let mut eb = SiftErrBuf::default();
-            let p = sift_host_alloc(cx, ptr::null_mut(), bytes, 4, false, &mut eb);
+            let p = sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes, 4, false, &mut eb);
             if p.is_null() {
                 return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
@@ -563,7 +547,7 @@ pub(crate) fn build_hot_vis(
         } else {
             ptr::null_mut()
         };
-        let vis = sift_snap_vis_copy(snap, xids);
+        let vis = sift_snap_vis_copy(snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()), xids);
         Ok(HotVis { settled, settled_after, vis })
     }
 }
@@ -571,28 +555,28 @@ pub(crate) fn hot_claim_adopted(
     pool: *mut SiftPinCache,
     same: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
     key: *const u8,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> *mut HotHead {
     unsafe {
         let s = sift_pin_cache_replace(pool, same, key.cast());
         if s.is_null() {
             return ptr::null_mut();
         }
-        sift_pin_cache_fill(pool, s, cx);
+        sift_pin_cache_fill(pool, s, cx.map_or(ptr::null_mut(), |cx| cx.as_ptr()));
         s.cast::<HotHead>()
     }
 }
 pub(crate) fn hot_finish_commit(
     pool: *mut SiftPinCache,
     h: *mut HotHead,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     used: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = &mut *h;
         if !sift_cache_commit()? {
             with_hot(|_st| {
-                if h.slot.in_use && h.slot.used == used && h.slot.cx == cx {
+                if h.slot.in_use && h.slot.used == used && h.slot.cx == cx.as_ptr() {
                     sift_pin_cache_drop(pool, &raw mut h.slot);
                 }
             });
@@ -621,11 +605,10 @@ pub(crate) fn hot_hit(
         true
     }
 }
-pub(crate) unsafe fn sift_scope_hot_sub_get(key: &CScopeHotSubKey, len: &mut u32) -> *const u8 {
+pub(crate) unsafe fn with_hot_sub<T>(key: &CScopeHotSubKey, read: impl FnOnce(&[u8]) -> T) -> Option<T> {
     unsafe {
-        let k = *key;
         with_hot(|st| {
-            let idx = sub_find(st, &k);
+            let idx = sub_find(st, key);
             let hit = idx != HOT_SUB_NONE;
             if xs_on() {
                 let xs = &mut *sift_scope_xs.as_ptr();
@@ -637,7 +620,7 @@ pub(crate) unsafe fn sift_scope_hot_sub_get(key: &CScopeHotSubKey, len: &mut u32
             }
             if !hit {
                 st.counts.misses += 1;
-                return ptr::null();
+                return None;
             }
             st.counts.hits += 1;
             st.sub_slots[idx as usize].used = sift_cache_tick();
@@ -645,37 +628,30 @@ pub(crate) unsafe fn sift_scope_hot_sub_get(key: &CScopeHotSubKey, len: &mut u32
                 sub_lru_unlink(st, idx);
                 sub_lru_push_head(st, idx);
             }
-            *len = st.sub_slots[idx as usize].len;
-            st.sub_slots[idx as usize].bytes
+            let slot = &st.sub_slots[idx as usize];
+            Some(read(sift_pg_base::guard::opt_slice(slot.bytes, slot.len as usize)))
         })
     }
 }
-pub(crate) unsafe fn sift_scope_hot_sub_copy(
-    key: &CScopeHotSubKey,
-    off: u32,
-    len: u32,
-    expect_total: u32,
-    dst: *mut u8,
-) -> bool {
+pub(crate) fn copy_hot_sub(key: &CScopeHotSubKey, off: u32, total: u32, dst: &mut [u8]) -> bool {
     unsafe {
-        let mut clen = 0u32;
-        let cached = sift_scope_hot_sub_get(key, &mut clen);
-        if cached.is_null() || clen != expect_total || off > clen || len > clen - off {
-            return false;
-        }
-        if len > 0 {
-            sift_pg_base::guard::copy_opt(cached.add(off as usize), dst, len as usize);
-        }
-        true
+        with_hot_sub(key, |bytes| {
+            if bytes.len() != total as usize {
+                return false;
+            }
+            let Some(src) = bytes.get(off as usize..).and_then(|tail| tail.get(..dst.len())) else {
+                return false;
+            };
+            dst.copy_from_slice(src);
+            true
+        })
+        .unwrap_or(false)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
-    key_ptr: &CScopeHotSubKey,
-    relhash: u32,
-    bytes: *const u8,
-    len: u32,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn hot_put(key_ptr: &CScopeHotSubKey, relhash: u32, bytes: &[u8]) -> Result<bool, sift_host::SiftError> {
+    let Ok(len) = u32::try_from(bytes.len()) else {
+        return Ok(false);
+    };
     unsafe {
         let key = *key_ptr;
         ensure_hot_registered();
@@ -695,12 +671,10 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
             false
         });
         if hit_same_len {
-            *ok_out = true;
-            return Ok(());
+            return Ok(true);
         }
         if !sift_cache_room((len as usize).max(1))? {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let mut eb = SiftErrBuf::default();
         let cx = {
@@ -714,7 +688,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
             return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         if len > 0 {
-            sift_pg_base::guard::copy_opt(bytes, copy, len as usize);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy, bytes.len());
         }
         sift_cache_adopt(cx)?;
         let (nidx, used) = with_hot(|st| {
@@ -760,7 +734,6 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
                 }
             });
         }
-        *ok_out = committed;
-        Ok(())
+        Ok(committed)
     }
 }

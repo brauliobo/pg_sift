@@ -108,22 +108,22 @@ fn offer_run_topk(
         if sp.time_leaf < 0 || (sp.flags & SIFT_SMETA_MULTISET) != 0 {
             return;
         }
-        let (nrings, start) = ((*v.nrings) as usize, u32::from(rn.start));
+        let rings = sift_pg_base::guard::opt_slice_mut(k.ring, *v.nrings as usize);
+        let start = u32::from(rn.start);
         let end = start + u32::from(rn.len);
         for r in start..end {
             let ri = r as usize;
             if rows.time_null.is_null() || sift_pg_base::guard::opt_slice(rows.time_null, rows.n as usize)[ri] == 0 {
                 let ts = sift_pg_base::guard::opt_slice(rows.time, rows.n as usize)[ri];
-                if sift_topk_wants(k.ring, ts) {
-                    sift_topk_offer_excl(k.ring, ts, gidx, r, excl);
+                if sift_topk_wants(&mut rings[0], ts) {
+                    sift_topk_offer_excl(&mut rings[0], ts, gidx, r, excl);
                 }
             }
-            for q in 1..nrings {
+            for (q, rq) in rings.iter_mut().enumerate().skip(1) {
                 if ((rows.want_extra >> (q - 1)) & 1) != 0
                     && (rows.extra_null[q - 1].is_null() || *rows.extra_null[q - 1].add(ri) == 0)
                 {
                     let ev = *rows.extra[q - 1].add(ri);
-                    let rq = k.ring.add(q);
                     if sift_topk_wants(rq, ev) {
                         sift_topk_offer_excl(rq, ev, gidx, r, excl);
                     }
@@ -265,7 +265,7 @@ pub(super) unsafe fn granule_cut(
         }
         let mut mset = SiftMembershipsC {
             cx: v.gran_cx,
-            file: ptr::null_mut(),
+            file: None,
             items: ptr::null_mut(),
             runs: ptr::null_mut(),
             mtab: ptr::null_mut(),
@@ -386,9 +386,6 @@ pub(super) unsafe fn granule_cut(
             r += len;
         }
         if !status.is_ok() {
-            if !mset.file.is_null() {
-                sift_host_buffile_close(mset.file);
-            }
             return status;
         }
         if mset.total == 0 {
@@ -397,25 +394,23 @@ pub(super) unsafe fn granule_cut(
         }
         status = sift_rs_f2a_sbld_member_sort(&mut mset);
         if !status.is_ok() {
-            if !mset.file.is_null() {
-                sift_host_buffile_close(mset.file);
-            }
             return status;
         }
         #[cfg(feature = "testing")]
         {
             (*b).fanout.memberships += mset.row_total;
-            (*b).fanout.spills += u64::from(!mset.file.is_null());
+            (*b).fanout.spills += u64::from(mset.file.is_some());
         }
-        if !mset.file.is_null() {
+        if mset.file.is_some() {
             sift_f2a_bld_testing_member_spill();
         }
         let sel = if !mset.items.is_null() {
             mset.items.cast::<u32>()
         } else {
-            palloc_in(v.gran_cx, size_of::<u32>() * SIFT_GRANULE_ROWS, false).cast::<u32>()
+            palloc_in(sift_pg_base::pg::context(v.gran_cx), size_of::<u32>() * SIFT_GRANULE_ROWS, false).cast::<u32>()
         };
-        let gp = mset.peak.max(sift_f2a_mcxt_mem_allocated(v.gran_cx, true)) + size_of::<SiftMembershipsC>();
+        let gp = mset.peak.max(sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(v.gran_cx), true))
+            + size_of::<SiftMembershipsC>();
         *v.gran_peak = (*v.gran_peak).max(gp);
         let budget = *v.budget;
         let rec_bytes = crate::f2::cube::extrema::rec_size(&sp.shape, 1);
@@ -442,15 +437,16 @@ pub(super) unsafe fn granule_cut(
         if fold_members {
             status = sift_rs_f2a_sbld_fold_members(&mut *b, rows, mset.runs, mset.nruns, mset.nuniq, &mut folds);
             if status.is_ok() {
-                seen = palloc_in(v.gran_cx, size_of::<u32>() * (mset.nuniq as usize), true).cast::<u32>();
+                seen = palloc_in(sift_pg_base::pg::context(v.gran_cx), size_of::<u32>() * (mset.nuniq as usize), true)
+                    .cast::<u32>();
             }
         }
         let seen = sift_pg_base::guard::opt_slice_mut(seen, mset.nuniq as usize);
         let runs = sift_pg_base::guard::opt_slice(mset.runs, mset.nruns as usize);
         while status.is_ok() && mset.head != u64::MAX {
             let ord = (mset.head >> 32) as u32;
-            let k = match sbld_prepare_key(b, ord) {
-                Ok(v) => v,
+            let k = match sbld_prepare_key(&mut *b, ord) {
+                Ok(id) => ptr::from_mut((*b).key_mut(id)),
                 Err(e) => {
                     status = Err(e);
                     break;
@@ -596,7 +592,7 @@ pub(super) unsafe fn granule_cut(
                         v,
                         sp,
                         gidx,
-                        &raw const thin,
+                        &thin,
                         &mut slice,
                     );
                 } else if nkey_inc != h.nrows {
@@ -617,14 +613,11 @@ pub(super) unsafe fn granule_cut(
             }
         }
         if !folds.is_null() {
-            sift_rs_f2a_sbld_free_member_folds(b);
+            sift_rs_f2a_sbld_free_member_folds(&*b);
         }
         pfree(sel);
         if !mset.runs.is_null() {
             pfree(mset.runs);
-        }
-        if !mset.file.is_null() {
-            sift_host_buffile_close(mset.file);
         }
         if status.is_ok() {
             *touched_out = true;

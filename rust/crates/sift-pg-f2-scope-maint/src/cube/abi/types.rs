@@ -10,7 +10,7 @@ pub use sift_f2_cube::abi_types_core::{
 };
 /// C-ABI mirror of `SiftMemberFold` (1704 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftMemberFoldC {
     pub member: i64,
     pub all: SiftScopeCubeAccC,

@@ -52,8 +52,8 @@ pub(super) fn fmix64(mut k: u64) -> u64 {
 pub(super) fn fold64(h: u64, v: u64) -> u64 {
     fmix64(h ^ v.wrapping_mul(0x9e3779b97f4a7c15))
 }
-pub(crate) fn preagg_index_granularity_rs(index: *const sift_abi::HostRel) -> c_int {
-    let opt = rel_options(index).cast::<CPdlPreaggIndexOptions>();
+pub(crate) fn preagg_index_granularity_rs(index: &sift_abi::HostRel) -> c_int {
+    let opt = rel_options(index.as_ptr()).cast::<CPdlPreaggIndexOptions>();
     if opt.is_null() { PDL_PREAGG_PART } else { unsafe { (*opt).granularity } }
 }
 pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftError> {
@@ -74,13 +74,13 @@ pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftE
         }
         let r = (|| -> Result<(), SiftError> {
             if rel_indrelid(index.cast()) != my_heap
-                && (rel_indflags(index.cast()) & 3) == 3
-                && !list_lookup_option_ptr(index.cast()).is_null()
-                && derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC
+                && (rel_indflags(unsafe { index.cast::<sift_abi::HostRel>().as_ref() }) & 3) == 3
+                && !list_lookup_option_ptr(unsafe { &*index.cast::<sift_abi::HostRel>() }).is_null()
+                && derived_refresh_mode_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }) == PDL_DERIVED_ASYNC
             {
                 crate::host::sift_maint_rel_obs_note_trigger(db, edge.rel, PDL_DTRIG_LOOKUP_JOURNAL);
 
-                derived_request_delayed_rs(index.cast())?;
+                derived_request_delayed_rs(unsafe { &*index.cast::<sift_abi::HostRel>() })?;
             }
             Ok(())
         })();
@@ -294,13 +294,14 @@ pub(super) fn parse_cond_node(
 }
 pub(crate) fn preagg_cond_parse_raw_rs(
     raw_expr: *const c_void,
-    heap: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
     att_leaf: *const i16,
     schema: *const CColSchema,
     out: &mut SiftPreaggCondPredC,
 ) -> Result<bool, SiftError> {
     *out = <SiftPreaggCondPredC as sift_pg_base::zero::FromZeros>::new_zeroed();
-    let ctx = CondParseCtx { is_raw: true, heap, att_leaf, schema, first: ptr::null(), phys_map: ptr::null() };
+    let ctx =
+        CondParseCtx { is_raw: true, heap: heap.as_ptr(), att_leaf, schema, first: ptr::null(), phys_map: ptr::null() };
     if !parse_cond_node(raw_expr.cast(), &ctx, out)? || out.nterms == 0 {
         return Ok(false);
     }
@@ -314,7 +315,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(
     out: *mut sift_abi::ffi::CStringInfoData,
 ) {
     pg_call(|| {
-        let mut s = format!(" {}", preagg_index_granularity_rs(index.cast()));
+        let mut s = format!(" {}", preagg_index_granularity_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }));
         let opts = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
         if !opts.is_null() {
             let o = unsafe { &*opts };
@@ -345,11 +346,11 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_col_delta_bloom(spec: *const sift_ab
     unsafe { (*spec.cast::<CPreaggIndexSpec>()).att_bloom }
 }
 pub unsafe extern "C" fn sift_preagg_index_granularity(index: *mut sift_abi::HostRel) -> c_int {
-    preagg_index_granularity_rs(index.cast())
+    preagg_index_granularity_rs(unsafe { &*index.cast::<sift_abi::HostRel>() })
 }
 pub(crate) unsafe fn sift_host_preagg_verdict_cert_get(
     verdict: *const SiftJournalVerdict,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     current_out: *mut bool,
 ) -> bool {
     unsafe {
@@ -358,9 +359,9 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_get(
         }
         let v = &*verdict;
         let mut so = [0u64; 4];
-        sift_pdl_snapshot(snap, so.as_mut_ptr().cast());
+        sift_pdl_snapshot(snap.as_ptr(), so.as_mut_ptr().cast());
         if !v.certified_checked
-            || v.certified_snap != snap.cast()
+            || v.certified_snap != snap.as_ptr().cast()
             || v.certified_completions != so[1]
             || v.certified_cid != (so[2] as u32)
         {
@@ -372,18 +373,18 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_get(
 }
 pub(crate) unsafe fn sift_host_preagg_verdict_cert_set(
     verdict: *mut SiftJournalVerdict,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     current: bool,
 ) {
     if verdict.is_null() {
         return;
     }
     let mut so = [0u64; 4];
-    sift_pdl_snapshot(snap, so.as_mut_ptr().cast());
+    sift_pdl_snapshot(snap.as_ptr(), so.as_mut_ptr().cast());
     let v = unsafe { &mut *verdict };
     v.certified_checked = true;
     v.certified_current = current;
-    v.certified_snap = snap.cast();
+    v.certified_snap = snap.as_ptr().cast();
     v.certified_completions = so[1];
     v.certified_cid = so[2] as u32;
 }
@@ -399,10 +400,11 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_info(
         true
     }
 }
-pub(crate) unsafe fn sift_preagg_verdict(index: *mut sift_abi::HostRel) -> *mut SiftJournalVerdict {
+pub(crate) unsafe fn sift_preagg_verdict(index: Option<&sift_abi::HostRel>) -> *mut SiftJournalVerdict {
     pg_call_val(|| {
         f2c_phase_visit(167);
-        let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
+        let opt =
+            rel_options(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()).cast::<CPdlPreaggIndexOptions>();
         if opt.is_null() || unsafe { (*opt).list_lookup == 0 } {
             return Ok(ptr::null_mut());
         }

@@ -49,7 +49,7 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
         let (mr, nr) = (m, &*n);
         let ref_off = sift_rs_f2a_scope_l1_base(m, nr)?;
         let view = mr.l1.get().view(ref_off, u64::from(nr.ref_len))?;
-        let mut c = WireCurC::from_raw(view.as_ptr().cast(), nr.ref_len as usize);
+        let mut c = WireCursor::new(&view);
         let mut prev = 0i64;
         let out_s = sift_pg_base::guard::opt_slice_mut(out, (u32::from(nr.nrefs)) as usize);
         for i in 0..u32::from(nr.nrefs) {
@@ -68,7 +68,6 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
             }
             out_s[i as usize] = SiftScopeGranRefC { global_granule_idx: prev as u32, slice_id: slice };
         }
-        drop(view);
         if c.bad {
             return Err(crate::err_of(
                 SiftStatus::ErrCorruptOtherData,
@@ -362,8 +361,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             for i in 0..(months.n as usize) {
                 let ent = &mut e_s[i];
                 if ent.month_id == month {
-                    *out = ent.cube;
-                    ent.cube = sift_pg_base::zero::FromZeros::new_zeroed();
+                    *out = core::mem::take(&mut ent.cube);
                     found = true;
                     break;
                 }

@@ -1,5 +1,5 @@
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeEditC, SiftScopeL2RootC};
-use crate::f2::cube::cube::{sift_scube_dset_append, sift_scube_free};
+use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::dayblock::sift_scube_flatten_leaves;
 use crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out;
 use crate::f2::cube::overlay::sift_scope_edit_free;
@@ -7,9 +7,8 @@ use crate::pg::externs::sift_f2_invalidator_register;
 use crate::scope::store::added_rt::{EmDayMemoKey, ExtraDsets, sift_f2b_hook_delta_em_scope_key};
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::delta::rt::{
-    sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence, sift_f2b_hook_delta_find_root_ord,
-    sift_f2b_hook_delta_range_classify_edits, sift_f2b_hook_delta_range_meta_info,
-    sift_f2b_hook_delta_range_patch_edits, sift_f2b_hook_delta_read_period_cube,
+    sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence, sift_f2b_hook_delta_range_classify_edits,
+    sift_f2b_hook_delta_range_meta_info, sift_f2b_hook_delta_range_patch_edits, sift_f2b_hook_delta_read_period_cube,
 };
 use crate::scope::store::delta::serve::{
     CSiftScopeQueryNeeds, fold_into, key_cube, query_need_mask, range_bounds, range_cube_dims, slice_cube,
@@ -21,7 +20,6 @@ use crate::scope::store::pg::pg_try_copy;
 use crate::scope::store::structs::ScopeHandle;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::cell::RefCell;
-use core::ptr;
 use sift_f2_cube::em_memo::{EmDayPresenceMemo, EmDayPresenceVal};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_month_range,
@@ -177,15 +175,10 @@ fn range_fill_dsets(
         if !have_cand {
             return Ok(false);
         }
-        let mut ids = ptr::null();
-        let mut nent = 0u32;
-        let mut d1m = -1i32;
-        let mut cand_ok = false;
-        sift_f2b_hook_delta_dset_cand_ids(sc, &cand, out, &mut ids, &mut nent, &mut d1m, &mut cand_ok);
-        if !cand_ok {
+        let Some((ids, d1m)) = sift_f2b_hook_delta_dset_cand_ids(sc, &cand, out) else {
             sift_scube_free(&mut cand);
             return Ok(false);
-        }
+        };
         let meas_mask = if d1m >= 0 { CSiftMeasMask::bit(d1m as u32) } else { CSiftMeasMask::ZERO };
         let use_memo = (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() > 0;
         let memo_ctx = if use_memo {
@@ -198,10 +191,8 @@ fn range_fill_dsets(
             None
         };
         let res: Result<bool, sift_host::SiftError> = (|| {
-            let ids_s = sift_pg_base::guard::opt_slice(ids, nent as usize);
-            for ei in 0..(nent as usize) {
+            for &ent_id in ids {
                 sift_pg_base::pg::error::check_interrupts()?;
-                let ent_id = ids_s[ei];
                 if !removed.is_empty() && removed.binary_search(&ent_id).is_ok() {
                     continue;
                 }
@@ -247,9 +238,9 @@ fn range_fill_dsets(
                     return Ok(false);
                 }
                 if any_row {
-                    sift_scube_dset_append(out, 0, &ent_id, 1);
+                    (&mut *out).append_dset(0, Some(&[ent_id]))?;
                     if d1m >= 0 && present.test(d1m as u32) {
-                        sift_scube_dset_append(out, 1, &ent_id, 1);
+                        (&mut *out).append_dset(1, Some(&[ent_id]))?;
                     }
                 }
             }
@@ -346,12 +337,9 @@ pub fn range_cube(
             *served = false;
             return Ok(false);
         }
-        let mut root_buf = SiftScopeL2RootC::default();
-        let (found_root, key_ord) = {
-            let mut __ho_val = (false, 0u32);
-            let (found_root, key_ord) = &mut __ho_val;
-            (sift_f2b_hook_delta_find_root_ord(sc, key, found_root, key_ord, &mut root_buf)).map(|()| __ho_val)
-        }?;
+        let root = crate::cube::object::sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)?;
+        let found_root = root.is_some();
+        let (key_ord, root_buf) = root.unwrap_or((u32::MAX, SiftScopeL2RootC::default()));
         let mut edit_guard = RangeEditGuard(SiftScopeEditC::default());
         if nchanged > 0 {
             let mut can_range = false;
@@ -448,9 +436,9 @@ pub fn range_cube(
             if have_base && any_dirty {
                 let mut gone = SiftScopeCubeAccC::default();
                 let wspan = CSiftScopeSpan { lo: whole_lo, hi: whole_hi, all: false, hi_open: false, pad: [0; 6] };
-                let p = sc.entity.arg;
+                let p = sc.parts;
                 let mut wg = 0i32;
-                let r_g = sift_rs_f2b_gone_span_cube(&*p, key, wspan, (&raw mut gone).cast(), &mut wg);
+                let r_g = sift_rs_f2b_gone_span_cube(&*p, key, wspan, &mut gone, &mut wg);
                 if let Err(e) = r_g {
                     sift_scube_free(out);
                     return Err(e);
@@ -520,16 +508,18 @@ pub fn range_cube(
                 }
             }
             if has_added_cb {
-                let mut added = SiftScopeCubeAccC::default();
                 let wspan = CSiftScopeSpan { lo: whole_lo, hi: whole_hi, all: false, hi_open: false, pad: [0; 6] };
-                let (res_a, has_a) = match sc.added_cube(key, wspan, &mut added) {
-                    Ok(has) => (Ok(()), has),
-                    Err(e) => (Err(e), false),
-                };
-                if has_a && want_dist_days {
-                    extra_dsets.collect_from(&added);
+                let added = sc.entity().added_cube(key, wspan).inspect_err(|_| {
+                    if have {
+                        sift_scube_free(out);
+                    }
+                })?;
+                if let Some(mut added) = added {
+                    if want_dist_days {
+                        extra_dsets.collect_from(&added);
+                    }
+                    fold_into(out, &mut have, &mut added)?;
                 }
-                fold_checked(out, &mut have, res_a, has_a, &mut added)?;
             }
         }
         if let Some((e_lo, e_hi)) = bounds.leading_edge_slice(c_lo, c_hi) {
@@ -567,7 +557,7 @@ pub fn range_cube(
                             return Ok(false);
                         }
                     }
-                    extra_dsets.apply_to(sc, out);
+                    extra_dsets.apply_to(sc, out)?;
                 }
                 *served = true;
                 return Ok(true);

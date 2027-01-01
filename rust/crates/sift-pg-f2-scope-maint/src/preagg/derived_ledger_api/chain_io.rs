@@ -89,12 +89,7 @@ struct CXlogBuf {
 }
 sift_pg_base::from_zeros!(CXlogBuf);
 const _: () = assert!(size_of::<CXlogBuf>() == 80);
-#[repr(C)]
-struct CScopePlanSynopsisBuf {
-    _raw: [u64; 254],
-}
-sift_pg_base::from_zeros!(CScopePlanSynopsisBuf);
-const _: () = assert!(size_of::<CScopePlanSynopsisBuf>() == 2032);
+use crate::scope::store::plan_synopsis::CScopePlanSynopsis;
 use sift_pg_base::pg::externs::{sift_format_version, sift_format_write_ceiling};
 unsafe extern "C" {
     fn sift_manifest_publish_lock(index: *mut sift_abi::HostRel, mode: c_int) -> CManifestPublish;
@@ -108,7 +103,7 @@ fn col_meta_base_size(m: &CColMetaPageData) -> usize {
     base + usize::from(m.inline_len)
 }
 pub(super) unsafe fn sift_host_derived_meta_info(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     meta: *const CColMetaPageData,
     out: &mut CDerivedMetaInfo,
 ) {
@@ -129,7 +124,11 @@ pub(super) unsafe fn sift_host_derived_meta_info(
         };
     }
 }
-unsafe fn check_legacy_header(rel: *mut sift_abi::HostRel, page: *const u8, blk: u32) -> *const CDerivedLinkPageHdr {
+unsafe fn check_legacy_header(
+    rel: Option<&sift_abi::HostRel>,
+    page: *const u8,
+    blk: u32,
+) -> *const CDerivedLinkPageHdr {
     unsafe {
         let p = page.add(SIFT_PAGE_DATA_OFFSET).cast::<CDerivedLinkPageHdr>();
         let hdr = &*p;
@@ -149,7 +148,7 @@ unsafe fn check_legacy_header(rel: *mut sift_abi::HostRel, page: *const u8, blk:
     }
 }
 pub(super) unsafe fn sift_host_derived_chain_read_first(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     meta: *const CColMetaPageData,
     header: *mut SiftDerivedLinkHeader,
     first: *mut SiftDerivedRecord,
@@ -190,7 +189,7 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
     unsafe {
         let r = &mut *arg.cast::<LegacyLedgerRead<'_>>();
         let l = &mut *r.ledger;
-        let p = check_legacy_header(index, page, blk);
+        let p = check_legacy_header(index.cast::<sift_abi::HostRel>().as_ref(), page, blk);
         let ph = &*p;
         if l.blocks.is_empty() {
             l.header = ph.header;
@@ -203,7 +202,7 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
             || !hdr_same
         {
             sift_host_derived_corrupt_blk(
-                index,
+                index.cast::<sift_abi::HostRel>().as_ref(),
                 blk,
                 c"Block %u does not agree with the derived link ledger.".as_ptr(),
             );
@@ -224,7 +223,7 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
                         && ((*prev).link.derived_gen == 0 || l.header.link_mode == SIFT_DERIVED_PART_1TO1)));
             if item.link.src_gen == 0 || item.link.derived_gen != item.part.part_gen || bad_order {
                 sift_host_derived_corrupt_blk(
-                    index,
+                    index.cast::<sift_abi::HostRel>().as_ref(),
                     blk,
                     c"Block %u holds an invalid or unordered derived link.".as_ptr(),
                 );
@@ -296,7 +295,7 @@ struct LegacyLedgerWrite<'a> {
 unsafe extern "C" fn legacy_alloc_page(index: *mut sift_abi::HostRel, arg: *mut c_void) -> u32 {
     unsafe {
         let w = &*arg.cast::<LegacyLedgerWrite<'_>>();
-        crate::pg_result_val(index, || (*w.guard).alloc_meta(&*index))
+        crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || (*w.guard).alloc_meta(&*index))
     }
 }
 unsafe extern "C" fn legacy_fill_page(img: *mut u8, from: c_int, count: c_int, next: u32, arg: *mut c_void) {
@@ -352,7 +351,7 @@ unsafe fn ledger_write_body(
         let mut nblocks: c_int = 0;
         let has_lookup_refs = ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS);
         let has_slices = ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE);
-        let is_scope = sift_host_derived_check_kind(index) == SIFT_AM_SCOPE;
+        let is_scope = sift_host_derived_check_kind(index.cast::<sift_abi::HostRel>().as_ref()) == SIFT_AM_SCOPE;
         #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
         let mut directory = !is_scope;
         #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
@@ -392,14 +391,14 @@ unsafe fn ledger_write_body(
         };
         let carry_syn = !reuse_syn && !is_scope && sift_preagg_cost_synopsis_may_carry(ledger, previous);
         let mut synopsis = <SiftPreaggCostSynopsisC as FromZeros>::new_zeroed();
-        let mut scope_syn = <CScopePlanSynopsisBuf as FromZeros>::new_zeroed();
+        let mut scope_syn = <CScopePlanSynopsis as FromZeros>::new_zeroed();
         let (mut has_synopsis, mut has_scope_syn) = (false, false);
         if !reuse_syn && !carry_syn {
             if is_scope {
                 has_scope_syn = crate::f2::scope::store::io_api::sift_scope_plan_synopsis_build(
-                    index,
+                    index.cast::<sift_abi::HostRel>().as_ref(),
                     ptr::from_ref(ledger).cast(),
-                    (&raw mut scope_syn).cast(),
+                    &mut scope_syn,
                 );
             } else {
                 let dflags = if v4 {
@@ -411,28 +410,39 @@ unsafe fn ledger_write_body(
                 } else {
                     0
                 } | if has_slices { SIFT_F24_DERIVED_PAYLOAD_SLICES } else { 0 };
-                has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, pgen, dflags, &mut synopsis);
+                has_synopsis = sift_preagg_cost_synopsis_build(
+                    index.cast::<sift_abi::HostRel>().as_ref(),
+                    ledger,
+                    blk,
+                    pgen,
+                    dflags,
+                    &mut synopsis,
+                );
             }
         }
         sift_host_derived_ledger_crash_and_phase(0, below != INVALID_BLOCK_NUMBER);
         *publish = sift_manifest_publish_lock(index, 0);
         let mut xlog = <CXlogBuf as FromZeros>::new_zeroed();
         let mut horizon = 0u64;
-        let page = sift_host_derived_meta_xlog_begin(index, (&raw mut xlog).cast(), &mut horizon);
+        let page = sift_host_derived_meta_xlog_begin(
+            index.cast::<sift_abi::HostRel>().as_ref(),
+            (&raw mut xlog).cast(),
+            &mut horizon,
+        );
         let meta = &mut *page.add(SIFT_PAGE_DATA_OFFSET).cast::<CColMetaPageData>();
         if reuse_syn || carry_syn {
             let base_end = col_meta_base_size(meta);
             let ss = usize::from(meta.struct_size);
             let tlen = ss.saturating_sub(base_end);
             if tlen > 0 {
-                let tail = page.add(SIFT_PAGE_DATA_OFFSET + base_end).cast();
+                let tail: *mut core::ffi::c_void = page.add(SIFT_PAGE_DATA_OFFSET + base_end).cast();
                 if is_scope {
-                    has_scope_syn = sift_scope_plan_synopsis_decode(
-                        core::ptr::from_ref(meta).cast(),
-                        tail,
-                        tlen,
-                        (&raw mut scope_syn).cast(),
-                    );
+                    has_scope_syn = ss <= BLCKSZ - SIFT_PAGE_DATA_OFFSET
+                        && sift_scope_plan_synopsis_decode(
+                            &*core::ptr::from_ref(meta).cast(),
+                            sift_pg_base::guard::opt_slice(tail.cast(), tlen),
+                            &mut scope_syn,
+                        );
                 } else if sift_preagg_cost_synopsis_decode(core::ptr::from_ref(meta).cast(), tail, tlen, &mut synopsis)
                 {
                     has_synopsis = true;
@@ -477,8 +487,8 @@ unsafe fn ledger_write_body(
         meta.total_bytes = ledger.header.total_derived_bytes;
         if is_scope {
             crate::f2::scope::store::io_api::sift_scope_plan_synopsis_apply(
-                page.cast(),
-                (&raw const scope_syn).cast(),
+                &mut *page.cast::<[u8; BLCKSZ]>(),
+                &scope_syn,
                 has_scope_syn,
             );
         } else {
@@ -495,13 +505,20 @@ unsafe fn ledger_write_body(
             *diff = ptr::null_mut();
             sift_host_derived_ledger_crash_and_phase(1, true);
             sift_fsm_meta_pool_drain(&*index);
-            sift_rs_derived_retire_records(index, sort, prev, horizon, blocks, nblocks);
+            sift_rs_derived_retire_records(
+                index.cast::<sift_abi::HostRel>().as_ref(),
+                sort,
+                prev,
+                horizon,
+                blocks,
+                nblocks,
+            );
             sift_host_derived_ledger_crash_and_phase(2, true);
         }
     }
 }
 pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
     parts: &mut UncommittedGuard,
@@ -510,16 +527,31 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
 ) {
     unsafe {
         let track = if sift_maint_step_active() && sift_host_derived_check_kind(index) == SIFT_AM_SCOPE {
-            index
+            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())
         } else {
             ptr::null_mut()
         };
         let old_track = sift_f2_track_metadata(track.as_ref());
-        let mut state = (CManifestPublish::default(), ptr::null_mut::<c_void>(), UncommittedGuard::new(index), parts);
+        let mut state = (
+            CManifestPublish::default(),
+            ptr::null_mut::<c_void>(),
+            UncommittedGuard::new(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())),
+            parts,
+        );
         run_with_try_with(
             &mut state,
             |(publish, diff, guard, parts)| {
-                ledger_write_body(index, ledger, previous, parts, below, reuse_syn, guard, publish, diff);
+                ledger_write_body(
+                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                    ledger,
+                    previous,
+                    parts,
+                    below,
+                    reuse_syn,
+                    guard,
+                    publish,
+                    diff,
+                );
             },
             |(publish, diff, guard, _)| {
                 sift_manifest_publish_unlock(*publish);

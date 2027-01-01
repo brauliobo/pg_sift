@@ -15,15 +15,14 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_scope_store::delta_journal::{SIFT_SCOPE_POOL_MAX_INLINE, scpool_clamp_inline_limit};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgBytes;
 const _: () = assert!(SIFT_SCOPE_POOL_MAX_INLINE == SIFT_MEM_POOL_MAX_INLINE);
 pub mod sort;
 use sift_abi::pg::BLCKSZ;
 pub(crate) use sort::{
-    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_seal,
-    sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_close, sift_scpool_find_source, sift_scpool_section,
-    sift_scsort_close, sift_scsort_init,
+    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scsort_finish,
+    sift_rs_f2a_scsort_put, sift_scpool_close, sift_scpool_find_source, sift_scpool_section, sift_scsort_close,
+    sift_scsort_init,
 };
 #[inline]
 const fn spill_room(limit: u64) -> u64 {
@@ -52,8 +51,11 @@ fn pool_next_cap(buf: &StringInfoDataC, len: u64) -> u64 {
     cap << shift
 }
 fn pool_budget_live(budget: &SiftScopePoolBudgetC) -> u64 {
-    let live =
-        if !budget.live_cx.is_null() { unsafe { sift_f2a_mcxt_mem_allocated(budget.live_cx, true) as u64 } } else { 0 };
+    let live = if !budget.live_cx.is_null() {
+        unsafe { sift_f2a_mcxt_mem_allocated(sift_pg_base::pg::context(budget.live_cx), true) as u64 }
+    } else {
+        0
+    };
     budget.used.max(live)
 }
 fn pool_budget_charge(p: &mut SiftScopePoolC, want_cap: u64) -> bool {
@@ -107,20 +109,18 @@ fn pool_write(p: &mut SiftScopePoolC, bytes: &[u8]) -> Result<(), sift_host::Sif
 }
 pub unsafe fn sift_rs_f2a_scpool_init_blk(
     p: *mut SiftScopePoolC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     limit: u64,
     blk: u32,
     nslots: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-        let pr = {
-            *p = sift_pg_base::zero::FromZeros::new_zeroed();
-            &mut *p
-        };
-        pr.mcxt = mcxt;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
+        p.write(sift_pg_base::zero::FromZeros::new_zeroed());
+        let pr = &mut *p;
+        pr.mcxt = mcxt.as_ptr();
         pr.limit = scpool_clamp_inline_limit(limit);
-        pr.spill = Spill::new(ptr::null_mut(), mcxt, c"scope pool", blk, nslots);
+        pr.spill = Spill::new(None, mcxt.as_ptr(), c"scope pool", blk, nslots);
         let data = palloc(1024, false).cast::<c_char>();
         sift_pg_base::guard::write_opt(data, 0);
         pr.bytes = StringInfoDataC { data, len: 0, maxlen: 1024, cursor: 0 };
@@ -130,14 +130,14 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
 }
 pub unsafe fn sift_rs_f2a_scpool_init(
     p: *mut SiftScopePoolC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS) }
 }
 pub unsafe fn sift_rs_f2a_scpool_init_entries(
     p: *mut SiftScopePoolC,
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pool(0);
@@ -146,11 +146,11 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
         if data.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
-        *p = sift_pg_base::zero::FromZeros::new_zeroed();
+        p.write(sift_pg_base::zero::FromZeros::new_zeroed());
         let pr = &mut *p;
-        pr.mcxt = parent;
+        pr.mcxt = parent.as_ptr();
         pr.limit = (cap - 1) as u64;
-        pr.spill = Spill::new(ptr::null_mut(), parent, c"scope slice directory", 0, 0);
+        pr.spill = Spill::new(None, parent.as_ptr(), c"scope slice directory", 0, 0);
         *data = 0;
         pr.bytes = StringInfoDataC { data, len: 0, maxlen: cap, cursor: 0 };
         Ok(())
@@ -170,109 +170,6 @@ pub(crate) unsafe fn sift_scpool_attach_budget(p: *mut SiftScopePoolC, budget: *
                 br.peak = br.used;
             }
         }
-    }
-}
-pub unsafe fn sift_rs_f2a_scpool_append(
-    p: *mut SiftScopePoolC,
-    data: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if len == 0 {
-            return Ok(());
-        }
-        let pr = &mut *p;
-        if !pr.spill.is_open() {
-            let eff_limit = scpool_clamp_inline_limit(pr.limit);
-            let over_own = len > eff_limit || pr.owned_len > eff_limit - len;
-            let mut want_cap = if over_own { 0 } else { pool_next_cap(&pr.bytes, len) };
-            let mut over_shared = !over_own && !pool_budget_charge(pr, want_cap);
-            let tfl = sift_f2a_temp_file_limit();
-            if over_shared && tfl == 0 && !pr.shared.is_null() {
-                let (shared, need) = (&*pr.shared, (pr.bytes.len as u64) + len + 1);
-                let cur = pool_budget_live(shared);
-                let max_cap = if cur < shared.limit {
-                    (PG_MAX_ALLOC_SIZE as u64).min(pr.shared_held + (shared.limit - cur))
-                } else {
-                    pr.shared_held
-                };
-                if need <= max_cap {
-                    let step = (pr.bytes.maxlen as u64).max(BLCKSZ as u64) / 4;
-                    let grow = need.max((pr.bytes.maxlen as u64) + step.max(BLCKSZ as u64));
-                    want_cap = max_cap.min(grow);
-                    if pool_budget_charge(pr, want_cap) {
-                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
-                        pr.bytes.data = repalloc_or_alloc(pr.bytes.data.cast(), want_cap as usize).cast::<c_char>();
-                        pr.bytes.maxlen = want_cap as i32;
-                        drop(_mcxt);
-                        over_shared = false;
-                    }
-                }
-            }
-            if over_own || over_shared {
-                if tfl == 0 {
-                    let (need, lim) = if over_shared {
-                        let shared = &*pr.shared;
-                        let cur = pool_budget_live(shared);
-                        (cur + want_cap.saturating_sub(pr.shared_held), shared.limit)
-                    } else {
-                        (pr.owned_len + len, eff_limit)
-                    };
-                    let name = pr.spill.name();
-                    let msg = format!(
-                        "scope build pool \"{name}\" needs {need} bytes, more than its {lim}-byte memory budget with temp_file_limit = 0"
-                    );
-                    return Err(crate::err_of_hint(
-                        SiftStatus::ErrLimit,
-                        &msg,
-                        "Raise maintenance_work_mem or temp_file_limit.",
-                    ));
-                }
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
-                pr.spill.create_file()?;
-                #[cfg(feature = "testing")]
-                if pr.spill.block() == 0 {
-                    crate::cube::fanout::transition(pr);
-                }
-                let keep_prefix = pr.spill.block() != 0 && {
-                    pool_fit_spill(pr);
-                    !over_shared
-                        && (pr.shared.is_null() || {
-                            let shared = &*pr.shared;
-                            let live = pool_budget_live(shared);
-                            live + u64::from(pr.spill.block()) + BLCKSZ as u64 <= shared.limit
-                        })
-                };
-                let inline = core::mem::take(&mut pr.bytes);
-                let bytes = inline.data.cast::<u8>();
-                let res_w = if keep_prefix {
-                    pr.spill.adopt(bytes, inline.len as u64, eff_limit.min(inline.maxlen as u64), true)
-                } else {
-                    let copied = pool_write(pr, sift_pg_base::guard::opt_slice(bytes, inline.len as usize));
-                    pfree(bytes);
-                    copied
-                };
-                if !pr.spill.has_prefix() {
-                    pool_budget_release(pr);
-                }
-                drop(_mcxt);
-                res_w?;
-            }
-        }
-        if pr.spill.is_open() {
-            pool_write(pr, sift_pg_base::guard::opt_slice(data, len as usize))?;
-        } else {
-            PgBytes::from_mut((&raw mut pr.bytes).cast()).append(opt_slice(data, len as usize))?;
-            if !pr.shared.is_null() && (pr.bytes.maxlen as u64) < pr.shared_held {
-                let refund = pr.shared_held - (pr.bytes.maxlen as u64);
-                let shared = &mut *pr.shared;
-                shared.used -= shared.used.min(refund);
-                pr.shared_held -= refund;
-            }
-        }
-        pr.len += len;
-        pr.owned_len += len;
-        Ok(())
     }
 }
 /// Appends `len` bytes at `off` of `src` as the compressed blocks they are, when both files have equal blocks.
@@ -358,8 +255,106 @@ unsafe fn append_ref(p: &mut SiftScopePoolC, source: Section<'_>) -> Result<(), 
     }
 }
 impl ScopeOut for SiftScopePoolC {
-    fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        unsafe { sift_rs_f2a_scpool_append(self, bytes.as_ptr(), bytes.len() as u64) }
+    fn append(&mut self, data: &[u8]) -> Result<(), SiftError> {
+        let len = data.len() as u64;
+        unsafe {
+            if len == 0 {
+                return Ok(());
+            }
+
+            if !self.spill.is_open() {
+                let eff_limit = scpool_clamp_inline_limit(self.limit);
+                let over_own = len > eff_limit || self.owned_len > eff_limit - len;
+                let mut want_cap = if over_own { 0 } else { pool_next_cap(&self.bytes, len) };
+                let mut over_shared = !over_own && !pool_budget_charge(self, want_cap);
+                let tfl = sift_f2a_temp_file_limit();
+                if over_shared && tfl == 0 && !self.shared.is_null() {
+                    let (shared, need) = (&*self.shared, (self.bytes.len as u64) + len + 1);
+                    let cur = pool_budget_live(shared);
+                    let max_cap = if cur < shared.limit {
+                        (PG_MAX_ALLOC_SIZE as u64).min(self.shared_held + (shared.limit - cur))
+                    } else {
+                        self.shared_held
+                    };
+                    if need <= max_cap {
+                        let step = (self.bytes.maxlen as u64).max(BLCKSZ as u64) / 4;
+                        let grow = need.max((self.bytes.maxlen as u64) + step.max(BLCKSZ as u64));
+                        want_cap = max_cap.min(grow);
+                        if pool_budget_charge(self, want_cap) {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.mcxt);
+                            self.bytes.data =
+                                repalloc_or_alloc(self.bytes.data.cast(), want_cap as usize).cast::<c_char>();
+                            self.bytes.maxlen = want_cap as i32;
+                            drop(_mcxt);
+                            over_shared = false;
+                        }
+                    }
+                }
+                if over_own || over_shared {
+                    if tfl == 0 {
+                        let (need, lim) = if over_shared {
+                            let shared = &*self.shared;
+                            let cur = pool_budget_live(shared);
+                            (cur + want_cap.saturating_sub(self.shared_held), shared.limit)
+                        } else {
+                            (self.owned_len + len, eff_limit)
+                        };
+                        let name = self.spill.name();
+                        let msg = format!(
+                            "scope build pool \"{name}\" needs {need} bytes, more than its {lim}-byte memory budget with temp_file_limit = 0"
+                        );
+                        return Err(crate::err_of_hint(
+                            SiftStatus::ErrLimit,
+                            &msg,
+                            "Raise maintenance_work_mem or temp_file_limit.",
+                        ));
+                    }
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.mcxt);
+                    self.spill.create_file()?;
+                    #[cfg(feature = "testing")]
+                    if self.spill.block() == 0 {
+                        crate::cube::fanout::transition(self);
+                    }
+                    let keep_prefix = self.spill.block() != 0 && {
+                        pool_fit_spill(self);
+                        !over_shared
+                            && (self.shared.is_null() || {
+                                let shared = &*self.shared;
+                                let live = pool_budget_live(shared);
+                                live + u64::from(self.spill.block()) + BLCKSZ as u64 <= shared.limit
+                            })
+                    };
+                    let inline = core::mem::take(&mut self.bytes);
+                    let bytes = inline.data.cast::<u8>();
+                    let res_w = if keep_prefix {
+                        self.spill.adopt(bytes, inline.len as u64, eff_limit.min(inline.maxlen as u64), true)
+                    } else {
+                        let copied = pool_write(self, sift_pg_base::guard::opt_slice(bytes, inline.len as usize));
+                        pfree(bytes);
+                        copied
+                    };
+                    if !self.spill.has_prefix() {
+                        pool_budget_release(self);
+                    }
+                    drop(_mcxt);
+                    res_w?;
+                }
+            }
+            if self.spill.is_open() {
+                pool_write(self, data)?;
+            } else {
+                PgBytes::from_mut((&raw mut self.bytes).cast()).append(data)?;
+                if !self.shared.is_null() && (self.bytes.maxlen as u64) < self.shared_held {
+                    let refund = self.shared_held - (self.bytes.maxlen as u64);
+                    let shared = &mut *self.shared;
+                    shared.used -= shared.used.min(refund);
+                    self.shared_held -= refund;
+                }
+            }
+            self.len += len;
+            self.owned_len += len;
+            Ok(())
+        }
     }
     fn len(&self) -> u64 {
         self.len
@@ -418,16 +413,9 @@ impl ScopeOut for SiftScopePoolC {
     }
 }
 /// Takes `len` bytes of `section` by reference when the pool can, else as a copy.
-pub(crate) unsafe fn pool_take(
-    pool: *mut SiftScopePoolC,
-    section: Section<'_>,
-    off: u64,
-    len: u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        if (*pool).borrow(section, off, len)? {
-            return Ok(());
-        }
-        sift_rs_f2a_scpool_append_section(pool, section, off, len)
+pub(crate) fn pool_take(pool: &mut dyn ScopeOut, section: Section<'_>, off: u64, len: u64) -> Result<(), SiftError> {
+    if pool.borrow(section, off, len)? {
+        return Ok(());
     }
+    sift_rs_f2a_scpool_append_section(pool, section, off, len)
 }

@@ -270,8 +270,8 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
 pub(crate) unsafe fn sift_derived_list_view_unpack(
     buf: *const u8,
     len: usize,
-    snapshot: *mut sift_abi::HostSnap,
-    cx: *mut sift_abi::HostMemCtx,
+    snapshot: &sift_abi::HostSnap,
+    cx: &sift_abi::HostMemCtx,
 ) -> *mut CDerivedListBuildView {
     if len == 0 {
         return ptr::null_mut();
@@ -279,9 +279,9 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
     unsafe {
         let meta = buf.cast::<ViewPackMeta>().read_unaligned();
         let tail = buf.cast::<u8>().add(size_of::<ViewPackMeta>());
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         let view = host_alloc_array::<CDerivedListBuildView>(1, true);
-        (*view).snapshot = snapshot.cast();
+        (*view).snapshot = snapshot.as_ptr().cast();
         ((*view).stamps.journal, (*view).stamps.entity) = (meta.journals, meta.entity_index);
         ((*view).stamps.stamp, (*view).header) = (meta.stamps, meta.header);
         if meta.probe_bytes > 0 {
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
             sift_pg_base::guard::copy_opt(src_w, wbuf, meta.where_bytes);
             (*view).where_str = wbuf.cast();
         }
-        (*view).cx = cx.cast();
+        (*view).cx = cx.as_ptr().cast();
         drop(_mcxt);
         view
     }

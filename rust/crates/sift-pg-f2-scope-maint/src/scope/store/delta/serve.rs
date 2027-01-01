@@ -1,4 +1,4 @@
-use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeL2RootC};
+use crate::f2::cube::abi::SiftScopeCubeAccC;
 use crate::f2::cube::cube::{sift_rs_f2a_scube_merge, sift_scube_free};
 use crate::f2::cube::dayblock::sift_scube_flatten_leaves;
 use crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out;
@@ -36,7 +36,7 @@ pub struct CSiftScopeQueryNeeds {
 }
 const _: () = assert!(size_of::<CSiftScopeQueryNeeds>() == 72);
 use crate::scope::store::delta::rt::{
-    sift_f2b_hook_delta_key_ctx, sift_f2b_hook_delta_key_cube_changed, sift_f2b_hook_delta_key_cube_unchanged,
+    changed_members, sift_f2b_hook_delta_key_cube_changed, sift_f2b_hook_delta_key_cube_unchanged,
     sift_f2b_hook_delta_months_live, sift_f2b_hook_delta_slice_cube,
 };
 #[inline]
@@ -84,7 +84,7 @@ pub(crate) fn fold_into(
     unsafe {
         sift_scube_flatten_leaves(src);
         if !*have {
-            *dst = *src;
+            *dst = core::mem::take(src);
             *have = true;
             Ok(())
         } else {
@@ -103,24 +103,18 @@ pub fn key_cube(
     exact_out: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut root_buf = SiftScopeL2RootC::default();
-        let (unfiltered_excl, changed, nchanged, has_root) = {
-            let mut __ho_val = (false, ptr::null(), 0u32, false);
-            let (unfiltered_excl, changed, nchanged, has_root) = &mut __ho_val;
-            (sift_f2b_hook_delta_key_ctx(sc, key, unfiltered_excl, changed, nchanged, has_root, &mut root_buf))
-                .map(|()| __ho_val)
-        }?;
+        let root = crate::cube::object::sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)?.map(|(_, root)| root);
+        let changed = changed_members(sc, key);
         let mut qq = *q;
-        qq.unfiltered_excl = unfiltered_excl;
+        let p = sc.parts();
+        qq.unfiltered_excl = p.meta_dual_excl && !p.meta_excl_covered;
         *exact_out = true;
         let mut have = false;
-        if nchanged == 0 {
-            sift_f2b_hook_delta_key_cube_unchanged(sc, &root_buf, has_root, key, &qq, out, exact_out, &mut have)?;
+        if changed.is_empty() {
+            sift_f2b_hook_delta_key_cube_unchanged(sc, root.as_ref(), key, &qq, out, exact_out, &mut have)?;
             return Ok(have);
         }
-        sift_f2b_hook_delta_key_cube_changed(
-            sc, &root_buf, has_root, key, &qq, changed, nchanged, out, exact_out, &mut have,
-        )?;
+        sift_f2b_hook_delta_key_cube_changed(sc, root.as_ref(), key, &qq, changed, out, exact_out, &mut have)?;
         Ok(have)
     }
 }
@@ -399,10 +393,7 @@ pub fn added_rank(
     missing: i32,
     last_time: Option<i64>,
 ) -> Result<bool, SiftError> {
-    let mut cube = SiftScopeCubeAccC::default();
-    if !sc.added_cube(key, SPAN_ALL, &mut cube)? {
-        return Ok(false);
-    }
+    let Some(mut cube) = sc.entity().added_cube(key, SPAN_ALL)? else { return Ok(false) };
     // SAFETY: the read above filled the cube.
     unsafe { sift_scube_free(&mut cube) };
     Ok(ring != 0 || missing > 0 || last_time.is_none_or(|last| cube.has_time && cube.time_max >= last))

@@ -1,15 +1,15 @@
-use super::abi::pg::cube_reads::sift_pg_cube_read_debug;
 use super::abi::{RustScopeBuild, SiftEmitC, SiftScopeL0SliceEntryC, SiftScopePoolC, record_bytes};
 use super::emit::scope_l0_entry_bytes;
 use super::evict::{ST_IMPURE, ST_ROW_DECODES, ST_RUNS};
+use sift_pg_base::abi::engine::PG_ELEVEL_DEBUG1;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::pg::externs::MyProcPid;
 use sift_pg_sys::pg::GetMemoryChunkSpace;
 
 fn report(kind: &str, fields: core::fmt::Arguments<'_>) {
     let pid = unsafe { MyProcPid };
-    let msg = format!("scope {kind} pid={pid} {fields}\0");
-    unsafe { sift_pg_cube_read_debug(msg.as_ptr().cast()) };
+    let msg = format!("scope {kind} pid={pid} {fields}");
+    crate::preagg::pdl::pg_call(|| crate::preagg::pdl::ereport_pg(PG_ELEVEL_DEBUG1, 0, &msg, None, None));
 }
 
 pub(crate) fn hash_entry(hash: &mut u64, entry: &SiftScopeL0SliceEntryC) {

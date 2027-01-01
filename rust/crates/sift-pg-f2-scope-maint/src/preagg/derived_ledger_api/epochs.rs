@@ -77,7 +77,7 @@ pub(crate) unsafe fn derived_epochs_current(
     }
 }
 pub(crate) unsafe fn sift_derived_ledger_first(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     meta: *const c_void,
     header: *mut SiftDerivedLinkHeader,
     first: *mut SiftDerivedRecord,
@@ -91,7 +91,13 @@ pub(crate) unsafe fn sift_derived_ledger_first(
         }
         if mi.has_dir {
             let mut ledger = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_derived_dir_read(index, meta.cast(), &mut ledger, true, first);
+            sift_derived_dir_read(
+                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                meta.cast(),
+                &mut ledger,
+                true,
+                first,
+            );
             header.write(ledger.header);
             return mi.derived_links > 0;
         }
@@ -99,13 +105,13 @@ pub(crate) unsafe fn sift_derived_ledger_first(
     }
 }
 pub(crate) unsafe fn sift_derived_scope_root(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     meta: *const c_void,
     header: *mut SiftDerivedLinkHeader,
     root: *mut SiftDerivedRecord,
 ) -> bool {
     unsafe {
-        if !sift_derived_ledger_first(index, meta, header, root) {
+        if !sift_derived_ledger_first(Some(index), meta, header, root) {
             return false;
         }
         let rr = &*root;
@@ -114,7 +120,10 @@ pub(crate) unsafe fn sift_derived_scope_root(
             || rr.link.derived_gen != rr.part.part_gen
             || (rr.part.flags & (SIFT_PART_FLAG_SCOPE as u16)) == 0
         {
-            sift_host_derived_corrupt(index, c"The derived scope ledger has an invalid summary root.".as_ptr());
+            sift_host_derived_corrupt(
+                index.as_ptr(),
+                c"The derived scope ledger has an invalid summary root.".as_ptr(),
+            );
         }
         true
     }
@@ -131,7 +140,7 @@ const fn derived_ledger_should_spool(nrecords: u64, record_bytes: u64, budget_by
 }
 
 unsafe fn read_ledger(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     meta: *const c_void,
     ledger: &mut SiftDerivedLedger,
     header_only: bool,
@@ -166,7 +175,13 @@ unsafe fn read_ledger(
             ledger.verdict = sift_host_derived_preagg_verdict(index);
         }
         if mi.has_dir {
-            sift_derived_dir_read(index, meta.cast(), ledger, header_only, ptr::null_mut());
+            sift_derived_dir_read(
+                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                meta.cast(),
+                ledger,
+                header_only,
+                ptr::null_mut(),
+            );
             if !ledger.verdict.is_null() {
                 sift_host_derived_preagg_verdict_certify(
                     ledger.verdict,
@@ -176,7 +191,7 @@ unsafe fn read_ledger(
             }
             return;
         }
-        sift_host_derived_chain_read_full(index, meta.cast(), ledger);
+        sift_host_derived_chain_read_full(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), meta.cast(), ledger);
     }
 }
 pub unsafe extern "C" fn sift_derived_ledger_read(
@@ -185,10 +200,10 @@ pub unsafe extern "C" fn sift_derived_ledger_read(
     ledger: *mut SiftDerivedLedger,
     header_only: bool,
 ) {
-    unsafe { read_ledger(index, meta.cast(), &mut *ledger, header_only, false) };
+    unsafe { read_ledger(index.cast::<sift_abi::HostRel>().as_ref(), meta.cast(), &mut *ledger, header_only, false) };
 }
 pub(crate) unsafe fn sift_derived_previous(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     meta: *const c_void,
     ledger: &mut SiftDerivedLedger,
 ) {
@@ -360,7 +375,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
     }
 }
 pub unsafe fn sift_rs_derived_retire_records(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     sort: *mut c_void,
     previous: &SiftDerivedLedger,
     horizon: u64,
@@ -398,7 +413,7 @@ pub unsafe fn sift_rs_derived_retire_records(
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
             #[cfg(feature = "testing")]
-            sift_host_derived_test_track_retired(part_cx.cast(), live);
+            sift_host_derived_test_track_retired(sift_pg_base::pg::context(part_cx.cast()), live);
             let mut n: c_int = 0;
             let ext = sift_host_derived_part_blocks(index, &desc, &mut n);
             derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, ext, n, horizon);
@@ -425,11 +440,11 @@ pub unsafe fn sift_rs_derived_retire_records(
             }
         }
         if nbatch > 0 {
-            sift_fsm_release(index, batch.as_ptr(), nbatch, horizon);
+            sift_fsm_release(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), batch.as_ptr(), nbatch, horizon);
         }
     }
 }
-pub(crate) unsafe fn derived_ledger_write_cost(index: *mut sift_abi::HostRel, previous: &SiftDerivedLedger) -> u64 {
+pub(crate) unsafe fn derived_ledger_write_cost(index: &sift_abi::HostRel, previous: &SiftDerivedLedger) -> u64 {
     use crate::f2::consts::LINK_CAP;
     unsafe {
         let mut extents = previous.blocks.len() as u64;
@@ -440,11 +455,11 @@ pub(crate) unsafe fn derived_ledger_write_cost(index: *mut sift_abi::HostRel, pr
         }
         let chain_pages = ((previous.n as u64).max(1) + 1 + LINK_CAP as u64 - 1) / LINK_CAP as u64;
         let releases = (extents + (SIFT_FSM_QUEUE_CAP as u64) - 1) / (SIFT_FSM_QUEUE_CAP as u64);
-        sift_maint_page_write_cost(index, 4 + chain_pages + 5 * releases)
+        sift_maint_page_write_cost(index.as_ptr(), 4 + chain_pages + 5 * releases)
     }
 }
 pub(crate) unsafe fn sift_derived_ledger_write_below(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
     parts: &mut UncommittedGuard,
@@ -470,7 +485,15 @@ pub unsafe extern "C" fn sift_derived_ledger_write(
     previous: *const SiftDerivedLedger,
     parts: &mut UncommittedGuard,
 ) {
-    unsafe { sift_derived_ledger_write_below(index, &*ledger, previous.as_ref(), parts, INVALID_BLOCK_NUMBER) };
+    unsafe {
+        sift_derived_ledger_write_below(
+            index.cast::<sift_abi::HostRel>().as_ref(),
+            &*ledger,
+            previous.as_ref(),
+            parts,
+            INVALID_BLOCK_NUMBER,
+        )
+    };
 }
 pub(crate) unsafe fn sift_derived_dir_write(
     index: *mut sift_abi::HostRel,
@@ -529,7 +552,7 @@ pub(crate) unsafe fn sift_derived_dir_write(
             root_branches = host_alloc_array::<DerivedBranchEntry>(nroot as usize, false);
             crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_V3_READ_ROOT_BRANCHES);
             sift_derived_read_root_branches_raw(
-                index,
+                index.cast::<sift_abi::HostRel>().as_ref(),
                 prev.root_blk,
                 0,
                 DERIVED_DIR_V3_MAGIC,

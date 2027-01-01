@@ -206,25 +206,11 @@ impl Delta {
         }
     }
 }
-fn cube_of(st: &SiftKeySubStateC, month: i32) -> *const SiftScopeCubeAccC {
-    if month == SIFT_SCOPE_NO_MONTH { &st.all } else { unsafe { sift_smonth_find(&st.months, month) } }
-}
-unsafe fn dset_has(c: *const SiftScopeCubeAccC, d: u32, id: i64) -> bool {
+unsafe fn dset_has(st: &SiftKeySubStateC, month: i32, d: u32, id: i64) -> bool {
     unsafe {
-        if c.is_null() {
-            return false;
-        }
-        let cr = &*c;
-        if cr.dset[d as usize].is_null() {
-            return false;
-        }
-        let mut n = 0u32;
-        let ids = sift_scube_dset_ids(c, d, &mut n);
-        if ids.is_null() || n == 0 {
-            return false;
-        }
-        let slice = sift_pg_base::guard::opt_slice(ids, n as usize);
-        slice.binary_search(&id).is_ok()
+        let cube =
+            if month == SIFT_SCOPE_NO_MONTH { Some(&st.all) } else { sift_smonth_find(&st.months, month).as_ref() };
+        cube.is_some_and(|c| sift_scube_dset_ids(c, d).binary_search(&id).is_ok())
     }
 }
 unsafe extern "C" fn delta_gone_cb(arg: *const c_void, d: u32, id: i64, month: i32, part_id: u64) -> bool {
@@ -233,11 +219,11 @@ unsafe extern "C" fn delta_gone_cb(arg: *const c_void, d: u32, id: i64, month: i
         let dl = &*arg.cast::<Delta>();
         for p in &dl.parts {
             if p.part_id == part_id {
-                let in_taken = dset_has(cube_of(&p.taken, month), d, id);
+                let in_taken = dset_has(&p.taken, month, d, id);
                 if !in_taken {
                     return false;
                 }
-                return !dset_has(cube_of(&p.live, month), d, id);
+                return !dset_has(&p.live, month, d, id);
             }
         }
         false
@@ -261,7 +247,11 @@ unsafe fn fold_granule(
         sift_f2a_phase_visit_row_delta(2);
         let caller_cx = sift_host_current_mcxt();
         let mut gran_cx = ptr::null_mut();
-        sift_f2a_allocset_exact_create(caller_cx, c"scope take rows granule".as_ptr(), &mut gran_cx)?;
+        sift_f2a_allocset_exact_create(
+            sift_pg_base::pg::context(caller_cx),
+            c"scope take rows granule".as_ptr(),
+            &mut gran_cx,
+        )?;
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = &mut rows;
         let st = in_context(gran_cx, || (*src).rows(gref.global_granule_idx, rows));
@@ -342,12 +332,12 @@ unsafe fn put_slice_swap(
     dl: &mut Delta,
     slice_id: u32,
     gidx: u32,
-    cube: *const SiftScopeCubeAccC,
+    cube: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut bytes = pg_bytes(1024)?;
         sift_rs_f2a_scube_write(&mut bytes, cube)?;
-        let cr = &*cube;
+        let cr = cube;
         dl.slices.push(SiftSliceSwapC {
             slice_id,
             pad: 0,
@@ -367,11 +357,11 @@ unsafe fn put_slice_swap(
 unsafe fn swap_slice(
     dl: &mut Delta,
     gref: SiftScopeGranRefC,
-    cube: *mut SiftScopeCubeAccC,
+    cube: &mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_row_delta(3);
-        let keeps = (&*cube).row_count > 0;
+        let keeps = cube.row_count > 0;
         let res = if keeps { put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube) } else { Ok(()) };
         sift_scube_free(cube);
         res?;
@@ -516,7 +506,7 @@ unsafe fn take_node(
                 }
             }
             if sliced {
-                match swap_slice(dl, gref, &raw mut slice) {
+                match swap_slice(dl, gref, &mut slice) {
                     Ok(v) => ok = v,
                     Err(e) => {
                         status = Err(e);
@@ -546,23 +536,28 @@ unsafe fn take_node(
         Ok(ok)
     }
 }
-pub unsafe fn sift_scope_keep_l2(pr: &mut SiftCubeKeyPlanC, l2r: &mut SiftKeySubStateC) {
+pub unsafe fn sift_scope_keep_l2(
+    pr: &mut SiftCubeKeyPlanC,
+    l2r: &mut SiftKeySubStateC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_row_delta(7);
-        let kc = palloc(size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
-        *kc = l2r.all;
+        let kc = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?.cast::<SiftScopeCubeAccC>();
+        kc.write(core::mem::take(&mut l2r.all));
         pr.kept_cube = kc;
-        pr.kept_excl = l2r.excl;
+        pr.kept_excl = core::mem::take(&mut l2r.excl);
         if l2r.has_time {
-            let km = palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
-            let kd = palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
-            *km = l2r.months;
-            *kd = l2r.days;
+            let km =
+                sift_pg_base::pg::palloc_checked(size_of::<SiftScopeMonthTableC>())?.cast::<SiftScopeMonthTableC>();
+            let kd = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeDayTableC>())?.cast::<SiftScopeDayTableC>();
+            km.write(core::mem::take(&mut l2r.months));
+            kd.write(core::mem::take(&mut l2r.days));
             pr.kept_months = km;
             pr.kept_days = kd;
-            return;
+            return Ok(());
         }
         sift_smonth_free(&mut l2r.months);
         sift_sday_free(&mut l2r.days);
+        Ok(())
     }
 }

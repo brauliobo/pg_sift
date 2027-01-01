@@ -56,6 +56,9 @@ pub struct CScopeCfgFull {
     pub _pad3: [u8; 7],
     pub run: *const c_void,
 }
+impl sift_pg_base::pg::Held for CScopeCfgFull {
+    const KIND: &'static str = "scope configuration";
+}
 sift_pg_base::from_zeros!(CScopeCfgFull);
 impl Default for CScopeCfgFull {
     fn default() -> Self {
@@ -375,7 +378,9 @@ pub struct CFuseBuilder {
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeDimPlan {
     pub ndict: u32,
-    pub _pad: u32,
-    pub _ptrs: [u64; 3],
+    pub pad0: u32,
+    pub dict_str: *mut *mut core::ffi::c_char,
+    pub dict_len: *mut u32,
+    pub lookup: *mut sift_pg_col::host::types::SiftCDictC,
 }
 sift_pg_base::from_zeros!(CScopeDimPlan);

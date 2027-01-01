@@ -2,6 +2,7 @@ use super::*;
 use crate::cube::gran_source::in_context;
 use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::record_bytes;
 pub(super) unsafe fn close_ref(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -15,11 +16,16 @@ pub(super) unsafe fn close_ref(
         sift_rs_f2a_sbld_account(&mut *b, k)
     }
 }
-fn tail_offer(sp: &SiftBuildSpecSnapC, k: &mut KeyAccC, ring: u32, t: &[SiftScopeTailC], gidx: u32, excl: bool) {
+fn tail_offer(
+    sp: &SiftBuildSpecSnapC,
+    rq: &mut crate::cube::abi::SiftTopKHeapC,
+    t: &[SiftScopeTailC],
+    gidx: u32,
+    excl: bool,
+) {
     if (sp.flags & SIFT_SMETA_MULTISET) != 0 {
         return;
     }
-    let rq = unsafe { k.ring.add(ring as usize) };
     for ti in t {
         unsafe { sift_topk_offer_excl(rq, ti.time, gidx, ti.row_ord, excl) };
     }
@@ -73,7 +79,7 @@ pub(super) unsafe fn store_slice(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     gidx: u32,
-    cube: *const SiftScopeCubeAccC,
+    cube: &SiftScopeCubeAccC,
     id_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -91,7 +97,7 @@ pub(super) unsafe fn store_slice(
                 "Use fewer keys per member or cluster the scope.",
             ));
         }
-        let cr = &*cube;
+        let cr = cube;
         let mut e = SiftScopeL0SliceEntryC {
             global_granule_idx: gidx,
             row_count: cr.row_count as u32,
@@ -101,11 +107,11 @@ pub(super) unsafe fn store_slice(
             time_max: if cr.has_time { cr.time_max } else { 0 },
         };
         let from = out.len();
-        sift_rs_f2a_scube_write_opt(out, cube, ptr::null_mut())?;
+        sift_rs_f2a_scube_write_opt(out, cube, None)?;
         e.cube_len = (out.len() - from) as u32;
         #[cfg(feature = "testing")]
         crate::cube::fanout::hash_entry(hash, &e);
-        let status = sift_rs_f2a_scpool_append(v.entries_pool, ptr::from_ref(&e).cast(), entry_bytes);
+        let status = (*v.entries_pool).append(record_bytes(core::slice::from_ref(&e)));
         if status.is_ok() {
             *id_out = id as u32;
         }
@@ -135,7 +141,7 @@ pub(super) unsafe fn granule_whole(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut gc: SiftScopeGranCubeC = FromZeros::new_zeroed();
-        let mut stored: *const SiftScopeCubeAccC = ptr::null();
+        let mut stored = None;
         let mut tail = [[SiftScopeTailC::default(); SIFT_SCOPE_TOPK_CAP]; SIFT_SCOPE_TOPK_RINGS_CAP];
         let mut nt = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         let mut tail_read = [false; SIFT_SCOPE_TOPK_RINGS_CAP];
@@ -155,7 +161,7 @@ pub(super) unsafe fn granule_whole(
                     cube_read = true;
                     let gcr = &gc;
                     if sp.store_l0 && !all_excl {
-                        stored = gcr.all;
+                        stored = gcr.all.as_ref();
                     }
                     if single && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
                         status = em_fold_granule(v, sp, src, gidx, h, &raw const gc, u8::from(all_excl));
@@ -164,8 +170,8 @@ pub(super) unsafe fn granule_whole(
                         }
                     }
                 }
-                let k = match sbld_prepare_key(b, ord) {
-                    Ok(v) => v,
+                let k = match sbld_prepare_key(&mut *b, ord) {
+                    Ok(id) => ptr::from_mut((*b).key_mut(id)),
                     Err(e) => {
                         status = Err(e);
                         break;
@@ -191,7 +197,11 @@ pub(super) unsafe fn granule_whole(
                 if !all_excl || (sp.flags & SIFT_SMETA_NULL_FILTERED) == 0 {
                     for r in 0..nrings {
                         let z = ring_zone(h, r);
-                        if !ht || !z.has_min_max || !sift_topk_wants((&*k).ring.add(r as usize), z.max) {
+                        if !ht || !z.has_min_max {
+                            continue;
+                        }
+                        let rq = &mut *(*k).ring.add(r as usize);
+                        if !sift_topk_wants(rq, z.max) {
                             continue;
                         }
                         if !tail_read[r as usize] {
@@ -203,14 +213,14 @@ pub(super) unsafe fn granule_whole(
                             tail_read[r as usize] = true;
                             sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_TAIL_READS] += 1;
                         }
-                        tail_offer(sp, &mut *(k), r, &tail[r as usize][..(nt[r as usize] as usize)], gidx, all_excl);
+                        tail_offer(sp, rq, &tail[r as usize][..(nt[r as usize] as usize)], gidx, all_excl);
                     }
                     if !status.is_ok() {
                         break;
                     }
                 }
                 let mut slice = if all_excl { SIFT_SCOPE_INLINE_SCAN } else { SIFT_SCOPE_PURE_GRANULE };
-                if !stored.is_null() {
+                if let Some(stored) = stored {
                     status = store_slice(
                         #[cfg(feature = "testing")]
                         &mut (*b).fanout.hash,

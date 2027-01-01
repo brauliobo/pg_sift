@@ -80,11 +80,11 @@ pub use sift_pg_f2_storage::storage::compact::xform::resolve::{
     sift_transform_to_scope_log,
 };
 pub use sift_pg_f2_storage::storage::cube::core::{
-    sift_dset_filter_cube_row, sift_dset_filter_pick, sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen,
+    sift_dset_filter_cube_row, sift_dset_filter_pick, sift_sday_null_leaves,
 };
 pub use sift_pg_f2_storage::storage::cube::fit::sift_tstride_build;
 pub use sift_pg_f2_storage::storage::cube::meas::sift_scope_base_bins_of;
-pub use sift_pg_f2_storage::storage::cube::scope::{sift_scope_router_wants_part, sift_scope_spans_valid};
+pub use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 pub use sift_pg_f2_storage::storage::granule::codes::sift_granule_part_dict;
 pub use sift_pg_f2_storage::storage::granule::part::read::{granule_head_ok, granule_section};
 pub use sift_pg_f2_storage::storage::granule::vec::layout::{
@@ -136,8 +136,8 @@ pub use sift_pg_f2_storage::storage::lookup::dict::{
     sift_rs_lookup_hdr_attrs_mask,
 };
 pub use sift_pg_f2_storage::storage::lookup::impact::{
-    SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_lookup_impact_label, sift_lookup_plan_ctx_end,
-    sift_lookup_plan_ctx_init, sift_lookup_plan_part,
+    SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init,
+    sift_lookup_plan_part,
 };
 pub use sift_pg_f2_storage::storage::lookup::raw_map::{
     sift_derived_list_matches_plan, sift_rs_derived_list_validate_hdr,
@@ -316,9 +316,7 @@ pub use sift_pg_agg_plan_cold::plan::maint::inspect::{
 pub use sift_pg_agg_plan_cold::plan::maint::scheduler::sift_maint_workers_disabled;
 pub use sift_pg_agg_plan_cold::plan::quarantine::orch::{sift_index_known_out, sift_quarantine_planned};
 pub use sift_pg_col::am::tramps_c::{sift_col_options_preagg, sift_ixscan_end};
-pub use sift_pg_col::compress::{
-    sift_colz_available, sift_colz_cctx_release, sift_colz_compress, sift_colz_decompress,
-};
+pub use sift_pg_col::compress::sift_colz_cctx_release;
 pub use sift_pg_col::gran::tramps_b::{
     sift_granule_array_layout, sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_granule_nonnull_rows,
     sift_granule_open_part, sift_granule_point_f8, sift_granule_point_ints, sift_granule_point_strs,

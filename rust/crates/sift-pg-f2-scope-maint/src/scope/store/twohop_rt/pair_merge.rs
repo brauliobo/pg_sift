@@ -72,14 +72,14 @@ pub(crate) unsafe fn read_members(
     r: &mut CSiftF2MemberRead,
     heap: &HostRel,
     index: &HostRel,
-    spec: *const CScopeKeyDecl,
-    snap: *mut HostSnap,
+    spec: &CScopeKeyDecl,
+    snap: &HostSnap,
     key_map: *mut CSiftKeyMap,
 ) -> Result<(), SiftError> {
     // SAFETY: the caller answers for all of them. The spools use the tracker alone, and the keys do not change.
     unsafe {
-        let reader = PairReader::new(heap, index, &*spec, &*snap, r.map, key_map);
-        let (memory, keys) = (SpoolMemory::from_raw((&raw mut r.mem).cast()), opt_slice(r.keys, r.nkeys as usize));
+        let reader = PairReader::new(heap, index, spec, snap, r.map, key_map);
+        let (memory, keys) = (SpoolMemory(&*(&raw mut r.mem).cast()), opt_slice(r.keys, r.nkeys as usize));
         let selection = *r;
         let place = |key| sift_f2s_selected_key(&selection, key);
         each_member(reader, memory, keys, &place, |member, place| sift_rs_f2b_member_add(r, member, place))

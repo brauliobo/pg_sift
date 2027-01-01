@@ -97,7 +97,9 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
         let c = &*(arg.cast::<AbsFindCtx>());
         let (mut parts, mut np) = (ptr::null_mut(), 0i32);
         {
-            crate::pg_result(base.cast(), || sift_pg_manifest_read_parts(base.cast(), entry, &mut parts, &mut np));
+            crate::pg_result(base.cast(), || {
+                sift_pg_manifest_read_parts(base.cast::<sift_abi::HostRel>().as_ref(), entry, &mut parts, &mut np)
+            });
             sift_f2s_phase_visit(116);
             let pid = (*entry).part_id as u32;
             for &pj in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
@@ -120,7 +122,7 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
-    base: *mut sift_abi::HostRel,
+    base: &sift_abi::HostRel,
     gens: *const u64,
     ngen: u32,
     descs_out: *mut CSiftPartDesc,
@@ -131,12 +133,16 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
         sift_pg_base::guard::call_host(|err| {
             let mut ctx = AbsFindCtx { gens, n: ngen, descs: descs_out, pids: pids_out, found: found_out };
 
-            crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition(base, (&raw mut ctx).cast(), err)
+            crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition(
+                base.as_ptr(),
+                (&raw mut ctx).cast(),
+                err,
+            )
         })
     }
 }
 pub(crate) unsafe fn sift_pg_dv_read_for_part(
-    base: *mut sift_abi::HostRel,
+    base: &sift_abi::HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -148,7 +154,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
             return Ok(());
         }
         let mut dir = ptr::null();
-        sift_pg_w5a_part_granule_dir(base.cast(), part, &mut dir)?;
+        sift_pg_w5a_part_granule_dir(base, part, &mut dir)?;
         let ng = ((*(part)).hdr().ngranules) as usize;
         let mut grows = vec![0u16; ng.max(1)];
         for (g, slot) in grows.iter_mut().enumerate().take(ng) {
@@ -156,14 +162,14 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
         }
         let grows_ptr = grows.as_ptr();
         let st2 = crate::scope::store::pg::pg_try_copy(|| {
-            *dv_out = crate::host::sift_dv_read(base.cast(), d.cast(), part_id, grows_ptr).cast()
+            *dv_out = crate::host::sift_dv_read(base.as_ptr().cast(), d.cast(), part_id, grows_ptr).cast()
         });
         drop(grows);
         st2
     }
 }
 pub(crate) unsafe fn sift_pg_deltas_unread_part(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     e: *const CSiftPartitionEntry,
     ver: u64,
     seen_u64: u64,
@@ -176,7 +182,11 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         sift_f2s_phase_visit(117);
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_part_tail_read(rel, e.cast(), &raw mut tv);
+            crate::host::sift_part_tail_read(
+                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                e.cast(),
+                &raw mut tv,
+            );
         })?;
         if !tv.has_col_delta {
             return Ok(());
@@ -185,7 +195,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         let mut ha_u3: u64 = 0;
         sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::storage::sift_f2s_pg_col_delta_data_head(
-                rel.cast(),
+                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
                 (&raw const tv).cast(),
                 u64::from(pid),
                 ver,
@@ -201,7 +211,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
             let mut prev_blk_u: u64 = 0;
             sift_pg_base::guard::call_host(|err| {
                 crate::scope::store::pg::storage::sift_f2s_pg_col_delta_disk_reader(
-                    rel.cast(),
+                    rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
                     u64::from(pid),
                     ver,
                     u64::from(blk),
@@ -228,7 +238,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
 /// # Safety
 /// `e` is a partition of the open index `rel`. The answer lives in the current context.
 pub(crate) unsafe fn settled_deltas<'a>(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     version: u64,
     part_gen: u64,
@@ -241,10 +251,10 @@ pub(crate) unsafe fn settled_deltas<'a>(
     prune.part_gen = part_gen;
     unsafe {
         let read = crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_part_tail_read(rel, e.cast(), &raw mut tail);
+            crate::host::sift_part_tail_read(rel.as_ptr(), e.cast(), &raw mut tail);
             tail.has_col_delta
                 && crate::host::sift_col_delta_read_captured_chain(
-                    rel,
+                    rel.as_ptr(),
                     e.cast(),
                     (&raw const tail).cast(),
                     version,
@@ -269,16 +279,16 @@ pub(crate) unsafe fn settled_deltas<'a>(
         let cx = McxtRef::from_raw(xact::current_context());
         let (map, why) = build_map(cx, &mut chain, part_gen, ngranules, u32::MAX, u64::MAX, settled, |_| Ok(()))?;
         if let Some(reason) = why {
-            crate::scope::store::pg_leaf::sift_pg_seg_corrupt(rel, part_gen, reason.as_ptr())?;
+            crate::scope::store::pg_leaf::sift_pg_seg_corrupt(rel.as_ptr(), part_gen, reason.as_ptr())?;
         }
         Ok(map.map(|m| PartDeltas::new(m.leak())))
     }
 }
 pub(crate) unsafe fn sift_pg_pair_edits_count(
-    rel: *mut HostRel,
+    rel: &HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
@@ -294,22 +304,22 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
             let mut va_i1: i64 = 0;
             let st = crate::scope::store::pg::storage::sift_f2s_pg_scope_vouch(
                 i64::from(ord),
-                rel.cast(),
+                rel.as_ptr().cast(),
                 stamp.as_ptr().cast(),
-                snap,
+                snap.as_ptr(),
                 &raw mut va_i1,
                 err,
             );
             if st != SiftStatus::Ok || va_i1 != 0 {
                 return st;
             }
-            let mut ch: crate::scope::store::twohop_rt::CConnKeysFull = FromZeros::new_zeroed();
+            let mut ch = crate::shared::SiftConnKeysC::default();
             let mut ca_i1: i64 = 0; // SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
             let st2 = crate::scope::store::pg::storage::sift_f2s_pg_scope_changed(
                 i64::from(ord),
-                rel.cast(),
+                rel.as_ptr().cast(),
                 stamp.as_ptr().cast(),
-                snap,
+                snap.as_ptr(),
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),
                 (&raw mut ch).cast(),

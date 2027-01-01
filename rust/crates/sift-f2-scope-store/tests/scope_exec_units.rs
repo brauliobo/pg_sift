@@ -1,13 +1,15 @@
 //! Unit tests covering safe Rust scope execution engines migrated from C.
 
 use sift_f2_cube::abi_types_core::ScopePartitionV3C;
+use sift_f2_cube::host_abi_types::SiftScopeL1NodeC;
+use sift_f2_scope_store::store_chunk_tree_abi_types::{CScopeChunkTreeHdr, CScopePackedRange};
 use std::collections::HashSet;
 
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CTREE_MAGIC, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
 use sift_f2_scope_store::ctree_flip_exec::{
-    CtreeChunkWire, CtreeHdrWire, P1DimCandidate, P1DimColStats, PackedRangeWire, fast_flip_find_meta_hdr_in_hraw,
-    fast_flip_inplace_span, handoff_gen_stays, select_p1_dim_candidates, validate_ctree_hdr_prefix,
+    CScopeKeyRangeChunk, P1DimCandidate, P1DimColStats, fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span,
+    handoff_gen_stays, select_p1_dim_candidates, validate_ctree_hdr_prefix,
 };
 use sift_f2_scope_store::cur_twohop_exec::{
     BridgeLookupRec, LocatorKey, RangeResumeState, ScopeRootRingCache, WatermarkState, apply_layout_base_bins,
@@ -20,11 +22,10 @@ use sift_f2_scope_store::dims_slot_ent_exec::{
     select_granule_cube_rows, validate_explicit_dim_list,
 };
 use sift_f2_scope_store::hooks_exec::{
-    ImpactPartInfo, InputSliceSummary, L1NodeShift, MapKeyCount, SIFT_L1_CELL_REL, SIFT_L1_REL_OFF,
-    SIFT_SCOPE_MEAS_CAP, apply_pair_impact, compute_base_impact, fast_flip_plan_fill, handoff_patch_l1_node,
-    handoff_remap_l0_slices_bytes, input_slice_accum_part, lineage_check_has_folded, lineage_eval_retired_lossless,
-    lineage_prune_keep_mask, map_key_try_append, plan_input_slice_take, rank_and_finalize_map_measures,
-    validate_map_key,
+    ImpactPartInfo, InputSliceSummary, MapKeyCount, SIFT_L1_CELL_REL, SIFT_L1_REL_OFF, SIFT_SCOPE_MEAS_CAP,
+    apply_pair_impact, compute_base_impact, fast_flip_plan_fill, handoff_patch_l1_node, handoff_remap_l0_slices_bytes,
+    input_slice_accum_part, lineage_check_has_folded, lineage_eval_retired_lossless, lineage_prune_keep_mask,
+    map_key_try_append, plan_input_slice_take, rank_and_finalize_map_measures, validate_map_key,
 };
 use sift_f2_scope_store::hooks_exec2::{
     AbsorbedCellRec, CowExtentRef, V3ManifestItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
@@ -103,7 +104,7 @@ fn test_handoff_l1_node_patch_and_l0_remap() {
     blk[24..28].copy_from_slice(&1i32.to_le_bytes());
     blk[28..32].copy_from_slice(&36u32.to_le_bytes());
     blk[32..36].copy_from_slice(&8u32.to_le_bytes());
-    let mut nd = L1NodeShift {
+    let mut nd = SiftScopeL1NodeC {
         flags: 0,
         nmonths: 1,
         ref_off: 100,
@@ -117,6 +118,7 @@ fn test_handoff_l1_node_patch_and_l0_remap() {
         day_len: 8,
         excl_off: 144,
         excl_len: 16,
+        ..Default::default()
     };
     // Shift by +4 (orig_slen=60, blk_len=64, orig_ref_len=12 -> new ref_len=16)
     let mut blk_shifted = vec![0u8; 64];
@@ -401,7 +403,7 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
 
     let p1_cands = select_p1_dim_candidates(&[bool_col], &[P1DimColStats::default()], 10, 9, 8, -1);
     assert_eq!(p1_cands, vec![P1DimCandidate::Int { leaf: 0, card: 3 }]);
-    let hdr_in = CtreeHdrWire {
+    let hdr_in = CScopeChunkTreeHdr {
         magic: SIFT_SCOPE_CTREE_MAGIC,
         version: SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
         nchunks: 1,
@@ -417,15 +419,15 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
     let (hdr, _) = validate_ctree_hdr_prefix(&hdr_in.encode(), 512, true, 0).unwrap();
     assert_eq!(hdr.nchunks, 1);
     let _ = fast_flip_inplace_span(
-        &CtreeHdrWire { hot_hdr_off: 64, hot_hdr_len: 16, cold_stream_off: 128, ..Default::default() },
-        &[CtreeChunkWire::default()],
+        &CScopeChunkTreeHdr { hot_hdr_off: 64, hot_hdr_len: 16, cold_stream_off: 128, ..Default::default() },
+        &[CScopeKeyRangeChunk::default()],
         0,
         0,
         0,
         0,
-        PackedRangeWire::default(),
-        PackedRangeWire::default(),
-        PackedRangeWire::default(),
+        CScopePackedRange::default(),
+        CScopePackedRange::default(),
+        CScopePackedRange::default(),
         0,
         128,
         true,
@@ -449,4 +451,26 @@ fn journal_stamp_prefixes_preserve_record_boundaries() {
         assert_eq!(stamps[..n], [[1; 16], [2; 16], [3; 16]][..n]);
         assert_eq!(stamps[n..], [[0; 16]; 3][n..]);
     }
+}
+
+#[test]
+fn v3_refresh_reads_forced_runs_before_retired_runs() {
+    let dirs = [1, 2, 3].map(|id| ScopePartitionV3C {
+        partition_id: id,
+        generation_runs_off: id * 100,
+        generation_runs_count: id,
+        ..Default::default()
+    });
+    let manifest = [3, 1, 4].map(|id| V3ManifestItem {
+        part_id: id,
+        manifest_gen: 6,
+        total_rows: id * 10,
+        nparts: 1,
+        at_watermark: true,
+    });
+    let scan = plan_v3_partition_scan(&dirs, &manifest, &[3], true, 6);
+    assert_eq!(scan.mr_dirty, [true, false, true]);
+    assert_eq!(scan.read_batches, [(300, 3), (200, 2)]);
+    assert_eq!((scan.total_runs, scan.dirty_nman), (5, 2));
+    assert_eq!((scan.skipped_rows, scan.skipped_nparts), (10, 1));
 }

@@ -92,22 +92,7 @@ fn stored_footer<T>(sec: &SiftScopeSectionC, footer: &Cell<SectionFooter>) -> Re
     Ok(Some((footer.get().count, footer.get().off)))
 }
 
-unsafe fn with_dayblock_view(
-    sec: Section<'_>,
-    off: u64,
-    len: u32,
-    run: impl FnOnce(*const c_char, &mut bool) -> Result<(), SiftError>,
-) -> Result<bool, SiftError> {
-    if !sec.fits(off, u64::from(len)) {
-        return Ok(false);
-    }
-    let bytes = sec.view(off, u64::from(len))?;
-    let mut ok = false;
-    let res = run(bytes.as_ptr().cast(), &mut ok);
-    res?;
-    Ok(ok)
-}
-
+use crate::cube::dayblock::unpack::{DayDestination, day_walk_inner};
 pub(crate) unsafe fn sift_rs_f2a_scope_key_year_cube_mask_with_root(
     m: &SiftScopeMetaC,
     prefetched_root: *const SiftScopeL2RootC,
@@ -192,16 +177,14 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube(
     unsafe { sift_f2a_scope_key_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out) }
 }
 
-pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
+pub(crate) unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
     sec: Section<'_>,
     entries_off: u64,
     cnt: u32,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
-    out: *mut SiftScopeCubeAccC,
-    any: *mut bool,
-    per_day: bool,
+    mut target: DayDestination<'_>,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -228,41 +211,19 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
                 if i64::from(lo_mo) > last_mo {
                     continue;
                 }
-                if !with_dayblock_view(sec, e.off, e.len, |bytes, ok| {
-                    sift_rs_f2a_dayblock_sparse_key_walk(
-                        bytes,
-                        &e,
-                        lo_day,
-                        hi_day,
-                        out,
-                        any,
-                        per_day,
-                        ptr::null_mut(),
-                        ok,
-                    )
-                })? {
-                    *ok_out = false;
-                    return Ok(());
+            } else {
+                let start = sift_scope_day_of(sift_scope_month_start(e.month_id));
+                let mut want_mask = 0u32;
+                for d in (lo_day.saturating_sub(start)).max(0)..=hi_day.saturating_sub(start).min(30) {
+                    want_mask |= 1u32 << d;
                 }
-                continue;
-            }
-            let mstart_day = sift_scope_day_of(sift_scope_month_start(e.month_id));
-            let d0 = (lo_day - mstart_day).max(0);
-            let d1 = (hi_day - mstart_day).min(30);
-            let mut want_mask = 0u32;
-            for d in d0..=d1 {
-                want_mask |= 1u32 << (d as u32);
-            }
-            if (e.day_mask & want_mask) == 0 {
-                continue;
-            }
-            if !with_dayblock_view(sec, e.off, e.len, |bytes, ok| {
-                if per_day {
-                    sift_rs_f2a_dayblock_unpack_days(bytes, &e, want_mask, mstart_day - lo_day, out, any, ok)
-                } else {
-                    sift_rs_f2a_dayblock_unpack_mask(bytes, &e, want_mask, out, any, ok)
+                if e.day_mask & want_mask == 0 {
+                    continue;
                 }
-            })? {
+            }
+            if !sec.fits(e.off, u64::from(e.len))
+                || !day_walk_inner(&sec.view(e.off, u64::from(e.len))?, &e, &mut target)?
+            {
                 *ok_out = false;
                 return Ok(());
             }
@@ -314,6 +275,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
                     *ok_out = false;
                     return Ok(());
                 };
+                let mut cube = crate::cube::cube::CubeGuard::default();
                 let (mut any, mut ok) = (false, false);
                 sift_rs_f2a_scope_dayblocks_range_read(
                     mr.dayblocks.get(),
@@ -322,12 +284,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
                     key_ord,
                     lo_day,
                     hi_day,
-                    out,
-                    &mut any,
-                    false,
+                    DayDestination::aggregate(lo_day, hi_day, &mut cube.0, &mut any),
                     &mut ok,
                 )?;
                 *ok_out = ok && any;
+                if ok && any {
+                    out.write(cube.into_inner());
+                }
                 Ok(())
             },
         )
@@ -402,9 +365,7 @@ pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
                     key_ord,
                     lo_day,
                     hi_day,
-                    day,
-                    has,
-                    true,
+                    DayDestination::cubes(lo_day, hi_day, day, has),
                     ok_out,
                 )
             },

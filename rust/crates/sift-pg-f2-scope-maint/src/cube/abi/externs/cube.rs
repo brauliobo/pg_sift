@@ -1,6 +1,5 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
-use core::ptr;
 use sift_pg_sys::pg::hash_bytes_uint32_extended;
 #[inline]
 pub fn sift_f2a_scope_l1_can_serve(meta: &SiftScopeMetaC, q: &SiftScopeQueryNeedsC) -> bool {
@@ -9,97 +8,6 @@ pub fn sift_f2a_scope_l1_can_serve(meta: &SiftScopeMetaC, q: &SiftScopeQueryNeed
         return true;
     }
     !q.distinct && q.has_need && q.need.dim_mask == 0
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_live(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    row_ord: u32,
-) -> Result<bool, sift_host::SiftError> {
-    let mut live = true;
-    unsafe {
-        let ent = e.cast::<SiftScopeEntityC>();
-        if !ent.is_null()
-            && let Some(f) = (&*ent).live
-        {
-            live = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, row_ord))?;
-        }
-        Ok(live)
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_meta_excl_covered(e: *const sift_abi::HostScopeEntity) -> bool {
-    unsafe {
-        let ent = e.cast::<SiftScopeEntityC>();
-        !ent.is_null() && (&*ent).meta_excl_covered
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_ring_zone(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    ring: u32,
-    zmin: &mut i64,
-    zmax: &mut i64,
-) -> Result<bool, sift_host::SiftError> {
-    let mut ok_result = false;
-    unsafe {
-        let ent = e.cast::<SiftScopeEntityC>();
-        if !ent.is_null()
-            && let Some(f) = (&*ent).ring_zone
-        {
-            let (mut lo, mut hi) = (0i64, 0i64);
-            let ok = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, ring, &raw mut lo, &raw mut hi))?;
-            ok_result = ok;
-            if ok {
-                *zmin = lo;
-                *zmax = hi;
-            }
-        }
-        Ok(ok_result)
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_scan_ring(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    ring: u32,
-    impure: bool,
-    key: i64,
-    lo: i64,
-    hi: i64,
-    out: *mut SiftScopeNewestC,
-) -> Result<u32, sift_host::SiftError> {
-    let mut n = 0;
-    unsafe {
-        let ent = e.cast::<SiftScopeEntityC>();
-        if !ent.is_null()
-            && let Some(f) = (&*ent).scan_ring
-        {
-            n = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, ring, impure, key, lo, hi, out))?;
-        }
-        Ok(n)
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_scan_stride(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    stride: u32,
-    impure: bool,
-    key: i64,
-    out: *mut SiftScopeNewestC,
-) -> Result<u32, sift_host::SiftError> {
-    let mut n = 0;
-    unsafe {
-        let ent = e.cast::<SiftScopeEntityC>();
-        if !ent.is_null()
-            && let Some(f) = (&*ent).scan_stride
-        {
-            n = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, stride, impure, key, out))?;
-        }
-        Ok(n)
-    }
 }
 #[inline]
 pub fn sift_f2a_monthmap_offset(meta: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> u64 {
@@ -233,119 +141,13 @@ pub fn sift_f2a_derived_classify_leaf_full(
     crate::f2::preagg::common::sift_derived_classify_leaf(&inp)
 }
 #[inline]
-pub unsafe fn sift_f2a_ent_dead_rows(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    rows: *mut SiftScopeRowsFullC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ent = &*e.cast::<SiftScopeEntityC>();
-
-        sift_pg_base::pg::pg_try_call(|| {
-            if let Some(f) = ent.dead_rows {
-                f(ent.arg, gidx, rows);
-            }
-        })
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_granule_cube(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    month: i32,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut has_cb = false;
-        sift_f2a_ent_granule_cube_opt(e, gidx, month, out, &mut has_cb, ok_out)
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_granule_cube_opt(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    month: i32,
-    out: *mut SiftScopeCubeAccC,
-    has_cb_out: &mut bool,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ent = e.cast::<SiftScopeEntityC>();
-        *ok_out = false;
-        if !ent.is_null()
-            && let Some(f) = (&*ent).granule_cube
-        {
-            *has_cb_out = true;
-            let ok = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, month, out))?;
-            *ok_out = ok;
-        } else {
-            *has_cb_out = false;
-        }
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_gone_cube(
-    e: *const sift_abi::HostScopeEntity,
-    key: i64,
-    month: i32,
-    out: *mut SiftScopeCubeAccC,
-) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let ent = e.cast::<SiftScopeEntityC>();
-        Ok(
-            if !ent.is_null()
-                && let Some(f) = (&*ent).gone_cube
-            {
-                sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, key, month, out))?
-            } else {
-                crate::scope::store::over::dv::SIFT_GONE_MANY as u32
-            },
-        )
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_any_dirty(
-    e: *const sift_abi::HostScopeEntity,
-    has_cb_out: &mut bool,
-    dirty_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ent = e.cast::<SiftScopeEntityC>();
-        if !ent.is_null()
-            && let Some(f) = (&*ent).any_dirty
-        {
-            *has_cb_out = true;
-            *dirty_out = true;
-            *dirty_out = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg))?;
-        } else {
-            *has_cb_out = false;
-            *dirty_out = true;
-        }
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_ent_added_months(
-    e: *const sift_abi::HostScopeEntity,
-    key: i64,
-    months_out: *mut *const i32,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *months_out = ptr::null();
-        super::core::ent_call_opt_u32(e, |ent| ent.added_months, |f, a| f(a, key, months_out), n_out)
-    }
-}
-#[inline]
 pub unsafe fn sift_f2a_allocset_exact_create(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     name: *const c_char,
     out: &mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *out = sift_pg_base::pg::pg_try_call(|| crate::host::sift_mem_allocset_exact_create(parent, name))?;
+        *out = sift_pg_base::pg::pg_try_call(|| crate::host::sift_mem_allocset_exact_create(parent.as_ptr(), name))?;
         Ok(())
     }
 }

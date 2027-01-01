@@ -14,7 +14,7 @@ pub(super) unsafe fn begin_sec(
 }
 unsafe fn stream_pool_and_pad(
     out: &mut dyn ScopeOut,
-    p: *mut SiftScopePoolC,
+    p: &mut SiftScopePoolC,
     flag: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { stream_and_close_pool(out, p, flag) }?;
@@ -33,15 +33,15 @@ unsafe fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamStat
         months_off: 0,
         dayblocks_off: 0,
     };
-    let pools: [(*mut SiftScopePoolC, *mut bool, &mut u64); 4] = [
-        (&raw mut s.excl_key_pool, &raw mut s.has_excl_key_pool, &mut ft.keys_off),
-        (&raw mut s.excl_year_pool, &raw mut s.has_excl_year_pool, &mut ft.years_off),
-        (&raw mut s.excl_month_pool, &raw mut s.has_excl_month_pool, &mut ft.months_off),
-        (&raw mut s.excl_db_pool, &raw mut s.has_excl_db_pool, &mut ft.dayblocks_off),
+    let pools: [(&mut SiftScopePoolC, &mut bool, &mut u64); 4] = [
+        (&mut s.excl_key_pool, &mut s.has_excl_key_pool, &mut ft.keys_off),
+        (&mut s.excl_year_pool, &mut s.has_excl_year_pool, &mut ft.years_off),
+        (&mut s.excl_month_pool, &mut s.has_excl_month_pool, &mut ft.months_off),
+        (&mut s.excl_db_pool, &mut s.has_excl_db_pool, &mut ft.dayblocks_off),
     ];
     for (pool, flag, off_slot) in pools {
         *off_slot = out.len() - start;
-        unsafe { stream_pool_and_pad(out, pool, &mut *flag) }?;
+        unsafe { stream_pool_and_pad(out, pool, flag) }?;
     }
     out.put(&ft)?;
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
@@ -52,9 +52,9 @@ unsafe fn finish_desc_section(
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
     tag: u16,
-    pay: *mut SiftScopePoolC,
+    pay: &mut SiftScopePoolC,
     has_pay: &mut bool,
-    desc: *mut SiftScopePoolC,
+    desc: &mut SiftScopePoolC,
     has_desc: &mut bool,
     cnt: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -124,37 +124,27 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
     write_sec_footer(out, s.nkeys, 0, pool_l2)?;
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
     if s.has_time {
-        let time_secs: [(u16, *mut SiftScopePoolC, *mut bool, *mut SiftScopePoolC, *mut bool, u32); 2] = [
+        let time_secs: [(u16, &mut SiftScopePoolC, &mut bool, &mut SiftScopePoolC, &mut bool, u32); 2] = [
             (
                 SEC_SCOPE_L2_YEAR,
-                &raw mut s.year_pool,
-                &raw mut s.has_year_pool,
-                &raw mut s.year_desc_pool,
-                &raw mut s.has_year_desc_pool,
+                &mut s.year_pool,
+                &mut s.has_year_pool,
+                &mut s.year_desc_pool,
+                &mut s.has_year_desc_pool,
                 s.nyears,
             ),
             (
                 SEC_SCOPE_DAYBLOCKS,
-                &raw mut s.day_pool,
-                &raw mut s.has_day_pool,
-                &raw mut s.day_desc_pool,
-                &raw mut s.has_day_desc_pool,
+                &mut s.day_pool,
+                &mut s.has_day_pool,
+                &mut s.day_desc_pool,
+                &mut s.has_day_desc_pool,
                 s.ndays,
             ),
         ];
         for (tag, pay, has_pay, desc, has_desc, cnt) in time_secs {
             unsafe {
-                finish_desc_section(
-                    out,
-                    s.dir.as_mut_ptr(),
-                    &mut s.nsec,
-                    tag,
-                    pay,
-                    &mut *has_pay,
-                    desc,
-                    &mut *has_desc,
-                    cnt,
-                )
+                finish_desc_section(out, s.dir.as_mut_ptr(), &mut s.nsec, tag, pay, has_pay, desc, has_desc, cnt)
             }?;
         }
     }
@@ -184,7 +174,7 @@ pub unsafe fn sift_emit_stream_abort(st: *mut SiftEmitStreamState) {
 }
 unsafe fn dump_shard_pool(
     out: &mut dyn ScopeOut,
-    p: *mut SiftScopePoolC,
+    p: &mut SiftScopePoolC,
     flag: &mut bool,
     off: &mut u64,
     len: &mut u64,
@@ -225,27 +215,22 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             ..SiftParShardFooterC::default()
         };
         s.free_tmp_arrays();
-        let mut dump_list =
-            |items: &mut [(*mut SiftScopePoolC, *mut bool, &mut u64, &mut u64)]| -> Result<(), sift_host::SiftError> {
-                for (pool, flag, off, len) in items.iter_mut() {
-                    dump_shard_pool(out, *pool, &mut **flag, off, len)?;
-                }
-                Ok(())
-            };
-        let mut res = dump_list(&mut [(
-            &raw mut s.l1_desc_pool,
-            &raw mut s.has_l1_desc_pool,
+        let mut res = dump_shard_pool(
+            out,
+            &mut s.l1_desc_pool,
+            &mut s.has_l1_desc_pool,
             &mut ftr.l1_desc_off,
             &mut ftr.l1_desc_len,
-        )]);
+        );
         if res.is_ok() {
             if s.l1_off64 {
-                res = dump_list(&mut [(
-                    &raw mut s.l1_hi_pool,
-                    &raw mut s.has_l1_hi_pool,
+                res = dump_shard_pool(
+                    out,
+                    &mut s.l1_hi_pool,
+                    &mut s.has_l1_hi_pool,
                     &mut ftr.l1_hi_off,
                     &mut ftr.l1_hi_len,
-                )]);
+                );
             } else if s.has_l1_hi_pool {
                 s.has_l1_hi_pool = false;
                 sift_scpool_close(&mut s.l1_hi_pool);
@@ -254,10 +239,10 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
         macro_rules! dump_pools {
         ($(($cond:expr, $pool:ident, $has:ident, $off:ident, $len:ident)),+ $(,)?) => {
             for (cond, pool, has, off, len) in [
-                $(($cond, &raw mut s.$pool, &raw mut s.$has, &mut ftr.$off, &mut ftr.$len)),+
+                $(($cond, &mut s.$pool, &mut s.$has, &mut ftr.$off, &mut ftr.$len)),+
             ] {
                 if res.is_ok() && cond {
-                    res = dump_list(&mut [(pool, has, off, len)]);
+                    res = dump_shard_pool(out, pool, has, off, len);
                 }
             }
         };

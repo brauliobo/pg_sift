@@ -6,7 +6,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
     rec: *const SiftKeyRecC,
     out_root: *mut SiftScopeL2RootC,
     off64: *mut bool,
-    opt: *mut SiftOptWritersC,
+    mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (rr, oroot) = (&*rec, &mut *out_root);
@@ -23,8 +23,8 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
         let at = out.len() - l2_start;
         let need_rebind = !rr.from.is_null() && {
             let sm = &*rr.from;
-            let has_opt_src = !opt.is_null() || sm.dset_streams.len() > 0 || sm.lazy_groups.len() > 0;
-            let same_base = !opt.is_null() && (&*opt).base_src == rr.from;
+            let has_opt_src = opt.is_some() || sm.dset_streams.len() > 0 || sm.lazy_groups.len() > 0;
+            let same_base = opt.as_ref().is_some_and(|w| w.base_src == rr.from);
             has_opt_src && !same_base
         };
         if need_rebind {
@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
             let l2 = sm.l2.get();
             let mut blk = Vec::new();
             if rr.root.all_cube_len > 0 {
-                sift_rs_f2a_opt_rebind_cube(&mut blk, Some(sm), l2, all_abs, rr.root.all_cube_len, opt)?;
+                sift_rs_f2a_opt_rebind_cube(&mut blk, Some(sm), l2, all_abs, rr.root.all_cube_len, opt.as_deref_mut())?;
             }
             oroot.all_cube_len = blk.len() as u32;
             if rr.root.nmonths > 0 {
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                     }
                     cell.cube_off = blk.len() as u32;
                     if cell.cube_len > 0 {
-                        sift_rs_f2a_opt_rebind_cube(&mut blk, Some(sm), l2, from, cell.cube_len, opt)?;
+                        sift_rs_f2a_opt_rebind_cube(&mut blk, Some(sm), l2, from, cell.cube_len, opt.as_deref_mut())?;
                     }
                     cell.cube_len = blk.len() as u32 - cell.cube_off;
                 }
@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     &mut l1_hi[idx],
                     &mut l1_off64,
                 )?;
-                l1_dayindex.push(compute_l1_dayindex_entry(&*node_rec, Some(&mut di_cache)));
+                l1_dayindex.push(compute_l1_dayindex_entry(&*node_rec, Some(&mut di_cache))?);
                 nnodes += 1;
             }
         }
@@ -218,7 +218,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     r,
                     r.byte_add(core::mem::offset_of!(SiftKeyRecC, root)).cast(),
                     &mut any_off64,
-                    ptr::null_mut(),
+                    None,
                 )?;
             }
             let pool_l2 = out.len() - s;

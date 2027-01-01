@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
             let part_gen = (*part.cast::<crate::preagg::api::abi::CPart>()).hdr().part_gen;
             sift_host_derived_seg_corrupt(index, part_gen, message.as_ptr());
         }
-        let dv = sift_host_preagg_packed_dv_deser(index, part.cast(), hdr.cast(), len, rows, dir.cast());
+        let dv = sift_host_preagg_packed_dv_deser(&*index, part.cast(), hdr.cast(), len, rows, dir.cast());
         sift_host_free(hdr);
         dv.cast()
     }
@@ -169,7 +169,7 @@ unsafe fn read_list_hdr(
     }
 }
 pub(crate) unsafe fn sift_preagg_certified_lookup_current(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     meta: *const c_void,
     ledger: &SiftDerivedLedger,
 ) -> bool {
@@ -185,7 +185,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
             return false;
         }
         let mut current = false;
-        if sift_host_preagg_verdict_cert_get(ledger.verdict.cast(), snap, &mut current) {
+        if sift_host_preagg_verdict_cert_get(ledger.verdict.cast(), sift_pg_base::pg::held(snap), &mut current) {
             return current;
         }
         let mut first = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
@@ -206,10 +206,20 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         let cx = sift_mem_allocset_create(saved.cast(), c"sift preagg certified lookup".as_ptr());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let where_str = read_list_hdr(index, &first.part, &mut hdr, ptr::null_mut());
+        let where_str = read_list_hdr(
+            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+            &first.part,
+            &mut hdr,
+            ptr::null_mut(),
+        );
         hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
         let ledger_ref = &*ledger;
-        let lookup = SiftDerivedListPart::stamped(index, &hdr, where_str, Some(&ledger_ref.certified_lookup));
+        let lookup = SiftDerivedListPart::stamped(
+            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+            &hdr,
+            where_str,
+            Some(&ledger_ref.certified_lookup),
+        );
         if !ledger_ref.verdict.is_null() {
             current = sift_derived_list_stamps_current(ledger_ref.verdict.cast(), &lookup, snap);
         } else {
@@ -223,7 +233,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         }
         drop(_mcxt);
         MemoryContextDelete(cx.cast());
-        sift_host_preagg_verdict_cert_set(ledger_ref.verdict.cast(), snap, current);
+        sift_host_preagg_verdict_cert_set(ledger_ref.verdict.cast(), &*snap, current);
         current
     }
 }
@@ -236,7 +246,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_IN_SOURCE_CURRENT);
     unsafe {
         let old = &*old;
-        if !sift_host_preagg_index_has_lookup(index) {
+        if !sift_host_preagg_index_has_lookup(index.cast::<sift_abi::HostRel>().as_ref()) {
             return true;
         }
         let snap = sift_vacuum_maint_snap(false);
@@ -254,7 +264,10 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         let mut cert_stamps = [SiftConnStamp::default(); 2];
         let v_cert = !verdict.is_null() && sift_host_preagg_verdict_cert_info(verdict.cast(), cert_stamps.as_mut_ptr());
         let mut current = false;
-        if v_cert && sift_host_preagg_verdict_cert_get(verdict.cast(), snap, &mut current) && current {
+        if v_cert
+            && sift_host_preagg_verdict_cert_get(verdict.cast(), sift_pg_base::pg::held(snap), &mut current)
+            && current
+        {
             return true;
         }
         let saved = sift_f2c_current_mem_ctx().cast::<u8>();
@@ -271,7 +284,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
             cert_hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
             let cert = SiftDerivedListPart::stamped(index, &cert_hdr, where_str, stamps);
             current = sift_derived_list_stamps_current(verdict.cast(), &cert, snap);
-            sift_host_preagg_verdict_cert_set(verdict.cast(), snap, current);
+            sift_host_preagg_verdict_cert_set(verdict.cast(), &*snap, current);
         }
         if !current && (!v_cert || (hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0) {
             current = sift_derived_list_stamps_current(verdict.cast(), &lookup, snap);
@@ -289,7 +302,14 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
                 let cbase = base.cast::<crate::preagg::api::abi::CDerivedBase>();
                 let brel = (*cbase).rel;
                 let schema = (*(*cbase).store).schema;
-                current = sift_derived_list_slots_current(dlp, pstart, nslots, brel.cast(), schema.cast(), snap);
+                current = sift_derived_list_slots_current(
+                    dlp,
+                    pstart,
+                    nslots,
+                    brel.cast(),
+                    schema.cast(),
+                    snap.cast::<sift_abi::HostSnap>().as_ref(),
+                );
                 #[cfg(feature = "testing")]
                 if current {
                     sift_preagg_refresh_stats.lookup_exact_matches += i64::from(nslots);
@@ -360,7 +380,7 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_build_sec(hdr_ver: u16, secs: *
     }
 }
 pub(super) unsafe fn read_optional_sec(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     tag: u16,
     len_out: &mut u64,
@@ -370,7 +390,7 @@ pub(super) unsafe fn read_optional_sec(
             *len_out = 0;
             return ptr::null_mut();
         }
-        sift_part_read_section(rel, part.cast(), tag, len_out)
+        sift_part_read_section(rel.as_ptr(), part.cast(), tag, len_out)
     }
 }
 #[unsafe(no_mangle)]
@@ -381,7 +401,7 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_read(
     unsafe {
         let mut len = 0u64;
         let raw = read_optional_sec(
-            rel,
+            &*rel,
             part.cast(),
             sift_f2_wire::tags::SiftSectionTag::SecPreaggCellCounts as u16,
             &mut len,
@@ -420,12 +440,12 @@ pub unsafe extern "C" fn sift_preagg_family_meta_read(
         ok
     }
 }
-pub(crate) unsafe fn sift_preagg_family_meta_ensure_compat(index: *mut HostRel) {
+pub(crate) unsafe fn sift_preagg_family_meta_ensure_compat(index: &HostRel) {
     use sift_f2_wire::caps::SIFT_F24_CUBE_FAMILY_META;
     unsafe {
-        let meta = sift_col_meta_read(index);
+        let meta = sift_col_meta_read(index.as_ptr());
         if meta.format_minor < SIFT_F2_FMT_2_4 || (meta.compat_flags & SIFT_F24_CUBE_FAMILY_META) == 0 {
-            sift_col_meta_upgrade_minor(index, SIFT_F2_FMT_2_4, SIFT_F24_CUBE_FAMILY_META);
+            sift_col_meta_upgrade_minor(index.as_ptr(), SIFT_F2_FMT_2_4, SIFT_F24_CUBE_FAMILY_META);
         }
     };
 }

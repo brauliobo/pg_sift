@@ -311,9 +311,10 @@ pub(super) unsafe fn join_rings(
         }
         if status.is_ok() && any {
             status = pg_bytes(256).and_then(|mut slot| {
-                sift_rs_f2a_rings_write(h.as_ptr(), nrings, partial, wide, &mut slot, &mut rec.root)?;
+                let rings = &h[..nrings as usize];
+                sift_rs_f2a_rings_write(rings, partial, wide, &mut slot, &mut rec.root)?;
                 if !rec.excl.is_null() {
-                    sift_rings_excl_masks(h.as_ptr(), nrings, (&mut *rec.excl).ring_excl_mask.as_mut_ptr());
+                    (*rec.excl).ring_excl_mask = sift_rings_excl_masks(rings);
                 }
                 rec.topk = slot.into_raw().data;
                 rec.topk_wide = wide;

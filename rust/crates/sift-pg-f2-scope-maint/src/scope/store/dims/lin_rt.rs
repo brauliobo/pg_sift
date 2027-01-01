@@ -1,78 +1,42 @@
-use crate::c::sift_host_realloc;
-use crate::cube::abi::ScopeGenerationRunV3C;
 use crate::f2::consts::{SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_GMAP_EXCISED};
 use crate::f2::cube::abi::{SiftScopeAbsorbedC, SiftScopeMetaC, SiftScopeRollupDefC};
-use crate::f2::cube::absorbed::{
-    sift_rs_f2a_scope_absorbed_read, sift_scope_absorbed_delta, sift_scope_absorbed_span_rows,
-};
+use crate::f2::cube::absorbed::{sift_scope_absorbed_delta, sift_scope_absorbed_span_rows};
 use crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get;
-use crate::f2::scope::common::SIFT_DIM_RAW_CAP;
 use crate::scope::store::Phase;
+use crate::scope::store::abi::CScopeDimPlan;
 use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_key_order_leaf, sift_f2b_hook_cfg_plain_leaf,
 };
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, CScopeDimDesc, sift_pg_def_map_key};
-use crate::scope::store::dims::p1::{CSiftDimCand, CSiftScopeDimPlan};
+use crate::scope::store::dims::p1::DimCandidate;
 use crate::scope::store::dims::slot_ent::DimColMetaFfi;
-use crate::scope::store::hooks_exec::sift_rs_f2b_dims_from_p1_select;
+use crate::scope::store::hooks_exec::select_dimensions;
 use crate::scope::store::lineage::remap::CSiftLineageGranMap;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_cdict_intern, sift_pg_col_def_is_present, sift_pg_dims_finalize, sift_pg_dims_hold_leaf,
-    sift_pg_dims_reset, sift_pg_mpost_build_layout,
+    sift_pg_col_def_is_present, sift_pg_dims_hold_leaf, sift_pg_mpost_build_layout,
 };
 use crate::scope::store::pg_leaf::sift_pg_invariant_fail;
-use crate::scope::store::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
+use crate::scope::store::prebuilt_lineage::CSiftLineageEvent;
 use crate::scope::store::structs::CScopeParts;
 use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
 use crate::shared::CBuildSharedCodecs;
-use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::col::SIFT_COLK_SCALAR;
 const SIFT_SCOPE_LAYOUT_DIMS: usize = 8;
 const SIFT_SCOPE_LAYOUT_ROLLUPS: usize = 4;
 const SIFT_SCOPE_LAYOUT_FLAGS: usize = 3;
 const SIFT_SCOPE_LAYOUT_FLAG_LEN: usize = 64;
 use crate::f2::scope::common::{SIFT_SDIM_ARR_FLAGS, SIFT_SDIM_DICT, SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
-/// Exact C ABI mirror of `SiftHandoffAffPart` (80 bytes).
-#[repr(C)]
-pub(crate) struct CHandoffAffPart {
-    pub _pad0: [u8; 16],
-    pub pdir_pad: [u8; 8],
-    pub generation_runs_off: u64,
-    pub pdir_tail: [u8; 24],
-    pub _pad1: u32,
-    pub rcnt: u32,
-    pub local_off: u32,
-    pub _pad2: [u8; 12],
-}
 pub(crate) use crate::scope::store::abi::CScopeBuildSpec;
 const _: () = {
     assert!(size_of::<CScopeBuildSpec>() == 2696);
     assert!(offset_of!(CScopeBuildSpec, dim_desc) == 2300);
-    assert!(size_of::<CHandoffAffPart>() == 80);
-    assert!(offset_of!(CHandoffAffPart, generation_runs_off) == 24);
-    assert!(offset_of!(CHandoffAffPart, rcnt) == 60);
-    assert!(offset_of!(CHandoffAffPart, local_off) == 64);
 };
-#[inline]
-pub(crate) unsafe fn sift_pg_cdict_find(seen: *mut c_void, s: *const c_char, len: u32) -> i64 {
-    unsafe { crate::host::sift_cdict_find(seen.cast(), s, len) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_gen_map_find(gm: *const c_void, key: u64, val: &mut u32) -> bool {
-    unsafe { crate::scope::store::slot_rt::sift_f2s_gen_map_find(gm.cast(), key, val) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_spec_shape(spec: *mut sift_abi::handles::SiftAggSpec, cfg: *const c_void) {
-    unsafe { crate::scope::store::build_rt::spec_copy_shape(&mut *spec.cast(), &*cfg.cast()) };
-}
 /* ---- 1. lineage_remap hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
     ev: &CSiftLineageEvent<'_>,
     gm: &CSiftLineageGranMap,
-    absorbed_ptr: *const SiftScopeAbsorbedC,
+    absorbed_ptr: &SiftScopeAbsorbedC,
     read_bloom: u64,
 ) -> bool {
     unsafe {
@@ -99,90 +63,19 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
         false
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
-    old_ptr: *const SiftScopeMetaC,
-    log_ptr: *const CSiftLineageLog<'_>,
-    ab_buf: *mut c_void,
-    mg: &mut u64,
-    nev: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        const _: () = assert!(size_of::<SiftScopeAbsorbedC>() <= 128);
-        let (old, log) = (&*old_ptr, &*log_ptr);
-        Phase::LineagePlanRemap.visit();
-        sift_rs_f2a_scope_absorbed_read((*(&raw const old.absorbed)).get(), ab_buf.cast())?;
-        *mg = old.hdr.max_part_gen;
-        *nev = log.events().len() as u32;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_lineage_aff_read_runs(
-    old_ptr: *const SiftScopeMetaC,
-    aff_ptr: *mut CHandoffAffPart,
-    a: u32,
-    runs: *mut ScopeGenerationRunV3C,
-    rcnt: &mut u32,
-    loff: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (old, aff) = (&*old_ptr, &*aff_ptr.add(a as usize));
-        *rcnt = aff.rcnt;
-        *loff = aff.local_off;
-        if aff.rcnt > 0 {
-            let dst = sift_pg_base::guard::opt_slice_mut(runs.add(aff.local_off as usize), aff.rcnt as usize);
-            return old.part_dir.get().read_slice(aff.generation_runs_off, dst);
-        }
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_lineage_aff_set_off(aff: *mut CHandoffAffPart, a: u32, loff: u32) {
-    unsafe { (*aff.add(a as usize)).local_off = loff };
-}
-pub(crate) use self::sift_pg_gen_map_find as sift_f2b_hook_gen_map_find;
 /* ---- 2. dims_p1 hooks ---- */
-pub(crate) use self::sift_pg_cdict_find as sift_f2b_hook_cdict_find;
-pub(crate) unsafe fn sift_f2b_hook_cdict_intern(
-    seen: *mut c_void,
-    s: *const c_char,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_cdict_intern(seen, s, len, ptr::null_mut()) }
-}
-pub(crate) unsafe fn sift_f2b_hook_dim_repalloc(
-    old_ptr: *mut c_void,
-    bytes: usize,
-    out_ptr: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let p = unsafe { sift_host_realloc(old_ptr.cast(), ptr::null_mut(), bytes.max(1), err) };
-        if p.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        *out_ptr = p.cast();
-        SiftStatus::Ok
-    })
-}
-pub(crate) unsafe fn sift_f2b_hook_dims_cfg_explicit(cfg: *const CScopeCfgFull) -> bool {
-    unsafe { (*cfg).explicit_dims }
-}
 pub(crate) unsafe fn sift_f2b_hook_dims_flag_invariant() -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_invariant_fail(c"scope dims: flag string missing from canonical dict".as_ptr()) }
 }
-pub(crate) use crate::scope::store::pg::sift_pg_dim_plan_read_fs as sift_f2b_hook_dim_plan_read_fs;
-pub(crate) use crate::scope::store::pg::sift_pg_dim_plan_write_fs as sift_f2b_hook_dim_plan_write_fs;
-pub(crate) unsafe fn sift_f2b_hook_dims_finalize_apply(
-    cfg_ptr: *mut CScopeCfgFull,
-    spec_ptr: *mut CScopeBuildSpec,
-    cands: *const CSiftDimCand,
-    ncands: u32,
-    rollups: *const [u8; 2],
-    nrollups: u32,
+pub(crate) fn sift_f2b_hook_dims_finalize_apply(
+    cfg: &mut CScopeCfgFull,
+    spec: &mut CScopeBuildSpec,
+    cands: &[DimCandidate],
+    rollups: &[[u8; 2]],
 ) {
-    let cfg = unsafe { &mut *cfg_ptr.cast::<CScopeCfgFull>() };
-    let spec = unsafe { &mut *spec_ptr.cast::<CScopeBuildSpec>() };
-    cfg.shape.ndims = ncands as u16;
-    for d in 0..(ncands as usize) {
-        let cd = unsafe { (*cands.add(d)).desc };
+    cfg.shape.ndims = cands.len() as u16;
+    for (d, cand) in cands.iter().enumerate() {
+        let cd = cand.desc;
         let dd = CScopeDimDesc {
             leaf: cd.leaf,
             kind: cd.kind,
@@ -195,40 +88,33 @@ pub(crate) unsafe fn sift_f2b_hook_dims_finalize_apply(
         cfg.dim_desc[d] = dd;
         spec.dim_desc[d] = dd;
     }
-    for (r, &rp) in unsafe { sift_pg_base::guard::opt_slice(rollups, nrollups as usize) }.iter().enumerate() {
+    for (r, &rp) in rollups.iter().enumerate() {
         cfg.shape.rollup[r] = SiftScopeRollupDefC { nd: 2, dim: [rp[0], rp[1], 0, 0, 0, 0] };
     }
-    cfg.shape.nrollups = nrollups as u8;
+    cfg.shape.nrollups = rollups.len() as u8;
     let any_bin = cfg.shape.bin_meas.to_wire().any();
     cfg.shape.dim_bins = any_bin && (cfg.shape.ndims > 0 || cfg.shape.nrollups > 0);
-    unsafe { sift_pg_spec_shape(spec_ptr.cast(), cfg_ptr.cast()) };
+    crate::scope::store::build_rt::spec_copy_shape(spec, cfg);
 }
-pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
-    cd_ptr: *const CBuildSharedCodecs,
-    cfg_ptr: *mut CScopeCfgFull,
+pub(crate) unsafe fn dims_from_p1(
+    st: &CF2Store,
+    cd: &CBuildSharedCodecs,
+    cfg: &mut CScopeCfgFull,
     excl_leaf: i32,
-    spec_ptr: *mut c_void,
-    plan: *mut CSiftScopeDimPlan,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    spec: &mut CScopeBuildSpec,
+    plan: &mut CScopeDimPlan,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        sift_pg_dims_reset(cfg_ptr.cast(), spec_ptr.cast(), plan)?;
-        let st = &*st_ptr.cast::<CF2Store>();
-        let cfg = &*cfg_ptr.cast::<CScopeCfgFull>();
-        if cfg.explicit_dims || cd_ptr.is_null() {
-            *ok_out = false;
-            return Ok(());
+        super::rt::reset_dims(cfg, spec, plan);
+        if cfg.explicit_dims {
+            return Ok(false);
         }
-        let cd = &*cd_ptr.cast::<crate::scope::store::cfg::structs::CBuildSharedCodecs>();
         if cd.scope_cols.is_null() || cd.ncols != st.ncols {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         if cd.total_rows == 0 {
-            sift_pg_spec_shape(spec_ptr.cast(), cfg_ptr.cast());
-            *ok_out = true;
-            return Ok(());
+            crate::scope::store::build_rt::spec_copy_shape(spec, cfg);
+            return Ok(true);
         }
         let ncols = st.ncols.max(0) as usize;
         let cols = (*st.schema).cols;
@@ -257,35 +143,29 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
                 is_jkey,
                 is_key_order: sift_f2b_hook_cfg_key_order_leaf(st, i as i32),
                 kept: sift_f2b_hook_cfg_kept(st, cfg.spec, i as i32),
-                plain_leaf: sift_f2b_hook_cfg_plain_leaf(d as *const crate::scope::store::cfg::structs::CColDef),
+                plain_leaf: sift_f2b_hook_cfg_plain_leaf(d),
                 ..DimColMetaFfi::default()
             });
         }
-        let mut raw = [<CSiftDimCand as sift_pg_base::zero::FromZeros>::new_zeroed(); SIFT_DIM_RAW_CAP];
-        let mut nraw = 0u32;
-        sift_rs_f2b_dims_from_p1_select(
-            cm.as_ptr(),
-            cd.scope_cols.cast(),
-            cd.non_null,
-            ncols as u32,
+        let raw = select_dimensions(
+            &cm,
+            sift_pg_base::guard::opt_slice(cd.scope_cols.cast(), ncols),
+            sift_pg_base::guard::opt_slice(cd.non_null, ncols),
             cd.total_rows,
             cfg.member_leaf,
             cfg.time_leaf,
             excl_leaf,
-            raw.as_mut_ptr(),
-            &mut nraw,
-        )?;
-        sift_pg_dims_finalize(raw.as_mut_ptr(), nraw, cfg_ptr.cast(), spec_ptr.cast(), plan, ok_out)
+        );
+        super::p1::finalize_dims(raw, cfg, spec, plan)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_dims_hold_run(
+pub(crate) unsafe fn dims_hold(
     p_ptr: &CScopeParts,
-    cfg_ptr: *const CScopeCfgFull,
-    spec_ptr: *const CScopeBuildSpec,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    cfg: &CScopeCfgFull,
+    spec: &CScopeBuildSpec,
+) -> Result<bool, sift_host::SiftError> {
     let p = p_ptr;
-    let (st, cfg, spec) = unsafe { (&*p.store.cast::<CF2Store>(), &*cfg_ptr, &*spec_ptr) };
+    let st = p.f2_store();
     let cols = unsafe { (*st.schema).cols };
     let mut ok = true;
     for d in 0..usize::from(spec.shape.ndims) {
@@ -319,17 +199,13 @@ pub(crate) unsafe fn sift_f2b_hook_dims_hold_run(
         };
         rs?;
     }
-    {
-        *ok_out = ok
-    };
-    Ok(())
+    Ok(ok)
 }
-pub(crate) unsafe fn sift_f2b_hook_dims_layout_run(
-    st_ptr: *const CF2Store,
-    meta_ptr: *const SiftScopeMetaC,
-    out_ptr: *mut CSiftF2ScopeLayout,
+pub(crate) unsafe fn dims_layout(
+    st: &CF2Store,
+    meta: &SiftScopeMetaC,
+    out: &mut CSiftF2ScopeLayout,
 ) -> Result<(), sift_host::SiftError> {
-    let (st, meta, out) = unsafe { (&*st_ptr, &*meta_ptr.cast::<SiftScopeMetaC>(), &mut *out_ptr) };
     out.ndims = 0;
     out.nrollups = 0;
     if meta.ndims_meta == 0 {

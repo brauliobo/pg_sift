@@ -220,19 +220,6 @@ sift_error_take(MemoryContext cx)
 	FlushErrorState();
 	return e;
 }
-static inline void
-sift_buffile_close_unwind(BufFile *volatile *f)
-{
-	SIFT_PG_TRY_QUIET();
-	{
-		sift_buffile_close(f);
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		FlushErrorState();
-	}
-	SIFT_PG_END_TRY_QUIET();
-}
 typedef struct ZoneOff
 {
 	const pg_tz *tz;

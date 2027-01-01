@@ -1,14 +1,13 @@
 use crate::c::sift_host_alloc;
 use crate::host::{
-    sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop_all, sift_pin_cache_evict_one, sift_pin_cache_fill,
-    sift_pin_cache_oldest, sift_pin_cache_touch, sift_snap_vis_bytes, sift_snap_vis_copy, sift_snap_vis_equal,
+    sift_pin_cache_claim, sift_pin_cache_fill, sift_pin_cache_touch, sift_snap_vis_bytes, sift_snap_vis_copy,
+    sift_snap_vis_equal,
 };
 use crate::scope::store::CRelFileLocator;
 use crate::scope::store::caches::{
-    CGonePartsKey, CProbeEnv, CSiftScopeSpan, CacheCounts, CacheKind, GONE_SLOTS, PROBE_CACHE_SLOTS, sift_cache_adopt,
-    sift_cache_adopt_in, sift_cache_register, sift_cache_room, sift_f2b_hook_cache_create_cx_in_current,
-    sift_f2b_hook_gone_parts_key, sift_f2b_hook_probe_env, sift_f2b_hook_probe_register_syscache,
-    sift_f2b_hook_scube_copy_in_cx,
+    CGonePartsKey, CProbeEnv, CSiftScopeSpan, CacheCounts, GONE_SLOTS, PROBE_CACHE_SLOTS, sift_cache_adopt,
+    sift_cache_adopt_in, sift_cache_room, sift_f2b_hook_cache_create_cx_in_current, sift_f2b_hook_gone_parts_key,
+    sift_f2b_hook_probe_env, sift_f2b_hook_probe_register_syscache, sift_f2b_hook_scube_copy_in_cx,
 };
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -125,30 +124,10 @@ fn try_with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> Option<R> 
         Some(f(st))
     })
 }
-unsafe extern "C" fn gone_oldest_cb(_ctx: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(
-        u64::MAX,
-        try_with_gone(|st| unsafe { sift_pin_cache_oldest((&raw mut *st.pool).cast()) }).unwrap_or(u64::MAX)
-    )
-}
-unsafe extern "C" fn gone_evict_one_cb(_ctx: *mut c_void) -> bool {
-    crate::ffi_catch_or!(
-        false,
-        try_with_gone(|st| unsafe { sift_pin_cache_evict_one((&raw mut *st.pool).cast()) }).unwrap_or(false)
-    )
-}
-unsafe extern "C" fn gone_evict_all_cb(_ctx: *mut c_void) {
-    crate::ffi_catch_or!((), {
-        let _ = try_with_gone(|st| {
-            unsafe { sift_pin_cache_drop_all((&raw mut *st.pool).cast()) };
-        });
-    });
-}
-unsafe extern "C" fn gone_bytes_cb(_ctx: *mut c_void) -> usize {
-    crate::ffi_catch_or!(
-        0,
-        try_with_gone(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.pool).cast()) }).unwrap_or(0)
-    )
+impl crate::scope::store::caches::LocalPool for GoneProbeCacheState {
+    fn try_with<R>(f: impl FnOnce(&mut SiftPinCache) -> R) -> Option<R> {
+        try_with_gone(|st| f(&mut st.pool))
+    }
 }
 fn gone_ensure_registered() -> Result<(), sift_host::SiftError> {
     let counts = with_gone(|st| {
@@ -157,15 +136,7 @@ fn gone_ensure_registered() -> Result<(), sift_host::SiftError> {
             (&raw mut st.counts).cast()
         })
     });
-    crate::scope::store::caches::register_once(
-        counts,
-        c"scope_exclusions",
-        gone_oldest_cb,
-        gone_evict_one_cb,
-        gone_evict_all_cb,
-        gone_bytes_cb,
-        None,
-    )
+    crate::scope::store::caches::register_once::<GoneProbeCacheState>(counts, c"scope_exclusions", None)
 }
 fn gone_need_covers(have: &CSiftScopeNeedMask, want: &CSiftScopeNeedMask) -> bool {
     (have.meas_mask[0] & want.meas_mask[0]) == want.meas_mask[0]
@@ -198,13 +169,12 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
     p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
-    cube: *const c_void,
+    cube: Option<&crate::cube::abi::SiftScopeCubeAccC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pk = CGonePartsKey::default();
         sift_f2b_hook_gone_parts_key(p, &mut pk);
-        let need_bytes =
-            if cube.is_null() { size_of::<GoneEntry>() } else { crate::f2::cube::cube::sift_scube_bytes(cube.cast()) };
+        let need_bytes = cube.map_or(size_of::<GoneEntry>(), |c| crate::f2::cube::cube::sift_scube_bytes(c));
         let mut cube_cx: *mut HostMemCtx = ptr::null_mut();
         let mut cube_copy = core::ptr::null_mut();
         let mut eb = SiftErrBuf::default();
@@ -276,8 +246,8 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             };
             pair
         };
-        if !cube.is_null() {
-            cube_copy = sift_f2b_hook_scube_copy_in_cx(cube, &mut cube_cx)?;
+        if let Some(cube) = cube {
+            cube_copy = sift_f2b_hook_scube_copy_in_cx(ptr::from_ref(cube).cast(), &mut cube_cx)?;
             if !cube_cx.is_null() {
                 sift_cache_adopt_in(cube_cx, slot_cx)?;
             }
@@ -303,7 +273,12 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         if let Some((pool, used)) = commit_info {
             crate::scope::store::caches::commit_or_drop_slot(|| {
                 with_gone(|_| {
-                    crate::scope::store::caches::drop_if_unchanged(pool, &raw mut (*slot_ptr).slot, slot_cx, used);
+                    crate::scope::store::caches::drop_if_unchanged(
+                        pool,
+                        &raw mut (*slot_ptr).slot,
+                        sift_pg_base::pg::context(slot_cx),
+                        used,
+                    );
                 })
             })?;
         }
@@ -339,7 +314,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
     p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
-    out: *mut c_void,
+    out: &mut crate::cube::abi::SiftScopeCubeAccC,
     result_out: &mut i32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -372,7 +347,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
         };
         *result_out = if cb.is_null() { 0 } else { 1 };
         if !cb.is_null() {
-            crate::cube::cube::sift_scube_copy(out.cast(), cb.cast());
+            crate::cube::cube::sift_scube_copy(out, &*cb.cast())?;
         }
         Ok(true)
     }
@@ -463,7 +438,7 @@ fn register_probe_cache() {
     if PROBE.with(|c| core::mem::replace(&mut c.borrow_mut().registered, true)) {
         return;
     }
-    let kind = Box::leak(Box::new(CacheKind {
+    let kind = Box::leak(Box::new(crate::shared::CCacheKind {
         name: c"scope_probe_members".as_ptr(),
         oldest: Some(probe_oldest_cb),
         evict_one: Some(probe_evict_one_cb),
@@ -473,7 +448,7 @@ fn register_probe_cache() {
         ctx: ptr::null_mut(),
     }));
     // SAFETY: the kind and its callbacks live as long as the backend.
-    unsafe { sift_cache_register(kind) };
+    unsafe { crate::host::sift_cache_register(kind) };
     sift_f2b_hook_probe_register_syscache();
 }
 /// Two columns of a table as one snapshot sees them through an index. The backend keeps the codes of its keys.
@@ -487,7 +462,7 @@ impl<'a> ProbedPairs<'a> {
     pub(crate) fn new(rel: &HostRel, index: &HostRel, snap: &'a HostSnap, code: i16, key: i16) -> Option<Self> {
         let mut env = CProbeEnv::default();
         // SAFETY: the relations and the snapshot are live.
-        unsafe { sift_f2b_hook_probe_env(rel.as_ptr(), index.as_ptr(), snap, &mut env) };
+        unsafe { sift_f2b_hook_probe_env(rel, index, &*snap, &mut env) };
         let kept = env.is_mvcc
             && !env.is_serializable
             && (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() > 0;

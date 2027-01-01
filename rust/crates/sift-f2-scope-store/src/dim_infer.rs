@@ -42,6 +42,57 @@ pub trait DimStrSink {
     }
 }
 
+use std::collections::HashMap;
+
+#[derive(Debug)]
+pub struct DimStrings {
+    entries: HashMap<Vec<u8>, (usize, u64)>,
+    bytes: usize,
+    max_bytes: usize,
+    max_items: u32,
+}
+impl DimStrings {
+    pub fn new(max_items: u32, max_bytes: usize) -> Self {
+        Self { entries: HashMap::new(), bytes: 0, max_bytes, max_items }
+    }
+    pub fn take(&mut self) -> Vec<(Vec<u8>, u64)> {
+        self.bytes = 0;
+        let mut items = vec![(Vec::new(), 0); self.entries.len()];
+        for (key, (index, count)) in core::mem::take(&mut self.entries) {
+            items[index] = (key, count);
+        }
+        items
+    }
+}
+impl DimStrSink for DimStrings {
+    type Error = sift_host::SiftError;
+    fn max_items(&self) -> u32 {
+        self.max_items
+    }
+    fn len(&self) -> u32 {
+        self.entries.len() as u32
+    }
+    fn add(&mut self, s: &[u8], allow_overflow: bool) -> Result<bool, sift_host::SiftError> {
+        if s.len() > crate::ctree_flip_exec::SIFT_F2S_DIM_STR_MAX {
+            return Ok(allow_overflow);
+        }
+        if let Some((_, count)) = self.entries.get_mut(s) {
+            *count += 1;
+            return Ok(true);
+        }
+        let bytes = self.bytes + s.len() + 1;
+        if self.len() >= self.max_items
+            || self.max_bytes > 0 && bytes > self.max_bytes
+            || core::str::from_utf8(s).is_err()
+        {
+            return Ok(allow_overflow);
+        }
+        self.entries.insert(s.to_vec(), (self.entries.len(), 1));
+        self.bytes = bytes;
+        Ok(true)
+    }
+}
+
 pub trait DimStrRows<S: DimStrSink> {
     fn nparts(&self) -> u32;
     fn open_part(&mut self, part: u32, leaf: u32, is_child: bool) -> Result<DimPart, S::Error>;

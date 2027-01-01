@@ -11,9 +11,6 @@ use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_FLOAT};
 use sift_f2_wire::meas_mask::SiftMeasMask;
 use sift_f2_wire::meas_mask::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS};
 
-#[cfg(feature = "host-pg")]
-use crate::f2::storage::common::{host_palloc, host_pfree};
-
 use crate::f2::consts::{
     SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_LIST_ENUM_MAX, SIFT_SCOPE_MAP_KEY_BYTES,
     SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP,
@@ -136,33 +133,35 @@ pub struct SiftScopeGroupExtC {
 
 /// C-ABI mirror of `SiftScopeDim`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct SiftScopeDimC {
     pub ngroups: u32,
     pub cap: u32,
     pub overflow: bool,
     pub nk: u8,
-    pub unsorted: bool,
-    pub ht: *mut u16,
-    pub ht_cap: u32,
+    pub unsorted: core::cell::Cell<bool>,
+    pub ht: core::cell::Cell<*mut u16>,
+    pub ht_cap: core::cell::Cell<u32>,
     pub groups: *mut c_char,
 }
 sift_pg_base::from_zeros!(SiftScopeDimC);
 
-/// C-ABI mirror of `SiftScopeDSet`.
+#[cfg(feature = "host-pg")]
+mod dset;
+
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Default, Debug)]
 pub struct SiftScopeDSetC {
-    pub n: u32,
-    pub sorted: u32,
-    pub cap: u32,
-    pub ids: *mut i64,
+    n: u32,
+    sorted: u32,
+    cap: u32,
+    ids: *mut i64,
     pub overflow: bool,
 }
 
 /// C-ABI mirror of `SiftScopeCubeAcc`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct SiftScopeCubeAccC {
     pub shape: SiftScopeShapeC,
     pub row_count: u64,
@@ -180,23 +179,6 @@ pub struct SiftScopeCubeAccC {
     pub dset: [*mut SiftScopeDSetC; SIFT_SCOPE_DSETS_CAP],
 }
 sift_pg_base::from_zeros!(SiftScopeCubeAccC);
-
-/// C-ABI mirror of `SiftScopeDayTable`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeDayTableC {
-    pub n: u32,
-    pub cap: u32,
-    pub last: u32,
-    pub unsorted: bool,
-    pub shape: SiftScopeShapeC,
-    pub ht: *mut u32,
-    pub ht_cap: u32,
-    pub bytes: usize,
-    pub e: *mut SiftScopeDayEntryC,
-    pub meas: *mut SiftScopeLeafAggC,
-}
-sift_pg_base::from_zeros!(SiftScopeDayTableC);
 
 /// C-ABI mirror of `SiftScopeMapMeasure`.
 #[repr(C)]
@@ -297,12 +279,8 @@ fn shape_leaf_flags(s: &SiftScopeShapeC, m: u32) -> u16 {
 
 /* ---- 1. dset_filter.c ---- */
 
-/// # Safety
-/// `maps` and `lists` may be null or valid pointers.
-pub unsafe fn sift_dset_filter_pick(maps: *const SiftScopeMapMeasuresC, lists: *const SiftScopeListMeasuresC) -> i32 {
-    if !maps.is_null() {
-        // SAFETY: `maps` is valid.
-        let m = unsafe { &*maps };
+pub fn sift_dset_filter_pick(maps: Option<&SiftScopeMapMeasuresC>, lists: Option<&SiftScopeListMeasuresC>) -> i32 {
+    if let Some(m) = maps {
         let n = usize::from(m.n).min(SIFT_SCOPE_MEAS_CAP as usize);
         for e in &m.entry[..n] {
             if e.has_bins != 0 {
@@ -310,9 +288,7 @@ pub unsafe fn sift_dset_filter_pick(maps: *const SiftScopeMapMeasuresC, lists: *
             }
         }
     }
-    if !lists.is_null() {
-        // SAFETY: `lists` is valid.
-        let l = unsafe { &*lists };
+    if let Some(l) = lists {
         let n = usize::from(l.n).min(SIFT_SCOPE_LIST_MAX);
         for e in &l.entry[..n] {
             if e.has_bins != 0 {
@@ -324,29 +300,28 @@ pub unsafe fn sift_dset_filter_pick(maps: *const SiftScopeMapMeasuresC, lists: *
 }
 
 /// # Safety
-/// `a` and `r` must be valid pointers; `row < r.n`.
+/// The cube owns its tables and the row arrays contain `row`.
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_dset_filter_cube_row(a: *mut SiftScopeCubeAccC, r: *const SiftScopeRowsC, row: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+pub unsafe fn sift_dset_filter_cube_row(
+    ar: &mut SiftScopeCubeAccC,
+    rr: &SiftScopeRowsC,
+    row: u32,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if a.is_null() || r.is_null() {
-            return;
-        }
-        let (ar, rr) = (&*a, &*r);
         let idx = row as usize;
         let ndsets = u32::from(ar.shape.ndsets);
         for d in 0..ndsets {
             let di = d as usize;
             if (rr.dset_ovf_mask & (1u8 << d)) != 0 {
-                (crate::host::bindings().cube.sift_scube_dset_append)(a, d, ptr::null(), 1);
+                ar.append_dset(di, None)?;
             } else if !rr.dset[di].is_null() && (rr.dset_null[di].is_null() || *rr.dset_null[di].add(idx) == 0) {
-                (crate::host::bindings().cube.sift_scube_dset_append)(a, d, rr.dset[di].add(idx), 1);
+                ar.append_dset(di, Some(&[*rr.dset[di].add(idx)]))?;
             } else if d == 0
                 && rr.dset[0].is_null()
                 && !rr.member.is_null()
                 && (rr.member_null.is_null() || *rr.member_null.add(idx) == 0)
             {
-                (crate::host::bindings().cube.sift_scube_dset_append)(a, 0, rr.member.add(idx), 1);
+                ar.append_dset(0, Some(&[*rr.member.add(idx)]))?;
             } else if d == 1
                 && rr.dset[1].is_null()
                 && rr.dset_filter_meas_p1 > 0
@@ -358,11 +333,12 @@ pub unsafe fn sift_dset_filter_cube_row(a: *mut SiftScopeCubeAccC, r: *const Sif
                     && !rr.meas[fm].is_null()
                     && (rr.meas_null[fm].is_null() || *rr.meas_null[fm].add(idx) == 0)
                 {
-                    (crate::host::bindings().cube.sift_scube_dset_append)(a, 1, rr.member.add(idx), 1);
+                    ar.append_dset(1, Some(&[*rr.member.add(idx)]))?;
                 }
             }
         }
     }
+    Ok(())
 }
 
 /* ---- 2. dayblock_widen.c ---- */
@@ -381,120 +357,6 @@ pub unsafe fn sift_sday_null_leaves(sr: &SiftScopeShapeC, leaf: *mut SiftScopeLe
                 leaf.add(m as usize),
                 SiftScopeLeafAggC { zflags: shape_leaf_flags(sr, m), nnull: rows, ..SiftScopeLeafAggC::default() },
             );
-        }
-    }
-}
-
-/// # Safety
-/// `t` and `to` must be valid pointers.
-#[cfg(feature = "host-pg")]
-pub unsafe fn sift_sday_widen(t: *mut SiftScopeDayTableC, to: &SiftScopeShapeC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if t.is_null() {
-            return;
-        }
-        let (tr, tor) = (&mut *t, &*to);
-        let from = u32::from(tr.shape.nmeas);
-        let kept = SiftMeasMask::low_bits(from);
-        let grown = SiftMeasMask::low_bits(u32::from(tor.nmeas)).andnot(kept);
-        let new_nmeas = usize::from(tor.nmeas);
-        let bytes = (tr.cap as usize) * new_nmeas * core::mem::size_of::<SiftScopeLeafAggC>();
-        let meas = host_palloc(bytes, false).cast::<SiftScopeLeafAggC>();
-        if meas.is_null() {
-            return;
-        }
-        tr.shape.nmeas = tor.nmeas;
-        tr.shape.float_meas =
-            SiftMeasMaskC::from_wire(tr.shape.float_meas.to_wire().and(kept).or(tor.float_meas.to_wire().and(grown)));
-        tr.shape.bin_meas =
-            SiftMeasMaskC::from_wire(tr.shape.bin_meas.to_wire().and(kept).or(tor.bin_meas.to_wire().and(grown)));
-        for i in 0..(tr.n as usize) {
-            {
-                let entry = &*tr.e.add(i);
-                let leaf = meas.add((entry.slot as usize) * new_nmeas);
-                if from > 0 && !tr.meas.is_null() {
-                    sift_pg_base::guard::copy_opt(
-                        tr.meas.add((entry.slot as usize) * (from as usize)),
-                        leaf,
-                        from as usize,
-                    );
-                }
-                sift_sday_null_leaves(&tr.shape, leaf, from, entry.row_count);
-            }
-        }
-        host_pfree(tr.meas);
-        tr.meas = meas;
-        tr.bytes += (tr.cap as usize) * (new_nmeas - from as usize) * core::mem::size_of::<SiftScopeLeafAggC>();
-    }
-}
-
-#[cfg(feature = "host-pg")]
-fn cube_leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
-    let nl = a.null_leaves.to_wire();
-    if !nl.any() {
-        // SAFETY: `a.leaf` holds `a.shape.nmeas` entries.
-        return unsafe { *a.leaf.add(m as usize) };
-    }
-    if !nl.test(m) {
-        let slot = (m - nl.popcount_below(m)) as usize;
-        // SAFETY: `slot` is the compacted index in `a.leaf`.
-        return unsafe { *a.leaf.add(slot) };
-    }
-    SiftScopeLeafAggC { zflags: shape_leaf_flags(&a.shape, m), nnull: a.row_count, ..SiftScopeLeafAggC::default() }
-}
-
-/// # Safety
-/// `dst`, `src`, `tmp`, and `wide` must be valid pointers (`wide` holds `dst.shape.nmeas` entries).
-#[cfg(feature = "host-pg")]
-pub unsafe fn sift_scube_align_leaves(
-    dst: *mut SiftScopeCubeAccC,
-    src: *const SiftScopeCubeAccC,
-    tmp: *mut SiftScopeCubeAccC,
-    wide: *mut SiftScopeLeafAggC,
-) -> *const SiftScopeCubeAccC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if dst.is_null() || src.is_null() {
-            return src;
-        }
-        let (d, s) = (&mut *dst, &*src);
-        if d.shape.nmeas < s.shape.nmeas {
-            let mut to = d.shape;
-            let grown = SiftMeasMask::low_bits(u32::from(s.shape.nmeas))
-                .andnot(SiftMeasMask::low_bits(u32::from(d.shape.nmeas)));
-            to.nmeas = s.shape.nmeas;
-            to.float_meas =
-                SiftMeasMaskC::from_wire(to.float_meas.to_wire().or(s.shape.float_meas.to_wire().and(grown)));
-            to.bin_meas = SiftMeasMaskC::from_wire(to.bin_meas.to_wire().or(s.shape.bin_meas.to_wire().and(grown)));
-            (crate::host::bindings().cube.sift_scube_widen)(dst, &to);
-            src
-        } else if s.shape.nmeas < d.shape.nmeas {
-            let wsh = SiftScopeShapeC {
-                nmeas: d.shape.nmeas,
-                float_meas: d.shape.float_meas,
-                bin_meas: d.shape.bin_meas,
-                minmax: s.shape.minmax,
-                ..SiftScopeShapeC::default()
-            };
-
-            (crate::host::bindings().cube.sift_scube_view)(tmp, wsh, wide);
-            let tr = &mut *tmp;
-            tr.row_count = s.row_count;
-            tr.has_time = s.has_time;
-            tr.time_min = s.time_min;
-            tr.time_max = s.time_max;
-            tr.time_nn = s.time_nn;
-            tr.time_min_cnt = s.time_min_cnt;
-            tr.time_max_cnt = s.time_max_cnt;
-            for m in 0..u32::from(s.shape.nmeas) {
-                ptr::write(wide.add(m as usize), cube_leaf_at(s, m));
-            }
-            sift_sday_null_leaves(&wsh, wide, u32::from(s.shape.nmeas), s.row_count);
-
-            tmp
-        } else {
-            src
         }
     }
 }

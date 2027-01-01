@@ -12,17 +12,26 @@ pub type CellVisitor<'a> = &'a mut dyn FnMut(&SiftScopePreaggCellC) -> Result<()
 /// The reads of one kind of granule source. Every function takes the parts the source was made with.
 #[derive(Debug)]
 pub struct GranuleOps {
-    pub head: unsafe fn(*mut CScopeParts, u32) -> Result<SiftScopeGranHeadC, SiftError>,
-    pub rows: Option<unsafe fn(*mut CScopeParts, u32, &mut SiftScopeRowsFullC) -> Result<(), SiftError>>,
-    pub cube: Option<unsafe fn(*mut CScopeParts, u32) -> Result<SiftScopeGranCubeC, SiftError>>,
-    pub member_mask: Option<unsafe fn(*mut CScopeParts, &[i64], Range<u32>, &mut [bool]) -> Result<(), SiftError>>,
+    pub head: unsafe fn(&CScopeParts, u32) -> Result<SiftScopeGranHeadC, SiftError>,
+    pub rows: Option<unsafe fn(&CScopeParts, u32, &mut SiftScopeRowsFullC) -> Result<(), SiftError>>,
+    pub cube: Option<unsafe fn(&CScopeParts, u32) -> Result<SiftScopeGranCubeC, SiftError>>,
+    pub member_mask: Option<unsafe fn(&CScopeParts, &[i64], Range<u32>, &mut [bool]) -> Result<(), SiftError>>,
     pub members: Option<MemberOps>,
 }
 #[derive(Debug)]
 pub struct MemberOps {
-    pub runs: unsafe fn(*mut CScopeParts, u32, &mut [SiftEntHomeC]) -> Result<u32, SiftError>,
-    pub tail_ring: unsafe fn(*mut CScopeParts, u32, u32, &mut [SiftScopeTailC]) -> Result<u32, SiftError>,
-    pub part_preagg: unsafe fn(*mut CScopeParts, Range<u32>, CellVisitor<'_>) -> Result<bool, SiftError>,
+    pub runs: unsafe fn(&CScopeParts, u32, &mut [SiftEntHomeC]) -> Result<u32, SiftError>,
+    pub tail_ring: unsafe fn(&CScopeParts, u32, u32, &mut [SiftScopeTailC]) -> Result<u32, SiftError>,
+    pub part_preagg: unsafe fn(&CScopeParts, Range<u32>, CellVisitor<'_>) -> Result<bool, SiftError>,
+}
+#[derive(Debug)]
+pub enum SourceOps {
+    Scope(GranuleOps),
+    #[cfg(feature = "testing")]
+    Synthetic {
+        head: unsafe fn(*const (), u32) -> Result<SiftScopeGranHeadC, SiftError>,
+        rows: unsafe fn(*const (), u32, &mut SiftScopeRowsFullC) -> Result<(), SiftError>,
+    },
 }
 /// Granules that a compaction renumbers: `ngranules` from `old_base` become those from `new_base`.
 #[derive(Copy, Clone, Debug)]
@@ -35,8 +44,8 @@ pub struct GranuleMove {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeGranSourceC {
-    parts: *mut CScopeParts,
-    ops: Option<&'static GranuleOps>,
+    data: *const (),
+    ops: Option<&'static SourceOps>,
     moves: *const GranuleMove,
     nmoves: u64,
 }
@@ -44,8 +53,18 @@ sift_pg_base::from_zeros!(SiftScopeGranSourceC);
 impl SiftScopeGranSourceC {
     /// # Safety
     /// `parts` must be what the functions of `ops` take and must outlive the source and its copies.
-    pub unsafe fn new(parts: *mut CScopeParts, ops: &'static GranuleOps) -> Self {
-        Self { parts, ops: Some(ops), moves: core::ptr::null(), nmoves: 0 }
+    pub unsafe fn new(parts: &CScopeParts, ops: &'static SourceOps) -> Self {
+        Self { data: core::ptr::from_ref(parts).cast(), ops: Some(ops), moves: core::ptr::null(), nmoves: 0 }
+    }
+    #[cfg(feature = "testing")]
+    pub(super) unsafe fn synthetic<T>(data: &T, ops: &'static SourceOps) -> Self {
+        Self { data: core::ptr::from_ref(data).cast(), ops: Some(ops), moves: core::ptr::null(), nmoves: 0 }
+    }
+    fn scope(&self) -> Option<&'static GranuleOps> {
+        match self.ops {
+            Some(SourceOps::Scope(ops)) => Some(ops),
+            _ => None,
+        }
     }
     /// The same granules under the numbers that `moves` gives them.
     ///
@@ -55,16 +74,20 @@ impl SiftScopeGranSourceC {
         Self { moves: moves.as_ptr(), nmoves: moves.len() as u64, ..self }
     }
     pub(crate) fn parts(&self) -> *mut CScopeParts {
-        self.parts
+        self.scope().map_or(core::ptr::null_mut(), |_| self.data.cast_mut().cast())
     }
     pub fn has_rows(&self) -> bool {
-        self.ops.is_some_and(|ops| ops.rows.is_some())
+        #[cfg(feature = "testing")]
+        if matches!(self.ops, Some(SourceOps::Synthetic { .. })) {
+            return true;
+        }
+        self.scope().is_some_and(|ops| ops.rows.is_some())
     }
     pub fn has_cube(&self) -> bool {
-        self.ops.is_some_and(|ops| ops.cube.is_some())
+        self.scope().is_some_and(|ops| ops.cube.is_some())
     }
     pub fn has_members(&self) -> bool {
-        self.ops.is_some_and(|ops| ops.members.is_some())
+        self.scope().is_some_and(|ops| ops.members.is_some())
     }
     fn stored(&self, granule: u32) -> Result<Range<u32>, SiftError> {
         if self.moves.is_null() {
@@ -84,21 +107,29 @@ impl SiftScopeGranSourceC {
     fn read<T, F: Copy>(
         &self,
         op: impl FnOnce(&'static GranuleOps) -> Option<F>,
-        call: impl FnOnce(F, *mut CScopeParts) -> Result<T, SiftError>,
+        call: impl FnOnce(F, &CScopeParts) -> Result<T, SiftError>,
     ) -> Result<T, SiftError> {
-        let Some(op) = self.ops.and_then(op) else {
+        let Some(op) = self.scope().and_then(op) else {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope granule source: a read it does not have"));
         };
         // SAFETY: the reads hold no Rust value over a call that raises.
-        unsafe { pg_try_call(|| call(op, self.parts)) }?
+        unsafe { pg_try_call(|| call(op, &*self.data.cast())) }?
     }
     pub fn head(&self, granule: u32) -> Result<SiftScopeGranHeadC, SiftError> {
         let g = self.stored(granule)?.start;
+        #[cfg(feature = "testing")]
+        if let Some(SourceOps::Synthetic { head, .. }) = self.ops {
+            return unsafe { head(self.data, g) };
+        }
         // SAFETY: `new` ties the parts to the functions, here and below.
         self.read(|ops| Some(ops.head), |head, parts| unsafe { head(parts, g) })
     }
     pub fn rows(&self, granule: u32, rows: &mut SiftScopeRowsFullC) -> Result<(), SiftError> {
         let g = self.stored(granule)?.start;
+        #[cfg(feature = "testing")]
+        if let Some(SourceOps::Synthetic { rows: read, .. }) = self.ops {
+            return unsafe { read(self.data, g, rows) };
+        }
         self.read(|ops| ops.rows, |read, parts| unsafe { read(parts, g, rows) })
     }
     pub fn cube(&self, granule: u32) -> Result<SiftScopeGranCubeC, SiftError> {
@@ -118,7 +149,7 @@ impl SiftScopeGranSourceC {
     }
     /// Marks the granules from `first` that may hold one of `members`; false when the source cannot tell.
     pub fn member_mask(&self, members: &[i64], first: u32, mut keep: &mut [bool]) -> Result<bool, SiftError> {
-        if self.ops.is_none_or(|ops| ops.member_mask.is_none()) {
+        if self.scope().is_none_or(|ops| ops.member_mask.is_none()) {
             return Ok(false);
         }
         let mut granule = first;

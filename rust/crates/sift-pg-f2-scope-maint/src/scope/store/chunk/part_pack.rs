@@ -8,9 +8,9 @@ use crate::scope::store::chunk::part_plan::{CScopeKeyLayout, CScopeStreamSeg, si
 use crate::scope::store::chunk::planes_io::le_u32;
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::{
-    CScopePlaneSpan, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT, SIFT_SEC_FOOTER_OFF64, host_palloc,
+    MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT, SIFT_SEC_FOOTER_OFF64, ScopePlaneSpan,
 };
-use core::ffi::c_void;
+
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
@@ -28,9 +28,7 @@ pub struct CScopeOptSubEntry {
     pub pad: u32,
 }
 pub(crate) use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_route_opt_info;
-use crate::scope::store::pg_leaf::{
-    sift_f2b_hook_ctree_reuse_meta, sift_pg_stringinfo_init_set as sift_f2b_hook_stringinfo_init_set,
-};
+use crate::scope::store::pg_leaf::sift_pg_stringinfo_init_set as sift_f2b_hook_stringinfo_init_set;
 sift_pg_f2_storage::records! { CScopeOptSubEntry { raw_off, blob_off, raw_len, comp_len, crc, pad } }
 pub unsafe fn sift_scope_l1_exact_delta(
     to: *mut u8,
@@ -38,7 +36,7 @@ pub unsafe fn sift_scope_l1_exact_delta(
     off: u64,
     len: u32,
     cold_end: u64,
-    spans_ptr: &[CScopePlaneSpan],
+    spans_ptr: &[ScopePlaneSpan],
     nspans: u32,
     put: bool,
 ) -> bool {
@@ -128,68 +126,55 @@ pub unsafe fn sift_scope_l1_exact_delta(
         moved
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_lz4_pack(
-    raw: *const u8,
-    len: u64,
-    out: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if len >= MAX_ALLOC_SIZE as u64 {
-            return Err(SiftError::limit(
-                "scope summary hot header exceeds size limit",
-                "Use fewer keys per member or cluster the scope.",
-            ));
-        }
-        let len_usize = len as usize;
-        let has_lz4 = len_usize > 0 && colz::available(SIFT_CC_ALG_LZ4);
-        let mut packed: Vec<u8> = Vec::new();
-        let mut clen = 0usize;
-        if has_lz4 {
-            let cap = colz::bound(SIFT_CC_ALG_LZ4, len_usize);
-            if cap > 0 && cap <= MAX_ALLOC_SIZE {
-                packed.resize(cap, 0);
-                clen = colz::compress(SIFT_CC_ALG_LZ4, 9, sift_pg_base::guard::opt_slice(raw, len_usize), &mut packed)
-                    .unwrap_or(0);
+pub(crate) fn sift_rs_f2b_lz4_pack(raw: &[u8], out: &mut crate::cube::abi::StringInfoDataC) -> Result<(), SiftError> {
+    if raw.len() >= MAX_ALLOC_SIZE {
+        return Err(SiftError::limit(
+            "scope summary hot header exceeds size limit",
+            "Use fewer keys per member or cluster the scope.",
+        ));
+    }
+    let mut packed = Vec::new();
+    let mut src = raw;
+    if !raw.is_empty() && colz::available(SIFT_CC_ALG_LZ4) {
+        let cap = colz::bound(SIFT_CC_ALG_LZ4, raw.len());
+        if cap > 0 && cap <= MAX_ALLOC_SIZE {
+            packed.resize(cap, 0);
+            if let Ok(n) = colz::compress(SIFT_CC_ALG_LZ4, 9, raw, &mut packed)
+                && n > 0
+                && n < raw.len()
+            {
+                src = &packed[..n];
             }
         }
-        let (src_ptr, src_len) =
-            if clen > 0 && clen < len_usize { (packed.as_ptr(), clen as i32) } else { (raw, len_usize as i32) };
-        sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len)
     }
+    unsafe { sift_f2b_hook_stringinfo_init_set(ptr::from_mut(out).cast(), src.as_ptr(), src.len() as i32) }
 }
 pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
     obj: Section<'_>,
-    old: *const c_void,
+    old: &super::tree_types::CScopeChunkReader,
     hot: bool,
     ref_i: &mut u32,
     chunk_k: &mut u16,
-    selected: *const bool,
+    selected: &[bool],
     cursor: u64,
     limit: u64,
     skip_empty: bool,
     k_out: &mut u16,
     len_out: &mut u64,
     dst_out: &mut u64,
-    key_first_out: *mut u32,
-    key_count_out: *mut u32,
+    key_first_out: &mut u32,
+    key_count_out: &mut u32,
 ) -> bool {
     unsafe {
         let Some(pool) = obj.reader::<SiftScopePoolC>() else {
             return false;
         };
         let refs = sift_pg_base::guard::opt_slice((*pool).refs, (*pool).nrefs as usize);
-        let mut start_ptr = ptr::null();
-        let (mut nchunks, mut base, mut chunks_ptr) = (0u16, 0u64, ptr::null());
-        let mut cow_ptr = ptr::null();
-        sift_f2b_hook_ctree_reuse_meta(
-            old.cast(),
-            hot,
-            &mut start_ptr,
-            &mut nchunks,
-            &mut base,
-            &mut chunks_ptr,
-            &mut cow_ptr,
-        );
+        let start_ptr = if hot { old.hot_start } else { old.cold_start };
+        let nchunks = old.hdr.nchunks;
+        let base = if hot { old.cold_end } else { 0 };
+        let chunks_ptr = old.chunks;
+        let cow_ptr = old.cow;
         if start_ptr.is_null() || chunks_ptr.is_null() {
             return false;
         }
@@ -215,7 +200,7 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
                 let dst = r_off + (src - r_src_off) - obj_off;
                 let packed = if hot { was.hot_off } else { was.cold_off };
                 let packed_len = if hot { was.hot_len } else { was.cold_len };
-                let is_sel = *selected.add(usize::from(k));
+                let is_sel = selected[usize::from(k)];
                 if is_sel || (skip_empty && len == 0) || dst < cursor || dst + len > limit {
                     continue;
                 }
@@ -229,8 +214,8 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
                 *k_out = k;
                 *len_out = len;
                 *dst_out = dst;
-                sift_pg_base::guard::write_opt(key_first_out, was.key_first);
-                sift_pg_base::guard::write_opt(key_count_out, was.key_count);
+                *key_first_out = was.key_first;
+                *key_count_out = was.key_count;
                 return true;
             }
             *ri += 1;
@@ -239,77 +224,52 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
         false
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
-    old_ctree: *mut c_void,
-    old_blob_off: u64,
-    old_blob_len: u64,
-    old_cnt_out: &mut u32,
-) -> Result<*mut CScopeOptSubEntry, sift_host::SiftError> {
-    unsafe {
-        *old_cnt_out = 0;
-        if old_ctree.is_null() || old_blob_len < 8 {
-            return Ok(ptr::null_mut());
-        }
-        let (mut om, mut oc) = (0u32, 0u32);
-        crate::scope::store::pg_leaf::ctree_packed_read(old_ctree, old_blob_off, 4, (&raw mut om).cast())?;
-        if om != SIFT_SCOPE_OPT_VAR_BIT {
-            return Ok(ptr::null_mut());
-        }
-        crate::scope::store::pg_leaf::ctree_packed_read(
-            old_ctree,
-            old_blob_off + old_blob_len - 4,
-            4,
-            (&raw mut oc).cast(),
-        )?;
-        let esz = size_of::<CScopeOptSubEntry>() as u64;
-        if oc == 0 || u64::from(oc) * esz + 8 > old_blob_len {
-            return Ok(ptr::null_mut());
-        }
-        let oidx = old_blob_off + old_blob_len - 4 - u64::from(oc) * esz;
-        let ents = host_palloc((oc as usize) * size_of::<CScopeOptSubEntry>(), false)?.cast::<CScopeOptSubEntry>();
-        crate::scope::store::pg_leaf::ctree_packed_read(
-            old_ctree,
-            oidx,
-            u64::from(oc) * esz,
-            ents.cast::<c_void>().cast(),
-        )?;
-        *old_cnt_out = oc;
-        Ok(ents)
+pub(crate) unsafe fn load_old_opt_ents(
+    old: Option<&mut super::tree_types::CScopeChunkReader>,
+    off: u64,
+    len: u64,
+) -> Result<Vec<CScopeOptSubEntry>, sift_host::SiftError> {
+    use crate::scope::store::pg_leaf::ctree_packed_read;
+    let Some(reader) = old.filter(|_| len >= 8) else {
+        return Ok(Vec::new());
+    };
+    let mut word = [0; 4];
+    unsafe { ctree_packed_read(reader, off, &mut word)? };
+    if u32::from_le_bytes(word) != SIFT_SCOPE_OPT_VAR_BIT {
+        return Ok(Vec::new());
     }
+    unsafe { ctree_packed_read(reader, off + len - 4, &mut word)? };
+    let count = u32::from_le_bytes(word) as usize;
+    let bytes = count * size_of::<CScopeOptSubEntry>();
+    if count == 0 || bytes as u64 + 8 > len {
+        return Ok(Vec::new());
+    }
+    let mut entries = vec![CScopeOptSubEntry::default(); count];
+    unsafe {
+        let dst = sift_pg_base::guard::opt_slice_mut(entries.as_mut_ptr().cast(), bytes);
+        ctree_packed_read(reader, off + len - 4 - bytes as u64, dst)?;
+    }
+    Ok(entries)
 }
-pub unsafe fn sift_scope_preserve_stream_direct(
+pub(crate) unsafe fn sift_scope_preserve_stream_direct(
     obj: Section<'_>,
-    old: *const c_void,
+    old: &super::tree_types::CScopeChunkReader,
     hot: bool,
     stream_start: u64,
     stream_end: u64,
-    segs_ptr: *mut CScopeStreamSeg,
+    segs: &mut [CScopeStreamSeg],
 ) -> u16 {
     unsafe {
-        if stream_end <= stream_start || old.is_null() {
+        if stream_end <= stream_start {
             return 0;
         }
-        if !sift_f2b_hook_preserve_check(obj, old.cast(), hot) {
+        if !sift_f2b_hook_preserve_check(obj, old, hot) {
             return 0;
         }
-        let (mut start_ptr, mut nchunks, mut base, mut chunks_ptr, mut cow_ptr) =
-            (ptr::null(), 0u16, 0u64, ptr::null(), ptr::null());
-        sift_f2b_hook_ctree_reuse_meta(
-            old.cast(),
-            hot,
-            &mut start_ptr,
-            &mut nchunks,
-            &mut base,
-            &mut chunks_ptr,
-            &mut cow_ptr,
-        );
-        if chunks_ptr.is_null() {
+        if old.chunks.is_null() {
             return 0;
         }
-        let (chunks, segs) = (
-            sift_pg_base::guard::opt_slice(chunks_ptr, usize::from(nchunks)),
-            sift_pg_base::guard::opt_slice_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS),
-        );
+        let chunks = sift_pg_base::guard::opt_slice(old.chunks, usize::from(old.hdr.nchunks));
         let mut selected = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
         let mut cursor = stream_start;
         let (mut reused_bytes, mut n, mut ref_i) = (0u64, 0usize, 0u32);
@@ -323,15 +283,15 @@ pub unsafe fn sift_scope_preserve_stream_direct(
                 hot,
                 &mut ref_i,
                 &mut chunk_k,
-                selected.as_ptr(),
+                &selected,
                 cursor,
                 stream_end,
                 true,
                 &mut k,
                 &mut len,
                 &mut dst,
-                ptr::null_mut(),
-                ptr::null_mut(),
+                &mut 0,
+                &mut 0,
             );
             if !found {
                 break;
@@ -383,46 +343,22 @@ pub unsafe fn sift_scope_preserve_stream_direct(
 }
 pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
     raw_obj: Section<'_>,
-    kl_ptr: *const CScopeKeyLayout<'_>,
-    old_ctree: *const c_void,
+    kl: &CScopeKeyLayout<'_>,
+    old_ctree: Option<&super::tree_types::CScopeChunkReader>,
     stable_cow: bool,
     direct: bool,
-    hot_segs_ptr: *const CScopeStreamSeg,
-    nhot_segs: u16,
-    cold_segs_ptr: *const CScopeStreamSeg,
-    ncold_segs: u16,
-    chunks_ptr: *mut CScopeKeyRangeChunk,
-    nchunks: u16,
+    hot_segs: &[CScopeStreamSeg],
+    cold_segs: &[CScopeStreamSeg],
+    chunks: &mut [CScopeKeyRangeChunk],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let kl = *kl_ptr;
-        if kl.l2_roots_base == 0 || nchunks == 0 {
+        if kl.l2_roots_base == 0 || chunks.is_empty() {
             return Ok(());
         }
-        let hot_segs = if nhot_segs == 0 || hot_segs_ptr.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(hot_segs_ptr, usize::from(nhot_segs))
-        };
-        let cold_segs = if ncold_segs == 0 || cold_segs_ptr.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(cold_segs_ptr, usize::from(ncold_segs))
-        };
-        let chunks = sift_pg_base::guard::opt_slice_mut(chunks_ptr, usize::from(nchunks));
-        let old_chunks: &[CScopeKeyRangeChunk] = if !old_ctree.is_null() {
-            let mut sp = ptr::null();
-            let mut onc = 0u16;
-            let mut base = 0u64;
-            let mut ocp = ptr::null();
-            let mut cow = ptr::null();
-            sift_f2b_hook_ctree_reuse_meta(old_ctree.cast(), true, &mut sp, &mut onc, &mut base, &mut ocp, &mut cow);
-            if ocp.is_null() { &[] } else { sift_pg_base::guard::opt_slice(ocp, usize::from(onc)) }
-        } else {
-            &[]
-        };
+        let old_chunks =
+            old_ctree.map_or(&[][..], |r| sift_pg_base::guard::opt_slice(r.chunks, r.hdr.nchunks as usize));
         let mut min_k = 0u32;
-        for c in 0..usize::from(nchunks) {
+        for c in 0..chunks.len() {
             let use_hot = c < hot_segs.len() && hot_segs[c].has_keys;
             let arr = if use_hot { hot_segs } else { cold_segs };
             let ks = if use_hot {
@@ -452,8 +388,8 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
             let mut k1 = ks.k1;
             if ks.reused > 0 && !old_chunks.is_empty() {
                 let was = &old_chunks[usize::from(ks.reused - 1)];
-                k0 = sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_lo, false)?;
-                k1 = sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_hi, true)?;
+                k0 = sift_rs_f2b_chunk_key_bound(kl, was.key_lo, false)?;
+                k1 = sift_rs_f2b_chunk_key_bound(kl, was.key_hi, true)?;
             } else if stable_cow && !old_chunks.is_empty() {
                 if k0 < min_k {
                     k0 = min_k;
@@ -461,7 +397,7 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
                 for seg in &arr[(c + 1)..] {
                     if seg.reused > 0 && seg.has_keys {
                         let nxt = &old_chunks[usize::from(seg.reused - 1)];
-                        let upper = sift_rs_f2b_chunk_key_bound(kl_ptr, nxt.key_lo, false)?;
+                        let upper = sift_rs_f2b_chunk_key_bound(kl, nxt.key_lo, false)?;
                         if k1 > upper {
                             k1 = upper;
                         }

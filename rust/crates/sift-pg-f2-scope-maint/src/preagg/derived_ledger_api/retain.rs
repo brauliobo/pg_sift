@@ -80,7 +80,7 @@ pub(crate) unsafe fn derived_preserve_validated(
     }
 }
 pub(crate) unsafe fn derived_retire_push(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     batch: *mut CSiftExtent,
     nbatch: &mut c_int,
     ext: *const CSiftExtent,
@@ -91,7 +91,7 @@ pub(crate) unsafe fn derived_retire_push(
         let ext_s = sift_pg_base::guard::opt_slice(ext, (n) as usize);
         for i in 0..n {
             if (*nbatch as usize) == SIFT_FSM_QUEUE_CAP {
-                sift_fsm_release(index, batch, *nbatch, horizon);
+                sift_fsm_release(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), batch, *nbatch, horizon);
                 *nbatch = 0;
             }
             let at = *nbatch as usize;
@@ -105,7 +105,7 @@ pub(crate) unsafe fn derived_retire_push(
 /// # Safety
 /// `base_rel` is open, and the sources are parts of it.
 unsafe fn retained_gens(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     pending: RecordSpool<SiftDerivedSourcePart>,
 ) -> Result<Vec<u64>, SiftError> {
     let mut gens = Vec::new();
@@ -116,8 +116,8 @@ unsafe fn retained_gens(
         unsafe {
             let cx = McxtRef::from_raw(ptr::null_mut()).child(c"sift retain lineage")?;
             let made_from = cx.switch(|| {
-                let part = guard(|| sift_part_open_desc(base_rel, &source.part, source.part_id))?;
-                sift_compact_lineage_source_gens(base_rel, part)
+                let part = guard(|| sift_part_open_desc(base_rel.as_ptr(), &source.part, source.part_id))?;
+                sift_compact_lineage_source_gens(base_rel.as_ptr(), part)
             });
             pg_mcxt_delete(cx.as_ptr());
             gens.extend(made_from?);
@@ -132,7 +132,7 @@ unsafe fn retained_gens(
 /// # Safety
 /// `base_rel` is open, the sources are parts of it, and nothing else uses the build.
 pub(super) unsafe fn derived_retain_superseded(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     previous: &SiftDerivedLedger,
     build: &mut SiftDerivedBuild<'_>,
     pending: RecordSpool<SiftDerivedSourcePart>,

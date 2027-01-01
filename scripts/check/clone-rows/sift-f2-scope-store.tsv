@@ -99,13 +99,12 @@
 11	struct	CParBgPolicyEnv
 13	struct	CScopeChunkTreeHdr
 13	struct	CScopeCowSpan
-14	struct	CScopeDeltaJournalHdr
 9	struct	CScopeEmSpan
+18	struct	CScopeKeyRangeChunk
 10	struct	CScopeLayoutListCube
 8	struct	CScopeNewPart
 6	struct	CScopePackedRange
 5	struct	CScopePartMapEntry
-5	struct	CScopePlaneSpan
 12	struct	CScopeStreamChunkPlan
 5	struct	CScopeSubChunk
 8	struct	CScopeSubIdxWin
@@ -119,7 +118,6 @@
 7	struct	CSiftScopeSecEntry
 23	struct	CUnPullStats
 12	struct	CfgColMeta
-18	struct	CtreeChunkWire
 6	struct	DualExclCand
 7	struct	F2bScopeRefIdC
 6	struct	FlipFillOp
@@ -127,7 +125,6 @@
 9	struct	ImpactPartInfo
 13	struct	LeafShapeAcc
 9	struct	MapMeasureEntry
-6	struct	PackedRangeWire
 7	struct	PairBtreeCand
 25	struct	PartHeaderData
 5	struct	RouteChunkDir
@@ -135,7 +132,6 @@
 9	struct	ScopeEmSpan
 5	struct	ScopePlaneSpan
 6	struct	ScopeRefId
-7	struct	V3ManifestItem
 13	struct	V3RootHeader
 1	text	ompacted summary part has no usable bridge
 1	text	scope level-1 month cube

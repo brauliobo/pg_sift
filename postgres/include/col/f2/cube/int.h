@@ -87,35 +87,6 @@ extern void sift_f2_scan_set_scope_router(IndexScanDesc scan, const SiftScopeRou
 #ifdef SIFT_TESTING
 #define sift_f2s_pair_fold ((void (*)(const SiftScopePairMap *pm, bool begin)) sift_vtbl_f2_scope_host_pg_testing[0])
 #endif
-typedef struct SiftHandoffLen
-{
-	uint64		shm_len;
-	uint64		raw_len;
-	uint64		disk_len;
-} SiftHandoffLen;
-typedef struct SiftHandoffWriter
-{
-	char	   *shm;
-	uint64		cap;
-	uint64		shm_len;
-	uint64		raw_len;
-	SharedFileSet *fs;
-	const char *name;
-	MemoryContext mcxt;		/* the participant's: the file and its writer are made on the first byte past the slot, under any caller */
-	BufFile    *file;
-	SiftScopeSpill lz4;
-	SiftScopePoolBudget *budget;
-	uint64		budget_held;
-} SiftHandoffWriter;
-typedef struct SiftHandoffReader
-{
-	const char *shm;
-	BufFile    *file;
-	SiftScopeSpill lz4;
-#ifdef SIFT_TESTING
-	char		name[64];
-#endif
-} SiftHandoffReader;
 typedef struct SiftScopeReconcileCost
 {
 	uint64		changed_members;
@@ -422,19 +393,6 @@ typedef struct EmSlotHdr
 	uint32		pad_dm;
 } EmSlotHdr;
 StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");
-typedef struct SiftPairRun SiftPairRun;
-typedef struct SiftPairIter
-{
-	bool		(*next) (void *arg, SiftPairRun *out);
-	void		(*close) (void *arg);
-	void	   *arg;
-} SiftPairIter;
-static inline void
-sift_pair_iter_close(SiftPairIter *it)
-{
-	if (it != NULL)
-		it->close(it->arg);
-}
 struct SiftScopePool;
 struct StringInfoData;
 typedef struct SiftScopeMemberSpan

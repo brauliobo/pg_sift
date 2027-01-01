@@ -3,7 +3,7 @@ use crate::f2::cube::pool::sift_scpool_attach_budget;
 use crate::scope::store::MAX_ALLOC_SIZE;
 use crate::scope::store::abi::CScopeBuildSpec;
 use crate::scope::store::common::CScopeNewPart;
-use crate::scope::store::cow::ext_rt::sift_f2b_hook_cow_obj_init;
+
 use crate::scope::store::cow::root::sift_f2s_obj_limit;
 use crate::scope::store::over::rt::sift_f2s_overlay_rows;
 use crate::scope::store::pg::{sift_pg_limit_or_refresh_members, sift_pg_temp_file_limit};
@@ -107,12 +107,12 @@ impl CSiftScopeRefreshBudget {
         debug1_str("scope refresh budget bound");
     }
     /// Opens `out` with a pool that counts against the budget.
-    pub(crate) unsafe fn attach(&mut self, out: *mut CScopeObjectOutput) {
+    pub(crate) unsafe fn attach(&mut self, out: &mut CScopeObjectOutput) {
         // SAFETY: `out` is a zeroed output, and `self` outlives it.
         unsafe {
             sift_pg_base::pg::frame::global::result(|| {
-                sift_f2b_hook_cow_obj_init(out, self.pool_limit)?;
-                sift_scpool_attach_budget(&raw mut (*out).pool, &raw mut self.pool_budget);
+                out.init(self.pool_limit)?;
+                sift_scpool_attach_budget(&raw mut out.pool, &raw mut self.pool_budget);
                 Ok(())
             });
         }
@@ -136,55 +136,58 @@ fn unlimited_temp_files() -> bool {
     // SAFETY: reads a setting.
     unsafe { sift_pg_temp_file_limit() == 0 }
 }
-pub(crate) unsafe fn sift_f2s_refresh_cap_diff(diff: *mut CSiftF2PartDiff, cap: u64) -> bool {
-    unsafe {
-        let d = &mut *diff;
-        let min_take = d.min_added.max(1);
-        if cap == 0 || d.nadded <= min_take || d.added_bytes.is_null() {
-            return false;
-        }
-        let (mut take, mut bytes) = (0u32, 0u64);
-        let added_bytes_s = sift_pg_base::guard::opt_slice(d.added_bytes, (d.nadded) as usize);
-        for i in 0..d.nadded {
-            let pb = added_bytes_s[i as usize].max(BLCKSZ as u64);
-            if take >= min_take && bytes.saturating_add(pb) > cap {
-                break;
+impl CSiftF2PartDiff {
+    pub(super) unsafe fn cap_added(&mut self, cap: u64) -> bool {
+        unsafe {
+            let d = self;
+            let min_take = d.min_added.max(1);
+            if cap == 0 || d.nadded <= min_take || d.added_bytes.is_null() {
+                return false;
             }
-            bytes = bytes.saturating_add(pb);
-            take += 1;
+            let (mut take, mut bytes) = (0u32, 0u64);
+            let added_bytes_s = sift_pg_base::guard::opt_slice(d.added_bytes, (d.nadded) as usize);
+            for &bytes_in_part in added_bytes_s {
+                let pb = bytes_in_part.max(BLCKSZ as u64);
+                if take >= min_take && bytes.saturating_add(pb) > cap {
+                    break;
+                }
+                bytes = bytes.saturating_add(pb);
+                take += 1;
+            }
+            if take >= d.nadded {
+                return false;
+            }
+            d.nadded = take;
+            d.nbridged = 0;
+            d.bridged_rows = 0;
+            d.partial = true;
+            debug1_str("scope quantum slice");
+            true
         }
-        if take >= d.nadded {
-            return false;
+    }
+    pub(super) unsafe fn hold_after(&mut self, frontier: u64) -> bool {
+        unsafe {
+            let d = self;
+            if frontier == 0 || d.nretired > 0 {
+                return false;
+            }
+            let parts = sift_pg_base::guard::opt_slice_mut(d.added, d.nadded as usize);
+            let bytes = sift_pg_base::guard::opt_slice_mut(d.added_bytes, d.nadded as usize);
+            let mut kept = 0usize;
+            for i in 0..parts.len() {
+                if parts[i].part_gen <= frontier {
+                    bytes[kept] = bytes[i];
+                    parts[kept] = parts[i];
+                    kept += 1;
+                }
+            }
+            let kept = kept as u32;
+            if kept == d.nadded {
+                return false;
+            }
+            d.nadded = kept;
+            true
         }
-        d.nadded = take;
-        d.nbridged = 0;
-        d.bridged_rows = 0;
-        d.partial = true;
-        debug1_str("scope quantum slice");
-        true
     }
 }
-pub(crate) unsafe fn sift_f2s_refresh_hold_after(diff: *mut CSiftF2PartDiff, frontier: u64) -> bool {
-    unsafe {
-        let d = &mut *diff;
-        if frontier == 0 || d.nretired > 0 {
-            return false;
-        }
-        let mut kept = 0u32;
-        for i in 0..d.nadded {
-            let entry = *d.added.add(i as usize);
-            if entry.part_gen <= frontier {
-                *d.added_bytes.add(kept as usize) = *d.added_bytes.add(i as usize);
-                *d.added.add(kept as usize) = entry;
-                kept += 1;
-            }
-        }
-        if kept == d.nadded {
-            return false;
-        }
-        d.nadded = kept;
-        true
-    }
-}
-
 sift_pg_base::from_zeros!(CSiftF2PartDiff);

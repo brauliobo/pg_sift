@@ -13,18 +13,3 @@ pub struct ImpactPartInfoC {
     pub has_col_delta: bool,
     pub pad: [u8; 7],
 }
-
-/// FFI mirror of `InputSliceSummary`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct InputSliceAccC {
-    pub rows: u64,
-    pub pages: u64,
-    pub max_gen: u64,
-    pub granules: u32,
-    pub ndistinct_parts: u32,
-    pub first_part_id: u64,
-    pub last_part_id: u64,
-    pub multi_part_ids: bool,
-    pub pad: [u8; 7],
-}

@@ -43,7 +43,7 @@ pub struct CScopeSubChunk {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopeChunkTreeHdr {
     pub magic: u32,
     pub version: u16,
@@ -59,7 +59,7 @@ pub struct CScopeChunkTreeHdr {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopePackedRange {
     pub raw_off: u64,
     pub raw_len: u64,

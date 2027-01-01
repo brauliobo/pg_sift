@@ -154,7 +154,7 @@ pub(super) fn list_cube_member_run(
             st.read.reject(c"member list cube requires clean summary");
             return Ok(false);
         }
-        let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc, true) else {
+        let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc.meta(), true)? else {
             st.read.reject(ERR_MLC_MISSING);
             return Ok(false);
         };

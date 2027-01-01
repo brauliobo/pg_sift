@@ -10,16 +10,15 @@ use sift_f2_scope_store::refresh_exec::{compute_rebuild_steps, stamps_differ};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 /// The relations, configuration and snapshot a summary is refreshed with.
-#[derive(Copy, Clone)]
 pub(crate) struct RefreshInput<'a> {
     pub storage: &'a CScopeStorageFull,
     pub heap: *mut sift_abi::HostRel,
-    pub store: *mut CF2Store,
+    pub store: &'a CF2Store,
     pub base: &'a CScopeCfgFull,
     pub mr: &'a CManifestRead,
     pub snap: *mut sift_abi::HostSnap,
-    /// The descriptor of a summary in a relation of its own, else null.
-    pub summary: *mut SiftPartDesc,
+    /// The descriptor of a summary in a relation of its own.
+    pub summary: Option<&'a mut sift_pg_base::abi::sift_types::CSiftPartDesc>,
     /// The directory of the table may tell the unchanged parts without reading them.
     pub skip_parts: bool,
     /// Parts newer than this generation wait for the next refresh; 0 takes them all.
@@ -35,7 +34,7 @@ pub(crate) struct RefreshOutcome {
 /// Refreshes `old`, leaving in `out_ref` where the summary is now.
 ///
 /// # Safety
-/// The relations are open and locked, `old` is open and `summary` is null or valid.
+/// The relations are open and locked, `old` is open and the store remains open.
 pub(crate) unsafe fn refresh_incremental(
     input: RefreshInput<'_>,
     old: &mut SiftScopeMetaC,
@@ -62,7 +61,7 @@ struct Refresh<'a> {
     composed: bool,
     hplan: CScopeHandoffPlan,
     diff: CSiftF2PartDiff,
-    changed: CConnKeysFull,
+    changed: SiftConnKeysC,
     edits: *mut SiftScopePairMapC,
     pairs: *mut SiftScopePairMapC,
     budget: CSiftScopeRefreshBudget,
@@ -85,7 +84,7 @@ impl<'a> Refresh<'a> {
             let cfg = ptr::read(input.base);
             pg_try_copy(|| {
                 let owner = sift_scope_am_owner(input.storage);
-                let njournals = sift_pg_scope_njournals(sift_pg_scope_spec_at(owner, cfg.ord).cast()).clamp(0, 3);
+                let njournals = sift_pg_scope_njournals(sift_pg_scope_spec_at(&*owner, cfg.ord).cast()).clamp(0, 3);
                 let budget = CSiftScopeRefreshBudget::new(sift_host_current_mcxt(), sift_f2s_build_mem(&cfg));
                 (cfg, owner, njournals as usize, budget)
             })?
@@ -101,7 +100,7 @@ impl<'a> Refresh<'a> {
             composed: false,
             hplan: FromZeros::new_zeroed(),
             diff: CSiftF2PartDiff::default(),
-            changed: CConnKeysFull::default(),
+            changed: SiftConnKeysC::default(),
             edits: ptr::null_mut(),
             pairs: ptr::null_mut(),
             budget,
@@ -144,7 +143,7 @@ impl<'a> Refresh<'a> {
         // SAFETY: the maps and the plan are ours and nothing reads them afterwards.
         unsafe {
             pg_try_copy(|| {
-                free_pair_maps(self.pairs, self.edits);
+                free_pair_maps(&mut *self.pairs, &mut *self.edits);
                 handoff_cleanup(self.composed, &mut self.hplan, &mut self.handed_off);
             })?;
         }
@@ -156,24 +155,19 @@ impl RefreshHost for Refresh<'_> {
     fn compatible(&mut self) -> Result<bool, SiftError> {
         let (store, cfg, old) = (self.input.store, &mut self.cfg, &*self.old);
         // SAFETY: the store is open, and `old` is a summary of it that outlives the configuration.
-        unsafe { pg_try_copy(|| bind_summary(cfg, &*store, old)) }
+        unsafe { pg_try_copy(|| bind_summary(cfg, store, old)) }
     }
     fn diff_parts(&mut self) -> Result<(), SiftError> {
-        let (rel, input, old) = (self.rel(), self.input, &raw const *self.old);
-        let (mr, cfg, diff) = ((&raw const *input.mr).cast(), (&raw const self.cfg).cast(), &raw mut self.diff);
-        // SAFETY: the relation is open and `diff` is only used here.
-        self.held = unsafe {
-            pg_try_copy(|| {
-                if input.skip_parts {
-                    sift_f2s_diff_parts(rel, old, mr, diff);
-                } else {
-                    (*diff).no_v3_skip = true;
-                    sift_f2s_diff_parts_with_mode(rel, old, mr, false, diff);
-                }
-                sift_f2s_diff_deltas(rel, input.store.cast(), cfg, old.cast(), mr, diff);
-                sift_f2s_refresh_hold_after(diff, input.frontier)
-            })?
-        };
+        let (rel, input, old) = (self.rel(), &self.input, &*self.old);
+        if input.skip_parts {
+            crate::scope::store::Phase::DiffParts.visit();
+        }
+        unsafe {
+            self.diff =
+                pg_try_copy(|| crate::scope::store::refresh::rt::diff_parts(rel, old, input.mr, input.skip_parts))??;
+            crate::scope::store::absorb_delta_rt::diff_deltas(input, &self.cfg, old, &mut self.diff)?;
+            self.held = self.diff.hold_after(input.frontier);
+        }
         Ok(())
     }
     fn parts(&self) -> PartsDiff {
@@ -181,32 +175,22 @@ impl RefreshHost for Refresh<'_> {
     }
     fn journal_edits(&mut self) -> Result<Option<JournalEdits>, SiftError> {
         let (owner, ord, snap) = (self.owner, self.cfg.ord, self.input.snap);
-        let (mut lagged, mut why) = (false, ptr::null());
         // SAFETY: the relation is open and the maps read are ours.
         unsafe {
             pg_try_copy(|| {
                 let cap = self.budget.member_cap();
-                let known = sift_f2s_refresh_edits(
-                    owner,
-                    ord,
-                    &*self.old,
-                    snap,
-                    cap,
-                    &mut self.changed,
-                    &mut self.edits,
-                    true,
-                    &mut why,
-                    &mut lagged,
-                );
-                self.pair_fallback = reason_text(why);
-                if !known {
+                let (read, lagged) = PairJournal::new(&*owner, ord, &*self.old, &*snap).refresh_edits(cap, true);
+                self.pair_fallback = read.fallback;
+                self.changed = read.changed;
+                self.edits = read.edits;
+                if !read.known() {
                     return None;
                 }
                 let fits = self.edits.is_null() || (*self.edits).npairs <= self.budget.pair_cap();
                 if !fits {
                     spm_free(self.edits);
                     self.edits = ptr::null_mut();
-                    sift_conn_keys_free((&raw mut self.changed).cast::<SiftConnKeysC>());
+                    sift_conn_keys_free(&mut self.changed);
                     return Some(JournalEdits { changed: 0, fits, lagged });
                 }
                 Some(JournalEdits { changed: self.note_changed(), fits, lagged })
@@ -215,44 +199,44 @@ impl RefreshHost for Refresh<'_> {
     }
     fn diff_checkpoint(&mut self) -> Result<CheckpointDiff, SiftError> {
         let steps = self.rebuild_steps();
-        let (input, owner, ord) = (self.input, self.owner, self.cfg.ord);
-        let (mut ranged, mut why) = (false, ptr::null());
-        // SAFETY: the relations are open and the maps written are ours.
-        let failed = unsafe {
+        let (input, owner, ord) = (&self.input, self.owner, self.cfg.ord);
+        let outcome = unsafe {
             pg_try_copy(|| {
-                let found = sift_f2s_checkpoint_diff_pairs(
-                    (&raw const *input.storage).cast(),
-                    input.heap,
-                    input.store.cast(),
-                    (&raw mut self.cfg).cast(),
-                    input.snap,
-                    (&raw const *self.old).cast(),
-                    (&raw const self.budget).cast(),
+                checkpoint_pairs(
+                    &*owner,
+                    &*input.heap,
+                    Some(&*ptr::from_ref(input.store).cast()),
+                    &mut self.cfg,
+                    &*input.snap,
+                    self.old,
+                    &self.budget,
                     self.diff.kept_rows + self.diff.added_rows,
                     steps,
-                    (&raw mut self.changed).cast(),
-                    (&raw mut self.edits).cast(),
-                    &mut ranged,
-                    &mut why,
-                );
-                if !found {
-                    sift_f2s_range_resume_clear(owner, ord);
-                    return Some(CheckpointDiff::Failed(reason_text(why)));
-                }
-                None
-            })?
+                    &mut self.changed,
+                    &mut self.edits,
+                )
+            })??
         };
-        if let Some(failed) = failed {
-            return Ok(failed);
+        if matches!(outcome, CheckpointDiff::Failed(_)) {
+            unsafe { pg_try_copy(|| clear_range_resume(&*owner, ord))? };
+        } else {
+            self.note_changed();
         }
-        let changed = self.note_changed();
-        Ok(if ranged { CheckpointDiff::Range { changed } } else { CheckpointDiff::Whole { changed } })
+        Ok(outcome)
     }
     fn take_stamps(&mut self) -> Result<Stamps, SiftError> {
         let (n, mut why) = (self.njournals, 0);
         let stamps = self.stamps.as_mut_ptr().cast();
         // SAFETY: the owner is open and `stamps` holds the three stamps written.
-        unsafe { sift_pg_w6a_scope_take(self.owner, self.cfg.ord, self.input.snap, stamps, &mut why)? };
+        unsafe {
+            sift_pg_w6a_scope_take(
+                &*self.owner,
+                self.cfg.ord,
+                self.input.snap.cast::<sift_abi::HostSnap>().as_ref(),
+                stamps,
+                &mut why,
+            )?
+        };
         if why != SIFT_CONN_OK {
             return Ok(Stamps::Unknown);
         }
@@ -260,25 +244,12 @@ impl RefreshHost for Refresh<'_> {
         Ok(if stamps_differ(&self.stamps, &old, n) { Stamps::Moved } else { Stamps::Same })
     }
     fn restamp(&mut self) -> Result<bool, SiftError> {
-        let (input, owner, ord) = (self.input, self.owner.cast(), self.cfg.ord);
-        // SAFETY: the storage relations are open and the summary is ours to replace.
         unsafe {
-            pg_try_copy(|| {
-                refresh_restamp_only(
-                    input.storage,
-                    owner,
-                    ord,
-                    &*self.old,
-                    &self.stamps,
-                    &mut self.budget,
-                    &mut *self.out_ref,
-                    input.summary,
-                )
-            })
+            pg_try_copy(|| self.input.restamp(self.cfg.ord, self.old, &self.stamps, &mut self.budget, self.out_ref))
         }
     }
     fn hand_off(&mut self, restamped: bool) -> Result<bool, SiftError> {
-        let (rel, input) = (self.rel(), self.input);
+        let (rel, input) = (self.rel(), &mut self.input);
         // SAFETY: the open summary outlives this copy.
         let mut old = unsafe { self.old.alias() };
         if restamped {
@@ -290,17 +261,18 @@ impl RefreshHost for Refresh<'_> {
         // SAFETY: the relations are open; `old` borrows what the open summary holds.
         let done = unsafe {
             pg_try_copy(|| {
-                let read_bloom = sift_f2s_read_bloom(rel, input.store, &self.cfg, ptr::null());
+                let read_bloom =
+                    sift_f2s_read_bloom(rel.cast::<sift_abi::HostRel>().as_ref(), input.store, &self.cfg, ptr::null());
                 sift_f2s_lineage_try_handoff(
-                    (&raw const *input.storage).cast(),
-                    rel,
+                    input.storage,
+                    &*rel,
                     &old,
                     &self.diff,
                     read_bloom,
                     &mut *self.out_ref,
-                    input.summary.cast(),
+                    input.summary.as_deref_mut(),
                 )
-            })?
+            })??
         };
         if done {
             self.report_progress(0);
@@ -313,23 +285,31 @@ impl RefreshHost for Refresh<'_> {
         // SAFETY: the relation is open, and `self` stays in place until the plan is freed.
         self.composed = unsafe {
             pg_try_copy(|| {
-                let read_bloom = sift_f2s_read_bloom(rel, store, &self.cfg, ptr::null());
+                let read_bloom =
+                    sift_f2s_read_bloom(rel.cast::<sift_abi::HostRel>().as_ref(), store, &self.cfg, ptr::null());
                 sift_f2s_lineage_compose_handoff(
-                    rel,
+                    &*rel,
                     &*self.old,
                     &mut self.diff,
                     read_bloom,
                     &mut self.hplan,
                     &mut self.handed_off,
                 )
-            })?
+            })??
         };
         Ok(self.composed)
     }
     fn folded(&mut self) -> Result<bool, SiftError> {
         let (rel, diff) = (self.rel(), &self.diff);
         // SAFETY: the relation is open and `diff` holds the retired generations.
-        unsafe { pg_try_copy(|| sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, ptr::null_mut())) }
+        unsafe {
+            lineage_has_folded(
+                rel.cast::<sift_abi::HostRel>().as_ref(),
+                sift_pg_base::guard::opt_slice(diff.retired, diff.nretired as usize),
+                false,
+                None,
+            )
+        }
     }
     fn tier(&mut self, changed_pairs: u32) -> Result<Tier, SiftError> {
         Ok(self.diff.tier(changed_pairs))
@@ -351,7 +331,12 @@ impl RefreshHost for Refresh<'_> {
                 } else {
                     let multiset = old.hdr.flags & SIFT_SMETA_MULTISET != 0;
                     let pairs = pg_try_copy(|| sift_scope_member_pairmap(old))?;
-                    sift_f2s_merge_pairs(pairs, &*edits, sift_pg_base::guard::opt_slice(keys, n as usize), multiset)?
+                    sift_f2s_merge_pairs(
+                        &mut *pairs,
+                        &*edits,
+                        sift_pg_base::guard::opt_slice(keys, n as usize),
+                        multiset,
+                    )?
                 }
             };
         }
@@ -368,28 +353,22 @@ impl RefreshHost for Refresh<'_> {
     }
     fn cap_parts(&mut self, cap: u64) -> Result<bool, SiftError> {
         // SAFETY: `diff` holds the sizes of its added parts.
-        unsafe { pg_try_copy(|| sift_f2s_refresh_cap_diff(&mut self.diff, cap)) }
+        unsafe { pg_try_copy(|| self.diff.cap_added(cap)) }
     }
     fn write(&mut self, how: Rewrite) -> Result<bool, SiftError> {
-        let input = self.input;
+        let input = &mut self.input;
         let old = if self.composed { &mut self.handed_off } else { &mut *self.old };
         let pairs = core::mem::replace(&mut self.pairs, ptr::null_mut());
         // SAFETY: the relations are open and the writer frees the pairs.
         let written = unsafe {
             pg_try_copy(|| {
-                refresh_write_budgeted(
-                    input.storage,
-                    input.heap,
-                    input.store,
+                input.write_budgeted(
                     &self.cfg,
-                    input.mr,
-                    input.snap,
                     old,
                     &self.diff,
                     &mut self.changed,
                     pairs,
-                    &mut *self.out_ref,
-                    input.summary,
+                    self.out_ref,
                     &mut self.budget,
                     how.composed,
                     how.ranged,
@@ -415,11 +394,11 @@ impl Refresh<'_> {
         let (rel, diff, mut rows) = (self.rel(), &self.diff, 0u64);
         // SAFETY: as for `folded`.
         unsafe {
-            pg_try_copy(|| {
-                if sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, &mut rows) {
-                    sift_pg_w6b_note_folded_rows(rows);
-                }
-            })
+            let retired = sift_pg_base::guard::opt_slice(diff.retired, diff.nretired as usize);
+            if lineage_has_folded(rel.cast::<sift_abi::HostRel>().as_ref(), retired, false, Some(&mut rows))? {
+                pg_try_copy(|| sift_pg_w6b_note_folded_rows(rows))?;
+            }
+            Ok(())
         }
     }
 }

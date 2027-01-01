@@ -1,14 +1,16 @@
 use crate::cube::abi::Section;
 use crate::cube::abi::{SectionRead, record_bytes_mut};
+use crate::cube::out::ScopeOut;
+use crate::cube::wire::WireCursor;
 use crate::f2::cube::abi::{
     KeyAccC, KeyExclAccC, NodeRecC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_L1_ROWBUF_FOLD_SMALL, SIFT_L1_ROWBUF_KEEP,
     SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_L1_MIN, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_SPILL_BLK,
     SIFT_SCOPE_SPILL_SLOTS, SIFT_SMETA_L1_MEAS_ONLY, SiftBuildSpecSnapC, SiftBuildViewC, SiftMeasMaskC,
     SiftMemberFoldC, SiftMemberRunC, SiftMonthMapEntryC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranCubeC,
     SiftScopeMonthTableC, SiftScopeNewestC, SiftScopeRowsC, SiftScopeShapeC, SiftTopKHeapC, StringInfoDataC,
-    sift_f2a_allocset_create, sift_f2a_bld_colz_available, sift_f2a_bld_env_info, sift_f2a_bld_mem_pressure_ok,
-    sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_spec_snap, sift_f2a_bld_testing_before_evict,
-    sift_f2a_bld_testing_fanout_folds, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
+    sift_f2a_allocset_create, sift_f2a_bld_env_info, sift_f2a_bld_mem_pressure_ok, sift_f2a_bld_mem_used,
+    sift_f2a_bld_phase_visit, sift_f2a_bld_spec_snap, sift_f2a_bld_testing_fanout_folds, sift_f2a_mcxt_mem_allocated,
+    sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::assemble::shape_needs_pcontrib;
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
@@ -27,9 +29,8 @@ use crate::f2::cube::dayblock::{
     sift_sday_free, sift_sday_init,
 };
 use crate::f2::cube::extrema::mm_test;
-use crate::f2::cube::heap::{sift_mheap_remove, sift_mheap_set, sift_mheap_top};
 use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_pcontrib_flush_key;
-use crate::f2::cube::pool::{sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_scpool_attach_budget};
+use crate::f2::cube::pool::{sift_rs_f2a_scpool_init_blk, sift_scpool_attach_budget};
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc_in, pfree};
 use crate::host::sift_host_current_mcxt;
@@ -37,6 +38,7 @@ use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
+use sift_pg_base::colz;
 pub(crate) mod fold;
 pub(crate) mod unspill;
 pub use fold::{
@@ -110,24 +112,13 @@ pub(crate) unsafe fn step_note(b: *mut crate::cube::abi::RustScopeBuild, max: *m
     }
 }
 #[inline]
-pub(crate) unsafe fn sbld_hard_cap(
-    b: *const crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-) -> usize {
-    unsafe {
-        let step = *v.granule_max + *v.write_max;
-        let budget = run_start_at(*v.budget, step);
-        if !sp.has_envelope {
-            return budget;
-        }
-        let (mut env_used, mut env_budget, mut env_soft) = (0usize, 0usize, 0usize);
-        if !sift_f2a_bld_env_info(b, &mut env_used, &mut env_budget, &mut env_soft) {
-            return budget;
-        }
-        let env_cap = *v.env_cap;
-        budget.min(run_start_at(env_cap + env_budget.saturating_sub(env_soft) / 2, step))
-    }
+pub(crate) unsafe fn sbld_hard_cap(b: &crate::cube::abi::RustScopeBuild) -> usize {
+    let step = b.granule_max + b.write_max;
+    let budget = run_start_at(b.budget, step);
+    let Some((_, env_budget, env_soft)) = (unsafe { sift_f2a_bld_env_info(b) }) else {
+        return budget;
+    };
+    budget.min(run_start_at(b.env_cap + env_budget.saturating_sub(env_soft) / 2, step))
 }
 #[inline]
 pub(crate) unsafe fn sbld_excl_free(e: &mut *mut KeyExclAccC) {
@@ -158,49 +149,6 @@ pub(crate) fn put_varint(buf: &mut [u8], pos: &mut usize, mut v: u64) {
     }
     buf[*pos] = v as u8;
     *pos += 1;
-}
-pub(crate) struct WireSlice<'a> {
-    pub data: &'a [u8],
-    pub pos: usize,
-    pub bad: bool,
-}
-impl<'a> WireSlice<'a> {
-    #[inline]
-    pub fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0, bad: false }
-    }
-    #[inline]
-    pub fn get_var(&mut self) -> u64 {
-        let mut out = 0u64;
-        let mut shift = 0u32;
-        while self.pos < self.data.len() {
-            let b = self.data[self.pos];
-            self.pos += 1;
-            if shift < 64 {
-                out |= u64::from(b & 0x7F) << shift;
-            }
-            if (b & 0x80) == 0 {
-                return out;
-            }
-            shift += 7;
-            if shift >= 70 {
-                self.bad = true;
-                return 0;
-            }
-        }
-        self.bad = true;
-        0
-    }
-    #[inline]
-    pub fn get_bytes(&mut self, dst: &mut [u8]) {
-        if self.pos + dst.len() > self.data.len() {
-            self.bad = true;
-            dst.fill(0);
-            return;
-        }
-        dst.copy_from_slice(&self.data[self.pos..self.pos + dst.len()]);
-        self.pos += dst.len();
-    }
 }
 pub(crate) use sift_abi::varint::unzigzag as wire_unzig;
 /* ---- Accounting ---- */
@@ -267,23 +215,23 @@ pub unsafe fn sift_rs_f2a_sbld_account(
         kr.est_l2m = l2m;
         (*v.open_size_ptr).add(kr.idx as usize).write(open);
         if kr.nrefs >= SIFT_SCOPE_L1_MIN {
-            sift_mheap_remove(v.open_small, kr.idx);
-            sift_mheap_set(v.open, kr.idx);
+            (*v.open_small).remove(kr.idx);
+            (*v.open).set(kr.idx);
         } else if kr.nrefs > 0 {
-            sift_mheap_remove(v.open, kr.idx);
-            sift_mheap_set(v.open_small, kr.idx);
+            (*v.open).remove(kr.idx);
+            (*v.open_small).set(kr.idx);
         } else {
-            sift_mheap_remove(v.open, kr.idx);
-            sift_mheap_remove(v.open_small, kr.idx);
+            (*v.open).remove(kr.idx);
+            (*v.open_small).remove(kr.idx);
         }
         (*v.l2m_size_ptr).add(kr.idx as usize).write(l2m);
         let has_l2m = kr.l2_months.n > 0
             || kr.l2_days.n > 0
             || (!kr.excl.is_null() && ((&*kr.excl).months.n > 0 || (&*kr.excl).days.n > 0));
         if has_l2m {
-            sift_mheap_set(v.l2m_heap, kr.idx);
+            (*v.l2m_heap).set(kr.idx);
         } else {
-            sift_mheap_remove(v.l2m_heap, kr.idx);
+            (*v.l2m_heap).remove(kr.idx);
         }
         Ok(())
     }
@@ -298,18 +246,10 @@ struct SpillHead {
     raw_bytes: u32,
     comp_bytes: u32,
 }
-pub(crate) fn spill_codec() -> i32 {
-    if sift_f2a_bld_colz_available(i32::from(SIFT_CC_ALG_ZSTD)) {
-        i32::from(SIFT_CC_ALG_ZSTD)
-    } else {
-        i32::from(SIFT_CC_ALG_LZ4)
-    }
+pub(crate) fn spill_codec() -> u8 {
+    if colz::available(SIFT_CC_ALG_ZSTD) { SIFT_CC_ALG_ZSTD } else { SIFT_CC_ALG_LZ4 }
 }
-unsafe fn spill_head_write(
-    pool: *mut crate::f2::cube::abi::SiftScopePoolC,
-    h: &SpillHead,
-    len_out: &mut usize,
-) -> Result<(), sift_host::SiftError> {
+fn spill_head_write(pool: &mut dyn ScopeOut, h: &SpillHead, len_out: &mut usize) -> Result<(), sift_host::SiftError> {
     let mut buf = [0u8; 1 + SPILL_HEAD_BYTES];
     let mut pos = 1usize;
     put_varint(&mut buf, &mut pos, u64::from(h.prev_file.wrapping_add(1) as u32));
@@ -320,15 +260,14 @@ unsafe fn spill_head_write(
     put_varint(&mut buf, &mut pos, u64::from(h.comp_bytes));
     buf[0] = (pos - 1) as u8;
     *len_out = pos;
-    unsafe { sift_rs_f2a_scpool_append(pool, buf.as_ptr().cast(), pos as u64) }
+    pool.append(&buf[..pos])
 }
-unsafe fn spill_head_read(
-    pool: *mut crate::f2::cube::abi::SiftScopePoolC,
+fn spill_head_read(
+    pool: &mut dyn SectionRead,
     pos: u64,
     h: &mut SpillHead,
     next_pos: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let pool = unsafe { &mut *pool };
     let mut len = 0u8;
     pool.read_at(pos, core::slice::from_mut(&mut len))?;
     if usize::from(len) > SPILL_HEAD_BYTES {
@@ -336,14 +275,14 @@ unsafe fn spill_head_read(
     }
     let mut buf = [0u8; SPILL_HEAD_BYTES];
     pool.read_at(pos + 1, &mut buf[..usize::from(len)])?;
-    let mut c = WireSlice::new(&buf[..usize::from(len)]);
+    let mut c = WireCursor::new(&buf[..usize::from(len)]);
     h.prev_file = (c.get_var() as i64 - 1) as i32;
     h.prev_off = c.get_var() as i64;
     h.nmonths = c.get_var() as u32;
     h.nexcl_months = c.get_var() as u32;
     h.raw_bytes = c.get_var() as u32;
     h.comp_bytes = c.get_var() as u32;
-    if c.bad || c.pos != c.data.len() {
+    if c.bad || !c.is_empty() {
         return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: damaged spill header"));
     }
     *next_pos = pos + 1 + u64::from(len);
@@ -361,7 +300,7 @@ unsafe fn unspill_months(
         }
         let mut h = SpillHead::default();
         let mut pos = 0u64;
-        spill_head_read(v.spills, kr.spill_off as u64, &mut h, &mut pos)?;
+        spill_head_read(&mut *v.spills, kr.spill_off as u64, &mut h, &mut pos)?;
         if h.nexcl_months > 0 && kr.excl.is_null() {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
@@ -378,16 +317,8 @@ unsafe fn unspill_months(
         if h.comp_bytes > 0 {
             let mut packed = vec![0u8; h.comp_bytes as usize];
             read_spill(&mut packed)?;
-            let ok = crate::host::sift_colz_decompress(
-                spill_codec(),
-                (packed.as_ptr().cast::<c_char>()).cast(),
-                packed.len(),
-                (cubes.as_mut_ptr().cast::<c_char>()).cast(),
-                cubes.len(),
-            );
-            if !ok {
-                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: damaged spill frame"));
-            }
+            colz::decompress(spill_codec(), &packed, &mut cubes)
+                .map_err(|_| crate::err_of(SiftStatus::ErrInvariant, "scope summary: damaged spill frame"))?;
         } else if h.raw_bytes > 0 {
             read_spill(&mut cubes[..h.raw_bytes as usize])?;
         }

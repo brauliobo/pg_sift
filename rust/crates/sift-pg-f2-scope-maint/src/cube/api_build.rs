@@ -1,7 +1,6 @@
 use super::abi::*;
 use super::route_api::{rs_out, rs_void};
 use core::ffi::{c_char, c_void};
-use core::ptr;
 use sift_abi::HostScopeBuildStats;
 pub(crate) unsafe fn sift_scope_merge(job: *const SiftScopeMergeJobC) {
     unsafe {
@@ -40,7 +39,7 @@ pub(crate) unsafe fn sift_scope_cube_live(
     m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
+    e: crate::scope::store::entity::ScopeEntity<'_>,
     out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
 ) -> bool {
@@ -65,9 +64,6 @@ pub(crate) unsafe fn sift_scope_dirty_rows(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
     crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap(maint_eighth)
-}
-pub(crate) unsafe fn sift_scope_member_iter_open(m: &SiftScopeMetaC) -> *mut SiftPairIterC {
-    unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::pair_ckpt::view::sift_rs_f2a_scope_member_iter_open(m, o)) }
 }
 pub(crate) unsafe fn sift_scope_par_merge_finish(
     job: *const SiftScopeMergeJobC,
