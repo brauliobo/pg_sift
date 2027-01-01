@@ -1,4 +1,5 @@
-use crate::f2::storage::abi::base::{CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc};
+use crate::f2::storage::abi::base::{CRelFileLocator, SIFT_PAGE_PAYLOAD};
+use crate::f2::storage::store::types::pg_alloc;
 use crate::manifest::page::Page;
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
@@ -59,18 +60,19 @@ impl MetaPlanSlot {
             }
         }
     }
-    unsafe fn copy_inline(&self, entries: *mut *mut c_void, n: *mut c_int) {
+    unsafe fn copy_inline(&self, entries: *mut *mut c_void, n: *mut c_int) -> Result<(), sift_host::SiftError> {
         unsafe {
-            sift_pg_base::guard::write_opt(n, (self.inline_ents.len() / SIFT_PARTENTRY_SIZE) as c_int);
             if !entries.is_null() {
                 *entries = if self.inline_ents.is_empty() {
                     ptr::null_mut()
                 } else {
-                    let buf = pg_alloc(None, self.inline_ents.len(), false);
+                    let buf = pg_alloc(ptr::null_mut(), self.inline_ents.len())?;
                     sift_pg_base::guard::write_slice(buf, &self.inline_ents);
                     buf.cast()
                 };
             }
+            sift_pg_base::guard::write_opt(n, (self.inline_ents.len() / SIFT_PARTENTRY_SIZE) as c_int);
+            Ok(())
         }
     }
 }
@@ -145,16 +147,18 @@ pub(crate) unsafe fn sift_col_meta_plan_get_inline(
     out: &mut SiftColMetaPageData,
     inline_entries: *mut *mut c_void,
     n: *mut c_int,
-) -> bool {
-    with_meta_plan_slot(loc, true, |slot| {
+) -> Result<bool, sift_host::SiftError> {
+    let mut copied = Ok(());
+    let hit = with_meta_plan_slot(loc, true, |slot| {
         let Some(meta) = &slot.meta else { return false };
         if !slot.has_inline {
             return false;
         }
-        unsafe { slot.copy_inline(inline_entries, n) };
+        copied = unsafe { slot.copy_inline(inline_entries, n) };
         out.clone_from(meta);
         true
-    })
+    });
+    copied.map(|()| hit)
 }
 pub(crate) fn sift_meta_plan_epoch() -> u64 {
     META_PLAN.with(|cell| cell.borrow().epoch)
@@ -269,6 +273,7 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
         sift_pg_base::guard::write_opt(inline_entries, ptr::null_mut());
         sift_pg_base::guard::write_opt(n, 0);
         sift_pg_base::guard::write_opt(tail_len_out, 0);
+        let mut copied = Ok(());
         let hit = with_meta_plan_slot(rel.locator(), true, |slot| {
             let Some(meta) = &slot.meta else { return false };
             if (!tail_buf.is_null() && slot.tail.len() > tail_cap) || (!inline_entries.is_null() && !slot.has_inline) {
@@ -278,12 +283,12 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                 sift_pg_base::guard::write_slice(tail_buf, &slot.tail);
                 sift_pg_base::guard::write_opt(tail_len_out, slot.tail.len());
             }
-            slot.copy_inline(inline_entries, n);
+            copied = slot.copy_inline(inline_entries, n);
             meta_out.clone_from(meta);
             true
         });
         if hit {
-            return Ok(());
+            return copied;
         }
         let cx = (!inline_entries.is_null() && !n.is_null()).then(|| &*sift_pg_base::pg::mcxt_current());
         let (entries, copied) = sift_f2d_meta_read_tail_inline_uncached_try(

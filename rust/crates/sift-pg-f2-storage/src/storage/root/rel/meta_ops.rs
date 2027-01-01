@@ -81,7 +81,7 @@ pub(crate) fn read_meta_inline_inner<'a>(
         let mut entries = ptr::null_mut();
         let mut count = 0;
         let _guard = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-        if sift_col_meta_plan_get_inline(loc, &mut copy, &mut entries, &mut count) {
+        if sift_col_meta_plan_get_inline(loc, &mut copy, &mut entries, &mut count)? {
             let slice = ptr::slice_from_raw_parts_mut(entries.cast::<CSiftPartitionEntry>(), count as usize);
             return Ok((copy, sift_pg_base::pg::PgSlice::from_raw(slice)));
         }
