@@ -268,14 +268,6 @@ pub fn aggref_args_fields(a: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftEr
         u64::from(!ds.is_null()) | (u64::from(!ord.is_null()) << 1) | (u64::from(st != 0) << 2),
     ))
 }
-pub fn setoperationstmt_op_fields(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let n = a as *const PgNode;
-    let sop = fd_get(n, FD_SETOPERATIONSTMT_OP);
-    let all = fd_get(n, FD_SETOPERATIONSTMT_ALL);
-    let l = fd_get(n, FD_SETOPERATIONSTMT_LARG);
-    let r = fd_get(n, FD_SETOPERATIONSTMT_RARG);
-    Ok([u64::from(sop == 1) | (u64::from(all != 0) << 1), l, r, 0])
-}
 pub fn rangetblref_rtindex(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(fd_get(n.cast(), FD_RANGETBLREF_RTINDEX))

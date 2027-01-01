@@ -4,6 +4,8 @@ use crate::pg::p2u;
 use crate::plan::host::client::read;
 use crate::plan::pb::cost;
 use crate::plan::scope::columns::DocumentLeaf;
+use crate::plan::scope::matching::{Query, range_entry_at};
+use crate::plan::scope::periods::walk_union_all_rtrefs;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
@@ -12,6 +14,7 @@ use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::exprs;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{CoerceViaIO, FuncExpr, Node};
 /* ---- plan_ext (`agg_plan_scope_plan_ext.c`) ---- */
 /// The leaf that holds what `arg` reads of a document, also when the cast of `arg` is one that the leaf answers as
@@ -217,64 +220,46 @@ pub fn check_dim_output_usage(
     *used_out = true;
     Ok(grp_exprs != 0)
 }
-pub fn union_all_branch_ok(q: *mut PgNode, n: u64) -> Result<bool, SiftError> {
-    if n == 0 {
-        return Ok(false);
-    }
-    let t = tag(n)?;
-    if t == 48 {
-        let so = nodes::setoperationstmt_op_fields(crate::pg::node_ptr(n))?;
-        return Ok((so[0] & 3) == 3 && union_all_branch_ok(q, so[1])? && union_all_branch_ok(q, so[2])?);
-    }
-    if t == 34 {
-        let rti = nodes::rangetblref_rtindex(n)? as i32;
-        let rte = crate::pg::node_ptr(list_nth(scope_pg::query_shape(q)?[1], rti - 1)?);
-        let r0 = scope_pg::range_entry(rte)?;
-        let sub = if (r0.0 & 0xF) == 2 { crate::pg::node_ptr(r0.1) } else { core::ptr::null_mut() };
-        if sub.is_null() || (r0.0 & (256 | 32)) != 0 {
-            return Ok(false);
-        }
-        let q0 = scope_pg::query_shape(sub)?;
-        let q1 = scope_pg::query_clauses(sub)?;
-        let q2 = scope_pg::query_features(sub)?;
-        let q3 = scope_pg::query_limits(sub)?;
-        if (q0[0] & 1) == 0
-            || q3.3 != 0
-            || (q2.0 & 64) != 0
-            || nodes::query_reads_rls(sub)? != 0
-            || nodes::volatile(sub)? != 0
-            || nodes::vars_at_level(sub)? != 0
-        {
-            return Ok(false);
-        }
-        return Ok(if !q1.0.is_null() {
-            union_all_branch_ok(sub, q1.0 as usize as u64)?
-        } else {
-            nodes::query_raises(sub)? == 0
-        });
-    }
-    Ok(false)
+fn union_input_ok(q: Query<'_>) -> Result<bool, SiftError> {
+    let raw = q.as_ptr().cast();
+    Ok(q.command_type() == sys::CmdType::CMD_SELECT
+        && q.row_marks().is_empty()
+        && !q.has_modifying_cte()
+        && nodes::query_reads_rls(raw)? == 0
+        && nodes::volatile(raw)? == 0
+        && nodes::vars_at_level(raw)? == 0)
 }
-pub fn union_all_query_ok(q: *mut PgNode) -> Result<bool, SiftError> {
-    if q.is_null() {
-        return Ok(false);
-    }
-    let q0 = scope_pg::query_shape(q)?;
-    let q1 = scope_pg::query_clauses(q)?;
-    let q2 = scope_pg::query_features(q)?;
-    let q3 = scope_pg::query_limits(q)?;
-    Ok((q0[0] & 1) != 0
-        && q3.3 == 0
-        && (q2.0 & (64 | 8 | 1 | 2 | 4)) == 0
-        && !q1.0.is_null()
-        && q1.3.is_null()
-        && q3.0 == 0
-        && q3.1 == 0
-        && q2.3 == 0
-        && nodes::query_reads_rls(q)? == 0
-        && nodes::volatile(q)? == 0
-        && nodes::vars_at_level(q)? == 0
-        && union_all_branch_ok(q, q1.0 as usize as u64)?)
+
+fn union_all_branches(q: Query<'_>) -> Result<bool, SiftError> {
+    walk_union_all_rtrefs(q.set_operations(), &mut |rti| {
+        let Some(rte) = range_entry_at(q, rti) else { return Ok(false) };
+        if rte.rtekind() != sys::RTEKind::RTE_SUBQUERY || rte.security_barrier() || !rte.security_quals().is_empty() {
+            return Ok(false);
+        }
+        let Some(sub) = rte.subquery() else { return Ok(false) };
+        if !union_input_ok(sub)? {
+            return Ok(false);
+        }
+        if sub.set_operations().is_some() {
+            union_all_branches(sub)
+        } else {
+            Ok(nodes::query_raises(sub.as_ptr().cast())? == 0)
+        }
+    })
+}
+
+fn union_all_query_ok(q: Query<'_>) -> Result<bool, SiftError> {
+    Ok(q.set_operations().is_some()
+        && !q.has_aggs()
+        && !q.has_window_funcs()
+        && !q.has_target_srfs()
+        && !q.has_row_security()
+        && q.sort_clause().is_empty()
+        && q.limit_count().is_none()
+        && q.limit_offset().is_none()
+        && q.distinct_clause().is_empty()
+        && union_input_ok(q)?
+        && union_all_branches(q)?)
 }
 pub fn dim_rel_source_ok(
     root: *mut sift_abi::HostPlannerInfo,
@@ -290,7 +275,8 @@ pub fn dim_rel_source_ok(
     let r0 = scope_pg::range_entry(rte.cast())?;
     let r2 = scope_pg::range_details(rte.cast())?;
     if (r0.0 & 0xF) == 2 && r0.1 != 0 && (r0.0 & (256 | 32)) == 0 {
-        if !union_all_query_ok(crate::pg::node_ptr(r0.1))? {
+        let query = unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(r0.1))? };
+        if !union_all_query_ok(query)? {
             return Ok(false);
         }
         let subroot = crate::pg::node_ptr(scope_pg::relation_size(drel)?[3]);
@@ -356,10 +342,10 @@ pub fn dim_rel_source_ok(
                 cte_rec = ci.1 != 0;
             }
         }
-        if cte_q.is_null()
-            || cte_rec
+        let Some(cte_q) = (unsafe { PgRef::<sys::Query>::from_raw(cte_q.cast()) }) else { return Ok(false) };
+        if cte_rec
             || body.is_null()
-            || !union_all_query_ok(cte_q.cast())?
+            || !union_all_query_ok(cte_q)?
             || nodes::planned_query_may_raise((body).cast())? != 0
             || nodes::volatile(read::planner_parse(body).cast())? != 0
         {

@@ -1,7 +1,7 @@
 use super::two_level::{
-    InnerCol, KIND_PERIOD, RTE_KIND_SUBQUERY, SLC_FLT_ROLLUP_ARM, ST_RTREF, ST_SETOP, ST_VAR, addr_ptr,
-    emit_two_level_cand, lc_where_str_mask, open_scope_candidate, ptr_addr, query_plain_agg_shape,
-    query_plain_select_shape, resolve_sub_var, strip_oj_relids, two_level_summary_covered,
+    InnerCol, KIND_PERIOD, RTE_KIND_SUBQUERY, SLC_FLT_ROLLUP_ARM, ST_VAR, addr_ptr, emit_two_level_cand,
+    lc_where_str_mask, open_scope_candidate, ptr_addr, query_plain_agg_shape, query_plain_select_shape,
+    resolve_sub_var, strip_oj_relids, two_level_summary_covered,
 };
 use super::two_level_ad::{OuterAd, ad_col_label_vals, detect_outer_ad_shape, is_ad_date_var, is_plain_subquery_rel};
 use super::two_level_arm::compile_direct_arm;
@@ -12,14 +12,15 @@ use crate::plan::scope::periods::{constant, same_windows, walk_union_all_rtrefs}
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_count, expr_eq, lappend, list_len, list_nth, rel_at, rte_fetch, strip_relabel, tag,
+    TryAuxCtx, bms_count, expr_eq, lappend, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::plan_path::fact_ok;
 use core::ptr;
 use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
-use sift_pg_base::pg::exprs;
+use sift_pg_base::pg::{borrow::PgRef, exprs};
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
@@ -172,12 +173,12 @@ fn try_unwrap_select_star(
 
 fn collect_setop_leaves(
     root: *mut sift_abi::HostPlannerInfo,
-    node: u64,
+    node: PgRef<'_, sys::Node>,
     col_map: &[i16],
     const_cols: &[Option<u64>],
     out: &mut Vec<MappedArm>,
 ) -> Result<bool, SiftError> {
-    walk_union_all_rtrefs(node, &mut |rti| {
+    walk_union_all_rtrefs(Some(node), &mut |rti| {
         if out.len() >= 8 {
             return Ok(false);
         }
@@ -207,9 +208,9 @@ fn collect_arms_rec(
     if parse.is_null() || nodes::volatile(parse)? != 0 {
         return Ok(false);
     }
-    let setop = scope_pg::query_clauses(parse)?.0;
-    if !setop.is_null() {
-        return collect_setop_leaves(root, ptr_addr(setop), col_map, const_cols, out);
+    let query = unsafe { sift_pg_base::pg::planner::live::<sys::Query, _>(parse)? };
+    if let Some(setop) = query.set_operations() {
+        return collect_setop_leaves(root, setop, col_map, const_cols, out);
     }
     if let Some((child_root, child_map, child_consts)) = try_unwrap_select_star(root, col_map, const_cols)? {
         return collect_arms_rec(child_root, 0, &child_map, &child_consts, out);
@@ -283,25 +284,16 @@ fn subquery_output_ncols(root: *mut sift_abi::HostPlannerInfo) -> Result<usize, 
     let mut cur = root;
     for _ in 0..16 {
         let parse = scope_pg::planner_query(cur.cast())?.0;
-        if parse.is_null() {
-            return Ok(0);
+        let Some(query) = (unsafe { PgRef::<sys::Query>::from_raw(parse.cast()) }) else { return Ok(0) };
+        let Some(mut node) = query.set_operations() else {
+            return Ok(query.target_list().of::<sys::TargetEntry>().filter(|e| !e.resjunk()).count());
+        };
+        while let Some(op) = node.cast::<sys::SetOperationStmt>() {
+            let Some(left) = op.larg() else { return Ok(0) };
+            node = left;
         }
-        let setop = scope_pg::query_clauses(parse)?.0;
-        if setop.is_null() {
-            return Ok(non_resjunk_tlist(scope_pg::query_shape(parse)?[3])?.len());
-        }
-        let mut node = ptr_addr(setop);
-        while tag(node)? == ST_SETOP {
-            node = nodes::setoperationstmt_op_fields(addr_ptr(node))?[1];
-            if node == 0 {
-                return Ok(0);
-            }
-        }
-        if tag(node)? != ST_RTREF {
-            return Ok(0);
-        }
-        let rti = nodes::rangetblref_rtindex(node)? as i32;
-        let rel = rel_at(cur.cast(), rti)?;
+        let Some(reference) = node.cast::<sys::RangeTblRef>() else { return Ok(0) };
+        let rel = rel_at(cur.cast(), reference.rtindex())?;
         if rel.is_null() {
             return Ok(0);
         }

@@ -1,13 +1,16 @@
 //! Relations of the query that list constant rows.
 
 use crate::plan::pb::cost::cte_root_rs;
-use crate::plan::scope::keys_cube::{ST_SETOP, query_plain_select_shape};
+use crate::plan::scope::keys_cube::query_plain_select_shape;
 use crate::plan::scope::matching::pairs::cte_query;
+use crate::plan::scope::matching::range_entry_at;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{list_len, list_nth, list_ptrs, p2u, rel_at, rte_fetch, strip_relabel, tag, u2p};
 use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as sys;
 use sift_vec::scope_plan::{ST_CONST, ST_RTREF, ST_VAR};
 
 /// Rows of `Const` nodes.
@@ -79,15 +82,11 @@ impl PlannedRel {
             CTE => cte_query(self.root, rte)?,
             _ => return Ok(None),
         };
-        if query.is_null() {
-            return Ok(None);
-        }
-        let range_table = scope_pg::query_shape(query)?[1];
+        let Some(query) = (unsafe { PgRef::<sys::Query>::from_raw(query.cast()) }) else { return Ok(None) };
         let mut rows = ConstRows::new();
-        let complete = walk_union_all_rtrefs(p2u(scope_pg::query_clauses(query)?.0), &mut |rti| {
-            let Some(row) = selected_constants(u2p(list_nth(range_table, rti - 1)?))? else {
-                return Ok(false);
-            };
+        let complete = walk_union_all_rtrefs(query.set_operations(), &mut |rti| {
+            let Some(entry) = range_entry_at(query, rti) else { return Ok(false) };
+            let Some(row) = selected_constants(entry)? else { return Ok(false) };
             let fits = rows.len() < MAX_ROWS && rows.first().is_none_or(|first| first.len() == row.len());
             rows.push(row);
             Ok(fits)
@@ -176,50 +175,43 @@ fn selected_rows(query: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
 }
 
 /// The values of `SELECT <constants>` in the range table of a `UNION ALL`.
-fn selected_constants(rte: *mut PgNode) -> Result<Option<Vec<u64>>, SiftError> {
-    let (flags, arm, _) = scope_pg::range_entry(rte)?;
-    if flags & 0xF != SUBQUERY || flags & (LATERAL | SECURITY_QUALS | SECURITY_BARRIER) != 0 {
+fn selected_constants(rte: PgRef<'_, sys::RangeTblEntry>) -> Result<Option<Vec<u64>>, SiftError> {
+    if rte.rtekind() != sys::RTEKind::RTE_SUBQUERY
+        || rte.lateral()
+        || !rte.security_quals().is_empty()
+        || rte.security_barrier()
+    {
         return Ok(None);
     }
-    if !query_plain_select_shape(u2p(arm), true)? {
+    let Some(arm) = rte.subquery() else { return Ok(None) };
+    if !query_plain_select_shape(arm.as_ptr().cast(), true)?
+        || arm.jointree().is_some_and(|tree| !tree.fromlist().is_empty() || tree.quals().is_some())
+    {
         return Ok(None);
-    }
-    let [_, _, join_tree, targets] = scope_pg::query_shape(u2p(arm))?;
-    if join_tree != 0 {
-        let (from, quals) = nodes::fromexpr_fromlist_fields(join_tree)?;
-        if from != 0 || !quals.is_null() {
-            return Ok(None);
-        }
     }
     let mut row = Vec::new();
-    for target in list_ptrs(targets) {
-        let (expr, resjunk) = nodes::target_entry_fields(target)?;
-        if resjunk == 0 {
-            let Some(value) = constant(expr)? else {
-                return Ok(None);
-            };
-            row.push(value);
-        }
+    for target in arm.target_list().of::<sys::TargetEntry>().filter(|t| !t.resjunk()) {
+        let Some(expr) = target.expr() else { return Ok(None) };
+        let Some(value) = constant(p2u(expr.as_ptr()))? else { return Ok(None) };
+        row.push(value);
     }
     Ok((!row.is_empty()).then_some(row))
 }
 
 /// Calls `on_rti` for the arms of a `UNION ALL`, in order. False when `on_rti` stops or a set operation is another one.
 pub fn walk_union_all_rtrefs(
-    node: u64,
+    node: Option<PgRef<'_, sys::Node>>,
     on_rti: &mut impl FnMut(i32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    if node == 0 {
-        return Ok(false);
+    let Some(node) = node else { return Ok(false) };
+    if let Some(reference) = node.cast::<sys::RangeTblRef>() {
+        return on_rti(reference.rtindex());
     }
-    match tag(node)? {
-        ST_SETOP => {
-            let [flags, left, right, _] = nodes::setoperationstmt_op_fields(u2p(node))?;
-            Ok(flags & 3 == 3 && walk_union_all_rtrefs(left, on_rti)? && walk_union_all_rtrefs(right, on_rti)?)
-        }
-        ST_RTREF => on_rti(nodes::rangetblref_rtindex(node)? as i32),
-        _ => Ok(false),
-    }
+    let Some(op) = node.cast::<sys::SetOperationStmt>() else { return Ok(false) };
+    Ok(op.op() == sys::SetOperation::SETOP_UNION
+        && op.all()
+        && walk_union_all_rtrefs(op.larg(), on_rti)?
+        && walk_union_all_rtrefs(op.rarg(), on_rti)?)
 }
 
 /// The constant that `expr` folds to.

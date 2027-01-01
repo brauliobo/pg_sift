@@ -27,7 +27,7 @@ mod two_level_outer;
 #[cfg(feature = "host-pg")]
 mod two_level_union;
 #[cfg(feature = "host-pg")]
-pub(super) use two_level::{KIND_PERIOD, QUERY_HAS_SET_RETURNING, ST_SETOP, query_plain_select_shape, selects_only};
+pub(super) use two_level::{KIND_PERIOD, QUERY_HAS_SET_RETURNING, query_plain_select_shape, selects_only};
 #[inline]
 pub fn mm_test(w: &[u64; 2], bit: u32) -> bool {
     let idx = (bit >> 6) as usize;

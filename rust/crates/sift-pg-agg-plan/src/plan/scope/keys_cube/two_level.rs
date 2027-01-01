@@ -39,14 +39,13 @@ type Expr<'a> = PgRef<'a, Node>;
 pub(super) const ST_VAR: u64 = 1;
 pub(super) const ST_OPEXPR: u64 = 3;
 pub(super) const ST_AGGREF: u64 = 21;
-pub(crate) const ST_SETOP: u64 = 48;
 pub(super) const RTE_KIND_SUBQUERY: u64 = 2;
 pub(super) const AP_RTE_CTE: u64 = 3;
 pub(super) const AP_RTE_RELATION: u64 = 5;
 
 use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 pub(super) use sift_f2_agg::scope::exec::{SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL};
-pub(super) use sift_vec::scope_plan::{ST_BOOLEXPR, ST_RTREF};
+pub(super) use sift_vec::scope_plan::ST_BOOLEXPR;
 pub(in crate::plan::scope) const QUERY_HAS_SET_RETURNING: u64 = 1 << 2;
 const QUERY_HAS_SUBLINKS: u64 = 1 << 5;
 pub(crate) const KIND_PERIOD: i32 = 4;
