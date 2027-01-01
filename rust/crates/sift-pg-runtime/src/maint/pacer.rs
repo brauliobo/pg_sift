@@ -3,7 +3,7 @@ use super::runtime::sift_maint_active_workers;
 use super::table::Table;
 use super::{
     CBackendActivity, SIFT_MEM_MIN_MAINT_BYTES, SIFT_PACE_DEFERRED, SIFT_PACE_FULL, SIFT_PACE_MODERATE,
-    SIFT_PACE_THROTTLED, maint_opts, maintenance_reads, my_db_id, now_ts, pg_call, rel_id, sift_am_oid_is_derived,
+    SIFT_PACE_THROTTLED, maint_opts, maintenance_reads, my_db_id, now_ts, pg_call, sift_am_oid_is_derived,
 };
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
@@ -25,6 +25,7 @@ use sift_maint::pacer_telemetry::{
     slot_counters_init, spin_lock, spin_unlock, telemetry_counters_init,
 };
 use sift_maint::sched::request::{TIER_P0 as SIFT_TIER_P0, TIER_P1 as SIFT_TIER_P1, TIER_P2 as SIFT_TIER_P2};
+use sift_pg_base::pg::RelFields;
 use sift_pg_sys::pg::BackendType;
 const SAMPLE_US: i64 = 20_000;
 const LOCK_YIELD_US: i64 = 2_000_000;
@@ -456,17 +457,18 @@ pub fn sift_pacer_set_worker_state(delay: c_int, rate: c_int, bucket_rel: u32, q
     });
 }
 pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool {
-    unsafe {
-        let opts = *maint_opts(rel.cast());
-        let brel = if opts.wal_rate < 0 { 0 } else { rel_id(rel.cast()) };
-        let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
-        sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
-        if opts.enabled && sift_am_oid_is_derived(maintenance_reads::relation_access_method(rel) as u32) {
-            let wr = sift_pacer_wal_rate_kbps();
-            pg_call(|| pg::am_oid_is_derived(rel, i64::from(opts.delay), i64::from(wr)));
-        }
-        opts.enabled
+    // SAFETY: C passes an open relation.
+    let rel = unsafe { &*rel };
+    let opts = *maint_opts(rel);
+    let brel = if opts.wal_rate < 0 { 0 } else { rel.oid() };
+    let qrel = PACER_LOC.with(|l| l.borrow().queue_rel);
+    sift_pacer_set_worker_state(opts.delay, opts.wal_rate, brel, qrel);
+    // SAFETY: the check reads the catalog by the OID.
+    if opts.enabled && unsafe { sift_am_oid_is_derived(maintenance_reads::access_method(rel)) } {
+        let wr = sift_pacer_wal_rate_kbps();
+        pg_call(|| pg::am_oid_is_derived(rel, i64::from(opts.delay), i64::from(wr)));
     }
+    opts.enabled
 }
 pub fn sift_pacer_reset_options() {
     PACER_LOC.with(|l| {

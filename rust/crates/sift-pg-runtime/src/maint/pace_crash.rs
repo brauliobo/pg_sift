@@ -148,12 +148,13 @@ fn with_ring<R>(f: impl FnOnce(&CStandbyHorizon) -> R) -> R {
     })
 }
 pub unsafe extern "C" fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64 {
+    // SAFETY: C passes an open index.
+    let index = unsafe { &*index };
     let mut raw = 0u64;
     let mut urgent_wrap = false;
     pg_call(|| {
-        // SAFETY: `index` is a valid open `Relation`.
-        raw = crate::crt::horizon::oldest_needed(unsafe { &*index })?;
-        let (ok, next_xid, frozen_xid, freeze_age) = unsafe { pg::relation_get_relid(index)? };
+        raw = crate::crt::horizon::oldest_needed(index)?;
+        let (ok, next_xid, frozen_xid, freeze_age) = pg::relation_get_relid(index)?;
         if ok {
             urgent_wrap = sift_rs_horizon_wraparound_urgent(next_xid, frozen_xid, freeze_age);
         }

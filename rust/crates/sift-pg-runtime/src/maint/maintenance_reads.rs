@@ -1,6 +1,7 @@
 use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
 use crate::abi::pg_types::CErrorDataHead;
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::HostRel;
 use sift_pg_base::pg::{externs, server};
 use sift_pg_base::sys;
 use sift_pg_sys::pg::{BackendType, MyBackendType};
@@ -59,18 +60,23 @@ mod raw {
         pub(super) fn proc_exit(code: c_int);
     }
 }
+#[inline]
+pub(super) fn access_method(rel: &HostRel) -> u32 {
+    // SAFETY: the relation is open.
+    unsafe { sys::pg_pg_class_am(sys::pg_relation_class(rel.as_ptr().cast())) }
+}
+/// Releases the page lock of the maintenance of this index, which this process holds.
+#[inline]
+pub(super) fn unlock_page(index: &HostRel, mode: c_int) {
+    // SAFETY: the index is open.
+    unsafe { externs::UnlockPage(index.as_ptr().cast(), SIFT_MAINT_LOCK_BLKNO, mode) };
+}
 macro_rules! generic_reads {
     ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr;)*) => {
         $(#[inline] pub(super) unsafe fn $name<T>($($arg: $ty),*) -> $ret { unsafe { $body } })*
     };
 }
 generic_reads! {
-    relation_get_relid(p0: *const T) -> u64 => u64::from(sys::pg_relation_id(p0.cast()));
-    index_relation_id(p0: *const T) -> u64 => u64::from(sys::pg_pg_index_indrelid(sys::pg_relation_index(p0.cast())));
-    relation_persistence(p0: *const T) -> u64 => u64::from(sys::pg_pg_class_persistence(sys::pg_relation_class(p0.cast())));
-    relation_get_relation_name(p0: *const T) -> *const c_char => sys::pg_relation_class(p0.cast()).byte_add(sys::pg_layout().class_name).cast();
-    relation_access_method(p0: *const T) -> u64 => u64::from(sys::pg_pg_class_am(sys::pg_relation_class(p0.cast())));
-    unlock_page(p0: *const T, p1: i32) -> u64 => { externs::UnlockPage(crate::ffi_ptr(p0), SIFT_MAINT_LOCK_BLKNO, p1 as c_int); 1 };
     sqlerrcode(p0: *const T) -> (u32, *const c_char, *const c_char) => { let e = &*p0.cast::<CErrorDataHead>(); (e.sqlerrcode as u32, e.message.cast_const(), e.detail.cast_const()) };
     isnull(p0: *const T) -> u64 => { sys::pg_set_fcinfo_isnull(crate::ffi_ptr(p0), true); 1 };
 }

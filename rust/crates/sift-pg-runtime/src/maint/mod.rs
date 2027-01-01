@@ -21,7 +21,10 @@ pub(crate) use crate::abi::consts::{
     SIFT_WK_TBL_SETTLE,
 };
 use ::core::ffi::{c_int, c_void};
+use sift_abi::{HostMaintOps, HostRel};
 use sift_host::SiftError;
+use sift_pg_agg_plan_cold::plan::maint::entry::sift_mops_of;
+use sift_pg_base::pg::RelFields;
 pub(crate) use sift_pg_col::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 pub(crate) use sift_pg_table::types::RELPERSISTENCE_TEMP;
 pub(crate) const PGC_S_DATABASE: u64 = 6;
@@ -104,17 +107,19 @@ pub(crate) fn recovery_in_progress() -> bool {
 pub(crate) fn wal_bytes_now() -> u64 {
     maintenance_reads::pg_wal_usage()
 }
+/// The maintenance options of a relation, which PostgreSQL keeps with its descriptor.
 #[inline]
-pub(crate) fn rel_id(rel: *const c_void) -> u32 {
-    unsafe { maintenance_reads::relation_get_relid(rel) as u32 }
+pub(crate) fn maint_opts(rel: &HostRel) -> &CMaintOptions {
+    // SAFETY: the relation is open, and its options live as long as its descriptor.
+    unsafe { &*maintenance_reads::maint_options(rel.as_ptr().cast()) }
 }
-#[inline]
-pub(crate) fn maint_opts(rel: *const c_void) -> *const CMaintOptions {
-    unsafe { maintenance_reads::maint_options(rel) }
+/// The maintenance operations of an index, `None` for a relation of another access method.
+pub(crate) fn mops_of(rel: &HostRel) -> Option<&'static HostMaintOps> {
+    // SAFETY: the relation is open, and the operation tables are statics.
+    unsafe { sift_mops_of(rel.as_ptr()).cast::<HostMaintOps>().as_ref() }
 }
-pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
-    let rn = unsafe { maintenance_reads::relation_get_relation_name(rel) };
-    let rns = unsafe { sift_pg_base::cstr::cstr_lossy(rn) };
+pub(crate) fn err_wrong_index(rel: &HostRel, suffix: &str) -> SiftError {
+    let rns = rel.name();
     sift_pg_agg_plan::plan::bridge::support::err_sqlstate(b"42809", format!("\"{rns}\" {suffix}"), "", "")
 }
 pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> Option<table::Table> {

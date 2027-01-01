@@ -1,18 +1,19 @@
 use crate::abi::consts::{ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
 use crate::maint::core::{CDirectoryHead, CMaintSwitch, CMetaPageHead};
-use crate::maint::vacuum::{sift_mops_reclaim_space, sift_vacuum_owes};
+use crate::maint::vacuum::{reclaim_space, sift_vacuum_owes};
+use crate::maint::{EXCLUSIVE_LOCK, sift_dir_free};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::handles::SiftMetaPageData;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, HostWriteTarget, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMaintOps, HostMemCtx, HostRel, HostSnap, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::PG_LOG;
 use sift_pg_base::abi::engine::CSiftDirSnapshot;
-use sift_pg_base::pg::{externs, server};
+use sift_pg_base::pg::{RelFields, externs, server};
 use sift_pg_base::{host_result, pg_try_res_fns, sys};
 use sift_pg_bm25::planner_maintenance::pg_syms as bm25_pg;
 use sift_pg_f1::store::ops::CSiftDirChange;
-use sift_pg_sys::pg::{BackgroundWorkerInitializeConnection, GetConfigOptionResetString};
+use sift_pg_sys::pg::{BackgroundWorkerInitializeConnection, GetConfigOptionResetString, IndexVacuumInfo};
 
 unsafe extern "C" {
     pub(crate) fn guc_malloc(elevel: c_int, size: usize) -> *mut u8;
@@ -76,51 +77,35 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_pg_maint_is_index(
-        p0: *mut u8,
-        p1: *mut HostRel,
+        p0: &HostMaintOps,
+        p1: &HostRel,
         u0: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_pg_maint_lock_page(
-        p0: *mut HostRel,
+        p0: &HostRel,
         i1: i64,
         u0: u64,
         u1: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_pg_maint_maint_buffer_above_shrink(
-        p0: *mut u8,
-        p2: *mut HostRel,
+        p0: &HostMaintOps,
+        p2: &HostRel,
         i1: i64,
         u1: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_pg_maint_maint_run(p1: *mut u8, i1: *mut i64, u1: u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_merge_locked(
-        p0: *mut u8,
-        p1: *mut HostRel,
+        p0: &HostMaintOps,
+        p1: &HostRel,
         u1: *mut u64,
         u2: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_merge_next(
-        p0: *mut u8,
-        p1: *mut HostRel,
-        i2: i64,
-        u0: *mut u64,
-        u1: u64,
-        u2: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_promote_next(
-        p0: *mut u8,
-        p1: *mut HostRel,
-        u0: *mut u64,
-        u1: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_pg_maint_quarantine_run(
-        p0: *mut HostRel,
+        p0: &HostRel,
         p1: *mut u8,
         i1: i64,
         u1: *mut u64,
@@ -136,29 +121,34 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_pg_maint_relation_get_relid(
-        p0: *mut HostRel,
+        p0: &HostRel,
         i1: *mut i64,
         u0: *mut u64,
         u1: *mut u64,
         u2: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_rewrite_due(
-        p0: *mut u8,
-        p1: *mut HostRel,
-        p2: *mut *const c_char,
-        u0: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_seal(p0: *mut u8, p1: *mut HostRel, u0: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_set_locktag_advisory(i1: i64, u0: u64, u1: u64, u2: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_u64from_full_transaction_id(u0: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_pg_maint_vacuum_truncate(p0: *mut u8, p2: *mut HostRel, u1: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_pg_maint_vacuum_truncate(p0: &HostMaintOps, p2: &HostRel, u1: *mut u64, err: *mut SiftErrBuf)
+    -> SiftStatus;
     fn sift_pg_maint_wait_event(i1: i64, u0: u64, u1: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 maint_c_safe! {
     cache_create_context => sift_pg_maint_cache_create_context();
+    am_oid_is_derived => sift_pg_maint_am_oid_is_derived(rel: &HostRel, i1: i64, i2: i64);
+    pub(super) claim => sift_pg_maint_claim(rel: &HostRel, generation: u64);
+    sift_test_gate => sift_pg_maint_sift_test_gate(ops: &HostMaintOps, rel: &HostRel);
+    switched => sift_pg_maint_switched(ops: &HostMaintOps, rel: &HostRel);
+    vac_update_relstats_raw => sift_pg_maint_vac_update_relstats(heap: &HostRel, idx: &HostRel, update: u64);
+    vacuum_done => sift_pg_maint_vacuum_done(ops: &HostMaintOps, rel: &HostRel);
+    vacuum_log_raw => sift_pg_maint_vacuum_log(ops: &HostMaintOps, info: &IndexVacuumInfo, rel: &HostRel, skipped: u64);
+    vacuum_seal => sift_pg_maint_vacuum_seal(ops: &HostMaintOps, rel: &HostRel);
+    pub(super) merge_next => sift_pg_maint_merge_next(ops: &HostMaintOps, rel: &HostRel, goal: i64, n: &mut u64, propagate: u64, busy: &mut u64);
+    pub(super) promote_next => sift_pg_maint_promote_next(ops: &HostMaintOps, rel: &HostRel, n: &mut u64, busy: &mut u64);
+    pub(super) rewrite_due => sift_pg_maint_rewrite_due(ops: &HostMaintOps, rel: &HostRel, why: &mut *const c_char, all: &mut u64);
+    pub(super) seal => sift_pg_maint_seal(ops: &HostMaintOps, rel: &HostRel, sealed: &mut u64);
     elog => sift_pg_maint_elog();
     elog_2_5 => sift_pg_maint_elog_2_5(i1: i64);
     elog_2_5_2 => sift_pg_maint_elog_2_5_2(i1: i64, u1: u64, u2: u64);
@@ -172,11 +162,9 @@ maint_c_safe! {
     xact_callback_raw => sift_pg_maint_xact_callback(which: i64);
 }
 maint_c_void! {
-    am_oid_is_derived => sift_pg_maint_am_oid_is_derived(rel: *mut HostRel, i1: i64, i2: i64);
     api_check_desc => sift_pg_maint_api_check_desc(fc: *mut u8, cols: *const u8, n1: i64, n2: i64);
     bulkdelete_tomb => sift_pg_maint_bulkdelete_tomb(bd: *mut u8, snap: *mut u8, idx: i64);
-    pub(super) claim => sift_pg_maint_claim(rel: *mut HostRel, generation: u64);
-    pub(super) log_maint_raw => sift_pg_maint_log_maint(rel: *mut HostRel, what: *const c_char, start: i64, docs: i64, fmt: u64, all: u64, n: u64);
+    pub(super) log_maint_raw => sift_pg_maint_log_maint(rel: &HostRel, what: *const c_char, start: i64, docs: i64, fmt: u64, all: u64, n: u64);
     maint_rescan_database => sift_pg_maint_maint_rescan_database();
     maint_step_failed => sift_pg_maint_maint_step_failed(p0: *mut u8, p1: *mut u8, which: i64);
     maint_wake_here => sift_pg_maint_maint_wake_here(which: i64, u1: u64, u2: u64, u3: u64, u4: u64);
@@ -185,20 +173,14 @@ maint_c_void! {
     rs_maint_vaccleanup_body_cb_raw => sift_pg_maint_rs_maint_vaccleanup_body_cb(p0: *mut u8, p1: *mut u8, which: i64, elevel: i64, oid: u64);
     shm_exit_after_connect_raw => sift_pg_maint_shm_exit_after_connect(db: u64);
     damage_or_log => sift_pg_maint_sift_damage_other_data(p0: *const c_char, p1: *const c_char, i1: i64, i2: i64, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64);
-    sift_test_gate => sift_pg_maint_sift_test_gate(ops: *const u8, rel: *mut HostRel);
-    switched => sift_pg_maint_switched(ops: *const u8, rel: *mut HostRel);
-    switching => sift_pg_maint_switching(ops: *const u8, rel: *mut HostRel, old: *const u64, nold: i64);
+    switching => sift_pg_maint_switching(ops: &HostMaintOps, rel: &HostRel, old: *const u64, nold: i64);
     test_phase_wait_raw => sift_pg_maint_test_phase_wait(scope: u64);
     tuplestore_putvalues => sift_pg_maint_tuplestore_putvalues(fc: *mut u8, vals: *mut u64, nulls: *mut bool);
-    vac_update_relstats_raw => sift_pg_maint_vac_update_relstats(heap: *mut HostRel, idx: *mut HostRel, update: u64);
-    vacuum_done => sift_pg_maint_vacuum_done(ops: *const u8, rel: *mut HostRel);
-    vacuum_log_raw => sift_pg_maint_vacuum_log(ops: *const u8, info: *mut u8, rel: *mut HostRel, skipped: u64);
-    vacuum_seal => sift_pg_maint_vacuum_seal(ops: *const u8, rel: *mut HostRel);
 }
 
 #[inline]
 pub(super) unsafe fn log_maint(
-    rel: *mut HostRel,
+    rel: &HostRel,
     what: *const c_char,
     start: i64,
     docs: i64,
@@ -231,17 +213,17 @@ pub(super) fn test_phase_wait(scope: bool) -> Result<(), SiftError> {
     unsafe { test_phase_wait_raw(u64::from(scope)) }
 }
 #[inline]
-pub(super) unsafe fn vac_update_relstats(heap: *mut HostRel, idx: *mut HostRel, update: bool) -> Result<(), SiftError> {
-    unsafe { vac_update_relstats_raw(heap, idx, u64::from(update)) }
+pub(super) fn vac_update_relstats(heap: &HostRel, idx: &HostRel, update: bool) -> Result<(), SiftError> {
+    vac_update_relstats_raw(heap, idx, u64::from(update))
 }
 #[inline]
-pub(super) unsafe fn vacuum_log(
-    ops: *const u8,
-    info: *mut u8,
-    rel: *mut HostRel,
+pub(super) fn vacuum_log(
+    ops: &HostMaintOps,
+    info: &IndexVacuumInfo,
+    rel: &HostRel,
     skipped: bool,
 ) -> Result<(), SiftError> {
-    unsafe { vacuum_log_raw(ops, info, rel, u64::from(skipped)) }
+    vacuum_log_raw(ops, info, rel, u64::from(skipped))
 }
 #[inline]
 pub(super) fn xact_callback(which: i32) -> Result<(), SiftError> {
@@ -263,35 +245,92 @@ unsafe extern "C" fn switch_segments_tramp(
     unsafe { crate::maint::core::sift_rs_maint_switch_segments_cb(meta.cast(), dir.cast(), arg) };
 }
 unsafe extern "C" fn owed_space_cb(index: *mut HostRel, ops: *const c_void, elevel: c_int) {
-    unsafe {
-        crate::maint::core::sift_maint_lock(index, true);
-        sift_mops_reclaim_space(ops.cast(), index, elevel);
-        crate::maint::core::sift_maint_unlock(index);
+    // SAFETY: the caller passes the open index and the operation table that `vacuum_owes` was given.
+    let (index, ops) = unsafe { (&*index, &*ops.cast::<HostMaintOps>()) };
+    crate::maint::core::maint_lock_mode(index, true, EXCLUSIVE_LOCK);
+    reclaim_space(ops, index, elevel);
+    crate::maint::core::maint_unlock_mode(index, EXCLUSIVE_LOCK);
+}
+
+/// The directory of an index as it was read, freed with the value.
+pub(super) struct DirRead {
+    snap: NonNull<CSiftDirSnapshot>,
+}
+
+impl DirRead {
+    /// Raises PostgreSQL errors: call it inside a guard.
+    pub(super) fn raw(index: &HostRel) -> Self {
+        // SAFETY: the index is open, and the read returns a snapshot or raises.
+        Self { snap: unsafe { NonNull::new_unchecked(sift_pg_f1::store::abi::sift_dir_read(index.as_ptr())) } }
+    }
+
+    pub(super) fn snap(&self) -> &CSiftDirSnapshot {
+        // SAFETY: this value owns the snapshot.
+        unsafe { self.snap.as_ref() }
+    }
+
+    pub(super) fn as_ptr(&self) -> *mut CSiftDirSnapshot {
+        self.snap.as_ptr()
+    }
+
+    pub(super) fn meta(&self) -> &CMetaPageHead {
+        // SAFETY: the snapshot starts with the metapage.
+        unsafe { &*self.snap().meta.as_ptr().cast::<CMetaPageHead>() }
+    }
+
+    pub(super) fn segs(&self) -> &[crate::f1::store::types::CSiftSegEntry] {
+        let snap = self.snap();
+        // SAFETY: the snapshot holds `nsegs` entries behind its head.
+        unsafe { sift_pg_base::guard::opt_slice(snap.segs_ptr().cast(), snap.nsegs.max(0) as usize) }
+    }
+
+    pub(super) fn capacity(&self) -> i32 {
+        // SAFETY: the snapshot starts with the metapage.
+        unsafe { sift_pg_f1::store::store::sift_dir_cap(self.snap().meta.as_ptr().cast()) }
     }
 }
 
-pub(super) struct DirReadOut {
-    pub snap: *mut CSiftDirSnapshot,
-    pub segs: *mut crate::f1::store::types::CSiftSegEntry,
-    pub nsegs: i32,
-    pub cap: i32,
-    pub flags: u32,
-    pub req_at: i64,
-}
-#[inline]
-pub(super) unsafe fn dir_read_raw(index: *mut HostRel) -> DirReadOut {
-    unsafe {
-        let snap = sift_pg_f1::store::abi::sift_dir_read(index);
-        let meta = (*snap).meta.as_ptr().cast::<CMetaPageHead>();
-        DirReadOut {
-            snap,
-            segs: crate::ffi_ptr((*snap).segs_ptr()),
-            nsegs: (*snap).nsegs,
-            cap: sift_pg_f1::store::store::sift_dir_cap(meta.cast()),
-            flags: (*meta).flags,
-            req_at: (*meta).maint_requested_at,
-        }
+impl Drop for DirRead {
+    fn drop(&mut self) {
+        // SAFETY: this value owns the snapshot, and freeing raises nothing.
+        unsafe { sift_dir_free(self.snap.as_ptr().cast()) };
     }
+}
+
+/// Calls whose arguments are all typed: a PostgreSQL error comes back as the result.
+macro_rules! guarded_fns {
+    ($($vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;)*) => {
+        $(#[inline] $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+            // SAFETY: the arguments are valid for their types, and the guard returns an error of the call.
+            unsafe { sift_pg_base::pg::pg_try_call(|| $body) }
+        })*
+    };
+}
+
+guarded_fns! {
+    pub(super) index_out(index: &HostRel, flags: u32) -> bool => sift_pg_agg_plan_cold::plan::quarantine::orch::sift_index_out(index.as_ptr(), flags);
+    pub(super) dir_read(index: &HostRel) -> DirRead => DirRead::raw(index);
+    pub(super) progress_begin(index: &HostRel, phase: &CStr, job: i32) -> bool => {
+        let began = if job >= 0 { crate::crt::progress_ops::sift_progress_begin(index.as_ptr(), job) } else { false };
+        crate::crt::progress_ops::sift_progress_phase(index.as_ptr(), phase.as_ptr());
+        began
+    };
+    pub(super) dir_update(index: &HostRel) -> () => {
+        let chg = CSiftDirChange::default();
+        sift_pg_f1::store::abi::sift_dir_update(index.as_ptr(), &chg);
+    };
+    pub(super) meta_update(index: &HostRel, ts: &mut i64) -> () =>
+        sift_pg_f1::store::directory_exports::sift_meta_update(index.as_ptr(), stamp_req_cb, (ts as *mut i64).cast());
+    pub(super) refuse_partitioned_index(index: &HostRel, check_maint: bool) -> () => {
+        let rk = sys::pg_pg_class_relkind(sys::pg_relation_class(index.as_ptr().cast()));
+        crate::crt::host::sql_inspect::sift_refuse_partitioned_index(rk == b'I', externs::sift_r3_host_rel_name(index.as_ptr()));
+        crate::crt::host::sql_inspect::sift_inspect_require_ready(index.as_ptr());
+        if check_maint { crate::crt::host::worker_par::sift_check_maintain(index.oid()); }
+    };
+    pub(super) maint_space_budget(index: &HostRel, elevel: i32, is_cut: bool) -> u64 => {
+        if !is_cut { u64::from(sift_pg_f1::store::entry::sift_maint_space_budget(index.as_ptr().cast(), elevel, 0)) }
+        else { u64::from(sift_pg_f1::store::entry::sift_maint_cut_released(index, elevel)) }
+    };
 }
 
 pg_try_res_fns! {
@@ -306,16 +345,10 @@ pg_try_res_fns! {
         crate::crt::host::sql_inspect::sift_may_inspect_rel(oid)
             && (!check_exists || sift_pg_sys::pg::get_rel_relkind(oid) != 0)
     };
-    pub(super) worker_register(subject: *const c_char, index: *mut HostRel, kind: i32, arg: u32) -> bool => {
+    pub(super) worker_register(subject: *const c_char, index: Option<&HostRel>, kind: i32, arg: u32) -> bool => {
+        let index = index.map_or(core::ptr::null_mut(), HostRel::as_ptr);
         let subj = if !subject.is_null() { subject } else { crate::crt::host::worker_par::sift_worker_subject(index) };
         crate::crt::host::worker_par::sift_worker_register(kind, subj, arg as usize)
-    };
-    pub(super) index_out(index: *mut HostRel, flags: u32) -> bool => sift_pg_agg_plan_cold::plan::quarantine::orch::sift_index_out(index, flags);
-    pub(super) dir_read(index: *mut HostRel) -> DirReadOut => dir_read_raw(index);
-    pub(super) progress_begin(index: *mut HostRel, phase: *const c_char, job: i32) -> bool => {
-        let began = if job >= 0 { crate::crt::progress_ops::sift_progress_begin(index, job) } else { false };
-        crate::crt::progress_ops::sift_progress_phase(index, phase);
-        began
     };
     pub(super) dir_part_replace(sw: *const CMaintSwitch, dir: *mut CDirectoryHead, at: i32, k: i32) -> () => {
         let s = &*sw;
@@ -325,31 +358,15 @@ pg_try_res_fns! {
             sift_pg_f1::core::dirpart::sift_dir_part_inherit(s.old, s.nold, (*dir).segs.as_ptr().add(at as usize).cast(), k);
         }
     };
-    pub(super) dir_publish(index: *mut HostRel, sw: *mut CMaintSwitch, release: *const crate::f1::store::types::CSiftExtent, wt: *mut HostWriteTarget, nrelease: i32, nadd: i32) -> () => {
+    pub(super) dir_publish(index: &HostRel, sw: *mut CMaintSwitch, release: *const crate::f1::store::types::CSiftExtent, wt: *mut HostWriteTarget, nrelease: i32, nadd: i32) -> () => {
         let chg = CSiftDirChange { fn_cb: Some(switch_segments_tramp), arg: sw.cast(), release: release.cast(), nrelease, nadd, ..Default::default() };
-        sift_pg_f1::store::directory_exports::sift_dir_publish(&*index, &chg, wt.as_ref());
-    };
-    pub(super) dir_update(index: *mut HostRel) -> () => {
-        let chg = CSiftDirChange::default();
-        sift_pg_f1::store::abi::sift_dir_update(index, &chg);
-    };
-    pub(super) meta_update(index: *mut HostRel, ts: &mut i64) -> () =>
-        sift_pg_f1::store::directory_exports::sift_meta_update(index, stamp_req_cb, (ts as *mut i64).cast());
-    pub(super) refuse_partitioned_index(index: *mut HostRel, check_maint: bool) -> () => {
-        let rk = sys::pg_pg_class_relkind(sys::pg_relation_class(index.cast()));
-        crate::crt::host::sql_inspect::sift_refuse_partitioned_index(rk == b'I', externs::sift_r3_host_rel_name(index));
-        crate::crt::host::sql_inspect::sift_inspect_require_ready(index);
-        if check_maint { crate::crt::host::worker_par::sift_check_maintain(sys::pg_relation_id(index.cast())); }
+        sift_pg_f1::store::directory_exports::sift_dir_publish(index, &chg, wt.as_ref());
     };
     pub(super) mem_init_sub(tracker: *mut u8, parent: *mut HostMemCtx) -> () => {
         let budget = crate::crt::memtrack::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         crate::crt::memtrack::sift_mem_init_sub(tracker.cast(), c"index_vacuum".as_ptr(), parent, false, budget);
     };
-    pub(super) vacuum_owes(ops: *const u8, info: *mut sift_pg_sys::pg::IndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, ops.cast());
-    pub(super) maint_space_budget(index: *mut HostRel, elevel: i32, is_cut: bool) -> u64 => {
-        if !is_cut { u64::from(sift_pg_f1::store::entry::sift_maint_space_budget(index.cast(), elevel, 0)) }
-        else { u64::from(sift_pg_f1::store::entry::sift_maint_cut_released(&*index, elevel)) }
-    };
+    pub(super) vacuum_owes(ops: &HostMaintOps, info: *mut IndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, core::ptr::from_ref(ops).cast());
     pub(super) get_latest_snapshot(use_active: bool) -> *mut HostSnap => {
         if !use_active { GetLatestSnapshot() }
         else if server::ActiveSnapshotSet() { server::GetActiveSnapshot() }
@@ -460,25 +477,21 @@ pub(super) unsafe fn index_known_out(bd: *mut u8, snap: *mut u8, idx: i64) -> Re
     Ok(out != 0)
 }
 #[inline]
-pub(super) unsafe fn is_index(ops: *const u8, rel: *mut HostRel) -> Result<bool, SiftError> {
+pub(super) fn is_index(ops: &HostMaintOps, rel: &HostRel) -> Result<bool, SiftError> {
     let mut out = 0u64;
-    unsafe { host_result!(sift_pg_maint_is_index(ops.cast_mut(), rel, &mut out))? };
+    unsafe { host_result!(sift_pg_maint_is_index(ops, rel, &mut out))? };
     Ok(out != 0)
 }
 #[inline]
-pub(super) unsafe fn lock_page(rel: *mut HostRel, mode: i32, wait: bool) -> Result<bool, SiftError> {
+pub(super) fn lock_page(rel: &HostRel, mode: i32, wait: bool) -> Result<bool, SiftError> {
     let mut got = 0u64;
     unsafe { host_result!(sift_pg_maint_lock_page(rel, i64::from(mode), u64::from(wait), &mut got))? };
     Ok(got != 0)
 }
 #[inline]
-pub(super) unsafe fn maint_buffer_above_shrink(
-    ops: *const u8,
-    rel: *mut HostRel,
-    elevel: i64,
-) -> Result<u64, SiftError> {
+pub(super) fn maint_buffer_above_shrink(ops: &HostMaintOps, rel: &HostRel, elevel: i64) -> Result<u64, SiftError> {
     let mut out = 0u64;
-    unsafe { host_result!(sift_pg_maint_maint_buffer_above_shrink(ops.cast_mut(), rel, elevel, &mut out))? };
+    unsafe { host_result!(sift_pg_maint_maint_buffer_above_shrink(ops, rel, elevel, &mut out))? };
     Ok(out)
 }
 #[inline]
@@ -488,13 +501,13 @@ pub(super) unsafe fn maint_run(yielded: *mut u8, db: u32) -> Result<i64, SiftErr
     Ok(n)
 }
 #[inline]
-pub(super) unsafe fn merge_locked(ops: *const u8, rel: *mut HostRel, force: bool) -> Result<i32, SiftError> {
+pub(super) fn merge_locked(ops: &HostMaintOps, rel: &HostRel, force: bool) -> Result<i32, SiftError> {
     let mut out = 0u64;
-    unsafe { host_result!(sift_pg_maint_merge_locked(ops.cast_mut(), rel, &mut out, u64::from(force)))? };
+    unsafe { host_result!(sift_pg_maint_merge_locked(ops, rel, &mut out, u64::from(force)))? };
     Ok(out as i32)
 }
 #[inline]
-pub(super) unsafe fn quarantine_run(index: *mut HostRel, ctx: *mut u8, which: i32) -> Result<bool, SiftError> {
+pub(super) unsafe fn quarantine_run(index: &HostRel, ctx: *mut u8, which: i32) -> Result<bool, SiftError> {
     let mut out = 0u64;
     unsafe { host_result!(sift_pg_maint_quarantine_run(index, ctx, i64::from(which), &mut out))? };
     Ok(out != 0)
@@ -520,7 +533,7 @@ pub(super) unsafe fn rel_missing(
     Ok((rel, retry != 0))
 }
 #[inline]
-pub(super) unsafe fn relation_get_relid(rel: *mut HostRel) -> Result<(bool, u32, u32, i32), SiftError> {
+pub(super) fn relation_get_relid(rel: &HostRel) -> Result<(bool, u32, u32, i32), SiftError> {
     let (mut age, mut ok, mut next, mut frozen) = (0i64, 0u64, 0u64, 0u64);
     unsafe { host_result!(sift_pg_maint_relation_get_relid(rel, &mut age, &mut ok, &mut next, &mut frozen))? };
     Ok((ok != 0, next as u32, frozen as u32, age as i32))
@@ -538,9 +551,9 @@ pub(super) fn u64_from_full_xid() -> Result<u64, SiftError> {
     Ok(out)
 }
 #[inline]
-pub(super) unsafe fn vacuum_truncate(ops: *const u8, rel: *mut HostRel) -> Result<bool, SiftError> {
+pub(super) fn vacuum_truncate(ops: &HostMaintOps, rel: &HostRel) -> Result<bool, SiftError> {
     let mut out = 0u64;
-    unsafe { host_result!(sift_pg_maint_vacuum_truncate(ops.cast_mut(), rel, &mut out))? };
+    unsafe { host_result!(sift_pg_maint_vacuum_truncate(ops, rel, &mut out))? };
     Ok(out != 0)
 }
 #[inline]

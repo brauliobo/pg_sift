@@ -601,9 +601,9 @@ c_unsafe fn sift_vis_filter_page(v: *mut CSiftVis, blk: u32, offmask: *mut u64) 
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_vis_sb_mask(v: *mut CSiftVis, sb: u32, pagemask: *mut u64);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn maint_lock_mode(index: *mut sift_abi::HostRel, wait: bool, mode: c_int) -> bool;
+rs_safe fn maint_lock_mode(index: &sift_abi::HostRel, wait: bool, mode: c_int) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn maint_unlock_mode(index: *mut sift_abi::HostRel, mode: c_int);
+rs_safe fn maint_unlock_mode(index: &sift_abi::HostRel, mode: c_int);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_maint_register_worker(index: *mut sift_abi::HostRel, kind: u32) -> bool;
 #[cfg(feature = "host-pg")]

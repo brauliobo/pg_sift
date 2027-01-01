@@ -27,6 +27,7 @@ use sift_pg_agg_plan_cold::plan::maint::inspect::{
     sift_rs_maint_pool_name, sift_rs_maint_rebuild_reasons, sift_rs_maint_worker_blocker_fmt,
 };
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_launcher_preloaded;
+use sift_pg_base::pg::RelFields;
 const SIFT_MHIST_MANUAL: u8 = 1;
 const SIFT_MHIST_HAS_BLOCKS: u8 = 2;
 const HISTORY_TYPES: [u32; 19] = [
@@ -183,6 +184,8 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
     out
 }
 pub unsafe extern "C" fn sift_maint_collect_blockers(rel: *mut sift_abi::HostRel, out: *mut usize) -> c_int {
+    // SAFETY: C passes an open relation.
+    let rel = unsafe { &*rel };
     unsafe {
         let mut n = 0usize;
         pg_call(|| {
@@ -200,7 +203,7 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(rel: *mut sift_abi::HostRel
             if recovery_in_progress() {
                 push(c"standby".as_ptr())?;
             }
-            if maintenance_reads::relation_persistence(rel) as u8 == RELPERSISTENCE_TEMP {
+            if rel.persistence() == RELPERSISTENCE_TEMP {
                 push(c"temporary table".as_ptr())?;
             }
             let mwp = maintenance_reads::max_worker_processes() as i64 as i32;

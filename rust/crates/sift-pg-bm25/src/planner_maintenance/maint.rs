@@ -158,7 +158,7 @@ fn locked_step(index: &TextIndex, start: i64, job: Job) -> Result<i32, SiftError
         let index = index.as_ptr();
         sift_maint_worker_options(index)
             && ConditionalLockPage(index, job.lock_block(), EXCLUSIVE_LOCK)
-            && maint_lock_mode(index, false, ROW_EXCLUSIVE_LOCK)
+            && maint_lock_mode(&*index, false, ROW_EXCLUSIVE_LOCK)
     })?;
     if !locked {
         return Ok(SIFT_STEP_BUSY);
@@ -171,7 +171,7 @@ fn locked_step(index: &TextIndex, start: i64, job: Job) -> Result<i32, SiftError
     // SAFETY: as above.
     guard(|| unsafe {
         let index = index.as_ptr();
-        maint_unlock_mode(index, ROW_EXCLUSIVE_LOCK);
+        maint_unlock_mode(&*index, ROW_EXCLUSIVE_LOCK);
         if step == SIFT_STEP_DONE {
             sift_worker_ok(index, job as c_int, began);
             if job == Job::Promote {
