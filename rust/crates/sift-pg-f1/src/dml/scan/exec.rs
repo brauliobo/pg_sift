@@ -12,7 +12,7 @@ use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS,
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::F1Table;
 use crate::dml::scan::reader::CSiftTblCursor;
-use crate::dml::scan::{F1ScanRsBox, ScanState, SiftTblParallel, SiftTblScan, rv_to_c};
+use crate::dml::scan::{F1ScanRsBox, F1ScanState, SiftTblParallel, SiftTblScan, rv_to_c};
 use crate::dml::vac_exec::{auto_defrag_tick, scan_note};
 use crate::dml::versions::SegmentVersions;
 use crate::leaf::ops_vtables::sift_tbl_f1_ops;
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             let rowcxt = mcxt_create_default(None)?;
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox>(), false)?.cast::<F1ScanRsBox>();
             let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
-            bx.write(F1ScanRsBox { state: Some(RefCell::new(ScanState::default())) });
+            bx.write(F1ScanRsBox { state: Some(RefCell::new(F1ScanState::default())) });
             if let Err(err) = mcxt_reg_cb(&*chunk_cx.cast(), scan_rs_drop_cb, bx.cast()) {
                 scan_rs_drop_cb(bx.cast());
                 return Err(err);

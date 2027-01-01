@@ -475,7 +475,8 @@ pub(crate) fn ring_start(
                 unsafe { sift_pg_base::guard::write_slice(dst, rows_buf) };
                 let rl = LoadRingLeader {
                     mapping: RingMapping {
-                        leader: NonNull::new(ldr.cast()).expect("live parallel leader"),
+                        leader: NonNull::new(ldr.cast())
+                            .ok_or_else(|| SiftError::invariant("missing parallel leader"))?,
                         ring: NonNull::from(rg),
                         _context: Rc::clone(cxt),
                     },

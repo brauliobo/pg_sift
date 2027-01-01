@@ -64,11 +64,12 @@ pub(super) type PgScanEngine = F1ScanEngine<HeapTuple>;
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 pub(super) struct F1ScanRsBox {
-    state: Option<core::cell::RefCell<ScanState>>,
+    state: Option<core::cell::RefCell<F1ScanState>>,
 }
 #[cfg(feature = "host-pg")]
 #[derive(Default)]
-struct ScanState {
+#[repr(C)]
+struct F1ScanState {
     engine: PgScanEngine,
     ranges: Vec<[u64; 2]>,
 }
@@ -288,7 +289,7 @@ impl SiftTblScan {
         unsafe { self.cur.as_ref() }.map_or(0, |c| c.generation)
     }
     #[inline]
-    fn state(&self) -> Option<&core::cell::RefCell<ScanState>> {
+    fn state(&self) -> Option<&core::cell::RefCell<F1ScanState>> {
         // SAFETY: the memory context owns the registered state until scan end.
         unsafe { self.rs_box.as_ref() }?.state.as_ref()
     }
@@ -315,7 +316,7 @@ impl SiftTblScan {
         };
         let state = owner.and_then(|o| o.state.as_ref()).ok_or_else(|| SiftError::invariant("scan has no engine"))?;
         let mut state = state.try_borrow_mut().map_err(|_| SiftError::invariant("scan already active"))?;
-        let ScanState { engine, ranges } = &mut *state;
+        let F1ScanState { engine, ranges } = &mut *state;
         let range = engine.has_range.then_some(((engine.min_key >> 16) as u32, (engine.max_key >> 16) as u32));
         let mut host = PgF1ScanHost { scan: self, slot, sample, range, segments, parallel, row_context, ranges };
         f(engine, &mut host)

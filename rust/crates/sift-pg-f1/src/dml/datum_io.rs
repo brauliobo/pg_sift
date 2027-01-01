@@ -50,6 +50,9 @@ pub(super) fn attribute(desc: &sift_abi::PgTupleDesc, number: usize) -> Result<A
         return Err(SiftError::invariant("attribute outside tuple descriptor"));
     }
     let attr = crate::table::f2::leaf_fast::tuple_attr(number as i64, raw)?;
+    if attr.name.is_null() || attr.attr.is_null() {
+        return Err(SiftError::invariant("missing tuple attribute"));
+    }
     // SAFETY: the checked descriptor entry owns the attribute and its terminated name.
     let (form, name) = unsafe { (&*attr.attr.cast(), core::ffi::CStr::from_ptr(attr.name)) };
     Ok(Attribute {
