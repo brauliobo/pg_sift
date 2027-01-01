@@ -256,11 +256,8 @@ fn overlong(continued: usize, last: u8) -> Vec<u8> {
 #[cfg(feature = "host-pg")]
 #[test]
 fn write_buffer_numbers_above_64_bits_are_refused() {
-    use sift_pg_f1::wbuf::get_varint64_n;
-    let read = |b: &[u8]| {
-        let range = b.as_ptr_range();
-        unsafe { get_varint64_n(range.start, range.end) }.map(|(next, x)| (range.end as usize - next as usize, x))
-    };
+    use sift_pg_f1::wbuf::get_varint_slice;
+    let read = |b: &[u8]| get_varint_slice(b).map(|(rest, x)| (rest.len(), x));
     let largest = [vec![0xFF; 9], vec![1]].concat();
     for (bytes, expected) in [
         (vec![0xAC, 0x02, 0x55], Some((1, 300))),

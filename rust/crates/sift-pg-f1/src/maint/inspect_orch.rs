@@ -13,13 +13,13 @@ use crate::seg::dict::cseg_dict;
 use crate::seg::maint_exports::reap_overflow;
 use crate::seg::pagg::pagg_bytes;
 use crate::seg::prune::preagg_units;
-use crate::seg::segment::Segment;
 use crate::seg::vers_live::{live_audit, live_repair};
 use crate::seg::with_open_seg;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
                 let mut live = 0u64;
                 with_open_seg(index, e, mcxt, |seg| {
-                    live = live_rows(Segment::from_raw(seg))?;
+                    live = live_rows(seg)?;
                     Ok(())
                 })?;
                 out.segments += 1;
@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
                 continue;
             }
             with_open_seg(index, e, scx, |seg| {
-                let _ = reap_overflow(Segment::from_raw(seg), dead_fn, dead_arg)?;
+                let _ = reap_overflow(seg, dead_fn, dead_arg)?;
                 Ok(())
             })?;
             host_mcxt_reset(scx)?;
@@ -109,13 +109,15 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
             }
             host_result!(sift_host_check_interrupts())?;
             pg::run(|eb| pg::raw::repair_gate(15, eb))?;
-            let mut a = crate::seg::SiftLiveAuditC::default();
+            let mut a = None;
             with_open_seg(index, e, mcxt, |seg| {
-                let handle = Segment::from_raw(seg);
-                a = if dry { live_audit(handle)? } else { live_repair(handle)? };
+                a = Some(if dry { live_audit(seg)? } else { live_repair(seg)? });
                 Ok(())
             })?;
             pg::run(|eb| pg::raw::repair_gate(16, eb))?;
+            let Some(a) = a else {
+                continue;
+            };
             if a.pages_damaged == 0 && a.units_lost == 0 && a.ndead_header == a.cleared {
                 continue;
             }
@@ -156,10 +158,9 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let (mut s_pb, mut s_pu, mut nsb) = (0u64, 0u32, 0u32);
                 with_open_seg(index, e, mcxt, |seg| {
-                    let handle = Segment::from_raw(seg);
-                    nsb = (&*seg).nsb;
-                    s_pb = pagg_bytes(handle)?.rest;
-                    s_pu = preagg_units(handle)?;
+                    nsb = seg.nsb;
+                    s_pb = pagg_bytes(seg)?.rest;
+                    s_pu = preagg_units(seg)?;
                     Ok(())
                 })?;
                 if (e.flags & SIFT_SEG_SCOPE) == 0 {
@@ -278,12 +279,10 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let (mut live, mut pb, mut nsb, mut nextents) = (0u64, 0u64, 0u32, 0u32);
                 with_open_seg(index, e, mcxt, |seg| {
-                    let seg_r = &*seg;
-                    let handle = Segment::from_raw(seg);
-                    nsb = seg_r.nsb;
-                    nextents = (&*seg_r.hdr).nextents;
-                    live = live_rows(handle)?;
-                    pb = pagg_bytes(handle)?.rest;
+                    nsb = seg.nsb;
+                    nextents = (&*seg.hdr).nextents;
+                    live = live_rows(seg)?;
+                    pb = pagg_bytes(seg)?.rest;
                     Ok(())
                 })?;
                 v[2] = e.ndocs as usize;

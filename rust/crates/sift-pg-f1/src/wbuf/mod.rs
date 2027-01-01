@@ -104,7 +104,7 @@ pub const fn xid_advance(x: u32) -> u32 {
 }
 pub use sift_abi::varint::unzigzag;
 #[inline]
-pub(crate) fn get_varint_slice(buf: &[u8]) -> Option<(&[u8], u64)> {
+pub fn get_varint_slice(buf: &[u8]) -> Option<(&[u8], u64)> {
     get_varint_upto(buf, u64::BITS).map(|(x, n)| (&buf[n..], x))
 }
 pub use sift_pg_col::host::types::{SiftCWbufHintC, SiftWbufSetStatsC};
@@ -261,7 +261,7 @@ impl SiftCWbufReaderC {
         schema: &SiftColSchema,
         mcxt: Option<&HostMemCtx>,
     ) -> Box<Self> {
-        let ncols = schema.ncols.max(1) as usize;
+        let ncols = schema.ncols().max(1);
         Box::new(Self {
             index: NonNull::from(index),
             entry,

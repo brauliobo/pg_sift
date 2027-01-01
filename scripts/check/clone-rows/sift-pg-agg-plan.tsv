@@ -541,7 +541,6 @@
 7	fn	sift_gspill_put_ht
 6	fn	sift_keymap_hold
 26	fn	sift_rs_ap_plan_plain_in
-15	fn	sift_rs_ap_star_fit
 9	fn	sift_rs_bsort_begin_raw
 7	fn	sift_rs_bsort_put_raw
 4	fn	sift_rs_bsort_put_slot

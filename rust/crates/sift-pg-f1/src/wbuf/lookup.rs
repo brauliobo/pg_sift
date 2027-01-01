@@ -300,7 +300,7 @@ fn cwbuf_lookup_ref(
         let res = (|| -> Result<(*mut CItemPointerData, u32, u64), SiftError> {
             leaf_fill(lfr, index, entry, schema)?;
             let rows = u64::from(lfr.n) + u64::from(lfr.nover);
-            let cols = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+            let cols = schema.cols();
             let is_str = cols[pred.col as usize].store == SIFT_COLS_STR;
             let mut tids = Vec::<CItemPointerData>::with_capacity((lfr.nover as usize) + 16);
             tids.extend_from_slice(opt_slice(lfr.over, lfr.nover as usize));
@@ -472,10 +472,10 @@ pub(crate) fn wbuf_verify_page_ref(
         if check_key {
             let ph = col_page_head(page);
             let leaf = c_int::from((ph.lane.flags & SIFT_WBUFPAGE_LEAF_MASK) >> SIFT_WBUFPAGE_LEAF_SHIFT) - 1;
-            if leaf < 0 || leaf >= schema.ncols {
+            let ncols = schema.ncols_raw();
+            if leaf < 0 || leaf >= ncols {
                 return Err(corrupt_index(format!(
-                    "Write buffer block {blk} holds rows and names key leaf {leaf} of {}.",
-                    schema.ncols
+                    "Write buffer block {blk} holds rows and names key leaf {leaf} of {ncols}."
                 )));
             }
             let key = wbuf_payload_key(schema, leaf, h.flags, pay);

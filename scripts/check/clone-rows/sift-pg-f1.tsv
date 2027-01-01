@@ -75,7 +75,7 @@
 1	const	sift_test_col_pick_reads
 1	const	sift_test_col_pick_walk_bytes
 12	fn	am_heap_str
-11	fn	arena_rebuild_release_cb
+10	fn	arena_rebuild_release_cb
 3	fn	bit_clear
 3	fn	bit_get
 4	fn	bit_is_set
@@ -162,8 +162,9 @@
 6	fn	log_victim_key
 9	fn	make_test
 3	fn	meas_views_ref
+15	fn	merge_segments_simple
+9	fn	net_rollup
 2	fn	next_row_raw
-6	fn	note_inserter
 14	fn	of
 4	fn	open
 2	fn	open_groups
@@ -172,7 +173,6 @@
 4	fn	order_leaves
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
-14	fn	pend_find
 2	fn	point_keys
 7	fn	raise_damage_index
 7	fn	raise_ereport
@@ -203,8 +203,8 @@
 2	fn	segs
 2	fn	segw_blob_mem
 3	fn	segw_put8
-10	fn	set_kept_for
-7	fn	set_release_cb
+9	fn	set_kept_for
+9	fn	set_release_cb
 6	fn	sift_agg_key_bin_ptr
 6	fn	sift_cache_room
 6	fn	sift_cache_room
@@ -223,8 +223,9 @@
 16	fn	sift_conn_relation_oid
 13	fn	sift_conn_take
 8	fn	sift_conn_vouches
+4	fn	sift_cpagg_calendar_syntax
 9	fn	sift_cpagg_check
-5	fn	sift_cpagg_rollup_syntax
+6	fn	sift_cpagg_rollup_syntax
 5	fn	sift_cpg_ch_leaf_name
 4	fn	sift_cpg_f1_agg_merge_dist
 2	fn	sift_cpg_f1rd_seg_hist
@@ -270,6 +271,7 @@
 15	fn	sift_rs_col_maint_sql
 12	fn	sift_rs_col_read
 16	fn	sift_rs_cseg_open
+12	fn	sift_rs_cwbuf_batches_shared
 5	fn	sift_rs_f1_dirchain_memo_oldest
 6	fn	sift_rs_f1_idx_dict_match
 7	fn	sift_rs_f1_idx_seg_count
@@ -289,7 +291,6 @@
 15	fn	sift_rs_f1_zone_scan_table
 10	fn	sift_rs_maint_merge_settled
 15	fn	sift_rs_maint_worker_step
-10	fn	sift_rs_wbuf_collect_rows
 14	fn	sift_scope_groups
 14	fn	sift_scope_members
 14	fn	sift_tbl_f1_tuple_delete_rs
@@ -329,7 +330,6 @@
 4	fn	try_raise_store_corrupt
 10	fn	try_read_checked_buf
 2	fn	typed_leaf
-9	fn	unit_rollup
 6	fn	vec_class
 5	fn	xid_is_current
 4	fn	xlog_abort

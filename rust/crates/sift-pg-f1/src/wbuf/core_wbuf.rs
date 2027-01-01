@@ -276,7 +276,7 @@ pub(crate) fn wbuf_payload_key(schema: &SiftColSchema, leaf: c_int, flags: u16, 
     }
     let skip_xmin = if (flags & SIFT_COLR_XMIN) != 0 { size_of::<u32>() } else { 0 };
     let mut p = payload.get(skip_xmin..).unwrap_or(&[]);
-    let cols = unsafe { opt_slice(schema.cols, leaf.max(0) as usize) };
+    let cols = &schema.cols()[..(leaf.max(0) as usize).min(schema.ncols())];
     for def in cols {
         if def.parent < 0 {
             p = skip_value(def, p);

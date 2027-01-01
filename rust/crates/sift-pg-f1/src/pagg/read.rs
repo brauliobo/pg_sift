@@ -362,7 +362,7 @@ pub unsafe fn sift_cpagg_decode(
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn decode_dim(
-    s: &SiftColSchema,
+    s: &crate::table::col::api::SiftColSchema,
     blob: &[u8],
     mcxt: *mut HostMemCtx,
     leaf: c_int,

@@ -154,7 +154,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
             return Ok(());
         }
         let sc = s.schema();
-        let schema_view = F1SchemaView::from_ref(sc);
+        let schema_view = Some(F1SchemaView::from_ref(sc));
         if rows {
             let len_u = len as usize;
             let orig = crate::guard::opt_slice(blob, len_u).to_vec();

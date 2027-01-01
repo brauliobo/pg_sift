@@ -441,7 +441,7 @@ pub(crate) fn maint_scope_run_write(
                     let mut cut = [0i32; SIFT_COL_CUT_MAX];
                     let nc = sift_scope_cut(spec.r, s as i32, cut.as_mut_ptr());
                     pagg.lean = true;
-                    sift_cpagg_spec_keep(&mut pagg, F1SchemaView::from_ref(spec.schema), spec.scope_cols[s]);
+                    sift_cpagg_spec_keep(&mut pagg, Some(F1SchemaView::from_ref(spec.schema)), spec.scope_cols[s]);
                     let w = begin_colw_with_fill(
                         spec.index.as_ptr(),
                         spec.wt,

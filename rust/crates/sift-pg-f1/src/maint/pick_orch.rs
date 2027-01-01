@@ -376,8 +376,7 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
         }
         let mut dead = false;
         with_open_seg(index, ent, mcxt, |seg| {
-            let handle = Segment::from_raw(seg);
-            let live = live_rows(handle)?;
+            let live = live_rows(seg)?;
             dead = if dead_rewrite_pct != 0 {
                 live.saturating_mul(100) < ent.ndocs.saturating_mul((100 - dead_rewrite_pct) as u64)
             } else if live.saturating_mul(2) <= ent.ndocs {
@@ -386,23 +385,23 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
                 let rcost = SIFT_COL_REWRITE_ROW + SIFT_COL_REWRITE_BYTE * ent.bytes / ent.ndocs.max(1);
                 let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
                 let mut scan = 0u64;
-                for (u, sb) in opt_slice((*seg).sbdir, (*seg).nsb as usize).iter().enumerate() {
+                for (u, sb) in opt_slice(seg.sbdir, seg.nsb as usize).iter().enumerate() {
                     let u = u as u32;
-                    if !cseg_dirty_any(handle, u, 1)? {
+                    if !cseg_dirty_any(seg, u, 1)? {
                         continue;
                     }
-                    cseg_live(handle, u, &mut bits)?;
+                    cseg_live(seg, u, &mut bits)?;
                     let nw = (sb.nrows as usize).div_ceil(64);
                     let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
                     let d = sb.nrows.saturating_sub(live_u);
-                    if !net_has(handle, u, d)? {
+                    if !net_has(seg, u, d)? {
                         scan += (u64::from(d) * SIFT_COL_DEAD_ROW).min(u64::from(sb.nrows) * SIFT_COL_DEAD_SCAN_ROW);
                     }
                 }
                 scan.saturating_mul(SIFT_COL_DEAD_SCANS) >= live.saturating_mul(rcost)
             };
             if !dead {
-                dead = stale_ovf(handle)?;
+                dead = stale_ovf(seg)?;
             }
             Ok(())
         })?;
