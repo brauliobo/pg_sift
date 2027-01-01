@@ -208,7 +208,7 @@ unsafe fn put_col(
             let ok = datum.is_some();
             let d = datum.unwrap_or(0);
             if ok {
-                set_bit(opt_slice_mut(o.valid[i], VEC_WORDS), n, true);
+                set_bit(opt_slice_mut(o.valid[i], o.words), n, true);
             }
             ptr::write_unaligned(o.data[i].cast::<u64>().add(n), d as u64);
             return Ok(());
@@ -225,11 +225,11 @@ unsafe fn put_col(
                     leaf::primitives::Ereport { arg0: name.cast_mut(), ..Default::default() }.call(eb)
                 });
             }
-            set_bit(opt_slice_mut(o.nan[i], VEC_WORDS), n, true);
+            set_bit(opt_slice_mut(o.nan[i], o.words), n, true);
             o.has_nan[i] = true;
         }
         if valid {
-            set_bit(opt_slice_mut(o.valid[i], VEC_WORDS), n, true);
+            set_bit(opt_slice_mut(o.valid[i], o.words), n, true);
         }
         match ic.r#type {
             SVEC_I32 => {
@@ -270,9 +270,9 @@ unsafe fn put_col(
 unsafe fn put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) {
     unsafe {
         if !elem_or(sift_pg_base::guard::opt_slice(cv.isnull, r + 1), true) {
-            set_bit(opt_slice_mut(o.mvalid[m], VEC_WORDS), n, true);
+            set_bit(opt_slice_mut(o.mvalid[m], o.words), n, true);
             if elem_or(sift_pg_base::guard::opt_slice(cv.i, r + 1), 0) != 0 {
-                set_bit(opt_slice_mut(o.mbits[m], VEC_WORDS), n, true);
+                set_bit(opt_slice_mut(o.mbits[m], o.words), n, true);
             }
         }
     }
@@ -365,6 +365,7 @@ unsafe fn fill_granule(s: &mut JoinSrc, b: &sift_pg_f2_storage::host::CF2Batch) 
         let bv = crate::views::ScanBatchView::from_cf2(b, join_src_ncols(s));
         let bn = bv.n();
         let words = bn.div_ceil(64).max(1);
+        s.gran.words = words;
         let gcx = s.gran.cx;
         s.par_tag = alloc_typed_in::<u64>(gcx, bn.max(1), false)?;
         let bm_bytes = words * size_of::<u64>();

@@ -64,6 +64,8 @@ pub(super) struct SrcCols {
     pub has_nan: [bool; SIFT_AGG_MAX_COLS],
     pub mbits: [*mut u64; SIFT_AGG_MAX_MASKS],
     pub mvalid: [*mut u64; SIFT_AGG_MAX_MASKS],
+    /// The words of each bitmap above: one vector in `out`, the whole batch of the store in `gran`.
+    pub words: usize,
     pub cx: *mut HostMemCtx,
 }
 #[repr(C)]
@@ -338,6 +340,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 let mut vctx = ptr::null_mut();
                 sift_pg_base::pg::error::pg_try(|e| sift_rs_vexpr_ctx_new(McxtRef::from_raw(cx), &mut vctx, e))?;
                 s.vctx = vctx.cast();
+                s.out.words = VEC_WORDS;
                 let bm_bytes = VEC_WORDS * size_of::<u64>();
                 for i in 0..nc {
                     let w = src_col_width(inp.col[i].r#type);
