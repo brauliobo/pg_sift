@@ -47,5 +47,7 @@ extern size_t pgshim_buffile_creates(void);
 extern size_t pgshim_buffile_bytes_written(void);
 extern size_t pgshim_buffile_live(void);
 extern size_t pgshim_buffile_peak_bytes_live(void);
+/* BufFileClose raises, as when the disk is full and the last bytes cannot be written out */
+extern bool pgshim_buffile_close_raises;
 
 #endif

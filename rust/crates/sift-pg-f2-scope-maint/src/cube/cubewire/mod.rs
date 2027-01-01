@@ -1,8 +1,8 @@
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP,
     SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SiftMeasMaskC, SiftOptWritersC,
-    SiftScopeCubeAccC, SiftScopeCubeHeaderC, SiftScopeDimC, SiftScopeLeafAggC, SiftScopeNeedMaskC, SiftScopeRollupDefC,
-    SiftScopeSectionC, SiftScopeShapeC, sift_f2a_bytes_read, sift_f2a_meta_rollups_info, sift_f2a_section_len,
+    SiftScopeCubeAccC, SiftScopeCubeHeaderC, SiftScopeDimC, SiftScopeLeafAggC, SiftScopeNeedMaskC, SiftScopeShapeC,
 };
 use crate::f2::cube::cube::{
     scube_init_group_inner, sift_dim_size, sift_scube_dset_append, sift_scube_dset_ids, sift_scube_free,
@@ -27,10 +27,10 @@ use crate::f2::cube::wire::{
     SIFT_SCUBE_MINMAX, SIFT_SCUBE_NULL_LEAVES, SIFT_SCUBE_SPARSE_DIM, WireCurC, cube_has_exact_counts,
     cube_has_ext_top2, ext_top2_min_rows, ext_wire_mode, get_leaf_ext_counts, get_leaf_ext_top2, get_time_counts,
     lz4_decompress_exact, lz4_try_compress, put_leaf_ext_counts, put_leaf_ext_top2, put_mm, put_pod, put_time_counts,
-    put_u8, put_var, require_lz4, scope_inner_lz4, si_append, wire_mm_len, wire_unzig, wire_unzig128,
+    put_u8, put_var, require_lz4, scope_inner_lz4, wire_mm_len, wire_unzig, wire_unzig128,
 };
 use crate::f2::cube::{palloc, pfree};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -364,7 +364,7 @@ pub(crate) unsafe fn scube_write_ex_vec(
     }
 }
 pub unsafe fn sift_rs_f2a_scube_write_ex(
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
     a: *const SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
     top2_min_rows: u32,
@@ -372,18 +372,18 @@ pub unsafe fn sift_rs_f2a_scube_write_ex(
     unsafe {
         let mut buf = Vec::new();
         scube_write_ex_vec(&mut buf, &*a, opt, top2_min_rows)?;
-        si_append(out, &buf)
+        out.append(&buf)
     }
 }
 pub unsafe fn sift_rs_f2a_scube_write_opt(
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
     a: *const SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_scube_write_ex(out, a, opt, SIFT_EXT_TOP2_MIN_ROWS) }
 }
 pub unsafe fn sift_rs_f2a_scube_write(
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
     a: *const SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_scube_write_ex(out, a, ptr::null_mut(), 2) }

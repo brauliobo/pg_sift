@@ -1,36 +1,28 @@
 use super::init::stream_topk_flush_block;
 use super::topk::{finish_topk_section, stream_record_root};
 use super::*;
-pub(super) unsafe fn begin_sec(s: &mut SiftEmitStreamState, tag: u16) -> Result<u64, sift_host::SiftError> {
+use crate::f2::cube::common::write_sec_footer;
+use sift_pg_base::guard::opt_slice;
+pub(super) unsafe fn begin_sec(
+    out: &mut dyn ScopeOut,
+    s: &mut SiftEmitStreamState,
+    tag: u16,
+) -> Result<u64, sift_host::SiftError> {
     let mut start = 0u64;
-    unsafe { sift_rs_f2a_emit_begin_section(s.out, s.dir.as_mut_ptr(), &mut s.nsec, tag, &mut start) }?;
+    unsafe { sift_rs_f2a_emit_begin_section(out, s.dir.as_mut_ptr(), &mut s.nsec, tag, &mut start) }?;
     Ok(start)
 }
-unsafe fn write_sec_footer(
-    out: &mut SiftScopeWriteC,
-    cnt: u32,
-    flags: u32,
-    pool: u64,
-) -> Result<(), sift_host::SiftError> {
-    let f: [u32; 2] = [cnt, flags];
-    unsafe { crate::f2::cube::write_pod_st(out, &f) }?;
-    unsafe { crate::f2::cube::write_pod_st(out, &pool) }
-}
 unsafe fn stream_pool_and_pad(
-    out: &mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     p: *mut SiftScopePoolC,
     flag: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { stream_and_close_pool(out, p, flag) }?;
-    unsafe { sift_f2a_scope_write_pad(out) }
+    out.pad()
 }
-unsafe fn finish_excl_section(s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
-    let out = s.out;
-    let start = match unsafe { begin_sec(s, SEC_SCOPE_EXCL) } {
-        Ok(v) => v,
-        Err(e) => return Err(e),
-    };
-    unsafe { stream_pool_and_pad(&mut *out, &mut s.excl_pool, &mut s.has_excl_pool) }?;
+unsafe fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamState) -> Result<(), sift_host::SiftError> {
+    let start = unsafe { begin_sec(out, s, SEC_SCOPE_EXCL) }?;
+    unsafe { stream_pool_and_pad(out, &mut s.excl_pool, &mut s.has_excl_pool) }?;
     let mut ft = SiftScopeExclFooterC {
         nkeys: s.nexcl_keys,
         nyears: s.nexcl_years,
@@ -48,15 +40,15 @@ unsafe fn finish_excl_section(s: &mut SiftEmitStreamState) -> Result<(), sift_ho
         (&raw mut s.excl_db_pool, &raw mut s.has_excl_db_pool, &mut ft.dayblocks_off),
     ];
     for (pool, flag, off_slot) in pools {
-        *off_slot = unsafe { crate::cube::abi::sift_f2a_write_len(out) } - start;
-        unsafe { stream_pool_and_pad(&mut *out, pool, &mut *flag) }?;
+        *off_slot = out.len() - start;
+        unsafe { stream_pool_and_pad(out, pool, &mut *flag) }?;
     }
-    unsafe { crate::f2::cube::write_pod_st(out, &ft) }?;
+    out.put(&ft)?;
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
     Ok(())
 }
 unsafe fn finish_desc_section(
-    out: &mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
     tag: u16,
@@ -70,7 +62,7 @@ unsafe fn finish_desc_section(
         let mut start = 0u64;
         sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut start)?;
         stream_pool_and_pad(out, pay, has_pay)?;
-        let pool = crate::cube::abi::sift_f2a_write_len(out) - start;
+        let pool = out.len() - start;
         stream_and_close_pool(out, desc, has_desc)?;
         write_sec_footer(out, cnt, 0, pool)?;
         sift_emit_end_section(out, dir, nsec, start);
@@ -82,7 +74,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
     em: *mut SiftEmitC,
 ) -> Result<(), sift_host::SiftError> {
     let (s, emr) = unsafe { (&mut *st, &*em) };
-    let out = s.out;
+    let out = unsafe { s.out.required() }?;
     let mut hdr = emr.hdr;
     if s.in_key {
         return Err(crate::err_of(SiftStatus::ErrInvariant, "scope emit stream: unfinished key at stream finish"));
@@ -109,33 +101,27 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         | if s.l0_off64 { SIFT_SMETA_L0_OFF64 } else { 0 }
         | if s.l1_off64 { SIFT_SMETA_L1_OFF64 } else { 0 };
     unsafe { s.free_tmp_arrays() };
-    let pool_l1 = unsafe { crate::cube::abi::sift_f2a_write_len(out) } - s.l1_start;
-    unsafe { sift_f2a_scope_write_pad(out) }?;
-    unsafe { stream_and_close_pool(&mut *out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool) }?;
+    let pool_l1 = out.len() - s.l1_start;
+    out.pad()?;
+    unsafe { stream_and_close_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool) }?;
     if s.l1_off64 {
-        unsafe { stream_and_close_pool(&mut *out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool) }?;
+        unsafe { stream_and_close_pool(out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool) }?;
     } else if s.has_l1_hi_pool {
         s.has_l1_hi_pool = false;
         unsafe { sift_scpool_close(&mut s.l1_hi_pool) };
     }
-    unsafe { write_sec_footer(&mut *out, s.nnodes, if s.l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool_l1) }?;
+    write_sec_footer(out, s.nnodes, if s.l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool_l1)?;
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, s.l1_start) };
-    unsafe { finish_topk_section(s) }?;
-    let start = match unsafe { begin_sec(s, SEC_SCOPE_MONTHMAP) } {
-        Ok(v) => v,
-        Err(e) => return Err(e),
-    };
-    unsafe { stream_and_close_pool(&mut *out, &mut s.mm_pool, &mut s.has_mm_pool) }?;
+    unsafe { finish_topk_section(out, s) }?;
+    let start = unsafe { begin_sec(out, s, SEC_SCOPE_MONTHMAP) }?;
+    unsafe { stream_and_close_pool(out, &mut s.mm_pool, &mut s.has_mm_pool) }?;
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
-    let start = match unsafe { begin_sec(s, SEC_SCOPE_L2) } {
-        Ok(v) => v,
-        Err(e) => return Err(e),
-    };
-    unsafe { stream_and_close_pool(&mut *out, &mut s.l2_pool, &mut s.has_l2_pool) }?;
-    let pool_l2 = unsafe { crate::cube::abi::sift_f2a_write_len(out) } - start;
-    unsafe { sift_f2a_scope_write_pad(out) }?;
-    unsafe { stream_and_close_pool(&mut *out, &mut s.root_pool, &mut s.has_root_pool) }?;
-    unsafe { write_sec_footer(&mut *out, s.nkeys, 0, pool_l2) }?;
+    let start = unsafe { begin_sec(out, s, SEC_SCOPE_L2) }?;
+    unsafe { stream_and_close_pool(out, &mut s.l2_pool, &mut s.has_l2_pool) }?;
+    let pool_l2 = out.len() - start;
+    out.pad()?;
+    unsafe { stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool) }?;
+    write_sec_footer(out, s.nkeys, 0, pool_l2)?;
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
     if s.has_time {
         let time_secs: [(u16, *mut SiftScopePoolC, *mut bool, *mut SiftScopePoolC, *mut bool, u32); 2] = [
@@ -159,7 +145,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         for (tag, pay, has_pay, desc, has_desc, cnt) in time_secs {
             unsafe {
                 finish_desc_section(
-                    &mut *out,
+                    out,
                     s.dir.as_mut_ptr(),
                     &mut s.nsec,
                     tag,
@@ -173,7 +159,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         }
     }
     if s.has_excl {
-        unsafe { finish_excl_section(s) }?;
+        unsafe { finish_excl_section(out, s) }?;
     }
     unsafe {
         sift_rs_f2a_emit_tail_sections(
@@ -190,31 +176,31 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             &s.l1_dayindex,
         )
     }?;
-    unsafe { stream_close(st, false) };
+    unsafe { stream_close(st) };
     Ok(())
 }
 pub unsafe fn sift_emit_stream_abort(st: *mut SiftEmitStreamState) {
-    unsafe { stream_close(st, true) };
+    unsafe { stream_close(st) };
 }
 unsafe fn dump_shard_pool(
-    out: &mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     p: *mut SiftScopePoolC,
     flag: &mut bool,
     off: &mut u64,
     len: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *off = crate::cube::abi::sift_f2a_write_len(out);
+        *off = out.len();
         let res = stream_and_close_pool(out, p, flag);
         if res.is_ok() {
-            *len = crate::cube::abi::sift_f2a_write_len(out) - *off;
+            *len = out.len() - *off;
         }
         res
     }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
     st: *mut SiftEmitStreamState,
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     ft: *mut SiftParShardFooterC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -235,14 +221,14 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             nexcl_months: s.nexcl_months,
             nexcl_dbs: s.nexcl_dbs,
             l1_off: s.l1_start,
-            l1_len: crate::cube::abi::sift_f2a_write_len(out) - s.l1_start,
+            l1_len: out.len() - s.l1_start,
             ..SiftParShardFooterC::default()
         };
         s.free_tmp_arrays();
-        let dump_list =
+        let mut dump_list =
             |items: &mut [(*mut SiftScopePoolC, *mut bool, &mut u64, &mut u64)]| -> Result<(), sift_host::SiftError> {
                 for (pool, flag, off, len) in items.iter_mut() {
-                    dump_shard_pool(&mut *out, *pool, &mut **flag, off, len)?;
+                    dump_shard_pool(out, *pool, &mut **flag, off, len)?;
                 }
                 Ok(())
             };
@@ -292,17 +278,17 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             (s.has_excl, excl_db_pool, has_excl_db_pool, excl_db_off, excl_db_len),
         );
         if res.is_ok() {
-            res = sift_f2a_scope_write(out, ft.cast(), size_of::<SiftParShardFooterC>() as u64);
+            res = out.put(ftr);
         }
         res?;
-        stream_close(st, false);
+        stream_close(st);
         Ok(())
     }
 }
-pub unsafe fn sift_emit_stream_stitch_info(st: *mut SiftEmitStreamState, info: *mut SiftEmitStreamStitchC) {
+pub unsafe fn sift_emit_stream_stitch_info(st: *mut SiftEmitStreamState) -> SiftEmitStreamStitchC {
     unsafe {
         let s = &mut *st;
-        *info = SiftEmitStreamStitchC {
+        SiftEmitStreamStitchC {
             out: s.out,
             l1_start: s.l1_start,
             wide: s.wide,
@@ -311,26 +297,26 @@ pub unsafe fn sift_emit_stream_stitch_info(st: *mut SiftEmitStreamState, info: *
             has_time: s.has_time,
             has_excl: s.has_excl,
             pad1: [0; 6],
-            mm_wr: ptr::from_mut(&mut s.mm_wr),
-            l2_wr: ptr::from_mut(&mut s.l2_wr),
-            year_wr: ptr::from_mut(&mut s.year_wr),
-            year_desc_pool: ptr::from_mut(&mut s.year_desc_pool).cast(),
+            mm_pool: ptr::from_mut(&mut s.mm_pool),
+            l2_pool: ptr::from_mut(&mut s.l2_pool),
+            year_pool: ptr::from_mut(&mut s.year_pool),
+            year_desc_pool: ptr::from_mut(&mut s.year_desc_pool),
             nyears: &mut s.nyears,
-            day_wr: ptr::from_mut(&mut s.day_wr),
-            day_desc_pool: ptr::from_mut(&mut s.day_desc_pool).cast(),
+            day_pool: ptr::from_mut(&mut s.day_pool),
+            day_desc_pool: ptr::from_mut(&mut s.day_desc_pool),
             ndays: &mut s.ndays,
-            excl_wr: ptr::from_mut(&mut s.excl_wr),
+            excl_pool: ptr::from_mut(&mut s.excl_pool),
             excl_key_pool: ptr::from_mut(&mut s.excl_key_pool),
-            excl_year_pool: ptr::from_mut(&mut s.excl_year_pool).cast(),
+            excl_year_pool: ptr::from_mut(&mut s.excl_year_pool),
             excl_month_pool: ptr::from_mut(&mut s.excl_month_pool),
-            excl_db_pool: ptr::from_mut(&mut s.excl_db_pool).cast(),
+            excl_db_pool: ptr::from_mut(&mut s.excl_db_pool),
             nexcl_keys: &mut s.nexcl_keys,
             nexcl_years: &mut s.nexcl_years,
             nexcl_months: &mut s.nexcl_months,
             nexcl_dbs: &mut s.nexcl_dbs,
             nkeys: &mut s.nkeys,
             nnodes: &mut s.nnodes,
-        };
+        }
     }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
@@ -348,12 +334,12 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
             status = stream_topk_flush_block(s);
         }
         if status.is_ok() && (rr.flags & SIFT_L2_HAS_TOPK) != 0 {
-            let off = if s.raw_topk { s.topk_wr.len } else { s.topk_raw + (s.topk_blk.len as u64) };
+            let off = if s.raw_topk { s.topk_pool.len } else { s.topk_raw + (s.topk_blk.len() as u64) };
             if s.raw_topk {
-                status = sift_f2a_scope_write(ptr::from_mut(&mut s.topk_wr), topk_bytes.cast(), u64::from(topk_len));
+                status = s.topk_pool.append(opt_slice(topk_bytes.cast(), topk_len as usize));
             } else if topk_len > 0 {
                 let sl = sift_pg_base::guard::opt_slice(topk_bytes.cast::<u8>(), topk_len as usize);
-                status = si_append(ptr::from_mut(&mut s.topk_blk).cast(), sl);
+                status = ScopeOut::append(&mut s.topk_blk, sl);
             }
             rr.topk_off = off as u32;
             rr.reserved0 = (off >> 32) as u32;

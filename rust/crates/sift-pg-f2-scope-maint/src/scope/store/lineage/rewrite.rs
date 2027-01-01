@@ -1,46 +1,14 @@
-use crate::scope::store::CSiftScopeSection;
+use crate::cube::abi::Section;
+use crate::cube::abi::{Record, SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC};
+use crate::cube::out::ScopeOut;
+use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
+use crate::scope::store::handoff_rt::{
+    copy_stream_bytes, sift_f2b_hook_ent_route_invariant, sift_f2b_hook_ent_route_rewrite_hdr,
+    sift_f2b_hook_handoff_plan_swaps,
+};
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
 use core::ptr;
-const LINEAGE_COPY_CHUNK: usize = 32768;
-use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
-pub struct CSiftEntRoutePartTriple {
-    pub entity_idx: u32,
-    pub home_idx: u32,
-    pub part_idx: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftEntRoutePartsHdr {
-    pub magic: u32,
-    pub nparts: u32,
-    pub nentries: u32,
-    pub pad: u32,
-}
-const _: () = assert!(size_of::<CSiftEntRoutePartTriple>() == 12);
-const _: () = assert!(size_of::<CSiftEntRoutePartsHdr>() == 16);
-use crate::scope::store::handoff_rt::{
-    sift_f2b_hook_ent_route_invariant, sift_f2b_hook_ent_route_rewrite_hdr, sift_f2b_hook_handoff_plan_swaps,
-    sift_f2b_hook_scope_write_pad,
-};
-fn copy_section_stream(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    src: *const CSiftScopeSection,
-    mut off: u64,
-    mut len: u64,
-) -> Result<(), sift_host::SiftError> {
-    let mut buf = vec![0u8; LINEAGE_COPY_CHUNK];
-    while len > 0 {
-        let take = len.min(buf.len() as u64);
-        unsafe { crate::scope::store::common::read_section_into(src, off, take, buf.as_mut_ptr().cast()) }?;
-        unsafe { crate::scope::store::common::write_scope_data(out, buf.as_ptr().cast(), take) }?;
-        off += take;
-        len -= take;
-    }
-    Ok(())
-}
 fn resolve_gen(swaps: &[CSiftScopeGenSwap], mut gen_id: u64) -> u64 {
     for _ in 0..swaps.len() {
         let mut moved = false;
@@ -57,22 +25,14 @@ fn resolve_gen(swaps: &[CSiftScopeGenSwap], mut gen_id: u64) -> u64 {
     }
     gen_id
 }
-fn read_typed_vec<T: Copy + Default>(
-    sec: *const CSiftScopeSection,
-    off: u64,
-    n: usize,
-) -> Result<Vec<T>, sift_host::SiftError> {
+fn read_vec<T: Record + Default>(sec: Section<'_>, off: u64, n: usize) -> Result<Vec<T>, sift_host::SiftError> {
     let mut v = vec![T::default(); n];
-    if n > 0 {
-        unsafe {
-            crate::scope::store::read_section_into(sec, off, (n * size_of::<T>()) as u64, v.as_mut_ptr().cast())
-        }?;
-    }
+    sec.read_slice(off, &mut v)?;
     Ok(v)
 }
 pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    old_sec: *const CSiftScopeSection,
+    out: &mut dyn ScopeOut,
+    old_sec: Section<'_>,
     plan: *const sift_pg_sys::pg::Plan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -94,26 +54,19 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
                 .map(|()| __ho_val)
         }?;
         if hdr_size == 0 {
-            let sec_len = (*old_sec).len;
-            return copy_section_stream(out, old_sec, 0, sec_len);
+            return copy_stream_bytes(out, old_sec, 0, old_sec.len());
         }
         if base_len > hdr_size {
-            copy_section_stream(out, old_sec, hdr_size, base_len - hdr_size)?;
+            copy_stream_bytes(out, old_sec, hdr_size, base_len - hdr_size)?;
         }
         if !has_parts {
             return Ok(());
         }
-        let mut ph = CSiftEntRoutePartsHdr::default();
-        crate::scope::store::read_section_into(
-            old_sec,
-            base_len,
-            size_of::<CSiftEntRoutePartsHdr>() as u64,
-            (&raw mut ph as *mut u8).cast(),
-        )?;
-        let gens_off = base_len + size_of::<CSiftEntRoutePartsHdr>() as u64;
+        let ph: SiftEntRoutePartsHdrC = old_sec.read(base_len)?;
+        let gens_off = base_len + size_of::<SiftEntRoutePartsHdrC>() as u64;
         let triples_off = gens_off + u64::from(ph.nparts) * size_of::<u64>() as u64;
         let np = ph.nparts as usize;
-        let old_gens: Vec<u64> = read_typed_vec(old_sec, gens_off, np)?;
+        let old_gens: Vec<u64> = read_vec(old_sec, gens_off, np)?;
         let mapped: Vec<u64> = old_gens.iter().map(|&g| resolve_gen(swaps, g)).collect();
         let mut new_gens = mapped.clone();
         new_gens.sort_unstable();
@@ -128,7 +81,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
             }
         }
         let nent = ph.nentries as usize;
-        let mut triples: Vec<CSiftEntRoutePartTriple> = read_typed_vec(old_sec, triples_off, nent)?;
+        let mut triples: Vec<SiftEntRoutePartTripleC> = read_vec(old_sec, triples_off, nent)?;
         for t in &mut triples {
             if t.part_idx >= ph.nparts {
                 return sift_f2b_hook_ent_route_invariant(c"handoff ent_route: part_idx out of range".as_ptr());
@@ -137,16 +90,16 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         }
         triples.sort_unstable();
         triples.dedup();
-        let out_ph = CSiftEntRoutePartsHdr {
+        let out_ph = SiftEntRoutePartsHdrC {
             magic: SIFT_ENT_ROUTE_PARTS_MAGIC,
             nparts: new_gens.len() as u32,
             nentries: triples.len() as u32,
             pad: 0,
         };
-        crate::scope::store::scope_write_slice(out, &[out_ph])?;
-        crate::scope::store::scope_write_slice(out, &new_gens)?;
-        crate::scope::store::scope_write_slice(out, &triples)?;
-        sift_f2b_hook_scope_write_pad(out)
+        out.put_all(&[out_ph])?;
+        out.put_all(&new_gens)?;
+        out.put_all(&triples)?;
+        out.pad()
     }
 }
 pub(crate) use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_build_object_run as sift_rs_f2b_handoff_build_object;

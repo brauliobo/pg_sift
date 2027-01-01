@@ -1,6 +1,9 @@
 use super::*;
+use crate::cube::object::part_at;
+use crate::cube::pairmap::for_each_owner_key;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
+use std::collections::HashSet;
 pub(super) fn pass_list(
     total_granules: u32,
     all_lo: u32,
@@ -43,13 +46,12 @@ pub(super) fn pass_list(
 }
 
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -62,7 +64,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (sinfo, oldr) = {
             sift_f2a_refresh_spec_info_raw(&*spec, &raw mut sinfo);
-            (sinfo, &*old)
+            (sinfo, old)
         };
         let np = oldr.hdr.nparts;
         let parts =
@@ -78,7 +80,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         let mut hits: Vec<Vec<u32>> = vec![Vec::new(); (ndirty as usize).max(1)];
         if status.is_ok() {
             status = granules_hit(
-                &*old,
+                old,
                 parts,
                 part_ids,
                 np,
@@ -166,7 +168,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             status = sift_rs_f2a_refresh_job_changed(&mut *job, dirty, ndirty);
         }
         if status.is_ok() {
-            status = sift_rs_f2a_refresh_run(job, src, out, stats);
+            status = sift_rs_f2a_refresh_run(job, src, stats);
         }
         if status.is_ok() {
             sift_f2a_rjob_flush_stats(job, stats);
@@ -189,78 +191,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     }
 }
 /* ---- Touched-key discovery for part swaps ---- */
-struct TouchedHitCtx {
-    hit: *mut bool,
-    nkeys: u32,
-    err: Option<sift_host::SiftError>,
-}
-pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(pm: *const SiftScopePairMapC, m: i64, arg: *mut c_void) {
-    unsafe {
-        let c = &mut *arg.cast::<TouchedHitCtx>();
-        if c.err.is_some() {
-            return;
-        }
-        let mut it = crate::f2::cube::empty_owners();
-        if let Err(e) = spm_owners_res(pm, m, &mut it) {
-            c.err = Some(e);
-            return;
-        }
-        let mut ord = 0u32;
-        loop {
-            let mut more = false;
-            if let Err(e) = spm_next_res(&mut it, &mut ord, &mut more) {
-                c.err = Some(e);
-                return;
-            }
-            if !more {
-                break;
-            }
-            c.hit.add(ord as usize).write(true);
-        }
-    }
-}
-pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
-    pm: *const SiftScopePairMapC,
-    has_mm: bool,
-    lo_m: i64,
-    hi_m: i64,
-    arg: *mut c_void,
-) -> bool {
-    unsafe {
-        let (pmr, c) = (&*pm, &mut *arg.cast::<TouchedHitCtx>());
-        if c.err.is_some() {
-            return false;
-        }
-        if !has_mm {
-            sift_pg_base::guard::opt_slice_mut(c.hit.cast::<u8>(), c.nkeys as usize).fill(1);
-            return false;
-        }
-        let mut i = 0u32;
-        if let Err(e) = spm_member_lower_bound_res(pmr, lo_m, &mut i) {
-            c.err = Some(e);
-            return false;
-        }
-        for i in i..pmr.nmembers {
-            let mut span = SiftScopeMemberSpanC::default();
-            if let Err(e) = spm_member_at_res(pmr, i, &mut span) {
-                c.err = Some(e);
-                return false;
-            }
-            if span.id > hi_m {
-                break;
-            }
-            for j in span.first..span.end {
-                let mut ord = 0u32;
-                if let Err(e) = spm_ordinal_at_res(pmr, j, &mut ord) {
-                    c.err = Some(e);
-                    return false;
-                }
-                c.hit.add(ord as usize).write(true);
-            }
-        }
-        true
-    }
-}
 pub(super) unsafe fn keys_touched(
     pm: *const SiftScopePairMapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -278,23 +208,33 @@ pub(super) unsafe fn keys_touched(
             );
         }
         if lazy {
-            let (mut n, mut ptr_k) = (0u32, ptr::null_mut());
-            let res = sift_rs_f2a_pck2_keys_touched(pm, src, lo, hi, &mut n, &mut ptr_k);
-            if res.is_ok() && n > 0 && !ptr_k.is_null() {
-                out.extend_from_slice(sift_pg_base::guard::opt_slice(ptr_k, n as usize));
-            }
-            pfree(ptr_k);
-            return res;
+            let mut keys = HashSet::with_capacity(64);
+            (*src).visit_members(pm, lo..hi, &mut |member| {
+                for_each_owner_key(pm, member, |key| {
+                    keys.insert(key);
+                    Ok(())
+                })
+            })?;
+            out.extend(keys);
+            out.sort_unstable();
+            return Ok(());
         }
         if pmr.nkeys == 0 || lo >= hi {
             return Ok(());
         }
         let mut hit = vec![false; pmr.nkeys as usize];
-        let mut ctx = TouchedHitCtx { hit: hit.as_mut_ptr(), nkeys: pmr.nkeys, err: None };
-        sift_f2a_refresh_walk_touched(pm, src, lo, hi, ptr::from_mut(&mut ctx).cast::<c_void>())?;
-        if let Some(e) = ctx.err {
-            return Err(e);
-        }
+        (*src).visit_members(pm, lo..hi, &mut |member| {
+            let mut owners = crate::f2::cube::empty_owners();
+            spm_owners_res(pm, member, &mut owners)?;
+            loop {
+                let (mut ord, mut more) = (0u32, false);
+                spm_next_res(&mut owners, &mut ord, &mut more)?;
+                if !more {
+                    return Ok(());
+                }
+                hit[ord as usize] = true;
+            }
+        })?;
         for (o, &h) in hit.iter().enumerate() {
             if h {
                 let mut kv = 0i64;
@@ -334,12 +274,11 @@ unsafe fn retire_parts(
     }
 }
 pub(super) unsafe fn prepare_part_swap(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
     job: *mut crate::cube::abi::RustRefreshJob,
     retired_out: &mut Vec<SiftScopeGranRangeC>,
@@ -349,7 +288,7 @@ pub(super) unsafe fn prepare_part_swap(
         *proceed_out = false;
         let (oldr, swr) = {
             sift_f2a_phase_visit_refresh(7);
-            (&*old, &*swap)
+            (old, &*swap)
         };
         let cap_p = (oldr.hdr.nparts + swr.nadded + 1) as usize;
         let parts = palloc(cap_p * size_of::<SiftScopePartMapEntryC>(), false).cast::<SiftScopePartMapEntryC>();
@@ -368,8 +307,7 @@ pub(super) unsafe fn prepare_part_swap(
         for p in 0..oldr.hdr.nparts {
             let pe = &parts_s[p as usize];
             if pe.part_gen == 0 {
-                let mut old_pe = SiftScopePartMapEntryC::default();
-                sift_f2a_scope_part_at(old, p, &mut old_pe)?;
+                let old_pe = part_at(old, p)?;
                 if old_pe.part_gen != 0 {
                     retired_out
                         .push(SiftScopeGranRangeC { lo: pe.base_granule_idx, hi: pe.base_granule_idx + pe.ngranules });
@@ -439,7 +377,6 @@ pub(super) unsafe fn prepare_part_swap(
                 part_phys_first,
                 nparts,
                 src,
-                out,
                 stats,
                 c"part_compaction".as_ptr(),
             );

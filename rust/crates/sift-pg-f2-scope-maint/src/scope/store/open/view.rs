@@ -183,9 +183,9 @@ impl ScopeHandle {
     /// The rows of granule `gidx` deleted since the summary; they live as long as the handle.
     pub fn dead_rows(&self, gidx: u32) -> Result<SiftScopeRowsC, SiftError> {
         let mut rows = SiftScopeRowsFullC::default();
-        let (out, mut map) = ((&raw mut rows).cast::<CScopeRowsFull>(), ptr::null());
+        let out = (&raw mut rows).cast::<CScopeRowsFull>();
         // SAFETY: the parts are those of an open scope, and both row types have the bytes of `SiftScopeRows`.
-        unsafe { pg_try_copy(|| ent_dead_rows(self.entity.arg.cast(), gidx, out, &mut map)) }?;
+        unsafe { pg_try_copy(|| ent_dead_rows(self.entity.arg.cast(), gidx, out)) }?;
         Ok(*rows.as_rows())
     }
     /// Adds the deleted rows of `member` to `out`.

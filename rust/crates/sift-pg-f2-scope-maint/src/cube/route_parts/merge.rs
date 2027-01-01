@@ -1,7 +1,9 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::f2::cube::pool::sift_scpool_close;
 unsafe fn route_merge_parts(
-    out: &mut crate::cube::abi::SiftScopeWriteC,
-    secs: &[SiftScopeSectionC],
+    out: &mut dyn ScopeOut,
+    secs: &[Section<'_>],
     raw: bool,
     retired_gens: &[u64],
     max_part_gen: u64,
@@ -10,7 +12,7 @@ unsafe fn route_merge_parts(
         let mut ret_sorted = retired_gens.to_vec();
         ret_sorted.sort_unstable();
         let mut curs = Vec::with_capacity(secs.len());
-        for (i, sec) in secs.iter().enumerate() {
+        for (i, &sec) in secs.iter().enumerate() {
             let ret = if i == 0 { ret_sorted.as_slice() } else { &[] };
             curs.push(RoutePartCur::open(sec, raw, ret, max_part_gen)?);
         }
@@ -58,8 +60,8 @@ unsafe fn route_merge_parts(
             nentries: nentries as u32,
             pad: 0,
         };
-        crate::f2::cube::write_pod_st(out, &hd)?;
-        sift_f2a_scope_write(out, keys.as_ptr().cast(), (keys.len() * 8) as u64)?;
+        out.put(&hd)?;
+        out.put_all(&keys)?;
         let tfl = sift_f2a_temp_file_limit();
         let plim = if tfl == 0 { ((PG_MAX_ALLOC_SIZE / 2) - 1) as u64 } else { u64::from(SIFT_SCOPE_SPILL_BLK) };
         let mcxt = sift_host_current_mcxt();
@@ -74,7 +76,7 @@ unsafe fn route_merge_parts(
                            over_p: &mut [u64; 184],
                            tr_p: &mut [u64; 184]| {
             for p in [ids_p, refs_p, over_p, tr_p].into_iter().take(inited as usize) {
-                let _ = sift_f2a_scpool_close(p.as_mut_ptr().cast(), true);
+                sift_scpool_close(p.as_mut_ptr().cast());
             }
         };
         for idx in 0..4u8 {
@@ -140,7 +142,7 @@ unsafe fn route_merge_parts(
                 have_ent = true;
                 cur_ent = rec.entity_id;
                 if e_idx.is_multiple_of(SIFT_ENT_ROUTE_FENCE) {
-                    if let Err(e) = crate::f2::cube::write_pod_st(out, &cur_ent) {
+                    if let Err(e) = out.put(&cur_ent) {
                         status = Err(e);
                         break;
                     }
@@ -186,25 +188,25 @@ unsafe fn route_merge_parts(
         }
         if let Err(e) = stream_and_close_one_pool(out, ids_p.as_mut_ptr().cast(), false) {
             for p in [refs_p.as_mut_ptr(), over_p.as_mut_ptr(), tr_p.as_mut_ptr()] {
-                let _ = sift_f2a_scpool_close(p.cast(), true);
+                sift_scpool_close(p.cast());
             }
             return Err(e);
         }
         if let Err(e) = stream_and_close_one_pool(out, refs_p.as_mut_ptr().cast(), true) {
             for p in [over_p.as_mut_ptr(), tr_p.as_mut_ptr()] {
-                let _ = sift_f2a_scpool_close(p.cast(), true);
+                sift_scpool_close(p.cast());
             }
             return Err(e);
         }
         status = stream_and_close_one_pool(out, over_p.as_mut_ptr().cast(), true);
         if status.is_ok() {
-            status = crate::f2::cube::write_pod_st(out, &ph);
+            status = out.put(&ph);
         }
         if status.is_ok() {
-            status = sift_f2a_scope_write(out, pgens.as_ptr().cast(), (pgens.len() * 8) as u64);
+            status = out.put_all(&pgens);
         }
         if status.is_err() {
-            let _ = sift_f2a_scpool_close(tr_p.as_mut_ptr().cast(), true);
+            sift_scpool_close(tr_p.as_mut_ptr().cast());
             return status;
         }
         stream_and_close_one_pool(out, tr_p.as_mut_ptr().cast(), true)
@@ -227,25 +229,24 @@ unsafe fn flush_entity_homes(
     Ok(())
 }
 unsafe fn stream_and_close_one_pool(
-    out: &mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     pool: *mut crate::cube::abi::SiftScopePoolC,
     pad: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut sec = crate::f2::cube::empty_section();
     unsafe {
-        sift_f2a_scpool_section(pool, &mut sec);
-        let mut st = sift_f2a_scope_stream_range(out, ptr::from_ref(&sec), 0, sec.len);
-        let _ = sift_f2a_scpool_close(pool, false);
+        let sec = sift_f2a_scpool_section(pool);
+        let mut st = sift_f2a_scope_stream_range(out, sec, 0, sec.len());
+        sift_scpool_close(pool);
         if st.is_ok() && pad {
-            st = sift_f2a_scope_write_pad(out);
+            st = out.pad();
         }
         st
     }
 }
 pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    old_sec: &SiftScopeSectionC,
-    new_sec: &SiftScopeSectionC,
+    out: &mut dyn ScopeOut,
+    old_sec: Section<'_>,
+    new_sec: Section<'_>,
     retired_gens: *const u64,
     nretired: u32,
     max_part_gen: u64,
@@ -253,7 +254,7 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     unsafe {
         route_merge_parts(
             &mut *out,
-            &[*old_sec, *new_sec],
+            &[old_sec, new_sec],
             false,
             sift_pg_base::guard::opt_slice(retired_gens, nretired as usize),
             max_part_gen,
@@ -261,22 +262,19 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     }
 }
 pub unsafe fn sift_rs_f2a_ent_route_union(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    secs: *const SiftScopeSectionC,
-    nsecs: u32,
+    out: &mut dyn ScopeOut,
+    secs: &[Section<'_>],
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        route_merge_parts(&mut *out, sift_pg_base::guard::opt_slice(secs, nsecs as usize), false, &[], max_part_gen)
-    }
+    unsafe { route_merge_parts(&mut *out, secs, false, &[], max_part_gen) }
 }
 pub unsafe fn sift_rs_f2a_ent_route_write_parts(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    parts: *const SiftScopeSectionC,
+    out: &mut dyn ScopeOut,
+    parts: Section<'_>,
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let plen = (&*parts).len;
+        let plen = parts.len();
         if plen / (size_of::<SiftEntRoutePartRecC>() as u64) > u64::from(u32::MAX) {
             return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
@@ -284,6 +282,6 @@ pub unsafe fn sift_rs_f2a_ent_route_write_parts(
                 "Split the scope or reduce the number of parts per summary.",
             ));
         }
-        route_merge_parts(&mut *out, core::slice::from_ref(&*parts), true, &[], max_part_gen)
+        route_merge_parts(&mut *out, &[parts], true, &[], max_part_gen)
     }
 }

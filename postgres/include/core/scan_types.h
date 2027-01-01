@@ -163,7 +163,7 @@ typedef void (*SiftDerivedPartFn)(Relation rel, uint64 part_id, const struct Sif
 extern int sift_derived_inspect_parts(Relation index, const struct SiftColMetaPageData *meta, SiftDerivedPartFn visit, void *arg);
 extern bool sift_am_oid_is_derived(Oid am);
 extern bool sift_derived_predicate_ok(List *predicate, bool require_leakproof);
-#define sift_derived_check ((void (*)(struct SiftCheck *ck, Oid indexoid)) sift_vtbl_f2_scope_host_pg[6])
+#define sift_derived_check ((void (*)(struct SiftCheck *ck, Oid indexoid)) sift_vtbl_f2_scope_host_pg[4])
 extern Oid sift_derived_base_oid(Relation heap, Oid indexoid);
 extern Oid sift_derived_plan_base_oid(Relation heap, Oid indexoid);
 extern void sift_derived_status(struct StatusRow *row, Relation heap, Relation base, Relation index);
@@ -187,7 +187,7 @@ extern void sift_derived_request_for_base_part(Relation base, SiftBaseChange cha
 extern void sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId sub, uint64 rows, bool journal);
 #define sift_derived_step ((SiftMaintStep (*)(Oid indexoid)) sift_vtbl_f2_scope_preagg_derived_maint_api[4])
 extern void sift_derived_refresh_now(Relation heap, Relation index);
-#define sift_derived_reclaim ((SiftMaintStep (*)(Relation index, const SiftMaintClaim *claim)) sift_vtbl_f2_scope_host_pg[17])
+#define sift_derived_reclaim ((SiftMaintStep (*)(Relation index, const SiftMaintClaim *claim)) sift_vtbl_f2_scope_host_pg[15])
 extern void sift_derived_maintain(Oid indexoid, struct MaintainResult *res);
 #define PROGRESS_PARTICIPANTS 5
 #define PROGRESS_CELLS 5

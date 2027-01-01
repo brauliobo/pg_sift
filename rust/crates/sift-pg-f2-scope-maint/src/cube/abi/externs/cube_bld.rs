@@ -1,5 +1,5 @@
+use crate::cube::abi::Section;
 use crate::cube::abi::*;
-use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::f2::cube::palloc;
 use crate::host::sift_mem_end;
 use core::ptr;
@@ -87,52 +87,26 @@ pub unsafe fn sift_f2a_sbld_time_info(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_scpool_write_init(wr: *mut SiftScopeWriteC, p: *mut crate::cube::abi::SiftScopePoolC) {
-    unsafe {
-        let w = &mut *wr;
-        *w = crate::f2::cube::empty_write();
-        w.append = sift_f2a_scpool_write_cb_fn();
-        w.arg = p.cast();
-    }
-}
-#[inline]
-pub fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: &SiftScopeSectionC, len: u32) {
-    rec.l2section = *sec;
+pub unsafe fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: Section<'_>, len: u32) {
+    unsafe { rec.l2section.set(sec) };
     rec.l2block_len = len;
 }
-#[inline]
-pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC, fn_ptr: *const c_void) {
-    unsafe {
-        cube_reads::sift_pg_cube_read_fn(p.cast(), fn_ptr.cast_mut());
+pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC) {
+    unsafe { &mut *p }.spill.close_files();
+}
+pub(crate) unsafe fn close_sort_files(s: *mut SiftScopeSortC) {
+    for pool in unsafe { &mut (*s).pool } {
+        unsafe { close_pool_files(pool) };
     }
 }
-#[inline]
-unsafe fn close_sort_files(s: *mut SiftScopeSortC, mut close: impl FnMut(*mut SiftScopePoolC)) {
+pub unsafe fn sift_f2a_sbld_end_close_files(w: *mut RustEndWork) {
     unsafe {
-        let s = &mut *s;
-        for pool in &mut s.pool {
-            close(pool);
-        }
-    }
-}
-pub unsafe fn sift_f2a_sbld_end_close_files(w_v: *mut c_void, parts_v: *mut c_void, close_file: *const c_void) {
-    unsafe {
-        let w = if close_file.is_null() {
-            &raw mut (*w_v.cast::<RustScopeBuild>()).end_work
-        } else {
-            w_v.cast::<RustEndWork>()
-        };
         let w = &mut *w;
-        let close = |p| close_pool_files(p, close_file);
-        close(&raw mut w.nodes);
-        close(&raw mut w.time_cubes);
-        close(&raw mut w.time_directory);
-        close(&raw mut w.time_block);
-        close_sort_files(&raw mut w.ordered, close);
-        close_sort_files(&raw mut w.time_order, close);
-        close_sort_files(&raw mut w.remap, close);
-        if !parts_v.is_null() {
-            close_sort_files(parts_v.cast(), close);
+        for pool in [&mut w.nodes, &mut w.time_cubes, &mut w.time_directory, &mut w.time_block] {
+            close_pool_files(pool);
+        }
+        for sort in [&mut w.ordered, &mut w.time_order, &mut w.remap] {
+            close_sort_files(sort);
         }
     }
 }
@@ -142,14 +116,14 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b_v: *mut RustScopeBuild) {
         if b.closed {
             return;
         }
-        close_pool_files(&raw mut b.spills, ptr::null());
-        sift_f2a_sbld_end_close_files((&raw mut b.end_work).cast(), (&raw mut b.homes.parts).cast(), f2a_cb_ptr(3));
-        sift_f2a_buffile_close_unwind_slot(&raw mut b.l0pool.spill.file);
-        sift_f2a_buffile_close_unwind_slot(&raw mut b.entries_pool.spill.file);
-        sift_f2a_buffile_close_unwind_slot(&raw mut b.l1pool.spill.file);
-        sift_f2a_buffile_close_unwind_slot(&raw mut b.raw[0].spill.file);
-        sift_f2a_buffile_close_unwind_slot(&raw mut b.raw[1].spill.file);
-        sift_f2a_mpost_close_files(&raw mut b.mpost, f2a_cb_ptr(3));
+        close_pool_files(&raw mut b.spills);
+        sift_f2a_sbld_end_close_files(&raw mut b.end_work);
+        close_sort_files((&raw mut b.homes.parts).cast());
+        let [raw_a, raw_b] = &mut b.raw;
+        for pool in [&mut b.l0pool, &mut b.entries_pool, &mut b.l1pool, raw_a, raw_b] {
+            pool.spill.close_files();
+        }
+        sift_f2a_mpost_close_files(&raw mut b.mpost);
         crate::f2::cube::ent_month::run_writer::sift_em_drop_unwind(b.em);
         b.em = ptr::null_mut();
     }
@@ -190,7 +164,7 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
 ) {
     unsafe {
         let b = &*b_v;
-        *has_part_preagg = !src_v.is_null() && !(&*src_v).part_preagg.is_null();
+        *has_part_preagg = src_v.as_ref().is_some_and(SiftScopeGranSourceC::has_members);
         *flags = b.spec.flags;
         *shape = b.spec.shape;
         *time_leaf = b.spec.time_leaf;
@@ -231,47 +205,6 @@ pub unsafe fn sift_f2a_sbld_preagg_mask_info(
             *off = ptr::null();
             *gidx = ptr::null();
         }
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_sbld_preagg_head(
-    b_v: *mut RustScopeBuild,
-    src_v: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: u32,
-    head: *mut SiftScopeGranHeadC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let src_v = &*src_v;
-        let f: unsafe extern "C" fn(*mut c_void, u32, *mut SiftScopeGranHeadC) = crate::cast_fn_ptr(src_v.head);
-        super::build::gran_src_in_ctx((&*b_v).caller, || f(src_v.arg, gidx, head))
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_sbld_preagg_call(
-    b_v: *mut RustScopeBuild,
-    src_v: *const crate::cube::abi::SiftScopeGranSourceC,
-    base_gidx: u32,
-    ngranules: u32,
-    ctx: *mut c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::call_host_ptr(|err| {
-            let mut f0 = false;
-            let st = cube::sift_pg_cube_memory_context_switch_to_12_6(
-                src_v.cast(),
-                (&*b_v).caller.cast(),
-                ctx,
-                base_gidx,
-                ngranules,
-                &raw mut f0,
-                err,
-            );
-            if st == SiftStatus::Ok {
-                *ok_out = f0;
-            }
-            st
-        })
     }
 }
 #[inline]
@@ -320,9 +253,9 @@ pub unsafe fn sift_f2a_pcw_pools_create(
 pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
     unsafe {
         let p = &mut *p_v;
-        close_pool_files(&raw mut p.blob_pool, ptr::null());
-        close_pool_files(&raw mut p.dir_pool, ptr::null());
-        close_sort_files(&raw mut p.entry_sort, |pool| close_pool_files(pool, ptr::null()));
+        close_pool_files(&raw mut p.blob_pool);
+        close_pool_files(&raw mut p.dir_pool);
+        close_sort_files(&raw mut p.entry_sort);
     }
 }
 #[inline]
@@ -450,10 +383,4 @@ pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
         *dirty_part_ids = j.dirty_part_ids.cast_const();
         *ndirty_part_ids = j.ndirty_part_ids;
     }
-}
-#[inline]
-pub(crate) fn f2a_cb_ptr(idx: u32) -> *const c_void {
-    let mut a_ptr0 = core::ptr::null_mut();
-    unsafe { cube_reads::sift_pg_cube_read_lengthof(&raw mut a_ptr0, idx) };
-    a_ptr0.cast_const()
 }

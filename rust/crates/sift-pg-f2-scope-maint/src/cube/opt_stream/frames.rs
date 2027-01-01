@@ -1,6 +1,7 @@
 use super::*;
+use crate::cube::abi::Section;
 pub(crate) unsafe fn opt_stream_read_frame_inner(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     expect_magic: u32,
     ordinal: u32,
     is_dset: bool,
@@ -9,47 +10,26 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     len_out: &mut u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if m.is_null() {
-            return Ok(false);
-        }
-        let MetaOptInfo { dset_sec, group_sec, opt_dir, cache0, cache1 } = meta_opt_info(m);
-        let sec = if is_dset { dset_sec } else { group_sec };
-        let use_dir = (&*opt_dir).len > 0;
-        let dir_sec = if use_dir { opt_dir } else { sec };
-        let cache = &mut *(if is_dset { cache0 } else { cache1 });
+        let sec = if is_dset { m.dset_streams.get() } else { m.lazy_groups.get() };
+        let opt_dir = m.opt_dir.get();
+        let cache = &mut *m.opt_cache[usize::from(!is_dset)].as_ptr();
         if !cache.ft_valid {
-            let ok = if use_dir {
-                let r = sift_f2a_opt_dir_read_footer(dir_sec.cast(), expect_magic, &mut cache.ft)?;
-                r
-            } else {
-                opt_read_footer(sec, expect_magic, &mut cache.ft)?
-            };
-            if !ok {
+            let Some((_, ft)) = opt_footer(sec, opt_dir, expect_magic)? else {
                 return Ok(false);
-            }
+            };
+            cache.ft = ft;
             cache.ft_valid = true;
             cache.block_valid = false;
         }
         if cache.ft.magic != expect_magic || ordinal >= cache.ft.nframes {
             return Ok(false);
         }
-        let pay_lim = if use_dir { (&*sec).len } else { cache.ft.restarts_off };
+        let pay_lim = payload_limit(sec, opt_dir, &cache.ft);
         let block = ordinal / SIFT_OPT_STREAM_RESTART;
         let in_block = (ordinal % SIFT_OPT_STREAM_RESTART) as usize;
         if !cache.block_valid || cache.block != block {
-            let cnt = SIFT_OPT_STREAM_RESTART.min(cache.ft.nframes - block * SIFT_OPT_STREAM_RESTART);
-            sift_f2a_bytes_read(
-                dir_sec,
-                cache.ft.restarts_off + u64::from(block) * 8,
-                8,
-                ptr::from_mut(&mut cache.block_off).cast(),
-            )?;
-            sift_f2a_bytes_read(
-                dir_sec,
-                cache.ft.lengths_off + u64::from(block) * u64::from(SIFT_OPT_STREAM_RESTART) * 4,
-                u64::from(cnt) * 4,
-                cache.lens.as_mut_ptr().cast(),
-            )?;
+            let dir = if opt_dir.is_empty() { sec } else { opt_dir };
+            (cache.block_off, _) = read_block(dir, &cache.ft, block, &mut cache.lens)?;
             cache.block = block;
             cache.block_valid = true;
         }
@@ -66,7 +46,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         }
         let buf = palloc(flen.max(1) as usize, false);
         if flen > 0 {
-            if let Err(e) = sift_f2a_bytes_read(sec, off, u64::from(flen), buf.cast()) {
+            if let Err(e) = sec.read_into(off, sift_pg_base::guard::opt_slice_mut(buf, flen as usize)) {
                 pfree(buf);
                 return Err(e);
             }
@@ -91,27 +71,61 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_f2a_opt_stream_verify(
-    sec: *const SiftScopeSectionC,
-    expect_magic: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if (&*sec).len == 0 {
-            *ok_out = true;
-            return Ok(());
+/// The footer of the `magic` stream `sec`, and the section that holds its restarts and lengths.
+pub(crate) fn opt_footer<'a>(
+    sec: Section<'a>,
+    opt_dir: Section<'a>,
+    magic: u32,
+) -> Result<Option<(Section<'a>, SiftScopeOptStreamFooterC)>, sift_host::SiftError> {
+    if !opt_dir.is_empty() {
+        if !opt_dir.fits(0, size_of::<OptDirHeader>() as u64) {
+            return Ok(None);
         }
-        let mut ft = SiftScopeOptStreamFooterC::default();
-        let ok = opt_read_footer(sec, expect_magic, &mut ft)?;
-        if !ok {
-            *ok_out = false;
-            return Ok(());
-        }
-        let (mut off, mut vok) = (0u64, false);
-        sift_f2a_opt_stream_verify_ranges(sec.cast(), &ft, ft.restarts_off, &mut off, &mut vok)?;
-        *ok_out = vok && off <= ft.restarts_off && (ft.restarts_off - off) < MAXIMUM_ALIGNOF;
-        Ok(())
+        return Ok(opt_dir.read::<OptDirHeader>(0)?.footer(magic, opt_dir.len()).map(|ft| (opt_dir, ft)));
     }
+    let end = sec.len().saturating_sub(size_of::<SiftScopeOptStreamFooterC>() as u64);
+    let ft = sec.read_tail::<SiftScopeOptStreamFooterC>()?;
+    Ok(ft.filter(|ft| ft.is_valid(magic, SIFT_OPT_STREAM_VER, 0, end) && ft.end() == end).map(|ft| (sec, ft)))
+}
+/// Reads the restart offset of `block` and the lengths of its frames.
+pub(crate) fn read_block<'l>(
+    dir: Section<'_>,
+    ft: &SiftScopeOptStreamFooterC,
+    block: u32,
+    lens: &'l mut [u32; SIFT_OPT_STREAM_RESTART as usize],
+) -> Result<(u64, &'l [u32]), sift_host::SiftError> {
+    let first = block * SIFT_OPT_STREAM_RESTART;
+    let lens = &mut lens[..SIFT_OPT_STREAM_RESTART.min(ft.nframes - first) as usize];
+    dir.read_slice(ft.lengths_off + u64::from(first) * 4, lens)?;
+    Ok((dir.read_nth(ft.restarts_off, block)?, lens))
+}
+pub(crate) fn frames_len(lens: &[u32]) -> u64 {
+    lens.iter().map(|&len| u64::from(len)).sum()
+}
+const fn payload_limit(sec: Section<'_>, opt_dir: Section<'_>, ft: &SiftScopeOptStreamFooterC) -> u64 {
+    if opt_dir.is_empty() { ft.restarts_off } else { sec.len() }
+}
+/// Whether the frames of the `magic` stream `sec` follow each other and fill its payload.
+pub fn opt_stream_verify(sec: Section<'_>, opt_dir: Section<'_>, magic: u32) -> Result<bool, sift_host::SiftError> {
+    if sec.is_empty() {
+        return Ok(true);
+    }
+    let Some((dir, ft)) = opt_footer(sec, opt_dir, magic)? else {
+        return Ok(false);
+    };
+    let (limit, padding) = (payload_limit(sec, opt_dir, &ft), if opt_dir.is_empty() { MAXIMUM_ALIGNOF - 1 } else { 0 });
+    let (mut off, mut lens) = (0u64, [0u32; SIFT_OPT_STREAM_RESTART as usize]);
+    for block in 0..ft.nrestarts {
+        let (restart, frames) = read_block(dir, &ft, block, &mut lens)?;
+        if restart != off {
+            return Ok(false);
+        }
+        off += frames_len(frames);
+        if off > limit {
+            return Ok(false);
+        }
+    }
+    Ok(limit - off <= padding)
 }
 pub unsafe fn sift_opt_dset_present_mask(a: &SiftScopeCubeAccC) -> u8 {
     unsafe {

@@ -47,8 +47,7 @@ pub(crate) fn sift_f2s_obj_limit() -> u64 {
     sift_f2b_hook_cow_obj_limit()
 }
 pub(crate) use crate::scope::store::cow::ext_rt::{
-    sift_f2b_hook_cow_obj_append as sift_rs_f2b_obj_append, sift_f2b_hook_cow_obj_close as sift_rs_f2b_obj_close,
-    sift_f2b_hook_cow_obj_init as sift_rs_f2b_obj_init, sift_f2b_hook_cow_obj_read as sift_rs_f2b_obj_read,
+    sift_f2b_hook_cow_obj_close as sift_rs_f2b_obj_close, sift_f2b_hook_cow_obj_init as sift_rs_f2b_obj_init,
     sift_f2b_hook_cow_reserve_pub as sift_rs_f2b_reserve_publication,
 };
 pub(crate) use crate::scope::store::cow::root_rt::sift_f2b_hook_cow_write_object_run as sift_rs_f2b_write_object;

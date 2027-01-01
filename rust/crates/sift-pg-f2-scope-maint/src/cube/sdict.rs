@@ -1,17 +1,17 @@
-use crate::f2::cube::abi::{
-    SiftScopeDictC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_meta_dict_info, sift_f2a_section_len,
-};
+use crate::cube::abi::{SIFT_SMETA_DICT64, SiftScopeMetaC};
+use crate::f2::cube::abi::SiftScopeDictC;
 use crate::f2::cube::{palloc_in, pfree, regrow_in};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
-use core::ptr;
-use sift_abi::{HostMemCtx, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_f2_cube::read_mask::{
     DictProbeResult, sdict_find_empty_slot, sdict_probe_slots, sdict_rehash_into, sdict_validate_entry,
 };
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::SectionBytes;
 pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
     if d.is_null() {
         return;
@@ -86,96 +86,33 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
         dr.n - 1
     }
 }
-pub unsafe fn sift_rs_f2a_scope_dict_get(
-    m: *const c_void,
-    code: u32,
-    len_out: &mut u32,
-    owned: &mut *mut c_char,
-    out_ptr: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut sec = ptr::null();
-        let mut wide = false;
-        let mut n: u32 = 0;
-        let slen = {
-            sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
-            let slen = sift_f2a_section_len(sec);
-            sift_f2a_bytes_read(sec, 0, 4, ptr::from_mut(&mut n).cast())?;
-            slen
-        };
-        let off_sz: u64 = if wide { 8 } else { 4 };
-        if 4u64 + (u64::from(n) + 1) * off_sz > slen {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: invalid dictionary size"));
-        }
-        if code >= n {
-            *out_ptr = ptr::null();
-            return Ok(());
-        }
-        let (a, b) = if wide {
-            let pair: [u64; 2] = crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 8)?;
-            (pair[0], pair[1])
-        } else {
-            let pair: [u32; 2] = crate::f2::cube::read_pod(sec, 4 + u64::from(code) * 4)?;
-            (u64::from(pair[0]), u64::from(pair[1]))
-        };
-        let (byte_off, sl) = match sdict_validate_entry(slen, n, wide, a, b) {
-            Ok(v) => v,
-            Err(msg) => return Err(crate::err_of(SiftStatus::ErrInvariant, msg)),
-        };
-        *len_out = sl;
-        sift_f2a_bytes_view(sec, byte_off, u64::from(sl), owned, out_ptr)
+pub fn sift_rs_f2a_scope_dict_get(m: &SiftScopeMetaC, code: u32) -> Result<Option<SectionBytes<'_>>, SiftError> {
+    let sec = m.dict.get();
+    let wide = m.hdr.flags & SIFT_SMETA_DICT64 != 0;
+    let n: u32 = sec.read(0)?;
+    if 4 + (u64::from(n) + 1) * (if wide { 8 } else { 4 }) > sec.len() {
+        return Err(SiftError::invariant("scope object: invalid dictionary size"));
     }
-}
-pub unsafe fn sift_rs_f2a_scope_dict_count(m: *const c_void, out: &mut u32) -> Result<(), sift_host::SiftError> {
-    let mut sec = ptr::null();
-    let mut wide = false;
-    unsafe {
-        sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
-        let slen = sift_f2a_section_len(sec);
-        if slen < 4 {
-            *out = 0;
-            return Ok(());
-        }
-        let mut n = 0u32;
-        let st = sift_f2a_bytes_read(sec, 0, 4, ptr::from_mut(&mut n).cast());
-        if st.is_ok() {
-            *out = n;
-        }
-        st
+    if code >= n {
+        return Ok(None);
     }
-}
-pub unsafe fn sift_rs_f2a_scope_dict_find(
-    m: *const c_void,
-    s: *const c_char,
-    len: u32,
-    out: &mut i64,
-) -> Result<(), sift_host::SiftError> {
-    let mut n = 0u32;
-    let target = unsafe {
-        sift_rs_f2a_scope_dict_count(m, &mut n)?;
-        if len == 0 { &[][..] } else { opt_slice(s.cast::<u8>(), len as usize) }
+    let [a, b] = if wide {
+        sec.read::<[u64; 2]>(4 + u64::from(code) * 8)?
+    } else {
+        sec.read::<[u32; 2]>(4 + u64::from(code) * 4)?.map(u64::from)
     };
-    for code in 0..n {
-        let mut owned = ptr::null_mut();
-        let mut clen = 0u32;
-        let mut p = ptr::null();
-        let matched = unsafe {
-            let st2 = sift_rs_f2a_scope_dict_get(m, code, &mut clen, &mut owned, &mut p);
-            if !st2.is_ok() {
-                pfree(owned);
-                return st2;
-            }
-            let eq = !p.is_null() && clen == len && (len == 0 || opt_slice(p.cast::<u8>(), len as usize) == target);
-            if !owned.is_null() {
-                pfree(owned);
-            }
-            eq
-        };
-        if matched {
-            *out = i64::from(code);
-            return Ok(());
+    let (off, len) = sdict_validate_entry(sec.len(), n, wide, a, b).map_err(SiftError::invariant)?;
+    sec.view(off, u64::from(len)).map(Some)
+}
+pub fn sift_rs_f2a_scope_dict_count(m: &SiftScopeMetaC) -> Result<u32, SiftError> {
+    let sec = m.dict.get();
+    if sec.len() < 4 { Ok(0) } else { sec.read(0) }
+}
+pub fn sift_rs_f2a_scope_dict_find(m: &SiftScopeMetaC, target: &[u8]) -> Result<Option<u32>, SiftError> {
+    for code in 0..sift_rs_f2a_scope_dict_count(m)? {
+        if sift_rs_f2a_scope_dict_get(m, code)?.is_some_and(|s| *s == *target) {
+            return Ok(Some(code));
         }
     }
-    *out = -1;
-    Ok(())
+    Ok(None)
 }

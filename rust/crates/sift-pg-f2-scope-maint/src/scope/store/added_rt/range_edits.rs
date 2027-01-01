@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
         }
         let r_ptr = if found_root { rb } else { ptr::null() };
         sift_rs_f2a_scope_overlay_classify(
-            &raw const sc.meta,
+            &sc.meta,
             r_ptr,
             key,
             (&raw const sc.entity).cast(),

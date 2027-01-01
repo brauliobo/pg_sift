@@ -1,18 +1,16 @@
 use crate::c::sift_host_buffile_close;
+use crate::cube::abi::Section;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_HOMES_LACK, SIFT_SCOPE_BUILD_MEM_DEF, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP,
     SIFT_SCOPE_MIN_SLICE_ROWS, SIFT_SCOPE_POOL_INLINE, SIFT_SCOPE_PURE_GRANULE, SIFT_SCOPE_TOPK_CAP,
     SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SCOPE_UNASSIGNED_KEY, SIFT_SMETA_CLUSTERED, SIFT_SMETA_CLUSTERED_11,
     SIFT_SMETA_CLUSTERED_PP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_MULTISET,
     SIFT_SMETA_NULL_FILTERED, SiftBuildSpecSnapC, SiftBuildViewC, SiftMemberFoldC, SiftMemberRunC, SiftMembershipsC,
-    SiftScopeCubeAccC, SiftScopeDictMapC, SiftScopeGranCubeC, SiftScopeGranHeadC, SiftScopeGranMaskC,
-    SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC,
-    SiftScopePartMapEntryC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeSectionC, SiftScopeTailC, SiftScopeZoneC,
-    StringInfoDataC, sift_f2a_bld_alloc_build, sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase,
-    sift_f2a_bld_progress_rows, sift_f2a_bld_source_active, sift_f2a_bld_spec_snap, sift_f2a_bld_src_has_preagg,
-    sift_f2a_bld_src_tail_ring, sift_f2a_bld_testing_dir_hash, sift_f2a_bld_testing_memberships, sift_f2a_bytes_view,
-    sift_f2a_gran_source_cube, sift_f2a_gran_source_head, sift_f2a_gran_source_rows, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_mcxt_reset, sift_f2a_scope_write,
+    SiftScopeCubeAccC, SiftScopeGranCubeC, SiftScopeGranHeadC, SiftScopeGranMaskC, SiftScopeGranRefC,
+    SiftScopeL0SliceEntryC, SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopePartMapEntryC,
+    SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeTailC, SiftScopeZoneC, sift_f2a_bld_alloc_build,
+    sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase, sift_f2a_bld_progress_rows, sift_f2a_bld_source_active,
+    sift_f2a_bld_spec_snap, sift_f2a_bld_testing_member_spill, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::build_member::{
@@ -32,7 +30,7 @@ use crate::f2::cube::evict::unspill::ensure_l1_excl;
 use crate::f2::cube::evict::{
     CUBE_GRANULES, ST_CUBE_READS, ST_IMPURE, ST_PURE, ST_ROW_DECODES, ST_SKIPPED, ST_TAIL_READS, bld_spec, bld_view,
     sbld_l1_shape, sift_rs_f2a_sbld_account, sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_enforce_budget,
-    sift_rs_f2a_sbld_fold_gran_cube, sift_rs_f2a_sbld_fold_members, sift_rs_f2a_sbld_free_member_folds, strinfo_init,
+    sift_rs_f2a_sbld_fold_gran_cube, sift_rs_f2a_sbld_fold_members, sift_rs_f2a_sbld_free_member_folds,
 };
 use crate::f2::cube::evict_l1::sift_rs_f2a_sbld_l1_push_rows;
 use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_wants};
@@ -115,7 +113,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
                 return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
             }
         }
-        let output_nonempty = !sp.output.is_null() && (&*sp.output).len != 0;
+        let output_nonempty = sp.output.get().is_some_and(|out| out.len() != 0);
         for (bad, msg) in [
             (output_nonempty, "scope build: the output is not empty"),
             (
@@ -235,12 +233,10 @@ pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(
     if !b.is_null() {
         unsafe {
             let v = bld_view(&mut *b);
-            if !data.is_null() && len > 0 {
-                *v.list_cube = SiftScopeSectionC { p: data, len, off: 0, read: ptr::null(), arg: ptr::null_mut() };
-            }
-            if !mdata.is_null() && mlen > 0 {
-                *v.member_list_cube =
-                    SiftScopeSectionC { p: mdata, len: mlen, off: 0, read: ptr::null(), arg: ptr::null_mut() };
+            for (field, p, n) in [(v.list_cube, data, len), (v.member_list_cube, mdata, mlen)] {
+                if !p.is_null() && n > 0 {
+                    (*field).set(opt_slice(p.cast::<u8>(), n as usize).into());
+                }
             }
         }
     }
@@ -272,45 +268,32 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
 }
 pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
     b: &mut crate::cube::abi::RustScopeBuild,
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (v, sp, oldr) = {
             let v = bld_view(b);
             let sp = bld_spec(&v);
-            (v, sp, &*old)
+            (v, sp, old)
         };
-        let (mut flat, mut owned) = (*oldr, ptr::null_mut());
-        let mut src: *const SiftScopeMetaC = old;
-        if oldr.dict.p.is_null() && oldr.dict.len <= SIFT_SCOPE_POOL_INLINE {
-            sift_f2a_bytes_view(ptr::from_ref(&oldr.dict), 0, oldr.dict.len, &mut owned, &mut flat.dict.p)?;
-            src = &flat;
+        let flat = oldr.alias();
+        let dict = oldr.dict.get();
+        let bytes = (dict.len() <= SIFT_SCOPE_POOL_INLINE).then(|| dict.view(0, dict.len())).transpose()?;
+        if let Some(bytes) = &bytes {
+            flat.dict.set(Section::from(&**bytes));
         }
-        let mut status;
         let mut code = 0u32;
-        loop {
-            let (mut str_owned, mut len, mut sptr) = (ptr::null_mut(), 0u32, ptr::null());
-            status = sift_rs_f2a_scope_dict_get(src.cast(), code, &mut len, &mut str_owned, &mut sptr);
-            if !status.is_ok() || sptr.is_null() {
-                break;
-            }
-            let got = sift_sdict_intern(v.dict, sptr, len);
-            if !str_owned.is_null() {
-                pfree(str_owned);
-            }
-            if got != code {
-                status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: a damaged dictionary"));
-                break;
+        while let Some(text) = sift_rs_f2a_scope_dict_get(&flat, code)? {
+            if sift_sdict_intern(v.dict, text.as_ptr().cast(), text.len() as u32) != code {
+                return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: a damaged dictionary"));
             }
             code += 1;
         }
-        if !owned.is_null() {
-            pfree(owned);
+        drop(bytes);
+        if sp.append_dict_n == 0 {
+            return Ok(());
         }
-        if status.is_ok() && sp.append_dict_n > 0 {
-            status = sift_rs_f2a_scope_build_seed_strs(b, sp.append_dict, sp.append_dict_len, sp.append_dict_n);
-        }
-        status
+        sift_rs_f2a_scope_build_seed_strs(b, sp.append_dict, sp.append_dict_len, sp.append_dict_n)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_set_mask(

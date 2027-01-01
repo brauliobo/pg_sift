@@ -46,42 +46,11 @@ extern SiftScopeExecStats sift_scope_xs;
 extern void sift_scope_xs_count(SiftScopeExecStats *into, void (*read) (void *), void *arg);
 extern void sift_scope_xs_explain(const SiftScopeExecStats *xs, struct ExplainState *es);
 #define SIFT_SCOPE_SPILL_BLK (64 * 1024)
-#define SIFT_SCOPE_SPILL_SLOTS 32
-#define SIFT_SCOPE_SPILL_SLOTS_DEFAULT 2
-#define SIFT_SCOPE_SPILL_PAGE 64
 typedef struct SiftScopeSpill
 {
 	BufFile    *file;
-	MemoryContext mcxt;
-	const char *name;
-	uint32		blk;			/* the raw bytes of a block */
-	uint32		nslots;			/* the blocks it keeps decompressed, at most SIFT_SCOPE_SPILL_SLOTS */
-	uint64		raw_len;
-	uint64		disk_len;
-	char	   *prefix;
-	uint64		prefix_cap;
-	bool		owns_prefix;
-	uint32		nblks;
-	uint32		first;
-	uint32		count;
-	uint64		blk_off[SIFT_SCOPE_SPILL_PAGE + 1];
-	uint8		blk_lz4[SIFT_SCOPE_SPILL_PAGE];
-	BufFile    *offsets;
-	BufFile    *flags;
-	bool		dir_seek;
-	uint64		refills;
-	char	   *wbuf;
-	uint32		wlen;
-	bool		need_seek;
-	char	   *rbuf[SIFT_SCOPE_SPILL_SLOTS];
-	uint32		rblk[SIFT_SCOPE_SPILL_SLOTS];
-	uint64		rlru[SIFT_SCOPE_SPILL_SLOTS];
-	uint64		lru_clock;
-	uint64		blks_decompressed;
-	uint64		bytes_decompressed;
+	uint64		rust[171];
 } SiftScopeSpill;
-typedef SiftScopeSpill SiftLz4Writer;
-typedef SiftScopeSpill SiftLz4Reader;
 extern void sift_f2s_bridge_finish(int slot, bool committed);
 extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
 extern bool sift_f2s_bridge_needed(Relation rel);
@@ -155,7 +124,7 @@ typedef struct SiftHandoffWriter
 	const char *name;
 	MemoryContext mcxt;		/* the participant's: the file and its writer are made on the first byte past the slot, under any caller */
 	BufFile    *file;
-	SiftLz4Writer lz4;
+	SiftScopeSpill lz4;
 	SiftScopePoolBudget *budget;
 	uint64		budget_held;
 } SiftHandoffWriter;
@@ -163,13 +132,11 @@ typedef struct SiftHandoffReader
 {
 	const char *shm;
 	BufFile    *file;
-	SiftLz4Reader lz4;
+	SiftScopeSpill lz4;
 #ifdef SIFT_TESTING
 	char		name[64];
 #endif
 } SiftHandoffReader;
-extern void sift_handoff_write(void *arg, const void *bytes, uint64 len);
-extern void sift_handoff_read(void *arg, uint64 off, uint64 len, void *dst);
 typedef struct SiftScopeReconcileCost
 {
 	uint64		changed_members;
@@ -266,7 +233,7 @@ typedef struct SiftLiveCubeKey
 	int32		month_id;
 	SiftScopeNeedMask need;
 } SiftLiveCubeKey;
-#define sift_scope_hot_cache_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_scope_host_pg[160])
+#define sift_scope_hot_cache_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_scope_host_pg[127])
 struct SiftScopeMembers;
 extern void sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
 extern bool sift_f2_scoped(Relation rel);
@@ -275,7 +242,7 @@ struct SiftBuildSharedCodecs;
 struct FileSet;
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants);
 extern bool sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const struct SiftBuildSharedCodecs *codecs, int nparticipants);
-#define sift_f2_scope_fuse_share ((void (*)(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt)) sift_vtbl_f2_scope_host_pg[33])
+#define sift_f2_scope_fuse_share ((void (*)(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt)) sift_vtbl_f2_scope_host_pg[24])
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs, int who);
 extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
 extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);
@@ -285,13 +252,13 @@ extern void sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz);
 extern void sift_f2_scope_build(Relation heap, Relation rel, uint32 done);
 extern void sift_f2_scope_prebuild(Relation heap, Relation rel, uint32 done);
 extern bool sift_f2_scope_pending(Relation rel, uint32 done);
-#define sift_f2_scope_prebuildable ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[35])
+#define sift_f2_scope_prebuildable ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[26])
 extern bool sift_f2_scope_validate(Relation heap, Relation rel);
-#define sift_f2_scope_request_refresh ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[36])
+#define sift_f2_scope_request_refresh ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[27])
 extern void sift_f2_scope_move(Relation rel, int ord);
 extern bool sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto);
 extern bool sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto, const SiftExtent *root_to, int nroot_to);
-#define sift_scope_part_blocks ((SiftExtent *(*)(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n)) sift_vtbl_f2_scope_host_pg[169])
+#define sift_scope_part_blocks ((SiftExtent *(*)(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n)) sift_vtbl_f2_scope_host_pg[129])
 extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 #ifdef SIFT_TESTING
 extern bool sift_test_absorb_live_row;
@@ -382,10 +349,6 @@ typedef struct SiftScopeSort
 	uint32		active;
 	bool		unique;
 } SiftScopeSort;
-#define sift_scpool_init ((void (*)(SiftScopePool *p, MemoryContext mcxt, uint64 limit)) sift_vtbl_f2_scope_host_pg[175])
-extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);
-#define sift_scpool_read ((void (*)(void *arg, uint64 off, uint64 len, void *dst)) sift_vtbl_f2_scope_host_pg[176])
-#define sift_scpool_close ((void (*)(SiftScopePool *p)) sift_vtbl_f2_scope_host_pg[174])
 typedef struct SiftScopePartSource
 {
 	uint32		nparts;
@@ -394,55 +357,10 @@ typedef struct SiftScopePartSource
 	uint64		active_gen;
 	uint64		active_part_id;
 	bool		multi_part_ids;
-	void	   *arg;
-	void		(*write) (void *arg, SiftScopeWrite *out);
-	void		(*write_owners) (void *arg, SiftScopeWrite *out);
+	const void *parts[2];
+	bool		has_owners;
 } SiftScopePartSource;
 typedef struct SiftScopeDict SiftScopeDict;
-typedef struct SiftEmit
-{
-	SiftScopeMetaHeader hdr;
-	const SiftScopeMapMeasures *map_meas;
-	const SiftScopeBaseBins *base_bins;
-	const SiftScopeListMeasures *list_meas;
-	const struct SiftScopeAbsorbed *absorbed;
-	const SiftScopeDimDesc *dim_desc;
-	uint16		ndims_meta;
-	const SiftScopeRollupDef *rollup_def;
-	uint8		nrollups_meta;
-	const SiftScopePartMapEntry *parts;
-	SiftScopeSection l0;		/* the level-0 blob pool and the entries, as the builder or the old object hold them */
-	const SiftScopeL0SliceEntry *l0_entries;
-	SiftScopeSection l0_entries_sec;
-	bool		l0_entries_untimed;
-	bool		legacy_f2;
-	bool		opt_stream_v2;
-	bool		no_opt_streams;
-	uint32		l0_nentries;
-	SiftScopeSection dict;
-	const SiftScopeDict *dict_src;
-	const char *route;			/* SEC_SCOPE_ENT_ROUTE body: none when route_len is 0 */
-	uint64		route_len;
-	SiftScopeSection route_parts;
-	bool		route_merge;
-	SiftScopeSection route_a;
-	SiftScopeSection route_b;
-	const SiftScopeSection *route_union;	/* the routes of objects of disjoint granules, written as one */
-	uint32		route_nunion;
-	uint64		route_max_gen;
-	const uint64 *retired_gens;
-	uint32		nretired_gens;
-	const SiftScopePairMap *pairs;
-	SiftScopeSection pair_ckpt_v2;
-	SiftScopeSection member_postings;
-	SiftScopeSection entity_month;
-	const uint64 *part_owners;
-	const uint32 *part_phys_first;
-	SiftScopeSection part_contrib;
-	SiftScopeSection list_cube;
-	SiftScopeSection member_list_cube;
-	const SiftScopePartSource *source;
-} SiftEmit;
 typedef struct SiftCubeKeyPlan SiftCubeKeyPlan;
 typedef struct SiftRefreshJob
 {
@@ -476,19 +394,9 @@ typedef struct SiftRefreshJob
 	uint64		exact_posting_hit_granules, granules_after_part_expand, granules_after_key_expand, em_repair_rows;
 #endif
 } SiftRefreshJob;
-typedef SiftScopeGranRef (*SiftJoinRefFn) (void *arg, SiftScopeGranRef ref);
 struct SiftOptWriters;
-extern void sift_scope_write_flat(void *arg, const void *bytes, uint64 n);
-#define sift_scope_stream_range ((void (*)(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len)) sift_vtbl_f2_scope_host_pg[170])
 struct SiftScopeDict;
 extern bool sift_test_scope_force_dense;
-#define sift_dayblock_pack_month ((void (*)(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries, SiftScopeWrite *out, uint64 base, SiftScopeDayBlockEntry *entry)) sift_vtbl_f2_scope_host_pg[1])
-#define sift_dayblock_unpack_to_table ((bool (*)(const char *bytes, const SiftScopeDayBlockEntry *entry, SiftScopeDayTable *dst)) sift_vtbl_f2_scope_host_pg[2])
-#define sift_l1_days_write ((void (*)(const SiftScopeDayTable *days, StringInfo out)) sift_vtbl_f2_scope_host_pg[50])
-#define sift_l1_days_read ((bool (*)(const char *bytes, uint32 len, SiftScopeDayTable *dst)) sift_vtbl_f2_scope_host_pg[49])
-#define sift_l1_excl_write ((void (*)(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days, StringInfo out)) sift_vtbl_f2_scope_host_pg[52])
-#define sift_l1_excl_read ((bool (*)(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)) sift_vtbl_f2_scope_host_pg[51])
-typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
 #ifdef SIFT_TESTING
 typedef struct SiftScopeProjEmTestStats
 {
@@ -501,11 +409,6 @@ typedef struct SiftScopeProjEmTestStats
 extern SiftScopeProjEmTestStats sift_f2_scope_proj_em_stats;
 #endif
 #define SIFT_EM_MIN_BUDGET ((Size) (64 * 1024))
-#define sift_em_begin ((SiftEntityMonthAcc *(*)(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[2], Size budget, uint64 nrows)) sift_vtbl_f2_scope_host_pg[22])
-#define sift_em_add_cube ((void (*)(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src)) sift_vtbl_f2_scope_host_pg[21])
-#define sift_em_finish ((bool (*)(SiftEntityMonthAcc *a, SiftScopeWrite *out)) sift_vtbl_f2_scope_host_pg[23])
-#define sift_em_merge_sections ((void (*)(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrite *out)) sift_vtbl_f2_scope_host_pg[24])
-#define sift_em_nentries ((uint32 (*)(const SiftScopeSection *sec)) sift_vtbl_f2_scope_host_pg[25])
 #ifdef SIFT_TESTING
 static inline void
 sift_scope_internal_rebuild(SiftScopeBuildStats *stats, const char *reason)
@@ -546,7 +449,6 @@ typedef struct SiftPairIter
 	void		(*close) (void *arg);
 	void	   *arg;
 } SiftPairIter;
-typedef void (*SiftPairDiffCb) (void *arg, int64 member, int64 key, uint64 old_mult, uint64 new_mult);
 static inline void
 sift_pair_iter_close(SiftPairIter *it)
 {
@@ -555,96 +457,6 @@ sift_pair_iter_close(SiftPairIter *it)
 }
 struct SiftScopePool;
 struct StringInfoData;
-typedef struct SiftPck2WalkPreaggCtx
-{
-	const SiftScopePairMap *pm;
-	void		(*on_member) (const SiftScopePairMap *pm, int64 m, void *arg);
-	void	   *arg;
-} SiftPck2WalkPreaggCtx;
-static inline void
-sift_pck2_walk_preagg_cb(void *vctx, const SiftScopePreaggCell *cell)
-{
-	SiftPck2WalkPreaggCtx *c = (SiftPck2WalkPreaggCtx *) vctx;
-	c->on_member(c->pm, cell->member, c->arg);
-}
-static inline void
-sift_pck2_walk_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src,
-					   uint32 lo, uint32 hi,
-					   void (*on_member) (const SiftScopePairMap *pm, int64 m, void *arg),
-					   bool (*on_fallback) (const SiftScopePairMap *pm, bool has_mm, int64 lo_m, int64 hi_m, void *arg),
-					   void *arg)
-{
-	SiftEntHome *runs = NULL;
-	MemoryContext gcx = NULL;
-	if (lo < hi && src->part_preagg != NULL)
-	{
-		SiftPck2WalkPreaggCtx pctx = {pm, on_member, arg};
-		if (src->part_preagg(src->arg, lo, hi - lo, sift_pck2_walk_preagg_cb, &pctx))
-			return;
-	}
-	for (uint32 g = lo; g < hi; g++)
-	{
-		SiftScopeGranHead h = {0};
-		CHECK_FOR_INTERRUPTS();
-		src->head(src->arg, g, &h);
-		if (h.nrows == 0)
-			continue;
-		if (h.member.has_min_max && !sift_spm_range_hits(pm, h.member.min, h.member.max))
-			continue;
-		if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
-		{
-			on_member(pm, h.member.min, arg);
-			continue;
-		}
-		if (src->runs != NULL)
-		{
-			uint32		nr;
-			if (runs == NULL)
-				runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
-			nr = src->runs(src->arg, g, runs);
-			{
-				SIFT_DISJOINT_WALK(run_w, (uint64) nr);
-				for (uint32 i = 0; i < nr; i++)
-				{
-					SIFT_WALK_STEP(run_w);
-					on_member(pm, runs[i].entity_id, arg);
-				}
-			}
-		}
-		else if (src->rows != NULL)
-		{
-			SiftScopeRows rows = {0};
-			const SiftScopeDictMap *map = NULL;
-			MemoryContext prev_cx;
-			bool		have_prev = false;
-			int64		prev_m = 0;
-			if (gcx == NULL)
-				gcx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh touched");
-			prev_cx = MemoryContextSwitchTo(gcx);
-			src->rows(src->arg, g, &rows, &map);
-			MemoryContextSwitchTo(prev_cx);
-			for (uint32 r = 0; r < rows.n; r++)
-			{
-				int64		m;
-				if (rows.member_null != NULL && rows.member_null[r])
-					continue;
-				m = rows.member[r];
-				if (have_prev && m == prev_m)
-					continue;
-				have_prev = true;
-				prev_m = m;
-				on_member(pm, m, arg);
-			}
-			MemoryContextReset(gcx);
-		}
-		else if (!on_fallback(pm, h.member.has_min_max, h.member.min, h.member.max, arg))
-			break;
-	}
-	if (runs != NULL)
-		pfree(runs);
-	if (gcx != NULL)
-		MemoryContextDelete(gcx);
-}
 typedef struct SiftScopeMemberSpan
 {
 	int64		id;
@@ -665,10 +477,9 @@ struct SiftScopePairProbe
 	void		(*close) (void *arg);
 	bool		(*lookup_member) (void *arg, int64 member, uint64 *first, uint64 *end);
 	bool		(*range_hits) (void *arg, int64 lo, int64 hi);
-	void		(*write_pck2) (void *arg, SiftScopeWrite *out);
+	const void *write_pck2;
 	SiftScopePairMap *(*materialize) (void *arg);
-	void		(*scan_range) (void *arg, int64 lo, int64 hi,
-							   void (*cb) (void *ctx, int64 member, int64 key), void *ctx);
+	const void *scan_range;
 	uint32		nsingle;
 	bool		repeat;
 	bool		has_multi;
@@ -676,52 +487,12 @@ struct SiftScopePairProbe
 	int64		first_multi;
 };
 #define SIFT_EMIT_STREAM_POOL_CAP	(2U * 1024U * 1024U)
-typedef struct SiftEmitStream SiftEmitStream;
 typedef struct SiftEmitStreamStitch SiftEmitStreamStitch;
-typedef void (*SiftScopeMergeKeysFn) (const SiftScopeMergeJob *job, const uint32 *slice_base,
-									  bool wide, SiftEmitStream *st, MemoryContext root_cx, void *arg);
-typedef void (*SiftScopeMergeMonthsFn) (SiftScopeWrite *out, void *arg);
-extern void sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p);
-#define sift_emit_begin_section ((uint64 (*)(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag)) sift_vtbl_f2_scope_host_pg[26])
-#define sift_emit_end_section ((void (*)(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint64 start)) sift_vtbl_f2_scope_host_pg[27])
-static inline bool
-sift_scope_is_native_v3(const SiftScopeMeta *m)
-{
-	return m != NULL &&
-		m->hdr.version == SIFT_SCOPE_META_VER_V3 &&
-		(m->hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 &&
-		m->part_dir.len >= sizeof(ScopeRootV3);
-}
-typedef struct SiftDsetGone
-{
-	bool		(*fn) (const void *arg, uint32 d, int64 id, int32 month, uint64 part_id);
-	const void *arg;
-} SiftDsetGone;
 #ifdef SIFT_TESTING
 extern bool sift_test_scope_fail_cold_contrib;
 #endif
 typedef struct SiftMpostCoarse SiftMpostCoarse;
-typedef struct SiftMpostAcc
-{
-	bool		active;
-	SiftScopeSort recs;
-	SiftMpostCoarse *coarse;
-	uint32		ncoarse;
-	uint32		ccap;
-	uint64		rec_limit;
-	SiftScopePoolBudget *budget;
-	MemoryContext mcxt;
-} SiftMpostAcc;
 typedef void (*SiftMpostHitCb) (void *arg, int64 member, uint32 gidx);
-#define sift_mpost_init ((void (*)(SiftMpostAcc *a, MemoryContext mcxt, SiftScopePoolBudget *budget)) sift_vtbl_f2_scope_host_pg[59])
-#define sift_mpost_close ((void (*)(SiftMpostAcc *a)) sift_vtbl_f2_scope_host_pg[56])
-#define sift_mpost_note ((void (*)(SiftMpostAcc *a, uint64 part_id, int64 member, uint32 gidx)) sift_vtbl_f2_scope_host_pg[62])
-#define sift_mpost_finish_ver ((void (*)(SiftMpostAcc *a, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, bool use_v2, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[58])
-#define sift_mpost_finish ((void (*)(SiftMpostAcc *a, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[57])
-#define sift_mpost_check ((bool (*)(const SiftScopeSection *s)) sift_vtbl_f2_scope_host_pg[55])
-#define sift_mpost_merge_sources ((bool (*)(const SiftScopeMergeJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[61])
-#define sift_mpost_refresh_merge ((bool (*)(const SiftScopeMeta *old, const SiftScopeMeta *fresh, const SiftRefreshJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[63])
-#define sift_mpost_lookup_parts ((bool (*)(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, const int64 *sorted_members, uint32 nmembers, bool *covered, SiftMpostHitCb cb, void *cb_arg)) sift_vtbl_f2_scope_host_pg[60])
 #ifdef SIFT_TESTING
 typedef struct SiftScopeOptStreamStats
 {
@@ -736,33 +507,4 @@ typedef struct SiftScopeOptStreamStats
 } SiftScopeOptStreamStats;
 extern SiftScopeOptStreamStats sift_f2_scope_opt_stats;
 #endif
-typedef struct SiftOptStreamWriter
-{
-	uint32		magic;
-	uint32		nframes;
-	uint32		nrestarts;
-	bool		active;
-	MemoryContext mcxt;
-	uint64		limit;
-	SiftScopePoolBudget *budget;
-	SiftScopePool payload;
-	SiftScopePool restarts;
-	SiftScopePool lengths;
-	SiftScopeSection base_sec;
-	SiftScopeSection base_dir_sec;
-	uint32		base_nframes;
-	uint32		base_nrestarts;
-	uint64		base_pay_len;
-	uint64		base_restarts_off;
-	uint64		base_lengths_off;
-} SiftOptStreamWriter;
-typedef struct SiftOptWriters
-{
-	SiftOptStreamWriter dset;
-	SiftOptStreamWriter group;
-	const SiftScopeMeta *base_src;
-	bool		v2;
-} SiftOptWriters;
-extern void sift_opt_writers_emit_v2(SiftOptWriters *w, SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec);
-extern bool sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir, uint32 expect_magic);
 #endif /* SIFT_COL_SCOPE_INT_H */

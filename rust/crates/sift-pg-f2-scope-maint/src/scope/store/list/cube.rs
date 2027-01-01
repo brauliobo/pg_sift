@@ -5,7 +5,7 @@ const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
 pub use crate::scope::store::list::cube_overlay::ListCubeDeltaOverlay;
 pub use crate::scope::store::list::cube_overlay::list_cube_overlay;
 use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_attach_run;
-pub use crate::scope::store::list::cube_rt::{ScopeSectionSlcSource, list_cube_clean, open_list_cube};
+pub use crate::scope::store::list::cube_rt::{list_cube_clean, open_list_cube};
 pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     scan: *mut sift_abi::HostIndexScan,
     b: *mut crate::cube::abi::RustScopeBuild,

@@ -279,7 +279,8 @@ impl RefreshHost for Refresh<'_> {
     }
     fn hand_off(&mut self, restamped: bool) -> Result<bool, SiftError> {
         let (rel, input) = (self.rel(), self.input);
-        let mut old = *self.old;
+        // SAFETY: the open summary outlives this copy.
+        let mut old = unsafe { self.old.alias() };
         if restamped {
             let n = self.njournals;
             for (to, from) in old.hdr.stamps.iter_mut().zip(&self.stamps).take(n) {
@@ -343,9 +344,9 @@ impl RefreshHost for Refresh<'_> {
         if !edits.is_null() {
             // SAFETY: the summary is open and its pairs take over the edits.
             self.pairs = unsafe {
-                let checkpoint = &old.pair_ckpt_v2;
+                let checkpoint = old.pair_ckpt_v2.get();
                 let (keys, n) = (changed.keys, changed.n);
-                if checkpoint.len > 0 && pg_try_copy(|| sift_pck2_exact(checkpoint))? {
+                if !checkpoint.is_empty() && pg_try_copy(|| sift_pck2_exact(checkpoint))? {
                     pg_try_copy(|| sift_pck2_overlay_pairmap(checkpoint, edits, keys, n, old.hdr.nkeys))?
                 } else {
                     let multiset = old.hdr.flags & SIFT_SMETA_MULTISET != 0;

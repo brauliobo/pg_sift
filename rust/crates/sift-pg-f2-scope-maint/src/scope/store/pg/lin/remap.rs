@@ -1,11 +1,11 @@
 use crate::c::sift_host_free;
+use crate::cube::abi::ScopeGenerationRunV3C;
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::scope::store::common;
 use crate::host::{p_list_free, p_list_len};
 use crate::scope::store::abi::CExtVec;
 use crate::scope::store::lineage::api;
-use crate::scope::store::lineage::handoff::CSiftHandoffAffPart;
-use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftHandoffRemap};
+use crate::scope::store::lineage::remap::CSiftHandoffRemap;
 use crate::scope::store::pg::access;
 use crate::scope::store::pg::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
 use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
@@ -18,16 +18,17 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftExtent;
+use sift_f2_scope_store::lineage_handoff_exec::V3AffPart;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard;
 pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     old: *const SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
     log: *const CSiftLineageLog,
-    aff: *mut CSiftHandoffAffPart,
+    aff: *mut V3AffPart,
     naff: u32,
     naff_runs: u32,
-    runs: *mut CScopeGenerationRunV3,
+    runs: *mut ScopeGenerationRunV3C,
     read_bloom: u64,
     ok_out: *mut bool,
     out: *mut CSiftHandoffRemap,

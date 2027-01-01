@@ -16,6 +16,7 @@
 #undef qsort
 
 #include "test/common/check.h"
+#include "test/common/cube.h"
 #include "test/common/pgshim.h"
 
 #include "col/f2/cube/int.h"
@@ -85,24 +86,15 @@ static void
 build_valid_mpost(SiftScopePool *pool, SiftScopeSection *sec,
 				  SiftScopePartMapEntry parts[2], uint64 part_ids[2])
 {
-	SiftMpostAcc acc;
-	SiftScopePoolBudget budget = {.limit = SIFT_SCOPE_POOL_INLINE};
+	const MemberNote notes[] = {{10, 100, 0}, {10, 100, 2}, {10, 200, 1}, {10, 300, 3}, {20, 400, 4}, {20, 500, 6}};
 
 	parts[0] = (SiftScopePartMapEntry) {.part_gen = 11, .base_granule_idx = 0, .ngranules = 4};
 	parts[1] = (SiftScopePartMapEntry) {.part_gen = 12, .base_granule_idx = 4, .ngranules = 4};
 	part_ids[0] = 10;
 	part_ids[1] = 20;
 
-	sift_scpool_init(pool, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
-	sift_mpost_init(&acc, CurrentMemoryContext, &budget);
-	sift_mpost_note(&acc, 10, 100, 0);
-	sift_mpost_note(&acc, 10, 100, 2);
-	sift_mpost_note(&acc, 10, 200, 1);
-	sift_mpost_note(&acc, 10, 300, 3);
-	sift_mpost_note(&acc, 20, 400, 4);
-	sift_mpost_note(&acc, 20, 500, 6);
-	sift_mpost_finish(&acc, parts, part_ids, 2, pool, sec);
-	sift_mpost_close(&acc);
+	sift_test_pool_init(pool, SIFT_SCOPE_POOL_INLINE);
+	sift_test_mpost_build(parts, part_ids, 2, notes, lengthof(notes), true, pool, sec);
 }
 
 static void
@@ -116,7 +108,7 @@ assert_mpost_rejected(const char *label, const char *buf, uint64 len,
 	const int64 query[4] = {100, 150, 300, 400};
 
 	old.member_postings = bad_sec;
-	SIFT_CHECKF(!sift_mpost_check(&bad_sec), "%s: sift_mpost_check must reject", label);
+	SIFT_CHECKF(!sift_test_mpost_check(&bad_sec), "%s: sift_mpost_check must reject", label);
 	SIFT_CHECKF(!sift_mpost_lookup_parts(&old, parts, part_ids, nparts, query, 4, covered, test_hit_cb, &hits),
 				"%s: sift_mpost_lookup_parts must return false", label);
 	SIFT_CHECKF(!covered[0] && !covered[1], "%s: no partition may be marked covered on rejection", label);
@@ -141,7 +133,7 @@ test_mpost_validation(void)
 
 	build_valid_mpost(&pool, &sec, parts, part_ids);
 	SIFT_CHECK(sec.len > sizeof(SiftMemberPostHdr));
-	SIFT_CHECK(sift_mpost_check(&sec));
+	SIFT_CHECK(sift_test_mpost_check(&sec));
 
 	/* Valid lookup distinguishes absent member 150 from present members cleanly. */
 	old.member_postings = sec;
@@ -208,7 +200,7 @@ test_mpost_validation(void)
 		rjob.parts = parts;
 		rjob.part_ids = part_ids;
 		rjob.nparts = 2;
-		sift_scpool_init(&out_pool, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
+		sift_test_pool_init(&out_pool, SIFT_SCOPE_POOL_INLINE);
 		SIFT_CHECK(!sift_mpost_refresh_merge(&bad_old, &fresh, &rjob, &out_pool, &out_sec));
 		SIFT_CHECK(out_sec.len == 0);
 		sift_scpool_close(&out_pool);
@@ -220,7 +212,7 @@ test_mpost_validation(void)
 		mjob.part_ids = part_ids;
 		mjob.nparts = 2;
 		mjob.spec = &mspec;
-		sift_scpool_init(&out_pool, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
+		sift_test_pool_init(&out_pool, SIFT_SCOPE_POOL_INLINE);
 		SIFT_CHECK(!sift_mpost_merge_sources(&mjob, &out_pool, &out_sec));
 		SIFT_CHECK(out_sec.len == 0);
 		sift_scpool_close(&out_pool);
@@ -228,6 +220,31 @@ test_mpost_validation(void)
 
 	pfree(copy);
 	sift_scpool_close(&pool);
+}
+
+static void
+close_pool(void *arg)
+{
+	sift_scpool_close(arg);
+}
+
+/* The caller needs the file no more, so closing the pool ends well also on a full disk */
+static void
+test_pool_close_on_full_disk(void)
+{
+	const MemberNote note = {10, 100, 0};
+	SiftScopePartMapEntry part = {.part_gen = 11, .base_granule_idx = 0, .ngranules = 4};
+	uint64		part_id = 10;
+	SiftScopePool pool;
+	SiftScopeSection sec;
+
+	sift_test_pool_init(&pool, 1);
+	sift_test_mpost_build(&part, &part_id, 1, &note, 1, true, &pool, &sec);
+	SIFT_CHECKF(pgshim_buffile_live() == 1, "the pool has a file (%zu)", pgshim_buffile_live());
+	pgshim_buffile_close_raises = true;
+	SIFT_CHECKF(pgshim_try(close_pool, &pool), "closing the pool raised: %s", pgshim_errmsg);
+	pgshim_buffile_close_raises = false;
+	SIFT_CHECKF(pgshim_buffile_live() == 0, "the file is closed (%zu)", pgshim_buffile_live());
 }
 
 static void
@@ -513,6 +530,7 @@ int
 main(void)
 {
 	test_mpost_validation();
+	test_pool_close_on_full_disk();
 	test_ldep_validation();
 	test_lineage_validation();
 	return sift_check_summary();

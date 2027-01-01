@@ -1,15 +1,18 @@
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
+mod c_tests;
 mod world;
 use super::abi::{
     SIFT_MMAP_LIST16, SIFT_SMETA_OFF64, SIFT_SUB_DSETS, SiftEmitC, SiftKeyRecC, SiftMeasMaskC, SiftScopeCubeAccC,
     SiftScopeDictC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeMonthMapHeaderC,
-    SiftScopePairMapC, SiftScopeRollupDefC, SiftScopeRowsC, SiftScopeShapeC, SiftScopeWriteC,
+    SiftScopePairMapC, SiftScopeRollupDefC, SiftScopeRowsC, SiftScopeShapeC,
 };
-use super::{empty_section, empty_write, palloc, pfree, stringinfo_new};
+use super::palloc;
 use crate::scope::store::pair_pages_rt::pair_pages;
 use crate::scope::store::spool::{SpoolMemory, Spooled};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -80,59 +83,35 @@ impl TCheck {
         self.out.push('\n');
     }
 }
-#[repr(C)]
-struct SparseSec {
+struct SparseSec<'a> {
     tail_off: u64,
-    tail: *const u8,
-    tail_len: u64,
+    tail: &'a [u8],
 }
-unsafe extern "C" fn sparse_read(arg: *mut c_void, mut off: u64, mut len: u64, mut dst: *mut c_void) {
-    unsafe {
-        let s = &*arg.cast::<SparseSec>();
-        if off < s.tail_off {
-            let z = len.min(s.tail_off - off);
-            sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>(), z as usize).fill(0);
-            dst = dst.byte_add(z as usize);
-            off += z;
-            len -= z;
+impl super::abi::SectionRead for SparseSec<'_> {
+    fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
+        for (at, byte) in (off..).zip(dst) {
+            let tail = at.checked_sub(self.tail_off).and_then(|i| self.tail.get(i as usize));
+            *byte = tail.copied().unwrap_or(0);
         }
-        if len > 0 {
-            let at = off - s.tail_off;
-            let take = if at < s.tail_len { len.min(s.tail_len - at) } else { 0 };
-            if take > 0 {
-                sift_pg_base::guard::copy_opt(s.tail.add(at as usize), dst.cast::<u8>(), take as usize);
-            }
-            if len > take {
-                sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>().add(take as usize), (len - take) as usize).fill(0);
-            }
-        }
+        Ok(())
     }
 }
-unsafe extern "C" fn vec_write(arg: *mut c_void, bytes: *const c_void, n: u64) {
-    unsafe {
-        let buf = &mut *arg.cast::<Vec<u8>>();
-        if n > 0 {
-            let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), n as usize);
-            buf.extend_from_slice(sl);
-        }
-    }
-}
-#[repr(C)]
 struct JumpSink {
-    out: *mut SiftScopeWriteC,
+    len: u64,
     jumped: bool,
     trigger: [u8; 8],
 }
-unsafe extern "C" fn jump_write(arg: *mut c_void, bytes: *const c_void, n: u64) {
-    unsafe {
-        let j = &mut *arg.cast::<JumpSink>();
-        if !j.jumped && n == 8 {
-            let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), 8);
-            if sl == j.trigger {
-                j.jumped = true;
-                (&mut *j.out).len += 0x1_0000_0000u64;
-            }
+impl ScopeOut for JumpSink {
+    fn append(&mut self, bytes: &[u8]) -> Result<(), sift_host::SiftError> {
+        self.len += bytes.len() as u64;
+        if !self.jumped && bytes == self.trigger {
+            self.jumped = true;
+            self.len += 0x1_0000_0000;
         }
+        Ok(())
+    }
+    fn len(&self) -> u64 {
+        self.len
     }
 }
 fn scenario_ceilings(t: &mut TCheck) {
@@ -141,9 +120,8 @@ fn scenario_ceilings(t: &mut TCheck) {
         let mut strs = [c"a".as_ptr().cast_mut(), c"b".as_ptr().cast_mut()];
         let d =
             SiftScopeDictC { n: 2, cap: 2, str_arr: strs.as_mut_ptr(), len: lens.as_mut_ptr(), ..Default::default() };
-        let mut tmp_si = stringinfo_new(64);
+        let mut tmp_si = Vec::new();
         let st_dict = super::emit::sift_rs_f2a_sdict_write(&d, &mut tmp_si);
-        pfree(tmp_si.data);
         t.chk(st_dict.as_ref().err().map(|e| e.status()) == Some(SiftStatus::ErrLimit), "sdict overflow guard");
         let mut shift_out = 0u32;
         let st_shift =
@@ -154,30 +132,13 @@ fn scenario_ceilings(t: &mut TCheck) {
         super::sdict::sift_sdict_intern(&mut sd, c"alpha".as_ptr(), 5);
         super::sdict::sift_sdict_intern(&mut sd, c"beta".as_ptr(), 4);
         let mut sec_bytes: Vec<u8> = Vec::new();
-        let mut w = empty_write();
-        w.append = (vec_write as *const u8).cast();
-        w.arg = (&raw mut sec_bytes).cast();
         let mut wide = true;
-        let st_ws = super::emit::sift_rs_f2a_sdict_write_stream(&mut w, &sd, &mut wide);
+        let st_ws = super::emit::sift_rs_f2a_sdict_write_stream(&mut sec_bytes, &sd, &mut wide);
         t.chk(st_ws.is_ok() && !wide, "small dict streams as 32-bit");
-        let mut m64: SiftScopeMetaC = FromZeros::new_zeroed();
-        m64.dict = empty_section();
-        m64.dict.p = sec_bytes.as_ptr().cast();
-        m64.dict.len = sec_bytes.len() as u64;
-        let (mut got_len, mut owned, mut got_ptr) = (0u32, ptr::null_mut(), ptr::null());
-        let st_dg = super::sdict::sift_rs_f2a_scope_dict_get(
-            (&raw const m64).cast(),
-            1,
-            &mut got_len,
-            &mut owned,
-            &mut got_ptr,
-        );
-        let beta_ok = st_dg.is_ok()
-            && !got_ptr.is_null()
-            && got_len == 4
-            && sift_pg_base::guard::opt_slice(got_ptr.cast::<u8>(), 4) == b"beta";
-        t.chk(beta_ok, "32-bit dict backward compat");
-        pfree(owned);
+        let m64: SiftScopeMetaC = FromZeros::new_zeroed();
+        m64.dict.set(sec_bytes.as_slice().into());
+        let beta = super::sdict::sift_rs_f2a_scope_dict_get(&m64, 1);
+        t.chk(beta.is_ok_and(|s| s.is_some_and(|s| *s == *b"beta")), "32-bit dict backward compat");
         let mh = SiftScopeMonthMapHeaderC { ngranules: 4, nmonths: 1, pad: 0 };
         let bk = SiftScopeMonthBucketC {
             month_id: 202_601,
@@ -207,35 +168,25 @@ fn scenario_ceilings(t: &mut TCheck) {
         let mut em = SiftEmitC::default();
         em.hdr.nkeys = 2;
         em.hdr.total_granules = 4;
-        let mut out_w = empty_write();
-        let mut js = JumpSink { out: &raw mut out_w, jumped: false, trigger: marker };
-        out_w.append = (jump_write as *const u8).cast();
-        out_w.arg = (&raw mut js).cast();
-        let st_em = super::emit::object_out::sift_rs_f2a_emit_object(
-            ptr::null_mut(),
-            &mut out_w,
-            &mut em,
-            recs.as_mut_ptr(),
-            2,
-        );
+        let mut js = JumpSink { len: 0, jumped: false, trigger: marker };
+        let st_em = super::emit::object_out::sift_rs_f2a_emit_object(&mut js, &mut em, recs.as_mut_ptr(), 2);
         t.chk(
             st_em.is_ok() && js.jumped && recs[1].root.monthmap_off == 8 && (recs[1].root.reserved1[1] as u32) == 1,
             "monthmap_off past 4 GiB splits into reserved1[1]",
         );
-        let sp = SparseSec { tail_off: 0x1_0000_0008u64, tail: mm.as_ptr(), tail_len: mm.len() as u64 };
+        let sp = SparseSec { tail_off: 0x1_0000_0008u64, tail: &mm };
+        let sparse_len = sp.tail_off + mm.len() as u64;
         let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
         m.hdr.flags = SIFT_SMETA_OFF64;
-        m.monthmap = empty_section();
-        m.monthmap.len = sp.tail_off + mm.len() as u64;
-        m.monthmap.read = (sparse_read as *const u8).cast();
-        m.monthmap.arg = (&raw const sp).cast::<core::ffi::c_void>().cast_mut();
+        let sp = core::cell::RefCell::new(sp);
+        m.monthmap.set(Section::stream(&sp, sparse_len));
         let mut nm = 0u32;
-        let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths((&raw const m), &recs[1].root, &mut nm);
+        let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(&*(&raw const m), &recs[1].root, &mut nm);
         t.chk(nm == 1, "64-bit monthmap nmonths");
         let mut got_bk: [SiftScopeMonthBucketC; 1] = FromZeros::new_zeroed();
         let mut nbk = 0u32;
         let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
-            (&raw const m),
+            &*(&raw const m),
             &recs[1].root,
             got_bk.as_mut_ptr(),
             1,
@@ -245,7 +196,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         let mut got_ords = [0u32; 4];
         let mut ng = 0u32;
         let _ = super::topk::rings::sift_rs_f2a_scope_monthmap_granules(
-            (&raw const m),
+            &*(&raw const m),
             &recs[1].root,
             202_601,
             got_ords.as_mut_ptr(),
@@ -450,14 +401,7 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 SiftScopeCubeAccC,
             ) = (FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed());
             let add_all = |dst: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, n: usize, _eb: &mut SiftErrBuf| {
-                let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(
-                    dst,
-                    r,
-                    ptr::null(),
-                    n as u32,
-                    ptr::null(),
-                    ptr::null(),
-                );
+                let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(dst, r, ptr::null(), n as u32, ptr::null());
             };
             {
                 let _ = super::cube::sift_rs_f2a_scube_init(&mut a, shape);
@@ -469,24 +413,23 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
             add_all(&mut ab, &r1, n1, &mut eb);
             add_all(&mut ab, &r2, n2, &mut eb);
             {
-                let _ = super::cube::ops::sift_rs_f2a_scube_merge(&mut a, &b, ptr::null());
+                let _ = super::cube::ops::sift_rs_f2a_scube_merge(&mut a, &b);
             }
             t.chk(a.row_count == ab.row_count && a.row_count == (n1 + n2) as u64, "cube merge nrows");
             let same_l0 = (&*a.leaf).nnull == (&*ab.leaf).nnull && (&*a.leaf).sum.lo == (&*ab.leaf).sum.lo;
             t.chk(same_l0, "cube merge leaf0 count");
-            let mut si = stringinfo_new(256);
+            let mut si = Vec::new();
             let (st_w, st_r, ok_r) = {
-                let sw = super::cubewire::sift_rs_f2a_scube_write((&raw mut si).cast(), &ab);
+                let sw = super::cubewire::sift_rs_f2a_scube_write(&mut si, &ab);
                 let mut ok = false;
                 let sr = super::cubewire::dump::sift_rs_f2a_scube_read_bytes(
-                    si.data.cast_const(),
-                    si.len as u32,
+                    si.as_ptr().cast(),
+                    si.len() as u32,
                     &mut back,
                     rich,
                     false,
                     &mut ok,
                 );
-                pfree(si.data);
                 (sw, sr, ok)
             };
             t.chk(st_w.is_ok() && st_r.is_ok() && ok_r && back.row_count == ab.row_count, "cube wire roundtrip");

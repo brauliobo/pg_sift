@@ -25,7 +25,6 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostSnap, SiftStatus};
-use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(crate) struct CCkptDiff {
     members: *mut i64,
@@ -65,26 +64,25 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_free(d_ptr: *mut CCkptDiff) {
         }
     }
 }
-unsafe extern "C" fn cdiff_cb(arg: *mut c_void, m: i64, _k: i64, _om: u64, _nm: u64) {
+fn note_changed_member(d: &mut CCkptDiff, m: i64) -> Result<(), sift_host::SiftError> {
     Phase::CkptDiffCb.visit();
-    let d = unsafe { &mut *arg.cast::<CCkptDiff>() };
     if d.have_last_diff && d.last_diff_member == m {
-        return;
+        return Ok(());
     }
     d.have_last_diff = true;
     d.last_diff_member = m;
     d.total_changed_members += 1;
     if d.more {
-        return;
+        return Ok(());
     }
     if d.n == d.limit {
         d.more = true;
-        return;
+        return Ok(());
     }
     if d.n == d.cap {
         let cp = if d.cap != 0 { d.cap * 2 } else { 32 }.min(d.limit);
         unsafe {
-            pg_global::call(|eb| {
+            sift_pg_base::guard::call_host(|eb| {
                 let nb = (cp as usize) * 8;
                 let np = if d.members.is_null() {
                     crate::f2::scope::store::common::host_alloc_cur(nb, false, eb)
@@ -97,11 +95,12 @@ unsafe extern "C" fn cdiff_cb(arg: *mut c_void, m: i64, _k: i64, _om: u64, _nm: 
                 d.members = np.cast();
                 d.cap = cp;
                 SiftStatus::Ok
-            });
+            })?;
         }
     }
     unsafe { *d.members.add(d.n as usize) = m };
     d.n += 1;
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     h: *mut c_void,
@@ -125,16 +124,16 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
             return Ok(());
         }
         let old = &*old_ptr.cast::<SiftScopeMetaC>();
-        if old.hdr.nkeys > 0 && !sift_scope_member_keys_exact(old_ptr.cast()) {
+        if old.hdr.nkeys > 0 && !sift_scope_member_keys_exact(&*old_ptr.cast()) {
             return Ok(());
         }
         let cfg = &*cfg_ptr.cast::<CScopeCfgFull>();
         let mut sm = 0i64;
         let mut res = false;
-        if old.pair_ckpt_v2.len > 0 {
+        if old.pair_ckpt_v2.len() > 0 {
             let mut hd = SiftPairCkptV2HdrC::default();
             let mut got_hd = false;
-            sift_rs_f2a_pck2_read_hdr(&old.pair_ckpt_v2, &mut hd, &mut got_hd)?;
+            sift_rs_f2a_pck2_read_hdr(old.pair_ckpt_v2.get(), &mut hd, &mut got_hd)?;
             if got_hd {
                 out.ckpt_members = hd.nmembers;
                 out.ckpt_pairs = hd.npairs;
@@ -165,8 +164,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                 out.live,
                 res,
                 sm,
-                cdiff_cb,
-                out_ptr.cast(),
+                &mut |member| note_changed_member(out, member),
                 &mut op,
                 &mut np,
                 &mut has_iter,
@@ -302,7 +300,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 granules: if lr != 0 { lr } else { old.hdr.total_granules.max(1) },
                 rounds: (d.total_changed_members + u64::from(tk) - 1) / u64::from(tk).max(2),
                 rebuild_steps: rs_steps,
-                can_resume: old.pair_ckpt_v2.len > 0 && (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0,
+                can_resume: old.pair_ckpt_v2.len() > 0 && (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0,
                 _pad: [0; 7],
             };
             if sift_pg_reconcile_should_rebuild(&cost) {

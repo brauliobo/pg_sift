@@ -1,9 +1,13 @@
-use super::{abi, cube, dayblock, object, pool, wire};
+use super::{abi, cube, dayblock, object, wire};
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::cube::abi::SectionRead;
+use crate::cube::out::ScopeOut;
 use crate::host::{sift_host_alloc_huge, sift_host_realloc_huge};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBytes};
 use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn palloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
@@ -47,37 +51,12 @@ pub(crate) unsafe fn repalloc_huge(p: *mut c_void, new_bytes: usize) -> *mut u8 
 }
 pub(crate) use sift_abi::align::align8_u64;
 #[inline]
-pub(crate) fn stringinfo_new(cap: usize) -> abi::StringInfoDataC {
-    unsafe {
-        let data = palloc(cap, false).cast::<core::ffi::c_char>();
-        sift_pg_base::guard::write_opt(data, 0);
-        abi::StringInfoDataC { data, len: 0, maxlen: cap as i32, cursor: 0 }
-    }
-}
-#[inline]
-pub(crate) fn empty_write() -> abi::SiftScopeWriteC {
-    FromZeros::new_zeroed()
-}
-#[inline]
-pub(crate) fn writer_with_append(append: *const c_void, arg: *mut c_void, len: u64) -> abi::SiftScopeWriteC {
-    let mut wr = empty_write();
-    wr.append = append;
-    wr.arg = arg;
-    wr.len = len;
-    wr
-}
-#[inline]
-pub(crate) fn pool_append_writer(pool: *mut abi::SiftScopePoolC) -> abi::SiftScopeWriteC {
-    writer_with_append(abi::sift_f2a_scpool_write_cb_fn(), pool.cast(), 0)
-}
-#[inline]
-pub(crate) fn pool_writer(pool: *mut abi::SiftScopePoolC, with_borrow: bool) -> abi::SiftScopeWriteC {
-    let mut wr = pool_append_writer(pool);
-    wr.read = abi::sift_f2a_scpool_read_fn();
-    if with_borrow {
-        wr.borrow = abi::sift_f2a_scpool_borrow_fn();
-    }
-    wr
+/// An empty byte string in the current memory context.
+///
+/// # Safety
+/// The context is not reset while the string lives.
+pub(crate) unsafe fn pg_bytes<'a>(cap: usize) -> Result<PgBytes<'a>, SiftError> {
+    PgBytes::with_capacity_in(unsafe { McxtRef::from_raw(ptr::null_mut()) }, cap)
 }
 #[inline]
 pub(crate) unsafe fn read_init_opt<T: FromZeros>(
@@ -117,26 +96,15 @@ pub(crate) fn lower_bound_u32(
     Ok(sift_host::sort::try_partition_point_usize(0, hi as usize, |mid| is_lt(mid as u32))? as u32)
 }
 #[inline]
-pub(crate) unsafe fn scope_node_at_val(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    idx: u32,
-) -> Result<abi::SiftScopeL1NodeC, sift_host::SiftError> {
-    let mut nd = abi::SiftScopeL1NodeC::default();
-    unsafe { abi::sift_f2a_scope_node_at(m, idx, &mut nd)? };
-    Ok(nd)
-}
-#[inline]
 pub(crate) unsafe fn resolve_root_ord(
-    m: *const abi::SiftScopeMetaC,
+    m: &abi::SiftScopeMetaC,
     root: *const abi::SiftScopeL2RootC,
     cached_ord: u32,
 ) -> Result<u32, sift_host::SiftError> {
     if cached_ord != u32::MAX {
         return Ok(cached_ord);
     }
-    let mut ord = u32::MAX;
-    unsafe { object::sift_rs_f2a_scope_root_ordinal(&*m, root, &mut ord)? };
-    Ok(ord)
+    object::sift_rs_f2a_scope_root_ordinal(m, unsafe { &*root })
 }
 pub(crate) unsafe fn ensure_key_excl(
     ex: *mut *mut abi::SiftKeyExclC,
@@ -185,23 +153,6 @@ pub(crate) unsafe fn create_temp_mcxt(name: *const core::ffi::c_char) -> Result<
     Ok(cx)
 }
 #[inline]
-pub(crate) unsafe fn read_sec_tail_pod<T: Default>(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
-) -> Result<Option<(u64, T)>, sift_host::SiftError> {
-    unsafe {
-        if sec.is_null() {
-            return Ok(None);
-        }
-        let slen = abi::sift_f2a_section_len(sec);
-        let sz = core::mem::size_of::<T>() as u64;
-        if slen < sz {
-            return Ok(None);
-        }
-        let val: T = read_pod(sec, slen - sz)?;
-        Ok(Some((slen, val)))
-    }
-}
-#[inline]
 pub(crate) unsafe fn for_each_timed_row(
     rr: &abi::SiftScopeRowsC,
     sel: *const u32,
@@ -243,14 +194,6 @@ pub(crate) fn decode_gran_refs(
         return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
     }
     Ok(())
-}
-#[inline]
-pub(crate) unsafe fn read_pod_at<T: Default>(
-    sec: &abi::SiftScopeSectionC,
-    base: u64,
-    idx: u32,
-) -> Result<T, sift_host::SiftError> {
-    unsafe { read_pod(ptr::from_ref(sec), base + u64::from(idx) * (core::mem::size_of::<T>() as u64)) }
 }
 #[inline]
 pub(crate) unsafe fn cmp_c_ptrs<T>(
@@ -297,43 +240,13 @@ pub(crate) unsafe fn permute_fixed_records(buf: *mut u8, n: usize, rec_size: usi
     }
 }
 #[inline]
-pub(crate) unsafe fn write_sec_footer_st(
-    out: *mut abi::SiftScopeWriteC,
-    cnt: u32,
-    flags: u32,
-    pool_len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let f: [u32; 2] = [cnt, flags];
-        write_pod_st(out, &f)?;
-        write_pod_st(out, &pool_len)
-    }
+pub(crate) fn write_sec_footer(out: &mut dyn ScopeOut, cnt: u32, flags: u32, pool_len: u64) -> Result<(), SiftError> {
+    out.put(&[cnt, flags])?;
+    out.put(&pool_len)
 }
 #[inline]
 pub(crate) const fn empty_owners() -> abi::SiftScopeOwnersC {
     abi::SiftScopeOwnersC { pm: ptr::null(), pos: 0, end: 0 }
-}
-#[inline]
-pub(crate) unsafe fn read_pod_into<T>(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-    out: &mut T,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { abi::sift_f2a_bytes_read(sec, off, core::mem::size_of::<T>() as u64, ptr::from_mut(out).cast()) }
-}
-#[inline]
-pub(crate) unsafe fn write_pod_st<T>(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    val: &T,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { abi::sift_f2a_scope_write(out, ptr::from_ref(val).cast(), core::mem::size_of::<T>() as u64) }
-}
-#[inline]
-pub(crate) unsafe fn write_bytes_st(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    bytes: &[u8],
-) -> Result<(), sift_host::SiftError> {
-    unsafe { abi::sift_f2a_scope_write(out, bytes.as_ptr().cast(), bytes.len() as u64) }
 }
 #[inline]
 pub(crate) unsafe fn pool_read_into<T>(
@@ -342,42 +255,9 @@ pub(crate) unsafe fn pool_read_into<T>(
     out: &mut T,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        pool::sift_rs_f2a_scpool_read(pool_ptr.cast(), pos, core::mem::size_of::<T>() as u64, ptr::from_mut(out).cast())
+        let bytes = sift_pg_base::guard::opt_slice_mut(ptr::from_mut(out).cast::<u8>(), size_of::<T>());
+        (*pool_ptr.cast::<abi::SiftScopePoolC>()).read_at(pos, bytes)
     }
-}
-#[inline]
-pub(crate) const fn empty_section() -> abi::SiftScopeSectionC {
-    abi::SiftScopeSectionC { p: ptr::null(), len: 0, off: 0, read: ptr::null(), arg: ptr::null_mut() }
-}
-#[inline]
-pub(crate) unsafe fn read_bytes(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { abi::sift_f2a_bytes_read(sec, off, len, dst) }
-}
-#[inline]
-pub(crate) unsafe fn read_pod<T: Default>(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-) -> Result<T, sift_host::SiftError> {
-    let mut val = T::default();
-    unsafe {
-        read_bytes(sec, off, core::mem::size_of::<T>() as u64, ptr::from_mut(&mut val).cast())?;
-    }
-    Ok(val)
-}
-#[inline]
-pub(crate) unsafe fn bytes_view(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-    len: u64,
-) -> Result<(*mut core::ffi::c_char, *const core::ffi::c_char), sift_host::SiftError> {
-    let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-    unsafe { abi::sift_f2a_bytes_view(sec, off, len, &mut owned, &mut bytes)? };
-    Ok((owned, bytes))
 }
 pub use crate::f2::consts::EM_HLL_M;
 pub const SIFT_AGG_USECS_PER_DAY: i64 = 86_400_000_000;

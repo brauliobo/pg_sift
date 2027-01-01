@@ -1,12 +1,15 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::abi::SiftScopePoolC;
+use crate::cube::out::ScopeOut;
 pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     arg: *mut CowOverlayState,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &*arg;
         if p.changed.is_empty() {
-            return sift_f2a_scope_stream_range(out, ptr::from_ref(&p.sec), 0, p.sec.len);
+            return sift_f2a_scope_stream_range(out, p.sec.get(), 0, p.sec.len());
         }
         if p.h.nblocks == 0 {
             if !p.edits.is_null() {
@@ -25,8 +28,8 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 blocks_off: hsz,
                 data_off: hsz,
             };
-            sift_f2a_scope_write(out, ptr::from_ref(&hdr).cast(), hsz)?;
-            return sift_f2a_scope_write_pad(out);
+            out.put(&hdr)?;
+            return out.pad();
         }
         let mut pool = [0u64; 184];
         let mcxt = sift_host_current_mcxt();
@@ -48,12 +51,12 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             let mut blk = SiftPairBlockV2C::default();
             let mut next_blk = SiftPairBlockV2C::default();
             let has_next = b + 1 < p.h.nblocks;
-            status = pck2_read_block(&p.sec, &p.h, b, &mut blk);
+            status = pck2_read_block(p.sec.get(), &p.h, b, &mut blk);
             if !status.is_ok() {
                 break;
             }
             if has_next {
-                status = pck2_read_block(&p.sec, &p.h, b + 1, &mut next_blk);
+                status = pck2_read_block(p.sec.get(), &p.h, b + 1, &mut next_blk);
                 if !status.is_ok() {
                     break;
                 }
@@ -69,7 +72,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 if blk.data_len > 0 {
                     status = sift_f2a_scpool_append_section(
                         pool.as_mut_ptr().cast(),
-                        ptr::from_ref(&p.sec).cast(),
+                        p.sec.get(),
                         p.h.data_off + blk.data_off,
                         u64::from(blk.data_len),
                     );
@@ -89,7 +92,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 nblocks += 1;
                 continue;
             }
-            status = cow_decode_block(&p.sec, &p.h, b, &mut raw, &mut dec);
+            status = cow_decode_block(p.sec.get(), &p.h, b, &mut raw, &mut dec);
             if !status.is_ok() {
                 break;
             }
@@ -185,18 +188,16 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
                 drop(_mcxt);
                 return st;
             }
-            let mut sw = [0u64; 11];
-            sift_f2a_scpool_write_init((sw.as_mut_ptr()).cast(), p.mat_pool.as_mut_ptr().cast());
-            let st = sift_rs_f2a_cow_write_pck2(arg.cast(), sw.as_mut_ptr().cast());
+            let st = sift_rs_f2a_cow_write_pck2(arg, &mut *p.mat_pool.as_mut_ptr().cast::<SiftScopePoolC>());
             if !st.is_ok() {
                 drop(_mcxt);
                 return st;
             }
-            sift_f2a_scpool_section(p.mat_pool.as_ptr().cast(), &mut p.mat_sec);
+            p.mat_sec.set(sift_f2a_scpool_section(p.mat_pool.as_ptr().cast()));
             p.has_mat = true;
             drop(_mcxt);
         }
-        sift_rs_f2a_pck2_pairmap(&p.mat_sec, out)
+        sift_rs_f2a_pck2_pairmap(p.mat_sec.get(), out)
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
@@ -207,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
-    s: *const SiftScopeSectionC,
+    s: Section<'_>,
     edits: *mut SiftScopePairMapC,
     changed: *const i64,
     nchanged: u32,
@@ -231,10 +232,12 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
         let mcxt = sift_host_current_mcxt();
         let repeat = (h.flags & SIFT_PCK2_MULT) != 0 || (!edits.is_null() && { sift_spm_has_repeat(edits) });
         let nkeys = hint_nkeys + if !edits.is_null() { (&*edits).nkeys } else { 0 };
+        let sec = SiftScopeSectionC::default();
+        sec.set(s);
         let state = CowOverlayState {
             owner: ptr::null_mut(),
             mcxt,
-            sec: *s,
+            sec,
             h,
             edits,
             changed: ch,
@@ -243,7 +246,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
             raw_buf: Vec::new(),
             cur_keys: Vec::new(),
             mat_pool: [0u64; 184],
-            mat_sec: crate::f2::cube::empty_section(),
+            mat_sec: SiftScopeSectionC::default(),
             has_mat: false,
         };
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(mcxt, state)?;
@@ -256,105 +259,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     }
 }
 /* ---- Touched-key discovery & node entity collection ---- */
-struct TouchedSet {
-    seen: HashSet<i64>,
-    err: Option<sift_host::SiftError>,
-}
-pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(pm: *const SiftScopePairMapC, m: i64, arg: *mut c_void) {
-    unsafe {
-        let ts = &mut *arg.cast::<TouchedSet>();
-        if ts.err.is_some() {
-            return;
-        }
-        if let Err(e) = crate::f2::cube::pairmap::for_each_owner_key(pm, m, |kv| {
-            ts.seen.insert(kv);
-            Ok(())
-        }) {
-            ts.err = Some(e);
-        }
-    }
-}
-pub unsafe extern "C" fn sift_f2a_cow_add_key_cb(ctx: *mut c_void, _member: i64, key: i64) {
-    let ts = unsafe { &mut *ctx.cast::<TouchedSet>() };
-    ts.seen.insert(key);
-}
-unsafe fn collect_cow_touched_keys(
-    pm: *const SiftScopePairMapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    lo: u32,
-    hi: u32,
-) -> Result<Vec<i64>, sift_host::SiftError> {
-    let mut ts = TouchedSet { seen: HashSet::with_capacity(64), err: None };
-    let ts_ptr = ptr::from_mut(&mut ts).cast();
-    unsafe { sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr) }?;
-    if let Some(e) = ts.err {
-        return Err(e);
-    }
-    Ok(ts.seen.into_iter().collect())
-}
-pub unsafe fn sift_rs_f2a_pck2_keys_touched(
-    pm: *const SiftScopePairMapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    lo: u32,
-    hi: u32,
-    n: &mut u32,
-    keys_out: &mut *mut i64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *n = 0;
-        if lo >= hi {
-            *keys_out = palloc(size_of::<i64>(), false).cast::<i64>();
-            return Ok(());
-        }
-        let mut keys = collect_cow_touched_keys(pm, src, lo, hi)?;
-        keys.sort_unstable();
-        let out_p = palloc(keys.len().max(1) * size_of::<i64>(), false).cast::<i64>();
-        sift_pg_base::guard::write_slice(out_p, keys.as_ref());
-        *keys_out = out_p;
-        *n = keys.len() as u32;
-        Ok(())
-    }
-}
-struct NodeEntCtx {
-    old: *const SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
-    ents: *mut *mut i64,
-    n: *mut u32,
-    cap: *mut u32,
-    have_last: bool,
-    last: i64,
-    err: Option<sift_host::SiftError>,
-}
-pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64, _key: i64) {
-    unsafe {
-        let c = &mut *ctx.cast::<NodeEntCtx>();
-        if c.err.is_some() {
-            return;
-        }
-        if c.have_last && c.last == member {
-            return;
-        }
-        c.have_last = true;
-        c.last = member;
-        let mut has = false;
-        if let Err(e) = sift_rs_f2a_scope_node_has_member(c.old, c.nd, member, &mut has) {
-            c.err = Some(e);
-            return;
-        }
-        if !has {
-            return;
-        }
-        if *c.n == *c.cap {
-            let new_cap = if *c.cap == 0 { 64 } else { *c.cap * 2 };
-            *c.ents = repalloc_or_alloc((*c.ents).cast(), (new_cap as usize) * 8).cast::<i64>();
-            *c.cap = new_cap;
-        }
-        (*c.ents).add(*c.n as usize).write(member);
-        *c.n += 1;
-    }
-}
 pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     pm: *const SiftScopePairMapC,
     ents: &mut *mut i64,
@@ -362,22 +268,29 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
     cap: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ndr, pmr) = (&*nd, &*pm);
-        let mut c = NodeEntCtx { old, nd, ents, n, cap, have_last: false, last: 0, err: None };
-        let mut used_lazy = false;
-        sift_f2a_cow_probe_scan_range(pm, ndr.member_lo, ndr.member_hi, ptr::from_mut(&mut c).cast(), &mut used_lazy)?;
-        if used_lazy {
-            if let Some(e) = c.err {
-                return Err(e);
+        let mut last = None;
+        let mut add = |member: i64| {
+            if last.replace(member) == Some(member) {
+                return Ok(());
             }
-            return Ok(());
-        }
-        for_each_member_span_in_range(pmr, ndr.member_lo, ndr.member_hi, |sp| {
-            sift_f2a_cow_node_ent_cb(ptr::from_mut(&mut c).cast(), sp.id, 0);
-            if let Some(e) = c.err.take() {
-                return Err(e);
+            let mut has = false;
+            sift_rs_f2a_scope_node_has_member(old, nd, member, &mut has)?;
+            if !has {
+                return Ok(());
             }
+            if *n == *cap {
+                let new_cap = if *cap == 0 { 64 } else { *cap * 2 };
+                *ents = repalloc_or_alloc((*ents).cast(), (new_cap as usize) * 8).cast::<i64>();
+                *cap = new_cap;
+            }
+            (*ents).add(*n as usize).write(member);
+            *n += 1;
             Ok(())
-        })
+        };
+        let probe = (&*pm).probe.cast::<crate::cube::abi::SiftScopePairProbeC>().as_ref();
+        match probe.filter(|pr| pr.lazy_keys).and_then(|pr| Some((pr.scan_range?, pr.arg))) {
+            Some((scan, arg)) => scan(arg, nd.member_lo, nd.member_hi, &mut |member, _| add(member)),
+            None => for_each_member_span_in_range(&*pm, nd.member_lo, nd.member_hi, |sp| add(sp.id)),
+        }
     }
 }

@@ -1,13 +1,12 @@
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUP_TUPLES,
-    SiftGroupFnC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeGroupBinsC,
-    SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeShapeC,
+    SiftGroupFnC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
+    SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeRowsC, SiftScopeShapeC,
 };
 use crate::f2::cube::cube::{scube_group_merge_inner, scube_group_sub_inner};
 use crate::f2::cube::extrema::{
-    bin_idx, dim_key_checked, dim_rec, ext_add_one2, i128_from_a8, i128_to_a8, leaf_flags, mm_and, mm_andnot, mm_any,
-    mm_low_bits, mm_or, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord,
-    shape_nbins,
+    bin_idx, dim_rec, ext_add_one2_raw, i128_from_a8, i128_to_a8, leaf_flags, mm_and, mm_andnot, mm_any, mm_low_bits,
+    mm_or, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord, shape_nbins,
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use core::cmp::Ordering;

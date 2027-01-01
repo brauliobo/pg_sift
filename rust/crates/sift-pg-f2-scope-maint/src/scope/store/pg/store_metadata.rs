@@ -3,7 +3,6 @@ use crate::scope::store::cfg::structs::{CColDef, CF2Store};
 use crate::scope::store::unnamed::CParBgPolicyEnv;
 use crate::shared::CSiftPartTailView;
 use core::ffi::{c_char, c_void};
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent, CSiftManifestScopeRef};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -416,83 +415,4 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) gate_scope_next() -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_next(err) });
     pub(crate) gate_build_scan() -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_build_scan(err) });
     pub(crate) gate_scope_deltas() -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_deltas(err) });
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_call_sec_read_raw(
-    f: *const c_void,
-    arg: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cb: unsafe extern "C" fn(*mut u8, u64, u64, *mut u8) = crate::cast_fn_ptr(f);
-        sift_pg_base::pg::pg_try_call(|| cb(arg.cast(), off, len, dst))
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_call_sec_read(
-    f: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
-    arg: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let fp = f.map_or(ptr::null(), |g| core::ptr::with_exposed_provenance(g as usize));
-        sift_pg_call_sec_read_raw(fp, arg, off, len, dst.cast())
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_call_write_append(
-    f: *const c_void,
-    arg: *mut c_void,
-    data: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cb: unsafe extern "C" fn(*mut u8, *const u8, u64) = crate::cast_fn_ptr(f);
-        sift_pg_base::pg::pg_try_call(|| cb(arg.cast(), data, len))
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_call_write_at(
-    f: *const c_void,
-    arg: *mut c_void,
-    off: u64,
-    data: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cb: unsafe extern "C" fn(*mut u8, u64, *const u8, u64) = crate::cast_fn_ptr(f);
-        sift_pg_base::pg::pg_try_call(|| cb(arg.cast(), off, data, len))
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_call_write_mark(
-    f: *const c_void,
-    arg: *mut c_void,
-    off: u64,
-    len: u64,
-    tag: u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cb: unsafe extern "C" fn(*mut u8, u64, u64, u16) = crate::cast_fn_ptr(f);
-        sift_pg_base::pg::pg_try_call(|| cb(arg.cast(), off, len, tag))
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_call_write_mark_reused(
-    f: *const c_void,
-    arg: *mut c_void,
-    old_off: u64,
-    len: u64,
-    tag: u16,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cb: unsafe extern "C" fn(*mut u8, u64, u64, u16) -> bool = crate::cast_fn_ptr(f);
-        *ok_out = sift_pg_base::pg::pg_try_call(|| cb(arg.cast(), old_off, len, tag))?;
-        Ok(())
-    }
 }

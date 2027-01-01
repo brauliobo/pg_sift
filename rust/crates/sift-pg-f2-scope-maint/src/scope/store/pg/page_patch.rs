@@ -166,8 +166,7 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
     live: *const SiftScopePairMapC,
     resumed: bool,
     start_member: i64,
-    cb: unsafe extern "C" fn(*mut c_void, i64, i64, u64, u64),
-    arg: *mut c_void,
+    on_change: &mut dyn FnMut(i64) -> Result<(), sift_host::SiftError>,
     op_out: &mut u64,
     np_out: &mut u64,
     has_iter_out: &mut bool,
@@ -178,7 +177,7 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
         crate::scope::store::pg::pg_try_copy(|| {
             let m = &*old;
             oi = if resumed {
-                crate::f2::cube::api::sift_pck2_iter_open_from(&m.pair_ckpt_v2, start_member).cast()
+                crate::f2::cube::api::sift_pck2_iter_open_from(m.pair_ckpt_v2.get(), start_member).cast()
             } else {
                 crate::f2::cube::api_build::sift_scope_member_iter_open(m).cast()
             };
@@ -194,14 +193,15 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
             } else {
                 crate::f2::cube::api_io::sift_spm_iter_open(live).cast()
             };
-            crate::f2::cube::api::sift_pair_iter_diff(
+        })
+        .and_then(|()| {
+            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pair_iter_diff(
                 oi.cast(),
                 ni.cast(),
-                core::ptr::with_exposed_provenance(cb as usize),
-                arg,
+                on_change,
                 op_out,
                 np_out,
-            );
+            )
         });
         for it in [oi, ni] {
             if !it.is_null() {

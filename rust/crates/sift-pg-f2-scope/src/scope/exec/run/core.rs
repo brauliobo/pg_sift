@@ -8,8 +8,7 @@ use crate::scope::exec::run::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_
 use crate::scope::exec::run::pg::{
     child_next, css_meta, decode_scope_key, deconstruct_array_raw, encode_scope_key, eval_expr,
     f2s_pg_live_key_members, init_and_eval_expr, list_nth, pg_alloc, pg_pfree, rel_close, rel_info, rel_open,
-    scope_dict_count, scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes,
-    slot_col,
+    scope_dict_count, scope_dict_find, scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::leaf::call_host_init;
@@ -142,16 +141,15 @@ unsafe fn prepare_set(
         let ndict = scope_dict_count(sc.meta())?;
         let mut matched = Vec::new();
         for code in 0..ndict {
-            let Some((s_ptr, len, owned)) = scope_dict_get_raw(sc.meta(), code)? else {
+            let Some(s) = crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(sc.meta(), code)? else {
                 continue;
             };
-            let _owned = PfreeGuard(owned);
             let result = call_host_init(
                 sift_pg_f2_storage::storage::leaf::primitives::TransformText::new(
-                    s_ptr as *mut _,
+                    s.as_ptr().cast_mut().cast(),
                     funcid,
                     collid,
-                    len as i32,
+                    s.len() as i32,
                 ),
                 |r, err| r.call(err),
             )?;
@@ -216,7 +214,7 @@ pub unsafe fn meta_topk_in_reach_impl(
             }
             let mut ring = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut rk = 0u32;
-            crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(meta, r, 0, ring.as_mut_ptr(), &mut rk)?;
+            crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(&*meta, r, 0, ring.as_mut_ptr(), &mut rk)?;
             if rk == 0
                 || ring[(rk - 1) as usize].time <= hi
                 || ((rk as usize) < SIFT_SCOPE_TOPK_CAP && (rr.flags & SIFT_L2_TOPK_PARTIAL) == 0)
@@ -224,13 +222,13 @@ pub unsafe fn meta_topk_in_reach_impl(
                 continue;
             }
             let mut nb = 0u32;
-            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(meta, &*r, &mut nb)?;
+            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(&*meta, &*r, &mut nb)?;
             if nb == 0 {
                 continue;
             }
             let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
             let mut got_nb = 0u32;
-            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(meta, &*r, bk.as_mut_ptr(), nb, &mut got_nb)?;
+            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(&*meta, &*r, bk.as_mut_ptr(), nb, &mut got_nb)?;
             let mut rows_above = 0u64;
             for b in &bk[..(got_nb as usize)] {
                 if b.month_id < hi_month {
@@ -238,7 +236,7 @@ pub unsafe fn meta_topk_in_reach_impl(
                 }
                 let (mut mc, mut has) = (SiftScopeCubeAccC::default(), false);
                 crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
-                    meta,
+                    &*meta,
                     r,
                     b.month_id,
                     SiftScopeNeedMaskC::default(),

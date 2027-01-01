@@ -191,7 +191,6 @@ pub struct CScopeParts {
     pub(crate) absorbed: *mut c_void,
     pub(crate) absorbed_old: *mut c_void,
     pub(crate) view: Cell<i32>,
-    pub(crate) views: [Cell<[u64; 2]>; 3],
     pub(crate) dim_plan: Cell<*const c_void>,
     pub(crate) keys: ScopeKeys,
     pub(crate) changed: *const i64,

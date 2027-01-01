@@ -1,7 +1,9 @@
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::scope::store::{
-    CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_HDR, SEC_SCOPE_L0_SLICE,
-    SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_TOPK, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER,
-    SIFT_PAGE_PAYLOAD, SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_META_MAGIC,
+    CScopePlaneSpan, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_HDR, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1,
+    SEC_SCOPE_L2, SEC_SCOPE_MEMBER_KEYS, SEC_SCOPE_TOPK, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_PAGE_PAYLOAD,
+    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_META_MAGIC,
     SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SEC_TOPK_BLOCKS, SIFT_SMETA_TOPK_WIDE,
 };
 use core::ffi::c_void;
@@ -15,22 +17,13 @@ const TOPK_BLOCK_SIZE: u64 = 8;
 pub(crate) use crate::f2::scope::store::chunk::part_plan::{le_u32, le_u64};
 pub(crate) use crate::host::read_u16_le as le_u16;
 use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_packed_read;
-pub(crate) use crate::scope::store::pg_leaf::sift_f2b_hook_write_add_len;
-use crate::scope::store::pg_leaf::sift_f2b_hook_write_mark;
 pub(crate) use crate::scope::store::pg_leaf::{
     count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused, count_reused_payload,
     sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow,
-    sift_f2b_hook_write_mark_reused, sift_f2b_hook_write_meta,
 };
 use crate::scope::store::syn_rt::ctree_verify_part as sift_f2b_hook_ctree_verify_part;
-fn raw_read(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-    crate::scope::store::section_read_bytes(obj, off, dst)
-}
-pub(crate) fn bytes_read(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-    crate::scope::store::section_read_bytes(obj, off, dst)
-}
 fn footer_span_sec(
-    obj: *const CSiftScopeSection,
+    obj: Section<'_>,
     e_off: u64,
     e_len: u64,
     width: u32,
@@ -39,7 +32,7 @@ fn footer_span_sec(
         return Ok(None);
     }
     let mut f = [0u8; 8];
-    raw_read(obj, e_off + e_len - 16, &mut f)?;
+    obj.read_into(e_off + e_len - 16, &mut f)?;
     let nrec = le_u32(&f, 0);
     let flags = le_u32(&f, 4);
     let extra = if (flags & SIFT_SEC_FOOTER_OFF64) != 0 { u64::from(nrec) * 4 } else { 0 };
@@ -54,18 +47,18 @@ fn footer_span_sec(
     Ok(Some(None))
 }
 pub(crate) unsafe fn sift_rs_f2b_plane_spans(
-    obj: *const CSiftScopeSection,
+    obj: Section<'_>,
     spans: *mut CScopePlaneSpan,
     count_out: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let obj_len = (*obj).len;
+        let obj_len = obj.len();
         if obj_len < 16 {
             *count_out = -1;
             return Ok(());
         }
         let mut tr = [0u8; 16];
-        raw_read(obj, obj_len - 16, &mut tr)?;
+        obj.read_into(obj_len - 16, &mut tr)?;
         let magic = le_u32(&tr, 0);
         let nsec = le_u32(&tr, 4);
         let dir_off = le_u64(&tr, 8);
@@ -79,7 +72,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
         }
         let mut dir_buf = vec![0u8; (nsec as usize) * 24];
         if !dir_buf.is_empty() {
-            raw_read(obj, dir_off, &mut dir_buf)?;
+            obj.read_into(dir_off, &mut dir_buf)?;
         }
         let mut hdr = [0u8; 160];
         let mut have_hdr = false;
@@ -89,7 +82,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
             let off = le_u64(b, 8);
             let len = le_u64(b, 16);
             if tag == SEC_SCOPE_HDR && len >= 160 {
-                raw_read(obj, off, &mut hdr)?;
+                obj.read_into(off, &mut hdr)?;
                 have_hdr = le_u32(&hdr, 0) == SIFT_SCOPE_META_MAGIC;
             }
         }
@@ -137,7 +130,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
                         let body = len.wrapping_sub(nblocks * TOPK_BLOCK_SIZE);
                         let nrec = body / u64::from(ring);
                         let mut end = [0u8; 8];
-                        raw_read(obj, off + len - TOPK_BLOCK_SIZE, &mut end)?;
+                        obj.read_into(off + len - TOPK_BLOCK_SIZE, &mut end)?;
                         let end_raw = u64::from(le_u32(&end, 0));
                         let end_stored = u64::from(le_u32(&end, 4));
                         if end_raw == body
@@ -154,7 +147,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
                     if len >= 32 && out_spans.len() + 2 <= SIFT_SCOPE_SECTIONS_CAP =>
                 {
                     let mut rh = [0u8; 32];
-                    raw_read(obj, off, &mut rh)?;
+                    obj.read_into(off, &mut rh)?;
                     let r_magic = le_u32(&rh, 0);
                     let r_ver = le_u16(&rh, 4);
                     let nentities = le_u32(&rh, 8);
@@ -181,72 +174,52 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
     }
 }
 /* ---- pack_chunk_io.c ---- */
-pub(crate) unsafe fn sift_rs_f2b_align_chunk_out(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    let (out_len, has_mark, _, _) = crate::scope::store::scope_write_meta(out);
-    let len64 = u64::from(len);
-    let fits_one_page = len64 > 0 && len64.div_ceil(SIFT_PAGE_PAYLOAD as u64) == 1;
-    if !has_mark
-        && fits_one_page
-        && (out_len + len64 - 1) / (SIFT_PAGE_PAYLOAD as u64) != out_len / (SIFT_PAGE_PAYLOAD as u64)
-    {
-        let next = (out_len / (SIFT_PAGE_PAYLOAD as u64) + 1) * (SIFT_PAGE_PAYLOAD as u64);
-        let pad = (next - out_len) as usize;
-        let zeros = vec![0u8; pad];
-        unsafe { crate::scope::store::common::write_scope_data(out, zeros.as_ptr().cast(), pad as u64) }?;
+pub(crate) fn align_chunk_out(out: &mut dyn ScopeOut, len: u32) -> Result<(), SiftError> {
+    let (at, len, page) = (out.len(), u64::from(len), SIFT_PAGE_PAYLOAD as u64);
+    if out.takes_marks() || len == 0 || len > page || (at + len - 1) / page == at / page {
+        return Ok(());
     }
-    Ok(())
+    out.append(&vec![0u8; (page - at % page) as usize])
 }
-pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+/// Appends a packed chunk of `old`, by reference when the output can, and returns where the chunk is.
+pub(crate) unsafe fn copy_reused_chunk(
+    out: &mut dyn ScopeOut,
     old: *mut c_void,
     old_off: u64,
     old_len: u32,
     align_page: bool,
-    off_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (out_len, has_mark, has_mark_reused, ref_reused) = crate::scope::store::scope_write_meta(out);
-        if ref_reused && (old_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
-            *off_out = old_off;
-            return Ok(());
-        }
-        let old_has_cow = if old.is_null() { false } else { sift_f2b_hook_ctree_has_cow(old.cast()) };
-        if has_mark_reused
-            && old_has_cow
-            && crate::scope::store::scope_write_try_mark_reused(out, old_off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)?
-        {
-            *off_out = out_len;
-            return Ok(());
-        }
-        count_reused_payload(u64::from(old_len));
-        let read_packed = |off_p: u64, dst_b: &mut [u8]| -> Result<(), SiftError> {
-            sift_f2b_hook_ctree_packed_read(old, off_p, dst_b.len() as u64, dst_b.as_mut_ptr().cast())
-        };
-        let off = if align_page && u64::from(old_len) <= (SIFT_PAGE_PAYLOAD as u64) {
-            let mut buf = vec![0u8; old_len as usize];
-            read_packed(old_off, &mut buf)?;
-            sift_rs_f2b_align_chunk_out(out, old_len)?;
-            crate::scope::store::scope_write_bytes(out, &buf)?;
-            crate::scope::store::scope_write_meta(out).0 - u64::from(old_len)
-        } else {
-            let start = out_len;
-            let mut buf = vec![0u8; SIFT_SCOPE_CHUNK_BYTES];
-            for at in (0..old_len).step_by(SIFT_SCOPE_CHUNK_BYTES) {
-                let n = (old_len - at).min(SIFT_SCOPE_CHUNK_BYTES as u32) as usize;
-                read_packed(old_off + u64::from(at), &mut buf[..n])?;
-                crate::scope::store::scope_write_bytes(out, &buf[..n])?;
-            }
-            start
-        };
-        if has_mark && old_len > 0 {
-            sift_f2b_hook_write_mark(out, off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)?;
-        }
-        *off_out = off;
-        Ok(())
+) -> Result<u64, SiftError> {
+    if out.refers_to_reused() && (old_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
+        return Ok(old_off);
     }
+    let start = out.len();
+    let old_has_cow = !old.is_null() && unsafe { sift_f2b_hook_ctree_has_cow(old.cast()) };
+    if old_has_cow && out.mark_reused(old_off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)? {
+        return Ok(start);
+    }
+    count_reused_payload(u64::from(old_len));
+    let read_packed = |off: u64, dst: &mut [u8]| unsafe {
+        sift_f2b_hook_ctree_packed_read(old, off, dst.len() as u64, dst.as_mut_ptr().cast())
+    };
+    let off = if align_page && old_len as usize <= SIFT_PAGE_PAYLOAD {
+        let mut buf = vec![0u8; old_len as usize];
+        read_packed(old_off, &mut buf)?;
+        align_chunk_out(out, old_len)?;
+        out.append(&buf)?;
+        out.len() - u64::from(old_len)
+    } else {
+        let mut buf = vec![0u8; SIFT_SCOPE_CHUNK_BYTES];
+        for at in (0..old_len).step_by(SIFT_SCOPE_CHUNK_BYTES) {
+            let n = (old_len - at).min(SIFT_SCOPE_CHUNK_BYTES as u32) as usize;
+            read_packed(old_off + u64::from(at), &mut buf[..n])?;
+            out.append(&buf[..n])?;
+        }
+        start
+    };
+    if old_len > 0 {
+        out.mark(off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)?;
+    }
+    Ok(off)
 }
 /* ---- chunk_tree_verify.c ---- */
 pub unsafe fn sift_rs_f2b_ctree_verify(

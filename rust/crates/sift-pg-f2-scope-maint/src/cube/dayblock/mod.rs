@@ -1,8 +1,7 @@
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_MEAS_ASIDE, SIFT_SCOPE_MEAS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP,
     SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayEntryC, SiftScopeDayTableC,
-    SiftScopeDictMapC, SiftScopeLeafAggC, SiftScopeMonthTableC, SiftScopeRowsC, SiftScopeShapeC, SiftScopeYearEntryC,
-    SiftScopeYearTableC, sift_f2a_write_len,
+    SiftScopeLeafAggC, SiftScopeMonthTableC, SiftScopeRowsC, SiftScopeShapeC, SiftScopeYearEntryC, SiftScopeYearTableC,
 };
 pub use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 use crate::f2::cube::cube::{
@@ -19,7 +18,7 @@ use crate::f2::cube::dayblock_sparse::{
 use crate::f2::cube::extrema::{leaf_add_val, leaf_merge, mm_all, mm_eq, mm_test, time_add_one, time_merge};
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, WireCurC, lz4_decompress_exact, lz4_try_compress, put_var, require_lz4, scope_inner_lz4,
-    si_append, wire_unzig, wire_zig,
+    wire_unzig, wire_zig,
 };
 use crate::f2::cube::{pfree, repalloc_or_alloc};
 use crate::host::{sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen};
@@ -37,7 +36,7 @@ pub const SIFT_DAYBLOCK_KNOWN: u8 = SIFT_DAYBLOCK_LZ4 | SIFT_DAYBLOCK_SPARSE | S
 #[unsafe(no_mangle)]
 pub static sift_test_scope_force_dense: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 use crate::f2::cube::cube::floor_div as floor_div64;
-pub extern "C" fn sift_scope_day_of(ts: i64) -> i32 {
+pub fn sift_scope_day_of(ts: i64) -> i32 {
     floor_div64(ts, SIFT_AGG_USECS_PER_DAY) as i32
 }
 pub(crate) fn sift_scope_day_start(day_id: i32) -> i64 {
@@ -65,13 +64,13 @@ pub const fn sift_day_time_ok(ts: i64) -> bool {
 pub(crate) fn sift_scope_year_of(month_id: i32) -> i32 {
     2000 + floor_div64(i64::from(month_id), 12) as i32
 }
-pub extern "C" fn sift_scope_month_start(month_id: i32) -> i64 {
+pub fn sift_scope_month_start(month_id: i32) -> i64 {
     if month_id >= scope_month_of(i64::MAX) { i64::MAX } else { sift_scope_month_first(month_id) }
 }
 pub fn sift_scope_month_end(month_id: i32) -> i64 {
     if month_id >= scope_month_of(i64::MAX) { i64::MAX } else { sift_scope_month_first(month_id + 1) }
 }
-pub unsafe extern "C" fn sift_sday_init(t: *mut SiftScopeDayTableC) {
+pub unsafe fn sift_sday_init(t: *mut SiftScopeDayTableC) {
     if !t.is_null() {
         unsafe { *t = sift_pg_base::zero::FromZeros::new_zeroed() };
     }
@@ -94,7 +93,7 @@ pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
         *t = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-pub unsafe extern "C" fn sift_sday_sort(ct: *const SiftScopeDayTableC) {
+pub unsafe fn sift_sday_sort(ct: *const SiftScopeDayTableC) {
     unsafe {
         let t = &mut *ct.cast_mut();
         crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.day_id);
@@ -214,7 +213,6 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
     r: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
-    _map: *const SiftScopeDictMapC,
     bin_cut: *const [f64; 2],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -327,7 +325,6 @@ pub unsafe fn sift_rs_f2a_sday_merge_cube(
     shape: SiftScopeShapeC,
     day_id: i32,
     src: &SiftScopeCubeAccC,
-    _map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sday_merge_cube_inner(t, shape, day_id, src) }
 }
@@ -335,7 +332,6 @@ pub unsafe fn sift_rs_f2a_sday_merge(
     dst: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     src: *const SiftScopeDayTableC,
-    _map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sr = &*src;

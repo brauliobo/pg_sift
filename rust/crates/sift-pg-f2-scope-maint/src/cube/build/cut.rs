@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::gran_source::in_context;
 use crate::f2::cube::cube::{scope_month_of, sift_rs_f2a_smonth_add_rows};
 use crate::f2::cube::dayblock::{sift_day_time_ok, sift_rs_f2a_sday_add_rows};
 use crate::f2::cube::evict::sbld_l1_meas_only;
@@ -22,7 +23,6 @@ unsafe fn direct_fold_l1_run(
     rids_ptr: *const u32,
     rstart: u32,
     rlen: u32,
-    map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (kr, rr) = (&mut *k, &*rows);
@@ -31,28 +31,27 @@ unsafe fn direct_fold_l1_run(
         let l1_meas = sbld_l1_meas_only(sp);
         let ht = sp.time_leaf >= 0;
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-        let l1_map = if l1_meas { ptr::null() } else { map };
-        sift_rs_f2a_scube_add_rows(&mut kr.l1_all, rows, rids_ptr, rlen, l1_map, sp.bin_cut_ptr)?;
+        sift_rs_f2a_scube_add_rows(&mut kr.l1_all, rows, rids_ptr, rlen, sp.bin_cut_ptr)?;
         if l1_meas {
-            sift_rs_f2a_scube_add_rows(&mut kr.l2_all, rows, rids_ptr, rlen, map, sp.bin_cut_ptr)?;
+            sift_rs_f2a_scube_add_rows(&mut kr.l2_all, rows, rids_ptr, rlen, sp.bin_cut_ptr)?;
         }
         if ht {
             if l1_meas {
-                sift_rs_f2a_smonth_add_rows(&mut kr.l2_months, sh, rows, rids_ptr, rlen, map, sp.bin_cut_ptr)?;
+                sift_rs_f2a_smonth_add_rows(&mut kr.l2_months, sh, rows, rids_ptr, rlen, sp.bin_cut_ptr)?;
             }
             if !rdm {
-                sift_rs_f2a_smonth_add_rows(&mut kr.l1_months, l1_sh, rows, rids_ptr, rlen, l1_map, sp.bin_cut_ptr)?;
+                sift_rs_f2a_smonth_add_rows(&mut kr.l1_months, l1_sh, rows, rids_ptr, rlen, sp.bin_cut_ptr)?;
             } else if !rr.time.is_null() {
                 for r in rstart..(rstart + rlen) {
                     if (rr.time_null.is_null()
                         || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize] == 0)
                         && !sift_day_time_ok(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[r as usize])
                     {
-                        sift_rs_f2a_smonth_add_rows(&mut kr.l1_months, l1_sh, rows, &r, 1, l1_map, sp.bin_cut_ptr)?;
+                        sift_rs_f2a_smonth_add_rows(&mut kr.l1_months, l1_sh, rows, &r, 1, sp.bin_cut_ptr)?;
                     }
                 }
             }
-            sift_rs_f2a_sday_add_rows(&mut kr.l1_days, l1_sh, rr, rids_ptr, rlen, ptr::null(), sp.bin_cut_ptr)?;
+            sift_rs_f2a_sday_add_rows(&mut kr.l1_days, l1_sh, rr, rids_ptr, rlen, sp.bin_cut_ptr)?;
             if !rr.time.is_null() {
                 let arr = kr.narrivals;
                 for r in rstart..(rstart + rlen) {
@@ -158,10 +157,9 @@ unsafe fn fold_member_cube(
             } else {
                 ptr::null()
             },
-            map: ptr::null(),
         };
         if !thin.is_null() {
-            sift_rs_f2a_scube_merge(thin, &mfr.all, ptr::null())?;
+            sift_rs_f2a_scube_merge(thin, &mfr.all)?;
         }
         sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, excl)
     }
@@ -172,7 +170,6 @@ unsafe fn cut_apply_excl_run(
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
     rows: *const SiftScopeRowsC,
-    map: *const SiftScopeDictMapC,
     gidx: u32,
     rn: &SiftMemberRunC,
     folds: *mut SiftMemberFoldC,
@@ -198,7 +195,7 @@ unsafe fn cut_apply_excl_run(
             }
             return Ok(());
         }
-        sift_rs_f2a_sbld_cut_excl_rows(b, k, rows, map, u32::from(rn.start), u32::from(rn.len))?;
+        sift_rs_f2a_sbld_cut_excl_rows(b, k, rows, u32::from(rn.start), u32::from(rn.len))?;
         if keep_dual {
             let mem = *(&*rows).member.add(usize::from(rn.start));
             let coded = !(&*k).members_unknown;
@@ -246,7 +243,6 @@ pub(super) unsafe fn granule_cut(
         }
         let mut rows_full: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows_full = &mut rows_full;
-        let mut map = ptr::null();
         rows_full.want_filter = sp.row_filter || (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
         let nrings = *v.nrings;
         for r in 1..(nrings as usize) {
@@ -254,7 +250,7 @@ pub(super) unsafe fn granule_cut(
                 rows_full.want_extra |= 1u8 << (r - 1);
             }
         }
-        sift_f2a_gran_source_rows(src, gidx, *v.caller_ptr, rows_full, &mut map)?;
+        in_context(*v.caller_ptr, || (*src).rows(gidx, rows_full))?;
         let rows = rows_full.as_rows();
         want_em = want_em && sift_em_live(*v.em_ptr);
         if rows.n == 0 {
@@ -333,7 +329,7 @@ pub(super) unsafe fn granule_cut(
             }
             if want_em && sbld_em_in_shard(sp, m) {
                 for j in start..(start + len) {
-                    status = sift_rs_f2a_em_add_row_map(*v.em_ptr, m, rows, j, map, u8::from(excl));
+                    status = sift_rs_f2a_em_add_row_map(*v.em_ptr, m, rows, j, u8::from(excl));
                     if !status.is_ok() {
                         break;
                     }
@@ -406,7 +402,9 @@ pub(super) unsafe fn granule_cut(
             }
             return status;
         }
-        sift_f2a_bld_testing_memberships(b, mset.row_total, !mset.file.is_null());
+        if !mset.file.is_null() {
+            sift_f2a_bld_testing_member_spill();
+        }
         let sel = if !mset.items.is_null() {
             mset.items.cast::<u32>()
         } else {
@@ -437,7 +435,7 @@ pub(super) unsafe fn granule_cut(
         let mut seen: *mut u32 = ptr::null_mut();
         let mut seen_gen = 0u32;
         if fold_members {
-            status = sift_rs_f2a_sbld_fold_members(&mut *b, rows, map, mset.runs, mset.nruns, mset.nuniq, &mut folds);
+            status = sift_rs_f2a_sbld_fold_members(&mut *b, rows, mset.runs, mset.nruns, mset.nuniq, &mut folds);
             if status.is_ok() {
                 seen = palloc_in(v.gran_cx, size_of::<u32>() * (mset.nuniq as usize), true).cast::<u32>();
             }
@@ -472,7 +470,7 @@ pub(super) unsafe fn granule_cut(
                     }
                     for &s in sift_pg_base::guard::opt_slice(sel, nruns as usize) {
                         let rn = sel_run_at(runs, s, 1);
-                        status = cut_apply_excl_run(b, v, sp, k, rows, map, gidx, &rn, folds, seen, pgen, dual);
+                        status = cut_apply_excl_run(b, v, sp, k, rows, gidx, &rn, folds, seen, pgen, dual);
                         if !status.is_ok() {
                             break;
                         }
@@ -550,16 +548,15 @@ pub(super) unsafe fn granule_cut(
                         let (rlen, rstart) = (u32::from(rn.len), u32::from(rn.start));
                         let rids_ptr = IDENTITY_RIDS.as_ptr().add(rstart as usize);
                         if stored {
-                            status =
-                                sift_rs_f2a_scube_add_rows(&raw mut thin, rows, rids_ptr, rlen, map, sp.bin_cut_ptr);
+                            status = sift_rs_f2a_scube_add_rows(&raw mut thin, rows, rids_ptr, rlen, sp.bin_cut_ptr);
                             if !status.is_ok() {
                                 break;
                             }
                         }
                         if (&*k).l1_rows.len == 0 && ((&*k).l1_all.row_count > 0 || (independent && nkey_inc >= 8)) {
-                            status = direct_fold_l1_run(sp, k, rows, rids_ptr, rstart, rlen, map);
+                            status = direct_fold_l1_run(sp, k, rows, rids_ptr, rstart, rlen);
                         } else {
-                            status = sift_rs_f2a_sbld_l1_push_rows(&mut *b, k, rows, rids_ptr, rlen, map);
+                            status = sift_rs_f2a_sbld_l1_push_rows(&mut *b, k, rows, rids_ptr, rlen);
                         }
                         if !status.is_ok() {
                             break;
@@ -588,7 +585,7 @@ pub(super) unsafe fn granule_cut(
             let mut slice = SIFT_SCOPE_PURE_GRANULE;
             if status.is_ok() {
                 if stored {
-                    status = store_slice(b, v, sp, gidx, &raw const thin, &mut slice);
+                    status = store_slice(v, sp, gidx, &raw const thin, &mut slice);
                 } else if nkey_inc != h.nrows {
                     slice = SIFT_SCOPE_INLINE_SCAN;
                 }

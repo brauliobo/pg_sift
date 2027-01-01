@@ -3,10 +3,9 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_PURE_GRANULE, SIFT_SLA_BINS, SIFT_SLA_SKIP,
     SIFT_SLA_SUMSQ_OVF, SIFT_SMETA_CLUSTERED_11, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED,
     SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
-    SiftScopeDayTableC, SiftScopeDictMapC, SiftScopeDirtyC, SiftScopeGranCubeC, SiftScopeGranRangeC, SiftScopeGranRefC,
-    SiftScopeL1NodeC, SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC,
-    SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC, sift_f2a_gran_source_cube, sift_f2a_gran_source_rows,
-    sift_f2a_l1_encode_full, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub, sift_f2a_scope_node_at,
+    SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeLeafAggC,
+    SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
+    SiftScopeSubLossC, sift_f2a_l1_encode_full, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub,
     sift_f2a_scope_node_part_id, sift_f2a_scope_slice_cube_needs, sift_f2a_spec_sub_info,
 };
 use crate::f2::cube::cube::{
@@ -224,7 +223,7 @@ unsafe fn add_leaves(
                 }
             }
             if !day.is_null() {
-                sift_rs_f2a_sday_merge(day, l1_sh, &ag.days, ptr::null())?;
+                sift_rs_f2a_sday_merge(day, l1_sh, &ag.days)?;
             }
         }
         Ok(())
@@ -312,7 +311,7 @@ unsafe fn sub_month_table(
 }
 /// Whether `key` had `member` when the summary was built; `None` when the summary cannot tell.
 unsafe fn old_member_owned(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     d: *const SiftScopeDirtyC,
     pm: *const SiftScopePairMapC,
@@ -320,15 +319,15 @@ unsafe fn old_member_owned(
     member: i64,
 ) -> Result<Option<bool>, SiftError> {
     unsafe {
-        let oldr = &*old;
-        if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
+        let oldr = old;
+        if oldr.pair_ckpt_v2.len() > 0 || oldr.member_keys.len() > 0 {
             let keys = crate::f2::cube::dirty::load_member_keys_vec(old, member)?;
             return Ok(Some(keys.binary_search(&key).is_ok()));
         }
-        if (oldr.hdr.flags & SIFT_SMETA_CLUSTERED_11) != 0 && oldr.ent_route.len > 0 {
+        if (oldr.hdr.flags & SIFT_SMETA_CLUSTERED_11) != 0 && oldr.ent_route.len() > 0 {
             let mut homes = [0i64; 4];
             let mut nh = 0u32;
-            let kind = sift_rs_f2a_scope_ent_route(old.cast(), member, homes.as_mut_ptr(), 4, &mut nh)?;
+            let kind = sift_rs_f2a_scope_ent_route(old, member, homes.as_mut_ptr(), 4, &mut nh)?;
             return Ok(Some(kind != 0 && nh > 0 && homes[0] == key));
         }
         if !d.is_null() {
@@ -362,7 +361,6 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     dst: *mut SiftKeySubStateC,
     rows: *const SiftScopeRowsC,
     r: u32,
-    map: *const SiftScopeDictMapC,
     bin_cut: *const [f64; 2],
     is_excl: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -375,15 +373,15 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
         } else {
             (ptr::from_mut(&mut dr.all), ptr::from_mut(&mut dr.months), ptr::from_mut(&mut dr.days))
         };
-        scube_add_row_inner(all, rows, r, map, bin_cut)?;
+        scube_add_row_inner(all, rows, r, bin_cut)?;
         let has_t = dr.has_time
             && !rr.time.is_null()
             && (rr.time_null.is_null() || {
                 sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize] == 0
             });
         if has_t {
-            { sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, map, bin_cut) }?;
-            sift_rs_f2a_sday_add_rows(days, dr.l1_sh, &*rows, &r, 1, map, bin_cut)?;
+            { sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, bin_cut) }?;
+            sift_rs_f2a_sday_add_rows(days, dr.l1_sh, &*rows, &r, 1, bin_cut)?;
         }
         Ok(())
     }

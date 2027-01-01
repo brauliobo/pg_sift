@@ -1,11 +1,11 @@
+use crate::cube::abi::Section;
 use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP, SIFT_MPOST_PART_COARSE,
     SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER, SiftMemberPostBlockC, SiftMemberPostHdrC,
     SiftMemberPostPartC, SiftMpostAccC, SiftMpostLayoutC, SiftMpostWriterC, SiftScopeMetaC, SiftScopePartMapEntryC,
-    SiftScopePoolBudgetC, SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_merge_job_mpost_info,
-    sift_f2a_mpost_call_hit_cb, sift_f2a_mpost_map_gidx, sift_f2a_mpost_stat_add, sift_f2a_phase_visit_mpost_read,
-    sift_f2a_refresh_job_mpost_info, sift_f2a_scpool_close, sift_f2a_scpool_init, sift_f2a_scpool_meta,
-    sift_f2a_v3_copy_parts,
+    SiftScopePoolBudgetC, SiftScopeSectionC, sift_f2a_merge_job_mpost_info, sift_f2a_mpost_call_hit_cb,
+    sift_f2a_mpost_map_gidx, sift_f2a_mpost_stat_add, sift_f2a_phase_visit_mpost_read, sift_f2a_refresh_job_mpost_info,
+    sift_f2a_scpool_init, sift_f2a_scpool_meta, sift_f2a_v3_copy_parts,
 };
 use crate::f2::cube::mpost::{
     mw_push_block_inner, sift_mpost_build_layout, sift_mpost_local_to_global, sift_mpost_note_coarse,
@@ -19,7 +19,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_part::rdep::RdepDir;
-use sift_pg_base::guard::opt_slice;
+use sift_host::SiftError;
 pub(crate) mod lookup;
 pub(crate) mod merge;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
@@ -33,38 +33,38 @@ enum LookupStatus {
     Corrupt,
 }
 unsafe fn mpost_read_hdr(
-    s: &SiftScopeSectionC,
+    s: Section<'_>,
     h: &mut SiftMemberPostHdrC,
     total_blocks: Option<&mut u64>,
 ) -> Result<bool, sift_host::SiftError> {
     let hsz = size_of::<SiftMemberPostHdrC>() as u64;
-    if s.len < hsz {
+    if s.len() < hsz {
         return Ok(false);
     }
-    unsafe { sift_f2a_bytes_read(ptr::from_ref(s), 0, hsz, ptr::from_mut(h).cast()) }?;
+    s.read(0).map(|v| *h = v)?;
     let valid_ver = (h.magic == SIFT_MPOST_MAGIC && h.version == SIFT_MPOST_VER)
         || (h.magic == SIFT_MPOST_V2_MAGIC && h.version == SIFT_MPOST_V2_VER);
     if !valid_ver
         || (h.flags & !SIFT_MPOST_HDR_RDEP) != 0
         || ((h.flags & SIFT_MPOST_HDR_RDEP) == 0 && h.reserved != 0)
         || h.parts_off != hsz
-        || h.parts_off > s.len
+        || h.parts_off > s.len()
     {
         return Ok(false);
     }
     if (h.flags & SIFT_MPOST_HDR_RDEP) != 0
         && (u64::from(h.reserved) < SIFT_RDEP_DIR_HDR_SIZE
-            || u64::from(h.reserved) > s.len
-            || h.data_off > s.len - u64::from(h.reserved))
+            || u64::from(h.reserved) > s.len()
+            || h.data_off > s.len() - u64::from(h.reserved))
     {
         return Ok(false);
     }
     let psz = size_of::<SiftMemberPostPartC>() as u64;
-    if u64::from(h.nparts) > (s.len - h.parts_off) / psz {
+    if u64::from(h.nparts) > (s.len() - h.parts_off) / psz {
         return Ok(false);
     }
     let parts_end = h.parts_off + u64::from(h.nparts) * psz;
-    if h.blocks_off != parts_end || h.blocks_off > h.data_off || h.data_off > s.len {
+    if h.blocks_off != parts_end || h.blocks_off > h.data_off || h.data_off > s.len() {
         return Ok(false);
     }
     let bsz = size_of::<SiftMemberPostBlockC>() as u64;
@@ -196,29 +196,25 @@ fn mpost_step_member(cur: &mut WireCurC, cur_mem: &mut i64, member_hi: i64) -> b
     true
 }
 pub(super) unsafe fn mpost_read_block_desc(
-    s: &SiftScopeSectionC,
+    s: Section<'_>,
     h: &SiftMemberPostHdrC,
     idx: u64,
 ) -> Result<SiftMemberPostBlockC, sift_host::SiftError> {
     let bsz = size_of::<SiftMemberPostBlockC>() as u64;
-    unsafe { crate::f2::cube::read_pod(ptr::from_ref(s), h.blocks_off + idx * bsz) }
+    s.read(h.blocks_off + idx * bsz)
 }
 pub(super) unsafe fn mpost_with_block_view<R>(
-    s: &SiftScopeSectionC,
+    s: Section<'_>,
     h: &SiftMemberPostHdrC,
     blk: &SiftMemberPostBlockC,
     run: impl FnOnce(*const c_char) -> Result<R, sift_host::SiftError>,
 ) -> Result<R, sift_host::SiftError> {
-    unsafe {
-        let (owned, raw) =
-            crate::f2::cube::bytes_view(ptr::from_ref(s), h.data_off + blk.data_off, u64::from(blk.data_len))?;
-        let res = run(raw);
-        pfree(owned);
-        res
-    }
+    let raw = s.view(h.data_off + blk.data_off, u64::from(blk.data_len))?;
+    let res = run(raw.as_ptr().cast());
+    res
 }
 unsafe fn mpost_validate_block(
-    s: &SiftScopeSectionC,
+    s: Section<'_>,
     h: &SiftMemberPostHdrC,
     data_cap: u64,
     p: &SiftMemberPostPartC,
@@ -262,7 +258,7 @@ unsafe fn mpost_validate_block(
     }
 }
 unsafe fn mpost_validate_part(
-    s: &SiftScopeSectionC,
+    s: Section<'_>,
     h: &SiftMemberPostHdrC,
     nb: u64,
     data_cap: u64,
@@ -302,63 +298,55 @@ unsafe fn mpost_validate_part(
     }
     Ok(sum_members == u64::from(p.nmembers) && prev_member == p.member_hi)
 }
-pub unsafe fn sift_rs_f2a_mpost_check(
-    s: *const SiftScopeSectionC,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_mpost_check(s: Section<'_>) -> Result<bool, SiftError> {
     unsafe {
-        let sr = {
-            sift_f2a_phase_visit_mpost_read(1);
-            *ok_out = false;
-            &*s
-        };
+        sift_f2a_phase_visit_mpost_read(1);
         let mut h = SiftMemberPostHdrC::default();
         let mut nb = 0u64;
-        if !mpost_read_hdr(sr, &mut h, Some(&mut nb))? {
-            return Ok(());
+        if !mpost_read_hdr(s, &mut h, Some(&mut nb))? {
+            return Ok(false);
         }
         let data_cap = if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-            sr.len - u64::from(h.reserved) - h.data_off
+            s.len() - u64::from(h.reserved) - h.data_off
         } else {
-            sr.len - h.data_off
+            s.len() - h.data_off
         };
         if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-            let (owned, raw) = crate::f2::cube::bytes_view(s, sr.len - u64::from(h.reserved), u64::from(h.reserved))?;
-            let valid = RdepDir::open_checked(opt_slice(raw.cast(), h.reserved as usize)).is_ok();
-            pfree(owned);
+            let raw = s.view(s.len() - u64::from(h.reserved), u64::from(h.reserved))?;
+            let valid = RdepDir::open_checked(&raw).is_ok();
+            drop(raw);
             if !valid {
-                return Ok(());
+                return Ok(false);
             }
         }
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         let mut prev_pid = 0u64;
         for i in 0..h.nparts {
-            let p: SiftMemberPostPartC = crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz)?;
+            let p: SiftMemberPostPartC = s.read(h.parts_off + u64::from(i) * psz)?;
             if i > 0 && p.part_id <= prev_pid {
-                return Ok(());
+                return Ok(false);
             }
-            if !mpost_validate_part(sr, &h, nb, data_cap, &p)? {
-                return Ok(());
+            if !mpost_validate_part(s, &h, nb, data_cap, &p)? {
+                return Ok(false);
             }
             prev_pid = p.part_id;
         }
         for i in 0..nb {
-            let b = mpost_read_block_desc(sr, &h, i)?;
+            let b = mpost_read_block_desc(s, &h, i)?;
             if b.flags != 0
                 || b.nmembers == 0
                 || u32::from(b.nmembers) > SIFT_MPOST_BLOCK
                 || b.data_off > data_cap
                 || u64::from(b.data_len) > data_cap - b.data_off
             {
-                return Ok(());
+                return Ok(false);
             }
         }
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 unsafe fn mpost_lookup_in_part(
-    s: &SiftScopeSectionC,
+    s: Section<'_>,
     h: &SiftMemberPostHdrC,
     data_cap: u64,
     p: &SiftMemberPostPartC,

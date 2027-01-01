@@ -4,10 +4,9 @@
  *   part        a part image as object storage serves it (sift_part_open_desc of a remote part: col/f2/part/format.c), every section read with its checksum, the pre-aggregates
  *               (SEC_PREAGG v2, col/f2/preagg/v2_read.c) of every cube and granule, and the skipping indexes (SEC_SKIP_INDEX, sift_skip_check); arg bit 0 makes the header name the part
  *               and the checksums of the sections match, so that what is behind them is read
- *   scope_obj   a scope object (sift_scope_meta_open, col/f2/cube/object.c and map_meas.c): its roots, nodes, cubes, references, part map and entity-month lookups
- *   dayblock    the day cubes of a scope: arg 0 the days of a node (sift_l1_days_read), 1 the excluded rows (sift_l1_excl_read), 2 a day block of a month
- *               (sift_dayblock_unpack_to_table, the entry in the first bytes) (col/f2/cube/dayblock.c)
- *   ent_month   a SEC_SCOPE_ENTITY_MONTH section (col/f2/cube/ent_month_read.c) merged into a new one; its seeds come from the accumulator of col/f2/cube/ent_month.c
+ *   scope_obj   a scope object (sift_test_scope_walk): its roots, nodes, cubes, references, part map and entity-month lookups
+ *   dayblock    the day cubes of a scope (sift_test_dayblocks_read): arg 0 the days of a node, 1 the excluded rows, 2 a day block of a month, the entry in the first bytes
+ *   ent_month   an entity-month section (sift_test_entity_months_merge) merged into a new one
  */
 #include "postgres.h"
 
@@ -23,6 +22,7 @@
 #include "col/skip/skip.h"
 #include "postgres/ffi.h"
 #include "f2sec.h"
+#include "test/common/cube.h"
 #include "shim.h"
 #include "../unit/col/granule/fixture.h"
 
@@ -33,7 +33,6 @@ SiftPreaggRefreshStats sift_preagg_refresh_stats;
 #define PART_GEN	7
 #define PART_ID		3
 #define MAX_WALK	64
-#define MAX_REFS	(1U << 16)
 
 static const uint8 *part_img;
 static uint32 part_len;
@@ -167,125 +166,31 @@ part_run(void *a)
 	sift_skip_check(rel, part);
 }
 
-static void
-refs_of_key(const SiftScopeMeta *m, const SiftScopeL2Root *r)
-{
-	uint32		n = sift_scope_key_refs(m, r, NULL);
-
-	if (n <= MAX_REFS)
-		(void) sift_scope_key_refs(m, r, palloc(Max(n, 1) * sizeof(SiftScopeGranRef)));
-}
-
-static void
-scope_walk(const SiftScopeMeta *m)
-{
-	SiftScopeCubeAcc *acc = palloc0(sizeof(SiftScopeCubeAcc));
-	uint64		gen;
-	uint32		gid;
-
-	for (uint32 i = 0; i < Min(m->hdr.nkeys, MAX_WALK); i++)
-	{
-		SiftScopeL2Root rb, fb;
-		const SiftScopeL2Root *r = sift_scope_root_at(m, i, &rb);
-
-		if (sift_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, acc))
-			sift_scube_free(acc);
-		refs_of_key(m, r);
-		(void) sift_scope_l2_find(m, r->scope_key, &fb);
-	}
-	for (uint32 i = 0; i < Min(m->hdr.nl1_nodes, MAX_WALK); i++)
-	{
-		SiftScopeL1Node nb;
-		const SiftScopeL1Node *n = sift_scope_node_at(m, i, &nb);
-
-		if (sift_scope_node_cube(m, n, SIFT_SCOPE_NO_MONTH, acc))
-			sift_scube_free(acc);
-		(void) sift_scope_node_refs(m, n, palloc(Max(n->nrefs, 1) * sizeof(SiftScopeGranRef)));
-	}
-	for (uint32 g = 0; g < Min(m->hdr.total_granules, MAX_WALK); g++)
-		(void) sift_scope_gidx_part(m, g, &gen, &gid);
-	if (m->entity_month.len > 0)
-		for (int64 e = -1; e < 4; e++)
-			if (sift_scope_entity_month_cube(m, e, PG_INT32_MIN + 1, PG_INT32_MAX, true, true, acc->shape, acc))
-				sift_scube_free(acc);
-}
-
 void
 scope_obj_run(void *a)
 {
 	Job		   *j = a;
-	SiftScopeMeta *m = palloc0(sizeof(SiftScopeMeta));
 
-	if (!sift_scope_meta_open(m, (const char *) j->p, j->len))
-		return;
-	scope_walk(m);
-	sift_scope_meta_close(m);
+	sift_test_scope_walk(j->p, j->len);
 }
 
 void
 dayblock_run(void *a)
 {
 	Job		   *j = a;
-	SiftScopeDayTable days;
-	SiftScopeMonthTable months;
-	SiftScopeCubeAcc *all = palloc0(sizeof(SiftScopeCubeAcc));
-	SiftScopeDayBlockEntry e;
 
-	sift_sday_init(&days);
-	sift_smonth_init(&months);
-	switch (j->arg % 3)
-	{
-		case 0:
-			(void) sift_l1_days_read((const char *) j->p, j->len, &days);
-			break;
-		case 1:
-			(void) sift_l1_excl_read((const char *) j->p, j->len, all, &months, &days);
-			break;
-		default:
-			if (j->len < sizeof(e))
-				return;
-			memcpy(&e, j->p, sizeof(e));
-			e.len = j->len - sizeof(e);
-			if (!(e.flags & SIFT_DAYBLOCK_LZ4))
-				e.raw_len = e.len;
-			(void) sift_dayblock_unpack_to_table((const char *) j->p + sizeof(e), &e, &days);
-	}
-	sift_sday_free(&days);
-	sift_smonth_free(&months);
-}
-
-static void
-append_str(void *arg, const void *bytes, uint64 n)
-{
-	appendBinaryStringInfo((StringInfo) arg, bytes, n);
+	sift_test_dayblocks_read(j->arg % 3, j->p, j->len);
 }
 
 void
 ent_month_run(void *a)
 {
 	Job		   *j = a;
-	SiftScopeSection sec = {.p = (const char *) j->p,.len = j->len};
-	StringInfoData out;
-	SiftScopeWrite w = {.append = append_str,.arg = &out};
 
-	initStringInfo(&out);
-	if (sift_em_nentries(&sec) > 0)
-		sift_em_merge_sections(&sec, 1, &w);
+	sift_test_entity_months_merge(j->p, j->len);
 }
 
 /* ---- the seeds, from the writers ---- */
-
-static SiftScopeCubeAcc *
-seed_cube(uint64 rows, int64 t)
-{
-	SiftScopeCubeAcc *acc = palloc0(sizeof(SiftScopeCubeAcc));
-
-	acc->row_count = rows;
-	acc->time_min = t;
-	acc->time_max = t + 3600;
-	acc->has_time = true;
-	return acc;
-}
 
 static void
 put_sec(StringInfo obj, SiftScopeSecEntry *dir, int *n, uint16 tag, const void *p, uint32 len)
@@ -352,51 +257,23 @@ gen_scope_obj(const char *dir, int mode, uint32 nkeys)
 }
 
 static void
-gen_dayblocks(const char *dir, int mode)
+gen_cubes(const char *dir, int mode_part)
 {
-	SiftScopeDayTable days;
-	SiftScopeMonthTable months;
-	SiftScopeCubeAcc *c = seed_cube(5, 86400 * 10);
-	StringInfoData out, blk;
-	SiftScopeWrite w = {.append = append_str,.arg = &blk};
-	SiftScopeDayBlockEntry e = {0};
-	const int32 month = 300,
-				day0 = sift_scope_day_of(sift_scope_month_start(month));
+	static const struct
+	{
+		const char *name;
+		int			mode;
+		uint32		arg;
+	}			seeds[] = {{"days", 2, 0}, {"excl", 2, 1}, {"dayblock", 2, 2}, {"ent-month", 3, 0}};
 
-	sift_sday_init(&days);
-	sift_smonth_init(&months);
-	for (int32 d = 0; d < 6; d++)
-		sift_sday_merge_cube(&days, c->shape, day0 + d * 3, c, NULL);
-	sift_smonth_merge_cube(&months, c->shape, month, c, NULL);
-	initStringInfo(&out);
-	sift_l1_days_write(&days, &out);
-	fz_emit(dir, "days", mode, 0, out.data, out.len);
-	resetStringInfo(&out);
-	sift_l1_excl_write(c, &months, &days, &out);
-	fz_emit(dir, "excl", mode, 1, out.data, out.len);
-	initStringInfo(&blk);
-	sift_sday_sort(&days);
-	sift_dayblock_pack_month(0, month, &days, 0, days.n, &w, 0, &e);
-	resetStringInfo(&out);
-	appendBinaryStringInfo(&out, (const char *) &e, sizeof(e));
-	appendBinaryStringInfo(&out, blk.data, blk.len);
-	fz_emit(dir, "dayblock", mode, 2, out.data, out.len);
-}
+	for (uint32 kind = 0; kind < lengthof(seeds); kind++)
+	{
+		StringInfoData out;
 
-static void
-gen_ent_month(const char *dir, int mode)
-{
-	SiftEntityMonthAcc *em = sift_em_begin(CurrentMemoryContext, (SiftScopeShape) {0}, NULL, 1 << 20, 0);
-	SiftScopeCubeAcc *c = seed_cube(3, 0);
-	StringInfoData out;
-	SiftScopeWrite w = {.append = append_str,.arg = &out};
-
-	for (int64 e = 0; e < 40; e++)
-		sift_em_add_cube(em, e * 7 - 20, 590 + (int32) (e % 5), (uint8) (e % 2), c);
-	initStringInfo(&out);
-	if (!sift_em_finish(em, &w))
-		abort();
-	fz_emit(dir, "ent-month", mode, 0, out.data, out.len);
+		initStringInfo(&out);
+		sift_test_seed(kind, &out);
+		fz_emit(dir, seeds[kind].name, mode_part + seeds[kind].mode, seeds[kind].arg, out.data, out.len);
+	}
 }
 
 /* A part of two granules in memory: a pre-aggregate cube of all rows with an empty granule and one cell, and the skipping indexes of one integer column */
@@ -442,6 +319,5 @@ f2sec_gen(const char *dir, int mode_part)
 	gen_part(dir, mode_part);
 	gen_scope_obj(dir, mode_part + 1, 0);
 	gen_scope_obj(dir, mode_part + 1, 1);
-	gen_dayblocks(dir, mode_part + 2);
-	gen_ent_month(dir, mode_part + 3);
+	gen_cubes(dir, mode_part);
 }

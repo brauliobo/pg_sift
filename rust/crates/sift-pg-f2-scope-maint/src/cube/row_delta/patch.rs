@@ -1,4 +1,6 @@
 use super::*;
+use crate::cube::gran_source::in_context;
+use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
 unsafe fn spec_row_delta_info(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
@@ -12,9 +14,9 @@ unsafe fn spec_row_delta_info(
     (spec_shape, bin_cut, taken_src, moves)
 }
 unsafe fn with_l2_and_psub(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
-    on_loaded: impl FnOnce(&mut SiftKeySubStateC, *mut PartSubCtx) -> Result<(), sift_host::SiftError>,
+    on_loaded: impl FnOnce(&mut SiftKeySubStateC, *mut PartSubCtx<'_>) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*p;
@@ -33,10 +35,10 @@ unsafe fn with_l2_and_psub(
 }
 unsafe fn finish_patch_plan(
     job: *mut crate::cube::abi::RustRefreshJob,
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
-    psub: *mut PartSubCtx,
+    psub: *mut PartSubCtx<'_>,
     gone: &SiftDsetGoneC,
     dl: &mut Delta,
     patched: *mut SiftKeyNodeRecC,
@@ -119,7 +121,7 @@ unsafe fn finish_patch_plan(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: &SiftScopeDirtyC,
@@ -136,7 +138,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         sift_f2a_phase_visit_row_delta(8);
         let (oldr, dr, pr) = {
             *ok_out = false;
-            (&*old, d, &mut *p)
+            (old, d, &mut *p)
         };
         let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(spec);
         if !dr.rows_only
@@ -197,10 +199,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
 }
 unsafe fn run_l1_patch_loop(
     job: *mut crate::cube::abi::RustRefreshJob,
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
-    psub: *mut PartSubCtx,
+    psub: *mut PartSubCtx<'_>,
     dl: &mut Delta,
     l1_first: u32,
     l1_count: u32,
@@ -225,11 +227,13 @@ unsafe fn run_l1_patch_loop(
             if !ok {
                 break;
             }
-            let mut nd = SiftScopeL1NodeC::default();
-            if let Err(e) = sift_f2a_scope_node_at(old, l1_first + i, &mut nd) {
-                step_err = Err(e);
-                break;
-            }
+            let nd = match node_at(old, l1_first + i) {
+                Ok(nd) => nd,
+                Err(e) => {
+                    step_err = Err(e);
+                    break;
+                }
+            };
             let pat_i = patched.add(i as usize);
             match step_node(dl, &nd, pat_i, &mut found, &mut loss, &mut time_lost) {
                 Ok(v) => ok = v,
@@ -275,13 +279,13 @@ unsafe fn run_l1_patch_loop(
 }
 unsafe fn patch_mem_node(
     dl: &mut Delta,
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     d: &SiftScopeDirtyC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     l2: *mut SiftKeySubStateC,
-    psub: *mut PartSubCtx,
+    psub: *mut PartSubCtx<'_>,
     patched: *mut SiftKeyNodeRecC,
     found: &mut u32,
     loss: &mut [SiftScopeSubLossC; 4],
@@ -336,8 +340,7 @@ unsafe fn patch_mem_node(
             }
             let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
             let rows = &mut rows;
-            let mut map = ptr::null();
-            status = sift_f2a_gran_source_rows(src, gidx, gran_cx, rows, &mut map);
+            status = in_context(gran_cx, || (*src).rows(gidx, rows));
             if status.is_err() {
                 sift_f2a_mcxt_delete(gran_cx);
                 sift_scube_free(&raw mut slice);
@@ -364,13 +367,13 @@ unsafe fn patch_mem_node(
                     break;
                 }
                 if now_owned {
-                    status = scube_add_row_inner(&raw mut slice, rb, r, map, dl.bin_cut);
+                    status = scube_add_row_inner(&raw mut slice, rb, r, dl.bin_cut);
                     if status.is_err() {
                         break;
                     }
                     live_rows += 1;
                 } else if was_pure || dmems.binary_search(&mem).is_ok() {
-                    status = sift_rs_f2a_scope_fold_row(&mut g_st, rb, r, map, dl.bin_cut, false);
+                    status = sift_rs_f2a_scope_fold_row(&mut g_st, rb, r, dl.bin_cut, false);
                     if status.is_err() {
                         break;
                     }
@@ -434,7 +437,7 @@ unsafe fn patch_mem_node(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: *const SiftScopeDirtyC,
@@ -450,13 +453,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
         if d.is_null() || nhits == 0 || src.is_null() {
             return Ok(());
         }
-        let (oldr, dr, pr) = (&*old, &*d, &mut *p);
-        let (mut has_rows_cb, mut has_cube_cb) = (false, false);
-        sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb);
+        let (oldr, dr, pr) = (old, &*d, &mut *p);
         if dr.rows_only
             || dr.nmembers == 0
             || pr.old.is_null()
-            || !has_rows_cb
+            || !(*src).has_rows()
             || (oldr.hdr.flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_MULTISET)) != 0
         {
             return Ok(());

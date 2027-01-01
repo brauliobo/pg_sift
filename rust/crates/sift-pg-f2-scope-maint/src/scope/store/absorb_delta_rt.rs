@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
         Phase::AbsorbedVerify.visit();
         let m = &*m_ptr;
         let mut a = SiftScopeAbsorbedC::default();
-        let rs = sift_rs_f2a_scope_absorbed_read((&raw const m.absorbed), &mut a);
+        let rs = sift_rs_f2a_scope_absorbed_read((*(&raw const m.absorbed)).get(), &mut a);
         if rs.is_err() || a.nentries == 0 {
             return rs;
         }
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
             return Ok(());
         }
         let mut a = SiftScopeAbsorbedC::default();
-        sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut a)?;
+        sift_rs_f2a_scope_absorbed_read((*(&raw const old.absorbed)).get(), &mut a)?;
         let mut hz = 0u64;
         sift_pg_horizon_u64(rel, &mut hz)?;
         let new_cap = (d.nabsorbing as usize) + (mr.n.max(0) as usize);
@@ -394,7 +394,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
     unsafe { sift_pg_storage_cfg_build(&st, store, 0, (&raw mut cfg).cast()) }?;
     let bloom = unsafe { counted_bloom(store, &cfg, meta) };
     let mut a = SiftScopeAbsorbedC::default();
-    let rs = unsafe { sift_rs_f2a_scope_absorbed_read((&raw const meta.absorbed), &mut a) };
+    let rs = unsafe { sift_rs_f2a_scope_absorbed_read((*(&raw const meta.absorbed)).get(), &mut a) };
     rs?;
     let plan = unsafe { &*plan_ptr };
     let mut unread = false;

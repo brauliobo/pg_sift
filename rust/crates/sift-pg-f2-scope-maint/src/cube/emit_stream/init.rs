@@ -1,4 +1,6 @@
 use super::*;
+use crate::cube::ring_io::pack_block_vec;
+use crate::cube::ring_io::put_ring_as;
 use sift_pg_base::colz;
 use sift_pg_base::zero::FromZeros;
 unsafe fn emit_stream_alloc_init(
@@ -43,51 +45,29 @@ unsafe fn emit_stream_alloc_init(
             }
         };
         let s = &mut *raw;
-        let init_list = |items: &mut [(
-            *mut SiftScopePoolC,
-            Option<*mut SiftScopeWriteC>,
-            *mut bool,
-        )]|
-         -> Result<(), sift_host::SiftError> {
-            for &(pool, wr, flag) in items.iter() {
-                init_pool(pool, wr.map(|w| &mut *w), &mut *flag, mcxt, cap)?;
-            }
-            Ok(())
-        };
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        let mut init_one =
-            |cond: bool, pool: *mut SiftScopePoolC, wr: Option<*mut SiftScopeWriteC>, flag: *mut bool| {
-                if status.is_ok() && cond {
-                    status = init_list(&mut [(pool, wr, flag)]);
-                }
-            };
-        for (cond, pool, flag) in [
+        let status = [
             (true, &raw mut s.root_pool, &raw mut s.has_root_pool),
             (true, &raw mut s.l1_desc_pool, &raw mut s.has_l1_desc_pool),
-            (s.has_time, &raw mut s.year_desc_pool, &raw mut s.has_year_desc_pool),
-            (s.has_time, &raw mut s.day_desc_pool, &raw mut s.has_day_desc_pool),
-            (s.has_excl, &raw mut s.excl_key_pool, &raw mut s.has_excl_key_pool),
-            (s.has_excl, &raw mut s.excl_year_pool, &raw mut s.has_excl_year_pool),
-            (s.has_excl, &raw mut s.excl_month_pool, &raw mut s.has_excl_month_pool),
-            (s.has_excl, &raw mut s.excl_db_pool, &raw mut s.has_excl_db_pool),
-        ] {
-            init_one(cond, pool, None, flag);
-        }
-        for (cond, pool, wr, flag) in [
-            (true, &raw mut s.topk_pool, &raw mut s.topk_wr, &raw mut s.has_topk_pool),
-            (true, &raw mut s.mm_pool, &raw mut s.mm_wr, &raw mut s.has_mm_pool),
-            (true, &raw mut s.l2_pool, &raw mut s.l2_wr, &raw mut s.has_l2_pool),
-            (s.has_time, &raw mut s.year_pool, &raw mut s.year_wr, &raw mut s.has_year_pool),
-            (s.has_time, &raw mut s.day_pool, &raw mut s.day_wr, &raw mut s.has_day_pool),
-            (s.has_excl, &raw mut s.excl_pool, &raw mut s.excl_wr, &raw mut s.has_excl_pool),
-        ] {
-            init_one(cond, pool, Some(wr), flag);
-        }
+            (has_time, &raw mut s.year_desc_pool, &raw mut s.has_year_desc_pool),
+            (has_time, &raw mut s.day_desc_pool, &raw mut s.has_day_desc_pool),
+            (has_excl, &raw mut s.excl_key_pool, &raw mut s.has_excl_key_pool),
+            (has_excl, &raw mut s.excl_year_pool, &raw mut s.has_excl_year_pool),
+            (has_excl, &raw mut s.excl_month_pool, &raw mut s.has_excl_month_pool),
+            (has_excl, &raw mut s.excl_db_pool, &raw mut s.has_excl_db_pool),
+            (true, &raw mut s.topk_pool, &raw mut s.has_topk_pool),
+            (true, &raw mut s.mm_pool, &raw mut s.has_mm_pool),
+            (true, &raw mut s.l2_pool, &raw mut s.has_l2_pool),
+            (has_time, &raw mut s.year_pool, &raw mut s.has_year_pool),
+            (has_time, &raw mut s.day_pool, &raw mut s.has_day_pool),
+            (has_excl, &raw mut s.excl_pool, &raw mut s.has_excl_pool),
+        ]
+        .into_iter()
+        .filter(|(used, ..)| *used)
+        .try_for_each(|(_, pool, flag)| init_pool(pool, &mut *flag, mcxt, cap));
         if let Err(e) = status {
-            stream_close(raw, true);
+            stream_close(raw);
             return Err(e);
         }
-        s.topk_blk = crate::f2::cube::stringinfo_new(1024);
         if !shard_mode && use_opt {
             let ow = palloc_in(mcxt, size_of::<SiftOptWritersC>(), true).cast::<SiftOptWritersC>();
             sift_opt_writers_init(ow, mcxt, cap, ptr::null_mut());
@@ -97,8 +77,7 @@ unsafe fn emit_stream_alloc_init(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
-    flat: *mut StringInfoDataC,
-    stream: *mut SiftScopeWriteC,
+    out: &mut (dyn ScopeOut + 'static),
     em: *const SiftEmitC,
     pool_limit: u64,
     parent: *mut HostMemCtx,
@@ -131,41 +110,29 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         if !s.opt.is_null() {
             (&mut *s.opt).v2 = emr.opt_stream_v2;
         }
-        s.local_out = zero_write();
-        s.local_out.append = sift_f2a_scope_write_flat_fn();
-        s.local_out.arg = flat.cast();
-        s.local_out.len = if !flat.is_null() { (&*flat).len as u64 } else { 0 };
-        s.out = if stream.is_null() { &mut s.local_out } else { stream };
         s.raw_topk = (emr.hdr.flags & SIFT_SMETA_L2_ONLY) != 0 && colz::available(SIFT_CC_ALG_ZSTD);
-        let bsrc = (&*s.out).borrow_source;
-        let bfn = sift_f2a_scpool_borrow_fn();
-        s.topk_pool.borrow_source = bsrc;
-        s.topk_wr.borrow = bfn;
-        s.mm_pool.borrow_source = bsrc;
-        s.l2_pool.borrow_source = bsrc;
-        s.year_pool.borrow_source = bsrc;
-        s.day_pool.borrow_source = bsrc;
-        s.excl_pool.borrow_source = bsrc;
-        s.mm_wr.borrow = bfn;
-        s.l2_wr.borrow = bfn;
-        s.year_wr.borrow = bfn;
-        s.day_wr.borrow = bfn;
-        s.excl_wr.borrow = bfn;
+        let source = out.borrow_source();
+        for pool in
+            [&mut s.topk_pool, &mut s.mm_pool, &mut s.l2_pool, &mut s.year_pool, &mut s.day_pool, &mut s.excl_pool]
+        {
+            pool.borrow_source = source;
+        }
         drop(_mcxt);
         let res =
-            sift_rs_f2a_emit_l0_section(s.out, s.dir.as_mut_ptr(), &mut s.nsec, em, &mut s.l0_off64).and_then(|()| {
-                sift_rs_f2a_emit_begin_section(s.out, s.dir.as_mut_ptr(), &mut s.nsec, SEC_SCOPE_L1, &mut s.l1_start)
+            sift_rs_f2a_emit_l0_section(out, s.dir.as_mut_ptr(), &mut s.nsec, em, &mut s.l0_off64).and_then(|()| {
+                sift_rs_f2a_emit_begin_section(out, s.dir.as_mut_ptr(), &mut s.nsec, SEC_SCOPE_L1, &mut s.l1_start)
             });
         if let Err(e) = res {
-            stream_close(raw, true);
+            stream_close(raw);
             return Err(e);
         }
+        s.out = OutRef::new(out);
         *st_out = raw;
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
-    l1_out: &mut SiftScopeWriteC,
+    l1_out: &mut (dyn ScopeOut + 'static),
     wide: bool,
     nrings: u32,
     has_time: bool,
@@ -183,75 +150,10 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
                 return Err(e);
             }
         };
-        (&mut *raw).out = l1_out;
-        (&mut *raw).l1_start = (&*l1_out).len;
+        (&mut *raw).l1_start = l1_out.len();
+        (&mut *raw).out = OutRef::new(l1_out);
         drop(_mcxt);
         *st_out = raw;
-        Ok(())
-    }
-}
-unsafe fn stream_put_ring_as(
-    out: &mut StringInfoDataC,
-    rec: &SiftKeyRecC,
-    wide: bool,
-    nrings: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        for r in 0..nrings {
-            let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
-            let mut n = sift_ring_count(&rec.root, r);
-            if !rec.from.is_null() {
-                sift_rs_f2a_scope_topk_get_ring(rec.from, &rec.root, r, e.as_mut_ptr(), &mut n)?;
-            } else {
-                let start = sift_ring_start(&rec.root, r, rec.topk_wide);
-                sift_topk_read(rec.topk.add(start as usize), n, rec.topk_wide, e.as_mut_ptr());
-            }
-            let h = SiftTopKHeapC {
-                n,
-                cap: SIFT_SCOPE_TOPK_CAP as u32,
-                depth: 0,
-                dropped: false,
-                invalid: false,
-                excl_bits: 0,
-                e: e.as_mut_ptr(),
-                order: ptr::null(),
-            };
-            let mut _wlen = 0u32;
-            sift_rs_f2a_topk_write(&h, wide, ptr::from_mut(out).cast(), &mut _wlen)?;
-        }
-        Ok(())
-    }
-}
-pub(super) unsafe fn stream_pack_topk_block(
-    out: *mut StringInfoDataC,
-    start: u64,
-    legacy: bool,
-    packed_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *packed_out = false;
-        let or = &mut *out;
-        let raw_len = (or.len as u64) - start;
-        if raw_len > u64::from(u32::MAX) {
-            let msg = format!("scope object: the rings take {raw_len} bytes");
-            return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
-        }
-        let raw32 = raw_len as u32;
-        if raw_len > 0 && (!legacy || raw_len <= 64 * 1024) && scope_inner_lz4() {
-            let cap = colz::bound(SIFT_CC_ALG_LZ4, raw_len as usize);
-            let mut packed = vec![0u8; cap];
-            let raw = crate::guard::opt_slice(or.data.add(start as usize).cast::<u8>(), raw_len as usize);
-            let clen = colz::compress(SIFT_CC_ALG_LZ4, 0, raw, &mut packed)?;
-            let extra = if legacy { 4usize } else { 0usize };
-            if clen > 0 && (clen + extra) * 100 <= (raw_len as usize) * (100 - SIFT_SCOPE_TOPK_LZ4_MIN_PCT as usize) {
-                or.len = start as i32;
-                if legacy {
-                    si_append(out.cast(), &raw32.to_ne_bytes())?;
-                }
-                si_append(out.cast(), &packed[..clen])?;
-                *packed_out = true;
-            }
-        }
         Ok(())
     }
 }
@@ -259,17 +161,9 @@ pub(super) unsafe fn stream_topk_flush_block(s: &mut SiftEmitStreamState) -> Res
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.mcxt);
         s.topk_dir.push(SiftScopeTopKBlock64C { raw_off: s.topk_raw, stored_off: s.topk_pool.len });
-        s.topk_raw += s.topk_blk.len as u64;
-        let mut _packed = false;
-        let mut st = stream_pack_topk_block(&mut s.topk_blk, 0, false, &mut _packed);
-        if st.is_ok() {
-            st = sift_rs_f2a_scpool_append(&mut s.topk_pool, s.topk_blk.data.cast(), s.topk_blk.len as u64);
-        }
-        s.topk_blk.len = 0;
-        s.topk_blk.cursor = 0;
-        if !s.topk_blk.data.is_null() {
-            *s.topk_blk.data = 0;
-        }
+        s.topk_raw += s.topk_blk.len() as u64;
+        let st = pack_block_vec(&mut s.topk_blk, false).and_then(|_| s.topk_pool.append(&s.topk_blk));
+        s.topk_blk.clear();
         s.topk_blk_keys = 0;
         drop(_mcxt);
         st
@@ -282,7 +176,7 @@ pub(super) unsafe fn stream_topk_append_raw(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if rec.topk_wide != s.wide {
-            return stream_put_ring_as(&mut s.topk_blk, rec, s.wide, s.nrings);
+            return put_ring_as(&mut s.topk_blk, rec, s.wide, s.nrings);
         }
         if !rec.from.is_null() {
             if bytes == 0 {
@@ -291,12 +185,12 @@ pub(super) unsafe fn stream_topk_append_raw(
             let fm = &*rec.from;
             let off = scope_ring_offset(&rec.root);
             let mut tmp = vec![0u8; bytes as usize];
-            sift_f2a_bytes_read(ptr::from_ref(&fm.topk), off, u64::from(bytes), tmp.as_mut_ptr().cast())?;
-            return si_append(ptr::from_mut(&mut s.topk_blk).cast(), &tmp);
+            fm.topk.get().read_slice(off, &mut tmp[..bytes as usize])?;
+            return ScopeOut::append(&mut s.topk_blk, &tmp);
         }
         if bytes > 0 {
             let sl = sift_pg_base::guard::opt_slice(rec.topk.cast::<u8>(), bytes as usize);
-            return si_append(ptr::from_mut(&mut s.topk_blk).cast(), sl);
+            return ScopeOut::append(&mut s.topk_blk, sl);
         }
         Ok(())
     }

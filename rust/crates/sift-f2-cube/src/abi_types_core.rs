@@ -11,7 +11,7 @@ pub struct SiftScopeTailC {
 
 /// C-ABI mirror of `ScopePartitionV3`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScopePartitionV3C {
     pub partition_id: u64,
     pub generation_runs_off: u64,
@@ -22,7 +22,7 @@ pub struct ScopePartitionV3C {
 
 /// C-ABI mirror of `ScopeGenerationRunV3`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScopeGenerationRunV3C {
     pub local_base: u64,
     pub part_gen: u64,
@@ -163,7 +163,7 @@ pub struct SiftEntRoutePartsHdrC {
 
 /// C-ABI mirror of `SiftEntRoutePartTriple`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct SiftEntRoutePartTripleC {
     pub entity_idx: u32,
     pub home_idx: u32,

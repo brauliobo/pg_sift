@@ -1,18 +1,18 @@
 use crate::c::{sift_host_buffile_create_temp, sift_host_buffile_seek};
+use crate::cube::common::pg_bytes;
 use crate::f2::consts::{EM_CHECK_STRIDE, EM_PART_MEM};
 use crate::f2::cube::abi::{
     EmFrameInC, EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP,
-    SiftEntityMonthAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeRowsFullC, StringInfoDataC,
-    sift_f2a_buffile_close_slot, sift_f2a_em_add_row_map, sift_f2a_em_drop, sift_f2a_em_flush_frame, sift_f2a_em_get,
-    sift_f2a_em_merge_slot, sift_f2a_em_rehash, sift_f2a_em_slot_add_row, sift_f2a_em_spill,
-    sift_f2a_em_test_note_slot_cache_hit, sift_f2a_gran_source_caps, sift_f2a_gran_source_rows_direct,
+    SiftEntityMonthAccC, SiftScopeDimC, SiftScopeRowsFullC, close_temp_file, sift_f2a_em_add_row_map, sift_f2a_em_drop,
+    sift_f2a_em_flush_frame, sift_f2a_em_get, sift_f2a_em_merge_slot, sift_f2a_em_rehash, sift_f2a_em_slot_add_row,
+    sift_f2a_em_spill, sift_f2a_em_test_note_slot_cache_hit,
 };
 use crate::f2::cube::common::{EM_HLL_M, em_min_rows};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
 use crate::f2::cube::ent_month::em_slot_at;
-use crate::f2::cube::extrema::{dim_key_checked, mm_popcount};
-use crate::f2::cube::wire::{WireCurC, put_mm, put_u8, put_var, si_append, wire_unzig, wire_zig};
-use crate::f2::cube::{palloc, pfree, regrow_in};
+use crate::f2::cube::extrema::mm_popcount;
+use crate::f2::cube::wire::{WireCurC, put_mm, put_u8, put_var, wire_unzig, wire_zig};
+use crate::f2::cube::{pfree, regrow_in};
 use crate::f2::preagg::distinct::fmix64;
 use core::cmp::Ordering;
 use core::ffi::c_char;
@@ -21,6 +21,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering as AtomicOrd};
 use sift_abi::SiftStatus;
 use sift_abi::pg::BLCKSZ;
+use sift_pg_base::pg::PgBytes;
 #[inline]
 pub(crate) const fn em_hash64(k: &EmKeyC) -> u64 {
     fmix64(k.entity_id as u64) ^ fmix64((((k.month_id as u32) as u64) << 1) | (k.is_excl as u64)) ^ fmix64(k.part_id)
@@ -113,15 +114,12 @@ pub unsafe fn sift_rs_f2a_em_part_open(a: *mut SiftEntityMonthAccC) -> Result<bo
             if status.is_err() {
                 break;
             }
-            let data = palloc(1024, false).cast::<c_char>();
-            sift_pg_base::guard::write_opt(data, 0);
-            ar.parts[p] = EmPartFileC {
-                f,
-                n: 0,
-                frame: StringInfoDataC { data, len: 0, maxlen: 1024, cursor: 0 },
-                used: ar.part_used + ar.part_bits,
-                pad: 0,
-            };
+            let part = &mut ar.parts[p];
+            (part.f, part.used) = (f, ar.part_used + ar.part_bits);
+            status = pg_bytes(1024).map(|frame| *PgBytes::from_mut((&raw mut part.frame).cast()) = frame);
+            if status.is_err() {
+                break;
+            }
         }
         drop(_mcxt);
         status?;
@@ -133,7 +131,6 @@ unsafe fn em_part_row(
     k: &EmKeyC,
     r: &crate::f2::cube::abi::SiftScopeRowsC,
     row: u32,
-    map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut valid = mm_zero();
@@ -176,9 +173,7 @@ unsafe fn em_part_row(
             let di = d as usize;
             if !r.dim[di].is_null() {
                 dims |= 1u8 << d;
-                let raw_v = sift_pg_base::guard::opt_slice(r.dim[di], r.n as usize)[ri];
-                let dk = dim_key_checked(map, d, raw_v)?;
-                values[n] = dk;
+                values[n] = sift_pg_base::guard::opt_slice(r.dim[di], r.n as usize)[ri];
                 n += 1;
             }
         }
@@ -190,8 +185,9 @@ unsafe fn em_part_row(
         }
         let pf = &mut a.parts[pidx];
         let est_len = 72usize + n * 8;
-        if (pf.frame.len as usize) + est_len >= BLCKSZ {
-            sift_f2a_em_flush_frame(pf.f, &mut pf.frame)?;
+        let frame = PgBytes::from_mut((&raw mut pf.frame).cast());
+        if frame.len() + est_len >= BLCKSZ {
+            sift_f2a_em_flush_frame(pf.f, frame)?;
         }
         let mut enc = Vec::with_capacity(est_len);
         put_u8(&mut enc, flags);
@@ -210,7 +206,7 @@ unsafe fn em_part_row(
         for &v in &values[..n] {
             enc.extend_from_slice(&v.to_ne_bytes());
         }
-        si_append(ptr::from_mut(&mut pf.frame).cast(), &enc)?;
+        frame.append(&enc)?;
         pf.n += 1;
         Ok(())
     }
@@ -220,7 +216,6 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
     k: &EmKeyC,
     r: *const crate::f2::cube::abi::SiftScopeRowsC,
     row: u32,
-    map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (ar, rr) = (&mut *a, &*r);
@@ -233,7 +228,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
             let slot = em_cache_hit(ar, &key);
             if !slot.is_null() {
                 sift_f2a_em_test_note_slot_cache_hit();
-                return sift_f2a_em_slot_add_row(a, slot, r, row, map);
+                return sift_f2a_em_slot_add_row(a, slot, r, row);
             }
         }
         if ar.n > 0 && used > ar.budget {
@@ -253,13 +248,13 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
         let mut slot = ptr::null_mut();
         sift_f2a_em_get(a, key, true, &mut slot)?;
         if !slot.is_null() {
-            return sift_f2a_em_slot_add_row(a, slot, r, row, map);
+            return sift_f2a_em_slot_add_row(a, slot, r, row);
         }
         if ar.parted {
             if ar.drop_part_id {
                 key.part_id = 0;
             }
-            return em_part_row(ar, &key, rr, row, map);
+            return em_part_row(ar, &key, rr, row);
         }
         Ok(())
     }
@@ -433,7 +428,7 @@ unsafe fn em_replay_row(a: *mut SiftEntityMonthAccC, in_f: &mut EmFrameInC) -> R
             }
             p.as_rows()
         };
-        sift_rs_f2a_em_add_row_key(a, &k, rb, 0, ptr::null())
+        sift_rs_f2a_em_add_row_key(a, &k, rb, 0)
     }
 }
 pub unsafe fn sift_rs_f2a_em_drain_parts(a: *mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
@@ -450,7 +445,8 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(a: *mut SiftEntityMonthAccC) -> Result<
                     ar.pend_cap = cap;
                 }
                 for p in 0..(ar.nparts as usize) {
-                    status = sift_f2a_em_flush_frame(ar.parts[p].f, &mut ar.parts[p].frame);
+                    status =
+                        sift_f2a_em_flush_frame(ar.parts[p].f, PgBytes::from_mut((&raw mut ar.parts[p].frame).cast()));
                     if !status.is_ok() {
                         break;
                     }
@@ -517,7 +513,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(a: *mut SiftEntityMonthAccC) -> Result<
             }
             let pend = sift_pg_base::guard::opt_slice_mut(ar.pend, ar.npend as usize);
             ar.npend -= 1;
-            sift_f2a_buffile_close_slot(&mut pend[ar.npend as usize].f);
+            close_temp_file(&mut pend[ar.npend as usize].f);
             in_f.pos = 0;
             in_f.len = 0;
         }
@@ -554,17 +550,13 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
         if !sift_em_live(a) {
             return Ok(());
         }
-        let mut has_rows = false;
-        let mut has_cube = false;
-        sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube);
-        if !has_rows {
+        if !src.as_ref().is_some_and(crate::cube::abi::SiftScopeGranSourceC::has_rows) {
             return sift_f2a_em_drop(a);
         }
         let mut rows: SiftScopeRowsFullC = sift_pg_base::zero::FromZeros::new_zeroed();
         rows.want_filter = want_filter;
         let rows = &mut rows;
-        let mut map = ptr::null();
-        sift_f2a_gran_source_rows_direct(src, gidx, rows, &mut map)?;
+        (*src).rows(gidx, rows)?;
         let rb = rows.as_rows();
         for r in 0..rb.n {
             if !sift_em_live(a) {
@@ -582,7 +574,7 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
                 continue;
             }
             let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
-            sift_f2a_em_add_row_map(a, mem, rb, r, map, u8::from(excl))?;
+            sift_f2a_em_add_row_map(a, mem, rb, r, u8::from(excl))?;
         }
         *ok_out = true;
         Ok(())

@@ -25,6 +25,12 @@ pub struct CScopeKeyRangeChunk {
     pub cold_raw_len: u32,
     pub cold_crc: u32,
 }
+sift_pg_f2_storage::records! {
+    CScopeKeyRangeChunk {
+        key_lo, key_hi, hot_off, cold_off, key_first, key_count, l1_first, l1_count, l0_first, l0_count, hot_len,
+        hot_raw_len, hot_crc, cold_len, cold_raw_len, cold_crc,
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDirty {

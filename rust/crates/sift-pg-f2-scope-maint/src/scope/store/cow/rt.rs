@@ -1,5 +1,5 @@
+use crate::cube::abi::Section;
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SIFT_PART_HDR_SIZE};
-use crate::f2::cube::abi::SiftScopeWriteC;
 use crate::f2::preagg::derived::abi::SiftDerivedRecord;
 use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
 use crate::host::maxalign64 as maxalign;
@@ -11,9 +11,9 @@ use crate::scope::store::chunk::cow_plan::{cow_dir_write_cost_rs, sift_rs_f2b_co
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, range_within};
 use crate::scope::store::delta::journal::sift_rs_f2b_dj_read_hdr;
 use crate::scope::store::pg_leaf::{
-    PartHdrPrefix, count_cow_bytes, sift_host_current_mcxt, sift_pg_call_sec_read_raw, sift_pg_derived_append,
-    sift_pg_frozen_fxid, sift_pg_maint_can_write_since, sift_pg_maint_objects, sift_pg_manifest_new_gen,
-    sift_pg_mcxt_create, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec,
+    PartHdrPrefix, count_cow_bytes, sift_host_current_mcxt, sift_pg_derived_append, sift_pg_frozen_fxid,
+    sift_pg_maint_can_write_since, sift_pg_maint_objects, sift_pg_manifest_new_gen, sift_pg_mcxt_create,
+    sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec,
     sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost,
     sift_pg_part_write_one, sift_pg_seg_corrupt, sift_pg_uncommitted_track_part,
 };
@@ -31,6 +31,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 
 pub(crate) unsafe fn enter_mcxt(
@@ -190,22 +191,10 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_plan_read_packed(
-    packed: *const SiftScopeWriteC,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        let w = &*packed;
-        sift_pg_call_sec_read_raw(w.read, w.arg, off, len, dst.cast())
-    }
-}
-
 pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
     old_ptr: *mut CScopeChunkReader,
     s_ptr: *const CScopeCowSpan,
-    packed: *const c_void,
+    packed: Section<'_>,
     packed_off: u64,
 ) -> Result<bool, SiftError> {
     let mut same = true;
@@ -219,7 +208,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
         for off in (0..s.len).step_by(BLCKSZ) {
             let n = (s.len - off).min(BLCKSZ as u64);
             sift_pg_part_read_sec_bytes(rel, part, sec, u64::from(s.part_off) + off, n, a.as_mut_ptr().cast())?;
-            sift_f2b_hook_cow_plan_read_packed(packed.cast(), packed_off + off, n, b.as_mut_ptr())?;
+            packed.read_into(packed_off + off, &mut b[..n as usize])?;
             if a[..n as usize] != b[..n as usize] {
                 same = false;
                 break;
@@ -236,8 +225,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_batch_cost(rel: *mut HostRel, len: u64) -
     unsafe { sift_pg_part_write_cost(rel, npages, ninline) }
 }
 
-struct CowBatchIn {
-    packed: *const c_void,
+struct CowBatchIn<'a> {
+    packed: Section<'a>,
     rel: *mut HostRel,
     src_dir: *const CScopeCowDir,
     parts: *mut *mut sift_pg_col::host::types::CSiftPart,
@@ -246,7 +235,12 @@ struct CowBatchIn {
     cur_off: u64,
 }
 
-unsafe fn read_batch_into(b: &mut CowBatchIn, mut off: u64, mut len: u64, mut to: *mut u8) -> Result<(), SiftError> {
+unsafe fn read_batch_into(
+    b: &mut CowBatchIn<'_>,
+    mut off: u64,
+    mut len: u64,
+    mut to: *mut u8,
+) -> Result<(), SiftError> {
     unsafe {
         if off < b.cur_off {
             b.cur = 0;
@@ -263,7 +257,7 @@ unsafe fn read_batch_into(b: &mut CowBatchIn, mut off: u64, mut len: u64, mut to
             let in_span = off - b.cur_off;
             let take = len.min(s.len - in_span);
             if s.part_gen == 0 {
-                sift_f2b_hook_cow_plan_read_packed(b.packed.cast(), s.off + in_span, take, to)?;
+                b.packed.read_into(s.off + in_span, opt_slice_mut(to, take as usize))?;
             } else {
                 let slot = &mut *b.parts.add(s.part_slot as usize);
                 if slot.is_null() {
@@ -282,7 +276,7 @@ unsafe fn read_batch_into(b: &mut CowBatchIn, mut off: u64, mut len: u64, mut to
 
 unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_char) {
     unsafe {
-        let b = &mut *arg.cast::<CowBatchIn>();
+        let b = &mut *arg.cast::<CowBatchIn<'_>>();
         let rel = b.rel;
         crate::pg_result(rel, || read_batch_into(b, off, len, dst.cast::<u8>()));
     }
@@ -291,7 +285,7 @@ unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst
 pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
     rel: *mut HostRel,
     build: *mut sift_abi::HostBuildGuard,
-    packed: *const c_void,
+    packed: Section<'_>,
     src_dir: *const CScopeCowDir,
     parts_cache: *mut *mut sift_pg_col::host::types::CSiftPart,
     dir: *mut CScopeCowDir,
@@ -404,7 +398,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                 if dir.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
             })?;
             sift_pg_base::guard::copy_opt(old_dir.cast::<u8>(), dir.cast::<u8>(), dir_size as usize);
-            sift_rs_f2b_cow_write_from(rel, build, ptr::null(), old_dir, dir)?;
+            sift_rs_f2b_cow_write_from(rel, build, Section::EMPTY, old_dir, dir)?;
             let (mut enc_ptr, mut enc_len) = (ptr::null_mut(), 0u64);
             sift_rs_f2b_cow_encode(dir, &mut enc_len, &mut enc_ptr)?;
             let mut new_gen = 0u64;

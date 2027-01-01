@@ -338,33 +338,6 @@ pub(crate) unsafe fn sift_pg_w6b_par_launch(
     *launched_out = result_i1 as i32;
     Ok(())
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_lz4w_init(
-    w: *mut c_void,
-    f: *mut sift_abi::HostBufFile,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::cow::api::sift_lz4w_init(w, f, cx);
-        })
-    }
-}
-sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w6b_lz4w_finish(w: *mut c_void, len_out: &mut u64) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *len_out = crate::scope::store::cow::api::sift_lz4w_finish(w) });
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_lz4r_open(
-    r: *mut c_void,
-    f: *mut c_void,
-    disk_len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::cow::api::sift_lz4r_open(r, f.cast(), disk_len);
-        })
-    }
-}
 pub(crate) unsafe fn sift_pg_mpost_build_layout(
     part_id: u64,
     np: *const c_void,

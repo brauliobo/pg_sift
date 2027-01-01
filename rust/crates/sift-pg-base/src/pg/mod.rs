@@ -9,6 +9,8 @@ pub mod buf;
 #[cfg(feature = "host-pg")]
 pub mod build;
 #[cfg(feature = "host-pg")]
+mod bytes;
+#[cfg(feature = "host-pg")]
 pub mod catalog;
 #[cfg(feature = "host-pg")]
 mod caught;
@@ -118,6 +120,8 @@ pub mod wal;
 pub mod xact;
 #[cfg(feature = "host-pg")]
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
+#[cfg(feature = "host-pg")]
+pub use bytes::PgBytes;
 #[cfg(feature = "host-pg")]
 pub use caught::{OnRelation, PgError};
 #[cfg(feature = "host-pg")]

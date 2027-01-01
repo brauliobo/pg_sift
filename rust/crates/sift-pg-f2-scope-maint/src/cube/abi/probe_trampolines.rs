@@ -1,6 +1,7 @@
-use super::{SiftRouteViewC, SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeWriteC, sift_f2a_phase_visit};
-use crate::f2::cube::abi::pg::cube;
-use crate::f2::cube::route_api::{rs_out, rs_void};
+use super::{SiftRouteViewC, SiftScopeMemberSpanC, SiftScopePairMapC, sift_f2a_phase_visit};
+use crate::cube::out::ScopeOut;
+use crate::f2::cube::abi::pg::{PairScanFn, PairWriteFn, cube};
+use crate::f2::cube::route_api::rs_out;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -14,9 +15,9 @@ pub struct F2aProbeVtableC {
     pub close: *const c_void,
     pub lookup_member: *const c_void,
     pub range_hits: *const c_void,
-    pub write_pck2: *const c_void,
+    pub write_pck2: Option<PairWriteFn>,
     pub materialize: *const c_void,
-    pub scan_range: *const c_void,
+    pub scan_range: Option<PairScanFn>,
     pub nsingle: u32,
     pub repeat: bool,
     pub has_multi: bool,
@@ -33,9 +34,9 @@ impl Default for F2aProbeVtableC {
             close: ptr::null(),
             lookup_member: ptr::null(),
             range_hits: ptr::null(),
-            write_pck2: ptr::null(),
+            write_pck2: None,
             materialize: ptr::null(),
-            scan_range: ptr::null(),
+            scan_range: None,
             nsingle: 0,
             repeat: false,
             has_multi: false,
@@ -157,17 +158,16 @@ unsafe extern "C" fn cow_pr_range(arg: *mut c_void, lo: i64, hi: i64) -> bool {
         rs_out(false, |h| crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_range_hits(st.cast(), lo, hi, h))
     }
 }
-unsafe extern "C" fn cow_pr_scan(arg: *mut c_void, lo: i64, hi: i64, cb: *const c_void, ctx: *mut c_void) {
-    unsafe {
-        let st = box_state(arg);
-        rs_void(|| crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_scan_range(st.cast(), lo, hi, cb, ctx));
-    }
+unsafe fn cow_pr_scan(
+    arg: *mut u8,
+    lo: i64,
+    hi: i64,
+    on_pair: super::PairVisitor<'_>,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_scan_range(box_state(arg).cast(), lo, hi, on_pair) }
 }
-unsafe extern "C" fn cow_pr_write(arg: *mut c_void, out: *mut SiftScopeWriteC) {
-    unsafe {
-        let st = box_state(arg);
-        rs_void(|| crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(st.cast(), out));
-    }
+unsafe fn cow_pr_write(arg: *mut u8, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(box_state(arg).cast(), out) }
 }
 unsafe extern "C" fn cow_pr_mat(arg: *mut c_void) -> *mut SiftScopePairMapC {
     unsafe {
@@ -250,8 +250,8 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
         ordinal_at: (cow_pr_ord as *const u8).cast(),
         key_at: (cow_pr_key as *const u8).cast(),
         range_hits: (cow_pr_range as *const u8).cast(),
-        scan_range: (cow_pr_scan as *const u8).cast(),
-        write_pck2: (cow_pr_write as *const u8).cast(),
+        scan_range: Some(cow_pr_scan),
+        write_pck2: Some(cow_pr_write),
         materialize: (cow_pr_mat as *const u8).cast(),
         close: (cow_pr_close as *const u8).cast(),
         repeat,
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_route_init_probe(
-    v: &SiftRouteViewC,
+    v: &SiftRouteViewC<'_>,
     npairs: u64,
     nsingle: u32,
     repeat: bool,
@@ -271,12 +271,12 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
     out: *mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let view = crate::f2::cube::palloc(core::mem::size_of::<SiftRouteViewC>(), false);
+        let view = crate::f2::cube::palloc(core::mem::size_of::<SiftRouteViewC<'_>>(), false);
         if view.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
         }
         let (nmembers, nkeys) = {
-            sift_pg_base::guard::copy_opt(v, view.cast::<SiftRouteViewC>(), 1);
+            sift_pg_base::guard::copy_opt(v, view.cast::<SiftRouteViewC<'_>>(), 1);
             let v = &*v;
             (v.h.nentities, v.h.nhome_keys)
         };

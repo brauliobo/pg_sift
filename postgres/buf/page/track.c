@@ -450,29 +450,8 @@ SiftStatus f2e_append_chunk(StringInfo dst, const void *data, Size n, bool pad, 
 	); }
 SiftStatus f2e_append_string(StringInfo dst, const void *data, Size n, SiftErrBuf *err) { SIFT_LEAF_TRY(appendBinaryStringInfo(dst, data, n)); }
 SiftStatus f2e_append_part(SiftPartBuf *dst, const void *data, Size n, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_part_buf_append(dst, data, n)); }
-static void scope_copy(const SiftScopeSection *section, void **data, uint64 *length)
-{
-	if (section && section->len) {
-		*length = section->len;
-		*data = palloc(*length);
-		sift_scope_bytes_read(section, 0, *length, *data);
-	}
-}
-SiftStatus f2e_scope_copy(const SiftScopeSection *section, void **data, uint64 *length, SiftErrBuf *err) { SIFT_LEAF_TRY(scope_copy(section, data, length)); }
 void f2e_skip_caps(const SiftAuxBudget *aux, uint64 *auto_cap, uint64 *explicit_cap, uint64 *off_max) {
 	*off_max = sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
 	sift_aux_skip_caps(aux ? sift_aux_skip_budget(aux) : PG_UINT32_MAX, *off_max, auto_cap,
 					   explicit_cap);
 }
-void f2e_scope_measures(SiftScopeMeta *meta, SiftScopeListMeasures **lists, SiftScopeMapMeasures **maps, SiftScopeBaseBins **bins) {
-	*lists = &meta->list_meas;
-	*maps = &meta->map_meas;
-	*bins = &meta->base_bins;
-}
-SiftStatus f2e_scope_read(const SiftScopeSection *section, void *data, uint64 offset, uint64 length, uint64 *size, bool *valid, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		*size = section ? section->len : 0;
-		*valid = section && offset <= *size && length <= *size - offset;
-		if (*valid)
-			sift_scope_bytes_read(section, offset, length, data);
-	); }
-void f2e_scope_length(const SiftScopeSection *section, uint64 *length) { *length = section ? section->len : 0; }

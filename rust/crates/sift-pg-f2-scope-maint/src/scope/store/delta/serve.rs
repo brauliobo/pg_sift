@@ -88,7 +88,7 @@ pub(crate) fn fold_into(
             *have = true;
             Ok(())
         } else {
-            let res = sift_rs_f2a_scube_merge(dst, src, ptr::null());
+            let res = sift_rs_f2a_scube_merge(dst, src);
             sift_scube_free(src);
             res
         }
@@ -326,7 +326,7 @@ pub(crate) fn range_cube_dims(
                 continue;
             }
             if have {
-                let r_m = sift_rs_f2a_scube_merge(out, &c, ptr::null());
+                let r_m = sift_rs_f2a_scube_merge(out, &c);
                 sift_scube_free(&mut c);
                 if let Err(e) = r_m {
                     sift_scube_free(out);

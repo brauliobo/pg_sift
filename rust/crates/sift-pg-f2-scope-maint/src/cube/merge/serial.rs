@@ -1,27 +1,30 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::join::RefMapper;
+use crate::cube::object::root_at;
+use crate::cube::out::OutRef;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe fn merge_slc_sections(
     srcs: &[*const SiftScopeMetaC],
     section: impl Fn(&SiftScopeMetaC) -> &SiftScopeSectionC,
     require_all: bool,
-) -> Result<Vec<u8>, sift_host::SiftError> {
-    if srcs.is_empty() || (require_all && srcs.iter().any(|&m| unsafe { section(&*m).len == 0 })) {
+) -> Result<Vec<u8>, SiftError> {
+    let sections: Vec<Section<'_>> = srcs.iter().map(|&src| unsafe { section(&*src) }.get()).collect();
+    if require_all && sections.iter().any(Section::is_empty) {
         return Ok(Vec::new());
     }
-    let mut vecs: Vec<Vec<u8>> = Vec::with_capacity(srcs.len());
-    for &m_ptr in srcs {
-        let sec = unsafe { section(&*m_ptr) };
-        if sec.len > 0 {
-            let mut buf = vec![0u8; sec.len as usize];
-            unsafe { sift_f2a_bytes_read(sec, 0, sec.len, buf.as_mut_ptr().cast())? };
-            vecs.push(buf);
-        }
+    let mut lists = Vec::with_capacity(sections.len());
+    for list in sections.iter().filter(|list| !list.is_empty()) {
+        let mut bytes = vec![0u8; list.len() as usize];
+        list.read_into(0, &mut bytes)?;
+        lists.push(bytes);
     }
-    if vecs.is_empty() {
+    if lists.is_empty() {
         return Ok(Vec::new());
     }
-    let slices: Vec<&[u8]> = vecs.iter().map(Vec::as_slice).collect();
-    Ok(sift_f2_cube::list_cube::merge_list_cubes(&slices, Some(&crate::c::CAbiHost))?.unwrap_or_default())
+    let lists: Vec<&[u8]> = lists.iter().map(Vec::as_slice).collect();
+    Ok(sift_f2_cube::list_cube::merge_list_cubes(&lists, Some(&crate::c::CAbiHost))?.unwrap_or_default())
 }
 unsafe fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
     if jr.spec.is_null() {
@@ -67,15 +70,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
             job
         };
         let nsrc = jr.nsrc as usize;
-        let mut src_meta: Vec<SiftScopeMetaC> = Vec::with_capacity(nsrc.max(1));
-        let mut src_win: Vec<MergeSrcWin> = (0..nsrc.max(1)).map(|_| MergeSrcWin::new()).collect();
         let src_s = sift_pg_base::guard::opt_slice(jr.src, nsrc);
-        for s in 0..nsrc {
-            src_meta.push(*src_s[s].meta);
-        }
-        for (s, meta) in src_meta.iter_mut().enumerate().take(nsrc) {
-            merge_win_setup(meta, src_win.as_mut_ptr().add(s));
-        }
+        let src_win: Vec<MergeSrcWin<'_>> = src_s.iter().map(|s| MergeSrcWin::new(&*s.meta)).collect();
+        let src_meta: Vec<SiftScopeMetaC> = src_s.iter().zip(&src_win).map(|(s, win)| win.windowed(&*s.meta)).collect();
         let mut js: Vec<SiftJoinSrcC> = vec![FromZeros::new_zeroed(); nsrc.max(1)];
         let mut rbuf = vec![SiftScopeL2RootC::default(); nsrc.max(1)];
         let mut cursor = vec![0u32; nsrc.max(1)];
@@ -97,7 +94,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
             }
         }
         let allow_part_local = merge_job_allow_part_local(jr);
-        let sliced_cb = sift_f2a_merge_sliced_ref_cb();
         for o in key_lo..key_hi {
             if !status.is_ok() {
                 break;
@@ -138,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                     kept_excl: ptr::null(),
                 };
                 if cursor[s] < src_meta[s].hdr.nkeys {
-                    status = scope_root_at(&src_meta[s], cursor[s], &mut rbuf[s]);
+                    status = root_at(&src_meta[s], cursor[s]).map(|root| rbuf[s] = root);
                     if !status.is_ok() {
                         break;
                     }
@@ -157,7 +153,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 let mut can_copy = nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map.is_null();
                 if can_copy {
                     let mut has_coal = false;
-                    status = sift_rs_f2a_join_key_has_coalescible(js[only].meta, js[only].root, &mut has_coal);
+                    status = sift_rs_f2a_join_key_has_coalescible(&*js[only].meta, js[only].root, &mut has_coal);
                     if !status.is_ok() {
                         drop(_mcxt);
                         break;
@@ -167,14 +163,19 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                     }
                 }
                 if can_copy {
-                    let mut sb_val = js[only].slice_base;
+                    let base = js[only].slice_base;
+                    let shift = |mut rf: SiftScopeGranRefC| {
+                        if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
+                            rf.slice_id += base;
+                        }
+                        Ok(rf)
+                    };
                     status = sift_rs_f2a_join_rec_copy_stream(
                         st,
-                        js[only].meta,
+                        &*js[only].meta,
                         cursor[only],
                         js[only].root,
-                        if sb_val != 0 { sliced_cb } else { ptr::null() },
-                        ptr::from_mut(&mut sb_val).cast::<c_void>(),
+                        (base != 0).then_some(&shift as &RefMapper<'_>),
                     );
                 } else {
                     let mut _em = false;
@@ -189,8 +190,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                         wide,
                         true,
                         allow_part_local,
-                        ptr::null(),
-                        ptr::null_mut(),
+                        None,
                         &mut _em,
                     );
                 }
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                                 break;
                             }
                         } else if cursor[s] < m.hdr.nkeys {
-                            status = scope_root_at(m, cursor[s], &mut rbuf[s]);
+                            status = root_at(m, cursor[s]).map(|root| rbuf[s] = root);
                             if !status.is_ok() {
                                 break;
                             }
@@ -258,12 +258,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         status
     }
 }
-unsafe fn em_unique_entries(sec: &SiftScopeSectionC) -> Result<u32, sift_host::SiftError> {
-    let (mut hdr, mut ok) = (crate::f2::cube::abi::SiftScopeEntityMonthHeaderC::default(), false);
-    unsafe { crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok) }?;
-    if !ok || hdr.nentries == 0 {
-        return Ok(0);
-    }
+fn em_unique_entries(
+    sec: Section<'_>,
+    hdr: &crate::f2::cube::abi::SiftScopeEntityMonthHeaderC,
+) -> Result<u32, sift_host::SiftError> {
     if hdr.npart_ids <= 1 {
         return Ok(hdr.nentries);
     }
@@ -273,13 +271,8 @@ unsafe fn em_unique_entries(sec: &SiftScopeSectionC) -> Result<u32, sift_host::S
     let mut prev: Option<(i64, i32, u8)> = None;
     for pos in (0..hdr.nentries).step_by(buf.len()) {
         let take = (hdr.nentries - pos).min(buf.len() as u32);
-        unsafe {
-            crate::f2::cube::abi::sift_f2a_bytes_read(
-                sec,
-                hdr.entries_off + u64::from(pos) * esz,
-                u64::from(take) * esz,
-                buf.as_mut_ptr().cast(),
-            )?;
+        {
+            sec.read_slice(hdr.entries_off + u64::from(pos) * esz, &mut buf[..take as usize])?;
         }
         for e in &buf[..take as usize] {
             let k = (e.entity_id, e.month_id, e.is_excl);
@@ -291,6 +284,12 @@ unsafe fn em_unique_entries(sec: &SiftScopeSectionC) -> Result<u32, sift_host::S
     }
     Ok(uniq)
 }
+fn em_has_at_most(sec: Section<'_>, limit: u64) -> Result<bool, sift_host::SiftError> {
+    let Some(hdr) = em_read_header(sec)? else {
+        return Ok(true);
+    };
+    Ok(u64::from(hdr.nentries) <= limit || u64::from(em_unique_entries(sec, &hdr)?) <= limit)
+}
 unsafe fn merge_entity_months(
     job: &SiftScopeMergeJobC,
     pool: *mut SiftScopePoolC,
@@ -301,31 +300,28 @@ unsafe fn merge_entity_months(
         let mut secs = Vec::with_capacity(job.nsrc as usize);
         let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
         for s in 0..(job.nsrc as usize) {
-            let em_sec = (*src_s[s].meta).entity_month;
-            if em_sec.len > 0 {
+            let em_sec = (*src_s[s].meta).entity_month.get();
+            if !em_sec.is_empty() {
                 secs.push(em_sec);
             }
         }
         if secs.len() == 1 {
-            *res_out = secs[0];
+            res_out.set(secs[0]);
             return Ok(());
         }
         if secs.len() > 1 {
             let mcxt = sift_host_current_mcxt();
             sift_rs_f2a_scpool_init(pool, mcxt, pool_limit)?;
-            let mut em_wr = crate::f2::cube::pool_append_writer(pool);
-            sift_rs_f2a_em_merge_sections(secs.as_ptr(), secs.len() as u32, ptr::from_mut(&mut em_wr))?;
-            *res_out = sift_scpool_section(pool);
+            em_merge_sections(&secs, &EmMerge::default(), &mut *pool)?;
+            (*res_out).set(sift_scpool_section(pool));
         }
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     job: *const SiftScopeMergeJobC,
-    out: *mut StringInfoDataC,
-    keys_fn: *const c_void,
-    months_fn: *const c_void,
-    arg: *mut c_void,
+    merge_keys: impl FnOnce(MergeKeyPass<'_>) -> Result<(), sift_host::SiftError>,
+    merge_months: Option<&dyn Fn(&mut dyn ScopeOut) -> Result<(), sift_host::SiftError>>,
 ) -> Result<(), sift_host::SiftError> {
     let jr = unsafe {
         sift_f2a_phase_visit_merge(6);
@@ -338,7 +334,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let mut part_budget = 0usize;
     let mut pool_limit = 0u64;
     let mut spec_pb = ptr::null_mut();
-    let mut spec_output = ptr::null_mut();
+    let mut spec_output = OutRef::default();
     let mut spec_source = ptr::null();
     let mut spec_schema_hash = 0u64;
     let mut spec_meta_epoch = 0u64;
@@ -380,9 +376,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                 format!("scope merge: source {s} has another shape (flags {:x}, {:x})", ms.hdr.flags, m0.hdr.flags);
             return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
         }
-        let mut eq = false;
-        unsafe { sift_rs_f2a_scope_sections_equal(&ms.dict, &m0.dict, &mut eq) }?;
-        if !eq {
+        if !sift_rs_f2a_scope_sections_equal(ms.dict.get(), m0.dict.get())? {
             let msg = format!("scope merge: source {s} has another dictionary");
             return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
         }
@@ -392,22 +386,20 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         if (ms.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) == 0 {
             em_day_masks = false;
         }
-        if ms.ent_route.len > 0 {
-            routes.push(ms.ent_route);
+        if ms.ent_route.len() > 0 {
+            let route = SiftScopeSectionC::default();
+            unsafe { route.set(ms.ent_route.get()) };
+            routes.push(route);
         }
     }
-    let mut flat = crate::f2::cube::writer_with_append(
-        sift_f2a_scope_write_flat_fn(),
-        out.cast::<c_void>(),
-        if !out.is_null() { unsafe { (&*out).len as u64 } } else { 0 },
-    );
-    let dest: *mut SiftScopeWriteC = if !spec_output.is_null() { spec_output } else { &mut flat };
-    if unsafe { (&*dest).len } != 0 {
+    let dest = unsafe { spec_output.required() }?;
+    if dest.len() != 0 {
         return Err(crate::err_of(SiftStatus::ErrInvariant, "scope merge: the output is not empty"));
     }
     let mut slice_base = vec![0u32; nsrc.max(1)];
-    let mut l0 = MergeL0 { job, n: 0, source: 0, first: 0, cur_off: 0 };
-    unsafe { merge_slices(jr, &mut *dest, &mut slice_base, &mut l0) }?;
+    let l0 =
+        core::cell::RefCell::new(MergeL0 { src: unsafe { opt_slice(jr.src, nsrc) }, source: 0, first: 0, cur_off: 0 });
+    let nslices = unsafe { merge_slices(jr, dest, &mut slice_base) }?;
     let mut em: SiftEmitC = FromZeros::new_zeroed();
     let em = unsafe {
         let p = &mut em;
@@ -439,17 +431,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         p.rollup_def = m0.rollup_def.as_ptr();
         p.nrollups_meta = m0.nrollups_meta;
         p.pairs = jr.pm;
-        p.l0.len = (&*dest).len;
+        p.l0.set(Section::unreadable(dest.len()));
         p.l0_entries = ptr::null();
-        p.l0_entries_sec = SiftScopeSectionC {
-            p: ptr::null(),
-            len: u64::from(l0.n) * (size_of::<SiftScopeL0SliceEntryC>() as u64),
-            off: 0,
-            read: sift_f2a_merge_entries_cb(),
-            arg: ptr::from_mut(&mut l0).cast::<c_void>(),
-        };
-        p.l0_nentries = l0.n;
-        p.dict = m0.dict;
+        p.l0_entries_sec.set(Section::stream(&l0, u64::from(nslices) * (size_of::<SiftScopeL0SliceEntryC>() as u64)));
+        p.l0_nentries = nslices;
+        p.dict.set(m0.dict.get());
         p.route_union = if routes.is_empty() { ptr::null() } else { routes.as_ptr() };
         p.route_nunion = routes.len() as u32;
         p.legacy_f2 = spec_legacy_f2;
@@ -464,8 +450,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let pcw = &mut pcw;
     let mut mp_inited = false;
     let mut st_ptr = ptr::null_mut();
-    let mut status =
-        unsafe { sift_rs_f2a_emit_stream_begin(ptr::null_mut(), dest, em, pool_limit, root_cx, &mut st_ptr) };
+    let mut status = unsafe { sift_rs_f2a_emit_stream_begin(dest, em, pool_limit, root_cx, &mut st_ptr) };
     if status.is_ok() {
         unsafe {
             sift_emit_stream_set_budget(&mut *st_ptr, pb);
@@ -473,30 +458,20 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             sift_emit_stream_set_peak(&mut *st_ptr, root_cx, jr.peak_bytes);
             merge_sample_peak(jr, root_cx);
         }
-        em.l0 = crate::f2::cube::empty_section();
+        em.l0.clear();
         em.l0_entries = ptr::null();
-        em.l0_entries_sec = em.l0;
-        status = unsafe {
-            sift_f2a_merge_call_keys_fn(
-                keys_fn,
-                job,
-                slice_base.as_ptr(),
-                total > SIFT_TOPK_COMPACT_GRANS as u32,
-                st_ptr.cast::<c_void>(),
-                root_cx,
-                arg,
-            )
-        };
+        em.l0_entries_sec.clear();
+        let wide = total > SIFT_TOPK_COMPACT_GRANS as u32;
+        status = merge_keys(MergeKeyPass { slice_base: &slice_base, wide, st: st_ptr, root_cx });
     }
     if status.is_ok() {
-        if all_em && !months_fn.is_null() {
+        if let Some(merge_months) = merge_months.filter(|_| all_em) {
             status = unsafe { sift_rs_f2a_scpool_init(em_pool, root_cx, pool_limit) };
             if status.is_ok() {
                 unsafe { sift_scpool_attach_budget(em_pool, pb) };
-                let mut wr = crate::f2::cube::pool_append_writer(em_pool);
-                status = unsafe { sift_f2a_merge_call_months_fn(months_fn, &mut wr, arg) };
+                status = merge_months(&mut *em_pool);
                 if status.is_ok() {
-                    em.entity_month = unsafe { sift_scpool_section(em_pool) };
+                    unsafe { em.entity_month.set(sift_scpool_section(em_pool)) };
                 }
             }
         } else if all_em {
@@ -505,28 +480,19 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     }
     if status.is_ok() {
         let mut kept = all_em;
-        if kept && spec_nrows > 0 && em.entity_month.len > 0 {
-            let mut nent = 0u32;
-            status = unsafe { sift_rs_f2a_em_nentries(&em.entity_month, &mut nent) };
-            if status.is_ok() {
-                let has_map =
-                    !em.map_meas.is_null() && unsafe { core::ptr::read_unaligned(em.map_meas.cast::<u16>()) } > 0;
-                let min_rows = em_min_rows(has_map, em.ndims_meta);
-                let limit = spec_nrows / min_rows;
-                kept = u64::from(nent) <= limit;
-                if !kept {
-                    match unsafe { em_unique_entries(&em.entity_month) } {
-                        Ok(uniq) => kept = u64::from(uniq) <= limit,
-                        Err(e) => status = Err(e),
-                    }
-                }
+        if kept && spec_nrows > 0 && em.entity_month.len() > 0 {
+            let has_map = !em.map_meas.is_null() && unsafe { core::ptr::read_unaligned(em.map_meas.cast::<u16>()) } > 0;
+            let limit = spec_nrows / em_min_rows(has_map, em.ndims_meta);
+            match em_has_at_most(em.entity_month.get(), limit) {
+                Ok(fits) => kept = fits,
+                Err(e) => status = Err(e),
             }
         }
         if status.is_ok() {
             if !kept {
-                em.entity_month = crate::f2::cube::empty_section();
+                em.entity_month.clear();
                 em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
-            } else if em_day_masks && em.entity_month.len > 0 {
+            } else if em_day_masks && em.entity_month.len() > 0 {
                 em.hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
             } else {
                 em.hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
@@ -581,17 +547,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         };
         if status.is_ok() {
             for (buf, dst, flag) in [
-                (&lc_merged, &mut em.list_cube, SIFT_SMETA_LIST_CUBE),
-                (&mlc_merged, &mut em.member_list_cube, SIFT_SMETA_MEMBER_LIST_CUBE),
+                (&lc_merged, &em.list_cube, SIFT_SMETA_LIST_CUBE),
+                (&mlc_merged, &em.member_list_cube, SIFT_SMETA_MEMBER_LIST_CUBE),
             ] {
                 if !buf.is_empty() {
-                    *dst = SiftScopeSectionC {
-                        p: buf.as_ptr().cast(),
-                        len: buf.len() as u64,
-                        off: 0,
-                        read: ptr::null(),
-                        arg: ptr::null_mut(),
-                    };
+                    unsafe { dst.set(buf.as_slice().into()) };
                     em.hdr.flags |= flag;
                 } else {
                     em.hdr.flags &= !flag;
@@ -604,32 +564,29 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             }
         }
     }
-    if status.is_ok() {
-        unsafe {
-            if mp_inited {
-                sift_scpool_close(mp_pool);
-            }
-            let _ = sift_rs_f2a_pcw_close(pcw);
-            sift_scpool_close(em_pool);
-        }
-    } else {
-        unsafe {
+    unsafe {
+        if status.is_err() {
             sift_emit_stream_abort(st_ptr);
-            if mp_inited {
-                sift_scpool_close_unwind(&mut *mp_pool);
-            }
-            let _ = sift_rs_f2a_pcw_close(pcw);
-            sift_scpool_close_unwind(&mut *em_pool);
         }
+        if mp_inited {
+            sift_scpool_close(mp_pool);
+        }
+        let _ = sift_rs_f2a_pcw_close(pcw);
+        sift_scpool_close(em_pool);
     }
     status
 }
+/// What the pass that writes the merged keys gets from the merge around it.
+#[derive(Debug)]
+pub struct MergeKeyPass<'a> {
+    pub slice_base: &'a [u32],
+    pub wide: bool,
+    pub st: *mut SiftEmitStreamState,
+    pub root_cx: *mut HostMemCtx,
+}
 pub unsafe fn sift_rs_f2a_merge_keys_serial(
     job: *const SiftScopeMergeJobC,
-    slice_base: *const u32,
-    wide: bool,
-    st: *mut SiftEmitStreamState,
-    root_cx: *mut HostMemCtx,
+    pass: MergeKeyPass<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job = &*job;
@@ -640,14 +597,14 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
         }
         sift_rs_f2a_scope_merge_key_range(
             &*job,
-            slice_base,
+            pass.slice_base.as_ptr(),
             depth.as_ptr(),
             m0.ntopk_rings,
-            wide,
+            pass.wide,
             0,
             nkeys,
-            st,
-            root_cx,
+            pass.st,
+            pass.root_cx,
         )
     }
 }

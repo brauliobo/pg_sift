@@ -1,18 +1,20 @@
+use crate::cube::abi::Section;
+use crate::cube::gran_source::in_context;
 use crate::f2::cube::abi::{
     SIFT_ENT_ROUTE_EXACT, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_HAS_PARTS, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_MULT,
     SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_GRANULE_ROW_BITS, SIFT_HOMES_LACK,
     SIFT_HOMES_OTHER, SIFT_SMETA_MULTISET, SiftEntHomeC, SiftEntRouteHeaderC, SiftEntRoutePartRecC,
     SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC, SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC,
-    SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_gran_source_runs,
-    sift_f2a_meta_route_info, sift_f2a_route_init_probe, sift_f2a_scsort_init_route, sift_f2a_scsort_put,
-    sift_f2a_section_len,
+    SiftScopeMemberSpanC, SiftScopePairMapC, sift_f2a_route_init_probe, sift_f2a_scsort_init_route,
+    sift_f2a_scsort_put,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::{align8_u64, palloc_in};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
+use sift_host::SiftError;
 pub mod ops;
 pub(crate) use ops::*;
 pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const c_void) -> i32 {
@@ -53,9 +55,8 @@ pub unsafe fn sift_rs_f2a_homes_runs(
             sr.nruns = 1;
             return Ok(());
         }
-        let mut nruns = 0u32;
-        sift_f2a_gran_source_runs(src, gidx, sr.runs, caller, &mut nruns)?;
-        sr.nruns = nruns;
+        let runs = sift_pg_base::guard::opt_slice_mut(sr.runs, 1 << SIFT_GRANULE_ROW_BITS);
+        sr.nruns = in_context(caller, || (*src).runs(gidx, runs))?.len() as u32;
         if sr.nruns > hr.nrows {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: entity runs exceed granule row count"));
         }
@@ -115,19 +116,16 @@ pub(crate) fn sift_ent_route_base_len(hr: &SiftEntRouteHeaderC) -> u64 {
         + align8_u64(4 * u64::from(hr.nentities))
         + align8_u64(4 * u64::from(hr.noverflow))
 }
-pub(crate) unsafe fn ent_route_view_open_inner(
-    s: *const SiftScopeSectionC,
-    v: &mut SiftRouteViewC,
+pub(crate) unsafe fn ent_route_view_open_inner<'a>(
+    s: Section<'a>,
+    v: &mut SiftRouteViewC<'a>,
 ) -> Result<bool, sift_host::SiftError> {
-    if s.is_null() {
-        return Ok(false);
-    }
-    let slen = unsafe { sift_f2a_section_len(s) };
+    let slen = s.len();
     let hsz = size_of::<SiftEntRouteHeaderC>() as u64;
     if slen < hsz {
         return Ok(false);
     }
-    unsafe { sift_f2a_bytes_read(s, 0, hsz, ptr::from_mut(&mut v.h).cast()) }?;
+    v.h = s.read(0)?;
     let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
     let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
     if v.h.magic != SIFT_ENT_ROUTE_MAGIC
@@ -143,7 +141,7 @@ pub(crate) unsafe fn ent_route_view_open_inner(
         if len + ph_sz > slen {
             return Ok(false);
         }
-        let ph: SiftEntRoutePartsHdrC = unsafe { crate::f2::cube::read_pod(s, len)? };
+        let ph: SiftEntRoutePartsHdrC = s.read(len)?;
         let tail =
             ph_sz + u64::from(ph.nparts) * 8 + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
         if ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + align8_u64(tail) != slen {
@@ -160,29 +158,19 @@ pub(crate) unsafe fn ent_route_view_open_inner(
     v.over = v.refs + align8_u64(4 * u64::from(v.h.nentities));
     Ok(true)
 }
-pub unsafe extern "C" fn sift_rs_f2a_ent_route_check(
-    s: *const SiftScopeSectionC,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe {
-            let mut v = SiftRouteViewC::default();
-            *ok_out = ent_route_view_open_inner(s, &mut v)?;
-            Ok(())
-        }
-    })
+pub unsafe fn sift_rs_f2a_ent_route_check(s: Section<'_>) -> Result<bool, SiftError> {
+    unsafe { ent_route_view_open_inner(s, &mut SiftRouteViewC::default()) }
 }
 #[inline]
-unsafe fn get_i64(s: *const SiftScopeSectionC, base: u64, i: u32) -> Result<i64, sift_host::SiftError> {
-    unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 8) }
+unsafe fn get_i64(s: Section<'_>, base: u64, i: u32) -> Result<i64, sift_host::SiftError> {
+    s.read(base + u64::from(i) * 8)
 }
 #[inline]
-unsafe fn get_u32(s: *const SiftScopeSectionC, base: u64, i: u32) -> Result<u32, sift_host::SiftError> {
-    unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 4) }
+unsafe fn get_u32(s: Section<'_>, base: u64, i: u32) -> Result<u32, sift_host::SiftError> {
+    s.read(base + u64::from(i) * 4)
 }
 pub(crate) unsafe fn route_member_inner(
-    v: &SiftRouteViewC,
+    v: &SiftRouteViewC<'_>,
     at: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {

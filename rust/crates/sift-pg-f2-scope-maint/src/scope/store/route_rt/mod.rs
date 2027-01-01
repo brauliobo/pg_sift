@@ -2,26 +2,25 @@ use super::SEC_SCOPE_HDR;
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::caches::{CSiftScopeSpan, sift_cache_cx_bytes, sift_cache_limit_bytes};
 use super::cur_rt::{sift_f2s_readiness, sift_f2s_schema_matches};
+use super::ent_cb_rt::zone_of;
 use super::ent_rt::sift_f2s_parts_new;
 use super::hot_cache::{register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, sift_cache_delete_context};
 use super::open::add_named_parts;
 use super::pack_open::CSiftManifestScopeRef;
-use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_part_read_sec_bytes};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::route_reader::{
-    sift_rs_f2b_route_reader_bind, sift_rs_f2b_route_reader_free, sift_rs_f2b_route_reader_open,
-    sift_rs_f2b_route_reader_read,
+    RouteReaderHandle, sift_rs_f2b_route_reader_bind, sift_rs_f2b_route_reader_free, sift_rs_f2b_route_reader_open,
 };
 use super::scan_storage::CSiftScopeStorage;
-use super::slot_abi::{
-    CPlanSnapshot, CScopeGranHead, CScopeZone, scale_time_i64, sift_pg_w5a_corrupt, sift_pg_w5a_f2_rel_hash,
-    sift_pg_w5a_part_section,
-};
+use super::slot_abi::{CPlanSnapshot, sift_pg_w5a_corrupt, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_section};
 use super::slot_meta_rt::sift_f2s_slot_zone;
 use super::slot_rt::sift_f2s_slot_of;
 use super::storage_api::sift_scope_storage_ref;
 use super::structs::CScopeParts;
-use crate::f2::cube::abi::SiftScopeGranSourceC;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeReadMaskC, SiftScopeSectionC};
+use crate::cube::abi::Section;
+use crate::cube::abi::{SiftScopeGranHeadC, SiftScopeGranSourceC, SiftScopeZoneC};
+use crate::cube::gran_source::GranuleOps;
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeReadMaskC};
 use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_open_range};
 use crate::host::{
     sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_drop_if,
@@ -32,7 +31,7 @@ use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::cow::api::sift_f2_scope_open_part;
 use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
 use crate::scope::store::pg::fact_table::FactTable;
-use crate::scope::store::pg::{sift_pg_w5b_colz_zstd_decomp, sift_pg_w5b_plan_get, sift_pg_w5b_xs_mask};
+use crate::scope::store::pg::{sift_pg_w5b_plan_get, sift_pg_w5b_xs_mask};
 use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
 use core::cell::RefCell;
@@ -41,10 +40,6 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::SIFT_ZONE_NONE;
-use sift_f2_wire::page::crc32c;
-use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
@@ -187,26 +182,6 @@ pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> 
         })
     }
 }
-pub(super) unsafe fn route_read_sec_cb(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const c_void,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_part_read_sec_bytes(rel, part.cast_mut(), sec.cast(), off, len, dst.cast()) }
-}
-pub(super) unsafe fn route_crc_cb(data: *const u8, len: usize) -> u32 {
-    if len == 0 || data.is_null() { 0 } else { crc32c(unsafe { sift_pg_base::guard::opt_slice(data, len) }) }
-}
-pub(super) unsafe extern "C" fn route_scope_read(arg: *mut c_void, off: u64, len: u64, out: *mut c_void) {
-    unsafe {
-        pg_global::result(|| {
-            sift_rs_f2b_route_reader_read(arg.cast(), off, len, opt_slice_mut(out.cast(), len as usize))
-        })
-    };
-}
 pub(super) unsafe fn route_bind(slot: &mut RouteMetaSlot, rel: *mut HostRel) {
     if !slot.reader.is_null() {
         unsafe { sift_rs_f2b_route_reader_bind(slot.reader.cast(), rel) };
@@ -263,29 +238,15 @@ pub(super) unsafe fn route_meta_acquire(
         let (mut ro_ok, mut rawlen, mut handle) = (false, 0u64, ptr::null_mut());
         unsafe {
             crate::pg_result(rel, || {
-                sift_rs_f2b_route_reader_open(
-                    rel,
-                    part,
-                    sec.cast(),
-                    (*sec).len,
-                    route_read_sec_cb,
-                    sift_pg_w5b_colz_zstd_decomp,
-                    route_crc_cb,
-                    &mut ro_ok,
-                    &mut rawlen,
-                    &mut handle,
-                )
+                sift_rs_f2b_route_reader_open(rel, part, sec.cast(), (*sec).len, &mut ro_ok, &mut rawlen, &mut handle)
             });
         }
         if ro_ok {
-            let obj = SiftScopeSectionC {
-                p: ptr::null(),
-                len: rawlen,
-                off: 0,
-                read: (route_scope_read as *const u8).cast(),
-                arg: handle,
+            let opened = unsafe {
+                let obj = Section::shared(handle.cast::<RouteReaderHandle>(), rawlen);
+                sift_scope_meta_open_range(&mut meta, obj, SIFT_SMETA_OPEN_LAZY_TOPK)
             };
-            if unsafe { sift_scope_meta_open_range(&mut meta, &obj, SIFT_SMETA_OPEN_LAZY_TOPK) } {
+            if opened {
                 reader = handle;
                 ok = true;
             } else {
@@ -308,7 +269,7 @@ pub(super) unsafe fn route_meta_acquire(
         let local = &mut *local;
         local.slot.cx = cx;
         local.slot.in_use = true;
-        local.meta = meta;
+        local.meta = meta.alias();
         local.reader = reader;
     }
     let used = unsafe { sift_cache_cx_bytes(cx) };
@@ -354,39 +315,31 @@ pub(super) unsafe fn route_meta_release(slot: *mut RouteMetaSlot, pin: *mut Sift
         }
     }
 }
-pub(super) unsafe extern "C" fn member_head(arg: *mut c_void, gidx: u32, h: *mut CScopeGranHead) {
+unsafe fn member_head(p_ptr: *mut CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
     unsafe {
-        let p_ptr = arg.cast::<CScopeParts>();
-        let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
-        let z = sift_f2s_slot_zone(&*p_ptr, s, sc.member_leaf, g);
-        (*h).member = CScopeZone {
-            min: z.lo_bits as i64,
-            max: z.hi_bits as i64,
-            nnull: 0,
-            has_min_max: (z.flags & SIFT_ZONE_NONE) == 0,
-            _pad: [0; 3],
-        };
+        let z = sift_f2s_slot_zone(&*p_ptr, s, (*(*p_ptr).sc).member_leaf, g);
+        Ok(SiftScopeGranHeadC { member: SiftScopeZoneC { nnull: 0, ..zone_of(&z, 1) }, ..Default::default() })
     }
 }
-pub(super) unsafe extern "C" fn timed_head(arg: *mut c_void, gidx: u32, h: *mut CScopeGranHead) {
+unsafe fn timed_head(p_ptr: *mut CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError> {
     unsafe {
-        let p_ptr = arg.cast::<CScopeParts>();
         let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
         let z = sift_f2s_slot_zone(&*p_ptr, s, sc.time_leaf, g);
-        (*h).time = CScopeZone {
-            min: scale_time_i64(z.lo_bits as i64, sc.time_unit),
-            max: scale_time_i64(z.hi_bits as i64, sc.time_unit),
-            nnull: 0,
-            has_min_max: (z.flags & SIFT_ZONE_NONE) == 0,
-            _pad: [0; 3],
-        };
-        member_head(arg, gidx, h);
+        let time = SiftScopeZoneC { nnull: 0, ..zone_of(&z, sc.time_unit) };
+        Ok(SiftScopeGranHeadC { time, ..member_head(p_ptr, gidx)? })
     }
 }
+const fn zones_only(
+    head: unsafe fn(*mut CScopeParts, u32) -> Result<SiftScopeGranHeadC, sift_host::SiftError>,
+) -> GranuleOps {
+    GranuleOps { head, rows: None, cube: None, member_mask: None, members: None }
+}
+pub(super) static MEMBER_ZONES: GranuleOps = zones_only(member_head);
+static TIMED_ZONES: GranuleOps = zones_only(timed_head);
 pub(crate) unsafe fn sift_f2s_read_mask(
     p: &CScopeParts,
     m: *const SiftScopeMetaC,
@@ -398,17 +351,11 @@ pub(crate) unsafe fn sift_f2s_read_mask(
     mask: *mut SiftScopeReadMaskC,
 ) {
     unsafe {
-        let src = SiftScopeGranSourceC {
-            arg: ptr::from_ref(p).cast_mut().cast(),
-            head: if (*span).all { (member_head as *const u8).cast() } else { (timed_head as *const u8).cast() },
-            cube: ptr::null(),
-            tail_ring: ptr::null(),
-            rows: ptr::null(),
-            runs: ptr::null(),
-            member_mask: ptr::null(),
-            part_preagg: ptr::null(),
-        };
-        sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, (&raw const src).cast(), span.cast(), mask);
+        let src = SiftScopeGranSourceC::new(
+            ptr::from_ref(p).cast_mut(),
+            if (*span).all { &MEMBER_ZONES } else { &TIMED_ZONES },
+        );
+        sift_scope_rmask_build(&*m, keys, nkeys, changed, nchanged, &src, span.cast(), mask);
         sift_pg_w5b_xs_mask((*mask).kept);
     }
 }
@@ -438,8 +385,8 @@ unsafe fn with_slot_pck2_cache(
         let s = &mut *slot;
         if !s.pck2_cache_tried {
             s.pck2_cache_tried = true;
-            if s.meta.pair_ckpt_v2.len > 0 {
-                if let Some(cache) = Pck2Cache::open((&raw const s.meta.pair_ckpt_v2).cast())? {
+            if s.meta.pair_ckpt_v2.len() > 0 {
+                if let Some(cache) = Pck2Cache::open(s.meta.pair_ckpt_v2.get())? {
                     let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(s.slot.cx, cache)?;
                     s.pck2_cache = raw;
                     s.pck2_owner = owner;

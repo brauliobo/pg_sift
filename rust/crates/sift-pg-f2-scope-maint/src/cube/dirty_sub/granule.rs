@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::gran_source::in_context;
 use sift_pg_base::zero::FromZeros;
 use std::collections::hash_map::{Entry, HashMap};
 
@@ -15,13 +16,13 @@ unsafe fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError>
     let mo = scope_month_of(outr.all.time_min);
     let dy = sift_scope_day_of(outr.all.time_min);
     unsafe {
-        sift_rs_f2a_smonth_merge_cube(&mut outr.months, outr.shape, mo, &outr.all, ptr::null())?;
-        sift_rs_f2a_sday_merge_cube(&mut outr.days, outr.l1_sh, dy, &outr.all, ptr::null())
+        sift_rs_f2a_smonth_merge_cube(&mut outr.months, outr.shape, mo, &outr.all)?;
+        sift_rs_f2a_sday_merge_cube(&mut outr.days, outr.l1_sh, dy, &outr.all)
     }
 }
 
 pub(super) unsafe fn collect_granule_contrib(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     nd: &SiftScopeL1NodeC,
     d: *const SiftScopeDirtyC,
@@ -34,7 +35,7 @@ pub(super) unsafe fn collect_granule_contrib(
     sub_granules: *mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let oldr = &*old;
+        let oldr = old;
         let is_ret = !retired.is_empty() && gran_in_ranges(retired, gref.global_granule_idx);
         let sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
         let (mut have_live, mut spec_shape) = (false, SiftScopeShapeC::default());
@@ -76,41 +77,38 @@ pub(super) unsafe fn collect_granule_contrib(
         if is_ret || src.is_null() {
             return Ok(false);
         }
-        let (mut has_rows_cb, mut has_cube_cb) = (false, false);
-        crate::f2::cube::abi::sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb);
+        let src = &*src;
         if gref.slice_id == SIFT_SCOPE_PURE_GRANULE
             && !outr.dual_excl
             && !outr.null_filt
-            && (!outr.has_time || !has_rows_cb)
-            && has_cube_cb
+            && (!outr.has_time || !src.has_rows())
+            && src.has_cube()
         {
             let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())?);
-            let mut gc = SiftScopeGranCubeC::default();
-            sift_f2a_gran_source_cube(src, gref.global_granule_idx, gran_cx.0, &mut gc)?;
+            let gc = in_context(gran_cx.0, || src.cube(gref.global_granule_idx))?;
             if !sub_granules.is_null() {
                 *sub_granules += 1;
             }
             if !gc.all.is_null() {
-                scube_merge_inner(&mut outr.all, gc.all, gc.map)?;
+                scube_merge_inner(&mut outr.all, gc.all)?;
             }
             if outr.has_time && !gc.days.is_null() {
-                sift_rs_f2a_sday_merge(&mut outr.days, outr.l1_sh, gc.days, gc.map)?;
+                sift_rs_f2a_sday_merge(&mut outr.days, outr.l1_sh, gc.days)?;
             }
             if outr.has_time && !gc.months.is_null() {
-                sift_rs_f2a_smonth_merge(&mut outr.months, outr.shape, gc.months, gc.map)?;
+                sift_rs_f2a_smonth_merge(&mut outr.months, outr.shape, gc.months)?;
             } else if outr.has_time && !gc.days.is_null() {
                 sift_rs_f2a_smonth_from_days(&mut outr.months, outr.shape, gc.days)?;
             }
             return Ok(true);
         }
-        if !has_rows_cb {
+        if !src.has_rows() {
             return Ok(false);
         }
         let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())?);
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         rows.want_filter = outr.dual_excl || outr.null_filt;
-        let mut map = ptr::null();
-        sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx.0, &mut rows, &mut map)?;
+        in_context(gran_cx.0, || src.rows(gref.global_granule_idx, &mut rows))?;
         if !sub_granules.is_null() {
             *sub_granules += 1;
         }
@@ -142,19 +140,19 @@ pub(super) unsafe fn collect_granule_contrib(
             }
             if excl {
                 if outr.dual_excl && !outr.null_filt {
-                    sift_rs_f2a_scope_fold_row(out, rb, r, map, bin_cut, true)?;
+                    sift_rs_f2a_scope_fold_row(out, rb, r, bin_cut, true)?;
                 }
                 continue;
             }
             if !have_live {
-                scube_add_row_inner(&mut outr.all, rb, r, map, bin_cut)?;
+                scube_add_row_inner(&mut outr.all, rb, r, bin_cut)?;
             }
             let has_t = outr.has_time
                 && !rb.time.is_null()
                 && (rb.time_null.is_null() || sift_pg_base::guard::opt_slice(rb.time_null, rb.n as usize)[ri] == 0);
             if has_t {
-                sift_rs_f2a_smonth_add_rows(&mut outr.months, outr.shape, rb, &r, 1, map, bin_cut)?;
-                sift_rs_f2a_sday_add_rows(&mut outr.days, outr.l1_sh, &*rb, &r, 1, map, bin_cut)?;
+                sift_rs_f2a_smonth_add_rows(&mut outr.months, outr.shape, rb, &r, 1, bin_cut)?;
+                sift_rs_f2a_sday_add_rows(&mut outr.days, outr.l1_sh, &*rb, &r, 1, bin_cut)?;
             }
         }
         Ok(true)

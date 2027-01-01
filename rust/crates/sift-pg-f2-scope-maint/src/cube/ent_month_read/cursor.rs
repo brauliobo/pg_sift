@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::abi::Section;
 use crate::f2::cube::views::MetaView;
 use sift_host::SiftError;
 
@@ -14,7 +15,7 @@ fn em_next_entry(
     e: &mut SiftScopeEntityMonthEntryC,
 ) -> Result<bool, SiftError> {
     while *at < hdr.nentries {
-        unsafe { read_em_entry_fast(ptr::from_ref(&mv.raw().entity_month), hdr.entries_off, *at, e) }?;
+        *e = mv.raw().entity_month.get().read_nth(hdr.entries_off, *at)?;
         *at += 1;
         if e.entity_id != entity_id {
             return Ok(false);
@@ -31,7 +32,7 @@ fn em_next_entry(
 }
 
 pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     entity_id: i64,
     month_lo: i32,
     month_hi: i32,
@@ -43,13 +44,13 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
 ) -> Result<(), SiftError> {
     unsafe {
         *ok_out = false;
-        let mr = &*m;
+        let mr = m;
         let mut any = false;
         let res = for_each_em_entry(mr, entity_id, include_live, include_excl, month_lo, month_hi, |hdr, e| {
             let em_sec = &mr.entity_month;
             let cube_off = hdr.cubes_off + e.cube_off;
             let cube_len = u64::from(e.cube_len);
-            if !bytes_fit(em_sec, cube_off, cube_len) {
+            if !bytes_fit(em_sec.get(), cube_off, cube_len) {
                 return Ok(true);
             }
             let mut process_bytes = |bytes: *const c_char| -> Result<(), SiftError> {
@@ -74,8 +75,8 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                 }
                 Ok(())
             };
-            if !em_sec.p.is_null() {
-                process_bytes(em_sec.p.add(cube_off as usize))?;
+            if em_sec.get().memory().is_some() {
+                process_bytes(em_sec.get().view(cube_off, u64::from(cube_len))?.as_ptr().cast())?;
             } else {
                 let mut fallback_buf = Vec::new();
                 EM_CUBE_SCRATCH.with(|cell| {
@@ -85,7 +86,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                         Err(_) => &mut fallback_buf,
                     };
                     buf.resize(e.cube_len as usize, 0);
-                    sift_f2a_bytes_read(ptr::from_ref(em_sec), cube_off, cube_len, buf.as_mut_ptr())?;
+                    em_sec.get().read_slice(cube_off, &mut buf[..cube_len as usize])?;
                     process_bytes(buf.as_ptr().cast::<c_char>())
                 })?;
             }
@@ -106,7 +107,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
 }
 
 pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     hdr: *const SiftScopeEntityMonthHeaderC,
     e: *const SiftScopeEntityMonthEntryC,
     meas_mask: SiftMeasMaskC,
@@ -116,32 +117,19 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     skip_io: *mut SiftMeasMaskC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mr, hr, er) = (&*m, &*hdr, &*e);
-        if !bytes_fit(&mr.entity_month, hr.cubes_off + er.cube_off, u64::from(er.cube_len)) {
+        let (mr, hr, er) = (m, &*hdr, &*e);
+        if !bytes_fit(mr.entity_month.get(), hr.cubes_off + er.cube_off, u64::from(er.cube_len)) {
             return Ok(());
         }
         let mut cbuf = [0u8; 4096];
-        let mut owned = ptr::null_mut();
-        let bytes: *const c_char = if !mr.entity_month.p.is_null() {
-            mr.entity_month.p.add((hr.cubes_off + er.cube_off) as usize)
-        } else if (er.cube_len as usize) <= cbuf.len() {
-            sift_f2a_bytes_read(
-                ptr::from_ref(&mr.entity_month),
-                hr.cubes_off + er.cube_off,
-                u64::from(er.cube_len),
-                cbuf.as_mut_ptr().cast(),
-            )?;
-            cbuf.as_ptr().cast::<c_char>()
+        let (sec, at, len) = (mr.entity_month.get(), hr.cubes_off + er.cube_off, er.cube_len as usize);
+        let view;
+        let bytes = if sec.memory().is_none() && len <= cbuf.len() {
+            sec.read_into(at, &mut cbuf[..len])?;
+            &cbuf[..len]
         } else {
-            let mut p = ptr::null();
-            sift_f2a_bytes_view(
-                ptr::from_ref(&mr.entity_month),
-                hr.cubes_off + er.cube_off,
-                u64::from(er.cube_len),
-                &mut owned,
-                &mut p,
-            )?;
-            p
+            view = sec.view(at, len as u64)?;
+            &*view
         };
         let mut row_count = 0u64;
         let mut nnull = [0u64; SIFT_SCOPE_MEAS_CAP as usize];
@@ -149,7 +137,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         let mut nmeas = 0u16;
         let mut ok = false;
         let st = sift_rs_f2a_scube_read_leaf_nn(
-            bytes,
+            bytes.as_ptr().cast(),
             er.cube_len,
             meas_mask,
             &mut row_count,
@@ -158,7 +146,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
             &mut nmeas,
             &mut ok,
         );
-        pfree(owned);
         st?;
         if ok && (!require_rows || row_count > 0) {
             let mut mm = meas_mask;
@@ -203,7 +190,7 @@ pub unsafe fn sift_em_presence_done(
     mm_any(meas_mask) && mm_eq(mm_and(present, meas_mask), meas_mask)
 }
 
-unsafe fn for_each_em_entry(
+fn for_each_em_entry(
     mr: &SiftScopeMetaC,
     entity_id: i64,
     include_live: bool,
@@ -212,14 +199,9 @@ unsafe fn for_each_em_entry(
     month_hi: i32,
     mut on_entry: impl FnMut(&SiftScopeEntityMonthHeaderC, &SiftScopeEntityMonthEntryC) -> Result<bool, SiftError>,
 ) -> Result<(), SiftError> {
-    let mut hdr = SiftScopeEntityMonthHeaderC::default();
-    let mut hok = false;
-    unsafe { sift_rs_f2a_em_open_sec_hdr(&mr.entity_month, &mut hdr, &mut hok) }?;
-    if !hok {
+    let Some((hdr, mut at)) = em_seek(mr, entity_id)? else {
         return Ok(());
-    }
-    let mut at = 0u32;
-    unsafe { sift_rs_f2a_em_find_entity(&mr.entity_month, &hdr, entity_id, &mut at) }?;
+    };
     let mut e = SiftScopeEntityMonthEntryC::default();
     loop {
         let found = em_next_entry(
@@ -241,7 +223,7 @@ unsafe fn for_each_em_entry(
 }
 
 pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     entity_id: i64,
     month_lo: i32,
     month_hi: i32,
@@ -258,7 +240,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
         *present_mask_out = mm_zero();
         *skip_mask_out = mm_zero();
         *any_out = false;
-        let mr = &*m;
+        let mr = m;
         let mut present = mm_zero();
         let mut skip = mm_zero();
         let mut any = false;
@@ -310,26 +292,24 @@ pub unsafe fn sift_rs_f2a_scope_entity_months(
 }
 
 /* ---- Streaming k-way section cursor, split, stitch, and merge ---- */
-pub(super) struct EmSecCur {
-    pub(super) sec: *const SiftScopeSectionC,
+pub(super) struct EmSecCur<'a> {
+    pub(super) sec: Section<'a>,
     pub(super) hdr: SiftScopeEntityMonthHeaderC,
     pub(super) pos: u32,
     pub(super) buf_at: usize,
     pub(super) buf_n: usize,
     pub(super) buf: [SiftScopeEntityMonthEntryC; EM_SEC_BATCH],
-    pub(super) drop_ents: *const i64,
-    pub(super) ndrop: u32,
-    pub(super) drop_pos: u32,
-    pub(super) drop_parts: *const u64,
-    pub(super) ndrop_parts: u32,
+    pub(super) drop_ents: &'a [i64],
+    pub(super) drop_pos: usize,
+    pub(super) drop_parts: &'a [u64],
     pub(super) part_ids: Vec<u64>,
     pub(super) k: EmKeyC,
     pub(super) cur: SiftScopeEntityMonthEntryC,
     pub(super) valid: bool,
 }
 
-impl EmSecCur {
-    pub(super) fn new(sec: *const SiftScopeSectionC) -> Self {
+impl<'a> EmSecCur<'a> {
+    pub(super) fn new(sec: Section<'a>) -> Self {
         Self {
             sec,
             hdr: SiftScopeEntityMonthHeaderC::default(),
@@ -337,11 +317,9 @@ impl EmSecCur {
             buf_at: 0,
             buf_n: 0,
             buf: [SiftScopeEntityMonthEntryC::default(); EM_SEC_BATCH],
-            drop_ents: ptr::null(),
-            ndrop: 0,
+            drop_ents: &[],
             drop_pos: 0,
-            drop_parts: ptr::null(),
-            ndrop_parts: 0,
+            drop_parts: &[],
             part_ids: Vec::new(),
             k: EmKeyC::default(),
             cur: SiftScopeEntityMonthEntryC::default(),
@@ -354,96 +332,62 @@ impl EmSecCur {
             let off =
                 self.hdr.entries_off + u64::from(self.hdr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
             self.part_ids.resize(self.hdr.npart_ids as usize, 0);
-            unsafe {
-                sift_f2a_bytes_read(
-                    self.sec,
-                    off,
-                    u64::from(self.hdr.npart_ids) * (size_of::<u64>() as u64),
-                    self.part_ids.as_mut_ptr().cast(),
-                )?;
+            {
+                self.sec.read_slice(off, &mut self.part_ids[..self.hdr.npart_ids as usize])?;
             }
         }
         Ok(())
     }
 
-    pub(super) unsafe fn next(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            self.valid = false;
-            let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-            while self.pos < self.hdr.nentries {
-                if self.buf_at >= self.buf_n {
-                    let take = (EM_SEC_BATCH as u32).min(self.hdr.nentries - self.pos);
-                    sift_f2a_bytes_read(
-                        self.sec,
-                        self.hdr.entries_off + u64::from(self.pos) * esz,
-                        u64::from(take) * esz,
-                        self.buf.as_mut_ptr().cast(),
-                    )?;
-                    self.buf_at = 0;
-                    self.buf_n = take as usize;
-                }
-                self.cur = self.buf[self.buf_at];
-                self.buf_at += 1;
-                self.pos += 1;
-                let pid = if self.cur.part_slot > 0 && (self.cur.part_slot as usize) <= self.part_ids.len() {
-                    self.part_ids[(self.cur.part_slot - 1) as usize]
-                } else {
-                    0
-                };
-                if !self.drop_parts.is_null() && self.ndrop_parts > 0 {
-                    let dp = sift_pg_base::guard::opt_slice(self.drop_parts, self.ndrop_parts as usize);
-                    let part_hit = pid != 0 && dp.binary_search(&pid).is_ok();
-                    if self.drop_ents.is_null() {
-                        if part_hit {
-                            continue;
-                        }
-                    } else {
-                        while self.drop_pos < self.ndrop
-                            && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)
-                                [self.drop_pos as usize]
-                                < self.cur.entity_id
-                        {
-                            self.drop_pos += 1;
-                        }
-                        if part_hit
-                            && self.drop_pos < self.ndrop
-                            && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)
-                                [self.drop_pos as usize]
-                                == self.cur.entity_id
-                        {
-                            continue;
-                        }
-                    }
-                } else if !self.drop_ents.is_null() {
-                    while self.drop_pos < self.ndrop
-                        && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)[self.drop_pos as usize]
-                            < self.cur.entity_id
-                    {
-                        self.drop_pos += 1;
-                    }
-                    if self.drop_pos < self.ndrop
-                        && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)[self.drop_pos as usize]
-                            == self.cur.entity_id
-                    {
-                        continue;
-                    }
-                }
-                self.k = EmKeyC {
-                    entity_id: self.cur.entity_id,
-                    part_id: pid,
-                    month_id: self.cur.month_id,
-                    is_excl: self.cur.is_excl,
-                    pad: [0; 3],
-                };
-                self.valid = true;
-                return Ok(());
-            }
-            Ok(())
+    fn dropped(&mut self, pid: u64) -> bool {
+        if self.drop_ents.is_empty() && self.drop_parts.is_empty() {
+            return false;
         }
+        let ents = self.drop_ents;
+        while ents.get(self.drop_pos).is_some_and(|&ent| ent < self.cur.entity_id) {
+            self.drop_pos += 1;
+        }
+        (ents.is_empty() || ents.get(self.drop_pos) == Some(&self.cur.entity_id))
+            && (self.drop_parts.is_empty() || pid != 0 && self.drop_parts.binary_search(&pid).is_ok())
+    }
+
+    pub(super) unsafe fn next(&mut self) -> Result<(), SiftError> {
+        self.valid = false;
+        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+        while self.pos < self.hdr.nentries {
+            if self.buf_at >= self.buf_n {
+                let take = (EM_SEC_BATCH as u32).min(self.hdr.nentries - self.pos);
+                self.sec
+                    .read_slice(self.hdr.entries_off + u64::from(self.pos) * esz, &mut self.buf[..take as usize])?;
+                self.buf_at = 0;
+                self.buf_n = take as usize;
+            }
+            self.cur = self.buf[self.buf_at];
+            self.buf_at += 1;
+            self.pos += 1;
+            let pid = if self.cur.part_slot > 0 && (self.cur.part_slot as usize) <= self.part_ids.len() {
+                self.part_ids[(self.cur.part_slot - 1) as usize]
+            } else {
+                0
+            };
+            if self.dropped(pid) {
+                continue;
+            }
+            self.k = EmKeyC {
+                entity_id: self.cur.entity_id,
+                part_id: pid,
+                month_id: self.cur.month_id,
+                is_excl: self.cur.is_excl,
+                pad: [0; 3],
+            };
+            self.valid = true;
+            return Ok(());
+        }
+        Ok(())
     }
 }
 
 #[inline]
-pub(super) fn em_secheap_before(cur: &[EmSecCur], a: usize, b: usize) -> bool {
+pub(super) fn em_secheap_before(cur: &[EmSecCur<'_>], a: usize, b: usize) -> bool {
     em_key_cmp(&cur[a].k, &cur[b].k) == Ordering::Less
 }

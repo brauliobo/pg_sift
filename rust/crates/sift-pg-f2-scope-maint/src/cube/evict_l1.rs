@@ -1,18 +1,18 @@
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
 use crate::f2::cube::abi::{
-    KeyAccC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DSETS_CAP, SiftScopeDictMapC, SiftScopeRowsC, SiftScopeShapeC,
-    sift_f2a_sbld_evict_l1_info, sift_f2a_sbld_l1_materialize,
+    KeyAccC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DSETS_CAP, SiftScopeRowsC, SiftScopeShapeC, sift_f2a_sbld_evict_l1_info,
+    sift_f2a_sbld_l1_materialize,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dirty::{mm_set, mm_test, mm_zero};
 use crate::f2::cube::evict::bld_view;
 use crate::f2::cube::palloc;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use crate::f2::cube::wire::{si_append, wire_zig};
+use crate::f2::cube::wire::wire_zig;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
+use sift_pg_base::pg::PgBytes;
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
 const L1_PUSH_STACK_BYTES: usize = 2048;
 /// The open rows one key may hold packed: they take several times their size when they become tables.
@@ -21,31 +21,31 @@ const fn rowbuf_share(budget: usize) -> usize {
 }
 use crate::f2::cube::common::SIFT_L1_ROWBUF_FOLD_SMALL;
 struct StackRowBuf<'a> {
-    dst: &'a mut crate::f2::cube::abi::StringInfoDataC,
+    dst: &'a mut PgBytes<'a>,
     buf: [u8; L1_PUSH_STACK_BYTES],
     len: usize,
 }
 impl<'a> StackRowBuf<'a> {
     #[inline]
-    fn new(dst: &'a mut crate::f2::cube::abi::StringInfoDataC) -> Self {
+    fn new(dst: &'a mut PgBytes<'a>) -> Self {
         Self { dst, buf: [0u8; L1_PUSH_STACK_BYTES], len: 0 }
     }
     #[inline]
-    unsafe fn flush(&mut self) -> Result<(), sift_host::SiftError> {
+    fn flush(&mut self) -> Result<(), sift_host::SiftError> {
         if self.len > 0 {
             let n = self.len;
             self.len = 0;
-            unsafe { si_append(ptr::from_mut(self.dst).cast(), &self.buf[..n])? };
+            self.dst.append(&self.buf[..n])?;
         }
         Ok(())
     }
     #[inline]
-    unsafe fn push_bytes(&mut self, src: &[u8]) -> Result<(), sift_host::SiftError> {
+    fn push_bytes(&mut self, src: &[u8]) -> Result<(), sift_host::SiftError> {
         if self.len + src.len() > self.buf.len() {
-            unsafe { self.flush()? };
+            self.flush()?;
         }
         if src.len() > self.buf.len() {
-            return unsafe { si_append(ptr::from_mut(self.dst).cast(), src) };
+            return self.dst.append(src);
         }
         self.buf[self.len..self.len + src.len()].copy_from_slice(src);
         self.len += src.len();
@@ -54,10 +54,10 @@ impl<'a> StackRowBuf<'a> {
     #[inline]
     unsafe fn push_pod<T: Copy>(&mut self, v: &T) -> Result<(), sift_host::SiftError> {
         let bytes = unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(v).cast::<u8>(), size_of::<T>()) };
-        unsafe { self.push_bytes(bytes) }
+        self.push_bytes(bytes)
     }
     #[inline]
-    unsafe fn push_var(&mut self, mut v: u64) -> Result<(), sift_host::SiftError> {
+    fn push_var(&mut self, mut v: u64) -> Result<(), sift_host::SiftError> {
         let mut tmp = [0u8; 10];
         let mut n = 0usize;
         while v >= 0x80 {
@@ -67,7 +67,7 @@ impl<'a> StackRowBuf<'a> {
         }
         tmp[n] = v as u8;
         n += 1;
-        unsafe { self.push_bytes(&tmp[..n]) }
+        self.push_bytes(&tmp[..n])
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
@@ -76,7 +76,6 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     rows: *const SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
-    map: *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut sh, mut time_leaf) = (SiftScopeShapeC::default(), -1i16);
@@ -114,8 +113,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 dim_mask |= 1u16 << d;
             }
         }
-        let orig_len = kr.l1_rows.len;
-        let mut sbuf = StackRowBuf::new(&mut kr.l1_rows);
+        let mut sbuf = StackRowBuf::new(PgBytes::from_mut((&raw mut kr.l1_rows).cast()));
         for &r in sel_s {
             let ri = r as usize;
             let has_t = !rr.time.is_null()
@@ -173,20 +171,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             for d in 0..u32::from(sh.ndims) {
                 if (dim_mask & (1u16 << d)) != 0 {
                     let di = d as usize;
-                    let mut v = sift_pg_base::guard::opt_slice(rr.dim[di], rr.n as usize)[ri];
-                    if !map.is_null() {
-                        let mr = &*map;
-                        if !mr.map[di].is_null() && v >= 0 {
-                            if (v as u64) >= u64::from(mr.nmap[di]) {
-                                sbuf.dst.len = orig_len;
-                                return Err(crate::err_of(
-                                    SiftStatus::ErrInvariant,
-                                    "scope cube: dictionary code outside its part dictionary",
-                                ));
-                            }
-                            v = i64::from(sift_pg_base::guard::opt_slice(mr.map[di], mr.nmap[di] as usize)[v as usize]);
-                        }
-                    }
+                    let v = sift_pg_base::guard::opt_slice(rr.dim[di], rr.n as usize)[ri];
                     sbuf.push_var(wire_zig(v))?;
                 }
             }

@@ -59,8 +59,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
             raise_err(ERRCODE_NO_DATA_FOUND, c"missing published scope".as_ptr());
         }
         for i in 0..meta.hdr.nkeys {
-            let mut buf = SiftScopeL2RootC::default();
-            let root = scope_root_at(&meta, i, &mut buf);
+            let root = &scope_root_at(&meta, i);
             let mut cube = SiftScopeCubeAccC::default();
             if !{ sift_scope_key_cube(&meta, root, SIFT_SCOPE_NO_MONTH, &mut cube) }
                 || cube.shape.nmeas != 1
@@ -236,8 +235,7 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
         q.month = month;
         let sc_ref = &sc;
         for i in 0..sc_ref.meta.hdr.nkeys {
-            let mut rbuf = SiftScopeL2RootC::default();
-            let root = scope_root_at(&sc_ref.meta, i, &mut rbuf);
+            let root = &scope_root_at(&sc_ref.meta, i);
             let mut cube = SiftScopeCubeAccC::default();
             let mut dst: crate::f2::cube::abi::SiftScopeDeltaStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
             if !{

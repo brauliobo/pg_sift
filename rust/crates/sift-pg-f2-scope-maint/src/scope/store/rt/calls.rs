@@ -51,10 +51,9 @@ pub(crate) unsafe fn sift_scope_build_begin(
 #[inline]
 pub(crate) unsafe fn sift_scope_build_end(
     b: *mut crate::cube::abi::RustScopeBuild,
-    out: *mut sift_pg_sys::pg::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
-    unsafe { crate::f2::cube::api::sift_scope_build_end(b, out.cast(), stats) }
+    unsafe { crate::f2::cube::api::sift_scope_build_end(b, stats) }
 }
 #[inline]
 pub(crate) unsafe fn sift_scope_build_ring_order(b: *mut crate::cube::abi::RustScopeBuild, ring_order: *mut c_void) {
@@ -98,26 +97,8 @@ pub(crate) unsafe fn sift_scope_par_merge_finish(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_scope_merge(job: *mut SiftScopeMergeJobC, out: *mut sift_pg_sys::pg::StringInfoData) {
-    unsafe { crate::f2::cube::api_build::sift_scope_merge(job.cast_const(), out.cast()) }
-}
-pub(crate) use crate::f2::cube::api_build::sift_scope_write_flat;
-#[inline]
-pub(crate) unsafe extern "C" fn sift_scpool_write_cb(arg: *mut c_void, bytes: *const u8, len: u64) {
-    unsafe { crate::f2::cube::api_io::sift_scpool_write_cb(arg.cast(), bytes, len) }
-}
-#[inline]
-pub(crate) unsafe extern "C" fn sift_scpool_borrow(
-    arg: *mut c_void,
-    sec: *const SiftScopeSectionC,
-    off: u64,
-    len: u64,
-) -> bool {
-    unsafe { crate::f2::cube::api_build::sift_scpool_borrow(arg, sec, off, len) }
-}
-#[inline]
-pub(crate) unsafe fn sift_scpool_copy_blocks(pool: *mut c_void, lz4: *mut c_void, off: u64, len: u64) -> bool {
-    unsafe { crate::f2::cube::api_build::sift_scpool_copy_blocks(pool.cast(), lz4.cast(), off, len) }
+pub(crate) unsafe fn sift_scope_merge(job: *mut SiftScopeMergeJobC) {
+    unsafe { crate::f2::cube::api_build::sift_scope_merge(job.cast_const()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_scope_dirty_rows(
@@ -152,7 +133,6 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
     dirty: *const c_void,
     nd: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut sift_pg_sys::pg::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {
@@ -164,7 +144,6 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
             dirty.cast(),
             nd,
             src,
-            out.cast(),
             stats,
         )
     }
@@ -176,20 +155,9 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
     pm: *mut SiftScopePairMapC,
     swap: &SiftScopePartSwapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut sift_pg_sys::pg::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
-    unsafe {
-        crate::f2::cube::api_build::sift_scope_refresh_parts(
-            old,
-            spec.cast_const().cast(),
-            pm,
-            swap,
-            src,
-            out.cast(),
-            stats,
-        )
-    }
+    unsafe { crate::f2::cube::api_build::sift_scope_refresh_parts(old, spec.cast_const().cast(), pm, swap, src, stats) }
 }
 #[inline]
 pub(crate) unsafe fn sift_scope_refresh_dirty(
@@ -199,7 +167,6 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
     dirty: *const c_void,
     nd: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut sift_pg_sys::pg::StringInfoData,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     unsafe {
@@ -210,10 +177,8 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
             dirty.cast(),
             nd,
             src,
-            out.cast(),
             stats,
         )
     }
 }
 pub(crate) use crate::f2::cube::api::{sift_pck2_exact, sift_pck2_overlay_pairmap};
-pub(crate) use crate::f2::cube::api_build::sift_scope_stream_range;

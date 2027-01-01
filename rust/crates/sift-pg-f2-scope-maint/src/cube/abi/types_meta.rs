@@ -38,7 +38,6 @@ pub struct SiftKeyNodeRecC {
     pub from: *const c_void,
     pub from_ord: u32,
     pub pad1: u32,
-    pub sec: *const SiftScopeSectionC,
 }
 sift_pg_base::from_zeros!(SiftKeyNodeRecC);
 /// C-ABI mirror of `SiftCubeKeyPlan` (280 bytes).
@@ -108,12 +107,11 @@ pub struct SiftScopeGranCubeC {
     pub all: *const SiftScopeCubeAccC,
     pub months: *const SiftScopeMonthTableC,
     pub days: *const SiftScopeDayTableC,
-    pub map: *const SiftScopeDictMapC,
 }
 sift_pg_base::from_zeros!(SiftScopeGranCubeC);
 impl Default for SiftScopeGranCubeC {
     fn default() -> Self {
-        Self { all: core::ptr::null(), months: core::ptr::null(), days: core::ptr::null(), map: core::ptr::null() }
+        Self { all: core::ptr::null(), months: core::ptr::null(), days: core::ptr::null() }
     }
 }
 pub type SiftDsetGoneFnC = unsafe extern "C" fn(arg: *const c_void, d: u32, id: i64, month: i32, part_id: u64) -> bool;
@@ -275,7 +273,7 @@ impl core::fmt::Debug for SiftScopePreaggCellC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEmitStreamStitchC {
-    pub out: *mut crate::cube::abi::SiftScopeWriteC,
+    pub out: crate::f2::cube::out::OutRef,
     pub l1_start: u64,
     pub wide: bool,
     pub pad0: [u8; 3],
@@ -283,19 +281,19 @@ pub struct SiftEmitStreamStitchC {
     pub has_time: bool,
     pub has_excl: bool,
     pub pad1: [u8; 6],
-    pub mm_wr: *mut crate::cube::abi::SiftScopeWriteC,
-    pub l2_wr: *mut crate::cube::abi::SiftScopeWriteC,
-    pub year_wr: *mut crate::cube::abi::SiftScopeWriteC,
-    pub year_desc_pool: *mut c_void,
+    pub mm_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub l2_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub year_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub year_desc_pool: *mut crate::cube::abi::SiftScopePoolC,
     pub nyears: *mut u32,
-    pub day_wr: *mut crate::cube::abi::SiftScopeWriteC,
-    pub day_desc_pool: *mut c_void,
+    pub day_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub day_desc_pool: *mut crate::cube::abi::SiftScopePoolC,
     pub ndays: *mut u32,
-    pub excl_wr: *mut crate::cube::abi::SiftScopeWriteC,
+    pub excl_pool: *mut crate::cube::abi::SiftScopePoolC,
     pub excl_key_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub excl_year_pool: *mut c_void,
+    pub excl_year_pool: *mut crate::cube::abi::SiftScopePoolC,
     pub excl_month_pool: *mut crate::cube::abi::SiftScopePoolC,
-    pub excl_db_pool: *mut c_void,
+    pub excl_db_pool: *mut crate::cube::abi::SiftScopePoolC,
     pub nexcl_keys: *mut u32,
     pub nexcl_years: *mut u32,
     pub nexcl_months: *mut u32,
@@ -327,36 +325,6 @@ pub struct SiftPartContribWriterC {
     pub pad: [u8; 3],
 }
 sift_pg_base::from_zeros!(SiftPartContribWriterC);
-/// C-ABI mirror of `SiftPcontribCursor` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPcontribCursorC {
-    pub dir_sec: *const SiftScopeSectionC,
-    pub blob_sec: *const SiftScopeSectionC,
-    pub dir_off: u64,
-    pub nentries: u32,
-    pub pos: u32,
-    pub next_key_ord: u32,
-    pub is_v3: bool,
-    pub has_next: bool,
-    pub pad: [u8; 2],
-}
-sift_pg_base::from_zeros!(SiftPcontribCursorC);
-impl Default for SiftPcontribCursorC {
-    fn default() -> Self {
-        Self {
-            dir_sec: core::ptr::null(),
-            blob_sec: core::ptr::null(),
-            dir_off: 0,
-            nentries: 0,
-            pos: 0,
-            next_key_ord: 0,
-            is_v3: false,
-            has_next: false,
-            pad: [0; 2],
-        }
-    }
-}
 /// C-ABI mirror of `SiftJoinSrc` (128 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

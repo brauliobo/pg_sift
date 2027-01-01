@@ -1,4 +1,6 @@
 use super::*;
+use crate::cube::gran_source::in_context;
+use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn close_ref(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -67,7 +69,6 @@ pub(super) unsafe fn em_fold_rows(
     }
 }
 pub(super) unsafe fn store_slice(
-    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     gidx: u32,
@@ -75,10 +76,12 @@ pub(super) unsafe fn store_slice(
     id_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let out = sp.output;
-        let direct = !out.is_null() && !(&*out).append.is_null();
+        let out: &mut dyn ScopeOut = match sp.output.get() {
+            Some(out) => out,
+            None => &mut *v.l0pool,
+        };
         let entry_bytes = scope_l0_entry_bytes(sp.time_leaf < 0) as u64;
-        let off = if direct { crate::cube::abi::sift_f2a_write_len(out) } else { (&*v.l0pool).len };
+        let off = out.len();
         let id = u64::from(sp.slice_base) + (&*v.entries_pool).len / entry_bytes;
         if id >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
             return Err(crate::err_of_hint(
@@ -96,21 +99,10 @@ pub(super) unsafe fn store_slice(
             time_min: if cr.has_time { cr.time_min } else { 0 },
             time_max: if cr.has_time { cr.time_max } else { 0 },
         };
-        let mut sb = StringInfoDataC::default();
-        strinfo_init(&mut sb);
-        let mut status = sift_rs_f2a_scube_write_opt(ptr::from_mut(&mut sb).cast(), cube, ptr::null_mut());
-        if status.is_ok() {
-            e.cube_len = sb.len as u32;
-            if direct {
-                status = sift_f2a_scope_write(out, sb.data.cast(), sb.len as u64);
-            } else {
-                status = sift_rs_f2a_scpool_append(v.l0pool, sb.data.cast(), sb.len as u64);
-            }
-        }
-        pfree(sb.data);
-        status?;
-        sift_f2a_bld_testing_dir_hash(b, &e);
-        status = sift_rs_f2a_scpool_append(v.entries_pool, ptr::from_ref(&e).cast(), entry_bytes);
+        let from = out.len();
+        sift_rs_f2a_scube_write_opt(out, cube, ptr::null_mut())?;
+        e.cube_len = (out.len() - from) as u32;
+        let status = sift_rs_f2a_scpool_append(v.entries_pool, ptr::from_ref(&e).cast(), entry_bytes);
         if status.is_ok() {
             *id_out = id as u32;
         }
@@ -140,8 +132,6 @@ pub(super) unsafe fn granule_whole(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut gc: SiftScopeGranCubeC = FromZeros::new_zeroed();
-        let mut remapped = SiftScopeCubeAccC::default();
-        let mut have_remapped = false;
         let mut stored: *const SiftScopeCubeAccC = ptr::null();
         let mut tail = [[SiftScopeTailC::default(); SIFT_SCOPE_TOPK_CAP]; SIFT_SCOPE_TOPK_RINGS_CAP];
         let mut nt = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
@@ -154,7 +144,7 @@ pub(super) unsafe fn granule_whole(
         loop {
             if key_takes(v, sp, ord, gidx) {
                 if !cube_read {
-                    status = sift_f2a_gran_source_cube(src, gidx, *v.caller_ptr, &raw mut gc);
+                    status = in_context(*v.caller_ptr, || (*src).cube(gidx)).map(|cube| gc = cube);
                     if !status.is_ok() {
                         break;
                     }
@@ -163,19 +153,6 @@ pub(super) unsafe fn granule_whole(
                     let gcr = &gc;
                     if sp.store_l0 && !all_excl {
                         stored = gcr.all;
-                        if !gcr.map.is_null() {
-                            let _mcxt_old_c = sift_pg_base::pg::PgMcxtGuard::switch(v.gran_cx);
-                            status = scube_init_inner(&raw mut remapped, (&*gcr.all).shape);
-                            if status.is_ok() {
-                                have_remapped = true;
-                                status = sift_rs_f2a_scube_merge(&raw mut remapped, gcr.all, gcr.map);
-                                stored = &raw const remapped;
-                            }
-                            drop(_mcxt_old_c);
-                            if !status.is_ok() {
-                                break;
-                            }
-                        }
                     }
                     if single && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
                         status = em_fold_granule(v, sp, src, gidx, h, &raw const gc, u8::from(all_excl));
@@ -215,16 +192,8 @@ pub(super) unsafe fn granule_whole(
                             continue;
                         }
                         if !tail_read[r as usize] {
-                            let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-                            status = sift_f2a_bld_src_tail_ring(
-                                src,
-                                gidx,
-                                r,
-                                SIFT_SCOPE_TOPK_CAP as u32,
-                                tail[r as usize].as_mut_ptr(),
-                                &mut nt[r as usize],
-                            );
-                            drop(_mcxt_prev);
+                            status = in_context(*v.caller_ptr, || (*src).tail_ring(gidx, r, &mut tail[r as usize]))
+                                .map(|n| nt[r as usize] = n);
                             if !status.is_ok() {
                                 break;
                             }
@@ -239,7 +208,7 @@ pub(super) unsafe fn granule_whole(
                 }
                 let mut slice = if all_excl { SIFT_SCOPE_INLINE_SCAN } else { SIFT_SCOPE_PURE_GRANULE };
                 if !stored.is_null() {
-                    status = store_slice(b, v, sp, gidx, stored, &mut slice);
+                    status = store_slice(v, sp, gidx, stored, &mut slice);
                     if !status.is_ok() {
                         break;
                     }
@@ -263,9 +232,6 @@ pub(super) unsafe fn granule_whole(
         }
         if status.is_ok() && single && !cube_read && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
             status = em_fold_granule(v, sp, src, gidx, h, ptr::null(), u8::from(all_excl));
-        }
-        if have_remapped {
-            sift_scube_free(&raw mut remapped);
         }
         status
     }

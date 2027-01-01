@@ -1,30 +1,30 @@
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     SIFT_GRANULE_ROW_BITS, SIFT_GRANULE_ROW_MASK, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_TOPK,
     SIFT_L2_TOPK_PARTIAL, SIFT_MMAP_BITSET, SIFT_MMAP_LIST16, SIFT_MMAP_LIST32, SIFT_RING_KIND_ORDINAL,
     SIFT_RING_KIND_TIMESTAMP, SIFT_SCOPE_PURE_GRANULE, SIFT_SCOPE_RING_NONNULL_PCT, SIFT_SCOPE_TOPK_CAP,
     SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_TOPK_WIDE, SIFT_TSTRIDE_ROWS, SiftArrivalRangeC,
-    SiftMonthMapAccC, SiftMonthMapEntryC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2ExtraTopKC, SiftScopeL2RootC,
+    SiftMonthMapAccC, SiftMonthMapEntryC, SiftScopeGranRefC, SiftScopeL2ExtraTopKC, SiftScopeL2RootC,
     SiftScopeMetaHeaderC, SiftScopeMonthBucketC, SiftScopeMonthCellC, SiftScopeMonthMapHeaderC, SiftScopeNewestC,
-    SiftScopeRingCandC, SiftScopeSectionC, SiftScopeSpanC, SiftScopeTopKDescC, SiftScopeTopKEntryC,
-    SiftScopeTopKEntryWideC, SiftTimeStrideC, SiftTopKHeapC, sift_f2a_bytes_read, sift_f2a_ent_live,
-    sift_f2a_ent_meta_excl_covered, sift_f2a_ent_ring_zone, sift_f2a_ent_scan_ring, sift_f2a_ent_scan_stride,
-    sift_f2a_ent_strides, sift_f2a_l2_month_dir_off, sift_f2a_meta_topk_full, sift_f2a_monthmap_offset,
-    sift_f2a_ring_offset, sift_f2a_scope_key_refs, sift_f2a_scope_node_at, sift_f2a_scope_root_ordinal,
-    sift_f2a_spec_rings_info, sift_f2a_spec_rings_set,
+    SiftScopeRingCandC, SiftScopeSpanC, SiftScopeTopKEntryC, SiftScopeTopKEntryWideC, SiftTimeStrideC, SiftTopKHeapC,
+    sift_f2a_ent_live, sift_f2a_ent_meta_excl_covered, sift_f2a_ent_ring_zone, sift_f2a_ent_scan_ring,
+    sift_f2a_ent_scan_stride, sift_f2a_ent_strides, sift_f2a_l2_month_dir_off, sift_f2a_monthmap_offset,
+    sift_f2a_ring_offset, sift_f2a_scope_key_refs, sift_f2a_spec_rings_info, sift_f2a_spec_rings_set,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{sift_scope_month_end, sift_scope_month_start};
 use crate::f2::cube::dim::{sift_idix_find, sift_idix_note, sift_rs_f2a_idix_rebuild};
 use crate::f2::cube::heap::{sift_newest_cmp, sift_rs_f2a_topk_write, sift_topk_excl_mask, sift_topk_truncated};
+use crate::f2::cube::object::topk_desc;
 use crate::f2::cube::object_excl::{sift_rs_f2a_scope_excl_months, sift_rs_f2a_scope_ring_excl_mask};
-use crate::f2::cube::wire::{put_pod, si_append};
+use crate::f2::cube::wire::put_pod;
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
-use sift_pg_base::zero::FromZeros;
 pub(crate) mod monthmap;
 pub mod rings;
 pub use monthmap::{
@@ -99,15 +99,7 @@ pub(crate) fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
     if (hr.flags & SIFT_SMETA_MULTI_TOPK) == 0 {
         return 1;
     }
-    let mut d = SiftScopeTopKDescC::default();
-    unsafe {
-        sift_pg_base::guard::copy_opt(
-            ptr::from_ref(&hr.reserved[0]).cast::<u8>(),
-            ptr::from_mut(&mut d).cast::<u8>(),
-            size_of::<SiftScopeTopKDescC>(),
-        );
-    }
-    u32::from(d.ntopk_rings).max(1)
+    u32::from(topk_desc(hr).ntopk_rings).max(1)
 }
 pub fn sift_ring_count(r: &SiftScopeL2RootC, ring: u32) -> u32 {
     let rr = r;
@@ -126,7 +118,7 @@ pub unsafe fn sift_rs_f2a_rings_write(
     nrings: u32,
     mut partial: u32,
     wide: bool,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
     rr: &mut SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
     if !(1..=SIFT_SCOPE_TOPK_RINGS_CAP as u32).contains(&nrings) {
@@ -138,12 +130,12 @@ pub unsafe fn sift_rs_f2a_rings_write(
         }
     }
     let mut wn0 = 0u32;
-    unsafe { sift_rs_f2a_topk_write(rings, wide, out, &mut wn0) }?;
+    unsafe { sift_rs_f2a_topk_write(rings, wide, &mut *out, &mut wn0) }?;
     rr.topk_count = wn0 as u16;
     let mut x = SiftScopeL2ExtraTopKC::default();
     for r in 1..nrings {
         let mut wn = 0u32;
-        unsafe { sift_rs_f2a_topk_write(rings.add(r as usize), wide, out, &mut wn) }?;
+        unsafe { sift_rs_f2a_topk_write(rings.add(r as usize), wide, &mut *out, &mut wn) }?;
         x.extra_count[(r - 1) as usize] = wn as u16;
         x.extra_flags |= l2x_present(r);
         if ((partial >> r) & 1) != 0 {
@@ -165,33 +157,6 @@ pub unsafe fn sift_rings_excl_masks(rings: *const SiftTopKHeapC, nrings: u32, ma
         let m = if r < nrings { unsafe { sift_topk_excl_mask(rings.add(r as usize)) } } else { 0 };
         unsafe { masks.add(r as usize).write(m) };
     }
-}
-pub(super) struct MetaTopkInfo {
-    pub(super) hdr_flags: u32,
-    pub(super) ntopk_rings: u32,
-    pub(super) topk_packed: bool,
-    pub(super) reserved0: u64,
-    pub(super) topk_sec: *const SiftScopeSectionC,
-    pub(super) monthmap_sec: *const SiftScopeSectionC,
-    pub(super) l2_sec: *const SiftScopeSectionC,
-}
-sift_pg_base::from_zeros!(MetaTopkInfo);
-pub(super) unsafe fn meta_topk_info(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaTopkInfo {
-    let mut info: MetaTopkInfo = FromZeros::new_zeroed();
-    let MetaTopkInfo { hdr_flags, ntopk_rings, topk_packed, reserved0, topk_sec, monthmap_sec, l2_sec } = &mut info;
-    unsafe {
-        sift_f2a_meta_topk_full(
-            m,
-            &mut *hdr_flags,
-            &mut *ntopk_rings,
-            &mut *topk_packed,
-            &mut *reserved0,
-            &mut *topk_sec,
-            &mut *monthmap_sec,
-            &mut *l2_sec,
-        );
-    }
-    info
 }
 pub(crate) struct IdixTable<'a> {
     pub(crate) unsorted: &'a mut bool,
@@ -279,12 +244,11 @@ unsafe fn idix_after_insert(
     Ok(())
 }
 pub(crate) unsafe fn sift_scope_ring_present(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     rr: &SiftScopeL2RootC,
     ring: u32,
 ) -> bool {
-    let info = unsafe { meta_topk_info(m) };
-    ring < info.ntopk_rings
+    ring < m.ntopk_rings
         && (rr.flags & SIFT_L2_HAS_TOPK) != 0
         && (ring == 0 || (root_extra(rr).extra_flags & l2x_present(ring)) != 0)
 }
@@ -296,15 +260,14 @@ pub(crate) fn sift_scope_ring_partial(rr: &SiftScopeL2RootC, ring: u32) -> bool 
     }
 }
 pub(crate) unsafe fn scope_topk_get_ring_inner(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
     out: *mut SiftScopeNewestC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let info = meta_topk_info(m);
-        if info.topk_packed {
+        if m.topk_packed.get() {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope rings are read before sift_scope_meta_ensure_topk unpacked them",
@@ -315,25 +278,20 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
             *n_out = 0;
             return Ok(());
         }
-        let wide = (info.hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0;
+        let wide = (m.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
         let esize = topk_entry_size(wide);
         let n = sift_ring_count(&*r, ring).min(SIFT_SCOPE_TOPK_CAP as u32);
         let at = sift_f2a_ring_offset(&*r) + u64::from(sift_ring_start(r, ring, wide));
-        let tsec = &*info.topk_sec;
-        if at + u64::from(n) * u64::from(esize) > tsec.len {
+        let tsec = m.topk.get();
+        if at + u64::from(n) * u64::from(esize) > tsec.len() {
             *n_out = 0;
             return Ok(());
         }
-        if !tsec.p.is_null() {
-            sift_topk_read(tsec.p.add(at as usize), n, wide, out);
+        if let Some(ring) = tsec.memory() {
+            sift_topk_read(ring[at as usize..].as_ptr().cast(), n, wide, out);
         } else {
             let mut bytes = [0u8; SIFT_SCOPE_TOPK_CAP * size_of::<SiftScopeTopKEntryWideC>()];
-            sift_f2a_bytes_read(
-                info.topk_sec,
-                at,
-                u64::from(n) * u64::from(esize),
-                bytes.as_mut_ptr().cast::<c_void>().cast(),
-            )?;
+            tsec.read_into(at, &mut bytes[..(n * esize) as usize])?;
             sift_topk_read(bytes.as_ptr().cast::<c_char>(), n, wide, out);
         }
         *n_out = n;
@@ -341,7 +299,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
     out: *mut SiftScopeNewestC,
@@ -349,32 +307,22 @@ pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { scope_topk_get_ring_inner(m, r, ring, out, &mut *n_out) }
 }
-pub unsafe fn sift_scope_ring_nulls_last(m: *const crate::cube::abi::SiftScopeMetaC, ring: u32) -> bool {
-    let info = unsafe { meta_topk_info(m) };
-    if ring >= info.ntopk_rings {
+pub fn sift_scope_ring_nulls_last(m: &crate::cube::abi::SiftScopeMetaC, ring: u32) -> bool {
+    if ring >= m.ntopk_rings {
         return false;
     }
-    if (info.hdr_flags & SIFT_SMETA_MULTI_TOPK) == 0 {
+    if (m.hdr.flags & SIFT_SMETA_MULTI_TOPK) == 0 {
         return true;
     }
-    let mut d = SiftScopeTopKDescC::default();
-    unsafe {
-        sift_pg_base::guard::copy_opt(
-            ptr::from_ref(&info.reserved0).cast::<u8>(),
-            ptr::from_mut(&mut d).cast::<u8>(),
-            size_of::<SiftScopeTopKDescC>(),
-        );
-    }
-    ((d.nulls_last_mask >> ring) & 1) != 0
+    ((topk_desc(&m.hdr).nulls_last_mask >> ring) & 1) != 0
 }
-pub unsafe fn sift_scope_ring_serves(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+pub fn sift_scope_ring_serves(
+    m: &crate::cube::abi::SiftScopeMetaC,
     ring: u32,
     nulls_first: bool,
     leaf_not_null: bool,
 ) -> bool {
-    let info = unsafe { meta_topk_info(m) };
-    ring < info.ntopk_rings && (leaf_not_null || (!nulls_first && unsafe { sift_scope_ring_nulls_last(m, ring) }))
+    ring < m.ntopk_rings && (leaf_not_null || (!nulls_first && sift_scope_ring_nulls_last(m, ring)))
 }
 /* ---- 2. Month map ---- */
 pub unsafe fn sift_rs_f2a_mmap_add(
@@ -463,24 +411,21 @@ pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
         *a = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-unsafe fn remap_arrival(ranges: *const SiftScopeSectionC, arrival: u32) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::abi::sift_f2a_bld_phase_visit(9);
-        let rsz = size_of::<SiftArrivalRangeC>() as u64;
-        let mut hi = ((&*ranges).len / rsz) as u32;
-        let mut lo = 0u32;
-        let read_range = |idx: u32| -> Result<SiftArrivalRangeC, sift_host::SiftError> {
-            crate::f2::cube::read_pod(ranges, u64::from(idx) * rsz)
-        };
-        while lo + 1 < hi {
-            let mid = lo + (hi - lo) / 2;
-            if read_range(mid)?.first <= arrival {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
+unsafe fn remap_arrival(ranges: Section<'_>, arrival: u32) -> Result<u32, sift_host::SiftError> {
+    crate::f2::cube::abi::sift_f2a_bld_phase_visit(9);
+    let rsz = size_of::<SiftArrivalRangeC>() as u64;
+    let mut hi = (ranges.len() / rsz) as u32;
+    let mut lo = 0u32;
+    let read_range =
+        |idx: u32| -> Result<SiftArrivalRangeC, sift_host::SiftError> { ranges.read(u64::from(idx) * rsz) };
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if read_range(mid)?.first <= arrival {
+            lo = mid;
+        } else {
+            hi = mid;
         }
-        let range = read_range(lo)?;
-        Ok(range.final_ord + (arrival - range.first))
     }
+    let range = read_range(lo)?;
+    Ok(range.final_ord + (arrival - range.first))
 }

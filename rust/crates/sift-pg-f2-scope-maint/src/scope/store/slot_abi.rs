@@ -2,7 +2,7 @@ use super::caches::CSiftScopeSpan;
 use super::structs::{CScopeParts, CScopeSlot};
 /// Exact C ABI mirror of `SiftPlanPartList` (32 bytes).
 pub(crate) use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
-use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopePairMapC};
+use crate::f2::cube::abi::{SiftScopeNeedMaskC, SiftScopePairMapC};
 use crate::scope::store::cfg::structs::{CGranuleView, CRowBuf};
 pub(crate) use crate::scope::store::pg::{
     count_member_first_skip, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_build_col_map,
@@ -79,34 +79,10 @@ pub(crate) struct CGranViewWrap {
     pub projected_all: bool,
     pub _pad1: [u8; 6],
 }
-pub use sift_f2_scope_store::store_slot_records::CCachedSlabRef;
-pub(crate) use sift_f2_scope_store::store_slot_records::{CScopeAdded, CScopeZone};
-/// Exact C ABI mirror of `SiftScopeGranHead` (208 bytes).
-#[repr(C)]
-pub(crate) struct CScopeGranHead {
-    pub nrows: u32,
-    pub _pad0: u32,
-    pub member: CScopeZone,
-    pub _pad1: [u8; 8],
-    pub time: CScopeZone,
-    pub _pad2: [u8; 32],
-    pub extra_topk: [CScopeZone; 3],
-    pub has_filter_zone: bool,
-    pub _pad3: [u8; 7],
-    pub filter: CScopeZone,
-    pub nabsorbed: u32,
-    pub _pad4: u32,
-}
-/// Exact C ABI mirror of `SiftScopeGranCube` (32 bytes).
-#[repr(C)]
-pub(crate) struct CScopeGranCube {
-    pub all: *mut SiftScopeCubeAccC,
-    pub months: *mut c_void,
-    pub days: *mut c_void,
-    pub _pad: u64,
-}
 /// Exact C ABI mirror of `SiftTimeStride` (16 bytes).
 pub(crate) use crate::abi::sift_types::CTimeStride;
+pub use sift_f2_scope_store::store_slot_records::CCachedSlabRef;
+pub(crate) use sift_f2_scope_store::store_slot_records::CScopeAdded;
 const _: () = {
     assert!(size_of::<CSiftZone>() == 24);
     assert!(size_of::<CChainStamp>() == 32);
@@ -122,12 +98,6 @@ const _: () = {
     assert!(offset_of!(CScopeRowsFull, first_owners_pm) == 2368);
     assert!(size_of::<CGranViewWrap>() == 168);
     assert!(offset_of!(CGranViewWrap, want) == 152);
-    assert!(size_of::<CScopeZone>() == 24);
-    assert!(size_of::<CScopeGranHead>() == 208);
-    assert!(offset_of!(CScopeGranHead, time) == 40);
-    assert!(offset_of!(CScopeGranHead, extra_topk) == 96);
-    assert!(offset_of!(CScopeGranHead, has_filter_zone) == 168);
-    assert!(offset_of!(CScopeGranHead, nabsorbed) == 200);
 };
 pub(crate) use super::pg_leaf::{
     sift_pg_corrupt as sift_pg_w5a_corrupt, sift_pg_seg_corrupt as sift_pg_w5a_seg_corrupt,
@@ -206,5 +176,3 @@ pub(crate) unsafe fn slot_part_open(
 
 sift_pg_base::from_zeros!(CScopeRowsFull);
 sift_pg_base::from_zeros!(CGranViewWrap);
-
-sift_pg_base::from_zeros!(CScopeGranHead);

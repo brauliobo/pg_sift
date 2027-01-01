@@ -131,6 +131,7 @@ RS_PRIM_ABI = {
     "SiftStatus": "SiftStatus", "FullTransactionId": "u64", "CFullTransactionId": "u64",
 }
 
+FAT_REF_RE = re.compile(r"(?:&\s*(?:'\w+\s+)?(?:mut\s+)?|(?:[A-Za-z_]\w*::)*NonNull<\s*)(?:dyn\b|(?:\w+::)*(?:str|CStr)(?:\s*>|$)|\[(?:\[[^\]]*\]|[^;\[\]])*\](?:\s*>|$))")
 C_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 RS_STRIP_RE = re.compile(r'r(#*)"(?s:.*?)"\1|"(?:\\.|[^"\\])*"|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/')
 C_DEFINE_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Z][A-Z0-9_]*)(?=[ \t]+)(.*)$", re.M)
@@ -540,14 +541,15 @@ def resolve_all_rust(consts, aliases, structs, enums, known=None):
             el = type_lay(inner[:semi], cr, fl, depth + 1)
             nv = eval_rust_expr(inner[semi + 1:], "usize", mk_const(cr, fl), mk_lay(cr, fl)) if el else None
             return (el[0] * nv, el[1]) if isinstance(nv, int) and nv >= 0 else None
-        if t.startswith(("*const ", "*mut ", "&", "extern ", "unsafe extern ", "fn(", "fn (")): return (8, 8)
+        if t.startswith(("*const ", "*mut ", "&", "extern ", "unsafe extern ", "fn(", "fn (")): return (16 if FAT_REF_RE.match(t) else 8, 8)
         if (gm := re.match(r"^(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)\s*<(.+)>$", t)):
             base, inner = gm.group(1), gm.group(2).strip()
-            if base in ("NonNull", "AtomicPtr"): return (8, 8)
+            if base == "NonNull": return (16 if FAT_REF_RE.match(t) else 8, 8)
+            if base == "AtomicPtr": return (8, 8)
             if base == "PhantomData": return (0, 1)
             if base in ("Cell", "UnsafeCell", "MaybeUninit", "ManuallyDrop", "Wrapping"): return type_lay(inner, cr, fl, depth + 1)
             if base == "Option":
-                if "fn(" in inner or "fn (" in inner or inner.startswith(("NonNull<", "&")): return (8, 8)
+                if "fn(" in inner or "fn (" in inner or inner.startswith(("NonNull<", "&")): return (16 if FAT_REF_RE.match(inner) else 8, 8)
                 al = a_file.get((fl, inner)) or a_crate[cr].get(inner) or (next(iter(a_glob[inner])) if len(a_glob.get(inner, ())) == 1 else None)
                 return (8, 8) if (al and ("fn(" in al or "fn (" in al)) else None
             return None

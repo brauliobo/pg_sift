@@ -1,10 +1,13 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::common::pg_bytes;
+use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_sbld_unspill(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
-    sec: *const SiftScopeSectionC,
-    nodes: *const SiftScopeSectionC,
+    sec: Section<'_>,
+    nodes: Section<'_>,
     nnodes: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -64,19 +67,18 @@ unsafe fn spill_l2_months(
             sift_smonth_sort(&(&*kr.excl).months);
         }
     }
-    let mut cubes = StringInfoDataC::default();
-    strinfo_init(&mut cubes);
+    let mut cubes = unsafe { pg_bytes(1024) }?;
     let mut dir = vec![0u32; ntotal * 2];
     let mut write_months = |entries: *const crate::cube::abi::SiftScopeMonthEntryC,
                             count: usize,
                             base: usize|
      -> Result<(), sift_host::SiftError> {
         for i in 0..count {
-            let from = cubes.len as u32;
+            let from = cubes.len() as u32;
             let entry = unsafe { &sift_pg_base::guard::opt_slice(entries, count)[i] };
-            unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut cubes).cast(), &entry.cube) }?;
+            unsafe { sift_rs_f2a_scube_write(&mut cubes, &entry.cube) }?;
             dir[2 * (base + i)] = entry.month_id as u32;
-            dir[2 * (base + i) + 1] = (cubes.len as u32) - from;
+            dir[2 * (base + i) + 1] = cubes.len() as u32 - from;
         }
         Ok(())
     };
@@ -85,7 +87,7 @@ unsafe fn spill_l2_months(
         status = write_months(unsafe { (&*kr.excl).months.e }, h.nexcl_months as usize, h.nmonths as usize);
     }
     if status.is_ok() {
-        h.raw_bytes = cubes.len as u32;
+        h.raw_bytes = cubes.len() as u32;
         if !unsafe { *v.spills_open } {
             let lim = unsafe { (&*v.l1pool).limit }.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
             status = unsafe {
@@ -108,14 +110,13 @@ unsafe fn spill_l2_months(
     if status.is_ok() && !dir.is_empty() {
         status = unsafe { sift_rs_f2a_scpool_append(v.spills, dir.as_ptr().cast(), (ntotal * 2 * 4) as u64) };
     }
-    if status.is_ok() && cubes.len > 0 {
-        status = unsafe { sift_rs_f2a_scpool_append(v.spills, cubes.data.cast(), cubes.len as u64) };
+    if status.is_ok() && !cubes.is_empty() {
+        status = unsafe { &mut *v.spills }.append(cubes.as_slice());
     }
     if status.is_ok() {
         kr.spill_arrival = kr.first_arrival;
-        *bytes_out = head_len + ntotal * 2 * 4 + (cubes.len as usize);
+        *bytes_out = head_len + ntotal * 2 * 4 + cubes.len();
     }
-    unsafe { pfree(cubes.data) };
     status
 }
 unsafe fn drop_l2(

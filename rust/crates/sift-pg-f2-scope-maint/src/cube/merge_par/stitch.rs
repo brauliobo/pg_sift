@@ -1,6 +1,8 @@
 use super::*;
+use crate::cube::abi::{Record, Section};
+use crate::cube::abi::{SectionRead, SiftScopePoolC, record_bytes_mut};
 /* ---- Leader Shard Stitching ---- */
-pub(super) struct HandoffBatchCursor<T: Copy + Default> {
+pub(super) struct HandoffBatchCursor<T: Record + Default> {
     hr: *mut CSiftHandoffReader,
     base_off: u64,
     total: u32,
@@ -9,7 +11,7 @@ pub(super) struct HandoffBatchCursor<T: Copy + Default> {
     buf_len: u32,
     buf: Vec<T>,
 }
-impl<T: Copy + Default> HandoffBatchCursor<T> {
+impl<T: Record + Default> HandoffBatchCursor<T> {
     pub(super) fn new(hr: *mut CSiftHandoffReader, base_off: u64, total: u32) -> Self {
         Self { hr, base_off, total, pos: 0, buf_start: 0, buf_len: 0, buf: Vec::new() }
     }
@@ -29,12 +31,8 @@ impl<T: Copy + Default> HandoffBatchCursor<T> {
             }
             let esz = size_of::<T>() as u64;
             unsafe {
-                sift_f2a_handoff_read(
-                    self.hr.cast(),
-                    self.base_off + u64::from(self.pos) * esz,
-                    u64::from(take) * esz,
-                    self.buf.as_mut_ptr().cast(),
-                )?;
+                (*self.hr)
+                    .read_at(self.base_off + u64::from(self.pos) * esz, record_bytes_mut(&mut self.buf[..need]))?;
             }
             self.buf_start = self.pos;
             self.buf_len = take;
@@ -53,41 +51,7 @@ impl<T: Copy + Default> HandoffBatchCursor<T> {
         Ok(item)
     }
 }
-pub(super) struct ReusableStringInfo {
-    inner: StringInfoDataC,
-}
-impl ReusableStringInfo {
-    pub(super) unsafe fn new(cap: usize) -> Self {
-        let data = unsafe { palloc(cap, false).cast::<c_char>() };
-        Self { inner: StringInfoDataC { data, len: 0, maxlen: cap as i32, cursor: 0 } }
-    }
-    #[inline]
-    pub(super) fn reset(&mut self) {
-        self.inner.len = 0;
-        self.inner.cursor = 0;
-    }
-    #[inline]
-    pub(super) fn len(&self) -> usize {
-        self.inner.len as usize
-    }
-    #[inline]
-    pub(super) fn data_ptr(&self) -> *const c_char {
-        self.inner.data.cast_const()
-    }
-    #[inline]
-    pub(super) fn as_mut_ptr(&mut self) -> *mut StringInfoDataC {
-        ptr::from_mut(&mut self.inner)
-    }
-}
-impl Drop for ReusableStringInfo {
-    fn drop(&mut self) {
-        if !self.inner.data.is_null() {
-            unsafe { pfree(self.inner.data) };
-            self.inner.data = ptr::null_mut();
-        }
-    }
-}
-pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
+pub(super) unsafe fn for_each_handoff_batch<T: Record + Default>(
     hr: *mut CSiftHandoffReader,
     base_off: u64,
     total: u32,
@@ -100,12 +64,7 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
         for done in (0..total).step_by(max_b as usize) {
             let take = (total - done).min(max_b);
             sift_pg_base::pg::error::check_interrupts()?;
-            sift_f2a_handoff_read(
-                hr.cast(),
-                base_off + u64::from(done) * esz,
-                u64::from(take) * esz,
-                buf.as_mut_ptr().cast(),
-            )?;
+            (*hr).read_at(base_off + u64::from(done) * esz, record_bytes_mut(&mut buf[..take as usize]))?;
             on_batch(done, &mut buf[..take as usize])?;
         }
         Ok(())
@@ -125,20 +84,16 @@ pub(super) unsafe fn stitch_l1_nodes(
             return Ok(());
         }
         let shard_off64 = (ft.flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
-        sift_f2a_scope_write_pad(info.out)?;
-        let l1_byte_base = (&*info.out).len - info.l1_start;
-        shard_copy_to_write(hr, ft.l1_off, ft.l1_len, info.out, io_buf)?;
+        let out = info.out.required()?;
+        out.pad()?;
+        let l1_byte_base = out.len() - info.l1_start;
+        shard_copy_to_write(hr, ft.l1_off, ft.l1_len, out, io_buf)?;
         let mut nodes = [SiftScopeL1NodeC::default(); SHARD_DESC_BATCH];
         let mut his = [0u32; SHARD_DESC_BATCH];
         for_each_handoff_batch(hr, ft.l1_desc_off, ft.nnodes, &mut nodes, |done, batch| {
             let take = batch.len();
             if shard_off64 {
-                sift_f2a_handoff_read(
-                    hr.cast(),
-                    ft.l1_hi_off + u64::from(done) * 4,
-                    (take * 4) as u64,
-                    his.as_mut_ptr().cast(),
-                )?;
+                (*hr).read_at(ft.l1_hi_off + u64::from(done) * 4, record_bytes_mut(&mut his[..take]))?;
             }
             for (i, d_in) in batch.iter().enumerate() {
                 let mut d = *d_in;
@@ -243,12 +198,7 @@ pub(super) unsafe fn stitch_descs<T>(
             let take = (n - done).min(SHARD_DESC_BATCH as u32);
             sift_pg_base::pg::error::check_interrupts()?;
             let bytes = (take as usize) * elem;
-            sift_f2a_handoff_read(
-                hr.cast(),
-                desc_off + u64::from(done) * (elem as u64),
-                bytes as u64,
-                buf.as_mut_ptr().cast(),
-            )?;
+            (*hr).read_at(desc_off + u64::from(done) * (elem as u64), &mut buf[..bytes])?;
             for i in 0..(take as usize) {
                 let base = i * elem;
                 let ko =
@@ -264,7 +214,7 @@ pub(super) unsafe fn stitch_descs<T>(
         Ok(())
     }
 }
-unsafe fn stitch_batch_pool<T: Copy + Default>(
+unsafe fn stitch_batch_pool<T: Record + Default>(
     hr: *mut CSiftHandoffReader,
     off: u64,
     total: u32,
@@ -295,8 +245,8 @@ pub(super) unsafe fn stitch_excl(
     io_buf: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (excl_base, year_base, month_base) = ((&*info.excl_wr).len, *info.nexcl_years, *info.nexcl_months);
-        shard_copy_to_write(hr, ft.excl_off, ft.excl_len, info.excl_wr, io_buf)?;
+        let (excl_base, year_base, month_base) = ((&*info.excl_pool).len, *info.nexcl_years, *info.nexcl_months);
+        shard_copy_to_write(hr, ft.excl_off, ft.excl_len, &mut *info.excl_pool, io_buf)?;
         *info.nexcl_keys += stitch_batch_pool::<SiftScopeExclKeyC>(
             hr.cast(),
             ft.excl_key_off,
@@ -321,7 +271,7 @@ pub(super) unsafe fn stitch_excl(
             ft.excl_year_off,
             ft.nexcl_years,
             offset_of!(SiftScopeYearCellC, cube_off),
-            info.excl_year_pool.cast(),
+            info.excl_year_pool,
             info.nexcl_years,
             key_ord_base,
             excl_base,
@@ -331,7 +281,7 @@ pub(super) unsafe fn stitch_excl(
             ft.excl_db_off,
             ft.nexcl_dbs,
             offset_of!(SiftScopeDayBlockEntryC, off),
-            info.excl_db_pool.cast(),
+            info.excl_db_pool,
             info.nexcl_dbs,
             key_ord_base,
             excl_base,
@@ -339,37 +289,32 @@ pub(super) unsafe fn stitch_excl(
     }
 }
 pub(super) unsafe fn rebind_one_cube(
-    lr_sec: *const SiftScopeSectionC,
+    lr_sec: Section<'_>,
     off: u64,
     len: u32,
-    dst: *mut crate::cube::abi::SiftScopeWriteC,
+    dst: &mut dyn ScopeOut,
     opt: *mut SiftOptWritersC,
     len_out: &mut u32,
-    scratch: &mut ReusableStringInfo,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *len_out = 0;
         if len == 0 {
             return Ok(());
         }
-        scratch.reset();
-        sift_rs_f2a_opt_rebind_cube(scratch.as_mut_ptr().cast(), ptr::null(), lr_sec, off, len, opt)?;
-        let out_len = scratch.len() as u32;
-        if out_len > 0 {
-            sift_f2a_scope_write(dst, scratch.data_ptr().cast(), u64::from(out_len))?;
-        }
-        *len_out = out_len;
+        let from = dst.len();
+        sift_rs_f2a_opt_rebind_cube(dst, None, lr_sec, off, len, opt)?;
+        *len_out = (dst.len() - from) as u32;
         Ok(())
     }
 }
 pub(super) unsafe fn rebind_l2_root(
-    lr_sec: *const SiftScopeSectionC,
+    lr_sec: Section<'_>,
     l2_sec_off: u64,
     r: &mut SiftScopeL2RootC,
-    l2_wr: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     opt: *mut SiftOptWritersC,
     need_off64: &mut bool,
-    scratch: &mut ReusableStringInfo,
+    scratch: &mut Vec<u8>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let src_lo = l2_sec_off + scope_l2_base(r);
@@ -378,22 +323,15 @@ pub(super) unsafe fn rebind_l2_root(
         let orig_all_abs =
             if (r.flags & SIFT_L2_REL_OFF) != 0 { src_lo } else { l2_sec_off + u64::from(r.all_cube_off) };
         let orig_all_len = r.all_cube_len;
-        scratch.reset();
+        scratch.clear();
         if orig_all_len > 0 {
-            sift_rs_f2a_opt_rebind_cube(
-                scratch.as_mut_ptr().cast(),
-                ptr::null(),
-                lr_sec,
-                orig_all_abs,
-                orig_all_len,
-                opt,
-            )?;
+            sift_rs_f2a_opt_rebind_cube(scratch, None, lr_sec, orig_all_abs, orig_all_len, opt)?;
         }
         r.all_cube_len = scratch.len() as u32;
         let mut mdir_rel = 0u32;
         if r.nmonths > 0 {
             mdir_rel = sift_rs_f2a_opt_rebind_months(
-                ptr::null(),
+                None,
                 lr_sec,
                 base + u64::from(r.month_dir_off),
                 u32::from(r.nmonths),
@@ -403,13 +341,13 @@ pub(super) unsafe fn rebind_l2_root(
                 0,
                 r.all_cube_len,
                 opt,
-                scratch.as_mut_ptr().cast(),
+                scratch,
             )?;
         }
-        sift_f2a_scope_write_pad(l2_wr)?;
-        let new_l2 = (&*l2_wr).len;
+        out.pad()?;
+        let new_l2 = out.len();
         let blk_len = scratch.len() as u64;
-        sift_f2a_scope_write(l2_wr, scratch.data_ptr().cast(), blk_len)?;
+        out.append(scratch)?;
         if new_l2 + blk_len <= u64::from(u32::MAX) {
             r.flags = (r.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
             r.all_cube_off = new_l2 as u32;
@@ -425,22 +363,21 @@ pub(super) unsafe fn rebind_l2_root(
         Ok(())
     }
 }
-pub(super) struct OptCellCursor {
+pub(super) struct OptCellCursor<'a> {
     pub(super) cur: HandoffBatchCursor<SiftScopeYearCellC>,
-    pub(super) hr_sec: *const SiftScopeSectionC,
+    pub(super) hr_sec: Section<'a>,
     pub(super) data_off: u64,
-    pub(super) dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
+    pub(super) dst: *mut SiftScopePoolC,
     pub(super) dst_pool: *mut SiftScopePoolC,
     pub(super) dst_cnt: *mut u32,
     pub(super) opt: *mut SiftOptWritersC,
 }
 pub(super) unsafe fn opt_drain_year_cells(
-    c: &mut OptCellCursor,
+    c: &mut OptCellCursor<'_>,
     key_ord_base: u32,
     want_k: u32,
     end_pos: u32,
     by_key: bool,
-    scratch: &mut ReusableStringInfo,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ysz = size_of::<SiftScopeYearCellC>() as u64;
@@ -453,16 +390,8 @@ pub(super) unsafe fn opt_drain_year_cells(
             }
             let orig_off = cell.cube_off;
             cell.key_ord += key_ord_base;
-            cell.cube_off = (&*c.dst_wr).len;
-            rebind_one_cube(
-                c.hr_sec,
-                c.data_off + orig_off,
-                cell.cube_len,
-                c.dst_wr,
-                c.opt,
-                &mut cell.cube_len,
-                scratch,
-            )?;
+            cell.cube_off = (&*c.dst).len;
+            rebind_one_cube(c.hr_sec, c.data_off + orig_off, cell.cube_len, &mut *c.dst, c.opt, &mut cell.cube_len)?;
             sift_rs_f2a_scpool_append(c.dst_pool, ptr::from_ref(&cell).cast(), ysz)?;
             *c.dst_cnt += 1;
             c.cur.advance();

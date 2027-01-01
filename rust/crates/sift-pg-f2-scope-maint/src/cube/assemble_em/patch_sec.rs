@@ -1,6 +1,10 @@
 use super::*;
+use crate::cube::abi::Record;
+use crate::cube::abi::Section;
+use crate::cube::native_v3::v3_route_hdr;
+use crate::cube::out::ScopeOut;
 pub(super) unsafe fn read_sec_footer(
-    sec: *const SiftScopeSectionC,
+    sec: Section<'_>,
     rec_size: u32,
     nrec_out: &mut u32,
     recs_off_out: &mut u64,
@@ -9,14 +13,14 @@ pub(super) unsafe fn read_sec_footer(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = false;
-    let slen = unsafe { (&*sec).len };
+    let slen = sec.len();
     if slen < 16 {
         return Ok(());
     }
     let mut f = [0u32; 2];
     let mut pool = 0u64;
-    unsafe { sift_f2a_bytes_read(sec, slen - 16, 8, f.as_mut_ptr().cast()) }?;
-    unsafe { sift_f2a_bytes_read(sec, slen - 8, 8, ptr::from_mut(&mut pool).cast()) }?;
+    sec.read_slice(slen - 16, &mut f)?;
+    sec.read(slen - 8).map(|v| pool = v)?;
     let is_off64 = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
     let extra = if is_off64 { u64::from(f[0]) * 4 } else { 0 };
     let rbytes = u64::from(f[0]) * u64::from(rec_size);
@@ -33,7 +37,7 @@ pub(super) unsafe fn read_sec_footer(
     Ok(())
 }
 unsafe fn sec_key_bound(
-    sec: *const SiftScopeSectionC,
+    sec: Section<'_>,
     recs_off: u64,
     mut lo: u32,
     nrec: u32,
@@ -42,9 +46,7 @@ unsafe fn sec_key_bound(
     upper: bool,
 ) -> Result<u32, sift_host::SiftError> {
     let (hi, rsz) = (nrec, u64::from(rec_size));
-    let read_ko = |idx: u32| -> Result<u32, sift_host::SiftError> {
-        unsafe { crate::f2::cube::read_pod(sec, recs_off + u64::from(idx) * rsz) }
-    };
+    let read_ko = |idx: u32| -> Result<u32, sift_host::SiftError> { sec.read(recs_off + u64::from(idx) * rsz) };
     if lo < nrec {
         let ko = read_ko(lo)?;
         if (!upper && ko >= key_ord) || (upper && ko > key_ord) {
@@ -67,12 +69,12 @@ unsafe fn sec_key_bound(
     })? as u32)
 }
 pub(super) unsafe fn patch_desc_section(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     tag: u16,
-    old_sec: *const SiftScopeSectionC,
-    pat_sec: *const SiftScopeSectionC,
+    old_sec: Section<'_>,
+    pat_sec: Section<'_>,
     snap: &SiftRefreshJobSnapC,
     rec_size: u32,
     is_year: bool,
@@ -95,7 +97,7 @@ pub(super) unsafe fn patch_desc_section(
         let rsz = u64::from(rec_size);
         let (mut new_nrec, mut cur, mut pi) = (0u32, 0u32, 0u32);
         let stream_old_recs =
-            |out: &mut SiftScopeWriteC, from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
+            |out: &mut dyn ScopeOut, from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
                 if count == 0 {
                     return Ok(());
                 }
@@ -110,7 +112,7 @@ pub(super) unsafe fn patch_desc_section(
             let hi = sec_key_bound(old_sec, old_roff, lo, old_nrec, rec_size, ord, true)?;
             stream_old_recs(&mut *out, cur, lo.saturating_sub(cur), &mut new_nrec)?;
             for idx in pi..pat_nrec {
-                let ko: u32 = crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(idx) * rsz)?;
+                let ko: u32 = pat_sec.read(pat_roff + u64::from(idx) * rsz)?;
                 if ko < ip {
                     pi = idx + 1;
                     continue;
@@ -135,35 +137,32 @@ pub(super) unsafe fn patch_desc_section(
             cur = hi;
         }
         stream_old_recs(&mut *out, cur, old_nrec.saturating_sub(cur), &mut new_nrec)?;
-        crate::f2::cube::write_sec_footer_st(out, new_nrec, 0, pool)?;
+        crate::f2::cube::common::write_sec_footer(out, new_nrec, 0, pool)?;
         sift_emit_end_section(out, dir, nsec, s);
         Ok(())
     }
 }
-unsafe fn patch_copy_rec<T: Default>(
-    pat_sec: *const SiftScopeSectionC,
+fn patch_copy_rec<T: Record>(
+    pat_sec: Section<'_>,
     pat_roff: u64,
     pi: u32,
-    out: &mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     patch: impl FnOnce(&mut T),
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sz = size_of::<T>() as u64;
-        let mut rec = T::default();
-        crate::f2::cube::read_pod_into(pat_sec, pat_roff + u64::from(pi) * sz, &mut rec)?;
-        patch(&mut rec);
-        crate::f2::cube::write_pod_st(out, &rec)
-    }
+    let sz = size_of::<T>() as u64;
+    let mut rec: T = pat_sec.read(pat_roff + u64::from(pi) * sz)?;
+    patch(&mut rec);
+    out.put(&rec)
 }
 #[inline]
 pub(super) unsafe fn begin_concat_sec(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     tag: u16,
-    a: *const SiftScopeSectionC,
+    a: Section<'_>,
     a_len: u64,
-    b: *const SiftScopeSectionC,
+    b: Section<'_>,
     b_len: u64,
     start_out: &mut u64,
     delta_out: &mut u64,
@@ -175,53 +174,27 @@ pub(super) unsafe fn begin_concat_sec(
     }
 }
 pub(super) unsafe fn build_patched_pcontrib_pool(
-    old: *const SiftScopeMetaC,
-    pat_sec: *const SiftScopeSectionC,
+    old: &SiftScopeMetaC,
+    pat_sec: Section<'_>,
     snap: &SiftRefreshJobSnapC,
     pc_pool: *mut SiftScopePoolC,
-    out_sec: &mut SiftScopeSectionC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {
-        *out_sec = crate::f2::cube::empty_section();
-        let oldr = &*old;
-        fn read_hdr_bounds<H: Default>(
-            non_empty: bool,
-            read: impl FnOnce(&mut H, &mut bool) -> Result<(), sift_host::SiftError>,
-            extract: impl FnOnce(&H) -> (u64, u64, u32),
-        ) -> Result<(u64, u64, u32), sift_host::SiftError> {
-            if !non_empty {
-                return Ok((0, 0, 0));
-            }
-            let (mut hdr, mut ok) = (H::default(), false);
-            read(&mut hdr, &mut ok)?;
-            let v = if ok { extract(&hdr) } else { (0, 0, 0) };
-            Ok(if v.2 > 0 { v } else { (0, 0, 0) })
-        }
-        let (old_blob_len, old_dir_off, old_nentries) = read_hdr_bounds(
-            oldr.key_part_route.len > 0,
-            |h: &mut ScopeKeyPartRouteHdrC, ok| sift_rs_f2a_v3_route_read_hdr(old, h, ok),
-            |h| (h.payload_bytes, h.entries_off, h.nentries),
-        )?;
-        let (pat_blob_len, pat_dir_off, pat_nentries) = read_hdr_bounds(
-            !pat_sec.is_null() && (&*pat_sec).len > 0,
-            |h: &mut SiftScopePartContribHdrC, ok| sift_rs_f2a_pcontrib_read_hdr(pat_sec, h, ok),
-            |h| (h.dir_off, h.dir_off, h.nentries),
-        )?;
+        let oldr = old;
+        let (old_blob_len, old_dir_off, old_nentries) = v3_route_hdr(old)?
+            .filter(|h| h.nentries > 0)
+            .map_or((0, 0, 0), |h| (h.payload_bytes, h.entries_off, h.nentries));
+        let (pat_dir_off, pat_nentries) =
+            pcontrib_hdr(pat_sec)?.filter(|h| h.nentries > 0).map_or((0, 0), |h| (h.dir_off, h.nentries));
         if old_nentries == 0 && pat_nentries == 0 {
-            return Ok(());
+            return Ok(Section::EMPTY);
         }
-        let append_or_borrow =
-            |sec: *const SiftScopeSectionC, off: u64, len: u64| -> Result<(), sift_host::SiftError> {
-                if len == 0 {
-                    return Ok(());
-                }
-                let mut borrowed = false;
-                sift_rs_f2a_scpool_borrow(pc_pool, sec, off, len, &mut borrowed)?;
-                if borrowed { Ok(()) } else { sift_rs_f2a_scpool_append_section(pc_pool, sec, off, len) }
-            };
-        append_or_borrow(&oldr.part_cubes, 0, old_blob_len)?;
+        let append_or_borrow = |sec: Section<'_>, off: u64, len: u64| -> Result<(), sift_host::SiftError> {
+            if len == 0 { Ok(()) } else { pool_take(pc_pool, sec, off, len) }
+        };
+        append_or_borrow(oldr.part_cubes.get(), 0, old_blob_len)?;
         let pc_delta = (&*pc_pool).len;
-        append_or_borrow(pat_sec, 0, pat_blob_len)?;
+        append_or_borrow(pat_sec, 0, pat_dir_off)?;
         let dir_off = (&*pc_pool).len;
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
         let (mut out_n, mut cur, mut pi) = (0u32, 0u32, 0u32);
@@ -229,7 +202,7 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
             if count == 0 {
                 return Ok(());
             }
-            append_or_borrow(&oldr.key_part_route, old_dir_off + u64::from(from) * esz, u64::from(count) * esz)?;
+            append_or_borrow(oldr.key_part_route.get(), old_dir_off + u64::from(from) * esz, u64::from(count) * esz)?;
             *out_n += count;
             Ok(())
         };
@@ -237,14 +210,15 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
         for ip in 0..snap.nplans {
             let ord = plans_s[ip as usize].old_ord;
             if old_nentries > 0 {
-                let lo = sec_key_bound(&oldr.key_part_route, old_dir_off, cur, old_nentries, esz as u32, ord, false)?;
-                let hi = sec_key_bound(&oldr.key_part_route, old_dir_off, lo, old_nentries, esz as u32, ord, true)?;
+                let lo =
+                    sec_key_bound(oldr.key_part_route.get(), old_dir_off, cur, old_nentries, esz as u32, ord, false)?;
+                let hi =
+                    sec_key_bound(oldr.key_part_route.get(), old_dir_off, lo, old_nentries, esz as u32, ord, true)?;
                 append_old_entries(cur, lo.saturating_sub(cur), &mut out_n)?;
                 cur = hi;
             }
             for idx in pi..pat_nentries {
-                let mut pe: SiftScopePartContribEntryC =
-                    crate::f2::cube::read_pod(pat_sec, pat_dir_off + u64::from(idx) * esz)?;
+                let mut pe: SiftScopePartContribEntryC = pat_sec.read(pat_dir_off + u64::from(idx) * esz)?;
                 if pe.key_ord < ord {
                     pi = idx + 1;
                     continue;
@@ -267,31 +241,29 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                 size_of::<SiftScopePartContribHdrC>() as u64,
             )?;
             sift_rs_f2a_scpool_seal(pc_pool)?;
-            *out_sec = sift_scpool_section(pc_pool);
+            return Ok(sift_scpool_section(pc_pool));
         }
-        Ok(())
+        Ok(Section::EMPTY)
     }
 }
-pub(super) unsafe fn emit_concat_pool(
-    out: *mut SiftScopeWriteC,
+pub(super) fn emit_concat_pool(
+    out: &mut dyn ScopeOut,
     sec_start: u64,
-    a: *const SiftScopeSectionC,
+    a: Section<'_>,
     a_len: u64,
-    b: *const SiftScopeSectionC,
+    b: Section<'_>,
     b_len: u64,
     delta_out: &mut u64,
     pool_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if a_len > 0 {
-            sift_rs_f2a_scope_stream_range(out, a, 0, a_len)?;
-        }
-        sift_f2a_scope_write_pad(out)?;
-        *delta_out = crate::cube::abi::sift_f2a_write_len(out) - sec_start;
-        if b_len > 0 {
-            sift_rs_f2a_scope_stream_range(out, b, 0, b_len)?;
-        }
-        *pool_out = crate::cube::abi::sift_f2a_write_len(out) - sec_start;
-        sift_f2a_scope_write_pad(out)
+    if a_len > 0 {
+        sift_rs_f2a_scope_stream_range(out, a, 0, a_len)?;
     }
+    out.pad()?;
+    *delta_out = out.len() - sec_start;
+    if b_len > 0 {
+        sift_rs_f2a_scope_stream_range(out, b, 0, b_len)?;
+    }
+    *pool_out = out.len() - sec_start;
+    out.pad()
 }

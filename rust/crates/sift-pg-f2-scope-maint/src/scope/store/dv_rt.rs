@@ -7,10 +7,8 @@ use super::query_rt::{
 };
 use super::structs::{CScopeDv, CScopeDvDeltaEntry, CScopeParts, CScopeSlot};
 use crate::c::sift_host_free;
-use crate::f2::cube::abi::{
-    SiftScopeL2RootC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeReadMaskC, SiftScopeRowsFullC,
-    sift_f2a_scope_root_at,
-};
+use crate::cube::object::root_at;
+use crate::f2::cube::abi::{SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeReadMaskC, SiftScopeRowsFullC};
 use crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord;
 use crate::f2::cube::topk::{sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_nmonths};
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
@@ -406,20 +404,18 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
         if p.meta.is_null() {
             return Ok(());
         }
-        let (mut sc, mut r) = (SiftScopeL2RootC::default(), ptr::null());
-        let st = sift_rs_f2a_scope_l2_find_ord(&*p.meta, key, &mut sc, ptr::null_mut(), &mut r);
-        if st.is_err() || r.is_null() {
-            return st;
-        }
+        let Some((_, r)) = sift_rs_f2a_scope_l2_find_ord(&*p.meta, key)? else {
+            return Ok(());
+        };
         *kf = true;
         let mut nmonths = 0u32;
-        let st = sift_rs_f2a_scope_monthmap_nmonths(p.meta, &*r, &mut nmonths);
+        let st = sift_rs_f2a_scope_monthmap_nmonths(&*p.meta, &r, &mut nmonths);
         if st.is_err() || nmonths == 0 {
             return st;
         }
         let mut bk = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
         let mut got = 0u32;
-        sift_rs_f2a_scope_monthmap_buckets(p.meta, &*r, bk.as_mut_ptr(), nmonths, &mut got)?;
+        sift_rs_f2a_scope_monthmap_buckets(&*p.meta, &r, bk.as_mut_ptr(), nmonths, &mut got)?;
         let m_out = (crate::f2::scope::store::common::host_palloc((nmonths as usize) * 4, false)?).cast::<i32>();
         if m_out.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
@@ -466,8 +462,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
                     }
                     let b_s = sift_pg_base::guard::opt_slice_mut(b, (m_nkeys) as usize);
                     for i in 0..m_nkeys {
-                        let mut sc = SiftScopeL2RootC::default();
-                        sift_f2a_scope_root_at(p.meta, i, &mut sc)?;
+                        let sc = root_at(&*p.meta, i)?;
                         b_s[i as usize] = sc.scope_key;
                     }
                     b

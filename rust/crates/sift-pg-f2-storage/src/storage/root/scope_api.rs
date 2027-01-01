@@ -1,5 +1,5 @@
-use crate::f2::storage::abi::base::{CColPromo, CDictEnc, pg_free};
-use crate::f2::storage::abi::consts::{SIFT_CHINT_AUTO, SIFT_OPT_STREAM_RESTART, SIFT_PROMO_PREFIX_INT};
+use crate::f2::storage::abi::base::{CColPromo, CDictEnc};
+use crate::f2::storage::abi::consts::{SIFT_CHINT_AUTO, SIFT_PROMO_PREFIX_INT};
 use crate::f2::storage::abi::granule::{CChunk, CChunkRef};
 use crate::f2::storage::abi::structs::CSiftColIn;
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
@@ -9,19 +9,13 @@ use crate::f2::storage::codec::granule_promo::{
 use crate::f2::storage::codec::granule_tid::{sift_rs_chunk_put_tids, sift_rs_chunk_tids_head};
 use crate::f2::storage::codec::skip::sift_rs_skip_join;
 use crate::f2::storage::cube::meas::{
-    CBaseBins, CListMeasures, CMapMeasures, sift_rs_scope_base_bins_read, sift_rs_scope_base_bins_write,
-    sift_rs_scope_list_meas_read, sift_rs_scope_list_meas_write, sift_rs_scope_map_meas_read,
+    CBaseBins, CListMeasures, CMapMeasures, sift_rs_scope_base_bins_write, sift_rs_scope_list_meas_write,
     sift_rs_scope_map_meas_write,
-};
-use crate::f2::storage::cube::opt_v2::{
-    COptDirHdr, COptStreamFooter, sift_rs_opt_dir_read_footer, sift_rs_opt_verify_block,
 };
 use crate::f2::storage::root::api::{
     AppendFn, CSiftChunkOpts, append_and_free, append_bytes, append_chunk, check_granule_st, check_pg_st,
-    read_scope_sec_bytes,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
@@ -148,16 +142,6 @@ pub unsafe extern "C" fn sift_scope_map_meas_write(
         append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
     }
 }
-pub unsafe extern "C" fn sift_scope_map_meas_read(maps: *mut CMapMeasures, sec: *const c_void) -> bool {
-    unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null() && sift_rs_scope_map_meas_read(maps, buf, len);
-        if !buf.is_null() {
-            pg_free(buf);
-        }
-        ok
-    }
-}
 pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut sift_pg_sys::pg::StringInfoData, bins: *const CBaseBins) {
     let mut ptr = ptr::null_mut();
     let mut len = 0usize;
@@ -167,16 +151,6 @@ pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut sift_pg_sys::pg::S
         append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
     }
 }
-pub unsafe fn sift_scope_base_bins_read(bins: *mut CBaseBins, maps: *mut CMapMeasures, sec: *const c_void) -> bool {
-    unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null() && sift_rs_scope_base_bins_read(bins, maps, buf, len);
-        if !buf.is_null() {
-            pg_free(buf);
-        }
-        ok
-    }
-}
 pub unsafe fn sift_scope_list_meas_write(out: *mut sift_pg_sys::pg::StringInfoData, lists: *const CListMeasures) {
     let mut ptr = ptr::null_mut();
     let mut len = 0usize;
@@ -184,18 +158,6 @@ pub unsafe fn sift_scope_list_meas_write(out: *mut sift_pg_sys::pg::StringInfoDa
     unsafe {
         sift_rs_scope_list_meas_write(lists, &mut ptr, &mut len, &mut cap);
         append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
-    }
-}
-pub unsafe fn sift_scope_list_meas_read(meta: *mut c_void, sec: *const c_void) -> bool {
-    unsafe {
-        let (mut lists, mut maps, mut bins) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        f2e_scope_measures(meta.cast(), &mut lists, &mut maps, &mut bins);
-        let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null() && sift_rs_scope_list_meas_read(lists.cast(), maps.cast(), bins.cast(), buf, len);
-        if !buf.is_null() {
-            pg_free(buf);
-        }
-        ok
     }
 }
 pub unsafe fn sift_prefix_derive(col: *const CSiftColIn, n: c_int, cx: *mut CSiftPromoPrefix) -> bool {
@@ -245,96 +207,7 @@ pub unsafe extern "C" fn sift_prefix_get_head(
     check_granule_st(st, &eb);
     consumed
 }
-pub unsafe fn sift_opt_dir_read_footer(opt_dir: *const c_void, expect_magic: u32, ft: *mut COptStreamFooter) -> bool {
-    unsafe {
-        let mut hdr = [0u8; size_of::<COptDirHdr>()];
-        let (mut size_out, mut valid_out) = (0, false);
-        let mut eb = SiftErrBuf::default();
-        let st = f2e_scope_read(
-            opt_dir.cast_mut(),
-            hdr.as_mut_ptr().cast(),
-            0,
-            hdr.len() as u64,
-            &mut size_out,
-            &mut valid_out,
-            &mut eb,
-        );
-        check_pg_st(st, &eb);
-        if !valid_out {
-            return false;
-        }
-        sift_rs_opt_dir_read_footer(hdr.as_ptr(), hdr.len(), size_out, expect_magic, ft)
-    }
-}
-pub unsafe fn sift_opt_stream_verify_ranges(
-    dir_sec: *const c_void,
-    ft: *const COptStreamFooter,
-    pay_end: u64,
-    off_out: *mut u64,
-) -> bool {
-    unsafe {
-        let (mut off, ft_ref) = (0u64, &*ft);
-        for b in 0..ft_ref.nrestarts {
-            let mut roff = 0u64;
-            let mut lens = [0u32; SIFT_OPT_STREAM_RESTART as usize];
-            let cnt = SIFT_OPT_STREAM_RESTART.min(ft_ref.nframes - b * SIFT_OPT_STREAM_RESTART);
-            let mut eb = SiftErrBuf::default();
-            let (mut restart_size, mut restart_valid) = (0, false);
-            let st1 = f2e_scope_read(
-                dir_sec.cast_mut(),
-                (&raw mut roff).cast(),
-                ft_ref.restarts_off + u64::from(b) * size_of::<u64>() as u64,
-                size_of::<u64>() as u64,
-                &mut restart_size,
-                &mut restart_valid,
-                &mut eb,
-            );
-            check_pg_st(st1, &eb);
-            let (mut lengths_size, mut lengths_valid) = (0, false);
-            let st2 = f2e_scope_read(
-                dir_sec.cast_mut(),
-                lens.as_mut_ptr().cast(),
-                ft_ref.lengths_off + u64::from(b) * (SIFT_OPT_STREAM_RESTART as u64) * size_of::<u32>() as u64,
-                u64::from(cnt) * size_of::<u32>() as u64,
-                &mut lengths_size,
-                &mut lengths_valid,
-                &mut eb,
-            );
-            check_pg_st(st2, &eb);
-            if !sift_rs_opt_verify_block(roff, lens.as_ptr(), cnt, pay_end, &mut off) {
-                return false;
-            }
-        }
-        *off_out = off;
-        true
-    }
-}
-pub unsafe extern "C" fn sift_opt_stream_verify_v2(
-    pay_sec: *const sift_abi::handles::SiftScopeSection,
-    opt_dir: *const sift_abi::handles::SiftScopeSection,
-    expect_magic: u32,
-) -> bool {
-    unsafe {
-        let mut length_out = 0;
-        f2e_scope_length(pay_sec.cast_mut(), &mut length_out);
-        let pay_len = length_out;
-        if pay_len == 0 {
-            return true;
-        }
-        let (mut ft, mut off) = (COptStreamFooter::default(), 0u64);
-        sift_opt_dir_read_footer(opt_dir.cast(), expect_magic, &mut ft)
-            && sift_opt_stream_verify_ranges(opt_dir.cast(), &ft, pay_len, &mut off)
-            && off == pay_len
-    }
-}
 unsafe extern "C" {
-    fn f2e_scope_length(section: *mut sift_abi::handles::SiftScopeSection, length: *mut u64);
-    fn f2e_scope_measures(
-        meta: *mut sift_abi::handles::SiftScopeMeta,
-        lists: *mut *mut sift_abi::handles::SiftScopeListMeasures,
-        maps: *mut *mut sift_abi::handles::SiftScopeMapMeasures,
-        bins: *mut *mut sift_abi::handles::SiftScopeBaseBins,
-    );
     fn f2e_skip_caps(
         aux: *mut sift_abi::handles::SiftAuxBudget,
         auto_cap: *mut u64,
@@ -343,13 +216,9 @@ unsafe extern "C" {
     );
 }
 sift_pg_base::pg_status! {
-    fn f2e_scope_read(section: *mut c_void, data: *mut u8, offset: u64, length: u64, size: *mut u64, valid: *mut bool);
     fn f2e_append_string(dst: *mut u8, data: *const u8, len: usize);
     fn f2e_append_part(dst: *mut u8, data: *const u8, len: usize);
 }
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
-    sift_scope_map_meas_write as *const (),
-    sift_scope_map_meas_read as *const (),
-    sift_scope_base_bins_write as *const (),
-]);
+pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<2> =
+    sift_pg_base::FnTable([sift_scope_map_meas_write as *const (), sift_scope_base_bins_write as *const ()]);

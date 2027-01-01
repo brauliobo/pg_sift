@@ -6,13 +6,14 @@ use super::pg_leaf::{
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
 use super::{INVALID_BLOCK_NUMBER, SIFT_SCOPE_CHUNK_BYTES};
 use crate::c::sift_host_alloc;
+use crate::cube::object::root_at;
 use crate::f2::consts::{
     SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SMETA_CLUSTERED, SIFT_SMETA_EM_DAY_MASKS,
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_LIST_MEAS, SIFT_SMETA_MAP_MEAS,
 };
-use crate::f2::cube::abi::{SiftScopeBaseBinsC, SiftScopeL2RootC, SiftScopeMetaC, sift_f2a_scope_root_at};
+use crate::f2::cube::abi::{SiftScopeBaseBinsC, SiftScopeMetaC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
-use crate::f2::cube::opt_stream::sift_rs_f2a_opt_stream_verify;
+use crate::f2::cube::opt_stream::opt_stream_verify;
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::scope::common::{
     SEC_SCOPE_DELTA_JOURNAL, SIFT_DERIVED_READY, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK,
@@ -105,32 +106,13 @@ pub(crate) unsafe fn ctree_verify_part(
                 return st;
             }
         }
-        let (mut ok_dset, mut ok_grp) = (false, false);
-        let verify_res = if m.opt_dir.len > 0 {
-            super::pg_leaf::sift_pg_opt_stream_verify_v2(
-                &m.dset_streams,
-                &m.opt_dir,
-                SIFT_OPT_STREAM_MAGIC_DSET,
-                &mut ok_dset,
-            )
-            .and_then(|()| {
-                super::pg_leaf::sift_pg_opt_stream_verify_v2(
-                    &m.lazy_groups,
-                    &m.opt_dir,
-                    SIFT_OPT_STREAM_MAGIC_GROUP,
-                    &mut ok_grp,
-                )
-            })
-        } else {
-            sift_rs_f2a_opt_stream_verify(&m.dset_streams, SIFT_OPT_STREAM_MAGIC_DSET, &mut ok_dset)
-                .and_then(|()| sift_rs_f2a_opt_stream_verify(&m.lazy_groups, SIFT_OPT_STREAM_MAGIC_GROUP, &mut ok_grp))
-        };
-        if let Err(e) = verify_res {
+        let verified =
+            opt_stream_verify(m.dset_streams.get(), m.opt_dir.get(), SIFT_OPT_STREAM_MAGIC_DSET).and_then(|ok| {
+                Ok(ok & opt_stream_verify(m.lazy_groups.get(), m.opt_dir.get(), SIFT_OPT_STREAM_MAGIC_GROUP)?)
+            });
+        if !matches!(verified, Ok(true)) {
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
-            return Err(e);
-        }
-        if !ok_dset || !ok_grp {
-            let _ = sift_rs_f2a_scope_meta_close(&mut m);
+            verified?;
             return sift_pg_seg_corrupt(rel, part_gen, c"Invalid scope optional stream directory.".as_ptr());
         }
         sift_rs_f2a_scope_meta_close(&mut m)
@@ -200,13 +182,13 @@ pub(crate) unsafe fn syn_collect(
         );
         raw.topk = meta.hdr.topk;
         raw.time_leaf = meta.hdr.time_leaf;
-        raw.has_entity_month = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
+        raw.has_entity_month = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len() > 0;
         raw.has_em_day_masks = raw.has_entity_month && (meta.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
         raw.has_dsets = (meta.hdr.flags & SIFT_SMETA_DSETS) != 0;
-        let map_meas_n = (meta.map_meas[0] & 0xffff) as u16;
+        let map_meas_n = meta.map_meas.n;
         raw.has_map_meas = (meta.hdr.flags & SIFT_SMETA_MAP_MEAS) != 0 && map_meas_n > 0;
         raw.has_list_meas = (meta.hdr.flags & SIFT_SMETA_LIST_MEAS) != 0;
-        raw.has_list_cube = (meta.hdr.flags & SIFT_SMETA_LIST_CUBE) != 0 && meta.list_cube.len > 0;
+        raw.has_list_cube = (meta.hdr.flags & SIFT_SMETA_LIST_CUBE) != 0 && meta.list_cube.len() > 0;
         raw.has_base_bins = meta.has_base_bins;
         raw.clustered = (meta.hdr.flags & SIFT_SMETA_CLUSTERED) != 0;
         let bb = &*meta.base_bins.as_ptr().cast::<SiftScopeBaseBinsC>();
@@ -270,8 +252,7 @@ pub(crate) unsafe fn syn_collect(
                 })?;
                 let mut cnt = 0u32;
                 for i in 0..meta.hdr.nkeys {
-                    let mut rbuf = SiftScopeL2RootC::default();
-                    sift_f2a_scope_root_at((&raw const meta), i, &mut rbuf)?;
+                    let rbuf = root_at(&*(&raw const meta), i)?;
                     *rows.add(cnt as usize) = CPlanSynopsisKeyRow {
                         scope_key: rbuf.scope_key,
                         row_count: rbuf.row_count,

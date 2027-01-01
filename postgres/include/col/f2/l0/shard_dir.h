@@ -117,9 +117,9 @@ extern void sift_p1_summary_observe_rowbuf(SiftP1WorkerSummary *sum, const SiftR
 extern void sift_p1_summary_free(SiftP1WorkerSummary *sum);
 #define sift_p1_summary_serialize ((void *(*)(const SiftP1WorkerSummary *sum, Size *out_len)) sift_vtbl_f2_storage_host_pg[219])
 #define sift_p1_build_shared_codecs ((SiftBuildSharedCodecs *(*)(const SiftF2Rel *f, SiftCompressTier tier, SiftP1WorkerSummary *const *local_sums, const void *const *blobs, const Size *blob_lens, int n)) sift_vtbl_f2_storage_host_pg[217])
-#define sift_shared_codecs_serialize ((void *(*)(const SiftBuildSharedCodecs *sc, Size *out_len)) sift_vtbl_f2_storage_host_pg[295])
-#define sift_shared_codecs_deserialize ((SiftBuildSharedCodecs *(*)(const SiftF2Rel *f, const void *blob, Size len)) sift_vtbl_f2_storage_host_pg[293])
-#define sift_shared_codecs_free ((void (*)(SiftBuildSharedCodecs *sc)) sift_vtbl_f2_storage_host_pg[294])
+#define sift_shared_codecs_serialize ((void *(*)(const SiftBuildSharedCodecs *sc, Size *out_len)) sift_vtbl_f2_storage_host_pg[294])
+#define sift_shared_codecs_deserialize ((SiftBuildSharedCodecs *(*)(const SiftF2Rel *f, const void *blob, Size len)) sift_vtbl_f2_storage_host_pg[292])
+#define sift_shared_codecs_free ((void (*)(SiftBuildSharedCodecs *sc)) sift_vtbl_f2_storage_host_pg[293])
 extern uint32 sift_shared_dict_code(const SiftBuildSharedCodecs *sc, int col, const char *s, uint32 len);
 typedef struct SiftF2Build SiftF2Build;
 typedef struct SiftF2BuildGens SiftF2BuildGens;
@@ -354,7 +354,7 @@ struct SiftF2Stage
 	SiftF2StageStats *stats;
 #endif
 };
-#define sift_stage_spill_bucket_name ((void (*)(char *buf, Size len, int bucket_id, int worker_id)) sift_vtbl_f2_storage_host_pg[309])
+#define sift_stage_spill_bucket_name ((void (*)(char *buf, Size len, int bucket_id, int worker_id)) sift_vtbl_f2_storage_host_pg[308])
 #define sift_f2_stage_claim_order ((void (*)(const SiftF2Stage *st, uint32 *order, uint32 *rem)) sift_vtbl_f2_storage_host_pg[141])
 typedef struct StageSliceIter
 {
@@ -364,7 +364,7 @@ typedef struct StageSliceIter
 	BufFile    *file;
 	SiftF2StageSlice slice;
 } StageSliceIter;
-#define sift_stage_next ((const SiftF2StageSlice *(*)(const SiftF2Stage *st, StageSliceIter *it)) sift_vtbl_f2_storage_host_pg[307])
+#define sift_stage_next ((const SiftF2StageSlice *(*)(const SiftF2Stage *st, StageSliceIter *it)) sift_vtbl_f2_storage_host_pg[306])
 #define sift_f2_stage_merge_fanin ((int (*)(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled)) sift_vtbl_f2_storage_host_pg[146])
 #define sift_f2_stage_own_fds ((int (*)(Size budget, int k)) sift_vtbl_f2_storage_host_pg[147])
 extern int sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent, StageReduce *rd);
@@ -503,8 +503,8 @@ struct SiftPartStreamWriter
 	int			ended_cap;
 };
 #define SKIP_TAB_N				16384
-#define sift_stream_skip_add ((void (*)(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)) sift_vtbl_f2_storage_host_pg[314])
-#define sift_stream_skip_finish ((bool (*)(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[315])
+#define sift_stream_skip_add ((void (*)(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)) sift_vtbl_f2_storage_host_pg[313])
+#define sift_stream_skip_finish ((bool (*)(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[314])
 #include "access/transam.h"
 #include "storage/bufpage.h"
 #define SIFT_L0_SHARD_ABS_MAX		SIFT_L0_GC_MAX_SHARDS

@@ -58,7 +58,7 @@ impl<'a> From<&'a [u8]> for Section<'a> {
 
 #[cold]
 #[inline(never)]
-fn outside() -> SiftError {
+pub fn outside() -> SiftError {
     SiftError::corrupt_index("corrupt scope object: bytes lie outside section")
 }
 

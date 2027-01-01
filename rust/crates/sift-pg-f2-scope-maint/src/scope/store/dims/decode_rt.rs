@@ -90,8 +90,8 @@ unsafe fn canon_plan(p: &CScopeParts) -> *const CSiftScopeDimPlan {
                     if pl.is_null() {
                         return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                     }
-                    let mut n = 0u32;
-                    sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut n)?;
+                    let meta = &*p.meta.cast();
+                    let n = sift_rs_f2a_scope_dict_count(meta)?;
                     let pl_ref = &mut *pl;
                     sift_pg_w4_cdict_create(cx, &mut pl_ref.lookup)?;
                     let cap = n.max(1) as usize;
@@ -104,28 +104,20 @@ unsafe fn canon_plan(p: &CScopeParts) -> *const CSiftScopeDimPlan {
                     pl_ref.dict_str = ds;
                     pl_ref.dict_len = dl;
                     for c in 0..n {
-                        let (mut owned, mut s_p, mut slen) = (ptr::null_mut::<c_char>(), ptr::null::<c_char>(), 0u32);
-                        sift_rs_f2a_scope_dict_get(p.meta.cast(), c, &mut slen, &mut owned, &mut s_p)?;
-                        *dl.add(c as usize) = slen;
+                        let text = sift_rs_f2a_scope_dict_get(meta, c)?
+                            .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope object: missing string"))?;
+                        *dl.add(c as usize) = text.len() as u32;
                         let mut interned = 0u32;
-                        sift_pg_w4_cdict_intern(pl_ref.lookup, s_p, slen, &mut interned)?;
+                        sift_pg_w4_cdict_intern(pl_ref.lookup, text.as_ptr().cast(), text.len() as u32, &mut interned)?;
                         if interned != c {
                             return sift_pg_invariant_fail(c"scope object: repeated dictionary string".as_ptr());
                         }
-                        *ds.add(c as usize) = if !owned.is_null() {
-                            owned
-                        } else {
-                            let cp = crate::f2::scope::store::common::host_palloc((slen as usize) + 1, false)?
-                                .cast::<c_char>();
-                            if cp.is_null() {
-                                return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
-                            }
-                            if slen > 0 {
-                                sift_pg_base::guard::copy_opt(s_p, cp, slen as usize);
-                            }
-                            *cp.add(slen as usize) = 0;
-                            cp
-                        };
+                        let cp = crate::f2::scope::store::common::host_palloc(text.len() + 1, true)?;
+                        if cp.is_null() {
+                            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
+                        }
+                        sift_pg_base::guard::write_slice(cp.cast::<u8>(), &text);
+                        *ds.add(c as usize) = cp.cast();
                     }
                     pl_ref.ndict = n;
                     plan_ptr = pl;

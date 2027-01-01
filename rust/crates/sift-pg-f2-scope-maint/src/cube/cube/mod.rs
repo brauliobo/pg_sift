@@ -1,9 +1,8 @@
 use crate::f2::cube::abi::{
     SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSET_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_MEAS_CAP,
     SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SLA_SKIP, SIFT_SLA_SUMSQ_OVF, SIFT_SUB_BOUNDS, SIFT_SUB_DSETS,
-    SIFT_SUB_FLOAT, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDictMapC, SiftScopeDimC,
-    SiftScopeLeafAggC, SiftScopeMonthEntryC, SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeRowsC, SiftScopeShapeC,
-    SiftScopeSubLossC,
+    SIFT_SUB_FLOAT, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDimC, SiftScopeLeafAggC,
+    SiftScopeMonthEntryC, SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeRowsC, SiftScopeShapeC, SiftScopeSubLossC,
 };
 use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 use crate::f2::cube::dim::{
@@ -11,10 +10,10 @@ use crate::f2::cube::dim::{
     sift_sdim_group_for, sift_sdim_merge, sift_sdim_overflow, sift_sdim_release, sift_sdim_search, sift_sdim_sort,
 };
 use crate::f2::cube::extrema::{
-    dim_key_checked, dim_rec, dset_full_has, dset_mark_overflow, dset_norm, i128_from_a8, i128_to_a8, leaf_add_val,
-    leaf_at, leaf_bin_sub, leaf_flags, leaf_merge, mm_and, mm_andnot, mm_any, mm_eq, mm_low_bits, mm_or, mm_popcount,
-    mm_set, mm_test, need_group_mask, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size,
-    shape_bin_ord, time_add_one, time_merge, time_sub,
+    dim_rec, dset_full_has, dset_mark_overflow, dset_norm, i128_from_a8, i128_to_a8, leaf_add_val, leaf_at,
+    leaf_bin_sub, leaf_flags, leaf_merge, mm_and, mm_andnot, mm_any, mm_eq, mm_low_bits, mm_or, mm_popcount, mm_set,
+    mm_test, need_group_mask, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_m_mut, rec_size, shape_bin_ord, time_add_one,
+    time_merge, time_sub,
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use crate::host::sift_dset_filter_cube_row;
@@ -115,11 +114,6 @@ fn dim_at_ptr(a: *mut SiftScopeCubeAccC, i: u32) -> *mut SiftScopeDimC {
         let ndims = u32::from(a.shape.ndims);
         if i < ndims { ptr::addr_of_mut!(a.dim[i as usize]) } else { ptr::addr_of_mut!(a.rollup[(i - ndims) as usize]) }
     }
-}
-#[inline]
-fn comp_dim(a: &SiftScopeCubeAccC, i: u32, j: u32) -> u32 {
-    let ndims = u32::from(a.shape.ndims);
-    if i < ndims { i } else { u32::from(a.shape.rollup[(i - ndims) as usize].dim[j as usize]) }
 }
 pub(crate) unsafe fn sift_scube_sort(a: *const SiftScopeCubeAccC) {
     unsafe {

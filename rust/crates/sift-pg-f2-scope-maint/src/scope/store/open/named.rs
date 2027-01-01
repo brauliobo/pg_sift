@@ -6,7 +6,8 @@ use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_store_time_cols};
 use super::super::structs::CScopeParts;
 use super::bridge_read::{BridgeRead, UnnamedPart};
 use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, SiftScopeReadMaskC, sift_f2a_scope_part_at};
+use crate::cube::object::part_at;
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, SiftScopeReadMaskC};
 use crate::f2::cube::api_build::sift_scope_rmask_build;
 use crate::f2::cube::api_io::sift_v3_part_phys_first_at;
 use crate::f2::cube::mask::sift_rmask_want_span;
@@ -85,10 +86,7 @@ impl<'a> Resolver<'a> {
         Ok(gens)
     }
     fn entry(&self, entry: u32) -> Result<SiftScopePartMapEntryC, SiftError> {
-        let mut e = SiftScopePartMapEntryC::default();
-        // SAFETY: `meta` is an open summary.
-        unsafe { sift_f2a_scope_part_at(self.meta, entry, &mut e) }?;
-        Ok(e)
+        part_at(self.meta, entry)
     }
     fn desc(&self, source: PartSource) -> Result<CSiftPartDesc, SiftError> {
         match source {

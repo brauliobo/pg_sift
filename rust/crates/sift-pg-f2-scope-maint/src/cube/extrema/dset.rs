@@ -1,99 +1,8 @@
 use super::*;
 
-#[inline]
-pub(crate) fn ext_merge2(
-    s: &SiftScopeShapeC,
-    m: u32,
-    dst_has: bool,
-    src_has: bool,
-    dmin: &mut i64,
-    dmax: &mut i64,
-    dmin_c: &mut u32,
-    dmax_c: &mut u32,
-    dmin2_p: &mut u32,
-    dmax2_p: &mut u32,
-    smin: i64,
-    smax: i64,
-    smin_c: u32,
-    smax_c: u32,
-    smin2_p: u32,
-    smax2_p: u32,
-) {
-    sift_f2_cube::shape::ext_merge2_raw(
-        mm_test(s.float_meas, m),
-        dst_has,
-        src_has,
-        dmin,
-        dmax,
-        dmin_c,
-        dmax_c,
-        dmin2_p,
-        dmax2_p,
-        smin,
-        smax,
-        smin_c,
-        smax_c,
-        smin2_p,
-        smax2_p,
-    );
-}
-
-#[inline]
-pub(crate) fn ext_add_one2(
-    s: &SiftScopeShapeC,
-    m: u32,
-    first: bool,
-    v: i64,
-    minp: &mut i64,
-    maxp: &mut i64,
-    min_c: &mut u32,
-    max_c: &mut u32,
-    min2_p: &mut u32,
-    max2_p: &mut u32,
-) {
-    sift_f2_cube::shape::ext_add_one2_raw(mm_test(s.float_meas, m), first, v, minp, maxp, min_c, max_c, min2_p, max2_p);
-}
-
-#[inline]
-pub(crate) fn ext_sub2(
-    s: &SiftScopeShapeC,
-    m: u32,
-    src_has: bool,
-    rem_nn: u64,
-    dmin: &mut i64,
-    dmax: &mut i64,
-    dmin_c: &mut u32,
-    dmax_c: &mut u32,
-    dmin2_p: &mut u32,
-    dmax2_p: &mut u32,
-    smin: i64,
-    smax: i64,
-    smin_c: u32,
-    smax_c: u32,
-    smin2_p: u32,
-    smax2_p: u32,
-) -> bool {
-    sift_f2_cube::extrema_sub::ext_sub2_raw(
-        mm_test(s.float_meas, m),
-        src_has,
-        rem_nn,
-        dmin,
-        dmax,
-        dmin_c,
-        dmax_c,
-        dmin2_p,
-        dmax2_p,
-        smin,
-        smax,
-        smin_c,
-        smax_c,
-        smin2_p,
-        smax2_p,
-    )
-}
-
-pub(crate) use sift_f2_cube::extrema_sub::{time_add_one, time_sub};
+pub(crate) use sift_f2_cube::extrema_sub::{ext_sub2_raw, time_add_one, time_sub};
 pub(crate) use sift_f2_cube::shape::time_merge;
+pub(crate) use sift_f2_cube::shape::{ext_add_one2_raw, ext_merge2_raw};
 
 pub(crate) fn leaf_add_val(
     sh: &SiftScopeShapeC,
@@ -116,9 +25,8 @@ pub(crate) fn leaf_add_val(
             l.zflags |= SIFT_SLA_SUMSQ_OVF;
         }
     }
-    ext_add_one2(
-        sh,
-        m,
+    ext_add_one2_raw(
+        mm_test(sh.float_meas, m),
         first,
         v,
         &mut l.min,
@@ -180,26 +88,6 @@ pub(crate) fn leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
     }
 }
 
-pub(crate) fn dim_key_checked(map: *const SiftScopeDictMapC, d: u32, v: i64) -> Result<i64, sift_host::SiftError> {
-    unsafe {
-        if map.is_null() || v < 0 {
-            return Ok(v);
-        }
-        let mref = &*map;
-        let dm = mref.map[d as usize];
-        if dm.is_null() {
-            return Ok(v);
-        }
-        if (v as u64) >= u64::from(mref.nmap[d as usize]) {
-            return Err(crate::err_of(
-                SiftStatus::ErrInvariant,
-                "scope cube: dictionary code outside its part dictionary",
-            ));
-        }
-        Ok(i64::from(sift_pg_base::guard::opt_slice(dm, mref.nmap[d as usize] as usize)[v as usize]))
-    }
-}
-
 pub(crate) fn dset_mark_overflow(s: &mut SiftScopeDSetC) {
     if !s.ids.is_null() {
         unsafe { pfree(s.ids) };
@@ -251,9 +139,8 @@ pub(crate) fn ext_sub2_rec(
     dex: &mut crate::f2::cube::abi::SiftScopeGroupExtC,
     sex: &crate::f2::cube::abi::SiftScopeGroupExtC,
 ) -> bool {
-    ext_sub2(
-        s,
-        m,
+    ext_sub2_raw(
+        mm_test(s.float_meas, m),
         has_s,
         d_nn,
         &mut dex.min,
@@ -281,9 +168,8 @@ fn ext_merge2_leaf(
     o: &SiftScopeLeafAggC,
 ) {
     let (smin, smax, smin_c, smax_c, smin2_p, smax2_p) = (o.min, o.max, o.min_cnt, o.max_cnt, o.min2_pack, o.max2_pack);
-    ext_merge2(
-        s,
-        m,
+    ext_merge2_raw(
+        mm_test(s.float_meas, m),
         dst_has,
         src_has,
         &mut l.min,
@@ -314,9 +200,8 @@ pub(crate) fn ext_sub2_leaf(
         (sex.min, sex.max, sex.min_cnt, sex.max_cnt, sex.min2_pack, sex.max2_pack);
     let (dmin_c, dmax_c, dmin2_p, dmax2_p) =
         (&mut dex.min_cnt, &mut dex.max_cnt, &mut dex.min2_pack, &mut dex.max2_pack);
-    ext_sub2(
-        s,
-        m,
+    ext_sub2_raw(
+        mm_test(s.float_meas, m),
         has_s,
         d_nn,
         &mut dex.min,

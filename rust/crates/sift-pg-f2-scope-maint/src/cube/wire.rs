@@ -4,7 +4,7 @@ pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::extrema::{
     dim_rec, leaf_at, meas_cmp_shape, mm_andnot, mm_any, mm_or, mm_set, mm_test, rec_ext_mut, rec_m_mut,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -20,7 +20,6 @@ pub use sift_f2_cube::wire_codec::{
 };
 use sift_pg_base::colz;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::string_info;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub struct WireCurC {
@@ -155,13 +154,6 @@ pub fn put_mm(out: &mut Vec<u8>, m: SiftMeasMaskC, nmeas: u32) {
 pub fn put_pod<T: Copy>(out: &mut Vec<u8>, val: &T) {
     let bytes = unsafe { opt_slice(ptr::from_ref(val).cast::<u8>(), size_of::<T>()) };
     out.extend_from_slice(bytes);
-}
-#[inline]
-pub unsafe fn si_append(si: *mut c_void, data: &[u8]) -> Result<(), sift_host::SiftError> {
-    if data.is_empty() {
-        return Ok(());
-    }
-    unsafe { string_info::append(si.cast(), data) }
 }
 #[inline]
 pub fn scope_inner_lz4() -> bool {

@@ -1,8 +1,9 @@
 use super::*;
+use crate::cube::abi::Section;
 use sift_f2_cube::route_parts::RouteSource;
 pub(super) struct RoutePartCur<'a> {
-    section: &'a SiftScopeSectionC,
-    v: SiftRouteViewC,
+    section: Section<'a>,
+    v: SiftRouteViewC<'a>,
     raw: bool,
     raw_pos: u64,
     open: bool,
@@ -27,7 +28,7 @@ pub(super) struct RoutePartCur<'a> {
 }
 impl<'a> RoutePartCur<'a> {
     pub(super) unsafe fn open(
-        section: &'a SiftScopeSectionC,
+        section: Section<'a>,
         raw: bool,
         retired: &[u64],
         fallback_gen: u64,
@@ -57,7 +58,7 @@ impl<'a> RoutePartCur<'a> {
             home_cnt: 0,
             home_buf: Vec::new(),
         };
-        if !raw && section.len != 0 {
+        if !raw && !section.is_empty() {
             cursor.init_section(retired, fallback_gen)?;
         }
         Ok(cursor)
@@ -66,13 +67,8 @@ impl<'a> RoutePartCur<'a> {
         if idx < self.id_buf_lo || idx >= self.id_buf_lo + self.id_buf_n {
             self.id_buf_lo = idx;
             self.id_buf_n = (ROUTE_CUR_BATCH as u32).min(self.v.h.nentities - idx);
-            unsafe {
-                sift_f2a_bytes_read(
-                    self.v.s,
-                    self.v.ids + u64::from(idx) * 8,
-                    u64::from(self.id_buf_n) * 8,
-                    self.id_buf.as_mut_ptr().cast(),
-                )?;
+            {
+                self.v.s.read_slice(self.v.ids + u64::from(idx) * 8, &mut self.id_buf[..self.id_buf_n as usize])?;
             }
         }
         Ok(self.id_buf[(idx - self.id_buf_lo) as usize])
@@ -83,10 +79,10 @@ impl RouteSource for RoutePartCur<'_> {
     fn read(&mut self) -> Result<Option<SiftEntRoutePartRecC>, Self::Error> {
         unsafe {
             if self.raw {
-                if self.raw_pos >= self.section.len {
+                if self.raw_pos >= self.section.len() {
                     return Ok(None);
                 }
-                let rec = crate::f2::cube::read_pod(self.section, self.raw_pos)?;
+                let rec = self.section.read(self.raw_pos)?;
                 self.raw_pos += size_of::<SiftEntRoutePartRecC>() as u64;
                 return Ok(Some(rec));
             }
@@ -99,11 +95,9 @@ impl RouteSource for RoutePartCur<'_> {
                     if self.tr_pos >= self.tr_buf_lo + self.tr_buf_n {
                         self.tr_buf_lo = self.tr_pos;
                         self.tr_buf_n = (ROUTE_CUR_BATCH as u32).min(self.tr_total - self.tr_pos);
-                        sift_f2a_bytes_read(
-                            self.v.s,
+                        self.v.s.read_slice(
                             self.tr_off + u64::from(self.tr_buf_lo) * tsz,
-                            u64::from(self.tr_buf_n) * tsz,
-                            self.tr_buf.as_mut_ptr().cast(),
+                            &mut self.tr_buf[..self.tr_buf_n as usize],
                         )?;
                     }
                     let tr = self.tr_buf[(self.tr_pos - self.tr_buf_lo) as usize];
@@ -177,29 +171,14 @@ impl RoutePartCur<'_> {
             self.has_parts = (self.v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0;
             if self.has_parts {
                 let tail_off = sift_ent_route_base_len(&self.v.h);
-                let mut ph = SiftEntRoutePartsHdrC::default();
                 let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
-                sift_f2a_bytes_read(sec, tail_off, ph_sz, ptr::from_mut(&mut ph).cast())?;
+                let ph: SiftEntRoutePartsHdrC = sec.read(tail_off)?;
                 self.tr_total = ph.nentries;
                 self.tr_off = tail_off + ph_sz + u64::from(ph.nparts) * 8;
                 self.pgens = vec![0u64; ph.nparts as usize];
                 self.keys = vec![0i64; self.v.h.nhome_keys as usize];
-                if ph.nparts > 0 {
-                    sift_f2a_bytes_read(
-                        sec,
-                        tail_off + ph_sz,
-                        u64::from(ph.nparts) * 8,
-                        self.pgens.as_mut_ptr().cast(),
-                    )?;
-                }
-                if self.v.h.nhome_keys > 0 {
-                    sift_f2a_bytes_read(
-                        sec,
-                        self.v.keys,
-                        u64::from(self.v.h.nhome_keys) * 8,
-                        self.keys.as_mut_ptr().cast(),
-                    )?;
-                }
+                sec.read_slice(tail_off + ph_sz, &mut self.pgens)?;
+                sec.read_slice(self.v.keys, &mut self.keys)?;
                 if !ret_sorted.is_empty() && ph.nparts > 0 {
                     self.is_ret = self.pgens.iter().map(|g| ret_sorted.binary_search(g).is_ok()).collect();
                 }

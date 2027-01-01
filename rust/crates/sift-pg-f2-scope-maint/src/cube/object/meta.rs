@@ -1,370 +1,273 @@
 use super::*;
-use sift_abi::SiftErrBuf;
-pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
-    m: *mut SiftScopeMetaC,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mr = &mut *m;
-        let mut ok = true;
-        if mr.topk_packed {
-            if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
-                sift_rs_f2a_scope_topk_open_blocks(m, false, &mut ok)?;
-            } else {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mr.topk_cx);
-                let res = topk_unpack(mr, true);
-                drop(_mcxt);
-                match res {
-                    Ok(v) => ok = v,
-                    Err(e) => return Err(e),
-                }
-            }
-            mr.topk_packed = !ok;
-        }
-        *ok_out = ok;
-        Ok(())
-    }
-}
-unsafe fn open_checked_sec(
-    objr: &SiftScopeSectionC,
-    dir_off: u64,
-    dir: &[SiftScopeSecEntryC],
-    tag: u16,
-    dst: &mut SiftScopeSectionC,
-    require_flag: bool,
-    lazy: bool,
-    min_len: u64,
-    check_fn: unsafe extern "C" fn(*const SiftScopeSectionC, *mut bool, *mut SiftErrBuf) -> SiftStatus,
-) -> Result<bool, sift_host::SiftError> {
-    if !section_find(objr, dir_off, dir, tag, dst) {
+pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(m: &SiftScopeMetaC) -> Result<bool, SiftError> {
+    if !m.topk_packed.get() {
         return Ok(true);
     }
-    if !require_flag {
+    let ok = unsafe {
+        if topk_blocks(m.topk.get()).is_some() {
+            sift_rs_f2a_scope_topk_open_blocks(m, false)?
+        } else {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(m.topk_cx.get());
+            topk_unpack(m)?
+        }
+    };
+    m.topk_packed.set(!ok);
+    Ok(ok)
+}
+fn section_find<'a>(body: Section<'a>, dir: &[SiftScopeSecEntryC], tag: u16) -> Option<Section<'a>> {
+    let d = dir.iter().find(|d| d.tag == tag)?;
+    body.range(d.off, d.len).ok()
+}
+fn dayindex_valid(sec: Section<'_>, nnodes: u32, lazy: bool) -> Result<bool, SiftError> {
+    use sift_f2_cube::l1_dayindex::{L1_DAYINDEX_HDR_LEN, decode_l1_dayindex_hdr, l1_dayindex_byte_len};
+    if sec.len() < L1_DAYINDEX_HDR_LEN as u64 {
         return Ok(false);
     }
     if lazy {
-        return Ok(dst.len >= min_len);
+        return Ok(true);
     }
-    let mut ok = false;
-    crate::call_host_ptr(|err| unsafe { check_fn(dst, &mut ok, err) })?;
-    Ok(ok)
+    Ok(decode_l1_dayindex_hdr(&sec.read::<[u8; L1_DAYINDEX_HDR_LEN]>(0)?)
+        .is_ok_and(|h| h.nnodes == nnodes && sec.len() == l1_dayindex_byte_len(h.nnodes)))
 }
-unsafe fn open_footer_table<T>(
-    sec: &SiftScopeSectionC,
-    expect: u32,
-    lazy: bool,
-    expect_hi: bool,
-) -> Result<Option<(u64, *const T, bool)>, sift_host::SiftError> {
-    let mut off = 0u64;
-    let mut hi = false;
-    if !unsafe { footer_open(sec, expect, size_of::<T>() as u64, &mut off, lazy, expect_hi, Some(&mut hi))? } {
-        return Ok(None);
+fn read_dims_meta(m: &mut SiftScopeMetaC, sec: Section<'_>) -> Result<bool, SiftError> {
+    let hdr_sz = size_of::<SiftScopeDimsMetaHdrC>() as u64;
+    if sec.len() < hdr_sz {
+        return Ok(false);
     }
-    Ok(Some((off, table_at::<T>(sec.p, off), hi)))
+    let h: SiftScopeDimsMetaHdrC = sec.read(0)?;
+    let (ndims, nrollups) = (usize::from(h.ndims), usize::from(h.nrollups));
+    if ndims > SIFT_SCOPE_DIMS_CAP || nrollups > SIFT_SCOPE_ROLLUPS_CAP {
+        return Ok(false);
+    }
+    let (dims, rollups) = (&mut m.dim_desc[..ndims], &mut m.rollup_def[..nrollups]);
+    let rollups_off = hdr_sz + size_of_val(dims) as u64;
+    if rollups_off + size_of_val(rollups) as u64 > sec.len() {
+        return Ok(false);
+    }
+    sec.read_slice(hdr_sz, dims)?;
+    sec.read_slice(rollups_off, rollups)?;
+    m.ndims_meta = h.ndims;
+    m.nrollups_meta = h.nrollups as u8;
+    Ok(true)
 }
 pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     m: *mut SiftScopeMetaC,
-    obj: *const SiftScopeSectionC,
+    obj: Section<'_>,
     flags: u32,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         *m = sift_pg_base::zero::FromZeros::new_zeroed();
-        *ok_out = false;
-        let (mr, objr) = (&mut *m, &*obj);
-        let len = objr.len;
-        let lazy = objr.p.is_null() && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
-        let tr_sz = size_of::<SiftScopeTrailerC>() as u64;
-        if len < tr_sz {
-            return Ok(());
-        }
-        let tr: SiftScopeTrailerC = crate::f2::cube::read_pod(obj, len - tr_sz)?;
-        let dir_esz = size_of::<SiftScopeSecEntryC>() as u64;
-        if tr.magic != SIFT_SMETA_META_MAGIC
-            || (tr.nsec as usize) > SIFT_SCOPE_SECTIONS_CAP
-            || tr.dir_off > len - tr_sz
-            || len - tr_sz - tr.dir_off != u64::from(tr.nsec) * dir_esz
-        {
-            return Ok(());
-        }
-        let mut dir_arr = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
-        crate::f2::cube::read_bytes(obj, tr.dir_off, u64::from(tr.nsec) * dir_esz, dir_arr.as_mut_ptr().cast())?;
-        let dir = &dir_arr[..tr.nsec as usize];
-        let mut hdr_sec = crate::f2::cube::empty_section();
-        let hdr_sz = size_of::<SiftScopeMetaHeaderC>() as u64;
-        if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_HDR, &mut hdr_sec) || hdr_sec.len < hdr_sz {
-            return Ok(());
-        }
-        sift_f2a_bytes_read(ptr::from_ref(&hdr_sec), 0, hdr_sz, ptr::from_mut(&mut mr.hdr).cast())?;
-        let is_v3 = is_native_v3(mr);
-        let expect_hdr_len =
-            hdr_sz + if is_v3 { 0 } else { u64::from(mr.hdr.nparts) * (size_of::<SiftScopePartMapEntryC>() as u64) };
-        if mr.hdr.magic != SIFT_SMETA_META_MAGIC
-            || (!is_v3 && mr.hdr.version != SIFT_SCOPE_META_VER)
-            || hdr_sec.len != expect_hdr_len
-            || ((mr.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0)
-                != (mr.hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS))
-            || (mr.hdr.flags & (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA))
-                != (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA)
-        {
-            return Ok(());
-        }
-        if !rings_valid(&mr.hdr, &mut mr.ntopk_rings)
-            || !filter_valid(&mr.hdr)
-            || u32::from(mr.hdr.topk) > SIFT_SCOPE_TOPK_CAP as u32
-            || mr.hdr.reserved_tail != 0
-        {
-            return Ok(());
-        }
-        if (mr.hdr.flags & SIFT_SMETA_MAP_MEAS) != 0 {
-            let mut maps = hdr_sec;
-            if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_MAP_MEAS, &mut maps) {
-                return Ok(());
-            }
-            let ok = sift_f2a_map_meas_read(mr.map_meas.as_mut_ptr().cast(), &maps)?;
-            if !ok {
-                return Ok(());
+        open_range(&mut *m, obj, (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0)
+    }
+}
+unsafe fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Result<bool, SiftError> {
+    let lazy = lazy_topk && obj.memory().is_none();
+    let Some(tr) = obj.read_tail::<SiftScopeTrailerC>()? else {
+        return Ok(false);
+    };
+    let dir_end = obj.len() - size_of::<SiftScopeTrailerC>() as u64;
+    let nsec = tr.nsec as usize;
+    if tr.magic != SIFT_SMETA_META_MAGIC
+        || nsec > SIFT_SCOPE_SECTIONS_CAP
+        || dir_end.checked_sub(tr.dir_off) != Some((nsec * size_of::<SiftScopeSecEntryC>()) as u64)
+    {
+        return Ok(false);
+    }
+    let mut dir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
+    obj.read_slice(tr.dir_off, &mut dir[..nsec])?;
+    let dir = &dir[..nsec];
+    let body = obj.range(0, tr.dir_off)?;
+    let hdr_sz = size_of::<SiftScopeMetaHeaderC>() as u64;
+    let Some(hdr_sec) = section_find(body, dir, SEC_SCOPE_HDR).filter(|s| s.len() >= hdr_sz) else {
+        return Ok(false);
+    };
+    mr.hdr = hdr_sec.read(0)?;
+    let hflags = mr.hdr.flags;
+    let is_v3 = MetaView::new(mr).is_native_v3();
+    let partmap = hdr_sec.range(hdr_sz, hdr_sec.len() - hdr_sz)?;
+    let nparts_mapped = if is_v3 { 0 } else { u64::from(mr.hdr.nparts) };
+    let ring_flags = SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA;
+    if mr.hdr.magic != SIFT_SMETA_META_MAGIC
+        || (!is_v3 && mr.hdr.version != SIFT_SCOPE_META_VER)
+        || partmap.len() != nparts_mapped * size_of::<SiftScopePartMapEntryC>() as u64
+        || ((hflags & SIFT_SMETA_TOPK_WIDE) != 0) != (mr.hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS))
+        || (hflags & ring_flags) != ring_flags
+    {
+        return Ok(false);
+    }
+    let Some(nrings) = rings_valid(&mr.hdr) else {
+        return Ok(false);
+    };
+    mr.ntopk_rings = nrings;
+    if !filter_valid(&mr.hdr) || u32::from(mr.hdr.topk) > SIFT_SCOPE_TOPK_CAP as u32 || mr.hdr.reserved_tail != 0 {
+        return Ok(false);
+    }
+    unsafe {
+        if (hflags & SIFT_SMETA_MAP_MEAS) != 0 {
+            let Some(maps) = section_find(body, dir, SEC_SCOPE_MAP_MEAS) else {
+                return Ok(false);
+            };
+            if !scope_map_meas_read(&mut mr.map_meas, &maps.view(0, maps.len())?) {
+                return Ok(false);
             }
         }
-        {
-            let mut base_bins = hdr_sec;
-            if section_find(objr, tr.dir_off, dir, SEC_SCOPE_BASE_BINS, &mut base_bins) {
-                let ok =
-                    sift_f2a_base_bins_read(mr.base_bins.as_mut_ptr().cast(), mr.map_meas.as_ptr().cast(), &base_bins)?;
-                if !ok {
-                    return Ok(());
-                }
-                mr.has_base_bins = true;
+        if let Some(bins) = section_find(body, dir, SEC_SCOPE_BASE_BINS) {
+            let bins = bins.view(0, bins.len())?;
+            if !scope_base_bins_read(&mut *mr.base_bins.as_mut_ptr().cast(), &mut mr.map_meas, &bins) {
+                return Ok(false);
+            }
+            mr.has_base_bins = true;
+        }
+        if (hflags & SIFT_SMETA_LIST_MEAS) != 0 {
+            let Some(lists) = section_find(body, dir, SEC_SCOPE_LIST_MEAS) else {
+                return Ok(false);
+            };
+            let lists = lists.view(0, lists.len())?;
+            let (dst, base_bins) = (mr.list_meas.as_mut_ptr().cast(), mr.base_bins.as_ptr().cast());
+            if !scope_list_meas_read(&mut *dst, &mut mr.map_meas, &*base_bins, &lists) {
+                return Ok(false);
             }
         }
-        if (mr.hdr.flags & SIFT_SMETA_LIST_MEAS) != 0 {
-            let mut lists = hdr_sec;
-            if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_LIST_MEAS, &mut lists) {
-                return Ok(());
-            }
-            let ok = sift_f2a_list_meas_read(mr, &lists)?;
-            if !ok {
-                return Ok(());
-            }
-        }
-        mr.len = len;
-        mr.partmap = hdr_sec;
-        mr.partmap.off += hdr_sz;
-        mr.partmap.len -= hdr_sz;
-        if !hdr_sec.p.is_null() {
-            mr.partmap.p = hdr_sec.p.wrapping_add(hdr_sz as usize);
-        }
-        mr.parts = table_at::<SiftScopePartMapEntryC>(mr.partmap.p, 0);
-        if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_L0_SLICE, &mut mr.l0)
-            || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_L1, &mut mr.l1)
-            || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_TOPK, &mut mr.topk)
-            || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_MONTHMAP, &mut mr.monthmap)
-            || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_L2, &mut mr.l2)
-            || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_KEYDIR, &mut mr.keydir)
-            || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_DICT, &mut mr.dict)
-        {
-            return Ok(());
-        }
-        for (tag, dst, req_flag, min_len, check_fn) in [
-            (
-                SEC_SCOPE_ENT_ROUTE,
-                &mut mr.ent_route,
-                (mr.hdr.flags & SIFT_SMETA_CLUSTERED_PP) != 0,
-                SIFT_ENT_ROUTE_HDR_SIZE,
-                sift_rs_f2a_ent_route_check
-                    as unsafe extern "C" fn(*const SiftScopeSectionC, *mut bool, *mut SiftErrBuf) -> SiftStatus,
-            ),
-            (SEC_SCOPE_MEMBER_KEYS, &mut mr.member_keys, true, SIFT_ENT_ROUTE_HDR_SIZE, sift_rs_f2a_ent_route_check),
-            (SEC_SCOPE_PAIR_CKPT_V2, &mut mr.pair_ckpt_v2, true, SIFT_PAIR_CKPT_V2_HDR_SIZE, sift_f2a_pck2_check),
-            (SEC_SCOPE_MEMBER_POSTINGS, &mut mr.member_postings, true, SIFT_MEMBER_POST_HDR_SIZE, sift_f2a_mpost_check),
+        mr.len = obj.len();
+        mr.partmap.set(partmap);
+        mr.parts = table_at(partmap, 0);
+        let find = |tag, dst: &SiftScopeSectionC| section_find(body, dir, tag).inspect(|s| dst.set(*s)).is_some();
+        for (tag, dst) in [
+            (SEC_SCOPE_L0_SLICE, &mr.l0),
+            (SEC_SCOPE_L1, &mr.l1),
+            (SEC_SCOPE_TOPK, &mr.topk),
+            (SEC_SCOPE_MONTHMAP, &mr.monthmap),
+            (SEC_SCOPE_L2, &mr.l2),
+            (SEC_SCOPE_KEYDIR, &mr.keydir),
+            (SEC_SCOPE_DICT, &mr.dict),
         ] {
-            if !open_checked_sec(objr, tr.dir_off, dir, tag, dst, req_flag, lazy, min_len, check_fn)? {
-                return Ok(());
+            if !find(tag, dst) {
+                return Ok(false);
+            }
+        }
+        type Check = unsafe fn(Section<'_>) -> Result<bool, SiftError>;
+        let clustered = (hflags & SIFT_SMETA_CLUSTERED_PP) != 0;
+        let checked: [(u16, &SiftScopeSectionC, bool, u64, Check); 4] = [
+            (SEC_SCOPE_ENT_ROUTE, &mr.ent_route, clustered, SIFT_ENT_ROUTE_HDR_SIZE, sift_rs_f2a_ent_route_check),
+            (SEC_SCOPE_MEMBER_KEYS, &mr.member_keys, true, SIFT_ENT_ROUTE_HDR_SIZE, sift_rs_f2a_ent_route_check),
+            (SEC_SCOPE_PAIR_CKPT_V2, &mr.pair_ckpt_v2, true, SIFT_PAIR_CKPT_V2_HDR_SIZE, sift_rs_f2a_pck2_check),
+            (SEC_SCOPE_MEMBER_POSTINGS, &mr.member_postings, true, SIFT_MEMBER_POST_HDR_SIZE, sift_rs_f2a_mpost_check),
+        ];
+        for (tag, dst, allowed, min_len, check) in checked {
+            if find(tag, dst) && !(allowed && if lazy { dst.len() >= min_len } else { check(dst.get())? }) {
+                return Ok(false);
             }
         }
         for (tag, dst) in [
-            (SEC_SCOPE_DAYBLOCKS, &mut mr.dayblocks),
-            (SEC_SCOPE_L2_YEAR, &mut mr.l2_year),
-            (SEC_SCOPE_EXCL, &mut mr.excl),
-            (SEC_SCOPE_ENTITY_MONTH, &mut mr.entity_month),
-            (SEC_SCOPE_DSET_STREAMS, &mut mr.dset_streams),
-            (SEC_SCOPE_LAZY_GROUPS, &mut mr.lazy_groups),
-            (SEC_SCOPE_OPT_DIR, &mut mr.opt_dir),
-            (SEC_SCOPE_ABSORBED, &mut mr.absorbed),
-            (SEC_SCOPE_LIST_CUBE, &mut mr.list_cube),
-            (SEC_SCOPE_MEMBER_LIST_CUBE, &mut mr.member_list_cube),
+            (SEC_SCOPE_DAYBLOCKS, &mr.dayblocks),
+            (SEC_SCOPE_L2_YEAR, &mr.l2_year),
+            (SEC_SCOPE_EXCL, &mr.excl),
+            (SEC_SCOPE_ENTITY_MONTH, &mr.entity_month),
+            (SEC_SCOPE_DSET_STREAMS, &mr.dset_streams),
+            (SEC_SCOPE_LAZY_GROUPS, &mr.lazy_groups),
+            (SEC_SCOPE_OPT_DIR, &mr.opt_dir),
+            (SEC_SCOPE_ABSORBED, &mr.absorbed),
+            (SEC_SCOPE_LIST_CUBE, &mr.list_cube),
+            (SEC_SCOPE_MEMBER_LIST_CUBE, &mr.member_list_cube),
         ] {
-            let _ = section_find(objr, tr.dir_off, dir, tag, dst);
+            find(tag, dst);
         }
-        if section_find(objr, tr.dir_off, dir, crate::f2::consts::SEC_SCOPE_L1_DAYINDEX, &mut mr.l1_dayindex) {
-            let hdr_len = sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN as u64;
-            if mr.l1_dayindex.len < hdr_len {
-                return Ok(());
-            }
-            if !lazy {
-                let mut raw_hdr = [0u8; sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN];
-                sift_f2a_bytes_read(ptr::from_ref(&mr.l1_dayindex), 0, hdr_len, raw_hdr.as_mut_ptr().cast())?;
-                let Ok(dh) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_hdr(&raw_hdr) else {
-                    return Ok(());
-                };
-                if dh.nnodes != mr.hdr.nl1_nodes
-                    || mr.l1_dayindex.len != sift_f2_cube::l1_dayindex::l1_dayindex_byte_len(dh.nnodes)
-                {
-                    return Ok(());
-                }
-            }
+        if find(crate::f2::consts::SEC_SCOPE_L1_DAYINDEX, &mr.l1_dayindex)
+            && !dayindex_valid(mr.l1_dayindex.get(), mr.hdr.nl1_nodes, lazy)?
+        {
+            return Ok(false);
         }
         if is_v3 {
-            let _ = section_find(objr, tr.dir_off, dir, SEC_SCOPE_PART_CUBES, &mut mr.part_cubes);
-            let _ = section_find(objr, tr.dir_off, dir, SEC_SCOPE_KEY_PART_ROUTE, &mut mr.key_part_route);
-            if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_PART_DIR, &mut mr.part_dir) {
-                return Ok(());
-            }
-            let ok = sift_rs_f2a_v3_meta_open(ptr::from_mut(mr), lazy)?;
-            if !ok {
-                return Ok(());
+            find(SEC_SCOPE_PART_CUBES, &mr.part_cubes);
+            find(SEC_SCOPE_KEY_PART_ROUTE, &mr.key_part_route);
+            if !find(SEC_SCOPE_PART_DIR, &mr.part_dir) || !sift_rs_f2a_v3_meta_open(mr, lazy)? {
+                return Ok(false);
             }
         } else {
-            if section_find(objr, tr.dir_off, dir, SEC_SCOPE_PART_OWNER, &mut mr.part_owner)
-                && mr.part_owner.len != u64::from(mr.hdr.nparts) * 8
-            {
-                return Ok(());
+            if find(SEC_SCOPE_PART_OWNER, &mr.part_owner) && mr.part_owner.len() != u64::from(mr.hdr.nparts) * 8 {
+                return Ok(false);
             }
-            let _ = section_find(objr, tr.dir_off, dir, SEC_SCOPE_PART_CONTRIB, &mut mr.part_contrib);
+            find(SEC_SCOPE_PART_CONTRIB, &mr.part_contrib);
         }
-        if section_find(objr, tr.dir_off, dir, SEC_SCOPE_DIMS_META, &mut mr.dims_meta) {
-            let dmh_sz = size_of::<SiftScopeDimsMetaHdrC>() as u64;
-            if mr.dims_meta.len < dmh_sz {
-                return Ok(());
-            }
-            let dm_sec = ptr::from_ref(&mr.dims_meta).cast::<u8>();
-            let dmh: SiftScopeDimsMetaHdrC = crate::f2::cube::read_pod(dm_sec.cast(), 0)?;
-            let mut doff = dmh_sz;
-            let dd_sz = u64::from(dmh.ndims) * (size_of::<SiftScopeDimDescC>() as u64);
-            let rd_sz = u64::from(dmh.nrollups) * (size_of::<SiftScopeRollupDefC>() as u64);
-            if (dmh.ndims as usize) > SIFT_SCOPE_DIMS_CAP
-                || (dmh.nrollups as usize) > SIFT_SCOPE_ROLLUPS_CAP
-                || doff + dd_sz + rd_sz > mr.dims_meta.len
-            {
-                return Ok(());
-            }
-            mr.ndims_meta = dmh.ndims;
-            mr.nrollups_meta = dmh.nrollups as u8;
-            for (cnt, sz, dst) in [
-                (mr.ndims_meta, dd_sz, mr.dim_desc.as_mut_ptr().cast::<u8>()),
-                (u16::from(mr.nrollups_meta), rd_sz, mr.rollup_def.as_mut_ptr().cast()),
-            ] {
-                if cnt > 0 {
-                    crate::f2::cube::read_bytes(dm_sec.cast(), doff, sz, dst.cast())?;
-                    doff += sz;
-                }
-            }
+        if find(SEC_SCOPE_DIMS_META, &mr.dims_meta)
+            && let Some(dims) = section_find(body, dir, SEC_SCOPE_DIMS_META)
+            && !read_dims_meta(mr, dims)?
+        {
+            return Ok(false);
         }
-        let l0_hi = (mr.hdr.flags & SIFT_SMETA_L0_OFF64) != 0;
-        let l1_hi = (mr.hdr.flags & SIFT_SMETA_L1_OFF64) != 0;
-        let Some((o0, p0, h0)) = open_footer_table(&mr.l0, mr.hdr.nl0_slices, lazy, l0_hi)? else {
-            return Ok(());
+        let (l0, l1, l2) = (mr.l0.get(), mr.l1.get(), mr.l2.get());
+        let (l0_hi, l1_hi) = ((hflags & SIFT_SMETA_L0_OFF64) != 0, (hflags & SIFT_SMETA_L1_OFF64) != 0);
+        let slice_sz = size_of::<SiftScopeL0SliceEntryC>() as u64;
+        let node_sz = size_of::<SiftScopeL1NodeC>() as u64;
+        let root_sz = size_of::<SiftScopeL2RootC>() as u64;
+        let Some((o0, h0)) = footer_open(l0, mr.hdr.nl0_slices, slice_sz, lazy, l0_hi)? else {
+            return Ok(false);
         };
-        let Some((o1, p1, h1)) = open_footer_table(&mr.l1, mr.hdr.nl1_nodes, lazy, l1_hi)? else {
-            return Ok(());
+        let Some((o1, h1)) = footer_open(l1, mr.hdr.nl1_nodes, node_sz, lazy, l1_hi)? else {
+            return Ok(false);
         };
-        let Some((o2, p2, _)) = open_footer_table(&mr.l2, mr.hdr.nkeys, lazy, false)? else {
-            return Ok(());
+        let Some((o2, _)) = footer_open(l2, mr.hdr.nkeys, root_sz, lazy, false)? else {
+            return Ok(false);
         };
-        (mr.slices_off, mr.slices, mr.l0_off64) = (o0, p0, h0);
-        (mr.nodes_off, mr.nodes, mr.l1_off64) = (o1, p1, h1);
-        (mr.roots_off, mr.roots) = (o2, p2);
-        let expect_kd = u64::from(mr.hdr.nkeys.div_ceil(SIFT_SCOPE_KEY_BLOCK)) * 8;
-        if mr.keydir.len != expect_kd {
-            return Ok(());
+        let tables = (table_at(l0, o0), table_at(l1, o1), table_at(l2, o2));
+        (mr.slices, mr.nodes, mr.roots) = tables;
+        (mr.slices_off, mr.l0_off64) = (o0, h0);
+        (mr.nodes_off, mr.l1_off64) = (o1, h1);
+        mr.roots_off = o2;
+        if mr.keydir.len() != u64::from(mr.hdr.nkeys.div_ceil(SIFT_SCOPE_KEY_BLOCK)) * 8 {
+            return Ok(false);
         }
         let mut topk_flags = 0u32;
         for d in dir {
             if d.tag == SEC_SCOPE_TOPK {
                 topk_flags = u32::from(d.flags);
             } else if d.flags != 0 {
-                return Ok(());
+                return Ok(false);
             }
         }
-        if topk_flags == SIFT_SEC_TOPK_BLOCKS || topk_flags == SIFT_SEC_TOPK_BLOCKS64 {
-            mr.topk_packed = (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
-            return sift_rs_f2a_scope_topk_open_blocks(ptr::from_mut(mr), topk_flags == SIFT_SEC_TOPK_BLOCKS64, ok_out);
+        match topk_flags {
+            SIFT_SEC_TOPK_BLOCKS | SIFT_SEC_TOPK_BLOCKS64 => {
+                mr.topk_packed.set(lazy_topk);
+                sift_rs_f2a_scope_topk_open_blocks(mr, topk_flags == SIFT_SEC_TOPK_BLOCKS64)
+            }
+            SIFT_SEC_LZ4 if lazy_topk => {
+                mr.topk_stored.set(mr.topk.len());
+                mr.topk_cx.set(sift_host_current_mcxt());
+                mr.topk_packed.set(true);
+                Ok(true)
+            }
+            SIFT_SEC_LZ4 => topk_unpack(mr),
+            0 => {
+                mr.topk_stored.set(mr.topk.len());
+                Ok(true)
+            }
+            _ => Ok(false),
         }
-        if topk_flags != 0 && topk_flags != SIFT_SEC_LZ4 {
-            return Ok(());
-        }
-        if topk_flags == SIFT_SEC_LZ4 && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0 {
-            mr.topk_stored = mr.topk.len;
-            mr.topk_cx = sift_host_current_mcxt();
-            mr.topk_packed = true;
-            *ok_out = true;
-            return Ok(());
-        }
-        *ok_out = topk_unpack(mr, topk_flags == SIFT_SEC_LZ4)?;
-        Ok(())
     }
 }
-unsafe fn l2_find_ordinal(m: &SiftScopeMetaC, scope_key: i64) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let nf = (m.keydir.len / 8) as u32;
-        let lo = crate::cube::common::lower_bound_u32(nf, |mid| {
-            let fence: i64 = crate::f2::cube::read_pod(ptr::from_ref(&m.keydir), u64::from(mid) * 8)?;
-            Ok(fence <= scope_key)
-        })?;
-        if lo == 0 {
-            return Ok(u32::MAX);
-        }
-        let start = (lo - 1) * SIFT_SCOPE_KEY_BLOCK;
-        let end = m.hdr.nkeys.min(start + SIFT_SCOPE_KEY_BLOCK);
-        Ok(
-            match sift_host::sort::try_binary_search_u64(u64::from(start), u64::from(end), |mid| {
-                let mut scratch = SiftScopeL2RootC::default();
-                let r = root_at(m, mid as u32, &mut scratch)?;
-                Ok((&*r).scope_key.cmp(&scope_key))
-            })? {
-                Ok(mid) => mid as u32,
-                Err(_) => u32::MAX,
-            },
-        )
-    }
+fn l2_find_ordinal(m: &SiftScopeMetaC, scope_key: i64) -> Result<Option<u32>, SiftError> {
+    let keydir = m.keydir.get();
+    let lo = crate::cube::common::lower_bound_u32((keydir.len() / 8) as u32, |mid| {
+        Ok(keydir.read_nth::<i64>(0, mid)? <= scope_key)
+    })?;
+    let Some(block) = lo.checked_sub(1) else {
+        return Ok(None);
+    };
+    let start = block * SIFT_SCOPE_KEY_BLOCK;
+    let end = m.hdr.nkeys.min(start + SIFT_SCOPE_KEY_BLOCK);
+    let found = sift_host::sort::try_binary_search_u64(u64::from(start), u64::from(end), |mid| {
+        Ok(root_at(m, mid as u32)?.scope_key.cmp(&scope_key))
+    })?;
+    Ok(found.ok().map(|ord| ord as u32))
 }
-pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
+/// The root of `scope_key` and its ordinal.
+pub fn sift_rs_f2a_scope_l2_find_ord(
     m: &SiftScopeMetaC,
     scope_key: i64,
-    out: *mut SiftScopeL2RootC,
-    ord_out: *mut u32,
-    res_out: *mut *const SiftScopeL2RootC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mr = m;
-        let ord = l2_find_ordinal(mr, scope_key)?;
-        sift_pg_base::guard::write_opt(ord_out, ord);
-        if ord == u32::MAX {
-            *res_out = ptr::null();
-            return Ok(());
-        }
-        match root_at(mr, ord, out) {
-            Ok(ptr_r) => {
-                *res_out = ptr_r;
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
-    }
+) -> Result<Option<(u32, SiftScopeL2RootC)>, SiftError> {
+    l2_find_ordinal(m, scope_key)?.map(|ord| Ok((ord, root_at(m, ord)?))).transpose()
 }
-pub unsafe fn sift_rs_f2a_scope_root_ordinal(
-    m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    ord_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mr, rr) = (m, &*r);
-        match l2_find_ordinal(mr, rr.scope_key) {
-            Ok(ord) => {
-                *ord_out = ord;
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
-    }
+/// The ordinal of `r` in `m`, or `u32::MAX` when `m` does not hold its key.
+pub fn sift_rs_f2a_scope_root_ordinal(m: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> Result<u32, SiftError> {
+    Ok(l2_find_ordinal(m, r.scope_key)?.unwrap_or(u32::MAX))
 }

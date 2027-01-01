@@ -1,14 +1,16 @@
+use crate::cube::abi::Record;
+use crate::cube::abi::Section;
+use crate::cube::object::key_is_part_local;
+use crate::cube::object::sift_rs_f2a_scope_root_ordinal;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DUAL_EXCL, SiftMeasMaskC, SiftScopeCubeAccC,
-    SiftScopeDayBlockEntryC, SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeNeedMaskC,
-    SiftScopeYearCellC, sift_f2a_bytes_read, sift_f2a_dayblocks_range_read, sift_f2a_meta_excl_info,
-    sift_f2a_scope_excl_cube_mask, sift_f2a_scope_excl_year_cube_mask, sift_f2a_scope_root_ordinal,
-    sift_f2a_section_len, sift_f2a_v3_excl_cube, sift_f2a_v3_excl_days_cubes, sift_f2a_v3_excl_months,
-    sift_f2a_v3_excl_year_cube, sift_f2a_v3_key_is_part_local,
+    SiftScopeDayBlockEntryC, SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL2RootC,
+    SiftScopeNeedMaskC, SiftScopeYearCellC, sift_f2a_dayblocks_range_read, sift_f2a_scope_excl_cube_mask,
+    sift_f2a_scope_excl_year_cube_mask, sift_f2a_v3_excl_cube, sift_f2a_v3_excl_days_cubes, sift_f2a_v3_excl_months,
+    sift_f2a_v3_excl_year_cube,
 };
 use crate::f2::cube::cubewire::scube_read_ext_inner;
 use crate::f2::cube::palloc;
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 #[inline]
@@ -25,30 +27,28 @@ fn legacy_need(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     }
 }
 unsafe fn excl_find_key(
-    excl_sec: *const crate::cube::abi::SiftScopeSectionC,
+    excl_sec: Section<'_>,
     key_ord: u32,
     ft: &mut SiftScopeExclFooterC,
     ek: &mut SiftScopeExclKeyC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let Some((slen, tail)) = crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl_sec)? else {
-            return Ok(false);
-        };
-        *ft = tail;
-        if ft.nkeys == 0 || ft.keys_off > slen || ft.years_off > slen || ft.months_off > slen || ft.dayblocks_off > slen
-        {
-            return Ok(false);
-        }
-        let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
-        Ok(sift_host::sort::try_binary_search_u64(0, u64::from(ft.nkeys), |mid| {
-            sift_f2a_bytes_read(excl_sec, ft.keys_off + mid * ek_sz, ek_sz, ptr::from_mut(ek).cast())?;
-            Ok(ek.key_ord.cmp(&key_ord))
-        })?
-        .is_ok())
+    let Some(tail) = excl_sec.read_tail::<SiftScopeExclFooterC>()? else {
+        return Ok(false);
+    };
+    let slen = excl_sec.len();
+    *ft = tail;
+    if ft.nkeys == 0 || ft.keys_off > slen || ft.years_off > slen || ft.months_off > slen || ft.dayblocks_off > slen {
+        return Ok(false);
     }
+    let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
+    Ok(sift_host::sort::try_binary_search_u64(0, u64::from(ft.nkeys), |mid| {
+        *ek = excl_sec.read(ft.keys_off + mid * ek_sz)?;
+        Ok(ek.key_ord.cmp(&key_ord))
+    })?
+    .is_ok())
 }
-unsafe fn excl_find_cell<T: Copy>(
-    excl_sec: *const crate::cube::abi::SiftScopeSectionC,
+unsafe fn excl_find_cell<T: Record>(
+    excl_sec: Section<'_>,
     base: u64,
     n: u32,
     key_at: usize,
@@ -58,7 +58,7 @@ unsafe fn excl_find_cell<T: Copy>(
     unsafe {
         let sz = size_of::<T>() as u64;
         Ok(sift_host::sort::try_binary_search_u64(0, u64::from(n), |mid| {
-            sift_f2a_bytes_read(excl_sec, base + mid * sz, sz, ptr::from_mut(cell).cast())?;
+            *cell = excl_sec.read(base + mid * sz)?;
             let mut kb = [0u8; 4];
             sift_pg_base::guard::copy_opt(ptr::from_ref(cell).cast::<u8>().add(key_at), kb.as_mut_ptr(), 4);
             Ok(i32::from_ne_bytes(kb).cmp(&key))
@@ -71,27 +71,25 @@ enum ExclPeriod {
     Year(i32),
 }
 unsafe fn excl_cube(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     need: SiftScopeNeedMaskC,
     period: ExclPeriod,
 ) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
     unsafe {
-        let mut is_pl = false;
-        sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl)?;
-        if is_pl {
+        if key_is_part_local(m, key_ord)? {
             return crate::cube::read_init_opt(|out, ok| match period {
                 ExclPeriod::Month(month) => sift_f2a_v3_excl_cube(m, key_ord, month, need.distinct, out, ok),
                 ExclPeriod::Year(year) => sift_f2a_v3_excl_year_cube(m, key_ord, year, need.distinct, out, ok),
             });
         }
-        let excl_sec = ptr::from_ref(&(&*m).excl);
+        let excl_sec = ptr::from_ref(&m.excl);
         let mut ft = SiftScopeExclFooterC::default();
         let mut ek = SiftScopeExclKeyC::default();
-        if !excl_find_key(excl_sec, key_ord, &mut ft, &mut ek)? {
+        if !excl_find_key((*excl_sec).get(), key_ord, &mut ft, &mut ek)? {
             return Ok(None);
         }
-        let ctx = ExclReadCtx { m, excl_sec, need };
+        let ctx = ExclReadCtx { m, excl_sec: (*excl_sec).get(), need };
         match period {
             ExclPeriod::Month(SIFT_SCOPE_NO_MONTH) => ctx.read_cube(ek.all_off, ek.all_len),
             ExclPeriod::Month(month) => ctx.read_cell::<SiftScopeExclMonthCellC>(
@@ -114,7 +112,7 @@ unsafe fn excl_cube(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     month: i32,
     need: SiftScopeNeedMaskC,
@@ -130,13 +128,13 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
         Ok(())
     }
 }
-struct ExclReadCtx {
+struct ExclReadCtx<'a> {
     m: *const crate::cube::abi::SiftScopeMetaC,
-    excl_sec: *const crate::cube::abi::SiftScopeSectionC,
+    excl_sec: Section<'a>,
     need: SiftScopeNeedMaskC,
 }
-impl ExclReadCtx {
-    unsafe fn read_cell<T: Copy + Default>(
+impl<'a> ExclReadCtx<'a> {
+    unsafe fn read_cell<T: Record + Default>(
         &self,
         dir: (u64, u32),
         key: (usize, i32),
@@ -155,13 +153,13 @@ impl ExclReadCtx {
     unsafe fn read_cube(&self, coff: u64, clen: u32) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
         unsafe {
             let mut cube = SiftScopeCubeAccC::default();
-            let found = scube_read_ext_inner(self.m, self.excl_sec, coff, clen, self.need, &mut cube)?;
+            let found = scube_read_ext_inner(Some(&*self.m), self.excl_sec, coff, clen, self.need, &mut cube)?;
             Ok(found.then_some(cube))
         }
     }
 }
 pub unsafe fn sift_rs_f2a_scope_excl_cube(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     month: i32,
     distinct: bool,
@@ -171,7 +169,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube(
     unsafe { sift_f2a_scope_excl_cube_mask(m, key_ord, month, legacy_need(distinct, true), out, ok_out) }
 }
 pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     year: i32,
     need: SiftScopeNeedMaskC,
@@ -188,7 +186,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     year: i32,
     distinct: bool,
@@ -197,17 +195,15 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2a_scope_excl_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out) }
 }
-unsafe fn read_excl_dayblocks(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+unsafe fn read_excl_dayblocks<'a>(
+    m: &'a crate::cube::abi::SiftScopeMetaC,
     lo_day: i32,
     hi_day: i32,
     empty_ok: bool,
     ok_out: &mut bool,
-) -> Result<Option<(*const crate::cube::abi::SiftScopeSectionC, SiftScopeExclFooterC)>, sift_host::SiftError> {
-    let mut excl_sec = ptr::null();
-    let mut flags = 0u32;
-    unsafe { sift_f2a_meta_excl_info(m, &mut excl_sec, &mut flags) };
-    let slen = unsafe { sift_f2a_section_len(excl_sec) };
+) -> Result<Option<(Section<'a>, SiftScopeExclFooterC)>, sift_host::SiftError> {
+    let excl_sec = m.excl.get();
+    let slen = excl_sec.len();
     if lo_day > hi_day || slen == 0 {
         *ok_out = empty_ok;
         return Ok(None);
@@ -217,7 +213,7 @@ unsafe fn read_excl_dayblocks(
         *ok_out = false;
         return Ok(None);
     }
-    let ft: SiftScopeExclFooterC = unsafe { crate::f2::cube::read_pod(excl_sec, slen - ft_sz) }?;
+    let ft: SiftScopeExclFooterC = excl_sec.read(slen - ft_sz)?;
     if ft.ndayblocks == 0 {
         *ok_out = empty_ok;
         return Ok(None);
@@ -230,7 +226,7 @@ unsafe fn read_excl_dayblocks(
     Ok(Some((excl_sec, ft)))
 }
 pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
@@ -239,9 +235,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut is_pl = false;
-        sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl)?;
-        if is_pl {
+        if key_is_part_local(m, key_ord)? {
             return crate::f2::cube::abi::sift_f2a_v3_excl_dayrange_cube_mask(
                 m, key_ord, lo_day, hi_day, need, out, ok_out,
             );
@@ -268,7 +262,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
@@ -277,9 +271,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut is_pl = false;
-        sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl)?;
-        if is_pl {
+        if key_is_part_local(m, key_ord)? {
             return sift_f2a_v3_excl_days_cubes(m, key_ord, lo_day, hi_day, day, has, ok_out);
         }
         let Some((excl_sec, ft)) = read_excl_dayblocks(m, lo_day, hi_day, true, ok_out)? else {
@@ -300,7 +292,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_excl_months(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     months: &mut *mut i32,
     n_out: &mut u32,
@@ -308,14 +300,10 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
     unsafe {
         *months = ptr::null_mut();
         *n_out = 0;
-        let mut is_pl = false;
-        sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl)?;
-        if is_pl {
+        if key_is_part_local(m, key_ord)? {
             return sift_f2a_v3_excl_months(m, key_ord, months, n_out);
         }
-        let mut excl_sec = ptr::null();
-        let mut flags = 0u32;
-        sift_f2a_meta_excl_info(m, &mut excl_sec, &mut flags);
+        let (excl_sec, _) = (m.excl.get(), m.hdr.flags);
         let mut ft = SiftScopeExclFooterC::default();
         let mut ek = SiftScopeExclKeyC::default();
         let found = excl_find_key(excl_sec, key_ord, &mut ft, &mut ek)?;
@@ -328,7 +316,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
         let out_s = sift_pg_base::guard::opt_slice_mut(out, nm);
         for i in 0..nm {
             let mc: SiftScopeExclMonthCellC =
-                crate::f2::cube::read_pod(excl_sec, ft.months_off + (u64::from(ek.month_dir_off) + i as u64) * mc_sz)?;
+                excl_sec.read(ft.months_off + (u64::from(ek.month_dir_off) + i as u64) * mc_sz)?;
             out_s[i] = mc.month_id;
         }
         *months = out;
@@ -337,17 +325,15 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     ord: u32,
     ring: u32,
     mask_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *mask_out = 0;
-        let mut excl_sec = ptr::null();
-        let mut flags = 0u32;
-        sift_f2a_meta_excl_info(m, &mut excl_sec, &mut flags);
-        let slen = sift_f2a_section_len(excl_sec);
+        let (excl_sec, flags) = (m.excl.get(), m.hdr.flags);
+        let slen = excl_sec.len();
         if (flags & SIFT_SMETA_DUAL_EXCL) == 0
             || slen == 0
             || ring >= SIFT_SCOPE_TOPK_RINGS_CAP as u32
@@ -368,22 +354,19 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const c_void,
+    m: &crate::cube::abi::SiftScopeMetaC,
+    r: &SiftScopeL2RootC,
     ring: u32,
     mask_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *mask_out = 0;
-        let mut excl_sec = ptr::null();
-        let mut flags = 0u32;
-        sift_f2a_meta_excl_info(m, &mut excl_sec, &mut flags);
-        let slen = sift_f2a_section_len(excl_sec);
+        let (excl_sec, flags) = (m.excl.get(), m.hdr.flags);
+        let slen = excl_sec.len();
         if (flags & SIFT_SMETA_DUAL_EXCL) == 0 || slen == 0 || ring >= SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
             return Ok(());
         }
-        let mut ord = u32::MAX;
-        sift_f2a_scope_root_ordinal(&*m, r, &mut ord)?;
+        let ord = sift_rs_f2a_scope_root_ordinal(m, r)?;
         sift_rs_f2a_scope_ring_excl_mask_ord(m, ord, ring, mask_out)
     }
 }

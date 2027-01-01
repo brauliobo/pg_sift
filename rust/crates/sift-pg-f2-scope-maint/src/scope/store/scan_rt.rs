@@ -5,17 +5,17 @@ use super::pg_leaf::{create_temp_mcxt, sift_pg_part_open_desc};
 use super::pg_leaf::{debug1_str, sift_pg_mcxt_allocated};
 use super::structs::CScopeSlot;
 use super::{INVALID_BLOCK_NUMBER, SIFT_PAGE_PAYLOAD};
+use crate::cube::abi::pg::PartSource;
+use crate::cube::out::ScopeOut;
 use crate::scope::store::Phase;
-use crate::scope::store::chunk::cow::sift_f2b_hook_scope_write;
 use crate::scope::store::types::{
-    CManifestRead, CScopeCursor, CScopeGranSource, CScopeInput, CScopeInputPart, CScopePartMapEntry, CScopePartSource,
-    CSourcePage, sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write,
-    sift_pg_fileset_create_parts, sift_pg_fileset_export_close, sift_pg_fileset_open_parts_rd,
-    sift_pg_limit_exceeded_err, sift_pg_maint_step_lock_waiter, sift_pg_mcxt_create_exact, sift_pg_mcxt_parent,
-    sift_pg_scan_build_on_granule, sift_pg_scan_build_reports, sift_pg_scan_build_try_preagg,
-    sift_pg_scan_granule_done, sift_pg_scan_parts_add, sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_close,
-    sift_pg_scan_sibling_preagg_open, sift_pg_scan_source, sift_pg_source_begin, sift_pg_source_next,
-    sift_pg_struct_walk_partitions,
+    CManifestRead, CScopeCursor, CScopeInput, CScopeInputPart, CScopePartMapEntry, CScopePartSource, CSourcePage,
+    sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_fileset_create_parts,
+    sift_pg_fileset_export_close, sift_pg_fileset_open_parts_rd, sift_pg_limit_exceeded_err,
+    sift_pg_maint_step_lock_waiter, sift_pg_mcxt_create_exact, sift_pg_mcxt_parent, sift_pg_scan_build_on_granule,
+    sift_pg_scan_build_reports, sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done, sift_pg_scan_parts_add,
+    sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_close, sift_pg_scan_sibling_preagg_open, sift_pg_source_begin,
+    sift_pg_source_next, sift_pg_struct_walk_partitions,
 };
 #[cfg(feature = "testing")]
 use crate::scope::store::types::{gate_scope_lookup, sift_pg_scan_pair_fold};
@@ -163,34 +163,29 @@ unsafe fn input_at(scan: &mut CScopeCursor, i: u32) -> Result<CScopeInputPart, s
         Ok(part)
     }
 }
-unsafe extern "C" fn write_parts_cb(arg: *mut c_void, out: *mut c_void) {
-    unsafe {
-        let s = &mut *arg.cast::<CScopeCursor>();
-        Phase::WriteParts.visit();
-        crate::pg_try_fn(s.rel, || {
-            let n = (*s.input).nparts;
-            for i in 0..n {
-                let p = input_at(s, i)?;
-                let e =
-                    CScopePartMapEntry { part_gen: p.d.part_gen, base_granule_idx: p.base, ngranules: p.d.ngranules };
-                sift_f2b_hook_scope_write(out.cast(), (&raw const e).cast(), size_of::<CScopePartMapEntry>() as u64)?;
+impl CScopeCursor {
+    fn for_each_input(
+        &mut self,
+        mut write: impl FnMut(&CScopeInputPart) -> Result<(), sift_host::SiftError>,
+    ) -> Result<(), sift_host::SiftError> {
+        unsafe {
+            for i in 0..(*self.input).nparts {
+                write(&input_at(self, i)?)?;
             }
-            sift_pg_buffile_close(&mut s.file, false)
-        });
+            sift_pg_buffile_close(&mut self.file, false)
+        }
     }
 }
-unsafe extern "C" fn write_owners_cb(arg: *mut c_void, out: *mut c_void) {
-    unsafe {
-        let s = &mut *arg.cast::<CScopeCursor>();
+impl PartSource for CScopeCursor {
+    fn write_parts(&mut self, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError> {
+        Phase::WriteParts.visit();
+        self.for_each_input(|p| {
+            out.put(&CScopePartMapEntry { part_gen: p.d.part_gen, base_granule_idx: p.base, ngranules: p.d.ngranules })
+        })
+    }
+    fn write_owners(&mut self, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError> {
         Phase::WriteOwners.visit();
-        crate::pg_try_fn(s.rel, || {
-            let n = (*s.input).nparts;
-            for i in 0..n {
-                let p = input_at(s, i)?;
-                sift_f2b_hook_scope_write(out.cast(), (&raw const p.part_id).cast(), size_of::<u64>() as u64)?;
-            }
-            sift_pg_buffile_close(&mut s.file, false)
-        });
+        self.for_each_input(|p| out.put(&p.part_id))
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
@@ -252,10 +247,10 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_source(scan_ptr: *mut CScopeCursor) {
         active_gen: 0,
         active_part_id: 0,
         multi_part_ids: pa && inp.multi_part_ids,
-        _pad: [0; 7],
-        arg: scan_ptr.cast(),
-        write: Some(write_parts_cb),
-        write_owners: if pa { Some(write_owners_cb) } else { None },
+        pad0: [0; 7],
+        parts: ptr::NonNull::new(scan_ptr as *mut dyn PartSource),
+        has_owners: pa,
+        pad1: [0; 7],
     };
 }
 unsafe fn release_cursor_part(s: &mut CScopeCursor) -> Result<(), sift_host::SiftError> {
@@ -391,11 +386,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             break;
         }
         let s = unsafe { &mut *(*p_ptr).s };
-        let mut src = CScopeGranSource { raw: [0; 8] };
-        status = unsafe { sift_pg_scan_source(&*p_ptr, &mut src) };
-        if status.is_err() {
-            break;
-        }
+        let src = unsafe { crate::scope::store::ent_cb_rt::sift_f2s_source(&*p_ptr) };
         let lim = end.min(s.base + s.ng);
         s.end = lim - s.base;
         #[cfg(feature = "testing")]

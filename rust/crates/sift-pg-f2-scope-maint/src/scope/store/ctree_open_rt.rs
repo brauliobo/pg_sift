@@ -6,8 +6,9 @@ use super::pg_leaf::{
     sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
 };
 use crate::c::sift_host_free;
+use crate::cube::abi::Section;
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeSectionC};
+use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_open_range;
 use crate::f2::scope::common::{SEC_SCOPE_DELTA_JOURNAL, SIFT_PART_READ_PAGE_SIZE};
 use crate::host::maxalign64 as maxalign;
@@ -17,7 +18,6 @@ use crate::scope::store::chunk::tree_opt::{sift_rs_f2b_ctree_read_em_dir, sift_s
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopeSubLruSlot, SIFT_SCOPE_SUB_LRU_SLOTS,
 };
-use crate::scope::store::cow::api::sift_ctree_read;
 use crate::scope::store::cow::root::sift_rs_f2b_scope_root_read;
 use crate::scope::store::delta::journal::sift_rs_f2b_dj_open;
 use core::ffi::c_void;
@@ -241,16 +241,8 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
                 return Ok(());
             }
         }
-        let obj = SiftScopeSectionC {
-            p: ptr::null(),
-            off: 0,
-            len: r.rawlen,
-            read: (sift_ctree_read as *const u8).cast(),
-            arg: r_raw.cast(),
-        };
-        let mut opened = false;
-        sift_rs_f2a_scope_meta_open_range(m_ptr.cast::<SiftScopeMetaC>(), &obj, flags, &mut opened)?;
-        if opened {
+        let obj = Section::shared(ptr::from_mut(r), r.rawlen);
+        if sift_rs_f2a_scope_meta_open_range(m_ptr.cast::<SiftScopeMetaC>(), obj, flags)? {
             let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
             m.chunk_reader = r_raw.cast();
             m.chunk_close = (ctree_close_cb as *const u8).cast();

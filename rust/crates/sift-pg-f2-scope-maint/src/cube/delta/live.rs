@@ -1,44 +1,45 @@
 use super::*;
+use crate::cube::object::node_at;
 pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     q: *const SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (mr, nr, qr) = (&*m, &*n, &*q);
+        let (mr, nr, qr) = (m, &*n, &*q);
         let mut have = false;
         sift_f2a_scope_node_cube_needs(m, n, qr.month, qr.distinct, qr.dim_bins, out, &mut have)?;
         if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nr.excl_len > 0 {
             let eoff = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
-                let mut base = 0u64;
-                let st = sift_rs_f2a_scope_l1_base(m, n, &mut base);
-                if !st.is_ok() {
+                let base = sift_rs_f2a_scope_l1_base(m, nr).inspect_err(|_| {
                     if have {
                         sift_scube_free(out);
                     }
-                    return st.map(|()| false);
-                }
+                })?;
                 base + u64::from(nr.excl_off)
             } else {
                 u64::from(nr.excl_off)
             };
-            if eoff <= mr.l1.len && u64::from(nr.excl_len) <= mr.l1.len - eoff {
-                let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-                let st =
-                    sift_f2a_bytes_view(ptr::from_ref(&mr.l1), eoff, u64::from(nr.excl_len), &mut owned, &mut bytes);
-                if !st.is_ok() {
+            if mr.l1.get().fits(eoff, u64::from(nr.excl_len)) {
+                let bytes = mr.l1.get().view(eoff, u64::from(nr.excl_len)).inspect_err(|_| {
                     if have {
                         sift_scube_free(out);
                     }
-                    return st.map(|()| false);
-                }
+                })?;
                 let mut ea = SiftScopeCubeAccC::default();
                 let mut em = SiftScopeMonthTableC::default();
                 let mut ed = SiftScopeDayTableC::default();
                 let mut ok = false;
-                let st = sift_rs_f2a_l1_excl_read(bytes, nr.excl_len, &raw mut ea, &raw mut em, &raw mut ed, &mut ok);
-                pfree(owned);
+                let st = sift_rs_f2a_l1_excl_read(
+                    bytes.as_ptr().cast(),
+                    nr.excl_len,
+                    &raw mut ea,
+                    &raw mut em,
+                    &raw mut ed,
+                    &mut ok,
+                );
+                drop(bytes);
                 if !st.is_ok() {
                     if have {
                         sift_scube_free(out);
@@ -55,7 +56,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     if !ex.is_null() {
                         if (&*ex).row_count > 0 {
                             if have {
-                                mst = scube_merge_inner(out, ex, ptr::null());
+                                mst = scube_merge_inner(out, ex);
                             } else {
                                 sift_scube_copy(out, ex);
                                 have = true;
@@ -78,26 +79,23 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mr, qr) = (&*m, &*q);
+        let (mr, qr) = (m, &*q);
         let need = query_need_mask(qr);
         let mut have = false;
         sift_f2a_scope_key_cube_mask(m, r, qr.month, need, out, &mut have)?;
-        if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
-            let mut ord = u32::MAX;
-            let st = sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord);
-            if !st.is_ok() {
+        if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len() > 0 {
+            let ord = sift_rs_f2a_scope_root_ordinal(m, &*r).inspect_err(|_| {
                 if have {
                     sift_scube_free(out);
                 }
-                return st;
-            }
+            })?;
             if ord != u32::MAX {
                 let mut ex = SiftScopeCubeAccC::default();
                 let mut ex_ok = false;
@@ -110,7 +108,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
                 }
                 if ex_ok {
                     if have {
-                        let st = scube_merge_inner(out, &raw const ex, ptr::null());
+                        let st = scube_merge_inner(out, &raw const ex);
                         sift_scube_free(&raw mut ex);
                         if !st.is_ok() {
                             sift_scube_free(out);
@@ -128,7 +126,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     }
 }
 unsafe fn node_live(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     nd: &SiftScopeL1NodeC,
     refs: &[SiftScopeGranRefC],
@@ -183,7 +181,7 @@ unsafe fn node_live(
     }
 }
 unsafe fn sum_nodes(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     refs: &[SiftScopeGranRefC],
     want: Option<&[u8]>,
@@ -195,12 +193,12 @@ unsafe fn sum_nodes(
     st_out: &mut SiftScopeDeltaStatsC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mr = &*m;
+        let mr = m;
         let l1_meas = (mr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
         let l1_ok = l1_can_serve(mr, q);
         let mut at = 0usize;
         for n in 0..r.l1_count {
-            let nd = crate::f2::cube::scope_node_at_val(m, r.l1_first + n)?;
+            let nd = node_at(m, r.l1_first + n)?;
             let nrefs = nd.nrefs as usize;
             if !l1_ok {
                 let shape = (&*sum).shape;
@@ -248,7 +246,7 @@ unsafe fn sum_nodes(
                 let mst = if l1_meas {
                     sift_rs_f2a_scube_merge_leaves(sum, &raw const nc)
                 } else {
-                    scube_merge_inner(sum, &raw const nc, ptr::null())
+                    scube_merge_inner(sum, &raw const nc)
                 };
                 sift_scube_free(&raw mut nc);
                 mst?;
@@ -262,7 +260,7 @@ unsafe fn sum_nodes(
     }
 }
 unsafe fn gone_taken_out(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     q: &SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
@@ -293,7 +291,7 @@ unsafe fn gone_taken_out(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,

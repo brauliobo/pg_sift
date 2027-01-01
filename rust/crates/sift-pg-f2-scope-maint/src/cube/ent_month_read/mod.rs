@@ -1,23 +1,24 @@
+use crate::cube::abi::Section;
 use crate::f2::cube::abi::{
-    EM_FENCE, EmKeyC, EmOutC, SIFT_EM_DM_WIDE_LEN, SIFT_ENT_MONTH_MAGIC, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH,
+    EM_FENCE, EmKeyC, SIFT_EM_DM_WIDE_LEN, SIFT_ENT_MONTH_MAGIC, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH,
     SIFT_SLA_SKIP, SIFT_SMETA_ENTITY_MONTH, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC,
-    SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC, SiftScopeMetaC, SiftScopePoolBudgetC, SiftScopeSectionC,
-    SiftScopeShapeC, StringInfoDataC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_em_default_pool_limit,
-    sift_f2a_merge_job_em_metas, sift_f2a_phase_visit_em_read, sift_f2a_scope_meta_fit, sift_f2a_scope_stream_range,
-    sift_f2a_scope_write, sift_f2a_scope_write_pad, sift_f2a_scpool_append, sift_f2a_scpool_attach_budget,
-    sift_f2a_scpool_close, sift_f2a_scpool_init, sift_f2a_scpool_stream_and_close, sift_f2a_write_len,
+    SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC, SiftScopeMetaC, SiftScopePoolBudgetC, SiftScopePoolC,
+    SiftScopeShapeC, record_bytes, sift_f2a_em_default_pool_limit, sift_f2a_merge_job_em_metas,
+    sift_f2a_phase_visit_em_read, sift_f2a_scope_meta_fit, sift_f2a_scope_stream_range,
 };
 use crate::f2::cube::cube::{sift_rs_f2a_scube_merge, sift_scope_shape_compatible, sift_scube_free};
 use crate::f2::cube::cubewire::{
     scube_fold_bytes_into, sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_read_leaf_nn, sift_rs_f2a_scube_write,
 };
 use crate::f2::cube::dirty::mm_zero;
+use crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close;
 use crate::f2::cube::ent_month_day::{
     em_dm_wire_len_inner, sift_em_dm_decode, sift_em_dm_merge, sift_rs_f2a_em_dm_encode,
 };
 use crate::f2::cube::ent_month_part::em_key_cmp;
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_eq, mm_or, mm_set, mm_test};
-use crate::f2::cube::{palloc, pfree};
+use crate::f2::cube::out::ScopeOut;
+use crate::f2::cube::pool::{sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close};
 use crate::host::sift_host_current_mcxt;
 use core::cell::RefCell;
 use core::cmp::Ordering;
@@ -25,33 +26,11 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
-use sift_f2_cube::sec_hdr_cache::{SecHdrCache, SecHdrKey};
-
-#[derive(Clone, Copy, Default)]
-struct EmCurHint {
-    sec_p: usize,
-    sec_arg: usize,
-    sec_off: u64,
-    sec_len: u64,
-    entries_off: u64,
-    nentries: u32,
-    last_eid: i64,
-    last_at: u32,
-}
+use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::EntityMonthPos;
 
 sift_pg_base::pg_backend_local! {
-    static EM_HDR_CACHE: RefCell<SecHdrCache<SiftScopeEntityMonthHeaderC>> =
-        const { RefCell::new(SecHdrCache::new()) };
-    static EM_CUR_HINT: RefCell<EmCurHint> = const { RefCell::new(EmCurHint {
-        sec_p: 0,
-        sec_arg: 0,
-        sec_off: 0,
-        sec_len: 0,
-        entries_off: 0,
-        nentries: 0,
-        last_eid: 0,
-        last_at: 0,
-    }) };
     static EM_CUBE_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 pub mod cursor;
@@ -59,409 +38,222 @@ pub(crate) mod merge_sec;
 pub use cursor::{
     sift_rs_f2a_scope_entity_month_cube, sift_rs_f2a_scope_entity_month_presence, sift_rs_f2a_scope_entity_months,
 };
-pub(crate) use merge_sec::{
-    sift_rs_f2a_em_merge_filtered, sift_rs_f2a_em_merge_filtered_parts, sift_rs_f2a_em_merge_range_budget,
-    sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch,
-};
+pub(crate) use merge_sec::{EmMerge, em_merge_sections, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch};
 const EM_SEC_BATCH: usize = 64;
 #[inline]
 fn mm_clear(m: &mut SiftMeasMaskC, bit: u32) {
     m.w[(bit / 64) as usize] &= !(1u64 << (bit % 64));
 }
 use crate::f2::cube::emit::bytes_fit;
-pub unsafe fn sift_rs_f2a_em_out_init_budget(
-    eo: *mut EmOutC,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    mut pool_limit: u64,
-    budget: *mut SiftScopePoolBudgetC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if pool_limit == 0 {
-            pool_limit = sift_f2a_em_default_pool_limit();
-        }
-        let eor = {
-            *eo = sift_pg_base::zero::FromZeros::new_zeroed();
-            &mut *eo
+/// An entity-month section on its way out: the cubes go to `out`, the entries and fences wait in pools.
+pub struct EmOut<'a> {
+    pub(crate) out: &'a mut dyn ScopeOut,
+    base: u64,
+    entries: SiftScopePoolC,
+    fences: SiftScopePoolC,
+    pub(crate) n: u32,
+    nfences: u32,
+    part_ids: Vec<u64>,
+    last_slot: u32,
+}
+impl core::fmt::Debug for EmOut<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("EmOut").field("base", &self.base).finish_non_exhaustive()
+    }
+}
+impl<'a> EmOut<'a> {
+    pub(crate) unsafe fn new(
+        out: &'a mut dyn ScopeOut,
+        pool_limit: u64,
+        budget: *mut SiftScopePoolBudgetC,
+    ) -> Result<Self, SiftError> {
+        let limit = if pool_limit == 0 { sift_f2a_em_default_pool_limit() } else { pool_limit };
+        let pool = || unsafe {
+            let mut pool = SiftScopePoolC::new_zeroed();
+            sift_rs_f2a_scpool_init(&mut pool, sift_host_current_mcxt(), limit)?;
+            sift_scpool_attach_budget(&mut pool, budget);
+            Ok::<_, SiftError>(pool)
         };
-        eor.out = out;
-        eor.base = sift_f2a_write_len(out);
-        let mcxt = sift_host_current_mcxt();
-        sift_f2a_scpool_init(eor.entries_pool.as_mut_ptr().cast(), mcxt, pool_limit)?;
-        let st = sift_f2a_scpool_init(eor.fences_pool.as_mut_ptr().cast(), mcxt, pool_limit);
-        if !st.is_ok() {
-            let _ = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false);
-            return st;
-        }
-        if !budget.is_null() {
-            sift_f2a_scpool_attach_budget(eor.entries_pool.as_mut_ptr().cast(), budget.cast());
-            sift_f2a_scpool_attach_budget(eor.fences_pool.as_mut_ptr().cast(), budget.cast());
-        }
-        eor.pools_open = true;
-        let buf = palloc(1024, false).cast::<c_char>();
-        sift_pg_base::guard::write_opt(buf, 0);
-        eor.scratch = StringInfoDataC { data: buf, len: 0, maxlen: 1024, cursor: 0 };
-        Ok(())
+        let (base, entries) = (out.len(), pool()?);
+        let mut eo = Self {
+            out,
+            base,
+            entries,
+            fences: SiftScopePoolC::new_zeroed(),
+            n: 0,
+            nfences: 0,
+            part_ids: Vec::new(),
+            last_slot: 0,
+        };
+        eo.fences = pool()?;
+        Ok(eo)
     }
-}
-pub unsafe fn sift_rs_f2a_em_out_init(
-    eo: *mut EmOutC,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_em_out_init_budget(eo, out, 0, ptr::null_mut()) }
-}
-pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let eor = &mut *eo;
-        pfree(eor.scratch.data);
-        pfree(eor.part_ids);
-        eor.scratch = StringInfoDataC::default();
-        eor.part_ids = ptr::null_mut();
-        eor.npart_ids = 0;
-        eor.cap_part_ids = 0;
-        eor.pad0 = 0;
-        if eor.pools_open {
-            eor.pools_open = false;
-            let res1 = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false);
-            let res2 = sift_f2a_scpool_close(eor.fences_pool.as_mut_ptr().cast(), false);
-            res1?;
-            return res2;
-        }
-        Ok(())
+    /// The bytes of the section so far.
+    pub(crate) fn len(&self) -> u64 {
+        self.out.len() - self.base
     }
-}
-fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
-    unsafe {
+    fn part_slot(&mut self, part_id: u64) -> u32 {
         if part_id == 0 {
             return 0;
         }
-        let cached = eo.pad0;
-        if cached > 0
-            && cached <= eo.npart_ids
-            && sift_pg_base::guard::opt_slice(eo.part_ids, (eo.npart_ids) as usize)[(cached - 1) as usize] == part_id
-        {
-            return cached;
+        if self.last_slot == 0 || self.part_ids[self.last_slot as usize - 1] != part_id {
+            let at = self.part_ids.iter().position(|&id| id == part_id).unwrap_or_else(|| {
+                self.part_ids.push(part_id);
+                self.part_ids.len() - 1
+            });
+            self.last_slot = at as u32 + 1;
         }
-        let part_ids_s = sift_pg_base::guard::opt_slice(eo.part_ids, (eo.npart_ids) as usize);
-        for i in 0..eo.npart_ids {
-            if part_ids_s[i as usize] == part_id {
-                let slot = i + 1;
-                eo.pad0 = slot;
-                return slot;
-            }
-        }
-        crate::f2::cube::pg_vec_push(&mut eo.part_ids, &mut eo.npart_ids, &mut eo.cap_part_ids, 16, part_id);
-        eo.pad0 = eo.npart_ids;
-        eo.npart_ids
+        self.last_slot
     }
-}
-pub unsafe fn sift_rs_f2a_em_out_push(
-    eo: *mut EmOutC,
-    k: *const EmKeyC,
-    cube_off: u64,
-    cube_len: u32,
-    day_mask_len: u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (eor, kr) = (&mut *eo, &*k);
-        let part_slot = em_out_part_slot(eor, kr.part_id);
-        let e = SiftScopeEntityMonthEntryC {
-            entity_id: kr.entity_id,
-            month_id: kr.month_id,
+    pub(crate) fn push(&mut self, k: &EmKeyC, cube_off: u64, cube_len: u32, day_mask_len: u8) -> Result<(), SiftError> {
+        let entry = SiftScopeEntityMonthEntryC {
+            entity_id: k.entity_id,
+            month_id: k.month_id,
             cube_len,
             cube_off,
-            is_excl: kr.is_excl,
+            is_excl: k.is_excl,
             day_mask_len,
             pad: [0; 2],
-            part_slot,
+            part_slot: self.part_slot(k.part_id),
         };
-        if (eor.n % EM_FENCE) == 0 {
-            sift_f2a_scpool_append(
-                eor.fences_pool.as_mut_ptr().cast(),
-                ptr::from_ref(&kr.entity_id).cast(),
-                size_of::<i64>() as u64,
-            )?;
-            eor.nfences += 1;
+        if self.n.is_multiple_of(EM_FENCE) {
+            self.fences.append(&k.entity_id.to_ne_bytes())?;
+            self.nfences += 1;
         }
-        sift_f2a_scpool_append(
-            eor.entries_pool.as_mut_ptr().cast(),
-            ptr::from_ref(&e).cast(),
-            size_of::<SiftScopeEntityMonthEntryC>() as u64,
-        )?;
-        eor.n += 1;
+        self.entries.append(record_bytes(core::slice::from_ref(&entry)))?;
+        self.n += 1;
         Ok(())
     }
-}
-pub unsafe fn sift_rs_f2a_em_out_emit_cube(
-    eo: *mut EmOutC,
-    k: &EmKeyC,
-    cube: *const SiftScopeCubeAccC,
-    dm: *const SiftEmDayMasksC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (eor, cr) = (&mut *eo, &*cube);
-        let off = sift_f2a_write_len(eor.out) - eor.base;
-        eor.scratch.len = 0;
-        eor.scratch.cursor = 0;
-        if !eor.scratch.data.is_null() {
-            *eor.scratch.data = 0;
-        }
-        sift_rs_f2a_scube_write(ptr::from_mut(&mut eor.scratch).cast(), cube)?;
-        let clen = eor.scratch.len as u32;
-        let mut dmlen = 0u8;
-        if !dm.is_null() {
-            sift_rs_f2a_em_dm_encode(
-                dm,
-                u32::from(cr.shape.nmeas),
-                ptr::from_mut(&mut eor.scratch).cast(),
-                &mut dmlen,
-            )?;
-        }
-        sift_f2a_scope_write(eor.out, eor.scratch.data.cast(), eor.scratch.len as u64)?;
-        sift_rs_f2a_em_out_push(eo, k, off, clen, dmlen)
+    pub(crate) unsafe fn emit_cube(
+        &mut self,
+        k: &EmKeyC,
+        cube: &SiftScopeCubeAccC,
+        dm: &SiftEmDayMasksC,
+    ) -> Result<(), SiftError> {
+        let off = self.len();
+        unsafe { sift_rs_f2a_scube_write(self.out, cube) }?;
+        let cube_len = (self.len() - off) as u32;
+        let mut day_mask_len = 0u8;
+        unsafe { sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), self.out, &mut day_mask_len) }?;
+        self.push(k, off, cube_len, day_mask_len)
     }
-}
-pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let eor = &mut *eo;
-        sift_f2a_scope_write_pad(eor.out)?;
-        let stream_and_close = |pool: *mut c_void| -> Result<u64, sift_host::SiftError> {
-            let off = sift_f2a_write_len(eor.out) - eor.base;
-            sift_f2a_scpool_stream_and_close(eor.out, pool)?;
-            Ok(off)
-        };
-        let fences_off = stream_and_close(eor.fences_pool.as_mut_ptr().cast())?;
-        let entries_off = stream_and_close(eor.entries_pool.as_mut_ptr().cast())?;
-        eor.pools_open = false;
-        if eor.npart_ids > 0 {
-            sift_f2a_scope_write(eor.out, eor.part_ids.cast(), u64::from(eor.npart_ids) * (size_of::<u64>() as u64))?;
-        }
-        let hdr = SiftScopeEntityMonthHeaderC {
+    pub(crate) fn finish(mut self) -> Result<(), SiftError> {
+        self.out.pad()?;
+        let fences_off = self.len();
+        unsafe { sift_rs_f2a_scpool_stream_and_close(self.out, &mut self.fences) }?;
+        let entries_off = self.len();
+        unsafe { sift_rs_f2a_scpool_stream_and_close(self.out, &mut self.entries) }?;
+        self.out.put_all(&self.part_ids)?;
+        self.out.put(&SiftScopeEntityMonthHeaderC {
             magic: SIFT_ENT_MONTH_MAGIC,
-            nentries: eor.n,
-            nfences: eor.nfences,
-            npart_ids: eor.npart_ids,
+            nentries: self.n,
+            nfences: self.nfences,
+            npart_ids: self.part_ids.len() as u32,
             fences_off,
             entries_off,
             cubes_off: 0,
-        };
-        crate::f2::cube::write_pod_st(eor.out, &hdr)
+        })
     }
 }
-pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
-    sec: *const SiftScopeSectionC,
-    hdr: *mut SiftScopeEntityMonthHeaderC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let (sr, hr) = unsafe {
-        *ok_out = false;
-        (&*sec, &mut *hdr)
+impl Drop for EmOut<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            sift_scpool_close(&mut self.entries);
+            sift_scpool_close(&mut self.fences);
+        }
+    }
+}
+pub fn em_read_header(sec: Section<'_>) -> Result<Option<SiftScopeEntityMonthHeaderC>, SiftError> {
+    let Some(hdr) = sec.read_tail::<SiftScopeEntityMonthHeaderC>()? else {
+        return Ok(None);
     };
-    let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
-    if sr.len < hsz {
-        return Ok(());
-    }
-    let cache_key = if sr.p.is_null() && sr.off > 0 {
-        let key = SecHdrKey::new(sr.p.addr(), sr.arg.addr(), sr.off, sr.len, 0, sr.read.addr() as u64);
-        if let Some(hit) = EM_HDR_CACHE.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.get(key))) {
-            *hr = hit;
-            *ok_out = true;
-            return Ok(());
-        }
-        Some(key)
-    } else {
-        None
-    };
-    let body_end = sr.len - hsz;
-    unsafe { sift_f2a_bytes_read(sec, body_end, hsz, hdr.cast()) }?;
-    let ent_bytes = u64::from(hr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
-    let ok = hr.magic == SIFT_ENT_MONTH_MAGIC
-        && hr.nfences == hr.nentries.div_ceil(EM_FENCE)
-        && hr.cubes_off <= body_end
-        && hr.fences_off <= body_end
-        && hr.entries_off <= body_end
-        && u64::from(hr.nfences) * (size_of::<i64>() as u64) <= body_end - hr.fences_off
-        && ent_bytes <= body_end - hr.entries_off
-        && u64::from(hr.npart_ids) * (size_of::<u64>() as u64) <= body_end - hr.entries_off - ent_bytes;
-    if ok && let Some(key) = cache_key {
-        let val = *hr;
-        EM_HDR_CACHE.with(|c| {
-            if let Ok(mut g) = c.try_borrow_mut() {
-                g.insert(key, val);
-            }
-        });
-    }
-    *ok_out = ok;
-    Ok(())
-}
-pub unsafe fn sift_rs_f2a_em_has_parts(sec: *const SiftScopeSectionC) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
-        sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok)?;
-        Ok(ok && hdr.npart_ids > 0)
-    }
-}
-pub unsafe fn sift_rs_f2a_em_has_unowned(sec: *const SiftScopeSectionC) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut hdr = SiftScopeEntityMonthHeaderC::default();
-        let mut ok = false;
-        let st = sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok);
-        if !st.is_ok() || !ok || hdr.npart_ids == 0 {
-            return st.map(|()| false);
-        }
-        let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
-        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-        for pos in 0..hdr.nentries {
-            let off = (pos as usize) % buf.len();
-            if off == 0 {
-                let take = (buf.len() as u32).min(hdr.nentries - pos);
-                sift_f2a_bytes_read(
-                    sec,
-                    hdr.entries_off + u64::from(pos) * esz,
-                    u64::from(take) * esz,
-                    buf.as_mut_ptr().cast(),
-                )?;
-            }
-            if buf[off].part_slot == 0 {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-}
-pub unsafe fn sift_rs_f2a_em_nentries(
-    sec: *const SiftScopeSectionC,
-    n_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
-        sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok)?;
-        *n_out = if ok { hdr.nentries } else { 0 };
-        Ok(())
-    }
-}
-#[inline]
-unsafe fn read_em_entry_fast(
-    sec: *const SiftScopeSectionC,
-    entries_off: u64,
-    idx: u32,
-    out: &mut SiftScopeEntityMonthEntryC,
-) -> Result<(), sift_host::SiftError> {
-    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-    let off = entries_off + u64::from(idx) * esz;
-    unsafe {
-        let sr = &*sec;
-        if !sr.p.is_null() && off <= sr.len && esz <= sr.len - off {
-            sift_pg_base::guard::copy_opt(
-                sr.p.add(off as usize).cast::<u8>(),
-                ptr::from_mut(out).cast::<u8>(),
-                esz as usize,
-            );
-            return Ok(());
-        }
-        sift_f2a_bytes_read(sec, off, esz, ptr::from_mut(out).cast())
-    }
+    let body_end = sec.len() - size_of::<SiftScopeEntityMonthHeaderC>() as u64;
+    let ent_bytes = u64::from(hdr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
+    let ok = hdr.magic == SIFT_ENT_MONTH_MAGIC
+        && hdr.nfences == hdr.nentries.div_ceil(EM_FENCE)
+        && hdr.cubes_off <= body_end
+        && hdr.fences_off <= body_end
+        && hdr.entries_off <= body_end
+        && u64::from(hdr.nfences) * (size_of::<i64>() as u64) <= body_end - hdr.fences_off
+        && ent_bytes <= body_end - hdr.entries_off
+        && u64::from(hdr.npart_ids) * (size_of::<u64>() as u64) <= body_end - hdr.entries_off - ent_bytes;
+    Ok(ok.then_some(hdr))
 }
 
-pub unsafe fn sift_rs_f2a_em_find_entity(
-    sec: *const SiftScopeSectionC,
-    hdr: &SiftScopeEntityMonthHeaderC,
-    entity_id: i64,
-    pos_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let hr = {
-            *pos_out = 0;
-            hdr
-        };
-        if hr.nentries == 0 {
-            return Ok(());
+pub fn em_has_unowned(sec: Section<'_>) -> Result<bool, SiftError> {
+    let Some(hdr) = em_read_header(sec)?.filter(|hdr| hdr.npart_ids > 0) else {
+        return Ok(false);
+    };
+    let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
+    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+    for pos in (0..hdr.nentries).step_by(buf.len()) {
+        let entries = &mut buf[..(hdr.nentries - pos).min(64) as usize];
+        sec.read_slice(hdr.entries_off + u64::from(pos) * esz, entries)?;
+        if entries.iter().any(|e| e.part_slot == 0) {
+            return Ok(true);
         }
-        let sr = &*sec;
-        let hint_pos = EM_CUR_HINT.with(|c| {
-            c.try_borrow().ok().and_then(|h| {
-                if h.nentries == hr.nentries
-                    && h.entries_off == hr.entries_off
-                    && h.sec_p == sr.p.addr()
-                    && h.sec_arg == sr.arg.addr()
-                    && h.sec_off == sr.off
-                    && h.sec_len == sr.len
-                    && entity_id >= h.last_eid
-                    && h.last_at <= hr.nentries
-                {
-                    Some((h.last_eid, h.last_at))
-                } else {
-                    None
-                }
-            })
-        });
-        if let Some((last_eid, mut at)) = hint_pos {
-            if entity_id == last_eid {
-                *pos_out = at;
-                return Ok(());
-            }
-            let mut e = SiftScopeEntityMonthEntryC::default();
-            let mut found = false;
-            for _ in 0..16 {
-                if at >= hr.nentries {
-                    found = true;
-                    break;
-                }
-                read_em_entry_fast(sec, hr.entries_off, at, &mut e)?;
-                if e.entity_id >= entity_id {
-                    found = true;
-                    break;
-                }
-                at += 1;
-            }
-            if found {
-                *pos_out = at;
-                EM_CUR_HINT.with(|c| {
-                    if let Ok(mut h) = c.try_borrow_mut() {
-                        h.last_eid = entity_id;
-                        h.last_at = at;
-                    }
-                });
-                return Ok(());
-            }
-        }
-        let lo = crate::cube::common::lower_bound_u32(hr.nfences, |mid| {
-            let foff = hr.fences_off + u64::from(mid) * 8;
-            let fv = if !sr.p.is_null() && foff <= sr.len && 8 <= sr.len - foff {
-                let s = sift_pg_base::guard::opt_slice(sr.p.add(foff as usize).cast::<u8>(), 8);
-                i64::from_ne_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
-            } else {
-                let mut v = 0i64;
-                sift_f2a_bytes_read(sec, foff, 8, ptr::from_mut(&mut v).cast())?;
-                v
-            };
-            Ok(fv < entity_id)
-        })?;
-        let f = lo.saturating_sub(1);
-        let start = f * EM_FENCE;
-        let hi = hr.nentries.min(start + EM_FENCE);
-        let pos = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
-            let mut e = SiftScopeEntityMonthEntryC::default();
-            read_em_entry_fast(sec, hr.entries_off, mid as u32, &mut e)?;
-            Ok(e.entity_id < entity_id)
-        })? as u32;
-        *pos_out = pos;
-        EM_CUR_HINT.with(|c| {
-            if let Ok(mut h) = c.try_borrow_mut() {
-                *h = EmCurHint {
-                    sec_p: sr.p.addr(),
-                    sec_arg: sr.arg.addr(),
-                    sec_off: sr.off,
-                    sec_len: sr.len,
-                    entries_off: hr.entries_off,
-                    nentries: hr.nentries,
-                    last_eid: entity_id,
-                    last_at: pos,
-                };
-            }
-        });
-        Ok(())
     }
+    Ok(false)
 }
+
+fn em_lower_bound(sec: Section<'_>, hdr: &SiftScopeEntityMonthHeaderC, entity_id: i64) -> Result<u32, SiftError> {
+    let fence = crate::f2::cube::common::lower_bound_u32(hdr.nfences, |mid| {
+        Ok(sec.read_nth::<i64>(hdr.fences_off, mid)? < entity_id)
+    })?;
+    let start = fence.saturating_sub(1) * EM_FENCE;
+    let end = hdr.nentries.min(start + EM_FENCE);
+    let at = sift_host::sort::try_partition_point_usize(start as usize, end as usize, |mid| {
+        Ok(sec.read_nth::<SiftScopeEntityMonthEntryC>(hdr.entries_off, mid as u64)?.entity_id < entity_id)
+    })?;
+    Ok(at as u32)
+}
+
+fn em_after_last(sec: Section<'_>, last: &EntityMonthPos, entity_id: i64) -> Result<Option<u32>, SiftError> {
+    if last.placed == 0 || entity_id < last.last_eid {
+        return Ok(None);
+    }
+    if entity_id == last.last_eid {
+        return Ok(Some(last.last_at));
+    }
+    for at in last.last_at..last.last_at.saturating_add(16) {
+        if at >= last.hdr.nentries
+            || sec.read_nth::<SiftScopeEntityMonthEntryC>(last.hdr.entries_off, at)?.entity_id >= entity_id
+        {
+            return Ok(Some(at));
+        }
+    }
+    Ok(None)
+}
+
+/// The header of the entity-month section of `m`, which is read once.
+pub fn em_header(m: &SiftScopeMetaC) -> Result<Option<SiftScopeEntityMonthHeaderC>, SiftError> {
+    let mut last = m.entity_month_pos.get();
+    if last.hdr.magic == 0 {
+        let Some(hdr) = em_read_header(m.entity_month.get())? else {
+            return Ok(None);
+        };
+        last.hdr = hdr;
+        m.entity_month_pos.set(last);
+    }
+    Ok(Some(last.hdr))
+}
+
+/// The header of the entity-month section of `m` and the first entry that is not before `entity_id`.
+pub fn em_seek(m: &SiftScopeMetaC, entity_id: i64) -> Result<Option<(SiftScopeEntityMonthHeaderC, u32)>, SiftError> {
+    if em_header(m)?.is_none() {
+        return Ok(None);
+    }
+    let sec = m.entity_month.get();
+    let mut last = m.entity_month_pos.get();
+    let at = match em_after_last(sec, &last, entity_id)? {
+        Some(at) => at,
+        None => em_lower_bound(sec, &last.hdr, entity_id)?,
+    };
+    (last.last_eid, last.last_at, last.placed) = (entity_id, at, 1);
+    m.entity_month_pos.set(last);
+    Ok(Some((last.hdr, at)))
+}
+
 /// `EmLeafC` does not track second-extrema (`min2_pack`/`max2_pack`), so clear
 /// any leaf top2 synthesized when `scube_merge` combines single-value partial
 /// cubes; otherwise parallel/spilled builds diverge from in-memory serial builds.
@@ -490,7 +282,7 @@ unsafe fn em_merge_cube(acc: *mut SiftScopeCubeAccC, c: *mut SiftScopeCubeAccC) 
                 "corrupt scope object: the cubes of an entity and month differ in shape",
             ));
         }
-        let st = sift_rs_f2a_scube_merge(acc, c, ptr::null());
+        let st = sift_rs_f2a_scube_merge(acc, c);
         if st.is_ok() {
             em_clear_leaf_top2(acc);
         }

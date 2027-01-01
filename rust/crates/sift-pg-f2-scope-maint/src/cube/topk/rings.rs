@@ -5,7 +5,7 @@ use super::monthmap::{
 use super::*;
 use sift_abi::heap::{sift_down, sift_up, sort_heap};
 pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
     out: *mut u32,
@@ -46,7 +46,7 @@ fn span_month_local(month_id: i32) -> SiftScopeSpanC {
 }
 use crate::f2::cube::overlay::span_meets as span_meets_local;
 unsafe fn scan_months(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     e: *const sift_abi::HostScopeEntity,
     bound: Option<&SiftScopeNewestC>,
@@ -105,7 +105,7 @@ unsafe fn scan_months(
     }
 }
 unsafe fn read_key_refs(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
 ) -> Result<Vec<SiftScopeGranRefC>, sift_host::SiftError> {
     unsafe {
@@ -160,7 +160,7 @@ struct RingGran {
     gr: SiftScopeGranRefC,
 }
 unsafe fn ring_granules(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
     e: *const sift_abi::HostScopeEntity,
@@ -186,7 +186,7 @@ unsafe fn ring_granules(
     }
 }
 unsafe fn ring_walk(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
     e: *const sift_abi::HostScopeEntity,
@@ -221,7 +221,7 @@ unsafe fn ring_walk(
     }
 }
 unsafe fn latest_ring_raw(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
     n: u32,
@@ -245,7 +245,7 @@ unsafe fn latest_ring_raw(
             let excl_cov = sift_f2a_ent_meta_excl_covered(e);
             let mut excl_mask = 0u64;
             if excl_cov {
-                sift_rs_f2a_scope_ring_excl_mask(m, ptr::from_ref(r).cast(), ring, &mut excl_mask)?;
+                sift_rs_f2a_scope_ring_excl_mask(m, r, ring, &mut excl_mask)?;
             }
             let partial = sift_scope_ring_partial(r, ring);
             let mut at = 0u32;
@@ -288,7 +288,7 @@ unsafe fn latest_ring_raw(
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_scope_latest(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     n: u32,
     filtered: bool,
@@ -313,7 +313,7 @@ pub unsafe fn sift_rs_f2a_scope_latest(
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_scope_latest_ring(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
     n: u32,
@@ -325,7 +325,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
     got_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if ring >= meta_topk_info(m).ntopk_rings {
+        if ring >= m.ntopk_rings {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope ring: ring index out of bounds"));
         }
         sift_pg_base::guard::write_opt(tie_at_cut, false);
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_ties(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
     value: i64,
@@ -360,7 +360,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if ring >= meta_topk_info(m).ntopk_rings {
+        if ring >= m.ntopk_rings {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope ring: ties of ring out of bounds"));
         }
         let rr = &*r;

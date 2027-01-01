@@ -1,6 +1,6 @@
 use super::*;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::hash::hash_bytes_seeded;
+use crate::cube::abi::Section;
+use sift_pg_f2_storage::host::record_bytes_mut;
 unsafe fn l0_read_checked_batch(
     emr: &SiftEmitC,
     pos: u32,
@@ -36,48 +36,41 @@ pub(crate) fn relocate_l1_node_wide(d: &mut SiftScopeL1NodeC, old_base: u32, new
         ((new_at >> 32) as u32, true)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_stream_range(
-    out: *mut SiftScopeWriteC,
-    section: *const SiftScopeSectionC,
+pub fn sift_rs_f2a_scope_stream_range(
+    out: &mut dyn ScopeOut,
+    section: Section<'_>,
     off: u64,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (or, sr) = (&mut *out, &*section);
-        if !bytes_fit(sr, off, len) {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptOtherData,
-                "corrupt scope object: section byte range exceeds section length",
-            ));
-        }
-        if !sr.p.is_null() {
-            return sift_f2a_scope_write(out, (sr.p.add(off as usize).cast::<u8>()).cast::<u8>(), len);
-        }
-        if len == 0 {
-            return Ok(());
-        }
-        if !or.borrow.is_null() {
-            let borrowed = sift_f2a_scope_write_borrow(out, section, off, len)?;
-            if borrowed {
-                or.len += len;
-                return Ok(());
-            }
-        }
-        let cap = 64 * 1024u64;
-        let mut buf = vec![0u8; cap.min(len) as usize];
-        for at in (0..len).step_by(cap as usize) {
-            let n = cap.min(len - at);
-            sift_pg_base::pg::check_interrupts()?;
-            crate::f2::cube::read_bytes(section, off + at, n, buf.as_mut_ptr().cast())?;
-            crate::f2::cube::write_bytes_st(out, &buf[..n as usize])?;
-        }
-        Ok(())
+    if !bytes_fit(section, off, len) {
+        return Err(crate::err_of(
+            SiftStatus::ErrCorruptOtherData,
+            "corrupt scope object: section byte range exceeds section length",
+        ));
     }
+    if let Some(bytes) = section.memory() {
+        return out.append(&bytes[off as usize..][..len as usize]);
+    }
+    if len == 0 {
+        return Ok(());
+    }
+    if out.borrow(section, off, len)? {
+        return Ok(());
+    }
+    let cap = 64 * 1024u64;
+    let mut buf = vec![0u8; cap.min(len) as usize];
+    for at in (0..len).step_by(cap as usize) {
+        let n = cap.min(len - at);
+        sift_pg_base::pg::check_interrupts()?;
+        section.read_slice(off + at, &mut buf[..n as usize])?;
+        out.append(&buf[..n as usize])?;
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_block(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     p: *const c_char,
-    section: *const SiftScopeSectionC,
+    section: Section<'_>,
     lo: u64,
     len: u32,
     base_off: u32,
@@ -86,49 +79,30 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
     delta: i64,
 ) -> Result<(), sift_host::SiftError> {
     if p.is_null() && (nmonths == 0 || delta == 0) {
-        return unsafe { sift_rs_f2a_scope_stream_range(out, section, lo, u64::from(len)) };
+        return sift_rs_f2a_scope_stream_range(out, section, lo, u64::from(len));
     }
-    let mut owned = ptr::null_mut();
-    let bytes = if !p.is_null() {
-        p
+    let copy;
+    let bytes: &[u8] = if p.is_null() {
+        copy = section.view(lo, u64::from(len))?;
+        &copy
     } else {
-        let mut raw = ptr::null();
-        unsafe { sift_f2a_bytes_view(section, lo, u64::from(len), &mut owned, &mut raw) }?;
-        raw
+        unsafe { opt_slice(p.cast(), len as usize) }
     };
-    let status = if nmonths != 0 && delta != 0 {
-        unsafe {
-            let at = (cells - base_off) as usize;
-            let size = (nmonths as usize) * size_of::<SiftScopeMonthCellC>();
-            let mut rebased = vec![0u8; size];
-            sift_pg_base::guard::copy_opt(bytes.add(at).cast::<u8>(), rebased.as_mut_ptr(), size);
-            let st = rebase_cells(&mut rebased, nmonths, delta);
-            if st.is_ok() {
-                let s1 = sift_f2a_scope_write(out, bytes.cast(), at as u64);
-                if s1.is_ok() {
-                    let s2 = sift_f2a_scope_write(out, rebased.as_ptr().cast(), size as u64);
-                    if s2.is_ok() {
-                        sift_f2a_scope_write(out, bytes.add(at + size).cast(), ((len as usize) - at - size) as u64)
-                    } else {
-                        s2
-                    }
-                } else {
-                    s1
-                }
-            } else {
-                st
-            }
-        }
-    } else {
-        unsafe { sift_f2a_scope_write(out, bytes.cast(), u64::from(len)) }
-    };
-    unsafe { pfree(owned) };
-    status
+    if nmonths == 0 || delta == 0 {
+        return out.append(bytes);
+    }
+    let (head, cells) = bytes.split_at((cells - base_off) as usize);
+    let (cells, tail) = cells.split_at(nmonths as usize * size_of::<SiftScopeMonthCellC>());
+    let mut rebased = cells.to_vec();
+    rebase_cells(&mut rebased, nmonths, delta)?;
+    out.append(head)?;
+    out.append(&rebased)?;
+    out.append(tail)
 }
 pub(super) unsafe fn emit_aligned_block(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     p: *const c_char,
-    sec: *const SiftScopeSectionC,
+    sec: Section<'_>,
     off: u64,
     len: u32,
     base: u32,
@@ -138,15 +112,8 @@ pub(super) unsafe fn emit_aligned_block(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let aligned = align8_u64(u64::from(len));
-        let or = &mut *out;
-        if p.is_null() && delta == 0 && !or.borrow.is_null() && !sec.is_null() {
-            if bytes_fit(&*sec, off, aligned) {
-                let borrowed = sift_f2a_scope_write_borrow(out, sec, off, aligned)?;
-                if borrowed {
-                    or.len += aligned;
-                    return Ok(());
-                }
-            }
+        if p.is_null() && delta == 0 && sec.fits(off, aligned) && out.borrow(sec, off, aligned)? {
+            return Ok(());
         }
         sift_rs_f2a_emit_block(out, p, sec, off, len, base, cells, nmonths, delta)
     }
@@ -170,31 +137,26 @@ pub fn sift_emit_relocate_l1_node(d: &mut SiftScopeL1NodeC, old_base: u32, at: u
     }
 }
 pub unsafe fn sift_rs_f2a_emit_begin_section(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
     tag: u16,
     start_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_f2a_scope_write_pad(out)?;
+        out.pad()?;
         {
-            let off = crate::cube::abi::sift_f2a_write_len(out);
+            let off = out.len();
             dir.add(*nsec as usize).write(SiftScopeSecEntryC { tag, flags: 0, pad: 0, off, len: 0 });
             *start_out = off;
         }
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_emit_end_section(
-    out: *mut SiftScopeWriteC,
-    dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
-    start: u64,
-) {
+pub unsafe fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: *mut SiftScopeSecEntryC, nsec: *mut u32, start: u64) {
     unsafe {
         let i = *nsec as usize;
-        sift_pg_base::guard::opt_slice_mut(dir, i + 1)[i].len = crate::cube::abi::sift_f2a_write_len(out) - start;
+        sift_pg_base::guard::opt_slice_mut(dir, i + 1)[i].len = out.len() - start;
         *nsec += 1;
     }
 }
@@ -213,13 +175,9 @@ unsafe fn l0_read_batch(
         }
         let ebytes = scope_l0_entry_bytes(em.l0_entries_untimed);
         let total = (take as usize) * ebytes;
-        let dst: *mut u8 = buf.as_mut_ptr().add(take as usize).byte_sub(total).cast();
-        sift_f2a_bytes_read(
-            ptr::from_ref(&em.l0_entries_sec),
-            u64::from(pos) * (ebytes as u64),
-            total as u64,
-            dst.cast(),
-        )
+        let dst = record_bytes_mut(&mut buf[..take as usize]);
+        let at = dst.len() - total;
+        em.l0_entries_sec.get().read_into(u64::from(pos) * (ebytes as u64), &mut dst[at..])
     }
 }
 fn l0_expand_entry(
@@ -240,29 +198,29 @@ fn l0_expand_entry(
     batch[i as usize]
 }
 pub unsafe fn sift_rs_f2a_emit_l0_section(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     em: *const SiftEmitC,
     off64: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (or, emr) = (&mut *out, &*em);
-        let use64 = emr.l0.len > u64::from(u32::MAX);
+        let emr = &*em;
+        let use64 = emr.l0.len() > u64::from(u32::MAX);
         dir.add(*nsec as usize).write(SiftScopeSecEntryC { tag: SEC_SCOPE_L0_SLICE, flags: 0, pad: 0, off: 0, len: 0 });
-        if or.len == 0 {
-            sift_rs_f2a_scope_stream_range(out, &emr.l0, 0, emr.l0.len)?;
-        } else if !emr.l0.p.is_null() || !emr.l0.read.is_null() || or.len != emr.l0.len {
+        if out.len() == 0 {
+            sift_rs_f2a_scope_stream_range(out, emr.l0.get(), 0, emr.l0.len())?;
+        } else if emr.l0.get().memory().is_some_and(|b| !b.is_empty())
+            || emr.l0.get().is_stream()
+            || out.len() != emr.l0.len()
+        {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope object: unexpected bytes before slice directory",
             ));
         }
-        sift_f2a_scope_write_pad(out)?;
+        out.pad()?;
         let mut cur = 0u64;
-        let mut entry_hash = 0u64;
-        let mut memberships = 0u64;
-        let mut visited = 0u32;
         for pos in (0..emr.l0_nentries).step_by(L0_EMIT_BATCH) {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
             let take = l0_read_checked_batch(emr, pos, &mut batch)?;
@@ -276,27 +234,12 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                 } else {
                     u64::from(entry.cube_off)
                 };
-                if !bytes_fit(&emr.l0, off, u64::from(entry.cube_len)) {
+                if !bytes_fit(emr.l0.get(), off, u64::from(entry.cube_len)) {
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: level-0 slice outside pool"));
                 }
                 cur = off + u64::from(entry.cube_len);
-                if cfg!(feature = "testing") {
-                    entry_hash = hash_bytes_seeded(
-                        opt_slice(ptr::from_ref(&entry).cast::<u8>(), size_of::<SiftScopeL0SliceEntryC>()),
-                        entry_hash,
-                    );
-                    memberships += u64::from(entry.row_count);
-                    visited += 1;
-                }
             }
-            sift_f2a_scope_write(
-                out,
-                batch.as_ptr().cast(),
-                u64::from(take) * (size_of::<SiftScopeL0SliceEntryC>() as u64),
-            )?;
-        }
-        if cfg!(feature = "testing") && emr.l0_entries.is_null() && emr.l0_nentries != 0 {
-            sift_f2a_l0_dir_debug_log(em, visited, memberships, entry_hash);
+            out.put_all(&batch[..take as usize])?;
         }
         if use64 {
             cur = 0;
@@ -311,13 +254,13 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                     hi[i as usize] = (off >> 32) as u32;
                     cur = off + u64::from(entry.cube_len);
                 }
-                sift_f2a_scope_write(out, hi.as_ptr().cast(), u64::from(take) * 4)?;
+                out.put_all(&hi[..take as usize])?;
             }
             *off64 = true;
         }
         let f: [u32; 2] = [emr.l0_nentries, if use64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }];
-        sift_f2a_scope_write(out, f.as_ptr().cast(), 8)?;
-        sift_f2a_scope_write(out, ptr::from_ref(&emr.l0.len).cast(), 8)?;
+        out.put(&f)?;
+        out.put(&emr.l0.len())?;
         sift_emit_end_section(out, dir, nsec, 0);
         Ok(())
     }
@@ -349,11 +292,12 @@ pub unsafe fn sift_emit_parts(em: &mut SiftEmitC, source: *const c_void, parts: 
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     l1_start: u64,
     node_id: u32,
     key_ord: u32,
     nr: *const SiftKeyNodeRecC,
+    pool: Section<'_>,
     out_desc: *mut SiftScopeL1NodeC,
     out_hi: *mut u32,
     l1_off64: *mut bool,
@@ -361,18 +305,15 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
     unsafe {
         let nrr = &*nr;
         let mut d = nrr.node;
-        let sec: *const SiftScopeSectionC = if !nrr.sec.is_null() {
-            nrr.sec
-        } else if !nrr.from.is_null() {
-            ptr::from_ref(&(*nrr.from.cast::<SiftScopeMetaC>()).l1)
-        } else {
-            ptr::null()
+        let sec = match nrr.from.cast::<SiftScopeMetaC>().as_ref() {
+            Some(from) if pool.is_empty() => from.l1.get(),
+            _ => pool,
         };
         let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { d.ref_off };
         let src_cell_rel = (d.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0;
         let cell_delta = if !src_cell_rel && old_base != 0 { -i64::from(old_base) } else { 0 };
-        sift_f2a_scope_write_pad(out)?;
-        let at = crate::cube::abi::sift_f2a_write_len(out) - l1_start;
+        out.pad()?;
+        let at = out.len() - l1_start;
         emit_aligned_block(
             out,
             nrr.block,
@@ -556,7 +497,7 @@ unsafe fn scan_l1_excl_day_bounds(bytes: *const c_char, len: u32) -> (i32, i32) 
 
 pub(crate) unsafe fn compute_l1_dayindex_entry(
     nr: &SiftKeyNodeRecC,
-    src_cache: Option<&mut (*const SiftScopeMetaC, Option<SiftScopeSectionC>)>,
+    src_cache: Option<&mut (*const SiftScopeMetaC, Option<Section<'static>>)>,
 ) -> sift_f2_cube::l1_dayindex::L1DayIndexEntry {
     use crate::f2::cube::dayblock::sift_scope_day_of;
     use crate::f2::cube::join::block_fits;
@@ -596,23 +537,25 @@ pub(crate) unsafe fn compute_l1_dayindex_entry(
     }
     if !nr.from.is_null() {
         let from_meta = nr.from.cast::<SiftScopeMetaC>();
-        let sec = if let Some(cache) = src_cache {
-            if cache.0 == from_meta {
+        let open = || {
+            let sec = unsafe { crate::cube::native_v3_read::open_l1_dayindex(&*from_meta) }.ok().flatten();
+            // SAFETY: the caller keeps the source object open while it emits nodes of that object.
+            sec.map(|sec| unsafe { sec.unbound() })
+        };
+        let sec = match src_cache {
+            Some(cache) if cache.0 == from_meta => cache.1,
+            Some(cache) => {
+                *cache = (from_meta, open());
                 cache.1
-            } else {
-                let opened = unsafe { crate::f2::cube::native_v3_read::open_l1_dayindex(&*from_meta) }.ok().flatten();
-                *cache = (from_meta, opened);
-                opened
             }
-        } else {
-            unsafe { crate::f2::cube::native_v3_read::open_l1_dayindex(&*from_meta) }.ok().flatten()
+            None => open(),
         };
         if let Some(di_sec) = sec
             && d.node_id < unsafe { (&*from_meta).hdr.nl1_nodes }
         {
             let off = (L1_DAYINDEX_HDR_LEN as u64) + u64::from(d.node_id) * (L1_DAYINDEX_ENTRY_LEN as u64);
             let mut raw = [0u8; L1_DAYINDEX_ENTRY_LEN];
-            if unsafe { crate::f2::cube::read_bytes(&di_sec, off, raw.len() as u64, raw.as_mut_ptr().cast()) }.is_ok()
+            if di_sec.read_slice(off, &mut raw).is_ok()
                 && let Ok(entry) = decode_l1_dayindex_entry_raw(&raw)
             {
                 return entry;

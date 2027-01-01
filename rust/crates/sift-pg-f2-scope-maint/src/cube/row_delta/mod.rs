@@ -1,3 +1,5 @@
+use crate::cube::common::pg_bytes;
+use crate::cube::gran_source::in_context;
 use crate::cube::repair_plan::plan::PartSubCtx;
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_MIN_SLICE_ROWS, SIFT_SCOPE_NO_MONTH,
@@ -5,9 +7,9 @@ use crate::f2::cube::abi::{
     SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeySubStateC, SiftScopeCubeAccC,
     SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaC,
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC, SiftSliceSwapC,
-    sift_f2a_allocset_exact_create, sift_f2a_gran_source_caps, sift_f2a_gran_source_rows, sift_f2a_mcxt_delete,
-    sift_f2a_phase_visit_row_delta, sift_f2a_refresh_job_row_delta_info, sift_f2a_refresh_job_row_delta_update,
-    sift_f2a_scope_node_at, sift_f2a_scope_node_part_id, sift_f2a_spec_row_delta_info,
+    sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_phase_visit_row_delta,
+    sift_f2a_refresh_job_row_delta_info, sift_f2a_refresh_job_row_delta_update, sift_f2a_scope_node_part_id,
+    sift_f2a_spec_row_delta_info,
 };
 use crate::f2::cube::cube::{
     scube_add_row_inner, scube_init_inner, sift_scube_dset_ids, sift_scube_free, sift_smonth_find, sift_smonth_free,
@@ -34,9 +36,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn load_node_refs_and_pid(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    psub: *mut PartSubCtx,
+    psub: *mut PartSubCtx<'_>,
 ) -> Result<([SiftScopeGranRefC; SIFT_SCOPE_L1_CAP], u32, u64), sift_host::SiftError> {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
@@ -60,10 +62,10 @@ pub(super) unsafe fn init_sub_state_plain(
     }
 }
 pub(super) unsafe fn apply_node_patch_and_sub(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     l2: *mut SiftKeySubStateC,
-    psub: *mut PartSubCtx,
+    psub: *mut PartSubCtx<'_>,
     pid: u64,
     l2_l1_sh: SiftScopeShapeC,
     l2_has_time: bool,
@@ -262,8 +264,7 @@ unsafe fn fold_granule(
         sift_f2a_allocset_exact_create(caller_cx, c"scope take rows granule".as_ptr(), &mut gran_cx)?;
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = &mut rows;
-        let mut map = ptr::null();
-        let st = sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx, rows, &mut map);
+        let st = in_context(gran_cx, || (*src).rows(gref.global_granule_idx, rows));
         if !st.is_ok() {
             sift_f2a_mcxt_delete(gran_cx);
             return st;
@@ -307,7 +308,7 @@ unsafe fn fold_granule(
                 }
             }
             for i in 0..f.ninto {
-                status = sift_rs_f2a_scope_fold_row(f.into[i], rb, r, map, dl.bin_cut, false);
+                status = sift_rs_f2a_scope_fold_row(f.into[i], rb, r, dl.bin_cut, false);
                 if !status.is_ok() {
                     break;
                 }
@@ -316,14 +317,14 @@ unsafe fn fold_granule(
                 break;
             }
             if !f.slice.is_null() {
-                status = scube_add_row_inner(f.slice, rb, r, map, dl.bin_cut);
+                status = scube_add_row_inner(f.slice, rb, r, dl.bin_cut);
                 if !status.is_ok() {
                     break;
                 }
             }
             let row_tag = (u64::from(gref.global_granule_idx) << 16) | u64::from(r);
             if !f.give.is_null() && dl.rows[f.taken_from..].binary_search(&row_tag).is_ok() {
-                status = sift_rs_f2a_scope_fold_row(f.give, rb, r, map, dl.bin_cut, false);
+                status = sift_rs_f2a_scope_fold_row(f.give, rb, r, dl.bin_cut, false);
                 if !status.is_ok() {
                     break;
                 }
@@ -344,12 +345,8 @@ unsafe fn put_slice_swap(
     cube: *const SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut sb = crate::f2::cube::stringinfo_new(1024);
-        let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), cube);
-        if !st.is_ok() {
-            pfree(sb.data);
-            return st;
-        }
+        let mut bytes = pg_bytes(1024)?;
+        sift_rs_f2a_scube_write(&mut bytes, cube)?;
         let cr = &*cube;
         dl.slices.push(SiftSliceSwapC {
             slice_id,
@@ -358,11 +355,11 @@ unsafe fn put_slice_swap(
                 global_granule_idx: gidx,
                 row_count: cr.row_count as u32,
                 cube_off: 0,
-                cube_len: sb.len as u32,
+                cube_len: bytes.len() as u32,
                 time_min: if cr.has_time { cr.time_min } else { 0 },
                 time_max: if cr.has_time { cr.time_max } else { 0 },
             },
-            bytes: sb.data,
+            bytes: bytes.into_raw().data,
         });
         Ok(())
     }
@@ -396,13 +393,13 @@ fn keep_moved(dl: &mut Delta, from: usize) {
 }
 unsafe fn take_node(
     dl: &mut Delta,
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     taken: &[u32],
     live: &[u32],
     l2: *mut SiftKeySubStateC,
-    psub: *mut PartSubCtx,
+    psub: *mut PartSubCtx<'_>,
     patched: *mut SiftKeyNodeRecC,
     found: &mut u32,
     loss: &mut [SiftScopeSubLossC; 4],

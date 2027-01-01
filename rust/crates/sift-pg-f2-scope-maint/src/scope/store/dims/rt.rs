@@ -43,6 +43,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::SectionBytes;
 const F2B_DIM_PART_SKIP: u8 = 0;
 const F2B_DIM_PART_UNREADABLE: u8 = 1;
 const F2B_DIM_PART_DICTIONARY: u8 = 2;
@@ -64,7 +65,7 @@ pub(crate) use crate::scope::store::abi::CScopeBuildSpec;
 const _: () = {
     assert!(size_of::<CDimReader>() == 64);
     assert!(offset_of!(CDimReader, phys) == 56);
-    assert!(size_of::<CScopeBuildSpec>() == 2688);
+    assert!(size_of::<CScopeBuildSpec>() == 2696);
     assert!(offset_of!(CScopeBuildSpec, flags) == 2140);
     assert!(offset_of!(CScopeBuildSpec, null_filter_leaf) == 2148);
     assert!(offset_of!(CScopeBuildSpec, dim_desc) == 2300);
@@ -277,11 +278,9 @@ pub(crate) unsafe fn sift_f2b_dim_stored_str(
         let r = &mut *r_ptr;
         host_mcxt_reset(r.scratch)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.scratch);
-        let (mut owned, mut out_s) = (ptr::null_mut::<c_char>(), ptr::null::<c_char>());
-        let rs = sift_rs_f2a_scope_dict_get((*r.resident).meta.cast(), code, len, &mut owned, &mut out_s);
-        drop(_mcxt);
-        rs?;
-        *s = out_s.cast();
+        let text = sift_rs_f2a_scope_dict_get(&*(*r.resident).meta.cast(), code)?.map(SectionBytes::into_raw);
+        *len = text.map_or(0, |t| t.len() as u32);
+        *s = text.map_or(ptr::null(), <*const [u8]>::cast);
         Ok(())
     }
 }
@@ -520,7 +519,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
         return true;
     }
     let mut nold = 0u32;
-    unsafe { crate::pg_result(p.rel, || sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut nold)) };
+    unsafe { crate::pg_result(p.rel, || sift_rs_f2a_scope_dict_count(&*p.meta.cast()).map(|n| nold = n)) };
     let (mut cx, mut seen) = (ptr::null_mut::<sift_abi::HostMemCtx>(), ptr::null_mut());
     unsafe {
         let parent = sift_host_current_mcxt();

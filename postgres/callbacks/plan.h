@@ -169,7 +169,7 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_drop_object ((void (*)(const ObjectAddress *object)) sift_vtbl_runtime_crt[10])
 #define sift_f1_verify_run ((void (*)(SiftCheck *ck, Relation index, bool heapallindexed, const SiftF1VerifyOps *ops, void *ctx, SiftDirSnapshot **snap_p, const SiftSegEntry **seg_p, MemoryContext *cxt_out, Snapshot *snap_out, SiftErrCtx *errctx)) sift_vtbl_f1_store[28])
 #define sift_f2_rel ((SiftF2Rel * (*)(Relation index)) sift_vtbl_f2_storage_storage_root_rel[16])
-#define sift_f2_scan_pin ((SiftF2PartPin * (*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_storage_root[16])
+#define sift_f2_scan_pin ((SiftF2PartPin * (*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_storage_root[15])
 #define sift_f2_scope_key_order ((const char * (*)(Relation index, const SiftColRel *r)) sift_vtbl_f2_storage_storage_root_rel[18])
 #define sift_freg_add ((int (*)(SiftFilterReg *r, const void *canon, uint32 len)) sift_vtbl_agg_plan_plan_pb[2])
 #define sift_freg_create ((SiftFilterReg * (*)(MemoryContext cx)) sift_vtbl_agg_plan_host_pg[306])

@@ -1,17 +1,17 @@
+use super::super::MAX_ALLOC_SIZE;
 use super::super::caches::sift_cache_limit_bytes;
 use super::super::dj_rt::sift_f2b_hook_pck2_read_hdr;
-use super::super::pg_leaf::sift_f2b_hook_bytes_view;
 use super::super::route_members::{
-    CSiftPairBlockV2, CSiftPairCkptV2Hdr, CSiftScopeMultiKeyList, copy_slice_to_pg, finish_route_members_keys,
-    wire_get_var, wire_skip_var,
+    CSiftPairCkptV2Hdr, CSiftScopeMultiKeyList, copy_slice_to_pg, finish_route_members_keys, wire_get_var,
+    wire_skip_var,
 };
-use super::super::{CSiftScopeSection, MAX_ALLOC_SIZE, host_pfree, read_section_into};
 use super::pck2_keyset::{KeyMemberSet, PCK2_KEY_INDEX_MAX_MEMBERS, PCK2_KEY_INDEX_MAX_SPAN, probe_key_member_set};
+use crate::cube::abi::Section;
+use crate::cube::abi::SiftPairBlockV2C;
 use crate::f2::consts::{SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON};
 use crate::f2::cube::wire::wire_unzig;
 use crate::pg::check_interrupts;
 use core::mem::size_of;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
@@ -28,18 +28,13 @@ struct KeyIndexEntry {
 }
 
 fn decode_pck2_block(
-    s: *const CSiftScopeSection,
+    s: Section<'_>,
     hdr: &CSiftPairCkptV2Hdr,
-    blk: &CSiftPairBlockV2,
+    blk: &SiftPairBlockV2C,
 ) -> Result<DecodedPck2Block, SiftError> {
     unsafe {
-        let mut owned = ptr::null_mut();
-        let view = {
-            let mut __ho_val = ptr::null();
-            let output = &mut __ho_val;
-            (sift_f2b_hook_bytes_view(&*s, hdr.data_off + blk.data_off, u64::from(blk.data_len), &mut owned, output))
-                .map(|()| __ho_val)
-        }?;
+        let bytes = s.view(hdr.data_off + blk.data_off, u64::from(blk.data_len))?;
+        let view = bytes.as_ptr();
         let n = usize::from(blk.nmembers);
         let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
         let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
@@ -143,9 +138,6 @@ fn decode_pck2_block(
                 offs: offs.into_boxed_slice(),
             }
         };
-        if !owned.is_null() {
-            host_pfree(owned);
-        }
         Ok(out)
     }
 }
@@ -155,7 +147,7 @@ pub struct Pck2Cache {
     valid: bool,
     hdr: CSiftPairCkptV2Hdr,
     first_members: Box<[i64]>,
-    blocks: Box<[CSiftPairBlockV2]>,
+    blocks: Box<[SiftPairBlockV2C]>,
     decoded: Box<[Option<DecodedPck2Block>]>,
     decoded_bytes: usize,
     last_blk_idx: usize,
@@ -169,9 +161,9 @@ pub struct Pck2Cache {
 }
 
 impl Pck2Cache {
-    pub(super) unsafe fn open(s: *const CSiftScopeSection) -> Result<Option<Self>, SiftError> {
+    pub(super) unsafe fn open(s: Section<'_>) -> Result<Option<Self>, SiftError> {
         unsafe {
-            if s.is_null() || (*s).len == 0 {
+            if s.is_empty() {
                 return Ok(None);
             }
             let mut hdr = CSiftPairCkptV2Hdr::default();
@@ -185,13 +177,13 @@ impl Pck2Cache {
             if !ok || hdr.nblocks == 0 {
                 return Ok(Some(Self::empty_with_budget(hdr, key_index_budget)));
             }
-            let dir_bytes = hdr.nblocks.saturating_mul(size_of::<CSiftPairBlockV2>() as u64);
+            let dir_bytes = hdr.nblocks.saturating_mul(size_of::<SiftPairBlockV2C>() as u64);
             if dir_bytes > (MAX_ALLOC_SIZE as u64).min(PCK2_DIR_CACHE_MAX) {
                 return Ok(None);
             }
             let nblocks = hdr.nblocks as usize;
-            let mut blocks = vec![CSiftPairBlockV2::default(); nblocks];
-            read_section_into(s, hdr.blocks_off, dir_bytes, blocks.as_mut_ptr().cast())?;
+            let mut blocks = vec![SiftPairBlockV2C::default(); nblocks];
+            s.read_slice(hdr.blocks_off, &mut blocks)?;
             let first_members: Box<[i64]> = blocks.iter().map(|b| b.first_member).collect();
             let mut decoded = Vec::with_capacity(nblocks);
             decoded.resize_with(nblocks, || None);
@@ -265,7 +257,7 @@ impl Pck2Cache {
 
     fn with_member_keys<R>(
         &mut self,
-        s: *const CSiftScopeSection,
+        s: Section<'_>,
         member: i64,
         hint_bidx: &mut usize,
         hint_idx: &mut usize,
@@ -315,7 +307,7 @@ impl Pck2Cache {
         (1, add)
     }
 
-    fn build_key_index(&mut self, s: *const CSiftScopeSection, key: i64) -> Result<KeyMemberSet, SiftError> {
+    fn build_key_index(&mut self, s: Section<'_>, key: i64) -> Result<KeyMemberSet, SiftError> {
         let mut matched: Vec<i64> = Vec::new();
         for bidx in 0..self.blocks.len() {
             if (bidx & 63) == 0 {
@@ -368,7 +360,7 @@ impl Pck2Cache {
 
     fn probe_single_key(
         &mut self,
-        s: *const CSiftScopeSection,
+        s: Section<'_>,
         k0: i64,
         members: &[i64],
         keep: &mut [bool],
@@ -415,7 +407,7 @@ impl Pck2Cache {
 
     pub fn probe_members_clean(
         &mut self,
-        s: *const CSiftScopeSection,
+        s: Section<'_>,
         keys: &[i64],
         members: &[i64],
         keep: &mut [bool],
@@ -466,7 +458,7 @@ impl Pck2Cache {
 
     pub(super) unsafe fn route_members_keys(
         &mut self,
-        s: *const CSiftScopeSection,
+        s: Section<'_>,
         members: &[i64],
         keys_out: &mut *mut i64,
         nkeys_out: &mut u32,
@@ -537,7 +529,7 @@ impl Pck2Cache {
         for (ms, ks) in blocks_in {
             first_members.push(ms[0]);
             nmembers += ms.len() as u64;
-            blocks.push(CSiftPairBlockV2 { first_member: ms[0], nmembers: ms.len() as u16, ..Default::default() });
+            blocks.push(SiftPairBlockV2C { first_member: ms[0], nmembers: ms.len() as u16, ..Default::default() });
             let blk = if ks.iter().all(|v| v.len() == 1) {
                 DecodedPck2Block {
                     members: ms.into_boxed_slice(),

@@ -1,3 +1,4 @@
+use super::CScopeDeltaJournalHdr;
 use super::impact_members::{
     CScopeMemberArrays, CSiftScopeImpactPlan, sift_rs_f2b_am_plan_impact, sift_rs_f2b_key_members,
 };
@@ -10,7 +11,7 @@ use super::route_members::{
     sift_rs_f2b_pck2_cursor_lookup, sift_rs_f2b_pck2_cursor_open, sift_rs_f2b_route_members_keys,
 };
 use super::scan_storage::CSiftScopeStorage;
-use super::{CScopeDeltaJournalHdr, CSiftScopeSection};
+use crate::cube::abi::Section;
 use crate::scope::store::delta::journal::{sift_rs_f2b_dj_read_hdr, sift_rs_f2b_dj_write};
 use crate::scope::store::unnamed::{CSiftScopeExecStats, sift_rs_f2b_unnamed_written, sift_rs_f2b_xs_explain};
 use core::ffi::c_void;
@@ -136,7 +137,7 @@ pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut sift_abi::HostRel) {
 pub unsafe extern "C" fn sift_scope_xs_explain(x: *const CSiftScopeExecStats, es: *mut sift_abi::PgExplainState) {
     unsafe { pg_global::result(|| sift_rs_f2b_xs_explain(&*x, es)) };
 }
-pub(crate) unsafe fn sift_scope_pck2_cursor_open(c: &mut CSiftScopePck2Cursor, s: *const CSiftScopeSection) {
+pub(crate) unsafe fn sift_scope_pck2_cursor_open(c: &mut CSiftScopePck2Cursor, s: Section<'_>) {
     unsafe { pg_global::result(|| sift_rs_f2b_pck2_cursor_open(c, s)) };
 }
 pub(crate) unsafe fn sift_scope_pck2_cursor_lookup(

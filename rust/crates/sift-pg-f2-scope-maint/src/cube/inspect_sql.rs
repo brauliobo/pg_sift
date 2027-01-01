@@ -1,4 +1,4 @@
-use super::abi::{F2aRemapRunC, SiftScopeMetaC};
+use super::abi::SiftScopeMetaC;
 use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 use crate::f2::cube::abi::pg::cube;
 use core::mem::MaybeUninit;
@@ -36,7 +36,7 @@ unsafe fn inspect_row(
         let mm_null = a_flag0;
         let mut topk_keys = 0i32;
         if !section_sizes {
-            if let Err(e) = super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(m.as_ptr(), &mut topk_keys) {
+            if let Err(e) = super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(&*m.as_ptr(), &mut topk_keys) {
                 super::route_api::object::sift_scope_meta_close(m.as_mut_ptr());
                 return Err(e);
             }
@@ -143,41 +143,4 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
             res
         }
     })
-}
-fn remap_run(runs: &[F2aRemapRunC], pos: u32) -> Option<&F2aRemapRunC> {
-    runs.get(runs.partition_point(|r| r.new_base + r.ngranules <= pos))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
-    runs: *const F2aRemapRunC,
-    nruns: u32,
-    gidx: u32,
-    out_ok: *mut bool,
-) -> u32 {
-    unsafe {
-        let runs = sift_pg_base::guard::opt_slice(runs, nruns as usize);
-        if let Some(r) = remap_run(runs, gidx).filter(|r| gidx >= r.new_base) {
-            *out_ok = true;
-            return r.old_base + (gidx - r.new_base);
-        }
-        *out_ok = false;
-        0
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2a_remap_mmask_step(
-    runs: *const F2aRemapRunC,
-    nruns: u32,
-    abs_pos: u32,
-    rem: u32,
-    old_first_out: *mut u32,
-) -> u32 {
-    unsafe {
-        let runs = sift_pg_base::guard::opt_slice(runs, nruns as usize);
-        let Some(r) = remap_run(runs, abs_pos) else {
-            return 0;
-        };
-        *old_first_out = r.old_base + (abs_pos - r.new_base);
-        rem.min(r.new_base + r.ngranules - abs_pos)
-    }
 }

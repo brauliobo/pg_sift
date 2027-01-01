@@ -95,16 +95,6 @@ pub(crate) unsafe fn append_bytes(dst: *mut u8, ptr: *const u8, len: usize, pad8
     let st = unsafe { f2e_append_chunk(dst, ptr, len, pad8, &mut eb) };
     check_pg_st(st, &eb);
 }
-pub(crate) unsafe fn read_scope_sec_bytes(sec: *const c_void) -> (*mut u8, u64) {
-    if sec.is_null() {
-        return (ptr::null_mut(), 0);
-    }
-    let (mut data_out, mut length_out) = (ptr::null_mut(), 0);
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { f2e_scope_copy(sec, &mut data_out, &mut length_out, &mut eb) };
-    check_pg_st(st, &eb);
-    (data_out.cast(), length_out)
-}
 pub unsafe fn sift_cf_cc_filter_live(
     cc: *const c_void,
     t: *const SiftCfTest,
@@ -428,6 +418,5 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_status! {
     fn f2e_json_value(value: *const c_void, kind: *mut i32, integer: *mut i64, boolean: *mut bool, data: *mut *mut c_void, length: *mut u32, number: *mut f64);
-    fn f2e_scope_copy(section: *const c_void, data: *mut *mut c_void, length: *mut u64);
     fn f2e_append_chunk(dst: *mut u8, data: *const u8, len: usize, pad: bool);
 }

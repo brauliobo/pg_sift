@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
 
 #[derive(Default)]
@@ -57,7 +58,7 @@ unsafe fn sub_gran_checked(
 }
 
 unsafe fn repair_l2_from_slices(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
     loss_all: &SiftScopeSubLossC,
@@ -88,8 +89,7 @@ unsafe fn repair_l2_from_slices(
                 continue;
             }
             let mask = dirty_refs.get(i as usize).copied().unwrap_or(0);
-            let mut node = SiftScopeL1NodeC::default();
-            sift_f2a_scope_node_at(old, l1_first + i, &mut node)?;
+            let node = node_at(old, l1_first + i)?;
             let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
             let mut nr = 0u32;
             sift_rs_f2a_scope_node_refs(old, &node, refs.as_mut_ptr(), &mut nr)?;
@@ -126,7 +126,7 @@ unsafe extern "C" fn never_gone_cb(_arg: *const c_void, _d: u32, _id: i64, _mont
 }
 
 pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
@@ -216,8 +216,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 if !all_dirty && mask == 0 {
                     continue;
                 }
-                let mut node = SiftScopeL1NodeC::default();
-                sift_f2a_scope_node_at(old, l1_first + i, &mut node)?;
+                let node = node_at(old, l1_first + i)?;
                 if all_dirty && (shape_equal_ref(&l2.shape, &l2.l1_sh) || (node.flags & SIFT_L1_FULL_SHAPE) != 0) {
                     let nsh = if (node.flags & SIFT_L1_FULL_SHAPE) != 0 { l2.shape } else { l2.l1_sh };
                     let mut node_st = SubStateGuard(FromZeros::new_zeroed());
@@ -337,8 +336,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     if !has_blk {
                         continue;
                     }
-                    let mut node = SiftScopeL1NodeC::default();
-                    sift_f2a_scope_node_at(old, l1_first + i, &mut node)?;
+                    let node = node_at(old, l1_first + i)?;
                     let mask = {
                         let pi = &mut patched_s[i as usize];
                         pfree(pi.block.cast_mut());

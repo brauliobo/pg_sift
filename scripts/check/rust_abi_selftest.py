@@ -173,6 +173,12 @@ fn use_session(session: *const SiftSession) {
         got = {(x["kind"], x["symbol"]) for x in f}
         assert got == {("const", "SIFT_PIECE_ROWS"), ("unprobed", "SIFT_PIECE_GONE")}, f"fragment drift failed: {got}"
 
+        rs.write_text(
+            "/// C-ABI mirror of `SiftSmall` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftSmall { pub name: Option<&'static CStr> }\n", encoding="utf-8",
+        )
+        f, _, st = run_check(root, use_cache=False)
+        assert not f and st["structs"] == 1, f"a reference with a length is two words: {f} {st}"
+
         rs.unlink()
         host_dir = root / "postgres"
         host_dir.mkdir()

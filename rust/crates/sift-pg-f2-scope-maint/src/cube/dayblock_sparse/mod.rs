@@ -12,7 +12,7 @@ use crate::f2::cube::dayblock::{
 use crate::f2::cube::extrema::{i128_from_a8, i128_to_a8, leaf_add_f, mm_andnot, mm_any, mm_low_bits, mm_or, mm_test};
 use crate::f2::cube::palloc;
 use crate::f2::cube::wire::{
-    WireCurC, lz4_decompress_exact, lz4_try_compress, put_mm, put_u8, put_var, require_lz4, scope_inner_lz4, si_append,
+    WireCurC, lz4_decompress_exact, lz4_try_compress, put_mm, put_u8, put_var, require_lz4, scope_inner_lz4,
     wire_unzig, wire_zig,
 };
 use core::ffi::c_char;

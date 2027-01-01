@@ -1,10 +1,11 @@
 //! Full metadata-only compaction handoff executor for V3 partition-directory
 //! and legacy partmap layouts (`src/col/f2/scope/lineage_handoff.c`).
 
+use sift_f2_cube::abi_types_core::{ScopeGenerationRunV3C, ScopePartitionV3C};
 use std::collections::{HashMap, HashSet};
 
 use crate::lineage_handoff::{
-    HandoffEventInput, HandoffMapPlanOutput, HandoffPartSlot, V3GenRun, adjust_v3_pdir_offsets, coalesce_v3_part_runs,
+    HandoffEventInput, HandoffMapPlanOutput, HandoffPartSlot, adjust_v3_pdir_offsets, coalesce_v3_part_runs,
     plan_handoff_map_core, plan_handoff_v3_runs,
 };
 
@@ -70,44 +71,34 @@ impl V3RootHeader {
     }
 }
 
-/// Pure Rust representation of `ScopePartitionV3` (40 bytes little-endian).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct V3PartDirEntry {
-    pub partition_id: u64,
-    pub generation_runs_off: u64,
-    pub generation_runs_count: u64,
-    pub key_directory_off: u64,
-    pub key_count: u64,
+pub(crate) fn decode_v3_pdir(b: &[u8]) -> Option<ScopePartitionV3C> {
+    let [partition_id, generation_runs_off, generation_runs_count, key_directory_off, key_count] =
+        *b.get(..V3_PDIR_BYTES)?.as_chunks::<8>().0
+    else {
+        return None;
+    };
+    Some(ScopePartitionV3C {
+        partition_id: u64::from_le_bytes(partition_id),
+        generation_runs_off: u64::from_le_bytes(generation_runs_off),
+        generation_runs_count: u64::from_le_bytes(generation_runs_count),
+        key_directory_off: u64::from_le_bytes(key_directory_off),
+        key_count: u64::from_le_bytes(key_count),
+    })
 }
 
-impl V3PartDirEntry {
-    pub fn decode(b: &[u8]) -> Option<Self> {
-        if b.len() < V3_PDIR_BYTES {
-            return None;
-        }
-        Some(Self {
-            partition_id: u64::from_le_bytes(b[0..8].try_into().ok()?),
-            generation_runs_off: u64::from_le_bytes(b[8..16].try_into().ok()?),
-            generation_runs_count: u64::from_le_bytes(b[16..24].try_into().ok()?),
-            key_directory_off: u64::from_le_bytes(b[24..32].try_into().ok()?),
-            key_count: u64::from_le_bytes(b[32..40].try_into().ok()?),
-        })
-    }
-
-    pub fn encode(&self) -> [u8; V3_PDIR_BYTES] {
-        let mut out = [0u8; V3_PDIR_BYTES];
-        out[0..8].copy_from_slice(&self.partition_id.to_le_bytes());
-        out[8..16].copy_from_slice(&self.generation_runs_off.to_le_bytes());
-        out[16..24].copy_from_slice(&self.generation_runs_count.to_le_bytes());
-        out[24..32].copy_from_slice(&self.key_directory_off.to_le_bytes());
-        out[32..40].copy_from_slice(&self.key_count.to_le_bytes());
-        out
-    }
+pub(crate) fn encode_v3_pdir(p: &ScopePartitionV3C) -> [u8; V3_PDIR_BYTES] {
+    let mut out = [0u8; V3_PDIR_BYTES];
+    out[0..8].copy_from_slice(&p.partition_id.to_le_bytes());
+    out[8..16].copy_from_slice(&p.generation_runs_off.to_le_bytes());
+    out[16..24].copy_from_slice(&p.generation_runs_count.to_le_bytes());
+    out[24..32].copy_from_slice(&p.key_directory_off.to_le_bytes());
+    out[32..40].copy_from_slice(&p.key_count.to_le_bytes());
+    out
 }
 
-/// Encode one `V3GenRun` into 24 little-endian bytes.
+/// Encode one `ScopeGenerationRunV3C` into 24 little-endian bytes.
 #[inline]
-pub(crate) fn encode_v3_run(r: &V3GenRun) -> [u8; V3_RUN_BYTES] {
+pub(crate) fn encode_v3_run(r: &ScopeGenerationRunV3C) -> [u8; V3_RUN_BYTES] {
     let mut out = [0u8; V3_RUN_BYTES];
     out[0..8].copy_from_slice(&r.local_base.to_le_bytes());
     out[8..16].copy_from_slice(&r.part_gen.to_le_bytes());
@@ -116,13 +107,13 @@ pub(crate) fn encode_v3_run(r: &V3GenRun) -> [u8; V3_RUN_BYTES] {
     out
 }
 
-/// Decode one `V3GenRun` from 24 little-endian bytes.
+/// Decode one `ScopeGenerationRunV3C` from 24 little-endian bytes.
 #[inline]
-pub(crate) fn decode_v3_run(b: &[u8]) -> Option<V3GenRun> {
+pub(crate) fn decode_v3_run(b: &[u8]) -> Option<ScopeGenerationRunV3C> {
     if b.len() < V3_RUN_BYTES {
         return None;
     }
-    Some(V3GenRun {
+    Some(ScopeGenerationRunV3C {
         local_base: u64::from_le_bytes(b[0..8].try_into().ok()?),
         part_gen: u64::from_le_bytes(b[8..16].try_into().ok()?),
         physical_first: u32::from_le_bytes(b[16..20].try_into().ok()?),
@@ -135,7 +126,7 @@ pub(crate) fn decode_v3_run(b: &[u8]) -> Option<V3GenRun> {
 pub struct V3AffPart {
     pub part_id: u64,
     pub pidx: u64,
-    pub pdir: V3PartDirEntry,
+    pub pdir: ScopePartitionV3C,
     pub r0: u32,
     pub rcnt: u32,
     pub local_off: u32,
@@ -149,7 +140,7 @@ pub struct V3RemapFallback {
     pub has_extra_or_rem: bool,
     pub nprod: u32,
     pub new_max_gen: u64,
-    pub emit_runs: Vec<V3GenRun>,
+    pub emit_runs: Vec<ScopeGenerationRunV3C>,
     pub emit_cnts: Vec<u32>,
     pub local_offs: Vec<u32>,
 }
@@ -158,12 +149,12 @@ pub struct V3RemapFallback {
 pub trait V3HandoffHost {
     type Error;
 
-    fn find_part_dir(&mut self, part_id: u64) -> Result<Option<(u64, V3PartDirEntry)>, Self::Error>;
+    fn find_part_dir(&mut self, part_id: u64) -> Result<Option<(u64, ScopePartitionV3C)>, Self::Error>;
     fn read_part_dir(&mut self, off: u64, dst: &mut [u8]) -> Result<(), Self::Error>;
     fn plan_remap_fallback(
         &mut self,
         aff: &[V3AffPart],
-        runs: &[V3GenRun],
+        runs: &[ScopeGenerationRunV3C],
     ) -> Result<Option<V3RemapFallback>, Self::Error>;
     fn discard_remap_fallback(&mut self);
     fn crc32c(&self, buf: &[u8]) -> u32;
@@ -216,7 +207,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         naff_runs: &mut u32,
         part_id: u64,
         pidx: u64,
-        pdir: V3PartDirEntry,
+        pdir: ScopePartitionV3C,
         runs_off0: u64,
     ) {
         let r0 = ((pdir.generation_runs_off - runs_off0) / (V3_RUN_BYTES as u64)) as u32;
@@ -241,7 +232,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         let mut run_buf = [0u8; V3_RUN_BYTES];
         for pidx in 0..nparts_dir {
             host.read_part_dir(old_root.directory_off + pidx * (V3_PDIR_BYTES as u64), &mut pdir_buf)?;
-            let Some(pdir) = V3PartDirEntry::decode(&pdir_buf) else {
+            let Some(pdir) = decode_v3_pdir(&pdir_buf) else {
                 return Ok(None);
             };
             if seen_pids.contains(&pdir.partition_id) {
@@ -272,7 +263,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
 
     sift_host::sort::sort_by_key(&mut aff[..], |a| a.pidx);
 
-    let mut runs: Vec<V3GenRun> = Vec::with_capacity(naff_runs as usize);
+    let mut runs: Vec<ScopeGenerationRunV3C> = Vec::with_capacity(naff_runs as usize);
     let mut raw_runs_buf: Vec<u8> = Vec::new();
     let mut off: u32 = 0;
     for a in &mut aff {
@@ -340,13 +331,13 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         a.out_cnt = (out_aff_r as u32) - a.out_off;
     }
 
-    let mut pdirs: Vec<V3PartDirEntry> = Vec::with_capacity(nparts_dir as usize);
+    let mut pdirs: Vec<ScopePartitionV3C> = Vec::with_capacity(nparts_dir as usize);
     let mut run_delta: i64 = 0;
     if nparts_dir > 0 {
         let mut pdir_bytes = vec![0u8; (nparts_dir as usize) * V3_PDIR_BYTES];
         host.read_part_dir(old_root.directory_off, &mut pdir_bytes)?;
         for chunk in pdir_bytes.chunks_exact(V3_PDIR_BYTES) {
-            let Some(pd) = V3PartDirEntry::decode(chunk) else {
+            let Some(pd) = decode_v3_pdir(chunk) else {
                 return Ok(None);
             };
             pdirs.push(pd);
@@ -374,7 +365,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
     root.crc32c = 0;
     v3_part_dir.extend_from_slice(&root.encode());
     for pd in &pdirs {
-        v3_part_dir.extend_from_slice(&pd.encode());
+        v3_part_dir.extend_from_slice(&encode_v3_pdir(pd));
     }
 
     let mut prev_run_end: u32 = 0;

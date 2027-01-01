@@ -26,15 +26,6 @@ pub use sift_f2_scope_store::store_common_abi_types::{
     SIFT_SCOPE_META_MAGIC,
 };
 pub use sift_pg_base::backend_cell::PgBackendRaw;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeSection {
-    pub p: *const u8,
-    pub len: u64,
-    pub off: u64,
-    pub read: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
-    pub arg: *mut c_void,
-}
 #[inline]
 pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
     if st == SiftStatus::Ok {
@@ -88,58 +79,10 @@ pub(crate) unsafe fn host_grow_buf(
         Ok(())
     }
 }
-pub(crate) fn section_read_bytes(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-    unsafe { read_section_into(obj, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
-}
-pub(super) unsafe fn read_section_into(
-    obj: *const CSiftScopeSection,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe { super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst) }
-}
-pub(super) unsafe fn write_scope_data(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    data: *const u8,
-    len: u64,
-) -> Result<(), SiftError> {
-    unsafe { super::pg_leaf::sift_f2b_hook_scope_write(out, data, len) }
-}
-pub(crate) fn scope_write_bytes(out: *mut crate::cube::abi::SiftScopeWriteC, data: &[u8]) -> Result<(), SiftError> {
-    scope_write_slice(out, data)
-}
-pub(crate) fn scope_write_slice<T>(out: *mut crate::cube::abi::SiftScopeWriteC, items: &[T]) -> Result<(), SiftError> {
-    unsafe { write_scope_data(out, items.as_ptr().cast(), core::mem::size_of_val(items) as u64) }
-}
-pub(crate) fn scope_write_meta(out: *const crate::cube::abi::SiftScopeWriteC) -> (u64, bool, bool, bool) {
-    let (mut len, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
-    unsafe { super::chunk::cow::sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr) };
-    (len, hm, hmr, rr)
-}
 pub(crate) fn create_temp_allocset(name: &core::ffi::CStr) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {
     let (mut cx, mut out_cx) = (ptr::null_mut(), ptr::null_mut());
     unsafe { map_cells::sift_f2b_hook_allocset_create(name.as_ptr(), &mut cx, &mut out_cx) }?;
     Ok((cx, out_cx))
-}
-#[inline]
-pub(crate) unsafe fn c_slice<'a, T>(p: *const T, n: u32) -> &'a [T] {
-    unsafe { crate::guard::opt_slice(p, n as usize) }
-}
-pub(crate) fn scope_write_try_mark_reused(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    old_off: u64,
-    len: u64,
-    tag: u16,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let mut ok = false;
-        super::chunk::planes_io::sift_f2b_hook_write_mark_reused(&*out, old_off, len, tag, &mut ok)?;
-        if ok {
-            super::chunk::planes_io::sift_f2b_hook_write_add_len(out, len);
-        }
-        Ok(ok)
-    }
 }
 #[repr(C)]
 pub(crate) struct ScopeCursorRelPrefix {
@@ -166,16 +109,6 @@ pub(crate) unsafe fn storage_summaries(st: *const scan_storage::CSiftScopeStorag
     if st.is_null() { ptr::null_mut() } else { unsafe { (*st).summaries.cast() } }
 }
 pub use crate::shared::CScopeChunkExtent;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopePartitionV3 {
-    pub partition_id: u64,
-    pub generation_runs_off: u64,
-    pub generation_runs_count: u64,
-    pub key_directory_off: u64,
-    pub key_count: u64,
-}
-sift_pg_base::from_zeros!(CScopePartitionV3);
 pub use crate::shared::CSiftByteRange;
 #[inline]
 pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut u8 {

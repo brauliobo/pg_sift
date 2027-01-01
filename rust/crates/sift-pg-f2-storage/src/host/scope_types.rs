@@ -359,7 +359,6 @@ pub struct CFuseBuilder {
     pub lists: CSiftScopeListMeasures,
     pub pm: SiftScopePairMapC,
     pub dim_plan: CScopeDimPlan,
-    pub out: SiftScopeWriteC,
     pub ring_order: [u8; 24],
 }
 /// C ABI mirror of `SiftScopeDimPlan` (32 bytes, align 8).

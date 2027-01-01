@@ -1,16 +1,16 @@
 use super::*;
+use crate::cube::object::node_at;
 use core::ffi::c_void;
 use sift_pg_base::zero::FromZeros;
 unsafe fn parts_clean(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     e: *const sift_abi::HostScopeEntity,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut prev = 0u64;
         for j in 0..r.l1_count {
-            let mut nd = SiftScopeL1NodeC::default();
-            sift_f2a_scope_node_at(m, r.l1_first + j, &mut nd)?;
+            let nd = node_at(m, r.l1_first + j)?;
             let clean = for_each_node_part_gen(m, &nd, |_, gen_val| {
                 if gen_val == prev {
                     return Ok(true);
@@ -31,7 +31,7 @@ unsafe fn parts_clean(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     shape: SiftScopeShapeC,
     q: &SiftScopeQueryNeedsC,
@@ -88,9 +88,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
             }
             sift_scube_free(out);
         }
-        let mut meta_flags = 0u32;
-        let mut slot_cut: *const [f64; 2] = ptr::null();
-        sift_f2a_meta_overlay_info(m, &mut meta_flags, &mut slot_cut);
+        let (meta_flags, slot_cut) = ((*m).hdr.flags, (*m).map_meas.slot_cut.as_ptr());
         let ex = nodes_cube(m, meta_flags, slot_cut, r, shape, qr, e, edr, out)?;
         let has = (&*out).row_count > 0;
         if !has {
@@ -122,7 +120,7 @@ unsafe fn strides_overlap(
     }
 }
 unsafe fn span_granules(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     span: &SiftScopeSpanC,
     nrefs: u32,
@@ -152,7 +150,7 @@ unsafe fn span_granules(
     }
 }
 unsafe fn key_granules_slice(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: *const [f64; 2],
     r: &SiftScopeL2RootC,
@@ -191,8 +189,8 @@ unsafe fn key_granules_slice(
                 p.span = ptr::from_ref(span).cast::<c_void>();
                 &mut rows
             };
-            let (mut dead, mut map) = (ptr::null(), ptr::null());
-            sift_f2a_ent_granule_rows(e, gidx, rows, &mut dead, &mut map)?;
+            let mut dead = ptr::null();
+            sift_f2a_ent_granule_rows(e, gidx, rows, &mut dead)?;
             let rows = rows.as_rows();
             read += 1;
             let member_s = sift_pg_base::guard::opt_slice(rows.member, (rows.n) as usize);
@@ -217,7 +215,7 @@ unsafe fn key_granules_slice(
                 let mut owns = false;
                 sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns)?;
                 if owns {
-                    scube_add_row_inner(acc, rows, i, map, slot_cut)?;
+                    scube_add_row_inner(acc, rows, i, slot_cut)?;
                 }
             }
         }
@@ -225,7 +223,7 @@ unsafe fn key_granules_slice(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_overlay_slice(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     key: i64,
     q: *const SiftScopeQueryNeedsC,
@@ -250,9 +248,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
                 own.push(mem);
             }
         }
-        let mut meta_flags = 0u32;
-        let mut slot_cut: *const [f64; 2] = ptr::null();
-        sift_f2a_meta_overlay_info(m, &mut meta_flags, &mut slot_cut);
+        let (meta_flags, slot_cut) = ((*m).hdr.flags, (*m).map_meas.slot_cut.as_ptr());
         let mut read = 0u32;
         if !r.is_null() {
             read = key_granules_slice(m, meta_flags, slot_cut, &*r, q, e, &span, &own, acc)?;
@@ -265,7 +261,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
         let mut has_added = false;
         sift_f2a_ent_added_cube(e, key, span, &raw mut added, &mut has_added)?;
         if has_added {
-            let mres = scube_merge_inner(acc, &added, ptr::null());
+            let mres = scube_merge_inner(acc, &added);
             sift_scube_free(&mut added);
             mres?;
         }

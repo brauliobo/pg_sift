@@ -4,7 +4,7 @@ use super::super::pg_leaf::debug1_str;
 use super::super::structs::{CScopeParts, CScopeSlot};
 use super::*;
 use crate::c::sift_host_free;
-use crate::f2::cube::abi::{SiftScopePartMapEntryC, sift_f2a_scope_part_at};
+use crate::cube::object::part_at;
 use crate::scope::store::Phase;
 use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
@@ -207,8 +207,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                             r = *v3i.next.add(r as usize);
                         }
                     } else {
-                        let mut pe = SiftScopePartMapEntryC::default();
-                        sift_f2a_scope_part_at(old_ptr, at, &mut pe)?;
+                        let pe = part_at(&*old_ptr, at)?;
                         let mut sl_ptr = ptr::null_mut();
                         sift_pg_scan_parts_add(&*p_ptr, pd, e.part_id, pe.base_granule_idx, ng, &mut sl_ptr)?;
                     }

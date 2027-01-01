@@ -1,3 +1,4 @@
+use crate::cube::object::{node_at, root_at};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_L1_CELL_REL, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL,
     SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET,
@@ -5,9 +6,8 @@ use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDimC, SiftScopeDirtyC, SiftScopeGroupExtC, SiftScopeGroupMC,
     SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeMonthCellC,
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowHitC, SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeSubLossC,
-    sift_f2a_bytes_read, sift_f2a_dayblocks_unpack_key, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_dirty,
-    sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_at, sift_f2a_scope_node_part_id,
-    sift_f2a_scope_root_at,
+    sift_f2a_dayblocks_unpack_key, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_dirty,
+    sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
@@ -29,6 +29,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
+use sift_pg_f2_storage::host::SectionBytes;
 #[inline]
 pub(crate) const fn mm_zero() -> SiftMeasMaskC {
     SiftMeasMaskC { w: [0, 0] }
@@ -152,14 +153,14 @@ fn note_push(v: &mut Vec<SiftScopeMemberKeyC>, key: i64, member: i64) -> Result<
     Ok(())
 }
 unsafe fn note_pair_changes(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     pm: *const SiftScopePairMapC,
     member: i64,
     exact_mult: bool,
     c: &mut Vec<SiftScopeMemberKeyC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let oldr = &*old;
+        let oldr = old;
         let keys = load_member_keys_vec(old, member)?;
         let keys: &[i64] = &keys;
         let mut it = crate::f2::cube::empty_owners();
@@ -200,32 +201,26 @@ unsafe fn note_pair_changes(
         Ok(())
     }
 }
-pub(crate) unsafe fn view_l1_node_span(
-    old: *const SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
+pub(crate) fn view_l1_node_span<'a>(
+    old: &'a SiftScopeMetaC,
+    nd: &SiftScopeL1NodeC,
     rel_off: u32,
     len: u32,
-) -> Result<(*mut c_char, *const c_char), sift_host::SiftError> {
-    unsafe {
-        let mut l1b = 0u64;
-        sift_rs_f2a_scope_l1_base(old, nd, &mut l1b)?;
-        crate::f2::cube::bytes_view(ptr::from_ref(&(&*old).l1), l1b + u64::from(rel_off), u64::from(len))
-    }
+) -> Result<SectionBytes<'a>, sift_host::SiftError> {
+    let l1b = sift_rs_f2a_scope_l1_base(old, nd)?;
+    old.l1.get().view(l1b + u64::from(rel_off), u64::from(len))
 }
-pub(crate) unsafe fn load_member_keys_vec(
-    old: *const SiftScopeMetaC,
-    member: i64,
-) -> Result<Vec<i64>, sift_host::SiftError> {
+pub(crate) unsafe fn load_member_keys_vec(old: &SiftScopeMetaC, member: i64) -> Result<Vec<i64>, sift_host::SiftError> {
     unsafe {
         let mut local = [0i64; 16];
         let mut n = 0u32;
-        sift_rs_f2a_scope_member_keys(old.cast(), member, local.as_mut_ptr(), 16, &mut n)?;
+        sift_rs_f2a_scope_member_keys(old, member, local.as_mut_ptr(), 16, &mut n)?;
         if n <= 16 {
             return Ok(local[..n as usize].to_vec());
         }
         let mut big = vec![0i64; n as usize];
         let mut dummy = 0u32;
-        sift_rs_f2a_scope_member_keys(old.cast(), member, big.as_mut_ptr(), n, &mut dummy)?;
+        sift_rs_f2a_scope_member_keys(old, member, big.as_mut_ptr(), n, &mut dummy)?;
         Ok(big)
     }
 }
@@ -306,7 +301,7 @@ fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: &mut [core:
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     pm: *mut SiftScopePairMapC,
     members: *const i64,
     nm: u32,
@@ -318,7 +313,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_dirty(6);
-        let oldr = &*old;
+        let oldr = old;
         let mut sorted = if nm > 0 && !members.is_null() {
             sift_pg_base::guard::opt_slice(members, nm as usize).to_vec()
         } else {
@@ -328,18 +323,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         let mut c: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(64);
         let mut h: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(16);
         sift_f2a_phase_visit_dirty(1);
-        if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
+        if oldr.pair_ckpt_v2.len() > 0 || oldr.member_keys.len() > 0 {
             let mut exact_mult = false;
-            sift_rs_f2a_scope_member_keys_exact(old.cast(), &mut exact_mult)?;
+            sift_rs_f2a_scope_member_keys_exact(old, &mut exact_mult)?;
             for &m_id in &sorted {
                 note_pair_changes(old, pm, m_id, exact_mult, &mut c)?;
             }
         } else {
             for k in 0..oldr.hdr.nkeys {
-                let mut root = SiftScopeL2RootC::default();
-                sift_f2a_scope_root_at(old, k, &mut root)?;
+                let root = root_at(old, k)?;
                 for v in 0..root.l1_count {
-                    let nd1 = crate::f2::cube::scope_node_at_val(old, root.l1_first + v)?;
+                    let nd1 = node_at(old, root.l1_first + v)?;
                     let j = sorted.partition_point(|&x| x < nd1.member_lo);
                     for &member in sorted[j..].iter().take_while(|&&x| x <= nd1.member_hi) {
                         let mut has = false;

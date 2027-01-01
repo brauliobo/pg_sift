@@ -1,5 +1,6 @@
 use crate::shared::*;
 use core::ffi::{c_char, c_int, c_void};
+pub use sift_abi::bytes::read_u16_le;
 use sift_abi::handles::AggVisMap;
 pub use sift_abi::hash::fmix64;
 use sift_abi::{HostMemCtx, HostParallelLeader, HostRel, HostSnap, PgList, SiftErrBuf, SiftStatus};
@@ -88,15 +89,8 @@ pub use sift_pg_f2_storage::storage::compact::xform::resolve::{
 pub use sift_pg_f2_storage::storage::cube::core::{
     sift_dset_filter_cube_row, sift_dset_filter_pick, sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen,
 };
-#[cfg(feature = "testing")]
-pub use sift_pg_f2_storage::storage::cube::fit::sift_scope_key_dayrange_cube;
-pub use sift_pg_f2_storage::storage::cube::fit::{sift_scope_key_cube_mask, sift_tstride_build};
-pub use sift_pg_f2_storage::storage::cube::list::{
-    sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate,
-    sift_rs_slc_builder_new, sift_rs_slc_builder_set_day_bucketed, sift_rs_slc_builder_set_group_bins,
-};
+pub use sift_pg_f2_storage::storage::cube::fit::sift_tstride_build;
 pub use sift_pg_f2_storage::storage::cube::meas::sift_scope_base_bins_of;
-pub use sift_pg_f2_storage::storage::cube::opt_v2::read_u16_le;
 pub use sift_pg_f2_storage::storage::cube::scope::{sift_scope_router_wants_part, sift_scope_spans_valid};
 pub use sift_pg_f2_storage::storage::derived::core::{
     sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_deps_ref_iter_init, sift_deps_ref_iter_next,

@@ -4,8 +4,6 @@
 # A file whose message does name the index (SIFT_CORRUPT, SIFT_SEG_CORRUPT) is not listed.
 include/col/f1/portable.h	postgres/am/col/jitter.c
 postgres/include/col/f1/ffi.h	postgres/am/col/jitter.c
-postgres/include/col/f2/del/pend.h	postgres/buf/page/write.c
-postgres/include/col/f2/tier/ffi.h	postgres/buf/page/write.c
 postgres/rt/text_host.c	postgres/am/text/match.c
 postgres/am/col/granule.c	postgres/am/col/jitter.c
 postgres/am/scope/memo.c	postgres/am/col/jitter.c

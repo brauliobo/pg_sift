@@ -1,10 +1,6 @@
-use super::cube_rt::ListElements;
+use super::cube_rt::{ListElements, list_cube_builder};
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::SiftScopeRowsFullC;
-use crate::host::{
-    sift_rs_slc_builder_drop, sift_rs_slc_builder_finish, sift_rs_slc_builder_set_day_bucketed,
-    sift_rs_slc_builder_set_group_bins,
-};
 use crate::scope::store::cfg::structs::{
     CF2sGranView, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group,
     sift_pg_slot_phys_direct, sift_pg_view_open_project,
@@ -19,6 +15,7 @@ use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::CRowBuf;
 use core::ptr;
 use sift_abi::SiftErrBuf;
+use sift_f2_cube::list_cube::ListCubeBuilder;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
@@ -477,37 +474,16 @@ pub(super) unsafe fn extract_rowbuf_fact<'a>(
     }
 }
 
-pub(super) unsafe fn configure_overlay_builder(
-    lcb: *mut u8,
-    grp: &CSiftScopeListCubeGroup,
-    cfg: &CScopeCfgFull,
-    is_day: bool,
-) {
-    unsafe {
-        sift_rs_slc_builder_set_day_bucketed(lcb.cast(), is_day);
-        if is_day && !cfg.list_meas.is_null() {
-            let lists = &*cfg.list_meas.cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
-            for v in 0..usize::from(grp.nval) {
-                let vleaf = grp.val_leaf[v];
-                for li in 0..usize::from(lists.n).min(lists.entry.len()) {
-                    let lm = &lists.entry[li];
-                    if lm.has_bins != 0 && lm.val_leaf == vleaf {
-                        sift_rs_slc_builder_set_group_bins(lcb.cast(), 0, v, lm.bin_cut);
-                        break;
-                    }
-                }
+pub(super) fn overlay_builder(grp: &CSiftScopeListCubeGroup, cfg: &CScopeCfgFull, is_day: bool) -> ListCubeBuilder {
+    let mut builder = list_cube_builder(core::slice::from_ref(grp), is_day);
+    let lists = cfg.list_meas.cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
+    if let Some(lists) = unsafe { lists.as_ref() }.filter(|_| is_day) {
+        let lists = &lists.entry[..usize::from(lists.n).min(lists.entry.len())];
+        for (v, leaf) in grp.val_leaf[..usize::from(grp.nval)].iter().enumerate() {
+            if let Some(list) = lists.iter().find(|list| list.has_bins != 0 && list.val_leaf == *leaf) {
+                builder.set_group_bins(0, v, list.bin_cut);
             }
         }
     }
-}
-
-pub(super) unsafe fn finish_overlay_builder(lcb: *mut u8) -> Option<Vec<u8>> {
-    unsafe {
-        let (mut wrote, mut out_ptr) = (false, ptr::null_mut());
-        let (mut out_len, mut out_cap) = (0usize, 0usize);
-        let ok = sift_rs_slc_builder_finish(lcb.cast(), &mut wrote, &mut out_ptr, &mut out_len, &mut out_cap).is_ok();
-        sift_rs_slc_builder_drop(lcb.cast());
-        let buf = sift_pg_base::guard::reclaim_vec(out_ptr, out_len, out_cap);
-        (ok && wrote && !out_ptr.is_null()).then_some(buf)
-    }
+    builder
 }

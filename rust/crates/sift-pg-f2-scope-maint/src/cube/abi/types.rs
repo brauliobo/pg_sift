@@ -1,4 +1,6 @@
+use crate::cube::abi::Section;
 use crate::cube::abi::*;
+use crate::cube::out::OutRef;
 pub use sift_f2_cube::abi_types_core::{
     ScopeGenerationRunV3C, ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopePartitionV3C, ScopeStreamV3C,
     SiftArrivalRangeC, SiftEntHomeC, SiftEntRouteHeaderC, SiftEntRoutePartRecC, SiftEntRoutePartTripleC,
@@ -155,7 +157,7 @@ pub struct SiftBuildSpecSnapC {
     pub rollup_def: *const SiftScopeRollupDefC,
     pub append_dict: *const *const c_char,
     pub append_dict_len: *const u32,
-    pub output: *mut SiftScopeWriteC,
+    pub output: OutRef,
     pub em_hll: *mut u8,
     pub em_dropped: *mut u32,
     pub end_peak_bytes: *mut u64,
@@ -285,22 +287,15 @@ pub struct SiftHomeSetC {
     pub pad: u32,
     pub parts: [u64; 376],
 }
-/// C-ABI mirror of `SiftRouteView`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRouteViewC {
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SiftRouteViewC<'a> {
     pub h: SiftEntRouteHeaderC,
-    pub s: *const SiftScopeSectionC,
+    pub s: Section<'a>,
     pub keys: u64,
     pub fences: u64,
     pub ids: u64,
     pub refs: u64,
     pub over: u64,
-}
-impl Default for SiftRouteViewC {
-    fn default() -> Self {
-        Self { h: SiftEntRouteHeaderC::default(), s: core::ptr::null(), keys: 0, fences: 0, ids: 0, refs: 0, over: 0 }
-    }
 }
 /// C-ABI mirror of `SiftScopeEdit`.
 #[repr(C)]

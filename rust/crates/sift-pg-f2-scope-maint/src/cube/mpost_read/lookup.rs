@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::abi::Section;
 use sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER;
 pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     old: &SiftScopeMetaC,
@@ -18,18 +19,18 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             *ok_out = true;
             old
         };
-        if oldr.member_postings.len == 0 {
+        if oldr.member_postings.len() == 0 {
             return Ok(());
         }
         let (mut h, mut nb) = (SiftMemberPostHdrC::default(), 0u64);
-        if !mpost_read_hdr(&oldr.member_postings, &mut h, Some(&mut nb))? {
+        if !mpost_read_hdr(oldr.member_postings.get(), &mut h, Some(&mut nb))? {
             *ok_out = false;
             return Ok(());
         }
         let data_cap = if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-            oldr.member_postings.len - u64::from(h.reserved) - h.data_off
+            oldr.member_postings.len() - u64::from(h.reserved) - h.data_off
         } else {
-            oldr.member_postings.len - h.data_off
+            oldr.member_postings.len() - h.data_off
         };
         let members = if nmembers > 0 && !sorted_members.is_null() {
             sift_pg_base::guard::opt_slice(sorted_members, nmembers as usize)
@@ -58,24 +59,18 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 np
             ];
             let mut part_ok = vec![false; np];
-            let (rdep_owned, rdep_raw) = crate::f2::cube::bytes_view(
-                ptr::from_ref(&oldr.member_postings),
-                oldr.member_postings.len - u64::from(h.reserved),
-                u64::from(h.reserved),
-            )?;
-            let dir = RdepDir::open_checked(opt_slice(rdep_raw.cast(), h.reserved as usize));
+            let rdep_raw = oldr
+                .member_postings
+                .get()
+                .view(oldr.member_postings.len() - u64::from(h.reserved), u64::from(h.reserved))?;
+            let dir = RdepDir::open_checked(&rdep_raw);
             ok = dir.is_ok();
             let mut status: Result<(), sift_host::SiftError> = Ok(());
             for pi in 0..np {
                 if !ok {
                     break;
                 }
-                status = sift_f2a_bytes_read(
-                    ptr::from_ref(&oldr.member_postings),
-                    h.parts_off + (pi as u64) * psz,
-                    psz,
-                    ptr::from_mut(&mut phdrs[pi]).cast(),
-                );
+                status = oldr.member_postings.get().read(h.parts_off + (pi as u64) * psz).map(|v| phdrs[pi] = v);
                 if status.is_err() {
                     break;
                 }
@@ -83,7 +78,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     ok = false;
                     break;
                 }
-                match mpost_validate_part(&oldr.member_postings, &h, nb, data_cap, &phdrs[pi]) {
+                match mpost_validate_part(oldr.member_postings.get(), &h, nb, data_cap, &phdrs[pi]) {
                     Ok(true) => {}
                     Ok(false) => {
                         ok = false;
@@ -136,7 +131,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                             if !part_ok[pi] {
                                 continue;
                             }
-                            let sec = &oldr.member_postings;
+                            let sec = oldr.member_postings.get();
                             match mpost_lookup_in_part(sec, &h, data_cap, &phdrs[pi], member, &mut grans)? {
                                 LookupStatus::Absent => continue,
                                 LookupStatus::Corrupt => {
@@ -158,7 +153,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     Ok(())
                 })();
             }
-            pfree(rdep_owned);
+            drop(rdep_raw);
             for l in &layouts {
                 pfree(l.spans);
             }
@@ -168,13 +163,12 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 if !ok {
                     break;
                 }
-                let p: SiftMemberPostPartC =
-                    crate::f2::cube::read_pod(ptr::from_ref(&oldr.member_postings), h.parts_off + u64::from(pi) * psz)?;
+                let p: SiftMemberPostPartC = oldr.member_postings.get().read(h.parts_off + u64::from(pi) * psz)?;
                 if pi > 0 && p.part_id <= prev_pid {
                     ok = false;
                     break;
                 }
-                if !mpost_validate_part(&oldr.member_postings, &h, nb, data_cap, &p)? {
+                if !mpost_validate_part(oldr.member_postings.get(), &h, nb, data_cap, &p)? {
                     ok = false;
                     break;
                 }
@@ -198,13 +192,14 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
                 let mi = members.partition_point(|&m| m < p.member_lo);
                 for &member in members[mi..].iter().take_while(|&&m| m <= p.member_hi) {
-                    let lst = match mpost_lookup_in_part(&oldr.member_postings, &h, data_cap, &p, member, &mut grans) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            pfree(pl.spans);
-                            return Err(e);
-                        }
-                    };
+                    let lst =
+                        match mpost_lookup_in_part(oldr.member_postings.get(), &h, data_cap, &p, member, &mut grans) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                pfree(pl.spans);
+                                return Err(e);
+                            }
+                        };
                     if lst == LookupStatus::Corrupt {
                         ok = false;
                         break;
@@ -257,7 +252,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
 }
 pub(super) unsafe fn mw_copy_part_verbatim(
     w: &mut SiftMpostWriterC,
-    src: &SiftScopeSectionC,
+    src: Section<'_>,
     sh: &SiftMemberPostHdrC,
     sp: &SiftMemberPostPartC,
     new_gen_hash: u64,
@@ -274,12 +269,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
             let nb = sp.block_count as usize;
             let bsz = size_of::<SiftMemberPostBlockC>() as u64;
             let mut blks = vec![SiftMemberPostBlockC::default(); nb];
-            sift_f2a_bytes_read(
-                ptr::from_ref(src),
-                sh.blocks_off + u64::from(sp.block_first) * bsz,
-                u64::from(sp.block_count) * bsz,
-                blks.as_mut_ptr().cast(),
-            )?;
+            src.read_slice(sh.blocks_off + u64::from(sp.block_first) * bsz, &mut blks[..sp.block_count as usize])?;
             let first_off = blks[0].data_off;
             let mut expected_off = first_off;
             let mut contiguous = true;
@@ -296,7 +286,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
                 if total_len > 0 {
                     crate::f2::cube::abi::sift_f2a_scpool_append_section(
                         w.data.as_mut_ptr().cast(),
-                        ptr::from_ref(src).cast(),
+                        src,
                         sh.data_off + first_off,
                         total_len,
                     )?;
@@ -318,13 +308,8 @@ pub(super) unsafe fn mw_copy_part_verbatim(
                 }
             } else {
                 for sb in &blks {
-                    let (owned, raw) = crate::f2::cube::bytes_view(
-                        ptr::from_ref(src),
-                        sh.data_off + sb.data_off,
-                        u64::from(sb.data_len),
-                    )?;
-                    let res = mw_push_block_inner(w, sb.first_member, raw.cast::<u8>(), sb.data_len, sb.nmembers);
-                    pfree(owned);
+                    let raw = src.view(sh.data_off + sb.data_off, u64::from(sb.data_len))?;
+                    let res = mw_push_block_inner(w, sb.first_member, raw.as_ptr(), sb.data_len, sb.nmembers);
                     res?;
                 }
             }
@@ -335,7 +320,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
     }
 }
 pub(super) unsafe fn decode_part_to_acc(
-    src: &SiftScopeSectionC,
+    src: Section<'_>,
     sh: &SiftMemberPostHdrC,
     sp: &SiftMemberPostPartC,
     src_pl: &SiftMpostLayoutC,
@@ -356,9 +341,8 @@ pub(super) unsafe fn decode_part_to_acc(
                 break;
             }
             let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b))?;
-            let (owned, raw) =
-                crate::f2::cube::bytes_view(ptr::from_ref(src), sh.data_off + sb.data_off, u64::from(sb.data_len))?;
-            let mut cur = WireCurC::from_raw(raw, sb.data_len as usize);
+            let raw = src.view(sh.data_off + sb.data_off, u64::from(sb.data_len))?;
+            let mut cur = WireCurC::from_raw(raw.as_ptr().cast(), sb.data_len as usize);
             let mut cur_mem = sb.first_member;
             let res = (|| -> Result<(), sift_host::SiftError> {
                 for i in 0..sb.nmembers {
@@ -388,7 +372,6 @@ pub(super) unsafe fn decode_part_to_acc(
                 }
                 Ok(())
             })();
-            pfree(owned);
             res?;
         }
         Ok(ok)

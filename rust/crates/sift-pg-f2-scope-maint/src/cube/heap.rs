@@ -1,6 +1,6 @@
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{SiftMaxHeapC, SiftScopeNewestC, SiftTopKHeapC, SiftTopKOrderC};
 use crate::f2::cube::{palloc, pfree, regrow_in, repalloc_or_alloc};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -9,7 +9,6 @@ use sift_f2_cube::heap_alg::{
     topk_insert_sift_up, topk_offer_full, topk_truncated, topk_wants,
 };
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::string_info;
 impl TopKEntry for SiftScopeNewestC {
     #[inline]
     fn as_newest(&self) -> TopKNewest {
@@ -203,7 +202,7 @@ pub unsafe fn sift_topk_excl_mask(h: *const SiftTopKHeapC) -> u64 {
 pub unsafe fn sift_rs_f2a_topk_write(
     h: *const SiftTopKHeapC,
     wide: bool,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -216,9 +215,7 @@ pub unsafe fn sift_rs_f2a_topk_write(
         if let Err(msg) = topk_encode_wire(entries, ord, wide, &mut encoded) {
             return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
         }
-        if !encoded.is_empty() {
-            string_info::append(out.cast(), &encoded)?;
-        }
+        out.append(&encoded)?;
         *n_out = total_n;
         Ok(())
     }

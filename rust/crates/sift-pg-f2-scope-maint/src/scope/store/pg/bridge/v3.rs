@@ -1,3 +1,4 @@
+use crate::cube::abi::SiftScopeSectionC;
 use crate::f2::cube::abi::SiftScopePairMapC;
 use crate::scope::store::abi::CFuseScope;
 use core::ffi::c_void;
@@ -79,7 +80,13 @@ pub(crate) unsafe fn sift_pg_pck2_overlay_pm(
     let mut found = core::ptr::null_mut();
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            found = crate::f2::cube::api::sift_pck2_overlay_pairmap(sec.cast(), ptr::null_mut(), ptr::null(), 0, nkeys)
+            found = crate::f2::cube::api::sift_pck2_overlay_pairmap(
+                (*sec.cast::<SiftScopeSectionC>()).get(),
+                ptr::null_mut(),
+                ptr::null(),
+                0,
+                nkeys,
+            )
         })
     }?;
     Ok(found)

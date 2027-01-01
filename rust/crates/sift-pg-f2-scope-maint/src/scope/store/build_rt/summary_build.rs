@@ -1,6 +1,8 @@
 use super::*;
+use crate::cube::out::OutRef;
 use crate::f2::scope::store::common::mcxt_create_switch;
 use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
+use crate::scope::store::types::CScopeObjectOutput;
 use sift_pg_base::pg::RegisteredSnap;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
@@ -24,7 +26,7 @@ pub(super) unsafe fn build_summary_parts(
         let mut lists: CSiftScopeListMeasures = FromZeros::new_zeroed();
         let mut spec: CScopeBuildSpec = FromZeros::new_zeroed();
         let mut dim_plan = CScopeDimPlan::default();
-        let mut out = [0u64; 185];
+        let mut out: CScopeObjectOutput = FromZeros::new_zeroed();
         let started = sift_pg_w6a_maint_step_bytes();
         if !sift_f2s_reserve_publication(core::ptr::from_ref(storage).cast(), started) {
             sift_f2s_cursor_close(core::ptr::from_mut(scan).cast());
@@ -83,7 +85,7 @@ pub(super) unsafe fn build_summary_parts(
         }
         let shapes =
             CF2sShapes { arg: core::ptr::from_mut(scan).cast(), direct: Some(parts_direct), shape: Some(parts_shape) };
-        let cl = if spec.row_filter { 0 } else { f2s_clustering(scan, pm) };
+        let cl = if spec.row_filter { 0 } else { crate::pg_result_val(rel.cast(), || f2s_clustering(scan, pm)) };
         let excl_leaf = sift_f2s_decide(&shapes, cfg, &*store, cl, &mut spec);
         sift_f2s_dims_infer(scan as *mut CScopeCursor, cfg, &raw mut spec, (&raw mut dim_plan).cast());
         if use_l1_meas_only(rel.cast(), &spec.shape) {
@@ -111,20 +113,13 @@ pub(super) unsafe fn build_summary_parts(
         if sift_pg_w6a_maint_step_lock_waiter() {
             return FromZeros::new_zeroed();
         }
-        let mut output = SiftScopeWriteC {
-            append: (sift_f2s_obj_append as *const u8).cast(),
-            arg: out.as_mut_ptr().cast(),
-            borrow: (copy_handoff as *const u8).cast(),
-            ..Default::default()
-        };
         let mut budget = CSiftScopeRefreshBudget::new(sift_host_current_mcxt(), spec.mem_budget);
         budget.bind(&mut spec);
-        budget.attach(out.as_mut_ptr().cast());
-        spec.output = &mut output;
-        let parallel =
-            !par.is_null() && sift_f2s_par_build(par, cfg, i32::from(excl_leaf), &spec, &dim_plan, ptr::null_mut());
+        budget.attach(&mut out);
+        spec.output = OutRef::new(&mut out.pool);
+        let parallel = !par.is_null() && sift_f2s_par_build(par, cfg, i32::from(excl_leaf), &spec, &dim_plan);
         if sift_pg_w6a_maint_step_lock_waiter() {
-            sift_f2s_obj_close(out.as_mut_ptr().cast());
+            sift_f2s_obj_close((&raw mut out).cast());
             return FromZeros::new_zeroed();
         }
         if parallel {
@@ -134,7 +129,7 @@ pub(super) unsafe fn build_summary_parts(
             sift_pg_w6b_scope_note(c"build", true);
         }
         if sift_pg_w6a_maint_step_lock_waiter() {
-            sift_f2s_obj_close(out.as_mut_ptr().cast());
+            sift_f2s_obj_close((&raw mut out).cast());
             return FromZeros::new_zeroed();
         }
         with_refreshes(|r| r.reread_granules += i64::from((*scan.input).granules));
@@ -142,7 +137,7 @@ pub(super) unsafe fn build_summary_parts(
         let built_ref = sift_f2s_write_object(
             core::ptr::from_ref(storage).cast(),
             cfg.ord,
-            out.as_mut_ptr().cast(),
+            (&raw mut out).cast(),
             0,
             (*pm).nkeys,
             spec.flags,

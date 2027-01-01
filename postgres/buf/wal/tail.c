@@ -69,7 +69,6 @@ Datum sift_test_journal_slot_probes(PG_FUNCTION_ARGS) { PG_RETURN_INT64(sift_f2s
 Datum sift_test_journal_lookup_stats(PG_FUNCTION_ARGS) { PG_RETURN_INT64(sift_f2s3_jrnl_test_read_rs(PG_GETARG_INT32(0) == 0 ? 1 : 2, PG_GETARG_BOOL(1))); }
 #endif
 SiftRehomeStats	  sift_rehome_stats;
-#define sift_rs_opt_plan_dir ((void (*)(uint32 dm, uint32 dnf, uint32 dnr, uint32 gm, uint32 gnf, uint32 gnr, SiftScopeOptDirHdr *out)) sift_vtbl_f2_storage_host_pg[280])
 void sift_scope_meta_fit(const SiftScopeMeta *m, SiftScopeCubeAcc *a)
 {
 	const SiftScopeMapMeasures *maps = &m->map_meas;
@@ -90,53 +89,6 @@ void sift_scope_meta_fit(const SiftScopeMeta *m, SiftScopeCubeAcc *a)
 		}
 	}
 	sift_scube_widen(a, &to);
-}
-static void opt_v2_emit(SiftOptStreamWriter *w, SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag, bool is_dir) {
-	if (!is_dir && ((!w->active && !w->base_nframes) || !w->nframes)) {
-		if (w->active) {
-			w->active = false;
-			sift_scpool_close(&w->payload);
-			sift_scpool_close(&w->restarts);
-			sift_scpool_close(&w->lengths);
-		}
-	} else if (!is_dir) {
-		uint64 start = sift_emit_begin_section(out, dir, nsec, tag);
-		if (w->base_pay_len > 0)
-			sift_scope_stream_range(out, &w->base_sec, 0, w->base_pay_len);
-		if (w->active)
-			sift_scpool_stream_and_close(out, &w->payload);
-		sift_emit_end_section(out, dir, nsec, start);
-	} else if (w->nframes > 0) {
-		if (w->base_nrestarts > 0)
-			sift_scope_stream_range(out, &w->base_dir_sec, w->base_restarts_off,
-									(uint64) w->base_nrestarts * sizeof(uint64));
-		if (w->active)
-			sift_scpool_stream_and_close(out, &w->restarts);
-		if (w->base_nframes > 0)
-			sift_scope_stream_range(out, &w->base_dir_sec, w->base_lengths_off,
-									(uint64) w->base_nframes * sizeof(uint32));
-		if (w->active)
-			sift_scpool_stream_and_close(out, &w->lengths);
-		w->active = false;
-	}
-}
-void sift_opt_writers_emit_v2(SiftOptWriters *w, SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec) {
-	SiftScopeOptDirHdr dh = {0};
-	bool			   hd = w->dset.nframes > 0, hg = w->group.nframes > 0;
-	uint64			   s;
-	opt_v2_emit(&w->dset, out, dir, nsec, SEC_SCOPE_DSET_STREAMS, false);
-	opt_v2_emit(&w->group, out, dir, nsec, SEC_SCOPE_LAZY_GROUPS, false);
-	if (!hd && !hg)
-		return;
-	s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_OPT_DIR);
-	sift_rs_opt_plan_dir(w->dset.magic, w->dset.nframes, w->dset.nrestarts, w->group.magic,
-						 w->group.nframes, w->group.nrestarts, &dh);
-	sift_scope_write(out, &dh, sizeof(dh));
-	opt_v2_emit(&w->dset, out, NULL, NULL, 0, true);
-	if (hd && hg)
-		sift_scope_write_pad(out);
-	opt_v2_emit(&w->group, out, NULL, NULL, 0, true);
-	sift_emit_end_section(out, dir, nsec, s);
 }
 typedef Datum (*ReadWideBlob)(Relation, const char *, uint32, Oid, int16, MemoryContext);
 typedef struct WideCheck {

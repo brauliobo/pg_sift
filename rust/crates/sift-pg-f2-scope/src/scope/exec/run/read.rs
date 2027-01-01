@@ -19,7 +19,7 @@ pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i
 pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {
     let m = sc.meta();
     EntMonthInfo {
-        has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
+        has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len() > 0,
         has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
         need_summary_excl: sc.need_summary_excl(),
         has_live_changes: sc.is_delta(),

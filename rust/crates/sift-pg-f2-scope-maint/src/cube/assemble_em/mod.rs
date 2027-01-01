@@ -1,18 +1,17 @@
+use crate::cube::abi::Section;
+use crate::cube::object::node_at;
 use crate::f2::cube::abi::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK,
     SIFT_ENT_MONTH_MAGIC, SIFT_L1_HAS_BLOOM, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
     SIFT_L2_REL_OFF, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SECTIONS_CAP, SIFT_SCOPE_UNASSIGNED_KEY,
     SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64,
     SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_OFF64, SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK,
-    ScopeKeyPartRouteHdrC, SiftEmitC, SiftOptWritersC, SiftPartContribWriterC, SiftPcontribCursorC,
-    SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeDayBlockEntryC, SiftScopeDirtyC, SiftScopeEntityMonthEntryC,
-    SiftScopeEntityMonthHeaderC, SiftScopeGranCubeC, SiftScopeGranHeadC, SiftScopeGranRefC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeMetaC, SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePoolC,
-    SiftScopeRowsFullC, SiftScopeSecEntryC, SiftScopeSectionC, SiftScopeWriteC, SiftScopeYearCellC,
-    sift_f2a_allocset_create, sift_f2a_bytes_read, sift_f2a_gran_source_caps, sift_f2a_gran_source_cube_direct,
-    sift_f2a_gran_source_head, sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
+    SiftEmitC, SiftOptWritersC, SiftPartContribWriterC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
+    SiftScopeDayBlockEntryC, SiftScopeDirtyC, SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC,
+    SiftScopeGranHeadC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
+    SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePoolC, SiftScopeRowsFullC, SiftScopeSecEntryC,
+    SiftScopeSectionC, SiftScopeYearCellC, sift_f2a_allocset_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
     sift_f2a_rjob_add_stats, sift_f2a_rjob_get, sift_f2a_rjob_set_changed, sift_f2a_rjob_spec_info,
-    sift_f2a_scope_node_at, sift_f2a_scope_write_pad,
 };
 use crate::f2::cube::emit::{
     scope_l2_base, scope_monthmap_offset, sift_emit_end_section, sift_emit_relocate_l1_node,
@@ -26,13 +25,9 @@ use crate::f2::cube::ent_month::{
     sift_em_drop, sift_em_set_part, sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_begin, sift_rs_f2a_em_finish,
     sift_rs_f2a_em_fold_granule,
 };
-use crate::f2::cube::ent_month_read::{
-    sift_rs_f2a_em_has_parts, sift_rs_f2a_em_merge_filtered, sift_rs_f2a_em_merge_filtered_parts,
-    sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_nentries,
-};
+use crate::f2::cube::ent_month_read::{EmMerge, em_merge_sections, em_read_header};
 use crate::f2::cube::join::sift_rs_f2a_join_rec_copy_stream;
 use crate::f2::cube::kept::sift_rs_f2a_refresh_kept_load;
-use crate::f2::cube::native_v3::sift_rs_f2a_v3_route_read_hdr;
 use crate::f2::cube::object::{
     sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_meta_close,
     sift_rs_f2a_scope_meta_open_range, sift_rs_f2a_scope_node_hits_any, sift_rs_f2a_scope_node_refs,
@@ -41,14 +36,13 @@ use crate::f2::cube::object::{
 use crate::f2::cube::opt_stream::{sift_opt_writers_init, sift_rs_f2a_opt_writers_close, sift_rs_f2a_opt_writers_seed};
 use crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_pck2_collect_node_ents;
 use crate::f2::cube::part_contrib::{
-    sift_rs_f2a_pcontrib_cursor_init, sift_rs_f2a_pcw_add_bytes, sift_rs_f2a_pcw_close,
-    sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish, sift_rs_f2a_pcw_init_budget,
-    sift_rs_f2a_pcw_set_borrow_source, sift_scope_part_id_in, sift_u64_in_sorted,
+    sift_rs_f2a_pcw_add_bytes, sift_rs_f2a_pcw_close, sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish,
+    sift_rs_f2a_pcw_init_budget, sift_rs_f2a_pcw_set_borrow_source, sift_scope_part_id_in, sift_u64_in_sorted,
 };
-use crate::f2::cube::part_contrib_codec::sift_rs_f2a_pcontrib_read_hdr;
+use crate::f2::cube::part_contrib_codec::pcontrib_hdr;
 use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_borrow, sift_rs_f2a_scpool_init,
-    sift_rs_f2a_scpool_seal, sift_scpool_close, sift_scpool_section,
+    pool_take, sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_seal, sift_scpool_close,
+    sift_scpool_section,
 };
 use crate::f2::cube::ring_io::{sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append};
 use crate::f2::cube::route::{sift_rs_f2a_scope_ent_route, sift_rs_f2a_scope_member_keys};
@@ -58,7 +52,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 const EM_AFFECTED_CAP: usize = 4096;
 const EM_UNMAPPED_SCAN_MAX: u64 = 1024;
 use crate::f2::consts::SIFT_ROUTE_NONE;
@@ -75,41 +68,31 @@ fn scope_ring_offset(r: &SiftScopeL2RootC) -> u64 {
     (u64::from(r.reserved0) << 32) | u64::from(r.topk_off)
 }
 use sift_abi::sorted::set_meets_i64;
-unsafe fn em_collect_section_ents(
-    sec: *const SiftScopeSectionC,
-    out: &mut Vec<i64>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let slen = (&*sec).len;
-        let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
-        if slen < hsz {
-            return Ok(());
-        }
-        let hdr: SiftScopeEntityMonthHeaderC = crate::f2::cube::read_pod(sec, slen - hsz)?;
-        if hdr.magic != SIFT_ENT_MONTH_MAGIC || hdr.nentries == 0 {
-            return Ok(());
-        }
-        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-        let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
-        let (mut prev, mut have) = (0i64, false);
-        for pos in (0..hdr.nentries).step_by(64) {
-            let take = 64u32.min(hdr.nentries - pos);
-            crate::f2::cube::read_bytes(
-                sec,
-                hdr.entries_off + u64::from(pos) * esz,
-                u64::from(take) * esz,
-                buf.as_mut_ptr().cast(),
-            )?;
-            for e in buf.iter().take(take as usize) {
-                if !have || e.entity_id != prev {
-                    out.push(e.entity_id);
-                    prev = e.entity_id;
-                    have = true;
-                }
+unsafe fn em_collect_section_ents(sec: Section<'_>, out: &mut Vec<i64>) -> Result<(), sift_host::SiftError> {
+    let slen = sec.len();
+    let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
+    if slen < hsz {
+        return Ok(());
+    }
+    let hdr: SiftScopeEntityMonthHeaderC = sec.read(slen - hsz)?;
+    if hdr.magic != SIFT_ENT_MONTH_MAGIC || hdr.nentries == 0 {
+        return Ok(());
+    }
+    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+    let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
+    let (mut prev, mut have) = (0i64, false);
+    for pos in (0..hdr.nentries).step_by(64) {
+        let take = 64u32.min(hdr.nentries - pos);
+        sec.read_slice(hdr.entries_off + u64::from(pos) * esz, &mut buf[..take as usize])?;
+        for e in buf.iter().take(take as usize) {
+            if !have || e.entity_id != prev {
+                out.push(e.entity_id);
+                prev = e.entity_id;
+                have = true;
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_refresh_job_changed(
     job: &mut crate::cube::abi::RustRefreshJob,
@@ -145,28 +128,28 @@ unsafe fn em_old_keys(
     unsafe {
         let (oldr, before) = (&*snap.old, keys.len());
         let mut kbuf = [0i64; 32];
-        if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
+        if oldr.pair_ckpt_v2.len() > 0 || oldr.member_keys.len() > 0 {
             let (mut big, mut nk) = (Vec::new(), 0u32);
-            sift_rs_f2a_scope_member_keys(snap.old.cast(), e, kbuf.as_mut_ptr(), kbuf.len() as u32, &mut nk)?;
+            sift_rs_f2a_scope_member_keys(&*snap.old.cast(), e, kbuf.as_mut_ptr(), kbuf.len() as u32, &mut nk)?;
             let slice = if (nk as usize) > kbuf.len() {
                 big.resize(nk as usize, 0i64);
                 let mut nk2 = 0u32;
-                sift_rs_f2a_scope_member_keys(snap.old.cast(), e, big.as_mut_ptr(), nk, &mut nk2)?;
+                sift_rs_f2a_scope_member_keys(&*snap.old.cast(), e, big.as_mut_ptr(), nk, &mut nk2)?;
                 &big[..nk2 as usize]
             } else {
                 &kbuf[..nk as usize]
             };
             keys.extend_from_slice(slice);
         }
-        if oldr.ent_route.len > 0 {
+        if oldr.ent_route.len() > 0 {
             let mut big = Vec::new();
             let mut nh = 0u32;
-            let rc = sift_rs_f2a_scope_ent_route(snap.old.cast(), e, kbuf.as_mut_ptr(), kbuf.len() as u32, &mut nh)?;
+            let rc = sift_rs_f2a_scope_ent_route(&*snap.old.cast(), e, kbuf.as_mut_ptr(), kbuf.len() as u32, &mut nh)?;
             if rc != SIFT_ROUTE_NONE && nh > 0 {
                 let slice = if (nh as usize) > kbuf.len() {
                     big.resize(nh as usize, 0i64);
                     let mut nh2 = 0u32;
-                    sift_rs_f2a_scope_ent_route(snap.old.cast(), e, big.as_mut_ptr(), nh, &mut nh2)?;
+                    sift_rs_f2a_scope_ent_route(&*snap.old.cast(), e, big.as_mut_ptr(), nh, &mut nh2)?;
                     &big[..nh2 as usize]
                 } else {
                     &kbuf[..nh as usize]
@@ -174,7 +157,11 @@ unsafe fn em_old_keys(
                 keys.extend(slice.iter().copied().filter(|&k| k != SIFT_SCOPE_UNASSIGNED_KEY));
             }
         }
-        if oldr.pair_ckpt_v2.len == 0 && oldr.member_keys.len == 0 && oldr.ent_route.len == 0 && !snap.pairs.is_null() {
+        if oldr.pair_ckpt_v2.len() == 0
+            && oldr.member_keys.len() == 0
+            && oldr.ent_route.len() == 0
+            && !snap.pairs.is_null()
+        {
             let changed = if snap.nchanged > 0 && !snap.changed.is_null() {
                 sift_pg_base::guard::opt_slice(snap.changed, snap.nchanged as usize)
             } else {
@@ -193,20 +180,20 @@ unsafe fn em_old_keys(
 }
 unsafe fn em_collect_affected_ents(
     snap: &SiftRefreshJobSnapC,
-    fresh: *const SiftScopeMetaC,
+    fresh: &SiftScopeMetaC,
     added_grans: u64,
     out: &mut Vec<i64>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (oldr, freshr) = (&*snap.old, &*fresh);
-        if added_grans > 0 && freshr.entity_month.len > 0 {
-            em_collect_section_ents(&freshr.entity_month, out)?;
+        let (oldr, freshr) = (&*snap.old, fresh);
+        if added_grans > 0 && freshr.entity_month.len() > 0 {
+            em_collect_section_ents(freshr.entity_month.get(), out)?;
         }
         if snap.nchanged > 0 && !snap.changed.is_null() {
             out.extend_from_slice(sift_pg_base::guard::opt_slice(snap.changed, snap.nchanged as usize));
         }
         let mut old_ents = Vec::new();
-        em_collect_section_ents(&oldr.entity_month, &mut old_ents)?;
+        em_collect_section_ents(oldr.entity_month.get(), &mut old_ents)?;
         let mut tmp_keys = Vec::new();
         for &eid in &old_ents {
             tmp_keys.clear();
@@ -227,12 +214,10 @@ unsafe fn em_collect_affected_ents(
                 if !sift_pg_base::guard::opt_slice(pl.dirty_node, (l1_count) as usize)[i as usize] {
                     continue;
                 }
-                let mut nd = SiftScopeL1NodeC::default();
-                sift_f2a_scope_node_at(snap.old, l1_first + i, &mut nd)?;
+                let nd = node_at(&*snap.old, l1_first + i)?;
                 if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
                     let boff = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
-                        let mut b = 0u64;
-                        sift_rs_f2a_scope_l1_base(snap.old, &nd, &mut b)?;
+                        let b = sift_rs_f2a_scope_l1_base(&*snap.old, &nd)?;
                         b + u64::from(nd.bloom_off)
                     } else {
                         u64::from(nd.bloom_off)
@@ -240,7 +225,7 @@ unsafe fn em_collect_affected_ents(
                     let nm = (nd.bloom_len as usize) / 8;
                     let mut buf = vec![0i64; nm];
                     if nm > 0 {
-                        sift_f2a_bytes_read(ptr::from_ref(&oldr.l1), boff, (nm * 8) as u64, buf.as_mut_ptr().cast())?;
+                        oldr.l1.get().read_slice(boff, &mut buf[..nm])?;
                         out.extend_from_slice(&buf);
                     }
                 } else if nd.member_count > 0 {
@@ -250,7 +235,7 @@ unsafe fn em_collect_affected_ents(
                     }
                     let (mut pg_ents, mut pg_n, mut pg_cap) = (ptr::null_mut(), 0u32, 0u32);
                     let st = sift_rs_f2a_pck2_collect_node_ents(
-                        snap.old,
+                        &*snap.old,
                         &nd,
                         snap.sub,
                         &mut pg_ents,
@@ -300,16 +285,12 @@ unsafe fn em_mark_affected_granules(
         keys.sort_unstable();
         keys.dedup();
         for &k in &keys {
-            let mut rbuf = SiftScopeL2RootC::default();
-            let (mut _ord, mut found_p) = (0u32, ptr::null());
-            sift_rs_f2a_scope_l2_find_ord(&*snap.old, k, &mut rbuf, &mut _ord, &mut found_p)?;
-            if found_p.is_null() {
+            let Some((_, rbuf)) = sift_rs_f2a_scope_l2_find_ord(&*snap.old, k)? else {
                 continue;
-            }
+            };
             for i in 0..rbuf.l1_count {
-                let mut nd = SiftScopeL1NodeC::default();
-                sift_f2a_scope_node_at(snap.old, rbuf.l1_first + i, &mut nd)?;
-                let hits = sift_rs_f2a_scope_node_hits_any(snap.old, &nd, &affected, affected.len() as u32)?;
+                let nd = node_at(&*snap.old, rbuf.l1_first + i)?;
+                let hits = sift_rs_f2a_scope_node_hits_any(&*snap.old, &nd, &affected, affected.len() as u32)?;
                 if !hits {
                     continue;
                 }
@@ -319,7 +300,7 @@ unsafe fn em_mark_affected_granules(
                 }
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 let mut _nr = 0u32;
-                sift_rs_f2a_scope_node_refs(snap.old, &nd, refs.as_mut_ptr(), &mut _nr)?;
+                sift_rs_f2a_scope_node_refs(&*snap.old, &nd, refs.as_mut_ptr(), &mut _nr)?;
                 for r in refs.iter().take(usize::from(nd.nrefs)) {
                     let g = r.global_granule_idx;
                     if g < snap.all_lo && bit_test(&live_bits, g) {
@@ -342,8 +323,7 @@ unsafe fn em_mark_affected_granules(
                 if !bit_test(&live_bits, g) || bit_test(scan_bits, g) {
                     continue;
                 }
-                let mut h: SiftScopeGranHeadC = FromZeros::new_zeroed();
-                sift_f2a_gran_source_head(src, g, &raw mut h)?;
+                let h = (*src).head(g)?;
                 if h.nrows > 0 && (!h.member.has_min_max || set_meets_i64(&unmapped, h.member.min, h.member.max)) {
                     bit_set(scan_bits, g);
                 }
@@ -375,8 +355,7 @@ unsafe fn em_fold_whole(
         if has_time && h.time.nnull > 0 && h.time.nnull < h.nrows {
             return Ok(());
         }
-        let mut gc: SiftScopeGranCubeC = FromZeros::new_zeroed();
-        sift_f2a_gran_source_cube_direct(src, g, &raw mut gc)?;
+        let gc = (*src).cube(g)?;
         let gcr = &gc;
         if has_time && h.time.nnull == 0 {
             let no_mo = gcr.months.is_null() || (&*gcr.months).n == 0;

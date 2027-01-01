@@ -18,7 +18,6 @@ const _: () = {
     assert!(size_of::<SiftScopeMonthEntryC>() == 672);
     assert!(size_of::<SiftScopeMonthTableC>() == 48);
     assert!(offset_of!(SiftScopeMonthTableC, e) == 40);
-    assert!(size_of::<SiftScopeDictMapC>() == 96);
     assert!(offset_of!(SiftScopeRowsC, dset_filter_meas_p1) == 2352);
     assert!(size_of::<SiftMaxHeapC>() == 40);
     assert!(size_of::<SiftScopeNewestC>() == 16);
@@ -121,7 +120,6 @@ const _: () = {
     assert!(size_of::<SiftEntRoutePartTripleC>() == 12);
     assert!(size_of::<SiftHomeSetC>() == 3024);
     assert!(offset_of!(SiftHomeSetC, parts) == 16);
-    assert!(size_of::<SiftRouteViewC>() == 80);
     assert!(size_of::<SiftScopeEditC>() == 64);
     assert!(offset_of!(SiftScopeEditC, exact) == 60);
     assert!(size_of::<SiftScopeQueryNeedsC>() == 72);
@@ -146,12 +144,11 @@ const _: () = {
     assert!(size_of::<SiftScopeDimsMetaHdrC>() == 8);
     assert!(size_of::<SiftScopeDimDescC>() == 24);
     assert!(size_of::<SiftPatchedPartContribC>() == 24);
-    assert!(size_of::<SiftKeyNodeRecC>() == 152);
-    assert!(offset_of!(SiftKeyNodeRecC, block) == 104);
+    assert!(size_of::<SiftKeyNodeRecC>() == 144);
     assert!(size_of::<SiftCubeKeyPlanC>() == 280);
     assert!(offset_of!(SiftCubeKeyPlanC, kept_cube) == 216);
     assert!(offset_of!(SiftCubeKeyPlanC, patched_pcontrib) == 272);
-    assert!(size_of::<SiftScopeMetaC>() == 22752);
+    assert!(size_of::<SiftScopeMetaC>() == 22840);
     assert!(offset_of!(SiftScopeMetaC, len) == 18952);
     assert!(offset_of!(SiftScopeMetaC, l0) == 19048);
     assert!(offset_of!(SiftScopeMetaC, root_v3) == 19888);
@@ -164,7 +161,7 @@ const _: () = {
     assert!(size_of::<SiftScopeGranRangeC>() == 8);
     assert!(size_of::<SiftScopeRowHitC>() == 16);
     assert!(size_of::<SiftScopeRowHitsC>() == 16);
-    assert!(size_of::<SiftScopeGranCubeC>() == 32);
+    assert!(size_of::<SiftScopeGranCubeC>() == 24);
     assert!(size_of::<SiftDsetGoneC>() == 16);
     assert!(size_of::<SiftSliceSwapC>() == 48);
     assert!(offset_of!(SiftSliceSwapC, entry) == 8);
@@ -189,13 +186,11 @@ const _: () = {
     assert!(offset_of!(NodeRecC, part_gen) == 136);
     assert!(size_of::<SiftScopePreaggCellC>() == 16480);
     assert!(offset_of!(SiftScopePreaggCellC, leaf) == 96);
-    assert!(size_of::<SiftEmitStreamStitchC>() == 184);
+    assert!(size_of::<SiftEmitStreamStitchC>() == 192);
     assert!(size_of::<SiftScopePoolBudgetC>() == 32);
     assert!(size_of::<SiftPartContribWriterC>() == 72);
     assert!(offset_of!(SiftPartContribWriterC, p) == 48);
     assert!(offset_of!(SiftPartContribWriterC, inited) == 68);
-    assert!(size_of::<SiftPcontribCursorC>() == 40);
-    assert!(offset_of!(SiftPcontribCursorC, is_v3) == 36);
     assert!(size_of::<SiftJoinSrcC>() == 128);
     assert!(offset_of!(SiftJoinSrcC, kept_cube) == 48);
     assert!(offset_of!(SiftJoinSrcC, kept_excl) == 72);
@@ -219,12 +214,6 @@ const _: () = {
     assert!(offset_of!(SiftPck2StageC, run_off) == 2048);
     assert!(offset_of!(SiftPck2StageC, nmembers) == 3076);
     assert!(offset_of!(SiftPck2StageC, keys) == 3080);
-    assert!(size_of::<EmOutC>() == 3016);
-    assert!(offset_of!(EmOutC, entries_pool) == 16);
-    assert!(offset_of!(EmOutC, n) == 1488);
-    assert!(offset_of!(EmOutC, fences_pool) == 1496);
-    assert!(offset_of!(EmOutC, scratch) == 2976);
-    assert!(offset_of!(EmOutC, part_ids) == 3000);
     assert!(size_of::<EmPartFileC>() == 48);
     assert!(size_of::<EmFrameInC>() == 24);
     assert!(size_of::<SiftEntityMonthAccC>() == 14904);
@@ -243,8 +232,7 @@ const _: () = {
     assert!(offset_of!(EmLeafC, sum) == 32);
     assert!(size_of::<SiftScopePoolRefC>() == 64);
     assert!(offset_of!(SiftScopePoolRefC, source) == 24);
-    assert!(size_of::<SiftScopeSpillC>() == 1376);
-    assert!(offset_of!(SiftScopeSpillC, owns_prefix) == 64);
+    assert!(size_of::<crate::f2::cube::spill::Spill>() == 1376);
     assert!(size_of::<SiftScopePoolC>() == 1472);
     assert!(offset_of!(SiftScopePoolC, bytes) == 8);
     assert!(offset_of!(SiftScopePoolC, len) == 32);
@@ -252,9 +240,6 @@ const _: () = {
     assert!(size_of::<SiftScopeSortC>() == 3008);
     assert!(offset_of!(SiftScopeSortC, cx) == 2944);
     assert!(offset_of!(SiftScopeSortC, unique) == 3000);
-    assert!(size_of::<SiftScopeWriteC>() == 88);
-    assert!(offset_of!(SiftScopeWriteC, borrow) == 64);
-    assert!(offset_of!(SiftScopeWriteC, borrow_source) == 72);
     assert!(size_of::<SiftParShardFooterC>() == 296);
     assert!(offset_of!(SiftParShardFooterC, l1_off) == 40);
     assert!(offset_of!(SiftParShardFooterC, excl_db_len) == 288);

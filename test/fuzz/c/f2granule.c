@@ -6,9 +6,9 @@
  *                            and through the worker path (the _a entrypoints on an arena); arg picks the fixture granule whose part dictionaries it reads
  *   1  deletion vector       sift_dvd_deserialize, with the header made to name the part and the stream checksummed, so that the granules are read
  *   2  column delta record   sift_col_delta_rec_check and every column, or sift_col_delta_batch_check for a batch record, whose rows, once accepted, are read back and each is in its tid bloom
- *   3  scope cube sections   sift_scube_read (arg 0) or sift_tstride_read of granule arg (arg > 0) of SEC_GRANULE_TSTRIDE
+ *   3  scope cube sections   sift_test_cube_read (arg 0) or sift_tstride_read of granule arg (arg > 0) of SEC_GRANULE_TSTRIDE
  *   4  part image            the header, the sections, SEC_PREAGG v2 and SEC_SKIP_INDEX of a part (f2sec.c)
- *   5  scope object          sift_scope_meta_open and the walk of its keys, nodes and part map (f2sec.c)
+ *   5  scope object          sift_test_scope_walk: the walk of its keys, nodes and part map (f2sec.c)
  *   6  scope day blocks      the day cubes of a node, of the excluded rows and of a month (f2sec.c)
  *   7  entity-month section  SEC_SCOPE_ENTITY_MONTH merged (f2sec.c)
  *   8  granule filters       the granule of mode 0 filtered, decoded into vectors and its tids read at every SIMD level the CPU runs, the levels agreeing
@@ -33,6 +33,7 @@
 #include "core/f2/ffi.h"
 #include "core/sift.h"
 #include "f2sec.h"
+#include "test/common/cube.h"
 #include "shim.h"
 #include "test/common/pgshim.h"
 #include "../unit/col/granule/fixture.h"
@@ -271,12 +272,7 @@ scope_run(void *a)
 	Job		   *j = a;
 
 	if (j->arg == 0)
-	{
-		SiftScopeCubeAcc *acc = palloc0(sizeof(SiftScopeCubeAcc));
-
-		if (sift_scube_read((const char *) j->p, j->len, acc))
-			sift_scube_free(acc);
-	}
+		sift_test_cube_read(j->p, j->len);
 	else
 	{
 		SiftTimeStride out[SIFT_GRANULE_ROWS / SIFT_TSTRIDE_ROWS];
@@ -566,18 +562,13 @@ gen_delta(const char *dir)
 static void
 gen_scope(const char *dir)
 {
-	SiftScopeCubeAcc *acc = palloc0(sizeof(SiftScopeCubeAcc));
 	SiftTimeStride s[3] = {{1, 5}, {6, 9}, {-4, 2}};
 	const SiftTimeStride *strides[2] = {s, s + 2};
 	const uint32 nstrides[2] = {2, 1};
 	StringInfoData out;
 
-	acc->row_count = 12;
-	acc->time_min = -3;
-	acc->time_max = 1 << 20;
-	acc->has_time = true;
 	initStringInfo(&out);
-	sift_scube_write(&out, acc);
+	sift_test_seed(4, &out);
 	fz_emit(dir, "scube", 3, 0, out.data, out.len);
 	initStringInfo(&out);
 	sift_tstride_write(&out, 2, nstrides, strides);

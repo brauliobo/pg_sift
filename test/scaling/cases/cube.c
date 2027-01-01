@@ -6,15 +6,12 @@
 
 #include <stdlib.h>
 
-#include "col/f2/del/pend.h"
 #include "op_counters.h"
+#include "test/common/cube.h"
 
 static void
 run_cube(uint32_t g)
 {
-	SiftScopeShape shape = {.nmeas = 1, .ndims = 1};
-	SiftScopeCubeAcc *cube = calloc(1, sizeof(SiftScopeCubeAcc));
-	SiftScopeRows rows;
 	int64	   *key = malloc(sizeof(int64) * g);
 	int64	   *val = malloc(sizeof(int64) * g);
 
@@ -23,18 +20,10 @@ run_cube(uint32_t g)
 		key[i] = i;
 		val[i] = 1;
 	}
-	memset(&rows, 0, sizeof(rows));
-	rows.n = g;
-	rows.dim[0] = key;
-	rows.meas[0] = val;
-	sift_scube_init(cube, shape);
 	OP_BEGIN();
-	sift_scube_add_rows(cube, &rows, NULL, g, NULL, NULL);
-	OP_END();
-	if (sift_scube_group(cube, 0, g - 1) == NULL)
+	if (!sift_test_cube(g, key, val))
 		abort();
-	sift_scube_free(cube);
-	free(cube);
+	OP_END();
 	free(key);
 	free(val);
 }

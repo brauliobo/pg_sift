@@ -6,6 +6,7 @@ mod no_server;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_f2_scope_maint::cube::abi::Section;
 use sift_pg_f2_scope_maint::scope::store::route_rt::pck2_cache::Pck2Cache;
 use std::time::Instant;
 
@@ -38,21 +39,9 @@ extern "C" fn sift_host_alloc(_bytes: usize, _zero: bool, _err: *mut SiftErrBuf)
 #[unsafe(no_mangle)]
 extern "C" fn sift_host_free(_ptr: *mut u8) {}
 
-#[unsafe(no_mangle)]
-extern "C" fn sift_f2s_pg_call_sec_read_raw(
-    _read: *const u8,
-    _arg: *mut u8,
-    _off: u64,
-    _len: u64,
-    _dst: *mut u8,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    SiftStatus::ErrOom
-}
-
 fn probe(cache: &mut Pck2Cache, keys: &[i64], members: &[i64]) -> Vec<bool> {
     let mut keep = vec![false; members.len()];
-    cache.probe_members_clean(ptr::null(), keys, members, &mut keep).unwrap();
+    cache.probe_members_clean(Section::default(), keys, members, &mut keep).unwrap();
     keep
 }
 
@@ -127,15 +116,15 @@ fn pck2_o1_microbench_comparison() {
     }
     let mut keep_a = vec![false; members.len()];
     let mut keep_b = vec![false; members.len()];
-    with_idx.probe_members_clean(ptr::null(), &[785], &members, &mut keep_b).unwrap();
+    with_idx.probe_members_clean(Section::default(), &[785], &members, &mut keep_b).unwrap();
     let t0 = Instant::now();
     for _ in 0..5 {
-        no_idx.probe_members_clean(ptr::null(), &[785], &members, &mut keep_a).unwrap();
+        no_idx.probe_members_clean(Section::default(), &[785], &members, &mut keep_a).unwrap();
     }
     let d_before = t0.elapsed();
     let t1 = Instant::now();
     for _ in 0..5 {
-        with_idx.probe_members_clean(ptr::null(), &[785], &members, &mut keep_b).unwrap();
+        with_idx.probe_members_clean(Section::default(), &[785], &members, &mut keep_b).unwrap();
     }
     let d_after = t1.elapsed();
     assert_eq!(keep_a, keep_b);
@@ -200,12 +189,12 @@ fn pck2_o1_20k_members_hash32_sentinel_and_hash64_fallback() {
     let mut keep_b = vec![false; q_members.len()];
     let t0 = Instant::now();
     for _ in 0..5 {
-        no_idx.probe_members_clean(ptr::null(), &[785], &q_members, &mut keep_a).unwrap();
+        no_idx.probe_members_clean(Section::default(), &[785], &q_members, &mut keep_a).unwrap();
     }
     let d_before = t0.elapsed();
     let t1 = Instant::now();
     for _ in 0..5 {
-        with_idx.probe_members_clean(ptr::null(), &[785], &q_members, &mut keep_b).unwrap();
+        with_idx.probe_members_clean(Section::default(), &[785], &q_members, &mut keep_b).unwrap();
     }
     let d_after = t1.elapsed();
     assert_eq!(keep_a, keep_b);

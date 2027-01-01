@@ -876,7 +876,7 @@ def check_hygiene(tree, paths, sources, update):
                 print(f"{src.path}: {table}[{slot}] requires an extern C function for {function}", file=sys.stderr)
                 ok = False
     used = set()
-    for header in (p for base in ("postgres", "include") for p in (tree / base).rglob("*.[ch]")):
+    for header in (p for base in ("postgres", "include", "test/common") for p in (tree / base).rglob("*.[ch]")):
         for line, text in enumerate(header.read_text().splitlines(), 1):
             match = re.match(r"#define (\w+) .* (sift_vtbl_\w+)\[(\d+)\]", text)
             if match:

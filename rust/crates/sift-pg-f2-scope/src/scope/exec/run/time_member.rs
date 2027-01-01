@@ -108,7 +108,7 @@ pub unsafe fn key_months(
             sc.changed().as_ptr(),
             sc.changed().len() as u32,
         )?;
-        let em_len = sc.meta().entity_month.len;
+        let em_len = sc.meta().entity_month.len();
         let mut need: Vec<i64> = Vec::new();
         for &eid in sift_pg_base::guard::opt_slice(ed.own, ed.nown as usize) {
             let mut mbuf = [0i32; 512];
@@ -221,11 +221,11 @@ unsafe fn read_year_stored_into(
         let (mut c, mut got) = (SiftScopeCubeAccC::default(), false);
         if is_excl {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
-                meta, key_ord, bk, need_m, &raw mut c, &mut got,
+                &*meta, key_ord, bk, need_m, &raw mut c, &mut got,
             )?;
         } else {
             crate::f2::cube::object::sift_rs_f2a_scope_key_year_cube_mask_stored(
-                meta, key_ord, bk, need_m, &raw mut c, &mut got,
+                &*meta, key_ord, bk, need_m, &raw mut c, &mut got,
             )?;
         }
         if got {
@@ -282,7 +282,7 @@ where
                 && sc.changed().is_empty()
                 && !sc.any_dirty()
                 && !sc.need_summary_excl()
-                && m.l2_year.len > 0
+                && m.l2_year.len() > 0
                 && key_ord != u32::MAX
             {
                 let need_m = SiftScopeNeedMaskC {
@@ -295,7 +295,7 @@ where
                     dim_bins: q.dim_bins,
                 };
                 read_year_stored_into(sc.meta(), key_ord, bk, need_m, false, !q.distinct, &mut acc)?;
-                if q.unfiltered_excl && m.excl.len > 0 {
+                if q.unfiltered_excl && m.excl.len() > 0 {
                     read_year_stored_into(sc.meta(), key_ord, bk, need_m, true, !q.distinct, &mut acc)?;
                 }
                 let mut ac = SiftScopeCubeAccC::default();

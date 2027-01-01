@@ -10,7 +10,7 @@ pub(super) use super::build_par_rt::{
     CF2ScopePar, sift_f2s_par_begin, sift_f2s_par_build, sift_f2s_par_end, sift_f2s_par_maps,
 };
 pub(super) use super::cur_rt::{sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_table_deltas_clear};
-pub(super) use super::ent_cb_rt::{sift_f2s_source, src_runs};
+pub(super) use super::ent_cb_rt::sift_f2s_source;
 pub(super) use super::ent_rt::sift_f2s_parts_exact;
 pub(super) use super::io_api::sift_f2s_unnamed_written;
 pub(super) use super::open::sift_f2s_storage_cfg;
@@ -25,16 +25,13 @@ pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
 pub(super) use super::storage_api::{
     sift_f2s_build_pairs, sift_f2s_capture, sift_f2s_commit_scopes, sift_f2s_commit_scopes_cas,
     sift_f2s_cursor_begin_pass, sift_f2s_cursor_close, sift_f2s_cursor_find, sift_f2s_cursor_part, sift_f2s_key_map,
-    sift_f2s_obj_append, sift_f2s_obj_close, sift_f2s_reserve_publication, sift_f2s_scan, sift_f2s_write_object,
-    sift_f2s_write_summary,
+    sift_f2s_obj_close, sift_f2s_reserve_publication, sift_f2s_scan, sift_f2s_write_object, sift_f2s_write_summary,
 };
 pub(super) use super::structs::CScopeParts;
 pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 pub(super) use crate::c::{sift_host_alloc, sift_host_free};
 pub(super) use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SEC_FLAG_NO_CRC};
-pub(super) use crate::f2::cube::abi::{
-    SiftScopePairMapC, SiftScopeRingCandC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeWriteC,
-};
+pub(super) use crate::f2::cube::abi::{SiftScopePairMapC, SiftScopeRingCandC, SiftScopeShapeC};
 pub(super) use crate::f2::cube::build_time::sift_scope_build_abort;
 pub(super) use crate::f2::cube::pairmap::sift_spm_cluster_auto;
 pub(super) use crate::f2::cube::topk::sift_scope_rings_pick;
@@ -53,7 +50,6 @@ pub(super) use crate::scope::store::cfg::maps::{
 pub(super) use crate::scope::store::cfg::structs::{
     CF2Store, CScopeCfgFull, CScopeMapMeasures, sift_pg_store_is_table,
 };
-pub(super) use crate::scope::store::cow::api::sift_handoff_read;
 pub(super) use crate::scope::store::dims::ent_slot::{CLeafShapeAcc, sift_rs_f2b_leaf_shape_step};
 pub(super) use crate::scope::store::dims::rt::{
     sift_f2s_dim_leaf_exact_all, sift_f2s_dim_zones, sift_f2s_dims_infer, sift_f2s_dims_seed,
@@ -103,12 +99,6 @@ pub(super) struct CScopeCopy {
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSiftSecDirEntry,
     crc: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CEntHome {
-    pub entity_id: i64,
-    pub home: i64,
 }
 #[inline]
 pub(crate) unsafe fn use_l1_meas_only(rel: *mut sift_abi::HostRel, shape: &SiftScopeShapeC) -> bool {
@@ -387,31 +377,33 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
         sift_f2s_cursor_close(core::ptr::from_mut(scan).cast());
     }
 }
-pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScopePairMapC) -> u32 {
+pub(super) unsafe fn f2s_clustering(
+    scan: &mut CScopeCursor,
+    pm: *const SiftScopePairMapC,
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let want = sift_spm_cluster_auto(pm);
         let total = (*scan.input).granules;
         Phase::Clustering.visit();
         if want == 0 || total == 0 {
-            return 0;
+            return Ok(0);
         }
         let step = (total / CLUSTER_SAMPLE_GRANULES).max(1);
         let nsample = (total + step - 1) / step;
         let limit = u64::from(nsample) * u64::from(((*pm).nkeys / 8).max(2));
-        let mut runs = vec![CEntHome { entity_id: 0, home: 0 }; SIFT_GRANULE_ROWS];
+        let mut runs = vec![crate::f2::cube::abi::SiftEntHomeC::default(); SIFT_GRANULE_ROWS];
         let mut homes = 0u64;
         for g in (0..total).step_by(step as usize) {
             let idx = sift_f2s_cursor_find(core::ptr::from_mut(scan).cast(), g);
             let p = sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), idx);
-            let src = sift_f2s_source(&*p);
-            let n = src_runs(src.arg.cast(), g, runs.as_mut_ptr());
-            let h: Vec<i64> = runs[..n as usize].iter().map(|r| r.home).collect();
-            homes += u64::from(sift_rs_f2b_distinct_i64_count(&h[..n as usize]));
+            let runs = sift_f2s_source(&*p).runs(g, &mut runs)?;
+            let h: Vec<i64> = runs.iter().map(|r| r.home).collect();
+            homes += u64::from(sift_rs_f2b_distinct_i64_count(&h));
             if homes > limit {
                 break;
             }
         }
-        if homes <= limit { want } else { 0 }
+        Ok(if homes <= limit { want } else { 0 })
     }
 }
 pub(crate) unsafe fn sift_f2s_prepare_table_build(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) {
@@ -582,19 +574,8 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
             if (*scan.cfg.cast::<CScopeCfgFull>()).report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);
             }
-            sift_scope_build_end(b, ptr::null_mut(), sift_pg_w6b_build_stats_ptr());
+            sift_scope_build_end(b, sift_pg_w6b_build_stats_ptr());
         }
         sift_pg_w6b_mem_end(&mut mem);
-    }
-}
-unsafe extern "C" fn copy_handoff(arg: *mut c_void, sec_ptr: *const SiftScopeSectionC, off: u64, len: u64) -> bool {
-    unsafe {
-        let sec = &*sec_ptr;
-        if sec.read as *const () as usize != sift_handoff_read as *const () as usize {
-            return false;
-        }
-        let lz4 =
-            (&raw mut (*sec.arg.cast::<crate::scope::store::spill_handoff::CSiftHandoffReader>()).lz4).cast::<c_void>();
-        sift_scpool_copy_blocks(arg, lz4, sec.off + off, len)
     }
 }

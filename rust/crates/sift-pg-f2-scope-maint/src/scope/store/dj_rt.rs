@@ -7,11 +7,10 @@ use super::pg_leaf::{
 };
 use super::route_members::{CSiftPairCkptV2Hdr, CSiftScopeReadMask};
 use super::scan_storage::{CSiftScopeStorage, sift_rs_f2b_write_sections};
-use super::{CScopeDeltaJournalHdr, CSiftScopeSection, SIFT_SMETA_DICT64};
+use super::{CScopeDeltaJournalHdr, SIFT_SMETA_DICT64};
 use crate::c::sift_host_free;
-use crate::f2::cube::abi::{
-    SiftPairCkptV2HdrC, SiftScopeMetaC, SiftScopePoolC, SiftScopeReadMaskC, SiftScopeSectionC, sift_f2a_scpool_read_fn,
-};
+use crate::cube::abi::Section;
+use crate::f2::cube::abi::{SiftPairCkptV2HdrC, SiftScopeMetaC, SiftScopePoolC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members;
 use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_open_range};
 use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_read_hdr;
@@ -90,15 +89,8 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         }
         let dm_raw = crate::f2::scope::store::common::host_palloc(size_of::<SiftScopeMetaC>(), true)?;
         let dm = dm_raw.cast::<SiftScopeMetaC>();
-        let dsec = SiftScopeSectionC {
-            p: raw.cast::<c_char>(),
-            off: 0,
-            len: u64::from(hdr.raw_len),
-            read: ptr::null(),
-            arg: ptr::null_mut(),
-        };
-        let mut dm_ok = false;
-        sift_rs_f2a_scope_meta_open_range(dm, &dsec, flags, &mut dm_ok)?;
+        let bytes = sift_pg_base::guard::opt_slice(raw.cast::<u8>(), hdr.raw_len as usize);
+        let dm_ok = sift_rs_f2a_scope_meta_open_range(dm, bytes.into(), flags)?;
         let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
         if !dm_ok {
             let _ = sift_rs_f2a_scope_meta_close(m);
@@ -116,8 +108,8 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
             sift_host_free(raw);
             return Ok(());
         }
-        if dmr.l0.len == 0 && m.l0.len > 0 {
-            dmr.l0 = m.l0;
+        if dmr.l0.is_empty() && !m.l0.is_empty() {
+            dmr.l0.set(m.l0.get());
             dmr.slices_off = m.slices_off;
             dmr.l0_off64 = m.l0_off64;
             dmr.hdr.nl0_slices = m.hdr.nl0_slices;
@@ -135,19 +127,19 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         m.hdr.meta_epoch = dmr.hdr.meta_epoch;
         m.hdr.stamps = dmr.hdr.stamps;
         m.parts = dmr.parts;
-        m.partmap = dmr.partmap;
-        if dmr.part_owner.len > 0 {
-            m.part_owner = dmr.part_owner;
+        m.partmap.set(dmr.partmap.get());
+        if !dmr.part_owner.is_empty() {
+            m.part_owner.set(dmr.part_owner.get());
         }
-        if dmr.part_dir.len > 0 {
-            m.part_dir = dmr.part_dir;
+        if !dmr.part_dir.is_empty() {
+            m.part_dir.set(dmr.part_dir.get());
             m.root_v3 = dmr.root_v3;
         }
-        if dmr.dict.len > 0 {
-            m.dict = dmr.dict;
+        if !dmr.dict.is_empty() {
+            m.dict.set(dmr.dict.get());
             m.hdr.flags = (m.hdr.flags & !SIFT_SMETA_DICT64) | (dmr.hdr.flags & SIFT_SMETA_DICT64);
         }
-        m.absorbed = dmr.absorbed;
+        m.absorbed.set(dmr.absorbed.get());
         *ok_out = true;
         Ok(())
     }
@@ -161,15 +153,8 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
     unsafe {
         let hdr = &*hdr_ptr;
         let mut dm: SiftScopeMetaC = FromZeros::new_zeroed();
-        let dsec = SiftScopeSectionC {
-            p: raw.cast::<c_char>(),
-            off: 0,
-            len: u64::from(hdr.raw_len),
-            read: ptr::null(),
-            arg: ptr::null_mut(),
-        };
-        let mut ok = false;
-        sift_rs_f2a_scope_meta_open_range(&mut dm, &dsec, 0, &mut ok)?;
+        let bytes = sift_pg_base::guard::opt_slice(raw.cast::<u8>(), hdr.raw_len as usize);
+        let ok = sift_rs_f2a_scope_meta_open_range(&mut dm, bytes.into(), 0)?;
         if !ok {
             let pgen = (*part).part_gen;
             return sift_pg_seg_corrupt(rel, pgen, c"Invalid scope delta journal object.".as_ptr());
@@ -289,38 +274,29 @@ pub(crate) unsafe fn sift_f2b_hook_unnamed_invariant(count: i32) -> Result<(), s
     let cmsg = CString::new(msg).unwrap_or_default();
     unsafe { sift_pg_invariant_fail(cmsg.as_ptr()) }
 }
-pub(crate) unsafe fn sift_f2b_hook_preserve_check(
-    obj: *const CSiftScopeSection,
-    old: *const CScopeChunkReader,
-    hot: bool,
-) -> bool {
+pub(crate) unsafe fn sift_f2b_hook_preserve_check(obj: Section<'_>, old: *const CScopeChunkReader, hot: bool) -> bool {
     let cr = unsafe { &*old.cast::<CScopeChunkReader>() };
     let start = if hot { cr.hot_start } else { cr.cold_start };
     if start.is_null() {
         return false;
     }
-    let sr = unsafe { &*obj.cast::<SiftScopeSectionC>() };
-    if sr.read != sift_f2a_scpool_read_fn() {
-        return false;
-    }
-    let p = unsafe { &*sr.arg.cast::<SiftScopePoolC>() };
-    p.borrow_source == old.cast()
+    obj.reader::<SiftScopePoolC>().is_some_and(|pool| unsafe { (*pool).borrow_source } == old.cast())
 }
 pub(crate) unsafe fn sift_f2b_hook_pck2_read_hdr(
-    s: *const CSiftScopeSection,
+    s: Section<'_>,
     h_out: *mut CSiftPairCkptV2Hdr,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_pck2_read_hdr(s.cast::<SiftScopeSectionC>(), h_out.cast::<SiftPairCkptV2HdrC>(), ok_out) }
+    unsafe { sift_rs_f2a_pck2_read_hdr(s, h_out.cast::<SiftPairCkptV2HdrC>(), ok_out) }
 }
 pub(crate) unsafe fn sift_f2b_hook_meta_route_secs(
     m_ptr: *const SiftScopeMetaC,
-    member_keys_out: &mut *const CSiftScopeSection,
-    pair_ckpt_v2_out: &mut *const CSiftScopeSection,
+    member_keys_out: &mut Section<'static>,
+    pair_ckpt_v2_out: &mut Section<'static>,
 ) {
     let m = unsafe { &*m_ptr };
-    *member_keys_out = (&raw const m.member_keys).cast::<CSiftScopeSection>();
-    *pair_ckpt_v2_out = (&raw const m.pair_ckpt_v2).cast::<CSiftScopeSection>();
+    *member_keys_out = unsafe { m.member_keys.get().unbound() };
+    *pair_ckpt_v2_out = unsafe { m.pair_ckpt_v2.get().unbound() };
 }
 pub(crate) unsafe fn sift_f2b_hook_rmask_member_one(
     m_ptr: *const crate::cube::abi::SiftScopeMetaC,
@@ -329,7 +305,7 @@ pub(crate) unsafe fn sift_f2b_hook_rmask_member_one(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_rs_f2a_scope_rmask_members(
-            m_ptr,
+            &*m_ptr,
             &key,
             1,
             ptr::null(),

@@ -266,17 +266,14 @@ pub(crate) unsafe fn sift_f2s_list_cube_layout(meta: *const c_void, out: *mut c_
         crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_list_cube_layout(meta.cast(), out.cast()));
     }
 }
-pub(crate) unsafe extern "C" fn sift_f2s_member_mask(
-    arg: *mut crate::scope::store::structs::CScopeParts,
-    members: *const i64,
-    n: u32,
-    first: u32,
-    ng: u32,
-    keep: *mut bool,
-) {
-    unsafe {
-        crate::pg_try_fn((*arg).rel, || sift_rs_f2b_member_mask(&*arg, members, n, first, ng, keep));
-    }
+pub(crate) unsafe fn sift_f2s_member_mask(
+    p: *mut crate::scope::store::structs::CScopeParts,
+    members: &[i64],
+    granules: core::ops::Range<u32>,
+    keep: &mut [bool],
+) -> Result<(), sift_host::SiftError> {
+    let (n, ng) = (members.len() as u32, granules.len() as u32);
+    unsafe { sift_rs_f2b_member_mask(&*p, members.as_ptr(), n, granules.start, ng, keep.as_mut_ptr()) }
 }
 pub(crate) unsafe fn sift_f2s_span_rows(
     p: &crate::scope::store::structs::CScopeParts,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::out::ScopeOut;
 use core::ffi::c_void;
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn day_entry_as_cube_direct(
@@ -47,7 +48,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
         for de in sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize) {
             let acc = day_entry_as_cube_direct(dr, de, cshape);
             let mid = scope_month_of(sift_scope_day_start(de.day_id));
-            sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc, ptr::null())?;
+            sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc)?;
         }
         Ok(())
     }
@@ -84,7 +85,7 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
             }
             let dst_cube =
                 &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)[yr_tbl.n as usize - 1].cube;
-            scube_merge_inner(dst_cube, &me.cube, ptr::null())?;
+            scube_merge_inner(dst_cube, &me.cube)?;
         }
         Ok(())
     }
@@ -121,12 +122,12 @@ pub(crate) fn sday_write_cube_vec(
 pub unsafe fn sift_rs_f2a_sday_write_cube(
     t: *const SiftScopeDayTableC,
     idx: u32,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut buf = Vec::new();
         sday_write_cube_vec(&*t, idx, &mut buf)?;
-        si_append(out, &buf)
+        out.append(&buf)
     }
 }
 pub(super) fn day_pack_mode_for_range(
@@ -233,15 +234,15 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     dt: *const SiftScopeDayTableC,
     start: u32,
     nentries: u32,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     base: u64,
     entry: *mut SiftScopeDayBlockEntryC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cur_len = sift_f2a_write_len(out);
+        let cur_len = out.len();
         let mut buf = Vec::new();
         dayblock_pack_month_vec(key_ord, month_id, &*dt, start, nentries, cur_len - base, &mut buf, &mut *entry)?;
-        crate::f2::cube::write_bytes_st(out, &buf)
+        out.append(&buf)
     }
 }
 pub(crate) unsafe fn dayblock_raw_inner<'a>(
@@ -279,7 +280,7 @@ pub(crate) unsafe fn dayblock_put_inner(
                 sift_scube_free(c);
                 return Ok(false);
             }
-            let res = scube_merge_inner(out, c, ptr::null());
+            let res = scube_merge_inner(out, c);
             sift_scube_free(c);
             res?;
         } else {

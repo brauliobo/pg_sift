@@ -3,9 +3,7 @@ use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_S
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
-use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_read, sift_scpool_close,
-};
+use crate::f2::cube::pool::{sift_rs_f2a_scpool_init_blk, sift_scpool_close};
 use crate::f2::scope::common::{
     SEC_SCOPE_CHUNK, SIFT_SCOPEREF_ACTIVE, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_OPEN_LAZY_TOPK,
 };
@@ -55,27 +53,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_close(obj: *mut CScopeObjectOutput) -
         let o = &mut *obj;
         sift_scpool_close(&mut o.pool);
         Ok(())
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_cow_obj_append(
-    arg: *mut CScopeObjectOutput,
-    bytes: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let o = &mut *arg;
-        sift_rs_f2a_scpool_append(&mut o.pool, bytes, len)
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_cow_obj_read(
-    arg: *mut CScopeObjectOutput,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let o = &mut *arg;
-        sift_rs_f2a_scpool_read(&raw mut o.pool, off, len, dst)
     }
 }
 pub(crate) fn sift_f2b_hook_cow_obj_limit() -> u64 {

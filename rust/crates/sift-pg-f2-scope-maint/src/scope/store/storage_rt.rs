@@ -9,8 +9,9 @@ pub(crate) use super::scan_rt::{
 };
 use super::scan_storage::CSiftScopeStorage;
 use crate::c::sift_host_free;
+use crate::cube::object::part_at;
 use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_READY, SIFT_SCOPE_STALE, SIFT_SCOPEREF_HELD};
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
+use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::scope::common::{SEC_SCOPE_CHUNK, SIFT_DERIVED_STALE, SIFT_SCOPEREF_ACTIVE, SIFT_SMETA_OPEN_LAZY_TOPK};
 use crate::scope::store::cfg::hooks::{
@@ -362,25 +363,12 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                         break;
                     }
                 }
-                let mut mg = Vec::with_capacity(m.hdr.nparts as usize);
-                for i in 0..m.hdr.nparts {
-                    let mut pe = SiftScopePartMapEntryC::default();
-                    status = sift_f2a_scope_part_at((&raw const m), i, &mut pe);
-                    if status.is_err() {
-                        break;
-                    }
-                    mg.push(pe.part_gen);
-                }
-                if status.is_ok() {
+                let gens = (0..m.hdr.nparts).map(|i| Ok(part_at(&m, i)?.part_gen)).collect::<Result<Vec<_>, _>>();
+                status = gens.as_ref().map(drop).map_err(Clone::clone);
+                if let Ok(mg) = &gens {
                     let mut ret = vec![0u64; m.hdr.nparts as usize];
                     let mut nret = 0u32;
-                    let has_ret = sift_rs_f2b_readiness_retired(
-                        &lg,
-                        opt_slice(mg.as_ptr(), m.hdr.nparts as usize),
-                        pl.npartitions,
-                        ret.as_mut_ptr(),
-                        &mut nret,
-                    );
+                    let has_ret = sift_rs_f2b_readiness_retired(&lg, mg, pl.npartitions, ret.as_mut_ptr(), &mut nret);
                     if has_ret {
                         let cap = (lg.len() as u32).max(1);
                         let (mut live, mut nm, mut cov) = (

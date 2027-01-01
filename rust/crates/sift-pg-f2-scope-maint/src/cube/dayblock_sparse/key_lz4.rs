@@ -39,7 +39,7 @@ pub(crate) unsafe fn sparse_merge_day_inner(
 pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     key_ord: u32,
     dt: *const SiftScopeDayTableC,
-    out_buf: *mut u8,
+    out: &mut Vec<u8>,
     entry: &mut SiftScopeDayBlockEntryC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             flags: SIFT_DAYBLOCK_KEY_PACK | if is_lz4 { SIFT_DAYBLOCK_LZ4 } else { 0 },
             pad: [0; 3],
         };
-        si_append(out_buf.cast(), stored_bytes)?;
+        out.extend_from_slice(stored_bytes);
         *ok_out = true;
         Ok(())
     }

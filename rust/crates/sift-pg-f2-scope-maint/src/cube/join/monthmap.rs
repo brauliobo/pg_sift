@@ -1,4 +1,6 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn merge_and_free_days(
@@ -13,7 +15,7 @@ pub(crate) unsafe fn merge_and_free_days(
             st = sift_rs_f2a_smonth_from_days(months, shape, td);
         }
         if st.is_ok() && !days.is_null() {
-            st = sift_rs_f2a_sday_merge(days, shape, td, ptr::null());
+            st = sift_rs_f2a_sday_merge(days, shape, td);
         }
         sift_sday_free(td);
         st
@@ -30,14 +32,14 @@ unsafe fn merge_excl_into(
         crate::cube::ensure_key_excl(dstp, shape)?;
         &mut *(*dstp)
     };
-    unsafe { sift_rs_f2a_scube_merge(&mut dst.all, ea, ptr::null()) }?;
-    unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, em, ptr::null()) }?;
-    unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, ed, ptr::null()) }
+    unsafe { sift_rs_f2a_scube_merge(&mut dst.all, ea) }?;
+    unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, em) }?;
+    unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, ed) }
 }
 pub(super) unsafe fn decode_node_block(
     spec_shape: SiftScopeShapeC,
     spec_flags: u32,
-    meta: *const SiftScopeMetaC,
+    meta: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     blk: *const c_char,
     blk_len: u32,
@@ -52,8 +54,7 @@ pub(super) unsafe fn decode_node_block(
     c_excl: *mut *mut SiftKeyExclC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let bsec =
-            SiftScopeSectionC { p: blk, len: u64::from(blk_len), off: 0, read: ptr::null(), arg: ptr::null_mut() };
+        let bsec = Section::from(sift_pg_base::guard::opt_slice(blk.cast::<u8>(), blk_len as usize));
         let base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
         let cbase = if (nd.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { 0 } else { base };
         let read_blk_cube =
@@ -64,8 +65,8 @@ pub(super) unsafe fn decode_node_block(
                 let mut c = SiftScopeCubeAccC::default();
                 let mut ok = false;
                 sift_rs_f2a_scube_read_ext(
-                    meta,
-                    ptr::from_ref(&bsec),
+                    Some(meta),
+                    bsec,
                     u64::from(off - rel_base),
                     len,
                     need_all(),
@@ -82,7 +83,7 @@ pub(super) unsafe fn decode_node_block(
         let mut merge_st: Result<(), sift_host::SiftError> = Ok(());
         for dst in [all, c_all] {
             if merge_st.is_ok() && !dst.is_null() {
-                merge_st = sift_rs_f2a_scube_merge(dst, &c, ptr::null());
+                merge_st = sift_rs_f2a_scube_merge(dst, &c);
             }
         }
         sift_scube_free(&mut c);
@@ -116,7 +117,7 @@ pub(super) unsafe fn decode_node_block(
                 let mut mst: Result<(), sift_host::SiftError> = Ok(());
                 for (dst, sh) in [(months, spec_shape), (c_months, c_shape)] {
                     if mst.is_ok() && !dst.is_null() {
-                        mst = sift_rs_f2a_smonth_merge_cube(dst, sh, cell.month_id, &mc, ptr::null());
+                        mst = sift_rs_f2a_smonth_merge_cube(dst, sh, cell.month_id, &mc);
                     }
                 }
                 sift_scube_free(&mut mc);
@@ -152,7 +153,7 @@ pub(super) unsafe fn decode_node_block(
                     st = sift_rs_f2a_smonth_from_days(months, spec_shape, &raw const td);
                 }
                 if st.is_ok() && !days.is_null() {
-                    st = sift_rs_f2a_sday_merge(days, spec_shape, &raw const td, ptr::null());
+                    st = sift_rs_f2a_sday_merge(days, spec_shape, &raw const td);
                 }
                 let st2 = if st.is_ok() {
                     merge_and_free_days(&raw mut td, c_shape, if need_mo { c_months } else { ptr::null_mut() }, c_days)
@@ -218,18 +219,13 @@ unsafe fn join_ring(
             }
             let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut k = 0u32;
-            sift_rs_f2a_scope_topk_get_ring(s.meta, s.root, ring, slot.as_mut_ptr(), &mut k)?;
-            let ord = if s.root_ord != u32::MAX {
-                s.root_ord
-            } else {
-                let mut o = 0u32;
-                sift_rs_f2a_scope_root_ordinal(&*s.meta, s.root, &mut o)?;
-                o
-            };
+            sift_rs_f2a_scope_topk_get_ring(&*s.meta, s.root, ring, slot.as_mut_ptr(), &mut k)?;
+            let ord =
+                if s.root_ord != u32::MAX { s.root_ord } else { sift_rs_f2a_scope_root_ordinal(&*s.meta, &*s.root)? };
             let mut excl = 0u64;
-            sift_rs_f2a_scope_ring_excl_mask_ord(s.meta, ord, ring, &mut excl)?;
+            sift_rs_f2a_scope_ring_excl_mask_ord(&*s.meta, ord, ring, &mut excl)?;
             let is_partial = k == SIFT_SCOPE_TOPK_CAP as u32
-                || (sift_scope_ring_present(s.meta, &*s.root, ring) && sift_scope_ring_partial(&*s.root, ring));
+                || (sift_scope_ring_present(&*s.meta, &*s.root, ring) && sift_scope_ring_partial(&*s.root, ring));
             if is_partial {
                 if k > 0 {
                     let mut last = slot[(k - 1) as usize];
@@ -314,25 +310,15 @@ pub(super) unsafe fn join_rings(
             }
         }
         if status.is_ok() && any {
-            let data = palloc(256, false).cast::<c_char>();
-            let mut slot = StringInfoDataC { data, len: 0, maxlen: 256, cursor: 0 };
-            status = sift_rs_f2a_rings_write(
-                h.as_ptr(),
-                nrings,
-                partial,
-                wide,
-                ptr::from_mut(&mut slot).cast(),
-                &mut rec.root,
-            );
-            if status.is_ok() {
+            status = pg_bytes(256).and_then(|mut slot| {
+                sift_rs_f2a_rings_write(h.as_ptr(), nrings, partial, wide, &mut slot, &mut rec.root)?;
                 if !rec.excl.is_null() {
                     sift_rings_excl_masks(h.as_ptr(), nrings, (&mut *rec.excl).ring_excl_mask.as_mut_ptr());
                 }
-                rec.topk = slot.data;
+                rec.topk = slot.into_raw().data;
                 rec.topk_wide = wide;
-            } else {
-                pfree(slot.data);
-            }
+                Ok(())
+            });
         }
         for hr in h.iter_mut().take(nrings as usize) {
             sift_topk_release(hr);
@@ -341,7 +327,7 @@ pub(super) unsafe fn join_rings(
     }
 }
 unsafe fn map_months(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     map: &[u32],
     acc: &mut SiftMonthMapAccC,
@@ -396,8 +382,7 @@ pub(super) unsafe fn join_monthmap(
             let mut at = 0u32;
             for i in 0..rr.l1_count {
                 base.push(at);
-                let mut nd = SiftScopeL1NodeC::default();
-                sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut nd)?;
+                let nd = node_at(&*s.meta, rr.l1_first + i)?;
                 at += u32::from(nd.nrefs);
             }
             maps.push(vec![NO_ORD; at as usize]);
@@ -412,8 +397,7 @@ pub(super) unsafe fn join_monthmap(
             };
             if has_dirty {
                 let rr = &*src[si].root;
-                let mut old_nd = SiftScopeL1NodeC::default();
-                sift_f2a_scope_node_at(src[si].meta, rr.l1_first + (ni as u32), &mut old_nd)?;
+                let old_nd = node_at(&*src[si].meta, rr.l1_first + (ni as u32))?;
                 let mask = sift_pg_base::guard::opt_slice(src[si].dirty_refs, (bases[si].len()) as usize)[ni];
                 for q in 0..(old_nd.nrefs as usize) {
                     if (mask & (1u64 << q)) == 0 {
@@ -433,7 +417,7 @@ pub(super) unsafe fn join_monthmap(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for (si, s) in src.iter().enumerate() {
             if !s.root.is_null() {
-                status = map_months(s.meta, s.root, &maps[si], acc);
+                status = map_months(&*s.meta, s.root, &maps[si], acc);
                 if !status.is_ok() {
                     break;
                 }
@@ -447,16 +431,13 @@ pub(super) unsafe fn join_monthmap(
                     sift_pg_base::guard::opt_slice_mut(ent.ord, ent.n as usize).sort_unstable();
                 }
             }
-            let data = palloc(256, false).cast::<c_char>();
-            let mut mm = StringInfoDataC { data, len: 0, maxlen: 256, cursor: 0 };
-            status = sift_rs_f2a_mmap_write(acc, total, ptr::null(), ptr::from_mut(&mut mm).cast());
-            if status.is_ok() {
-                rec.monthmap = mm.data;
-                rec.root.monthmap_len = mm.len as u32;
+            status = pg_bytes(256).and_then(|mut mm| {
+                sift_rs_f2a_mmap_write(acc, total, Section::EMPTY, &mut mm)?;
+                rec.root.monthmap_len = mm.len() as u32;
+                rec.monthmap = mm.into_raw().data;
                 rec.root.flags |= SIFT_L2_HAS_MONTHMAP;
-            } else {
-                pfree(mm.data);
-            }
+                Ok(())
+            });
         }
         sift_mmap_free(acc);
         status

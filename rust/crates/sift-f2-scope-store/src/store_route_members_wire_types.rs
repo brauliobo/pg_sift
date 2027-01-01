@@ -12,13 +12,3 @@ pub struct CSiftPairCkptV2Hdr {
     pub blocks_off: u64,
     pub data_off: u64,
 }
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPairBlockV2 {
-    pub first_member: i64,
-    pub data_off: u64,
-    pub data_len: u32,
-    pub nmembers: u16,
-    pub flags: u16,
-}

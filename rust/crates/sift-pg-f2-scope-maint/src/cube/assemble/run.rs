@@ -1,9 +1,9 @@
 use super::*;
+use crate::cube::abi::Section;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_refresh_run(
     job: *mut crate::cube::abi::RustRefreshJob,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let mut dead = vec![false; (nl0 as usize).max(1)];
         for i in 0..nl0 {
             let mut sl = SiftScopeL0SliceEntryC::default();
-            scope_slice_at(old, i, &mut sl)?;
+            scope_slice_at(&*old, i, &mut sl)?;
             dead[i as usize] = sl.cube_len == 0;
         }
         for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize) {
@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let pool_inline = sift_refresh_pool_inline(&*snap.spec_ptr);
         let own_scratch = sinfo.scratch.is_null();
         let mut scratch_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        let mut rebuilt = crate::f2::cube::empty_section();
+        let mut rebuilt = Section::EMPTY;
         let st = sift_f2a_rjob_subbuild(
             job,
             src,
@@ -140,20 +140,17 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             return st;
         }
         let mut fresh: SiftScopeMetaC = FromZeros::new_zeroed();
-        let mut open_ok = false;
-        let st = sift_rs_f2a_scope_meta_open_range(&raw mut fresh, &rebuilt, 0, &mut open_ok);
-        if !st.is_ok() || !open_ok {
+        let opened = sift_rs_f2a_scope_meta_open_range(&mut fresh, rebuilt, 0);
+        if !matches!(opened, Ok(true)) {
             pfree(swap);
             if own_scratch {
                 sift_scpool_close(&raw mut scratch_pool);
             }
             sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
-            return if !st.is_ok() {
-                st
-            } else {
+            return opened.and_then(|_| {
                 Err(crate::err_of(SiftStatus::ErrInvariant, "scope refresh: the rebuilt nodes do not open"))
-            };
+            });
         }
         let fresh = &mut fresh;
         let cur_cx = sift_host_current_mcxt();
@@ -162,13 +159,13 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         sift_rs_f2a_scpool_init(&raw mut pool, cur_cx, pool_inline)?;
         sift_rs_f2a_scpool_init_entries(&raw mut entries_pool, cur_cx)?;
         let (pool, entries_pool) = (&mut pool, &mut entries_pool);
-        pool.borrow_source = if !sinfo.output.is_null() { (&*sinfo.output).borrow_source } else { ptr::null() };
+        pool.borrow_source = sinfo.output.borrow_source();
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
         let mut nentries = 0u32;
         let swap_s = sift_pg_base::guard::opt_slice(swap, (base) as usize);
         for i in 0..base {
             let mut e = SiftScopeL0SliceEntryC::default();
-            scope_slice_at(old, i, &mut e)?;
+            scope_slice_at(&*old, i, &mut e)?;
             if dead[i as usize] && renumber {
                 continue;
             }
@@ -181,19 +178,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                     e = swr.entry;
                     sift_rs_f2a_scpool_append(pool, swr.bytes.cast(), u64::from(e.cube_len))?;
                 } else {
-                    let mut coff = 0u64;
-                    sift_rs_f2a_scope_l0_cube_off(old, i, &e, &mut coff)?;
-                    let mut borrowed = false;
-                    sift_rs_f2a_scpool_borrow(
-                        ptr::from_mut(pool).cast(),
-                        &oldr.l0,
-                        coff,
-                        u64::from(e.cube_len),
-                        &mut borrowed,
-                    )?;
-                    if !borrowed {
-                        sift_rs_f2a_scpool_append_section(pool, &oldr.l0, coff, u64::from(e.cube_len))?;
-                    }
+                    let coff = sift_rs_f2a_scope_l0_cube_off(&*old, i, &e)?;
+                    pool_take(pool, oldr.l0.get(), coff, u64::from(e.cube_len))?;
                 }
             }
             e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;
@@ -224,9 +210,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         for i in 0..fresh.hdr.nl0_slices {
             let mut e = SiftScopeL0SliceEntryC::default();
             scope_slice_at(fresh, i, &mut e)?;
-            let mut coff = 0u64;
-            sift_rs_f2a_scope_l0_cube_off(fresh, i, &e, &mut coff)?;
-            sift_rs_f2a_scpool_append_section(pool, &fresh.l0, coff, u64::from(e.cube_len))?;
+            let coff = sift_rs_f2a_scope_l0_cube_off(fresh, i, &e)?;
+            sift_rs_f2a_scpool_append_section(pool, fresh.l0.get(), coff, u64::from(e.cube_len))?;
             e.cube_off = (pool.len - u64::from(e.cube_len)) as u32;
             sift_rs_f2a_scpool_append(entries_pool, ptr::from_ref(&e).cast(), esz)?;
             nentries += 1;
@@ -237,8 +222,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             p.hdr = oldr.hdr;
             p.hdr.flags = (p.hdr.flags & !SIFT_SMETA_DICT64) | (fresh.hdr.flags & SIFT_SMETA_DICT64);
             p.pairs = snap.pairs;
-            if snap.nchanged == 0 && oldr.pair_ckpt_v2.len > 0 {
-                p.pair_ckpt_v2 = oldr.pair_ckpt_v2;
+            if snap.nchanged == 0 && oldr.pair_ckpt_v2.len() > 0 {
+                p.pair_ckpt_v2.set(oldr.pair_ckpt_v2.get());
             }
             p.map_meas = ptr::from_ref(&oldr.map_meas).cast();
             p.base_bins = if oldr.has_base_bins { ptr::from_ref(&oldr.base_bins).cast() } else { ptr::null() };
@@ -257,19 +242,23 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             p.parts = snap.parts;
             p.part_owners = snap.part_ids;
             p.part_phys_first = snap.part_phys_first;
-            p.l0 = sift_scpool_section(pool);
+            p.l0.set(sift_scpool_section(pool));
             p.l0_entries = ptr::null();
-            p.l0_entries_sec = sift_scpool_section(entries_pool);
+            p.l0_entries_sec.set(sift_scpool_section(entries_pool));
             p.l0_nentries = nentries;
-            p.dict = if fresh.dict.len == oldr.dict.len && oldr.dict.len > 0 { oldr.dict } else { fresh.dict };
+            p.dict.set(if fresh.dict.len() == oldr.dict.len() && oldr.dict.len() > 0 {
+                oldr.dict.get()
+            } else {
+                fresh.dict.get()
+            });
             p.dim_desc = oldr.dim_desc.as_ptr();
             p.ndims_meta = oldr.ndims_meta;
             p.rollup_def = oldr.rollup_def.as_ptr();
             p.nrollups_meta = oldr.nrollups_meta;
-            if oldr.ent_route.len != 0 || fresh.ent_route.len != 0 {
+            if oldr.ent_route.len() != 0 || fresh.ent_route.len() != 0 {
                 p.route_merge = true;
-                p.route_a = oldr.ent_route;
-                p.route_b = fresh.ent_route;
+                p.route_a.set(oldr.ent_route.get());
+                p.route_b.set(fresh.ent_route.get());
                 p.retired_gens = snap.retired_gens;
                 p.nretired_gens = snap.nretired_gens;
                 p.route_max_gen = snap.max_part_gen;
@@ -285,21 +274,14 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 snap.part_ids,
                 snap.nparts as usize,
             ));
-        if oldr.topk_packed {
-            let mut tok = false;
-            sift_rs_f2a_scope_meta_ensure_topk(old.cast_mut(), &mut tok)?;
-            if !tok {
-                return Err(crate::err_of(
-                    SiftStatus::ErrCorruptOtherData,
-                    "corrupt scope object: malformed topk section",
-                ));
-            }
+        if !sift_rs_f2a_scope_meta_ensure_topk(&*old)? {
+            return Err(crate::err_of(SiftStatus::ErrCorruptOtherData, "corrupt scope object: malformed topk section"));
         }
         let mut fast_done = super::delta_journal::refresh_try_delta_journal(
             job,
             &snap,
             &sinfo,
-            old,
+            &*old,
             fresh,
             em,
             renumber,
@@ -311,7 +293,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         if !fast_done && !old_bloated {
             sift_rs_f2a_refresh_try_patch(
                 job,
-                old,
+                &*old,
                 fresh,
                 em,
                 renumber,
@@ -335,10 +317,9 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         super::stream::refresh_run_stream_assembly(
             job,
             src,
-            out,
             &snap,
             &sinfo,
-            old,
+            &*old,
             fresh,
             em,
             pool,

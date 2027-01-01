@@ -29,15 +29,16 @@ use super::super::types::{
 use super::{CSiftScopeStorage, sift_pg_f2_store_open};
 use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
 use crate::f2::cube::abi::{
-    SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC, SiftScopeShapeC,
+    SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeMetaC, SiftScopeNeedMaskC, SiftScopeShapeC,
 };
 use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::object::sift_scope_dset_filter_meas;
+use crate::f2::cube::route_api::object::sift_scope_key_cube_mask;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
 use crate::f2::scope::common::{
     SIFT_SCOPE_NO_MONTH, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_OPEN_LAZY_TOPK,
 };
-use crate::host::{sift_f2_store_attr_leaves, sift_plan_scope_map_get, sift_scope_key_cube_mask};
+use crate::host::{sift_f2_store_attr_leaves, sift_plan_scope_map_get};
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use crate::scope::store::pg::fact_table::FactTable;
 use core::ffi::c_void;
@@ -86,11 +87,10 @@ pub(super) unsafe fn key_cube_shape(
     key: u32,
     need: SiftScopeNeedMaskC,
 ) -> Option<SiftScopeShapeC> {
-    let (mut root, mut cube) = (SiftScopeL2RootC::default(), SiftScopeCubeAccC::default());
+    let mut cube = SiftScopeCubeAccC::default();
     unsafe {
-        let root = scope_root_at(meta, key, &mut root).cast();
-        let out = &mut cube;
-        if !sift_scope_key_cube_mask(meta.cast(), root, SIFT_SCOPE_NO_MONTH, need, out) {
+        let root = scope_root_at(&*meta, key);
+        if !sift_scope_key_cube_mask(&*meta, (&raw const root).cast(), SIFT_SCOPE_NO_MONTH, need, &mut cube) {
             return None;
         }
         let shape = cube.shape;
@@ -466,7 +466,7 @@ impl LayoutReader<'_> {
             let (flags, raw) = (meta.hdr.flags, ptr::from_ref(meta).cast());
             let dims = &mut self.stored.dims;
             sift_f2s_dims_layout(self.store.cast(), raw, ptr::from_mut(dims).cast());
-            dims.has_entity_month = flags & SIFT_SMETA_ENTITY_MONTH != 0 && meta.entity_month.len > 0;
+            dims.has_entity_month = flags & SIFT_SMETA_ENTITY_MONTH != 0 && meta.entity_month.len() > 0;
             dims.has_em_day_masks = dims.has_entity_month && flags & SIFT_SMETA_EM_DAY_MASKS != 0;
             dims.has_dsets = flags & SIFT_SMETA_DSETS != 0;
             sift_f2s_list_cube_layout(raw, ptr::from_mut(dims).cast());

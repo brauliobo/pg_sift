@@ -22,7 +22,7 @@ const _: () = assert!(size_of::<CSiftScopeRowHits>() == 16);
 use super::absorb_delta_rt::{sift_f2b_hook_patch_counted_info, sift_f2b_hook_patch_counted_meas_ptrs};
 use super::absorb_rt::{
     sift_f2b_hook_absorbed_rows_get, sift_f2b_hook_exclude_absorbed_info, sift_f2b_hook_rows_set_excluded,
-    sift_f2b_hook_view_counts_cells, sift_f2b_hook_view_source_init,
+    sift_f2b_hook_view_counts_cells,
 };
 /* ---- 1. absorb.c ---- */
 pub(crate) fn sift_f2s_absorbs(smeta_flags: u32) -> bool {
@@ -112,13 +112,6 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
         }
         Ok(())
     }
-}
-pub(crate) unsafe fn sift_rs_f2b_view_source(
-    p: &crate::scope::store::structs::CScopeParts,
-    view: i32,
-    out: *mut c_void,
-) {
-    unsafe { sift_f2b_hook_view_source_init(p, view, out.cast()) };
 }
 pub(crate) unsafe fn sift_f2s_absorbed_count(
     p: &crate::scope::store::structs::CScopeParts,

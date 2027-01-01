@@ -7,28 +7,28 @@ use super::super::pg_leaf::sift_pg_mcxt_create;
 use super::super::slot_meta_rt::{sift_f2s_parts_in_manifest, sift_f2s_parts_of_manifest};
 use super::super::storage_api::{
     sift_f2s_commit_scopes, sift_f2s_fuse_parts_gen_map, sift_f2s_fuse_srcs_close, sift_f2s_fuse_srcs_open,
-    sift_f2s_obj_append, sift_f2s_obj_init, sift_f2s_write_object,
+    sift_f2s_obj_init, sift_f2s_write_object,
 };
 use super::super::structs::CScopeParts;
 use super::*;
-use crate::f2::cube::abi::{
-    SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopeSectionC, SiftScopeWriteC,
-};
+use crate::cube::abi::Section;
+use crate::f2::cube::abi::{SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC};
 use crate::f2::cube::build_time::sift_scope_build_abort;
 use crate::f2::cube::pairmap::sift_spm_cluster_auto;
 use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_open_range};
+use crate::f2::cube::spill::Spill;
 use crate::scope::store::Phase;
 use crate::scope::store::abi::{
-    CF2ScopeFuse, CF2sShapes, CFuseParSrcs, CLz4Reader, CScopeBuildSpec, CScopeLeafShape, CScopeStorageFull,
+    CF2ScopeFuse, CF2sShapes, CFuseParSrcs, CScopeBuildSpec, CScopeLeafShape, CScopeStorageFull,
     SIFT_SCOPE_PART_ALIGN_GRANS, SIFT_SCOPEREF_PREBUILT, SIFT_SMETA_CLUSTERED, SIFT_SMETA_L1_MEAS_ONLY,
     SIFT_SMETA_L2_ONLY, SIFT_SMETA_OPEN_LAZY_TOPK, with_refreshes,
 };
 use crate::scope::store::cfg::api::sift_f2s_cfg;
 use crate::scope::store::cfg::maps::sift_f2s_bind_maps;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
-use crate::scope::store::cow::api::{sift_lz4r_read, sift_lz4w_write};
 use crate::scope::store::lineage::api::sift_f2s_dims_hold;
 use crate::scope::store::list::meas_rt::sift_f2s_bind_lists;
+use crate::scope::store::types::CScopeObjectOutput;
 use crate::scope::store::types::{CGenMap, CManifestRead};
 use crate::shared::SiftPartDesc;
 use core::ffi::c_void;
@@ -137,16 +137,17 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
                     sift_pg_w6b_buffile_create_fs(fz.fs.cast(), cname.as_ptr(), &mut f)
                 });
             }
-            let mut lz4w = [0u64; 172];
+            let mut spill = Spill::for_file(f, fcx.cast());
             let mut disk_len = 0u64;
-            crate::pg_result(fz.index, || sift_pg_w6b_lz4w_init(lz4w.as_mut_ptr().cast(), f, fcx.cast()));
-            wb.out = FromZeros::new_zeroed();
-            wb.out.append = sift_lz4w_write as *const c_void;
-            wb.out.arg = lz4w.as_mut_ptr().cast();
-            sift_scope_build_end(wb.b.cast(), ptr::null_mut(), ptr::null_mut());
+            let build = wb.b.cast::<crate::cube::abi::RustScopeBuild>();
+            (*build).spec.output = OutRef::new(&mut spill);
+            sift_scope_build_end(build, ptr::null_mut());
             wb.b = ptr::null_mut();
             close_probe(&wb.pm);
-            crate::pg_result(fz.index, || sift_pg_w6b_lz4w_finish(lz4w.as_mut_ptr().cast(), &mut disk_len));
+            crate::pg_result(fz.index, || {
+                disk_len = spill.finish()?;
+                Ok(())
+            });
             drop(old);
             if !fz.fs.is_null() {
                 sift_pg_w6b_buffile_close(&mut f, false);
@@ -188,18 +189,12 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
                 sift_pg_w6b_buffile_open_fs(fz.fs.cast(), cname.as_ptr(), &mut fh)?;
                 fh
             };
-            let mut reader: CLz4Reader = FromZeros::new_zeroed();
+            let mut reader = Spill::for_file(f, sift_pg_base::pg::externs::CurrentMemoryContext);
             let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
-            sift_pg_w6b_lz4r_open((&raw mut reader).cast(), f.cast(), disk_len)?;
-            let sec = SiftScopeSectionC {
-                p: ptr::null(),
-                len: reader.raw_len,
-                off: 0,
-                read: sift_lz4r_read as *const c_void,
-                arg: (&raw mut reader).cast(),
-            };
+            reader.open_finished(disk_len)?;
+            let sec = Section::shared(&raw mut reader, reader.raw_len());
             let mut meta_open = false;
-            if !sift_scope_meta_open_range(&mut m, &sec, SIFT_SMETA_OPEN_LAZY_TOPK) {
+            if !sift_scope_meta_open_range(&mut m, sec, SIFT_SMETA_OPEN_LAZY_TOPK) {
                 ok = false;
             } else {
                 meta_open = true;
@@ -210,15 +205,14 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
                     if !ok {
                         break;
                     }
-                    let mut pe = SiftScopePartMapEntryC::default();
-                    let e = &*scope_part_at(&m, j, &mut pe);
+                    let e = scope_part_at(&m, j);
                     seen.push((e.part_gen, e.ngranules));
                 }
             }
             if meta_open {
                 sift_scope_meta_close(&mut m);
             }
-            sift_pg_w6b_lz4r_close((&raw mut reader).cast());
+            reader.free();
             if !fz.fs.is_null() {
                 sift_pg_w6b_buffile_close(&mut f, false);
             }
@@ -444,18 +438,13 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
             }
             let mut gm = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
             let mut srcs = CFuseParSrcs::default();
-            let mut out = [0u64; 185];
-            let mut output = SiftScopeWriteC {
-                append: sift_f2s_obj_append as *const c_void,
-                arg: out.as_mut_ptr().cast(),
-                ..Default::default()
-            };
+            let mut out: CScopeObjectOutput = FromZeros::new_zeroed();
             let mut spec = fs.spec;
             let maps_ptr = &fs.maps;
             let lists_ptr = &fs.lists;
             spec.map_meas = maps_ptr;
             spec.list_meas = lists_ptr;
-            spec.output = &mut output;
+            spec.output = OutRef::new(&mut out.pool);
             Phase::MergeScope.visit();
             sift_f2s_fuse_parts_gen_map(parts.as_ptr().cast(), pn as u32, (&raw mut gm).cast());
             sift_f2s_fuse_srcs_open(
@@ -468,7 +457,7 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
                 (&raw const gm).cast(),
                 (&raw mut srcs).cast(),
             );
-            sift_f2s_obj_init(out.as_mut_ptr().cast(), crate::scope::store::cow::root::sift_f2s_obj_limit());
+            sift_f2s_obj_init((&raw mut out).cast(), crate::scope::store::cow::root::sift_f2s_obj_limit());
             let use_pids = parts_allow_part_align(parts.as_ptr(), part_ids.as_ptr(), pn as u32);
             let (mcx, mold) =
                 crate::f2::scope::store::common::mcxt_create_switch(fz.index, c"sift scope fused merge", false);
@@ -508,7 +497,7 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
                 sift_scope_par_merge_finish(&mut job, &mut fs.merge_plan, fz.sfs.cast(), pfx.as_ptr(), ptr::null_mut());
                 peak = peak.max(sift_pg_w6b_atomic_u64_read(&mut fs.merge_peak_bytes));
             } else {
-                sift_scope_merge(&mut job, ptr::null_mut());
+                sift_scope_merge(&mut job);
             }
             peak = peak.max(super::super::pg_leaf::sift_pg_mcxt_allocated(mcx.cast()));
             drop(mold);
@@ -530,7 +519,7 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
                 sift_f2s_write_object(
                     (&raw const st).cast(),
                     fs.ord,
-                    out.as_mut_ptr().cast(),
+                    (&raw mut out).cast(),
                     fs.gen_val,
                     pm.nkeys,
                     fs.spec.flags,

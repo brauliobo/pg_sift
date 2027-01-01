@@ -1,8 +1,9 @@
 use super::frames::read_sub_lens;
 use super::*;
+use crate::cube::abi::Section;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::string_info;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::record_bytes;
 pub fn sift_opt_get_extrema(cr: &mut WireCurC, mn: &mut i64, mx: &mut i64, float_bits: bool) {
     if float_bits {
         let mut b = [0u8; 16];
@@ -527,8 +528,8 @@ pub unsafe fn sift_opt_get_group_frame(
 }
 pub(crate) unsafe fn opt_rebind_cube_vec(
     out: &mut Vec<u8>,
-    src: *const crate::cube::abi::SiftScopeMetaC,
-    sec: *const crate::cube::abi::SiftScopeSectionC,
+    src: Option<&crate::cube::abi::SiftScopeMetaC>,
+    sec: Section<'_>,
     off: u64,
     len: u32,
     dst_opt: *mut SiftOptWritersC,
@@ -538,12 +539,12 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
         if !scube_read_header_inner(sec, off, len, &mut h, &mut hlen)? {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: truncated or invalid cube"));
         }
-        let (owned, bytes) = crate::f2::cube::bytes_view(sec, off, u64::from(len))?;
+        let bytes = sec.view(off, u64::from(len))?;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         let all_need = crate::f2::cube::delta::need_all_mask();
         if (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0 {
             if dst_opt.is_null() {
-                let sl = opt_slice(bytes.cast::<u8>(), len as usize);
+                let sl = &bytes[..len as usize];
                 out.extend_from_slice(sl);
             } else {
                 let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
@@ -571,21 +572,20 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                 Err(e) => status = Err(e),
             }
         } else {
-            let mut src_ext = false;
-            if !src.is_null() {
-                let (mut ds, mut gs, mut od) = (ptr::null(), ptr::null(), ptr::null());
-                let (mut c0, mut c1) = (ptr::null_mut(), ptr::null_mut());
-                sift_f2a_meta_opt_info(src, &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
-                src_ext = (*ds).len > 0 || (*gs).len > 0;
-            }
+            let ext_src = src.filter(|src| !(src.dset_streams.is_empty() && src.lazy_groups.is_empty()));
             let body_end = hlen + h.comp_len;
-            if !src_ext || body_end > len {
+            if ext_src.is_none() || body_end > len {
                 status =
                     Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: invalid external cube framing"));
-            } else if let Some((dmask, gmask, dord, gord)) =
-                crate::f2::cube::cubewire::read::decode_ext_tail(bytes.add(body_end as usize), len - body_end, h.flags)
-            {
-                let body = opt_slice(bytes.cast::<u8>(), body_end as usize);
+            } else if let (Some(src), Some((dmask, gmask, dord, gord))) = (
+                ext_src,
+                crate::f2::cube::cubewire::read::decode_ext_tail(
+                    bytes.as_ptr().cast::<c_char>().add(body_end as usize),
+                    len - body_end,
+                    h.flags,
+                ),
+            ) {
+                let body = &bytes[..body_end as usize];
                 out.extend_from_slice(body);
                 put_u8(out, dmask);
                 out.extend_from_slice(&gmask.to_ne_bytes());
@@ -616,14 +616,11 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                 status = Err(crate::err_of(SiftStatus::ErrInvariant, "scope opt rebind: malformed external reference"));
             }
         }
-        if !owned.is_null() {
-            pfree(owned);
-        }
         status
     }
 }
 unsafe fn rebind_one_opt_frame(
-    src: *const crate::cube::abi::SiftScopeMetaC,
+    src: &crate::cube::abi::SiftScopeMetaC,
     magic: u32,
     ord: u32,
     is_dset: bool,
@@ -652,9 +649,9 @@ unsafe fn rebind_one_opt_frame(
     }
 }
 pub unsafe fn sift_rs_f2a_opt_rebind_cube(
-    out: *mut c_void,
-    src: *const crate::cube::abi::SiftScopeMetaC,
-    sec: *const crate::cube::abi::SiftScopeSectionC,
+    out: &mut dyn ScopeOut,
+    src: Option<&crate::cube::abi::SiftScopeMetaC>,
+    sec: Section<'_>,
     off: u64,
     len: u32,
     dst_opt: *mut SiftOptWritersC,
@@ -662,12 +659,12 @@ pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     unsafe {
         let mut buf = Vec::new();
         opt_rebind_cube_vec(&mut buf, src, sec, off, len, dst_opt)?;
-        si_append(out, &buf)
+        out.append(&buf)
     }
 }
 pub unsafe fn sift_rs_f2a_opt_rebind_months(
-    src: *const crate::cube::abi::SiftScopeMetaC,
-    sec: *const crate::cube::abi::SiftScopeSectionC,
+    src: Option<&crate::cube::abi::SiftScopeMetaC>,
+    sec: Section<'_>,
     dir_abs: u64,
     nmonths: u32,
     cbase: u64,
@@ -676,20 +673,15 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
     new_all_rel: u32,
     new_all_len: u32,
     opt: *mut SiftOptWritersC,
-    blk: *mut c_void,
+    blk: &mut dyn ScopeOut,
 ) -> Result<u32, sift_host::SiftError> {
     let mut mdir_rel_result = 0;
     unsafe {
         let mut cells = vec![SiftScopeMonthCellC::default(); nmonths as usize];
         if nmonths > 0 {
-            sift_f2a_bytes_read(
-                sec,
-                dir_abs,
-                u64::from(nmonths) * (size_of::<SiftScopeMonthCellC>() as u64),
-                cells.as_mut_ptr().cast(),
-            )?;
+            sec.read_slice(dir_abs, &mut cells[..nmonths as usize])?;
         }
-        let mut cur_len = string_info::len(blk.cast()) as u32;
+        let mut cur_len = blk.len() as u32;
         let mut out_buf = Vec::new();
         for cell in &mut cells {
             if cell.cube_len == orig_all_len && orig_all_len > 0 && cbase + u64::from(cell.cube_off) == orig_all_abs {
@@ -709,10 +701,9 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
         }
         let mdir_rel = cur_len;
         if !cells.is_empty() {
-            let cbytes = opt_slice(cells.as_ptr().cast::<u8>(), cells.len() * size_of::<SiftScopeMonthCellC>());
-            out_buf.extend_from_slice(cbytes);
+            out_buf.extend_from_slice(record_bytes(&cells));
         }
-        let st = si_append(blk, &out_buf);
+        let st = blk.append(&out_buf);
         if st.is_ok() {
             mdir_rel_result = mdir_rel;
         }

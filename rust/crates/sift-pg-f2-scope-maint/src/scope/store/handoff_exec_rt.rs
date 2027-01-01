@@ -4,13 +4,16 @@ use super::pg_leaf::sift_host_current_mcxt;
 use super::pg_leaf::sift_pg_debug1;
 use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog, sift_f2s_lineage_free};
 use super::scan_storage::CSiftScopeStorage;
-use super::state::{CScopePartitionV3, CSiftScopePartMapEntry};
+use super::state::CSiftScopePartMapEntry;
 use super::storage_api::{sift_f2s_publish_borrowed_object, sift_f2s_reserve_publication};
+use crate::cube::abi::Section;
+use crate::cube::abi::{ScopeGenerationRunV3C, ScopePartitionV3C};
 use crate::f2::consts::SIFT_SCOPE_POOL_INLINE;
 use crate::f2::cube::abi::SiftScopePoolBudgetC;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePoolC, SiftScopeSectionC, StringInfoDataC};
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePoolC, StringInfoDataC};
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_read;
 use crate::f2::cube::native_v3::{sift_rs_f2a_v3_part_dir_find_at, sift_v3_part_dir_crc};
+use crate::f2::cube::out::ScopeOut;
 use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section,
 };
@@ -25,14 +28,11 @@ use crate::scope::store::lineage::api::{
     sift_f2s_lineage_read,
 };
 use crate::scope::store::lineage::handoff::{
-    CLineageHandoffOut, CSiftHandoffAffPart, sift_rs_f2b_lineage_plan_map_exec, sift_rs_f2b_lineage_plan_v3_exec,
+    CLineageHandoffOut, sift_rs_f2b_lineage_plan_map_exec, sift_rs_f2b_lineage_plan_v3_exec,
 };
-use crate::scope::store::lineage::remap::{
-    CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap,
-};
+use crate::scope::store::lineage::remap::{CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap};
 use crate::scope::store::pg::sift_pg_w4_v3_remap_run;
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, CSiftScopeRefreshBudget};
-use crate::scope::store::types::CScopeWrite;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -100,14 +100,6 @@ fn sift_pg_w4_maint_mem_budget() -> u64 {
 }
 #[cfg(feature = "testing")]
 use crate::pg::externs::sift_f2_scope_note;
-#[inline]
-unsafe extern "C" fn sift_scpool_write_cb(arg: *mut c_void, bytes: *const c_void, len: u64) {
-    unsafe { crate::f2::cube::api_io::sift_scpool_write_cb(arg.cast(), bytes.cast(), len) }
-}
-#[inline]
-unsafe extern "C" fn sift_scpool_borrow(arg: *mut c_void, src: *mut c_void, off: u64, len: u64) -> bool {
-    unsafe { crate::f2::cube::api_build::sift_scpool_borrow(arg, src.cast_const().cast(), off, len) }
-}
 unsafe fn lh_map_holds_cb(
     ev: &CSiftLineageEvent,
     gm: &CSiftLineageGranMap,
@@ -127,18 +119,18 @@ unsafe fn lh_v3_find_part_cb(
     part_id: u64,
     found_out: *mut bool,
     pidx_out: *mut u64,
-    pdir_out: *mut CScopePartitionV3,
+    pdir_out: *mut ScopePartitionV3C,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_v3_part_dir_find_at(old_v, part_id, pidx_out, pdir_out.cast(), found_out) }
+    unsafe { sift_rs_f2a_v3_part_dir_find_at(&*old_v, part_id, pidx_out, pdir_out.cast(), found_out) }
 }
 unsafe fn lh_v3_remap_cb(
     old_v: *const crate::cube::abi::SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
     log: *const CSiftLineageLog,
-    aff: *mut CSiftHandoffAffPart,
+    aff: *mut sift_f2_scope_store::lineage_handoff_exec::V3AffPart,
     naff: u32,
     naff_runs: u32,
-    runs: *mut CScopeGenerationRunV3,
+    runs: *mut ScopeGenerationRunV3C,
     read_bloom: u64,
     ok_out: *mut bool,
     out: *mut CSiftHandoffRemap,
@@ -171,12 +163,7 @@ fn handoff_plan_fill(plan: &mut CScopeHandoffPlan, out: &CLineageHandoffOut) {
         plan.v3_part_dir.maxlen = (out.v3_part_dir_len as i32) + 1;
     }
 }
-unsafe fn handoff_pool_open(
-    pool: *mut SiftScopePoolC,
-    has_pool: &mut bool,
-    limit: u64,
-    pb: *mut SiftScopePoolBudgetC,
-) -> CScopeWrite {
+unsafe fn handoff_pool_open(pool: *mut SiftScopePoolC, has_pool: &mut bool, limit: u64, pb: *mut SiftScopePoolBudgetC) {
     unsafe {
         let mcxt = sift_host_current_mcxt();
         pg_global::result(|| sift_rs_f2a_scpool_init(pool, mcxt, limit));
@@ -184,10 +171,6 @@ unsafe fn handoff_pool_open(
             sift_scpool_attach_budget(pool, pb.cast());
         }
         *has_pool = true;
-        let mut sw: CScopeWrite = FromZeros::new_zeroed();
-        sw.append = Some(sift_scpool_write_cb);
-        sw.arg = pool.cast();
-        sw
     }
 }
 pub(crate) unsafe fn sift_f2s_lineage_plan_free(plan: *mut CScopeHandoffPlan) {
@@ -241,20 +224,20 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
             return false;
         }
         let old = &*old_ptr;
-        plan.is_v3 = (old.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && old.part_dir.len > 0;
+        plan.is_v3 = (old.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && old.part_dir.len() > 0;
         Phase::CompactPlanHandoffMap.visit();
         let mut absorbed = [0u64; 8];
         let mut out = CLineageHandoffOut::default();
         (if plan.is_v3 { Phase::PlanHandoffV3 } else { Phase::PlanHandoffMap }).visit();
         crate::pg_try_fn(core::ptr::null_mut(), || {
-            sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), absorbed.as_mut_ptr().cast())
+            sift_rs_f2a_scope_absorbed_read((*(&raw const old.absorbed)).get(), absorbed.as_mut_ptr().cast())
         });
         Phase::HandoffProduced.visit();
         let ok = if plan.is_v3 {
             pg_global::result(|| {
                 sift_rs_f2b_lineage_plan_v3_exec(
                     old_ptr,
-                    (&raw const old.part_dir).cast(),
+                    old.part_dir.get(),
                     (&raw const old.root_v3).cast(),
                     old.hdr.nparts,
                     old.hdr.total_granules,
@@ -281,8 +264,8 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         } else {
             pg_global::result(|| {
                 sift_rs_f2b_lineage_plan_map_exec(
-                    (&raw const old.partmap).cast(),
-                    (&raw const old.part_owner).cast(),
+                    old.partmap.get(),
+                    old.part_owner.get(),
                     old.hdr.nparts,
                     old.hdr.total_granules,
                     old.hdr.max_part_gen,
@@ -312,7 +295,7 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
     unsafe {
         let (plan, old) = (&mut *plan_ptr, &*old_ptr);
         if !plan.is_v3 && plan.any_remapped {
-            let mut sw = handoff_pool_open(
+            handoff_pool_open(
                 &raw mut plan.remap_pool,
                 &mut plan.has_remap_pool,
                 sift_f2s_obj_limit(),
@@ -322,12 +305,12 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
                 old_ptr.cast(),
                 plan_ptr.cast(),
                 ptr::null(),
-                (&raw mut sw).cast(),
+                &mut plan.remap_pool,
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
             let remapped_sec = sift_scpool_section(&raw const plan.remap_pool);
-            if !sift_scope_meta_open_range(out_ptr, &remapped_sec, 0) {
+            if !sift_scope_meta_open_range(out_ptr, remapped_sec, 0) {
                 return false;
             }
             plan.has_remapped_meta = true;
@@ -339,49 +322,40 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
         out.hdr.total_granules = plan.new_total_g;
         out.hdr.max_part_gen = plan.new_max_gen;
         if plan.is_v3 {
-            out.part_dir = SiftScopeSectionC {
-                p: plan.v3_part_dir.data,
-                off: 0,
-                len: plan.v3_part_dir.len as u64,
-                read: ptr::null(),
-                arg: ptr::null_mut(),
-            };
+            let part_dir = &plan.v3_part_dir;
+            out.part_dir.set(sift_pg_base::guard::opt_slice(part_dir.data.cast::<u8>(), part_dir.len as usize).into());
             sift_pg_base::guard::copy_opt(
                 plan.v3_part_dir.data.cast::<u8>(),
                 (&raw mut out.root_v3).cast::<u8>(),
                 size_of::<crate::f2::cube::abi::ScopeRootV3C>(),
             );
         } else {
-            out.partmap = SiftScopeSectionC {
-                p: plan.new_parts.cast(),
-                off: 0,
-                len: u64::from(plan.new_nparts) * (size_of::<CSiftScopePartMapEntry>() as u64),
-                read: ptr::null(),
-                arg: ptr::null_mut(),
-            };
+            let nparts = plan.new_nparts as usize;
+            let partmap = sift_pg_base::guard::opt_slice(
+                plan.new_parts.cast::<u8>(),
+                nparts * size_of::<CSiftScopePartMapEntry>(),
+            );
+            out.partmap.set(partmap.into());
             if !plan.owners.is_null() {
-                out.part_owner = SiftScopeSectionC {
-                    p: plan.owners.cast(),
-                    off: 0,
-                    len: u64::from(plan.new_nparts) * 8,
-                    read: ptr::null(),
-                    arg: ptr::null_mut(),
-                };
+                let owners = sift_pg_base::guard::opt_slice(plan.owners.cast::<u8>(), nparts * 8);
+                out.part_owner.set(owners.into());
             }
         }
-        if old.member_postings.len > 0 {
-            out.member_postings =
-                rewrite_handoff_section(&raw mut plan.mpost_pool, &mut plan.has_mpost_pool, plan.pool_budget, |sw| {
-                    sift_f2s_handoff_rewrite_mpost(sw, old_ptr.cast(), plan_ptr.cast())
-                });
+        if !old.member_postings.is_empty() {
+            out.member_postings.set(rewrite_handoff_section(
+                &raw mut plan.mpost_pool,
+                &mut plan.has_mpost_pool,
+                plan.pool_budget,
+                |sw| sift_f2s_handoff_rewrite_mpost(sw, old_ptr.cast(), plan_ptr.cast()),
+            ));
         }
-        if old.ent_route.len > 0 {
-            out.ent_route = rewrite_handoff_section(
+        if !old.ent_route.is_empty() {
+            out.ent_route.set(rewrite_handoff_section(
                 &raw mut plan.ent_route_pool,
                 &mut plan.has_ent_route_pool,
                 plan.pool_budget,
-                |sw| sift_f2s_handoff_rewrite_ent_route(sw, (&raw const old.ent_route).cast(), plan_ptr.cast()),
-            );
+                |sw| sift_f2s_handoff_rewrite_ent_route(sw, old.ent_route.get(), plan_ptr.cast()),
+            ));
         }
         true
     }
@@ -390,11 +364,11 @@ unsafe fn rewrite_handoff_section(
     pool: *mut SiftScopePoolC,
     has_pool: &mut bool,
     pb: *mut SiftScopePoolBudgetC,
-    f: impl FnOnce(*mut crate::cube::abi::SiftScopeWriteC),
-) -> SiftScopeSectionC {
+    f: impl FnOnce(&mut dyn ScopeOut),
+) -> Section<'static> {
     unsafe {
-        let mut sw = handoff_pool_open(pool, has_pool, SIFT_SCOPE_POOL_INLINE, pb);
-        f((&raw mut sw).cast());
+        handoff_pool_open(pool, has_pool, SIFT_SCOPE_POOL_INLINE, pb);
+        f(&mut *pool);
         sift_scpool_section(pool)
     }
 }
@@ -459,16 +433,11 @@ pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
             let mut budget = CSiftScopeRefreshBudget::new(sift_host_current_mcxt(), sift_pg_w4_maint_mem_budget());
             budget.attach(&raw mut out);
             out.pool.borrow_source = old.chunk_reader;
-            let mut sw: CScopeWrite = FromZeros::new_zeroed();
-            sw.append = Some(sift_scpool_write_cb);
-            sw.arg = (&raw mut out.pool).cast();
-            sw.borrow = (sift_scpool_borrow as *const u8).cast();
-            sw.borrow_source = old.chunk_reader;
             sift_f2s_handoff_build_object(
                 old_ptr.cast(),
                 (&raw const plan).cast(),
                 summary,
-                (&raw mut sw).cast(),
+                &mut out.pool,
                 (&raw mut new_hdr).cast(),
                 &mut need_rewrite,
             );

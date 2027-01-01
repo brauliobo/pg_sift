@@ -1,14 +1,14 @@
+use crate::cube::gran_source::in_context;
 use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP, SIFT_MPOST_PART_COARSE,
     SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER, SiftEntHomeC, SiftHomeSetC, SiftMemberPostBlockC,
     SiftMemberPostHdrC, SiftMemberPostPartC, SiftMpostAccC, SiftMpostCoarseC, SiftMpostLayoutC, SiftMpostRecC,
     SiftMpostSpanC, SiftMpostWriterC, SiftScopeGranHeadC, SiftScopePartMapEntryC, SiftScopePoolBudgetC,
-    SiftScopeSectionC, sift_f2a_gran_source_runs_opt, sift_f2a_mpost_build_rdep, sift_f2a_mpost_collect_source_parts,
-    sift_f2a_mpost_write_v2, sift_f2a_phase_visit_mpost, sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append,
-    sift_f2a_scpool_append_section, sift_f2a_scpool_attach_budget, sift_f2a_scpool_close, sift_f2a_scpool_init,
-    sift_f2a_scpool_len, sift_f2a_scpool_meta, sift_f2a_scpool_section, sift_f2a_scpool_set_len, sift_f2a_scsort_cap,
-    sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_init_mpost, sift_f2a_scsort_len,
-    sift_f2a_scsort_put,
+    sift_f2a_mpost_build_rdep, sift_f2a_mpost_collect_source_parts, sift_f2a_mpost_write_v2,
+    sift_f2a_phase_visit_mpost, sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append, sift_f2a_scpool_append_section,
+    sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_len, sift_f2a_scpool_meta,
+    sift_f2a_scpool_section, sift_f2a_scpool_set_len, sift_f2a_scsort_cap, sift_f2a_scsort_close,
+    sift_f2a_scsort_finish, sift_f2a_scsort_init_mpost, sift_f2a_scsort_len, sift_f2a_scsort_put,
 };
 use crate::f2::cube::part_contrib::sift_u64_sort_dedup;
 use crate::f2::cube::wire::{WireCurC, put_var};
@@ -200,12 +200,11 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
                 return Ok(());
             }
         }
-        if !src.is_null() {
+        if let Some(src) = src.as_ref().filter(|src| src.has_members()) {
             let mut runs = vec![SiftEntHomeC::default(); hr.nrows as usize];
-            let (mut has_cb, mut nruns) = (false, 0u32);
-            sift_f2a_gran_source_runs_opt(src, gidx, runs.as_mut_ptr(), caller, &mut has_cb, &mut nruns)?;
-            if has_cb && nruns > 0 && mpost_can_fit(&*a, nruns) {
-                for r in &runs[..nruns as usize] {
+            let runs = in_context(caller, || src.runs(gidx, &mut runs))?;
+            if !runs.is_empty() && mpost_can_fit(&*a, runs.len() as u32) {
+                for r in runs {
                     sift_rs_f2a_mpost_note(a, part_id, r.entity_id, gidx)?;
                 }
                 return Ok(());

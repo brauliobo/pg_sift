@@ -1,23 +1,19 @@
 use super::impact_members::CScopeKeyRangeChunk;
-use super::{CScopeEmSpan, CSiftScopeSection, SIFT_SCOPE_EXTENT_BIT};
-use crate::f2::cube::abi::{SiftScopePoolC, SiftScopeWriteC, StringInfoDataC};
+use super::{CScopeEmSpan, SIFT_SCOPE_EXTENT_BIT};
 use crate::scope::store::chunk::cow::{CScopeCowDir, sift_rs_f2b_cow_read, sift_scope_cow_has_range};
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_read;
 pub(crate) use crate::scope::store::pg::{
     count_cow_bytes, count_cow_spans_deduplicated, count_cow_spans_reused, count_member_cubes_reencoded,
     count_member_spans_rebuilt, count_member_spans_reused, count_reused_payload, sift_pg_bms_add_member,
-    sift_pg_call_sec_read, sift_pg_call_sec_read_raw, sift_pg_call_write_append, sift_pg_call_write_at,
-    sift_pg_call_write_mark, sift_pg_call_write_mark_reused, sift_pg_call_write_stop, sift_pg_col_meta_caps,
-    sift_pg_col_meta_read_tail, sift_pg_col_meta_tail_apply, sift_pg_colz_require, sift_pg_corrupt,
-    sift_pg_damage_other_data, sift_pg_debug1, sift_pg_derived_append, sift_pg_frozen_fxid, sift_pg_fs_create,
-    sift_pg_fs_open, sift_pg_invariant_fail, sift_pg_manifest_new_gen, sift_pg_mcxt_allocated, sift_pg_mcxt_create,
-    sift_pg_opt_stats_set, sift_pg_opt_stream_verify_v2, sift_pg_pack_threads, sift_pg_page_col_meta,
-    sift_pg_par_pool_run, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec,
-    sift_pg_part_read_sec_bytes, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one, sift_pg_plan_scopes,
-    sift_pg_rel_and_store_meta, sift_pg_seg_corrupt, sift_pg_spool_new_file, sift_pg_stringinfo_init,
-    sift_pg_stringinfo_init_set, sift_pg_syn_page_meta_ok, sift_pg_uncommitted_track_part, spill_append, spill_free,
-    spill_init, spill_position, spill_read, spill_seal, spill_seek,
+    sift_pg_col_meta_caps, sift_pg_col_meta_read_tail, sift_pg_col_meta_tail_apply, sift_pg_colz_require,
+    sift_pg_corrupt, sift_pg_debug1, sift_pg_derived_append, sift_pg_frozen_fxid, sift_pg_fs_create, sift_pg_fs_open,
+    sift_pg_invariant_fail, sift_pg_manifest_new_gen, sift_pg_mcxt_allocated, sift_pg_mcxt_create,
+    sift_pg_opt_stats_set, sift_pg_pack_threads, sift_pg_page_col_meta, sift_pg_par_pool_run, sift_pg_part_header_blk,
+    sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_read_sec_bytes,
+    sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one, sift_pg_plan_scopes, sift_pg_rel_and_store_meta,
+    sift_pg_seg_corrupt, sift_pg_spool_new_file, sift_pg_stringinfo_init, sift_pg_stringinfo_init_set,
+    sift_pg_syn_page_meta_ok, sift_pg_uncommitted_track_part,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::{
@@ -26,8 +22,8 @@ pub(crate) use crate::scope::store::pg::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftSecDirEntry};
-use sift_abi::{HostRel, SiftStatus};
 use std::ffi::CString;
 /// Exact C ABI layout of `SiftPartHeaderData` prefix up to `nrows`.
 #[repr(C)]
@@ -134,137 +130,6 @@ pub fn debug2_enabled() -> bool {
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::sift_pg_usage_snap as usage_snap;
 /* ---- Pure-Rust replacements for SiftScopeSection / SiftScopeWrite / CScopeChunkReader / SiftScopeSpill ---- */
-pub(crate) unsafe fn sift_f2b_hook_bytes_read(
-    obj: *const CSiftScopeSection,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if len == 0 {
-            return Ok(());
-        }
-        let s = &*obj;
-        if !s.p.is_null() {
-            sift_pg_base::guard::copy_opt(s.p.add(off as usize), dst.cast::<u8>(), len as usize);
-            return Ok(());
-        }
-        sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, dst.cast())
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_bytes_view(
-    s: &CSiftScopeSection,
-    off: u64,
-    len: u64,
-    owned_out: &mut *mut u8,
-    view_out: &mut *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *owned_out = ptr::null_mut();
-        if !s.p.is_null() {
-            *view_out = s.p.add(off as usize);
-            return Ok(());
-        }
-        if len == 0 {
-            *view_out = ptr::null();
-            return Ok(());
-        }
-        let buf = crate::f2::scope::store::common::host_palloc(len as usize, false)?;
-        if buf.is_null() {
-            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
-        }
-        sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, buf.cast())?;
-        *owned_out = buf;
-        *view_out = buf;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_scope_write(
-    out: *mut SiftScopeWriteC,
-    data: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if len == 0 {
-            return Ok(());
-        }
-        let w = &mut *out;
-        let st = sift_pg_call_write_append(w.append, w.arg, data, len);
-        if st.is_ok() {
-            w.len += len;
-        }
-        st
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_write_meta(
-    out: *const SiftScopeWriteC,
-    len_out: &mut u64,
-    has_mark: &mut bool,
-    has_mark_reused: &mut bool,
-    reference_reused: &mut bool,
-) {
-    unsafe {
-        let w = &*out;
-        *len_out = w.len;
-        *has_mark = !w.mark.is_null();
-        *has_mark_reused = !w.mark_reused.is_null();
-        *reference_reused = w.reference_reused;
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_write_add_len(out: *mut SiftScopeWriteC, delta: u64) {
-    unsafe { (*out).len += delta };
-}
-pub(crate) unsafe fn sift_f2b_hook_write_stopped(out: &SiftScopeWriteC) -> bool {
-    unsafe { sift_pg_call_write_stop(out.stop) }
-}
-pub(crate) unsafe fn sift_f2b_hook_write_mark(
-    out: *mut SiftScopeWriteC,
-    off: u64,
-    len: u64,
-    tag: u16,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let w = &*out;
-        if w.mark.is_null() {
-            return Ok(());
-        }
-        sift_pg_call_write_mark(w.mark, w.arg, off, len, tag)
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_write_mark_reused(
-    out: &SiftScopeWriteC,
-    old_off: u64,
-    len: u64,
-    tag: u16,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = false;
-        let w = out;
-        if w.mark_reused.is_null() {
-            return Ok(());
-        }
-        sift_pg_call_write_mark_reused(w.mark_reused, w.arg, old_off, len, tag, ok_out)
-    }
-}
-pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
-    out: *mut SiftScopeWriteC,
-    off: u64,
-    data: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let w = &*out;
-        if !w.write_at.is_null() {
-            return sift_pg_call_write_at(w.write_at, w.arg, off, data, len);
-        }
-        if w.read.is_null() {
-            let si = &*w.arg.cast::<StringInfoDataC>();
-            sift_pg_base::guard::copy_opt(data.cast::<u8>(), si.data.cast::<u8>().add(off as usize), len as usize);
-        }
-        Ok(())
-    }
-}
 pub(crate) unsafe fn ctree_packed_read(
     reader: *mut c_void,
     off: u64,
@@ -340,13 +205,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_has_range(
 pub(crate) unsafe fn sift_f2b_hook_part_gen(part: *const PartHdrPrefix) -> u64 {
     unsafe { (*part).part_gen }
 }
-pub(crate) unsafe fn sift_f2b_hook_pool_refs(obj: &CSiftScopeSection, refs_out: &mut *const u8, nrefs_out: &mut u32) {
-    unsafe {
-        let p = &*obj.arg.cast::<SiftScopePoolC>();
-        *refs_out = p.refs.cast::<u8>();
-        *nrefs_out = p.nrefs;
-    }
-}
 pub(crate) unsafe fn sift_f2b_hook_ctree_reuse_meta(
     old: *const CScopeChunkReader,
     hot: bool,
@@ -401,9 +259,5 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_cow_ptr(old: *const CScopeChunkReader) 
     unsafe { (*old).cow }
 }
 pub(crate) use super::pg_spill_rt::{
-    sift_f2b_hook_handoff_has_offsets, sift_f2b_hook_handoff_log_consumed, sift_f2b_hook_handoff_log_read,
-    sift_f2b_hook_handoff_log_write, sift_f2b_hook_log_dirty_chunks, sift_f2b_hook_log_pair_sort,
-    sift_f2b_hook_log_pub_live, sift_f2b_hook_spill_append, sift_f2b_hook_spill_finish_lz4, sift_f2b_hook_spill_free,
-    sift_f2b_hook_spill_init, sift_f2b_hook_spill_open_lz4, sift_f2b_hook_spill_raw_len, sift_f2b_hook_spill_read,
-    sift_f2b_hook_spill_set_prefix,
+    sift_f2b_hook_log_dirty_chunks, sift_f2b_hook_log_pair_sort, sift_f2b_hook_log_pub_live,
 };

@@ -14,6 +14,7 @@
 #undef qsort
 
 #include "test/common/check.h"
+#include "test/common/cube.h"
 #include "test/common/pgshim.h"
 
 #include "col/granule/filter.h"
@@ -431,41 +432,27 @@ test_smp2(void)
 {
 	SiftScopePartMapEntry part = {.part_gen = 1, .base_granule_idx = 0, .ngranules = 64};
 	uint64		pid = 7;
-	SiftScopePoolBudget budget = {.limit = 16 << 20};
-	SiftMpostAcc a1,
-				a2;
+	MemberNote *notes = palloc(20000 * sizeof(MemberNote));
+	uint32		n = 0;
 	SiftScopePool p1,
 				p2;
 	SiftScopeSection s1 = {0},
 				s2 = {0};
 
 	/* 1. Round-trip + byte-size reduction on singleton + multi-granule members */
-	sift_mpost_init(&a1, CurrentMemoryContext, &budget);
-	sift_mpost_init(&a2, CurrentMemoryContext, &budget);
 	for (int64 m = 1; m <= 2000; m++)
-	{
-		uint32		g = (uint32) (m % 64);
-
-		sift_mpost_note(&a1, pid, m, g);
-		sift_mpost_note(&a2, pid, m, g);
-	}
+		notes[n++] = (MemberNote) {pid, m, (uint32) (m % 64)};
 	/* Multi-granule run + bitmap members */
 	for (uint32 g = 0; g < 10; g++)
-	{
-		sift_mpost_note(&a1, pid, 5000, g);
-		sift_mpost_note(&a2, pid, 5000, g);
-	}
+		notes[n++] = (MemberNote) {pid, 5000, g};
 	for (uint32 g = 0; g < 64; g += 2)
-	{
-		sift_mpost_note(&a1, pid, 6000, g);
-		sift_mpost_note(&a2, pid, 6000, g);
-	}
-	sift_scpool_init(&p1, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
-	sift_scpool_init(&p2, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
-	sift_mpost_finish_ver(&a1, &part, &pid, 1, false, &p1, &s1);
-	sift_mpost_finish_ver(&a2, &part, &pid, 1, true, &p2, &s2);
-	SIFT_CHECK(sift_mpost_check(&s1));
-	SIFT_CHECK(sift_mpost_check(&s2));
+		notes[n++] = (MemberNote) {pid, 6000, g};
+	sift_test_pool_init(&p1, SIFT_SCOPE_POOL_INLINE);
+	sift_test_pool_init(&p2, SIFT_SCOPE_POOL_INLINE);
+	sift_test_mpost_build(&part, &pid, 1, notes, n, false, &p1, &s1);
+	sift_test_mpost_build(&part, &pid, 1, notes, n, true, &p2, &s2);
+	SIFT_CHECK(sift_test_mpost_check(&s1));
+	SIFT_CHECK(sift_test_mpost_check(&s2));
 	SIFT_CHECKF(s2.len < s1.len, "SMP2 expected smaller than SMP1 (%llu vs %llu)",
 				(unsigned long long) s2.len, (unsigned long long) s1.len);
 
@@ -488,8 +475,6 @@ test_smp2(void)
 	}
 	sift_scpool_close(&p1);
 	sift_scpool_close(&p2);
-	sift_mpost_close(&a1);
-	sift_mpost_close(&a2);
 
 	/* 2. Exact-to-coarse avoidance: for 64 granules (budget = 64 KiB), 20000 singletons in g=32..63 fit SMP2 (~40 KiB) but overflow SMP1 (~80 KiB) */
 	{
@@ -499,30 +484,23 @@ test_smp2(void)
 		SiftMemberPostPart pp1,
 					pp2;
 
-		sift_mpost_init(&a1, CurrentMemoryContext, &budget);
-		sift_mpost_init(&a2, CurrentMemoryContext, &budget);
+		n = 0;
 		for (int64 m = 1; m <= 20000; m++)
-		{
-			uint32		g = (uint32) (32 + (m % 32));
-
-			sift_mpost_note(&a1, pid, m, g);
-			sift_mpost_note(&a2, pid, m, g);
-		}
-		sift_scpool_init(&p1, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
-		sift_scpool_init(&p2, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
-		sift_mpost_finish_ver(&a1, &small_part, &pid, 1, false, &p1, &s1);
-		sift_mpost_finish_ver(&a2, &small_part, &pid, 1, true, &p2, &s2);
-		sift_scope_bytes_read(&s1, 0, sizeof(h1), &h1);
-		sift_scope_bytes_read(&s2, 0, sizeof(h2), &h2);
-		sift_scope_bytes_read(&s1, h1.parts_off, sizeof(pp1), &pp1);
-		sift_scope_bytes_read(&s2, h2.parts_off, sizeof(pp2), &pp2);
+			notes[n++] = (MemberNote) {pid, m, (uint32) (32 + (m % 32))};
+		sift_test_pool_init(&p1, SIFT_SCOPE_POOL_INLINE);
+		sift_test_pool_init(&p2, SIFT_SCOPE_POOL_INLINE);
+		sift_test_mpost_build(&small_part, &pid, 1, notes, n, false, &p1, &s1);
+		sift_test_mpost_build(&small_part, &pid, 1, notes, n, true, &p2, &s2);
+		memcpy(&h1, s1.p + 0, sizeof(h1));
+		memcpy(&h2, s2.p + 0, sizeof(h2));
+		memcpy(&pp1, s1.p + h1.parts_off, sizeof(pp1));
+		memcpy(&pp2, s2.p + h2.parts_off, sizeof(pp2));
 		SIFT_CHECK((pp1.flags & SIFT_MPOST_PART_COARSE) != 0);
 		SIFT_CHECK((pp2.flags & SIFT_MPOST_PART_COARSE) == 0);
 		sift_scpool_close(&p1);
 		sift_scpool_close(&p2);
-		sift_mpost_close(&a1);
-		sift_mpost_close(&a2);
 	}
+	pfree(notes);
 }
 
 int

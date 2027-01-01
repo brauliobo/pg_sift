@@ -1,5 +1,10 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::common::pg_bytes;
+use crate::cube::out::ScopeOut;
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::SectionBytes;
 #[inline]
 fn run_start(v: &SiftBuildViewC, i: u32) -> u64 {
     if i == 0 {
@@ -45,15 +50,11 @@ unsafe fn run_write(
             let mut extra = NodeRecC::default();
             let mut has_extra = false;
             if (&*k).nrefs > 0 {
-                let mut blk = StringInfoDataC::default();
                 *v.evictions += 1;
-                status = sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut extra, &mut blk);
-                if status.is_ok() {
-                    let ex = &mut extra;
-                    ex.block_off = (&*v.l1pool).len;
-                    status = sift_rs_f2a_scpool_append(v.l1pool, blk.data.cast(), blk.len as u64);
-                }
-                pfree(blk.data);
+                status = sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut extra).and_then(|blk| {
+                    extra.block_off = (*v.l1pool).len;
+                    (*v.l1pool).append(blk.as_slice())
+                });
                 if status.is_ok() {
                     status = sift_rs_f2a_sbld_fold_l1_to_l2(b, k);
                 }
@@ -77,12 +78,13 @@ unsafe fn run_write(
                     status = sift_rs_f2a_sbld_drop_l2_run(b, k);
                 }
             }
+            let mut rec = None;
             if status.is_ok() {
-                let mut rec = StringInfoDataC::default();
-                strinfo_init(&mut rec);
-                status = write_key(v, pool, &*k, &nodes_sl[first..n], has_extra.then_some(&extra), &mut rec);
+                let (nodes, extra) = (&nodes_sl[first..n], has_extra.then_some(&extra));
+                status = pg_bytes(1024).and_then(|buf| write_key(v, pool, &*k, nodes, extra, rec.insert(buf)));
             }
             step_note(b, v.write_max, from);
+            drop(rec);
             sift_sbld_release_written(k);
             sift_f2a_mcxt_reset(flush_cx);
             from = sift_f2a_bld_mem_used(b);
@@ -135,7 +137,8 @@ pub unsafe fn sift_rs_f2a_sbld_run_cut(b: *mut crate::cube::abi::RustScopeBuild)
 }
 unsafe fn cursor_head(c: &mut RawCursors, i: usize) -> Result<(), sift_host::SiftError> {
     if c.off[i] < c.end[i] {
-        unsafe { crate::f2::cube::read_pod_into(ptr::from_ref(&c.sec), c.off[i], &mut c.head[i]) }
+        c.head[i] = c.sec.read(c.off[i])?;
+        Ok(())
     } else {
         c.head[i].ord = u32::MAX;
         Ok(())
@@ -168,19 +171,12 @@ unsafe fn cursors_open(
         Ok(())
     }
 }
-unsafe fn cursor_take(
-    c: &mut RawCursors,
-    i: usize,
-    owned: &mut *mut c_char,
-    ptr_out: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+fn cursor_take(c: &mut RawCursors, i: usize) -> Result<SectionBytes<'static>, SiftError> {
     let hsz = size_of::<RawHead>() as u64;
     let len = u64::from(c.head[i].len);
-    let st = unsafe { sift_f2a_bytes_view(ptr::from_ref(&c.sec), c.off[i] + hsz, len, owned, ptr_out) };
-    if st.is_ok() {
-        c.off[i] += hsz + len;
-    }
-    st
+    let bytes = c.sec.view(c.off[i] + hsz, len)?;
+    c.off[i] += hsz + len;
+    Ok(bytes)
 }
 unsafe fn fold_raw_for_merge(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -198,14 +194,14 @@ unsafe fn fold_raw_for_merge(
             *folded_out = false;
             return Ok(());
         }
-        let mut run_nodes = crate::f2::cube::empty_section();
+        let mut run_nodes = Section::EMPTY;
         fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)?;
         let k = &mut *k;
         k.l2_from_l1 |= rk.l2_from_l1;
         let narr = k.narrivals;
         for j in 0..rk.nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
-            sbld_node_at(&run_nodes, j, &mut node)?;
+            sbld_node_at(run_nodes, j, &mut node)?;
             node.first_arrival += narr;
             nodes.push(node);
         }
@@ -232,7 +228,7 @@ unsafe fn runs_merge_level(
         }
         let (total_runs, mut nruns) = (*v.nruns, 0u32);
         let mut c = RawCursors {
-            sec: crate::f2::cube::empty_section(),
+            sec: Section::EMPTY,
             off: Vec::new(),
             end: Vec::new(),
             head: Vec::new(),
@@ -240,8 +236,7 @@ unsafe fn runs_merge_level(
         };
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         let mut nodes: Vec<NodeRecC> = Vec::new();
-        let mut rec = StringInfoDataC::default();
-        strinfo_init(&mut rec);
+        let mut rec = pg_bytes(1024)?;
         let mut first = 0u32;
         while status.is_ok() && first < total_runs {
             let batch = fan.min(total_runs - first);
@@ -255,7 +250,7 @@ unsafe fn runs_merge_level(
                     let rlen = (size_of::<RawHead>() as u64) + u64::from(h.len);
                     status = sift_pg_base::pg::check_interrupts();
                     if status.is_ok() {
-                        status = sift_rs_f2a_scpool_append_section(next, &c.sec, c.off[i], rlen);
+                        status = sift_rs_f2a_scpool_append_section(next, c.sec, c.off[i], rlen);
                     }
                     if status.is_ok() {
                         c.off[i] += rlen;
@@ -278,16 +273,19 @@ unsafe fn runs_merge_level(
                         while status.is_ok() && c.head[j].ord == ord {
                             let h = c.head[j];
                             let off = c.off[j];
-                            let (mut owned, mut p) = (ptr::null_mut(), ptr::null());
-                            status = cursor_take(&mut c, j, &mut owned, &mut p);
-                            if status.is_ok() {
-                                status = sift_pg_base::pg::check_interrupts();
-                            }
+                            let raw = match cursor_take(&mut c, j) {
+                                Ok(raw) => raw,
+                                Err(e) => {
+                                    status = Err(e);
+                                    break;
+                                }
+                            };
+                            status = sift_pg_base::pg::check_interrupts();
                             if status.is_ok() && k.is_null() {
                                 status = sift_rs_f2a_sbld_key_new(b, ord, &mut k);
                             }
                             if status.is_ok() {
-                                let mut r = RawRd { p: p.cast::<u8>(), end: p.cast::<u8>().add(h.len as usize) };
+                                let mut r = RawRd { p: raw.as_ptr(), end: raw.as_ptr().add(raw.len()) };
                                 let mut folded = false;
                                 status = fold_raw_for_merge(b, v, sp, k, &mut r, &mut nodes, &mut folded);
                                 if status.is_ok() && !folded {
@@ -299,13 +297,11 @@ unsafe fn runs_merge_level(
                                     }
                                     if status.is_ok() {
                                         let rlen = (size_of::<RawHead>() as u64) + u64::from(h.len);
-                                        status = sift_rs_f2a_scpool_append_section(next, &c.sec, off, rlen);
+                                        status = sift_rs_f2a_scpool_append_section(next, c.sec, off, rlen);
                                     }
                                 }
                             }
-                            if !owned.is_null() {
-                                pfree(owned);
-                            }
+                            drop(raw);
                             if status.is_ok() {
                                 status = cursor_head(&mut c, j);
                             }
@@ -330,7 +326,7 @@ unsafe fn runs_merge_level(
             }
             first += fan;
         }
-        pfree(rec.data);
+        drop(rec);
         sift_f2a_mcxt_delete(merge_cx);
         if status.is_ok() {
             sift_scpool_close(raw_pool_at(v, cur_at));
@@ -341,10 +337,7 @@ unsafe fn runs_merge_level(
         status
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_runs_end(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    out: *mut StringInfoDataC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_sbld_runs_end(b: *mut crate::cube::abi::RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
@@ -359,7 +352,7 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
         sift_rs_f2a_sbld_run_begin(b)?;
         let cur_pool = raw_pool_at(&v, *v.raw_at);
         sift_rs_f2a_scpool_seal(cur_pool)?;
-        let skip_merge = *v.nruns <= 128 && (&*cur_pool).spill.disk_len <= (*v.budget as u64);
+        let skip_merge = *v.nruns <= 128 && (&*cur_pool).spill.disk_len() <= (*v.budget as u64);
         if !sp.partial && !skip_merge && *v.nruns > fan {
             sift_f2a_bld_progress_phase(c"spill_merge".as_ptr(), u64::from(*v.nruns));
         }
@@ -372,9 +365,9 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
             }
         }
         let p = &mut *(raw_pool_at(&v, *v.raw_at));
-        let cap_slots = sift_scpool_read_slots((*v.env_cap / 4) as u64, p.spill.blk).max(2);
-        p.spill.nslots = cap_slots.min((*v.nruns).min(fan).max(1));
-        sift_rs_f2a_sbld_emit(b, out, sp.output)
+        let cap_slots = sift_scpool_read_slots((*v.env_cap / 4) as u64, p.spill.block()).max(2);
+        p.spill.set_slots(cap_slots.min((*v.nruns).min(fan).max(1)));
+        sift_rs_f2a_sbld_emit(b)
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_raw_open(
@@ -387,7 +380,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
         let mut state = SiftSbldRawIterState {
             owner: ptr::null_mut(),
             c: RawCursors {
-                sec: crate::f2::cube::empty_section(),
+                sec: Section::EMPTY,
                 off: Vec::new(),
                 end: Vec::new(),
                 head: Vec::new(),
@@ -404,8 +397,8 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
 pub unsafe fn sift_rs_f2a_sbld_raw_next(
     b: *mut crate::cube::abi::RustScopeBuild,
     it: &mut SiftSbldRawIterState,
-    l1_sec: *const SiftScopeSectionC,
-    nodes: *mut SiftScopeSectionC,
+    l1_sec: Section<'_>,
+    nodes: &mut Section<'static>,
     nnodes: &mut u32,
     out: &mut *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
@@ -434,15 +427,11 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
                 break;
             }
             while itr.c.head[i].ord == ord {
-                let len = itr.c.head[i].len;
-                let (mut owned, mut p) = (ptr::null_mut(), ptr::null());
-                cursor_take(&mut itr.c, i, &mut owned, &mut p)?;
-                let mut r = RawRd { p: p.cast::<u8>(), end: p.cast::<u8>().add(len as usize) };
+                let raw = cursor_take(&mut itr.c, i)?;
+                let mut r = RawRd { p: raw.as_ptr(), end: raw.as_ptr().add(raw.len()) };
                 let st = fold_key(b, &v, &sp, k, &mut r, l1_sec, pool);
                 let st2 = if st.is_ok() { sift_rs_f2a_sbld_time_cut(b, k, false) } else { st };
-                if !owned.is_null() {
-                    pfree(owned);
-                }
+                drop(raw);
                 st2?;
                 cursor_head(&mut itr.c, i)?;
             }

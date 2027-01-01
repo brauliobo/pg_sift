@@ -76,7 +76,6 @@ pub mod store_chunk_cow_wire_types;
 pub mod store_chunk_tree_abi_types;
 pub mod store_common_abi_types;
 pub mod store_dims_slot_ent_abi_types;
-pub mod store_handoff_rt_records;
 pub mod store_impact_slice_wire_types;
 pub mod store_pg_page_patch_records;
 pub mod store_records;

@@ -107,7 +107,7 @@ unsafe fn sift_pg_v3_validate_compat(
             &*old_ptr.cast::<SiftScopeMetaC>(),
         );
         let ok = super::open::bind_summary(cfg, store, old) && old.hdr.flags & ((1u32 << 1) | 32) == 0;
-        if ok { crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old_ptr, then_out) } else { Ok(()) }
+        if ok { crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old, then_out) } else { Ok(()) }
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
@@ -489,7 +489,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 && !old.chunk_reader.is_null() {
             let mut gen_id = 0u64;
             rs = sift_pg_manifest_new_gen(rel, 1, &mut gen_id);
-            let mut spec = [0u64; 2688 / 8];
+            let mut spec = [0u64; 2696 / 8];
             if rs.is_ok() {
                 rs = sift_pg_v3_spec_for_flip(
                     rel,

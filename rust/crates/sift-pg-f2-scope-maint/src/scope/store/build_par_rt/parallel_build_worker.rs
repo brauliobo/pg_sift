@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::abi::{SectionRead, record_bytes_mut};
 use crate::scope::store::Phase;
 use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
@@ -280,25 +281,18 @@ pub(crate) unsafe fn sift_f2s_par_maps(
         sift_pg_w6b_par_barrier_lead((*par.pool).phase.as_mut_ptr().cast(), sift_pg_w6b_par_barrier_event());
         let sort = sift_f2s_maps_sort(cfg.cast());
         for who in 0..(*sh).nparticipants {
-            let mut r: CHandoffReader = FromZeros::new_zeroed();
+            let mut r: CSiftHandoffReader = FromZeros::new_zeroed();
             let len = *parts.add(who as usize);
             handoff_open(sh, who, MODE_MAPS, len, &mut r);
             let step = size_of::<CSiftScopeMapMeasure>() + size_of::<u64>();
             for off in (0..len.raw_len).step_by(step) {
                 let mut m: CSiftScopeMapMeasure = FromZeros::new_zeroed();
                 let mut count = 0u64;
-                sift_handoff_read(
-                    (&raw mut r).cast(),
-                    off,
-                    size_of::<CSiftScopeMapMeasure>() as u64,
-                    (&raw mut m).cast(),
-                );
-                sift_handoff_read(
-                    (&raw mut r).cast(),
-                    off + size_of::<CSiftScopeMapMeasure>() as u64,
-                    size_of::<u64>() as u64,
-                    (&raw mut count).cast(),
-                );
+                crate::pg_result(ptr::null_mut(), || {
+                    let (measure, tail) = (&raw mut m, size_of::<CSiftScopeMapMeasure>());
+                    r.read_at(off, sift_pg_base::guard::opt_slice_mut(measure.cast(), tail))?;
+                    r.read_at(off + tail as u64, record_bytes_mut(core::slice::from_mut(&mut count)))
+                });
                 sift_f2s_maps_sort_put(sort.cast(), &raw const m, count);
             }
             sift_handoff_reader_close((&raw mut r).cast());
@@ -329,7 +323,6 @@ pub(crate) unsafe fn sift_f2s_par_build(
     excl_leaf: i32,
     spec: &CScopeBuildSpec,
     dim_plan: *const CScopeDimPlan,
-    out: *mut StringInfoDataC,
 ) -> bool {
     unsafe {
         let (par, cfg) = (&mut *par_ptr, &*cfg_ptr);
@@ -359,12 +352,12 @@ pub(crate) unsafe fn sift_f2s_par_build(
         sh.spec.multi_part_ids = spec.multi_part_ids
             || (!spec.source.is_null() && {
                 let ps = &*spec.source.cast::<crate::scope::store::types::CScopePartSource>();
-                ps.write_owners.is_some() && ps.multi_part_ids
+                ps.has_owners && ps.multi_part_ids
             });
         sh.spec.source = ptr::null();
         sh.spec.map_meas = ptr::null();
         sh.spec.list_meas = ptr::null();
-        sh.spec.output = ptr::null_mut();
+        sh.spec.output = OutRef::default();
         sh.spec.scratch = ptr::null_mut();
         sh.spec.em_dropped = ptr::null_mut();
         sh.spec.end_peak_bytes = ptr::null_mut();
@@ -423,13 +416,6 @@ pub(crate) unsafe fn sift_f2s_par_build(
             lspec.mem_budget = merge_budget as u64;
             lspec.pool_limit = sift_f2s_obj_limit().min(merge_budget as u64 / 8);
             lspec.pool_budget = &mut pb;
-            let mut flat_wr = SiftScopeWriteC::default();
-            if lspec.output.is_null() && !out.is_null() {
-                flat_wr.append = (sift_scope_write_flat as *const u8).cast();
-                flat_wr.arg = out.cast();
-                flat_wr.len = (*out).len as u64;
-                lspec.output = &mut flat_wr;
-            }
             let mut peak = 0u64;
             let mut job = SiftScopeMergeJobC {
                 spec: (&raw mut lspec).cast(),
@@ -477,7 +463,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
                 sift_pg_w6b_par_wait(ldr.cast());
                 drop(_old_mcxt);
                 sift_pg_w6b_progress_build_phase(c"summaries".as_ptr(), u64::from((*job.pm).nkeys));
-                sift_scope_merge(&mut job, if lspec.output.is_null() { out.cast() } else { ptr::null_mut() });
+                sift_scope_merge(&mut job);
             }
             peak = peak.max(sift_pg_w6b_mem_used(&mut mem) as u64);
             close_merge_readers(&mut mr);

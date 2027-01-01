@@ -1,13 +1,12 @@
 use crate::f2::cube::abi::{
     SIFT_SCOPE_DSET_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP, SIFT_SLA_SUMSQ_OVF, SiftCI128A8, SiftMeasMaskC,
-    SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
-    SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeNeedMaskC, SiftScopeShapeC,
+    SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC,
+    SiftScopeLeafAggC, SiftScopeNeedMaskC, SiftScopeShapeC,
 };
 use crate::f2::cube::pfree;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_f2_wire::meas_mask::SiftMeasMask;
 pub(crate) mod dset;
 pub(crate) use dset::*;
@@ -39,7 +38,23 @@ impl ExtFields for SiftScopeLeafAggC {
 pub(crate) fn ext_merge_fields<T: ExtFields>(shape: &SiftScopeShapeC, m: u32, has_dst: bool, dst: &mut T, src: &T) {
     let (dmin, dmax, dminc, dmaxc, dmin2, dmax2) = dst.ext_fields_mut();
     let (smin, smax, sminc, smaxc, smin2, smax2) = src.ext_fields();
-    ext_merge2(shape, m, has_dst, true, dmin, dmax, dminc, dmaxc, dmin2, dmax2, smin, smax, sminc, smaxc, smin2, smax2);
+    ext_merge2_raw(
+        mm_test(shape.float_meas, m),
+        has_dst,
+        true,
+        dmin,
+        dmax,
+        dminc,
+        dmaxc,
+        dmin2,
+        dmax2,
+        smin,
+        smax,
+        sminc,
+        smaxc,
+        smin2,
+        smax2,
+    );
 }
 #[inline]
 pub(crate) fn ext_merge_group(

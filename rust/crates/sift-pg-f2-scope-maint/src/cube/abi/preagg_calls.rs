@@ -1,4 +1,6 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_sbld_ref_append as sift_f2a_sbld_preagg_ref_append;
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_sbld_key_acc as sift_f2a_sbld_preagg_key_acc;
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap as sift_f2a_scope_inline_pool_cap;
@@ -7,6 +9,8 @@ pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_key_gross_cube as
 pub(crate) use crate::f2::cube::delta::live::sift_rs_f2a_scope_node_gross_cube as sift_f2a_scope_node_gross_cube;
 pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live as sift_f2a_scope_cube_live;
 pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch as sift_f2a_scope_cube_patch;
+pub(crate) use crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range as sift_f2a_scope_stream_range;
+pub(crate) use crate::f2::cube::emit::sift_rs_f2a_scope_write_months_ex as sift_f2a_scope_write_months_ex;
 pub(crate) use crate::f2::cube::evict::sift_rs_f2a_sbld_account as sift_f2a_sbld_preagg_account;
 pub(crate) use crate::f2::cube::join_coal::merge_l2::sift_rs_f2a_scope_excl_merge_key as sift_f2a_scope_excl_merge_key;
 pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_gidx_part as sift_f2a_scope_gidx_part;
@@ -17,51 +21,14 @@ pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_hits_any as
 pub(crate) use crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_refs as sift_f2a_scope_node_refs;
 pub(crate) use crate::f2::cube::part_contrib::fold::sift_rs_f2a_sbld_part_switch as sift_f2a_sbld_preagg_part_switch;
 pub(crate) use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id as sift_f2a_scope_node_part_id;
+pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_append as sift_f2a_scpool_append;
+pub(crate) use crate::f2::cube::pool::sort::{
+    sift_rs_f2a_scpool_append_section as sift_f2a_scpool_append_section, sift_scpool_section as sift_f2a_scpool_section,
+};
 pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_f2a_scope_free_taken;
+pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
 use core::ffi::{c_char, c_void};
 use sift_abi::HostMemCtx;
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
-    meta: &crate::cube::abi::SiftScopeMetaC,
-    r: *const c_void,
-    ord_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::cube::object::meta::sift_rs_f2a_scope_root_ordinal(meta, r.cast(), ord_out) }
-}
-pub(crate) use crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range as sift_f2a_scope_stream_range;
-pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
-#[inline]
-pub(crate) unsafe fn sift_f2a_scope_write_months_ex(
-    blk: *mut StringInfoDataC,
-    months: *const SiftScopeMonthTableC,
-    all_off: u32,
-    all_len: u32,
-    opt: *mut c_void,
-    top2_min_rows: u32,
-    off_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::emit::sift_rs_f2a_scope_write_months_ex(
-            blk,
-            months,
-            all_off,
-            all_len,
-            opt.cast(),
-            top2_min_rows,
-            off_out,
-        )
-    }
-}
-pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_append as sift_f2a_scpool_append;
-#[inline]
-pub(crate) unsafe fn sift_f2a_scpool_append_section(
-    p: *mut crate::cube::abi::SiftScopePoolC,
-    sec: *const c_void,
-    off: u64,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scpool_append_section(p, sec.cast(), off, len) }
-}
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_attach_budget(p: *mut crate::cube::abi::SiftScopePoolC, budget: *mut c_void) {
     unsafe { crate::f2::cube::pool::sift_scpool_attach_budget(p, budget.cast()) }
@@ -79,17 +46,14 @@ pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_init_entries as sift_f2
 pub(crate) use crate::f2::cube::pool::sort::sift_rs_f2a_scpool_seal as sift_f2a_scpool_seal;
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_stream_and_close(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     p: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close(out, p.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_scsort_finish(
-    s: *mut c_void,
-    out: *mut SiftScopeSectionC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scsort_finish(s.cast(), out) }
+pub(crate) unsafe fn sift_f2a_scsort_finish(s: *mut c_void) -> Result<Section<'static>, sift_host::SiftError> {
+    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scsort_finish(s.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_put(s: *mut c_void, rec: *const c_void) -> Result<(), sift_host::SiftError> {
@@ -109,7 +73,7 @@ pub(crate) unsafe fn sift_f2a_em_drop(a: *mut SiftEntityMonthAccC) -> Result<(),
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_emit_end_section(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     dir: *mut c_void,
     nsec: &mut u32,
     start: u64,
@@ -121,7 +85,7 @@ pub(crate) unsafe fn sift_f2a_emit_end_section(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_monthmap_buckets(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
+    meta: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     out: *mut SiftScopeMonthBucketC,
     nmonths: u32,
@@ -135,38 +99,11 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
     key: i64,
     out: *mut SiftScopeL2RootC,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut found = false;
-    unsafe {
-        let mut ptr_out = core::ptr::null();
-        let st =
-            crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(meta, key, out, core::ptr::null_mut(), &mut ptr_out);
-        if st.is_ok() {
-            found = !ptr_out.is_null();
-            if !ptr_out.is_null() && ptr_out != out.cast_const() {
-                sift_pg_base::guard::copy_opt(ptr_out, out, 1);
-            }
-        }
-        st
-    }?;
-    Ok(found)
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scpool_close(
-    p: *mut crate::cube::abi::SiftScopePoolC,
-    unwind: bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if unwind {
-            crate::f2::cube::pool::sort::sift_scpool_close_unwind(&mut *p);
-        } else {
-            crate::f2::cube::pool::sort::sift_scpool_close(p);
-        }
+    let found = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(meta, key)?;
+    if let Some((_, root)) = found {
+        unsafe { *out = root };
     }
-    Ok(())
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scpool_section(p: *const crate::cube::abi::SiftScopePoolC, out: *mut SiftScopeSectionC) {
-    unsafe { *out = crate::f2::cube::pool::sort::sift_scpool_section(p) };
+    Ok(found.is_some())
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_close(s: *mut c_void) -> Result<(), sift_host::SiftError> {
@@ -241,7 +178,7 @@ pub(crate) unsafe fn sift_f2a_topk_read(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_v3_excl_dayrange_cube_mask(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
+    meta: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
@@ -264,7 +201,7 @@ pub(crate) unsafe fn sift_f2a_v3_excl_dayrange_cube_mask(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_v3_excl_days_cubes(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
+    meta: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,

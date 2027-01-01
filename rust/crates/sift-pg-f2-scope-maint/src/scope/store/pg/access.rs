@@ -1,7 +1,5 @@
 use core::ffi::c_void;
-use sift_abi::handles::{
-    SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftScopeSection, SiftScopeSpill, SiftSecInput, SiftSpool,
-};
+use sift_abi::handles::{SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftSecInput, SiftSpool};
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::FileSet;
 sift_pg_base::pg_status! {
@@ -55,15 +53,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_file_set_create(p0: *mut PgSharedFileSet, p1: *const core::ffi::c_char, out_i0: *mut i64);
     pub(super) fn sift_f2s_pg_file_set_open(p0: *mut FileSet, p1: *const core::ffi::c_char, out_i0: *mut i64);
     pub(super) fn sift_f2s_pg_check_for_interrupts(i0: i64, i1: i64, p0: *mut c_void, u1: u64, u3: u64);
-    pub(super) fn sift_f2s_pg_scope_spill_init(p0: *mut SiftScopeSpill, p1: *mut sift_abi::HostBufFile, p2: *mut HostMemCtx);
-    pub(super) fn sift_f2s_pg_scope_spill_append(p0: *mut SiftScopeSpill, p1: *const core::ffi::c_char, u1: u64);
-    pub(super) fn sift_f2s_pg_scope_spill_seal(p0: *mut SiftScopeSpill);
-    pub(super) fn sift_f2s_pg_scope_spill_seek(p0: *mut SiftScopeSpill, u1: u64);
-    pub(super) fn sift_f2s_pg_scope_spill_position(p0: *mut SiftScopeSpill, p1: *mut sift_abi::HostBufFile, u1: u64);
-    pub(super) fn sift_f2s_pg_scope_spill_read(p0: *mut SiftScopeSpill, p1: *mut core::ffi::c_char, u1: u64, u2: u64);
-    pub(super) fn sift_f2s_pg_scope_spill_free(p0: *mut SiftScopeSpill);
     pub(super) fn sift_f2s_pg_colz_require(i0: i64, p0: *const core::ffi::c_char);
-    pub(super) fn sift_f2s_pg_opt_stream_verify_v2(p0: *const SiftScopeSection, p1: *const SiftScopeSection, u1: u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_spool_write(p0: *mut SiftSpool, p1: *const c_void, u1: u64);
     pub(super) fn sift_f2s_pg_spool_rewind(p0: *mut SiftSpool);
     pub(super) fn sift_f2s_pg_spool_read(p0: *mut SiftSpool, p1: *mut c_void, u1: u64);

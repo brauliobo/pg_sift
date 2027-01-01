@@ -12,10 +12,9 @@ use super::scan_storage::{
     sift_rs_f2b_storage_ref, sift_rs_f2b_write_sections,
 };
 use crate::scope::store::cow::root::{
-    CScopeChunkExtent, sift_rs_f2b_move_chunk, sift_rs_f2b_obj_append, sift_rs_f2b_obj_close, sift_rs_f2b_obj_init,
-    sift_rs_f2b_obj_read, sift_rs_f2b_publish_borrowed_object, sift_rs_f2b_reserve_publication,
-    sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks, sift_rs_f2b_scope_root_read,
-    sift_rs_f2b_write_object,
+    CScopeChunkExtent, sift_rs_f2b_move_chunk, sift_rs_f2b_obj_close, sift_rs_f2b_obj_init,
+    sift_rs_f2b_publish_borrowed_object, sift_rs_f2b_reserve_publication, sift_rs_f2b_scope_extent_open,
+    sift_rs_f2b_scope_part_blocks, sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -322,16 +321,6 @@ pub(crate) unsafe fn sift_f2s_obj_init(obj: *mut c_void, limit: u64) {
 }
 pub(crate) unsafe fn sift_f2s_obj_close(obj: *mut c_void) {
     unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_obj_close(obj.cast())) };
-}
-pub(crate) unsafe extern "C" fn sift_f2s_obj_append(arg: *mut c_void, bytes: *const u8, len: u64) {
-    unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_obj_append(arg.cast(), bytes.cast(), len));
-    }
-}
-pub(crate) unsafe extern "C" fn sift_f2s_obj_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
-    unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_obj_read(arg.cast(), off, len, dst.cast()));
-    }
 }
 pub(crate) unsafe fn sift_f2s_reserve_publication(storage: *const c_void, started: u64) -> bool {
     let mut ret_val = false;

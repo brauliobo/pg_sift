@@ -1,16 +1,13 @@
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::scope::store::chunk::cow::sift_scope_cow_has_range;
-use crate::scope::store::chunk::part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
+use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
 use crate::scope::store::chunk::part_plan::CScopeStreamSeg;
-use crate::scope::store::chunk::planes_io::{
-    sift_f2b_hook_write_meta, sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk,
-};
-use crate::scope::store::chunk::tree_types::{
-    CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk, CScopeSubIndexPatch,
-};
+use crate::scope::store::chunk::planes_io::{align_chunk_out, copy_reused_chunk};
+use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk, SubIndexPatch};
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::{
-    CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT,
-    SIFT_SCOPE_SECTIONS_CAP,
+    CScopePlaneSpan, SEC_SCOPE_COW_CHUNK, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_SECTIONS_CAP,
 };
 use core::mem::size_of;
 use core::ptr;
@@ -23,9 +20,7 @@ use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 use sift_pg_base::colz;
 pub(crate) const SIFT_SCOPE_DERIVED_LEVEL: i32 = 9;
-pub(crate) use crate::scope::store::pg_leaf::{
-    sift_f2b_hook_write_at_or_si, sift_f2b_hook_write_stopped, sift_pg_opt_stats_set as sift_f2b_hook_opt_stats_set,
-};
+pub(crate) use crate::scope::store::pg_leaf::sift_pg_opt_stats_set as sift_f2b_hook_opt_stats_set;
 #[inline]
 fn clip_span(s: CScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {
     let (s_off, w) = (u64::from(s.off), u64::from(s.width));
@@ -97,16 +92,13 @@ pub(crate) fn small_stream(len: u64) -> bool {
 pub(crate) fn stream_level(len: u64) -> i32 {
     if small_stream(len) { SIFT_SCOPE_PACK_LEVEL } else { SIFT_SCOPE_BULK_LEVEL }
 }
-pub(crate) fn write_chunk(out: *mut crate::cube::abi::SiftScopeWriteC, data: &[u8]) -> Result<u64, SiftError> {
-    unsafe { sift_rs_f2b_align_chunk_out(out, data.len() as u32) }?;
-    unsafe { crate::scope::store::write_scope_data(out, data.as_ptr().cast(), data.len() as u64) }?;
-    let mut cur_len = 0u64;
-    let (mut hm, mut hmr, mut rr) = (false, false, false);
-    unsafe { sift_f2b_hook_write_meta(out, &mut cur_len, &mut hm, &mut hmr, &mut rr) };
-    Ok(cur_len - data.len() as u64)
+pub(crate) fn write_chunk(out: &mut dyn ScopeOut, data: &[u8]) -> Result<u64, SiftError> {
+    align_chunk_out(out, data.len() as u32)?;
+    out.append(data)?;
+    Ok(out.len() - data.len() as u64)
 }
 pub(crate) fn hot_chunks(
-    raw_obj: *const CSiftScopeSection,
+    raw_obj: Section<'_>,
     start: u64,
     len: u64,
     spans: &[CScopePlaneSpan],
@@ -114,18 +106,8 @@ pub(crate) fn hot_chunks(
     if len > SIFT_SCOPE_CHUNK_BYTES as u64 {
         return Ok(len.div_ceil(SIFT_PAGE_PAYLOAD as u64));
     }
-    let whole_len = crate::scope::store::pack_par::pack_subs_core(
-        raw_obj,
-        start,
-        len,
-        spans.as_ptr(),
-        spans.len() as u32,
-        SIFT_SCOPE_PACK_LEVEL,
-        None,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
+    let whole = crate::scope::store::pack_par::pack_subs_vec(raw_obj, start, len, spans, SIFT_SCOPE_PACK_LEVEL)?;
+    let whole_len = whole.len() as u64;
     if whole_len <= (SIFT_PAGE_PAYLOAD as u64) {
         Ok(1)
     } else {
@@ -141,7 +123,7 @@ pub(crate) fn choose_nchunks(hot: u64, cold_bytes: u64, max_chunks: u32) -> u32 
     hot.max(by_cold).min(u64::from(max_chunks)).max(1) as u32
 }
 pub(crate) fn pack_single_blob(
-    raw_obj: *const CSiftScopeSection,
+    raw_obj: Section<'_>,
     start: u64,
     rlen: u32,
     cold_end: u64,
@@ -151,7 +133,7 @@ pub(crate) fn pack_single_blob(
     unsafe {
         let rlen_u = rlen as usize;
         let mut raw = vec![0u8; rlen_u];
-        crate::scope::store::read_section_into(raw_obj, start, u64::from(rlen), raw.as_mut_ptr().cast())?;
+        raw_obj.read_into(start, &mut raw)?;
         let crc = crc32c(&raw);
         let mut work: Vec<u8> = Vec::new();
         let mut planes: Vec<u8> = Vec::new();
@@ -213,7 +195,7 @@ pub(crate) fn pack_single_blob(
     }
 }
 pub(crate) fn estimate_packed(
-    obj: *const CSiftScopeSection,
+    obj: Section<'_>,
     start: u64,
     len: u64,
     cold_end: u64,
@@ -233,25 +215,18 @@ pub(crate) fn estimate_packed(
     }
     Ok(len * bytes / (u64::from(samples) * u64::from(sample_len)))
 }
-fn raw_range_crc(raw_obj: *const CSiftScopeSection, off: u64, len: u32) -> Result<u32, SiftError> {
+fn raw_range_crc(raw_obj: Section<'_>, off: u64, len: u32) -> Result<u32, SiftError> {
     let mut full = vec![0u8; len as usize];
     for (idx, chunk) in full.chunks_mut(SIFT_SCOPE_CHUNK_BYTES).enumerate() {
         let at = idx * SIFT_SCOPE_CHUNK_BYTES;
-        unsafe {
-            crate::scope::store::read_section_into(
-                raw_obj,
-                off + at as u64,
-                chunk.len() as u64,
-                chunk.as_mut_ptr().cast(),
-            )
-        }?;
+        raw_obj.read_into(off + at as u64, chunk)?;
     }
     Ok(crc32c(&full))
 }
 #[allow(clippy::too_many_arguments)]
 fn put_planned_chunk(
-    raw_obj: *const CSiftScopeSection,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    raw_obj: Section<'_>,
+    out: &mut dyn ScopeOut,
     p: &CScopeStreamChunkPlan,
     cold_end: u64,
     spans: &[CScopePlaneSpan],
@@ -259,14 +234,13 @@ fn put_planned_chunk(
     is_hot: bool,
     old_ctree: *mut CScopeChunkReader,
     ch: &mut CScopeKeyRangeChunk,
-    patches: &mut Vec<CScopeSubIndexPatch>,
+    patches: &mut Vec<SubIndexPatch>,
     pack_scratch: &mut crate::scope::store::pack_par::PackScratch,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cur_len, has_mark, _, _) = crate::scope::store::scope_write_meta(out);
-        let copy_reused = |add_total: bool| -> Result<u64, SiftError> {
-            let mut off = 0u64;
-            sift_rs_f2b_copy_reused_chunk(out, old_ctree.cast(), p.old_off, p.old_len, is_hot, &mut off)?;
+        let cur_len = out.len();
+        let mut copy_reused = |add_total: bool| -> Result<u64, SiftError> {
+            let off = copy_reused_chunk(out, old_ctree.cast(), p.old_off, p.old_len, is_hot)?;
             #[cfg(feature = "testing")]
             {
                 let st = &mut *crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
@@ -318,44 +292,32 @@ fn put_planned_chunk(
                 let off = if is_hot {
                     write_chunk(out, &blob)?
                 } else {
-                    crate::scope::store::write_scope_data(out, blob.as_ptr().cast(), u64::from(blen))?;
+                    out.append(&blob)?;
                     cur_len
                 };
-                if has_mark {
-                    sift_f2b_hook_write_mark(out, off, u64::from(blen), SEC_SCOPE_COW_CHUNK)?;
-                }
+                out.mark(off, u64::from(blen), SEC_SCOPE_COW_CHUNK)?;
                 (off, blen, computed_crc.unwrap_or(bcrc))
             } else {
-                let mut plen = 0u64;
                 let mut pcrc = 0u32;
-                let mut patch = CScopeSubIndexPatch::default();
-                let crc_ptr = if computed_crc.is_some() { ptr::null_mut() } else { &raw mut pcrc };
-                crate::scope::store::pack_par::sift_rs_f2b_pack_subs_to_with_scratch(
+                let packed = crate::scope::store::pack_par::pack_subs(
                     raw_obj,
                     p.off,
                     u64::from(p.rlen),
-                    spans.as_ptr(),
-                    spans.len() as u32,
+                    spans,
                     level,
                     out,
-                    crc_ptr,
-                    &mut patch,
-                    &mut plen,
+                    computed_crc.is_none().then_some(&mut pcrc),
                     pack_scratch,
                 )?;
-                if plen > u64::from(u32::MAX) {
+                if packed.len > u64::from(u32::MAX) {
                     return Err(SiftError::limit(
                         "scope summary packed chunk exceeds 4 GiB limit",
                         "Use fewer keys per member or cluster the scope.",
                     ));
                 }
-                if has_mark && plen > 0 {
-                    sift_f2b_hook_write_mark(out, cur_len, plen, SEC_SCOPE_COW_CHUNK)?;
-                }
-                if !patch.index.is_null() {
-                    patches.push(patch);
-                }
-                (cur_len, plen as u32, computed_crc.unwrap_or(pcrc))
+                out.mark(cur_len, packed.len, SEC_SCOPE_COW_CHUNK)?;
+                patches.extend(packed.patch);
+                (cur_len, packed.len as u32, computed_crc.unwrap_or(pcrc))
             }
         };
         if is_hot {
@@ -371,8 +333,8 @@ fn put_planned_chunk(
     }
 }
 pub(crate) fn pack_stream_chunks(
-    raw_obj: *const CSiftScopeSection,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    raw_obj: Section<'_>,
+    out: &mut dyn ScopeOut,
     segs: &[CScopeStreamSeg],
     hot_segs: &[CScopeStreamSeg],
     nchunks: u16,
@@ -385,7 +347,7 @@ pub(crate) fn pack_stream_chunks(
     old_compact: bool,
     chunk_dirty: *const bool,
     chunks: &mut [CScopeKeyRangeChunk],
-    patches: &mut Vec<CScopeSubIndexPatch>,
+    patches: &mut Vec<SubIndexPatch>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut plan = vec![CScopeStreamChunkPlan::default(); usize::from(nchunks)];
@@ -395,7 +357,7 @@ pub(crate) fn pack_stream_chunks(
                 selected[usize::from(s.reused - 1)] = true;
             }
         }
-        let (_, _, has_mark_reused, ref_reused) = crate::scope::store::scope_write_meta(out);
+        let (has_mark_reused, ref_reused) = (out.takes_reused_marks(), out.refers_to_reused());
         let stable_cow = ref_reused || has_mark_reused;
         let mut old_stream_off = if is_hot && !old_ctree.is_null() { (*old_ctree).cold_end } else { 0 };
         let mut nsmall = 0u32;
@@ -471,9 +433,8 @@ pub(crate) fn pack_stream_chunks(
                 if reused > 0 {
                     borrowed = true;
                 } else {
-                    let same =
-                        crate::cube::pool::sift_scpool_find_source(raw_obj.cast(), s_off, s_raw, old_ctree.cast())
-                            == Some(source_off);
+                    let same = crate::cube::pool::sift_scpool_find_source(raw_obj, s_off, s_raw, old_ctree.cast())
+                        == Some(source_off);
                     borrowed = same;
                 }
             }
@@ -496,7 +457,7 @@ pub(crate) fn pack_stream_chunks(
         let mut pack_scratch = crate::scope::store::pack_par::PackScratch::default();
         if nsmall < 2 || !crate::scope::store::pack_par::sift_scope_pack_par_ready(nsmall) {
             for c in 0..usize::from(nchunks) {
-                if sift_f2b_hook_write_stopped(&*out) {
+                if out.stopped() {
                     return Ok(false);
                 }
                 put_planned_chunk(
@@ -518,7 +479,7 @@ pub(crate) fn pack_stream_chunks(
         let mut c0 = 0usize;
         let nc = usize::from(nchunks);
         while c0 != nc {
-            if sift_f2b_hook_write_stopped(&*out) {
+            if out.stopped() {
                 return Ok(false);
             }
             if (plan[c0].rlen as usize) > SIFT_SCOPE_CHUNK_BYTES {

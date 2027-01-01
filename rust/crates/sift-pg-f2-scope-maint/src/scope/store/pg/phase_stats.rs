@@ -371,9 +371,6 @@ pub(crate) unsafe fn sift_pg_w6b_log_refresh_fallback(summary: *mut c_void, reas
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_call_write_stop(f: *const c_void) -> bool => reads::sift_f2s_pg_call_write_stop(f) != 0;
-}
-sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mcxt_allocated(cx: *mut sift_abi::HostMemCtx) -> u64 => sift_pg_base::pg::mcxt::mcxt_allocated(cx, true) as u64;
     pub(crate) sift_pg_mcxt_of(ptr: *const crate::scope::store::structs::CScopeParts) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr as *mut _);
 }

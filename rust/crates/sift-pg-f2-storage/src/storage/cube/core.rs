@@ -17,10 +17,10 @@ use sift_f2_wire::meas_mask::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS};
 use crate::f2::storage::common::{host_palloc, host_pfree};
 
 use crate::f2::consts::{
-    SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_MAP_KEY_BYTES, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP,
+    SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_LIST_ENUM_MAX, SIFT_SCOPE_MAP_KEY_BYTES,
+    SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP,
 };
 const SIFT_SCOPE_LIST_MAX: usize = 4;
-use crate::f2::consts::SIFT_SCOPE_LIST_ENUM_MAX;
 const SIFT_SCOPE_LIST_VAL_BYTES: usize = 64;
 
 pub use sift_f2_cube::cube_core_wire_types::{SiftCI128A8, SiftScopeDayEntryC, SiftScopeGroupBinsC};
@@ -212,7 +212,6 @@ pub struct SiftScopeMapMeasureC {
     pub complete: u8,
     pub bin_cut: [f64; 2],
 }
-
 /// C-ABI mirror of `SiftScopeMapMeasures`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -222,7 +221,6 @@ pub struct SiftScopeMapMeasuresC {
     pub entry: [SiftScopeMapMeasureC; SIFT_SCOPE_MEAS_CAP as usize],
     pub slot_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP as usize],
 }
-
 /// C-ABI mirror of `SiftScopeListEnum`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -231,7 +229,6 @@ pub struct SiftScopeListEnumC {
     pub slot: u16,
     pub val: [c_char; SIFT_SCOPE_LIST_VAL_BYTES],
 }
-
 /// C-ABI mirror of `SiftScopeListMeasure`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -247,7 +244,6 @@ pub struct SiftScopeListMeasureC {
     pub bin_cut: [f64; 2],
     pub enums: [SiftScopeListEnumC; SIFT_SCOPE_LIST_ENUM_MAX],
 }
-
 /// C-ABI mirror of `SiftScopeListMeasures`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

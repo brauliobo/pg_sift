@@ -1,10 +1,10 @@
+use crate::cube::object::{part_at, root_at};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod calls;
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePairProbeC,
-    SiftScopeParMergePlanC, SiftScopePartMapEntryC, SiftScopePartSwapC, SiftScopeSectionC, SiftScopeWriteC,
-    StringInfoDataC, sift_f2a_bytes_read, sift_f2a_scope_part_at, sift_f2a_scope_root_at, sift_f2a_scope_write,
+    SiftScopeParMergePlanC, SiftScopePartMapEntryC, SiftScopePartSwapC, StringInfoDataC,
 };
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 pub(crate) use crate::f2::preagg::pdl::derived_am::sift_derived_refresh_mode;
@@ -34,16 +34,15 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_w6b_commit_scope_move, sift_pg_w6b_crc32c_step, sift_pg_w6b_current_resowner, sift_pg_w6b_fsm_reclaim,
     sift_pg_w6b_granule_progress, sift_pg_w6b_index_close_share, sift_pg_w6b_index_open_share,
     sift_pg_w6b_is_autovacuum, sift_pg_w6b_is_in_parallel_mode, sift_pg_w6b_limit_build_mem_min,
-    sift_pg_w6b_limit_granule_rows, sift_pg_w6b_log_refresh_fallback, sift_pg_w6b_lz4r_open, sift_pg_w6b_lz4w_finish,
-    sift_pg_w6b_lz4w_init, sift_pg_w6b_manifest_read_scopes, sift_pg_w6b_max_par_maint_workers,
-    sift_pg_w6b_mcxt_set_parent, sift_pg_w6b_opt_stream_v2_allowed, sift_pg_w6b_pace_pay,
-    sift_pg_w6b_par_barrier_event, sift_pg_w6b_par_enter, sift_pg_w6b_par_launch, sift_pg_w6b_par_setup,
-    sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit, sift_pg_w6b_pool_detach_register,
-    sift_pg_w6b_progress_incr_part_done, sift_pg_w6b_progress_par_incr_part, sift_pg_w6b_progress_set_parts_total,
-    sift_pg_w6b_rel_uses_local_bufs, sift_pg_w6b_repalloc_huge, sift_pg_w6b_scan_progress,
-    sift_pg_w6b_settled_manifest, sift_pg_w6b_sfs_attach, sift_pg_w6b_sfs_init, sift_pg_w6b_top_xact_mcxt,
-    sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest, sift_pg_w6b_unreg_snap_owner,
-    sift_pg_w6b_vacuum_delay_point,
+    sift_pg_w6b_limit_granule_rows, sift_pg_w6b_log_refresh_fallback, sift_pg_w6b_manifest_read_scopes,
+    sift_pg_w6b_max_par_maint_workers, sift_pg_w6b_mcxt_set_parent, sift_pg_w6b_opt_stream_v2_allowed,
+    sift_pg_w6b_pace_pay, sift_pg_w6b_par_barrier_event, sift_pg_w6b_par_enter, sift_pg_w6b_par_launch,
+    sift_pg_w6b_par_setup, sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit,
+    sift_pg_w6b_pool_detach_register, sift_pg_w6b_progress_incr_part_done, sift_pg_w6b_progress_par_incr_part,
+    sift_pg_w6b_progress_set_parts_total, sift_pg_w6b_rel_uses_local_bufs, sift_pg_w6b_repalloc_huge,
+    sift_pg_w6b_scan_progress, sift_pg_w6b_settled_manifest, sift_pg_w6b_sfs_attach, sift_pg_w6b_sfs_init,
+    sift_pg_w6b_top_xact_mcxt, sift_pg_w6b_transform_repoint, sift_pg_w6b_try_settled_manifest,
+    sift_pg_w6b_unreg_snap_owner, sift_pg_w6b_vacuum_delay_point,
 };
 use crate::scope::store::pg_leaf::{sift_pg_derived_append, sift_pg_stringinfo_init};
 use crate::shared::SiftPartDesc;
@@ -103,10 +102,6 @@ pub(crate) unsafe fn sift_pg_w6b_atomic_u64_fetch_add(p: *mut u64, v: u64) -> u6
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_atomic_u64_write(p: *mut u64, v: u64) {
     unsafe { (*p.cast::<AtomicU64>()).store(v, Ordering::Relaxed) };
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_lz4r_close(r: *mut c_void) {
-    unsafe { crate::scope::store::cow::api::sift_lz4r_close(r) };
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_build_span(total: u32, who: i32, np: i32, first_out: &mut u32, end_out: &mut u32) {
@@ -186,30 +181,20 @@ pub(crate) unsafe fn spm_free(pm: *mut SiftScopePairMapC) {
     }
 }
 #[inline]
-pub(crate) unsafe fn scope_root_at(
-    m: *const SiftScopeMetaC,
-    idx: u32,
-    out: *mut SiftScopeL2RootC,
-) -> *const SiftScopeL2RootC {
-    unsafe { pg_global::result(|| sift_f2a_scope_root_at(m, idx, out)) };
-    out
+pub(crate) unsafe fn scope_root_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopeL2RootC {
+    unsafe { pg_global::result_out(SiftScopeL2RootC::default(), |out| root_at(m, idx).map(|root| *out = root)) }
 }
 #[inline]
-pub(crate) unsafe fn scope_part_at(
-    m: *const SiftScopeMetaC,
-    idx: u32,
-    out: &mut SiftScopePartMapEntryC,
-) -> *const SiftScopePartMapEntryC {
-    unsafe { pg_global::result(|| sift_f2a_scope_part_at(m, idx, out)) };
-    out
+pub(crate) unsafe fn scope_part_at(m: &SiftScopeMetaC, idx: u32) -> SiftScopePartMapEntryC {
+    unsafe { pg_global::result_out(SiftScopePartMapEntryC::default(), |out| part_at(m, idx).map(|part| *out = part)) }
 }
 #[inline]
-pub(crate) unsafe fn scope_bytes_read(s: *const SiftScopeSectionC, off: u64, len: usize, dst: *mut c_void) {
-    unsafe { crate::pg_try_fn(core::ptr::null_mut(), || sift_f2a_bytes_read(s, off, len as u64, dst.cast())) };
-}
-#[inline]
-pub(crate) unsafe fn scope_write(sw: *mut SiftScopeWriteC, data: *const c_void, len: u64) {
-    unsafe { pg_global::result(|| sift_f2a_scope_write(sw, data.cast(), len)) };
+pub(crate) unsafe fn scope_bytes_read(s: crate::cube::abi::Section<'_>, off: u64, len: usize, dst: *mut c_void) {
+    unsafe {
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            s.read_into(off, sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>(), len))
+        })
+    };
 }
 #[inline]
 pub(crate) const fn scope_rebuild_cost(

@@ -28,39 +28,17 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb::{
-    CSiftScopeRowHit, CSiftScopeRowHits, sift_rs_f2b_absorb_deltas, sift_rs_f2b_patch_counted, sift_rs_f2b_view_source,
+    CSiftScopeRowHit, CSiftScopeRowHits, sift_rs_f2b_absorb_deltas, sift_rs_f2b_patch_counted,
     sift_rs_f2b_without_absorbed,
 };
-use super::ent_batch::sift_rs_f2b_member_mask;
 use super::hooks_exec2::sift_rs_f2b_absorb_fresh_rows;
 use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::sift_f2b_hook_diff_parts_run;
-use crate::scope::store::types::sift_pg_scan_source;
 
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::{SIFT_F2S_VIEW_NEW, SIFT_F2S_VIEW_TAKEN};
-
-#[repr(C)]
-struct ViewArgC {
-    p: *const CScopeParts,
-    view: i32,
-    _pad: u32,
-}
-
-#[repr(C)]
-pub(crate) struct GranSourceFnC {
-    arg: *mut c_void,
-    head: Option<unsafe extern "C" fn(*mut c_void, u32, *mut c_void)>,
-    cube: Option<unsafe extern "C" fn(*mut c_void, u32, *mut c_void)>,
-    preagg: *const c_void,
-    rows: Option<unsafe extern "C" fn(*mut c_void, u32, *mut c_void, *mut *const c_void)>,
-    slice: *const c_void,
-    mask: Option<unsafe extern "C" fn(*mut c_void, *const i64, u32, u32, u32, *mut bool)>,
-    pad: u64,
-}
-sift_pg_base::from_zeros!(GranSourceFnC);
 
 pub(crate) use crate::host::fxid_precedes as sift_pg_fxid_precedes;
 
@@ -95,15 +73,6 @@ pub(crate) unsafe fn sift_f2s_without_absorbed(
         Phase::WithoutAbsorbed.visit();
         sift_rs_f2b_without_absorbed(p, s, g, rw, n)
     }
-}
-
-pub(crate) unsafe fn sift_f2s_view_source(
-    p: &crate::scope::store::structs::CScopeParts,
-    v: i32,
-) -> crate::scope::store::types::CScopeGranSource {
-    let mut o = crate::scope::store::types::CScopeGranSource { raw: [0; 8] };
-    unsafe { sift_rs_f2b_view_source(p, v, (&raw mut o).cast()) };
-    o
 }
 
 pub(crate) unsafe fn sift_f2s_patch_counted(
@@ -202,75 +171,6 @@ pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
             *m = ptr::null();
         }
         *ex = (*r_ptr).excluded.cast_mut();
-    }
-}
-
-fn in_view_src(va: &ViewArgC) -> GranSourceFnC {
-    let mut src: GranSourceFnC = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe {
-        crate::pg_result((*va.p).rel, || sift_pg_scan_source(&*va.p, (&raw mut src).cast()));
-    }
-    src
-}
-
-unsafe extern "C" fn vhead_cb(a: *mut c_void, g: u32, h: *mut c_void) {
-    let va = unsafe { &*a.cast::<ViewArgC>() };
-    unsafe {
-        (*va.p).view.set(va.view);
-        if let Some(f) = in_view_src(va).head {
-            f(va.p.cast_mut().cast(), g, h);
-        }
-        (*va.p).view.set(SIFT_F2S_VIEW_NEW);
-    }
-}
-
-unsafe extern "C" fn vcube_cb(a: *mut c_void, g: u32, c: *mut c_void) {
-    let va = unsafe { &*a.cast::<ViewArgC>() };
-    unsafe {
-        (*va.p).view.set(va.view);
-        if let Some(f) = in_view_src(va).cube {
-            f(va.p.cast_mut().cast(), g, c);
-        }
-        (*va.p).view.set(SIFT_F2S_VIEW_NEW);
-    }
-}
-
-unsafe extern "C" fn vrows_cb(a: *mut c_void, g: u32, r: *mut c_void, m: *mut *const c_void) {
-    let va = unsafe { &*a.cast::<ViewArgC>() };
-    unsafe {
-        (*va.p).view.set(va.view);
-        if let Some(f) = in_view_src(va).rows {
-            f(va.p.cast_mut().cast(), g, r, m);
-        }
-        (*va.p).view.set(SIFT_F2S_VIEW_NEW);
-    }
-}
-
-unsafe extern "C" fn vmask_cb(a: *mut c_void, ms: *const i64, n: u32, f: u32, ng: u32, k: *mut bool) {
-    let va = unsafe { &*a.cast::<ViewArgC>() };
-    unsafe {
-        crate::pg_try_fn((*va.p).rel, || sift_rs_f2b_member_mask(&*va.p, ms, n, f, ng, k));
-    }
-}
-
-pub(crate) unsafe fn sift_f2b_hook_view_source_init(p_ptr: &CScopeParts, view: i32, out: *mut GranSourceFnC) {
-    let p = p_ptr;
-    let va_ptr = p.views[view as usize].as_ptr().cast::<ViewArgC>();
-    unsafe {
-        *va_ptr = ViewArgC { p: p_ptr, view, _pad: 0 };
-        ptr::write(
-            out,
-            GranSourceFnC {
-                arg: va_ptr.cast(),
-                head: Some(vhead_cb),
-                cube: if view == SIFT_F2S_VIEW_TAKEN { None } else { Some(vcube_cb) },
-                preagg: ptr::null(),
-                rows: Some(vrows_cb),
-                slice: ptr::null(),
-                mask: Some(vmask_cb),
-                pad: 0,
-            },
-        );
     }
 }
 
@@ -475,9 +375,9 @@ pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(
         let meta = &*meta_ptr;
         let mut a_raw: *mut u8 = ptr::null_mut();
         let mut rs: Result<(), sift_host::SiftError> = Ok(());
-        if meta.absorbed.len > 0 {
+        if meta.absorbed.len() > 0 {
             a_raw = crate::f2::scope::store::common::host_palloc(size_of::<SiftScopeAbsorbedC>(), true)?;
-            rs = sift_rs_f2a_scope_absorbed_read(&raw const meta.absorbed, a_raw.cast());
+            rs = sift_rs_f2a_scope_absorbed_read(meta.absorbed.get(), a_raw.cast());
         }
         drop(_mcxt);
         rs?;

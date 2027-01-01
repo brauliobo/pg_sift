@@ -6,11 +6,9 @@ use super::pg_leaf::sift_pg_invariant_fail;
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::abi::consts::{SIFT_ENC_MASK, SIFT_ENC_PART_DICT};
+use crate::cube::object::node_at;
 use crate::f2::consts::{SIFT_CENC_DICT_CODE, SIFT_SMETA_ENTITY_MONTH};
-use crate::f2::cube::abi::{
-    SiftScopeCubeAccC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeRowsFullC,
-    sift_f2a_scope_node_at,
-};
+use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeGranRefC, SiftScopeRowsFullC};
 use crate::f2::cube::cube::{sift_rs_f2a_scube_init, sift_scube_free};
 use crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_cube;
 use crate::f2::cube::object::{
@@ -375,10 +373,10 @@ unsafe fn route_want_slots(
         }
         let m = &*p.meta;
         let (mut rgen, mut use_er) = (0u64, false);
-        if m.ent_route.len > 0 {
-            use_er = sift_rs_f2a_scope_ent_route_gen(p.meta.cast(), &mut rgen)?;
+        if m.ent_route.len() > 0 {
+            use_er = sift_rs_f2a_scope_ent_route_gen(&*p.meta.cast(), &mut rgen)?;
         }
-        let use_mk = !use_er && (m.pair_ckpt_v2.len > 0 || m.member_keys.len > 0);
+        let use_mk = !use_er && (m.pair_ckpt_v2.len() > 0 || m.member_keys.len() > 0);
         if !use_er && !use_mk {
             return Ok(None);
         }
@@ -387,7 +385,7 @@ unsafe fn route_want_slots(
         for &mem in members {
             let mut nh = 0u32;
             if use_er {
-                let rk = sift_rs_f2a_scope_ent_route(p.meta.cast(), mem, homes.as_mut_ptr(), 64, &mut nh)?;
+                let rk = sift_rs_f2a_scope_ent_route(&*p.meta.cast(), mem, homes.as_mut_ptr(), 64, &mut nh)?;
                 if rk == SIFT_ROUTE_NONE {
                     continue;
                 }
@@ -395,7 +393,7 @@ unsafe fn route_want_slots(
                     return Ok(None);
                 }
             } else {
-                sift_rs_f2a_scope_member_keys(p.meta.cast(), mem, homes.as_mut_ptr(), 64, &mut nh)?;
+                sift_rs_f2a_scope_member_keys(&*p.meta.cast(), mem, homes.as_mut_ptr(), 64, &mut nh)?;
                 if nh == 0 || nh > 64 {
                     return Ok(None);
                 }
@@ -417,22 +415,17 @@ unsafe fn route_want_slots(
             all.dedup();
             let mut refs = [<SiftScopeGranRefC as sift_pg_base::zero::FromZeros>::new_zeroed(); SIFT_SCOPE_L1_CAP];
             for &hk in &all {
-                let (mut sc_buf, mut r_ptr) = (SiftScopeL2RootC::default(), ptr::null());
-                sift_rs_f2a_scope_l2_find_ord(&*p.meta, hk, &mut sc_buf, ptr::null_mut(), &mut r_ptr)?;
-                if r_ptr.is_null() {
+                let Some((_, r)) = sift_rs_f2a_scope_l2_find_ord(&*p.meta, hk)? else {
                     return Ok(None);
-                }
-                let r = &*r_ptr;
+                };
                 for ni in 0..r.l1_count {
-                    let mut nd_buf = SiftScopeL1NodeC::default();
-                    sift_f2a_scope_node_at(p.meta, r.l1_first + ni, &mut nd_buf)?;
-                    let nd_ptr = &raw const nd_buf;
-                    let hits = sift_rs_f2a_scope_node_hits_any(p.meta, nd_ptr, &sm, sm.len() as u32)?;
+                    let nd_buf = node_at(&*p.meta, r.l1_first + ni)?;
+                    let hits = sift_rs_f2a_scope_node_hits_any(&*p.meta, &nd_buf, &sm, sm.len() as u32)?;
                     if !hits {
                         continue;
                     }
                     let mut nr = 0u32;
-                    sift_rs_f2a_scope_node_refs(p.meta, nd_ptr, refs.as_mut_ptr(), &mut nr)?;
+                    sift_rs_f2a_scope_node_refs(&*p.meta, &nd_buf, refs.as_mut_ptr(), &mut nr)?;
                     for rf in refs.iter().take(nr as usize) {
                         let (mut sl_ptr, mut lg) = (ptr::null_mut(), 0u32);
                         sift_pg_over_slot_of(p, rf.global_granule_idx, &mut sl_ptr, &mut lg)?;
@@ -473,7 +466,7 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
         if !p.any_dirty
             && !p.meta.is_null()
             && ((*p.meta).hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0
-            && (*p.meta).entity_month.len > 0
+            && (*p.meta).entity_month.len() > 0
             && !sift_pg_store_is_table(p.store)
             && sc.shape.ndims == 0
             && sc.shape.nrollups == 0
@@ -493,7 +486,7 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
                     let dst = out.add(i);
                     sift_rs_f2a_scube_init(dst, sc.shape)?;
                     let mut got = false;
-                    sift_rs_f2a_scope_entity_month_cube(p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got)?;
+                    sift_rs_f2a_scope_entity_month_cube(&*p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got)?;
                     *has.add(i) = got;
                     if !got {
                         sift_scube_free(dst);

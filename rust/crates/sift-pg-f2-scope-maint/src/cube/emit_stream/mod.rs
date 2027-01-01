@@ -1,17 +1,16 @@
+use crate::cube::pool::sort::sift_scpool_section;
 use crate::f2::cube::abi::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP,
     SEC_SCOPE_TOPK, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_PAR_SHARD_L1_OFF64, SIFT_PAR_SHARD_MAGIC,
-    SIFT_PAR_SHARD_OFF64, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_SECTIONS_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_TOPK_CAP,
-    SIFT_SEC_FOOTER_OFF64, SIFT_SEC_LZ4, SIFT_SEC_TOPK_BLOCKS, SIFT_SEC_TOPK_BLOCKS64, SIFT_SMETA_DSETS,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_L2_ONLY, SIFT_SMETA_OFF64,
-    SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK, SIFT_TOPK_COMPACT_GRANS, SiftEmitC,
-    SiftEmitStreamStitchC, SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC, SiftOptWritersC, SiftParShardFooterC,
-    SiftScopeDayBlockEntryC, SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeNewestC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSecEntryC, SiftScopeSectionC,
-    SiftScopeTopKBlock64C, SiftScopeTopKBlockC, SiftScopeWriteC, SiftScopeYearCellC, SiftTopKHeapC, StringInfoDataC,
-    sift_f2a_allocset_exact_create, sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_scope_write, sift_f2a_scope_write_flat_fn, sift_f2a_scope_write_pad, sift_f2a_scpool_borrow_fn,
-    sift_f2a_scpool_read_fn, sift_f2a_scpool_write_cb_fn, sift_f2a_spill_stream_to_write, sift_f2a_temp_file_limit,
+    SIFT_PAR_SHARD_OFF64, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_SECTIONS_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SEC_FOOTER_OFF64,
+    SIFT_SEC_LZ4, SIFT_SEC_TOPK_BLOCKS, SIFT_SEC_TOPK_BLOCKS64, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL,
+    SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_L2_ONLY, SIFT_SMETA_OFF64, SIFT_SMETA_TOPK_DELTA,
+    SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK, SIFT_TOPK_COMPACT_GRANS, Section, SiftEmitC, SiftEmitStreamStitchC,
+    SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC, SiftOptWritersC, SiftParShardFooterC, SiftScopeDayBlockEntryC,
+    SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL1NodeC, SiftScopeL2RootC,
+    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSecEntryC, SiftScopeTopKBlock64C, SiftScopeTopKBlockC,
+    SiftScopeYearCellC, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated,
+    sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_syear_free};
 use crate::f2::cube::dayblock_emit::{
@@ -22,33 +21,30 @@ use crate::f2::cube::emit::{
     sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_l1_node, sift_rs_f2a_emit_l2_root, sift_rs_f2a_emit_tail_sections,
     sift_rs_f2a_scope_stream_range,
 };
-use crate::f2::cube::heap::sift_rs_f2a_topk_write;
 use crate::f2::cube::opt_stream::{sift_opt_writers_init, sift_opt_writers_set_budget, sift_rs_f2a_opt_writers_close};
+use crate::f2::cube::out::{OutRef, ScopeOut};
 use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close,
-    sift_scpool_close_unwind,
 };
-use crate::f2::cube::topk::{
-    sift_hdr_rings, sift_ring_count, sift_ring_start, sift_rings_bytes, sift_rs_f2a_scope_topk_get_ring, sift_topk_read,
-};
-use crate::f2::cube::wire::{scope_inner_lz4, si_append};
+use crate::f2::cube::topk::{sift_hdr_rings, sift_rings_bytes};
 use crate::f2::cube::{align8_u64, palloc_in, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub(crate) mod finish;
 pub(crate) mod init;
 pub(crate) mod topk;
-use crate::f2::consts::{SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_TOPK_LZ4_MIN_PCT};
+use crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE;
 use crate::f2::cube::common::SIFT_EMIT_STREAM_POOL_CAP;
 pub use finish::{
     sift_emit_stream_abort, sift_emit_stream_stitch_info, sift_key_rec_free, sift_rs_f2a_emit_stream_finish,
     sift_rs_f2a_emit_stream_shard_finish, sift_rs_f2a_emit_stream_stitch_root,
 };
 pub(crate) use init::{sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_shard_begin};
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+use sift_abi::format::SIFT_CC_ALG_ZSTD;
 pub use topk::{
     sift_rs_f2a_emit_stream_key_begin, sift_rs_f2a_emit_stream_key_finish, sift_rs_f2a_emit_stream_l1_node,
     sift_rs_f2a_emit_stream_stitch_l1_desc,
@@ -84,8 +80,7 @@ pub struct SiftEmitStreamState {
     in_key: bool,
     key_l1_first: u32,
     key_l1_count: u32,
-    local_out: SiftScopeWriteC,
-    out: *mut SiftScopeWriteC,
+    out: OutRef,
     dir: [SiftScopeSecEntryC; SIFT_SCOPE_SECTIONS_CAP],
     nsec: u32,
     l1_start: u64,
@@ -111,36 +106,30 @@ pub struct SiftEmitStreamState {
     has_l1_hi_pool: bool,
     l1_dayindex: Vec<sift_f2_cube::l1_dayindex::L1DayIndexEntry>,
     l1_dayindex_src_meta: *const crate::f2::cube::abi::SiftScopeMetaC,
-    l1_dayindex_src_sec: Option<SiftScopeSectionC>,
+    l1_dayindex_src_sec: Option<Section<'static>>,
     nnodes: u32,
     topk_pool: SiftScopePoolC,
     has_topk_pool: bool,
     raw_topk: bool,
-    topk_wr: SiftScopeWriteC,
-    topk_blk: StringInfoDataC,
+    topk_blk: Vec<u8>,
     topk_blk_keys: u32,
     topk_raw: u64,
     topk_dir: Vec<SiftScopeTopKBlock64C>,
     mm_pool: SiftScopePoolC,
-    mm_wr: SiftScopeWriteC,
     has_mm_pool: bool,
     l2_pool: SiftScopePoolC,
-    l2_wr: SiftScopeWriteC,
     has_l2_pool: bool,
     year_pool: SiftScopePoolC,
-    year_wr: SiftScopeWriteC,
     has_year_pool: bool,
     year_desc_pool: SiftScopePoolC,
     has_year_desc_pool: bool,
     nyears: u32,
     day_pool: SiftScopePoolC,
-    day_wr: SiftScopeWriteC,
     has_day_pool: bool,
     day_desc_pool: SiftScopePoolC,
     has_day_desc_pool: bool,
     ndays: u32,
     excl_pool: SiftScopePoolC,
-    excl_wr: SiftScopeWriteC,
     has_excl_pool: bool,
     excl_key_pool: SiftScopePoolC,
     has_excl_key_pool: bool,
@@ -187,15 +176,10 @@ impl SiftEmitStreamState {
             (&mut self.excl_db_pool, &mut self.has_excl_db_pool),
         ]
     }
-    unsafe fn close_all_pools(&mut self, unwind: bool) {
+    unsafe fn close_all_pools(&mut self) {
         for (p, flag) in self.all_pools_mut() {
-            if *flag {
-                *flag = false;
-                if unwind {
-                    unsafe { sift_scpool_close_unwind(&mut *p) };
-                } else {
-                    unsafe { sift_scpool_close(p) };
-                }
+            if core::mem::take(flag) {
+                unsafe { sift_scpool_close(p) };
             }
         }
     }
@@ -226,42 +210,28 @@ impl SiftEmitStreamState {
         }
     }
 }
-use crate::f2::cube::empty_write as zero_write;
 unsafe fn init_pool(
     p: *mut SiftScopePoolC,
-    wr: Option<&mut SiftScopeWriteC>,
     flag: &mut bool,
     mcxt: *mut HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_scpool_init(p, mcxt, limit) }?;
-    if let Some(w) = wr {
-        *w = zero_write();
-        w.append = sift_f2a_scpool_write_cb_fn();
-        w.arg = p.cast();
-    }
     *flag = true;
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     p: *mut SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &mut *p;
         let st = if pr.nrefs > 0 {
-            let sec = SiftScopeSectionC {
-                p: ptr::null(),
-                len: pr.len,
-                off: 0,
-                read: sift_f2a_scpool_read_fn(),
-                arg: p.cast(),
-            };
-            sift_rs_f2a_scope_stream_range(out, &sec, 0, pr.len)
-        } else if pr.spill.file.is_null() {
-            if pr.len > 0 { sift_f2a_scope_write(out, pr.bytes.data.cast(), pr.len) } else { Ok(()) }
+            sift_rs_f2a_scope_stream_range(out, sift_scpool_section(p), 0, pr.len)
+        } else if !pr.spill.is_open() {
+            out.append(opt_slice(pr.bytes.data.cast(), pr.bytes.len as usize))
         } else {
-            sift_f2a_spill_stream_to_write(out, &mut pr.spill)
+            pr.spill.for_each_block(|bytes| out.append(bytes))
         };
         if st.is_ok() {
             sift_scpool_close(p);
@@ -270,7 +240,7 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     }
 }
 unsafe fn stream_and_close_pool(
-    out: &mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     p: *mut SiftScopePoolC,
     flag: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -303,7 +273,7 @@ fn stream_share_room(s: &mut SiftEmitStreamState) {
     let used = unsafe { sift_emit_stream_mem_used(s) };
     let avail = s.shared_room.saturating_sub(used);
     for (p, flag) in s.all_pools_mut() {
-        if *flag && p.spill.file.is_null() {
+        if *flag && !p.spill.is_open() {
             p.limit = stream_pool_share_limit(p.bytes.maxlen as u64, avail);
         }
     }
@@ -314,8 +284,8 @@ pub unsafe fn sift_emit_stream_set_budget(st: &mut SiftEmitStreamState, budget: 
         s.pool_budget = budget;
         for (p, flag) in s.all_pools_mut() {
             if *flag {
-                if !budget.is_null() && p.spill.file.is_null() {
-                    p.spill.blk = SIFT_SCOPE_SPILL_BLK;
+                if !budget.is_null() && !p.spill.is_open() {
+                    p.spill.plan_block(SIFT_SCOPE_SPILL_BLK);
                 }
                 sift_scpool_attach_budget(p, budget);
             }
@@ -352,14 +322,14 @@ impl Drop for SiftEmitStreamState {
         }
         self.closed = true;
         unsafe {
-            self.close_all_pools(true);
+            self.close_all_pools();
             if !self.opt.is_null() {
-                let _ = sift_rs_f2a_opt_writers_close(&mut *self.opt, true);
+                sift_rs_f2a_opt_writers_close(&mut *self.opt);
             }
         }
     }
 }
-unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
+unsafe fn stream_close(st: *mut SiftEmitStreamState) {
     unsafe {
         if st.is_null() {
             return;
@@ -369,14 +339,11 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
             return;
         }
         b.closed = true;
-        if !b.topk_blk.data.is_null() {
-            pfree(b.topk_blk.data);
-            b.topk_blk = StringInfoDataC::default();
-        }
+        b.topk_blk = Vec::new();
         b.free_tmp_arrays();
-        b.close_all_pools(unwind);
+        b.close_all_pools();
         if !b.opt.is_null() {
-            let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, unwind);
+            sift_rs_f2a_opt_writers_close(&mut *b.opt);
         }
         let mcxt = b.mcxt;
         sift_f2a_mcxt_delete(mcxt);

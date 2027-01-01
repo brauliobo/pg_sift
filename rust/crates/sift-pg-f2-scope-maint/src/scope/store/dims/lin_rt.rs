@@ -1,4 +1,5 @@
-use crate::c::{sift_host_free, sift_host_realloc};
+use crate::c::sift_host_realloc;
+use crate::cube::abi::ScopeGenerationRunV3C;
 use crate::f2::consts::{SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_GMAP_EXCISED};
 use crate::f2::cube::abi::{SiftScopeAbsorbedC, SiftScopeMetaC, SiftScopeRollupDefC};
 use crate::f2::cube::absorbed::{
@@ -14,12 +15,12 @@ use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, CScopeDimDesc, 
 use crate::scope::store::dims::p1::{CSiftDimCand, CSiftScopeDimPlan};
 use crate::scope::store::dims::slot_ent::DimColMetaFfi;
 use crate::scope::store::hooks_exec::sift_rs_f2b_dims_from_p1_select;
-use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftLineageGranMap};
+use crate::scope::store::lineage::remap::CSiftLineageGranMap;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_cdict_intern, sift_pg_col_def_is_present, sift_pg_dims_finalize, sift_pg_dims_hold_leaf,
     sift_pg_dims_reset, sift_pg_mpost_build_layout,
 };
-use crate::scope::store::pg_leaf::{sift_f2b_hook_bytes_read, sift_pg_invariant_fail};
+use crate::scope::store::pg_leaf::sift_pg_invariant_fail;
 use crate::scope::store::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
 use crate::scope::store::structs::CScopeParts;
 use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
@@ -48,7 +49,7 @@ pub(crate) struct CHandoffAffPart {
 }
 pub(crate) use crate::scope::store::abi::CScopeBuildSpec;
 const _: () = {
-    assert!(size_of::<CScopeBuildSpec>() == 2688);
+    assert!(size_of::<CScopeBuildSpec>() == 2696);
     assert!(offset_of!(CScopeBuildSpec, dim_desc) == 2300);
     assert!(size_of::<CHandoffAffPart>() == 80);
     assert!(offset_of!(CHandoffAffPart, generation_runs_off) == 24);
@@ -109,7 +110,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
         const _: () = assert!(size_of::<SiftScopeAbsorbedC>() <= 128);
         let (old, log) = (&*old_ptr, &*log_ptr);
         Phase::LineagePlanRemap.visit();
-        sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), ab_buf.cast())?;
+        sift_rs_f2a_scope_absorbed_read((*(&raw const old.absorbed)).get(), ab_buf.cast())?;
         *mg = old.hdr.max_part_gen;
         *nev = log.events().len() as u32;
         Ok(())
@@ -119,7 +120,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_aff_read_runs(
     old_ptr: *const SiftScopeMetaC,
     aff_ptr: *mut CHandoffAffPart,
     a: u32,
-    runs: *mut CScopeGenerationRunV3,
+    runs: *mut ScopeGenerationRunV3C,
     rcnt: &mut u32,
     loff: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -128,13 +129,8 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_aff_read_runs(
         *rcnt = aff.rcnt;
         *loff = aff.local_off;
         if aff.rcnt > 0 {
-            let elem_sz = 24usize;
-            return sift_f2b_hook_bytes_read(
-                (&raw const old.part_dir).cast(),
-                aff.generation_runs_off,
-                u64::from(aff.rcnt) * (elem_sz as u64),
-                runs.byte_add((aff.local_off as usize) * elem_sz).cast(),
-            );
+            let dst = sift_pg_base::guard::opt_slice_mut(runs.add(aff.local_off as usize), aff.rcnt as usize);
+            return old.part_dir.get().read_slice(aff.generation_runs_off, dst);
         }
         Ok(())
     }
@@ -360,20 +356,11 @@ pub(crate) unsafe fn sift_f2b_hook_dims_layout_run(
         if desc.kind == SIFT_SDIM_ARR_FLAGS {
             let nf = usize::from(desc.nflag_codes).min(SIFT_SCOPE_LAYOUT_FLAGS);
             for b in 0..nf {
-                let mut owned = ptr::null_mut();
-                let mut len = 0u32;
-                let mut str_p = ptr::null();
-                unsafe {
-                    sift_rs_f2a_scope_dict_get(meta_ptr.cast(), desc.flag_codes[b], &mut len, &mut owned, &mut str_p)
-                }?;
+                let flag = sift_rs_f2a_scope_dict_get(meta, desc.flag_codes[b])?;
                 ld.nflags = (b + 1) as u8;
-                if !str_p.is_null() && (len as usize) < SIFT_SCOPE_LAYOUT_FLAG_LEN {
-                    let src = unsafe { sift_pg_base::guard::opt_slice(str_p.cast::<u8>(), len as usize) };
-                    ld.flags[b][..len as usize].copy_from_slice(src);
-                    ld.flags[b][len as usize] = 0;
-                }
-                if !owned.is_null() {
-                    unsafe { sift_host_free(owned) };
+                if let Some(flag) = flag.filter(|f| f.len() < SIFT_SCOPE_LAYOUT_FLAG_LEN) {
+                    ld.flags[b][..flag.len()].copy_from_slice(&flag);
+                    ld.flags[b][flag.len()] = 0;
                 }
             }
         }

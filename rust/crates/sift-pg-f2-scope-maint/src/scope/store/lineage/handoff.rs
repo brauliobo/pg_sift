@@ -1,20 +1,20 @@
 use crate::c::sift_host_free;
+use crate::cube::abi::Section;
+use crate::cube::abi::{ScopeGenerationRunV3C, ScopePartitionV3C};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::scope::store::common::CScopeNewPart;
-use crate::scope::store::lineage::remap::{
-    CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap,
-};
+use crate::scope::store::host_palloc;
+use crate::scope::store::lineage::remap::{CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap};
 use crate::scope::store::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::state::{CScopePartitionV3, CSiftScopePartMapEntry, alloc_copy_host as copy_to_host};
-use crate::scope::store::{CSiftScopeSection, host_palloc};
+use crate::scope::store::state::{CSiftScopePartMapEntry, alloc_copy_host as copy_to_host};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_scope_store::lineage_handoff::{HandoffEventInput, HandoffGranMap, V3GenRun};
+use sift_f2_scope_store::lineage_handoff::{HandoffEventInput, HandoffGranMap};
 use sift_f2_scope_store::lineage_handoff_exec::{
-    V3AffPart, V3ExtraSource, V3HandoffHost, V3PartDirEntry, V3RemapFallback, V3RootHeader, execute_plan_handoff_map,
+    V3AffPart, V3ExtraSource, V3HandoffHost, V3RemapFallback, V3RootHeader, execute_plan_handoff_map,
     execute_plan_handoff_v3,
 };
 use sift_host::SiftError;
@@ -32,19 +32,6 @@ pub struct CScopeRootV3 {
     pub nstreams: u64,
     pub crc32c: u32,
     pub reserved: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftHandoffAffPart {
-    pub part_id: u64,
-    pub pidx: u64,
-    pub pdir: CScopePartitionV3,
-    pub r0: u32,
-    pub rcnt: u32,
-    pub local_off: u32,
-    pub out_off: u32,
-    pub out_cnt: u32,
-    pub pad: u32,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -85,16 +72,16 @@ pub type LhV3FindPartFn = unsafe fn(
     part_id: u64,
     found_out: *mut bool,
     pidx_out: *mut u64,
-    pdir_out: *mut CScopePartitionV3,
+    pdir_out: *mut ScopePartitionV3C,
 ) -> Result<(), SiftError>;
 pub type LhV3RemapFn = unsafe fn(
     *const crate::cube::abi::SiftScopeMetaC,
     *const CSiftF2PartDiff,
     *const CSiftLineageLog,
-    *mut CSiftHandoffAffPart,
+    *mut V3AffPart,
     u32,
     u32,
-    *mut CScopeGenerationRunV3,
+    *mut ScopeGenerationRunV3C,
     u64,
     *mut bool,
     *mut CSiftHandoffRemap,
@@ -196,9 +183,9 @@ fn free_remap_allocs(rm: &mut CSiftHandoffRemap) {
     rm.emit_runs = ptr::null_mut();
     rm.emit_cnts = ptr::null_mut();
 }
-struct PgV3Host {
+struct PgV3Host<'a> {
     old: *const crate::cube::abi::SiftScopeMetaC,
-    part_dir: *const CSiftScopeSection,
+    part_dir: Section<'a>,
     diff: *const CSiftF2PartDiff,
     log: *const CSiftLineageLog,
     read_bloom: u64,
@@ -207,68 +194,26 @@ struct PgV3Host {
     crc_cb: LhV3CrcFn,
     remap_out: Option<CSiftHandoffRemap>,
 }
-impl V3HandoffHost for PgV3Host {
+impl V3HandoffHost for PgV3Host<'_> {
     type Error = SiftError;
-    fn find_part_dir(&mut self, part_id: u64) -> Result<Option<(u64, V3PartDirEntry)>, SiftError> {
+    fn find_part_dir(&mut self, part_id: u64) -> Result<Option<(u64, ScopePartitionV3C)>, SiftError> {
         let mut found = false;
         let mut pidx = 0u64;
-        let mut pdir = CScopePartitionV3::default();
+        let mut pdir = ScopePartitionV3C::default();
         unsafe { (self.find_part_cb)(self.old, part_id, &mut found, &mut pidx, &mut pdir)? };
-        if !found {
-            return Ok(None);
-        }
-        Ok(Some((
-            pidx,
-            V3PartDirEntry {
-                partition_id: pdir.partition_id,
-                generation_runs_off: pdir.generation_runs_off,
-                generation_runs_count: pdir.generation_runs_count,
-                key_directory_off: pdir.key_directory_off,
-                key_count: pdir.key_count,
-            },
-        )))
+        Ok(found.then_some((pidx, pdir)))
     }
     fn read_part_dir(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.is_empty() {
-            return Ok(());
-        }
-        unsafe { crate::scope::store::read_section_into(self.part_dir, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
+        self.part_dir.read_into(off, dst)
     }
     fn plan_remap_fallback(
         &mut self,
         aff: &[V3AffPart],
-        runs: &[V3GenRun],
+        runs: &[ScopeGenerationRunV3C],
     ) -> Result<Option<V3RemapFallback>, SiftError> {
         unsafe {
-            let mut c_aff: Vec<CSiftHandoffAffPart> = aff
-                .iter()
-                .map(|a| CSiftHandoffAffPart {
-                    part_id: a.part_id,
-                    pidx: a.pidx,
-                    pdir: CScopePartitionV3 {
-                        partition_id: a.pdir.partition_id,
-                        generation_runs_off: a.pdir.generation_runs_off,
-                        generation_runs_count: a.pdir.generation_runs_count,
-                        key_directory_off: a.pdir.key_directory_off,
-                        key_count: a.pdir.key_count,
-                    },
-                    r0: a.r0,
-                    rcnt: a.rcnt,
-                    local_off: a.local_off,
-                    out_off: a.out_off,
-                    out_cnt: a.out_cnt,
-                    pad: 0,
-                })
-                .collect();
-            let mut c_runs: Vec<CScopeGenerationRunV3> = runs
-                .iter()
-                .map(|r| CScopeGenerationRunV3 {
-                    local_base: r.local_base,
-                    part_gen: r.part_gen,
-                    physical_first: r.physical_first,
-                    granule_count: r.granule_count,
-                })
-                .collect();
+            let mut c_aff = aff.to_vec();
+            let mut c_runs = runs.to_vec();
             let mut ok = false;
             let mut rm = CSiftHandoffRemap {
                 extra: crate::scope::store::lineage::remap::CSiftHandoffExtra {
@@ -310,15 +255,7 @@ impl V3HandoffHost for PgV3Host {
             for (lo, cnt) in local_offs.iter().zip(emit_cnts.iter()) {
                 emit_total = emit_total.max((*lo as usize) + (*cnt as usize));
             }
-            let emit_runs: Vec<V3GenRun> = opt_slice(rm.emit_runs, emit_total)
-                .iter()
-                .map(|r| V3GenRun {
-                    local_base: r.local_base,
-                    part_gen: r.part_gen,
-                    physical_first: r.physical_first,
-                    granule_count: r.granule_count,
-                })
-                .collect();
+            let emit_runs = opt_slice(rm.emit_runs, emit_total).to_vec();
             let has_extra_or_rem = rm.extra.n > 0 || rm.nrem_retired > 0;
             let nprod = rm.extra.nprod;
             let new_max_gen = rm.max_gen;
@@ -345,7 +282,7 @@ impl V3HandoffHost for PgV3Host {
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     old: *const crate::cube::abi::SiftScopeMetaC,
-    part_dir: *const CSiftScopeSection,
+    part_dir: Section<'_>,
     root_v3: *const CScopeRootV3,
     old_nparts: u32,
     old_total_g: u64,
@@ -476,8 +413,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
-    partmap: *const CSiftScopeSection,
-    part_owner: *const CSiftScopeSection,
+    partmap: Section<'_>,
+    part_owner: Section<'_>,
     old_nparts: u32,
     old_total_g: u64,
     old_max_gen: u64,
@@ -490,17 +427,13 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
     out: &mut CLineageHandoffOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pm_sec, ow_sec, d_in, l_in) = (&*partmap, &*part_owner, &*diff, &*log);
+        let (d_in, l_in) = (&*diff, &*log);
         let np = old_nparts as usize;
         let mut pm_bytes = vec![0u8; np * size_of::<CSiftScopePartMapEntry>()];
-        if !pm_bytes.is_empty() {
-            crate::scope::store::read_section_into(pm_sec, 0, pm_bytes.len() as u64, pm_bytes.as_mut_ptr().cast())?;
-        }
-        let ow_bytes = if ow_sec.len > 0 {
+        partmap.read_into(0, &mut pm_bytes)?;
+        let ow_bytes = if !part_owner.is_empty() {
             let mut buf = vec![0u8; np * size_of::<u64>()];
-            if !buf.is_empty() {
-                crate::scope::store::read_section_into(ow_sec, 0, buf.len() as u64, buf.as_mut_ptr().cast())?;
-            }
+            part_owner.read_into(0, &mut buf)?;
             Some(buf)
         } else {
             None

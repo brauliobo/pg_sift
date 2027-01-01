@@ -1,27 +1,29 @@
-use crate::c::{sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_write};
+use crate::cube::abi::{Section, SectionRead};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS,
-    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopePoolRefC, SiftScopeSectionC, SiftScopeSortC, SiftScopeSpillC,
-    StringInfoDataC, sift_f2a_buffile_close_slot, sift_f2a_buffile_close_unwind_slot, sift_f2a_bytes_read,
-    sift_f2a_bytes_view, sift_f2a_mcxt_mem_allocated, sift_f2a_phase_visit_pool, sift_f2a_pool_dir_transition_log,
-    sift_f2a_scpool_read_fn, sift_f2a_sec_call_read, sift_f2a_spill_append, sift_f2a_spill_copy_block,
-    sift_f2a_spill_free, sift_f2a_spill_init_blk, sift_f2a_spill_read, sift_f2a_spill_seal, sift_f2a_spill_seek,
-    sift_f2a_temp_file_limit,
+    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopePoolRefC, SiftScopeSectionC, SiftScopeSortC, StringInfoDataC,
+    sift_f2a_mcxt_mem_allocated, sift_f2a_phase_visit_pool, sift_f2a_temp_file_limit,
 };
-use crate::f2::cube::wire::si_append;
+use crate::f2::cube::out::ScopeOut;
+use crate::f2::cube::spill::Spill;
 use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc};
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use crate::scope::store::spill_handoff::CSiftHandoffReader;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_scope_store::delta_journal::{SIFT_SCOPE_POOL_MAX_INLINE, scpool_clamp_inline_limit};
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::PgBytes;
 const _: () = assert!(SIFT_SCOPE_POOL_MAX_INLINE == SIFT_MEM_POOL_MAX_INLINE);
 pub mod sort;
 use sift_abi::pg::BLCKSZ;
 pub(crate) use sort::{
-    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_read,
-    sift_rs_f2a_scpool_seal, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_close,
-    sift_scpool_close_unwind, sift_scpool_find_source, sift_scpool_section, sift_scsort_close, sift_scsort_init,
+    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_seal,
+    sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_close, sift_scpool_find_source, sift_scpool_section,
+    sift_scsort_close, sift_scsort_init,
 };
 #[inline]
 const fn spill_room(limit: u64) -> u64 {
@@ -81,7 +83,7 @@ fn pool_budget_release(p: &mut SiftScopePoolC) {
 fn pool_fit_spill(p: &mut SiftScopePoolC) {
     unsafe {
         let mut room = spill_room(p.limit);
-        if p.spill.blk >= SIFT_SCOPE_SPILL_BLK && !p.shared.is_null() {
+        if p.spill.block() >= SIFT_SCOPE_SPILL_BLK && !p.shared.is_null() {
             let slim = (&*p.shared).limit;
             if slim / 24 > room {
                 room = (slim / 24).min(48 * 1024);
@@ -90,28 +92,18 @@ fn pool_fit_spill(p: &mut SiftScopePoolC) {
         if !p.shared.is_null() {
             let shared = &*p.shared;
             let live = pool_budget_live(shared);
-            if live + u64::from(p.spill.blk).min(room.max(BLCKSZ as u64)) + BLCKSZ as u64 > shared.limit {
+            if live + u64::from(p.spill.block()).min(room.max(BLCKSZ as u64)) + BLCKSZ as u64 > shared.limit {
                 room = room.min(32 * 1024);
             }
         }
-        p.spill.blk = u64::from(p.spill.blk).min(room.max(BLCKSZ as u64)) as u32;
-        let rslots = sift_scpool_read_slots(p.limit, p.spill.blk);
-        p.spill.nslots = p.spill.nslots.min(rslots).max(1);
+        p.spill.plan_block(u64::from(p.spill.block()).min(room.max(BLCKSZ as u64)) as u32);
+        let rslots = sift_scpool_read_slots(p.limit, p.spill.block());
+        p.spill.set_slots(p.spill.slots().min(rslots).max(1));
     }
 }
-unsafe fn pool_write(p: &mut SiftScopePoolC, data: *const c_char, len: u64) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_pool(1);
-        if p.spill.blk == 0 {
-            crate::call_host_ptr(|err| {
-                sift_host_buffile_write(p.spill.file.cast::<HostBufFile>(), data.cast::<u8>(), len as usize, err)
-            })?;
-            p.spill.disk_len += len;
-            Ok(())
-        } else {
-            sift_f2a_spill_append(&mut p.spill, data.cast(), len)
-        }
-    }
+fn pool_write(p: &mut SiftScopePoolC, bytes: &[u8]) -> Result<(), sift_host::SiftError> {
+    sift_f2a_phase_visit_pool(1);
+    p.spill.append(bytes)
 }
 pub unsafe fn sift_rs_f2a_scpool_init_blk(
     p: *mut SiftScopePoolC,
@@ -128,7 +120,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
         };
         pr.mcxt = mcxt;
         pr.limit = scpool_clamp_inline_limit(limit);
-        sift_f2a_spill_init_blk(&mut pr.spill, mcxt, c"scope pool".as_ptr(), blk, nslots);
+        pr.spill = Spill::new(ptr::null_mut(), mcxt, c"scope pool", blk, nslots);
         let data = palloc(1024, false).cast::<c_char>();
         sift_pg_base::guard::write_opt(data, 0);
         pr.bytes = StringInfoDataC { data, len: 0, maxlen: 1024, cursor: 0 };
@@ -158,7 +150,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
         let pr = &mut *p;
         pr.mcxt = parent;
         pr.limit = (cap - 1) as u64;
-        pr.spill.name = c"scope slice directory".as_ptr();
+        pr.spill = Spill::new(ptr::null_mut(), parent, c"scope slice directory", 0, 0);
         *data = 0;
         pr.bytes = StringInfoDataC { data, len: 0, maxlen: cap, cursor: 0 };
         Ok(())
@@ -190,7 +182,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
             return Ok(());
         }
         let pr = &mut *p;
-        if pr.spill.file.is_null() {
+        if !pr.spill.is_open() {
             let eff_limit = scpool_clamp_inline_limit(pr.limit);
             let over_own = len > eff_limit || pr.owned_len > eff_limit - len;
             let mut want_cap = if over_own { 0 } else { pool_next_cap(&pr.bytes, len) };
@@ -226,11 +218,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     } else {
                         (pr.owned_len + len, eff_limit)
                     };
-                    let name = if pr.spill.name.is_null() {
-                        "scope pool"
-                    } else {
-                        core::ffi::CStr::from_ptr(pr.spill.name).to_str().unwrap_or("scope pool")
-                    };
+                    let name = pr.spill.name();
                     let msg = format!(
                         "scope build pool \"{name}\" needs {need} bytes, more than its {lim}-byte memory budget with temp_file_limit = 0"
                     );
@@ -241,46 +229,36 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     ));
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
-                let mut f = ptr::null_mut();
-                if let Err(e) = crate::call_host_ptr(|err| sift_host_buffile_create_temp(false, &mut f, err)) {
-                    drop(_mcxt);
-                    return Err(e);
-                }
-                pr.spill.file = f.cast();
-                if pr.spill.blk == 0 {
-                    sift_f2a_pool_dir_transition_log(pr);
-                }
-                let keep_prefix = pr.spill.blk != 0 && {
+                pr.spill.create_file()?;
+                let keep_prefix = pr.spill.block() != 0 && {
                     pool_fit_spill(pr);
                     !over_shared
                         && (pr.shared.is_null() || {
                             let shared = &*pr.shared;
                             let live = pool_budget_live(shared);
-                            live + u64::from(pr.spill.blk) + BLCKSZ as u64 <= shared.limit
+                            live + u64::from(pr.spill.block()) + BLCKSZ as u64 <= shared.limit
                         })
                 };
                 let inline = core::mem::take(&mut pr.bytes);
-                if keep_prefix {
-                    pr.spill.prefix = inline.data;
-                    pr.spill.prefix_cap = eff_limit.min(inline.maxlen as u64);
-                    pr.spill.owns_prefix = true;
-                }
-                let res_w = if inline.len > 0 { pool_write(pr, inline.data, inline.len as u64) } else { Ok(()) };
-                if !keep_prefix {
-                    pfree(inline.data);
-                }
-                if !pr.spill.owns_prefix {
+                let bytes = inline.data.cast::<u8>();
+                let res_w = if keep_prefix {
+                    pr.spill.adopt(bytes, inline.len as u64, eff_limit.min(inline.maxlen as u64), true)
+                } else {
+                    let copied = pool_write(pr, sift_pg_base::guard::opt_slice(bytes, inline.len as usize));
+                    pfree(bytes);
+                    copied
+                };
+                if !pr.spill.has_prefix() {
                     pool_budget_release(pr);
                 }
                 drop(_mcxt);
                 res_w?;
             }
         }
-        if !pr.spill.file.is_null() {
-            pool_write(pr, data.cast::<c_char>(), len)?;
+        if pr.spill.is_open() {
+            pool_write(pr, sift_pg_base::guard::opt_slice(data, len as usize))?;
         } else {
-            let sl = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize);
-            si_append(ptr::from_mut(&mut pr.bytes).cast(), sl)?;
+            PgBytes::from_mut((&raw mut pr.bytes).cast()).append(opt_slice(data, len as usize))?;
             if !pr.shared.is_null() && (pr.bytes.maxlen as u64) < pr.shared_held {
                 let refund = pr.shared_held - (pr.bytes.maxlen as u64);
                 let shared = &mut *pr.shared;
@@ -293,84 +271,58 @@ pub unsafe fn sift_rs_f2a_scpool_append(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
-    p: *mut SiftScopePoolC,
-    src: *mut SiftScopeSpillC,
-    mut off: u64,
-    mut len: u64,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (pr, sr) = {
-            sift_f2a_phase_visit_pool(2);
-            *ok_out = false;
-            (&mut *p, &mut *src)
-        };
-        let blk = u64::from(sr.blk);
-        if sr.file.is_null()
-            || blk == 0
-            || len < blk
-            || !off.is_multiple_of(blk)
-            || !pr.owned_len.is_multiple_of(blk)
-            || (pr.spill.file.is_null() && pr.owned_len + len <= pr.limit)
-        {
-            return Ok(());
-        }
-        if pr.spill.file.is_null() {
-            pr.spill.blk = sr.blk;
-            let scaled = SIFT_SCOPE_SPILL_SLOTS * SIFT_SCOPE_POOL_BLK / sr.blk;
-            pr.spill.nslots = scaled.clamp(1, SIFT_SCOPE_SPILL_SLOTS);
-            pool_fit_spill(pr);
-        }
-        if pr.spill.blk != sr.blk {
-            return Ok(());
-        }
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
-        let buf = palloc(blk as usize, false).cast::<c_char>();
-        let mut status: Result<(), sift_host::SiftError> = Ok(());
-        while len > 0 {
-            let take = len.min(blk);
-            status = sift_pg_base::pg::check_interrupts();
-            if !status.is_ok() {
-                break;
-            }
-            if !pr.spill.file.is_null() && take == blk {
-                let b = (off / blk) as u32;
-                status = sift_f2a_spill_copy_block(&mut pr.spill, sr, b, buf.cast());
-                if !status.is_ok() {
-                    break;
-                }
-                pr.owned_len += blk;
-                pr.len += blk;
-            } else {
-                status = sift_f2a_spill_read(sr, off, take, buf.cast());
-                if !status.is_ok() {
-                    break;
-                }
-                status = sift_rs_f2a_scpool_append(p, buf.cast(), take);
-                if !status.is_ok() {
-                    break;
-                }
-            }
-            off += take;
-            len -= take;
-        }
-        pfree(buf);
-        drop(_mcxt);
-        if status.is_ok() {
-            *ok_out = true;
-        }
-        status
+/// Appends `len` bytes at `off` of `src` as the compressed blocks they are, when both files have equal blocks.
+fn copy_blocks(pr: &mut SiftScopePoolC, src: &mut Spill, mut off: u64, mut len: u64) -> Result<bool, SiftError> {
+    sift_f2a_phase_visit_pool(2);
+    let blk = u64::from(src.block());
+    if !src.is_open()
+        || blk == 0
+        || len < blk
+        || !off.is_multiple_of(blk)
+        || !pr.owned_len.is_multiple_of(blk)
+        || (!pr.spill.is_open() && pr.owned_len + len <= pr.limit)
+    {
+        return Ok(false);
     }
+    if !pr.spill.is_open() {
+        pr.spill.plan_block(src.block());
+        let scaled = SIFT_SCOPE_SPILL_SLOTS * SIFT_SCOPE_POOL_BLK / src.block();
+        pr.spill.set_slots(scaled.max(1));
+        pool_fit_spill(pr);
+    }
+    if pr.spill.block() != src.block() {
+        return Ok(false);
+    }
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt) };
+    let mut buf = vec![0u8; blk as usize];
+    while len > 0 {
+        let take = len.min(blk);
+        sift_pg_base::pg::check_interrupts()?;
+        if pr.spill.is_open() && take == blk {
+            pr.spill.append_block(src, (off / blk) as u32, &mut buf)?;
+            pr.owned_len += blk;
+            pr.len += blk;
+        } else {
+            src.read_at(off, &mut buf[..take as usize])?;
+            pr.append(&buf[..take as usize])?;
+        }
+        off += take;
+        len -= take;
+    }
+    Ok(true)
 }
 fn next_pool_ref(p: &SiftScopePoolC, off: u64) -> u32 {
     unsafe { sift_pg_base::guard::opt_slice(p.refs, p.nrefs as usize) }.partition_point(|r| r.off + r.len <= off) as u32
 }
-unsafe fn append_ref(p: &mut SiftScopePoolC, source: SiftScopeSectionC, len: u64) -> Result<(), sift_host::SiftError> {
+unsafe fn append_ref(p: &mut SiftScopePoolC, source: Section<'_>) -> Result<(), sift_host::SiftError> {
+    let len = source.len();
     unsafe {
         if p.nrefs > 0 {
             let prev = &mut sift_pg_base::guard::opt_slice_mut(p.refs, p.nrefs as usize)[(p.nrefs - 1) as usize];
-            if prev.off + prev.len == p.len && prev.source.off + prev.len == source.off {
+            if prev.off + prev.len == p.len
+                && let Some(joined) = prev.source.get().join(&source)
+            {
+                prev.source.set(joined);
                 prev.len += len;
                 p.len += len;
                 return Ok(());
@@ -389,89 +341,89 @@ unsafe fn append_ref(p: &mut SiftScopePoolC, source: SiftScopeSectionC, len: u64
                 .cast::<SiftScopePoolRefC>();
             p.cap_refs = cap;
         }
-        p.refs.add(p.nrefs as usize).write(SiftScopePoolRefC { off: p.len, len, owned_off: p.owned_len, source });
+        p.refs.add(p.nrefs as usize).write(SiftScopePoolRefC {
+            off: p.len,
+            len,
+            owned_off: p.owned_len,
+            source: SiftScopeSectionC::default(),
+        });
+        (*p.refs.add(p.nrefs as usize)).source.set(source);
         p.nrefs += 1;
         p.len += len;
         Ok(())
     }
 }
-#[inline]
-fn bytes_check(s: &SiftScopeSectionC, off: u64, len: u64) -> Result<(), sift_host::SiftError> {
-    if off <= s.len && len <= s.len - off {
-        Ok(())
-    } else {
-        Err(crate::err_of(
-            SiftStatus::ErrCorruptOtherData,
-            "corrupt scope object: section byte range exceeds section length",
-        ))
+impl ScopeOut for SiftScopePoolC {
+    fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
+        unsafe { sift_rs_f2a_scpool_append(self, bytes.as_ptr(), bytes.len() as u64) }
     }
-}
-pub unsafe fn sift_rs_f2a_scpool_borrow(
-    arg: *mut SiftScopePoolC,
-    s: *const SiftScopeSectionC,
-    mut off: u64,
-    mut len: u64,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (p, sr) = {
-            *ok_out = false;
-            (&mut *arg.cast::<SiftScopePoolC>(), s)
+    fn len(&self) -> u64 {
+        self.len
+    }
+    fn borrow_source(&self) -> *const c_void {
+        self.borrow_source
+    }
+    fn borrow(&mut self, s: Section<'_>, mut off: u64, mut len: u64) -> Result<bool, SiftError> {
+        if s.memory().is_some() || len == 0 {
+            return Ok(false);
+        }
+        if let Some(from) = s.reader::<CSiftHandoffReader>() {
+            s.range(off, len)?;
+            // SAFETY: nothing else uses the reader of a section while the section is read.
+            return copy_blocks(self, unsafe { &mut (*from).lz4 }, s.reader_off() + off, len);
+        }
+        if self.borrow_source.is_null() {
+            return Ok(false);
+        }
+        if s.reader::<CScopeChunkReader>().is_some_and(|r| ptr::eq(r.cast(), self.borrow_source)) {
+            unsafe { append_ref(self, s.range(off, len)?) }?;
+            return Ok(true);
+        }
+        let Some(from) = s.reader::<SiftScopePoolC>() else {
+            return Ok(false);
         };
-        let sr = &*sr;
-        if p.borrow_source.is_null() || !sr.p.is_null() || len == 0 {
-            return Ok(());
+        // SAFETY: nothing else uses the reader of a section while the section is read.
+        let from = unsafe { &*from };
+        if from.borrow_source != self.borrow_source || from.nrefs == 0 {
+            return Ok(false);
         }
-        if sr.arg.cast_const() == p.borrow_source {
-            bytes_check(sr, off, len)?;
-            let mut source = *sr;
-            source.off += off;
-            let st = append_ref(p, source, len);
-            if st.is_ok() {
-                *ok_out = true;
-            }
-            return st;
-        }
-        let read_fn = sift_f2a_scpool_read_fn();
-        if sr.read != read_fn {
-            return Ok(());
-        }
-        let from = &*sr.arg.cast::<SiftScopePoolC>();
-        if from.borrow_source != p.borrow_source || from.nrefs == 0 {
-            return Ok(());
-        }
-        bytes_check(sr, off, len)?;
-        off += sr.off;
-        let mut i = next_pool_ref(from, off);
+        s.range(off, len)?;
+        off += s.reader_off();
+        // SAFETY: `refs` holds `nrefs` references.
+        let refs = unsafe { sift_pg_base::guard::opt_slice(from.refs, from.nrefs as usize) };
+        let mut i = next_pool_ref(from, off) as usize;
         while len > 0 {
-            let r = if i < from.nrefs {
-                Some(&sift_pg_base::guard::opt_slice(from.refs, from.nrefs as usize)[i as usize])
-            } else {
-                None
-            };
-            let take = match r {
-                Some(rr) if off >= rr.off => {
-                    let take = len.min(rr.off + rr.len - off);
-                    let mut source = rr.source;
-                    source.off += off - rr.off;
-                    append_ref(p, source, take)?;
+            let next = refs.get(i);
+            let take = match next {
+                Some(r) if off >= r.off => {
+                    let take = len.min(r.off + r.len - off);
+                    unsafe { append_ref(self, r.source.get().range(off - r.off, take)?) }?;
                     i += 1;
                     take
                 }
                 _ => {
-                    let take = match r {
-                        Some(rr) => len.min(rr.off - off),
-                        None => len,
-                    };
-                    let owned = SiftScopeSectionC { p: ptr::null(), len: from.len, off: 0, read: read_fn, arg: sr.arg };
-                    sift_rs_f2a_scpool_append_section(p, &owned, off, take)?;
+                    let take = next.map_or(len, |r| len.min(r.off - off));
+                    unsafe { sift_rs_f2a_scpool_append_section(self, sift_scpool_section(from), off, take) }?;
                     take
                 }
             };
             off += take;
             len -= take;
         }
-        *ok_out = true;
-        Ok(())
+        Ok(true)
+    }
+}
+/// Takes `len` bytes of `section` by reference when the pool can, else as a copy.
+pub(crate) unsafe fn pool_take(
+    pool: *mut SiftScopePoolC,
+    section: Section<'_>,
+    off: u64,
+    len: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        if (*pool).borrow(section, off, len)? {
+            return Ok(());
+        }
+        sift_rs_f2a_scpool_append_section(pool, section, off, len)
     }
 }

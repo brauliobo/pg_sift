@@ -1,12 +1,11 @@
-use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::scope::store::chunk::planes_io::{
-    bytes_read, count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused, le_u16, le_u32,
-    le_u64, sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow,
-    sift_f2b_hook_write_meta,
+    count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused, le_u16, le_u32, le_u64,
+    sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow,
 };
 use crate::scope::store::{
-    CScopeEmSpan, CSiftScopeEntityMonthEntry, CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_COW_EM,
-    SIFT_SCOPE_CHUNK_BYTES,
+    CScopeEmSpan, CSiftScopeEntityMonthEntry, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_COW_EM, SIFT_SCOPE_CHUNK_BYTES,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -35,7 +34,7 @@ fn member_range(member: i64) -> u64 {
     ((member as u64) ^ (1u64 << 63)) / EM_MEMBER_RANGE
 }
 struct EmPackCtx<'a> {
-    raw: *const CSiftScopeSection,
+    raw: Section<'a>,
     old_ctree: *mut c_void,
     old_has_cow: bool,
     old_em_start: u64,
@@ -44,29 +43,13 @@ struct EmPackCtx<'a> {
     old_cubes_off: u64,
     old_ent_lo: usize,
     old_ent_hi: usize,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &'a mut dyn ScopeOut,
     em_start: u64,
     packed_start: u64,
     tag: u16,
     spans: Vec<CScopeEmSpan>,
 }
 impl<'a> EmPackCtx<'a> {
-    fn out_len(&self) -> u64 {
-        let mut len = 0u64;
-        let mut hm = false;
-        let mut hmr = false;
-        let mut rr = false;
-        unsafe { sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr) };
-        len
-    }
-    fn out_has_mark_reused(&self) -> bool {
-        let mut len = 0u64;
-        let mut hm = false;
-        let mut hmr = false;
-        let mut rr = false;
-        unsafe { sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr) };
-        hmr
-    }
     fn old_span_at(&self, old_raw_off: u64, raw_len: u32, want_entries: bool) -> Option<CScopeEmSpan> {
         let idx = self.old_spans.partition_point(|s| s.raw_off < old_raw_off);
         let s = *self.old_spans.get(idx)?;
@@ -95,11 +78,9 @@ impl<'a> EmPackCtx<'a> {
         let Some(old_s) = old_s else {
             return Ok(false);
         };
-        if !self.out_has_mark_reused() || !self.old_has_cow {
-            return Ok(false);
-        }
-        let off = self.out_len();
-        if !self.check_or_mark_old(&old_s, true)? {
+        let off = self.out.len();
+        let old_off = self.old_em_off + old_s.blob_off;
+        if !self.old_has_cow || !self.out.mark_reused(old_off, u64::from(old_s.blob_len), self.tag)? {
             return Ok(false);
         }
         count_member_spans_reused(1);
@@ -121,38 +102,21 @@ impl<'a> EmPackCtx<'a> {
         encoded: Option<&[u8]>,
         cube_base: u64,
     ) -> Result<(), SiftError> {
-        let off = self.out_len();
-        let mut enc_sec = CSiftScopeSection { p: ptr::null(), len: 0, off: 0, read: None, arg: ptr::null_mut() };
+        let off = self.out.len();
         let (src, src_off, len, is_entries) = match encoded {
-            Some(buf) => {
-                enc_sec.p = buf.as_ptr();
-                enc_sec.len = buf.len() as u64;
-                (&enc_sec as *const CSiftScopeSection, 0u64, buf.len() as u32, 1u32)
-            }
+            Some(buf) => (buf.into(), 0u64, buf.len() as u32, 1u32),
             None => (self.raw, self.em_start + raw_off, raw_len, 0u32),
         };
-        let mut packed = Vec::new();
-        let plen = crate::scope::store::pack_par::pack_subs_core(
-            src,
-            src_off,
-            u64::from(len),
-            ptr::null(),
-            0,
-            SIFT_SCOPE_BULK_LEVEL,
-            Some(&mut packed),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?;
-        let packed_len = plen as u32;
-        unsafe { crate::scope::store::write_scope_data(self.out, packed.as_ptr().cast(), plen) }?;
-        unsafe { sift_f2b_hook_write_mark(self.out, off, plen, self.tag) }?;
+        let packed =
+            crate::scope::store::pack_par::pack_subs_vec(src, src_off, u64::from(len), &[], SIFT_SCOPE_BULK_LEVEL)?;
+        self.out.append(&packed)?;
+        self.out.mark(off, packed.len() as u64, self.tag)?;
         self.spans.push(CScopeEmSpan {
             raw_off,
             blob_off: off - self.packed_start,
             cube_base,
             raw_len,
-            blob_len: packed_len,
+            blob_len: packed.len() as u32,
             encoded_len: len,
             entries: is_entries,
         });
@@ -163,7 +127,7 @@ impl<'a> EmPackCtx<'a> {
         if self.old_ctree.is_null() || self.old_spans.is_empty() {
             return None;
         }
-        unsafe { crate::cube::pool::sift_scpool_find_source(self.raw.cast(), off, len, self.old_ctree) }
+        unsafe { crate::cube::pool::sift_scpool_find_source(self.raw, off, len, self.old_ctree) }
     }
     fn emit_raw(&mut self, start: u64, end: u64, is_cube: bool) -> Result<(), SiftError> {
         let max_step = (16 * SIFT_SCOPE_CHUNK_BYTES) as u64;
@@ -186,7 +150,7 @@ impl<'a> EmPackCtx<'a> {
     }
     fn entry_at(&self, entries_off: u64, idx: u32) -> Result<CSiftScopeEntityMonthEntry, SiftError> {
         let mut buf = [0u8; EM_ENTRY_SIZE];
-        bytes_read(self.raw, self.em_start + entries_off + u64::from(idx) * (EM_ENTRY_SIZE as u64), &mut buf)?;
+        self.raw.read_into(self.em_start + entries_off + u64::from(idx) * (EM_ENTRY_SIZE as u64), &mut buf)?;
         Ok(CSiftScopeEntityMonthEntry {
             entity_id: i64::from_le_bytes(buf[0..8].try_into().unwrap_or([0; 8])),
             month_id: i32::from_le_bytes(buf[8..12].try_into().unwrap_or([0; 4])),
@@ -198,14 +162,10 @@ impl<'a> EmPackCtx<'a> {
             part_slot: le_u32(&buf, 28),
         })
     }
-    fn check_or_mark_old(&self, old_s: &CScopeEmSpan, mark: bool) -> Result<bool, SiftError> {
-        let abs_off = self.old_em_off + old_s.blob_off;
-        let len = u64::from(old_s.blob_len);
-        if mark {
-            return crate::scope::store::scope_write_try_mark_reused(self.out, abs_off, len, self.tag);
-        }
+    fn stores_old(&self, old_s: &CScopeEmSpan) -> Result<bool, SiftError> {
+        let (off, len) = (self.old_em_off + old_s.blob_off, u64::from(old_s.blob_len));
         let mut ok = false;
-        unsafe { sift_f2b_hook_cow_has_range(self.old_ctree.cast(), abs_off, len, self.tag, &mut ok) }?;
+        unsafe { sift_f2b_hook_cow_has_range(self.old_ctree.cast(), off, len, self.tag, &mut ok) }?;
         Ok(ok)
     }
     fn encode_em_entry(encoded: &mut Vec<u8>, e: CSiftScopeEntityMonthEntry, member: &mut u64, month: &mut i64) {
@@ -276,12 +236,13 @@ impl<'a> EmPackCtx<'a> {
         Ok(())
     }
     fn try_reuse_whole_em(&mut self, section_len: u64) -> Result<bool, SiftError> {
-        if self.old_ctree.is_null() || !self.old_has_cow || self.old_spans.is_empty() || !self.out_has_mark_reused() {
+        if self.old_ctree.is_null() || !self.old_has_cow || self.old_spans.is_empty() || !self.out.takes_reused_marks()
+        {
             return Ok(false);
         }
-        let same = unsafe {
-            crate::cube::pool::sift_scpool_find_source(self.raw.cast(), self.em_start, section_len, self.old_ctree)
-        } == Some(self.old_em_start);
+        let same =
+            unsafe { crate::cube::pool::sift_scpool_find_source(self.raw, self.em_start, section_len, self.old_ctree) }
+                == Some(self.old_em_start);
         if !same {
             return Ok(false);
         }
@@ -292,7 +253,7 @@ impl<'a> EmPackCtx<'a> {
             }
             if old_s.raw_off != covered
                 || old_s.raw_off + u64::from(old_s.raw_len) > section_len
-                || !self.check_or_mark_old(&old_s, false)?
+                || !self.stores_old(&old_s)?
             {
                 return Ok(false);
             }
@@ -322,23 +283,19 @@ impl<'a> EmPackCtx<'a> {
             entries_end = pair_data - self.em_start;
         }
         self.emit_raw(entries_end, len, false)?;
-        let n = self.spans.len() as u32;
-        let span_bytes = (self.spans.len() * size_of::<CScopeEmSpan>()) as u64;
-        if span_bytes > 0 {
-            unsafe { crate::scope::store::common::write_scope_data(self.out, self.spans.as_ptr().cast(), span_bytes) }?;
-        }
-        unsafe { crate::scope::store::common::write_scope_data(self.out, (&raw const n).cast(), 4) }?;
-        Ok(self.out_len() - self.packed_start)
+        self.out.put_all(&self.spans)?;
+        self.out.put(&(self.spans.len() as u32))?;
+        Ok(self.out.len() - self.packed_start)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_em_pack(
-    raw: *const CSiftScopeSection,
+    raw: Section<'_>,
     start: u64,
     len: u64,
     section_len: u64,
     pair_data: u64,
     old_ctree: *mut c_void,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
 ) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let (mut old_em_start, mut old_em_off, mut old_spans_ptr) = (0u64, 0u64, ptr::null());
@@ -360,8 +317,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         } else {
             &[]
         };
-        let (mut packed_start, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
-        sift_f2b_hook_write_meta(out, &mut packed_start, &mut hm, &mut hmr, &mut rr);
+        let packed_start = out.len();
         let mut ctx = EmPackCtx {
             raw,
             old_ctree,
@@ -388,7 +344,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
             ctx.old_ent_hi = lo + old_spans[lo..].iter().take_while(|s| s.entries != 0).count();
         }
         let mut hdr = [0u8; 40];
-        bytes_read(raw, start + section_len - 40, &mut hdr)?;
+        raw.read_into(start + section_len - 40, &mut hdr)?;
         let nentries = le_u32(&hdr, 4);
         let entries_off = le_u64(&hdr, 24);
         let cubes_off = le_u64(&hdr, 32);

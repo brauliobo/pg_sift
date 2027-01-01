@@ -1,5 +1,7 @@
 use super::*;
+use crate::cube::common::pg_bytes;
 use sift_pg_base::colz;
+use sift_pg_base::pg::PgBytes;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_em_merge_slot(
     a: *mut SiftEntityMonthAccC,
@@ -12,7 +14,7 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
         let mut leaf =
             [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
         em_slot_to_cube(ar, src_slot, &raw mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
-        em_slot_add_cube(ar, dst_slot, &cube, ptr::null(), false)?;
+        em_slot_add_cube(ar, dst_slot, &cube, false)?;
         sift_em_dm_merge_slot(
             &mut *dst_slot.cast::<EmSlotHdrC>(),
             em_slot_dmasks(ar, dst_slot),
@@ -145,14 +147,10 @@ pub unsafe fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
         }
     }
 }
-pub(super) fn em_close_runs(a: &mut SiftEntityMonthAccC, unwind: bool) {
+pub(super) fn em_close_runs(a: &mut SiftEntityMonthAccC) {
     unsafe {
         for r in 0..(a.nruns as usize) {
-            if unwind {
-                sift_f2a_buffile_close_unwind_slot(&mut a.runs[r].f);
-            } else {
-                sift_f2a_buffile_close_slot(&mut a.runs[r].f);
-            }
+            close_temp_file(&mut a.runs[r].f);
         }
         a.nruns = 0;
         a.spills = 0;
@@ -170,8 +168,8 @@ unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
         em_release_dims(ar, true);
         ar.n = 0;
         ar.last_valid = false;
-        em_close_runs(ar, unwind);
-        sift_f2a_em_close_parts_mode(a, unwind);
+        em_close_runs(ar);
+        sift_f2a_em_close_parts(a);
         if !ar.slots.is_null() {
             pfree(ar.slots);
             ar.slots = ptr::null_mut();
@@ -201,26 +199,25 @@ fn em_spill_codec() -> u8 {
 }
 pub unsafe fn sift_rs_f2a_em_flush_frame(
     f: *mut HostBufFile,
-    fbuf: *mut StringInfoDataC,
+    frame: &mut PgBytes<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let fb = &mut *fbuf;
-        if fb.len == 0 {
+        if frame.is_empty() {
             return Ok(());
         }
         sift_pg_base::pg::error::check_interrupts()?;
-        let raw_len = fb.len as usize;
+        let raw = frame.as_slice();
+        let raw_len = raw.len();
         let mut fh = EmFrameHdr { raw_len: raw_len as u32, comp_len: 0 };
         let codec = em_spill_codec();
         let mut packed = Vec::new();
-        let mut body: *const u8 = fb.data.cast::<u8>();
+        let mut body = raw.as_ptr();
         let mut wlen = raw_len;
         if colz::available(codec) {
             let cap = colz::bound(codec, raw_len);
             packed.resize(cap, 0);
             let level = if codec == SIFT_CC_ALG_ZSTD { 5 } else { 0 };
-            let clen =
-                colz::compress(codec, level, crate::guard::opt_slice(fb.data.cast::<u8>(), raw_len), &mut packed)?;
+            let clen = colz::compress(codec, level, raw, &mut packed)?;
             if clen < raw_len {
                 fh.comp_len = clen as u32;
                 body = packed.as_ptr();
@@ -231,11 +228,7 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
             sift_host_buffile_write(f, ptr::from_ref(&fh).cast::<u8>(), size_of::<EmFrameHdr>(), err)
         })?;
         crate::call_host_ptr(|err| sift_host_buffile_write(f, body, wlen, err))?;
-        fb.len = 0;
-        fb.cursor = 0;
-        if !fb.data.is_null() {
-            *fb.data = 0;
-        }
+        frame.clear();
         Ok(())
     }
 }
@@ -273,29 +266,20 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
         Ok(())
     }
 }
-pub(super) struct EmRunWriter {
+pub(super) struct EmRunWriter<'a> {
     pub(super) run: EmSpillRunC,
     pub(super) prev: u64,
-    pub(super) cb: StringInfoDataC,
-    pub(super) fbuf: StringInfoDataC,
+    cube: Vec<u8>,
+    pub(super) frame: PgBytes<'a>,
     pub(super) frame_blk: u32,
 }
-impl EmRunWriter {
+impl EmRunWriter<'_> {
     pub(super) unsafe fn begin(frame_blk: u32) -> Result<Self, sift_host::SiftError> {
         unsafe {
+            let frame = pg_bytes(1024)?;
             let mut f = ptr::null_mut();
             crate::call_host_ptr(|err| sift_host_buffile_create_temp(false, &mut f, err))?;
-            let cb_d = palloc(1024, false).cast::<c_char>();
-            let fb_d = palloc(1024, false).cast::<c_char>();
-            sift_pg_base::guard::write_opt(cb_d, 0);
-            sift_pg_base::guard::write_opt(fb_d, 0);
-            Ok(Self {
-                run: EmSpillRunC { f: f.cast(), n: 0 },
-                prev: 0,
-                cb: StringInfoDataC { data: cb_d, len: 0, maxlen: 1024, cursor: 0 },
-                fbuf: StringInfoDataC { data: fb_d, len: 0, maxlen: 1024, cursor: 0 },
-                frame_blk,
-            })
+            Ok(Self { run: EmSpillRunC { f: f.cast(), n: 0 }, prev: 0, cube: Vec::new(), frame, frame_blk })
         }
     }
     pub(super) unsafe fn put(
@@ -305,26 +289,17 @@ impl EmRunWriter {
         dm: *const SiftEmDayMasksC,
     ) -> Result<(), sift_host::SiftError> {
         unsafe {
-            self.cb.len = 0;
-            self.cb.cursor = 0;
-            if !self.cb.data.is_null() {
-                *self.cb.data = 0;
-            }
-            sift_rs_f2a_scube_write(ptr::from_mut(&mut self.cb).cast(), cube)?;
-            let clen = self.cb.len as u32;
+            self.cube.clear();
+            sift_rs_f2a_scube_write(&mut self.cube, cube)?;
+            let clen = self.cube.len() as u32;
             let mut dm_tag = 0u8;
             if !dm.is_null() {
-                sift_rs_f2a_em_dm_encode(
-                    dm,
-                    u32::from(cube.shape.nmeas),
-                    ptr::from_mut(&mut self.cb).cast(),
-                    &mut dm_tag,
-                )?;
+                sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), &mut self.cube, &mut dm_tag)?;
             }
-            let dm_bytes = ((self.cb.len as u32) - clen) as u16;
-            let rec_len = 24u32 + (self.cb.len as u32);
-            if self.fbuf.len > 0 && (self.fbuf.len as u32) + rec_len > self.frame_blk {
-                sift_rs_f2a_em_flush_frame(self.run.f.cast(), &mut self.fbuf)?;
+            let dm_bytes = (self.cube.len() as u32 - clen) as u16;
+            let rec_len = 24u32 + self.cube.len() as u32;
+            if !self.frame.is_empty() && self.frame.len() as u32 + rec_len > self.frame_blk {
+                sift_rs_f2a_em_flush_frame(self.run.f.cast(), &mut self.frame)?;
             }
             let mut hdr = Vec::with_capacity(40);
             put_var(&mut hdr, (k.entity_id as u64).wrapping_sub(self.prev));
@@ -343,19 +318,10 @@ impl EmRunWriter {
                 put_var(&mut hdr, u64::from(dm_bytes));
             }
             self.prev = k.entity_id as u64;
-            si_append(ptr::from_mut(&mut self.fbuf).cast(), &hdr)?;
-            let body = sift_pg_base::guard::opt_slice(self.cb.data.cast::<u8>(), self.cb.len.max(0) as usize);
-            si_append(ptr::from_mut(&mut self.fbuf).cast(), body)?;
+            self.frame.append(&hdr)?;
+            self.frame.append(&self.cube)?;
             self.run.n += 1;
             Ok(())
         }
-    }
-    pub(super) unsafe fn cleanup_buffers(&mut self) {
-        unsafe {
-            pfree(self.fbuf.data);
-            pfree(self.cb.data);
-        }
-        self.fbuf.data = ptr::null_mut();
-        self.cb.data = ptr::null_mut();
     }
 }

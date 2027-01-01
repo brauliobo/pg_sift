@@ -1,3 +1,7 @@
+pub use super::core::{
+    SiftScopeListEnumC as CListEnum, SiftScopeListMeasureC as CListMeasure, SiftScopeListMeasuresC as CListMeasures,
+    SiftScopeMapMeasureC as CMapMeasure, SiftScopeMapMeasuresC as CMapMeasures,
+};
 use crate::f2::storage::codec::core::export_vec_buf;
 use core::ffi::c_char;
 use core::ptr;
@@ -28,63 +32,12 @@ impl From<SiftMeasMask> for CMeasMask {
         Self { w: m.w }
     }
 }
-/// C-ABI mirror of `SiftScopeMapMeasure` in `src/col/f2/cube/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapMeasure {
-    pub slot: u16,
-    pub val_leaf: u16,
-    pub key_leaf: u16,
-    pub key: [c_char; MAP_KEY_BYTES],
-    pub has_bins: u8,
-    pub complete: u8,
-    pub bin_cut: [f64; 2],
-}
-/// C-ABI mirror of `SiftScopeMapMeasures` in `src/col/f2/cube/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapMeasures {
-    pub n: u16,
-    pub built_n: u16,
-    pub entry: [CMapMeasure; MEAS_CAP],
-    pub slot_cut: [[f64; 2]; MEAS_CAP],
-}
 /// C-ABI mirror of `SiftScopeBaseBins` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CBaseBins {
     pub bin_meas: CMeasMask,
     pub bin_cut: [[f64; 2]; MEAS_CAP],
-}
-/// C-ABI mirror of `SiftScopeListEnum` in `src/col/f2/cube/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CListEnum {
-    pub leaf: u16,
-    pub slot: u16,
-    pub val: [c_char; LIST_VAL_BYTES],
-}
-/// C-ABI mirror of `SiftScopeListMeasure` in `src/col/f2/cube/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CListMeasure {
-    pub parent_leaf: u16,
-    pub val_leaf: u16,
-    pub avg_slot: u16,
-    pub cnt_slot: u16,
-    pub has_bins: u8,
-    pub nenums: u8,
-    pub pad: [u8; 2],
-    pub enum_complete_mask: u32,
-    pub bin_cut: [f64; 2],
-    pub enums: [CListEnum; LIST_ENUM_MAX],
-}
-/// C-ABI mirror of `SiftScopeListMeasures` in `src/col/f2/cube/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CListMeasures {
-    pub n: u16,
-    pub entry: [CListMeasure; LIST_MAX],
 }
 fn c_str_bytes(arr: &[c_char]) -> &[u8] {
     let raw: &[u8] = unsafe { sift_pg_base::guard::opt_slice(arr.as_ptr().cast::<u8>(), arr.len()) };
@@ -124,38 +77,29 @@ pub(crate) unsafe fn sift_rs_scope_map_meas_write(
         export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
 }
-pub(crate) unsafe fn sift_rs_scope_map_meas_read(maps: *mut CMapMeasures, bytes: *const u8, len: u64) -> bool {
-    unsafe {
-        if maps.is_null() || bytes.is_null() {
-            return false;
+pub fn scope_map_meas_read(dst: &mut CMapMeasures, bytes: &[u8]) -> bool {
+    let Ok(decoded) = decode_map_meas(bytes) else {
+        return false;
+    };
+    dst.n = decoded.entries.len() as u16;
+    dst.built_n = decoded.built_n;
+    for (i, e) in decoded.entries.iter().enumerate() {
+        let mut key: [c_char; MAP_KEY_BYTES] = [0; MAP_KEY_BYTES];
+        for (dst_c, &b) in key[..MAP_KEY_BYTES - 1].iter_mut().zip(e.key.as_bytes()) {
+            *dst_c = b as c_char;
         }
-        let raw = sift_pg_base::guard::opt_slice(bytes, len as usize);
-        let Ok(decoded) = decode_map_meas(raw) else {
-            return false;
+        dst.entry[i] = CMapMeasure {
+            slot: e.slot,
+            val_leaf: e.val_leaf,
+            key_leaf: e.key_leaf,
+            key,
+            has_bins: u8::from(e.has_bins),
+            complete: u8::from(e.complete),
+            bin_cut: e.bin_cut,
         };
-        let dst = &mut *maps;
-        dst.n = decoded.entries.len() as u16;
-        dst.built_n = decoded.built_n;
-        for (i, e) in decoded.entries.iter().enumerate() {
-            let mut key: [c_char; MAP_KEY_BYTES] = [0; MAP_KEY_BYTES];
-            let kb = e.key.as_bytes();
-            let copy_len = kb.len().min(MAP_KEY_BYTES - 1);
-            for (dst_c, &b) in key[..copy_len].iter_mut().zip(&kb[..copy_len]) {
-                *dst_c = b as c_char;
-            }
-            dst.entry[i] = CMapMeasure {
-                slot: e.slot,
-                val_leaf: e.val_leaf,
-                key_leaf: e.key_leaf,
-                key,
-                has_bins: u8::from(e.has_bins),
-                complete: u8::from(e.complete),
-                bin_cut: e.bin_cut,
-            };
-            dst.slot_cut[usize::from(e.slot)] = e.bin_cut;
-        }
-        true
+        dst.slot_cut[usize::from(e.slot)] = e.bin_cut;
     }
+    true
 }
 pub unsafe fn sift_scope_base_bins_of(
     bin_meas: CMeasMask,
@@ -191,25 +135,15 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_write(
         export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
 }
-pub(crate) unsafe fn sift_rs_scope_base_bins_read(
-    bins: *mut CBaseBins,
-    maps: *mut CMapMeasures,
-    bytes: *const u8,
-    len: u64,
-) -> bool {
-    if bins.is_null() || maps.is_null() || bytes.is_null() {
-        return false;
-    }
-    let (dst_bins, dst_maps, raw) =
-        unsafe { (&mut *bins, &mut *maps, sift_pg_base::guard::opt_slice(bytes, len as usize)) };
-    let mut rust_maps = maps_from_c(dst_maps);
-    let Ok(decoded) = decode_base_bins(raw, Some(&mut rust_maps)) else {
-        dst_bins.bin_meas = CMeasMask::default();
+pub fn scope_base_bins_read(bins: &mut CBaseBins, maps: &mut CMapMeasures, bytes: &[u8]) -> bool {
+    let mut rust_maps = maps_from_c(maps);
+    let Ok(decoded) = decode_base_bins(bytes, Some(&mut rust_maps)) else {
+        bins.bin_meas = CMeasMask::default();
         return false;
     };
-    dst_bins.bin_meas = CMeasMask::from(decoded.bin_meas);
-    dst_bins.bin_cut = decoded.bin_cut;
-    dst_maps.slot_cut = rust_maps.slot_cut;
+    bins.bin_meas = CMeasMask::from(decoded.bin_meas);
+    bins.bin_cut = decoded.bin_cut;
+    maps.slot_cut = rust_maps.slot_cut;
     true
 }
 pub(crate) unsafe fn sift_rs_scope_list_meas_write(
@@ -257,18 +191,12 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_write(
         export_vec_buf(out, out_ptr, out_len, out_cap);
     }
 }
-pub(crate) unsafe fn sift_rs_scope_list_meas_read(
-    lists: *mut CListMeasures,
-    maps: *mut CMapMeasures,
-    base_bins: *const CBaseBins,
-    bytes: *const u8,
-    len: u64,
+pub fn scope_list_meas_read(
+    dst_lists: &mut CListMeasures,
+    dst_maps: &mut CMapMeasures,
+    bb: &CBaseBins,
+    raw: &[u8],
 ) -> bool {
-    if lists.is_null() || maps.is_null() || base_bins.is_null() || bytes.is_null() {
-        return false;
-    }
-    let (dst_lists, dst_maps, bb, raw) =
-        unsafe { (&mut *lists, &mut *maps, &*base_bins, sift_pg_base::guard::opt_slice(bytes, len as usize)) };
     dst_lists.n = 0;
     if raw.len() < 4 {
         return false;

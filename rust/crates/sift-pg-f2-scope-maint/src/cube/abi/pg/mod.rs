@@ -5,8 +5,10 @@ use crate::cube::abi::{
     SiftBuildViewC, SiftCubeKeyPlanC, SiftEntityMonthAccC, SiftHomeSetC, SiftMaxHeapC, SiftMpostAccC,
     SiftPartContribWriterC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeAbsorbedC, SiftScopeDimDescC,
     SiftScopeGranMaskC, SiftScopePairMapC, SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC,
-    SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, SiftScopeWriteC, StringInfoDataC,
+    SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, StringInfoDataC,
 };
+use crate::cube::out::OutRef;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::palloc;
 use crate::host::sift_mem_budget_bytes;
 use core::ffi::{c_char, c_void};
@@ -27,14 +29,11 @@ unsafe extern "C" {
         block_size: usize,
         chunk_size: usize,
     ) -> *mut HostMemCtx;
-    pub fn sift_opt_writers_emit_v2(
-        w: *mut crate::cube::abi::SiftOptWritersC,
-        out: *mut SiftScopeWriteC,
-        dir: *mut crate::cube::abi::SiftScopeSecEntryC,
-        nsec: *mut u32,
-    );
 }
+pub type PairWriteFn = unsafe fn(*mut u8, &mut dyn ScopeOut) -> Result<(), sift_host::SiftError>;
+pub type PairScanFn = unsafe fn(*mut u8, i64, i64, PairVisitor<'_>) -> Result<(), sift_host::SiftError>;
 
+pub type PairVisitor<'a> = &'a mut dyn FnMut(i64, i64) -> Result<(), sift_host::SiftError>;
 /// C-ABI mirror of `SiftScopePairProbe` (`col/f2/cube/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,9 +50,9 @@ pub struct SiftScopePairProbeC {
     pub close: Option<unsafe extern "C" fn(*mut u8)>,
     pub lookup_member: Option<unsafe extern "C" fn(*mut u8, i64, *mut u64, *mut u64) -> bool>,
     pub range_hits: Option<unsafe extern "C" fn(*mut u8, i64, i64) -> bool>,
-    pub write_pck2: Option<unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC)>,
+    pub write_pck2: Option<PairWriteFn>,
     pub materialize: Option<unsafe extern "C" fn(*mut u8) -> *mut SiftScopePairMapC>,
-    pub scan_range: Option<unsafe extern "C" fn(*mut u8, i64, i64, unsafe extern "C" fn(*mut u8, i64, i64), *mut u8)>,
+    pub scan_range: Option<PairScanFn>,
     pub nsingle: u32,
     pub repeat: bool,
     pub has_multi: bool,
@@ -80,32 +79,10 @@ pub struct SiftScopeEntityC {
     >,
     pub part_dirty: Option<unsafe extern "C" fn(*mut u8, u64) -> bool>,
     pub dead_count: Option<unsafe extern "C" fn(*mut u8, u32, *mut u32) -> u32>,
-    pub dead_rows: Option<
-        unsafe extern "C" fn(
-            *mut u8,
-            u32,
-            *mut crate::cube::abi::SiftScopeRowsFullC,
-            *mut *const crate::cube::abi::SiftScopeDictMapC,
-        ),
-    >,
-    pub granule_rows: Option<
-        unsafe extern "C" fn(
-            *mut u8,
-            u32,
-            *mut crate::cube::abi::SiftScopeRowsFullC,
-            *mut *const u8,
-            *mut *const crate::cube::abi::SiftScopeDictMapC,
-        ),
-    >,
-    pub granule_cube: Option<
-        unsafe extern "C" fn(
-            *mut u8,
-            u32,
-            i32,
-            *mut crate::cube::abi::SiftScopeCubeAccC,
-            *mut *const crate::cube::abi::SiftScopeDictMapC,
-        ) -> bool,
-    >,
+    pub dead_rows: Option<unsafe extern "C" fn(*mut u8, u32, *mut crate::cube::abi::SiftScopeRowsFullC)>,
+    pub granule_rows:
+        Option<unsafe extern "C" fn(*mut u8, u32, *mut crate::cube::abi::SiftScopeRowsFullC, *mut *const u8)>,
+    pub granule_cube: Option<unsafe extern "C" fn(*mut u8, u32, i32, *mut crate::cube::abi::SiftScopeCubeAccC) -> bool>,
     pub owns: Option<unsafe extern "C" fn(*mut u8, i64, i64) -> bool>,
     pub ring_zone: Option<unsafe extern "C" fn(*mut u8, u32, u32, *mut i64, *mut i64) -> bool>,
     pub scan_ring: Option<
@@ -140,17 +117,25 @@ const _: () = {
     assert!(size_of::<SiftScopeEntityC>() == 168);
 };
 pub use crate::pg::externs::{
-    BufFileClose, MemoryContextMemAllocated, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
+    MemoryContextMemAllocated, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
 };
+/// Closes a temporary file that nobody needs any more, and leaves null behind.
+///
+/// Closing writes out the last bytes. An error there is not reported: the resource owner removes the file.
+///
+/// # Safety
+/// `fp` points to null or to an open file that this backend made.
 #[inline]
-pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut sift_abi::HostBufFile) {
+pub(crate) unsafe fn close_temp_file(fp: *mut *mut sift_abi::HostBufFile) {
     unsafe {
-        cube_reads::sift_pg_cube_read_buffile_close_unwind(fp.cast());
+        if !(*fp).is_null() {
+            cube_reads::sift_pg_cube_read_buffile_close_unwind(fp.cast());
+        }
     }
 }
 #[inline]
 pub(crate) unsafe fn f2a_fit_cube_if_ok(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
+    meta: &crate::cube::abi::SiftScopeMetaC,
     out: *mut crate::cube::abi::SiftScopeCubeAccC,
     ok_out: *mut bool,
     res: Result<(), sift_host::SiftError>,
@@ -178,23 +163,25 @@ pub struct SiftScopePartSourceC {
     pub active_part_id: u64,
     pub multi_part_ids: bool,
     pub pad0: [u8; 7],
-    pub arg: *mut c_void,
-    pub write: *const c_void,
-    pub write_owners: *const c_void,
+    pub parts: Option<core::ptr::NonNull<dyn PartSource>>,
+    pub has_owners: bool,
+    pub pad1: [u8; 7],
 }
-/// C-ABI mirror of `SiftScopeGranSource` (64 bytes, `col/f2/cube/meta.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeGranSourceC {
-    pub arg: *mut c_void,
-    pub head: *const c_void,
-    pub cube: *const c_void,
-    pub tail_ring: *const c_void,
-    pub rows: *const c_void,
-    pub runs: *const c_void,
-    pub member_mask: *const c_void,
-    pub part_preagg: *const c_void,
+/// Writes the part map of a build whose parts are too many to hold in memory.
+pub trait PartSource {
+    fn write_parts(&mut self, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError>;
+    fn write_owners(&mut self, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError>;
 }
+impl SiftScopePartSourceC {
+    /// # Safety
+    /// The source of the parts is alive, and nobody else uses it during the write.
+    pub unsafe fn writer<'a>(&self) -> Result<&'a mut dyn PartSource, sift_host::SiftError> {
+        self.parts
+            .map(|mut parts| unsafe { parts.as_mut() } as _)
+            .ok_or_else(|| sift_host::SiftError::invariant("scope parts: no source"))
+    }
+}
+pub use crate::cube::gran_source::SiftScopeGranSourceC;
 /// C-ABI mirror of `SiftPartGidxMap` (12 bytes, `col/f2/cube/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -214,7 +201,7 @@ pub struct SiftScopeListMeasuresPrefixC {
     pub entry0_avg_slot: u16,
     pub entry0_cnt_slot: u16,
 }
-/// C-ABI mirror of `SiftScopeBuildSpec` (2688 bytes, `col/f2/cube/meta.h`).
+/// C-ABI mirror of `SiftScopeBuildSpec` (2696 bytes, `col/f2/cube/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeBuildSpecC {
@@ -254,8 +241,8 @@ pub struct SiftScopeBuildSpecC {
     pub append_dict_len: *const u32,
     pub append_dict_n: u32,
     pub pad_out: u32,
-    pub output: *mut SiftScopeWriteC,
-    pub scratch: *mut SiftScopeWriteC,
+    pub output: OutRef,
+    pub scratch: *mut SiftScopePoolC,
     pub partial: bool,
     pub multi_part_ids: bool,
     pub l1_full_shape: bool,
@@ -286,8 +273,8 @@ pub struct SiftScopeBuildSpecC {
 }
 const _: () = {
     assert!(size_of::<SiftScopePartSourceC>() == 64);
-    assert!(size_of::<SiftScopeGranSourceC>() == 64);
-    assert!(size_of::<SiftScopeBuildSpecC>() == 2688);
+    assert!(size_of::<SiftScopeGranSourceC>() == 32);
+    assert!(size_of::<SiftScopeBuildSpecC>() == 2696);
     assert!(offset_of!(SiftScopeBuildSpecC, bin_cut) == 72);
     assert!(offset_of!(SiftScopeBuildSpecC, map_meas) == 2120);
     assert!(offset_of!(SiftScopeBuildSpecC, flags) == 2140);
@@ -297,12 +284,12 @@ const _: () = {
     assert!(offset_of!(SiftScopeBuildSpecC, dim_desc) == 2300);
     assert!(offset_of!(SiftScopeBuildSpecC, append_dict) == 2496);
     assert!(offset_of!(SiftScopeBuildSpecC, output) == 2520);
-    assert!(offset_of!(SiftScopeBuildSpecC, key_shard_id) == 2540);
-    assert!(offset_of!(SiftScopeBuildSpecC, em_hll) == 2552);
-    assert!(offset_of!(SiftScopeBuildSpecC, dirty_keys_out) == 2584);
-    assert!(offset_of!(SiftScopeBuildSpecC, defer_rebuild) == 2616);
-    assert!(offset_of!(SiftScopeBuildSpecC, absorbed) == 2640);
-    assert!(offset_of!(SiftScopeBuildSpecC, source) == 2680);
+    assert!(offset_of!(SiftScopeBuildSpecC, key_shard_id) == 2548);
+    assert!(offset_of!(SiftScopeBuildSpecC, em_hll) == 2560);
+    assert!(offset_of!(SiftScopeBuildSpecC, dirty_keys_out) == 2592);
+    assert!(offset_of!(SiftScopeBuildSpecC, defer_rebuild) == 2624);
+    assert!(offset_of!(SiftScopeBuildSpecC, absorbed) == 2648);
+    assert!(offset_of!(SiftScopeBuildSpecC, source) == 2688);
 };
 /// Base 16 `u64` fields of `SiftScopeBuildStats` (`col/f2/cube/meta.h`).
 #[repr(C)]
@@ -489,9 +476,6 @@ pub struct RustScopeBuild {
     pub em: *mut SiftEntityMonthAccC,
     pub closed: bool,
     pub end_work: RustEndWork,
-    pub directory_hash: u64,
-    pub memberships: u64,
-    pub membership_spills: u64,
 }
 #[derive(Debug)]
 pub struct RustRefreshJob {
@@ -554,7 +538,7 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
         (0, false, false)
     } else {
         let s = unsafe { &*sp.source };
-        (s.granules, !s.write_owners.is_null(), s.multi_part_ids)
+        (s.granules, s.has_owners, s.multi_part_ids)
     };
     let mut stamps = [0u64; 9];
     unsafe {
@@ -764,5 +748,3 @@ pub(crate) fn fill_rjob_snap(j: &RustRefreshJob, out: &mut SiftRefreshJobSnapC) 
     };
 }
 sift_pg_base::from_zeros!(SiftScopeBuildSpecC);
-
-sift_pg_base::from_zeros!(SiftScopeGranSourceC);

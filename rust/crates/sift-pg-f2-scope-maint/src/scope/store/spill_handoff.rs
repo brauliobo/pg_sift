@@ -1,6 +1,8 @@
 use crate::c::sift_host_buffile_close;
+use crate::cube::abi::SectionRead;
 use crate::f2::cube::abi::SiftScopePoolBudgetC;
-use core::ffi::{c_char, c_void};
+use crate::f2::cube::out::ScopeOut;
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet};
@@ -24,7 +26,7 @@ pub struct CSiftHandoffWriter {
     pub name: *const c_char,
     pub mcxt: *mut HostMemCtx,
     pub file: *mut HostBufFile,
-    pub lz4: [u8; 1376],
+    pub lz4: Spill,
     pub budget: *mut SiftScopePoolBudgetC,
     pub budget_held: u64,
 }
@@ -33,7 +35,7 @@ pub struct CSiftHandoffWriter {
 pub struct CSiftHandoffReader {
     pub shm: *const u8,
     pub file: *mut HostBufFile,
-    pub lz4: [u8; 1376],
+    pub lz4: Spill,
     #[cfg(feature = "testing")]
     pub name: [c_char; 64],
 }
@@ -46,25 +48,12 @@ const _: () = {
 use super::pg_leaf::sift_pg_fs_create as sift_f2b_hook_fs_create;
 use super::pg_leaf::sift_pg_fs_open as sift_f2b_hook_fs_open;
 use super::pg_leaf::sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated;
-use super::pg_leaf::{
-    sift_f2b_hook_handoff_has_offsets, sift_f2b_hook_handoff_log_consumed, sift_f2b_hook_handoff_log_read,
-    sift_f2b_hook_handoff_log_write, sift_f2b_hook_spill_append, sift_f2b_hook_spill_finish_lz4,
-    sift_f2b_hook_spill_free, sift_f2b_hook_spill_init, sift_f2b_hook_spill_open_lz4, sift_f2b_hook_spill_raw_len,
-    sift_f2b_hook_spill_read, sift_f2b_hook_spill_set_prefix,
-};
-pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
-    w: *mut c_void,
-    f: *mut HostBufFile,
-    mcxt: *mut HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2b_hook_spill_init(w, f, mcxt) }
+use super::pg_leaf::{debug1_str, sift_host_current_mcxt};
+use crate::f2::cube::spill::{DIRECTORY_PAGE, Spill};
+unsafe fn log(step: &str, name: *const c_char, lz4: &Spill) {
+    let (name, block, blocks) = (unsafe { sift_pg_base::cstr::cstr_lossy(name) }, lz4.block(), lz4.blocks());
+    debug1_str(&format!("scope handoff {step} {name} block {block} blocks {blocks} capacity {DIRECTORY_PAGE}"));
 }
-pub(crate) use super::pg_leaf::sift_f2b_hook_spill_append as sift_rs_f2b_lz4w_write;
-pub(crate) use super::pg_leaf::sift_f2b_hook_spill_finish_lz4 as sift_rs_f2b_lz4w_finish;
-pub(crate) use super::pg_leaf::sift_f2b_hook_spill_free as sift_rs_f2b_lz4r_close;
-pub(crate) use super::pg_leaf::sift_f2b_hook_spill_open_lz4 as sift_rs_f2b_lz4r_open;
-pub(crate) use super::pg_leaf::sift_f2b_hook_spill_read as sift_rs_f2b_lz4r_read;
-/* ---- handoff.c ---- */
 pub(crate) unsafe fn sift_handoff_writer_init(
     w: *mut CSiftHandoffWriter,
     shm: *mut u8,
@@ -125,37 +114,35 @@ fn handoff_shm_take(w: &mut CSiftHandoffWriter, len: u64) -> u64 {
         take
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_write(
-    w_ptr: *mut CSiftHandoffWriter,
-    bytes: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let w = &mut *w_ptr;
-        let take = handoff_shm_take(w, len);
-        if take > 0 {
-            sift_pg_base::guard::copy_opt(bytes, w.shm.add(w.shm_len as usize), take as usize);
-            w.shm_len += take;
-        }
-        w.raw_len += len;
-        if take == len {
+impl ScopeOut for CSiftHandoffWriter {
+    fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
+        let take = handoff_shm_take(self, bytes.len() as u64) as usize;
+        let (shared, rest) = bytes.split_at(take);
+        // SAFETY: `handoff_shm_take` found room for `take` bytes after `shm_len`.
+        unsafe { sift_pg_base::guard::copy_opt(shared.as_ptr(), self.shm.add(self.shm_len as usize), take) };
+        self.shm_len += take as u64;
+        self.raw_len += bytes.len() as u64;
+        if rest.is_empty() {
             return Ok(());
         }
-        let lz4_ptr = w.lz4.as_mut_ptr().cast::<u8>();
-        let inline_dir = !sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast());
-        if w.file.is_null() {
-            sift_f2b_hook_fs_create(w.mcxt, w.fs, w.name, &mut w.file)?;
-            sift_f2b_hook_spill_init(lz4_ptr.cast(), w.file, w.mcxt)?;
-            if w.shm_len > 0 {
-                sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), w.shm, w.shm_len);
-                sift_f2b_hook_spill_append(lz4_ptr.cast(), w.shm.cast(), w.shm_len)?;
+        let inline_dir = !self.lz4.has_directory_file();
+        if self.file.is_null() {
+            unsafe {
+                sift_f2b_hook_fs_create(self.mcxt, self.fs, self.name, &mut self.file)?;
+                self.lz4 = Spill::for_file(self.file, self.mcxt);
+                if self.shm_len > 0 {
+                    self.lz4.adopt(self.shm, self.shm_len, self.shm_len, false)?;
+                }
             }
         }
-        sift_f2b_hook_spill_append(lz4_ptr.cast(), bytes.add(take as usize).cast(), len - take)?;
-        if inline_dir && sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast()) {
-            crate::scope::store::types::gate_scope_handoff()?;
+        self.lz4.append(rest)?;
+        if inline_dir && self.lz4.has_directory_file() {
+            unsafe { crate::scope::store::types::gate_scope_handoff() }?;
         }
         Ok(())
+    }
+    fn len(&self) -> u64 {
+        self.raw_len
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
@@ -165,8 +152,10 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
     unsafe {
         let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 };
         if !w.file.is_null() {
-            sift_f2b_hook_handoff_log_write(w.name, w.lz4.as_ptr().cast());
-            res.disk_len = sift_f2b_hook_spill_finish_lz4(w.lz4.as_mut_ptr().cast())?;
+            if cfg!(feature = "testing") {
+                log("write", w.name, &w.lz4);
+            }
+            res.disk_len = w.lz4.finish()?;
             crate::scope::store::types::gate_scope_handoff_end()?;
         }
         if !w.budget.is_null() && w.budget_held > 0 {
@@ -197,11 +186,17 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
             return Ok(());
         }
         sift_f2b_hook_fs_open(fs, name, &mut r.file)?;
-        let lz4_ptr = r.lz4.as_mut_ptr().cast();
-        sift_f2b_hook_spill_open_lz4(lz4_ptr, r.file, len.disk_len)?;
-        sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), shm, len.shm_len);
-        sift_f2b_hook_handoff_log_read(r_ptr, name);
-        let got_raw = sift_f2b_hook_spill_raw_len(lz4_ptr.cast());
+        r.lz4 = Spill::for_file(r.file, sift_host_current_mcxt());
+        r.lz4.open_finished(len.disk_len)?;
+        r.lz4.read_prefix(shm, len.shm_len);
+        #[cfg(feature = "testing")]
+        {
+            let bytes = sift_pg_base::cstr::cstr_bytes(name);
+            let n = bytes.len().min(r.name.len() - 1);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), r.name.as_mut_ptr().cast::<u8>(), n);
+            log("read", name, &r.lz4);
+        }
+        let got_raw = r.lz4.raw_len();
         if got_raw != len.raw_len {
             return Err(SiftError::corrupt_index(format!(
                 "scope handoff holds {got_raw} bytes including the {} of its slot, not {}",
@@ -211,19 +206,13 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_read(
-    r_ptr: *mut CSiftHandoffReader,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let r = &mut *r_ptr;
-        if r.file.is_null() {
-            sift_pg_base::guard::copy_opt(r.shm.add(off as usize), dst.cast::<u8>(), len as usize);
+impl SectionRead for CSiftHandoffReader {
+    fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
+        if self.file.is_null() {
+            unsafe { sift_pg_base::guard::copy_opt(self.shm.add(off as usize), dst.as_mut_ptr(), dst.len()) };
             return Ok(());
         }
-        sift_f2b_hook_spill_read(r.lz4.as_mut_ptr().cast(), off, len, dst.cast())
+        self.lz4.read_at(off, dst)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_handoff_reader_close(
@@ -231,10 +220,12 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_close(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = &mut *r_ptr;
+        #[cfg(feature = "testing")]
         if !r.file.is_null() {
-            sift_f2b_hook_handoff_log_consumed(r_ptr);
+            let (name, (blocks, refills)) = (sift_pg_base::cstr::cstr_lossy(r.name.as_ptr()), r.lz4.usage());
+            debug1_str(&format!("scope handoff consumed {name} {blocks} blocks, {refills} refills"));
         }
-        sift_f2b_hook_spill_free(r.lz4.as_mut_ptr().cast())?;
+        r.lz4.free();
         if !r.file.is_null() {
             sift_host_buffile_close(r.file);
             r.file = ptr::null_mut();

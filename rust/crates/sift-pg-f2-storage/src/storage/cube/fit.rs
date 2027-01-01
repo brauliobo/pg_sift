@@ -1,10 +1,4 @@
 use crate::f2::consts::SIFT_GRANULE_STRIDES;
-#[cfg(feature = "host-pg")]
-use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
-#[cfg(feature = "host-pg")]
-use crate::host::sift_scope_key_cube_mask_stored;
-#[cfg(all(feature = "host-pg", feature = "testing"))]
-use crate::host::sift_scope_key_dayrange_cube_stored;
 use core::ffi::c_char;
 use core::ptr;
 #[cfg(feature = "host-pg")]
@@ -15,51 +9,6 @@ use sift_f2_wire::tstride::{TimeStride, build_tstrides, decode_tstride_section};
 pub use crate::abi::sift_types::CTimeStride as SiftTimeStrideC;
 /// C-ABI mirror of `StringInfoData`.
 pub use crate::host::StringInfoDataC;
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftScopeMetaOpaque {
-    _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftScopeL2RootOpaque {
-    _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
-}
-#[cfg(feature = "host-pg")]
-unsafe extern "C" {
-    fn sift_scope_meta_fit(m: *const SiftScopeMetaOpaque, a: *mut SiftScopeCubeAccC);
-}
-
-#[cfg(feature = "host-pg")]
-unsafe fn fitted(m: *const SiftScopeMetaOpaque, ok: bool, out: *mut SiftScopeCubeAccC) -> bool {
-    if ok {
-        unsafe { sift_scope_meta_fit(m, out) };
-    }
-    ok
-}
-
-#[cfg(feature = "host-pg")]
-pub unsafe fn sift_scope_key_cube_mask(
-    m: *const SiftScopeMetaOpaque,
-    r: *const SiftScopeL2RootOpaque,
-    month: i32,
-    need: SiftScopeNeedMaskC,
-    out: &mut SiftScopeCubeAccC,
-) -> bool {
-    unsafe { fitted(m, sift_scope_key_cube_mask_stored(m.cast(), r.cast(), month, need, out), out) }
-}
-
-#[cfg(all(feature = "host-pg", feature = "testing"))]
-pub unsafe fn sift_scope_key_dayrange_cube(
-    m: *const SiftScopeMetaOpaque,
-    key_ord: u32,
-    lo_day: i32,
-    hi_day: i32,
-    out: &mut SiftScopeCubeAccC,
-) -> bool {
-    unsafe { fitted(m, sift_scope_key_dayrange_cube_stored(m.cast(), key_ord, lo_day, hi_day, out), out) }
-}
 
 pub unsafe fn sift_tstride_build(time: &[i64], time_null: *const u8, nrows: u32, out: *mut SiftTimeStrideC) -> u32 {
     unsafe {

@@ -170,6 +170,7 @@ static const ResourceOwnerDesc pgshim_bf_resowner_desc = {
 	.DebugPrint = NULL,
 };
 
+bool		pgshim_buffile_close_raises;
 static size_t pgshim_bf_creates = 0;
 static size_t pgshim_bf_bytes_written = 0;
 static size_t pgshim_bf_live = 0;
@@ -327,6 +328,8 @@ BufFileClose(BufFile *file)
 		pgshim_bf_bytes_live = 0;
 	fclose(file->fp);
 	free(file);
+	if (pgshim_buffile_close_raises)
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("could not write to file")));
 }
 
 void

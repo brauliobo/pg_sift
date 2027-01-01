@@ -1,6 +1,7 @@
 use super::*;
+use crate::cube::abi::Section;
 pub unsafe fn sift_rs_f2a_pck2_lookup(
-    s: *const SiftScopeSectionC,
+    s: Section<'_>,
     member: i64,
     keys: *mut i64,
     max: u32,
@@ -19,8 +20,8 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
         if !st.is_ok() || !found {
             return st;
         }
-        let (owned, raw) = crate::f2::cube::bytes_view(s, h.data_off + blk.data_off, u64::from(blk.data_len))?;
-        let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
+        let raw = s.view(h.data_off + blk.data_off, u64::from(blk.data_len))?;
+        let mut cur = WireCurC::from_raw(raw.as_ptr().cast(), blk.data_len as usize);
         let mut cur_mem = blk.first_member;
         let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
         let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
@@ -47,7 +48,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
                         total += 1;
                     }
                 }
-                pfree(owned);
+                drop(raw);
                 *n_out = total.min(u64::from(u32::MAX)) as u32;
                 return Ok(());
             }
@@ -64,13 +65,13 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
                 }
             }
         }
-        pfree(owned);
+        drop(raw);
         Ok(())
     }
 }
 /* ---- Streaming Iterators (Pck2Iter, SpmIter, RouteIter) ---- */
-struct Pck2IterState {
-    s: *const SiftScopeSectionC,
+struct Pck2IterState<'a> {
+    s: Section<'a>,
     h: SiftPairCkptV2HdrC,
     blk_idx: u64,
     blk: SiftPairBlockV2C,
@@ -83,7 +84,7 @@ struct Pck2IterState {
     key_idx: u64,
     prev_key: i64,
 }
-impl Pck2IterState {
+impl<'a> Pck2IterState<'a> {
     unsafe fn fetch_block(&mut self, idx: u64) -> Result<(), sift_host::SiftError> {
         unsafe {
             sift_f2a_phase_visit_pck2(5);
@@ -91,12 +92,7 @@ impl Pck2IterState {
             let dlen = self.blk.data_len as usize;
             self.buf.resize(dlen, 0);
             if dlen > 0 {
-                sift_f2a_bytes_read(
-                    self.s,
-                    self.h.data_off + self.blk.data_off,
-                    dlen as u64,
-                    (self.buf.as_mut_ptr().cast::<c_void>()).cast(),
-                )?;
+                self.s.read_slice(self.h.data_off + self.blk.data_off, &mut self.buf[..dlen])?;
             }
             self.cur_off = 0;
             self.cur_bad = false;
@@ -127,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
             let it = {
                 sift_f2a_phase_visit_pck2(6);
                 *has_out = false;
-                &mut *arg.cast::<Pck2IterState>()
+                &mut *arg.cast::<Pck2IterState<'_>>()
             };
             loop {
                 if it.keys_rem > 0 {
@@ -177,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
     })
 }
 unsafe fn pck2_iter_open_opt(
-    s: *const SiftScopeSectionC,
+    s: Section<'_>,
     start_member: Option<i64>,
 ) -> Result<*mut SiftPairIterC, sift_host::SiftError> {
     unsafe {
@@ -239,14 +235,14 @@ unsafe fn pck2_iter_open_opt(
     }
 }
 pub unsafe fn sift_rs_f2a_pck2_iter_open(
-    s: *const SiftScopeSectionC,
+    s: Section<'_>,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { *out = pck2_iter_open_opt(s, None)? };
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_pck2_iter_open_from(
-    s: *const SiftScopeSectionC,
+    s: Section<'_>,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
@@ -328,7 +324,7 @@ pub unsafe fn sift_rs_f2a_spm_iter_open_from(
     }
 }
 pub(super) struct RouteIterState {
-    pub(super) v: SiftRouteViewC,
+    pub(super) v: SiftRouteViewC<'static>,
     pub(super) m_idx: u32,
     pub(super) cur_mem: i64,
     pub(super) pos: u64,

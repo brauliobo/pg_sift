@@ -1,11 +1,8 @@
 use super::cube_overlay_scan::mark_leaf;
+use crate::c::CAbiHost;
 use crate::f2::consts::{SIFT_SMETA_LIST_CUBE, SIFT_SMETA_MEMBER_LIST_CUBE};
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeOwnersC, SiftScopeRowsFullC};
+use crate::f2::cube::abi::{Section, SiftScopeMetaC, SiftScopeOwnersC, SiftScopeRowsFullC};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
-use crate::host::{
-    sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate,
-    sift_rs_slc_builder_new, sift_rs_slc_builder_set_day_bucketed, sift_rs_slc_builder_set_group_bins,
-};
 use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_kept;
 use crate::scope::store::cfg::structs::{
     CF2Store, CF2sGranView, CGranuleView, CScopeCfgFull, sift_pg_build_set_list_cube, sift_pg_def_map_key,
@@ -29,14 +26,43 @@ use crate::scope::store::scan_rt::{
 use crate::scope::store::structs::{CScopeParts, ScopeHandle};
 use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
 use crate::scope::store::types::CScopeCursor;
-use crate::shared::CListCubeGroup;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT8,
 };
+use sift_f2_cube::list_cube::{ListCubeBuilder, ListCubeReader, SiftScopeListCubeGroup};
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
+/// The list cubes of one build: one by scope key and, with list measures, one by member.
+struct ListCubeBuilders {
+    keys: ListCubeBuilder,
+    members: Option<ListCubeBuilder>,
+}
+
+impl ListCubeBuilders {
+    fn new(groups: &[CSiftScopeListCubeGroup], by_member: bool) -> Self {
+        Self { keys: list_cube_builder(groups, by_member), members: by_member.then(|| list_cube_builder(groups, true)) }
+    }
+    fn each(&mut self) -> impl Iterator<Item = &mut ListCubeBuilder> {
+        core::iter::once(&mut self.keys).chain(self.members.as_mut())
+    }
+    fn invalidate(&mut self, gi: u8) {
+        self.each().for_each(|builder| builder.invalidate(gi));
+    }
+    fn finish(self) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), sift_host::SiftError> {
+        let keys = self.keys.finish(Some(&CAbiHost))?;
+        let members = self.members.map(|builder| builder.finish(Some(&CAbiHost))).transpose()?;
+        Ok((keys, members.flatten()))
+    }
+}
+
+pub(super) fn list_cube_builder(groups: &[CSiftScopeListCubeGroup], by_day: bool) -> ListCubeBuilder {
+    let groups: Vec<_> = groups.iter().map(SiftScopeListCubeGroup::from).collect();
+    let mut builder = ListCubeBuilder::new(&groups);
+    builder.set_day_bucketed(by_day);
+    builder
+}
 use sift_pg_base::guard::opt_slice;
 #[derive(Default)]
 pub(super) struct ListElements {
@@ -189,8 +215,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn slc_scan_grp(
-    lcb: *mut c_void,
-    mlcb: *mut u8,
+    cubes: &mut ListCubeBuilders,
     gi: u8,
     g: &CSiftScopeListCubeGroup,
     p: &crate::scope::store::structs::CScopeParts,
@@ -212,14 +237,8 @@ unsafe fn slc_scan_grp(
     unsafe {
         let mut pp = -1i32;
         sift_pg_slot_phys_direct(p, s_ptr.cast(), i32::from(g.parent_leaf), false, &mut pp)?;
-        let inval = |gi: u8| {
-            sift_rs_slc_builder_invalidate(lcb, gi);
-            if !mlcb.is_null() {
-                sift_rs_slc_builder_invalidate(mlcb.cast(), gi);
-            }
-        };
         if pp < 0 {
-            inval(gi);
+            cubes.invalidate(gi);
             return Ok(());
         }
         let mut sp = [-1i32; SIFT_SLC_MAX_STR];
@@ -230,7 +249,7 @@ unsafe fn slc_scan_grp(
             for (j, &leaf) in leaves.iter().enumerate() {
                 sift_pg_slot_phys_direct(p, s_ptr.cast(), i32::from(leaf), false, &mut dst[j])?;
                 if dst[j] < 0 {
-                    inval(gi);
+                    cubes.invalidate(gi);
                     return Ok(());
                 }
             }
@@ -240,7 +259,7 @@ unsafe fn slc_scan_grp(
         sift_pg_granule_ints(v, pp, len.as_mut_ptr(), ln.as_mut_ptr())?;
         let tok = sift_pg_granule_tags_exact(v, pp, nr as u32)?;
         if !tok {
-            inval(gi);
+            cubes.invalidate(gi);
             return Ok(());
         }
         let mut eoff = vec![0u32; nr + 1];
@@ -252,17 +271,17 @@ unsafe fn slc_scan_grp(
             return Ok(());
         }
         let Some(elements) = ListElements::read(v, g, &sp, &vp, ne)? else {
-            inval(gi);
+            cubes.invalidate(gi);
             return Ok(());
         };
         let is_lookup = (g.complete & SLC_GRP_LIST_LOOKUP) != 0;
         let lk_meta = if is_lookup {
             let Some(lk) = lookup.filter(|l| l.group_idx == gi) else {
-                inval(gi);
+                cubes.invalidate(gi);
                 return Ok(());
             };
             let Some(meta) = lk.read_granule_meta(p, s_ptr.cast(), v, nr, member_leaf, mem, mn)? else {
-                inval(gi);
+                cubes.invalidate(gi);
                 return Ok(());
             };
             Some((lk, meta))
@@ -298,7 +317,7 @@ unsafe fn slc_scan_grp(
                         &mut mapped_strs,
                         &mut mapped_vals,
                     ) {
-                        inval(gi);
+                        cubes.invalidate(gi);
                         return Ok(());
                     }
                     if mapped_strs.is_empty() {
@@ -325,34 +344,17 @@ unsafe fn slc_scan_grp(
                 let mut sk = 0i64;
                 sift_rs_f2a_spm_key_of(p.pm.get().cast(), ord, &mut sk)?;
                 if let Some(gd) = gdims {
-                    gd.add_fact_with_dims(
-                        &mut *lcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(),
-                        gi,
-                        sk,
-                        mem[r],
-                        time_b,
-                        r,
-                        feed_strs,
-                        feed_vals,
-                    );
+                    gd.add_fact_with_dims(&mut cubes.keys, gi, sk, mem[r], time_b, r, feed_strs, feed_vals);
                 } else {
-                    sift_rs_slc_builder_add_fact(lcb, gi, sk, mem[r], time_b, feed_strs, feed_vals);
+                    cubes.keys.add_fact(gi, sk, mem[r], time_b, feed_strs, feed_vals);
                 }
             }
-            if !mlcb.is_null() && owned && (ksn <= 1 || ((mem[r] as u64) % u64::from(ksn)) == u64::from(ksid)) {
+            let in_shard = ksn <= 1 || (mem[r] as u64) % u64::from(ksn) == u64::from(ksid);
+            if let Some(members) = cubes.members.as_mut().filter(|_| owned && in_shard) {
                 if let Some(gd) = gdims {
-                    gd.add_fact_with_dims(
-                        &mut *mlcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(),
-                        gi,
-                        mem[r],
-                        mem[r],
-                        time_b,
-                        r,
-                        feed_strs,
-                        feed_vals,
-                    );
+                    gd.add_fact_with_dims(members, gi, mem[r], mem[r], time_b, r, feed_strs, feed_vals);
                 } else {
-                    sift_rs_slc_builder_add_fact(mlcb.cast(), gi, mem[r], mem[r], time_b, feed_strs, feed_vals);
+                    members.add_fact(gi, mem[r], mem[r], time_b, feed_strs, feed_vals);
                 }
             }
         }
@@ -392,33 +394,12 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             &mut groups,
             &mut ng,
         );
-        let lcb = sift_rs_slc_builder_new(
-            {
-                let ptr: *const CListCubeGroup = groups.as_ptr().cast();
-                opt_slice(ptr, ng as usize)
-            },
-            ng,
-        );
         let has_list_meas = !cfg_init.list_meas.is_null()
             && (*cfg_init.list_meas.cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>()).n > 0;
-        let mlcb: *mut u8 = if has_list_meas {
-            let ptr: *const CListCubeGroup = groups.as_ptr().cast();
-            sift_rs_slc_builder_new(opt_slice(ptr, ng as usize), ng).cast()
-        } else {
-            ptr::null_mut()
-        };
-        sift_rs_slc_builder_set_day_bucketed(lcb, has_list_meas);
+        let mut cubes = ListCubeBuilders::new(&groups[..usize::from(ng)], has_list_meas);
         let dim_cfg = SlcDimConfig::detect(cfg_init, has_list_meas);
-        if let Some(ref dc) = dim_cfg {
-            if !lcb.is_null() {
-                dc.configure_builder(&mut *lcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>());
-            }
-            if !mlcb.is_null() {
-                dc.configure_builder(&mut *mlcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>());
-            }
-        }
-        if !mlcb.is_null() {
-            sift_rs_slc_builder_set_day_bucketed(mlcb.cast(), true);
+        if let Some(dims) = &dim_cfg {
+            cubes.each().for_each(|builder| builder.configure_dims(&dims.descs));
         }
         if has_list_meas {
             let lists = &*cfg_init.list_meas.cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
@@ -428,10 +409,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                     for li in 0..usize::from(lists.n).min(lists.entry.len()) {
                         let lm = &lists.entry[li];
                         if lm.has_bins != 0 && lm.val_leaf == vleaf {
-                            sift_rs_slc_builder_set_group_bins(lcb, gi as u8, v, lm.bin_cut);
-                            if !mlcb.is_null() {
-                                sift_rs_slc_builder_set_group_bins(mlcb.cast(), gi as u8, v, lm.bin_cut);
-                            }
+                            cubes.each().for_each(|builder| builder.set_group_bins(gi as u8, v, lm.bin_cut));
                             break;
                         }
                     }
@@ -439,15 +417,9 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             }
         }
         let mut gcx = ptr::null_mut();
-        if let Err(e) = crate::call_host_ptr(|err| {
+        crate::call_host_ptr(|err| {
             sift_pg_mcxt_create(parent_cx, c"sift scope list cube granule".as_ptr(), false, &mut gcx, err)
-        }) {
-            sift_rs_slc_builder_drop(lcb);
-            if !mlcb.is_null() {
-                sift_rs_slc_builder_drop(mlcb.cast());
-            }
-            return Err(e);
-        }
+        })?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             sift_f2b_hook_cursor_begin_pass_run(scan_ptr)?;
             let mut i = 0u32;
@@ -549,25 +521,14 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                 if pass {
                                     let gdims = if let Some(ref dc) = dim_cfg {
                                         let gd = GranuleDimValues::read_granule_dims(dc, &*p_ptr, p.s, &gv.v, nr)?;
-                                        gd.apply_invalidations(
-                                            &mut *lcb
-                                                .cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(),
-                                        );
-                                        if !mlcb.is_null() {
-                                            gd.apply_invalidations(
-                                                &mut *mlcb
-                                                    .cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(
-                                                    ),
-                                            );
-                                        }
+                                        cubes.each().for_each(|builder| gd.apply_invalidations(builder));
                                         Some(gd)
                                     } else {
                                         None
                                     };
                                     for (k_i, grp) in groups.iter().take(usize::from(ng)).enumerate() {
                                         slc_scan_grp(
-                                            lcb,
-                                            mlcb,
+                                            &mut cubes,
                                             k_i as u8,
                                             grp,
                                             &*p_ptr,
@@ -603,52 +564,22 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         })();
         let _ = sift_f2b_hook_cursor_close_run(scan_ptr.cast());
         sift_pg_base::pg::mcxt::pg_mcxt_delete(gcx.cast());
-        let fin_res = res.and_then(|()| {
-            let (mut wrote, mut out_ptr) = (false, ptr::null_mut());
-            let (mut out_len, mut out_cap) = (0usize, 0usize);
-            let (mut mwrote, mut mout_ptr) = (false, ptr::null_mut());
-            let (mut mout_len, mut mout_cap) = (0usize, 0usize);
-            let r =
-                sift_rs_slc_builder_finish(lcb, &mut wrote, &mut out_ptr, &mut out_len, &mut out_cap).and_then(|()| {
-                    if !mlcb.is_null() {
-                        sift_rs_slc_builder_finish(
-                            mlcb.cast(),
-                            &mut mwrote,
-                            &mut mout_ptr,
-                            &mut mout_len,
-                            &mut mout_cap,
-                        )?;
-                    }
-                    Ok(())
-                });
-            let lc_vec = sift_pg_base::guard::reclaim_vec(out_ptr, out_len, out_cap);
-            let mlc_vec = sift_pg_base::guard::reclaim_vec(mout_ptr, mout_len, mout_cap);
-            r?;
-            if (wrote || mwrote) && !b.is_null() {
-                let bufs = (if wrote { lc_vec } else { Vec::new() }, if mwrote { mlc_vec } else { Vec::new() });
-                let (owned, _) = sift_pg_base::pg::mcxt::pg_own_box((*b).mcxt, bufs)?;
-                let (lc_buf, mlc_buf) = &*owned;
-                sift_pg_build_set_list_cube(
-                    b,
-                    if lc_buf.is_empty() { ptr::null() } else { lc_buf.as_ptr().cast::<c_char>() },
-                    lc_buf.len() as u64,
-                    if mlc_buf.is_empty() { ptr::null() } else { mlc_buf.as_ptr().cast::<c_char>() },
-                    mlc_buf.len() as u64,
-                )?;
-            }
-            Ok(())
-        });
-        sift_rs_slc_builder_drop(lcb);
-        if !mlcb.is_null() {
-            sift_rs_slc_builder_drop(mlcb.cast());
+        res?;
+        let (keys, members) = cubes.finish()?;
+        if (keys.is_none() && members.is_none()) || b.is_null() {
+            return Ok(());
         }
-        fin_res
+        let bufs = (keys.unwrap_or_default(), members.unwrap_or_default());
+        let (owned, _) = sift_pg_base::pg::mcxt::pg_own_box((*b).mcxt, bufs)?;
+        let (keys, members) = &*owned;
+        let start = |bytes: &Vec<u8>| if bytes.is_empty() { ptr::null() } else { bytes.as_ptr().cast::<c_char>() };
+        sift_pg_build_set_list_cube(b, start(keys), keys.len() as u64, start(members), members.len() as u64)
     }
 }
 pub unsafe fn list_cube_clean(sc: &ScopeHandle) -> bool {
     unsafe {
-        let p_ptr = sc.source.arg.cast::<crate::scope::store::structs::CScopeParts>();
-        if sc.meta.list_cube.len == 0 || sc.nchanged > 0 || p_ptr.is_null() {
+        let p_ptr = sc.source.parts();
+        if sc.meta.list_cube.len() == 0 || sc.nchanged > 0 || p_ptr.is_null() {
             return false;
         }
         let p = &*p_ptr.cast::<CScopeParts>();
@@ -659,45 +590,16 @@ pub unsafe fn list_cube_clean(sc: &ScopeHandle) -> bool {
             && !(p.meta_dual_excl && !p.meta_excl_covered)
     }
 }
-#[derive(Copy, Clone, Debug)]
-pub struct ScopeSectionSlcSource {
-    sec: crate::cube::abi::SiftScopeSectionC,
-}
-
-impl sift_f2_cube::list_cube::SlcRangeSource for ScopeSectionSlcSource {
-    #[inline]
-    fn len(&self) -> u64 {
-        self.sec.len
-    }
-
-    #[inline]
-    fn read_at(&self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
-        if dst.is_empty() {
-            return Ok(());
-        }
-        let end = off
-            .checked_add(dst.len() as u64)
-            .ok_or_else(|| sift_host::SiftError::corrupt_data("SLC range offset overflow"))?;
-        if end > self.sec.len {
-            return Err(sift_host::SiftError::corrupt_data("SLC range out of bounds"));
-        }
-        crate::scope::store::section_read_bytes(ptr::from_ref(&self.sec).cast(), off, dst)
-    }
-}
-
-pub fn open_list_cube(
-    sc: &ScopeHandle,
-    member: bool,
-) -> Option<sift_f2_cube::list_cube::ListCubeReader<ScopeSectionSlcSource>> {
+pub fn open_list_cube(sc: &ScopeHandle, member: bool) -> Option<ListCubeReader<Section<'_>>> {
     let (flag, sec) = if member {
-        (SIFT_SMETA_MEMBER_LIST_CUBE, sc.meta.member_list_cube)
+        (SIFT_SMETA_MEMBER_LIST_CUBE, sc.meta.member_list_cube.get())
     } else {
-        (SIFT_SMETA_LIST_CUBE, sc.meta.list_cube)
+        (SIFT_SMETA_LIST_CUBE, sc.meta.list_cube.get())
     };
-    if (sc.meta.hdr.flags & flag) == 0 || sec.len == 0 {
+    if (sc.meta.hdr.flags & flag) == 0 || sec.is_empty() {
         return None;
     }
-    sift_f2_cube::list_cube::ListCubeReader::open_source(ScopeSectionSlcSource { sec }).ok()
+    ListCubeReader::open_source(sec).ok()
 }
 pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     meta_ptr: *const SiftScopeMetaC,
@@ -706,19 +608,13 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     let (reader_opt, has_mlc, mlc_has_dim, out) = unsafe {
         let (meta, out) = (&*meta_ptr, &mut *out_ptr);
         out.nlist_cubes = 0;
-        if (meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0 || meta.list_cube.len == 0 {
+        if (meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0 || meta.list_cube.len() == 0 {
             return Ok(());
         }
-        let reader_opt =
-            sift_f2_cube::list_cube::ListCubeReader::open_source(ScopeSectionSlcSource { sec: meta.list_cube }).ok();
-        let has_mlc = (meta.hdr.flags & SIFT_SMETA_MEMBER_LIST_CUBE) != 0 && meta.member_list_cube.len > 0;
-        let mlc_has_dim = has_mlc
-            && sift_f2_cube::list_cube::ListCubeReader::open_source(ScopeSectionSlcSource {
-                sec: meta.member_list_cube,
-            })
-            .ok()
-            .is_some_and(|mr| mr.has_dim());
-        (reader_opt, has_mlc, mlc_has_dim, out)
+        let has_mlc = (meta.hdr.flags & SIFT_SMETA_MEMBER_LIST_CUBE) != 0 && !meta.member_list_cube.is_empty();
+        let mlc_has_dim =
+            has_mlc && ListCubeReader::open_source(meta.member_list_cube.get()).is_ok_and(|mr| mr.has_dim());
+        (ListCubeReader::open_source(meta.list_cube.get()).ok(), has_mlc, mlc_has_dim, out)
     };
     if let Some(reader) = reader_opt {
         let n = reader.groups.len().min(4);

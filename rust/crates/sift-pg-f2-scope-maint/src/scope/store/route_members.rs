@@ -1,4 +1,6 @@
-use super::{CSiftScopeSection, MAX_ALLOC_SIZE, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, host_palloc, host_pfree};
+use super::{MAX_ALLOC_SIZE, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, host_palloc, host_pfree};
+use crate::cube::abi::Section;
+use crate::cube::abi::SiftPairBlockV2C;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -9,16 +11,15 @@ use crate::f2::consts::{
     SIFT_PCK2_BLK_SINGLETON,
 };
 use crate::f2::scope::common::SIFT_ENT_ROUTE_HAS_PARTS;
-pub use sift_f2_scope_store::store_route_members_wire_types::{CSiftPairBlockV2, CSiftPairCkptV2Hdr};
-#[repr(C)]
+pub use sift_f2_scope_store::store_route_members_wire_types::CSiftPairCkptV2Hdr;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopePck2Cursor {
-    pub s: *const CSiftScopeSection,
+    pub s: Section<'static>,
     pub h: CSiftPairCkptV2Hdr,
     pub valid: bool,
     pub pad0: [u8; 7],
     pub bidx: u64,
-    pub blk: CSiftPairBlockV2,
+    pub blk: SiftPairBlockV2C,
     pub has_next_first: bool,
     pub pad1: [u8; 7],
     pub next_first: i64,
@@ -67,7 +68,6 @@ impl Default for CSiftScopeReadMask {
     }
 }
 use super::dj_rt::{sift_f2b_hook_meta_route_secs, sift_f2b_hook_pck2_read_hdr, sift_f2b_hook_rmask_member_one};
-use super::pg_leaf::sift_f2b_hook_bytes_view;
 use crate::host::maxalign64 as mroute_pad8;
 use crate::pg::check_interrupts;
 #[inline(never)]
@@ -216,48 +216,22 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
             host_pfree(c.owned);
             c.owned = ptr::null_mut();
         }
-        let nread = if bidx + 1 < c.h.nblocks { 2u64 } else { 1u64 };
-        let mut pair = [CSiftPairBlockV2::default(); 2];
-        super::read_section_into(
-            c.s,
-            c.h.blocks_off + bidx * (size_of::<CSiftPairBlockV2>() as u64),
-            nread * (size_of::<CSiftPairBlockV2>() as u64),
-            pair.as_mut_ptr().cast(),
-        )?;
+        let nread = if bidx + 1 < c.h.nblocks { 2 } else { 1 };
+        let mut pair = [SiftPairBlockV2C::default(); 2];
+        c.s.read_slice(c.h.blocks_off + bidx * size_of::<SiftPairBlockV2C>() as u64, &mut pair[..nread])?;
         c.blk = pair[0];
         c.has_next_first = nread == 2;
         c.next_first = if nread == 2 { pair[1].first_member } else { 0 };
         c.bidx = bidx;
-        let mut owned = ptr::null_mut();
-        let view = {
-            let mut __ho_val = ptr::null();
-            let output = &mut __ho_val;
-            (sift_f2b_hook_bytes_view(
-                &*c.s,
-                c.h.data_off + c.blk.data_off,
-                u64::from(c.blk.data_len),
-                &mut owned,
-                output,
-            ))
-            .map(|()| __ho_val)
-        }?;
-        c.owned = owned;
-        c.raw = view;
+        c.raw = c.s.view(c.h.data_off + c.blk.data_off, u64::from(c.blk.data_len))?.into_raw().cast();
+        c.owned = if c.s.is_stream() { c.raw.cast_mut() } else { ptr::null_mut() };
         pck2_reset_block(c);
         Ok(())
     }
 }
 fn pck2_bsearch(c: &CSiftScopePck2Cursor, lo: u64, hi: u64, member: i64) -> Result<u64, SiftError> {
     sift_host::sort::try_partition_point_u64(lo, hi, |mid| {
-        let mut b = CSiftPairBlockV2::default();
-        unsafe {
-            super::read_section_into(
-                c.s,
-                c.h.blocks_off + mid * (size_of::<CSiftPairBlockV2>() as u64),
-                size_of::<CSiftPairBlockV2>() as u64,
-                (&raw mut b).cast(),
-            )
-        }?;
+        let b: SiftPairBlockV2C = c.s.read_nth(c.h.blocks_off, mid)?;
         Ok(b.first_member <= member)
     })
 }
@@ -389,15 +363,12 @@ fn pck2_lookup_inner(c: &mut CSiftScopePck2Cursor, member: i64, keys: *mut i64, 
 }
 pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_open(
     c: *mut CSiftScopePck2Cursor,
-    s: *const CSiftScopeSection,
+    s: Section<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *c = sift_pg_base::zero::FromZeros::new_zeroed();
+        *c = CSiftScopePck2Cursor { s: s.unbound(), bidx: u64::MAX, ..CSiftScopePck2Cursor::default() };
         let cur = &mut *c;
-        cur.s = s;
-        cur.bidx = u64::MAX;
-        let slen = if s.is_null() { 0 } else { (*s).len };
-        if slen > 0 {
+        if !s.is_empty() {
             let ok = {
                 let mut __ho_val = false;
                 let output = &mut __ho_val;
@@ -434,17 +405,6 @@ pub(super) fn copy_slice_to_pg<T: Copy>(src: &[T], min_elems: usize) -> Result<*
     let dst = host_palloc(n * size_of::<T>(), false)?.cast::<T>();
     unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
     Ok(dst)
-}
-use super::section_read_bytes as read_sec;
-fn read_u32_le(s: *const CSiftScopeSection, off: u64) -> Result<u32, SiftError> {
-    let mut b = [0u8; 4];
-    read_sec(s, off, &mut b)?;
-    Ok(u32::from_le_bytes(b))
-}
-fn read_i64_le(s: *const CSiftScopeSection, off: u64) -> Result<i64, SiftError> {
-    let mut b = [0u8; 8];
-    read_sec(s, off, &mut b)?;
-    Ok(i64::from_le_bytes(b))
 }
 pub(super) unsafe fn finish_route_members_keys(
     keys_vec: &mut Vec<i64>,
@@ -495,7 +455,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
     nkeyless_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut s_ptr, mut pck2_ptr) = (ptr::null(), ptr::null());
+        let (mut s_ptr, mut pck2_ptr) = (Section::EMPTY, Section::EMPTY);
         sift_f2b_hook_meta_route_secs(m.cast(), &mut s_ptr, &mut pck2_ptr);
         let members = members_ptr;
         *multi_out = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -504,7 +464,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
             (*keys_out, *keyless_out, *nkeys_out, *nkeyless_out) = (kbuf, klbuf, 0, 0);
             return Ok(());
         }
-        let use_pck2 = (*pck2_ptr).len > 0;
+        let use_pck2 = !pck2_ptr.is_empty();
         let mut pcur = CSiftScopePck2Cursor::default();
         let mut pcur_open = false;
         let mut keys_vec: Vec<i64> = Vec::with_capacity((nmembers as usize).max(16));
@@ -520,12 +480,12 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
             sift_rs_f2b_pck2_cursor_open(&raw mut pcur, pck2_ptr)?;
             pcur_open = true;
         } else {
-            let slen = (*s_ptr).len;
+            let slen = s_ptr.len();
             if slen < 32 {
                 all_keyless = true;
             } else {
                 let mut hb = [0u8; 32];
-                read_sec(s_ptr, 0, &mut hb)?;
+                s_ptr.read_into(0, &mut hb)?;
                 let magic = u32::from_le_bytes([hb[0], hb[1], hb[2], hb[3]]);
                 let ver = u16::from_le_bytes([hb[4], hb[5]]);
                 let flags = u16::from_le_bytes([hb[6], hb[7]]);
@@ -584,7 +544,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
                     }
                 } else {
                     let lo = sift_host::sort::try_partition_point_usize(cur_f as usize, h_nfences as usize, |mid| {
-                        Ok(read_i64_le(s_ptr, fences_off + (mid as u64) * 8)? <= mem)
+                        Ok(s_ptr.read::<i64>(fences_off + (mid as u64) * 8)? <= mem)
                     })? as u32;
                     if lo == 0 {
                         keyless_vec.push(mem);
@@ -595,11 +555,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
                     if f != blk_f {
                         blk_cnt = SIFT_ENT_ROUTE_FENCE.min(h_nentities - f * SIFT_ENT_ROUTE_FENCE) as usize;
                         let mut raw_ids = vec![0u8; blk_cnt * 8];
-                        super::section_read_bytes(
-                            s_ptr,
-                            ids_off + u64::from(f) * u64::from(SIFT_ENT_ROUTE_FENCE) * 8,
-                            &mut raw_ids,
-                        )?;
+                        s_ptr.read_into(ids_off + u64::from(f) * u64::from(SIFT_ENT_ROUTE_FENCE) * 8, &mut raw_ids)?;
                         for idx in 0..blk_cnt {
                             let s = &raw_ids[idx * 8..(idx + 1) * 8];
                             blk_ids[idx] = i64::from_le_bytes(s.try_into().unwrap_or([0; 8]));
@@ -611,14 +567,14 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
                         continue;
                     };
                     let at = f * SIFT_ENT_ROUTE_FENCE + (b_lo as u32);
-                    let r = read_u32_le(s_ptr, refs_off + u64::from(at) * 4)?;
+                    let r = s_ptr.read::<u32>(refs_off + u64::from(at) * 4)?;
                     let (cnt, off) = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
                         let o = r & !SIFT_ENT_ROUTE_MULTI;
                         if o >= h_noverflow {
                             all_keyless = true;
                             break;
                         }
-                        let c = read_u32_le(s_ptr, over_off + u64::from(o) * 4)?;
+                        let c = s_ptr.read::<u32>(over_off + u64::from(o) * 4)?;
                         if c == 0 || c > h_noverflow - (o + 1) {
                             all_keyless = true;
                             break;
@@ -633,7 +589,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
                     };
                     for q in 0..cnt {
                         let k = if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
-                            let kval = read_u32_le(s_ptr, over_off + u64::from(off + q) * 4)?;
+                            let kval = s_ptr.read::<u32>(over_off + u64::from(off + q) * 4)?;
                             if kval >= h_nhome {
                                 all_keyless = true;
                                 break;
@@ -642,7 +598,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
                         } else {
                             r
                         };
-                        tmp.push(read_i64_le(s_ptr, keys_off + u64::from(k) * 8)?);
+                        tmp.push(s_ptr.read::<i64>(keys_off + u64::from(k) * 8)?);
                     }
                     if all_keyless {
                         break;
@@ -786,4 +742,4 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
     }
 }
 
-sift_pg_base::from_zeros!(CSiftScopePck2Cursor, CSiftScopeMultiKeyList);
+sift_pg_base::from_zeros!(CSiftScopeMultiKeyList);

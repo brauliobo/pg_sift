@@ -20,6 +20,12 @@ pub use f2_types::*;
 mod f1_types;
 pub use f1_types::*;
 #[cfg(feature = "host-pg")]
+mod section;
+#[cfg(feature = "host-pg")]
+pub use section::*;
+#[cfg(feature = "host-pg")]
+mod cube_records;
+#[cfg(feature = "host-pg")]
 mod cube_types;
 #[cfg(feature = "host-pg")]
 pub use cube_types::*;

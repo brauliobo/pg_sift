@@ -138,8 +138,8 @@ unsafe fn obj_from_meta(
         let (lv, mt) = (&*live, &*p.meta);
         if !lv.base.is_null()
             || !lv.probe.is_null()
-            || (mt.pair_ckpt_v2.len == 0 && mt.member_keys.len == 0)
-            || (ms && !sift_scope_member_keys_exact(p.meta))
+            || (mt.pair_ckpt_v2.len() == 0 && mt.member_keys.len() == 0)
+            || (ms && !sift_scope_member_keys_exact(&*p.meta))
         {
             return Ok(live.cast_mut());
         }
@@ -147,10 +147,10 @@ unsafe fn obj_from_meta(
         let mut kb = vec![0i64; 64];
         for &m_id in opt_slice(ch, nch as usize) {
             let mut nk = 0u32;
-            sift_rs_f2a_scope_member_keys(p.meta.cast(), m_id, kb.as_mut_ptr(), kb.len() as u32, &mut nk)?;
+            sift_rs_f2a_scope_member_keys(&*p.meta.cast(), m_id, kb.as_mut_ptr(), kb.len() as u32, &mut nk)?;
             if (nk as usize) > kb.len() {
                 kb.resize(nk as usize, 0);
-                sift_rs_f2a_scope_member_keys(p.meta.cast(), m_id, kb.as_mut_ptr(), nk, &mut nk)?;
+                sift_rs_f2a_scope_member_keys(&*p.meta.cast(), m_id, kb.as_mut_ptr(), nk, &mut nk)?;
             }
             for &k in kb.iter().take(nk as usize) {
                 if !probed || sift_rs_f2b_i64_in_sorted(&p.keys, k) {
@@ -280,9 +280,9 @@ unsafe fn object_pairs_in_rdr(
                 let _ = sift_rs_f2a_spm_free(lv);
                 patch_with(cpm, p.pair_changed.get(), p.npair_changed.get(), &mut nw)?
             }
-        } else if p.nchanged == 0 && p.keys.is_empty() && !p.meta.is_null() && (*p.meta).pair_ckpt_v2.len > 0 && {
+        } else if p.nchanged == 0 && p.keys.is_empty() && !p.meta.is_null() && (*p.meta).pair_ckpt_v2.len() > 0 && {
             let mut ex_ok = false;
-            sift_rs_f2a_pck2_exact(&(*p.meta).pair_ckpt_v2, &mut ex_ok)?;
+            sift_rs_f2a_pck2_exact((*p.meta).pair_ckpt_v2.get(), &mut ex_ok)?;
             ex_ok
         } {
             p.pair_changed.set(ptr::null());

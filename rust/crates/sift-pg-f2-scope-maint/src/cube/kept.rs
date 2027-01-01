@@ -1,13 +1,15 @@
 use crate::c::sift_host_mem_budget_bytes;
+use crate::cube::abi::{SectionRead, SiftScopePoolC};
+use crate::cube::common::pg_bytes;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
     sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load, sift_f2a_scope_free_taken,
-    sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append, sift_f2a_scpool_attach_budget, sift_f2a_scpool_close,
-    sift_f2a_scpool_init, sift_f2a_scpool_len, sift_f2a_spec_pool_info,
+    sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_spec_pool_info,
 };
 use crate::f2::cube::cube::{scube_init_inner, sift_scube_free, sift_smonth_free, sift_smonth_init};
 use crate::f2::cube::dayblock::{sift_sday_free, sift_sday_init};
-use crate::f2::cube::wire::si_append;
+use crate::f2::cube::pool::sift_scpool_close;
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
@@ -91,12 +93,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         let mut no_days: SiftScopeDayTableC = FromZeros::new_zeroed();
         sift_smonth_init(&raw mut no_months);
         sift_sday_init(&raw mut no_days);
-        let mut buf = crate::f2::cube::stringinfo_new(1024);
-        let st = si_append(ptr::from_mut(&mut buf).cast(), &[flags]);
-        if !st.is_ok() {
-            pfree(buf.data);
-            return st;
-        }
+        let mut buf = pg_bytes(1024)?;
+        buf.append(&[flags])?;
         let mp = if !pr.kept_months.is_null() {
             pr.kept_months as *const SiftScopeMonthTableC
         } else {
@@ -104,28 +102,16 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         };
         let dp =
             if !pr.kept_days.is_null() { pr.kept_days as *const SiftScopeDayTableC } else { ptr::from_ref(&no_days) };
-        let st = sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp);
-        if !st.is_ok() {
-            pfree(buf.data);
-            return st;
-        }
+        sift_f2a_key_tables_put(&mut buf, pr.kept_cube, mp, dp)?;
         if !pr.kept_excl.is_null() {
-            let st = {
-                let ex = &*pr.kept_excl;
-                sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days)
-            };
-            if !st.is_ok() {
-                pfree(buf.data);
-                return st;
-            }
+            let ex = &*pr.kept_excl;
+            sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days)?;
         }
-        let job = &mut *job;
-        let kept_pool = ptr::from_mut(&mut job.kept).cast::<u8>();
-        pr.kept_off = sift_f2a_scpool_len(kept_pool.cast());
-        pr.kept_len = buf.len as u32;
-        let st = sift_f2a_scpool_append(kept_pool.cast(), buf.data.cast(), buf.len as u64);
-        pfree(buf.data);
-        st?;
+        let kept = &mut (*job).kept;
+        pr.kept_off = kept.len;
+        pr.kept_len = buf.len() as u32;
+        kept.append(buf.as_slice())?;
+        drop(buf);
         sift_plan_free_kept(p);
         Ok(())
     }
@@ -144,12 +130,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let shape = job.spec.shape;
         let klen = pr.kept_len as usize;
         let buf = palloc(klen, false).cast::<c_char>();
-        let st = crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(
-            kept_pool.cast(),
-            pr.kept_off,
-            u64::from(pr.kept_len),
-            buf.cast(),
-        );
+        let st = (*kept_pool.cast::<SiftScopePoolC>())
+            .read_at(pr.kept_off, sift_pg_base::guard::opt_slice_mut(buf.cast(), klen));
         if !st.is_ok() {
             pfree(buf);
             return st;
@@ -264,6 +246,7 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
             }
             pfree(plans);
         }
-        sift_f2a_scpool_close(kept_pool.cast(), false)
+        sift_scpool_close(kept_pool.cast());
+        Ok(())
     }
 }

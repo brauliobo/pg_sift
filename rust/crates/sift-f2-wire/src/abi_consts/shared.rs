@@ -9,7 +9,6 @@ pub const EM_CHECK_STRIDE: u64 = 256;
 pub const EM_PART_MEM: usize = 2 * sift_abi::pg::BLCKSZ;
 pub const F2T_CC_ALG_LZ4: u32 = 1;
 pub const LINK_CAP: usize = 23;
-pub const LZ4R_BYTES: usize = 1376;
 pub const OPS: [u32; 7] = [
     0,
     sift_abi::col::SIFT_COL_CMP_LT,

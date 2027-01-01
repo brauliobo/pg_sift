@@ -1,13 +1,14 @@
+use crate::cube::abi::Section;
 use crate::f2::cube::abi::{
     KeyAccC, NodeRecC, SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_POOL_INLINE, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS,
     SIFT_SCOPE_TOPK_CAP, SIFT_SMETA_CLUSTERED, SIFT_SMETA_ENTITY_MONTH, SiftBuildSpecSnapC, SiftBuildViewC,
     SiftMonthMapAccC, SiftScopeCubeAccC, SiftScopeDayEntryC, SiftScopeDayTableC, SiftScopeLeafAggC,
     SiftScopeMonthEntryC, SiftScopeMonthTableC, SiftScopeNewestC, SiftScopePoolBudgetC, SiftScopePoolC,
-    SiftScopeSectionC, SiftScopeShapeC, SiftTopKHeapC, SiftTopKOrderC, StringInfoDataC, sift_f2a_allocset_exact_create,
-    sift_f2a_bld_key_index_insert, sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase,
-    sift_f2a_bld_register_run_cb, sift_f2a_bld_run_init_pg, sift_f2a_bld_scope_pool_inline_limit,
-    sift_f2a_bld_spec_snap, sift_f2a_bytes_view, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_mcxt_reset, sift_f2a_mcxt_reset_release, sift_f2a_progress_build_count, sift_f2a_temp_file_limit,
+    SiftScopeShapeC, SiftTopKHeapC, SiftTopKOrderC, sift_f2a_allocset_exact_create, sift_f2a_bld_key_index_insert,
+    sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase, sift_f2a_bld_register_run_cb,
+    sift_f2a_bld_run_init_pg, sift_f2a_bld_scope_pool_inline_limit, sift_f2a_bld_spec_snap, sift_f2a_mcxt_delete,
+    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_mcxt_reset_release, sift_f2a_progress_build_count,
+    sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_end::{sift_rs_f2a_sbld_emit, sift_rs_f2a_sbld_l2_from_nodes};
 use crate::f2::cube::build_l1::{
@@ -27,8 +28,7 @@ use crate::f2::cube::evict::{
     BLCKSZ, ST_BETWEEN_GRANULES, ST_PEAK_LIVE, ST_RUNS, ST_SPLIT_GRANULES, bld_spec, bld_view, sbld_hard_cap,
     sbld_l1_meas_only, sbld_l1_shape, sbld_node_at, sbld_track_pcontrib, sift_rs_f2a_sbld_drop_l2_run,
     sift_rs_f2a_sbld_ensure_excl, sift_rs_f2a_sbld_evict_if_over, sift_rs_f2a_sbld_measure,
-    sift_rs_f2a_sbld_over_budget, sift_rs_f2a_sbld_room, sift_rs_f2a_sbld_unspill, step_note, strinfo_append,
-    strinfo_init,
+    sift_rs_f2a_sbld_over_budget, sift_rs_f2a_sbld_room, sift_rs_f2a_sbld_unspill, step_note,
 };
 use crate::f2::cube::heap::{sift_mheap_grow, sift_mheap_init, sift_topk_offer_excl};
 use crate::f2::cube::mpost::sift_rs_f2a_mpost_init;
@@ -41,7 +41,7 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc};
+use crate::f2::cube::{palloc, palloc_in, repalloc_or_alloc};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -59,6 +59,7 @@ struct RawHead {
     ord: u32,
     len: u32,
 }
+sift_pg_f2_storage::records! { RawHead { ord, len } }
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct RawKey {
@@ -77,7 +78,7 @@ struct RawKey {
 sift_pg_base::from_zeros!(RawKey);
 #[derive(Debug)]
 pub struct RawCursors {
-    sec: SiftScopeSectionC,
+    sec: Section<'static>,
     off: Vec<u64>,
     end: Vec<u64>,
     head: Vec<RawHead>,

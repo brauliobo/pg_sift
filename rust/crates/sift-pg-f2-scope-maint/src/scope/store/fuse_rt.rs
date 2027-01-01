@@ -4,14 +4,15 @@ use super::pairs_probe::{
     sift_rs_f2b_fuse_srcs_close, sift_rs_f2b_fuse_srcs_open,
 };
 use super::pg_leaf::{debug1_str, enter_temp_mcxt, sift_pg_invariant_fail};
-use super::spill_handoff::{sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read};
 use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::c::sift_host_free;
+use crate::cube::abi::Section;
 use crate::f2::consts::SIFT_SCOPE_PAR_MERGE_MAX_SRC;
 use crate::f2::cube::abi::SiftScopePoolBudgetC;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopeSectionC};
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_open_range};
+use crate::f2::cube::spill::Spill;
 use crate::f2::scope::store::abi::{CF2ScopeFuse, CFuseHdr, CFuseParSrcs};
 use crate::scope::store::abi::CFuseScope;
 use crate::scope::store::pg::{
@@ -44,11 +45,11 @@ struct CScopeMergeJob {
     range_arg: *mut c_void,
 }
 const _: () = {
-    assert!(size_of::<CFuseScope>() == 35168);
+    assert!(size_of::<CFuseScope>() == 35176);
     assert!(offset_of!(CFuseScope, maps) == 64);
     assert!(offset_of!(CFuseScope, spec) == 16784);
-    assert!(offset_of!(CFuseScope, merge_active) == 19584);
-    assert!(offset_of!(CFuseScope, merge_plan) == 19600);
+    assert!(offset_of!(CFuseScope, merge_active) == 19592);
+    assert!(offset_of!(CFuseScope, merge_plan) == 19608);
     assert!(size_of::<CFuseHdr>() == 104);
     assert!(offset_of!(CFuseHdr, phase3) == 32);
     assert!(offset_of!(CFuseHdr, phase3_ready) == 88);
@@ -77,11 +78,6 @@ unsafe fn fuse_scopes_ptr(h: *mut CFuseHdr) -> *mut CFuseScope {
 unsafe fn fuse_lens_ptr(h: *const CFuseHdr) -> *const u64 {
     unsafe { h.byte_add((*h).lens_off).cast::<u64>() }
 }
-unsafe extern "C" fn lz4r_read_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
-    unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_read(arg, off, len, dst.cast()));
-    }
-}
 unsafe extern "C" fn close_bf_normal(f: *mut *mut HostBufFile) {
     unsafe {
         pg_global::result(|| sift_pg_buffile_close(f, false));
@@ -106,9 +102,8 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
     let lens = unsafe { fuse_lens_ptr(h) };
     *out = sift_pg_base::zero::FromZeros::new_zeroed();
     let zalloc = |sz: usize| -> *mut u8 { crate::f2::scope::store::common::host_alloc_cur_a8(sz.max(1), true) };
-    use crate::f2::consts::LZ4R_BYTES;
     out.files = zalloc(np * size_of::<*mut c_void>()).cast();
-    out.readers = zalloc(np * LZ4R_BYTES).cast();
+    out.readers = zalloc(np * size_of::<Spill>()).cast();
     out.metas = zalloc(np * size_of::<SiftScopeMetaC>()).cast();
     out.src = zalloc(np * size_of::<CSiftScopeMergeSrc>()).cast();
     out.reader_open = zalloc(np).cast();
@@ -138,20 +133,12 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
                 *out.files.add(i) = *local.add((s as usize) * st_p + w);
             }
             out.nsrc = (i + 1) as i32;
-            let rdr_p = out.readers.byte_add(i * LZ4R_BYTES).cast::<c_void>();
-            sift_rs_f2b_lz4r_open(rdr_p, *out.files.add(i), dl)?;
+            let reader = &mut *out.readers.add(i);
+            *reader = Spill::for_file(*out.files.add(i), sift_pg_base::pg::externs::CurrentMemoryContext);
+            reader.open_finished(dl)?;
             *out.reader_open.add(i) = true;
-            let raw_len = (*rdr_p.cast::<crate::scope::store::abi::CLz4Reader>()).raw_len;
-            let sec = SiftScopeSectionC {
-                p: ptr::null(),
-                len: raw_len,
-                off: 0,
-                read: lz4r_read_cb as *const c_void,
-                arg: rdr_p,
-            };
-            let mut opened = false;
-            sift_rs_f2a_scope_meta_open_range(out.metas.add(i), &sec, 0, &mut opened)?;
-            if !opened {
+            let sec = Section::shared(ptr::from_mut(reader), reader.raw_len());
+            if !sift_rs_f2a_scope_meta_open_range(out.metas.add(i), sec, 0)? {
                 return sift_pg_invariant_fail(c"scope fused build: participant object does not open".as_ptr());
             }
             *out.meta_open.add(i) = true;
@@ -166,7 +153,6 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let srcs = &mut *srcs_ptr;
-        use crate::f2::consts::LZ4R_BYTES;
         for i in 0..srcs.nsrc.max(0) as usize {
             if !srcs.src.is_null() {
                 let pmap = (*srcs.src.add(i)).part_gidx_map;
@@ -180,8 +166,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
                 *srcs.meta_open.add(i) = false;
             }
             if !srcs.reader_open.is_null() && *srcs.reader_open.add(i) {
-                let rdr_p = srcs.readers.byte_add(i * LZ4R_BYTES).cast();
-                let _ = sift_rs_f2b_lz4r_close(rdr_p);
+                (*srcs.readers.add(i)).free();
                 *srcs.reader_open.add(i) = false;
             }
             if srcs.owns_files && !srcs.files.is_null() {

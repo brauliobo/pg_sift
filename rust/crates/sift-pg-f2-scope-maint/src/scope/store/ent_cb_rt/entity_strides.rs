@@ -117,12 +117,7 @@ pub(crate) unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrow
         sift_f2s_granule_gone(&*p_ptr, s, g, &mut rows)
     }
 }
-pub(crate) unsafe extern "C" fn ent_dead_rows(
-    arg: *mut c_void,
-    gidx: u32,
-    r_out: *mut CScopeRowsFull,
-    map: *mut *const c_void,
-) {
+pub(crate) unsafe extern "C" fn ent_dead_rows(arg: *mut c_void, gidx: u32, r_out: *mut CScopeRowsFull) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let p = &*p_ptr;
@@ -186,16 +181,9 @@ pub(crate) unsafe extern "C" fn ent_dead_rows(
             *entry = gathered.cast();
         }
         *r_out = **entry;
-        *map = ptr::null();
     }
 }
-unsafe extern "C" fn ent_granule_rows(
-    arg: *mut c_void,
-    gidx: u32,
-    r_ptr: *mut CScopeRowsFull,
-    dead: *mut *const u8,
-    map: *mut *const c_void,
-) {
+unsafe extern "C" fn ent_granule_rows(arg: *mut c_void, gidx: u32, r_ptr: *mut CScopeRowsFull, dead: *mut *const u8) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let sc = &*(*p_ptr).sc;
@@ -227,22 +215,14 @@ unsafe extern "C" fn ent_granule_rows(
                 }
             }
         });
-        *map = ptr::null();
     }
 }
-unsafe extern "C" fn ent_granule_cube(
-    arg: *mut c_void,
-    gidx: u32,
-    month: i32,
-    out: *mut SiftScopeCubeAccC,
-    map: *mut *const c_void,
-) -> bool {
+unsafe extern "C" fn ent_granule_cube(arg: *mut c_void, gidx: u32, month: i32, out: *mut SiftScopeCubeAccC) -> bool {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(&*p_ptr, gidx, &mut g);
-        *map = ptr::null();
         let mut r: CScopeRowsFull = FromZeros::new_zeroed();
         with_reset_gcx(&*p_ptr, || decode_sel(&*p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, 0, &mut r));
         let mut sel = vec![0u32; r.n.max(1) as usize];
@@ -256,7 +236,7 @@ unsafe extern "C" fn ent_granule_cube(
         );
         sift_scube_init(out, sc.shape);
         for &idx in sel.iter().take(nsel as usize) {
-            sift_scube_add_row(out, &r, idx, ptr::null(), sc.bin_cut.as_ptr());
+            sift_scube_add_row(out, &r, idx, sc.bin_cut.as_ptr());
         }
         if (*out).row_count > 0 {
             return true;

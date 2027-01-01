@@ -7,6 +7,7 @@ use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::storage_api::{sift_f2s_build_pairs, sift_f2s_key_map};
 use super::structs::CScopeParts;
 use crate::c::sift_host_free;
+use crate::cube::out::OutRef;
 use crate::f2::cube::abi::SiftScopePairMapC;
 use crate::f2::cube::pairmap::sift_spm_cluster_auto;
 use crate::scope::store::abi::{
@@ -201,7 +202,7 @@ unsafe fn fuse_begin_inner(
             sift_pg_base::guard::copy_opt((&raw const pair_ref).cast::<u8>(), fs.pairs.as_mut_ptr(), 80);
             fs.spec.map_meas = ptr::null();
             fs.spec.list_meas = ptr::null();
-            fs.spec.output = ptr::null_mut();
+            fs.spec.output = OutRef::default();
             fs.spec.scratch = ptr::null_mut();
         }
         let owned = crate::f2::scope::store::common::host_alloc_cur_a8(n * size_of::<*mut c_void>(), true)
@@ -315,7 +316,7 @@ pub(super) unsafe fn decide_one(
         }
         fs.spec.map_meas = ptr::null();
         fs.spec.list_meas = ptr::null();
-        fs.spec.output = ptr::null_mut();
+        fs.spec.output = OutRef::default();
         fs.spec.scratch = ptr::null_mut();
         fs.spec.em_dropped = ptr::null_mut();
         fs.em_dropped = 0;
@@ -534,7 +535,6 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
             }
             spec.map_meas = &wb.maps;
             spec.list_meas = &wb.lists;
-            spec.output = &mut wb.out;
             spec.em_dropped = &mut fs.em_dropped;
             spec.partial = true;
             spec.multi_part_ids = (*fz.h).nranges > 1;

@@ -2,11 +2,9 @@
 
 use core::ptr;
 use sift_pg_base::pg::{McxtOps, McxtRef, xact};
-#[cfg(feature = "testing")]
-use sift_pg_sys::pg::hash_bytes_extended;
 
 use crate::cube::abi::*;
-use crate::f2::cube::abi::pg::{cube, cube_reads};
+use crate::f2::cube::abi::pg::cube_reads;
 use crate::f2::cube::palloc;
 use crate::host::{
     sift_mem_end, sift_mem_init_sub, sift_mem_shared_pressure, sift_mem_used, sift_progress_build_phase,
@@ -104,7 +102,7 @@ pub unsafe fn sift_f2a_rjob_flush_stats(job: *const RustRefreshJob, stats: *mut 
 
 pub unsafe fn sift_f2a_rjob_init_fields(
     job: *mut RustRefreshJob,
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     sub: *mut SiftScopePairMapC,
     pairs: *const SiftScopePairMapC,
@@ -178,32 +176,6 @@ pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: *const SiftScopeBuildSpecC, k
         let sp = &*spec;
         *sp.dirty_keys_out = keys;
         *sp.ndirty_keys_out = nkeys;
-    }
-}
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_refresh_walk_touched(pm: *const SiftScopePairMapC, src: *const crate::cube::abi::SiftScopeGranSourceC, lo: u32, hi: u32, ctx: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_pck2_walk_touched(pm.cast(), src.cast(), ctx, lo, hi, true, err,) });
-}
-
-#[inline]
-pub unsafe fn sift_f2a_gran_source_member_mask(
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    members: *const i64,
-    nmembers: u32,
-    base: u32,
-    ng: u32,
-    keep: *mut bool,
-    has_cb_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let src = &*src;
-        let ok = !src.member_mask.is_null();
-        *has_cb_out = ok;
-        if !ok {
-            return Ok(());
-        }
-        let f: unsafe extern "C" fn(*mut c_void, *const i64, u32, u32, u32, *mut bool) =
-            crate::cast_fn_ptr(src.member_mask);
-        sift_pg_base::pg::pg_try_call(|| f(src.arg, members, nmembers, base, ng, keep))
     }
 }
 
@@ -415,67 +387,12 @@ pub unsafe fn sift_f2a_bld_testing_fanout_folds(add: u64) {
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_bld_testing_memberships(vb: *mut RustScopeBuild, row_total: u64, spilled: bool) {
-    unsafe {
-        let b = &mut *vb;
-        b.memberships += row_total;
-        if spilled {
-            b.membership_spills += 1;
-            #[cfg(feature = "testing")]
-            {
-                (*crate::f2::cube::opt_stream::sift_f2_scope_opt_stats.as_ptr()).membership_spills += 1;
-            }
-        }
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_bld_testing_dir_hash(
-    vb: *mut crate::cube::abi::RustScopeBuild,
-    e: *const SiftScopeL0SliceEntryC,
-) {
-    {
-        #[cfg(feature = "testing")]
-        unsafe {
-            let b = &mut *vb;
-            b.directory_hash = hash_bytes_extended(
-                e.cast(),
-                core::mem::size_of::<SiftScopeL0SliceEntryC>() as core::ffi::c_int,
-                b.directory_hash,
-            );
-        }
-        #[cfg(not(feature = "testing"))]
-        let _ = (vb, e);
-    }
-}
-
-#[inline]
-pub unsafe fn sift_f2a_bld_testing_log_fanout(vb: *const crate::cube::abi::RustScopeBuild, l0_nentries: u32) {
+pub fn sift_f2a_bld_testing_member_spill() {
     #[cfg(feature = "testing")]
-    {
-        if l0_nentries == 0 {
-            return;
-        }
-        unsafe {
-            let b = &*vb;
-            let msg = format!(
-                "scope fanout pid={} granules={} decodes={} runs={} slices={} memberships={} spills={} scratch={} hash={}\0",
-                MyProcPid,
-                b.stats_core[3],
-                b.stats_core[7],
-                b.stats_core[13],
-                l0_nentries,
-                b.memberships,
-                b.membership_spills,
-                b.gran_peak,
-                b.directory_hash
-            );
-            cube_reads::sift_pg_cube_read_debug(msg.as_ptr().cast());
-        }
+    unsafe {
+        (*crate::f2::cube::opt_stream::sift_f2_scope_opt_stats.as_ptr()).membership_spills += 1;
     }
-    #[cfg(not(feature = "testing"))]
-    let _ = (vb, l0_nentries);
 }
-
 #[inline]
 pub unsafe fn sift_f2a_bld_source_active(
     vb: *const RustScopeBuild,
@@ -487,32 +404,10 @@ pub unsafe fn sift_f2a_bld_source_active(
     unsafe {
         let src = (&*vb).spec.source;
         *has_source = !src.is_null();
-        *has_write_owners = !src.is_null() && !(&*src).write_owners.is_null();
+        *has_write_owners = !src.is_null() && (*src).has_owners;
         *active_gen = if src.is_null() { 0 } else { (&*src).active_gen };
         *active_part_id = if src.is_null() { 0 } else { (&*src).active_part_id };
     }
-}
-
-#[inline]
-pub unsafe fn sift_f2a_bld_src_tail_ring(
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: u32,
-    ring: u32,
-    max: u32,
-    out: *mut SiftScopeTailC,
-    nt_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let src = &*src;
-        *nt_out = 0;
-        let f: unsafe extern "C" fn(*mut c_void, u32, u32, u32, *mut SiftScopeTailC) -> u32 =
-            crate::cast_fn_ptr(src.tail_ring);
-        *nt_out = sift_pg_base::pg::pg_try_call(|| f(src.arg, gidx, ring, max, out))?;
-        Ok(())
-    }
-}
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_bld_src_has_preagg(src: *const SiftScopeGranSourceC) -> bool => !(&*src).part_preagg.is_null();
 }
 
 unsafe extern "C" fn f2a_cmp_u32(a: *const c_void, b: *const c_void) -> i32 {

@@ -2,6 +2,7 @@
 //! `f2b_pg_hooks7_ext.c`, `f2b_pg_hooks8b.c`, `f2b_pg_hooks9.c`,
 //! `f2b_pg_hooks11.c`, `f2b_pg_hooks12.c`, `f2b_pg_hooks13.c`, and `f2b_pg_hooks14.c`.
 
+use sift_f2_cube::abi_types_core::ScopePartitionV3C;
 use std::collections::{HashMap, HashSet};
 
 // ---------------------------------------------------------------------------
@@ -176,14 +177,6 @@ pub fn cow_validate_root_hdr(
 // 3. V3 Partition Scan & Manifest Dirty/Skip Planning (`f2b_pg_hooks12.c`)
 // ---------------------------------------------------------------------------
 
-/// Partition summary from `ScopePartitionV3`.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct V3PartDirItem {
-    pub partition_id: u64,
-    pub generation_runs_off: u64,
-    pub generation_runs_count: u64,
-}
-
 /// Manifest entry summary for `f2b_v3_scan`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct V3ManifestItem {
@@ -210,7 +203,7 @@ pub struct V3ScanPlan {
 
 /// Safe Rust replacement for `f2b_v3_find` + `f2b_v3_scan` (`f2b_pg_hooks12.c`).
 pub fn plan_v3_partition_scan(
-    pdirs: &[V3PartDirItem],
+    pdirs: &[ScopePartitionV3C],
     mr: &[V3ManifestItem],
     force_pids_sorted: &[u64],
     l2_only: bool,

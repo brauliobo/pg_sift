@@ -11,7 +11,7 @@ use crate::dims_slot_ent_exec::{
     dim_col_eligible, is_key_dim,
 };
 use crate::lineage_handoff::HandoffPartSlot;
-use crate::lineage_handoff_exec::{V3_PDIR_BYTES, V3_RUN_BYTES, V3PartDirEntry, V3RootHeader, decode_v3_run};
+use crate::lineage_handoff_exec::{V3_PDIR_BYTES, V3_RUN_BYTES, V3RootHeader, decode_v3_pdir, decode_v3_run};
 
 pub(crate) const SIFT_SCOPE_SECTIONS_CAP: usize = 32;
 
@@ -626,8 +626,7 @@ pub fn mpost_extract_v3_partmap(v3_part_dir: &[u8], new_nparts: usize) -> Option
     let mut parts = vec![HandoffPartSlot::default(); new_nparts];
     let mut owners = vec![0u64; new_nparts];
     for p in 0..np_dir {
-        let pdir =
-            V3PartDirEntry::decode(v3_part_dir.get(dir_off + p * V3_PDIR_BYTES..dir_off + (p + 1) * V3_PDIR_BYTES)?)?;
+        let pdir = decode_v3_pdir(v3_part_dir.get(dir_off + p * V3_PDIR_BYTES..dir_off + (p + 1) * V3_PDIR_BYTES)?)?;
         let r0 = ((pdir.generation_runs_off as usize) - ro) / V3_RUN_BYTES;
         let rcnt = pdir.generation_runs_count as usize;
         for r in 0..rcnt {

@@ -20,9 +20,7 @@ use super::super::twohop_rt::probe_edited;
 use super::*;
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::SiftScopeGranSourceC;
-use crate::f2::cube::abi::{
-    SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopeReadMaskC,
-};
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_free, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
 use crate::host::sift_scope_router_wants_part;
@@ -31,7 +29,7 @@ use crate::scope::store::cfg::maps::{sift_f2s_nscopes, sift_f2s_supported};
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::over::rowset::{sift_rs_f2b_route_collect_members, sift_rs_f2b_route_probe_members};
 use crate::scope::store::pg::{sift_pg_w5b_f2_rel_time_info, sift_pg_w5b_scope_ops_readable};
-use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
+use crate::scope::store::rt::scope_part_at;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -67,14 +65,8 @@ pub(super) unsafe fn router_of(
         let r = &mut *r_ptr;
         let mv = crate::f2::cube::views::MetaView::new(m);
         let route_parts = opt_slice_mut(r.parts, mv.hdr().nparts as usize);
-        let direct_parts = mv.parts();
         for e in 0..mv.hdr().nparts {
-            let mut pe = SiftScopePartMapEntryC::default();
-            let pp = if let Some(entry) = direct_parts.get(e as usize) {
-                entry
-            } else {
-                &*sift_scope_part_at(m, e, &mut pe)
-            };
+            let pp = scope_part_at(m, e);
             if pp.part_gen != 0 {
                 let idx = r.nparts as usize;
                 r.nparts += 1;
@@ -220,7 +212,7 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                 return false;
             }
             if nchanged == 0 {
-                sift_scope_rmask_build(m, keys, nkeys, ptr::null(), 0, ptr::null(), span.cast(), mask);
+                sift_scope_rmask_build(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), span.cast(), mask);
             } else {
                 let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
                 if schema.col_i32(cfg.member_leaf).is_some_and(|col| sift_f2s_mem_leaf(core::ptr::from_ref(col).cast()))
@@ -340,7 +332,7 @@ pub unsafe fn sift_f2_scope_probe_members(
     let cur_cx = sift_host_current_mcxt();
     unsafe {
         with_scope_meta(storage_ptr, ord, snap, cur_cx, c"sift scope probe members", |st, store, plan, slot, m| {
-            if (*m).pair_ckpt_v2.len == 0 {
+            if (*m).pair_ckpt_v2.len() == 0 {
                 return;
             }
             let rel = (*st).base;
@@ -381,7 +373,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                 }
             }
             let mut handled_cached = false;
-            let pck2_sec = (&raw const (*m).pair_ckpt_v2).cast();
+            let pck2_sec = (*m).pair_ckpt_v2.get();
             crate::pg_result(rel.cast(), || {
                 handled_cached = with_slot_pck2_cache(slot, |cache| {
                     cache.probe_members_clean(
@@ -425,7 +417,7 @@ pub unsafe fn sift_f2_scope_probe_members(
             }
             if !handled_cached {
                 let mut pcur = CSiftScopePck2Cursor::default();
-                sift_scope_pck2_cursor_open(&mut pcur, (&raw const (*m).pair_ckpt_v2).cast());
+                sift_scope_pck2_cursor_open(&mut pcur, (*m).pair_ckpt_v2.get());
                 let mut rctx = RouteProbeCtx { edits, pcur: &mut pcur };
                 crate::pg_result(rel.cast(), || {
                     sift_rs_f2b_route_probe_members(
@@ -462,7 +454,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
             let mut cfg = CScopeCfgFull::default();
             sift_f2s_storage_cfg(st, store, ord, &mut cfg);
             let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
-            if ((*m).pair_ckpt_v2.len == 0 && (*m).member_keys.len == 0)
+            if ((*m).pair_ckpt_v2.len() == 0 && (*m).member_keys.len() == 0)
                 || ((*m).hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) != 0
                 || schema.col_i32(cfg.member_leaf).is_none_or(|col| col.store != SIFT_COLS_INT)
                 || !sift_f2s_route_deltas_clear(rel.cast(), store, &cfg, false, (*plan).manifest_version)
@@ -473,8 +465,8 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
             let (mut nkeys, mut nkeyless) = (0u32, 0u32);
             let mut multi = [0u64; 5];
             let mut routed_cached = false;
-            if (*m).pair_ckpt_v2.len > 0 {
-                let pck2_sec = (&raw const (*m).pair_ckpt_v2).cast();
+            if (*m).pair_ckpt_v2.len() > 0 {
+                let pck2_sec = (*m).pair_ckpt_v2.get();
                 crate::pg_result(rel.cast(), || {
                     routed_cached = with_slot_pck2_cache(slot, |cache| {
                         cache.route_members_keys(
@@ -508,16 +500,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                 let Some((p, _fact)) = named_parts_open(&*rel, store, plan, m, &cfg, snap) else {
                     return false;
                 };
-                let src = SiftScopeGranSourceC {
-                    arg: p.cast(),
-                    head: (member_head as *const u8).cast(),
-                    cube: ptr::null(),
-                    tail_ring: ptr::null(),
-                    rows: ptr::null(),
-                    runs: ptr::null(),
-                    member_mask: ptr::null(),
-                    part_preagg: ptr::null(),
-                };
+                let src = SiftScopeGranSourceC::new(p, &MEMBER_ZONES);
                 sift_scope_rmask_members(&*m, keys, nkeys, keyless, nkeyless, &src, mask);
             }
             if !sift_rs_f2b_route_mask_worth(mask.kept, mask.n) {

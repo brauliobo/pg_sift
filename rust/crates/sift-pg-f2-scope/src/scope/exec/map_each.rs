@@ -475,8 +475,7 @@ pub(crate) fn to_cube_need(
 /// entity cursor, and decodes only `need`.
 pub(crate) struct EmCubeReader {
     meta: *const crate::f2::cube::abi::SiftScopeMetaC,
-    hdr: crate::f2::cube::abi::SiftScopeEntityMonthHeaderC,
-    opened: bool,
+    hdr: Option<crate::f2::cube::abi::SiftScopeEntityMonthHeaderC>,
     need: crate::f2::cube::abi::SiftScopeNeedMaskC,
     last_eid: i64,
     last_at: u32,
@@ -487,17 +486,11 @@ impl EmCubeReader {
         meta: *const crate::f2::cube::abi::SiftScopeMetaC,
         need: crate::f2::cube::abi::SiftScopeNeedMaskC,
     ) -> Result<Self, sift_host::SiftError> {
-        let (mut hdr, mut opened) = (crate::f2::cube::abi::SiftScopeEntityMonthHeaderC::default(), false);
-        if !meta.is_null() {
-            unsafe {
-                crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(
-                    &(*meta).entity_month,
-                    &mut hdr,
-                    &mut opened,
-                )?;
-            }
-        }
-        Ok(Self { meta, hdr, opened, need, last_eid: 0, last_at: 0, has_cursor: false })
+        let hdr = match unsafe { meta.as_ref() } {
+            Some(meta) => crate::f2::cube::ent_month_read::em_header(meta)?,
+            None => None,
+        };
+        Ok(Self { meta, hdr, need, last_eid: 0, last_at: 0, has_cursor: false })
     }
     pub(crate) unsafe fn read_cube(
         &mut self,
@@ -510,27 +503,20 @@ impl EmCubeReader {
         out: *mut SiftScopeCubeAccC,
         inexact: &mut bool,
     ) -> Result<bool, sift_host::SiftError> {
-        if !self.opened {
+        let Some(hdr) = self.hdr else {
             *inexact = true;
             return Ok(false);
-        }
+        };
         unsafe {
-            let em_sec = &(*self.meta).entity_month;
-            let esz = core::mem::size_of::<crate::f2::cube::abi::SiftScopeEntityMonthEntryC>() as u64;
+            let em_sec = (*self.meta).entity_month.get();
             let (mut at, mut positioned) = (self.last_at, false);
-            let mut e = crate::f2::cube::abi::SiftScopeEntityMonthEntryC::default();
-            if self.has_cursor && eid > self.last_eid && at < self.hdr.nentries {
+            if self.has_cursor && eid > self.last_eid && at < hdr.nentries {
                 for _ in 0..8 {
-                    if at >= self.hdr.nentries {
+                    if at >= hdr.nentries {
                         positioned = true;
                         break;
                     }
-                    crate::f2::cube::abi::sift_f2a_bytes_read(
-                        em_sec,
-                        self.hdr.entries_off + u64::from(at) * esz,
-                        esz,
-                        ptr::from_mut(&mut e).cast(),
-                    )?;
+                    let e: crate::f2::cube::abi::SiftScopeEntityMonthEntryC = em_sec.read_nth(hdr.entries_off, at)?;
                     if e.entity_id >= eid {
                         positioned = true;
                         break;
@@ -539,16 +525,11 @@ impl EmCubeReader {
                 }
             }
             if !positioned {
-                crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity(em_sec, &self.hdr, eid, &mut at)?;
+                at = crate::f2::cube::ent_month_read::em_seek(&*self.meta, eid)?.map_or(hdr.nentries, |(_, at)| at);
             }
             let (mut any, mut decode_failed) = (false, false);
-            for cur in at..self.hdr.nentries {
-                crate::f2::cube::abi::sift_f2a_bytes_read(
-                    em_sec,
-                    self.hdr.entries_off + u64::from(cur) * esz,
-                    esz,
-                    ptr::from_mut(&mut e).cast(),
-                )?;
+            for cur in at..hdr.nentries {
+                let e: crate::f2::cube::abi::SiftScopeEntityMonthEntryC = em_sec.read_nth(hdr.entries_off, cur)?;
                 if e.entity_id != eid {
                     break;
                 }
@@ -558,14 +539,20 @@ impl EmCubeReader {
                 {
                     continue;
                 }
-                let (off, len) = (self.hdr.cubes_off + e.cube_off, u64::from(e.cube_len));
-                if off > em_sec.len || len > em_sec.len - off {
+                let (off, len) = (hdr.cubes_off + e.cube_off, u64::from(e.cube_len));
+                if !em_sec.fits(off, len) {
                     decode_failed = true;
                     break;
                 }
                 let (mut c, mut rok) = (SiftScopeCubeAccC::default(), false);
                 if let Err(err) = crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
-                    self.meta, em_sec, off, e.cube_len, self.need, &raw mut c, &mut rok,
+                    Some(&*self.meta),
+                    em_sec,
+                    off,
+                    e.cube_len,
+                    self.need,
+                    &raw mut c,
+                    &mut rok,
                 ) {
                     if any {
                         crate::scope::exec::run::pg::scube_free(out);

@@ -181,29 +181,13 @@ pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
 pub(crate) fn sift_rs_f2b_dim_kex_selective(nrows: &[u16], zflags: &[u32]) -> bool {
     zones_key_exists_selective(nrows, zflags)
 }
-pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
-    vals: &[i64],
-    nulls: &[u8],
-    nrows: u32,
-    max: u32,
-    out: *mut SiftScopeTailC,
-) -> u32 {
-    unsafe {
-        if nrows == 0 || max == 0 {
-            return 0;
-        }
-        let (vs, nls) = (vals, nulls);
-        let cap = (nrows as usize).min(max as usize);
-        let mut tmp = vec![TailRow::default(); cap];
-        let n = select_tail_ring_topk(vs, nls, max as usize, &mut tmp);
-        let dst = sift_pg_base::guard::opt_slice_mut(out, n);
-        for (d, s) in dst.iter_mut().zip(tmp.iter().take(n)) {
-            d.time = s.time;
-            d.row_ord = s.row;
-            d.pad0 = 0;
-        }
-        n as u32
+pub(crate) fn sift_rs_f2b_tail_ring_topk(vals: &[i64], nulls: &[u8], out: &mut [SiftScopeTailC]) -> u32 {
+    let mut newest = vec![TailRow::default(); vals.len().min(out.len())];
+    let n = select_tail_ring_topk(vals, nulls, out.len(), &mut newest);
+    for (d, s) in out.iter_mut().zip(&newest[..n]) {
+        *d = SiftScopeTailC { time: s.time, row_ord: s.row, pad0: 0 };
     }
+    n as u32
 }
 pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(vals: *const i64, nulls: *const u8, n: u32, out: *mut i64) -> u32 {
     unsafe {

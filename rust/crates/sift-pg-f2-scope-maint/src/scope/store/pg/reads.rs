@@ -32,7 +32,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_par_pool_usable(u0: u64) -> u64;
     pub(super) fn sift_f2s_pg_get_pgproc_by_number(i0: i64, i1: i64) -> u64;
     pub(super) fn sift_f2s_pg_w6b_log_refresh_fallback(p0: *mut sift_abi::HostRel, p1: *const core::ffi::c_char) -> u64;
-    pub(super) fn sift_f2s_pg_call_write_stop(p0: *const c_void) -> u64;
     pub(super) fn sift_f2s_pg_memory_context_get_parent(p0: *mut sift_abi::HostMemCtx, out_p0: *mut *mut sift_abi::HostMemCtx) -> u64;
     pub(super) fn sift_f2s_pg_unregister_snapshot_from_owner(p0: *mut sift_abi::HostSnap, p1: *mut ResourceOwnerData);
     pub(super) fn sift_f2s_pg_mem_used_w5a_batch_room(p0: *mut sift_pg_base::abi::engine::CMemTracker, u1: u64) -> u64;

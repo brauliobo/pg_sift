@@ -22,6 +22,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::{sift_scube_free, sift_scube_free_tables};
 use crate::f2::cube::dayblock::sift_scope_year_of;
+use crate::f2::cube::route_api::object::sift_scope_key_dayrange_cube;
 use crate::f2::cube::route_api::object::{
     sift_scope_key_cube, sift_scope_key_refs, sift_scope_key_year_cube, sift_scope_l2_find, sift_scope_meta_close,
     sift_scope_slice_cube,
@@ -32,7 +33,6 @@ use crate::f2::cube::route_api::{
 };
 use crate::f2::cube::topk::{sift_scope_ring_partial, sift_scope_ring_present};
 use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH};
-use crate::host::sift_scope_key_dayrange_cube;
 use crate::scope::store::abi::{CScopeOptions, CScopeStorageFull, with_refreshes};
 use crate::scope::store::cfg::api::sift_f2s_cfg_options;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
@@ -43,7 +43,7 @@ use crate::scope::store::pg::{
     sift_pg_w6a_plan_ensure_hydrated,
 };
 use crate::scope::store::rt::scope_bytes_read as sift_scope_bytes_read;
-use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
+use crate::scope::store::rt::scope_root_at;
 use crate::scope::store::structs::CScopeSlot;
 use crate::scope::store::types::CManifestRead;
 use core::ffi::{c_char, c_void};
@@ -126,8 +126,7 @@ fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScope
 }
 fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
     unsafe {
-        let mut rbuf = SiftScopeL2RootC::default();
-        let r = &*sift_scope_root_at(m, k, &mut rbuf);
+        let r = &scope_root_at(m, k);
         let mut v3_months = ptr::null_mut();
         let nm = if (r.flags & SIFT_L2_PART_LOCAL) != 0 {
             sift_v3_key_months(m, k, &mut v3_months)
@@ -150,7 +149,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
             } else {
                 let mut cell = SiftScopeMonthCellC::default();
                 let off = sift_f2a_l2_month_dir_off(r) + (i * size_of::<SiftScopeMonthCellC>()) as u64;
-                sift_scope_bytes_read(&m.l2, off, size_of::<SiftScopeMonthCellC>(), (&raw mut cell).cast());
+                sift_scope_bytes_read(m.l2.get(), off, size_of::<SiftScopeMonthCellC>(), (&raw mut cell).cast());
                 cell.month_id
             };
             put_cube(d, m, r, mid);
@@ -165,7 +164,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         }
         if m.hdr.time_leaf >= 0 {
             let mut c = SiftScopeCubeAccC::default();
-            if sift_scope_key_dayrange_cube(core::ptr::from_ref(m).cast(), k, i32::MIN / 2, i32::MAX / 2, &mut c) {
+            if sift_scope_key_dayrange_cube(m, k, i32::MIN / 2, i32::MAX / 2, &mut c) {
                 sift_scube_write(d, &c);
                 sift_scube_free(&mut c);
             } else if (r.flags & SIFT_L2_PART_LOCAL) != 0 && sift_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &mut c) {
@@ -180,7 +179,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         }
         for ring in 0..u32::from(m.ntopk_rings) {
             let mut e: [SiftScopeNewestC; 64] = sift_pg_base::zero::FromZeros::new_zeroed();
-            let n = if sift_scope_ring_present(core::ptr::from_ref(m), &*r, ring) {
+            let n = if sift_scope_ring_present(&*core::ptr::from_ref(m), &*r, ring) {
                 sift_scope_topk_get_ring(m, r, ring, e.as_mut_ptr())
             } else {
                 0
@@ -215,9 +214,9 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
             put_key_digest(&mut d, m, k);
         }
         for sec in [&m.ent_route, &m.member_keys, &m.pair_ckpt_v2, &m.entity_month] {
-            if sec.len > 0 {
-                let mut buf = vec![0u8; sec.len as usize];
-                sift_scope_bytes_read(sec, 0, buf.len(), buf.as_mut_ptr().cast());
+            if sec.len() > 0 {
+                let mut buf = vec![0u8; sec.len() as usize];
+                sift_scope_bytes_read((*sec).get(), 0, buf.len(), buf.as_mut_ptr().cast());
                 si_append(&mut d, &buf);
             }
         }
@@ -264,16 +263,16 @@ pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut Strin
         r.reread_granules,
         r.fused_sources,
         r.merge_peak_bytes,
-        m.l0.len,
-        m.l1.len,
-        m.topk.len,
-        m.monthmap.len,
-        m.l2.len,
-        m.keydir.len,
-        m.dict.len,
-        m.ent_route.len,
-        m.pair_ckpt_v2.len,
-        m.member_postings.len,
+        m.l0.len(),
+        m.l1.len(),
+        m.topk.len(),
+        m.monthmap.len(),
+        m.l2.len(),
+        m.keydir.len(),
+        m.dict.len(),
+        m.ent_route.len(),
+        m.pair_ckpt_v2.len(),
+        m.member_postings.len(),
     );
     si_append(&mut *out, s.as_bytes());
 }
@@ -475,19 +474,16 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: *
     let meta = &*m_ptr;
     let is_v3 = (meta.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
     if is_v3 && meta.hdr.nparts > 0 {
-        let mut pe: crate::f2::cube::abi::SiftScopePartMapEntryC = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut pgen, mut pgran) = (0u64, 0u32);
         unsafe {
-            let _ = crate::scope::store::rt::scope_part_at(m_ptr, 0, &mut pe);
+            let pe = crate::scope::store::rt::scope_part_at(m_ptr, 0);
             let owner = sift_v3_part_owner_at(m_ptr, 0);
             let _ = sift_v3_resolve_local(m_ptr, owner, u64::from(pe.base_granule_idx), &mut pgen, &mut pgran);
         }
     }
     let mut part_local = 0u64;
     for k in 0..meta.hdr.nkeys {
-        let mut scratch = SiftScopeL2RootC::default();
-        let r = unsafe { sift_scope_root_at(m_ptr, k, &mut scratch) };
-        if !r.is_null() && (unsafe { (*r).flags } & SIFT_L2_PART_LOCAL) != 0 {
+        if (unsafe { scope_root_at(m_ptr, k) }.flags & SIFT_L2_PART_LOCAL) != 0 {
             part_local += 1;
         }
     }
@@ -497,10 +493,10 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: *
         o[0] = i64::from(meta.hdr.version);
         o[1] = meta.root_v3.npartitions as i64;
         o[2] = meta.root_v3.live_granules as i64;
-        o[3] = meta.part_dir.len as i64;
-        o[4] = meta.part_cubes.len as i64;
-        o[5] = meta.key_part_route.len as i64;
-        o[6] = meta.l2.len as i64;
+        o[3] = meta.part_dir.len() as i64;
+        o[4] = meta.part_cubes.len() as i64;
+        o[5] = meta.key_part_route.len() as i64;
+        o[6] = meta.l2.len() as i64;
         o[7] = sift_v3_unreachable_bytes(m_ptr) as i64;
         o[8] = part_local as i64;
         o[9] = meta.len as i64;

@@ -69,7 +69,7 @@ typedef struct UGateRun {
 	SiftStatus	(*fn) (void *, SiftErrBuf *);
 	void	   *arg;
 } UGateRun;
-#define sift_rs_scope_run ((SiftStatus (*)(ScopeState *, EState *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[149])
+#define sift_rs_scope_run ((SiftStatus (*)(ScopeState *, EState *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[119])
 extern void sift_rs_scope_begin(CustomScanState *, EState *, int);
 extern TupleTableSlot *sift_rs_scope_exec(CustomScanState *);
 extern void sift_rs_scope_end(CustomScanState *);

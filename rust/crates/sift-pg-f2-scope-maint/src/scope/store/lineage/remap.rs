@@ -1,3 +1,4 @@
+use crate::cube::abi::ScopeGenerationRunV3C;
 use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
 use crate::scope::store::common::CScopeNewPart;
 use crate::scope::store::host_palloc;
@@ -10,15 +11,6 @@ use sift_abi::pg::BLCKSZ;
 use std::collections::HashSet;
 const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 32;
 pub use crate::shared::CSiftLineageGranMap;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScopeGenerationRunV3 {
-    pub local_base: u64,
-    pub part_gen: u64,
-    pub physical_first: u32,
-    pub granule_count: u32,
-}
-sift_pg_base::from_zeros!(CScopeGenerationRunV3);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct CSiftScopeGenSwap {
@@ -46,7 +38,7 @@ pub struct CSiftHandoffRemap {
     pub rem_retired: *mut u64,
     pub nrem_retired: u32,
     pub pad1: u32,
-    pub emit_runs: *mut CScopeGenerationRunV3,
+    pub emit_runs: *mut ScopeGenerationRunV3C,
     pub emit_cnts: *mut u32,
 }
 #[derive(Copy, Clone)]
@@ -100,7 +92,7 @@ fn concat_host_vecs<T: Copy>(a: &[T], b: &[T]) -> Result<*mut T, sift_host::Sift
     }
 }
 const _: () = assert!(size_of::<CSiftLineageGranMap>() == 32);
-const _: () = assert!(size_of::<CScopeGenerationRunV3>() == 24);
+const _: () = assert!(size_of::<ScopeGenerationRunV3C>() == 24);
 const _: () = assert!(size_of::<CSiftScopeGenSwap>() == 16);
 const _: () = assert!(size_of::<CSiftHandoffExtra>() == 32);
 const _: () = assert!(size_of::<CSiftHandoffRemap>() == 88);
@@ -120,7 +112,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     aff: *mut c_void,
     naff: u32,
     _naff_runs: u32,
-    runs: *mut CScopeGenerationRunV3,
+    runs: *mut ScopeGenerationRunV3C,
     part_to_aff: *const c_void,
     retired_set: *const c_void,
     added_set: *const c_void,
@@ -396,7 +388,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         };
         let total_tr: usize = ptruns.iter().map(Vec::len).sum();
         let emit_runs = if total_tr > 0 {
-            host_palloc(total_tr * size_of::<CScopeGenerationRunV3>(), false)? as *mut CScopeGenerationRunV3
+            host_palloc(total_tr * size_of::<ScopeGenerationRunV3C>(), false)? as *mut ScopeGenerationRunV3C
         } else {
             ptr::null_mut()
         };
@@ -406,7 +398,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             sift_f2b_hook_lineage_aff_set_off(aff.cast(), a as u32, off as u32);
             *emit_cnts.add(a) = runs_a.len() as u32;
             for tr in runs_a {
-                *emit_runs.add(off) = CScopeGenerationRunV3 {
+                *emit_runs.add(off) = ScopeGenerationRunV3C {
                     local_base: tr.local_base,
                     part_gen: tr.part_gen,
                     physical_first: tr.physical_first,

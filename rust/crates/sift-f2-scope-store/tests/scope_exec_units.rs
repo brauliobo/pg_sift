@@ -1,5 +1,6 @@
 //! Unit tests covering safe Rust scope execution engines migrated from C.
 
+use sift_f2_cube::abi_types_core::ScopePartitionV3C;
 use std::collections::HashSet;
 
 use sift_f2_cube::SiftMeasMask;
@@ -26,7 +27,7 @@ use sift_f2_scope_store::hooks_exec::{
     validate_map_key,
 };
 use sift_f2_scope_store::hooks_exec2::{
-    AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
+    AbsorbedCellRec, CowExtentRef, V3ManifestItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
     classify_readiness_retired, cow_select_unretained_extents, cow_validate_root_hdr, diff_absorbed_cells,
     is_plain_measure_leaf, match_granule_member_batch, pair_pages_index_layout, pair_share_scan_stats,
     plan_v3_partition_scan, verify_absorbed_subset,
@@ -244,8 +245,8 @@ fn test_absorb_cow_v3_scan_pairs_and_readiness() {
     assert_eq!(cow_validate_root_hdr(1, 1, 4, 2, 16, 1, 1, 32, 24, 64), 2);
 
     let pdirs = [
-        V3PartDirItem { partition_id: 1, generation_runs_off: 100, generation_runs_count: 2 },
-        V3PartDirItem { partition_id: 2, generation_runs_off: 200, generation_runs_count: 3 },
+        ScopePartitionV3C { partition_id: 1, generation_runs_off: 100, generation_runs_count: 2, ..Default::default() },
+        ScopePartitionV3C { partition_id: 2, generation_runs_off: 200, generation_runs_count: 3, ..Default::default() },
     ];
     let mr = [
         V3ManifestItem { part_id: 1, manifest_gen: 5, total_rows: 50, nparts: 2, at_watermark: true },

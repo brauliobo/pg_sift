@@ -6,8 +6,8 @@ use crate::scope::store::cfg::structs::{
 use crate::scope::store::list::cube::{SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
+use sift_f2_cube::list_cube::ListCubeBuilder;
 use sift_f2_cube::list_cube_dim::{SLCD_KIND_INT, SLCD_KIND_TEXT, SiftScopeListCubeDimDesc, SlcDimVal};
-use sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder;
 
 pub(crate) struct SlcDimConfig {
     pub(crate) descs: Vec<SiftScopeListCubeDimDesc>,
@@ -42,12 +42,6 @@ impl SlcDimConfig {
             });
         }
         if descs.is_empty() { None } else { Some(Self { descs }) }
-    }
-
-    pub(crate) fn configure_builder(&self, b: &mut RsListCubeBuilder) {
-        if let Some(bld) = b.inner_mut() {
-            bld.configure_dims(&self.descs);
-        }
     }
 }
 
@@ -113,17 +107,13 @@ impl GranuleDimValues {
         Ok(Self { cols, invalid_dims })
     }
 
-    pub(crate) fn apply_invalidations(&self, b: &mut RsListCubeBuilder) {
-        if let Some(bld) = b.inner_mut() {
-            for &dim_idx in &self.invalid_dims {
-                bld.invalidate_dim(dim_idx);
-            }
-        }
+    pub(crate) fn apply_invalidations(&self, builder: &mut ListCubeBuilder) {
+        self.invalid_dims.iter().for_each(|&dim_idx| builder.invalidate_dim(dim_idx));
     }
 
     pub(crate) fn add_fact_with_dims(
         &self,
-        b: &mut RsListCubeBuilder,
+        builder: &mut ListCubeBuilder,
         gi: u8,
         sk: i64,
         member_id: i64,
@@ -132,9 +122,6 @@ impl GranuleDimValues {
         elem_strs: &[[Option<&[u8]>; SIFT_SLC_MAX_STR]],
         elem_vals: &[[Option<f64>; SIFT_SLC_MAX_VAL]],
     ) {
-        let Some(bld) = b.inner_mut() else {
-            return;
-        };
         let mut dim_vals: Vec<(u8, SlcDimVal<'_>)> = Vec::with_capacity(self.cols.len());
         for col in &self.cols {
             match col {
@@ -148,6 +135,6 @@ impl GranuleDimValues {
                 }
             }
         }
-        bld.add_fact_with_dims(gi, sk, member_id, day, elem_strs, elem_vals, &dim_vals);
+        builder.add_fact_with_dims(gi, sk, member_id, day, elem_strs, elem_vals, &dim_vals);
     }
 }

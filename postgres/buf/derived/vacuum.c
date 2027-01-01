@@ -118,9 +118,9 @@ StaticAssertDecl(sizeof(SiftU64Set) == 1080, "SiftU64Set size must match pg_host
 extern bool sift_f2_index_datum(const SiftColDef *d, Oid typid, int16 attlen, bool byval,
 								const ColView *cv, int row, MemoryContext cx, Datum *value);
 extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int row, Datum *val, Form_pg_attribute att);
-#define sift_rs_f2b_journal_row_cb ((bool (*)(void *arg, TupleTableSlot *slot)) sift_vtbl_f2_scope_host_pg[134])
-#define sift_rs_f2b_lin_visit_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[135])
-#define sift_rs_f2b_preagg_floor_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[137])
+#define sift_rs_f2b_journal_row_cb ((bool (*)(void *arg, TupleTableSlot *slot)) sift_vtbl_f2_scope_host_pg[104])
+#define sift_rs_f2b_lin_visit_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[105])
+#define sift_rs_f2b_preagg_floor_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[107])
 static void pg_pred_free(void *a)
 {
 	EState	   *es = (EState *) a;

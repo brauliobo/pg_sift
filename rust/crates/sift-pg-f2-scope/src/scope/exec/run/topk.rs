@@ -166,7 +166,7 @@ pub unsafe fn known_timed(
         if sc.added_null_time(key)? {
             return Ok(false);
         }
-        let excl_len = sc.meta().excl.len;
+        let excl_len = sc.meta().excl.len();
         if !excl || excl_len == 0 {
             return Ok(true);
         }
@@ -194,7 +194,7 @@ unsafe fn time_never_null(
             if (root_ref.flags & SIFT_L2_HAS_NULL_TIME) != 0 || sc.added_null_time(key)? {
                 return Ok(false);
             }
-            if !dual_unfiltered || m.excl.len == 0 || excl_time_never_null(sc, root)? {
+            if !dual_unfiltered || m.excl.len() == 0 || excl_time_never_null(sc, root)? {
                 return Ok(true);
             }
         }

@@ -1,37 +1,24 @@
+use crate::cube::abi::SectionRead;
+use crate::scope::store::pg::sift_pg_w5b_colz_zstd_decomp;
+use crate::scope::store::pg_leaf::sift_pg_part_read_sec_bytes;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::ffi::CSiftSecDirEntry;
 use sift_f2_scope_store::route_reader::{
     RouteReaderErr, SafeRouteReader, i64_in_sorted, route_mask_worth, route_time_bounds_safe, sort_route_parts,
 };
+use sift_f2_wire::page::crc32c;
+use sift_pg_col::host::types::CSiftPart;
 pub use sift_pg_f2_storage::host::CSiftScopeRoutePart;
 use std::cell::RefCell;
 use std::collections::HashSet;
 const _: () = assert!(core::mem::size_of::<CSiftScopeRoutePart>() == 24);
-pub type RouteReadSecFn = unsafe fn(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const c_void,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError>;
-pub type RouteZstdDecompFn = unsafe fn(
-    src: *const u8,
-    clen: usize,
-    dst: *mut u8,
-    rawlen: usize,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError>;
-pub type RouteCrc32cFn = unsafe fn(data: *const u8, len: usize) -> u32;
 #[derive(Debug)]
 pub(crate) struct RouteReaderHandle {
     rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const c_void,
-    read_sec: RouteReadSecFn,
-    zstd_decomp: RouteZstdDecompFn,
-    crc32c: RouteCrc32cFn,
+    part: *const CSiftPart,
+    sec: *const CSiftSecDirEntry,
     inner: SafeRouteReader,
 }
 struct RouteReaderRegistry(HashSet<usize>);
@@ -45,26 +32,29 @@ impl Drop for RouteReaderRegistry {
 sift_pg_base::pg_backend_local! {
     static ROUTE_READERS: RefCell<RouteReaderRegistry> = RefCell::new(RouteReaderRegistry(HashSet::new()));
 }
+unsafe fn read_sec(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    sec: *const CSiftSecDirEntry,
+    off: u64,
+    dst: &mut [u8],
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_part_read_sec_bytes(rel, part.cast_mut(), sec, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
+}
 pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const c_void,
+    part: *const CSiftPart,
+    sec: *const CSiftSecDirEntry,
     sec_len: u64,
-    read_sec: RouteReadSecFn,
-    zstd_decomp: RouteZstdDecompFn,
-    crc32c: RouteCrc32cFn,
     ok_out: &mut bool,
     rawlen_out: &mut u64,
     handle_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let opened = SafeRouteReader::open(sec_len, |off, dst| unsafe {
-        read_sec(rel, part, sec, off, dst.len() as u64, dst.as_mut_ptr())
-    })?;
+    let opened = SafeRouteReader::open(sec_len, |off, dst| unsafe { read_sec(rel, part, sec, off, dst) })?;
     match opened {
         Some(inner) => {
             let rawlen = inner.rawlen();
-            let handle =
-                Box::into_raw(Box::new(RouteReaderHandle { rel, part, sec, read_sec, zstd_decomp, crc32c, inner }));
+            let handle = Box::into_raw(Box::new(RouteReaderHandle { rel, part, sec, inner }));
             ROUTE_READERS.with(|reg| {
                 reg.borrow_mut().0.insert(handle as usize);
             });
@@ -93,34 +83,24 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut RouteReaderHandl
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
-    handle: *mut RouteReaderHandle,
-    off: u64,
-    len: u64,
-    out: &mut [u8],
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if len == 0 {
-            return Ok(());
-        }
-        let (h, dst) = (&mut *handle.cast::<RouteReaderHandle>(), out);
-        let (rel, part, sec, read_sec, zstd_decomp, crc32c) =
-            (h.rel, h.part, h.sec, h.read_sec, h.zstd_decomp, h.crc32c);
-        match h.inner.read_range(
+impl SectionRead for RouteReaderHandle {
+    fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
+        let Self { rel, part, sec, .. } = *self;
+        let read = self.inner.read_range(
             off,
             dst,
-            |sec_off, buf| read_sec(rel, part, sec, sec_off, buf.len() as u64, buf.as_mut_ptr()),
+            |sec_off, buf| unsafe { read_sec(rel, part, sec, sec_off, buf) },
             |src, buf| {
                 let mut ok = false;
-                zstd_decomp(src.as_ptr(), src.len(), buf.as_mut_ptr(), buf.len(), &mut ok)?;
+                unsafe { sift_pg_w5b_colz_zstd_decomp(src.as_ptr(), src.len(), buf.as_mut_ptr(), buf.len(), &mut ok) }?;
                 Ok(ok)
             },
-            |buf| crc32c(buf.as_ptr(), buf.len()),
-        ) {
-            Ok(()) => Ok(()),
-            Err(RouteReaderErr::Host(e)) => Err(e),
-            Err(RouteReaderErr::Corrupt(msg)) => Err(sift_host::SiftError::corrupt_index(msg)),
-        }
+            crc32c,
+        );
+        read.map_err(|e| match e {
+            RouteReaderErr::Host(e) => e,
+            RouteReaderErr::Corrupt(msg) => sift_host::SiftError::corrupt_index(msg),
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_route_sort_parts(parts: *mut CSiftScopeRoutePart, n: u32) {

@@ -1,6 +1,5 @@
 use super::*;
-use core::ffi::c_void;
-use sift_pg_base::pg::frame::global as pg_global;
+use crate::cube::abi::Section;
 use sift_pg_base::zero::FromZeros;
 #[inline]
 fn need_with_flags(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
@@ -16,18 +15,11 @@ pub(crate) unsafe fn scube_read_slice(
     dim_bins: bool,
     a: *mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
-    let sec = SiftScopeSectionC {
-        p: bytes.as_ptr().cast::<c_char>(),
-        len: bytes.len() as u64,
-        off: 0,
-        read: ptr::null(),
-        arg: ptr::null_mut(),
-    };
     let need = need_with_flags(distinct, dim_bins);
-    unsafe { scube_read_ext_inner(ptr::null(), ptr::from_ref(&sec), 0, bytes.len() as u32, need, a) }
+    unsafe { scube_read_ext_inner(None, bytes.into(), 0, bytes.len() as u32, need, a) }
 }
 pub unsafe fn sift_rs_f2a_scube_read_needs(
-    s: *const crate::cube::abi::SiftScopeSectionC,
+    s: Section<'_>,
     off: u64,
     len: u32,
     distinct: bool,
@@ -36,15 +28,7 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let need = need_with_flags(distinct, dim_bins);
-    unsafe { sift_rs_f2a_scube_read_ext(ptr::null(), s, off, len, need, a, ok_out) }
-}
-#[cfg(feature = "host-pg")]
-pub unsafe extern "C" fn sift_scube_read(p: *const c_char, len: u32, a: *mut SiftScopeCubeAccC) -> bool {
-    unsafe {
-        pg_global::call_out(false, |out, eb| {
-            sift_pg_base::guard::run_ffi(eb, || sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out))
-        })
-    }
+    unsafe { sift_rs_f2a_scube_read_ext(None, s, off, len, need, a, ok_out) }
 }
 pub unsafe fn sift_rs_f2a_scube_read_bytes(
     p: *const c_char,
@@ -121,9 +105,9 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sec = SiftScopeSectionC { p, len: u64::from(len), off: 0, read: ptr::null(), arg: ptr::null_mut() };
+        let sec = Section::from(sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize));
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
-        let hdr_ok = (scube_read_header_inner(ptr::from_ref(&sec), 0, len, &mut h, &mut hlen))?;
+        let hdr_ok = (scube_read_header_inner(sec, 0, len, &mut h, &mut hlen))?;
         if !hdr_ok {
             *ok_out = false;
             return Ok(());
@@ -154,7 +138,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     }
 }
 pub unsafe fn sift_rs_f2a_scube_dump(
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
     a: *const SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -211,7 +195,7 @@ pub unsafe fn sift_rs_f2a_scube_dump(
                 buf.extend_from_slice(isl);
             }
         }
-        si_append(out, &buf)
+        out.append(&buf)
     }
 }
 fn raw_take<'a>(c: &mut WireCurC, n: usize) -> Option<&'a [u8]> {

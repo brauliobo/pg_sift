@@ -1,3 +1,4 @@
+use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sparse_read_and_put_day(
     c: &mut WireCurC,
@@ -24,7 +25,6 @@ pub(crate) unsafe fn sparse_read_and_put_day(
     }
 }
 use super::*;
-use core::ffi::c_void;
 unsafe fn sday_read_cube(
     t: &SiftScopeDayTableC,
     bytes: &[u8],
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
 }
 pub unsafe fn sift_rs_f2a_l1_days_write(
     days: *const SiftScopeDayTableC,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     use sift_f2_cube::day_pack_policy::DayPackMode;
     unsafe {
@@ -258,7 +258,7 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
             }
             lz4_wrap_write_alg_vec(&sp_raw, 2, &mut sp_out);
             if mode == DayPackMode::SparseOnly {
-                return si_append(out, &sp_out);
+                return out.append(&sp_out);
             }
         }
         let (mut dense_raw, mut cb) = (Vec::new(), Vec::new());
@@ -266,9 +266,9 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
         let mut dense_out = Vec::new();
         lz4_wrap_write_alg_vec(&dense_raw, 0, &mut dense_out);
         if mode == DayPackMode::TrialBoth && sp_out.len() < dense_out.len() {
-            return si_append(out, &sp_out);
+            return out.append(&sp_out);
         }
-        si_append(out, &dense_out)
+        out.append(&dense_out)
     }
 }
 unsafe fn write_dense_days_vec(
@@ -376,7 +376,7 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if all.is_null() {
@@ -407,7 +407,7 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
         write_dense_days_vec(dr, &mut raw, &mut cb)?;
         let mut wrapped = Vec::new();
         lz4_wrap_write_alg_vec(&raw, 0, &mut wrapped);
-        si_append(out, &wrapped)
+        out.append(&wrapped)
     }
 }
 pub(crate) unsafe fn l1_excl_fold_days_range_inner(
@@ -475,7 +475,7 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
                         if !compat {
                             c.bad = true;
                         } else {
-                            status = sift_rs_f2a_smonth_merge_cube(months, mc.shape, mid, &mc, ptr::null());
+                            status = sift_rs_f2a_smonth_merge_cube(months, mc.shape, mid, &mc);
                         }
                         mshape = mc.shape;
                         sift_scube_free(&mut mc);

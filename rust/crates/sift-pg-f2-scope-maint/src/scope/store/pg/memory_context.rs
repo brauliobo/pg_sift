@@ -1,5 +1,4 @@
 use super::{access, call_host_out};
-use crate::f2::cube::abi::SiftScopeSectionC;
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::structs::CScopeParts;
 use crate::scope::store::types::{CManifestRead, CSecInput};
@@ -212,13 +211,6 @@ pub(crate) unsafe fn sift_pg_fileset_open_parts_rd(
     Ok(())
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) spill_init(w: *mut c_void, f: *mut HostBufFile, mcxt: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { access::sift_f2s_pg_scope_spill_init(w.cast(), f.cast(), mcxt, err) });
-    pub(crate) spill_append(w: *mut c_void, in_bytes: *const c_void, len: u64) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { access::sift_f2s_pg_scope_spill_append(w.cast(), in_bytes.cast(), len, err) });
-    pub(crate) spill_seal(w: *mut sift_abi::handles::SiftScopeSpill) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { access::sift_f2s_pg_scope_spill_seal(w, err) });
-    pub(crate) spill_seek(w: *mut sift_abi::handles::SiftScopeSpill, off: u64) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { access::sift_f2s_pg_scope_spill_seek(w, off, err) });
-    pub(crate) spill_position(w: *mut sift_abi::handles::SiftScopeSpill, f: *mut HostBufFile, off: u64) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { access::sift_f2s_pg_scope_spill_position(w, f.cast(), off, err) });
-    pub(crate) spill_read(w: *mut c_void, off: u64, len: u64, out_bytes: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { access::sift_f2s_pg_scope_spill_read(w.cast(), out_bytes.cast(), off, len, err) });
-    pub(crate) spill_free(w: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { access::sift_f2s_pg_scope_spill_free(w.cast(), err) });
     pub(crate) sift_pg_colz_require(alg: i32, what: *const c_char) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_colz_require(i64::from(alg), what.cast(), err) });
 }
 pub(crate) unsafe fn sift_pg_w5b_colz_zstd_decomp(
@@ -231,18 +223,6 @@ pub(crate) unsafe fn sift_pg_w5b_colz_zstd_decomp(
     unsafe { sift_pg_colz_require(2, c"scope route chunk".as_ptr())? };
     let (src, dst) = unsafe { (crate::guard::opt_slice(src, clen), crate::guard::opt_slice_mut(dst, rawlen)) };
     unsafe { *ok_out = colz::decompress(SIFT_CC_ALG_ZSTD, src, dst).is_ok() };
-    Ok(())
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_opt_stream_verify_v2(
-    pay: *const SiftScopeSectionC,
-    dir: *const SiftScopeSectionC,
-    magic: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *ok_out = call_host_out(0u64, |v, err| unsafe {
-        access::sift_f2s_pg_opt_stream_verify_v2(pay.cast(), dir.cast(), u64::from(magic), v, err)
-    })? != 0;
     Ok(())
 }
 pub(crate) unsafe fn sift_pg_spool_write_row<R>(spool: *mut c_void, row: *const R) -> Result<(), sift_host::SiftError> {

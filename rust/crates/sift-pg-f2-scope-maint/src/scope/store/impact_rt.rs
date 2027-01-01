@@ -167,7 +167,7 @@ unsafe fn plan_base_impact(
             have_handoff,
             diff.nretired,
             any_cd,
-            meta.part_dir.len,
+            meta.part_dir.len(),
             size_of::<SiftScopeMetaHeaderC>() as u64,
             ledger_first_nbytes,
             out,

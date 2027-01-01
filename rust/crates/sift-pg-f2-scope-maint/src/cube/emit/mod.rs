@@ -1,42 +1,43 @@
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     SEC_SCOPE_ABSORBED, SEC_SCOPE_BASE_BINS, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_DICT, SEC_SCOPE_DIMS_META,
-    SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_EXCL, SEC_SCOPE_HDR,
-    SEC_SCOPE_KEYDIR, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_LAZY_GROUPS,
-    SEC_SCOPE_LIST_CUBE, SEC_SCOPE_LIST_MEAS, SEC_SCOPE_MAP_MEAS, SEC_SCOPE_MEMBER_LIST_CUBE,
-    SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_MONTHMAP, SEC_SCOPE_PAIR_CKPT_V2, SEC_SCOPE_PART_CONTRIB, SEC_SCOPE_TOPK,
-    SIFT_L1_CELL_REL, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP, SIFT_L2_REL_OFF, SIFT_SCOPE_KEY_BLOCK,
-    SIFT_SCOPE_META_VER, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DICT64,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_MEAS,
-    SIFT_SMETA_MAP_MEAS, SIFT_SMETA_META_MAGIC, SIFT_SMETA_NATIVE_V3, SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED,
-    SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK, SIFT_TOPK_COMPACT_GRANS, SiftEmitC,
-    SiftKeyNodeRecC, SiftKeyRecC, SiftOptWritersC, SiftScopeCubeAccC, SiftScopeDictC, SiftScopeDimDescC,
-    SiftScopeDimsMetaHdrC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC,
-    SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePartMapEntryC,
-    SiftScopeRollupDefC, SiftScopeSecEntryC, SiftScopeSectionC, SiftScopeTrailerC, SiftScopeWriteC, StringInfoDataC,
-    sift_f2a_base_bins_write, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_l0_dir_debug_log,
-    sift_f2a_list_meas_write, sift_f2a_map_meas_write, sift_f2a_opt_writers_emit_v2, sift_f2a_part_source_info,
-    sift_f2a_part_source_write, sift_f2a_phase_visit_emit, sift_f2a_scope_write, sift_f2a_scope_write_borrow,
-    sift_f2a_scope_write_flat_fn, sift_f2a_scope_write_pad,
+    SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_EXCL, SEC_SCOPE_HDR, SEC_SCOPE_KEYDIR, SEC_SCOPE_L0_SLICE,
+    SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_LIST_CUBE, SEC_SCOPE_LIST_MEAS, SEC_SCOPE_MAP_MEAS,
+    SEC_SCOPE_MEMBER_LIST_CUBE, SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_MONTHMAP, SEC_SCOPE_PAIR_CKPT_V2,
+    SEC_SCOPE_PART_CONTRIB, SEC_SCOPE_TOPK, SIFT_L1_CELL_REL, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP,
+    SIFT_L2_REL_OFF, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_META_VER, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_SECTIONS_CAP,
+    SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DICT64, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L0_OFF64,
+    SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_MEAS, SIFT_SMETA_MAP_MEAS, SIFT_SMETA_META_MAGIC, SIFT_SMETA_NATIVE_V3,
+    SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK,
+    SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftKeyNodeRecC, SiftKeyRecC, SiftOptWritersC, SiftScopeCubeAccC,
+    SiftScopeDictC, SiftScopeDimDescC, SiftScopeDimsMetaHdrC, SiftScopeGranRefC, SiftScopeL0SliceEntryC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopeMonthCellC,
+    SiftScopeMonthTableC, SiftScopePartMapEntryC, SiftScopeRollupDefC, SiftScopeSecEntryC, SiftScopeSectionC,
+    SiftScopeTrailerC, sift_f2a_base_bins_write, sift_f2a_list_meas_write, sift_f2a_map_meas_write,
+    sift_f2a_part_source_info, sift_f2a_part_source_write, sift_f2a_phase_visit_emit,
 };
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_write;
 use crate::f2::cube::cube::sift_smonth_sort;
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_write, sift_rs_f2a_scube_write_ex};
 use crate::f2::cube::dayblock_emit::{sift_rs_f2a_emit_dayblocks, sift_rs_f2a_emit_excl, sift_rs_f2a_emit_years};
 use crate::f2::cube::native_v3::{sift_rs_f2a_v3_emit_part_cubes, sift_rs_f2a_v3_emit_part_dir};
-use crate::f2::cube::opt_stream::{sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_stream_emit};
+use crate::f2::cube::opt_stream::{emit_opt_streams, sift_rs_f2a_opt_rebind_cube};
 use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_write_pairs;
 use crate::f2::cube::ring_io::sift_rs_f2a_scope_topk_write;
 use crate::f2::cube::route_parts::{
     sift_rs_f2a_ent_route_delta_merge, sift_rs_f2a_ent_route_union, sift_rs_f2a_ent_route_write_parts,
 };
 use crate::f2::cube::topk::sift_hdr_rings;
-use crate::f2::cube::wire::{put_var, si_append, wire_zig};
-use crate::f2::cube::{align8_u64, palloc, pfree};
+use crate::f2::cube::wire::{put_var, wire_zig};
+use crate::f2::cube::{align8_u64, pfree};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::PgBytes;
+use sift_pg_f2_storage::host::record_bytes;
 pub(crate) mod object_out;
 pub mod sections;
 pub(crate) mod tail;
@@ -70,8 +71,8 @@ pub(crate) const fn scope_monthmap_offset(m: &SiftScopeMetaC, r: &SiftScopeL2Roo
     }
 }
 #[inline]
-pub(crate) const fn bytes_fit(s: &SiftScopeSectionC, off: u64, len: u64) -> bool {
-    off <= s.len && len <= s.len - off
+pub(crate) const fn bytes_fit(s: Section<'_>, off: u64, len: u64) -> bool {
+    off <= s.len() && len <= s.len() - off
 }
 pub(crate) fn sift_block_end(nr: &SiftScopeL1NodeC) -> u64 {
     if nr.excl_len > 0 {
@@ -111,10 +112,7 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub unsafe fn sift_rs_f2a_sdict_write(
-    dr: &SiftScopeDictC,
-    out: *mut StringInfoDataC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_sdict_write(dr: &SiftScopeDictC, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut off = 0u64;
         let len_s = opt_slice(dr.len, (dr.n) as usize);
@@ -138,21 +136,21 @@ pub unsafe fn sift_rs_f2a_sdict_write(
             off += u64::from(len_s[i as usize]);
         }
         hdr.extend_from_slice(&(off as u32).to_ne_bytes());
-        si_append(out.cast(), &hdr)?;
-        let str_arr_s = opt_slice(dr.str_arr, (dr.n) as usize);
-        let len_s = opt_slice(dr.len, (dr.n) as usize);
+        out.append(&hdr)?;
+        let str_arr_s = sift_pg_base::guard::opt_slice(dr.str_arr, (dr.n) as usize);
+        let len_s = sift_pg_base::guard::opt_slice(dr.len, (dr.n) as usize);
         for i in 0..dr.n {
             let (sp, sl) = (str_arr_s[i as usize], len_s[i as usize] as usize);
             if sl > 0 {
-                let slice = opt_slice(sp.cast::<u8>(), sl);
-                si_append(out.cast(), slice)?;
+                let slice = sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl);
+                out.append(slice)?;
             }
         }
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_sdict_write_stream(
-    out: *mut SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     d: *const SiftScopeDictC,
     wide: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -164,15 +162,15 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
         }
         let is_wide = total > u64::from(u32::MAX);
         *wide = is_wide;
-        sift_f2a_scope_write(out, ptr::from_ref(&dr.n).cast(), 4)?;
+        out.put(&dr.n)?;
         let mut off = 0u64;
         let len_s = opt_slice(dr.len, dr.n as usize);
         for i in 0..=dr.n {
             let st = if is_wide {
-                sift_f2a_scope_write(out, ptr::from_ref(&off).cast(), 8)
+                out.put(&off)
             } else {
                 let o32 = off as u32;
-                sift_f2a_scope_write(out, ptr::from_ref(&o32).cast(), 4)
+                out.put(&o32)
             };
             st?;
             if i < dr.n {
@@ -184,7 +182,7 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
         for i in 0..dr.n {
             let (sp, sl) = (str_arr_s[i as usize], u64::from(len_s[i as usize]));
             if sl > 0 {
-                sift_f2a_scope_write(out, sp.cast(), sl)?;
+                out.append(opt_slice(sp.cast(), sl as usize))?;
             }
         }
         Ok(())
@@ -203,7 +201,7 @@ fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64) -> Result<(), sift_h
     }
 }
 pub unsafe fn sift_rs_f2a_put_refs(
-    out: *mut StringInfoDataC,
+    out: &mut dyn ScopeOut,
     refs: *const SiftScopeGranRefC,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -219,7 +217,7 @@ pub unsafe fn sift_rs_f2a_put_refs(
             put_var(&mut buf, u64::from(rf.slice_id.wrapping_add(1)));
             prev = g;
         }
-        si_append(out.cast(), &buf)
+        out.append(&buf)
     }
 }
 pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
@@ -233,7 +231,7 @@ pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) 
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
-    blk: *mut StringInfoDataC,
+    blk: &mut PgBytes<'_>,
     months: *const SiftScopeMonthTableC,
     all_off: u32,
     all_len: u32,
@@ -242,34 +240,26 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
     dir_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (br, mt) = {
-            sift_f2a_phase_visit_emit(0);
-            (&mut *blk, &*months)
-        };
+        sift_f2a_phase_visit_emit(0);
+        let mt = &*months;
         let mut cells = Vec::with_capacity(mt.n as usize);
         let e_s = opt_slice(mt.e, (mt.n) as usize);
         for i in 0..mt.n {
-            let mut at = br.len as u32;
+            let mut at = blk.len() as u32;
             let me = &e_s[i as usize];
-            sift_rs_f2a_scube_write_ex(blk.cast(), &me.cube, opt, top2_min_rows)?;
-            let len = (br.len as u32) - at;
+            sift_rs_f2a_scube_write_ex(blk, &me.cube, opt, top2_min_rows)?;
+            let len = blk.len() as u32 - at;
             if opt.is_null() && mt.n == 1 && len == all_len {
-                let same = opt_slice(br.data.add(all_off as usize).cast::<u8>(), len as usize)
-                    == opt_slice(br.data.add(at as usize).cast::<u8>(), len as usize);
-                if same {
-                    br.len = at as i32;
+                let bytes = blk.as_slice();
+                if bytes[all_off as usize..][..len as usize] == bytes[at as usize..] {
+                    blk.truncate(at as usize);
                     at = all_off;
                 }
             }
             cells.push(SiftScopeMonthCellC { month_id: me.month_id, cube_off: at, cube_len: len });
         }
-        let dir = br.len as u32;
-        if !cells.is_empty() {
-            let bytes = opt_slice(cells.as_ptr().cast::<u8>(), cells.len() * size_of::<SiftScopeMonthCellC>());
-            si_append(blk.cast(), bytes)?;
-        }
-        *dir_out = dir;
-        Ok(())
+        *dir_out = blk.len() as u32;
+        blk.append(record_bytes(&cells))
     }
 }
 fn same_cube_inline(
@@ -283,25 +273,15 @@ fn same_cube_inline(
         return Ok(());
     }
     unsafe {
-        let sa_d = palloc(1024, false).cast::<c_char>();
-        let sb_d = palloc(1024, false).cast::<c_char>();
-        let mut sa = StringInfoDataC { data: sa_d, len: 0, maxlen: 1024, cursor: 0 };
-        let mut sb = StringInfoDataC { data: sb_d, len: 0, maxlen: 1024, cursor: 0 };
-        let mut st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast(), ar);
-        if st.is_ok() {
-            st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), br);
-        }
-        if st.is_ok() && sa.len == sb.len {
-            *eq_out = opt_slice(sa.data.cast::<u8>(), sa.len.max(0) as usize)
-                == opt_slice(sb.data.cast::<u8>(), sb.len.max(0) as usize);
-        }
-        pfree(sa.data);
-        pfree(sb.data);
-        st
+        let (mut sa, mut sb) = (Vec::new(), Vec::new());
+        sift_rs_f2a_scube_write(&mut sa, ar)?;
+        sift_rs_f2a_scube_write(&mut sb, br)?;
+        *eq_out = sa == sb;
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
-    blk: *mut StringInfoDataC,
+    blk: &mut PgBytes<'_>,
     root: &mut SiftScopeL2RootC,
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
@@ -309,10 +289,10 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (br, rr, mt) = (&mut *blk, &mut *root, &*months);
-        rr.all_cube_off = br.len as u32;
-        sift_rs_f2a_scube_write_ex(blk.cast(), all, opt, top2_min_rows)?;
-        rr.all_cube_len = (br.len as u32) - rr.all_cube_off;
+        let (rr, mt) = (&mut *root, &*months);
+        rr.all_cube_off = blk.len() as u32;
+        sift_rs_f2a_scube_write_ex(blk, all, opt, top2_min_rows)?;
+        rr.all_cube_len = blk.len() as u32 - rr.all_cube_off;
         sift_smonth_sort(months);
         if mt.n > u32::from(u16::MAX) {
             let msg = format!("scope summary month count {} exceeds {} limit", mt.n, u16::MAX);
@@ -331,9 +311,8 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
             if reuse_all {
                 let mid = (&*mt.e).month_id;
                 let cell = SiftScopeMonthCellC { month_id: mid, cube_off: rr.all_cube_off, cube_len: rr.all_cube_len };
-                rr.month_dir_off = br.len as u32;
-                let bytes = opt_slice(ptr::from_ref(&cell).cast::<u8>(), size_of::<SiftScopeMonthCellC>());
-                return si_append(blk.cast(), bytes);
+                rr.month_dir_off = blk.len() as u32;
+                return blk.append(record_bytes(core::slice::from_ref(&cell)));
             }
             return sift_rs_f2a_scope_write_months_ex(
                 blk,
@@ -346,19 +325,5 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
             );
         }
         Ok(())
-    }
-}
-pub unsafe fn sift_rs_f2a_scope_write_flat(
-    arg: *mut c_void,
-    bytes: *const u8,
-    n: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_emit(1);
-        if n == 0 {
-            return Ok(());
-        }
-        let sl = opt_slice(bytes.cast::<u8>(), n as usize);
-        si_append(arg, sl)
     }
 }

@@ -1,7 +1,9 @@
+use crate::cube::abi::SiftScopePoolC;
+use crate::cube::out::OutRef;
 pub(crate) use crate::f2::consts::SIFT_DERIVED_BUILDING;
 use crate::f2::cube::abi::{
     SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeParMergePlanC, SiftScopePoolBudgetC, SiftScopeRowHitsC,
-    SiftScopeShapeC, SiftScopeWriteC, StringInfoDataC,
+    SiftScopeShapeC, StringInfoDataC,
 };
 pub(crate) use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_DERIVED_STALE};
 use crate::scope::store::PgBackendRaw;
@@ -146,7 +148,7 @@ pub use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 pub use crate::shared::CExtVec;
 /// C ABI mirror of `SiftPartMove` (40 bytes).
 pub use crate::shared::CPartMove;
-/// C ABI mirror of `SiftScopeBuildSpec` (2688 bytes).
+/// C ABI mirror of `SiftScopeBuildSpec` (2696 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeBuildSpec {
@@ -186,8 +188,8 @@ pub struct CScopeBuildSpec {
     pub append_dict_len: *const u32,
     pub append_dict_n: u32,
     pub _pad3: u32,
-    pub output: *mut SiftScopeWriteC,
-    pub scratch: *mut SiftScopeWriteC,
+    pub output: OutRef,
+    pub scratch: *mut SiftScopePoolC,
     pub partial: bool,
     pub multi_part_ids: bool,
     pub l1_full_shape: bool,
@@ -209,8 +211,8 @@ pub struct CScopeBuildSpec {
     pub retired_lossless: bool,
     pub _pad6: [u8; 6],
     pub absorbed: *const SiftScopeAbsorbedC,
-    pub old_src: *const c_void,
-    pub taken_src: *const c_void,
+    pub old_src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub taken_src: *const crate::cube::abi::SiftScopeGranSourceC,
     pub moves: bool,
     pub _pad7: [u8; 7],
     pub held: *const SiftScopeRowHitsC,
@@ -219,42 +221,10 @@ pub struct CScopeBuildSpec {
 sift_pg_base::from_zeros!(CScopeBuildSpec);
 /// C ABI mirror of `SiftScopeInput` (4056 bytes).
 pub use crate::f2::scope::store::types::CScopeInput;
-pub use sift_pg_f2_storage::host::CScopeDimPlan;
-/// C ABI mirror of `SiftLz4Reader` (1376 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CLz4Reader {
-    pub _head: [u8; 24],
-    pub blk: u32,
-    pub nslots: u32,
-    pub raw_len: u64,
-    pub _tail: [u8; 1336],
-}
-sift_pg_base::from_zeros!(CLz4Reader);
-/// C ABI mirror of `SiftHandoffWriter` (1456 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CHandoffWriter {
-    pub _head: [u8; 24],
-    pub raw_len: u64,
-    pub _mid: [u8; 24],
-    pub file: *mut sift_abi::HostBufFile,
-    pub _tail: [u8; 1392],
-}
-/// C ABI mirror of `SiftHandoffReader` (1392 bytes; 1456 under `testing`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CHandoffReader {
-    pub _head: [u8; 8],
-    pub file: *mut sift_abi::HostBufFile,
-    pub lz4: CLz4Reader,
-    #[cfg(feature = "testing")]
-    pub _tail: [u8; 64],
-}
-sift_pg_base::from_zeros!(CHandoffReader);
 /// C ABI mirror of `SiftMemTracker` (112 bytes).
 pub use sift_pg_base::abi::engine::CMemTracker;
-/// C ABI mirror of `FuseScope` (35168 bytes).
+pub use sift_pg_f2_storage::host::CScopeDimPlan;
+/// C ABI mirror of `FuseScope` (35176 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CFuseScope {
@@ -286,7 +256,7 @@ pub use sift_pg_f2_storage::host::{CF2ScopeFuse, CFuseBuilder, CFuseHdr};
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFuseParSrcs {
     pub files: *mut *mut sift_abi::HostBufFile,
-    pub readers: *mut CLz4Reader,
+    pub readers: *mut crate::f2::cube::spill::Spill,
     pub metas: *mut crate::f2::cube::abi::SiftScopeMetaC,
     pub src: *mut crate::f2::cube::abi::SiftScopeMergeSrcC,
     pub reader_open: *mut bool,
@@ -325,29 +295,23 @@ const _: () = {
     assert!(size_of::<CExtVec>() == 16);
     assert!(size_of::<CPartMove>() == 40);
     assert!(size_of::<CScopeHandoffPlan>() == 4584);
-    assert!(size_of::<CScopeBuildSpec>() == 2688);
+    assert!(size_of::<CScopeBuildSpec>() == 2696);
     assert!(offset_of!(CScopeBuildSpec, map_meas) == 2120);
     assert!(offset_of!(CScopeBuildSpec, extra_leaf) == 2170);
     assert!(offset_of!(CScopeBuildSpec, stamps) == 2228);
     assert!(offset_of!(CScopeBuildSpec, dim_desc) == 2300);
     assert!(offset_of!(CScopeBuildSpec, output) == 2520);
-    assert!(offset_of!(CScopeBuildSpec, absorbed) == 2640);
-    assert!(offset_of!(CScopeBuildSpec, source) == 2680);
+    assert!(offset_of!(CScopeBuildSpec, absorbed) == 2648);
+    assert!(offset_of!(CScopeBuildSpec, source) == 2688);
     assert!(size_of::<CScopeInput>() == 4056);
     assert!(size_of::<CScopeDimPlan>() == 32);
     assert!(size_of::<CHandoffLen>() == 24);
-    assert!(size_of::<CLz4Reader>() == 1376);
-    assert!(size_of::<CHandoffWriter>() == 1456);
-    #[cfg(not(feature = "testing"))]
-    assert!(size_of::<CHandoffReader>() == 1392);
-    #[cfg(feature = "testing")]
-    assert!(size_of::<CHandoffReader>() == 1456);
     assert!(size_of::<CMemTracker>() == 112);
-    assert!(size_of::<CFuseScope>() == 35168);
+    assert!(size_of::<CFuseScope>() == 35176);
     assert!(offset_of!(CFuseScope, spec) == 16784);
-    assert!(offset_of!(CFuseScope, merge_plan) == 19600);
+    assert!(offset_of!(CFuseScope, merge_plan) == 19608);
     assert!(size_of::<CFuseHdr>() == 104);
-    assert!(size_of::<CFuseBuilder>() == 20056);
+    assert!(size_of::<CFuseBuilder>() == 19968);
     assert!(size_of::<CF2ScopeFuse>() == 280);
     assert!(size_of::<CFuseParSrcs>() == 56);
     assert!(size_of::<CBuildSharedCodecs>() == 13616);

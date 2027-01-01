@@ -1,16 +1,5 @@
 //! Pure-Rust data records and constants extracted from `sift-pg-f2-scope-maint` (`#![forbid(unsafe_code)]`).
 
-/// Exact C ABI mirror of `SiftScopeZone` (24 bytes).
-#[repr(C)]
-#[derive(Debug, Copy, Clone, Default)]
-pub struct CScopeZone {
-    pub min: i64,
-    pub max: i64,
-    pub nnull: u32,
-    pub has_min_max: bool,
-    pub _pad: [u8; 3],
-}
-
 /// Exact C ABI mirror of `SiftF2CachedSlabRef` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]

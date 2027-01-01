@@ -61,13 +61,13 @@ sift_f2s_is_table(const SiftF2Store *store)
 {
 	return store->host->host_kind == SIFT_F2_HOST_TABLE;
 }
-#define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[171])
-#define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[172])
-#define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[173])
+#define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[130])
+#define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[131])
+#define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[132])
 extern bool sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg, bool missing_ok);
 extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
-#define sift_f2s_int_type ((bool (*)(Oid type)) sift_vtbl_f2_scope_host_pg[43])
+#define sift_f2s_int_type ((bool (*)(Oid type)) sift_vtbl_f2_scope_host_pg[30])
 struct SiftColDeltaGranMap;
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
 extern Snapshot sift_f2s_fresh_snapshot(void);
@@ -131,293 +131,7 @@ typedef struct SiftMapProjection
 struct SiftPreaggPart;
 typedef struct SiftScopeDimPlan SiftScopeDimPlan;
 struct FileSet;
-#define sift_f2s_dims_of ((void (*)(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta)) sift_vtbl_f2_scope_host_pg[41])
-static inline void
-sift_scope_spill_init_blk(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name, uint32 blk, uint32 nslots)
-{
-	*s = (SiftScopeSpill) {.file = file, .mcxt = mcxt, .name = name, .blk = blk, .nslots = Min(nslots, SIFT_SCOPE_SPILL_SLOTS)};
-}
-static inline void
-sift_scope_spill_position(SiftScopeSpill *s, BufFile *file, uint64 off)
-{
-	int64		blk = (int64) (off / BLCKSZ);
-	off_t		rem = (off_t) (off % BLCKSZ);
-	if (BufFileSeekBlock(file, blk) != 0 || (rem != 0 && BufFileSeek(file, 0, rem, SEEK_CUR) != 0))
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in %s file: %m", s->name)));
-}
-static inline uint64
-spill_file_offset(const SiftScopeSpill *s, uint64 off)
-{
-	return off - Min(off, s->prefix_cap);
-}
-static inline void
-sift_scope_spill_seek(SiftScopeSpill *s, uint64 off)
-{
-	sift_scope_spill_position(s, s->file, spill_file_offset(s, off));
-}
-static inline void
-sift_scope_spill_index(SiftScopeSpill *s, uint32 bytes, uint8 lz4)
-{
-	sift_phase_visit(sift_resource_id(scope_spill_encode, scope_spill_index_visits, count));
-	const uint32 n = s->nblks;
-	const uint64 end = s->disk_len + bytes;
-	if (n == UINT32_MAX)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("%s has too many blocks", s->name),
-							errhint("Use fewer scope keys or partitions per summary build.")));
-	if (n < SIFT_SCOPE_SPILL_PAGE)
-	{
-		s->blk_off[n + 1] = end;
-		s->blk_lz4[n] = lz4;
-		s->count++;
-	}
-	else
-	{
-		if (n == SIFT_SCOPE_SPILL_PAGE)
-		{
-			s->offsets = BufFileCreateTemp(false);
-			s->flags = BufFileCreateTemp(false);
-			BufFileWrite(s->offsets, s->blk_off, sizeof(s->blk_off));
-			BufFileWrite(s->flags, s->blk_lz4, sizeof(s->blk_lz4));
-		}
-		if (s->dir_seek)
-		{
-			sift_scope_spill_position(s, s->offsets, sizeof(uint64) * ((uint64) n + 1));
-			sift_scope_spill_position(s, s->flags, n);
-			s->dir_seek = false;
-		}
-		BufFileWrite(s->offsets, &end, sizeof(end));
-		BufFileWrite(s->flags, &lz4, 1);
-	}
-	s->disk_len = end;
-	s->nblks++;
-}
-static inline uint32
-sift_scope_spill_window(SiftScopeSpill *s, uint32 blk)
-{
-	sift_phase_visit(sift_resource_id(scope_spill_encode, scope_spill_window_visits, count));
-	if (blk - s->first >= s->count)
-	{
-		const uint32 first = blk - blk % SIFT_SCOPE_SPILL_PAGE;
-		const uint32 count = Min(SIFT_SCOPE_SPILL_PAGE, s->nblks - first);
-		const uint32 keep = s->count && first == s->first + s->count;
-		const bool local = s->offsets != NULL;
-		const uint64 base = local ? 0 : s->disk_len;
-		const uint64 flags = local ? 0 : base + ((uint64) s->nblks + 1) * sizeof(uint64);
-		BufFile    *off_file = local ? s->offsets : s->file;
-		BufFile    *flag_file = local ? s->flags : s->file;
-		if (keep)
-			s->blk_off[0] = s->blk_off[s->count];
-		sift_scope_spill_position(s, off_file, base + (uint64) (first + keep) * sizeof(uint64));
-		BufFileReadExact(off_file, s->blk_off + keep, (count + 1 - keep) * sizeof(uint64));
-		sift_scope_spill_position(s, flag_file, flags + first);
-		BufFileReadExact(flag_file, s->blk_lz4, count);
-		s->dir_seek = local;
-		s->first = first;
-		s->count = count;
-		s->refills++;
-	}
-	return blk - s->first;
-}
-static inline void
-spill_write(SiftScopeSpill *s, const char *src, uint32 bytes)
-{
-	sift_phase_visit(sift_resource_id(scope_spill_encode, spill_write_visits, count));
-	if (s->need_seek)
-	{
-		sift_scope_spill_seek(s, s->disk_len);
-		s->need_seek = false;
-	}
-	if (s->owns_prefix && s->disk_len + bytes > s->prefix_cap)
-	{
-		BufFileWrite(s->file, s->prefix, s->disk_len);
-		pfree(s->prefix);
-		s->prefix = NULL;
-		s->prefix_cap = 0;
-		s->owns_prefix = false;
-	}
-	if (s->disk_len < s->prefix_cap)
-	{
-		const uint32 take = Min(bytes, s->prefix_cap - s->disk_len);
-		memcpy(s->prefix + s->disk_len, src, take);
-		src += take;
-		bytes -= take;
-	}
-	if (bytes != 0)
-		BufFileWrite(s->file, src, bytes);
-}
-static inline int
-sift_scope_spill_codec(void)
-{
-	return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
-}
-static inline void
-sift_scope_spill_flush(SiftScopeSpill *s)
-{
-	sift_phase_visit(sift_resource_id(scope_spill_encode, scope_spill_flush_visits, count));
-	MemoryContext old;
-	char	   *packed = NULL;
-	const char *src = s->wbuf;
-	uint32		bytes = s->wlen;
-	bool		lz4 = false;
-	const int	codec = sift_scope_spill_codec();
-	if (bytes == 0)
-		return;
-	old = MemoryContextSwitchTo(s->mcxt);
-	if (sift_colz_available(codec))
-	{
-		const Size cap = sift_colz_bound(codec, s->wlen);
-		packed = palloc(cap);
-		const int	level = codec != SIFT_CC_ALG_ZSTD ? 1
-						  : (s->wlen <= BLCKSZ ? 1
-							 : (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) <= (Size) 2048 * 1024 ? 12 : 1));
-		const Size	clen = sift_colz_compress(codec, level, src, s->wlen, packed, cap);
-		if (clen > 0 && clen < bytes)
-		{
-			src = packed;
-			bytes = (uint32) clen;
-			lz4 = true;
-		}
-	}
-	spill_write(s, src, bytes);
-	if (packed != NULL)
-		pfree(packed);
-	sift_scope_spill_index(s, bytes, lz4);
-	s->wlen = 0;
-	MemoryContextSwitchTo(old);
-}
-static inline void
-sift_scope_spill_append(SiftScopeSpill *s, const char *src, uint64 len)
-{
-	if (s->wbuf == NULL)
-		s->wbuf = MemoryContextAlloc(s->mcxt, s->blk);
-	s->raw_len += len;
-	while (len > 0)
-	{
-		uint32 take = (uint32) Min((uint64) (s->blk - s->wlen), len);
-		memcpy(s->wbuf + s->wlen, src, take);
-		s->wlen += take;
-		src += take;
-		len -= take;
-		if (s->wlen == s->blk)
-		{
-			sift_scope_spill_flush(s);
-			CHECK_FOR_INTERRUPTS();
-		}
-	}
-}
-static inline void
-spill_read_encoded(SiftScopeSpill *s, uint64 off, char *dst, Size len)
-{
-	sift_phase_visit(sift_resource_id(scope_spill_encode, spill_read_encoded_visits, count));
-	if (off < s->prefix_cap)
-	{
-		const Size take = Min(len, s->prefix_cap - off);
-		memcpy(dst, s->prefix + off, take);
-		dst += take;
-		len -= take;
-	}
-	if (len != 0)
-		BufFileReadExact(s->file, dst, len);
-}
-static inline uint32
-spill_encoded_size(SiftScopeSpill *s, uint32 i, uint32 blk, uint32 raw)
-{
-	const uint64 span = s->blk_off[i + 1] - s->blk_off[i];
-	const bool lz4 = s->blk_lz4[i] != 0;
-	if (lz4 ? span == 0 || span >= raw : span != raw)
-		SIFT_DAMAGE_OTHER_DATA(errmsg("%s: block %u spans %llu bytes for %u", s->name, blk, (unsigned long long) span, raw),
-						errhint("Retry the scope build and check temporary storage."));
-	return (uint32) span;
-}
-static inline void
-sift_scope_spill_read_block(SiftScopeSpill *s, uint32 blk, uint32 raw, char *dst, char **compressed, Size *capacity)
-{
-	const uint32 i = sift_scope_spill_window(s, blk);
-	const uint32 span = spill_encoded_size(s, i, blk, raw);
-	sift_phase_visit(sift_resource_id(scope_spill_encode, scope_spill_read_block_visits, count));
-	if (s->blk_lz4[i])
-	{
-		if (span > *capacity)
-		{
-			*compressed = *compressed == NULL ? palloc((Size) span) : repalloc(*compressed, (Size) span);
-			*capacity = (Size) span;
-		}
-		spill_read_encoded(s, s->blk_off[i], *compressed, (Size) span);
-		SIFT_INVARIANT(sift_colz_decompress(sift_scope_spill_codec(), *compressed, (Size) span, dst, raw),
-					   "%s: damaged compressed spill block", s->name);
-	}
-	else
-		spill_read_encoded(s, s->blk_off[i], dst, raw);
-}
-static inline const char *
-sift_scope_spill_fetch(SiftScopeSpill *s, uint32 blk, uint32 raw)
-{
-	uint32 victim = 0;
-	uint32 nslots = Min(s->nblks, s->nslots);
-	char *compressed = NULL;
-	Size capacity = 0;
-	for (uint32 i = 0; i < nslots; i++)
-	{
-		if (s->rlru[i] != 0 && s->rblk[i] == blk)
-		{
-			s->rlru[i] = ++s->lru_clock;
-			return s->rbuf[i];
-		}
-		if (s->rlru[i] == 0 || (s->rlru[victim] != 0 && s->rlru[i] < s->rlru[victim]))
-			victim = i;
-	}
-	if (s->rbuf[victim] == NULL)
-		s->rbuf[victim] = MemoryContextAlloc(s->mcxt, s->blk);
-	const uint32 i = sift_scope_spill_window(s, blk);
-	sift_scope_spill_seek(s, s->blk_off[i]);
-	s->need_seek = true;
-	sift_scope_spill_read_block(s, blk, raw, s->rbuf[victim], &compressed, &capacity);
-	if (compressed != NULL)
-		pfree(compressed);
-	s->rblk[victim] = blk;
-	s->rlru[victim] = ++s->lru_clock;
-	s->blks_decompressed++;
-	s->bytes_decompressed += raw;
-	return s->rbuf[victim];
-}
-static inline void
-sift_scope_spill_read(SiftScopeSpill *s, uint64 off, uint64 len, char *dst)
-{
-	while (len > 0)
-	{
-		uint32 blk = (uint32) (off / s->blk);
-		uint32 boff = (uint32) (off % s->blk);
-		uint32 raw = (uint32) Min((uint64) s->blk, s->raw_len - (uint64) blk * s->blk);
-		uint32 take = (uint32) Min((uint64) (raw - boff), len);
-		const char *block = blk == s->nblks ? s->wbuf : sift_scope_spill_fetch(s, blk, raw);
-		memcpy(dst, block + boff, take);
-		off += take;
-		dst += take;
-		len -= take;
-	}
-}
-static inline void
-sift_scope_spill_seal(SiftScopeSpill *s)
-{
-	sift_scope_spill_flush(s);
-	if (s->wbuf != NULL)
-		pfree(s->wbuf);
-	s->wbuf = NULL;
-}
-static inline void
-sift_scope_spill_free(SiftScopeSpill *s)
-{
-	if (s->wbuf != NULL)
-		pfree(s->wbuf);
-	if (s->owns_prefix)
-		pfree(s->prefix);
-	sift_buffile_close(&s->offsets);
-	sift_buffile_close(&s->flags);
-	for (uint32 i = 0; i < SIFT_SCOPE_SPILL_SLOTS; i++)
-		if (s->rbuf[i] != NULL)
-			pfree(s->rbuf[i]);
-	*s = (SiftScopeSpill) {0};
-}
+#define sift_f2s_dims_of ((void (*)(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta)) sift_vtbl_f2_scope_host_pg[28])
 #include "core/host.h"
 #include "core/f2/meta.h"
 #include <errno.h>
@@ -489,8 +203,8 @@ typedef struct SiftTierSrc
 typedef struct SiftTierBackend SiftTierBackend;
 #define SIFT_TIER_FETCH_BATCH 8
 typedef struct SiftTierCache SiftTierCache;
-#define sift_tier_cache_prime ((SiftTierStatus (*)(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[330])
-#define sift_tier_check_object ((SiftTierStatus (*)(SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[331])
+#define sift_tier_cache_prime ((SiftTierStatus (*)(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[329])
+#define sift_tier_check_object ((SiftTierStatus (*)(SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[330])
 typedef struct SiftTierVia
 {
 	SiftTierBackend *be;
@@ -519,10 +233,10 @@ typedef struct SiftTierRemote
 	uint64		leaf_clock;
 	SiftTierPrefetch *pf;			/* active scan's async prefetch pipeline, or NULL */
 } SiftTierRemote;
-#define sift_tier_remote_open ((SiftTierStatus (*)(const SiftTierVia *via, const char *key, const SiftTierPartRef *ref, SiftTierRemote **out, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[345])
-#define sift_tier_remote_read ((SiftTierStatus (*)(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uint64 len, void *dst, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[346])
+#define sift_tier_remote_open ((SiftTierStatus (*)(const SiftTierVia *via, const char *key, const SiftTierPartRef *ref, SiftTierRemote **out, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[344])
+#define sift_tier_remote_read ((SiftTierStatus (*)(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uint64 len, void *dst, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[345])
 struct SiftByteRange;
-#define sift_tier_remote_read_ranges ((SiftTierStatus (*)(const SiftTierVia *via, SiftTierRemote *r, const struct SiftByteRange *reqs, int nreqs, char *dst, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[347])
+#define sift_tier_remote_read_ranges ((SiftTierStatus (*)(const SiftTierVia *via, SiftTierRemote *r, const struct SiftByteRange *reqs, int nreqs, char *dst, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[346])
 typedef struct SiftCurl SiftCurl;
 typedef struct SiftCurlReq
 {
@@ -548,7 +262,7 @@ typedef struct SiftCurlReq
 } SiftCurlReq;
 #define sift_curl_perform ((SiftTierStatus (*)(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[44])
 typedef struct SiftTierRawRange SiftTierRawRange;
-#define sift_tier_pf_open ((SiftTierPrefetch *(*)(const SiftTierVia *via, SiftTierRemote *r)) sift_vtbl_f2_storage_host_pg[339])
+#define sift_tier_pf_open ((SiftTierPrefetch *(*)(const SiftTierVia *via, SiftTierRemote *r)) sift_vtbl_f2_storage_host_pg[338])
 extern void sift_tier_pf_close(SiftTierPrefetch *pf);
 extern void sift_tier_pf_enqueue(SiftTierPrefetch *pf, const SiftTierRawRange *raw, int nraw);
 extern void sift_tier_pf_advance(SiftTierPrefetch *pf, uint64 cursor_off);
@@ -568,7 +282,7 @@ typedef struct SiftTtlPolicy
 	char	   *col;
 	int64		retention_us;
 } SiftTtlPolicy;
-#define sift_tier_policy_by_id ((void (*)(Relation rel, uint32 policy_id, SiftTierPolicy *out)) sift_vtbl_f2_storage_host_pg[340])
+#define sift_tier_policy_by_id ((void (*)(Relation rel, uint32 policy_id, SiftTierPolicy *out)) sift_vtbl_f2_storage_host_pg[339])
 typedef struct SiftTierPolicyRow
 {
 	Oid			relid;
@@ -576,14 +290,14 @@ typedef struct SiftTierPolicyRow
 	uint64		scope_id;
 } SiftTierPolicyRow;
 extern void sift_tier_define_gucs(void);
-#define sift_tier_backend ((SiftTierBackend *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[328])
-#define sift_tier_cache ((SiftTierCache *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[329])
-#define sift_tier_raise ((void (*)(SiftTierStatus st, const SiftTierErr *err, const char *what)) sift_vtbl_f2_storage_host_pg[341])
+#define sift_tier_backend ((SiftTierBackend *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[327])
+#define sift_tier_cache ((SiftTierCache *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[328])
+#define sift_tier_raise ((void (*)(SiftTierStatus st, const SiftTierErr *err, const char *what)) sift_vtbl_f2_storage_host_pg[340])
 extern void sift_tier_host_prime(Relation rel, const SiftPartDesc *const *parts, int n);
-#define sift_tier_refs ((const SiftTierPartRef *(*)(Relation rel, int *n)) sift_vtbl_f2_storage_host_pg[343])
-#define sift_tier_ref_find ((bool (*)(Relation rel, uint64 part_gen, SiftTierPartRef *out)) sift_vtbl_f2_storage_host_pg[342])
-#define sift_tier_refs_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_storage_host_pg[344])
-#define sift_tier_cutoff ((int64 (*)(const SiftF2Store *store, int slot, TimestampTz now, int64 span_us)) sift_vtbl_f2_storage_host_pg[333])
+#define sift_tier_refs ((const SiftTierPartRef *(*)(Relation rel, int *n)) sift_vtbl_f2_storage_host_pg[342])
+#define sift_tier_ref_find ((bool (*)(Relation rel, uint64 part_gen, SiftTierPartRef *out)) sift_vtbl_f2_storage_host_pg[341])
+#define sift_tier_refs_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_storage_host_pg[343])
+#define sift_tier_cutoff ((int64 (*)(const SiftF2Store *store, int slot, TimestampTz now, int64 span_us)) sift_vtbl_f2_storage_host_pg[332])
 extern void sift_tier_check_remote(Relation rel);
 #ifndef CURLINC_CURL_H
 typedef void CURL;

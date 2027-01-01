@@ -721,7 +721,6 @@ pub unsafe fn add_row(
                     *&raw const c.shape,
                     month,
                     c as *const SiftScopeCubeAccC,
-                    ptr::null_mut(),
                 )?;
             }
             return Ok(());

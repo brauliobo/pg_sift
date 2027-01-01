@@ -1,4 +1,6 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::object::root_at;
 #[derive(Default)]
 pub(super) struct SbldPcontribInfo {
     pub(super) track: bool,
@@ -66,22 +68,20 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
         };
         let has_time = time_leaf >= 0;
         let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        let mut lo = 0u32;
-        let mut hi = 0u32;
-        let st = sift_rs_f2a_pcontrib_key_range(pcw_sec, &*pcw_hdr, kr.ord, &mut lo, &mut hi);
-        if !st.is_ok() || lo == hi {
-            return st.map(|()| false);
+        let dir = ContribDir::packed((*pcw_sec).get(), &*pcw_hdr);
+        let span = dir.key_range(kr.ord)?;
+        if span.is_empty() {
+            return Ok(false);
         }
-        let esz = size_of::<SiftScopePartContribEntryC>() as u64;
-        let dir_off = (&*pcw_hdr).dir_off;
-        for i in lo..hi {
-            let e: SiftScopePartContribEntryC = (crate::f2::cube::read_pod(pcw_sec, dir_off + u64::from(i) * esz))?;
-            let (owned, bytes) = (crate::f2::cube::bytes_view(pcw_sec, e.cube_off, u64::from(e.cube_len)))?;
+        let nparts = span.len();
+        for i in span {
+            let e = dir.entry(i)?;
+            let bytes = dir.cubes.view(e.off, u64::from(e.len))?;
             let mut ex = ptr::null_mut();
             let mut fok = false;
             let st = sift_rs_f2a_pcontrib_fold_blob(
-                bytes,
-                e.cube_len,
+                bytes.as_ptr().cast(),
+                e.len,
                 shape,
                 has_time,
                 dual,
@@ -91,7 +91,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                 &mut ex,
                 &mut fok,
             );
-            pfree(owned);
+            drop(bytes);
             if !st.is_ok() {
                 if !ex.is_null() {
                     sift_pcontrib_free_excl(&mut ex);
@@ -111,18 +111,18 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                     return st.map(|()| false);
                 }
                 let (kex, exr) = (&mut *kr.excl, &*ex);
-                let mut mst = scube_merge_inner(&mut kex.all, &exr.all, ptr::null());
+                let mut mst = scube_merge_inner(&mut kex.all, &exr.all);
                 if mst.is_ok() {
-                    mst = sift_rs_f2a_smonth_merge(&mut kex.months, shape, &exr.months, ptr::null());
+                    mst = sift_rs_f2a_smonth_merge(&mut kex.months, shape, &exr.months);
                 }
                 if mst.is_ok() {
-                    mst = sift_rs_f2a_sday_merge(&mut kex.days, shape, &exr.days, ptr::null());
+                    mst = sift_rs_f2a_sday_merge(&mut kex.days, shape, &exr.days);
                 }
                 sift_pcontrib_free_excl(&mut ex);
                 mst?;
             }
-            if !out_pcw.is_null() && hi - lo >= 2 {
-                sift_rs_f2a_pcw_copy_section(out_pcw, key_ord, e.part_id, pcw_sec, e.cube_off, e.cube_len)?;
+            if !out_pcw.is_null() && nparts >= 2 {
+                sift_rs_f2a_pcw_copy_section(out_pcw, key_ord, e.part_id, (*pcw_sec).get(), e.off, e.len)?;
             }
         }
 
@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             sift_smonth_sort(&(&*kr.excl).months);
             sift_sday_sort(&(&*kr.excl).days);
         }
-        Ok(!out_pcw.is_null() && hi - lo >= 2)
+        Ok(!out_pcw.is_null() && nparts >= 2)
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_part_switch(
@@ -215,9 +215,13 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
         }
         let has_time = time_leaf >= 0;
         let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, false, pcw_sec)?;
-        let mut ready = false;
-        sift_rs_f2a_pcontrib_read_hdr(pcw_sec, pcw_hdr, &mut ready)?;
+        let sec = sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, false)?;
+        (*pcw_sec).set(sec);
+        let hdr = pcontrib_hdr(sec)?;
+        let ready = hdr.is_some();
+        if let Some(hdr) = hdr {
+            *pcw_hdr = hdr;
+        }
         sift_f2a_sbld_pcontrib_set_ready(&mut *b, false, true, ready);
         if ready {
             let plim = if sift_f2a_temp_file_limit() == 0 {
@@ -266,12 +270,15 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let has_time = time_leaf >= 0;
         let dual = (m0_flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let ns = nsrc as usize;
-        let mut curs: Vec<SiftPcontribCursorC> = vec![SiftPcontribCursorC::default(); ns];
+        let mut curs = vec![ContribCursor::default(); ns];
         for s in 0..ns {
             let ms = sift_pg_base::guard::opt_slice(metas, ns)[s];
-            if let Err(e) = sift_rs_f2a_pcontrib_cursor_init(&mut curs[s], ms) {
-                pfree(metas.cast_mut());
-                return Err(e);
+            match ContribCursor::open(&*ms) {
+                Ok(cur) => curs[s] = cur,
+                Err(e) => {
+                    pfree(metas.cast_mut());
+                    return Err(e);
+                }
             }
         }
         let mcxt = sift_host_current_mcxt();
@@ -280,16 +287,16 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
             return Err(e);
         }
         let sources = sift_pg_base::guard::opt_slice(metas, ns);
-        enum MergedPcontribSrc {
-            Section { blob_sec: *const SiftScopeSectionC, cube_off: u64, cube_len: u32 },
+        enum MergedPcontribSrc<'a> {
+            Stored(Section<'a>, ContribCube),
             SinglePart { src_idx: usize, src_ord: u32, root_idx: usize },
         }
-        struct MergedPcontribItem {
+        struct MergedPcontribItem<'a> {
             part_id: u64,
-            src: MergedPcontribSrc,
+            src: MergedPcontribSrc<'a>,
         }
-        let mut key_items: Vec<MergedPcontribItem> = Vec::with_capacity(ns * 2);
-        let mut enc_buf: Option<crate::cube::abi::StringInfoDataC> = None;
+        let mut key_items: Vec<MergedPcontribItem<'_>> = Vec::with_capacity(ns * 2);
+        let mut blob = Vec::new();
         let status = sift_f2_cube::part_local::merge_sorted_sources_grouped(
             ns,
             |s, ord| {
@@ -297,8 +304,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 if ord >= (&*ms).hdr.nkeys {
                     return Ok(None);
                 }
-                let mut r = SiftScopeL2RootC::default();
-                sift_f2a_scope_root_at(ms, ord, &mut r)?;
+                let r = root_at(&*ms, ord)?;
                 Ok(Some((r.scope_key, r)))
             },
             |dst_ord, group| {
@@ -307,12 +313,11 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                     return sift_rs_f2a_pcw_copy_key_filtered(
                         pcw,
                         dst_ord,
-                        sources[s],
+                        &*sources[s],
                         rbuf,
                         ord,
-                        ptr::null(),
-                        0,
-                        &mut curs[s],
+                        &[],
+                        Some(&mut curs[s]),
                         true,
                     );
                 }
@@ -320,14 +325,13 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 key_items.clear();
                 for (gi, &(s, ord, ref rbuf)) in group.iter().enumerate() {
                     let src = sources[s];
-                    if !is_part_aligned(src) {
+                    if !(*src).is_part_aligned() {
                         continue;
                     }
-                    let (mut blob_sec, mut dir_off, mut is_v3, mut lo, mut hi) = (ptr::null(), 0u64, false, 0u32, 0u32);
-                    pcontrib_cursor_span(&mut curs[s], ord, &mut blob_sec, &mut dir_off, &mut is_v3, &mut lo, &mut hi)?;
-                    if lo == hi {
+                    let span = curs[s].advance(ord)?;
+                    if span.is_empty() {
                         let mut pid = 0u64;
-                        sift_rs_f2a_pcontrib_single_part_id(src, rbuf, &mut pid)?;
+                        sift_rs_f2a_pcontrib_single_part_id(&*src, rbuf, &mut pid)?;
                         if pid == 0 {
                             return Err(crate::err_of(
                                 SiftStatus::ErrInvariant,
@@ -339,20 +343,12 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                             src: MergedPcontribSrc::SinglePart { src_idx: s, src_ord: ord, root_idx: gi },
                         });
                     } else {
-                        for i in lo..hi {
-                            let (mut pid, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
-                            sift_rs_f2a_v3_contrib_entry_at(
-                                src,
-                                is_v3,
-                                dir_off,
-                                i,
-                                &mut pid,
-                                &mut cube_off,
-                                &mut cube_len,
-                            )?;
+                        let dir = curs[s].dir;
+                        for i in span {
+                            let cube = dir.entry(i)?;
                             key_items.push(MergedPcontribItem {
-                                part_id: pid,
-                                src: MergedPcontribSrc::Section { blob_sec, cube_off, cube_len },
+                                part_id: cube.part_id,
+                                src: MergedPcontribSrc::Stored(dir.cubes, cube),
                             });
                         }
                     }
@@ -366,19 +362,17 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 }
                 for it in &key_items {
                     match it.src {
-                        MergedPcontribSrc::Section { blob_sec, cube_off, cube_len } => {
-                            sift_rs_f2a_pcw_copy_section(pcw, dst_ord, it.part_id, blob_sec, cube_off, cube_len)?;
+                        MergedPcontribSrc::Stored(cubes, cube) => {
+                            sift_rs_f2a_pcw_copy_section(pcw, dst_ord, cube.part_id, cubes, cube.off, cube.len)?;
                         }
                         MergedPcontribSrc::SinglePart { src_idx, src_ord, root_idx } => {
-                            let buf = enc_buf.get_or_insert_with(|| crate::f2::cube::stringinfo_new(1024));
-                            buf.len = 0;
-                            buf.cursor = 0;
+                            blob.clear();
                             let mut ok = false;
                             sift_rs_f2a_pcontrib_encode_l2(
-                                sources[src_idx],
+                                &*sources[src_idx],
                                 &group[root_idx].2,
                                 src_ord,
-                                ptr::from_mut(buf).cast(),
+                                &mut blob,
                                 &mut ok,
                             )?;
                             if !ok {
@@ -387,19 +381,23 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                                     "scope part contrib: failed to encode single-part L2 cube",
                                 ));
                             }
-                            sift_rs_f2a_pcw_add_bytes(pcw, dst_ord, it.part_id, buf.data, buf.len as u32)?;
+                            sift_rs_f2a_pcw_add_bytes(
+                                pcw,
+                                dst_ord,
+                                it.part_id,
+                                blob.as_ptr().cast(),
+                                blob.len() as u32,
+                            )?;
                         }
                     }
                 }
                 Ok(())
             },
         );
-        if let Some(buf) = enc_buf {
-            pfree(buf.data);
-        }
         pfree(metas.cast_mut());
         status?;
-        sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true, out_sec)
+        (*out_sec).set(sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true)?);
+        Ok(())
     }
 }
 pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob) -> bool {
@@ -435,7 +433,7 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJo
     }
 }
 pub unsafe fn sift_rs_f2a_plan_drops_part_local(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     p: &mut SiftCubeKeyPlanC,
     force_local: bool,
@@ -446,7 +444,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
             *ok_out = false;
             &mut *p
         };
-        if !is_part_aligned(old) || pr.old.is_null() {
+        if !old.is_part_aligned() || pr.old.is_null() {
             return Ok(());
         }
         if (&*pr.old).l1_count == 0 {
@@ -465,7 +463,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         if ncold == 0 && !force_local {
             return Ok(());
         }
-        let old_flags = (&*old).hdr.flags;
+        let old_flags = old.hdr.flags;
         if (old_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && ncold > 0 {
             #[cfg(feature = "testing")]
             {

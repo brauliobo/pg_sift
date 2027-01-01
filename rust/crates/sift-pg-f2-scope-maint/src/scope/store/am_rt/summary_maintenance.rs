@@ -41,7 +41,7 @@ pub(super) unsafe fn link_covered_rows(
     unsafe {
         build.ledger.header.total_linked_rows = sift_f2s_named_rows(base, plan, &meta);
         build.ledger.links_base_rows = true;
-        build.ledger.scope_absorbed = meta.absorbed.len > 0;
+        build.ledger.scope_absorbed = meta.absorbed.len() > 0;
         sift_scope_meta_close(&mut meta);
     }
 }

@@ -107,9 +107,8 @@ pub unsafe fn sift_scube_shape_dim_note(
             }
             if !ge.is_null() {
                 let e = &mut sift_pg_base::guard::opt_slice_mut(ge, sr.nmeas as usize)[mi];
-                ext_add_one2(
-                    sr,
-                    m,
+                ext_add_one2_raw(
+                    mm_test(sr.float_meas, m),
                     first,
                     v,
                     &mut e.min,
@@ -150,7 +149,6 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     r: *const SiftScopeRowsC,
     row: u32,
     valid: *const bool,
-    map: *const SiftScopeDictMapC,
     bin_cut: *const [f64; 2],
     bytes_io: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
@@ -160,7 +158,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     for i in 0..ndall {
         let d_ptr = unsafe { dims.add(i as usize) };
         let before = if !bytes_io.is_null() { dim_bytes_of(sr, unsafe { &*d_ptr }) } else { 0 };
-        unsafe { crate::f2::cube::cube::ops::dim_note_row_checked(s, d_ptr, i, r, row, map, valid, bin_cut) }?;
+        unsafe { crate::f2::cube::cube::ops::dim_note_row(s, d_ptr, i, r, row, valid, bin_cut) };
         if !bytes_io.is_null() {
             let after = dim_bytes_of(sr, unsafe { &*d_ptr });
             let bio = unsafe { &mut *bytes_io };
@@ -289,7 +287,6 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     s: &SiftScopeShapeC,
     dst_dims: *mut SiftScopeDimC,
     src: &SiftScopeCubeAccC,
-    map: *const SiftScopeDictMapC,
     bytes_io: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let (sr, srcr) = (&*s, src);
@@ -338,19 +335,9 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
             if i < ndims { &srcr.dim[i as usize] } else { &srcr.rollup[(i - ndims) as usize] };
         let (ddr, sdr) = unsafe { (&*dd, &*sd_ptr) };
         let before = if !bytes_io.is_null() { dim_bytes_of(sr, ddr) } else { 0 };
-        let mut remapped = false;
-        if !map.is_null() {
-            let mref = unsafe { &*map };
-            for j in 0..u32::from(sdr.nk) {
-                let comp = if i < ndims { i } else { u32::from(sr.rollup[(i - ndims) as usize].dim[j as usize]) };
-                if !mref.map[comp as usize].is_null() {
-                    remapped = true;
-                }
-            }
-        }
         if sdr.overflow {
             unsafe { sift_sdim_overflow(dd) };
-        } else if !remapped && sr.dim_bins == srcr.shape.dim_bins {
+        } else if sr.dim_bins == srcr.shape.dim_bins {
             if !ddr.overflow {
                 unsafe {
                     sift_sdim_merge(&tmp, dd, sd_ptr.cast_mut(), crate::f2::cube::cube::sift_scube_group_merge);
@@ -363,12 +350,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
                 let srec = unsafe { dim_rec(&srcr.shape, sdr, g) };
                 let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
                 for j in 0..nk {
-                    let comp = if i < ndims { i } else { u32::from(sr.rollup[(i - ndims) as usize].dim[j as usize]) };
-                    let raw = unsafe { *rec_key(srec).add(j as usize) };
-                    match dim_key_checked(map, comp, raw) {
-                        Ok(v) => key[j as usize] = v,
-                        Err(e) => return Err(e),
-                    }
+                    key[j as usize] = unsafe { *rec_key(srec).add(j as usize) };
                 }
                 let drec = unsafe { sift_sdim_group_for(s, dd, key.as_ptr()) };
                 if drec.is_null() {

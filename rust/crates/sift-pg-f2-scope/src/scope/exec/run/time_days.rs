@@ -63,7 +63,7 @@ unsafe fn read_days_cubes_pair(
         unsafe {
             if is_v3_pl {
                 crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes_need(
-                    meta,
+                    &*meta,
                     key_ord,
                     excl,
                     lo,
@@ -76,7 +76,7 @@ unsafe fn read_days_cubes_pair(
                 )?;
             } else if excl {
                 crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_days_cubes_stored(
-                    meta,
+                    &*meta,
                     key_ord,
                     lo,
                     hi,
@@ -86,7 +86,7 @@ unsafe fn read_days_cubes_pair(
                 )?;
             } else {
                 crate::f2::cube::object::sift_rs_f2a_scope_key_days_cubes_stored(
-                    meta,
+                    &*meta,
                     key_ord,
                     lo,
                     hi,
@@ -131,7 +131,7 @@ where
             || !sc.changed().is_empty()
             || sc.need_summary_excl()
             || m.hdr.time_leaf < 0
-            || m.dayblocks.len == 0
+            || m.dayblocks.len() == 0
         {
             return Ok(false);
         }
@@ -210,13 +210,9 @@ where
             sc.sink_added(key, f2b_span, &mut added.0)?;
         }
         let group_emit = grain == GRAIN_WEEK || sp.month_shifted;
-        let is_v3_pl = if key_ord != u32::MAX && m.delta_overlay.is_null() {
-            let mut pl = false;
-            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_is_part_local(sc.meta(), key_ord, &mut pl)?;
-            pl
-        } else {
-            false
-        };
+        let is_v3_pl = key_ord != u32::MAX
+            && m.delta_overlay.is_null()
+            && crate::f2::cube::object::key_is_part_local(sc.meta(), key_ord)?;
         let batched_v3 = is_v3_pl && ndays <= 1096;
         let slot_stride = if batched_v3 { ndays as usize } else { 31usize };
         let mut day: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); slot_stride * 2];
@@ -235,7 +231,7 @@ where
                     d_lo,
                     d_hi,
                     &q,
-                    q.unfiltered_excl && m.excl.len > 0,
+                    q.unfiltered_excl && m.excl.len() > 0,
                     slot_stride,
                     &mut day,
                     &mut has,
@@ -256,7 +252,7 @@ where
                         lo,
                         hi,
                         &q,
-                        q.unfiltered_excl && m.excl.len > 0,
+                        q.unfiltered_excl && m.excl.len() > 0,
                         slot_stride,
                         &mut day,
                         &mut has,
@@ -483,7 +479,7 @@ pub unsafe fn dist_check(
         let Some(dp) = dist_window_split(sp.by_month, w.as_ref(), grain, month) else {
             return Ok(false);
         };
-        if dp.has_whole && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 || meta.entity_month.len == 0) {
+        if dp.has_whole && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 || meta.entity_month.len() == 0) {
             return Ok(false);
         }
         let mut n = 0u32;

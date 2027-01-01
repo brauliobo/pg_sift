@@ -18,10 +18,10 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_rel_nblocks, sift_pg_scan_build_on_granule, sift_pg_scan_build_try_preagg, sift_pg_scan_granule_done,
 };
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_scan_parts_add, sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_open, sift_pg_scan_source,
-    sift_pg_scope_am_ref, sift_pg_scope_am_ref_header, sift_pg_source_next, sift_pg_struct_walk_partitions,
-    sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut, sift_pg_tail_write_preferred,
-    sift_pg_transform_part_blocks, sift_pg_uncommitted_track_extents, sift_pg_uncommitted_track_part_guard,
+    sift_pg_scan_parts_add, sift_pg_scan_parts_new, sift_pg_scan_sibling_preagg_open, sift_pg_scope_am_ref,
+    sift_pg_scope_am_ref_header, sift_pg_source_next, sift_pg_struct_walk_partitions, sift_pg_tail_blocks_from,
+    sift_pg_tail_write_below_cut, sift_pg_tail_write_preferred, sift_pg_transform_part_blocks,
+    sift_pg_uncommitted_track_extents, sift_pg_uncommitted_track_part_guard,
 };
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::shared::CSiftPartitionEntry;
@@ -44,7 +44,6 @@ pub(crate) use crate::shared::CPartMove as CSiftPartMove;
 pub(crate) use crate::shared::CSecInput;
 /// Exact C ABI mirror of `SiftPart` (264 bytes).
 pub(crate) use crate::shared::CSiftPart;
-pub use sift_f2_scope_store::store_records::CScopeGranSource;
 pub(crate) use sift_f2_scope_store::store_records::{CDerivedBuildCow, CScopePartMapEntry};
 /// Exact C ABI mirror of `SiftScopeInputPart` (328 bytes).
 #[repr(C)]
@@ -76,21 +75,7 @@ pub struct CScopeInput {
     pub _pad2: [u8; 7],
     pub frontier: *const CScopeInput,
 }
-/// Exact C ABI mirror of `SiftScopePartSource` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CScopePartSource {
-    pub nparts: u32,
-    pub granules: u32,
-    pub max_gen: u64,
-    pub active_gen: u64,
-    pub active_part_id: u64,
-    pub multi_part_ids: bool,
-    pub _pad: [u8; 7],
-    pub arg: *mut c_void,
-    pub write: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
-    pub write_owners: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
-}
+pub(crate) use crate::f2::cube::abi::SiftScopePartSourceC as CScopePartSource;
 /// Exact C ABI mirror of `SiftScopeCursor` (232 bytes under testing, 216 otherwise).
 #[repr(C)]
 #[derive(Debug)]
@@ -163,23 +148,6 @@ pub struct CScopeStorageFull {
     pub build: *mut crate::scope::store::abi::CDerivedBuild,
     pub publication_cost: u64,
 }
-/// Exact C ABI mirror of `SiftScopeWrite` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CScopeWrite {
-    pub append: Option<unsafe extern "C" fn(*mut c_void, *const c_void, u64)>,
-    pub arg: *mut c_void,
-    pub len: u64,
-    pub read: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
-    pub write_at: Option<unsafe extern "C" fn(*mut c_void, u64, *const c_void, u64)>,
-    pub mark: Option<unsafe extern "C" fn(*mut c_void, u64, u64, u16)>,
-    pub mark_reused: Option<unsafe extern "C" fn(*mut c_void, u64, u64, u16) -> bool>,
-    pub reference_reused: bool,
-    pub _pad: [u8; 7],
-    pub borrow: *const c_void,
-    pub borrow_source: *const c_void,
-    pub stop: Option<unsafe extern "C" fn() -> bool>,
-}
 const _: () = {
     assert!(size_of::<CScopeObjectOutput>() == 1480);
     assert!(offset_of!(CScopeObjectOutput, limit) == 1472);
@@ -196,11 +164,9 @@ const _: () = {
     assert!(offset_of!(CScopeInput, nparts) == 3988);
     assert!(offset_of!(CScopeInput, max_gen) == 4032);
     assert!(offset_of!(CScopeInput, frontier) == 4048);
-    assert!(size_of::<CScopePartSource>() == 64);
     assert!(size_of::<CSourcePage>() == 5000);
     assert!(size_of::<CScopeStorageFull>() == 40);
     assert!(offset_of!(CScopeStorageFull, publication_cost) == 32);
-    assert!(size_of::<CScopeWrite>() == 88);
     #[cfg(feature = "testing")]
     assert!(size_of::<CScopeCursor>() == 232);
     #[cfg(not(feature = "testing"))]
@@ -286,7 +252,6 @@ sift_pg_base::from_zeros!(CSourcePage);
 
 sift_pg_base::from_zeros!(CManifestRead);
 sift_pg_base::from_zeros!(CScopeCursor);
-sift_pg_base::from_zeros!(CScopeWrite);
 sift_pg_base::from_zeros!(CScopeObjectOutput);
 sift_pg_base::from_zeros!(CScopeInputPart);
 sift_pg_base::from_zeros!(CGenMap);

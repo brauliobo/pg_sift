@@ -79,6 +79,7 @@ pub mod pg;
 mod phase_visit;
 mod preagg_calls;
 mod probe_trampolines;
+mod records;
 mod types;
 mod types_io;
 mod types_meta;

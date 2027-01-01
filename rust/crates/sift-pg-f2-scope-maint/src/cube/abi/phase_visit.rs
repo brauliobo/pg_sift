@@ -170,6 +170,10 @@ pub(crate) fn sift_f2a_phase_visit_row_delta(which: u32) {
     }
 }
 #[inline]
+pub(crate) fn sift_f2a_phase_visit_spill(which: u32) {
+    sift_f2a_phase_visit(169 + which)
+}
+#[inline]
 pub(crate) fn sift_f2a_phase_visit_v3(which: u32) {
     if which < 22 {
         {

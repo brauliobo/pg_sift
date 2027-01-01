@@ -1,3 +1,8 @@
+use crate::cube::abi::Section;
+use crate::cube::mpost_read::sift_rs_f2a_mpost_check;
+use crate::cube::pair_ckpt::sift_rs_f2a_pck2_check;
+use crate::cube::ring_io::blocks::topk_blocks;
+use crate::cube::wire::{lz4_decompress_exact, require_lz4};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SEC_SCOPE_ABSORBED, SEC_SCOPE_BASE_BINS, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_DICT,
     SEC_SCOPE_DIMS_META, SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_EXCL,
@@ -12,16 +17,13 @@ use crate::f2::cube::abi::{
     SIFT_SEC_TOPK_BLOCKS64, SIFT_SMETA_CLUSTERED_PP, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64,
     SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_MEAS, SIFT_SMETA_MAP_MEAS, SIFT_SMETA_META_MAGIC, SIFT_SMETA_MULTI_TOPK,
     SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_OPEN_LAZY_TOPK, SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE,
-    SIFT_SMETA_VAR_TOPK, SIFT_TOPK_COMPACT_GRANS, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC,
-    SiftScopeDayTableC, SiftScopeDimDescC, SiftScopeDimsMetaHdrC, SiftScopeGranRefC, SiftScopeL0SliceEntryC,
+    SIFT_SMETA_VAR_TOPK, SIFT_TOPK_COMPACT_GRANS, ScopeGenerationRunV3C, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeDimsMetaHdrC, SiftScopeGranRefC, SiftScopeL0SliceEntryC,
     SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopeMonthCellC,
-    SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopePartMapEntryC, SiftScopeRollupDefC, SiftScopeSecEntryC,
-    SiftScopeSectionC, SiftScopeTopKDescC, SiftScopeTopKEntryWideC, SiftScopeTrailerC, SiftScopeYearCellC,
-    sift_f2a_base_bins_read, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_call_void_cb,
-    sift_f2a_colz_require_lz4, sift_f2a_l2_month_dir_off, sift_f2a_list_meas_read, sift_f2a_map_meas_read,
-    sift_f2a_mcxt_delete, sift_f2a_member_hash, sift_f2a_mpost_check, sift_f2a_pck2_check,
-    sift_f2a_scope_key_cube_mask, sift_f2a_scope_key_year_cube_mask, sift_f2a_scope_node_cube_needs,
-    sift_f2a_scope_slice_cube_needs, sift_f2a_topk_read_blocks_fn, sift_f2a_v3_key_cube_needs,
+    SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopePartMapEntryC, SiftScopeSecEntryC, SiftScopeSectionC,
+    SiftScopeTopKDescC, SiftScopeTopKEntryWideC, SiftScopeTrailerC, SiftScopeYearCellC, sift_f2a_call_void_cb,
+    sift_f2a_l2_month_dir_off, sift_f2a_mcxt_delete, sift_f2a_member_hash, sift_f2a_scope_key_cube_mask,
+    sift_f2a_scope_key_year_cube_mask, sift_f2a_scope_slice_cube_needs, sift_f2a_v3_key_cube_needs,
     sift_f2a_v3_key_year_cube,
 };
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_free, sift_smonth_init};
@@ -32,17 +34,20 @@ use crate::f2::cube::dayblock::{
     sift_sday_free, sift_sday_init,
 };
 use crate::f2::cube::dayblock_sparse::sift_rs_f2a_dayblock_sparse_key_walk;
-use crate::f2::cube::native_v3::{sift_rs_f2a_v3_gidx_part, sift_rs_f2a_v3_meta_open};
+use crate::f2::cube::native_v3::{runs_base_off, sift_rs_f2a_v3_gidx_part, sift_rs_f2a_v3_meta_open};
 use crate::f2::cube::ring_io::sift_rs_f2a_scope_topk_open_blocks;
 use crate::f2::cube::route::sift_rs_f2a_ent_route_check;
 use crate::f2::cube::wire::{WireCurC, wire_unzig};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
-use core::mem::{align_of, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
+use sift_host::SiftError;
 use sift_pg_base::colz;
+use sift_pg_f2_storage::host::{Record, record_bytes, record_bytes_mut};
+use sift_pg_f2_storage::storage::cube::meas::{scope_base_bins_read, scope_list_meas_read, scope_map_meas_read};
 pub(crate) mod gidx;
 pub mod meta;
 pub mod query;
@@ -59,7 +64,7 @@ pub use meta::{
 pub use query::{
     sift_rs_f2a_scope_key_dayrange_cube_mask_stored, sift_rs_f2a_scope_key_dayrange_cube_stored,
     sift_rs_f2a_scope_key_days_cubes_stored, sift_rs_f2a_scope_key_year_cube,
-    sift_rs_f2a_scope_key_year_cube_mask_stored, sift_rs_f2a_scope_node_cube, sift_rs_f2a_scope_slice_cube,
+    sift_rs_f2a_scope_key_year_cube_mask_stored, sift_rs_f2a_scope_slice_cube,
 };
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 const SIFT_PAIR_CKPT_V2_HDR_SIZE: u64 = 48;
@@ -89,215 +94,108 @@ use crate::f2::cube::views::MetaView;
 const fn l2_base(r: &SiftScopeL2RootC) -> u64 {
     ((r.reserved1[1] >> 32) << 32) | (r.all_cube_off as u64)
 }
-#[inline]
-fn is_native_v3(m: &SiftScopeMetaC) -> bool {
-    MetaView::new(m).is_native_v3()
-}
-fn table_entry_at<T: Copy>(
-    table: &[T],
-    sec: &SiftScopeSectionC,
-    base_off: u64,
-    count: u32,
-    idx: u32,
-    scratch: *mut T,
-    copy_if_direct: bool,
-) -> Result<*const T, sift_host::SiftError> {
+fn record_at<T: Record>(table: &[T], sec: Section<'_>, base_off: u64, count: u32, idx: u32) -> Result<T, SiftError> {
     if idx >= count {
-        return Err(crate::err_of(SiftStatus::ErrCorruptOtherData, "corrupt scope object: index out of range"));
+        let msg = format!("corrupt scope object: entry {idx} of a table of {count}");
+        return Err(crate::err_of(SiftStatus::ErrCorruptIndex, &msg));
     }
-    if let Some(entry) = table.get(idx as usize) {
-        if copy_if_direct && !scratch.is_null() {
-            unsafe { *scratch = *entry };
-        }
-        return Ok(ptr::from_ref(entry));
+    table.get(idx as usize).map_or_else(|| sec.read_nth(base_off, idx), |record| Ok(*record))
+}
+pub fn root_at(m: &SiftScopeMetaC, ord: u32) -> Result<SiftScopeL2RootC, SiftError> {
+    record_at(MetaView::new(m).roots(), m.l2.get(), m.roots_off, m.hdr.nkeys, ord)
+}
+pub fn node_at(m: &SiftScopeMetaC, idx: u32) -> Result<SiftScopeL1NodeC, SiftError> {
+    record_at(MetaView::new(m).nodes(), m.l1.get(), m.nodes_off, m.hdr.nl1_nodes, idx)
+}
+fn slice_at(m: &SiftScopeMetaC, idx: u32) -> Result<SiftScopeL0SliceEntryC, SiftError> {
+    record_at(MetaView::new(m).slices(), m.l0.get(), m.slices_off, m.hdr.nl0_slices, idx)
+}
+pub fn part_at(m: &SiftScopeMetaC, idx: u32) -> Result<SiftScopePartMapEntryC, SiftError> {
+    if m.is_native_v3() {
+        let run: ScopeGenerationRunV3C =
+            record_at(&[], m.part_dir.get(), runs_base_off(&m.root_v3), m.hdr.nparts, idx)?;
+        return Ok(SiftScopePartMapEntryC {
+            part_gen: run.part_gen,
+            base_granule_idx: run.local_base as u32,
+            ngranules: run.granule_count,
+        });
     }
-    unsafe {
-        sift_f2a_bytes_read(
-            ptr::from_ref(sec),
-            base_off + u64::from(idx) * (size_of::<T>() as u64),
-            size_of::<T>() as u64,
-            scratch.cast(),
-        )?;
-    }
-    Ok(scratch.cast_const())
+    record_at(MetaView::new(m).parts(), m.partmap.get(), 0, m.hdr.nparts, idx)
 }
-fn root_at(
-    m: &SiftScopeMetaC,
-    ord: u32,
-    scratch: *mut SiftScopeL2RootC,
-) -> Result<*const SiftScopeL2RootC, sift_host::SiftError> {
-    let mv = MetaView::new(m);
-    table_entry_at(mv.roots(), &m.l2, m.roots_off, m.hdr.nkeys, ord, scratch, true)
+pub fn key_is_part_local(m: &SiftScopeMetaC, ord: u32) -> Result<bool, SiftError> {
+    Ok(m.is_native_v3() && ord < m.hdr.nkeys && (root_at(m, ord)?.flags & SIFT_L2_PART_LOCAL) != 0)
 }
-fn node_at(
-    m: &SiftScopeMetaC,
-    idx: u32,
-    scratch: &mut SiftScopeL1NodeC,
-) -> Result<*const SiftScopeL1NodeC, sift_host::SiftError> {
-    let mv = MetaView::new(m);
-    table_entry_at(mv.nodes(), &m.l1, m.nodes_off, m.hdr.nl1_nodes, idx, scratch, false)
-}
-fn slice_at(
-    m: &SiftScopeMetaC,
-    idx: u32,
-    scratch: &mut SiftScopeL0SliceEntryC,
-) -> Result<*const SiftScopeL0SliceEntryC, sift_host::SiftError> {
-    let mv = MetaView::new(m);
-    table_entry_at(mv.slices(), &m.l0, m.slices_off, m.hdr.nl0_slices, idx, scratch, false)
-}
-fn part_at(
-    m: &SiftScopeMetaC,
-    idx: u32,
-    scratch: &mut SiftScopePartMapEntryC,
-) -> Result<*const SiftScopePartMapEntryC, sift_host::SiftError> {
-    let mv = MetaView::new(m);
-    table_entry_at(mv.parts(), &m.partmap, 0, m.hdr.nparts, idx, scratch, false)
-}
-fn resolve_off64(
-    sec: &SiftScopeSectionC,
+fn resolve_off64<T>(
+    sec: Section<'_>,
     table_off: u64,
     count: u32,
-    rec_sz: u64,
     id: u32,
     lo: u32,
     is_off64: bool,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    let val = if is_off64 {
-        let (hi_off, mut hi) = (table_off + u64::from(count) * rec_sz + u64::from(id) * 4, 0u32);
-        unsafe { crate::f2::cube::read_pod_into(ptr::from_ref(sec), hi_off, &mut hi) }?;
-        (u64::from(hi) << 32) | u64::from(lo)
-    } else {
-        u64::from(lo)
-    };
-    *out = val;
-    Ok(())
+) -> Result<u64, SiftError> {
+    if !is_off64 {
+        return Ok(u64::from(lo));
+    }
+    let hi: u32 = sec.read_nth(table_off + u64::from(count) * size_of::<T>() as u64, id)?;
+    Ok((u64::from(hi) << 32) | u64::from(lo))
 }
-pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
-    m: *const SiftScopeMetaC,
+pub fn sift_rs_f2a_scope_l0_cube_off(
+    m: &SiftScopeMetaC,
     slice_id: u32,
-    slice: *const SiftScopeL0SliceEntryC,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mr, sr) = (&*m, &*slice);
-        resolve_off64(
-            &mr.l0,
-            mr.slices_off,
-            mr.hdr.nl0_slices,
-            size_of::<SiftScopeL0SliceEntryC>() as u64,
-            slice_id,
-            sr.cube_off,
-            mr.l0_off64,
-            &mut *(out),
-        )
-    }
+    slice: &SiftScopeL0SliceEntryC,
+) -> Result<u64, SiftError> {
+    resolve_off64::<SiftScopeL0SliceEntryC>(
+        m.l0.get(),
+        m.slices_off,
+        m.hdr.nl0_slices,
+        slice_id,
+        slice.cube_off,
+        m.l0_off64,
+    )
 }
-pub unsafe fn sift_rs_f2a_scope_l1_base(
-    m: *const SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mr, nr) = (&*m, &*n);
-        resolve_off64(
-            &mr.l1,
-            mr.nodes_off,
-            mr.hdr.nl1_nodes,
-            size_of::<SiftScopeL1NodeC>() as u64,
-            nr.node_id,
-            nr.ref_off,
-            (nr.flags & SIFT_L1_REL_OFF) != 0,
-            &mut *(out),
-        )
-    }
+pub fn sift_rs_f2a_scope_l1_base(m: &SiftScopeMetaC, n: &SiftScopeL1NodeC) -> Result<u64, SiftError> {
+    resolve_off64::<SiftScopeL1NodeC>(
+        m.l1.get(),
+        m.nodes_off,
+        m.hdr.nl1_nodes,
+        n.node_id,
+        n.ref_off,
+        (n.flags & SIFT_L1_REL_OFF) != 0,
+    )
 }
-fn section_find(
-    obj: &SiftScopeSectionC,
-    len: u64,
-    dir: &[SiftScopeSecEntryC],
-    tag: u16,
-    s: &mut SiftScopeSectionC,
-) -> bool {
-    for d in dir {
-        if d.tag == tag {
-            if d.off > len || d.len > len - d.off {
-                return false;
-            }
-            *s = *obj;
-            s.p = if !obj.p.is_null() { obj.p.wrapping_add(d.off as usize) } else { ptr::null() };
-            s.off += d.off;
-            s.len = d.len;
-            return true;
-        }
+fn footer_read(s: Section<'_>, rec_size: u64) -> Result<Option<(u32, u64, bool)>, SiftError> {
+    let Some(at) = s.len().checked_sub(16) else {
+        return Ok(None);
+    };
+    let [count, flags]: [u32; 2] = s.read(at)?;
+    let pool: u64 = s.read(at + 8)?;
+    let hi = (flags & SIFT_SEC_FOOTER_OFF64) != 0;
+    let table = u64::from(count).saturating_mul(rec_size).saturating_add(if hi { u64::from(count) * 4 } else { 0 });
+    if table > at || pool > s.len() {
+        return Ok(None);
     }
-    false
+    let off = at - table;
+    Ok((off >= pool).then_some((count, off, hi)))
 }
-unsafe fn footer_read(
-    s: &SiftScopeSectionC,
-    count: &mut u32,
-    pool: &mut u64,
-    rec_size: u64,
-    recs_off: &mut u64,
-    has_hi: Option<&mut bool>,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if s.len < 16 {
-            return Ok(false);
-        }
-        let mut f = [0u32; 2];
-        sift_f2a_bytes_read(ptr::from_ref(s), s.len - 16, 8, f.as_mut_ptr().cast())?;
-        sift_f2a_bytes_read(ptr::from_ref(s), s.len - 8, 8, ptr::from_mut(pool).cast())?;
-        *count = f[0];
-        let hi = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
-        let extra = if hi { u64::from(f[0]) * 4 } else { 0 };
-        let need = u64::from(f[0]).saturating_mul(rec_size).saturating_add(extra).saturating_add(16);
-        if need > s.len || *pool > s.len {
-            return Ok(false);
-        }
-        *recs_off = s.len - 16 - extra - u64::from(f[0]) * rec_size;
-        if let Some(h) = has_hi {
-            *h = hi;
-        }
-        Ok(*recs_off >= *pool)
-    }
-}
-unsafe fn footer_open(
-    s: &SiftScopeSectionC,
+fn footer_open(
+    s: Section<'_>,
     expect: u32,
     rec_size: u64,
-    off: &mut u64,
     lazy: bool,
     expect_hi: bool,
-    out_hi: Option<&mut bool>,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<Option<(u64, bool)>, SiftError> {
     if !lazy {
-        let (mut cnt, mut pool, mut hi) = (0u32, 0u64, false);
-        if !unsafe { footer_read(s, &mut cnt, &mut pool, rec_size, off, Some(&mut hi))? } || cnt != expect {
-            return Ok(false);
-        }
-        if let Some(o) = out_hi {
-            *o = hi;
-        }
-        return Ok(true);
+        return Ok(footer_read(s, rec_size)?.filter(|f| f.0 == expect).map(|(_, off, hi)| (off, hi)));
     }
-    let extra = if expect_hi { u64::from(expect) * 4 } else { 0 };
-    if s.len < 16 || u64::from(expect) * rec_size + extra + 16 > s.len {
-        return Ok(false);
-    }
-    *off = s.len - 16 - extra - u64::from(expect) * rec_size;
-    if let Some(o) = out_hi {
-        *o = expect_hi;
-    }
-    Ok(true)
+    let table = u64::from(expect) * (rec_size + if expect_hi { 4 } else { 0 });
+    Ok(s.len().checked_sub(table + 16).map(|off| (off, expect_hi)))
 }
 #[inline]
-fn table_at<T>(p: *const c_char, off: u64) -> *const T {
-    if p.is_null() {
-        return ptr::null();
+fn table_at<T: Record>(sec: Section<'_>, off: u64) -> *const T {
+    match sec.memory().and_then(|bytes| bytes.get(off as usize..)) {
+        Some(bytes) if bytes.as_ptr().cast::<T>().is_aligned() => bytes.as_ptr().cast(),
+        _ => ptr::null(),
     }
-    let q = p.wrapping_add(off as usize);
-    if (q as usize) & (align_of::<T>() - 1) == 0 { q.cast::<T>() } else { ptr::null() }
 }
 fn filter_valid(h: &SiftScopeMetaHeaderC) -> bool {
     let ok1 = if (h.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
@@ -334,77 +232,61 @@ pub(crate) fn sift_scope_dset_filter_meas(m: &SiftScopeMetaC) -> i32 {
         -1
     }
 }
-fn rings_valid(h: &SiftScopeMetaHeaderC, nrings: &mut u32) -> bool {
-    let mut d = SiftScopeTopKDescC::default();
-    unsafe {
-        sift_pg_base::guard::copy_opt(
-            ptr::from_ref(&h.reserved[0]).cast::<u8>(),
-            ptr::from_mut(&mut d).cast::<u8>(),
-            size_of::<SiftScopeTopKDescC>(),
-        );
-    }
-    *nrings = 1;
+pub(crate) fn topk_desc(h: &SiftScopeMetaHeaderC) -> SiftScopeTopKDescC {
+    let mut desc = SiftScopeTopKDescC::default();
+    record_bytes_mut(core::slice::from_mut(&mut desc))
+        .copy_from_slice(&record_bytes(&h.reserved)[..size_of::<SiftScopeTopKDescC>()]);
+    desc
+}
+fn rings_valid(h: &SiftScopeMetaHeaderC) -> Option<u32> {
     if (h.flags & SIFT_SMETA_MULTI_TOPK) == 0 {
-        return h.reserved[0] == 0;
+        return (h.reserved[0] == 0).then_some(1);
     }
-    if u32::from(d.ntopk_rings) < 2
-        || u32::from(d.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP as u32
-        || h.time_leaf < 0
-        || u32::from(d.nulls_last_mask) != (1u32 << d.ntopk_rings) - 1
-    {
-        return false;
-    }
-    for i in 0..(SIFT_SCOPE_TOPK_RINGS_CAP - 1) {
-        if (i < (d.ntopk_rings as usize) - 1) != (d.extra_leaf[i] >= 0) {
-            return false;
-        }
-    }
-    *nrings = u32::from(d.ntopk_rings);
-    true
+    let d = topk_desc(h);
+    let n = usize::from(d.ntopk_rings);
+    let valid = (2..=SIFT_SCOPE_TOPK_RINGS_CAP).contains(&n)
+        && h.time_leaf >= 0
+        && u32::from(d.nulls_last_mask) == (1u32 << n) - 1
+        && d.extra_leaf[..SIFT_SCOPE_TOPK_RINGS_CAP - 1]
+            .iter()
+            .enumerate()
+            .all(|(i, &leaf)| (i < n - 1) == (leaf >= 0));
+    valid.then_some(n as u32)
 }
-unsafe fn topk_unpack(m: &mut SiftScopeMetaC, lz4: bool) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        m.topk_stored = m.topk.len;
-        if !lz4 {
-            return Ok(true);
-        }
-        if m.topk.len <= 4 || !colz::available(SIFT_CC_ALG_LZ4) {
-            return Ok(false);
-        }
-        let mut raw_len = 0u32;
-        sift_f2a_bytes_read(ptr::from_ref(&m.topk), 0, 4, ptr::from_mut(&mut raw_len).cast())?;
-        let clen = m.topk.len - 4;
-        let max_raw = u64::from(m.hdr.nkeys)
-            * u64::from(m.ntopk_rings)
-            * SIFT_SCOPE_TOPK_CAP as u64
-            * (size_of::<SiftScopeTopKEntryWideC>() as u64);
-        if u64::from(raw_len) <= clen || u64::from(raw_len) / 255 > clen || u64::from(raw_len) > max_raw {
-            return Ok(false);
-        }
-        sift_f2a_colz_require_lz4(c"scope topk".as_ptr())?;
-        let raw = palloc(raw_len as usize, false).cast::<c_char>();
-        let (mut owned, mut view) = (ptr::null_mut(), ptr::null());
-        if let Err(e) = sift_f2a_bytes_view(ptr::from_ref(&m.topk), 4, clen, &mut owned, &mut view) {
-            pfree(raw);
-            return Err(e);
-        }
-        let packed = crate::guard::opt_slice(view.cast::<u8>(), clen as usize);
-        let unpacked = crate::guard::opt_slice_mut(raw.cast::<u8>(), raw_len as usize);
-        let unpacks = colz::decompress(SIFT_CC_ALG_LZ4, packed, unpacked).is_ok();
-        pfree(owned);
-        if !unpacks {
-            pfree(raw);
-            return Ok(false);
-        }
-        m.topk_raw = raw;
-        m.topk.p = raw.cast_const();
-        m.topk.len = u64::from(raw_len);
-        Ok(true)
+unsafe fn topk_unpack(m: &SiftScopeMetaC) -> Result<bool, SiftError> {
+    let topk = m.topk.get();
+    m.topk_stored.set(topk.len());
+    if topk.len() <= 4 || !colz::available(SIFT_CC_ALG_LZ4) {
+        return Ok(false);
     }
-}
-pub unsafe fn sift_rs_f2a_scope_meta_trim(m: *const SiftScopeMetaC) -> Result<(), sift_host::SiftError> {
+    let raw_len = u64::from(topk.read::<u32>(0)?);
+    let clen = topk.len() - 4;
+    let max_raw = u64::from(m.hdr.nkeys)
+        * u64::from(m.ntopk_rings)
+        * SIFT_SCOPE_TOPK_CAP as u64
+        * (size_of::<SiftScopeTopKEntryWideC>() as u64);
+    if raw_len <= clen || raw_len / 255 > clen || raw_len > max_raw {
+        return Ok(false);
+    }
+    require_lz4()?;
     unsafe {
-        let mr = &*m;
+        let raw = palloc(raw_len as usize, false);
+        let rings = sift_pg_base::guard::opt_slice_mut(raw, raw_len as usize);
+        match topk.view(4, clen).map(|packed| lz4_decompress_exact(&packed, rings)) {
+            Ok(true) => {}
+            failed => {
+                pfree(raw);
+                return failed;
+            }
+        }
+        m.topk_raw.set(raw.cast());
+        m.topk.set(Section::from(&*rings));
+    }
+    Ok(true)
+}
+pub unsafe fn sift_rs_f2a_scope_meta_trim(m: &SiftScopeMetaC) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mr = m;
         if !mr.chunk_trim.is_null() && !mr.chunk_reader.is_null() {
             return sift_f2a_call_void_cb(mr.chunk_trim, mr.chunk_reader);
         }
@@ -430,27 +312,23 @@ pub unsafe fn sift_rs_f2a_scope_meta_close(m: *mut SiftScopeMetaC) -> Result<(),
             if !mr.delta_buf.is_null() {
                 pfree(mr.delta_buf);
             }
-            if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
-                if !mr.topk_cx.is_null() {
-                    sift_f2a_mcxt_delete(mr.topk_cx);
-                }
-                if !mr.topk.arg.is_null() {
-                    pfree(mr.topk.arg);
-                }
-            } else if !mr.topk_raw.is_null() {
-                pfree(mr.topk_raw);
+            let topk = mr.topk.get();
+            if let Some(blocks) = topk_blocks(topk) {
+                sift_f2a_mcxt_delete(mr.topk_cx.get());
+                pfree(blocks);
+            } else {
+                pfree(mr.topk_raw.get());
             }
         }
         mr.hot_pin = ptr::null_mut();
         mr.chunk_reader = ptr::null_mut();
-        mr.topk.arg = ptr::null_mut();
-        mr.topk_raw = ptr::null_mut();
+        mr.topk.clear();
+        mr.topk_raw.set(ptr::null_mut());
         mr.delta_buf = ptr::null_mut();
         mr.hot_unpin = ptr::null();
         mr.chunk_close = ptr::null();
         mr.owner = ptr::null_mut();
-        mr.topk_cx = ptr::null_mut();
-        mr.topk.read = ptr::null();
+        mr.topk_cx.set(ptr::null_mut());
         Ok(())
     }
 }

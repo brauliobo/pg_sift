@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::out::OutRef;
 pub use sift_f2_cube::abi_types_refresh::{
     SiftHandoffLenC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC, SiftScopeAbsorbedDeltasHdrC,
     SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, SiftScopeExclFooterC, SiftScopeExclMonthCellC, SiftScopeMemberKeyC,
@@ -138,8 +139,8 @@ pub struct SiftRefreshSpecInfoC {
     pub absorbed: *const SiftScopeAbsorbedC,
     pub held: *const c_void,
     pub delta_out: *mut StringInfoDataC,
-    pub output: *mut SiftScopeWriteC,
-    pub scratch: *mut SiftScopeWriteC,
+    pub output: OutRef,
+    pub scratch: *mut SiftScopePoolC,
 }
 sift_pg_base::from_zeros!(SiftRefreshSpecInfoC);
 /// C-ABI mirror of `SiftEntityMonthAcc`.
@@ -196,7 +197,7 @@ pub struct SiftEntityMonthAccC {
 pub use sift_pg_f2_storage::host::{SiftOptStreamCacheC, SiftScopeOptStreamFooterC};
 /// C-ABI mirror of `SiftOptStreamWriter` (embeds three opaque 1472-byte `SiftScopePool`s).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftOptStreamWriterC {
     pub magic: u32,
     pub nframes: u32,
@@ -218,7 +219,7 @@ pub struct SiftOptStreamWriterC {
 }
 /// C-ABI mirror of `SiftOptWriters`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftOptWritersC {
     pub dset: SiftOptStreamWriterC,
     pub group: SiftOptStreamWriterC,
@@ -252,13 +253,6 @@ pub struct SiftScopeSubLossC {
     pub time_lost: bool,
 }
 sift_pg_base::from_zeros!(SiftScopeSubLossC);
-/// C-ABI mirror of `SiftScopeDictMap`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeDictMapC {
-    pub map: [*const u32; SIFT_SCOPE_DIMS_CAP],
-    pub nmap: [u32; SIFT_SCOPE_DIMS_CAP],
-}
 /// C-ABI mirror of `SiftScopeMonthEntry`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

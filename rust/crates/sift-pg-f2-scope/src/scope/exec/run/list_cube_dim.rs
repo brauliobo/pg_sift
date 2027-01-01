@@ -19,9 +19,7 @@ use sift_f2_cube::list_cube_dim::{SLCD_DIM_INT_NULL, SLCD_KIND_INT};
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfCell;
 use sift_f2_cube::shape::{scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first};
 use sift_host::SiftError;
-use sift_pg_f2_storage::storage::cube::list::{
-    slc_read_dim_elem_key, slc_read_dim_pf_key, slc_read_key_cells, slc_read_pf_key,
-};
+use sift_pg_base::c::CAbiHost;
 use std::collections::HashMap;
 
 pub(super) type LcArmPlan = (u8, u8, u8, Vec<u8>, Vec<LcFilterDescC>);
@@ -452,7 +450,7 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
     sk: i64,
 ) -> bool {
     if env.setup.need_elem {
-        let Ok(cells) = slc_read_key_cells(reader, sk) else {
+        let Ok(cells) = reader.read_key(sk, Some(&CAbiHost)) else {
             st.inexact = true;
             return false;
         };
@@ -474,7 +472,7 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
         }
     }
     if env.setup.need_pf {
-        let Ok(pf_opt) = slc_read_pf_key(reader, sk) else {
+        let Ok(pf_opt) = reader.read_pf_key(sk, Some(&CAbiHost)) else {
             st.inexact = true;
             return false;
         };
@@ -726,7 +724,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
             )
         };
         if env.base.setup.need_elem {
-            let Ok(cells) = slc_read_dim_elem_key(reader, sk) else {
+            let Ok(cells) = reader.read_dim_elem_key(sk, Some(&CAbiHost)) else {
                 st.inexact = true;
                 return Ok(false);
             };
@@ -757,7 +755,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
             }
         }
         if env.base.setup.need_pf {
-            let Ok(pf_opt) = slc_read_dim_pf_key(reader, sk) else {
+            let Ok(pf_opt) = reader.read_dim_pf_key(sk, Some(&CAbiHost)) else {
                 st.inexact = true;
                 return Ok(false);
             };

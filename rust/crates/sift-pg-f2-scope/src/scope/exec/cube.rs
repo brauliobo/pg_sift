@@ -199,7 +199,7 @@ impl<'s> OpenKey<'s> {
         let meta = self.scope.meta();
         self.scope.changed().is_empty()
             && meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH != 0
-            && meta.entity_month.len != 0
+            && meta.entity_month.len() != 0
             && !self.scope.any_dirty()
             && !self.scope.has_added()
             && cube.member_count(0).is_some_and(|n| (1..=DIST_FALLBACK_MAX_MEMBERS).contains(&n))

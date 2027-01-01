@@ -316,7 +316,6 @@ unsafe fn members_cubes_scan_inner(
                                                 out.add(usize::from(owner)),
                                                 &r,
                                                 ri as u32,
-                                                ptr::null(),
                                                 sc.bin_cut.as_ptr(),
                                             );
                                         }

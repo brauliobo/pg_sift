@@ -1,5 +1,6 @@
+use crate::cube::object::part_at;
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
-use crate::f2::cube::abi::{SiftScopeAbsorbedC, SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
+use crate::f2::cube::abi::{SiftScopeAbsorbedC, SiftScopeMetaC};
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_read;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
@@ -299,7 +300,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         let mut av_hz = 0u64;
         Phase::DiffPartsWithMode.visit();
         if av_on {
-            sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), &mut av_rows)?;
+            sift_rs_f2a_scope_absorbed_read((*(&raw const old.absorbed)).get(), &mut av_rows)?;
             sift_pg_horizon_u64(rel, &mut av_hz)?;
         }
         if !v3f {
@@ -394,8 +395,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             let gen_id = if v3f {
                 runs_s[e as usize].part_gen
             } else {
-                let mut pe = SiftScopePartMapEntryC::default();
-                sift_f2a_scope_part_at(old_ptr, e, &mut pe)?;
+                let pe = part_at(&*old_ptr, e)?;
                 pe.part_gen
             };
             let mut at = 0u32;

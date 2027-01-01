@@ -1,89 +1,8 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
+use crate::cube::abi::Section;
 use crate::cube::abi::*;
-use crate::f2::cube::abi::pg::{cube, cube_reads};
-use crate::f2::cube::palloc;
 use core::ptr;
 use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
-#[inline]
-pub unsafe fn sift_f2a_bytes_read(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = &*sec;
-        if off > s.len || len > s.len - off {
-            return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: bytes lie outside section"));
-        }
-        if len == 0 {
-            return Ok(());
-        }
-        if !s.p.is_null() {
-            sift_pg_base::guard::copy_opt(s.p.add(off as usize).cast(), dst, len as usize);
-            Ok(())
-        } else {
-            let f: unsafe extern "C" fn(*mut u8, u64, u64, *mut u8) = crate::cast_fn_ptr(s.read);
-            sift_pg_base::pg::pg_try_call(|| f(s.arg.cast(), s.off + off, len, dst))
-        }
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_bytes_view(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-    len: u64,
-    owned: *mut *mut c_char,
-    out_ptr: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = &*sec;
-        if off > s.len || len > s.len - off {
-            return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: bytes lie outside section"));
-        }
-        *owned = ptr::null_mut();
-        if !s.p.is_null() {
-            *out_ptr = s.p.add(off as usize);
-            return Ok(());
-        }
-        let buf = sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::server::MemoryContextAlloc(
-                sift_pg_base::pg::externs::CurrentMemoryContext,
-                len.max(1) as usize,
-            )
-        })?
-        .cast::<c_char>();
-        *owned = buf;
-        sift_f2a_bytes_read(sec, off, len, buf.cast())?;
-        *out_ptr = buf;
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_scope_write(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    src: *const u8,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let writer = &*out;
-        if len != 0 {
-            let f: unsafe extern "C" fn(*mut u8, *const u8, u64) = crate::cast_fn_ptr(writer.append);
-            sift_pg_base::pg::pg_try_call(|| f(writer.arg.cast(), src, len))?;
-        }
-        (&mut *out).len += len;
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_scope_write_pad(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-) -> Result<(), sift_host::SiftError> {
-    let zero = 0u64;
-    unsafe {
-        sift_f2a_scope_write(out, (&raw const zero).cast(), (8 - (crate::cube::abi::sift_f2a_write_len(out) & 7)) & 7)
-    }
-}
 #[inline]
 pub unsafe fn sift_f2a_call_keep_part(
     keep: SiftKeepPartFnC,
@@ -241,83 +160,9 @@ pub unsafe fn sift_f2a_probe_close(probe: *mut c_void) -> Result<(), sift_host::
         if let Some(f) = pr.close { sift_pg_base::pg::pg_try_call(|| f(pr.arg)) } else { Ok(()) }
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_opt_dir_read_footer(
-    opt_dir: *const c_void,
-    expect_magic: u32,
-    ft: *mut SiftScopeOptStreamFooterC,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        Ok(sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::root::scope_api::sift_opt_dir_read_footer(opt_dir, expect_magic, ft.cast())
-        })?)
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_opt_stream_verify_ranges(
-    dir_sec: *const c_void,
-    ft: *const SiftScopeOptStreamFooterC,
-    pay_end: u64,
-    off_out: *mut u64,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let mut offset = 0u64;
-    let valid = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::root::scope_api::sift_opt_stream_verify_ranges(
-                dir_sec,
-                ft.cast(),
-                pay_end,
-                &raw mut offset,
-            )
-        })
-    }?;
-    unsafe { (*off_out, *ok_out) = (offset, valid) };
-    Ok(())
-}
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_v3_key_is_part_local(meta: *const crate::cube::abi::SiftScopeMetaC, key_ord: u32, out: &mut bool) -> Result<(), sift_host::SiftError> => super::host_out(out, |v, err| { cube::sift_pg_cube_v3_key_is_part_local(meta.cast(), key_ord, v, err) });
-}
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_scope_excl_cube_mask(meta: *const crate::cube::abi::SiftScopeMetaC, key_ord: u32, month: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(meta, key_ord, month, need, out, ok_out,),);
-    pub sift_f2a_scope_excl_year_cube_mask(meta: *const crate::cube::abi::SiftScopeMetaC, key_ord: u32, year: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(meta, key_ord, year, need, out, ok_out,),);
-}
-#[repr(C)]
-struct V3ColCtx {
-    parts: *mut SiftScopePartMapEntryC,
-    owners: *mut u64,
-    nparts: u32,
-    cap: u32,
-    collecting_owners: bool,
-}
-unsafe extern "C" fn v3_collect_append(arg: *mut c_void, bytes: *const c_void, n: u64) {
-    unsafe {
-        let c = &mut *arg.cast::<V3ColCtx>();
-        let esz = if c.collecting_owners {
-            core::mem::size_of::<u64>()
-        } else {
-            core::mem::size_of::<SiftScopePartMapEntryC>()
-        };
-        let add = (n as usize / esz) as u32;
-        sift_f2a_phase_visit_v3(2);
-        if add == 0 || c.nparts.saturating_add(add) > c.cap {
-            return;
-        }
-        if c.collecting_owners {
-            sift_pg_base::guard::copy_opt(
-                bytes.cast::<u8>(),
-                c.owners.add(c.nparts as usize).cast::<u8>(),
-                (add as usize) * esz,
-            );
-        } else {
-            sift_pg_base::guard::copy_opt(
-                bytes.cast::<u8>(),
-                c.parts.add(c.nparts as usize).cast::<u8>(),
-                (add as usize) * esz,
-            );
-        }
-        c.nparts += add;
-    }
+    pub sift_f2a_scope_excl_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, month: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(meta, key_ord, month, need, out, ok_out,),);
+    pub sift_f2a_scope_excl_year_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, year: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(meta, key_ord, year, need, out, ok_out,),);
 }
 pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
     em_v: *const SiftEmitC,
@@ -328,7 +173,7 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
     nparts_out: *mut u32,
     max_part_gen_out: *mut u64,
     meta_epoch_out: *mut u64,
-    pcontrib_sec_out: *mut *const crate::cube::abi::SiftScopeSectionC,
+    pcontrib_sec_out: &mut Section<'_>,
     owned_parts_out: *mut *mut SiftScopePartMapEntryC,
     owned_owners_out: *mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -340,29 +185,9 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
         *nparts_out = hdr.nparts;
         *max_part_gen_out = hdr.max_part_gen;
         *meta_epoch_out = hdr.meta_epoch;
-        *pcontrib_sec_out = (&raw const em.part_contrib);
+        *pcontrib_sec_out = em.part_contrib.get().unbound();
         if !em.source.is_null() {
-            let cap = hdr.nparts.max(1);
-            let parts = palloc((cap as usize) * core::mem::size_of::<SiftScopePartMapEntryC>(), false)
-                .cast::<SiftScopePartMapEntryC>();
-            let owners = palloc((cap as usize) * core::mem::size_of::<u64>(), false).cast::<u64>();
-            if parts.is_null() || owners.is_null() {
-                return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
-            }
-            #[allow(unused_assignments)]
-            let mut col = V3ColCtx { parts, owners, nparts: 0, cap, collecting_owners: false };
-            let col_ptr = &raw mut col;
-            let mut cw = crate::f2::cube::empty_write();
-            cw.append = (v3_collect_append as *const ()).cast();
-            cw.arg = col_ptr.cast();
-            let ps = &*em.source.cast::<SiftScopePartSourceC>();
-            let wf: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) = crate::cast_fn_ptr(ps.write);
-            sift_pg_base::pg::pg_try_call(|| wf(ps.arg.cast(), &raw mut cw))?;
-            let col_ptr = &mut *col_ptr;
-            col_ptr.nparts = 0;
-            col_ptr.collecting_owners = true;
-            let of: unsafe extern "C" fn(*mut u8, *mut SiftScopeWriteC) = crate::cast_fn_ptr(ps.write_owners);
-            sift_pg_base::pg::pg_try_call(|| of(ps.arg.cast(), &raw mut cw))?;
+            let (parts, owners) = super::build::collect_parts(&*em.source.cast::<SiftScopePartSourceC>())?;
             *parts_out = parts.cast_const();
             *owners_out = owners.cast_const();
             *phys_first_out = ptr::null();
@@ -383,40 +208,7 @@ pub unsafe fn sift_f2a_scope_index_check(i: u32, n: u32) -> Result<(), sift_host
     }
     Ok(())
 }
-#[inline]
-pub unsafe fn sift_f2a_scope_root_at(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    ord: u32,
-    out: *mut SiftScopeL2RootC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let m = &*meta;
-        sift_f2a_scope_index_check(ord, m.hdr.nkeys)?;
-        if !m.roots.is_null() {
-            *out = sift_pg_base::guard::opt_slice(m.roots, m.hdr.nkeys as usize)[ord as usize];
-            Ok(())
-        } else {
-            let sz = core::mem::size_of::<SiftScopeL2RootC>() as u64;
-            sift_f2a_bytes_read(&m.l2, m.roots_off + u64::from(ord) * sz, sz, out.cast())
-        }
-    }
-}
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_scope_node_at(meta: *const crate::cube::abi::SiftScopeMetaC, idx: u32, out: *mut SiftScopeL1NodeC) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_scope_node_at(meta.cast(), out.cast(), idx, err));
-    pub sift_f2a_scope_part_at(meta: *const crate::cube::abi::SiftScopeMetaC, idx: u32, out: *mut SiftScopePartMapEntryC) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_scope_part_at(meta.cast(), out.cast(), idx, err));
-}
-#[inline]
-pub unsafe fn sift_f2a_gran_source_head(
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    g: u32,
-    out: *mut SiftScopeGranHeadC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let src = &*src;
-        let f: unsafe extern "C" fn(*mut u8, u32, *mut SiftScopeGranHeadC) = crate::cast_fn_ptr(src.head);
-        sift_pg_base::pg::pg_try_call(|| f(src.arg.cast(), g, out))
-    }
-}
+sift_pg_base::pg_plain_fns! {}
 #[inline]
 pub unsafe fn sift_f2a_allocset_create(
     parent: *mut HostMemCtx,
@@ -428,37 +220,6 @@ pub unsafe fn sift_f2a_allocset_create(
             sift_pg_f2_storage::storage::compact::runner::adopt_api::sift_mem_allocset_create(parent, name)
         })?;
         Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_gran_source_runs(
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: u32,
-    out: *mut SiftEntHomeC,
-    caller: *mut HostMemCtx,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut count = 0u32;
-        sift_f2a_gran_source_runs_opt(src, gidx, out, caller, &mut false, &mut count)?;
-        *n_out = count;
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_meta_route_info(
-    meta: *const SiftScopeMetaC,
-    ent_route: &mut *const SiftScopeSectionC,
-    member_keys: &mut *const SiftScopeSectionC,
-    pair_ckpt_v2: &mut *const SiftScopeSectionC,
-    flags: &mut u32,
-) {
-    unsafe {
-        let m = &*meta;
-        *ent_route = &raw const m.ent_route;
-        *member_keys = &raw const m.member_keys;
-        *pair_ckpt_v2 = &raw const m.pair_ckpt_v2;
-        *flags = m.hdr.flags;
     }
 }
 sift_pg_base::pg_plain_fns! {
@@ -532,14 +293,13 @@ pub unsafe fn sift_f2a_ent_granule_rows(
     gidx: u32,
     rows: *mut SiftScopeRowsFullC,
     dead_out: *mut *const u8,
-    map_out: *mut *const SiftScopeDictMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ent = &*e.cast::<SiftScopeEntityC>();
 
         sift_pg_base::pg::pg_try_call(|| {
             if let Some(f) = ent.granule_rows {
-                f(ent.arg, gidx, rows, dead_out, map_out);
+                f(ent.arg, gidx, rows, dead_out);
             }
         })
     }
@@ -631,21 +391,6 @@ pub unsafe fn sift_f2a_ent_strides(
     unsafe {
         *st_out = ptr::null();
         ent_call_opt_u32(e, |ent| ent.strides, |f, a| f(a, gidx, st_out), n_out)
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_meta_overlay_info(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    flags_out: &mut u32,
-    slot_cut_out: &mut *const [f64; 2],
-) {
-    unsafe {
-        let mut a_ptr1 = core::ptr::null_mut();
-        let mut a_number1: u32 = Default::default();
-
-        cube_reads::sift_pg_cube_read_hdr(meta.cast(), &raw mut a_ptr1, &raw mut a_number1);
-        *flags_out = a_number1;
-        *slot_cut_out = a_ptr1.cast();
     }
 }
 #[inline]

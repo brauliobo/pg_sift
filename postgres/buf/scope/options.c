@@ -75,8 +75,8 @@ extern void sift_rs_f2b_bridge_subxact_cb(bool is_abort, uint32 my_subid, uint32
 extern void sift_rs_f2b_par_worker_entry(dsm_segment *seg, shm_toc *toc);
 extern void sift_rs_f2b_par_worker_exit_cb(void);
 extern void sift_rs_f2b_par_pool_detach_cb(void *pool);
-#define sift_rs_f2b_abs_find_cb ((bool (*)(Relation base, const SiftPartitionEntry *entry, void *arg)) sift_vtbl_f2_scope_host_pg[131])
-#define sift_rs_f2b_delta_overlap_cb ((bool (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)) sift_vtbl_f2_scope_host_pg[133])
+#define sift_rs_f2b_abs_find_cb ((bool (*)(Relation base, const SiftPartitionEntry *entry, void *arg)) sift_vtbl_f2_scope_host_pg[101])
+#define sift_rs_f2b_delta_overlap_cb ((bool (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)) sift_vtbl_f2_scope_host_pg[103])
 PG_FUNCTION_INFO_V1(sift_scope_handler);
 static const relopt_parse_elt scope_relopt_tab[] = {
 	SIFT_DERIVED_RELOPTS(ScopeReloptions, common),
@@ -391,9 +391,6 @@ PG_READ(uint64 sift_f2s_pg_w6b_log_refresh_fallback(void *p0, void *p1),
 		ereport(LOG, (errmsg("sift: %s: scope incremental refresh fallback rebuild (reason=%s)",
 							 RelationGetRelationName((Relation) p0), p1 != NULL ? (const char *) p1 : "unknown")));
 		return 0;)
-PG_READ(uint64 sift_f2s_pg_call_write_stop(void *p0), bool (*fn)(void);
-memcpy(&fn, &p0, sizeof(fn));
-		return fn != NULL && fn();)
 PG_READ(uint64 sift_f2s_pg_memory_context_get_parent(void *p0, void **out_p0), *out_p0 = p0;
 		return (uint64) (uintptr_t) ((*out_p0) = (void *) MemoryContextGetParent((MemoryContext) (*out_p0)));)
 PG_READ(void sift_f2s_pg_unregister_snapshot_from_owner(void *p0, void *p1), UnregisterSnapshotFromOwner((Snapshot) p0, (ResourceOwner) p1);)

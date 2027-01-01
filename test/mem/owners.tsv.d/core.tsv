@@ -107,7 +107,6 @@ postgres/buf/store/build.c		sift_l0_phase_visit
 postgres/buf/derived/pack.c		sift_f2s3_pack_visit
 postgres/buf/derived/pack.c	allocate	f2e_pack_begin
 postgres/buf/scope/cube.c		f2a_phase_visit
-postgres/buf/scope/cube.c	loop	f2a_cow_touched_fallback_cb f2a_remap_mmask
 postgres/buf/scope/cube.c	sql	sift_scope_section_sizes sift_scope_stats
 postgres/buf/tier/compact.c		sift_f2st_phase_visit
 postgres/buf/tier/compact.c	allocate loop	spi_read_all
@@ -142,7 +141,7 @@ postgres/buf/page/write.c		sift_f2_pg_xform_visit
 postgres/buf/page/write.c	allocate loop*2 read*2	f2e_probe_next
 postgres/buf/page/write.c	allocate*2	f2e_vac_hash sift_f2s3_hp_begin_try
 postgres/buf/page/write.c	loop	hp_probe_gone wr_log_older_snaps
-postgres/buf/page/track.c	allocate	f2e_wrap scope_copy
+postgres/buf/page/track.c	allocate	f2e_wrap
 postgres/buf/page/track.c	allocate loop	f2r_track_target
 postgres/buf/page/track.c	allocate*2	f2r_recursive_track
 postgres/buf/page/track.c	loop	f2r_extract_key

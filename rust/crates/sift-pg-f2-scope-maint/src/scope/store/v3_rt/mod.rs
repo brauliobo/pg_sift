@@ -1,12 +1,12 @@
 use super::absorb_rt::sift_pg_manifest_read_parts;
-use super::hooks_exec2::{CScopePartitionV3, V3ManifestItemC, sift_rs_f2b_v3_scan_plan};
-use super::pg_leaf::{sift_f2b_hook_bytes_read, sift_pg_invariant_fail};
+use super::hooks_exec2::{V3ManifestItemC, sift_rs_f2b_v3_scan_plan};
+use super::pg_leaf::sift_pg_invariant_fail;
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::CScopeSlot;
 use crate::c::sift_host_free;
+use crate::cube::abi::{ScopeGenerationRunV3C, ScopePartitionV3C};
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
-use crate::scope::store::lineage::remap::CScopeGenerationRunV3;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_mem_delete_release, sift_pg_partentry_at_watermark, sift_pg_pck2_iter_diff_live,
     sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_range_resume_start,
@@ -18,7 +18,6 @@ use crate::scope::store::types::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::zero::FromZeros;
 pub(crate) mod lazy_run_index;
 pub(crate) use self::lazy_run_index::*;
 pub(crate) use crate::f2::consts::SIFT_SMETA_CODED_MEM;
@@ -27,7 +26,7 @@ pub(super) use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 #[repr(C)]
 pub(crate) struct CV3DiffPlan {
     pub mr_dirty: *mut bool,
-    pub runs: *mut CScopeGenerationRunV3,
+    pub runs: *mut ScopeGenerationRunV3C,
     pub nruns: u32,
     pub _pad0: u32,
     pub named: CGenMap,
@@ -39,7 +38,7 @@ pub(crate) struct CV3DiffPlan {
 sift_pg_base::from_zeros!(CV3DiffPlan);
 #[repr(C)]
 pub(crate) struct CV3RunIndex {
-    runs: *mut CScopeGenerationRunV3,
+    runs: *mut ScopeGenerationRunV3C,
     nruns: u32,
     _pad0: u32,
     next: *mut u32,
@@ -67,7 +66,7 @@ pub(crate) use sift_scope_pairs_multiset as sift_pg_pairs_multiset;
 /* ---- Direct C-ABI trampoline moved from f2_scope_pg_v3.c ---- */
 #[inline]
 pub(super) fn is_native_v3(m: &SiftScopeMetaC) -> bool {
-    (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && m.part_dir.len > 0
+    (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && m.part_dir.len() > 0
 }
 pub(super) unsafe fn v3_can_skip(
     old: &SiftScopeMetaC,
@@ -78,20 +77,14 @@ pub(super) unsafe fn v3_can_skip(
         if !ask || !is_native_v3(old) || old.hdr.max_part_gen == 0 || old.root_v3.npartitions == 0 {
             return Ok(false);
         }
-        let mut p0 = CScopePartitionV3::default();
-        sift_f2b_hook_bytes_read(
-            (&raw const old.part_dir).cast(),
-            old.root_v3.directory_off,
-            size_of::<CScopePartitionV3>() as u64,
-            (&raw mut p0).cast(),
-        )?;
+        let p0: ScopePartitionV3C = old.part_dir.get().read(old.root_v3.directory_off)?;
         let single_zero = p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && (*mr.entries).part_id != 0));
         Ok(!single_zero)
     }
 }
 pub(super) struct V3ScanOut {
     md: *mut bool,
-    runs: *mut CScopeGenerationRunV3,
+    runs: *mut ScopeGenerationRunV3C,
     nruns: u32,
     dp: u32,
     sp: u32,
@@ -107,13 +100,8 @@ pub(super) unsafe fn v3_scan(
 ) -> Result<V3ScanOut, sift_host::SiftError> {
     unsafe {
         let npd = old.root_v3.npartitions as usize;
-        let mut pd = vec![<CScopePartitionV3 as FromZeros>::new_zeroed(); npd];
-        sift_f2b_hook_bytes_read(
-            (&raw const old.part_dir).cast(),
-            old.root_v3.directory_off,
-            (npd * size_of::<CScopePartitionV3>()) as u64,
-            pd.as_mut_ptr().cast(),
-        )?;
+        let mut pd = vec![ScopePartitionV3C::default(); npd];
+        old.part_dir.get().read_slice(old.root_v3.directory_off, &mut pd)?;
         let mr_n = mr.n.max(0) as usize;
         let mut mi = Vec::with_capacity(mr_n.max(1));
         for k in 0..mr_n {
@@ -155,9 +143,9 @@ pub(super) unsafe fn v3_scan(
             })
         })?;
         let runs = if nruns > 0 {
-            let bytes = (nruns as usize) * size_of::<CScopeGenerationRunV3>();
+            let bytes = (nruns as usize) * size_of::<ScopeGenerationRunV3C>();
             match crate::f2::scope::store::common::host_palloc(bytes, false) {
-                Ok(p) => p.cast::<CScopeGenerationRunV3>(),
+                Ok(p) => p.cast::<ScopeGenerationRunV3C>(),
                 Err(e) => {
                     sift_pg_base::guard::free_opt(batches);
                     return Err(e);
@@ -169,12 +157,10 @@ pub(super) unsafe fn v3_scan(
         let mut off = 0usize;
         let mut res = Ok(());
         for &bt in sift_pg_base::guard::opt_slice(batches, nb as usize) {
-            res = sift_f2b_hook_bytes_read(
-                (&raw const old.part_dir).cast(),
-                bt.runs_off,
-                u64::from(bt.runs_cnt) * (size_of::<CScopeGenerationRunV3>() as u64),
-                runs.add(off).cast(),
-            );
+            res = {
+                let dst = sift_pg_base::guard::opt_slice_mut(runs.add(off), bt.runs_cnt as usize);
+                old.part_dir.get().read_slice(bt.runs_off, dst)
+            };
             if res.is_err() {
                 break;
             }
@@ -266,14 +252,14 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
             idx.nruns = sc.nruns;
             (sc.md, sc.nruns, sc.dp, sc.sp, sc.sr)
         } else {
-            let ro = old.root_v3.directory_off + old.root_v3.npartitions * (size_of::<CScopePartitionV3>() as u64);
+            let ro = old.root_v3.directory_off + old.root_v3.npartitions * (size_of::<ScopePartitionV3C>() as u64);
             let nr = old.hdr.nparts;
             idx.nruns = nr;
             if nr > 0 {
-                let bytes = (nr as usize) * size_of::<CScopeGenerationRunV3>();
-                let p = crate::f2::scope::store::common::host_palloc(bytes, false)?.cast::<CScopeGenerationRunV3>();
+                let bytes = (nr as usize) * size_of::<ScopeGenerationRunV3C>();
+                let p = crate::f2::scope::store::common::host_palloc(bytes, false)?.cast::<ScopeGenerationRunV3C>();
                 idx.runs = p;
-                sift_f2b_hook_bytes_read((&raw const old.part_dir).cast(), ro, bytes as u64, p.cast())?;
+                old.part_dir.get().read_slice(ro, sift_pg_base::guard::opt_slice_mut(p, nr as usize))?;
             }
             (ptr::null_mut(), nr, mr.n as u32, 0u32, 0u64)
         };
@@ -299,21 +285,12 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
     }
 }
 #[inline]
-pub(super) unsafe fn read_v3_run_at(
+pub(super) fn read_v3_run_at(
     m: &SiftScopeMetaC,
     runs_off: u64,
     idx: u64,
-) -> Result<CScopeGenerationRunV3, sift_host::SiftError> {
-    let mut rn = CScopeGenerationRunV3::default();
-    unsafe {
-        sift_f2b_hook_bytes_read(
-            (&raw const m.part_dir).cast(),
-            runs_off + idx * (size_of::<CScopeGenerationRunV3>() as u64),
-            size_of::<CScopeGenerationRunV3>() as u64,
-            (&raw mut rn).cast(),
-        )?;
-    }
-    Ok(rn)
+) -> Result<ScopeGenerationRunV3C, sift_host::SiftError> {
+    m.part_dir.get().read_nth(runs_off, idx)
 }
 pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     p: &crate::scope::store::structs::CScopeParts,
@@ -322,17 +299,12 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (m, mut sp, mut fnd) = (&*p.lazy_old, CScopePartitionV3::default(), false);
+        let (m, mut sp, mut fnd) = (&*p.lazy_old, ScopePartitionV3C::default(), false);
         for pi in 0..m.root_v3.npartitions {
             if fnd {
                 break;
             }
-            sift_f2b_hook_bytes_read(
-                (&raw const m.part_dir).cast(),
-                m.root_v3.directory_off + pi * (size_of::<CScopePartitionV3>() as u64),
-                size_of::<CScopePartitionV3>() as u64,
-                (&raw mut sp).cast(),
-            )?;
+            sp = m.part_dir.get().read_nth(m.root_v3.directory_off, pi)?;
             let lo = sift_host::sort::try_partition_point_u64(0, sp.generation_runs_count, |mid| {
                 let rn = read_v3_run_at(m, sp.generation_runs_off, mid)?;
                 Ok(rn.local_base + u64::from(rn.granule_count) <= u64::from(gidx))
@@ -365,13 +337,8 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 sift_pg_gen_map_put(&mut pdm, pg, j as u32);
             }
         }
-        let mut rns = vec![<CScopeGenerationRunV3 as FromZeros>::new_zeroed(); rcnt as usize];
-        let rs = sift_f2b_hook_bytes_read(
-            (&raw const m.part_dir).cast(),
-            sp.generation_runs_off,
-            u64::from(rcnt) * (size_of::<CScopeGenerationRunV3>() as u64),
-            rns.as_mut_ptr().cast(),
-        );
+        let mut rns = vec![ScopeGenerationRunV3C::default(); rcnt as usize];
+        let rs = m.part_dir.get().read_slice(sp.generation_runs_off, &mut rns);
         if rs.is_ok() {
             for rn in &rns {
                 let mut pj = 0u32;

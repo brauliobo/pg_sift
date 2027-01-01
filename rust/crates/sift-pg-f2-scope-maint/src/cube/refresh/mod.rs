@@ -1,47 +1,41 @@
 use crate::cube::abi::SiftScopeRowHitsC;
+use crate::cube::object::node_at;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_L1_CAP, SIFT_SMETA_CODED_MEM, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTISET, SIFT_SMETA_PART_ALIGNED,
-    SiftCubeKeyPlanC, SiftEntHomeC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranHeadC,
-    SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMemberKeyC,
-    SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopePartSwapC,
-    StringInfoDataC, sift_f2a_gran_source_head, sift_f2a_gran_source_member_mask, sift_f2a_gran_source_runs,
-    sift_f2a_phase_visit_refresh, sift_f2a_refresh_compact_rebuild, sift_f2a_refresh_mpost_hit_cb,
-    sift_f2a_refresh_rebuild_cost, sift_f2a_refresh_set_dirty_out, sift_f2a_refresh_spec_info_raw,
-    sift_f2a_refresh_walk_touched, sift_f2a_rjob_alloc, sift_f2a_rjob_flush_stats, sift_f2a_rjob_free,
+    SiftCubeKeyPlanC, SiftEntHomeC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranRangeC,
+    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopePairMapC,
+    SiftScopePartMapEntryC, SiftScopePartSwapC, sift_f2a_phase_visit_refresh, sift_f2a_refresh_compact_rebuild,
+    sift_f2a_refresh_mpost_hit_cb, sift_f2a_refresh_rebuild_cost, sift_f2a_refresh_set_dirty_out,
+    sift_f2a_refresh_spec_info_raw, sift_f2a_rjob_alloc, sift_f2a_rjob_flush_stats, sift_f2a_rjob_free,
     sift_f2a_rjob_get, sift_f2a_rjob_init_fields, sift_f2a_rjob_set_plans, sift_f2a_rjob_sub_granules_ptr,
-    sift_f2a_scope_part_at,
 };
 use crate::f2::cube::assemble::{sift_rs_f2a_plan_drops_ex, sift_rs_f2a_refresh_run};
 use crate::f2::cube::assemble_em::sift_rs_f2a_refresh_job_changed;
 use crate::f2::cube::dirty::sift_rs_f2a_scope_held_granules;
 use crate::f2::cube::kept::{sift_rs_f2a_refresh_free_plans, sift_rs_f2a_refresh_kept_init};
-use crate::f2::cube::merge::scope_root_at;
 use crate::f2::cube::mpost_read::sift_rs_f2a_mpost_lookup_parts;
 use crate::f2::cube::native_v3::sift_rs_f2a_v3_copy_parts;
 use crate::f2::cube::object::{
     sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_node_hits_any, sift_rs_f2a_scope_node_refs,
 };
-use crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_pck2_keys_touched;
 use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_free, sift_rs_f2a_spm_probed_subset, sift_spm_build, spm_key_of_res, spm_member_at_res,
-    spm_member_lower_bound_res, spm_next_res, spm_ordinal_at_res, spm_owners_res,
+    sift_rs_f2a_spm_free, sift_rs_f2a_spm_probed_subset, sift_spm_build, spm_key_of_res, spm_next_res, spm_owners_res,
 };
 use crate::f2::cube::part_contrib::{sift_scope_parts_base_order, sift_u64_sort_dedup};
 use crate::f2::cube::row_delta::{sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows};
 use crate::f2::cube::{palloc, palloc_huge, pfree};
-use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 pub(super) unsafe fn load_node_and_hits(
-    key_old: *const SiftScopeMetaC,
+    key_old: &SiftScopeMetaC,
     idx: u32,
     d: *const SiftScopeDirtyC,
 ) -> Result<(SiftScopeL1NodeC, bool), sift_host::SiftError> {
     unsafe {
-        let nd = crate::f2::cube::scope_node_at_val(key_old, idx)?;
+        let nd = node_at(key_old, idx)?;
         if usize::from(nd.nrefs) > SIFT_SCOPE_L1_CAP {
             let msg = format!("scope refresh: a node of {} refs", nd.nrefs);
             return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
@@ -217,7 +211,7 @@ unsafe fn granules_hit(
         });
         let mut last = vec![0u32; (ndirty as usize).max(1)];
         let mut members: Vec<i64> = Vec::new();
-        if !all.is_empty() && (coded || oldr.member_postings.len > 0) {
+        if !all.is_empty() && (coded || oldr.member_postings.len() > 0) {
             for mk in &all {
                 if members.last().copied() != Some(mk.member) {
                     members.push(mk.member);
@@ -227,7 +221,7 @@ unsafe fn granules_hit(
         let mut ctx = MpostHitCtx { all: all.as_ptr(), nall: all.len(), pairs: Vec::new() };
         let mut covered = vec![false; (nparts as usize).max(1)];
         let mut has_covered = false;
-        if !all.is_empty() && oldr.member_postings.len > 0 && nparts > 0 {
+        if !all.is_empty() && oldr.member_postings.len() > 0 && nparts > 0 {
             has_covered = true;
             let mut ok = false;
             sift_rs_f2a_mpost_lookup_parts(
@@ -271,17 +265,12 @@ unsafe fn granules_hit(
                 let (mut keep, mut has_keep) = (Vec::new(), false);
                 if !runs.is_empty() && !members.is_empty() {
                     keep.resize(ng as usize, false);
-                    status = sift_f2a_gran_source_member_mask(
-                        src,
-                        members.as_ptr(),
-                        members.len() as u32,
-                        base,
-                        ng,
-                        keep.as_mut_ptr(),
-                        &mut has_keep,
-                    );
-                    if !status.is_ok() {
-                        break;
+                    match (*src).member_mask(&members, base, &mut keep) {
+                        Ok(known) => has_keep = known,
+                        Err(e) => {
+                            status = Err(e);
+                            break;
+                        }
                     }
                 }
                 for g in base..(base + ng) {
@@ -289,24 +278,27 @@ unsafe fn granules_hit(
                         continue;
                     }
                     if !runs.is_empty() {
-                        let mut nr = 0u32;
-                        let caller = sift_host_current_mcxt();
-                        status = sift_f2a_gran_source_runs(src, g, runs.as_mut_ptr(), caller, &mut nr);
-                        if !status.is_ok() {
-                            break;
-                        }
-                        for run in runs.iter().take(nr as usize) {
+                        let runs = match (*src).runs(g, &mut runs) {
+                            Ok(runs) => runs,
+                            Err(e) => {
+                                status = Err(e);
+                                break;
+                            }
+                        };
+                        for run in runs {
                             let j = all.partition_point(|mk| mk.member < run.entity_id);
                             for mk in all[j..].iter().take_while(|mk| mk.member == run.entity_id) {
                                 hits_add(hits, &mut last, mk.k as usize, g);
                             }
                         }
                     } else {
-                        let mut h: SiftScopeGranHeadC = sift_pg_base::zero::FromZeros::new_zeroed();
-                        status = sift_f2a_gran_source_head(src, g, &raw mut h);
-                        if !status.is_ok() {
-                            break;
-                        }
+                        let h = match (*src).head(g) {
+                            Ok(h) => h,
+                            Err(e) => {
+                                status = Err(e);
+                                break;
+                            }
+                        };
                         if !h.member.has_min_max {
                             continue;
                         }
@@ -369,34 +361,28 @@ unsafe fn held_granules_hit(
     }
 }
 unsafe fn resolve_old_key(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     key: i64,
     buf: *mut SiftScopeL2RootC,
     ord: *mut u32,
     from_ov: *mut bool,
 ) -> Result<*const SiftScopeMetaC, sift_host::SiftError> {
-    let mut meta = core::ptr::null();
     unsafe {
-        let ov = (&*old).delta_overlay;
-        if !ov.is_null() {
-            let mut found_p = ptr::null();
-            sift_rs_f2a_scope_l2_find_ord(&*ov, key, buf, ord, &mut found_p)?;
-            if !found_p.is_null() {
-                *from_ov = true;
-                return Ok(ov);
+        for (m, overlay) in [(old.delta_overlay.cast_const(), true), (ptr::from_ref(old), false)] {
+            if let Some(meta) = m.as_ref()
+                && let Some(found) = sift_rs_f2a_scope_l2_find_ord(meta, key)?
+            {
+                (*ord, *buf) = found;
+                *from_ov = overlay;
+                return Ok(m);
             }
         }
         *from_ov = false;
-        let mut found_p = ptr::null();
-        sift_rs_f2a_scope_l2_find_ord(&*old, key, buf, ord, &mut found_p)?;
-        if !found_p.is_null() {
-            meta = old;
-        }
-        Ok(meta)
+        Ok(ptr::null())
     }
 }
 unsafe fn plan_dirty_key(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: *const SiftScopeDirtyC,
@@ -409,7 +395,7 @@ unsafe fn plan_dirty_key(
     job: *mut crate::cube::abi::RustRefreshJob,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (oldr, dr, pr) = (&*old, &*d, &mut *p);
+        let (oldr, dr, pr) = (old, &*d, &mut *p);
         let meas_only = (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
         let key_old = resolve_old_key(old, dr.key, &mut pr.old_root, &mut pr.old_ord, &mut pr.from_overlay)?;
         pr.key = dr.key;
@@ -423,7 +409,7 @@ unsafe fn plan_dirty_key(
             if meas_only {
                 let mut took = false;
                 let st = sift_rs_f2a_scope_take_rows(
-                    key_old,
+                    &*key_old,
                     spec,
                     pm,
                     &*d,
@@ -442,7 +428,7 @@ unsafe fn plan_dirty_key(
                 if nheld == 0 {
                     let mut patched = false;
                     let st = sift_rs_f2a_scope_patch_membership(
-                        key_old,
+                        &*key_old,
                         spec,
                         pm,
                         d,
@@ -461,13 +447,13 @@ unsafe fn plan_dirty_key(
             let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1c) as usize);
             let dirty_refs_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, (l1c) as usize);
             for i in 0..l1c {
-                let (nd, hits_node) = load_node_and_hits(key_old, pr.old_root.l1_first + i, d)?;
+                let (nd, hits_node) = load_node_and_hits(&*key_old, pr.old_root.l1_first + i, d)?;
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 if meas_only {
                     let mut nt = 0u32;
                     if hits_node || !hits.is_empty() {
                         let mut _nr = 0u32;
-                        sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
+                        sift_rs_f2a_scope_node_refs(&*key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
                         for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
                             if hits.binary_search(&r.global_granule_idx).is_ok() {
                                 dirty_refs_s[i as usize] |= 1u64 << q;
@@ -482,7 +468,7 @@ unsafe fn plan_dirty_key(
                 } else {
                     dirty_node_s[i as usize] = hits_node;
                     let mut _nr = 0u32;
-                    sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
+                    sift_rs_f2a_scope_node_refs(&*key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
                     for r in refs.iter().take(usize::from(nd.nrefs)) {
                         if dirty_node_s[i as usize] {
                             break;
@@ -495,7 +481,7 @@ unsafe fn plan_dirty_key(
             }
         }
         let drop_old = if !key_old.is_null() { key_old } else { old };
-        sift_rs_f2a_plan_drops_ex(drop_old, spec, pm, d, src, ptr::null(), 0, p, sub_granules, job)?;
+        sift_rs_f2a_plan_drops_ex(&*drop_old, spec, pm, d, src, ptr::null(), 0, p, sub_granules, job)?;
         let drops = if pr.ndrop > 0 && !pr.drop.is_null() {
             sift_pg_base::guard::opt_slice(pr.drop, pr.ndrop as usize)
         } else {

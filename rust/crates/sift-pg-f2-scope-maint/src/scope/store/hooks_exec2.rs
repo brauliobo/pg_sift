@@ -1,25 +1,16 @@
 use super::state::alloc_copy_host;
+use crate::cube::abi::ScopePartitionV3C;
 pub use crate::f2::scope::store::absorb::CSiftScopeAbsorbedCell;
-pub use crate::f2::scope::store::common::CScopePartitionV3;
+pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::scope::store::chunk::tree_types::CScopeChunkExtent;
 use core::ptr;
 use sift_f2_scope_store::hooks_exec2::{
-    AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
+    AbsorbedCellRec, CowExtentRef, V3ManifestItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
     classify_readiness_retired, cow_select_unretained_extents, diff_absorbed_cells, is_plain_measure_leaf,
     match_granule_member_batch, pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan,
     verify_absorbed_subset,
 };
-impl From<&CScopePartitionV3> for V3PartDirItem {
-    fn from(c: &CScopePartitionV3) -> Self {
-        Self {
-            partition_id: c.partition_id,
-            generation_runs_off: c.generation_runs_off,
-            generation_runs_count: c.generation_runs_count,
-        }
-    }
-}
-pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct V3ManifestItemC {
     pub part_id: u64,
@@ -132,7 +123,7 @@ pub(crate) fn sift_rs_f2b_cow_unretained_extents(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
-    pdirs: *const CScopePartitionV3,
+    pdirs: *const ScopePartitionV3C,
     npd: u32,
     mr: *const V3ManifestItemC,
     nmr: u32,
@@ -152,11 +143,11 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pds, mrs, fp_sl) = (
-            converted::<_, V3PartDirItem>(pdirs, npd),
+            opt_slice(pdirs, npd as usize),
             converted::<_, V3ManifestItem>(mr, nmr),
             opt_slice(force_pids, nfp as usize),
         );
-        let plan = plan_v3_partition_scan(&pds, &mrs, fp_sl, l2_only, max_part_gen);
+        let plan = plan_v3_partition_scan(pds, &mrs, fp_sl, l2_only, max_part_gen);
         let batches: Vec<V3ReadBatchC> =
             plan.read_batches.iter().map(|&(off, cnt)| V3ReadBatchC { runs_off: off, runs_cnt: cnt, pad: 0 }).collect();
         let bptr = if batches.is_empty() { ptr::null_mut() } else { alloc_copy_host(&batches)? };

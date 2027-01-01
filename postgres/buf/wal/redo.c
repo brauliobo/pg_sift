@@ -24,16 +24,16 @@ static uint64 plan_tail_hydrations;
 #endif
 #define sift_rs_f2_crc32c ((uint32_t (*)(const uint8_t *data, size_t len)) sift_vtbl_f2_storage_host_pg[272])
 #define sift_rs_col_delta_part_map_free ((SiftStatus (*)(SiftColDeltaPartMap *m, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[269])
-#define sift_rs_uncommitted_guard_track_part ((SiftStatus (*)(SiftUncommittedGuard *g, const SiftPartDesc *d, uint32 part_id, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[291])
+#define sift_rs_uncommitted_guard_track_part ((SiftStatus (*)(SiftUncommittedGuard *g, const SiftPartDesc *d, uint32 part_id, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[290])
 #define sift_rs_manifest_read_range_impl ((SiftManifestRead (*)(Relation rel, const uint8 *lo, const uint8 *hi)) sift_vtbl_f2_storage_host_pg[279])
 #define sift_rs_manifest_read_parts_impl ((SiftPartDesc *(*)(Relation rel, const SiftPartitionEntry *entry, int *nparts)) sift_vtbl_f2_storage_host_pg[278])
 #define sift_rs_manifest_new_gen_impl ((uint64 (*)(Relation rel, uint32 n)) sift_vtbl_f2_storage_host_pg[277])
 extern const char *sift_rs_vm_identify(uint8_t info);
 #define sift_rs_cf2_vm_redo ((void (*)(XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[268])
 #define sift_rs_cf2_vm_desc ((void (*)(StringInfo buf, XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[267])
-#define sift_rs_swept_clean_oldest ((uint64 (*)(void)) sift_vtbl_f2_storage_host_pg[286])
-#define sift_rs_swept_clean_evict ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[285])
-#define sift_rs_orphan_hints_failed ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[281])
+#define sift_rs_swept_clean_oldest ((uint64 (*)(void)) sift_vtbl_f2_storage_host_pg[285])
+#define sift_rs_swept_clean_evict ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[284])
+#define sift_rs_orphan_hints_failed ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[280])
 #ifdef SIFT_TESTING
 #define sift_rs_cf2_test_sql ((SiftStatus (*)(uint32 which, Oid relid, int64 arg1, int64 *out_val, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg_testing[7])
 #endif

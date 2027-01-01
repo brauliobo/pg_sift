@@ -417,14 +417,6 @@ typedef struct SiftScopeOptStreamFooter
 	uint64		restarts_off;
 	uint64		lengths_off;
 } SiftScopeOptStreamFooter;
-typedef struct SiftScopeOptDirHdr
-{
-	uint32		magic;			/* SIFT_OPT_DIR_MAGIC */
-	uint16		version;		/* SIFT_OPT_STREAM_VER_V2 */
-	uint16		flags;
-	SiftScopeOptStreamFooter dset;
-	SiftScopeOptStreamFooter group;
-} SiftScopeOptDirHdr;
 typedef struct ScopeDeltaJournalHdr
 {
 	uint32		magic;
@@ -502,9 +494,6 @@ StaticAssertDecl(offsetof(SiftScopeTrailer, dir_off) == 8, "SiftScopeTrailer.dir
 StaticAssertDecl(sizeof(SiftScopeOptStreamFooter) == 32, "SiftScopeOptStreamFooter size");
 StaticAssertDecl(offsetof(SiftScopeOptStreamFooter, magic) == 0, "SiftScopeOptStreamFooter.magic at offset 0");
 StaticAssertDecl(offsetof(SiftScopeOptStreamFooter, restarts_off) == 16, "SiftScopeOptStreamFooter.restarts_off at offset 16");
-StaticAssertDecl(sizeof(SiftScopeOptDirHdr) == 72, "SiftScopeOptDirHdr size");
-StaticAssertDecl(offsetof(SiftScopeOptDirHdr, dset) == 8, "SiftScopeOptDirHdr.dset at offset 8");
-StaticAssertDecl(offsetof(SiftScopeOptDirHdr, group) == 40, "SiftScopeOptDirHdr.group at offset 40");
 StaticAssertDecl(sizeof(ScopeDeltaJournalHdr) == 64, "ScopeDeltaJournalHdr size");
 StaticAssertDecl(offsetof(ScopeDeltaJournalHdr, base_part_gen) == 8, "ScopeDeltaJournalHdr.base_part_gen at offset 8");
 StaticAssertDecl(offsetof(ScopeDeltaJournalHdr, total_delta_bytes) == 40, "ScopeDeltaJournalHdr.total_delta_bytes at offset 40");

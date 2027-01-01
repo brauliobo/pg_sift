@@ -1,4 +1,5 @@
 use super::*;
+use crate::cube::common::pg_bytes;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 fn merge_leaf_bounds(
@@ -168,7 +169,6 @@ unsafe fn sub_time_tables(
     }
 }
 struct PatchNodeGuard {
-    owned: *mut c_char,
     nd_all: SiftScopeCubeAccC,
     nd_mo: SiftScopeMonthTableC,
     nd_day: SiftScopeDayTableC,
@@ -178,7 +178,6 @@ struct PatchNodeGuard {
 impl Drop for PatchNodeGuard {
     fn drop(&mut self) {
         unsafe {
-            pfree(self.owned);
             if self.loaded {
                 sift_scube_free(&mut self.nd_all);
                 sift_smonth_free(&mut self.nd_mo);
@@ -189,7 +188,7 @@ impl Drop for PatchNodeGuard {
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     dirty_mask: u64,
     grans: *const SiftKeySubStateC,
@@ -213,9 +212,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         }
         let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
         let blen = (block_end(ndr) - u64::from(old_base)) as u32;
-        let (owned, blk) = crate::f2::cube::dirty::view_l1_node_span(old, nd, 0, blen)?;
+        let blk = crate::f2::cube::dirty::view_l1_node_span(old, &*nd, 0, blen)?;
         let mut g = PatchNodeGuard {
-            owned,
             nd_all: FromZeros::new_zeroed(),
             nd_mo: FromZeros::new_zeroed(),
             nd_day: FromZeros::new_zeroed(),
@@ -348,9 +346,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         let mut raw_bloom: *const c_char = ptr::null();
         let mut raw_bloom_len = 0u32;
         if ndr.bloom_len > 0 {
-            let bptr = blk.add((ndr.bloom_off - old_base) as usize);
+            let bptr = blk[(ndr.bloom_off - old_base) as usize..].as_ptr();
             if (ndr.flags & SIFT_L1_HAS_BLOOM) != 0 {
-                raw_bloom = bptr;
+                raw_bloom = bptr.cast();
                 raw_bloom_len = ndr.bloom_len;
             } else {
                 members = bptr.cast::<i64>();
@@ -363,7 +361,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             member_hi: ndr.member_hi,
             ..Default::default()
         };
-        let mut new_blk = crate::f2::cube::stringinfo_new(1024);
+        let mut new_blk = pg_bytes(1024)?;
         let (ex_all, ex_mo, ex_day) = if !g.nd_ex.excl.is_null() {
             let nex = &*g.nd_ex.excl;
             (
@@ -374,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         } else {
             (ptr::null(), ptr::null(), ptr::null())
         };
-        if let Err(e) = sift_f2a_l1_encode_full(
+        sift_f2a_l1_encode_full(
             &mut new_blk,
             &mut d,
             clean_refs.as_ptr(),
@@ -389,16 +387,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             ex_all,
             ex_mo,
             ex_day,
-        ) {
-            pfree(new_blk.data);
-            return Err(e);
-        }
+        )?;
         if members.is_null() {
             d.member_count = ndr.member_count;
         }
         out.node = d;
-        out.block = new_blk.data.cast_const();
-        out.block_len = new_blk.len as u32;
+        out.block_len = new_blk.len() as u32;
+        out.block = new_blk.into_raw().data;
         *time_widened = day_widened;
         *ok_out = true;
         Ok(())

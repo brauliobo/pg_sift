@@ -1,5 +1,5 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
+use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::scope::store::bridge_rt::sift_f2s_lineage_has_consumers;
 use crate::scope::store::hooks_exec::{
@@ -22,6 +22,7 @@ use crate::scope::store::prebuilt_lineage::{
     sift_rs_f2b_lineage_read,
 };
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::rt::scope_part_at;
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::storage_rt::sift_f2b_hook_release_made_quiet;
 use crate::scope::store::types::{
@@ -35,7 +36,6 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
 use std::collections::HashSet;
 const SEC_SCOPE_LINEAGE: u16 = 0x0419;
 use crate::f2::consts::{
@@ -428,8 +428,7 @@ unsafe extern "C" fn collect_summary_gens_cb(sm_ptr: *const crate::cube::abi::Si
         let sm = &*sm_ptr;
         let set = &mut *arg.cast::<HashSet<u64>>();
         for i in 0..sm.hdr.nparts {
-            let mut pe = SiftScopePartMapEntryC::default();
-            pg_global::result(|| sift_f2a_scope_part_at(sm_ptr, i, &mut pe));
+            let pe = scope_part_at(sm, i);
             if pe.part_gen != 0 {
                 set.insert(pe.part_gen);
             }

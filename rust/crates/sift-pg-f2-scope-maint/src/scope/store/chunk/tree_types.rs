@@ -1,3 +1,5 @@
+use crate::cube::abi::record_bytes;
+use crate::cube::out::ScopeOut;
 pub use crate::f2::consts::SIFT_SCOPE_SUB_LRU_SLOTS;
 pub use crate::f2::scope::store::common::CScopeChunkExtent;
 use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeHotSubKey};
@@ -13,17 +15,16 @@ pub use sift_f2_scope_store::store_chunk_tree_abi_types::{
     SIFT_SCOPE_STREAM_HOT_BASE, SIFT_SCOPE_STREAM_HOT_HDR, SIFT_SCOPE_STREAM_LAZY_GROUPS, SIFT_SCOPE_STREAM_MONTHMAP,
     SIFT_SCOPE_STREAM_OPT_DIR, SIFT_SCOPE_STREAM_ROUTE,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeSubIndexPatch {
+use sift_host::SiftError;
+/// The index of a packed stream, and where it goes in the output.
+#[derive(Debug)]
+pub struct SubIndexPatch {
     pub idx_off: u64,
-    pub nsub: u32,
-    pub pad: u32,
-    pub index: *mut CScopeSubChunk,
+    pub index: Vec<CScopeSubChunk>,
 }
-impl Default for CScopeSubIndexPatch {
-    fn default() -> Self {
-        Self { idx_off: 0, nsub: 0, pad: 0, index: core::ptr::null_mut() }
+impl SubIndexPatch {
+    pub fn write_to(&self, out: &mut dyn ScopeOut) -> Result<(), SiftError> {
+        out.write_at(self.idx_off, record_bytes(&self.index))
     }
 }
 #[repr(C)]
@@ -135,7 +136,6 @@ const _: () = {
     assert!(size_of::<CScopeSubChunk>() == 16);
     assert!(size_of::<CScopeChunkTreeHdr>() == 64);
     assert!(size_of::<CScopePackedRange>() == 32);
-    assert!(size_of::<CScopeSubIndexPatch>() == 24);
     assert!(size_of::<CScopeSubLruSlot>() == 32);
     assert!(size_of::<CScopeSubIdxWin>() == 1048);
     assert!(size_of::<CScopeOptSubSlot>() == 32);

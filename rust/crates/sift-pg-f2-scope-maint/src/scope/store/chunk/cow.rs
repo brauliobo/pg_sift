@@ -22,14 +22,12 @@ pub struct CScopeHotSubKey {
 }
 pub(crate) use crate::scope::store::cow::rt::{
     sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_link_run,
-    sift_f2b_hook_cow_plan_read_packed, sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx,
-    sift_f2b_hook_cow_root_open_dir, sift_f2b_hook_cow_same_payload,
+    sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
+    sift_f2b_hook_cow_same_payload,
 };
 use crate::scope::store::cow::rt::{sift_f2b_hook_cow_open_raw, sift_f2b_phase_visit_cow_span_index};
+pub(crate) use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_cow_ptr;
 use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
-pub(crate) use crate::scope::store::pg_leaf::{
-    sift_f2b_hook_ctree_cow_ptr, sift_f2b_hook_scope_write, sift_f2b_hook_write_meta,
-};
 #[inline]
 pub(crate) unsafe fn cow_spans<'a>(dir: *const CScopeCowDir) -> &'a [CScopeCowSpan] {
     unsafe {

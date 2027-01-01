@@ -1,28 +1,18 @@
 use super::stitch::{
-    HandoffBatchCursor, OptCellCursor, ReusableStringInfo, opt_drain_year_cells, rebind_l2_root, rebind_one_cube,
-    stitch_descs, stitch_excl, stitch_l1_nodes, stitch_roots_and_topk,
+    HandoffBatchCursor, OptCellCursor, opt_drain_year_cells, rebind_l2_root, rebind_one_cube, stitch_descs,
+    stitch_excl, stitch_l1_nodes, stitch_roots_and_topk,
 };
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::abi::{SectionRead, SiftScopePoolC, record_bytes_mut};
+use crate::cube::merge::MergeKeyPass;
 use core::mem::MaybeUninit;
 struct StitchTarget {
     pay: (u64, u64),
-    dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
+    dst: *mut SiftScopePoolC,
     desc: (u64, u32, usize),
-    dst_pool: *mut c_void,
+    dst_pool: *mut SiftScopePoolC,
     dst_count: *mut u32,
-    byte_base: u64,
-}
-impl StitchTarget {
-    fn new(
-        pay: (u64, u64),
-        dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
-        desc: (u64, u32, usize),
-        dst_pool: *mut c_void,
-        dst_count: *mut u32,
-        byte_base: u64,
-    ) -> Self {
-        Self { pay, dst_wr, desc, dst_pool, dst_count, byte_base }
-    }
 }
 unsafe fn copy_and_stitch_descs<T>(
     hr: *mut CSiftHandoffReader,
@@ -30,18 +20,10 @@ unsafe fn copy_and_stitch_descs<T>(
     key_ord_base: u32,
     t: StitchTarget,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { shard_copy_to_write(hr, t.pay.0, t.pay.1, t.dst_wr, io_buf) }?;
     unsafe {
-        stitch_descs::<T>(
-            hr,
-            t.desc.0,
-            t.desc.1,
-            t.desc.2,
-            t.dst_pool.cast::<SiftScopePoolC>(),
-            t.dst_count,
-            key_ord_base,
-            t.byte_base,
-        )
+        let base = (&*t.dst).len;
+        shard_copy_to_write(hr, t.pay.0, t.pay.1, &mut *t.dst, io_buf)?;
+        stitch_descs::<T>(hr, t.desc.0, t.desc.1, t.desc.2, t.dst_pool, t.dst_count, key_ord_base, base)
     }
 }
 unsafe fn append_pod_and_inc<T>(
@@ -71,24 +53,18 @@ unsafe fn stitch_opt_shard(
     io_buf: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let hr_sec = SiftScopeSectionC {
-            p: ptr::null(),
-            len: raw_len,
-            off: 0,
-            read: sift_f2a_handoff_read_cb(),
-            arg: hr.cast(),
-        };
+        let hr_sec = Section::shared(hr, raw_len);
         let make_cur = |desc_off: u64,
                         data_off: u64,
                         total: u32,
-                        dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
-                        dst_pool: *mut c_void,
+                        dst: *mut SiftScopePoolC,
+                        dst_pool: *mut SiftScopePoolC,
                         dst_cnt: *mut u32| OptCellCursor {
             cur: HandoffBatchCursor::new(hr, desc_off, total),
-            hr_sec: &hr_sec,
+            hr_sec,
             data_off,
-            dst_wr,
-            dst_pool: dst_pool.cast::<SiftScopePoolC>(),
+            dst,
+            dst_pool,
             dst_cnt,
             opt,
         };
@@ -96,7 +72,7 @@ unsafe fn stitch_opt_shard(
             ft.year_desc_off,
             ft.year_off,
             if info.has_time { ft.nyears } else { 0 },
-            info.year_wr,
+            info.year_pool,
             info.year_desc_pool,
             info.nyears,
         );
@@ -104,7 +80,7 @@ unsafe fn stitch_opt_shard(
             ft.excl_year_off,
             ft.excl_off,
             if info.has_excl { ft.nexcl_years } else { 0 },
-            info.excl_wr,
+            info.excl_pool,
             info.excl_year_pool,
             info.nexcl_years,
         );
@@ -118,7 +94,7 @@ unsafe fn stitch_opt_shard(
             ft.excl_month_off,
             if info.has_excl { ft.nexcl_months } else { 0 },
         );
-        let mut scratch = ReusableStringInfo::new(1024);
+        let mut scratch = Vec::new();
         let rsz = size_of::<SiftScopeL2RootC>() as u64;
         let mut topk_pos = 0u64;
         let mut roots = [SiftScopeL2RootC::default(); SHARD_ROOT_BATCH];
@@ -126,12 +102,7 @@ unsafe fn stitch_opt_shard(
         for done in (0..ft.nkeys).step_by(SHARD_ROOT_BATCH) {
             let take = (ft.nkeys - done).min(SHARD_ROOT_BATCH as u32) as usize;
             sift_pg_base::pg::check_interrupts()?;
-            sift_f2a_handoff_read(
-                hr.cast(),
-                ft.root_off + u64::from(done) * rsz,
-                (take as u64) * rsz,
-                roots.as_mut_ptr().cast(),
-            )?;
+            (*hr).read_at(ft.root_off + u64::from(done) * rsz, record_bytes_mut(&mut roots[..take]))?;
             super::read_topk_batch(hr, ft.topk_off, &mut topk_pos, info, &roots[..take], &mut tlens, topk_buf)?;
             let mut toff = 0usize;
             for (i, r_in) in roots.iter().enumerate().take(take) {
@@ -149,12 +120,12 @@ unsafe fn stitch_opt_shard(
                     }
                 }
                 if (r.all_cube_len > 0 || r.nmonths > 0) && (r.flags & SIFT_L2_PART_LOCAL) == 0 {
-                    rebind_l2_root(&hr_sec, ft.l2_off, &mut r, info.l2_wr, opt, &mut need_off64, &mut scratch)?;
+                    rebind_l2_root(hr_sec, ft.l2_off, &mut r, &mut *info.l2_pool, opt, &mut need_off64, &mut scratch)?;
                 }
                 let tp = if tlen > 0 { topk_buf.as_ptr().add(toff).cast::<c_char>() } else { ptr::null() };
                 sift_rs_f2a_emit_stream_stitch_root(st, &mut r, tp, tlen, need_off64)?;
                 toff += tlen as usize;
-                opt_drain_year_cells(&mut y_cur, key_ord_base, k, 0, true, &mut scratch)?;
+                opt_drain_year_cells(&mut y_cur, key_ord_base, k, 0, true)?;
                 if info.has_excl
                     && let Some(mut ek) = ek_cur.peek()?
                     && ek.key_ord == k
@@ -163,30 +134,21 @@ unsafe fn stitch_opt_shard(
                     let old_y_end = ek.year_dir_off + u32::from(ek.nyears);
                     let old_m_end = ek.month_dir_off + u32::from(ek.nmonths);
                     ek.key_ord += key_ord_base;
-                    rebind_exclusion(
-                        &hr_sec,
-                        ft.excl_off,
-                        &mut ek.all_off,
-                        &mut ek.all_len,
-                        info.excl_wr,
-                        opt,
-                        &mut scratch,
-                    )?;
+                    rebind_exclusion(hr_sec, ft.excl_off, &mut ek.all_off, &mut ek.all_len, &mut *info.excl_pool, opt)?;
                     ek.year_dir_off = *info.nexcl_years;
                     ek.month_dir_off = *info.nexcl_months;
-                    opt_drain_year_cells(&mut ey_cur, key_ord_base, k, old_y_end, false, &mut scratch)?;
+                    opt_drain_year_cells(&mut ey_cur, key_ord_base, k, old_y_end, false)?;
                     while em_cur.pos() < old_m_end {
                         let Some(mut em) = em_cur.next()? else {
                             break;
                         };
                         rebind_exclusion(
-                            &hr_sec,
+                            hr_sec,
                             ft.excl_off,
                             &mut em.cube_off,
                             &mut em.cube_len,
-                            info.excl_wr,
+                            &mut *info.excl_pool,
                             opt,
-                            &mut scratch,
                         )?;
                         append_pod_and_inc(info.excl_month_pool, &em, info.nexcl_months)?;
                     }
@@ -198,26 +160,24 @@ unsafe fn stitch_opt_shard(
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope parallel merge: topk shard length mismatch"));
         }
         if info.has_time && ft.ndays > 0 {
-            let day_base = (&*info.day_wr).len;
-            let day_tgt = StitchTarget::new(
-                (ft.day_off, ft.day_len),
-                info.day_wr,
-                (ft.day_desc_off, ft.ndays, offset_of!(SiftScopeDayBlockEntryC, off)),
-                info.day_desc_pool,
-                info.ndays,
-                day_base,
-            );
+            let day_tgt = StitchTarget {
+                pay: (ft.day_off, ft.day_len),
+                dst: info.day_pool,
+                desc: (ft.day_desc_off, ft.ndays, offset_of!(SiftScopeDayBlockEntryC, off)),
+                dst_pool: info.day_desc_pool,
+                dst_count: info.ndays,
+            };
             copy_and_stitch_descs::<SiftScopeDayBlockEntryC>(hr, io_buf, key_ord_base, day_tgt)?;
         }
         if info.has_excl && ft.nexcl_dbs > 0 {
             let dsz = size_of::<SiftScopeDayBlockEntryC>() as u64;
             let mut db_cur = HandoffBatchCursor::<SiftScopeDayBlockEntryC>::new(hr, ft.excl_db_off, ft.nexcl_dbs);
             while let Some(mut db) = db_cur.next()? {
-                let new_off = (&*info.excl_wr).len;
-                shard_copy_to_write(hr, ft.excl_off + db.off, u64::from(db.len), info.excl_wr, io_buf)?;
+                let new_off = (&*info.excl_pool).len;
+                shard_copy_to_write(hr, ft.excl_off + db.off, u64::from(db.len), &mut *info.excl_pool, io_buf)?;
                 db.key_ord += key_ord_base;
                 db.off = new_off;
-                sift_rs_f2a_scpool_append(info.excl_db_pool.cast::<SiftScopePoolC>(), ptr::from_ref(&db).cast(), dsz)?;
+                sift_rs_f2a_scpool_append(info.excl_db_pool, ptr::from_ref(&db).cast(), dsz)?;
             }
             *info.nexcl_dbs += ft.nexcl_dbs;
         }
@@ -254,14 +214,13 @@ impl ParStitchCtx {
 }
 pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     job: *const SiftScopeMergeJobC,
-    slice_base: *const u32,
-    wide: bool,
-    st: *mut SiftEmitStreamState,
-    root_cx: *mut HostMemCtx,
-    arg: *mut ParStitchCtx,
+    pass: MergeKeyPass<'_>,
+    ctx: &ParStitchCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ctx, jr) = (&*arg, &*job);
+        let MergeKeyPass { slice_base, wide, st, root_cx } = pass;
+        let slice_base = slice_base.as_ptr();
+        let jr = &*job;
         let plan = &mut *ctx.plan;
         if plan.nitems == 0 {
             sift_rs_f2a_scope_merge_key_range(
@@ -279,8 +238,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
         if !jr.await_ranges.is_null() {
             sift_f2a_merge_job_await_ranges(job)?;
         }
-        let mut info: SiftEmitStreamStitchC = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_emit_stream_stitch_info(st, &raw mut info);
+        let info = sift_emit_stream_stitch_info(st);
         let mut io_buf = vec![0u8; SHARD_IO_BUF];
         let mut topk_buf = Vec::new();
         let ftsz = size_of::<SiftParShardFooterC>() as u64;
@@ -307,12 +265,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                     ));
                 }
                 let mut ft = SiftParShardFooterC::default();
-                sift_f2a_handoff_read(
-                    hr.as_mut_ptr().cast(),
-                    slen.raw_len - ftsz,
-                    ftsz,
-                    ptr::from_mut(&mut ft).cast(),
-                )?;
+                (*hr.as_mut_ptr()).read_at(slen.raw_len - ftsz, record_bytes_mut(core::slice::from_mut(&mut ft)))?;
                 if ft.magic != SIFT_PAR_SHARD_MAGIC {
                     return Err(crate::err_of(
                         SiftStatus::ErrInvariant,
@@ -323,8 +276,8 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                     let (key_ord_base, l1_node_base) = (*info.nkeys, *info.nnodes);
                     sift_f2a_par_stitch_hook(idx, &info)?;
                     stitch_l1_nodes(hr.as_mut_ptr().cast(), &ft, st, &info, key_ord_base, l1_node_base, &mut io_buf)?;
-                    let mm_byte_base = (&*info.mm_wr).len;
-                    shard_copy_to_write(hr.as_mut_ptr().cast(), ft.mm_off, ft.mm_len, info.mm_wr, &mut io_buf)?;
+                    let mm_byte_base = (&*info.mm_pool).len;
+                    shard_copy_to_write(hr.as_mut_ptr().cast(), ft.mm_off, ft.mm_len, &mut *info.mm_pool, &mut io_buf)?;
                     let opt = sift_emit_stream_opt(st);
                     if !opt.is_null() {
                         stitch_opt_shard(
@@ -342,12 +295,13 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         )?;
                     } else {
                         let l2_byte_base = if ft.l2_len > 0 {
-                            sift_f2a_scope_write_pad(info.l2_wr)?;
-                            let base = (&*info.l2_wr).len;
-                            shard_copy_to_write(hr.as_mut_ptr().cast(), ft.l2_off, ft.l2_len, info.l2_wr, &mut io_buf)?;
+                            let out: &mut dyn ScopeOut = &mut *info.l2_pool;
+                            out.pad()?;
+                            let base = out.len();
+                            shard_copy_to_write(hr.as_mut_ptr().cast(), ft.l2_off, ft.l2_len, out, &mut io_buf)?;
                             base
                         } else {
-                            (&*info.l2_wr).len
+                            (&*info.l2_pool).len
                         };
                         stitch_roots_and_topk(
                             hr.as_mut_ptr().cast(),
@@ -360,26 +314,23 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                             &mut topk_buf,
                         )?;
                         if info.has_time {
-                            let (year_base, day_base) = ((&*info.year_wr).len, (&*info.day_wr).len);
                             let hr_p = hr.as_mut_ptr().cast();
                             let y_off = offset_of!(SiftScopeYearCellC, cube_off);
                             let d_off = offset_of!(SiftScopeDayBlockEntryC, off);
-                            let year_tgt = StitchTarget::new(
-                                (ft.year_off, ft.year_len),
-                                info.year_wr,
-                                (ft.year_desc_off, ft.nyears, y_off),
-                                info.year_desc_pool,
-                                info.nyears,
-                                year_base,
-                            );
-                            let day_tgt = StitchTarget::new(
-                                (ft.day_off, ft.day_len),
-                                info.day_wr,
-                                (ft.day_desc_off, ft.ndays, d_off),
-                                info.day_desc_pool,
-                                info.ndays,
-                                day_base,
-                            );
+                            let year_tgt = StitchTarget {
+                                pay: (ft.year_off, ft.year_len),
+                                dst: info.year_pool,
+                                desc: (ft.year_desc_off, ft.nyears, y_off),
+                                dst_pool: info.year_desc_pool,
+                                dst_count: info.nyears,
+                            };
+                            let day_tgt = StitchTarget {
+                                pay: (ft.day_off, ft.day_len),
+                                dst: info.day_pool,
+                                desc: (ft.day_desc_off, ft.ndays, d_off),
+                                dst_pool: info.day_desc_pool,
+                                dst_count: info.ndays,
+                            };
                             copy_and_stitch_descs::<SiftScopeYearCellC>(hr_p, &mut io_buf, key_ord_base, year_tgt)?;
                             copy_and_stitch_descs::<SiftScopeDayBlockEntryC>(hr_p, &mut io_buf, key_ord_base, day_tgt)?;
                         }
@@ -406,18 +357,13 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     }
 }
 pub unsafe fn sift_rs_f2a_par_stitch_members(
-    out: *mut SiftScopeWriteC,
-    arg: *mut ParStitchCtx,
+    out: &mut dyn ScopeOut,
+    ctx: &ParStitchCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_merge_par(1);
-        let ctx = &*arg;
         let plan = &mut *ctx.plan;
-        let mut eo: EmOutC = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_rs_f2a_em_out_init(&raw mut eo, out)?;
-        let eo = &mut eo;
-        let read_cb = sift_f2a_handoff_read_cb();
-        let mut res: Result<(), sift_host::SiftError> = Ok(());
+        let mut eo = EmOut::new(out, 0, ptr::null_mut())?;
         for i in 0..plan.em_ranges {
             let idx = plan.nitems + i;
             let slen = plan.shard_len[idx as usize];
@@ -438,28 +384,11 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
             let mut hr = MaybeUninit::<CSiftHandoffReader>::zeroed();
             let sres =
                 sift_f2a_handoff_reader_open(hr.as_mut_ptr(), slot_shm, slen, ctx.fs, name.as_ptr().cast::<c_char>())
-                    .and_then(|()| {
-                        let sec = SiftScopeSectionC {
-                            p: ptr::null(),
-                            len: slen.raw_len,
-                            off: 0,
-                            read: read_cb,
-                            arg: hr.as_mut_ptr().cast(),
-                        };
-                        sift_rs_f2a_em_stitch(eo, &sec)
-                    });
+                    .and_then(|()| sift_rs_f2a_em_stitch(&mut eo, Section::shared(hr.as_mut_ptr(), slen.raw_len)));
             ctx.close_shard(plan, idx, hr.as_mut_ptr(), &name, sres.is_ok());
-            if sres.is_err() {
-                res = sres;
-                break;
-            }
+            sres?;
         }
-        if res.is_ok() {
-            res = sift_rs_f2a_em_out_finish(eo);
-        }
-        let free_res = sift_rs_f2a_em_out_free(eo);
-        res?;
-        free_res
+        eo.finish()
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
@@ -470,28 +399,24 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
     shm: *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ctx = ParStitchCtx { plan, fs: fs.cast(), prefix, shm };
-        let (has_em, shards_cb, members_cb) =
-            ((&*plan).em_ranges > 0, sift_f2a_par_stitch_shards_cb(), sift_f2a_par_stitch_members_cb());
+        let ctx = ParStitchCtx { plan, fs: fs.cast(), prefix, shm };
+        let months = |out: &mut dyn ScopeOut| sift_rs_f2a_par_stitch_members(out, &ctx);
         sift_rs_f2a_scope_merge_with(
             job,
-            ptr::null_mut(),
-            shards_cb,
-            if has_em { members_cb } else { ptr::null() },
-            ptr::from_mut(&mut ctx).cast(),
+            |pass| sift_rs_f2a_par_stitch_shards(job, pass, &ctx),
+            if (&*plan).em_ranges > 0 { Some(&months) } else { None },
         )
     }
 }
 unsafe fn rebind_exclusion(
-    section: &SiftScopeSectionC,
+    section: Section<'_>,
     base: u64,
     offset: &mut u64,
     len: &mut u32,
-    writer: *mut crate::cube::abi::SiftScopeWriteC,
+    writer: &mut dyn ScopeOut,
     opt: *mut SiftOptWritersC,
-    scratch: &mut ReusableStringInfo,
 ) -> Result<(), sift_host::SiftError> {
     let source = base + *offset;
-    *offset = unsafe { (&*writer).len };
-    unsafe { rebind_one_cube(section, source, *len, writer, opt, len, scratch) }
+    *offset = writer.len();
+    unsafe { rebind_one_cube(section, source, *len, writer, opt, len) }
 }

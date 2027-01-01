@@ -1,11 +1,13 @@
-use crate::scope::store::CSiftScopeSection;
+use crate::cube::abi::ScopeGenerationRunV3C;
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::scope::store::ckpt_diff_rt::{sift_f2b_hook_checkpoint_diff_pairs_run, sift_f2b_hook_checkpoint_diff_run};
 use crate::scope::store::dims::p1::{
     CSiftDimCand, CSiftScopeDimPlan, sift_rs_f2b_dim_plan_read_fs, sift_rs_f2b_dim_plan_unpack,
     sift_rs_f2b_dim_plan_write_fs, sift_rs_f2b_dims_finalize, sift_rs_f2b_dims_from_p1, sift_rs_f2b_dims_hold,
     sift_rs_f2b_dims_layout,
 };
-use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftHandoffRemap, sift_rs_f2b_lineage_plan_remap};
+use crate::scope::store::lineage::remap::{CSiftHandoffRemap, sift_rs_f2b_lineage_plan_remap};
 use crate::scope::store::lineage::rewrite::{
     sift_rs_f2b_handoff_build_object, sift_rs_f2b_handoff_rewrite_ent_route, sift_rs_f2b_handoff_rewrite_mpost,
 };
@@ -29,7 +31,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_remap(
     aff: *mut c_void,
     naff: u32,
     _naff_runs: u32,
-    runs: *mut CScopeGenerationRunV3,
+    runs: *mut ScopeGenerationRunV3C,
     part_to_aff: *const c_void,
     retired_set: *const c_void,
     added_set: *const c_void,
@@ -142,8 +144,8 @@ pub(crate) unsafe fn sift_f2s_dims_layout(
     }
 }
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    old_sec: *const CSiftScopeSection,
+    out: &mut dyn ScopeOut,
+    old_sec: Section<'_>,
     plan: *const sift_pg_sys::pg::Plan,
 ) {
     unsafe {
@@ -151,7 +153,7 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
     }
 }
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_mpost(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     old: *const c_void,
     plan: *const sift_pg_sys::pg::Plan,
 ) {
@@ -163,7 +165,7 @@ pub(crate) unsafe fn sift_f2s_handoff_build_object(
     old: *const c_void,
     plan: *const sift_pg_sys::pg::Plan,
     summary: *const c_void,
-    sw: *mut crate::cube::abi::SiftScopeWriteC,
+    sw: &mut dyn ScopeOut,
     new_hdr_out: *mut c_void,
     need_rewrite_out: *mut bool,
 ) {

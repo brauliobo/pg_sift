@@ -1,8 +1,10 @@
+use crate::cube::abi::Record;
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     SIFT_GRANULE_ROWS, SIFT_SCOPE_ABSORBED_DELTAS_MAGIC, SIFT_SCOPE_ABSORBED_MAGIC, SiftKeepPartFnC,
     SiftScopeAbsorbedC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC, SiftScopeAbsorbedDeltasHdrC,
-    SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, sift_f2a_bytes_read, sift_f2a_call_keep_part,
-    sift_f2a_phase_visit_row_delta, sift_f2a_scope_write, sift_f2a_scope_write_pad, sift_f2a_section_len,
+    SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, sift_f2a_call_keep_part, sift_f2a_phase_visit_row_delta,
 };
 use crate::f2::cube::{align8_u64, palloc, repalloc_or_alloc};
 use crate::guard::opt_slice;
@@ -15,8 +17,8 @@ use sift_f2_cube::absorbed_alg::{
     absorbed_cells_digest, absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound, ent_cmp,
     ent_lower_bound, merge_sorted_u16_rows, validate_absorbed_deltas, validate_absorbed_rows,
 };
-unsafe fn alloc_read_pair<A, B>(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
+unsafe fn alloc_read_pair<A: Record, B: Record>(
+    sec: Section<'_>,
     off: u64,
     (n_a, n_b): (u64, u64),
     (out_a, out_b): (&mut *mut A, &mut *mut B),
@@ -27,16 +29,16 @@ unsafe fn alloc_read_pair<A, B>(
         *out_a = palloc((n_a.max(1) as usize) * size_of::<A>(), false).cast::<A>();
         *out_b = palloc((n_b.max(1) as usize) * size_of::<B>(), false).cast::<B>();
         if a_bytes > 0 {
-            sift_f2a_bytes_read(sec, off, a_bytes, out_a.cast())?;
+            sec.read_slice(off, sift_pg_base::guard::opt_slice_mut(*out_a, n_a as usize))?;
         }
         if b_bytes > 0 {
-            return sift_f2a_bytes_read(sec, off + a_bytes, b_bytes, out_b.cast());
+            return sec.read_slice(off + a_bytes, sift_pg_base::guard::opt_slice_mut(*out_b, n_b as usize));
         }
     }
     Ok(())
 }
-unsafe fn read_and_validate_pair<A, B>(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
+unsafe fn read_and_validate_pair<A: Record, B: Record>(
+    sec: Section<'_>,
     off: u64,
     counts: (u64, u64),
     outs: (&mut *mut A, &mut *mut B),
@@ -51,8 +53,8 @@ unsafe fn read_and_validate_pair<A, B>(
     }
     Ok(())
 }
-unsafe fn write_hdr_and_pair<H, A, B>(
-    out: &mut crate::cube::abi::SiftScopeWriteC,
+unsafe fn write_hdr_and_pair<H: Record, A: Record, B: Record>(
+    out: &mut dyn ScopeOut,
     hdr: &H,
     a: *const A,
     n_a: u64,
@@ -60,13 +62,13 @@ unsafe fn write_hdr_and_pair<H, A, B>(
     n_b: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::cube::write_pod_st(out, hdr)?;
-        sift_f2a_scope_write(out, a.cast(), n_a * (size_of::<A>() as u64))?;
-        sift_f2a_scope_write(out, b.cast(), n_b * (size_of::<B>() as u64))
+        out.put(hdr)?;
+        out.put_all(opt_slice(a, n_a as usize))?;
+        out.put_all(opt_slice(b, n_b as usize))
     }
 }
 unsafe fn read_deltas(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
+    sec: Section<'_>,
     slen: u64,
     at: u64,
     out: &mut SiftScopeAbsorbedC,
@@ -77,7 +79,7 @@ unsafe fn read_deltas(
         let parts_at = at + hdr_sz;
         sift_f2a_phase_visit_row_delta(15);
         if slen >= parts_at {
-            sift_f2a_bytes_read(sec, at, hdr_sz, ptr::from_mut(&mut h).cast())?;
+            h = sec.read(at)?;
         }
         let delta_bytes = u64::from(h.nparts) * (size_of::<SiftScopeAbsorbedDeltaC>() as u64);
         let cell_bytes = h.ncells.saturating_mul(size_of::<SiftScopeAbsorbedCellC>() as u64);
@@ -149,22 +151,21 @@ unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
     }
 }
 pub unsafe fn sift_rs_f2a_scope_absorbed_read(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
+    sec: Section<'_>,
     out: *mut SiftScopeAbsorbedC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut h = SiftScopeAbsorbedHdrC::default();
         let hdr_sz = size_of::<SiftScopeAbsorbedHdrC>() as u64;
-        let (or, slen) = {
+        let (or, slen, h) = {
             sift_f2a_phase_visit_row_delta(18);
             *out = sift_pg_base::zero::FromZeros::new_zeroed();
             let or = &mut *out;
-            let slen = sift_f2a_section_len(sec);
+            let slen = sec.len();
             if slen == 0 {
                 return Ok(());
             }
-            sift_f2a_bytes_read(sec, 0, slen.min(hdr_sz), ptr::from_mut(&mut h).cast())?;
-            (or, slen)
+            let h: SiftScopeAbsorbedHdrC = sec.read(0)?;
+            (or, slen, h)
         };
         let ent_bytes = u64::from(h.nentries) * (size_of::<SiftScopeAbsorbedEntC>() as u64);
         let row_bytes = h.nrows.saturating_mul(size_of::<u16>() as u64);
@@ -194,14 +195,14 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_absorbed_write(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut dyn ScopeOut,
     a: *const SiftScopeAbsorbedC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &*a;
         let h = SiftScopeAbsorbedHdrC { magic: SIFT_SCOPE_ABSORBED_MAGIC, nentries: ar.nentries, nrows: ar.nrows };
         write_hdr_and_pair(&mut *out, &h, ar.ent, u64::from(ar.nentries), ar.rows, ar.nrows)?;
-        let st = sift_f2a_scope_write_pad(out);
+        let st = out.pad();
         if !st.is_ok() || ar.seen == 0 {
             return st;
         }

@@ -1,3 +1,5 @@
+use crate::cube::common::pg_bytes;
+use crate::cube::object::node_at;
 use crate::f2::cube::abi::{
     SIFT_L1_ALL_PURE, SIFT_L1_CELL_REL, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE,
     SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_NULL_TIME,
@@ -6,8 +8,7 @@ use crate::f2::cube::abi::{
     SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE, SiftJoinSrcC, SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC,
     SiftMonthMapAccC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC,
     SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeNeedMaskC,
-    SiftScopeNewestC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeYearTableC, SiftTopKHeapC, StringInfoDataC,
-    sift_f2a_bytes_read, sift_f2a_join_call_ref_fn, sift_f2a_phase_visit_join, sift_f2a_scope_node_at,
+    SiftScopeNewestC, SiftScopeShapeC, SiftScopeYearTableC, SiftTopKHeapC, sift_f2a_phase_visit_join,
     sift_f2a_spec_join_full_info, sift_f2a_src_map_gidx,
 };
 use crate::f2::cube::cube::{
@@ -41,13 +42,15 @@ use crate::f2::cube::topk::{
     sift_rs_f2a_scope_monthmap_ngranules, sift_rs_f2a_scope_monthmap_nmonths, sift_rs_f2a_scope_topk_get_ring,
     sift_scope_ring_partial, sift_scope_ring_present,
 };
-use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
+use sift_pg_base::pg::PgBytes;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::record_bytes;
+use sift_pg_f2_storage::host::record_bytes_mut;
 pub(crate) mod monthmap;
 pub(crate) mod stream;
 pub(crate) use stream::sift_rs_f2a_join_key_stream;
@@ -96,16 +99,12 @@ fn decode_refs_buf(
 ) -> Result<(), sift_host::SiftError> {
     crate::f2::cube::decode_gran_refs(p, len, nrefs, out, "scope join: a damaged ref list")
 }
-unsafe fn finish_node_refs(
-    nr: &mut SiftKeyNodeRecC,
-    blk: &StringInfoDataC,
-    old_len: u32,
-) -> Result<(), sift_host::SiftError> {
-    let copy = blk.data;
-    let shift = i64::from(blk.len) - i64::from(nr.block_len);
+fn finish_node_refs(nr: &mut SiftKeyNodeRecC, mut blk: PgBytes<'_>, old_len: u32) -> Result<(), sift_host::SiftError> {
+    let block_len = blk.len() as u32;
+    let shift = i64::from(block_len) - i64::from(nr.block_len);
     let base = if (nr.node.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nr.node.ref_off };
     let cbase = if (nr.node.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { 0 } else { base };
-    nr.node.ref_len = (blk.len as u32) - (nr.block_len - old_len);
+    nr.node.ref_len = block_len - (nr.block_len - old_len);
     let shift_rel = |off: u32, rel_base: u32, what: &str| shift_u32_checked(off - rel_base, shift, what);
     if nr.node.bloom_len > 0 {
         nr.node.bloom_off = (shift_rel(nr.node.bloom_off, base, "scope level-1 bloom"))?;
@@ -113,14 +112,17 @@ unsafe fn finish_node_refs(
     nr.node.all_cube_off = (shift_rel(nr.node.all_cube_off, base, "scope level-1 cube"))?;
     if nr.node.nmonths > 0 {
         nr.node.month_dir_off = (shift_rel(nr.node.month_dir_off, base, "scope level-1 month directory"))?;
-        let csz = size_of::<SiftScopeMonthCellC>();
-        for i in 0..usize::from(nr.node.nmonths) {
-            let mut c = SiftScopeMonthCellC::default();
-            let at = unsafe { copy.add((nr.node.month_dir_off as usize) + i * csz) };
-            unsafe { sift_pg_base::guard::copy_opt(at.cast::<u8>(), ptr::from_mut(&mut c).cast::<u8>(), csz) };
-            c.cube_off = (shift_rel(c.cube_off, cbase, "scope level-1 month cube"))?;
-            unsafe { sift_pg_base::guard::copy_opt(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz) };
+        let mut cells = vec![SiftScopeMonthCellC::default(); usize::from(nr.node.nmonths)];
+        let len = size_of_val(cells.as_slice());
+        let stored = blk.as_mut_slice().get_mut(nr.node.month_dir_off as usize..).and_then(|dir| dir.get_mut(..len));
+        let stored = stored.ok_or_else(|| {
+            crate::err_of(SiftStatus::ErrCorruptOtherData, "scope join: a month directory outside its block")
+        })?;
+        record_bytes_mut(&mut cells).copy_from_slice(stored);
+        for cell in &mut cells {
+            cell.cube_off = shift_rel(cell.cube_off, cbase, "scope level-1 month cube")?;
         }
+        stored.copy_from_slice(record_bytes(&cells));
     }
     if nr.node.day_len > 0 {
         nr.node.day_off = (shift_rel(nr.node.day_off, base, "scope level-1 days"))?;
@@ -129,8 +131,8 @@ unsafe fn finish_node_refs(
         nr.node.excl_off = (shift_rel(nr.node.excl_off, base, "scope level-1 excl"))?;
     }
     nr.node.flags |= SIFT_L1_REL_OFF | SIFT_L1_CELL_REL;
-    nr.block = copy;
-    nr.block_len = blk.len as u32;
+    nr.block = blk.into_raw().data;
+    nr.block_len = block_len;
     Ok(())
 }
 unsafe fn rewrite_node_refs_buf(
@@ -145,34 +147,22 @@ unsafe fn rewrite_node_refs_buf(
         let tail_len = (src_len - old_len) as usize;
         if tail_len > 0 {
             let tail = sift_pg_base::guard::opt_slice(src_blk.add(old_len as usize).cast::<u8>(), tail_len);
-            let st = si_append(ptr::from_mut(&mut blk).cast(), tail);
-            if !st.is_ok() {
-                pfree(blk.data);
-                return st;
-            }
+            blk.append(tail)?;
         }
-        let st = finish_node_refs(nr, &blk, old_len);
-        if !st.is_ok() {
-            pfree(blk.data);
-        }
-        st
+        finish_node_refs(nr, blk, old_len)
     }
 }
 #[inline]
-unsafe fn encode_refs_si(refs: &[SiftScopeGranRefC], nrefs: u32) -> Result<StringInfoDataC, sift_host::SiftError> {
+unsafe fn encode_refs_si<'a>(refs: &[SiftScopeGranRefC], nrefs: u32) -> Result<PgBytes<'a>, sift_host::SiftError> {
     unsafe {
-        let mut blk = crate::f2::cube::stringinfo_new(1024);
-        if let Err(e) = sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs) {
-            pfree(blk.data);
-            return Err(e);
-        }
+        let mut blk = pg_bytes(1024)?;
+        sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs)?;
         Ok(blk)
     }
 }
 pub unsafe fn sift_rs_f2a_join_node_refs(
     nr: *mut SiftKeyNodeRecC,
-    fn_ptr: *const c_void,
-    arg: *mut c_void,
+    remap: &RefMapper<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nrr = &mut *nr;
@@ -183,53 +173,36 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
             decode_refs_buf(nrr.block, old_len, u32::from(nrr.node.nrefs), &mut refs)?;
         } else {
             let mut _got = 0u32;
-            sift_rs_f2a_scope_node_refs(nrr.from.cast::<SiftScopeMetaC>(), &nrr.node, refs.as_mut_ptr(), &mut _got)?;
+            sift_rs_f2a_scope_node_refs(&*nrr.from.cast::<SiftScopeMetaC>(), &nrr.node, refs.as_mut_ptr(), &mut _got)?;
         }
         for rf in refs.iter_mut().take(nrefs) {
-            let mut out_r = *rf;
-            sift_f2a_join_call_ref_fn(fn_ptr, arg, *rf, &mut out_r)?;
-            *rf = out_r;
+            *rf = remap(*rf)?;
         }
         let mut blk = encode_refs_si(&refs, u32::from(nrr.node.nrefs))?;
         let tail_len = (nrr.block_len - old_len) as usize;
         if tail_len > 0 {
-            let st = if !nrr.block.is_null() {
-                let sl = sift_pg_base::guard::opt_slice(nrr.block.add(old_len as usize).cast::<u8>(), tail_len);
-                si_append(ptr::from_mut(&mut blk).cast(), sl)
+            if !nrr.block.is_null() {
+                blk.append(sift_pg_base::guard::opt_slice(nrr.block.add(old_len as usize).cast(), tail_len))?;
             } else {
-                let fm = &*nrr.from.cast::<SiftScopeMetaC>();
-                let mut tmp = vec![0u8; tail_len];
-                let s1 = sift_f2a_bytes_read(
-                    ptr::from_ref(&fm.l1),
-                    nrr.block_off + u64::from(old_len),
-                    tail_len as u64,
-                    tmp.as_mut_ptr().cast(),
-                );
-                if s1.is_ok() { si_append(ptr::from_mut(&mut blk).cast(), &tmp) } else { s1 }
-            };
-            if !st.is_ok() {
-                pfree(blk.data);
-                return st;
+                let mut tail = vec![0u8; tail_len];
+                let from = nrr.block_off + u64::from(old_len);
+                (*nrr.from.cast::<SiftScopeMetaC>()).l1.get().read_slice(from, &mut tail)?;
+                blk.append(&tail)?;
             }
         }
-        let st = finish_node_refs(nrr, &blk, old_len);
-        if !st.is_ok() {
-            pfree(blk.data);
-        }
-        st
+        finish_node_refs(nrr, blk, old_len)
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
     st: *mut SiftEmitStreamState,
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     ord: u32,
     root: *const SiftScopeL2RootC,
-    ref_fn: *const c_void,
-    ref_arg: *mut c_void,
+    remap: Option<&RefMapper<'_>>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mr, rr) = (&*m, &*root);
-        if mr.topk_packed {
+        let (mr, rr) = (m, &*root);
+        if mr.topk_packed.get() {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope join: the rings of the summary were not unpacked",
@@ -247,30 +220,27 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
         sift_rs_f2a_emit_stream_key_begin(&mut *st)?;
         for i in 0..rr.l1_count {
             sift_pg_base::pg::check_interrupts()?;
-            let mut nd = SiftScopeL1NodeC::default();
-            sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd)?;
+            let nd = node_at(m, rr.l1_first + i)?;
             let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
             let bend = sift_block_end(&nd);
             if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 block length overflows"));
             }
-            let mut blk_off = 0u64;
-            sift_rs_f2a_scope_l1_base(m, &nd, &mut blk_off)?;
+            let blk_off = sift_rs_f2a_scope_l1_base(m, &nd)?;
             let mut nr = SiftKeyNodeRecC {
                 node: nd,
                 block: ptr::null(),
                 block_len: (bend - u64::from(old_base)) as u32,
                 pad0: 0,
                 block_off: blk_off,
-                from: m.cast(),
+                from: ptr::from_ref(m).cast(),
                 from_ord: 0,
                 pad1: 0,
-                sec: ptr::null(),
             };
-            if !ref_fn.is_null() && (nr.node.flags & SIFT_L1_HAS_IMPURE) != 0 {
-                sift_rs_f2a_join_node_refs(&mut nr, ref_fn, ref_arg)?;
+            if let Some(remap) = remap.filter(|_| (nr.node.flags & SIFT_L1_HAS_IMPURE) != 0) {
+                sift_rs_f2a_join_node_refs(&mut nr, remap)?;
             }
-            let res = sift_rs_f2a_emit_stream_l1_node(st, &nr);
+            let res = sift_rs_f2a_emit_stream_l1_node(st, &nr, crate::cube::abi::Section::EMPTY);
             pfree(nr.block.cast_mut());
             res?;
         }
@@ -319,7 +289,7 @@ impl NodeLoaded {
         }
     }
 }
-type RefMapper<'a> = dyn Fn(SiftScopeGranRefC) -> Result<SiftScopeGranRefC, sift_host::SiftError> + 'a;
+pub(crate) type RefMapper<'a> = dyn Fn(SiftScopeGranRefC) -> Result<SiftScopeGranRefC, sift_host::SiftError> + 'a;
 unsafe fn ensure_refs(
     nl: &mut NodeLoaded,
     ns: &NodeSrc,
@@ -370,25 +340,24 @@ unsafe fn load_node(
         } else {
             let nd = &ns.nd;
             let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
-            let mut blk_off = 0u64;
-            sift_rs_f2a_scope_l1_base(ns.meta, nd, &mut blk_off)?;
+            let blk_off = sift_rs_f2a_scope_l1_base(&*ns.meta, nd)?;
             let bend = sift_block_end(&*nd);
             if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 block length overflows"));
             }
             let blen = (bend - u64::from(old_base)) as u32;
-            let l1_sec = &(&*ns.meta).l1;
-            if !l1_sec.p.is_null() {
-                if blk_off > l1_sec.len || u64::from(blen) > l1_sec.len - blk_off {
+            let l1_sec = (*ns.meta).l1.get();
+            if let Some(bytes) = l1_sec.memory() {
+                if !l1_sec.fits(blk_off, u64::from(blen)) {
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 block outside section"));
                 }
-                nl.blk = l1_sec.p.add(blk_off as usize);
+                nl.blk = bytes[blk_off as usize..].as_ptr().cast();
             } else {
                 if (blen as usize) > nl.buf.len() {
                     nl.buf.resize((blen as usize).max(4096), 0);
                 }
                 if blen > 0 {
-                    sift_f2a_bytes_read(ptr::from_ref(l1_sec), blk_off, u64::from(blen), nl.buf.as_mut_ptr().cast())?;
+                    l1_sec.read_slice(blk_off, &mut nl.buf[..blen as usize])?;
                 }
                 nl.blk = nl.buf.as_ptr().cast::<c_char>();
             }

@@ -1,4 +1,5 @@
 use super::host_palloc;
+use crate::cube::object::part_at;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -24,10 +25,7 @@ pub struct CSiftScopeMergeSrc {
 const _: () = assert!(size_of::<CSiftPartGidxMap>() == 12);
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
 const _: () = assert!(size_of::<CSiftScopeMergeSrc>() == 32);
-use super::handoff_rt::{
-    sift_f2b_hook_fuse_part_missing_inv, sift_f2b_hook_gen_map_init_put, sift_f2b_hook_meta_nparts_part_at,
-    sift_f2b_hook_meta_part_at,
-};
+use super::handoff_rt::{sift_f2b_hook_fuse_part_missing_inv, sift_f2b_hook_gen_map_init_put};
 use super::pair_pages_rt::sift_f2b_hook_pair_bytes;
 #[cfg(feature = "testing")]
 use super::pair_pages_rt::sift_f2b_hook_pair_fold_run;
@@ -75,19 +73,15 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                 npart_gidx_map: 0,
                 pad1: 0,
             };
-            let mut np = 0u32;
-            sift_f2b_hook_meta_nparts_part_at(&*m, &mut np);
+            let m = &*m;
+            let np = m.hdr.nparts;
             if np == 0 {
                 return Ok(());
             }
             let mut map: Vec<CSiftPartGidxMap> = Vec::with_capacity(np as usize);
             let (mut shift0, mut contig) = (0u32, true);
             for j in 0..np {
-                let e = {
-                    let mut __ho_val = CSiftScopePartMapEntry::default();
-                    let output = &mut __ho_val;
-                    (sift_f2b_hook_meta_part_at(m, j, output)).map(|()| __ho_val)
-                }?;
+                let e = part_at(m, j)?;
                 let mut idx = 0u32;
                 let found = e.part_gen != 0 && sift_f2b_hook_gen_map_find(gm, e.part_gen, &mut idx) && idx < nparts;
                 if !found {

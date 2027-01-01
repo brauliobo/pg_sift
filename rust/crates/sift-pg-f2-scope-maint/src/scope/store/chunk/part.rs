@@ -1,18 +1,20 @@
+use crate::cube::abi::Section;
+use crate::f2::consts::L2_ROOT_SIZE;
 use crate::scope::store::chunk::part_plan::{
-    CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry, KeyBin, L2_ROOT_SIZE, PlanItem, SecPlan, SlotTarget,
-    ceil_div_u64, emit_byte_split, emit_footer_split, emit_key_bin, footer_rec_size, le_i64, le_u32, le_u64,
-    plan_stream_items, raw_read, read_footer_meta_inner, sift_f2b_hook_preserve_check,
+    CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry, KeyBin, PlanItem, SecPlan, SlotTarget, ceil_div_u64,
+    emit_byte_split, emit_footer_split, emit_key_bin, footer_rec_size, le_i64, le_u32, le_u64, plan_stream_items,
+    read_footer_meta_inner, sift_f2b_hook_preserve_check,
 };
 use crate::scope::store::{
-    CSiftScopeSection, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR,
-    SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_SCOPE_SECTIONS_CAP,
+    SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP,
+    SEC_SCOPE_TOPK, SIFT_SCOPE_SECTIONS_CAP,
 };
 use core::ffi::c_void;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CHUNK_MAX_RAW, SIFT_SCOPE_CTREE_MAX_CHUNKS};
 use sift_host::SiftError;
 const EXCL_FOOTER_SIZE: u64 = 48;
 pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
-    obj: *const CSiftScopeSection,
+    obj: Section<'_>,
     e: *const CSiftScopeSecEntry,
     rec_size: u32,
     nrec: &mut u32,
@@ -33,7 +35,7 @@ pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
-    kl_ptr: *const CScopeKeyLayout,
+    kl_ptr: *const CScopeKeyLayout<'_>,
     dir_ptr: &[CSiftScopeSecEntry],
     _nsec: u32,
     stream_start: u64,
@@ -169,7 +171,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                 SEC_SCOPE_EXCL => {
                     if kl.nkeys > 0 && plan.sec.len >= EXCL_FOOTER_SIZE {
                         let mut ft = [0u8; EXCL_FOOTER_SIZE as usize];
-                        raw_read(kl.obj, plan.sec.off + plan.sec.len - EXCL_FOOTER_SIZE, &mut ft)?;
+                        kl.obj.read_into(plan.sec.off + plan.sec.len - EXCL_FOOTER_SIZE, &mut ft)?;
                         let nkeys_ft = le_u32(&ft, 0);
                         let keys_off = le_u64(&ft, 16);
                         if keys_off > 0
@@ -306,7 +308,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
-    obj: *const CSiftScopeSection,
+    obj: Section<'_>,
     old: *const c_void,
     hot: bool,
     segs_ptr: *mut CScopeStreamSeg,
@@ -413,14 +415,14 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_chunk_key_bound(
-    kl_ptr: *const CScopeKeyLayout,
+    kl_ptr: *const CScopeKeyLayout<'_>,
     key: i64,
     upper: bool,
 ) -> Result<u32, sift_host::SiftError> {
     let kl = unsafe { *kl_ptr };
     let mut r = [0u8; 8];
     Ok(crate::cube::common::lower_bound_u32(kl.nkeys, |mid| {
-        raw_read(kl.obj, kl.l2_roots_base + u64::from(mid) * u64::from(L2_ROOT_SIZE), &mut r)?;
+        kl.obj.read_into(kl.l2_roots_base + u64::from(mid) * u64::from(L2_ROOT_SIZE), &mut r)?;
         let sk = le_i64(&r, 0);
         Ok(sk < key || (upper && sk == key))
     })?)

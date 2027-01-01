@@ -2,6 +2,7 @@
 //! from `src/col/f2/scope/`, `src/col/scope/`, and `f2b_scope_ffi/` into
 //! `sift-f2-scope-store`.
 
+use sift_f2_cube::abi_types_core::ScopeGenerationRunV3C;
 use sift_f2_cube::shape::{scope_day_start, scope_year_end, scope_year_start};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, SpanBounds, build_key_run_index, collect_htab_tids, decompose_range_periods,
@@ -11,7 +12,7 @@ use sift_f2_scope_store::lineage::{
     SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE,
 };
 use sift_f2_scope_store::lineage_handoff::{
-    GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot, V3GenRun, adjust_v3_pdir_offsets,
+    GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot, adjust_v3_pdir_offsets,
     coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core,
 };
 
@@ -128,9 +129,9 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
     assert_eq!(plan.gen_swaps, vec![(1, 10), (3, 10)]);
 
     let mut runs = [
-        V3GenRun { local_base: 0, part_gen: 10, physical_first: 0, granule_count: 2 },
-        V3GenRun { local_base: 2, part_gen: 10, physical_first: 2, granule_count: 3 },
-        V3GenRun { local_base: 5, part_gen: 0, physical_first: 0, granule_count: 1 },
+        ScopeGenerationRunV3C { local_base: 0, part_gen: 10, physical_first: 0, granule_count: 2 },
+        ScopeGenerationRunV3C { local_base: 2, part_gen: 10, physical_first: 2, granule_count: 3 },
+        ScopeGenerationRunV3C { local_base: 5, part_gen: 0, physical_first: 0, granule_count: 1 },
     ];
     let (out_r, live_g) = coalesce_v3_part_runs(&mut runs, 0, 3, 0);
     assert_eq!(out_r, 2);

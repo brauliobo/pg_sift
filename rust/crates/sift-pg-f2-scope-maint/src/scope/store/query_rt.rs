@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_add_row(
     i: u32,
     bin_cut: *const [f64; 2],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_scube_add_row(c.cast(), r.cast(), i, ptr::null(), bin_cut) }
+    unsafe { sift_rs_f2a_scube_add_row(c.cast(), r.cast(), i, bin_cut) }
 }
 pub(crate) unsafe fn sift_f2b_hook_sink_day_invariant(at: i64, nd: u32) -> Result<(), sift_host::SiftError> {
     let msg = format!("scope overlay: a row of day {at} of {nd}");

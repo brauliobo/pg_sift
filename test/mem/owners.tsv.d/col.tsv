@@ -1,5 +1,4 @@
 col/f1/portable.h	loop	sift_ckeyed_get sift_cunit_keyed_walk_offs
-col/f2/cube/int.h	allocate loop*3	sift_pck2_walk_touched
 col/f2/del/pend.h	allocate	sift_pdel_lookup
 col/f2/del/pend.h	loop*2	sift_pdel_idx_has
 col/f2/part/ffi.h	allocate loop*2	sift_part_gen_idx_init
@@ -9,14 +8,6 @@ col/f2/portable.h	loop	sift_tail_blocks_from
 col/f2/preagg/v2.h	loop	sift_pag_enum_hash
 col/f2/preagg/v2.h	loop	sift_preagg_wire_layout_buf
 col/f2/preagg/v2.h	loop*2	sift_rowbuf_visit_top_tag
-col/f2/tier/ffi.h	allocate	sift_scope_spill_flush
-col/f2/tier/ffi.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch
-col/f2/tier/ffi.h	allocate*2	sift_scope_spill_read_block
-col/f2/tier/ffi.h	loop	sift_scope_spill_free sift_scope_spill_read
-col/f2/tier/ffi.h	read	spill_read_encoded
-col/f2/tier/ffi.h	read*2	sift_scope_spill_window
-col/f2/tier/ffi.h	write*2	spill_write
-col/f2/tier/ffi.h	write*4	sift_scope_spill_index
 col/granule/granule.h	loop	sift_tstride_check
 col/granule/granule.h	loop*2	sift_part_zones_time_bounds
 col/f2/preagg/v2_compact.h	allocate loop	sift_preagg_gran_unpack

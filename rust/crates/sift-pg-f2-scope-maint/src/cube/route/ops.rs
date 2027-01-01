@@ -1,13 +1,15 @@
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::abi::SiftScopeMetaC;
 pub unsafe fn sift_rs_f2a_route_member(
-    arg: *mut SiftRouteViewC,
+    arg: *mut SiftRouteViewC<'_>,
     at: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { route_member_inner(&*(arg), at, out) }
 }
 pub unsafe fn sift_rs_f2a_route_ordinal(
-    arg: *mut SiftRouteViewC,
+    arg: *mut SiftRouteViewC<'_>,
     pos: u64,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -22,7 +24,7 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
     }
 }
 pub unsafe fn sift_rs_f2a_route_key(
-    arg: *mut SiftRouteViewC,
+    arg: *mut SiftRouteViewC<'_>,
     pos: u32,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
@@ -38,7 +40,7 @@ pub unsafe fn sift_rs_f2a_route_key(
     }
 }
 pub(crate) unsafe fn ent_route_view_homes_inner(
-    v: &SiftRouteViewC,
+    v: &SiftRouteViewC<'_>,
     at: u32,
     homes: *mut i64,
     max: u32,
@@ -62,7 +64,7 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
     }
 }
 pub(crate) unsafe fn ent_route_lookup_inner(
-    section: *const SiftScopeSectionC,
+    section: Section<'_>,
     entity_id: i64,
     homes: *mut i64,
     max: u32,
@@ -90,17 +92,8 @@ pub(crate) unsafe fn ent_route_lookup_inner(
         Ok(())
     }
 }
-unsafe fn meta_route_info(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-) -> (*const SiftScopeSectionC, *const SiftScopeSectionC, *const SiftScopeSectionC, u32) {
-    let (mut ent_route, mut member_keys, mut pair_ckpt_v2, mut flags) = (ptr::null(), ptr::null(), ptr::null(), 0u32);
-    unsafe {
-        sift_f2a_meta_route_info(m.cast(), &mut ent_route, &mut member_keys, &mut pair_ckpt_v2, &mut flags);
-    }
-    (ent_route, member_keys, pair_ckpt_v2, flags)
-}
 pub unsafe fn sift_rs_f2a_scope_ent_route(
-    m: *const c_void,
+    m: &SiftScopeMetaC,
     entity_id: i64,
     homes: *mut i64,
     max: u32,
@@ -108,9 +101,8 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
 ) -> Result<u32, sift_host::SiftError> {
     let mut kind = 0;
     unsafe {
-        let (ent_route, _, _, _) = meta_route_info(m.cast());
         let mut n = 0u32;
-        let st = ent_route_lookup_inner(ent_route, entity_id, homes, max, &mut n);
+        let st = ent_route_lookup_inner(m.ent_route.get(), entity_id, homes, max, &mut n);
         if st.is_ok() {
             *nhomes = n;
             kind = if n == 0 {
@@ -126,42 +118,37 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
     Ok(kind)
 }
 pub unsafe fn sift_rs_f2a_scope_member_keys(
-    m: *const c_void,
+    m: &SiftScopeMetaC,
     member: i64,
     keys: *mut i64,
     max: u32,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m.cast());
-        if (&*pair_ckpt_v2).len > 0 {
+        if !m.pair_ckpt_v2.is_empty() {
             return crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_lookup(
-                (pair_ckpt_v2.cast::<c_void>()).cast(),
+                m.pair_ckpt_v2.get(),
                 member,
                 keys,
                 max,
                 out,
             );
         }
-        ent_route_lookup_inner(member_keys, member, keys, max, &mut *out)
+        ent_route_lookup_inner(m.member_keys.get(), member, keys, max, &mut *out)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
-    m: *const c_void,
+    m: &SiftScopeMetaC,
     exact_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (_, member_keys, pair_ckpt_v2, flags) = meta_route_info(m.cast());
-        if (&*pair_ckpt_v2).len > 0 {
-            return crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(
-                (pair_ckpt_v2.cast::<c_void>()).cast(),
-                exact_out,
-            );
+        if !m.pair_ckpt_v2.is_empty() {
+            return crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(m.pair_ckpt_v2.get(), exact_out);
         }
         let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(member_keys, &mut v) {
+        match ent_route_view_open_inner(m.member_keys.get(), &mut v) {
             Ok(true) => {
-                *exact_out = (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (flags & SIFT_SMETA_MULTISET) == 0;
+                *exact_out = (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (m.hdr.flags & SIFT_SMETA_MULTISET) == 0;
                 Ok(())
             }
             Ok(false) => {
@@ -173,13 +160,12 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
-    m: *const c_void,
+    m: &SiftScopeMetaC,
     max_part_gen: &mut u64,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (ent_route, _, _, _) = meta_route_info(m.cast());
         let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(ent_route, &mut v) {
+        match ent_route_view_open_inner(m.ent_route.get(), &mut v) {
             Ok(true) => {
                 *max_part_gen = v.h.max_part_gen;
                 Ok(true)
@@ -190,20 +176,16 @@ pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_member_pairmap(
-    m: *const c_void,
+    m: &SiftScopeMetaC,
     out: *mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();
-        let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m.cast());
-        if (&*pair_ckpt_v2).len > 0 {
-            return crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(
-                (pair_ckpt_v2.cast::<c_void>()).cast(),
-                out,
-            );
+        if !m.pair_ckpt_v2.is_empty() {
+            return crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(m.pair_ckpt_v2.get(), out);
         }
         let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(member_keys, &mut v) {
+        match ent_route_view_open_inner(m.member_keys.get(), &mut v) {
             Ok(true) => {}
             Ok(false) => return Ok(()),
             Err(e) => return Err(e),

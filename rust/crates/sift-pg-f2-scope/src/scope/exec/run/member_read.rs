@@ -1,6 +1,6 @@
 use super::abi::{SIFT_SCOPE_DELTA_ROOT_MAX, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH, to_f2b_span};
 use crate::f2::cube::abi::{
-    SiftScopeDictMapC, SiftScopeGranRefC, SiftScopeL2RootC, SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeRowsC,
+    SiftScopeGranRefC, SiftScopeL2RootC, SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeRowsC,
 };
 use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::exec::map_each::{EmCubeReader, fetch_scope_live_members, to_cube_need};
@@ -103,7 +103,6 @@ unsafe fn fold_member_row(
     em_sh: SiftScopeShapeC,
     rows: &SiftScopeRowsC,
     i: usize,
-    dmap: *const SiftScopeDictMapC,
     cut: *const [f64; 2],
     all_dst: &mut SiftScopeCubeAccC,
     months_dst: Option<&mut SiftScopeMonthTableC>,
@@ -112,18 +111,18 @@ unsafe fn fold_member_row(
     unsafe {
         if !by_month {
             if row_in_window(w, rows, i) {
-                scube_add_row_checked(all_dst, rows, i as u32, dmap, cut)?;
+                scube_add_row_checked(all_dst, rows, i as u32, cut)?;
             }
             return Ok(());
         }
         let has_time = !rows.time.is_null() && (rows.time_null.is_null() || *rows.time_null.add(i) == 0);
         if !is_added {
-            scube_add_row_checked(all_dst, rows, i as u32, dmap, cut)?;
+            scube_add_row_checked(all_dst, rows, i as u32, cut)?;
             if has_time {
                 let mo = scope_month_of(*rows.time.add(i));
                 if window_has_month(w, mo) {
                     if let Some(mt) = months_dst {
-                        smonth_add_row(mt, mo, em_sh, rows, i as u32, dmap, cut)?;
+                        smonth_add_row(mt, mo, em_sh, rows, i as u32, cut)?;
                     }
                 }
             }
@@ -137,9 +136,9 @@ unsafe fn fold_member_row(
             let mo = scope_month_of(*rows.time.add(i));
             if window_has_month(w, mo) {
                 if let Some(mt) = months_dst {
-                    smonth_add_row(mt, mo, em_sh, rows, i as u32, dmap, cut)?;
+                    smonth_add_row(mt, mo, em_sh, rows, i as u32, cut)?;
                 }
-                scube_add_row_checked(all_dst, rows, i as u32, dmap, cut)?;
+                scube_add_row_checked(all_dst, rows, i as u32, cut)?;
             }
         }
         Ok(())
@@ -248,7 +247,7 @@ where
             return Ok(true);
         }
         let meta = sc.meta();
-        let has_em = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
+        let has_em = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len() > 0;
         let is_whole = whole_month_range(w);
         let mut dp_partial = if !is_whole { dist_window_split(false, Some(w), 0, 0) } else { None };
         let can_edge =
@@ -396,9 +395,8 @@ where
             }
             if !dirty_gidxs.is_empty() {
                 init_delta_vecs(&mut delta.gone_all, &mut delta.gone_months, nm, sp.by_month, em_sh)?;
-                let (mut total_gone, mut ov_flags) = (0u64, 0u32);
-                let mut slot_cut: *const [f64; 2] = ptr::null();
-                crate::f2::cube::abi::sift_f2a_meta_overlay_info(sc.meta(), &mut ov_flags, &mut slot_cut);
+                let mut total_gone = 0u64;
+                let slot_cut = sc.meta().map_meas.slot_cut.as_ptr();
                 for &gidx in &dirty_gidxs {
                     let dc = sc.dead_count(gidx)?;
                     if dc == 0 {
@@ -427,7 +425,6 @@ where
                             em_sh,
                             &drows,
                             i,
-                            ptr::null(),
                             slot_cut,
                             &mut delta.gone_all[mi],
                             if sp.by_month { Some(&mut delta.gone_months[mi]) } else { None },
@@ -457,7 +454,6 @@ where
                         em_sh,
                         &ar,
                         i,
-                        ptr::null(),
                         sc.bin_cut().as_ptr(),
                         &mut delta.added_all[mi],
                         if sp.by_month { Some(&mut delta.added_months[mi]) } else { None },

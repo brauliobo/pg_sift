@@ -1,40 +1,19 @@
 use super::host_palloc;
-pub use crate::f2::scope::store::common::{CScopePartitionV3, CSiftScopePartMapEntry};
-use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftScopeGenSwap};
+use crate::cube::abi::ScopePartitionV3C;
+pub use crate::f2::scope::store::common::CSiftScopePartMapEntry;
+use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_f2_scope_store::lineage_handoff::{HandoffMapPlanOutput, V3GenRunLike};
+use sift_f2_scope_store::lineage_handoff::HandoffMapPlanOutput;
 use sift_f2_scope_store::list_meas::compute_elem_offsets;
 use sift_f2_scope_store::slot_dims::{compute_exact_mask, gen_map_find, gen_map_put, plan_dict_binary_search};
 use sift_host::SiftError;
 pub use sift_pg_f2_storage::host::{CSiftScopeListEnum, CSiftScopeListMeasure};
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
-const _: () = assert!(size_of::<CScopePartitionV3>() == 40);
+const _: () = assert!(size_of::<ScopePartitionV3C>() == 40);
 const _: () = assert!(size_of::<CSiftScopeListEnum>() == 68);
 const _: () = assert!(size_of::<CSiftScopeListMeasure>() == 848);
-impl V3GenRunLike for CScopeGenerationRunV3 {
-    #[inline]
-    fn local_base(&self) -> u64 {
-        self.local_base
-    }
-    #[inline]
-    fn part_gen(&self) -> u64 {
-        self.part_gen
-    }
-    #[inline]
-    fn physical_first(&self) -> u32 {
-        self.physical_first
-    }
-    #[inline]
-    fn granule_count(&self) -> u32 {
-        self.granule_count
-    }
-    #[inline]
-    fn add_granule_count(&mut self, delta: u32) {
-        self.granule_count += delta;
-    }
-}
 pub(super) use crate::guard::opt_slice;
 pub(super) fn alloc_copy_host<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::SiftError> {
     if src.is_empty() {

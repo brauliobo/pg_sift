@@ -16,10 +16,3 @@ pub struct CScopePartMapEntry {
     pub base_granule_idx: u32,
     pub ngranules: u32,
 }
-
-/// Exact C ABI mirror of `SiftScopeGranSource` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeGranSource {
-    pub raw: [u64; 8],
-}

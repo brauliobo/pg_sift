@@ -1,9 +1,10 @@
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
 use crate::scope::store::chunk::cow::{
     CScopeCowDir, CScopeCowSpan, cow_spans, cow_spans_mut, sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch,
-    sift_f2b_hook_cow_plan_read_packed, sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx,
-    sift_f2b_hook_cow_root_open_dir, sift_f2b_hook_cow_same_payload, sift_f2b_hook_ctree_cow_ptr,
-    sift_f2b_hook_write_meta, sift_scope_cow_size,
+    sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
+    sift_f2b_hook_cow_same_payload, sift_f2b_hook_ctree_cow_ptr, sift_scope_cow_size,
 };
 use crate::scope::store::pg_leaf::{count_cow_spans_deduplicated, count_cow_spans_reused};
 use crate::scope::store::{SEC_SCOPE_COW_CHUNK, host_palloc};
@@ -62,37 +63,27 @@ where
     }
     Ok(())
 }
-fn copy_local(packed: *const c_void, local: *mut c_void, start: u64, to: u64) -> Result<(), SiftError> {
+fn copy_local(packed: Section<'_>, local: &mut dyn ScopeOut, start: u64, to: u64) -> Result<(), SiftError> {
     let mut buf = [0u8; BLCKSZ];
     for from in (start..to).step_by(BLCKSZ) {
         let n = (to - from).min(BLCKSZ as u64);
-        unsafe { sift_f2b_hook_cow_plan_read_packed(packed.cast(), from, n, buf.as_mut_ptr()) }?;
-        unsafe { crate::scope::store::write_scope_data(local.cast(), buf.as_ptr().cast(), n) }?;
+        packed.read_into(from, &mut buf[..n as usize])?;
+        local.append(&buf[..n as usize])?;
     }
     Ok(())
 }
-fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftError> {
-    unsafe {
-        let mut buf = vec![0u8; (len as usize).clamp(1, 64 * 1024)];
-        if len <= buf.len() as u64 {
-            sift_f2b_hook_cow_plan_read_packed(packed.cast(), base_off, len, buf.as_mut_ptr())?;
-            return Ok(crc32c(&buf[..len as usize]));
-        }
-        let mut full = vec![0u8; len as usize];
-        for off in (0..len).step_by(BLCKSZ) {
-            let n = (len - off).min(BLCKSZ as u64);
-            sift_f2b_hook_cow_plan_read_packed(packed.cast(), base_off + off, n, full[off as usize..].as_mut_ptr())?;
-        }
-        Ok(crc32c(&full))
-    }
+fn span_crc(packed: Section<'_>, base_off: u64, len: u64) -> Result<u32, SiftError> {
+    let mut span = vec![0u8; len as usize];
+    packed.read_into(base_off, &mut span)?;
+    Ok(crc32c(&span))
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     rel: *mut HostRel,
-    packed: *const c_void,
+    packed: Section<'_>,
     old: *mut c_void,
     spans_ptr: &[CScopeCowSpan],
     nspans: i32,
-    local: *mut c_void,
+    local: &mut dyn ScopeOut,
     cost_out: &mut u64,
     dir_out: &mut *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
@@ -116,9 +107,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                 head[b] = idx as u32;
             }
         }
-        let mut packed_len = 0u64;
-        let (mut hm, mut hmr, mut rr) = (false, false, false);
-        sift_f2b_hook_write_meta(packed.cast(), &mut packed_len, &mut hm, &mut hmr, &mut rr);
+        let packed_len = packed.len();
         let dir_sz = sift_scope_cow_size(n as u32) as usize;
         let dir = host_palloc(dir_sz, true)?.cast::<CScopeCowDir>();
         let dir_ref = &mut *dir;
@@ -216,7 +205,7 @@ pub(crate) unsafe fn cow_dir_write_cost_rs(
 pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
     rel: *mut HostRel,
     build: *mut sift_abi::HostBuildGuard,
-    packed: *const c_void,
+    packed: Section<'_>,
     src_dir: *const CScopeCowDir,
     dir: *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
@@ -247,7 +236,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
 pub(crate) unsafe fn sift_rs_f2b_cow_write(
     rel: *mut HostRel,
     build: *mut sift_abi::HostBuildGuard,
-    packed: *const c_void,
+    packed: Section<'_>,
     dir: *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2b_cow_write_from(rel, build, packed, dir, dir) }

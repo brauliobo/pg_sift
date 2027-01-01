@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         *v.cur_part_gen = if sp.l1_full_shape { part_gen_in(*v.parts_ptr, *v.nparts, gidx) } else { 0 };
         sift_em_set_part(*v.em_ptr, *v.cur_part_id);
         let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        status = sift_f2a_gran_source_head(src, gidx, &mut h);
+        status = (*src).head(gidx).map(|head| h = head);
         drop(_prev_mcxt);
         if !status.is_ok() {
             *v.in_granule = false;
@@ -240,12 +240,10 @@ unsafe fn build_pass_common(
                     "scope build: a granule list that is not ascending or out of the parts",
                 ));
             }
-            let mut h = SiftScopeGranHeadC::default();
-            sift_f2a_gran_source_head(src, gi, &mut h)?;
-            total += u64::from(h.nrows);
+            total += u64::from((*src).head(gi)?.nrows);
         }
         sift_f2a_bld_progress_phase(c"scan".as_ptr(), total);
-        let has_preagg = sift_f2a_bld_src_has_preagg(&*src);
+        let has_preagg = (*src).has_members();
         let mut i = 0u32;
         loop {
             if i >= count {
@@ -266,9 +264,7 @@ unsafe fn build_pass_common(
                         sift_rs_f2a_scope_build_try_preagg_part(b, src, gi, p.ngranules, &mut ok)?;
                         if ok {
                             for j in 0..p.ngranules {
-                                let mut h = SiftScopeGranHeadC::default();
-                                sift_f2a_gran_source_head(src, gran_at(i + j), &mut h)?;
-                                sift_f2a_bld_progress_rows(u64::from(h.nrows));
+                                sift_f2a_bld_progress_rows(u64::from((*src).head(gran_at(i + j))?.nrows));
                             }
                             i += p.ngranules;
                             continue;
@@ -276,8 +272,7 @@ unsafe fn build_pass_common(
                     }
                 }
             }
-            let mut h = SiftScopeGranHeadC::default();
-            sift_f2a_gran_source_head(src, gi, &mut h)?;
+            let h = (*src).head(gi)?;
             sift_rs_f2a_scope_build_on_granule(b, src, gi)?;
             sift_f2a_bld_progress_rows(u64::from(h.nrows));
             i += 1;

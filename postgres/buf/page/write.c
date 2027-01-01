@@ -490,10 +490,6 @@ SiftStatus f2e_bulk_end(Relation rel, Relation heap, SiftErrCtx *ctx, SiftF2Trac
 	pfree(ctx);
 	return status;
 }
-static inline void sift_scope_spill_init(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name) {
-	sift_scope_spill_init_blk(s, file, mcxt, name, sift_limit(scope_spill_blk, SIFT_SCOPE_SPILL_BLK),
-							  SIFT_SCOPE_SPILL_SLOTS_DEFAULT);
-}
 #define PG_LEAF(signature, ...) \
     extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
 PG_LEAF(SiftStatus sift_f2s_pg_alloc_set_context_create_internal(void *p0, void *p1, uint64 u1, void **out_p2,
@@ -559,29 +555,7 @@ PG_LEAF(SiftStatus sift_f2s_pg_check_for_interrupts(int64 i0, int64 i1, void *p0
 					: (FileRead((File) i0, p0, (Size) u1, (off_t) i1, WAIT_EVENT_BUFFILE_READ) != (int) u1))
 			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg(u3 != 0 ? "could not write scope pair page: %m"
 																	  : "could not read scope pair page: %m")));)
-PG_LEAF(SiftStatus sift_f2s_pg_scope_spill_init(void *p0, void *p1, void *p2, SiftErrBuf *error),
-		SiftScopeSpill *w = (SiftScopeSpill *) p0;
-		sift_scope_spill_init(w, (BufFile *) p1, (MemoryContext) p2, "scope summary");)
-PG_LEAF(SiftStatus sift_f2s_pg_scope_spill_append(void *p0, void *p1, uint64 u1, SiftErrBuf *error),
-		SiftScopeSpill *w = (SiftScopeSpill *) p0;
-		sift_scope_spill_append(w, p1, u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_scope_spill_seal(void *p0, SiftErrBuf *error),
-		SiftScopeSpill *w = (SiftScopeSpill *) p0;
-		sift_scope_spill_seal(w);)
-PG_LEAF(SiftStatus sift_f2s_pg_scope_spill_seek(void *p0, uint64 u1, SiftErrBuf *error),
-		SiftScopeSpill *w = (SiftScopeSpill *) p0;
-		sift_scope_spill_seek(w, u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_scope_spill_position(void *p0, void *p1, uint64 u1, SiftErrBuf *error),
-		SiftScopeSpill *w = (SiftScopeSpill *) p0;
-		sift_scope_spill_position(w, (BufFile *) p1, u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_scope_spill_read(void *p0, void *p1, uint64 u1, uint64 u2, SiftErrBuf *error),
-		SiftScopeSpill *w = (SiftScopeSpill *) p0;
-		sift_scope_spill_read(w, u1, u2, p1);)
-PG_LEAF(SiftStatus sift_f2s_pg_scope_spill_free(void *p0, SiftErrBuf *error),
-		SiftScopeSpill *w = (SiftScopeSpill *) p0;
-		sift_scope_spill_free(w);)
 PG_LEAF(SiftStatus sift_f2s_pg_colz_require(int64 i0, void *p0, SiftErrBuf *error), sift_colz_require((int) i0, (const char *) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_opt_stream_verify_v2(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_opt_stream_verify_v2((const SiftScopeSection *) p0, (const SiftScopeSection *) p1, (uint32) u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_spool_write(void *p0, void *p1, uint64 u1, SiftErrBuf *error), sift_spool_write((SiftSpool *) p0, p1, (Size) u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_spool_rewind(void *p0, SiftErrBuf *error), sift_spool_rewind((SiftSpool *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_spool_read(void *p0, void *p1, uint64 u1, SiftErrBuf *error), sift_spool_read((SiftSpool *) p0, p1, (Size) u1);)

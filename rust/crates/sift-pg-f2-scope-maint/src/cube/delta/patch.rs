@@ -1,6 +1,7 @@
 use super::*;
+use crate::cube::object::root_at;
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
@@ -31,7 +32,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
             return Ok(());
         }
         if have {
-            let st = scube_merge_inner(out, &raw const added, ptr::null());
+            let st = scube_merge_inner(out, &raw const added);
             sift_scube_free(&raw mut added);
             if !st.is_ok() {
                 sift_scube_free(out);
@@ -45,22 +46,21 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_months_live(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     e: *const sift_abi::HostScopeEntity,
     months: &mut *mut i32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mr, rr) = (&*m, &*r);
+        let (mr, rr) = (m, &*r);
         let mut nm = 0u32;
         sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nm)?;
         let (mut more, mut nmore) = (ptr::null(), 0u32);
         sift_f2a_ent_added_months(e, rr.scope_key, &mut more, &mut nmore)?;
         let (mut excl_m, mut nexcl) = (ptr::null_mut(), 0u32);
-        if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
-            let mut ord = u32::MAX;
-            sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord)?;
+        if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len() > 0 {
+            let ord = sift_rs_f2a_scope_root_ordinal(m, &*r)?;
             if ord != u32::MAX {
                 sift_rs_f2a_scope_excl_months(m, ord, &mut excl_m, &mut nexcl)?;
             }
@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
             for &ad in add_s {
                 let at = all.partition_point(|&v| v < ad);
                 if at < n && has[at] {
-                    let st = scube_merge_inner(acc, cubes.add(at), ptr::null());
+                    let st = scube_merge_inner(acc, cubes.add(at));
                     if !st.is_ok() {
                         status = st;
                         break;
@@ -188,19 +188,16 @@ unsafe fn free_member_cubes(cubes: *mut SiftScopeCubeAccC, has: &[bool], n: usiz
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (mr, mut n) = (&*m, 0i32);
-        for k in 0..mr.hdr.nkeys {
-            let mut root = SiftScopeL2RootC::default();
-            crate::f2::cube::abi::sift_f2a_scope_root_at(m, k, &mut root)?;
-            if root.topk_count > 0 {
-                n += 1;
-            }
+    let (mr, mut n) = (m, 0i32);
+    for k in 0..mr.hdr.nkeys {
+        let root = root_at(m, k)?;
+        if root.topk_count > 0 {
+            n += 1;
         }
-        *out = n;
-        Ok(())
     }
+    *out = n;
+    Ok(())
 }

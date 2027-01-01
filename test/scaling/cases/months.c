@@ -5,24 +5,16 @@
 
 #include <stdlib.h>
 
-#include "col/f2/del/pend.h"
 #include "op_counters.h"
+#include "test/common/cube.h"
 
 static void
 run_months(uint32_t m)
 {
-	SiftScopeShape shape = {.nmeas = 1, .ndims = 1};
-	SiftScopeMonthTable t;
-
-	sift_smonth_init(&t);
 	OP_BEGIN();
-	for (uint32_t i = 0; i < m; i++)
-		sift_smonth_get(&t, (int32) i, shape);
-	for (uint32_t i = 0; i < m; i++)
-		if (sift_smonth_find(&t, (int32) i) == NULL)
-			abort();
+	if (!sift_test_months((int32) m))
+		abort();
 	OP_END();
-	sift_smonth_free(&t);
 }
 
 const ScalingCase case_months = {

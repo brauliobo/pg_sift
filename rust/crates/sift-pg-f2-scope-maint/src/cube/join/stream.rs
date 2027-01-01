@@ -1,5 +1,7 @@
 use super::monthmap::{decode_node_block, join_monthmap, join_rings};
 use super::*;
+use crate::cube::abi::Section;
+use crate::cube::object::node_at;
 use sift_pg_base::zero::FromZeros;
 unsafe fn coalesce_run(
     spec_shape: SiftScopeShapeC,
@@ -74,7 +76,7 @@ unsafe fn coalesce_run(
             status = decode_node_block(
                 spec_shape,
                 spec_flags,
-                ns[k].meta,
+                &*ns[k].meta,
                 nd,
                 cur.blk,
                 cur.blk_len,
@@ -135,7 +137,6 @@ unsafe fn coalesce_run(
         }
         if status.is_ok() {
             out.node.member_count = sum_members.min(u64::from(u32::MAX)) as u32;
-            let mut blk = crate::f2::cube::stringinfo_new(1024);
             let excl = if !c_excl.is_null() {
                 {
                     let ex = &*c_excl;
@@ -148,28 +149,27 @@ unsafe fn coalesce_run(
             } else {
                 (ptr::null(), ptr::null(), ptr::null())
             };
-            status = crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
-                &mut blk,
-                &mut out.node,
-                refs.as_ptr(),
-                nrefs,
-                mode,
-                cmembers,
-                ncmembers,
-                cbloom,
-                cbloom_len,
-                &raw const c_all,
-                &raw const c_months,
-                &raw const c_days,
-                excl,
-                None,
-            );
-            if status.is_ok() {
-                out.block = blk.data;
-                out.block_len = blk.len as u32;
-            } else {
-                pfree(blk.data);
-            }
+            status = pg_bytes(1024).and_then(|mut blk| {
+                crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
+                    &mut blk,
+                    &mut out.node,
+                    refs.as_ptr(),
+                    nrefs,
+                    mode,
+                    cmembers,
+                    ncmembers,
+                    cbloom,
+                    cbloom_len,
+                    &raw const c_all,
+                    &raw const c_months,
+                    &raw const c_days,
+                    excl,
+                    None,
+                )?;
+                out.block_len = blk.len() as u32;
+                out.block = blk.into_raw().data;
+                Ok(())
+            });
         }
         {
             pfree(cmembers);
@@ -194,18 +194,11 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     wide: bool,
     coalesce_nodes: bool,
     allow_part_local: bool,
-    ref_fn: *const c_void,
-    ref_arg: *mut c_void,
+    remap: Option<&RefMapper<'_>>,
     emitted_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_join(0);
-        let map = |rf| {
-            let mut mapped = rf;
-            sift_f2a_join_call_ref_fn(ref_fn, ref_arg, rf, &mut mapped)?;
-            Ok(mapped)
-        };
-        let remap = (!ref_fn.is_null()).then_some(&map as &RefMapper<'_>);
         *emitted_out = false;
         let mut spec_shape: SiftScopeShapeC = FromZeros::new_zeroed();
         let (mut spec_flags, mut spec_time_leaf, mut spec_meta_epoch) = (0u32, -1i16, 0u64);
@@ -239,8 +232,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 if is_dirty {
                     continue;
                 }
-                let mut stored = SiftScopeL1NodeC::default();
-                sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut stored)?;
+                let stored = node_at(&*s.meta, rr.l1_first + i)?;
                 let nd = if !s.patched_nodes.is_null() {
                     let pn = &sift_pg_base::guard::opt_slice(s.patched_nodes, (rr.l1_count) as usize)[i as usize];
                     if !pn.block.is_null() { pn.node } else { stored }
@@ -248,7 +240,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     stored
                 };
                 let mut pid = 0u64;
-                sift_rs_f2a_scope_node_part_id(s.meta, &stored, &mut pid)?;
+                sift_rs_f2a_scope_node_part_id(&*s.meta, &stored, &mut pid)?;
                 ns.push(NodeSrc { meta: s.meta, nd, origin: si as u32, idx: i, part_id: pid });
             }
         }
@@ -415,7 +407,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 if patched {
                     nr.block = cur.blk;
                 } else {
-                    status = sift_rs_f2a_scope_l1_base(ns[i].meta, &ns[i].nd, &mut nr.block_off);
+                    status = sift_rs_f2a_scope_l1_base(&*ns[i].meta, &ns[i].nd).map(|base| nr.block_off = base);
                     nr.from = ns[i].meta.cast::<c_void>();
                 }
                 if status.is_ok() && src_needs_ref_rewrite(s, &ns[i].nd, remap.is_some()) {
@@ -428,7 +420,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     status = decode_node_block(
                         spec_shape,
                         spec_flags,
-                        ns[i].meta,
+                        &*ns[i].meta,
                         &ns[i].nd,
                         cur.blk,
                         cur.blk_len,
@@ -446,7 +438,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 i += 1;
             }
             if status.is_ok() {
-                status = sift_rs_f2a_emit_stream_l1_node(st, nr);
+                status = sift_rs_f2a_emit_stream_l1_node(st, nr, Section::EMPTY);
             }
             if !nr.block.is_null() && (!patched || nr.block != cur.blk) {
                 pfree(nr.block.cast_mut());
@@ -491,21 +483,17 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 }
             } else {
                 let top2_min = ext_top2_key_min(all_r.row_count);
-                let data = palloc(1024, false).cast::<c_char>();
-                let mut l2 = StringInfoDataC { data, len: 0, maxlen: 1024, cursor: 0 };
-                let opt = sift_emit_stream_opt(st);
-                status =
-                    sift_rs_f2a_l2_block_ex(&mut l2, &mut rec.root, &raw const all, &raw const months, opt, top2_min);
-                if status.is_ok() {
-                    rec.l2block = l2.data;
-                    rec.l2block_len = l2.len as u32;
+                let (all, months, opt) = (&raw const all, &raw const months, sift_emit_stream_opt(st));
+                status = pg_bytes(1024).and_then(|mut l2| {
+                    sift_rs_f2a_l2_block_ex(&mut l2, &mut rec.root, all, months, opt, top2_min)?;
+                    rec.l2block_len = l2.len() as u32;
+                    rec.l2block = l2.into_raw().data;
                     rec.root.all_cube_off = 0;
                     if mo_r.n > 0 {
                         rec.root.flags |= SIFT_L2_HAS_MONTHS;
                     }
-                } else {
-                    pfree(l2.data);
-                }
+                    Ok(())
+                });
             }
             if status.is_ok() {
                 status = join_rings(src, nrings, depth, wide, rec);

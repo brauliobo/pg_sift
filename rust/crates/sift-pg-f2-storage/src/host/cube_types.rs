@@ -1,8 +1,13 @@
+use super::section::SiftScopeSectionC;
 use super::*;
+use core::cell::Cell;
+use sift_f2_cube::abi_consts::{SIFT_SCOPE_META_VER_V3, SIFT_SMETA_PART_ALIGNED};
+use sift_f2_cube::abi_types_io::SiftScopeEntityMonthHeaderC;
 pub use sift_f2_cube::host_abi_types::{
     ScopeRootV3C, SiftScopeDimDescC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaHeaderC,
     SiftScopeOptStreamFooterC,
 };
+use sift_f2_wire::abi_consts::preagg_scope::SIFT_SMETA_NATIVE_V3;
 /// C-ABI mirror of `SiftScopeL2Root` (104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -37,12 +42,31 @@ pub struct SiftScopePartMapEntryC {
     pub ngranules: u32,
 }
 sift_pg_base::from_zeros!(SiftScopePartMapEntryC);
-/// C-ABI mirror of `SiftScopeMeta` (22752 bytes).
+/// The footer of a table of the object, once it was read.
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SectionFooter {
+    pub count: u32,
+    pub is_read: u32,
+    pub off: u64,
+}
+sift_pg_base::from_zeros!(SectionFooter);
+
+/// The header of the entity-month section, once `hdr.magic` is set, and where the last lookup ended, once `placed` is.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct EntityMonthPos {
+    pub hdr: SiftScopeEntityMonthHeaderC,
+    pub last_eid: i64,
+    pub last_at: u32,
+    pub placed: u32,
+}
+
+/// C-ABI mirror of `SiftScopeMeta` (22840 bytes).
+#[repr(C)]
 pub struct SiftScopeMetaC {
     pub hdr: SiftScopeMetaHeaderC,
-    pub map_meas: [u64; 1665],
+    pub map_meas: crate::f2::storage::cube::core::SiftScopeMapMeasuresC,
     pub has_base_bins: bool,
     pub pad_bb: [u8; 7],
     pub base_bins: [u64; 258],
@@ -81,7 +105,7 @@ pub struct SiftScopeMetaC {
     pub root_v3: ScopeRootV3C,
     pub dset_streams: SiftScopeSectionC,
     pub lazy_groups: SiftScopeSectionC,
-    pub opt_cache: [SiftOptStreamCacheC; 2],
+    pub opt_cache: [Cell<SiftOptStreamCacheC>; 2],
     pub opt_dir: SiftScopeSectionC,
     pub absorbed: SiftScopeSectionC,
     pub list_cube: SiftScopeSectionC,
@@ -98,10 +122,10 @@ pub struct SiftScopeMetaC {
     pub nrollups_meta: u8,
     pub pad_dm: u8,
     pub ntopk_rings: u32,
-    pub topk_raw: *mut c_char,
-    pub topk_stored: u64,
-    pub topk_cx: *mut HostMemCtx,
-    pub topk_packed: bool,
+    pub topk_raw: Cell<*mut c_char>,
+    pub topk_stored: Cell<u64>,
+    pub topk_cx: Cell<*mut HostMemCtx>,
+    pub topk_packed: Cell<bool>,
     pub pad_tp: [u8; 7],
     pub roots: *const SiftScopeL2RootC,
     pub nodes: *const SiftScopeL1NodeC,
@@ -113,8 +137,35 @@ pub struct SiftScopeMetaC {
     pub hot_pin: *mut c_void,
     pub hot_unpin: *const c_void,
     pub member_list_cube: SiftScopeSectionC,
+    pub dayblocks_footer: Cell<SectionFooter>,
+    pub l2_year_footer: Cell<SectionFooter>,
+    pub entity_month_pos: Cell<EntityMonthPos>,
 }
 sift_pg_base::from_zeros!(SiftScopeMetaC);
+
+impl SiftScopeMetaC {
+    /// A second record over the same sections, whose fields can change without changing this one.
+    ///
+    /// # Safety
+    /// Only one of the records may be closed, and none may be read after that.
+    pub const unsafe fn alias(&self) -> Self {
+        // SAFETY: the record owns nothing that drops.
+        unsafe { core::ptr::read(self) }
+    }
+
+    #[inline]
+    pub const fn is_native_v3(&self) -> bool {
+        self.hdr.version == SIFT_SCOPE_META_VER_V3
+            && self.hdr.flags & SIFT_SMETA_NATIVE_V3 != 0
+            && self.part_dir.len() >= size_of::<ScopeRootV3C>() as u64
+    }
+
+    #[inline]
+    pub const fn is_part_aligned(&self) -> bool {
+        self.is_native_v3()
+            || self.hdr.flags & SIFT_SMETA_PART_ALIGNED != 0 && self.part_owner.len() == self.hdr.nparts as u64 * 8
+    }
+}
 /// C-ABI mirror of `SiftScopeReadMask`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -123,34 +174,6 @@ pub struct SiftScopeReadMaskC {
     pub want: *mut u64,
     pub kept: u64,
 }
-/// C-ABI mirror of `SiftScopeSection`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeSectionC {
-    pub p: *const c_char,
-    pub len: u64,
-    pub off: u64,
-    pub read: *const c_void,
-    pub arg: *mut c_void,
-}
-/// C-ABI mirror of `SiftScopeWrite` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeWriteC {
-    pub append: *const c_void,
-    pub arg: *mut c_void,
-    pub len: u64,
-    pub read: *const c_void,
-    pub write_at: *const c_void,
-    pub mark: *const c_void,
-    pub mark_reused: *const c_void,
-    pub reference_reused: bool,
-    pub pad0: [u8; 7],
-    pub borrow: *const c_void,
-    pub borrow_source: *const c_void,
-    pub stop: *const c_void,
-}
-sift_pg_base::from_zeros!(SiftScopeWriteC);
 /// C-ABI mirror of `SiftOptStreamCache`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

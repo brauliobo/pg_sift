@@ -174,6 +174,19 @@ pub struct CSiftScopeListCubeGroup {
     pub val_is_float: [u8; SIFT_SLC_MAX_VAL],
     pub pad2: [u8; 2],
 }
+impl From<&CSiftScopeListCubeGroup> for sift_f2_cube::list_cube::SiftScopeListCubeGroup {
+    fn from(g: &CSiftScopeListCubeGroup) -> Self {
+        Self {
+            parent_leaf: g.parent_leaf,
+            nstr: g.nstr,
+            nval: g.nval,
+            complete: g.complete,
+            str_leaf: g.str_leaf,
+            val_leaf: g.val_leaf,
+            val_is_float: g.val_is_float,
+        }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ScopeSpecInfo {

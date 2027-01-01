@@ -16,6 +16,7 @@ pub const SIFT_F2S_EXCL_SLOTS: usize = 16;
 pub const SIFT_F2S_NEED_ALL: u32 = 0x0f;
 pub const SIFT_F2S_NEED_MEMBER: u32 = 1;
 pub const SIFT_F2S_VIEW_NEW: i32 = 0;
+pub const SIFT_F2S_VIEW_OLD: i32 = 1;
 pub const SIFT_F2S_VIEW_TAKEN: i32 = 2;
 pub const SIFT_LINEAGE_F_GRANULE_MAP: u32 = 2;
 pub const SIFT_LINEAGE_F_PURE: u32 = 1;

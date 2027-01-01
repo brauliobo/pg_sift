@@ -63,7 +63,7 @@ fn merge_added_cube(
     }
     // SAFETY: both cubes were filled by a read of the scope.
     unsafe {
-        let merged = sift_rs_f2a_scube_merge(out, &added, ptr::null());
+        let merged = sift_rs_f2a_scube_merge(out, &added);
         sift_scube_free(&mut added);
         merged
     }
@@ -80,9 +80,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &*sc.entity.arg;
-        let (rs, mut r) = (rb, ptr::null());
-        let st = sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ptr::null_mut(), &mut r);
-        st?;
+        let found = sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)?;
         *ch = sc.changed;
         *nch = sc.nchanged;
         if !p.key_edits.is_null() && p.nkey_edits > 0 {
@@ -99,9 +97,9 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
             }
         }
         *ue = p.meta_dual_excl && !p.meta_excl_covered;
-        *hr = !r.is_null();
-        if !r.is_null() && r != rs {
-            *rs = *r;
+        *hr = found.is_some();
+        if let Some((_, root)) = found {
+            *rb = root;
         }
         Ok(())
     }
@@ -182,7 +180,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         let r_ptr = if hr { rb } else { ptr::null() };
         let mut ed = SiftScopeEditC::default();
         sift_rs_f2a_scope_overlay_classify(
-            (&raw const sc.meta),
+            &*(&raw const sc.meta),
             r_ptr,
             key,
             (&raw const sc.entity).cast(),
@@ -193,7 +191,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         )?;
         let mut has = false;
         let st = sift_rs_f2a_scope_overlay_key_cube(
-            (&raw const sc.meta),
+            &*(&raw const sc.meta),
             r_ptr,
             sh,
             &*qq_ptr.cast::<SiftScopeQueryNeedsC>(),
@@ -238,11 +236,11 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
     unsafe {
         let sh = (*(*sc.entity.arg).sc).shape;
         sift_rs_f2a_scube_init(out_ptr, sh)?;
-        let (mut s_buf, mut r) = (SiftScopeL2RootC::default(), ptr::null());
-        sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, &mut s_buf, ptr::null_mut(), &mut r)?;
+        let found = sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)?;
+        let r = found.as_ref().map_or(ptr::null(), |(_, root)| ptr::from_ref(root));
         let span = SiftScopeSpanC { lo, hi, all: false, hi_open: false };
         sift_rs_f2a_scope_overlay_slice(
-            (&raw const sc.meta),
+            &*(&raw const sc.meta),
             r,
             key,
             q_ptr.cast::<SiftScopeQueryNeedsC>(),
@@ -274,12 +272,11 @@ pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
         if sc.nchanged != 0 {
             return Ok(());
         }
-        let (mut s_buf, mut fb) = (SiftScopeL2RootC::default(), SiftScopeL2RootC::default());
-        fb.scope_key = key;
-        let mut r = ptr::null();
-        sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, &mut s_buf, ptr::null_mut(), &mut r)?;
-        let r_use = if r.is_null() { &fb } else { r };
-        sift_rs_f2a_scope_months_live(&sc.meta, r_use, (&raw const sc.entity).cast(), ms, nm)
+        let root = match sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)? {
+            Some((_, root)) => root,
+            None => SiftScopeL2RootC { scope_key: key, ..Default::default() },
+        };
+        sift_rs_f2a_scope_months_live(&sc.meta, &root, (&raw const sc.entity).cast(), ms, nm)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
@@ -299,16 +296,16 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
         let (p, m) = (&*sc.entity.arg, &sc.meta);
         *ue = p.meta_dual_excl && !p.meta_excl_covered;
         *tl = i32::from(m.hdr.time_leaf);
-        *hdb = m.dayblocks.len > 0;
+        *hdb = m.dayblocks.len() > 0;
         *wdd = (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0
             && (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0
-            && m.entity_month.len > 0
+            && m.entity_month.len() > 0
             && (*p.sc).shape.ndsets > 0;
         *nch = sc.nchanged;
         *nse = p.need_summary_excl;
         *ad = p.any_dirty;
-        *hly = m.l2_year.len > 0;
-        *hex = m.excl.len > 0;
+        *hly = m.l2_year.len() > 0;
+        *hex = m.excl.len() > 0;
         *ha = sc.has_added();
     }
 }
@@ -320,11 +317,11 @@ pub(crate) unsafe fn sift_f2b_hook_delta_find_root_ord(
     rb: *mut SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (rs, mut r_out) = (rb, ptr::null());
-        sift_rs_f2a_scope_l2_find_ord(&sc.meta, key, rs, ord, &mut r_out)?;
-        *found = !r_out.is_null();
-        if !r_out.is_null() && r_out != rs {
-            *rs = *r_out;
+        let root = sift_rs_f2a_scope_l2_find_ord(&sc.meta, key)?;
+        *found = root.is_some();
+        *ord = u32::MAX;
+        if let Some(root) = root {
+            (*ord, *rb) = root;
         }
         Ok(())
     }
@@ -356,7 +353,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         let st = if kind == 0 {
             let s1 = sift_rs_f2a_scope_key_year_cube_mask_with_root(m, rb, ord, a, need_c, out_ptr, &mut hv);
             if s1.is_ok() && ue && hex {
-                sift_rs_f2a_scope_excl_year_cube_mask_stored(m_v, ord, a, need_c, &mut ex, &mut ge)
+                sift_rs_f2a_scope_excl_year_cube_mask_stored(&*m_v, ord, a, need_c, &mut ex, &mut ge)
             } else {
                 s1
             }
@@ -368,9 +365,9 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
             };
             if s1.is_ok() && ue && hex {
                 if is_pl {
-                    sift_rs_f2a_v3_excl_cube(m_v, ord, a, need_c.distinct, &mut ex, &mut ge)
+                    sift_rs_f2a_v3_excl_cube(&*m_v, ord, a, need_c.distinct, &mut ex, &mut ge)
                 } else {
-                    sift_rs_f2a_scope_excl_cube_mask_stored(m_v, ord, a, need_c, &mut ex, &mut ge)
+                    sift_rs_f2a_scope_excl_cube_mask_stored(&*m_v, ord, a, need_c, &mut ex, &mut ge)
                 }
             } else {
                 s1
@@ -387,7 +384,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
             if s1.is_ok() && ue && hex {
                 if is_pl {
                     sift_rs_f2a_v3_dayrange_cube_with_root(
-                        m_v,
+                        &*m_v,
                         rb,
                         true,
                         a,
@@ -397,7 +394,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
                         &mut ge,
                     )
                 } else {
-                    sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(m_v, ord, a, b, need_c, &mut ex, &mut ge)
+                    sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(&*m_v, ord, a, b, need_c, &mut ex, &mut ge)
                 }
             } else {
                 s1
@@ -413,7 +410,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
                 sift_scube_flatten_leaves(&mut ex);
             }
             if hv {
-                let st = sift_rs_f2a_scube_merge(out_ptr, &ex, ptr::null());
+                let st = sift_rs_f2a_scube_merge(out_ptr, &ex);
                 sift_scube_free(&mut ex);
                 st?;
             } else {
@@ -484,7 +481,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_scope_key(
         let parts = &*sc.entity.arg;
         let (has_delta_overlay, ov_meta_epoch, ov_max_part_gen, ov_em_off, ov_em_len) = if !m.delta_overlay.is_null() {
             let ov = &*m.delta_overlay;
-            (true, ov.hdr.meta_epoch, ov.hdr.max_part_gen, ov.entity_month.off, ov.entity_month.len)
+            (true, ov.hdr.meta_epoch, ov.hdr.max_part_gen, ov.entity_month.get().reader_off(), ov.entity_month.len())
         } else {
             (false, 0, 0, 0, 0)
         };
@@ -496,8 +493,8 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_scope_key(
                 meta_epoch: m.hdr.meta_epoch,
                 max_part_gen: m.hdr.max_part_gen,
                 sc_max_part_gen: sc.max_part_gen,
-                em_off: m.entity_month.off,
-                em_len: m.entity_month.len,
+                em_off: m.entity_month.get().reader_off(),
+                em_len: m.entity_month.len(),
                 delta_base_gen: m.delta_base_gen,
                 has_delta_overlay,
                 ov_meta_epoch,

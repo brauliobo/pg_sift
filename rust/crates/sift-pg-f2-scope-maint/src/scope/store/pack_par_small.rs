@@ -1,13 +1,14 @@
 use super::impact_members::CScopeKeyRangeChunk;
 use super::pack_par::{
-    PackQueue, SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, par_raw_read, sift_f2b_hook_pack_budget,
-    sift_f2b_hook_pack_threads,
+    PackQueue, SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, sift_f2b_hook_pack_budget, sift_f2b_hook_pack_threads,
 };
-use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
+use super::{CScopePlaneSpan, SEC_SCOPE_COW_CHUNK};
+use crate::cube::abi::Section;
+use crate::cube::out::ScopeOut;
 use crate::f2::consts::L1_NODE_SIZE;
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
-use crate::scope::store::chunk::part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
-use crate::scope::store::chunk::planes_io::{sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk};
+use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
+use crate::scope::store::chunk::planes_io::{align_chunk_out, copy_reused_chunk};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk};
 use core::mem::size_of;
 use core::ptr;
@@ -63,8 +64,8 @@ fn small_pack_one(w: &SmallPackWindow, i: u32) {
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
-    raw_obj: *const CSiftScopeSection,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    raw_obj: Section<'_>,
+    out: &mut dyn ScopeOut,
     plan_ptr: *mut CScopeStreamChunkPlan,
     nplan: u16,
     cold_end: u64,
@@ -96,8 +97,8 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                     && u64::from(s.off) + u64::from(s.nrec) * u64::from(L1_NODE_SIZE) + 16 <= p.off + u64::from(p.rlen)
             })
         };
-        let raw_mem = (*raw_obj).p;
-        let staged = raw_mem.is_null();
+        let raw_mem = raw_obj.memory();
+        let staged = raw_mem.is_none();
         let max_raw = plan.iter().filter(|p| p.rlen > 0 && !p.borrowed).map(|p| p.rlen).max().unwrap_or(0);
         let cap = (colz::bound(SIFT_CC_ALG_ZSTD, max_raw as usize).max(max_raw as usize) + 7) & !7;
         let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
@@ -137,13 +138,13 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 let mut slab = vec![0u8; cap + stride * copies];
                 let slot_ptr = slab.as_mut_ptr();
                 let mut off_b = cap;
-                let raw_ptr = if staged {
-                    par_raw_read(raw_obj, p.off, &mut slab[off_b..off_b + rlen as usize])?;
+                let raw_ptr = if let Some(bytes) = raw_mem {
+                    bytes[p.off as usize..][..rlen as usize].as_ptr()
+                } else {
+                    raw_obj.read_into(p.off, &mut slab[off_b..off_b + rlen as usize])?;
                     let rp = slab.as_ptr().add(off_b);
                     off_b += stride;
                     rp
-                } else {
-                    raw_mem.add(p.off as usize)
                 };
                 let mut jcrc = 0u32;
                 let mut have_crc = false;
@@ -216,7 +217,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 w.queue.run(w.njobs, nthreads, |_, i| small_pack_one(&w, i))?;
             }
             for c in c0..c1 {
-                let (mut chunk_off, _, _, _) = super::scope_write_meta(out);
+                let mut chunk_off = out.len();
                 let mut chunk_len = 0u32;
                 let mut chunk_crc = 0u32;
                 if plan[c].action == 1 {
@@ -226,21 +227,13 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                         (*st).last_total_chunks += 1;
                         (*st).last_reused_chunks += 1;
                     }
-                    sift_rs_f2b_copy_reused_chunk(
-                        out,
-                        old_ctree.cast(),
-                        plan[c].old_off,
-                        plan[c].old_len,
-                        is_hot,
-                        &mut chunk_off,
-                    )?;
+                    chunk_off = copy_reused_chunk(out, old_ctree.cast(), plan[c].old_off, plan[c].old_len, is_hot)?;
                     chunk_len = plan[c].old_len;
                     chunk_crc = plan[c].crc;
                 } else if plan[c].action == 2 {
                     let jb = &jobs[plan[c].job_idx as usize];
                     let compressed = jb.clen != 0;
                     let take = if compressed { jb.clen } else { jb.rlen };
-                    let nsub = 1u32;
                     let sub = CScopeSubChunk {
                         off: (4 + size_of::<CScopeSubChunk>()) as u64,
                         len: take
@@ -256,19 +249,16 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                         (*st).scope_chunks_rewritten += 1;
                     }
                     if is_hot {
-                        sift_rs_f2b_align_chunk_out(out, blen)?;
+                        align_chunk_out(out, blen)?;
                     }
-                    let has_mark;
-                    (chunk_off, has_mark, _, _) = super::scope_write_meta(out);
-                    super::write_scope_data(out, (&raw const nsub).cast(), 4)?;
-                    super::write_scope_data(out, (&raw const sub).cast(), size_of::<CScopeSubChunk>() as u64)?;
+                    chunk_off = out.len();
+                    out.put(&1u32)?;
+                    out.put(&sub)?;
                     let psrc = if compressed { jb.slot.cast_const() } else { jb.raw };
-                    super::write_scope_data(out, psrc.cast(), u64::from(take))?;
+                    out.append(opt_slice(psrc, take as usize))?;
                     chunk_len = blen;
                     chunk_crc = jb.crc;
-                    if has_mark {
-                        sift_f2b_hook_write_mark(out, chunk_off, u64::from(chunk_len), SEC_SCOPE_COW_CHUNK)?;
-                    }
+                    out.mark(chunk_off, u64::from(chunk_len), SEC_SCOPE_COW_CHUNK)?;
                 }
                 if is_hot {
                     chunks[c].hot_off = chunk_off;

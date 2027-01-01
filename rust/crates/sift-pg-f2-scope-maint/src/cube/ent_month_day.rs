@@ -1,16 +1,18 @@
+use crate::cube::abi::Section;
+use crate::cube::abi::SiftScopeMetaC;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     EmSlotHdrC, SIFT_EM_DM_WIDE_LEN, SIFT_EM_DM_WIRE_BYTES, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH,
-    SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeEntityMonthEntryC,
-    SiftScopeEntityMonthHeaderC, SiftScopeShapeC, sift_f2a_bytes_read, sift_f2a_em_find_entity,
-    sift_f2a_em_open_sec_hdr, sift_f2a_em_presence_done, sift_f2a_em_read_cube_presence, sift_f2a_meta_em_sec,
-    sift_f2a_section_len,
+    SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeEntityMonthEntryC, SiftScopeShapeC,
+    sift_f2a_em_presence_done, sift_f2a_em_read_cube_presence,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{
     sift_day_time_ok, sift_scope_day_of, sift_scope_day_start, sift_scope_month_end, sift_scope_month_start,
 };
+use crate::f2::cube::ent_month_read::em_seek;
 use crate::f2::cube::extrema::{mm_and, mm_andnot, mm_any, mm_or, mm_popcount, mm_set};
-use crate::f2::cube::wire::{put_pod, si_append};
+use crate::f2::cube::wire::put_pod;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -25,7 +27,7 @@ fn mm_next(m: &mut SiftMeasMaskC) -> Option<u32> {
 pub unsafe fn sift_rs_f2a_em_dm_encode(
     dm: *const SiftEmDayMasksC,
     nmeas: u32,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
     len_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -95,7 +97,7 @@ pub unsafe fn sift_rs_f2a_em_dm_encode(
             }
             SIFT_EM_DM_WIDE_LEN
         };
-        let st = si_append(out, &buf);
+        let st = out.append(&buf);
         if st.is_ok() {
             {
                 *len_out = ret_len
@@ -105,12 +107,12 @@ pub unsafe fn sift_rs_f2a_em_dm_encode(
     }
 }
 pub(crate) unsafe fn em_dm_wire_len_inner(
-    sec: *const crate::cube::abi::SiftScopeSectionC,
+    sec: Section<'_>,
     off: u64,
     entry_dmlen: u8,
     len_out: &mut u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let slen = unsafe { sift_f2a_section_len(sec) };
+    let slen = sec.len();
     if entry_dmlen < SIFT_EM_DM_WIDE_LEN {
         *len_out = u32::from(entry_dmlen);
         return Ok(entry_dmlen == 0 || (off <= slen && u64::from(entry_dmlen) <= slen - off));
@@ -119,7 +121,7 @@ pub(crate) unsafe fn em_dm_wire_len_inner(
         return Ok(false);
     }
     let mut wlen = 0u16;
-    unsafe { sift_f2a_bytes_read(sec, off, 2, ptr::from_mut(&mut wlen).cast()) }?;
+    sec.read(off).map(|v| wlen = v)?;
     let min_hdr = (size_of::<u16>() + size_of::<u32>() + size_of::<u16>()) as u16;
     if wlen < min_hdr || usize::from(wlen) > SIFT_EM_DM_WIRE_BYTES || u64::from(wlen) > slen - off {
         return Ok(false);
@@ -347,24 +349,19 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
             *unknown_out = false;
             *ret_out = false;
         }
-        let em_sec = sift_f2a_meta_em_sec(m.cast());
-        let mut hdr = SiftScopeEntityMonthHeaderC::default();
-        let mut opened = false;
-        let st = sift_f2a_em_open_sec_hdr(em_sec, &mut hdr, &mut opened);
-        if !st.is_ok() || !opened {
-            return st;
-        }
+        let m = &*m.cast::<SiftScopeMetaC>();
+        let em_sec = m.entity_month.get();
+        let Some((hdr, at)) = em_seek(m, entity_id)? else {
+            return Ok(());
+        };
         let mo_lo = scope_month_of(sift_scope_day_start(day_lo));
         let mo_hi = scope_month_of(sift_scope_day_start(day_hi));
-        let mut at = 0u32;
-        { sift_f2a_em_find_entity(em_sec, &hdr, entity_id, &mut at) }?;
         let mut present = SiftMeasMaskC::default();
         let mut skip = SiftMeasMaskC::default();
         let mut any_row = false;
         let ent_sz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
         for at in at..hdr.nentries {
-            let e: SiftScopeEntityMonthEntryC =
-                (crate::f2::cube::read_pod(em_sec, hdr.entries_off + u64::from(at) * ent_sz))?;
+            let e: SiftScopeEntityMonthEntryC = (em_sec.read(hdr.entries_off + u64::from(at) * ent_sz))?;
             if e.entity_id != entity_id {
                 break;
             }
@@ -393,7 +390,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                     };
                     return Ok(());
                 }
-                { sift_f2a_bytes_read(em_sec, dm_off, u64::from(dm_bytes), dmbuf.as_mut_ptr().cast()) }?;
+                { em_sec.read_slice(dm_off, &mut dmbuf[..dm_bytes as usize]) }?;
                 let mut dm: SiftEmDayMasksC = sift_pg_base::zero::FromZeros::new_zeroed();
                 if !{
                     sift_em_dm_decode(
@@ -420,7 +417,16 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                 }
             } else if w0 == mo_d0 && w1 == mo_d1 {
                 {
-                    sift_f2a_em_read_cube_presence(m, &hdr, &e, meas_mask, true, &mut any_row, &mut present, &mut skip)
+                    sift_f2a_em_read_cube_presence(
+                        ptr::from_ref(m).cast(),
+                        &hdr,
+                        &e,
+                        meas_mask,
+                        true,
+                        &mut any_row,
+                        &mut present,
+                        &mut skip,
+                    )
                 }?;
             } else {
                 {

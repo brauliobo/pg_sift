@@ -30,7 +30,7 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_KIND, SIFT_ZONE_NONE};
-use sift_abi::handles::{SiftScopeDayTable, SiftScopeDictMap, SiftScopeMonthTable};
+use sift_abi::handles::{SiftScopeDayTable, SiftScopeMonthTable};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -44,9 +44,8 @@ unsafe fn sift_smonth_merge_cube(
     shape: SiftScopeShapeC,
     month_id: i32,
     c: *const SiftScopeCubeAccC,
-    map: *const SiftScopeDictMap,
 ) {
-    unsafe { crate::f2::cube::api_io::sift_smonth_merge_cube(t.cast(), shape, month_id, c, map.cast()) }
+    unsafe { crate::f2::cube::api_io::sift_smonth_merge_cube(t.cast(), shape, month_id, c) }
 }
 #[inline]
 unsafe fn sift_sday_merge_cube(
@@ -54,9 +53,8 @@ unsafe fn sift_sday_merge_cube(
     shape: SiftScopeShapeC,
     day_id: i32,
     c: *const SiftScopeCubeAccC,
-    map: *const SiftScopeDictMap,
 ) {
-    unsafe { crate::f2::cube::api_io::sift_sday_merge_cube(t.cast(), shape, day_id, c, map.cast()) }
+    unsafe { crate::f2::cube::api_io::sift_sday_merge_cube(t.cast(), shape, day_id, c) }
 }
 use super::common::union_u16;
 unsafe fn slot_preagg(p_ptr: &CScopeParts, s_ptr: *mut CScopeSlot) -> *const CPreaggPart {
@@ -305,8 +303,8 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
         all_ref.time_min = tmin;
         all_ref.time_max = tmax;
         if sc.time_leaf >= 0 {
-            sift_smonth_merge_cube(months.cast(), sc.shape, month_id, all, ptr::null());
-            sift_sday_merge_cube(days.cast(), sc.shape, day_id, all, ptr::null());
+            sift_smonth_merge_cube(months.cast(), sc.shape, month_id, all);
+            sift_sday_merge_cube(days.cast(), sc.shape, day_id, all);
         }
         true
     }

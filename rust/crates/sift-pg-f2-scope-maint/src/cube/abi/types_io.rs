@@ -19,7 +19,7 @@ pub struct SiftKeyExclC {
 sift_pg_base::from_zeros!(SiftKeyExclC);
 /// C-ABI mirror of `SiftKeyRec` (240 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftKeyRecC {
     pub root: SiftScopeL2RootC,
     pub nodes: *mut SiftKeyNodeRecC,
@@ -43,7 +43,9 @@ pub struct SiftKeyRecC {
 sift_pg_base::from_zeros!(SiftKeyRecC);
 /// C-ABI mirror of PostgreSQL `StringInfoData`.
 pub use crate::shared::StringInfoDataC;
-pub use sift_pg_f2_storage::host::SiftScopeSectionC;
+pub use sift_pg_f2_storage::host::{
+    Record, Section, SectionBytes, SectionRead, SiftScopeSectionC, record_bytes, record_bytes_mut,
+};
 /// C-ABI mirror of `SiftScopeYearEntry`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -164,25 +166,6 @@ impl SiftPck2StageC {
         }
     }
 }
-/// C-ABI mirror of `EmOut`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct EmOutC {
-    pub out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub base: u64,
-    pub entries_pool: [u64; 184],
-    pub n: u32,
-    pub pad0: u32,
-    pub fences_pool: [u64; 184],
-    pub nfences: u32,
-    pub pools_open: bool,
-    pub pad1: [u8; 3],
-    pub scratch: StringInfoDataC,
-    pub part_ids: *mut u64,
-    pub npart_ids: u32,
-    pub cap_part_ids: u32,
-}
-sift_pg_base::from_zeros!(EmOutC);
 /// C-ABI mirror of `EmSpillRun`.
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
@@ -222,32 +205,16 @@ pub struct EmLeafC {
 }
 /// C-ABI mirror of `SiftScopePoolRef` (64 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftScopePoolRefC {
     pub off: u64,
     pub len: u64,
     pub owned_off: u64,
     pub source: SiftScopeSectionC,
 }
-/// C-ABI mirror of `SiftScopeSpill` (1376 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeSpillC {
-    pub file: *mut sift_abi::HostBufFile,
-    pub mcxt: *mut HostMemCtx,
-    pub name: *const c_char,
-    pub blk: u32,
-    pub nslots: u32,
-    pub raw_len: u64,
-    pub disk_len: u64,
-    pub prefix: *mut c_char,
-    pub prefix_cap: u64,
-    pub owns_prefix: bool,
-    pub rest: [u8; 1311],
-}
 /// C-ABI mirror of `SiftScopePool` (1472 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftScopePoolC {
     pub mcxt: *mut HostMemCtx,
     pub bytes: StringInfoDataC,
@@ -260,13 +227,13 @@ pub struct SiftScopePoolC {
     pub refs: *mut SiftScopePoolRefC,
     pub nrefs: u32,
     pub cap_refs: u32,
-    pub spill: SiftScopeSpillC,
+    pub spill: crate::f2::cube::spill::Spill,
 }
 sift_pg_base::from_zeros!(SiftScopePoolC);
 pub type SiftSortCmpFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
 /// C-ABI mirror of `SiftScopeSort` (3008 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftScopeSortC {
     pub pool: [SiftScopePoolC; 2],
     pub cx: *mut HostMemCtx,
@@ -281,10 +248,9 @@ pub struct SiftScopeSortC {
     pub active: u32,
     pub unique: bool,
 }
-pub use sift_pg_f2_storage::host::SiftScopeWriteC;
 /// C-ABI mirror of `SiftEmit` (792 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct SiftEmitC {
     pub hdr: SiftScopeMetaHeaderC,
     pub map_meas: *const c_void,
@@ -334,5 +300,15 @@ pub struct SiftEmitC {
     pub source: *const c_void,
 }
 sift_pg_base::from_zeros!(SiftEmitC);
+impl SiftEmitC {
+    /// A second emit record over the same sections.
+    ///
+    /// # Safety
+    /// The sources of this record must outlive the copy.
+    pub(crate) const unsafe fn alias(&self) -> Self {
+        // SAFETY: the record owns nothing that drops.
+        unsafe { core::ptr::read(self) }
+    }
+}
 
 sift_pg_base::from_zeros!(EmPartFileC, SiftScopeSortC);

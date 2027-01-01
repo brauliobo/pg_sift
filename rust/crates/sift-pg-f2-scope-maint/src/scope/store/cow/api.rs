@@ -1,3 +1,4 @@
+use crate::cube::abi::SectionRead;
 use crate::scope::store::chunk::cow::{CScopeCowDir, sift_rs_f2b_cow_open};
 use crate::scope::store::chunk::cow_plan::{
     sift_rs_f2b_cow_dead_bytes, sift_rs_f2b_cow_link, sift_rs_f2b_cow_needs_repack, sift_rs_f2b_cow_repack,
@@ -10,15 +11,13 @@ use crate::scope::store::hot_cache_mvcc::{
 };
 use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part, sift_rs_f2b_scope_open_ref};
 use crate::scope::store::spill_handoff::{
-    CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter, sift_rs_f2b_handoff_finish, sift_rs_f2b_handoff_read,
-    sift_rs_f2b_handoff_reader_close, sift_rs_f2b_handoff_reader_open, sift_rs_f2b_handoff_write,
-    sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read, sift_rs_f2b_lz4w_finish,
-    sift_rs_f2b_lz4w_init, sift_rs_f2b_lz4w_write,
+    CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter, sift_rs_f2b_handoff_finish,
+    sift_rs_f2b_handoff_reader_close, sift_rs_f2b_handoff_reader_open,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::handles::SiftScopeMeta;
-use sift_abi::{HostBufFile, HostRel, HostSnap};
+use sift_abi::{HostRel, HostSnap};
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- chunk_part_pack / chunk_cow / pack_open / chunk_tree ---- */
 pub(crate) unsafe fn sift_scope_cow_open(
@@ -86,43 +85,14 @@ pub(crate) unsafe fn sift_f2_scope_open_ref(
 ) {
     unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_scope_open_ref(rel, sref, m, flags)) };
 }
-pub(crate) unsafe extern "C" fn sift_ctree_read(arg: *mut c_void, off: u64, len: u64, out: *mut c_void) {
-    let r = arg.cast::<CScopeChunkReader>();
-    unsafe {
-        let rel = (*r).rel;
-        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_ctree_read(r, off, len, out));
-    }
-}
-/* ---- lz4file / handoff ---- */
-pub(crate) unsafe fn sift_lz4w_init(w: *mut c_void, f: *mut HostBufFile, mcxt: *mut sift_abi::HostMemCtx) {
-    unsafe { pg_global::result(|| sift_rs_f2b_lz4w_init(w, f, mcxt)) };
-}
-pub(crate) unsafe extern "C" fn sift_lz4w_write(arg: *mut c_void, bytes: *const u8, len: u64) {
-    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4w_write(arg, bytes.cast(), len)) };
-}
-pub(crate) unsafe fn sift_lz4w_finish(w: *mut c_void) -> u64 {
-    let mut total = 0u64;
-    unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || {
-            total = sift_rs_f2b_lz4w_finish(w)?;
-            Ok(())
-        })
-    };
-    total
-}
-pub(crate) unsafe fn sift_lz4r_open(r: *mut c_void, f: *mut HostBufFile, disk_len: u64) {
-    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_open(r, f, disk_len)) };
-}
-pub(crate) unsafe extern "C" fn sift_lz4r_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
-    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_read(arg, off, len, dst.cast())) };
-}
-pub(crate) unsafe fn sift_lz4r_close(r: *mut c_void) {
-    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4r_close(r)) };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const u8, len: u64) {
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_handoff_write(arg.cast::<CSiftHandoffWriter>(), bytes.cast(), len));
+impl SectionRead for CScopeChunkReader {
+    fn read_at(&mut self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
+        let (rel, r) = (self.rel, ptr::from_mut(self));
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::pg_result(rel, || sift_rs_f2b_ctree_read(r, off, dst.len() as u64, dst.as_mut_ptr().cast()))
+            })
+        }
     }
 }
 pub unsafe fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen {
@@ -141,12 +111,6 @@ pub unsafe fn sift_handoff_reader_open(
 ) {
     unsafe {
         pg_global::result(|| sift_rs_f2b_handoff_reader_open(r, shm.cast(), len, fs, name));
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_handoff_read(arg: *mut c_void, off: u64, len: u64, dst: *mut u8) {
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_handoff_read(arg.cast::<CSiftHandoffReader>(), off, len, dst));
     }
 }
 pub(crate) unsafe fn sift_handoff_reader_close(r: *mut CSiftHandoffReader) {

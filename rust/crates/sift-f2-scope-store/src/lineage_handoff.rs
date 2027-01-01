@@ -1,6 +1,7 @@
 //! Safe metadata-only compaction handoff and granule relocation algorithms
 //! replacing stateful C logic in `src/col/f2/scope/lineage_handoff.c`.
 
+use sift_f2_cube::abi_types_core::ScopeGenerationRunV3C;
 use std::collections::{HashMap, HashSet};
 
 use crate::lineage::{
@@ -318,68 +319,27 @@ pub fn plan_handoff_map_core(
     })
 }
 
-/// Zero-copy trait for `ScopeGenerationRunV3` coalescing.
-pub trait V3GenRunLike: Copy {
-    fn local_base(&self) -> u64;
-    fn part_gen(&self) -> u64;
-    fn physical_first(&self) -> u32;
-    fn granule_count(&self) -> u32;
-    fn add_granule_count(&mut self, delta: u32);
-}
-
-/// Pure Rust representation of one `ScopeGenerationRunV3`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct V3GenRun {
-    pub local_base: u64,
-    pub part_gen: u64,
-    pub physical_first: u32,
-    pub granule_count: u32,
-}
-
-impl V3GenRunLike for V3GenRun {
-    #[inline]
-    fn local_base(&self) -> u64 {
-        self.local_base
-    }
-    #[inline]
-    fn part_gen(&self) -> u64 {
-        self.part_gen
-    }
-    #[inline]
-    fn physical_first(&self) -> u32 {
-        self.physical_first
-    }
-    #[inline]
-    fn granule_count(&self) -> u32 {
-        self.granule_count
-    }
-    #[inline]
-    fn add_granule_count(&mut self, delta: u32) {
-        self.granule_count += delta;
-    }
-}
-
 /// Coalesces adjacent contiguous runs in `runs[r0..r0 + rcnt]` into `runs[dst..]`,
 /// returning `(next_dst, live_granules_added)`.
-pub fn coalesce_v3_part_runs<R: V3GenRunLike>(runs: &mut [R], r0: usize, rcnt: usize, dst: usize) -> (usize, u64) {
+pub fn coalesce_v3_part_runs(runs: &mut [ScopeGenerationRunV3C], r0: usize, rcnt: usize, dst: usize) -> (usize, u64) {
     let mut write = dst;
     let mut live_g = 0u64;
     for r in 0..rcnt {
         let cur = runs[r0 + r];
         let mergeable = write > dst && {
             let prev = &runs[write - 1];
-            prev.part_gen() == cur.part_gen()
-                && prev.local_base() + u64::from(prev.granule_count()) == cur.local_base()
-                && (cur.part_gen() == 0 || prev.physical_first() + prev.granule_count() == cur.physical_first())
+            prev.part_gen == cur.part_gen
+                && prev.local_base + u64::from(prev.granule_count) == cur.local_base
+                && (cur.part_gen == 0 || prev.physical_first + prev.granule_count == cur.physical_first)
         };
         if mergeable {
-            runs[write - 1].add_granule_count(cur.granule_count());
+            runs[write - 1].granule_count += cur.granule_count;
         } else {
             runs[write] = cur;
             write += 1;
         }
-        if cur.part_gen() != 0 {
-            live_g += u64::from(cur.granule_count());
+        if cur.part_gen != 0 {
+            live_g += u64::from(cur.granule_count);
         }
     }
     (write, live_g)
@@ -427,7 +387,7 @@ pub struct V3HandoffRunsOutput {
 pub fn plan_handoff_v3_runs(
     aff_part_ids: &[u64],
     aff_ranges: &[(usize, usize)],
-    runs: &mut [V3GenRun],
+    runs: &mut [ScopeGenerationRunV3C],
     orig_max_gen: u64,
     retired: &[u64],
     added_gens: &[u64],

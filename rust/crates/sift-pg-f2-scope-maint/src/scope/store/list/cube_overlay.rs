@@ -1,17 +1,16 @@
+use crate::c::CAbiHost;
 use crate::f2::consts::{SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_LIST_CUBE};
 use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeGranRefC, SiftScopeL2RootC};
 use crate::f2::cube::object::{sift_rs_f2a_scope_key_refs, sift_rs_f2a_scope_l2_find_ord};
 use crate::f2::cube::overlay::{sift_rs_f2a_scope_overlay_classify, sift_scope_edit_free};
 use crate::host::{show_heap_rows, show_slab};
-use crate::host::{sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_new};
 use crate::scope::store::dv_rt::sift_f2b_hook_slot_dirty_run;
 use crate::scope::store::ent_rt::sift_f2s_owns;
 use crate::scope::store::list::cube::{
     CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
 };
 use crate::scope::store::list::cube_overlay_scan::{
-    GranScanCtx, SLC_OVERLAY_MAX_ROWS, configure_overlay_builder, extract_rowbuf_fact, finish_overlay_builder,
-    replacement_touches_list_cube,
+    GranScanCtx, SLC_OVERLAY_MAX_ROWS, extract_rowbuf_fact, overlay_builder, replacement_touches_list_cube,
 };
 use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_detect;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
@@ -19,9 +18,10 @@ use crate::scope::store::slot_abi::{sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::slot_rt::sift_f2s_slot_of;
 use crate::scope::store::structs::{CScopeParts, ScopeHandle};
-use crate::shared::{CListCubeGroup, CRowBuf};
+use crate::shared::CRowBuf;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_cube::list_cube::ListCubeBuilder;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use sift_pg_base::guard::opt_slice;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -39,7 +39,7 @@ pub struct ListCubeDeltaOverlay {
 #[allow(clippy::too_many_arguments)]
 unsafe fn add_fact_owned_keys(
     p_ptr: &CScopeParts,
-    lcb: *mut u8,
+    cube: &mut ListCubeBuilder,
     keys: &[i64],
     m: i64,
     tb: i32,
@@ -51,14 +51,14 @@ unsafe fn add_fact_owned_keys(
     }
     for &sk in keys {
         if unsafe { sift_f2s_owns(p_ptr, m, sk) } {
-            unsafe { sift_rs_slc_builder_add_fact(lcb.cast(), 0, sk, m, tb, es, ev) };
+            cube.add_fact(0, sk, m, tb, es, ev);
         }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn add_fact_from_key_map(
-    lcb: *mut u8,
+fn add_fact_from_key_map(
+    cube: &mut ListCubeBuilder,
     keys: &[i64],
     by_key: &HashMap<i64, Vec<i64>>,
     m: i64,
@@ -68,7 +68,7 @@ unsafe fn add_fact_from_key_map(
 ) {
     for &sk in keys {
         if by_key.get(&sk).is_some_and(|v| v.binary_search(&m).is_ok()) {
-            unsafe { sift_rs_slc_builder_add_fact(lcb.cast(), 0, sk, m, tb, es, ev) };
+            cube.add_fact(0, sk, m, tb, es, ev);
         }
     }
 }
@@ -76,7 +76,7 @@ unsafe fn add_fact_from_key_map(
 #[allow(clippy::too_many_arguments)]
 unsafe fn extract_and_add_rowbuf(
     p_ptr: &CScopeParts,
-    add_lcb: *mut u8,
+    added: &mut ListCubeBuilder,
     keys: &[i64],
     rb_ptr: *const CRowBuf,
     r: usize,
@@ -89,7 +89,7 @@ unsafe fn extract_and_add_rowbuf(
     if rb_ptr.is_null() || !unsafe { extract_rowbuf_fact(rb_ptr, r, grp, elem_strs, elem_vals) } {
         return false;
     }
-    unsafe { add_fact_owned_keys(p_ptr, add_lcb, keys, m, tb, elem_strs, elem_vals) };
+    unsafe { add_fact_owned_keys(p_ptr, added, keys, m, tb, elem_strs, elem_vals) };
     true
 }
 
@@ -105,13 +105,13 @@ pub unsafe fn list_cube_overlay(
 ) -> Option<ListCubeDeltaOverlay> {
     unsafe {
         if (sc.meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0
-            || sc.meta.list_cube.len == 0
-            || sc.source.arg.is_null()
+            || sc.meta.list_cube.len() == 0
+            || sc.source.parts().is_null()
             || keys.is_empty()
         {
             return None;
         }
-        let p_ptr = sc.source.arg.cast::<crate::scope::store::structs::CScopeParts>();
+        let p_ptr = sc.source.parts();
         let p = &*p_ptr;
         if (p.meta_dual_excl && !p.meta_excl_covered) || p.sc.is_null() || p.store.is_null() {
             return None;
@@ -134,12 +134,9 @@ pub unsafe fn list_cube_overlay(
         let mut key_roots: Vec<(i64, SiftScopeL2RootC)> = Vec::new();
 
         for &sk in keys {
-            let mut rbuf = SiftScopeL2RootC::default();
-            let mut r: *const SiftScopeL2RootC = ptr::null();
-            sift_rs_f2a_scope_l2_find_ord(&sc.meta, sk, &mut rbuf, ptr::null_mut(), &mut r).ok()?;
-            if !r.is_null() {
-                key_roots.push((sk, *r));
-            }
+            let root = sift_rs_f2a_scope_l2_find_ord(&sc.meta, sk).ok()?.map(|(_, root)| root);
+            key_roots.extend(root.map(|root| (sk, root)));
+            let r = root.as_ref().map_or(ptr::null(), ptr::from_ref);
             if sc.nchanged > 0 {
                 let mut ed = SiftScopeEditC::default();
                 sift_rs_f2a_scope_overlay_classify(
@@ -190,14 +187,8 @@ pub unsafe fn list_cube_overlay(
             return None;
         }
 
-        let grp_sl = {
-            let ptr: *const CListCubeGroup = ptr::from_ref(&grp).cast();
-            opt_slice(ptr, 1)
-        };
-        let add_lcb = sift_rs_slc_builder_new(grp_sl, 1);
-        let sub_lcb = sift_rs_slc_builder_new(grp_sl, 1);
-        configure_overlay_builder(add_lcb.cast(), &grp, cfg, is_day);
-        configure_overlay_builder(sub_lcb.cast(), &grp, cfg, is_day);
+        let mut added = overlay_builder(&grp, cfg, is_day);
+        let mut removed = overlay_builder(&grp, cfg, is_day);
         let mut dirty_member_days: HashSet<(i64, i64, i32)> = HashSet::new();
         let mut ctx = GranScanCtx {
             p_ptr,
@@ -264,7 +255,7 @@ pub unsafe fn list_cube_overlay(
                     for &sk in keys {
                         let is_added = added_by_key.get(&sk).is_some_and(|v| v.binary_search(&m).is_ok());
                         if !is_added && sift_f2s_owns(&*p_ptr, m, sk) {
-                            sift_rs_slc_builder_add_fact(sub_lcb, 0, sk, m, tb, es, ev);
+                            removed.add_fact(0, sk, m, tb, es, ev);
                             dirty_member_days.insert((sk, m, tb));
                         }
                     }
@@ -317,7 +308,7 @@ pub unsafe fn list_cube_overlay(
                     let r = (row_s[i]) as usize;
                     if !extract_and_add_rowbuf(
                         &*p_ptr,
-                        add_lcb.cast(),
+                        &mut added,
                         keys,
                         rb_ptr,
                         r,
@@ -370,7 +361,7 @@ pub unsafe fn list_cube_overlay(
                                         (0..rb_n).position(|k| *rb_tid.add(k) == want_t).is_some_and(|pos| {
                                             extract_and_add_rowbuf(
                                                 &*p_ptr,
-                                                add_lcb.cast(),
+                                                &mut added,
                                                 keys,
                                                 rb.cast(),
                                                 pos,
@@ -391,7 +382,7 @@ pub unsafe fn list_cube_overlay(
                                 && items.iter().all(|&(idx, m, tb)| {
                                     extract_and_add_rowbuf(
                                         &*p_ptr,
-                                        add_lcb.cast(),
+                                        &mut added,
                                         keys,
                                         rb.cast(),
                                         (*a.row.add(idx)) as usize,
@@ -425,7 +416,7 @@ pub unsafe fn list_cube_overlay(
                     ords.dedup();
                     let s_ptr = p.s.add(slot_idx as usize);
                     match ctx.scan_granule(s_ptr, g, Some(&ords), false, None, |m, tb, es, ev| {
-                        add_fact_owned_keys(&*p_ptr, add_lcb.cast(), keys, m, tb, es, ev);
+                        add_fact_owned_keys(&*p_ptr, &mut added, keys, m, tb, es, ev);
                     }) {
                         Ok(true) => {}
                         _ => {
@@ -446,7 +437,7 @@ pub unsafe fn list_cube_overlay(
                     continue;
                 }
                 match ctx.scan_granule(s_ptr, g, None, false, Some(&all_removed_members), |m, tb, es, ev| {
-                    add_fact_from_key_map(sub_lcb.cast(), keys, &removed_by_key, m, tb, es, ev);
+                    add_fact_from_key_map(&mut removed, keys, &removed_by_key, m, tb, es, ev);
                 }) {
                     Ok(true) => {}
                     _ => {
@@ -464,7 +455,7 @@ pub unsafe fn list_cube_overlay(
                 let ng_slot = (*s_ptr).ng;
                 for g in 0..ng_slot {
                     match ctx.scan_granule(s_ptr, g, None, true, Some(&all_added_members), |m, tb, es, ev| {
-                        add_fact_from_key_map(add_lcb.cast(), keys, &added_by_key, m, tb, es, ev);
+                        add_fact_from_key_map(&mut added, keys, &added_by_key, m, tb, es, ev);
                     }) {
                         Ok(true) => {}
                         _ => {
@@ -500,15 +491,11 @@ pub unsafe fn list_cube_overlay(
 
         sift_pg_base::pg::mcxt::pg_mcxt_delete(gcx.cast());
         if !ok {
-            sift_rs_slc_builder_drop(add_lcb);
-            sift_rs_slc_builder_drop(sub_lcb);
             return None;
         }
-        let add_raw = finish_overlay_builder(add_lcb.cast());
-        let sub_raw = finish_overlay_builder(sub_lcb.cast());
         Some(ListCubeDeltaOverlay {
-            add_raw,
-            sub_raw,
+            add_raw: added.finish(Some(&CAbiHost)).ok().flatten(),
+            sub_raw: removed.finish(Some(&CAbiHost)).ok().flatten(),
             removed_members: removed_by_key,
             dead_member_days,
             dirty_member_days,

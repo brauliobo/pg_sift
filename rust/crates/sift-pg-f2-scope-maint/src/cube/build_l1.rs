@@ -1,8 +1,10 @@
+use crate::cube::common::pg_bytes;
+use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     KeyAccC, NodeRecC, SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_IMPURE, SiftScopeL1NodeC,
-    SiftScopeMonthTableC, SiftScopeShapeC, StringInfoDataC, sift_f2a_bld_mem_used, sift_f2a_l1_encode_full_ex,
+    SiftScopeMonthTableC, SiftScopeShapeC, sift_f2a_bld_mem_used, sift_f2a_l1_encode_full_ex,
     sift_f2a_mcxt_mem_allocated, sift_f2a_sbld_append_node, sift_f2a_sbld_bump_l1_flushes, sift_f2a_sbld_ensure_excl,
-    sift_f2a_sbld_l1_info, sift_f2a_sbld_l1_materialize, sift_f2a_scpool_append, sift_f2a_scpool_len,
+    sift_f2a_sbld_l1_info, sift_f2a_sbld_l1_materialize, sift_f2a_scpool_len,
 };
 use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::cube::{
@@ -14,10 +16,10 @@ use crate::f2::cube::dayblock::{
 };
 use crate::f2::cube::dirty::meas_only_shape;
 use crate::f2::cube::evict::{bld_view, step_note};
-use crate::f2::cube::{palloc, pfree};
-use core::ffi::c_char;
+use crate::f2::cube::pfree;
 use core::ptr;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::PgBytes;
 use sift_pg_base::zero::FromZeros;
 const SIFT_EXT_TOP2_KEY_ROWS: u64 = 4096;
 #[inline]
@@ -76,29 +78,19 @@ unsafe fn sbld_l1_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
         info
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
+pub(crate) unsafe fn sift_rs_f2a_sbld_encode_l1_node<'a>(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     n: *mut NodeRecC,
-    blk: &mut StringInfoDataC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<PgBytes<'a>, sift_host::SiftError> {
     unsafe {
         let SbldL1Info { shape, time_leaf, l1_meas_only, l1_full_shape, no_opt_streams, .. } = sbld_l1_info(b);
         let l1_shape = if l1_meas_only { meas_only_shape(shape) } else { shape };
         let roll_day_to_month =
             time_leaf >= 0 && (l1_meas_only || (shape.ndims == 0 && shape.nrollups == 0 && shape.ndsets == 0));
-        let (kr, nr, blkr) = {
-            *n = sift_pg_base::zero::FromZeros::new_zeroed();
-            let br = &mut *blk;
-            br.data = palloc(1024, false).cast::<c_char>();
-            br.len = 0;
-            br.maxlen = 1024;
-            br.cursor = 0;
-            if !br.data.is_null() {
-                *br.data = 0;
-            }
-            (&mut *k, &mut *n, br)
-        };
+        *n = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut blk = pg_bytes(1024)?;
+        let (kr, nr) = (&mut *k, &mut *n);
         let has_members = !kr.members_unknown;
         let excl = !kr.l1_excl.is_null() && { (&*kr.l1_excl).all.row_count > 0 };
         nr.d.flags = if kr.impure { SIFT_L1_HAS_IMPURE } else { SIFT_L1_ALL_PURE };
@@ -130,7 +122,7 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
         };
         let top2_min = if no_opt_streams { 2u32 } else { ext_top2_key_min(kr.l1_all.row_count) };
         sift_f2a_l1_encode_full_ex(
-            blkr,
+            &mut blk,
             &mut nr.d,
             kr.refs.as_ptr(),
             u32::from(kr.nrefs),
@@ -149,14 +141,14 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
         if time_leaf >= 0 && !months_cover(&kr.l1_months, nr.d.row_count) {
             kr.has_null_time = true;
         }
-        nr.block_len = blkr.len as u32;
+        nr.block_len = blk.len() as u32;
         nr.pm_ord = kr.ord;
         nr.first_arrival = kr.first_arrival;
         nr.part_id = kr.open_part_id;
         nr.part_gen = kr.open_part_gen;
         sift_f2a_sbld_bump_l1_flushes(&mut *b);
         kr.member_total += u64::from(nr.d.member_count);
-        Ok(())
+        Ok(blk)
     }
 }
 pub unsafe fn sift_sbld_release_open_l1(k: *mut KeyAccC) {
@@ -223,23 +215,23 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
             sift_f2a_sbld_ensure_excl(b, k)?;
         }
         if !l1_meas_only {
-            scube_merge_inner(&mut kr.l2_all, &kr.l1_all, ptr::null())?;
+            scube_merge_inner(&mut kr.l2_all, &kr.l1_all)?;
             if excl {
-                scube_merge_inner(&mut (&mut *kr.excl).all, &(&*kr.l1_excl).all, ptr::null())?;
+                scube_merge_inner(&mut (&mut *kr.excl).all, &(&*kr.l1_excl).all)?;
             }
         }
         if kr.l2_from_l1 {
             return Ok(());
         }
         if !l1_meas_only {
-            sift_rs_f2a_smonth_merge(&mut kr.l2_months, shape, &kr.l1_months, ptr::null())?;
+            sift_rs_f2a_smonth_merge(&mut kr.l2_months, shape, &kr.l1_months)?;
         }
-        sift_rs_f2a_sday_merge(&mut kr.l2_days, shape, &kr.l1_days, ptr::null())?;
+        sift_rs_f2a_sday_merge(&mut kr.l2_days, shape, &kr.l1_days)?;
         if excl {
             if !l1_meas_only {
-                sift_rs_f2a_smonth_merge(&mut (&mut *kr.excl).months, shape, &(&*kr.l1_excl).months, ptr::null())?;
+                sift_rs_f2a_smonth_merge(&mut (&mut *kr.excl).months, shape, &(&*kr.l1_excl).months)?;
             }
-            return sift_rs_f2a_sday_merge(&mut (&mut *kr.excl).days, shape, &(&*kr.l1_excl).days, ptr::null());
+            return sift_rs_f2a_sday_merge(&mut (&mut *kr.excl).days, shape, &(&*kr.l1_excl).days);
         }
         Ok(())
     }
@@ -266,29 +258,15 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
             part_id: 0,
             part_gen: 0,
         };
-        let mut blk = StringInfoDataC::default();
         let from = sift_f2a_bld_mem_used(b);
-        let st = sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n, &mut blk);
-        if !st.is_ok() {
-            pfree(blk.data);
-            return st;
-        }
-        let st = sift_rs_f2a_sbld_fold_l1_to_l2(b, k);
-        if !st.is_ok() {
-            pfree(blk.data);
-            return st;
-        }
+        let blk = sift_rs_f2a_sbld_encode_l1_node(b, k, &mut n)?;
+        sift_rs_f2a_sbld_fold_l1_to_l2(b, k)?;
         step_note(b, bld_view(&mut *b).write_max, from);
         let allocd = sift_f2a_mcxt_mem_allocated(acc_cx, true);
-        let st = open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2);
-        if !st.is_ok() {
-            pfree(blk.data);
-            return st;
-        }
+        open_node_reset(kr, l1_shape, release || allocd > acc_limit / 2)?;
         n.block_off = sift_f2a_scpool_len(l1pool);
-        let st = sift_f2a_scpool_append(l1pool, blk.data.cast(), blk.len as u64);
-        pfree(blk.data);
-        st?;
+        (*l1pool).append(blk.as_slice())?;
+        drop(blk);
         sift_f2a_sbld_append_node(&mut *b, &n)
     }
 }

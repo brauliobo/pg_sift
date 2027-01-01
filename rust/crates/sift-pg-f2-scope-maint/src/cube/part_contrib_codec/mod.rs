@@ -1,10 +1,12 @@
+use crate::cube::object::node_at;
+use crate::cube::out::ScopeOut;
+use crate::f2::cube::abi::SIFT_SMETA_DUAL_EXCL;
 use crate::f2::cube::abi::{
     SIFT_L2_PART_LOCAL, SIFT_PART_CONTRIB_MAGIC, SIFT_PCONTRIB_FLAG_BOUNDS, SIFT_SCOPE_NO_MONTH, SiftKeyExclC,
-    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMonthCellC,
-    SiftScopeMonthTableC, SiftScopePartContribBlobHdrC, SiftScopePartContribBoundsC, SiftScopePartContribEntryC,
-    SiftScopePartContribHdrC, SiftScopeShapeC, sift_f2a_bytes_read, sift_f2a_l2_month_dir_off,
-    sift_f2a_meta_pcontrib_info, sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_at,
-    sift_f2a_scope_node_part_id, sift_f2a_section_len,
+    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeL2RootC, SiftScopeMonthCellC, SiftScopeMonthTableC,
+    SiftScopePartContribBlobHdrC, SiftScopePartContribBoundsC, SiftScopePartContribEntryC, SiftScopePartContribHdrC,
+    SiftScopeShapeC, sift_f2a_l2_month_dir_off, sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube,
+    sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_smonth_free,
@@ -16,19 +18,16 @@ use crate::f2::cube::dayblock::{
     sift_sday_init, sift_sday_sort,
 };
 use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days;
-use crate::f2::cube::native_v3_read::{v3_contrib_entry_at_inner, v3_contrib_span_inner};
-use crate::f2::cube::wire::{put_pod, si_append};
 use crate::f2::cube::{palloc, pfree};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_cube::l1_dayindex::{SIFT_PCONTRIB_FLAG_DAY_MASK, encode_pcontrib_day_mask, pcontrib_day_mask_from_days};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::string_info;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod decode;
+pub use decode::sift_rs_f2a_pcontrib_fold_blob;
 pub(crate) use decode::*;
-pub use decode::{sift_rs_f2a_pcontrib_fold_blob, sift_rs_f2a_pcontrib_key_range, sift_rs_f2a_pcontrib_read_hdr};
 #[inline]
 pub(crate) fn pcontrib_hdr_size(bh: &SiftScopePartContribBlobHdrC) -> u32 {
     size_of::<SiftScopePartContribBlobHdrC>() as u32
@@ -96,7 +95,7 @@ pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
     }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -110,8 +109,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
             *out = 0;
             return Ok(());
         }
-        let mut nd = SiftScopeL1NodeC::default();
-        sift_f2a_scope_node_at(m, rr.l1_first, &mut nd)?;
+        let nd = node_at(m, rr.l1_first)?;
         sift_f2a_scope_node_part_id(m, &nd, out)
     }
 }
@@ -156,7 +154,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
     excl_all: *const SiftScopeCubeAccC,
     excl_months: *const SiftScopeMonthTableC,
     excl_days: *const SiftScopeDayTableC,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut hdr = SiftScopePartContribBlobHdrC::default();
@@ -176,13 +174,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         hdr.flags = if has_bounds { SIFT_PCONTRIB_FLAG_BOUNDS } else { 0 }
             | if day_mask.is_some() { SIFT_PCONTRIB_FLAG_DAY_MASK } else { 0 };
         let mut buf = Vec::new();
-        put_pod(&mut buf, &hdr);
-        if has_bounds {
-            put_pod(&mut buf, &bounds);
-        }
-        if let Some(mask) = day_mask {
-            buf.extend_from_slice(&encode_pcontrib_day_mask(mask));
-        }
         if !all.is_null() {
             let ar = &*all;
             if ar.row_count > 0 {
@@ -223,39 +214,28 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             }
         }
         let has_excl = if excl_all.is_null() { false } else { (&*excl_all).row_count > 0 };
-        let hdr_pos = string_info::len(out.cast()) as usize;
-        si_append(out, &buf)?;
         if has_days {
-            let mark = string_info::len(out.cast());
-            sift_rs_f2a_l1_days_write(days, out)?;
-            let end = string_info::len(out.cast());
-            hdr.days_len = (end - mark) as u32;
+            let mark = buf.len();
+            sift_rs_f2a_l1_days_write(days, &mut buf)?;
+            hdr.days_len = (buf.len() - mark) as u32;
         }
         if has_excl {
             let empty_days: SiftScopeDayTableC = FromZeros::new_zeroed();
             let empty_days = &empty_days;
             let ed = if excl_days.is_null() { empty_days as *const SiftScopeDayTableC } else { excl_days };
-            let mark = string_info::len(out.cast());
-            sift_rs_f2a_l1_excl_write(excl_all, excl_months, ed, out)?;
-            let end = string_info::len(out.cast());
-            hdr.excl_len = (end - mark) as u32;
+            let mark = buf.len();
+            sift_rs_f2a_l1_excl_write(excl_all, excl_months, ed, &mut buf)?;
+            hdr.excl_len = (buf.len() - mark) as u32;
         }
-        let si = &*(out.cast::<crate::f2::cube::abi::StringInfoDataC>());
-        let base = si.data.cast::<u8>().add(hdr_pos);
-        sift_pg_base::guard::copy_opt(
-            ptr::from_ref(&hdr).cast::<u8>(),
-            base,
-            size_of::<SiftScopePartContribBlobHdrC>(),
-        );
+        out.put(&hdr)?;
         if has_bounds {
             bounds.sub_span_bytes = hdr.months_len + hdr.days_len;
-            sift_pg_base::guard::copy_opt(
-                ptr::from_ref(&bounds).cast::<u8>(),
-                base.add(size_of::<SiftScopePartContribBlobHdrC>()),
-                size_of::<SiftScopePartContribBoundsC>(),
-            );
+            out.put(&bounds)?;
         }
-        Ok(())
+        if let Some(mask) = day_mask {
+            out.append(&encode_pcontrib_day_mask(mask))?;
+        }
+        out.append(&buf)
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_pcontrib_encode_state_with_days(
@@ -263,7 +243,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_encode_state_with_days(
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
     excl: &mut *mut SiftKeyExclC,
-    out: *mut crate::f2::cube::abi::StringInfoDataC,
+    out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_smonth_sort(months);
@@ -278,7 +258,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_encode_state_with_days(
             sift_sday_sort(&ex.days);
             (ptr::addr_of!(ex.all), ptr::addr_of!(ex.months), ptr::addr_of!(ex.days))
         };
-        let st = sift_rs_f2a_pcontrib_encode(all, months, days, ea, em, ed, out.cast());
+        let st = sift_rs_f2a_pcontrib_encode(all, months, days, ea, em, ed, out);
         sift_scube_free(all);
         sift_smonth_free(months);
         if !days.is_null() {
@@ -292,33 +272,20 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     excl: &mut *mut SiftKeyExclC,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_pcontrib_encode_state_with_days(all, months, ptr::null_mut(), excl, out.cast()) }
-}
-#[derive(Default)]
-pub(super) struct MetaPcontribInfo {
-    pub(super) is_part_aligned: bool,
-    pub(super) has_time: bool,
-    pub(super) dual: bool,
-    pub(super) l2_sec: *const crate::cube::abi::SiftScopeSectionC,
-    pub(super) excl_len: u64,
-}
-pub(super) unsafe fn meta_pcontrib_info(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaPcontribInfo {
-    let mut info = MetaPcontribInfo::default();
-    let MetaPcontribInfo { is_part_aligned, has_time, dual, l2_sec, excl_len } = &mut info;
-    unsafe { sift_f2a_meta_pcontrib_info(m, is_part_aligned, has_time, dual, l2_sec, excl_len) };
-    info
+    unsafe { sift_rs_f2a_pcontrib_encode_state_with_days(all, months, ptr::null_mut(), excl, out) }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
-    m: *const crate::cube::abi::SiftScopeMetaC,
+    m: &crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ord: u32,
-    out: *mut c_void,
+    out: &mut dyn ScopeOut,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let MetaPcontribInfo { has_time, dual, l2_sec, excl_len, .. } = meta_pcontrib_info(m);
+        let (has_time, dual) = (m.hdr.time_leaf >= 0, m.hdr.flags & SIFT_SMETA_DUAL_EXCL != 0);
+        let (l2_sec, excl_len) = (m.l2.get(), m.excl.len());
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut ok = false;
         sift_f2a_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &raw mut all, &mut ok)?;
@@ -334,8 +301,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
             let csz = size_of::<SiftScopeMonthCellC>() as u64;
             for j in 0..u32::from(rr.nmonths) {
                 let mut cell = SiftScopeMonthCellC::default();
-                let st =
-                    sift_f2a_bytes_read(l2_sec, dir_off + u64::from(j) * csz, csz, ptr::from_mut(&mut cell).cast());
+                let st = l2_sec.read(dir_off + u64::from(j) * csz).map(|v| cell = v);
                 if !st.is_ok() {
                     sift_scube_free(&mut all);
                     sift_smonth_free(&mut months);
@@ -350,7 +316,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                     *ok_out = false;
                     return st;
                 }
-                let st = sift_rs_f2a_smonth_merge_cube(&mut months, all.shape, cell.month_id, &mc, ptr::null());
+                let st = sift_rs_f2a_smonth_merge_cube(&mut months, all.shape, cell.month_id, &mc);
                 sift_scube_free(&mut mc);
                 if !st.is_ok() {
                     sift_scube_free(&mut all);
@@ -363,14 +329,11 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
         sift_sday_init(&raw mut days);
         if has_time && rr.l1_count > 0 {
             for j in 0..rr.l1_count {
-                let mut node = SiftScopeL1NodeC::default();
-                let st = sift_f2a_scope_node_at(m, rr.l1_first + j, &mut node);
-                if !st.is_ok() {
+                let node = node_at(m, rr.l1_first + j).inspect_err(|_| {
                     sift_scube_free(&mut all);
                     sift_smonth_free(&mut months);
                     sift_sday_free(&mut days);
-                    return st;
-                }
+                })?;
                 if node.day_len == 0 {
                     continue;
                 }
@@ -396,7 +359,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                 return st;
             }
         }
-        let st = sift_rs_f2a_pcontrib_encode_state_with_days(&mut all, &mut months, &mut days, &mut excl, out.cast());
+        let st = sift_rs_f2a_pcontrib_encode_state_with_days(&mut all, &mut months, &mut days, &mut excl, out);
         if st.is_ok() {
             *ok_out = true;
         }
@@ -419,10 +382,10 @@ unsafe fn fold_months_blob(
             }
             let mut res: Result<(), sift_host::SiftError> = Ok(());
             if let Some(all) = all_out.as_deref_mut() {
-                res = scube_merge_inner(all, &mc, ptr::null());
+                res = scube_merge_inner(all, &mc);
             }
             if res.is_ok() && !months.is_null() {
-                res = sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc, ptr::null());
+                res = sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc);
             }
             sift_scube_free(&mut mc);
             res?;

@@ -1,6 +1,4 @@
-use crate::f2::cube::abi::{
-    SiftScopeDictMapC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopeRowsC,
-};
+use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopeRowsC};
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::pg::{cstring_to_text, pg_pfree};
@@ -91,7 +89,7 @@ pub unsafe fn scube_copy(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeA
 
 #[inline]
 pub unsafe fn scube_merge(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC) -> Result<(), SiftError> {
-    unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src, ptr::null()) }
+    unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src) }
 }
 
 #[inline]
@@ -124,13 +122,12 @@ pub unsafe fn smonth_add_row(
     sh: SiftScopeShapeC,
     rows: *const SiftScopeRowsC,
     idx: u32,
-    dmap: *const SiftScopeDictMapC,
     cut: *const [f64; 2],
 ) -> Result<(), SiftError> {
     unsafe {
         let mut mc_ptr = ptr::null_mut();
         crate::f2::cube::cube::sift_rs_f2a_smonth_get(mt, mo, *&raw const sh, &mut mc_ptr)?;
-        crate::f2::cube::cube::sift_rs_f2a_scube_add_row(mc_ptr, rows, idx, dmap, cut)
+        crate::f2::cube::cube::sift_rs_f2a_scube_add_row(mc_ptr, rows, idx, cut)
     }
 }
 
@@ -138,10 +135,9 @@ pub unsafe fn scube_add_row_checked(
     dst: *mut SiftScopeCubeAccC,
     rows: *const SiftScopeRowsC,
     idx: u32,
-    dmap: *const SiftScopeDictMapC,
     cut: *const [f64; 2],
 ) -> Result<(), SiftError> {
-    unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst, rows, idx, dmap, cut) }
+    unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst, rows, idx, cut) }
 }
 
 pub unsafe fn scope_months_live_vec(
@@ -151,7 +147,7 @@ pub unsafe fn scope_months_live_vec(
 ) -> Result<Vec<i32>, SiftError> {
     unsafe {
         let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
-        crate::f2::cube::delta::sift_rs_f2a_scope_months_live(meta, root, entity, &mut m_ptr, &mut nm)?;
+        crate::f2::cube::delta::sift_rs_f2a_scope_months_live(&*meta, root, entity, &mut m_ptr, &mut nm)?;
         let out = crate::guard::opt_slice(m_ptr, nm as usize).to_vec();
         pg_pfree(m_ptr);
         Ok(out)
@@ -169,7 +165,7 @@ pub unsafe fn scope_overlay_classify_checked(
     unsafe {
         let mut ed = SiftScopeEditC::default();
         crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-            meta,
+            &*meta,
             root,
             key,
             entity,
@@ -189,9 +185,7 @@ pub unsafe fn scope_root_ordinal_checked(
     if root.is_null() {
         return Ok(u32::MAX);
     }
-    let mut ord = u32::MAX;
-    unsafe { crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(&*meta, root, &mut ord) }?;
-    Ok(ord)
+    unsafe { crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(&*meta, &*root) }
 }
 
 pub unsafe fn scope_excl_cube_checked(
@@ -205,56 +199,32 @@ pub unsafe fn scope_excl_cube_checked(
         let mut got = false;
         if is_year {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube(
-                meta, key_ord, mo_or_yr, false, out, &mut got,
+                &*meta, key_ord, mo_or_yr, false, out, &mut got,
             )?;
         } else {
-            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube(meta, key_ord, mo_or_yr, false, out, &mut got)?;
+            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube(&*meta, key_ord, mo_or_yr, false, out, &mut got)?;
         }
         Ok(got)
     }
 }
 
-pub unsafe fn scope_dict_get_raw(
-    meta: *const SiftScopeMetaC,
-    code: u32,
-) -> Result<Option<(*const c_char, u32, *mut c_char)>, SiftError> {
-    unsafe {
-        let (mut len, mut owned, mut s_ptr) = (0u32, ptr::null_mut::<c_char>(), ptr::null::<c_char>());
-        if let Err(e) =
-            crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(meta.cast(), code, &mut len, &mut owned, &mut s_ptr)
-        {
-            pg_pfree(owned);
-            return Err(e);
-        }
-        if s_ptr.is_null() {
-            pg_pfree(owned);
-            return Ok(None);
-        }
-        Ok(Some((s_ptr, len, owned)))
-    }
-}
-
 pub unsafe fn scope_dict_text(meta: *const SiftScopeMetaC, code: u32) -> Result<Option<Datum>, SiftError> {
     unsafe {
-        let Some((s_ptr, len, owned)) = scope_dict_get_raw(meta, code)? else {
-            return Ok(None);
-        };
-        let res = cstring_to_text(s_ptr, len as i32);
-        pg_pfree(owned);
-        res.map(Some)
+        let text = crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(&*meta, code)?;
+        text.map(|s| cstring_to_text(s.as_ptr().cast(), s.len() as i32)).transpose()
     }
 }
 
 pub unsafe fn scope_dict_find(meta: *const SiftScopeMetaC, s: *const c_char, len: u32) -> Result<i64, SiftError> {
-    let mut code = -1i64;
-    unsafe { crate::f2::cube::sdict::sift_rs_f2a_scope_dict_find(meta.cast(), s, len, &mut code) }?;
-    Ok(code)
+    let code = unsafe {
+        let target = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
+        crate::f2::cube::sdict::sift_rs_f2a_scope_dict_find(&*meta, target)?
+    };
+    Ok(code.map_or(-1, i64::from))
 }
 
 pub unsafe fn scope_dict_count(meta: *const SiftScopeMetaC) -> Result<u32, SiftError> {
-    let mut n = 0u32;
-    unsafe { crate::f2::cube::sdict::sift_rs_f2a_scope_dict_count(meta.cast(), &mut n) }?;
-    Ok(n)
+    crate::f2::cube::sdict::sift_rs_f2a_scope_dict_count(unsafe { &*meta })
 }
 
 pub unsafe fn scope_entity_month_cube(
@@ -270,7 +240,7 @@ pub unsafe fn scope_entity_month_cube(
     let mut got = false;
     unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_cube(
-            meta,
+            &*meta,
             eid,
             mo_lo,
             mo_hi,
@@ -321,18 +291,11 @@ pub unsafe fn scope_l2_find(
     key: i64,
     scratch: *mut SiftScopeL2RootC,
 ) -> Result<*const SiftScopeL2RootC, SiftError> {
-    let mut out = ptr::null();
-    unsafe { crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(meta, key, scratch, ptr::null_mut(), &mut out) }?;
-    Ok(out)
-}
-
-pub unsafe fn scope_root_at(
-    meta: *const SiftScopeMetaC,
-    ord: u32,
-    scratch: *mut SiftScopeL2RootC,
-) -> Result<*const SiftScopeL2RootC, SiftError> {
-    unsafe { crate::f2::cube::abi::sift_f2a_scope_root_at(meta, ord, scratch) }?;
-    Ok(scratch.cast_const())
+    let Some((_, root)) = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(meta, key)? else {
+        return Ok(ptr::null());
+    };
+    unsafe { *scratch = root };
+    Ok(scratch)
 }
 
 /// Reads the root of a key, or the one at an ordinal, into `root`, and returns its key.
@@ -342,14 +305,13 @@ pub(crate) fn scope_root_at_or_find(
     arg: i64,
     root: &mut SiftScopeL2RootC,
 ) -> Result<Option<i64>, SiftError> {
-    let own: *mut SiftScopeL2RootC = root;
-    // SAFETY: the metadata belongs to the open scope; both readers return null, `own` or a root that lives as long as the scope.
-    unsafe {
-        let meta = sc.meta();
-        let got = if by_idx { scope_root_at(meta, arg as u32, own)? } else { scope_l2_find(meta, arg, own)? };
-        if !got.is_null() && !ptr::eq(got, own) {
-            *own = *got;
-        }
-        Ok((!got.is_null()).then(|| (*own).scope_key))
-    }
+    let found = if by_idx {
+        Some(crate::f2::cube::object::root_at(sc.meta(), arg as u32)?)
+    } else {
+        crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(sc.meta(), arg)?.map(|(_, found)| found)
+    };
+    Ok(found.map(|found| {
+        *root = found;
+        found.scope_key
+    }))
 }

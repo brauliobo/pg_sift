@@ -17,7 +17,7 @@ use super::structs::CScopeParts;
 use super::twohop_rt::{CConnKeysFull, probe_edited};
 use super::v3_rt::sift_pg_pairs_multiset;
 use crate::c::sift_host_free;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC};
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::api::{sift_f2s_cfg, sift_f2s_index_attrs, sift_f2s_route_attrs};
@@ -35,7 +35,7 @@ use crate::scope::store::pg::{
     sift_pg_plan_cache_get, sift_pg_plan_ensure_inputs, sift_pg_w5b_bms_to_bloom, sift_pg_w5b_deltas_clear_ex,
     sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_stamp_key_of,
 };
-use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
+use crate::scope::store::rt::scope_part_at;
 use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
 use core::ffi::c_char;
 use core::ptr;
@@ -108,12 +108,11 @@ pub(crate) unsafe fn sift_f2s_prebuilt(rel: *mut HostRel, ord: i32, m: *mut Sift
 }
 pub(crate) unsafe fn sift_f2s_meta_map(m: *const SiftScopeMetaC, gm: *mut CGenMap) {
     unsafe {
-        let np = (*m).hdr.nparts;
+        let m = &*m;
+        let np = m.hdr.nparts;
         sift_f2s_gen_map_init(gm, np);
         for e in 0..np {
-            let mut pe = SiftScopePartMapEntryC::default();
-            let part = sift_scope_part_at(m, e, &mut pe);
-            let (pg, mut have) = ((*part).part_gen, 0u32);
+            let (pg, mut have) = (scope_part_at(m, e).part_gen, 0u32);
             if pg != 0 && !(sift_f2s_gen_map_find(gm, pg, &mut have)) {
                 sift_f2s_gen_map_put(gm, pg, e);
             }
@@ -532,10 +531,10 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
             return ptr::null_mut();
         }
         let old = &*old_ptr;
-        if old.pair_ckpt_v2.len == 0 && old.member_keys.len == 0 {
+        if old.pair_ckpt_v2.len() == 0 && old.member_keys.len() == 0 {
             return set_fb(fb, c"missing_pair_checkpoint");
         }
-        if (old.hdr.flags & SIFT_SMETA_MULTISET) != 0 && !sift_scope_member_keys_exact(old_ptr) {
+        if (old.hdr.flags & SIFT_SMETA_MULTISET) != 0 && !sift_scope_member_keys_exact(&*old_ptr) {
             return set_fb(fb, c"multiset_inexact_ckpt");
         }
         let spec = sift_pg_scope_spec_at(owner.cast(), ord);
@@ -598,7 +597,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
         while !rest.is_empty() {
             let (batch, tail) = rest.split_at(rest.len().min(step));
             let mut dirty = ptr::null_mut();
-            if sift_scope_dirty_fast(old_ptr, edits, batch.as_ptr(), batch.len() as u32, &mut dirty) != 0 {
+            if sift_scope_dirty_fast(&*old_ptr, edits, batch.as_ptr(), batch.len() as u32, &mut dirty) != 0 {
                 any_dirty = true;
                 break;
             }
