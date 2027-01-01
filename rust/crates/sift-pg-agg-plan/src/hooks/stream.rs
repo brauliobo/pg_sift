@@ -20,11 +20,6 @@ pub unsafe extern "C" fn sift_vexpr_ctx_new(a0: *mut sift_abi::HostMemCtx) -> *m
     unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells_vexpr::sift_vexpr_ctx_new(a0).cast() }
 }
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::{sift_approx_vec_ok, sift_stats_refusal};
-pub use sift_pg_agg_exec::compat::agg_core_b_ffi::stream_plan::{
-    stream_plan_eligible, stream_plan_source_count, stream_plan_source_usable, stream_plan_try_source,
-    stream_spec_alloc, stream_spec_commit, stream_spec_counts, stream_spec_intern_filter, stream_spec_read_aggregate,
-    stream_spec_read_key,
-};
 pub unsafe extern "C" fn sift_ht_presize(a0: *mut sift_pg_agg_abi::vector::CSiftSaltedHT, a1: u32) {
     unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_presize(a0, a1) }
 }

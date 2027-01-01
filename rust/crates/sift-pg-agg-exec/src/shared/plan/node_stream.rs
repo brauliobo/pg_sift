@@ -1,4 +1,4 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_agg_vexpr::stream::{StreamAggSpec, StreamValSpec};
 /// C-ABI transfer struct for `SiftAggStreamVal` (`src/agg/ffi.h`).
 #[repr(C)]
@@ -50,23 +50,4 @@ impl From<&sift_agg_vexpr::stream::StreamBinSpec> for CStreamBinSpec {
     fn from(b: &sift_agg_vexpr::stream::StreamBinSpec) -> Self {
         Self { key: b.key, stride_us: b.stride_us, origin: b.origin }
     }
-}
-#[repr(C)]
-#[derive(Default, Copy, Clone, Debug)]
-pub struct CStreamArgs {
-    pub ctx: *mut c_void,
-    pub ptr_a: *mut c_void,
-    pub ptr_b: *mut c_void,
-    pub ptr_c: *mut c_void,
-    pub i32_a: i32,
-    pub i32_b: i32,
-    pub i32_c: i32,
-    pub i32_d: i32,
-    pub u32_a: u32,
-    pub u32_b: u32,
-    pub u32_c: u32,
-    pub i64_a: i64,
-    pub i64_b: i64,
-    pub flag_a: bool,
-    pub flag_b: bool,
 }

@@ -116,7 +116,7 @@ unsafe extern "C" {
         clauses: *mut *mut c_void,
         target: *mut *mut c_void,
     );
-    fn sift_sql_pg_cost(
+    pub(super) fn sift_sql_pg_cost(
         r: *mut c_void,
         rel: *mut c_void,
         src: *mut c_void,
@@ -330,18 +330,6 @@ pub fn stream_paths_stageable(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         }
     }
 }
-pub fn stream_relation_sources(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe {
-        {
-            {
-                let mut ns: c_int = 0;
-                a.p0 = c_try(|| crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1.cast(), &raw mut ns))?.cast();
-                a.i0 = i64::from(ns);
-            }
-            Ok(())
-        }
-    }
-}
 pub fn stream_relation_owned(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_owned(a.p0, &mut a.b0)) }
 }
@@ -379,28 +367,6 @@ pub fn stream_source_targets(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         c_try(|| {
             sift_sql_pg_targets(a.p0, a.p1, a.p2, a.p3.cast(), a.u0, a.b0, &mut a.b0, &mut a.p0, &mut a.p1, &mut a.p2)
-        })
-    }
-}
-pub fn stream_source_cost(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            sift_sql_pg_cost(
-                a.p0,
-                a.p1,
-                a.p2,
-                a.p3,
-                a.p4,
-                (a.u0 as *mut u8).cast(),
-                (a.u1 as *mut u8).cast(),
-                a.u2 as *mut f64,
-                (a.i0 as *mut u8).cast(),
-                (a.i1 as *mut u8).cast(),
-                (a.d0.to_bits() as *mut u8).cast(),
-                &mut a.b0,
-                &mut a.b1,
-                &mut a.d0,
-            )
         })
     }
 }

@@ -26,8 +26,6 @@ pub mod pipe;
 #[cfg(feature = "host-pg")]
 pub mod scan;
 pub(crate) mod snapshot;
-#[cfg(feature = "host-pg")]
-pub mod stream;
 use self::ca::Request;
 pub use crate::abi::consts::{RECORDOID, SAGG_SRC_ATTR, SIFT_STAR_MAX_DIMS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR};
 

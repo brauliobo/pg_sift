@@ -4,7 +4,7 @@ use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::guard::opt_slice;
-use crate::host::{sift_agg_input_bind, sift_col_nan_numeric, sift_rs_stream_build_spec};
+use crate::host::{sift_agg_input_bind, sift_col_nan_numeric};
 use crate::pipe::sql_host::{
     stream_advance, stream_average_datum, stream_begin_fifo, stream_begin_run, stream_close_source, stream_end_fifo,
     stream_explain, stream_fifo_next, stream_filter_batch, stream_key_datum, stream_next_batch,
@@ -12,7 +12,7 @@ use crate::pipe::sql_host::{
     stream_raise_date_bin, stream_rescan_fifo, stream_scaled_sum_datum, stream_state, stream_target_entry,
     stream_wide_sum_datum,
 };
-use crate::pipe::stream_plan::StreamPlanCxRs;
+use crate::pipe::stream_plan::build_stream_spec;
 use crate::pipe::stream_step::{CSiftStreamBatch, CSiftStreamExec, CSiftStreamGroup, sift_stream_free};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::bridge_ast::PgAstBridge;
@@ -381,21 +381,8 @@ unsafe fn stream_start_rs(st_ptr: *mut StreamStateRs) -> Result<(), SiftError> {
         let old_mcxt = sift_pg_base::pg::mcxt_current();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*st_ptr).cx.cast());
         sift_agg_input_bind(&mut in_data, estate.cast());
-        let mut spec_cx = StreamPlanCxRs {
-            root: ptr::null_mut(),
-            stage: 0,
-            rel: ptr::null_mut(),
-            out: ptr::null_mut(),
-            extra: ptr::null_mut(),
-            srcs: ptr::null_mut(),
-            nsrc: 0,
-            priv_list: (*st_ptr).priv_list,
-            in_data: &raw mut in_data,
-            spec: &raw mut (*st_ptr).spec,
-        };
-        let mut built = false;
-        sift_rs_stream_build_spec((&raw mut spec_cx).cast::<c_void>(), &mut built)?;
-        if !built {
+        let private = sift_pg_base::pg::borrow::PgListRef::from_raw((*st_ptr).priv_list.cast());
+        if !build_stream_spec(private, &mut in_data, &mut (*st_ptr).spec)? {
             return Err(SiftError::invariant(format!(
                 "the stream spec of relation {} is invalid",
                 (*st_ptr).spec.indexoid

@@ -123,10 +123,4 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     sift_agg_vec_col: crate::agg::plan::node::pipe::exports::sift_agg_vec_col,
     #[cfg(feature = "host-pg")]
     sift_agg_vec_fclause: crate::agg::plan::node::pipe::exports::sift_agg_vec_fclause,
-    #[cfg(feature = "host-pg")]
-    sift_rs_stream_build_spec: |a0, a1| unsafe {
-        crate::agg::plan::node::stream::sift_rs_stream_build_spec(a0.cast(), a1)
-    },
-    #[cfg(feature = "host-pg")]
-    sift_rs_stream_upper_paths: |a0| unsafe { crate::agg::plan::node::stream::sift_rs_stream_upper_paths(a0.cast()) },
 };
