@@ -290,14 +290,7 @@ unsafe fn fuse_run_scopes(
                     &mut pk,
                 )
             };
-            if !pm.probe.is_null() {
-                let probe_arg = unsafe { *pm.probe.cast::<*mut c_void>() };
-                let close_fn =
-                    unsafe { *pm.probe.cast::<u8>().add(56).cast::<Option<unsafe extern "C" fn(*mut c_void)>>() };
-                if let Some(cf) = close_fn {
-                    unsafe { cf(probe_arg) };
-                }
-            }
+            crate::scope::store::rt::close_probe(&pm);
             if status.is_ok() {
                 unsafe { sift_pg_atomic_max_u64(&mut fs.merge_peak_bytes, pk) };
             }
@@ -435,12 +428,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                                 &mut fs.merge_active,
                             )
                         };
-                        if !pm.probe.is_null() {
-                            let pr = unsafe { &*pm.probe.cast::<super::pair_pages_rt::CPairProbe>() };
-                            if let Some(cf) = pr.close {
-                                unsafe { cf(pr.arg) };
-                            }
-                        }
+                        crate::scope::store::rt::close_probe(&pm);
                         plan_res?;
                         if fs.merge_active {
                             debug1_str(&format!(

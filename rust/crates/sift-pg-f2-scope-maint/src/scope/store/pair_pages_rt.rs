@@ -6,7 +6,7 @@ use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::spool::ScopeSpool;
 use super::twohop_rt::load_pairs;
 use crate::c::sift_host_alloc;
-use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
+use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopePairProbeC};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_ordinal, sift_spm_first_multi};
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_pair_pages_bsearch;
@@ -43,28 +43,6 @@ pub struct CPairRef {
     pub first_multi: i64,
 }
 sift_pg_base::from_zeros!(CPairRef);
-/// Exact C ABI mirror of `SiftScopePairProbe` (104 bytes; 120 under `testing`).
-#[repr(C)]
-pub(crate) struct CPairProbe {
-    pub arg: *mut crate::scope::store::structs::CScopeParts,
-    #[cfg(feature = "testing")]
-    pub lookups: u64,
-    #[cfg(feature = "testing")]
-    pub quiet: bool,
-    #[cfg(feature = "testing")]
-    pub _pad0: [u8; 7],
-    pub lower_bound: Option<unsafe extern "C" fn(*mut c_void, i64) -> u32>,
-    pub member_at: Option<unsafe extern "C" fn(*mut c_void, u32) -> SiftScopeMemberSpanC>,
-    pub key_at: Option<unsafe extern "C" fn(*mut c_void, u32) -> i64>,
-    pub ordinal_at: Option<unsafe extern "C" fn(*mut c_void, u64) -> u32>,
-    pub close: Option<unsafe extern "C" fn(*mut crate::scope::store::structs::CScopeParts)>,
-    pub _pad1: [u8; 40],
-    pub nsingle: u32,
-    pub repeat: bool,
-    pub has_multi: bool,
-    pub _pad2: [u8; 2],
-    pub first_multi: i64,
-}
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct PBlk {
@@ -85,7 +63,7 @@ struct PCol {
 }
 #[repr(C)]
 struct PPages {
-    probe: CPairProbe,
+    probe: SiftScopePairProbeC,
     sref: CPairRef,
     packed: bool,
     _pad0: [u8; 7],
@@ -123,9 +101,9 @@ struct PPages {
 const _: () = {
     assert!(size_of::<CPairRef>() == 80);
     #[cfg(feature = "testing")]
-    assert!(size_of::<CPairProbe>() == 120);
+    assert!(size_of::<SiftScopePairProbeC>() == 120);
     #[cfg(not(feature = "testing"))]
-    assert!(size_of::<CPairProbe>() == 104);
+    assert!(size_of::<SiftScopePairProbeC>() == 104);
 };
 pub unsafe fn sift_f2s_pair_attach(rf: *const CPairRef, pg: *const c_void) -> SiftScopePairMapC {
     unsafe {
@@ -249,7 +227,7 @@ unsafe fn flush_col0(p: &mut PPages, col_off: usize) -> Result<(), sift_host::Si
         pwb(p, &mut *col, &blk)
     }
 }
-unsafe extern "C" fn pmat_cb(a: *mut c_void, pos: u32) -> SiftScopeMemberSpanC {
+unsafe extern "C" fn pmat_cb(a: *mut u8, pos: u32) -> SiftScopeMemberSpanC {
     unsafe {
         let p = a.cast::<PPages>();
         Phase::MemberAt.visit();
@@ -264,7 +242,7 @@ unsafe extern "C" fn pmat_cb(a: *mut c_void, pos: u32) -> SiftScopeMemberSpanC {
         read_cached_elem(p, &raw mut (*p).mem, u64::from(pos / (F2B_FAN as u32)), (pos as usize) % F2B_FAN)
     }
 }
-unsafe extern "C" fn pkat_cb(a: *mut c_void, pos: u32) -> i64 {
+unsafe extern "C" fn pkat_cb(a: *mut u8, pos: u32) -> i64 {
     unsafe {
         let p = a.cast::<PPages>();
         Phase::KeyAt.visit();
@@ -274,7 +252,7 @@ unsafe extern "C" fn pkat_cb(a: *mut c_void, pos: u32) -> i64 {
         read_cached_elem(p, &raw mut (*p).keys, u64::from(pos / (F2B_FAN as u32)), (pos as usize) % F2B_FAN)
     }
 }
-unsafe extern "C" fn poat_cb(a: *mut c_void, pos: u64) -> u32 {
+unsafe extern "C" fn poat_cb(a: *mut u8, pos: u64) -> u32 {
     unsafe {
         let p = a.cast::<PPages>();
         Phase::OrdinalAt.visit();
@@ -289,7 +267,7 @@ unsafe extern "C" fn poat_cb(a: *mut c_void, pos: u64) -> u32 {
         read_cached_elem(p, &raw mut (*p).ords, pos / (F2B_ORDS_PER_BLK as u64), (pos as usize) % F2B_ORDS_PER_BLK)
     }
 }
-unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
+unsafe extern "C" fn plb_cb(a: *mut u8, m: i64) -> u32 {
     let p = a.cast::<PPages>();
     Phase::LowerBound.visit();
     let mut res = 0u32;
@@ -342,7 +320,7 @@ unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
     }
     res
 }
-unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) {
+unsafe extern "C" fn pcls_cb(a: *mut u8) {
     unsafe {
         let p = &*a.cast::<PPages>();
         Phase::ClosePages.visit();
@@ -353,7 +331,7 @@ unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) 
             sift_pg_file_close(p.keys.file);
             sift_pg_file_close(p.ords.file);
         }
-        let cx = sift_pg_mcxt_of(a);
+        let cx = sift_pg_mcxt_of(a.cast());
         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
     }
 }
@@ -377,24 +355,26 @@ unsafe fn pview(p: *mut PPages) -> SiftScopePairMapC {
         Phase::View.visit();
         let pr = &mut *p;
         let r = pr.sref;
-        pr.probe = CPairProbe {
+        pr.probe = SiftScopePairProbeC {
             arg: p.cast(),
             #[cfg(feature = "testing")]
             lookups: 0,
             #[cfg(feature = "testing")]
             quiet: false,
-            #[cfg(feature = "testing")]
-            _pad0: [0; 7],
             lower_bound: if pr.packed { None } else { Some(plb_cb) },
             member_at: Some(pmat_cb),
             key_at: Some(pkat_cb),
             ordinal_at: Some(poat_cb),
             close: Some(pcls_cb),
-            _pad1: [0; 40],
+            lookup_member: None,
+            range_hits: None,
+            write_pck2: None,
+            materialize: None,
+            scan_range: None,
             nsingle: r.nsingle,
             repeat: r.repeat,
             has_multi: r.has_multi,
-            _pad2: [0; 2],
+            lazy_keys: false,
             first_multi: r.first_multi,
         };
         let pm = SiftScopePairMapC {
@@ -422,7 +402,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm_ptr: *const SiftScopePairMap
         if pm.probe.is_null() {
             return;
         }
-        let probe = &*pm.probe.cast::<CPairProbe>();
+        let probe = &*pm.probe.cast::<SiftScopePairProbeC>();
         let p = &mut *probe.arg.cast::<PPages>();
         if begin {
             p.sp = p.probe.lookups;
@@ -431,7 +411,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm_ptr: *const SiftScopePairMap
             p.srd = p.rds;
             p.mp = 0;
         } else {
-            let bytes = super::pg_leaf::sift_pg_mcxt_allocated(sift_pg_mcxt_of(probe.arg))
+            let bytes = super::pg_leaf::sift_pg_mcxt_allocated(sift_pg_mcxt_of(probe.arg.cast()))
                 + size_of::<SiftScopePairMapC>() as u64;
             super::pg_leaf::debug1_str(&format!(
                 "scope pair fold: pid={} lookups={} ordinals={} requests={} reads={} max_pages={} bytes={bytes}",
@@ -488,7 +468,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_share_run(
     Phase::PairShare.visit();
     let pm = unsafe { &*pm_ptr };
     let mut sref: CPairRef = if !pm.probe.is_null() {
-        let arg = unsafe { (*pm.probe.cast::<CPairProbe>()).arg };
+        let arg = unsafe { (*pm.probe.cast::<SiftScopePairProbeC>()).arg };
         unsafe { (*arg.cast::<PPages>()).sref }
     } else {
         let ks = page.cast::<i64>();

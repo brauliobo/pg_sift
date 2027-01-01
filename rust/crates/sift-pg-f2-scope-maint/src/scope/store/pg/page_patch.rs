@@ -117,25 +117,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                     p_ptr,
                     &mut pm,
                 );
-                if !pm.probe.is_null() {
-                    #[repr(C)]
-                    struct ProbeHdr {
-                        arg: *mut c_void,
-                        #[cfg(feature = "testing")]
-                        _lookups: u64,
-                        #[cfg(feature = "testing")]
-                        _quiet: u64,
-                        _lb: *const c_void,
-                        _ma: *const c_void,
-                        _ka: *const c_void,
-                        _oa: *const c_void,
-                        close: Option<unsafe extern "C" fn(*mut c_void)>,
-                    }
-                    let pr = &*pm.probe.cast::<ProbeHdr>();
-                    if let Some(close_fn) = pr.close {
-                        close_fn(pr.arg);
-                    }
-                }
+                crate::scope::store::rt::close_probe(&pm);
             })?;
             if *held_out {
                 let p = &*p_ptr;

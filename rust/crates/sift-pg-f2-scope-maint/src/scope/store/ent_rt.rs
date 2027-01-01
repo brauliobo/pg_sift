@@ -2,8 +2,6 @@ use super::absorb_rt::sift_f2s_patch_counted;
 use super::caches::CSiftScopeSpan;
 use super::ent_cb_rt::ent_owns_count;
 use super::ops_api::{sift_f2s_exclude_absorbed, sift_f2s_maps_decode, sift_f2s_mem_ints};
-#[cfg(feature = "testing")]
-use super::pair_pages_rt::CPairProbe;
 use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_rel_locator_hash};
 #[cfg(feature = "testing")]
 use super::slot_abi::count_nonmember_decode;
@@ -19,6 +17,8 @@ use super::slot_rt::{
 use super::storage_api::sift_f2s_object_pairs;
 use super::structs::{CScopeExcl, CScopeParts, CScopeSlot};
 use super::twohop_rt::load_pairs;
+#[cfg(feature = "testing")]
+use crate::cube::abi::SiftScopePairProbeC;
 pub(crate) use crate::f2::consts::SIFT_F2S_NEED_TIME;
 use crate::f2::cube::abi::{SiftScopeNeedMaskC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sift_f2s_project_want(
 pub(crate) fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
     unsafe {
         let pr = if !p.pm.get().is_null() {
-            (*p.pm.get().cast::<SiftScopePairMapC>()).probe.cast::<CPairProbe>()
+            (*p.pm.get().cast::<SiftScopePairMapC>()).probe.cast::<SiftScopePairProbeC>()
         } else {
             ptr::null_mut()
         };

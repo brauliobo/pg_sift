@@ -48,8 +48,8 @@ pub(crate) fn sift_f2s_pairs_array(n: u64, width: usize) -> *mut c_void {
 }
 #[cfg(feature = "testing")]
 unsafe fn map_bytes(pm: *mut SiftScopePairMapC) -> usize {
-    use super::pair_pages_rt::CPairProbe;
     use super::pg_leaf::sift_pg_mcxt_allocated;
+    use crate::cube::abi::SiftScopePairProbeC;
     use crate::scope::store::delta::rt::sift_pg_mcxt_of;
     unsafe {
         let map = &*pm;
@@ -59,8 +59,8 @@ unsafe fn map_bytes(pm: *mut SiftScopePairMapC) -> usize {
                 + GetMemoryChunkSpace(map.offsets.cast())
                 + GetMemoryChunkSpace(map.key_ordinals.cast())
         } else {
-            let probe = &*map.probe.cast::<CPairProbe>();
-            sift_pg_mcxt_allocated(sift_pg_mcxt_of(probe.arg)) as usize
+            let probe = &*map.probe.cast::<SiftScopePairProbeC>();
+            sift_pg_mcxt_allocated(sift_pg_mcxt_of(probe.arg.cast())) as usize
         };
         held + GetMemoryChunkSpace(pm.cast())
     }

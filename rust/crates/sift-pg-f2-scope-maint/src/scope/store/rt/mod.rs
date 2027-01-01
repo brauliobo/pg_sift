@@ -2,9 +2,9 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod calls;
 use crate::f2::cube::abi::{
-    SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopeParMergePlanC,
-    SiftScopePartMapEntryC, SiftScopePartSwapC, SiftScopeSectionC, SiftScopeWriteC, StringInfoDataC,
-    sift_f2a_bytes_read, sift_f2a_scope_part_at, sift_f2a_scope_root_at, sift_f2a_scope_write,
+    SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePairProbeC,
+    SiftScopeParMergePlanC, SiftScopePartMapEntryC, SiftScopePartSwapC, SiftScopeSectionC, SiftScopeWriteC,
+    StringInfoDataC, sift_f2a_bytes_read, sift_f2a_scope_part_at, sift_f2a_scope_root_at, sift_f2a_scope_write,
 };
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 pub(crate) use crate::f2::preagg::pdl::derived_am::sift_derived_refresh_mode;
@@ -242,14 +242,10 @@ pub(crate) unsafe fn parts_allow_part_align(
 }
 #[inline]
 pub(crate) fn close_probe(pm: &SiftScopePairMapC) {
-    unsafe {
-        if !pm.probe.is_null() {
-            let close_fn = *(pm.probe.cast::<u8>().add(56).cast::<Option<unsafe extern "C" fn(*mut c_void)>>());
-            let arg = *(pm.probe.cast::<*mut c_void>());
-            if let Some(f) = close_fn {
-                f(arg);
-            }
-        }
+    if let Some(probe) = unsafe { pm.probe.cast::<SiftScopePairProbeC>().as_ref() }
+        && let Some(close) = probe.close
+    {
+        unsafe { close(probe.arg) };
     }
 }
 /* ---- Direct Rust wrappers replacing redundant C trampolines ---- */

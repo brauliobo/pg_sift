@@ -1,5 +1,4 @@
 use super::hot_cache_mvcc::{sift_scope_exact_cache_get, sift_scope_exact_cache_put};
-use super::pair_pages_rt::CPairProbe;
 use super::scratch::HeaderBatch;
 use super::slot_abi::{
     CGranViewWrap, CScopeRowsFull, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_corrupt,
@@ -10,6 +9,7 @@ use super::slot_abi::{
 use super::slot_meta_rt::sift_f2s_slot_gdesc;
 use super::state::{sift_rs_f2b_exact_mask, sift_rs_f2b_gen_map_find, sift_rs_f2b_gen_map_put};
 use super::structs::{CScopeParts, CScopeSlot};
+use crate::cube::abi::SiftScopePairProbeC;
 use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EXC};
 use crate::f2::cube::abi::SiftScopeOwnersC;
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
@@ -405,8 +405,11 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
                     sift_rs_f2a_spm_next(&mut it, &mut ord, &mut ok)?;
                 }
                 if ok {
-                    let lookup_null =
-                        pm.probe.is_null() || (&(*pm.probe.cast::<CPairProbe>())._pad1)[0..8].iter().all(|&b| b == 0);
+                    let lookup_null = pm
+                        .probe
+                        .cast::<SiftScopePairProbeC>()
+                        .as_ref()
+                        .is_none_or(|probe| probe.lookup_member.is_none());
                     if !r_ptr.is_null() && orig.pm == p.pm.get().cast() && lookup_null && pm.base.is_null() {
                         let r = &mut *r_ptr;
                         r.first_owned_row = i as u32;
