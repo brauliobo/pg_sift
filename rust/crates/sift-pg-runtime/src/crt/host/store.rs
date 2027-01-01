@@ -62,17 +62,17 @@ pub(crate) unsafe fn sift_qual_host_node_expr_type(node: *const PgNode) -> Resul
     unsafe { pg::sift_crt_pg_expr_type(node.cast_mut()) }
 }
 /// A constant of an expression, when the node is one.
-pub(crate) struct ConstInfo {
+pub(crate) struct ExprConst {
     pub(crate) datum: usize,
     pub(crate) typid: u32,
     pub(crate) is_const: bool,
     pub(crate) is_null: bool,
 }
-pub(crate) unsafe fn sift_qual_host_const_info(node: *const PgNode) -> ConstInfo {
+pub(crate) unsafe fn sift_qual_host_const_info(node: *const PgNode) -> ExprConst {
     let mut raw = [0u64; 4];
     // SAFETY: the node is an expression, and the record is writable.
     unsafe { pg::sift_crt_pg_const_fields(node, raw.as_mut_ptr().cast()) };
-    ConstInfo { is_const: raw[0] != 0, is_null: raw[1] != 0, typid: raw[2] as u32, datum: raw[3] as usize }
+    ExprConst { is_const: raw[0] != 0, is_null: raw[1] != 0, typid: raw[2] as u32, datum: raw[3] as usize }
 }
 pub(crate) unsafe fn sift_qual_host_numeric_exact(scale: c_int, datum: usize, eq: bool) -> Result<bool, SiftError> {
     unsafe { pg::sift_crt_pg_key_fits(datum as u64, u64::from(eq), i64::from(scale)).map(|v| v != 0) }

@@ -488,7 +488,9 @@ pub unsafe extern "C" fn sift_par_setup(
     // SAFETY: C passes a live leader, the name of its worker function and a snapshot or none.
     unsafe {
         pg_global::result_out(false, |out| {
-            let setup = ParSetup { worker: CStr::from_ptr(worker), snapshot, shared_size, parts_size, nworkers };
+            let worker = crate::csys::sql_api::opt_cstr(worker)
+                .ok_or_else(|| SiftError::invariant("a parallel run without its worker function"))?;
+            let setup = ParSetup { worker, snapshot, shared_size, parts_size, nworkers };
             *out = par_setup(ldr, &setup)?;
             Ok(())
         })
@@ -602,7 +604,8 @@ pub(crate) fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -
                 && !list.is_null()
             {
                 let ours = |am| am == cat.am || am == cat.col_am || super::pg_syms::sift_am_oid_is_derived(am);
-                let oids = sift_pg_base::guard::opt_slice(list.cast_const().cast::<u32>(), count as usize);
+                let first: *const u32 = list.cast_const().cast();
+                let oids = sift_pg_base::guard::opt_slice(first, count as usize);
                 plain = !oids.iter().any(|&id| ours(queries::relid_relam(id)));
                 super::pg_syms::pfree(list.cast());
             }

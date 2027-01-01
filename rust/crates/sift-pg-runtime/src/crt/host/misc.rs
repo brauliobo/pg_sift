@@ -18,6 +18,7 @@ use crate::crt::small::{
     sift_rs_r3_default_btree_opfamily, sift_rs_r3_follow_is_refreshing, sift_rs_r3_follow_set_refreshing,
     sift_rs_r3_wait,
 };
+use crate::csys::sql_api::opt_cstr;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgExplainState};
@@ -55,7 +56,7 @@ fn context_name(cx: &HostMemCtx) -> *const c_char {
 }
 fn has_name(cx: &HostMemCtx, test: impl FnOnce(&[u8]) -> bool) -> bool {
     // SAFETY: a context name is null or a string literal.
-    test(unsafe { crate::csys::sql_api::opt_cstr(context_name(cx)) }.map_or(b"", CStr::to_bytes))
+    test(unsafe { opt_cstr(context_name(cx)) }.map_or(b"", CStr::to_bytes))
 }
 fn allocated(cx: Option<&HostMemCtx>) -> usize {
     // SAFETY: the context is live.
@@ -76,7 +77,7 @@ fn walk_sift_contexts(parent: &HostMemCtx, sums: &mut [CCtxSum], used: &mut usiz
         let bytes = allocated(Some(cx));
         let name = context_name(cx);
         // SAFETY: the names of the sums are those of contexts that were found above.
-        let same = |sum: &CCtxSum| unsafe { CStr::from_ptr(sum.name) == CStr::from_ptr(name) };
+        let same = |sum: &CCtxSum| unsafe { opt_cstr(sum.name) == opt_cstr(name) };
         let found = sums[..*used].iter().position(same).unwrap_or(*used);
         if found == *used && *used < sums.len() {
             sums[found] = CCtxSum { name, n: 0, bytes: 0 };
@@ -409,8 +410,9 @@ pub(crate) fn sift_crt_test_limits(rows: &mut sift_pg_base::pg::sql_call::SetRow
     // SAFETY: the limit table is static, and the values are made for their columns.
     unsafe {
         let count = pg::sift_crt_pg_limit_count() as usize;
+        let limit_rows: *const CLimitRow = pg::sift_crt_pg_limit_rows().cast();
         let (limits, defs, eff) = (
-            sift_pg_base::guard::opt_slice(pg::sift_crt_pg_limit_rows().cast::<CLimitRow>(), count),
+            sift_pg_base::guard::opt_slice(limit_rows, count),
             sift_pg_base::guard::opt_slice(pg::sift_crt_pg_defaults(), count),
             sift_pg_base::guard::opt_slice(pg::sift_crt_pg_effective().cast_const(), count),
         );
