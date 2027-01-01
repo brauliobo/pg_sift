@@ -489,12 +489,8 @@ fn cube_partial_sub(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
         rows.meas[0] = m0.as_mut_ptr();
         rows.meas_null[0] = m0n.as_mut_ptr();
         rows.meas[1] = m1.as_mut_ptr();
-        let (mut full, mut part, mut sub, mut under): (
-            SiftScopeCubeAccC,
-            SiftScopeCubeAccC,
-            SiftScopeCubeAccC,
-            SiftScopeCubeAccC,
-        ) = (FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed());
+        let (mut full, mut sub, mut under): (SiftScopeCubeAccC, SiftScopeCubeAccC, SiftScopeCubeAccC) =
+            (FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed());
         super::cube::sift_rs_f2a_scube_init(&mut full, shape)?;
         super::cube::sift_rs_f2a_scube_init(&mut sub, shape)?;
         super::cube::ops::sift_rs_f2a_scube_add_rows(&mut full, &rows, ptr::null(), n as u32, ptr::null())?;
@@ -507,27 +503,20 @@ fn cube_partial_sub(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
         need.map_mask = SiftMeasMaskC { w: [0, 0] };
         need.dset_mask = 0;
         need.distinct = false;
-        let read = super::cubewire::scube_read_ext_inner(
-            None,
-            Section::from(bytes.as_slice()),
-            0,
-            bytes.len() as u32,
-            need,
-            &mut part,
-        )?;
-        let unloaded_nn = if read { (*part.leaf.add(1)).nnull } else { u64::MAX };
+        let Some(mut part) =
+            super::cubewire::scube_read_ext_inner(None, Section::from(bytes.as_slice()), 0, bytes.len() as u32, need)?
+        else {
+            return Err(crate::err_of(sift_abi::SiftStatus::ErrInvariant, "partial read"));
+        };
+        let unloaded_nn = (*part.0.leaf.add(1)).nnull;
         let mut loss: super::abi::SiftScopeSubLossC = FromZeros::new_zeroed();
         let mut mask = 0u32;
-        let st = if read {
-            super::cube::sub_month::sift_rs_f2a_scube_sub_tracked(&mut part, &sub, need, &mut loss, &mut mask)
-        } else {
-            Err(crate::err_of(sift_abi::SiftStatus::ErrInvariant, "partial read"))
-        };
-        t.chk(read && st.is_ok() && part.row_count == 5, "partial subtract nrows");
-        t.chk((*part.leaf.add(1)).nnull == unloaded_nn, "unloaded measure stays unread");
-        let gnn = if part.dim[0].ngroups > 0 {
-            let rec = super::extrema::dim_rec(&part.shape, &part.dim[0], 0);
-            (*super::extrema::rec_m_mut(rec, u32::from(part.dim[0].nk)).add(1)).nn
+        let st = super::cube::sub_month::sift_rs_f2a_scube_sub_tracked(&mut part.0, &sub, need, &mut loss, &mut mask);
+        t.chk(st.is_ok() && part.0.row_count == 5, "partial subtract nrows");
+        t.chk((*part.0.leaf.add(1)).nnull == unloaded_nn, "unloaded measure stays unread");
+        let gnn = if part.0.dim[0].ngroups > 0 {
+            let rec = super::extrema::dim_rec(&part.0.shape, &part.0.dim[0], 0);
+            (*super::extrema::rec_m_mut(rec, u32::from(part.0.dim[0].nk)).add(1)).nn
         } else {
             u64::MAX
         };
@@ -543,7 +532,6 @@ fn cube_partial_sub(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
             "loaded count underflow is a damaged summary",
         );
         super::cube::sift_scube_free(&mut full);
-        super::cube::sift_scube_free(&mut part);
         super::cube::sift_scube_free(&mut sub);
         super::cube::sift_scube_free(&mut under);
         Ok(())

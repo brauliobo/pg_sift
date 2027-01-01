@@ -107,12 +107,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             let has = sr.row_count > o.nnull;
             l.nnull = match l.nnull.checked_sub(o.nnull) {
                 Some(v) => v,
-                None => {
-                    if copied {
-                        sift_scube_free(&mut tmp);
-                    }
-                    return Err(damaged_summary());
-                }
+                None => return Err(damaged_summary()),
             };
             l.sum = i128_to_a8(i128_from_a8(l.sum).wrapping_sub(i128_from_a8(o.sum)));
             l.sum_f -= o.sum_f;
@@ -132,12 +127,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
                 for b in 0..5 {
                     l.bin_n[b] = match l.bin_n[b].checked_sub(o.bin_n[b]) {
                         Some(v) => v,
-                        None => {
-                            if copied {
-                                sift_scube_free(&mut tmp);
-                            }
-                            return Err(damaged_summary());
-                        }
+                        None => return Err(damaged_summary()),
                     };
                 }
             } else {
