@@ -51,8 +51,7 @@ pub unsafe fn sift_r3_gp_visit_tids_cb_try(
     visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
     arg: *mut c_void,
     g: u32,
-    tids: *const u64,
-    nrows: u16,
+    tids: &[u64],
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -60,38 +59,50 @@ pub unsafe fn sift_r3_gp_visit_tids_cb_try(
             (visit as *mut u8).cast(),
             arg,
             u64::from(g),
-            tids as *mut _,
-            u64::from(nrows),
+            tids.as_ptr().cast_mut().cast(),
+            tids.len() as u64,
             err,
         )
     }
 }
+fn ranges_fit(ranges: &[CByteRange], capacity: usize) -> bool {
+    ranges.iter().all(|r| {
+        u64::from(r.dst_off) + u64::from(r.len) <= capacity as u64 && r.off.checked_add(u64::from(r.len)).is_some()
+    })
+}
 pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     rel: &HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    ranges: *const CByteRange,
-    n: c_int,
-    dst_base: *mut c_char,
+    part: &sift_abi::handles::SiftPart,
+    ranges: &[CByteRange],
+    dst: &mut [u8],
     mode: c_int,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if n <= 0 {
+        if ranges.is_empty() {
             return SiftStatus::Ok;
         }
+        let Ok(n) = c_int::try_from(ranges.len()) else {
+            return crate::guard::write_to(eb, &sift_host::SiftError::invariant("too many granule ranges"));
+        };
+        if !ranges_fit(ranges, dst.len()) {
+            return crate::guard::write_to(eb, &sift_host::SiftError::invariant("invalid granule range"));
+        }
+        let part = part.as_ptr();
+        let dst_base = dst.as_mut_ptr().cast::<c_char>();
         if mode != SIFT_IOS_FULL_SEQ
             || (part_flags(part.cast()) & SIFT_PART_FLAG_INLINE_STREAM) != 0
             || !part_remote(part.cast()).is_null()
             || n == 1
         {
-            return sift_r3_part_read_ranges(rel.as_ptr(), part.cast(), ranges, n, dst_base, mode, eb);
+            return sift_r3_part_read_ranges(rel.as_ptr(), part.cast(), ranges.as_ptr(), n, dst_base, mode, eb);
         }
-        let mut sorted = sift_pg_base::guard::opt_slice(ranges, n.max(0) as usize).to_vec();
+        let mut sorted = ranges.to_vec();
         sift_host::sort::sort_unstable_by_key(&mut sorted[..], |r| r.off);
         let (page_pay, mut cap) = (SIFT_PAGE_PAYLOAD as u64, 0u64);
         for r in &sorted {
             if r.len > 0 {
-                cap = cap.saturating_add((r.off + u64::from(r.len) - 1) / page_pay - r.off / page_pay + 1);
+                cap = cap.saturating_add((r.off + (u64::from(r.len) - 1)) / page_pay - r.off / page_pay + 1);
             }
         }
         if cap == 0 {
@@ -102,7 +113,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         let mut slices = vec![CCopySlice { dst_off: 0, page_off: 0, len: 0 }; cap_n];
         let nreqs = sift_part_slice_ranges(part.cast(), sorted.as_ptr(), n, reqs.as_mut_ptr(), slices.as_mut_ptr());
         if nreqs <= 1 {
-            return sift_r3_part_read_ranges(rel.as_ptr(), part.cast(), ranges, n, dst_base, mode, eb);
+            return sift_r3_part_read_ranges(rel.as_ptr(), part.cast(), ranges.as_ptr(), n, dst_base, mode, eb);
         }
         granules::sift_cm_gp_visit_read_ranges(
             rel.as_ptr().cast(),
@@ -233,4 +244,16 @@ sift_pg_base::pg_extern! {
     pub fn sift_r3_gpw_aux_kll_explicit_k(aux: *const CAuxBudget, k: u16) -> u16;
     pub fn sift_r3_gpw_tstride_check(pts: *const c_char, len: u64, ng: u32) -> *const c_char;
     pub fn sift_r3_gpw_indexed_table(rel: *mut sift_abi::HostRel, ncol_ids: c_int) -> bool;
+}
+
+#[test]
+fn ranges_require_room_for_each_copy() {
+    let mut ranges = [CByteRange { off: 500, dst_off: 8, len: 4 }, CByteRange { off: 20, dst_off: 0, len: 5 }];
+    assert!(ranges_fit(&ranges, 12));
+    assert!(!ranges_fit(&ranges, 11));
+    ranges[1].off = u64::MAX;
+    assert!(!ranges_fit(&ranges, 12));
+    ranges[1].off = 0;
+    ranges[1].dst_off = u32::MAX;
+    assert!(!ranges_fit(&ranges, 12));
 }

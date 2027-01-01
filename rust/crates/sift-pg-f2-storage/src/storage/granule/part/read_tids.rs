@@ -121,14 +121,7 @@ fn visit_tids(
         let mut buf = vec![0u8; total];
         // SAFETY: every range ends in `buf`.
         unsafe {
-            host_result!(sift_r3_gp_visit_read_ranges_try(
-                rel,
-                part.as_ptr().cast(),
-                ranges.as_ptr(),
-                ranges.len() as c_int,
-                buf.as_mut_ptr().cast(),
-                mode,
-            ))
+            host_result!(sift_r3_gp_visit_read_ranges_try(rel, &*part.as_ptr().cast(), &ranges, &mut buf, mode,))
         }?;
         for (g, r) in (first..).zip(&ranges) {
             let gd = &dir[g as usize];
@@ -153,7 +146,7 @@ pub unsafe fn sift_r3_part_visit_tids(
         let part = open_part(part)?;
         let dir = opt_slice(dir, part.ngranules() as usize);
         visit_tids(rel, part, dir, g0..g0 + n, mode, |g, tids| {
-            host_result!(sift_r3_gp_visit_tids_cb_try(visit, arg, g, tids.as_ptr(), tids.len() as u16))
+            host_result!(sift_r3_gp_visit_tids_cb_try(visit, arg, g, tids))
         })
     }
 }
