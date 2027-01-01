@@ -239,13 +239,31 @@ fn summary(blob: &[u8], col: c_int, u: u32) -> Result<SetSummary<'_>, SiftError>
     let SiftCSetC { kind, aux, n, base, nbits, .. } = open_set(blob, col, u)?;
     Ok(SetSummary { kind, aux, n, base, nbits, data: &blob[SIFT_CSET_HDR..] })
 }
-enum SetProbe<'a> {
+pub(super) enum SetProbe<'a> {
     Range(i64, i64),
     Keys(&'a [i64]),
-    Codes(&'a [i64]),
+    Codes(Vec<i64>),
     Bitmap(&'a [u64], u32),
 }
-impl SetProbe<'_> {
+impl<'a> SetProbe<'a> {
+    pub(super) unsafe fn from_test(t: &'a SiftCTestC) -> Option<Self> {
+        // SAFETY: the caller holds the active list or bitmap for the lifetime of the test.
+        match t.kind {
+            COL_TEST_RANGE => Some(Self::Range(t.lo, t.hi)),
+            COL_TEST_SET => Some(Self::Keys(unsafe { opt_slice(t.set, t.nset as usize) })),
+            COL_TEST_LUT => {
+                let bits = unsafe { opt_slice(t.lut, t.lutbits.div_ceil(64) as usize) };
+                let range = t.lo.max(0)..=t.hi.min(i64::from(t.lutbits) - 1);
+                let codes = range.filter(|&k| bit_test(bits, k as u32)).take(SET_PROBE_KEYS + 1).collect::<Vec<_>>();
+                Some(if t.lo <= t.hi && codes.len() <= SET_PROBE_KEYS {
+                    Self::Codes(codes)
+                } else {
+                    Self::Bitmap(bits, t.lutbits)
+                })
+            }
+            _ => None,
+        }
+    }
     fn may_pass(&self, set: SetSummary<'_>) -> bool {
         let SetSummary { kind, aux, n, base, nbits, data } = set;
         let s = &SiftCSetC { kind, aux, n, base, nbits, data: data.as_ptr(), dlen: data.len() as u32 };
@@ -253,7 +271,7 @@ impl SetProbe<'_> {
         unsafe {
             match *self {
                 Self::Range(lo, hi) => sift_cset_may_hold(s, lo, hi),
-                Self::Codes(keys) => keys.iter().any(|&v| sift_cset_may_hold(s, v, v)),
+                Self::Codes(ref keys) => keys.iter().any(|&v| sift_cset_may_hold(s, v, v)),
                 Self::Keys(keys) => {
                     let (mut lo, mut hi) = (0, 0);
                     let span = sift_cset_span(s, &mut lo, &mut hi);
@@ -335,10 +353,6 @@ fn probe_unit(
     };
     Ok(Some(probe.may_pass(set)))
 }
-/// Clears the bits of `keep` for the units `ulo` to `uhi` whose summary holds no key of `t`, and sets them in `setcut`.
-///
-/// # Safety
-/// The lists of `t` are there.
 pub(crate) unsafe fn prune_sets(
     seg: Segment<'_>,
     col: c_int,
@@ -348,23 +362,19 @@ pub(crate) unsafe fn prune_sets(
     uhi: u32,
     setcut: &mut [u64],
 ) -> Result<(), SiftError> {
-    let codes;
-    // SAFETY: the caller provides the sorted list or bitmap for the active test.
-    let probe = match t.kind {
-        COL_TEST_RANGE => SetProbe::Range(t.lo, t.hi),
-        COL_TEST_SET => SetProbe::Keys(unsafe { opt_slice(t.set, t.nset as usize) }),
-        COL_TEST_LUT => {
-            let bits = unsafe { opt_slice(t.lut, t.lutbits.div_ceil(64) as usize) };
-            let range = t.lo.max(0)..=t.hi.min(i64::from(t.lutbits) - 1);
-            codes = range.filter(|&k| bit_test(bits, k as u32)).take(SET_PROBE_KEYS + 1).collect::<Vec<_>>();
-            if t.lo <= t.hi && codes.len() <= SET_PROBE_KEYS {
-                SetProbe::Codes(&codes)
-            } else {
-                SetProbe::Bitmap(bits, t.lutbits)
-            }
-        }
-        _ => return Ok(()),
-    };
+    // SAFETY: the direct scan holds the test and its lists until the probe returns.
+    let Some(probe) = (unsafe { SetProbe::from_test(t) }) else { return Ok(()) };
+    prune_summaries(seg, col, t, &probe, keep, ulo..uhi, setcut)
+}
+pub(super) fn prune_summaries(
+    seg: Segment<'_>,
+    col: c_int,
+    t: &SiftCTestC,
+    probe: &SetProbe<'_>,
+    keep: &mut [u64],
+    units: core::ops::Range<u32>,
+    setcut: &mut [u64],
+) -> Result<(), SiftError> {
     let Some(sl) = SETS.leaf(seg, col)? else {
         return Ok(());
     };
@@ -375,14 +385,14 @@ pub(crate) unsafe fn prune_sets(
         return Ok(());
     }
     let kept = |keep: &[u64], u: u32| (keep[u as usize / 64] >> (u % 64)) & 1;
-    let todo: u64 = (ulo..uhi).map(|u| kept(keep, u)).sum();
+    let todo: u64 = units.clone().map(|u| kept(keep, u)).sum();
     if t.kind == COL_TEST_SET && (t.nset as u64) * todo > SET_PROBE_WORK {
         return Ok(());
     }
     let z = leaf_zones(seg, col)?;
     let open = open_sets(seg, col, &sl)?;
     let memo = open.filter(|_| t.kind == COL_TEST_RANGE).map(|open| open.range_memo(t.lo, t.hi));
-    for u in ulo..uhi {
+    for u in units {
         let unit = u as usize;
         let within = |key: i64| key >= t.lo && key <= t.hi;
         if kept(keep, u) == 0
@@ -394,7 +404,7 @@ pub(crate) unsafe fn prune_sets(
         }
         let pass = match memo.map_or(0, |memo| memo[unit].get()) {
             0 => {
-                let Some(pass) = probe_unit(seg, col, open, u, &probe)? else { continue };
+                let Some(pass) = probe_unit(seg, col, open, u, probe)? else { continue };
                 if let Some(memo) = memo {
                     memo[unit].set(if pass { 1 } else { 2 });
                 }
