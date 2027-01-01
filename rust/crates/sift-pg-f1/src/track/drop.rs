@@ -52,6 +52,8 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
     }
     Ok(clean)
 }
+/// A held table leaves its triggers to a worker. If none can start they stay, inert, until a later `UPDATE` or
+/// `DELETE` of the table asks again.
 fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
     let list = drop_list_orphans(funcoid, INVALID_OID)?;
     if !unsafe { sift_catalog_write_ok() } {

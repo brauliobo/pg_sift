@@ -316,6 +316,7 @@ The index records each changed row by its heap address (`ctid`) from one `AFTER 
 
 - **Nothing to baseline:** `CREATE INDEX` and `REINDEX` index live rows only, with no extra heap scan, and the trigger is installed in the same transaction so it hears every later change.
 - **No reloption rewriting:** `pg_class.reloptions` is never changed; `track_changes` stays `auto` or `off`. `on`, `true`, and `ctid` are accepted as `auto`.
+- **Dropped concurrently:** `DROP INDEX CONCURRENTLY` removes the index's tracking triggers once no transaction holds the table, if need be through a maintenance worker. If no worker can start, they stay and do nothing, and a later `UPDATE` or `DELETE` of the table asks for one again.
 - **Opt out with `WITH (track_changes = 'off')`** for an immutable or append-only table: no trigger is installed, and scans check visibility in batches through the heap's visibility map instead.
 - **From 5.x scripts:** `track_changes = '<column>'` is rejected with a hint that Format Major 2 tracks by heap address and needs no column. Existing Format Major 1 indexes keep their stored setting until `REINDEX INDEX CONCURRENTLY` moves them to Format Major 2 ([UPGRADING.md](UPGRADING.md)).
 - **A `sift_table` needs none of this:** its changes are native MVCC rows, so it has no `track_changes` option.
