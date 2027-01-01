@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
     out: &mut [u32],
     max: u32,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, out.as_mut_ptr(), max, &mut *o)) }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, &mut out[..max as usize], &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_latest(

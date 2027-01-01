@@ -3,8 +3,7 @@ use crate::cube::abi::Section;
 pub unsafe fn sift_rs_f2a_pck2_lookup(
     s: Section<'_>,
     member: i64,
-    keys: *mut i64,
-    max: u32,
+    keys: &mut [i64],
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -42,8 +41,8 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
                     k = if j == 0 { wire_unzig(cur.get_var()) } else { (k as u64).wrapping_add(cur.get_var()) as i64 };
                     let mult = if has_mult { cur.get_var() + 1 } else { 1 };
                     for _ in 0..mult {
-                        if total < u64::from(max) {
-                            keys.add(total as usize).write(k);
+                        if total < keys.len() as u64 {
+                            keys[total as usize] = k;
                         }
                         total += 1;
                     }

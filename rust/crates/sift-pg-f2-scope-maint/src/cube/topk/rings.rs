@@ -8,11 +8,10 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
-    out: *mut u32,
-    max: u32,
+    out: &mut [u32],
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    *n_out = unsafe { monthmap_granules_inner(m, r, month, out, max)? };
+    *n_out = unsafe { monthmap_granules_inner(m, r, month, out)? };
     Ok(())
 }
 /* ---- 3. Newest rows & extra rings ---- */
@@ -74,7 +73,7 @@ unsafe fn scan_months(
             if set.n == set.e.len() && !ms.hi_open && ms.hi <= set.e[0].time {
                 break;
             }
-            let ng = monthmap_bucket_granules_inner(m, r, bucket, ords.as_mut_ptr(), ng_cap)? as usize;
+            let ng = monthmap_bucket_granules_inner(m, r, bucket, &mut ords[..ng_cap as usize])? as usize;
             for &ord in &ords[..ng] {
                 let gr = refs[ord as usize];
                 scan_granule_strides(
@@ -350,7 +349,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
                 let refs = read_key_refs(m, rr)?;
                 let mut ords = vec![0u32; ngranules as usize];
                 let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS as usize];
-                let ng = monthmap_granules_inner(m, rr, scope_month_of(value), ords.as_mut_ptr(), ngranules)? as usize;
+                let ng = monthmap_granules_inner(m, rr, scope_month_of(value), &mut ords)? as usize;
                 for &ord in &ords[..ng] {
                     scan_granule_strides(
                         e,

@@ -10,7 +10,7 @@ pub(super) unsafe fn begin_sec(
     tag: u16,
 ) -> Result<u64, sift_host::SiftError> {
     let mut start = 0u64;
-    unsafe { sift_rs_f2a_emit_begin_section(out, s.dir.as_mut_ptr(), &mut s.nsec, tag, &mut start) }?;
+    sift_rs_f2a_emit_begin_section(out, &mut s.dir, &s.nsec, tag, &mut start)?;
     Ok(start)
 }
 unsafe fn stream_pool_and_pad(
@@ -68,7 +68,7 @@ unsafe fn finish_desc_section(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut start = 0u64;
-        sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), nsec, tag, &mut start)?;
+        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut start)?;
         stream_pool_and_pad(out, pay, has_pay)?;
         let pool = out.len() - start;
         stream_and_close_pool(out, desc, has_desc)?;
@@ -183,13 +183,12 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             out,
             &mut s.dir,
             &mut s.nsec,
-            em,
+            &*em,
             &mut hdr,
             s.nkeys,
             s.nnodes,
-            if s.keydir.is_empty() { ptr::null() } else { s.keydir.as_ptr() },
-            s.keydir.len() as u32,
-            s.opt,
+            &s.keydir,
+            s.opt.as_mut(),
             &s.l1_dayindex,
         )
     }?;

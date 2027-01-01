@@ -92,7 +92,7 @@ pub(super) unsafe fn patch_desc_section(
             ));
         }
         let mut s = 0u64;
-        sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), nsec, tag, &mut s)?;
+        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
         let (mut delta, mut pool) = (0u64, 0u64);
         emit_concat_pool(out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool)?;
         let rsz = u64::from(rec_size);
@@ -169,10 +169,8 @@ pub(super) unsafe fn begin_concat_sec(
     delta_out: &mut u64,
     pool_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), nsec, tag, start_out)?;
-        emit_concat_pool(out, *start_out, a, a_len, b, b_len, delta_out, pool_out)
-    }
+    sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, start_out)?;
+    emit_concat_pool(out, *start_out, a, a_len, b, b_len, delta_out, pool_out)
 }
 pub(super) unsafe fn build_patched_pcontrib_pool(
     old: &SiftScopeMetaC,

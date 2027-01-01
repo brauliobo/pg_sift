@@ -33,7 +33,7 @@ unsafe fn mark_months(
             }
             if b.month_id <= hi {
                 let mut n = 0u32;
-                sift_f2a_monthmap_bucket_granules(m, r, &*b, ords.as_mut_ptr(), cap, &mut n)?;
+                sift_f2a_monthmap_bucket_granules(m, r, &*b, &mut ords[..cap as usize], &mut n)?;
                 for &ord in &ords[..n as usize] {
                     rmask_set_bit(words, refs[ord as usize].global_granule_idx);
                 }

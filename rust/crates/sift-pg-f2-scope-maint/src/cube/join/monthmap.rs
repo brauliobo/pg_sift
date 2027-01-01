@@ -348,7 +348,7 @@ unsafe fn map_months(
         sift_rs_f2a_scope_monthmap_buckets(m, &*r, &mut bk, nb, &mut got_nb)?;
         for b in bk.iter().take(got_nb as usize) {
             let mut ng = 0u32;
-            sift_rs_f2a_scope_monthmap_bucket_granules(m, &*r, &*b, ords.as_mut_ptr(), map.len() as u32, &mut ng)?;
+            sift_rs_f2a_scope_monthmap_bucket_granules(m, &*r, &*b, &mut ords[..map.len()], &mut ng)?;
             for &o in ords.iter().take(ng as usize) {
                 if (o as usize) < map.len() && map[o as usize] != NO_ORD {
                     sift_rs_f2a_mmap_add(acc, b.month_id, map[o as usize])?;

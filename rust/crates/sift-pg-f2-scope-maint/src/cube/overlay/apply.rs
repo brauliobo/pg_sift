@@ -111,7 +111,7 @@ unsafe fn span_granules(
         let mo_hi = span_last_month(span);
         for mo in mo_lo..=mo_hi {
             let mut k = 0u32;
-            sift_f2a_monthmap_granules(m, r, mo, ords.as_mut_ptr(), cap, &mut k)?;
+            sift_f2a_monthmap_granules(m, r, mo, &mut ords[..cap as usize], &mut k)?;
             for &o in &ords[..k as usize] {
                 held[o as usize] = 1;
             }

@@ -201,8 +201,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             &*(&raw const m),
             &recs[1].root,
             202_601,
-            got_ords.as_mut_ptr(),
-            4,
+            &mut got_ords,
             &mut ng,
         );
         t.chk(ng == 2 && got_ords[0] == 1 && got_ords[1] == 3, "64-bit monthmap granules");

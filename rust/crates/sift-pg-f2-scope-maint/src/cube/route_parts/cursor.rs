@@ -126,13 +126,7 @@ impl RouteSource for RoutePartCur<'_> {
                     }
                     let cnt = loop {
                         let mut cnt = 0u32;
-                        ent_route_view_homes_inner(
-                            &self.v,
-                            self.ent_pos,
-                            self.home_buf.as_mut_ptr(),
-                            self.home_buf.len() as u32,
-                            &mut cnt,
-                        )?;
+                        ent_route_view_homes_inner(&self.v, self.ent_pos, &mut self.home_buf, &mut cnt)?;
                         if (cnt as usize) <= self.home_buf.len() {
                             break cnt;
                         }

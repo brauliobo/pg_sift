@@ -101,9 +101,13 @@ impl<F: Borrow<SpillFile>> SectionRead for Spill<F> {
         while !dst.is_empty() {
             let (block, at) = ((off / u64::from(self.block)) as u32, (off % u64::from(self.block)) as usize);
             let take = dst.len().min(self.block_len(block) - at);
-            let src = if block == self.nblocks { self.pending } else { self.cached_block(block)? };
+            let src = if block == self.nblocks {
+                unsafe { opt_slice(self.pending, self.pending_len as usize) }
+            } else {
+                self.cached_block(block)?
+            };
             let (now, rest) = dst.split_at_mut(take);
-            unsafe { copy_opt(src.add(at), now.as_mut_ptr(), take) };
+            now.copy_from_slice(&src[at..at + take]);
             off += take as u64;
             dst = rest;
         }
@@ -415,46 +419,44 @@ impl<F: Borrow<SpillFile>> Spill<F> {
         self.refills += 1;
         Ok(())
     }
-    unsafe fn read_encoded(&mut self, block: &EncodedBlock, mut dst: *mut u8) -> Result<(), SiftError> {
-        let (off, mut len) = (block.start, block.span);
+    fn read_encoded(&mut self, block: &EncodedBlock, dst: &mut [u8]) -> Result<(), SiftError> {
+        let off = block.start;
+        let mut dst = &mut dst[..block.span];
         sift_f2a_phase_visit_spill(4);
         if off < self.prefix_cap {
-            let take = (len as u64).min(self.prefix_cap - off) as usize;
-            unsafe {
-                copy_opt(self.prefix.add(off as usize), dst, take);
-                dst = dst.add(take);
-            }
-            len -= take;
+            let take = dst.len().min((self.prefix_cap - off) as usize);
+            let (first, rest) = dst.split_at_mut(take);
+            first.copy_from_slice(unsafe { opt_slice(self.prefix.add(off as usize), take) });
+            dst = rest;
         }
-        if len == 0 {
+        if dst.is_empty() {
             return Ok(());
         }
         self.seek(off.max(self.prefix_cap))?;
         self.file_moved = true;
-        // SAFETY: the caller passes `len` initialized bytes, of which these are the rest.
-        self.open_file()?.read(unsafe { opt_slice_mut(dst, len) })
+        self.open_file()?.read(dst)
     }
     fn block_len(&self, block: u32) -> usize {
         let start = u64::from(block) * u64::from(self.block);
         u64::from(self.block).min(self.raw_len.saturating_sub(start)) as usize
     }
-    unsafe fn read_block(&mut self, encoded: EncodedBlock, dst: *mut u8) -> Result<(), SiftError> {
+    fn read_block(&mut self, encoded: EncodedBlock, dst: &mut [u8]) -> Result<(), SiftError> {
         sift_f2a_phase_visit_spill(2);
         if !encoded.packed {
-            return unsafe { self.read_encoded(&encoded, dst) };
+            return self.read_encoded(&encoded, dst);
         }
         let mut src = vec![0; encoded.span];
-        unsafe { self.read_encoded(&encoded, src.as_mut_ptr())? };
-        colz::decompress(spill_codec(), &src, unsafe { opt_slice_mut(dst, encoded.raw) })
+        self.read_encoded(&encoded, &mut src)?;
+        colz::decompress(spill_codec(), &src, dst)
             .map_err(|_| SiftError::invariant(format!("{}: damaged compressed spill block", self.name())))
     }
-    fn cached_block(&mut self, block: u32) -> Result<*const u8, SiftError> {
+    fn cached_block(&mut self, block: u32) -> Result<&[u8], SiftError> {
         self.uses += 1;
         let mut victim = 0;
         for i in 0..self.nblocks.min(self.slots) as usize {
             if self.cached_use[i] != 0 && self.cached_block[i] == block {
                 self.cached_use[i] = self.uses;
-                return Ok(self.cached[i]);
+                return Ok(unsafe { opt_slice(self.cached[i], self.block_len(block)) });
             }
             if self.cached_use[i] < self.cached_use[victim] {
                 victim = i;
@@ -465,11 +467,12 @@ impl<F: Borrow<SpillFile>> Spill<F> {
         }
         self.cached_use[victim] = 0;
         let encoded = self.locate(block)?;
-        unsafe { self.read_block(encoded, self.cached[victim]) }?;
+        let bytes = unsafe { opt_slice_mut(self.cached[victim], encoded.raw) };
+        self.read_block(encoded, bytes)?;
         self.cached_block[victim] = block;
         self.cached_use[victim] = self.uses;
         self.decompressed += 1;
-        Ok(self.cached[victim])
+        Ok(bytes)
     }
     /// Passes all bytes to `each` in order.
     pub(crate) fn for_each_block(
@@ -481,7 +484,7 @@ impl<F: Borrow<SpillFile>> Spill<F> {
             check_interrupts()?;
             let encoded = self.locate(block)?;
             let dst = &mut bytes[..encoded.raw];
-            unsafe { self.read_block(encoded, dst.as_mut_ptr()) }?;
+            self.read_block(encoded, dst)?;
             each(dst)?;
         }
         let tail = self.pending_len as usize;
@@ -500,10 +503,10 @@ impl<F: Borrow<SpillFile>> Spill<F> {
         let encoded = from.locate(block)?;
         buf.resize(encoded.raw, 0);
         if encoded.raw != self.block as usize || self.pending_len != 0 {
-            unsafe { from.read_block(encoded, buf.as_mut_ptr()) }?;
+            from.read_block(encoded, buf)?;
             return self.append(buf);
         }
-        unsafe { from.read_encoded(&encoded, buf.as_mut_ptr()) }?;
+        from.read_encoded(&encoded, buf)?;
         self.store_block(&buf[..encoded.span], encoded.packed)?;
         self.raw_len += encoded.raw as u64;
         Ok(())

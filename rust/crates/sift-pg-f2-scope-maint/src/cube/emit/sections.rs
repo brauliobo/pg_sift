@@ -146,22 +146,18 @@ pub fn sift_emit_relocate_l1_node(d: &mut SiftScopeL1NodeC, old_base: u32, at: u
         dr.excl_off = (at + u64::from(dr.excl_off - old_base)) as u32;
     }
 }
-pub unsafe fn sift_rs_f2a_emit_begin_section(
+pub fn sift_rs_f2a_emit_begin_section(
     out: &mut dyn ScopeOut,
-    dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    dir: &mut [SiftScopeSecEntryC],
+    nsec: &u32,
     tag: u16,
-    start_out: *mut u64,
+    start_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        out.pad()?;
-        {
-            let off = out.len();
-            dir.add(*nsec as usize).write(SiftScopeSecEntryC { tag, flags: 0, pad: 0, off, len: 0 });
-            *start_out = off;
-        }
-        Ok(())
-    }
+    out.pad()?;
+    let off = out.len();
+    dir[*nsec as usize] = SiftScopeSecEntryC { tag, flags: 0, pad: 0, off, len: 0 };
+    *start_out = off;
+    Ok(())
 }
 pub fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: &mut [SiftScopeSecEntryC], nsec: &mut u32, start: u64) {
     let i = *nsec as usize;

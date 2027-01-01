@@ -286,33 +286,31 @@ pub(super) unsafe fn monthmap_bucket_granules_inner(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     b: &SiftScopeMonthBucketC,
-    out: *mut u32,
-    max: u32,
+    out: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        if max == 0 {
+        if out.is_empty() {
             return Ok(0);
         }
         if monthmap_implicit(m, r)? {
-            *out = 0;
+            out[0] = 0;
             return Ok(1);
         }
         if (r.flags & SIFT_L2_HAS_MONTHMAP) == 0 {
             return Ok(0);
         }
         let (monthmap_sec, base, h) = monthmap_header(m, r)?;
-        bucket_granules(monthmap_sec, base, &h, b, sift_pg_base::guard::opt_slice_mut(out, max as usize))
+        bucket_granules(monthmap_sec, base, &h, b, out)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_monthmap_bucket_granules(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     b: &SiftScopeMonthBucketC,
-    out: *mut u32,
-    max: u32,
+    out: &mut [u32],
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    match unsafe { monthmap_bucket_granules_inner(m, r, b, out, max) } {
+    match unsafe { monthmap_bucket_granules_inner(m, r, b, out) } {
         Ok(n) => {
             *n_out = n;
             Ok(())
@@ -324,14 +322,13 @@ pub(super) unsafe fn monthmap_granules_inner(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,
-    out: *mut u32,
-    max: u32,
+    out: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if monthmap_implicit(m, r)? {
             let mo = monthmap_implicit_months(m, r)?;
-            if max > 0 && mo.contains(&month) {
-                *out = 0;
+            if !out.is_empty() && mo.contains(&month) {
+                out[0] = 0;
                 return Ok(1);
             }
             return Ok(0);
@@ -352,7 +349,7 @@ pub(super) unsafe fn monthmap_granules_inner(
             Ok::<_, sift_host::SiftError>(ord)
         })?;
         if let Some(b) = hit {
-            return bucket_granules(monthmap_sec, base, &h, &b, sift_pg_base::guard::opt_slice_mut(out, max as usize));
+            return bucket_granules(monthmap_sec, base, &h, &b, out);
         }
         Ok(0)
     }

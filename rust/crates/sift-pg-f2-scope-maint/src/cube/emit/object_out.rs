@@ -131,7 +131,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
         let mut di_cache: (*const SiftScopeMetaC, Option<Section<'static>>) = (ptr::null(), None);
         sift_rs_f2a_emit_l0_section(out, &mut dir, &mut nsec, &*em, &mut l0_off64)?;
         let mut s = 0u64;
-        sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_L1, &mut s)?;
+        sift_rs_f2a_emit_begin_section(out, &mut dir, &mut nsec, SEC_SCOPE_L1, &mut s)?;
         let mut nnodes = 0u32;
         let recs_s = &mut recs[..(nrecs) as usize];
         for i in 0..nrecs {
@@ -170,12 +170,10 @@ pub unsafe fn sift_rs_f2a_emit_object(
         crate::f2::cube::common::write_sec_footer(out, nnodes, if l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool)?;
         sift_emit_end_section(out, &mut dir[..(*(&mut nsec) as usize) + 1], &mut nsec, s);
         let topk_idx = nsec as usize;
-        super::tail::emit_sec_with(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, |out, _| {
-            let topk_flags = sift_rs_f2a_scope_topk_write(out, recs, nrecs, nrings, wide)?;
-            dir[topk_idx].flags = topk_flags as u16;
-            Ok(())
-        })?;
-        super::tail::emit_sec_with(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_MONTHMAP, |out, s| {
+        dir[topk_idx].flags = super::tail::emit_sec_with(out, &mut dir, &mut nsec, SEC_SCOPE_TOPK, |out, _| {
+            sift_rs_f2a_scope_topk_write(out, recs, nrecs, nrings, wide)
+        })? as u16;
+        super::tail::emit_sec_with(out, &mut dir, &mut nsec, SEC_SCOPE_MONTHMAP, |out, s| {
             let recs_s = &mut recs[..(nrecs) as usize];
             for i in 0..nrecs {
                 let r = &mut recs_s[i as usize];
@@ -199,17 +197,11 @@ pub unsafe fn sift_rs_f2a_emit_object(
             }
             Ok(())
         })?;
-        super::tail::emit_sec_with(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_L2, |out, s| {
-            for i in 0..nrecs {
-                let r = recs.as_mut_ptr().add(i as usize);
-                sift_rs_f2a_emit_l2_root(
-                    out,
-                    s,
-                    &*r,
-                    &mut *(r.byte_add(core::mem::offset_of!(SiftKeyRecC, root)).cast()),
-                    &mut any_off64,
-                    None,
-                )?;
+        super::tail::emit_sec_with(out, &mut dir, &mut nsec, SEC_SCOPE_L2, |out, s| {
+            for rec in &mut recs[..nrecs as usize] {
+                let mut root = rec.root;
+                sift_rs_f2a_emit_l2_root(out, s, rec, &mut root, &mut any_off64, None)?;
+                rec.root = root;
             }
             let pool_l2 = out.len() - s;
             out.pad()?;
@@ -238,9 +230,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
             if !enabled {
                 continue;
             }
-            super::tail::emit_sec_with(out, dir.as_mut_ptr(), &mut nsec, tag, |out, _| {
-                emit_fn(out, &recs[..nrecs as usize])
-            })?;
+            super::tail::emit_sec_with(out, &mut dir, &mut nsec, tag, |out, _| emit_fn(out, &recs[..nrecs as usize]))?;
         }
         let nkeydir = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let mut keydir = Vec::with_capacity(nkeydir as usize);
@@ -255,9 +245,8 @@ pub unsafe fn sift_rs_f2a_emit_object(
             &mut hdr,
             nrecs,
             nnodes,
-            if keydir.is_empty() { ptr::null() } else { keydir.as_ptr() },
-            nkeydir,
-            ptr::null_mut(),
+            &keydir,
+            None,
             &l1_dayindex,
         )
     }

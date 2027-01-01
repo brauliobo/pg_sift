@@ -1,63 +1,28 @@
 use super::*;
 use crate::cube::abi::Section;
 use crate::cube::abi::SiftScopeMetaC;
-pub unsafe fn sift_rs_f2a_route_member(
-    arg: *mut SiftRouteViewC<'_>,
-    at: u32,
-    out: &mut SiftScopeMemberSpanC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { route_member_inner(&*(arg), at, out) }
-}
-pub unsafe fn sift_rs_f2a_route_ordinal(
-    arg: *mut SiftRouteViewC<'_>,
-    pos: u64,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let v = &*(arg);
-        let k = get_u32(v.s, pos * 4, 0)?;
-        if k >= v.h.nhome_keys {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope route: a home that is not among the keys"));
-        }
-        *out = k;
-        Ok(())
+pub(crate) unsafe fn route_ordinal(v: &SiftRouteViewC<'_>, pos: u64) -> Result<u32, sift_host::SiftError> {
+    let k = unsafe { get_u32(v.s, pos * 4, 0) }?;
+    if k >= v.h.nhome_keys {
+        return Err(crate::err_of(SiftStatus::ErrInvariant, "scope route: a home that is not among the keys"));
     }
+    Ok(k)
 }
-pub unsafe fn sift_rs_f2a_route_key(
-    arg: *mut SiftRouteViewC<'_>,
-    pos: u32,
-    out: *mut i64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let v = &*(arg);
-        match get_i64(v.s, v.keys, pos) {
-            Ok(val) => {
-                *out = val;
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
-    }
+pub(crate) unsafe fn route_key(v: &SiftRouteViewC<'_>, pos: u32) -> Result<i64, sift_host::SiftError> {
+    unsafe { get_i64(v.s, v.keys, pos) }
 }
 pub(crate) unsafe fn ent_route_view_homes_inner(
     v: &SiftRouteViewC<'_>,
     at: u32,
-    homes: *mut i64,
-    max: u32,
+    homes: &mut [i64],
     count_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut span = SiftScopeMemberSpanC::default();
         route_member_inner(v, at, &mut span)?;
         let count = (span.end - span.first) as u32;
-        let take = count.min(max);
-        let homes_s = sift_pg_base::guard::opt_slice_mut(homes, (take) as usize);
-        for i in 0..take {
-            let mut ord = 0u32;
-            sift_rs_f2a_route_ordinal(ptr::from_ref(v).cast_mut(), span.first + u64::from(i), &mut ord)?;
-            let mut hk = 0i64;
-            sift_rs_f2a_route_key(ptr::from_ref(v).cast_mut(), ord, &mut hk)?;
-            homes_s[i as usize] = hk;
+        for (i, home) in homes.iter_mut().take(count as usize).enumerate() {
+            *home = route_key(v, route_ordinal(v, span.first + i as u64)?)?;
         }
         *count_out = count;
         Ok(())
@@ -66,8 +31,7 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
 pub(crate) unsafe fn ent_route_lookup_inner(
     section: Section<'_>,
     entity_id: i64,
-    homes: *mut i64,
-    max: u32,
+    homes: &mut [i64],
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -87,7 +51,7 @@ pub(crate) unsafe fn ent_route_lookup_inner(
         if let Ok(mid) = sift_host::sort::try_binary_search_u64(u64::from(start), u64::from(end), |mid| {
             Ok(get_i64(v.s, v.ids, mid as u32)?.cmp(&entity_id))
         })? {
-            return ent_route_view_homes_inner(&v, mid as u32, homes, max, out);
+            return ent_route_view_homes_inner(&v, mid as u32, homes, out);
         }
         Ok(())
     }
@@ -99,23 +63,15 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
     max: u32,
     nhomes: &mut u32,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut kind = 0;
     unsafe {
-        let mut n = 0u32;
-        let st = ent_route_lookup_inner(m.ent_route.get(), entity_id, homes, max, &mut n);
-        if st.is_ok() {
-            *nhomes = n;
-            kind = if n == 0 {
-                0
-            } else if n == 1 {
-                1
-            } else {
-                2
-            };
-        }
-        st
+        ent_route_lookup_inner(
+            m.ent_route.get(),
+            entity_id,
+            sift_pg_base::guard::opt_slice_mut(homes, max as usize),
+            nhomes,
+        )
     }?;
-    Ok(kind)
+    Ok((*nhomes).min(2))
 }
 pub unsafe fn sift_rs_f2a_scope_member_keys(
     m: &SiftScopeMetaC,
@@ -125,16 +81,11 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let keys = sift_pg_base::guard::opt_slice_mut(keys, max as usize);
         if !m.pair_ckpt_v2.is_empty() {
-            return crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_lookup(
-                m.pair_ckpt_v2.get(),
-                member,
-                keys,
-                max,
-                out,
-            );
+            return crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_lookup(m.pair_ckpt_v2.get(), member, keys, out);
         }
-        ent_route_lookup_inner(m.member_keys.get(), member, keys, max, &mut *out)
+        ent_route_lookup_inner(m.member_keys.get(), member, keys, &mut *out)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_member_keys_exact(

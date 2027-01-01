@@ -337,7 +337,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             if nm > 0 {
                 let mut ovec = vec![0u32; nr_usize];
                 let mut nw = 0u32;
-                if let Err(e) = sift_rs_f2a_scope_monthmap_granules(m, &*r, qr.month, ovec.as_mut_ptr(), nrefs, &mut nw)
+                if let Err(e) =
+                    sift_rs_f2a_scope_monthmap_granules(m, &*r, qr.month, &mut ovec[..nrefs as usize], &mut nw)
                 {
                     sift_scube_free(out);
                     return Err(e);

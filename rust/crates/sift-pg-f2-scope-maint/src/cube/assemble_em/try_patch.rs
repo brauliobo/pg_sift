@@ -437,7 +437,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             out.put(&d)?;
         }
         end_sec_footer(&mut *out, &mut dir, &mut nsec, s, old_nnodes + pat_nnodes, 0, pool_l1)?;
-        sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, &mut s)?;
+        sift_rs_f2a_emit_begin_section(out, &mut dir, &mut nsec, SEC_SCOPE_TOPK, &mut s)?;
         let (topk_flags, topk_delta) = sift_rs_f2a_scope_topk_append_blocks(old, patched.topk.get(), out)?;
         dir[nsec as usize].flags = topk_flags;
         sift_emit_end_section(out, &mut dir[..(*(&mut nsec) as usize) + 1], &mut nsec, s);
@@ -609,13 +609,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 out,
                 &mut dir,
                 &mut nsec,
-                em,
+                &*em,
                 &mut hdr,
                 old_nl2,
                 old_nnodes + pat_nnodes,
-                keydir.as_ptr(),
-                nkeydir,
-                if use_opt { &raw mut opt_wr } else { ptr::null_mut() },
+                &keydir[..nkeydir as usize],
+                use_opt.then_some(&mut opt_wr),
                 &[],
             );
         }

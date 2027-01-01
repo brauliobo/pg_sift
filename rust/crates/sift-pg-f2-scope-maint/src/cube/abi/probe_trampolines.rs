@@ -192,20 +192,26 @@ unsafe extern "C" fn route_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMember
     unsafe {
         let st = box_state(arg);
         rs_out(SiftScopeMemberSpanC::default(), |o| {
-            crate::f2::cube::route::ops::sift_rs_f2a_route_member(st.cast(), pos, &mut *o)
+            crate::f2::cube::route::route_member_inner(&*st.cast(), pos, &mut *o)
         })
     }
 }
 unsafe extern "C" fn route_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
     unsafe {
         let st = box_state(arg);
-        rs_out(0u32, |o| crate::f2::cube::route::ops::sift_rs_f2a_route_ordinal(st.cast(), pos, &mut *o))
+        rs_out(0u32, |o| {
+            *o = crate::cube::route::ops::route_ordinal(&*st.cast(), pos)?;
+            Ok(())
+        })
     }
 }
 unsafe extern "C" fn route_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     unsafe {
         let st = box_state(arg);
-        rs_out(0i64, |o| crate::f2::cube::route::ops::sift_rs_f2a_route_key(st.cast(), pos, o))
+        rs_out(0i64, |o| {
+            *o = crate::cube::route::ops::route_key(&*st.cast(), pos)?;
+            Ok(())
+        })
     }
 }
 unsafe extern "C" fn route_pr_close(arg: *mut c_void) {
