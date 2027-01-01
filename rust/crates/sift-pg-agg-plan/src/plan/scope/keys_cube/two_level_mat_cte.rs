@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::exprs;
 use sift_pg_sys::pg as sys;
-use sift_scope_plan::union_probe::UnionProbeMemoEntry;
+use sift_scope_plan::union_probe::UnionScope;
 
 type Expr<'p> = PgRef<'p, sys::Node>;
 
@@ -165,7 +165,7 @@ pub(super) fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Re
     if nlegs != 1 || !single_pairs(pl, ord)? {
         return Ok(false);
     }
-    let mut matched: Option<(Query<'_>, UnionProbeMemoEntry)> = None;
+    let mut matched: Option<(Query<'_>, UnionScope)> = None;
     for idx in 0..2 {
         let primary_sub = sublinks[idx];
         let cover_sub = sublinks[1 - idx];

@@ -11,8 +11,6 @@ use sift_scope_plan::union_probe::OID_INT2;
 use sift_scope_plan::union_probe::OID_INT4;
 use sift_scope_plan::union_probe::OID_INT8;
 use sift_scope_plan::union_probe::ScopeIndexOidCache;
-use sift_scope_plan::union_probe::UnionProbeMemoCache;
-use sift_scope_plan::union_probe::UnionProbeMemoEntry;
 use sift_scope_plan::union_probe::check_union_probe_cost;
 use sift_scope_plan::union_probe::estimate_union_probe_rows;
 use sift_scope_plan::union_probe::find_index_attno;
@@ -202,22 +200,6 @@ fn union_probe_core_caches_and_costing() {
     assert_eq!(ixc.get(888), None);
     ixc.invalidate();
     assert_eq!(ixc.get(999), None);
-
-    let mut memo = UnionProbeMemoCache::new();
-    let e = UnionProbeMemoEntry {
-        inval: 7,
-        cid: 2,
-        matched: true,
-        scope_ix: 100,
-        scope_ord: 1,
-        target_key: 42,
-        key_type: OID_INT8,
-        via_rel: 200,
-    };
-    memo.put(1, 0x1000, e);
-    assert_eq!(memo.get(1, 0x1000, 7, 2), Some(e));
-    assert_eq!(memo.get(1, 0x1000, 8, 2), None);
-    assert_eq!(memo.get(2, 0x1000, 7, 2), None);
 }
 
 #[test]

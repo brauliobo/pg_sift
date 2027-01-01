@@ -20,7 +20,7 @@ use sift_pg_sys::pg::{
     SpecialJoinInfo, Var,
 };
 use sift_scope_plan::union_probe::{
-    JT_INNER, JT_SEMI, JT_UNIQUE_INNER, JT_UNIQUE_OUTER, UnionProbeMemoEntry, UnionProbePlan, check_union_probe_cost,
+    JT_INNER, JT_SEMI, JT_UNIQUE_INNER, JT_UNIQUE_OUTER, UnionProbePlan, UnionScope, check_union_probe_cost,
     estimate_union_probe_rows, i64_eq_func, orient_union_semi_join,
 };
 
@@ -152,7 +152,7 @@ fn fixed_via_key<'p>(
     plan: Planning<'p>,
     rows: Rel<'p>,
     key: Expr<'p>,
-    scope: &UnionProbeMemoEntry,
+    scope: &UnionScope,
 ) -> Result<Option<i64>, SiftError> {
     let root = plan.root();
     let is_via = |&rti: &u32| root.rte(rti).is_some_and(|entry| entry.relid() == scope.via_rel);

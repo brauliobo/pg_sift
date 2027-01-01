@@ -2,8 +2,6 @@
 //! match memo cache, and join orientation/cost/cardinality heuristics
 //! (`src/agg/scope/union_semi_probe.c`).
 
-use std::collections::HashMap;
-
 /// PostgreSQL type OIDs (`catalog/pg_type_d.h`).
 pub const OID_INT2: u32 = 21;
 pub const OID_INT4: u32 = 23;
@@ -313,45 +311,12 @@ impl ScopeIndexOidCache {
     }
 }
 
-/// Cached union-probe match result for one `Query*` in one planning cycle.
+/// The scope that a union of two member lists selects, and the key it selects the members by.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
-pub struct UnionProbeMemoEntry {
-    pub inval: u64,
-    pub cid: u32,
-    pub matched: bool,
+pub struct UnionScope {
     pub scope_ix: u32,
     pub scope_ord: i32,
     pub target_key: i64,
     pub key_type: u32,
     pub via_rel: u32,
-}
-
-/// Per-plan memo cache for `sift_agg_scope_match_union_probe` keyed by `Query*` address.
-#[derive(Clone, Debug, Default)]
-pub struct UnionProbeMemoCache {
-    epoch: u64,
-    entries: HashMap<usize, UnionProbeMemoEntry>,
-}
-
-impl UnionProbeMemoCache {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn ensure_epoch(&mut self, plan_epoch: u64) {
-        if self.epoch != plan_epoch {
-            self.entries.clear();
-            self.epoch = plan_epoch;
-        }
-    }
-
-    pub fn get(&mut self, plan_epoch: u64, subq_addr: usize, inval: u64, cid: u32) -> Option<UnionProbeMemoEntry> {
-        self.ensure_epoch(plan_epoch);
-        self.entries.get(&subq_addr).copied().filter(|e| e.inval == inval && e.cid == cid)
-    }
-
-    pub fn put(&mut self, plan_epoch: u64, subq_addr: usize, entry: UnionProbeMemoEntry) {
-        self.ensure_epoch(plan_epoch);
-        self.entries.insert(subq_addr, entry);
-    }
 }

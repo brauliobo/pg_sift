@@ -18,8 +18,7 @@ use core::cell::RefCell;
 use sift_host::SiftError;
 use sift_pg_sys::pg::{SetOperation, SetOperationStmt};
 use sift_scope_plan::union_probe::{
-    ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry, find_index_attno, i64_eq_func, i64_fits_type,
-    plan_pair_probe,
+    ScopeIndexOidCache, UnionScope, find_index_attno, i64_eq_func, i64_fits_type, plan_pair_probe,
 };
 #[cfg(feature = "host-pg")]
 pub(super) mod members;
@@ -35,20 +34,15 @@ const OPFAMILY_REL_ID: u64 = 2753;
 const RELATION_REL_ID: u64 = 1259;
 sift_pg_base::pg_backend_local! {
     static SCOPE_INDEXES: RefCell<ScopeIndexOidCache> = RefCell::new(ScopeIndexOidCache::new());
-    static MATCHES: RefCell<UnionProbeMemoCache> = RefCell::new(UnionProbeMemoCache::new());
 }
 pub extern "C" fn sift_rs_union_ix_cache_inval_cb() {
     SCOPE_INDEXES.with(|indexes| indexes.borrow_mut().invalidate());
 }
 /// The scope with two lists of members whose union `query` selects.
-pub(crate) fn find_union_scope(query: Query<'_>) -> Result<Option<UnionProbeMemoEntry>, SiftError> {
-    let Some((scope_am, has_memo, plan, inval, cid)) = union_match_precheck(query)? else {
+pub(crate) fn find_union_scope(query: Query<'_>) -> Result<Option<UnionScope>, SiftError> {
+    let Some(scope_am) = union_match_precheck(query)? else {
         return Ok(None);
     };
-    let address = query.as_ptr() as usize;
-    if has_memo && let Some(known) = MATCHES.with(|memo| memo.borrow_mut().get(plan, address, inval, cid)) {
-        return Ok(known.matched.then_some(known));
-    }
     let cached = SCOPE_INDEXES.with(|indexes| indexes.borrow().get(scope_am).map(<[u32]>::to_vec));
     let indexes = match cached {
         Some(indexes) => indexes,
@@ -58,26 +52,12 @@ pub(crate) fn find_union_scope(query: Query<'_>) -> Result<Option<UnionProbeMemo
             indexes
         }
     };
-    let mut found = UnionProbeMemoEntry {
-        inval,
-        cid,
-        matched: false,
-        scope_ix: 0,
-        scope_ord: 0,
-        target_key: 0,
-        key_type: 0,
-        via_rel: 0,
-    };
     for scope_ix in indexes {
         if let Some((scope_ord, target_key, key_type, via_rel)) = union_try_match_ix(query, scope_am, scope_ix)? {
-            found = UnionProbeMemoEntry { matched: true, scope_ix, scope_ord, target_key, key_type, via_rel, ..found };
-            break;
+            return Ok(Some(UnionScope { scope_ix, scope_ord, target_key, key_type, via_rel }));
         }
     }
-    if has_memo {
-        MATCHES.with(|memo| memo.borrow_mut().put(plan, address, found));
-    }
-    Ok(found.matched.then_some(found))
+    Ok(None)
 }
 #[inline]
 fn datum_to_i64(val: u64, typid: u32) -> Option<i64> {
@@ -220,7 +200,7 @@ pub fn union_probe_twohop(
         Ok(found)
     }
 }
-fn union_match_precheck(subq: Query<'_>) -> Result<Option<(u32, bool, u64, u64, u32)>, SiftError> {
+fn union_match_precheck(subq: Query<'_>) -> Result<Option<u32>, SiftError> {
     let _ = cat::tail::watched_snapshot()?;
     let ci = cat::tail::catalog_state()?;
     let scope_am = ci.0 as u32;
@@ -233,8 +213,7 @@ fn union_match_precheck(subq: Query<'_>) -> Result<Option<(u32, bool, u64, u64, 
     {
         return Ok(None);
     }
-    let memo = cat::tail::plan_memo_state()?;
-    Ok(Some((scope_am, memo.0 != 0, memo.1, ci.2, ci.3 as u32)))
+    Ok(Some(scope_am))
 }
 fn depend_refs_step(drel: NodeOpt<'_>, ref_class: u64, in_list: u64, obj_class: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
