@@ -31,7 +31,6 @@ pub unsafe fn sift_rs_skip_query(
             return Err(oom_err());
         }
         let qr = &mut *q;
-        qr.p = p;
         qr.ent = [-1; SKIP_NKINDS + 1];
         let point = pr.op == (SIFT_COL_CMP_EQ as i32) || pr.op == (SIFT_COL_CMP_IN as i32);
         let store = sift_f2d_col_def_store(def.cast());
@@ -40,6 +39,13 @@ pub unsafe fn sift_rs_skip_query(
                 return Ok(());
             }
             qr.is_int = true;
+            qr.op = pr.op as u32;
+            if qr.op < SIFT_COL_CMP_IN {
+                let Some(value) = sift_pg_base::guard::opt_slice(pr.vals, pr.nvals.max(0) as usize).first() else {
+                    return Ok(());
+                };
+                qr.scalar = value.v_bits as i64;
+            }
             qr.ent[SkipKind::IntBitset64 as usize] = find_entry(rr, pr.col, SkipKind::IntBitset64);
             qr.ent[SkipKind::ExactSet as usize] = find_entry(rr, pr.col, SkipKind::ExactSet);
             if (pr.op == (SIFT_COL_CMP_IN as i32) || pr.op == (SIFT_COL_CMP_NOTIN as i32))

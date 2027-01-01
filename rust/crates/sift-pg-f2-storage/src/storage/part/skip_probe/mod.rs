@@ -55,7 +55,8 @@ pub struct CSkipReader {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSkipQuery {
-    p: *const CColPred,
+    scalar: i64,
+    op: u32,
     is_int: bool,
     ent: [c_int; SKIP_NKINDS + 1],
     hashes: *mut u64,
@@ -114,32 +115,30 @@ fn verdict_of(any: bool, all: bool, no_nulls: bool) -> c_int {
         SIFT_SKIP_MAY_MATCH
     }
 }
-fn int_holds(p: &CColPred, v: i64) -> bool {
-    let vals = unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) };
-    match p.op as u32 {
-        SIFT_COL_CMP_EQ => v == (vals[0].v_bits as i64),
-        SIFT_COL_CMP_NE => v != (vals[0].v_bits as i64),
-        SIFT_COL_CMP_LT => v < (vals[0].v_bits as i64),
-        SIFT_COL_CMP_LE => v <= (vals[0].v_bits as i64),
-        SIFT_COL_CMP_GT => v > (vals[0].v_bits as i64),
-        SIFT_COL_CMP_GE => v >= (vals[0].v_bits as i64),
+fn int_holds(q: &CSkipQuery, v: i64) -> bool {
+    match q.op {
+        SIFT_COL_CMP_EQ => v == q.scalar,
+        SIFT_COL_CMP_NE => v != q.scalar,
+        SIFT_COL_CMP_LT => v < q.scalar,
+        SIFT_COL_CMP_LE => v <= q.scalar,
+        SIFT_COL_CMP_GT => v > q.scalar,
+        SIFT_COL_CMP_GE => v >= q.scalar,
         _ => {
-            let found = vals.iter().any(|x| (x.v_bits as i64) == v);
-            found == (p.op == (SIFT_COL_CMP_IN as i32))
+            let set = unsafe { sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize) };
+            set.binary_search(&v).is_ok() == (q.op == SIFT_COL_CMP_IN)
         }
     }
 }
 fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
-    let p = unsafe { &*q.p };
-    let c = if p.nvals > 0 && !p.vals.is_null() { unsafe { (&*p.vals).v_bits as i64 } } else { 0 };
-    match p.op as u32 {
+    let c = q.scalar;
+    match q.op {
         SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE => {
             let diff = (c as u64).wrapping_sub(base as u64);
             let hit = if diff < SKIP_SPAN { 1u64 << diff } else { 0 };
-            if p.op == (SIFT_COL_CMP_EQ as i32) { hit } else { !hit }
+            if q.op == SIFT_COL_CMP_EQ { hit } else { !hit }
         }
         SIFT_COL_CMP_LT | SIFT_COL_CMP_GE | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT => {
-            let incl = u64::from(p.op == (SIFT_COL_CMP_LE as i32) || p.op == (SIFT_COL_CMP_GT as i32));
+            let incl = u64::from(q.op == SIFT_COL_CMP_LE || q.op == SIFT_COL_CMP_GT);
             let d = (c as u64).wrapping_sub(base as u64);
             let hit = if c < base {
                 0
@@ -149,7 +148,7 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
                 let n = d + incl;
                 if n >= SKIP_SPAN { !0u64 } else { (1u64 << n) - 1 }
             };
-            if p.op == (SIFT_COL_CMP_LT as i32) || p.op == (SIFT_COL_CMP_LE as i32) { hit } else { !hit }
+            if q.op == SIFT_COL_CMP_LT || q.op == SIFT_COL_CMP_LE { hit } else { !hit }
         }
         _ => {
             let ivals = unsafe { sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize) };
@@ -162,14 +161,13 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
                 }
                 hit |= 1u64 << diff;
             }
-            if p.op == (SIFT_COL_CMP_IN as i32) { hit } else { !hit }
+            if q.op == SIFT_COL_CMP_IN { hit } else { !hit }
         }
     }
 }
 use sift_granule::skip::hash_in_sorted_bytes as hash_in;
 fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
     unsafe {
-        let p = &*q.p;
         match d.kind {
             2 => {
                 if pay.len() != 16 {
@@ -189,12 +187,6 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                     return SIFT_SKIP_MAY_MATCH;
                 }
                 if q.is_int {
-                    let set_op = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
-                    let ivals = if q.ivals.is_null() {
-                        &[]
-                    } else {
-                        sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize)
-                    };
                     let mut any = false;
                     let mut all = true;
                     for i in 0..nd {
@@ -209,11 +201,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                             pay[o + 6],
                             pay[o + 7],
                         ]);
-                        let yes = if set_op {
-                            ivals.binary_search(&v).is_ok() == (p.op == (SIFT_COL_CMP_IN as i32))
-                        } else {
-                            int_holds(p, v)
-                        };
+                        let yes = int_holds(q, v);
                         any |= yes;
                         all &= yes;
                     }
