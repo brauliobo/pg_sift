@@ -32,6 +32,11 @@ impl<'m> TempFile<'m> {
         // SAFETY: this owner keeps the file open.
         unsafe { c::buffile_seek(self.file.as_ptr(), 0, 0, 0) }
     }
+    /// Moves to `offset` bytes from the start.
+    pub fn seek(&mut self, offset: i64) -> Result<(), SiftError> {
+        // SAFETY: this owner keeps the file open.
+        unsafe { c::buffile_seek(self.file.as_ptr(), 0, offset, 0) }
+    }
     pub fn read_exact(&mut self, bytes: &mut [u8]) -> Result<(), SiftError> {
         // SAFETY: this owner keeps the file open.
         unsafe { c::buffile_read_exact(self.file.as_ptr(), bytes.as_mut_ptr(), bytes.len()) }

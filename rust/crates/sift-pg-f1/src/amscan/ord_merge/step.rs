@@ -1,290 +1,178 @@
 use super::*;
-use sift_abi::ffi::CItemPointerData;
-unsafe fn cand_cmp(g: &OrdMerge, a: &OrdMergeCurC, b: &OrdMergeCurC, text: bool) -> c_int {
-    unsafe {
-        if a.cls != b.cls {
-            return if a.cls < b.cls { -1 } else { 1 };
-        }
-        if text && a.cls == 1 {
-            let c = crate::table::col::gorder::meta::sift_cgord_str_order(
-                a.str_buf.as_ptr() as *const c_char,
-                a.slen,
-                b.str_buf.as_ptr() as *const c_char,
-                b.slen,
-                g.collid,
-            );
-            if c != 0 {
-                return if (c < 0) != g.desc { -1 } else { 1 };
-            }
-        } else if a.k != b.k {
-            return if (a.k < b.k) != g.desc { -1 } else { 1 };
-        }
-        if a.tid < b.tid {
-            -1
-        } else if a.tid > b.tid {
-            1
-        } else {
-            0
-        }
-    }
+use crate::amscan::{GORD_TREE_MIN, key_to_tid_d};
+use crate::table::col::gorder::meta::sift_cgord_str_order;
+use core::cmp::Ordering as Order;
+/// The order of two strings of the merged keys under their collation.
+pub(super) fn str_order(a: &[u8], b: &[u8], collid: u32) -> Order {
+    // SAFETY: both slices are live for the call.
+    let c =
+        unsafe { sift_cgord_str_order(a.as_ptr().cast(), a.len() as u32, b.as_ptr().cast(), b.len() as u32, collid) };
+    c.cmp(&0)
 }
-unsafe fn text_before(g: &OrdMerge, a: &OrdMergeCurC, b: &OrdMergeCurC) -> bool {
-    unsafe {
-        if !a.have {
-            return false;
-        }
-        if !b.have {
-            return true;
-        }
-        cand_cmp(g, a, b, g.collid != 0) < 0
-    }
+fn order(h: &MergeHead, a: &Cur, b: &Cur, text: bool) -> Order {
+    let directed = |o: Order| if h.desc { o.reverse() } else { o };
+    let keys = || {
+        if text && a.cls == 1 { str_order(a.text(), b.text(), h.collid) } else { a.k.cmp(&b.k) }
+    };
+    a.cls.cmp(&b.cls).then_with(|| directed(keys())).then_with(|| a.tid.cmp(&b.tid))
 }
-unsafe fn text_replay(g: &OrdMerge, j: c_int) {
-    unsafe {
-        let (k, mut w) = (g.ncur, j);
-        let mut node = (k + j) / 2;
+impl OrdMerge<'_> {
+    fn before(&self, a: usize, b: usize) -> bool {
+        let (a, b) = (&self.cur[a], &self.cur[b]);
+        a.have && (!b.have || order(&self.h, a, b, self.h.collid != 0).is_lt())
+    }
+    /// Plays the matches of leaf `j` up to the root.
+    fn replay(&mut self, j: usize) {
+        let mut winner = j;
+        let mut node = (self.ncur + j) / 2;
         while node >= 1 {
-            let tn = *g.tree.add(node as usize);
-            if text_before(g, &**g.cur.add(tn as usize), &**g.cur.add(w as usize)) {
-                *g.tree.add(node as usize) = w;
-                w = tn;
+            let loser = self.tree[node] as usize;
+            if self.before(loser, winner) {
+                self.tree[node] = winner as c_int;
+                winner = loser;
             }
             node /= 2;
         }
-        *g.tree = w;
+        self.tree[0] = winner as c_int;
     }
-}
-unsafe fn text_tournament(g: &mut OrdMerge) -> Result<(), SiftError> {
-    unsafe {
-        let k = g.ncur as usize;
-        let win = palloc_typed::<c_int>((2 * k).max(2))?;
-        let body = (|| -> Result<(), SiftError> {
-            if g.tree.is_null() {
-                g.tree = alloc_in_typed::<c_int>(g.cxt, k.max(1))?;
-            }
-            for j in 0..k {
-                *win.add(k + j) = j as i32;
-            }
-            for i in (1..k).rev() {
-                let a = *win.add(2 * i);
-                let b = *win.add(2 * i + 1);
-                let a_wins = text_before(g, &**g.cur.add(a as usize), &**g.cur.add(b as usize));
-                *win.add(i) = if a_wins { a } else { b };
-                *g.tree.add(i) = if a_wins { b } else { a };
-            }
-            *g.tree = if k > 1 { *win.add(1) } else { 0 };
-            Ok(())
-        })();
-        pg_free(win);
-        body
-    }
-}
-unsafe fn gord_next_tree(
-    g: &mut OrdMerge,
-    key: &mut i64,
-    isnull: &mut bool,
-    tid: &mut CItemPointerData,
-) -> Result<bool, SiftError> {
-    unsafe {
-        if !g.started {
-            g.prev = ptr::null_mut();
-            for i in 0..g.ncur as usize {
-                cur_start(g, &mut **g.cur.add(i))?;
-            }
-            text_tournament(g)?;
-            g.started = true;
+    /// Builds the tournament of the cursors: `tree[0]` the winner and `tree[1..]` the loser of each match.
+    fn tournament(&mut self) -> Result<(), SiftError> {
+        let k = self.ncur;
+        if self.tree.is_empty() {
+            self.tree = self.cxt.alloc_zeroed_slice(k.max(1))?;
         }
-        while g.ncur > 0 {
-            let best = *g.cur.add(*g.tree as usize);
-            if !(*best).have {
+        let mut win = vec![0usize; (2 * k).max(2)];
+        for j in 0..k {
+            win[k + j] = j;
+        }
+        for i in (1..k).rev() {
+            let (a, b) = (win[2 * i], win[2 * i + 1]);
+            let a_wins = self.before(a, b);
+            win[i] = if a_wins { a } else { b };
+            self.tree[i] = if a_wins { b } else { a } as c_int;
+        }
+        self.tree[0] = if k > 1 { win[1] as c_int } else { 0 };
+        Ok(())
+    }
+    fn entry(&self, at: usize) -> OrdEntry {
+        let c = &self.cur[at];
+        OrdEntry { key: c.k, isnull: c.cls != 1, tid: key_to_tid_d(c.tid), src: c.src }
+    }
+    fn given(&self, at: usize) -> Given {
+        let c = &self.cur[at];
+        Given { cls: c.cls, key: c.k, tid: c.tid }
+    }
+    fn next_by_tree(&mut self) -> Result<Option<OrdEntry>, SiftError> {
+        if !self.started {
+            self.prev = None;
+            self.start()?;
+            self.tournament()?;
+            self.started = true;
+        }
+        while self.ncur > 0 {
+            let best = self.tree[0] as usize;
+            let c = &self.cur[best];
+            if !c.have {
                 break;
             }
-            *key = (*best).k;
-            *isnull = (*best).cls != 1;
-            *tid = key_to_tid_d((*best).tid);
-            let same_val = if g.collid != 0 && (*best).cls == 1 {
-                g.last_len == (*best).slen
-                    && crate::guard::opt_slice(g.last_str.as_ptr(), (*best).slen as usize)
-                        == crate::guard::opt_slice((*best).str_buf.as_ptr(), (*best).slen as usize)
-            } else {
-                g.last_key == (*best).k
-            };
-            let dup = g.last_set && g.last_cls == (*best).cls && g.last_tid == (*best).tid && same_val;
-            g.repeat |= dup;
-            g.prev = best;
+            let (entry, given) = (self.entry(best), self.given(best));
+            let text = self.h.collid != 0 && c.cls == 1;
+            let dup = self.last.is_some_and(|l| {
+                l.cls == given.cls
+                    && l.tid == given.tid
+                    && if text { self.last_text() == c.text() } else { l.key == c.k }
+            });
+            self.repeat |= dup;
+            self.prev = Some(best);
             if !dup {
-                g.last_set = true;
-                g.last_cls = (*best).cls;
-                g.last_key = (*best).k;
-                g.last_tid = (*best).tid;
-                if g.collid != 0 && (*best).cls == 1 {
-                    let sl = (*best).slen as usize;
-                    if sl > 0 {
-                        sift_pg_base::guard::copy_opt((*best).str_buf.as_ptr(), g.last_str.as_mut_ptr(), sl);
-                    }
-                    g.last_len = (*best).slen;
+                self.last = Some(given);
+                if text {
+                    let s = self.cur[best].text();
+                    self.last_str[..s.len()].copy_from_slice(s);
+                    self.last_len = s.len() as u32;
                 }
             }
-            cur_next(g, &mut *best)?;
-            text_replay(g, (*best).slot);
+            self.advance(best)?;
+            self.replay(best);
             if !dup {
-                return Ok(true);
+                return Ok(Some(entry));
             }
         }
-        Ok(false)
+        Ok(None)
     }
-}
-unsafe fn gord_pick(g: &mut OrdMerge) -> Option<usize> {
-    unsafe {
-        if g.ncur == 2 {
-            let a = *g.cur;
-            let b = *g.cur.add(1);
-            let best = if !(*b).have || ((*a).have && cand_cmp(g, &*a, &*b, false) < 0) { a } else { b };
-            return (*best).have.then_some((*best).slot as usize);
+    /// The cursor with the first entry, when any has one.
+    fn pick(&mut self) -> Option<usize> {
+        let (h, cur) = (&self.h, &self.cur[..self.ncur]);
+        let cmp = |a: usize, b: usize| order(h, &cur[a], &cur[b], false);
+        if cur.len() == 2 {
+            let best = if !cur[1].have || (cur[0].have && cmp(0, 1).is_lt()) { 0 } else { 1 };
+            return cur[best].have.then_some(best);
         }
-        let mut best = g.prev;
-        let need_scan =
-            best.is_null() || !(*best).have || (!g.runner.is_null() && cand_cmp(g, &*best, &*g.runner, false) >= 0);
-        if need_scan {
-            best = ptr::null_mut();
-            g.runner = ptr::null_mut();
-            for i in 0..g.ncur as usize {
-                let c = *g.cur.add(i);
-                if !(*c).have {
-                    continue;
-                }
-                if best.is_null() || cand_cmp(g, &*c, &*best, false) < 0 {
-                    g.runner = best;
-                    best = c;
-                } else if g.runner.is_null() || cand_cmp(g, &*c, &*g.runner, false) < 0 {
-                    g.runner = c;
+        let mut best = self.prev;
+        if best.is_none_or(|b| !cur[b].have || self.runner.is_some_and(|r| cmp(b, r).is_ge())) {
+            best = None;
+            let mut runner = None;
+            for i in (0..cur.len()).filter(|&i| cur[i].have) {
+                if best.is_none_or(|b| cmp(i, b).is_lt()) {
+                    runner = best;
+                    best = Some(i);
+                } else if runner.is_none_or(|r| cmp(i, r).is_lt()) {
+                    runner = Some(i);
                 }
             }
+            self.runner = runner;
         }
-        best.as_ref().map(|c| c.slot as usize)
+        best
     }
-}
-pub(crate) unsafe fn ordm_next_impl(
-    g: &mut OrdMerge,
-    key: &mut i64,
-    isnull: &mut bool,
-    tid: &mut CItemPointerData,
-) -> Result<bool, SiftError> {
-    unsafe {
-        g.repeat = false;
-        if g.collid != 0 || (g.ncur > GORD_TREE_MIN && g.in_arr.is_null() && !g.ends && !g.gm && !g.short_) {
-            return gord_next_tree(g, key, isnull, tid);
+    pub(crate) fn next(&mut self) -> Result<Option<OrdEntry>, SiftError> {
+        self.repeat = false;
+        if self.h.collid != 0
+            || (self.ncur > GORD_TREE_MIN as usize
+                && self.in_arr.is_empty()
+                && !self.ends
+                && !self.gm
+                && !self.h.short_)
+        {
+            return self.next_by_tree();
         }
-        if !g.started {
-            for i in 0..g.ncur as usize {
-                cur_start(g, &mut **g.cur.add(i))?;
-            }
-            g.started = true;
-            g.prev = ptr::null_mut();
+        if !self.started {
+            self.start()?;
+            self.started = true;
+            self.prev = None;
         }
-        if g.ncur == 1 {
-            let best = *g.cur;
-            while !g.short_ && !(*best).have && gord_in_advance(g)? {}
-            if g.short_ || !(*best).have {
-                return Ok(false);
+        if self.ncur == 1 {
+            while !self.h.short_ && !self.cur[0].have && self.in_advance()? {}
+            if self.h.short_ || !self.cur[0].have {
+                return Ok(None);
             }
-            *key = (*best).k;
-            *isnull = (*best).cls != 1;
-            *tid = key_to_tid_d((*best).tid);
-            g.prev = best;
-            cur_next(g, &mut *best)?;
-            return Ok(true);
+            let entry = self.entry(0);
+            self.prev = Some(0);
+            self.advance(0)?;
+            return Ok(Some(entry));
         }
         loop {
             let best = loop {
-                if g.short_ {
-                    return Ok(false);
+                if self.h.short_ {
+                    return Ok(None);
                 }
-                if let Some(slot) = gord_pick(g) {
-                    break *g.cur.add(slot);
+                if let Some(at) = self.pick() {
+                    break at;
                 }
-                if !gord_in_advance(g)? {
-                    return Ok(false);
+                if !self.in_advance()? {
+                    return Ok(None);
                 }
             };
-            *key = (*best).k;
-            *isnull = (*best).cls != 1;
-            *tid = key_to_tid_d((*best).tid);
-            if best != g.prev
-                && g.last_set
-                && g.last_cls == (*best).cls
-                && g.last_tid == (*best).tid
-                && g.last_key == (*best).k
-            {
-                g.repeat = true;
-                g.prev = best;
-                cur_next(g, &mut *best)?;
-                continue;
+            let (entry, given) = (self.entry(best), self.given(best));
+            let dup = self.prev != Some(best) && self.last == Some(given);
+            self.repeat |= dup;
+            self.prev = Some(best);
+            if !dup {
+                self.last = Some(given);
             }
-            g.prev = best;
-            g.last_set = true;
-            g.last_cls = (*best).cls;
-            g.last_key = (*best).k;
-            g.last_tid = (*best).tid;
-            cur_next(g, &mut *best)?;
-            return Ok(true);
-        }
-    }
-}
-pub(crate) unsafe fn ordm_state_impl(g: &OrdMerge, tid: &CItemPointerData) -> Result<c_int, SiftError> {
-    unsafe {
-        let c = g.prev;
-        if c.is_null() {
-            return Ok(SIFT_GORD_UNKNOWN);
-        }
-        if (*c).clean == 0 {
-            let mut cl = false;
-            host_result!(sift_rs_col_gorder_clean(&mut *g.src, (*c).src, &mut cl))?;
-            (*c).clean = if cl { 1 } else { 2 };
-        }
-        if (*c).clean == 1 {
-            return Ok(SIFT_GORD_EXACT);
-        }
-        let mut ex = SIFT_GORD_UNKNOWN;
-        host_result!(sift_rs_col_gorder_exact(&mut *g.src, (*c).src, tid_to_key_d(tid), &mut ex))?;
-        Ok(ex)
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_ordm_values(
-    g: &OrdMerge,
-    leaf: c_int,
-    seg: *const c_int,
-    tid: *const u64,
-    n: u32,
-    val: *mut i64,
-    st_arr: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_col_gorder_values(&mut *g.src, leaf, seg, tid, n, val, st_arr, err) }
-}
-pub(crate) unsafe fn sift_ordm_compact(g: &OrdMerge) -> bool {
-    unsafe {
-        for i in 0..g.ncur as usize {
-            if sift_col_gorder_compact(&*g.src, (*(*g.cur.add(i))).src, g.leaf) {
-                return true;
+            self.advance(best)?;
+            if !dup {
+                return Ok(Some(entry));
             }
         }
-        false
     }
-}
-pub(crate) fn sift_ordm_repeated(g: &OrdMerge) -> bool {
-    g.repeat
-}
-pub(crate) unsafe fn sift_ordm_src(g: &OrdMerge) -> c_int {
-    unsafe { (*g.prev).src }
-}
-pub(crate) fn sift_ordm_short(g: &OrdMerge) -> bool {
-    g.short_
-}
-pub(crate) fn sift_ordm_ends(g: &OrdMerge) -> bool {
-    g.ends
-}
-pub(crate) fn sift_ordm_group(g: &OrdMerge) -> c_int {
-    g.grouped
 }

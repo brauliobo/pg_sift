@@ -246,7 +246,7 @@ pub(crate) unsafe fn tbm_add_tuples_try(
     )
 }
 pub(crate) unsafe fn returns_str_pg(desc: *const sift_abi::PgTupleDesc, a: c_int, nleaves: c_int, json: bool) -> bool {
-    let (t, _, _, _) = unsafe { tdesc_attr(desc, a - 1, 0) };
+    let (t, _, _, _) = unsafe { tdesc_attr(&*desc, a - 1, 0) };
     !json && nleaves == 1 && (t == TEXTOID || t == VARCHAROID || t == UUIDOID)
 }
 pub(crate) unsafe fn amcanreturn_pg_try(
@@ -425,10 +425,9 @@ unsafe fn am_fast_init(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<
                 so.nfast += 1;
                 nulls[(a - 1) as usize] = false;
             }
-            let (ftup, mut off, fsz) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
-            so.ftup = ftup;
-            let mut tmp = vec![0u8; fsz];
-            sift_pg_base::guard::copy_opt(ftup.cast::<u8>(), tmp.as_mut_ptr(), fsz);
+            let (ftup, mut off) = form_index_tuple(desc, &vals, &nulls)?;
+            let mut tmp = ftup.to_vec();
+            so.ftup = ftup.as_mut_ptr().cast();
             for j in 0..so.nfast as usize {
                 let attno = so.fatt[j];
                 let (_, attlen, _, aligned) = tdesc_attr(desc, attno - 1, off);
@@ -443,11 +442,11 @@ unsafe fn am_fast_init(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<
                 );
                 off += attlen as usize;
             }
-            let (probe, _, psz) = form_index_tuple(desc, chk.as_ptr(), nulls.as_ptr())?;
-            if psz == fsz && crate::guard::opt_slice(probe.cast::<u8>(), psz) == tmp.as_slice() {
+            let (probe, _) = form_index_tuple(desc, &chk, &nulls)?;
+            if *probe == *tmp {
                 so.fast = 1;
             }
-            crate::pg::externs::pfree(probe.cast());
+            crate::pg::externs::pfree(probe.as_mut_ptr().cast());
         }
         Ok(())
     })();
@@ -560,9 +559,9 @@ pub(crate) unsafe fn emit_tuple_pg_try(
                             crate::pg::externs::pfree(so.itup.cast());
                             so.itup = ptr::null_mut();
                         }
-                        let (t, _, _) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
-                        so.itup = t;
-                        itup_ptr = t;
+                        let (t, _) = form_index_tuple(desc, &vals, &nulls)?;
+                        so.itup = t.as_mut_ptr().cast();
+                        itup_ptr = so.itup;
                     } else {
                         for j in 0..so.nfast as usize {
                             let col = *so.first.add(so.fatt[j] as usize) as usize;
@@ -581,9 +580,11 @@ pub(crate) unsafe fn emit_tuple_pg_try(
                         so.itup = ptr::null_mut();
                     }
                     let off = so.pos as usize * so.natts as usize;
-                    let (t, _, _) = form_index_tuple(desc, so.vals.add(off), so.nulls.add(off))?;
-                    so.itup = t;
-                    itup_ptr = t;
+                    let natts = so.natts as usize;
+                    let vals = crate::guard::opt_slice(so.vals.add(off), natts);
+                    let (t, _) = form_index_tuple(desc, vals, crate::guard::opt_slice(so.nulls.add(off), natts))?;
+                    so.itup = t.as_mut_ptr().cast();
+                    itup_ptr = so.itup;
                 }
             }
             {

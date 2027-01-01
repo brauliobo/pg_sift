@@ -339,7 +339,6 @@ extern Size sift_rs_ks_run_cache_bytes(Size cdict_struct_bytes, uint32 n_codes, 
 extern SiftStatus sift_rs_maint_worker_step(Oid indexoid, bool last, int *out_res, SiftErrBuf *eb);
 extern void sift_rs_names_before_clear(void);
 extern void sift_rs_names_set_following(bool val);
-extern void sift_rs_ordm_release(void *arg);
 extern void sift_rs_scope_floor_lower_cb(SiftMetaPageData *meta, const SiftDirectoryData *dir, const SiftScopeStamps *mine);
 extern void sift_rs_scope_floor_put_cb(SiftMetaPageData *meta, const SiftScopeStamps *fs);
 extern void sift_rs_scope_probe_arm(int fail_at);
@@ -358,51 +357,6 @@ extern bool sift_rs_unit_spare_evict_one(void);
 extern uint64 sift_rs_unit_spare_oldest(void);
 #include "storage/itemptr.h"
 #include "col/col.h"
-typedef struct SiftOrdMerge SiftOrdMerge;
-typedef struct SiftOrdPend
-{
-	uint64		tid;
-	int64		key;
-	bool		check;
-	int			cur;			/* a text key: the source of the entry, whose string the key is the rank of (sift_ordm_pend_str) */
-} SiftOrdPend;
-typedef struct OrdMergeCur OrdMergeCur;
-struct SiftOrdMerge
-{
-	SiftColSource *src;
-	int			leaf;
-	bool		desc;
-	bool		nulls_first;
-	int			grouped;		/* the leaf the arrays are grouped by (the scan reads the group of its condition), -1 */
-	bool		bounded;		/* a range of the key: the rows with no value are not in it */
-	uint32		nin;			/* an IN list on the key: its values (in, ascending), the one the cursors are in is the iin-th of the scan (the last first, descending) */
-	uint32		iin;
-	int64	   *in;
-	int64		far;			/* the bound of the key at the end of the scan (the upper one ascending, the lower one descending), where a cursor with lazy set stops */
-	uint32		head;			/* the entries of a chunk decoded when the scan enters it (the rows asked for, shared by the sources, at least GORD_HEAD_MIN) */
-	int			ncur;
-	OrdMergeCur	  **cur;
-	bool		started;
-	OrdMergeCur	   *prev;			/* the source of the last entry given, and the best of the others at that time (NULL: the sources are scanned) */
-	OrdMergeCur	   *runner;
-	int		   *tree;			/* a text key: the tournament of the cursors, tree[0] the winner and tree[1..] the loser of each match (log2 of the sources compares a step, where the scan of them compares each) */
-	bool		ends;			/* some source is the ends of a segment's order */
-	bool		gm;				/* some source lists its rows group after group (no skip of an OFFSET) */
-	bool		short_;			/* a source of the ends is spent: the order is not known past the last entry given */
-	MemoryContext cxt;
-	SiftOrdPend  *pend;			/* the entries sift_ordm_skip took off the front that need the heap's word (sift_ordm_pending) */
-	uint32		npend;
-	uint32		cpend;
-	bool		last_set;
-	bool		repeat;			/* the last sift_ordm_next dropped an entry that repeated the one before it */
-	int			last_cls;
-	int64		last_key;
-	uint64		last_tid;
-	uint32		collid;			/* the keys are ranks of strings (a text key under this collation): entries compare by their strings, across sources */
-	uint32		last_len;
-	char		last_str[SIFT_CGORD_STR_MAX];
-	MemoryContextCallback release;
-};
 typedef struct ColScanOpaque
 {
 	SiftColScanHeader hdr;		/* first: the routing of the scan callbacks (col/am/format_ops.h) */

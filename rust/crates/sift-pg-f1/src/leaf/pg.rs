@@ -8,9 +8,9 @@ use sift_abi::handles::{
     SiftCUnitView, SiftCWbufHint, SiftCcPolicy, SiftColBatch, SiftColDict, SiftColFill, SiftColLeafMemo, SiftColPred,
     SiftColRel, SiftColRow, SiftColSchema, SiftColSegment, SiftColSel, SiftColUnit, SiftColValue, SiftColVisibility,
     SiftColWTest, SiftConnPred, SiftConnSpecs, SiftDirSnapshot, SiftF1ReaderOps, SiftF1Scan, SiftF1Src, SiftF1UnitSink,
-    SiftIxScan, SiftKeyMap, SiftKeyRange, SiftMergePolicy, SiftMetaPageData, SiftOrdMerge, SiftScopeFillHead,
-    SiftScopeSpec, SiftScopeSpecs, SiftSegEntry, SiftSegHeaderData, SiftSrcBound, SiftSrcDict, SiftSrcUnit,
-    SiftStarPush, SiftStoreQuals, SiftStreamWriter, SiftTombChan, TrackTriggerC, WbufKey,
+    SiftIxScan, SiftKeyMap, SiftKeyRange, SiftMergePolicy, SiftMetaPageData, SiftScopeFillHead, SiftScopeSpec,
+    SiftScopeSpecs, SiftSegEntry, SiftSegHeaderData, SiftSrcBound, SiftSrcDict, SiftSrcUnit, SiftStarPush,
+    SiftStoreQuals, SiftStreamWriter, SiftTombChan, TrackTriggerC, WbufKey,
 };
 use sift_abi::{
     HostBufFile, HostIndexOptInfo, HostMemTracker, HostRelOptInfo, HostSlot, HostWriteTarget, PgBitmapset,
@@ -546,7 +546,6 @@ queries! {
     scan_cache_register = sift_pg_f1_scan_cache_register() -> ();
     col_scan_install = sift_pg_f1_col_scan_install() -> ();
     scan_phase_visit = sift_pg_f1_scan_phase_visit() -> ();
-    memory_context_register_reset_callback = sift_pg_f1_memory_context_register_reset_callback(ptr: *mut SiftOrdMerge, cxt: *mut HostMemCtx) -> ();
     no_skip = sift_pg_f1_no_skip() -> (out_flag: bool);
     count_dead = sift_pg_f1_count_dead(value: u64) -> (out_flag: bool);
     no_hide = sift_pg_f1_no_hide() -> (out_flag: bool);

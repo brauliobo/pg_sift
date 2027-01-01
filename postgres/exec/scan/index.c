@@ -69,7 +69,6 @@ typedef struct F1A1Publish {
 } F1A1Publish;
 #define sift_rs_f1a1_cb ((uint64 (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u)) sift_vtbl_f1_host_pg[71])
 #define sift_rs_f1a1_cb_try ((SiftStatus (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u, uint64 *out, SiftErrBuf *err)) sift_vtbl_f1_host_pg[72])
-extern void sift_rs_ordm_release(void *arg);
 static set_rel_pathlist_hook_type prev_pathlist_hook;
 static ColScanAcc *f1a1_scan_acc;
 static uint64 f1a1_cb_call(uint32 id, void *a, void *b, void *c, void *d, uint64 u) {
@@ -84,13 +83,7 @@ static void f1a1_price_cb(Relation idx pg_attribute_unused(), ItemPointer tid, D
 static void f1a1_sample_cb(Relation idx pg_attribute_unused(), ItemPointer tid, Datum *v, bool *isn, bool alive, void *st) { (void) f1a1_cb_call(5, st, tid, v, isn, alive ? 1 : 0); }
 static BlockNumber f1a1_probe_next(ReadStream *s pg_attribute_unused(), void *d, void *pb) { return (BlockNumber) sift_rs_f1a1_cb(6, d, pb, NULL, NULL, 0); }
 static BlockNumber f1a1_feed_next(ReadStream *s pg_attribute_unused(), void *d, void *pb) { return (BlockNumber) f1a1_cb_call(7, d, pb, NULL, NULL, 0); }
-static bool f1a1_gbuf_evict(void *c pg_attribute_unused()) {
-	void	   *p = (void *) (uintptr_t) sift_rs_f1a1_cb(2, NULL, NULL, NULL, NULL, 0);
-	if (p == NULL)
-		return false;
-	sift_cache_free(p);
-	return true;
-}
+static bool f1a1_gbuf_evict(void *c pg_attribute_unused()) { return sift_rs_f1a1_cb(2, NULL, NULL, NULL, NULL, 0) != 0; }
 static void f1a1_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
 	if (prev_pathlist_hook)
@@ -148,12 +141,6 @@ void sift_pg_f1_col_scan_install(void) {
 	set_rel_pathlist_hook = f1a1_set_rel_pathlist;
 }
 void sift_pg_f1_scan_phase_visit(void) { sift_phase_visit(sift_resource_id(col_ordered_spill, ord_spill_visits, count)); }
-void sift_pg_f1_memory_context_register_reset_callback(void *ptr, void *cxt) {
-	SiftOrdMerge *g = ptr;
-	g->release.func = sift_rs_ordm_release;
-	g->release.arg = g;
-	MemoryContextRegisterResetCallback(cxt, &g->release);
-}
 SiftStatus sift_pg_f1_col_am_oid(uint64 *out_value, double *out_value2, double *out_value3, double *out_value4, double *out_value5, bool *out_flag, bool *out_flag2, uint32 *out_value6, SiftErrBuf *err) {
 	*out_value = (uint64) work_mem;
 	*out_value2 = seq_page_cost;

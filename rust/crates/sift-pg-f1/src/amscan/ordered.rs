@@ -1,27 +1,20 @@
+use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use crate::amscan::core::unordered_batch_impl;
-use crate::amscan::ord_merge::{
-    ordm_next_impl, ordm_open_from_impl, ordm_state_impl, sift_ordm_compact, sift_ordm_ends, sift_ordm_group,
-    sift_ordm_repeated,
-};
+use crate::amscan::ord_merge::{OrdEntry, OrdMerge, OrdSpec};
+use crate::amscan::pg::{OrdSort, OrdTuples, PairKey, ord_heap_key_pg_try};
 use crate::amscan::{
-    ColScanOpaqueC, OrdMerge, SIFT_GORD_CHECK, SIFT_GORD_DEAD, SIFT_GORD_UNKNOWN, SiftOrdBoundC, key_to_tid_d,
-    ord_check_open_pg_try, ord_fill_pg, ord_heap_key_pg_try, ord_index_rel, ord_open_heap_first_pg_try,
-    ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try, ord_sort_end_pg, ord_sort_next_pg_try,
-    ord_sort_perform_pg_try, ord_sort_put_pg_try, ord_spill_visit, ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb,
-    tid_to_key_d,
+    ColScanOpaqueC, SIFT_GORD_CHECK, SIFT_GORD_DEAD, SIFT_GORD_UNKNOWN, SiftOrdBoundC, key_to_tid_d,
+    ord_check_open_pg_try, ord_index_rel, ord_open_heap_first_pg_try, ord_snapshot, ord_spill_visit, ord_want_itup,
+    ord_work_mem_kb, tid_to_key_d,
 };
-use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
-    sift_host_buffile_write,
-};
-use crate::common::{alloc_zero_in_typed, allocset_create, pg_free, regrow_huge_in};
+use crate::common::{allocset_create, regrow_huge_in};
 use crate::scan::ggroups_gfree::{SiftColGroupsC, sift_rs_col_gorder_groups_next, sift_rs_col_gorder_groups_open};
 use crate::scan::source::{sift_rs_col_close, sift_rs_col_open};
 use crate::scan::{GOrdPairC, SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, bit_test};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::HostIndexScan;
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
@@ -29,31 +22,61 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZ
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::{McxtOps, McxtRef};
-const ORD_ROWS: c_int = 1 << 28;
-#[repr(C)]
-#[derive(Copy, Clone, Eq, PartialEq)]
-struct OrdRow {
-    g: i64,
-    k: i64,
-    tid: u64,
-    knull: bool,
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, TempFile};
+use sift_pg_base::zero::FromZeros;
+const ORD_ROWS: u32 = 1 << 28;
+/// A row of an ordered scan that the sources give in no order.
+#[derive(Copy, Clone, Eq, PartialEq, PartialOrd, Ord)]
+pub(super) struct OrdRow {
+    pub g: i64,
+    pub knull: bool,
+    pub k: i64,
+    pub tid: u64,
 }
-impl Ord for OrdRow {
-    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        self.g
-            .cmp(&other.g)
-            .then_with(|| self.knull.cmp(&other.knull))
-            .then_with(|| self.k.cmp(&other.k))
-            .then_with(|| self.tid.cmp(&other.tid))
+/// An array in a memory context that may grow past 1 GB.
+struct OrdBuf<T> {
+    ptr: NonNull<T>,
+    len: usize,
+    cap: usize,
+}
+impl<T: Copy> OrdBuf<T> {
+    const fn new() -> Self {
+        Self { ptr: NonNull::dangling(), len: 0, cap: 0 }
+    }
+    /// # Safety
+    /// `cx` is the context of the earlier calls, and lives as long as this array is used.
+    unsafe fn grow(&mut self, cx: *mut HostMemCtx, cap: usize) -> Result<(), SiftError> {
+        let cur = if self.cap == 0 { ptr::null_mut() } else { self.ptr.as_ptr().cast() };
+        // SAFETY: `cur` is the chunk of this array.
+        let raw = unsafe { regrow_huge_in(cx, cur, cap * size_of::<T>())? };
+        self.ptr = NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))?;
+        self.cap = cap;
+        Ok(())
+    }
+    fn push(&mut self, value: T) {
+        assert!(self.len < self.cap);
+        // SAFETY: the slot is inside the chunk.
+        unsafe { self.ptr.add(self.len).write(value) };
+        self.len += 1;
+    }
+    fn as_slice(&self) -> &[T] {
+        // SAFETY: the first `len` values are written.
+        unsafe { NonNull::slice_from_raw_parts(self.ptr, self.len).as_ref() }
+    }
+    fn as_mut_slice(&mut self) -> &mut [T] {
+        // SAFETY: as above, borrowed exclusively.
+        unsafe { NonNull::slice_from_raw_parts(self.ptr, self.len).as_mut() }
+    }
+    /// Gives the chunk back.
+    fn free(&mut self) {
+        if self.cap > 0 {
+            // SAFETY: this array owns its chunk.
+            unsafe { crate::common::pg_free(self.ptr.as_ptr()) };
+            *self = Self::new();
+        }
     }
 }
-impl PartialOrd for OrdRow {
-    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-#[repr(C)]
+/// A returned row, kept for a restore.
 #[derive(Copy, Clone)]
 struct OrdMark {
     g: i64,
@@ -61,394 +84,465 @@ struct OrdMark {
     isnull: bool,
     tid: CItemPointerData,
 }
-sift_pg_base::from_zeros!(OrdMark);
-#[repr(C)]
-struct ColOrd {
-    cxt: *mut HostMemCtx,
-    src: *mut crate::abi::src::SiftColSourceC,
-    g: *mut OrdMerge,
-    desc: bool,
-    pairs: *mut GOrdPairC,
-    npairs: u32,
-    pcap: u32,
-    nulls: *mut u64,
-    nnulls: u32,
-    ncap: u32,
-    sort: *mut sift_pg_base::sys::pg::Tuplesortstate,
-    sput: *mut sift_abi::HostSlot,
-    sget: *mut sift_abi::HostSlot,
-    run: c_int,
-    nullrun: bool,
-    left: u32,
-    idx: i64,
-    step: c_int,
-    ktup: *mut c_void,
-    ntup: *mut c_void,
-    koff: usize,
-    otype: u32,
-    ahead: bool,
-    a_key: i64,
-    a_null: bool,
-    a_tid: CItemPointerData,
-    a_st: c_int,
-    mark: *mut OrdMark,
-    nmark: u32,
-    cmark: u32,
-    mfile: *mut sift_abi::HostBufFile,
-    mbase: u64,
-    replay: u32,
+const MARK_BYTES: usize = 23;
+impl OrdMark {
+    fn encode(&self) -> [u8; MARK_BYTES] {
+        let mut out = [0; MARK_BYTES];
+        out[..8].copy_from_slice(&self.g.to_ne_bytes());
+        out[8..16].copy_from_slice(&self.key.to_ne_bytes());
+        out[16] = u8::from(self.isnull);
+        out[17..].copy_from_slice(&tid_to_key_d(&self.tid).to_ne_bytes()[..6]);
+        out
+    }
+    fn decode(bytes: &[u8; MARK_BYTES]) -> Self {
+        let word = |at: usize, len: usize| {
+            let mut w = [0; 8];
+            w[..len].copy_from_slice(&bytes[at..at + len]);
+            u64::from_ne_bytes(w)
+        };
+        Self { g: word(0, 8) as i64, key: word(8, 8) as i64, isnull: bytes[16] != 0, tid: key_to_tid_d(word(17, 6)) }
+    }
+}
+/// The rows since the mark, in memory or, past the budget, in a temporary file.
+struct Marks {
+    mem: OrdBuf<OrdMark>,
+    file: Option<TempFile<'static>>,
+    base: u64,
+    count: usize,
+    replay: usize,
     marked: bool,
+}
+impl Marks {
+    fn seek_to(file: &mut TempFile<'static>, at: u64) -> Result<(), SiftError> {
+        file.seek((at as usize * MARK_BYTES) as i64)
+    }
+    /// # Safety
+    /// `cx` lives as long as the marks.
+    unsafe fn remember(&mut self, cx: McxtRef<'static>, mark: OrdMark) -> Result<(), SiftError> {
+        if self.file.is_none() && self.count >= self.mem.cap {
+            let cap = (self.mem.cap * 2).max(64);
+            if cap * size_of::<OrdMark>() > ord_budget() {
+                let mut file = TempFile::create(cx)?;
+                for (at, mark) in self.mem.as_slice().iter().enumerate() {
+                    Self::seek_to(&mut file, at as u64)?;
+                    file.write(&mark.encode())?;
+                }
+                self.mem.free();
+                self.file = Some(file);
+                self.base = 0;
+            } else {
+                // SAFETY: forwarded from the caller.
+                unsafe { self.mem.grow(cx.as_ptr(), cap)? };
+            }
+        }
+        match &mut self.file {
+            Some(file) => {
+                Self::seek_to(file, self.base + self.count as u64)?;
+                file.write(&mark.encode())?;
+            }
+            None => self.mem.push(mark),
+        }
+        self.count += 1;
+        self.replay = self.count;
+        Ok(())
+    }
+    /// The next row to give again after a restore.
+    fn again(&mut self) -> Result<Option<OrdMark>, SiftError> {
+        if !self.marked || self.replay >= self.count {
+            return Ok(None);
+        }
+        let at = self.replay;
+        self.replay += 1;
+        let Some(file) = &mut self.file else { return Ok(Some(self.mem.as_slice()[at])) };
+        let mut bytes = [0; MARK_BYTES];
+        Self::seek_to(file, self.base + at as u64)?;
+        file.read_exact(&mut bytes)?;
+        Ok(Some(OrdMark::decode(&bytes)))
+    }
+    fn mark(&mut self) {
+        if self.file.is_some() {
+            self.base = if self.count == self.replay { 0 } else { self.base + self.replay as u64 };
+        } else if self.replay > 0 {
+            self.mem.as_mut_slice().copy_within(self.replay.., 0);
+            self.mem.len -= self.replay;
+        }
+        self.count -= self.replay;
+        self.replay = 0;
+        self.marked = true;
+    }
+}
+/// The rows of a scan whose sources keep no order, from the two runs of NULLs and values.
+#[derive(Default)]
+struct Runs {
+    run: c_int,
+    nulls: bool,
+    left: usize,
+}
+/// An index scan in the order of the first column, or of the first and the second.
+pub(crate) struct OrdScan {
+    cx: McxtRef<'static>,
+    src: NonNull<SiftColSourceC>,
+    /// Lives in `cx`, or in `groups` for a pair scan.
+    merge: Option<NonNull<OrdMerge<'static>>>,
+    desc: bool,
     pair: bool,
-    gtype: u32,
-    goff: usize,
-    goffn: usize,
+    pairs: OrdBuf<GOrdPairC>,
+    nulls: OrdBuf<u64>,
+    rows: OrdBuf<OrdRow>,
+    sort: Option<OrdSort>,
+    tuples: OrdTuples,
+    runs: Runs,
+    idx: usize,
+    ahead: Option<(OrdEntry, c_int)>,
+    marks: Marks,
     gleaf: c_int,
     kleaf: c_int,
     gcur: i64,
-    gcursor: *mut SiftColGroupsC,
+    cursor: *mut SiftColGroupsC,
     bygroup: bool,
-    gcxt: [*mut HostMemCtx; 2],
+    groups: [*mut HostMemCtx; 2],
     gsel: usize,
-    rows: *mut OrdRow,
-    nrows: u32,
-    rcap: u32,
     bad: bool,
 }
 #[inline]
 fn ord_budget() -> usize {
     ord_work_mem_kb().saturating_mul(1024).min(4usize << 30)
 }
-#[inline]
-fn ord_held(o: &ColOrd) -> usize {
-    o.pcap as usize * size_of::<GOrdPairC>()
-        + o.ncap as usize * size_of::<u64>()
-        + o.rcap as usize * size_of::<OrdRow>()
-}
-unsafe fn ord_spill(o: *mut ColOrd) -> Result<(), SiftError> {
-    unsafe {
-        ord_spill_visit();
-        let mem_kb = ord_work_mem_kb().saturating_sub(ord_held(&*o) / 1024);
-        ord_sort_begin_pg_try(
-            sift_pg_base::pg::context((*o).cxt),
-            (*o).desc,
-            (*o).pair,
-            mem_kb,
-            &mut (*o).sort,
-            &mut (*o).sput,
-            &mut (*o).sget,
-        )?;
-        for r in 0..(*o).npairs as usize {
-            let p = *(*o).pairs.add(r);
-            ord_sort_put_pg_try((*o).sort, (*o).sput, 0, p.key, false, p.tid)?;
-        }
-        for r in 0..(*o).nnulls as usize {
-            ord_sort_put_pg_try((*o).sort, (*o).sput, 0, 0, true, *(*o).nulls.add(r))?;
-        }
-        for r in 0..(*o).nrows as usize {
-            let row = *(*o).rows.add(r);
-            ord_sort_put_pg_try((*o).sort, (*o).sput, row.g, row.k, row.knull, row.tid)?;
-        }
-        pg_free((*o).pairs);
-        pg_free((*o).nulls);
-        pg_free((*o).rows);
-        (*o).pairs = ptr::null_mut();
-        (*o).nulls = ptr::null_mut();
-        (*o).rows = ptr::null_mut();
-        (*o).npairs = 0;
-        (*o).nnulls = 0;
-        (*o).nrows = 0;
-        (*o).pcap = 0;
-        (*o).ncap = 0;
-        (*o).rcap = 0;
-        Ok(())
+impl OrdScan {
+    fn held(&self) -> usize {
+        self.pairs.cap * size_of::<GOrdPairC>()
+            + self.nulls.cap * size_of::<u64>()
+            + self.rows.cap * size_of::<OrdRow>()
     }
-}
-unsafe fn ord_room(o: *mut ColOrd, arr: *mut *mut c_void, cap: &mut u32, esize: usize) -> Result<bool, SiftError> {
-    unsafe {
-        let ncap = (*cap * 2).max(1024);
+    /// Makes room in one of the arrays, or moves all of them into a sort when the budget is spent.
+    fn room<T: Copy>(&mut self, buf: fn(&mut Self) -> &mut OrdBuf<T>) -> Result<bool, SiftError> {
+        let (len, cap) = {
+            let b = buf(self);
+            (b.len, b.cap)
+        };
+        if len < cap {
+            return Ok(true);
+        }
+        let grown = (cap * 2).max(1024);
         let budget = ord_budget();
         let limit = (budget / 2).min(budget.saturating_sub(64 * 1024));
-        if ord_held(&*o) + (ncap - *cap) as usize * esize > limit {
-            ord_spill(o)?;
+        if self.held() + (grown - cap) * size_of::<T>() > limit {
+            self.spill()?;
             return Ok(false);
         }
-        let bytes = ncap as usize * esize;
-        let np = regrow_huge_in((*o).cxt, (*arr).cast(), bytes)?;
-        *arr = np.cast();
-        *cap = ncap;
+        let cx = self.cx.as_ptr();
+        // SAFETY: the arrays live with the scan, in its context.
+        unsafe { buf(self).grow(cx, grown)? };
         Ok(true)
     }
-}
-unsafe fn ord_add(o: *mut ColOrd, g: i64, k: i64, knull: bool, tid: u64) -> Result<(), SiftError> {
-    unsafe fn ord_push<T>(
-        o: *mut ColOrd,
-        arr: *mut *mut T,
-        len: *mut u32,
-        cap: *mut u32,
-        val: T,
-    ) -> Result<bool, SiftError> {
-        unsafe {
-            if *len < *cap || ord_room(o, arr.cast::<*mut c_void>(), &mut *cap, size_of::<T>())? {
-                *(*arr).add(*len as usize) = val;
-                *len += 1;
-                return Ok(true);
-            }
-            Ok(false)
+    fn spill(&mut self) -> Result<(), SiftError> {
+        ord_spill_visit();
+        let mem_kb = ord_work_mem_kb().saturating_sub(self.held() / 1024);
+        let mut sort = OrdSort::begin(self.cx, self.desc, self.pair, mem_kb)?;
+        for p in self.pairs.as_slice() {
+            sort.put(OrdRow { g: 0, knull: false, k: p.key, tid: p.tid })?;
         }
-    }
-    unsafe {
-        if (*o).sort.is_null() {
-            let pushed = if (*o).pair {
-                ord_push(o, &mut (*o).rows, &mut (*o).nrows, &mut (*o).rcap, OrdRow { g, k, tid, knull })?
-            } else if knull {
-                ord_push(o, &mut (*o).nulls, &mut (*o).nnulls, &mut (*o).ncap, tid)?
-            } else {
-                ord_push(o, &mut (*o).pairs, &mut (*o).npairs, &mut (*o).pcap, GOrdPairC { key: k, tid })?
-            };
-            if pushed {
-                return Ok(());
-            }
+        for &tid in self.nulls.as_slice() {
+            sort.put(OrdRow { g: 0, knull: true, k: 0, tid })?;
         }
-        ord_sort_put_pg_try((*o).sort, (*o).sput, g, k, knull, tid)
-    }
-}
-unsafe fn ord_sort(scan: &HostIndexScan, so: &mut ColScanOpaqueC, o: *mut ColOrd) -> Result<(), SiftError> {
-    unsafe {
-        let (mut n, mut tids, mut vals, mut isnull) = (0u32, ptr::null(), ptr::null(), ptr::null());
-        let (mut vals2, mut isnull2) = (ptr::null(), ptr::null());
-        while unordered_batch_impl(
-            scan,
-            so,
-            &mut n,
-            &mut tids,
-            &mut vals,
-            &mut isnull,
-            if (*o).pair { &mut vals2 } else { ptr::null_mut() },
-            if (*o).pair { &mut isnull2 } else { ptr::null_mut() },
-        )? {
-            for r in 0..n {
-                let tid = tid_to_key_d(&*tids.add(r as usize));
-                if (*o).pair {
-                    let kn = !isnull2.is_null() && bit_test(isnull2, r);
-                    ord_add(o, *vals.add(r as usize), *vals2.add(r as usize), kn, tid)?;
-                } else {
-                    let kn = !isnull.is_null() && bit_test(isnull, r);
-                    ord_add(o, 0, *vals.add(r as usize), kn, tid)?;
-                }
-            }
+        for &row in self.rows.as_slice() {
+            sort.put(row)?;
         }
-        if !(*o).sort.is_null() {
-            ord_sort_perform_pg_try((*o).sort)?;
-        } else if (*o).pair {
-            if (*o).nrows > 1 {
-                sift_host::sort::sort_unstable(sift_pg_base::guard::opt_slice_mut((*o).rows, (*o).nrows as usize));
-            }
-            (*o).left = (*o).nrows;
-            (*o).idx = if (*o).desc { (*o).nrows as i64 - 1 } else { 0 };
-        } else if (*o).npairs > 1 {
-            sift_host::sort::sort_unstable(sift_pg_base::guard::opt_slice_mut((*o).pairs, (*o).npairs as usize));
-        }
-        (*o).step = if (*o).desc { -1 } else { 1 };
+        self.sort = Some(sort);
+        self.pairs.free();
+        self.nulls.free();
+        self.rows.free();
         Ok(())
     }
-}
-unsafe fn ord_next_group(o: *mut ColOrd) -> Result<bool, SiftError> {
-    unsafe {
-        let prev = (*o).g;
-        (*o).g = ptr::null_mut();
-        (*o).ahead = false;
-        let mut ok_grp = false;
-        if !(*o).gcursor.is_null() {
-            host_result!(sift_rs_col_gorder_groups_next((*o).gcursor, &mut (*o).gcur, &mut ok_grp))?;
-        }
-        if !ok_grp {
-            sift_r3_mcxt_reset((*o).gcxt[(*o).gsel]);
-            return Ok(false);
-        }
-        let mut b = <SiftOrdBoundC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        b.npin = 1;
-        b.pinleaf[0] = (*o).gleaf;
-        b.pinval[0] = (*o).gcur;
-        (*o).gsel ^= 1;
-        let next = ordm_open_from_impl(
-            prev.as_mut(),
-            &mut *(*o).src,
-            (*o).kleaf,
-            ORD_ROWS,
-            (*o).desc,
-            (*o).desc,
-            0,
-            &b,
-            McxtRef::from_raw((*o).gcxt[(*o).gsel]),
-        )?;
-        sift_r3_mcxt_reset((*o).gcxt[(*o).gsel ^ 1]);
-        let Some(g) = next.filter(|g| sift_ordm_group(g) == (*o).gleaf && !sift_ordm_ends(g) && !sift_ordm_compact(g))
-        else {
-            (*o).bad = true;
-            return Ok(false);
-        };
-        (*o).g = g;
-        Ok(true)
-    }
-}
-unsafe fn ord_pair_open(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<(), SiftError> {
-    unsafe {
-        let o = so.ord as *mut ColOrd;
-        (*o).gcxt[0] = allocset_create((*o).cxt, c"sift_col ordered groups")?;
-        (*o).gcxt[1] = allocset_create((*o).cxt, c"sift_col ordered groups")?;
-        let (mut has_key, mut is_null, mut only) = (false, false, 0i64);
-        ord_pair_key_pg_try(scan, (*o).gtype, &mut has_key, &mut is_null, &mut only)?;
-        if has_key && is_null {
-            (*o).bygroup = true;
-            return Ok(());
-        }
-        let onlyp = if has_key { &only as *const i64 } else { ptr::null() };
-        host_result!(sift_rs_col_gorder_groups_open(
-            &mut *(*o).src,
-            (*o).gleaf,
-            (*o).kleaf,
-            onlyp,
-            (*o).desc,
-            sift_pg_base::pg::context((*o).cxt),
-            &mut (*o).gcursor
-        ))?;
-        if !(*o).gcursor.is_null() {
-            (*o).bygroup = true;
-            let _ = ord_next_group(o)?;
-            if !(*o).bad {
+    fn add(&mut self, row: OrdRow) -> Result<(), SiftError> {
+        if self.sort.is_none() {
+            if self.pair {
+                if self.room(|o| &mut o.rows)? {
+                    self.rows.push(row);
+                    return Ok(());
+                }
+            } else if row.knull {
+                if self.room(|o| &mut o.nulls)? {
+                    self.nulls.push(row.tid);
+                    return Ok(());
+                }
+            } else if self.room(|o| &mut o.pairs)? {
+                self.pairs.push(GOrdPairC { key: row.k, tid: row.tid });
                 return Ok(());
             }
-            (*o).gcursor = ptr::null_mut();
-            (*o).bygroup = false;
-            (*o).bad = false;
         }
-        ord_sort(scan, so, o)
+        self.sort.as_mut().ok_or_else(|| SiftError::invariant("an ordered scan without its sort"))?.put(row)
     }
-}
-unsafe fn ord_open(scan: &HostIndexScan, so: &mut ColScanOpaqueC, desc: bool) -> Result<(), SiftError> {
-    unsafe {
-        ord_open_heap_first_pg_try(scan, so)?;
-        let o = alloc_zero_in_typed::<ColOrd>(so.cxt, 1)?;
-        (*o).cxt = allocset_create(so.cxt, c"sift_col ordered scan")?;
-        (*o).desc = desc;
-        (*o).pair = so.ordpair;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*o).cxt);
-        let body = (|| -> Result<(), SiftError> {
-            ord_tuples_pg_try(
-                scan,
-                (*o).pair,
-                &mut (*o).otype,
-                &mut (*o).gtype,
-                &mut (*o).ktup,
-                &mut (*o).ntup,
-                &mut (*o).koff,
-                &mut (*o).goff,
-                &mut (*o).goffn,
-            )?;
-            let heap = so.heap()?;
+    /// Reads every row of the sources and sorts them.
+    unsafe fn sort_all(&mut self, scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<(), SiftError> {
+        // SAFETY: the batch is read before the next one replaces it.
+        while let Some(batch) = unsafe { unordered_batch_impl(scan, so, self.pair)? } {
+            for (r, tid) in batch.tids.iter().enumerate() {
+                let tid = tid_to_key_d(tid);
+                let (values, isnull) = batch.second.unwrap_or((batch.vals, batch.nulls));
+                // SAFETY: the bitmap has a bit for each row of the batch.
+                let knull = isnull.is_some_and(|n| unsafe { bit_test(n.as_ptr(), r as u32) });
+                let g = if self.pair { batch.vals[r] } else { 0 };
+                self.add(OrdRow { g, knull, k: values[r], tid })?;
+            }
+        }
+        if let Some(sort) = &mut self.sort {
+            sort.perform()?;
+        } else if self.pair {
+            sift_host::sort::sort_unstable(self.rows.as_mut_slice());
+            self.runs.left = self.rows.len;
+        } else {
+            sift_host::sort::sort_unstable(self.pairs.as_mut_slice());
+        }
+        self.idx = if self.desc { self.runs.left.wrapping_sub(1) } else { 0 };
+        Ok(())
+    }
+    fn merge(&mut self) -> Option<&mut OrdMerge<'static>> {
+        // SAFETY: the context of the merge is reset only after the pointer is replaced.
+        self.merge.map(|mut m| unsafe { m.as_mut() })
+    }
+    unsafe fn next_group(&mut self) -> Result<bool, SiftError> {
+        let prev = self.merge.take();
+        self.ahead = None;
+        let mut found = false;
+        if !self.cursor.is_null() {
+            // SAFETY: the cursor is open.
+            unsafe { host_result!(sift_rs_col_gorder_groups_next(self.cursor, &mut self.gcur, &mut found))? };
+        }
+        // SAFETY: both group contexts are live, and the merge in the reset one is no longer referenced.
+        unsafe {
+            if !found {
+                sift_r3_mcxt_reset(self.groups[self.gsel]);
+                return Ok(false);
+            }
+        }
+        let mut b = <SiftOrdBoundC as FromZeros>::new_zeroed();
+        b.npin = 1;
+        b.pinleaf[0] = self.gleaf;
+        b.pinval[0] = self.gcur;
+        self.gsel ^= 1;
+        let spec = OrdSpec { leaf: self.kleaf, rows: ORD_ROWS, desc: self.desc, nulls_first: self.desc, collid: 0 };
+        // SAFETY: the source closes after the scan drops its merge, and the previous merge is in the other context.
+        let next = unsafe {
+            let prev = prev.map(|mut p| p.as_mut());
+            let cx = sift_pg_base::pg::context(self.groups[self.gsel]);
+            let next = OrdMerge::open(prev, self.src.as_mut(), &spec, Some(&b), cx)?;
+            sift_r3_mcxt_reset(self.groups[self.gsel ^ 1]);
+            next
+        };
+        let Some(g) = next.filter(|g| g.grouped() == self.gleaf && !g.ends() && !g.compact()) else {
+            self.bad = true;
+            return Ok(false);
+        };
+        self.merge = Some(NonNull::from(g));
+        Ok(true)
+    }
+    unsafe fn open_pair(&mut self, scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<(), SiftError> {
+        for cx in &mut self.groups {
+            *cx = allocset_create(self.cx.as_ptr(), c"sift_col ordered groups")?;
+        }
+        let only = match self.tuples.pair_key(scan)? {
+            PairKey::Null => {
+                self.bygroup = true;
+                return Ok(());
+            }
+            PairKey::All => None,
+            PairKey::Value(v) => Some(v),
+        };
+        // SAFETY: the source and the context outlive the cursor.
+        unsafe {
+            host_result!(sift_rs_col_gorder_groups_open(
+                self.src.as_mut(),
+                self.gleaf,
+                self.kleaf,
+                only.as_ref().map_or(ptr::null(), ptr::from_ref),
+                self.desc,
+                self.cx,
+                &mut self.cursor
+            ))?;
+        }
+        if !self.cursor.is_null() {
+            self.bygroup = true;
+            // SAFETY: the cursor is open.
+            unsafe { self.next_group()? };
+            if !self.bad {
+                return Ok(());
+            }
+            self.cursor = ptr::null_mut();
+            self.bygroup = false;
+            self.bad = false;
+        }
+        // SAFETY: forwarded from the caller.
+        unsafe { self.sort_all(scan, so) }
+    }
+    /// Opens the scan and hangs it on `so`.
+    unsafe fn open(scan: &HostIndexScan, so: &mut ColScanOpaqueC, desc: bool) -> Result<(), SiftError> {
+        // SAFETY: `so` is the state of `scan`.
+        unsafe { ord_open_heap_first_pg_try(scan, so)? };
+        let cx = allocset_create(so.cxt, c"sift_col ordered scan")?;
+        // SAFETY: the context is deleted by `ordered_end_impl`, after the scan that borrows it.
+        let cx = unsafe { sift_pg_base::pg::context(cx) };
+        // SAFETY: the tuples and the source stay in this context.
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
+        // SAFETY: the context is current.
+        let tuples = unsafe { OrdTuples::form(scan, so.ordpair)? };
+        let mut src: *mut SiftColSourceC = ptr::null_mut();
+        let heap = so.heap()?;
+        // SAFETY: the arguments live through the call, which writes the source to `src`.
+        unsafe {
             call_host(|err| {
                 sift_rs_col_open(crate::scan::source::ops::SiftRsColOpenArgs {
                     heap,
                     index: ord_index_rel(scan),
-                    snapshot: ord_snapshot(scan),
-                    mcxt: (*o).cxt,
+                    snapshot: ptr::from_ref(ord_snapshot(scan)).cast_mut(),
+                    mcxt: cx.as_ptr(),
                     flags: SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS,
                     view: ptr::null(),
                     keys: ptr::null(),
-                    out: (&raw mut (*o).src).cast(),
+                    out: (&raw mut src).cast(),
                     err,
                 })
             })?;
-            so.ord = (o as *mut u8).cast();
-            if (*o).pair {
-                (*o).gleaf = *so.first.add(1);
-                (*o).kleaf = *so.first.add(2);
-                return ord_pair_open(scan, so);
-            }
-            (*o).g = ordm_open_from_impl(
-                None,
-                &mut *(*o).src,
-                *so.first.add(1),
-                ORD_ROWS,
-                (*o).desc,
-                (*o).desc,
-                0,
-                ptr::null(),
-                McxtRef::from_raw((*o).cxt),
-            )?
-            .filter(|g| !sift_ordm_ends(g) && !sift_ordm_compact(g))
-            .map_or(ptr::null_mut(), ptr::from_mut);
-            Ok(())
-        })();
-        drop(_old_mcxt);
-        body
+        }
+        let src = NonNull::new(src).ok_or_else(|| SiftError::invariant("an ordered scan without a source"))?;
+        let scan_state = Self {
+            cx,
+            src,
+            merge: None,
+            desc,
+            pair: so.ordpair,
+            pairs: OrdBuf::new(),
+            nulls: OrdBuf::new(),
+            rows: OrdBuf::new(),
+            sort: None,
+            tuples,
+            runs: Runs::default(),
+            idx: 0,
+            ahead: None,
+            marks: Marks { mem: OrdBuf::new(), file: None, base: 0, count: 0, replay: 0, marked: false },
+            gleaf: 0,
+            kleaf: 0,
+            gcur: 0,
+            cursor: ptr::null_mut(),
+            bygroup: false,
+            groups: [ptr::null_mut(); 2],
+            gsel: 0,
+            bad: false,
+        };
+        // SAFETY: `so.cxt` holds the scan state until `ordered_end_impl` drops it.
+        let held = unsafe { sift_pg_base::pg::context(so.cxt) }.boxed(scan_state)?.into_raw();
+        so.ord = NonNull::new(held);
+        // SAFETY: the box was just made, and `so.ord` is its only other holder.
+        let o = unsafe { &mut *held };
+        // SAFETY: `first` maps the key columns to their leaves.
+        let leaf = |at: usize| unsafe { *so.first.add(at) };
+        if o.pair {
+            (o.gleaf, o.kleaf) = (leaf(1), leaf(2));
+            // SAFETY: forwarded from the caller.
+            return unsafe { o.open_pair(scan, so) };
+        }
+        let spec = OrdSpec { leaf: leaf(1), rows: ORD_ROWS, desc, nulls_first: desc, collid: 0 };
+        // SAFETY: the source closes after the scan drops its merge.
+        let merge = unsafe { OrdMerge::open(None, o.src.as_mut(), &spec, None, cx)? };
+        o.merge = merge.filter(|g| !g.ends() && !g.compact()).map(NonNull::from);
+        Ok(())
     }
-}
-unsafe fn ord_remember(o: *mut ColOrd, key: i64, isnull: bool, tid: &CItemPointerData) -> Result<(), SiftError> {
-    unsafe {
-        let m = OrdMark { g: (*o).gcur, key, isnull, tid: *tid };
-        if (*o).mfile.is_null() && (*o).nmark >= (*o).cmark {
-            let ncap = ((*o).cmark * 2).max(64);
-            if ncap as usize * size_of::<OrdMark>() > ord_budget() {
-                host_result!(sift_host_buffile_create_temp(false, (&raw mut (*o).mfile).cast()))?;
-                (*o).mbase = 0;
-                for i in 0..(*o).nmark as usize {
-                    host_result!(sift_host_buffile_seek((*o).mfile.cast(), 0, (i * size_of::<OrdMark>()) as i64, 0))?;
-                    host_result!(sift_host_buffile_write(
-                        (*o).mfile.cast(),
-                        (*o).mark.add(i).cast(),
-                        size_of::<OrdMark>()
-                    ))?;
+    fn give(&mut self, scan: &HostIndexScan, key: i64, isnull: bool, tid: CItemPointerData) -> Result<(), SiftError> {
+        if self.marks.marked {
+            // SAFETY: the marks live with the scan.
+            unsafe { self.marks.remember(self.cx, OrdMark { g: self.gcur, key, isnull, tid })? };
+        }
+        self.tuples.fill(scan, self.gcur, key, isnull, &tid);
+        Ok(())
+    }
+    /// The next entry of the merge, with what its source knows of it.
+    unsafe fn next_entry(&mut self) -> Result<Option<(OrdEntry, c_int)>, SiftError> {
+        if let Some(ahead) = self.ahead.take() {
+            return Ok(Some(ahead));
+        }
+        loop {
+            if let Some(g) = self.merge()
+                && let Some(entry) = g.next()?
+            {
+                return Ok(Some((entry, g.state(&entry.tid)?)));
+            }
+            // SAFETY: forwarded from the caller.
+            if !self.pair || !unsafe { self.next_group()? } {
+                return Ok(None);
+            }
+        }
+    }
+    unsafe fn next(&mut self, scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<bool, SiftError> {
+        if let Some(sort) = &mut self.sort {
+            let Some(row) = sort.next()? else { return Ok(false) };
+            self.gcur = row.g;
+            self.give(scan, row.k, row.knull, key_to_tid_d(row.tid))?;
+            return Ok(true);
+        }
+        let step = |at: usize, desc: bool| if desc { at.wrapping_sub(1) } else { at + 1 };
+        if self.pair && !self.bygroup {
+            if self.runs.left == 0 {
+                return Ok(false);
+            }
+            self.runs.left -= 1;
+            let r = self.rows.as_slice()[self.idx];
+            self.idx = step(self.idx, self.desc);
+            self.gcur = r.g;
+            self.give(scan, r.k, r.knull, key_to_tid_d(r.tid))?;
+            return Ok(true);
+        }
+        if !self.pair && self.merge.is_none() {
+            while self.runs.left == 0 {
+                let run = self.runs.run;
+                self.runs.run += 1;
+                if run >= 2 {
+                    return Ok(false);
                 }
-                pg_free((*o).mark);
-                (*o).mark = ptr::null_mut();
-                (*o).cmark = 0;
-            } else {
-                let bytes = ncap as usize * size_of::<OrdMark>();
-                (*o).mark = regrow_huge_in((*o).cxt, (*o).mark.cast(), bytes)?.cast::<OrdMark>();
-                (*o).cmark = ncap;
+                self.runs.nulls = (run == 0) == self.desc;
+                self.runs.left = if self.runs.nulls { self.nulls.len } else { self.pairs.len };
+                self.idx = if self.desc { self.runs.left.wrapping_sub(1) } else { 0 };
             }
+            self.runs.left -= 1;
+            let (key, isnull, tid) = if self.runs.nulls {
+                (0, true, self.nulls.as_slice()[self.idx])
+            } else {
+                let p = self.pairs.as_slice()[self.idx];
+                (p.key, false, p.tid)
+            };
+            self.idx = step(self.idx, self.desc);
+            self.give(scan, key, isnull, key_to_tid_d(tid))?;
+            return Ok(true);
         }
-        if !(*o).mfile.is_null() {
-            let off = (((*o).mbase + (*o).nmark as u64) as usize * size_of::<OrdMark>()) as i64;
-            host_result!(sift_host_buffile_seek((*o).mfile.cast(), 0, off, 0))?;
-            host_result!(sift_host_buffile_write((*o).mfile.cast(), (&raw const m).cast(), size_of::<OrdMark>()))?;
-            (*o).nmark += 1;
-        } else {
-            *(*o).mark.add((*o).nmark as usize) = m;
-            (*o).nmark += 1;
+        let want_itup = ord_want_itup(scan);
+        loop {
+            // SAFETY: forwarded from the caller.
+            let Some((entry, mut state)) = (unsafe { self.next_entry()? }) else { return Ok(false) };
+            let OrdEntry { key, isnull, tid, .. } = entry;
+            if state == SIFT_GORD_DEAD {
+                let Some(g) = self.merge() else { return Ok(false) };
+                let ahead = match g.next()? {
+                    Some(e) => Some((e, g.state(&e.tid)?)),
+                    None => None,
+                };
+                let repeated = g.repeated();
+                self.ahead = ahead;
+                if !repeated {
+                    continue;
+                }
+                if want_itup {
+                    state = SIFT_GORD_UNKNOWN;
+                }
+            }
+            if state == SIFT_GORD_UNKNOWN || (want_itup && state == SIFT_GORD_CHECK) {
+                // SAFETY: `so` is the state of `scan`.
+                let held = unsafe { ord_heap_key_pg_try(scan, so, &self.tuples, self.gcur, &tid)? };
+                if held != Some((!isnull).then_some(key)) {
+                    continue;
+                }
+            }
+            self.give(scan, key, isnull, tid)?;
+            return Ok(true);
         }
-        (*o).replay = (*o).nmark;
-        Ok(())
-    }
-}
-unsafe fn ord_give(
-    scan: &HostIndexScan,
-    o: *mut ColOrd,
-    key: i64,
-    isnull: bool,
-    tid: &CItemPointerData,
-) -> Result<(), SiftError> {
-    unsafe {
-        if (*o).marked {
-            ord_remember(o, key, isnull, tid)?;
-        }
-        ord_fill_pg(
-            scan,
-            (*o).ktup,
-            (*o).ntup,
-            (*o).otype,
-            (*o).gtype,
-            (*o).koff,
-            (*o).goff,
-            (*o).goffn,
-            (*o).pair,
-            (*o).gcur,
-            key,
-            isnull,
-            tid,
-        );
-        Ok(())
     }
 }
 pub(crate) unsafe fn ordered_next_impl(
@@ -456,198 +550,57 @@ pub(crate) unsafe fn ordered_next_impl(
     so: &mut ColScanOpaqueC,
     dir: c_int,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let mut o = so.ord as *mut ColOrd;
-        if !o.is_null() && (*o).marked && (*o).replay < (*o).nmark {
-            let i = (*o).replay;
-            (*o).replay += 1;
-            let m = if (*o).mfile.is_null() {
-                *(*o).mark.add(i as usize)
-            } else {
-                let mut tmp = <OrdMark as sift_pg_base::zero::FromZeros>::new_zeroed();
-                let off = (((*o).mbase + i as u64) as usize * size_of::<OrdMark>()) as i64;
-                host_result!(sift_host_buffile_seek((*o).mfile.cast(), 0, off, 0))?;
-                host_result!(sift_host_buffile_read_exact(
-                    (*o).mfile.cast(),
-                    (&raw mut tmp).cast(),
-                    size_of::<OrdMark>()
-                ))?;
-                tmp
-            };
-            ord_fill_pg(
-                scan,
-                (*o).ktup,
-                (*o).ntup,
-                (*o).otype,
-                (*o).gtype,
-                (*o).koff,
-                (*o).goff,
-                (*o).goffn,
-                (*o).pair,
-                m.g,
-                m.key,
-                m.isnull,
-                &m.tid,
-            );
-            return Ok(true);
-        }
-        if o.is_null() {
+    let first = so.ord.is_none();
+    if first {
+        // SAFETY: `so` is the state of `scan`.
+        unsafe {
             ord_check_open_pg_try(scan, so.ordpair)?;
-            ord_open(scan, so, dir < 0)?;
-            o = so.ord as *mut ColOrd;
-            if (*o).g.is_null() && !(*o).pair {
-                ord_sort(scan, so, o)?;
-            }
-        }
-        if !(*o).sort.is_null() {
-            let (mut g, mut key, mut isnull) = (0i64, 0i64, false);
-            let mut tid = <CItemPointerData as sift_pg_base::zero::FromZeros>::new_zeroed();
-            let mut has = false;
-            ord_sort_next_pg_try((*o).sort, (*o).sget, &mut g, &mut key, &mut isnull, &mut tid, &mut has)?;
-            if !has {
-                return Ok(false);
-            }
-            (*o).gcur = g;
-            ord_give(scan, o, key, isnull, &tid)?;
-            return Ok(true);
-        }
-        if (*o).pair && !(*o).bygroup {
-            if (*o).left == 0 {
-                return Ok(false);
-            }
-            (*o).left -= 1;
-            let r = *(*o).rows.add((*o).idx as usize);
-            (*o).idx += (*o).step as i64;
-            (*o).gcur = r.g;
-            let tid = key_to_tid_d(r.tid);
-            ord_give(scan, o, r.k, r.knull, &tid)?;
-            return Ok(true);
-        }
-        if !(*o).pair && (*o).g.is_null() {
-            while (*o).left == 0 {
-                let r = (*o).run;
-                (*o).run += 1;
-                if r >= 2 {
-                    return Ok(false);
-                }
-                (*o).nullrun = (r == 0) == (*o).desc;
-                (*o).left = if (*o).nullrun { (*o).nnulls } else { (*o).npairs };
-                (*o).step = if (*o).desc { -1 } else { 1 };
-                (*o).idx = if (*o).desc { (*o).left as i64 - 1 } else { 0 };
-            }
-            (*o).left -= 1;
-            if (*o).nullrun {
-                let t = *(*o).nulls.add((*o).idx as usize);
-                (*o).idx += (*o).step as i64;
-                let tid = key_to_tid_d(t);
-                ord_give(scan, o, 0, true, &tid)?;
-            } else {
-                let p = *(*o).pairs.add((*o).idx as usize);
-                (*o).idx += (*o).step as i64;
-                let tid = key_to_tid_d(p.tid);
-                ord_give(scan, o, p.key, false, &tid)?;
-            }
-            return Ok(true);
-        }
-        let want_itup = ord_want_itup(scan);
-        loop {
-            let (mut key, mut isnull) = (0i64, false);
-            let mut tid = <CItemPointerData as sift_pg_base::zero::FromZeros>::new_zeroed();
-            let mut st;
-            if (*o).ahead {
-                key = (*o).a_key;
-                isnull = (*o).a_null;
-                tid = (*o).a_tid;
-                st = (*o).a_st;
-                (*o).ahead = false;
-            } else {
-                st = loop {
-                    if let Some(g) = (*o).g.as_mut() {
-                        if ordm_next_impl(g, &mut key, &mut isnull, &mut tid)? {
-                            break ordm_state_impl(g, &tid)?;
-                        }
-                    }
-                    if !(*o).pair || !ord_next_group(o)? {
-                        return Ok(false);
-                    }
-                };
-            }
-            if st == SIFT_GORD_DEAD {
-                let g = &mut *(*o).g;
-                (*o).ahead = ordm_next_impl(g, &mut (*o).a_key, &mut (*o).a_null, &mut (*o).a_tid)?;
-                if (*o).ahead {
-                    (*o).a_st = ordm_state_impl(g, &(*o).a_tid)?;
-                }
-                if !sift_ordm_repeated(g) {
-                    continue;
-                }
-                if want_itup {
-                    st = SIFT_GORD_UNKNOWN;
-                }
-            }
-            if st == SIFT_GORD_UNKNOWN || (want_itup && st == SIFT_GORD_CHECK) {
-                let (mut hkey, mut hnull, mut vis) = (0i64, false, false);
-                ord_heap_key_pg_try(
-                    scan,
-                    so,
-                    (*o).pair,
-                    (*o).otype,
-                    (*o).gtype,
-                    (*o).gcur,
-                    &tid,
-                    &mut hkey,
-                    &mut hnull,
-                    &mut vis,
-                )?;
-                if !vis || hnull != isnull || (!isnull && hkey != key) {
-                    continue;
-                }
-            }
-            ord_give(scan, o, key, isnull, &tid)?;
-            return Ok(true);
+            OrdScan::open(scan, so, dir < 0)?;
         }
     }
+    let Some(mut held) = so.ord else { return Err(SiftError::invariant("an ordered scan without its state")) };
+    // SAFETY: the state lives until `ordered_end_impl`.
+    let o = unsafe { held.as_mut() };
+    if first && o.merge.is_none() && !o.pair {
+        // SAFETY: `so` is the state of `scan`.
+        unsafe { o.sort_all(scan, so)? };
+    }
+    if let Some(m) = o.marks.again()? {
+        o.tuples.fill(scan, m.g, m.key, m.isnull, &m.tid);
+        return Ok(true);
+    }
+    // SAFETY: as above.
+    unsafe { o.next(scan, so) }
 }
 pub(crate) unsafe fn ordered_end_impl(so: &mut ColScanOpaqueC) -> Result<(), SiftError> {
-    unsafe {
-        let o = so.ord as *mut ColOrd;
-        if o.is_null() {
-            return Ok(());
-        }
-        if !(*o).sort.is_null() {
-            ord_sort_end_pg((*o).sort, (*o).sput, (*o).sget);
-        }
-        if !(*o).mfile.is_null() {
-            sift_host_buffile_close((*o).mfile.cast());
-        }
-        if !(*o).src.is_null() {
-            so.dirty_rows += (*(*o).src).cnt.dirty_rows as i64;
-            host_result!(sift_rs_col_close((*o).src.cast()))?;
-        }
-        sift_r3_mcxt_delete((*o).cxt);
-        so.ord = ptr::null_mut();
-        Ok(())
+    let Some(held) = so.ord.take() else { return Ok(()) };
+    // SAFETY: `open` made the box in `so.cxt`, and `so.ord` no longer holds it.
+    let Some(mut o) = (unsafe { PgBox::from_raw(held.as_ptr()) }) else { return Ok(()) };
+    if let Some(sort) = o.sort.take() {
+        sort.end();
     }
+    drop(o.marks.file.take());
+    // SAFETY: the source and the context are the ones this scan opened, and nothing else refers to them.
+    unsafe {
+        so.dirty_rows += o.src.as_ref().cnt.dirty_rows as i64;
+        host_result!(sift_rs_col_close(o.src.as_ptr().cast()))?;
+        sift_r3_mcxt_delete(o.cx.as_ptr());
+    }
+    Ok(())
 }
 pub fn sift_col_ordered_type(oid: u32) -> bool {
     matches!(oid, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
-pub unsafe fn sift_col_ordered_mark(so: &ColScanOpaqueC) {
-    unsafe {
-        let o = so.ord as *mut ColOrd;
-        if !(*o).mfile.is_null() {
-            (*o).mbase = if (*o).nmark == (*o).replay { 0 } else { (*o).mbase + (*o).replay as u64 };
-        } else if (*o).replay > 0 {
-            let keep = ((*o).nmark - (*o).replay) as usize;
-            if keep > 0 {
-                ptr::copy((*o).mark.add((*o).replay as usize), (*o).mark, keep);
-            }
-        }
-        (*o).nmark -= (*o).replay;
-        (*o).replay = 0;
-        (*o).marked = true;
-    }
+/// Keeps the rows from the one returned last on, for a restore.
+pub(crate) fn sift_col_ordered_mark(so: &mut ColScanOpaqueC) -> Result<(), SiftError> {
+    ordered_state(so)?.marks.mark();
+    Ok(())
 }
-pub unsafe fn sift_col_ordered_restore(so: &ColScanOpaqueC) {
-    unsafe { (*(so.ord as *mut ColOrd)).replay = 0 };
+pub(crate) fn sift_col_ordered_restore(so: &mut ColScanOpaqueC) -> Result<(), SiftError> {
+    ordered_state(so)?.marks.replay = 0;
+    Ok(())
+}
+fn ordered_state(so: &mut ColScanOpaqueC) -> Result<&mut OrdScan, SiftError> {
+    // SAFETY: the state lives until `ordered_end_impl`, which takes it out of `so` first.
+    so.ord.map(|mut o| unsafe { o.as_mut() }).ok_or_else(|| SiftError::invariant("no ordered scan to mark"))
 }

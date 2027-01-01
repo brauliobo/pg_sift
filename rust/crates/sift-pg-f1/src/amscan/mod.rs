@@ -1,7 +1,7 @@
 use crate::abi::ws::SiftColVecC;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
-use crate::scan::{SIFT_GORD_PIN_MAX, SiftCGOrdCutsC};
+use crate::scan::SIFT_GORD_PIN_MAX;
 use crate::table::col::api::SiftColDef;
 use ::core::ffi::c_char;
 use ::core::ffi::c_int;
@@ -10,8 +10,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 pub mod core;
 pub mod cost_ranges;
-pub mod ord_merge;
-pub mod ord_merge_cut_group;
+pub(crate) mod ord_merge;
 pub mod ordered;
 pub mod pg;
 pub mod pg_cost_paths;
@@ -48,90 +47,6 @@ pub struct SiftOrdBoundC {
     pub in_arr: *const i64,
 }
 sift_pg_base::from_zeros!(SiftOrdBoundC);
-/// C-ABI mirror of `SiftOrdPend` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftOrdPendC {
-    pub tid: u64,
-    pub key: i64,
-    pub check: bool,
-    pub cur: c_int,
-}
-/// C-ABI mirror of `OrdMergeCur` (416 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct OrdMergeCurC {
-    pub src: c_int,
-    pub slot: c_int,
-    pub entries: u32,
-    pub values: u32,
-    pub vs: u32,
-    pub ve: u32,
-    pub rvs: u32,
-    pub rve: u32,
-    pub ns: u32,
-    pub ne: u32,
-    pub sk: u32,
-    pub region: c_int,
-    pub pos: u32,
-    pub end: u32,
-    pub gs: u32,
-    pub ge: u32,
-    pub ends: bool,
-    pub lazy: bool,
-    pub gm: bool,
-    pub gnull: bool,
-    pub ngrp: u32,
-    pub gnext: u32,
-    pub gskip: u32,
-    pub gval: i64,
-    pub cuts: SiftCGOrdCutsC,
-    pub have: bool,
-    pub cls: c_int,
-    pub k: i64,
-    pub tid: u64,
-    pub slen: u32,
-    pub skey: i64,
-    pub clean: i8,
-    pub buf: *mut u8,
-    pub str_buf: [u8; SIFT_CGORD_STR_MAX],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub(crate) struct OrdMerge {
-    src: *mut crate::abi::src::SiftColSourceC,
-    leaf: c_int,
-    desc: bool,
-    nulls_first: bool,
-    grouped: c_int,
-    bounded: bool,
-    nin: u32,
-    iin: u32,
-    in_arr: *mut i64,
-    far: i64,
-    head: u32,
-    ncur: c_int,
-    cur: *mut *mut OrdMergeCurC,
-    started: bool,
-    prev: *mut OrdMergeCurC,
-    runner: *mut OrdMergeCurC,
-    tree: *mut c_int,
-    ends: bool,
-    gm: bool,
-    short_: bool,
-    cxt: *mut HostMemCtx,
-    pend: *mut SiftOrdPendC,
-    npend: u32,
-    cpend: u32,
-    last_set: bool,
-    repeat: bool,
-    last_cls: c_int,
-    last_key: i64,
-    last_tid: u64,
-    collid: u32,
-    last_len: u32,
-    last_str: [u8; SIFT_CGORD_STR_MAX],
-}
 /// C-ABI mirror of `ColScanOpaque` (3,376 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -178,7 +93,7 @@ pub struct ColScanOpaqueC {
     pub foff: [u16; INDEX_MAX_KEYS],
     pub fvec: [SiftColVecC; INDEX_MAX_KEYS],
     pub funit: bool,
-    pub ord: *mut c_void,
+    pub(crate) ord: Option<::core::ptr::NonNull<ordered::OrdScan>>,
     pub log: *mut sift_abi::HostF1Log,
 }
 impl ColScanOpaqueC {
@@ -214,9 +129,8 @@ pub fn tid_to_key_d(tid: &CItemPointerData) -> u64 {
 }
 pub(crate) use crate::amscan::pg::{
     amendscan_finish_pg_try, amrescan_copy_keys, fetch_end_pg, gbuf_register, gdead_stat_add, noskip_enabled,
-    ord_check_open_pg_try, ord_fill_pg, ord_heap_key_pg_try, ord_index_rel, ord_open_heap_first_pg_try,
-    ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try, ord_sort_end_pg, ord_sort_next_pg_try,
-    ord_sort_perform_pg_try, ord_sort_put_pg_try, ord_spill_visit, ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb,
+    ord_check_open_pg_try, ord_index_rel, ord_open_heap_first_pg_try, ord_snapshot, ord_spill_visit, ord_want_itup,
+    ord_work_mem_kb,
 };
 pub(crate) use pg_ord_hooks::scan_init_pg;
 pub(crate) use pg_scan_itup::{

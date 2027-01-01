@@ -3,7 +3,7 @@ pub(crate) use crate::abi::consts::{
 };
 pub(crate) use crate::abi::consts_shared::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN};
 use crate::abi::pg_req::{ParallelWorker, RootDescriptor, RootFormat, RootOptions, RootRelation, RootVerify};
-use crate::amscan::ord_merge::{sift_rs_gbuf_evict_pick, sift_rs_gbuf_oldest};
+use crate::amscan::ord_merge::{sift_rs_gbuf_evict, sift_rs_gbuf_oldest};
 use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
 use crate::bm25::SiftSegEntry;
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb(
     unsafe {
         match id {
             0 => sift_rs_gbuf_oldest(),
-            2 => sift_rs_gbuf_evict_pick() as usize as u64,
+            2 => u64::from(sift_rs_gbuf_evict()),
             6 => u64::from(btree_probe_next_cb(a.cast(), b)),
             8 => {
                 sift_colb_peak_note();
