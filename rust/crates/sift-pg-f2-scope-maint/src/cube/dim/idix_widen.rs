@@ -75,6 +75,16 @@ pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: &mut [SiftScop
 fn dim_bytes_of(s: &SiftScopeShapeC, d: &SiftScopeDimC) -> usize {
     (d.cap as usize) * rec_size(s, u32::from(d.nk)) + (d.ht_cap.get() as usize) * size_of::<u16>()
 }
+fn update_dim_bytes(total: Option<&mut usize>, s: &SiftScopeShapeC, d: &SiftScopeDimC, before: usize) {
+    if let Some(total) = total {
+        let after = dim_bytes_of(s, d);
+        if after >= before {
+            *total += after - before;
+        } else {
+            *total = total.saturating_sub(before - after);
+        }
+    }
+}
 pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     s: &SiftScopeShapeC,
     dims: &mut [SiftScopeDimC],
@@ -91,15 +101,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
         let d = &mut dims[i as usize];
         let before = if bytes_io.is_some() { dim_bytes_of(sr, d) } else { 0 };
         unsafe { crate::f2::cube::cube::ops::dim_note_row(s, d, i, &*r, row, valid, bin_cut)? };
-        if let Some(bytes_io) = bytes_io.as_deref_mut() {
-            let after = dim_bytes_of(sr, d);
-            let bio = &mut *bytes_io;
-            if after >= before {
-                *bio += after - before;
-            } else {
-                *bio -= core::cmp::min(*bio, before - after);
-            }
-        }
+        update_dim_bytes(bytes_io.as_deref_mut(), sr, d, before);
     }
     Ok(())
 }
@@ -252,15 +254,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
                 unsafe { scube_group_merge_inner(sr, drec, srec, nk) };
             }
         }
-        if let Some(bytes_io) = bytes_io.as_deref_mut() {
-            let after = dim_bytes_of(sr, ddr);
-            let bio = &mut *bytes_io;
-            if after >= before {
-                *bio += after - before;
-            } else {
-                *bio -= core::cmp::min(*bio, before - after);
-            }
-        }
+        update_dim_bytes(bytes_io.as_deref_mut(), sr, ddr, before);
     }
     Ok(())
 }

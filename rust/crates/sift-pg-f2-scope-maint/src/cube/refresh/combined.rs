@@ -114,14 +114,13 @@ unsafe fn plan_combined_key(
 }
 unsafe fn finish_part_swap_job(
     job: &mut crate::cube::abi::RustRefreshJob<'_>,
-    old: &SiftScopeMetaC,
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    pm: &SiftScopePairMapC,
     keys: &[i64],
     src: &crate::cube::abi::SiftScopeGranSourceC,
     mut stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let (old, spec, pm) = (job.old, job.spec, job.pairs);
+        job.nplans = keys.len() as u32;
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         sift_f2a_refresh_spec_info_raw(spec, &mut sinfo);
         let nkeys = keys.len() as u32;
@@ -205,26 +204,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     pm: &SiftScopePairMapC,
     swap: &SiftScopePartSwapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    stats: *mut sift_abi::HostScopeBuildStats,
+    mut stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut retired = Vec::new();
         let job = &mut RustRefreshJob::new(old, spec, pm);
-        let mut proceed = false;
-        prepare_part_swap(
-            old,
-            spec,
-            pm,
-            swap,
-            src,
-            stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
-            job,
-            &mut retired,
-            &mut proceed,
-        )?;
-        if !proceed {
-            return Ok(());
-        };
+        let Some(retired) = prepare_part_swap(job, swap, src, stats.as_deref_mut())? else { return Ok(()) };
         let oldr = old;
         let mut touched = Vec::new();
         let mut status = keys_touched(pm, src, job.all_lo, job.all_hi, &mut touched);
@@ -305,21 +289,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
                 }
             }
         }
-        if status.is_ok() {
-            job.plans = plans;
-            job.nplans = keys.len() as u32;
-            status = finish_part_swap_job(
-                job,
-                old,
-                spec,
-                pm,
-                &keys,
-                src,
-                stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
-            );
-        }
-
-        status
+        status?;
+        job.plans = plans;
+        finish_part_swap_job(job, &keys, src, stats)
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
@@ -329,27 +301,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
     swap: &SiftScopePartSwapC,
     dirty: &[SiftScopeDirtyC],
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    stats: *mut sift_abi::HostScopeBuildStats,
+    mut stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ndirty = dirty.len() as u32;
-        let mut retired = Vec::new();
         let job = &mut RustRefreshJob::new(old, spec, pm);
-        let mut proceed = false;
-        prepare_part_swap(
-            old,
-            spec,
-            pm,
-            swap,
-            src,
-            stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
-            job,
-            &mut retired,
-            &mut proceed,
-        )?;
-        if !proceed {
-            return Ok(());
-        };
+        let Some(retired) = prepare_part_swap(job, swap, src, stats.as_deref_mut())? else { return Ok(()) };
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (sinfo, oldr) = {
             sift_f2a_refresh_spec_info_raw(spec, &mut sinfo);
@@ -455,20 +412,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         if status.is_ok() {
             status = sift_rs_f2a_refresh_job_changed(job, dirty);
         }
-        if status.is_ok() {
-            job.plans = plans;
-            job.nplans = keys.len() as u32;
-            status = finish_part_swap_job(
-                job,
-                old,
-                spec,
-                pm,
-                &keys,
-                src,
-                stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
-            );
-        }
-
-        status
+        status?;
+        job.plans = plans;
+        finish_part_swap_job(job, &keys, src, stats)
     }
 }

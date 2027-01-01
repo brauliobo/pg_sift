@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
                 &*swap,
                 sift_pg_base::guard::opt_slice(dirty, ndirty as usize),
                 src,
-                stats,
+                stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
             )
         })
     };
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
                 &*pm,
                 sift_pg_base::guard::opt_slice(dirty, ndirty as usize),
                 src,
-                stats,
+                stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
             )
         })
     };
@@ -156,7 +156,14 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(old, &*spec, &*pm, &*swap, src, stats)
+            crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(
+                old,
+                &*spec,
+                &*pm,
+                &*swap,
+                src,
+                stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut(),
+            )
         })
     };
 }

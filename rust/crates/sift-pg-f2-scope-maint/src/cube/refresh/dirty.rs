@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     pm: &SiftScopePairMapC,
     dirty: &[SiftScopeDirtyC],
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    stats: *mut sift_abi::HostScopeBuildStats,
+    mut stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ndirty = dirty.len() as u32;
@@ -131,11 +131,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             status = sift_rs_f2a_refresh_job_changed(job, dirty);
         }
         if status.is_ok() {
-            status =
-                sift_rs_f2a_refresh_run(job, src, stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut());
+            status = sift_rs_f2a_refresh_run(job, src, stats.as_deref_mut());
         }
         if status.is_ok() {
-            sift_f2a_rjob_flush_stats(job, stats.cast::<crate::cube::abi::direct_orch::BuildStats>().as_mut());
+            sift_f2a_rjob_flush_stats(job, stats);
         }
 
         pfree(pass);
@@ -228,18 +227,14 @@ unsafe fn retire_parts(
     }
 }
 pub(super) unsafe fn prepare_part_swap(
-    old: &SiftScopeMetaC,
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    pm: &SiftScopePairMapC,
+    job: &mut RustRefreshJob<'_>,
     swap: &SiftScopePartSwapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: Option<&mut crate::cube::abi::direct_orch::BuildStats>,
-    job: &mut crate::cube::abi::RustRefreshJob<'_>,
-    retired_out: &mut Vec<SiftScopeGranRangeC>,
-    proceed_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<Vec<SiftScopeGranRangeC>>, sift_host::SiftError> {
     unsafe {
-        *proceed_out = false;
+        let (old, spec, pm) = (job.old, job.spec, job.pairs);
+        let mut retired_out = Vec::new();
         let (oldr, swr) = {
             sift_f2a_phase_visit_refresh(7);
             (old, &*swap)
@@ -336,7 +331,7 @@ pub(super) unsafe fn prepare_part_swap(
             pfree(part_ids);
             pfree(part_phys_first);
             pfree(dirty_part_ids);
-            return st;
+            return st.map(|()| None);
         }
         job.parts = parts;
         job.part_ids = part_ids;
@@ -350,10 +345,7 @@ pub(super) unsafe fn prepare_part_swap(
         job.all_hi = total64 as u32;
         job.retired_gens = swr.old_gens;
         job.nretired_gens = swr.nold;
-        let st = sift_rs_f2a_refresh_kept_init(job, &*spec);
-        if st.is_ok() {
-            *proceed_out = true;
-        }
-        st
+        sift_rs_f2a_refresh_kept_init(job, spec)?;
+        Ok(Some(retired_out))
     }
 }

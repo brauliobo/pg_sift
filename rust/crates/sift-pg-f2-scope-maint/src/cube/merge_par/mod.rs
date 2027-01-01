@@ -359,7 +359,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             let name = format_shard_name(sift_pg_base::cstr::opt_c_str(prefix), idx);
             let mut slot =
                 if !shm.is_null() && pr.pool_nslots > 0 { sift_f2a_par_plan_slot_acquire(&mut *plan) } else { -1 };
-            let mut hw = core::mem::MaybeUninit::uninit();
+            let mut hw: crate::scope::store::spill_handoff::CSiftHandoffWriter =
+                sift_pg_base::zero::FromZeros::new_zeroed();
 
             let (slot_shm, slot_cap) = if slot >= 0 {
                 (shm.add((slot as usize) * (pr.pool_slot_cap as usize)), pr.pool_slot_cap)
@@ -367,14 +368,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 (ptr::null_mut(), 0)
             };
             crate::scope::store::spill_handoff::sift_handoff_writer_init(
-                hw.as_mut_ptr(),
+                &mut hw,
                 slot_shm.cast(),
                 slot_cap,
                 &mut *fs,
                 name.as_ptr().cast(),
                 sift_pg_base::pg::context(wcx),
             );
-            let wr = hw.assume_init_mut();
+            let wr = &mut hw;
             let mut item_st;
             if !is_key_item {
                 item_st = merge_members(jr, pr, idx - pr.nitems, wr, shard_lim, pb);
