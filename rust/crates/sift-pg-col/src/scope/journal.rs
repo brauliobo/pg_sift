@@ -9,6 +9,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 pub use sift_col_api::journal_records::SiftConnStampC;
+pub type ScopeStamps = [SiftConnStampC; SIFT_SCOPE_JOURNALS];
 use sift_col_api::journal_records::{
     GROUPS_MEMO_GROUPS, GROUPS_MEMO_KEYS, GROUPS_MEMO_N, GroupsMemoEntry, JOURNAL_MEMO_N,
 };
@@ -290,7 +291,7 @@ struct GroupTagsCtx<'a> {
     keys: *const i64,
     nkeys: u32,
     km: *mut c_void,
-    stamp: *const SiftConnStampC,
+    stamp: &'a SiftConnStampC,
     changed: *const SiftConnKeysC,
 }
 fn groups_memo_usable(g: &GroupTagsCtx<'_>) -> Result<bool, SiftError> {
@@ -415,7 +416,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
 }
 pub(super) fn journals_changed(
     j: &ScopeJournals,
-    stamp: *const SiftConnStampC,
+    stamp: &ScopeStamps,
     snap: &HostSnap,
     cap: u32,
     key_slice: (*const i64, u32),
@@ -426,7 +427,7 @@ pub(super) fn journals_changed(
     unsafe {
         let mut k = [SiftConnKeysC::default(); SIFT_SCOPE_JOURNALS];
         let mut why = SIFT_CONN_OK;
-        let mut g = GroupTagsCtx { j, snap: snap.as_ptr(), keys, nkeys, km, stamp: stamp.add(1), changed: ptr::null() };
+        let mut g = GroupTagsCtx { j, snap: snap.as_ptr(), keys, nkeys, km, stamp: &stamp[1], changed: ptr::null() };
         let mut via_tags: *mut c_void = ptr::null_mut();
         for idx in 0..j.n {
             if why != SIFT_CONN_OK {
@@ -448,7 +449,7 @@ pub(super) fn journals_changed(
                     j.index,
                     j.rel[idx].cast(),
                     j.jidx[idx].cast(),
-                    stamp.add(idx),
+                    &stamp[idx],
                     snap.as_ptr(),
                     cap,
                     tags.cast(),
@@ -565,74 +566,68 @@ pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
         crate::guard::run_ffi(eb, _f)
     }
 }
-pub unsafe fn sift_rs_scope_take(
+pub fn sift_rs_scope_take(
     index: &HostRel,
     scope: c_int,
     snap: &HostSnap,
-    stamp: *mut SiftConnStampC,
-    why_out: *mut c_int,
+    stamp: &mut ScopeStamps,
+    why_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        for i in 0..SIFT_SCOPE_JOURNALS {
-            stamp.add(i).write(SiftConnStampC::default());
+    stamp.fill(SiftConnStampC::default());
+    let mut j = ScopeJournals::empty(index.as_ptr(), scope);
+    let mut why = SIFT_CONN_NO_JOURNAL;
+    let res = (|| -> Result<(), SiftError> {
+        if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
+            why = take_journals_loop(&j, snap, stamp)?;
         }
-        let mut j = ScopeJournals::empty(index.as_ptr(), scope);
-        let mut why = SIFT_CONN_NO_JOURNAL;
-        let res = (|| -> Result<(), SiftError> {
-            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
-                why = take_journals_loop(&j, snap, stamp)?;
-            }
-            Ok(())
-        })();
-        let cr = j.close();
-        res.and(cr)?;
-        *why_out = why;
         Ok(())
-    }
+    })();
+    let cr = j.close();
+    res.and(cr)?;
+    *why_out = why;
+    Ok(())
 }
-pub unsafe fn sift_rs_scope_vouch(
+pub fn sift_rs_scope_vouch(
     index: &HostRel,
     scope: c_int,
-    stamp: *const SiftConnStampC,
+    stamp: &ScopeStamps,
     snap: &HostSnap,
-    why_out: *mut c_int,
+    why_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut j = ScopeJournals::empty(index.as_ptr(), scope);
-        let mut why = SIFT_CONN_NO_JOURNAL;
-        let res = (|| -> Result<(), SiftError> {
-            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
-                why = SIFT_CONN_OK;
-                for i in 0..j.n {
-                    if why != SIFT_CONN_OK {
-                        break;
-                    }
-                    let c_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
-                        super::ffi::sift_sc_vouches(
-                            j.index,
-                            j.rel[i].cast(),
-                            j.jidx[i].cast(),
-                            stamp.add(i),
-                            snap.as_ptr(),
-                            output,
-                            eb,
-                        )
-                    })?;
-                    why = c_why;
+    let mut j = ScopeJournals::empty(index.as_ptr(), scope);
+    let mut why = SIFT_CONN_NO_JOURNAL;
+    let res = (|| -> Result<(), SiftError> {
+        if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
+            why = SIFT_CONN_OK;
+            for i in 0..j.n {
+                if why != SIFT_CONN_OK {
+                    break;
                 }
+                let c_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                    super::ffi::sift_sc_vouches(
+                        j.index,
+                        j.rel[i].cast(),
+                        j.jidx[i].cast(),
+                        &stamp[i],
+                        snap.as_ptr(),
+                        output,
+                        eb,
+                    )
+                })?;
+                why = c_why;
             }
-            Ok(())
-        })();
-        let cr = j.close();
-        res.and(cr)?;
-        *why_out = why;
+        }
         Ok(())
-    }
+    })();
+    let cr = j.close();
+    res.and(cr)?;
+    *why_out = why;
+    Ok(())
 }
 pub unsafe fn sift_rs_scope_changed(
     index: &HostRel,
     scope: c_int,
-    stamp: *const SiftConnStampC,
+    stamp: &ScopeStamps,
     snap: &HostSnap,
     cap: u32,
     key_slice: (*const i64, u32),
@@ -717,12 +712,12 @@ pub unsafe fn sift_rs_scope_start(index: &HostRel, read_after: bool) -> Result<(
 pub(super) fn take_journals_loop(
     j: &ScopeJournals,
     snap: &HostSnap,
-    stamp: *mut SiftConnStampC,
+    stamp: &mut ScopeStamps,
 ) -> Result<c_int, SiftError> {
     let mut why = SIFT_CONN_OK;
     for i in 0..j.n {
         let c_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-            super::ffi::sift_sc_take(j.rel[i].cast(), j.jidx[i].cast(), snap.as_ptr(), stamp.add(i), output, eb)
+            super::ffi::sift_sc_take(j.rel[i].cast(), j.jidx[i].cast(), snap.as_ptr(), &mut stamp[i], output, eb)
         })?;
         let jwhy = c_why;
         if jwhy != SIFT_CONN_OK && why == SIFT_CONN_OK {

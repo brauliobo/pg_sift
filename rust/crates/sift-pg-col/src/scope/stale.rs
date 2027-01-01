@@ -2,7 +2,7 @@ use crate::host::f2::sift_rs_f2b_journal_floor_changed;
 use crate::host::types::MAINT_HALF;
 use crate::{
     scope::journal::ACCESS_SHARE_LOCK, scope::journal::SIFT_CONN_OK, scope::journal::SIFT_SCOPE_JOURNALS,
-    scope::journal::ScopeJournals, scope::journal::SiftConnKeysC, scope::journal::SiftConnStampC,
+    scope::journal::ScopeJournals, scope::journal::ScopeStamps, scope::journal::SiftConnKeysC,
     scope::journal::journals_changed, scope::journal::journals_open, scope::journal::take_journals_loop,
 };
 use core::ffi::c_void;
@@ -12,7 +12,7 @@ use sift_host::SiftError;
 /* ---- SiftScopeStale ---- */
 struct StaleScopeEntry {
     j: ScopeJournals,
-    now: [SiftConnStampC; SIFT_SCOPE_JOURNALS],
+    now: ScopeStamps,
     vouches: bool,
     members: f64,
 }
@@ -42,11 +42,11 @@ pub unsafe fn sift_rs_scope_stale_begin(
     let mut entries = Vec::with_capacity(n);
     for i in 0..n {
         let mut j = ScopeJournals::empty(index.as_ptr(), i as i32);
-        let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+        let mut now = ScopeStamps::default();
         let mut vouches = false;
         let mut members = 1.0f64;
         if journals_open(index, i as i32, ACCESS_SHARE_LOCK as i64, &mut j)? {
-            let why = take_journals_loop(&j, unsafe { &*snap }, now.as_mut_ptr())?;
+            let why = take_journals_loop(&j, unsafe { &*snap }, &mut now)?;
             vouches = why == SIFT_CONN_OK;
             let rc0_rows: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
                 super::ffi::sift_sc_rows(j.rel[0].cast(), output, eb)
@@ -124,12 +124,7 @@ pub unsafe fn sift_rs_scope_floor_stale(st_p: *mut ScopeStaleState, out: *mut bo
                     if !e.vouches {
                         continue;
                     }
-                    let mut stamp = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    super::host_b2::scope_floor_get(
-                        &*st.index.cast::<sift_abi::HostRel>(),
-                        stamp.as_mut_ptr().cast(),
-                        i as i64,
-                    )?;
+                    let stamp = super::host_b2::scope_floor_get(&*st.index, i as i32)?;
                     let mut stored_lin = [0u64; SIFT_SCOPE_JOURNALS];
                     let mut live_lin = [0u64; SIFT_SCOPE_JOURNALS];
                     for k in 0..SIFT_SCOPE_JOURNALS {
@@ -149,7 +144,7 @@ pub unsafe fn sift_rs_scope_floor_stale(st_p: *mut ScopeStaleState, out: *mut bo
                     let mut keys = SiftConnKeysC::default();
                     let why = journals_changed(
                         &e.j,
-                        stamp.as_ptr(),
+                        &stamp,
                         &*st.snap,
                         (limit.max(1.0)) as u32,
                         (ptr::null(), 0),

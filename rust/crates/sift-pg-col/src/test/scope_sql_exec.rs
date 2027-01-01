@@ -211,7 +211,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                         &*idx.cast::<sift_abi::HostRel>(),
                         ord,
                         &*snap.cast::<sift_abi::HostSnap>(),
-                        st.as_mut_ptr(),
+                        &mut st,
                         &mut why,
                     )?;
                     if w == 10 {
@@ -251,7 +251,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                     let (k, why) = sift_rs_scope_changed(
                         &*idx.cast::<sift_abi::HostRel>(),
                         fcinfo.args().value::<i32>(1),
-                        st.as_ptr(),
+                        &st,
                         &*snap.cast::<sift_abi::HostSnap>(),
                         fcinfo.args().value::<i32>(4) as u32,
                         (ptr::null(), 0),
@@ -275,7 +275,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                     sift_rs_scope_vouch(
                         &*idx.cast::<sift_abi::HostRel>(),
                         fcinfo.args().value::<i32>(1),
-                        st.as_ptr(),
+                        &st,
                         &*snap.cast::<sift_abi::HostSnap>(),
                         &mut why,
                     )

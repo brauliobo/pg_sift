@@ -172,11 +172,10 @@ pub(super) unsafe fn dir_summary(idx: &sift_abi::HostRel, arg_count: i64, mask: 
         res
     }
 }
-pub(super) unsafe fn scope_floor_get(
+pub(super) fn scope_floor_get(
     arg_index: &sift_abi::HostRel,
-    arg_stamp: *mut sift_abi::ffi::CSiftConnStamp,
-    arg_scope: i64,
-) -> Result<(), SiftError> {
+    scope: i32,
+) -> Result<super::journal::ScopeStamps, SiftError> {
     unsafe {
         let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
             (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
@@ -188,9 +187,10 @@ pub(super) unsafe fn scope_floor_get(
             &mut ver,
             &mut meta,
         ))?;
-        ffi::sift_sc_floor(meta.cast(), arg_scope as i32, arg_stamp);
+        let mut stamps = super::journal::ScopeStamps::default();
+        ffi::sift_sc_floor(meta.cast(), scope, stamps.as_mut_ptr().cast());
         sift_cpg_dir_free(snap.cast());
-        Ok(())
+        Ok(stamps)
     }
 }
 pub(super) unsafe fn tagatt(
