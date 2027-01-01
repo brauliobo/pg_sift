@@ -256,6 +256,26 @@ pub(crate) fn dir_read_snap(rel: &HostRel) -> Result<DirSnapGuard, SiftError> {
         Ok(DirSnapGuard { snap: d.snap, hwm: d.hwm, backoff: d.in_backoff, segs, chain })
     }
 }
+#[cfg(feature = "testing")]
+pub fn relocate_test(rel: &HostRel, recut: u64) -> Result<bool, SiftError> {
+    let dir = dir_read_snap(rel)?;
+    let mut best = None;
+    let mut top = 0;
+    for entry in dir.segs.iter().filter(|e| e.kind == SiftSegKind::Immutable as u8) {
+        let release = seg_extents(rel, entry)?;
+        let end = release.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
+        if end > top {
+            top = end;
+            best = Some((entry, release));
+        }
+    }
+    let Some((entry, release)) = best else { return Ok(false) };
+    sift_store_space_exclusive(true);
+    let result = crate::store::freelist_ops::recycle_rel(rel)
+        .and_then(|_| sift_f1s_run_move_step_try(rel, entry, &release, dir.hwm, u64::MAX, recut));
+    sift_store_space_exclusive(false);
+    result.map(|(_, written, _)| written > 0)
+}
 fn space_relocate(rel: &HostRel, mut budget: u64) -> Result<(), SiftError> {
     while budget > 0 {
         let dir = dir_read_snap(rel)?;
@@ -309,8 +329,8 @@ fn space_relocate(rel: &HostRel, mut budget: u64) -> Result<(), SiftError> {
             let e_opt = dir2.segs.iter().find(|x| x.generation == target.generation).copied();
             drop(dir2);
             let Some(e) = e_opt else { continue };
-            let mut ext_v = seg_extents(rel, &e)?;
-            let (done, written, new_hdr) = sift_f1s_run_move_step_try(rel, &e, &mut ext_v, limit, budget)?;
+            let ext_v = seg_extents(rel, &e)?;
+            let (done, written, new_hdr) = sift_f1s_run_move_step_try(rel, &e, &ext_v, limit, budget, 0)?;
             if !done || written == 0 {
                 return Ok(());
             }

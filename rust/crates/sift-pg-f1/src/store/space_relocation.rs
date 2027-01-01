@@ -88,37 +88,6 @@ unsafe extern "C" {
         a: *mut c_void,
     );
 }
-/// C-ABI `SpaceMove` (`src/core/maint/ffi.h`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSpaceMove {
-    pub entry: *const CSiftSegEntry,
-    pub release: *mut CSiftExtent,
-    pub nrelease: c_int,
-    pub limit: u32,
-    pub budget: u64,
-    pub written: u64,
-    pub header: u32,
-    pub _pad: u32,
-    pub recut: u64,
-}
-#[repr(C)]
-pub(crate) struct CSpaceShift {
-    pub(crate) entry: *const CSiftSegEntry,
-    pub(crate) budget: u64,
-    pub(crate) release: *mut CSiftExtent,
-    pub(crate) nrelease: c_int,
-    pub(crate) written: u64,
-}
-#[repr(C)]
-pub(crate) struct SpaceShrinkArg {
-    pub(crate) entry: *const CSiftSegEntry,
-    pub(crate) keep: u32,
-    pub(crate) budget: u64,
-    pub(crate) release: *mut CSiftExtent,
-    pub(crate) nrelease: c_int,
-    pub(crate) written: u64,
-}
 #[repr(C)]
 pub(crate) struct SiftMaintSwitch {
     pub(crate) part_first: c_int,

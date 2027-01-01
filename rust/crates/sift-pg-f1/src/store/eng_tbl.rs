@@ -337,7 +337,7 @@ pub unsafe extern "C" fn sift_rs_f1_pg_cb(
 ) -> i64 {
     unsafe {
         if id < 4 {
-            space_step_cb_dispatch(id, &*p0.cast(), p1, p2);
+            space_step_cb_dispatch(&*p0.cast(), &*p1.cast(), p2);
             0
         } else {
             insp_cb_dispatch(id, p0, p1, p2, b0)

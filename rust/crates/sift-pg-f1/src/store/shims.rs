@@ -195,48 +195,47 @@ pub(crate) fn sift_f1c_test_is_bgworker() -> bool {
 pub(crate) use crate::store::ops::f1c_test_sigkill_rs as sift_f1c_test_sigkill;
 /* ---- Space / Relocate / Inspect (`sift_f1s_*`, `sift_f1i_*`) ---- */
 pub(crate) use crate::store::shims::prelude::check_interrupts as sift_f1s_check_interrupts_try;
-pub(crate) unsafe fn sift_f1s_wt_reserve_try(wt: *mut c_void, nblocks: u32) -> Result<u32, sift_host::SiftError> {
-    Ok(unsafe { pg_leaf!(StoreLock; n0: 5, p0: wt, n2: nblocks).try_run()? }.n1)
+pub(crate) fn sift_f1s_wt_reserve_try(
+    wt: &sift_abi::HostWriteTarget,
+    nblocks: u32,
+) -> Result<u32, sift_host::SiftError> {
+    Ok(unsafe { pg_leaf!(StoreLock; n0: 5, p0: wt.as_ptr(), n2: nblocks).try_run()? }.n1)
 }
-pub(crate) unsafe fn sift_f1s_wt_reserve_below_try(
-    wt: *mut c_void,
+pub(crate) fn sift_f1s_wt_reserve_below_try(
+    wt: &sift_abi::HostWriteTarget,
     want: u32,
     min_blocks: u32,
     limit: u32,
 ) -> Result<(u32, u32), sift_host::SiftError> {
-    let a = unsafe { pg_leaf!(StoreLock; n0: 6, p0: wt, n2: want, n3: min_blocks, u0: u64::from(limit)).try_run()? };
+    let a = unsafe {
+        pg_leaf!(StoreLock; n0: 6, p0: wt.as_ptr(), n2: want, n3: min_blocks, u0: u64::from(limit)).try_run()?
+    };
     Ok((a.n0, a.n1))
 }
-pub(crate) fn sift_f1s_wt_release_try(wt: *mut c_void, blk: u32, nblocks: u32) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 7, p0: wt, n1: blk, n2: nblocks);
+pub(crate) fn sift_f1s_wt_release_try(
+    wt: &sift_abi::HostWriteTarget,
+    blk: u32,
+    nblocks: u32,
+) -> Result<(), sift_host::SiftError> {
+    let mut a = pg_leaf!(StoreLock; n0: 7, p0: wt.as_ptr(), n1: blk, n2: nblocks);
     unsafe { a.try_call() }
 }
-pub(crate) fn sift_f1s_wt_put_page_try(wt: *mut c_void, blk: u32, page: *const u8) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 8, p0: wt, n1: blk, p1: page.cast_mut());
+pub(crate) fn sift_f1s_wt_put_page_try(
+    wt: &sift_abi::HostWriteTarget,
+    blk: u32,
+    page: &sift_abi::bytes::PageBytes,
+) -> Result<(), sift_host::SiftError> {
+    let mut a = pg_leaf!(StoreLock; n0: 8, p0: wt.as_ptr(), n1: blk, p1: page.as_ptr().cast_mut());
     unsafe { a.try_call() }
 }
-pub(crate) fn sift_f1s_wt_finish_try(wt: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 9, p0: wt);
+pub(crate) fn sift_f1s_wt_finish_try(wt: &sift_abi::HostWriteTarget) -> Result<(), sift_host::SiftError> {
+    let mut a = pg_leaf!(StoreLock; n0: 9, p0: wt.as_ptr());
     unsafe { a.try_call() }
 }
 pub(crate) use crate::store::shims::prelude::f1s_read_checked_page_rs as sift_f1s_read_checked_page_try;
 pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreGate; n0: 0);
     unsafe { a.try_call() }
-}
-pub unsafe fn sift_f1s_imm_extents_try(
-    rel: &sift_abi::HostRel,
-    e: &CSiftSegEntry,
-    ext_out: &mut *mut CSiftExtent,
-    n_out: *mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut raw = ptr::null_mut();
-    let st = unsafe { sift_rs_r3_store_immutable_extents(rel.as_ptr(), ptr::from_ref(e).cast(), n_out, &mut raw, err) };
-    if st.is_ok() {
-        *ext_out = raw;
-    }
-    st
 }
 pub(crate) unsafe fn sift_f1s_imm_extents_rs(
     rel: &sift_abi::HostRel,
