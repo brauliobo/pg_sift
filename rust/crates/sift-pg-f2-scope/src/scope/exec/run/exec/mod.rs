@@ -685,6 +685,8 @@ pub unsafe fn add_row(
                 return Ok(());
             }
             if st.npending == st.cap_pending {
+                // The buffers live as long as `cap_pending`, not as long as a period.
+                let _scan = sift_pg_base::pg::PgMcxtGuard::switch(st.rcx);
                 let new_cap = if st.cap_pending == 0 {
                     16
                 } else {

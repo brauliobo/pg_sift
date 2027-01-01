@@ -1,4 +1,4 @@
-33219
+33220
 +614	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +19	bug fix: a parallel fold ends when a worker panics
 +23	empty-month LEFT JOIN emission in list-cube exec
@@ -6,3 +6,4 @@
 +2	bug fix: an unnest arm with its own filters takes no verdicts of the shared scan
 +3	bug fix: apply NOT IN and LIKE on a dimension of a stored scope summary
 +104	aggregate: parallel unnest: give no element of a granule that was skipped
++1	bug fix: pending scope cube buffers outlive the period that first filled them
