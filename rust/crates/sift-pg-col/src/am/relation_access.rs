@@ -19,9 +19,8 @@ pub use crate::am::index_maintenance::{
     sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try,
     sift_r3_lock_db_has_extension_try, sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try,
     sift_r3_lock_held_by_me, sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
-    sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try,
-    sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
-    sift_r3_lock_wait_for_lockers_try,
+    sift_r3_lock_log_waiting_try, sift_r3_lock_prelock_parent_try, sift_r3_lock_rel_name_try,
+    sift_r3_lock_unlock_oid_try, sift_r3_lock_wait_for_lockers_try,
 };
 pub use crate::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 use crate::leaves::access;

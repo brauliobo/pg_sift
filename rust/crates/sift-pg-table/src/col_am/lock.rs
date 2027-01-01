@@ -2,44 +2,33 @@ use crate::common::{
     INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr;
+
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::FormatMajor;
 use sift_col_am::options::SiftColOptions;
 use sift_col_am::rel::{BuildHeapLock, plan_build_heap_lock};
 use sift_col_am::route::parse_repack_index_oid;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::sys::pg::IndexStmt;
 pub use sift_pg_col::host::types::{CParentKey, CVxidConflict};
 use std::ffi::CString;
 const LOCKMODE_SHARE: c_int = 5;
 const LOCKMODE_SHARE_ROW_EXCLUSIVE: c_int = 6;
 const LOCKMODE_ROW_EXCLUSIVE: c_int = 3;
 use sift_pg_col::am::index_maintenance::{
-    sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
-    sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try,
-    sift_r3_lock_db_has_extension_try, sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try,
-    sift_r3_lock_held_by_me, sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
-    sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try,
-    sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
+    ColIndexStmt, sift_r3_lock_build_ops_info_try, sift_r3_lock_collect_auto_parents_try,
+    sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,
+    sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me,
+    sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try, sift_r3_lock_log_waiting_try,
+    sift_r3_lock_prelock_parent_try, sift_r3_lock_rel_name_try, sift_r3_lock_unlock_oid_try,
     sift_r3_lock_wait_for_lockers_try,
 };
-fn build_option<'a>(stmt: PgRef<'a, IndexStmt>, name: &core::ffi::CStr) -> Result<&'a str, sift_host::SiftError> {
-    unsafe {
-        let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            sift_r3_lock_build_option_try(stmt.as_ptr().cast(), name.as_ptr(), output, eb)
-        })?;
-        Ok(cstr_str(ptr))
-    }
-}
-fn prepare_connect_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::SiftError> {
+fn prepare_connect_impl(stmt: &ColIndexStmt<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let has_ext = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_lock_db_has_extension_try(output, eb))?;
         if !has_ext {
             return Ok(());
         }
-        let text = build_option(stmt, c"connect")?;
+        let text = stmt.option(c"connect")?;
         if text.is_empty() || text == "off" || text == "auto:" {
             return Ok(());
         }
@@ -47,9 +36,7 @@ fn prepare_connect_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::Sif
         if !has_journal_ready {
             return Ok(());
         }
-        let child: u32 = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-            sift_r3_lock_child_relid_try(stmt.as_ptr().cast(), 0, output, eb)
-        })?;
+        let child: u32 = stmt.child(0)?;
         if child == INVALID_OID {
             return Ok(());
         }
@@ -58,7 +45,7 @@ fn prepare_connect_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::Sif
             return Ok(());
         }
         let mut pairs = if text == "auto" {
-            sift_r3_lock_collect_auto_parents_try(child, &*stmt.as_ptr().cast())?
+            sift_r3_lock_collect_auto_parents_try(child, stmt)?
         } else {
             let c_text = CString::new(text).unwrap_or_default();
             sift_r3_lock_collect_named_parents_try(child, &c_text)?
@@ -76,13 +63,10 @@ fn prepare_connect_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::Sif
 fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
     sift_r3_lock_build_ops_info_try()
 }
-fn lock_child(stmt: PgRef<'_, IndexStmt>, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
+fn lock_child(stmt: &ColIndexStmt<'_>, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if child == INVALID_OID || !sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
-            let oid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-                sift_r3_lock_child_relid_try(stmt.as_ptr().cast(), mode, output, eb)
-            })?;
-            return Ok(oid);
+            return stmt.child(mode);
         }
         if !sift_r3_lock_held_by_me(child, mode) {
             let ok = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -102,16 +86,14 @@ fn lock_child(stmt: PgRef<'_, IndexStmt>, child: u32, mode: c_int) -> Result<u32
         Ok(child)
     }
 }
-fn lock_build_heap_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::SiftError> {
+fn lock_build_heap_impl(stmt: &ColIndexStmt<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut child = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-            sift_r3_lock_child_relid_try(stmt.as_ptr().cast(), 0, output, eb)
-        })?;
-        let connect = build_option(stmt, c"connect")?;
-        let scope = build_option(stmt, c"scope")?;
-        let track = build_option(stmt, c"track_changes")?;
-        let list_lookup = build_option(stmt, c"list_lookup")?;
-        let idxname = cstr_str(sift_r3_lock_stmt_idxname(stmt.as_ptr().cast()));
+        let mut child = stmt.child(0)?;
+        let connect = stmt.option(c"connect")?;
+        let scope = stmt.option(c"scope")?;
+        let track = stmt.option(c"track_changes")?;
+        let list_lookup = stmt.option(c"list_lookup")?;
+        let idxname = stmt.name();
         let is_repack = parse_repack_index_oid(idxname).is_some();
         let (_has_journal_ready, tracks_addresses, _ops) = query_build_ops_info()?;
         let mut is_plain = false;
@@ -147,8 +129,8 @@ fn lock_build_heap_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::Sif
     }
 }
 pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift_host::SiftError> {
-    if let Some(stmt) = unsafe { PgRef::from_raw(sift_r3_lock_ordinary_col_index(parse.cast()).cast()) } {
-        prepare_connect_impl(stmt)?;
+    if let Some(stmt) = unsafe { ColIndexStmt::ordinary(parse.cast::<sift_abi::PgNode>().as_ref()) } {
+        prepare_connect_impl(&stmt)?;
     }
     Ok(())
 }
@@ -192,9 +174,9 @@ pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut sift_abi::HostCallInfo, err: *
                     None,
                 ));
             }
-            if let Some(stmt) = PgRef::from_raw(sift_r3_lock_ordinary_col_index(parse.cast()).cast()) {
-                prepare_connect_impl(stmt)?;
-                lock_build_heap_impl(stmt)?;
+            if let Some(stmt) = ColIndexStmt::ordinary(parse.cast::<sift_abi::PgNode>().as_ref()) {
+                prepare_connect_impl(&stmt)?;
+                lock_build_heap_impl(&stmt)?;
             }
             Ok(())
         };

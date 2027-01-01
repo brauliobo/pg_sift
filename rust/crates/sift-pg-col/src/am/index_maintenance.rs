@@ -56,9 +56,40 @@ pub unsafe fn sift_r3_col_ops_first_build_phase(ops: *const c_void) -> i64 {
     let format_flags = unsafe { access::sift_cm_format_flags((ops as *mut u8).cast()) };
     format_flags.phase
 }
-pub unsafe fn sift_r3_lock_ordinary_col_index(parse: *mut sift_abi::PgNode) -> *mut c_void {
-    let index_statement = unsafe { access::sift_cm_index_statement(parse.cast()) };
-    index_statement.statement
+#[derive(Debug)]
+pub struct ColIndexStmt<'a> {
+    stmt: &'a IndexStmt,
+    name: &'a str,
+}
+impl<'a> ColIndexStmt<'a> {
+    /// The parse tree and its strings must stay live and unchanged through acquisition of the locks.
+    pub unsafe fn ordinary(parse: Option<&'a sift_abi::PgNode>) -> Option<Self> {
+        unsafe {
+            let info = access::sift_cm_index_statement(parse?.as_ptr().cast());
+            let stmt = info.statement.cast::<IndexStmt>().as_ref()?;
+            let name = core::str::from_utf8(sift_pg_base::cstr::cstr_bytes(info.name.cast())).unwrap_or("");
+            Some(Self { stmt, name })
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        self.name
+    }
+
+    pub fn option(&self, name: &CStr) -> Result<&str, SiftError> {
+        // SAFETY: the option is a string in the statement context or a static empty string.
+        unsafe {
+            let value =
+                host_out(ptr::null(), |out, eb| sift_r3_lock_build_option_try(self.stmt, name.as_ptr(), out, eb))?;
+            Ok(core::str::from_utf8(sift_pg_base::cstr::cstr_bytes(value)).unwrap_or(""))
+        }
+    }
+
+    pub fn child(&self, mode: c_int) -> Result<u32, SiftError> {
+        host_out(0, |out, eb| unsafe {
+            sift_r3_lock_child_relid_try(ptr::from_ref(self.stmt).cast_mut(), mode, out, eb)
+        })
+    }
 }
 pub fn sift_r3_lock_build_ops_info_try() -> Result<(bool, bool, *const c_void), SiftError> {
     unsafe {
@@ -67,10 +98,6 @@ pub fn sift_r3_lock_build_ops_info_try() -> Result<(bool, bool, *const c_void), 
         Ok((flags.journal_ready, flags.tracks_addresses, ops))
     }
 }
-pub unsafe fn sift_r3_lock_stmt_idxname(stmt: *const sift_pg_base::sys::pg::IndexStmt) -> *const c_char {
-    let index_statement = unsafe { access::sift_cm_index_statement((stmt as *mut u8).cast()) };
-    index_statement.name.cast()
-}
 pub fn sift_r3_lock_is_plain_heap_am_try(oid: u32) -> Result<bool, SiftError> {
     let am = host_out(0u64, |out, eb| unsafe { access::sift_cm_relation_am(u64::from(oid), out, eb) })?;
     Ok(am == 2) // HEAP_TABLE_AM_OID = 2
@@ -78,15 +105,15 @@ pub fn sift_r3_lock_is_plain_heap_am_try(oid: u32) -> Result<bool, SiftError> {
 pub fn sift_r3_lock_held_by_me(oid: u32, mode: c_int) -> bool {
     unsafe { access::sift_cm_lock_held(oid, mode) }
 }
-pub unsafe fn sift_r3_lock_collect_auto_parents_try(
+pub fn sift_r3_lock_collect_auto_parents_try(
     child: u32,
-    stmt: &IndexStmt,
+    stmt: &ColIndexStmt<'_>,
 ) -> Result<Vec<(u32, i16)>, SiftError> {
     unsafe {
         let (mut n, mut data) = (0i64, ptr::null_mut());
         host_result!(access::sift_cm_auto_parents(
             u64::from(child),
-            ptr::from_ref(stmt).cast_mut().cast(),
+            ptr::from_ref(stmt.stmt).cast_mut().cast(),
             &mut data,
             &mut n
         ))?;
