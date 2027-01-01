@@ -331,7 +331,7 @@ impl<'a> UniqueKeyScan<'a> {
         let scan = guard(|| unsafe {
             let scan = version::begin_index_scan(table, index, Seen::Dirty(dirty).snapshot(), count);
             pg::index_rescan(scan, keys.as_ptr().cast_mut(), count, ptr::null_mut(), 0);
-            crate::host::sift_f2_scan_set_plan(scan.cast(), plan.as_ptr());
+            (crate::host::bindings().agg.sift_f2_scan_set_plan)(scan.cast(), plan.as_ptr());
             scan
         })?;
         NonNull::new(scan).map_or_else(|| no("index scan"), |scan| Ok(Self { scan, slot, borrow: PhantomData }))

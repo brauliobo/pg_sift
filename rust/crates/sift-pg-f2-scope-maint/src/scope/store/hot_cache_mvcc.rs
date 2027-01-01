@@ -2,9 +2,8 @@ use super::CRelFileLocator;
 use super::hot_cache::{
     CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSlabCacheKey, DvSlot, ExactSlot, HOT_SUB_SLOTS, HotHead, LiveCubeSlot,
     SlabSlot, build_hot_vis, ensure_hot_registered, hot_claim_adopted, hot_finish_commit, hot_hit, mvcc_matches,
-    need_covers, settled_visible, sift_cache_adopt, sift_cache_delete_context, sift_f2b_hook_dv_delta_copy_in,
-    sift_f2b_hook_dv_entry_nselected, sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_slab_entry_copy_in, slot_live,
-    sub_drop, with_hot,
+    need_covers, settled_visible, sift_cache_adopt, sift_f2b_hook_dv_delta_copy_in, sift_f2b_hook_dv_entry_nselected,
+    sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_slab_entry_copy_in, slot_live, sub_drop, with_hot,
 };
 use crate::host::sift_pin_cache_drop_if;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -98,7 +97,7 @@ fn copy_in_with_vis<V>(
         let mv = match build_hot_vis(cx, snap, settled, settled_after) {
             Ok(v) => v,
             Err(e) => {
-                sift_cache_delete_context(cx);
+                (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                 return Err(e);
             }
         };
@@ -229,7 +228,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
                 Some((pool, h, used)) => hot_finish_commit(pool, h, cx, used)?,
                 None => {
                     if !cx.is_null() {
-                        sift_cache_delete_context(cx);
+                        (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                     }
                 }
             }

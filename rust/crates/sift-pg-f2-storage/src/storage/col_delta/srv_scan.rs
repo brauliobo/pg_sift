@@ -27,7 +27,6 @@ use crate::f2::storage::col_delta::{
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
-use crate::host::{f2c_phase_visit, sift_f2_undecided, sift_f2_zones_leaves};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -114,7 +113,7 @@ pub unsafe fn part_deltas(
     xc: &mut CXidCache,
     built: impl FnOnce(i32) -> Result<(), SiftError>,
 ) -> Result<*mut CSiftColDeltaPartMap, SiftError> {
-    f2c_phase_visit(PHASE_PATCH_OPEN);
+    (crate::host::bindings().preagg.f2c_phase_visit)(PHASE_PATCH_OPEN);
     unsafe {
         let part_gen = p.hdr().part_gen;
         let prune = CCdPrune { part_gen, ..Default::default() };
@@ -167,7 +166,7 @@ unsafe fn scan_state_impl(
         if info.has_bound && info.bound_leaf >= 0 && (info.bound_leaf as usize) < nc {
             *pruned.add(info.bound_leaf as usize) = true;
         }
-        sift_f2_zones_leaves(s.as_ptr(), pruned);
+        (crate::host::bindings().agg.sift_f2_zones_leaves)(s.as_ptr(), pruned);
         sift_cd_pg_xid_cache_init(&mut (*cd).xc, snap);
         (*cd).own.cx = info.cx;
         sift_cd_pg_scan_set_cd(s.as_ptr(), cd.cast());
@@ -235,7 +234,10 @@ pub(crate) unsafe fn sift_cdi_point_pred(rel: &HostRel, s: &sift_abi::HostF2Scan
                 let overflow = v0._rest[9] != 0;
                 if !v0.is_null()
                     && !overflow
-                    && !sift_f2_undecided(core::ptr::from_ref(col_def).cast(), core::ptr::from_ref(p).cast())
+                    && !(crate::host::bindings().agg.sift_f2_undecided)(
+                        core::ptr::from_ref(col_def).cast(),
+                        core::ptr::from_ref(p).cast(),
+                    )
                 {
                     return p;
                 }

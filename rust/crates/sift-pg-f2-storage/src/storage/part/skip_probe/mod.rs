@@ -1,6 +1,6 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{
-    CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free, sift_f2_undecided,
+    CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
     sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try,
     sift_f2d_part_section, sift_f2d_pred_i64_set_try,
 };

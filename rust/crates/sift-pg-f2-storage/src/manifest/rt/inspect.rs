@@ -327,15 +327,16 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
             sp.bytes = meta.total_bytes as i64;
             sp.last_shrink = meta.last_shrink_at;
             let sb = shrink_block(&*rel, meta.shrink_blocked)?;
-            let cursor = crate::host::sift_lease_vblock_cursor(&crate::manifest::fsm::lease::locator(&*rel))?;
-            sp.shrink_blocked_by = crate::host::sift_api_shrink_blocked_by(sb as u16);
+            let cursor =
+                (crate::host::bindings().shm.sift_lease_vblock_cursor)(&crate::manifest::fsm::lease::locator(&*rel))?;
+            sp.shrink_blocked_by = (crate::host::bindings().csys.sift_api_shrink_blocked_by)(sb as u16);
             if rel_info.am == SIFT_API_TABLE {
                 let used = meta.next_vblock.min(cursor);
                 sp.has_vblocks = true;
                 sp.vblocks_left = INSPECT_MAX_BLOCK as i64 - used.min(INSPECT_MAX_BLOCK) as i64;
             }
             let busy = sift_f2_maintenance_busy(rel);
-            crate::host::sift_inspect_set_busy(s.cast(), busy);
+            (crate::host::bindings().csys.sift_inspect_set_busy)(s.cast(), busy);
             Ok(())
         });
     }

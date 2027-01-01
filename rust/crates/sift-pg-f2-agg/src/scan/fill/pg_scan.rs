@@ -10,7 +10,7 @@ pub(crate) use crate::leaf::ops::{
 use crate::stats::colstat::CRelFileLocator;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::SiftF2Rel;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_table::col::api::SiftColSchema;
 /// C-ABI mirror of `F2ScanRelMeta` (`src/host_pg/f2_agg_pg_scan.c`).
 #[repr(C)]
@@ -77,12 +77,6 @@ pub(crate) unsafe fn get_typlenbyval_pg(typid: u32, typlen: *mut i16, typbyval: 
             *typbyval = query.flag0;
         }
     }
-}
-pub(crate) unsafe fn pg_list_len(list: *const PgList) -> usize {
-    unsafe { leaf::pg_list_len(list) as usize }
-}
-pub(crate) unsafe fn pg_list_nth(list: *const PgList, idx: usize) -> *mut c_void {
-    unsafe { leaf::pg_list_nth(list, idx as i32) }
 }
 #[derive(Clone, Copy)]
 pub(crate) enum ScanRelation {

@@ -28,10 +28,6 @@ use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::pg::McxtRef;
 const _: () = assert!(size_of::<CParPartRefFull>() == 456);
 use crate::f2::storage::root::stor::gbuf::sift_f2_gbuf_open_sliced;
-use crate::host::{
-    sift_f2_scan_sink, sift_f2_scan_sink_maybe, sift_store_prefetch_advance, sift_store_prefetch_close,
-    sift_store_prefetch_morsel, sift_store_prefetch_window,
-};
 pub use crate::pg::externs::list_free;
 #[inline]
 pub(crate) fn colop_prior(op: c_int, unit: f64, null_pass: f64) -> (f64, f64) {
@@ -311,7 +307,7 @@ pub(super) unsafe fn init_scan(scan: &mut CSiftStoreScan) -> Result<bool, SiftEr
             let s = &mut *scan;
             let o = &*s.o;
             s.f = crate::f2::storage::part::marks::sift_f2_store_rel(o.store.cast());
-            s.psets = crate::host::sift_f2_pred_sets_new(s.cx, o.npreds).cast();
+            s.psets = (crate::host::bindings().agg.sift_f2_pred_sets_new)(s.cx, o.npreds).cast();
             let ks_ok = crate::f2::storage::part::prune::sift_f2_key_set(
                 o.rel,
                 (&raw const s.f).cast(),
@@ -349,15 +345,20 @@ pub(super) unsafe fn run_scan(
         pg_try(move || {
             let o = &*options;
             if !o.bridge.is_null() {
-                crate::host::sift_f2_scan_set_bridge(o.scan.cast(), o.bridge.cast(), o.bridge_seen, o.bridge_skipped);
+                (crate::host::bindings().agg.sift_f2_scan_set_bridge)(
+                    o.scan.cast(),
+                    o.bridge.cast(),
+                    o.bridge_seen,
+                    o.bridge_skipped,
+                );
             }
             if o.nskip_gens > 0 {
-                crate::host::sift_f2_scan_skip_parts(o.scan.cast(), o.skip_gens, o.nskip_gens);
+                (crate::host::bindings().agg.sift_f2_scan_skip_parts)(o.scan.cast(), o.skip_gens, o.nskip_gens);
             }
             if o.emit_maybe {
-                sift_f2_scan_sink_maybe(o.scan.cast(), sink, arg, o.leaves, o.nleaves);
+                (crate::host::bindings().agg.sift_f2_scan_sink_maybe)(o.scan.cast(), sink, arg, o.leaves, o.nleaves);
             } else {
-                sift_f2_scan_sink(o.scan.cast(), sink, arg, o.leaves, o.nleaves);
+                (crate::host::bindings().agg.sift_f2_scan_sink)(o.scan.cast(), sink, arg, o.leaves, o.nleaves);
             }
         })
     }
@@ -509,26 +510,26 @@ pub(super) unsafe fn release_indexes(
 }
 pub(super) unsafe fn prefetch_window(part: &mut CSiftStorePart, start: u32) -> Result<(), SiftError> {
     let part = ptr::from_mut(part).cast();
-    unsafe { pg_try(move || sift_store_prefetch_window(part, start)) }
+    unsafe { pg_try(move || (crate::host::bindings().agg.sift_store_prefetch_window)(part, start)) }
 }
 pub(super) unsafe fn prefetch_morsel(part: &mut CSiftStorePart, start: u32, end: u32) -> Result<(), SiftError> {
     let part = ptr::from_mut(part).cast();
-    unsafe { pg_try(move || sift_store_prefetch_morsel(part, start, end)) }
+    unsafe { pg_try(move || (crate::host::bindings().agg.sift_store_prefetch_morsel)(part, start, end)) }
 }
 pub(super) unsafe fn prefetch_advance(part: &mut CSiftStorePart, start: u32) -> Result<(), SiftError> {
     let part = ptr::from_mut(part).cast();
-    unsafe { pg_try(move || sift_store_prefetch_advance(part, start)) }
+    unsafe { pg_try(move || (crate::host::bindings().agg.sift_store_prefetch_advance)(part, start)) }
 }
 pub(super) unsafe fn prefetch_close(part: &mut CSiftStorePart) -> Result<(), SiftError> {
     let part = ptr::from_mut(part).cast();
-    unsafe { pg_try(move || sift_store_prefetch_close(part)) }
+    unsafe { pg_try(move || (crate::host::bindings().agg.sift_store_prefetch_close)(part)) }
 }
 pub(super) unsafe fn prefetch_offered(read: &mut CSiftPartRead, granule: u32) -> Result<(bool, bool), SiftError> {
     let read = ptr::from_mut(read).cast();
     unsafe {
         pg_try(move || {
             let mut hit: bool = false;
-            let offered: bool = crate::host::sift_store_prefetch_was_offered(read, granule, &mut hit);
+            let offered: bool = (crate::host::bindings().agg.sift_store_prefetch_was_offered)(read, granule, &mut hit);
             (offered, hit)
         })
     }

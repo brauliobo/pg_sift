@@ -4,7 +4,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{CExcReader, CGranuleView};
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
-pub use crate::host::sift_meta_is_f2;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -42,7 +41,6 @@ pub struct CXidHorizonPrefix {
     next: u64,
     horizon: u64,
 }
-use crate::f2::manifest::fm::sift_r3_cache_delete_context;
 pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current as sift_f2d_current_mcxt;
 pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch as sift_f2d_mcxt_switch;
 use crate::f2::storage::root::stor::sift_f2d_store_open_try;
@@ -88,7 +86,7 @@ pub fn sift_f2d_ensure_gstate_compat_try(rel: &HostRel) -> Result<(), sift_host:
 }
 pub unsafe fn sift_f2d_meta_read_f2(rel: *mut HostRel) -> Result<Option<(u16, u64, bool)>, sift_host::SiftError> {
     unsafe {
-        if !sift_meta_is_f2(rel) {
+        if !(crate::host::bindings().crt.sift_meta_is_f2)(rel) {
             return Ok(None);
         }
         let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
@@ -194,9 +192,9 @@ pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut CSiftF2PartPin) {
         let p = &*pin;
         if !p.uncached.get() {
             let mut eb = SiftErrBuf::default();
-            let _ = crate::host::sift_rs_r3_cache_resync_context(p.cx, &mut eb);
+            let _ = (crate::host::bindings().crt.sift_rs_r3_cache_resync_context)(p.cx, &mut eb);
             let mut ok = false;
-            let st = crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb);
+            let st = (crate::host::bindings().crt.sift_rs_r3_cache_commit)(&mut ok, &mut eb);
             if st != SiftStatus::Ok || !ok {
                 crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_uncache(pin.cast());
             }
@@ -208,11 +206,11 @@ pub unsafe fn sift_f2d_cache_adopt_and_commit(
     parent: *mut HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_adopt_in(dcx, parent))?;
+        sift_pg_base::host_result!((crate::host::bindings().crt.sift_rs_r3_cache_adopt_in)(dcx, parent))?;
         let mut ok = false;
-        let committed = sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_commit(&mut ok));
+        let committed = sift_pg_base::host_result!((crate::host::bindings().crt.sift_rs_r3_cache_commit)(&mut ok));
         if committed.is_err() || !ok {
-            sift_r3_cache_delete_context(dcx);
+            (crate::host::bindings().crt.sift_cache_delete_context)(dcx);
         }
         committed.map(|()| ok)
     }
@@ -482,7 +480,10 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
                 err,
             )
         })?;
-        if d.is_null() || p.op >= SIFT_COL_CMP_EXT_MIN || crate::host::sift_f2_collation_undecided(pred.cast()) {
+        if d.is_null()
+            || p.op >= SIFT_COL_CMP_EXT_MIN
+            || (crate::host::bindings().agg.sift_f2_collation_undecided)(pred.cast())
+        {
             return Ok(());
         }
         let dr = &*d;

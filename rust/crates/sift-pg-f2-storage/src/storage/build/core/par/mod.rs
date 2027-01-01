@@ -30,10 +30,6 @@ use crate::f2::storage::codec::p1::merge::WorkerSummary;
 use crate::f2::storage::codec::p1::{sift_r3_p1_build_shared_codecs, sift_r3_shared_codecs_serialize};
 use crate::f2::storage::common::{maxalign, scope_free};
 use crate::f2::storage::l0::uniq::build::KeySort;
-use crate::host::{
-    sift_f2_scope_fuse_size, sift_par_barrier_finish, sift_par_barrier_join, sift_par_barrier_leave, sift_par_end,
-    sift_par_stop, sift_progress_build_unit,
-};
 use sift_pg_base::pg::lwlock::{LwLock, Tranche};
 
 pub use super::pg::par::{
@@ -340,7 +336,7 @@ impl Leader {
             }
             sift_r3_par_barrier_await_try(&mut self.phase, launched + 1)?;
             if !is_staged {
-                sift_par_barrier_finish(&mut self.phase);
+                (crate::host::bindings().crt.sift_par_barrier_finish)(&mut self.phase);
             }
             sift_r3_par_set_col_workers(launched);
             let scan = shared.begin_scan(&*build.heap)?;
@@ -369,7 +365,7 @@ impl Leader {
             } else {
                 build.commit_hands(opt_slice(self.parts(), launched as usize + 1))?;
             }
-            sift_progress_build_unit();
+            (crate::host::bindings().crt.sift_progress_build_unit)();
             sift_r3_par_merge_worker_batches(shared.entity_batches.load(Ordering::Relaxed));
             let parts = shared.parts_written.load(Ordering::Relaxed) as c_int + build.parts_written;
             sift_r3_bld_stats_set(shared.stats.as_ptr().cast(), shared.range_count as c_int, parts, launched);
@@ -403,7 +399,11 @@ impl Leader {
             self.parts::<u8>().write_bytes(0, parts_bytes);
             let shared = self.share(build, places, flags, is_staged)?;
             let leader = &*self.at;
-            sift_par_barrier_join(&mut self.phase, shared.phase.get().cast(), leader.pcxt);
+            (crate::host::bindings().crt.sift_par_barrier_join)(
+                &mut self.phase,
+                shared.phase.get().cast(),
+                leader.pcxt,
+            );
             (self.is_live, self.is_entered) = (false, false);
             sift_r3_par_launch_try(self.at, &*build.index, flags.workers, &mut self.phase, &mut self.is_live)?;
             self.is_entered = self.is_live;
@@ -502,7 +502,7 @@ impl Leader {
             show_phase(c"spill_merge", shared.range_count);
             self.publish_codecs(build, shared, area, participants)?;
             sift_r3_par_barrier_lead_try(&mut self.phase)?;
-            sift_par_barrier_finish(&mut self.phase);
+            (crate::host::bindings().crt.sift_par_barrier_finish)(&mut self.phase);
             shared.merge(build)?;
             if !build.fuse.is_null() {
                 sift_r3_par_fuse_par_leader_try(
@@ -565,7 +565,7 @@ impl Leader {
         unsafe {
             build.fuse_decide(codecs, participants)?;
             if !build.fuse.is_null() {
-                let bytes = sift_f2_scope_fuse_size(build.fuse.cast());
+                let bytes = (crate::host::bindings().scope.sift_f2_scope_fuse_size)(build.fuse.cast());
                 let chunk = area.reserve(bytes)?;
                 shared.fuse.store(chunk, Ordering::Release);
                 let (at, files) = (area.address(chunk)?, shared.files.get().cast());
@@ -590,8 +590,8 @@ impl Leader {
         // SAFETY: the workers stop before what they share goes away, and nothing is used after it is freed.
         unsafe {
             if self.is_live {
-                sift_par_barrier_leave(&mut self.phase);
-                sift_par_stop(self.at.cast());
+                (crate::host::bindings().crt.sift_par_barrier_leave)(&mut self.phase);
+                (crate::host::bindings().crt.sift_par_stop)(self.at.cast());
                 if unwind {
                     sift_r3_bld_stats_on_error();
                 }
@@ -605,7 +605,7 @@ impl Leader {
                 }
             }
             if self.is_entered {
-                sift_par_end(self.at.cast());
+                (crate::host::bindings().crt.sift_par_end)(self.at.cast());
             }
             (build.gens, build.hand) = (None, None);
         }

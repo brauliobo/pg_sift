@@ -17,11 +17,11 @@ use sift_host::SiftError;
 pub(crate) unsafe fn peek_bound_att(index: &HostRel) -> Result<i16, SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(11, 1);
-        if crate::host::sift_index_quarantined(index.as_ptr()) {
+        if (crate::host::bindings().agg.sift_index_quarantined)(index.as_ptr()) {
             return Ok(0);
         }
         let mut eb = SiftErrBuf::default();
-        let (st, rf) = crate::host::f2_rel_fields(index.as_ptr(), true, &mut eb);
+        let (st, rf) = (crate::host::bindings().agg.f2_rel_fields)(index.as_ptr(), true, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let nblocks = rf.blocks as u32;
         let (mut has_r, mut r) = (false, CJrnlColRelCache::default());

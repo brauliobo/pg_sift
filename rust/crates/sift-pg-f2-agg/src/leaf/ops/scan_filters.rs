@@ -213,8 +213,10 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
         ik.index1 as i16
     };
     if !mr.length {
-        let plen = unsafe { pg_list_len(path.cast()) };
-        let mut sv = leaf::primitives::StrVal::new(unsafe { pg_list_nth(path.cast(), plen - 1) }.cast());
+        let plen = unsafe { pg_list_len(path.cast::<sift_abi::PgList>().as_ref()) };
+        let mut sv = leaf::primitives::StrVal::new(
+            unsafe { pg_list_nth(path.cast::<sift_abi::PgList>().as_ref(), plen - 1) }.cast(),
+        );
         pg_try(|eb| unsafe { sv.call(eb) })?;
         let name: *const c_char = sv.arg0.cast();
         mr.name = name;
@@ -274,7 +276,7 @@ pub(crate) unsafe fn mem_jb_numeric_int(jb: *mut c_void, c: &CAggCol) -> Result<
     let mem = unsafe { &*c.member };
     if c.jsonb_cast
         || (c.typid != INT2OID && c.typid != INT4OID && c.typid != INT8OID)
-        || unsafe { pg_list_len(mem.path.cast()) } != 1
+        || unsafe { pg_list_len(mem.path.cast::<sift_abi::PgList>().as_ref()) } != 1
     {
         return Ok(None);
     }
@@ -365,7 +367,7 @@ pub(crate) unsafe fn mem_jb_make_array_length_expr(
 
 pub(crate) unsafe fn mem_jb_numeric_match_val(c: &CAggCol) -> i64 {
     let nm = unsafe { (*c.member).numeric_match };
-    unsafe { node_view(nm.cast(), false) }.value as i64
+    unsafe { node_view(nm.cast::<sift_abi::PgNode>().as_ref(), false) }.value as i64
 }
 
 pub(crate) unsafe fn mem_jb_array_layout_from_lengths(
@@ -401,7 +403,7 @@ pub(crate) unsafe fn sflt_late_jexpr_raise(
         pg_try(|eb| unsafe { vc.call(eb) })?;
         let mut hit = false;
         for var in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vc.arg0.cast()) } {
-            let nu = unsafe { node_view(var.cast(), false) };
+            let nu = unsafe { node_view(var.cast::<sift_abi::PgNode>().as_ref(), false) };
             if nu.attno > 0 {
                 let mut chk = leaf::preaggregate::LeafBLateJexprMut::new(
                     pp.rslot[(nu.attno - 1) as usize],
@@ -453,9 +455,17 @@ pub(crate) unsafe fn sflt_pull_var_attnos(
     };
     let mut vc = leaf::primitives::PullVarClause::new(node.cast());
     pg_try(|eb| unsafe { vc.call(eb) })?;
-    let len = (unsafe { pg_list_len(vc.arg0.cast()) }.max(0) as usize).min(out.len());
+    let len = (unsafe { pg_list_len(vc.arg0.cast::<sift_abi::PgList>().as_ref()) }.max(0) as usize).min(out.len());
     for (i, slot) in out.iter_mut().enumerate().take(len) {
-        *slot = unsafe { node_view(pg_list_nth(vc.arg0.cast(), i as c_int).cast(), false) }.attno;
+        *slot = unsafe {
+            node_view(
+                pg_list_nth(vc.arg0.cast::<sift_abi::PgList>().as_ref(), i as c_int)
+                    .cast::<sift_abi::PgNode>()
+                    .as_ref(),
+                false,
+            )
+        }
+        .attno;
     }
     Ok(len)
 }

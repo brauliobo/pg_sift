@@ -1,7 +1,5 @@
 use super::hooks_exec2::{sift_rs_f2b_obj_from_meta_flat, sift_rs_f2b_sort_dedup_mkeys};
-use super::hot_cache::{
-    SiftCacheCounts, register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, sift_cache_delete_context,
-};
+use super::hot_cache::{SiftCacheCounts, register_pin_cache_kind, sift_cache_adopt, sift_cache_commit};
 use super::mem_replace::sift_f2s_mem_transient;
 use super::query_rt::sift_pg_over_pairs_array;
 use super::route_reader::sift_rs_f2b_i64_in_sorted;
@@ -415,7 +413,7 @@ unsafe fn object_pairs_in_rdr(
                     let mut eb = SiftErrBuf::default();
                     let c_raw = sift_host_alloc(cx, ptr::null_mut(), size_of::<SiftScopePairMapC>(), 0, true, &mut eb);
                     if c_raw.is_null() {
-                        sift_cache_delete_context(cx);
+                        (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                         return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                     }
                     let c = &mut *c_raw.cast::<SiftScopePairMapC>();
@@ -445,14 +443,14 @@ unsafe fn object_pairs_in_rdr(
                     })();
                     match res_alloc {
                         Err(e) => {
-                            sift_cache_delete_context(cx);
+                            (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                             return Err(e);
                         }
                         Ok((ks, ku)) => {
                             with_pairs_cache(|st| -> Result<(), sift_host::SiftError> {
                                 let sl = sift_pin_cache_claim(&raw mut *st.pool).cast::<PairsCacheEntry>();
                                 if sl.is_null() {
-                                    sift_cache_delete_context(cx);
+                                    (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                                 } else {
                                     sift_cache_adopt(cx)?;
                                     let sl = &mut *sl;

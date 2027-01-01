@@ -183,9 +183,9 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             let rp = &raw const req;
             let enq = pg_try(move || {
                 sift_vac_rel_close_nolock(&*rel);
-                crate::host::sift_maint_enqueue_here(rp)
+                (crate::host::bindings().maint.sift_maint_enqueue_here)(rp)
             })?;
-            Ok(crate::host::sift_maint_enq_name(enq))
+            Ok((crate::host::bindings().crt.sift_maint_enq_name)(enq))
         })
     }
 }

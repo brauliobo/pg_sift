@@ -99,7 +99,6 @@ pub unsafe fn pg_free<T>(p: *mut T) {
         unsafe { sift_host_free(p) };
     }
 }
-pub(crate) use crate::f2::storage::build::hooks::sift_f2_undecided;
 pub use crate::f2::storage::build::hooks::{
     sift_colz_compress, sift_colz_decompress, sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps, sift_f2d_cache_room,
     sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_dv_granule, sift_f2d_hash_bytes_ext,

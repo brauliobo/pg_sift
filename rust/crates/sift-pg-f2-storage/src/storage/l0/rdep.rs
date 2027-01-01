@@ -280,7 +280,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
     let bm_sz = varint_size(u64::from(base)) + varint_size(u64::from(nbits)) + u64::from(nbytes);
     let start_off = pbuf.len();
     entry.post_off = start_off as u32;
-    crate::host::f2c_phase_visit(35);
+    (crate::host::bindings().preagg.f2c_phase_visit)(35);
     if bm_sz <= delta_sz && bm_sz <= runs_sz && nbits <= RDEP_BITMAP_MAX_BITS {
         entry.enc = SIFT_RDEP_ENC_BITMAP;
         varint_put(pbuf, u64::from(base));

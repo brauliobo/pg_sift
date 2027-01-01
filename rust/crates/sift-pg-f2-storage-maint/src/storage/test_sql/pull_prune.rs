@@ -7,11 +7,7 @@ use crate::f2::storage::test_sql::host::{
     arg_oid, arg_string, arg_text_array, d_i64, datum_record, datum_text, err_msg, pg_xact_ctx,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::host::{
-    CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullGroup, CSiftUnnestIn, sift_f2_pull_stats,
-    sift_unnest_any, sift_unnest_count_codes, sift_unnest_done, sift_unnest_elem_mask, sift_unnest_expand,
-    sift_unnest_semi, sift_unnest_weights,
-};
+use crate::host::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullGroup, CSiftUnnestIn};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
@@ -309,7 +305,7 @@ impl PullTest {
             let stride = d1.map_or(1, |d| d.n as usize + 1);
             let mut cells = vec![0u64; (d0.n as usize + 1) * stride];
             unsafe {
-                sift_unnest_count_codes(
+                (crate::host::bindings().agg.sift_unnest_count_codes)(
                     es.child_data[c0].cast::<u32>(),
                     es.child_valid[c0],
                     c1.map_or(ptr::null(), |c| es.child_data[c].cast::<u32>()),
@@ -373,7 +369,9 @@ impl PullTest {
             uin.left = mode == "weights_left";
             let mut weight = [0u32; VEC_LEN];
             let mut answered = [0u64; VEC_WORDS];
-            self.out[0] += unsafe { sift_unnest_weights(&uin, weight.as_mut_ptr(), answered.as_mut_ptr()) } as i64;
+            self.out[0] += unsafe {
+                (crate::host::bindings().agg.sift_unnest_weights)(&uin, weight.as_mut_ptr(), answered.as_mut_ptr())
+            } as i64;
             check_weights(&uin, &weight, bn)?;
             check_fallback(&fallback, &answered, bn)?;
             self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
@@ -394,7 +392,7 @@ impl PullTest {
             if mode == "any" {
                 let mut known = [0u64; VEC_WORDS];
                 unsafe {
-                    sift_unnest_any(
+                    (crate::host::bindings().agg.sift_unnest_any)(
                         &raw const es.layout,
                         self.hits.as_ptr(),
                         mask.as_ptr(),
@@ -412,7 +410,9 @@ impl PullTest {
                 return Ok(());
             }
             let mut answered = [0u64; VEC_WORDS];
-            self.out[0] += i64::from(unsafe { sift_unnest_semi(&uin, hit.as_mut_ptr(), answered.as_mut_ptr()) });
+            self.out[0] += i64::from(unsafe {
+                (crate::host::bindings().agg.sift_unnest_semi)(&uin, hit.as_mut_ptr(), answered.as_mut_ptr())
+            });
             check_fallback(&fallback, &answered, bn)?;
             self.out[1] += count_bits(mask, bn) - count_bits(&fallback, bn);
             return Ok(());
@@ -424,7 +424,9 @@ impl PullTest {
         }
         self.element_hits(es, lo, hi);
         uin.elem_mask = self.hits.as_ptr();
-        self.out[0] += i64::from(unsafe { sift_unnest_elem_mask(&uin, self.emask.as_mut_ptr(), &mut lo, &mut hi) });
+        self.out[0] += i64::from(unsafe {
+            (crate::host::bindings().agg.sift_unnest_elem_mask)(&uin, self.emask.as_mut_ptr(), &mut lo, &mut hi)
+        });
         if mode == "codes" {
             self.count_groups(es, lo, hi)?;
         }
@@ -528,9 +530,16 @@ fn check_weights(uin: &CSiftUnnestIn, weight: &[u32; VEC_LEN], n: u32) -> Result
     let mut seen = [0u32; VEC_LEN];
     let mut unused = [0u64; VEC_WORDS];
     let mut cur = CSiftUnnestCursor::default();
-    while !unsafe { sift_unnest_done(uin, &cur) } {
+    while !unsafe { (crate::host::bindings().agg.sift_unnest_done)(uin, &cur) } {
         let m = unsafe {
-            sift_unnest_expand(uin, &mut cur, pidx.as_mut_ptr(), eidx.as_mut_ptr(), VEC_LEN as u32, unused.as_mut_ptr())
+            (crate::host::bindings().agg.sift_unnest_expand)(
+                uin,
+                &mut cur,
+                pidx.as_mut_ptr(),
+                eidx.as_mut_ptr(),
+                VEC_LEN as u32,
+                unused.as_mut_ptr(),
+            )
         };
         for &p in &pidx[..m as usize] {
             seen[p as usize] += 1;
@@ -591,7 +600,7 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 let batch = &*nc.batch.cast::<CSiftF2ExtBatch>();
                 t.run_batch(&mode, batch)?;
             }
-            Ok(*sift_f2_pull_stats(pull).cast::<CF2tPullStats>())
+            Ok(*(crate::host::bindings().agg.sift_f2_pull_stats)(pull).cast::<CF2tPullStats>())
         })();
         let mut ec = requests::EndPull { pull: (pull).cast() };
         let _ = ec.call();

@@ -31,7 +31,7 @@ leaf_plain!(StrVal, |r| {
     r.arg0 = sys::pg_str_value(r.arg0.cast()).cast();
     SiftStatus::Ok
 });
-leaf_try!(CacheCreateContext, |r| r.arg0 = crate::host::sift_cache_create_context(r.arg1));
+leaf_try!(CacheCreateContext, |r| r.arg0 = (crate::host::bindings().crt.sift_cache_create_context)(r.arg1));
 leaf_try!(GetAtttype, |r| r.oid0 = externs::get_atttype(r.oid1, r.index0 as i16));
 leaf_plain!(IntVal, |r| {
     r.index0 = sys::pg_int_value(r.arg0.cast());
@@ -55,7 +55,7 @@ leaf_try!(MakeRelabelType, |r| {
     .cast();
 });
 leaf_try!(MemAllocsetCreate, |r| r.arg0 =
-    crate::host::sift_mem_allocset_create(McxtRef::from_raw(r.arg0).as_ptr(), r.arg1));
+    (crate::host::bindings().crt.sift_mem_allocset_create)(McxtRef::from_raw(r.arg0).as_ptr(), r.arg1));
 leaf_try!(PullVarClause, |r| r.arg0 =
     server::pull_var_clause(r.arg0, sys::pg_layout().pvc_recurse_placeholders).cast());
 leaf_plain!(BmsNextMember, |r| {
@@ -67,7 +67,7 @@ leaf_plain!(ListNthOid, |r| {
     SiftStatus::Ok
 });
 leaf_try!(CacheCreateContextIn, |r| r.arg0 =
-    crate::host::sift_cache_create_context_in(McxtRef::from_raw(r.arg0).as_ptr(), r.arg1));
+    (crate::host::bindings().crt.sift_cache_create_context_in)(McxtRef::from_raw(r.arg0).as_ptr(), r.arg1));
 leaf_try!(RelationGetIndexList, |r| {
     let rel = r.arg0;
     r.arg0 = externs::RelationGetIndexList(rel).cast();

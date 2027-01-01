@@ -1,6 +1,5 @@
 use super::{INVALID_BLOCK_NUMBER, corrupt_err};
 use crate::f2::manifest::CSiftExtent;
-use crate::host::{sift_vis_stream_end, vis_filter_page, vis_range_visible, vis_stream, vis_visible_blocks};
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::HostRel;
@@ -158,7 +157,7 @@ unsafe fn filter_run(v: &mut CSiftVis, tids: &[u64], cand: &[(u32, u16)], sel: &
             }
             offmask[(off - 1) / 64] |= 1u64 << ((off - 1) % 64);
         }
-        vis_filter_page(v, blk, &mut offmask)?;
+        (crate::host::bindings().csys.vis_filter_page)(v, blk, &mut offmask)?;
         for &(_, row) in cand {
             let off = (tids[usize::from(row)] & 0xFFFF) as usize;
             if ((offmask[(off - 1) / 64] >> ((off - 1) % 64)) & 1) == 0 {
@@ -181,7 +180,8 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
 ) -> Result<(), SiftError> {
     unsafe {
         let vis_ptr = core::ptr::from_mut(v);
-        let range_av = vis_range_visible(vis_ptr, (tid_min >> 16) as u32, (tid_max >> 16) as u32)?;
+        let range_av =
+            (crate::host::bindings().csys.vis_range_visible)(vis_ptr, (tid_min >> 16) as u32, (tid_max >> 16) as u32)?;
         let fast_ok = if range_av { vis_f2_current_inner(guard)? } else { false };
         let nwords = sel.len();
         if !fast_ok {
@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             cand.sort_unstable();
             let blks: Vec<u32> = cand.iter().map(|c| c.0).collect();
             let mut bits = vec![0u64; cand.len().div_ceil(64) + 1];
-            vis_visible_blocks(vis_ptr, &blks, &mut bits)?;
+            (crate::host::bindings().csys.vis_visible_blocks)(vis_ptr, &blks, &mut bits)?;
             if !vis_f2_current_inner(guard)? {
                 for w in &mut bits[..cand.len().div_ceil(64)] {
                     *w = 0;
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             let own_stream = (*vis_ptr).stream.is_null() && dirty.len() > 1;
             let mut db = DirtyBlocks { blks: dirty.as_ptr(), n: dirty.len() as c_int, i: 0 };
             if own_stream {
-                vis_stream(vis_ptr, dirty_next, (&raw mut db).cast(), false)?;
+                (crate::host::bindings().csys.vis_stream)(vis_ptr, dirty_next, (&raw mut db).cast(), false)?;
             }
             let mut run_res = Ok(());
             let mut i = 0usize;
@@ -228,7 +228,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
                 i += grp.len();
             }
             if own_stream {
-                sift_vis_stream_end(vis_ptr);
+                (crate::host::bindings().csys.sift_vis_stream_end)(vis_ptr);
             }
             run_res?;
         }

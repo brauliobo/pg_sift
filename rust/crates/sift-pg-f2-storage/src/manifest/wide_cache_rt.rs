@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
             stream_id: key.stream_id,
             block_idx: key.block_idx,
         };
-        let use_cache = key.cacheable && crate::host::sift_cache_limit_bytes() > 0;
+        let use_cache = key.cacheable && (crate::host::bindings().crt.sift_cache_limit_bytes)() > 0;
         if use_cache {
             let mut bytes = 0u32;
             let mut data = ptr::null_mut();

@@ -62,8 +62,8 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_READY, SIFT_F21_PREAGG_GRANULE_DIR, SIFT_F21_PREAGG_GRANULE_RANGES, SIFT_F23_DERIVED_DIR_V3,
     SIFT_F25_DERIVED_EPOCH_TREE, sift_crc32c,
 };
-use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 pub(crate) use crate::host::sift_horizon_read_guard;
+use crate::host::sift_mem_allocset_create;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPreaggVisibleParts {

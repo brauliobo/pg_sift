@@ -7,7 +7,6 @@ use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::l0::del::CPartTailViewBuf;
 use crate::f2::storage::l0::del::pend::sift_r3_pend_release_until_quiet;
 use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
-use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use crate::manifest::fsm::release_guard::UncommittedGuard;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -30,9 +29,8 @@ pub(crate) struct CDelCommitEdit {
 }
 pub(super) use crate::f2::storage::l0::del::pg::{
     sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
-    sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_lf_snapshot_try, sift_r3_del_maint_step_active,
-    sift_r3_del_pend_chain_try, sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try,
-    sift_r3_del_rel_is_index_appends,
+    sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_lf_snapshot_try, sift_r3_del_pend_chain_try,
+    sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try, sift_r3_del_rel_is_index_appends,
 };
 #[inline]
 pub(super) fn tv_tail_blk(tv: &CPartTailViewBuf) -> u32 {
@@ -83,7 +81,7 @@ pub(super) struct MemGuard<'a> {
 impl<'a> MemGuard<'a> {
     pub(super) fn enter(mem: &'a mut CMemTracker) -> Result<Self, SiftError> {
         unsafe {
-            sift_pg_base::host_result!(sift_rs_r3_mem_init(
+            sift_pg_base::host_result!((crate::host::bindings().crt.sift_rs_r3_mem_init)(
                 mem,
                 c"f2_bulkdelete".as_ptr(),
                 sift_r3_mcxt_current(),
@@ -97,14 +95,14 @@ impl<'a> MemGuard<'a> {
     }
     pub(super) fn note_usage(&mut self) {
         unsafe {
-            let _ = sift_mem_used(self.mem);
+            let _ = (crate::host::bindings().crt.sift_mem_used)(self.mem);
         }
     }
 }
 impl Drop for MemGuard<'_> {
     fn drop(&mut self) {
         self.guard.take();
-        unsafe { sift_mem_end(self.mem) };
+        unsafe { (crate::host::bindings().crt.sift_mem_end)(self.mem) };
     }
 }
 pub(super) struct BulkDeleteGuard {

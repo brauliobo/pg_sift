@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
 }
 
 unsafe fn fill_zvar(n: *const c_void, out: &mut CF2ZoneClauseInfo, idx: usize) {
-    let a = unsafe { node_view(n.cast(), true) };
+    let a = unsafe { node_view(n.cast::<sift_abi::PgNode>().as_ref(), true) };
     if a.kind == 1 {
         out.v_is[idx] = true;
         out.v_no[idx] = a.varno as u32;
@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
             return Ok(out);
         }
         let ov = &mut out;
-        let a = node_view(clause, false);
+        let a = node_view(clause.as_ref(), false);
         if a.kind == 3 || a.kind == 7 {
             let arr = a.kind == 7;
             if a.count == 2 {
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
                 fill_zvar(ov.rhs, ov, 1);
                 for s in 0..if arr { 1 } else { 2 } {
                     let side = if s == 0 { ov.lhs } else { ov.rhs };
-                    let fu = node_view(side.cast(), false);
+                    let fu = node_view(side.cast::<sift_abi::PgNode>().as_ref(), false);
                     if fu.kind == 4 && fu.function_id == F_LOWER_TEXT && fu.count == 1 {
                         ov.lower_side = s + 1;
                         ov.lower_collid = fu.collation;

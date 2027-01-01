@@ -21,7 +21,7 @@ use sift_pg_agg_exec::f2_proj::CSiftProjLink;
 use sift_pg_agg_exec::misc::sift_enable_agg;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_scope::shared::CSiftDerivedBase;
-use sift_pg_f2_storage::host::{SiftDerivedLedger, count_derived_payloads, read_ready_ledger};
+use sift_pg_f2_storage::host::SiftDerivedLedger;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
 use sift_pg_sys::pg::get_rel_relam;
@@ -79,7 +79,12 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
             let _ = sift_f2as_horizon_guard(&mut gr2, eb);
             let dg = gr2.guarded;
             let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-            let ready = read_ready_ledger(&*ctx.index, ctx.base.cast(), &mut ledger, true);
+            let ready = (sift_pg_f2_storage::host::bindings().preagg.read_ready_ledger)(
+                &*ctx.index,
+                ctx.base.cast(),
+                &mut ledger,
+                true,
+            );
             if let Err(error) = &ready {
                 sift_pg_base::guard::write_error(eb, error);
             }
@@ -114,7 +119,12 @@ pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut c_void) {
         let c = &mut *arg.cast::<F2AsProjSrcCtx>();
         let ledger = &mut *c.ledger;
         c.ready = pg_global::result_out(false, |ready| {
-            *ready = read_ready_ledger(&*c.index, c.base.cast(), ledger, false)?;
+            *ready = (sift_pg_f2_storage::host::bindings().preagg.read_ready_ledger)(
+                &*c.index,
+                c.base.cast(),
+                ledger,
+                false,
+            )?;
             Ok(())
         });
     }
@@ -368,7 +378,7 @@ pub unsafe fn sift_agg_proj_am_explain(idx: *mut HostRel, es: &sift_abi::PgExpla
                 }
             }
             if used < 0 {
-                match count_derived_payloads(&*idx) {
+                match (sift_pg_f2_storage::host::bindings().preagg.count_derived_payloads)(&*idx) {
                     Ok(count) => used = count,
                     Err(error) => return sift_pg_base::guard::write_error(eb, &error),
                 }
@@ -437,7 +447,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             if sift_f2as_path_key(&mut pkr, err) != SiftStatus::Ok {
                 return;
             }
-            if sift_r3_pg_list_len(pkr.members.cast()) != 1 || pkr.expression.is_null() {
+            if sift_r3_pg_list_len(pkr.members.cast::<sift_abi::PgList>().as_ref()) != 1 || pkr.expression.is_null() {
                 return;
             }
             let (st, vr) = expr::read_node_info(pkr.expression.cast(), err);

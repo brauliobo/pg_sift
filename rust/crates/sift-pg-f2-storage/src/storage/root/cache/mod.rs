@@ -25,9 +25,8 @@ use crate::f2::storage::source_root::{
     sift_f2rs_should_keep_card_view,
 };
 use crate::guard::{opt_slice, run_ffi};
-use crate::host::{
-    sift_cache_cx_bytes, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact, sift_host_mcxt_register_cb,
-};
+use crate::host::sift_host_mcxt_register_cb;
+
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -147,9 +146,9 @@ fn sync_lifecycle(sr: &mut CSiftPlanSnapshot, st: &CPlanViewState) {
 fn run_plan_actions(acts: &[CPlanCtxAction]) {
     for a in acts {
         if a.kind == SIFT_PLAN_ACT_ADOPT_IN {
-            unsafe { leaf::f2r_cache_adopt_in(a.child.cast(), a.parent) };
+            unsafe { (crate::host::bindings().crt.sift_cache_adopt_in)(a.child.cast(), a.parent) };
         } else if a.kind == SIFT_PLAN_ACT_DELETE_CX {
-            unsafe { leaf::f2r_cache_delete_context(a.child.cast()) };
+            unsafe { (crate::host::bindings().crt.sift_cache_delete_context)(a.child.cast()) };
         }
     }
 }
@@ -215,7 +214,7 @@ unsafe extern "C" fn unpin_cb(arg: *mut c_void) {
             return;
         };
         if unpin_step(sr) {
-            sr.used = sift_cache_tick();
+            sr.used = (crate::host::bindings().crt.sift_cache_tick)();
         }
     }
 }
@@ -229,40 +228,55 @@ pub(crate) unsafe fn retire_snap(sr: &mut CSiftPlanSnapshot) -> bool {
         lifecycle_step(sr, id, true)
     }
 }
-pub(crate) fn find_victim(force: bool, stress: bool) -> *mut CSiftPlanSnapshot {
-    CACHE.with_data(|st| {
-        let len = st.lru.len();
-        for (idx, &s) in st.lru.iter().enumerate() {
-            let sr = unsafe { &*s };
-            if sr.pins > 0 {
-                continue;
-            }
-            let is_newest = idx + 1 == len;
-            if !force
-                && !stress
-                && is_newest
-                && sift_cache_used_in_xact(sr.used)
-                && sr.size <= sift_cache_limit_bytes() / 4
-            {
-                return ptr::null_mut();
-            }
-            return s;
-        }
-        ptr::null_mut()
-    })
+/// An entry of a cache that drops its least recently used one first.
+pub(crate) trait CacheEntry {
+    fn in_use(&self) -> bool;
+    fn used(&self) -> u64;
+    fn bytes(&self) -> usize;
+}
+
+/// The place of the entry that goes next. The newest one stays while this transaction uses it and it is not large.
+pub(crate) fn victim<'a>(
+    entries: impl ExactSizeIterator<Item = &'a (impl CacheEntry + 'a)>,
+    force: bool,
+    stress: bool,
+) -> Option<usize> {
+    let len = entries.len();
+    let (idx, entry) = entries.enumerate().find(|(_, entry)| !entry.in_use())?;
+    let keep = !force
+        && !stress
+        && idx + 1 == len
+        && (crate::host::bindings().crt.sift_cache_used_in_xact)(entry.used())
+        && entry.bytes() <= (crate::host::bindings().crt.sift_cache_limit_bytes)() / 4;
+    (!keep).then_some(idx)
+}
+impl CacheEntry for CSiftPlanSnapshot {
+    fn in_use(&self) -> bool {
+        self.pins > 0
+    }
+    fn used(&self) -> u64 {
+        self.used
+    }
+    fn bytes(&self) -> usize {
+        self.size
+    }
+}
+/// Runs `f` on the snapshot that goes next.
+pub(crate) fn with_victim<R>(force: bool, stress: bool, f: impl FnOnce(&mut CSiftPlanSnapshot) -> R) -> Option<R> {
+    let found = CACHE.with_data(|st| {
+        // SAFETY: the cache lists only live snapshots.
+        victim(st.lru.iter().map(|&s| unsafe { &*s }), force, stress).map(|idx| st.lru[idx])
+    });
+    // SAFETY: as above, and an unpinned snapshot has no other borrow.
+    found.map(|s| f(unsafe { &mut *s }))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_cache_oldest_rs(_ctx: *mut c_void) -> u64 {
-    let s = find_victim(false, false);
-    if s.is_null() { u64::MAX } else { unsafe { (*s).used } }
+    with_victim(false, false, |sr| sr.used).unwrap_or(u64::MAX)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_cache_evict_one_rs(_ctx: *mut c_void) -> bool {
-    let Some(sr) = (unsafe { find_victim(false, false).as_mut() }) else {
-        return false;
-    };
-    unsafe { retire_snap(sr) };
-    true
+    with_victim(false, false, |sr| unsafe { retire_snap(sr) }).is_some()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_cache_evict_all_rs(_ctx: *mut c_void) {
@@ -271,7 +285,7 @@ pub unsafe extern "C" fn sift_f2s3_cache_evict_all_rs(_ctx: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_cache_bytes_rs(_ctx: *mut c_void) -> usize {
     let cx = CACHE.with_data(|s| s.cache_cx);
-    unsafe { sift_cache_cx_bytes(cx) }
+    unsafe { (crate::host::bindings().crt.sift_cache_cx_bytes)(cx) }
 }
 pub(crate) fn ensure_cache_init() -> Result<(), SiftError> {
     let (mut cx, dir_cx) = CACHE.with_data(|st| (st.cache_cx, st.dir_cx));
@@ -290,21 +304,21 @@ pub(crate) fn ensure_cache_init() -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe fn pin_snap(
-    sr: &mut CSiftPlanSnapshot,
-    mcxt: McxtRef<'_>,
-) -> Result<*const CSiftPlanSnapshot, SiftError> {
+pub(crate) unsafe fn pin_snap<'a>(
+    sr: &'a mut CSiftPlanSnapshot,
+    mcxt: McxtRef<'a>,
+) -> Result<&'a CSiftPlanSnapshot, SiftError> {
     unsafe {
         let id = ensure_lifecycle(sr);
         let mut st = CPlanViewState::default();
         if sift_rs_plan_cache_pin(id, &mut st) {
             sync_lifecycle(sr, &st);
         }
-        sr.used = sift_cache_tick();
+        sr.used = (crate::host::bindings().crt.sift_cache_tick)();
         CACHE.with_data(|s| s.touch(sr));
         let s_ptr = ptr::from_mut(sr);
         sift_pg_base::host_result!(sift_host_mcxt_register_cb(mcxt.as_ptr(), unpin_cb, s_ptr.cast()))?;
-        Ok(s_ptr)
+        Ok(&*s_ptr)
     }
 }
 pub(crate) unsafe fn alloc_in(cx: McxtRef<'_>, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
@@ -324,9 +338,7 @@ pub unsafe fn sift_plan_card_replace(sr: &mut CSiftPlanSnapshot, card_cx: Option
 }
 pub unsafe fn sift_plan_cache_evict_all() {
     unsafe {
-        while let Some(sr) = find_victim(true, false).as_mut() {
-            retire_snap(sr);
-        }
+        while with_victim(true, false, |sr| retire_snap(sr)).is_some() {}
         let drop_dir = CACHE.with_data(|st| {
             if st.by_loc.is_empty() && !st.dir_cx.is_null() {
                 st.by_loc.shrink_to_fit();
@@ -339,7 +351,7 @@ pub unsafe fn sift_plan_cache_evict_all() {
             }
         });
         if let Some(cx) = drop_dir {
-            leaf::f2r_cache_delete_context(cx.cast());
+            (crate::host::bindings().crt.sift_cache_delete_context)(cx.cast());
         }
     }
 }
@@ -413,15 +425,15 @@ pub unsafe fn sift_plan_cache_directory(rel: &HostRel) -> CSiftManifestRead {
                 if let Some(s) = CACHE.with_data(|s| s.by_loc.get(&key).copied())
                     && (*s).manifest_version == meta.manifest_version
                 {
-                    let n = usize::try_from((*s).npartitions).unwrap_or(0);
+                    let n = (*s).npartitions();
                     let bytes = n * size_of::<CSiftPartitionEntry>();
                     let copy = pg_alloc_cur(bytes.max(1), false)?.cast::<CSiftPartitionEntry>();
                     if n > 0 {
-                        sift_pg_base::guard::copy_opt((*s).partitions, copy, n);
+                        sift_pg_base::guard::copy_opt((*s).raw_partitions(), copy, n);
                     }
                     *out = CSiftManifestRead {
                         entries: copy,
-                        n: (*s).npartitions,
+                        n: n as c_int,
                         _pad0: 0,
                         version: (*s).manifest_version,
                         pages: 0,
@@ -485,19 +497,19 @@ pub unsafe extern "C" fn sift_plan_cache_peek_route(
             return false;
         };
         let sr = &*s;
-        if sr.npartitions <= 0 || (key_bytes.is_null() && sr.npartitions > 1) {
+        if sr.npartitions() == 0 || (key_bytes.is_null() && sr.npartitions() > 1) {
             return false;
         }
         let idx = if key_bytes.is_null() {
             0
         } else {
             sift_f2_manifest::partdir::leaf_search(
-                sift_pg_base::guard::opt_slice(sr.partitions.cast(), sr.npartitions as usize),
+                sift_pg_base::guard::opt_slice(sr.partitions().as_ptr().cast(), sr.npartitions()),
                 &*key_bytes.cast::<[u8; 40]>(),
             ) as i32
         };
         {
-            (*route).entry = *sr.partitions.add(idx as usize);
+            (*route).entry = sr.partitions()[idx as usize];
             (*route).version = sr.manifest_version;
         }
         true
@@ -514,8 +526,7 @@ pub unsafe fn sift_plan_cache_nparts(rel: &HostRel, version: u64, out: &mut CPla
         if sr.manifest_version != version {
             return false;
         }
-        let n = usize::try_from(sr.npartitions).unwrap_or(0);
-        let ents = opt_slice(sr.partitions, n);
+        let ents = sr.partitions();
         let inp: Vec<F2RsPlanPartStatInC> = ents
             .iter()
             .map(|e| {
@@ -538,13 +549,13 @@ pub unsafe fn sift_plan_cache_nparts(rel: &HostRel, version: u64, out: &mut CPla
         true
     }
 }
-pub unsafe fn sift_plan_cache_get_meta(
+pub unsafe fn sift_plan_cache_get_meta<'a>(
     rel: &HostRel,
     m: &CShmIndexMeta,
-    mcxt: McxtRef<'_>,
-) -> *const CSiftPlanSnapshot {
+    mcxt: McxtRef<'a>,
+) -> Option<&'a CSiftPlanSnapshot> {
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), ptr::null(), |out, eb| {
+        let snap = pg_rs_call_out(rel.as_ptr(), ptr::null(), |out, eb| {
             run_ffi(eb, || {
                 ensure_cache_init()?;
                 let env = cache_env(rel);
@@ -556,7 +567,7 @@ pub unsafe fn sift_plan_cache_get_meta(
                 if f2r_cache_note(matched) {
                     leaf::f2r_count_hits();
                     if let Some(sr) = s.and_then(|p| p.as_mut()) {
-                        *out = pin_snap(sr, mcxt)?;
+                        *out = ptr::from_ref(pin_snap(sr, mcxt)?);
                     }
                     return Ok(());
                 }
@@ -568,10 +579,11 @@ pub unsafe fn sift_plan_cache_get_meta(
                     prev = Some(sp);
                     s = None;
                 }
-                *out = build_snap(s.and_then(|p| p.as_mut()), prev, rel, m, mcxt, &env)?;
+                *out = ptr::from_ref(build_snap(s.and_then(|p| p.as_mut()), prev, rel, m, mcxt, &env)?);
                 Ok(())
             })
-        })
+        });
+        snap.as_ref()
     }
 }
 pub unsafe extern "C" fn sift_plan_cache_get(
@@ -580,15 +592,15 @@ pub unsafe extern "C" fn sift_plan_cache_get(
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         let meta = sift_f2_manifest_meta(&*rel);
-        sift_plan_cache_get_meta(&*rel, &meta, McxtRef::from_raw(mcxt))
+        sift_plan_cache_get_meta(&*rel, &meta, McxtRef::from_raw(mcxt)).map_or(ptr::null(), ptr::from_ref)
     }
 }
-pub unsafe fn sift_plan_cache_get_plan(rel: &HostRel) -> *const CSiftPlanSnapshot {
+pub unsafe fn sift_plan_cache_get_plan<'a>(rel: &HostRel) -> Option<&'a CSiftPlanSnapshot> {
     unsafe {
         let env = cache_env(rel);
         if env.memo_cx.is_null() {
             let cur = sift_f2s3_tail_mcxt_current();
-            return sift_plan_cache_get(rel.as_ptr(), cur);
+            return sift_plan_cache_get(rel.as_ptr(), cur).as_ref();
         }
         let hit = sift_f2rs_plan_snap_memo_get(
             env.plan_id,
@@ -600,7 +612,7 @@ pub unsafe fn sift_plan_cache_get_plan(rel: &HostRel) -> *const CSiftPlanSnapsho
         )
         .cast::<CSiftPlanSnapshot>();
         if !hit.is_null() && { !(*hit).retired } {
-            return hit;
+            return hit.as_ref();
         }
         let meta = sift_f2_manifest_meta_plan(rel);
         let snap = sift_plan_cache_get_meta(rel, &meta, McxtRef::from_raw(env.memo_cx));
@@ -611,7 +623,7 @@ pub unsafe fn sift_plan_cache_get_plan(rel: &HostRel) -> *const CSiftPlanSnapsho
             env.locator.rel_number,
             env.inval,
             env.cid,
-            snap.cast(),
+            snap.map_or(ptr::null(), ptr::from_ref).cast(),
         );
         snap
     }
@@ -623,12 +635,12 @@ pub unsafe fn sift_plan_snapshot_account(sr: &mut CSiftPlanSnapshot) {
         let sz = sift_f2s3_tail_mcxt_bytes(cx.cast(), true);
         {
             sr.size = sz;
-            leaf::f2r_cache_resync_context(cx);
+            (crate::host::bindings().crt.sift_cache_resync_context)(cx);
         }
         if !sift_rs_plan_cache_is_retired(id) {
-            let ok = leaf::f2r_cache_commit();
+            let ok = (crate::host::bindings().crt.sift_cache_commit)();
             if !ok && { retire_snap(sr) } {
-                leaf::f2r_cache_retire_context(cx);
+                (crate::host::bindings().crt.sift_cache_retire_context)(cx);
             }
         }
     }

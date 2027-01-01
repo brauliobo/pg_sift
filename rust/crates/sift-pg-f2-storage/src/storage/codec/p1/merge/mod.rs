@@ -19,9 +19,8 @@ use crate::f2::storage::codec::p1::{
     CBuildSharedCodecs, CDictLookup, CF2Rel, CP1ColSummary, CP1ScopeCol, CP1WorkerSummary, CPartCodecs, P1_HLL_REGS,
     P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES, SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP,
     SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, SIFT_PAG_DIST_BM_BITS, SIFT_ZSTD_DICT_MIN_BYTES, SIFT_ZSTD_L2_LEVEL,
-    sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release, sift_r3_p1_mem_trim_if_free,
-    sift_r3_p1_preagg_v2_plan_try, sift_r3_p1_promo_infer_try, sift_r3_p1_zstd_compress_zdict,
-    sift_r3_p1_zstd_train_dict,
+    sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release, sift_r3_p1_preagg_v2_plan_try,
+    sift_r3_p1_promo_infer_try, sift_r3_p1_zstd_compress_zdict, sift_r3_p1_zstd_train_dict,
 };
 use crate::f2::storage::common::{invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_free, sb_init};

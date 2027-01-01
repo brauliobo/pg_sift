@@ -133,8 +133,9 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
     out_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let d =
-            sift_pg_base::guard::host_out(0u64, |out, err| crate::host::sift_r3_rs_num64_datum(v, scale, out, err))?;
+        let d = sift_pg_base::guard::host_out(0u64, |out, err| {
+            (crate::host::bindings().agg.sift_r3_rs_num64_datum)(v, scale, out, err)
+        })?;
         let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
         let len = {
             let b0 = *p;

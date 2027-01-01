@@ -1,4 +1,3 @@
-pub(crate) use crate::host::sift_r3_host_maint_ring;
 use crate::manifest::pg_io::CSiftXlog;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -108,11 +107,6 @@ unsafe extern "C" {
 }
 pub use crate::abi::externs::MemoryContextDelete;
 pub(crate) use crate::f2::storage::root::rel::meta_api::sift_col_meta_set_inline;
-pub use crate::host::sift_shm_is_exiting;
-pub use crate::host::{
-    sift_cache_adopt_in, sift_cache_commit, sift_cache_room, sift_part_appends, sift_struct_epoch_advance,
-    sift_struct_epoch_attach, sift_struct_epoch_enter, sift_struct_epoch_floor, sift_struct_epoch_leave,
-};
 pub use crate::pg::externs::{
     BufFileClose, BufferGetBlockNumber, CurrentMemoryContext, MemoryContextMemAllocated, MemoryContextReset,
     ReadNextFullTransactionId, RecoveryInProgress, TopTransactionContext, UnlockPage, UnlockRelation, index_close,
@@ -125,7 +119,6 @@ pub use sift_pg_core::sys::runtime::spool::sift_spool_len;
 pub unsafe extern "C" fn sift_spool_close(s: *mut sift_abi::handles::SiftSpool) {
     unsafe { sift_pg_core::sys::runtime::spool::sift_spool_close(s.cast()) }
 }
-pub use crate::host::{sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init};
 #[inline]
 pub(crate) unsafe fn sift_xlog_abort(x: &mut CSiftXlog) {
     unsafe {

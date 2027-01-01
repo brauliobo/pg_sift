@@ -152,7 +152,7 @@ impl<'p> Inner<'p> {
         if !plain {
             return None;
         }
-        let conditions = x.elem_where.cast_const().cast();
+        let conditions = unsafe { x.elem_where.cast::<PgList>().as_ref() };
         let condition = if unsafe { list_len(conditions) } == 1 {
             unsafe { list_nth(conditions, 0).cast::<PgNode>().as_ref() }
         } else {
@@ -307,7 +307,7 @@ impl<'p> Query<'p> {
         let Some(hash) = hash else { return Ok(None) };
         let arm = self.arm.ok_or_else(|| SiftError::invariant("missing spine row descriptor"))?;
         let input = |(i, typid): &(i32, u32)| {
-            let expr = unsafe { list_nth(self.ext.outer_inputs, *i).cast::<PgNode>().as_ref() };
+            let expr = unsafe { list_nth(self.ext.outer_inputs.as_ref(), *i).cast::<PgNode>().as_ref() };
             (expr, *typid)
         };
         unsafe { Spine::new(hash, arm, keys.iter().map(input), cx) }.map(Some)
@@ -321,7 +321,7 @@ impl<'p> Query<'p> {
                 leaf::preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.cast()).query();
             let mut bound = vec![0u64; (filters.value0 as usize).div_ceil(size_of::<u64>())];
             let bound = bound.as_mut_ptr().cast::<c_void>();
-            let clause = list_nth(filters.arg1.cast_const(), i - 1);
+            let clause = list_nth(filters.arg1.cast_const().as_ref(), i - 1);
             let bind = leaf::preaggregate::AggClauseBind::new(clause.cast(), spec.cast(), bound.cast());
             if !call_host_init(bind, |r, err| r.call(err))?.flag0 {
                 return Ok(None);

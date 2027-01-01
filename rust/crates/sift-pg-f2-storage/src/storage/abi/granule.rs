@@ -152,7 +152,6 @@ pub use crate::f2::storage::granule::dec::exports::{
 pub use crate::f2::storage::granule::enc_str::dict::sift_chunk_payload;
 pub(crate) use crate::f2::storage::root::scope_api::sift_prefix_derive;
 pub(crate) use crate::f2::storage::root::scope_api::sift_promo_prefix_infer;
-pub use crate::host::sift_cc_close;
 pub(crate) use crate::host::sift_chunk_validity_len;
 pub use crate::host::{
     sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_strs_dict_try,

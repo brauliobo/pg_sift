@@ -26,7 +26,7 @@ use crate::f2::storage::compact::xform::log::CSiftTransformPrepared;
 use crate::f2::storage::l0::delvec::api::{sift_dv_extents_push, sift_dv_read, sift_dv_stream_len};
 use crate::f2::storage::lookup::route::CDerivedListBuildView;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-use crate::host::{CSiftLineageFoldBuf, sift_derived_list_prepare, sift_f2s_bridge_finish, sift_xid_horizon_init};
+use crate::host::CSiftLineageFoldBuf;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -119,7 +119,7 @@ impl Drop for OnlineLocks<'_> {
             if held.dep_hint {
                 sift_transform_dep_hint_end();
             }
-            sift_f2s_bridge_finish(held.bridge_slot, held.committed);
+            (crate::host::bindings().scope.sift_f2s_bridge_finish)(held.bridge_slot, held.committed);
             if held.partition {
                 PartLock::Change.of(rel, u64::from(*part_id)).release(LockMode::EXCLUSIVE);
             }
@@ -251,7 +251,7 @@ impl OnlineHost for PgCompact<'_> {
         let (mut fold_buf, mut draft) = (run.fold_buf.take(), run.draft.take());
         // SAFETY: what this makes lives in the current context, which outlives the compaction.
         let found = pg_try(|| unsafe {
-            run.bridged |= sift_f2s_bridge_needed(rel.as_ptr());
+            run.bridged |= (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel.as_ptr());
             let traced = run.bridged || sift_transform_needed(rel);
             sift_f2c_edit_init_online(
                 &mut run.edit,
@@ -261,7 +261,7 @@ impl OnlineHost for PgCompact<'_> {
                 n,
                 sift_f2_spec_key_sig(job.spec),
             );
-            sift_xid_horizon_init(job.horizon, CFullTransactionId { value: horizon });
+            (crate::host::bindings().crt.sift_xid_horizon_init)(job.horizon, CFullTransactionId { value: horizon });
             sift_fsm_meta_pool_drain(rel);
             sift_col_meta_maybe_upgrade_24(rel.as_ptr());
             if !sift_manifest_find_entry(rel, part_id, key_lo.as_ptr(), (&raw mut run.entry).cast()) {
@@ -299,7 +299,7 @@ impl OnlineHost for PgCompact<'_> {
             job.asked.slack = sift_compact_preagg_slack(manifest, gens);
             pg_free(parts);
             if let Some(view) = job.derived.as_deref_mut() {
-                *view = sift_derived_list_prepare(rel.as_ptr());
+                *view = (crate::host::bindings().preagg.sift_derived_list_prepare)(rel.as_ptr());
             }
             if let Some(buf) = fold_buf.as_deref_mut() {
                 buf.cx = sift_f2d_current_mcxt();
@@ -385,14 +385,15 @@ impl OnlineHost for PgCompact<'_> {
         Ok(locked)
     }
     fn lock_lineage(&mut self) -> Result<bool, SiftError> {
-        let locked = self.lock_page(SIFT_F2_LINEAGE_LOCK_BLKNO, sift_maint_step_active())?;
+        let locked =
+            self.lock_page(SIFT_F2_LINEAGE_LOCK_BLKNO, (crate::host::bindings().maint.sift_maint_step_active)())?;
         self.online()?.1.held.lineage = locked;
         Ok(locked)
     }
     fn lock_partition(&mut self) -> Result<bool, SiftError> {
         let (job, run) = self.online()?;
         let lock = PartLock::Change.of(job.rel, job.part_id);
-        run.held.partition = if sift_maint_step_active() {
+        run.held.partition = if (crate::host::bindings().maint.sift_maint_step_active)() {
             lock.try_acquire(LockMode::EXCLUSIVE)?
         } else {
             lock.acquire(LockMode::EXCLUSIVE)?;
@@ -508,9 +509,13 @@ impl OnlineHost for PgCompact<'_> {
         // SAFETY: the edit, the lists and the prepared transform stay until the commit is done.
         pg_try_void(|| unsafe {
             sift_f2c_edit_set_publish(&mut run.edit, out, nout, *ext, *next, &mut run.held.committed);
-            let _ = sift_wal_snapshot_conflict(rel.as_ptr(), INVALID_BLOCK_NUMBER, res.stripped);
+            let _ = (crate::host::bindings().crt.sift_wal_snapshot_conflict)(
+                rel.as_ptr(),
+                INVALID_BLOCK_NUMBER,
+                res.stripped,
+            );
             if let Some(draft) = draft.as_deref_mut().filter(|_| lineage) {
-                crate::host::sift_f2s_lineage_attach_run(
+                (crate::host::bindings().scope.sift_f2s_lineage_attach_run)(
                     rel.as_ptr(),
                     part_id,
                     ptr::from_mut(draft).cast(),
@@ -530,8 +535,15 @@ impl OnlineHost for PgCompact<'_> {
                     next,
                 );
                 if run.bridged {
-                    run.held.bridge_slot =
-                        sift_f2s_bridge_begin(rel.as_ptr(), part_id, old.cast(), stride, nold, out.cast(), nout);
+                    run.held.bridge_slot = (crate::host::bindings().scope.sift_f2s_bridge_begin)(
+                        rel.as_ptr(),
+                        part_id,
+                        old.cast(),
+                        stride,
+                        nold,
+                        out.cast(),
+                        nout,
+                    );
                 }
             }
             let _ = sift_manifest_commit(rel.as_ptr(), &run.edit);

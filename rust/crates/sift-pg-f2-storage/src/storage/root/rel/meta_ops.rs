@@ -157,7 +157,7 @@ pub(crate) fn meta_upgrade_apply_inner(rel: &HostRel, target_minor: u16, add_com
         m.common.format_minor = m.common.format_minor.max(target_minor);
         m.common.compat_flags |= add_compat;
     })?;
-    unsafe { crate::host::sift_meta_memo_inval(rel.as_ptr()) };
+    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel.as_ptr()) };
     Ok(())
 }
 pub(crate) fn meta_copies_trigger_inner(rel: &HostRel, trigger: u32) -> Result<bool, SiftError> {

@@ -4,10 +4,7 @@ use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart, CSiftPartDesc};
 use crate::f2::storage::build::scan::types::CSiftF2GranOffer;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
-use crate::host::{
-    GranuleOffer, sift_agg_preagg_find_cal_dim, sift_agg_preagg_find_dim, sift_agg_preagg_find_dim_kind,
-    sift_agg_preagg_find_dist, sift_agg_preagg_find_meas, sift_agg_preagg_fn_map, sift_agg_preagg_row_dim,
-};
+use crate::host::GranuleOffer;
 use crate::storage::store::pg::pg_part_open_desc;
 use crate::storage::store::scan::store_part_phys_impl;
 use crate::storage::store::store_from_oid_impl;
@@ -93,14 +90,16 @@ impl CubeMatch<'_> {
             };
             let d = core::ptr::from_ref(dref);
             let has_path = !dref.path.is_null() && unsafe { *dref.path != 0 };
-            let row_dim = unsafe { sift_agg_preagg_row_dim(d.cast()) };
+            let row_dim = unsafe { (crate::host::bindings().agg.sift_agg_preagg_row_dim)(d.cast()) };
             let cls = agg_class(q.vartype);
             let type_ok =
                 if cls == SAGG_C_TEXT as c_int { dref.r#type == SIFT_COLT_TEXT } else { dref.store == SIFT_COLS_INT };
             if has_path || !row_dim || !type_ok {
                 return Ok(false);
             }
-            let dim = unsafe { sift_agg_preagg_find_dim(cd as *const SiftPreaggCubeDesc, leaf) };
+            let dim = unsafe {
+                (crate::host::bindings().agg.sift_agg_preagg_find_dim)(cd as *const SiftPreaggCubeDesc, leaf)
+            };
             if q.is_nulltest {
                 if q.argisrow {
                     return Ok(false);
@@ -132,8 +131,11 @@ impl CubeMatch<'_> {
     ) -> Result<bool, SiftError> {
         let st = self.store;
         unsafe {
-            let want_kind =
-                if sift_agg_preagg_fn_map(u32::from(sp.elem_fn)) { SIFT_PCUBE_ELEMENTS } else { SIFT_PCUBE_KIND };
+            let want_kind = if (crate::host::bindings().agg.sift_agg_preagg_fn_map)(u32::from(sp.elem_fn)) {
+                SIFT_PCUBE_ELEMENTS
+            } else {
+                SIFT_PCUBE_KIND
+            };
             if (cd.flags & SIFT_PCUBE_KIND) != want_kind || sp.has_resid {
                 return Ok(false);
             }
@@ -143,7 +145,11 @@ impl CubeMatch<'_> {
                 if mode == SAGG_J_RANGE_SMALL as u8 {
                     let raw_rleaf = if (sp.dim_ok[d] & 2) != 0 { self.heap_att_leaf(sp.dim_fatt[d]) } else { -1 };
                     let rleaf = self.phys_leaf(raw_rleaf);
-                    let dim = if rleaf >= 0 { sift_agg_preagg_find_dim(cd_ptr, rleaf) } else { -1 };
+                    let dim = if rleaf >= 0 {
+                        (crate::host::bindings().agg.sift_agg_preagg_find_dim)(cd_ptr, rleaf)
+                    } else {
+                        -1
+                    };
                     if rleaf < 0 || (dim < 0 && !is_sort_key_leaf(st, raw_rleaf)) {
                         return Ok(false);
                     }
@@ -160,7 +166,7 @@ impl CubeMatch<'_> {
                     return Ok(false);
                 }
                 let is_text = agg_class(sp.elem_col_type[c]) == SAGG_C_TEXT as c_int;
-                let dim = sift_agg_preagg_find_dim(cd_ptr, leaf);
+                let dim = (crate::host::bindings().agg.sift_agg_preagg_find_dim)(cd_ptr, leaf);
                 if dim >= 0 {
                     let want = if is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
                     if cd.dim_kind[dim as usize] != want {
@@ -181,7 +187,7 @@ impl CubeMatch<'_> {
                     let leaf = self.phys_leaf(raw_leaf);
                     let offer = GranuleOffer::new(CSiftF2GranOffer { schema: st.schema.cast(), ..Default::default() });
                     let cal = if leaf >= 0 {
-                        sift_agg_preagg_find_cal_dim(
+                        (crate::host::bindings().agg.sift_agg_preagg_find_cal_dim)(
                             &offer,
                             cd_ptr,
                             raw_leaf,
@@ -206,7 +212,11 @@ impl CubeMatch<'_> {
                 }
                 if ak == SAGG_COUNT_ROWS {
                     let leaf = self.phys_leaf(sp.elem_col_leaf[0]);
-                    let dim = if leaf >= 0 { sift_agg_preagg_find_dim(cd_ptr, leaf) } else { -1 };
+                    let dim = if leaf >= 0 {
+                        (crate::host::bindings().agg.sift_agg_preagg_find_dim)(cd_ptr, leaf)
+                    } else {
+                        -1
+                    };
                     if dim < 0 || cd.dim_kind[dim as usize] != SIFT_PDIM_DICT32 {
                         return Ok(false);
                     }
@@ -220,9 +230,10 @@ impl CubeMatch<'_> {
                     if leaf < 0 {
                         return Ok(false);
                     }
-                    let dist = sift_agg_preagg_find_dist(cd_ptr, leaf);
+                    let dist = (crate::host::bindings().agg.sift_agg_preagg_find_dist)(cd_ptr, leaf);
                     let want_dk = if is_text { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
-                    let dk = sift_agg_preagg_find_dim_kind(cd_ptr, leaf, u32::from(want_dk));
+                    let dk =
+                        (crate::host::bindings().agg.sift_agg_preagg_find_dim_kind)(cd_ptr, leaf, u32::from(want_dk));
                     if dist < 0
                         && (a.src != SOURCE_ATTRIBUTE || (dk < 0 && (is_text || !is_sort_key_leaf(st, raw_leaf))))
                     {
@@ -231,8 +242,10 @@ impl CubeMatch<'_> {
                     continue;
                 }
                 let leaf = self.phys_leaf(sp.elem_col_leaf[a.slot as usize]);
-                let dim = if leaf >= 0 { sift_agg_preagg_find_dim(cd_ptr, leaf) } else { -1 };
-                let meas = if leaf >= 0 { sift_agg_preagg_find_meas(cd_ptr, leaf) } else { -1 };
+                let dim =
+                    if leaf >= 0 { (crate::host::bindings().agg.sift_agg_preagg_find_dim)(cd_ptr, leaf) } else { -1 };
+                let meas =
+                    if leaf >= 0 { (crate::host::bindings().agg.sift_agg_preagg_find_meas)(cd_ptr, leaf) } else { -1 };
                 if ak == SAGG_COUNT && dim >= 0 {
                     continue;
                 }
@@ -511,7 +524,7 @@ unsafe fn preagg_answered_impl(
         }
         let co_op_only = spec.count_only()?;
         let count_only = sp.count_only_base && quals.is_none() && co_op_only;
-        let gran_rows = u64::from(crate::storage::store::op_dispatch::sift_pg_map_granule_rows());
+        let gran_rows = u64::from((crate::host::bindings().agg.sift_pg_map_granule_rows)());
         let mut cands: Vec<(CSiftPartDesc, u64)> = Vec::new();
         let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
         let np = pl.npartitions();

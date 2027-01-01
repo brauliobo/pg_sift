@@ -2,14 +2,14 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 
 impl CPreaggPart {
     unsafe fn read_context(&self) -> McxtRef<'_> {
-        unsafe { McxtRef::from_raw(crate::host::sift_r3_chunk_ctx(self.read.cast()).cast()) }
+        unsafe { McxtRef::from_raw((crate::host::bindings().preagg.sift_r3_chunk_ctx)(self.read.cast()).cast()) }
     }
 }
 mod cells;
 mod gran;
 pub mod section;
 use crate::f2::storage::abi::SiftPartBuf;
-use crate::f2::storage::common::{pg_alloc_in, sift_f2c_current_mem_ctx};
+use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, check_granule_dir_impl, preagg_read_bytes,

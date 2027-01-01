@@ -7,7 +7,7 @@ pub unsafe fn sift_derived_list_decode(
     h: *mut [u8; 168],
     dict: *mut CPartDict,
 ) -> *const c_char {
-    unsafe { crate::host::sift_derived_list_decode(section, len, ncols, h.cast(), dict.cast()) }
+    unsafe { (crate::host::bindings().preagg.sift_derived_list_decode)(section, len, ncols, h.cast(), dict.cast()) }
 }
 use crate::f2::consts::{SIFT_PAG_HAS_DISTINCT, SIFT_PAG_HAS_FLOAT, SIFT_PAG_HAS_MULTIKEY};
 use crate::f2::storage::abi::SiftPartBuf;
@@ -25,10 +25,7 @@ use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::{opt_slice, opt_slice_mut};
 pub use crate::host::SiftPreaggSketchSpec as CSiftPreaggSketchSpec;
-use crate::host::{
-    SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_copy_sketches, sift_preagg_v2_assemble,
-    sift_preagg_v2_cells_fit,
-};
+use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
 pub use crate::storage::preagg::types::SiftPreaggCubeDesc as CSiftPreaggCubeDesc;
 use crate::storage::preagg::v2_wire::CPreaggPart;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -156,7 +153,7 @@ pub unsafe fn sift_hybrid_same_cubes(a: *const CPreaggPart, b: *const CPreaggPar
     }
     let nc = usize::from(pa.hdr.ncubes).min(SIFT_PREAGG_MAX_CUBES);
     for k in 0..nc {
-        if !unsafe { crate::host::sift_preagg_same_cube(&pa.cube[k], &pb.cube[k]) } {
+        if !unsafe { (crate::host::bindings().preagg.sift_preagg_same_cube)(&pa.cube[k], &pb.cube[k]) } {
             return false;
         }
         let nsk = usize::from(pa.cube[k].nsketches).min(SIFT_PREAGG_MAX_SKETCHES);
@@ -217,7 +214,7 @@ fn splice_one_gran_cells(
         }
         for ci in 0..nc {
             let grp = cells.data.add(cbase + ci * csize).cast();
-            if !sift_preagg_copy_sketches(cd, grp, sec.cast(), slen, dist) {
+            if !(crate::host::bindings().preagg.sift_preagg_copy_sketches)(cd, grp, sec.cast(), slen, dist) {
                 return Err(corrupt_err("a sketch of a preagg cell"));
             }
         }
@@ -294,7 +291,7 @@ unsafe fn assemble_preagg_bufs(
     let mut first_ptrs: Vec<*mut u32> = first_vecs.iter_mut().map(Vec::as_mut_ptr).collect();
     let mut plen = 0u64;
     let out = unsafe {
-        sift_preagg_v2_assemble(
+        (crate::host::bindings().preagg.sift_preagg_v2_assemble)(
             cubes.len() as c_int,
             cubes.as_ptr(),
             sketches,
@@ -400,7 +397,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
                             if bytes == 0 {
                                 continue;
                             }
-                            let cfit = sift_preagg_v2_cells_fit(
+                            let cfit = (crate::host::bindings().preagg.sift_preagg_v2_cells_fit)(
                                 nc as c_int,
                                 cubes.as_ptr(),
                                 ng,
@@ -564,7 +561,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                             derived_codes: [s.maps[0].as_deref(), s.maps[1].as_deref()],
                         };
                         splice_one_gran_cells(s.sec, s.len, s.cube, k, gran, &mut cells[k], &mut dist, Some(&remap))?;
-                        if !sift_preagg_v2_cells_fit(
+                        if !(crate::host::bindings().preagg.sift_preagg_v2_cells_fit)(
                             nc as c_int,
                             cubes.as_ptr(),
                             ng,

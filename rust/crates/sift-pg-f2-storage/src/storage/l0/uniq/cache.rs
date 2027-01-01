@@ -36,7 +36,7 @@ struct FilterMemory(*mut HostMemCtx);
 
 impl Drop for FilterMemory {
     fn drop(&mut self) {
-        unsafe { crate::host::sift_cache_delete_context(self.0) };
+        unsafe { (crate::host::bindings().crt.sift_cache_delete_context)(self.0) };
     }
 }
 
@@ -59,13 +59,13 @@ pub(super) struct CachedFilter<K>(NonNull<FilterEntry>, PhantomData<K>);
 /// Whether the cache has room for `bytes`, after it dropped what no transaction uses.
 pub(super) fn has_room(bytes: usize) -> bool {
     // SAFETY: a filter that is in use belongs to the running transaction, and those are kept.
-    unsafe { crate::host::sift_cache_room(bytes) }
+    unsafe { (crate::host::bindings().crt.sift_cache_room)(bytes) }
 }
 
 /// Whether the cache still fits its budget.
 pub(super) fn fits() -> bool {
     // SAFETY: as above.
-    unsafe { crate::host::sift_cache_commit() }
+    unsafe { (crate::host::bindings().crt.sift_cache_commit)() }
 }
 
 /// Drops the filters of a file.
@@ -82,7 +82,7 @@ fn list<K: FilterKind>() -> *mut SiftCacheLru {
 fn make<K: FilterKind>() -> Result<*mut c_void, SiftError> {
     // SAFETY: the name is static, and the function sets the context or returns an error.
     let memory = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
-        crate::host::sift_rs_r3_cache_create_context(K::name().as_ptr(), out, err)
+        (crate::host::bindings().crt.sift_rs_r3_cache_create_context)(K::name().as_ptr(), out, err)
     })?;
     // SAFETY: the context is new, and the filter in it is reached only through its entry.
     unsafe {
@@ -98,9 +98,10 @@ impl<K: FilterKind> CachedFilter<K> {
         let key = UniqueFilterKey { part_id, locator };
         // SAFETY: the list has entries of this type and finds one by its key.
         unsafe {
-            let found = crate::host::sift_cache_lru_find(list::<K>(), (&raw const key).cast()).cast::<FilterEntry>();
+            let found = (crate::host::bindings().root.sift_cache_lru_find)(list::<K>(), (&raw const key).cast())
+                .cast::<FilterEntry>();
             let Some(entry) = NonNull::new(found) else { return Ok(None) };
-            crate::host::sift_cache_lru_touch(list::<K>(), found.cast());
+            (crate::host::bindings().root.sift_cache_lru_touch)(list::<K>(), found.cast());
             Self::take(entry).map(Some)
         }
     }
@@ -117,7 +118,7 @@ impl<K: FilterKind> CachedFilter<K> {
         let (list, by) = (list::<K>(), (&raw const key).cast());
         // SAFETY: as in `find`. A new entry gets its filter before anyone sees it.
         unsafe {
-            let entered = crate::host::sift_cache_lru_enter(list, by).map(|raw| {
+            let entered = (crate::host::bindings().root.sift_cache_lru_enter)(list, by).map(|raw| {
                 let entry = raw.cast::<FilterEntry>();
                 if let Some(entry) = entry.as_mut() {
                     (entry.filter, entry.in_use) = (filter, false);

@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_mcxt_create_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_pg_base::pg::pg_try_call(|| {
-                *out = crate::host::sift_mem_allocset_create(sift_pg_base::pg::mcxt_current(), name);
+                *out = (crate::host::bindings().crt.sift_mem_allocset_create)(sift_pg_base::pg::mcxt_current(), name);
             })
         })
     }

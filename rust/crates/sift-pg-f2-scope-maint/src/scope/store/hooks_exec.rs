@@ -346,10 +346,10 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
 fn gens(parts: &[CSiftLineagePartRef]) -> Vec<u64> {
     parts.iter().map(|part| part.part_gen).collect()
 }
-fn old_gens(events: &[CSiftLineageEvent]) -> Vec<Vec<u64>> {
+fn old_gens(events: &[CSiftLineageEvent<'_>]) -> Vec<Vec<u64>> {
     events.iter().map(|event| gens(event.old_parts())).collect()
 }
-fn new_gens(events: &[CSiftLineageEvent]) -> Vec<Vec<u64>> {
+fn new_gens(events: &[CSiftLineageEvent<'_>]) -> Vec<Vec<u64>> {
     events.iter().map(|event| gens(event.new_parts())).collect()
 }
 fn slices(lists: &[Vec<u64>]) -> Vec<&[u64]> {
@@ -358,7 +358,7 @@ fn slices(lists: &[Vec<u64>]) -> Vec<&[u64]> {
 /// Whether an event with one of the flags retired one of the parts, and how many rows such events folded.
 pub(crate) fn sift_rs_f2b_lineage_eval_folded(
     retired: &[u64],
-    events: &[CSiftLineageEvent],
+    events: &[CSiftLineageEvent<'_>],
     flag_mask: u32,
     count_rows: bool,
 ) -> (bool, u64) {
@@ -374,7 +374,7 @@ pub(crate) fn sift_rs_f2b_lineage_eval_lossless(
     xform_src_lens: &[u32],
     xform_srcs: &[u64],
     xform_bad_mask: u32,
-    legacy_events: &[CSiftLineageEvent],
+    legacy_events: &[CSiftLineageEvent<'_>],
     legacy_bad_mask: u32,
 ) -> bool {
     let sources = |(&at, &len): (&u32, &u32)| {
@@ -395,7 +395,7 @@ pub(crate) fn sift_rs_f2b_lineage_eval_lossless(
         legacy_bad_mask,
     )
 }
-fn encode_event(event: &CSiftLineageEvent, out: &mut Vec<u8>) {
+fn encode_event(event: &CSiftLineageEvent<'_>, out: &mut Vec<u8>) {
     let put_u32s = |out: &mut Vec<u8>, vals: &[u32]| vals.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
     let header = event.header();
     for field in [header.seq, header.base_manifest_version, header.part_id] {
@@ -424,7 +424,7 @@ fn encode_event(event: &CSiftLineageEvent, out: &mut Vec<u8>) {
     }
 }
 /// The log with only the events that name one of the parts, and how many they are. No bytes when that is all or none.
-pub(crate) fn sift_rs_f2b_lineage_prune_encode(named: &[u64], log: &CSiftLineageLog) -> (Vec<u8>, usize) {
+pub(crate) fn sift_rs_f2b_lineage_prune_encode(named: &[u64], log: &CSiftLineageLog<'_>) -> (Vec<u8>, usize) {
     let events = log.events();
     let (keep, kept) = lineage_prune_keep_mask(named, &slices(&old_gens(events)), &slices(&new_gens(events)));
     let mut out = Vec::new();

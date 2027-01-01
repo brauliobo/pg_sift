@@ -15,7 +15,7 @@ use crate::f2::storage::l0::delvec::api::{
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_gran_free, sift_dv_walk_end};
 use crate::f2::storage::l0::delvec::{CDvGran, CDvMark, CDvWalk};
 use crate::guard::opt_slice;
-use crate::host::{CXidHorizonCache, sift_xid_horizon_init};
+use crate::host::CXidHorizonCache;
 use crate::storage::compact::runner::pg_leaves::sift_f2c_fold_row_tids_fn;
 use crate::storage::compact::runner::pg_try::{
     McxtOwnedGuard, McxtSwitchGuard, SIFT_COMPACT_ADOPT_MAX, pg_try, pg_try_void, run_pg_call, run_pg_call_out,
@@ -198,7 +198,7 @@ pub unsafe fn sift_compact_collect_meanwhile(
                 return Err(invalid_err("null collect_meanwhile arg"));
             }
             let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
-            sift_xid_horizon_init(&mut hc, CFullTransactionId { value: 0 });
+            (crate::host::bindings().crt.sift_xid_horizon_init)(&mut hc, CFullTransactionId { value: 0 });
             let row_tids = if !fold.is_null() { sift_f2c_fold_row_tids_fn() } else { None };
             let mut st = AdoptReadState {
                 rel: rel.as_ptr(),
@@ -579,5 +579,5 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
 }
 #[inline]
 pub unsafe fn sift_mem_allocset_create(parent: *mut HostMemCtx, name: *const core::ffi::c_char) -> *mut HostMemCtx {
-    unsafe { crate::host::sift_mem_allocset_create(parent, name).cast() }
+    unsafe { (crate::host::bindings().crt.sift_mem_allocset_create)(parent, name).cast() }
 }

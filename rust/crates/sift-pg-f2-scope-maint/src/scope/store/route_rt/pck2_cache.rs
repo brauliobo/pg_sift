@@ -1,5 +1,4 @@
 use super::super::MAX_ALLOC_SIZE;
-use super::super::caches::sift_cache_limit_bytes;
 use super::super::dj_rt::sift_f2b_hook_pck2_read_hdr;
 use super::super::route_members::{
     CSiftPairCkptV2Hdr, CSiftScopeMultiKeyList, copy_slice_to_pg, finish_route_members_keys, wire_get_var,
@@ -172,7 +171,7 @@ impl Pck2Cache {
                 let output = &mut __ho_val;
                 (sift_f2b_hook_pck2_read_hdr(s, &mut hdr, output)).map(|()| __ho_val)
             }?;
-            let limit = sift_cache_limit_bytes();
+            let limit = (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)();
             let key_index_budget = if limit == 0 { 0 } else { PCK2_KEY_INDEX_CACHE_MAX.min(limit / 4) };
             if !ok || hdr.nblocks == 0 {
                 return Ok(Some(Self::empty_with_budget(hdr, key_index_budget)));

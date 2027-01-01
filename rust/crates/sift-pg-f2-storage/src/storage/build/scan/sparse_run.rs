@@ -24,7 +24,6 @@ use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabRefs};
 use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
 use crate::guard::opt_slice;
-use crate::host::sift_f2_colview_decoded_bytes;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr::{self, from_ref};
@@ -224,7 +223,12 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         schema_ref, gv_ref, views_sl, leaf, d.n, want_dict, has_path, rows_opt,
                     )?;
                     if !info.grans.is_null() {
-                        let bdec = sift_f2_colview_decoded_bytes(&views_sl[lu], d.n, rows_ptr, nrows);
+                        let bdec = (crate::host::bindings().agg.sift_f2_colview_decoded_bytes)(
+                            &views_sl[lu],
+                            d.n,
+                            rows_ptr,
+                            nrows,
+                        );
                         sift_scan_pg_gran_stat(s_ref, GSTAT_BYTES_DEC, bdec);
                     }
                     any_decoded = true;

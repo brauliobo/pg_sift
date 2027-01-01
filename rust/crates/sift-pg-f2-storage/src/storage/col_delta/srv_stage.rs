@@ -452,7 +452,7 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
                 if diff.pred != SIFT_PRED_BOTH
                     || diff.key_changed
                     || diff.leaves.rejected
-                    || crate::host::sift_f2_scope_reads_any(
+                    || (crate::host::bindings().scope.sift_f2_scope_reads_any)(
                         index.as_ptr(),
                         diff.leaves.leaf.as_ptr(),
                         diff.leaves.nchanged,

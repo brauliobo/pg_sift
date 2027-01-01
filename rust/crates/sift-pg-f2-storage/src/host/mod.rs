@@ -295,7 +295,7 @@ pub fn register_host(table: &'static F2StorageHost) {
     HOST.get_or_init(|| table);
 }
 #[cfg(feature = "host-pg")]
-fn host() -> &'static F2StorageHost {
+pub fn bindings() -> &'static F2StorageHost {
     match HOST.get() {
         Some(table) => table,
         None => sift_pg_base::host_unregistered("F2StorageHost"),

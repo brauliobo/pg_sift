@@ -175,7 +175,7 @@ pub fn check_serializable(rel: &HostRel, blk: Option<u32>) -> Result<(), SiftErr
 
 /// Tells the pacer how much a writer added to the relation.
 pub fn note_written(rel: &HostRel, bytes: u64) -> Result<(), SiftError> {
-    Ok(guard(|| crate::host::sift_pacer_note_rel_write(rel.oid(), bytes))?)
+    Ok(guard(|| (crate::host::bindings().maint.sift_pacer_note_rel_write)(rel.oid(), bytes))?)
 }
 
 /// Asks the maintenance to flush the slab of a partition, `soon` also when it has just failed there.
@@ -198,7 +198,11 @@ pub fn request_settle(rel: &HostRel, part_id: u64, key_lo: &BoundBytes) -> Resul
 pub fn note_flushes(rel: &HostRel, entries: &[SiftPartitionEntry]) -> Result<(), SiftError> {
     // SAFETY: the relation is open.
     Ok(guard(|| unsafe {
-        crate::host::sift_f2_maint_note_flushes(rel.as_ptr(), entries.as_ptr().cast(), entries.len() as c_int);
+        (crate::host::bindings().maint.sift_f2_maint_note_flushes)(
+            rel.as_ptr(),
+            entries.as_ptr().cast(),
+            entries.len() as c_int,
+        );
     })?)
 }
 
@@ -216,7 +220,9 @@ impl BaseChange {
 /// Asks for what is derived from the relation to follow.
 pub fn request_derived(rel: &HostRel, change: BaseChange) -> Result<(), SiftError> {
     // SAFETY: the relation is open.
-    Ok(guard(|| unsafe { crate::host::sift_derived_request_for_base_part(rel.as_ptr(), change.0, 0) })?)
+    Ok(guard(|| unsafe {
+        (crate::host::bindings().preagg.sift_derived_request_for_base_part)(rel.as_ptr(), change.0, 0)
+    })?)
 }
 /// Counts rows of a subtransaction that what is derived from the relation has to take in.
 pub fn queue_derived(rel: &HostRel, change: BaseChange, runs: &[(u32, usize)]) -> Result<(), SiftError> {
@@ -224,7 +230,15 @@ pub fn queue_derived(rel: &HostRel, change: BaseChange, runs: &[(u32, usize)]) -
     // SAFETY: the relation is open.
     Ok(guard(|| {
         for &(subxid, count) in runs {
-            unsafe { crate::host::sift_derived_queue_change(rel.as_ptr(), change.0, subxid, count as u64, false) };
+            unsafe {
+                (crate::host::bindings().preagg.sift_derived_queue_change)(
+                    rel.as_ptr(),
+                    change.0,
+                    subxid,
+                    count as u64,
+                    false,
+                )
+            };
         }
     })?)
 }

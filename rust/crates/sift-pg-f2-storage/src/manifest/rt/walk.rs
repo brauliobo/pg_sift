@@ -4,7 +4,7 @@ use crate::f2::manifest::page::Page;
 use crate::f2::manifest::rel_handle;
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
 use crate::f2::storage::l0::rows::slab_wide_extents;
-use crate::host::{DerivedEntry, visit_derived};
+use crate::host::DerivedEntry;
 use crate::manifest::core_walk_meta::{
     sift_rs_bw_read_tail, sift_rs_bw_walk_allocator, sift_rs_bw_walk_chain, sift_rs_bw_walk_journal,
     sift_rs_bw_walk_partdir, sift_rs_bw_walk_partlist,
@@ -177,7 +177,7 @@ fn walk_derived(run: &mut WalkRun<'_, '_>) -> Result<(), SiftError> {
     // SAFETY: the walk keeps its relation open.
     let index = run.w.rel();
     let meta = run.w.meta.clone();
-    visit_derived(index, &meta, &mut |entry| match entry {
+    (crate::host::bindings().preagg.visit_derived)(index, &meta, &mut |entry| match entry {
         DerivedEntry::DirectoryPage(block) => {
             emit_one(run.w, SIFT_BLK_PROJ_DIR, meta.derived_link_gen, block, 1);
             Ok(())

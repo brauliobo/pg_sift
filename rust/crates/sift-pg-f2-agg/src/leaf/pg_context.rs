@@ -738,8 +738,8 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
             }
             let run = *run_io;
             let at = *at_io;
-            if at < sift_r3_pg_list_len(run) {
-                *part_io = sift_r3_pg_list_nth(run, at);
+            if at < sift_r3_pg_list_len(run.as_ref()) {
+                *part_io = sift_r3_pg_list_nth(run.as_ref(), at);
                 *at_io = at + 1;
 
                 continue;

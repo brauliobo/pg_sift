@@ -149,7 +149,7 @@ pub unsafe fn sift_r3_val_workers_try(heap: &HostRel, selected: u32) -> Result<c
             let (mut pages, mut tuples, mut visible) = (0, 0.0, 0.0);
             pg::estimate_rel_size(relation, ptr::null_mut(), &mut pages, &mut tuples, &mut visible);
             let density = if pages > 0 { tuples / f64::from(pages) } else { 0.0 };
-            let shared = 1.0 - 1.0 / crate::host::sift_par_divisor(workers);
+            let shared = 1.0 - 1.0 / (crate::host::bindings().crt.sift_par_divisor)(workers);
             let saved = density * f64::from(selected) * pg::cpu_tuple_cost * shared;
             if saved <= pg::parallel_setup_cost {
                 workers = 0;
@@ -169,7 +169,14 @@ pub unsafe fn sift_r3_val_setup_par_try(
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     Ok(sift_pg_base::pg::guard(|| unsafe {
-        crate::host::sift_par_setup(ldr.cast(), c"sift_f2_validate_worker".as_ptr(), workers, shared_sz, parts_sz, snap)
+        (crate::host::bindings().crt.sift_par_setup)(
+            ldr.cast(),
+            c"sift_f2_validate_worker".as_ptr(),
+            workers,
+            shared_sz,
+            parts_sz,
+            snap,
+        )
     })?)
 }
 pub unsafe fn sift_r3_val_mq_create_receivers_try(parts: *mut c_void, workers: c_int) -> Result<(), SiftError> {
@@ -181,7 +188,9 @@ pub unsafe fn sift_r3_val_mq_create_receivers_try(parts: *mut c_void, workers: c
     })?)
 }
 pub unsafe fn sift_r3_val_launch_workers_try(ldr: &mut CParLeader) -> Result<c_int, SiftError> {
-    Ok(sift_pg_base::pg::guard(|| unsafe { crate::host::sift_par_launch_workers(ptr::from_mut(ldr).cast()) })?)
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        (crate::host::bindings().crt.sift_par_launch_workers)(ptr::from_mut(ldr).cast())
+    })?)
 }
 pub unsafe fn sift_r3_val_worker_mq_attach_try(
     parts: *mut c_void,
@@ -197,8 +206,8 @@ pub unsafe fn sift_r3_val_worker_mq_attach_try(
 pub unsafe fn sift_r3_val_progress_start_try(index: &HostRel, selected: u32) -> Result<(), SiftError> {
     let rel = index.as_ptr();
     guard(|| unsafe {
-        crate::host::sift_progress_build(rel, rel, c"validate".as_ptr());
-        crate::host::sift_progress_build_count(0, u64::from(selected));
+        (crate::host::bindings().crt.sift_progress_build)(rel, rel, c"validate".as_ptr());
+        (crate::host::bindings().crt.sift_progress_build_count)(0, u64::from(selected));
         let total = pg::PROGRESS_SCAN_BLOCKS_TOTAL;
         pg::pgstat_progress_update_param(total as c_int, i64::from(selected));
         pg::pgstat_progress_update_param(pg::PROGRESS_SCAN_BLOCKS_DONE as c_int, 0);

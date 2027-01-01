@@ -182,17 +182,12 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_seal_eligibility(rel: *mut HostRel, heap: *mut HostRel, out: *mut RootSealEligibility);
     pub(super) fn f2r_readiness(rel: *mut HostRel, heap: *mut HostRel, snap: *mut HostSnap, flags: u32, xid: u32, out: *mut RootReadiness);
 }
-pub(super) use crate::host::{
-    sift_cache_adopt_in as f2r_cache_adopt_in, sift_cache_commit as f2r_cache_commit,
-    sift_cache_delete_context as f2r_cache_delete_context, sift_cache_resync_context as f2r_cache_resync_context,
-    sift_cache_retire_context as f2r_cache_retire_context, sift_cache_room as f2r_cache_room,
-};
 sift_pg_base::pg_try_status_fns! {
     pub(super) f2r_try_index_open(oid: u32, lock: bool, out: *mut *mut HostRel) => {
         *out = sift_pg_base::pg::server::try_index_open(oid, if lock { sift_pg_base::abi::consts::ACCESS_SHARE_LOCK } else { sift_pg_base::abi::consts::NO_LOCK });
     };
     pub(super) f2r_snapshot_conflict(rel: *mut HostRel, xid: u64) => {
-        let _ = crate::host::sift_wal_snapshot_conflict(rel, sift_abi::pg::INVALID_BLOCK_NUMBER, xid);
+        let _ = (crate::host::bindings().crt.sift_wal_snapshot_conflict)(rel, sift_abi::pg::INVALID_BLOCK_NUMBER, xid);
     };
     pub(super) f2r_open_heap(rel: *mut HostRel, out: *mut RootOpenHeap) => {
         let idx = sift_pg_base::sys::pg_relation_index(rel.cast());

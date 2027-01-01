@@ -14,9 +14,7 @@ use crate::f2::storage::preagg::v2_wire::{
     CPreaggPart, check_cubes_impl, check_granule_dir_impl, check_places_impl, check_sketches_impl, corrupt,
     layout_cube_desc_size, sec_within, unpack_cube_desc, wire_layout_buf,
 };
-use crate::host::sift_preagg_cube_declared;
-use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assemble};
-use crate::host::{sift_preagg_copy_sketches, sift_preagg_same_cube, sift_preagg_v2_cells_fit};
+use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ops::Range;
@@ -62,7 +60,13 @@ fn copy_cells_impl(
         }
         for i in 0..(ncells as usize) {
             let grp_ptr = cells.data.add((cbase as usize) + i * size);
-            if !sift_preagg_copy_sketches(cd, grp_ptr.cast(), sec.as_ptr().cast(), sec.len() as u64, dist) {
+            if !(crate::host::bindings().preagg.sift_preagg_copy_sketches)(
+                cd,
+                grp_ptr.cast(),
+                sec.as_ptr().cast(),
+                sec.len() as u64,
+                dist,
+            ) {
                 return Err(corrupt("a sketch of a preagg cell"));
             }
             for d in 0..nd {
@@ -290,7 +294,9 @@ pub unsafe fn sift_rs_preagg_v2_join(
                         if i == 0 {
                             sketches[k][..sk_n].copy_from_slice(&cur_sk[..sk_n]);
                         }
-                        if !sift_preagg_same_cube(&cd[k], &cube[k]) || sketches[k][..sk_n] != cur_sk[..sk_n] {
+                        if !(crate::host::bindings().preagg.sift_preagg_same_cube)(&cd[k], &cube[k])
+                            || sketches[k][..sk_n] != cur_sk[..sk_n]
+                        {
                             return Ok(false);
                         }
                         check_granule_dir_impl(&cd[k], layout, &pf, hdr.ngranules, slen)?;
@@ -309,7 +315,8 @@ pub unsafe fn sift_rs_preagg_v2_join(
                                 )
                             };
                             let elements = (cd[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
-                            let exempt = sift_preagg_cube_declared(decl.cast(), &cd[k]);
+                            let exempt =
+                                (crate::host::bindings().preagg.sift_preagg_cube_declared)(decl.cast(), &cd[k]);
                             let csize = cd[k].cell_size() as u64;
                             let at = cells[k].len;
                             let dat = dist.len;
@@ -326,7 +333,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                                 &mut cells[k],
                                 &mut dist,
                             )?;
-                            let fits = sift_preagg_v2_cells_fit(
+                            let fits = (crate::host::bindings().preagg.sift_preagg_v2_cells_fit)(
                                 c_int::from(h0.ncubes),
                                 cube.as_ptr(),
                                 ng,
@@ -355,7 +362,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                 let csize = cube[k].cell_size() as u64;
                 first[k].add(ng as usize).write((cells[k].len / csize) as u32);
             }
-            out_ptr = sift_preagg_v2_assemble(
+            out_ptr = (crate::host::bindings().preagg.sift_preagg_v2_assemble)(
                 c_int::from(h0.ncubes),
                 cube.as_ptr(),
                 sketches.as_ptr(),

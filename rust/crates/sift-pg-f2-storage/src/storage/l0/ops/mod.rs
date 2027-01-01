@@ -74,7 +74,6 @@ pub use sift_pg_table::types::{CL0Bounds, CStageBy};
 const _: () = assert!(core::mem::size_of::<CXlL0Append>() == 40);
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
 pub const SIZEOF_SIFT_CELL: usize = 56;
-pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_mem_release_os;
 /// The rows at which a slab is flushed.
 pub(crate) fn slab_flush_rows() -> u32 {
     // SAFETY: the name is a string constant.

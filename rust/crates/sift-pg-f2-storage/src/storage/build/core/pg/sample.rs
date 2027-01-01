@@ -132,13 +132,13 @@ pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel) -> Result<(), SiftE
         sift_uniq_shm_release(&loc);
         guard(|| {
             sift_plan_cache_forget(&raw const loc);
-            crate::host::sift_shm_manifest_invalidate((&raw const loc).cast());
+            (crate::host::bindings().runtime.sift_shm_manifest_invalidate)((&raw const loc).cast());
         })?;
         call_host(|err| sift_tail_invalidate(rel, err))?;
         Ok(guard(|| {
-            crate::host::sift_agg_colstat_forget((&raw const loc).cast());
+            (crate::host::bindings().agg.sift_agg_colstat_forget)((&raw const loc).cast());
             sift_tier_refs_forget(&raw const loc);
-            crate::host::sift_scope_hot_cache_forget((&raw const loc).cast());
+            (crate::host::bindings().scope.sift_scope_hot_cache_forget)((&raw const loc).cast());
         })?)
     }
 }

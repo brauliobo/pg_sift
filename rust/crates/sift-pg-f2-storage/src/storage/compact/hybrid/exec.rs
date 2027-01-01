@@ -64,7 +64,7 @@ pub(crate) unsafe fn classify_granules(hx: &mut CSiftHybridCtx<'_>) -> Result<Ve
                 let xid_valid = gd.min_xid != 0;
                 let one_open_xact = (gd.flags & SIFT_GDESC_ALL_FROZEN) == 0 && (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0;
                 let xst = if one_open_xact && xid_valid {
-                    crate::host::sift_xid_horizon_status(hx.hc, gd.min_xid as u32)
+                    (crate::host::bindings().crt.sift_xid_horizon_status)(hx.hc, gd.min_xid as u32)
                 } else {
                     0
                 };

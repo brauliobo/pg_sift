@@ -2,7 +2,6 @@ use crate::c::sift_host_free;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::common::part_buf_free;
-use crate::f2::storage::common::sift_f2c_current_mem_ctx;
 use crate::f2::storage::lookup::build_read::{CDerivedLookupEntry, sift_derived_cache_probe};
 use crate::f2::storage::lookup::codecs::CLookupRawCubePart;
 use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg_sec_gran_cells};
@@ -10,8 +9,6 @@ use crate::f2::storage::preagg::types::SiftPreaggGroupHdr;
 use crate::f2::storage::preagg::v2_read::section::PreaggSection;
 use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 use crate::host::SiftDerivedListPart;
-use crate::host::sift_derived_cache_entity;
-use crate::host::sift_derived_cache_prefetch_fks;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
 use core::ffi::{c_char, c_int, c_void};
@@ -47,7 +44,6 @@ impl CDerivedLookupKey {
 }
 const _: () = assert!(size_of::<CDerivedLookupKey>() == 40);
 use super::build_read::{LookupRefs, SiftDerivedListBuild, dict_intern, remember_ref};
-use crate::host::sift_preagg_cell_merge;
 use sift_pg_base::pg::pg_try_call;
 const _: () = assert!(size_of::<CDerivedLookupEntry>() == 80);
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
@@ -68,7 +64,7 @@ pub(super) unsafe fn sift_lookup_raw_remap_granule(
         return false;
     }
     unsafe {
-        let Some(rcp) = crate::host::sift_derived_list_raw_cube(src).as_ref() else {
+        let Some(rcp) = (crate::host::bindings().preagg.sift_derived_list_raw_cube)(src).as_ref() else {
             return false;
         };
         let Some(rpa) = rcp.preagg.as_ref() else {
@@ -226,11 +222,11 @@ unsafe fn lookup_raw_remap_inner(
                     }
                 }
                 pg_try_call(|| {
-                    sift_derived_cache_prefetch_fks(
+                    (crate::host::bindings().preagg.sift_derived_cache_prefetch_fks)(
                         cache.cast(),
                         fks.as_mut_ptr(),
                         fks.len() as c_int,
-                        sift_f2c_current_mem_ctx(),
+                        (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
                     )
                 })?;
             }
@@ -279,7 +275,9 @@ unsafe fn lookup_raw_remap_inner(
                     any_dep = true;
                     let mut attr_ptr = ptr::null();
                     if !fk_null {
-                        let ent_ok = pg_try_call(|| sift_derived_cache_entity(cache, fk, &mut attr_ptr))?;
+                        let ent_ok = pg_try_call(|| {
+                            (crate::host::bindings().preagg.sift_derived_cache_entity)(cache, fk, &mut attr_ptr)
+                        })?;
                         if !ent_ok {
                             ok = false;
                             break;
@@ -353,7 +351,13 @@ unsafe fn lookup_raw_remap_inner(
                 if let Some(&existing_idx) = ht.get(&gkey) {
                     let dst = { cells.as_mut_ptr().add((existing_idx as usize) * csize).cast::<SiftPreaggGroupHdr>() };
                     if (out_cd.flags & SIFT_PCUBE_PER_FACT) != 0
-                        || !{ sift_preagg_cell_merge(&out_cd, dst.cast(), in_slice.as_ptr().cast()) }
+                        || !{
+                            (crate::host::bindings().preagg.sift_preagg_cell_merge)(
+                                &out_cd,
+                                dst.cast(),
+                                in_slice.as_ptr().cast(),
+                            )
+                        }
                     {
                         ok = false;
                         break;

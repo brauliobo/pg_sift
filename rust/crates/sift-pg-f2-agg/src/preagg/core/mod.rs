@@ -137,7 +137,8 @@ pub(crate) unsafe fn preagg_begin_inner(
         if !cubeable || !sift_agg_preagg_fcols_cubeable(spec.cast()) {
             return Ok(ptr::null_mut());
         }
-        let nquals = if sr.derived_quals_implied { 0 } else { pg_list_len(sr.vqual.cast()) };
+        let nquals =
+            if sr.derived_quals_implied { 0 } else { pg_list_len(sr.vqual.cast::<sift_abi::PgList>().as_ref()) };
         let mut quals: *mut CSiftPreaggQual = ptr::null_mut();
         let (mut nqual_leaves, mut quals_unusable) = (0, false);
         if nquals > 0 {

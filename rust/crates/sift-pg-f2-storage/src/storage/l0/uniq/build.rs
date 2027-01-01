@@ -8,7 +8,6 @@ use crate::f2::storage::l0::uniq::row::{ExecutorSlot, keep};
 use crate::f2::storage::l0::uniq::sift_r3_uniq_key_exact;
 use crate::f2::storage::l0::uniq::violation::violation;
 use crate::f2::storage::root::stor::compact_prune::schema_of;
-use crate::host::sift_mem_budget_bytes;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr::{self, NonNull};
 use sift_abi::HostRel;
@@ -73,7 +72,7 @@ impl<'a> KeySort<'a> {
     ) -> Result<Option<Self>, SiftError> {
         let Some(shape) = index.index().filter(|shape| shape.unique) else { return Ok(None) };
         check_types(index, shape.keys)?;
-        let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, participants, 2) / 1024;
+        let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, participants, 2) / 1024;
         // SAFETY: the caller vouches for the current context.
         let key = unsafe { UniqueKey::new(index, McxtRef::from_raw(ptr::null_mut()))? };
         let (mut orders, mut collations): (Vec<_>, Vec<_>) = key.order().unzip();
@@ -250,7 +249,14 @@ fn decoded<R>(
         values.push(guard(|| unsafe {
             let (def, cell) = (schema.cols_ptr().add(usize::from(leaf)).cast(), (&raw const cell).cast());
             let (len, by_value) = (column.len, column.by_value);
-            crate::host::sift_col_values_datum(def, column.type_id, len, by_value, cell, memory.as_ptr())
+            (crate::host::bindings().root.sift_col_values_datum)(
+                def,
+                column.type_id,
+                len,
+                by_value,
+                cell,
+                memory.as_ptr(),
+            )
         })?);
     }
     // SAFETY: the values were made for this key.

@@ -84,9 +84,11 @@ unsafe fn sift_preagg_v2_begin(
     ngranules: u32,
     budget: *const CSiftPreaggBudget,
 ) -> *mut SiftPreaggBuild {
-    (unsafe { crate::host::sift_preagg_v2_begin(plan.cast(), ngranules, crate::host::input_ptr(budget)) }).cast()
+    (unsafe {
+        (crate::host::bindings().preagg.sift_preagg_v2_begin)(plan.cast(), ngranules, crate::host::input_ptr(budget))
+    })
+    .cast()
 }
-use crate::host::sift_preagg_v2_add_granule;
 #[inline]
 pub(crate) unsafe fn granule_tid_end(rec: *const c_char) -> u32 {
     unsafe {
@@ -299,7 +301,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             let mut pab: CSiftPreaggBudget = FromZeros::new_zeroed();
             pab.slack = h.slack;
             let pa = sift_preagg_v2_begin((&raw const h.pa_plan).cast(), 1, &pab);
-            if !sift_preagg_v2_add_granule(
+            if !(crate::host::bindings().preagg.sift_preagg_v2_add_granule)(
                 pa.cast(),
                 0,
                 gcols.cast(),

@@ -253,7 +253,10 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                     let nd = (&*dptr).n;
                     crate::f2::storage::part::skip_build::needs_dict_bitset(f.spec.skip_decl, c, nd)
                         || (nd <= SIFT_PAG_DIST_BM_BITS as u32
-                            && crate::host::sift_preagg_decl_distinct(f.spec.preagg_decl.cast(), c as i32))
+                            && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(
+                                f.spec.preagg_decl.cast(),
+                                c as i32,
+                            ))
                 };
                 if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo {
                     let col_in = CColIn {
@@ -351,7 +354,7 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
         })();
         drop(_mcxt);
         sift_r3_p1_mem_delete_release(tmp.cast());
-        sift_r3_p1_mem_trim_if_free(1024 * 1024);
+        (crate::host::bindings().crt.sift_mem_trim_if_free)(1024 * 1024);
         if res.is_err() {
             sift_r3_p1_mem_delete_release(sc_cx.cast());
         }

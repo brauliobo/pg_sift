@@ -79,7 +79,7 @@ pub(super) unsafe fn lf_attempt(
         let remapped = build_remapped_set(rm_ptr);
         let mut done = vec![false; comb.recs.len().max(1)];
         let mut work = Vec::new();
-        let budgeted = recs_in.is_empty() && sift_r3_del_maint_step_active();
+        let budgeted = recs_in.is_empty() && (crate::host::bindings().maint.sift_maint_step_active)();
         let (mut resolved, mut dv_gen_cur, mut gen_end) = (0, 0u64, 0u64);
         let mut scan = PartScanArgs {
             rel,

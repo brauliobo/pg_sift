@@ -1,4 +1,5 @@
 mod filter;
+pub mod jpath_slot;
 pub mod jsonb;
 pub(crate) mod jsonb_key;
 pub mod op_dispatch;
@@ -21,7 +22,6 @@ use self::types::{
     run_store, sift_f2_rel_hash,
 };
 use crate::f2::storage::abi::structs::CSiftF2Store;
-use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -57,7 +57,7 @@ fn drop_slot_ctx(ctx: usize, tick: u64) {
     if ctx == 0 {
         return;
     }
-    let used = sift_cache_used_in_xact(tick);
+    let used = (crate::host::bindings().crt.sift_cache_used_in_xact)(tick);
     let _ = unsafe {
         let cx = &*(ctx as *mut sift_abi::HostMemCtx);
         if used { op_dispatch::adopt_in_xact(cx) } else { op_dispatch::delete_cache(cx) }
@@ -202,10 +202,10 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             None
         });
         if let Some((ptr_s, fast_tick)) = fast_hit {
-            if sift_cache_used_in_xact(fast_tick) {
+            if (crate::host::bindings().crt.sift_cache_used_in_xact)(fast_tick) {
                 return Ok(ptr_s);
             }
-            let tick = sift_cache_tick();
+            let tick = (crate::host::bindings().crt.sift_cache_tick)();
             let h = STORE_CACHE.with_data(|s| s.touch(relid, tick));
             if h == ptr_s as usize {
                 STORE_FAST.with(|f| f.borrow_mut().fast_tick = tick);
@@ -236,7 +236,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             }
         }
         if hit {
-            let tick = sift_cache_tick();
+            let tick = (crate::host::bindings().crt.sift_cache_tick)();
             let h = STORE_CACHE.with_data(|s| s.touch(relid, tick));
             STORE_FAST.with(|f| {
                 let mut b = f.borrow_mut();
@@ -271,7 +271,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             op_dispatch::delete_cache(&*cx)?;
         };
         let cx = (*s).cx;
-        let limit = sift_cache_limit_bytes();
+        let limit = (crate::host::bindings().crt.sift_cache_limit_bytes)();
         let sz = op_dispatch::cache_bytes(&*cx);
         let has_room = if limit == 0 || sz > limit { false } else { op_dispatch::cache_room(sz)? };
         if !has_room {
@@ -279,7 +279,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             return store_xact_keep(&*rel, relid, &*s, ag, ig, asig, isig);
         }
         op_dispatch::adopt_cache(&*cx)?;
-        let tick = sift_cache_tick();
+        let tick = (crate::host::bindings().crt.sift_cache_tick)();
         let (relhash, is_index) = rel_hash_and_is_index(&*rel, &*(s));
         STORE_CACHE.with_data(|cache| {
             cache.insert(StoreCacheSlot {
@@ -410,7 +410,7 @@ pub(crate) fn sift_rs_store_subxact_end(is_commit: bool, my_subid: u32, parent_s
 pub unsafe extern "C" fn sift_rs_store_oldest(_ctx: *mut c_void) -> u64 {
     let old = STORE_CACHE.with_data(|s| s.oldest());
     match old {
-        Some(s) if !sift_cache_used_in_xact(s.tick) => s.tick,
+        Some(s) if !(crate::host::bindings().crt.sift_cache_used_in_xact)(s.tick) => s.tick,
         _ => u64::MAX,
     }
 }
@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_rs_store_oldest(_ctx: *mut c_void) -> u64 {
 pub unsafe extern "C" fn sift_rs_store_evict_one(_ctx: *mut c_void) -> bool {
     let old = STORE_CACHE.with_data(|s| s.oldest());
     let Some(s) = old else { return false };
-    if sift_cache_used_in_xact(s.tick) {
+    if (crate::host::bindings().crt.sift_cache_used_in_xact)(s.tick) {
         return false;
     }
     let dropped = STORE_CACHE.with_data(|cache| cache.remove(s.relid));

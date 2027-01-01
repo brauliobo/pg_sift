@@ -188,7 +188,7 @@ pub unsafe fn sift_hybrid_pass_freeze_gd(
     unsafe {
         let mut st = 0;
         if (g.flags & SIFT_GDESC_ALL_FROZEN) == 0 && (g.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
-            st = crate::host::sift_xid_horizon_status(hc, g.min_xid as u32);
+            st = (crate::host::bindings().crt.sift_xid_horizon_status)(hc, g.min_xid as u32);
         }
         if sift_f2_compact::hybrid_ops::hybrid_pass_should_freeze(u32::from(g.flags), true, st) {
             let orig = g.max_xid;

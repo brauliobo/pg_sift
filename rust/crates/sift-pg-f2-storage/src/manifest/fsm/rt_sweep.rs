@@ -16,7 +16,6 @@ use crate::f2::manifest::page::Page;
 use crate::f2::manifest::pg_io::{
     SIFT_FSM_BLKNO, SweepLock, pg_call_res, rel_nblocks, sift_f2_pg_cur_subxid, sift_f2_pg_in_xact, sift_f2_pg_log,
     sift_f2_pg_phase_visit, sift_f2_pg_recovery, sift_f2_pg_register_alloc_cbs, sift_f2_pg_rel_can_sweep,
-    sift_f2_pg_standby_streams, sift_f2_pg_xact_touch,
 };
 use crate::f2::manifest::rt::walk::{CSiftF2BlockWalk, walk_blocks_inner};
 use crate::f2::storage::root::rel::meta_ops::read_meta_inner;
@@ -130,7 +129,7 @@ pub(crate) fn track_alloc(rel: &HostRel) -> Result<(), SiftError> {
     orphan_hints()?;
     sift_f2_pg_register_alloc_cbs(on_transaction_end, on_subtransaction_end, on_backend_exit);
     if sift_f2_pg_in_xact() {
-        sift_f2_pg_xact_touch();
+        (crate::host::bindings().crt.sift_xact_touch)();
     }
     alloc_touch_track(locator(rel), sift_f2_pg_cur_subxid());
     Ok(())
@@ -296,7 +295,7 @@ fn sweep_locked(rel: &HostRel) -> Result<u64, SiftError> {
     let (kinds, extents, blocks) = (kinds.join(", "), pass.named.held.len(), pass.blocks);
     log(0, format!("sift index \"{name}\": the orphan sweep named {kinds}; named extents {extents}; orphans {blocks}"));
     if blocks > 0 {
-        let safexid = if sift_f2_pg_standby_streams() { xact::next_full_xid() } else { 0 };
+        let safexid = if (crate::host::bindings().f1.sift_maint_standby_streams)() { xact::next_full_xid() } else { 0 };
         sift_f2_pg_phase_visit(10);
         for chunk in pass.orphans.chunks(SIFT_FSM_PAGE_CAP) {
             release(rel, chunk, safexid)?;

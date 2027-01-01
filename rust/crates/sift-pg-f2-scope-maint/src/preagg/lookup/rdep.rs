@@ -7,7 +7,8 @@ use crate::f2::preagg::lookup::read_api::{
     sift_derived_list_granule_dependent, sift_derived_list_matches_view, sift_derived_list_refs_match,
 };
 use crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt;
-use crate::host::{host_alloc_bytes, sift_derived_list_stamps_current};
+use crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current;
+use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::SiftConnStamp;
 use crate::preagg::lookup::deps::{SiftDerivedListPart, SiftLookupDirtyView};
 #[cfg(feature = "testing")]

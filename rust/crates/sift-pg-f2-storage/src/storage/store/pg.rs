@@ -245,11 +245,11 @@ pub(crate) fn pg_synopsis_find_key(
     key: i64,
 ) -> Result<*const sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey, SiftError> {
     let syn = core::ptr::from_mut(syn).cast();
-    unsafe { pg_try(move || crate::host::sift_scope_plan_synopsis_find_key(syn, key).cast()) }
+    unsafe { pg_try(move || (crate::host::bindings().scope.sift_scope_plan_synopsis_find_key)(syn, key).cast()) }
 }
 pub(crate) fn pg_synopsis_may_have_key(syn: &mut CSiftScopePlanSynopsis, key: i64) -> Result<bool, SiftError> {
     let syn = core::ptr::from_mut(syn).cast();
-    unsafe { pg_try(move || crate::host::sift_scope_plan_synopsis_may_have_key(syn, key)) }
+    unsafe { pg_try(move || (crate::host::bindings().scope.sift_scope_plan_synopsis_may_have_key)(syn, key)) }
 }
 pub(crate) unsafe fn pg_scope_l2_find(
     meta: &SiftScopeMetaC,
@@ -258,7 +258,7 @@ pub(crate) unsafe fn pg_scope_l2_find(
     let mut scratch = SiftScopeL2RootC::new_zeroed();
     let (meta, scratch_p) = (ptr::from_ref(meta), ptr::from_mut(&mut scratch));
     unsafe {
-        let found = pg_try(move || crate::host::sift_scope_l2_find(meta, key, scratch_p))?;
+        let found = pg_try(move || (crate::host::bindings().cube.sift_scope_l2_find)(meta, key, scratch_p))?;
         Ok(found.as_ref().map(|root| sift_f2_wire::store_abi_types::ScopeKeyStats {
             rows: root.row_count,
             members: root.member_count.into(),
@@ -267,7 +267,7 @@ pub(crate) unsafe fn pg_scope_l2_find(
     }
 }
 pub(crate) fn pg_fresh_snap() -> Result<*mut sift_abi::HostSnap, SiftError> {
-    unsafe { pg_try(move || crate::host::sift_f2s_fresh_snapshot()) }
+    unsafe { pg_try(move || (crate::host::bindings().scope.sift_f2s_fresh_snapshot)()) }
 }
 pub(crate) unsafe fn pg_unreg_snap(snap: *mut sift_abi::HostSnap) {
     if !snap.is_null() {
@@ -276,12 +276,12 @@ pub(crate) unsafe fn pg_unreg_snap(snap: *mut sift_abi::HostSnap) {
 }
 pub(crate) fn pg_errctx_push(buf: &mut [u8], rel: &sift_abi::HostRel) -> Result<(), SiftError> {
     // SAFETY: `buf` is a `SIFT_ERRCTX_BYTES`-byte stack buffer popped before leaving the frame.
-    unsafe { crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), rel.oid()) };
+    unsafe { (crate::host::bindings().crt.sift_errctx_push)(buf.as_mut_ptr().cast(), rel.oid()) };
     Ok(())
 }
 pub(crate) fn pg_errctx_pop(buf: &mut [u8]) {
     unsafe {
-        crate::host::sift_errctx_pop(buf.as_mut_ptr().cast());
+        (crate::host::bindings().crt.sift_errctx_pop)(buf.as_mut_ptr().cast());
     }
 }
 pub(crate) unsafe fn pg_pin_zones_for_phys(

@@ -12,10 +12,7 @@ use crate::f2::storage::granule::part::{
     SIFT_GRANULE_MAGIC, SIFT_GRANULE_ROWS, SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD, SIFT_ZSTD_DICT_MAX_BYTES,
     sift_r3_gp_cache_stats_dict, sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit, sift_r3_gp_zstd_create_ddict_try,
 };
-use crate::f2::storage::l0::gbuf::{
-    CByteRange, CSiftF2PartPin, sift_r3_gb_cache_commit, sift_r3_gb_cache_resync_cx, sift_r3_gb_cache_room,
-    sift_r3_gb_pin_uncache,
-};
+use crate::f2::storage::l0::gbuf::{CByteRange, CSiftF2PartPin, sift_r3_gb_pin_uncache};
 use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::read::{alloc_bytes, keep_records};
 use core::ffi::{c_char, c_int};
@@ -163,7 +160,9 @@ fn read_str_dict(
     let pin = sec.part().pin();
     // SAFETY: `pin` is null or the live pin of this part.
     unsafe {
-        if !pin.is_null() && dst.as_ptr() == (*pin.cast::<CSiftF2PartPin>()).cx.cast() && !sift_r3_gb_cache_room(bytes)
+        if !pin.is_null()
+            && dst.as_ptr() == (*pin.cast::<CSiftF2PartPin>()).cx.cast()
+            && !(crate::host::bindings().crt.sift_cache_room)(bytes)
         {
             sift_r3_gb_pin_uncache(pin.cast());
         }
@@ -310,8 +309,8 @@ pub(super) fn part_dict_load(
         dicts.set(i, read_dict(rel, sec, cx, e, d)?);
         // SAFETY: the context and the pin are those of this open part.
         unsafe {
-            sift_r3_gb_cache_resync_cx(cx.as_ptr().cast());
-            if !sift_r3_gb_cache_commit() && !part.pin().is_null() {
+            (crate::host::bindings().crt.sift_cache_resync_context)(cx.as_ptr().cast());
+            if !(crate::host::bindings().crt.sift_cache_commit)() && !part.pin().is_null() {
                 sift_r3_gb_pin_uncache(part.pin().cast());
             }
         }

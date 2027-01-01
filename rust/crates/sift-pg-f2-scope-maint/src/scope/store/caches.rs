@@ -107,10 +107,7 @@ pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) 
     unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_adopt_in(cx, parent)) }
 }
 pub(crate) use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
-pub use crate::host::{
-    sift_cache_cx_bytes, sift_r3_cache_delete_context as sift_cache_delete_context,
-    sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes,
-};
+pub use crate::host::sift_cache_cx_bytes;
 pub(crate) use crate::scope::store::delta::rt::{
     sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_copy_in_cx,
     sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current, sift_pg_probe_env as sift_f2b_hook_probe_env,
@@ -405,7 +402,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                 });
                                 match claimed {
                                     None => {
-                                        sift_cache_delete_context(cx);
+                                        (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                                     }
                                     Some((pool, slot, used)) => {
                                         commit_or_drop_slot(|| {
@@ -416,7 +413,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                     }
                                 }
                             } else {
-                                sift_cache_delete_context(cx);
+                                (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                             }
                         }
                     }

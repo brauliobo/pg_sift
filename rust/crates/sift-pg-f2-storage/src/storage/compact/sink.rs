@@ -3,8 +3,6 @@ use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::job::CompactJob;
 use crate::f2::storage::compact::runner::online::OnlineRun;
 use crate::host::CSiftLineageFoldBuf;
-pub(crate) use crate::host::sift_wal_snapshot_conflict;
-pub use crate::host::{sift_maint_objects, sift_maint_step_active};
 use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_pg_core::sys::root::extent::SiftExtVec;
@@ -31,9 +29,7 @@ const _: () = assert!(size_of::<CSiftCompactRowFilter>() == 80);
 pub(crate) use crate::f2::storage::abi::sift_granule_open_part;
 pub use crate::f2::storage::abi::sift_part_granule_dir;
 pub use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
-pub use crate::f2::storage::compact::runner::batch_api::{
-    sift_derived_list_view_end, sift_f2s_bridge_begin, sift_f2s_bridge_needed,
-};
+pub use crate::f2::storage::compact::runner::batch_api::sift_derived_list_view_end;
 pub use crate::f2::storage::compact::runner::compact_api::sift_f2s_lineage_abort;
 pub use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
@@ -60,4 +56,3 @@ pub(crate) struct PgCompact<'a> {
     pub online: Option<OnlineRun<'a>>,
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;
-pub(crate) use crate::f2::storage::compact::runner::batch_api::sift_mem_allocset_exact_create;

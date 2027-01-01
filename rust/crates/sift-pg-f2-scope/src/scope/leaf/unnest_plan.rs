@@ -13,7 +13,7 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: &mut CUNodeInfo) {
     *o = sift_pg_base::zero::FromZeros::new_zeroed();
-    let a = unsafe { node_view(n as *mut _, strip_relabel) };
+    let a = unsafe { node_view(n.cast::<sift_abi::PgNode>().as_ref(), strip_relabel) };
     let ov = &mut *o;
     ov.kind = a.kind;
     let (o1, o2, i1, i2, b1, p1, p2) = match a.kind {
@@ -51,7 +51,7 @@ pub(crate) unsafe fn u_pg_const_extract(
     it: &mut i64,
     fin: &mut bool,
 ) {
-    let nu = unsafe { node_view(c as *mut _, false) };
+    let nu = unsafe { node_view(c.cast::<sift_abi::PgNode>().as_ref(), false) };
     if kind == 0 {
         let text = unsafe { leaf::primitives::AggJsonTextUnambiguous::new(4, nu.value, false).query() };
         *sp = text.arg0.cast();

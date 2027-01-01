@@ -219,12 +219,10 @@ pub(super) unsafe fn sift_r3_p1_zstd_compress_zdict(
     }
 }
 pub use crate::f2::storage::leaf::pg_mcxt_mem_allocated as sift_r3_p1_ctx_mem_allocated;
-pub use crate::host::sift_mem_release_os as sift_r3_p1_mem_release_os;
 #[inline]
 pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut HostMemCtx) {
-    unsafe { crate::host::sift_mem_delete_release(cx) };
+    unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx) };
 }
-pub use crate::host::sift_mem_trim_if_free as sift_r3_p1_mem_trim_if_free;
 #[inline]
 pub unsafe fn sift_r3_p1_promo_infer_try(
     col: *const CColIn,
@@ -248,7 +246,13 @@ pub unsafe fn sift_r3_p1_preagg_v2_plan_try(
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *ok_out = crate::host::sift_preagg_v2_plan(rows.cast(), dicts.cast(), gstart, ng, plan_out.cast());
+        *ok_out = (crate::host::bindings().preagg.sift_preagg_v2_plan)(
+            rows.cast(),
+            dicts.cast(),
+            gstart,
+            ng,
+            plan_out.cast(),
+        );
     }
     SiftStatus::Ok
 }

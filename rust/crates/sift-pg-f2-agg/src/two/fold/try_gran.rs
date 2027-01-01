@@ -679,7 +679,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 };
                 let cnt = sift_preagg_dist_values(dref, bytes, self.ctx.dvals, cap);
                 if !read.is_null() {
-                    sift_f2pg_two_pfree(read.cast());
+                    sift_f2pg_two_pfree(read);
                 }
                 self.cur_vals = self.ctx.dvals;
                 cnt

@@ -135,9 +135,9 @@ pub(crate) fn chunk_strs_own_impl(
                     if h == 1 {
                         lane = cc_blob_open_impl(&body[whole as usize..], nn as u32, None)?;
                     }
-                    let rs = sift_cc_rs_handle(lane.cast());
+                    let rs = (crate::host::bindings().runtime.sift_cc_rs_handle)(lane.cast());
                     let res = sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp.as_mut_ptr());
-                    sift_cc_close(lane);
+                    (crate::host::bindings().runtime.sift_cc_close)(lane);
                     res?;
                     for (i, &val) in tmp.iter().enumerate().take((k1 - k0) as usize) {
                         sift_pg_base::guard::opt_slice_mut(vals.add(i * 16 + 8 * h).cast::<u8>(), 8)
@@ -185,8 +185,13 @@ pub(crate) fn chunk_fixed16_sel_impl(
         let mut tmp = vec![0i64; cnt.max(1)];
         let mut decode_lane = |body: &[u8], whole_out: Option<&mut u32>, lane_off: usize| -> Result<(), SiftError> {
             let lane = cc_blob_open_impl(body, c.nnonnull as u32, whole_out)?;
-            let res = sift_rs_cc_decode_sel(sift_cc_rs_handle(lane.cast()), idx.as_ptr(), cnt as u32, tmp.as_mut_ptr());
-            sift_cc_close(lane);
+            let res = sift_rs_cc_decode_sel(
+                (crate::host::bindings().runtime.sift_cc_rs_handle)(lane.cast()),
+                idx.as_ptr(),
+                cnt as u32,
+                tmp.as_mut_ptr(),
+            );
+            (crate::host::bindings().runtime.sift_cc_close)(lane);
             res?;
             for (k, &val) in tmp.iter().enumerate().take(cnt) {
                 sift_pg_base::guard::opt_slice_mut(vals.add(k * 16 + lane_off).cast::<u8>(), 8)
@@ -223,8 +228,10 @@ pub(crate) fn chunk_str_one_impl(
             let body = chunk_body(c);
             let cc = cc_blob_open_impl(body, c.nnonnull as u32, None)?;
             let mut code = 0i64;
-            let __r = (|| sift_rs_cc_decode_sel(sift_cc_rs_handle(cc.cast()), &uk, 1, &mut code))();
-            sift_cc_close(cc);
+            let __r = (|| {
+                sift_rs_cc_decode_sel((crate::host::bindings().runtime.sift_cc_rs_handle)(cc.cast()), &uk, 1, &mut code)
+            })();
+            (crate::host::bindings().runtime.sift_cc_close)(cc);
             __r?;
             if (code as u64) >= pd.n as u64 {
                 return Err(corrupt_err("sift: a dictionary code is past its dictionary"));

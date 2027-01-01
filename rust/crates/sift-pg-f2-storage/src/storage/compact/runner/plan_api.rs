@@ -8,10 +8,6 @@ use crate::f2::storage::compact::plan::{
     sift_rs_compact_candidates, sift_rs_compact_plan_all_cut, sift_rs_compact_plan_groups,
 };
 use crate::f2::storage::part::base::api::sift_part_read_section;
-use crate::host::{
-    sift_derived_list_close, sift_derived_list_matches_view, sift_derived_list_mvcc_ok, sift_derived_list_open,
-    sift_derived_list_unlock,
-};
 use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -150,18 +146,18 @@ pub unsafe fn sift_hybrid_lookup_open(h: &CSiftHybridCtx<'_>, inp: &mut CSiftHyb
         if h.derived.is_null() {
             return;
         }
-        let part = sift_derived_list_open(h.rel.as_ptr(), inp.part);
+        let part = (crate::host::bindings().preagg.sift_derived_list_open)(h.rel.as_ptr(), inp.part);
         if part.is_null() {
             return;
         }
         let view = &*h.derived.cast::<CDerivedView>();
-        if !sift_derived_list_matches_view(part.cast(), h.derived.cast())
-            || !sift_derived_list_mvcc_ok(part.cast(), view.snapshot)
+        if !(crate::host::bindings().preagg.sift_derived_list_matches_view)(part.cast(), h.derived.cast())
+            || !(crate::host::bindings().preagg.sift_derived_list_mvcc_ok)(part.cast(), view.snapshot)
         {
-            sift_derived_list_close(part);
+            (crate::host::bindings().preagg.sift_derived_list_close)(part);
             return;
         }
-        sift_derived_list_unlock(part);
+        (crate::host::bindings().preagg.sift_derived_list_unlock)(part);
         inp.derived = part;
         let mut len = 0u64;
         let raw = sift_part_read_section(h.rel.as_ptr(), inp.part, SEC_DERIVED_LIST, &mut len).cast::<c_char>();

@@ -10,11 +10,7 @@ use crate::f2::storage::compact::runner::part_io::{
 use crate::f2::storage::compact::xform::batch::sift_transform_draft_free;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-pub(crate) use crate::host::sift_wal_snapshot_conflict;
-use crate::host::{
-    CSiftLineageFoldBuf, sift_derived_request_for_base, sift_maint_step_active, sift_maint_worker_budget_bytes,
-    sift_mem_budget_bytes, sift_mem_end, sift_mem_init_sub, sift_mem_used,
-};
+use crate::host::CSiftLineageFoldBuf;
 use crate::manifest::batch::{ManifestBatchHandle, batch_committed};
 use crate::storage::compact::runner::compact_api::sift_compact_batch_write;
 use crate::storage::compact::runner::pg_try::{
@@ -44,19 +40,17 @@ use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::pg::{LockMode, PartLock, xact};
 #[inline]
 pub unsafe fn sift_derived_list_view_end(view: *mut sift_abi::handles::SiftDerivedListBuildView) {
-    unsafe { crate::host::sift_derived_list_view_end(view.cast()) };
+    unsafe { (crate::host::bindings().preagg.sift_derived_list_view_end)(view.cast()) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_bridge_slot_push, sift_f2c_bridge_slots_finish, sift_f2c_compact_note,
 };
-pub use crate::host::sift_f2s_bridge_begin;
-pub use crate::host::sift_f2s_bridge_needed;
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind, sift_spool_write,
 };
 fn batch_output_budget(entry: Option<&CSiftPartitionEntry>) -> usize {
     let est_parts = entry.map_or(0, |e| (e.nparts as usize).max((e.total_bytes as usize) / SIFT_BLCKSZ as usize));
-    let maint_budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+    let maint_budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 1);
     est_parts.saturating_mul(size_of::<CSiftPartDesc>()).min(maint_budget)
 }
 pub unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64) {
@@ -108,9 +102,17 @@ pub unsafe fn sift_compact_batch_record_xform(
         }
         let br = &mut *b;
         let part_id = (*br.entry).part_id;
-        if sift_f2s_bridge_needed(br.rel) {
+        if (crate::host::bindings().scope.sift_f2s_bridge_needed)(br.rel) {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(br.xform_cx);
-            let slot = sift_f2s_bridge_begin(br.rel, part_id, inputs.cast(), stride, nold, outputs.cast(), nnew);
+            let slot = (crate::host::bindings().scope.sift_f2s_bridge_begin)(
+                br.rel,
+                part_id,
+                inputs.cast(),
+                stride,
+                nold,
+                outputs.cast(),
+                nnew,
+            );
             br.bridge_slots = sift_f2c_bridge_slot_push(br.bridge_slots.cast(), slot).cast();
             drop(_mcxt);
         }
@@ -183,7 +185,7 @@ impl Drop for StageCleanupGuard {
             let held = xact::hold_interrupts();
             sift_compact_release_outputs_quiet(&*self.rel, self.id, (*self.run).out.cast(), (*self.run).nout);
             drop(held);
-            sift_mem_end(self.mem);
+            (crate::host::bindings().crt.sift_mem_end)(self.mem);
         }
     }
 }
@@ -201,8 +203,14 @@ pub unsafe fn sift_compact_batch_stage_try(
         let mut res: CSiftCompactResult = sift_pg_base::zero::FromZeros::new_zeroed();
         let mem_ptr = &raw mut mem;
         let (run_cx, run) = pg_try(move || {
-            let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
-            sift_mem_init_sub(mem_ptr, c"f2_compact".as_ptr(), cx, true, sift_maint_worker_budget_bytes(2, 1));
+            let cx = (crate::host::bindings().crt.sift_mem_allocset_exact_create)(old, c"f2_compact".as_ptr());
+            (crate::host::bindings().crt.sift_mem_init_sub)(
+                mem_ptr,
+                c"f2_compact".as_ptr(),
+                cx,
+                true,
+                (crate::host::bindings().maint.sift_maint_worker_budget_bytes)(2, 1),
+            );
             let r = pg_alloc(cx.as_ref(), size_of::<CSiftCompactChunk>(), true).cast::<CSiftCompactChunk>();
             (cx, r)
         })?;
@@ -220,7 +228,7 @@ pub unsafe fn sift_compact_batch_stage_try(
                 if ok {
                     stage_outputs(&mut *b, &mut *run, &mut *res_ptr);
                 }
-                let _ = sift_mem_used(mem_ptr);
+                let _ = (crate::host::bindings().crt.sift_mem_used)(mem_ptr);
                 ok
             })?
         };
@@ -235,12 +243,12 @@ pub unsafe fn sift_compact_batch_publish_try(b: *mut CSiftCompactBatch) -> Resul
         if !br.changed {
             return Ok(false);
         }
-        let bg = sift_maint_step_active();
+        let bg = (crate::host::bindings().maint.sift_maint_step_active)();
         let stripped = br.stripped;
         pg_try_void(move || {
             crate::storage::compact::runner::f2cv_op::sift_f2c_gate_compact();
             crate::storage::compact::runner::f2cv_op::sift_f2c_gate_release();
-            let _ = sift_wal_snapshot_conflict(rel, INVALID_BLOCK_NUMBER, stripped);
+            let _ = (crate::host::bindings().crt.sift_wal_snapshot_conflict)(rel, INVALID_BLOCK_NUMBER, stripped);
         })?;
         let _lineage_lock = if br.nxforms > 0 {
             let Some(lg) = PageLockGuard::acquire(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg)? else {
@@ -286,7 +294,7 @@ pub unsafe fn sift_compact_batch_publish_try(b: *mut CSiftCompactBatch) -> Resul
         if !ok {
             return Ok(false);
         }
-        pg_try_void(move || sift_derived_request_for_base(rel.cast()))?;
+        pg_try_void(move || (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.cast()))?;
         Ok(true)
     }
 }
@@ -352,4 +360,3 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
     }
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;
-pub(crate) use crate::host::sift_mem_allocset_exact_create;

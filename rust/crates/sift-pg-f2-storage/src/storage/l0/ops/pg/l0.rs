@@ -78,10 +78,11 @@ pub fn slab_flush_prepare(rel: &HostRel, part_id: u64) -> Result<(bool, Option<u
     }
     gate(L0Gate::SlabFlush)?;
     maybe_upgrade_24(rel)?;
-    let written = crate::host::sift_maint_step_active().then(crate::host::sift_maint_step_bytes);
+    let written = (crate::host::bindings().maint.sift_maint_step_active)()
+        .then(|| (crate::host::bindings().maint.sift_maint_step_bytes)());
     let is_held = PartLock::Change.of(rel, part_id).held(LockMode::EXCLUSIVE);
     let must_wait = is_held
-        || crate::host::sift_maint_step_spent(crate::host::sift_f2_step_budget())
+        || (crate::host::bindings().maint.sift_maint_step_spent)((crate::host::bindings().maint.sift_f2_step_budget)())
         || test_fails(c"l0_slab_flush_skip");
     Ok((must_wait, written))
 }
@@ -95,7 +96,7 @@ pub unsafe fn sift_r3_l0_pace_pay_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, pace_pay) }
 }
 pub(crate) fn pace_pay() -> Result<(), SiftError> {
-    Ok(guard(crate::host::sift_f2_pace_pay)?)
+    Ok(guard(|| (crate::host::bindings().maint.sift_f2_pace_pay)())?)
 }
 /// Asks for the folds and the maintenance that a flush of the partition makes due.
 pub fn after_slab_flush(rel: &HostRel, entry: &SiftPartitionEntry) -> Result<(), SiftError> {

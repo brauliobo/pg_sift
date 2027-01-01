@@ -9,7 +9,7 @@ use sift_pg_table::types::CSiftPartitionEntry;
 pub unsafe fn sift_f2d_pred_sets_new(n: c_int) -> *mut c_void {
     unsafe {
         let cx = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
-        crate::host::sift_f2_pred_sets_new(cx, n).cast()
+        (crate::host::bindings().agg.sift_f2_pred_sets_new)(cx, n).cast()
     }
 }
 #[inline]
@@ -32,7 +32,7 @@ pub unsafe fn sift_f2d_router_part_ngranules(router: *const c_void, pgen: u64) -
 }
 #[inline]
 pub unsafe fn sift_f2d_prune_leaves(tests: *const c_void, ntests: c_int, leaves: *mut bool) {
-    unsafe { crate::host::sift_f2_prune_leaves(tests.cast(), ntests, leaves) };
+    unsafe { (crate::host::bindings().agg.sift_f2_prune_leaves)(tests.cast(), ntests, leaves) };
 }
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
 pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
@@ -295,7 +295,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_h
             if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
                 crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(&*rel, part)?;
             } else {
-                sift_pg_base::host_result!(crate::host::sift_rs_f2b_ctree_verify(rel, part))?;
+                sift_pg_base::host_result!((crate::host::bindings().scope.sift_rs_f2b_ctree_verify)(rel, part))?;
             }
             drop(_part_mcxt);
             crate::f2::storage::common::pg_mcxt_reset(part_cx.cx);

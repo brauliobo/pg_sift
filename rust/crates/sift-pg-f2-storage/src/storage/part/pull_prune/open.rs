@@ -369,7 +369,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             if !zskip && nzt > 0 {
                 let schema = schema_of(&*index)?;
                 zskip = sift_pg_base::pg::pg_try_call(|| {
-                    crate::host::sift_f2_prune_exclude_part(
+                    (crate::host::bindings().agg.sift_f2_prune_exclude_part)(
                         index,
                         zt.cast(),
                         nzt,

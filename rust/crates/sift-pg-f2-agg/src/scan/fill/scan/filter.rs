@@ -2,7 +2,7 @@ use crate::common::host_free_ptr;
 use crate::consts::SAGG_J_SEMI_EQUI;
 use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
 use crate::scan::fill::member::member_raise_expr_impl;
-use crate::scan::fill::pg_scan::{pg_list_nth, sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_sf_bind_gates};
+use crate::scan::fill::pg_scan::{sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_sf_bind_gates};
 use crate::scan::fill::scan::bin_keys_impl;
 use crate::scan::fill::{
     CAggDerived, CAggRaises, CAggScan, CAggSliceFill, F2ScanBatch, SIFT_AGG_SCORE_ATTNO, col_raises_impl,
@@ -30,6 +30,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::pg_list_nth;
 use sift_vec::VEC_WORDS;
 #[inline]
 const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
@@ -437,8 +438,8 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         let x = &*spec.ext;
         let p = &*pipe.cast::<CSiftAggPipe>();
         if x.series.lo > 0 {
-            let lo_e = pg_list_nth(x.kexpr.cast(), (x.series.lo - 1) as usize);
-            let hi_e = pg_list_nth(x.kexpr.cast(), (x.series.hi - 1) as usize);
+            let lo_e = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (x.series.lo - 1) as i32);
+            let hi_e = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (x.series.hi - 1) as i32);
             let k = conds_raising(sr, rr, lo_e, hi_e, i)?;
             if k >= 0 {
                 raise_row_impl(sr, k as usize, views, tid, off + i)?;
@@ -459,7 +460,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 k = if xdim_key_is_col(xd, j) {
                     slot_raising(sr, rr, p.fslot[d][j], i)
                 } else {
-                    let ke = pg_list_nth(x.kexpr.cast(), (xd.kx[j] - 1) as usize);
+                    let ke = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (xd.kx[j] - 1) as i32);
                     conds_raising(sr, rr, ke, ptr::null(), i)?
                 };
             }

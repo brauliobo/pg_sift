@@ -95,25 +95,18 @@ pub unsafe fn pg_slot_getattr(slot: &sift_abi::HostSlot, att: i32, err: &mut Sif
     let (status, result) = unsafe { custom_scan::SlotGetattr::new(att, slot.as_ptr().cast()).with_status(err) };
     (status, result.value0, result.flag0)
 }
-#[inline]
-pub unsafe fn pg_init_expr_at(exprs: *const PgList, idx: i32, ps: *mut sift_pg_sys::pg::PlanState) -> *mut c_void {
-    unsafe {
-        let e = pg_list_nth(exprs, idx);
-        custom_scan::ExecInitExpr::new(e.cast(), ps.cast()).query().arg0.cast()
-    }
-}
 pub unsafe fn pg_bind_single_pred(
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &sift_abi::handles::SiftAggSpec,
     fidx: c_int,
     err: &mut SiftErrBuf,
 ) -> Option<preaggregate::Kind> {
     unsafe {
         use preaggregate::{AggClauseBind, AggSpecNvec, Kind};
-        let (_, info) = AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.cast_mut()).with_status(err);
+        let (_, info) = AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.as_ptr()).with_status(err);
         let mut clause = vec![0u8; info.value0 as usize];
-        let expr = pg_list_nth(info.arg1.cast(), fidx);
+        let expr = pg_list_nth(info.arg1.cast::<sift_abi::PgList>().as_ref(), fidx);
         let (status, bound) =
-            AggClauseBind::new(expr.cast(), spec.cast_mut(), clause.as_mut_ptr().cast()).with_status(err);
+            AggClauseBind::new(expr.cast(), spec.as_ptr(), clause.as_mut_ptr().cast()).with_status(err);
         if status != SiftStatus::Ok || !bound.flag0 {
             return None;
         }
@@ -165,47 +158,22 @@ pub unsafe fn pg_mcxt_alloc(
         }
     }
 }
-#[inline]
-pub unsafe fn pg_repalloc0(ptr_val: *mut c_void, old: usize, size: usize, err: &mut SiftErrBuf) -> *mut c_void {
-    let p = unsafe { sift_pg_base::c::sift_host_realloc(ptr_val.cast(), ptr::null_mut(), size, err) };
-    if !p.is_null() && size > old {
-        unsafe { sift_pg_base::guard::opt_slice_mut(p.add(old), size - old).fill(0) };
-    }
-    p.cast()
-}
-#[inline]
-pub unsafe fn pg_pfree(ptr_val: *mut c_void) {
-    if !ptr_val.is_null() {
-        unsafe { sift_pg_base::pg::externs::pfree(ptr_val.cast()) };
-    }
-}
-#[inline]
-pub unsafe fn pg_register_reset(cx: Option<&HostMemCtx>, callback: *mut c_void) {
-    unsafe {
-        let ctx = cx.map_or_else(|| sift_pg_base::pg::mcxt_current(), HostMemCtx::as_ptr);
-        sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(ctx, callback.cast());
-    }
-}
+pub use sift_pg_base::c::sift_host_free as pg_pfree;
 pub use sift_pg_base::pg::externs::bms_free as pg_bms_free;
 pub use sift_pg_base::pg::externs::bms_is_member as pg_bms_is_member;
 pub use sift_pg_base::pg::externs::list_free as pg_list_free;
 #[inline]
-pub unsafe fn pg_list_len(list: *const PgList) -> c_int {
-    unsafe { sift_pg_sys::pg_list_len(list.cast()) as i32 }
+pub unsafe fn pg_list_len(list: Option<&PgList>) -> c_int {
+    list.map_or(0, |list| unsafe { sift_pg_base::pg::list_len(list) as c_int })
 }
 #[inline]
-pub unsafe fn pg_list_nth(list: *const PgList, index: c_int) -> *mut c_void {
-    usize::try_from(index)
-        .ok()
-        .and_then(|idx| unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), idx) })
-        .unwrap_or(core::ptr::null_mut())
+pub unsafe fn pg_list_nth(list: Option<&PgList>, index: c_int) -> *mut c_void {
+    list.and_then(|list| unsafe { sift_pg_base::pg::list_nth(list, usize::try_from(index).ok()?) })
+        .unwrap_or(ptr::null_mut())
 }
 #[inline]
-pub unsafe fn pg_list_nth_int(list: *const PgList, index: c_int) -> c_int {
-    usize::try_from(index)
-        .ok()
-        .and_then(|idx| unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), idx) })
-        .map_or(0, |c| unsafe { sift_pg_sys::pg_cell_int(c) })
+pub unsafe fn pg_list_nth_int(list: Option<&PgList>, index: c_int) -> c_int {
+    list.and_then(|list| unsafe { sift_pg_base::pg::list_nth_int(list, usize::try_from(index).ok()?) }).unwrap_or(0)
 }
 pub unsafe fn pg_placeholder_datum(
     typid: u32,
@@ -280,11 +248,11 @@ pub struct F2NodeView {
     pub row_test: bool,
     pub use_or: bool,
 }
-pub unsafe fn node_view(node: *const sift_abi::PgNode, strip: bool) -> F2NodeView {
+pub unsafe fn node_view(node: Option<&sift_abi::PgNode>, strip: bool) -> F2NodeView {
     unsafe extern "C" {
-        fn sift_f2_node_view(node: *const sift_abi::PgNode, strip: bool, out: *mut F2NodeView);
+        fn sift_f2_node_view(node: Option<&sift_abi::PgNode>, strip: bool, out: &mut F2NodeView);
     }
     let mut view = F2NodeView::default();
-    unsafe { sift_f2_node_view(node.cast(), strip, &raw mut view) };
+    unsafe { sift_f2_node_view(node, strip, &mut view) };
     view
 }

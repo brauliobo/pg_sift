@@ -2,7 +2,7 @@ use crate::f2::storage::abi::PartSection;
 use crate::f2::storage::abi::base::{
     sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available, sift_f2d_colz_bound,
 };
-use crate::host::{CCacheKind, sift_cache_limit_bytes, sift_cache_register, sift_cache_room, sift_cache_tick};
+use crate::host::CCacheKind;
 use crate::pg::externs::{sift_f2_inval_hits, sift_f2_invalidator_register, sift_f2_rel_hash};
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
@@ -182,7 +182,7 @@ fn ensure_registered() {
         if !hooked.get() {
             unsafe {
                 sift_f2_invalidator_register(sfbs_blk_cache_inval_cb);
-                sift_cache_register(&SFBS_BLK_CACHE_KIND.0);
+                (crate::host::bindings().crt.sift_cache_register)(&SFBS_BLK_CACHE_KIND.0);
             }
             hooked.set(true);
         }
@@ -191,7 +191,7 @@ fn ensure_registered() {
 
 #[inline]
 pub(super) fn current_budget() -> usize {
-    let budget = sfbs_blk_cache_budget(sift_cache_limit_bytes());
+    let budget = sfbs_blk_cache_budget((crate::host::bindings().crt.sift_cache_limit_bytes)());
     if budget == 0 {
         hot_clear();
         LZ4_COMP_SCRATCH.with(|s| s.set(Vec::new()));
@@ -236,7 +236,7 @@ pub(super) fn get_slice(key: &SfbsBlockKey, in_blk: usize, dst: &mut [u8], budge
     SFBS_BLK_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
         if cache.get_slice_with(key, in_blk, dst, eff_budget, lz4_decompress_block) {
-            cache.set_head_tick(sift_cache_tick());
+            cache.set_head_tick((crate::host::bindings().crt.sift_cache_tick)());
             true
         } else {
             false
@@ -281,8 +281,8 @@ fn store_decoded_hot(
     let comp = try_compress_for_lru(&data, eff_budget);
     let lru_bytes = comp.as_ref().map_or(data.len(), |c| c.len());
     let room_need = if had_slot { lru_bytes } else { lru_bytes.max(data.len()) };
-    let can_cache_lru = unsafe { sift_cache_room(room_need) };
-    let tick = sift_cache_tick();
+    let can_cache_lru = unsafe { (crate::host::bindings().crt.sift_cache_room)(room_need) };
+    let tick = (crate::host::bindings().crt.sift_cache_tick)();
     if can_cache_lru {
         insert_lru_entry(key, rel_hash, data.len(), comp, || data.clone().into_boxed_slice(), eff_budget, tick);
     }
@@ -324,7 +324,7 @@ pub(super) fn with_cached_block<T>(
     let lru_hit = SFBS_BLK_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
         if cache.get_slice_with(&key, 0, &mut data[..blk_raw], eff_budget, lz4_decompress_block) {
-            let tick = sift_cache_tick();
+            let tick = (crate::host::bindings().crt.sift_cache_tick)();
             cache.set_head_tick(tick);
             Some(tick)
         } else {
@@ -336,7 +336,7 @@ pub(super) fn with_cached_block<T>(
         if had_slot
             || unsafe {
                 ensure_registered();
-                sift_cache_room(blk_raw)
+                (crate::host::bindings().crt.sift_cache_room)(blk_raw)
             }
         {
             guard.slot = Some(HotSfbsBlock { key, rel_hash: unsafe { sift_f2_rel_hash(rel.as_ptr()) }, tick, data });
@@ -374,7 +374,7 @@ pub(super) fn with_cached_section<T>(
     let lru_hit = SFBS_BLK_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
         if cache.get_into_vec_with(&key, &mut data, eff_budget, lz4_decompress_block) {
-            let tick = sift_cache_tick();
+            let tick = (crate::host::bindings().crt.sift_cache_tick)();
             cache.set_head_tick(tick);
             Some(tick)
         } else {
@@ -386,7 +386,7 @@ pub(super) fn with_cached_section<T>(
         if had_slot
             || unsafe {
                 ensure_registered();
-                sift_cache_room(data.len())
+                (crate::host::bindings().crt.sift_cache_room)(data.len())
             }
         {
             guard.slot = Some(HotSfbsBlock { key, rel_hash: unsafe { sift_f2_rel_hash(rel.as_ptr()) }, tick, data });
@@ -410,11 +410,11 @@ pub(super) fn insert_block(rel: &HostRel, key: SfbsBlockKey, data: Box<[u8]>, bu
     ensure_registered();
     let comp = try_compress_for_lru(&data, eff_budget);
     let lru_bytes = comp.as_ref().map_or(data.len(), |c| c.len());
-    if !unsafe { sift_cache_room(lru_bytes) } {
+    if !unsafe { (crate::host::bindings().crt.sift_cache_room)(lru_bytes) } {
         return;
     }
     let rel_hash = unsafe { sift_f2_rel_hash(rel.as_ptr()) };
-    let tick = sift_cache_tick();
+    let tick = (crate::host::bindings().crt.sift_cache_tick)();
     let raw_len = data.len();
     insert_lru_entry(key, rel_hash, raw_len, comp, || data, eff_budget, tick);
 }

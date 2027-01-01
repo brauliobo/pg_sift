@@ -7,12 +7,6 @@ use crate::f2::storage::compact::vac_req_seal::{
 };
 use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
 use crate::f2::storage::tier::vac::sift_rs_vac_defer_l2_tiered;
-pub(crate) use crate::host::sift_cache_create_context;
-use crate::host::{
-    sift_maint_enqueue_here, sift_maint_here_available, sift_maint_last_run, sift_maint_note_tail_deferred,
-    sift_maint_standby_blocks_tail, sift_maint_worker_budget_bytes, sift_worker_paced, sift_xact_callback,
-    sift_xact_touch,
-};
 use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup, pg_try_void, run_pg_call};
 use crate::storage::compact::runner::plan_api::sift_compact_plan_chained_cut;
 use crate::storage::compact::runner::vac::maint_api::{sift_f2_compact_policy, sift_f2_l0_crowded};
@@ -106,13 +100,13 @@ pub(crate) unsafe fn vac_maint_enq_one_try(
     unsafe {
         pg_try_void(move || {
             let req = req_p;
-            if kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail() {
-                sift_maint_note_tail_deferred(db);
+            if kind == SIFT_MK_TAIL_SHRINK && (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
+                (crate::host::bindings().maint.sift_maint_note_tail_deferred)(db);
             } else {
                 if is_prepare {
                     (*req).prepared_xid = GetTopTransactionIdIfAny();
                 }
-                let res = sift_maint_enqueue_here(req.cast()) as i32;
+                let res = (crate::host::bindings().maint.sift_maint_enqueue_here)(req.cast()) as i32;
                 if res == REQUEST_QUEUED || res == REQUEST_UPGRADED || res == REQUEST_EVICTED {
                     sift_f2v_stat_add(MAINT_REQUEST_STAT, 1);
                 }
@@ -150,21 +144,21 @@ unsafe fn maint_request_opts(rel: &HostRel, req: CVacuumMaintRequest) -> bool {
         if chk == 0 {
             return true;
         }
-        if chk < 0 || !sift_maint_here_available() {
+        if chk < 0 || !(crate::host::bindings().maint.sift_maint_here_available)() {
             return false;
         }
-        if req.kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail() {
-            sift_maint_note_tail_deferred(req.db);
+        if req.kind == SIFT_MK_TAIL_SHRINK && (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
+            (crate::host::bindings().maint.sift_maint_note_tail_deferred)(req.db);
             return true;
         }
-        sift_xact_touch();
+        (crate::host::bindings().crt.sift_xact_touch)();
         if !ASK_REGISTERED.with(Cell::get) {
-            sift_xact_callback(Some(ask_queue_cb), ptr::null_mut());
+            (crate::host::bindings().crt.sift_xact_callback)(Some(ask_queue_cb), ptr::null_mut());
             ASK_REGISTERED.with(|c| c.set(true));
         }
         let mut cx = ASKED_CX.with(Cell::get);
         if cx.is_null() {
-            cx = sift_cache_create_context(c"sift cache maintenance requests".as_ptr());
+            cx = (crate::host::bindings().crt.sift_cache_create_context)(c"sift cache maintenance requests".as_ptr());
             ASKED_CX.with(|c| c.set(cx));
         }
         let inserted = pg_result_out(rel.as_ptr(), false, |ins| {
@@ -287,7 +281,9 @@ pub unsafe extern "C" fn sift_f2_maint_wake(rel: *mut HostRel, kind: c_int, part
 }
 /* ---- vacuum/plan.c ---- */
 pub fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
-    (sift_maint_worker_budget_bytes(4, 1) as u64).min(budget).min(sift_f2_vac_output_budget())
+    ((crate::host::bindings().maint.sift_maint_worker_budget_bytes)(4, 1) as u64)
+        .min(budget)
+        .min(sift_f2_vac_output_budget())
 }
 unsafe fn pressure_target(rel: &HostRel, e: &CSiftPartitionEntry, selected: bool) -> bool {
     unsafe {
@@ -389,11 +385,11 @@ pub unsafe fn sift_f2_vac_plan_partition(
         }
         *settle_deltas = false;
         let orig_crowded = chain.l0_crowded;
-        if sift_worker_paced() || sift_f2v_is_autovac() {
+        if (crate::host::bindings().crt.sift_worker_paced)() || sift_f2v_is_autovac() {
             let (mut db, mut relid) = (0u32, 0u32);
             sift_f2v_my_db_rel(rel, &mut db, &mut relid);
             let now = GetCurrentTimestamp();
-            let built = sift_maint_last_run(relid, BUILD_REQUEST_KIND as u32);
+            let built = (crate::host::bindings().maint.sift_maint_last_run)(relid, BUILD_REQUEST_KIND as u32);
             let defer = pg_result_out(rel.as_ptr(), false, |d_out| {
                 sift_rs_vac_defer_l2_tiered(e.total_bytes, e.total_rows, e.total_dead, now, built, d_out)
             });

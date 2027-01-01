@@ -1,6 +1,4 @@
-use crate::host::sift_host_lookup_seg_corrupt;
 #[cfg(feature = "testing")]
-pub(crate) use crate::host::sift_test_lookup_reverse_cubes;
 use sift_abi::handles::SiftPreaggDecl;
 #[inline]
 pub unsafe fn sift_derived_cache_probe(
@@ -8,7 +6,7 @@ pub unsafe fn sift_derived_cache_probe(
     key: *const CDerivedLookupKey,
     scratch: *mut CDerivedLookupEntry,
 ) -> *mut CDerivedLookupEntry {
-    unsafe { (crate::host::sift_derived_cache_probe(c.cast(), key.cast(), scratch.cast())).cast() }
+    unsafe { ((crate::host::bindings().preagg.sift_derived_cache_probe)(c.cast(), key.cast(), scratch.cast())).cast() }
 }
 #[inline]
 unsafe fn sift_host_lookup_begin_for_index(
@@ -24,7 +22,7 @@ unsafe fn sift_host_lookup_begin_for_index(
     row_card_out: *mut *mut u8,
 ) -> *mut sift_abi::HostLookupCache {
     unsafe {
-        (crate::host::sift_host_lookup_begin_for_index(
+        ((crate::host::bindings().preagg.sift_host_lookup_begin_for_index)(
             index,
             ncols,
             decl,
@@ -43,7 +41,7 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
 use crate::f2::storage::abi::mcxt_reset_raw as MemoryContextReset;
 use crate::f2::storage::abi::{DERIVED_DICT_BYTES, DerivedStrHdr, SEC_LOOKUP_RAW_CUBE};
-use crate::f2::storage::common::{host_alloc_bytes, sift_f2c_current_mem_ctx};
+use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::l0::rdep::{SiftRdepBuilder, sift_rdep_builder_init};
 use crate::f2::storage::lookup::codecs::{
@@ -61,19 +59,7 @@ use crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_skip_granule;
 use crate::f2::storage::preagg::v2_join::sift_preagg_v2_copy_granule;
 use crate::f2::storage::preagg::v2_stage::{CPreaggBudget, CPreaggBuild, sift_preagg_v2_stage_granules};
 use crate::f2::storage::preagg::v2_wire::CPreaggPart;
-use crate::host::sift_host_lookup_begin_open;
-use crate::host::sift_host_lookup_unavailable_cache;
-use crate::host::{
-    SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftPreaggPlan, SiftRows,
-    sift_derived_list_granule_dependent, sift_gran_deps_finish, sift_lookup_granule_current_rdep, sift_lookup_spec_sig,
-    sift_mem_allocset_create,
-};
-pub(super) use crate::host::{
-    sift_derived_cache_close, sift_derived_cache_entity, sift_derived_cache_prefetch_entities,
-};
-pub(super) use crate::host::{
-    sift_host_lookup_cache_meta, sift_host_lookup_cache_reset_scratch, sift_host_lookup_schema_date_col,
-};
+use crate::host::{SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftPreaggPlan, SiftRows};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -157,7 +143,6 @@ pub(super) struct LookupRefs {
     deps: SiftGranDepsBuf,
     pub(super) complete: bool,
 }
-pub(super) use crate::host::sift_preagg_v2_begin;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     pub(super) static sift_test_lookup_reverse_dims: bool;
@@ -181,17 +166,23 @@ unsafe fn init_build_struct(
     unsafe {
         let cx_ptr = cx.as_ptr();
         let mut meta = CLookupCacheMeta::new_zeroed();
-        sift_host_lookup_cache_meta(cache, &raw mut meta);
+        (crate::host::bindings().preagg.sift_host_lookup_cache_meta)(cache, &raw mut meta);
         let b = host_alloc_bytes(size_of::<SiftDerivedListBuild>(), true).cast::<SiftDerivedListBuild>();
         let b = &mut *b;
         b.cx = cx_ptr;
-        b.granule = sift_mem_allocset_create(cx_ptr, c"sift derived list granule".as_ptr()).cast();
+        b.granule =
+            (crate::host::bindings().crt.sift_mem_allocset_create)(cx_ptr, c"sift derived list granule".as_ptr())
+                .cast();
         b.cache = cache;
         b.owns_cache = owns_cache;
         *meta.next_part_id += 1;
         b.part_id = *meta.next_part_id;
         b.h = meta.h;
-        b.spec_sig = sift_lookup_spec_sig(meta.h.lk_attr_attnum, meta.h.lk_key_attnum[0], meta.h.lk_key_attnum[1]);
+        b.spec_sig = (crate::host::bindings().preagg.sift_lookup_spec_sig)(
+            meta.h.lk_attr_attnum,
+            meta.h.lk_key_attnum[0],
+            meta.h.lk_key_attnum[1],
+        );
         b.spec64 = make_lookup_spec(meta.h.lk_attr_attnum, meta.h.lk_key_attnum[0], meta.h.lk_key_attnum[1]);
         b.schema = schema.cast();
         b.ncols = ncols;
@@ -216,7 +207,10 @@ pub unsafe extern "C" fn sift_derived_list_begin(
     rows: *const SiftRows,
 ) -> *mut SiftDerivedListBuild {
     unsafe {
-        let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived list build".as_ptr());
+        let cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+            (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
+            c"sift derived list build".as_ptr(),
+        );
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut owns_cache = false;
         let mut schema = ptr::null();
@@ -258,15 +252,25 @@ pub unsafe fn sift_derived_list_begin_on_view(
 ) -> *mut SiftDerivedListBuild {
     unsafe {
         let ncols = (*plan).ncols;
-        let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived list build".as_ptr());
+        let cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+            (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
+            c"sift derived list build".as_ptr(),
+        );
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut owns_cache = false;
         let mut schema = ptr::null();
-        let cache = sift_host_lookup_begin_open(source, ncols, view, cx.cast(), &mut owns_cache, &mut schema);
+        let cache = (crate::host::bindings().preagg.sift_host_lookup_begin_open)(
+            source,
+            ncols,
+            view,
+            cx.cast(),
+            &mut owns_cache,
+            &mut schema,
+        );
         if cache.is_null() {
             drop(_mcxt_old);
             MemoryContextDelete(cx.cast());
-            sift_host_lookup_unavailable_cache(source.cast());
+            (crate::host::bindings().preagg.sift_host_lookup_unavailable_cache)(source.cast());
         }
         let cx_ref = <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast());
         let b_ptr = init_build_struct(cx_ref, cache, owns_cache, schema.cast(), ncols);
@@ -292,7 +296,7 @@ pub unsafe fn sift_derived_list_begin_on_view(
             }
         }
         b.budget = CPreaggBudget::capped(0);
-        b.pa = sift_preagg_v2_begin(&definition, ng, &raw mut b.budget);
+        b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&definition, ng, &raw mut b.budget);
         sift_preagg_v2_stage_granules(b.pa);
         drop(_mcxt_old2);
         b_ptr
@@ -317,7 +321,7 @@ pub unsafe fn sift_derived_list_use_cubes(b: Option<&mut SiftDerivedListBuild>, 
         }
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(b.cx);
         b.budget.slack = DERIVED_ROW_SLACK;
-        b.pa = sift_preagg_v2_begin(&plan, 1, &raw mut b.budget);
+        b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&plan, 1, &raw mut b.budget);
         drop(_mcxt_old);
     }
 }
@@ -349,7 +353,14 @@ unsafe fn map_list_key(
             let part = (*source.preagg.cast::<CPreaggPart>()).part;
             let part_gen = (*part.cast::<crate::f2::storage::abi::structs::CSiftPart>()).hdr().part_gen;
             let detail = c"The derived list cell uses a code outside its dictionary.".as_ptr();
-            guard(|| sift_host_lookup_seg_corrupt(source.source.cast(), part_gen, detail, ptr::null()))?;
+            guard(|| {
+                (crate::host::bindings().preagg.sift_host_lookup_seg_corrupt)(
+                    source.source.cast(),
+                    part_gen,
+                    detail,
+                    ptr::null(),
+                )
+            })?;
         }
         let off = *dict.off.add(key as usize);
         let len = *dict.off.add(key as usize + 1) - off;
@@ -363,8 +374,8 @@ pub unsafe fn sift_derived_list_build_granule_current(
     g: u32,
 ) -> bool {
     unsafe {
-        let unchanged = sift_lookup_granule_current_rdep(src, g, b.cache);
-        sift_host_lookup_cache_reset_scratch(b.cache);
+        let unchanged = (crate::host::bindings().preagg.sift_lookup_granule_current_rdep)(src, g, b.cache);
+        (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(b.cache);
         unchanged
     }
 }
@@ -384,7 +395,7 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
     unsafe {
         let (b, src) = (&mut *b_ptr, &*src_ptr);
         debug_assert!(sift_derived_list_matches_plan(src, &(*b.pa).plan, b.ncols));
-        if sift_derived_list_granule_dependent(src, g) {
+        if (crate::host::bindings().preagg.sift_derived_list_granule_dependent)(src, g) {
             mark_dependent(b, slot);
         }
         if !b.deps_writer.is_null() {
@@ -399,7 +410,7 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
                 recompute_routes,
             });
             if recompute_routes {
-                sift_host_lookup_cache_reset_scratch(b.cache);
+                (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(b.cache);
             }
         }
         if slot == 0
@@ -445,7 +456,7 @@ pub(super) unsafe fn commit_granule_refs(
             *dependent = false;
         } else {
             let mut deps_hdr = SiftDerivedGranDeps::default();
-            let _ = sift_gran_deps_finish(&raw mut refs.deps, &mut deps_hdr);
+            let _ = (crate::host::bindings().preagg.sift_gran_deps_finish)(&raw mut refs.deps, &mut deps_hdr);
             *dependent = true;
             let (bytes, len) = (buf.as_ptr().cast(), buf.len() as u32);
             sift_deps_writer_add(b.deps_writer, g, &deps_hdr, refs.deps.fks, refs.deps.maps, bytes, len);
@@ -485,7 +496,7 @@ pub unsafe fn sift_derived_list_remap_granule(
         }
         drop(_mcxt_old);
         MemoryContextReset(b.granule);
-        sift_host_lookup_cache_reset_scratch(b.cache);
+        (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(b.cache);
         ok
     }
 }

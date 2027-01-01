@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
     }
 }
 pub(crate) unsafe fn sift_cd_pg_xid_cache_init(xc: &mut CXidCache, snap: Option<&HostSnap>) {
-    unsafe { crate::host::sift_xid_cache_init(xc, snap.map_or(ptr::null_mut(), HostSnap::as_ptr)) };
+    unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(xc, snap.map_or(ptr::null_mut(), HostSnap::as_ptr)) };
 }
 pub(crate) use crate::f2::storage::part::vis::sift_vis_inserted_cached as sift_cd_pg_vis_inserted;
 pub(super) unsafe fn stage_record(

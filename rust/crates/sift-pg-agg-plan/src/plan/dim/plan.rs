@@ -1,7 +1,7 @@
 use crate::hooks::{
+    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_adopt_in as sift_cache_adopt_in, caches_sift_cache_commit as sift_cache_commit,
-    caches_sift_cache_delete_context as sift_cache_delete_context, caches_sift_cache_room as sift_cache_room,
-    caches_sift_cache_tick as sift_cache_tick, sift_cache_cx_bytes,
+    caches_sift_cache_room as sift_cache_room, caches_sift_cache_tick as sift_cache_tick, sift_cache_cx_bytes,
 };
 use crate::plan::dim::cache::{
     CACHE_CX, DimEnt, DimStamp, SiftDimTry, cache_ptr, dimcache_ent_pin, dimcache_expr_changed, dimcache_init,

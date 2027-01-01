@@ -82,9 +82,9 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
         let pt_cd = page.add(SIFT_PAGE_DATA_OFFSET + 56);
         let rec_cd = (&raw const rec.col_delta).cast::<u8>();
         let cd_ch = rec.is_new != 0 || opt_slice(pt_cd, 32) != opt_slice(rec_cd, 32);
-        let appends = crate::host::sift_part_append_counter(loc, rec.part_id).cast::<u64>();
+        let appends = (crate::host::bindings().crt.sift_part_append_counter)(loc, rec.part_id).cast::<u64>();
         let cd_app = if cd_ch {
-            crate::host::sift_part_cd_append_counter(loc, rec.part_id).cast::<u64>()
+            (crate::host::bindings().crt.sift_part_cd_append_counter)(loc, rec.part_id).cast::<u64>()
         } else {
             ptr::null_mut()
         };

@@ -35,7 +35,6 @@ use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
 use crate::f2::storage::l0::rowbuf::{FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES};
 use crate::f2::storage::l0::rows::{cluster, lend};
 use crate::f2::storage::l0::uniq::build::KeySort;
-use crate::host::{sift_mem_release_os, sift_progress_build_unit};
 
 /// A row as the scan of the heap hands it over.
 #[derive(Copy, Clone, Debug)]
@@ -112,7 +111,7 @@ impl Build {
             let held = held + sift_r3_p1_ctx_mem_allocated(&*self.run_cx);
             pg_mcxt_reset(self.run_cx);
             sift_r3_bs_shred_reset_keys_try(&*self.index)?;
-            sift_mem_release_os(held);
+            (crate::host::bindings().crt.sift_mem_release_os)(held);
         }
         Ok(())
     }
@@ -250,7 +249,7 @@ impl Build {
         if let Some(stage) = &mut self.stage {
             let held = self.rows.mem_bytes();
             self.rows = renew_rows(&self.rel.spec)?;
-            sift_mem_release_os(held);
+            (crate::host::bindings().crt.sift_mem_release_os)(held);
             stage.scan_done()?;
             return Ok(count);
         }
@@ -262,7 +261,7 @@ impl Build {
             Some(hand) => self.hand_over(hand),
             None => {
                 self.commit_written(false)?;
-                sift_progress_build_unit();
+                (crate::host::bindings().crt.sift_progress_build_unit)();
             }
         }
         Ok(count)

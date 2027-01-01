@@ -402,9 +402,9 @@ unsafe fn single_key_member_bytes(
         if path.is_null() {
             return None;
         }
-        let plen = crate::map::emit::part::sift_pg_map_list_len(path.cast());
+        let plen = crate::map::emit::part::sift_pg_map_list_len(path.cast::<sift_abi::PgList>().as_ref());
         let out = if plen == 1 {
-            let elem = crate::map::dim::init::sift_pg_map_list_nth(path.cast(), 0);
+            let elem = crate::map::dim::init::sift_pg_map_list_nth(path.cast::<sift_abi::PgList>().as_ref(), 0);
             let sv = sift_pg_f2_storage::storage::leaf::primitives::StrVal::new(elem.cast()).query();
             if sv.arg0.is_null() {
                 None

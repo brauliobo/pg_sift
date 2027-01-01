@@ -285,14 +285,14 @@ pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows:
                 opt_slice(w.granule.data, gran_len as usize)
             ))?;
             if let Some(pa) = w.pa.cast::<sift_abi::handles::SiftPreaggBuild>().as_ref() {
-                sift_maint_stage(SIFT_PHASE_PREAGG as u32, g as u64, w.ng as u64);
+                (crate::host::bindings().maint.sift_maint_stage)(SIFT_PHASE_PREAGG as u32, g as u64, w.ng as u64);
                 let ok = sift_r3_gpw_preagg_add_try(pa, g, &gi, gran_len)?;
                 desc.flags |= SIFT_GDESC_HAS_PREAGG | if ok { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
             crate::f2::storage::common::pg_mcxt_reset(w.granule_cx);
             w.granule = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             if !w.dl.is_null() {
-                sift_maint_stage(SIFT_PHASE_LOOKUP as u32, g as u64, w.ng as u64);
+                (crate::host::bindings().maint.sift_maint_stage)(SIFT_PHASE_LOOKUP as u32, g as u64, w.ng as u64);
                 sift_pg_base::host_result!(sift_r3_gpw_derived_add_try(w.dl, g, gcols, cnt, w.dicts.cast(), gran_len))?;
             }
             sift_pg_base::host_result!(sift_r3_gpw_key_marks_add_try(w.marks, gcols, cnt))?;

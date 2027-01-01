@@ -26,7 +26,7 @@ pub(crate) fn sift_f2i_pg_horizon_guard_try(rel: &HostRel) -> Result<bool, SiftE
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_horizon_unguard(rel: &HostRel, guarded: bool) {
-    unsafe { crate::host::sift_horizon_read_unguard(rel.as_ptr(), guarded) };
+    unsafe { (crate::host::bindings().crt.sift_horizon_read_unguard)(rel.as_ptr(), guarded) };
 }
 
 #[inline]
@@ -284,7 +284,7 @@ pub(crate) fn sift_f2i_pg_col_meta_read_now_try(rel: &HostRel) -> Result<Option<
 }
 #[inline]
 pub(crate) fn sift_f2i_pg_shm_mf_invalidate(rel: &HostRel) -> Result<(), SiftError> {
-    crate::host::manifest_invalidate(&lease::locator(rel))
+    (crate::host::bindings().shm.manifest_invalidate)(&lease::locator(rel))
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_maintain_acl_and_lock_try(rel: &HostRel, col: bool) -> Result<bool, SiftError> {

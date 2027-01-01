@@ -30,7 +30,6 @@ use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_rowbuf_free,
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
-use crate::host::{sift_mem_delete_release, sift_mem_release_os, sift_mem_used};
 use crate::storage::compact::runner::hybrid::dict_api::{sift_hybrid_build_dict_plan, sift_hybrid_remap_pass_granule};
 use crate::storage::compact::runner::hybrid::emit_api::sift_hybrid_emit_side;
 use crate::storage::compact::runner::hybrid::encode_api::{sift_hybrid_encode_slice, sift_hybrid_row_key_bytes};
@@ -75,7 +74,7 @@ unsafe fn decode_rewrites(
                 continue;
             }
             seen += 1;
-            if (seen & 3) == 0 && sift_mem_used(h.mem) >= (budget * 3) / 4 {
+            if (seen & 3) == 0 && (crate::host::bindings().crt.sift_mem_used)(h.mem) >= (budget * 3) / 4 {
                 return Ok(false);
             }
             vac_delay_point()?;
@@ -187,7 +186,7 @@ unsafe fn decode_rewrites(
             }
         }
         drop(_gcx_guard);
-        if sift_mem_used(h.mem) >= (budget * 3) / 4 {
+        if (crate::host::bindings().crt.sift_mem_used)(h.mem) >= (budget * 3) / 4 {
             return Ok(false);
         }
         pg_try_void(|| {
@@ -317,7 +316,7 @@ unsafe fn interleave_side<'a>(
                 sift_pg_base::guard::copy_opt(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);
                 og.key_hi[..kb].copy_from_slice(&it.hi[..kb]);
-                let store = hybrid_remap_store_policy(true, sift_mem_used(hx.mem), hx.mem.budget);
+                let store = hybrid_remap_store_policy(true, (crate::host::bindings().crt.sift_mem_used)(hx.mem), hx.mem.budget);
                 let mut tmp_rec: *mut c_char = ptr::null_mut();
                 let rec_out = match store {
                     HybridRemapStore::CacheInMem => &raw mut og.rec,
@@ -447,7 +446,7 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
                     sift_rowbuf_free(epoch.rows.cast());
                 }
                 hcx_mcxt.take();
-                sift_mem_delete_release(hcx);
+                (crate::host::bindings().crt.sift_mem_delete_release)(hcx);
             };
             let init_ok = match init_inputs(&mut hx, inputs) {
                 Ok(ok) => ok,
@@ -533,7 +532,7 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
                         let rb_bytes = (&*it.rows).mem_bytes as usize;
                         sift_rowbuf_free(it.rows.cast());
                         it.rows = ptr::null_mut();
-                        sift_mem_release_os(rb_bytes);
+                        (crate::host::bindings().crt.sift_mem_release_os)(rb_bytes);
                     }
                     if !grans.is_empty() {
                         let hres_ptr = &raw mut hres;
@@ -566,14 +565,14 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
                 let held = xact::hold_interrupts();
                 sift_compact_release_outputs_quiet(&*rel, part_id, made_parts.cast(), made_n);
                 drop(held);
-                sift_mem_delete_release(hcx);
+                (crate::host::bindings().crt.sift_mem_delete_release)(hcx);
                 return Err(err);
             }
             sift_part_codecs_free(hx.dp.codecs);
             let freed = sift_f2c_mem_cx_allocated(hcx, true);
             hcx_mcxt.take();
             sift_f2d_mcxt_delete(hcx);
-            sift_mem_release_os(freed);
+            (crate::host::bindings().crt.sift_mem_release_os)(freed);
             *res = hres;
             *out = made_parts;
             *nout = made_n;

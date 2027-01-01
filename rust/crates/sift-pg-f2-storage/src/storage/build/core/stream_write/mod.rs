@@ -31,9 +31,7 @@ use crate::f2::storage::build::stream::{
     sift_r3_stream_skip_add,
 };
 use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
-use crate::f2::storage::codec::p1::{
-    CBuildSharedCodecs, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os, sift_r3_p1_preagg_v2_plan_try,
-};
+use crate::f2::storage::codec::p1::{CBuildSharedCodecs, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_preagg_v2_plan_try};
 use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::{
     CGranuleSummaryState, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_PROMO_NONE,

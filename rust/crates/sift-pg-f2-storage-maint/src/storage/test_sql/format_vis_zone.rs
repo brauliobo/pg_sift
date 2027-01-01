@@ -15,7 +15,6 @@ use crate::f2::storage::test_sql::host::{
     err_msg, err_param, pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::host::{sift_meta_memo_inval, sift_vis_end, vis_begin};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -223,7 +222,7 @@ fn meta_flags_edit(
     xc.meta = true;
     xc.size = struct_size;
     xc.call()?;
-    unsafe { sift_meta_memo_inval(rel) };
+    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel) };
     Ok(())
 }
 pub fn sql_set_meta_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -259,7 +258,7 @@ pub fn sql_corrupt_cost_synopsis(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
     xc.meta = seal_sz.is_some();
     xc.size = seal_sz.unwrap_or(0);
     xc.call()?;
-    unsafe { sift_meta_memo_inval(rel.raw()) };
+    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel.raw()) };
     Ok(SqlRet::bool(done))
 }
 /* ---- vis ---- */
@@ -330,7 +329,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let guard_ptr = vc.guard;
     let vis_ptr = vc.visibility;
     let heap_pages_off = vc.heap_pages_offset as usize;
-    unsafe { vis_begin(vis_ptr.cast(), heap.raw(), snap, ptr::null_mut(), 0) }?;
+    unsafe { (crate::host::bindings().csys.vis_begin)(vis_ptr.cast(), heap.raw(), snap, ptr::null_mut(), 0) }?;
     let res = (|| -> Result<u64, SiftError> {
         unsafe {
             let mut visible = 0u64;
@@ -404,7 +403,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         }
     })();
     let heap_pages = unsafe { vis_ptr.byte_add(heap_pages_off).cast::<u64>().read_unaligned() };
-    unsafe { sift_vis_end(vis_ptr.cast()) };
+    unsafe { (crate::host::bindings().csys.sift_vis_end)(vis_ptr.cast()) };
     let visible = res?;
     let v = [d_i64(visible as i64), d_i64(heap_pages as i64)];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))

@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                 par.base = base.cast();
                 if !sr.derived_quals_implied && !sr.vqual.is_null() {
                     let res = &*stored_residual_inner(&par.stored, par.spec)?;
-                    let nq = pg_list_len(res.vqual.cast());
+                    let nq = pg_list_len(res.vqual.cast::<sift_abi::PgList>().as_ref());
                     par.stored_quals = ptr::null_mut();
                     par.stored_nquals = 0;
                     par.stored_nqual_leaves = 0;

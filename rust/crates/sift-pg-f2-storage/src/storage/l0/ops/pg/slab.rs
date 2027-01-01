@@ -40,7 +40,7 @@ use crate::f2::storage::l0::rows::slab_batches;
 /// Tells standbys that rows which a slab refers to are gone from the heap, and which queries can still need them.
 pub(crate) fn log_dropped_rows(rel: &HostRel) -> Result<(), SiftError> {
     // SAFETY: the relation is open.
-    let horizon = guard(|| unsafe { crate::host::sift_horizon(rel.as_ptr()) })?;
+    let horizon = guard(|| unsafe { (crate::host::bindings().crt.sift_horizon)(rel.as_ptr()) })?;
     sift_f2_pg_wal_conflict(rel, sift_abi::xid::fxid_before(horizon.value))
 }
 

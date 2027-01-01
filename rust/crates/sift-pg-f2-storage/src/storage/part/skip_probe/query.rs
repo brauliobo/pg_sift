@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_skip_query(
                 }
             }
         } else if store == (SIFT_COLS_STR as i32) {
-            let undecided = sift_f2_undecided(def, p.cast());
+            let undecided = (crate::host::bindings().agg.sift_f2_undecided)(def, p.cast());
             if !dict.is_null()
                 && (pr.op <= (SIFT_COL_CMP_NOTIN as i32)
                     || pr.op == (SIFT_COL_CMP_IPREFIX as i32)
@@ -114,7 +114,7 @@ pub unsafe fn sift_rs_skip_query(
                 qr.nhashes = nv as u32;
             }
             let tri_ok = if pr.op == (SIFT_COL_CMP_ICONTAINS as i32) {
-                pr.nvals == 1 && !crate::host::sift_f2_collation_undecided(p.cast())
+                pr.nvals == 1 && !(crate::host::bindings().agg.sift_f2_collation_undecided)(p.cast())
             } else {
                 matches!(
                     pr.op as u32,

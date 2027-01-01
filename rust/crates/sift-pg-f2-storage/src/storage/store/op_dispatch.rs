@@ -45,11 +45,6 @@ pub(super) use crate::f2::consts::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK};
 use crate::f2::manifest::core_f2_dsm_rt::sift_standby_recycled_attach;
 pub use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::{sift_granule_open_part, sift_part_granule_dir};
-use crate::host::{
-    sift_cache_adopt, sift_cache_adopt_in, sift_cache_commit, sift_cache_resync_context, sift_cache_room,
-};
-pub(super) use crate::host::{sift_f2_ops_leaf_holds, sift_horizon_vacuum_read_begin, sift_pg_map_granule_rows};
-use crate::host::{sift_part_appends, sift_part_cd_appends};
 use sift_abi::ffi::CItemPointerData;
 pub use sift_pg_table::types::CSiftPendDelIndex;
 unsafe extern "C" {
@@ -155,27 +150,27 @@ pub(super) unsafe fn adopt_in_xact(cx: McxtRef<'_>) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             let top = sift_pg_base::pg::externs::TopTransactionContext;
-            sift_cache_adopt_in(cx, top);
+            (crate::host::bindings().crt.sift_cache_adopt_in)(cx, top);
         })
     }
 }
 pub(super) unsafe fn delete_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
     let cx = cx.as_ptr();
-    unsafe { pg_try(move || crate::host::sift_cache_delete_context(cx)) }
+    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_delete_context)(cx)) }
 }
 pub(super) unsafe fn adopt_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
     let cx = cx.as_ptr();
-    unsafe { pg_try(move || sift_cache_adopt(cx)) }
+    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_adopt)(cx)) }
 }
 pub(super) fn cache_room(bytes: usize) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || sift_cache_room(bytes)) }
+    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_room)(bytes)) }
 }
 pub(super) fn commit_cache() -> Result<bool, SiftError> {
-    unsafe { pg_try(move || sift_cache_commit()) }
+    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_commit)()) }
 }
 pub(super) unsafe fn resync_cache(cx: McxtRef<'_>) -> Result<(), SiftError> {
     let cx = cx.as_ptr();
-    unsafe { pg_try(move || sift_cache_resync_context(cx)) }
+    unsafe { pg_try(move || (crate::host::bindings().crt.sift_cache_resync_context)(cx)) }
 }
 pub(super) unsafe fn cache_bytes(cx: McxtRef<'_>) -> usize {
     unsafe { sift_f2c_mem_cx_allocated(cx.as_ptr().cast(), true) }
@@ -189,14 +184,14 @@ pub(super) fn attach_recycled() -> Result<(), SiftError> {
 }
 pub(super) fn touch_xact() -> Result<u32, SiftError> {
     pg_try(move || {
-        crate::host::sift_xact_touch();
+        (crate::host::bindings().crt.sift_xact_touch)();
         GetCurrentSubTransactionId()
     })
 }
 pub(super) fn register_xact() -> Result<(), SiftError> {
     pg_try(move || {
-        let _ = crate::host::sift_xact_callback(Some(store_xact_end_cb_rs), ptr::null_mut());
-        crate::host::sift_subxact_callback(Some(store_subxact_end_cb_rs), ptr::null_mut());
+        let _ = (crate::host::bindings().crt.sift_xact_callback)(Some(store_xact_end_cb_rs), ptr::null_mut());
+        (crate::host::bindings().crt.sift_subxact_callback)(Some(store_subxact_end_cb_rs), ptr::null_mut());
     })
 }
 pub(super) fn register_cache() -> Result<(), SiftError> {
@@ -290,9 +285,12 @@ pub(super) fn part_appends(rel: &sift_abi::HostRel, part_id: u64) -> Result<(u64
     unsafe {
         pg_try(move || {
             let loc = sift_pg_base::pg::RelFields::locator(rel);
-            let appends: u64 = sift_part_appends(&loc, part_id as u32);
-            let delta: u64 =
-                if super::types::sift_store_recovery() { 0 } else { sift_part_cd_appends(&loc, part_id as u32) };
+            let appends: u64 = (crate::host::bindings().crt.sift_part_appends)(&loc, part_id as u32);
+            let delta: u64 = if super::types::sift_store_recovery() {
+                0
+            } else {
+                (crate::host::bindings().crt.sift_part_cd_appends)(&loc, part_id as u32)
+            };
             (appends, delta)
         })
     }
@@ -390,7 +388,7 @@ pub(super) unsafe fn slab_rows_within_budget(
     // SAFETY: the relation is open, and the snapshot is that of the statement.
     unsafe {
         let (snap, budget) = pg_try(|| {
-            let budget = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as usize;
+            let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_WORK_MEM, 1, 1) as usize;
             (super::types::sift_store_snapshot(), budget)
         })?;
         slab::read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols: Some(want) }, Some(&mut rows))?;

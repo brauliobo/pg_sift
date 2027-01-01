@@ -4,7 +4,6 @@ pub use crate::f2::storage::abi::consts::{
 };
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::lookup::route::CDerivedListBuildView;
-use crate::host::sift_mem_delete_release;
 use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
 use core::ffi::{c_int, c_void};
 use core::mem::needs_drop;
@@ -321,7 +320,7 @@ impl Drop for McxtOwnedGuard {
         if !self.cx.is_null() {
             unsafe {
                 if self.release_os {
-                    sift_mem_delete_release(self.cx);
+                    (crate::host::bindings().crt.sift_mem_delete_release)(self.cx);
                 } else {
                     sift_f2d_mcxt_delete(self.cx);
                 }

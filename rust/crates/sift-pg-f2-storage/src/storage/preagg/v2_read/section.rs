@@ -7,7 +7,7 @@ use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, CPreaggSpan, SIFT_PAG_WIRE_SOA, corrupt, gran_wire_range, is_byte_dir,
     open_embedded, preagg_read_bytes, sec_within,
 };
-use crate::host::{CPart, SiftPreaggGranNulls, sift_host_derived_seg_corrupt};
+use crate::host::{CPart, SiftPreaggGranNulls};
 use core::convert::Infallible;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -41,7 +41,7 @@ unsafe fn name_part(rel: *mut HostRel, part: *const CSiftPart, error: SiftError)
     // SAFETY: as for `PreaggSection::new`; `text` is NUL-terminated and dropped by this frame.
     let raised: Result<Infallible, _> = unsafe {
         let part_gen = (*part.cast::<CPart>()).hdr().part_gen;
-        guard(|| sift_host_derived_seg_corrupt(rel, part_gen, text.as_ptr().cast()))
+        guard(|| (crate::host::bindings().preagg.sift_host_derived_seg_corrupt)(rel, part_gen, text.as_ptr().cast()))
     };
     match raised {
         Err(named) => named.into(),

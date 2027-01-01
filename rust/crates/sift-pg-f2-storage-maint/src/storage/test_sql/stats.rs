@@ -12,7 +12,6 @@ use crate::f2::storage::test_sql::host::{
     d_i32, d_i64, datum_record, datum_record_i64s, datum_text, err_msg, pg_usage, pg_xact_ctx, rel_info,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::host::sift_rs_r3_cache_discard_all;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -442,7 +441,7 @@ pub fn sql_pend_loop(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     xc.mode = 1;
     xc.seal = true;
     xc.call()?;
-    crate::guard::call_host(|eb| unsafe { sift_rs_r3_cache_discard_all(eb) })?;
+    crate::guard::call_host(|eb| unsafe { (crate::host::bindings().crt.sift_rs_r3_cache_discard_all)(eb) })?;
     Ok(SqlRet::i32(pages))
 }
 pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -460,7 +459,7 @@ pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         sift_pg_base::guard::copy_opt(vb.as_ptr(), pin.page.cast::<u8>().add(off as usize), width.max(0) as usize);
         pin.finish(true, true, None, false)?;
         drop(rel);
-        crate::guard::call_host(|eb| sift_rs_r3_cache_discard_all(eb))?;
+        crate::guard::call_host(|eb| (crate::host::bindings().crt.sift_rs_r3_cache_discard_all)(eb))?;
         Ok(SqlRet::Void)
     }
 }

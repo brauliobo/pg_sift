@@ -16,8 +16,7 @@ use crate::f2::storage::root::stor::{
 use crate::guard::call_host;
 use crate::host::{
     CDerivedBase, CSiftProjColumns, CSiftProjKey, CSiftProjPartSpec, CSiftProjSpec, SiftDerivedBuild,
-    SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart, SiftProjColumnC, sift_proj_columns_of_store,
-    sift_proj_layout_width, sift_proj_part_spec,
+    SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart, SiftProjColumnC,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -146,8 +145,12 @@ unsafe fn derived_proj_spec_inner(
                 }
             }
         }
-        if reason.is_none() && { sift_proj_layout_width(ptr::from_ref(spec).cast(), ptr::from_ref(cols).cast()) }
-            > SIFT_PROJ_LAYOUT_MAX as c_int
+        if reason.is_none() && {
+            (crate::host::bindings().preagg.sift_proj_layout_width)(
+                ptr::from_ref(spec).cast(),
+                ptr::from_ref(cols).cast(),
+            )
+        } > SIFT_PROJ_LAYOUT_MAX as c_int
         {
             reason = Some(
                 "The projection is too wide. Use INCLUDE or WITH (include = 'explicit') to select columns.".to_owned(),
@@ -180,7 +183,7 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
 ) -> bool {
     unsafe {
         let base = &*base_ptr;
-        let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
+        let cols = (crate::host::bindings().preagg.sift_proj_columns_of_store)(base.rel, base.store.cast());
         let mut spec = <CSiftProjSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_derived_proj_spec(index, base_ptr.cast(), (&raw const cols).cast(), (&raw mut spec).cast(), creating)
     }
@@ -193,7 +196,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
 ) -> *mut c_void {
     unsafe {
         let base = &*base_ptr;
-        let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
+        let cols = (crate::host::bindings().preagg.sift_proj_columns_of_store)(base.rel, base.store.cast());
         let Ok(p_raw) = scope_alloc(size_of::<ProjBuildSpec>(), true) else {
             return ptr::null_mut();
         };
@@ -210,7 +213,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
             return ptr::null_mut();
         }
         {
-            sift_proj_part_spec(
+            (crate::host::bindings().preagg.sift_proj_part_spec)(
                 base.store.cast(),
                 ptr::addr_of!((*p).spec).cast(),
                 (&raw const cols).cast(),

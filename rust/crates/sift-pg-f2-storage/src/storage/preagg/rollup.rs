@@ -1,7 +1,6 @@
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free, read_u32_le};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::host::sift_preagg_soa_gran_unpack_into;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::bytes::ByteReader;
@@ -258,7 +257,13 @@ fn sec_gran_unpack(
         let wire_len = (pf1 - pf0) as usize;
         let wire = &sec[wire_start..wire_start + wire_len];
         if layout == WIRE_SOA {
-            return sift_preagg_soa_gran_unpack_into(cd, wire.as_ptr().cast(), wire_len as u64, cells, ncells);
+            return (crate::host::bindings().preagg.sift_preagg_soa_gran_unpack_into)(
+                cd,
+                wire.as_ptr().cast(),
+                wire_len as u64,
+                cells,
+                ncells,
+            );
         }
         if wire_len == 0 {
             *ncells = 0;

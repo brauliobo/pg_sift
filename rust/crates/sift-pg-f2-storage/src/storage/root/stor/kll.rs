@@ -22,8 +22,7 @@ use crate::f2::storage::root::stor::{
     stor_rel_att,
 };
 use crate::host::{
-    CR3KllTarget, CXidCache, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok, sift_mem_end, sift_mem_used,
-    sift_rs_approx_quantile, sift_rs_r3_mem_init, sift_xid_cache_init,
+    CR3KllTarget, CXidCache, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok, sift_rs_approx_quantile,
 };
 use crate::kll::{SiftKll, sift_kll_dirty_ok};
 use core::ffi::{CStr, c_char, c_int};
@@ -315,7 +314,16 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
     let mut mem = sift_pg_base::guard::host_out(
         <CMemTracker as sift_pg_base::zero::FromZeros>::new_zeroed(),
         |output, eb| unsafe {
-            sift_rs_r3_mem_init(output, c"kll sketch".as_ptr(), old, false, SIFT_BUDGET_WORK_MEM, 1, 1, eb)
+            (crate::host::bindings().crt.sift_rs_r3_mem_init)(
+                output,
+                c"kll sketch".as_ptr(),
+                old,
+                false,
+                SIFT_BUDGET_WORK_MEM,
+                1,
+                1,
+                eb,
+            )
         },
     )?;
     let read_cx = unsafe { stor_mcxt_create(old.as_ref(), c"sift kll read", 0)? };
@@ -336,7 +344,7 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
         }
         let _vf = VisFree(vis.as_mut_ptr());
         let mut xc = <CXidCache as sift_pg_base::zero::FromZeros>::new_zeroed();
-        unsafe { sift_xid_cache_init(&mut xc, snap.cast()) };
+        unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(&mut xc, snap.cast()) };
         let read = StructReadGuard::begin(idx)?;
         let mut walk = open_walk_from_read(idx, read.as_ref())?;
         let ver = walk.version;
@@ -375,7 +383,7 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
             rows_total += e.total_rows + chain;
             dirty_total += e.total_dead + chain;
             unsafe {
-                sift_mem_used(&raw mut mem);
+                (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
                 drop(_part_mcxt);
                 reset_mcxt(partition_cx);
             }
@@ -485,12 +493,12 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                 }
                 too_dirty = !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM);
                 unsafe {
-                    sift_mem_used(&raw mut mem);
+                    (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
                     reset_mcxt(part_cx);
                 }
             }
             unsafe {
-                sift_mem_used(&raw mut mem);
+                (crate::host::bindings().crt.sift_mem_used)(&raw mut mem);
                 drop(_part_mcxt);
                 drop(_partition_mcxt);
                 reset_mcxt(partition_cx);
@@ -500,7 +508,7 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
     })();
     drop(_read_mcxt);
     unsafe {
-        sift_mem_end(&mut mem);
+        (crate::host::bindings().crt.sift_mem_end)(&mut mem);
         drop(read_cx);
     }
     run

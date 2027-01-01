@@ -29,7 +29,6 @@ use crate::f2::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_meets_time, sift_f2_l0_bounds_wanted, sift_f2_part_meets_time,
 };
 use crate::f2::storage::root::entry::sift_f2_staged_index;
-use crate::host::{sift_f2_row_verdict, sift_f2_scan_used_cols};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr::{self, from_ref};
@@ -227,7 +226,7 @@ pub(crate) fn scan_slab_impl(
         let views = sift_pg_base::guard::opt_slice_mut(views_ptr, nc.max(1));
         let used = pg_alloc_in(slab_cx.as_ptr(), nc.max(1), true)?.cast::<bool>();
         let mut all_used = false;
-        sift_f2_scan_used_cols(s.as_ptr(), from_ref(schema).cast(), used, &mut all_used);
+        (crate::host::bindings().agg.sift_f2_scan_used_cols)(s.as_ptr(), from_ref(schema).cast(), used, &mut all_used);
         let cols = (!all_used).then(|| crate::guard::opt_slice(used, nc));
         let rows = {
             let _mg = sift_pg_base::pg::PgMcxtGuard::switch(slab_cx.as_ptr());
@@ -271,8 +270,13 @@ pub(crate) fn scan_slab_impl(
             &mut live_rows,
         );
         for &r in &live_rows[..nlive] {
-            let verdict =
-                sift_f2_row_verdict(from_ref(schema).cast(), s.as_ptr(), views.as_ptr(), decided, r)? as c_int;
+            let verdict = (crate::host::bindings().agg.sift_f2_row_verdict)(
+                from_ref(schema).cast(),
+                s.as_ptr(),
+                views.as_ptr(),
+                decided,
+                r,
+            )? as c_int;
             if has_sink {
                 super::op_dispatch_ops::scan_sink_verdict(
                     s,
@@ -335,7 +339,7 @@ pub(crate) unsafe fn walk_units_impl(
             (if staged.is_empty() { ptr::null() } else { staged.as_ptr() }, staged.len() as c_int);
         if want_px && info.flag(FLG_FRONTIER_READY) {
             return pg_try(move || {
-                crate::host::sift_f2_walk_units_frontier(
+                (crate::host::bindings().agg.sift_f2_walk_units_frontier)(
                     rel.as_ptr(),
                     s.as_ptr().cast(),
                     plan_ptr.cast(),

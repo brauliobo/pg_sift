@@ -24,9 +24,7 @@ use crate::f2::storage::test_sql::host::{
     d_i32, d_i64, datum_record, datum_text, err_msg, pg_xact_ctx, rel_info, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::host::{
-    SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView, sift_lease_test_evict, sift_rs_card_estimate,
-};
+use crate::host::{SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
@@ -345,7 +343,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         cq.preds = &cpred;
         cq.npreds = 1;
         let mut est: SiftCardEst = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_rs_card_estimate(card, &cq, &mut est);
+        (crate::host::bindings().agg.sift_rs_card_estimate)(card, &cq, &mut est);
         if est.exact_zero || (col0_flags & (CSTAT_HAS_RANGE | CSTAT_HAS_HIST)) != (CSTAT_HAS_RANGE | CSTAT_HAS_HIST) {
             return Err(err_msg("the sampled range or histogram is missing or ruled out an unsampled value"));
         }
@@ -354,7 +352,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         cpred2.has_hi = true;
         cpred2.hi = last_val / 2;
         cq.preds = &cpred2;
-        sift_rs_card_estimate(card, &cq, &mut est);
+        (crate::host::bindings().agg.sift_rs_card_estimate)(card, &cq, &mut est);
         if est.selectivity < 0.35 || est.selectivity > 0.65 {
             return Err(err_msg(format!("the sampled range selectivity is {}", est.selectivity)));
         }
@@ -514,6 +512,6 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
 pub fn sql_f2_lease_evict(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let info = rel_info(rel.raw(), false)?;
-    let evicted = unsafe { sift_lease_test_evict(&*info.locator_ptr.cast())? };
+    let evicted = unsafe { (crate::host::bindings().shm.sift_lease_test_evict)(&*info.locator_ptr.cast())? };
     Ok(SqlRet::i32(evicted))
 }

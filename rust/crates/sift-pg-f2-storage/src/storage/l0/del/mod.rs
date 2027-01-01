@@ -22,9 +22,9 @@ pub use crate::storage::l0::del::pend::*;
 pub use crate::storage::l0::del::pend_xlog::*;
 pub use crate::storage::l0::del::pg::{
     del_manifest_find_entry, sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
-    sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
-    sift_r3_del_manifest_find_entry_try, sift_r3_del_manifest_find_key_try, sift_r3_del_part_tail_read_try,
-    sift_r3_del_pd_append_try, sift_r3_del_pd_read_page_try, sift_r3_del_rel_index_invalid,
+    sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try, sift_r3_del_manifest_find_entry_try,
+    sift_r3_del_manifest_find_key_try, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
+    sift_r3_del_pd_read_page_try, sift_r3_del_rel_index_invalid,
 };
 pub use crate::storage::l0::del::route_slab::*;
 use core::ffi::c_int;

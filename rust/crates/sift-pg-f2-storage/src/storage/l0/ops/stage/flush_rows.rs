@@ -42,7 +42,6 @@ use crate::f2::storage::l0::ops::pg::stage::{note_part_flushed, sift_r3_sf_manif
 use crate::f2::storage::l0::ops::slab::{slab_append, slab_append_deleting};
 use crate::f2::storage::l0::ops::{
     CL0Bounds, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_VALUES,
-    sift_r3_l0_mem_release_os,
 };
 use crate::f2::storage::l0::rows::{release_wide, spill_wide, write_l0_part};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
@@ -73,7 +72,7 @@ impl Drop for ScratchTopCx {
     fn drop(&mut self) {
         self.entered.take();
         unsafe {
-            sift_r3_l0_mem_release_os(sift_r3_host_mcxt_allocated(self.cx, true));
+            (crate::host::bindings().crt.sift_mem_release_os)(sift_r3_host_mcxt_allocated(self.cx, true));
             pg_mcxt_delete(self.cx);
         }
     }
@@ -176,7 +175,7 @@ unsafe fn write_part(
         let Some(is_table) = published? else {
             return Ok(Written { compressed, ..Written::as_slab(SIFT_L0_MOVED) });
         };
-        crate::host::sift_col_plan_synopsis_refresh(rel.as_ptr(), is_table, true);
+        (crate::host::bindings().agg.sift_col_plan_synopsis_refresh)(rel.as_ptr(), is_table, true);
         Ok(Written { compressed, ..Written::as_slab(SIFT_L0_APPENDED) })
     }
 }
@@ -350,7 +349,7 @@ unsafe fn write_parts(
     flushed: &mut Vec<PartRange>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let maint = crate::host::sift_maint_here_available();
+        let maint = (crate::host::bindings().maint.sift_maint_here_available)();
         sift_r3_sf_phase_visit(0);
         for at in 0..st.rows.parts().len() {
             sift_pg_base::pg::check_interrupts()?;

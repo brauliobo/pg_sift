@@ -2,7 +2,6 @@ use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::root::journal::prims::{sift_f2s3_jrnl_test_add, sift_f2s3_jrnl_visit};
 use crate::guard::run_ffi;
-use crate::host::{sift_lookup_spec_sig, sift_map_key_hash};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::mem::size_of;
@@ -431,7 +430,7 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
             if valid {
                 if n < 64 {
                     sift_f2s3_jrnl_visit(15, 1);
-                    set.add(lk, k0, k1, sift_lookup_spec_sig(lk, k0, k1));
+                    set.add(lk, k0, k1, (crate::host::bindings().preagg.sift_lookup_spec_sig)(lk, k0, k1));
                     n += 1;
                 } else {
                     set.overflow = true;
@@ -497,7 +496,9 @@ pub(super) unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
         }
         let hash = if ok {
             sift_f2s3_jrnl_test_add(2, 1);
-            Some(sift_map_key_hash(spec.sig, ptrs[0], lens[0], ptrs[1], lens[1], ptrs[2], lens[2]) as i64)
+            Some((crate::host::bindings().preagg.sift_map_key_hash)(
+                spec.sig, ptrs[0], lens[0], ptrs[1], lens[1], ptrs[2], lens[2],
+            ) as i64)
         } else {
             None
         };

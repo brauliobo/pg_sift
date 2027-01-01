@@ -1,5 +1,4 @@
 use crate::f2::storage::abi::base::CDictEnc;
-use crate::f2::storage::abi::granule_gp::sift_cc_rs_handle;
 use crate::f2::storage::abi::sift_pg_raise_status;
 use crate::f2::storage::codec::cfilt::cc::sift_rs_cf_cc_filter_live;
 use crate::f2::storage::codec::cfilt::types::SiftCfTest;
@@ -54,7 +53,7 @@ pub unsafe extern "C" fn sift_cf_cc_filter(
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cf_cc_filter_live(
-                sift_cc_rs_handle(cc.cast()).cast(),
+                (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.cast()).cast(),
                 t,
                 ptr::null(),
                 dense,

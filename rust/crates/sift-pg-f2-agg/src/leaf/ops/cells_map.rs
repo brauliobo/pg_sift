@@ -159,8 +159,8 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
                 |bytes: usize| crate::common::call_eb(|eb| pg_mcxt_alloc(owner.as_ref(), bytes, 0, false, Some(eb)));
             let nc = alloc((ncap as usize) * size_of::<c_int>())?;
             let na = alloc((ncap as usize) * (naggs.max(1) as usize) * size_of::<Acc>())?;
-            pg_pfree(fold_cells.cast());
-            pg_pfree(fold_acc.cast());
+            pg_pfree(fold_cells);
+            pg_pfree(fold_acc);
             fold_cells = nc.cast();
             fold_acc = na.cast();
             let mut fc = leaf::preaggregate::FoldCells::new(pa.cast(), nc.cast(), na.cast(), ncap);
@@ -302,8 +302,8 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
             parent = p;
             let mp = leaf::preaggregate::AggMemberPath::new(i32::from(ac.arg.jmember), spec_p.cast_mut()).query();
             let path = mp.arg0;
-            let plen = pg_list_len(path.cast());
-            let last = pg_list_nth(path.cast(), plen - 1);
+            let plen = pg_list_len(path.cast::<sift_abi::PgList>().as_ref());
+            let last = pg_list_nth(path.cast::<sift_abi::PgList>().as_ref(), plen - 1);
             let sv = leaf::primitives::StrVal::new(last.cast()).query();
             leaf::preaggregate::MapAggregate::new(pb_p.cast(), sv.arg0.cast(), j as c_int).query();
             pg_list_free(path.cast());

@@ -18,10 +18,6 @@ use crate::f2::storage::part::base::api::sift_part_read_section;
 use crate::f2::storage::root::pg_prims::vac_delay_point;
 use crate::f2::storage::root::stor::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
 use crate::f2::storage::tier::build_anchor::sift_tier_release_extents;
-pub use crate::host::sift_wal_snapshot_conflict;
-use crate::host::{
-    sift_drop_add_tally, sift_drop_flag_parts, sift_drop_newest_xid, sift_drop_unique_granules, sift_drop_vm_ranges,
-};
 use crate::storage::compact::runner::pg_try::{part_has_col_delta, run_pg_call};
 use crate::storage::compact::runner::rust_deps::{sift_f2_pin_open, sift_fsm_reclaim, sift_manifest_find_entry};
 use core::ffi::{c_int, c_void};
@@ -44,7 +40,6 @@ unsafe extern "C" {
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_drop_dsm_wide_fail, sift_f2v_drop_finish_stats, sift_f2v_drop_vm_note_eligible,
 };
-pub use crate::host::sift_f2_scope_refresh;
 use crate::pg::externs::sift_tbl_is_table;
 use crate::storage::compact::runner::vac::pg_leaves::{
     sift_f2v_drop_commit_manifest, sift_f2v_drop_reclaim_granule, sift_f2v_drop_store_has_reclaim,
@@ -61,7 +56,7 @@ unsafe fn exception_granules(rel: &sift_abi::HostRel, part: *const CSiftPart, n:
         if !ex.is_null() {
             pg_free(ex);
         }
-        *n = sift_drop_unique_granules(g, ne);
+        *n = (crate::host::bindings().preagg.sift_drop_unique_granules)(g, ne);
         g
     }
 }
@@ -131,7 +126,8 @@ pub unsafe fn sift_drop_clear_vm(
             return;
         }
         let ranges = pg_alloc(None, (ngens.max(1) as usize) * 8, false);
-        let nranges = sift_drop_vm_ranges(parts.cast(), np, gens, ngens, ranges.cast());
+        let nranges =
+            (crate::host::bindings().preagg.sift_drop_vm_ranges)(parts.cast(), np, gens, ngens, ranges.cast());
         let spans = sift_pg_base::guard::opt_slice_mut(ranges.cast(), nranges as usize);
         crate::host::sift_tbl_vm_clear_ranges(rel, spans);
         if nranges > 0 && sift_f2v_drop_vm_note_eligible(rel) {
@@ -166,8 +162,15 @@ unsafe fn commit_partition(
         let plan = sift_drop_plan(parts.cast(), np, slot, cutoff, horizon, dirty, &mut tally);
         let nupd = (*plan).nmark + (*plan).nunmark;
         let upd = pg_alloc(None, (nupd.max(1) as usize) * size_of::<CSiftPartDesc>(), false).cast::<CSiftPartDesc>();
-        sift_drop_flag_parts(parts.cast(), np, (*plan).mark_gens, (*plan).nmark, true, upd.cast());
-        sift_drop_flag_parts(
+        (crate::host::bindings().preagg.sift_drop_flag_parts)(
+            parts.cast(),
+            np,
+            (*plan).mark_gens,
+            (*plan).nmark,
+            true,
+            upd.cast(),
+        );
+        (crate::host::bindings().preagg.sift_drop_flag_parts)(
             parts.cast(),
             np,
             (*plan).unmark_gens,
@@ -200,8 +203,17 @@ unsafe fn commit_partition(
             );
             if (*plan).ndrop > 0 {
                 sift_drop_clear_vm(rel, parts, np, (*plan).drop_gens, (*plan).ndrop);
-                let newest = sift_drop_newest_xid(parts.cast(), np, (*plan).drop_gens, (*plan).ndrop);
-                let _ = sift_wal_snapshot_conflict(rel.as_ptr(), INVALID_BLOCK_NUMBER, newest);
+                let newest = (crate::host::bindings().preagg.sift_drop_newest_xid)(
+                    parts.cast(),
+                    np,
+                    (*plan).drop_gens,
+                    (*plan).ndrop,
+                );
+                let _ = (crate::host::bindings().crt.sift_wal_snapshot_conflict)(
+                    rel.as_ptr(),
+                    INVALID_BLOCK_NUMBER,
+                    newest,
+                );
             }
             sift_f2v_drop_commit_manifest(
                 rel,
@@ -218,7 +230,7 @@ unsafe fn commit_partition(
                 pg_free(rel_ext);
             }
         }
-        sift_drop_add_tally(res, (&raw const tally));
+        (crate::host::bindings().preagg.sift_drop_add_tally)(res, (&raw const tally));
         sift_ttl_plan_free(plan.cast());
         pg_free(upd);
         pg_free(parts);
@@ -289,7 +301,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
             return Ok(res);
         }
         if (*store).nscopes > 0 {
-            let _ = sift_f2_scope_refresh(rel.as_ptr());
+            let _ = (crate::host::bindings().scope.sift_f2_scope_refresh)(rel.as_ptr());
         }
         let _ = sift_fsm_reclaim(rel);
         sift_f2v_drop_finish_stats(rel, store);
@@ -303,7 +315,7 @@ pub unsafe fn sift_manifest_read_parts(
     e: *const CSiftPartitionEntry,
     np_out: *mut c_int,
 ) -> *mut CSiftPartDesc {
-    unsafe { crate::host::sift_manifest_read_parts(rel, e.cast(), np_out).cast() }
+    unsafe { (crate::host::bindings().preagg.sift_manifest_read_parts)(rel, e.cast(), np_out).cast() }
 }
 #[inline]
 pub unsafe fn sift_manifest_read_range(rel: *mut sift_abi::HostRel, lo: *const u8, hi: *const u8) -> CSiftManifestRead {

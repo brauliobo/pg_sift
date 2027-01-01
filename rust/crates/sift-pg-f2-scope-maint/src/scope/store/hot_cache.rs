@@ -192,8 +192,7 @@ struct SiftCacheKind {
     ctx: *mut c_void,
 }
 pub(crate) use super::caches::{
-    sift_cache_adopt, sift_cache_commit, sift_cache_cx_bytes, sift_cache_delete_context, sift_cache_room,
-    sift_cache_tick,
+    sift_cache_adopt, sift_cache_commit, sift_cache_cx_bytes, sift_cache_room, sift_cache_tick,
 };
 #[inline]
 unsafe fn sift_cache_register(kind: *const SiftCacheKind) {
@@ -368,7 +367,7 @@ pub(crate) fn sub_drop(st: &mut HotState, idx: i16) {
     };
     st.sub_free_head = idx;
     if !cx.is_null() {
-        unsafe { sift_cache_delete_context(cx) };
+        unsafe { (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx) };
     }
 }
 fn sub_find(st: &HotState, key: &CScopeHotSubKey) -> i16 {
@@ -711,7 +710,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
         }?;
         let copy = sift_host_alloc(cx, ptr::null_mut(), (len as usize).max(1), 8, false, &mut eb).cast::<u8>();
         if copy.is_null() {
-            sift_cache_delete_context(cx);
+            (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
             return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         if len > 0 {

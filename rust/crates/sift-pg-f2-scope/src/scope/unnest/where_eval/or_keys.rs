@@ -42,7 +42,12 @@ pub(super) unsafe fn where_key(
     }
     let mut opno = qi.oid;
     let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
-    let (a0, a1) = unsafe { (sift_r3_pg_list_nth(qi.p1.cast(), 0), sift_r3_pg_list_nth(qi.p1.cast(), 1)) };
+    let (a0, a1) = unsafe {
+        (
+            sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0),
+            sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 1),
+        )
+    };
     let mut rhs = a1;
     let mut att = unsafe { u_pg_att_map(host, store, a0, bq) };
     if !saop && att == 0 {

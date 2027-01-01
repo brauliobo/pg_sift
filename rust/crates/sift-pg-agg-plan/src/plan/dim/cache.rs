@@ -1,5 +1,5 @@
 use crate::hooks::{
-    caches_sift_cache_delete_context as sift_cache_delete_context, caches_sift_cache_tick as sift_cache_tick,
+    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, caches_sift_cache_tick as sift_cache_tick,
     pg_children_iter, pg_fields, sift_cache_register, sift_syscache_register,
 };
 use crate::plan::dim::keyed::{shm_bump_expr, shm_bump_type};

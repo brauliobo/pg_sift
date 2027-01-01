@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
             w.pa_cap = ((est_rows / (grows / 2).max(1)) + 64).max(64) as u32;
             if spec.preagg_decl.is_null() {
                 let mut plan = vec![0u8; SIFT_PREAGG_PLAN_SIZE];
-                crate::host::sift_preagg_basic_plan(nc, plan.as_mut_ptr().cast());
+                (crate::host::bindings().preagg.sift_preagg_basic_plan)(nc, plan.as_mut_ptr().cast());
                 begin_preagg_with_plan(w, plan.as_ptr().cast())?;
             } else if let Some(shared) = shared.filter(|s| s.has_preagg_plan) {
                 begin_preagg_with_plan(w, shared.preagg_plan.as_ptr().cast())?;
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_r3_part_stream_free(
         let cx = w.cx;
         drop(writer);
         pg_mcxt_delete(cx);
-        sift_r3_p1_mem_release_os(freed);
+        (crate::host::bindings().crt.sift_mem_release_os)(freed);
         Ok(())
     }
 }

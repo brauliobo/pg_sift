@@ -20,7 +20,6 @@ use crate::f2::storage::l0::delvec::CDvGran;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
-use crate::host::{sift_f2_heap_verdict, sift_f2_row_verdict, sift_f2_scan_window};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr::from_ref;
@@ -157,7 +156,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             return Ok(());
         }
         if info.rowwin_hi != 0 {
-            live = sift_f2_scan_window(s.as_ptr(), active.as_mut_ptr(), n);
+            live = (crate::host::bindings().agg.sift_f2_scan_window)(s.as_ptr(), active.as_mut_ptr(), n);
             if live == 0 {
                 return Ok(());
             }
@@ -197,7 +196,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             )
         };
         if few {
-            let hv = sift_f2_heap_verdict(s.as_ptr(), decided.as_ptr()) as c_int;
+            let hv = (crate::host::bindings().agg.sift_f2_heap_verdict)(s.as_ptr(), decided.as_ptr()) as c_int;
             let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx.as_ptr());
             if info.flag(FLG_HAS_SINK) {
                 if hv == V_MAYBE as i32 && !info.flag(FLG_SINK_MAYBE) {
@@ -280,7 +279,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let mut verdicts = [0u8; SIFT_GRANULE_ROWS];
         let nact = extract_mask_rows(&active[..nwords], None, &[], nu, |_| false, &mut act_rows, None);
         for i in 0..nact {
-            verdicts[i] = sift_f2_row_verdict(
+            verdicts[i] = (crate::host::bindings().agg.sift_f2_row_verdict)(
                 from_ref(schema).cast(),
                 s.as_ptr(),
                 views.as_ptr(),

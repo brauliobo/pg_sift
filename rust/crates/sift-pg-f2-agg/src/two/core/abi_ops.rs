@@ -310,7 +310,7 @@ pub unsafe fn preagg_span_unref(span: *mut CPreaggSpan) {
                 if !owned.is_null() {
                     super::pg::sift_f2pg_two_pfree(owned);
                 }
-                super::pg::sift_f2pg_two_pfree(span.cast());
+                super::pg::sift_f2pg_two_pfree(span);
             }
         }
     }

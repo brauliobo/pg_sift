@@ -54,10 +54,12 @@ pub(crate) unsafe fn sift_mf_pg_bump_appends(rel: &HostRel, parts: &[u64]) {
         {
             for &part in parts {
                 let pid = part as u32;
-                core::sync::atomic::AtomicU64::from_ptr(crate::host::sift_part_append_counter(loc, pid).cast::<u64>())
-                    .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
                 core::sync::atomic::AtomicU64::from_ptr(
-                    crate::host::sift_part_cd_append_counter(loc, pid).cast::<u64>(),
+                    (crate::host::bindings().crt.sift_part_append_counter)(loc, pid).cast::<u64>(),
+                )
+                .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+                core::sync::atomic::AtomicU64::from_ptr(
+                    (crate::host::bindings().crt.sift_part_cd_append_counter)(loc, pid).cast::<u64>(),
                 )
                 .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
             }
@@ -66,7 +68,7 @@ pub(crate) unsafe fn sift_mf_pg_bump_appends(rel: &HostRel, parts: &[u64]) {
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_part_appends(rel: &HostRel, part_id: u32) -> u64 {
-    unsafe { sift_part_appends(&rel.locator(), part_id) }
+    unsafe { (crate::host::bindings().crt.sift_part_appends)(&rel.locator(), part_id) }
 }
 #[inline]
 pub(crate) fn sift_mf_pg_take_preferred_page_try(rel: &HostRel) -> Result<Option<u32>, SiftError> {
@@ -212,11 +214,11 @@ pub(crate) fn sift_mf_pg_col_meta_recheck_ver_try(rel: &HostRel, out_ver: &mut u
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_struct_epoch_enter(rel: &HostRel) -> bool {
-    unsafe { sift_struct_epoch_enter(rel.as_ptr()) }
+    unsafe { (crate::host::bindings().crt.sift_struct_epoch_enter)(rel.as_ptr()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_struct_epoch_leave(rel: &HostRel) {
-    unsafe { sift_struct_epoch_leave(rel.as_ptr()) };
+    unsafe { (crate::host::bindings().crt.sift_struct_epoch_leave)(rel.as_ptr()) };
 }
 #[inline]
 pub(crate) fn sift_mf_pg_bump_meta_locks() {

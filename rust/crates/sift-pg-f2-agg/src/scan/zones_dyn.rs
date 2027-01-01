@@ -40,12 +40,12 @@ unsafe fn f2as_dyn_typeof_num(
         if status != SiftStatus::Ok
             || cr.kind != 1
             || cr.identifier != TEXT_EQ_OP
-            || sift_r3_pg_list_len(cr.arguments.cast()) != 2
+            || sift_r3_pg_list_len(cr.arguments.cast::<sift_abi::PgList>().as_ref()) != 2
         {
             return false;
         }
-        let a0 = sift_r3_pg_list_nth(cr.arguments.cast(), 0);
-        let a1 = sift_r3_pg_list_nth(cr.arguments.cast(), 1);
+        let a0 = sift_r3_pg_list_nth(cr.arguments.cast::<sift_abi::PgList>().as_ref(), 0);
+        let a1 = sift_r3_pg_list_nth(cr.arguments.cast::<sift_abi::PgList>().as_ref(), 1);
         let mut fn_n = sift_f2_agg_strip_relabel_node(a0.cast()).cast::<u8>();
         let mut other = a1;
         let (_, mut fr) = read_node_const(fn_n.cast(), err);
@@ -59,7 +59,7 @@ unsafe fn f2as_dyn_typeof_num(
             }
         }
         let c_n = sift_f2_agg_strip_relabel_node(other.cast()).cast::<u8>();
-        if sift_r3_pg_list_len(fr.arguments.cast()) != 1 || c_n.is_null() {
+        if sift_r3_pg_list_len(fr.arguments.cast::<sift_abi::PgList>().as_ref()) != 1 || c_n.is_null() {
             return false;
         }
         let (status, ccr) = read_node_const(c_n.cast(), err);
@@ -75,7 +75,7 @@ unsafe fn f2as_dyn_typeof_num(
         }
         let mut jr = expr::F2AsJsonMember {
             text_output: false,
-            expression: (sift_r3_pg_list_nth(fr.arguments.cast(), 0)).cast(),
+            expression: (sift_r3_pg_list_nth(fr.arguments.cast::<sift_abi::PgList>().as_ref(), 0)).cast(),
             ..Default::default()
         };
         if sift_f2as_json_member(&mut jr, err) != SiftStatus::Ok || !jr.valid {
@@ -150,7 +150,7 @@ unsafe fn f2as_dyn_member_var(
         let mut mr =
             expr::F2AsMemberCol { column: vr.attribute, spec: crate::common::host_arg(spec), ..Default::default() };
         if sift_f2as_member_col(&mut mr, err) != SiftStatus::Ok
-            || sift_r3_pg_list_len(mr.path.cast()) != 1
+            || sift_r3_pg_list_len(mr.path.cast::<sift_abi::PgList>().as_ref()) != 1
             || mr.attribute <= 0
         {
             return false;
@@ -171,8 +171,10 @@ unsafe fn f2as_dyn_member_var(
         } else if !matches!(typid, INT8OID | INT4OID | INT2OID) {
             return false;
         }
-        let mut sv =
-            expr::F2AsStringValue { node: (sift_r3_pg_list_nth(mr.path.cast(), 0)).cast(), ..Default::default() };
+        let mut sv = expr::F2AsStringValue {
+            node: (sift_r3_pg_list_nth(mr.path.cast::<sift_abi::PgList>().as_ref(), 0)).cast(),
+            ..Default::default()
+        };
         let _ = sift_f2as_string_value(&mut sv, err);
 
         *aout = mr.attribute as i16;
@@ -202,7 +204,7 @@ unsafe fn f2as_dyn_extract_int(
         if !e.is_null() {
             let (status, er) = read_node_const(e.cast(), err);
             if status == SiftStatus::Ok && er.kind == 9 {
-                if !er.arguments.is_null() || sift_r3_pg_list_len(er.cases.cast()) != 1 {
+                if !er.arguments.is_null() || sift_r3_pg_list_len(er.cases.cast::<sift_abi::PgList>().as_ref()) != 1 {
                     return false;
                 }
                 if !er.default_result.is_null() {
@@ -240,12 +242,14 @@ unsafe fn f2as_dyn_extract_int(
             }
             (er.identifier, jr.document, jr.key.cast())
         } else if er.kind == 2 {
-            if sift_r3_pg_list_len(er.arguments.cast()) != 1 || !matches!(er.metadata, INT8OID | INT4OID | INT2OID) {
+            if sift_r3_pg_list_len(er.arguments.cast::<sift_abi::PgList>().as_ref()) != 1
+                || !matches!(er.metadata, INT8OID | INT4OID | INT2OID)
+            {
                 return false;
             }
             let mut jr = expr::F2AsJsonMember {
                 text_output: false,
-                expression: (sift_r3_pg_list_nth(er.arguments.cast(), 0)).cast(),
+                expression: (sift_r3_pg_list_nth(er.arguments.cast::<sift_abi::PgList>().as_ref(), 0)).cast(),
                 ..Default::default()
             };
             if sift_f2as_json_member(&mut jr, err) != SiftStatus::Ok || !jr.valid {
@@ -332,7 +336,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
         if !has_jb {
             return ptr::null();
         }
-        let nq = sift_r3_pg_list_len(vqual.cast());
+        let nq = sift_r3_pg_list_len(vqual.cast::<sift_abi::PgList>().as_ref());
         let prune_n: c_int = (*agg_spec).vqual_prune_n;
         let out = f2_palloc_in(ptr::null_mut(), nq.max(1) as usize * size_of::<CSiftDynPred>(), true, err)
             .cast::<CSiftDynPred>();
@@ -346,7 +350,10 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                 break;
             }
             let (status, or) = expr::read_node_info(cl.cast(), err);
-            if status != SiftStatus::Ok || or.kind != 1 || sift_r3_pg_list_len(or.arguments.cast()) != 2 {
+            if status != SiftStatus::Ok
+                || or.kind != 1
+                || sift_r3_pg_list_len(or.arguments.cast::<sift_abi::PgList>().as_ref()) != 2
+            {
                 continue;
             }
             let mut opno = or.identifier;

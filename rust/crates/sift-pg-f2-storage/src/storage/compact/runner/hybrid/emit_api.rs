@@ -21,7 +21,6 @@ pub use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
 use crate::f2::storage::granule::part::sift_part_add_section;
 use crate::f2::storage::l0::vers_codec::sift_vers_v2_maybe_compact;
 use crate::f2::storage::part::base::api::sift_part_read_section;
-use crate::host::sift_maint_objects;
 use crate::storage::compact::runner::hybrid::point_api::sift_hybrid_rebuild_point_dir;
 use crate::storage::compact::runner::hybrid::write_api::{
     CSiftPartIn, HybFill, add_kll_section, hyb_fill_cb, hyb_fill_drop_rec, part_inline_sec_bytes, part_key_bounds,
@@ -421,7 +420,7 @@ unsafe fn emit_subpart(
         }
         (*res).granules_written += u64::from(ng);
         (*res).bytes_out += d.nbytes;
-        sift_maint_objects(d.nbytes);
+        (crate::host::bindings().maint.sift_maint_objects)(d.nbytes);
         (*res).rows_out += nrows;
         d
     }

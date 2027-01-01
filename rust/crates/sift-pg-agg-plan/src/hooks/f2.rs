@@ -18,8 +18,6 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn caches_sift_cache_adopt_in(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError>;
     [unsafe ] unsafe fn caches_sift_cache_commit() -> Result<bool, sift_host::SiftError>;
     [unsafe ] unsafe fn sift_cache_cx_bytes(cx: *mut sift_abi::HostMemCtx) -> usize;
-    [unsafe ] unsafe fn caches_sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
-    [unsafe ] unsafe fn caches_sift_cache_limit_bytes() -> usize;
     [unsafe ] unsafe fn caches_sift_cache_room(bytes: usize) -> Result<bool, sift_host::SiftError>;
     [unsafe ] unsafe fn caches_sift_cache_tick() -> u64;
     [unsafe ] unsafe fn sift_agg_budget_release(b: *mut sift_abi::PgNode, kind: core::ffi::c_int, bytes: u64);

@@ -1,19 +1,15 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::{DerivedStrHdr, SEC_LOOKUP_DEPS};
-use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr, sift_f2c_current_mem_ctx};
+use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr};
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::l0::rdep::{
     SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64, sift_rdep_builder_finish,
 };
 use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::sift_derived_cache_entity;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
-use crate::host::{
-    SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, counted_refs, f2c_phase_visit, sift_format_version,
-    sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_gran_deps_finish, sift_map_key_hash,
-};
+use crate::host::{SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, counted_refs, sift_format_version};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -44,7 +40,7 @@ use sift_pg_core::sys::runtime::spool::{
 };
 fn visit_varint_puts(w: &mut DepsWriterEngine) {
     for _ in 0..w.take_varint_puts() {
-        f2c_phase_visit(VARINT_PUT_VISIT);
+        (crate::host::bindings().preagg.f2c_phase_visit)(VARINT_PUT_VISIT);
     }
 }
 unsafe fn spool_write_vec(spool: *mut c_void, bytes: Vec<u8>) {
@@ -96,23 +92,27 @@ unsafe fn deps_replay_refs(
     dst_slot: u32,
     gbuf: &mut SiftGranDepsBuf,
 ) -> bool {
-    f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
+    (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
     for r in counted_refs(refs) {
         let Ok(r) = r else { return false };
         let mut attr: *const DerivedStrHdr = ptr::null();
         unsafe {
-            sift_gran_deps_add_fk(gbuf, r.fk);
+            (crate::host::bindings().preagg.sift_gran_deps_add_fk)(gbuf, r.fk);
             if let Some(rd) = rdep.as_deref_mut() {
                 sift_rdep_add_i64(rd, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64, r.fk, dst_slot);
             }
-            if cache.is_null() || !sift_derived_cache_entity(cache, r.fk, (&raw mut attr).cast()) || attr.is_null() {
+            if cache.is_null()
+                || !(crate::host::bindings().preagg.sift_derived_cache_entity)(cache, r.fk, (&raw mut attr).cast())
+                || attr.is_null()
+            {
                 continue;
             }
             let (attr_data, attr_len) = (attr.add(1).cast::<c_char>(), (*attr).len);
             let [(k0, kl0), (k1, kl1)] =
                 r.keys.map(|key| key.map_or((ptr::null(), 0), |k| (k.as_ptr().cast::<c_char>(), k.len() as u32)));
-            let mh = sift_map_key_hash(spec_sig, attr_data, attr_len, k0, kl0, k1, kl1);
-            sift_gran_deps_add_map(gbuf, mh as i64);
+            let mh =
+                (crate::host::bindings().preagg.sift_map_key_hash)(spec_sig, attr_data, attr_len, k0, kl0, k1, kl1);
+            (crate::host::bindings().preagg.sift_gran_deps_add_map)(gbuf, mh as i64);
             if let Some(rdep) = rdep.as_deref_mut() {
                 let domain = SIFT_RDEP_DOMAIN_LOOKUP_MAP;
                 sift_rdep_add_composite(rdep, domain, spec64, mh, attr_data, attr_len, k0, kl0, k1, kl1, dst_slot);
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn sift_deps_writer_begin(
         (*w).spool = (sift_spool_budget(mem_cap as usize)).cast();
         let pooled = sift_format_version >= c_int::from(SIFT_F2_FMT_2_4);
         let Ok((rs, own)) = sift_pg_base::pg::mcxt::pg_own_box(
-            sift_f2c_current_mem_ctx(),
+            (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
             DepsWriterEngine::new(ng, hr.n_out, pooled, spec, PG_MAX_ALLOC_SIZE as u64),
         ) else {
             return ptr::null_mut();
@@ -175,7 +175,7 @@ unsafe fn add_granule(
     maps: *const i64,
     refs: DepRefs<'_>,
 ) {
-    f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
+    (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
     unsafe {
         let Some(writer) = w.as_ref() else { return };
         let (spool, Some(eng)) = (writer.spool, writer.rs.as_mut()) else { return };
@@ -233,7 +233,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
     }: SiftDepsWriterCopySlotArgs,
 ) -> bool {
     unsafe {
-        crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_COPY_SLOT);
+        (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_DEPS_COPY_SLOT);
         if w.is_null() {
             return true;
         }
@@ -242,7 +242,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
             return true;
         }
         let list = &*src;
-        if !crate::host::sift_derived_list_granule_dependent(list, src_g) {
+        if !(crate::host::bindings().preagg.sift_derived_list_granule_dependent)(list, src_g) {
             (*rs).mark_bypass(dst_g);
             return true;
         }
@@ -289,7 +289,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
         };
         let mut deps_hdr = SiftDerivedGranDeps::default();
         if deps_replay_refs(refs.clone(), spec64, cache, spec_sig, rdep.as_mut(), dst_g, &mut gbuf) {
-            let _ = sift_gran_deps_finish(&mut gbuf, &mut deps_hdr);
+            let _ = (crate::host::bindings().preagg.sift_gran_deps_finish)(&mut gbuf, &mut deps_hdr);
             add_granule(w, dst_g, &deps_hdr, gbuf.fks, gbuf.maps, refs);
         } else {
             (*rs).mark_candidate(dst_g);
@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
     has_refs_out: *mut bool,
 ) {
     unsafe {
-        crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_SEC_SERIALIZE);
+        (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_DEPS_SEC_SERIALIZE);
         sec_out.write(CSecInput::default());
         if !has_refs_out.is_null() {
             has_refs_out.write(false);

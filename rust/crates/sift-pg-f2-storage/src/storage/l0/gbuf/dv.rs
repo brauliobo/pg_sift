@@ -8,8 +8,8 @@ use crate::f2::storage::l0::delvec::{
     CDv, CDvGran, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, sift_r3_dv_read_coverage,
 };
 use crate::f2::storage::l0::gbuf::{
-    CSiftF2PartPin, sift_cache_adopt_in_raw, sift_cache_commit, sift_cache_delete_cx_raw, sift_cache_resync_context,
-    sift_f2_pin_uncache, sift_r3_gb_cache_create_cx_in, sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit,
+    CSiftF2PartPin, sift_cache_adopt_in_raw, sift_cache_delete_cx_raw, sift_f2_pin_uncache,
+    sift_r3_gb_cache_create_cx_in, sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -130,8 +130,8 @@ fn pin_dv_ensure(rel: &HostRel, pin: &CSiftF2PartPin, have_slen: bool, cur_slen:
             if need {
                 pin_load_dv(rel, pin, d)?;
                 if !pin.uncached.get() {
-                    sift_cache_resync_context(pin.cx.cast());
-                    if !sift_cache_commit() {
+                    (crate::host::bindings().crt.sift_cache_resync_context)(pin.cx.cast());
+                    if !(crate::host::bindings().crt.sift_cache_commit)() {
                         sift_f2_pin_uncache(ptr::from_ref(pin).cast_mut().cast());
                     }
                 }

@@ -12,7 +12,6 @@ use crate::f2::storage::root::tail::prims::{
     sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_leaf_from_try,
 };
 use crate::guard::run_ffi;
-use crate::host::sift_horizon_vacuum_read_end;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
@@ -166,14 +165,13 @@ fn pack_batch(rel: &HostRel, cands: &[PackCand], bins: &[PackBin]) -> Result<c_i
         let caller = sift_f2s3_tail_mcxt_current();
         let mut tmp = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift pack bin".as_ptr(), &mut tmp))?;
-        let budget = crate::f2::storage::compact::runner::vac::maint_api::sift_f2_step_budget();
+        let budget = (crate::host::bindings().maint.sift_f2_step_budget)();
         let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
         let bin_counts: Vec<i32> = bins.iter().map(|b| b.n as i32).collect();
         let mut packed: c_int = 0;
         let res = (|| -> Result<(), SiftError> {
             let (mut b, mut at) = (0usize, 0usize);
-            while bins.len() > b && !crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent(budget)
-            {
+            while bins.len() > b && !(crate::host::bindings().maint.sift_maint_step_spent)(budget) {
                 let first = b;
                 let (bins_used, n) = plan_next_pack_batch(&from_blks, &bin_counts, b, at);
                 b += bins_used;
@@ -218,7 +216,7 @@ pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
                     let _ = bins.first().map(|b| b.used);
                     pack_batch(rel, &cands, &bins)
                 })();
-                sift_horizon_vacuum_read_end(rel);
+                (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel);
                 *out = res?;
                 Ok(())
             })

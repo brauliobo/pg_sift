@@ -33,8 +33,7 @@ use crate::f2::storage::compact::runner::rust_deps::sift_fsm_note_orphans;
 use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
 use crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, CStageBy, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS, SIZEOF_SIFT_CELL, sift_r3_l0_mem_release_os,
-    sift_vis_deleted,
+    CL0Bounds, CStageBy, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS, SIZEOF_SIFT_CELL, sift_vis_deleted,
 };
 use crate::f2::storage::l0::rows::{has_wide, has_wide_of};
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
@@ -91,7 +90,7 @@ fn stage_rows(source: c_int, spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
 pub(crate) fn free_parts(parts: Vec<StagedPart>) {
     let bytes = parts.iter().map(|part| part.rows.mem_bytes()).sum();
     drop(parts);
-    sift_r3_l0_mem_release_os(bytes);
+    (crate::host::bindings().crt.sift_mem_release_os)(bytes);
 }
 
 #[inline]
@@ -133,8 +132,11 @@ pub(crate) unsafe fn same_part_spec(a: *const CSiftPartSpec, b: *const CSiftPart
 
 #[inline]
 pub fn sift_r3_stg_bulk_budget() -> u64 {
-    work_mem_bytes()
-        .max(crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 4) as u64)
+    work_mem_bytes().max((crate::host::bindings().crt.sift_mem_budget_bytes)(
+        sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(),
+        1,
+        4,
+    ) as u64)
 }
 
 fn stage_mem(st: &CTxnStage) -> u64 {

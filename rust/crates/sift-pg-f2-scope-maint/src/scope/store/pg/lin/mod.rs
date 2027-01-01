@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_to_scope_log(
     rel: *mut HostRel,
-    log: *mut CSiftLineageLog,
+    log: *mut CSiftLineageLog<'_>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

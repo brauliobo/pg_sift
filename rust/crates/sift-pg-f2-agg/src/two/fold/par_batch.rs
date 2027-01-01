@@ -9,8 +9,8 @@ use crate::two::core::abi::{
 };
 use crate::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_agg_par_meta, sift_f2pg_two_exact_float, sift_f2pg_two_mcxt_alloc,
-    sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree,
-    sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
+    sift_f2pg_two_mcxt_current, sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree, sift_f2pg_two_rstat_inc,
+    sift_f2pg_two_work_mem_budget,
 };
 use crate::two::shared::cache::{
     TwoSharedComp, TwoSharedSel, two_preagg_init_dist, two_preagg_read_dist, two_preagg_shared_attach_dims,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
                     key_type[i] = (&*cr.keyvec[i]).ty() as u8;
                 }
             }
-            let mut bx = Box::new(TwoPreaggBatchBox {
+            let bx = Box::new(TwoPreaggBatchBox {
                 cb: CMemoryContextCallback { func: Some(two_batch_gone), arg: ptr::null_mut(), next: ptr::null_mut() },
                 ctx,
                 gran: [ptr::null_mut(); TWO_FOLD_GRANULES],
@@ -119,11 +119,12 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
                 nworkers_prepared: 0,
                 cx_pool: Vec::with_capacity(TWO_FOLD_GRANULES + 1),
             });
-            let raw = (&mut *bx) as *mut TwoPreaggBatchBox;
-            bx.cb.arg = raw.cast();
-            let cb_ptr = &raw mut bx.cb;
             let leaked = Box::into_raw(bx);
-            sift_f2pg_two_mcxt_reg_cb(cr.gcx, cb_ptr);
+            (*leaked).cb.arg = leaked.cast();
+            sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(
+                cr.gcx.as_ref().map_or_else(|| sift_pg_base::pg::mcxt_current(), sift_abi::HostMemCtx::as_ptr),
+                (&raw mut (*leaked).cb).cast(),
+            );
             cr.batch = leaked.cast();
         }
         Ok(())
@@ -150,8 +151,8 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
             })?
             .cast::<u32>();
             if !batch.pass_buf.is_null() {
-                sift_f2pg_two_pfree(batch.pass_buf.cast());
-                sift_f2pg_two_pfree(batch.sel_buf.cast());
+                sift_f2pg_two_pfree(batch.pass_buf);
+                sift_f2pg_two_pfree(batch.sel_buf);
             }
             batch.pass_buf = nb;
             batch.sel_buf = ns;

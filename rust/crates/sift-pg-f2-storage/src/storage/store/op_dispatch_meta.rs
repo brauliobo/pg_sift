@@ -1,4 +1,4 @@
-use super::op_dispatch::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK, sift_f2_ops_leaf_holds};
+use super::op_dispatch::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK};
 use super::types::{CPlanSnapshot, CQualInfo, CScopeMemberArrays, CSiftScopePlanSynopsis, CSiftScopeSpan};
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
@@ -46,22 +46,28 @@ pub(super) unsafe fn has_preagg(rel: &HostRel, plan: Option<&CPlanSnapshot>) -> 
         pg_try(move || {
             let mut known = false;
             let found = if plan.is_null() {
-                crate::host::sift_col_plan_synopsis_has_preagg_meta(rel.as_ptr(), &mut known)
+                (crate::host::bindings().agg.sift_col_plan_synopsis_has_preagg_meta)(rel.as_ptr(), &mut known)
             } else {
-                crate::host::sift_col_plan_synopsis_has_preagg(rel.as_ptr(), plan.cast(), &mut known)
+                (crate::host::bindings().agg.sift_col_plan_synopsis_has_preagg)(rel.as_ptr(), plan.cast(), &mut known)
             };
             (found, known)
         })
     }
 }
 pub(super) fn stored_share(base: &HostRel, summary: &HostRel) -> Result<f64, SiftError> {
-    unsafe { pg_try(move || crate::host::sift_scope_am_stored_share(base.as_ptr(), summary.as_ptr())) }
+    unsafe {
+        pg_try(move || (crate::host::bindings().scope.sift_scope_am_stored_share)(base.as_ptr(), summary.as_ptr()))
+    }
 }
 pub(super) fn derived_share(heap: &HostRel, index: &HostRel, base: &HostRel) -> Result<f64, SiftError> {
-    unsafe { pg_try(move || crate::host::sift_agg_derived_preagg_share(heap.as_ptr(), index.as_ptr(), base.as_ptr())) }
+    unsafe {
+        pg_try(move || {
+            (crate::host::bindings().agg.sift_agg_derived_preagg_share)(heap.as_ptr(), index.as_ptr(), base.as_ptr())
+        })
+    }
 }
 pub(super) fn leaf_holds(relid: u64, is_table: bool, att: c_int, kind: c_int) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || sift_f2_ops_leaf_holds(relid as u32, is_table, att, kind)) }
+    unsafe { pg_try(move || (crate::host::bindings().agg.sift_f2_ops_leaf_holds)(relid as u32, is_table, att, kind)) }
 }
 pub(super) unsafe fn key_leaf(store: &CSiftF2Store, path: Option<&PgList>, attno: c_int) -> Result<c_int, SiftError> {
     let store = ptr::from_ref(store).cast_mut();
@@ -93,10 +99,10 @@ pub(super) unsafe fn scope_layout(
     unsafe {
         pg_try(move || {
             let mut ctx: sift_pg_base::abi::engine::CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
-            crate::host::sift_errctx_push(&mut ctx, oid);
+            (crate::host::bindings().crt.sift_errctx_push)(&mut ctx, oid);
             let storage = crate::host::CSiftScopeStorage::new(rel_p, sum_p);
-            let valid: bool = crate::host::sift_f2_scope_layout_storage(&storage, ord, out_p.cast());
-            crate::host::sift_errctx_pop(&mut ctx);
+            let valid: bool = (crate::host::bindings().scope.sift_f2_scope_layout_storage)(&storage, ord, out_p.cast());
+            (crate::host::bindings().crt.sift_errctx_pop)(&mut ctx);
             valid
         })
     }
@@ -115,12 +121,12 @@ pub(super) unsafe fn scope_codes(
     unsafe {
         let km = pg_try(move || {
             let km = if crate::host::sift_keymap_type(typid) {
-                crate::host::sift_f2_scope_keymap(base_p, ordinal)
+                (crate::host::bindings().scope.sift_f2_scope_keymap)(base_p, ordinal)
             } else {
                 ptr::null_mut()
             };
             for i in 0..n {
-                *codes.add(i) = crate::host::sift_scope_key_code(typid, km, *keys.add(i));
+                *codes.add(i) = (crate::host::bindings().agg.sift_scope_key_code)(typid, km, *keys.add(i));
             }
             km
         })?;
@@ -159,7 +165,7 @@ pub(super) unsafe fn key_members(
     unsafe {
         pg_try(move || {
             super::op_dispatch::sift_f2st_phase_visit(0);
-            crate::host::sift_f2s_key_members(
+            (crate::host::bindings().scope.sift_f2s_key_members)(
                 heap.as_ptr(),
                 rel.as_ptr(),
                 ptr::null_mut(),
@@ -196,7 +202,7 @@ pub(super) unsafe fn build_router(
     );
     unsafe {
         pg_try(move || {
-            crate::host::sift_f2_scope_build_router(
+            (crate::host::bindings().scope.sift_f2_scope_build_router)(
                 rel.as_ptr(),
                 ord,
                 snap,
@@ -219,9 +225,14 @@ pub(super) unsafe fn open_scope(
     let (owner_p, base_p, meta_p) = (owner.as_ptr(), base.as_ptr(), ptr::from_mut(meta));
     unsafe {
         pg_try(move || {
-            super::op_dispatch::sift_horizon_vacuum_read_begin(owner_p);
+            (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(owner_p);
             let storage = crate::host::CSiftScopeStorage::new(base_p, owner_p);
-            crate::host::sift_scope_storage_open(&storage, ord, meta_p.cast(), SIFT_SMETA_OPEN_LAZY_TOPK)
+            (crate::host::bindings().scope.sift_scope_storage_open)(
+                &storage,
+                ord,
+                meta_p.cast(),
+                SIFT_SMETA_OPEN_LAZY_TOPK,
+            )
         })
     }
 }
@@ -230,9 +241,9 @@ pub(super) unsafe fn close_scope(owner: &HostRel, meta: &mut SiftScopeMetaC, ope
     unsafe {
         pg_try(move || {
             if opened {
-                crate::host::sift_scope_meta_close(meta_p);
+                (crate::host::bindings().cube.sift_scope_meta_close)(meta_p);
             }
-            crate::host::sift_horizon_vacuum_read_end(owner_p);
+            (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(owner_p);
         })
     }
 }
@@ -243,7 +254,7 @@ pub(super) unsafe fn pairs_unchanged(
     ord: c_int,
 ) -> Result<bool, SiftError> {
     let (meta, snap) = (ptr::from_ref(meta), snap.as_ptr());
-    unsafe { pg_try(move || crate::host::sift_f2s_pairs_unchanged(owner.as_ptr(), ord, meta, snap)) }
+    unsafe { pg_try(move || (crate::host::bindings().scope.sift_f2s_pairs_unchanged)(owner.as_ptr(), ord, meta, snap)) }
 }
 pub(super) unsafe fn stamps_unchanged(
     summary: &HostRel,
@@ -255,7 +266,7 @@ pub(super) unsafe fn stamps_unchanged(
     unsafe {
         pg_try(move || {
             let syn = &*synopsis;
-            crate::host::sift_f2s_pairs_unchanged_stamps(
+            (crate::host::bindings().scope.sift_f2s_pairs_unchanged_stamps)(
                 summary.as_ptr(),
                 ord,
                 syn.hdr.stamps.as_ptr().cast(),
@@ -273,7 +284,8 @@ pub(super) unsafe fn read_synopsis(
     unsafe {
         pg_try(move || {
             let mut has = false;
-            let _ = crate::host::sift_scope_plan_synopsis_read_meta(summary, synopsis.cast(), &mut has);
+            let _ =
+                (crate::host::bindings().scope.sift_scope_plan_synopsis_read_meta)(summary, synopsis.cast(), &mut has);
             has
         })
     }
@@ -294,7 +306,11 @@ pub(super) unsafe fn topk_reachable(
     want: c_int,
 ) -> Result<bool, SiftError> {
     let (meta, keys_ptr, count) = (ptr::from_ref(meta), keys.as_ptr(), keys.len() as c_int);
-    unsafe { pg_try(move || crate::host::sift_f2_scope_meta_topk_in_reach(meta, keys_ptr, count, hi, want)) }
+    unsafe {
+        pg_try(move || {
+            (crate::host::bindings().scope.sift_f2_scope_meta_topk_in_reach)(meta, keys_ptr, count, hi, want)
+        })
+    }
 }
 pub(super) unsafe fn pair_edits(
     owner: &HostRel,
@@ -307,10 +323,10 @@ pub(super) unsafe fn pair_edits(
         (owner.as_ptr(), ptr::from_ref(meta), snap.as_ptr(), keys.as_ptr(), keys.len() as u32);
     unsafe {
         pg_try(move || {
-            let km = crate::host::sift_f2_scope_keymap(owner_p, ord);
+            let km = (crate::host::bindings().scope.sift_f2_scope_keymap)(owner_p, ord);
             let mut changed = ptr::null_mut();
             let mut nchanged: u32 = 0;
-            let valid: bool = crate::host::sift_f2s_pair_edits(
+            let valid: bool = (crate::host::bindings().scope.sift_f2s_pair_edits)(
                 owner_p,
                 ord,
                 meta,
@@ -345,10 +361,12 @@ pub(super) unsafe fn build_storage_router(
         pg_try(move || {
             let storage = crate::host::CSiftScopeStorage::new(index_p, sum_p);
             if member {
-                crate::host::sift_f2_scope_build_member_router_storage(&storage, ord, snap, keys_ptr, count, context)
+                (crate::host::bindings().scope.sift_f2_scope_build_member_router_storage)(
+                    &storage, ord, snap, keys_ptr, count, context,
+                )
             } else {
                 let span = CSiftScopeSpan { all: true, ..Default::default() };
-                crate::host::sift_f2_scope_build_router_storage(
+                (crate::host::bindings().scope.sift_f2_scope_build_router_storage)(
                     &storage,
                     ord,
                     snap,
@@ -387,7 +405,7 @@ pub(super) unsafe fn probe_members(
     unsafe {
         pg_try(move || {
             let storage = crate::host::CSiftScopeStorage::new(index_p, sum_p);
-            crate::host::sift_f2_scope_probe_members(
+            (crate::host::bindings().scope.sift_f2_scope_probe_members)(
                 &storage,
                 ord,
                 snap,

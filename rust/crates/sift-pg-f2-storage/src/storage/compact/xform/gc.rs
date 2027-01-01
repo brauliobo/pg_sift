@@ -37,7 +37,7 @@ unsafe fn sift_f2s_commit_lineage_cas(
     rel_ext: *mut CExtent,
     nrel: c_int,
 ) {
-    unsafe { crate::host::sift_f2s_commit_lineage_cas(rel, new_ref, old_ref, rel_ext.cast(), nrel) };
+    unsafe { (crate::host::bindings().scope.sift_f2s_commit_lineage_cas)(rel, new_ref, old_ref, rel_ext.cast(), nrel) };
 }
 use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_manifest_commit_scope;
 fn read_part_root_view_try(

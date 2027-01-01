@@ -1,5 +1,5 @@
 use super::cells::{UnpackPlannedSoaArgs, borrow_cell_span, span_unref, unpack_cells_into, unpack_planned_soa_into};
-use super::{PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, empty_preagg_gran, granule_dir, sift_f2c_current_mem_ctx};
+use super::{PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, empty_preagg_gran, granule_dir};
 use crate::c::sift_host_free;
 use crate::f2::consts::{F2C_PV_FILL, F2C_PV_READ_FILLED};
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section};
@@ -14,7 +14,6 @@ use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggSpan, SIFT_PAG_WIRE_SOA, corrupt, gran_wire_range, is_byte_dir,
     layout_wire_cell_size, preagg_read_bytes,
 };
-use crate::host::f2c_phase_visit;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_read_stats;
 use core::cell::Cell;
@@ -284,7 +283,7 @@ pub(super) fn gran_read_stored(
         if g >= pp.hdr.ngranules {
             return Err(corrupt("a granule number"));
         }
-        let cur_cx = &*sift_f2c_current_mem_ctx();
+        let cur_cx = &*(crate::host::bindings().preagg.sift_f2c_current_mem_ctx)();
         *out = empty_preagg_gran(Some(rel), pp as *const _, Some(cur_cx), g);
         let dir = granule_dir(rel, pp, cd, r)?;
         let (from, to) = gran_wire_range(cd, layout, dir, g);
@@ -553,7 +552,7 @@ pub(super) fn gran_read_filled(
     out: &mut CPreaggGran,
 ) -> Result<(), SiftError> {
     unsafe {
-        f2c_phase_visit(F2C_PV_READ_FILLED);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_READ_FILLED);
         let cd = &pp.cube[cube as usize];
         let csize = cd.cell_size();
         let rspec = spec.cast::<SiftPreaggReadSpec>().as_ref();
@@ -635,7 +634,7 @@ pub(super) fn gran_read_filled(
         } else {
             pg_alloc_cur(total_bytes, false)?
         };
-        f2c_phase_visit(F2C_PV_FILL);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_FILL);
         let merged =
             sift_preagg_rollup_fill(cd, full.cells.cast(), full.ncells, stored.cells.cast(), stored.ncells, cells);
         if !full.cells.is_null() {

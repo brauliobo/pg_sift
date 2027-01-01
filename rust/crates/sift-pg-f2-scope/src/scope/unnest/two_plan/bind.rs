@@ -36,8 +36,8 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
         return if a.dim == UN_JOINED_DIM {
             b.dim == UN_JOINED_DIM
                 && unsafe {
-                    let jl = sift_r3_pg_list_nth((&*spec.ext).jexpr.cast(), a.slot);
-                    let jr = sift_r3_pg_list_nth((&*base.ext).jexpr.cast(), b.slot);
+                    let jl = sift_r3_pg_list_nth((&*spec.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), a.slot);
+                    let jr = sift_r3_pg_list_nth((&*base.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), b.slot);
                     same_resid(arm, base, jl.cast(), jr.cast())
                 }
         } else {
@@ -194,8 +194,8 @@ unsafe fn bind_dim(
                     return false;
                 }
             } else {
-                let kl = sift_r3_pg_list_nth(x.kexpr.cast(), xd.kx[k] - 1);
-                let kr = sift_r3_pg_list_nth(y.kexpr.cast(), yd.kx[k] - 1);
+                let kl = sift_r3_pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), xd.kx[k] - 1);
+                let kr = sift_r3_pg_list_nth(y.kexpr.cast::<sift_abi::PgList>().as_ref(), yd.kx[k] - 1);
                 if !same_resid(arm, base_spec, kl.cast(), kr.cast()) {
                     return false;
                 }
@@ -420,7 +420,7 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                 u_pg_node_unpack(ex, false, &mut exi);
                 for (kk, c) in bspec_keys.iter().enumerate() {
                     if c.src == UN_SRC_DIM && c.dim == UN_JOINED_DIM {
-                        let je = sift_r3_pg_list_nth(y.jexpr.cast(), c.slot);
+                        let je = sift_r3_pg_list_nth(y.jexpr.cast::<sift_abi::PgList>().as_ref(), c.slot);
                         if same_resid(arm, bspec, ex.cast(), je.cast()) {
                             k = kk as i32;
                             break;
@@ -485,7 +485,7 @@ pub(crate) unsafe fn two_stream_bind_inner(
         for (a, ag) in base.calls.iter().enumerate() {
             let fc = ag.fclause;
             if fc > 0 {
-                let fl = sift_r3_pg_list_nth(base.filter.cast(), fc - 1);
+                let fl = sift_r3_pg_list_nth(base.filter.cast::<sift_abi::PgList>().as_ref(), fc - 1);
                 let mut cb_ok = false;
                 u_pg_clause_bind(fl.cast(), base, &mut plan.filter[a], &mut cb_ok)?;
                 if !cb_ok {

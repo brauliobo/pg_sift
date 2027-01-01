@@ -30,7 +30,6 @@ use crate::f2::storage::build::core::{
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, pg_mcxt_delete};
 use crate::f2::storage::l0::rowbuf::{FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES};
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit;
-use crate::host::{sift_mem_maint_kb, sift_mem_release_os, sift_progress_build_count};
 
 /// C-ABI mirror of `SiftColSample` (40 bytes).
 #[repr(C)]
@@ -224,12 +223,12 @@ impl Build {
             let cx = sift_r3_mcxt_current();
             sift_r3_bld_sample_visit_try(heap, info, plan, ptr::from_mut(&mut sample).cast(), cx)?;
         }
-        sift_progress_build_count(sample.keys.len() as u64, plan.capacity as u64);
+        (crate::host::bindings().crt.sift_progress_build_count)(sample.keys.len() as u64, plan.capacity as u64);
         let row = sample.row_bytes()?;
         let held = core::mem::replace(&mut sample.rows, new_rows(&sample.build.rel.spec)?).mem_bytes();
         // SAFETY: the index is open.
         unsafe { sift_r3_bs_shred_reset_keys_try(&*index)? };
-        sift_mem_release_os(held);
+        (crate::host::bindings().crt.sift_mem_release_os)(held);
         let Some(row) = row else {
             return Ok(Vec::new());
         };
@@ -237,7 +236,7 @@ impl Build {
         let build = &mut *sample.build;
         build.est_bytes = packed;
         let workers = f64::from(build.participants);
-        let maintenance = sift_mem_maint_kb() as f64 * 1024.0 * 0.75;
+        let maintenance = (crate::host::bindings().crt.sift_mem_maint_kb)() as f64 * 1024.0 * 0.75;
         if in_memory <= maintenance.min(build.budget as f64 * workers) {
             return Ok(Vec::new());
         }

@@ -18,7 +18,6 @@ use crate::f2::storage::root::entry::{
     CDvJoinIn, sift_dv_concat_shifted, sift_dv_join_keeps_sketch, sift_dv_join_sparse, sift_f2_spec_key_sig,
     sift_rs_f2_part_key_sig,
 };
-use crate::host::sift_maint_objects;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -149,7 +148,7 @@ fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
             return false;
         }
         let mut hc = [0u64; 70];
-        crate::host::sift_xid_horizon_init(
+        (crate::host::bindings().crt.sift_xid_horizon_init)(
             hc.as_mut_ptr().cast(),
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },
         );
@@ -353,7 +352,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         res.granules_written = ngranules;
         res.writer_bytes = writer_bytes;
         res.bytes_out = out_desc.nbytes;
-        sift_maint_objects(out_desc.nbytes);
+        (crate::host::bindings().maint.sift_maint_objects)(out_desc.nbytes);
         Ok(true)
     }
 }

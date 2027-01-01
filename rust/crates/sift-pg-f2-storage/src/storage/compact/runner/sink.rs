@@ -32,7 +32,6 @@ use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
 use crate::f2::storage::root::stor::sift_f2d_compact_drop_cols_wide_try;
 use crate::guard::opt_slice_mut;
-use crate::host::{sift_mem_release_os, sift_mem_used};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
@@ -168,7 +167,7 @@ impl CompactJob<'_> {
         }
         res.granules_written += u64::from(desc.ngranules);
         res.bytes_out += desc.nbytes;
-        sift_maint_objects(desc.nbytes);
+        (crate::host::bindings().maint.sift_maint_objects)(desc.nbytes);
         Ok(desc)
     }
 }
@@ -232,7 +231,7 @@ impl SinkHost for PgCompact<'_> {
     }
     fn mem_used(&mut self) -> Result<usize, SiftError> {
         // SAFETY: the tracker is a live one.
-        Ok(unsafe { sift_mem_used(self.job.mem) })
+        Ok(unsafe { (crate::host::bindings().crt.sift_mem_used)(self.job.mem) })
     }
     fn merge_under(&mut self, rows: &RowBufGuard) -> Result<bool, SiftError> {
         Ok(opened(&mut self.job.merging)?.order.under(rows.keys()))
@@ -245,7 +244,9 @@ impl SinkHost for PgCompact<'_> {
         }
         let cx = merging.contexts.all();
         // SAFETY: the context of the merge is a live one.
-        let scratch = pg_try(|| unsafe { sift_mem_allocset_exact_create(cx, c"sift compact output".as_ptr()) })?;
+        let scratch = pg_try(|| unsafe {
+            (crate::host::bindings().crt.sift_mem_allocset_exact_create)(cx, c"sift compact output".as_ptr())
+        })?;
         // SAFETY: `scratch` is the owned memory context created above.
         let scratch = unsafe { McxtOwnedGuard::new(scratch, false) };
         let (written, freed) = {
@@ -262,7 +263,7 @@ impl SinkHost for PgCompact<'_> {
         // SAFETY: the buffer lives in its own context.
         let freed = freed + unsafe { sift_f2c_mem_cx_allocated(rows.cx.cast(), true) };
         drop(rows);
-        sift_mem_release_os(freed);
+        (crate::host::bindings().crt.sift_mem_release_os)(freed);
         pace_pay()?;
         Ok(OutStat { nbytes: desc.nbytes, nrows: desc.nrows })
     }
@@ -452,7 +453,7 @@ impl GranuleHost for PgCompact<'_> {
         merging.granule = ReadGranule::none();
         // SAFETY: nothing refers to the granule any more.
         unsafe { sift_f2d_mcxt_reset(cx) };
-        sift_mem_release_os(allocated.saturating_sub(SIFT_MEM_INIT_BLOCK));
+        (crate::host::bindings().crt.sift_mem_release_os)(allocated.saturating_sub(SIFT_MEM_INIT_BLOCK));
         self.job.inputs.set_read_up_to(input, g + 1);
         merging.order.set_done(input, last);
         Ok(())

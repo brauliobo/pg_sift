@@ -159,7 +159,7 @@ unsafe fn plan_scan_quals(
             if qv.kind != 1 && qv.kind != 2 {
                 return Ok(None);
             }
-            let rhs = pg_list_nth(qv.args.cast(), 1);
+            let rhs = pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 1);
             if nv(rhs.cast::<sift_abi::PgNode>().as_ref(), false).kind == 6 {
                 continue;
             }
@@ -176,12 +176,20 @@ unsafe fn plan_scan_quals(
         for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
             let qv = nv(q.cast::<sift_abi::PgNode>().as_ref(), false);
             if (qv.kind == 1 || qv.kind == 2)
-                && nv(pg_list_nth(qv.args.cast(), 1).cast::<sift_abi::PgNode>().as_ref(), false).kind != 6
+                && nv(
+                    pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 1).cast::<sift_abi::PgNode>().as_ref(),
+                    false,
+                )
+                .kind
+                    != 6
             {
                 let Some(copy) = pp_expr_replace_rhs_placeholder(q)? else {
                     return Ok(None);
                 };
-                let lhs = nv(pg_list_nth(qv.args.cast(), 0).cast::<sift_abi::PgNode>().as_ref(), true);
+                let lhs = nv(
+                    pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 0).cast::<sift_abi::PgNode>().as_ref(),
+                    true,
+                );
                 if lhs.kind == 5 && lhs.subkind > 0 {
                     param_atts_out.push(lhs.subkind);
                 }

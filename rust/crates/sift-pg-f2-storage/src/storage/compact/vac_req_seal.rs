@@ -10,7 +10,6 @@ use crate::f2::storage::root::pg_prims::{
     sift_f2_pg_maint_step_budget_spent, sift_f2_pg_mf_commit_update_try, vac_delay_point,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::sift_xid_horizon_init;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -264,7 +263,10 @@ fn seal_parts_entry(
     unsafe {
         let _vguard = VacReadGuard::begin(rel)?;
         let mut hc: crate::host::CXidHorizonCache = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_xid_horizon_init(&mut hc, sift_pg_core::sys::common::CFullTransactionId { value: horizon });
+        (crate::host::bindings().crt.sift_xid_horizon_init)(
+            &mut hc,
+            sift_pg_core::sys::common::CFullTransactionId { value: horizon },
+        );
         match target {
             None => {
                 let mr = mf_read_range(rel, None, None)?;

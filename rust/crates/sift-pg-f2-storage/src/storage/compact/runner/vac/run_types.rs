@@ -2,7 +2,6 @@ use crate::f2::storage::abi::consts::SIFT_COL_DELTA_FOLD_MAX_PAGES;
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2v_limits_cd_fold, sift_f2v_rel_is_index};
 use crate::f2::storage::compact::runner::pg_try::SIFT_BLCKSZ;
 use crate::f2::storage::tier::vac::{sift_rs_vac_index_fold_due, sift_rs_vac_rewrite_output_budget};
-use crate::host::{sift_f2_step_budget, sift_maint_page_write_cost, sift_maint_step_active};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -65,11 +64,11 @@ pub unsafe fn sift_f2_fold_due_raw(rel: &HostRel, npages: u32, flags: u16, bytes
 
 pub fn rewrite_output_budget(spent: u64) -> u64 {
     unsafe {
-        let budget = sift_f2_step_budget();
-        let cost = sift_maint_page_write_cost(ptr::null_mut(), 1);
+        let budget = (crate::host::bindings().maint.sift_f2_step_budget)();
+        let cost = (crate::host::bindings().maint.sift_maint_page_write_cost)(ptr::null_mut(), 1);
         pg_global::result_out(0u64, |out| sift_rs_vac_rewrite_output_budget(budget, spent, cost, out))
     }
 }
 pub fn sift_f2_vac_output_budget() -> u64 {
-    if sift_maint_step_active() { rewrite_output_budget(0) } else { u64::MAX }
+    if (crate::host::bindings().maint.sift_maint_step_active)() { rewrite_output_budget(0) } else { u64::MAX }
 }

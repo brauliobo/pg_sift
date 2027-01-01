@@ -19,7 +19,6 @@ use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::vis::{
     sift_vis_granule_inserts_settled, sift_vis_part_inserts_settled, sift_vis_snap_xmin,
 };
-use crate::host::sift_f2_tid_range_excludes;
 use crate::storage::store::pg::{
     pg_col_delta_granule, pg_exc_blocks_pred, pg_invoke_sink, pg_pin_dv_granule, pg_pin_ensure_read_page, pg_pin_exc,
     pg_pin_open_and_attach, pg_pin_release, pg_pin_tidx, pg_pin_zones, pg_pin_zones_for_phys, sift_store_mvcc,
@@ -146,7 +145,8 @@ pub(crate) fn pending_index(
 }
 pub(crate) fn tid_excludes(s: &CSiftStoreScan, has_cd: bool, tid_min: u64, tid_max: u64) -> bool {
     let o = unsafe { s.view().opts };
-    o.tid_range && sift_f2_tid_range_excludes(o.tid_lo, o.tid_hi, has_cd, tid_min, tid_max)
+    o.tid_range
+        && (crate::host::bindings().agg.sift_f2_tid_range_excludes)(o.tid_lo, o.tid_hi, has_cd, tid_min, tid_max)
 }
 pub(crate) unsafe fn store_part_phys_impl(
     store: &CSiftF2Store,

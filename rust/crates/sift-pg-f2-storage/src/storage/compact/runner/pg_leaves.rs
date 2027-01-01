@@ -25,7 +25,6 @@ unsafe extern "C" {
     static sift_compact_fold: *const CCompactFoldCallbacks;
 }
 use crate::f2::storage::compact::runner::f2cv_vac_op::{sift_col_meta_read, sift_f2st_phase_visit};
-pub use crate::host::sift_mem_allocset_create;
 unsafe extern "C" fn hyb_cdict_free(arg: *mut c_void) {
     unsafe {
         let h = &mut *arg.cast::<HybCdictCb>();
@@ -49,7 +48,8 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
     unsafe {
         pg_try(move || {
             let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
-            let scratch = sift_mem_allocset_create(cur, c"sift compact plan joinable".as_ptr());
+            let scratch =
+                (crate::host::bindings().crt.sift_mem_allocset_create)(cur, c"sift compact plan joinable".as_ptr());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
             let cnt = at.len();
             let joinable = if let Ok(buf) =
@@ -76,7 +76,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                 false
             };
             drop(_mcxt);
-            crate::host::sift_mem_delete_release(scratch.cast());
+            (crate::host::bindings().crt.sift_mem_delete_release)(scratch.cast());
             joinable
         })
     }

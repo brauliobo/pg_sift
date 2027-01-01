@@ -211,10 +211,10 @@ pub unsafe fn note_part_flushed(rel: &HostRel, compressed: bool, runs: &[(u32, u
 /// Has PostgreSQL call these functions at the end of each transaction and subtransaction from now on.
 pub fn call_at_end(registered: &Cell<bool>, xact: CXactCb, subxact: CSubXactCb) -> Result<(), SiftError> {
     guard(|| {
-        crate::host::sift_xact_touch();
+        (crate::host::bindings().crt.sift_xact_touch)();
         if !registered.get() {
-            crate::host::sift_xact_callback(xact, ptr::null_mut());
-            crate::host::sift_subxact_callback(subxact, ptr::null_mut());
+            (crate::host::bindings().crt.sift_xact_callback)(xact, ptr::null_mut());
+            (crate::host::bindings().crt.sift_subxact_callback)(subxact, ptr::null_mut());
             registered.set(true);
         }
     })?;

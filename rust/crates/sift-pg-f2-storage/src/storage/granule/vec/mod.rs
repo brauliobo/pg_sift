@@ -14,7 +14,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16, SIFT_MASK_ALL_ONE, SIFT_MASK_ALL_ZERO,
     SIFT_MASK_BITS, SIFT_VEC_ALIGN, SIFT_VEC_LEN, SIFT_VEC_PAD, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DICT32, SVEC_F64,
     SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW, SVEC_UUID, cc_cap32, chunk_keyp,
-    chunk_zeroed, exc_mask_bytes, sift_cc_close, sift_cc_rs_handle, sift_r3_mcxt_current, vec_cell_size, vstr_make,
+    chunk_zeroed, exc_mask_bytes, sift_r3_mcxt_current, vec_cell_size, vstr_make,
 };
 use crate::f2::storage::codec::core::{sift_rs_cc_decode, sift_rs_cc_decode_range};
 use crate::f2::storage::common::{corrupt_err, invalid_err, scope_alloc_t, scope_free, unsupported_err};
@@ -148,7 +148,7 @@ pub fn vec_cursor_open_impl(
 pub(crate) fn vec_cursor_close_impl(cur: &mut CGranVecCursor) {
     unsafe {
         if !cur.cc.is_null() {
-            sift_cc_close(cur.cc.cast());
+            (crate::host::bindings().runtime.sift_cc_close)(cur.cc.cast());
         }
         if cur.dict_ready && !cur.dict.part {
             scope_free(cur.dict.off.cast_mut());
@@ -223,7 +223,7 @@ fn cursor_ints(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[i64],
         if cur.cc.is_null() {
             chunk_ints_impl(&cur.chunk, k0, k1, opt_slice_mut(out, n.max(0) as usize))?;
         } else {
-            let rs = sift_cc_rs_handle(cur.cc);
+            let rs = (crate::host::bindings().runtime.sift_cc_rs_handle)(cur.cc);
             if n == cur.chunk.nnonnull {
                 sift_rs_cc_decode(rs, out)?;
             } else {
@@ -522,7 +522,7 @@ fn granule_decode_vec_impl<'a>(
             cur.dict_ready = false;
         }
         if !cur.cc.is_null() {
-            sift_cc_close(cur.cc.cast());
+            (crate::host::bindings().runtime.sift_cc_close)(cur.cc.cast());
             cur.cc = ptr::null_mut();
         }
         if cur.exc.is_null() {

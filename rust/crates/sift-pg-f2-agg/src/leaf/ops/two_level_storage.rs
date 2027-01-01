@@ -1,4 +1,4 @@
-use crate::two::core::abi::{CMemoryContextCallback, CSiftPartDict, CSiftPreaggCubeStats, CSiftPreaggStored};
+use crate::two::core::abi::{CSiftPartDict, CSiftPreaggCubeStats, CSiftPreaggStored};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList};
@@ -14,11 +14,8 @@ pub(crate) use sift_pg_f2_storage::storage::leaf::{
     pg_chunk_cx as sift_f2pg_two_chunk_cx, pg_mcxt_alloc as sift_f2pg_two_mcxt_alloc,
     pg_mcxt_current as sift_f2pg_two_mcxt_current, pg_pfree as sift_f2pg_two_pfree,
 };
-use sift_pg_f2_storage::storage::leaf::{pg_list_free, pg_list_nth, pg_register_reset};
+use sift_pg_f2_storage::storage::leaf::{pg_list_free, pg_list_nth};
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-pub(crate) unsafe fn sift_f2pg_two_mcxt_reg_cb(cx: *mut HostMemCtx, cb: *mut CMemoryContextCallback) {
-    unsafe { pg_register_reset(cx.as_ref(), cb.cast()) };
-}
 pub(crate) unsafe fn sift_f2pg_two_list_copy(
     list: *const PgList,
     is_oid: bool,
@@ -67,11 +64,13 @@ pub(crate) unsafe fn sift_f2pg_two_list_free(list: *mut PgList) {
     unsafe { pg_list_free(list) };
 }
 pub(crate) unsafe fn sift_f2pg_two_list_expr_type(list: *const sift_abi::PgList, idx: c_int) -> u32 {
-    let a = unsafe { leaf::primitives::ExprType::new(3, pg_list_nth(list.cast(), idx).cast()).query() };
+    let a = unsafe {
+        leaf::primitives::ExprType::new(3, pg_list_nth(list.cast::<sift_abi::PgList>().as_ref(), idx).cast()).query()
+    };
     a.oid0
 }
 pub(crate) unsafe fn sift_f2pg_two_list_nth_ptr(list: *const PgList, idx: c_int) -> *mut c_void {
-    unsafe { pg_list_nth(list, idx) }
+    unsafe { pg_list_nth(list.as_ref(), idx) }
 }
 pub(crate) unsafe fn sift_f2pg_two_tupdesc_atttypid(desc: *mut sift_abi::PgTupleDesc, att: c_int) -> u32 {
     let a = unsafe { leaf::primitives::TupleDescAttr::new(9, att, desc.cast()).query() };
@@ -209,8 +208,10 @@ pub(crate) fn sift_f2pg_two_make_ecxt() -> Result<*mut c_void, SiftError> {
     Ok(a.arg0.cast())
 }
 pub(crate) unsafe fn sift_f2pg_two_init_expr(l: *const c_void, idx: c_int) -> Result<*mut c_void, SiftError> {
-    let mut a =
-        leaf::custom_scan::ExecInitExpr { arg0: unsafe { pg_list_nth(l.cast(), idx).cast() }, ..Default::default() };
+    let mut a = leaf::custom_scan::ExecInitExpr {
+        arg0: unsafe { pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), idx).cast() },
+        ..Default::default()
+    };
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
 }

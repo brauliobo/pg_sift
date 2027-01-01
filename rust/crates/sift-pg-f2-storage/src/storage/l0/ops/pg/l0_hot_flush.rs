@@ -19,7 +19,6 @@ use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::compact::runner::part_io::sift_compact_release_outputs_quiet;
-use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_page_write_cost;
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
 use crate::f2::storage::l0::gc_retire::{dir_release, release_pages};
 use crate::f2::storage::l0::ops::href::SIFT_L0_REC_PAGES;
@@ -215,8 +214,12 @@ impl HotFlush<'_, '_> {
             return Ok(has_room);
         };
         // SAFETY: the relation is open.
-        let new_pages =
-            unsafe { sift_maint_page_write_cost(self.pages.rel.as_ptr(), 24 + 4 * SIFT_L0_SHARD_ABS_MAX as u64) };
+        let new_pages = unsafe {
+            (crate::host::bindings().maint.sift_maint_page_write_cost)(
+                self.pages.rel.as_ptr(),
+                24 + 4 * SIFT_L0_SHARD_ABS_MAX as u64,
+            )
+        };
         let has_room = self.has_room(bytes.saturating_add(new_pages))?;
         if has_room {
             self.seal(slab)?;

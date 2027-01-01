@@ -2,7 +2,6 @@ use super::{CCdScanInfo, CF2KeyRange};
 pub(super) use crate::f2::storage::abi::sift_f2st_phase_visit as cd_phase;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
 use crate::f2::storage::l0::ops::CStageBy;
-use crate::host::{sift_cache_create_context, sift_horizon};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -33,7 +32,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_cd_pg_tmp_write(fd: c_int, buf: *mut u8, off: i64);
     pub(crate) fn sift_cd_pg_corrupt_try(rel: *mut HostRel, msg: *const c_char, part_id: u64, has_part: bool);
 }
-pub use crate::host::sift_col_track_on;
 use crate::pg::externs::sift_f2_invalidator_register;
 pub(super) unsafe fn cd_gate(gate: unsafe extern "C" fn()) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(move || gate()) }
@@ -69,11 +67,12 @@ unsafe extern "C" fn cd_subxact_cb_rs(event: c_int, _my_subid: u32, _parent_subi
 pub(crate) fn sift_cd_pg_remap_init_try() -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
-            let cx = sift_cache_create_context(c"sift cache f2 col delta remaps".as_ptr());
-            crate::host::sift_cache_register(&CD_REMAP_KIND.0);
+            let cx =
+                (crate::host::bindings().crt.sift_cache_create_context)(c"sift cache f2 col delta remaps".as_ptr());
+            (crate::host::bindings().crt.sift_cache_register)(&CD_REMAP_KIND.0);
             sift_f2_invalidator_register(super::remap::sift_rs_cd_remap_inval_cb);
-            let _ = crate::host::sift_xact_callback(Some(cd_xact_cb_rs), ptr::null_mut());
-            crate::host::sift_subxact_callback(Some(cd_subxact_cb_rs), ptr::null_mut());
+            let _ = (crate::host::bindings().crt.sift_xact_callback)(Some(cd_xact_cb_rs), ptr::null_mut());
+            (crate::host::bindings().crt.sift_subxact_callback)(Some(cd_subxact_cb_rs), ptr::null_mut());
             cx
         })
     }
@@ -82,7 +81,7 @@ pub(crate) fn horizon_pinned(rel: &HostRel) -> Result<bool, sift_host::SiftError
     unsafe {
         let xid = GetTopFullTransactionIdIfAny().value;
         let target = if xid != 0 { xid } else { xact::next_full_xid() };
-        sift_pg_base::pg::pg_try_call(move || sift_horizon(rel.as_ptr()).value < target)
+        sift_pg_base::pg::pg_try_call(move || (crate::host::bindings().crt.sift_horizon)(rel.as_ptr()).value < target)
     }
 }
 pub(crate) unsafe fn sift_cd_pg_serial_err_try(

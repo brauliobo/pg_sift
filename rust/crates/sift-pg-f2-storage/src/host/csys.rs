@@ -1,44 +1,22 @@
 use super::*;
-fn host() -> &'static CsysHost {
-    &super::host().csys
-}
-sift_pg_base::host_table! {
-CsysHost;
-c_unsafe fn sift_dsm_attach(
-    name: *const c_char,
-    size: usize,
-    init: SiftDsmInitFn,
-    failed: *mut bool,
-    what: *const c_char,
-    guc: *const c_char,
-    test_fail: bool,
-) -> *mut c_void;
-c_unsafe fn sift_dsm_find(name: *const c_char, size: *mut usize) -> *mut c_void;
-c_unsafe fn sift_dsm_try(name: *const c_char, size: usize, init: SiftDsmInitFn) -> *mut c_void;
-c_unsafe fn sift_dsm_try_warm(name: *const c_char, size: usize, init: SiftDsmInitFn, area: bool) -> *mut c_void;
-c_safe fn sift_dsm_why() -> *const c_char;
-c_safe fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_char;
-rs_unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool);
-rs_unsafe fn vis_begin(
-    v: *mut sift_pg_base::abi::engine::CSiftVis,
-    heap: *mut sift_abi::HostRel,
-    snapshot: *mut sift_abi::HostSnap,
-    index: *mut sift_abi::HostRel,
-    dir_version: u32,
-) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn vis_visible_blocks(v: *mut sift_pg_base::abi::engine::CSiftVis, blocks: &[u32], bits: &mut [u64]) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn vis_filter_page(
-    v: *mut sift_pg_base::abi::engine::CSiftVis,
-    blk: u32,
-    rows: &mut [u64; sift_abi::format::SIFT_OFFMASK_WORDS],
-) -> Result<c_int, sift_host::SiftError>;
-rs_unsafe fn vis_range_visible(v: *mut sift_pg_base::abi::engine::CSiftVis, lo: u32, hi: u32) -> Result<bool, sift_host::SiftError>;
-rs_unsafe fn vis_stream(
-    v: *mut sift_pg_base::abi::engine::CSiftVis,
-    next: sift_pg_base::abi::engine::SiftVisNextFn,
-    arg: *mut c_void,
-    whole: bool,
-) -> Result<(), sift_host::SiftError>;
-c_unsafe fn sift_vis_end(v: *mut sift_pg_base::abi::engine::CSiftVis);
-c_unsafe fn sift_vis_stream_end(v: *mut sift_pg_base::abi::engine::CSiftVis);
+#[derive(Debug)]
+pub struct CsysHost {
+    pub sift_dsm_attach: sift_pg_base::host_type!(
+        c_unsafe,
+        (*const c_char, usize, SiftDsmInitFn, *mut bool, *const c_char, *const c_char, bool),
+        *mut c_void
+    ),
+    pub sift_dsm_find: sift_pg_base::host_type!(c_unsafe, (*const c_char, *mut usize), *mut c_void),
+    pub sift_dsm_try: sift_pg_base::host_type!(c_unsafe, (*const c_char, usize, SiftDsmInitFn), *mut c_void),
+    pub sift_dsm_try_warm: sift_pg_base::host_type!(c_unsafe, (*const c_char, usize, SiftDsmInitFn, bool), *mut c_void),
+    pub sift_dsm_why: sift_pg_base::host_type!(c_safe, (), *const c_char),
+    pub sift_api_shrink_blocked_by: sift_pg_base::host_type!(c_safe, (u16), *const c_char),
+    pub sift_inspect_set_busy: sift_pg_base::host_type!(rs_unsafe, (*mut CApiSpace, bool), ()),
+    pub vis_begin: sift_pg_base::host_type!(rs_unsafe, (*mut sift_pg_base::abi::engine::CSiftVis, *mut sift_abi::HostRel, *mut sift_abi::HostSnap, *mut sift_abi::HostRel, u32), Result<(), sift_host::SiftError>),
+    pub vis_visible_blocks: sift_pg_base::host_type!(rs_unsafe, (*mut sift_pg_base::abi::engine::CSiftVis, &[u32], &mut [u64]), Result<(), sift_host::SiftError>),
+    pub vis_filter_page: sift_pg_base::host_type!(rs_unsafe, (*mut sift_pg_base::abi::engine::CSiftVis, u32, &mut [u64; sift_abi::format::SIFT_OFFMASK_WORDS]), Result<c_int, sift_host::SiftError>),
+    pub vis_range_visible: sift_pg_base::host_type!(rs_unsafe, (*mut sift_pg_base::abi::engine::CSiftVis, u32, u32), Result<bool, sift_host::SiftError>),
+    pub vis_stream: sift_pg_base::host_type!(rs_unsafe, (*mut sift_pg_base::abi::engine::CSiftVis, sift_pg_base::abi::engine::SiftVisNextFn, *mut c_void, bool), Result<(), sift_host::SiftError>),
+    pub sift_vis_end: sift_pg_base::host_type!(c_unsafe, (*mut sift_pg_base::abi::engine::CSiftVis), ()),
+    pub sift_vis_stream_end: sift_pg_base::host_type!(c_unsafe, (*mut sift_pg_base::abi::engine::CSiftVis), ()),
 }

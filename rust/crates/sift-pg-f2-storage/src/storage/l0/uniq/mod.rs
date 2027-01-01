@@ -101,8 +101,6 @@ const _: () = assert!(core::mem::size_of::<CPlanPartList>() == 32);
 const _: () = assert!(core::mem::size_of::<CF2KeyRange>() == 104);
 const _: () = assert!(core::mem::size_of::<CF2KeySet>() == 1816);
 pub use crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt as sift_r3_uniq_top_xact_cx;
-pub use crate::host::sift_cache_limit_bytes as sift_r3_uniq_cache_limit_bytes;
-pub use crate::host::sift_cache_used_in_xact as sift_r3_uniq_cache_used_in_xact;
 #[inline]
 pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
     unsafe { (*rel).locator() }

@@ -241,7 +241,8 @@ impl ShardLocks {
         let at = CRelFileLocator { spc_oid: at.spc_oid, db_oid: at.db_oid, rel_number: at.rel_number };
         let shards = 0..nshards.min(SIFT_L0_SHARD_ABS_MAX as u32);
         // SAFETY: the function reads the locator.
-        let stripe = |shard| unsafe { crate::host::sift_part_shard_stripe(&raw const at, part_id, shard) };
+        let stripe =
+            |shard| unsafe { (crate::host::bindings().crt.sift_part_shard_stripe)(&raw const at, part_id, shard) };
         let mut stripes: Vec<_> = shards.map(stripe).collect();
         stripes.sort_unstable();
         stripes.dedup();

@@ -1,5 +1,5 @@
 use crate::hooks::{
-    caches_sift_cache_commit as sift_cache_commit, caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
+    cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes, caches_sift_cache_commit as sift_cache_commit,
     caches_sift_cache_room as sift_cache_room, note_mapped_bytes, sift_cache_cx_bytes, sift_cache_resync_context,
     sift_shm_dhash_insert_capped, sift_shm_dhash_visit, sift_shm_mem_pressure,
 };

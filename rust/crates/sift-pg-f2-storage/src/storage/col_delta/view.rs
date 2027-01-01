@@ -3,7 +3,6 @@ use crate::f2::manifest::col_delta_idx::patch_next;
 use crate::f2::manifest::col_delta_overlay::iter::{sift_col_delta_gran_map, sift_col_delta_patches_all};
 use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter};
 use crate::f2::storage::col_delta::CD_ATT_TID_REMAP;
-use crate::host::f2c_phase_visit;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -25,7 +24,7 @@ impl<'a> PartDeltas<'a> {
     pub fn granules(self) -> impl Iterator<Item = GranuleDeltas<'a>> {
         // SAFETY: a finished map has `ndirty_granules` granules at `grans`.
         unsafe { opt_slice(self.0.grans.cast_const(), self.0.ndirty_granules as usize) }.iter().map(|granule| {
-            f2c_phase_visit(PHASE_PATCH_NEXT);
+            (crate::host::bindings().preagg.f2c_phase_visit)(PHASE_PATCH_NEXT);
             GranuleDeltas(granule)
         })
     }
@@ -36,7 +35,7 @@ impl<'a> PartDeltas<'a> {
 /// # Safety
 /// The map and its granules stay allocated and unchanged through the borrow.
 pub unsafe fn granule_changes(map: Option<&CSiftColDeltaPartMap>, g: u32) -> Option<&CSiftColDeltaGranMap> {
-    f2c_phase_visit(PHASE_PATCH_CHANGES);
+    (crate::host::bindings().preagg.f2c_phase_visit)(PHASE_PATCH_CHANGES);
     unsafe { sift_col_delta_gran_map(map?, g).as_ref() }
 }
 /// The changed cells of one granule, by column and row.

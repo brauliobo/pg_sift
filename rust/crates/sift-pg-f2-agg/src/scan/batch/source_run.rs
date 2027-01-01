@@ -1,7 +1,6 @@
 use super::bridge::{agg_in_vec_parts, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
 use crate::common::{call_eb, result_to_status};
-use crate::scan::fill::pg_scan::{pg_list_len, pg_list_nth};
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
 use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
 use crate::source::pred::CColView;
@@ -26,6 +25,7 @@ use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 unsafe fn set_bit(bm: *mut u64, bit: usize) {
@@ -114,7 +114,7 @@ unsafe fn cursor_start(s: &mut JoinSrc, part: *mut sift_abi::handles::SiftPart) 
 }
 unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
     unsafe {
-        let cur_len = pg_list_len(s.run.cast()) as c_int;
+        let cur_len = pg_list_len(s.run.cast::<sift_abi::PgList>().as_ref());
         if s.next_part == cur_len {
             host_mcxt_reset(s.run_cx)?;
             s.run = sift_pg_base::pg::pg_try_call(|| {
@@ -122,17 +122,17 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
             })?
             .cast();
             s.next_part = 0;
-            let nlen = pg_list_len(s.run.cast());
-            s.heap_of = alloc_typed_in::<*mut Cursor>(s.run_cx, nlen.max(1), false)?;
+            let nlen = pg_list_len(s.run.cast::<sift_abi::PgList>().as_ref());
+            s.heap_of = alloc_typed_in::<*mut Cursor>(s.run_cx, nlen.max(1) as usize, false)?;
             if s.run.is_null() {
                 return Ok(false);
             }
         }
-        let rlen = pg_list_len(s.run.cast()) as c_int;
+        let rlen = pg_list_len(s.run.cast::<sift_abi::PgList>().as_ref());
         loop {
             let idx = s.next_part;
             s.next_part += 1;
-            let part = pg_list_nth(s.run.cast(), idx as usize);
+            let part = pg_list_nth(s.run.cast::<sift_abi::PgList>().as_ref(), idx);
             cursor_start(s, part.cast())?;
             if !(s.sorted && s.next_part < rlen) {
                 break;

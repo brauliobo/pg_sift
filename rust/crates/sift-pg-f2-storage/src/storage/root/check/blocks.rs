@@ -4,7 +4,6 @@ use super::prims::{
 };
 use crate::f2::storage::common::{corrupt_err, pg_rs_call};
 use crate::guard::run_ffi;
-use crate::host::sift_mem_trim_os;
 use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -115,7 +114,7 @@ unsafe fn check_blocks_impl(rel: &HostRel) -> Result<(), SiftError> {
                 "{missing} blocks below the high-water mark are named by no part, list, chain or free list, the first is block {first}.",
             )));
         }
-        sift_mem_trim_os();
+        (crate::host::bindings().crt.sift_mem_trim_os)();
         Ok(())
     }
 }

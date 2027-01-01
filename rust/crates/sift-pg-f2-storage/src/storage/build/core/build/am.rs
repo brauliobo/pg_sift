@@ -22,7 +22,6 @@ use crate::f2::storage::build::core::staging::{pool_memory, spills_at_once};
 use crate::f2::storage::codec::p1::merge::WorkerSummary;
 use crate::f2::storage::codec::p1::sift_r3_p1_build_shared_codecs;
 use crate::f2::storage::common::scope_alloc;
-use crate::host::sift_progress_build_unit;
 
 /// C-ABI mirror of `IndexBuildResult` (16 bytes).
 #[repr(C)]
@@ -59,7 +58,7 @@ impl Build {
         self.fuse_flush()?;
         show_phase(c"write", 1);
         self.commit_ranges()?;
-        sift_progress_build_unit();
+        (crate::host::bindings().crt.sift_progress_build_unit)();
         self.fuse_finish(flags.is_concurrent)
     }
 

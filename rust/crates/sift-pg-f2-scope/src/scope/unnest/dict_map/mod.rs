@@ -160,7 +160,7 @@ fn is_elem0_key(x: &CSiftAggExt, d: usize, k: usize) -> Option<(u32, *mut c_void
         if xd.kx[k] == 0 {
             return (xd.fsrc[k] == UN_SRC_ELEM && xd.fslot[k] == 0).then_some((0, ptr::null_mut()));
         }
-        let ke = sift_r3_pg_list_nth(x.kexpr.cast(), xd.kx[k] - 1);
+        let ke = sift_r3_pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), xd.kx[k] - 1);
         let var_idx = u_pg_kexpr_var(ke);
         if var_idx < 0 || var_idx >= x.nrcol {
             return None;

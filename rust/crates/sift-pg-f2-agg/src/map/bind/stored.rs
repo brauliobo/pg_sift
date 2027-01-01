@@ -366,7 +366,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         ext.dead_left_dim = -1;
         ext.mapping_entity_dim = -1;
         ext.mapped_raw_leaf = -1;
-        ext.njexpr = sift_pg_map_list_len(xr.jexpr.cast());
+        ext.njexpr = sift_pg_map_list_len(xr.jexpr.cast::<sift_abi::PgList>().as_ref());
         if ext.njexpr > SIFT_AGG_MAX_KEYS as c_int {
             return Ok(false);
         }

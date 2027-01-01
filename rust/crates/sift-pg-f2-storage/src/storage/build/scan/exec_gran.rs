@@ -29,8 +29,6 @@ use crate::f2::storage::part::point_dir::candidates::{sift_point_cands_next, sif
 use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
 use crate::f2::storage::store::types_scan::CSiftDictPredCache;
 use crate::host::SiftConjunctInit;
-use crate::host::sift_f2_pending_granule;
-use crate::host::{sift_f2_scan_bridge_granule_miss, sift_f2_scan_tid_granule_miss};
 use core::ffi::c_int;
 use core::ptr::{self, from_ref};
 use sift_abi::format::SIFT_GRANULE_ROWS;
@@ -139,7 +137,8 @@ unsafe fn granule_ruled_out(
         let info = CScanPgInfo::load(s);
         let part = &*pin.part;
         let tix_ptr = tix.map_or(ptr::null(), |t| t.as_ptr().cast());
-        let bridge_miss = sift_f2_scan_bridge_granule_miss(s.as_ptr(), pp.cd_map, g, tix_ptr);
+        let bridge_miss =
+            (crate::host::bindings().agg.sift_f2_scan_bridge_granule_miss)(s.as_ptr(), pp.cd_map, g, tix_ptr);
         let router_miss = !bridge_miss
             && !info.router.is_null()
             && !sift_scope_router_wants(info.router.cast(), part.hdr().part_gen, g);
@@ -208,7 +207,7 @@ unsafe fn granule_ruled_out(
             sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
             return Ok(true);
         }
-        if sift_f2_scan_tid_granule_miss(s.as_ptr(), pp.cd_map, g, tix_ptr) {
+        if (crate::host::bindings().agg.sift_f2_scan_tid_granule_miss)(s.as_ptr(), pp.cd_map, g, tix_ptr) {
             sift_scan_pg_gran_stat(s, GSTAT_PRUNED_TID, 1);
             return Ok(true);
         }
@@ -293,7 +292,7 @@ unsafe fn scan_granules(
         for g in g0..g1 {
             check_interrupts()?;
             let tix_g = tix.and_then(|t| t.get(g as usize)).map_or(ptr::null(), |x| from_ref(x).cast());
-            let pend_hit = sift_f2_pending_granule(pp.cd_map, g, px_ptr, tix_g);
+            let pend_hit = (crate::host::bindings().agg.sift_f2_pending_granule)(pp.cd_map, g, px_ptr, tix_g);
             let nr = dir.and_then(|d| d.get(g as usize)).map_or(0, |gd| usize::from(gd.nrows));
             let mask = row_mask_for_granule(s, has_rm, g, nr);
             if g == win.end && info.preloaded.is_null() {

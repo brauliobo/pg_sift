@@ -24,7 +24,7 @@ use sift_pg_base::guard;
 pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     old: *const SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
-    log: *const CSiftLineageLog,
+    log: *const CSiftLineageLog<'_>,
     aff: *mut V3AffPart,
     naff: u32,
     naff_runs: u32,

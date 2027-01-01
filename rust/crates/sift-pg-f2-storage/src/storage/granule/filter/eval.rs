@@ -87,15 +87,15 @@ pub(super) unsafe fn numeric_dense(
                 let mut kb = [0u8; 8];
                 sift_pg_base::guard::copy_opt(c.body.cast::<u8>(), kb.as_mut_ptr(), 8);
                 let key = i64::from_ne_bytes(kb);
-                let hit = sift_ctest_key(&cp.ct, key);
+                let hit = (crate::host::bindings().f1.sift_ctest_key)(&cp.ct, key);
                 return Ok(if hit { SIFT_CFILT_ALL_TRUE } else { SIFT_CFILT_ALL_FALSE });
             }
             SIFT_CENC_BOOL_BITS => {
                 if (c.body_len as u64) < (nn as u64).div_ceil(8) {
                     return Err(corrupt_err(format!("sift: a boolean chunk is shorter than its {nn} values")));
                 }
-                let p0 = sift_ctest_key(&cp.ct, 0);
-                let p1 = sift_ctest_key(&cp.ct, 1);
+                let p0 = (crate::host::bindings().f1.sift_ctest_key)(&cp.ct, 0);
+                let p1 = (crate::host::bindings().f1.sift_ctest_key)(&cp.ct, 1);
                 let r = sift_cf_bool(c.body.cast::<u8>(), nn, p0, p1, dense.as_mut_ptr());
                 return Ok(match r {
                     SiftCfResult::False => SIFT_CFILT_ALL_FALSE,

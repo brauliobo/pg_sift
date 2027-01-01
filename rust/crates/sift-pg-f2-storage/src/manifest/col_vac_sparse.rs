@@ -32,7 +32,7 @@ const _: () = assert!(size_of::<CSiftByteRange>() == 16);
 const _: () = assert!(size_of::<CSiftTidHashHdr>() == 16);
 const _: () = assert!(size_of::<CSiftGranuleDesc>() == 64);
 fn sift_r3_vac_maint_budget(div: c_int) -> usize {
-    crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), div, 1)
+    (crate::host::bindings().crt.sift_mem_budget_bytes)(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), div, 1)
 }
 unsafe fn vac_open_part_masks(
     rel: &HostRel,

@@ -16,7 +16,6 @@ use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::root::rel::meta_ops::read_meta_inner;
 use crate::guard::call_host;
-use crate::host::count_derived_payloads;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -636,7 +635,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
             if is_derived {
                 // SAFETY: `g` keeps the relation open.
                 let index = &*g.rel;
-                match subxact(|| count_derived_payloads(index))? {
+                match subxact(|| (crate::host::bindings().preagg.count_derived_payloads)(index))? {
                     Ok(count) => parts = i64::from(count),
                     Err(error) => {
                         sift_rs_quar_consume_damage(error.sqlstate().0);

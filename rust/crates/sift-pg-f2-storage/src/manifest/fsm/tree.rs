@@ -13,7 +13,7 @@ use crate::f2::manifest::fsm::rt_sweep::{note_orphans, sweep_due, sweep_orphans}
 use crate::f2::manifest::page::Page;
 use crate::f2::manifest::pg_io::{
     rel_nblocks, sift_f2_pg_rel_is_index, sift_f2_pg_rel_is_new_file, sift_f2_pg_rel_needs_wal,
-    sift_f2_pg_standby_replay_floor, sift_f2_pg_struct_epoch_attach, sift_f2_pg_struct_epoch_floor,
+    sift_f2_pg_struct_epoch_attach, sift_f2_pg_struct_epoch_floor,
 };
 use crate::f2::manifest::{CSiftExtent, rel_handle};
 use crate::f2::storage::root::rel::meta_ops::read_meta_inner;
@@ -84,7 +84,7 @@ pub(crate) fn peek_struct_head(rel: &HostRel, struct_head: u32) -> Result<Struct
     }
     peek.needs_wal_live = sift_f2_pg_rel_needs_wal(rel) && !sift_f2_pg_rel_is_new_file(rel);
     if peek.needs_wal_live {
-        peek.replayed = sift_f2_pg_standby_replay_floor();
+        peek.replayed = (crate::host::bindings().crt.sift_standby_replay_floor)();
     }
     Ok(peek)
 }

@@ -47,6 +47,9 @@ macro_rules! plain {
 plain!(
     u32: 4,
     u64: 8,
+    sift_f2_compact::compact_xform_draft_abi_types::CSiftLineagePartRef: 32,
+    sift_f2_compact::compact_xform_draft_abi_types::CSiftLineageGranMap: 32,
+    sift_f2_compact::compact_xform_draft_abi_types::CSiftLineageFoldedRow: 24,
     CChunkRef: 16,
     sift_pg_col::host::types::CTidIndexEntry: 24,
     sift_pg_table::types::CPendDelRec: 16,

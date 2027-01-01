@@ -199,7 +199,7 @@ pub(crate) unsafe fn pp_f2_store_open(rel: *mut HostRel) -> Result<([*const c_vo
 pub(crate) unsafe fn sift_pg_pp_node_view(n: *const c_void, strip_relabel: bool, o: &mut CPgNodeView) {
     unsafe {
         opt_slice_mut((&raw mut *o).cast::<u8>(), size_of::<CPgNodeView>()).fill(0);
-        let a = node_view(n.cast(), strip_relabel);
+        let a = node_view(n.cast::<sift_abi::PgNode>().as_ref(), strip_relabel);
         let (k, fl, opno, coll, sub, args, inner): (u8, bool, u32, u32, c_int, *const c_void, *const c_void) = match a
             .kind
         {
@@ -303,13 +303,13 @@ pub(crate) unsafe fn pp_expr_array_values(
         let vs: *mut SiftColValue =
             crate::common::call_eb(|eb| pg_mcxt_alloc(None, n.max(1) * size_of::<SiftColValue>(), 0, true, Some(eb)))
                 .inspect_err(|_| {
-                    pg_pfree(da.arg0.cast());
-                    pg_pfree(da.arg1.cast());
+                    pg_pfree(da.arg0);
+                    pg_pfree(da.arg1);
                 })?
                 .cast();
         if vs.is_null() {
-            pg_pfree(da.arg0.cast());
-            pg_pfree(da.arg1.cast());
+            pg_pfree(da.arg0);
+            pg_pfree(da.arg1);
             return Ok(None);
         }
         let vs_sl = opt_slice_mut(vs, n);
@@ -333,8 +333,8 @@ pub(crate) unsafe fn pp_expr_array_values(
             }
             Ok(Some((vs, nv as c_int)))
         })();
-        pg_pfree(da.arg0.cast());
-        pg_pfree(da.arg1.cast());
+        pg_pfree(da.arg0);
+        pg_pfree(da.arg1);
         res
     }
 }
@@ -345,7 +345,7 @@ pub(crate) unsafe fn pp_expr_vqual_dict_pred(clause: *mut c_void) -> Result<Opti
     if a.arg0.is_null() {
         return Ok(None);
     }
-    let vu = unsafe { node_view(a.arg0.cast(), false) };
+    let vu = unsafe { node_view(a.arg0.cast::<sift_abi::PgNode>().as_ref(), false) };
     Ok(Some(CSiftPreaggDictPred {
         node: clause.cast(),
         attno: vu.attno as i16,
@@ -368,10 +368,10 @@ pub(crate) unsafe fn pp_expr_replace_rhs_placeholder(clause: *mut c_void) -> Res
         if node.is_null() {
             return Ok(None);
         }
-        let nu = node_view(node.cast(), false);
+        let nu = node_view(node.cast::<sift_abi::PgNode>().as_ref(), false);
         let sa = nu.kind == 7;
         let rhs = nu.second;
-        let ru = node_view(rhs.cast(), true);
+        let ru = node_view(rhs.cast::<sift_abi::PgNode>().as_ref(), true);
         let ptype = ru.type_id;
         let pcoll = ru.collation;
         let ptypmod = ru.typmod;
@@ -390,7 +390,7 @@ pub(crate) unsafe fn pp_expr_replace_rhs_placeholder(clause: *mut c_void) -> Res
         let mut mc =
             leaf::primitives::MakeConst::new(ptype, pcoll, if sa { -1 } else { ptypmod }, ti.index0, ph_val, ti.flag0);
         pg_try(|eb| mc.call(eb))?;
-        let raw_u = node_view(rhs.cast(), false);
+        let raw_u = node_view(rhs.cast::<sift_abi::PgNode>().as_ref(), false);
         let replacement = if raw_u.kind != 9 {
             let mut rl = leaf::primitives::MakeRelabelType::new(mc.arg0.cast(), rhs.cast());
             pg_try(|eb| rl.call(eb))?;

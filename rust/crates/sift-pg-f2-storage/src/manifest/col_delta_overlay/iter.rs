@@ -40,7 +40,10 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
 pub fn sift_rs_col_delta_part_map_context(cx: McxtRef<'_>) -> Result<sift_pg_base::pg::PgMemCtx<'_>, SiftError> {
     unsafe {
         let p = sift_pg_base::pg::pg_try_call(|| {
-            crate::host::sift_cache_create_context_in(cx.as_ptr(), c"sift cache f2 column delta part map".as_ptr())
+            (crate::host::bindings().crt.sift_cache_create_context_in)(
+                cx.as_ptr(),
+                c"sift cache f2 column delta part map".as_ptr(),
+            )
         })?;
         sift_pg_base::pg::PgMemCtx::from_owned(p).ok_or_else(crate::manifest::oom_err)
     }
@@ -53,7 +56,9 @@ pub unsafe fn sift_rs_col_delta_part_map_share(
         let mut root = PM_ROOT.load(AtomicOrdering::Relaxed);
         if root.is_null() {
             root = sift_pg_base::pg::pg_try_call(|| {
-                crate::host::sift_cache_create_context(c"sift cache f2 column delta part maps".as_ptr())
+                (crate::host::bindings().crt.sift_cache_create_context)(
+                    c"sift cache f2 column delta part maps".as_ptr(),
+                )
             })?;
             PM_ROOT.store(root, AtomicOrdering::Relaxed);
         }
@@ -94,8 +99,8 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
                     let under_bytes = if under.is_null() { 0 } else { (*under).bytes };
                     let freed = m.bytes.saturating_sub(under_bytes);
                     let cx = m.cx;
-                    sift_r3_cache_delete_context(cx);
-                    sift_r3_mem_release_os(freed);
+                    (crate::host::bindings().crt.sift_cache_delete_context)(cx);
+                    (crate::host::bindings().crt.sift_mem_release_os)(freed);
                     map = under;
                 } else {
                     return Ok(());

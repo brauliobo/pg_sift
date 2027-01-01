@@ -11,7 +11,7 @@ use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_section_data_rs, part_sections_rs};
 use crate::f2::storage::test_sql::host::{RelGuard, err_msg};
 use crate::f2::storage::test_sql::requests;
-use crate::host::{SiftDerivedRecord, sift_preagg_copy_sketches, sift_preagg_distinct_unpack, sift_preagg_v2_assemble};
+use crate::host::SiftDerivedRecord;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -156,7 +156,7 @@ where
             .collect();
         let mut nlen = 0u64;
         let repacked = {
-            sift_preagg_v2_assemble(
+            (crate::host::bindings().preagg.sift_preagg_v2_assemble)(
                 ncubes as c_int,
                 cds.as_ptr(),
                 sketches.as_ptr(),
@@ -216,7 +216,7 @@ fn repack_legacy_dist_ref(
         let mut mult = vec![0u32; F2T_PAG_DIST_PACKED_MAX];
         let src = &sec[dist_off as usize + ref_.off as usize..];
         let n = unsafe {
-            sift_preagg_distinct_unpack(
+            (crate::host::bindings().preagg.sift_preagg_distinct_unpack)(
                 ref_,
                 src.as_ptr(),
                 vals.as_mut_ptr(),
@@ -323,7 +323,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                 if cd.nsketches != 0 {
                     ldist_buf.len = 0;
                     let ok = {
-                        sift_preagg_copy_sketches(
+                        (crate::host::bindings().preagg.sift_preagg_copy_sketches)(
                             (&raw const *cd),
                             cells[k].data.add(off).cast(),
                             sec.as_ptr().cast(),

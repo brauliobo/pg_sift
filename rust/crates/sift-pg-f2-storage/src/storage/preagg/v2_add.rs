@@ -10,10 +10,7 @@ use crate::f2::storage::preagg::v2_stage::{
     CPreaggBuild, build_cube_bytes, build_granule_cells_impl, build_seal_impl, sift_preagg_build_fits, stage_run_impl,
 };
 use crate::f2::storage::preagg::v2_wire::align8;
-use crate::host::sift_f2c_limit_preagg_off_max;
-use crate::host::sift_preagg_v2_cube_granule;
-use crate::host::sift_preagg_v2_finish_ng;
-use crate::host::{SiftColIn, SiftDictEnc, SiftPreaggSketchRef, sift_preagg_distinct_remap};
+use crate::host::{SiftColIn, SiftDictEnc, SiftPreaggSketchRef};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -75,7 +72,7 @@ pub unsafe fn sift_preagg_v2_member_rows(b: *const CPreaggBuild) -> u64 {
     unsafe { b.as_ref() }.map_or(0, |bld| bld.member_rows)
 }
 pub unsafe extern "C" fn sift_preagg_v2_finish(b: *mut CPreaggBuild, len: *mut u64) -> *mut c_void {
-    unsafe { sift_preagg_v2_finish_ng(b, (*b).ng, len) }
+    unsafe { (crate::host::bindings().preagg.sift_preagg_v2_finish_ng)(b, (*b).ng, len) }
 }
 /* ---- SIFT_RS_CALL Entrypoints ---- */
 pub unsafe fn sift_rs_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) -> Result<(), sift_host::SiftError> {
@@ -116,7 +113,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
 ) -> Result<(), SiftError> {
     unsafe {
         let bld = &mut *b;
-        let off_max = sift_f2c_limit_preagg_off_max();
+        let off_max = (crate::host::bindings().preagg.sift_f2c_limit_preagg_off_max)();
         let dir_bytes = align8((u64::from(bld.ng) + 1) * 4);
         let nc = bld.plan.ncubes.max(0) as usize;
         let mut used_all = 32u64 + (nc as u64) * (152 + dir_bytes) + bld.dist.len;
@@ -143,7 +140,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                     if self.active {
                         let _ = unsafe {
                             pg_try_call(|| {
-                                sift_preagg_v2_cube_granule(
+                                (crate::host::bindings().preagg.sift_preagg_v2_cube_granule)(
                                     ptr::null(),
                                     ptr::null(),
                                     ptr::null(),
@@ -166,7 +163,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
             let mut _hoist_guard = HoistedBorrowGuard { plan: (&raw const bld.plan).cast(), active: false };
             if nc > 1 {
                 _hoist_guard.active = pg_try_call(|| {
-                    sift_preagg_v2_cube_granule(
+                    (crate::host::bindings().preagg.sift_preagg_v2_cube_granule)(
                         ptr::null(),
                         ptr::null(),
                         cols,
@@ -193,7 +190,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 let mut ok = (*bld.budget).fits(exempt, elements, min_bytes);
                 if ok {
                     let gran_ok = pg_try_call(|| {
-                        sift_preagg_v2_cube_granule(
+                        (crate::host::bindings().preagg.sift_preagg_v2_cube_granule)(
                             &bld.plan.cube[k],
                             bld.plan.sketches[k].as_ptr(),
                             cols,
@@ -364,7 +361,9 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                                 && let Some(dict) = dict_opt
                                 && !dict.row_codes.is_null()
                             {
-                                *r = sift_preagg_distinct_remap(&mut dist, r, bytes_ptr, dp);
+                                *r = (crate::host::bindings().preagg.sift_preagg_distinct_remap)(
+                                    &mut dist, r, bytes_ptr, dp,
+                                );
                                 if r.mode == SIFT_PDIST_OVERFLOW {
                                     grp.flags |= SIFT_PGRP_DIST_OVERFLOW;
                                 }

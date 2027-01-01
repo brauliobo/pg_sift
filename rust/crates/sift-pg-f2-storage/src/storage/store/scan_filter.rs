@@ -19,7 +19,7 @@ use crate::f2::storage::part::pin_scan::pin_dyn_part;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::prune::{sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-use crate::host::{CSiftStoreTimeWindow, SiftConjunctInit, sift_f2_undecided, sift_store_time_may_hold};
+use crate::host::{CSiftStoreTimeWindow, SiftConjunctInit};
 use crate::storage::store::pg::{
     pg_col_delta_granule, pg_gbuf_ensure_chunks, pg_part_dict_load, pg_pin_exc, pg_pin_zones,
 };
@@ -60,7 +60,13 @@ pub fn store_partition_in_window_impl(
             sift_f2_l0_bounds_wanted(core::ptr::from_ref(tv).cast(), s.ks.as_ptr().cast(), &raw const s.tw, key_sig);
         for k in 0..2 {
             let w = CSiftStoreTimeWindow { r#use: s.tw.ruse[k], lo: s.tw.lo[k], hi: s.tw.hi[k] };
-            let ok = sift_store_time_may_hold(&w, true, e.time_min[k], e.time_max[k], dirty[k]);
+            let ok = (crate::host::bindings().agg.sift_store_time_may_hold)(
+                &w,
+                true,
+                e.time_min[k],
+                e.time_max[k],
+                dirty[k],
+            );
             if !ok && !slab_ok {
                 return false;
             }
@@ -208,7 +214,7 @@ impl PartFilter for StorePartHost<'_> {
             }
             if flags != 0
                 && let Some(cdef) = pv.sv.schema.and_then(|sv| sv.col_ptr(pr.col as usize))
-                && sift_f2_undecided(cdef.cast(), core::ptr::from_ref(pr).cast())
+                && (crate::host::bindings().agg.sift_f2_undecided)(cdef.cast(), core::ptr::from_ref(pr).cast())
             {
                 flags |= SIFT_BIND_UNDECIDED;
             }

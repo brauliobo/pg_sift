@@ -19,13 +19,13 @@ use super::{CSiftPartSpec, sift_cdi_cache_staged_changed, sift_r3_stg_host_event
 use crate::f2::consts::SIFT_STAGE_FLUSH;
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
 use crate::f2::storage::l0::del::route_slab::{route_deletes, route_finish_impl, route_range};
+use crate::f2::storage::l0::ops::SIFT_L0_MOVED;
 use crate::f2::storage::l0::ops::hot::lock_range;
 use crate::f2::storage::l0::ops::pg::calls::{
     check_serializable, count_deletes, note_stage_flush, sift_r3_sf_phase_visit, top_xid,
 };
 use crate::f2::storage::l0::ops::pg::l0::{range_of, route_key};
 use crate::f2::storage::l0::ops::pg::stage::call_at_end;
-use crate::f2::storage::l0::ops::{SIFT_L0_MOVED, sift_r3_l0_mem_release_os};
 use crate::f2::storage::l0::rows::host_of;
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator, sift_r3_uniq_top_xact_cx};
@@ -207,7 +207,7 @@ pub(super) unsafe fn bulk_check(rel: &HostRel, st: &mut CTxnStage, at: usize) ->
 /// Empties a part whose rows were written.
 pub(super) fn renew_part(st: &mut CTxnStage, at: usize) -> Result<(), SiftError> {
     let freed = st.rows.renew(at, stage_rows(st.row_source, &st.spec)?)?;
-    sift_r3_l0_mem_release_os(freed);
+    (crate::host::bindings().crt.sift_mem_release_os)(freed);
     Ok(())
 }
 

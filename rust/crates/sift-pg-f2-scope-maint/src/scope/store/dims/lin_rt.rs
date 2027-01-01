@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_pg_spec_shape(spec: *mut sift_abi::handles::SiftAggSpe
 }
 /* ---- 1. lineage_remap hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
-    ev: &CSiftLineageEvent,
+    ev: &CSiftLineageEvent<'_>,
     gm: &CSiftLineageGranMap,
     absorbed_ptr: *const SiftScopeAbsorbedC,
     read_bloom: u64,
@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
 }
 pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
     old_ptr: *const SiftScopeMetaC,
-    log_ptr: *const CSiftLineageLog,
+    log_ptr: *const CSiftLineageLog<'_>,
     ab_buf: *mut c_void,
     mg: &mut u64,
     nev: &mut u32,

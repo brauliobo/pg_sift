@@ -31,9 +31,7 @@ sift_pg_base::pg_backend_local! {
     static DEP_HINT_REL: Cell<u32> = const { Cell::new(0) };
     static DEP_HINT_VAL: Cell<bool> = const { Cell::new(false) };
 }
-use crate::f2::storage::compact::runner::batch_api::sift_f2s_bridge_needed;
 use crate::f2::storage::compact::runner::f2cv_op::{sift_transform_has_preagg, sift_xform_pg_has_scope_dep};
-use crate::host::sift_f2s_lineage_has_consumers;
 unsafe fn has_derived_dependents(rel: &sift_abi::HostRel) -> bool {
     unsafe { sift_transform_has_preagg(rel.as_ptr()) || sift_xform_pg_has_scope_dep(rel) }
 }
@@ -47,7 +45,9 @@ pub fn sift_transform_dep_hint_end() {
     DEP_HINT_VAL.with(|c| c.set(false));
 }
 pub unsafe fn sift_transform_needed(rel: &sift_abi::HostRel) -> bool {
-    unsafe { sift_transform_has_preagg(rel.as_ptr()) || sift_f2s_bridge_needed(rel.as_ptr()) }
+    unsafe {
+        sift_transform_has_preagg(rel.as_ptr()) || (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel.as_ptr())
+    }
 }
 pub unsafe fn sift_transform_read_part_event(
     rel: &sift_abi::HostRel,
@@ -89,7 +89,7 @@ pub unsafe fn sift_transform_prepare_batch(
         if ndrafts <= 0 {
             return FromZeros::new_zeroed();
         }
-        let has_c = sift_f2s_lineage_has_consumers(rel.as_ptr());
+        let has_c = (crate::host::bindings().scope.sift_f2s_lineage_has_consumers)(rel.as_ptr());
         let has_d = if has_c {
             true
         } else if DEP_HINT_REL.with(Cell::get) == rel.oid() {

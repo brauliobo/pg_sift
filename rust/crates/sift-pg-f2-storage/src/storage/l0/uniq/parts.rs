@@ -6,10 +6,7 @@ use crate::f2::storage::l0::uniq::part_io::{PinnedKeyPart, StoredFilter};
 use crate::f2::storage::l0::uniq::persist::{uniq_persist_load, uniq_persist_store};
 use crate::f2::storage::l0::uniq::plan::{KeyReach, UniquePlan};
 use crate::f2::storage::l0::uniq::row::KeyRows;
-use crate::f2::storage::l0::uniq::{
-    CUniqPartId, SIFT_FIB64, SIFT_FOLD64, sift_r3_uniq_cache_limit_bytes, sift_r3_uniq_cache_used_in_xact,
-    sift_r3_uniq_phase_visit,
-};
+use crate::f2::storage::l0::uniq::{CUniqPartId, SIFT_FIB64, SIFT_FOLD64, sift_r3_uniq_phase_visit};
 use crate::f2::storage::part::base::format_abi::SIFT_PART_DESC_UNIQUE_FILTER;
 use core::ffi::CStr;
 use core::ops::Range;
@@ -372,10 +369,12 @@ fn ready(
     if filter.with(|_, filter| filter.torn) {
         filter.renew()?;
     }
-    let (print, budget, used) = (Some(plan.parts_print()), sift_r3_uniq_cache_limit_bytes(), filter.used());
+    let (print, budget, used) =
+        (Some(plan.parts_print()), (crate::host::bindings().crt.sift_cache_limit_bytes)(), filter.used());
     let still_no_room = filter.with(|_, filter| {
         let Some(GivenUp { budget: then, used }) = filter.given_up else { return false };
-        let still = then == budget && (filter.parts_print == print || sift_r3_uniq_cache_used_in_xact(used));
+        let still = then == budget
+            && (filter.parts_print == print || (crate::host::bindings().crt.sift_cache_used_in_xact)(used));
         if !still {
             (filter.given_up, filter.full, filter.parts_print) = (None, false, None);
         }

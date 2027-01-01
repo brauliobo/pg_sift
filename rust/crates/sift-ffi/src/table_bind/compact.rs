@@ -9,7 +9,7 @@ pub(super) static TABLE: CompactHost = CompactHost {
     sift_f2_compact_policy: crate::f2::storage::compact::runner::vac::maint_api::sift_f2_compact_policy,
     sift_f2_fold_due: crate::f2::storage::compact::runner::vac::run_api::sift_f2_fold_due,
     sift_f2_maint_request_tier: crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request_tier,
-    sift_f2_scope_refresh: crate::f2::storage::compact::runner::vac::maint_api::sift_f2_scope_refresh,
+    sift_f2_scope_refresh: crate::f2::scope::store::refresh::main_rt::sift_f2_scope_refresh,
     sift_f2_vac_can_rewrite: crate::f2::storage::compact::runner::vac::run_api::sift_f2_vac_can_rewrite,
     sift_f2_vac_compact_group: |rel,
                                 spec,
@@ -73,7 +73,7 @@ pub(super) static TABLE: CompactHost = CompactHost {
         }
     },
     sift_f2_vac_stage_chunk: crate::f2::storage::compact::runner::vac::run_api::sift_f2_vac_stage_chunk,
-    sift_f2s_bridge_needed: crate::f2::storage::compact::runner::vac::run_api::sift_f2s_bridge_needed,
+    sift_f2s_bridge_needed: crate::f2::scope::store::bridge_rt::sift_f2s_bridge_needed,
     sift_f2s_bridge_prune: crate::f2::storage::compact::runner::vac::maint_api::sift_f2s_bridge_prune,
     sift_maint_window: crate::f2::storage::compact::runner::vac::par_api::sift_maint_window,
     sift_manifest_read_parts: crate::f2::storage::compact::runner::vac::run_api::sift_manifest_read_parts,

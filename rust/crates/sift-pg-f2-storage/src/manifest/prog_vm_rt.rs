@@ -6,10 +6,6 @@ use crate::f2::storage::meta::ux::{
     sift_f2_ux_choices, sift_f2_ux_chose, sift_f2_ux_index_op, sift_f2_ux_log_due, sift_f2_ux_table_vacuum_line,
     sift_f2_ux_vacuum_op,
 };
-use crate::host::{
-    sift_progress_begin, sift_progress_build_phase, sift_progress_build_rows, sift_progress_end, sift_progress_phase,
-    sift_progress_phase_total, sift_progress_step,
-};
 use crate::manifest::core_f2::{Cf2QualifiedName, Cf2ReadGranule, Cf2ScopeCount, PeekReport};
 use crate::manifest::core_f2::{MemoryContextDelete, cf2_env_flags, is_parallel_worker, sift_build_heap_total};
 use core::ffi::{c_char, c_int};
@@ -69,7 +65,7 @@ pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
                 (
                     sift_pg_col::am::tramps::sift_col_options_key_order_auto(index),
                     sift_pg_col::am::tramps::sift_col_paths_redecide(index),
-                    crate::host::sift_f2_scoped(index),
+                    (crate::host::bindings().scope.sift_f2_scoped)(index),
                 )
             })?
         };
@@ -80,7 +76,7 @@ pub extern "C" fn sift_f2_progress_phase(phase: c_int) {
     unsafe {
         if !is_parallel_worker() {
             if phase == SIFT_F2_PHASE_SAMPLE {
-                sift_progress_build_phase(c"sample".as_ptr(), 0);
+                (crate::host::bindings().crt.sift_progress_build_phase)(c"sample".as_ptr(), 0);
             }
             pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, i64::from(phase));
         }
@@ -89,14 +85,14 @@ pub extern "C" fn sift_f2_progress_phase(phase: c_int) {
 pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut HostRel) {
     unsafe {
         if sift_build_heap_total(&*heap) {
-            sift_progress_build_phase(c"scan".as_ptr(), (*heap).row_estimate() as u64);
+            (crate::host::bindings().crt.sift_progress_build_phase)(c"scan".as_ptr(), (*heap).row_estimate() as u64);
         }
     }
 }
 pub unsafe fn sift_f2_progress_parts(index: &HostRel, rows: u64, parts: c_int) {
     unsafe {
         if rows != 0 {
-            sift_progress_build_phase(c"scan".as_ptr(), rows);
+            (crate::host::bindings().crt.sift_progress_build_phase)(c"scan".as_ptr(), rows);
         }
         let is_part = index.is_partition();
         let idx = [
@@ -112,7 +108,7 @@ pub unsafe fn sift_f2_progress_parts(index: &HostRel, rows: u64, parts: c_int) {
 }
 pub unsafe fn sift_f2_progress_part_done(index: &HostRel, rows: u64) {
     unsafe {
-        sift_progress_build_rows(rows as u32);
+        (crate::host::bindings().crt.sift_progress_build_rows)(rows as u32);
         pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, rows as i64);
         if !index.is_partition() {
             pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
@@ -123,7 +119,7 @@ pub unsafe extern "C" fn sift_f2_progress_rows_flush(t: *mut CSiftF2RowTicker) {
     unsafe {
         let p = (*t).pending;
         pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, i64::from(p));
-        sift_progress_build_rows(p);
+        (crate::host::bindings().crt.sift_progress_build_rows)(p);
         (*t).pending = 0;
     }
 }
@@ -158,7 +154,7 @@ fn f2_census(rel: &HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
     unsafe {
         let mut c = SiftF2Census::default();
         let cx = sift_pg_base::pg::pg_try_call(|| {
-            crate::host::sift_mem_allocset_create(
+            (crate::host::bindings().crt.sift_mem_allocset_create)(
                 sift_pg_base::pg::externs::CurrentMemoryContext,
                 c"sift f2 census".as_ptr(),
             )
@@ -225,8 +221,8 @@ pub unsafe extern "C" fn sift_f2_say_build(
         let async_on = (env.n0 & 8) != 0;
         let log_min = env.i1 as i32;
         if async_on && !(*index).is_temporary() && notice_on {
-            let diag = crate::host::sift_maint_diag();
-            let reason = crate::host::sift_maint_worker_blocker(&diag);
+            let diag = (crate::host::bindings().maint.sift_maint_diag)();
+            let reason = (crate::host::bindings().maint.sift_maint_worker_blocker)(&diag);
             if let Some(reason) = reason {
                 let msg = format!("sift_col index \"{}\": background maintenance is unavailable", (*index).name());
                 report(SAY_NOTICE, &msg, Some(&reason.to_string_lossy()), None);
@@ -274,7 +270,7 @@ pub unsafe extern "C" fn sift_f2_trace_begin(t: *mut CSiftF2Trace, index: *mut H
             start: GetCurrentTimestamp(),
             pages_before,
             before,
-            began: job != SIFT_JOB_NONE && sift_progress_begin(index, job),
+            began: job != SIFT_JOB_NONE && (crate::host::bindings().crt.sift_progress_begin)(index, job),
             census,
             _pad: [0; 6],
         };
@@ -282,17 +278,17 @@ pub unsafe extern "C" fn sift_f2_trace_begin(t: *mut CSiftF2Trace, index: *mut H
     });
 }
 pub unsafe extern "C" fn sift_f2_trace_phase(t: *const CSiftF2Trace, phase: *const c_char) {
-    unsafe { sift_progress_phase((*t).index, phase) };
+    unsafe { (crate::host::bindings().crt.sift_progress_phase)((*t).index, phase) };
 }
 pub unsafe fn sift_f2_trace_phase_total(t: &CSiftF2Trace, phase: &core::ffi::CStr, total: u64) {
-    unsafe { sift_progress_phase_total(t.index.cast(), phase.as_ptr(), total) };
+    unsafe { (crate::host::bindings().crt.sift_progress_phase_total)(t.index.cast(), phase.as_ptr(), total) };
 }
 pub extern "C" fn sift_f2_trace_step(done: i64, bytes: u64) {
-    sift_progress_step(done, bytes);
+    (crate::host::bindings().crt.sift_progress_step)(done, bytes);
 }
 pub unsafe extern "C" fn sift_f2_trace_end(t: *mut CSiftF2Trace) {
     unsafe {
-        sift_progress_end((*t).began);
+        (crate::host::bindings().crt.sift_progress_end)((*t).began);
         (*t).began = false;
     }
 }

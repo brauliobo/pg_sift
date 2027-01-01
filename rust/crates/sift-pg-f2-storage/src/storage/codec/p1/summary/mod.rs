@@ -7,7 +7,7 @@ use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_STR, SIFT_CHIN
 use crate::f2::storage::codec::p1::{
     CF2Rel, CP1ColSummary, CP1WorkerSummary, P1_DICT_ENTRY_MAX, P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES,
     SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP, SIFT_P1_PREAGG_SAMPLES,
-    SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
+    SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, sift_r3_p1_ctx_mem_allocated,
 };
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};

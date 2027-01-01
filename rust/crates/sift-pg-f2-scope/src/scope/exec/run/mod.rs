@@ -114,7 +114,7 @@ unsafe fn open_nth_source<'a>(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (st, mut cm) = pg::scan_parts(st_ref);
-        let spec_p = list_nth(st.scopes.cast(), idx).cast::<CScopeSpec>();
+        let spec_p = list_nth(st.scopes.cast::<sift_abi::PgList>().as_ref(), idx).cast::<CScopeSpec>();
         let spec = &*spec_p;
         st.spec = spec_p;
         if idx > 0 {
@@ -459,7 +459,7 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &PgExecutorStat
         let spec_p = st.spec;
         let spec = &*spec_p;
         let nperiods = spec.nperiods;
-        let nscopes = list_len(st.scopes.cast());
+        let nscopes = list_len(st.scopes.cast::<sift_abi::PgList>().as_ref());
         let months_exact = !spec.by_month
             || spec.month_utc
             || crate::f2::cube::cube::sift_scope_monthmap_tz_safe(spec.month_zoned, tz_is_utc());

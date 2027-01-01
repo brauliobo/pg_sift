@@ -212,7 +212,17 @@ pub(super) unsafe fn zone_admits(
     // SAFETY: `rel` is open and caller supplies live schema, pin, zone, and exception pointers.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::host::sift_f2_zone_admits(rel.as_ptr(), schema, pin, zone, granule, nrows, exc_ptr, nexc, phys)
+            (crate::host::bindings().agg.sift_f2_zone_admits)(
+                rel.as_ptr(),
+                schema,
+                pin,
+                zone,
+                granule,
+                nrows,
+                exc_ptr,
+                nexc,
+                phys,
+            )
         })?
     }
 }
@@ -228,7 +238,7 @@ pub(super) unsafe fn pred_row(
     // SAFETY: caller supplies live column definition, predicate, set, and view pointers.
     unsafe {
         Ok(sift_pg_base::pg::pg_try_call(move || {
-            crate::host::sift_f2_pred_row(def.cast(), pred.cast(), set.cast(), view.cast(), row)
+            (crate::host::bindings().agg.sift_f2_pred_row)(def.cast(), pred.cast(), set.cast(), view.cast(), row)
         })?? as c_int)
     }
 }
@@ -242,7 +252,11 @@ pub(super) unsafe fn refuse_int(
     let (def, pred, view, rows) =
         (def.map_or(ptr::null(), ptr::from_ref), ptr::from_ref(pred), ptr::from_ref(view), rows.as_mut_ptr());
     // SAFETY: caller supplies live definition, predicate, view, and writable row bitmask.
-    unsafe { pg_try(move || crate::host::sift_f2_pred_int_refuse(def.cast(), pred.cast(), view.cast(), count, rows)) }
+    unsafe {
+        pg_try(move || {
+            (crate::host::bindings().agg.sift_f2_pred_int_refuse)(def.cast(), pred.cast(), view.cast(), count, rows)
+        })
+    }
 }
 pub(super) unsafe fn exc_payload(
     view: &CGranuleView,

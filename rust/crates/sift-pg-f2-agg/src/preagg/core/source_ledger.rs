@@ -249,7 +249,7 @@ pub(crate) unsafe fn stored_sort(
     req: &CSiftPreaggCovReq,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = pg_list_len(stored.cast());
+        let n = pg_list_len(stored.cast::<sift_abi::PgList>().as_ref());
         if n < 2 {
             return Ok(());
         }

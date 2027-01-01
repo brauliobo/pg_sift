@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
         if !a.flag0 {
             return Ok(None);
         }
-        let nu = node_view(a.arg0.cast(), true);
+        let nu = node_view(a.arg0.cast::<sift_abi::PgNode>().as_ref(), true);
         if nu.kind != 1 || nu.varno != a.index0 || nu.levels_up != 0 || nu.attno <= 0 {
             return Ok(None);
         }
@@ -159,8 +159,9 @@ pub(crate) unsafe fn ps_op_strategy(opno: u32) -> Result<Option<(c_int, c_int)>,
     unsafe {
         let mut a = leaf::primitives::OpStrategies { oid1: opno, ..Default::default() };
         pg_try(|eb| a.call(eb))?;
-        let Some(strat) =
-            (0..pg_list_len(a.arg0.cast())).map(|i| pg_list_nth_int(a.arg0.cast(), i)).find(|s| (1..=5).contains(s))
+        let Some(strat) = (0..pg_list_len(a.arg0.cast::<sift_abi::PgList>().as_ref()))
+            .map(|i| pg_list_nth_int(a.arg0.cast::<sift_abi::PgList>().as_ref(), i))
+            .find(|s| (1..=5).contains(s))
         else {
             return Ok(None);
         };

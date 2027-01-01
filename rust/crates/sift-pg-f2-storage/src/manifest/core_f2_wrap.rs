@@ -182,7 +182,7 @@ pub fn sift_f2_pg_rel_needs_wal(rel: &HostRel) -> bool {
     rel.needs_wal()
 }
 pub(crate) fn sift_f2_pg_rel_is_derived(rel: &HostRel) -> bool {
-    rel.is_index() && crate::host::sift_am_is_derived(rel.access_method())
+    rel.is_index() && (crate::host::bindings().preagg.sift_am_is_derived)(rel.access_method())
 }
 pub(crate) fn sift_f2_pg_rel_is_new_file(rel: &HostRel) -> bool {
     let made = rel.made_here();
@@ -213,13 +213,10 @@ pub(crate) fn sift_f2_pg_f24_write_allowed() -> bool {
 pub(crate) fn sift_f2_pg_format_version() -> c_int {
     cf2_env_flags().i0 as i32
 }
-pub(crate) use crate::host::sift_standby_replay_floor as sift_f2_pg_standby_replay_floor;
 #[inline]
 pub(crate) fn sift_f2_pg_standby_conflicts() -> bool {
     (cf2_env_flags().n0 & 32) != 0
 }
-pub(crate) use crate::host::sift_maint_standby_blocks_tail as sift_f2_pg_standby_blocks_tail;
-pub(crate) use crate::host::sift_maint_standby_streams as sift_f2_pg_standby_streams;
 #[inline]
 pub(crate) fn sift_f2_pg_is_foreground() -> bool {
     (cf2_env_flags().n0 & 1) != 0
@@ -230,7 +227,7 @@ pub(crate) fn sift_f2_pg_xid_unassignable() -> bool {
 }
 #[inline]
 pub(crate) fn sift_f2_pg_feedback_horizon() -> u64 {
-    crate::host::sift_standby_feedback_horizon().value
+    (crate::host::bindings().crt.sift_standby_feedback_horizon)().value
 }
 #[inline]
 pub(crate) fn sift_f2_pg_note_block0_x(which: c_int) {
@@ -258,23 +255,29 @@ pub(crate) struct ReaderHorizon {
 pub(crate) fn sift_f2_pg_horizon(rel: &HostRel) -> Result<ReaderHorizon, SiftError> {
     // SAFETY: the relation is open.
     let (mut oldest, own_fence) = unsafe {
-        let oldest = sift_pg_base::pg::pg_try_call(|| crate::host::sift_horizon(rel.as_ptr()).value)?;
-        crate::host::sift_f2s_bridge_attach();
-        (oldest, crate::host::sift_horizon_vacuum_reading_other(rel.as_ptr())?)
+        let oldest = sift_pg_base::pg::pg_try_call(|| (crate::host::bindings().crt.sift_horizon)(rel.as_ptr()).value)?;
+        (crate::host::bindings().scope.sift_f2s_bridge_attach)();
+        (oldest, (crate::host::bindings().crt.sift_horizon_vacuum_reading_other)(rel.as_ptr())?)
     };
     if let Some(fence @ 1..) = own_fence {
         oldest = oldest.min(fence);
     }
-    let standby_lag = if sift_f2_pg_standby_streams() { sift_f2_pg_standby_safe_horizon(rel)? } else { 0 };
+    let standby_lag = if (crate::host::bindings().f1.sift_maint_standby_streams)() {
+        sift_f2_pg_standby_safe_horizon(rel)?
+    } else {
+        0
+    };
     Ok(ReaderHorizon { oldest, vacuum_reading: own_fence.is_none(), standby_lag })
 }
 pub(crate) fn sift_f2_pg_standby_safe_horizon(rel: &HostRel) -> Result<u64, SiftError> {
     // SAFETY: the relation is open.
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_standby_safe_horizon(rel.as_ptr(), false)) }
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| (crate::host::bindings().maint.sift_standby_safe_horizon)(rel.as_ptr(), false))
+    }
 }
 pub(crate) fn sift_f2_pg_wal_conflict(rel: &HostRel, fxid: u64) -> Result<(), SiftError> {
     let no_block = sift_abi::pg::INVALID_BLOCK_NUMBER;
-    let log = || unsafe { crate::host::sift_wal_snapshot_conflict(rel.as_ptr(), no_block, fxid) };
+    let log = || unsafe { (crate::host::bindings().crt.sift_wal_snapshot_conflict)(rel.as_ptr(), no_block, fxid) };
     // SAFETY: the relation is open.
     unsafe { sift_pg_base::pg::pg_try_call(log) }.map(|_| ())
 }
@@ -285,15 +288,15 @@ pub(crate) fn sift_f2_pg_struct_reuse_log(rel: &HostRel, reused: &[SiftFsmExtent
 }
 pub(crate) fn sift_f2_pg_struct_epoch_floor(rel: &HostRel) -> u64 {
     // SAFETY: the relation is open.
-    unsafe { sift_struct_epoch_floor(rel.as_ptr()) }
+    unsafe { (crate::host::bindings().crt.sift_struct_epoch_floor)(rel.as_ptr()) }
 }
 #[inline]
 pub(crate) fn sift_f2_pg_struct_epoch_advance(prev: u64) -> u64 {
-    unsafe { sift_struct_epoch_advance(prev) }
+    unsafe { (crate::host::bindings().crt.sift_struct_epoch_advance)(prev) }
 }
 #[inline]
 pub(crate) fn sift_f2_pg_struct_epoch_attach() -> Result<bool, sift_host::SiftError> {
-    sift_struct_epoch_attach()
+    (crate::host::bindings().crt.sift_struct_epoch_attach)()
 }
 #[inline]
 pub(crate) fn sift_f2_pg_struct_epoch_bump_stat(kind: c_int) {
@@ -302,7 +305,7 @@ pub(crate) fn sift_f2_pg_struct_epoch_bump_stat(kind: c_int) {
 }
 pub(crate) fn sift_f2_pg_meta_memo_inval(rel: &HostRel) {
     // SAFETY: the relation is open.
-    unsafe { crate::host::sift_meta_memo_inval(rel.as_ptr()) };
+    unsafe { (crate::host::bindings().crt.sift_meta_memo_inval)(rel.as_ptr()) };
 }
 pub(crate) fn sift_f2_pg_maint_request(rel: &HostRel, derived: bool) -> Result<(), SiftError> {
     let kind = if derived {

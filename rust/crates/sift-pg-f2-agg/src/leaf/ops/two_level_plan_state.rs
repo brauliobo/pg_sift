@@ -30,7 +30,7 @@ unsafe fn two_bvar(tl: *mut c_void, slot: i16) -> Result<Option<BVar>, SiftError
     if te.arg0.is_null() {
         return Ok(None);
     }
-    let nu = unsafe { node_view(te.arg0.cast(), false) };
+    let nu = unsafe { node_view(te.arg0.cast::<sift_abi::PgNode>().as_ref(), false) };
     Ok(if nu.kind == 1 && nu.levels_up == 0 && nu.unextended {
         Some(BVar { varno: nu.varno, attno: nu.attno as i16, vartype: nu.type_id })
     } else {
@@ -49,7 +49,7 @@ unsafe fn two_op_pk(
     paramno: c_int,
     val_out: &mut i64,
 ) -> Result<bool, SiftError> {
-    let lu = unsafe { node_view(l.cast(), true) };
+    let lu = unsafe { node_view(l.cast::<sift_abi::PgNode>().as_ref(), true) };
     if lu.kind != 1 {
         return Ok(false);
     }
@@ -68,7 +68,7 @@ unsafe fn two_op_pk(
     if v.varno != relid || v.attno != pk || !two_bt_eq(opno, v.vartype)? {
         return Ok(false);
     }
-    let ru = unsafe { node_view(r.cast(), true) };
+    let ru = unsafe { node_view(r.cast::<sift_abi::PgNode>().as_ref(), true) };
     if paramno >= 0 {
         return Ok(ru.kind == 9 && ru.param_kind == 1 && ru.param_id == paramno);
     }
@@ -102,7 +102,7 @@ unsafe fn two_quals_pk(
     val_out: &mut i64,
 ) -> Result<bool, SiftError> {
     for qual in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) } {
-        let qu = unsafe { node_view(qual.cast(), false) };
+        let qu = unsafe { node_view(qual.cast::<sift_abi::PgNode>().as_ref(), false) };
         if qu.kind == 3
             && qu.count == 2
             && (unsafe {
@@ -195,12 +195,12 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             let pc = if p.varno == outer_var { outer_ps } else { inner_ps };
             if !pc.is_null() && pl_kind == 2 {
                 for extra in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(extra_list.cast()) } {
-                    let qu = unsafe { node_view(extra.cast(), false) };
+                    let qu = unsafe { node_view(extra.cast::<sift_abi::PgNode>().as_ref(), false) };
                     if qu.kind != 3 || qu.count != 2 {
                         continue;
                     }
-                    let va = unsafe { node_view(qu.first.cast(), true) };
-                    let vb = unsafe { node_view(qu.second.cast(), true) };
+                    let va = unsafe { node_view(qu.first.cast::<sift_abi::PgNode>().as_ref(), true) };
+                    let vb = unsafe { node_view(qu.second.cast::<sift_abi::PgNode>().as_ref(), true) };
                     if va.kind != 1
                         || vb.kind != 1
                         || va.levels_up != 0

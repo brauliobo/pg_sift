@@ -8,7 +8,6 @@ use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::tier::obj::SiftTierObjC;
 use crate::f2::storage::tier::upload::CTierObj;
-use crate::host::{sift_cache_create_context_in, sift_derived_request_for_base, sift_wal_snapshot_conflict};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -81,8 +80,13 @@ pub(crate) fn dispatch_tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftE
             1..=5 | 7 | 8 | 10 | 11 | 22 | 24 | 25 | 27 => tier_op_c(op, a),
             6 => {
                 let parent = a.p1;
-                a.p0 = pg_try(move || sift_cache_create_context_in(parent.cast(), c"sift cache tier policy".as_ptr()))?
-                    .cast();
+                a.p0 = pg_try(move || {
+                    (crate::host::bindings().crt.sift_cache_create_context_in)(
+                        parent.cast(),
+                        c"sift cache tier policy".as_ptr(),
+                    )
+                })?
+                .cast();
                 Ok(())
             }
             26 => {
@@ -154,7 +158,11 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                         a.p1.cast(),
                         a.n1,
                     );
-                    let _ = sift_wal_snapshot_conflict(a.rel, INVALID_BLOCK_NUMBER, xact::next_full_xid());
+                    let _ = (crate::host::bindings().crt.sift_wal_snapshot_conflict)(
+                        a.rel,
+                        INVALID_BLOCK_NUMBER,
+                        xact::next_full_xid(),
+                    );
                 }
                 15 => {
                     let ed = CSiftManifestEdit {
@@ -174,7 +182,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     };
                     let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit(a.rel, &ed);
                     if a.b2 {
-                        sift_derived_request_for_base(a.rel.cast());
+                        (crate::host::bindings().preagg.sift_derived_request_for_base)(a.rel.cast());
                     }
                 }
                 16 => {

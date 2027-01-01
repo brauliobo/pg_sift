@@ -20,7 +20,6 @@ use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
 use crate::f2::storage::root::tail::prims::{sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current};
 use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
-use crate::host::sift_f2_entry_meets_keys;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -580,9 +579,11 @@ pub(super) unsafe fn par_plan_stream_rs(
             bytes,
             min_bytes,
             emit,
-            Some(|e: &SiftPartitionEntry| Ok(sift_f2_entry_meets_keys(ptr::from_ref(e).cast(), keys.cast()))),
+            Some(|e: &SiftPartitionEntry| {
+                Ok((crate::host::bindings().agg.sift_f2_entry_meets_keys)(ptr::from_ref(e).cast(), keys.cast()))
+            }),
             |stream, e, tv, ver, d| {
-                if !sift_f2_entry_meets_keys(ptr::from_ref(e).cast(), keys.cast()) {
+                if !(crate::host::bindings().agg.sift_f2_entry_meets_keys)(ptr::from_ref(e).cast(), keys.cast()) {
                     return Ok(());
                 }
                 let cd_fl = if tv.has_col_delta { tv.col_delta.flags } else { 0 };

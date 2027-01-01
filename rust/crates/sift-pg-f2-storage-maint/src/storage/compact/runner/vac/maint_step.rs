@@ -3,10 +3,7 @@ use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartitionEntry};
 use crate::f2::storage::compact::vac_orch::cur_from_c;
 use crate::f2::storage::part::prune::sift_f2_store_cut;
 use crate::f2::storage::root::pg_prims::VacReadGuard;
-use crate::host::{
-    sift_colz_cctx_release, sift_horizon_vacuum_read_end, sift_maint_here_available, sift_maint_step_bytes,
-    sift_maint_worker_budget_bytes, sift_mem_release_os, sift_worker_paced,
-};
+use crate::host::sift_colz_cctx_release;
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void, run_pg_call, run_pg_call_out};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
 use crate::storage::compact::runner::vac::maint::{run_maint_step_host, run_note_flushes_host};
@@ -23,7 +20,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: *const CSiftPartitionEntry, n: c_int) {
     unsafe {
-        if !sift_maint_here_available() {
+        if !(crate::host::bindings().maint.sift_maint_here_available)() {
             return;
         }
         let store = sift_f2_store_open(rel);
@@ -45,7 +42,8 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: 
         };
         sift_f2_maint_note_parts(rel, entries, n, false);
         let l0_thr = l0_threshold(&*rel);
-        let settle_min = if sift_derived_base_has_derived(rel.cast()) { 1u32 } else { 2u32 };
+        let settle_min =
+            if (crate::host::bindings().preagg.sift_derived_base_has_derived)(rel.cast()) { 1u32 } else { 2u32 };
         let waits = pg_result_out(rel, false, |out| {
             *out = run_note_flushes_host(&mut hctx, opt_slice(entries, n.max(0) as usize), l0_thr, settle_min)?;
             Ok(())
@@ -71,7 +69,7 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
                 let _vac = VacReadGuard::begin(&*rel)?;
                 pg_try_void(move || {
                     let mr = sift_f2v_maint_read_all(&*rel);
-                    let horizon = sift_standby_safe_horizon(rel, false);
+                    let horizon = (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false);
                     for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
                         if sift_l0_slab_due(rel, e, horizon).state != SIFT_SLAB_ABSENT {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr());
@@ -87,7 +85,10 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
             }
             let sflags = meta.state_flags;
             pg_try_void(move || {
-                if index && sift_col_track_on(rel) && (sflags & SIFT_META_FLAG_DELETES_HEARD) == 0 {
+                if index
+                    && (crate::host::bindings().f1.sift_col_track_on)(rel)
+                    && (sflags & SIFT_META_FLAG_DELETES_HEARD) == 0
+                {
                     let _ = sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0, ptr::null());
                 }
             })
@@ -108,7 +109,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
             })?;
             let ring = MaintRing::open();
             let start = GetCurrentTimestamp();
-            let horizon = pg_try(move || sift_standby_safe_horizon(rel, false))?;
+            let horizon = pg_try(move || (crate::host::bindings().maint.sift_standby_safe_horizon)(rel, false))?;
             let cut_raw = sift_f2_store_cut(store.cast());
             let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
             let keep_dead = sift_f2v_keeps_dead(&*rel);
@@ -135,14 +136,14 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 l0_threshold: l0_thr,
                 part_id: cl.part_id,
                 enqueued_at: cl.enqueued_at,
-                budget: sift_f2_step_budget(),
-                started_bytes: sift_maint_step_bytes(),
+                budget: (crate::host::bindings().maint.sift_f2_step_budget)(),
+                started_bytes: (crate::host::bindings().maint.sift_maint_step_bytes)(),
                 cursor: cur_from_c(&cl.cursor),
                 is_index: index,
                 indisvalid: if index { sift_f2v_rel_indisvalid(&*rel) } else { true },
                 keep_dead,
                 vacuum_truncate: store_ref.opts.vacuum_truncate,
-                worker_paced: sift_worker_paced(),
+                worker_paced: (crate::host::bindings().crt.sift_worker_paced)(),
             };
             struct MaintStepGuard {
                 rel: *mut HostRel,
@@ -156,7 +157,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 fn drop(&mut self) {
                     unsafe {
                         if *self.vac_active {
-                            sift_horizon_vacuum_read_end(self.rel);
+                            (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(self.rel);
                         }
                         self.mcxt.take();
                         sift_colz_cctx_release();
@@ -176,12 +177,14 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 };
                 sift_pg_base::pg::pg_try_call(|| run_maint_step_host(&mut hctx, &in_ctx)).flatten()?
             };
-            sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
+            (crate::host::bindings().crt.sift_mem_release_os)((crate::host::bindings()
+                .maint
+                .sift_maint_worker_budget_bytes)(1, 1));
             let db = cl.db;
             let is_flush = cl.kind as i32 == SIFT_MK_SLAB_FLUSH;
             pg_try_void(move || {
                 if out.standby_skipped {
-                    sift_maint_note_tail_deferred(db);
+                    (crate::host::bindings().maint.sift_maint_note_tail_deferred)(db);
                 } else if out.note_ok {
                     sift_col_meta_note_ok(rel, out.job_kind, start, is_flush);
                 }

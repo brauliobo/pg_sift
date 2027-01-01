@@ -29,7 +29,7 @@ use crate::f2::preagg::lookup::orch::{
 use crate::f2::preagg::part::preagg_cube_desc_unpack as sift_preagg_cube_desc_unpack;
 use crate::f2::preagg::part::preagg_wire_layout_buf as sift_preagg_wire_layout_buf;
 use crate::f2::preagg::part::sift_f2d_f24_ext_write_allowed as f24_cell_counts_write_allowed;
-use crate::host::sift_derived_list_stamps_current;
+use crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current;
 pub(crate) use crate::host::sift_part_read_section_bytes;
 use crate::host::sift_part_read_section_prefix;
 use crate::host::{SiftPreaggSecGranCellsArgs, host_alloc_bytes, sift_part_section, sift_preagg_sec_gran_cells};
@@ -71,7 +71,7 @@ unsafe extern "C" {
     static sift_format_version: c_int;
 }
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
-use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use crate::host::sift_mem_allocset_create;
 #[inline]
 pub(crate) unsafe fn sift_col_meta_read(rel: *mut HostRel) -> crate::preagg::api::abi::CColMetaPageData {
     unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_col_meta_read(rel)) }

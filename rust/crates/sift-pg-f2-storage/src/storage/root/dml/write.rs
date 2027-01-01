@@ -3,7 +3,6 @@ use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::root::pg_prims::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try};
-use crate::host::sift_horizon_vacuum_read_end;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -239,7 +238,7 @@ pub(crate) fn track_probe_heap_try(rel: &HostRel, heap: &HostRel) -> Result<(), 
             false,
             true,
         );
-        sift_horizon_vacuum_read_end(rel.as_ptr());
+        (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(rel.as_ptr());
         res
     }
 }

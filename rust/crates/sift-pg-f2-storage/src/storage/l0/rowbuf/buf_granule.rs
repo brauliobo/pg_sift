@@ -178,7 +178,7 @@ impl GranuleReader<'_> {
         }
         drop(cx);
         // SAFETY: what the column had in its context was copied.
-        unsafe { crate::host::sift_mem_reset_release(self.column_cx.cast()) };
+        unsafe { (crate::host::bindings().crt.sift_mem_reset_release)(self.column_cx.cast()) };
         Ok(Some(d))
     }
 }
@@ -475,7 +475,7 @@ pub unsafe fn sift_r3_rowbuf_add_granule_ex(
         let from = GranuleReader { view, columns, code_maps, column_cx: column_cx.cast() };
         let added = rb.add_granule(&from, versions, &*spec, at);
         drop(cx);
-        crate::host::sift_mem_delete_release(rows_cx.cast());
+        (crate::host::bindings().crt.sift_mem_delete_release)(rows_cx.cast());
         added
     }
 }

@@ -2,7 +2,8 @@
 use super::PreaggMergeJob;
 use crate::f2::consts::SIFT_DERIVED_LOOKUP_STAMPS;
 use crate::f2::preagg::common::{SIFT_DERIVED_PART_ID, sift_part_open_desc};
-use crate::host::{SiftLookupPlanCtxInitArgs, sift_derived_list_stamps_current, sift_lookup_plan_ctx_init};
+use crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current;
+use crate::host::{SiftLookupPlanCtxInitArgs, sift_lookup_plan_ctx_init};
 use crate::preagg::api::abi::CPreaggIndexSpec;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::lookup::deps::SiftDerivedListPart;

@@ -171,14 +171,16 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     }
 }
 pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const sift_abi::PgList) -> c_int {
-    if unsafe { pg_list_len(quals.cast()) } != 1 {
+    if unsafe { pg_list_len(quals.cast::<sift_abi::PgList>().as_ref()) } != 1 {
         return -1;
     }
-    let a = unsafe { node_view(pg_list_nth(quals.cast(), 0).cast(), false) };
+    let a = unsafe {
+        node_view(pg_list_nth(quals.cast::<sift_abi::PgList>().as_ref(), 0).cast::<sift_abi::PgNode>().as_ref(), false)
+    };
     if a.kind != 5 || a.row_test || a.test_kind != 1 {
         return -1; // NullTest, !argisrow, IS_NOT_NULL (1)
     }
-    let v = unsafe { node_view(a.args.cast(), false) };
+    let v = unsafe { node_view(a.args.cast::<sift_abi::PgNode>().as_ref(), false) };
     let (_, _, index_var) = pg_special_vars();
     if v.kind != 1 || v.varno != (index_var as i32) {
         return -1;
@@ -187,7 +189,7 @@ pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const sift_abi::PgList
 }
 pub(crate) unsafe fn sift_pg_map_on_const_true(on: *const c_void) -> bool {
     for elem in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(on.cast()) } {
-        let a = unsafe { node_view(elem.cast(), false) };
+        let a = unsafe { node_view(elem.cast::<sift_abi::PgNode>().as_ref(), false) };
         if a.kind != 2 || a.is_null || a.type_id != BOOLOID || a.value == 0 {
             return false;
         }
@@ -233,12 +235,12 @@ unsafe fn map_cal_align_walk(
     if node.is_null() {
         return Ok(true);
     }
-    let nu = unsafe { node_view(node, true) };
+    let nu = unsafe { node_view(node.as_ref(), true) };
     match nu.kind {
         3 => {
             if nu.count == 2 {
-                let a0 = unsafe { node_view(nu.first.cast(), true) };
-                let a1 = unsafe { node_view(nu.second.cast(), true) };
+                let a0 = unsafe { node_view(nu.first.cast::<sift_abi::PgNode>().as_ref(), true) };
+                let a1 = unsafe { node_view(nu.second.cast::<sift_abi::PgNode>().as_ref(), true) };
                 let swapped = a1.kind == 1 && a0.kind == 2;
                 let (v, c) = if a0.kind == 1 && a1.kind == 2 {
                     (Some(a0), Some(a1))
@@ -314,7 +316,7 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     let out_sl = unsafe { opt_slice_mut(out, cap.max(0) as usize) };
     let mut n = 0i32;
     for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(lst.cast()) } {
-        let nu = unsafe { node_view(q.cast(), false) };
+        let nu = unsafe { node_view(q.cast::<sift_abi::PgNode>().as_ref(), false) };
         if nu.kind == 5 {
             continue; // NullTest
         }
@@ -366,7 +368,13 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str<'a>(
 ) -> Result<Option<&'a [u8]>, SiftError> {
     let mut pi_opt = None;
     pg_try(|eb| {
-        pi_opt = unsafe { sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(spec_v.cast(), f, eb) };
+        pi_opt = unsafe {
+            sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
+                &*spec_v.cast::<sift_abi::handles::SiftAggSpec>(),
+                f,
+                eb,
+            )
+        };
         sift_abi::SiftStatus::Ok
     })?;
     let Some(pi) = pi_opt else {
@@ -408,7 +416,7 @@ pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec_m.cast());
     pg_try(|eb| unsafe { a9.call(eb) })?;
     let mut ba = leaf::preaggregate::AggClauseBind::new(
-        unsafe { pg_list_nth(a9.arg1.cast(), f).cast() },
+        unsafe { pg_list_nth(a9.arg1.cast::<sift_abi::PgList>().as_ref(), f).cast() },
         spec_m.cast(),
         cl_out.cast(),
     );
@@ -524,7 +532,7 @@ pub(crate) unsafe fn sift_pg_map_stored_candidates(
         return Ok(0);
     }
     let oids = a.arg0;
-    let len = unsafe { pg_list_len(oids.cast()) };
+    let len = unsafe { pg_list_len(oids.cast::<sift_abi::PgList>().as_ref()) };
     let n = len.min(cap).max(0);
     let out_sl = unsafe { opt_slice_mut(out, n as usize) };
     for (i, slot) in out_sl.iter_mut().enumerate() {

@@ -98,11 +98,11 @@ fn types_compat(vtype: u32, ctype: u32) -> bool {
 unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool, SiftError> {
     use sift_pg_f2_storage::consts::OPS;
     unsafe {
-        if pg_list_len(op.args.cast()) != 2 {
+        if pg_list_len(op.args.cast::<sift_abi::PgList>().as_ref()) != 2 {
             return Ok(false);
         }
-        let a0 = pg_list_nth(op.args.cast(), 0);
-        let a1 = pg_list_nth(op.args.cast(), 1);
+        let a0 = pg_list_nth(op.args.cast::<sift_abi::PgList>().as_ref(), 0);
+        let a1 = pg_list_nth(op.args.cast::<sift_abi::PgList>().as_ref(), 1);
         let mut opno = op.opno;
         let (v, attno, is_jint, knode) = if let Some((v, a, j)) = qual_var(a0.cast::<sift_abi::PgNode>().as_ref()) {
             (v, a, j, a1)
@@ -142,14 +142,18 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool
 }
 pub(super) unsafe fn in_list_qual(sa: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool, SiftError> {
     unsafe {
-        if pg_list_len(sa.args.cast()) != 2 {
+        if pg_list_len(sa.args.cast::<sift_abi::PgList>().as_ref()) != 2 {
             return Ok(false);
         }
-        let Some((v, attno, is_jint)) = qual_var(pg_list_nth(sa.args.cast(), 0).cast::<sift_abi::PgNode>().as_ref())
+        let Some((v, attno, is_jint)) =
+            qual_var(pg_list_nth(sa.args.cast::<sift_abi::PgList>().as_ref(), 0).cast::<sift_abi::PgNode>().as_ref())
         else {
             return Ok(false);
         };
-        let kv = node_view(pg_list_nth(sa.args.cast(), 1).cast::<sift_abi::PgNode>().as_ref(), false);
+        let kv = node_view(
+            pg_list_nth(sa.args.cast::<sift_abi::PgList>().as_ref(), 1).cast::<sift_abi::PgNode>().as_ref(),
+            false,
+        );
         if kv.kind != 6 || kv.flag {
             return Ok(false);
         }

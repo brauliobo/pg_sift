@@ -5,12 +5,8 @@ use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::host::sift_r3_memctx_delete;
-use crate::host::{
-    SiftPreaggGranNulls, sift_preagg_cube_nulls, sift_preagg_soa_gran_pack, sift_preagg_soa_should_use,
-    sift_preagg_v2_assemble, sift_preagg_v2_assemble_packed,
-};
-use crate::host::{SiftPreaggPlan, sift_preagg_v2_bytes_fit};
+use crate::host::SiftPreaggGranNulls;
+use crate::host::SiftPreaggPlan;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -110,7 +106,6 @@ pub struct CPreaggBuild {
     pub _pad2: [u8; 3],
 }
 const _: () = assert!(size_of::<CPreaggBuild>() == 18104);
-use crate::host::sift_preagg_v2_grow;
 #[inline]
 pub fn build_cube_bytes(b: &CPreaggBuild, k: usize) -> u64 {
     u64::from(b.ncells[k]) * b.plan.cube[k].cell_size() as u64
@@ -360,7 +355,14 @@ pub unsafe fn sift_preagg_build_fits(
         for (k, slot) in bytes.iter_mut().enumerate().take(nc) {
             *slot = build_cube_bytes(bld, k) + if k as i32 == grown { extra } else { 0 };
         }
-        sift_preagg_v2_bytes_fit(bld.plan.ncubes, bld.plan.cube.as_ptr(), ng, bytes.as_ptr(), d.len, ncells)
+        (crate::host::bindings().preagg.sift_preagg_v2_bytes_fit)(
+            bld.plan.ncubes,
+            bld.plan.cube.as_ptr(),
+            ng,
+            bytes.as_ptr(),
+            d.len,
+            ncells,
+        )
     }
 }
 pub unsafe fn sift_rs_preagg_v2_finish_ng(
@@ -370,7 +372,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
     out_sec: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_preagg_v2_grow(b, ng);
+        (crate::host::bindings().preagg.sift_preagg_v2_grow)(b, ng);
         let bld = &mut *b;
         let nc = bld.plan.ncubes.max(0) as usize;
         let mut cube = [bld.plan.cube[0]; SIFT_PREAGG_MAX_CUBES];
@@ -383,7 +385,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
         #[cfg(not(feature = "testing"))]
         let rev = false;
         let sec = if bld.sealed == 0 && bld.rank.is_null() && !rev {
-            sift_preagg_v2_assemble(
+            (crate::host::bindings().preagg.sift_preagg_v2_assemble)(
                 bld.plan.ncubes,
                 cube.as_ptr(),
                 bld.plan.sketches.as_ptr(),
@@ -399,7 +401,8 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
             let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
             let nulls_n = nc * (ng as usize);
             let nulls = pg_alloc_cur(nulls_n * size_of::<SiftPreaggGranNulls>(), true)?.cast::<SiftPreaggGranNulls>();
-            let use_soa = sift_preagg_soa_should_use(bld.plan.ncubes, ng, bld.first.as_ptr());
+            let use_soa =
+                (crate::host::bindings().preagg.sift_preagg_soa_should_use)(bld.plan.ncubes, ng, bld.first.as_ptr());
             let mut scratch = SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             let mut parsed_scratch: Vec<PreaggCell> = Vec::new();
             let mut wire_scratch: Vec<u8> = Vec::new();
@@ -425,9 +428,14 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                             reverse_granule(&cube[k], cells_s, n as usize);
                         }
                         let gn_ptr = nulls.add(k * (ng as usize) + (g as usize));
-                        sift_preagg_cube_nulls(&cube[k], cells_ptr.cast(), n, gn_ptr);
+                        (crate::host::bindings().preagg.sift_preagg_cube_nulls)(&cube[k], cells_ptr.cast(), n, gn_ptr);
                         if use_soa {
-                            sift_preagg_soa_gran_pack(&cube[k], cells_ptr.cast(), n, &mut packed[k]);
+                            (crate::host::bindings().preagg.sift_preagg_soa_gran_pack)(
+                                &cube[k],
+                                cells_ptr.cast(),
+                                n,
+                                &mut packed[k],
+                            );
                         } else {
                             compact_gran_pack(
                                 &cube[k],
@@ -443,7 +451,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 }
             }
             part_buf_free(&mut scratch);
-            sift_preagg_v2_assemble_packed(
+            (crate::host::bindings().preagg.sift_preagg_v2_assemble_packed)(
                 bld.plan.ncubes,
                 cube.as_ptr(),
                 bld.plan.sketches.as_ptr(),
@@ -469,7 +477,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
         if bld.dist.cap > (1u64 << 20) {
             part_buf_free(&mut bld.dist);
         }
-        sift_r3_memctx_delete(bld.gcx);
+        (crate::host::bindings().preagg.sift_r3_memctx_delete)(bld.gcx);
         let _ = Ordering::Equal;
         out_sec.write(sec);
         Ok(())

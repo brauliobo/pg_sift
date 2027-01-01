@@ -370,7 +370,10 @@ impl ScratchMcxtGuard<'_> {
     pub fn aside(name: &core::ffi::CStr) -> Result<Self, SiftError> {
         let cx = unsafe {
             let raw = sift_pg_base::pg::pg_try_call(|| {
-                crate::host::sift_mem_allocset_create(sift_pg_base::pg::externs::CurrentMemoryContext, name.as_ptr())
+                (crate::host::bindings().crt.sift_mem_allocset_create)(
+                    sift_pg_base::pg::externs::CurrentMemoryContext,
+                    name.as_ptr(),
+                )
             })?;
             sift_pg_base::pg::PgMemCtx::from_owned(raw).ok_or_else(crate::manifest::oom_err)?
         };

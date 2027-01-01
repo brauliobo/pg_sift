@@ -41,7 +41,6 @@ use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
 use crate::f2::storage::l0::rowbuf::SIFT_BOUND_BYTES;
 use crate::f2::storage::l0::uniq::build::{KeySort, order_is_unique};
 use crate::f2::storage::lookup::route::CDerivedListBuildView;
-use crate::host::sift_mem_release_os;
 
 pub const SIFT_PARTLIST_CAP: usize = 25;
 
@@ -329,7 +328,7 @@ impl Build {
             pg_mcxt_delete(self.run_cx);
             pg_mcxt_delete(self.row_cx);
             drop(self);
-            sift_mem_release_os(held);
+            (crate::host::bindings().crt.sift_mem_release_os)(held);
         }
     }
 }
@@ -337,7 +336,7 @@ impl Build {
 /// Says which phase the build is in, with `total` units to come.
 pub fn show_phase(name: &CStr, total: usize) {
     // SAFETY: the name ends with a zero byte.
-    unsafe { crate::host::sift_progress_build_phase(name.as_ptr(), total as u64) };
+    unsafe { (crate::host::bindings().crt.sift_progress_build_phase)(name.as_ptr(), total as u64) };
 }
 
 const _: () = assert!(size_of::<CBuildGens>() == 24);

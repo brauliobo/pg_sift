@@ -54,10 +54,10 @@ pub(crate) fn slab_limits() -> (u32, u32) {
     if rows < SIFT_L0_SLAB_FLUSH_ROWS {
         return (SIFT_L0_SLAB_MAX_PAGES, rows);
     }
-    if !crate::host::sift_maint_here_available() {
+    if !(crate::host::bindings().maint.sift_maint_here_available)() {
         return (SIFT_L0_SLAB_WATCHDOG_PAGES, SIFT_L0_SLAB_FLUSH_ROWS * 4);
     }
-    let scale = match crate::host::sift_maint_active_workers() {
+    let scale = match (crate::host::bindings().maint.sift_maint_active_workers)() {
         2.. => 8,
         1 => 4,
         _ => 2,

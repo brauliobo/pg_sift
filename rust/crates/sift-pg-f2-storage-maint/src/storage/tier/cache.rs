@@ -5,7 +5,7 @@ use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC, map_tier_status
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::prefetch::CTierVia;
 use crate::f2::storage::tier::store::Store;
-use crate::host::{sift_tier_index, sift_tier_quota};
+
 use crate::pg::externs::kill;
 use core::ffi::{c_char, c_int};
 pub use sift_f2_tier::chunk_cache::TierCache;
@@ -19,7 +19,7 @@ use sift_pg_sys::pg::{AcquireExternalFD, ReleaseExternalFD};
 /// Runs `f` on the quota of a directory; without `create`, only when it has one.
 fn with_quota<R>(dir_hash: u64, create: bool, f: impl FnOnce(&mut QuotaSlot) -> R) -> Option<R> {
     // SAFETY: the shared quota lives for the lifetime of the process.
-    let quota = unsafe { sift_tier_quota().as_ref() }?;
+    let quota = unsafe { (crate::host::bindings().crt.sift_tier_quota)().as_ref() }?;
     let mut slots = quota.lock();
     let home = dir_hash as u32 as usize % QUOTA_SLOTS;
     let mut order = (home..QUOTA_SLOTS).chain(0..home);
@@ -70,7 +70,7 @@ impl CacheHost for CacheServer {
         });
     }
     fn index(&self) -> Result<Option<&'static dyn SharedIndex>, SiftError> {
-        Ok(sift_tier_index()?.map(|index| index as &dyn SharedIndex))
+        Ok((crate::host::bindings().crt.sift_tier_index)()?.map(|index| index as &dyn SharedIndex))
     }
 }
 

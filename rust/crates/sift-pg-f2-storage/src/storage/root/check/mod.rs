@@ -25,10 +25,7 @@ use crate::f2::storage::part::skip_probe::sift_rs_skip_check;
 use crate::f2::storage::part::tid::sift_rs_tid_hash_check;
 use crate::f2::storage::root::entry::sift_rs_f2_check_section_sums;
 use crate::guard::{opt_slice, run_ffi};
-use crate::host::{
-    CSiftAuxPart, CSiftAuxSchema, sift_aux_check, sift_aux_check_absent, sift_aux_checked, sift_aux_schema,
-    sift_mem_trim_os,
-};
+use crate::host::{CSiftAuxPart, CSiftAuxSchema};
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -83,7 +80,7 @@ pub(crate) struct HeapCloseGuard {
 impl Drop for HeapCloseGuard {
     fn drop(&mut self) {
         unsafe { sift_f2s3_chk_heap_close(self.heap, self.snap, self.moves.cast()) };
-        sift_mem_trim_os();
+        (crate::host::bindings().crt.sift_mem_trim_os)();
     }
 }
 pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftError> {
@@ -136,7 +133,7 @@ unsafe fn build_part_spec(
             compact_vers: false,
         };
         let mut s: CSiftAuxSchema = FromZeros::new_zeroed();
-        let err = sift_aux_schema(&ap, schema_ptr.cast::<u8>(), schema_len, &mut s);
+        let err = (crate::host::bindings().agg.sift_aux_schema)(&ap, schema_ptr.cast::<u8>(), schema_len, &mut s);
         if !err.is_null() {
             let msg = sift_pg_base::cstr::cstr_lossy(err).into_owned();
             pg_free(schema_ptr);
@@ -260,11 +257,11 @@ unsafe fn check_sections(
         };
         for sec_entry in part.secdir() {
             let tag = sec_entry.tag;
-            if !sift_aux_checked(tag) {
+            if !(crate::host::bindings().agg.sift_aux_checked)(tag) {
                 continue;
             }
             let (sec, len) = read_section_try(rel, part, tag)?;
-            let err = sift_aux_check(&ap, tag, sec, len);
+            let err = (crate::host::bindings().agg.sift_aux_check)(&ap, tag, sec, len);
             pg_free(sec);
             if !err.is_null() {
                 return Err(corrupt_err(format!(
@@ -276,7 +273,7 @@ unsafe fn check_sections(
         }
         let has_sec = |tag: u16| part.has(tag);
         if !has_sec(SEC_VERS) {
-            let err = sift_aux_check_absent(&ap, SEC_VERS);
+            let err = (crate::host::bindings().agg.sift_aux_check_absent)(&ap, SEC_VERS);
             if !err.is_null() {
                 return Err(corrupt_err(format!("Part {}: {}.", d.part_gen, sift_pg_base::cstr::cstr_lossy(err))));
             }

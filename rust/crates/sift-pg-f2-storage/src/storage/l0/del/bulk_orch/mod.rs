@@ -351,7 +351,10 @@ pub(crate) unsafe fn del_bulk_range_orch(
             for attempt in 0..max_retries {
                 if attempt > 0 {
                     sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
-                    if recs_in.is_empty() && sift_r3_del_maint_step_active() && sift_f2_pg_maint_step_budget_spent() {
+                    if recs_in.is_empty()
+                        && (crate::host::bindings().maint.sift_maint_step_active)()
+                        && sift_f2_pg_maint_step_budget_spent()
+                    {
                         return Ok(0);
                     }
                 }
@@ -392,7 +395,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                     return Ok(resolved);
                 }
             }
-            if !fell_back_l0 && recs_in.is_empty() && sift_r3_del_maint_step_active() {
+            if !fell_back_l0 && recs_in.is_empty() && (crate::host::bindings().maint.sift_maint_step_active)() {
                 return Ok(0);
             }
         }

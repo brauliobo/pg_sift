@@ -14,10 +14,7 @@ use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
 use crate::guard::opt_slice;
-use crate::host::{
-    CSiftLineageLog, sift_f2s_lineage_free, sift_f2s_release_made_quiet, sift_f2s_unnamed_named,
-    sift_rs_f2b_lineage_read,
-};
+use crate::host::CSiftLineageLog;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -37,7 +34,6 @@ const _: () = assert!(core::mem::size_of::<CSiftTransformOutEntry>() == core::me
 use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
 use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
-use crate::host::sift_f2s_write_sections;
 fn manifest_new_gen(rel: &HostRel) -> Result<u64, SiftError> {
     unsafe { pg_try(move || sift_manifest_new_gen(rel.as_ptr(), 1)) }
 }
@@ -50,7 +46,7 @@ fn write_lineage_sections(
     let (sp, n) = (secs.as_ptr(), secs.len() as c_int);
     unsafe {
         pg_try(move || {
-            let mut out = sift_f2s_write_sections(
+            let mut out = (crate::host::bindings().scope.sift_f2s_write_sections)(
                 rel.as_ptr(),
                 SIFT_SCOPE_LINEAGE_ORD as i32,
                 sp.cast(),
@@ -281,9 +277,9 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             next_seq = next_seq.max(prev.root.next_seq);
             retired_seq = prev.dir_hdr.retired_seq;
         } else if found_ref {
-            let mut llog: CSiftLineageLog = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut llog: CSiftLineageLog<'_> = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut lok = false;
-            sift_rs_f2b_lineage_read(rel.as_ptr(), &mut llog, &mut lok)?;
+            (crate::host::bindings().scope.sift_rs_f2b_lineage_read)(rel.as_ptr(), &mut llog, &mut lok)?;
             if lok && !llog.events().is_empty() {
                 next_seq = next_seq.max(llog.hdr.next_seq);
                 let res = (|| -> Result<(), SiftError> {
@@ -341,10 +337,10 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                     }
                     Ok(())
                 })();
-                sift_f2s_lineage_free(&mut llog);
+                (crate::host::bindings().scope.sift_f2s_lineage_free)(&mut llog);
                 res?;
             } else {
-                sift_f2s_lineage_free(&mut llog);
+                (crate::host::bindings().scope.sift_f2s_lineage_free)(&mut llog);
             }
         }
         let prev_dir_sl = if have_prev { opt_slice(prev.dir, prev.dir_hdr.ndir as usize) } else { &legacy_dir };
@@ -425,12 +421,12 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
             let sref_p = &raw mut sref_local;
             pg_try_void(move || {
                 if !commit {
-                    sift_f2s_release_made_quiet(rel.as_ptr(), sref_p, 1);
+                    (crate::host::bindings().scope.sift_f2s_release_made_quiet)(rel.as_ptr(), sref_p, 1);
                     if nnew_evs > 0 && !new_evs.is_null() {
-                        sift_f2s_release_made_quiet(rel.as_ptr(), new_evs, nnew_evs);
+                        (crate::host::bindings().scope.sift_f2s_release_made_quiet)(rel.as_ptr(), new_evs, nnew_evs);
                     }
                 }
-                sift_f2s_unnamed_named(rel.as_ptr());
+                (crate::host::bindings().scope.sift_f2s_unnamed_named)(rel.as_ptr());
             })?;
             if commit && !p.root_raw.is_null() {
                 let _ = rcache_install_try(

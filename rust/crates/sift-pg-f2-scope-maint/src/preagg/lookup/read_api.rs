@@ -24,7 +24,7 @@ use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_host_lookup_cache_has_entity_idx, sift_host_lookup_conn_has,
 };
 use crate::guard::opt_slice;
-use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use crate::host::sift_mem_allocset_create;
 use crate::host::{
     host_alloc_bytes, open_embedded, sift_lookup_raw_open, sift_part_section, sift_rs_derived_list_validate_hdr,
 };

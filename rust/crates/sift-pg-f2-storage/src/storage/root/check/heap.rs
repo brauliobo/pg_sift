@@ -6,7 +6,6 @@ use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_
 use crate::f2::storage::root::entry::sift_rs_f2_check_objects;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try};
 use crate::guard::{opt_slice, run_ffi};
-use crate::host::{sift_mem_budget_bytes, sift_mem_trim_os};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ops::ControlFlow;
@@ -125,7 +124,7 @@ unsafe fn check_keys_impl(rel: &HostRel) -> Result<*mut c_char, SiftError> {
         let mut max_workers: c_int = 0;
         let (mut parallel, mut lim_units) = (false, 0u32);
         sift_f2s3_chk_par_env(rel.as_ptr(), &mut max_workers, &mut parallel, &mut lim_units);
-        let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4);
+        let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 4);
         let mem_lim = budget / (2 * size_of::<KeyCheckUnit>());
         let limit = (lim_units as usize).min(mem_lim).max(1);
         let nmr = usize::try_from(mr.n).unwrap_or(0);
@@ -173,7 +172,7 @@ unsafe fn check_keys_impl(rel: &HostRel) -> Result<*mut c_char, SiftError> {
         if !sift_f2_pg_rel_is_index(rel) && !sift_f2_pg_rel_is_derived(rel) {
             check_addresses(&*rel)?;
         }
-        sift_mem_trim_os();
+        (crate::host::bindings().crt.sift_mem_trim_os)();
         let text = format!("parts={} granules={} rows={} exact\0", counts.parts, counts.granules, counts.rows);
         let out = pg_alloc_cur(text.len(), false)?;
         sift_pg_base::guard::write_slice(out, text.as_ref());
@@ -261,7 +260,8 @@ fn holds_different_rows(rows: TableRows<'_>, tid: u64) -> Result<bool, SiftError
 }
 /// Reads the addresses of the rows as often as memory asks for, and takes each of them once.
 unsafe fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
-    let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2).clamp(64 * 1024, 256 << 20);
+    let budget =
+        (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 2).clamp(64 * 1024, 256 << 20);
     let mut tracker = HeapTidTracker::new(budget / size_of::<u64>(), 1);
     loop {
         let note = |_: Pg<'_>, row: TableRow<'_>| {
@@ -308,7 +308,7 @@ unsafe fn check_heap_impl(index: &HostRel) -> Result<(), SiftError> {
             expect_stored_once(tracker)
         };
         scan_index(&mut tracker)?;
-        sift_mem_trim_os();
+        (crate::host::bindings().crt.sift_mem_trim_os)();
         sift_f2s3_chk_test_bump(1, 1);
         sift_pg_base::host_result!(sift_f2s3_chk_heap_range_scan_try(
             heap.cast(),

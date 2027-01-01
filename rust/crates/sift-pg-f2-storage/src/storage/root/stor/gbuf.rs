@@ -17,7 +17,6 @@ use crate::f2::storage::root::stor::{
     ColumnProjection, PartitionTier, StorageMetadata, StoreLayout, pg_rs_call_result, stor_mcxt_alloc_zero,
     stor_mcxt_create, stor_mcxt_reg_cb,
 };
-use crate::host::{sift_cache_delete_context, sift_cache_tick, sift_mem_release_os};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -243,56 +242,50 @@ pub unsafe extern "C" fn sift_r3_gbuf_on_xact_end() {
         });
     }
 }
-unsafe fn subxact_drain<T>(
-    list: &mut Vec<*mut T>,
-    is_commit: bool,
-    my_sub: u32,
-    par_sub: u32,
-    mut fields: impl FnMut(&mut T) -> (&mut u32, i32, &mut bool),
-) -> Vec<*mut T> {
-    let mut dropped = Vec::new();
-    list.retain(|&p| {
-        let (sub, ext, on) = fields(unsafe { &mut *p });
-        if *sub < my_sub {
-            return true;
-        }
-        if is_commit {
-            *sub = par_sub;
-            return true;
-        }
-        if ext != 0 {
-            return true;
-        }
-        *on = false;
-        dropped.push(p);
-        false
-    });
-    dropped
+struct Subtransaction {
+    commit: bool,
+    current: u32,
+    parent: u32,
 }
+
+impl Subtransaction {
+    fn release(&self, owner: &mut u32, external_holds: i32, tracked: &mut bool) -> bool {
+        if *owner < self.current {
+            return false;
+        }
+        if self.commit {
+            *owner = self.parent;
+            return false;
+        }
+        if external_holds != 0 {
+            return false;
+        }
+        *tracked = false;
+        true
+    }
+}
+
 pub unsafe extern "C" fn sift_r3_gbuf_on_subxact(is_commit: bool, my_sub: u32, par_sub: u32) {
     unsafe {
+        let sub = Subtransaction { commit: is_commit, current: my_sub, parent: par_sub };
         let to_drop_gb: Vec<(*mut HostMemCtx, usize)> = XACT_GBUFS.with(|v| {
-            subxact_drain(&mut v.borrow_mut(), is_commit, my_sub, par_sub, |g| {
-                (&mut g.subid, g.ext_holds, &mut g.on_xact)
-            })
-            .into_iter()
-            .map(|gb| ((*gb).cx, sift_f2_gbuf_bytes(gb.cast())))
-            .collect()
+            v.borrow_mut()
+                .extract_if(.., |&mut g| sub.release(&mut (*g).subid, (*g).ext_holds, &mut (*g).on_xact))
+                .map(|gb| ((*gb).cx, sift_f2_gbuf_bytes(gb.cast())))
+                .collect()
         });
         for (cx, bytes) in to_drop_gb {
-            sift_cache_delete_context(cx);
-            sift_mem_release_os(bytes);
+            (crate::host::bindings().crt.sift_cache_delete_context)(cx);
+            (crate::host::bindings().crt.sift_mem_release_os)(bytes);
         }
         let to_drop_pin: Vec<*mut HostMemCtx> = XACT_PINS.with(|v| {
-            subxact_drain(&mut v.borrow_mut(), is_commit, my_sub, par_sub, |p| {
-                (&mut p.subid, p.ext_holds, &mut p.on_xact_list)
-            })
-            .into_iter()
-            .map(|pin| (*pin).cx)
-            .collect()
+            v.borrow_mut()
+                .extract_if(.., |&mut p| sub.release(&mut (*p).subid, (*p).ext_holds, &mut (*p).on_xact_list))
+                .map(|pin| (*pin).cx)
+                .collect()
         });
         for cx in to_drop_pin {
-            sift_cache_delete_context(cx);
+            (crate::host::bindings().crt.sift_cache_delete_context)(cx);
         }
     }
 }
@@ -446,7 +439,7 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         pin.refcnt.set(1);
         pin.ext_holds = 1;
         pin.uncached.set(true);
-        pin.lru_tick.set(sift_cache_tick());
+        pin.lru_tick.set((crate::host::bindings().crt.sift_cache_tick)());
         pin.cx = pin_cx;
         stor_mcxt_reg_cb(pin_cx.as_ref(), sift_r3_pin_gone_cb, pin_ptr.cast(), (&raw mut pin.gone).cast())?;
         pin.desc.header_blk = l0_head;

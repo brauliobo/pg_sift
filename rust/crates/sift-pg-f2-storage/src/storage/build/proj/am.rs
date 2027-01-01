@@ -47,7 +47,7 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
     }
 }
 fn sift_r3_pa_mem_release(bytes: u64) {
-    crate::host::sift_mem_release_os(bytes as usize);
+    (crate::host::bindings().crt.sift_mem_release_os)(bytes as usize);
 }
 use crate::f2::storage::root::stor::{ProjectionSpool, ProjectionWrite};
 struct SpilledRun {

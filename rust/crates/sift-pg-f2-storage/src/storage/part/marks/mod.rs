@@ -2,8 +2,7 @@ use crate::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_KEYCOL_DESC};
 use crate::f2::storage::abi::base::{
     CColDef, CColIn, CColPred, CCrcSecInput, CPartHeaderData, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
-    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2_undecided, sift_f2d_part_read_sec_try,
-    sift_f2d_part_section,
+    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2d_part_read_sec_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::{SIFT_CHINT_ASTEXT, SIFT_KEY_COLS_MAX, SIFT_MSTATS_JOINT_MAX};
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan};
@@ -539,7 +538,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
                 continue;
             }
             let cdef = (cols.cast::<CColDef>().add(p.col as usize)).cast();
-            if sift_f2_undecided(cdef, ptr::from_ref(p).cast()) {
+            if (crate::host::bindings().agg.sift_f2_undecided)(cdef, ptr::from_ref(p).cast()) {
                 continue;
             }
             let ckind = spec.cols[col_idx as usize].kind;

@@ -84,8 +84,16 @@ pub(crate) unsafe fn parse_quals_ctx(
         };
         let (_store_io, td, _hdrless, natts_raw) = pg_rel_meta_query(host.cast(), ptr::null(), false)?;
         let natts = natts_raw.max(1) as usize;
-        let wlen = if where_list.is_null() { 0 } else { sift_r3_pg_list_len(where_list.cast()).max(0) as usize };
-        let vq_len_all = if vqual.is_null() { 0 } else { sift_r3_pg_list_len(vqual.cast()).max(0) as usize };
+        let wlen = if where_list.is_null() {
+            0
+        } else {
+            sift_r3_pg_list_len(where_list.cast::<sift_abi::PgList>().as_ref()).max(0) as usize
+        };
+        let vq_len_all = if vqual.is_null() {
+            0
+        } else {
+            sift_r3_pg_list_len(vqual.cast::<sift_abi::PgList>().as_ref()).max(0) as usize
+        };
         let vql = vq_len_all.min(vqp.max(0) as usize);
         let ns = star.len();
         let cap = (ns + (wlen + vql) * natts).max(1);
@@ -107,7 +115,7 @@ pub(crate) unsafe fn parse_quals_ctx(
             let mut qi = CUNodeInfo::default();
             u_pg_node_unpack(q, false, &mut qi);
             if qi.kind == UN_NODE_OPEXPR && qi.i1 == 2 {
-                let a0 = sift_r3_pg_list_nth(qi.p1.cast(), 0);
+                let a0 = sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0);
                 let mut vi = CUNodeInfo::default();
                 u_pg_node_unpack(a0, false, &mut vi);
                 let lf = vi.i2 - UN_VATT_JTEXT;
@@ -295,7 +303,11 @@ pub(crate) unsafe fn elem_preds_inner(
             push.as_mut_ptr(),
             &mut npush,
         )?;
-        let neqs = if eqs.is_null() { 0 } else { sift_r3_pg_list_len(eqs.cast()).max(0) as usize };
+        let neqs = if eqs.is_null() {
+            0
+        } else {
+            sift_r3_pg_list_len(eqs.cast::<sift_abi::PgList>().as_ref()).max(0) as usize
+        };
         let n = npush.max(0) as usize;
         let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), (neqs + 2 * n).max(1), false)?;
         let eqv = if neqs > 0 { pg_alloc_slice::<SiftColValue>(ptr::null_mut(), neqs, true)? } else { ptr::null_mut() };

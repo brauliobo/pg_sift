@@ -1,11 +1,11 @@
 use crate::f2::storage::abi::granule::{
     CChunk, CFrameRef, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell, GRANULE_FRAME_ROWS, SIFT_CENC_DICT_CODE,
-    SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, cc_cap32, chunk_row_valid, sift_cc_close,
-    sift_chunk_close, sift_chunk_rank, sift_chunk_rank_advance, sift_chunk_release_strs,
-    sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_u32_try,
-    sift_f2d_gran_cc_min_max, sift_f2d_gran_chunk_dict_try, sift_f2d_gran_chunk_fixed16_sel_try,
-    sift_f2d_gran_chunk_open_try, sift_f2d_gran_chunk_str_one_try, sift_f2d_gran_chunk_strs_try,
-    sift_f2d_gran_dict_stat_code_u32, sift_f2d_scope_alloc, sift_f2d_scope_free,
+    SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, cc_cap32, chunk_row_valid, sift_chunk_close,
+    sift_chunk_rank, sift_chunk_rank_advance, sift_chunk_release_strs, sift_f2d_gran_cc_decode_range_try,
+    sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_u32_try, sift_f2d_gran_cc_min_max,
+    sift_f2d_gran_chunk_dict_try, sift_f2d_gran_chunk_fixed16_sel_try, sift_f2d_gran_chunk_open_try,
+    sift_f2d_gran_chunk_str_one_try, sift_f2d_gran_chunk_strs_try, sift_f2d_gran_dict_stat_code_u32,
+    sift_f2d_scope_alloc, sift_f2d_scope_free,
 };
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::core::{sift_exc_reader_close, sift_exc_reader_tag, sift_rs_exc_reader_open};
@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
             }
             Ok(())
         })();
-        sift_cc_close(cc);
+        (crate::host::bindings().runtime.sift_cc_close)(cc);
         res
     }
 }
@@ -298,7 +298,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                 }
                 Ok(())
             })();
-            sift_cc_close(cc);
+            (crate::host::bindings().runtime.sift_cc_close)(cc);
             sift_chunk_close(cr);
             res?;
             *coded_out = true;
@@ -466,7 +466,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                     k.len() as u32,
                     vals.as_mut_ptr()
                 ));
-                sift_cc_close(cc);
+                (crate::host::bindings().runtime.sift_cc_close)(cc);
                 res?;
             }
             let (dn, mut i) = ((&*dict).n, 0usize);

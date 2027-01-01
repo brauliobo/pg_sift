@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
                     }
                 }
                 if !rset.range.is_null() {
-                    pg_pfree(rset.range.cast());
+                    pg_pfree(rset.range);
                 }
             }
         }
@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     let ps = two_exec_ps(ispec);
     if is_jx {
         let ext = unsafe { &*ispec.ext };
-        let expr = unsafe { pg_list_nth(ext.jexpr.cast(), idx) };
+        let expr = unsafe { pg_list_nth(ext.jexpr.cast::<sift_abi::PgList>().as_ref(), idx) };
         let mut ex = leaf::custom_scan::AggPgexprExec::new(expr.cast());
         pg_try(|eb| unsafe { ex.call(eb) })?;
         *ne = ex.flag0;
@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         *nin = n;
         let rsl = unsafe { opt_slice_mut(ridxs, n.max(0) as usize) };
         for (slot, var) in rsl.iter_mut().zip(vars_iter) {
-            let vu = unsafe { node_view(var.cast(), false) };
+            let vu = unsafe { node_view(var.cast::<sift_abi::PgNode>().as_ref(), false) };
             *slot = vu.attno - 1;
         }
         return Ok(true);
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     let pin_m = pin.cast_mut();
     if is_jx {
         let ext = unsafe { &*ispec.ext };
-        let expr = unsafe { pg_list_nth(ext.jexpr.cast(), idx) };
+        let expr = unsafe { pg_list_nth(ext.jexpr.cast::<sift_abi::PgList>().as_ref(), idx) };
         let two_ext = unsafe { &*cr.ext };
         let iu = idx as usize;
         let cached = if ne { unsafe { opt_slice(two_ext.jexpr_cache, iu + 1)[iu] } } else { ptr::null_mut() };
@@ -442,7 +442,13 @@ pub(crate) unsafe fn sift_f2pg_two_bind_filter_clause(ctx: &mut CTwoPreaggCtx, j
     let fc = unsafe { (&*cr.ext).agg_fclause[j as usize] };
     let mut pi_opt = None;
     pg_try(|eb| {
-        pi_opt = unsafe { sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(cr.inner_spec.cast(), fc - 1, eb) };
+        pi_opt = unsafe {
+            sift_pg_f2_storage::storage::leaf::pg_bind_single_pred(
+                &*cr.inner_spec.cast::<sift_abi::handles::SiftAggSpec>(),
+                fc - 1,
+                eb,
+            )
+        };
         sift_abi::SiftStatus::Ok
     })?;
     let Some(pi) = pi_opt else {
@@ -488,7 +494,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
             d = a.value0;
             *isnull_out = a.flag0;
         } else if mode == 1 {
-            let nu = node_view(arg.cast(), false);
+            let nu = node_view(arg.cast::<sift_abi::PgNode>().as_ref(), false);
             *isnull_out = nu.is_null;
             if !nu.is_null {
                 sift_pg_agg_plan::plan::node::datum::sift_agg_vec_put_datum(put_vec, 0, put_typid, nu.value as usize);
@@ -536,7 +542,7 @@ pub(crate) unsafe fn two_slot_begin(ctx: &CTwoPreaggCtx) -> Result<sift_pg_base:
 pub(crate) unsafe fn two_slot_set_const(ctx: &CTwoPreaggCtx, att: c_int, node: *const c_void) -> Result<(), SiftError> {
     let slot = ctx.sp.probe_slot;
     let node_m = node.cast_mut();
-    let nu = unsafe { node_view(node_m.cast(), false) };
+    let nu = unsafe { node_view(node_m.cast::<sift_abi::PgNode>().as_ref(), false) };
     let mut sl = leaf::custom_scan::TtsValues::new(21, slot.cast());
     pg_try(|eb| unsafe { sl.call(eb) })?;
     let idx = (att - 1) as usize;

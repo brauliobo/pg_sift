@@ -38,7 +38,11 @@ pub(crate) fn store_spec(rel: &HostRel) -> Result<&CSiftPartSpec, SiftError> {
 
 /// How many pages a shared slab may have before its flush cannot wait.
 pub(crate) fn flush_now_pages() -> u32 {
-    if crate::host::sift_maint_here_available() { SIFT_L0_SLAB_ADAPT_MAX_PAGES } else { SIFT_L0_SLAB_WATCHDOG_PAGES }
+    if (crate::host::bindings().maint.sift_maint_here_available)() {
+        SIFT_L0_SLAB_ADAPT_MAX_PAGES
+    } else {
+        SIFT_L0_SLAB_WATCHDOG_PAGES
+    }
 }
 
 /// Gives the partition a directory, which writers then share. A chain of references becomes its first shard, and other

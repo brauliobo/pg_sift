@@ -55,7 +55,7 @@ pub(super) unsafe fn sift_f2_deferred_leaf_zone(
     zone_out: *mut crate::f2::storage::l0::zone_verdict::SiftZone,
     nrows_out: *mut u32,
 ) -> bool {
-    unsafe { crate::host::sift_f2_deferred_leaf_zone(ctx, leaf, zone_out, nrows_out) }
+    unsafe { (crate::host::bindings().agg.sift_f2_deferred_leaf_zone)(ctx, leaf, zone_out, nrows_out) }
 }
 pub(crate) use crate::host::sift_dict_pred_prepare;
 #[inline]
@@ -105,7 +105,7 @@ pub(super) unsafe fn sift_f2_deferred_load_elems(ctx: *mut c_void, leaf: c_int, 
     unsafe {
         let load = &*ctx.cast::<super::sparse_gran::F2DeferredLoadCtx>();
         if !load.has_cdi || (*load.pp).cd_map.is_null() {
-            crate::host::sift_f2_deferred_load_elems(ctx, leaf, elems, nelems);
+            (crate::host::bindings().agg.sift_f2_deferred_load_elems)(ctx, leaf, elems, nelems);
         } else if (*load.views.add(leaf as usize)).isnull.is_null() {
             super::sparse_run::sift_rs_scan_deferred_load_leaves(ctx, &leaf, 1, ptr::null(), load.n);
         }
@@ -150,7 +150,7 @@ pub(super) unsafe extern "C" fn scan_part_match_cb(
     arg: *mut HostF2Scan,
 ) -> bool {
     let info = CScanPgInfo::load(unsafe { &*arg });
-    unsafe { crate::host::sift_f2_entry_meets_keys(e.cast(), info.keys_ptr.cast()) }
+    unsafe { (crate::host::bindings().agg.sift_f2_entry_meets_keys)(e.cast(), info.keys_ptr.cast()) }
 }
 #[inline]
 pub(crate) fn scan_pdel_has(px: &HostPendingIndex, tid: u64) -> bool {
@@ -358,7 +358,7 @@ pub(super) fn scan_sparse_preload_zones(
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             let info = CScanPgInfo::load(s);
-            crate::host::sift_f2_sparse_preload_zones(
+            (crate::host::bindings().agg.sift_f2_sparse_preload_zones)(
                 rel.as_ptr(),
                 from_ref(part).cast(),
                 opt_ptr(zs),
@@ -382,7 +382,7 @@ pub(super) fn scan_prune_preload_zones(
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             let info = CScanPgInfo::load(s);
-            crate::host::sift_f2_prune_preload_zones(
+            (crate::host::bindings().agg.sift_f2_prune_preload_zones)(
                 rel.as_ptr(),
                 info.zones.cast(),
                 info.nzones,
@@ -408,7 +408,7 @@ pub(super) fn scan_zones_filter_batch(
 ) -> Result<*const bool, SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::host::sift_f2_zones_filter_batch(
+            (crate::host::bindings().agg.sift_f2_zones_filter_batch)(
                 rel,
                 s,
                 from_ref(schema).cast(),
@@ -439,7 +439,7 @@ pub(super) fn scan_zones_exclude_part(
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::host::sift_f2_zones_exclude_part(
+            (crate::host::bindings().agg.sift_f2_zones_exclude_part)(
                 rel,
                 s,
                 from_ref(schema).cast(),

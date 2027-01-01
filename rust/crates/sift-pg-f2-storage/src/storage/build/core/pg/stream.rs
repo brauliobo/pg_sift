@@ -6,7 +6,7 @@ use crate::f2::storage::build::core::CManifestEdit;
 use crate::f2::storage::lookup::build_read::finish::{sift_derived_list_add, sift_derived_list_finish};
 use crate::f2::storage::lookup::build_read::sift_derived_list_begin;
 use crate::f2::storage::root::rel::meta::sift_col_meta_preagg_extrema;
-use crate::host::{SiftPreaggPlan, sift_preagg_v2_add_granule, sift_preagg_v2_begin};
+use crate::host::SiftPreaggPlan;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -22,8 +22,8 @@ pub unsafe fn sift_r3_bs_fuse_can_begin_try(index: &HostRel) -> Result<bool, Sif
     let rel = index.as_ptr();
     Ok(guard(|| unsafe {
         let invalid = (*rel.cast::<pg::RelationData>()).rd_index.as_ref().is_some_and(|index| !index.indisvalid);
-        !(invalid && !crate::host::sift_f2_scope_prebuildable(rel))
-            && crate::host::sift_f2_scoped(rel)
+        !(invalid && !(crate::host::bindings().scope.sift_f2_scope_prebuildable)(rel))
+            && (crate::host::bindings().scope.sift_f2_scoped)(rel)
             && !pg::IsBinaryUpgrade
     })?)
 }
@@ -34,7 +34,8 @@ pub unsafe fn sift_r3_bs_fuse_begin_try(
     npart: c_int,
 ) -> Result<*mut c_void, SiftError> {
     let (heap, index) = (heap.as_ptr(), index.as_ptr());
-    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_begin(heap, index, ranges, npart) })?.cast())
+    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_begin)(heap, index, ranges, npart) })?
+        .cast())
 }
 pub unsafe fn sift_r3_bs_fuse_part_try(
     fuse: *mut c_void,
@@ -42,17 +43,19 @@ pub unsafe fn sift_r3_bs_fuse_part_try(
     part_id: u64,
     desc: *const CPartDesc,
 ) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_part(fuse.cast(), range, part_id, desc.cast()) })?)
+    Ok(guard(|| unsafe {
+        (crate::host::bindings().scope.sift_f2_scope_fuse_part)(fuse.cast(), range, part_id, desc.cast())
+    })?)
 }
 pub unsafe fn sift_r3_bs_fuse_flush_try(fuse: *mut c_void) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_flush(fuse.cast()) })?)
+    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_flush)(fuse.cast()) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_decide_try(
     fuse: *mut c_void,
     sc: *const c_void,
     npart: c_int,
 ) -> Result<bool, SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_decide(fuse.cast(), sc.cast(), npart) })?)
+    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_decide)(fuse.cast(), sc.cast(), npart) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_attach_try(
     heap: &HostRel,
@@ -62,17 +65,18 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
     who: c_int,
 ) -> Result<*mut c_void, SiftError> {
     let (heap, index) = (heap.as_ptr(), index.as_ptr());
-    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_attach(heap, index, at, fs.cast(), who) })?.cast())
+    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_attach)(heap, index, at, fs.cast(), who) })?
+        .cast())
 }
 pub unsafe fn sift_r3_bs_fuse_finish_try(fuse: *mut c_void, mode: c_int) -> Result<u32, SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_finish(fuse.cast(), mode as u8) })?)
+    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_finish)(fuse.cast(), mode as u8) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_end_try(fuse: *mut c_void, unwind: bool) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
         if unwind {
-            crate::host::sift_f2_scope_fuse_abort(fuse.cast());
+            (crate::host::bindings().scope.sift_f2_scope_fuse_abort)(fuse.cast());
         } else {
-            crate::host::sift_f2_scope_fuse_end(fuse.cast());
+            (crate::host::bindings().scope.sift_f2_scope_fuse_end)(fuse.cast());
         }
     })?)
 }
@@ -95,7 +99,7 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
         let extrema = guard(|| sift_col_meta_preagg_extrema(rel.as_ptr()))?;
         let mut p = *plan;
         p.extrema_counts = extrema;
-        Ok(sift_preagg_v2_begin(&p, pa_cap, ptr::null_mut()).cast())
+        Ok((crate::host::bindings().preagg.sift_preagg_v2_begin)(&p, pa_cap, ptr::null_mut()).cast())
     }
 }
 pub unsafe fn sift_r3_bs_preagg_add_granule_try(
@@ -106,7 +110,16 @@ pub unsafe fn sift_r3_bs_preagg_add_granule_try(
     dicts: *const *const c_void,
     enc_len: u64,
 ) -> Result<bool, SiftError> {
-    Ok(unsafe { sift_preagg_v2_add_granule(pa.cast(), g, gcols.cast(), cnt, dicts.cast(), enc_len) })
+    Ok(unsafe {
+        (crate::host::bindings().preagg.sift_preagg_v2_add_granule)(
+            pa.cast(),
+            g,
+            gcols.cast(),
+            cnt,
+            dicts.cast(),
+            enc_len,
+        )
+    })
 }
 pub unsafe fn sift_r3_bs_derived_begin_try(
     rel: &HostRel,

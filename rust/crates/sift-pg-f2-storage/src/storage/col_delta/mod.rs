@@ -1,4 +1,3 @@
-pub(crate) use crate::host::sift_part_cd_appends;
 pub mod delta_reader;
 pub mod host_fb;
 pub mod pg_leaves;

@@ -11,7 +11,6 @@ use crate::f2::storage::compact::runner::hybrid::api::sift_compact_hybrid_write;
 use crate::f2::storage::compact::runner::par_api::sift_compact_par_run;
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void, sift_f2c_compact_visit};
 use crate::f2::storage::compact::sink::*;
-use crate::host::sift_mem_delete_release;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
@@ -233,7 +232,9 @@ impl WriteHost for PgCompact<'_> {
         // SAFETY: the current context lives as long as the compaction, and the new one until `end_sink`.
         let contexts = unsafe {
             let all = sift_f2d_current_mcxt();
-            let granule = pg_try(|| sift_mem_allocset_exact_create(all, c"sift compact granule".as_ptr()))?;
+            let granule = pg_try(|| {
+                (crate::host::bindings().crt.sift_mem_allocset_exact_create)(all, c"sift compact granule".as_ptr())
+            })?;
             MergeContexts::new(all, granule)
         };
         let merging = merging.insert(Merging {
@@ -283,7 +284,7 @@ impl WriteHost for PgCompact<'_> {
     fn close_input(&mut self, input: usize) -> Result<(), SiftError> {
         if self.job.plan.dominant != Some(input) {
             // SAFETY: every row of the part was read.
-            unsafe { sift_mem_delete_release(self.job.inputs.part(input).1) };
+            unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(self.job.inputs.part(input).1) };
         }
         Ok(())
     }
@@ -293,10 +294,10 @@ impl WriteHost for PgCompact<'_> {
         unsafe {
             sift_f2d_mcxt_delete(merging.contexts.granule());
             if let Some(input) = self.job.plan.dominant {
-                sift_mem_delete_release(self.job.inputs.part(input).1);
+                (crate::host::bindings().crt.sift_mem_delete_release)(self.job.inputs.part(input).1);
             }
             if !merging.adopted.context().is_null() {
-                sift_mem_delete_release(merging.adopted.context());
+                (crate::host::bindings().crt.sift_mem_delete_release)(merging.adopted.context());
             }
         }
         Ok(())

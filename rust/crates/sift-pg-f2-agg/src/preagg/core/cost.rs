@@ -467,23 +467,35 @@ unsafe fn qual_node_constrains_leaf(q: *const c_void, first: *const c_int, natt:
     unsafe {
         let qv = pg_node_view(q.cast::<sift_abi::PgNode>().as_ref(), false);
         if qv.kind == 4 {
-            let n = pg_list_len(qv.args.cast());
+            let n = pg_list_len(qv.args.cast::<sift_abi::PgList>().as_ref());
             if qv.subkind == 0 {
-                return (0..n)
-                    .any(|i| qual_node_constrains_leaf(pg_list_nth(qv.args.cast(), i), first, natt, target_leaf));
+                return (0..n).any(|i| {
+                    qual_node_constrains_leaf(
+                        pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), i),
+                        first,
+                        natt,
+                        target_leaf,
+                    )
+                });
             }
             if qv.subkind == 1 && n > 0 {
-                return (0..n)
-                    .all(|i| qual_node_constrains_leaf(pg_list_nth(qv.args.cast(), i), first, natt, target_leaf));
+                return (0..n).all(|i| {
+                    qual_node_constrains_leaf(
+                        pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), i),
+                        first,
+                        natt,
+                        target_leaf,
+                    )
+                });
             }
             return false;
         }
         let (mut a, mut b) = (ptr::null(), ptr::null());
-        if qv.kind == 1 && pg_list_len(qv.args.cast()) == 2 {
-            a = pg_list_nth(qv.args.cast(), 0);
-            b = pg_list_nth(qv.args.cast(), 1);
-        } else if qv.kind == 2 && pg_list_len(qv.args.cast()) == 2 {
-            a = pg_list_nth(qv.args.cast(), 0);
+        if qv.kind == 1 && pg_list_len(qv.args.cast::<sift_abi::PgList>().as_ref()) == 2 {
+            a = pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 0);
+            b = pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 1);
+        } else if qv.kind == 2 && pg_list_len(qv.args.cast::<sift_abi::PgList>().as_ref()) == 2 {
+            a = pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 0);
         }
         let av = pg_node_view(a.cast::<sift_abi::PgNode>().as_ref(), true);
         let bv = pg_node_view(b.cast::<sift_abi::PgNode>().as_ref(), true);

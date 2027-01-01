@@ -91,7 +91,7 @@ pub(crate) unsafe fn two_shared_comp_unref(c: *mut TwoSharedComp) {
                 };
                 preagg_span_unref(bx.gran.span);
                 if !bx.ix.slots.is_null() {
-                    sift_f2pg_two_pfree(bx.ix.slots.cast());
+                    sift_f2pg_two_pfree(bx.ix.slots);
                 }
             }
         }

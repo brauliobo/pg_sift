@@ -11,10 +11,8 @@ use crate::f2::storage::compact::runner::{InputSource, sift_compact_bits_of, sif
 use crate::f2::storage::compact::sink::{PgCompact, sift_f2c_fold_finish};
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::l0::delvec::api::sift_dv_extents_push;
-use crate::host::{CSiftLineageFoldBuf, sift_col_plan_synopsis_refresh, sift_derived_list_prepare};
-use crate::host::{CXidHorizonCache, sift_xid_horizon_init};
-use crate::host::{sift_derived_request_for_base, sift_maint_worker_budget_bytes};
-use crate::host::{sift_mem_end, sift_mem_init_sub, sift_mem_used};
+use crate::host::CSiftLineageFoldBuf;
+use crate::host::CXidHorizonCache;
 use crate::storage::compact::runner::batch_api::sift_compact_batch_record_xform;
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, pg_try, pg_try_void, run_pg_call_out,
@@ -43,10 +41,9 @@ use crate::f2::storage::abi::consts::{
 fn sift_host_pin_heap() {
     unsafe { crate::f2::storage::compact::runner::batch_api::sift_host_pin_heap() };
 }
-use crate::f2::storage::compact::runner::batch_api::sift_f2s_bridge_needed;
 #[inline]
 pub unsafe fn sift_f2s_lineage_abort(rel: *mut HostRel, lineage: *mut c_void) {
-    unsafe { crate::host::sift_f2s_lineage_abort(rel, lineage) };
+    unsafe { (crate::host::bindings().scope.sift_f2s_lineage_abort)(rel, lineage) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_compact_note, sift_transform_has_preagg};
 use crate::storage::compact::runner::rust_deps::{
@@ -60,7 +57,7 @@ impl Drop for MemTrackerGuard {
     fn drop(&mut self) {
         self.mcxt.take();
         unsafe {
-            sift_mem_end(self.mem);
+            (crate::host::bindings().crt.sift_mem_end)(self.mem);
         }
     }
 }
@@ -91,16 +88,16 @@ pub unsafe fn sift_compact_write_slice(
             let hc_ptr = &raw mut hc;
             let (cx, rel_ext_init, ci) = pg_try(move || {
                 sift_host_pin_heap();
-                let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
-                sift_mem_init_sub(
+                let cx = (crate::host::bindings().crt.sift_mem_allocset_exact_create)(old, c"f2_compact".as_ptr());
+                (crate::host::bindings().crt.sift_mem_init_sub)(
                     mem_ptr,
                     c"f2_compact".as_ptr(),
                     cx,
                     true,
-                    sift_maint_worker_budget_bytes(2 * nparticipants, 1),
+                    (crate::host::bindings().maint.sift_maint_worker_budget_bytes)(2 * nparticipants, 1),
                 );
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
-                sift_xid_horizon_init(hc_ptr, CFullTransactionId { value: horizon });
+                (crate::host::bindings().crt.sift_xid_horizon_init)(hc_ptr, CFullTransactionId { value: horizon });
                 let re = pg_alloc(cx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>();
                 let ci = pg_alloc(cx.as_ref(), (nin.max(1) as usize) * size_of::<CSiftCompactIn>(), true)
                     .cast::<CSiftCompactIn>();
@@ -194,8 +191,8 @@ pub unsafe fn sift_compact_batch_write(
             fbuf.cx = sift_f2d_current_mcxt();
             let horizon = br.horizon;
             let (in_ptr, need_bridge, need_xform, inline_ok, rows) = pg_try(move || {
-                sift_xid_horizon_init(hc_ptr, CFullTransactionId { value: horizon });
-                let nb = sift_f2s_bridge_needed(rel);
+                (crate::host::bindings().crt.sift_xid_horizon_init)(hc_ptr, CFullTransactionId { value: horizon });
+                let nb = (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel);
                 let nx = nb || sift_transform_has_preagg(rel);
                 let ins = run_pg_call_out(rel, ptr::null_mut(), || {
                     sift_compact_read_inputs(&*rel, id, InputSource::Spool(source, n), &mut *hc_ptr)
@@ -213,7 +210,7 @@ pub unsafe fn sift_compact_batch_write(
                     let d = &(*ins.add(i)).d;
                     r_sum += d.nrows - d.nrows.min(d.ndead);
                 }
-                (*run).derived = sift_derived_list_prepare(rel);
+                (*run).derived = (crate::host::bindings().preagg.sift_derived_list_prepare)(rel);
                 (ins, nb, nx, iok, r_sum)
             })?;
             let mut ext: *mut CExtent = pg_alloc(None, size_of::<CExtent>(), false).cast();
@@ -300,8 +297,14 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
             let mem_ptr = &raw mut mem;
             let (root, ext) = pg_try(move || {
                 sift_host_pin_heap();
-                let rcx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
-                sift_mem_init_sub(mem_ptr, c"f2_compact".as_ptr(), rcx, true, sift_maint_worker_budget_bytes(2, 1));
+                let rcx = (crate::host::bindings().crt.sift_mem_allocset_exact_create)(old, c"f2_compact".as_ptr());
+                (crate::host::bindings().crt.sift_mem_init_sub)(
+                    mem_ptr,
+                    c"f2_compact".as_ptr(),
+                    rcx,
+                    true,
+                    (crate::host::bindings().maint.sift_maint_worker_budget_bytes)(2, 1),
+                );
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
                 (rcx, pg_alloc(rcx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>())
             })?;
@@ -358,9 +361,9 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                         if !fold.is_none() {
                             sift_f2c_fold_finish(fold.as_ptr(), true, xact::interrupt_holdoff_count());
                         }
-                        let _ = sift_mem_used(mem_ptr);
-                        sift_col_plan_synopsis_refresh(rel, (*rel).kind() != b'i', true);
-                        sift_derived_request_for_base(rel.cast());
+                        let _ = (crate::host::bindings().crt.sift_mem_used)(mem_ptr);
+                        (crate::host::bindings().agg.sift_col_plan_synopsis_refresh)(rel, (*rel).kind() != b'i', true);
+                        (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.cast());
                     })?;
                 }
                 Ok(failed == SIFT_COMPACT_FAIL_NONE)
@@ -386,4 +389,3 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
         })
     }
 }
-pub(crate) use crate::f2::storage::compact::runner::batch_api::sift_mem_allocset_exact_create;

@@ -18,10 +18,6 @@ use crate::f2::manifest::fsm::shrink::{suffix_blocks, tail_lock, tail_shrink};
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::guard::run_ffi;
-use crate::host::{
-    sift_horizon_vacuum_reading, sift_maint_standby_streams, sift_mem_budget_bytes, sift_progress_step,
-    sift_worker_paced,
-};
 
 use super::collect::{sample_tail, tail_collect, tail_rehome_manifest, tail_relist};
 use super::move_ops::tail_move_pieces;
@@ -84,12 +80,12 @@ impl Host for RehomeHost<'_> {
     }
 
     fn standby_streams(&mut self) -> Result<bool, SiftError> {
-        Ok(sift_maint_standby_streams())
+        Ok((crate::host::bindings().f1.sift_maint_standby_streams)())
     }
 
     fn vacuum_reading(&mut self) -> Result<bool, SiftError> {
         // SAFETY: `self.rel` is a valid open `Relation`.
-        unsafe { sift_horizon_vacuum_reading(self.rel.as_ptr()) }
+        unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_reading)(self.rel.as_ptr()) }
     }
 
     fn scanned_here(&mut self) -> Result<bool, SiftError> {
@@ -104,7 +100,7 @@ impl Host for RehomeHost<'_> {
     fn mark_io(&mut self) -> Result<(), SiftError> {
         // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
-            let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1).min(2 << 20);
+            let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 1).min(2 << 20);
             self.resume.budget = budget;
             self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as i32;
             let mut eb = SiftErrBuf::default();
@@ -310,8 +306,8 @@ impl Host for RehomeHost<'_> {
     }
 
     fn note_lock_yield(&mut self, lock_skipped: bool) -> Result<(), SiftError> {
-        if lock_skipped && sift_worker_paced() {
-            crate::host::sift_pacer_note_lock_yield(self.rel.oid());
+        if lock_skipped && (crate::host::bindings().crt.sift_worker_paced)() {
+            (crate::host::bindings().maint.sift_pacer_note_lock_yield)(self.rel.oid());
         }
         Ok(())
     }
@@ -361,8 +357,8 @@ impl Host for RehomeHost<'_> {
         // SAFETY: reads `sift_rehome_stats.holders`.
         let holders = unsafe { (*sift_f2s3_tail_stats_ptr()).holders };
         use crate::f2::storage::compact::runner::vac::run_types::SIFT_PHASE_RELOCATE;
-        crate::host::sift_maint_stage(SIFT_PHASE_RELOCATE as u32, holders, 0);
-        sift_progress_step(advanced as i64, written.saturating_mul(SIFT_BLCKSZ));
+        (crate::host::bindings().maint.sift_maint_stage)(SIFT_PHASE_RELOCATE as u32, holders, 0);
+        (crate::host::bindings().crt.sift_progress_step)(advanced as i64, written.saturating_mul(SIFT_BLCKSZ));
         Ok(())
     }
 

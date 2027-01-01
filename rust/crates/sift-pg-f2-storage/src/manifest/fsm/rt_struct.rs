@@ -17,9 +17,8 @@ use crate::f2::manifest::fsm_quarantine::Forest;
 use crate::f2::manifest::page::{Page, Table};
 use crate::f2::manifest::pg_io::{
     SIFT_FSM_BLKNO, sift_f2_pg_f24_write_allowed, sift_f2_pg_format_version, sift_f2_pg_meta_memo_inval,
-    sift_f2_pg_phase_visit, sift_f2_pg_rel_is_new_file, sift_f2_pg_rel_needs_wal, sift_f2_pg_standby_replay_floor,
-    sift_f2_pg_struct_epoch_advance, sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor,
-    sift_f2_pg_struct_reuse_log,
+    sift_f2_pg_phase_visit, sift_f2_pg_rel_is_new_file, sift_f2_pg_rel_needs_wal, sift_f2_pg_struct_epoch_advance,
+    sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor, sift_f2_pg_struct_reuse_log,
 };
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
@@ -86,7 +85,7 @@ pub(crate) fn payload_replayed(rel: &HostRel, meta: &Page, page_lsn: u64) -> boo
     meta.index_meta().common.compat_flags & SIFT_COMPAT_PACK_OWNERS == 0
         || !sift_f2_pg_rel_needs_wal(rel)
         || sift_f2_pg_rel_is_new_file(rel)
-        || lsn <= sift_f2_pg_standby_replay_floor()
+        || lsn <= (crate::host::bindings().crt.sift_standby_replay_floor)()
 }
 
 fn change_root(rel: &HostRel, x: &mut PgXlog<'_>) -> Result<PageSlot, SiftError> {
@@ -447,7 +446,7 @@ pub(crate) fn reclaim_struct_batch(c: &mut FsmCtx<'_>, max_pages: u32) -> Result
         return Ok(0);
     }
     let on_standbys = sift_f2_pg_rel_needs_wal(rel) && !sift_f2_pg_rel_is_new_file(rel);
-    let replayed = if on_standbys { sift_f2_pg_standby_replay_floor() } else { u64::MAX };
+    let replayed = if on_standbys { (crate::host::bindings().crt.sift_standby_replay_floor)() } else { u64::MAX };
     if replayed != u64::MAX && SIFT_FSM_ROOT_SLABS < SIFT_FSM_ROOT_SLABS_V3 && !prepare_replay_fence(c)? {
         c.make_exclusive()?;
         claim_slab(c)?;

@@ -24,9 +24,6 @@ use crate::f2::storage::compact::runner::f2cv_op::sift_f2v_keeps_dead;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::root::pg_prims::{pace_pay, sift_f2_pg_horizon_vac_begin_try, vac_delay_point};
 use crate::guard::{opt_slice, run_ffi};
-use crate::host::{
-    sift_horizon_vacuum_read_end, sift_lease_gen_cursor, sift_maint_standby_streams, sift_mem_release_os,
-};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -87,7 +84,7 @@ impl<'t> Host<'t> for RelocateHost<'_> {
         crate::manifest::pg_io::wait_standby_tail_clear()
     }
     fn standby_streams(&mut self) -> Result<bool, SiftError> {
-        Ok(sift_maint_standby_streams())
+        Ok((crate::host::bindings().f1.sift_maint_standby_streams)())
     }
     fn xid_unassignable(&mut self) -> Result<bool, SiftError> {
         Ok(self.snap()?.xid_unassignable)
@@ -100,7 +97,7 @@ impl<'t> Host<'t> for RelocateHost<'_> {
     }
     fn gen_floor(&mut self) -> Result<u64, SiftError> {
         let s = self.snap()?;
-        let cursor = unsafe { sift_lease_gen_cursor(&*(&raw const s.locator).cast())? };
+        let cursor = unsafe { (crate::host::bindings().shm.sift_lease_gen_cursor)(&*(&raw const s.locator).cast())? };
         Ok(s.next_gen.min(cursor))
     }
     fn nblocks(&mut self) -> Result<u32, SiftError> {
@@ -143,7 +140,7 @@ impl<'t> Host<'t> for RelocateHost<'_> {
         }
         self.pass = ptr::null_mut();
         if release {
-            sift_mem_release_os(freed);
+            (crate::host::bindings().crt.sift_mem_release_os)(freed);
         }
         Ok(())
     }
@@ -159,7 +156,7 @@ impl<'t> Host<'t> for RelocateHost<'_> {
         self.run_mcxt.take();
         unsafe {
             pg_mcxt_delete(self.move_cx);
-            sift_horizon_vacuum_read_end(self.rel.as_ptr());
+            (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(self.rel.as_ptr());
         }
         self.move_cx = ptr::null_mut();
         Ok(())

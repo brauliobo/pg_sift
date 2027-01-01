@@ -21,11 +21,10 @@ use crate::f2::storage::preagg::v2_stage::{
 };
 use crate::f2::storage::preagg::v2_wire::{CPreaggPart, open_embedded};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::sift_mem_allocset_create;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{SiftColIn, SiftPreaggPlan};
-use crate::host::{SiftDerivedListPart, SiftDictEnc, SiftPartDictC, sift_derived_list_raw_cube, sift_format_version};
+use crate::host::{SiftDerivedListPart, SiftDictEnc, SiftPartDictC, sift_format_version};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -146,7 +145,6 @@ pub struct SiftLookupRawCubeBuild {
     source_view: CPreaggPart,
     skip: bool,
 }
-use crate::host::sift_preagg_v2_begin;
 fn raw_dict_intern(rc: &mut SiftLookupRawCubeBuild, i: usize, bytes: &[u8]) -> Option<u32> {
     match unsafe { &mut *rc.dict[i] }.intern(bytes) {
         Some(c) => Some(c),
@@ -195,7 +193,8 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         let rc_ptr = host_alloc_bytes(size_of::<SiftLookupRawCubeBuild>(), true).cast::<SiftLookupRawCubeBuild>();
         let rc = &mut *rc_ptr;
         rc.cx = cx_ptr;
-        rc.gcx = sift_mem_allocset_create(cx_ptr, c"sift raw cube granule".as_ptr()).cast();
+        rc.gcx =
+            (crate::host::bindings().crt.sift_mem_allocset_create)(cx_ptr, c"sift raw cube granule".as_ptr()).cast();
         rc.h = *hr;
         rc.out_plan = *opr;
         rc.base_ncols = opr.ncols;
@@ -255,7 +254,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
             rc.dict[i] = d;
         }
         rc.budget = CPreaggBudget::capped(cap);
-        rc.pa = sift_preagg_v2_begin(&raw const rc.raw_plan, ng, &raw mut rc.budget);
+        rc.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&raw const rc.raw_plan, ng, &raw mut rc.budget);
         drop(_mcxt);
         rc_ptr
     }
@@ -442,7 +441,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
     slot: u32,
     gd: *const CGranuleDesc,
 ) -> bool {
-    crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_RAW_COPY_GRANULE);
+    (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_RAW_COPY_GRANULE);
     let Some(rc) = rc else {
         return false;
     };
@@ -450,7 +449,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
         if rc.skip {
             return false;
         }
-        let rcp_ptr = sift_derived_list_raw_cube(src);
+        let rcp_ptr = (crate::host::bindings().preagg.sift_derived_list_raw_cube)(src);
         let Some(rcp) = rcp_ptr.as_ref() else {
             rc.skip = true;
             return false;
@@ -487,7 +486,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
             let buf = opt_slice_mut(pa.cells[k].data, pa.cells[k].len as usize);
             let first = *pa.first[k].add(slot as usize);
             let last = *pa.first[k].add((slot as usize) + 1);
-            crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_RAW_ORDER_DIMS);
+            (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_RAW_ORDER_DIMS);
             order_copied_dims_cells(buf, first, last, csize, cd.ndims, dmap);
         }
         true

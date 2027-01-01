@@ -40,8 +40,7 @@ pub struct COverlayCells {
 }
 pub(super) static PM_ROOT: AtomicPtr<HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 pub(super) use crate::manifest::fm::{
-    pm_unref_cb, sift_r3_cache_delete_context, sift_r3_cd_ops_visible_try, sift_r3_mem_release_os,
-    sift_r3_phase_visit_pm_ref, sift_r3_phase_visit_pm_unref,
+    pm_unref_cb, sift_r3_cd_ops_visible_try, sift_r3_phase_visit_pm_ref, sift_r3_phase_visit_pm_unref,
 };
 #[inline]
 pub(super) fn cell_cmp(ga: u32, a: &CSiftColDeltaPatch, gb: u32, b: &CSiftColDeltaPatch) -> Ordering {

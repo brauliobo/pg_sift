@@ -23,7 +23,7 @@ unsafe extern "C" {
 use crate::f2::storage::compact::runner::f2cv_vac_op::{sift_col_meta_read, sift_f2st_phase_visit};
 #[inline]
 unsafe fn sift_derived_request_for_base(rel: *mut HostRel) {
-    unsafe { crate::host::sift_derived_request_for_base(rel.cast()) };
+    unsafe { (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.cast()) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_vac_drop_clock_horizon, sift_vac_rel_close_nolock};
 use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};

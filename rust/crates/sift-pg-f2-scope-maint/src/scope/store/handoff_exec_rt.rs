@@ -101,7 +101,7 @@ fn sift_pg_w4_maint_mem_budget() -> u64 {
 #[cfg(feature = "testing")]
 use crate::pg::externs::sift_f2_scope_note;
 unsafe fn lh_map_holds_cb(
-    ev: &CSiftLineageEvent,
+    ev: &CSiftLineageEvent<'_>,
     gm: &CSiftLineageGranMap,
     absorbed: *const c_void,
     read_bloom: u64,
@@ -126,7 +126,7 @@ unsafe fn lh_v3_find_part_cb(
 unsafe fn lh_v3_remap_cb(
     old_v: *const crate::cube::abi::SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
-    log: *const CSiftLineageLog,
+    log: *const CSiftLineageLog<'_>,
     aff: *mut sift_f2_scope_store::lineage_handoff_exec::V3AffPart,
     naff: u32,
     naff_runs: u32,

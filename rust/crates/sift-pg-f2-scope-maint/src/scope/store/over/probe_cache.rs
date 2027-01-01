@@ -6,9 +6,9 @@ use crate::host::{
 use crate::scope::store::CRelFileLocator;
 use crate::scope::store::caches::{
     CGonePartsKey, CProbeEnv, CSiftScopeSpan, CacheCounts, CacheKind, GONE_SLOTS, PROBE_CACHE_SLOTS, sift_cache_adopt,
-    sift_cache_adopt_in, sift_cache_delete_context, sift_cache_limit_bytes, sift_cache_register, sift_cache_room,
-    sift_f2b_hook_cache_create_cx_in_current, sift_f2b_hook_gone_parts_key, sift_f2b_hook_probe_env,
-    sift_f2b_hook_probe_register_syscache, sift_f2b_hook_scube_copy_in_cx,
+    sift_cache_adopt_in, sift_cache_register, sift_cache_room, sift_f2b_hook_cache_create_cx_in_current,
+    sift_f2b_hook_gone_parts_key, sift_f2b_hook_probe_env, sift_f2b_hook_probe_register_syscache,
+    sift_f2b_hook_scube_copy_in_cx,
 };
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -79,7 +79,7 @@ unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
             let cx = g.slot.cx;
             sift_pg_base::guard::opt_slice_mut(s.cast::<u8>(), size_of::<GoneCacheSlot>()).fill(0);
             if !cx.is_null() {
-                sift_cache_delete_context(cx);
+                (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
             }
         });
     }
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             let xids = if xbytes > 0 {
                 let xp = sift_host_alloc(cx, ptr::null_mut(), xbytes, 4, false, &mut eb);
                 if xp.is_null() {
-                    sift_cache_delete_context(cx);
+                    (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                     return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 xp.cast::<u32>()
@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             let (cubes_raw, cubes_owner) = match sift_pg_base::pg::mcxt::pg_own_box(cx, HashMap::new()) {
                 Ok(pair) => pair,
                 Err(err) => {
-                    sift_cache_delete_context(cx);
+                    (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                     return Err(err);
                 }
             };
@@ -271,7 +271,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 Some((c, cx))
             });
             let Some(pair) = claimed else {
-                sift_cache_delete_context(cx);
+                (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
                 return Ok(());
             };
             pair
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             }
         });
         if !old_cx.is_null() {
-            sift_cache_delete_context(old_cx);
+            (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(old_cx);
         }
         if let Some((pool, used)) = commit_info {
             crate::scope::store::caches::commit_or_drop_slot(|| {
@@ -488,7 +488,9 @@ impl<'a> ProbedPairs<'a> {
         let mut env = CProbeEnv::default();
         // SAFETY: the relations and the snapshot are live.
         unsafe { sift_f2b_hook_probe_env(rel.as_ptr(), index.as_ptr(), snap, &mut env) };
-        let kept = env.is_mvcc && !env.is_serializable && sift_cache_limit_bytes() > 0;
+        let kept = env.is_mvcc
+            && !env.is_serializable
+            && (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() > 0;
         kept.then_some(Self { snap, env, columns: (code, key) })
     }
     fn key(&self, key: i64) -> ProbeKey {
@@ -526,7 +528,9 @@ impl<'a> ProbedPairs<'a> {
         let (vis, xids) = unsafe {
             let xidbytes = sift_snap_vis_bytes(self.snap);
             let bytes = size_of::<OverlayProbeEntry>() + size_of_val(&members[..]) + xidbytes;
-            if bytes > sift_cache_limit_bytes() / 8 || !sift_cache_room(bytes)? {
+            if bytes > (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() / 8
+                || !sift_cache_room(bytes)?
+            {
                 return Ok(());
             }
             let mut xids = vec![0u32; xidbytes / 4];

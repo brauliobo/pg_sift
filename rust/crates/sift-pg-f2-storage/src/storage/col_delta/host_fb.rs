@@ -1,4 +1,4 @@
-use super::pg_op::{sift_col_options_skip_index, sift_col_options_time_slice, sift_col_track_on};
+use super::pg_op::{sift_col_options_skip_index, sift_col_options_time_slice};
 use crate::f2::manifest::col_delta::sift_col_delta_decode_col;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
 use crate::f2::storage::abi::structs::CSiftF2Store;
@@ -9,7 +9,6 @@ use crate::f2::storage::col_delta::{
 use crate::f2::storage::l0::ops::CStageBy;
 use crate::f2::storage::l0::ops::stage::updates::take_update;
 use crate::f2::storage::root::rel::rel::{sift_f2_rel, sift_part_spec_clone_options};
-use crate::host::sift_col_shred_reset_keys;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
@@ -55,7 +54,7 @@ unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: M
                 sift_f2_rel(rel.as_ptr()),
                 sift_col_options_skip_index(rel.as_ptr()),
                 sift_col_options_time_slice(rel.as_ptr()),
-                sift_col_track_on(rel.as_ptr()),
+                (crate::host::bindings().f1.sift_col_track_on)(rel.as_ptr()),
             )
         })?;
         let mut schema = ptr::null();
@@ -153,7 +152,7 @@ pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(rel: *mut HostRel, _store: 
     let mut shred = ptr::null_mut();
     unsafe {
         sift_cd_pg_col_info(rel, ptr::null(), 0, &mut shred, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        sift_col_shred_reset_keys(shred.cast());
+        (crate::host::bindings().root.sift_col_shred_reset_keys)(shred.cast());
     }
 }
 pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(

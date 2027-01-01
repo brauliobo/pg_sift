@@ -25,7 +25,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
 use crate::f2::storage::part::prune::sift_f2_part_overlaps;
-use crate::host::{CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold};
+use crate::host::CSiftStoreTimeWindow;
 use crate::host::{sift_col_delta_scan_set_attnums, sift_col_delta_scan_set_tail, sift_col_delta_scan_set_view};
 use crate::storage::store::pg::{
     pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_invoke_sink, pg_list_ptrs, pg_pin_ensure_read_page,
@@ -114,7 +114,7 @@ fn store_part_wanted_impl(
     unsafe {
         super::op_dispatch::sift_f2st_phase_visit(2);
         let o = s.view().opts;
-        if sift_store_gen_skipped(o.skip_gens, o.nskip_gens, d.part_gen)
+        if (crate::host::bindings().agg.sift_store_gen_skipped)(o.skip_gens, o.nskip_gens, d.part_gen)
             || !sift_f2_part_overlaps(core::ptr::from_ref(d).cast(), s.ks.as_ptr().cast())
             || tid_excludes(s, has_cd, d.tid_min, d.tid_max)
         {
@@ -123,7 +123,13 @@ fn store_part_wanted_impl(
         for k in 0..2 {
             let w = CSiftStoreTimeWindow { r#use: s.tw.ruse[k], lo: s.tw.lo[k], hi: s.tw.hi[k] };
             let flag = if k == 0 { SIFT_PART_FLAG_HAS_TIME0 as u16 } else { SIFT_PART_FLAG_HAS_TIME1 as u16 };
-            if !sift_store_time_may_hold(&w, (d.flags & flag) != 0, d.time_min[k], d.time_max[k], dirty[k]) {
+            if !(crate::host::bindings().agg.sift_store_time_may_hold)(
+                &w,
+                (d.flags & flag) != 0,
+                d.time_min[k],
+                d.time_max[k],
+                dirty[k],
+            ) {
                 return Ok(false);
             }
         }

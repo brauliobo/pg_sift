@@ -505,8 +505,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let nq = sift_r3_pg_list_len(quals);
-        let njq = sift_r3_pg_list_len(jsonqual.cast());
+        let nq = sift_r3_pg_list_len(quals.as_ref());
+        let njq = sift_r3_pg_list_len(jsonqual.cast::<sift_abi::PgList>().as_ref());
         let keys = { f2_palloc_in(cx, ((nq + njq).max(1) as usize) * size_of::<ScanKeyData>(), false, err) }
             .cast::<ScanKeyData>();
         if crate::common::err_failed(err) {
@@ -527,15 +527,15 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
                 skr.sk_flags = SK_ISNULL | if nr.is_null { SK_SEARCHNULL } else { SK_SEARCHNOTNULL };
                 ptr::null_mut()
             } else if nr.kind == 8 {
-                let a0 = sift_r3_pg_list_nth(nr.arguments.cast(), 0);
-                let a1 = sift_r3_pg_list_nth(nr.arguments.cast(), 1);
+                let a0 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 0);
+                let a1 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1);
                 {
                     f2as_excl_key_of_op(store, nr.identifier, nr.metadata, SK_SEARCHARRAY, a0, a1, sk, err);
                 }
                 a1
             } else {
-                let a0 = sift_r3_pg_list_nth(nr.arguments.cast(), 0);
-                let a1 = sift_r3_pg_list_nth(nr.arguments.cast(), 1);
+                let a0 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 0);
+                let a1 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1);
                 {
                     f2as_excl_key_of_op(store, nr.identifier, nr.metadata, 0, a0, a1, sk, err)
                 };
@@ -572,9 +572,9 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             let q = &mut *out;
             (q.keys, q.nkeys, q.cx, q.nrt, q.rt) = (keys.cast(), nkeys, qcx.cast(), rt_indices.len() as c_int, rt_arr);
             for (i, &k) in rt_indices.iter().enumerate() {
-                let cl = sift_r3_pg_list_nth(quals, k);
+                let cl = sift_r3_pg_list_nth(quals.as_ref(), k);
                 let (_, nr) = expr::read_node_info(cl.cast(), err);
-                let opnd = sift_r3_pg_list_nth(nr.arguments.cast(), 1);
+                let opnd = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1);
                 let mut ir = expr::F2AsInitExpr { expression: opnd.cast(), ..Default::default() };
                 let mut tr = expr::F2AsTypeOid { kind: 1, node: opnd.cast(), ..Default::default() };
                 if sift_f2as_init_expr(&mut ir, err) != SiftStatus::Ok

@@ -9,10 +9,7 @@ use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::{sift_f2_rel, sift_f2_row, sift_f2_write_row};
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata};
 use crate::guard::call_host;
-use crate::host::{
-    CXidCache, CXidHorizonCache, sift_xid_cache_init, sift_xid_cache_status, sift_xid_horizon_init,
-    sift_xid_horizon_status,
-};
+use crate::host::{CXidCache, CXidHorizonCache};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
@@ -302,15 +299,18 @@ unsafe fn visible_refs(
         };
         let (mut seen, mut horizon) = (CXidCache::new_zeroed(), CXidHorizonCache::new_zeroed());
         if mvcc {
-            sift_xid_cache_init(&mut seen, snap);
+            (crate::host::bindings().crt.sift_xid_cache_init)(&mut seen, snap);
         } else {
-            sift_xid_horizon_init(&mut horizon, CFullTransactionId { value: 0 });
+            (crate::host::bindings().crt.sift_xid_horizon_init)(&mut horizon, CFullTransactionId { value: 0 });
         }
         let mut is_there = |xid| {
             if mvcc {
-                !matches!(sift_xid_cache_status(&mut seen, xid), XACT_ABORTED | SIFT_XSTAT_NOT_SEEN)
+                !matches!(
+                    (crate::host::bindings().crt.sift_xid_cache_status)(&mut seen, xid),
+                    XACT_ABORTED | SIFT_XSTAT_NOT_SEEN
+                )
             } else {
-                sift_xid_horizon_status(&mut horizon, xid) != SIFT_H_ABORTED
+                (crate::host::bindings().crt.sift_xid_horizon_status)(&mut horizon, xid) != SIFT_H_ABORTED
             }
         };
         let mut count = 0;

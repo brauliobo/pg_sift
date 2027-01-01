@@ -80,11 +80,7 @@ pub(crate) fn sift_f2st_phase_visit(which: c_int) {
     unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
 }
 pub use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
-use crate::host::sift_derived_base_oid;
-use crate::host::sift_derived_has_preagg;
-use crate::host::sift_preagg_index_granularity;
 use crate::host::sift_put_cc_ints;
-use crate::host::sift_try_index_open_nowait;
 use crate::pg::externs::initStringInfo;
 #[repr(C)]
 struct CCacheCounts {
@@ -119,7 +115,7 @@ pub unsafe fn sift_f2c_hyb_put_cc_ints(codes: *const i64, n: c_int, alg: c_int, 
 }
 pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: &HostRel) -> bool {
     unsafe {
-        let sc = crate::host::sift_f2s_scope_dependents(rel.as_ptr());
+        let sc = (crate::host::bindings().scope.sift_f2s_scope_dependents)(rel.as_ptr());
         let has = !sc.is_null();
         if has {
             list_free(sc.cast());
@@ -143,7 +139,7 @@ pub(crate) unsafe fn sift_xform_pg_cache_register(
             ctx: ptr::null_mut(),
         })
     });
-    unsafe { crate::host::sift_cache_register(&kind.0) };
+    unsafe { (crate::host::bindings().crt.sift_cache_register)(&kind.0) };
 }
 pub(crate) fn sift_xform_pg_cache_counted(hit: bool) {
     if hit {
@@ -155,7 +151,7 @@ pub(crate) fn sift_xform_pg_cache_counted(hit: bool) {
 pub unsafe fn sift_transform_has_preagg(rel: *mut HostRel) -> bool {
     unsafe {
         if (*rel).kind() == b'i' {
-            return sift_derived_has_preagg(rel);
+            return (crate::host::bindings().preagg.sift_derived_has_preagg)(rel);
         }
         let preagg_am = crate::storage::compact::runner::f2cv_op::sift_f2c_preagg_am();
         let mut count = 0;
@@ -195,12 +191,16 @@ pub unsafe fn sift_transform_preagg_caps(rel: &HostRel, need_str_dicts: *mut boo
         let mut found = false;
         for &oid in sift_pg_base::guard::opt_slice(oids_p, n) {
             if crate::storage::compact::runner::f2cv_op::sift_f2c_index_am(oid) != preagg_am
-                || (is_index && sift_derived_base_oid(heap.cast(), oid) != baseoid)
+                || (is_index && (crate::host::bindings().preagg.sift_derived_base_oid)(heap.cast(), oid) != baseoid)
             {
                 continue;
             }
             let mut busy = false;
-            let idx = sift_try_index_open_nowait(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(), &mut busy);
+            let idx = (crate::host::bindings().crt.sift_try_index_open_nowait)(
+                oid,
+                sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
+                &mut busy,
+            );
             if idx.is_null() {
                 if busy {
                     found = true;
@@ -210,7 +210,7 @@ pub unsafe fn sift_transform_preagg_caps(rel: &HostRel, need_str_dicts: *mut boo
                 continue;
             }
             found = true;
-            if sift_preagg_index_granularity(idx.cast()) != 1 {
+            if (crate::host::bindings().preagg.sift_preagg_index_granularity)(idx.cast()) != 1 {
                 gonly = false;
             }
             if !needs {

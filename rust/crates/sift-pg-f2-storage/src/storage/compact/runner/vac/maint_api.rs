@@ -6,14 +6,6 @@ use crate::f2::storage::compact::core::{sift_compact_dead_l0, sift_compact_l0_cr
 use crate::f2::storage::compact::runner::part_io::sift_compact_neighbours_due;
 use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::f2::storage::tier::vac::sift_rs_vac_classify_compact_req;
-pub use crate::host::sift_derived_base_has_derived;
-pub use crate::host::sift_horizon_vacuum_read_begin;
-pub use crate::host::{
-    sift_f2_pace_pay, sift_f2_step_budget, sift_maint_here_available, sift_maint_note_tail_deferred,
-    sift_maint_page_write_cost, sift_maint_set_cursor, sift_maint_skip, sift_maint_skip_until, sift_maint_stage,
-    sift_maint_standby_blocks_tail, sift_maint_step_active, sift_maint_step_bytes, sift_maint_step_spent,
-    sift_maint_worker_budget_bytes, sift_pacer_defer, sift_pacer_note_lock_yield, sift_standby_safe_horizon,
-};
 use crate::storage::compact::runner::pg_try::{CSiftCompactPolicy, part_l0_head, pg_try, run_pg_call_out};
 use crate::storage::compact::runner::vac::req_plan_api::{
     sift_f2_maint_request, sift_f2_vac_planned_groups, sift_f2_vac_request_parts,
@@ -78,9 +70,8 @@ pub struct MaintHostCtx<'r> {
     pub backpressure: bool,
     pub vac_read_active: bool,
 }
-pub use crate::f2::storage::compact::runner::drop_api::{sift_f2_scope_refresh, sift_manifest_read_parts};
+pub use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
 pub use crate::f2::storage::compact::runner::f2cv_vac_op::sift_manifest_read_range;
-pub use crate::host::{sift_f2_scope_request_refresh, sift_f2_scoped};
 pub use crate::storage::compact::runner::rust_deps::{
     sift_compact_pack_tails, sift_f2_track_seal_step, sift_fsm_quarantine_backpressure, sift_l0_slab_due,
     sift_manifest_find_entry, sift_manifest_read_leaf_from, sift_pend_del_worker_ready, sift_plan_cache_l0_count,
@@ -90,9 +81,8 @@ pub use crate::storage::compact::runner::rust_deps::{
 };
 #[inline]
 pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
-    unsafe { crate::host::sift_f2s_bridge_prune(rel) };
+    unsafe { (crate::host::bindings().scope.sift_f2s_bridge_prune)(rel) };
 }
-pub use crate::f2::storage::col_delta::pg_op::sift_col_track_on;
 #[inline]
 pub unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, is_flush: bool) {
     unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_note_ok(&*rel, job, start, is_flush) };
@@ -326,8 +316,8 @@ pub unsafe fn sift_f2_maint_queue_rewrites(rel: &HostRel, mr: &CSiftManifestRead
         {
             ok = sift_f2_maint_request(rel.as_ptr(), SIFT_MK_MERGE_PART, 0, ptr::null());
         }
-        if sift_f2_scoped(rel.as_ptr()) {
-            ok &= sift_f2_scope_request_refresh(rel.as_ptr());
+        if (crate::host::bindings().scope.sift_f2_scoped)(rel.as_ptr()) {
+            ok &= (crate::host::bindings().scope.sift_f2_scope_request_refresh)(rel.as_ptr());
         }
         if !backpressure {
             ok &= sift_f2_request_tail_if_due(rel.as_ptr());

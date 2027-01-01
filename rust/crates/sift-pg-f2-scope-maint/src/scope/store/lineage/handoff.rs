@@ -60,7 +60,7 @@ pub struct CLineageHandoffOut {
     pub v3_part_dir_data: *mut u8,
 }
 pub type LhMapHoldsFn = unsafe fn(
-    ev: &CSiftLineageEvent,
+    ev: &CSiftLineageEvent<'_>,
     gm: &CSiftLineageGranMap,
     absorbed: *const c_void,
     read_bloom: u64,
@@ -77,7 +77,7 @@ pub type LhV3FindPartFn = unsafe fn(
 pub type LhV3RemapFn = unsafe fn(
     *const crate::cube::abi::SiftScopeMetaC,
     *const CSiftF2PartDiff,
-    *const CSiftLineageLog,
+    *const CSiftLineageLog<'_>,
     *mut V3AffPart,
     u32,
     u32,
@@ -88,7 +88,7 @@ pub type LhV3RemapFn = unsafe fn(
 ) -> Result<(), SiftError>;
 pub type LhV3CrcFn = unsafe fn(buf: *const u8, len: u64) -> u32;
 unsafe fn build_event_inputs(
-    log: &CSiftLineageLog,
+    log: &CSiftLineageLog<'_>,
     absorbed: *const c_void,
     read_bloom: u64,
     map_holds_cb: LhMapHoldsFn,
@@ -183,18 +183,18 @@ fn free_remap_allocs(rm: &mut CSiftHandoffRemap) {
     rm.emit_runs = ptr::null_mut();
     rm.emit_cnts = ptr::null_mut();
 }
-struct PgV3Host<'a> {
+struct PgV3Host<'a, 'log> {
     old: *const crate::cube::abi::SiftScopeMetaC,
     part_dir: Section<'a>,
     diff: *const CSiftF2PartDiff,
-    log: *const CSiftLineageLog,
+    log: &'a CSiftLineageLog<'log>,
     read_bloom: u64,
     find_part_cb: LhV3FindPartFn,
     remap_cb: LhV3RemapFn,
     crc_cb: LhV3CrcFn,
     remap_out: Option<CSiftHandoffRemap>,
 }
-impl V3HandoffHost for PgV3Host<'_> {
+impl V3HandoffHost for PgV3Host<'_, '_> {
     type Error = SiftError;
     fn find_part_dir(&mut self, part_id: u64) -> Result<Option<(u64, ScopePartitionV3C)>, SiftError> {
         let mut found = false;
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     old_total_g: u64,
     old_max_gen: u64,
     diff: *const CSiftF2PartDiff,
-    log: &CSiftLineageLog,
+    log: &CSiftLineageLog<'_>,
     absorbed: *const c_void,
     read_bloom: u64,
     allow_extra: bool,
@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
     old_total_g: u64,
     old_max_gen: u64,
     diff: *const CSiftF2PartDiff,
-    log: &CSiftLineageLog,
+    log: &CSiftLineageLog<'_>,
     absorbed: *const c_void,
     read_bloom: u64,
     allow_extra: bool,

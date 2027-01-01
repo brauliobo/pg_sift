@@ -24,9 +24,7 @@ use sift_f2_agg::two_preagg::comp_exec::{
 };
 use sift_pg_base::abi::CSiftStrCell;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_f2_storage::host::{
-    CPdlLookupEntry, CPdlLookupKey, GranuleOffer, sift_derived_cache_entity, sift_derived_cache_probe,
-};
+use sift_pg_f2_storage::host::{CPdlLookupEntry, CPdlLookupKey, GranuleOffer};
 use sift_pg_f2_storage::storage::abi::DerivedStrHdr;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
 use sift_pg_f2_storage::storage::granule::core::{
@@ -474,7 +472,11 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                             }
                         }
                         let mut attr_ptr = ptr::null();
-                        if !sift_derived_cache_entity(lookup_cache, fk_vals[row], &mut attr_ptr) {
+                        if !(sift_pg_f2_storage::host::bindings().preagg.sift_derived_cache_entity)(
+                            lookup_cache,
+                            fk_vals[row],
+                            &mut attr_ptr,
+                        ) {
                             return false;
                         }
                         if !attr_ptr.is_null() {
@@ -527,7 +529,11 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                                     invalid: false,
                                     _pad: [0; 2],
                                 };
-                                let entry = sift_derived_cache_probe(lookup_cache.cast(), &lkey, &mut scratch);
+                                let entry = (sift_pg_f2_storage::host::bindings().preagg.sift_derived_cache_probe)(
+                                    lookup_cache.cast(),
+                                    &lkey,
+                                    &mut scratch,
+                                );
                                 if !entry.is_null() {
                                     if (*entry).invalid {
                                         return false;

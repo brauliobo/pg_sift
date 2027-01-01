@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_r3_gen_mcxt_create_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_mcxt_set_parent(cx: &HostMemCtx, parent: &HostMemCtx) {
-    unsafe { sift_cache_adopt_in(cx.as_ptr(), parent.as_ptr()) };
+    unsafe { (crate::host::bindings().crt.sift_cache_adopt_in)(cx.as_ptr(), parent.as_ptr()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_mcxt_mem_allocated(cx: &HostMemCtx, recurse: bool) -> usize {
@@ -69,8 +69,6 @@ pub(crate) unsafe fn sift_r3_cd_ops_visible_try(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| (ops.visible)(ops.ctx, xmin, cid)) }
 }
-pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_mem_release_os;
-pub use crate::host::sift_cache_delete_context as sift_r3_cache_delete_context;
 #[inline]
 pub(crate) fn sift_r3_phase_visit_pm_unref() {
     let mut a = PeekPhase { n1: 0, n0: 3 };
@@ -199,9 +197,8 @@ pub(crate) use crate::f2::storage::granule::part::write_abi::externs::sift_r3_gp
 #[inline]
 pub(crate) fn sift_r3_fsm_note_tail_deferred() {
     let db = cf2_env_flags().n1;
-    crate::host::sift_maint_note_tail_deferred(db);
+    (crate::host::bindings().maint.sift_maint_note_tail_deferred)(db);
 }
-pub(crate) use crate::host::sift_maint_step_note_cut as sift_r3_fsm_maint_step_note_cut;
 #[inline]
 pub(crate) fn sift_r3_fsm_gate_tail_shrink_try() -> Result<(), sift_host::SiftError> {
     let mut a = Cf2Gate { n0: 0 };
@@ -231,7 +228,7 @@ pub(crate) fn release_part_quiet(rel: &HostRel, header_blk: u32, part_gen: u64, 
 }
 fn vacuum_reading(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     // SAFETY: the relation is open.
-    unsafe { crate::host::sift_horizon_vacuum_reading(rel.as_ptr()) }
+    unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_reading)(rel.as_ptr()) }
 }
 fn try_access_excl(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2TryRelation; p0: rel.as_ptr());
@@ -267,21 +264,21 @@ pub(crate) fn lock_tail(
     }
     let db = cf2_env_flags().n1;
     let locked = loop {
-        if crate::host::sift_maint_standby_blocks_tail() {
+        if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
             return Ok(Err(TailBusy::Standby));
         }
         if try_access_excl(rel)? {
             break AccessExclusive(rel);
         }
         attempts -= 1;
-        if attempts == 0 || crate::host::sift_worker_should_yield(db) {
+        if attempts == 0 || (crate::host::bindings().crt.sift_worker_should_yield)(db) {
             return Ok(Err(TailBusy::Lock));
         }
         let mut wait = Cf2WaitTail { b0: foreground };
         // SAFETY: a wait without arguments from outside.
         unsafe { wait.try_call()? };
     };
-    Ok(if crate::host::sift_maint_standby_blocks_tail() {
+    Ok(if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
         Err(TailBusy::Standby)
     } else if vacuum_reading(rel)? {
         Err(TailBusy::Lock)

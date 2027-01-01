@@ -15,15 +15,13 @@ pub use sift_pg_table::types::CSiftXlog;
 pub type SiftF2BlockEmitFn =
     unsafe extern "C" fn(ctx: *mut c_void, kind: u32, generation: u64, start: u32, nblocks: u32);
 pub use crate::f2::manifest::common::CSiftFsmPageHdr;
-pub(crate) use crate::host::sift_xact_touch as sift_f2_pg_xact_touch;
 pub(crate) use crate::manifest::core_f2_wrap::{
     SweepLock, sift_f2_pg_bridge_fence, sift_f2_pg_cur_subxid, sift_f2_pg_f24_write_allowed, sift_f2_pg_format_version,
     sift_f2_pg_horizon, sift_f2_pg_in_xact, sift_f2_pg_is_foreground, sift_f2_pg_log, sift_f2_pg_maint_request,
     sift_f2_pg_meta_memo_inval, sift_f2_pg_note_block0_x, sift_f2_pg_now_us, sift_f2_pg_page_expect,
     sift_f2_pg_phase_visit, sift_f2_pg_point, sift_f2_pg_recovery, sift_f2_pg_register_alloc_cbs,
     sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_is_derived, sift_f2_pg_rel_is_index, sift_f2_pg_rel_is_new_file,
-    sift_f2_pg_standby_blocks_tail, sift_f2_pg_standby_conflicts, sift_f2_pg_standby_replay_floor,
-    sift_f2_pg_standby_safe_horizon, sift_f2_pg_standby_streams, sift_f2_pg_struct_epoch_advance,
+    sift_f2_pg_standby_conflicts, sift_f2_pg_standby_safe_horizon, sift_f2_pg_struct_epoch_advance,
     sift_f2_pg_struct_epoch_attach, sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor,
     sift_f2_pg_struct_reuse_log, sift_f2_pg_top_fxid, sift_f2_pg_wal_conflict, sift_f2_pg_xid_unassignable,
 };
@@ -48,7 +46,7 @@ const STANDBY_WAIT_SLICES: u32 = 100;
 /// Wait up to 5 s in 50 ms interruptible slices for standby WAL lag to clear.
 /// Returns `true` if lag cleared, `false` if still blocked.
 pub fn wait_standby_tail_clear() -> Result<bool, SiftError> {
-    if !sift_f2_pg_standby_blocks_tail() {
+    if !(crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
         return Ok(true);
     }
     for _ in 0..STANDBY_WAIT_SLICES {
@@ -57,7 +55,7 @@ pub fn wait_standby_tail_clear() -> Result<bool, SiftError> {
         // requested microseconds without touching Rust state.
         unsafe { sift_pg_base::pg::externs::pg_usleep(STANDBY_WAIT_SLICE_US) };
         pg_check_interrupts()?;
-        if !sift_f2_pg_standby_blocks_tail() {
+        if !(crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
             return Ok(true);
         }
     }

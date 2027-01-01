@@ -1,6 +1,6 @@
 use crate::hooks::{
-    caches_sift_cache_delete_context as sift_cache_delete_context,
-    caches_sift_cache_limit_bytes as sift_cache_limit_bytes, pg_children_iter, pg_fields,
+    cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
+    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, pg_children_iter, pg_fields,
 };
 use crate::plan::dim::cache::{SiftDimTry, cache_ptr, dimcache_journal_try, dimcache_unstable};
 use crate::plan::dim::keyed::{KeyedExec, RsKeyedDim, shm_attach, shm_epochs};
@@ -276,7 +276,7 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
         k.shm_type_epoch = st;
         let c_skey: CShmKeyedScopeKey = skey.into();
         // SAFETY: reads the backend cache limit GUC.
-        let limit = unsafe { sift_cache_limit_bytes() };
+        let limit = sift_cache_limit_bytes();
         let Some((generation, stamp, lcache)) = keyed_shm_open_run(k, set, &c_skey, se, st, k.t.type_sensitive, limit)?
         else {
             return Ok(false);

@@ -8,8 +8,7 @@ use crate::f2::manifest::fsm::rt::read_list_page;
 use crate::f2::manifest::fsm::tree::{peek_root, peek_struct_head, read_meta_hw};
 use crate::f2::manifest::page::Page;
 use crate::f2::manifest::pg_io::{
-    rel_nblocks, sift_f2_pg_horizon, sift_f2_pg_phase_visit, sift_f2_pg_standby_blocks_tail,
-    sift_f2_pg_standby_safe_horizon, sift_f2_pg_standby_streams,
+    rel_nblocks, sift_f2_pg_horizon, sift_f2_pg_phase_visit, sift_f2_pg_standby_safe_horizon,
 };
 use crate::f2::manifest::{INVALID_BLOCK_NUMBER, corrupt_err};
 use crate::manifest::core_f2_wrap::sift_f2_pg_feedback_horizon;
@@ -132,7 +131,11 @@ pub fn quarantine_peek(rel: &HostRel) -> Result<CSiftFsmQuarantinePeek, SiftErro
     p.horizon = horizon.oldest;
     p.vacuum_reading = horizon.vacuum_reading;
     p.feedback_horizon = sift_f2_pg_feedback_horizon();
-    p.standby_horizon = if sift_f2_pg_standby_streams() { sift_f2_pg_standby_safe_horizon(rel)? } else { 0 };
+    p.standby_horizon = if (crate::host::bindings().f1.sift_maint_standby_streams)() {
+        sift_f2_pg_standby_safe_horizon(rel)?
+    } else {
+        0
+    };
     Ok(p)
 }
 
@@ -182,7 +185,7 @@ pub fn tail_blocker(rel: &HostRel) -> Result<c_int, SiftError> {
 pub fn shrink_block(rel: &HostRel, noted: u16) -> Result<c_int, SiftError> {
     let peek = quarantine_peek(rel)?;
     let nblocks = rel_nblocks(rel)?;
-    let standby = sift_f2_pg_standby_blocks_tail();
+    let standby = (crate::host::bindings().maint.sift_maint_standby_blocks_tail)();
     let noted = match noted {
         1 => SiftShrinkBlock::Standby,
         2 => SiftShrinkBlock::Lock,

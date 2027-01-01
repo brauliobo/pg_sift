@@ -21,7 +21,7 @@ use crate::f2::manifest::fsm::tree::peek_root;
 use crate::f2::manifest::pg_io::{
     pg_call_res, pg_check_interrupts, rel_nblocks, sift_f2_pg_horizon, sift_f2_pg_maint_request,
     sift_f2_pg_phase_visit, sift_f2_pg_point, sift_f2_pg_rel_is_derived, sift_f2_pg_standby_conflicts,
-    sift_f2_pg_standby_safe_horizon, sift_f2_pg_standby_streams, sift_f2_pg_top_fxid,
+    sift_f2_pg_standby_safe_horizon, sift_f2_pg_top_fxid,
 };
 use crate::f2::manifest::{CSiftExtent, CSiftFsmStats};
 use crate::f2::storage::part::preferred::sift_part_discard_preferred;
@@ -62,8 +62,9 @@ fn quarantine_backpressure(rel: &HostRel, min_blocks: u64, extra_blocks: u64) ->
     let own = sift_f2_pg_top_fxid();
     let target = if own != 0 { own } else { xact::next_full_xid() };
     let horizon = sift_f2_pg_horizon(rel)?;
-    let pinned =
-        (horizon.oldest != 0 && horizon.oldest < target) || horizon.vacuum_reading || sift_f2_pg_standby_streams();
+    let pinned = (horizon.oldest != 0 && horizon.oldest < target)
+        || horizon.vacuum_reading
+        || (crate::host::bindings().f1.sift_maint_standby_streams)();
     sift_rs_fsm_quarantine_backpressure_eval(rel, rel_nblocks(rel)?, min_blocks, extra_blocks, pinned)
 }
 
@@ -194,7 +195,7 @@ fn meta_pool_reclaim_retired(rel: &HostRel) -> Result<bool, SiftError> {
 fn meta_pool_pages(rel: &HostRel, pool_lost: bool) -> Result<Vec<u32>, SiftError> {
     let recovered = pool_lost && meta_pool_reclaim_retired(rel)?;
     if recovered {
-        lease::recovered();
+        (crate::host::bindings().shm.sift_lease_page_recovered)();
     }
     if let Some(pages) = alloc_meta_batch(rel, pool_lost && !recovered)? {
         return Ok(pages);
@@ -212,7 +213,7 @@ fn meta_pool_refill(rel: &HostRel) -> Result<bool, SiftError> {
         return Ok(false);
     };
     let pages = meta_pool_pages(rel, pool_lost);
-    let kept = lease::fill(pages.as_deref().unwrap_or_default());
+    let kept = (crate::host::bindings().shm.sift_lease_page_fill)(pages.as_deref().unwrap_or_default());
     free_meta_batch(rel, &pages?[kept..])?;
     meta_pool_set_dry(locator(rel), kept == 0);
     Ok(kept > 0)
@@ -320,7 +321,7 @@ pub unsafe extern "C" fn sift_fsm_release(rel: &HostRel, ext: *const CSiftExtent
 /// Frees everything that can be freed, and returns how many blocks.
 pub fn reclaim_rel(rel: &HostRel, exclusive: bool, keep_empty: bool) -> Result<u64, SiftError> {
     let mut standby_horizon = 0;
-    if exclusive && sift_f2_pg_standby_streams() {
+    if exclusive && (crate::host::bindings().f1.sift_maint_standby_streams)() {
         standby_horizon = sift_f2_pg_standby_safe_horizon(rel)?;
         if !sift_f2_pg_standby_conflicts() && standby_horizon == xact::next_full_xid() {
             standby_horizon = 0;

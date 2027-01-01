@@ -209,14 +209,14 @@ pub unsafe fn sift_f2s_lineage_fold_add(
         pg_global::result(|| sift_rs_f2b_lineage_fold_add(buf, old_gen, tid, old_granule, old_row, flags));
     }
 }
-pub unsafe extern "C" fn sift_f2s_lineage_parse_bytes(raw: *mut u8, len: u64, log: *mut CSiftLineageLog) -> bool {
+pub unsafe extern "C" fn sift_f2s_lineage_parse_bytes(raw: *mut u8, len: u64, log: *mut CSiftLineageLog<'_>) -> bool {
     let mut ret_val = false;
     unsafe {
         pg_global::result(|| sift_rs_f2b_lineage_parse_bytes(raw, len, log, &mut ret_val));
     }
     ret_val
 }
-pub(crate) unsafe fn sift_f2s_lineage_read(rel: *mut sift_abi::HostRel, log: &mut CSiftLineageLog) -> bool {
+pub(crate) unsafe fn sift_f2s_lineage_read(rel: *mut sift_abi::HostRel, log: &mut CSiftLineageLog<'_>) -> bool {
     let mut ret_val = false;
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_lineage_read(rel, log, &mut ret_val));

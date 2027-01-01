@@ -61,7 +61,7 @@ pub(crate) unsafe fn slab_publish(
     if has_part {
         let is_table = i32::from(rel.kind()) != RELKIND_INDEX;
         // SAFETY: the relation is open.
-        unsafe { crate::host::sift_col_plan_synopsis_refresh(rel.as_ptr(), is_table, true) };
+        unsafe { (crate::host::bindings().agg.sift_col_plan_synopsis_refresh)(rel.as_ptr(), is_table, true) };
         after_part(rel, part_id, Some(&part))?;
     }
     Ok(true)

@@ -1,24 +1,19 @@
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
 use crate::f2::storage::abi::mcxt_reset_raw as MemoryContextReset;
 use crate::f2::storage::abi::{SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS};
-use crate::f2::storage::common::{part_open_desc, sift_f2c_current_mem_ctx};
+use crate::f2::storage::common::part_open_desc;
 use crate::f2::storage::lookup::budget::PlanBudget;
 use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 use crate::f2::storage::lookup::route::{
     CDerivedListBuildView, SiftLookupRouteView, lookup_route_affected, lookup_route_close, lookup_route_open,
     lookup_route_payload_clean,
 };
-pub use crate::host::sift_derived_list_stamps_current;
-use crate::host::sift_host_derived_corrupt as sift_host_lookup_corrupt;
-use crate::host::sift_mem_allocset_create;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{
     DerivedPayloadRange, SiftConnStamp, SiftDerivedLedger, SiftDerivedListPart, SiftDerivedRecord,
-    SiftDerivedSourcePart, SiftLookupDirtyView, sift_derived_list_matches_view, sift_derived_list_open_plan,
-    sift_host_lookup_base_part_pruned, sift_host_lookup_spec_cache, sift_host_lookup_spec_dirty_view,
+    SiftDerivedSourcePart, SiftLookupDirtyView,
 };
-pub(super) use crate::host::{sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ops::Range;
@@ -153,15 +148,18 @@ unsafe fn verify_first_payload_identity(
             if is_synthetic_gen(r.link.src_gen) || r.link.derived_gen == 0 {
                 continue;
             }
-            let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift lookup cert check".as_ptr());
+            let cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+                (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
+                c"sift lookup cert check".as_ptr(),
+            );
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let part = part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
-            let dlp = sift_derived_list_open_plan(index.as_ptr(), part);
+            let dlp = (crate::host::bindings().preagg.sift_derived_list_open_plan)(index.as_ptr(), part);
             charge(budget, BLCKSZ as u64);
             let ok = if !dlp.is_null() {
                 let dh = &(*dlp).hdr;
                 let vh = &(*view).header;
-                sift_derived_list_matches_view(dlp, view)
+                (crate::host::bindings().preagg.sift_derived_list_matches_view)(dlp, view)
                     && dh.entity_rel_loc == vh.entity_rel_loc
                     && dh.entity_jrnl_loc == vh.entity_jrnl_loc
                     && dh.lookup_rel_loc == vh.lookup_rel_loc
@@ -205,7 +203,7 @@ pub unsafe fn sift_lookup_plan_ctx_init(
         }
         let synth = SiftDerivedListPart::stamped(index, &vr.header, vr.where_str, Some(&lr.certified_lookup));
         if !verdict.is_null()
-            && sift_derived_list_stamps_current(verdict.cast(), &synth, vr.snapshot)
+            && (crate::host::bindings().preagg.sift_derived_list_stamps_current)(verdict.cast(), &synth, vr.snapshot)
             && verify_first_payload_identity(&*index, ledger, view, budget)
         {
             lctx.cert_all_clean = true;
@@ -214,7 +212,13 @@ pub unsafe fn sift_lookup_plan_ctx_init(
         lctx.route = lookup_route_open(&*index, ledger, view, McxtRef::from_raw(cx));
         if !spec.is_null() {
             let mut fk: c_int = -1;
-            let dirty_ptr = sift_host_lookup_spec_dirty_view(spec.cast(), view, &synth.hdr, &mut fk, cx);
+            let dirty_ptr = (crate::host::bindings().preagg.sift_host_lookup_spec_dirty_view)(
+                spec.cast(),
+                view,
+                &synth.hdr,
+                &mut fk,
+                cx,
+            );
             if let Some(dirty) = dirty_ptr.as_ref() {
                 lctx.cert_dirty = dirty_ptr;
                 lctx.cert_fk = fk;
@@ -253,7 +257,10 @@ unsafe fn base_part_pruned(
         if base.is_null() || !ledger.lookup_certified || view.snapshot.is_null() || view.cache_failed {
             return false;
         }
-        let pcx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift lookup impact base prune".as_ptr());
+        let pcx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+            (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
+            c"sift lookup impact base prune".as_ptr(),
+        );
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast());
         let mut fk: c_int = -1;
         let dirty_ptr = if !lctx.cert_dirty.is_null() && lctx.cert_fk >= 0 {
@@ -263,7 +270,13 @@ unsafe fn base_part_pruned(
             let mut hdr = view.header;
             hdr.entity_stamp = ledger.certified_lookup[0];
             hdr.lookup_stamp = ledger.certified_lookup[1];
-            sift_host_lookup_spec_dirty_view(spec.cast(), view_ptr, &hdr, &mut fk, pcx.cast())
+            (crate::host::bindings().preagg.sift_host_lookup_spec_dirty_view)(
+                spec.cast(),
+                view_ptr,
+                &hdr,
+                &mut fk,
+                pcx.cast(),
+            )
         };
         let mut pruned = false;
         if let Some(dirty) = dirty_ptr.as_ref() {
@@ -273,8 +286,13 @@ unsafe fn base_part_pruned(
                     pruned = true;
                 } else {
                     charge(budget, BLCKSZ as u64);
-                    pruned =
-                        sift_host_lookup_base_part_pruned(base.cast(), &source.part, source.part_id, fk, dirty_ptr);
+                    pruned = (crate::host::bindings().preagg.sift_host_lookup_base_part_pruned)(
+                        base.cast(),
+                        &source.part,
+                        source.part_id,
+                        fk,
+                        dirty_ptr,
+                    );
                 }
             }
         }
@@ -316,16 +334,22 @@ unsafe fn route_range_pruned(
             let view = &*view_ptr;
             let synth =
                 SiftDerivedListPart::stamped(index.as_ptr(), &view.header, view.where_str, Some(&rec.lookup_stamp));
-            if !verdict.is_null() && sift_derived_list_stamps_current(verdict.cast(), &synth, view.snapshot) {
+            if !verdict.is_null()
+                && (crate::host::bindings().preagg.sift_derived_list_stamps_current)(
+                    verdict.cast(),
+                    &synth,
+                    view.snapshot,
+                )
+            {
                 *stamps_matched = true;
                 return true;
             }
-            let dirty = sift_host_lookup_spec_dirty_view(
+            let dirty = (crate::host::bindings().preagg.sift_host_lookup_spec_dirty_view)(
                 spec.cast(),
                 view_ptr,
                 &synth.hdr,
                 ptr::null_mut(),
-                sift_f2c_current_mem_ctx(),
+                (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
             );
             if !dirty.is_null() {
                 let mut exact = false;
@@ -377,7 +401,7 @@ pub struct SiftLookupPlanPartArgs<'a> {
 pub unsafe fn sift_lookup_plan_part(
     SiftLookupPlanPartArgs { index, base, spec, source, ledger, view, verdict, lctx, note_stats, mut damage }: SiftLookupPlanPartArgs<'_>,
 ) -> Result<bool, SiftError> {
-    crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_LOOKUP_PLAN_PART);
+    (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_LOOKUP_PLAN_PART);
     unsafe {
         let pgen = source.part.part_gen;
         let ng_total = source.part.ngranules.max(1);
@@ -460,9 +484,16 @@ pub unsafe fn sift_lookup_plan_part(
                 }
             }
             if plan_cx.is_null() {
-                plan_cx =
-                    sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift lookup impact plan".as_ptr()).cast();
-                payload_cx = sift_mem_allocset_create(plan_cx, c"sift lookup impact payload".as_ptr()).cast();
+                plan_cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+                    (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
+                    c"sift lookup impact plan".as_ptr(),
+                )
+                .cast();
+                payload_cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+                    plan_cx,
+                    c"sift lookup impact payload".as_ptr(),
+                )
+                .cast();
                 pcache = sift_pg_base::pg::mcxt::pg_own_box(plan_cx, PlanPayloadCache::new())?.0;
             }
             let pc_ref = &mut *pcache;
@@ -497,14 +528,17 @@ pub unsafe fn sift_lookup_plan_part(
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(payload_cx);
             let part = part_open_desc(&*index, &rec_ref.part, SIFT_DERIVED_PART_ID);
-            let dlp = sift_derived_list_open_plan(index, part);
+            let dlp = (crate::host::bindings().preagg.sift_derived_list_open_plan)(index, part);
             charge(budget, BLCKSZ as u64);
             if dlp.is_null() {
-                sift_host_lookup_corrupt(index, c"A lookup preaggregate part has no list header.".as_ptr());
+                (crate::host::bindings().preagg.sift_host_derived_corrupt)(
+                    index,
+                    c"A lookup preaggregate part has no list header.".as_ptr(),
+                );
             }
             if !found {
                 phys_ng = (*part).hdr().ngranules;
-                view_ok = sift_derived_list_matches_view(dlp, view);
+                view_ok = (crate::host::bindings().preagg.sift_derived_list_matches_view)(dlp, view);
                 let dh = &(*dlp).hdr;
                 let (es_b, ls_b) = hdr_stamp_bytes(dh);
                 let (entry, _) = pc_ref.get_or_insert(range.payload_id);
@@ -525,8 +559,10 @@ pub unsafe fn sift_lookup_plan_part(
             if !view_ok {
                 all_stamps_current = false;
                 damage.mark(whole, SIFT_LOOKUP_IMPACT_FULL);
-            } else if verdict.is_null() || !sift_derived_list_stamps_current(verdict.cast(), dlp, vr.snapshot) {
-                let cache = sift_host_lookup_spec_cache(spec.cast(), view);
+            } else if verdict.is_null()
+                || !(crate::host::bindings().preagg.sift_derived_list_stamps_current)(verdict.cast(), dlp, vr.snapshot)
+            {
+                let cache = (crate::host::bindings().preagg.sift_host_lookup_spec_cache)(spec.cast(), view);
                 all_stamps_current = false;
                 if cache.is_null() {
                     damage.mark(whole, SIFT_LOOKUP_IMPACT_FULL);

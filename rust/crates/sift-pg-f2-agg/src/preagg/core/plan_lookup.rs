@@ -454,7 +454,7 @@ pub(super) unsafe fn lookup_dims_cover(
         let Some(x) = spec.ext.as_ref() else {
             return Ok(true);
         };
-        let jlen = pg_list_len(x.jexpr.cast());
+        let jlen = pg_list_len(x.jexpr.cast::<sift_abi::PgList>().as_ref());
         for i in 0..spec.keys.len() {
             let k = &spec.keys[i];
             if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
@@ -464,7 +464,7 @@ pub(super) unsafe fn lookup_dims_cover(
                         spec,
                         pc,
                         schema,
-                        pg_list_nth(x.jexpr.cast(), k.slot).cast_const().cast(),
+                        pg_list_nth(x.jexpr.cast::<sift_abi::PgList>().as_ref(), k.slot).cast_const().cast(),
                         cand_leaf_covered,
                         true,
                         true,

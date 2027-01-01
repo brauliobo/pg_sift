@@ -27,9 +27,6 @@ use crate::f2::storage::l0::delvec::CDvGran;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::part::prune::{CF2TimeWin, sift_f2_part_overlaps};
 use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
-use crate::host::{
-    sift_f2_entry_meets_keys, sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip, sift_f2_undecided,
-};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -154,7 +151,12 @@ pub(crate) fn part_cfilt_typed(
         };
         let is_ext = p.op >= SIFT_COL_CMP_EXT_BASE;
         let is_str = (is_ext || (ok_k && cfk.str))
-            && !unsafe { sift_f2_undecided(core::ptr::from_ref(col_def).cast(), core::ptr::from_ref(p).cast()) };
+            && !unsafe {
+                (crate::host::bindings().agg.sift_f2_undecided)(
+                    core::ptr::from_ref(col_def).cast(),
+                    core::ptr::from_ref(p).cast(),
+                )
+            };
         if is_str {
             let (loaded, count) = op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, false)?;
             if loaded {
@@ -363,8 +365,8 @@ pub unsafe extern "C" fn sift_f2_part_wanted(
         (info.router.is_null() || sift_scope_router_wants_part(info.router.cast(), desc.part_gen))
             && sift_f2_part_overlaps(d.cast(), info.keys_ptr.cast())
             && !part_skipped_bsearch(skip_sl, desc.part_gen)
-            && !sift_f2_scan_bridge_part_skip(s, has_cd, d)
-            && !sift_f2_scan_tid_part_skip(s, has_cd, d)
+            && !(crate::host::bindings().agg.sift_f2_scan_bridge_part_skip)(s, has_cd, d)
+            && !(crate::host::bindings().agg.sift_f2_scan_tid_part_skip)(s, has_cd, d)
     }
 }
 pub unsafe extern "C" fn sift_f2_select_entry(
@@ -377,7 +379,7 @@ pub unsafe extern "C" fn sift_f2_select_entry(
     unsafe {
         let flags = if (*tv).has_col_delta { crate::f2::storage::col_delta::cd_anchor_of(&*tv).flags } else { 0 };
         *win = sift_f2_time_window_clean_flags(flags, &*time);
-        sift_f2_entry_meets_keys(e.cast(), keys.cast())
+        (crate::host::bindings().agg.sift_f2_entry_meets_keys)(e.cast(), keys.cast())
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut sift_abi::HostIndexScan) {

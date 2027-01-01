@@ -188,7 +188,7 @@ impl MergeHost {
             scan::ExecStoreVirtualTuple::new(sort.put.cast()).query();
             let put = scan::TuplesortPuttupleslot::new(sort.state.cast(), sort.put.cast());
             let done = call_host_init(put, |r, e| r.call(e));
-            pg_pfree(varlena.cast());
+            pg_pfree(varlena);
             done.map(drop)
         }
     }

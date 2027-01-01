@@ -263,6 +263,6 @@ pub(crate) unsafe fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
         let held = sum.preagg.as_ref().map_or(0, Rows::mem_bytes);
         let freed = sift_r3_p1_ctx_mem_allocated(&*sum.cx) + held;
         pg_mcxt_delete(sum.cx);
-        sift_r3_p1_mem_release_os(freed);
+        (crate::host::bindings().crt.sift_mem_release_os)(freed);
     }
 }

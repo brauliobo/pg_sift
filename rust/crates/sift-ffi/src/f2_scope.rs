@@ -254,8 +254,6 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_progress_in_build: sift_pg_runtime::crt::progress_ops::sift_progress_in_build,
     sift_progress_subphase: sift_pg_runtime::crt::progress_ops::sift_progress_subphase,
     sift_r3_pg_list_append_in: crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_list_append_in,
-    sift_r3_pg_list_len: crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_list_len,
-    sift_r3_pg_list_nth: crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_list_nth,
     sift_r3_rs_f2_store_bind_quals: crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_bind_quals,
     sift_r3_rs_f2_store_compile_quals: crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_compile_quals,
     sift_r3_rs_pull_begin: crate::f2::agg::sink::core::sift_r3_rs_pull_begin,

@@ -4,14 +4,11 @@ use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
 use crate::f2::storage::common::{scope_alloc, write_opt};
 use crate::f2::storage::l0::gbuf::dv::sift_f2_pin_take_desc;
 use crate::f2::storage::l0::gbuf::{
-    CSiftF2GranuleBuf, CSiftF2PartPin, sift_cache_adopt_in_raw, sift_cache_commit, sift_cache_delete_cx_raw,
-    sift_cache_resync_context,
+    CSiftF2GranuleBuf, CSiftF2PartPin, sift_cache_adopt_in_raw, sift_cache_delete_cx_raw,
 };
 use crate::f2::storage::l0::uniq::sift_r3_uniq_top_xact_cx;
 use crate::guard::opt_slice_mut;
-pub(crate) use crate::host::sift_cache_retire_context;
-use crate::host::sift_mem_release_os;
-use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes, sift_cache_tick};
+
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
@@ -63,7 +60,7 @@ unsafe fn make_pin_uncached(pin_p: *mut c_void) -> *mut c_void {
         sift_cache_adopt_in_raw(pin.cx.cast(), sift_r3_uniq_top_xact_cx());
         pin.uncached.set(true);
         pin.refcnt.set(1);
-        pin.lru_tick.set(sift_cache_tick());
+        pin.lru_tick.set((crate::host::bindings().crt.sift_cache_tick)());
         sift_f2_pin_track_xact(&*pin_p.cast());
     }
     pin_p
@@ -174,7 +171,7 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut sift_abi::handles::Sift
         } else {
             pin.entry.set(ptr::null_mut());
             pin.uncached.set(true);
-            sift_cache_retire_context(cx.cast());
+            (crate::host::bindings().crt.sift_cache_retire_context)(cx.cast());
         }
     }
 }
@@ -215,7 +212,7 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut sift_abi::handles::Sift
         let Some(id) = slot_from_entry(entry) else {
             return;
         };
-        let limit = sift_cache_limit_bytes();
+        let limit = (crate::host::bindings().crt.sift_cache_limit_bytes)();
         if stale || limit == 0 {
             let _ = PIN_CACHE.with_data(|s| s.remove_slot(id));
             sift_cache_delete_cx_raw(cx.cast());
@@ -223,10 +220,10 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut sift_abi::handles::Sift
         }
         let (bytes, tick, scan_limit) = {
             let b = sift_r3_p1_ctx_mem_allocated(&*cx.cast());
-            sift_cache_resync_context(cx.cast());
-            let t = sift_cache_tick();
+            (crate::host::bindings().crt.sift_cache_resync_context)(cx.cast());
+            let t = (crate::host::bindings().crt.sift_cache_tick)();
             pin.lru_tick.set(t);
-            (b, t, sift_cache_scan_bytes())
+            (b, t, (crate::host::bindings().crt.sift_cache_scan_bytes)())
         };
         let (evicted, freed) = PIN_CACHE.with_data(|tbl| {
             tbl.enter_idle(id, bytes, tick, heavy);
@@ -235,8 +232,8 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut sift_abi::handles::Sift
         for p in evicted {
             delete_pin_cx(p);
         }
-        sift_mem_release_os(freed);
-        if !sift_cache_commit() {
+        (crate::host::bindings().crt.sift_mem_release_os)(freed);
+        if !(crate::host::bindings().crt.sift_cache_commit)() {
             let removed = PIN_CACHE.with_data(|tbl| if tbl.remove_slot(id).is_some() { Some(cx) } else { None });
             if let Some(rcx) = removed
                 && pin.refcnt.get() == 0
@@ -301,9 +298,9 @@ pub unsafe fn sift_r3_pin_open(
                 let pin = &*pin_p.cast::<CSiftF2PartPin>();
                 pin.stale.set(false);
                 pin.refcnt.set(pin.refcnt.get() + 1);
-                pin.lru_tick.set(sift_cache_tick());
+                pin.lru_tick.set((crate::host::bindings().crt.sift_cache_tick)());
                 sift_f2_pin_take_desc(pin_p.cast(), d);
-                if built && !sift_cache_commit() {
+                if built && !(crate::host::bindings().crt.sift_cache_commit)() {
                     let _ = PIN_CACHE.with_data(|c| c.remove_slot(slot_id));
                     let res = {
                         pin.entry.set(ptr::null_mut());

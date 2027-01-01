@@ -9,7 +9,6 @@ use sift_f2_part::probe_write::PendDelRecC;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent;
 use sift_abi::handles::SiftVmDirtySet;
 use sift_pg_sys::pg::{IndexBulkDeleteResult, IndexVacuumInfo, Tuplesortstate};
 pub(super) unsafe fn sift_f2s3_hp_vm_contains(
@@ -21,7 +20,7 @@ pub(super) unsafe fn sift_f2s3_hp_vm_contains(
     }
 }
 pub(super) fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
-    sift_maint_step_spent(budget)
+    (crate::host::bindings().maint.sift_maint_step_spent)(budget)
 }
 pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
     rel: &HostRel,

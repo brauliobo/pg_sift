@@ -1,12 +1,11 @@
 use super::derive::{derive_granule, derive_granule_ok, refs_init};
+#[cfg(feature = "testing")]
+use super::sift_test_lookup_reverse_dims;
 use super::{
     ACCESS_SHARE_LOCK, CLookupCacheMeta, DERIVED_ELEMENT_BYTES, DERIVED_ROW_SLACK, LookupRefs, MemoryContextDelete,
     MemoryContextReset, NO_LOCK, SEC_LOOKUP_RAW_CUBE, SiftDerivedListBuild, commit_granule_refs, dep_bytes,
-    mark_dependent, sift_derived_cache_close, sift_derived_list_skip_granule, sift_host_lookup_cache_meta,
-    sift_host_lookup_cache_reset_scratch, sift_host_lookup_schema_date_col, sift_preagg_v2_begin,
+    mark_dependent, sift_derived_list_skip_granule,
 };
-#[cfg(feature = "testing")]
-use super::{sift_test_lookup_reverse_cubes, sift_test_lookup_reverse_dims};
 use crate::c::sift_host_free;
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::granule::part::write_abi::CSecInput;
@@ -22,7 +21,7 @@ use crate::f2::storage::preagg::v2_add::{
 };
 use crate::f2::storage::preagg::v2_stage::{sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng};
 use crate::guard::opt_slice;
-use crate::host::{SiftColIn, SiftDictEnc, SiftPreaggPlan, SiftRows, sift_pag_plan_derived};
+use crate::host::{SiftColIn, SiftDictEnc, SiftPreaggPlan, SiftRows};
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -49,7 +48,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
             return false;
         }
         let mut meta: CLookupCacheMeta = FromZeros::new_zeroed();
-        sift_host_lookup_cache_meta(b.cache, &raw mut meta);
+        (crate::host::bindings().preagg.sift_host_lookup_cache_meta)(b.cache, &raw mut meta);
         let ncols = b.ncols as usize;
         let nr = nrows.max(0) as usize;
         let cols_sl = opt_slice(cols, ncols);
@@ -77,7 +76,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
         let out_sl = sift_pg_base::guard::opt_slice_mut(all.add(ncols), n_out);
         let derived =
             derive_granule(b, &meta, g, cols_sl, Some(adict_sl), nrows, sel_opt, out_sl, &mut dependent, &mut refs);
-        sift_host_lookup_cache_reset_scratch(b.cache);
+        (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(b.cache);
         if derived {
             commit_granule_refs(b, g, &mut refs, &mut dependent);
         } else {
@@ -100,9 +99,9 @@ pub unsafe extern "C" fn sift_derived_list_add(
             rows.ncols = n as i32;
             rows.nrows = nrows;
             rows.cols = all;
-            let month = sift_host_lookup_schema_date_col(b.schema, b.ncols, cols);
+            let month = (crate::host::bindings().preagg.sift_host_lookup_schema_date_col)(b.schema, b.ncols, cols);
             rows.preagg_decl = b.decl.cast();
-            if sift_pag_plan_derived(
+            if (crate::host::bindings().preagg.sift_pag_plan_derived)(
                 &rows,
                 adict,
                 &mut plan,
@@ -114,7 +113,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
             ) {
                 let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx);
                 b.budget.slack = DERIVED_ROW_SLACK;
-                b.pa = sift_preagg_v2_begin(&plan, 1, &raw mut b.budget);
+                b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&plan, 1, &raw mut b.budget);
                 drop(_cx_mcxt);
             }
         }
@@ -164,7 +163,7 @@ unsafe fn close_build(b: Option<&mut SiftDerivedListBuild>, lock: c_int) {
             sift_deps_writer_close(b.deps_writer);
         }
         if b.owns_cache {
-            sift_derived_cache_close(b.cache, lock);
+            (crate::host::bindings().preagg.sift_derived_cache_close)(b.cache, lock);
         }
         MemoryContextDelete(cx);
     }
@@ -226,7 +225,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             sift_preagg_v2_rank_leaves(&mut *b.pa, b.ncols, n_out as i32, rank.as_mut_ptr(), nrank.as_ptr());
             #[cfg(feature = "testing")]
             if sift_test_lookup_reverse_dims && b.explicit_plan {
-                sift_test_lookup_reverse_cubes(b.pa.cast(), ng);
+                (crate::host::bindings().preagg.sift_test_lookup_reverse_cubes)(b.pa.cast(), ng);
             }
             let mut pa_ptr = ptr::null_mut();
             let mut pa_len: u64 = 0;
@@ -262,7 +261,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                     }
                 }
                 let mut meta: CLookupCacheMeta = FromZeros::new_zeroed();
-                sift_host_lookup_cache_meta(b.cache, &raw mut meta);
+                (crate::host::bindings().preagg.sift_host_lookup_cache_meta)(b.cache, &raw mut meta);
                 let (sec_p, sec_l) = {
                     let hb = &*(&raw const b.h).cast::<[u8; 168]>();
                     let ws =
@@ -295,7 +294,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
         }
         if !out_data.is_null() {
             let mut meta: CLookupCacheMeta = FromZeros::new_zeroed();
-            sift_host_lookup_cache_meta(b.cache, &raw mut meta);
+            (crate::host::bindings().preagg.sift_host_lookup_cache_meta)(b.cache, &raw mut meta);
             *meta.published = true;
         }
         close_build(Some(b), if !out_data.is_null() { NO_LOCK } else { ACCESS_SHARE_LOCK });

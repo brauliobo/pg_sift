@@ -117,9 +117,9 @@ pub(super) fn part_promos(rows: &CRows, dicts: &mut [*mut CR3DictEnc]) -> Result
         for c in 0..nc as usize {
             let dict = if !dicts.is_empty() { dicts[c] } else { ptr::null_mut() };
             if let Some(encoder) = dict.as_ref() {
-                let skip_dist =
-                    encoder.n <= SIFT_PAG_DIST_BM_BITS as u32 && sift_preagg_decl_distinct(decl.cast(), c as i32);
-                let skip_dim = sift_preagg_decl_dim(decl.cast(), c as i32);
+                let skip_dist = encoder.n <= SIFT_PAG_DIST_BM_BITS as u32
+                    && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(decl.cast(), c as i32);
+                let skip_dim = (crate::host::bindings().preagg.sift_preagg_decl_dim)(decl.cast(), c as i32);
                 let skip_index = crate::f2::storage::part::skip_build::needs_dict_bitset(rows.skip_decl, c, encoder.n);
                 if skip_dist || skip_dim || skip_index {
                     continue;

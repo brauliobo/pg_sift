@@ -292,8 +292,12 @@ unsafe fn bind_granule_rs(
             let prev_mask = mr.stored_rejected_mask | mr.part_rejected_mask;
             let mut fast_tried = false;
             if !mr.pb.stored.is_null() {
-                let fast_rej = if mr.pb.stored_idx >= 0 && mr.pb.stored_idx < sift_pg_map_list_len(mr.stored.cast()) {
-                    (*sift_pg_map_list_nth(mr.stored.cast(), mr.pb.stored_idx).cast::<CSiftPreaggStored>()).rejected
+                let fast_rej = if mr.pb.stored_idx >= 0
+                    && mr.pb.stored_idx < sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
+                {
+                    (*sift_pg_map_list_nth(mr.stored.cast::<sift_abi::PgList>().as_ref(), mr.pb.stored_idx)
+                        .cast::<CSiftPreaggStored>())
+                    .rejected
                 } else {
                     false
                 };

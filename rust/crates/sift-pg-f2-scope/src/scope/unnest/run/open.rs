@@ -119,7 +119,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 let names = if s == 0 {
                     x.elem_names.cast()
                 } else if !x.stream_names.is_null() {
-                    sift_r3_pg_list_nth(x.stream_names.cast(), (s - 1) as c_int)
+                    sift_r3_pg_list_nth(x.stream_names.cast::<sift_abi::PgList>().as_ref(), (s - 1) as c_int)
                 } else {
                     ptr::null_mut()
                 };
@@ -160,9 +160,13 @@ pub(crate) unsafe fn unnest_open_run_inner(
             u_pg_estate_open(u, heap)?;
             for s in 0..(u.nst as usize) {
                 let arr_expr = if s == 0 {
-                    if !x.elem_array.is_null() { sift_r3_pg_list_nth(x.elem_array.cast(), 0) } else { ptr::null_mut() }
+                    if !x.elem_array.is_null() {
+                        sift_r3_pg_list_nth(x.elem_array.cast::<sift_abi::PgList>().as_ref(), 0)
+                    } else {
+                        ptr::null_mut()
+                    }
                 } else if !x.stream_arrays.is_null() {
-                    sift_r3_pg_list_nth(x.stream_arrays.cast(), (s - 1) as c_int)
+                    sift_r3_pg_list_nth(x.stream_arrays.cast::<sift_abi::PgList>().as_ref(), (s - 1) as c_int)
                 } else {
                     ptr::null_mut()
                 };
@@ -223,9 +227,9 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 for c in 0..(x.test[k].ncmps.max(0) as usize) {
                     u.outer_att[k * UN_XCMPS + c] = u_pg_heap_attno(u.host.cast(), u.table, x.test[k].cmp[c].outer);
                 }
-                let second = sift_r3_pg_list_nth(tq.cast(), 1);
-                if !second.is_null() && sift_r3_pg_list_len(second.cast()) > 0 {
-                    let expr = sift_r3_pg_list_nth(second.cast(), 0);
+                let second = sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 1);
+                if !second.is_null() && sift_r3_pg_list_len(second.cast::<sift_abi::PgList>().as_ref()) > 0 {
+                    let expr = sift_r3_pg_list_nth(second.cast::<sift_abi::PgList>().as_ref(), 0);
                     u_pg_prep_in_estate(
                         u.estate.cast(),
                         1,

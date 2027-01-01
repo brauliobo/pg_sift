@@ -38,7 +38,6 @@ use crate::f2::storage::common::scope_free;
 use crate::f2::storage::compact::epoch::EpochCut;
 use crate::f2::storage::l0::uniq::build::order_is_unique;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit;
-use crate::host::{sift_mem_maint_kb, sift_mem_release_os};
 
 pub use self::file::{FilePos, SharedFiles, StageFile};
 pub use self::pool::{SharedArea, SharedStage, StageSlot};
@@ -65,7 +64,7 @@ pub fn pool_memory(budget: usize) -> usize {
 
 /// The memory for runs that `participants` share, each of which sorts with `budget`.
 pub fn shared_pool_memory(budget: usize, participants: usize) -> usize {
-    let most = (sift_mem_maint_kb() as usize * 1024 * 3 / 4).max(POOL_MIN);
+    let most = ((crate::host::bindings().crt.sift_mem_maint_kb)() as usize * 1024 * 3 / 4).max(POOL_MIN);
     pool_memory(budget).saturating_mul(participants).min(most)
 }
 
@@ -380,7 +379,7 @@ impl BuildStage {
         unsafe { sift_shared_codecs_free(self.codecs) };
         let held = self.plan.budget;
         drop(self);
-        sift_mem_release_os(held);
+        (crate::host::bindings().crt.sift_mem_release_os)(held);
     }
 }
 

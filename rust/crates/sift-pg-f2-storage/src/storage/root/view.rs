@@ -8,7 +8,6 @@ use crate::f2::storage::abi::structs::{CColView, CSiftRowBuf};
 use crate::f2::storage::granule::core::sift_exc_reader_close;
 use crate::f2::storage::granule::vec::layout::sift_vec_cursor_close;
 use crate::f2::storage::meta::rel_view::{expand_keyp_mask, scatter, sift_f2rs_collect_exc_rows};
-use crate::host::sift_col_numeric_exception;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -207,14 +206,7 @@ unsafe fn sparse_codes(
     }
 }
 #[inline]
-unsafe fn sparse_scalar_view<T: Copy>(
-    v: &CGranuleView,
-    c: c_int,
-    n: c_int,
-    rows: &[u16],
-    sn: &mut [MaybeUninit<bool>],
-    point_fn: unsafe extern "C" fn(*const CGranuleView, c_int, *const u16, u16, *mut T, *mut bool),
-) -> *const T {
+unsafe fn sparse_scalar_view<T: Copy>(n: c_int, rows: &[u16], read: impl FnOnce(&mut [MaybeUninit<T>])) -> *const T {
     let nu = n.max(0) as usize;
     let nru = rows.len();
     let mut sv_stack = [MaybeUninit::<T>::uninit(); SIFT_VEC_LEN];
@@ -226,8 +218,9 @@ unsafe fn sparse_scalar_view<T: Copy>(
         };
         let dst = sift_alloc(nu * size_of::<T>() + SIFT_VEC_PAD).cast::<T>();
         opt_slice_mut(dst.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
-        point_fn(v, c, rows.as_ptr(), nru as u16, sv, sn.as_mut_ptr().cast());
-        scatter(rows, opt_slice(sv.cast::<MaybeUninit<T>>(), nru), opt_slice_mut(dst.cast(), nu));
+        let values = opt_slice_mut(sv.cast::<MaybeUninit<T>>(), nru);
+        read(values);
+        scatter(rows, values, opt_slice_mut(dst.cast(), nu));
         dst.cast_const()
     }
 }
@@ -268,10 +261,15 @@ unsafe fn sparse_view(
         };
         let sn = opt_slice_mut(sn.cast::<MaybeUninit<bool>>(), nru);
         let kind = cv.kind;
+        let nulls = sn.as_mut_ptr().cast();
         if kind == SIFT_CELL_INT {
-            cv.i = sparse_scalar_view(v, c, n, rows, sn, sift_granule_point_ints);
+            cv.i = sparse_scalar_view(n, rows, |values| {
+                sift_granule_point_ints(v, c, rows.as_ptr(), nru as u16, values.as_mut_ptr().cast(), nulls);
+            });
         } else if kind == SIFT_CELL_F8 {
-            cv.f = sparse_scalar_view(v, c, n, rows, sn, sift_granule_point_f8);
+            cv.f = sparse_scalar_view(n, rows, |values| {
+                sift_granule_point_f8(v, c, rows.as_ptr(), nru as u16, values.as_mut_ptr().cast(), nulls);
+            });
         } else if !codes || !sparse_codes(v, c, n, rows, sn, cv) {
             #[cfg(feature = "testing")]
             note_str_view_alloc();
@@ -366,7 +364,7 @@ pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: 
             sift_f2d_view_fail_numeric_exc();
         }
         let pay = if len > 0 { *cv.xpay.add(ru) } else { ptr::null() };
-        sift_col_numeric_exception(pay, len)
+        (crate::host::bindings().root.sift_col_numeric_exception)(pay, len)
     }
 }
 pub unsafe extern "C" fn sift_f2_decode_view(

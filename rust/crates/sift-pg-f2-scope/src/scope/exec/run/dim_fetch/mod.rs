@@ -324,7 +324,7 @@ pub unsafe fn dim_prepare_common(
             }
             let mut flt_at = layout.expr_dim_flt_nulls.0;
             if let Some(jfr) = lists.join_filters {
-                let njfr = list_len(ptr::from_ref(jfr).cast());
+                let njfr = list_len(Some(jfr));
                 for r in 0..njfr {
                     let (jk, sl) = list_int_pair(jfr, r);
                     let nulls = ex_joins[jk as usize].filter_nulls;
@@ -348,12 +348,11 @@ pub unsafe fn dim_prepare_common(
                     }
                     ex.derived = cached;
                 } else {
-                    let dims = lists.dimensions.map_or(ptr::null(), |v| ptr::from_ref(v).cast());
-                    let nds = list_len(dims);
+                    let nds = list_len(lists.dimensions);
                     let mut derived = vec![CSiftScopeDerivedDim::NONE; ngd.max(1)];
                     let mut ok = true;
                     for (dst, dg) in derived.iter_mut().zip(sp_dim_groups).filter(|(_, dg)| dg.join == -2) {
-                        let expr = PgRef::from_raw(list_nth(dims, dg.attr).cast::<Node>());
+                        let expr = PgRef::from_raw(list_nth(lists.dimensions, dg.attr).cast::<Node>());
                         let made = match expr {
                             Some(expr) if dg.attr < nds => derived_dimension(&*css_p, expr)?,
                             _ => None,

@@ -5,7 +5,7 @@ use crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out;
 use crate::f2::cube::overlay::sift_scope_edit_free;
 use crate::pg::externs::sift_f2_invalidator_register;
 use crate::scope::store::added_rt::{EmDayMemoKey, ExtraDsets, sift_f2b_hook_delta_em_scope_key};
-use crate::scope::store::caches::{CSiftScopeSpan, sift_cache_limit_bytes};
+use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::delta::rt::{
     sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence, sift_f2b_hook_delta_find_root_ord,
     sift_f2b_hook_delta_range_classify_edits, sift_f2b_hook_delta_range_meta_info,
@@ -187,7 +187,7 @@ fn range_fill_dsets(
             return Ok(false);
         }
         let meas_mask = if d1m >= 0 { CSiftMeasMask::bit(d1m as u32) } else { CSiftMeasMask::ZERO };
-        let use_memo = sift_cache_limit_bytes() > 0;
+        let use_memo = (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() > 0;
         let memo_ctx = if use_memo {
             ensure_em_day_memo_registered()?;
             let (memo_key, relhash) = sift_f2b_hook_delta_em_scope_key(sc, w_dlo, w_dhi, unfiltered_excl, meas_mask);

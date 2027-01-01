@@ -55,7 +55,7 @@ pub struct CSiftTransformPreaggCorrs {
 sift_pg_base::from_zeros!(CSiftTransformPreaggCorrs);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageHdr>() == 56);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageView>() == 120);
-const _: () = assert!(core::mem::size_of::<CSiftLineageLog>() == 40);
+const _: () = assert!(core::mem::size_of::<CSiftLineageLog<'_>>() == 40);
 const _: () = assert!(size_of::<CSiftTransformPreaggCorrs>() == 48);
 const _: () = assert!(size_of::<CSiftTransformDirEntry>() == size_of::<SiftTransformDirEntry>());
 const _: () = assert!(align_of::<CSiftTransformDirEntry>() == align_of::<SiftTransformDirEntry>());
@@ -494,7 +494,7 @@ pub(crate) unsafe fn sift_rs_xform_source_gens(
 }
 pub unsafe fn sift_rs_xform_to_scope_log(
     rel: &HostRel,
-    log_out: *mut CSiftLineageLog,
+    log_out: *mut CSiftLineageLog<'_>,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -508,10 +508,13 @@ pub unsafe fn sift_rs_xform_to_scope_log(
             return Ok(());
         };
         let ndir = built.events.len() as u32;
+        use crate::storage::abi::plain::records;
+        use sift_f2_compact::compact_xform_draft_abi_types::CSiftLineageGranMap;
         let raw_ptr = pg_dup_slice(&built.raw)?;
+        let raw = opt_slice(raw_ptr, built.raw.len());
         let evs_ptr = if ndir > 0 {
-            let bytes = (ndir as usize) * core::mem::size_of::<CSiftLineageEvent>();
-            let p = pg_alloc(None, bytes, false).cast::<CSiftLineageEvent>();
+            let bytes = (ndir as usize) * core::mem::size_of::<CSiftLineageEvent<'_>>();
+            let p = pg_alloc(None, bytes, false).cast::<CSiftLineageEvent<'_>>();
             if p.is_null() {
                 return Err(oom_err());
             }
@@ -529,11 +532,13 @@ pub unsafe fn sift_rs_xform_to_scope_log(
                     pad: 0,
                 };
                 let lists = LineageLists {
-                    old_parts: opt_off_ptr(raw_ptr, m.old_off, u32::from(m.nold)),
-                    old_fold: opt_off_ptr(raw_ptr, m.fold_off, u32::from(m.nold)),
-                    new_parts: opt_off_ptr(raw_ptr, m.new_off, u32::from(m.nnew)),
-                    gran_map: opt_off_ptr(raw_ptr, m.map_off, u32::from(m.nmap)),
-                    folded: ptr::null(),
+                    old_parts: records(&raw[m.old_off..m.fold_off])?,
+                    old_fold: records(&raw[m.fold_off..m.new_off])?,
+                    new_parts: records(&raw[m.new_off..m.map_off])?,
+                    gran_map: records(
+                        &raw[m.map_off..m.map_off + usize::from(m.nmap) * size_of::<CSiftLineageGranMap>()],
+                    )?,
+                    folded: &[],
                 };
                 p.add(i).write(CSiftLineageEvent::new(hdr, lists, m.has_folded_bloom.then_some(m.folded_att_bloom)));
             }

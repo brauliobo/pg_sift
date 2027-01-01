@@ -1,4 +1,3 @@
-use crate::host::sift_f2_collation_undecided;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE,
     SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL,
@@ -208,7 +207,11 @@ fn int_in_verdict(p: &SiftColPred, zmin: i64, zmax: i64, every: bool, ps: *const
     unsafe {
         if !ps.is_null() {
             let mut n = 0u32;
-            let ivals = crate::host::sift_f2_pred_i64_set(crate::host::input_ptr(ps), p as *const SiftColPred, &mut n);
+            let ivals = (crate::host::bindings().agg.sift_f2_pred_i64_set)(
+                crate::host::input_ptr(ps),
+                p as *const SiftColPred,
+                &mut n,
+            );
             if !ivals.is_null() {
                 let sorted = sift_pg_base::guard::opt_slice(ivals, n as usize);
                 let any = set_meets_i64(sorted, zmin, zmax);
@@ -398,7 +401,8 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
             && def.lane == 0
             && (pred.op == SIFT_COL_CMP_EQ || pred.op == SIFT_COL_CMP_IN)
         {
-            let undecided = if pred.collid == 0 { false } else { sift_f2_collation_undecided(p) };
+            let undecided =
+                if pred.collid == 0 { false } else { (crate::host::bindings().agg.sift_f2_collation_undecided)(p) };
             if !undecided {
                 return promo_verdict(zone, pred);
             }

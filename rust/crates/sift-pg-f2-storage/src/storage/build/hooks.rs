@@ -46,7 +46,6 @@ pub unsafe fn sift_f2d_part_buf_append_try(
 pub use crate::f2::storage::build::stream::sift_r3_saux_skip_caps as sift_f2d_aux_skip_caps;
 pub use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_f2d_part_read_tids_try;
 pub use crate::f2::storage::meta::aux_budget::sift_aux_skip_budget as sift_f2d_aux_skip_budget;
-pub(crate) use crate::host::sift_f2_undecided;
 #[inline]
 pub unsafe fn sift_f2d_part_granule_dir_try(
     rel: &HostRel,
@@ -58,16 +57,16 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {
-    unsafe { crate::f2::storage::l0::gbuf::sift_cache_room(bytes as usize) }
+    unsafe { (crate::host::bindings().crt.sift_cache_room)(bytes as usize) }
 }
 pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_f2d_xid_fxid_at;
 #[inline]
 pub unsafe fn sift_f2d_xid_cache_init(cache: *mut c_void, snap: *const sift_abi::HostSnap) {
-    unsafe { crate::host::sift_xid_cache_init(cache.cast(), snap.cast_mut()) };
+    unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(cache.cast(), snap.cast_mut()) };
 }
 #[inline]
 pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
-    unsafe { crate::host::sift_xid_horizon_status(hc.cast(), xid) }
+    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(hc.cast(), xid) }
 }
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_build(tids: *const u64, n: c_int) -> *mut c_void {
@@ -222,7 +221,7 @@ pub unsafe fn sift_f2d_rowbuf_add_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_l0_gc_init(gc: *mut c_void) {
-    unsafe { crate::host::sift_comb_pool_init(gc.cast()) };
+    unsafe { (crate::host::bindings().shm.sift_comb_pool_init)(gc.cast()) };
 }
 pub use crate::f2::storage::l0::delvec::api::sift_dv_settle as sift_f2d_dv_settle;
 #[inline]

@@ -1,6 +1,6 @@
 //! State that all backends share, each kind in a named segment of dynamic shared memory.
 
-use super::{SiftDsmInitFn, sift_dsm_try, sift_dsm_why};
+use super::SiftDsmInitFn;
 use core::cell::Cell;
 use core::ffi::{CStr, c_void};
 use core::mem::{align_of, size_of};
@@ -52,7 +52,8 @@ pub fn attach<T: SharedState>() -> Result<Option<&'static T>, SiftError> {
     let bytes = size_of::<ShmState<T>>() + align_of::<ShmState<T>>();
     let init: SiftDsmInitFn = init::<T>;
     // SAFETY: the name is a C string and `init` fills a segment of this size.
-    let raw = guard(|| unsafe { sift_dsm_try(T::segment().name.as_ptr(), bytes, init) })?;
+    let raw =
+        guard(|| unsafe { (crate::host::bindings().csys.sift_dsm_try)(T::segment().name.as_ptr(), bytes, init) })?;
     if raw.is_null() {
         return Ok(None);
     }
@@ -64,5 +65,5 @@ pub fn attach<T: SharedState>() -> Result<Option<&'static T>, SiftError> {
 
 pub fn shortage() -> String {
     // SAFETY: the reason is a C string of this backend, copied before the next call can change it.
-    unsafe { sift_pg_base::cstr::cstr_lossy(sift_dsm_why()) }.into()
+    unsafe { sift_pg_base::cstr::cstr_lossy((crate::host::bindings().csys.sift_dsm_why)()) }.into()
 }

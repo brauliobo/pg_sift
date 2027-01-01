@@ -22,7 +22,6 @@ use crate::f2::storage::build::core::pg::par::{
 };
 use crate::f2::storage::build::core::staging::SharedArea;
 use crate::f2::storage::codec::p1::sift_r3_shared_codecs_deserialize;
-use crate::host::{sift_par_barrier_finish, sift_par_barrier_join, sift_par_barrier_leave, sift_par_worker_end};
 
 struct StagingWorker {
     of: CParWorker,
@@ -55,9 +54,13 @@ impl StagingWorker {
                 self.sort.sharedsort = shared.at(shared.places.sort);
                 sift_r3_par_tuplesort_attach_try(self.sort.sharedsort, self.segment)?;
             }
-            sift_par_barrier_join(&mut self.phase, shared.phase.get().cast(), ptr::null_mut());
+            (crate::host::bindings().crt.sift_par_barrier_join)(
+                &mut self.phase,
+                shared.phase.get().cast(),
+                ptr::null_mut(),
+            );
             if !shared.is_staged {
-                sift_par_barrier_finish(&mut self.phase);
+                (crate::host::bindings().crt.sift_par_barrier_finish)(&mut self.phase);
             }
             sift_r3_bld_gate_scan_try()?;
             let scan = shared.begin_scan(&*self.of.heap)?;
@@ -65,7 +68,7 @@ impl StagingWorker {
             if let Some(area) = self.area
                 && self.leader_is_ready(build)?
             {
-                sift_par_barrier_finish(&mut self.phase);
+                (crate::host::bindings().crt.sift_par_barrier_finish)(&mut self.phase);
                 self.take_codecs(build, area, number)?;
                 shared.merge(build)?;
                 let fuse = shared.fuse.load(Ordering::Acquire);
@@ -121,7 +124,7 @@ impl StagingWorker {
         cancel_wait();
         // SAFETY: the build lets go of what is shared before that is detached.
         unsafe {
-            sift_par_barrier_leave(&mut self.phase);
+            (crate::host::bindings().crt.sift_par_barrier_leave)(&mut self.phase);
             // The parts belong to the leader now.
             build.outs = None;
             build.close(unwind);
@@ -155,7 +158,7 @@ unsafe fn build_worker(segment: *mut c_void, toc: *mut c_void) -> Result<(), Sif
         let done = worker.run(&mut build);
         worker.end(build, done.is_err());
         sift_r3_par_worker_leave_globals(outer, outer_bulk);
-        sift_par_worker_end((&raw mut worker.of).cast());
+        (crate::host::bindings().crt.sift_par_worker_end)((&raw mut worker.of).cast());
         done
     }
 }

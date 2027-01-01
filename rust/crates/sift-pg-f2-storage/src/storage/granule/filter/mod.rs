@@ -22,10 +22,10 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8,
     SIFT_COLS_INT, SIFT_COLS_STR, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY,
     SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_LIKE_MAYBE, SIFT_LIKE_YES, chunk_keyp, chunk_zeroed,
-    fsst_chunk_zeroed, granule_dict_zeroed, sift_cc_rs_handle, sift_cfstr_memo_active, sift_f2_undecided,
-    sift_fsst_decode, sift_fsst_encode, sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure,
-    sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try,
-    sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try,
+    fsst_chunk_zeroed, granule_dict_zeroed, sift_cfstr_memo_active, sift_fsst_decode, sift_fsst_encode,
+    sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure, sift_r3_cfilt_stat_add,
+    sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try,
+    sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try,
 };
 use crate::f2::storage::codec::cfilt::cc::sift_rs_cf_cc_filter_live;
 use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;
@@ -42,7 +42,6 @@ use crate::f2::storage::granule::fsst::{
 use crate::f2::storage::granule::str_simd::{
     SiftR3CfstrBitsLiveInArgs, cfstr_bits_live_in_impl, sift_r3_cfstr_bits_live_in,
 };
-use crate::host::sift_ctest_key;
 use crate::shred::SiftLikeNeedle;
 use crate::sketches::sift_bits_scatter_valid;
 use core::ffi::{c_char, c_int};
@@ -298,7 +297,7 @@ pub unsafe fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColP
         }
         if p.op == (SIFT_COL_CMP_IIN as i32) || p.op == (SIFT_COL_CMP_IEQ as i32) {
             if (def.store as i32) != (SIFT_COLS_STR as i32)
-                || sift_f2_undecided(ptr::from_ref(def).cast(), ptr::from_ref(p).cast())
+                || (crate::host::bindings().agg.sift_f2_undecided)(ptr::from_ref(def).cast(), ptr::from_ref(p).cast())
             {
                 return Ok(false);
             }
@@ -307,7 +306,7 @@ pub unsafe fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColP
         }
         if p.op == (SIFT_COL_CMP_JSON_TYPE as i32)
             || p.op >= (SIFT_COL_CMP_IPREFIX as i32)
-            || sift_f2_undecided(ptr::from_ref(def).cast(), ptr::from_ref(p).cast())
+            || (crate::host::bindings().agg.sift_f2_undecided)(ptr::from_ref(def).cast(), ptr::from_ref(p).cast())
         {
             return Ok(false);
         }
@@ -453,7 +452,7 @@ unsafe fn float_dense(
             }
             for (i, &fv) in f.iter().enumerate().take(n as usize) {
                 let key = col_f8_key(fv);
-                if sift_ctest_key(test, key) {
+                if (crate::host::bindings().f1.sift_ctest_key)(test, key) {
                     let idx = base as usize + i;
                     bits[idx >> 6] |= 1u64 << (idx & 63);
                 }

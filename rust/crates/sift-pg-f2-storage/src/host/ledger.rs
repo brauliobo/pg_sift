@@ -133,7 +133,7 @@ impl SiftDerivedLedger {
 
     /// The position of the first record of `src_gen` or of a later source.
     pub fn lower(&self, src_gen: u64) -> Result<usize, SiftError> {
-        super::f2c_phase_visit(F2C_PV_DER_LOWER);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_DER_LOWER);
         if self.spool().is_none() && !self.records.is_empty() {
             return Ok(self.records.partition_point(|record| record.link.src_gen < src_gen));
         }
@@ -160,13 +160,13 @@ impl SiftDerivedLedger {
     }
 
     fn at(&self, at: usize, src_gen: u64) -> Result<Option<(usize, SiftDerivedRecord)>, SiftError> {
-        super::f2c_phase_visit(F2C_PV_RECORD_AT);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_RECORD_AT);
         Ok(self.next_of(src_gen, &mut { at })?.map(|record| (at, record)))
     }
 
     /// How many parts of the base the records are about.
     pub fn source_count(&self) -> Result<i32, SiftError> {
-        super::f2c_phase_visit(F2C_PV_DER_LEDGER_GENS);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_DER_LEDGER_GENS);
         if !self.gens_valid.get() {
             let (mut sources, mut last) = (0, 0);
             for at in 0..self.len() {

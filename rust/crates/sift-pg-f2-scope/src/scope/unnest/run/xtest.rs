@@ -26,7 +26,7 @@ unsafe fn unpack_elem_var_const(q: *const c_void) -> Option<(u32, CUNodeInfo, CU
         if ni.kind != UN_NODE_OPEXPR || ni.i1 != 2 {
             return None;
         }
-        let v_node = sift_r3_pg_list_nth(ni.p1.cast(), 0);
+        let v_node = sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 0);
         let (c_node, mut vi, mut ci) = (ni.p2, CUNodeInfo::default(), CUNodeInfo::default());
         u_pg_node_unpack(v_node, false, &mut vi);
         u_pg_node_unpack(c_node, false, &mut ci);
@@ -161,7 +161,10 @@ unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Result<Option<Pars
         let mut ni = CUNodeInfo::default();
         u_pg_node_unpack(q, false, &mut ni);
         if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == UN_BOOL_OR && ni.i2 == 2 {
-            let (a, b) = (sift_r3_pg_list_nth(ni.p1.cast(), 0), sift_r3_pg_list_nth(ni.p1.cast(), 1));
+            let (a, b) = (
+                sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 0),
+                sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 1),
+            );
             if let Some(mut cj) = parse_elem_cmp(a, st, false)? {
                 if cj.op == SCMP_NE as u32 {
                     if let Some(kc) = parse_jnull_kind(b, st) {
@@ -196,11 +199,14 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
             .take(u.ntests.max(0) as usize)
             .enumerate()
         {
-            let (parts, ors) = (sift_r3_pg_list_nth(tq.cast(), 0), sift_r3_pg_list_nth(tq.cast(), 2));
+            let (parts, ors) = (
+                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 0),
+                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 2),
+            );
             let spec_xt = &x.test[k];
             let s_idx = spec_xt.stream as usize;
             xt.stream[k] = s_idx;
-            let nparts = sift_r3_pg_list_len(parts.cast());
+            let nparts = sift_r3_pg_list_len(parts.cast::<sift_abi::PgList>().as_ref());
             let mut ok =
                 spec_xt.dim < 0 && spec_xt.ncmps == 0 && ors.is_null() && !parts.is_null() && nparts > 0 && nparts <= 8;
             if ok {

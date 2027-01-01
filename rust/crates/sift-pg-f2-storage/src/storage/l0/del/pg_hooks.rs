@@ -101,7 +101,6 @@ pub fn sift_r3_del_pd_read_page_try(
     };
     unsafe { r.pending_result() }
 }
-pub use crate::host::sift_maint_here_available as sift_r3_del_maint_here_available;
 pub fn sift_r3_del_maint_request_fold_try(
     rel: &HostRel,
     part_id: u64,
@@ -188,7 +187,6 @@ pub fn sift_r3_pend_release_until_quiet(rel: &HostRel, part_id: u64, head: u32, 
         }
     }
 }
-pub(crate) use crate::host::sift_maint_step_active as sift_r3_del_maint_step_active;
 
 pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
     rel: &HostRel,

@@ -20,7 +20,6 @@ struct CAggScopeRoute {
     _pad1: u32,
     share: f64,
 }
-use crate::host::sift_f2_agg_range_prune;
 sift_pg_base::pg_backend_local! {
     static JPATH_SHM: Cell<usize> = const { Cell::new(0) };
     static JPATH_SHM_FAILED: Cell<bool> = const { Cell::new(false) };
@@ -44,7 +43,7 @@ pub(super) fn jpath_shm(rel: &sift_abi::HostRel, sz: usize) -> Result<*mut c_voi
             let mut fail_flag = false;
             let fp = &raw mut fail_flag;
             let attached = pg_try(move || {
-                crate::host::sift_dsm_attach(
+                (crate::host::bindings().csys.sift_dsm_attach)(
                     c"pg_sift_f2_jpath_1".as_ptr(),
                     sz,
                     jpath_shm_init,
@@ -172,14 +171,14 @@ fn spec_info(
 }
 impl PreaggSpec<'_> {
     pub(super) fn count_only(&self) -> Result<bool, SiftError> {
-        unsafe { pg_try(|| crate::host::sift_agg_spec_count_only(self.spec)) }
+        unsafe { pg_try(|| (crate::host::bindings().agg.sift_agg_spec_count_only)(self.spec)) }
     }
     pub(super) fn uses_scope_summary(&self) -> Result<bool, SiftError> {
         let sp = &self.info;
         if !sp.has_route || !sp.route_has_keys || sp.route_summary_oid == 0 || !sp.has_ext || !sp.unnest {
             return Ok(false);
         }
-        unsafe { pg_try(|| crate::host::sift_agg_two_scope_eligible(self.spec)) }
+        unsafe { pg_try(|| (crate::host::bindings().scope.sift_agg_two_scope_eligible)(self.spec)) }
     }
     pub(super) fn cubeable(&self) -> Result<(bool, u64, u64), SiftError> {
         unsafe {
@@ -189,21 +188,28 @@ impl PreaggSpec<'_> {
                 return pg_try(move || {
                     let mut dims = 0;
                     let ee = if !ext.elem_where.is_null() {
-                        crate::host::sift_agg_elem_eval_open(cur, ext.elem_where.cast())
+                        (crate::host::bindings().agg.sift_agg_elem_eval_open)(cur, ext.elem_where.cast())
                     } else {
                         ptr::null_mut()
                     };
                     let ok = ext.unnest
                         && ext.elem.image == 0
-                        && crate::host::sift_agg_preagg_fn_ok(ext.elem.r#fn)
-                        && crate::host::sift_agg_elem_cells_ok_f2(sp_ptr, ee.cast(), &mut dims, true, true);
-                    let filters = if ok { crate::host::sift_agg_elem_filter_only(sp_ptr, ee.cast()) } else { 0 };
+                        && (crate::host::bindings().agg.sift_agg_preagg_fn_ok)(ext.elem.r#fn)
+                        && (crate::host::bindings().agg.sift_agg_elem_cells_ok_f2)(
+                            sp_ptr,
+                            ee.cast(),
+                            &mut dims,
+                            true,
+                            true,
+                        );
+                    let filters =
+                        if ok { (crate::host::bindings().agg.sift_agg_elem_filter_only)(sp_ptr, ee.cast()) } else { 0 };
                     (ok, dims, filters)
                 });
             }
             let ok = pg_try(move || {
-                crate::host::sift_agg_spec_cubeable(sp_ptr, false, true, true)
-                    && crate::host::sift_agg_preagg_fcols_cubeable(sp_ptr.cast())
+                (crate::host::bindings().agg.sift_agg_spec_cubeable)(sp_ptr, false, true, true)
+                    && (crate::host::bindings().agg.sift_agg_preagg_fcols_cubeable)(sp_ptr.cast())
             })?;
             if !ok {
                 return Ok((ok, 0, 0));
@@ -221,7 +227,7 @@ impl PreaggSpec<'_> {
                 for qual in quals {
                     let mut q: crate::host::CSiftPreaggQual = FromZeros::new_zeroed();
                     let mut nl: c_int = 0;
-                    if !crate::host::sift_agg_preagg_compile_qual((*qual).cast(), &mut q, &mut nl) {
+                    if !(crate::host::bindings().agg.sift_agg_preagg_compile_qual)((*qual).cast(), &mut q, &mut nl) {
                         return false;
                     }
                 }
@@ -231,6 +237,13 @@ impl PreaggSpec<'_> {
         }
     }
     pub(super) fn range_prune(&self) -> Result<f64, SiftError> {
-        unsafe { pg_try(|| sift_f2_agg_range_prune(self.spec.relid, self.spec.vqual.cast_const().cast())) }
+        unsafe {
+            pg_try(|| {
+                (crate::host::bindings().agg.sift_f2_agg_range_prune)(
+                    self.spec.relid,
+                    self.spec.vqual.cast_const().cast(),
+                )
+            })
+        }
     }
 }

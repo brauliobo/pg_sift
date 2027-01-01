@@ -192,7 +192,6 @@ pub(crate) fn copy_slice_to_pg<T: Copy>(src: &[T], alloc_min_one: bool) -> Resul
 #[cfg(feature = "host-pg")]
 pub(crate) use crate::guard::cstr_or_empty;
 #[cfg(feature = "host-pg")]
-pub use crate::host::sift_f2c_current_mem_ctx;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::check_interrupts;
 #[cfg(feature = "host-pg")]

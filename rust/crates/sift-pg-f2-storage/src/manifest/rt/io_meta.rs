@@ -483,7 +483,7 @@ pub(crate) fn store_open_meta_inner<'a>(
     let need_ident = fmt_major != SIFT_FORMAT2_MAJOR || struct_size < min_size;
     let is_tbl = matches!(rel.kind(), b'r' | b'm');
     let ident = if !is_tbl && need_ident {
-        unsafe { sift_pg_base::guard::cstr_or_empty(crate::host::sift_index_ident(rel.as_ptr())) }
+        unsafe { sift_pg_base::guard::cstr_or_empty((crate::host::bindings().crt.sift_index_ident)(rel.as_ptr())) }
     } else {
         ""
     };
@@ -523,7 +523,7 @@ pub(crate) fn finish_xlog(x: &mut CSiftXlog) -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_xlog_finish_try(x)) }?;
     let tracked = TRACKED_METADATA.with(Cell::get);
     if !tracked.is_null() && tracked == x.index.cast() {
-        crate::host::sift_maint_written(x.n as u64 * sift_abi::SIFT_RS_BLCKSZ as u64);
+        (crate::host::bindings().maint.sift_maint_written)(x.n as u64 * sift_abi::SIFT_RS_BLCKSZ as u64);
     }
     Ok(())
 }

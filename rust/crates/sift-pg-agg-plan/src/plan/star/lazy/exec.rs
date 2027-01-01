@@ -1,7 +1,7 @@
 use super::*;
 use crate::hooks::{
-    caches_sift_cache_delete_context as sift_cache_delete_context,
-    caches_sift_cache_limit_bytes as sift_cache_limit_bytes, pg_fields,
+    cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
+    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, pg_fields,
 };
 use crate::pg::NodeOpt;
 use crate::plan::dim::cache::{

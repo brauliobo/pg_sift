@@ -368,6 +368,6 @@ pub fn sift_r3_val_ins_end(inserter: Inserter) -> Result<(), SiftError> {
         pg::FreeExecutorState(inserter.estate);
         (*info).ii_ExpressionsState = ptr::null_mut();
         (*info).ii_PredicateState = ptr::null_mut();
-        crate::host::sift_progress_build_end();
+        (crate::host::bindings().crt.sift_progress_build_end)();
     })?)
 }

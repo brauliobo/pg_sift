@@ -17,9 +17,12 @@ use sift_f2_agg::unnest::stream::{MAX_AGGS, MAX_KEYS};
 use sift_pg_base::guard::opt_slice;
 unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_void) -> bool {
     unsafe {
-        let (keys, ops) = (sift_r3_pg_list_nth(dim.cast(), 1), sift_r3_pg_list_nth(dim.cast(), 3));
+        let (keys, ops) = (
+            sift_r3_pg_list_nth(dim.cast::<sift_abi::PgList>().as_ref(), 1),
+            sift_r3_pg_list_nth(dim.cast::<sift_abi::PgList>().as_ref(), 3),
+        );
         *keys_out = keys;
-        if !sift_r3_pg_list_nth(ops.cast(), 3).is_null() {
+        if !sift_r3_pg_list_nth(ops.cast::<sift_abi::PgList>().as_ref(), 3).is_null() {
             return false;
         }
         for n in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(keys.cast()) {
@@ -47,13 +50,14 @@ pub(crate) unsafe fn ts_can_add_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        let n = if arms.is_null() { 0 } else { sift_r3_pg_list_len(arms) };
+        let n = if arms.is_null() { 0 } else { sift_r3_pg_list_len(arms.as_ref()) };
         let (mut wm, mut hm, mut exact_f) = (0, 0, false);
         u_pg_globals(&mut wm, &mut hm, &mut exact_f);
-        if n < 1 || n >= 32 || sift_r3_pg_list_len(id_attnos) != n || cand.is_null() || cand_id <= 0 || exact_f {
+        if n < 1 || n >= 32 || sift_r3_pg_list_len(id_attnos.as_ref()) != n || cand.is_null() || cand_id <= 0 || exact_f
+        {
             return Ok(());
         }
-        let a0 = sift_r3_pg_list_nth(arms, 0);
+        let a0 = sift_r3_pg_list_nth(arms.as_ref(), 0);
         let natts = t_pg_node_natts(a0.cast(), ptr::null_mut());
         if natts > (MAX_KEYS + MAX_AGGS) as i32 || t_pg_node_natts(cand.cast(), ptr::null_mut()) != natts {
             return Ok(());
@@ -115,14 +119,14 @@ pub(crate) unsafe fn ts_cov_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *fold_out = ptr::null_mut();
-        let n = if arms.is_null() { 0 } else { sift_r3_pg_list_len(arms) };
+        let n = if arms.is_null() { 0 } else { sift_r3_pg_list_len(arms.as_ref()) };
         let min_arms = if !cov.is_null() { 1 } else { 2 };
         let (mut wm, mut hm, mut exact_f) = (0, 0, false);
         u_pg_globals(&mut wm, &mut hm, &mut exact_f);
-        if n < min_arms || n > 32 || sift_r3_pg_list_len(id_attnos) != n || exact_f {
+        if n < min_arms || n > 32 || sift_r3_pg_list_len(id_attnos.as_ref()) != n || exact_f {
             return Ok(());
         }
-        let a0 = sift_r3_pg_list_nth(arms, 0);
+        let a0 = sift_r3_pg_list_nth(arms.as_ref(), 0);
         let mut ad = ptr::null_mut();
         let natts = t_pg_node_natts(a0.cast(), &mut ad);
         let mut spine_keys = ptr::null_mut();
@@ -229,7 +233,10 @@ pub(crate) unsafe fn ts_cov_inner(
             let scan = StreamScan {
                 plan: &plan,
                 fold: fold.cast(),
-                inputs: opt_slice(d_inputs.cast(), sift_r3_pg_list_len(inputs.cast()) as usize),
+                inputs: opt_slice(
+                    d_inputs.cast(),
+                    sift_r3_pg_list_len(inputs.cast::<sift_abi::PgList>().as_ref()) as usize,
+                ),
                 spine: table,
                 covered: cov_ref.map(|cov| StreamCoverage::new(cov)),
                 complete: existing_fold.is_null() && plan.arms.len() == n as usize,

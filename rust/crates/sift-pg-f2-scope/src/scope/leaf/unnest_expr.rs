@@ -128,10 +128,16 @@ pub(crate) unsafe fn u_pg_row_tests_eval(
 pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     unsafe {
         let mut pv = leaf::preaggregate::AggPgexprVars::new(ke.cast());
-        if { pv.invoke(None) } != SiftStatus::Ok || !pv.flag0 || { pg_list_len(pv.arg1.cast()) } != 1 {
+        if { pv.invoke(None) } != SiftStatus::Ok || !pv.flag0 || {
+            pg_list_len(pv.arg1.cast::<sift_abi::PgList>().as_ref())
+        } != 1
+        {
             return -1;
         }
-        let vu = node_view(pg_list_nth(pv.arg1.cast(), 0).cast(), false);
+        let vu = node_view(
+            pg_list_nth(pv.arg1.cast::<sift_abi::PgList>().as_ref(), 0).cast::<sift_abi::PgNode>().as_ref(),
+            false,
+        );
         vu.attno - 1
     }
 }
@@ -293,7 +299,14 @@ pub(crate) unsafe fn u_pg_member_meta(
             c"".as_ptr()
         } else {
             let sv = {
-                leaf::primitives::StrVal::new(pg_list_nth(path.cast(), pg_list_len(path.cast()) - 1).cast()).query()
+                leaf::primitives::StrVal::new(
+                    pg_list_nth(
+                        path.cast::<sift_abi::PgList>().as_ref(),
+                        pg_list_len(path.cast::<sift_abi::PgList>().as_ref()) - 1,
+                    )
+                    .cast(),
+                )
+                .query()
             };
             sv.arg0.cast()
         };

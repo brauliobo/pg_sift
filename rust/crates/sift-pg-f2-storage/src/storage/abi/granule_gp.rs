@@ -237,7 +237,6 @@ unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]
     fn sift_cfstr_memo_active_raw() -> *const c_void;
 }
-pub use crate::host::{sift_cc_close, sift_cc_rs_handle};
 #[inline]
 pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
     unsafe { sift_cfstr_memo_active_raw().cast::<CStrMemo>().cast_mut() }
@@ -245,7 +244,6 @@ pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
 pub use crate::codec_policy::sift_cc_policy_default;
 pub use crate::f2::storage::codec::granule_float::sift_alp_npatch;
 pub use crate::host::sift_colz_decompress;
-pub(crate) use crate::host::sift_f2_undecided;
 #[inline]
 pub unsafe fn sift_fsst_train(
     t: *mut crate::codec::SiftFsst,

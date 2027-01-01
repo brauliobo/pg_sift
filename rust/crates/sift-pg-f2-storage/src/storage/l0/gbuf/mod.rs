@@ -1,6 +1,3 @@
-pub use crate::host::{
-    sift_cache_adopt_in, sift_cache_commit, sift_cache_delete_context, sift_cache_resync_context, sift_cache_room,
-};
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub mod dv;
@@ -32,18 +29,15 @@ pub struct CF2Cell {
 }
 const _: () = assert!(core::mem::size_of::<CByteRange>() == 16);
 const _: () = assert!(core::mem::size_of::<CF2Cell>() == 40);
-pub use self::sift_cache_commit as sift_r3_gb_cache_commit;
-pub use self::sift_cache_resync_context as sift_r3_gb_cache_resync_cx;
-pub use self::sift_cache_room as sift_r3_gb_cache_room;
 pub use self::sift_f2_pin_uncache as sift_r3_gb_pin_uncache;
 pub use sift_pg_table::types::{CSiftF2GranuleBuf, CSiftF2PartPin};
 #[inline]
 pub unsafe fn sift_cache_delete_cx_raw(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { sift_cache_delete_context(cx) };
+    unsafe { (crate::host::bindings().crt.sift_cache_delete_context)(cx) };
 }
 #[inline]
 pub unsafe fn sift_cache_adopt_in_raw(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostMemCtx) {
-    unsafe { sift_cache_adopt_in(cx, parent) };
+    unsafe { (crate::host::bindings().crt.sift_cache_adopt_in)(cx, parent) };
 }
 pub use self::sift_cache_adopt_in_raw as sift_r3_gb_cache_adopt_in;
 pub use self::sift_cache_delete_cx_raw as sift_r3_gb_cache_delete_cx;

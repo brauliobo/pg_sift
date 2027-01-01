@@ -13,7 +13,6 @@ pub use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
 };
 pub use sift_pg_f2_storage::manifest::col_delta_types::col_kind;
 pub use sift_pg_f2_storage::manifest::core_f2::sift_manifest_publish_unlock;
-pub use sift_pg_f2_storage::manifest::fm::sift_r3_cache_delete_context;
 pub use sift_pg_f2_storage::manifest::fm_entry::{
     sift_cdi_patch_granule, sift_cdi_resize_elem_arr, sift_cdi_schema_parent, sift_cdi_walk_group,
 };
@@ -60,7 +59,6 @@ pub use sift_pg_f2_storage::storage::compact::hybrid::exec::sift_dicts_section;
 pub use sift_pg_f2_storage::storage::compact::hybrid::splice::sift_derived_list_assemble;
 pub use sift_pg_f2_storage::storage::compact::runner::hybrid::dict_api::sift_hybrid_encode_col_dcodes;
 pub use sift_pg_f2_storage::storage::compact::runner::par_api::maxalign;
-pub use sift_pg_f2_storage::storage::compact::runner::pg_leaves::sift_mem_allocset_create as compact_sift_mem_allocset_create;
 pub use sift_pg_f2_storage::storage::compact::runner::vac::req_plan_api::{
     sift_f2_maint_request, sift_f2_maint_request_tier,
 };
@@ -108,11 +106,10 @@ pub use sift_pg_f2_storage::storage::l0::rdep::{
 pub use sift_pg_f2_storage::storage::l0::rowbuf::api::{sift_rowbuf_add_granule_cols, sift_rowbuf_new};
 pub use sift_pg_f2_storage::storage::l0::rowbuf::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
 pub use sift_pg_f2_storage::storage::l0::rowbuf::sift_r3_rb_granule_rows;
-pub use sift_pg_f2_storage::storage::l0::uniq::sift_r3_uniq_cache_limit_bytes;
 pub use sift_pg_f2_storage::storage::l0::zone_verdict::sift_f2_zone_verdict;
 pub use sift_pg_f2_storage::storage::leaf::{
-    pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent, pg_mcxt_switch,
-    pg_pfree, pg_repalloc0, pg_slot_getattr,
+    pg_list_len, pg_list_len as sift_r3_pg_list_len, pg_list_nth, pg_list_nth as sift_r3_pg_list_nth, pg_list_nth_int,
+    pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent, pg_mcxt_switch, pg_pfree, pg_slot_getattr,
 };
 pub use sift_pg_f2_storage::storage::lookup::build_read::finish::{
     sift_derived_list_abort, sift_derived_list_add, sift_derived_list_finish, sift_derived_list_set_deps_out,
@@ -139,8 +136,8 @@ pub use sift_pg_f2_storage::storage::lookup::dict::{
     sift_rs_lookup_hdr_attrs_mask,
 };
 pub use sift_pg_f2_storage::storage::lookup::impact::{
-    SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_derived_list_stamps_current, sift_lookup_impact_label,
-    sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init, sift_lookup_plan_part,
+    SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_lookup_impact_label, sift_lookup_plan_ctx_end,
+    sift_lookup_plan_ctx_init, sift_lookup_plan_part,
 };
 pub use sift_pg_f2_storage::storage::lookup::raw_map::{
     sift_derived_list_matches_plan, sift_rs_derived_list_validate_hdr,
@@ -463,8 +460,6 @@ c_safe fn sift_progress_end_more(began: bool, more: bool);
 rs_safe fn sift_progress_in_build() -> bool;
 rs_unsafe fn sift_progress_subphase(subphase: &core::ffi::CStr);
 rs_unsafe fn sift_r3_pg_list_append_in(cx: *mut HostMemCtx, list: *mut PgList, elem: *mut c_void, err: *mut SiftErrBuf) -> *mut PgList;
-rs_unsafe fn sift_r3_pg_list_len(list: *const PgList) -> c_int;
-rs_unsafe fn sift_r3_pg_list_nth(list: *const PgList, i: c_int) -> *mut c_void;
 rs_unsafe fn sift_r3_rs_f2_store_bind_quals(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, q: *mut CSiftStoreQuals, econtext: *mut sift_abi::PgExprContext, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_f2_store_compile_quals(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, quals: *const sift_abi::PgList, jsonqual: *mut c_void, cx: *mut HostMemCtx, out: *mut CSiftStoreQuals, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_begin(rel: *mut HostRel, snap: *mut HostSnap, spec: *const CSiftF2PullSpec, out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;

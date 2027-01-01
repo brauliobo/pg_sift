@@ -2,7 +2,6 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
 pub use crate::f2::storage::l0::del::pg_hooks::{del_manifest_find_entry, sift_r3_del_manifest_find_entry_try};
-use crate::host::sift_horizon_vacuum_read_end;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -33,7 +32,7 @@ impl<'a> VacReadGuard<'a> {
 }
 impl Drop for VacReadGuard<'_> {
     fn drop(&mut self) {
-        unsafe { sift_horizon_vacuum_read_end(self.rel.as_ptr()) };
+        unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(self.rel.as_ptr()) };
     }
 }
 pub unsafe fn mf_read_parts(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<(*mut CPartDesc, c_int), SiftError> {

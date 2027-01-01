@@ -282,7 +282,7 @@ pub(crate) unsafe fn open_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError
             let opened = match sift_f2pg_two_stored_open(stored, heap, ur.host, oid, ispec.fact_quals, gleaf) {
                 Ok(v) => v,
                 Err(e) => {
-                    sift_f2pg_two_pfree(stored.cast());
+                    sift_f2pg_two_pfree(stored);
                     return Err(e);
                 }
             };
@@ -291,7 +291,7 @@ pub(crate) unsafe fn open_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError
                 let sr = &*stored;
                 cr.stored_granules |= sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup);
             } else {
-                sift_f2pg_two_pfree(stored.cast());
+                sift_f2pg_two_pfree(stored);
             }
         }
         sort_stored(cr)

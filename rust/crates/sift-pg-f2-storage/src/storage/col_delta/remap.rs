@@ -5,12 +5,8 @@ use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::srv_scan::remap_load_ops_impl;
 use crate::f2::storage::col_delta::{
     CCdOps, CD_LA_INDEXED_DIR, cd_anchor_of, sift_cd_pg_col_delta_point_try, sift_cd_pg_part_tail_read_captured_try,
-    sift_cd_pg_remap_init_try, sift_cd_pg_xid_status, sift_f2_inval_hits, sift_part_cd_appends,
-    sift_r3_host_alloc_exact_cx,
+    sift_cd_pg_remap_init_try, sift_cd_pg_xid_status, sift_f2_inval_hits, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2::storage::l0::gbuf::{sift_cache_adopt_in, sift_cache_commit, sift_cache_room};
-use crate::host::sift_cache_delete_context;
-use crate::host::{sift_cache_cx_bytes, sift_cache_limit_bytes, sift_cache_tick};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr;
@@ -30,7 +26,7 @@ sift_pg_base::pg_backend_local! {
 }
 fn delete_cx(addr: usize) {
     if addr != 0 {
-        unsafe { sift_cache_delete_context(addr as *mut sift_abi::HostMemCtx) };
+        unsafe { (crate::host::bindings().crt.sift_cache_delete_context)(addr as *mut sift_abi::HostMemCtx) };
     }
 }
 pub(crate) unsafe extern "C" fn committed_or_current_cb(_ctx: *mut c_void, xmin: u32, _cid: u32) -> bool {
@@ -86,7 +82,11 @@ pub(crate) unsafe extern "C" fn sift_rs_cd_remap_evict_one_cb(_ctx: *mut c_void)
 }
 pub(crate) unsafe extern "C" fn sift_rs_cd_remap_bytes_cb(_ctx: *mut c_void) -> usize {
     let cx = CD_REMAPS_CX.with(Cell::get);
-    if cx != 0 { unsafe { sift_cache_cx_bytes(cx as *mut sift_abi::HostMemCtx) } } else { 0 }
+    if cx != 0 {
+        unsafe { (crate::host::bindings().crt.sift_cache_cx_bytes)(cx as *mut sift_abi::HostMemCtx) }
+    } else {
+        0
+    }
 }
 pub(crate) unsafe extern "C" fn sift_rs_cd_remap_inval_cb(hashvalue: u32) {
     if !CD_REMAPS_INITED.with(Cell::get) {
@@ -136,7 +136,7 @@ fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: 
     }
     let key =
         CdRemapKey { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number, part_id: entry.part_id };
-    let tick = sift_cache_tick();
+    let tick = (crate::host::bindings().crt.sift_cache_tick)();
     let Some(writers) = CD_REMAP_CACHE.with(|c| c.borrow().writers(key, entry.manifest_gen, cd_appends)) else {
         return SlotHit::default();
     };
@@ -175,7 +175,7 @@ fn remap_store(
     unsafe {
         let has_col_delta = build.is_some();
         let RemapBuild { cx, writers: w, map, tid_min, tid_max, tid_bloom } = build.unwrap_or_default();
-        let limit = sift_cache_limit_bytes();
+        let limit = (crate::host::bindings().crt.sift_cache_limit_bytes)();
         let bytes = if cx.is_null() { 0 } else { sift_r3_host_mcxt_allocated(cx, true) };
         let untracked = w.untracked;
         if limit == 0 || untracked {
@@ -183,13 +183,13 @@ fn remap_store(
             return Ok(());
         }
         ensure_remap_inited()?;
-        if bytes > 0 && (bytes > limit / 4 || !sift_cache_room(bytes)) {
+        if bytes > 0 && (bytes > limit / 4 || !(crate::host::bindings().crt.sift_cache_room)(bytes)) {
             delete_cx(cx as usize);
             return Ok(());
         }
         if !cx.is_null() {
             let parent = CD_REMAPS_CX.with(Cell::get) as *mut u8;
-            sift_cache_adopt_in(cx, parent.cast());
+            (crate::host::bindings().crt.sift_cache_adopt_in)(cx, parent.cast());
         }
 
         let entry_val = CdRemapEntry {
@@ -212,13 +212,13 @@ fn remap_store(
             remap_addr: map as usize,
             writers: w,
             bytes,
-            tick: sift_cache_tick(),
+            tick: (crate::host::bindings().crt.sift_cache_tick)(),
         };
         let to_del = CD_REMAP_CACHE.with(|c| c.borrow_mut().store(entry_val));
         for addr in to_del {
             delete_cx(addr);
         }
-        if !sift_cache_commit() {
+        if !(crate::host::bindings().crt.sift_cache_commit)() {
             let key = CdRemapKey {
                 spc_oid: loc.spc_oid,
                 db_oid: loc.db_oid,
@@ -355,7 +355,7 @@ pub(crate) unsafe fn remap_lookup_impl(
         *rebuilt = false;
         let e = entry;
         let (loc, relhash) = rel_loc_and_hash(rel);
-        let cd_appends = sift_part_cd_appends(&loc, e.part_id as u32);
+        let cd_appends = (crate::host::bindings().crt.sift_part_cd_appends)(&loc, e.part_id as u32);
         let slot = find_current(&loc, e, cd_appends);
         if slot.found {
             if !slot_may_contain(&slot, tid) {
@@ -420,7 +420,7 @@ pub(crate) unsafe fn remap_is_current_impl(
         *rebuilt = false;
         let e = entry;
         let (loc, relhash) = rel_loc_and_hash(rel);
-        let cd_appends = sift_part_cd_appends(&loc, e.part_id as u32);
+        let cd_appends = (crate::host::bindings().crt.sift_part_cd_appends)(&loc, e.part_id as u32);
         let slot = find_current(&loc, e, cd_appends);
         if slot.found {
             let current = !slot.has_col_delta

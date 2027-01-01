@@ -29,7 +29,7 @@ pub(crate) unsafe fn sift_pg_map_list_append(l: *mut PgList, item: *mut c_void) 
 }
 pub(crate) unsafe fn sift_pg_map_var_attno(v: *const c_void) -> c_int {
     let v_m = v.cast_mut();
-    let a = unsafe { node_view(v_m.cast(), false) };
+    let a = unsafe { node_view(v_m.cast::<sift_abi::PgNode>().as_ref(), false) };
     a.attno
 }
 pub(crate) fn sift_pg_map_base_type(typid: u32) -> u32 {

@@ -77,9 +77,9 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
         }
         let (opno, collid, l, r, fl, synth_bool) = if cv.kind == 5 && cv.typid == BOOLOID {
             (BOOLEAN_EQUAL_OPERATOR, 0u32, clause.cast_const(), ptr::null(), 0, true)
-        } else if cv.kind == 1 && pg_list_len(cv.args.cast()) == 2 {
-            let mut l0 = pg_list_nth(cv.args.cast(), 0).cast_const();
-            let mut r0 = pg_list_nth(cv.args.cast(), 1).cast_const();
+        } else if cv.kind == 1 && pg_list_len(cv.args.cast::<sift_abi::PgList>().as_ref()) == 2 {
+            let mut l0 = pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 0).cast_const();
+            let mut r0 = pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 1).cast_const();
             let mut op = cv.opno;
             let lv = ps_node(l0, false);
             let rv = ps_node(r0, false);
@@ -88,12 +88,12 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
                 op = pp_expr_commutator(op)?;
             }
             (op, cv.collid, l0, r0, 0, false)
-        } else if cv.kind == 2 && cv.flag && pg_list_len(cv.args.cast()) == 2 {
+        } else if cv.kind == 2 && cv.flag && pg_list_len(cv.args.cast::<sift_abi::PgList>().as_ref()) == 2 {
             (
                 cv.opno,
                 cv.collid,
-                pg_list_nth(cv.args.cast(), 0).cast_const(),
-                pg_list_nth(cv.args.cast(), 1).cast_const(),
+                pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 0).cast_const(),
+                pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 1).cast_const(),
                 SK_SEARCHARRAY,
                 false,
             )

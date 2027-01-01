@@ -8,7 +8,7 @@ use crate::f2::storage::preagg::v2_wire::{
 };
 use crate::host::SiftPreaggSoaGran;
 #[cfg(feature = "testing")]
-use crate::host::{record_decode_blocks, record_soa_decode_phase, sift_preagg_read_stats};
+use crate::host::sift_preagg_read_stats;
 use core::cell::RefCell;
 use core::mem::size_of;
 use core::ptr;
@@ -174,9 +174,13 @@ fn unpack_soa_slice<'a>(
         *pruned_all = res.pruned_all;
         #[cfg(feature = "testing")]
         if !res.budget_exceeded {
-            record_decode_blocks(res.stats.blocks_decoded, res.stats.blocks_pruned, res.stats.stream_bytes_decoded);
+            (crate::host::bindings().preagg.record_decode_blocks)(
+                res.stats.blocks_decoded,
+                res.stats.blocks_pruned,
+                res.stats.stream_bytes_decoded,
+            );
             if let Some(&kind) = raw.first().filter(|_| res.ncells > 0) {
-                record_soa_decode_phase(c_cd, kind, res.ncells);
+                (crate::host::bindings().preagg.record_soa_decode_phase)(c_cd, kind, res.ncells);
             }
         }
         Some(res.ncells)
@@ -364,9 +368,13 @@ fn finish_planned_decode(
     out.pruned_all = pruned_all;
     #[cfg(feature = "testing")]
     if !budget_exceeded {
-        record_decode_blocks(stats.blocks_decoded, stats.blocks_pruned, stats.stream_bytes_decoded);
+        (crate::host::bindings().preagg.record_decode_blocks)(
+            stats.blocks_decoded,
+            stats.blocks_pruned,
+            stats.stream_bytes_decoded,
+        );
         if ncells > 0 {
-            record_soa_decode_phase(cd, slice_kind, ncells);
+            (crate::host::bindings().preagg.record_soa_decode_phase)(cd, slice_kind, ncells);
         }
     }
     #[cfg(not(feature = "testing"))]

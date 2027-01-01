@@ -163,7 +163,7 @@ unsafe fn lazy_open_stored_rs(
             crate::common::host_free_ptr(st);
             return Ok(ptr::null_mut());
         }
-        *idx_out = sift_pg_map_list_len(m.stored.cast());
+        *idx_out = sift_pg_map_list_len(m.stored.cast::<sift_abi::PgList>().as_ref());
         m.stored = sift_pg_map_list_append(m.stored.cast(), st.cast())?.cast();
         Ok(st)
     }
@@ -483,7 +483,8 @@ pub(super) unsafe fn date_classify_rs(
         let mr_u = mr.run;
         let (mut span_lo, mut span_hi, mut span_leaf) = (-1, -1, -1);
         let mut span_split = CSiftPreaggMonthDaySplit::default();
-        let total_stored = sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
+        let total_stored = sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
+            + sift_pg_map_list_len(mr.lazy_stored.cast::<sift_abi::PgList>().as_ref());
         let unaligned = if mr.range_dim < 0 && total_stored >= 2 {
             sift_agg_preagg_find_date_span(
                 mr_u.preds().as_ptr(),

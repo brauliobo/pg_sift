@@ -29,7 +29,6 @@ use crate::f2::storage::root::rel::ops::sift_f2_schema_hash_forget;
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::stor_mcxt_create;
 use crate::guard::call_host;
-use crate::host::sift_derived_list_prepare;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -58,7 +57,7 @@ unsafe fn index_facts(index: *mut HostRel) -> Result<IndexFacts, SiftError> {
         let columns = &*sift_col_rel(index).cast::<CSiftColRel>();
         let schema_hash = (*columns.schema).hash;
         let auto_pending = sift_col_key_order_auto_pending(index);
-        let tracked = crate::host::sift_col_track_on(index);
+        let tracked = (crate::host::bindings().f1.sift_col_track_on)(index);
         let track_deletes = if tracked { u64::from(SIFT_COMPAT_TRACK_DELETES) } else { 0 };
         IndexFacts { schema_hash, auto_pending, paths_pending: columns.paths_pending, track_deletes }
     })?)
@@ -110,17 +109,17 @@ unsafe fn resolve_index(
     Ok(guard(|| unsafe {
         (*info).ii_ParallelWorkers = workers;
         sift_col_warn_f2_build_relopts(heap, index);
-        crate::host::sift_xact_touch();
+        (crate::host::bindings().crt.sift_xact_touch)();
         sift_f2_schema_hash_forget(index);
         sift_f2_connect_resolve(heap, index);
         let concurrent = (*info).ii_Concurrent;
         let make = if concurrent { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN };
         sift_scope_resolve(heap, index, false, make);
         choices_out.cast::<SiftF2Choices>().write(sift_f2_choices(index));
-        if !concurrent && crate::host::sift_f2_scoped(index) {
+        if !concurrent && (crate::host::bindings().scope.sift_f2_scoped)(index) {
             sift_scope_start(heap, index, true);
         }
-        crate::host::sift_progress_build(heap, index, c"setup".as_ptr());
+        (crate::host::bindings().crt.sift_progress_build)(heap, index, c"setup".as_ptr());
     })?)
 }
 
@@ -141,7 +140,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
         drop(switched);
         let pending = pending?;
         let build = Build::begin(heap, index, flags.workers + 1)?;
-        *build.derived = sift_derived_list_prepare(index);
+        *build.derived = (crate::host::bindings().preagg.sift_derived_list_prepare)(index);
         let facts = index_facts(index)?;
         let flags = (if build.rel.nkey == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
         guard(|| sift_col_meta_init(index, SIFT_AM_COL, facts.track_deletes, facts.schema_hash, flags))?;
@@ -170,8 +169,8 @@ unsafe fn resolve_options(
                 sift_col_sample_collect(heap, ptr::from_mut(plan).cast(), budget / 4);
             }
             let pending = sift_f2_resolve_auto(heap, index, ptr::from_ref(plan).cast());
-            let lookup = crate::host::sift_list_lookup_source(index);
-            crate::host::sift_list_lookup_ddl(&raw const lookup);
+            let lookup = (crate::host::bindings().scope.sift_list_lookup_source)(index);
+            (crate::host::bindings().scope.sift_list_lookup_ddl)(&raw const lookup);
             pending
         })?)
     }
@@ -184,9 +183,9 @@ pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
     heap: *mut HostRel,
 ) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
-        crate::host::sift_mem_delete_release(sample_cx);
+        (crate::host::bindings().crt.sift_mem_delete_release)(sample_cx);
         sift_bl_note_init_lsn(pg::GetXLogInsertRecPtr());
-        crate::host::sift_progress_build_phase(c"scan".as_ptr(), 0);
+        (crate::host::bindings().crt.sift_progress_build_phase)(c"scan".as_ptr(), 0);
         sift_f2_progress_heap(heap);
         sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
     })?)
@@ -230,19 +229,22 @@ unsafe fn build_scopes(
     fused: u32,
 ) -> Result<(bool, bool), SiftError> {
     Ok(guard(|| unsafe {
-        let pending = crate::host::sift_f2_scoped(index)
+        let pending = (crate::host::bindings().scope.sift_f2_scoped)(index)
             && !pg::IsBinaryUpgrade
-            && crate::host::sift_f2_scope_pending(index, fused);
-        if pending && (!concurrent || crate::host::sift_f2_scope_prebuildable(index)) {
+            && (crate::host::bindings().scope.sift_f2_scope_pending)(index, fused);
+        if pending && (!concurrent || (crate::host::bindings().scope.sift_f2_scope_prebuildable)(index)) {
             sift_f2_progress_scopes(heap, index);
             if concurrent {
-                crate::host::sift_f2_scope_prebuild(heap, index, fused);
+                (crate::host::bindings().scope.sift_f2_scope_prebuild)(heap, index, fused);
             } else {
-                crate::host::sift_f2_scope_build(heap, index, fused);
+                (crate::host::bindings().scope.sift_f2_scope_build)(heap, index, fused);
             }
             sift_f2_progress_scopes_done(heap, index);
         }
-        (crate::host::sift_f2_scoped(index), crate::host::sift_maint_standby_blocks_tail())
+        (
+            (crate::host::bindings().scope.sift_f2_scoped)(index),
+            (crate::host::bindings().maint.sift_maint_standby_blocks_tail)(),
+        )
     })?)
 }
 
@@ -257,7 +259,7 @@ unsafe fn finish_index(
 ) -> Result<(), SiftError> {
     guard(|| unsafe {
         let choices = choices.read();
-        crate::host::sift_col_plan_synopsis_refresh(index, false, false);
+        (crate::host::bindings().agg.sift_col_plan_synopsis_refresh)(index, false, false);
         if concurrent {
             let mode = pg::ShareRowExclusiveLock as pg::LOCKMODE;
             sift_bl_note_cic_tail(pg::CheckRelationLockedByMe(heap.cast(), mode, true));
@@ -266,12 +268,12 @@ unsafe fn finish_index(
     })?;
     call_host(|err| unsafe { sift_bl_build_gate_try(err) })?;
     Ok(guard(|| unsafe {
-        if concurrent && crate::host::sift_f2_scoped(index) {
+        if concurrent && (crate::host::bindings().scope.sift_f2_scoped)(index) {
             sift_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY);
         }
         sift_scope_start(heap, index, concurrent);
-        if crate::host::sift_col_track_on(index) && !sift_col_track_awaits_update() {
-            crate::host::sift_progress_build_phase(c"track".as_ptr(), 0);
+        if (crate::host::bindings().f1.sift_col_track_on)(index) && !sift_col_track_awaits_update() {
+            (crate::host::bindings().crt.sift_progress_build_phase)(c"track".as_ptr(), 0);
             sift_f2_progress_phase(SIFT_F2_PHASE_TRACK);
             sift_f2_track_install(heap, index, concurrent);
             if !concurrent {
@@ -279,8 +281,8 @@ unsafe fn finish_index(
             }
         }
         sift_f2_connect_build(heap, index);
-        crate::host::sift_maint_record_build((*index).oid());
-        crate::host::sift_progress_build_end();
+        (crate::host::bindings().maint.sift_maint_record_build)((*index).oid());
+        (crate::host::bindings().crt.sift_progress_build_end)();
     })?)
 }
 

@@ -4,7 +4,6 @@ use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartDesc, CSiftPa
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::root::tail::prims::{sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes};
 use crate::guard::opt_slice;
-use crate::host::sift_cache_limit_bytes;
 use crate::manifest::mf::rt_parts::visit_parts;
 use core::mem::size_of;
 use core::ops::ControlFlow;
@@ -20,13 +19,14 @@ fn read_plan_list(
     visit: &mut dyn FnMut(&CSiftPartDesc) -> ControlFlow<()>,
 ) -> Result<ControlFlow<()>, SiftError> {
     unsafe {
-        let entry = &*snap.partitions.add(pi).cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
+        let entry = &*ptr::from_ref(&snap.partitions()[pi]).cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
         let bytes = entry.nparts as usize * size_of::<CSiftPartDesc>();
         let cache = snap.pins > 0
             && !snap.retired
             && !snap.slabs_in_memory
-            && sift_f2s3_tail_mcxt_bytes(snap.cx.cast(), true).saturating_add(bytes) <= sift_cache_limit_bytes()
-            && leaf::f2r_cache_room(bytes);
+            && sift_f2s3_tail_mcxt_bytes(snap.cx.cast(), true).saturating_add(bytes)
+                <= (crate::host::bindings().crt.sift_cache_limit_bytes)()
+            && (crate::host::bindings().crt.sift_cache_room)(bytes);
         leaf::f2r_count_partlists_read();
         let mut flow = ControlFlow::Continue(());
         if !cache {
@@ -46,8 +46,8 @@ fn read_plan_list(
             pg_free(buf);
             return Err(e);
         }
-        leaf::f2r_cache_resync_context(snap.cx);
-        let admitted = leaf::f2r_cache_commit();
+        (crate::host::bindings().crt.sift_cache_resync_context)(snap.cx);
+        let admitted = (crate::host::bindings().crt.sift_cache_commit)();
         if admitted {
             (*snap.raw_partlists().add(pi)).parts = buf;
         }
@@ -59,7 +59,7 @@ fn read_plan_list(
         }
         if !admitted {
             pg_free(buf);
-            leaf::f2r_cache_resync_context(snap.cx);
+            (crate::host::bindings().crt.sift_cache_resync_context)(snap.cx);
         }
         Ok(flow)
     }
@@ -84,7 +84,7 @@ unsafe fn load_snap(
             let struct_guard = crate::f2::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
             let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
             sift_f2s3_cache_read_dir_try(rel, &mut at, &mut mr, Some(&mut scopes))?;
-            let sn = usize::try_from(prev.as_deref().unwrap_or(sr).npartitions).unwrap_or(0);
+            let sn = prev.as_deref().unwrap_or(sr).npartitions();
             let nn = usize::try_from(mr.n).unwrap_or(0);
             let ns = scopes.len();
             let nscopes = ns as i32;
@@ -101,8 +101,8 @@ unsafe fn load_snap(
                 size_of::<CSiftPartitionEntry>(),
                 size_of::<CSiftPartDesc>(),
             );
-            let room_ok = leaf::f2r_cache_room(dir_bytes as usize);
-            let admitted = (dir_bytes as usize) <= sift_cache_limit_bytes() && room_ok;
+            let room_ok = (crate::host::bindings().crt.sift_cache_room)(dir_bytes as usize);
+            let admitted = (dir_bytes as usize) <= (crate::host::bindings().crt.sift_cache_limit_bytes)() && room_ok;
             let scx = McxtRef::from_raw(sr.cx.cast());
             let _scx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.as_ptr());
             let lists = alloc_in(scx, nn.max(1) * size_of::<CPlanPartList>(), true)?.cast::<CPlanPartList>();
@@ -113,7 +113,7 @@ unsafe fn load_snap(
                 let mut old_gens = Vec::with_capacity(sn);
                 for k in 0..sn {
                     let pid = if !src_ref.part_id_ht.is_null() {
-                        (*src_ref.partitions.add(k)).part_id
+                        src_ref.partitions()[k].part_id
                     } else {
                         (*src_ref.raw_partlists().add(k)).part_id
                     };
@@ -136,7 +136,7 @@ unsafe fn load_snap(
                 for (i, &m) in matches.iter().enumerate().take(nn) {
                     if m >= 0 {
                         let k = m as usize;
-                        let old = &*src_ref.partitions.add(k);
+                        let old = &src_ref.partitions()[k];
                         reused[k] = old.manifest_blk == mr_ents[i].manifest_blk && old.nparts == mr_ents[i].nparts;
                         if reused[k] && prev.is_none() {
                             (*lists.add(i)).parts = (*src_ref.raw_partlists().add(k)).parts;
@@ -191,13 +191,9 @@ unsafe fn load_snap(
                 }
                 next
             };
-            let entries =
-                alloc_in(scx, nn.max(1) * size_of::<CSiftPartitionEntry>(), false)?.cast::<CSiftPartitionEntry>();
+            let entries = scx.alloc_slice(mr_ents)?;
             let kept =
                 alloc_in(scx, ns.max(1) * size_of::<CSiftManifestScopeRef>(), false)?.cast::<CSiftManifestScopeRef>();
-            if nn > 0 {
-                sift_pg_base::guard::copy_opt(mr.entries, entries, nn);
-            }
             if ns > 0 {
                 sift_pg_base::guard::copy_opt(scopes.as_ptr(), kept, ns);
             }
@@ -241,15 +237,14 @@ unsafe fn load_snap(
                     new_total_rows: at.total_rows,
                     new_total_dead: at.total_dead,
                     new_total_bytes: at.total_bytes,
-                    old_npartitions: src_ref.npartitions.max(0) as u32,
+                    old_npartitions: src_ref.npartitions() as u32,
                     new_npartitions: mr.n.max(0) as u32,
                     new_nparts,
                 };
                 (nsam, km)
             };
             let mut next = CSiftPlanSnapshot::new_zeroed();
-            next.partitions = entries;
-            next.npartitions = mr.n;
+            next.set_partitions(entries);
             next.set_raw_partlists(lists);
             let mut live = Vec::new();
             if km.card_built && km.card_view_present && nsam > 0 && !(nn == sn && reused[..sn].iter().all(|&r| r)) {
@@ -320,7 +315,7 @@ unsafe fn load_snap(
                     }
                 }
             } else {
-                for k in 0..usize::try_from(sr.npartitions).unwrap_or(0) {
+                for k in 0..sr.npartitions() {
                     if !reused[k] {
                         let pp = (*sr.raw_partlists().add(k)).parts;
                         if !pp.is_null() {
@@ -338,9 +333,13 @@ unsafe fn load_snap(
                 sr.card_built = false;
                 sr.card_nsampled = 0;
             }
-            for old_ptr in
-                [sr.raw_partlists().cast(), sr.partitions.cast(), sr.scopes.cast(), sr.part_id_ht.cast(), sr.scope_maps]
-            {
+            for old_ptr in [
+                sr.raw_partlists().cast(),
+                sr.raw_partitions().cast(),
+                sr.scopes.cast(),
+                sr.part_id_ht.cast(),
+                sr.scope_maps,
+            ] {
                 if !old_ptr.is_null() {
                     pg_free(old_ptr);
                 }
@@ -353,15 +352,14 @@ unsafe fn load_snap(
             }
             sr.part_id_ht = part_id_ht;
             sr.part_id_mask = part_id_mask;
-            sr.partitions = entries;
+            sr.set_partitions(entries);
             sr.set_raw_partlists(lists);
-            sr.npartitions = mr.n;
             sr.fingerprinted = is_unique;
             if is_unique {
                 sr.parts_fp = parts_fp;
                 sr.visibility_fp = vis_fp;
             }
-            sr.tails = ptr::null_mut();
+            sr.set_tails(None);
             sr.tail_stats_cached = false;
             sr.scopes = kept;
             sr.nscopes = nscopes;
@@ -377,17 +375,17 @@ unsafe fn load_snap(
         let admitted = res?;
         let sz = sift_f2s3_tail_mcxt_bytes(sr.cx.cast(), true);
         sr.size = sz;
-        Ok(admitted && sz <= sift_cache_limit_bytes())
+        Ok(admitted && sz <= (crate::host::bindings().crt.sift_cache_limit_bytes)())
     }
 }
-pub(super) unsafe fn build_snap(
-    s: Option<&mut CSiftPlanSnapshot>,
+pub(super) unsafe fn build_snap<'a>(
+    s: Option<&'a mut CSiftPlanSnapshot>,
     prev: Option<&mut CSiftPlanSnapshot>,
     rel: &HostRel,
     meta: &CShmIndexMeta,
-    mcxt: McxtRef<'_>,
+    mcxt: McxtRef<'a>,
     env: &F2CacheEnv,
-) -> Result<*const CSiftPlanSnapshot, SiftError> {
+) -> Result<&'a CSiftPlanSnapshot, SiftError> {
     unsafe {
         let cold = s.is_none();
         let mut st = CPlanViewState::default();
@@ -399,7 +397,7 @@ pub(super) unsafe fn build_snap(
             if sift_rs_plan_cache_unlink_for_refresh(id, &mut st) {
                 sync_lifecycle(sr, &st);
             }
-            leaf::f2r_cache_adopt_in(sr.cx, mcxt.as_ptr());
+            (crate::host::bindings().crt.sift_cache_adopt_in)(sr.cx, mcxt.as_ptr());
             leaf::f2r_count_refreshes();
             sr
         } else {
@@ -425,10 +423,10 @@ pub(super) unsafe fn build_snap(
             if cold {
                 leaf::f2r_count_private_builds();
             }
-            return Ok(ptr::from_ref(sr));
+            return Ok(sr);
         }
         let cache_cx = CACHE.with_data(|s| s.cache_cx);
-        leaf::f2r_cache_adopt_in(sr.cx, cache_cx);
+        (crate::host::bindings().crt.sift_cache_adopt_in)(sr.cx, cache_cx);
         let key = LocKey::of(sr.locator);
         let s_ptr = ptr::from_mut(sr);
         CACHE.with_data(|st_c| {
@@ -444,14 +442,14 @@ pub(super) unsafe fn build_snap(
         if sift_rs_plan_cache_pin(ensure_lifecycle(sr), &mut st) {
             sync_lifecycle(sr, &st);
         }
-        let committed = leaf::f2r_cache_commit();
+        let committed = (crate::host::bindings().crt.sift_cache_commit)();
         if !committed {
             CACHE.with_data(|s| s.unlink(sr));
             if sift_rs_plan_cache_mark_private(ensure_lifecycle(sr), true, &mut st) {
                 sync_lifecycle(sr, &st);
             }
-            leaf::f2r_cache_adopt_in(sr.cx, mcxt.as_ptr());
-            return Ok(ptr::from_ref(sr));
+            (crate::host::bindings().crt.sift_cache_adopt_in)(sr.cx, mcxt.as_ptr());
+            return Ok(sr);
         }
         let _ = unpin_step(sr);
         pin_snap(sr, mcxt)

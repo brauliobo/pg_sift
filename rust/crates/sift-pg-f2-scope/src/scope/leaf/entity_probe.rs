@@ -133,7 +133,7 @@ pub(crate) unsafe fn btree_cursor_close(ctx_io: *mut *mut u8) {
             if r.close_heap {
                 leaf::primitives::TableClose::new(r.heap.cast()).query();
             }
-            pg_pfree(bc.cast());
+            pg_pfree(bc);
         }
     }
 }
@@ -169,7 +169,7 @@ pub(crate) unsafe fn reset_expression_context(a0: *mut u8) {
 
 pub(crate) unsafe fn constant_fields(a0: *mut u8) -> (bool, u32, Datum, bool) {
     let s = unsafe { leaf::primitives::LeafAStripRelabel::new(a0.cast()).query() };
-    let u = unsafe { node_view(s.arg0, false) };
+    let u = unsafe { node_view(s.arg0.as_ref(), false) };
     let is_c = u.kind == 2;
     if is_c { (true, u.type_id, u.value as usize, u.is_null) } else { (false, 0, 0, true) }
 }

@@ -56,7 +56,7 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
         })
     }
 }
-pub unsafe fn sift_transform_to_scope_log(rel: &sift_abi::HostRel, log: *mut CSiftLineageLog) -> bool {
+pub unsafe fn sift_transform_to_scope_log(rel: &sift_abi::HostRel, log: *mut CSiftLineageLog<'_>) -> bool {
     unsafe {
         sift_f2_pg_xform_visit(3);
         pg_result_out(rel.as_ptr(), false, |ok| sift_rs_xform_to_scope_log(rel, log, ok))

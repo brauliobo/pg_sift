@@ -300,12 +300,12 @@ unsafe extern "C" fn on_subxact(event: c_int, own: u32, parent: u32, _arg: *mut 
 }
 /// Releases the entries of this backend when their transactions end.
 fn watch_transactions() -> Result<(), SiftError> {
-    guard(|| crate::host::sift_xact_touch())?;
+    guard(|| (crate::host::bindings().crt.sift_xact_touch)())?;
     if !WATCHED.get() {
         // SAFETY: the callbacks are static and need no argument.
-        guard(|| unsafe { crate::host::sift_shm_register_before_exit(on_exit, 0) })?;
-        guard(|| crate::host::sift_xact_callback(Some(on_xact), ptr::null_mut()))?;
-        guard(|| crate::host::sift_subxact_callback(Some(on_subxact), ptr::null_mut()))?;
+        guard(|| unsafe { (crate::host::bindings().crt.sift_shm_register_before_exit)(on_exit, 0) })?;
+        guard(|| (crate::host::bindings().crt.sift_xact_callback)(Some(on_xact), ptr::null_mut()))?;
+        guard(|| (crate::host::bindings().crt.sift_subxact_callback)(Some(on_subxact), ptr::null_mut()))?;
         WATCHED.set(true);
     }
     Ok(())

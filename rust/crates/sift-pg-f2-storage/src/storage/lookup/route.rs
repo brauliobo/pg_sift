@@ -5,8 +5,7 @@ use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of}
 use crate::f2::storage::part::base::api::sift_part_section;
 use crate::guard::opt_slice;
 use crate::host::{
-    SiftConnStamp, SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord, SiftLookupDirtyView,
-    format_24_ext_write_allowed, open_deps_section, sift_lookup_deps_note_written, sift_lookup_route_validate_header,
+    SiftConnStamp, SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord, SiftLookupDirtyView, open_deps_section,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::marker::PhantomData;
@@ -94,10 +93,7 @@ impl LookupView<'_> {
 }
 use crate::f2::storage::abi::SEC_LOOKUP_DEPS;
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
-use crate::f2::storage::common::{
-    part_section_length, part_view_section, part_write, raise_sift_err, sift_f2c_current_mem_ctx,
-};
-use crate::host::{sift_mem_allocset_create, sift_meta_resolve_minor};
+use crate::f2::storage::common::{part_section_length, part_view_section, part_write, raise_sift_err};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftLookupRouteView {
@@ -159,7 +155,7 @@ unsafe fn open_route_sec(index: &sift_abi::HostRel, rr: &SiftDerivedRecord) -> O
             if validate_route_leaf_header(bytes).is_err() {
                 return None;
             }
-        } else if !sift_lookup_route_validate_header(data, len).is_null() {
+        } else if !(crate::host::bindings().preagg.sift_lookup_route_validate_header)(data, len).is_null() {
             return None;
         }
         Some((data.cast::<u8>(), len))
@@ -189,7 +185,10 @@ pub(crate) unsafe fn lookup_route_open(
             return ptr::null_mut();
         }
         {
-            let cx = sift_mem_allocset_create(parent_cx.as_ptr(), c"sift lookup route view".as_ptr());
+            let cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+                parent_cx.as_ptr(),
+                c"sift lookup route view".as_ptr(),
+            );
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let rv = crate::f2::storage::common::host_alloc_bytes(size_of::<SiftLookupRouteView>(), true)
                 .cast::<SiftLookupRouteView>();
@@ -372,8 +371,8 @@ pub unsafe fn lookup_route_finish(
     unsafe {
         let current = &raw mut (*build).ledger;
         if (*current).n == 0
-            || sift_meta_resolve_minor(index.as_ptr()) < SIFT_F2_FMT_2_4
-            || !format_24_ext_write_allowed()
+            || (crate::host::bindings().crt.sift_meta_resolve_minor)(index.as_ptr()) < SIFT_F2_FMT_2_4
+            || !(crate::host::bindings().preagg.format_24_ext_write_allowed)()
         {
             return Ok(());
         }
@@ -387,7 +386,10 @@ pub unsafe fn lookup_route_finish(
         if (cur_n as u64) > lookup_route_record_cap((*build).budget) {
             return Ok(());
         }
-        let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift lookup route build".as_ptr());
+        let cx = (crate::host::bindings().crt.sift_mem_allocset_create)(
+            (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
+            c"sift lookup route build".as_ptr(),
+        );
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let pairs_pg = crate::f2::storage::common::host_alloc_bytes((cur_n as usize) * size_of::<(u64, u32)>(), false)
             .cast::<(u64, u32)>();
@@ -537,7 +539,7 @@ pub unsafe fn lookup_route_finish(
                 fresh.part = sift_part_write(index.as_ptr(), &part_in);
                 let guard = &mut (*build.cast::<SiftDerivedBuild<'_>>()).guard;
                 pg_global::result(|| guard.track_part(&fresh.part, SIFT_DERIVED_PART_ID));
-                sift_lookup_deps_note_written(index.as_ptr(), true);
+                (crate::host::bindings().preagg.sift_lookup_deps_note_written)(index.as_ptr(), true);
                 publish_leaves(build, prior_recs, prior_valid, prior_fold, pn, &fresh)?;
             } else {
                 for i in 0..pn {

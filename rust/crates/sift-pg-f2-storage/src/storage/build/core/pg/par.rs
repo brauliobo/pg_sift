@@ -25,7 +25,7 @@ fn cached_tranche(slot: &AtomicI32, name: &core::ffi::CStr) -> Result<c_int, Sif
     if cur > 0 {
         return Ok(cur);
     }
-    let tr = guard(|| unsafe { crate::host::sift_tranche_shared(name.as_ptr()) })?;
+    let tr = guard(|| unsafe { (crate::host::bindings().crt.sift_tranche_shared)(name.as_ptr()) })?;
     slot.store(tr, AtomicOrdering::Relaxed);
     Ok(tr)
 }
@@ -93,20 +93,29 @@ pub unsafe fn sift_r3_par_common_init(common: *mut u8, heap: &HostRel, index: &H
     }
 }
 pub unsafe fn sift_r3_par_barrier_init(bar: *mut u8) {
-    unsafe { crate::host::sift_par_barrier_init(bar.cast()) };
+    unsafe { (crate::host::bindings().crt.sift_par_barrier_init)(bar.cast()) };
 }
 pub unsafe fn sift_r3_par_barrier_await_try(member: &mut CParMember, np: c_int) -> Result<(), sift_host::SiftError> {
     Ok(guard(|| unsafe {
-        crate::host::sift_par_barrier_await(core::ptr::from_mut(member).cast(), np, sift_bl_wait_event_par_build());
+        (crate::host::bindings().crt.sift_par_barrier_await)(
+            core::ptr::from_mut(member).cast(),
+            np,
+            sift_bl_wait_event_par_build(),
+        );
     })?)
 }
 pub unsafe fn sift_r3_par_barrier_lead_try(member: &mut CParMember) -> Result<(), sift_host::SiftError> {
     Ok(guard(|| unsafe {
-        crate::host::sift_par_barrier_lead(core::ptr::from_mut(member).cast(), sift_bl_wait_event_par_build());
+        (crate::host::bindings().crt.sift_par_barrier_lead)(
+            core::ptr::from_mut(member).cast(),
+            sift_bl_wait_event_par_build(),
+        );
     })?)
 }
 pub unsafe fn sift_r3_par_barrier_arrive_try(member: *mut CParMember) -> Result<bool, SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_par_barrier_arrive(member.cast(), sift_bl_wait_event_par_build()) })?)
+    Ok(guard(|| unsafe {
+        (crate::host::bindings().crt.sift_par_barrier_arrive)(member.cast(), sift_bl_wait_event_par_build())
+    })?)
 }
 pub unsafe fn sift_r3_par_stage_dsa_tranche_try() -> Result<c_int, SiftError> {
     cached_tranche(&DSA_TRANCHE, c"sift_f2_build_dsa")
@@ -139,7 +148,7 @@ pub unsafe fn sift_r3_par_beginscan_parallel_try(
     crate::guard::call_host(|err| unsafe { sift_bl_par_beginscan(heap.as_ptr(), pscan, out, err) })
 }
 pub unsafe fn sift_r3_par_enter_try(concurrent: bool) -> Result<*mut CParLeader, SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_par_enter(concurrent) })?.cast())
+    Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_enter)(concurrent) })?.cast())
 }
 pub unsafe fn sift_r3_par_setup_try(
     ldr: *mut CParLeader,
@@ -150,7 +159,14 @@ pub unsafe fn sift_r3_par_setup_try(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = guard(|| unsafe {
-        crate::host::sift_par_setup(ldr.cast(), c"sift_f2_build_worker".as_ptr(), nworkers, shared_sz, parts_sz, snap)
+        (crate::host::bindings().crt.sift_par_setup)(
+            ldr.cast(),
+            c"sift_f2_build_worker".as_ptr(),
+            nworkers,
+            shared_sz,
+            parts_sz,
+            snap,
+        )
     })?;
     Ok(())
 }
@@ -162,12 +178,18 @@ pub unsafe fn sift_r3_par_launch_try(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = guard(|| unsafe {
-        crate::host::sift_par_launch(ldr.cast(), c"sift_col".as_ptr(), index.as_ptr(), nworkers, phase.cast())
+        (crate::host::bindings().crt.sift_par_launch)(
+            ldr.cast(),
+            c"sift_col".as_ptr(),
+            index.as_ptr(),
+            nworkers,
+            phase.cast(),
+        )
     })?;
     Ok(())
 }
 pub unsafe fn sift_r3_par_wait_try(ldr: *mut CParLeader) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_par_wait(ldr.cast()) })?)
+    Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_wait)(ldr.cast()) })?)
 }
 pub unsafe fn sift_r3_par_fuse_share_try(
     fz: *mut c_void,
@@ -176,7 +198,12 @@ pub unsafe fn sift_r3_par_fuse_share_try(
     pcxt: *mut c_void,
 ) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
-        crate::host::sift_f2_scope_fuse_share(fz.cast(), at, sift_bl_shared_fileset_fs(fs.cast()), pcxt.cast());
+        (crate::host::bindings().scope.sift_f2_scope_fuse_share)(
+            fz.cast(),
+            at,
+            sift_bl_shared_fileset_fs(fs.cast()),
+            pcxt.cast(),
+        );
     })?)
 }
 pub unsafe fn sift_r3_par_fuse_par_leader_try(
@@ -189,7 +216,7 @@ pub unsafe fn sift_r3_par_fuse_par_leader_try(
     concurrent: bool,
 ) -> Result<(), sift_host::SiftError> {
     Ok(guard(|| unsafe {
-        crate::host::sift_f2_scope_fuse_par_leader(
+        (crate::host::bindings().scope.sift_f2_scope_fuse_par_leader)(
             fz.cast(),
             fs.cast(),
             dsa,
@@ -205,16 +232,16 @@ pub unsafe fn sift_r3_par_fuse_par_worker_try(
     fs: *mut u8,
     dsa: *mut PgDsaArea,
 ) -> Result<(), sift_host::SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_par_worker(at, fs.cast(), dsa) })?)
+    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_par_worker)(at, fs.cast(), dsa) })?)
 }
 pub unsafe fn sift_r3_par_fuse_par_cleanup_try(
     at: *mut c_void,
     dsa: *mut PgDsaArea,
 ) -> Result<(), sift_host::SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_par_cleanup(at, dsa) })?)
+    Ok(guard(|| unsafe { (crate::host::bindings().scope.sift_f2_scope_fuse_par_cleanup)(at, dsa) })?)
 }
 pub unsafe fn sift_r3_par_worker_begin_try(w: *mut CParWorker, toc: *mut c_void) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe { crate::host::sift_par_worker_begin(w.cast(), toc) })?)
+    Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_worker_begin)(w.cast(), toc) })?)
 }
 pub unsafe fn sift_r3_par_worker_enter_globals(
     index: &HostRel,

@@ -164,7 +164,7 @@ pub unsafe fn sift_r3_bld_f2_key_of_try(
 }
 
 pub unsafe fn sift_r3_bld_derived_view_end(view: *mut c_void) {
-    unsafe { crate::host::sift_derived_list_view_end(view.cast()) };
+    unsafe { (crate::host::bindings().preagg.sift_derived_list_view_end)(view.cast()) };
 }
 pub unsafe fn sift_r3_bld_stats_monotonic() {
     unsafe { sift_bl_stats_monotonic() };

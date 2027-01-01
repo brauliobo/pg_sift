@@ -329,7 +329,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
             let dref = &*pag_dist_ref(cdr, grp, c_int::from(dim), c_int::from(bin));
             decode_dist_ref_set(dref, bytes, lo, cap, values.as_mut_ptr(), &mut sets[c as usize], &mut off);
         }
-        sift_f2pg_two_pfree(bytes.cast());
+        sift_f2pg_two_pfree(bytes);
         let sd = Box::into_raw(Box::new(TwoSharedDist { refs: 1, sets, values }));
         sh.caches.dist_put(dk, sd as usize);
         Ok(sd)

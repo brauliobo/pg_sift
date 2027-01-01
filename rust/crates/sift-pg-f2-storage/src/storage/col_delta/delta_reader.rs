@@ -1,7 +1,6 @@
 use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::run_pg_out;
 use crate::f2::storage::col_delta::srv_scan::part_deltas;
-use crate::host::f2c_phase_visit;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -68,7 +67,7 @@ unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_voi
     }
 }
 unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {
-    f2c_phase_visit(F2C_PV_PATCH_NEXT);
+    (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_PATCH_NEXT);
     unsafe {
         let src = (*r).source;
         if src.is_null() {
@@ -85,11 +84,11 @@ unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {
     }
 }
 unsafe extern "C" fn delta_changes(source: *const c_void, unit: u32) -> *const c_void {
-    f2c_phase_visit(F2C_PV_PATCH_CHANGES);
+    (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_PATCH_CHANGES);
     unsafe { crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(source.cast(), unit).cast() }
 }
 unsafe extern "C" fn delta_close(r: *mut CSiftDeltaReader) {
-    f2c_phase_visit(F2C_PV_PATCH_CLOSE);
+    (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_PATCH_CLOSE);
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
             crate::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free((*r).source.cast(), eb)

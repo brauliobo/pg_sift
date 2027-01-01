@@ -12,8 +12,6 @@ use crate::f2::storage::compact::xform::root_cache::{
 use crate::f2::storage::compact::xform::sift_rs_xform_parse_root;
 use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
-pub use crate::host::sift_cache_room;
-use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 use core::cell::Cell;
@@ -214,7 +212,7 @@ unsafe fn rcache_lookup_ref_inner(
     ext_out: *mut *mut CExtent,
     next_out: *mut c_int,
 ) -> Result<bool, SiftError> {
-    let (mut pin_id, mut hit, tick) = (0u64, false, sift_cache_tick());
+    let (mut pin_id, mut hit, tick) = (0u64, false, (crate::host::bindings().crt.sift_cache_tick)());
     unsafe {
         sift_rs_rcache_lookup_ref(
             loc,
@@ -273,7 +271,7 @@ pub(crate) unsafe fn rcache_lookup_try(
             return Ok(false);
         }
         let (mut pin_id, mut hit) = (0u64, false);
-        let tick = sift_cache_tick();
+        let tick = (crate::host::bindings().crt.sift_cache_tick)();
         sift_rs_rcache_lookup_fast(
             &loc,
             dir_gen,
@@ -355,10 +353,10 @@ pub(crate) unsafe fn rcache_install_try(
         ensure_root_cache();
         let mut est = 0usize;
         sift_rs_rcache_est_bytes(raw_len, nroot_ext, &mut est)?;
-        let _ = sift_cache_room(est);
+        let _ = (crate::host::bindings().crt.sift_cache_room)(est);
         let loc = rel.locator();
-        let limit = sift_cache_limit_bytes();
-        let tick = sift_cache_tick();
+        let limit = (crate::host::bindings().crt.sift_cache_limit_bytes)();
+        let tick = (crate::host::bindings().crt.sift_cache_tick)();
         let (mut pin_id, mut rc, mut ver) = (0u64, 0, 0u16);
         sift_rs_rcache_install(
             &loc,
@@ -440,7 +438,7 @@ pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
         if id == 0 {
             return;
         }
-        let tick = sift_cache_tick();
+        let tick = (crate::host::bindings().crt.sift_cache_tick)();
         pg_global::result(|| sift_rs_rcache_pin_release(id, tick));
     }
 }

@@ -1,10 +1,10 @@
 use super::SEC_SCOPE_HDR;
 use super::absorb_rt::sift_pg_f2_store_open;
-use super::caches::{CSiftScopeSpan, sift_cache_cx_bytes, sift_cache_limit_bytes};
+use super::caches::{CSiftScopeSpan, sift_cache_cx_bytes};
 use super::cur_rt::{sift_f2s_readiness, sift_f2s_schema_matches};
 use super::ent_cb_rt::zone_of;
 use super::ent_rt::sift_f2s_parts_new;
-use super::hot_cache::{register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, sift_cache_delete_context};
+use super::hot_cache::{register_pin_cache_kind, sift_cache_adopt, sift_cache_commit};
 use super::open::add_named_parts;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
@@ -124,7 +124,7 @@ pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {
         sift_scope_meta_close(&mut slot.meta);
         sift_rs_f2b_route_reader_free(slot.reader.cast());
         if !slot.slot.cx.is_null() {
-            sift_cache_delete_context(slot.slot.cx);
+            (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(slot.slot.cx);
         }
         *slot = sift_pg_base::zero::FromZeros::new_zeroed();
     }
@@ -273,7 +273,8 @@ pub(super) unsafe fn route_meta_acquire(
         local.reader = reader;
     }
     let used = unsafe { sift_cache_cx_bytes(cx) };
-    if unsafe { sift_cache_limit_bytes() == 0 || !sift_pg_cache_room(used) } {
+    if unsafe { (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() == 0 || !sift_pg_cache_room(used) }
+    {
         return Ok(local);
     }
     let relhash = unsafe { sift_pg_w5a_f2_rel_hash(rel) };

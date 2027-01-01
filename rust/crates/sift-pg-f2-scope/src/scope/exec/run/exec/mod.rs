@@ -7,7 +7,6 @@ pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
 use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
-use core::ptr;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
 use sift_f2_agg::scope::exec::{bin_band_agg_mask, bin_band_rows};
 use sift_f2_agg::scope::merge_lookup::{
@@ -32,7 +31,7 @@ pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
 #[inline]
 unsafe fn nested_const(list: Option<&sift_abi::PgList>, row: i32, col: i32) -> (Datum, bool) {
     let Some(list) = list.filter(|_| row >= 0) else { return (0, true) };
-    let inner = unsafe { list_nth(ptr::from_ref(list).cast(), row) };
+    let inner = unsafe { list_nth(Some(list), row) };
     let Some(values) = (unsafe { inner.cast::<sift_abi::PgList>().as_ref() }) else { return (0, true) };
     unsafe { list_const(values, col) }
 }

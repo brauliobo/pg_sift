@@ -13,7 +13,7 @@ use sift_pg_col::host::types::CSiftPart;
 
 #[cfg(feature = "testing")]
 use super::sift_preagg_refresh_stats;
-use super::{SiftConnStamp, SiftDerivedListHdr, SiftPartDictC, f2c_phase_visit};
+use super::{SiftConnStamp, SiftDerivedListHdr, SiftPartDictC};
 use crate::f2::consts::{
     F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_V2_POOLED_VAL, F2C_PV_LDEP_V2_VALIDATE, SIFT_DERIVED_LIST_BYPASS_ONLY,
 };
@@ -151,10 +151,10 @@ impl SiftDerivedListPart {
 /// Opens a dependencies section and leaves the check of its slots to the readers. A `spec` of 0 is any lookup.
 pub fn open_deps_section(bytes: &[u8], ngranules: u32, spec: u64) -> Result<DepsSection<'_>, &'static CStr> {
     count_validation();
-    f2c_phase_visit(F2C_PV_LDEP_V2_VALIDATE);
+    (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_LDEP_V2_VALIDATE);
     let section = DepsSection::open(bytes, ngranules)?;
     if section.is_pooled() {
-        f2c_phase_visit(F2C_PV_LDEP_V2_POOL_PARSE);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_LDEP_V2_POOL_PARSE);
     }
     if spec == 0 { Ok(section) } else { section.about(spec) }
 }
@@ -163,7 +163,7 @@ pub fn open_deps_section(bytes: &[u8], ngranules: u32, spec: u64) -> Result<Deps
 pub fn check_deps_section(bytes: &[u8], ngranules: u32, spec: u64) -> Result<DepsSection<'_>, &'static CStr> {
     let section = open_deps_section(bytes, ngranules, 0)?;
     for _ in 0..section.check()? {
-        f2c_phase_visit(F2C_PV_LDEP_V2_POOLED_VAL);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_LDEP_V2_POOLED_VAL);
     }
     if spec == 0 { Ok(section) } else { section.about(spec) }
 }
@@ -179,9 +179,9 @@ fn count_validation() {
 pub fn counted_refs<'a>(refs: DepRefs<'a>) -> impl Iterator<Item = Result<DepRef<'a>, &'static CStr>> {
     let varints = if refs.is_pooled() { POOLED_REF_VARINTS } else { 0 };
     refs.inspect(move |_| {
-        f2c_phase_visit(REF_VISIT);
+        (crate::host::bindings().preagg.f2c_phase_visit)(REF_VISIT);
         for _ in 0..varints {
-            f2c_phase_visit(VARINT_VISIT);
+            (crate::host::bindings().preagg.f2c_phase_visit)(VARINT_VISIT);
         }
     })
 }

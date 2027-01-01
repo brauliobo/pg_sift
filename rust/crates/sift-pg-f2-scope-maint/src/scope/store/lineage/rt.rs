@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_f2b_hook_fold_buf_grow(
 }
 pub(crate) unsafe fn sift_f2b_hook_lineage_read_run(
     rel: *mut HostRel,
-    log: *mut CSiftLineageLog,
+    log: *mut CSiftLineageLog<'_>,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -464,7 +464,7 @@ unsafe fn lineage_prune_in_cx(
     rel: *mut HostRel,
     oref: &CSiftManifestScopeRef,
     locked: &mut bool,
-    log: &mut CSiftLineageLog,
+    log: &mut CSiftLineageLog<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut mver = u64::MAX;

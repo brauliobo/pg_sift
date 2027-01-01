@@ -200,7 +200,7 @@ pub(crate) fn fxid_follows(a: u64, b: u64) -> bool {
 }
 #[inline]
 pub unsafe fn sift_r3_dv_xid_cache_init(xc: *mut CXidCacheBuf, snap: *mut sift_abi::HostSnap) {
-    unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
+    unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(xc.cast(), snap) };
 }
 #[inline]
 pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
@@ -221,7 +221,10 @@ pub unsafe fn sift_r3_dv_horizon_init_try(
     horizon: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::host::sift_xid_horizon_init(hc.cast(), sift_pg_core::sys::common::CFullTransactionId { value: horizon });
+        (crate::host::bindings().crt.sift_xid_horizon_init)(
+            hc.cast(),
+            sift_pg_core::sys::common::CFullTransactionId { value: horizon },
+        );
     }
     Ok(())
 }
@@ -234,7 +237,7 @@ pub unsafe fn sift_r3_dv_horizon_older(hc: *const CXidHorizonCacheBuf, xid: u32)
 }
 #[inline]
 pub unsafe fn sift_r3_dv_horizon_status_try(hc: *mut CXidHorizonCacheBuf, xid: u32) -> c_int {
-    unsafe { crate::host::sift_xid_horizon_status(hc.cast(), xid) }
+    unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(hc.cast(), xid) }
 }
 pub use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_dv_fsm_release_try;
 #[inline]
@@ -249,7 +252,7 @@ pub unsafe fn sift_r3_dv_alloc_scratch_cx(
 }
 #[inline]
 pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::host::sift_mem_delete_release(cx) };
+    unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx) };
 }
 pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_r3_dv_xid_fxid_at;
 fn read_dv_page(

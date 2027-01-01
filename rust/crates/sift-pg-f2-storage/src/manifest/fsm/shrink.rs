@@ -6,12 +6,12 @@ use super::tree::{high_water_locked, note_shrink_rel, pending_meta, sweep_if_due
 use crate::f2::manifest::core_f2_wrap::sift_f2_pg_feedback_horizon;
 use crate::f2::manifest::fsm::core::tail_coarse;
 use crate::f2::manifest::pg_io::{
-    rel_nblocks, sift_f2_pg_is_foreground, sift_f2_pg_standby_blocks_tail, sift_f2_pg_standby_conflicts,
-    sift_f2_pg_standby_safe_horizon, sift_f2_pg_standby_streams, sift_f2_pg_xid_unassignable, wait_standby_tail_clear,
+    rel_nblocks, sift_f2_pg_is_foreground, sift_f2_pg_standby_conflicts, sift_f2_pg_standby_safe_horizon,
+    sift_f2_pg_xid_unassignable, wait_standby_tail_clear,
 };
 use crate::manifest::fm::{
-    AccessExclusive, TailBusy, lock_tail, sift_r3_fsm_gate_tail_shrink_try, sift_r3_fsm_maint_step_note_cut,
-    sift_r3_fsm_note_tail_deferred, truncate_main,
+    AccessExclusive, TailBusy, lock_tail, sift_r3_fsm_gate_tail_shrink_try, sift_r3_fsm_note_tail_deferred,
+    truncate_main,
 };
 use crate::manifest::fsm_quarantine::{SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY, SHRINK_STILL_OPEN, quarantine_peek};
 use core::ffi::{c_char, c_int};
@@ -26,10 +26,14 @@ const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: c_int = 250;
 const SIFT_TAIL_SHRINK_BACKGROUND_TRIES: c_int = 10;
 
 pub extern "C" fn sift_fsm_tail_policy() -> *const c_char {
-    if !sift_f2_pg_standby_streams() {
+    if !(crate::host::bindings().f1.sift_maint_standby_streams)() {
         return c"allowed".as_ptr();
     }
-    if sift_f2_pg_standby_blocks_tail() { c"standby_deferred".as_ptr() } else { c"standby_horizon".as_ptr() }
+    if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
+        c"standby_deferred".as_ptr()
+    } else {
+        c"standby_horizon".as_ptr()
+    }
 }
 
 fn busy(why: TailBusy) -> CSiftTailShrinkResult {
@@ -80,7 +84,11 @@ fn preview_horizon(standby: u64) -> u64 {
 }
 
 fn standby_horizon(rel: &HostRel) -> Result<u64, SiftError> {
-    if sift_f2_pg_standby_streams() { sift_f2_pg_standby_safe_horizon(rel) } else { Ok(INVALID_FULL_XID) }
+    if (crate::host::bindings().f1.sift_maint_standby_streams)() {
+        sift_f2_pg_standby_safe_horizon(rel)
+    } else {
+        Ok(INVALID_FULL_XID)
+    }
 }
 
 /// The blocks that a cut could give back now, and those whose quarantine is over.
@@ -96,7 +104,8 @@ fn tail_shrink_pass(rel: &HostRel, relocated: bool) -> Result<CSiftTailShrinkRes
         return Ok(CSiftTailShrinkResult::default());
     }
     meta_pool_drain(rel)?;
-    let (streams, conflicts) = (sift_f2_pg_standby_streams(), sift_f2_pg_standby_conflicts());
+    let (streams, conflicts) =
+        ((crate::host::bindings().f1.sift_maint_standby_streams)(), sift_f2_pg_standby_conflicts());
     let standby = standby_horizon(rel)?;
     let feedback = if streams && conflicts { sift_f2_pg_feedback_horizon() } else { INVALID_FULL_XID };
     let standby = effective_standby_horizon(conflicts, streams, standby, feedback);
@@ -117,7 +126,7 @@ fn tail_shrink_pass(rel: &HostRel, relocated: bool) -> Result<CSiftTailShrinkRes
         Ok(locked) => locked,
         Err(skipped) => return Ok(skipped),
     };
-    if sift_f2_pg_standby_blocks_tail() {
+    if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
         return Ok(busy(TailBusy::Standby));
     }
     meta_pool_drain(rel)?;
@@ -129,16 +138,16 @@ fn tail_shrink_pass(rel: &HostRel, relocated: bool) -> Result<CSiftTailShrinkRes
     if !truncate_main(&locked, new_high_water)? {
         return Ok(busy(TailBusy::Standby));
     }
-    sift_r3_fsm_maint_step_note_cut();
+    (crate::host::bindings().maint.sift_maint_step_note_cut)();
     Ok(CSiftTailShrinkResult { pages_freed: u64::from(nblocks - new_high_water), ..CSiftTailShrinkResult::default() })
 }
 
 pub fn tail_shrink(rel: &HostRel, relocated: bool) -> Result<CSiftTailShrinkResult, SiftError> {
     sift_r3_fsm_gate_tail_shrink_try()?;
-    if sift_f2_pg_standby_blocks_tail() && sift_f2_pg_is_foreground() {
+    if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() && sift_f2_pg_is_foreground() {
         wait_standby_tail_clear()?;
     }
-    if sift_f2_pg_standby_blocks_tail() {
+    if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
         if may_shrink(rel, relocated)? {
             sift_r3_fsm_note_tail_deferred();
         }

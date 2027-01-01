@@ -38,8 +38,6 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
     caches_sift_cache_adopt_in: crate::f2::scope::store::caches::sift_cache_adopt_in,
     caches_sift_cache_commit: crate::f2::scope::store::caches::sift_cache_commit,
     sift_cache_cx_bytes: crate::f2::scope::store::caches::sift_cache_cx_bytes,
-    caches_sift_cache_delete_context: crate::f2::scope::store::caches::sift_cache_delete_context,
-    caches_sift_cache_limit_bytes: crate::f2::scope::store::caches::sift_cache_limit_bytes,
     caches_sift_cache_room: crate::f2::scope::store::caches::sift_cache_room,
     caches_sift_cache_tick: crate::f2::scope::store::caches::sift_cache_tick,
     sift_agg_budget_release: |a0, a1, a2| unsafe {

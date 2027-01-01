@@ -28,7 +28,6 @@ use crate::f2::storage::common::{corrupt_err, pg_mcxt_reset};
 use crate::f2::storage::compact::epoch::EpochCut;
 use crate::f2::storage::l0::uniq::build::order_violation;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit;
-use crate::host::sift_progress_build_unit;
 
 const AHEAD_MIN: usize = 4096;
 const AHEAD_MAX: usize = 256 * 1024;
@@ -492,7 +491,7 @@ impl BuildStage {
         // SAFETY: the sink is finished, and nothing else of the part is kept.
         unsafe { pg_mcxt_reset(cx) };
         self.drop_reduced(REDUCED_KEEP.max(self.plan.budget))?;
-        sift_progress_build_unit();
+        (crate::host::bindings().crt.sift_progress_build_unit)();
         Ok(())
     }
 

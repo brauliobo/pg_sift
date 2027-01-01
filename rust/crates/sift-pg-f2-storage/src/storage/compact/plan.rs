@@ -8,7 +8,6 @@ use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::compact::core::{sift_compact_l0_due, sift_compact_l1_due};
 use crate::f2::storage::compact::runner::sift_rs_compact_ranges_overlap;
 use crate::guard::opt_slice;
-use crate::host::f2c_phase_visit;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -201,7 +200,7 @@ impl PlanHooks for PgPlanHooks<'_> {
             PlanPhase::PlanOverlap => F2C_PV_CMP_PLAN_OVERLAP,
             PlanPhase::AttachL2 => F2C_PV_CMP_ATTACH_L2,
         };
-        f2c_phase_visit(id);
+        (crate::host::bindings().preagg.f2c_phase_visit)(id);
     }
 }
 fn export_groups_to_pg(groups: &[CompactGroup]) -> Result<(*mut CCompactGroup, c_int), SiftError> {
@@ -280,7 +279,7 @@ pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
     cut: *const CCompactCut,
 ) -> Result<(*mut CCompactGroup, c_int), SiftError> {
     unsafe {
-        f2c_phase_visit(F2C_PV_CMP_PLAN_ALL_CUT);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_CMP_PLAN_ALL_CUT);
         let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
         let cut_val = cut.as_ref().map(to_compact_cut);
         let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, xact::temp_file_limit() < 0);

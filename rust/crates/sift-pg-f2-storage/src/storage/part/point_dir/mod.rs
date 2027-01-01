@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{
     CColPred, CColValue, CSecDirEntry, PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
-    SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2_undecided, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
+    SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftRows};
 use crate::f2::storage::common::{corrupt_err, oom_err};

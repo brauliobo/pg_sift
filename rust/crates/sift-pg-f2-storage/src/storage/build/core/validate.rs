@@ -11,7 +11,6 @@ use crate::f2::storage::build::core::par::{
 use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{maxalign, scope_alloc, scope_free};
-use crate::host::{sift_par_end, sift_par_worker_end, sift_progress_build_count};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -184,7 +183,7 @@ unsafe fn scan_candidates(
                     bits = if end < VALIDATE_BLOCKS_PER_WORD { bits & (u64::MAX << end) } else { 0 };
                 }
                 completed += progress;
-                sift_progress_build_count(completed.into(), (*plan_ptr).selected.into());
+                (crate::host::bindings().crt.sift_progress_build_count)(completed.into(), (*plan_ptr).selected.into());
                 if progress != 0 {
                     sift_r3_val_progress_incr_blocks(progress);
                 }
@@ -261,7 +260,7 @@ unsafe fn validate_parallel(
         sift_r3_val_mq_create_receivers_try((*ldr).parts, workers)?;
         let launched = sift_r3_val_launch_workers_try(&mut *ldr)?;
         if launched == 0 {
-            sift_par_end(ldr.cast());
+            (crate::host::bindings().crt.sift_par_end)(ldr.cast());
             return Ok(0);
         }
         let mut c = CCandidateRows { cx: ptr::null_mut(), peak: 0, rows: ptr::null_mut(), desc: ptr::null_mut() };
@@ -295,7 +294,7 @@ unsafe fn validate_parallel(
             *worker_blocks = (*sh_ptr).blocks.load(Ordering::Relaxed);
             Ok(())
         })();
-        sift_par_end(ldr.cast());
+        (crate::host::bindings().crt.sift_par_end)(ldr.cast());
         par_res?;
         sift_r3_val_cands_insert_end_try(ins, snapshot, &c)?;
         pg_mcxt_delete(c.cx);
@@ -358,7 +357,7 @@ pub unsafe fn sift_r3_f2_validate_worker(seg: *mut c_void, toc: *mut c_void) -> 
         let after = sift_r3_val_heap_blocks(w.heap)?;
         (*sh_ptr).blocks.fetch_add(after.saturating_sub(blocks), Ordering::SeqCst);
         sift_pg_sys::pg::shm_mq_detach(handle.cast());
-        sift_par_worker_end((&raw mut w).cast());
+        (crate::host::bindings().crt.sift_par_worker_end)((&raw mut w).cast());
         sres
     }
 }

@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         let mut ev_off = vec![0usize; ne];
         let mut ev_cnt = vec![0usize; ne];
         let mut by_old: Vec<EvGm> = Vec::new();
-        for (e, event) in (0..nevents).zip((*log.cast::<CSiftLineageLog>()).events()) {
+        for (e, event) in (0..nevents).zip((*log.cast::<CSiftLineageLog<'_>>()).events()) {
             let (flags, part_id, gm_slice) = (event.header().flags, event.header().part_id, event.gran_map());
             let is_full_pure = (flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP))
                 == (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP);

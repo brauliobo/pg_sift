@@ -3,7 +3,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CENC_ALL_NULL, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_HAS_KINDS,
     SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_MASK,
 };
-use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
+use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
 use crate::f2::storage::common::{PgFreePtr, corrupt_err, raw_slice, raw_slice_mut, scope_alloc};
 use crate::f2::storage::granule::codes::{sift_rs_granule_point_str, sift_rs_granule_point_tag};
 use crate::f2::storage::granule::core::{
@@ -14,9 +14,8 @@ use crate::f2::storage::granule::part::CLazyGranule;
 use crate::f2::storage::granule::part::read_exports::{sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc};
 use crate::f2::storage::l0::del::delete::sift_r3_del_part_read_sec_try;
 use crate::f2::storage::l0::gbuf::{
-    CF2Cell, CSiftF2GranuleBuf, CSiftF2PartPin, SEC_TID_INDEX, SIFT_F2_POINT_READS, sift_cache_commit,
-    sift_cache_delete_cx_raw, sift_cache_resync_context, sift_cache_room, sift_f2_pin_uncache,
-    sift_r3_gb_granule_open_part_try, sift_r3_gb_lru_hold, sift_r3_gb_patch_try,
+    CF2Cell, CSiftF2GranuleBuf, CSiftF2PartPin, SEC_TID_INDEX, SIFT_F2_POINT_READS, sift_cache_delete_cx_raw,
+    sift_f2_pin_uncache, sift_r3_gb_granule_open_part_try, sift_r3_gb_lru_hold, sift_r3_gb_patch_try,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -31,7 +30,7 @@ fn gbuf_resync(gb: &CSiftF2GranuleBuf) {
         if !gb.cached {
             return;
         }
-        sift_cache_resync_context(gb.cx.cast());
+        (crate::host::bindings().crt.sift_cache_resync_context)(gb.cx.cast());
         if let Some(on_idle) = gb.on_idle {
             on_idle(gb.cache_entry, false);
         }
@@ -117,7 +116,7 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
             } else {
                 core::mem::size_of::<CStrCell>()
             };
-            let _ = sift_cache_room(nrows * (1 + vbytes + usize::from(tagged)));
+            let _ = (crate::host::bindings().crt.sift_cache_room)(nrows * (1 + vbytes + usize::from(tagged)));
         }
         {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx.cast());
@@ -216,7 +215,7 @@ pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
         if rc == 0 {
             let freed = sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast());
             sift_cache_delete_cx_raw(gb.cx.cast());
-            sift_r3_p1_mem_release_os(freed);
+            (crate::host::bindings().crt.sift_mem_release_os)(freed);
         }
     }
 }
@@ -261,8 +260,8 @@ pub unsafe fn sift_r3_pin_tidx(
             }
             pin.tidx.set(sec);
             if !pin.uncached.get() {
-                sift_cache_resync_context(pin.cx.cast());
-                if !sift_cache_commit() {
+                (crate::host::bindings().crt.sift_cache_resync_context)(pin.cx.cast());
+                if !(crate::host::bindings().crt.sift_cache_commit)() {
                     sift_f2_pin_uncache(pin_p.cast());
                 }
             }

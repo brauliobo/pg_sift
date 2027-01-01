@@ -159,7 +159,7 @@ unsafe fn vqual_compile_res(
 ) -> Result<*mut CSiftPreaggVqual, SiftError> {
     unsafe {
         let sr = &*spec;
-        let vq_len = pg_list_len(sr.vqual.cast());
+        let vq_len = pg_list_len(sr.vqual.cast::<sift_abi::PgList>().as_ref());
         if sr.vqual_prune_n != vq_len {
             return Ok(ptr::null_mut());
         }
@@ -169,7 +169,7 @@ unsafe fn vqual_compile_res(
             return Ok(vq);
         }
         let absent = if sr.calls.count() == 0 && vq_len == 1 {
-            pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast(), 0))?
+            pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast::<sift_abi::PgList>().as_ref(), 0))?
         } else {
             -1
         };
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                 *out = sift_agg_preagg_elem_bind_init(eb, spec.cast(), o, rdim.cast(), range_leaf, npred)?;
                 return Ok(());
             }
-            let len = pg_list_len(sr.vqual.cast());
+            let len = pg_list_len(sr.vqual.cast::<sift_abi::PgList>().as_ref());
             if sr.vqual_prune_n != len {
                 return Ok(());
             }
@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             let rspec = pg_alloc_cur(size_of::<CSiftAggSpec>(), false)?.cast::<CSiftAggSpec>();
             *rspec = *sr;
             (*rspec).vqual = ranges;
-            (*rspec).vqual_prune_n = pg_list_len(ranges.cast());
+            (*rspec).vqual_prune_n = pg_list_len(ranges.cast::<sift_abi::PgList>().as_ref());
             let ok = sift_agg_preagg_elem_bind_init(eb, rspec.cast(), o, rdim.cast(), range_leaf, npred)?;
             host_free_ptr(rspec);
             if ok && !absent.is_null() && !(*eb).vq.is_null() {

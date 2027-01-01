@@ -2,7 +2,6 @@
 use super::pg_io::CSiftXlog;
 use super::{CSiftExtent, core_f2_dsm_rt};
 use crate::f2::consts::SIFT_BULK_PAGES;
-use crate::host::{sift_mem_maint_kb, sift_progress_page, sift_progress_requests};
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::rt::io_meta::CSiftIoBufMeta;
@@ -86,7 +85,10 @@ pub(crate) fn sift_f2r_pg_extend_zeroed_release_try(rel: &HostRel, end: u32) -> 
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_bulk_limit() -> c_int {
-    if crate::host::sift_maint_step_active() || crate::host::sift_f2_pace_active() || sift_mem_maint_kb() <= 8192 {
+    if (crate::host::bindings().maint.sift_maint_step_active)()
+        || (crate::host::bindings().maint.sift_f2_pace_active)()
+        || (crate::host::bindings().crt.sift_mem_maint_kb)() <= 8192
+    {
         XLR_NORMAL_MAX_BLOCK_ID + 1
     } else {
         SIFT_BULK_PAGES
@@ -94,8 +96,8 @@ pub(crate) fn sift_f2r_pg_bulk_limit() -> c_int {
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_bulk_note_written(n: c_int) {
-    crate::host::sift_maint_written((n as u64) * (SIFT_RS_BLCKSZ as u64));
-    crate::host::sift_f2_pace_pages(n.max(0) as u64);
+    (crate::host::bindings().maint.sift_maint_written)((n as u64) * (SIFT_RS_BLCKSZ as u64));
+    (crate::host::bindings().maint.sift_f2_pace_pages)(n.max(0) as u64);
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_bulk_abort_holdoff(rel: &HostRel, n: c_int, holdoff: u32) {
@@ -137,7 +139,7 @@ pub(crate) fn sift_f2r_pg_smgr_extend_gap_and_run_try(
             }
             Ok((0, 0))
         })();
-        crate::host::sift_extension_release(rel.as_ptr());
+        (crate::host::bindings().crt.sift_extension_release)(rel.as_ptr());
         res
     }
 }
@@ -164,7 +166,7 @@ pub(crate) fn sift_f2r_pg_ext_lock_zero_try(rel: &HostRel, hw: u32, want: u32) -
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_ext_release(rel: &HostRel) {
-    unsafe { crate::host::sift_extension_release(rel.as_ptr()) };
+    unsafe { (crate::host::bindings().crt.sift_extension_release)(rel.as_ptr()) };
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_test_bulk_extent_fail_try() -> Result<(), sift_host::SiftError> {
@@ -218,7 +220,7 @@ pub(crate) unsafe fn sift_f2r_pg_ios_close_stream(stream: *mut c_void, bas: *mut
         if !stream.is_null() {
             read_stream_end(stream.cast());
         }
-        if !bas.is_null() && bas != sift_r3_host_maint_ring() {
+        if !bas.is_null() && bas != (crate::host::bindings().crt.sift_r3_host_maint_ring)() {
             FreeAccessStrategy(bas.cast());
         }
     }
@@ -226,20 +228,20 @@ pub(crate) unsafe fn sift_f2r_pg_ios_close_stream(stream: *mut c_void, bas: *mut
 #[inline]
 pub(crate) fn sift_f2r_pg_ios_pace_and_progress(op: c_int, n: u32) {
     if op == 0 {
-        sift_progress_requests(u64::from(n));
+        (crate::host::bindings().crt.sift_progress_requests)(u64::from(n));
     } else if op == 1 {
-        crate::host::sift_f2_pace_pages(u64::from(n));
+        (crate::host::bindings().maint.sift_f2_pace_pages)(u64::from(n));
     } else {
-        sift_progress_page();
+        (crate::host::bindings().crt.sift_progress_page)();
     }
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_blk_pin_try(rel: &HostRel, blk: u32, out_buf: &mut i32) -> Result<(), sift_host::SiftError> {
-    sift_progress_requests(1);
+    (crate::host::bindings().crt.sift_progress_requests)(1);
     let mut a = Cf2StreamNext { p1: rel.as_ptr().cast(), n0: blk, b1: true, ..Default::default() };
     let st = unsafe { a.try_call() };
     if st.is_ok() {
-        sift_progress_page();
+        (crate::host::bindings().crt.sift_progress_page)();
         *out_buf = a.i0 as i32;
     } else {
         *out_buf = INVALID_BUFFER;

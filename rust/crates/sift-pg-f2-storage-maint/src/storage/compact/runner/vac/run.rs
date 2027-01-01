@@ -6,9 +6,6 @@ use crate::f2::storage::compact::vac_orch::entry_to_info;
 use crate::f2::storage::compact::vac_req_seal::{sift_f2_vac_clear_asked_rel, sift_f2_vac_seal_parts};
 use crate::f2::storage::l0::ops::stage::api::sift_stage_flush;
 use crate::f2::storage::root::pg_prims::vac_delay_point;
-use crate::host::{
-    sift_horizon_vacuum_read_end, sift_maint_rel_vacuum_compacted, sift_mem_release_os, sift_mem_trim_os,
-};
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::storage::compact::runner::vac::maint_api::{
     sift_f2_maint_queue_rewrites, sift_f2_vac_has_high_cd, sift_f2_vac_request_compact,
@@ -41,7 +38,7 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
     }
 
     fn pacer_should_yield(&mut self, tier: i32) -> Result<bool, SiftError> {
-        pg_try(move || sift_pacer_should_yield(tier as u32, 0, GetCurrentTimestamp()))
+        pg_try(move || (crate::host::bindings().maint.sift_pacer_should_yield)(tier as u32, 0, GetCurrentTimestamp()))
     }
 
     fn can_rewrite(&mut self, output_bytes: u64, nparts: i32) -> Result<bool, SiftError> {
@@ -49,15 +46,17 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
     }
 
     fn maint_skip(&mut self, reason: i32) {
-        let _ = pg_try_void(move || sift_maint_skip(reason as u32));
+        let _ = pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip)(reason as u32));
     }
 
     fn maint_skip_until(&mut self, reason: i32, xid: u64) {
-        let _ = pg_try_void(move || sift_maint_skip_until(reason as u32, xid));
+        let _ = pg_try_void(move || (crate::host::bindings().maint.sift_maint_skip_until)(reason as u32, xid));
     }
 
     fn maint_stage_write(&mut self, idx: i32, total: i32) {
-        let _ = pg_try_void(move || sift_maint_stage(SIFT_PHASE_WRITE as u32, idx as u64, total as u64));
+        let _ = pg_try_void(move || {
+            (crate::host::bindings().maint.sift_maint_stage)(SIFT_PHASE_WRITE as u32, idx as u64, total as u64)
+        });
     }
 
     fn compact_group(
@@ -106,7 +105,7 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
                 sift_f2_trace_step(1, bytes_out);
                 sift_f2d_mcxt_reset(cx);
                 release_chunk();
-                sift_f2_pace_pay();
+                (crate::host::bindings().maint.sift_f2_pace_pay)();
             })
         };
     }
@@ -180,11 +179,11 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
             pg_try(move || {
                 let vr = &mut *v;
                 let mut meta: CSiftColMeta = FromZeros::new_zeroed();
-                sift_horizon_vacuum_read_begin(vr.rel.as_ptr());
+                (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(vr.rel.as_ptr());
                 *vr.vac_read = true;
                 sift_stage_flush(vr.rel.as_ptr());
                 let ok = clean_maint_fast_path(vr.rel.as_ptr(), vr.vmode, changed, vr.cut, &mut meta);
-                sift_horizon_vacuum_read_end(vr.rel.as_ptr());
+                (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(vr.rel.as_ptr());
                 *vr.vac_read = false;
                 if ok {
                     sift_f2_vac_clear_asked_rel(vr.rel.oid());
@@ -200,7 +199,7 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
         unsafe {
             pg_try(move || {
                 let vr = &mut *v;
-                sift_horizon_vacuum_read_begin(vr.rel.as_ptr());
+                (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(vr.rel.as_ptr());
                 *vr.vac_read = true;
                 sift_stage_flush(vr.rel.as_ptr());
                 let trimmed = sift_f2_journal_trim(vr.rel);
@@ -210,7 +209,7 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
                 } else {
                     settle_due(vr.rel.as_ptr(), vr.spec, vr.horizon, settle_bp);
                 }
-                sift_horizon_vacuum_read_end(vr.rel.as_ptr());
+                (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(vr.rel.as_ptr());
                 *vr.vac_read = false;
                 trimmed
             })
@@ -223,11 +222,11 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
             pg_try(move || {
                 let vr = &mut *v;
                 let mut sver = 0u64;
-                sift_horizon_vacuum_read_begin(vr.rel.as_ptr());
+                (crate::host::bindings().crt.sift_horizon_vacuum_read_begin)(vr.rel.as_ptr());
                 *vr.vac_read = true;
                 sift_f2_trace_phase(vr.tr.cast(), c"seal".as_ptr());
                 sift_f2_vac_seal_parts(vr.rel, vr.horizon, ptr::null(), &mut sver);
-                if sift_f2v_rel_indisvalid(vr.rel) && sift_col_track_on(vr.rel.as_ptr()) {
+                if sift_f2v_rel_indisvalid(vr.rel) && (crate::host::bindings().f1.sift_col_track_on)(vr.rel.as_ptr()) {
                     let _ = sift_f2_track_seal_step(vr.rel, false, !sift_f2v_is_autovac(), 0);
                 }
                 sift_f2_tier_maintain(
@@ -239,7 +238,7 @@ impl VacRunMainHost for PgVacMainHost<'_, '_> {
                 vr.mr = sift_manifest_read_range(vr.rel.as_ptr(), ptr::null(), ptr::null());
                 let run_sweep =
                     full || !hand_off_entries(vr.rel.as_ptr(), vr.spec, &vr.mr, vr.horizon, vr.cut, backpressure);
-                sift_horizon_vacuum_read_end(vr.rel.as_ptr());
+                (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(vr.rel.as_ptr());
                 *vr.vac_read = false;
                 (sver, vr.mr.n, run_sweep)
             })
@@ -260,8 +259,9 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
                 sift_f2v_sweep_env(vr.rel.as_ptr(), &mut pw, &mut ip, &mut lb, &mut vw, &mut pws, &mut mws);
                 SweepInputs {
                     has_preagg: (&*vr.spec).preagg,
-                    has_list_lookup: !sift_list_lookup_option(vr.rel.as_ptr()).is_null(),
-                    snapshot_blocked: sift_vacuum_snapshot_blocked(),
+                    has_list_lookup: !(crate::host::bindings().preagg.sift_list_lookup_option)(vr.rel.as_ptr())
+                        .is_null(),
+                    snapshot_blocked: (crate::host::bindings().maint.sift_vacuum_snapshot_blocked)(),
                     is_autovac: sift_f2v_is_autovac(),
                     is_par_worker: pw,
                     mode_is_cleanup: vr.vmode == SIFT_F2_VACUUM_CLEANUP,
@@ -294,7 +294,7 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
                     );
                 }
                 drop(_mcxt);
-                if !sift_vacuum_owes(vr.info, owed_lookup_compact, buf.cast()) {
+                if !(crate::host::bindings().maint.sift_vacuum_owes)(vr.info, owed_lookup_compact, buf.cast()) {
                     pg_free(buf);
                 }
             })
@@ -419,11 +419,15 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
                     vr.window = ptr::null_mut();
                 }
                 if !parts.is_empty() {
-                    sift_maint_rel_vacuum_compacted(vr.rel.oid(), parts);
+                    (crate::host::bindings().maint.sift_maint_rel_vacuum_compacted)(vr.rel.oid(), parts);
                 }
                 sift_f2c_gate_vacuum();
-                sift_mem_trim_os();
-                sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
+                (crate::host::bindings().crt.sift_mem_trim_os)();
+                (crate::host::bindings().crt.sift_mem_release_os)((crate::host::bindings()
+                    .maint
+                    .sift_maint_worker_budget_bytes)(
+                    1, 1
+                ));
             })
         }
     }
@@ -441,7 +445,9 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
     }
 
     fn step_spent(&mut self) -> Result<bool, SiftError> {
-        pg_try(|| sift_maint_step_spent(sift_f2_step_budget()))
+        pg_try(|| {
+            (crate::host::bindings().maint.sift_maint_step_spent)((crate::host::bindings().maint.sift_f2_step_budget)())
+        })
     }
 
     fn merge_neighbours(&mut self) -> Result<(), SiftError> {
@@ -455,11 +461,15 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
 
     fn say_deferred(&mut self, written: u64) -> Result<(), SiftError> {
         let info = self.0.info;
-        unsafe { pg_try_void(move || sift_vacuum_say_deferred((&*info).message_level, written)) }
+        unsafe {
+            pg_try_void(move || {
+                (crate::host::bindings().maint.sift_vacuum_say_deferred)((&*info).message_level, written)
+            })
+        }
     }
 
     fn pace(&mut self) -> Result<(), SiftError> {
-        pg_try_void(sift_f2_pace_pay)
+        pg_try_void(|| (crate::host::bindings().maint.sift_f2_pace_pay)())
     }
 
     fn scope_state(&mut self) -> Result<(bool, bool), SiftError> {
@@ -469,7 +479,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
                 let (mut pw, mut ip, mut lb, mut vw, mut pws, mut mws) = (false, false, false, 0, 0, 0);
                 sift_f2v_sweep_env(rel.as_ptr(), &mut pw, &mut ip, &mut lb, &mut vw, &mut pws, &mut mws);
                 let ok = !sift_xid_unassignable() && !ip;
-                (ok, ok && sift_f2_scoped(rel.as_ptr()))
+                (ok, ok && (crate::host::bindings().scope.sift_f2_scoped)(rel.as_ptr()))
             })
         }
     }
@@ -479,7 +489,11 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
         unsafe {
             pg_try(move || {
                 sift_f2_trace_phase(tr.cast(), c"scope".as_ptr());
-                if merged { sift_f2_scope_refresh_merged(rel.as_ptr()) } else { sift_f2_scope_refresh(rel.as_ptr()) }
+                if merged {
+                    (crate::host::bindings().scope.sift_f2_scope_refresh_merged)(rel.as_ptr())
+                } else {
+                    (crate::host::bindings().scope.sift_f2_scope_refresh)(rel.as_ptr())
+                }
             })
         }
     }
@@ -552,7 +566,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
 
     fn owe_tail(&mut self) -> Result<bool, SiftError> {
         let info = self.0.info;
-        unsafe { pg_try(move || sift_vacuum_owes(info, owed_tail, ptr::null())) }
+        unsafe { pg_try(move || (crate::host::bindings().maint.sift_vacuum_owes)(info, owed_tail, ptr::null())) }
     }
 
     fn shrink_tail(&mut self) -> Result<(bool, bool), SiftError> {
@@ -596,7 +610,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
                     && sift_f2v_rel_indisvalid(rel)
                     && !sift_xid_unassignable()
                     && !ip
-                    && !sift_maint_standby_blocks_tail()
+                    && !(crate::host::bindings().maint.sift_maint_standby_blocks_tail)()
             })
         }
     }
@@ -676,7 +690,7 @@ pub(crate) unsafe fn run_fold_high_cd_host(
         worker_paced,
         written,
         progress,
-        || pg_try(|| sift_pacer_should_yield(1, 0, GetCurrentTimestamp())),
+        || pg_try(|| (crate::host::bindings().maint.sift_pacer_should_yield)(1, 0, GetCurrentTimestamp())),
         |i, prog| {
             vac_delay_point()?;
             let mut p = *prog;
@@ -704,7 +718,7 @@ pub(crate) unsafe fn run_fold_high_cd_host(
                         sift_f2_trace_step(1, res.bytes_out);
                         sift_f2d_mcxt_reset(cx);
                     }
-                    sift_f2_pace_pay();
+                    (crate::host::bindings().maint.sift_f2_pace_pay)();
                     (ok, res.bytes_out, p)
                 })?
             };
@@ -783,7 +797,10 @@ pub(crate) unsafe fn run_hand_off_host(
         |i| unsafe {
             let e: *const CSiftPartitionEntry = &entries[i];
             pg_try_void(move || {
-                if !sift_maint_step_spent(sift_f2_step_budget()) {
+                if !(crate::host::bindings().maint.sift_maint_step_spent)((crate::host::bindings()
+                    .maint
+                    .sift_f2_step_budget)())
+                {
                     let er = &*e;
                     let _ = sift_col_delta_gc(rel.as_ptr(), er.part_id, er.key_lo.as_ptr(), horizon);
                 }

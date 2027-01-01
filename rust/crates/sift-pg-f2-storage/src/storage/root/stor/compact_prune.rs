@@ -9,23 +9,16 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::du::{WriteDeletes, mf_find_entry_inner};
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
-use crate::f2::storage::compact::runner::vac::maint_api::{
-    sift_f2_step_budget, sift_maint_stage, sift_maint_step_spent,
-};
 use crate::f2::storage::compact::runner::{sift_compact_bits_of, sift_compact_open_input};
 use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_extents_push;
-use crate::f2::storage::l0::gbuf::{sift_cache_commit, sift_cache_room};
 use crate::f2::storage::part::base::api::sift_r3_part_blocks;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{PartitionTier, StorageMetadata, StoreLayout};
 use crate::f2::storage::store::store_open_impl;
 use crate::f2::storage::tier::build_anchor::CColDeltaAnchor;
-use crate::host::{
-    SiftCacheLru, SiftCacheLruNode, sift_cache_lru_enter, sift_cache_lru_evict, sift_cache_lru_find,
-    sift_cache_lru_touch, sift_horizon_vacuum_read_end, sift_rs_r3_horizon_vac_acquire,
-};
+use crate::host::{SiftCacheLru, SiftCacheLruNode};
 use crate::storage::tier::obj::SiftTierPartRefC;
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
@@ -173,11 +166,11 @@ pub(crate) fn can_join_entries(
         && a.key_hi == b.key_lo
 }
 pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_int, SiftError> {
-    unsafe { host_result!(sift_rs_r3_horizon_vac_acquire(rel.as_ptr(), false)) }?;
+    unsafe { host_result!((crate::host::bindings().crt.sift_rs_r3_horizon_vac_acquire)(rel.as_ptr(), false)) }?;
     struct VacG<'a>(&'a HostRel);
     impl Drop for VacG<'_> {
         fn drop(&mut self) {
-            unsafe { sift_horizon_vacuum_read_end(self.0.as_ptr().cast()) };
+            unsafe { (crate::host::bindings().crt.sift_horizon_vacuum_read_end)(self.0.as_ptr().cast()) };
         }
     }
     let _vg = VacG(rel);
@@ -198,11 +191,11 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(rel: &HostRel) -> Result<c_i
     let mut next: Vec<isize> = (0..n).map(|k| if k + 1 < n { (k + 1) as isize } else { -1 }).collect();
     let mut i = first;
     let mut merged: c_int = 0;
-    let budget = sift_f2_step_budget();
-    while next[i] >= 0 && !sift_maint_step_spent(budget) {
+    let budget = (crate::host::bindings().maint.sift_f2_step_budget)();
+    while next[i] >= 0 && !(crate::host::bindings().maint.sift_maint_step_spent)(budget) {
         let j = next[i] as usize;
         sift_pg_base::pg::check_interrupts()?;
-        sift_maint_stage(SIFT_PHASE_MERGE_NEIGHBOURS as u32, i as u64, n as u64);
+        (crate::host::bindings().maint.sift_maint_stage)(SIFT_PHASE_MERGE_NEIGHBOURS as u32, i as u64, n as u64);
         if !can_join_entries(&entries[i], &entries[j]) {
             i = j;
             continue;
@@ -462,7 +455,7 @@ fn anchors_lru() -> *mut SiftCacheLru {
     crate::f2::storage::root::stor::stor_sift_globals().anchors.cast()
 }
 pub fn sift_f2d_anchor_lru_evict() -> bool {
-    unsafe { sift_cache_lru_evict(anchors_lru().cast()) }
+    unsafe { (crate::host::bindings().root.sift_cache_lru_evict)(anchors_lru().cast()) }
 }
 pub unsafe fn sift_f2d_anchor_lru_get(
     loc: &CRelFileLocator,
@@ -473,9 +466,10 @@ pub unsafe fn sift_f2d_anchor_lru_get(
     unsafe {
         let key = AnchorKey { part_id, gen_num, loc: *loc, blk };
         let lru = anchors_lru();
-        let m = { sift_cache_lru_find(lru, (&raw const key).cast()) }.cast::<AnchorMemo>();
+        let m =
+            { (crate::host::bindings().root.sift_cache_lru_find)(lru, (&raw const key).cast()) }.cast::<AnchorMemo>();
         let anchor = m.as_ref()?.anchor;
-        sift_cache_lru_touch(lru, m.cast());
+        (crate::host::bindings().root.sift_cache_lru_touch)(lru, m.cast());
         Some(anchor)
     }
 }
@@ -487,14 +481,14 @@ pub unsafe fn sift_f2d_anchor_lru_put(
     val: &CColDeltaAnchor,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !{ sift_cache_room(size_of::<AnchorMemo>()) } {
+        if !{ (crate::host::bindings().crt.sift_cache_room)(size_of::<AnchorMemo>()) } {
             return Ok(());
         }
         let key = AnchorKey { part_id, gen_num, loc: *loc, blk };
         let lru = anchors_lru();
-        let m = sift_cache_lru_enter(lru, (&raw const key).cast())?.cast::<AnchorMemo>();
+        let m = (crate::host::bindings().root.sift_cache_lru_enter)(lru, (&raw const key).cast())?.cast::<AnchorMemo>();
         (*m).anchor = *val;
-        if !{ sift_cache_commit() } {
+        if !{ (crate::host::bindings().crt.sift_cache_commit)() } {
             crate::f2::manifest::mf::rt_parts::sift_manifest_anchor_forget();
         }
         Ok(())

@@ -5,7 +5,6 @@ use crate::f2::storage::abi::structs::CSiftRowBuf;
 use crate::f2::storage::compact::exec::sift_rs_compact_filter_row_cls;
 use crate::f2::storage::compact::sink::CSiftCompactRowFilter;
 use crate::f2::storage::root::stor::sift_f2d_compact_drop_row_wide_try;
-use crate::host::sift_xid_horizon_status;
 use core::ffi::c_int;
 
 #[inline]
@@ -29,7 +28,7 @@ pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f:
             false
         };
         let xst = if !(!f.keep_dead && is_dead) && xmin >= FIRST_NORMAL_TRANSACTION_ID {
-            sift_xid_horizon_status(f.hc.cast(), xmin)
+            (crate::host::bindings().crt.sift_xid_horizon_status)(f.hc.cast(), xmin)
         } else {
             0
         };
@@ -64,7 +63,7 @@ pub(crate) unsafe fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f:
             res.aborted_dropped += 1;
         }
         if !f.fold_buf.is_null() {
-            crate::host::sift_f2s_lineage_fold_add(
+            (crate::host::bindings().scope.sift_f2s_lineage_fold_add)(
                 f.fold_buf.cast(),
                 f.part_gen,
                 one.tids()[ru],

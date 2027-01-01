@@ -1,8 +1,6 @@
 //! C-ABI FFI exports for Format 2 scope cube helpers (`dset_filter.c`,
 //! `dayblock_widen.c`, `same.c`), part 1 of 2 (with `cube_fit.rs`).
 
-#[cfg(feature = "host-pg")]
-use crate::host::sift_scube_dset_append;
 use core::ffi::{c_char, c_void};
 #[cfg(feature = "host-pg")]
 use core::ptr;
@@ -285,9 +283,6 @@ pub struct SiftScopeRowsC {
 sift_pg_base::from_zeros!(SiftScopeRowsC);
 
 #[cfg(feature = "host-pg")]
-use crate::host::{sift_scube_view, sift_scube_widen};
-
-#[cfg(feature = "host-pg")]
 #[inline]
 fn shape_leaf_flags(s: &SiftScopeShapeC, m: u32) -> u16 {
     let mut f = 0u16;
@@ -343,15 +338,15 @@ pub unsafe fn sift_dset_filter_cube_row(a: *mut SiftScopeCubeAccC, r: *const Sif
         for d in 0..ndsets {
             let di = d as usize;
             if (rr.dset_ovf_mask & (1u8 << d)) != 0 {
-                sift_scube_dset_append(a, d, ptr::null(), 1);
+                (crate::host::bindings().cube.sift_scube_dset_append)(a, d, ptr::null(), 1);
             } else if !rr.dset[di].is_null() && (rr.dset_null[di].is_null() || *rr.dset_null[di].add(idx) == 0) {
-                sift_scube_dset_append(a, d, rr.dset[di].add(idx), 1);
+                (crate::host::bindings().cube.sift_scube_dset_append)(a, d, rr.dset[di].add(idx), 1);
             } else if d == 0
                 && rr.dset[0].is_null()
                 && !rr.member.is_null()
                 && (rr.member_null.is_null() || *rr.member_null.add(idx) == 0)
             {
-                sift_scube_dset_append(a, 0, rr.member.add(idx), 1);
+                (crate::host::bindings().cube.sift_scube_dset_append)(a, 0, rr.member.add(idx), 1);
             } else if d == 1
                 && rr.dset[1].is_null()
                 && rr.dset_filter_meas_p1 > 0
@@ -363,7 +358,7 @@ pub unsafe fn sift_dset_filter_cube_row(a: *mut SiftScopeCubeAccC, r: *const Sif
                     && !rr.meas[fm].is_null()
                     && (rr.meas_null[fm].is_null() || *rr.meas_null[fm].add(idx) == 0)
                 {
-                    sift_scube_dset_append(a, 1, rr.member.add(idx), 1);
+                    (crate::host::bindings().cube.sift_scube_dset_append)(a, 1, rr.member.add(idx), 1);
                 }
             }
         }
@@ -472,7 +467,7 @@ pub unsafe fn sift_scube_align_leaves(
             to.float_meas =
                 SiftMeasMaskC::from_wire(to.float_meas.to_wire().or(s.shape.float_meas.to_wire().and(grown)));
             to.bin_meas = SiftMeasMaskC::from_wire(to.bin_meas.to_wire().or(s.shape.bin_meas.to_wire().and(grown)));
-            sift_scube_widen(dst, &to);
+            (crate::host::bindings().cube.sift_scube_widen)(dst, &to);
             src
         } else if s.shape.nmeas < d.shape.nmeas {
             let wsh = SiftScopeShapeC {
@@ -483,7 +478,7 @@ pub unsafe fn sift_scube_align_leaves(
                 ..SiftScopeShapeC::default()
             };
 
-            sift_scube_view(tmp, wsh, wide);
+            (crate::host::bindings().cube.sift_scube_view)(tmp, wsh, wide);
             let tr = &mut *tmp;
             tr.row_count = s.row_count;
             tr.has_time = s.has_time;

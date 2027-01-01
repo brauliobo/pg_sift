@@ -101,7 +101,7 @@ unsafe fn sift_col_options_preagg(index: *mut sift_abi::HostRel) -> *const core:
 }
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, UnregisterSnapshot};
 use crate::f2::preagg::derived_run::sift_col_meta_read;
-use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
+use crate::host::sift_mem_allocset_create;
 pub(crate) use crate::host::sift_meta_is_f2;
 use crate::pg::externs::MemoryContextStrdup;
 #[inline]

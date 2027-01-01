@@ -78,7 +78,11 @@ impl<'a> Probed<'a> {
         let to = &mut range;
         // SAFETY: the index is open and the keys are complete.
         guard(|| unsafe {
-            *to = crate::host::sift_f2_scan_lead_range(rows.index.as_ptr(), keys.as_ptr().cast(), keys.len() as i32);
+            *to = (crate::host::bindings().agg.sift_f2_scan_lead_range)(
+                rows.index.as_ptr(),
+                keys.as_ptr().cast(),
+                keys.len() as i32,
+            );
         })?;
         let plan = UniquePlan::current(rows.index, Some(&range), memory)?;
         let narrow = without_parts(rows, plan, &plan.reach(&range), self.registered.fp64, cover, memory)?;

@@ -88,14 +88,13 @@ pub struct CSiftCurl {
 pub(crate) use crate::f2::storage::tier::curl_cb::{
     curl_response_code, curl_set_options, sift_curl_c_free_err, sift_curl_c_interrupt_pending, sift_curl_c_rethrow,
 };
-use crate::host::sift_wait;
 unsafe extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 use crate::abi::externs::{dlclose, dlopen};
 #[inline]
 pub(crate) fn sift_curl_c_wait_nap(ms: c_long) {
-    unsafe { sift_wait(0, ms) }
+    unsafe { (crate::host::bindings().crt.sift_wait)(0, ms) }
 }
 pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: &mut SiftTierErrC) -> Result<*mut CSiftCurl, c_int> {
     unsafe {

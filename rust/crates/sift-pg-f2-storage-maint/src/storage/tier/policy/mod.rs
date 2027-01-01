@@ -11,7 +11,6 @@ use crate::f2::storage::tier::core::{
 use crate::f2::storage::tier::io::{CTierBackend, CTierOpen};
 use crate::f2::storage::tier::misc::refs_cache_forget;
 use crate::f2::storage::tier::remote_api::sift_tier_close;
-use crate::host::{sift_cache_delete_context, sift_cache_tick, sift_cache_used_in_xact};
 use core::cell::{Cell, RefCell};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -69,18 +68,23 @@ fn opened_close(o: *mut Opened) {
             or.backend = ptr::null_mut();
         }
         if !or.cx.is_null() {
-            sift_cache_delete_context(or.cx);
+            (crate::host::bindings().crt.sift_cache_delete_context)(or.cx);
             or.cx = ptr::null_mut();
         }
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_policies_oldest_cb(_ctx: *mut c_void) -> u64 {
-    POLICY_SESSION.with(|s| s.borrow().oldest_evictable(|u| sift_cache_used_in_xact(u)).map_or(u64::MAX, |(t, _)| t))
+    POLICY_SESSION.with(|s| {
+        s.borrow()
+            .oldest_evictable(|u| (crate::host::bindings().crt.sift_cache_used_in_xact)(u))
+            .map_or(u64::MAX, |(t, _)| t)
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: *mut c_void) -> bool {
-    let victim = POLICY_SESSION.with(|s| s.borrow_mut().evict_one(|u| sift_cache_used_in_xact(u)));
+    let victim =
+        POLICY_SESSION.with(|s| s.borrow_mut().evict_one(|u| (crate::host::bindings().crt.sift_cache_used_in_xact)(u)));
     if let Some(h) = victim {
         let ptr = h as *mut Opened;
         opened_close(ptr);
@@ -171,9 +175,10 @@ fn opened_for(policy_id: u32) -> Result<*mut Opened, SiftError> {
     unsafe {
         sift_tier_phase_visit(9);
         revalidate_policies()?;
-        let tick = sift_cache_tick();
-        let (found, retired) =
-            POLICY_SESSION.with(|s| s.borrow_mut().lookup_and_gc(policy_id, tick, |u| sift_cache_used_in_xact(u)));
+        let tick = (crate::host::bindings().crt.sift_cache_tick)();
+        let (found, retired) = POLICY_SESSION.with(|s| {
+            s.borrow_mut().lookup_and_gc(policy_id, tick, |u| (crate::host::bindings().crt.sift_cache_used_in_xact)(u))
+        });
         for h in retired {
             let ptr = h as *mut Opened;
             opened_close(ptr);
@@ -375,8 +380,8 @@ pub unsafe extern "C" fn sift_tier_test_revalidate_cycle(setup: bool) -> bool {
             });
         }
         revalidate_policies()?;
-        let (found, retired) =
-            POLICY_SESSION.with(|s| s.borrow_mut().lookup_and_gc(1, 2, |u| sift_cache_used_in_xact(u)));
+        let (found, retired) = POLICY_SESSION
+            .with(|s| s.borrow_mut().lookup_and_gc(1, 2, |u| (crate::host::bindings().crt.sift_cache_used_in_xact)(u)));
         Ok(found.is_none() && retired == vec![dummy])
     })
 }

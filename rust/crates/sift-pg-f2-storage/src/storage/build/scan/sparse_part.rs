@@ -33,8 +33,6 @@ use crate::f2::storage::part::base::api::{
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::prune::sift_f2_time_window_leaf;
 use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
-use crate::host::{sift_cache_limit_bytes, sift_f2_pending_granule};
-use crate::host::{sift_f2_bridge_granule_excluded, sift_f2_tid_range_excludes};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr::{self, from_ref};
@@ -178,7 +176,9 @@ pub(crate) fn sparse_part_scan_impl(
         {
             return Ok(false);
         }
-        if sift_cache_limit_bytes() > 0 && super::op_dispatch_ops::scan_pin_is_cached(rel, d)? {
+        if (crate::host::bindings().crt.sift_cache_limit_bytes)() > 0
+            && super::op_dispatch_ops::scan_pin_is_cached(rel, d)?
+        {
             return Ok(false);
         }
         let mut gids = [0u32; SPARSE_PART_MAX_GRANULES];
@@ -374,7 +374,7 @@ pub(crate) fn sparse_part_scan_impl(
                 ))?;
                 has_tix[i] = true;
                 let remaps = sift_cdi_map_remaps(cd_map, g);
-                if sift_f2_bridge_granule_excluded(
+                if (crate::host::bindings().agg.sift_f2_bridge_granule_excluded)(
                     info.bridge,
                     remaps,
                     tix[i].tid_min,
@@ -391,7 +391,13 @@ pub(crate) fn sparse_part_scan_impl(
                     *info.bridge_seen += 1;
                 }
                 if info.flag(FLG_TID_RANGE)
-                    && sift_f2_tid_range_excludes(info.tid_lo, info.tid_hi, remaps, tix[i].tid_min, tix[i].tid_max)
+                    && (crate::host::bindings().agg.sift_f2_tid_range_excludes)(
+                        info.tid_lo,
+                        info.tid_hi,
+                        remaps,
+                        tix[i].tid_min,
+                        tix[i].tid_max,
+                    )
                 {
                     sift_scan_pg_gran_stat(s, GSTAT_PRUNED_TID, 1);
                     continue;
@@ -512,7 +518,7 @@ pub(crate) fn sparse_part_scan_impl(
             let g = gids[i];
             let mask = row_mask_for_granule(s, has_rm, g, usize::from(gds[i].nrows));
             let tix_ptr = if has_tix[i] { (&raw const tix[i]).cast() } else { ptr::null() };
-            let pend_hit = sift_f2_pending_granule(pp.cd_map, g, px_ptr, tix_ptr);
+            let pend_hit = (crate::host::bindings().agg.sift_f2_pending_granule)(pp.cd_map, g, px_ptr, tix_ptr);
             if !dv_loaded {
                 dv = super::op_dispatch_ops::scan_read_part_dv(rel, part, d, e.part_id as u32)?.cast();
                 dv_loaded = true;

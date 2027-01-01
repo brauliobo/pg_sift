@@ -1,6 +1,5 @@
 use super::{
-    CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs, SiftDerivedListBuild, sift_derived_cache_entity,
-    sift_derived_cache_prefetch_entities, sift_derived_cache_probe,
+    CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs, SiftDerivedListBuild, sift_derived_cache_probe,
 };
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
@@ -8,7 +7,7 @@ use crate::f2::storage::lookup::codecs::sift_lookup_elem_str;
 use crate::f2::storage::lookup::deps_writer::{sift_deps_writer_max_bytes, sift_deps_writer_used_bytes};
 use crate::f2::storage::lookup::raw_remap::CDerivedLookupKey;
 use crate::guard::opt_slice;
-use crate::host::{SiftColIn, SiftDictEnc, sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash};
+use crate::host::{SiftColIn, SiftDictEnc};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -71,10 +70,10 @@ pub(in crate::storage::lookup) unsafe fn remember_ref(
         if !added {
             return;
         }
-        sift_gran_deps_add_fk(&raw mut refs.deps, fk);
+        (crate::host::bindings().preagg.sift_gran_deps_add_fk)(&raw mut refs.deps, fk);
         sift_rdep_add_i64(&raw mut b.rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, b.spec64, fk, g);
         if !key.attribute.is_null() {
-            let mh = sift_map_key_hash(
+            let mh = (crate::host::bindings().preagg.sift_map_key_hash)(
                 b.spec_sig,
                 key.attribute,
                 key.attribute_len,
@@ -83,7 +82,7 @@ pub(in crate::storage::lookup) unsafe fn remember_ref(
                 key.keys[1],
                 key.lengths[1],
             );
-            sift_gran_deps_add_map(&raw mut refs.deps, mh as i64);
+            (crate::host::bindings().preagg.sift_gran_deps_add_map)(&raw mut refs.deps, mh as i64);
             sift_rdep_add_composite(
                 &raw mut b.rdep,
                 SIFT_RDEP_DOMAIN_LOOKUP_MAP,
@@ -139,7 +138,7 @@ pub(super) unsafe fn derive_granule(
             out[i] = col;
         }
         let sel_ptr = selected.map_or(ptr::null(), <[bool]>::as_ptr);
-        sift_derived_cache_prefetch_entities(
+        (crate::host::bindings().preagg.sift_derived_cache_prefetch_entities)(
             c,
             core::ptr::from_ref(fk).cast(),
             flag_ptr.cast(),
@@ -165,7 +164,10 @@ pub(super) unsafe fn derive_granule(
                 *dependent = true;
             }
             let mut attr: *const DerivedStrHdr = ptr::null();
-            if !bypass && !fk_null && !sift_derived_cache_entity(c, fk_i_s[row], (&raw mut attr).cast()) {
+            if !bypass
+                && !fk_null
+                && !(crate::host::bindings().preagg.sift_derived_cache_entity)(c, fk_i_s[row], (&raw mut attr).cast())
+            {
                 return false;
             }
             for e in (row_lo - base)..(row_hi - base) {

@@ -141,7 +141,7 @@ pub(super) fn scan_cfstr_memo_open(cx: McxtRef<'_>) -> Result<(), SiftError> {
     }
 }
 pub(super) fn scan_call_sink(s: &HostF2Scan, batch: &CScanBatchView) -> Result<(), SiftError> {
-    unsafe { pg_try(move || host::sift_f2_call_sink(s.as_ptr(), from_ref(batch).cast())) }
+    unsafe { pg_try(move || (crate::host::bindings().agg.sift_f2_call_sink)(s.as_ptr(), from_ref(batch).cast())) }
 }
 pub(super) fn scan_dv_mask64(dg: &CDvGran, snap: Option<&HostSnap>, dead: &mut [u64]) -> Result<bool, SiftError> {
     let (dst, snap_ptr) = (dead.as_mut_ptr(), opt_snap(snap));
@@ -195,7 +195,7 @@ pub(super) fn scan_zones_exclude(
     let pin_ptr = from_mut(pin);
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            host::sift_f2_zones_exclude(
+            (crate::host::bindings().agg.sift_f2_zones_exclude)(
                 rel.as_ptr(),
                 s.as_ptr(),
                 from_ref(schema).cast(),
@@ -239,7 +239,8 @@ pub(super) fn scan_call_part_sink(
     unsafe {
         pg_try(move || {
             let mut tids_unneeded = CScanPgInfo::load(s).flag(FLG_TIDS_UNNEEDED);
-            let r = host::sift_f2_call_part_sink(s.as_ptr(), desc_ptr, clean, &mut tids_unneeded);
+            let r =
+                (crate::host::bindings().agg.sift_f2_call_part_sink)(s.as_ptr(), desc_ptr, clean, &mut tids_unneeded);
             sift_scan_pg_set(s.as_ptr(), 1, usize::from(tids_unneeded));
             r
         })
@@ -256,7 +257,7 @@ pub(super) fn scan_point(
     let (pin_ptr, pc_ptr) = (from_mut(pin), from_mut(pc));
     unsafe {
         pg_try(move || {
-            host::sift_f2_scan_point(
+            (crate::host::bindings().agg.sift_f2_scan_point)(
                 rel.as_ptr(),
                 s.as_ptr(),
                 from_ref(schema).cast(),
@@ -350,7 +351,7 @@ pub(super) fn scan_decode_views(
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             if let Some(dec) = decided {
-                host::sift_f2_scan_decode_pred_views(
+                (crate::host::bindings().agg.sift_f2_scan_decode_pred_views)(
                     s.as_ptr(),
                     from_ref(schema).cast(),
                     from_ref(gv).cast(),
@@ -361,7 +362,7 @@ pub(super) fn scan_decode_views(
                     views_ptr.cast(),
                 )
             } else {
-                host::sift_f2_scan_decode_payload_views(
+                (crate::host::bindings().agg.sift_f2_scan_decode_payload_views)(
                     s.as_ptr(),
                     from_ref(schema).cast(),
                     from_ref(gv).cast(),
@@ -546,7 +547,7 @@ pub(super) fn scan_prefetch_window(
         (opt_ptr(gdir), opt_ptr(bound_zones), opt_ptr(tix), opt_snap(snap), opt_px(px));
     unsafe {
         pg_try(move || {
-            host::sift_f2_prefetch_window(
+            (crate::host::bindings().agg.sift_f2_prefetch_window)(
                 rel.as_ptr(),
                 s.as_ptr(),
                 pin_ptr.cast(),
@@ -577,7 +578,12 @@ pub(super) fn scan_stride_begin_and_seed(
     let (pin_ptr, pp_ptr) = (from_mut(pin), from_mut(pp));
     unsafe {
         pg_try(move || {
-            host::sift_f2_scan_stride_begin(rel.as_ptr(), s.as_ptr(), pin_ptr.cast(), pp_ptr.cast());
+            (crate::host::bindings().agg.sift_f2_scan_stride_begin)(
+                rel.as_ptr(),
+                s.as_ptr(),
+                pin_ptr.cast(),
+                pp_ptr.cast(),
+            );
             let info = CScanPgInfo::load(s);
             if !info.flag(super::types::FLG_AF_SEEN_ANY) {
                 crate::f2::storage::part::marks::sift_f2_seed_filter(
@@ -602,7 +608,7 @@ pub(super) fn scan_part_dicts_answer(
     let (pin_ptr, px_ptr) = (from_mut(pin), opt_px(px));
     unsafe {
         pg_try(move || {
-            host::sift_f2_part_dicts_answer(
+            (crate::host::bindings().agg.sift_f2_part_dicts_answer)(
                 rel.as_ptr(),
                 s.as_ptr(),
                 from_ref(e).cast(),
@@ -625,7 +631,7 @@ pub(super) fn scan_zones_answer(
     let (pin_ptr, px_ptr) = (from_mut(pin), opt_px(px));
     unsafe {
         pg_try(move || {
-            host::sift_f2_zones_answer(
+            (crate::host::bindings().agg.sift_f2_zones_answer)(
                 rel.as_ptr(),
                 s.as_ptr(),
                 pin_ptr.cast(),
@@ -676,7 +682,7 @@ pub(super) fn scan_pinned_frontier(
     let (pin_ptr, px_ptr, snap_ptr) = (from_mut(pin), opt_px(px), opt_snap(snap));
     unsafe {
         pg_try(move || {
-            host::sift_f2_scan_pinned_frontier(
+            (crate::host::bindings().agg.sift_f2_scan_pinned_frontier)(
                 rel.as_ptr(),
                 s.as_ptr(),
                 from_ref(schema).cast(),
@@ -710,7 +716,11 @@ pub(super) fn scan_slab_rows<'a>(
 }
 pub(super) fn scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<*mut u64, SiftError> {
     // SAFETY: the scan is open.
-    unsafe { pg_try(|| host::sift_f2_scan_slab_bridge(s.as_ptr(), tids.as_ptr(), tids.len() as i32).cast()) }
+    unsafe {
+        pg_try(|| {
+            (crate::host::bindings().agg.sift_f2_scan_slab_bridge)(s.as_ptr(), tids.as_ptr(), tids.len() as i32).cast()
+        })
+    }
 }
 pub(super) fn scan_hydrate_tails(
     rel: &HostRel,
@@ -797,7 +807,7 @@ pub(super) fn scan_emit_batch(
                     super::types::DeferredLoadTail::default()
                 },
             };
-            host::sift_f2_call_sink(s.as_ptr(), (&raw const batch).cast());
+            (crate::host::bindings().agg.sift_f2_call_sink)(s.as_ptr(), (&raw const batch).cast());
         })
     }
 }
@@ -811,7 +821,16 @@ pub(super) fn scan_stride_mask(
 ) -> Result<(), SiftError> {
     let act_ptr = active.as_mut_ptr();
     unsafe {
-        pg_try(move || host::sift_f2_scan_stride_mask(rel.as_ptr(), part, from_ref(pp).cast(), g, nrows, act_ptr))
+        pg_try(move || {
+            (crate::host::bindings().agg.sift_f2_scan_stride_mask)(
+                rel.as_ptr(),
+                part,
+                from_ref(pp).cast(),
+                g,
+                nrows,
+                act_ptr,
+            )
+        })
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -839,7 +858,7 @@ pub(super) fn scan_bridge_probe_and_filter(
     unsafe {
         let (mut tids_io, mut any_dead, mut dv_done) = (ptr::null_mut::<u64>(), false, false);
         let n = sift_pg_base::pg::pg_try_call(|| {
-            host::sift_f2_scan_bridge_probe(
+            (crate::host::bindings().agg.sift_f2_scan_bridge_probe)(
                 rel.as_ptr(),
                 s.as_ptr(),
                 cd_ptr,

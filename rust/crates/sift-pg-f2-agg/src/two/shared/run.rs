@@ -367,7 +367,7 @@ pub(super) unsafe fn cov_add(
             let pairs: Vec<_> = opt_slice(cov.entries, ne).iter().map(|ent| (ent.part_gen, ent.granule)).collect();
             cov_rehash(&pairs, opt_slice_mut(ht, hcap));
             if !cov.ht.is_null() {
-                sift_f2pg_two_pfree(cov.ht.cast());
+                sift_f2pg_two_pfree(cov.ht);
             }
             cov.ht = ht;
             cov.hmask = (hcap - 1) as u32;

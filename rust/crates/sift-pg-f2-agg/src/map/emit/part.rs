@@ -292,7 +292,8 @@ pub(crate) unsafe fn map_bind_part_rs(
     o: &GranuleOffer<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nstored = sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
+        let nstored = sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
+            + sift_pg_map_list_len(mr.lazy_stored.cast::<sift_abi::PgList>().as_ref());
         sift_pg_map_mcxt_reset(mr.pcx.cast(), true);
         sift_pg_map_mcxt_reset(mr.bcx, false);
         if nstored > 0 {

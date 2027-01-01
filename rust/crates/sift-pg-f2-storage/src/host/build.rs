@@ -1,8 +1,5 @@
 //! Adds records to a derived index that is being made, and keeps count of what that costs.
-use super::{
-    PendingPart, f2c_phase_visit, sift_derived_sort_put, sift_f2_step_budget, sift_maint_step_active,
-    sift_maint_step_spent, sift_mem_used, sift_progress_build_reused, sift_progress_build_rows,
-};
+use super::PendingPart;
 use super::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedOutput, SiftDerivedRecord, SiftDerivedSourcePart};
 use core::ptr::{self, NonNull};
 use sift_abi::handles::SiftBlockSort;
@@ -46,7 +43,9 @@ impl BuildMem {
     /// The bytes in use now. The tracker takes note of them.
     pub fn used(self) -> Result<usize, SiftError> {
         // SAFETY: `new` requires a live tracker.
-        self.0.map_or(Ok(0), |tracker| Ok(guard(|| unsafe { sift_mem_used(tracker.as_ptr()) })?))
+        self.0.map_or(Ok(0), |tracker| {
+            Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_mem_used)(tracker.as_ptr()) })?)
+        })
     }
 }
 
@@ -68,7 +67,7 @@ impl RecordSort {
 
     fn put(self, record: &SiftDerivedRecord) -> Result<(), SiftError> {
         // SAFETY: `new` requires a live sort of records.
-        unsafe { sift_derived_sort_put(self.0, record) }
+        unsafe { (crate::host::bindings().preagg.sift_derived_sort_put)(self.0, record) }
     }
 }
 
@@ -187,7 +186,7 @@ impl SiftDerivedBuild<'_> {
         source: &SiftDerivedSourcePart,
         at: &mut usize,
     ) -> Result<(), SiftError> {
-        f2c_phase_visit(F2C_PV_DER_CARRY_RECORDS);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_DER_CARRY_RECORDS);
         while let Some(record) = previous.next_of(source.part.part_gen, at)? {
             self.append(&record, true)?;
         }
@@ -204,7 +203,7 @@ impl SiftDerivedBuild<'_> {
         src_gen: u64,
         from: u32,
     ) -> Result<(), SiftError> {
-        f2c_phase_visit(F2C_PV_DER_COPY_GRAN_SUFFIX);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_DER_COPY_GRAN_SUFFIX);
         let (mut at, mut next) = (previous.lower(src_gen)?, from);
         while let Some(mut record) = previous.next_of(src_gen, &mut at)? {
             let end = record.granule + record.granule_span();
@@ -227,7 +226,7 @@ impl SiftDerivedBuild<'_> {
         at: usize,
         last_gen: u64,
     ) -> Result<(), SiftError> {
-        f2c_phase_visit(F2C_PV_DER_NOTE_PREV_TAIL);
+        (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_DER_NOTE_PREV_TAIL);
         for at in at..previous.len() {
             let src_gen = previous.record(at)?.link.src_gen;
             if self.has_missing_prev || is_synthetic_gen(src_gen) {
@@ -240,8 +239,16 @@ impl SiftDerivedBuild<'_> {
 
     /// Whether the refresh has read as much as it may.
     pub fn budget_hit(&self) -> bool {
-        let active = sift_maint_step_active();
-        is_budget_hit(self.scan_cap, self.scanned_bytes, active, active && sift_maint_step_spent(sift_f2_step_budget()))
+        let active = (crate::host::bindings().maint.sift_maint_step_active)();
+        is_budget_hit(
+            self.scan_cap,
+            self.scanned_bytes,
+            active,
+            active
+                && (crate::host::bindings().maint.sift_maint_step_spent)((crate::host::bindings()
+                    .maint
+                    .sift_f2_step_budget)()),
+        )
     }
 
     /// Whether to stop before `next_granule`, because the refresh has read as much as it may.
@@ -257,7 +264,7 @@ impl SiftDerivedBuild<'_> {
     pub fn report_rows(&mut self, rows: u64) {
         if self.report_progress && rows != 0 {
             self.progress_rows = self.progress_rows.wrapping_add(rows);
-            sift_progress_build_rows(rows.min(u64::from(u32::MAX)) as u32);
+            (crate::host::bindings().crt.sift_progress_build_rows)(rows.min(u64::from(u32::MAX)) as u32);
         }
     }
 
@@ -271,7 +278,7 @@ impl SiftDerivedBuild<'_> {
     pub fn count_copied_rows(&mut self, rows: u64) {
         self.copied_rows = self.copied_rows.wrapping_add(rows);
         if self.report_progress {
-            sift_progress_build_reused(rows, 0);
+            (crate::host::bindings().preagg.sift_progress_build_reused)(rows, 0);
         }
     }
 
@@ -279,7 +286,7 @@ impl SiftDerivedBuild<'_> {
     pub fn count_carried_rows(&mut self, rows: u64) {
         self.carried_rows = self.carried_rows.wrapping_add(rows);
         if self.report_progress {
-            sift_progress_build_reused(0, rows);
+            (crate::host::bindings().preagg.sift_progress_build_reused)(0, rows);
         }
     }
 }

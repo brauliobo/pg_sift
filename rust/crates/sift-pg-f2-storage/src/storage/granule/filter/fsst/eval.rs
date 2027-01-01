@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
         let mut tag = 0u8;
         let ok = run_in_arena(a, err, false, || {
             sift_rs_cf_cc_filter_live(
-                sift_cc_rs_handle(cc.cast()).cast(),
+                (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.cast()).cast(),
                 t.cast(),
                 ptr::null(),
                 dense,

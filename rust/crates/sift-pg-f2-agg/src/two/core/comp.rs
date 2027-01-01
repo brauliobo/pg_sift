@@ -5,7 +5,7 @@ use super::abi::{
 };
 use super::pg::{
     sift_agg_star_dim_try, sift_f2_def_top_key, sift_f2pg_two_col_def_is_wide, sift_f2pg_two_list_expr_type,
-    sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_part_dict_load, sift_f2pg_two_rel_id,
+    sift_f2pg_two_part_dict_load, sift_f2pg_two_rel_id,
 };
 use crate::common::err_failed;
 use crate::preagg::dist::{
@@ -39,15 +39,18 @@ unsafe extern "C" fn gran_set_gone(arg: *mut c_void) {
 pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_void {
     let mut out = ptr::null_mut();
     sift_pg_base::ffi_catch_keep!((), {
-        let mut bx = Box::new(TwoGranSetBox {
+        let bx = Box::new(TwoGranSetBox {
             cb: CMemoryContextCallback { func: Some(gran_set_gone), arg: ptr::null_mut(), next: ptr::null_mut() },
             inner: TwoGranSet::new(),
         });
-        let raw = (&mut *bx) as *mut TwoGranSetBox;
-        bx.cb.arg = raw.cast();
-        let cb_ptr = &raw mut bx.cb;
         let leaked = Box::into_raw(bx);
-        unsafe { sift_f2pg_two_mcxt_reg_cb(cx, cb_ptr) };
+        unsafe {
+            (*leaked).cb.arg = leaked.cast();
+            sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(
+                cx.as_ref().map_or_else(|| sift_pg_base::pg::mcxt_current(), sift_abi::HostMemCtx::as_ptr),
+                (&raw mut (*leaked).cb).cast(),
+            )
+        };
         out = leaked.cast();
     });
     out

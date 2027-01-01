@@ -1,11 +1,8 @@
-use super::{
-    LookupDamage, charge, hdr_stamp_bytes, sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch,
-};
+use super::{LookupDamage, charge, hdr_stamp_bytes};
 use crate::f2::storage::lookup::budget::PlanBudget;
+use crate::host::SiftDerivedListPart;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
-use crate::host::{SiftDerivedListPart, sift_lookup_rdep_dirty_granules};
-use crate::host::{sift_derived_list_granule_dependent, sift_derived_list_load_deps, sift_derived_list_refs_match};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
@@ -65,11 +62,11 @@ pub(super) unsafe fn plan_payload_range(
             let list = &*dlp;
             let dh = &list.hdr;
             let (es, ls) = hdr_stamp_bytes(dh);
-            let dirty = sift_derived_list_dirty_view(cache, dh);
+            let dirty = (crate::host::bindings().preagg.sift_derived_list_dirty_view)(cache, dh);
             let (mut rstate, mut rdep_ok, mut rdep_bm) =
                 check_rdep_state(&*pcache, payload_id, &es, &ls, range.physical_start, check_len);
             if rstate == 0 {
-                sift_derived_list_load_deps(dlp);
+                (crate::host::bindings().preagg.sift_derived_list_load_deps)(dlp);
                 charge_deps(budget, list);
                 if list.is_bypass_only() {
                     let (e, _) = (*pcache).get_or_insert(payload_id);
@@ -88,7 +85,8 @@ pub(super) unsafe fn plan_payload_range(
                     return;
                 }
                 let mut bits = vec![0; phys_ng.div_ceil(8) as usize];
-                let found = sift_lookup_rdep_dirty_granules(list, phys_ng, dirty, &mut bits);
+                let found =
+                    (crate::host::bindings().preagg.sift_lookup_rdep_dirty_granules)(list, phys_ng, dirty, &mut bits);
                 let nchanged = found.unwrap_or(0);
                 let (e, _) = (*pcache).get_or_insert(payload_id);
                 e.bypass_only = false;
@@ -114,7 +112,7 @@ pub(super) unsafe fn plan_payload_range(
                 return;
             }
             if !list.deps_loaded() {
-                sift_derived_list_load_deps(dlp);
+                (crate::host::bindings().preagg.sift_derived_list_load_deps)(dlp);
                 charge_deps(budget, list);
             }
             for k in 0..check_len {
@@ -127,12 +125,18 @@ pub(super) unsafe fn plan_payload_range(
                     continue;
                 }
                 let mut route_changed = false;
-                let dep = sift_derived_list_granule_dependent(list, pslot);
-                let unchanged = !dep || sift_derived_list_refs_match(list, pslot, cache, Some(&mut route_changed));
+                let dep = (crate::host::bindings().preagg.sift_derived_list_granule_dependent)(list, pslot);
+                let unchanged = !dep
+                    || (crate::host::bindings().preagg.sift_derived_list_refs_match)(
+                        list,
+                        pslot,
+                        cache,
+                        Some(&mut route_changed),
+                    );
                 if list.stores_refs() {
                     charge(budget, list.refs_len(pslot) as u64 + 64);
                 }
-                sift_host_lookup_cache_reset_scratch(cache);
+                (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(cache);
                 if unchanged && !route_changed {
                     #[cfg(feature = "testing")]
                     if note_stats {

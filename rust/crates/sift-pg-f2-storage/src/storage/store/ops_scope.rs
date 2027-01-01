@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_scope_upper_paths(
 ) {
     // SAFETY: PostgreSQL gives the relations of the query that it plans.
     run_store(ptr::null_mut(), (), || unsafe {
-        crate::host::scope_upper_paths(scope_ops(), root, input_rel, output_rel, extra)
+        (crate::host::bindings().agg.scope_upper_paths)(scope_ops(), root, input_rel, output_rel, extra)
     });
 }
 pub unsafe extern "C" fn sift_rs_scope_topk_paths(
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
 ) {
     // SAFETY: PostgreSQL gives the relations of the query that it plans.
     run_store(ptr::null_mut(), (), || unsafe {
-        crate::host::scope_topk_paths(scope_ops(), root, input_rel, output_rel)
+        (crate::host::bindings().agg.scope_topk_paths)(scope_ops(), root, input_rel, output_rel)
     });
 }
 pub unsafe extern "C" fn sift_rs_scope_route_key(
@@ -242,7 +242,14 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
     // SAFETY: the planner gives relations of its query, and where the route goes; `summary` may be null.
     run_store(ptr::null_mut(), false, || unsafe {
         let atts = [fact_att, pairs_att];
-        let route = crate::host::scope_route_key(scope_ops(), root, [fact, pairs], ix, atts, !summary.is_null())?;
+        let route = (crate::host::bindings().agg.scope_route_key)(
+            scope_ops(),
+            root,
+            [fact, pairs],
+            ix,
+            atts,
+            !summary.is_null(),
+        )?;
         if let Some((found, given, index)) = route {
             (*ord, *keys) = (found, given);
             sift_pg_base::guard::write_opt(summary, index);
@@ -261,7 +268,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
 ) -> bool {
     // SAFETY: the planner gives relations of its query, and where the route goes.
     run_store(ptr::null_mut(), false, || unsafe {
-        let route = crate::host::scope_route_member(scope_ops(), root, [fact, dim], ix, fact_att)?;
+        let route = (crate::host::bindings().agg.scope_route_member)(scope_ops(), root, [fact, dim], ix, fact_att)?;
         if let Some(found) = route {
             (*ord, *summary) = found;
         }

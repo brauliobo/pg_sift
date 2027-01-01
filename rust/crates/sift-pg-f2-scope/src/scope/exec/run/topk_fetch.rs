@@ -283,12 +283,12 @@ pub unsafe fn topk_run(
                     continue;
                 };
                 let exprs = topk_exprs.ok_or_else(|| SiftError::invariant("missing top-k expressions"))?;
-                let pair = list_nth(core::ptr::from_ref(exprs).cast(), eidx as i32);
+                let pair = list_nth(Some(exprs), eidx as i32);
                 let d_idx = list_first_int(exprs, eidx as i32);
                 if d_idx != d as i32 {
                     continue;
                 }
-                let expr = list_nth(pair.cast(), 1);
+                let expr = list_nth(pair.cast::<sift_abi::PgList>().as_ref(), 1);
                 let (es, _) = init_expr(None, &*expr.cast())?;
                 let (_, l, bv) = type_ops(kc.typid)?;
                 outs.push((j, es.cast::<ExprState>(), l, bv));

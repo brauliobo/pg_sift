@@ -28,7 +28,7 @@ use crate::f2::storage::l0::rows::lend;
 use crate::f2::storage::part::vis::sift_vis_inserted_cached;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
-use crate::host::{CXidCache, sift_xid_cache_init};
+use crate::host::CXidCache;
 
 /// How a statement reads the slabs of a relation.
 struct SlabReads<'a> {
@@ -72,7 +72,7 @@ pub(super) unsafe fn slab_visible_rows(
         read_slab(rel, part_id, head, spec, snap, &Pick::default(), Some(&mut rows))?;
         if in_recovery && !snap.is_null() {
             let mut cache = CXidCache::new_zeroed();
-            sift_xid_cache_init(&mut cache, snap);
+            (crate::host::bindings().crt.sift_xid_cache_init)(&mut cache, snap);
             let cache = ptr::from_mut(&mut cache).cast();
             rows.drop_if(|rows, row| !sift_vis_inserted_cached(cache, rows.xmins()[row], rows.cmins()[row]))?;
         }

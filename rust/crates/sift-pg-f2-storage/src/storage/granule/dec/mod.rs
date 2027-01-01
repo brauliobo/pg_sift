@@ -17,9 +17,9 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE, SIFT_ENC_PART_DICT, SIFT_EXC_MASK_WORDS, SIFT_EXC_SPARSE_MAX,
     SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16, SIFT_SEL_SLACK, SIFT_VEC_LEN,
     SIFT_VEC_WORDS, cc_cap32, chunk_exc_len, chunk_raw, chunk_set_exc_len, chunk_set_keyp, chunk_set_raw, chunk_zeroed,
-    exc_block_len, exc_kind, exc_mask_bytes, granule_dict_zeroed, part_dict_zstd, sift_cc_close, sift_cc_rs_handle,
-    sift_colz_decompress, sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave,
-    sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try, view_hdr_chunks,
+    exc_block_len, exc_kind, exc_mask_bytes, granule_dict_zeroed, part_dict_zstd, sift_colz_decompress,
+    sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave, sift_r3_cc_decode_strs_dict_try,
+    sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try, view_hdr_chunks,
 };
 use crate::f2::storage::codec::core::{
     sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel, sift_rs_cc_drop, sift_rs_cc_open,

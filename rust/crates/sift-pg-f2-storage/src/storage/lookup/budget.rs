@@ -1,5 +1,4 @@
 //! What planning a refresh may read before it leaves the rest to a later step.
-use crate::host::{sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent};
 use core::cell::Cell;
 
 /// The bytes that a plan read, and whether it has to stop. A cap of zero is no cap.
@@ -18,7 +17,12 @@ impl PlanBudget {
     pub fn charge(&self, bytes: u64) {
         self.spent.set(self.spent.get().wrapping_add(bytes));
         let capped = self.cap > 0 && self.spent.get() >= self.cap;
-        if capped || (sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget())) {
+        if capped
+            || ((crate::host::bindings().maint.sift_maint_step_active)()
+                && (crate::host::bindings().maint.sift_maint_step_spent)((crate::host::bindings()
+                    .maint
+                    .sift_f2_step_budget)()))
+        {
             self.exhausted.set(true);
         }
     }

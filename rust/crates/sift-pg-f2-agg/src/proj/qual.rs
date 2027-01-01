@@ -114,12 +114,12 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         }
         if qr.kind == 1 {
             let args = qr.arguments;
-            if sift_r3_pg_list_len(args.cast()) != 2 {
+            if sift_r3_pg_list_len(args.cast::<sift_abi::PgList>().as_ref()) != 2 {
                 return false;
             }
             let mut opno = qr.identifier;
-            let mut arg = sift_r3_pg_list_nth(args.cast(), 0);
-            let mut c = sift_r3_pg_list_nth(args.cast(), 1);
+            let mut arg = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 0);
+            let mut c = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 1);
             let (st, mut ar) = expr::read_node_info(arg.cast(), err);
             if st != SiftStatus::Ok {
                 return false;
@@ -147,7 +147,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 {
                     return false;
                 }
-                let farg0 = sift_r3_pg_list_nth(ar.arguments.cast(), 0);
+                let farg0 = sift_r3_pg_list_nth(ar.arguments.cast::<sift_abi::PgList>().as_ref(), 0);
                 let Some(d) = f2as_range_col(agg_input, col_schema, first, farg0, err).as_ref() else {
                     return false;
                 };
@@ -214,7 +214,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         if qr.kind == 5 || qr.kind == 6 {
             let any = qr.kind == 5;
             let args = qr.arguments;
-            let nargs = sift_r3_pg_list_len(args.cast());
+            let nargs = sift_r3_pg_list_len(args.cast::<sift_abi::PgList>().as_ref());
             let kids = f2_palloc_in(ptr::null_mut(), nargs.max(1) as usize * size_of::<CSiftColPrune>(), false, err)
                 .cast::<CSiftColPrune>();
             if crate::common::err_failed(err) {

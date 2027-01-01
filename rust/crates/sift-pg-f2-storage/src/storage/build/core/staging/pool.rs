@@ -17,7 +17,6 @@ use sift_pg_sys::pg;
 use super::counts::{Count, StageCounts};
 use super::file::{FilePos, SharedFiles, SpillName, StageFile};
 use crate::f2::storage::common::corrupt_err;
-use crate::host::{sift_progress_build_mem, sift_progress_spill};
 
 /// Shared memory that the workers of a build take slices from.
 #[derive(Copy, Clone, Debug)]
@@ -250,9 +249,9 @@ impl Spills {
     fn append(&mut self, part: usize, head: &mut PartSlices, stored: SliceSizes, data: &[u8]) -> Result<(), SiftError> {
         let bucket = self.bucket_of(part);
         let file = self.file(bucket)?;
-        sift_progress_spill(true);
+        (crate::host::bindings().crt.sift_progress_spill)(true);
         let end = write_slice(file, head.in_file, stored, data);
-        sift_progress_spill(false);
+        (crate::host::bindings().crt.sift_progress_spill)(false);
         (head.in_file, head.spilled) = (end?.pack(), head.spilled + 1);
         self.slices += 1;
         self.counts.add(Count::Bytes, data.len() + FILE_TAIL);
@@ -427,7 +426,11 @@ impl SlicePool {
     }
 
     fn report(&self) {
-        sift_progress_build_mem(self.held as u64, self.build_budget as u64, self.spills.slices);
+        (crate::host::bindings().crt.sift_progress_build_mem)(
+            self.held as u64,
+            self.build_budget as u64,
+            self.spills.slices,
+        );
     }
 
     /// Ends the scan of this worker: the others can read its slices once they have waited for it.

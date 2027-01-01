@@ -7,12 +7,10 @@ use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
-use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_page_write_cost;
 use crate::f2::storage::granule::part::write_abi::{CPartAdmission, CSecInput};
 use crate::f2::storage::part::base::{CBlockReq, CCopySlice};
 use crate::f2::storage::part::preferred::{sift_part_preferred_of, sift_part_take_preferred};
 use crate::f2::storage::root::stor::{PartitionTier, StorageAccess, StoreLayout};
-use crate::host::sift_rs_r3_meta_resolve_minor;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -255,12 +253,14 @@ pub unsafe fn sift_r3_pf_write_hdr_xlog_try(rel: &HostRel, hdr_blk: u32, page: &
     unsafe { r.access_result() }
 }
 pub unsafe fn sift_r3_pf_meta_minor_try(rel: &HostRel) -> Result<u16, SiftError> {
-    sift_pg_base::guard::host_out(0u16, |out, err| unsafe { sift_rs_r3_meta_resolve_minor(rel.as_ptr(), out, err) })
+    sift_pg_base::guard::host_out(0u16, |out, err| unsafe {
+        (crate::host::bindings().crt.sift_rs_r3_meta_resolve_minor)(rel.as_ptr(), out, err)
+    })
 }
 pub fn sift_r3_pf_part_write_cost_try(rel: &HostRel, pages: u64, ninline: u32) -> u64 {
     let listed = pages.saturating_sub(u64::from(ninline));
     let total = 1 + pages + listed.div_ceil(SIFT_EXTLIST_CAP as u64);
-    unsafe { sift_maint_page_write_cost(rel.as_ptr(), total) }
+    unsafe { (crate::host::bindings().maint.sift_maint_page_write_cost)(rel.as_ptr(), total) }
 }
 pub unsafe fn sift_r3_pf_admission_accept_try(
     rel: &HostRel,

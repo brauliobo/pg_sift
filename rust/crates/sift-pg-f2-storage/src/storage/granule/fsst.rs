@@ -1,8 +1,7 @@
 use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, COLUMN_PADDING_BYTES, SIFT_DICT_KIND_FSST, SIFT_ENC_PART_DICT, SIFT_FSST_CHECKPOINT_MAGIC,
-    SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, SIFT_FSST_SLACK, maxalign64, sift_cc_close,
-    sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_try, sift_f2d_scope_free, sift_fsst_decode_strs,
-    sift_fsst_read_table,
+    SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, SIFT_FSST_SLACK, maxalign64, sift_f2d_gran_cc_decode_range_try,
+    sift_f2d_gran_cc_decode_try, sift_f2d_scope_free, sift_fsst_decode_strs, sift_fsst_read_table,
 };
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::codes::sift_granule_part_dict;
@@ -145,7 +144,7 @@ pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
         }
         let fr = &mut *f;
         if !fr.lens.is_null() {
-            sift_cc_close(fr.lens.cast());
+            (crate::host::bindings().runtime.sift_cc_close)(fr.lens.cast());
             fr.lens = ptr::null_mut();
         }
         sift_f2d_scope_free(fr.own);

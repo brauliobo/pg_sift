@@ -531,7 +531,11 @@ pub unsafe fn pg_alloc_rs(
             if old.is_null() {
                 crate::host::pg_mcxt_alloc(cx.as_ref(), sz, align, zero, Some(err))
             } else {
-                crate::host::pg_repalloc0(old.cast(), old_sz, sz, err)
+                let resized = sift_pg_base::c::sift_host_realloc(old, core::ptr::null_mut(), sz, err);
+                if !resized.is_null() && sz > old_sz {
+                    sift_pg_base::guard::opt_slice_mut(resized.add(old_sz), sz - old_sz).fill(0);
+                }
+                resized.cast()
             }
         };
         if p.is_null() {
