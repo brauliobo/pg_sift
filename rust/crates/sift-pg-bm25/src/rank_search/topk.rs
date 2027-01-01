@@ -28,6 +28,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::sys::root::filter::FilterView;
 const RANK_FIRST_BATCH: usize = 4;
 const RANK_BATCH: usize = 16;
 pub(super) const RANK_INITIAL_K: i64 = 1024;
@@ -507,7 +508,7 @@ pub(super) unsafe fn rank_wbuf_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Resu
         let p = &*r.plan;
         for &h in sift_pg_base::guard::opt_slice(p.mhit, p.nmhit.max(0) as usize) {
             if (!p.score_root.is_null() && h.score <= 0.0)
-                || (!p.filter.is_null() && !sift_pg_core::sys::root::filter::sift_filter_has(&*p.filter.cast(), h.key))
+                || (!p.filter.is_null() && !FilterView::borrow(&*p.filter.cast()).has(h.key))
                 || (!p.bridge.is_null() && eval_tidbridge_probe_tid(p.bridge, h.key) == SIFT_TIDPROBE_NO)
             {
                 continue;
@@ -534,8 +535,7 @@ pub(super) unsafe fn rank_zero_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Resu
                         let key = (u64::from(pm.blk) << 16) | (off as u64);
                         check_interrupts_err()?;
                         let p2 = &*r.plan;
-                        let flt_ok = p2.filter.is_null()
-                            || sift_pg_core::sys::root::filter::sift_filter_has(&*p2.filter.cast(), key);
+                        let flt_ok = p2.filter.is_null() || FilterView::borrow(&*p2.filter.cast()).has(key);
                         let br_ok = p2.bridge.is_null() || eval_tidbridge_probe_tid(p2.bridge, key) != SIFT_TIDPROBE_NO;
                         if flt_ok && br_ok {
                             let sure = ((pm.sure[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0;

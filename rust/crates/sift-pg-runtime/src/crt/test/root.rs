@@ -12,7 +12,7 @@ use crate::crt::test_harnesses::{
 use crate::f1::store::host::{PG_ELEVEL_LOG, try_raise_ereport};
 use crate::f1::store::ops::sift_wal_flush_inserted;
 use crate::pg::externs::kill;
-use crate::root::filter::{SiftFilter, sift_filter_block, sift_filter_has, sift_filter_sb};
+use crate::root::filter::{FilterView, SiftFilter, sift_filter_block, sift_filter_sb};
 use crate::root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 use core::ffi::{CStr, c_char};
 use core::ptr::{self, NonNull};
@@ -142,7 +142,7 @@ struct TestFilter(NonNull<SiftFilter>);
 impl TestFilter {
     fn has(&self, key: u64) -> bool {
         // SAFETY: `self.0` is a live `SiftFilter` built by `TestRoot` op 2.
-        unsafe { sift_filter_has(self.0.as_ref(), key) }
+        unsafe { FilterView::borrow(self.0.as_ref()).has(key) }
     }
     fn block_has(&self, key: u64) -> bool {
         unsafe {
