@@ -362,7 +362,7 @@ pub unsafe fn sift_rs_f2a_em_finish(
         if !ar.drop_part_id && ar.nparts_seen >= 2 && ar.max_entries != u32::MAX {
             let raw_entries = u64::from(ar.n) + (0..(ar.nruns as usize)).map(|r| ar.runs[r].n).sum::<u64>();
             if raw_entries > u64::from(ar.max_entries)
-                || sift_em_hll_estimate(ar.hll.as_ptr()) > f64::from(ar.max_entries) * 0.85
+                || sift_em_hll_estimate(&ar.hll[..EM_HLL_M]) > f64::from(ar.max_entries) * 0.85
             {
                 let _collapsed = sift_rs_f2a_em_collapse_parts(a)?;
             }

@@ -261,7 +261,15 @@ pub(super) unsafe fn granule_cut(
             && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0
             && !(h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
         {
-            sift_rs_f2a_mpost_note_rows(&mut *v.mpost, *v.cur_part_id, gidx, rows.member, rows.member_null, rows.n, h)?;
+            sift_rs_f2a_mpost_note_rows(
+                &mut *v.mpost,
+                *v.cur_part_id,
+                gidx,
+                sift_pg_base::guard::some_slice(rows.member, (rows.n) as usize),
+                rows.member_null,
+                rows.n,
+                h,
+            )?;
         }
         let mut mset = SiftMembershipsC {
             cx: v.gran_cx,
@@ -435,7 +443,13 @@ pub(super) unsafe fn granule_cut(
         let mut seen: *mut u32 = ptr::null_mut();
         let mut seen_gen = 0u32;
         if fold_members {
-            status = sift_rs_f2a_sbld_fold_members(&mut *b, rows, mset.runs, mset.nruns, mset.nuniq, &mut folds);
+            status = sift_rs_f2a_sbld_fold_members(
+                &mut *b,
+                rows,
+                sift_pg_base::guard::opt_slice(mset.runs, (mset.nruns) as usize),
+                mset.nuniq,
+                &mut folds,
+            );
             if status.is_ok() {
                 seen = palloc_in(sift_pg_base::pg::context(v.gran_cx), size_of::<u32>() * (mset.nuniq as usize), true)
                     .cast::<u32>();

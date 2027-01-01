@@ -27,11 +27,11 @@ pub unsafe fn sift_f2a_spec_rings_info(spec: *const SiftScopeBuildSpecC, member_
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_rings_set(spec: &mut SiftScopeBuildSpecC, nrings: u8, extra: *const i16) {
+pub unsafe fn sift_f2a_spec_rings_set(spec: &mut SiftScopeBuildSpecC, nrings: u8, extra: &[i16]) {
     unsafe {
         let sp = &mut *spec;
         sp.ntopk_rings = nrings;
-        sift_pg_base::guard::copy_opt(extra, sp.extra_leaf.as_mut_ptr(), sp.extra_leaf.len());
+        sift_pg_base::guard::copy_opt(extra.as_ptr(), sp.extra_leaf.as_mut_ptr(), sp.extra_leaf.len());
     }
 }
 #[inline]

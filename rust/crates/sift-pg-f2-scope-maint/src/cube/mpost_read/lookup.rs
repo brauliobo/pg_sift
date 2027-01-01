@@ -309,7 +309,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
             } else {
                 for sb in &blks {
                     let raw = src.view(sh.data_off + sb.data_off, u64::from(sb.data_len))?;
-                    let res = mw_push_block_inner(w, sb.first_member, raw.as_ptr(), sb.data_len, sb.nmembers);
+                    let res = mw_push_block_inner(w, sb.first_member, &raw, sb.data_len, sb.nmembers);
                     res?;
                 }
             }

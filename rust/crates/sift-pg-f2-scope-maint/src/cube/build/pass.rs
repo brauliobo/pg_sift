@@ -13,15 +13,12 @@ fn live_rows(sp: &SiftBuildSpecSnapC, h: &SiftScopeGranHeadC, out: &mut u32) -> 
     *out = h.filter.nnull;
     Ok(())
 }
-unsafe fn part_idx_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u32) -> u32 {
-    unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
-        .partition_point(|p| p.base_granule_idx + p.ngranules <= gidx) as u32
+fn part_idx_in(parts: &[SiftScopePartMapEntryC], gidx: u32) -> u32 {
+    parts.partition_point(|p| p.base_granule_idx + p.ngranules <= gidx) as u32
 }
-unsafe fn part_gen_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u32) -> u64 {
-    unsafe {
-        let lo = part_idx_in(parts, nparts, gidx);
-        if lo < nparts { sift_pg_base::guard::opt_slice(parts, nparts as usize)[lo as usize].part_gen } else { 0 }
-    }
+fn part_gen_in(parts: &[SiftScopePartMapEntryC], nparts: u32, gidx: u32) -> u64 {
+    let lo = part_idx_in(parts, gidx);
+    if lo < nparts { parts[lo as usize].part_gen } else { 0 }
 }
 pub unsafe fn sift_rs_f2a_scope_build_on_granule(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -56,7 +53,11 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         } else {
             0
         };
-        *v.cur_part_gen = if sp.l1_full_shape { part_gen_in(*v.parts_ptr, *v.nparts, gidx) } else { 0 };
+        *v.cur_part_gen = if sp.l1_full_shape {
+            part_gen_in(sift_pg_base::guard::opt_slice(*v.parts_ptr, (*v.nparts) as usize), *v.nparts, gidx)
+        } else {
+            0
+        };
         sift_em_set_part(*v.em_ptr, *v.cur_part_id);
         let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
         status = (*src).head(gidx).map(|head| h = head);
@@ -69,7 +70,11 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
             status = sift_rs_f2a_homes_runs(&mut *v.homes, &*src, gidx, &h, sift_pg_base::pg::context(*v.caller_ptr));
             if status.is_ok() {
-                let pgen = if has_source { active_gen } else { part_gen_in(*v.parts_ptr, *v.nparts, gidx) };
+                let pgen = if has_source {
+                    active_gen
+                } else {
+                    part_gen_in(sift_pg_base::guard::opt_slice(*v.parts_ptr, (*v.nparts) as usize), *v.nparts, gidx)
+                };
                 status = sift_rs_f2a_homes_keep_part(&mut *v.homes, pgen);
             }
         }
@@ -265,7 +270,7 @@ unsafe fn build_pass_common(
             let gi = gran_at(i);
             if has_preagg {
                 let (nparts, parts) = (*v.nparts, *v.parts_ptr);
-                let lo = part_idx_in(parts, nparts, gi);
+                let lo = part_idx_in(sift_pg_base::guard::opt_slice(parts, nparts as usize), gi);
                 if lo < nparts {
                     let p = &sift_pg_base::guard::opt_slice(parts, nparts as usize)[lo as usize];
                     let spans_part = p.base_granule_idx == gi

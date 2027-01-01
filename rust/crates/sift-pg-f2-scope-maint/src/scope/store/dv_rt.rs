@@ -304,7 +304,7 @@ pub(crate) unsafe fn gone_months(
         sift_rs_f2a_scope_monthmap_nmonths(meta, &root, &mut n)?;
         let mut buckets = vec![SiftScopeMonthBucketC::default(); n as usize];
         if n > 0 {
-            sift_rs_f2a_scope_monthmap_buckets(meta, &root, buckets.as_mut_ptr(), n, &mut 0)?;
+            sift_rs_f2a_scope_monthmap_buckets(meta, &root, &mut buckets, n, &mut 0)?;
         }
         Ok(Some(buckets))
     }

@@ -333,7 +333,7 @@ unsafe fn members_cubes_scan_inner(
                                                 out.add(usize::from(owner)),
                                                 ptr::from_ref(&r).cast(),
                                                 ri as u32,
-                                                sc.bin_cut.as_ptr(),
+                                                &sc.bin_cut,
                                             );
                                         }
                                     }

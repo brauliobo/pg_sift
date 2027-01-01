@@ -6,7 +6,7 @@ use crate::f2::cube::abi::{
     SiftScopeAbsorbedC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC, SiftScopeAbsorbedDeltasHdrC,
     SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, sift_f2a_call_keep_part, sift_f2a_phase_visit_row_delta,
 };
-use crate::f2::cube::{align8_u64, palloc};
+use crate::f2::cube::{align8_u64, palloc, repalloc_or_alloc};
 use crate::guard::opt_slice;
 use core::cmp::Ordering;
 use core::ffi::c_void;
@@ -139,7 +139,7 @@ unsafe fn compact_kept<E: Copy, V>(
 unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
     let new_n = (*n + 1) as usize;
     unsafe {
-        *arr = crate::cube::common::regrow_in(core::ptr::null_mut(), arr.cast(), new_n * size_of::<E>()).cast::<E>();
+        *arr = repalloc_or_alloc(arr.cast(), new_n * size_of::<E>()).cast::<E>();
         let move_n = (*n - at) as usize;
         if move_n > 0 {
             let arr_ref = &*arr;
@@ -295,12 +295,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
         let add_rows = rows;
         let merged = merge_sorted_u16_rows(old_rows, add_rows);
         let new_nrows = ar.nrows + u64::from(n);
-        ar.rows = crate::cube::common::regrow_in(
-            core::ptr::null_mut(),
-            ar.rows.cast(),
-            (new_nrows as usize) * size_of::<u16>(),
-        )
-        .cast::<u16>();
+        ar.rows = repalloc_or_alloc(ar.rows.cast(), (new_nrows as usize) * size_of::<u16>()).cast::<u16>();
         let tail = (ar.nrows - at - u64::from(had)) as usize;
         if tail > 0 {
             ptr::copy(
@@ -365,14 +360,14 @@ pub unsafe fn sift_scope_absorbed_delta(a: *const SiftScopeAbsorbedC, part_gen: 
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_set_cells(
-    a: Option<&mut SiftScopeAbsorbedC>,
+    a: *mut SiftScopeAbsorbedC,
     part_gen: u64,
     cells: &[SiftScopeAbsorbedCellC],
 ) {
     let n = cells.len() as u64;
-    let Some(a) = a else {
+    if a.is_null() {
         return;
-    };
+    }
     unsafe {
         sift_f2a_phase_visit_row_delta(13);
         sift_f2a_phase_visit_row_delta(16);
@@ -390,12 +385,8 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
         let digest = absorbed_cells_digest(cells);
         if n > had {
             let new_cap = (ar.ncells + n - had) as usize;
-            ar.cells = crate::cube::common::regrow_in(
-                core::ptr::null_mut(),
-                ar.cells.cast(),
-                new_cap * size_of::<SiftScopeAbsorbedCellC>(),
-            )
-            .cast::<SiftScopeAbsorbedCellC>();
+            ar.cells = repalloc_or_alloc(ar.cells.cast(), new_cap * size_of::<SiftScopeAbsorbedCellC>())
+                .cast::<SiftScopeAbsorbedCellC>();
         }
         let tail = (ar.ncells - at - had) as usize;
         if tail > 0 && n != had {

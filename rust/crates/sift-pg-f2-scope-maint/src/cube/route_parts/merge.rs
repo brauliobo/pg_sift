@@ -248,19 +248,10 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     out: &mut dyn ScopeOut,
     old_sec: Section<'_>,
     new_sec: Section<'_>,
-    retired_gens: *const u64,
-    nretired: u32,
+    retired_gens: &[u64],
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        route_merge_parts(
-            &mut *out,
-            &[old_sec, new_sec],
-            false,
-            sift_pg_base::guard::opt_slice(retired_gens, nretired as usize),
-            max_part_gen,
-        )
-    }
+    unsafe { route_merge_parts(&mut *out, &[old_sec, new_sec], false, retired_gens, max_part_gen) }
 }
 pub unsafe fn sift_rs_f2a_ent_route_union(
     out: &mut dyn ScopeOut,

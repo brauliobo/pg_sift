@@ -151,7 +151,7 @@ pub unsafe fn sift_f2a_rjob_init_fields(
 #[inline]
 pub unsafe fn sift_f2a_refresh_rebuild_cost(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    keys: *const i64,
+    keys: &[i64],
     nkeys: u32,
     cost_granules: u64,
     live: u64,
@@ -164,7 +164,7 @@ pub unsafe fn sift_f2a_refresh_rebuild_cost(
         } else {
             let f: unsafe extern "C" fn(*mut u8, *const i64, u32, u64, u64) -> bool =
                 crate::cast_fn_ptr(sp.rebuild_cost);
-            sift_pg_base::pg::pg_try_call(|| f(sp.rebuild_arg.cast(), keys, nkeys, cost_granules, live))?
+            sift_pg_base::pg::pg_try_call(|| f(sp.rebuild_arg.cast(), keys.as_ptr(), nkeys, cost_granules, live))?
         };
         Ok(())
     }

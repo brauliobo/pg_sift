@@ -7,18 +7,18 @@ pub(crate) unsafe fn sift_scube_add_row(
     a: *mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
     row: u32,
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
 ) {
-    unsafe { rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_row(a, r, row, bin_cut)) };
+    unsafe { rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_row(a, r, row, bin_cut.as_ptr())) };
 }
 pub unsafe fn sift_scube_add_rows(
     a: *mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
 ) {
-    unsafe { rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_rows(a, r, sel, nsel, bin_cut)) };
+    unsafe { rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_rows(a, r, sel, nsel, bin_cut.as_ptr())) };
 }
 pub unsafe fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
     unsafe { rs_void(|| crate::f2::cube::cube::sift_rs_f2a_scube_init(a, shape)) };
@@ -35,9 +35,11 @@ pub(crate) unsafe fn sift_sday_add_rows(
     r: *const SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
 ) {
-    unsafe { rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_add_rows(t, shape, &*r, sel, nsel, bin_cut)) };
+    unsafe {
+        rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_add_rows(t, shape, &*r, sel, nsel, bin_cut.as_ptr()))
+    };
 }
 pub unsafe fn sift_sday_merge_cube(
     t: *mut SiftScopeDayTableC,
@@ -53,10 +55,12 @@ pub(crate) unsafe fn sift_smonth_add_rows(
     r: *const SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
 ) {
     unsafe {
-        rs_void(|| crate::f2::cube::cube::sub_month::sift_rs_f2a_smonth_add_rows(t, shape, r, sel, nsel, bin_cut))
+        rs_void(|| {
+            crate::f2::cube::cube::sub_month::sift_rs_f2a_smonth_add_rows(t, shape, r, sel, nsel, bin_cut.as_ptr())
+        })
     };
 }
 pub unsafe fn sift_smonth_merge_cube(

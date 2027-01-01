@@ -30,7 +30,7 @@ use crate::f2::cube::pairmap::spm_key_of_res;
 use crate::f2::cube::topk::sift_rings_bytes;
 use crate::host::sift_host_current_mcxt;
 use crate::scope::store::spill_handoff::CSiftHandoffReader;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -49,9 +49,9 @@ impl ShardNameBuf {
         self.buf.as_ptr()
     }
 }
-fn format_shard_name(prefix: *const c_char, idx: u32) -> ShardNameBuf {
+fn format_shard_name(prefix: Option<&core::ffi::CStr>, idx: u32) -> ShardNameBuf {
     let mut out = ShardNameBuf { buf: [0u8; 1024] };
-    let p_bytes = if prefix.is_null() { &[][..] } else { unsafe { CStr::from_ptr(prefix) }.to_bytes() };
+    let p_bytes = if prefix.is_none() { &[][..] } else { prefix.unwrap_or_default().to_bytes() };
     let mut num_buf = [0u8; 16];
     let (mut n, mut nlen) = (idx, 0usize);
     loop {
@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         let max_items = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS as u32).min(nkeys);
         let target_items = max_items.min(12 * (np as u32));
         sift_f2a_par_plan_next_order_init(plan);
-        sift_rs_f2a_em_split(job.cast(), pr.em_cuts.as_mut_ptr(), (np as u32).min(jr.nsrc), &mut pr.em_ranges)?;
+        sift_rs_f2a_em_split(job.cast(), &mut pr.em_cuts, (np as u32).min(jr.nsrc), &mut pr.em_ranges)?;
         if target_items < 2 || total_l1 < 64 {
             *ok_out = pr.em_ranges > 0;
             return Ok(());
@@ -357,7 +357,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 continue;
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(wcx);
-            let name = format_shard_name(prefix, idx);
+            let name = format_shard_name(sift_pg_base::cstr::opt_c_str(prefix), idx);
             let mut slot =
                 if !shm.is_null() && pr.pool_nslots > 0 { sift_f2a_par_plan_slot_acquire(&mut *plan) } else { -1 };
             let mut hw = [0u64; 182];
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                         item_st = sift_rs_f2a_scope_merge_key_range(
                             &*job,
                             pr.slice_base.as_ptr(),
-                            pr.depth.as_ptr(),
+                            &pr.depth,
                             pr.nrings,
                             pr.wide,
                             it.key_lo,

@@ -60,10 +60,10 @@ fn root_extra(r: &SiftScopeL2RootC) -> SiftScopeL2ExtraTopKC {
     }
     x
 }
-pub(crate) unsafe fn sift_topk_read(slot: *const c_char, n: u32, wide: bool, out: *mut SiftScopeNewestC) {
+pub(crate) unsafe fn sift_topk_read(slot: *const c_char, n: u32, wide: bool, out: &mut [SiftScopeNewestC]) {
     unsafe {
         let mut prev_time = 0i64;
-        let out_s = sift_pg_base::guard::opt_slice_mut(out, (n) as usize);
+        let out_s = &mut *out;
         for i in 0..n {
             let mut entry = if wide {
                 let mut e = SiftScopeTopKEntryWideC::default();
@@ -177,7 +177,13 @@ impl<'a> IdixTable<'a> {
     pub(crate) unsafe fn lookup(&self, key: i32) -> (bool, u32) {
         unsafe {
             if *self.unsorted {
-                let i = sift_idix_find(*self.ht, *self.ht_cap, self.entries.cast_const().cast(), self.stride, key);
+                let i = sift_idix_find(
+                    sift_pg_base::guard::opt_slice(*self.ht, (*self.ht_cap) as usize),
+                    *self.ht_cap,
+                    self.entries.cast_const().cast(),
+                    self.stride,
+                    key,
+                );
                 if i >= 0 { (true, i as u32) } else { (false, self.n) }
             } else {
                 let mut f = false;
@@ -226,7 +232,15 @@ unsafe fn idix_after_insert(
         return unsafe { sift_rs_f2a_idix_rebuild(ht, ht_cap, entries.cast(), stride, n) };
     }
     if unsorted {
-        unsafe { sift_idix_note(*ht, *ht_cap, entries.cast(), stride, lo) };
+        unsafe {
+            sift_idix_note(
+                sift_pg_base::guard::opt_slice_mut(*ht, (*ht_cap) as usize),
+                *ht_cap,
+                entries.cast(),
+                stride,
+                lo,
+            )
+        };
     }
     Ok(())
 }
@@ -275,11 +289,21 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
             return Ok(());
         }
         if let Some(ring) = tsec.memory() {
-            sift_topk_read(ring[at as usize..].as_ptr().cast(), n, wide, out);
+            sift_topk_read(
+                ring[at as usize..].as_ptr().cast(),
+                n,
+                wide,
+                sift_pg_base::guard::opt_slice_mut(out, n as usize),
+            );
         } else {
             let mut bytes = [0u8; SIFT_SCOPE_TOPK_CAP * size_of::<SiftScopeTopKEntryWideC>()];
             tsec.read_into(at, &mut bytes[..(n * esize) as usize])?;
-            sift_topk_read(bytes.as_ptr().cast::<c_char>(), n, wide, out);
+            sift_topk_read(
+                bytes.as_ptr().cast::<c_char>(),
+                n,
+                wide,
+                sift_pg_base::guard::opt_slice_mut(out, n as usize),
+            );
         }
         *n_out = n;
         Ok(())
@@ -325,7 +349,7 @@ pub unsafe fn sift_rs_f2a_mmap_add(
             ar.last
         } else if ar.unsorted {
             let at = sift_idix_find(
-                ar.ht,
+                sift_pg_base::guard::opt_slice(ar.ht, (ar.ht_cap) as usize),
                 ar.ht_cap,
                 ar.e.cast::<c_void>().cast_const().cast(),
                 size_of::<SiftMonthMapEntryC>(),

@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
             key,
             core::ptr::from_ref(q_ptr).cast::<SiftScopeQueryNeedsC>(),
             sc.entity(),
-            sc.changed,
+            sift_pg_base::guard::opt_slice(sc.changed, (sc.nchanged).max(0) as usize),
             sc.nchanged,
             span,
             out_ptr,

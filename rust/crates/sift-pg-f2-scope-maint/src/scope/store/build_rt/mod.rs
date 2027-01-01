@@ -228,7 +228,7 @@ pub(super) fn pick_rings(
             };
             cand.push(c);
         }
-        cfg.nrings = (sift_scope_rings_pick(core::ptr::from_mut(spec).cast(), cand.as_ptr(), cand.len() as u32)) as i32;
+        cfg.nrings = (sift_scope_rings_pick(core::ptr::from_mut(spec).cast(), &cand, cand.len() as u32)) as i32;
         for q in 1..cfg.nrings.clamp(0, 4) as usize {
             cfg.ring_leaf[q - 1] = i32::from(spec.extra_leaf[q - 1]);
             let col = &cols[cfg.ring_leaf[q - 1] as usize];

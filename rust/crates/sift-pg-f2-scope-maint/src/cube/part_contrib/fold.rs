@@ -422,7 +422,15 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJo
         let part_ids_s = sift_pg_base::guard::opt_slice(part_ids, nparts as usize);
         for i in 0..(nparts as usize) {
             let (pgen, pid) = (parts_s[i].part_gen, part_ids_s[i]);
-            let dirty = if pgen != 0 { sift_u64_in_sorted(dirty_part_ids, ndirty_part_ids, pid) } else { true };
+            let dirty = if pgen != 0 {
+                sift_u64_in_sorted(
+                    sift_pg_base::guard::opt_slice(dirty_part_ids, ndirty_part_ids as usize),
+                    ndirty_part_ids,
+                    pid,
+                )
+            } else {
+                true
+            };
             if !dirty {
                 return false;
             }

@@ -139,7 +139,7 @@ pub(super) unsafe fn patch_desc_section(
         }
         stream_old_recs(&mut *out, cur, old_nrec.saturating_sub(cur), &mut new_nrec)?;
         crate::f2::cube::common::write_sec_footer(out, new_nrec, 0, pool)?;
-        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
+        sift_emit_end_section(out, dir.as_mut_ptr(), nsec, s);
         Ok(())
     }
 }

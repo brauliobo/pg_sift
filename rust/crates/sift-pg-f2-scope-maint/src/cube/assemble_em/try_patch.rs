@@ -10,7 +10,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe fn concat_sec_vals(
     out: &mut dyn ScopeOut,
-    dir: *mut SiftScopeSecEntryC,
+    dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
     tag: u16,
     old_s: Section<'_>,
@@ -39,7 +39,7 @@ fn stream_sec_recs(
 }
 unsafe fn end_sec_footer(
     out: &mut dyn ScopeOut,
-    dir: *mut SiftScopeSecEntryC,
+    dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
     s: u64,
     cnt: u32,
@@ -49,7 +49,7 @@ unsafe fn end_sec_footer(
     unsafe {
         let st = crate::f2::cube::common::write_sec_footer(out, cnt, flags, pool_len);
         if st.is_ok() {
-            sift_emit_end_section(out, dir, nsec, s);
+            sift_emit_end_section(out, dir.as_mut_ptr(), nsec, s);
         }
         st
     }
@@ -423,10 +423,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         let mut dir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
         let (mut nsec, mut l0_off64) = (0u32, false);
-        sift_rs_f2a_emit_l0_section(out, dir.as_mut_ptr(), &mut nsec, &*em, &mut l0_off64)?;
+        sift_rs_f2a_emit_l0_section(out, &mut dir, &mut nsec, &*em, &mut l0_off64)?;
         let (mut s, l1_delta, pool_l1) = concat_sec_vals(
             &mut *out,
-            dir.as_mut_ptr(),
+            &mut dir,
             &mut nsec,
             SEC_SCOPE_L1,
             oldr.l1.get(),
@@ -447,14 +447,14 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             sift_emit_relocate_l1_node(&mut d, old_base, at);
             out.put(&d)?;
         }
-        end_sec_footer(&mut *out, dir.as_mut_ptr(), &mut nsec, s, old_nnodes + pat_nnodes, 0, pool_l1)?;
+        end_sec_footer(&mut *out, &mut dir, &mut nsec, s, old_nnodes + pat_nnodes, 0, pool_l1)?;
         sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, &mut s)?;
         let (topk_flags, topk_delta) = sift_rs_f2a_scope_topk_append_blocks(old, patched.topk.get(), out)?;
         dir[nsec as usize].flags = topk_flags;
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         let (s_mm, mm_delta, _) = concat_sec_vals(
             &mut *out,
-            dir.as_mut_ptr(),
+            &mut dir,
             &mut nsec,
             SEC_SCOPE_MONTHMAP,
             oldr.monthmap.get(),
@@ -466,7 +466,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         let (s_l2, l2_delta, pool_l2) = concat_sec_vals(
             &mut *out,
-            dir.as_mut_ptr(),
+            &mut dir,
             &mut nsec,
             SEC_SCOPE_L2,
             oldr.l2.get(),
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             cur = ord + 1;
         }
         stream_sec_recs(&mut *out, oldr.l2.get(), old_l2_roff, cur, old_nl2.saturating_sub(cur), l2sz)?;
-        end_sec_footer(&mut *out, dir.as_mut_ptr(), &mut nsec, s, old_nl2, 0, pool_l2)?;
+        end_sec_footer(&mut *out, &mut dir, &mut nsec, s, old_nl2, 0, pool_l2)?;
         for (tag, old_s, pat_s, rsz, is_yr) in [
             (
                 SEC_SCOPE_L2_YEAR,
@@ -527,7 +527,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             ),
         ] {
             if !old_s.is_empty() && !pat_s.is_empty() {
-                patch_desc_section(out, dir.as_mut_ptr(), &mut nsec, tag, old_s, pat_s, &snap, rsz, is_yr)?;
+                patch_desc_section(out, &mut dir, &mut nsec, tag, old_s, pat_s, &snap, rsz, is_yr)?;
             }
         }
         let mut hdr = emr.hdr;
@@ -618,7 +618,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if status.is_ok() {
             status = sift_rs_f2a_emit_tail_sections(
                 out,
-                dir.as_mut_ptr(),
+                &mut dir,
                 &mut nsec,
                 em,
                 &mut hdr,

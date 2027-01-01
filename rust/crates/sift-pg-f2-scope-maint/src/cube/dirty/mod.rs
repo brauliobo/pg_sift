@@ -236,7 +236,7 @@ pub unsafe fn sift_scope_member_lower(v: *const c_void, size: usize, n: u32, mem
 }
 pub unsafe fn sift_rs_f2a_scope_held_granules(
     held: &SiftScopeRowHitsC,
-    dirty: *const SiftScopeDirtyC,
+    dirty: &[SiftScopeDirtyC],
     n: u32,
     off: &mut *mut u32,
     res_out: &mut *mut u32,
@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         sift_f2a_phase_visit_dirty(3);
         let hr = &*held;
         let mut kg: Vec<u64> = Vec::new();
-        let dirty_s = sift_pg_base::guard::opt_slice(dirty, (n) as usize);
+        let dirty_s = dirty;
         for k in 0..n {
             let dk = &dirty_s[k as usize];
             for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {

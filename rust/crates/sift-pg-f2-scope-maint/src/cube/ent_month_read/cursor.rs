@@ -150,8 +150,8 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
             er.cube_len,
             meas_mask,
             &mut row_count,
-            nnull.as_mut_ptr(),
-            zflags.as_mut_ptr(),
+            &mut nnull,
+            &mut zflags,
             &mut nmeas,
             &mut ok,
         );
@@ -246,12 +246,12 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
     include_live: bool,
     include_excl: bool,
     meas_mask: SiftMeasMaskC,
-    grp_masks: *const SiftMeasMaskC,
-    ngrps: i32,
+    grp_masks: &[SiftMeasMaskC],
     present_mask_out: *mut SiftMeasMaskC,
     skip_mask_out: *mut SiftMeasMaskC,
     any_out: &mut bool,
 ) -> Result<(), SiftError> {
+    let ngrps = grp_masks.len() as i32;
     unsafe {
         *present_mask_out = mm_zero();
         *skip_mask_out = mm_zero();
@@ -262,7 +262,8 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
         let mut any = false;
         for_each_em_entry(mr, entity_id, include_live, include_excl, month_lo, month_hi, |hdr, e| {
             sift_rs_f2a_em_read_cube_presence(m, hdr, e, meas_mask, false, &mut any, &mut present, &mut skip)?;
-            Ok(!mm_any(mm_and(skip, meas_mask)) && !sift_em_presence_done(present, meas_mask, grp_masks, ngrps))
+            Ok(!mm_any(mm_and(skip, meas_mask))
+                && !sift_em_presence_done(present, meas_mask, grp_masks.as_ptr(), ngrps))
         })?;
         *present_mask_out = present;
         *skip_mask_out = skip;

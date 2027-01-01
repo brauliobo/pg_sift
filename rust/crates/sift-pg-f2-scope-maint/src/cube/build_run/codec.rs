@@ -232,7 +232,7 @@ unsafe fn rd_and_merge_cube(
     unsafe {
         let (p, len) = rd_blob(r)?;
         let mut c = crate::cube::cube::CubeGuard::default();
-        let ok = sift_rs_f2a_scube_undump(p, len, &mut c.0)?;
+        let ok = sift_rs_f2a_scube_undump(sift_pg_base::guard::opt_slice(p.cast(), len as usize), &mut c.0)?;
         if !ok {
             return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
         }

@@ -13,14 +13,10 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::{HashMap, HashSet};
 
-unsafe fn build_layout_index(
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
-) -> MpostLayoutIndex {
+unsafe fn build_layout_index(parts: &[SiftScopePartMapEntryC], part_ids: *const u64, nparts: u32) -> MpostLayoutIndex {
     // SAFETY: caller guarantees `parts` (and `part_ids` if non-null) span `nparts` entries.
     unsafe {
-        let slice = sift_pg_base::guard::opt_slice(parts, nparts as usize);
+        let slice = parts;
         let mut inputs = Vec::with_capacity(slice.len());
         for (e, pe) in slice.iter().enumerate() {
             let part_id =
@@ -107,7 +103,7 @@ fn build_meta_layout_index(mv: crate::f2::cube::views::MetaView<'_>) -> Result<M
     let mut pids = vec![0u64; nparts as usize];
     unsafe {
         sift_f2a_v3_copy_parts(mv.raw(), mp.as_mut_ptr(), pids.as_mut_ptr(), ptr::null_mut())?;
-        Ok(build_layout_index(mp.as_ptr(), pids.as_ptr(), nparts))
+        Ok(build_layout_index(&mp[..nparts as usize], pids.as_ptr(), nparts))
     }
 }
 
@@ -209,7 +205,11 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
         }
         let (out_parts, out_part_ids, out_nparts) =
             if has_src { (sparts.cast_const(), sowners.cast_const(), snparts) } else { (parts, part_ids, nparts) };
-        let out_layout = build_layout_index(out_parts, out_part_ids, out_nparts);
+        let out_layout = build_layout_index(
+            sift_pg_base::guard::opt_slice(out_parts, out_nparts as usize),
+            out_part_ids,
+            out_nparts,
+        );
         let mut ok = true;
         let res = (|| -> Result<(), SiftError> {
             if out_layout.live_pids().is_empty() {
@@ -412,7 +412,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             *ok_out = true;
             return Ok(());
         }
-        let out_layout = build_layout_index(parts, part_ids, nparts);
+        let out_layout = build_layout_index(sift_pg_base::guard::opt_slice(parts, nparts as usize), part_ids, nparts);
         let live_pids = out_layout.live_pids();
         if live_pids.is_empty() {
             *ok_out = true;

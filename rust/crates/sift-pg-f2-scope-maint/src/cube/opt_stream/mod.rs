@@ -235,7 +235,7 @@ unsafe fn stream_index(
 unsafe fn emit_stream(
     w: &mut SiftOptStreamWriterC,
     out: &mut dyn ScopeOut,
-    dir: *mut SiftScopeSecEntryC,
+    dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
     tag: u16,
     v2: bool,
@@ -245,7 +245,7 @@ unsafe fn emit_stream(
             writer_close_one(w);
             return Ok(());
         }
-        emit_sec_with(out, dir, nsec, tag, |out, start| {
+        emit_sec_with(out, dir.as_mut_ptr(), nsec, tag, |out, start| {
             stream_payload(w, out)?;
             if v2 {
                 return Ok(());
@@ -268,7 +268,7 @@ unsafe fn emit_stream(
 pub(crate) unsafe fn emit_opt_streams(
     w: &mut SiftOptWritersC,
     out: &mut dyn ScopeOut,
-    dir: *mut SiftScopeSecEntryC,
+    dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -278,7 +278,7 @@ pub(crate) unsafe fn emit_opt_streams(
         if !w.v2 || !(has_dset || has_group) {
             return Ok(());
         }
-        emit_sec_with(out, dir, nsec, SEC_SCOPE_OPT_DIR, |out, _| {
+        emit_sec_with(out, dir.as_mut_ptr(), nsec, SEC_SCOPE_OPT_DIR, |out, _| {
             let frames =
                 |w: &SiftOptStreamWriterC| OptFrames { magic: w.magic, nframes: w.nframes, nrestarts: w.nrestarts };
             out.put(&OptDirHeader::plan(frames(&w.dset), frames(&w.group)))?;

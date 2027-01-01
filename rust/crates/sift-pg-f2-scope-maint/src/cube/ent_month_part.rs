@@ -252,12 +252,12 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
         Ok(())
     }
 }
-pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
+pub fn sift_em_hll_estimate(hll: &[u8]) -> f64 {
     let m = EM_HLL_M as f64;
     let alpha = 0.7213 / (1.0 + 1.079 / m);
     let mut inv = 0.0f64;
     let mut zeros = 0u32;
-    let s = unsafe { sift_pg_base::guard::opt_slice(hll, EM_HLL_M) };
+    let s = hll;
     for &b in s {
         inv += 2.0f64.powi(-(i32::from(b)));
         if b == 0 {
@@ -273,7 +273,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(a: *mut SiftEntityMonthAccC) -> Resu
         if ar.drop_part_id || ar.nparts_seen < 2 || ar.max_entries == u32::MAX {
             return Ok(false);
         }
-        let est = sift_em_hll_estimate(ar.global_hll.as_ptr());
+        let est = sift_em_hll_estimate(&ar.global_hll[..EM_HLL_M]);
         if est > f64::from(ar.max_entries) + f64::from(ar.max_entries / 4) {
             return Ok(false);
         }

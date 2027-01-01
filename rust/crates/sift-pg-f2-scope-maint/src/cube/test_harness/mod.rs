@@ -17,8 +17,7 @@ use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn sift_f2a_test_probed_pairmap(
-    pairs: *const SiftScopeMemberKeyC,
-    n: u32,
+    pairs: &[SiftScopeMemberKeyC],
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let mut cx = ptr::null_mut();
@@ -30,7 +29,7 @@ unsafe fn sift_f2a_test_probed_pairmap(
         let mut mem: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         crate::host::sift_mem_init_sub(&raw mut mem, c"scope probe test".as_ptr(), cx, true, 32 * 1024);
         let mut rows = SpoolMemory(core::cell::UnsafeCell::from_mut(&mut mem)).spool(Spooled::PairsAndKeys)?;
-        for p in sift_pg_base::guard::opt_slice(pairs, n as usize) {
+        for p in pairs {
             rows.put(p.member, p.key)?;
         }
         rows.sort()?;
@@ -128,7 +127,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         t.chk(st_dict.as_ref().err().map(|e| e.status()) == Some(SiftStatus::ErrLimit), "sdict overflow guard");
         let mut shift_out = 0u32;
         let st_shift =
-            super::emit::sift_rs_f2a_scope_shift_u32(u32::MAX - 4, 16, c"test level-1".as_ptr(), &mut shift_out);
+            super::emit::sift_rs_f2a_scope_shift_u32(u32::MAX - 4, 16, Some(c"test level-1"), &mut shift_out);
         t.chk(st_shift.as_ref().err().map(|e| e.status()) == Some(SiftStatus::ErrLimit), "shift_u32 overflow guard");
         let mut sd = SiftScopeDictC::default();
         super::sdict::sift_sdict_init(&mut sd, sift_pg_base::pg::context(ptr::null_mut()));
@@ -172,7 +171,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         em.hdr.nkeys = 2;
         em.hdr.total_granules = 4;
         let mut js = JumpSink { len: 0, jumped: false, trigger: marker };
-        let st_em = super::emit::object_out::sift_rs_f2a_emit_object(&mut js, &mut em, recs.as_mut_ptr(), 2);
+        let st_em = super::emit::object_out::sift_rs_f2a_emit_object(&mut js, &mut em, &mut recs, 2);
         t.chk(
             st_em.is_ok() && js.jumped && recs[1].root.monthmap_off == 8 && (recs[1].root.reserved1[1] as u32) == 1,
             "monthmap_off past 4 GiB splits into reserved1[1]",
@@ -191,7 +190,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
             &*(&raw const m),
             &recs[1].root,
-            got_bk.as_mut_ptr(),
+            &mut got_bk,
             1,
             &mut nbk,
         );
@@ -240,7 +239,9 @@ fn scenario_probed(t: &mut TCheck) {
         let sorted = palloc(bytes, false).cast::<SiftScopeMemberKeyC>();
         sift_pg_base::guard::copy_opt(pairs, sorted, N);
         let held = super::pairmap::sift_spm_build(sorted, N as u64, false);
-        let probed = crate::pg_result_val(None, || sift_f2a_test_probed_pairmap(pairs, N as u32));
+        let probed = crate::pg_result_val(None, || {
+            sift_f2a_test_probed_pairmap(sift_pg_base::guard::opt_slice(pairs, (N as u32) as usize))
+        });
         for member in -5i64..2200 {
             let (mut lo, mut hi, mut has) = (0u64, 0u64, false);
             let (mut plo, mut phi, mut phas) = (0u64, 0u64, false);

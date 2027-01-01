@@ -350,7 +350,7 @@ unsafe fn map_months(
         let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
         let mut ords = vec![0u32; map.len().max(1)];
         let mut got_nb = 0u32;
-        sift_rs_f2a_scope_monthmap_buckets(m, &*r, bk.as_mut_ptr(), nb, &mut got_nb)?;
+        sift_rs_f2a_scope_monthmap_buckets(m, &*r, &mut bk, nb, &mut got_nb)?;
         for b in bk.iter().take(got_nb as usize) {
             let mut ng = 0u32;
             sift_rs_f2a_scope_monthmap_bucket_granules(m, &*r, &*b, ords.as_mut_ptr(), map.len() as u32, &mut ng)?;

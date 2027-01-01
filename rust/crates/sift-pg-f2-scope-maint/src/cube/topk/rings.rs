@@ -55,7 +55,7 @@ unsafe fn scan_months(
     unsafe {
         let nb_est = monthmap_nmonths_inner(m, r)?;
         let mut bk = vec![SiftScopeMonthBucketC::default(); nb_est.max(1) as usize];
-        let nb = monthmap_buckets_inner(m, r, bk.as_mut_ptr(), nb_est)? as usize;
+        let nb = monthmap_buckets_inner(m, r, &mut bk, nb_est)? as usize;
         let mut nrefs = 0u32;
         sift_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs)?;
         let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1) as usize];
@@ -299,7 +299,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
     n: u32,
     filtered: bool,
     e: ScopeEntity<'_>,
-    out: *mut SiftScopeNewestC,
+    out: &mut [SiftScopeNewestC],
     from_ring: &mut u32,
     tie_at_cut: *mut bool,
     got_out: &mut u32,
@@ -320,7 +320,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
         let got = latest_ring_raw(m, r, ring, want, filtered, e, &mut tmp, &mut fr)?;
         let kept = got.min(n);
         if kept > 0 {
-            sift_pg_base::guard::copy_opt(tmp.as_ptr(), out, kept as usize);
+            sift_pg_base::guard::copy_opt(tmp.as_ptr(), out.as_mut_ptr(), kept as usize);
         }
         *from_ring = fr.min(kept);
         if !tie_at_cut.is_null() {
@@ -389,14 +389,14 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
 }
 pub unsafe fn sift_scope_rings_pick(
     spec: *mut sift_abi::handles::SiftAggSpec,
-    cand: *const SiftScopeRingCandC,
+    cand: &[SiftScopeRingCandC],
     ncand: u32,
 ) -> u32 {
     unsafe {
         let (mut member_leaf, mut time_leaf) = (0i16, 0i16);
         sift_f2a_spec_rings_info(spec.cast(), &mut member_leaf, &mut time_leaf);
         let mut ok: Vec<SiftScopeRingCandC> = Vec::with_capacity(ncand as usize);
-        for &c in sift_pg_base::guard::opt_slice(cand, ncand.max(0) as usize) {
+        for &c in cand {
             if c.leaf >= 0
                 && c.leaf != member_leaf
                 && c.leaf != time_leaf
@@ -423,7 +423,7 @@ pub unsafe fn sift_scope_rings_pick(
                 rings += 1;
             }
         }
-        sift_f2a_spec_rings_set(&mut *spec.cast(), rings as u8, extra.as_ptr());
+        sift_f2a_spec_rings_set(&mut *spec.cast(), rings as u8, &extra);
         rings
     }
 }

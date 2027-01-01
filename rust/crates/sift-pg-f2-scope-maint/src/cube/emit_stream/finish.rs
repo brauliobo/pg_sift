@@ -49,7 +49,7 @@ unsafe fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamStat
 }
 unsafe fn finish_desc_section(
     out: &mut dyn ScopeOut,
-    dir: *mut SiftScopeSecEntryC,
+    dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
     tag: u16,
     pay: &mut SiftScopePoolC,
@@ -60,12 +60,12 @@ unsafe fn finish_desc_section(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut start = 0u64;
-        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut start)?;
+        sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), nsec, tag, &mut start)?;
         stream_pool_and_pad(out, pay, has_pay)?;
         let pool = out.len() - start;
         stream_and_close_pool(out, desc, has_desc)?;
         write_sec_footer(out, cnt, 0, pool)?;
-        sift_emit_end_section(out, dir, nsec, start);
+        sift_emit_end_section(out, dir.as_mut_ptr(), nsec, start);
         Ok(())
     }
 }
@@ -143,9 +143,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             ),
         ];
         for (tag, pay, has_pay, desc, has_desc, cnt) in time_secs {
-            unsafe {
-                finish_desc_section(out, s.dir.as_mut_ptr(), &mut s.nsec, tag, pay, has_pay, desc, has_desc, cnt)
-            }?;
+            unsafe { finish_desc_section(out, &mut s.dir, &mut s.nsec, tag, pay, has_pay, desc, has_desc, cnt) }?;
         }
     }
     if s.has_excl {
@@ -154,7 +152,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
     unsafe {
         sift_rs_f2a_emit_tail_sections(
             out,
-            s.dir.as_mut_ptr(),
+            &mut s.dir,
             &mut s.nsec,
             em,
             &mut hdr,

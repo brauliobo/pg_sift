@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
             let n = rows.len() as u32;
             // SAFETY: decodes rows and records non-null member hits for granule `g`.
             unsafe { decode_and_add_hits(p_ptr, s, g, &rows[..n as usize], hits) }?;
-            unsafe { sift_scope_absorbed_add(a, s.part_gen, g, rows.as_ptr(), n) };
+            unsafe { sift_scope_absorbed_add(a, s.part_gen, g, &rows[..n as usize], n) };
         }
     }
     if sift_pg_f24_ext_write_allowed() {
@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
             })?;
             p.moved.set(mv.cast());
         }
-        unsafe { sift_scope_absorbed_add(p.moved.get().cast(), s.part_gen, g, at.as_ptr(), k as u32) };
+        unsafe { sift_scope_absorbed_add(p.moved.get().cast(), s.part_gen, g, &at[..(k as u32) as usize], k as u32) };
     }
     Ok(())
 }

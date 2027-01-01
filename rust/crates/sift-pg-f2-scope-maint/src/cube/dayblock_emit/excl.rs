@@ -244,16 +244,15 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         dir_push(dir_mcxt, keys, nk, ck, 32, ek)
     }
 }
-unsafe fn put_dir<T: Record>(
+fn put_dir<T: Record>(
     out: &mut dyn ScopeOut,
     base: u64,
-    entries: *const T,
-    n: u32,
+    entries: &[T],
     off: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     out.pad()?;
     *off = out.len() - base;
-    out.put_all(unsafe { opt_slice(entries, n as usize) })
+    out.put_all(entries)
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_excl(
     out: &mut dyn ScopeOut,
@@ -304,10 +303,10 @@ pub(crate) unsafe fn sift_rs_f2a_emit_excl(
                 ..SiftScopeExclFooterC::default()
             };
             res = (|| {
-                put_dir(out, base, keys, nk, &mut ft.keys_off)?;
-                put_dir(out, base, years, ny, &mut ft.years_off)?;
-                put_dir(out, base, months, nm, &mut ft.months_off)?;
-                put_dir(out, base, dbs, ndb, &mut ft.dayblocks_off)?;
+                put_dir(out, base, sift_pg_base::guard::opt_slice(keys, nk as usize), &mut ft.keys_off)?;
+                put_dir(out, base, sift_pg_base::guard::opt_slice(years, ny as usize), &mut ft.years_off)?;
+                put_dir(out, base, sift_pg_base::guard::opt_slice(months, nm as usize), &mut ft.months_off)?;
+                put_dir(out, base, sift_pg_base::guard::opt_slice(dbs, ndb as usize), &mut ft.dayblocks_off)?;
                 out.pad()?;
                 out.put(&ft)
             })();
