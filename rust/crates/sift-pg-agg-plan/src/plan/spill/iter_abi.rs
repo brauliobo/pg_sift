@@ -7,8 +7,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::vector::{CSiftRecBuf, CSiftSaltedHT, SIFT_HT_NO_EXT};
 use sift_pg_base::zero::FromZeros;
 
-impl<'a> RsGroupSpillIter<'a> {
-    pub fn begin(s: &'a mut RsGroupSpill, budget: u64, consume: bool) -> Result<Box<Self>, SiftError> {
+impl<'a, 'shape> RsGroupSpillIter<'a, 'shape> {
+    pub fn begin(s: &'a mut RsGroupSpill<'shape>, budget: u64, consume: bool) -> Result<Box<Self>, SiftError> {
         s.top.seal(&mut s.open_files, &mut s.bytes)?;
         Ok(Box::new(Self {
             sp: s,

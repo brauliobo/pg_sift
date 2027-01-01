@@ -155,8 +155,9 @@ impl SpillSet {
     }
 }
 #[derive(Debug)]
-pub struct RsGroupSpill {
-    pub(super) shape: CSiftRadixShape,
+pub struct RsGroupSpill<'shape> {
+    // Group callbacks recover the enclosing aggregate set from this field’s original address.
+    pub(super) shape: &'shape CSiftRadixShape,
     pub(super) cxt: super::ht::SpillContext,
     pub(super) owner: Option<super::ht::Registration>,
     pub top: Box<SpillSet>,
@@ -167,8 +168,8 @@ pub struct RsGroupSpill {
     pub puts: u32,
     pub open_files: u32,
 }
-impl RsGroupSpill {
-    pub(super) fn new(shape: CSiftRadixShape, cxt: super::ht::SpillContext, buffer_budget: u64) -> Box<Self> {
+impl<'shape> RsGroupSpill<'shape> {
+    pub(super) fn new(shape: &'shape CSiftRadixShape, cxt: super::ht::SpillContext, buffer_budget: u64) -> Box<Self> {
         let nparts = spill_partitions(buffer_budget);
         let stage_cap = spill_stage_cap(buffer_budget, nparts);
         Box::new(Self {
@@ -204,7 +205,7 @@ impl RsGroupSpill {
         self.top.close_files(&mut self.open_files);
     }
     fn flush_ht_into_spill(&mut self, ht: &CSiftSaltedHT, fixed_part: i32) -> Result<(), SiftError> {
-        sift_r3_rec_flush_ht(ht, &self.shape, &mut self.rec, |hash, rec| {
+        sift_r3_rec_flush_ht(ht, self.shape, &mut self.rec, |hash, rec| {
             if fixed_part >= 0 {
                 self.top.put_part(fixed_part as usize, rec, &mut self.open_files, &mut self.bytes)
             } else {
@@ -241,7 +242,7 @@ pub fn sift_gspill_buffer_bytes(budget: u64) -> u64 {
 }
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const sift_abi::handles::SiftGroupSpill) -> u32 {
     // SAFETY: caller passes a live `SiftGroupSpill` pointer.
-    unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }
+    unsafe { (*sp.cast::<RsGroupSpill<'_>>()).top.nparts }
 }
 pub fn rec_hash(rec: &[u8]) -> u64 {
     spill_rec_hash(rec)
@@ -251,9 +252,9 @@ pub fn rec_len(rec: &[u8]) -> u32 {
 }
 pub unsafe fn sift_gspill_bytes(sp: *const sift_abi::handles::SiftGroupSpill) -> u64 {
     // SAFETY: caller passes a live `SiftGroupSpill` pointer.
-    unsafe { (*sp.cast::<RsGroupSpill>()).bytes }
+    unsafe { (*sp.cast::<RsGroupSpill<'_>>()).bytes }
 }
 pub unsafe fn sift_gspill_puts(sp: *const sift_abi::handles::SiftGroupSpill) -> u32 {
     // SAFETY: caller passes a live `SiftGroupSpill` pointer.
-    unsafe { (*sp.cast::<RsGroupSpill>()).puts }
+    unsafe { (*sp.cast::<RsGroupSpill<'_>>()).puts }
 }

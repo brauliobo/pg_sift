@@ -24,8 +24,8 @@ pub struct SpillPartitionFrame {
     pub next: u32,
 }
 #[derive(Debug)]
-pub struct RsGroupSpillIter<'a> {
-    pub(super) sp: &'a mut RsGroupSpill,
+pub struct RsGroupSpillIter<'a, 'shape> {
+    pub(super) sp: &'a mut RsGroupSpill<'shape>,
     pub(super) owner: Option<super::ht::Registration>,
     pub budget: u64,
     pub consume: bool,
@@ -37,11 +37,9 @@ pub struct RsGroupSpillIter<'a> {
     pub ht: CSiftSaltedHT,
     pub live: bool,
 }
-/// The sorter holds the comparison shape at a fixed address until close.
 #[derive(Debug)]
 pub(super) struct SortRun {
     sort: *mut sift_abi::PgNode,
-    _shape: Box<CSiftRadixShape>,
     pending: bool,
 }
 
@@ -65,7 +63,7 @@ unsafe extern "C" fn sort_run_cmp(
     bk0: u64,
     arg: *mut c_void,
 ) -> i32 {
-    // SAFETY: `arg` points to the boxed comparison shape and `a`/`b` are valid serialized spill records.
+    // SAFETY: `arg` points to the original comparison shape and `a`/`b` are valid serialized spill records.
     unsafe {
         if ak0 != bk0 {
             return if ak0 < bk0 { -1 } else { 1 };
@@ -115,21 +113,21 @@ fn read_index_page(index: Option<&SpillFile>, number: u64, page: &mut IndexPage)
     sift_r3_spill_phase_visit(true);
     Ok(())
 }
-impl RsGroupSpillIter<'_> {
+impl RsGroupSpillIter<'_, '_> {
     fn set_pending(&mut self, pending: bool) {
         if let Some(run) = self.sp.run.as_mut() {
             run.pending = pending;
         }
     }
     fn over_budget(&self, m: &CSiftRecMerge) -> Result<bool, SiftError> {
-        let held = sift_r3_shape_held(&self.sp.shape)?;
+        let held = sift_r3_shape_held(self.sp.shape)?;
         let ht_bytes = ht_peak_bytes(&self.ht) + m.dist_bytes + held;
         let lim = self.budget.saturating_sub(self.open_bytes());
         Ok(ht_bytes > lim.max(128 * 1024))
     }
     fn table_init(&mut self) -> Result<(), SiftError> {
         self.values_release()?;
-        sift_r3_rec_table_init(&mut self.ht, SIFT_HT_MIN_SLOTS, &self.sp.shape)
+        sift_r3_rec_table_init(&mut self.ht, SIFT_HT_MIN_SLOTS, self.sp.shape)
     }
     fn table_drop(&mut self) -> Result<(), SiftError> {
         // SAFETY: `self.ht` is an initialized `CSiftSaltedHT`.
@@ -141,7 +139,7 @@ impl RsGroupSpillIter<'_> {
         let mut sub = Box::new(SpillSet::new(depth + 1, nparts, 0));
         sub.parent_records = records;
         let sub = self.sp.open[child_depth].insert(sub);
-        sift_r3_rec_flush_ht(&self.ht, &self.sp.shape, &mut self.rec_c, |hash, rec| {
+        sift_r3_rec_flush_ht(&self.ht, self.sp.shape, &mut self.rec_c, |hash, rec| {
             sub.put(hash, rec, &mut self.sp.open_files, bytes)
         })?;
         self.table_drop()?;
@@ -149,15 +147,14 @@ impl RsGroupSpillIter<'_> {
     }
     fn sort_begin(&mut self) -> Result<(), SiftError> {
         let sort_budget = self.budget.saturating_sub(self.open_bytes()).max(32 * 1024);
-        let shape = Box::new(self.sp.shape);
         let sort = crate::plan::node::direct::bsort_begin_raw(
             self.sp.cxt.as_ptr().cast(),
             sort_budget,
             sort_run_cmp as *mut _,
-            ptr::from_ref(&*shape).cast_mut().cast(),
+            ptr::from_ref(self.sp.shape).cast_mut().cast(),
         )?;
-        let run = self.sp.run.insert(SortRun { sort, _shape: shape, pending: false });
-        sift_r3_rec_flush_ht(&self.ht, &self.sp.shape, &mut self.rec_c, |hash, rec| run.put(hash, rec))?;
+        let run = self.sp.run.insert(SortRun { sort, pending: false });
+        sift_r3_rec_flush_ht(&self.ht, self.sp.shape, &mut self.rec_c, |hash, rec| run.put(hash, rec))?;
         self.table_drop()
     }
     pub fn sort_end(&mut self) {
@@ -181,7 +178,7 @@ impl RsGroupSpillIter<'_> {
     }
     pub fn sort_load_distinct(&mut self) -> Result<bool, SiftError> {
         let shape = self.sp.shape;
-        let mut m = self.init_sort_merge(&shape)?;
+        let mut m = self.init_sort_merge(shape)?;
         let mut slot: *mut CSiftAggSlot64 = ptr::null_mut();
         let (mut key, mut value) = (Vec::<u8>::new(), Vec::<u8>::new());
         let (mut hash, mut nulls, mut count, mut kind) = (0u64, 0u64, 0u64, 0u32);
@@ -195,7 +192,7 @@ impl RsGroupSpillIter<'_> {
                 let next = rec_hash(&self.rec);
                 // SAFETY: `shape` and `self.rec` are valid; `k.key`/`k.value` borrow from `self.rec`.
                 let (k, k_bytes) = unsafe {
-                    let k = sift_rec_order_key(&shape, self.rec.as_ptr());
+                    let k = sift_rec_order_key(shape, self.rec.as_ptr());
                     let kb = if k.klen > 0 { opt_slice(k.key, k.klen as usize) } else { &[] };
                     (k, kb)
                 };
@@ -243,7 +240,7 @@ impl RsGroupSpillIter<'_> {
     }
     pub fn sort_load(&mut self) -> Result<bool, SiftError> {
         let shape = self.sp.shape;
-        let mut m = self.init_sort_merge(&shape)?;
+        let mut m = self.init_sort_merge(shape)?;
         let (mut hash, mut n, mut yielded) = (0u64, 0u32, false);
         let res: Result<(), SiftError> = (|| {
             loop {
@@ -345,7 +342,7 @@ impl RsGroupSpillIter<'_> {
         let skew =
             depth > 0 && self.sp.shape.ext_dist_off != SIFT_HT_NO_EXT && records >= parent_records - parent_records / 4;
         self.table_init()?;
-        let mut m = CSiftRecMerge { shape: &shape, ht: &mut self.ht, dist_bytes: 0, ext_copy: ptr::null_mut() };
+        let mut m = CSiftRecMerge { shape, ht: &mut self.ht, dist_bytes: 0, ext_copy: ptr::null_mut() };
         let mut sub_depth: Option<usize> = None;
         let (mut bytes, mut rec_bytes, mut n) = (0u64, 0u64, 0u32);
         let set = self.sp.set_at_mut(set_depth)?;
@@ -467,7 +464,7 @@ impl RsGroupSpillIter<'_> {
         spill_split_partitions(depth, self.budget, open)
     }
     fn values_release(&self) -> Result<(), SiftError> {
-        sift_r3_shape_part_begin(&self.sp.shape)
+        sift_r3_shape_part_begin(self.sp.shape)
     }
 }
 fn ht_peak_bytes(ht: &CSiftSaltedHT) -> u64 {

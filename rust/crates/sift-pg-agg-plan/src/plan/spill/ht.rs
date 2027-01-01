@@ -252,11 +252,11 @@ pub(super) struct Registration(*mut crate::plan::node::OwnedSlot);
 
 unsafe extern "C" fn drop_gspill_cb(p: *mut c_void) {
     // SAFETY: registered via `own_in_cx` with `Box::into_raw(RsGroupSpill)`.
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsGroupSpill>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsGroupSpill<'_>>()) };
 }
 unsafe extern "C" fn drop_gspill_iter_cb(p: *mut c_void) {
     // SAFETY: registered via `own_in_cx` with `Box::into_raw(RsGroupSpillIter)`.
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsGroupSpillIter<'_>>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsGroupSpillIter<'_, '_>>()) };
 }
 pub unsafe extern "C" fn sift_gspill_new(
     shape: *const CSiftRadixShape,
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_gspill_new(
         rs_out(|| {
             let cur = sift_r3_mcxt_current();
             let cxt = pg_mcxt_create(3, cur, c"group spill")?;
-            let sp = Box::into_raw(RsGroupSpill::new(*shape, SpillContext(cxt), buffer_budget));
+            let sp = Box::into_raw(RsGroupSpill::new(&*shape, SpillContext(cxt), buffer_budget));
             let slot = own_in_cx(cxt, sp.cast(), drop_gspill_cb)?;
             (*sp).owner = Some(Registration(slot));
             Ok(sp)
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut sift_abi::handles::SiftGrou
     // SAFETY: caller passes live `sp` and `ht` pointers.
     unsafe {
         rs_void(|| {
-            let s = &mut *sp.cast::<RsGroupSpill>();
+            let s = &mut *sp.cast::<RsGroupSpill<'_>>();
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr());
             let res = s.put_ht(&*ht);
             drop(_old_mcxt);
@@ -295,7 +295,7 @@ pub unsafe fn sift_gspill_put_bucket_ht(
     // SAFETY: caller passes live `sp` and `ht` pointers.
     unsafe {
         rs_void(|| {
-            let s = &mut *sp.cast::<RsGroupSpill>();
+            let s = &mut *sp.cast::<RsGroupSpill<'_>>();
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr());
             let res = s.put_bucket_ht(bucket, &*ht);
             drop(_old_mcxt);
@@ -307,7 +307,7 @@ pub unsafe fn sift_gspill_flush(sp: *mut sift_abi::handles::SiftGroupSpill) {
     // SAFETY: caller passes a live `sp` pointer.
     unsafe {
         rs_void(|| {
-            let s = &mut *sp.cast::<RsGroupSpill>();
+            let s = &mut *sp.cast::<RsGroupSpill<'_>>();
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr());
             let res = s.flush();
             drop(_old_mcxt);
@@ -315,11 +315,11 @@ pub unsafe fn sift_gspill_flush(sp: *mut sift_abi::handles::SiftGroupSpill) {
         });
     }
 }
-pub fn gspill_iter_begin_res(
-    sp: &mut RsGroupSpill,
+pub fn gspill_iter_begin_res<'a, 'shape>(
+    sp: &'a mut RsGroupSpill<'shape>,
     budget: u64,
     consume: bool,
-) -> Result<*mut RsGroupSpillIter<'_>, SiftError> {
+) -> Result<*mut RsGroupSpillIter<'a, 'shape>, SiftError> {
     let cxt = sp.cxt.as_ptr();
     // SAFETY: `cxt` is the live spill memory context owned by `sp`.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
@@ -335,9 +335,9 @@ pub unsafe extern "C" fn sift_gspill_iter_begin(
     consume: bool,
 ) -> *mut SiftGroupSpillIter {
     // SAFETY: caller passes a live `SiftGroupSpill` pointer.
-    rs_out(|| gspill_iter_begin_res(unsafe { &mut *sp.cast::<RsGroupSpill>() }, budget, consume)).cast()
+    rs_out(|| gspill_iter_begin_res(unsafe { &mut *sp.cast::<RsGroupSpill<'_>>() }, budget, consume)).cast()
 }
-pub fn gspill_iter_next_res(it: &mut RsGroupSpillIter<'_>) -> Result<*const CSiftSaltedHT, SiftError> {
+pub fn gspill_iter_next_res(it: &mut RsGroupSpillIter<'_, '_>) -> Result<*const CSiftSaltedHT, SiftError> {
     // SAFETY: `it.sp.cxt.as_ptr()` is the live spill memory context.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(it.sp.cxt.as_ptr()) };
     let res = it.next_ht();
@@ -346,9 +346,9 @@ pub fn gspill_iter_next_res(it: &mut RsGroupSpillIter<'_>) -> Result<*const CSif
 }
 pub unsafe extern "C" fn sift_gspill_iter_next(it: *mut SiftGroupSpillIter) -> *const CSiftSaltedHT {
     // SAFETY: caller passes a live `SiftGroupSpillIter` pointer.
-    rs_out(|| gspill_iter_next_res(unsafe { &mut *it.cast::<RsGroupSpillIter<'_>>() }))
+    rs_out(|| gspill_iter_next_res(unsafe { &mut *it.cast::<RsGroupSpillIter<'_, '_>>() }))
 }
-pub unsafe fn gspill_iter_end_res(it: *mut RsGroupSpillIter<'_>) {
+pub unsafe fn gspill_iter_end_res(it: *mut RsGroupSpillIter<'_, '_>) {
     // SAFETY: caller transfers ownership of `it` created by `gspill_iter_begin_res`.
     unsafe {
         (*it).close();
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_gspill_iter_end(it: *mut SiftGroupSpillIter) {
     // SAFETY: caller transfers ownership of `it`.
     unsafe { gspill_iter_end_res(it.cast()) };
 }
-pub unsafe fn gspill_free_res(sp: *mut RsGroupSpill) {
+pub unsafe fn gspill_free_res(sp: *mut RsGroupSpill<'_>) {
     // SAFETY: caller transfers ownership of `sp` created by `sift_gspill_new`.
     unsafe {
         let s = &mut *sp;
