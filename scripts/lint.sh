@@ -175,6 +175,7 @@ CHECKS+=(
 	'rust-const-dup	python3 -I scripts/check/rust-const-dup.py --selftest && python3 -I scripts/check/rust-const-dup.py'
 	'rust-bare-address	python3 -I scripts/check/rust-bare-address.py --selftest && python3 -I scripts/check/rust-bare-address.py'
 	'rust-exit-borrow	python3 -I scripts/check/rust-exit-borrow.py --selftest && python3 -I scripts/check/rust-exit-borrow.py'
+	'rust-null-ref	python3 -I scripts/check/rust-null-ref.py --selftest && python3 -I scripts/check/rust-null-ref.py'
 	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py --selftest && python3 -I scripts/check/rust-ffi-safety.py'
 	'rust-abi	python3 -I scripts/check/rust-abi.py --selftest && python3 -I scripts/check/rust-abi.py'
 	'c-raises	python3 -I scripts/check/c-raises.py --selftest && python3 -I scripts/check/c-raises.py'

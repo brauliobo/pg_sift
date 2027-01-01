@@ -1,0 +1,30 @@
+# Callbacks that PostgreSQL calls with a null argument. A function is one of them when it is put in the field of that
+# name or its name ends with it, and it has this many parameters.
+# callback	parameters	position	what PostgreSQL passes
+amvacuumcleanup	2	1	stats is NULL when no bulk delete ran
+ambulkdelete	4	1	stats is NULL on the first call of a VACUUM
+amrescan	5	1	keys is NULL for a scan without keys
+amrescan	5	3	orderbys is NULL for a scan without order keys
+scan_begin	6	3	key is NULL when the scan has no keys
+scan_begin	6	4	pscan is NULL for a serial scan
+scan_begin	6	1	snapshot is NULL for an ANALYZE or a sample scan
+scan_rescan	6	1	key is NULL when the scan has no keys
+tuple_insert	5	4	bistate is NULL outside a bulk insert
+tuple_insert_speculative	6	4	bistate is NULL outside a bulk insert
+multi_insert	6	5	bistate may be NULL
+tuple_delete	8	4	crosscheck is InvalidSnapshot outside a referential action
+tuple_update	10	5	crosscheck is InvalidSnapshot outside a referential action
+relation_estimate_size	5	1	attr_widths is NULL when the caller has no use for them
+index_fetch_tuple	6	5	all_dead is NULL when the caller does not ask
+index_build_range_scan	11	10	scan is NULL for a serial build
+relation_copy_for_cluster	10	2	OldIndex is NULL for VACUUM FULL
+ExplainCustomScan	3	1	ancestors is NIL for a node without parents
+planner_hook	4	1	query_string may be NULL
+planner_hook	4	3	boundParams is NULL without parameters
+create_upper_paths_hook	5	4	extra is NULL for most stages
+post_parse_analyze_hook	3	2	jstate is NULL without query ids
+ProcessUtility_hook	8	4	params is NULL without parameters
+ProcessUtility_hook	8	5	queryEnv is NULL without one
+ProcessUtility_hook	8	7	qc is NULL when no completion tag is wanted
+object_access_hook	5	4	arg is NULL for most access types
+assign_hook	2	1	extra is NULL unless the check hook set it
