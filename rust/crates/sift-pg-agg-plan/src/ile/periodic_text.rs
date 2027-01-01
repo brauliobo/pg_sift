@@ -453,22 +453,22 @@ fn text_arm_next(t: &mut RsAggText, i: usize) -> Result<(), SiftError> {
     t.arm_has[i] = has;
     if has && t.arm_pm[i].recheck {
         sift_rs_text_recheck_page(&mut t.arm_pm[i], |blk, off| {
-            let cx = unsafe { McxtRef::from_raw(t.tmp.cast()) };
+            let cx = unsafe { McxtRef::from_raw(leaf_ptr(t.tmp).cast()) };
             let result = cx.switch(|| {
                 native::visibility_bool(
                     1,
-                    t.vis,
-                    t.heap.cast(),
-                    t.index.cast(),
-                    t.info,
-                    t.slot,
-                    t.estate.cast(),
+                    leaf_ptr(t.vis),
+                    leaf_ptr(t.heap).cast(),
+                    t.index.as_ptr().cast(),
+                    leaf_ptr(t.info),
+                    leaf_ptr(t.slot),
+                    leaf_ptr(t.estate).cast(),
                     u64::from(blk),
                     off,
-                    t.plans[i],
+                    leaf_ptr(t.plans[i]).cast(),
                 )
             });
-            let reset = leaf::reset_context(t.tmp);
+            let reset = leaf::reset_context(leaf_ptr(t.tmp));
             result.and_then(|visible| reset.map(|_| visible))
         })?;
     }

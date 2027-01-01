@@ -177,7 +177,7 @@ pub(super) unsafe fn slot_pairs(
                 none.as_mut_ptr(),
             );
             if m > 0 {
-                crate::host::un_pairs_emit(p.cast(), &s.col, &s.elem, &pidx[..m as usize], &eidx[..m as usize]);
+                crate::host::un_pairs_emit(p.cast(), &s.col, &s.elem, &pidx[..m as usize], &eidx[..m as usize])?;
             }
         }
     }

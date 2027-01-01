@@ -272,7 +272,7 @@ unsafe fn sip_build(
         let per_tuple = McxtRef::from_raw(native::custom_state_ptr(ec.cast(), 4, ptr::null_mut())?.cast());
         if let Some(mut builder) = SipBuilder::from_raw(sip) {
             while native::slot_bool(2, scan, slot, ptr::null_mut(), ptr::null_mut(), 0)? {
-                if !native::slot_bool(3, ec.cast(), slot, st.dimqual, ptr::null_mut(), 0)? {
+                if !native::slot_bool(3, ec.cast(), slot, leaf_ptr(st.dimqual), ptr::null_mut(), 0)? {
                     leaf::reset_tuple(ec.cast_const().cast())?;
                     continue;
                 }

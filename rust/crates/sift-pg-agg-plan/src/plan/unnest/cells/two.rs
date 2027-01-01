@@ -395,7 +395,7 @@ pub unsafe fn two_inner_ok(
 ) -> Result<bool, SiftError> {
     unsafe {
         let x_ptr = inner.ext;
-        if !sift_rs_two_inner_header_ok(inner_ptr.as_ref(), allow_vqual, allow_month, allow_ext) {
+        if !sift_rs_two_inner_header_ok(Some(inner), allow_vqual, allow_month, allow_ext) {
             return Ok(false);
         }
         if x_ptr.is_null() {
@@ -429,7 +429,7 @@ pub unsafe fn two_inner_ok(
             return Ok(false);
         }
         let rdim = x_ptr.as_ref().map_or(-1, sift_agg_cells_range_dim);
-        if !inner.vqual.is_null() && !cells_vqual_ok_inner(&*inner_ptr, rdim)? {
+        if !inner.vqual.is_null() && !cells_vqual_ok_inner(inner, rdim)? {
             return Ok(false);
         }
         *elem_dims = 0;

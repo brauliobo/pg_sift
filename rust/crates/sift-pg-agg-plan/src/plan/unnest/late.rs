@@ -93,28 +93,25 @@ unsafe fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> Result<bool, SiftError
     }
 }
 
-pub unsafe fn late_joined_inner(x: &CSiftAggExt) -> Result<bool, SiftError> {
-    // SAFETY: caller provides a live `CSiftAggExt` pointer.
-    unsafe {
-        let mut conds = list_concat(list_copy(x.kexpr.cast_const().cast())?, x.resid.cast_const().cast())?;
-        for d in 0..x.ndims as usize {
-            conds = list_concat(conds, x.on[d].cast_const().cast())?;
-            for k in 0..x.dim[d].nkeys {
-                if sift_agg_late_key(x, &x.dim[d], k) {
-                    return Ok(true);
-                }
-            }
-        }
-        let vars = pull_var_clause(conds, PVC_RECURSE_PLACEHOLDERS)?;
-        for item in crate::plan::unnest::host::list_ptrs(vars) {
-            let vn = node_inspect(item)?;
-            let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
-            if sift_agg_late_col(x, rc.src, rc.slot) {
+pub fn late_joined_inner(x: &CSiftAggExt) -> Result<bool, SiftError> {
+    let mut conds = list_concat(list_copy(x.kexpr.cast_const().cast())?, x.resid.cast_const().cast())?;
+    for d in 0..x.ndims as usize {
+        conds = list_concat(conds, x.on[d].cast_const().cast())?;
+        for k in 0..x.dim[d].nkeys {
+            if sift_agg_late_key(x, &x.dim[d], k) {
                 return Ok(true);
             }
         }
-        Ok(false)
     }
+    let vars = pull_var_clause(conds, PVC_RECURSE_PLACEHOLDERS)?;
+    for item in crate::plan::unnest::host::list_ptrs(vars) {
+        let vn = node_inspect(item)?;
+        let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
+        if sift_agg_late_col(x, rc.src, rc.slot) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 unsafe fn gate_node(p: &CAggPlan, n: NodeOpt<'_>) -> Result<(GateKind, *mut PgNode), SiftError> {

@@ -113,18 +113,16 @@ pub unsafe fn filter_cols(spec: &CSiftAggSpec, skip_dist_nn: bool) -> Result<u64
         Ok(cols)
     }
 }
-pub unsafe fn filter_dims_f2(x: &CSiftAggExt, ldim_out: &mut c_int, kdim_out: &mut c_int) -> Result<bool, SiftError> {
-    unsafe {
-        let mut fb = [0u32; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
-        let mut kb = [0u32; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
-        for d in 0..x.ndims as usize {
-            for k in 0..(x.dim[d].nkeys as usize).min(SIFT_STAR_MAX_KEYS) {
-                fb[d * SIFT_STAR_MAX_KEYS + k] = get_base_type(x.dim[d].ftype[k])?;
-                kb[d * SIFT_STAR_MAX_KEYS + k] = get_base_type(x.dim[d].ktype[k])?;
-            }
+pub fn filter_dims_f2(x: &CSiftAggExt, ldim_out: &mut c_int, kdim_out: &mut c_int) -> Result<bool, SiftError> {
+    let mut fb = [0u32; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+    let mut kb = [0u32; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
+    for d in 0..x.ndims as usize {
+        for k in 0..(x.dim[d].nkeys as usize).min(SIFT_STAR_MAX_KEYS) {
+            fb[d * SIFT_STAR_MAX_KEYS + k] = get_base_type(x.dim[d].ftype[k])?;
+            kb[d * SIFT_STAR_MAX_KEYS + k] = get_base_type(x.dim[d].ktype[k])?;
         }
-        Ok(x_ptr.as_ref().is_some_and(|ext| sift_rs_un_filter_dims_f2(ext, &fb, &kb, ldim_out, kdim_out)))
     }
+    Ok(sift_rs_un_filter_dims_f2(x, &fb, &kb, ldim_out, kdim_out))
 }
 fn safe_subplan_walk(n: *const PgNode, own_params: NodeOpt<'_>, bad: &mut bool) -> Result<bool, SiftError> {
     if n.is_null() {

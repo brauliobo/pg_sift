@@ -1,5 +1,5 @@
 use crate::abi::consts::SSC_STR;
-use crate::hooks::{agg_class_of_oid, sift_gather_width, sift_rs_un_dim_pay_vec_type, sift_vec_gather};
+use crate::hooks::{agg_class_of_oid, gather_rows, sift_gather_width, sift_rs_un_dim_pay_vec_type};
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{

@@ -129,7 +129,7 @@ unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), Si
                         )?;
                     }
                 }
-                crate::plan::dim::keyed::drop_slot(group.cast())?;
+                crate::plan::host::pg::drop_slot(group.cast())?;
                 if let Some(first) = st.first.take() {
                     st.done = first.finish();
                 }

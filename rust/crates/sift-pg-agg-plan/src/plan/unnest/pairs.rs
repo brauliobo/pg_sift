@@ -404,7 +404,7 @@ pub unsafe fn un_pairs_emit(
     elems: &[CSiftVec],
     parents: &[u32],
     elements: &[u32],
-) {
+) -> Result<(), SiftError> {
     unsafe {
         sift_rs_un_pairs_gather(SiftRsUnPairsGatherArgs {
             ncols: up.ncols,
@@ -420,7 +420,7 @@ pub unsafe fn un_pairs_emit(
             eidx: elements.as_ptr(),
             bs: &mut up.bs,
             m: parents.len() as u32,
-        });
+        })?;
         crate::hooks::sift_agg_pipe_run(up.pipe, up.out.as_ptr(), &raw mut up.bs);
     }
     Ok(())
