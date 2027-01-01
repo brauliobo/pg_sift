@@ -171,7 +171,12 @@ extern SiftStatus sift_ap_pipe_sink(void *pipe, void *batch, void *keys, void *a
 extern SiftStatus sift_ap_quals_keys(void *ops, void *quals, void *keys, void *count, bool *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_zone_compile(void *ops, void *heap, void *index_quals, void *json_quals, void *context, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_zone_bind(void *ops, void *heap, void *quals, void *econtext, SiftErrBuf *err);
-extern SiftStatus sift_ap_key_members(void *ops, void *heap, void *index_rel, int ord, void *snap, uint32 key_type, void *keys, int nkeys, uint32 member_type, void *quals, int nquals, void *context, bool by_key, void *members, void *router, SiftErrBuf *err);
+extern SiftStatus sift_ap_key_members(void *ops, void *heap, void *index_rel,
+									  int ord, void *snap, uint32 key_type,
+									  void *keys, int nkeys, uint32 member_type,
+									  void *quals, int nquals, void *context,
+									  bool by_key, void *members, void *router,
+									  SiftErrBuf *err);
 extern SiftStatus sift_ap_router_counts(void *ops, void *router, void *kept, void *total, SiftErrBuf *err);
 extern SiftStatus sift_ap_range_prune(void *ops, uint32 index_oid, void *quals, double *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_preagg_answered(void *ops, uint32 relid, bool is_table, void *spec, void *quals, double *out, SiftErrBuf *err);

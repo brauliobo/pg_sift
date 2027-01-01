@@ -52,8 +52,16 @@ AP_PG_CALL(sift_ap_zone_compile, (void *ops, void *heap, void *index_quals, void
 	*out = ((SiftZoneOps *) ops)->compile_quals(heap, index_quals, json_quals, context))
 AP_PG_CALL(sift_ap_zone_bind, (void *ops, void *heap, void *quals, void *econtext, SiftErrBuf *err),
 	((SiftZoneOps *) ops)->bind_quals(heap, quals, econtext))
-AP_PG_CALL(sift_ap_key_members, (void *ops, void *heap, void *index_rel, int ord, void *snap, uint32 key_type, void *keys, int nkeys, uint32 member_type, void *quals, int nquals, void *context, bool by_key, void *members, void *router, SiftErrBuf *err),
-	((SiftScopeOps *) ops)->key_members(heap, index_rel, ord, snap, key_type, keys, nkeys, member_type, quals, nquals, context, by_key, members, router))
+AP_PG_CALL(sift_ap_key_members,
+		   (void *ops, void *heap, void *index_rel, int ord, void *snap,
+			uint32 key_type, void *keys, int nkeys, uint32 member_type,
+			void *quals, int nquals, void *context, bool by_key,
+			void *members, void *router, SiftErrBuf *err),
+		   ((SiftScopeOps *) ops)->key_members(heap, index_rel, ord, snap,
+											  key_type, keys, nkeys,
+											  member_type, quals, nquals,
+											  context, by_key, members,
+											  router))
 AP_PG_CALL(sift_ap_router_counts, (void *ops, void *router, void *kept, void *total, SiftErrBuf *err),
 	((SiftScopeOps *) ops)->router_counts(router, kept, total))
 AP_PG_CALL(sift_ap_range_prune, (void *ops, uint32 index_oid, void *quals, double *out, SiftErrBuf *err),

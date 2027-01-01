@@ -58,7 +58,11 @@ typedef struct ApTreeBuf {
 	bool		apply;
 } ApTreeBuf;
 typedef struct ApCbCtx {
-    union { ApWalk walk; ApMutate mutate; };
+	union
+	{
+		ApWalk		walk;
+		ApMutate	mutate;
+	};
 	void	   *ctx;
 	SiftStatus	st;
 	SiftErrBuf *err;
