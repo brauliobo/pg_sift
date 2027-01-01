@@ -3,8 +3,9 @@
 #   - rd_amcache, the slot the relcache frees whenever it reloads the entry, is touched only by the files that own an accessor of it
 #     (col/am/rel.c sift_col_rel, bm25/wbuf.c get_hint, agg/stub_src.c, table/f1/store.c sift_tbl_rel, which only tests it for NULL): every other file asks the accessor at the point of use;
 #   - a local that keeps the result of the accessor, `SiftColRel *r = sift_col_rel(index)`, is a pointer into memory the relcache frees: it
-#     is read after a lock or a catalog read only if the entry was fetched again. A site says why none comes between the fetch and its last
-#     use (or takes sift_col_rel_private, which is not flagged); the earlier report, sift.col_verify and the cost estimate of a scan all kept one;
+#     is read after a lock, a catalog read, a relation open or a detoast only if the entry was fetched again. The scan follows a list of
+#     those calls and the C helpers that reach them. A comment is only for a site the scan cannot see, and a comment the scan does not need
+#     is an error. sift_col_rel_private is not flagged; the earlier report, sift.col_verify and the cost estimate of a scan all kept one;
 #   - a loop `for (int64 k = lo; k <= hi; k++)` over a 64-bit counter never ends when hi is the largest value of the type (the key loop of
 #     the point directory ran past its array on `timestamp = 'infinity'`): count the iterations, or say why hi is bounded.
 #   A 64-bit loop whose condition also bounds the counter with `<` is fine. Any other site says `check-memory: allow <why>` in a comment on
@@ -76,7 +77,16 @@ MESSAGES = {
     "rowbuf_unbudgeted": "{n} sift_rowbuf_new() site(s) in a file with no memory budget (scripts/check/memory-static.allow allows {have}): flush the rows at a mem_bytes budget from sift_mem_budget_bytes(), or say what bounds them",
     "rowbuf_notrim": "{n} sift_rowbuf_new() site(s) in a file that never calls sift_mem_release_os() (scripts/check/memory-static.allow allows {have}): return the memory of every flushed batch to the OS",
 }
-held = re.compile(r"\bSiftColRel\s*\*\s*\w+\s*=\s*sift_col_rel\(")
+held = re.compile(r"\bSiftColRel\s*\*\s*(\w+)\s*=\s*sift_col_rel\(")
+held_danger = re.compile(
+    r"\b(?:PG_DETOAST_DATUM(?:_PACKED|_SLICE|_COPY)?|heap_getattr|slot_getattr|fastgetattr|"
+    r"heap_open|heap_openrv|relation_open|index_open|table_open|try_relation_open|try_heap_open|"
+    r"LockRelation(?:Oid|Id)?|SearchSysCache\w*|systable_\w+|RelationGetIndexPredicate|"
+    r"RelationGetIndexExpressions|AcceptInvalidationMessages|sift_col_test_inval|"
+    r"sift_f2_journal_key|sift_col_datum_values(?:_att)?|sift_col_make_row)\s*\("
+)
+INDIRECT = re.compile(r"\(\s*\*\s*\w+\s*\)\s*\(")
+FUNC_START = re.compile(r"^([A-Za-z_]\w*)\s*\(")
 APPEND_CB = re.compile(r"^(\w+)\(void \*\w+, const void \*\w+, uint64 \w+\)$")
 FUNC_DEF = re.compile(r"^(\w+)\(.*\)?$")
 CALL = re.compile(r"\b(\w+)\s*\(")
@@ -138,10 +148,101 @@ def code_of(line):
     return STRING.sub('""', line).split("//")[0]
 
 
+def brace_delta(code):
+    return BLOCK_COMMENT.sub("", code).count("{") - BLOCK_COMMENT.sub("", code).count("}")
+
+
+def held_comment(lines, i):
+    return "check-memory: allow" in lines[i] or (i and "check-memory: allow" in lines[i - 1])
+
+
+def c_bodies(lines):
+    bodies, name, start, depth, opened = {}, None, 0, 0, False
+    for i, line in enumerate(lines):
+        code = code_of(line)
+        if name is None:
+            m = FUNC_START.match(line)
+            if m and not line.lstrip().startswith(("if", "for", "while", "switch", "return")):
+                name, start, depth, opened = m.group(1), i, 0, False
+        if name is None:
+            continue
+        depth += brace_delta(code)
+        opened = opened or "{" in code
+        if opened and depth <= 0:
+            bodies.setdefault(name, []).append("\n".join(code_of(l) for l in lines[start : i + 1]))
+            name = None
+    return bodies
+
+
+def danger_helpers(trees):
+    bodies = {}
+    for lines in trees:
+        for name, parts in c_bodies(lines).items():
+            bodies.setdefault(name, []).extend(parts)
+    helpers, changed = set(), True
+    while changed:
+        changed = False
+        for name, parts in bodies.items():
+            if name in helpers:
+                continue
+            text = "\n".join(parts)
+            if held_danger.search(text) or any(re.search(r"\b" + re.escape(h) + r"\s*\(", text) for h in helpers):
+                helpers.add(name)
+                changed = True
+    return helpers
+
+
+def held_state(lines, start, var, helpers):
+    use = re.compile(r"\b" + re.escape(var) + r"\b")
+    again = re.compile(r"\b" + re.escape(var) + r"\s*=\s*sift_col_rel\(")
+    loop = re.compile(r"\b(?:for|while)\s*\(")
+    depth = 0
+    for line in lines[: start + 1]:
+        depth += brace_delta(code_of(line))
+    uses, dangers, unknown, stack, pending = [], [], [], [], False
+    for j in range(start + 1, len(lines)):
+        code = code_of(lines[j])
+        if again.search(code):
+            break
+        if loop.search(code):
+            pending = True
+        here = tuple(s[0] for s in stack)
+        opened = BLOCK_COMMENT.sub("", code).count("{")
+        closed = BLOCK_COMMENT.sub("", code).count("}")
+        if pending and opened:
+            stack.append((j, depth + opened))
+            pending = False
+            here = tuple(s[0] for s in stack)
+        if use.search(code):
+            uses.append((j, here))
+        if held_danger.search(code) or any(re.search(r"\b" + re.escape(h) + r"\s*\(", code) for h in helpers):
+            dangers.append((j, here))
+        elif INDIRECT.search(code) or re.search(r"\b[A-Z][A-Z0-9_]{2,}\s*\(", code):
+            unknown.append(j)
+        depth += opened - closed
+        while stack and depth < stack[-1][1]:
+            stack.pop()
+        if depth <= 0:
+            break
+    stale = any(u > d for d, _ in dangers for u, _ in uses) or any(set(dl) & set(ul) for _, dl in dangers for _, ul in uses)
+    last = max((u for u, _ in uses), default=start)
+    unseen = any(start < j <= last for j in unknown)
+    return stale, unseen
+
+
 def scan(src, allow=None, strict=False):
     bad, files = [], 0
     sites = collections.Counter()
     pg_dir = os.path.join(os.path.dirname(src), "postgres")
+    trees = []
+    for base in (src, pg_dir):
+      if not os.path.isdir(base): continue
+      for root, _, names in os.walk(base):
+        for name in sorted(names):
+            if name.endswith(".c"):
+                with open(os.path.join(root, name), encoding="utf-8") as f:
+                    trees.append(f.read().split("\n"))
+    helpers = danger_helpers(trees)
     for base in (src, pg_dir):
       if not os.path.isdir(base): continue
       for root, _, names in os.walk(base):
@@ -159,9 +260,19 @@ def scan(src, allow=None, strict=False):
             budgeted = bool(ROWBUF_BUDGET.search("\n".join(code_of(l) for l in lines)))
             trims = any("sift_mem_release_os" in code_of(l) for l in lines)
             for i, line in enumerate(lines):
+                code = code_of(line)
+                m = held.search(code)
+                if m:
+                    stale, unseen = held_state(lines, i, m.group(1), helpers)
+                    commented = held_comment(lines, i)
+                    if stale:
+                        bad.append(f"{rel}:{i + 1}: a local kept from sift_col_rel() is read after a lock, a catalog read, a relation open or a detoast: fetch it again after that call")
+                    elif unseen and not commented:
+                        bad.append(f"{rel}:{i + 1}: a local kept from sift_col_rel() crosses a call the scan cannot see: fetch it where it is used, or allow with the reason nothing of the kind comes before its last use")
+                    elif not unseen and commented:
+                        bad.append(f"{rel}:{i + 1}: check-memory allow is not needed: the scan sees no lock, catalog read, relation open or detoast before the last use of this sift_col_rel() local")
                 if "check-memory: allow" in line or (i and "check-memory: allow" in lines[i - 1]):
                     continue
-                code = code_of(line)
                 if code.lstrip().startswith(("/*", "*")):
                     continue
                 for rule, rx in STATIC_RULES.items():
@@ -171,8 +282,6 @@ def scan(src, allow=None, strict=False):
                     sites[("rowbuf_unbudgeted" if not budgeted else "rowbuf_notrim", rel)] += 1
                 if amcache.search(code) and rel not in AMCACHE_FILES:
                     bad.append(f"{rel}:{i + 1}: rd_amcache outside its accessors ({', '.join(sorted(AMCACHE_FILES))}): the relcache frees it on every reload, ask the accessor where it is used")
-                if held.search(code):
-                    bad.append(f"{rel}:{i + 1}: a local kept from sift_col_rel(): the relcache frees that state on every reload (a lock, a catalog read); fetch it where it is used, take sift_col_rel_private, or allow with the reason nothing of the kind comes before its last use")
                 m = alloc.search(code)
                 if m and not allocs_ok and name.endswith(".c"):
                     args = code[m.end():]
@@ -254,9 +363,11 @@ def selftest():
         "b.c": "for (int64 k = lo; k <= hi && k < n; k++)\n",
         "c.c": "/* check-memory: allow hi is an int32 */\nfor (int64 k = lo; k <= hi; k++)\n",
         "d.c": "for (int k = lo; k <= hi; k++)\n",
-        "f.c": "SiftColRel *r = sift_col_rel(index);\n",
+        "f.c": "void\nf(void)\n{\n\tSiftColRel *r = sift_col_rel(index);\n\tfor (int a = 0; a < r->natts; a++) {\n\t\tif (r->attlen[a + 1] == -1)\n\t\t\tdetoasted[a] = PointerGetDatum(PG_DETOAST_DATUM(values[a]));\n\t}\n}\n",
+        "f2.c": "void\nf2(void)\n{\n\tTupleDesc desc = RelationGetDescr(rel);\n\tint natts = desc->natts;\n\tfor (int a = 0; a < natts; a++)\n\t\tif (TupleDescAttr(desc, a)->attlen == -1)\n\t\t\tdetoasted[a] = PointerGetDatum(PG_DETOAST_DATUM(values[a]));\n\tnatts = sift_col_rel(rel)->natts;\n}\n",
         "g.c": "SiftColRel *r = sift_col_rel_private(index, cx);\n",
-        "h.c": "/* check-memory: allow nothing is read between the fetch and the copy */\nSiftColRel *r = sift_col_rel(index);\n",
+        "h.c": "void\nh(void)\n{\n\t/* check-memory: allow nothing is read between the fetch and the copy */\n\tSiftColRel *r = sift_col_rel(index);\n\tx = r->natts;\n}\n",
+        "h2.c": "void\nhelp(void)\n{\n\tPG_DETOAST_DATUM(v);\n}\nvoid\nh2(void)\n{\n\tSiftColRel *r = sift_col_rel(index);\n\thelp();\n\tx = r->natts;\n}\n",
         "e.c": "for (uint64 w = 0; w <= m; w++) /* check-memory: allow m is a table size */\n",
         "p.c": "e = palloc(n * sizeof(PointEnt));\nq = palloc(nrows * sizeof(uint32));\n",
         "q.c": "w = MemoryContextAllocHuge(cx, nrows * 8);\nz = palloc(ncols * sizeof(int));\n",
@@ -277,7 +388,7 @@ def selftest():
     extra_allocs = ("palloc_object(int)", "palloc0_object(int)", 'pstrdup("text")', "repalloc(w->buf, 8)")
     for i, alloc in enumerate(extra_allocs):
         cases[f"alloc{i}.c"] = f"void\nw_write(void *arg, const void *bytes, uint64 len)\n{{\n\tw->buf = {alloc};\n}}\n"
-    want = {"col/other.c", "a.c", "f.c", "p.c", "t.c", "u.c", "w1.c", "w3.c", "w4.c", "w5.c", *(f"alloc{i}.c" for i in range(len(extra_allocs)))}
+    want = {"col/other.c", "a.c", "f.c", "h.c", "h2.c", "p.c", "t.c", "u.c", "w1.c", "w3.c", "w4.c", "w5.c", *(f"alloc{i}.c" for i in range(len(extra_allocs)))}
     with tempfile.TemporaryDirectory() as d:
         for name, text in cases.items():
             os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)

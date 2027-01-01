@@ -589,7 +589,7 @@ SiftStatus sift_pg_f1_damage_relation(const char *msg, Relation index, const cha
 SiftStatus sift_pg_f1_buffer_relation(void *ptr, void *hint_out, uint64 *out_result, void **out_ptr2, void **out_hint_out, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		*out_hint_out = hint_out;
-		const SiftColRel *r = sift_col_rel(ptr); /* check-memory: allow no lock or catalog read before last use */
+		const SiftColRel *r = sift_col_rel(ptr);
 		*out_result = (*out_ptr2 = (void *) r->schema, *(SiftCWbufHint *) *out_hint_out = r->f1->hint, 0);
 	}
 	SIFT_HOST_CATCH();

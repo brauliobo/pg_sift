@@ -430,7 +430,6 @@ SiftStatus sift_f2t_storage(F2tStorage *c, SiftErrBuf *err)
 		Relation rel = c->relation;
 		if (c->kind == 0)
 	{
-		/* check-memory: allow no lock or catalog read before field reads */
 		SiftColRel *r = sift_col_rel(rel);
 		c->store = r;
 		c->schema = r->schema;

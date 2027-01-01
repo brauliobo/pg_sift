@@ -620,7 +620,7 @@ SiftStatus sift_pg_f1_private_relation(void *ptr, bool flag, void *cx, uint64 *o
 }
 SiftStatus sift_pg_f1_relation_info(void *ptr, void *old_rel, int64 *out_num, void **out_ptr2, bool *out_flag, int64 *out_num2, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
-		SiftColRel *r = sift_col_rel(ptr); /* check-memory: allow no lock or catalog read before last use */
+		SiftColRel *r = sift_col_rel(ptr);
 		int			cl = sift_col_int_cut_leaf(r);
 		*out_num = cl;
 		if (cl >= 0) {
@@ -634,7 +634,7 @@ SiftStatus sift_pg_f1_relation_info(void *ptr, void *old_rel, int64 *out_num, vo
 SiftStatus sift_pg_f1_track_info(void *ptr, void *heap, uint64 *out_result, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		Relation	idx = ptr;
-		SiftColRel *r = sift_col_rel(idx); /* check-memory: allow no lock or catalog read before last use */
+		SiftColRel *r = sift_col_rel(idx);
 		*out_result = !r->rowkey || (sift_col_row_key_notnull(heap, idx->rd_index->indkey.values[r->rowkey_attno - 1]) && OidIsValid(sift_col_row_key_unique(heap, idx->rd_index->indkey.values[r->rowkey_attno - 1])));
 	}
 	SIFT_HOST_CATCH();

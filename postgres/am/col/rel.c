@@ -324,7 +324,7 @@ SIFT_PG_LEAF(sift_root_pg_options,
 		(*arg_b4) = cr->stale;
 		(*arg_b5) = sift_col_key_cut(cr);
 	} else if (k == 4) {
-		SiftColRel *cr = sift_col_rel(rel);	/* check-memory: allow no lock or catalog read before last use */
+		SiftColRel *cr = sift_col_rel(rel);
 		(*arg_p1) = (void *) cr->meta.cols;
 		(*arg_p2) = cr->first;
 		(*arg_p3) = cr->nleaves;

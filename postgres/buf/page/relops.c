@@ -140,8 +140,6 @@ typedef struct RootBuildRel {
 SiftStatus f2r_build_rel(Relation rel, PRelBuildCtx *ctx, RootBuildRel *out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		/* check-memory: allow no lock or catalog read before last use */
-		/* check-memory: allow no lock or catalog read before last use */
 		SiftColRel *r = sift_col_rel(rel);
 		ctx->cached = r->f2;
 		if (!ctx->cached) {

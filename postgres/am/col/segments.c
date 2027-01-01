@@ -189,7 +189,7 @@ void sift_pg_f1_cube_group_limit(uint64 *out_result) { *out_result = (uint64) si
 SiftStatus sift_pg_f1_cbatch_add_from(void *dst, void *src, uint64 value, SiftErrBuf *err) { CF_TRY(err, sift_cbatch_add_from(dst, src, (uint32) value)); }
 SiftStatus sift_pg_f1_col_rel(void *ptr, void *cut_out, uint64 *out_result, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
-		const SiftColRel *r = sift_col_rel(ptr); /* check-memory: allow no lock or catalog read before last use */
+		const SiftColRel *r = sift_col_rel(ptr);
 		if (r->f1->ncut > 0 && cut_out != NULL)
 			memcpy(cut_out, r->f1->cut, (Size) r->f1->ncut * sizeof(int));
 		*out_result = (uint64) r->f1->ncut;
