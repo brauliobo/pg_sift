@@ -440,8 +440,9 @@
 4	fn	sift_f2i_pg_emit_buffer_try
 8	fn	sift_f2r_pg_alloc_io_aligned_try
 12	fn	sift_f2r_pg_blk_alloc_cb_try
-10	fn	sift_f2r_pg_chain_fill_cb_try
+8	fn	sift_f2r_pg_chain_fill_cb_try
 7	fn	sift_f2r_pg_ext_lock_zero_try
+8	fn	sift_f2r_pg_pages_fill_cb_try
 9	fn	sift_f2s3_chk_part_open_try
 11	fn	sift_f2s3_jrnl_ops_inserted_rows
 15	fn	sift_f2s3_jrnl_ops_vouches

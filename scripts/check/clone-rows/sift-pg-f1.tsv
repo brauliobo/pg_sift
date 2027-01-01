@@ -565,6 +565,7 @@
 1	text	invalid column unit: the TID directory of a key-cut unit doe
 1	text	is not a column of the index
 1	text	key_order is a list of column names: \"%\
+1	text	missing scope run schema
 1	text	not an integer, date or timestamp column
 1	text	olumn \"%\" holds a value the stored form cannot hold
 1	text	olumn track triggers enabled again

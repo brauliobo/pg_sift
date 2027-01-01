@@ -46,12 +46,8 @@ use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::runtime::par_run::{CParOps, CParRange};
 /* ---- 4. SiftAggPinRun ---- */
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct PinWorkerRows {
-    rows: u64,
-    pad: [u8; 56],
-}
+use super::kinds::ParWorkerRowCounter;
+use core::sync::atomic::Ordering::Relaxed;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggPinRun {
@@ -65,7 +61,7 @@ pub struct CSiftAggPinRun {
     fed: u32,
     npending: u32,
     pending: *mut u32,
-    w: [PinWorkerRows; SIFT_PAR_MAX_THREADS],
+    w: [ParWorkerRowCounter; SIFT_PAR_MAX_THREADS],
 }
 unsafe extern "C" fn pin_emit_cb(a: *mut c_void, w: c_int, r: *const CSiftParGroupRow) {
     unsafe { sift_agg_gsink_emit(((*a.cast::<CSiftAggPinRun>()).sink).cast(), w, &*r) };
@@ -89,7 +85,7 @@ unsafe extern "C" fn pin_fill_cb(
         }
         let wi = w as usize;
         if wi < SIFT_PAR_MAX_THREADS {
-            (*r).w[wi].rows += u64::from((*o).n);
+            (*r).w[wi].rows.fetch_add(u64::from((*o).n), Relaxed);
         }
         true
     })
@@ -313,7 +309,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                 }
                                 let stats = &mut *r_ref.stats;
                                 for t in 0..(nt as usize) {
-                                    stats.rows += r_ref.w[t].rows;
+                                    stats.rows += r_ref.w[t].rows.load(Relaxed);
                                 }
                                 for &job in opt_slice(r_ref.pending, r_ref.npending as usize) {
                                     c_try(|| sift_pin_win_replay(r_ref.win, job))?;

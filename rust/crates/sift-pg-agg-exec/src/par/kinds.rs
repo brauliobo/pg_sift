@@ -28,14 +28,15 @@ use crate::shared::externs::sift_f2e_pg_collate_is_c;
 use crate::shared::plan::par_compute::CParSizes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
 use sift_agg_exec::unnest::plan::par_distinct_direct_slots;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::sys::runtime::par_run::{CParArenas, CParOps};
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct ParWorkerRowCounter {
-    rows: u64,
+#[derive(Debug)]
+pub(super) struct ParWorkerRowCounter {
+    pub(super) rows: AtomicU64,
     pad: [u8; 56],
 }
 /// C-ABI mirror of `SiftAggParScan` (`src/agg/par/ffi.h`).
@@ -53,20 +54,16 @@ pub struct CSiftAggParScan {
     pub sh: CParShape,
     pub op: *mut sift_abi::PgNode,
     pub finishing: bool,
-    pub next_job: u32,
+    pub next_job: AtomicU32,
     pub job_of: *mut u32,
-    pub npending: u32,
+    pub npending: AtomicU32,
     pub pending: *mut u32,
     w: [ParWorkerRowCounter; SIFT_PAR_MAX_THREADS],
 }
 impl CSiftAggParScan {
     #[inline]
-    pub fn worker_rows(&self, t: usize) -> u64 {
-        self.w[t].rows
-    }
-    #[inline]
-    pub unsafe fn worker_rows_ptr(this: *mut Self, t: usize) -> *mut u64 {
-        unsafe { &raw mut (*this).w[t].rows }
+    pub(super) fn worker_rows(&self, worker: c_int) -> &AtomicU64 {
+        &self.w[worker as usize].rows
     }
 }
 /// C-ABI mirror of `ParKind` (`src/agg/par/ffi.h`).
@@ -147,8 +144,8 @@ unsafe fn dist_fill(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<CSiftAggParScan>();
-        sift_rs_par_dist_fill(&*p.spec, &p.sh, p.win, lo, &mut *sc, &mut *b, &mut p.w[worker as usize].rows, &mut *err)
+        let p = &*arg.cast::<CSiftAggParScan>();
+        sift_rs_par_dist_fill(&*p.spec, &p.sh, p.win, lo, &mut *sc, &mut *b, p.worker_rows(worker), &mut *err)
     }
 }
 unsafe fn dist_setup(p: &mut CSiftAggParScan) {
@@ -369,15 +366,15 @@ unsafe fn rows_fill(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<CSiftAggParScan>();
-        sift_rs_par_rows_fill(&p.sh, p.win, lo, &mut *sc, &mut *out, &mut p.w[worker as usize].rows, &mut *err)
+        let p = &*arg.cast::<CSiftAggParScan>();
+        sift_rs_par_rows_fill(&p.sh, p.win, lo, &mut *sc, &mut *out, p.worker_rows(worker), &mut *err)
     }
 }
 unsafe fn rows_emit(arg: *mut c_void, row: *const CSiftParRowsRow) {
     unsafe {
         let p = &*arg.cast::<CSiftAggParScan>();
         let row = &*row;
-        if p.finishing && p.npending > 0 {
+        if p.finishing && p.npending.load(Relaxed) > 0 {
             return;
         }
         let mut str_ptrs = [ptr::null::<c_char>(); SIFT_PAR_ROWS_MAX_KEYS];

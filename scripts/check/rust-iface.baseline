@@ -61,8 +61,8 @@ sift-pg-agg-abi out_param 3
 sift-pg-agg-abi raw_ptr 32
 sift-pg-agg-exec extern_c 500
 sift-pg-agg-exec many_args 172
-sift-pg-agg-exec out_param 317
-sift-pg-agg-exec raw_ptr 3331
+sift-pg-agg-exec out_param 316
+sift-pg-agg-exec raw_ptr 3329
 sift-pg-agg-plan extern_c 714
 sift-pg-agg-plan many_args 244
 sift-pg-agg-plan out_param 370
@@ -94,7 +94,7 @@ sift-pg-f1 raw_ptr 2918
 sift-pg-f2-agg extern_c 247
 sift-pg-f2-agg many_args 235
 sift-pg-f2-agg out_param 331
-sift-pg-f2-agg raw_ptr 2513
+sift-pg-f2-agg raw_ptr 2507
 sift-pg-f2-scope extern_c 42
 sift-pg-f2-scope many_args 90
 sift-pg-f2-scope out_param 76
@@ -104,9 +104,9 @@ sift-pg-f2-scope-maint many_args 481
 sift-pg-f2-scope-maint out_param 1428
 sift-pg-f2-scope-maint raw_ptr 4663
 sift-pg-f2-storage extern_c 852
-sift-pg-f2-storage many_args 475
-sift-pg-f2-storage out_param 1153
-sift-pg-f2-storage raw_ptr 5574
+sift-pg-f2-storage many_args 474
+sift-pg-f2-storage out_param 1152
+sift-pg-f2-storage raw_ptr 5573
 sift-pg-f2-storage-maint extern_c 69
 sift-pg-f2-storage-maint many_args 17
 sift-pg-f2-storage-maint out_param 16

@@ -11,6 +11,7 @@ use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::{
     pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi,
@@ -87,7 +88,7 @@ pub unsafe fn sift_rs_par_grp_fill(
     lo: u32,
     sc: &mut CSiftArena,
     o: &mut CSiftParGroupBatch,
-    rows_out: &mut u64,
+    rows_out: &AtomicU64,
     err: &mut CSiftErr,
 ) -> bool {
     unsafe {
@@ -130,7 +131,7 @@ pub unsafe fn sift_rs_par_grp_fill(
                         hint = hint.with_fsum(fvals, f_isnull);
                     }
                     set_dict_batch_hint(hint);
-                    *rows_out += u64::from(nact);
+                    rows_out.fetch_add(u64::from(nact), Relaxed);
                     o.n = nact;
                     return true;
                 }
@@ -249,7 +250,7 @@ pub unsafe fn sift_rs_par_grp_fill(
                 m += 2;
             }
         }
-        *rows_out += nact as u64;
+        rows_out.fetch_add(u64::from(nact), Relaxed);
         o.n = nact;
         true
     }
@@ -261,7 +262,7 @@ pub unsafe fn sift_rs_par_dist_fill(
     lo: u32,
     sc: &mut CSiftArena,
     out: &mut CSiftParDistinctBatch,
-    rows_out: &mut u64,
+    rows_out: &AtomicU64,
     err: &mut CSiftErr,
 ) -> bool {
     unsafe {
@@ -362,7 +363,7 @@ pub unsafe fn sift_rs_par_dist_fill(
                 out.vnull = nl;
             }
         }
-        *rows_out += nact as u64;
+        rows_out.fetch_add(u64::from(nact), Relaxed);
         out.n = nact;
         true
     }
@@ -373,7 +374,7 @@ pub unsafe fn sift_rs_par_rows_fill(
     lo: u32,
     sc: &mut CSiftArena,
     out: &mut CSiftParRowsBatch,
-    rows_out: &mut u64,
+    rows_out: &AtomicU64,
     err: &mut CSiftErr,
 ) -> bool {
     unsafe {
@@ -426,7 +427,7 @@ pub unsafe fn sift_rs_par_rows_fill(
                 );
             }
         }
-        *rows_out += nact as u64;
+        rows_out.fetch_add(u64::from(nact), Relaxed);
         let o = &mut *out;
         o.n = nact;
         o.tid = tid;

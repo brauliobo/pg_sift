@@ -118,6 +118,7 @@
 4	fn	ctrl_mut
 18	fn	datum_column
 16	fn	derive_row_step
+14	fn	dist_fill
 5	fn	dist_valued
 7	fn	drain_tiered_cb
 15	fn	dt_fused_spill_of

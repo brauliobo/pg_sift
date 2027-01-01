@@ -97,8 +97,7 @@
 12	fn	fold_cell_count_only
 14	fn	from_ref
 20	fn	get_or_open_lookup_cache
-9	fn	gran_tids
-4	fn	host_alloc_in
+7	fn	gran_tids
 17	fn	in_list_qual
 13	fn	int_dim_pred
 29	fn	jmember_single_key
@@ -151,7 +150,6 @@
 12	fn	sift_agg_map_dim_batch_reset
 7	fn	sift_agg_map_dim_kdim_next
 6	fn	sift_agg_preagg_cube_is_day_for_leaf
-16	fn	sift_agg_preagg_dist_dvals_grow
 27	fn	sift_agg_preagg_map_injective
 8	fn	sift_agg_scan_morsel_set_cdview
 14	fn	sift_col_delta_patch_next

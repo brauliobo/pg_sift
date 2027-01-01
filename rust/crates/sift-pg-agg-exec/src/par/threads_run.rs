@@ -33,6 +33,7 @@ use crate::shared::plan::par_compute::CParSizes;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::sync::atomic::Ordering::Relaxed;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_agg_exec::par::threads_pack::par_add_leaf_slot;
@@ -120,17 +121,17 @@ pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
 }
 /* ---- SiftParOps callbacks for SiftAggParScan ---- */
 fn op_partial(p: &CSiftAggParScan) -> bool {
-    p.npending > 0 && p.sh.kind.is_some_and(|k| k.drains || k.partial.is_some())
+    p.npending.load(Relaxed) > 0 && p.sh.kind.is_some_and(|k| k.drains || k.partial.is_some())
 }
 unsafe extern "C" fn op_feed(vp: *mut c_void, it: u32) -> bool {
     unsafe {
-        let p = &mut *vp.cast::<CSiftAggParScan>();
+        let p = &*vp.cast::<CSiftAggParScan>();
         let jobs = sift_pin_win_items(p.win.cast());
-        let mut job = p.next_job;
+        let mut job = p.next_job.load(Relaxed);
         if let Some(skip_fn) = p.sh.kind.and_then(|k| k.skip) {
             job = (job..jobs).find(|&j| !skip_fn(p, j)).unwrap_or(jobs);
         }
-        p.next_job = (job + 1).min(jobs);
+        p.next_job.store((job + 1).min(jobs), Relaxed);
         if job >= jobs {
             return false;
         }
@@ -145,9 +146,9 @@ unsafe extern "C" fn op_fb(vp: *mut c_void, it: u32) {
     unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         let job = *(*p).job_of.add(it as usize);
-        let np = (*p).npending as usize;
+        let np = (*p).npending.load(Relaxed) as usize;
         *(*p).pending.add(np) = job;
-        (*p).npending = (np + 1) as u32;
+        (*p).npending.store((np + 1) as u32, Relaxed);
     }
 }
 unsafe extern "C" fn op_p1(
@@ -371,7 +372,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     if (*p).op.is_null() {
                         return Ok(false);
                     }
-                    (*p).next_job = 0;
+                    (*p).next_job.store(0, Relaxed);
                     let mut ops = RUN_OPS;
                     if kind.ops.prepare.is_none() {
                         ops.prepare = None;
@@ -390,24 +391,26 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     c_try(|| MemoryContextDelete(cx.cast()))?;
                     return run_replay_from(&mut *p, 0);
                 }
-                let folded = if done { (*p).npending == 0 || op_partial(&*p) } else { kind.drains };
+                let npending = (*p).npending.load(Relaxed);
+                let next_job = (*p).next_job.load(Relaxed);
+                let folded = if done { npending == 0 || op_partial(&*p) } else { kind.drains };
                 if !folded {
                     run_replay_from(&mut *p, 0)?;
-                } else if !done || (*p).npending > 0 {
-                    for &job in opt_slice((*p).pending, (*p).npending as usize) {
+                } else if !done || npending > 0 {
+                    for &job in opt_slice((*p).pending, npending as usize) {
                         c_try(|| sift_pin_win_replay((*p).win, job))?;
                     }
-                    run_replay_from(&mut *p, (*p).next_job)?;
+                    run_replay_from(&mut *p, next_job)?;
                 } else if let Some(done_fn) = kind.done {
                     c_try(|| done_fn(&mut *p))?;
                 }
                 let stats = &mut *stats_ptr;
                 if folded && done {
                     for t in 0..(nt as usize) {
-                        stats.rows += (*p).worker_rows(t);
+                        stats.rows += (*p).worker_rows(t as c_int).load(Relaxed);
                     }
                 }
-                let replayed = if folded { (*p).npending + items - (*p).next_job } else { items };
+                let replayed = if folded { npending + items - next_job } else { items };
                 if folded {
                     stats.grans_threaded += u64::from(items - replayed);
                 }
@@ -540,7 +543,7 @@ unsafe extern "C" fn grp_fill(
             lo,
             &mut *sc,
             &mut *out,
-            &mut *CSiftAggParScan::worker_rows_ptr(p, worker as usize),
+            (*p).worker_rows(worker),
             &mut *err,
         )
     }
