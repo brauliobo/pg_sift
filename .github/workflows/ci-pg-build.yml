@@ -150,7 +150,9 @@ jobs:
           scripts/ci/build.sh "$RUNNER_TEMP/bin" "${flavor_list[@]}"
 
       - name: Stage the fuzz harnesses
+        id: stage-fuzz
         if: matrix.name == 'fuzz'
+        continue-on-error: true
         env:
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_NOHASHDIR: 1
@@ -175,7 +177,7 @@ jobs:
 
       # compression-level 0: the archive is zstd already
       - name: Keep the staged flavors
-        if: ${{ steps.postgres.outputs.available == 'true' }}
+        if: ${{ steps.postgres.outputs.available == 'true' && (matrix.name != 'fuzz' || steps.stage-fuzz.outcome == 'success') }}
         uses: actions/upload-artifact@v6
         with:
           name: sift-bin-${{ inputs.bin }}-${{ matrix.name }}

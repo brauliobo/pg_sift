@@ -150,9 +150,10 @@ stage_flavor() { # OUT FLAVOR: runs as its own process (--stage), where set -e h
 		scripts/build/isa.sh >"$out/root-$name/.checks/isa-baseline" &
 		isa=$!
 		SIFT_TMP="$out/tmp-$f" scripts/check/tools-build.sh | tee "$out/root-$name/.checks/tools-build" || tools=$?
+		echo "$tools" >"$out/root-$name/.checks/tools-build.rc"
 		wait "$isa" || isa_st=$?
 		cat "$out/root-$name/.checks/isa-baseline"
-		(( tools == 0 && isa_st == 0 )) || exit 1
+		(( isa_st == 0 )) || exit 1
 	fi
 	rm -rf "$out/tmp-$f"
 }
@@ -190,7 +191,9 @@ if [[ ${1:-} == --rust-matrix ]]; then
 	exit 0
 fi
 if [[ ${1:-} == --check ]]; then
-	cat "${SIFT_ROOT:?SIFT_ROOT names the staged root}/.checks/${2:?check name}" 2>/dev/null || { echo "ci-build: no result of $2 in $SIFT_ROOT: the build stage did not run it" >&2; exit 1; }
+	check="${SIFT_ROOT:?SIFT_ROOT names the staged root}/.checks/${2:?check name}"
+	cat "$check" 2>/dev/null || { echo "ci-build: no result of $2 in $SIFT_ROOT: the build stage did not run it" >&2; exit 1; }
+	[[ ! -f "$check.rc" ]] || exit "$(cat "$check.rc")"
 	exit 0
 fi
 if [[ ${1:-} == --selftest ]]; then
