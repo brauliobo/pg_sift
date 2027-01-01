@@ -288,7 +288,7 @@ pub fn equivalence_keys(
 ) -> Result<bool, SiftError> {
     let root: *mut PgNode = root_r.as_ptr().cast();
     let ir = shape_ir_basic(sh)?;
-    let ecs = join_host::structs::planner_relids_ptrs(planner_node(&root))[3];
+    let ecs = join_host::structs::planner_relids_ptrs(planner_node(&root))[3].as_ptr();
     unsafe {
         for ec in PgListRef::<sys::EquivalenceClass>::from_raw(ecs.cast()).iter().flatten() {
             let eci = join_host::structs::equivalence(sift_pg_base::pg::borrow::PgRef::from_raw(ec.as_ptr().cast()))?;

@@ -431,7 +431,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 if c == 0 {
                     let p0 =
                         join_host::structs::tail::aggregate_plan(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
-                    let p1 = join_host::structs::tail::element_plan(a.cast());
+                    let p1 = join_host::structs::tail::element_plan(&*a.cast());
                     let p3 =
                         join_host::structs::tail::aggregate_flags(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?;
                     let sh = &*pc_u64::<CSiftAggJoinShape>(b);

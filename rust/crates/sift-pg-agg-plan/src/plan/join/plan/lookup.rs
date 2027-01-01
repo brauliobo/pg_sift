@@ -33,7 +33,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 fn has_preagg(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     let am = join_host::ext::catalog()?[1] as u32;
-    let indexes = join_host::structs::relation_subquery_ptrs(planner_node(&sh.fact.cast()))[2];
+    let indexes = join_host::structs::relation_subquery_ptrs(planner_node(&sh.fact.cast()))[2].as_ptr();
     for ix in client::list_ptrs(indexes.cast()) {
         if am != 0 && join_host::structs::tail::index(planner_node(&ix))?[1] as u32 == am {
             return Ok(true);

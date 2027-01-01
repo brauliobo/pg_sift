@@ -21,6 +21,7 @@ use sift_pg_agg_abi::acc_win_carry::CSiftAggBatch;
 use sift_pg_agg_abi::input::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::asof_exec::{
     AsofExecDriver, IntColSlice, asof_decode_plan_cols, asof_pack_dim_batch, asof_scatter_row,
@@ -193,7 +194,7 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
     let ioid = st.hdr[3] as u32;
     let ist = st.hdr[5] != 0;
     let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?;
-    let snap = join_host::structs::tail::executor(crate::pg::planner_node(&estate), 0)?.1;
+    let snap = join_host::structs::tail::executor(crate::pg::planner_node(&estate), 0)?.1.as_ptr();
     crate::ile::keys_src::source_enter_impl(unsafe { &*rel.cast() }, ist, unsafe { &*snap.cast() })?;
     unsafe {
         if ist {
@@ -408,14 +409,13 @@ pub fn asof_cscan_exec<'pg>(
     unsafe {
         match op {
             JoinScanStep::Begin => {
-                let plan =
-                    join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.1;
-                let p2 = join_host::structs::tail::scan(sift_pg_base::pg::borrow::PgRef::from_raw(plan.cast()))?;
-                let ints = client::list_node(p2.3.cast(), 0).cast::<c_void>();
+                let plan = join_host::structs::tail::plan_state(PgRef::from_raw(node.cast()))?.1.as_ptr();
+                let p2 = join_host::structs::tail::scan(PgRef::from_raw(plan.cast()))?;
+                let ints = client::list_node(p2.3.as_ptr().cast(), 0).cast::<c_void>();
                 let ia: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).collect();
                 let mut hdr = [0i32; 13];
                 hdr.copy_from_slice(&ia[..13]);
-                let fps = crate::plan::join::pg::start_child(node_r, PgRef::from_raw(p2.2), a_r, flags)?.as_ptr();
+                let fps = crate::plan::join::pg::start_child(node_r, p2.2, a_r, flags)?.as_ptr();
                 let nout = hdr[12].max(0) as usize;
                 let mut dim = vec![false; nout.max(1)];
                 let mut col = vec![0i16; nout.max(1)];
@@ -433,9 +433,7 @@ pub fn asof_cscan_exec<'pg>(
                 let rdesc = join_host::result_desc(PgRef::from_raw(fps))?;
                 let fslot = crate::plan::host::pg::single_slot(rdesc, 1)?;
                 let first = crate::plan::host::pg::single_slot(rdesc, 1)?;
-                let qcx = join_host::structs::tail::executor(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()), 0)?
-                    .0
-                    .cast();
+                let qcx = join_host::structs::tail::executor(PgRef::from_raw(a.cast()), 0)?.0.as_ptr().cast();
                 let (raw, slot) = pg_own_box(
                     qcx,
                     AggAsofState {
@@ -465,8 +463,7 @@ pub fn asof_cscan_exec<'pg>(
             }
             JoinScanStep::Next => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
-                let estate =
-                    join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.2;
+                let estate = join_host::structs::tail::plan_state(PgRef::from_raw(node.cast()))?.2.as_ptr();
                 let st = &mut *cs[2].cast::<AggAsofState>();
                 let mut act = st.drv.next_action();
                 while act != 0 {
@@ -485,7 +482,8 @@ pub fn asof_cscan_exec<'pg>(
                                     sift_pg_base::pg::borrow::PgRef::from_raw(estate.cast()),
                                     0,
                                 )?
-                                .0;
+                                .0
+                                .as_ptr();
                                 st.cx =
                                     crate::plan::host::pg::create_context(qcx, c"sift agg run".as_ptr().cast())?.cast();
                                 if let Some(cx) = PgRef::from_raw(st.cx.cast()) {

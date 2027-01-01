@@ -182,7 +182,7 @@ pub(crate) fn bind_marker(
     estate: Option<PgRef<'_, PgExecutorState>>,
     flags: i64,
 ) -> Result<(), SiftError> {
-    bridge::tail::bind_marker(state.as_ptr(), estate.as_ptr(), flags)
+    bridge::tail::bind_marker(state, estate, flags)
 }
 pub(crate) fn explain_scope_marker(
     m: NodeOpt<'_>,

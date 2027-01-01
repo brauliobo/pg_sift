@@ -390,7 +390,7 @@ pub(crate) fn shared_reduce_build_impl(
                 (in_i32[0] + 1) as u64 as i64,
                 scte,
             )?;
-            set::cte_list(a, ctes);
+            set::cte_list(crate::pg::required_node(&crate::pg::node_ptr(a))?, crate::pg::planner_list(&ctes));
             let mut names = ptr::null_mut::<PgNode>();
             for te in list_ptrs(read::query_target_list(planner_node(&node_ptr(in_u64[0]))).cast()) {
                 let nm = crate::plan::host::pg::duplicate((read::tle_resname(planner_node(&te))).cast())?;

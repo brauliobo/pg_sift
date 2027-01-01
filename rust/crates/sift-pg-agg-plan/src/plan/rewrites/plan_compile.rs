@@ -278,7 +278,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
         let unfiltered = node_ptr(copy_object(PgRef::from_raw(a))?);
         set::agg_filter(required_node(&unfiltered)?, 0);
         let (ph_ok, new_args) = placeholder_values_impl(Some(ap), a0[2])?;
-        set::agg_args(sift_pg_base::pg::planner::live(unfiltered)?, node_ptr(new_args));
+        set::agg_args(sift_pg_base::pg::planner::live(unfiltered)?, crate::pg::planner_list(&node_ptr(new_args)));
         let Some(unfiltered_r) = PgRef::<sys::Aggref>::from_raw(unfiltered.cast()) else {
             return Ok(false);
         };
@@ -430,7 +430,7 @@ fn compile_agg_gen(ap: &mut CAggPlan, a_r: PgRef<'_, sys::Node>) -> Result<bool,
     if !ok1 {
         return Ok(false);
     }
-    set::agg_args(required_node(&unfiltered)?, node_ptr(na));
+    set::agg_args(required_node(&unfiltered)?, crate::pg::planner_list(&node_ptr(na)));
     let da = nodes::aggregate_position(planner_node(&a))[0];
     let (ok2, nda) = placeholder_values_impl(Some(ap), da)?;
     if !ok2 {

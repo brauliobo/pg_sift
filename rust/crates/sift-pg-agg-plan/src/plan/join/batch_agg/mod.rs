@@ -2,6 +2,7 @@ use crate::pg::planner_node;
 use crate::plan::host::client;
 use crate::plan::host::pg::RelationPaths;
 use sift_abi::{PgList, PgNode};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 #[cfg(feature = "host-pg")]
@@ -36,16 +37,15 @@ fn plan_has_sift(p_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, 
     if tag == 6 && p3.2 != 0 {
         return Ok(true);
     }
-    if matches!(tag, 6 | 13 | 14) && !p2.2.is_null() {
-        let items = unsafe { PgListRef::<sift_pg_sys::pg::Node>::from_raw(p2.2.cast()) };
+    if matches!(tag, 6 | 13 | 14) && p2.2.is_some() {
+        let items = crate::plan::pb::node_list(p2.2);
         for item in items.iter().flatten() {
             if plan_has_sift(Some(item))? {
                 return Ok(true);
             }
         }
     }
-    let (r3, r0, r1) =
-        unsafe { (PgRef::from_raw(p3.3.cast()), PgRef::from_raw(p0.3.cast()), PgRef::from_raw(p1[0].cast())) };
+    let [r3, r0, r1] = [p3.3, p0.3, p1[0]].map(crate::pg::tagged);
     Ok((tag == 10 && plan_has_sift(r3)?) || plan_has_sift(r0)? || plan_has_sift(r1)?)
 }
 fn cte_touches_sift(
@@ -264,9 +264,9 @@ impl crate::plan::join::pg::ExprMutate for RemapOuterCtx<'_> {
         }
         let c = self;
         for te in c.tlist.iter().flatten() {
-            let ti = join_host::structs::target_fields(planner_node(&te.as_ptr().cast()));
-            if ti.2 == 0 && (join_host::equal(ti.0, crate::pg::node_ptr(n))? != 0) {
-                let (ty, tm, co) = pg_expr_type_mod_coll(crate::pg::planner_node(&ti.0))?;
+            let ti = join_host::structs::target_fields(te.cast());
+            if ti.2 == 0 && (join_host::equal(ti.0.as_ptr(), crate::pg::node_ptr(n))? != 0) {
+                let (ty, tm, co) = pg_expr_type_mod_coll(crate::pg::planner_node(&ti.0.as_ptr()))?;
                 return join_host::complex::make_var(
                     u64::from(OUTER_VAR),
                     ti.1,

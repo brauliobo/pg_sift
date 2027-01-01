@@ -123,14 +123,14 @@ fn push_begin(
     let node: *mut PgNode = node_r.as_ptr().cast();
     let estate: *mut PgNode = estate_r.as_ptr().cast();
     unsafe {
-        let cs = join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.1;
-        let cs80 = join_host::structs::tail::scan(sift_pg_base::pg::borrow::PgRef::from_raw(cs.cast()))?;
-        let custom_plans = cs80.2;
-        let cpriv = cs80.3;
-        let e86 = join_host::structs::tail::executor(sift_pg_base::pg::borrow::PgRef::from_raw(estate.cast()), 0)?;
-        let qcx = e86.0.cast();
-        let snap = e86.1.cast::<sift_abi::HostSnap>();
-        let param_info = e86.2;
+        let cs = join_host::structs::tail::plan_state(PgRef::from_raw(node.cast()))?.1.as_ptr();
+        let cs80 = join_host::structs::tail::scan(PgRef::from_raw(cs.cast()))?;
+        let custom_plans = cs80.2.as_ptr();
+        let cpriv = cs80.3.as_ptr();
+        let e86 = join_host::structs::tail::executor(PgRef::from_raw(estate.cast()), 0)?;
+        let qcx = e86.0.as_ptr().cast();
+        let snap = e86.1.as_ptr().cast::<sift_abi::HostSnap>();
+        let param_info = e86.2.as_ptr();
         let spec = crate::ile::host_spec::unpack_spec(
             crate::pg::planner_list(&client::list_node(cpriv.cast(), 0).cast()),
             PgRef::from_raw(param_info.cast()),
@@ -313,8 +313,7 @@ fn push_run(
                 (!r.keys.is_null(), r.summary_oid, r.ord)
             };
             if has_keys {
-                let ecxt =
-                    join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.3;
+                let ecxt = join_host::structs::tail::plan_state(PgRef::from_raw(node.cast()))?.3.as_ptr();
                 let router = build_route(
                     &*st.ops.cast(),
                     st.index.cast::<sift_abi::HostRel>().as_ref(),
@@ -395,9 +394,9 @@ fn push_next(node_r: PgRef<'_, sys::Node>) -> Result<Option<PgRef<'_, PgNode>>, 
         let st_ptr = push_state_ptr(node_r)?;
         let st = &mut *st_ptr.as_ptr();
         let slot = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[0];
-        let ps82 = join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?;
-        let estate = ps82.2;
-        let ecxt = u64_p(ps82.3);
+        let ps82 = join_host::structs::tail::plan_state(PgRef::from_raw(node.cast()))?;
+        let estate = ps82.2.as_ptr();
+        let ecxt = u64_p(ps82.3.as_ptr());
         if !st.ran {
             if let Some(estate_r) = estate.cast::<sift_abi::PgExecutorState>().as_ref() {
                 push_run(node_r, st, estate_r)?;

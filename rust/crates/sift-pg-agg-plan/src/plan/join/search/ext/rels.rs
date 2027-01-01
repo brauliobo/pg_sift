@@ -12,6 +12,7 @@ use sift_abi::PgNode;
 use sift_col_api::agg_join::{dim_guard, dim_guard_tree};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 use sift_planner::join::order_plan::{TdClassifyAboveJoinArgs, td_classify_above_join, td_schedule_dims};
@@ -211,13 +212,14 @@ fn td_upper_useful_paths(
         let pq0 = join_host::structs::query_flags(pq)?;
         let pq1 = join_host::structs::query_clauses(pq)?;
         let pq2 = join_host::structs::query_limits(pq)?;
-        let pq3 = join_host::structs::query_tree(pq)?;
+        let pq3_ptr = crate::pg::node_ptr(pq);
+        let pq3 = join_host::structs::query_tree(crate::pg::planner_node(&pq3_ptr));
         let ptf = f64::from_bits(join_host::structs::planner_costs(planner_node(&pr.cast()))?[0]);
         if pq1[1] != 0 || pq1[3] != 0 || pq1[2] != 0 || ((pq0[0] >> 9) & 1) != 0 || pq2[1] != 0 || ptf > 0.0 {
             return Ok(gp);
         }
         if pq2[3] != 0 {
-            if !setop_is_union_all(pq2[3])? || (pq0[3] != 0 && !pq3[1].is_null()) {
+            if !setop_is_union_all(pq2[3])? || (pq0[3] != 0 && pq3[1].is_some()) {
                 return Ok(gp);
             }
             if pq1[0] != 0 {
@@ -251,15 +253,15 @@ fn td_upper_useful_paths(
         if pr0[1] != 0
             || ((pq0[0] >> 8) & 1) != 0
             || pq0[3] == 0
-            || (client::list_length(pq3[1].cast()) as usize) != 1
-            || (join_host::jpg_node_tag(client::list_node(pq3[1].cast(), 0))? as u32) != 34
+            || (client::list_length(pq3[1].as_ptr().cast()) as usize) != 1
+            || (join_host::jpg_node_tag(client::list_node(pq3[1].as_ptr().cast(), 0))? as u32) != 34
         {
             return Ok(gp);
         }
         if pq1[0] != 0 {
             let sgc = client::list_node(p_u64(pq1[0]), 0);
             let tle = crate::plan::host::pg::sort_tle(sgc.cast(), crate::pg::node_ptr(pq0[2]))?;
-            let rti = join_host::rangetblref_rtindex(client::list_node(pq3[1].cast(), 0))? as u32;
+            let rti = join_host::rangetblref_rtindex(client::list_node(pq3[1].as_ptr().cast(), 0))? as u32;
             if tle.is_null() {
                 return Ok(gp);
             }

@@ -15,9 +15,9 @@ pub(crate) fn query_quals(node: PgRef<'_, sys::Query>, value: u64) {
         write_fields!(tree, quals = crate::pg::node_ptr(value).cast());
     }
 }
-pub(crate) fn from_list(node: PgRef<'_, sys::Query>, value: *mut sift_abi::PgNode) {
+pub(crate) fn from_list(node: PgRef<'_, sys::Query>, value: Nodes<'_>) {
     if let Some(tree) = node.jointree() {
-        write_fields!(tree, fromlist = value.cast());
+        write_fields!(tree, fromlist = value.as_ptr());
     }
 }
 pub(crate) fn replace_query(node: PgRef<'_, sys::Query>, value: PgRef<'_, sys::Query>) {
@@ -136,8 +136,8 @@ pub(crate) fn path_parent<'a>(
         write_fields!(path, pathtarget = target.as_ptr());
     }
 }
-pub(crate) fn path_keys(node: PgRef<'_, sys::Path>, value: *mut sift_abi::PgNode, extra: u64) {
-    write_fields!(node, pathkeys = value.cast());
+pub(crate) fn path_keys(node: PgRef<'_, sys::Path>, value: Nodes<'_>, extra: u64) {
+    write_fields!(node, pathkeys = value.as_ptr());
     if extra != 0 {
         write_fields!(node, rows = f64::from_bits(extra));
     }
@@ -228,8 +228,8 @@ pub(crate) fn operator_function(node: u64, value: u64) {
 fn field(node: *mut sift_abi::PgNode, id: u16, value: u64) {
     fd_set(node, id, value);
 }
-pub(crate) fn cte_list(node: u64, value: *mut sift_abi::PgNode) {
-    field(crate::pg::node_ptr(node), FD_QUERY_CTELIST, (value) as usize as u64)
+pub(crate) fn cte_list(node: PgRef<'_, sys::Query>, value: Nodes<'_>) {
+    write_fields!(node, cteList = value.as_ptr())
 }
 pub(crate) fn statement(node: PgRef<'_, sys::Query>, value: u64, extra: u64) {
     write_fields!(node, queryId = value as _, stmt_location = extra as _, stmt_len = (extra >> 32) as _)
@@ -267,8 +267,8 @@ pub(crate) fn sublink_body(
 pub(crate) fn cte_identity(node: PgRef<'_, sys::CommonTableExpr>, value: NodeOpt<'_>, extra: u64) {
     write_fields!(node, ctename = value.as_ptr().cast(), location = extra as _)
 }
-pub(crate) fn agg_args(node: PgRef<'_, sys::Aggref>, value: *mut sift_abi::PgNode) {
-    write_fields!(node, args = value.cast())
+pub(crate) fn agg_args(node: PgRef<'_, sys::Aggref>, value: Nodes<'_>) {
+    write_fields!(node, args = value.as_ptr())
 }
 pub(crate) fn agg_numbers(node: PgRef<'_, sys::Aggref>, value: u64, extra: u64) {
     write_fields!(node, aggno = value as _, aggtransno = extra as _)
@@ -295,8 +295,8 @@ pub(crate) fn agg_location(node: PgRef<'_, sys::Aggref>, value: u64, extra: u64)
         location = extra as _
     )
 }
-pub(crate) fn var_nulling(node: u64, value: *mut sift_abi::PgNode) {
-    field(crate::pg::node_ptr(node), FD_VAR_VARNULLINGRELS, u64_p(value))
+pub(crate) fn var_nulling(node: PgRef<'_, sys::Var>, value: NodeOpt<'_>) {
+    write_fields!(node, varnullingrels = value.as_ptr().cast())
 }
 pub(crate) fn var_level(node: PgRef<'_, sys::Var>, value: u64, extra: u64) {
     write_fields!(node, varlevelsup = value as _, location = extra as _)
@@ -375,8 +375,8 @@ pub(crate) fn path_cost(node: PgRef<'_, sys::Path>, value: u64, extra: u64) {
 pub(crate) fn parallelism(path: PgRef<'_, sys::Path>, aware: bool, safe: bool, workers: i32) {
     write_fields!(path, parallel_aware = aware, parallel_safe = safe, parallel_workers = workers)
 }
-pub(crate) fn custom_private(node: PgRef<'_, sys::CustomPath>, value: *mut sift_abi::PgNode) {
-    write_fields!(node, custom_private = value.cast())
+pub(crate) fn custom_private(node: PgRef<'_, sys::CustomPath>, value: Nodes<'_>) {
+    write_fields!(node, custom_private = value.as_ptr())
 }
 pub(crate) struct ScanPlan<'p> {
     plan: sift_pg_base::pg::planning::Planning<'p>,

@@ -62,7 +62,7 @@ fn window_aggref<'pg>(wf: u64) -> Result<NodeOpt<'pg>, SiftError> {
     set::agg_collations(agg, w1[0], w1[1]);
     set::agg_transition(agg, 0, (w0[1] >> 33) & 1);
     set::agg_filter(agg, w0[3]);
-    set::agg_args(agg, args.cast());
+    set::agg_args(agg, crate::pg::planner_list(&args.cast()));
     set::agg_types(agg, argtypes, 0);
     set::agg_location(agg, 0, w1[2]);
     Ok(unsafe { borrow_node(a) })
@@ -364,7 +364,7 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
             for att in unsafe { sift_pg_base::pg::ast::bms_iter(atts.as_ptr().cast()) }.filter(|&a| a > 0) {
                 let t = catalog::attribute_layout(tbl_oid, att as u64)?;
                 let v = make_var(relid, att as i16, t.0 as u32, t.1 as i64 as i32, t.2 as u32, 0)?;
-                set::var_nulling(v, (bms_make_singleton(oj as i32)?).as_ptr());
+                set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(v))?, bms_make_singleton(oj as i32)?);
                 let mut col = zero_col();
                 if cols_api::read_of_rs(ptr::from_ref(ap).cast_mut().cast(), node_ptr(v), true, &mut col)? {
                     return Ok(v);

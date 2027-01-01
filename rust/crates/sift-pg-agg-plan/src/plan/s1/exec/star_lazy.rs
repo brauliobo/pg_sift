@@ -292,8 +292,7 @@ pub fn write_payload(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, a3: NodeOpt<'_>,
     Ok(())
 }
 pub fn copy_tid(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<(), SiftError> {
-    lazy::copy_tid(a0.as_ptr(), a1.as_ptr())?;
-    Ok(())
+    lazy::copy_tid(a0, a1)
 }
 pub fn starlazy_idx_col_fields<'pg>(lazy: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 4], SiftError> {
     Ok([FD_SIFTSTARLAZY_PAY_ATTNUM, FD_SIFTSTARLAZY_IDX_COL, FD_SIFTSTARLAZY_KEY_EQ_PROC, FD_SIFTSTARLAZY_CONST_SKEY]
@@ -328,15 +327,14 @@ pub fn star_lazy_resolve_ios_var<'pg>(a0: NodeOpt<'pg>, a1: NodeOpt<'pg>) -> Res
     )))
 }
 pub fn allocate(memory: McxtRef<'_>) -> Result<PgRef<'_, PgNode>, SiftError> {
-    unsafe { sift_pg_base::pg::planner::live(lazy::allocate(PgRef::from_raw(memory.as_ptr().cast()))?) }
+    lazy::allocate(memory)
 }
 pub fn set_starlazy_npay(a0: NodeOpt<'_>, a1: u64) -> Result<(), SiftError> {
     fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_NPAY, a1);
     Ok(())
 }
 pub fn close(a0: NodeOpt<'_>) -> Result<(), SiftError> {
-    lazy::close(a0.as_ptr())?;
-    Ok(())
+    lazy::close(a0)
 }
 pub fn tle_by_resno<'pg>(a0: NodeOpt<'pg>, a1: u64) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(unsafe {

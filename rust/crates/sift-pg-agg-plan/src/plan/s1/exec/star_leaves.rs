@@ -154,8 +154,7 @@ pub fn first_row<'pg>(
     a0: NodeOpt<'pg>,
     a1: NodeOpt<'pg>,
 ) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
-    let [context, slot, copy, scan] = lazy::first_row(a0, a1)?;
-    Ok(unsafe { (PgRef::from_raw(context), PgRef::from_raw(slot), PgRef::from_raw(copy), PgRef::from_raw(scan)) })
+    lazy::first_row(a0, a1)
 }
 pub fn scan_next_row(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarExec::default();

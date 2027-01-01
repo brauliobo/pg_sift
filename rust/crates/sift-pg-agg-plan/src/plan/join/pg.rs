@@ -87,20 +87,20 @@ where
 {
     let node = node_r.as_ptr().cast::<PgNode>();
     unsafe {
-        let ecxt =
-            u64_p(join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.3);
-        let ps1 = join_host::structs::tail::state_exprs(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()), 0)?;
+        let ecxt = u64_p(join_host::structs::tail::plan_state(PgRef::from_raw(node.cast()))?.3.as_ptr());
+        let ps1 = join_host::structs::tail::state_exprs(PgRef::from_raw(node.cast()), 0)?;
         batch_pipe::sift_pipe_batch_reset(out);
         while usize::from(out.nrows) < sift_abi::agg::SIFT_VEC_LEN {
             let Some(slot) = next_slot(ecxt)? else { break };
             let slot = slot.as_ptr();
             join_host::set_exprcontext_ecxt_scantuple(ecxt, PgRef::from_raw(slot))?;
-            if !ps1[1].is_null()
-                && crate::plan::host::pg::exec_qual(ps1[1], crate::pg::node_ptr(ecxt), core::ptr::null_mut())? == 0
+            if ps1[1].is_some()
+                && crate::plan::host::pg::exec_qual(ps1[1].as_ptr(), crate::pg::node_ptr(ecxt), core::ptr::null_mut())?
+                    == 0
             {
                 continue;
             }
-            let proj = if !ps1[2].is_null() { join_host::project(PgRef::from_raw(ps1[2]))? } else { slot };
+            let proj = if ps1[2].is_some() { join_host::project(ps1[2])? } else { slot };
             if let Some(proj_r) = PgRef::from_raw(proj.cast()) {
                 batch_pipe::pipe_batch_append_slot(out, proj_r)?;
             }

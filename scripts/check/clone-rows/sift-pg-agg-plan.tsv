@@ -332,7 +332,7 @@
 3	fn	same_value
 9	fn	saop_info
 4	fn	scalar_array_op_fields
-8	fn	scan
+6	fn	scan
 7	fn	scan_costs
 9	fn	scan_key_info
 3	fn	scan_next_row
@@ -420,6 +420,7 @@
 8	fn	sublinks
 4	fn	table_quals
 15	fn	take
+2	fn	target_fields
 2	fn	target_head
 10	fn	text_in_fn
 2	fn	text_query_given

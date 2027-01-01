@@ -185,7 +185,7 @@ fn up_ext_dispatch(
             } else {
                 let att = if c > 0 { c } else { -c } as i16;
                 let v = make_var(b as u32, att, ag_type, -1, ag_coll, 0)?;
-                set::agg_args(required(cp)?, (make_arg_list(v)?).as_ptr());
+                set::agg_args(required(cp)?, crate::plan::pb::node_list(make_arg_list(v)?));
                 set::agg_filter(required(cp)?, 0);
                 set::agg_transition(required(cp)?, u64::MAX, 0);
                 set::agg_types(required(cp)?, nodes::aggregate_options(typed(cp))[0], 0);

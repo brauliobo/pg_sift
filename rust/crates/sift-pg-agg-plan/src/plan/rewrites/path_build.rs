@@ -56,7 +56,7 @@ pub fn make_path_impl<'a>(
     let clamped = crate::plan::host::pg::clamp_rows(rows)?;
     set::custom_path(cp, methods, custom_paths, custom_private);
     set::path_parent(cp.path(), output_rel, output_rel.and_then(|r| r.reltarget()));
-    set::path_keys(cp.path(), pathkeys.as_ptr().cast(), clamped.to_bits());
+    set::path_keys(cp.path(), crate::pg::planner_list(&pathkeys.as_ptr().cast()), clamped.to_bits());
     sift_pg_base::pg::planner::set_costs(cp.path(), startup, total);
     // SAFETY: the new custom path has not been shared.
     unsafe { crate::plan::host::pg::PathCandidate::new(node) }

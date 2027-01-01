@@ -152,9 +152,15 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
     im: u32,
     n: *mut i32,
 ) -> *mut sys::ScanKeyData {
-    planner_entry(
-        || Ok(bridge::tail::star_keys(r.cast(), ix.cast(), ks.cast(), n.cast(), im.into(), nk.into())?.cast()),
-    )
+    planner_entry(|| unsafe {
+        bridge::tail::star_keys(
+            &mut *r.cast(),
+            &*ix.cast(),
+            sift_pg_base::guard::opt_slice(ks, nk as usize),
+            &mut *n,
+            im.into(),
+        )
+    })
 }
 pub unsafe fn sift_agg_series_quals(sh: NodeOpt<'_>) -> Result<bool, SiftError> {
     jstar_fuse::join_inputs::element_column(sh)

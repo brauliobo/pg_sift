@@ -234,21 +234,21 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         set::join_args(node, larg as usize as u64, rref as usize as u64);
         let (on, mark) = build_grouped_sub(g, rte, rti, params)?;
         set::join_quals(required_node(&j)?, make_ands_explicit(unsafe { PgRef::from_raw(node_ptr(on)) })?);
-        set::from_list(required(q)?, list_make1(j)?);
+        set::from_list(required(q)?, crate::pg::planner_list(&list_make1(j)?));
         if is_count {
             let gtl = read::query_target_list(typed(g)).cast::<c_void>();
             if gtl.is_null() {
                 return Ok((sl, false));
             }
             let cnt = throwing::var_from_entry(u64::from(rti), list_first(planner_list(&gtl.cast())).as_ptr().cast())?;
-            set::var_nulling(cnt, (bms_make_singleton(jrti)?).as_ptr());
+            set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(cnt))?, bms_make_singleton(jrti)?);
             let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
             let node = required_node(&ce)?;
             set::coalesce_type(node, u64::from(INT8OID), 0);
             set::coalesce_args(node, crate::pg::planner_list(&(list_make2(cnt, make_int8_const(0)?)?).as_ptr()));
             return Ok((unsafe { borrow_node(ce) }, true));
         }
-        set::var_nulling(mark, (bms_make_singleton(jrti)?).as_ptr());
+        set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(mark))?, bms_make_singleton(jrti)?);
         let test = make_null_test(mark, true, -1)?;
         Ok((unsafe { PgRef::from_raw(node_ptr(test)) }, true))
     }

@@ -381,7 +381,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(if c == 1 {
             set::agg_numbers(required_node(&crate::pg::node_ptr(a).cast())?, (-1i64) as u64, (-1i64) as u64);
         } else {
-            set::agg_args(required_node(&crate::pg::node_ptr(a).cast())?, (make_arg_list(b)?).as_ptr());
+            set::agg_args(
+                required_node(&crate::pg::node_ptr(a).cast())?,
+                crate::plan::pb::node_list(make_arg_list(b)?),
+            );
         })
     }
     fn set_join_quals(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
@@ -816,7 +819,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(set::placeholder(required_node(&crate::pg::node_ptr(a).cast())?, 0, 0))
     }
     fn set_q_fromlist(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::from_list(required_node(&crate::pg::node_ptr(a).cast())?, crate::pg::node_ptr(b)))
+        Ok(set::from_list(
+            required_node(&crate::pg::node_ptr(a).cast())?,
+            crate::pg::planner_list(&crate::pg::node_ptr(b)),
+        ))
     }
     fn set_q_having(&self, a: u64, b: u64) -> Result<(), Self::Error> {
         Ok(set::having(a, b))
@@ -843,6 +849,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(set::var_source(a, b, c))
     }
     fn set_var_nulling(&self, a: u64, b: u64) -> Result<(), Self::Error> {
-        Ok(set::var_nulling(a, crate::pg::node_ptr(b)))
+        Ok(set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(a))?, unsafe {
+            crate::pg::borrow_node(crate::pg::node_ptr(b))
+        }))
     }
 }

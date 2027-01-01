@@ -5,12 +5,12 @@ use crate::plan::fields::{Child, child, set_fields, write_fields};
 use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, read};
 
 use crate::plan::host::scope::summary;
-use crate::plan::host::{pg, snapshot};
+use crate::plan::host::{invoke, pg, snapshot};
+use crate::plan::pb::{host_ref, planner_root, typed};
 use core::ffi::{c_char, c_void};
 use sift_abi::PgNode;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Node, PlannerInfo, RangeTblEntry};
 
@@ -213,7 +213,8 @@ pub fn packed_bytes(a: u64) -> Result<(u64, u64), SiftError> {
 }
 /// Ends the loop of the instrumentation of `ps` and reads its tuples, filtered rows and loops, if it has one.
 pub fn instrumentation_totals(ps: PgRef<'_, Node>) -> Result<Option<[f64; 4]>, SiftError> {
-    let instrument = crate::plan::host::join::structs::tail::state_exprs(planner_node(&ps.as_ptr().cast()), 0)?[3];
+    let instrument =
+        crate::plan::host::join::structs::tail::state_exprs(planner_node(&ps.as_ptr().cast()), 0)?[3].as_ptr();
     if instrument.is_null() {
         return Ok(None);
     }
@@ -310,9 +311,9 @@ pub fn agg_cost(
 ) -> Result<(u64, u64), SiftError> {
     let spec = unsafe { PgRef::from_raw(value1.as_ptr().cast()) };
     let (open, scan) = crate::plan::pb::price_bytes::agg_cost_rs(
-        unsafe { PgRef::from_raw(a.as_ptr().cast()) },
-        unsafe { PgRef::from_raw(b.as_ptr().cast()) },
-        unsafe { PgRef::from_raw(value0.as_ptr().cast()) },
+        planner_root(a),
+        host_ref(typed::<sys::RelOptInfo>(b)),
+        host_ref(typed::<sys::IndexOptInfo>(value0)),
         spec,
         f64::from_bits(value2),
     )?;
@@ -326,22 +327,16 @@ pub fn table_spec_cost(
     value2: u64,
 ) -> Result<(u64, u64), SiftError> {
     let (mut open, mut scan) = (0.0f64, 0.0f64);
-    let op = (&raw mut open).cast::<c_void>();
-    let sc = (&raw mut scan).cast::<c_void>();
-    let [x, y, z] = [value0, (value1.as_ptr()) as usize as u64, value2];
-    unsafe {
-        pg_try_call(|| {
-            ext::sift_agg_table_spec_cost(
-                a.as_ptr().cast(),
-                b.as_ptr().cast(),
-                (x) as u32,
-                crate::pg::node_ptr(y).cast(),
-                f64::from_bits(z),
-                op.cast(),
-                sc.cast(),
-            );
-        })
-    }?;
+    invoke::caught!(
+        ext::sift_agg_table_spec_cost,
+        a.as_ptr().cast(),
+        b.as_ptr().cast(),
+        value0 as u32,
+        value1.as_ptr().cast(),
+        f64::from_bits(value2),
+        &raw mut open,
+        &raw mut scan
+    )?;
     Ok((open.to_bits(), scan.to_bits()))
 }
 pub fn group_spill_cost(a: NodeOpt<'_>, b: u64, value0: u64) -> Result<u64, SiftError> {
@@ -380,20 +375,17 @@ fn join_key_share(
     [fact, dimension, distinct]: [*mut PgNode; 3],
 ) -> Result<(u64, u64), SiftError> {
     let mut rows = 0.0f64;
-    let share = unsafe {
-        pg_try_call(|| {
-            (ext::sift_agg_join_key_share(
-                root,
-                PgRef::from_raw(rel.as_ptr().cast()),
-                (lead) as i16,
-                PgRef::from_raw(fact.cast()),
-                PgRef::from_raw(dimension.cast()),
-                PgRef::from_raw(distinct.cast()),
-                PgRef::from_raw((&raw mut rows).cast()),
-            ))
-            .to_bits()
-        })
-    }?;
+    let share = invoke::caught!(
+        ext::sift_agg_join_key_share,
+        root,
+        host_ref(typed::<sys::RelOptInfo>(rel)),
+        lead as i16,
+        PgRef::from_raw(fact.cast()),
+        PgRef::from_raw(dimension.cast()),
+        PgRef::from_raw(distinct.cast()),
+        PgRef::from_raw((&raw mut rows).cast())
+    )?
+    .to_bits();
     Ok((share, rows.to_bits()))
 }
 pub fn storeops_conn(a: NodeOpt<'_>) -> Result<u64, SiftError> {

@@ -156,8 +156,7 @@ fn setup_col(
 }
 fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<&CSiftVec, SiftError> {
     unsafe {
-        let ecxt =
-            u64_p(join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(st.node.cast()))?.3);
+        let ecxt = u64_p(join_host::structs::tail::plan_state(PgRef::from_raw(st.node.cast()))?.3.as_ptr());
         let ce = if is_agg { &mut st.aggs[idx] } else { &mut st.keys[idx] };
         let n = st.in_batch.nrows;
         let nwords = usize::from(n).div_ceil(64);
@@ -249,8 +248,8 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<&CSift
 }
 fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
     unsafe {
-        let estate = join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(st.node.cast()))?.2;
-        let qcx = join_host::structs::tail::executor(sift_pg_base::pg::borrow::PgRef::from_raw(estate.cast()), 0)?.0;
+        let estate = join_host::structs::tail::plan_state(PgRef::from_raw(st.node.cast()))?.2.as_ptr();
+        let qcx = join_host::structs::tail::executor(PgRef::from_raw(estate.cast()), 0)?.0.as_ptr();
         let scan_slot = join_host::structs::tail::update_state(st.node, ptr::null_mut(), 0)?[0];
         let desc = crate::plan::host::pg::slot_info(scan_slot, 0)?.desc;
         {
@@ -272,9 +271,7 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
             mcxt_reset(PgRef::from_raw(st.eval_cx.cast()))?;
             st.rows_in += u64::from(n_active);
             if st.nfilters > 0 {
-                let ecxt = u64_p(
-                    join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(st.node.cast()))?.3,
-                );
+                let ecxt = u64_p(join_host::structs::tail::plan_state(PgRef::from_raw(st.node.cast()))?.3.as_ptr());
                 if let Some(slot_r) = PgRef::from_raw(st.in_slot.cast()) {
                     let cols = sift_pg_base::pg::borrow::PgSet::from_raw(st.filter_cols.cast());
                     pipe_batch_eval_filters(&st.in_batch, ecxt, slot_r, cols, &mut st.filters[..st.nfilters])?;
@@ -373,19 +370,18 @@ pub fn bagg_cscan_exec<'pg>(
     let b = crate::pg::opt_abi(b_r).as_ptr();
     match op {
         JoinScanStep::Begin => {
-            let plan = join_host::structs::tail::plan_state(planner_node(&node))?.1;
+            let plan = join_host::structs::tail::plan_state(planner_node(&node))?.1.as_ptr();
             let p2 = join_host::structs::tail::scan(planner_node(&plan))?;
-            let priv_l = p2.3;
+            let priv_l = p2.3.as_ptr();
             let keys_in = client::list_node(priv_l.cast(), 0).cast::<c_void>();
             let aggs_in = client::list_node(priv_l.cast(), 1).cast::<c_void>();
             let groups_est = (crate::plan::host::inspect::integer_value(client::list_node(priv_l.cast(), 2).cast())
                 as i64 as i32)
                 .max(1) as u32;
-            let child =
-                crate::plan::join::pg::start_child(node_r, unsafe { PgRef::from_raw(p2.2) }, a_r, flags)?.as_ptr();
+            let child = crate::plan::join::pg::start_child(node_r, p2.2, a_r, flags)?.as_ptr();
             let rdesc = join_host::result_desc(unsafe { PgRef::from_raw(child) })?;
             let in_slot = crate::plan::host::pg::single_slot(rdesc, 0)?;
-            let qcx = join_host::structs::tail::executor(planner_node(&a), 0)?.0.cast();
+            let qcx = join_host::structs::tail::executor(planner_node(&a), 0)?.0.as_ptr().cast();
             let nkeys = client::list_length(keys_in.cast()) as usize;
             let naggs = client::list_length(aggs_in.cast()) as usize;
             let (raw, own_slot) = unsafe { pg_own_box(qcx, BaggState::new_zeroed()) }?;
@@ -485,7 +481,7 @@ pub fn bagg_cscan_exec<'pg>(
             bagg_next_group(unsafe { &mut *cs[2].cast::<BaggState>() }, node_r).map(ScanOutput::from)
         }
         JoinScanStep::End => {
-            let estate = join_host::structs::tail::plan_state(planner_node(&node))?.2.cast();
+            let estate = join_host::structs::tail::plan_state(planner_node(&node))?.2.as_ptr().cast();
             sift_batch_unregister(unsafe { PgRef::from_raw(estate) }, Some(node_r));
             cscan_end_owned::<BaggState, _>(node_r, |_, st| {
                 cb_bagg_batch_reset(st)?;

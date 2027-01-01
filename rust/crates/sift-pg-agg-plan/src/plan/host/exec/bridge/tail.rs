@@ -3,16 +3,23 @@ use crate::pg::{NodeOpt, planner_node};
 use super::*;
 use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines::scalar_array;
-use crate::plan::host::{inspect, pg, snapshot};
+use crate::plan::host::{inspect, invoke, pg, snapshot};
 use crate::plan::node::datum;
+use crate::plan::star::run::CSiftAggStarRun;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_base::pg::pg_try_call;
+use sift_pg_agg_abi::{agg::CSiftAggXDim, plan_star::CSiftStarDim};
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
+use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseArm;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as pg_type;
 use sift_pg_sys::pg::get_array_type;
-pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, flags: i64) -> Result<(), SiftError> {
-    let s = spec;
-    let es = estate;
+pub fn bind_marker(
+    spec: NodeOpt<'_>,
+    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
+    flags: i64,
+) -> Result<(), SiftError> {
+    let s = spec.as_ptr();
+    let es = estate.as_ptr();
     let m = field_pointer(s, FD_SIFTAGGSPEC_MARKER);
     if m.is_null() || (fd_get(m, FD_SIFTAGGMARKER_ORD) as i64) < 0 || (flags & 1) != 0 {
         return Ok(());
@@ -91,7 +98,7 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
         i64::from(mm.n),
         ti.len,
     )?;
-    let arr_ty = unsafe { pg_try_call(|| (get_array_type((at_ty) as u32)) as u64) }?;
+    let arr_ty = invoke::caught!(get_array_type, at_ty as u32)? as u64;
     let cn = pg::make_const(arr_ty, -1, 0, -1, (ca) as usize as u64, 0, 0)?;
     let sa = scalar_array(vr, cn, eq, oc.function, at_coll)?;
     fd_set_ptr(m, FD_SIFTAGGMARKER_QUAL, sa);
@@ -106,32 +113,26 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
     pg::table_close(hp, sift_pg_base::pg::LockMode::NO_LOCK)?;
     pg::index_close(ix, sift_pg_base::pg::LockMode::NO_LOCK)
 }
-pub fn set_key_spans(arm: *mut PgNode, lower: *mut PgNode, upper: *mut PgNode, count: i64) -> Result<(), SiftError> {
-    unsafe {
-        let ar = arm;
-        fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, count as u64);
-        let sp = fd_addr(ar, FD_SIFTAGGFUSEARM_KEY_SET_SPAN).cast::<[i64; 2]>();
-        for i in 0..count as usize {
-            let (lo, hi) =
-                (ptr::read_unaligned(lower.cast::<i64>().add(i)), ptr::read_unaligned(upper.cast::<i64>().add(i)));
-            *sp.add(i) = [lo, hi];
-        }
-        Ok(())
+pub fn set_key_spans(arm: &mut CSiftAggFuseArm, spans: &[(i64, i64)]) {
+    let set = &mut arm.key_set;
+    set.n = spans.len().min(set.span.len()) as i32;
+    for (slot, &(lo, hi)) in set.span.iter_mut().zip(spans) {
+        slot.lo = lo;
+        slot.hi = hi;
     }
 }
 pub fn star_keys(
-    state: *mut PgNode,
-    index: *mut PgNode,
-    keys: *mut PgNode,
-    count: *mut PgNode,
+    state: &mut CSiftAggStarRun,
+    index: &pg_type::RelationData,
+    keys: &[pg_type::ScanKeyData],
+    count: &mut i32,
     limit: u64,
-    key_count: i64,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<*mut pg_type::ScanKeyData, SiftError> {
     const CAP: usize = 128; // SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS
     let mut att = [0i32; CAP];
     let mut key = [0i32; CAP];
-    let mut xd = [ptr::null::<PgNode>(); CAP];
-    let mut dm = [ptr::null::<PgNode>(); CAP];
+    let mut xd = [ptr::null::<CSiftAggXDim>(); CAP];
+    let mut dm = [ptr::null::<CSiftStarDim>(); CAP];
     let mut ps = [SiftStarPush {
         kind: 0,
         keys: ptr::null(),
@@ -143,36 +144,29 @@ pub fn star_keys(
         ranges: ptr::null_mut(),
         empty: false,
     }; CAP];
-    let np = unsafe {
-        pg_try_call(|| {
-            (sift_agg_star_attr_pushes(
-                state.cast(),
-                att.as_mut_ptr().cast(),
-                xd.as_mut_ptr().cast(),
-                dm.as_mut_ptr().cast(),
-                key.as_mut_ptr().cast(),
-                ps.as_mut_ptr().cast(),
-            )) as i64 as u64
-        })
-    }? as usize;
-    let nk = key_count as usize;
-    let ix = index;
-    let sk_sz = struct_size(SZ_SCANKEYDATA) as usize;
-    let out = pg::alloc(((nk + 3 * np).max(1) * sk_sz) as u64)?;
-    if nk > 0 {
-        unsafe { sift_pg_base::guard::copy_opt(keys.cast::<u8>(), out.cast::<u8>(), nk * sk_sz) };
-    }
-    let mut no = nk;
+    let np = invoke::caught!(
+        sift_agg_star_attr_pushes,
+        ptr::from_mut(state).cast(),
+        att.as_mut_ptr().cast(),
+        xd.as_mut_ptr().cast(),
+        dm.as_mut_ptr().cast(),
+        key.as_mut_ptr().cast(),
+        ps.as_mut_ptr().cast()
+    )? as usize;
+    let mut no = keys.len();
+    let out =
+        pg::alloc(((no + 3 * np).max(1) * size_of::<pg_type::ScanKeyData>()) as u64)?.cast::<pg_type::ScanKeyData>();
+    unsafe { sift_pg_base::guard::copy_opt(keys.as_ptr(), out, no) };
     let mut fl = ptr::null_mut::<PgNode>();
-    let rix = fd_ptr(ix, FD_RELATIONDATA_RD_INDEX);
-    let opfs = fd_ptr(ix, FD_RELATIONDATA_RD_OPFAMILY);
-    let colls = fd_ptr(ix, FD_RELATIONDATA_RD_INDCOLLATION);
-    let indnatts = fd_get(rix, FD_FORMDATA_PG_INDEX_INDNATTS) as i64;
+    let indnatts = unsafe { (*index.rd_index).indnatts } as i64;
+    let opfs = index.rd_opfamily.cast();
+    let colls = index.rd_indcollation.cast();
     for i in 0..np {
-        let ki = key[i] as u64;
-        let at = arr_rw(fd_addr(xd[i].cast(), FD_SIFTAGGXDIM_FATT), 4, ki, false, 1) as i64;
-        let ty = arr_rw(fd_addr(xd[i].cast(), FD_SIFTAGGXDIM_FTYPE), 4, ki, false, 0);
-        let ii = arr_rw(fd_addr(dm[i].cast(), FD_SIFTSTARDIM_SHAPE_KCLS), 4, ki, false, 0) == 0;
+        let ki = key[i] as usize;
+        let (dim, shape) = unsafe { (&*dm[i], &*xd[i]) };
+        let at = i64::from(shape.fatt[ki]);
+        let ty = u64::from(shape.ftype[ki]);
+        let ii = dim.shape.kcls[ki] == 0;
         let fm = if at >= 1 && at <= indnatts { arr_rw(opfs, 4, (at - 1) as u64, false, 0) } else { 0 };
         let opf_mem = |st: i64| -> Result<u64, SiftError> {
             if fm == 0 {
@@ -194,20 +188,17 @@ pub fn star_keys(
         if bd {
             for (strategy, operator, value) in [(4, ge, ps[i].lo), (2, le, ps[i].hi)] {
                 let op_code = opcode(operator)? as u32;
-                unsafe {
-                    pg_try_call(|| {
-                        ScanKeyEntryInitialize(
-                            crate::pg::node_ptr(p2u(out) + (no * sk_sz) as u64).cast(),
-                            0,
-                            at as i16,
-                            strategy as u16,
-                            ty as u32,
-                            coll as u32,
-                            op_code,
-                            sift_abi::datum::from_int(ty as u32, value) as u64,
-                        );
-                    })
-                }?;
+                invoke::caught!(
+                    ScanKeyEntryInitialize,
+                    out.add(no).cast(),
+                    0,
+                    at as i16,
+                    strategy as u16,
+                    ty as u32,
+                    coll as u32,
+                    op_code,
+                    sift_abi::datum::from_int(ty as u32, value) as u64
+                )?;
                 no += 1;
             }
         }
@@ -215,33 +206,21 @@ pub fn star_keys(
             let nks = ps[i].nkeys as usize;
             let vl = pg::alloc((nks.max(1) * 8) as u64)?.cast::<u64>();
             let nat = if !ii { datum::type_native(ty as u32)? } else { false };
-            let arena = if !ii { fd_get(dm[i].cast(), FD_SIFTSTARDIM_ARENA) } else { 0 };
-            let column = |field| {
-                if ii { ptr::null() } else { u2p(arr_rw(fd_addr(dm[i].cast(), field), 8, ki, false, 0)).cast_const() }
-            };
-            let col_arr = column(FD_SIFTSTARDIM_COL).cast::<u64>();
-            let len_arr = column(FD_SIFTSTARDIM_LEN).cast::<u32>();
             for j in 0..nks {
-                let d = if ii {
-                    sift_abi::datum::from_int(ty as u32, unsafe { *ps[i].keys.add(j) }) as u64
-                } else {
-                    let row = unsafe { *ps[i].rows.add(j) } as usize;
-                    let ptr_j = arena + unsafe { *col_arr.add(row) };
-                    if nat {
-                        (unsafe {
-                            pg_try_call(|| {
-                                (cstring_to_text_with_len(
-                                    crate::pg::node_ptr(ptr_j).cast(),
-                                    (u64::from(*len_arr.add(row))) as i32,
-                                ))
-                                .cast::<PgNode>()
-                            })
-                        }?) as usize as u64
+                let d = unsafe {
+                    if ii {
+                        sift_abi::datum::from_int(ty as u32, *ps[i].keys.add(j)) as u64
                     } else {
-                        ptr_j
+                        let row = *ps[i].rows.add(j) as usize;
+                        let value = dim.arena.add(*dim.col[ki].add(row) as usize);
+                        if nat {
+                            invoke::caught!(cstring_to_text_with_len, value, *dim.len[ki].add(row) as i32)? as u64
+                        } else {
+                            value as u64
+                        }
                     }
                 };
-                unsafe { *vl.add(j) = d as usize as u64 };
+                unsafe { *vl.add(j) = d };
             }
             let ti = pg::type_layout(ty as u32)?;
             let ca = pg::construct_array(
@@ -253,65 +232,47 @@ pub fn star_keys(
                 ti.len,
             )?;
             let op_code = opcode(eq)? as u32;
-            unsafe {
-                pg_try_call(|| {
-                    ScanKeyEntryInitialize(
-                        crate::pg::node_ptr(p2u(out) + (no * sk_sz) as u64).cast(),
-                        0x0020,
-                        at as i16,
-                        3,
-                        ty as u32,
-                        coll as u32,
-                        op_code,
-                        ca as usize as u64,
-                    );
-                })
-            }?;
+            invoke::caught!(
+                ScanKeyEntryInitialize,
+                out.add(no).cast(),
+                0x0020,
+                at as i16,
+                3,
+                ty as u32,
+                coll as u32,
+                op_code,
+                ca as u64
+            )?;
             no += 1;
         }
         fl = pg::bms_add_member(fl.cast(), i64::from(att[i]))?.cast();
     }
-    unsafe { *count.cast::<c_int>() = no as i32 };
-    let nfl = crate::plan::host::client::bitmap(fl.cast()).count();
-    // SAFETY: `state` is the live star run of this scan.
-    unsafe { (*state.cast::<crate::plan::star::run::CSiftAggStarRun>()).key_filters = nfl as u32 };
-    let result = out;
-    Ok(result)
+    *count = no as i32;
+    state.key_filters = crate::plan::host::client::bitmap(fl.cast()).count() as u32;
+    Ok(out)
 }
 pub fn prune_fraction(store: NodeOpt<'_>, quals: NodeOpt<'_>, index_id: u64) -> Result<f64, SiftError> {
     let ops = store.as_ptr();
     pg::range_prune(ops, index_id as u32, quals.as_ptr())
 }
-pub fn preagg_flags(store: *mut PgNode) -> Result<u64, SiftError> {
-    let ops = store;
-    let pa = if !ops.is_null() { fd_ptr(ops, FD_SIFTSTOREOPS_PREAGG) } else { core::ptr::null_mut() };
-    let ans = fd_get(pa, FD_SIFTPREAGGOPS_ANSWERED);
-    let jb = if !ops.is_null() { fd_ptr(ops, FD_SIFTSTOREOPS_JSONB) } else { core::ptr::null_mut() };
-    let utl = fd_get(jb, FD_SIFTJSONBOPS_UNNEST_TWO_LEVEL);
-    let result = if ans != 0 { 1 | (u64::from(utl != 0) << 1) } else { 0 };
-    Ok(result)
+pub fn preagg_flags(store: Option<&CSiftStoreOps>) -> u64 {
+    let Some(ops) = store else { return 0 };
+    if !invoke::live!(ops.preagg).is_some_and(|p| !p.answered.is_null()) {
+        return 0;
+    }
+    let two = invoke::live!(ops.jsonb).is_some_and(|j| !j.unnest_two_level.is_null());
+    1 | (u64::from(two) << 1)
 }
 pub fn answer_fraction(
-    store: *mut PgNode,
+    store: Option<&CSiftStoreOps>,
     spec: NodeOpt<'_>,
-    clauses: *mut sift_abi::PgList,
+    clauses: sift_pg_base::pg::borrow::PgListRef<'_, pg_type::Node>,
     index_id: u64,
 ) -> Result<f64, SiftError> {
-    let ops = store;
-    let pa = field_pointer(ops, FD_SIFTSTOREOPS_PREAGG);
-    let result = pg::preagg_answered(pa, index_id as u32, false, spec.as_ptr(), clauses.cast())?;
-    Ok(result)
+    let pa = store.map_or(ptr::null_mut(), |s| s.preagg.cast_mut().cast());
+    pg::preagg_answered(pa, index_id as u32, false, spec.as_ptr(), clauses.as_ptr().cast())
 }
-pub fn json_flags(store: *mut PgNode) -> Result<u64, SiftError> {
-    let ops = store;
-    let jb = if !ops.is_null() { fd_ptr(ops, FD_SIFTSTOREOPS_JSONB) } else { core::ptr::null_mut() };
-    let result = if !jb.is_null() {
-        let pc = fd_get(jb, FD_SIFTJSONBOPS_PATH_CASTS);
-        let ic = fd_get(jb, FD_SIFTJSONBOPS_INT_CASTS);
-        let ev = fd_get(jb, FD_SIFTJSONBOPS_EXACT_VALUES);
-        u64::from(pc != 0) | (u64::from(ic != 0) << 1) | (u64::from(ev != 0) << 2)
-    } else {
-        0
-    };
-    Ok(result)
+pub fn json_flags(store: Option<&CSiftStoreOps>) -> u64 {
+    let Some(jb) = store.and_then(|s| invoke::live!(s.jsonb)) else { return 0 };
+    u64::from(jb.path_casts) | (u64::from(jb.int_casts) << 1) | (u64::from(jb.exact_values) << 2)
 }

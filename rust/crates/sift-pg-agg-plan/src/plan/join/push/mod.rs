@@ -136,9 +136,10 @@ fn class_vars(ec: PgRef<'_, sys::Node>, j: &mut PushJoin) -> Result<bool, SiftEr
     join_vars(ar, br, j)
 }
 fn find_join(root: PgRef<'_, sys::Node>, j: &mut PushJoin) -> Result<bool, SiftError> {
-    let r53 = join_host::structs::planner_relids_ptrs(planner_node(&root.as_ptr().cast()));
-    let join_info_list = r53[2];
-    let eq_classes = r53[3];
+    let r53_ptr = root.as_ptr().cast();
+    let r53 = join_host::structs::planner_relids_ptrs(planner_node(&r53_ptr));
+    let join_info_list = r53[2].as_ptr();
+    let eq_classes = r53[3].as_ptr();
     let dim_ji = join_host::structs::relation_paths_ptrs(planner_node(&j.dim.cast()))[3];
     let fact_ji = join_host::structs::relation_paths_ptrs(planner_node(&j.fact.cast()))[3];
     let fact_relid = (join_host::structs::relation(planner_node(&j.fact.cast()))?[0] >> 32) as u32;
@@ -460,7 +461,7 @@ fn is_values_path(p: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
     let mut p: *mut PgNode = p_r.as_ptr().cast();
     let mut p0 = join_host::complex::tail::path_info(p)?[0];
     if (p0 & 0xff) == 25 {
-        p = join_host::structs::tail::materialpath_subpath(planner_node(&p))?;
+        p = join_host::structs::tail::materialpath_subpath(planner_node(&p))?.as_ptr();
         if p.is_null() {
             return Ok(false);
         }
@@ -763,8 +764,9 @@ pub(crate) fn join_push_paths_impl(
     let parse = join_host::structs::planner(planner_node(&r.cast()))?[0];
     let q42 = join_host::structs::query_flags(parse)?[0];
     let gsets = join_host::structs::query_clauses(parse)?[3];
-    let r53 = join_host::structs::planner_relids_ptrs(planner_node(&r.cast()));
-    let jinfo = r53[2];
+    let r53_ptr = r.cast();
+    let r53 = join_host::structs::planner_relids_ptrs(planner_node(&r53_ptr));
+    let jinfo = r53[2].as_ptr();
     let njinfo = client::list_length(jinfo.cast()) as i32;
     let first_semi = njinfo > 0
         && (join_host::structs::tail::special_join(planner_node(&client::list_node(jinfo.cast(), 0).cast()))?[0]
@@ -826,9 +828,7 @@ pub(crate) fn join_push_paths_impl(
                 PgRef::from_raw(dim.cast()),
                 PgRef::from_raw(orel.cast()),
                 PgListRef::<HostIndexOptInfo>::from_raw(
-                    join_host::structs::relation_subquery_ptrs(sift_pg_base::pg::borrow::PgRef::from_raw(fact.cast()))
-                        [2]
-                    .cast(),
+                    join_host::structs::relation_subquery_ptrs(PgRef::from_raw(fact.cast()))[2].as_ptr().cast(),
                 ),
             )
         };

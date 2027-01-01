@@ -273,7 +273,7 @@ pub fn rows_path<'a>(
         let pk = host_spec::pack_spec(&ap.spec)?.as_ptr().cast::<sift_abi::PgNode>();
         set::custom_private(
             sift_pg_base::pg::planner::live(path)?,
-            list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?,
+            crate::pg::planner_list(&list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?),
         );
         rows_sorted(planner, output, custom, sz3)
     }

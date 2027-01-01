@@ -3,6 +3,7 @@ use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
 use crate::pg::planner_node;
 use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;
 use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_core::sys::root::host_alloc_in;
 
 use crate::plan::consts::OID_BOOL;
@@ -223,6 +224,7 @@ pub fn sift_agg_resid_new<'pg>(cx_r: PgRef<'pg, HostMemCtx>, ext: &CSiftAggExt) 
                     0,
                 )?
                 .0
+                .as_ptr()
             };
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
             r.quals[0] = u64_p(ext.resid);
@@ -343,7 +345,8 @@ pub fn sift_agg_resid_filter_head(
                 sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(res.estate).cast()),
                 0,
             )?
-            .0;
+            .0
+            .as_ptr();
             if res.head[idx].is_null() {
                 let len = client::list_length(crate::pg::u64_ptr::<sift_abi::PgList>(res.quals[idx])) as usize;
                 res.head[idx] = join_host::context_zero(qcx, (len * size_of::<ResidQual>()) as u64)?.cast();
@@ -368,7 +371,7 @@ pub fn cb_lookup_reads_walk(
     let ps: *mut PgNode = ps_r.as_ptr().cast();
     let ps0 = join_host::structs::tail::plan_state(planner_node(&ps))?;
     if let Some([ntuples, nfiltered1, nfiltered2, nloops]) = join_host::complex::tail::instrumentation_totals(ps_r)? {
-        let ptag = (join_host::structs::tail::plan(planner_node(&ps0.1.cast()))?.0 & 0xffff) as u32;
+        let ptag = (join_host::structs::tail::plan(planner_node(&ps0.1.as_ptr().cast()))?.0 & 0xffff) as u32;
         let is_scan = matches!(ptag, 1..=4);
         let is_ix = matches!(ptag, 2 | 3 | 5);
         accum_lookup_reads(sift_col_api::agg_join::host_ops::AccumLookupReadsArgs {

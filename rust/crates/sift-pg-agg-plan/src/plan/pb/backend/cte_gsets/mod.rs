@@ -105,7 +105,9 @@ pub unsafe extern "C" fn advice_qual_mut(
 pub fn members_flags(p: Option<PgRef<'_, PgNode>>, ok: bool) -> Result<u64, SiftError> {
     let plan = unsafe { &*p.as_ptr().cast::<crate::plan::abi::rewrite::CAggPlan>() };
     let sp = &plan.spec;
-    let jb_fl = bridge::tail::json_flags(plan.ops.cast_mut().cast())?;
+    let jb_fl = bridge::tail::json_flags(crate::plan::host::invoke::live!(
+        plan.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+    ));
     let (pc, ic, ev) = ((jb_fl & 1) != 0, (jb_fl & 2) != 0, (jb_fl & 4) != 0);
     let (mut mp, mut rz) = (false, false);
     for m in crate::plan::host::client::list_ptrs(sp.jmembers.cast()) {

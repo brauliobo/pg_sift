@@ -125,7 +125,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         set::agg_transition(cnt_ref, u64::from(INT8OID), 0);
         for target in [sum_ref, cnt_ref] {
             set::agg_types(target, list_make1_oid(INT2OID)?, nodes::aggregate_options(Some(target))[1]);
-            set::agg_args(target, make_arg_list(copy_object(x)?)?.as_ptr());
+            set::agg_args(target, crate::plan::pb::node_list(make_arg_list(copy_object(x)?)?));
             set::agg_numbers(target, (-1i64) as u64, (-1i64) as u64);
         }
         let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut())?;

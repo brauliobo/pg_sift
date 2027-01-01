@@ -69,7 +69,7 @@ pub fn make_simple_agg(fnoid: u32, argtype: u32, arg: u64, filter: u64, star: bo
     set::agg_transition(agg, u64::from(transtype), u64::from(star));
     set::agg_collations(agg, 0, u64::from(inputcollid));
     set::agg_types(agg, argtypes, 0);
-    set::agg_args(agg, args.cast());
+    set::agg_args(agg, crate::pg::planner_list(&args.cast()));
     set::agg_filter(agg, filter);
     set::agg_location(agg, 0, (-1i64) as u64);
     set::agg_numbers(agg, (-1i64) as u64, (-1i64) as u64);
@@ -358,7 +358,9 @@ pub fn add_nulling_relids_impl(q: NodeOpt<'_>, target_rti: u32, added: NodeOpt<'
         let v0 = nodes::var(crate::pg::planner_node(&crate::pg::node_ptr(v)));
         if (v0[2] as u32 as i32) == d && (v0[0] as u32) == target_rti {
             let nr = read::var_nulling(crate::pg::node_ptr(v));
-            set::var_nulling(v, bms_union(nr.cast(), added.as_ptr())?);
+            set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(v))?, unsafe {
+                crate::pg::borrow_node(bms_union(nr.cast(), added.as_ptr())?)
+            });
         }
         Ok(Some(v))
     };

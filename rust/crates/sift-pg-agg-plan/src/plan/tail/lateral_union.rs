@@ -387,7 +387,7 @@ fn lp_ext_dispatch(
                 set::agg_function(agg, in_u64[0], in_u64[1]);
                 set::agg_collations(agg, u64::from(ec), u64::from(ec));
                 set::agg_types(agg, list_make1_oid(et)?, 0);
-                set::agg_args(agg, (make_arg_list(a)?).as_ptr());
+                set::agg_args(agg, crate::plan::pb::node_list(make_arg_list(a)?));
                 set::agg_filter(agg, b);
                 set::agg_location(agg, 0, (-1i64) as u64);
                 set::agg_numbers(agg, (-1i64) as u64, (-1i64) as u64);
@@ -572,11 +572,11 @@ fn lp_ext_dispatch(
                 }
                 if !cte.is_null() {
                     set::cte_list(
-                        a,
-                        crate::plan::host::pg::delete_ptr(
+                        crate::pg::required_node(&crate::pg::node_ptr(a))?,
+                        crate::pg::planner_list(&crate::plan::host::pg::delete_ptr(
                             (read::query_cte_list(planner_node(&ap)).cast::<c_void>()).cast(),
                             cte,
-                        )?,
+                        )?),
                     );
                     set::rte_kind(rte_entry, RTEKind::RTE_SUBQUERY);
                     set::subquery(required_node(&rte.cast())?, sub.as_ptr());

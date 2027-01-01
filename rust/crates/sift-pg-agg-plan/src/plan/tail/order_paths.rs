@@ -139,7 +139,7 @@ fn make_ordered_copy<'pg>(
     paid: bool,
 ) -> Result<PathCandidate<'pg>, SiftError> {
     let top = catalog::copy_custom(cp.as_ptr())?;
-    set::path_keys(required_node(&top)?, pathkeys.as_ptr(), 0);
+    set::path_keys(required_node(&top)?, crate::pg::planner_list(&pathkeys.as_ptr()), 0);
     if !paid {
         let parent = read::path_parent(typed(cp));
         let sort =
@@ -163,7 +163,7 @@ fn make_ordered_copy<'pg>(
     let priv_l = list_copy(node_ptr(nodes::path_children(tagged(cp).and_then(PgRef::cast))[2]))?.cast::<PgList>();
     let packed = host_spec::pack_spec(s)?.as_ptr().cast::<sift_abi::PgNode>();
     crate::plan::host::client::list_replace(priv_l, 0, packed);
-    set::custom_private(required_node(&top)?, priv_l.cast());
+    set::custom_private(required_node(&top)?, crate::pg::planner_list(&priv_l.cast()));
     // SAFETY: copy_custom allocated a distinct custom path.
     unsafe { PathCandidate::new(top) }
 }
@@ -307,7 +307,7 @@ fn order_ext<'pg>(
             let b1 = nodes::path_cost(unsafe { PgRef::from_raw(crate::pg::u64_const(c_arg)) });
             let os1 = nodes::path_cost(unsafe { PgRef::from_raw(old_sub.cast()) });
             set::window_child(required_node(&np)?, c_arg);
-            set::path_keys(required_node(&np)?, ptr::null_mut(), 0);
+            set::path_keys(required_node(&np)?, Default::default(), 0);
             let ns = f64::from_bits(wp1[1]) + f64::from_bits(b1[1]) - f64::from_bits(os1[1]);
             let nt = f64::from_bits(wp1[2]) + f64::from_bits(b1[2]) - f64::from_bits(os1[2]);
             set::path_cost(required_node(&np)?, ns.to_bits(), nt.to_bits());

@@ -4,7 +4,7 @@ use super::u2p;
 use crate::pg::{NodeOpt, planner_node};
 use crate::plan::fields::Child;
 use crate::plan::host::client as ap_host;
-use crate::plan::host::client::{fd_batch, fd_get, list_length, list_ptr, node_tags, read};
+use crate::plan::host::client::{node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
@@ -78,36 +78,34 @@ pub fn constant(a: Option<PgRef<'_, sys::Const>>) -> Result<[u64; 4], SiftError>
 }
 #[inline]
 pub fn operator(a: Option<PgRef<'_, sys::OpExpr>>) -> Result<[u64; 4], SiftError> {
-    let a = a.as_ptr().cast::<PgNode>();
-    let on = read::op_no(a);
-    let ic = read::op_inputcollid(a);
-    let args = read::op_args(a).cast::<PgNode>();
-    let len = list_length(args.cast());
-    let a0 = if len >= 1 { list_ptr(args.cast(), 0).cast::<PgNode>() } else { ptr::null_mut() };
-    let a1 = if len >= 2 { list_ptr(args.cast(), 1).cast::<PgNode>() } else { ptr::null_mut() };
-    Ok([on, (len & 0xFFFF_FFFF) | (ic << 32), (a0) as usize as u64, (a1) as usize as u64])
+    let Some(op) = a else { return Ok([0; 4]) };
+    let args = op.args();
+    Ok([
+        op.opno() as u64,
+        args.len() as u64 | ((op.inputcollid() as u64) << 32),
+        args.get(0).as_ptr() as u64,
+        args.get(1).as_ptr() as u64,
+    ])
 }
 pub fn function(a: Option<PgRef<'_, sys::FuncExpr>>) -> Result<[u64; 4], SiftError> {
-    let fid = a.map(|v| v.funcid()).unwrap_or_default() as u64;
-    let va = u64::from(a.map(|v| v.funcvariadic()).unwrap_or_default());
-    let args = a.and_then(|v| Child::node_opt(v.args())).as_ptr();
-    let len = list_length(args.cast());
-    let a0 = if !args.is_null() { list_ptr(args.cast(), 0).cast::<PgNode>() } else { ptr::null_mut() };
-    Ok([fid | (u64::from(va != 0) << 32), len, (args) as usize as u64, (a0) as usize as u64])
+    let Some(func) = a else { return Ok([0; 4]) };
+    let args = func.args();
+    Ok([
+        func.funcid() as u64 | (u64::from(func.funcvariadic()) << 32),
+        args.len() as u64,
+        args.as_ptr() as u64,
+        args.get(0).as_ptr() as u64,
+    ])
 }
 pub fn parameter(a: u64, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
-    let [pk, pid, pty, pco] = if a != 0 {
-        fd_batch(p, [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE, FD_PARAM_PARAMCOLLID])
-    } else {
-        [0; 4]
-    };
-    let [narg, nir] = if b.is_some() { fd_batch(b.as_ptr(), [FD_NULLTEST_ARG, FD_NULLTEST_ARGISROW]) } else { [0; 2] };
+    let param = planner_node::<sys::Param>(&p);
+    let test = crate::plan::fields::typed::<sys::NullTest>(b);
     Ok([
-        if a != 0 { pk | ((pid & 0xFFFF_FFFF) << 32) } else { 0 },
-        if a != 0 { pty | (pco << 32) } else { 0 },
-        narg,
-        nir,
+        param.map_or(0, |v| v.paramkind().0 as u64 | ((v.paramid() as u64) << 32)),
+        param.map_or(0, |v| v.paramtype() as u64 | ((v.paramcollid() as u64) << 32)),
+        test.and_then(|v| v.arg()).as_ptr() as u64,
+        u64::from(test.is_some_and(|v| v.argisrow())),
     ])
 }
 pub fn case_expr(a: Option<PgRef<'_, sys::CaseExpr>>) -> Result<[u64; 4], SiftError> {
@@ -119,11 +117,13 @@ pub fn case_expr(a: Option<PgRef<'_, sys::CaseExpr>>) -> Result<[u64; 4], SiftEr
     Ok([args, arg, def, ct | (cc << 32)])
 }
 pub fn case_when(a: Option<PgRef<'_, sys::CaseWhen>>, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    let [ce, cr] = if a.is_some() { fd_batch(p, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]) } else { [0; 2] };
-    let [rl, rr] =
-        if b.is_some() { fd_batch(b.as_ptr(), [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS]) } else { [0; 2] };
-    Ok([ce, cr, rl, rr])
+    let row = crate::plan::fields::typed::<sys::RowCompareExpr>(b);
+    Ok([
+        a.and_then(|v| v.expr()).as_ptr() as u64,
+        a.and_then(|v| v.result()).as_ptr() as u64,
+        row.map_or(0, |v| v.largs().as_ptr() as u64),
+        row.map_or(0, |v| v.rargs().as_ptr() as u64),
+    ])
 }
 #[inline]
 pub fn target(a: Option<PgRef<'_, sys::TargetEntry>>) -> Result<[u64; 4], SiftError> {
@@ -135,8 +135,8 @@ pub fn target(a: Option<PgRef<'_, sys::TargetEntry>>) -> Result<[u64; 4], SiftEr
     ])
 }
 #[inline]
-pub(crate) fn target_fields(a: Option<PgRef<'_, sys::TargetEntry>>) -> (*mut PgNode, u64, u64, u64) {
-    (read::tle_expr(a), read::tle_resno(a), read::tle_resjunk(a), read::tle_sortgroupref(a))
+pub(crate) fn target_fields(a: Option<PgRef<'_, sys::TargetEntry>>) -> (NodeOpt<'_>, u64, u64, u64) {
+    (a.and_then(|t| t.expr().node_opt()), read::tle_resno(a), read::tle_resjunk(a), read::tle_sortgroupref(a))
 }
 #[inline]
 pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
@@ -186,16 +186,14 @@ pub fn query_limits(a: u64) -> Result<[u64; 4], SiftError> {
         [read::query_having_qual, read::query_limit_count, read::query_limit_offset, read::query_set_operations],
     ))
 }
-pub fn query_tree(a: u64) -> Result<[*mut PgNode; 4], SiftError> {
-    let p = u2p(a);
-    let ct = read::query_cte_list(planner_node(&p)).cast::<PgNode>();
-    let jt = read::query_jointree(planner_node(&p));
-    let (fl, ql) = if !jt.is_null() {
-        (read::from_list(planner_node(&jt.cast())).cast::<PgNode>(), read::from_quals(planner_node(&jt.cast())).cast())
-    } else {
-        (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>())
-    };
-    Ok([ct, fl, ql, ptr::null_mut()])
+pub fn query_tree(a: Option<PgRef<'_, sys::Query>>) -> [NodeOpt<'_>; 4] {
+    let tree = a.and_then(|q| q.jointree());
+    [
+        a.and_then(|q| q.cte_list().node_opt()),
+        tree.and_then(|t| t.fromlist().node_opt()),
+        tree.and_then(|t| t.quals().node_opt()),
+        None,
+    ]
 }
 pub fn set_operation(a: Option<PgRef<'_, sys::SetOperationStmt>>) -> Result<[u64; 4], SiftError> {
     let sop = a.map(|v| v.op().0).unwrap_or_default() as u64;
@@ -245,20 +243,14 @@ pub fn restriction(a: Option<PgRef<'_, sys::RestrictInfo>>, b: u64) -> Result<[u
     ])
 }
 pub fn restriction_relids(a: Option<PgRef<'_, sys::RestrictInfo>>, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
     let or = a.and_then(|v| Child::node_opt(v.outer_relids())).as_ptr() as u64;
     let lr = a.and_then(|v| Child::node_opt(v.left_relids())).as_ptr() as u64;
     let rr = a.and_then(|v| Child::node_opt(v.right_relids())).as_ptr() as u64;
-    let o3 = fd_get(
-        p,
-        if b == 1 {
-            FD_RESTRICTINFO_HASHJOINOPERATOR
-        } else if b == 2 {
-            FD_RESTRICTINFO_MERGEOPFAMILIES
-        } else {
-            FD_RESTRICTINFO_PARENT_EC
-        },
-    );
+    let o3 = a.map_or(0, |v| match b {
+        1 => v.hashjoinoperator() as u64,
+        2 => v.mergeopfamilies().as_ptr() as u64,
+        _ => v.parent_ec().as_ptr() as u64,
+    });
     Ok([or, lr, rr, o3])
 }
 #[inline]
@@ -293,52 +285,38 @@ pub fn planner(a: Option<PgRef<'_, sys::PlannerInfo>>) -> Result<[u64; 4], SiftE
     Ok([pr, par, sz, u64::from(hl != 0) | (u64::from(hpc != 0) << 1) | (u64::from(qsl > 0) << 2)])
 }
 pub fn planner_relids(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    Ok(planner_relids_ptrs(crate::pg::tagged(a).and_then(PgRef::cast)).map(|p| crate::plan::join::pg::u64_p(p)))
+    Ok(planner_relids_ptrs(crate::pg::tagged(a).and_then(PgRef::cast)).map(|p| p.as_ptr() as u64))
 }
 #[inline]
-pub(crate) fn planner_relids_ptrs(a: Option<PgRef<'_, sys::PlannerInfo>>) -> [*mut PgNode; 4] {
-    let a = a.as_ptr().cast::<PgNode>();
-    ap_host::fd_ptrs(
-        a,
-        [
-            FD_PLANNERINFO_ALL_BASERELS,
-            FD_PLANNERINFO_OUTER_JOIN_RELS,
-            FD_PLANNERINFO_JOIN_INFO_LIST,
-            FD_PLANNERINFO_EQ_CLASSES,
-        ],
-    )
+pub(crate) fn planner_relids_ptrs(a: Option<PgRef<'_, sys::PlannerInfo>>) -> [NodeOpt<'_>; 4] {
+    let Some(v) = a else { return [None; 4] };
+    [
+        v.all_baserels().node_opt(),
+        v.outer_join_rels().node_opt(),
+        v.join_info_list().node_opt(),
+        v.eq_classes().node_opt(),
+    ]
 }
 pub fn planner_costs(a: Option<PgRef<'_, sys::PlannerInfo>>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr().cast::<PgNode>();
-    Ok(fd_batch(
-        p,
-        [
-            FD_PLANNERINFO_TUPLE_FRACTION,
-            FD_PLANNERINFO_PLACEHOLDER_LIST,
-            FD_PLANNERINFO_PLANNER_CXT,
-            FD_PLANNERINFO_GLOB,
-        ],
-    ))
+    let Some(v) = a else { return Ok([0; 4]) };
+    Ok([
+        v.tuple_fraction().to_bits(),
+        v.placeholder_list().as_ptr() as u64,
+        v.planner_cxt() as u64,
+        v.glob().as_ptr() as u64,
+    ])
 }
 pub fn planner_keys(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr();
-    Ok(fd_batch(p, PLANNER_KEYS_FIELDS))
+    let Some(v) = crate::plan::fields::typed::<sys::PlannerInfo>(a) else { return Ok([0; 4]) };
+    Ok([v.window_pathkeys(), v.distinct_pathkeys(), v.sort_pathkeys(), v.group_pathkeys()].map(|l| l.as_ptr() as u64))
 }
 pub fn planner_params(a: Option<PgRef<'_, sys::PlannerInfo>>) -> Result<[u64; 4], SiftError> {
-    Ok(planner_params_ptrs(a).map(|p| crate::plan::join::pg::u64_p(p)))
+    Ok(planner_params_ptrs(a).map(|p| p.as_ptr() as u64))
 }
 #[inline]
-pub(crate) fn planner_params_ptrs(a: Option<PgRef<'_, sys::PlannerInfo>>) -> [*mut PgNode; 4] {
-    let a = a.as_ptr().cast::<PgNode>();
-    ap_host::fd_ptrs(
-        a,
-        [
-            FD_PLANNERINFO_QUERY_PATHKEYS,
-            FD_PLANNERINFO_PLAN_PARAMS,
-            FD_PLANNERINFO_INIT_PLANS,
-            FD_PLANNERINFO_CTE_PLAN_IDS,
-        ],
-    )
+pub(crate) fn planner_params_ptrs(a: Option<PgRef<'_, sys::PlannerInfo>>) -> [NodeOpt<'_>; 4] {
+    let Some(v) = a else { return [None; 4] };
+    [v.query_pathkeys().node_opt(), v.plan_params().node_opt(), v.init_plans().node_opt(), v.cte_plan_ids().node_opt()]
 }
 pub fn relation(a: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<[u64; 4], SiftError> {
     let borrowed = a;
@@ -392,15 +370,12 @@ pub(crate) fn relation_paths_ptrs(a: Option<PgRef<'_, sys::RelOptInfo>>) -> [*mu
     })
 }
 pub fn relation_subquery(a: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<[u64; 4], SiftError> {
-    Ok(relation_subquery_ptrs(a).map(|p| crate::plan::join::pg::u64_p(p)))
+    Ok(relation_subquery_ptrs(a).map(|p| p.as_ptr() as u64))
 }
 #[inline]
-pub(crate) fn relation_subquery_ptrs(a: Option<PgRef<'_, sys::RelOptInfo>>) -> [*mut PgNode; 4] {
-    let a = a.as_ptr().cast::<PgNode>();
-    ap_host::fd_ptrs(
-        a,
-        [FD_RELOPTINFO_SUBROOT, FD_RELOPTINFO_LATERAL_RELIDS, FD_RELOPTINFO_INDEXLIST, FD_RELOPTINFO_LIVE_PARTS],
-    )
+pub(crate) fn relation_subquery_ptrs(a: Option<PgRef<'_, sys::RelOptInfo>>) -> [NodeOpt<'_>; 4] {
+    let Some(v) = a else { return [None; 4] };
+    [v.subroot().node_opt(), v.lateral_relids().node_opt(), v.indexlist().node_opt(), v.live_parts().node_opt()]
 }
 pub fn relation_partitions(a: Option<PgRef<'_, sys::RelOptInfo>>, b: u64) -> Result<[u64; 4], SiftError> {
     let Some(rel) = a else { return Ok([0; 4]) };
@@ -410,9 +385,3 @@ pub fn relation_partitions(a: Option<PgRef<'_, sys::RelOptInfo>>, b: u64) -> Res
     let rt = rel.reltarget().as_ptr() as u64;
     Ok([if b > 0 && !pr.is_null() { ap_host::arr_rw(pr, 8, b - 1, false, 0) } else { 0 }, tp, av, rt])
 }
-const PLANNER_KEYS_FIELDS: [u16; 4] = [
-    FD_PLANNERINFO_WINDOW_PATHKEYS,
-    FD_PLANNERINFO_DISTINCT_PATHKEYS,
-    FD_PLANNERINFO_SORT_PATHKEYS,
-    FD_PLANNERINFO_GROUP_PATHKEYS,
-];

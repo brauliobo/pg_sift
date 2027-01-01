@@ -222,7 +222,7 @@ pub fn plan_bridge_dispatch(
                     in_i32[3] as u32,
                 )?;
                 if c > 0 {
-                    set::var_nulling(v, (bms_make_singleton(c)?).as_ptr());
+                    set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(v))?, bms_make_singleton(c)?);
                 }
                 out[0] = v;
             }

@@ -25,7 +25,9 @@ pub fn can_use_index(
         Some(ix) if !ix.hypothetical() => store_ops_for_oid(ix.indexoid(), false)?.cast_mut().cast::<PgNode>(),
         _ => ptr::null_mut(),
     };
-    let flags = bridge::tail::preagg_flags(ops)?;
+    let flags = bridge::tail::preagg_flags(crate::plan::host::invoke::live!(
+        ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()
+    ));
     if flags & 1 == 0 {
         return Ok(0);
     }
@@ -47,7 +49,12 @@ pub fn index_selectivity(
 ) -> Result<f64, SiftError> {
     let ioid = planner_node::<pg_type::IndexOptInfo>(&index.as_ptr().cast()).map_or(0, |v| v.indexoid() as u64);
     let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();
-    bridge::tail::answer_fraction(ops, spec, clauses.as_ptr().cast(), ioid)
+    bridge::tail::answer_fraction(
+        crate::plan::host::invoke::live!(ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()),
+        spec,
+        clauses,
+        ioid,
+    )
 }
 pub fn range_prune(quals: NodeOpt<'_>, index_id: u64) -> Result<f64, SiftError> {
     let ops = store_ops_for_oid(index_id as u32, false)?.cast_mut().cast::<PgNode>();

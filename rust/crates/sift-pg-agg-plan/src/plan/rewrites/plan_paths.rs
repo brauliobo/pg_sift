@@ -401,7 +401,7 @@ pub fn add_join_path_impl(
         let pk = host_spec::pack_spec(&ap.spec)?.as_ptr().cast::<sift_abi::PgNode>();
         set::custom_private(
             sift_pg_base::pg::planner::live(cp)?,
-            list_make3(pk, ap.scan_targets().as_ptr().cast(), having)?,
+            crate::pg::planner_list(&list_make3(pk, ap.scan_targets().as_ptr().cast(), having)?),
         );
         ap.spec.serial_because = ptr::null();
         ap.spec.lock_k = 0;

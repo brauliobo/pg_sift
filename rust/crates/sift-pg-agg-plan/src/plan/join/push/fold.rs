@@ -19,7 +19,7 @@ pub(super) fn add_rows(
     node: PgRef<'_, sys::Node>,
     snapshot: &sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    let ecxt = join_host::structs::tail::plan_state(crate::pg::planner_node(&node.as_ptr().cast()))?.3;
+    let ecxt = join_host::structs::tail::plan_state(crate::pg::planner_node(&node.as_ptr().cast()))?.3.as_ptr();
     let mut source = CSiftAggScanSrc::default();
     source.spec = spec;
     source.ops = st.ops.cast();

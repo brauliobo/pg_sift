@@ -195,9 +195,10 @@ pub(crate) fn handle_dg_ext(
                             );
                         }
                         if !cr.is_null() {
-                            let ctes = join_host::structs::query_tree(
+                            let ctes = join_host::structs::query_tree(crate::pg::planner_node(&crate::pg::node_ptr(
                                 join_host::structs::planner(sift_pg_base::pg::borrow::PgRef::from_raw(cr.cast()))?[0],
-                            )?[0];
+                            )))[0]
+                                .as_ptr();
                             for cte in client::list_ptrs(ctes.cast()) {
                                 let ci = join_host::structs::cte(
                                     sift_pg_base::pg::borrow::PgRef::from_raw(cte.cast()),
@@ -220,7 +221,8 @@ pub(crate) fn handle_dg_ext(
                         let q0 = join_host::structs::query_flags(a)?;
                         let q1 = join_host::structs::query_clauses(a)?;
                         let q2 = join_host::structs::query_limits(a)?;
-                        let q3 = join_host::structs::query_tree(a)?;
+                        let q3_ptr = crate::pg::node_ptr(a);
+                        let q3 = join_host::structs::query_tree(crate::pg::planner_node(&q3_ptr));
                         u32::from(
                             (q0[0] & 0xff) != 1
                                 || q2[3] != 0
@@ -235,15 +237,16 @@ pub(crate) fn handle_dg_ext(
                                 || ((q0[0] >> 14) & 1) != 0
                                 || ((q0[0] >> 12) & 1) != 0
                                 || q0[3] == 0
-                                || !q3[2].is_null()
-                                || (client::list_length(q3[1].cast()) as usize) != 1
-                                || (join_host::jpg_node_tag(client::list_node(q3[1].cast(), 0))? as u32) != 34,
+                                || q3[2].is_some()
+                                || (client::list_length(q3[1].as_ptr().cast()) as usize) != 1
+                                || (join_host::jpg_node_tag(client::list_node(q3[1].as_ptr().cast(), 0))? as u32) != 34,
                         )
                     };
                     if values_query_header_ok(c, bad) {
                         let q0 = join_host::structs::query_flags(a)?;
-                        let q3 = join_host::structs::query_tree(a)?;
-                        let rti = join_host::rangetblref_rtindex(client::list_node(q3[1].cast(), 0))?;
+                        let q3_ptr = crate::pg::node_ptr(a);
+                        let q3 = join_host::structs::query_tree(crate::pg::planner_node(&q3_ptr));
+                        let rti = join_host::rangetblref_rtindex(client::list_node(q3[1].as_ptr().cast(), 0))?;
                         let inner = join_host::complex::tail::table_entry(
                             sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(q0[1])),
                             rti,

@@ -242,12 +242,12 @@ pub fn topk_paths_impl(
             set::path_parent(base, Some(output_rel), target);
             let rows_in = f64::from_bits(p1[0]);
             let clamped = f64::from_bits(catalog::clamp_rows(rows_in.to_bits())?);
-            set::path_keys(base, sort_pks.cast(), clamped.min(f64::from(k)).to_bits());
+            set::path_keys(base, crate::pg::planner_list(&sort_pks.cast()), clamped.min(f64::from(k)).to_bits());
             let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
             sift_pg_base::pg::planner::set_costs(base, f64::from_bits(p1[1]), new_tc);
             let pk = host_spec::pack_spec(&*sp)?.as_ptr().cast();
             let priv_l = list_make3(pk, cpriv.get(1).as_ptr().cast(), cpriv.get(2).as_ptr().cast())?;
-            set::custom_private(required_node(&top)?, priv_l);
+            set::custom_private(required_node(&top)?, crate::pg::planner_list(&priv_l));
             // SAFETY: only this batch owns the freshly copied path.
             to_add.push(unsafe { PathCandidate::new(top)? });
         }
@@ -364,7 +364,7 @@ fn pg_hooks_ext(
             let agg = required_node(&cd)?;
             set::agg_function(agg, u64::from(F_COUNT_ANY), u64::from(INT8OID));
             set::agg_types(agg, list_make1_oid(ctype)?, list_make1(node_ptr(distinct))? as usize as u64);
-            set::agg_args(agg, args.as_ptr().cast());
+            set::agg_args(agg, crate::pg::planner_list(&args.as_ptr().cast()));
             set::agg_location(agg, 0, (-1i64) as u64);
             set::agg_numbers(agg, (-1i64) as u64, (-1i64) as u64);
             let source = required_node::<sys::Query>(&bp)?;
@@ -508,7 +508,9 @@ pub fn sift_agg_subquery_ordered(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'
                     let copy = crate::plan::host::pg::make_or_copy(24, scan.as_ptr().cast())?;
                     set::path_keys(
                         sift_pg_base::pg::planner::live(copy)?,
-                        (list_copy_head(PgRef::from_raw(qpks.as_ptr().cast()), n as i32)?).as_ptr(),
+                        crate::pg::planner_list(
+                            &(list_copy_head(PgRef::from_raw(qpks.as_ptr().cast()), n as i32)?).as_ptr(),
+                        ),
                         0,
                     );
                     pending.push(PathCandidate::new(copy)?);

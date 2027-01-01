@@ -7,7 +7,7 @@ use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::pnstrdup;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-use super::{p2u, u2p};
+use super::u2p;
 use crate::plan::host::client::{arr_rw, fd_get, fd_ptr, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::set_pointers;

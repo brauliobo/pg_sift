@@ -4,8 +4,8 @@ use crate::pg::NodeOpt;
 use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR};
 use crate::plan::host::pg;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
@@ -162,19 +162,7 @@ pub fn fuse_describe_rs(
     if !lead.is_empty()
         && let Some(spans) = bounded_keys_rs(lead, lead_att, opf)?
     {
-        let mut lo_v = [0i64; SIFT_FUSE_MAX_SPANS];
-        let mut hi_v = [0i64; SIFT_FUSE_MAX_SPANS];
-        let n = spans.len().min(SIFT_FUSE_MAX_SPANS);
-        for (i, &(l, h)) in spans.iter().take(n).enumerate() {
-            lo_v[i] = l;
-            hi_v[i] = h;
-        }
-        crate::plan::host::exec::bridge::tail::set_key_spans(
-            ptr::from_mut(arm).cast(),
-            lo_v.as_ptr() as *mut PgNode,
-            hi_v.as_ptr() as *mut PgNode,
-            n as i64,
-        )?;
+        crate::plan::host::exec::bridge::tail::set_key_spans(arm, &spans);
     }
     Ok(())
 }

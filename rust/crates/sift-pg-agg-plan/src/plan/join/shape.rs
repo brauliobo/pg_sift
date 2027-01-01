@@ -58,7 +58,7 @@ pub fn join_make_dims(
 ) -> Result<bool, SiftError> {
     let root: *mut PgNode = root_r.as_ptr().cast();
     let r1 = join_host::structs::planner_relids_ptrs(planner_node(&root));
-    let sj_list = r1[2];
+    let sj_list = r1[2].as_ptr();
     let sj_iter = client::list_ptrs(sj_list.cast());
     let mut sjs = Vec::with_capacity(sj_iter.len());
     for sj in sj_iter {
@@ -82,8 +82,11 @@ pub fn join_make_dims(
     for &r in &base_ids {
         let rel = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(r)).as_ptr().cast::<PgNode>();
         let is_func = !rel.is_null() && ((join_host::structs::relation(planner_node(&rel))?[0] >> 8) & 0xff) == 3;
-        let lat_bms =
-            if !rel.is_null() { u64_p(join_host::structs::relation_subquery_ptrs(planner_node(&rel))[1]) } else { 0 };
+        let lat_bms = if !rel.is_null() {
+            u64_p(join_host::structs::relation_subquery_ptrs(planner_node(&rel))[1].as_ptr())
+        } else {
+            0
+        };
         let mut jt = Vec::new();
         if !rel.is_null() {
             for &m in &base_ids {
@@ -114,7 +117,7 @@ pub fn join_make_dims(
         elem_relid,
         split_semi: sh.split_semi,
         base: RelSet::from_slice(&base_ids),
-        outer_join_rels: relset_from_bms(u64_p(r1[1]))?,
+        outer_join_rels: relset_from_bms(u64_p(r1[1].as_ptr()))?,
         sjs,
         rels,
     };
@@ -162,7 +165,7 @@ pub fn join_make_dims(
     Ok(true)
 }
 pub fn join_one_dim(root: PgRef<'_, sys::Node>, rels: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
-    let sj_list = join_host::structs::planner_relids_ptrs(planner_node(&root.as_ptr().cast()))[2];
+    let sj_list = join_host::structs::planner_relids_ptrs(planner_node(&root.as_ptr().cast()))[2].as_ptr();
     if !sh.elem.is_null() || sj_list.is_null() {
         return Ok(false);
     }

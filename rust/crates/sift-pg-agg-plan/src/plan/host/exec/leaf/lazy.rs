@@ -95,7 +95,11 @@ pub(crate) fn sort_support(
         Ok(())
     }
 }
-pub(crate) unsafe fn initialize(lz: NodeOpt<'_>, state: NodeOpt<'_>, detach: u64) -> Result<*mut PgNode, SiftError> {
+pub(crate) unsafe fn initialize<'pg>(
+    lz: NodeOpt<'pg>,
+    state: NodeOpt<'_>,
+    detach: u64,
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
     let lz = unsafe { &mut *lz.as_ptr().cast::<LazyScan>() };
     lz.slot = pg::table_slot(lz.heap.cast())?.cast();
     lz.best_slot = if lz.spec.ntb > 0 { pg::table_slot(lz.heap.cast())?.cast() } else { ptr::null_mut() };
@@ -113,10 +117,10 @@ pub(crate) unsafe fn initialize(lz: NodeOpt<'_>, state: NodeOpt<'_>, detach: u64
     if detach != 0 {
         sift_agg_exec_detach_bypassed(unsafe { PgRef::from_raw(state.as_ptr().cast()) })?;
     }
-    Ok(ptr::addr_of_mut!(lz.rd.shape).cast())
+    unsafe { sift_pg_base::pg::planner::live(ptr::addr_of_mut!(lz.rd.shape)) }
 }
-pub(crate) fn close(lz: *mut PgNode) -> Result<(), SiftError> {
-    let lz = unsafe { &*lz.cast::<LazyScan>() };
+pub(crate) fn close(lz: NodeOpt<'_>) -> Result<(), SiftError> {
+    let lz = unsafe { &*lz.as_ptr().cast::<LazyScan>() };
     let cx = lz.cx;
     unsafe {
         pg_try_call(|| {
@@ -217,9 +221,11 @@ pub(crate) fn write_payload(
         )
     }
 }
-pub(crate) fn copy_tid(slot: *mut PgNode, dest: *mut PgNode) -> Result<(), SiftError> {
+pub(crate) fn copy_tid(slot: NodeOpt<'_>, dest: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe {
-        dest.cast::<pg_type::ItemPointerData>().write_unaligned((*slot.cast::<pg_type::TupleTableSlot>()).tts_tid)
+        dest.as_ptr()
+            .cast::<pg_type::ItemPointerData>()
+            .write_unaligned((*slot.as_ptr().cast::<pg_type::TupleTableSlot>()).tts_tid)
     };
     Ok(())
 }
@@ -258,10 +264,13 @@ fn payload_columns_can_outnumber_keys() {
         assert_eq!(packed_flags(&rd, i), (((i + 1) << 16) | key) as u64);
     }
 }
-pub(crate) fn allocate(context: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::context_zero(context.as_ptr(), size_of::<LazyScan>() as u64)
+pub(crate) fn allocate(context: McxtRef<'_>) -> Result<PgRef<'_, PgNode>, SiftError> {
+    unsafe { sift_pg_base::pg::planner::live(pg::context_zero(context.as_ptr().cast(), size_of::<LazyScan>() as u64)?) }
 }
-pub(crate) fn first_row(first: NodeOpt<'_>, quals: NodeOpt<'_>) -> Result<[*mut PgNode; 4], SiftError> {
+pub(crate) fn first_row<'pg>(
+    first: NodeOpt<'pg>,
+    quals: NodeOpt<'_>,
+) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
     let first = unsafe { &mut *first.as_ptr().cast::<FirstRow>() };
     let ps = first.ps.cast::<PgNode>();
     let hp = first.heap.cast::<PgNode>();
@@ -286,8 +295,7 @@ pub(crate) fn first_row(first: NodeOpt<'_>, quals: NodeOpt<'_>) -> Result<[*mut 
             &raw mut scan
         ))
     }?;
-    let sc = scan.cast();
-    Ok([ec, s1, s2a, sc])
+    Ok(unsafe { (PgRef::from_raw(ec), PgRef::from_raw(s1), PgRef::from_raw(s2a), PgRef::from_raw(scan.cast())) })
 }
 pub(crate) fn bind_pipe(
     pipe: NodeOpt<'_>,

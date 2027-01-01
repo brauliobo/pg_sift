@@ -737,7 +737,7 @@ pub unsafe fn star_lazy_try(
         let _mcxt_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
         {
             let dim = &mut *dim_u64.as_ptr().cast::<CSiftStarDim>();
-            sift_star_dim_init(dim, sh_ptr.cast());
+            sift_star_dim_init(dim, sh_ptr.as_ptr().cast());
             dim.dense = false;
             dim.unique_keys = true;
             dim.finished = true;

@@ -308,7 +308,7 @@ fn lookup_col_mut(
         let v0 = nodes::var(planner_node(&n));
         let v1 = nodes::var_source(planner_node(&n));
         let r = make_var(rti, (at + 1) as i16, (v0[2] >> 32) as u32, v1[0] as i64 as i32, v0[3] as u32, 0)?;
-        set::var_nulling(r, nulled.as_ptr().cast());
+        set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(r))?, crate::plan::fields::set_node(nulled));
         return Ok(r);
     }
     let kids = super::children(node, true, None)?;
@@ -404,7 +404,7 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                 };
                 let on = group_by_ties(g_ref, rte_ref, rti, eq_list, rest_list, !lookup)?;
                 set::join_quals(required(j)?, make_ands_explicit(on)?);
-                set::from_list(required_node(&q)?, list_make1(j.as_ptr())?);
+                set::from_list(required_node(&q)?, crate::pg::planner_list(&list_make1(j.as_ptr())?));
                 let jrti = (nodes::join(typed(j))[0] >> 32) as i32;
                 let nulled = bms_make_singleton(jrti)?;
                 let col_te = list_nth(
@@ -415,7 +415,7 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                 .cast::<sift_abi::PgList>()
                 .cast::<c_void>();
                 let col = throwing::var_from_entry(u64::from(rti), col_te.cast())?;
-                set::var_nulling(col, (nulled).as_ptr());
+                set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(col))?, nulled);
                 d.changed = true;
                 let res = if lookup {
                     let (expr, columns, nulling) = unsafe {
@@ -492,7 +492,7 @@ fn wrap_lateral_mut(
                     let kv = copy_object(opt_abi(pres_key))?;
                     let v1 = nodes::var_source(planner_node(&n));
                     set::var_level(required_node(&node_ptr(kv).cast())?, v0[2] & 0xFFFF_FFFF, (-1i64) as u64);
-                    set::var_nulling(kv, (bms_copy(v1[1])?).as_ptr());
+                    set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(kv))?, bms_copy(v1[1])?);
                     return make_case_when_expr(
                         make_null_test(kv, false, -1)?,
                         copy_object(opt_abi(def))?,
@@ -724,7 +724,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
             }?
             .as_ptr()
             .cast();
-            set::from_list(required_node(&qu.cast())?, list_make1(j.cast())?);
+            set::from_list(required_node(&qu.cast())?, crate::pg::planner_list(&list_make1(j.cast())?));
         }
         let j0 = nodes::join(planner_node(&j.cast()));
         if g1[0] == 0 && g2[2] == 0 && (j0[0] & 0xFFFF_FFFF) != 1 {
