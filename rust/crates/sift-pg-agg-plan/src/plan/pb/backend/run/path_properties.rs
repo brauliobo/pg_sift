@@ -241,25 +241,25 @@ pub(crate) fn publish_legs(
 }
 pub(crate) fn materialize_scope(
     all: *mut sift_abi::PgNode,
-    view: *mut sift_abi::PgNode,
+    vw: &ScopeDecl,
     columns: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let vw = unsafe { &*view.cast::<SiftRsScopeSpecView>() };
+    use crate::plan::pb::pg_pstrdup;
     let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
-    let kn = copy_string(vw.key_name.cast())?;
-    let fk = copy_string(vw.fk.cast())?;
-    let txt = copy_string(vw.raw_text.cast())?;
+    let kn = pg_pstrdup(&vw.key_name)?.cast::<sift_abi::PgNode>();
+    let fk = pg_pstrdup(&vw.fk)?.cast::<sift_abi::PgNode>();
+    let txt = pg_pstrdup(&vw.raw_text)?.cast::<sift_abi::PgNode>();
     fill_scope_rel(fd_addr(sp, FD_SIFTSCOPESPEC_REL), &vw.rel)?;
-    let jn = if vw.has_joined {
+    let jn = if let Some(rel) = &vw.joined {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
-        fill_scope_rel(r, &vw.joined)?;
+        fill_scope_rel(r, rel)?;
         r
     } else {
         core::ptr::null_mut()
     };
-    let via = if vw.has_via {
+    let via = if let Some(rel) = &vw.via {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
-        fill_scope_rel(r, &vw.via)?;
+        fill_scope_rel(r, rel)?;
         r
     } else {
         core::ptr::null_mut()
@@ -269,7 +269,7 @@ pub(crate) fn materialize_scope(
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_JOINED, jn);
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_VIA, via);
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_COLS, columns);
-    fd_set(sp, FD_SIFTSCOPESPEC_MAX_MULTIPLICITY, vw.max_multiplicity.to_bits());
+    fd_set(sp, FD_SIFTSCOPESPEC_MAX_MULTIPLICITY, vw.max_multiplicity.unwrap_or_default().to_bits());
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_TEXT, txt);
     let n = fd_get(all, FD_SIFTSCOPESPECS_N);
     arr_rw(fd_addr(all, FD_SIFTSCOPESPECS_S), 8, n, true, (sp) as usize as u64);

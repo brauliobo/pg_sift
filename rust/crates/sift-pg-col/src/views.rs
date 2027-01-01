@@ -1,16 +1,14 @@
-//! Borrowed boundary views over columnar schemas, scope specs, and shred specs/nodes.
+//! Borrowed boundary views over columnar schemas and shred specs/nodes.
 //!
 //! Each view validates null/length invariants once at the FFI boundary and exposes
 //! safe Rust slices (`&'a [T]`) and `Option<&'a ...>` accessors.
 
 use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::guard::opt_slice;
 
 use crate::host::types::{
     CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec, SiftColSchema,
 };
-use crate::scope_options::{SiftRsScopeRelView, SiftRsScopeSpecView};
 
 /// Borrowed view over a [`SiftColSchema`] column/group descriptor.
 #[derive(Copy, Clone, Debug)]
@@ -60,70 +58,6 @@ impl<'a> ColSchemaView<'a> {
     #[inline]
     pub fn ncols(&self) -> usize {
         self.cols.len()
-    }
-}
-
-/// Borrowed view over a [`SiftRsScopeSpecView`] scope specification.
-#[derive(Copy, Clone, Debug)]
-pub struct ColSpecView<'a> {
-    pub raw: &'a SiftRsScopeSpecView,
-    pub key_name: &'a [u8],
-    pub fk: &'a [u8],
-    pub raw_text: &'a [u8],
-    pub rel: SiftRsScopeRelView,
-    pub joined: Option<SiftRsScopeRelView>,
-    pub via: Option<SiftRsScopeRelView>,
-    pub ncols: u32,
-    pub max_multiplicity: f64,
-}
-
-impl<'a> ColSpecView<'a> {
-    /// Constructs a borrowed view over `spec`.
-    ///
-    /// # Safety
-    /// All non-null C-string pointers on `spec` must be valid NUL-terminated strings for `'a`.
-    #[inline]
-    pub unsafe fn from_ref(spec: &'a SiftRsScopeSpecView) -> Self {
-        Self {
-            raw: spec,
-            // SAFETY: caller guarantees `key_name` is null or a valid C-string for `'a`.
-            key_name: unsafe { cstr_bytes(spec.key_name) },
-            // SAFETY: caller guarantees `fk` is null or a valid C-string for `'a`.
-            fk: unsafe { cstr_bytes(spec.fk) },
-            // SAFETY: caller guarantees `raw_text` is null or a valid C-string for `'a`.
-            raw_text: unsafe { cstr_bytes(spec.raw_text) },
-            rel: spec.rel,
-            joined: spec.has_joined.then_some(spec.joined),
-            via: spec.has_via.then_some(spec.via),
-            ncols: spec.ncols,
-            max_multiplicity: spec.max_multiplicity,
-        }
-    }
-
-    /// Constructs a borrowed view from a nullable raw [`SiftRsScopeSpecView`] pointer.
-    ///
-    /// # Safety
-    /// If non-null, `spec` must satisfy [`Self::from_ref`].
-    #[inline]
-    pub unsafe fn from_raw(spec: *const SiftRsScopeSpecView) -> Option<Self> {
-        if spec.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `spec` is valid for `'a`.
-            Some(unsafe { Self::from_ref(&*spec) })
-        }
-    }
-
-    /// Returns `true` if this scope spec joins a secondary relation.
-    #[inline]
-    pub fn has_joined(&self) -> bool {
-        self.joined.is_some()
-    }
-
-    /// Returns `true` if this scope spec routes through a bridge (`via`) relation.
-    #[inline]
-    pub fn has_via(&self) -> bool {
-        self.via.is_some()
     }
 }
 

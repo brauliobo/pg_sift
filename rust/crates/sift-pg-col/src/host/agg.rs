@@ -3,10 +3,6 @@ pub use crate::am::orchestration::{
     sift_rs_col_bpchar_pad_spaces, sift_rs_col_conn_parent_err, sift_rs_col_is_scope_journal,
     sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
 };
-pub use crate::scope_options::{
-    sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop, sift_rs_scope_parsed_get,
-    sift_rs_scope_parsed_len,
-};
 #[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_void};
 #[cfg(feature = "host-pg")]

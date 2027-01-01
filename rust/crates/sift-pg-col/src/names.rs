@@ -9,27 +9,27 @@ use crate::host::sys::{
     sift_names_list_option, sift_rs_names_is_following, sift_rs_names_rewrite_option_for_am, sift_rs_names_splice_expr,
 };
 use crate::host::types::SiftNameChange;
-use crate::host::types::agg::SiftRsScopeRelView;
 use crate::leaves::access;
 use crate::names_driver::{sift_rs_col_names_before, sift_rs_col_names_follow_ddl};
 use crate::pg_prim::sift_cpg_ereport_msg;
 use crate::scope::declaration::NOTICE_ELEVEL;
-use crate::scope_options::checked_scope;
+use crate::scope_options::{ScopeDecl, ScopeRelDecl, checked_scope};
 use crate::suggest_walk::sift_rs_suggest_walk_doc;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftColSample;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
+use sift_col_am::col_names_orch::{ScopeItem, ScopeRelRef};
 use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{CallArgs, LockMode, OpenRel, RelFields, TableRel};
 use sift_pg_core::sys::crt::col_names_orch::{
-    CConnItem, CListLookupItem, CNameChange, CScopeItem, CScopeRel, SiftRsNamesRewriteConnectArgs,
-    SiftRsNamesRewriteListLookupArgs, SiftRsNamesRewritePairsArgs, sift_rs_names_rewrite_connect,
-    sift_rs_names_rewrite_list_lookup, sift_rs_names_rewrite_pairs, sift_rs_names_rewrite_scope,
+    CConnItem, CListLookupItem, CNameChange, ScopeRewrite, SiftRsNamesRewriteConnectArgs,
+    SiftRsNamesRewriteListLookupArgs, sift_rs_names_rewrite_connect, sift_rs_names_rewrite_list_lookup,
+    sift_rs_names_rewrite_scope,
 };
 use sift_pg_core::sys::root::col::suggest::{sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_new};
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
@@ -108,37 +108,35 @@ pub unsafe fn sift_flip7_names_connect_text(text: &CStr, host: u32, chg: &SiftNa
     }
 }
 
-fn conv_scope_rel(r: SiftRsScopeRelView) -> CScopeRel {
-    CScopeRel { schema: r.schema, name: r.name, a: r.a, b: r.b, index_name: r.index_name }
+fn scope_item(s: ScopeDecl) -> ScopeItem {
+    let rel = |r: ScopeRelDecl| ScopeRelRef {
+        schema: r.schema,
+        name: r.name,
+        a: r.col_a,
+        b: Some(r.col_b),
+        index_name: r.index_name,
+    };
+    ScopeItem {
+        key_name: s.key_name,
+        fk: s.fk,
+        rel: rel(s.rel),
+        joined: s.joined.map(rel),
+        via: s.via.map(rel),
+        cols: s.cols,
+        max_multiplicity: s.max_multiplicity.unwrap_or_default(),
+    }
 }
 
 pub unsafe fn sift_flip7_names_scope_text(text: &CStr, host: u32, chg: &SiftNameChange) -> *mut c_char {
     // SAFETY: the change strings remain live through the rewrite.
     unsafe {
         let Some(parsed) = checked_scope(Some(text), &mut SiftErrBuf::default()) else { return ptr::null_mut() };
-        let mut col_vecs = Vec::with_capacity(parsed.specs.len());
-        let mut items = Vec::with_capacity(parsed.specs.len());
-        for sv in &parsed.specs {
-            let cs: Vec<_> = sv.cols.iter().map(|col| col.as_ptr()).collect();
-            let cols_ptr = if cs.is_empty() { ptr::null() } else { cs.as_ptr() };
-            col_vecs.push(cs);
-            items.push(CScopeItem {
-                key_name: sv.key_name.as_ptr(),
-                fk: sv.fk.as_ptr(),
-                rel: conv_scope_rel(sv.rel.as_view()),
-                has_joined: sv.joined.is_some(),
-                joined: conv_scope_rel(sv.joined.as_ref().map(|r| r.as_view()).unwrap_or_default()),
-                via: conv_scope_rel(sv.via.as_ref().map(|r| r.as_view()).unwrap_or_default()),
-                cols: cols_ptr,
-                ncols: sv.cols.len() as c_int,
-                max_multiplicity: sv.max_multiplicity,
-            });
-        }
+        let mut items: Vec<_> = parsed.into_iter().map(scope_item).collect();
         let now_schema = cstr_lossy(host_ns_name(host));
         let c = &*ptr::from_ref(chg).cast::<CNameChange>();
         sift_rs_names_rewrite_scope(
             sift_cpg_mcxt_current(),
-            &items,
+            ScopeRewrite::Scope(&mut items),
             host,
             &now_schema,
             c,
@@ -153,25 +151,18 @@ pub unsafe fn sift_flip7_names_pairs_text(text: &CStr, host: u32, chg: &SiftName
     unsafe {
         let wrapped = sift_pg_base::cstr::cstring_lossy(format!("_scope: member -> {}", text.to_string_lossy()));
         let Some(parsed) = checked_scope(Some(&wrapped), &mut SiftErrBuf::default()) else { return ptr::null_mut() };
-        let [sv] = parsed.specs.as_slice() else { return ptr::null_mut() };
-        let (r, j, v) = (
-            conv_scope_rel(sv.rel.as_view()),
-            conv_scope_rel(sv.joined.as_ref().map(|r| r.as_view()).unwrap_or_default()),
-            conv_scope_rel(sv.via.as_ref().map(|r| r.as_view()).unwrap_or_default()),
-        );
+        let Ok([sv]) = <[_; 1]>::try_from(parsed) else { return ptr::null_mut() };
         let now_schema = cstr_lossy(host_ns_name(host));
         let c = &*ptr::from_ref(chg).cast::<CNameChange>();
-        sift_rs_names_rewrite_pairs(SiftRsNamesRewritePairsArgs {
-            mcxt: sift_cpg_mcxt_current(),
-            rel: &r,
-            joined: sv.joined.is_some().then_some(&j),
-            via: sv.joined.is_some().then_some(&v),
+        sift_rs_names_rewrite_scope(
+            sift_cpg_mcxt_current(),
+            ScopeRewrite::Pairs(&mut scope_item(sv)),
             host,
-            now_schema: &now_schema,
+            &now_schema,
             c,
-            resolve_cb: names_resolve_quiet,
-            quote_cb: sift_flip7_quote_identifier,
-        })
+            names_resolve_quiet,
+            sift_flip7_quote_identifier,
+        )
     }
 }
 

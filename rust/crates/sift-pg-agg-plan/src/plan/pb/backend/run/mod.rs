@@ -38,7 +38,7 @@ use core::ptr;
 use sift_abi::{PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{compute_parallel_worker, sift_scope_am_pairs};
-use sift_pg_col::scope_options::{SiftRsScopeRelView, SiftRsScopeSpecView};
+use sift_pg_col::scope_options::{ScopeDecl, ScopeRelDecl};
 unsafe extern "C" {
     pub fn sift_col_options_scope(rel: *mut c_void) -> *const core::ffi::c_char;
     pub fn pg_analyze_and_rewrite_fixedparams(
@@ -51,15 +51,16 @@ unsafe extern "C" {
     pub fn pg_plan_queries(qts: *mut c_void, sql: *const c_void, copts: c_int, pms: *mut c_void) -> *mut c_void;
     pub fn ExecCheckPermissions(rt: *mut c_void, pi: *mut c_void, erep: bool) -> bool;
 }
-pub fn fill_scope_rel(dst: *mut sift_abi::PgNode, v: &SiftRsScopeRelView) -> Result<(), SiftError> {
-    let dup = |p: *const core::ffi::c_char| -> Result<*mut sift_abi::PgNode, SiftError> {
-        Ok(crate::plan::pb::pg_pstrdup_c(p)?.cast())
+pub fn fill_scope_rel(dst: *mut sift_abi::PgNode, v: &ScopeRelDecl) -> Result<(), SiftError> {
+    use crate::plan::pb::pg_pstrdup;
+    let optional = |s: Option<&str>| {
+        s.map(pg_pstrdup).transpose().map(|p| p.unwrap_or(ptr::null_mut()).cast::<sift_abi::PgNode>())
     };
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_SCHEMA, dup(v.schema)?);
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_NAME, dup(v.name)?);
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_A, dup(v.a)?);
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_B, dup(v.b)?);
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_INDEX_NAME, dup(v.index_name)?);
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_SCHEMA, optional(v.schema.as_deref())?);
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_NAME, pg_pstrdup(&v.name)?.cast::<sift_abi::PgNode>());
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_A, pg_pstrdup(&v.col_a)?.cast::<sift_abi::PgNode>());
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_B, pg_pstrdup(&v.col_b)?.cast::<sift_abi::PgNode>());
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_INDEX_NAME, optional(v.index_name.as_deref())?);
     Ok(())
 }
 pub unsafe extern "C" fn ap_pb_walk_tramp(

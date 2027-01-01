@@ -14,20 +14,17 @@ use crate::plan::pb::backend::query;
 use crate::plan::pb::card::CardQueryBuf;
 use crate::plan::pb::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, node_tag, pg_lappend,
-    pg_list_make3, pg_pstrdup, pg_pstrdup_c,
+    pg_list_make3, pg_pstrdup,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_col::scope_options::{
-    SiftRsScopeParsed, SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
-    sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
-};
+use sift_pg_col::scope_options::checked_scope;
 const SCP_SCOPE_IN: c_int = 8;
 use crate::abi::consts::SIFT_SCOPE_MAX;
 use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
@@ -432,58 +429,22 @@ pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut si
     }
     Ok(keys.cast())
 }
-struct ScopeParsed(NonNull<SiftRsScopeParsed>);
-impl Drop for ScopeParsed {
-    fn drop(&mut self) {
-        // SAFETY: `self.0` was returned by `sift_rs_scope_parse` and is dropped once.
-        unsafe { sift_rs_scope_parsed_drop(self.0.as_ptr().cast()) };
-    }
-}
 pub fn scope_parse_rs(text: &CStr) -> Result<Result<*mut sift_abi::PgNode, *const c_char>, SiftError> {
     let mut eb = sift_abi::SiftErrBuf::default();
-    let mut parsed = ptr::null_mut();
-    // SAFETY: `text` is a valid C string; `parsed` and `eb` are valid out-parameters.
-    let st = unsafe { sift_rs_scope_parse(text.as_ptr(), &raw mut parsed, &mut eb) };
-    let owned = NonNull::new(parsed).map(ScopeParsed);
-    let (sift_abi::SiftStatus::Ok, Some(owned)) = (st, owned) else {
+    let Some(parsed) = checked_scope(Some(text), &mut eb) else {
         let msg = sift_pg_base::guard::ErrorText::msg_str(&eb);
         let msg = if msg.is_empty() { "invalid scope option" } else { msg };
         return Ok(Err(pg_pstrdup(msg)?));
     };
-    Ok(Ok(materialize_scope_parsed(&owned)?))
-}
-fn materialize_scope_parsed(parsed: &ScopeParsed) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let raw = parsed.0.as_ptr();
     let all = backend::run::path_properties::new_specs()?;
-    // SAFETY: `parsed` owns a live `SiftRsScopeParsed` handle.
-    let n = (unsafe { sift_rs_scope_parsed_len(raw) } as usize).min(SIFT_SCOPE_MAX);
-    for i in 0..n {
-        let mut view = SiftRsScopeSpecView {
-            key_name: ptr::null(),
-            fk: ptr::null(),
-            rel: Default::default(),
-            has_joined: false,
-            joined: Default::default(),
-            has_via: false,
-            via: Default::default(),
-            ncols: 0,
-            max_multiplicity: 0.0,
-            raw_text: ptr::null(),
-        };
-        if !unsafe { sift_rs_scope_parsed_get(raw, i as i32, &raw mut view) } {
-            break;
+    for spec in parsed.iter().take(SIFT_SCOPE_MAX) {
+        let mut columns = ptr::null_mut();
+        for col in &spec.cols {
+            columns = pg_lappend(columns, pg_pstrdup(col)?.cast())?;
         }
-        let mut cols_list: *mut sift_abi::PgNode = ptr::null_mut();
-        for c in 0..view.ncols {
-            let col = unsafe { sift_rs_scope_parsed_col(raw, i as i32, c) };
-            if !col.is_null() {
-                let dup = pg_pstrdup_c(col)?;
-                cols_list = pg_lappend(cols_list, dup.cast())?;
-            }
-        }
-        backend::run::path_properties::materialize_scope(all, (&raw const view) as *mut sift_abi::PgNode, cols_list)?;
+        backend::run::path_properties::materialize_scope(all, spec, columns)?;
     }
-    Ok(all)
+    Ok(Ok(all))
 }
 #[derive(Default)]
 struct ScopeMemoState {

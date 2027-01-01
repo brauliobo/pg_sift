@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{
     SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
@@ -6,9 +6,7 @@ use sift_abi::agg::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_scope_plan::decl::{ScopeDecl, ScopeRelDecl};
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
-use std::ffi::CString;
 /// C-ABI mirror of `SiftBatchSel` (`src/agg/planning.h`, `src/agg/vec.h`).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
@@ -345,71 +343,6 @@ pub struct CSiftPfPlan {
     pub cursor_run: u32,
     pub cursor_page: u32,
 }
-#[derive(Debug)]
-pub struct OwnedScopeRel {
-    pub schema: Option<CString>,
-    pub name: CString,
-    pub a: CString,
-    pub b: CString,
-    pub index_name: Option<CString>,
-}
-pub use OwnedScopeRel as CScopeRel;
-impl OwnedScopeRel {
-    pub fn from_decl(d: &ScopeRelDecl) -> Self {
-        let to_cs = |s: &str| CString::new(s).unwrap_or_default();
-        Self {
-            schema: d.schema.as_deref().map(to_cs),
-            name: to_cs(&d.name),
-            a: to_cs(&d.col_a),
-            b: to_cs(&d.col_b),
-            index_name: d.index_name.as_deref().map(to_cs),
-        }
-    }
-    pub fn as_view(&self) -> SiftRsScopeRelView {
-        SiftRsScopeRelView {
-            schema: self.schema.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-            name: self.name.as_ptr(),
-            a: self.a.as_ptr(),
-            b: self.b.as_ptr(),
-            index_name: self.index_name.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-        }
-    }
-}
-#[derive(Debug)]
-pub struct SiftRsScopeParsed {
-    pub specs: Vec<OwnedScopeSpec>,
-}
-/// Borrowed C-ABI view of one `SiftScopeRel` (`src/col/pg.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftRsScopeRelView {
-    pub schema: *const c_char,
-    pub name: *const c_char,
-    pub a: *const c_char,
-    pub b: *const c_char,
-    pub index_name: *const c_char,
-}
-impl Default for SiftRsScopeRelView {
-    fn default() -> Self {
-        Self { schema: ptr::null(), name: ptr::null(), a: ptr::null(), b: ptr::null(), index_name: ptr::null() }
-    }
-}
-/// Borrowed C-ABI view of one `SiftScopeSpec` (`src/col/pg.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftRsScopeSpecView {
-    pub key_name: *const c_char,
-    pub fk: *const c_char,
-    pub rel: SiftRsScopeRelView,
-    pub has_joined: bool,
-    pub joined: SiftRsScopeRelView,
-    pub has_via: bool,
-    pub via: SiftRsScopeRelView,
-    pub ncols: u32,
-    pub max_multiplicity: f64,
-    pub raw_text: *const c_char,
-}
-sift_pg_base::from_zeros!(SiftRsScopeSpecView);
 pub use sift_pg_base::abi::shared_types::SiftSegEntry;
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPfRun` (`src/col/f2/prefetch/prefetch.h`).
@@ -418,31 +351,5 @@ pub use sift_pg_base::abi::shared_types::SiftSegEntry;
 pub struct CSiftPfRun {
     pub first: u64,
     pub npages: u32,
-}
-#[derive(Debug)]
-pub struct OwnedScopeSpec {
-    pub key_name: CString,
-    pub fk: CString,
-    pub rel: OwnedScopeRel,
-    pub joined: Option<OwnedScopeRel>,
-    pub via: Option<OwnedScopeRel>,
-    pub cols: Vec<CString>,
-    pub max_multiplicity: f64,
-    pub raw_text: CString,
-}
-impl OwnedScopeSpec {
-    pub fn from_decl(d: &ScopeDecl) -> Self {
-        let to_cs = |s: &str| CString::new(s).unwrap_or_default();
-        Self {
-            key_name: to_cs(&d.key_name),
-            fk: to_cs(&d.fk),
-            rel: OwnedScopeRel::from_decl(&d.rel),
-            joined: d.joined.as_ref().map(OwnedScopeRel::from_decl),
-            via: d.via.as_ref().map(OwnedScopeRel::from_decl),
-            cols: d.cols.iter().map(|c| to_cs(c)).collect(),
-            max_multiplicity: d.max_multiplicity.unwrap_or(0.0),
-            raw_text: to_cs(&d.raw_text),
-        }
-    }
 }
 pub use sift_pg_base::abi::consts_shared::SIFT_NSECTIONS;

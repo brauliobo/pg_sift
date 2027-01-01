@@ -25,10 +25,7 @@ use sift_pg_agg_plan::plan::ir::shape_refuse::{
     sift_rs_freg_truncate, sift_rs_refuse_candidate_label, sift_shape_asof, sift_shape_build_bytes, sift_shape_datebin,
     sift_shape_join, sift_shape_winx,
 };
-use sift_pg_col::scope_options::{
-    SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
-    sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
-};
+use sift_pg_col::scope_options::checked_scope;
 
 // ============================================================================
 // Minimal C-host stubs for testing sift-ffi without PostgreSQL/SQLite
@@ -378,23 +375,15 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         assert_eq!(sift_hybrid_dir_name(1), Some(c"Columnar filter first"));
 
         // Scope parse
-        let mut parsed = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        assert_eq!(
-            sift_rs_scope_parse(
-                c"tenant: acc_id -> mems(acc_id, tid) cols(a, b) max_multiplicity(50)".as_ptr(),
-                &mut parsed,
-                &mut eb
-            ),
-            SiftStatus::Ok
-        );
-        assert_eq!(sift_rs_scope_parsed_len(parsed), 1);
-        let mut svw = core::mem::MaybeUninit::new(<SiftRsScopeSpecView as FromZeros>::new_zeroed()).assume_init();
-        assert!(sift_rs_scope_parsed_get(parsed, 0, &mut svw));
-        assert_eq!(CStr::from_ptr(svw.key_name).to_str().unwrap(), "tenant");
-        assert_eq!(svw.ncols, 2);
-        assert_eq!(CStr::from_ptr(sift_rs_scope_parsed_col(parsed, 0, 1)).to_str().unwrap(), "b");
-        sift_rs_scope_parsed_drop(parsed.cast());
+        let parsed = checked_scope(
+            Some(c"tenant: acc_id -> mems(acc_id, tid) cols(a, b) max_multiplicity(50)"),
+            &mut SiftErrBuf::default(),
+        )
+        .unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].key_name, "tenant");
+        assert_eq!(parsed[0].cols, ["a", "b"]);
+        assert_eq!(parsed[0].max_multiplicity, Some(50.0));
 
         // Shape & Refusal registry
         let freg = sift_rs_freg_create(4);

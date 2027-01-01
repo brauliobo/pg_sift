@@ -1,11 +1,9 @@
 use super::cstr_or_empty;
 use crate::c::sift_host_alloc;
-use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
 use sift_abi::HostMemCtx;
 use sift_col_am::col_names_orch::{
-    ConnItem, ListLookupItem, NameChange, ScopeItem, ScopeRelRef, rewrite_connect, rewrite_list_lookup, rewrite_pairs,
-    rewrite_scope,
+    ConnItem, ListLookupItem, NameChange, ScopeItem, rewrite_connect, rewrite_list_lookup, rewrite_pairs, rewrite_scope,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -23,26 +21,6 @@ pub struct CConnItem {
     pub parent_schema: *const c_char,
     pub parent_table: *const c_char,
     pub parent_key: *const c_char,
-}
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeRel {
-    pub schema: *const c_char,
-    pub name: *const c_char,
-    pub a: *const c_char,
-    pub b: *const c_char,
-    pub index_name: *const c_char,
-}
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeItem {
-    pub key_name: *const c_char,
-    pub fk: *const c_char,
-    pub rel: CScopeRel,
-    pub has_joined: bool,
-    pub joined: CScopeRel,
-    pub via: CScopeRel,
-    pub cols: *const *const c_char,
-    pub ncols: c_int,
-    pub max_multiplicity: f64,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -71,17 +49,6 @@ pub type NamesOptCb = unsafe fn(*const c_char, *const c_char, *const c_char, *co
 pub type NamesExprCb = unsafe fn(*const c_char, *const c_char, *const c_char) -> *const c_char;
 unsafe fn opt_str(p: *const c_char) -> Option<String> {
     if p.is_null() { None } else { Some(unsafe { cstr_or_empty(p) }.to_owned()) }
-}
-fn to_scope_rel(r: &CScopeRel) -> ScopeRelRef {
-    unsafe {
-        ScopeRelRef {
-            schema: opt_str(r.schema),
-            name: cstr_or_empty(r.name).to_owned(),
-            a: cstr_or_empty(r.a).to_owned(),
-            b: opt_str(r.b),
-            index_name: opt_str(r.index_name),
-        }
-    }
 }
 fn to_pg_cstr(mcxt: *mut HostMemCtx, s: Option<String>) -> *mut c_char {
     unsafe {
@@ -167,9 +134,14 @@ pub unsafe fn sift_rs_names_rewrite_connect(
     let (mut res, mut q) = (make_c_resolve(host, resolve_cb), make_c_quote(quote_cb));
     to_pg_cstr(mcxt, rewrite_connect(automatic, &mut vec, host, now_schema, &nc, &mut res, &mut q))
 }
+#[derive(Debug)]
+pub enum ScopeRewrite<'a> {
+    Scope(&'a mut [ScopeItem]),
+    Pairs(&'a mut ScopeItem),
+}
 pub unsafe fn sift_rs_names_rewrite_scope(
     mcxt: *mut HostMemCtx,
-    items: &[CScopeItem],
+    items: ScopeRewrite<'_>,
     host: u32,
     now_schema: &str,
     c: &CNameChange,
@@ -177,52 +149,14 @@ pub unsafe fn sift_rs_names_rewrite_scope(
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
     let nc = to_nc(c);
-    let mut vec: Vec<ScopeItem> = items
-        .iter()
-        .map(|it| unsafe {
-            let csl = opt_slice(it.cols, it.ncols.max(0) as usize);
-            ScopeItem {
-                key_name: cstr_or_empty(it.key_name).to_owned(),
-                fk: cstr_or_empty(it.fk).to_owned(),
-                rel: to_scope_rel(&it.rel),
-                joined: it.has_joined.then(|| to_scope_rel(&it.joined)),
-                via: it.has_joined.then(|| to_scope_rel(&it.via)),
-                cols: csl.iter().map(|&p| cstr_or_empty(p).to_owned()).collect(),
-                max_multiplicity: it.max_multiplicity,
-            }
-        })
-        .collect();
     let (mut res, mut q) = (make_c_resolve(host, resolve_cb), make_c_quote(quote_cb));
-    to_pg_cstr(mcxt, rewrite_scope(&mut vec, host, now_schema, &nc, &mut res, &mut q))
-}
-#[derive(Debug)]
-pub struct SiftRsNamesRewritePairsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub mcxt: *mut HostMemCtx,
-    pub rel: &'a0 CScopeRel,
-    pub joined: Option<&'a1 CScopeRel>,
-    pub via: Option<&'a2 CScopeRel>,
-    pub host: u32,
-    pub now_schema: &'a3 str,
-    pub c: &'a4 CNameChange,
-    pub resolve_cb: NamesResolveOidCb,
-    pub quote_cb: NamesQuoteCb,
-}
-pub unsafe fn sift_rs_names_rewrite_pairs(
-    SiftRsNamesRewritePairsArgs {
-        mcxt,
-        rel,
-        joined,
-        via,
-        host,
-        now_schema,
-        c,
-        resolve_cb,
-        quote_cb,
-    }: SiftRsNamesRewritePairsArgs<'_, '_, '_, '_, '_>,
-) -> *mut c_char {
-    let (mut r, mut j, mut v, nc) = (to_scope_rel(rel), joined.map(to_scope_rel), via.map(to_scope_rel), to_nc(c));
-    let (mut res, mut q) = (make_c_resolve(host, resolve_cb), make_c_quote(quote_cb));
-    to_pg_cstr(mcxt, rewrite_pairs(&mut r, &mut j, &mut v, host, now_schema, &nc, &mut res, &mut q))
+    let text = match items {
+        ScopeRewrite::Scope(items) => rewrite_scope(items, host, now_schema, &nc, &mut res, &mut q),
+        ScopeRewrite::Pairs(s) => {
+            rewrite_pairs(&mut s.rel, &mut s.joined, &mut s.via, host, now_schema, &nc, &mut res, &mut q)
+        }
+    };
+    to_pg_cstr(mcxt, text)
 }
 #[derive(Debug)]
 pub struct SiftRsNamesRewriteListLookupArgs<'a0, 'a1, 'a2> {
