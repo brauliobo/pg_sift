@@ -100,7 +100,16 @@ fn own_reg(c: &mut CSiftVexprCtx, reg: usize, ty: u32, scale: i16, n: u16) -> *m
     let valid_p = c.valid[reg].as_mut_ptr();
     c.regs[reg] = unsafe {
         let data = c.bufs.add(reg * c.reg_bytes).cast::<u8>();
-        CSiftVec::dense_or_empty(data, valid_p, n, false, ty, scale)
+        CSiftVec::from_parts(CSiftVecParts {
+            data,
+            valid: valid_p,
+            len: n,
+            r#type: ty,
+            scale,
+            dense: true,
+            ..Default::default()
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(ty))
     };
     c.own[reg] = true;
     &mut c.regs[reg]

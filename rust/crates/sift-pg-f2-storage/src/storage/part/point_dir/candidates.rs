@@ -379,11 +379,8 @@ pub unsafe fn sift_point_cands_verify(pc: *const CPointCands, v: *const c_void, 
             };
             let mut kept = 0usize;
             for j in 0..n_us {
-                let val = if pcr.is_str {
-                    CColValue::from_str_ptr(cells[j].p, cells[j].len, cells[j].isnull)
-                } else {
-                    CColValue::from_i64(vals[j], isnull[j])
-                };
+                let val =
+                    if pcr.is_str { CColValue::from_cell(&cells[j]) } else { CColValue::from_i64(vals[j], isnull[j]) };
                 if !val.is_null() && sorted_vals.binary_search_by(|a| cmp_col_val(a, &val, pcr.is_str)).is_ok() {
                     *rows.add(kept) = *rows.add(j);
                     kept += 1;

@@ -129,39 +129,20 @@ sift_pg_base::from_zeros!(CSecInput);
 #[cfg(feature = "host-pg")]
 impl CSecInput {
     #[inline]
-    pub fn from_bytes(tag: u16, data: *const u8, len: u64) -> Self {
-        Self {
-            tag,
-            flags: 1,
-            _pad0: 0,
-            data,
-            len,
-            inline_in_header: false,
-            _pad1: [0; 7],
-            fill: None,
-            fill_arg: ptr::null_mut(),
-        }
+    pub fn from_bytes(tag: u16, bytes: &[u8]) -> Self {
+        Self { tag, flags: 1, data: bytes.as_ptr(), len: bytes.len() as u64, ..Self::default() }
     }
 
+    /// The writer must finish using the callback before the context expires.
     #[inline]
-    pub fn from_fill(
+    pub unsafe fn from_fill<T>(
         tag: u16,
         flags: u16,
         len: u64,
         fill: unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char),
-        fill_arg: *mut c_void,
+        context: &mut T,
     ) -> Self {
-        Self {
-            tag,
-            flags,
-            _pad0: 0,
-            data: ptr::null(),
-            len,
-            inline_in_header: false,
-            _pad1: [0; 7],
-            fill: Some(fill),
-            fill_arg,
-        }
+        Self { tag, flags, len, fill: Some(fill), fill_arg: ptr::from_mut(context).cast(), ..Self::default() }
     }
 }
 

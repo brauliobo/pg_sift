@@ -156,36 +156,6 @@ impl CSiftVec {
         })
     }
 
-    /// Builds a dense [`CSiftVec`] from typed data and validity buffers, falling back to an empty
-    /// typed vector if validation rejects the parts.
-    ///
-    /// # Safety
-    /// Same requirements as [`Self::from_parts`].
-    #[inline]
-    pub unsafe fn dense_or_empty(
-        data: *mut u8,
-        valid: *mut u64,
-        len: u16,
-        all_valid: bool,
-        r#type: u32,
-        scale: i16,
-    ) -> Self {
-        // SAFETY: caller upholds `from_parts` buffer and lifetime requirements.
-        unsafe {
-            Self::from_parts(CSiftVecParts {
-                data,
-                valid,
-                len,
-                all_valid,
-                dense: true,
-                r#type,
-                scale,
-                ..CSiftVecParts::default()
-            })
-        }
-        .unwrap_or_else(|_| Self::empty_typed(r#type))
-    }
-
     #[inline]
     pub const fn parts(&self) -> CSiftVecParts {
         CSiftVecParts {
@@ -231,25 +201,15 @@ impl CSiftVec {
     }
 
     #[inline]
-    fn slice_at<T>(&self, ptr: *const T, len: usize) -> &[T] {
-        // SAFETY: `from_parts` guarantees `ptr` is aligned and valid for `len` elements of `T`.
-        unsafe { opt_slice(ptr, len) }
-    }
-
-    #[inline]
-    fn data_slice<T>(&self) -> Option<&[T]> {
-        (self.len == 0 || !self.data.is_null()).then(|| self.slice_at(self.data.cast(), self.len()))
-    }
-
-    #[inline]
     pub fn valid_words(&self) -> Option<&[u64]> {
         (!self.all_valid && !self.valid.is_null() && self.len > 0)
-            .then(|| self.slice_at(self.valid, usize::from(self.len).div_ceil(64)))
+            .then(|| unsafe { opt_slice(self.valid, usize::from(self.len).div_ceil(64)) })
     }
 
     #[inline]
     fn typed_slice<T>(&self, ok: bool) -> Option<&[T]> {
-        ok.then(|| self.data_slice()).flatten()
+        // Tag checks at the three callers select the lane type validated by from_parts.
+        (ok && (self.len == 0 || !self.data.is_null())).then(|| unsafe { opt_slice(self.data.cast(), self.len()) })
     }
 
     #[inline]

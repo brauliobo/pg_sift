@@ -546,8 +546,7 @@ unsafe fn lineage_prune_in_cx(
             if !bytes.is_empty() {
                 let mut gen_id = 0u64;
                 sift_pg_manifest_new_gen(rel, 1, &mut gen_id)?;
-                let sec =
-                    CSecInput::from_bytes(SEC_SCOPE_LINEAGE, bytes.as_ptr().cast_mut().cast(), bytes.len() as u64);
+                let sec = CSecInput::from_bytes(SEC_SCOPE_LINEAGE, &bytes);
                 let rs = sift_rs_f2b_write_sections(
                     rel,
                     i32::from(SIFT_SCOPE_LINEAGE_ORD),

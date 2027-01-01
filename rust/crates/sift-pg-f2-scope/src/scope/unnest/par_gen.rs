@@ -8,6 +8,7 @@ use crate::host::{
 };
 use crate::shared::{
     CSiftParGroupBatch, CSiftParWordShape, CSiftStarDim, CSiftStrRef, CSiftStrView, CSiftUnnestIn, CSiftVec,
+    CSiftVecParts,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -382,7 +383,18 @@ fn finish_probe_vec(w: &mut UnParWorker, k: usize, is_str: bool, m: usize, all_v
     let ty = if is_str { SVEC_STRVIEW } else { SVEC_I64 };
     let data = if is_str { w.dkey_s[k].as_mut_ptr().cast() } else { w.dkey_i[k].as_mut_ptr().cast() };
     // SAFETY: `w.dkey_s[k]` / `w.dkey_i[k]` and `w.dkey_valid[k]` live inside `w` for `m` lanes.
-    w.dkey_v[k] = unsafe { CSiftVec::dense_or_empty(data, w.dkey_valid[k].as_mut_ptr(), m as u16, all_valid, ty, 0) };
+    w.dkey_v[k] = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data,
+            valid: w.dkey_valid[k].as_mut_ptr(),
+            len: m as u16,
+            all_valid,
+            r#type: ty,
+            dense: true,
+            ..Default::default()
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(ty))
+    };
     true
 }
 fn build_probe_vec(

@@ -390,8 +390,7 @@ unsafe fn fast_flip_write(
             nsp: nfl,
             cur: 0,
         };
-        let sec =
-            CSecInput::from_fill(SEC_SCOPE_HDR, SIFT_SEC_FLAG_REQUIRED, pos, fill_patch_cb, (&raw mut ctx).cast());
+        let sec = CSecInput::from_fill(SEC_SCOPE_HDR, SIFT_SEC_FLAG_REQUIRED, pos, fill_patch_cb, &mut ctx);
         let rs = sift_rs_f2b_write_sections(rel, ord, &raw const sec, 1, gen_id, nkeys, ptr::null_mut(), sref);
         #[cfg(feature = "testing")]
         if rs.is_ok() {

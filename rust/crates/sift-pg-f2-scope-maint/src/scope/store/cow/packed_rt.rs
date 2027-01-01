@@ -634,8 +634,7 @@ pub(crate) unsafe fn write_root_object(
         }
         out.borrow_mut().write_at(0, record_bytes(core::slice::from_ref(&tree)))?;
         rt.hdr.crc = sift_rs_f2b_cow_root_crc(rt.hdr.owner_gen, rt.hdr.first_gen, rt.exts, rt.hdr.nextents);
-        let sec =
-            CSecInput::from_fill(SEC_SCOPE_ROOT, SIFT_SEC_FLAG_REQUIRED, sec_len, fill_root_cb, (&raw mut rt).cast());
+        let sec = CSecInput::from_fill(SEC_SCOPE_ROOT, SIFT_SEC_FLAG_REQUIRED, sec_len, fill_root_cb, &mut rt);
         let mut rf = CSiftManifestScopeRef::default();
         sift_rs_f2b_write_sections(rel, ord, &raw const sec, 1, gen_id, nk, pt.cast(), &mut rf)?;
         #[cfg(feature = "testing")]

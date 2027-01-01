@@ -6,7 +6,7 @@ use core::ptr;
 use sift_abi::agg::SVEC_I64;
 use sift_pg_agg_abi::core_group_cmp::CSiftArena;
 use sift_pg_agg_abi::core_par_tseries::CSiftErr;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 pub use sift_pg_agg_exec::shared::plan::par_compute::CParSizes;
 use sift_pg_sys::pg::get_hash_memory_limit;
 use sift_vec::par_compute::{
@@ -47,7 +47,16 @@ pub unsafe fn sift_rs_par_star_slice(
             let valid_slice = &mut valids[i * VEC_WORDS..(i + 1) * VEC_WORDS];
             let nulls = pack_valid_from_isnull(src_null, valid_slice);
             let valid = if nulls { valid_slice.as_mut_ptr() } else { ptr::null_mut() };
-            vecs[i] = CSiftVec::dense_or_empty(dsts[i].cast(), valid, c as u16, !nulls, SVEC_I64, 0);
+            vecs[i] = CSiftVec::from_parts(CSiftVecParts {
+                data: dsts[i].cast(),
+                valid,
+                len: c as u16,
+                all_valid: !nulls,
+                r#type: SVEC_I64,
+                dense: true,
+                ..Default::default()
+            })
+            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
         }
     }
 }

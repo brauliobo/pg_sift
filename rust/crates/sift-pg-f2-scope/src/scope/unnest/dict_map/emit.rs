@@ -227,7 +227,15 @@ unsafe fn resolve_2key_matches(
                     );
                 }
             }
-            let va = CSiftVec::dense_or_empty(ma.as_mut_ptr().cast(), ptr::null_mut(), nuniq as u16, true, SVEC_I64, 0);
+            let va = CSiftVec::from_parts(CSiftVecParts {
+                data: ma.as_mut_ptr().cast(),
+                len: nuniq as u16,
+                all_valid: true,
+                r#type: SVEC_I64,
+                dense: true,
+                ..Default::default()
+            })
+            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
             let typid = if !dd.dim_kexpr.is_null() && dd.dim_ktype == SVEC_DATUM {
                 (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
             } else {

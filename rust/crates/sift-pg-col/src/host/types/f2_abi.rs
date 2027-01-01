@@ -520,36 +520,30 @@ impl CSiftPart {
     }
 
     #[inline]
-    fn slice_at<T>(&self, ptr: *const T, len: usize) -> &[T] {
-        // SAFETY: `from_parts` guarantees `ptr` is null or aligned and valid for `len` elements.
-        unsafe { opt_slice(ptr, len) }
-    }
-
-    #[inline]
     pub fn secdir(&self) -> &[CSecDirEntry] {
-        self.slice_at(self.secdir, usize::from(self.hdr.nsec))
+        unsafe { opt_slice(self.secdir, usize::from(self.hdr.nsec)) }
     }
 
     #[inline]
     pub fn extents(&self) -> &[CExtent] {
-        self.slice_at(self.extents, self.hdr.total_extents as usize)
+        unsafe { opt_slice(self.extents, self.hdr.total_extents as usize) }
     }
 
     #[inline]
     pub fn pagestart(&self) -> &[u64] {
-        self.slice_at(self.pagestart, self.hdr.total_extents as usize)
+        unsafe { opt_slice(self.pagestart, self.hdr.total_extents as usize) }
     }
 
     #[inline]
     pub fn extlist_pages(&self) -> &[u32] {
         let n = usize::try_from(self.nextlist_pages).unwrap_or(0);
-        self.slice_at(self.extlist_pages, n)
+        unsafe { opt_slice(self.extlist_pages, n) }
     }
 
     #[inline]
     pub fn inline_payload(&self) -> Option<&[u8]> {
         (!self.inline_payload.is_null())
-            .then(|| self.slice_at(self.inline_payload.cast::<u8>(), self.inline_len as usize))
+            .then(|| unsafe { opt_slice(self.inline_payload.cast::<u8>(), self.inline_len as usize) })
     }
 
     #[inline]
@@ -650,10 +644,10 @@ impl CColValue {
     }
 
     #[inline]
-    pub fn from_str_ptr(p: *const c_char, len: u32, isnull: bool) -> Self {
+    pub fn from_cell(cell: &sift_pg_base::abi::CSiftStrCell) -> Self {
         let mut rest = [0u8; 32];
-        rest[8] = u8::from(isnull);
-        Self { v_bits: p as usize as u64, len, _pad: 0, _rest: rest }
+        rest[8] = u8::from(cell.isnull);
+        Self { v_bits: cell.p as usize as u64, len: cell.len, _pad: 0, _rest: rest }
     }
 }
 

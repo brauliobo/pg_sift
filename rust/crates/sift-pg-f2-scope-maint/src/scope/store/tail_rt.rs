@@ -416,8 +416,11 @@ unsafe fn relocate_tail_exec(
                 let mut enc_data = ptr::null_mut();
                 sift_rs_f2b_cow_encode(nd, &mut enc_len, &mut enc_data)?;
                 let secs = [
-                    CSecInput::from_bytes(SEC_SCOPE_HDR, hdata.cast(), hl),
-                    CSecInput::from_bytes(SEC_SCOPE_COW_DIR, enc_data.cast(), enc_len),
+                    CSecInput::from_bytes(SEC_SCOPE_HDR, sift_pg_base::guard::opt_slice(hdata.cast(), hl as usize)),
+                    CSecInput::from_bytes(
+                        SEC_SCOPE_COW_DIR,
+                        sift_pg_base::guard::opt_slice(enc_data.cast(), enc_len as usize),
+                    ),
                 ];
                 sift_pg_derived_ledger_account_part(nx, r, false)?;
                 let _ = sift_fsm_meta_move_set_wrap(pm.cast());
