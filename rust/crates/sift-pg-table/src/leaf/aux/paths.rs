@@ -1,4 +1,5 @@
 use crate::leaf::aux::*;
+use core::ffi::CStr;
 use sift_pg_base::guard::opt_slice;
 struct PthCollectCtx {
     allowed: Vec<String>,
@@ -12,13 +13,12 @@ unsafe extern "C" fn pth_row_cb(ctx: *mut c_void, col_name: *const c_char, path_
         }
     }
 }
-pub unsafe fn pth_table_paths_try(
+pub fn pth_table_paths_try(
     rel: &sift_abi::HostRel,
     prid: u32,
     attno: i16,
-    spec_of: *const c_char,
-    out: &mut *mut c_char,
-) -> Result<(), sift_host::SiftError> {
+    spec_of: Option<&CStr>,
+) -> Result<Option<CString>, SiftError> {
     let natts = rel_natts(rel)?;
     let mut ctx = PthCollectCtx { allowed: Vec::new(), out: Vec::new() };
     for i in 1..=natts {
@@ -38,30 +38,24 @@ pub unsafe fn pth_table_paths_try(
         c: prid,
         ..Default::default()
     })?;
-    if attno > 0 && !spec_of.is_null() && unsafe { *spec_of } != 0 {
-        ctx.out.push(unsafe { cstr_str(spec_of) }.to_owned());
+    if let Some(spec) = spec_of.filter(|s| attno > 0 && !s.is_empty()) {
+        ctx.out.push(spec.to_str().unwrap_or("").to_owned());
     }
     let joined = ctx.out.join(", ");
-    let c_joined = CString::new(joined).unwrap_or_default();
-    let mut eb = SiftErrBuf::default();
-    let dup = unsafe { sift_r3_host_pstrdup_in_cur(c_joined.as_ptr(), &mut eb) };
-    if dup.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+    if joined.is_empty() {
+        return Ok(None);
     }
-    *out = dup;
-    Ok(())
+    CString::new(joined).map(Some).map_err(|_| SiftError::invalid("invalid path definition"))
 }
 unsafe extern "C" fn take_paths_opt_cb(name: *const c_char, val: *const c_char, arg: *mut c_void) {
     unsafe {
         if cstr_str(name) == "paths" {
-            {
-                *arg.cast::<*const c_char>() = val
-            };
+            *arg.cast::<Option<CString>>() = (!val.is_null()).then(|| CStr::from_ptr(val).to_owned());
         }
     }
 }
-pub unsafe fn pth_option_val_try(prid: u32, ov: &mut *const c_char) -> Result<(), sift_host::SiftError> {
-    let mut v = ptr::null::<c_char>();
+pub fn pth_option_val_try(prid: u32) -> Result<Option<CString>, SiftError> {
+    let mut v = None;
     def_pth_op(&mut CSiftF2PgIo {
         p1: (take_paths_opt_cb as *const c_void).cast_mut(),
         p2: ptr::from_mut(&mut v).cast(),
@@ -69,21 +63,21 @@ pub unsafe fn pth_option_val_try(prid: u32, ov: &mut *const c_char) -> Result<()
         b: prid,
         ..Default::default()
     })?;
-    *ov = v;
-    Ok(())
+    Ok(v)
 }
-pub unsafe fn pth_leaf_count_try(
-    rel: &sift_abi::HostRel,
-    store_p: *mut crate::types::CSiftF2Store,
-    paths: *const c_char,
-    on: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    let store = unsafe { &mut *store_p };
+pub fn pth_leaf_count_try(
+    rel: &HostRel,
+    store: &mut CSiftF2Store,
+    paths: Option<&core::ffi::CStr>,
+) -> Result<c_int, SiftError> {
+    let Some(paths) = paths else {
+        return Ok(0);
+    };
     let mut sh = ptr::null_mut::<c_void>();
     def_pth_op(&mut CSiftF2PgIo {
         p0: rel.as_ptr().cast(),
         p1: store.cx.cast(),
-        p2: paths as *mut _,
+        p2: paths.as_ptr().cast_mut().cast(),
         p3: ptr::from_mut(&mut sh).cast(),
         a: 7,
         b: 1,
@@ -97,24 +91,18 @@ pub unsafe fn pth_leaf_count_try(
             n += unsafe { sift_col_shred_nleaves(sh.cast(), a) };
         }
     }
-    *on = n;
-    Ok(())
+    Ok(n)
 }
-pub unsafe fn pth_validate_spec_try(
-    rel: &sift_abi::HostRel,
-    paths: *const c_char,
-    tot: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+pub fn pth_validate_spec_try(rel: &HostRel, paths: Option<&core::ffi::CStr>) -> Result<c_int, SiftError> {
     let cur = unsafe { &*sift_r3_mcxt_current() };
-    let cx = crate::leaf::alloc_mcxt(cur, c"sift_table paths check")?;
-    let res = (|| -> Result<c_int, SiftError> {
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
+    let tmp = PgMemCtx::growing(cur, c"sift_table paths check")?;
+    tmp.mcxt().switch(|| {
         let mut sh: *mut c_void = core::ptr::null_mut();
-        if !paths.is_null() {
+        if let Some(paths) = paths {
             def_pth_op(&mut CSiftF2PgIo {
                 p0: rel.as_ptr().cast(),
-                p1: cx,
-                p2: paths as *mut _,
+                p1: tmp.mcxt().as_ptr().cast(),
+                p2: paths.as_ptr().cast_mut().cast(),
                 p3: ptr::from_mut(&mut sh).cast(),
                 a: 7,
                 ..Default::default()
@@ -131,50 +119,20 @@ pub unsafe fn pth_validate_spec_try(
             if k > 0 {
                 let mut metas = Vec::with_capacity(k as usize);
                 for i in 0..k {
-                    let mut d = sift_abi::ffi::CSiftColDef::default();
+                    let mut d = crate::types::CColDef::new_zeroed();
                     unsafe { sift_col_shred_leaf(sh.cast(), a, i, ptr::from_mut(&mut d).cast()) };
-                    metas.push(CR3PathDefMeta {
-                        path: d.path,
-                        name: nm,
-                        kind: d.kind,
-                        store: d.store,
-                        col_type: d.col_type,
-                        flags: u32::from(d.flags),
-                        parent: d.parent,
-                    });
+                    d.name = nm;
+                    metas.push(d);
                 }
                 unsafe {
                     let nm = (!nm.is_null()).then(|| core::ffi::CStr::from_ptr(nm));
-                    sift_rs_tbl_f2_paths_distinct(&*rel, opt_slice(metas.as_ptr(), k.max(0) as usize), k, nm)
+                    sift_rs_tbl_f2_paths_distinct(rel, &metas, nm)
                 }?;
             }
             n += 1 + k;
         }
         Ok(n)
-    })();
-    unsafe {
-        pg_mcxt_delete(cx.cast());
-    }
-    *tot = res?;
-    Ok(())
-}
-pub unsafe fn pth_leaf_meta(s: &crate::types::CSiftF2Store, leaf: c_int, is_p: &mut bool, m: &mut CR3PathDefMeta) {
-    unsafe {
-        let ip = leaf_is_path(s, leaf);
-        *is_p = ip;
-        if ip {
-            let d = &*s.path_def.add(leaf as usize);
-            *m = CR3PathDefMeta {
-                path: d.path,
-                name: d.name,
-                kind: d.kind,
-                store: d.store,
-                col_type: d.r#type,
-                flags: u32::from(d.flags),
-                parent: d.parent,
-            };
-        }
-    }
+    })
 }
 pub unsafe fn pth_changed_try(rel: &sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { crate::leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
@@ -188,9 +146,7 @@ pub unsafe fn pth_add_leaves_try(
     store: &mut crate::types::CSiftF2Store,
     a: c_int,
     n: c_int,
-    ko: &mut c_int,
-    nm: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<c_int, SiftError> {
     let k = unsafe { sift_col_shred_nleaves(store.paths.cast(), a) };
     let (_, name) = crate::leaf::def_att_info(rel, a)?;
     unsafe { *store.path_first.add(a as usize) = if k > 0 { n } else { -1 } };
@@ -220,17 +176,17 @@ pub unsafe fn pth_add_leaves_try(
             store.has_groups = true;
         }
     }
-    *ko = k;
-    *nm = name;
-    Ok(())
+    if k > 0 {
+        unsafe {
+            let defs = opt_slice(store.path_def.add(n as usize), k as usize);
+            let name = (!name.is_null()).then(|| CStr::from_ptr(name));
+            sift_rs_tbl_f2_paths_distinct(rel, defs, name)?;
+        }
+    }
+    Ok(n + k)
 }
-pub unsafe fn pth_ready_try(
-    rel: &sift_abi::HostRel,
-    store_p: *mut crate::types::CSiftF2Store,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool, SiftError> {
     unsafe {
-        let store = &*store_p;
         let cur = sift_r3_mcxt_current();
         let snap = sift_plan_cache_get(rel.as_ptr(), cur);
         let extra = &mut *tbl_extra(store);
@@ -239,49 +195,28 @@ pub unsafe fn pth_ready_try(
         }
         let ready_parts = extra.path_parts;
         let s = &*snap;
-        let mut all_ok = true;
+
         for i in 0..s.npartitions() {
-            if !all_ok {
-                break;
-            }
             let pid = (*s.partitions.add(i)).part_id as u32;
-            let parts = s.parts_vec(&*rel, i)?;
-            for d in &parts {
-                if !all_ok {
-                    break;
-                }
+            for d in &s.parts_vec(rel, i)? {
                 if (*ready_parts).contains(&d.part_gen) {
                     continue;
                 }
-                let tmp = crate::leaf::alloc_mcxt(&*cur, c"sift table path parts check")?;
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
-                let chk_res = (|| -> Result<bool, SiftError> {
+                let tmp = PgMemCtx::growing(&*cur, c"sift table path parts check")?;
+                let ready = tmp.mcxt().switch(|| -> Result<bool, SiftError> {
                     let mut part = ptr::null_mut();
                     sift_r3_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), pid, &mut part)?;
-                    let map_raw = ddl_build_col_map_try(store, rel, &*part, &*tmp.cast())?;
-                    let mut ready = true;
-                    if let Some(map) = map_raw {
-                        let m = &*map.as_ptr();
-                        for c in 0..store.ncols.max(0) as usize {
-                            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as c_int) {
-                                ready = false;
-                                break;
-                            }
-                        }
-                    }
-                    Ok(ready)
-                })();
-                drop(_old_mcxt);
-                pg_mcxt_delete(tmp.cast());
-                if chk_res? {
-                    (*ready_parts).insert(d.part_gen);
-                } else {
-                    all_ok = false;
+                    let Some(map) = ddl_build_col_map_try(store, rel, &*part, tmp.mcxt())? else { return Ok(true) };
+                    let m = &*map.as_ptr();
+                    Ok(!paths_missing(store, opt_slice(m.phys_col, usize::from(m.cur_ncols))))
+                })?;
+                if !ready {
+                    return Ok(false);
                 }
+                (*ready_parts).insert(d.part_gen);
             }
         }
-        *out = all_ok;
-        Ok(())
+        Ok(true)
     }
 }
 /* ---- Wide Blob host hooks ---- */

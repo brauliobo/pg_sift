@@ -1,6 +1,7 @@
 use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use crate::types::CSiftF2Store;
+use core::ffi::c_int;
+
 use sift_abi::HostRel;
 use sift_pg_base::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_OTHER};
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
@@ -20,8 +21,8 @@ pub struct CR3MetaPeek {
     pub major: u16,
 }
 use crate::leaf::aux::{
-    ops_has_unkeyed_part_try, ops_key_leaf_info, ops_leaf_top_key, ops_row_state_read_try, ops_store_open_try,
-    upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_open_try, upg_peek_try, upg_resolve_major_try,
+    ops_has_unkeyed_part, ops_row_state_read_try, upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_open_try,
+    upg_peek_try, upg_resolve_major_try,
 };
 use crate::leaf::cd_fold::sift_col_delta_fold_install;
 use crate::leaf::lock::sift_tbl_f2_locks_init;
@@ -29,26 +30,10 @@ unsafe extern "C" {
     fn sift_tbl_f2_cost_hook_init();
     fn sift_epq_init();
 }
-pub unsafe fn sift_rs_tbl_f2_options_unapplied(
-    rel: *mut HostRel,
-    unapplied_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let mut nkey: c_int = 0;
-    let mut has_paths = false;
-    let mut store = ptr::null_mut();
-    unsafe { ops_store_open_try(&*rel, &mut nkey, &mut has_paths, &mut store) }?;
-    let mut unkeyed = false;
-    if nkey > 0 {
-        unsafe { ops_has_unkeyed_part_try(&*rel, &mut unkeyed) }?;
-    }
-    let mut unapplied = unkeyed;
-    if !unapplied && has_paths {
-        let mut ready = false;
-        unsafe { crate::leaf::aux::pth_ready_try(&*rel, store, &mut ready) }?;
-        unapplied = !ready;
-    }
-    unsafe { *unapplied_out = unapplied };
-    Ok(())
+pub fn sift_rs_tbl_f2_options_unapplied(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
+    let store = unsafe { &*crate::host::store_open_impl(rel.as_ptr())? };
+    Ok((store.nkey > 0 && ops_has_unkeyed_part(rel))
+        || (!store.paths.is_null() && !unsafe { crate::leaf::aux::pth_ready_try(rel, store)? }))
 }
 pub unsafe fn sift_rs_tbl_f2_row_ends(
     rel: *mut HostRel,
@@ -70,39 +55,29 @@ pub unsafe fn sift_rs_tbl_f2_row_ends(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_tbl_f2_key_leaf(st: *const c_void, att: c_int, key: *const c_char, len: c_int) -> c_int {
-    unsafe {
-        let mut first: c_int = -1;
-        let mut ncols: c_int = 0;
-        if !ops_key_leaf_info(st.cast(), att, &mut first, &mut ncols) || first < 0 {
-            return -1;
-        }
-        let want = if len > 0 && !key.is_null() {
-            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize)
-        } else {
-            &[]
-        };
-        for c in first..ncols {
-            let mut leaf_att: c_int = 0;
-            let mut kptr = ptr::null();
-            let mut klen: c_int = 0;
-            let has_top = ops_leaf_top_key(st.cast(), c, &mut leaf_att, &mut kptr, &mut klen);
-            if leaf_att != att {
-                break;
-            }
-            if has_top && klen == len {
-                let cur = if klen > 0 && !kptr.is_null() {
-                    sift_pg_base::guard::opt_slice(kptr.cast::<u8>(), klen.max(0) as usize)
-                } else {
-                    &[]
-                };
-                if cur == want {
-                    return c;
-                }
-            }
-        }
-        -1
+pub unsafe fn sift_rs_tbl_f2_key_leaf(store: &CSiftF2Store, att: c_int, key: &[u8]) -> c_int {
+    if att < 1 || att > store.natts || store.path_first.is_null() {
+        return -1;
     }
+    let first = unsafe { *store.path_first.add(att as usize) };
+    if first < 0 {
+        return -1;
+    }
+    for leaf in first..store.ncols {
+        if i32::from(unsafe { *store.leaf_attno.add(leaf as usize) }) != att {
+            break;
+        }
+        let mut data = core::ptr::null();
+        let mut len = 0;
+        unsafe {
+            if crate::host::sift_f2_def_top_key(store.path_def.add(leaf as usize).cast(), &mut data, &mut len)
+                && sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize) == key
+            {
+                return leaf;
+            }
+        }
+    }
+    -1
 }
 pub fn sift_rs_tbl_v2_init() {
     crate::host::sift_shm_manifest_register_drop(

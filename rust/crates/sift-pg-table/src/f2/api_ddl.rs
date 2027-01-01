@@ -30,9 +30,9 @@ macro_rules! ddl_tramp {
 }
 
 ddl_tramp! { out
-    sift_tbl_f2_options_unapplied_c(rel: *mut sift_abi::HostRel) [rel = rel] -> (bool, false) => |out| crate::am::ops_upgrade::sift_rs_tbl_f2_options_unapplied(rel, out);
+    sift_tbl_f2_options_unapplied_c(rel: *mut sift_abi::HostRel) [rel = rel] -> (bool, false) => |out| { *out = crate::am::ops_upgrade::sift_rs_tbl_f2_options_unapplied(&*rel)?; Ok(()) };
     sift_tbl_f2_row_ends_c(rel: *mut sift_abi::HostRel, tid: u64, xmin: *mut u32, cmin: *mut u32, xmax: *mut u32, cmax: *mut u32) [rel = rel] -> (bool, false) => |out| crate::am::ops_upgrade::sift_rs_tbl_f2_row_ends(rel, tid, xmin, cmin, xmax, cmax, out);
-    sift_tbl_f2_build_col_remap(store: *const crate::types::CSiftF2Store, rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, cx: *mut sift_abi::HostMemCtx) [rel = rel] -> (*const crate::types::CSiftColRemap, ptr::null()) => |out| crate::leaf::aux::def_build_col_remap_try(store, &*rel, part, sift_pg_base::pg::McxtRef::from_raw(cx), out);
+    sift_tbl_f2_build_col_remap(store: *const crate::types::CSiftF2Store, rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, cx: *mut sift_abi::HostMemCtx) [rel = rel] -> (*const crate::types::CSiftColRemap, ptr::null()) => |out| { *out = crate::leaf::aux::def_build_col_remap_try(&*store, &*rel, &*part, sift_pg_base::pg::McxtRef::from_raw(cx))?.map_or(ptr::null(), ptr::from_ref); Ok(()) };
 }
 
 ddl_tramp! { void
@@ -57,7 +57,7 @@ ddl_tramp! { void
 
 pub unsafe fn sift_tbl_f2_paths_ready(rel: *mut sift_abi::HostRel, store: *mut crate::types::CSiftF2Store) -> bool {
     // SAFETY: caller passes valid relation and store pointers.
-    unsafe { crate::common::tbl_pg_out(rel, false, |out| crate::leaf::aux::pth_ready_try(&*rel, store, out)) }
+    unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::aux::pth_ready_try(&*rel, &*store)) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_flush_all_slabs(rel: *mut sift_abi::HostRel) {
     // SAFETY: caller passes valid relation pointer.
@@ -114,7 +114,13 @@ pub unsafe extern "C" fn sift_tbl_f2_key_leaf_c(
     len: c_int,
 ) -> c_int {
     // SAFETY: caller passes valid store and key pointers.
-    unsafe { crate::am::ops_upgrade::sift_rs_tbl_f2_key_leaf(st.cast(), att, key, len) }
+    unsafe {
+        let Ok(len) = usize::try_from(len) else {
+            return -1;
+        };
+        let key = sift_pg_base::guard::opt_slice(key.cast::<u8>(), len);
+        crate::am::ops_upgrade::sift_rs_tbl_f2_key_leaf(&*st, att, key)
+    }
 }
 pub extern "C" fn sift_tbl_v2_init() {
     crate::am::ops_upgrade::sift_rs_tbl_v2_init();

@@ -6,7 +6,6 @@ use crate::common::{
     cstr_str, pg_alloc_in, pg_strdup_in, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::api_ddl::sift_tbl_f2_paths_changed;
-use crate::f2::ddl::sift_rs_tbl_f2_define_leaves;
 use crate::f2::leaf::{
     F1_OPT_META, Q_OPT_F1_STR_GUC, Q_OPT_F2_GUCS, Q_OPT_IS_BIN_UPGRADE, Q_REL_NAME, Q_REL_OID, pfree, tbl_q,
     tbl_q_bool, tbl_q_cstr,
@@ -15,6 +14,7 @@ use crate::host::{
     sift_conn_parse, sift_epoch_parse, sift_f2_attr_lossless_str, sift_f2s_pair_types, sift_preagg_decl_parse,
     store_open_impl,
 };
+use crate::leaf::ddl::ddl_define_leaves_try;
 use crate::row::cost_opts::{
     sift_rs_tbl_f1_opt_find, sift_rs_tbl_f1_opt_name, sift_rs_tbl_f2_option_kind, sift_tbl_f2_option_names,
 };
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
             } else {
                 st.epoch_kind = 0;
             }
-            sift_rs_tbl_f2_define_leaves(&*rel, st)
+            ddl_define_leaves_try(&*rel, st)
         });
     }
 }

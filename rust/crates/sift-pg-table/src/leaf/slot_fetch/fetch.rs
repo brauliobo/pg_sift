@@ -73,7 +73,7 @@ use sift_pg_base::pg::McxtOps;
 fn ft_new(rel: &sift_abi::HostRel, par: sift_pg_base::pg::McxtRef<'_>, held: bool) -> Result<*mut c_void, SiftError> {
     let (rel_p, par_p) = (rel.as_ptr(), ptr::from_ref(par).cast_mut());
     let store = store_open_impl(rel_p)?;
-    let natts = crate::leaf::aux::def_natts(rel).max(1) as usize;
+    let natts = crate::leaf::aux::rel_natts(rel)?.max(1) as usize;
     let rowcx = crate::leaf::alloc_mcxt(par, c"sift f2 fetch row")?;
     let rs = Box::into_raw(Box::new(FetchStateRs {
         rel: rel_p,

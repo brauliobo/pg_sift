@@ -8,7 +8,7 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::AlterTableStmt;
 const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
-use crate::leaf::ddl::{ddl_before_try, ddl_define_leaves_try};
+use crate::leaf::ddl::ddl_before_try;
 use sift_abi::align::align8;
 pub unsafe fn sift_rs_tbl_f2_schema_identities(
     schema: *const c_char,
@@ -52,12 +52,6 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
         *out = schema.add(off).cast();
         Ok(())
     }
-}
-pub unsafe fn sift_rs_tbl_f2_define_leaves(
-    rel: &HostRel,
-    store: &mut crate::types::CSiftF2Store,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { ddl_define_leaves_try(rel, ptr::from_mut(store)) }
 }
 pub unsafe fn sift_rs_tbl_f2_ddl_before(
     rel: &HostRel,
