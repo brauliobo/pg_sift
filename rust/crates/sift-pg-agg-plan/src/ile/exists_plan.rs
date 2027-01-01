@@ -39,13 +39,8 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::{Node, pg as sys};
-pub(super) fn exists_plan(node: PgRef<'_, Node>) -> Option<PgRef<'_, sys::SubPlan>> {
+pub(crate) fn exists_plan(node: PgRef<'_, Node>) -> Option<PgRef<'_, sys::SubPlan>> {
     node.cast::<sys::SubPlan>().filter(|sp| sp.sub_link_type() == sys::SubLinkType::EXISTS_SUBLINK)
-}
-pub fn exists_subplan_impl(clause: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
-    // SAFETY: clause is the optional expression supplied by the join planner.
-    let expr = unsafe { PgRef::from_raw(clause.cast()) };
-    Ok(raw(expr.and_then(exists_plan).map(|sp| sp.node())))
 }
 pub(crate) fn subplan_arg<'a>(
     sp: PgRef<'a, sys::SubPlan>,
@@ -647,12 +642,7 @@ fn date_range(value: PgRef<'_, sys::Const>) -> Result<ExDateRangeIr, SiftError> 
         hi: day(range.high),
     })
 }
-pub(crate) fn main_dims_meta(
-    root: *mut sift_abi::HostPlannerInfo,
-    s: &CSiftAggJoinShape,
-) -> Result<ExMainDims, SiftError> {
-    // SAFETY: the caller supplies the root of this join shape.
-    let root = unsafe { planner::live::<sys::PlannerInfo, _>(root)? };
+pub(crate) fn main_dims_meta(root: Root<'_>, s: &CSiftAggJoinShape) -> Result<ExMainDims, SiftError> {
     let nd = s.nmain.clamp(0, 16) as usize;
     let mut out = Vec::with_capacity(nd);
     for d in 0..nd {

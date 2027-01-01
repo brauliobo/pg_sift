@@ -1,4 +1,4 @@
-use super::key_rels::{Expr, Rel, Root, clauses, raw, raw_root};
+use super::key_rels::{Clause, Expr, Rel, Root, clauses, raw, raw_root};
 use super::native;
 use super::safety::{node_may_raise_impl, node_quiet_impl};
 use crate::ile::pg::{MutAction, TAG_SUBPLAN, list_append, node_tag, nodes_equal, pg_alloc_in, tree_mutate, u64_ptr};
@@ -34,32 +34,26 @@ fn test_plan(mut node: PgRef<'_, Node>) -> Option<PgRef<'_, pg::SubPlan>> {
     }
     exists_plan(node)
 }
-pub fn exists_test_subplan_impl(
-    root: *mut sift_abi::HostPlannerInfo,
+fn guarded<'a>(root: Root<'a>, sh: &CSiftAggJoinShape, ri: Clause<'a>) -> Result<Expr<'a>, SiftError> {
+    let q = guarded_qual_impl(raw_root(root), sh.fact.cast(), ri.as_ptr().cast())?;
+    // SAFETY: the returned expression belongs to the restriction or the current planner.
+    Ok(unsafe { PgRef::from_raw(q.cast()) })
+}
+pub(crate) fn exists_test_subplan_impl<'a>(
+    root: Root<'a>,
     sh: &CSiftAggJoinShape,
-    ri: *const sift_abi::PgNode,
-) -> Result<*const sift_abi::PgNode, SiftError> {
-    let q = guarded_qual_impl(root.cast(), sh.fact.cast(), ri)?;
-    // SAFETY: the restriction and its guarded expression belong to the planner.
-    let (ri, expr) = unsafe { (PgRef::<pg::RestrictInfo>::from_raw(ri.cast()), PgRef::from_raw(q.cast())) };
-    let plan = if ri.is_some_and(|r| r.outer_relids().is_empty()) {
-        expr.and_then(test_plan)
-    } else {
-        expr.and_then(exists_plan)
-    };
-    Ok(raw(plan.map(|sp| sp.node())))
+    ri: Clause<'a>,
+) -> Result<Option<PgRef<'a, pg::SubPlan>>, SiftError> {
+    let expr = guarded(root, sh, ri)?;
+    Ok(if ri.outer_relids().is_empty() { expr.and_then(test_plan) } else { expr.and_then(exists_plan) })
 }
 fn extend(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: Root<'_>,
     sh: &mut CSiftAggJoinShape,
-    ri: *mut sift_abi::PgNode,
-    sp: *const sift_abi::PgNode,
+    ri: Option<Clause<'_>>,
+    sp: PgRef<'_, pg::SubPlan>,
     mode: Option<u32>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: the planner owns the restriction and its selected subplan throughout this trial.
-    let (root, ri, sp) =
-        unsafe { (planner::live(root)?, PgRef::from_raw(ri.cast()), PgRef::<Node>::from_raw(sp.cast())) };
-    let Some(sp) = sp.and_then(PgRef::cast::<pg::SubPlan>) else { return Ok(false) };
     let mut host = IleExHost {
         root,
         sub: None,
@@ -73,16 +67,19 @@ fn extend(
     };
     ex_run_extend(&mut host, mode.is_some())
 }
-pub(crate) fn run_test_dim(
-    root: *mut sift_abi::HostPlannerInfo,
+pub(crate) fn run_test_dim(root: Root<'_>, sh: &mut CSiftAggJoinShape, ri: Clause<'_>) -> Result<bool, SiftError> {
+    let Some(plan) = exists_test_subplan_impl(root, sh, ri)? else { return Ok(false) };
+    apply_test(root, sh, Some(ri), plan, SAGG_TEST_ROW_FILTER)
+}
+fn apply_test(
+    root: Root<'_>,
     sh: &mut CSiftAggJoinShape,
-    ri: *mut sift_abi::PgNode,
-    sp_in: *const sift_abi::PgNode,
+    ri: Option<Clause<'_>>,
+    plan: PgRef<'_, pg::SubPlan>,
     mode: u32,
 ) -> Result<bool, SiftError> {
     let mut trial = *sh;
-    let sp = if !ri.is_null() { exists_test_subplan_impl(root, sh, ri)? } else { sp_in };
-    let ok = extend(root, &mut trial, ri, sp, Some(mode))?;
+    let ok = extend(root, &mut trial, ri, plan, Some(mode))?;
     if ok {
         *sh = trial;
     }
@@ -169,7 +166,7 @@ fn collect_disjunction(
     } else if let Some(plan) = test_plan(node)
         && test_dim_of_sp_impl(sh.test_dims, raw(Some(plan.node())))?.is_null()
     {
-        run_test_dim(raw_root(root), sh, ptr::null_mut(), raw(Some(plan.node())), mode)?;
+        apply_test(root, sh, None, plan, mode)?;
     }
     Ok(())
 }
@@ -194,28 +191,23 @@ fn filter_dim_walk(root: Root<'_>, sh: &mut CSiftAggJoinShape, expr: Expr<'_>) -
     Ok(())
 }
 pub(crate) fn exists_collect_filter_dims_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    out: *const sift_abi::PgNode,
-    extra: *const sift_abi::PgNode,
+    root: Root<'_>,
+    out: Rel<'_>,
+    extra: Expr<'_>,
     sh: &mut CSiftAggJoinShape,
 ) -> Result<(), SiftError> {
-    if sh.semi || out.is_null() {
+    if sh.semi {
         return Ok(());
     }
-    // SAFETY: the output relation and root belong to this planner invocation.
-    let (root, out) = unsafe { (planner::live(root)?, PgRef::from_raw(out.cast())) };
-    filter_dim_walk(root, sh, target_exprs(out))?;
-    if !extra.is_null() {
-        let having = native::having_ptr(extra.cast_mut())?;
+    filter_dim_walk(root, sh, target_exprs(Some(out)))?;
+    if let Some(extra) = extra {
+        let having = native::having_ptr(extra.as_ptr().cast())?;
         // SAFETY: the HAVING clause belongs to the grouping planner.
         filter_dim_walk(root, sh, unsafe { PgRef::from_raw(having.cast()) })?;
     }
     Ok(())
 }
-pub(crate) fn exists_main_unique_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    sh: &CSiftAggJoinShape,
-) -> Result<bool, SiftError> {
+pub(crate) fn exists_main_unique_impl(root: Root<'_>, sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     Ok(!sh.semi || main_dims_unique(main_dims_meta(root, sh)?))
 }
 struct Split<'a> {
@@ -385,11 +377,11 @@ pub unsafe fn sift_agg_exists_join(
 ) -> Result<bool, sift_host::SiftError> {
     let mut trial = *sh;
     trial.resid = crate::ile::pg::list_copy(trial.resid)?;
-    let gq = guarded_qual_impl(root.cast(), trial.fact.cast(), ri)?;
-    let sp = exists_subplan_impl(gq)?;
-    let ok = extend(root, &mut trial, ri, sp, None)?;
-    let outer_relids = crate::pg::node_ptr(native::restriction_raw(ri as *mut _)?[4]);
-    let outer_empty = native::expression_bool(outer_relids, 8, 0)?;
+    // SAFETY: both objects are inputs from the join planner.
+    let (root, clause) = unsafe { (planner::live(root)?, planner::live(ri)?) };
+    let Some(sp) = guarded(root, &trial, clause)?.and_then(exists_plan) else { return Ok(false) };
+    let ok = extend(root, &mut trial, Some(clause), sp, None)?;
+    let outer_empty = clause.outer_relids().is_empty();
     if !ok || (!outer_empty && trial.nd != trial.nmain) {
         return Ok(false);
     }
@@ -407,16 +399,15 @@ pub unsafe fn sift_agg_exists_join_clause(
     let ci = closing_dimension(s);
     let d = (ci >= 0 && s.dim[ci as usize].mode as i32 == sift_ht::exists_plan::EX_J_RIGHT_EQUI)
         .then(|| &s.dim[ci as usize]);
-    let gq = guarded_qual_impl(root.cast(), s.fact.cast(), ri)?;
-    let has_sp = !exists_subplan_impl(gq)?.is_null();
-    let riw = native::restriction_raw(ri as *mut _)?;
-    let ri2 = native::make_raw(13, ri.cast_mut(), 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-    let pushed = (riw[6] & 4) != 0;
-    let is_clone = (riw[6] & 8) != 0;
-    let outer_empty = native::expression_bool(crate::pg::node_ptr(riw[4]), 8, 0)?;
+    // SAFETY: both objects are inputs from the join planner.
+    let (root, ri) = unsafe { (planner::live(root)?, planner::live(ri)?) };
+    let has_sp = guarded(root, s, ri)?.and_then(exists_plan).is_some();
+    let pushed = ri.is_pushed_down();
+    let is_clone = ri.is_clone();
+    let outer_empty = ri.outer_relids().is_empty();
     let closing = if let Some(dim) = d {
-        native::change_bool(riw[4], 3, dim.rels, 0)?
-            && native::expression_bool(crate::pg::node_ptr(ri2[1]), 7, dim.under)?
+        native::change_bool(ri.outer_relids().as_ptr(), 3, dim.rels, 0)?
+            && native::expression_bool(ri.required_relids().as_ptr().cast(), 7, dim.under)?
     } else {
         false
     };
