@@ -45,7 +45,7 @@ impl<'a> Arguments<'a> {
     }
 
     pub fn integer(&self, argument: usize) -> Option<i64> {
-        self.value(argument).map(self.functions.value_int64)
+        self.value(argument).map(|value| (self.functions.value_int64)(value))
     }
 
     pub fn text(&self, argument: usize) -> Option<&[u8]> {
