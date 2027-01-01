@@ -371,7 +371,7 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     }
     if n > 0 {
         let mut spec = SiftCPaggSpecC::new_zeroed();
-        pagg_spec(rel, l_schema, &mut spec)?;
+        pagg_spec(rel, view.schema, &mut spec)?;
         let policy = layout_policy_rs(rel, &view)?;
         let mut fin = CF1XidFinal { oldest, ..Default::default() };
         let fmt = tbl_col_format_rs(any_v);

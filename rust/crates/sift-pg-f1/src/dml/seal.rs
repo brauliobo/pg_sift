@@ -260,7 +260,7 @@ impl<'a> Sealer<'a> {
         let writer = NonNull::new(writer).ok_or_else(|| SiftError::invariant("missing segment writer"))?;
         let mut open = SegmentWriter { target, writer };
         let mut spec = SiftCPaggSpecC::new_zeroed();
-        pagg_spec(rel, schema, &mut spec)?;
+        pagg_spec(rel, self.layout().view().schema, &mut spec)?;
         colw_set_preagg(open.writer(), &spec)?;
         Ok(open)
     }

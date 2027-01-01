@@ -60,6 +60,17 @@ impl<'a> F1SchemaView<'a> {
     }
 
     #[inline]
+    pub(crate) fn path(&self, i: usize) -> Option<&'a core::ffi::CStr> {
+        let path = self.col(i)?.path;
+        if path.is_null() {
+            return None;
+        }
+        // SAFETY: a non-null column path belongs to this schema.
+        let text = unsafe { core::ffi::CStr::from_ptr(path) };
+        (!text.is_empty()).then_some(text)
+    }
+
+    #[inline]
     pub fn is_top_level(&self, i: usize) -> bool {
         self.col(i).is_some_and(|c| c.parent < 0)
     }

@@ -603,22 +603,17 @@ pub(crate) fn path_stats_rs(
             let mut s = OpenSegment::open(rel, seg, Some(tmp.mcxt()))?;
             let sres: Result<(), SiftError> = (|| {
                 for (k, d) in lcols.iter().enumerate() {
-                    if d.attno <= 0 || d.path.is_null() {
+                    let Some(path) = view.schema.path(k) else { continue };
+                    if d.attno <= 0 {
                         continue;
                     }
-                    // SAFETY: `d.path` is a non-null C string owned by the layout schema.
-                    let d_ps = unsafe { cstr_str(d.path) };
-                    if d_ps.is_empty() {
-                        continue;
-                    }
-                    for (j, ed) in s.get().schema().cols().iter().enumerate() {
-                        // SAFETY: `ed.path` is null or a C string owned by the segment schema.
+                    let schema = s.get().schema();
+                    for (j, ed) in schema.cols().iter().enumerate() {
                         if ed.attno == d.attno
                             && ed.kind == d.kind
                             && ed.store == d.store
                             && ed.col_type == d.col_type
-                            && !ed.path.is_null()
-                            && unsafe { cstr_str(ed.path) } == d_ps
+                            && schema.path(j) == Some(path)
                         {
                             crate::dml::stor_direct::cseg_leaf_stats(j as i64, s.as_mut(), &mut buf[k])?;
                             break;

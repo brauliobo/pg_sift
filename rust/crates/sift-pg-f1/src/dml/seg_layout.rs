@@ -20,7 +20,7 @@ use crate::table::am::leaf::sift_cat_oid_rs;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_str_rs};
 use crate::table::am::router::sift_tbl_is_f2;
 use crate::table::am::wal::{sift_tbl_decoded, sift_tbl_published};
-use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
+use crate::table::col::api::{SiftColDef, def_needs_wide};
 use crate::table::col::dict_ser::SiftCcPolicyC;
 use crate::table::col::runs::sift_crun_leaf_ok;
 use crate::table::common::{
@@ -256,12 +256,10 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &LayoutView<'_>) -> Result
     let mut pol = vec![SiftCcPolicyC::default(); cols.len()];
     let mut names: Vec<*const c_char> = Vec::with_capacity(cols.len().max(1));
     for (i, def) in cols.iter().enumerate() {
-        // SAFETY: `def.path` is null or a live C string from `SiftColSchema`.
-        let has_path = !def.path.is_null() && unsafe { *def.path != 0 };
         let nm = if i == layout.exc {
             c"exceptions".as_ptr()
-        } else if has_path {
-            def.path
+        } else if let Some(path) = layout.schema.path(i) {
+            path.as_ptr()
         } else {
             super::datum_io::attribute(desc, def.attno as usize)?.name.as_ptr()
         };
@@ -284,14 +282,12 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &LayoutView<'_>) -> Result
     }
     Ok(pol)
 }
-pub(crate) fn pagg_spec(rel: &HostRel, schema: &SiftColSchema, spec: &mut SiftCPaggSpecC) -> Result<(), SiftError> {
+pub(crate) fn pagg_spec(rel: &HostRel, sv: F1SchemaView<'_>, spec: &mut SiftCPaggSpecC) -> Result<(), SiftError> {
     let st = tbl_rel(rel)?;
     let opts = st.options();
     // SAFETY: `schema` and `spec` are live references.
-    let sv = unsafe {
-        sift_cpagg_spec_default(schema, spec);
-        F1SchemaView::from_ref(schema)
-    };
+    let schema = sv.raw();
+    unsafe { sift_cpagg_spec_default(schema, spec) };
     let cols = sv.cols();
     let lookup_on = f1_opt_bool_rs(opts, SIFT_TBL_OPT_DICT_LOOKUP);
     spec.table = true;
@@ -313,8 +309,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, schema: &SiftColSchema, spec: &mut SiftCP
     spec.keyauto = true;
     spec.key_table = f1_opt_bool_rs(opts, SIFT_TBL_OPT_KEY_TABLE);
     for (c, def) in cols.iter().enumerate() {
-        // SAFETY: `def.path` is null or a live C string from `schema`.
-        if def.attno <= 0 || (!def.path.is_null() && unsafe { *def.path != 0 }) {
+        if def.attno <= 0 || sv.path(c).is_some() {
             continue;
         }
         let is_key = crate::dml::stor_direct::col_key_attr(rel, def.attno, schema, def)?;

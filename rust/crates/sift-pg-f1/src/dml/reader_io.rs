@@ -544,7 +544,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut HostRel, pa: *mut S
             let l = layout_of_rs(&*rel, st)?;
             let schema = l.view().schema.raw();
             let mut sp = SiftCPaggSpecC::new_zeroed();
-            pagg_spec(&*rel, schema, &mut sp)?;
+            pagg_spec(&*rel, l.view().schema, &mut sp)?;
             sift_ktab_spec(ptr::from_ref(schema).cast(), (&raw mut sp).cast());
             sift_src_preagg_spec((&raw const sp).cast(), pa.cast());
             Ok(())
