@@ -207,11 +207,9 @@ pub unsafe extern "C" fn dimcache_pin_release_cb(arg: *mut c_void) {
             return;
         };
         let ent = entry.as_mut();
-        let mut pins = 0i32;
-        let tick = sift_cache_tick();
-        let drop_cx = dimcache_unpin_inner(entry.as_ptr().cast(), ent.dead, tick, &mut pins);
-        if !drop_cx.is_null() {
-            sift_cache_delete_context(drop_cx.cast::<HostMemCtx>());
+        let (drop_cx, pins) = dimcache_unpin_inner(ent, sift_cache_tick());
+        if let Some(cx) = drop_cx {
+            sift_cache_delete_context(cx.as_ptr());
         } else {
             ent.pins = pins;
         }
@@ -224,7 +222,7 @@ pub fn dimcache_ent_pin(e: &mut DimEnt, mcx: PgRef<'_, HostMemCtx>) -> Result<No
         let pin = pg_alloc_cx(mcx.as_ptr(), size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
         let pin = NonNull::new(pin).ok_or_else(|| SiftError::invariant("missing dimension pin"))?;
         let tick = sift_cache_tick();
-        e.pins = dimcache_pin_inner(PgRef::from_raw(e_ptr.cast()), tick);
+        e.pins = dimcache_pin_inner(e, tick);
         e.used = tick;
         pin.as_ptr().write(DimPin { ent: NonNull::new(e_ptr) });
         pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, PgRef::from_raw(pin.as_ptr().cast()))?;

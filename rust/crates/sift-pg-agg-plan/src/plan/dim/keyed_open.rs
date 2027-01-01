@@ -13,8 +13,8 @@ use crate::plan::node::snapshot;
 use crate::plan::node::{INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create};
 use core::ffi::{CStr, c_char};
 use core::ptr::{self, NonNull};
+use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, PgNode};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
 use sift_pg_base::hash::hash_bytes_seeded;
@@ -22,11 +22,9 @@ use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::PlanState;
-fn custom_type_walk(node: *const PgNode) -> Result<bool, SiftError> {
-    if node.is_null() {
-        return Ok(false);
-    }
-    let mut stack = vec![node.cast_mut()];
+fn custom_type_walk(node: Option<NonNull<sift_abi::PgNode>>) -> Result<bool, SiftError> {
+    let Some(node) = node else { return Ok(false) };
+    let mut stack = vec![node.as_ptr()];
     while let Some(cur) = stack.pop() {
         if cur.is_null() {
             continue;
@@ -54,14 +52,14 @@ fn custom_type_walk(node: *const PgNode) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn heap_btree_meta(
-    heap: *mut HostRel,
-    btree: *mut PgNode,
+    heap: PgRef<'_, HostRel>,
+    btree: PgRef<'_, HostRel>,
 ) -> Result<(ca::Predicate, CRelFileLocator, CRelFileLocator), SiftError> {
     let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
     let ha = ca::Predicate {
         oid0: 2,
-        arg0: heap.cast(),
-        arg1: btree,
+        arg0: heap.as_ptr().cast(),
+        arg1: btree.as_ptr().cast(),
         arg4: (&raw mut loc_h).cast(),
         arg5: (&raw mut loc_b).cast(),
         ..Default::default()
@@ -69,12 +67,10 @@ fn heap_btree_meta(
     .run()?;
     Ok((ha, loc_h, loc_b))
 }
-fn keyed_is_type_sensitive(inner: *mut PgNode, heap: *mut HostRel, btree: *mut PgNode) -> Result<bool, SiftError> {
-    let ia = snapshot::plan_state(inner, false)?;
-    let scan_ps = ia.outer;
-    let sa = snapshot::plan_state(scan_ps, false)?;
+fn keyed_is_type_sensitive(inner: PgRef<'_, PlanState>, ha: &ca::Predicate) -> Result<bool, SiftError> {
+    let ia = snapshot::plan_state(inner.as_ptr().cast(), false)?;
+    let sa = snapshot::plan_state(ia.outer, false)?;
     let scan_plan = sa.plan;
-    let (ha, _, _) = heap_btree_meta(heap, btree)?;
     let (natts, desc, pred) = (ha.index0, ha.arg3, ha.arg2);
     for i in 0..natts {
         let aa = ca::Attr { oid0: 3, index0: i, arg0: desc, ..Default::default() }.run()?;
@@ -83,17 +79,20 @@ fn keyed_is_type_sensitive(inner: *mut PgNode, heap: *mut HostRel, btree: *mut P
         }
     }
     let p0 = snapshot::plan_tree(scan_plan, ptr::null_mut())?;
-    if custom_type_walk(p0.targets)? || custom_type_walk(p0.quals)? || custom_type_walk(pred)? {
+    if custom_type_walk(NonNull::new(p0.targets))?
+        || custom_type_walk(NonNull::new(p0.quals))?
+        || custom_type_walk(NonNull::new(pred))?
+    {
         return Ok(true);
     }
     let p1 = snapshot::plan_details(scan_plan)?;
     if !p1.ordering.is_null() {
-        Ok(custom_type_walk(p1.expressions)?
-            || custom_type_walk(p1.secondary)?
-            || custom_type_walk(p1.keys)?
-            || custom_type_walk(p1.ordering)?)
+        Ok(custom_type_walk(NonNull::new(p1.expressions))?
+            || custom_type_walk(NonNull::new(p1.secondary))?
+            || custom_type_walk(NonNull::new(p1.keys))?
+            || custom_type_walk(NonNull::new(p1.ordering))?)
     } else if p1.index_id != 0 {
-        Ok(custom_type_walk(p1.expressions)? || custom_type_walk(p1.keys)?)
+        Ok(custom_type_walk(NonNull::new(p1.expressions))? || custom_type_walk(NonNull::new(p1.keys))?)
     } else {
         Ok(true)
     }
@@ -101,7 +100,7 @@ fn keyed_is_type_sensitive(inner: *mut PgNode, heap: *mut HostRel, btree: *mut P
 fn keyed_shape<'a>(
     mut state: PgRef<'a, PlanState>,
     wrappers: &mut Vec<PgRef<'a, PlanState>>,
-) -> Result<Option<(PgRef<'a, PlanState>, PgRef<'a, PlanState>, *mut PgNode, *mut PgNode)>, SiftError> {
+) -> Result<Option<(PgRef<'a, PlanState>, PgRef<'a, PlanState>, PgRef<'a, HostRel>, PgRef<'a, HostRel>)>, SiftError> {
     let (a, inner) = loop {
         let ps = state.as_ptr().cast();
         let b = snapshot::scan_state(ps, ptr::null_mut())?;
@@ -191,13 +190,19 @@ fn keyed_shape<'a>(
     if !subset {
         return Ok(None);
     }
-    let heap = sb.relation;
-    let btree = sb.child_or_index;
-    let (ha, _, _) = heap_btree_meta(heap.cast(), btree)?;
-    if !ha.flag0 || dimcache_unstable(unsafe { PgRef::from_raw(ha.arg2.cast()) })? {
-        return Ok(None);
+    // SAFETY: the index scan holds both relations open for the executor lifetime.
+    unsafe {
+        let (Some(heap), Some(btree)) =
+            (PgRef::from_raw(sb.relation.cast()), PgRef::from_raw(sb.child_or_index.cast()))
+        else {
+            return Ok(None);
+        };
+        let (ha, _, _) = heap_btree_meta(heap, btree)?;
+        if !ha.flag0 || dimcache_unstable(PgRef::from_raw(ha.arg2.cast()))? {
+            return Ok(None);
+        }
+        Ok(Some((state, inner, heap, btree)))
     }
-    Ok(Some((state, inner, heap, btree)))
 }
 fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Result<bool, SiftError> {
     let psa = snapshot::plan_state(ps.as_ptr().cast(), false)?;
@@ -210,7 +215,7 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
     };
     // SAFETY: both the active snapshot and the open relation belong to this scan.
     let (Some(snap), Some(heap_ref)) =
-        (unsafe { (psa.snapshot.cast::<sift_abi::HostSnap>().as_ref(), heap.cast::<HostRel>().as_ref()) })
+        (unsafe { (psa.snapshot.cast::<sift_abi::HostSnap>().as_ref(), heap.as_ptr().as_ref()) })
     else {
         return Ok(false);
     };
@@ -227,11 +232,11 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
     }
     // SAFETY: `id_a.identity` is a NUL-terminated C string allocated by `scan_state`.
     let sig = unsafe { CStr::from_ptr(id_a.identity.cast::<c_char>()) }.to_string_lossy().into_owned();
-    let (ha, loc_h, loc_b) = heap_btree_meta(heap.cast(), btree)?;
+    let (ha, loc_h, loc_b) = heap_btree_meta(heap, btree)?;
     if shm_attach(true)?
         && let Some((se, st)) = shm_epochs()
     {
-        k.t.type_sensitive = keyed_is_type_sensitive(inner.as_ptr().cast(), heap.cast(), btree)?;
+        k.t.type_sensitive = keyed_is_type_sensitive(inner, &ha)?;
         let natts = ha.index0.max(0) as usize;
         let desc = ha.arg3;
         let mut attrs = Vec::with_capacity(natts);

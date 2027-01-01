@@ -372,14 +372,7 @@ pub fn star_dim_finish(a0: *mut PgNode) -> Result<(), SiftError> {
 pub fn star_dim_add(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut PgNode, a0, a1)?)
 }
-pub fn dimcache_try(
-    a0: *mut PgNode,
-    a1: *const PgNode,
-    a2: *const PgNode,
-    a3: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { sift_dimcache_try(PgRef::from_raw(a0.cast()), a1.cast(), a2.cast(), a3.cast()) }?.cast())
-}
+
 pub fn add_dimension_row(dim: *mut PgNode, row: *mut PgNode) -> Result<bool, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut PgNode, dim, row)? != 0)
 }

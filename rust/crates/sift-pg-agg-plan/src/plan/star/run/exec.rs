@@ -83,13 +83,13 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     }
     if pass == 0 {
         let sh = crate::plan::scope::scan_shell::star_shape(x, d, budget)?;
-        r.dc[d] = star_leaves::dimcache_try(
-            r.ps[d].cast(),
-            (&raw const x.dim[d]).cast(),
-            (&raw const sh).cast(),
-            r.cx.cast(),
-        )?
-        .cast();
+        // SAFETY: the scan state and allocation context belong to this star run.
+        r.dc[d] = unsafe {
+            let state =
+                PgRef::from_raw(r.ps[d].cast()).ok_or_else(|| SiftError::invariant("missing dimension plan state"))?;
+            crate::plan::dim::plan::sift_dimcache_try(state, &x.dim[d], &sh, PgRef::from_raw(r.cx.cast()))?
+        }
+        .map_or(ptr::null_mut(), |t| t.as_ptr().cast());
         if !r.dc[d].is_null() && unsafe { sift_dimcache_find(&mut *r.dc[d].cast(), budget, &mut r.dim[d]) }? {
             return finish_cached_dim_hit(r, d, false);
         }
