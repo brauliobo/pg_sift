@@ -2,6 +2,7 @@ use super::init::stream_topk_flush_block;
 use super::topk::{finish_topk_section, stream_record_root};
 use super::*;
 use crate::f2::cube::common::write_sec_footer;
+use crate::f2::cube::pfree;
 use sift_pg_base::guard::opt_slice;
 pub(super) unsafe fn begin_sec(
     out: &mut dyn ScopeOut,
@@ -107,7 +108,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         | if s.off64 { SIFT_SMETA_OFF64 } else { 0 }
         | if s.l0_off64 { SIFT_SMETA_L0_OFF64 } else { 0 }
         | if s.l1_off64 { SIFT_SMETA_L1_OFF64 } else { 0 };
-    unsafe { s.free_tmp_arrays() };
+    s.free_tmp_arrays();
     let pool_l1 = out.len() - s.l1_start;
     out.pad()?;
     unsafe { stream_and_close_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool) }?;

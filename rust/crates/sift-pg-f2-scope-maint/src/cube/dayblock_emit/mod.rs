@@ -17,32 +17,67 @@ use crate::f2::cube::pfree;
 use crate::f2::cube::wire::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::host::{sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge};
 use core::mem::size_of;
-use core::ptr;
+
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 #[inline]
 pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
     if row_count >= 4096 { SIFT_EXT_TOP2_MIN_ROWS } else { 0 }
 }
-unsafe fn dir_grow_huge<T>(
-    mcxt: &HostMemCtx,
-    p: *mut T,
-    cap: &mut u32,
-    init_cap: u32,
-) -> Result<*mut T, sift_host::SiftError> {
-    let new_cap = if *cap == 0 { init_cap } else { *cap * 2 };
-    let bytes = (new_cap as usize) * size_of::<T>();
-    let mut out: *mut u8 = ptr::null_mut();
-    crate::call_host_ptr(|err| unsafe {
-        out = if p.is_null() {
-            sift_host_alloc_huge(mcxt.as_ptr(), bytes, 8, false, err)
-        } else {
-            sift_host_realloc_huge(p.cast(), bytes, err)
-        };
-        if out.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-    })?;
-    *cap = new_cap;
-    Ok(out.cast::<T>())
+#[derive(Debug, Default)]
+pub struct Directory<T: Record> {
+    data: *mut T,
+    len: u32,
+    cap: u32,
+}
+impl<T: Record> Directory<T> {
+    fn push(&mut self, mcxt: &HostMemCtx, init: u32, value: T) -> Result<(), sift_host::SiftError> {
+        if self.len == self.cap {
+            let cap = if self.cap == 0 {
+                init
+            } else {
+                self.cap
+                    .checked_mul(2)
+                    .ok_or_else(|| crate::err_of(SiftStatus::ErrLimit, "scope directory too large"))?
+            };
+            let bytes = cap as usize * size_of::<T>();
+            crate::call_host_ptr(|err| unsafe {
+                let next = if self.data.is_null() {
+                    sift_host_alloc_huge(mcxt.as_ptr(), bytes, 8, false, err)
+                } else {
+                    sift_host_realloc_huge(self.data.cast(), bytes, err)
+                };
+                if next.is_null() {
+                    return SiftStatus::ErrOom;
+                }
+                self.data = next.cast();
+                SiftStatus::Ok
+            })?;
+            self.cap = cap;
+        }
+        unsafe { self.data.add(self.len as usize).write(value) };
+        self.len += 1;
+        Ok(())
+    }
+    fn entries(&self) -> &[T] {
+        unsafe { opt_slice(self.data, self.len as usize) }
+    }
+    pub(crate) fn entries_mut(&mut self) -> &mut [T] {
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.data, self.len as usize) }
+    }
+    pub(crate) fn flush(&mut self, out: &mut dyn ScopeOut, total: &mut u32) -> Result<(), sift_host::SiftError> {
+        if self.len != 0 {
+            out.put_all(self.entries())?;
+            *total += self.len;
+            self.len = 0;
+        }
+        Ok(())
+    }
+}
+impl<T: Record> Drop for Directory<T> {
+    fn drop(&mut self) {
+        unsafe { pfree(self.data) }
+    }
 }
 unsafe fn stream_cube(
     out: &mut dyn ScopeOut,
@@ -134,9 +169,7 @@ unsafe fn copy_dayblock_run(
     new_ord: u32,
     out: &mut dyn ScopeOut,
     base: u64,
-    entries: &mut *mut SiftScopeDayBlockEntryC,
-    ne: &mut u32,
-    cap: &mut u32,
+    entries: &mut Directory<SiftScopeDayBlockEntryC>,
     dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -151,7 +184,7 @@ unsafe fn copy_dayblock_run(
             sift_f2a_scope_stream_range(out, s, e.off, u64::from(e.len))?;
             e.key_ord = new_ord;
             e.off = at;
-            excl::dir_push(dir_mcxt, entries, &mut *ne, &mut *cap, 64, e)?;
+            entries.push(dir_mcxt, 64, e)?;
         }
         Ok(())
     }
@@ -162,9 +195,7 @@ unsafe fn copy_year_from_meta(
     new_ord: u32,
     out: &mut dyn ScopeOut,
     base: u64,
-    cells: &mut *mut SiftScopeYearCellC,
-    nc: &mut u32,
-    cap: &mut u32,
+    cells: &mut Directory<SiftScopeYearCellC>,
     dir_mcxt: &HostMemCtx,
     mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -188,7 +219,7 @@ unsafe fn copy_year_from_meta(
             let at = out.len() - base;
             let clen = copy_or_rebind_cube(out, m, l2_year, cell.cube_off, cell.cube_len, opt.as_deref_mut())?;
             let yc = SiftScopeYearCellC { key_ord: new_ord, year: cell.year, cube_off: at, cube_len: clen, pad: 0 };
-            excl::dir_push(dir_mcxt, cells, &mut *nc, &mut *cap, 64, yc)?;
+            cells.push(dir_mcxt, 64, yc)?;
         }
         Ok(())
     }
@@ -198,9 +229,7 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
     r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
     base: u64,
-    cells: &mut *mut SiftScopeYearCellC,
-    nc: &mut u32,
-    cap: &mut u32,
+    cells: &mut Directory<SiftScopeYearCellC>,
     dir_mcxt: &HostMemCtx,
     opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -208,77 +237,44 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
         let rr = &*r;
         if rr.l2_years.is_null() {
             if !rr.from.is_null() && rr.root.nmonths > 1 {
-                return copy_year_from_meta(
-                    &*rr.from,
-                    rr.from_ord,
-                    key_ord,
-                    &mut *out,
-                    base,
-                    cells,
-                    nc,
-                    cap,
-                    dir_mcxt,
-                    opt,
-                );
+                return copy_year_from_meta(&*rr.from, rr.from_ord, key_ord, &mut *out, base, cells, dir_mcxt, opt);
             }
             return Ok(());
         }
         let yt = &*rr.l2_years;
-        excl::emit_year_table_cells(key_ord, yt, out, base, cells, nc, cap, 64, dir_mcxt, opt)
+        excl::emit_year_table_cells(key_ord, yt, out, base, cells, 64, dir_mcxt, opt)
     }
 }
-unsafe fn emit_dir_section<T: Record>(
+fn emit_dir_section<T: Record + Default>(
     out: &mut dyn ScopeOut,
-    nrecs: u32,
+    recs: &[SiftKeyRecC],
     mut emit_one: impl FnMut(
         &mut dyn ScopeOut,
         u32,
+        &SiftKeyRecC,
         u64,
-        *mut *mut T,
-        *mut u32,
-        *mut u32,
-        *mut HostMemCtx,
+        &mut Directory<T>,
+        &HostMemCtx,
     ) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let base = out.len();
-        let mcxt = sift_host_current_mcxt();
-        let (mut dir, mut n, mut cap) = (ptr::null_mut(), 0u32, 0u32);
-        for i in 0..nrecs {
-            if let Err(e) = emit_one(out, i, base, &mut dir, &mut n, &mut cap, mcxt) {
-                pfree(dir);
-                return Err(e);
-            }
-        }
-        let written = out.pad().and_then(|()| {
-            let pool = out.len() - base;
-            out.put_all(opt_slice(dir, n as usize))?;
-            write_sec_footer(out, n, 0, pool)
-        });
-        pfree(dir);
-        written
+    let base = out.len();
+    let mcxt = unsafe { sift_pg_base::pg::context(sift_host_current_mcxt()) };
+    let mut dir = Directory::default();
+    for (i, rec) in recs.iter().enumerate() {
+        emit_one(out, i as u32, rec, base, &mut dir, mcxt)?;
     }
+    out.pad()?;
+    let pool = out.len() - base;
+    out.put_all(dir.entries())?;
+    write_sec_footer(out, dir.len, 0, pool)
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_years(
     out: &mut dyn ScopeOut,
-    recs: *mut SiftKeyRecC,
-    nrecs: u32,
+    recs: &[SiftKeyRecC],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        emit_dir_section::<SiftScopeYearCellC>(out, nrecs, |out, i, base, dir, n, cap, mcxt| {
-            sift_rs_f2a_emit_years_key(
-                i,
-                &*recs.add(i as usize),
-                out,
-                base,
-                &mut *dir,
-                &mut *n,
-                &mut *cap,
-                sift_pg_base::pg::context(mcxt),
-                None,
-            )
-        })
-    }
+    emit_dir_section(out, recs, |out, i, rec, base, dir, mcxt| unsafe {
+        sift_rs_f2a_emit_years_key(i, rec, out, base, dir, mcxt, None)
+    })
 }
 pub(crate) mod days;
 pub(crate) mod excl;

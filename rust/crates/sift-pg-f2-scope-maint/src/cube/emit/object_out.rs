@@ -228,11 +228,8 @@ pub unsafe fn sift_rs_f2a_emit_object(
         if any_off64 {
             hdr.flags |= SIFT_SMETA_OFF64;
         }
-        let opt_secs: [(
-            bool,
-            u16,
-            unsafe fn(&mut dyn ScopeOut, *mut SiftKeyRecC, u32) -> Result<(), sift_host::SiftError>,
-        ); 3] = [
+        let opt_secs: [(bool, u16, unsafe fn(&mut dyn ScopeOut, &[SiftKeyRecC]) -> Result<(), sift_host::SiftError>);
+            3] = [
             (hdr.time_leaf >= 0, SEC_SCOPE_L2_YEAR, sift_rs_f2a_emit_years),
             (hdr.time_leaf >= 0, SEC_SCOPE_DAYBLOCKS, sift_rs_f2a_emit_dayblocks),
             ((hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, SEC_SCOPE_EXCL, sift_rs_f2a_emit_excl),
@@ -242,7 +239,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                 continue;
             }
             super::tail::emit_sec_with(out, dir.as_mut_ptr(), &mut nsec, tag, |out, _| {
-                emit_fn(out, recs.as_mut_ptr(), nrecs)
+                emit_fn(out, &recs[..nrecs as usize])
             })?;
         }
         let nkeydir = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);

@@ -14,7 +14,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_syear_free};
 use crate::f2::cube::dayblock_emit::{
-    sift_rs_f2a_emit_dayblocks_key, sift_rs_f2a_emit_excl_key, sift_rs_f2a_emit_years_key,
+    Directory, sift_rs_f2a_emit_dayblocks_key, sift_rs_f2a_emit_excl_key, sift_rs_f2a_emit_years_key,
 };
 use crate::f2::cube::emit::{
     compute_l1_dayindex_entry, scope_monthmap_offset, sift_emit_end_section, sift_rs_f2a_emit_begin_section,
@@ -25,7 +25,7 @@ use crate::f2::cube::opt_stream::{sift_opt_writers_init, sift_opt_writers_set_bu
 use crate::f2::cube::out::{OutRef, ScopeOut};
 use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rings_bytes};
-use crate::f2::cube::{align8_u64, palloc_in, pfree};
+use crate::f2::cube::{align8_u64, palloc_in};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -141,18 +141,12 @@ pub struct SiftEmitStreamState {
     nexcl_years: u32,
     nexcl_months: u32,
     nexcl_dbs: u32,
-    tmp_years: *mut SiftScopeYearCellC,
-    cap_tmp_years: u32,
-    tmp_days: *mut SiftScopeDayBlockEntryC,
-    cap_tmp_days: u32,
-    tmp_ekeys: *mut SiftScopeExclKeyC,
-    cap_tmp_ekeys: u32,
-    tmp_eyears: *mut SiftScopeYearCellC,
-    cap_tmp_eyears: u32,
-    tmp_emonths: *mut SiftScopeExclMonthCellC,
-    cap_tmp_emonths: u32,
-    tmp_edbs: *mut SiftScopeDayBlockEntryC,
-    cap_tmp_edbs: u32,
+    tmp_years: Directory<SiftScopeYearCellC>,
+    tmp_days: Directory<SiftScopeDayBlockEntryC>,
+    tmp_ekeys: Directory<SiftScopeExclKeyC>,
+    tmp_eyears: Directory<SiftScopeYearCellC>,
+    tmp_emonths: Directory<SiftScopeExclMonthCellC>,
+    tmp_edbs: Directory<SiftScopeDayBlockEntryC>,
 }
 impl SiftEmitStreamState {
     fn all_pools_mut(&mut self) -> [(&mut SiftScopePoolC, &mut bool); 15] {
@@ -181,21 +175,13 @@ impl SiftEmitStreamState {
             }
         }
     }
-    unsafe fn free_tmp_arrays(&mut self) {
-        unsafe {
-            pfree(self.tmp_years);
-            self.tmp_years = ptr::null_mut();
-            pfree(self.tmp_days);
-            self.tmp_days = ptr::null_mut();
-            pfree(self.tmp_ekeys);
-            self.tmp_ekeys = ptr::null_mut();
-            pfree(self.tmp_eyears);
-            self.tmp_eyears = ptr::null_mut();
-            pfree(self.tmp_emonths);
-            self.tmp_emonths = ptr::null_mut();
-            pfree(self.tmp_edbs);
-            self.tmp_edbs = ptr::null_mut();
-        }
+    fn free_tmp_arrays(&mut self) {
+        self.tmp_years = Directory::default();
+        self.tmp_days = Directory::default();
+        self.tmp_ekeys = Directory::default();
+        self.tmp_eyears = Directory::default();
+        self.tmp_emonths = Directory::default();
+        self.tmp_edbs = Directory::default();
     }
     unsafe fn sample_peak(&self) {
         unsafe {
@@ -337,7 +323,7 @@ unsafe fn stream_close(st: Option<&mut SiftEmitStreamState>) {
         }
         b.closed = true;
         b.topk_blk = Vec::new();
-        b.free_tmp_arrays();
+
         b.close_all_pools();
         if !b.opt.is_null() {
             sift_rs_f2a_opt_writers_close(&mut *b.opt);

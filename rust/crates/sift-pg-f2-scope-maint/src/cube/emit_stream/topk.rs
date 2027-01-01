@@ -201,99 +201,34 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             (&mut s.mm_pool as &mut dyn ScopeOut).pad()?;
         }
         sift_rs_f2a_emit_l2_root(&mut s.l2_pool, 0, rec, &mut root, &mut s.off64, s.opt.as_mut())?;
-        let append_desc = |pool: &mut SiftScopePoolC,
-                           ptr_raw: *const c_void,
-                           n: u32,
-                           rec_sz: usize,
-                           total: &mut u32|
-         -> Result<(), sift_host::SiftError> {
-            if n == 0 {
-                return Ok(());
-            }
-            (*pool)
-                .append(sift_pg_base::guard::opt_slice(ptr_raw.cast(), (u64::from(n) * (rec_sz as u64)) as usize))?;
-            *total += n;
-            Ok(())
-        };
+        let mcxt = sift_pg_base::pg::context(s.mcxt);
         if s.has_time {
-            let mut ny = 0u32;
-            sift_rs_f2a_emit_years_key(
-                key_ord,
-                rec,
-                &mut s.year_pool,
-                0,
-                &mut s.tmp_years,
-                &mut ny,
-                &mut s.cap_tmp_years,
-                sift_pg_base::pg::context(s.mcxt),
-                s.opt.as_mut(),
-            )?;
-            append_desc(&mut s.year_desc_pool, s.tmp_years.cast(), ny, size_of::<SiftScopeYearCellC>(), &mut s.nyears)?;
-            let mut nd = 0u32;
-            sift_rs_f2a_emit_dayblocks_key(
-                key_ord,
-                rec,
-                &mut s.day_pool,
-                0,
-                &mut s.tmp_days,
-                &mut nd,
-                &mut s.cap_tmp_days,
-                sift_pg_base::pg::context(s.mcxt),
-            )?;
-            append_desc(
-                &mut s.day_desc_pool,
-                s.tmp_days.cast(),
-                nd,
-                size_of::<SiftScopeDayBlockEntryC>(),
-                &mut s.ndays,
-            )?;
+            sift_rs_f2a_emit_years_key(key_ord, rec, &mut s.year_pool, 0, &mut s.tmp_years, mcxt, s.opt.as_mut())?;
+            s.tmp_years.flush(&mut s.year_desc_pool, &mut s.nyears)?;
+            sift_rs_f2a_emit_dayblocks_key(key_ord, rec, &mut s.day_pool, 0, &mut s.tmp_days, mcxt)?;
+            s.tmp_days.flush(&mut s.day_desc_pool, &mut s.ndays)?;
         }
         if s.has_excl {
-            let (mut nk, mut ny, mut nm, mut ndb) = (0u32, 0u32, 0u32, 0u32);
             sift_rs_f2a_emit_excl_key(
                 key_ord,
                 rec,
                 &mut s.excl_pool,
                 0,
                 &mut s.tmp_ekeys,
-                &mut nk,
-                &mut s.cap_tmp_ekeys,
                 &mut s.tmp_eyears,
-                &mut ny,
-                &mut s.cap_tmp_eyears,
                 &mut s.tmp_emonths,
-                &mut nm,
-                &mut s.cap_tmp_emonths,
                 &mut s.tmp_edbs,
-                &mut ndb,
-                &mut s.cap_tmp_edbs,
-                sift_pg_base::pg::context(s.mcxt),
+                mcxt,
                 s.opt.as_mut(),
             )?;
-            let tmp_ekeys_s = sift_pg_base::guard::opt_slice_mut(s.tmp_ekeys, (nk) as usize);
-            for i in 0..nk {
-                tmp_ekeys_s[i as usize].year_dir_off += s.nexcl_years;
-                tmp_ekeys_s[i as usize].month_dir_off += s.nexcl_months;
+            for key in s.tmp_ekeys.entries_mut() {
+                key.year_dir_off += s.nexcl_years;
+                key.month_dir_off += s.nexcl_months;
             }
-            macro_rules! push_excl {
-            ($(($pool:ident, $tmp:ident, $cnt:expr, $ty:ty, $tot:ident)),+ $(,)?) => {
-                $(
-                    append_desc(
-                        &mut s.$pool,
-                        s.$tmp.cast(),
-                        $cnt,
-                        size_of::<$ty>(),
-                        &mut s.$tot,
-                    )?;
-                )+
-            };
-        }
-            push_excl!(
-                (excl_key_pool, tmp_ekeys, nk, SiftScopeExclKeyC, nexcl_keys),
-                (excl_year_pool, tmp_eyears, ny, SiftScopeYearCellC, nexcl_years),
-                (excl_month_pool, tmp_emonths, nm, SiftScopeExclMonthCellC, nexcl_months),
-                (excl_db_pool, tmp_edbs, ndb, SiftScopeDayBlockEntryC, nexcl_dbs),
-            );
+            s.tmp_ekeys.flush(&mut s.excl_key_pool, &mut s.nexcl_keys)?;
+            s.tmp_eyears.flush(&mut s.excl_year_pool, &mut s.nexcl_years)?;
+            s.tmp_emonths.flush(&mut s.excl_month_pool, &mut s.nexcl_months)?;
+            s.tmp_edbs.flush(&mut s.excl_db_pool, &mut s.nexcl_dbs)?;
         }
         stream_record_root(s, &root)?;
         if s.sharing_room {
