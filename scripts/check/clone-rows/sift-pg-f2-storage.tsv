@@ -37,7 +37,6 @@
 1	const	MAP_KEY_BYTES
 1	const	MAX_INDEX_TERM_BYTES
 1	const	META_SIZE
-1	const	NONE
 1	const	OFF_CACHE_ENTITY_IDX
 1	const	OFF_DLHDR_N_OUT
 1	const	P1_HLL_REGS
@@ -527,7 +526,6 @@
 14	fn	sift_rs_rcache_lookup_fast
 11	fn	sift_rs_scope_build_member_router
 11	fn	sift_rs_scope_build_router
-21	fn	sift_rs_scope_route_member
 3	fn	sift_rs_store_xact_end
 8	fn	sift_rs_tierdir_blocks
 9	fn	sift_scope_base_bins_write

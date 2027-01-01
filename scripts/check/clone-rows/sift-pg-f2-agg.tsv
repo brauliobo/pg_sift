@@ -253,6 +253,7 @@
 14	fn	sift_r3_rs_store_prefetch_morsel
 18	fn	sift_rs_derived_list_granule_current
 55	fn	sift_rs_two_shared_try_whole_cb
+3	fn	snapshot_of
 3	fn	spec_distinct
 5	fn	spec_int_keys_rs
 9	fn	star_gather_bits_one

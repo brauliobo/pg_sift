@@ -94,7 +94,6 @@
 4	fn	agg_gen_state_stream
 3	fn	agg_is_ext
 5	fn	aggk_hash1
-8	fn	alloc_column_sources
 2	fn	approx_deserialize
 2	fn	approx_text_bytes
 4	fn	approx_transition_info
@@ -162,7 +161,7 @@
 5	fn	par_str_at
 8	fn	pg_realloc
 5	fn	pg_type_len_byval
-11	fn	pipe_filter_residual
+6	fn	pipe_run_inner
 3	fn	plain_col
 7	fn	plan_eval
 10	fn	plan_rte
@@ -172,7 +171,8 @@
 3	fn	preagg_ops
 3	fn	prevpower2_32
 6	fn	put_held_row
-2	fn	put_miss_row
+2	fn	put_index_suggestion
+3	fn	put_miss_row
 6	fn	pwt_guard_exit
 11	fn	pwt_type
 8	fn	query_slot
@@ -194,6 +194,7 @@
 7	fn	sift_agg_group_update_cells
 13	fn	sift_agg_key_expr_new
 6	fn	sift_agg_par_dist_flush
+3	fn	sift_agg_pipe_finish
 2	fn	sift_agg_vec_of_gen
 16	fn	sift_agg_vet_mask
 5	fn	sift_aggk_hash1
@@ -218,7 +219,6 @@
 3	fn	sift_rs_hash_combine64
 22	fn	sift_rs_par_summary_to_explain
 3	fn	sift_rs_par_win_slot_n
-8	fn	sift_rs_ps_next
 10	fn	sift_rs_two_plan_header_ok
 6	fn	sift_rs_un_input_of_joins
 10	fn	sift_rs_un_key_leaf
@@ -234,18 +234,15 @@
 8	fn	slot_new
 6	fn	spill_row
 3	fn	state_mut
-4	fn	stats_prepare
-2	fn	stats_put_row
+6	fn	stats_prepare
 5	fn	stats_read_limit
-2	fn	stream_add_path
-5	fn	stream_aggregate_fields
-2	fn	stream_average_datum
+9	fn	stream_aggregate_fields
+1	fn	stream_average_datum
 2	fn	stream_begin_run
-5	fn	stream_bin_fields
 2	fn	stream_explain
 16	fn	stream_fallback
-5	fn	stream_open_source
-2	fn	stream_put_row
+6	fn	stream_source_targets
+6	fn	stream_wide_sum_datum
 4	fn	tier3_emit_cb
 6	fn	to_frame_desc
 9	fn	tree_has_any_tag
@@ -266,8 +263,6 @@
 6	struct	CAggGenCol
 28	struct	CAggSet
 16	struct	CGpuPlanView
-9	struct	CGpuTopkItem
-6	struct	CGpuVkTopk
 5	struct	CMemoryContextCallback
 8	struct	CParLoad
 15	struct	CParLocal

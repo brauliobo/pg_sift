@@ -126,7 +126,6 @@
 12	fn	sift_undepend
 12	fn	sift_vis_filter_mask
 3	fn	slot_disc_val
-7	fn	strip_relabel
 3	fn	table_const_type
 6	fn	tid_dynamic
 10	fn	with_scan_leader

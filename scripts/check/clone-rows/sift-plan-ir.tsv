@@ -1,6 +1,3 @@
-9	block	root_side_uses_root_ctes
-9	block	tree_aggs_may_raise
-11	block	tree_has_grouping_sets
 12	block	window_over_full_join
 1	const	AGG_PLAIN
 1	const	AGG_SORTED
@@ -59,11 +56,6 @@
 1	const	F_DATE_PART_TEXT_DATE
 1	const	F_DATE_PLI
 1	const	F_DATE_PL_INTERVAL
-1	const	F_DATE_TRUNC_TS
-1	const	F_DATE_TRUNC_TSTZ
-1	const	F_DATE_TRUNC_TSTZ_TZ
-1	const	F_ELEM_CONTAINED_BY_RANGE
-1	const	F_EXTRACT_DATE
 1	const	F_EXTRACT_TEXT_DATE
 1	const	F_FLOAT8MUL
 1	const	F_FLOAT8_FLOAT4
@@ -245,6 +237,7 @@
 5	fn	barrier_expr_vars_ok
 15	fn	bq_apply_bool_mask
 11	fn	check_decor_lateral
+7	fn	children
 8	fn	children
 14	fn	collect_readers_walk
 26	fn	cte_ref_search_query
@@ -252,10 +245,10 @@
 10	fn	from_has_full_join
 5	fn	inner_sources
 6	fn	is_passthrough_wrapper
+2	fn	is_subset
 15	fn	lateral_body_unsafe
 3	fn	len
 2	fn	list_pair
-2	fn	overlaps
 12	fn	query_has_full_join
 2	fn	quiet_own_raises_eligible
 17	fn	reader_col_always_evaluated
@@ -267,12 +260,9 @@
 12	fn	run_from_has_full_join
 17	fn	run_query_mat_barrier
 15	fn	run_rel_unnullable_in_from
-4	fn	run_restore_deferred_fences
-7	fn	run_wrap_deferred_fences
 8	fn	scope_body_shape
 24	fn	scope_cte_refs_sublink
 3	fn	time_not_finite
-11	fn	walk_fact_jointree
 1	sql	Create a columnar index: CREATE INDEX ON <table> USING sift_
 1	sql	Create or identify a covering Format 2 sift_col index, bind
 6	struct	ApAggregate
@@ -286,7 +276,6 @@
 10	struct	ApExpressionLimits
 5	struct	ApHashOperators
 9	struct	ApIndex
-5	struct	ApIntervalBounds
 5	struct	ApJoinSupport
 5	struct	ApJsonSizes
 5	struct	ApPathNext
@@ -313,7 +302,6 @@
 7	struct	PgCteInfo
 8	struct	PgJoinInfo
 10	struct	PgRteInfo
-7	struct	PgVarInfo
 6	struct	SiftWinShapeFunc
 5	struct	StepUnitInfo
 6	struct	WinShapeFunc

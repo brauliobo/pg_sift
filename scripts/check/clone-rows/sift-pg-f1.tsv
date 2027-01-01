@@ -117,7 +117,6 @@
 7	fn	datum_head
 20	fn	decode_chunk_i64_inner
 2	fn	def_arrlen_lane
-17	fn	default
 5	fn	dict_count
 2	fn	entry_key
 7	fn	explain_connection
@@ -247,7 +246,6 @@
 6	fn	sift_f1c_read_page_raw_try
 8	fn	sift_f1lt_regrow_huge_try
 8	fn	sift_f1lt_sync_batch_grow_try
-10	fn	sift_f1s_imm_extents_rs
 5	fn	sift_f1s_lane_extents_try
 8	fn	sift_f1s_wt_put_page_try
 10	fn	sift_lane_link

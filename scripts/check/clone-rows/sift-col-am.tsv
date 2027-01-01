@@ -1,11 +1,8 @@
-9	block	run_time_in_range
 1	const	BT_EQ
 1	const	BT_EQ_STRATEGY
-1	const	BT_GE
 1	const	BT_GE_STRATEGY
 1	const	BT_GT
 1	const	BT_GT_STRATEGY
-1	const	BT_LE
 1	const	BT_LE_STRATEGY
 1	const	BT_LT
 1	const	BT_LT_STRATEGY
@@ -59,11 +56,7 @@
 1	const	FILTER_OFFMASK_WORDS
 1	const	F_COUNT_STAR
 1	const	F_INT4_INT2
-1	const	F_INT4_NUMERIC
-1	const	F_INT8_INT2
-1	const	F_INT8_INT4
 1	const	F_SUM_INT8
-1	const	MAX_ALLOC_SIZE
 1	const	MAX_ALLOC_SIZE
 1	const	MIN_TIMESTAMP
 1	const	PARAM_EXTERN
@@ -102,7 +95,6 @@
 11	fn	record_census
 8	fn	run_pgexpr_exec
 21	fn	run_plan_optional
-49	fn	ts_safe_depth
 9	fn	unlink_and_drop_id
 6	struct	CoalPlanArg
 12	struct	LeafClusterSummary
