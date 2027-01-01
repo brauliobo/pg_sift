@@ -97,7 +97,7 @@ pub(crate) unsafe fn dict_view_lazy(seg: Segment<'_>, col: c_int, view: &mut Sif
     let DictPeekResult::Look(Some(look)) = dict_peek_or_look(seg, col)? else {
         return Ok(false);
     };
-    if !look_lazy_left(&borrow_lookup(look)?) {
+    if !look_lazy_left(&*borrow_lookup(look)?) {
         return Ok(false);
     }
     // SAFETY: the lookup lives in the segment context and the caller supplies the destination.
