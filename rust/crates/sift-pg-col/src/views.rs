@@ -196,8 +196,8 @@ impl<'a> ShredSpecView<'a> {
 #[derive(Copy, Clone, Debug)]
 pub struct ShredNodeView<'a> {
     pub raw: &'a CSiftShredNode,
-    pub members: &'a [CSiftShredMember],
-    pub elem: Option<&'a CSiftShredNode>,
+    members: &'a [CSiftShredMember],
+    elem: Option<&'a CSiftShredNode>,
 }
 
 impl<'a> ShredNodeView<'a> {
@@ -229,6 +229,19 @@ impl<'a> ShredNodeView<'a> {
             // SAFETY: caller guarantees `node` is valid for `'a`.
             Some(unsafe { Self::from_ref(&*node) })
         }
+    }
+
+    pub fn members(&self) -> &'a [CSiftShredMember] {
+        self.members
+    }
+
+    pub fn children(&self) -> impl Iterator<Item = Self> + 'a {
+        // The immutable spec owns each member's subtree.
+        self.members.iter().filter_map(|m| unsafe { Self::from_raw(m.node) })
+    }
+
+    pub fn element(&self) -> Option<Self> {
+        self.elem.map(|n| unsafe { Self::from_ref(n) })
     }
 
     /// Returns the key bytes of member `idx` of this object node.

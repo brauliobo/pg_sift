@@ -1,4 +1,3 @@
-use crate::host::types::CSiftShredNode;
 #[cfg(feature = "host-pg")]
 use crate::shred::abi::SIFT_SHRED_FLOAT8;
 use crate::shred::abi::{
@@ -10,7 +9,7 @@ use crate::shred::abi::{
 };
 use crate::views::ShredNodeView;
 use core::ffi::c_int;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::col::{
     SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_NUMBER,
@@ -49,18 +48,12 @@ pub enum ShredTarget {
 
 struct ActiveTarget<'a> {
     sh: &'a mut CSiftShred,
-    node: NonNull<CSiftShredNode>,
+    node: ShredNodeView<'a>,
 }
 
-impl<'a> ActiveTarget<'a> {
-    #[inline]
-    fn node(&self) -> &CSiftShredNode {
-        // SAFETY: `self.node` comes from `self.sh.spec`, which is immutable for `'a`.
-        unsafe { self.node.as_ref() }
-    }
-
+impl ActiveTarget<'_> {
     fn set_leaf(&mut self, val: Option<CSiftShredVal>, state: u8, reason: u32, tag: u8) -> (usize, i32) {
-        let (group, col) = (self.node().group as usize, self.node().col);
+        let (group, col) = (self.node.raw.group as usize, self.node.raw.col);
         self.sh.set_leaf_slot(group, col as usize, val, state, reason, tag);
         (group, col)
     }
@@ -78,13 +71,13 @@ impl<'a> ActiveTarget<'a> {
     fn scalar_in_object(self) -> Result<(), SiftError> {
         if self.sh.top_frame_node().is_some_and(|top| top.raw.kind != N_OBJ) {
             let evtag = self.sh.evtag;
-            return self.sh.mark_overflow_node(self.node.as_ptr().cast_const(), SIFT_SHRED_OVF_SHAPE, evtag);
+            return self.sh.mark_overflow_node(Some(self.node), SIFT_SHRED_OVF_SHAPE, evtag);
         }
         Ok(())
     }
 
     fn leaf_text(mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        let (ty, maxlen) = (self.node().ty, self.node().maxlen);
+        let (ty, maxlen) = (self.node.raw.ty, self.node.raw.maxlen);
         let ulen = bytes.len() as u32;
         if !is_textual(ty) {
             let evtag = self.sh.evtag;
@@ -108,7 +101,7 @@ impl<'a> ActiveTarget<'a> {
     }
 
     fn leaf_number(mut self, text: Option<&[u8]>) -> Result<(), SiftError> {
-        let ty = self.node().ty;
+        let ty = self.node.raw.ty;
         if ty == SIFT_SHRED_ASTEXT
             && let Some(bytes) = text
         {
@@ -148,10 +141,10 @@ fn shred_scalar_target(
 ) -> Result<(), SiftError> {
     sh.evtag = evtag;
     let Some(target) = sh.take_target()? else { return Ok(()) };
-    match target.node().kind {
+    match target.node.raw.kind {
         N_OBJ => target.scalar_in_object(),
         N_LEAF => on_leaf(target),
-        _ => target.sh.mark_overflow_node(target.node.as_ptr().cast_const(), SIFT_SHRED_OVF_SHAPE, evtag),
+        _ => target.sh.mark_overflow_node(Some(target.node), SIFT_SHRED_OVF_SHAPE, evtag),
     }
 }
 
@@ -202,25 +195,23 @@ impl CSiftShred {
         res
     }
 
-    fn flag_leaves_node(&mut self, n: *const CSiftShredNode, reason: u32) {
-        // SAFETY: `n` is null or a node from `self.spec`.
-        let Some(nv) = (unsafe { ShredNodeView::from_raw(n) }) else {
+    fn flag_leaves_node(&mut self, node: Option<ShredNodeView<'_>>, reason: u32) {
+        let Some(nv) = node else {
             return;
         };
         match nv.raw.kind {
             N_LEAF => self.col_ovf_or(nv.raw.col as usize, reason),
             N_OBJ => {
-                for m in nv.members {
-                    self.flag_leaves_node(m.node, reason);
+                for child in nv.children() {
+                    self.flag_leaves_node(Some(child), reason);
                 }
             }
-            _ => self.flag_leaves_node(nv.raw.elem, reason),
+            _ => self.flag_leaves_node(nv.element(), reason),
         }
     }
 
-    fn mark_overflow_node(&mut self, n: *const CSiftShredNode, reason: u32, tag: u8) -> Result<(), SiftError> {
-        // SAFETY: `n` is null or a node from `self.spec`.
-        let Some(nv) = (unsafe { ShredNodeView::from_raw(n) }) else {
+    fn mark_overflow_node(&mut self, node: Option<ShredNodeView<'_>>, reason: u32, tag: u8) -> Result<(), SiftError> {
+        let Some(nv) = node else {
             return Ok(());
         };
         match nv.raw.kind {
@@ -231,13 +222,13 @@ impl CSiftShred {
                 self.pay_keep_ev(self.ev, col, slot, tag)
             }
             N_OBJ => {
-                for m in nv.members {
-                    self.mark_overflow_node(m.node, reason, SIFT_COLTAG_NONE)?;
+                for child in nv.children() {
+                    self.mark_overflow_node(Some(child), reason, SIFT_COLTAG_NONE)?;
                 }
                 Ok(())
             }
             _ => {
-                let (pgroup, group, elem) = (nv.raw.pgroup as usize, nv.raw.group, nv.raw.elem);
+                let (pgroup, group, elem) = (nv.raw.pgroup as usize, nv.raw.group, nv.element());
                 let p = self.set_list_slot(pgroup, group as usize, SIFT_SHRED_OVERFLOW, tag);
                 self.pay_keep_ev(self.ev, -(1 + group), p, tag)?;
                 self.flag_leaves_node(elem, reason);
@@ -257,7 +248,7 @@ impl CSiftShred {
 
     #[inline]
     pub fn object_keys_count(&self) -> usize {
-        self.top_frame_node().filter(|n| n.raw.kind == N_OBJ).map_or(0, |n| n.members.len())
+        self.top_frame_node().filter(|n| n.raw.kind == N_OBJ).map_or(0, |n| n.members().len())
     }
 
     #[inline]
@@ -267,7 +258,7 @@ impl CSiftShred {
 
     pub fn select_object_key(&mut self, i: usize) {
         let Some(f) = self.frames_slice_mut().last_mut() else { return };
-        if let Some(node) = f.node_view().and_then(|nv| nv.members.get(i)).map(|m| m.node.cast_const()) {
+        if let Some(node) = f.node_view().and_then(|nv| nv.members().get(i)).map(|m| m.node.cast_const()) {
             f.pending = node;
             f.matched += 1;
         }
@@ -319,11 +310,12 @@ impl CSiftShred {
     pub fn poison(&mut self) {
         let nf = self.frames_slice().len();
         for i in (0..nf).rev() {
-            let Some(nv) = self.frames_slice()[i].node_view() else { continue };
+            let frame = self.frames_slice()[i];
+            let Some(nv) = frame.node_view() else { continue };
             if nv.raw.kind == N_OBJ {
                 continue;
             }
-            let (pgroup, group, elem) = (nv.raw.pgroup as usize, nv.raw.group as usize, nv.raw.elem.cast_const());
+            let (pgroup, group, elem) = (nv.raw.pgroup as usize, nv.raw.group as usize, nv.element());
             self.set_list_slot(pgroup, group, SIFT_SHRED_OVERFLOW, SIFT_COLTAG_UNKNOWN);
             self.flag_leaves_node(elem, SIFT_SHRED_OVF_SHAPE);
             return;
@@ -334,16 +326,17 @@ impl CSiftShred {
         if self.frames_slice().is_empty() {
             let root = if self.root_done { ptr::null() } else { self.spec().root.map_or(ptr::null(), ptr::from_ref) };
             self.root_done = true;
-            return Ok(NonNull::new(root.cast_mut()).map(|node| ActiveTarget { sh: self, node }));
+            // The tree is immutable and allocated separately from the document being updated.
+            return Ok(unsafe { ShredNodeView::from_raw(root) }.map(|node| ActiveTarget { sh: self, node }));
         }
         let Some(&top) = self.frames_slice().last() else { return Ok(None) };
-        let Some(nv) = top.node_view() else { return Ok(None) };
-        let (kind, group, pgroup, elem) = (nv.raw.kind, nv.raw.group, nv.raw.pgroup, nv.raw.elem.cast_const());
+        let Some(nv) = (unsafe { ShredNodeView::from_raw(top.node) }) else { return Ok(None) };
+        let (kind, group, pgroup, elem) = (nv.raw.kind, nv.raw.group, nv.raw.pgroup, nv.element());
         if kind == N_OBJ {
             if let Some(f) = self.frames_slice_mut().last_mut() {
                 f.pending = ptr::null();
             }
-            return Ok(NonNull::new(top.pending.cast_mut()).map(|node| ActiveTarget { sh: self, node }));
+            return Ok(unsafe { ShredNodeView::from_raw(top.pending) }.map(|node| ActiveTarget { sh: self, node }));
         }
         if top.truncated {
             return Ok(None);
@@ -364,7 +357,7 @@ impl CSiftShred {
             self.mark_overflow_node(elem, SIFT_SHRED_OVF_KEYS, evtag)?;
             return Ok(None);
         }
-        Ok(NonNull::new(elem.cast_mut()).map(|node| ActiveTarget { sh: self, node }))
+        Ok(elem.map(|node| ActiveTarget { sh: self, node }))
     }
 
     pub fn begin(&mut self) -> Result<(), SiftError> {
@@ -381,9 +374,9 @@ impl CSiftShred {
             }
             return Ok(ShredKeyAction::Take);
         }
-        let nm = nv.members.len() as u32;
-        let found = if (top.matched as usize) < nv.members.len() && nv.member_key(top.matched as usize) == Some(key) {
-            Some(&nv.members[top.matched as usize])
+        let nm = nv.members().len() as u32;
+        let found = if (top.matched as usize) < nv.members().len() && nv.member_key(top.matched as usize) == Some(key) {
+            Some(&nv.members()[top.matched as usize])
         } else {
             nv.find_member(key)
         };
@@ -397,17 +390,17 @@ impl CSiftShred {
     pub fn enter(&mut self, is_array: bool) -> Result<bool, SiftError> {
         self.evtag = if is_array { SIFT_COLTAG_ARRAY } else { SIFT_COLTAG_OBJECT };
         let Some(target) = self.take_target()? else { return Ok(false) };
-        let node_ptr = target.node.as_ptr().cast_const();
-        let (kind, pgroup, group) = (target.node().kind, target.node().pgroup as usize, target.node().group as usize);
+        let (kind, pgroup, group) =
+            (target.node.raw.kind, target.node.raw.pgroup as usize, target.node.raw.group as usize);
         if kind == N_LEAF || (kind == N_LIST) != is_array {
             let evtag = target.sh.evtag;
-            target.sh.mark_overflow_node(node_ptr, SIFT_SHRED_OVF_SHAPE, evtag)?;
+            target.sh.mark_overflow_node(Some(target.node), SIFT_SHRED_OVF_SHAPE, evtag)?;
             return Ok(false);
         }
         if kind != N_OBJ {
             target.sh.set_list_slot(pgroup, group, SIFT_SHRED_VALUE, SIFT_COLTAG_UNKNOWN);
         }
-        target.sh.push_frame_node(node_ptr)?;
+        target.sh.push_frame_node(target.node)?;
         Ok(true)
     }
 
@@ -433,10 +426,10 @@ impl CSiftShred {
         self.evtag = SIFT_COLTAG_UNKNOWN;
         let Some(target) = self.take_target()? else { return Ok(()) };
         let (kind, group, pgroup, col) = (
-            target.node().kind,
-            target.node().group as usize,
-            target.node().pgroup as usize,
-            target.node().col as usize,
+            target.node.raw.kind,
+            target.node.raw.group as usize,
+            target.node.raw.pgroup as usize,
+            target.node.raw.col as usize,
         );
         match kind {
             N_OBJ => target.scalar_in_object(),
@@ -452,7 +445,7 @@ impl CSiftShred {
     }
 
     pub fn bool_val(&mut self, b: bool) -> Result<(), SiftError> {
-        shred_scalar_target(self, SIFT_COLTAG_BOOLEAN, |mut target| match target.node().ty {
+        shred_scalar_target(self, SIFT_COLTAG_BOOLEAN, |mut target| match target.node.raw.ty {
             SIFT_SHRED_ASTEXT => target.leaf_text(if b { b"true" } else { b"false" }),
             SIFT_SHRED_BOOL => {
                 target.leaf_set_val(CSiftShredVal { i: i64::from(b) }, SIFT_COLTAG_UNKNOWN);
@@ -466,17 +459,13 @@ impl CSiftShred {
         let at_root = self.at_root();
         self.evtag = SIFT_COLTAG_STRING;
         let Some(target) = self.take_target()? else { return Ok(()) };
-        match target.node().kind {
+        match target.node.raw.kind {
             N_OBJ if !SIFT_TEST_NO_ROOTS_STORAGE.load(Ordering::Relaxed) && at_root => {
-                target.sh.mark_overflow_node(target.node.as_ptr().cast_const(), SIFT_SHRED_OVF_SHAPE, SIFT_COLTAG_NONE)
+                target.sh.mark_overflow_node(Some(target.node), SIFT_SHRED_OVF_SHAPE, SIFT_COLTAG_NONE)
             }
             N_OBJ => target.scalar_in_object(),
             N_LEAF => target.leaf_text(bytes),
-            _ => target.sh.mark_overflow_node(
-                target.node.as_ptr().cast_const(),
-                SIFT_SHRED_OVF_SHAPE,
-                SIFT_COLTAG_STRING,
-            ),
+            _ => target.sh.mark_overflow_node(Some(target.node), SIFT_SHRED_OVF_SHAPE, SIFT_COLTAG_STRING),
         }
     }
 

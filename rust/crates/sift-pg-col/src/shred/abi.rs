@@ -589,14 +589,14 @@ impl CSiftShred {
     }
 
     #[inline]
-    pub(super) fn push_frame_node(&mut self, node: *const CSiftShredNode) -> Result<(), SiftError> {
+    pub(super) fn push_frame_node(&mut self, node: ShredNodeView<'_>) -> Result<(), SiftError> {
         if self.nframes == self.maxframes {
             return Err(SiftError::invariant("sift shred: nesting deeper than the spec allows"));
         }
         let idx = self.nframes as usize;
         self.nframes += 1;
         self.frames_slice_mut()[idx] = CSiftShredFrame {
-            node,
+            node: node.raw,
             pending: ptr::null(),
             keyid: 0,
             matched: 0,
