@@ -550,7 +550,7 @@ pub fn gensort_end(s_u64: u64) -> Result<(), SiftError> {
         let s = &mut *s_ptr;
         let (own, ts, put, get, cx) = (s.own, s.ts, s.put, s.get, s.cx);
         if !own.is_null() {
-            sift_pg_agg_plan::plan::join::pg::pg_drop_owned_slot(core::ptr::NonNull::new(own.cast()))?;
+            sift_pg_agg_plan::plan::join::pg::pg_drop_owned_slot(PgRef::from_raw(own.cast()))?;
         } else {
             sift_pg_base::guard::drop_raw_box(s_ptr);
         }

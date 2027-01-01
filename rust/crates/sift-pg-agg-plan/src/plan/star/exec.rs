@@ -101,29 +101,34 @@ fn grow_to(d: &mut CSiftStarDim, cap: u32) {
     unsafe {
         let (sh, csz) = (d.shape, cap as usize);
         for c in 0..ncols_of(&sh) {
-            d.col[c] = grow(ptr::NonNull::new(d.col[c]), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-            d.null[c] = grow(ptr::NonNull::new(d.null[c]), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            d.col[c].grow(csz);
+            d.null[c].grow(csz);
             if cls_of(&sh, c) == SSC_STR {
-                d.len[c] = grow(ptr::NonNull::new(d.len[c]), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+                d.len[c].grow(csz);
             }
         }
         if star_period(sh.mode) {
-            d.lo = grow(ptr::NonNull::new(d.lo), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-            d.hi = grow(ptr::NonNull::new(d.hi), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-            d.period_ok = grow(ptr::NonNull::new(d.period_ok), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            d.lo.grow(csz);
+            d.hi.grow(csz);
+            d.period_ok.grow(csz);
         }
         d.cap = cap;
     }
 }
-#[inline]
-unsafe fn grow<T>(old: Option<ptr::NonNull<T>>, count: usize) -> Option<ptr::NonNull<T>> {
-    let bytes = count * size_of::<T>();
-    unsafe {
-        let p = match old {
-            None => host_alloc_in(ptr::null_mut(), bytes, false),
-            Some(p) => host_realloc_ptr(p.as_ptr().cast(), bytes),
-        };
-        ptr::NonNull::new(p.cast())
+trait StarColumn {
+    unsafe fn grow(&mut self, count: usize);
+}
+impl<T> StarColumn for *mut T {
+    unsafe fn grow(&mut self, count: usize) {
+        let bytes = count * size_of::<T>();
+        unsafe {
+            *self = if self.is_null() {
+                host_alloc_in(ptr::null_mut(), bytes, false)
+            } else {
+                host_realloc_ptr(self.cast(), bytes)
+            }
+            .cast();
+        }
     }
 }
 unsafe fn arena_put(d: &mut CSiftStarDim, bytes: &[u8]) -> u64 {

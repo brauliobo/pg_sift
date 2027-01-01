@@ -20,7 +20,6 @@ use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatc
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use core::ffi::c_void;
 use core::ptr;
-use core::ptr::NonNull;
 use sift_abi::pg::{
     BOOLOID, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID,
     TIMESTAMPTZOID,
@@ -55,8 +54,8 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     }
     Ok(crate::plan::host::pg::ast_implied(indpred, cl.cast(), 0)? != 0)
 }
-pub fn index_qual_impl(p: NonNull<CAggPlan>, clause: u64) -> Result<Option<NonNull<PgNode>>, SiftError> {
-    Ok(NonNull::new(crate::pg::node_ptr(run_ql(38, &[u64_p(p.as_ptr()), clause])?)))
+pub fn index_qual_impl<'pg>(p: &'pg CAggPlan, clause: u64) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
+    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(run_ql(38, &[u64_p(p), clause])?)) })
 }
 pub fn conjuncts_impl(clause: Option<PgRef<'_, sys::Node>>) -> Result<PgListRef<'_, sys::Node>, SiftError> {
     let Some(clause) = clause else { return Ok(PgListRef::NIL) };

@@ -733,13 +733,13 @@ fn nestloop_open(
         Ok(Some((key_out, pay_out, buf)))
     }
 }
-pub fn sift_agg_shared_dim_open(
-    ps_r: PgRef<'_, sift_pg_sys::pg::PlanState>,
+pub fn sift_agg_shared_dim_open<'pg>(
+    ps_r: PgRef<'pg, sift_pg_sys::pg::PlanState>,
     xd: &CSiftAggXDim,
     sh: &CSiftStarShape,
     dim_out: &mut CSiftStarDim,
     hit_out: &mut bool,
-) -> Result<Option<ptr::NonNull<CSiftAggSharedDim>>, SiftError> {
+) -> Result<Option<PgRef<'pg, CSiftAggSharedDim>>, SiftError> {
     unsafe {
         *hit_out = false;
         let ps = ps_r.as_ptr();
@@ -858,7 +858,7 @@ pub fn sift_agg_shared_dim_open(
             h.cx = u64_p(cx);
         }
         sift_pg_base::pg::McxtRef::from_raw(cx.cast()).on_reset(shared_dim_forget, h_ptr.cast())?;
-        Ok(ptr::NonNull::new(h_ptr.cast()))
+        Ok({ PgRef::from_raw(h_ptr.cast()) })
     }
 }
 pub fn sift_agg_shared_dim_cx(h: &CSiftAggSharedDim) -> sift_pg_base::pg::McxtRef<'_> {

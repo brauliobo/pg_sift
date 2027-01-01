@@ -78,9 +78,7 @@ pub fn is_exists_clause(mut n: u64) -> Result<bool, SiftError> {
         }
     }
 }
-pub(super) fn hybrid_key_set(
-    clause: Option<PgRef<'_, sys::Node>>,
-) -> Result<Option<core::ptr::NonNull<PgNode>>, SiftError> {
+pub(super) fn hybrid_key_set(clause: Option<PgRef<'_, sys::Node>>) -> Result<Option<PgRef<'_, PgNode>>, SiftError> {
     let Some(clause) = clause else { return Ok(None) };
     let clause = clause.as_ptr().cast::<PgNode>();
     if custom_scan::path_settings()?.2 == 0 {
@@ -102,7 +100,7 @@ pub(super) fn hybrid_key_set(
     let ok = !set.is_null()
         && pg_fields::tag(set.cast_const()) == TAG_PARAM
         && (native_ast::param(set.cast_const()) & 0xff) == PARAM_EXEC;
-    Ok(core::ptr::NonNull::new(arg).filter(|_| ok))
+    Ok(unsafe { PgRef::from_raw(arg) }.filter(|_| ok))
 }
 fn commuted_op(expr: PgRef<'_, sys::Node>) -> Result<u64, SiftError> {
     let (_, call) = expr.operator().ok_or_else(|| SiftError::invariant("only an operator commutes"))?;

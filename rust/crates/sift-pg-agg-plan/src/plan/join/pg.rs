@@ -9,6 +9,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgOidList, PgRef};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
@@ -76,13 +77,13 @@ pub fn mcxt_delete(cx: Option<PgRef<'_, sift_abi::HostMemCtx>>) -> Result<(), Si
     }
     Ok(())
 }
-pub fn pump_pipe_batch<F>(
-    node_r: PgRef<'_, sift_pg_sys::pg::Node>,
+pub fn pump_pipe_batch<'pg, F>(
+    node_r: PgRef<'pg, sift_pg_sys::pg::Node>,
     out: &mut batch_pipe::CSiftPipeBatch,
     mut next_slot: F,
 ) -> Result<u64, SiftError>
 where
-    F: FnMut(u64) -> Result<Option<ptr::NonNull<PgNode>>, SiftError>,
+    F: FnMut(u64) -> Result<Option<PgRef<'pg, PgNode>>, SiftError>,
 {
     let node = node_r.as_ptr().cast::<PgNode>();
     unsafe {
@@ -146,9 +147,9 @@ pub(crate) fn bms_members(bms: client::Bitmap) -> Vec<u32> {
         .map(|i| i as u32)
         .collect()
 }
-pub fn bms_from_u32s(ids: &[u32]) -> Result<Option<ptr::NonNull<sift_abi::PgBitmapset>>, SiftError> {
+pub fn bms_from_u32s(ids: &[u32]) -> Result<Option<PgRef<'_, sift_abi::PgBitmapset>>, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
-    join_host::complex::make_bitmap(&vals).map(|v| ptr::NonNull::new(v[0].cast()))
+    join_host::complex::make_bitmap(&vals).map(|v| unsafe { PgRef::from_raw(v[0].cast()) })
 }
 pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
     let p = join_host::node_string(unsafe { PgRef::from_raw(crate::pg::node_ptr(n)) })?;
@@ -199,43 +200,45 @@ pub fn pg_cost_gucs() -> Result<PgCostGucs, SiftError> {
     })
 }
 pub use sift_pg_base::pg::mcxt::pg_own_box;
-pub(super) fn start_child(
-    node: PgRef<'_, sift_pg_sys::pg::Node>,
-    plans: Option<PgRef<'_, PgNode>>,
-    estate: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+pub(super) fn start_child<'pg>(
+    node: PgRef<'pg, sift_pg_sys::pg::Node>,
+    plans: Option<PgRef<'pg, PgNode>>,
+    estate: Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
     flags: i32,
-) -> Result<ptr::NonNull<PgNode>, SiftError> {
-    use sift_pg_base::pg::borrow::PgRefOpt;
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
     let child = crate::plan::host::pg::init_node(
         client::list_node(plans.as_ptr().cast(), 0).cast(),
         crate::pg::opt_abi(estate).as_ptr(),
         i64::from(flags),
     )?;
-    let child = ptr::NonNull::new(child).ok_or_else(|| SiftError::invariant("missing join child state"))?;
+    let child = unsafe { PgRef::from_raw(child) }.ok_or_else(|| SiftError::invariant("missing join child state"))?;
     let states = join_host::complex::make_list(&[u64_p(child.as_ptr())])?[0];
     join_host::structs::tail::update_state(node.as_ptr().cast(), states, 1)?;
     Ok(child)
 }
-pub fn pg_drop_owned_slot(slot: Option<ptr::NonNull<PgNode>>) -> Result<(), SiftError> {
+pub fn pg_drop_owned_slot(slot: Option<PgRef<'_, PgNode>>) -> Result<(), SiftError> {
     if let Some(slot) = slot {
         crate::plan::host::pg::drop_owned(slot.as_ptr())?;
     }
     Ok(())
 }
 #[derive(Debug)]
-pub enum ScanOutput {
+pub enum ScanOutput<'pg> {
     Done,
-    Tuple(ptr::NonNull<PgNode>),
+    Tuple(PgRef<'pg, PgNode>),
     ParallelBytes(usize),
 }
-impl From<Option<ptr::NonNull<PgNode>>> for ScanOutput {
-    fn from(slot: Option<ptr::NonNull<PgNode>>) -> Self {
+impl<'pg> From<Option<PgRef<'pg, PgNode>>> for ScanOutput<'pg> {
+    fn from(slot: Option<PgRef<'pg, PgNode>>) -> Self {
         slot.map_or(Self::Done, Self::Tuple)
     }
 }
-pub fn cscan_end_owned<T, F>(node_r: PgRef<'_, sift_pg_sys::pg::Node>, cleanup: F) -> Result<ScanOutput, SiftError>
+pub fn cscan_end_owned<'pg, T, F>(
+    node_r: PgRef<'pg, sift_pg_sys::pg::Node>,
+    cleanup: F,
+) -> Result<ScanOutput<'pg>, SiftError>
 where
-    F: FnOnce(Option<PgRef<'_, sift_pg_sys::pg::Node>>, &mut T) -> Result<Option<ptr::NonNull<PgNode>>, SiftError>,
+    F: FnOnce(Option<PgRef<'pg, sift_pg_sys::pg::Node>>, &mut T) -> Result<Option<PgRef<'pg, PgNode>>, SiftError>,
 {
     let node: *mut PgNode = node_r.as_ptr().cast();
     let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
@@ -271,14 +274,14 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 clauses.cast::<c_void>(),
                 (custom_plans).cast::<c_void>(),
             );
-            type PlanPathFn = fn(
-                PgRef<'_, sift_pg_sys::pg::Node>,
-                Option<PgRef<'_, sift_pg_sys::pg::Node>>,
-                PgRef<'_, sift_pg_sys::pg::Node>,
-                sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-                sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-                sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
-            ) -> Result<Option<ptr::NonNull<PgNode>>, SiftError>;
+            type PlanPathFn = for<'pg> fn(
+                PgRef<'pg, sift_pg_sys::pg::Node>,
+                Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
+                PgRef<'pg, sift_pg_sys::pg::Node>,
+                sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
+                sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
+                sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
+            ) -> Result<Option<PgRef<'pg, PgNode>>, SiftError>;
             let f: Option<PlanPathFn> = match JoinScan::from_raw(kind) {
                 Some(JoinScan::Hash) => Some(hash_exec::join_plan_path),
                 Some(JoinScan::Asof) => Some(asof_exec::asof_plan_path),
@@ -298,7 +301,7 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 _ => None,
             };
             if !out.is_null() {
-                *out = plan.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
+                *out = plan.as_ptr().cast();
             }
             Ok(())
         })

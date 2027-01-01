@@ -524,11 +524,7 @@ fn ql_ext_tail(
                         if c != 0 && hz {
                             let rel = plan_rel_impl(ap)?;
                             let im = implied_qual_impl(unsafe { crate::pg::borrow_node(ap.root) }, b)?;
-                            let iq = if im != 0 {
-                                index_qual_impl(ap.into(), im)?.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr)
-                            } else {
-                                ptr::null_mut()
-                            };
+                            let iq = if im != 0 { index_qual_impl(ap, im)?.as_ptr() } else { ptr::null_mut() };
                             let uk = crate::plan::cte::cols::plan_unnest_keys_rs(a_p)?;
                             let ln = if uk {
                                 ptr::null_mut::<PgNode>()

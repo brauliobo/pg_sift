@@ -23,7 +23,7 @@ use crate::plan::qual::jsonb::eval;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::S1Io;
-use core::ptr::NonNull;
+
 use core::{
     ffi::{c_int, c_void},
     ptr,
@@ -83,8 +83,8 @@ fn result_vec_type_of(t: u32) -> u32 {
     }
 }
 #[derive(Debug)]
-pub struct RustPgQual {
-    x: NonNull<CSiftAggPgExpr>,
+pub struct RustPgQual<'pg> {
+    x: PgRef<'pg, CSiftAggPgExpr>,
     slots: Vec<usize>,
     input_width: usize,
 }
@@ -135,12 +135,12 @@ fn pgqual_add_col(inp: &mut CSiftAggInput, var: PgRef<'_, sys::Var>) -> Result<c
     let (vty, sc) = if datum { (SVEC_DATUM, SIFT_AGG_SCALE_DATUM) } else { (result_vec_type_of(vartype), 0) };
     Ok(add_input_col(inp, att, vartype, vty, sc))
 }
-fn pgqual_open_expr(
-    cx: PgRef<'_, PgNode>,
+fn pgqual_open_expr<'pg>(
+    cx: PgRef<'pg, PgNode>,
     ps: NodeOpt<'_>,
     e: PgRef<'_, PgNode>,
     vars: PgListRef<'_, sys::Var>,
-) -> Result<NonNull<CSiftAggPgExpr>, SiftError> {
+) -> Result<PgRef<'pg, CSiftAggPgExpr>, SiftError> {
     let mut pin = vec![CSiftAggPgIn { typid: 0, scale: 0 }; vars.len().max(1)];
     for (slot, v) in pin.iter_mut().zip(vars.iter().flatten()) {
         let vt = u32::from(v.vartype());
@@ -152,8 +152,15 @@ fn pgqual_open_expr(
         *slot = CSiftAggPgIn { typid: vt, scale: sc };
     }
     let renum = pgexpr_renumber(e.as_ptr(), SIFT_AGG_BQ_RELID, 0, vars.as_ptr().cast())?;
-    NonNull::new(crate::plan::expr::compile::pgexpr_open(cx, ps, crate::pg::node_ptr(renum), &pin[..vars.len()])?)
-        .ok_or_else(|| SiftError::invariant("missing batch expression"))
+    unsafe {
+        PgRef::from_raw(crate::plan::expr::compile::pgexpr_open(
+            cx,
+            ps,
+            crate::pg::node_ptr(renum),
+            &pin[..vars.len()],
+        )?)
+    }
+    .ok_or_else(|| SiftError::invariant("missing batch expression"))
 }
 fn pgqual_conj<'a>(quals: PgListRef<'a, PgNode>) -> Result<(PgRef<'a, PgNode>, PgListRef<'a, sys::Var>), SiftError> {
     let cp = ast::copy_list(quals.as_ptr().cast())?.cast::<PgList>();
@@ -167,12 +174,12 @@ fn pgqual_conj<'a>(quals: PgListRef<'a, PgNode>) -> Result<(PgRef<'a, PgNode>, P
         unsafe { (PgRef::from_raw(crate::pg::node_ptr(e)), PgListRef::from_raw(crate::pg::u64_const(vars))) };
     Ok((expr.ok_or_else(|| SiftError::invariant("no batch qual conjunction"))?, vars))
 }
-pub fn pgqual_open(
-    cx: PgRef<'_, PgNode>,
+pub fn pgqual_open<'pg>(
+    cx: PgRef<'pg, PgNode>,
     quals: PgListRef<'_, PgNode>,
     inp: &mut CSiftAggInput,
-    prepared: Option<PgRef<'_, CSiftAggPgExpr>>,
-) -> Result<RustPgQual, SiftError> {
+    prepared: Option<PgRef<'pg, CSiftAggPgExpr>>,
+) -> Result<RustPgQual<'pg>, SiftError> {
     // SAFETY: `cx` is a live PostgreSQL `MemoryContext`.
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast()) };
     let (e, vars) = pgqual_conj(quals)?;
@@ -184,14 +191,14 @@ pub fn pgqual_open(
         }
         slots.push(sl as usize);
     }
-    let x = match NonNull::new(prepared.as_ptr()) {
+    let x = match prepared {
         Some(p) => p,
         None => pgqual_open_expr(cx, None, e, vars)?,
     };
     let input_width = slots.iter().max().map_or(0, |slot| slot + 1);
     Ok(RustPgQual { x, slots, input_width })
 }
-pub fn pgqual_filter(q: &RustPgQual, bs: &mut CSiftBatchSel, src: &[NonNull<CSiftVec>]) -> Result<(), SiftError> {
+pub fn pgqual_filter(q: &RustPgQual<'_>, bs: &mut CSiftBatchSel, src: &[PgRef<'_, CSiftVec>]) -> Result<(), SiftError> {
     if bs.n_active == 0 {
         return Ok(());
     }
@@ -358,12 +365,12 @@ pub fn bq_uncast<'a>(quals: PgListRef<'a, Node>) -> Result<NodeOpt<'a>, SiftErro
     // SAFETY: the list was just made of the quals, in the context of the planner.
     Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(words)) })
 }
-pub fn pgqual_prepare(
-    cx: PgRef<'_, PgNode>,
+pub fn pgqual_prepare<'pg>(
+    cx: PgRef<'pg, PgNode>,
     ps: NodeOpt<'_>,
     quals: PgListRef<'_, Node>,
     ordered: bool,
-) -> Result<Option<NonNull<CSiftAggPgExpr>>, SiftError> {
+) -> Result<Option<PgRef<'pg, CSiftAggPgExpr>>, SiftError> {
     // SAFETY: `cx` is a live PostgreSQL `MemoryContext`.
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast()) };
     let mut xq = Vec::new();
@@ -438,14 +445,14 @@ pub fn bq_open_rs<'a>(
     arg: NodeOpt<'_>,
     ex: Option<&CSiftAggExec>,
     ordered: bool,
-) -> Result<NonNull<RustBq<'a>>, SiftError> {
+) -> Result<PgRef<'a, RustBq<'a>>, SiftError> {
     // SAFETY: `ex.qual` is a live prepared `CSiftAggPgExpr` (or null) owned by `ex`.
     let prep = ex.and_then(|e| unsafe { PgRef::from_raw(e.qual.cast()) });
     bq_open(
         cx,
         quals,
         inp,
-        |col| unsafe { sift_pg_base::pg::pg_try_call(|| NonNull::new(col_fn(arg.as_ptr().cast(), col).cast_mut())) },
+        |col| unsafe { sift_pg_base::pg::pg_try_call(|| PgRef::from_raw(col_fn(arg.as_ptr().cast(), col).cast_mut())) },
         prep,
         ordered,
     )
@@ -458,7 +465,7 @@ pub fn bq_open_uncast_rs<'a>(
     arg: NodeOpt<'_>,
     ex: Option<&CSiftAggExec>,
     ordered: bool,
-) -> Result<Option<NonNull<RustBq<'a>>>, SiftError> {
+) -> Result<Option<PgRef<'a, RustBq<'a>>>, SiftError> {
     let Some(uncast) = bq_uncast(quals)? else {
         return Ok(None);
     };
@@ -469,7 +476,7 @@ pub fn bq_open_uncast_rs<'a>(
         cx,
         u64_p(u),
         inp,
-        |col| unsafe { sift_pg_base::pg::pg_try_call(|| NonNull::new(col_fn(arg.as_ptr().cast(), col).cast_mut())) },
+        |col| unsafe { sift_pg_base::pg::pg_try_call(|| PgRef::from_raw(col_fn(arg.as_ptr().cast(), col).cast_mut())) },
         prep,
         ordered,
     )?;
@@ -671,7 +678,7 @@ pub fn source_over_quals<'a>(
         Ok(rs.inp.col[..rs.inp.ncols as usize]
             .iter()
             .position(|c| c.attno == col.attno)
-            .map(|i| NonNull::from(&rs.held[i])))
+            .and_then(|i| unsafe { PgRef::from_raw(&rs.held[i]) }))
     };
     rs.bq = bq_open(cx, u64_p(txt.as_ptr()), &rs.inp, held_column, None, false)?.as_ptr();
     Ok(wrapped)

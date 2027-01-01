@@ -17,6 +17,7 @@ use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSi
 use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::guard;
 use sift_pg_base::pg::McxtOps as _;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
@@ -119,10 +120,10 @@ extern "C" fn batch_reg_forget(estate: *mut c_void) {
     let key = estate as usize;
     BATCH_REGS.with_data(|regs| regs.retain(|e| e.estate != key));
 }
-fn batch_reg_lookup(
-    estate: PgRef<'_, sift_abi::PgExecutorState>,
-    target_ps: PgRef<'_, sys::Node>,
-) -> Option<ptr::NonNull<CSiftBatchProducer>> {
+fn batch_reg_lookup<'pg>(
+    estate: PgRef<'pg, sift_abi::PgExecutorState>,
+    target_ps: PgRef<'pg, sys::Node>,
+) -> Option<PgRef<'pg, CSiftBatchProducer>> {
     let key = estate.as_ptr() as usize;
     let target_p: *mut c_void = target_ps.as_ptr().cast();
     BATCH_REGS.with_data(|regs| {
@@ -131,7 +132,7 @@ fn batch_reg_lookup(
             .prods
             .iter()
             .find(|p| p.ps == target_p)
-            .map(|p| ptr::NonNull::from(p.as_ref()))
+            .and_then(|p| unsafe { PgRef::from_raw(p.as_ref()) })
     })
 }
 pub(crate) fn register_batches(
@@ -212,10 +213,10 @@ fn unwrap_passthrough<'a>(mut ps: PgRef<'a, sys::Node>) -> Result<PgRef<'a, sys:
     }
     Ok(ps)
 }
-pub fn batch_lookup(
-    estate: PgRef<'_, sift_abi::PgExecutorState>,
-    ps: PgRef<'_, sys::Node>,
-) -> Result<Option<ptr::NonNull<CSiftBatchProducer>>, SiftError> {
+pub fn batch_lookup<'pg>(
+    estate: PgRef<'pg, sift_abi::PgExecutorState>,
+    ps: PgRef<'pg, sys::Node>,
+) -> Result<Option<PgRef<'pg, CSiftBatchProducer>>, SiftError> {
     let target = unwrap_passthrough(ps)?;
     Ok(batch_reg_lookup(estate, target))
 }
@@ -497,7 +498,7 @@ pub fn batch_puller_init(
         *p = sift_pg_base::zero::FromZeros::new_zeroed();
         p.estate = estate;
         p.ps = ps.cast();
-        p.prod = batch_lookup(estate_r, ps_r)?.map_or(ptr::null(), |p| p.as_ptr().cast_const());
+        p.prod = batch_lookup(estate_r, ps_r)?.as_ptr();
         if !p.prod.is_null() {
             return Ok(());
         }

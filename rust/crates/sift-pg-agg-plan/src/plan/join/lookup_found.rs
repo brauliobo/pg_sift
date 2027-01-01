@@ -133,10 +133,10 @@ pub fn sift_agg_found_flat_write(found: &CSiftAggFound, dst: &mut [core::mem::Ma
         }
     }
 }
-pub unsafe fn sift_agg_found_flat_map(
-    src_r: PgRef<'_, c_char>,
-    cx_r: PgRef<'_, HostMemCtx>,
-) -> ptr::NonNull<CSiftAggFound> {
+pub unsafe fn sift_agg_found_flat_map<'pg>(
+    src_r: PgRef<'pg, c_char>,
+    cx_r: PgRef<'pg, HostMemCtx>,
+) -> &'pg mut CSiftAggFound {
     let src = src_r.as_ptr().cast_const();
     let cx = cx_r.as_ptr();
     unsafe {
@@ -150,7 +150,7 @@ pub unsafe fn sift_agg_found_flat_map(
         f.changed.n = h.nchanged;
         f.present.keys = keys.add(h.nchanged as usize);
         f.present.n = h.npresent;
-        ptr::NonNull::from(f)
+        f
     }
 }
 #[inline]
@@ -198,7 +198,7 @@ fn prepare_resid_qual(estate: u64, quals: PgRef<'_, sift_pg_sys::pg::Node>) -> R
         used: columns_of(quals)?,
     })
 }
-pub fn sift_agg_resid_new(cx_r: PgRef<'_, HostMemCtx>, ext: &CSiftAggExt) -> Option<ptr::NonNull<CSiftAggResid>> {
+pub fn sift_agg_resid_new<'pg>(cx_r: PgRef<'pg, HostMemCtx>, ext: &CSiftAggExt) -> Option<PgRef<'pg, CSiftAggResid>> {
     let cx: *mut PgNode = cx_r.as_ptr().cast();
     unsafe {
         pg_call_ret(None, || {
@@ -246,7 +246,7 @@ pub fn sift_agg_resid_new(cx_r: PgRef<'_, HostMemCtx>, ext: &CSiftAggExt) -> Opt
                 sift_pg_base::guard::opt_slice_mut(sl.nulls.cast::<bool>(), r.ncols.max(0) as usize).fill(true);
             }
             join_host::set_exprcontext_ecxt_scantuple(r.econtext, PgRef::from_raw(crate::pg::node_ptr(r.slot)))?;
-            Ok(Some(ptr::NonNull::from(r)))
+            Ok(PgRef::from_raw(r))
         })
     }
 }
@@ -481,14 +481,14 @@ pub fn sift_agg_found_planned(
     crate::plan::host::pg::index_close(index, sift_pg_base::pg::LockMode::NO_LOCK)?;
     Ok(conn >= 0)
 }
-pub fn sift_agg_found_open(
+pub fn sift_agg_found_open<'pg>(
     f_in: &CSiftAggFoundFact,
     ext: &CSiftAggExt,
     d: c_int,
-    ps: PgRef<'_, sift_pg_sys::pg::PlanState>,
-    cx: PgRef<'_, HostMemCtx>,
+    ps: PgRef<'pg, sift_pg_sys::pg::PlanState>,
+    cx: PgRef<'pg, HostMemCtx>,
     st: &mut CSiftAggFoundStats,
-) -> Result<Option<ptr::NonNull<CSiftAggFound>>, SiftError> {
+) -> Result<Option<PgRef<'pg, CSiftAggFound>>, SiftError> {
     use crate::plan::dim::cache::dimcache_whole_table;
     use sift_pg_base::pg::alloc_typed_in;
     let cx = cx.as_ptr();
@@ -597,7 +597,7 @@ pub fn sift_agg_found_open(
         st.probes += u64::from(np);
         st.proofs += 1;
         st.keys += u64::from(found.changed.n);
-        Ok(Some(ptr::NonNull::from(found)))
+        Ok(PgRef::from_raw(found))
     }
 }
 pub unsafe extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {

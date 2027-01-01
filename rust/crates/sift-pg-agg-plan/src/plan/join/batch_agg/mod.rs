@@ -430,14 +430,14 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         .publish(&mut lists)
     });
 }
-pub fn bagg_plan_path(
-    _root: PgRef<'_, sift_pg_sys::pg::Node>,
-    _rel: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
-    best_r: PgRef<'_, sift_pg_sys::pg::Node>,
-    tlist_r: PgListRef<'_, sift_pg_sys::pg::Node>,
-    _clauses: PgListRef<'_, sift_pg_sys::pg::Node>,
-    custom_plans_r: PgListRef<'_, sift_pg_sys::pg::Node>,
-) -> Result<Option<core::ptr::NonNull<PgNode>>, SiftError> {
+pub fn bagg_plan_path<'pg>(
+    _root: PgRef<'pg, sift_pg_sys::pg::Node>,
+    _rel: Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
+    best_r: PgRef<'pg, sift_pg_sys::pg::Node>,
+    tlist_r: PgListRef<'pg, sift_pg_sys::pg::Node>,
+    _clauses: PgListRef<'pg, sift_pg_sys::pg::Node>,
+    custom_plans_r: PgListRef<'pg, sift_pg_sys::pg::Node>,
+) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
     let (best, tlist, custom_plans) =
         (best_r.as_ptr().cast::<PgNode>(), tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
     let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
@@ -512,5 +512,5 @@ pub fn bagg_plan_path(
         cpriv,
         0,
     )
-    .map(|v| core::ptr::NonNull::new(v[0]))
+    .map(|v| unsafe { PgRef::from_raw(v[0]) })
 }

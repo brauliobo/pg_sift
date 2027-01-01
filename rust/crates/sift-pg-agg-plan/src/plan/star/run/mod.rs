@@ -121,9 +121,9 @@ impl CSiftAggStarRun {
         unsafe { self.leaves[d].as_mut() }
     }
     #[inline]
-    pub(crate) unsafe fn init_dim(&mut self, d: usize, ps: NodeOpt<'_>, leaves: Option<ptr::NonNull<RustDimLeaves>>) {
+    pub(crate) unsafe fn init_dim(&mut self, d: usize, ps: NodeOpt<'_>, leaves: Option<PgRef<'_, RustDimLeaves>>) {
         self.ps[d] = ps.as_ptr().cast();
-        self.leaves[d] = leaves.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+        self.leaves[d] = leaves.as_ptr();
     }
     #[inline]
     pub(crate) fn ps(&self, d: usize) -> NodeOpt<'_> {
@@ -138,8 +138,8 @@ impl CSiftAggStarRun {
         unsafe { self.found[d].cast::<CSiftAggFound>().as_ref() }
     }
     #[inline]
-    pub(crate) unsafe fn set_found(&mut self, d: usize, p: Option<ptr::NonNull<CSiftAggFound>>) {
-        self.found[d] = p.map_or(ptr::null_mut(), |v| v.as_ptr().cast());
+    pub(crate) unsafe fn set_found(&mut self, d: usize, p: Option<PgRef<'_, CSiftAggFound>>) {
+        self.found[d] = p.as_ptr().cast();
     }
     #[inline]
     pub(crate) fn clear_found(&mut self, d: usize) {
@@ -381,7 +381,7 @@ fn star_load_radix(r: &mut CSiftAggStarRun, d: usize, budget: u64, pass: u32) ->
     }
 }
 fn finish_cached_dim_hit(r: &mut CSiftAggStarRun, d: usize, is_shared: bool) -> Result<(), SiftError> {
-    if let Some(reader) = core::ptr::NonNull::new(r.keyed_read) {
+    if let Some(reader) = ptr::NonNull::new(r.keyed_read) {
         unsafe { crate::plan::dim::keyed_open::dimcache_keyed_close(reader.cast()) }?;
         r.keyed_read = ptr::null_mut();
     }

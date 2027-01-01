@@ -26,14 +26,14 @@ use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAZY_PERSIST_MAX: usize = 8;
 #[allow(clippy::too_many_arguments)]
-unsafe fn lazy_persist_bind(
-    heap: NodeOpt<'_>,
-    lz_snap: Option<PgRef<'_, sift_abi::HostSnap>>,
+unsafe fn lazy_persist_bind<'pg>(
+    heap: NodeOpt<'pg>,
+    lz_snap: Option<PgRef<'pg, sift_abi::HostSnap>>,
     lz_spec: &SiftRsLazySpecPrefix,
     lz_att: &[i16],
     lz_cls: &[u8],
     budget: u64,
-) -> Result<Option<(ptr::NonNull<CLazyShared>, bool, [i8; STAR_MAX_PAY], u32)>, SiftError> {
+) -> Result<Option<(PgRef<'pg, CLazyShared>, bool, [i8; STAR_MAX_PAY], u32)>, SiftError> {
     unsafe {
         let limit = sift_cache_limit_bytes();
         if heap.is_none() || limit == 0 || !pg_gucs()?.flag1 {
@@ -63,7 +63,7 @@ unsafe fn lazy_persist_bind(
         let cur_type = type_epoch();
         let npay = lz_att.len();
         let mut stale_cxs: Vec<*mut sift_abi::HostMemCtx> = Vec::new();
-        let mut hit_res: Option<(ptr::NonNull<CLazyShared>, bool, [i8; STAR_MAX_PAY], u32)> = None;
+        let mut hit_res: Option<(PgRef<'pg, CLazyShared>, bool, [i8; STAR_MAX_PAY], u32)> = None;
         let mut idx = 0usize;
         loop {
             let cand_sh = LAZY_PERSIST_REGS.with(|cell| {
@@ -111,7 +111,7 @@ unsafe fn lazy_persist_bind(
                 c.snapshot = lz_snap.as_ptr();
                 let mut pay_map = [0i8; STAR_MAX_PAY];
                 pay_map[..npay].copy_from_slice(&m.pay_map[..npay]);
-                hit_res = Some((ptr::NonNull::from(c), true, pay_map, m.pay_mask));
+                hit_res = Some((sift_pg_base::pg::planner::live(c)?, true, pay_map, m.pay_mask));
                 break;
             }
             idx += 1;
@@ -174,7 +174,7 @@ unsafe fn lazy_persist_bind(
                 stale: false,
             });
         });
-        Ok(Some((ptr::NonNull::from(sh), false, pay_map, mask)))
+        Ok(Some((sift_pg_base::pg::planner::live(sh)?, false, pay_map, mask)))
     }
 }
 #[allow(clippy::too_many_arguments)]

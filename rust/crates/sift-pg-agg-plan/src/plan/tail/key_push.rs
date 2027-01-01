@@ -296,11 +296,7 @@ fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Si
         make_bool_const(has, false)?,
         0,
     )?;
-    Ok(unsafe {
-        borrow_node(
-            index_qual_impl(core::ptr::NonNull::from(&*ap), op)?.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr),
-        )
-    })
+    Ok(unsafe { borrow_node(index_qual_impl(ap, op)?.as_ptr()) })
 }
 fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let p = ptr::from_mut(ap);
@@ -319,11 +315,7 @@ fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, 
         return Ok(pq);
     }
     let jt = cols_api::plan_json_vars_or_test_rs(p.cast(), c.node() as usize as u64, true, true)?;
-    Ok(unsafe {
-        borrow_node(
-            index_qual_impl(core::ptr::NonNull::from(&*ap), jt)?.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr),
-        )
-    })
+    Ok(unsafe { borrow_node(index_qual_impl(ap, jt)?.as_ptr()) })
 }
 fn derived_qual<'pg>(ap: &mut CAggPlan, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     if expr_type_mod_coll(e.node())?.0 != BOOLOID {
@@ -377,10 +369,7 @@ fn run_filter_pt<'pg>(entry: u32, ap: &'pg mut CAggPlan, clause: u64) -> Result<
                 out = [(quals) as usize as u64, (rest) as usize as u64, (tests) as usize as u64, 0];
             }
             6 => out[0] = derived_qual(ap, unsafe { borrow_node(crate::pg::node_ptr(a)) })?.node() as usize as u64,
-            7 => {
-                out[0] = (index_qual_impl(core::ptr::NonNull::from(&*ap), a)?
-                    .map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr)) as usize as u64
-            }
+            7 => out[0] = (index_qual_impl(ap, a)?.as_ptr()) as usize as u64,
             8 => ap.in_filter = a != 0,
             9 => {
                 let att = a as i64 as i32;

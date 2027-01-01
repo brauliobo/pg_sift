@@ -30,14 +30,14 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftBytes;
 use sift_pg_agg_exec::vexpr::dkey::{sift_distinct_row_key_res, sift_dkey_null_res};
 use sift_pg_base::zero::FromZeros;
-pub fn join_plan_path(
-    _root: PgRef<'_, sift_pg_sys::pg::Node>,
-    _rel: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
-    best_r: PgRef<'_, sift_pg_sys::pg::Node>,
-    tlist_r: PgListRef<'_, sift_pg_sys::pg::Node>,
-    _clauses: PgListRef<'_, sift_pg_sys::pg::Node>,
-    custom_plans_r: PgListRef<'_, sift_pg_sys::pg::Node>,
-) -> Result<Option<core::ptr::NonNull<PgNode>>, SiftError> {
+pub fn join_plan_path<'pg>(
+    _root: PgRef<'pg, sift_pg_sys::pg::Node>,
+    _rel: Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
+    best_r: PgRef<'pg, sift_pg_sys::pg::Node>,
+    tlist_r: PgListRef<'pg, sift_pg_sys::pg::Node>,
+    _clauses: PgListRef<'pg, sift_pg_sys::pg::Node>,
+    custom_plans_r: PgListRef<'pg, sift_pg_sys::pg::Node>,
+) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
     let (tlist, custom_plans) = (tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
     let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
     let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>());
@@ -111,7 +111,7 @@ pub fn join_plan_path(
         cpriv,
         0,
     )
-    .map(|v| core::ptr::NonNull::new(v[0]))
+    .map(|v| unsafe { PgRef::from_raw(v[0]) })
 }
 pub(crate) struct AggJoinState {
     own_slot: *mut PgNode,
@@ -559,7 +559,7 @@ pub(crate) fn cb_join_batch_next(st: &mut AggJoinState, out: &mut CSiftPipeBatch
         }
         join_host::reset_expr_context(ecxt)?;
         project_pair_to_slot(st, &pair, slot_r)?;
-        Ok(ptr::NonNull::new(scan_slot))
+        Ok(unsafe { PgRef::from_raw(scan_slot) })
     })
 }
 fn join_reset(st: &mut AggJoinState) -> Result<(), SiftError> {
@@ -597,13 +597,13 @@ fn join_type_cstr(jt: u32) -> &'static CStr {
         _ => c"Inner",
     }
 }
-pub fn join_cscan_exec(
+pub fn join_cscan_exec<'pg>(
     op: JoinScanStep,
-    node_r: PgRef<'_, sift_pg_sys::pg::Node>,
-    a_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
-    b_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    node_r: PgRef<'pg, sift_pg_sys::pg::Node>,
+    a_r: Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
+    b_r: Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
     flags: c_int,
-) -> Result<ScanOutput, SiftError> {
+) -> Result<ScanOutput<'pg>, SiftError> {
     let node = node_r.as_ptr().cast::<PgNode>();
     let a = crate::pg::opt_abi(a_r).as_ptr();
     let b = crate::pg::opt_abi(b_r).as_ptr();
@@ -767,7 +767,7 @@ pub fn join_cscan_exec(
                 if let Some(sr) = PgRef::from_raw(cs[0].cast()) {
                     project_pair_to_slot(st, &pair, sr)?;
                 }
-                Ok(ptr::NonNull::new(cs[0]).into())
+                Ok({ PgRef::from_raw(cs[0]) }.into())
             }
             JoinScanStep::End => {
                 let estate =
@@ -795,7 +795,7 @@ pub fn join_cscan_exec(
                     }
                     crate::plan::host::pg::end_node(st.ops)?;
                     crate::plan::host::pg::end_node(st.ips)?;
-                    Ok(ptr::NonNull::new(st.own_slot))
+                    Ok({ PgRef::from_raw(st.own_slot) })
                 })
             }
             JoinScanStep::Rescan => {

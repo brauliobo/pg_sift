@@ -64,18 +64,20 @@ struct Lower<'pg> {
     tests: Vec<u64>,
 }
 impl Lower<'_> {
-    fn vatt(&self, base: i32, leaf: i32, typid: u32) -> Result<ptr::NonNull<PgNode>, SiftError> {
+    fn vatt(&self, base: i32, leaf: i32, typid: u32) -> Result<PgRef<'_, PgNode>, SiftError> {
         let coll = if typid == TEXTOID { C_COLLATION_OID } else { 0 };
-        ptr::NonNull::new(crate::pg::node_ptr(ast::make_var(
-            self.relid,
-            u64::from(typid),
-            u64::from(coll),
-            i64::from(base + leaf),
-            -1,
-        )?))
+        unsafe {
+            PgRef::from_raw(crate::pg::node_ptr(ast::make_var(
+                self.relid,
+                u64::from(typid),
+                u64::from(coll),
+                i64::from(base + leaf),
+                -1,
+            )?))
+        }
         .ok_or_else(|| SiftError::invariant("missing document variable"))
     }
-    fn equals_expr(&self, var: ptr::NonNull<PgNode>, typid: u32, value: u64) -> Result<u64, SiftError> {
+    fn equals_expr(&self, var: PgRef<'_, PgNode>, typid: u32, value: u64) -> Result<u64, SiftError> {
         let coll = if typid == TEXTOID { C_COLLATION_OID } else { 0 };
         let opno = if typid == TEXTOID { TEXT_EQUAL_OPERATOR } else { jsonb::family_member()? as u32 };
         let c = pg_make_const(
@@ -99,7 +101,7 @@ impl Lower<'_> {
             rt: 0,
         })
     }
-    fn compare_expr(&self, var: ptr::NonNull<PgNode>, typid: u32, ne: bool, value: u64) -> Result<u64, SiftError> {
+    fn compare_expr(&self, var: PgRef<'_, PgNode>, typid: u32, ne: bool, value: u64) -> Result<u64, SiftError> {
         let equals = self.equals_expr(var, typid, value)?;
         if ne {
             let e: *mut PgNode = crate::pg::node_ptr(equals);

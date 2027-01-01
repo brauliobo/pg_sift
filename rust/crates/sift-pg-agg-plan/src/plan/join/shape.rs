@@ -126,7 +126,7 @@ pub fn join_make_dims(
     }
     for st in &res.left_func_steps {
         let dim_ids = st.pre_rels.as_slice();
-        let dim = bms_from_u32s(dim_ids)?.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast::<PgNode>();
+        let dim = bms_from_u32s(dim_ids)?.as_ptr().cast::<PgNode>();
         let sj = client::list_node(sj_list.cast(), st.sj_idx as usize as i64).cast::<PgNode>();
         let s0 = join_host::structs::tail::special_join(planner_node(&sj))?;
         let outer = if dim_ids.len() == 1 {
@@ -149,14 +149,14 @@ pub fn join_make_dims(
     }
     sh.nd = res.dims.len() as i32;
     sh.elem_left = res.elem_left;
-    sh.elem_nest = bms_from_relset(&res.elem_nest)?.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast();
+    sh.elem_nest = bms_from_relset(&res.elem_nest)?.as_ptr().cast();
     for (i, d) in res.dims.iter().enumerate() {
         let mut jd: CSiftAggJoinDim = FromZeros::new_zeroed();
-        jd.rels = bms_from_relset(&d.rels)?.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr);
+        jd.rels = bms_from_relset(&d.rels)?.as_ptr();
         jd.mode = d.mode;
         jd.closing = d.closing;
         jd.ojrelid = d.ojrelid;
-        jd.under = bms_from_relset(&d.under)?.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast();
+        jd.under = bms_from_relset(&d.under)?.as_ptr().cast();
         sh.dim[i] = jd;
     }
     Ok(true)
@@ -734,6 +734,6 @@ fn star_only_marks(mode: u32) -> bool {
 fn relset_from_bms(bms: u64) -> Result<RelSet, SiftError> {
     Ok(RelSet::from_slice(&bms_members(client::bitmap(crate::pg::node_ptr(bms).cast()))))
 }
-fn bms_from_relset(set: &RelSet) -> Result<Option<core::ptr::NonNull<sift_abi::PgBitmapset>>, SiftError> {
+fn bms_from_relset(set: &RelSet) -> Result<Option<PgRef<'_, sift_abi::PgBitmapset>>, SiftError> {
     bms_from_u32s(set.as_slice())
 }

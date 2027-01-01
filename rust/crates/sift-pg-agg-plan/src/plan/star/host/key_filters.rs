@@ -123,7 +123,7 @@ pub unsafe fn star_map_impl(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUnin
                     else {
                         return Err(SiftError::invalid("invalid parallel lookup mapping"));
                     };
-                    Some(crate::plan::join::lookup_found::sift_agg_found_flat_map(data, cx))
+                    PgRef::from_raw(crate::plan::join::lookup_found::sift_agg_found_flat_map(data, cx))
                 } else {
                     None
                 };

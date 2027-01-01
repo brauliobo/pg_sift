@@ -393,13 +393,13 @@ fn asof_release(
     }
     Ok(())
 }
-pub fn asof_cscan_exec(
+pub fn asof_cscan_exec<'pg>(
     op: JoinScanStep,
-    node_r: PgRef<'_, sift_pg_sys::pg::Node>,
-    a_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
-    b_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
+    node_r: PgRef<'pg, sift_pg_sys::pg::Node>,
+    a_r: Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
+    b_r: Option<PgRef<'pg, sift_pg_sys::pg::Node>>,
     flags: c_int,
-) -> Result<ScanOutput, SiftError> {
+) -> Result<ScanOutput<'pg>, SiftError> {
     let (node, a, b) = (
         node_r.as_ptr().cast::<PgNode>(),
         a_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>()),
@@ -541,7 +541,7 @@ pub fn asof_cscan_exec(
                                 (PgRef::from_raw(cs[0].cast()), PgRef::from_raw(st.fslot.cast()))
                             {
                                 if merge_row(st, estate_r, sc, fs)? {
-                                    return Ok(ptr::NonNull::new(cs[0]).into());
+                                    return Ok({ PgRef::from_raw(cs[0]) }.into());
                                 }
                             }
                             continue;
@@ -551,7 +551,7 @@ pub fn asof_cscan_exec(
                                 (PgRef::from_raw(cs[0].cast()), PgRef::from_raw(src_slot.cast()))
                             {
                                 if merge_row(st, estate_r, sc, ss)? {
-                                    return Ok(ptr::NonNull::new(cs[0]).into());
+                                    return Ok({ PgRef::from_raw(cs[0]) }.into());
                                 }
                             }
                         }
@@ -565,7 +565,7 @@ pub fn asof_cscan_exec(
             }
             JoinScanStep::End => cscan_end_owned::<AggAsofState, _>(node_r, |scan_slot, st| {
                 asof_release(st, scan_slot, true)?;
-                Ok(ptr::NonNull::new(st.own_slot))
+                Ok({ PgRef::from_raw(st.own_slot) })
             }),
             JoinScanStep::Rescan => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;

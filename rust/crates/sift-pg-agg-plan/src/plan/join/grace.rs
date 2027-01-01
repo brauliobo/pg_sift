@@ -3,7 +3,7 @@ use crate::hooks::{sift_host_alloc_huge, sift_host_realloc_huge};
 use crate::plan::bridge::shells::{gj_bits_close as sift_agg2_gj_bits_close, gj_bits_set as sift_agg2_gj_bits_set};
 use crate::plan::spill::host::{SIFT_SPILL_MAX_PARTS, SIFT_SPILL_MIN_PARTS, next_pow2_u64, spill_part_of};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -196,16 +196,16 @@ pub fn check_interrupt() -> Result<(), SiftError> {
     if sift_host_interrupt_pending() { check_interrupts() } else { Ok(()) }
 }
 #[inline]
-pub fn alloc_huge_checked(
-    cx: Option<PgRef<'_, HostMemCtx>>,
+pub fn alloc_huge_checked<'pg>(
+    cx: Option<PgRef<'pg, HostMemCtx>>,
     bytes: usize,
     zero: bool,
-) -> Result<ptr::NonNull<u8>, SiftError> {
-    huge_allocation(|err| ptr::NonNull::new(unsafe { sift_host_alloc_huge(cx.as_ptr(), bytes, 8, zero, err) }))
+) -> Result<PgRef<'pg, MaybeUninit<u8>>, SiftError> {
+    huge_allocation(|err| unsafe { PgRef::from_raw(sift_host_alloc_huge(cx.as_ptr(), bytes, 8, zero, err).cast()) })
 }
-fn huge_allocation(
-    allocate: impl FnOnce(&mut SiftErrBuf) -> Option<ptr::NonNull<u8>>,
-) -> Result<ptr::NonNull<u8>, SiftError> {
+fn huge_allocation<'pg>(
+    allocate: impl FnOnce(&mut SiftErrBuf) -> Option<PgRef<'pg, MaybeUninit<u8>>>,
+) -> Result<PgRef<'pg, MaybeUninit<u8>>, SiftError> {
     sift_pg_base::guard::host_out(None, |out, err| {
         *out = allocate(err);
         if out.is_some() {
@@ -297,7 +297,7 @@ impl GjTab {
                 let nr = if self.rows.is_null() {
                     alloc_huge_checked(cx, bytes, false)?
                 } else {
-                    huge_allocation(|err| ptr::NonNull::new(sift_host_realloc_huge(self.rows.cast(), bytes, err)))?
+                    huge_allocation(|err| PgRef::from_raw(sift_host_realloc_huge(self.rows.cast(), bytes, err).cast()))?
                 }
                 .as_ptr()
                 .cast::<GjRow>();

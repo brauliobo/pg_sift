@@ -40,9 +40,9 @@ fn mk_range_call<'pg>(
     )
     .and_then(|out| unsafe { sift_pg_base::pg::planner::live(out[0]) })
 }
-fn mk_date(d: i32) -> Result<ptr::NonNull<PgNode>, SiftError> {
+fn mk_date<'pg>(d: i32) -> Result<PgRef<'pg, PgNode>, SiftError> {
     join_host::make_const(u64::from(OID_DATE), 4, d as i64 as u64, 1)
-        .and_then(|out| ptr::NonNull::new(out[0]).ok_or_else(|| SiftError::invariant("missing date constant")))
+        .and_then(|out| unsafe { PgRef::from_raw(out[0]) }.ok_or_else(|| SiftError::invariant("missing date constant")))
 }
 pub(crate) fn build_bounds_range_ast<'pg>(
     lo_of: PgRef<'pg, sys::Node>,

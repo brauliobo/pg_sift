@@ -116,17 +116,17 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
     .map(|p| crate::plan::join::pg::u64_p(p))
 }
 
-fn ios_rw_list(itl: u64, relid: u32, exprs: u64, ok: &mut bool) -> Result<Option<ptr::NonNull<PgNode>>, SiftError> {
+fn ios_rw_list<'pg>(itl: u64, relid: u32, exprs: u64, ok: &mut bool) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
     if exprs == 0 {
         return Ok(None);
     }
     let mut ctx = IosRwCtx { indextlist: crate::pg::u64_ptr::<PgList>(itl), relid, ok: true };
     let out = crate::pg::node_ptr(ios_rw_step(exprs, &mut ctx)?);
     *ok &= ctx.ok;
-    Ok(ptr::NonNull::new(out))
+    Ok(unsafe { PgRef::from_raw(out) })
 }
 
-fn ix_pred(ix: u64, varno: u32) -> Result<Option<ptr::NonNull<PgNode>>, SiftError> {
+fn ix_pred<'pg>(ix: u64, varno: u32) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
     let pred = star_leaves::index_predicate(crate::pg::node_ptr(ix))?.cast::<PgNode>();
     if pred.is_null() {
         return Ok(None);
@@ -135,20 +135,17 @@ fn ix_pred(ix: u64, varno: u32) -> Result<Option<ptr::NonNull<PgNode>>, SiftErro
     if varno != 1 {
         let _ = crate::plan::s1::qual::change_vars(unsafe { PgRef::from_raw(cp) }, 1, u64::from(varno))?;
     }
-    Ok(ptr::NonNull::new(cp))
+    Ok(unsafe { PgRef::from_raw(cp) })
 }
 
-fn bm_preds(bm: u64, varno: u32, preds: &mut Option<ptr::NonNull<PgNode>>) -> Result<bool, SiftError> {
+fn bm_preds(bm: u64, varno: u32, preds: &mut Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
     let info = star_leaves::bitmap_node_info(unsafe { PgRef::from_raw(crate::pg::node_ptr(bm)) })?;
     match info.0 {
         1 => {
             if info.1 == 0 {
                 return Ok(false);
             }
-            *preds = ptr::NonNull::new(ast::concat(
-                preds.map_or(ptr::null_mut(), ptr::NonNull::as_ptr),
-                ix_pred(info.1, varno)?.map_or(ptr::null_mut(), ptr::NonNull::as_ptr),
-            )?);
+            *preds = unsafe { PgRef::from_raw(ast::concat(preds.as_ptr(), ix_pred(info.1, varno)?.as_ptr())?) };
             Ok(true)
         }
         2 | 3 => {
@@ -384,10 +381,10 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 }
 
-pub(crate) unsafe fn dim_leaves_open(
-    ps: NodeOpt<'_>,
-    cx: NodeOpt<'_>,
-) -> Result<Option<ptr::NonNull<RustDimLeaves>>, SiftError> {
+pub(crate) unsafe fn dim_leaves_open<'pg>(
+    ps: NodeOpt<'pg>,
+    cx: NodeOpt<'pg>,
+) -> Result<Option<PgRef<'pg, RustDimLeaves>>, SiftError> {
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast()) };
     let hdr = star_leaves::heap_scan_parts(ps)?;
     if hdr.0 == 0 {
@@ -420,25 +417,23 @@ pub(crate) unsafe fn dim_leaves_open(
             preds
         };
         let q1 = ast::concat(ast::copy_list(crate::pg::node_ptr(sc.1))?, ast::copy_list(crate::pg::node_ptr(sc.2))?)?;
-        quals = ast::concat(head.map_or(ptr::null_mut(), ptr::NonNull::as_ptr), q1)?;
+        quals = ast::concat(head.as_ptr(), q1)?;
     } else {
         if sc.0 == 0 {
             return Ok(None);
         }
         let pqual = star_leaves::planstate_plan_fields(ps)?;
         let mut ok = true;
-        tlist = ios_rw_list(sc.1, varno, tlist as usize as u64, &mut ok)?
-            .map_or(ptr::null_mut(), ptr::NonNull::as_ptr)
-            .cast();
-        let iq = ios_rw_list(sc.1, varno, sc.2, &mut ok)?.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-        let rq = ios_rw_list(sc.1, varno, sc.3, &mut ok)?.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-        let pq = ios_rw_list(sc.1, varno, pqual, &mut ok)?.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+        tlist = ios_rw_list(sc.1, varno, tlist as usize as u64, &mut ok)?.as_ptr().cast();
+        let iq = ios_rw_list(sc.1, varno, sc.2, &mut ok)?.as_ptr();
+        let rq = ios_rw_list(sc.1, varno, sc.3, &mut ok)?.as_ptr();
+        let pq = ios_rw_list(sc.1, varno, pqual, &mut ok)?.as_ptr();
         if !ok {
             return Ok(None);
         }
         let q2 = ast::concat(rq, pq)?;
         let q1 = ast::concat(iq, q2)?;
-        quals = ast::concat(ix_pred(sc.0, varno)?.map_or(ptr::null_mut(), ptr::NonNull::as_ptr), q1)?;
+        quals = ast::concat(ix_pred(sc.0, varno)?.as_ptr(), q1)?;
         let i_oid = star_leaves::star_leaves_planstate_plan_fields_17(ps)?;
         if star_leaves::store_ops_for_oid(i_oid, 0)?.0 != 0 {
             prefer_oid = i_oid as u32;
@@ -549,7 +544,7 @@ pub(crate) unsafe fn dim_leaves_open(
     // SAFETY: `cx` is a valid PG MemoryContext.
     let (raw, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr().cast(), *rl) }?;
     let _ = size_of::<CStarAggBatch>();
-    Ok(ptr::NonNull::new(raw))
+    Ok(unsafe { PgRef::from_raw(raw) })
 }
 
 pub(crate) fn dim_leaves_next(l: &mut RustDimLeaves) -> Result<NodeOpt<'_>, SiftError> {

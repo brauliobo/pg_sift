@@ -171,9 +171,9 @@ pub(crate) fn join_passes<'a>(
         ar = pg::append(ar, pg::bool_expr(1, l2, -1)?)?;
     }
     let index_test = |nt| {
-        let plan = core::ptr::NonNull::new(p.cast()).ok_or_else(|| SiftError::invalid("sift: missing join plan"))?;
-        index_qual_impl(plan, crate::plan::join::pg::u64_p(nt))
-            .map(|q| q.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr))
+        let plan = unsafe { p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref() }
+            .ok_or_else(|| SiftError::invalid("sift: missing join plan"))?;
+        index_qual_impl(plan, crate::plan::join::pg::u64_p(nt)).map(|q| q.as_ptr())
     };
     let out = if ps == 6 {
         pg::list1(pg::ast_make_or(ar)?)?

@@ -112,7 +112,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
             && !hit
             && let Some(shared) = share.take()
         {
-            sift_agg_shared_dim_abort(unsafe { shared.as_ref() });
+            sift_agg_shared_dim_abort(unsafe { &*shared.as_ptr() });
         }
     }
     if hit {
@@ -141,7 +141,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     let dim_cx = if keep {
         dimcache_read_cx_res(unsafe { &mut *r.dc[d].cast() })?.as_ptr().cast::<PgNode>()
     } else if let Some(shared) = share {
-        sift_agg_shared_dim_cx(unsafe { shared.as_ref() }).as_ptr().cast()
+        sift_agg_shared_dim_cx(unsafe { &*shared.as_ptr() }).as_ptr().cast()
     } else {
         r.cx.cast()
     };
@@ -207,7 +207,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
             unsafe { radix.spill(&r.dim[d], nparts) }?;
             let _ = star_leaves::star_dim_free((&raw mut r.dim[d]).cast())?;
             if let Some(shared) = share.take() {
-                sift_agg_shared_dim_abort(unsafe { shared.as_ref() });
+                sift_agg_shared_dim_abort(unsafe { &*shared.as_ptr() });
             }
             keep = false;
             radix.put(rd_shape, &row)?;
@@ -235,7 +235,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
             r.built += 1;
             r.kept[d] = unsafe { sift_dimcache_keep(&*r.dc[d].cast(), &r.dim[d]) }?;
         } else if let Some(shared) = share {
-            sift_agg_shared_dim_publish(unsafe { shared.as_ref() }, &r.dim[d]);
+            sift_agg_shared_dim_publish(unsafe { &*shared.as_ptr() }, &r.dim[d]);
             r.shared[d] = true;
         }
     }
