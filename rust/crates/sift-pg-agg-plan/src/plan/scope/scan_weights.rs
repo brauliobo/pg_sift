@@ -1,4 +1,6 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
+#[cfg(feature = "testing")]
+use crate::guard::opt_slice_mut;
 use crate::hooks::{group_filter_invalidate, sift_agg_group_takes_cells, sift_agg_group_update_cells};
 use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::group::driver::group_update_set_run;
