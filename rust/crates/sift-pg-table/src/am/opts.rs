@@ -251,7 +251,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                         io.cp1 = why;
                     }
                     8 => {
-                        sift_rs_f2_kll_validate(io.cp0)?;
+                        sift_rs_f2_kll_validate((!io.cp0.is_null()).then(|| CStr::from_ptr(io.cp0)))?;
                     }
                     9 => {
                         let why = sift_epoch_parse(io.cp0, ptr::null_mut(), ptr::null_mut());
@@ -284,7 +284,11 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.b0 = ok;
                     io.cp1 = why;
                 } else if io.i0 == 8 {
-                    sift_rs_f2_kll_columns(&*rel.cast::<sift_abi::HostRel>(), ptr::null(), io.cp0, ptr::null_mut())?;
+                    sift_rs_f2_kll_columns(
+                        &*rel.cast::<sift_abi::HostRel>(),
+                        None,
+                        (!io.cp0.is_null()).then(|| CStr::from_ptr(io.cp0)),
+                    )?;
                 } else if io.i0 == 7 {
                     let st = store_open_impl(rel.cast())?;
                     let mut decl: SiftPreaggDecl = FromZeros::new_zeroed();

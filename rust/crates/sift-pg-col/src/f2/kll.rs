@@ -3,7 +3,7 @@ pub use crate::abi::consts::SIFT_KLL_K_DEFAULT;
 pub use crate::abi::consts::SIFT_KLL_WHOLE_PART;
 use crate::f2::gpu_chunk::SIFT_CELL_F8;
 use crate::host::types::{CGranuleView, CPartDesc, CSiftPart};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::{
@@ -79,21 +79,34 @@ pub fn sift_f2_kll_type_ok(typid: u32) -> bool {
         INT2OID | INT4OID | INT8OID | FLOAT4OID | FLOAT8OID | NUMERICOID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
-unsafe fn parse_kll_spec_cols(
-    spec: *const c_char,
-) -> Result<([SiftKllSpecCol; 2 * SIFT_F2_KLL_MAX_COLS], u32), SiftError> {
+fn parse_kll_spec_cols(
+    spec: Option<&CStr>,
+    index: Option<&HostRel>,
+    relation: Option<&sift_abi::handles::SiftColRel>,
+) -> Result<CSiftF2KllCols, SiftError> {
     let mut cols =
         [SiftKllSpecCol { name: ptr::null(), len: 0, k: 0, kll: false, quoted: false }; 2 * SIFT_F2_KLL_MAX_COLS];
     let mut n = 0u32;
-    unsafe { sift_r3_kll_parse_sketch_cols(spec, cols.as_mut_ptr(), &mut n) }?;
-    Ok((cols, n))
+    let mut resolved = CSiftF2KllCols::default();
+    unsafe { sift_r3_kll_parse_sketch_cols(spec.map_or(ptr::null(), CStr::as_ptr), cols.as_mut_ptr(), &mut n) }?;
+    if let Some(index) = index {
+        let r = relation.map_or(ptr::null(), ptr::from_ref);
+        for c in cols.iter().take(n as usize).filter(|c| c.kll) {
+            let (mut typid, mut leaf) = (0u32, 0);
+            unsafe { sift_r3_kll_resolve_index_col(index.as_ptr(), r.cast(), c, &mut typid, &mut leaf) }?;
+            if relation.is_some() {
+                resolved.insert(leaf, c.k, typid);
+            }
+        }
+    }
+    Ok(resolved)
 }
 pub unsafe extern "C" fn sift_f2_kll_validate(value: *const c_char) {
-    unsafe { pg_global::result(|| sift_rs_f2_kll_validate(value)) };
+    unsafe { pg_global::result(|| sift_rs_f2_kll_validate((!value.is_null()).then(|| CStr::from_ptr(value)))) };
 }
-pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), SiftError> {
-    if !value.is_null() {
-        unsafe { parse_kll_spec_cols(value) }?;
+pub fn sift_rs_f2_kll_validate(value: Option<&CStr>) -> Result<(), SiftError> {
+    if value.is_some() {
+        parse_kll_spec_cols(value, None, None)?;
     }
     Ok(())
 }
@@ -104,30 +117,20 @@ pub unsafe extern "C" fn sift_f2_kll_columns(
     out: *mut CSiftF2KllCols,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || sift_rs_f2_kll_columns(&*index, r.cast(), sketches, out));
+        sift_pg_base::pg::frame::pg_result(index, || {
+            let spec = (!sketches.is_null()).then(|| CStr::from_ptr(sketches));
+            let cols = sift_rs_f2_kll_columns(&*index, r.as_ref(), spec)?;
+            sift_pg_base::guard::write_opt(out, cols);
+            Ok(())
+        });
     }
 }
-pub unsafe fn sift_rs_f2_kll_columns(
+pub fn sift_rs_f2_kll_columns(
     index: &HostRel,
-    r: *const c_void,
-    sketches: *const c_char,
-    out: *mut CSiftF2KllCols,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (cols, n) = parse_kll_spec_cols(sketches)?;
-        let mut resolved = CSiftF2KllCols::default();
-        for c in cols.iter().take(n as usize).filter(|c| c.kll) {
-            let (mut typid, mut leaf) = (0u32, 0);
-            sift_r3_kll_resolve_index_col(index.as_ptr(), r, c, &mut typid, &mut leaf)?;
-            if !r.is_null() && !out.is_null() {
-                resolved.insert(leaf, c.k, typid);
-            }
-        }
-        if !out.is_null() {
-            out.write(resolved);
-        }
-        Ok(())
-    }
+    r: Option<&sift_abi::handles::SiftColRel>,
+    sketches: Option<&CStr>,
+) -> Result<CSiftF2KllCols, SiftError> {
+    parse_kll_spec_cols(sketches, Some(index), r)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_begin(
