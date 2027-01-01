@@ -1,4 +1,5 @@
 use crate::dispatch::{host_try_out, host_try_void};
+use crate::host::unwrap_or_raise;
 use crate::runs::CSiftSpoolRef;
 use crate::seg_abi::CSiftSpoolPool;
 use crate::{SiftCur, SiftSegEntry, SiftTermInfo};
@@ -51,25 +52,25 @@ pub(crate) unsafe fn pg_spool_delete(
 }
 #[inline]
 pub(crate) fn pg_lz4_supported() -> bool {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Lz4; i0: 0).run() }.b0
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 0).try_run()) }.b0
 }
 #[inline]
 pub(crate) fn pg_lz4_bound(n: c_int) -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Lz4; i0: 1, i1: i64::from(n)).run() }.i1 as i32
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 1, i1: i64::from(n)).try_run()) }.i1 as i32
 }
 #[inline]
 pub(crate) unsafe fn pg_lz4_compress(src: *const u8, dst: *mut u8, src_len: c_int, dst_cap: c_int) -> c_int {
     unsafe {
-        pg_leaf!(crate::dispatch::Bm25Lz4; i0: 2, p0: src.cast_mut(), p1: dst, i1: i64::from(src_len), i2: i64::from(dst_cap))
-        .run()
+        unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 2, p0: src.cast_mut(), p1: dst, i1: i64::from(src_len), i2: i64::from(dst_cap))
+        .try_run())
     }
     .i3 as i32
 }
 #[inline]
 pub(crate) unsafe fn pg_lz4_decompress(src: *const u8, dst: *mut u8, comp_len: c_int, raw_len: c_int) -> c_int {
     unsafe {
-        pg_leaf!(crate::dispatch::Bm25Lz4; i0: 3, p0: src.cast_mut(), p1: dst, i1: i64::from(comp_len), i2: i64::from(raw_len))
-        .run()
+        unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 3, p0: src.cast_mut(), p1: dst, i1: i64::from(comp_len), i2: i64::from(raw_len))
+        .try_run())
     }
     .i3 as i32
 }
@@ -177,16 +178,16 @@ pub(crate) unsafe fn pos_sr_read_try(
 /* ---- Knobs & phase visits (op 23) ---- */
 #[inline]
 pub(crate) fn pg_dict_max(fmt64: bool) -> u64 {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0, b0: fmt64).run() }.u0
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: 0, b0: fmt64).try_run()) }.u0
 }
 #[inline]
 pub(crate) fn pg_blob_max(fmt64: bool) -> u64 {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0, b0: fmt64).run() }.u1
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: 0, b0: fmt64).try_run()) }.u1
 }
 macro_rules! io_limits {
     ($($name:ident => ($sub:expr, $field:ident, $ty:ty)),* $(,)?) => {
         $(#[inline] pub(crate) fn $name() -> $ty {
-            unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: $sub).run() }.$field as $ty
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: $sub).try_run()) }.$field as $ty
         })*
     };
 }
@@ -200,15 +201,15 @@ io_limits! {
 }
 #[inline]
 pub(crate) fn seg_bump_dead_windows() {
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 2).run() };
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 2).try_run()) };
 }
 #[inline]
 pub(crate) fn seg_note_docdir_read(bytes: usize) {
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 3, u0: bytes as u64).run() };
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 3, u0: bytes as u64).try_run()) };
 }
 #[inline]
 pub(crate) fn host_phase_visit(idx: u64) {
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 4, u0: idx).run() };
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 4, u0: idx).try_run()) };
 }
 #[inline]
 pub(crate) fn pg_post_phase(code: c_int) {

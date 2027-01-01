@@ -24,11 +24,6 @@ macro_rules! pg_leaf {
             Ok(self)
         }
         #[inline]
-        pub unsafe fn run(mut self) -> Self {
-            let _ = unsafe { self.call(&mut sift_abi::SiftErrBuf::default()) };
-            self
-        }
-        #[inline]
         pub unsafe fn with_status(mut self, err: *mut sift_abi::SiftErrBuf) -> (sift_abi::SiftStatus, Self) {
             (unsafe { self.call(err) }, self)
         }

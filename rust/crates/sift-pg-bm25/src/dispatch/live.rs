@@ -10,6 +10,7 @@ use crate::bm25::{
 };
 use crate::bmw128::SiftLive2BoundEntryC;
 use crate::dispatch::host_try;
+use crate::host::unwrap_or_raise;
 use crate::livebounds_api::CSiftLive2BoundsHdr;
 use crate::seg_abi::{CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader};
 use core::ffi::{c_char, c_int, c_void};
@@ -233,19 +234,19 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn pg_rel_locator(rel: &HostRel) -> *const CRelFileLocator {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7, p0: rel.as_ptr()).run() }.p1.cast()
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 7, p0: rel.as_ptr()).try_run()) }.p1.cast()
 }
 #[inline]
 pub(crate) fn pg_cache_limit_bytes() -> usize {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).run() }.u0 as usize
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).try_run()) }.u0 as usize
 }
 #[inline]
 pub(crate) fn pg_cache_tick() -> u64 {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).run() }.u1
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).try_run()) }.u1
 }
 #[inline]
 pub(crate) fn pg_cache_stress() -> bool {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).run() }.b0
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).try_run()) }.b0
 }
 #[inline]
 pub(crate) fn pg_cache_lock() {
@@ -270,9 +271,9 @@ pub(crate) unsafe fn pg_cache_register(
     evict_all: unsafe extern "C" fn(*mut c_void),
     bytes: unsafe extern "C" fn(*mut c_void) -> usize,
 ) {
-    let _ = unsafe {
-        pg_leaf!(crate::dispatch::Bm25Cache; i0: 10, i1: i64::from(slot), p0: name.cast_mut(), p1: oldest as *mut u8, p2: evict_one as *mut u8, p3: evict_all as *mut u8, p4: bytes as *mut u8)
-        .run()
+    unsafe {
+        unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 10, i1: i64::from(slot), p0: name.cast_mut(), p1: oldest as *mut u8, p2: evict_one as *mut u8, p3: evict_all as *mut u8, p4: bytes as *mut u8)
+        .try_run())
     };
 }
 #[inline]
@@ -332,5 +333,7 @@ pub(crate) unsafe fn pg_budget_check_label(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn pg_bulkdelete_stats_add(stats: *mut sift_abi::handles::SiftAggScanStats, kept: i64, removed: i64) {
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 5, p0: stats, i1: kept, i2: removed).run() };
+    unsafe {
+        unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 5, p0: stats, i1: kept, i2: removed).try_run())
+    };
 }

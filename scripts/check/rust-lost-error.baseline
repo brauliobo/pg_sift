@@ -6,7 +6,6 @@ rust/crates/sift-pg-agg-plan/src/plan/pb/backend/win_scope/scope_summary.rs	mark
 rust/crates/sift-pg-base/src/colz.rs	sift_colz_zstd_create_ddict	1
 rust/crates/sift-pg-base/src/colz.rs	zstd_cctx_for	1
 rust/crates/sift-pg-base/src/colz.rs	zstd_dctx_get	1
-rust/crates/sift-pg-base/src/pg/leaf.rs	run	1
 rust/crates/sift-pg-base/src/pg/selftest.rs	one_call	1
 rust/crates/sift-pg-bm25/src/entry/misc_api.rs	sift_estimate_cached_src	1
 rust/crates/sift-pg-bm25/src/index_access/ranges_exec.rs	ranges_exec_write_rs	1

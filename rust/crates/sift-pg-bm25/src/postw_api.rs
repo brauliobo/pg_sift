@@ -4,7 +4,7 @@ use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
 use crate::dispatch::io::{pg_blob_max, seg_sw_tell, seg_sw_write, seg_sw_write_spool};
 use crate::host::{
     alloc_aligned, alloc_typed, check_interrupts_err, pg_pfree, pg_spool_close, rs_register_drop, spool_budget,
-    spool_pool, spool_write,
+    spool_pool, spool_write, unwrap_or_raise,
 };
 use crate::posblk_api::posblk_stream;
 use crate::postw_driver::KeySpool;
@@ -241,7 +241,7 @@ impl PostwHost for PostingHost<'_> {
         if !self.output.rawfile.is_null() {
             // SAFETY: closes open `self.output.rawfile`.
             unsafe {
-                let _ = pg_leaf!(crate::dispatch::Bm25Spool; i0: 5, p0: self.output.rawfile).run();
+                unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Spool; i0: 5, p0: self.output.rawfile).try_run());
             }
             self.output.rawfile = ptr::null_mut();
         }

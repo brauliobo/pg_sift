@@ -3,6 +3,7 @@ pub mod io;
 pub mod live;
 pub mod seg;
 pub mod stats;
+use crate::host::unwrap_or_raise;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -274,7 +275,7 @@ pub(crate) unsafe fn pg_check_stack(err: *mut SiftErrBuf) -> SiftStatus {
 }
 #[inline]
 pub(crate) fn pg_mem_sample() {
-    let _ = unsafe { crate::dispatch::MemorySample {}.run() };
+    unsafe { unwrap_or_raise(crate::dispatch::MemorySample {}.try_run()) };
 }
 /* ---- Text, float, regex, encoding, TS, options, callback wrappers (op 10..14) ---- */
 #[inline]
@@ -301,7 +302,7 @@ pub(crate) unsafe fn pos_text_slice(
 }
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_float_shortest(f: f32, buf: *mut c_char) {
-    let _ = unsafe { crate::dispatch::Bm25Float { f0: f64::from(f), p0: buf.cast() }.run() };
+    unsafe { unwrap_or_raise(crate::dispatch::Bm25Float { f0: f64::from(f), p0: buf.cast() }.try_run()) };
 }
 unsafe fn compile_one_regex(pat: &[u8], loc: c_int) -> Result<(*mut c_void, bool), sift_host::SiftError> {
     let mut rmsg = [0u8; 128];
@@ -324,7 +325,7 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
 ) -> Result<(*mut c_void, bool), sift_host::SiftError> {
     let slice = unsafe { crate::guard::opt_slice(pat.cast::<u8>(), len.max(0) as usize) };
     let (raw_re, backref) = unsafe { compile_one_regex(slice, loc)? };
-    let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: raw_re).run() };
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: raw_re).try_run()) };
     if backref {
         return Err(sift_host::SiftError::syntax(format!(
             "sift query: back-references are not supported in a regular expression at position {loc}"
@@ -346,19 +347,19 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
     let pc = match unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re).try_run() } {
         Ok(pc) => pc,
         Err(e) => {
-            let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).run() };
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).try_run()) };
             return Err(e);
         }
     };
     if pc.b0 {
         unsafe { pg_pfree(pc.p1) };
         if (pc.i2 as usize) > SIFT_MAX_TERM_BYTES {
-            let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).run() };
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).try_run()) };
             return Ok((ptr::null_mut(), true));
         }
     }
     if let Err(e) = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 4, p0: re).try_run() } {
-        let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).run() };
+        unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).try_run()) };
         return Err(e);
     }
     Ok((re, false))
@@ -394,7 +395,8 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
 
     if kind == SQ_FUZZY {
         let n = if textlen > 0 {
-            unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 5, p0: text.cast_mut()).run() }.i1 as i32
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 5, p0: text.cast_mut()).try_run()) }.i1
+                as i32
         } else {
             0
         };
@@ -410,7 +412,7 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
 }
 #[inline]
 pub(crate) fn sift_bm25_host_is_utf8() -> bool {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 0).run() }.b0
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Encoding; i0: 0).try_run()) }.b0
 }
 #[inline]
 pub(crate) fn sift_bm25_host_check_encoding() -> Result<bool, sift_host::SiftError> {
@@ -429,7 +431,7 @@ pub(crate) unsafe fn sift_bm25_host_options_read(
     stemmer: &mut *const c_char,
     fields: &mut *const c_char,
 ) {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 5, p0: opts.cast_mut()).run() };
+    let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Encoding; i0: 5, p0: opts.cast_mut()).try_run()) };
     *case_fold = c.b0;
     *accent_fold = c.b1;
     *accent_fold_set = c.b2;

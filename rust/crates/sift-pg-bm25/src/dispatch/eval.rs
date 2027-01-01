@@ -5,6 +5,7 @@ use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::{host_try, rs_register_drop};
 use crate::eval_abi::{CSiftIndexState, CWbufTermEnt};
 use crate::host::alloc_typed;
+use crate::host::unwrap_or_raise;
 use crate::posting_tf_api::sift_post_rewind;
 use crate::seg_abi::{CItemPointerData, SIFT_MAX_TERM_BYTES};
 use crate::{SiftCur, SiftSegEntry};
@@ -80,7 +81,7 @@ pub(crate) unsafe fn eval_mtab_dump(mtab: *mut RsWbufMtab, out: *mut CWbufTermEn
 macro_rules! eval_limits {
     ($($name:ident => ($sub:expr, $field:ident, $ty:ty)),* $(,)?) => {
         $(#[inline] pub(crate) fn $name() -> $ty {
-            unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: $sub).run() }.$field as $ty
+            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: $sub).try_run()) }.$field as $ty
         })*
     };
 }
@@ -132,7 +133,8 @@ pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSe
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_bytes(dir: *const c_void) -> usize {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u1 as usize
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).try_run()) }.u1
+        as usize
 }
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
@@ -166,7 +168,7 @@ pub(crate) unsafe fn eval_dir_read(index: &HostRel) -> Result<*mut c_void, SiftE
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32) {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() };
+    let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).try_run()) };
     unsafe {
         *k1 = c.f0 as f32;
         *b = c.f1 as f32;
@@ -174,7 +176,7 @@ pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32
 }
 #[inline]
 pub(crate) unsafe fn eval_index_k1_b(index: &HostRel, k1: *mut f32, b: *mut f32) {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 2, p0: index.as_ptr()).run() };
+    let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 2, p0: index.as_ptr()).try_run()) };
     unsafe {
         *k1 = c.f0 as f32;
         *b = c.f1 as f32;
@@ -354,7 +356,7 @@ pub(crate) unsafe fn rank_budget_check(bytes: usize) -> Result<(), SiftError> {
     }
 }
 pub(crate) unsafe fn rank_cur_rewind_list(posting_list: *mut sift_abi::PgList) {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: posting_list).run() };
+    let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: posting_list).try_run()) };
     let n = c.i1.max(0) as usize;
     let elems = c.p1.cast::<*mut crate::posting_api::CSiftPostingCursor>();
     for &posting in unsafe { opt_slice(elems, n) } {
@@ -362,7 +364,7 @@ pub(crate) unsafe fn rank_cur_rewind_list(posting_list: *mut sift_abi::PgList) {
     }
 }
 pub(crate) unsafe fn rank_cur_reset_ops(ops_list: *mut sift_abi::PgList) {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: ops_list).run() };
+    let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: ops_list).try_run()) };
     let cursors = c.p1.cast::<*mut SiftCur>();
     for &cur in unsafe { opt_slice(cursors, c.i1.max(0) as usize) } {
         unsafe { (*cur).state = 0 };
@@ -374,8 +376,12 @@ pub(crate) unsafe fn rank_bridge_intersect_pages(
     fs_pages: *const u64,
     out: *mut u64,
 ) -> bool {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 3, p0: bsb.cast_mut(), p1: fs_pages.cast_mut(), p2: out).run() }
-        .b0
+    unsafe {
+        unwrap_or_raise(
+            pg_leaf!(crate::dispatch::Bm25Query; i0: 3, p0: bsb.cast_mut(), p1: fs_pages.cast_mut(), p2: out).try_run(),
+        )
+    }
+    .b0
 }
 #[inline]
 pub(crate) unsafe fn rank_hitspill_begin(
@@ -447,7 +453,7 @@ pub(crate) unsafe fn rank_hitspill_end(s: *mut c_void) {
 }
 #[inline]
 pub(crate) fn runs_limit_resident(cur: usize) -> usize {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1, u0: cur as u64).run() }.u0 as usize
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: 1, u0: cur as u64).try_run()) }.u0 as usize
 }
 #[inline]
 pub(crate) fn runs_visit_finish() {

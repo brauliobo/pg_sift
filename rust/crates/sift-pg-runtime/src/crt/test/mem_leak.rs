@@ -125,8 +125,12 @@ fn phase_gate_val() -> i32 {
     unsafe { sift_core_test_guc_var(84).cast::<i32>().read_unaligned() }
 }
 fn my_pid() -> i32 {
-    let a = unsafe { pg_leaf!(TestMaintenance; n0: 6).run() };
-    a.n2 as i32
+    unsafe {
+        pg_global::result_out(0, |pid| {
+            *pid = pg_leaf!(TestMaintenance; n0: 6).try_run()?.n2 as i32;
+            Ok(())
+        })
+    }
 }
 fn serial_tracker(t: &CMemTracker) -> bool {
     if phase_gate_val() == 0 || t.name.is_null() || t.root_cx.is_null() {
