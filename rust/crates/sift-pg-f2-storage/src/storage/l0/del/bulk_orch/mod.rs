@@ -131,12 +131,11 @@ pub(super) unsafe fn append_pend_release_extents(
             init_exts.push(CExtent { start, nblocks: 1 });
         }
         if !init_exts.is_empty() {
-            sift_pg_core::sys::root::extent::sift_ext_append(
-                (rel_ext as *mut *mut CExtent).cast(),
-                nrel,
-                init_exts.as_ptr().cast(),
-                init_exts.len() as c_int,
-            );
+            if let Some(mut dst) =
+                sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext as *mut *mut CExtent, nrel)
+            {
+                dst.append(&init_exts);
+            }
         }
     }
 }

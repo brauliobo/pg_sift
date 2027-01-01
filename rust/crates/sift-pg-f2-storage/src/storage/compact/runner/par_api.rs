@@ -27,7 +27,7 @@ use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction}
 use sift_f2_compact::xform_wire::compact_par_share_slices;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
-use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
+use sift_pg_core::sys::root::extent::{ReleaseExtents, SiftExtVec};
 const SIFT_L2_TARGET_PARTS: c_int = 2;
 use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
 /// C-ABI mirror of `SiftParCommon` (`src/core/scan_types.h`, 44 bytes).
@@ -415,7 +415,9 @@ pub unsafe fn sift_compact_par_write(
                     let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
                     sift_pg_base::host_result!(sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
                     let mut v = SiftExtVec { ext: buf.cast(), n: nw as i32, cap: nw as i32 };
-                    sift_ext_vec_drain(&mut v, rel_ext.cast(), nrel);
+                    if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+                        dst.drain(&mut v);
+                    }
                     pg_free(buf);
                 }
             }

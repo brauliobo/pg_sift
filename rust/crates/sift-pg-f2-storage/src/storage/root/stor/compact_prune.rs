@@ -40,7 +40,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::{LockMode, PartLock, RelFields as _, guard};
 use sift_pg_col::am::index_api::sift_col_rel;
 use sift_pg_col::am::index_options::CSiftColRel;
-use sift_pg_core::sys::root::extent::sift_ext_append;
+use sift_pg_core::sys::root::extent::ReleaseExtents;
 const SIFT_PHASE_MERGE_NEIGHBOURS: c_int = 8;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 /* ---- Compact hooks (f2_storage_pg_compact.c) ---- */
@@ -98,7 +98,9 @@ pub(crate) unsafe fn sift_f2d_compact_drop_cols_wide_try(
         let st = r.partition_result();
         if st.is_ok() && ev.n > 0 {
             let (rel_ext, nrel) = released.variables();
-            sift_ext_append(rel_ext.cast(), nrel, ev.ext.cast(), ev.n);
+            if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+                dst.append(sift_pg_base::guard::opt_slice(ev.ext.cast(), ev.n.max(0) as usize));
+            }
         }
         if !ev.ext.is_null() {
             sift_host_free(ev.ext);
@@ -429,7 +431,9 @@ pub(crate) unsafe fn sift_f2d_tier_release_one_try(
                 let mut nb: c_int = 0;
                 let mut blocks = ptr::null_mut();
                 { sift_r3_part_blocks(part, &mut nb, &mut blocks) }?;
-                sift_ext_append(ext_vec.cast(), ext_n, blocks.cast(), nb);
+                if let Some(mut dst) = ReleaseExtents::from_raw(ext_vec.cast(), ext_n) {
+                    dst.append(sift_pg_base::guard::opt_slice(blocks.cast(), nb.max(0) as usize))
+                };
             }
             if dropped {
                 { sift_r3_dv_extents_push(rel, &*core::ptr::from_ref(d).cast(), ext_vec, ext_n) }?;

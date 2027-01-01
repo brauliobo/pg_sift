@@ -248,13 +248,7 @@ fn hold_location(loc: &CSiftF2Loc) -> Result<(), SiftError> {
         unsafe { PgRef::from_raw(loc.gb.cast()) }.ok_or_else(|| SiftError::invariant("missing location granule"))?;
     hold(Hold::Granule(gb))
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct CExtVec {
-    pub ext: *mut sift_abi::ffi::CSiftExtent,
-    pub n: c_int,
-    pub cap: c_int,
-}
+pub use sift_pg_core::sys::root::extent::SiftExtVec as CExtVec;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMetaCommon {

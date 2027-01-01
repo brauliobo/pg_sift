@@ -1,74 +1,83 @@
-use super::{host_alloc_in, host_grow_copy};
+use super::host_grow_copy;
 use core::mem::{align_of, size_of};
 use core::ptr;
-/// Contiguous run of blocks (`src/core/extent.h` `SiftExtent`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SiftExtent {
-    pub start: u32,
-    pub nblocks: u32,
-}
+pub use sift_abi::ffi::CSiftExtent as SiftExtent;
+
 /// Growable list of extents (`src/core/extent.h` `SiftExtVec`).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct SiftExtVec {
     pub ext: *mut SiftExtent,
     pub n: i32,
     pub cap: i32,
 }
-pub unsafe fn sift_ext_vec_add(v: *mut SiftExtVec, e: *const SiftExtent) {
-    unsafe {
-        if v.is_null() || e.is_null() {
-            return;
-        }
-        let vec = &mut *v;
-        if vec.n == vec.cap {
-            let new_cap = (vec.cap.saturating_mul(2)).max(16);
-            let old_bytes = (vec.n.max(0) as usize) * size_of::<SiftExtent>();
-            let new_bytes = (new_cap as usize) * size_of::<SiftExtent>();
-            let grown = host_grow_copy(ptr::null_mut(), vec.ext.cast(), old_bytes, new_bytes, align_of::<SiftExtent>())
-                .cast::<SiftExtent>();
+
+impl SiftExtVec {
+    /// The vector must exclusively own its host allocation and describe its initialized prefix.
+    pub unsafe fn push(&mut self, e: SiftExtent) {
+        if self.n == self.cap {
+            let cap = self.cap.saturating_mul(2).max(16);
+            if cap <= self.n {
+                return;
+            }
+            let grown = unsafe {
+                host_grow_copy(
+                    ptr::null_mut(),
+                    self.ext.cast(),
+                    self.n as usize * size_of::<SiftExtent>(),
+                    cap as usize * size_of::<SiftExtent>(),
+                    align_of::<SiftExtent>(),
+                )
+            };
             if grown.is_null() {
                 return;
             }
-            vec.ext = grown;
-            vec.cap = new_cap;
+            self.ext = grown.cast();
+            self.cap = cap;
         }
-        *vec.ext.add(vec.n as usize) = *e;
-        vec.n += 1;
+        unsafe { self.ext.add(self.n as usize).write(e) };
+        self.n += 1;
     }
 }
-pub unsafe fn sift_ext_append(ext: *mut *mut SiftExtent, n: *mut i32, src: *const SiftExtent, nsrc: i32) {
-    unsafe {
-        if ext.is_null() || n.is_null() || nsrc <= 0 || src.is_null() {
-            return;
-        }
-        let (cur_n, cur_ptr) = (*n, *ext);
-        let need = (cur_n as u32).wrapping_add(nsrc as u32).wrapping_add(1).max(16);
-        let cap_elems = need.next_power_of_two() as usize;
-        let bytes = cap_elems * size_of::<SiftExtent>();
-        let old_bytes = (cur_n.max(0) as usize) * size_of::<SiftExtent>();
-        let dst = if !cur_ptr.is_null() {
-            host_grow_copy(ptr::null_mut(), cur_ptr.cast(), old_bytes, bytes, align_of::<SiftExtent>())
-        } else {
-            host_alloc_in(ptr::null_mut(), bytes, align_of::<SiftExtent>(), false)
-        }
-        .cast::<SiftExtent>();
-        if dst.is_null() {
-            return;
-        }
-        sift_pg_base::guard::copy_opt(src, dst.add(cur_n as usize), nsrc.max(0) as usize);
-        *ext = dst;
-        *n = cur_n + nsrc;
-    }
+
+/// A host-owned release list whose C descriptor stores no capacity.
+#[derive(Debug)]
+pub struct ReleaseExtents<'a> {
+    data: &'a mut *mut SiftExtent,
+    len: &'a mut i32,
 }
-pub unsafe fn sift_ext_vec_drain(v: *mut SiftExtVec, ext: *mut *mut SiftExtent, n: *mut i32) {
-    unsafe {
-        if v.is_null() {
+impl<'a> ReleaseExtents<'a> {
+    /// Both slots must be exclusive for 'a and describe a live host allocation or an empty list.
+    pub unsafe fn from_raw(data: *mut *mut SiftExtent, len: *mut i32) -> Option<Self> {
+        unsafe { Some(Self { data: data.as_mut()?, len: len.as_mut()? }) }
+    }
+    pub fn append(&mut self, src: &[SiftExtent]) {
+        if src.is_empty() {
             return;
         }
-        let vec = &mut *v;
-        sift_ext_append(ext, n, vec.ext, vec.n);
-        vec.n = 0;
+        let Ok(old) = usize::try_from(*self.len) else { return };
+        let Some(total) = old.checked_add(src.len()).and_then(|n| i32::try_from(n).ok()) else { return };
+        let cap = (total as usize + 1).max(16).next_power_of_two();
+        unsafe {
+            let dst = host_grow_copy(
+                ptr::null_mut(),
+                self.data.cast(),
+                old * size_of::<SiftExtent>(),
+                cap * size_of::<SiftExtent>(),
+                align_of::<SiftExtent>(),
+            )
+            .cast::<SiftExtent>();
+            if dst.is_null() {
+                return;
+            }
+            sift_pg_base::guard::write_slice(dst.add(old), src);
+            *self.data = dst;
+            *self.len = total;
+        }
+    }
+    /// The vector must have a live initialized prefix separate from the destination.
+    pub unsafe fn drain(&mut self, v: &mut SiftExtVec) {
+        self.append(unsafe { sift_pg_base::guard::opt_slice(v.ext, v.n.max(0) as usize) });
+        v.n = 0;
     }
 }

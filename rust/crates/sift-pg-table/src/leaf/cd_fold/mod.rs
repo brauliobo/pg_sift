@@ -68,7 +68,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
-use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
+use sift_pg_core::sys::root::extent::{ReleaseExtents, SiftExtVec};
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::group_payload::fold_group;
 unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> Option<CSiftColDeltaPatch> {
@@ -245,7 +245,9 @@ pub unsafe fn cd_fo_apply_gran(
                 let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
                 unsafe {
                     sift_tbl_blob_release_ref(rel, old.as_ptr().cast(), old.len() as u32, (&raw mut wide).cast());
-                    sift_ext_vec_drain(&mut wide, rel_ext.cast(), nrel);
+                    if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+                        dst.drain(&mut wide);
+                    }
                     if !wide.ext.is_null() {
                         sift_host_free(wide.ext);
                     }
@@ -423,7 +425,11 @@ pub unsafe fn cd_fo_commit_edit(
     edit.set_col_delta = true;
     edit.new_col_delta = unsafe { core::ptr::read(na.cast()) };
     crate::leaf::cd_note_phase(1);
-    unsafe { sift_ext_append(rel.cast(), nrel, fr.cast(), nf) };
+    unsafe {
+        if let Some(mut dst) = ReleaseExtents::from_raw(rel.cast(), nrel) {
+            dst.append(sift_pg_base::guard::opt_slice(fr.cast(), nf.max(0) as usize))
+        }
+    };
     edit.struct_release = db;
     edit.nstruct_release = ndir;
     unsafe {

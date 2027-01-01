@@ -3,7 +3,7 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
-use sift_pg_runtime::root::extent::{SiftExtVec, SiftExtent, sift_ext_append, sift_ext_vec_add, sift_ext_vec_drain};
+use sift_pg_runtime::root::extent::{ReleaseExtents, SiftExtVec, SiftExtent};
 use sift_pg_runtime::root::filter::{
     sift_filter_add_page, sift_filter_block, sift_filter_create, sift_filter_has, sift_filter_sb,
 };
@@ -127,7 +127,7 @@ fn extent_vec_add_append_drain() {
     for i in 0..20u32 {
         let e = SiftExtent { start: i * 10, nblocks: 5 };
         // SAFETY: valid pointers.
-        unsafe { sift_ext_vec_add(&mut v, &e) };
+        unsafe { v.push(e) };
     }
     assert_eq!(v.n, 20);
     assert!(v.cap >= 20);
@@ -135,13 +135,13 @@ fn extent_vec_add_append_drain() {
     let mut dst: *mut SiftExtent = ptr::null_mut();
     let mut ndst = 0i32;
     // SAFETY: valid pointers.
-    unsafe { sift_ext_vec_drain(&mut v, &mut dst, &mut ndst) };
+    unsafe { ReleaseExtents::from_raw(&mut dst, &mut ndst).unwrap().drain(&mut v) };
     assert_eq!(v.n, 0);
     assert_eq!(ndst, 20);
 
     let extra = [SiftExtent { start: 999, nblocks: 3 }];
     // SAFETY: valid pointers.
-    unsafe { sift_ext_append(&mut dst, &mut ndst, extra.as_ptr(), 1) };
+    unsafe { ReleaseExtents::from_raw(&mut dst, &mut ndst).unwrap().append(&extra) };
     assert_eq!(ndst, 21);
     // SAFETY: `dst` holds 21 extents.
     let slice = unsafe { core::slice::from_raw_parts(dst, 21) };

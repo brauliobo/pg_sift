@@ -121,7 +121,9 @@ pub unsafe fn sift_f2d_compact_release_part_try(
         let mut exts = ptr::null_mut();
         crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut exts)?;
         if nb > 0 {
-            sift_pg_core::sys::root::extent::sift_ext_append(rel_ext.cast(), nrel, exts.cast(), nb);
+            if let Some(mut dst) = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+                dst.append(sift_pg_base::guard::opt_slice(exts.cast(), nb.max(0) as usize))
+            };
             crate::c::sift_host_free(exts);
         }
         Ok(())

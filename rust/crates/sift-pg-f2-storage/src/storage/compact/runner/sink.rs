@@ -40,7 +40,7 @@ use sift_f2_compact::compact_exec::compute_granule_ends;
 use sift_f2_compact::sink::{FlushAt, GranuleHost, OutStat, RowsStat, SinkHost};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
-use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
+use sift_pg_core::sys::root::extent::{ReleaseExtents, SiftExtVec};
 
 impl CompactJob<'_> {
     /// Writes `rows` as a part with the current memory context for what that needs.
@@ -430,7 +430,9 @@ impl GranuleHost for PgCompact<'_> {
                 _pad: [0; 7],
             };
             let _ = sift_rowbuf_drop_if(rb.cast(), Some(compact_filter_row_tramp), (&raw mut filter).cast());
-            sift_ext_vec_drain(&mut wide, ext.cast(), next);
+            if let Some(mut dst) = ReleaseExtents::from_raw(ext.cast(), next) {
+                dst.drain(&mut wide);
+            }
         })?;
         opened(merging)?.order.read(input, rows.keys());
         Ok(())

@@ -32,7 +32,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{LockMode, PartLock, PgMcxtGuard, RelFields as _, xact};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
-use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_add};
+use sift_pg_core::sys::root::extent::SiftExtVec;
 const SIFT_COMPACT_PURGE_DEAD: c_int = 2;
 const SIFT_COMPACT_FAIL_NONE: c_int = 0;
 const SIFT_COMPACT_FAIL_LOCK_BUSY: c_int = 1;
@@ -162,8 +162,10 @@ pub unsafe fn sift_compact_write_slice(
             }
             _guard.mcxt.take();
             if result == SIFT_COMPACT_PAR_DONE {
-                for i in 0..nrel.max(0) as usize {
-                    sift_ext_vec_add(wide, rel_ext.add(i).cast());
+                if let Some(wide) = wide.as_mut() {
+                    for &e in sift_pg_base::guard::opt_slice(rel_ext, nrel.max(0) as usize) {
+                        wide.push(e);
+                    }
                 }
             }
             Ok(result)

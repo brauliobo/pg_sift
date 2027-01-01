@@ -55,7 +55,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgSlice;
 use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
+use sift_pg_core::sys::root::extent::{ReleaseExtents, SiftExtVec};
 unsafe fn decode_rewrites(
     h: &mut CSiftHybridCtx<'_>,
     items: &mut [HybClassItem],
@@ -567,8 +567,10 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
                 pg_try_void(move || sift_compact_release_part(part, rel_ext, nrel))?;
                 hres.stripped = hres.stripped.max(input.dead.stripped);
             }
-            sift_ext_vec_drain(&raw mut hx.wide, rel_ext.cast(), nrel);
-            sift_ext_append(rel_ext.cast(), nrel, hx.fold_release.cast(), hx.nfold_release);
+            if let Some(mut dst) = ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+                dst.drain(&mut hx.wide);
+                dst.append(opt_slice(hx.fold_release.cast(), hx.nfold_release.max(0) as usize));
+            }
             sift_part_codecs_free(hx.dp.codecs);
             let freed = sift_f2c_mem_cx_allocated(hcx, true);
             hcx_mcxt.take();
