@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
                 flags: part_flags,
                 nrows: w.total_rows,
                 ngranules: ng,
-                granule_rows: sift_r3_bs_granule_rows() as u32,
+                granule_rows: w.granule_rows as u32,
                 min_xid: w.pmin,
                 max_xid: w.pmax,
                 sections: secs,

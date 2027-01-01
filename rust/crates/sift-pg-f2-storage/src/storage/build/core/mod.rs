@@ -85,7 +85,7 @@ const _: () = assert!(core::mem::size_of::<CManifestEdit>() == 384);
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct StreamWriter<'a> {
-    pub(super) _reserved: u64,
+    pub(super) granule_rows: usize,
     pub(super) rel: *mut HostRel,
     pub(crate) rel_info: *const CF2Rel,
     pub(super) part_id: u32,
@@ -101,7 +101,7 @@ pub(crate) struct StreamWriter<'a> {
     pub(super) granule_enc: CPartBuf,
     pub(super) chunk_bodies: *mut CPartBuf,
     pub(super) chunk_refs: *mut CChunkRef,
-    pub(super) _reserved_chunk: u64,
+    pub(super) granule_bytes: u64,
     pub(super) dcodes: *mut CPartBuf,
     pub(super) dict_seen: *mut *mut u64,
     pub(super) cluster_gate: ClusterGate,

@@ -31,15 +31,13 @@ pub(crate) unsafe fn sift_r3_part_stream_push_cursor_row<At: Copy>(
     row: &Cursor<At>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (granule, bytes) = (sift_r3_bs_granule_rows() as usize, row.text_bytes() as u64);
-        let most = (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64;
-        let most = crate::c::sift_host_limit_get(c"granule_bytes_max".as_ptr(), most) as u64;
+        let bytes = row.text_bytes() as u64;
         let rows = &*w.gbuf;
-        let mut is_full = rows.len() >= granule || w.gbuf_str_bytes + bytes > most;
+        let mut is_full = rows.len() >= w.granule_rows || w.gbuf_str_bytes + bytes > w.granule_bytes;
         for group in 0..rows.layout().groups().len() {
             let elems = row.elem_count(group);
             crate::f2::storage::granule::part::write::sift_r3_row_elems_fit(elems as u64)?;
-            is_full |= rows.elem_count(group) + elems > granule;
+            is_full |= rows.elem_count(group) + elems > w.granule_rows;
         }
         if is_full && !rows.is_empty() {
             stream_flush_granule_impl(w)?;
@@ -80,6 +78,9 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         w.level = SIFT_MAX_PART_LEVEL;
         w.tier = SIFT_TIER_COLD_L2;
         w.budget = build.budget;
+        w.granule_rows = sift_r3_bs_granule_rows() as usize;
+        let most = (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64;
+        w.granule_bytes = crate::c::limit_of(c"granule_bytes_max", most) as u64;
         w.shared = shared;
         w.cx = cx;
         w.granule_cx = bs_allocset_create(cx, c"sift f2 stream granule".as_ptr())?;
@@ -138,7 +139,7 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         w.derived = drv;
         w.want_preagg = spec.preagg;
         if w.want_preagg {
-            let grows = sift_r3_bs_granule_rows().max(1) as u64;
+            let grows = w.granule_rows as u64;
             w.pa_cap = ((est_rows / (grows / 2).max(1)) + 64).max(64) as u32;
             if spec.preagg_decl.is_null() {
                 let mut plan = vec![0u8; SIFT_PREAGG_PLAN_SIZE];
