@@ -1,6 +1,6 @@
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
-use sift_pg_col::shred::exports::kept_jsonb_int;
+use sift_pg_col::shred::exports::{kept_jsonb_int, kept_jsonb_len};
 mod abi;
 pub mod member;
 mod member_map;
@@ -149,7 +149,9 @@ unsafe fn fill_exceptions_impl(
                     continue;
                 }
                 sr.read_again[i >> 6] |= 1u64 << (i & 63);
-                if let Some(iv) = kept_jsonb_int(xpays[i], xplens[i])? {
+                if !xpays[i].is_null()
+                    && let Some(iv) = kept_jsonb_int(Some(opt_slice(xpays[i].cast(), kept_jsonb_len(xplens[i])?)))?
+                {
                     ptr::write_unaligned(cr.vec.data_mut_ptr().cast::<i64>().add(i), iv);
                     cr.valid[i >> 6] |= 1u64 << (i & 63);
                 }

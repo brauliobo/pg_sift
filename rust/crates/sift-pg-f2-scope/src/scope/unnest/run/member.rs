@@ -10,7 +10,7 @@ use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
 use sift_f2_agg::unnest::exec::find_map_dict_code;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_col::shred::exports::kept_jsonb_int;
+use sift_pg_col::shred::exports::{kept_jsonb_int, kept_jsonb_len};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 fn set_valid_bit(valid: &mut [u64], r: usize) {
@@ -107,7 +107,7 @@ pub(crate) unsafe fn json_column(
                     u.raised[wd] |= 1u64 << (r & 63);
                 }
                 if held_i && !pay.is_null() {
-                    if let Some(hval) = kept_jsonb_int(pay, plen)? {
+                    if let Some(hval) = kept_jsonb_int(Some(opt_slice(pay.cast(), kept_jsonb_len(plen)?)))? {
                         jdata.cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().write_unaligned(hval);
                         set_valid_bit(jvalid, ru);
                     }
@@ -294,7 +294,8 @@ unsafe fn put_member_val(
             let mut ni = CUNodeInfo::default();
             u_pg_node_unpack(c.numeric_match.cast(), false, &mut ni);
             let wanted = ni.val as i64;
-            let hit = kept_jsonb_int(pay, len)? == Some(wanted);
+            let hit =
+                !pay.is_null() && kept_jsonb_int(Some(opt_slice(pay.cast(), kept_jsonb_len(len)?)))? == Some(wanted);
             put_match(u, i, r, hit);
             return Ok(true);
         }

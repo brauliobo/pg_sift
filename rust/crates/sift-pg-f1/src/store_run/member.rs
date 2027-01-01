@@ -135,13 +135,8 @@ pub unsafe fn sift_f1_put_f8_int(
         }
     }
 }
-pub unsafe fn sift_f1_num_match_payload(
-    wanted: *const sift_pg_base::sys::pg::Const,
-    pay: *const c_char,
-    len: u32,
-) -> Result<i64, SiftError> {
-    let (held, wanted) =
-        unsafe { (crate::col::shred::exports::kept_jsonb_int(pay, len)?, const_val(wanted.cast()) as i64) };
+pub fn sift_f1_num_match_payload(wanted: i64, payload: &[u8]) -> Result<i64, SiftError> {
+    let held = crate::col::shred::exports::kept_jsonb_int(Some(payload))?;
     Ok(i64::from(held == Some(wanted)))
 }
 pub unsafe fn sift_rs_f1_member_value_leaf(
@@ -368,7 +363,12 @@ pub unsafe fn sift_rs_f1_member_doc(
             return Ok(());
         };
         if !mr.numeric_match.is_null() {
-            let matched = sift_f1_num_match_payload(mr.numeric_match, pay, plen)?;
+            let matched = if pay.is_null() {
+                0
+            } else {
+                let bytes = opt_slice(pay.cast(), crate::col::shred::exports::kept_jsonb_len(plen)?);
+                sift_f1_num_match_payload(const_val(mr.numeric_match.cast()) as i64, bytes)?
+            };
             ptr::write_unaligned(data.cast::<i64>().add(n as usize), matched);
             *out = true;
             return Ok(());

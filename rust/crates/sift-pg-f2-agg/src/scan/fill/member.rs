@@ -25,7 +25,7 @@ use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
-use sift_pg_col::shred::exports::kept_jsonb_int;
+use sift_pg_col::shred::exports::{kept_jsonb_int, kept_jsonb_len};
 use sift_pg_f2_storage::storage::leaf;
 const SIFT_EL_MAP_DICT_RESOLUTIONS: c_int = 4;
 const SIFT_EL_PARENT_DETOASTS: c_int = 6;
@@ -429,7 +429,9 @@ pub(super) unsafe fn finish_member_cell(s: *mut CAggScan, c: &CAggCol, m: Cell, 
             }
             let mut equal = value.kind == CellKind::Float && value.f == wanted as f64;
             if value.kind == CellKind::Jsonb {
-                equal = kept_jsonb_int(value.pay, value.plen)?.is_some_and(|number| number == wanted);
+                equal = !value.pay.is_null()
+                    && kept_jsonb_int(Some(crate::guard::opt_slice(value.pay.cast(), kept_jsonb_len(value.plen)?)))?
+                        == Some(wanted);
             }
             return Ok(Cell::int(i64::from(equal)));
         }

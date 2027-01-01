@@ -323,8 +323,7 @@ unsafe fn put_exception(s: &mut SiftF1SrcC, i: usize, r: usize) -> Result<(), Si
         let (kind, jint, cast, cx) = (col.r#type, col.jint, col.jsonb_cast, s.batch_cx);
         let Some(member) = exception_member(s, i, s.tag[r])? else { return Ok(()) };
         if kind == SVEC_I64 as c_int && !jint && !cast && typid == INT8OID {
-            if let Some(held) = crate::col::shred::exports::kept_jsonb_int(member.as_ptr().cast(), member.len() as u32)?
-            {
+            if let Some(held) = crate::col::shred::exports::kept_jsonb_int(Some(member))? {
                 ptr::write_unaligned(s.data[i].cast::<i64>().add(r), held);
                 opt_slice_mut(s.valid[i], (r >> 6) + 1)[r >> 6] |= 1u64 << (r & 63);
             }
@@ -457,7 +456,10 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                     if s.jkind[i] == SIFT_F1_JSON_NUM_MATCH {
                         let wanted = s.r#in.col[i].numeric_match;
                         if let Some(m) = exception_member(s, i, s.tag[r])? {
-                            let v = sift_f1_num_match_payload(wanted, m.as_ptr().cast(), m.len() as u32)?;
+                            let v = sift_f1_num_match_payload(
+                                crate::leaf::predicate_hooks::const_val(wanted.cast()) as i64,
+                                m,
+                            )?;
                             ptr::write_unaligned(s.data[i].cast::<i64>().add(r), v);
                             opt_slice_mut(s.valid[i], nw)[r >> 6] |= 1u64 << (r & 63);
                         }
