@@ -4,8 +4,7 @@ core/cachebudget.h	loop	sift_i64_sort_unique
 core/compat.h	loop	eclass_member_iterator_next sift_strip_relabel sift_strip_relabel_const
 core/compat.h	read	sift_read_stream_next_block
 core/f1/lane.h	read	new_locked read_share_locked
-core/f1/page.h	allocate	sift_extlist_add sift_extlist_init
-core/f1/page.h	loop	sift_extents_block sift_extents_pagestart
+core/f1/page.h	allocate	sift_extlist_add
 core/f1/page.h	loop	sift_segs_have_layout
 core/f1/tomb/tomb.h	loop*2	sift_tomb_hot_roots
 core/f2/ffi.h	loop*2	sift_col_delta_patch_next
