@@ -15,9 +15,7 @@ use crate::build::pg::ops::{
 };
 use crate::build::pg::run::colb_write_run;
 use crate::build::run::sift_rs_colb_budget;
-use crate::build::spill_orch::{
-    sift_rs_colb_scope_report_msg, sift_rs_colb_scope_say_rollup, sift_rs_colb_spill_start_run,
-};
+use crate::build::spill_orch::{scope_report_msg, sift_rs_colb_scope_say_rollup, sift_rs_colb_spill_start_run};
 use crate::common::check_host_st;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim};
@@ -617,10 +615,9 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
         let sl = *cr.scope_leaf.add(s as usize);
         let path_s = sift_pg_base::guard::cstr_or_empty(((*cr.schema).cols()[sl as usize]).path);
         let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
-        let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
         let rsp = pg::scope_multiplicity(index.as_ptr().cast(), s)?;
         let limit = rsp.1;
-        sift_rs_colb_scope_report_msg(cwhat.as_ptr(), limit, rows, entries, before, added)
+        scope_report_msg(stripped, limit, rows, entries, before, added)
     }
 }
 pub(crate) fn segs_sum(segs: &[SiftSegEntry], bytes: bool) -> u64 {

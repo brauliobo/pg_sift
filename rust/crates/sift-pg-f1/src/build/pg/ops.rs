@@ -9,7 +9,7 @@ use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
 use crate::bm25::SiftSegEntry;
 use crate::build::choices::sift_rs_scope_refuse;
-use crate::build::choices_orch::sift_rs_colb_scan_report_fmt;
+use crate::build::choices_orch::{ScanSums, scan_report};
 use crate::build::open_orch::BuildWriterEnvC;
 use crate::build::pg::btree::{btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb};
 use crate::build::pg::choices_par::sift_colb_peak_note;
@@ -23,7 +23,7 @@ use crate::core::batch::SiftColRowC;
 use crate::leaf::pg;
 pub(crate) use crate::maint::merge::exec::{SIFT_SB_PAGES, SIFT_SEG_ROOTS};
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{cur_mcxt, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{rel_meta_info, xid_op};
 use crate::scope::fill::SiftScopeFillHeadC;
 pub(crate) use crate::seg::SIFT_SB_SHIFT;
 use crate::seg_write::types::ColSegWriter;
@@ -44,8 +44,7 @@ pub(crate) use crate::wbuf::StringInfoDataC;
 pub(crate) use sift_f1_store::build_pg_ops_records::{
     BuildEnvInfo, F1_PROGRESS_SUBPHASE, F1_PROGRESS_TUPLES_DONE, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN,
     PROGRESS_SCAN_BLOCKS_DONE, PROGRESS_SCAN_BLOCKS_TOTAL, SCOPE_ROWS_FACTOR, SIFT_COL_BUILD_RUNS,
-    SIFT_COL_SCAN_LEAVES, SIFT_SCAN_KINDS, SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE,
-    SIFT_TEST_PHASE_COL_TAIL,
+    SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE, SIFT_TEST_PHASE_COL_TAIL,
 };
 pub(crate) fn build_env_info() -> BuildEnvInfo {
     let r = unsafe { pg::build_env_info() };
@@ -314,54 +313,18 @@ pub(crate) unsafe fn colb_scan_report(index: &HostRel, acc: *mut c_void) -> Resu
         let env = build_env_info();
         let rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index.as_ptr()).try_run()?;
         let natts = rtd.i32s_2;
-        unsafe fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
-            let mut r = pg_leaf!(RootDescriptor; i32s_0: leaf + 1, p0: ctx);
-            unsafe {
-                let _ = r.try_call();
-            };
+        let sums = &*acc.byte_add(env.scan_sum_off).cast::<ScanSums>();
+        let Some((nlz4, nkept, det)) = scan_report(natts, sums, |leaf| {
+            let mut r = pg_leaf!(RootDescriptor; i32s_0: leaf + 1, p0: index.as_ptr());
+            let _ = r.try_call();
             let mut rq = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: r.p1);
-            let _ = unsafe { rq.try_call() };
-            rq.p1.cast()
-        }
-        unsafe fn rs_scan_terms(z: f64, l: f64, raw: f64, out: *mut crate::build::choices_orch::SiftCcScanTermsC) {
-            if out.is_null() {
-                return;
-            }
-            let st = sift_codec::scan_terms(z, l, raw);
-            unsafe {
-                *out = crate::build::choices_orch::SiftCcScanTermsC {
-                    zipb: st.zipb,
-                    lipb: st.lipb,
-                    speedup: st.speedup,
-                    growth: st.growth,
-                    benefit: st.benefit,
-                    cost: st.cost,
-                };
-            }
-        }
-        let sum_ptr = acc.byte_add(env.scan_sum_off).cast();
-        let mut nlz4 = 0;
-        let mut nkept = 0;
-        let mut detail = ptr::null_mut();
-        let ok = sift_rs_colb_scan_report_fmt(
-            cur_mcxt(),
-            natts,
-            SIFT_SCAN_KINDS,
-            SIFT_COL_SCAN_LEAVES,
-            sum_ptr,
-            rs_scan_leaf_name,
-            rs_scan_terms,
-            index.as_ptr().cast(),
-            &mut nlz4,
-            &mut nkept,
-            &mut detail,
-        );
-        if !ok {
+            let _ = rq.try_call();
+            sift_pg_base::guard::cstr_or_empty(rq.p1.cast()).to_owned()
+        }) else {
             return Ok(());
-        }
+        };
         let rm = rel_meta_info(index.as_ptr())?;
         let inm = sift_pg_base::guard::cstr_or_empty(rm.name);
-        let det = if detail.is_null() { "" } else { CStr::from_ptr(detail).to_str().unwrap_or("") };
         let tot = nlz4 + nkept;
         let pl = if tot == 1 { "" } else { "s" };
         let msg = format!(

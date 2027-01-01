@@ -5,7 +5,7 @@ use crate::build::open_orch::{
     sift_rs_colb_range_of_row,
 };
 use crate::build::orch::{sift_rs_colb_spill_batch, sift_rs_colb_spill_row_bytes};
-use crate::build::ranges::{sift_rs_bld_count_text, sift_rs_colb_ranges_cut};
+use crate::build::ranges::sift_rs_colb_ranges_cut;
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::{
     sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mem_assert, sift_cpg_palloc,
@@ -36,7 +36,7 @@ use crate::store::eng::sift_colk_run_rows;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::wbuf::batches::sift_rs_cwbuf_batches;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -132,11 +132,9 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
     }
 }
 fn fmt_count(n: u64) -> String {
-    unsafe {
-        let mut buf = [0u8; 32];
-        sift_rs_bld_count_text(n, buf.as_mut_ptr().cast(), buf.len());
-        CStr::from_ptr(buf.as_ptr().cast()).to_string_lossy().into_owned()
-    }
+    let mut text = String::new();
+    sift_maint::format_ux::write_count(&mut text, n);
+    text
 }
 pub(crate) fn scope_refuse(
     what: &str,
@@ -173,15 +171,14 @@ pub(crate) fn scope_refuse(
     );
     host_result!(raise_ereport(PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, &msg, None, Some(hint)))
 }
-pub unsafe fn sift_rs_colb_scope_report_msg(
-    what: *const c_char,
+pub(crate) fn scope_report_msg(
+    ws: &str,
     limit: f64,
     rows: u64,
     entries: u64,
     before: u64,
     added: u64,
 ) -> Result<(), SiftError> {
-    let ws = unsafe { sift_pg_base::guard::cstr_or_empty(what) };
     let per_row = if rows > 0 { (entries as f64) / (rows as f64) } else { 0.0 };
     if per_row > limit {
         return scope_refuse(ws, limit, entries, rows, false, before as f64, added as f64);

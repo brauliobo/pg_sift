@@ -3,11 +3,10 @@ use crate::build::pg::choices_par::{sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, 
 use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
-use crate::table::host_helpers::host_alloc;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::fmt::Write;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 /// C-ABI mirror of `SiftMsgRow` (`src/col/f1/build/choices_gen.h`).
@@ -27,30 +26,10 @@ pub struct SiftMsgRowC {
     pub typical: *const c_char,
     pub doc: *const c_char,
 }
-pub use crate::table::col::dict_ser::SiftCcScanSumC;
-/// C-ABI mirror of `SiftCcScanTerms` (`src/col/hll.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCcScanTermsC {
-    pub zipb: f64,
-    pub lipb: f64,
-    pub speedup: f64,
-    pub growth: f64,
-    pub benefit: f64,
-    pub cost: f64,
-}
+use crate::table::col::dict_ser::SiftCcScanSumC;
+use sift_f1_store::build_pg_ops_records::{SIFT_COL_SCAN_LEAVES, SIFT_SCAN_KINDS};
 use sift_pg_base::guard::cstr_or_empty;
-fn alloc_cstr(mcxt: *mut HostMemCtx, s: &str) -> *mut c_char {
-    unsafe {
-        let n = s.len();
-        let dst = (host_alloc(mcxt, n + 1, 1, false)).cast::<u8>();
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(s.as_ptr(), dst, n);
-        }
-        *dst.add(n) = 0;
-        dst.cast::<c_char>()
-    }
-}
+pub(crate) type ScanSums = [[[SiftCcScanSumC; 2]; SIFT_COL_SCAN_LEAVES as usize]; SIFT_SCAN_KINDS as usize];
 pub(crate) struct OrderChoice {
     pub value: String,
     pub cost: Option<String>,
@@ -260,83 +239,60 @@ fn scan_bytes_fmt(b: f64) -> String {
         format!("about {:.0} kB", (b / 1e3).floor())
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_colb_scan_report_fmt(
-    mcxt: *mut HostMemCtx,
+pub(crate) fn scan_report(
     nleaves: c_int,
-    nkinds: c_int,
-    max_leaves: c_int,
-    sums: *const SiftCcScanSumC,
-    leaf_name_cb: unsafe fn(ctx: *mut c_void, leaf: c_int) -> *const c_char,
-    terms_cb: unsafe fn(z: f64, l: f64, raw: f64, out: *mut SiftCcScanTermsC),
-    ctx: *mut c_void,
-    nlz4_out: &mut c_int,
-    nkept_out: &mut c_int,
-    detail_out: &mut *mut c_char,
-) -> bool {
-    unsafe {
-        let mut detail = String::new();
-        let mut nlz4: c_int = 0;
-        let mut nkept: c_int = 0;
-        let (mut dict, mut any) = (false, false);
-        let ml = max_leaves.max(0) as usize;
-        let nl = (nleaves.max(0) as usize).min(ml);
-        for kind in 0..(nkinds.max(0) as usize) {
-            for leaf in 0..nl {
-                let base = (kind * ml + leaf) * 2;
-                let (lz4, kept) = (&*sums.add(base), &*sums.add(base + 1));
-                if lz4.n + kept.n == 0 {
-                    continue;
-                }
-                let (z, l, raw) = (lz4.z + kept.z, lz4.l + kept.l, lz4.raw + kept.raw);
-                let mut t = SiftCcScanTermsC::default();
-                terms_cb(z, l, raw, &mut t);
-                if lz4.n == 0 && (l > 0.95 * raw || t.benefit < 0.75 * t.cost) {
-                    continue;
-                }
-                if lz4.n > 0 {
-                    nlz4 += 1;
-                } else {
-                    nkept += 1;
-                }
-                dict |= kind == 0 && lz4.n > 0;
-                any = true;
-                let name = cstr_or_empty(leaf_name_cb(ctx, leaf as i32));
-                let kname = if kind == 0 { "dictionary" } else { "long strings" };
-                let status = if lz4.n == 0 {
-                    "zstd kept".to_string()
-                } else if kept.n == 0 {
-                    "lz4".to_string()
-                } else {
-                    format!("lz4 in {} of {} parts, zstd in the rest", lz4.n, lz4.n + kept.n)
-                };
-                if !detail.is_empty() {
-                    detail.push('\n');
-                }
-                let _ = write!(
-                    detail,
-                    "{name} ({kname}): {status}; a test reads {:.1} M instructions a MB of text with zstd and {:.1} M with lz4 ({:.1} times fewer), lz4 takes {} more ({:+.0}%): benefit {:.0} against cost {:.0}.",
-                    t.zipb,
-                    t.lipb,
-                    t.speedup,
-                    scan_bytes_fmt(l - z),
-                    t.growth,
-                    t.benefit,
-                    t.cost
-                );
+    sums: &ScanSums,
+    leaf_name: impl Fn(c_int) -> String,
+) -> Option<(c_int, c_int, String)> {
+    let mut detail = String::new();
+    let (mut nlz4, mut nkept) = (0, 0);
+    let mut dict = false;
+    for (kind, leaves) in sums.iter().enumerate() {
+        for (leaf, [lz4, kept]) in leaves.iter().take(nleaves.max(0) as usize).enumerate() {
+            if lz4.n + kept.n == 0 {
+                continue;
             }
-        }
-        if !any {
-            return false;
-        }
-        if dict {
-            detail.push_str(
-                "\nLZ4 blocks of dictionaries need column format minor 29, which releases before 3.6 refuse.",
+            let (z, l, raw) = (lz4.z + kept.z, lz4.l + kept.l, lz4.raw + kept.raw);
+            let t = sift_codec::scan_terms(z, l, raw);
+            if lz4.n == 0 && (l > 0.95 * raw || t.benefit < 0.75 * t.cost) {
+                continue;
+            }
+            if lz4.n > 0 {
+                nlz4 += 1;
+            } else {
+                nkept += 1;
+            }
+            dict |= kind == 0 && lz4.n > 0;
+            let name = leaf_name(leaf as i32);
+            let kname = if kind == 0 { "dictionary" } else { "long strings" };
+            let status = if lz4.n == 0 {
+                "zstd kept".to_string()
+            } else if kept.n == 0 {
+                "lz4".to_string()
+            } else {
+                format!("lz4 in {} of {} parts, zstd in the rest", lz4.n, lz4.n + kept.n)
+            };
+            if !detail.is_empty() {
+                detail.push('\n');
+            }
+            let _ = write!(
+                detail,
+                "{name} ({kname}): {status}; a test reads {:.1} M instructions a MB of text with zstd and {:.1} M with lz4 ({:.1} times fewer), lz4 takes {} more ({:+.0}%): benefit {:.0} against cost {:.0}.",
+                t.zipb,
+                t.lipb,
+                t.speedup,
+                scan_bytes_fmt(l - z),
+                t.growth,
+                t.benefit,
+                t.cost
             );
         }
-        *nlz4_out = nlz4;
-        *nkept_out = nkept;
-        *detail_out = alloc_cstr(mcxt, &detail);
-        true
     }
+    if detail.is_empty() {
+        return None;
+    }
+    if dict {
+        detail.push_str("\nLZ4 blocks of dictionaries need column format minor 29, which releases before 3.6 refuse.");
+    }
+    Some((nlz4, nkept, detail))
 }

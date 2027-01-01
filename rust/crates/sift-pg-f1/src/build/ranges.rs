@@ -2,7 +2,7 @@ use crate::bm25::SiftSegEntry;
 use crate::build::{ColRangesC, sift_r3_bld_publish_dir};
 use crate::common::alloc_huge_in;
 use crate::guard::opt_slice;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use sift_abi::HostMemCtx;
 pub use sift_f1_col::key_ranges::range_of_key;
 pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_int {
@@ -86,29 +86,8 @@ pub unsafe fn sift_rs_colb_publish(
         sift_r3_bld_publish_dir(index, slice, stamped)
     }
 }
-pub(crate) unsafe fn sift_rs_bld_count_text(n: u64, buf: *mut c_char, cap: usize) {
-    let s = n.to_string();
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len() + bytes.len() / 3 + 1);
-    for (i, &b) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
-            out.push(b',');
-        }
-        out.push(b);
-    }
-    let copy_n = out.len().min(cap.saturating_sub(1));
-    if !buf.is_null() && cap > 0 {
-        unsafe {
-            sift_pg_base::guard::copy_opt(out.as_ptr(), buf.cast::<u8>(), copy_n);
-            *buf.add(copy_n) = 0;
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_col_volatile_name(name: *const c_char) -> bool {
-    if name.is_null() {
-        return false;
-    }
-    let lower = unsafe { CStr::from_ptr(name) }.to_string_lossy().to_ascii_lowercase();
+pub(crate) fn volatile_name(name: &CStr) -> bool {
+    let lower = name.to_string_lossy().to_ascii_lowercase();
     const EXACT: &[&str] = &["version", "likes", "views", "hits", "counter", "count"];
     const SUFFIX: &[&str] = &[
         "updated_at",

@@ -5,7 +5,7 @@ use crate::build::choices::sift_rs_bld_minor_lib;
 use crate::build::choices_orch::{SiftMsgRowC, key_overflow, order_arrays, order_layout, sift_rs_ch_help_run};
 use crate::build::pg::choices_par;
 use crate::build::pg::choices_par::sift_cpg_ch_help_row;
-use crate::build::ranges::sift_rs_col_volatile_name;
+use crate::build::ranges::volatile_name;
 use crate::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
 use crate::host::sift_agg_refusal_row;
 use crate::root::am::SIFT_COL_FORMAT_MINOR;
@@ -235,11 +235,15 @@ fn derive_all(
             let names = choices_par::indexed_att_names(heap_ref, index)?;
             let mut cols = String::new();
             for nm_p in names {
-                if !nm_p.is_null() && sift_rs_col_volatile_name(nm_p) {
+                if nm_p.is_null() {
+                    continue;
+                }
+                let name = CStr::from_ptr(nm_p);
+                if volatile_name(name) {
                     if !cols.is_empty() {
                         cols.push_str(", ");
                     }
-                    cols.push_str(cstr_or_empty(nm_p));
+                    cols.push_str(name.to_str().unwrap_or(""));
                 }
             }
             if !cols.is_empty() {
