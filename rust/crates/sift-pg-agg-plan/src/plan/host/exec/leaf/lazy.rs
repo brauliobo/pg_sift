@@ -55,7 +55,7 @@ pub(crate) unsafe fn initialize(lz: NodeOpt<'_>, state: NodeOpt<'_>, detach: u64
     fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO, memo);
     fd_set_ptr(lz.as_ptr(), FD_SIFTSTARLAZY_MEMO_ARENA, arena);
     if detach != 0 {
-        unsafe { pg_try_call(|| sift_agg_exec_detach_bypassed(state.as_ptr().cast())) }?;
+        sift_agg_exec_detach_bypassed(unsafe { PgRef::from_raw(state.as_ptr().cast()) })?;
     }
     Ok(fd_addr(lz.as_ptr(), FD_SIFTSTARLAZY_RD_SHAPE))
 }

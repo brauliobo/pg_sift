@@ -101,7 +101,14 @@ unsafe fn gather_fact(e: &CSiftUnEmit, facts: &[CSiftVec], m: u32) -> Result<(),
         );
         let rows = opt_slice(e.pidx, m as usize);
         for i in 0..nc {
-            gather_rows(outs[i], valids[i], datas[i], &facts[i], e.pidx, m)?;
+            gather_rows(
+                outs[i].cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                valids[i].cast::<[_; _]>().as_mut(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(datas[i].cast()),
+                Some(&facts[i]),
+                opt_slice(e.pidx, crate::scan::gather::gather_len(m)?),
+                m,
+            )?;
             sift_vec_gather_nan(outs[i].as_mut(), nans[i].cast::<[u64; VEC_WORDS]>().as_mut(), &facts[i], rows)?;
             if refused[i] {
                 crate::host::sift_agg_refuse_nan(outs[i], e.obs);
@@ -194,13 +201,27 @@ pub unsafe fn sift_rs_un_gather_pair_vecs(
         for (c, (&used, ev)) in opt_slice(e.eused, nel).iter().zip(elems).enumerate() {
             if used {
                 let s = ncols + c;
-                gather_rows(outs[s], valids[s], datas[s], ev, e.eidx, m)?;
+                gather_rows(
+                    outs[s].cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                    valids[s].cast::<[_; _]>().as_mut(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(datas[s].cast()),
+                    Some(ev),
+                    opt_slice(e.eidx, crate::scan::gather::gather_len(m)?),
+                    m,
+                )?;
             }
         }
         for (k, (&used, fv)) in opt_slice(e.flag_used, ntests).iter().zip(opt_slice(e.flagv, ntests)).enumerate() {
             if used {
                 let s = flag_base + k;
-                gather_rows(outs[s], valids[s], datas[s], fv, e.pidx, m)?;
+                gather_rows(
+                    outs[s].cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                    valids[s].cast::<[_; _]>().as_mut(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(datas[s].cast()),
+                    Some(fv),
+                    opt_slice(e.pidx, crate::scan::gather::gather_len(m)?),
+                    m,
+                )?;
             }
         }
     }
@@ -213,7 +234,14 @@ pub unsafe fn sift_rs_un_gather_pair_tail(e: &CSiftUnEmit, m: u32) -> Result<(),
         }
         if e.tid_slot >= 0 {
             let s = e.tid_slot as usize;
-            gather_rows(*e.out.add(s), *e.out_valid.add(s), *e.out_data.add(s), e.tidv, e.pidx, m)?;
+            gather_rows(
+                (*e.out.add(s)).cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                (*e.out_valid.add(s)).cast::<[_; _]>().as_mut(),
+                sift_pg_base::pg::borrow::PgRef::from_raw((*e.out_data.add(s)).cast()),
+                e.tidv.as_ref(),
+                opt_slice(e.pidx, crate::scan::gather::gather_len(m)?),
+                m,
+            )?;
         }
     }
     Ok(())

@@ -356,14 +356,12 @@ fn pt_ext_dispatch(
                 if c < 0 {
                     f.retain_source(pc.parent)?;
                     let _ = crate::plan::host::pg::delete_context(b)?;
-                    pg_try_call(|| {
-                        sift_agg_part_prune_plan(
-                            pc.root.as_ptr().cast(),
-                            pc.parent.as_ptr().cast(),
-                            crate::pg::node_ptr(in_u64[0]).cast(),
-                            (&raw mut f.spec).cast(),
-                        )
-                    })?;
+                    sift_agg_part_prune_plan(
+                        pc.root,
+                        pc.parent,
+                        PgListRef::from_raw(crate::pg::node_ptr(in_u64[0]).cast()),
+                        &mut f.spec,
+                    )?;
                 } else {
                     let n = in_u64.len();
                     let mut parts = Vec::with_capacity(n);

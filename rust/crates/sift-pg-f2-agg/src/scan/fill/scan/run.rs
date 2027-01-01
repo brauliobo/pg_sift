@@ -251,7 +251,11 @@ pub(crate) unsafe fn scan_run(
             let ver = sift_agg_vis_ask_index_ver(ptr::addr_of_mut!(sr.vet).cast(), index);
             sift_agg_vis_fence(ptr::addr_of_mut!(sr.vis).cast(), index, snap, ver);
         }
-        sift_agg_vet_fence(ptr::addr_of_mut!(sr.vet), Some(sift_agg_vis_trusted), ptr::addr_of_mut!(sr.vis).cast());
+        sift_agg_vet_fence(
+            &mut sr.vet,
+            Some(sift_agg_vis_trusted),
+            sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut sr.vis),
+        );
         set_router_visibility(s, sr.router.cast());
         if (sr.shortcuts & SC_STAT) != 0 {
             sr.stat = colstat_begin_impl(sr.spec.cast(), sr.group, index, meta.first, cur_cx.cast())?.cast();

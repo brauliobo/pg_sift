@@ -88,9 +88,9 @@ pub unsafe fn sift_agg_vis_open(m: *mut AggVisMap, v: *mut sift_abi::handles::Si
         let ver = sift_agg_vis_ask_index_ver(v, index);
         sift_agg_vis_fence(m, index, snap, ver);
         sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence(
-            v.cast(),
+            &mut *v.cast(),
             Some(sift_agg_vis_trusted),
-            m.cast(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(m),
         );
     }
 }

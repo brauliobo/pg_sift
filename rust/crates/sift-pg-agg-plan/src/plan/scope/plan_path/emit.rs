@@ -12,7 +12,7 @@ use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::scan::exec::sift_agg_scope_scan_methods;
 use core::ffi::c_void;
 use sift_abi::{PgList, PgNode};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{exprs, pg_try_call};
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::Const;
@@ -385,9 +385,9 @@ pub(crate) unsafe fn parts_kept(
         private.get(0).map_or(0, |scopes| unsafe { PgListRef::<Node>::from_raw(scopes.as_ptr().cast()).len() as i32 });
     if count > 1 {
         let packed = private.get(private.len() - 1).map_or(ptr::null_mut(), |item| item.as_ptr().cast());
-        let mut kept = ptr::null_mut();
-        if unsafe { pg_try_call(|| sift_agg_part_prune_packed(packed, count, state.as_ptr(), flags, &mut kept)) }? {
-            return Ok(kept);
+        let packed = unsafe { PgListRef::from_raw(packed) };
+        if let Some(kept) = sift_agg_part_prune_packed(packed, count, state, flags)? {
+            return Ok(kept.as_ptr().cast());
         }
     }
     Ok(bms_add_range(0, count - 1)?.cast())
@@ -507,7 +507,7 @@ pub fn add_path_parts(
             for part in &*parts {
                 leaves = lappend(leaves, p2u(raw::<_, PgNode>(part.leaf)))?;
             }
-            pg_try_call(|| sift_agg_part_prune_plan(root, p.fact.as_ptr().cast(), u2p(leaves), &mut prune))?;
+            sift_agg_part_prune_plan(p.root, p.fact, PgListRef::from_raw(u2p(leaves)), &mut prune)?;
         }
         let (mut scopes, mut scans, mut prices) = (0u64, 0u64, 0u64);
         let (mut st_cost, mut tot_cost) = (0.0f64, 0.0f64);

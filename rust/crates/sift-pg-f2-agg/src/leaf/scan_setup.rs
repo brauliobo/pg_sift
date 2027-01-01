@@ -85,7 +85,11 @@ pub unsafe fn sift_f2as_pg_vet_begin(
             let idx: *mut HostRel = (*fence_ctx.cast::<crate::scan::batch::bridge::CF2AggCtx>()).index; // F2AggCtx.index
             let cbs2 = cbs_main2();
             sift_agg_vis_ask_index(vet, idx);
-            sift_agg_vet_fence(vet.cast(), *(&raw const cbs2[0]).cast(), fence_ctx);
+            sift_agg_vet_fence(
+                &mut *vet.cast(),
+                *(&raw const cbs2[0]).cast(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(fence_ctx.cast::<crate::scan::batch::bridge::CF2AggCtx>()),
+            );
         }
     }
 }
@@ -409,7 +413,7 @@ pub unsafe fn sift_f2as_pg_agg_fold_batch_begin(
 ) {
     unsafe {
         let vet = &raw mut (*s.cast::<CAggScan>()).vet;
-        sift_agg_vet_fence(vet, *(&raw const vt).cast(), va);
+        sift_agg_vet_fence(&mut *vet, vt, sift_pg_base::pg::borrow::PgRef::from_raw(va));
         let _ = scan::sift_pg_f2scan_f2_agg_batch_begin(s.cast(), ptr::null_mut(), err);
     }
 }

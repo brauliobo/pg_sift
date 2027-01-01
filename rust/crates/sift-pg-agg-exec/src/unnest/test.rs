@@ -43,7 +43,14 @@ unsafe fn eval_cmp_rows(
             let a = ev.data_mut_ptr().cast::<u8>().add((at as usize) * 8);
             let mut g = CSiftVec::default();
             let idx_ptr = if idx.is_null() { buf.zero.as_ptr() } else { idx.add(at as usize) };
-            gather_rows(&mut g, buf.gvalid.as_mut_ptr(), buf.gdata.as_mut_ptr().cast(), outer, idx_ptr, cnt)?;
+            gather_rows(
+                (&raw mut g).cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                buf.gvalid.as_mut_ptr().cast::<[_; _]>().as_mut(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(buf.gdata.as_mut_ptr().cast()),
+                outer.as_ref(),
+                opt_slice(idx_ptr, crate::scan::gather::gather_len(cnt)?),
+                cnt,
+            )?;
             let mut bits = [0u64; VEC_WORDS];
             let rows = cnt as usize;
             if ev.ty() == SVEC_F64 {

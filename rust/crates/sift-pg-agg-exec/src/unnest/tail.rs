@@ -313,7 +313,14 @@ pub unsafe fn sift_rs_un_pairs_gather(
             opt_slice(pipe_types, total),
         );
         for i in 0..nc {
-            gather_rows(outs[i], out_valids[i], out_datas[i], &facts[i], pidx, m)?;
+            gather_rows(
+                outs[i].cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                out_valids[i].cast::<[_; _]>().as_mut(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(out_datas[i].cast()),
+                Some(&facts[i]),
+                opt_slice(pidx, crate::scan::gather::gather_len(m)?),
+                m,
+            )?;
         }
         for (c, ev) in elem_s.iter().enumerate() {
             if ((eused >> (c as u32)) & 1) == 0 {
@@ -323,7 +330,14 @@ pub unsafe fn sift_rs_un_pairs_gather(
             if ev.ty() == SVEC_DICT32 && !ev.dict_ptr().is_null() && ptypes[s] == SVEC_STRVIEW {
                 sift_rs_un_gather_dict_strview(outs[s], out_valids[s], out_datas[s], ev, eidx, m);
             } else {
-                gather_rows(outs[s], out_valids[s], out_datas[s], ev, eidx, m)?;
+                gather_rows(
+                    outs[s].cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                    out_valids[s].cast::<[_; _]>().as_mut(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(out_datas[s].cast()),
+                    Some(ev),
+                    opt_slice(eidx, crate::scan::gather::gather_len(m)?),
+                    m,
+                )?;
             }
         }
         sift_rs_un_bs_set_all(bs, m);

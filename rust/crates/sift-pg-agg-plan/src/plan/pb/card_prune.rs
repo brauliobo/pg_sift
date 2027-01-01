@@ -344,7 +344,7 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
 pub(super) unsafe fn rel_paths_rs(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
-    rti: u32,
+    _rti: u32,
     rte: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     let rti_info = query::rte_info(rte.as_ptr().cast());
@@ -355,15 +355,12 @@ pub(super) unsafe fn rel_paths_rs(
     range_join_rows_rs(root, rel)?;
     crate::ile::sip_plan::sip_rel_paths_impl(root.as_ptr().cast(), rel.as_ptr().cast(), rte.as_ptr().cast())?;
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::hooks::sift_agg_col_scan_rel_paths(
-                root.as_ptr().cast(),
-                rel.as_ptr().cast(),
-                rti as u32,
-                rte.as_ptr().cast(),
-            )
-        })
-    }?;
+        if let (Some(root), Some(rel), Some(rte)) =
+            (root, PgRef::from_raw(rel.as_ptr().cast()), PgRef::from_raw(rte.as_ptr().cast()))
+        {
+            crate::hooks::sift_agg_col_scan_rel_paths(root, rel, rte)?;
+        }
+    }
     Ok(())
 }
 pub(crate) fn export_const_array_len(e: *mut PgNode) -> Result<u64, SiftError> {

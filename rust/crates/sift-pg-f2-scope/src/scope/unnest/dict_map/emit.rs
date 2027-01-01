@@ -279,7 +279,14 @@ unsafe fn gather_fact_col(
         let len = slot + 1;
         let dst = opt_slice(u.em.out, len)[slot];
         let src = &opt_slice(fact, len)[slot];
-        gather_rows(dst, opt_slice(u.em.out_valid, len)[slot], opt_slice(u.em.out_data, len)[slot], src, u.em.pidx, m)?;
+        gather_rows(
+            dst.cast::<core::mem::MaybeUninit<_>>().as_mut(),
+            opt_slice(u.em.out_valid, len)[slot].cast::<[_; _]>().as_mut(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(opt_slice(u.em.out_data, len)[slot].cast()),
+            Some(src),
+            opt_slice(u.em.pidx, sift_pg_agg_exec::gather::gather_len(m)?),
+            m,
+        )?;
         let nan = opt_slice(u.em.out_nan, len)[slot].cast::<[u64; VEC_WORDS]>();
         sift_vec_gather_nan(dst.as_mut(), nan.as_mut(), src, opt_slice(u.em.pidx, m as usize))?;
         Ok(dst)
@@ -354,11 +361,11 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 let slot = u.ncols as usize + c;
                 let len = slot + 1;
                 gather_rows(
-                    opt_slice(u.em.out, len)[slot],
-                    opt_slice(u.em.out_valid, len)[slot],
-                    opt_slice(u.em.out_data, len)[slot],
-                    &elems_s[c],
-                    u.eidx,
+                    opt_slice(u.em.out, len)[slot].cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                    opt_slice(u.em.out_valid, len)[slot].cast::<[_; _]>().as_mut(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(opt_slice(u.em.out_data, len)[slot].cast()),
+                    Some(&elems_s[c]),
+                    opt_slice(u.eidx, sift_pg_agg_exec::gather::gather_len(m)?),
                     m,
                 )?;
             }
@@ -368,11 +375,11 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 let slot = flag_slot(u, k);
                 let len = slot + 1;
                 gather_rows(
-                    opt_slice(u.em.out, len)[slot],
-                    opt_slice(u.em.out_valid, len)[slot],
-                    opt_slice(u.em.out_data, len)[slot],
-                    &u.flagv[k],
-                    u.pidx,
+                    opt_slice(u.em.out, len)[slot].cast::<core::mem::MaybeUninit<_>>().as_mut(),
+                    opt_slice(u.em.out_valid, len)[slot].cast::<[_; _]>().as_mut(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(opt_slice(u.em.out_data, len)[slot].cast()),
+                    Some(&u.flagv[k]),
+                    opt_slice(u.pidx, sift_pg_agg_exec::gather::gather_len(m)?),
                     m,
                 )?;
             }

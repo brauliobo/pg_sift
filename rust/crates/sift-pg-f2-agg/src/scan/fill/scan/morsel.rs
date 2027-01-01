@@ -102,7 +102,11 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             sift_agg_vis_init(ptr::addr_of_mut!(sr.vis).cast(), cur_cx);
             let ver = sift_agg_vis_ask_index_ver(ptr::addr_of_mut!(sr.vet).cast(), index);
             sift_agg_vis_fence(ptr::addr_of_mut!(sr.vis).cast(), index, snap, ver);
-            sift_agg_vet_fence(ptr::addr_of_mut!(sr.vet), Some(sift_agg_vis_trusted), ptr::addr_of_mut!(sr.vis).cast());
+            sift_agg_vet_fence(
+                &mut sr.vet,
+                Some(sift_agg_vis_trusted),
+                sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut sr.vis),
+            );
             let mut ib = leaf::custom_scan::IndexBeginscan::new(nkeys, heap, index, snap);
             pg_try(|eb| ib.call(eb))?;
             sr.scan = ib.arg0.cast();

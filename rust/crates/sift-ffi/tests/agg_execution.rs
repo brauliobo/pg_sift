@@ -102,7 +102,15 @@ fn gather_width_and_rows() {
     let mut out = src;
     // SAFETY: all buffers are stack-allocated and valid for 4 elements.
     unsafe {
-        gather_rows(&mut out, out_valid.as_mut_ptr(), out_vals.as_mut_ptr().cast(), &src, idx.as_ptr(), 4).unwrap();
+        gather_rows(
+            (&raw mut out).cast::<core::mem::MaybeUninit<_>>().as_mut(),
+            out_valid.as_mut_ptr().cast::<[_; _]>().as_mut(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(out_vals.as_mut_ptr().cast()),
+            Some(&src),
+            &idx,
+            4,
+        )
+        .unwrap();
     }
     assert_eq!(out_vals, [40, 0, 20, 10]);
     assert_eq!(out_valid[0], 0b1101);
@@ -398,7 +406,15 @@ fn invalid_gather_does_not_overwrite_the_previous_batch() {
     let mut data = [42i64];
     // SAFETY: the only row is a missing row and the destination covers one lane.
     unsafe {
-        gather_rows(&mut out, valid.as_mut_ptr(), data.as_mut_ptr().cast(), &src, &u32::MAX, 1).unwrap_err();
+        gather_rows(
+            (&raw mut out).cast::<core::mem::MaybeUninit<_>>().as_mut(),
+            valid.as_mut_ptr().cast::<[_; _]>().as_mut(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(data.as_mut_ptr().cast()),
+            Some(&src),
+            &[u32::MAX],
+            1,
+        )
+        .unwrap_err();
     }
     assert_eq!(data, [42]);
     assert_eq!(valid, [u64::MAX; VEC_WORDS]);
