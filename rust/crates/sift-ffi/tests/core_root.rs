@@ -20,9 +20,9 @@ use sift_pg_runtime::root::range::{
     sift_range_contains, sift_range_overlap,
 };
 use sift_pg_runtime::root::tidbridge::{
-    SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidProbe, SiftTidRowLoc, sift_tidbridge_add_page_mask,
-    sift_tidbridge_add_rowloc, sift_tidbridge_add_score, sift_tidbridge_add_tid, sift_tidbridge_bytes,
-    sift_tidbridge_create, sift_tidbridge_reset,
+    BridgeBuilder, SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidProbe, SiftTidRowLoc, sift_tidbridge_add_rowloc,
+    sift_tidbridge_add_score, sift_tidbridge_add_tid, sift_tidbridge_bytes, sift_tidbridge_create,
+    sift_tidbridge_reset,
 };
 use sift_pg_runtime::root::tidbridge_probe::{
     sift_tidbridge_block_mask, sift_tidbridge_finalize, sift_tidbridge_from_docids, sift_tidbridge_granule_may_match,
@@ -343,8 +343,22 @@ fn span_fail_message_and_filter_and_tidbridge() {
         let mut pm = [0u64; SIFT_OFFMASK_WORDS];
         pm[0] = 1u64 << 4;
         let br2 = sift_tidbridge_create(ptr::null_mut(), 1024 * 1024, 0);
-        sift_tidbridge_add_page_mask(&mut *br2, 5, &pm);
+        for block in 0..130u64 {
+            sift_tidbridge_add_tid(br2, (block << 16) | 1);
+        }
+        for offset in 2..=20 {
+            sift_tidbridge_add_tid(br2, (4u64 << 16) | offset);
+        }
+        let mut builder = BridgeBuilder::borrow(&mut *br2);
+        builder.add_page_mask(5, &pm);
+        builder.add_page_mask(5, &pm);
+        builder.add_page_mask(130, &pm);
+        assert_eq!((*br2).ntids, 151);
         sift_tidbridge_finalize(br2);
+        for block in 0..130u64 {
+            assert_eq!(sift_tidbridge_probe_tid(br2, (block << 16) | 1, ptr::null_mut()), SiftTidProbe::Exact);
+        }
+        assert_eq!(sift_tidbridge_probe_tid(br2, (4u64 << 16) | 20, ptr::null_mut()), SiftTidProbe::Exact);
         assert_eq!(sift_tidbridge_probe_tid(br2, (5u64 << 16) | 5, ptr::null_mut()), SiftTidProbe::Exact);
 
         let docs = [0u64, 1, 100];

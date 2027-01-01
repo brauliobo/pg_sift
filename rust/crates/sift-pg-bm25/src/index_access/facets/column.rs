@@ -23,7 +23,7 @@ use sift_pg_base::abi::engine::{SIFT_TBR_COMPACT, SiftTidBridge};
 use sift_pg_base::pg::externs::sift_tbl_is_table;
 use sift_pg_base::pg::{IndexRel, LockMode, McxtOps, McxtRef, OpenRel, PgError, guard};
 use sift_pg_base::sys::pg::{self, AttrNumber, RelationData};
-use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_page_mask, sift_tidbridge_bytes, sift_tidbridge_create};
+use sift_pg_core::sys::root::tidbridge::{BridgeBuilder, sift_tidbridge_bytes, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_vec};
 use std::collections::HashMap;
 
@@ -108,7 +108,7 @@ impl<'a> Matches<'a> {
 
     fn add_page(&mut self, block: u32, rows: &PageRows) -> Result<(), PgError> {
         // SAFETY: this value owns the rows.
-        guard(|| unsafe { sift_tidbridge_add_page_mask(&mut *self.rows.as_ptr(), block, rows) })
+        guard(|| unsafe { BridgeBuilder::borrow(&mut *self.rows.as_ptr()).add_page_mask(block, rows) })
     }
 
     fn bytes(&self) -> usize {

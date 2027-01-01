@@ -18,8 +18,8 @@ const SIFT_GSEL_SPARSE_EXCLUDED: u32 = 3;
 const SIFT_GSEL_DENSE_MIXED: u32 = 4;
 use crate::root::SIFT_OFFMASK_WORDS;
 use crate::root::tidbridge::{
-    SIFT_TBR_COMPACT, SIFT_TBR_EXACT_QUALS, SIFT_TBR_EXACT_VIS, SIFT_TBR_HAS_HOT_CHAINS, SIFT_TBR_HAS_LOSSY,
-    SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidBridge, SiftTidProbe, SiftTidRowLoc, sift_tidbridge_add_page_mask,
+    BridgeBuilder, SIFT_TBR_COMPACT, SIFT_TBR_EXACT_QUALS, SIFT_TBR_EXACT_VIS, SIFT_TBR_HAS_HOT_CHAINS,
+    SIFT_TBR_HAS_LOSSY, SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidBridge, SiftTidProbe, SiftTidRowLoc,
     sift_tidbridge_add_rowloc, sift_tidbridge_add_score, sift_tidbridge_add_tid, sift_tidbridge_bytes,
     sift_tidbridge_create, sift_tidbridge_reset,
 };
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
                     break;
                 }
                 if let Some(br) = r.br.as_mut() {
-                    sift_tidbridge_add_page_mask(br, blk, &offmask);
+                    BridgeBuilder::borrow(br).add_page_mask(blk, &offmask);
                 }
                 pages += 1;
             }

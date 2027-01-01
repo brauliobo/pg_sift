@@ -2,8 +2,8 @@ use super::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_SHIFT, host_alloc_in};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::sys::root::tidbridge::{
     SIDE_FLAGS, SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SIFT_TIDB_MAX_OFFSET, SIFT_TIDP_ARRAY, SIFT_TIDP_LOSSY,
-    SiftTidBridge, SiftTidBridgePage, SiftTidBridgeSB, SiftTidProbe, SiftTidRowLoc, clear_build, map_free, row_count,
-    sift_tidbridge_add_tid, sift_tidbridge_create,
+    SiftTidBridge, SiftTidBridgeMap, SiftTidBridgePage, SiftTidBridgeSB, SiftTidProbe, SiftTidRowLoc, clear_build,
+    row_count, sift_tidbridge_add_tid, sift_tidbridge_create,
 };
 use core::cmp::Ordering;
 use core::ffi::c_int;
@@ -22,7 +22,8 @@ const fn to_c_probe(st: TidProbeState) -> SiftTidProbe {
     }
 }
 type BridgeSlices<'a> = (&'a [SiftTidBridgeSB], &'a [SiftTidBridgePage], &'a [u16], &'a [[u64; SIFT_OFFMASK_WORDS]]);
-fn bridge_slices(br: &SiftTidBridge) -> BridgeSlices<'_> {
+/// The finalized bridge owns initialized pools for the returned slices.
+unsafe fn bridge_slices(br: &SiftTidBridge) -> BridgeSlices<'_> {
     unsafe {
         (
             opt_slice(br.sbs, br.nsbs as usize),
@@ -32,119 +33,124 @@ fn bridge_slices(br: &SiftTidBridge) -> BridgeSlices<'_> {
         )
     }
 }
-fn pack_pages(br: &mut SiftTidBridge) {
-    unsafe {
-        let npages = br.npages as usize;
-        let (old_pages, old_pblk, old_arr, old_bm) = (
-            opt_slice(br.pages, npages),
-            opt_slice(br.pblk, npages),
-            opt_slice(br.array_pool, br.array_len as usize),
-            opt_slice(br.bm_pool, br.bm_len as usize),
-        );
-        let mut order = Vec::with_capacity(npages);
-        let (mut narray, mut nbm) = (0u32, 0u32);
-        for (i, (p, &blk)) in old_pages.iter().zip(old_pblk.iter()).enumerate() {
-            if p.kind == SIFT_TIDP_LOSSY {
-                continue;
-            }
-            order.push(((blk as u64) << 32) | (i as u64));
-            if p.kind == SIFT_TIDP_ARRAY {
-                narray += p.n as u32;
-            } else {
-                nbm += 1;
-            }
-        }
-        order.sort_unstable();
-        let nexact = order.len() as u32;
-        let (pages_ptr, arr_ptr, bm_ptr) = (
-            super::filter::host_alloc_typed::<SiftTidBridgePage>(br.mcxt, nexact as usize, true),
-            super::filter::host_alloc_typed::<u16>(br.mcxt, narray as usize, true),
-            super::filter::host_alloc_typed::<[u64; SIFT_OFFMASK_WORDS]>(br.mcxt, nbm as usize, true),
-        );
-        let (dst_pages, dst_arr, dst_bm) = (
-            opt_slice_mut(pages_ptr, nexact as usize),
-            opt_slice_mut(arr_ptr, narray as usize),
-            opt_slice_mut(bm_ptr, nbm as usize),
-        );
-        let (mut cur_arr, mut cur_bm, mut side) = (0usize, 0usize, 0u32);
-        for (j, &packed) in order.iter().enumerate() {
-            let old_i = (packed & 0xFFFF_FFFF) as usize;
-            let mut p = old_pages[old_i];
-            if p.kind == SIFT_TIDP_ARRAY {
-                let (n, src_off) = (p.n as usize, p.payload_off as usize);
-                dst_arr[cur_arr..cur_arr + n].copy_from_slice(&old_arr[src_off..src_off + n]);
-                p.payload_off = cur_arr as u32;
-                cur_arr += n;
-            } else {
-                dst_bm[cur_bm] = old_bm[p.payload_off as usize];
-                p.payload_off = cur_bm as u32;
-                cur_bm += 1;
-            }
-            p.side_off = side;
-            side += if p.kind == SIFT_TIDP_ARRAY { p.n as u32 } else { row_count(&dst_bm[p.payload_off as usize]) };
-            dst_pages[j] = p;
-        }
-        crate::guard::free_opt(br.pages);
-        crate::guard::free_opt(br.array_pool);
-        crate::guard::free_opt(br.bm_pool);
-        br.pages = pages_ptr;
-        br.array_pool = arr_ptr;
-        br.bm_pool = bm_ptr;
-        br.npages = nexact;
-        br.page_cap = nexact;
-        br.array_len = cur_arr as u32;
-        br.array_cap = cur_arr as u32;
-        br.bm_len = cur_bm as u32;
-        br.bm_cap = cur_bm as u32;
-    }
-}
-fn place_side(br: &mut SiftTidBridge) {
-    unsafe {
-        let side = br.ntids as usize;
-        if (br.flags & SIFT_TBR_HAS_SCORES) != 0 {
-            br.scores = if side > 0 {
-                host_alloc_in(br.mcxt, side * size_of::<f32>(), align_of::<f32>(), true).cast::<f32>()
-            } else {
-                ptr::null_mut()
-            };
-        }
-        if (br.flags & SIFT_TBR_HAS_ROWLOC) != 0 {
-            br.rowlocs = if side > 0 {
-                host_alloc_in(br.mcxt, side * size_of::<SiftTidRowLoc>(), align_of::<SiftTidRowLoc>(), true)
-                    .cast::<SiftTidRowLoc>()
-            } else {
-                ptr::null_mut()
-            };
-        }
-        let (sbs, pages, arr, bm, pending, scores_sl, rowlocs_sl) = {
-            let pend = opt_slice_mut(br.pending, br.npending as usize);
-            if pend.len() > 1 {
-                sift_host::sort::sort_unstable_by(&mut pend[..], &mut |x, y| match x.key.cmp(&y.key) {
-                    Ordering::Equal => x.seq.cmp(&y.seq),
-                    ord => ord,
-                });
-            }
-            (
-                opt_slice(br.sbs, br.nsbs as usize),
-                opt_slice(br.pages, br.npages as usize),
+struct Finalize<'a>(&'a mut SiftTidBridge);
+impl Finalize<'_> {
+    fn pack_pages(&mut self) {
+        let br = &mut *self.0;
+        unsafe {
+            let npages = br.npages as usize;
+            let (old_pages, old_pblk, old_arr, old_bm) = (
+                opt_slice(br.pages, npages),
+                opt_slice(br.pblk, npages),
                 opt_slice(br.array_pool, br.array_len as usize),
                 opt_slice(br.bm_pool, br.bm_len as usize),
-                pend,
-                opt_slice_mut(br.scores, side),
-                opt_slice_mut(br.rowlocs, side),
-            )
-        };
-        for e in pending.iter() {
-            let (st, pg_idx, rank) = locate_tid(sbs, pages, arr, bm, SIFT_SB_SHIFT, e.key);
-            if st != TidProbeState::Exact {
-                continue;
+            );
+            let mut order = Vec::with_capacity(npages);
+            let (mut narray, mut nbm) = (0u32, 0u32);
+            for (i, (p, &blk)) in old_pages.iter().zip(old_pblk.iter()).enumerate() {
+                if p.kind == SIFT_TIDP_LOSSY {
+                    continue;
+                }
+                order.push(((blk as u64) << 32) | (i as u64));
+                if p.kind == SIFT_TIDP_ARRAY {
+                    narray += p.n as u32;
+                } else {
+                    nbm += 1;
+                }
             }
-            let slot = (pages[pg_idx].side_off + rank) as usize;
-            if (e.has & SIFT_TBR_HAS_SCORES) != 0 && slot < scores_sl.len() {
-                scores_sl[slot] = e.score;
+            order.sort_unstable();
+            let nexact = order.len() as u32;
+            let (pages_ptr, arr_ptr, bm_ptr) = (
+                super::filter::host_alloc_typed::<SiftTidBridgePage>(br.mcxt, nexact as usize, true),
+                super::filter::host_alloc_typed::<u16>(br.mcxt, narray as usize, true),
+                super::filter::host_alloc_typed::<[u64; SIFT_OFFMASK_WORDS]>(br.mcxt, nbm as usize, true),
+            );
+            let (dst_pages, dst_arr, dst_bm) = (
+                opt_slice_mut(pages_ptr, nexact as usize),
+                opt_slice_mut(arr_ptr, narray as usize),
+                opt_slice_mut(bm_ptr, nbm as usize),
+            );
+            let (mut cur_arr, mut cur_bm, mut side) = (0usize, 0usize, 0u32);
+            for (j, &packed) in order.iter().enumerate() {
+                let old_i = (packed & 0xFFFF_FFFF) as usize;
+                let mut p = old_pages[old_i];
+                if p.kind == SIFT_TIDP_ARRAY {
+                    let (n, src_off) = (p.n as usize, p.payload_off as usize);
+                    dst_arr[cur_arr..cur_arr + n].copy_from_slice(&old_arr[src_off..src_off + n]);
+                    p.payload_off = cur_arr as u32;
+                    cur_arr += n;
+                } else {
+                    dst_bm[cur_bm] = old_bm[p.payload_off as usize];
+                    p.payload_off = cur_bm as u32;
+                    cur_bm += 1;
+                }
+                p.side_off = side;
+                side += if p.kind == SIFT_TIDP_ARRAY { p.n as u32 } else { row_count(&dst_bm[p.payload_off as usize]) };
+                dst_pages[j] = p;
             }
-            if (e.has & SIFT_TBR_HAS_ROWLOC) != 0 && slot < rowlocs_sl.len() {
-                rowlocs_sl[slot] = e.loc;
+            crate::guard::free_opt(br.pages);
+            crate::guard::free_opt(br.array_pool);
+            crate::guard::free_opt(br.bm_pool);
+            br.pages = pages_ptr;
+            br.array_pool = arr_ptr;
+            br.bm_pool = bm_ptr;
+            br.npages = nexact;
+            br.page_cap = nexact;
+            br.array_len = cur_arr as u32;
+            br.array_cap = cur_arr as u32;
+            br.bm_len = cur_bm as u32;
+            br.bm_cap = cur_bm as u32;
+        }
+    }
+    fn place_side(&mut self) {
+        let br = &mut *self.0;
+        unsafe {
+            let side = br.ntids as usize;
+            if (br.flags & SIFT_TBR_HAS_SCORES) != 0 {
+                br.scores = if side > 0 {
+                    host_alloc_in(br.mcxt, side * size_of::<f32>(), align_of::<f32>(), true).cast::<f32>()
+                } else {
+                    ptr::null_mut()
+                };
+            }
+            if (br.flags & SIFT_TBR_HAS_ROWLOC) != 0 {
+                br.rowlocs = if side > 0 {
+                    host_alloc_in(br.mcxt, side * size_of::<SiftTidRowLoc>(), align_of::<SiftTidRowLoc>(), true)
+                        .cast::<SiftTidRowLoc>()
+                } else {
+                    ptr::null_mut()
+                };
+            }
+            let (sbs, pages, arr, bm, pending, scores_sl, rowlocs_sl) = {
+                let pend = opt_slice_mut(br.pending, br.npending as usize);
+                if pend.len() > 1 {
+                    sift_host::sort::sort_unstable_by(&mut pend[..], &mut |x, y| match x.key.cmp(&y.key) {
+                        Ordering::Equal => x.seq.cmp(&y.seq),
+                        ord => ord,
+                    });
+                }
+                (
+                    opt_slice(br.sbs, br.nsbs as usize),
+                    opt_slice(br.pages, br.npages as usize),
+                    opt_slice(br.array_pool, br.array_len as usize),
+                    opt_slice(br.bm_pool, br.bm_len as usize),
+                    pend,
+                    opt_slice_mut(br.scores, side),
+                    opt_slice_mut(br.rowlocs, side),
+                )
+            };
+            for e in pending.iter() {
+                let (st, pg_idx, rank) = locate_tid(sbs, pages, arr, bm, SIFT_SB_SHIFT, e.key);
+                if st != TidProbeState::Exact {
+                    continue;
+                }
+                let slot = (pages[pg_idx].side_off + rank) as usize;
+                if (e.has & SIFT_TBR_HAS_SCORES) != 0 && slot < scores_sl.len() {
+                    scores_sl[slot] = e.score;
+                }
+                if (e.has & SIFT_TBR_HAS_ROWLOC) != 0 && slot < rowlocs_sl.len() {
+                    rowlocs_sl[slot] = e.loc;
+                }
             }
         }
     }
@@ -218,7 +224,7 @@ pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
         if br.finalized {
             return;
         }
-        pack_pages(br);
+        Finalize(br).pack_pages();
         br.finalized = true;
         let (min_tid, max_tid, bloom) = {
             let sbs = opt_slice_mut(br.sbs, br.nsbs as usize);
@@ -231,15 +237,18 @@ pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
         br.max_tid = max_tid;
         br.blk_bloom_union |= bloom;
         if (br.flags & SIDE_FLAGS) != 0 {
-            place_side(br);
+            Finalize(br).place_side();
         }
         crate::guard::free_opt(br.pending);
         br.pending = ptr::null_mut();
         br.pending_cap = 0;
         crate::guard::free_opt(br.pblk);
         br.pblk = ptr::null_mut();
-        map_free(&mut br.sb_map);
-        map_free(&mut br.page_map);
+        for map in [&mut br.sb_map, &mut br.page_map] {
+            crate::guard::free_opt(map.key);
+            crate::guard::free_opt(map.val);
+            *map = SiftTidBridgeMap { key: ptr::null_mut(), val: ptr::null_mut(), mask: 0, n: 0 };
+        }
         clear_build(br);
     }
 }
