@@ -339,10 +339,8 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
             35..=39 => run_section_damage(fcinfo, id - 35),
             41..=45 => {
                 let oid = fcinfo.args().value::<u32>(0);
-                let mut rsi = ptr::null_mut();
-                if id <= 43 {
-                    rsi = init_srf(fcinfo)?.as_ptr();
-                }
+                let rsi = if id <= 43 { Some(init_srf(fcinfo)?) } else { None };
+                let rows = || rsi.ok_or_else(|| SiftError::invariant("test call without a result set"));
                 let preds = match id {
                     41 => f1t_cstr(fcinfo, 1)?,
                     42 => f1t_cstr(fcinfo, 2)?,
@@ -361,7 +359,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         (sc.schema.as_ptr(), sc.src.as_ptr(), sc.callbacks.as_ptr(), sc.ncols);
                     match id {
                         41 => sift_rs_test_col_tids(
-                            rsi.cast(),
+                            rows()?.as_ptr().cast(),
                             src.cast(),
                             sc.top.as_ptr(),
                             sc.top.len() as i32,
@@ -373,14 +371,14 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         ),
                         42 => {
                             let leaf = fcinfo.args().value::<i32>(1);
-                            sift_rs_test_col_zones(&mut *rsi.cast(), &mut *src.cast(), leaf, &*qtcbs.cast())
+                            sift_rs_test_col_zones(&mut *rows()?.as_ptr(), &mut *src.cast(), leaf, &*qtcbs.cast())
                         }
                         43 => {
                             let leaf = fcinfo.args().value::<i32>(1);
                             let mask = fcinfo.args().value::<i32>(2) as u32;
                             let (deftag, mixed) = (fcinfo.args().value::<i32>(3), fcinfo.args().value::<bool>(4));
                             sift_rs_test_col_types(
-                                rsi.cast(),
+                                rows()?.as_ptr().cast(),
                                 src.cast(),
                                 ncols,
                                 leaf,

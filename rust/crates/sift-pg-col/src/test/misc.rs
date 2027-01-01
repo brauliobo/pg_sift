@@ -328,10 +328,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
         } else {
             (fcinfo.args().value::<i32>(1), cstr_arg(fcinfo, 2)?, fcinfo.args().value::<i32>(3))
         };
-        let mut rsi = ptr::null_mut();
-        if !is_counters {
-            rsi = init_srf(fcinfo)?.as_ptr();
-        }
+        let rsi = if is_counters { None } else { Some(init_srf(fcinfo)?) };
         with_test_scan(oid, &preds, i64::from(flags), false, |ts| {
             let mut unit = SiftColUnitC::default();
             let mut sel = SiftColSelC::default();
@@ -342,10 +339,10 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                 if !select_unit(ts, uref, flags, sref)? {
                     continue;
                 }
-                if is_counters {
+                let Some(rsi) = rsi else {
                     rows += i64::from(sref.count);
                     continue;
-                }
+                };
                 let cnt = sref.count as usize;
                 let mut tids = vec![CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }; cnt.max(1)];
                 host_result!(sift_rs_col_tids(uref, sref, tids.as_mut_ptr()))?;
@@ -443,7 +440,7 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                     let blk = (u32::from(tids[r].bi_hi) << 16) | u32::from(tids[r].bi_lo);
                     let td = sift_cpg_tid_datum(blk, tids[r].ip_posid)?;
                     let txt = text_datum_bytes(&buf)?;
-                    sift_cpg_srf_put(&*rsi, &[td, txt], &isnull)?;
+                    sift_cpg_srf_put(&*rsi.as_ptr(), &[td, txt], &isnull)?;
                 }
             }
             if is_counters {
