@@ -179,7 +179,7 @@ def function(s, name, open_):
     return dict(kind='function', sig='sift.%s(%s)' % (name, args), ret=shown, internal=internal, rawret=ret, fname=name, types=','.join(p[2] for p in ins))
 
 
-first_types = {}   # function name -> the argument types of the first CREATE the scans met: the order of the scans is the order of the releases
+first_types = {}   # the argument types of the first CREATE seen for a name, in release order
 
 
 def unwrapped(stmts):
@@ -197,7 +197,7 @@ def scan(*paths):
     for s in [s for path in paths for s in unwrapped(statements(read(path)))]:
         has_internal_tag = '/*@internal*/' in s
         s_clean = s.replace('/*@internal*/', '').strip()
-        m = re.match(r'DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?sift\.(\w+)\s*\(', s_clean, re.I)
+        m = re.match(r'(?:DROP|ALTER(?=.*\bRENAME\s+TO\s+_))\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?sift\.(\w+)\s*\(', s_clean, re.I)
         if m:
             objs.pop(('function', m.group(1)), None)    # dropped to be created again with another result
             first_types.pop(m.group(1), None)
@@ -283,15 +283,20 @@ chain = sorted(set(versions) | {'.'.join(map(str, to)) for to, _, _ in updates} 
 
 since = {}
 for v in chain:
-    o, _ = scan(*scripts(v))
+    if v == latest:
+        previous_types = first_types.copy()
+    o, descriptions = scan(*scripts(v))
+    if v == latest:
+        objs, comments = o, descriptions
     for k in o:
         since.setdefault(k, v)
-objs, comments = scan(*scripts(latest))
 
 upgrades = {}
 for f in sorted(os.listdir(os.path.join(ROOT, 'sql'))):
     if re.fullmatch(r'pg_sift--[\d.]+--%s\.sql' % re.escape(latest), f):
+        first_types = previous_types.copy()
         upgrades.update(scan('sql/' + f)[1])
+first_types = previous_types
 before = scan(*scripts(chain[chain.index(latest) - 1]))[1]   # a comment the previous version has already is on an updated install
 for k, text in comments.items():
     if upgrades.get(k) != text and before.get(k) != text:

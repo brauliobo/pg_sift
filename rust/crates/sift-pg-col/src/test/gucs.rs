@@ -23,6 +23,7 @@ pub static SIFT_TEST_COL_SPOOL_RANGES: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_eq_sel_cnt: AtomicI64 = AtomicI64::new(0);
 pub static SIFT_TEST_COL_BUILD_PEAK_KB: AtomicI32 = AtomicI32::new(0);
+pub static SIFT_TEST_SCOPE_OMIT_MEMBERS: AtomicBool = AtomicBool::new(false);
 pub static SIFT_TEST_COL_BUILD_PEAK_LOG: AtomicBool = AtomicBool::new(false);
 pub static SIFT_TEST_COL_BUILD_RUNS: AtomicI32 = AtomicI32::new(0);
 pub static SIFT_TEST_COL_BUILD_RUNS_OVERLAP: AtomicBool = AtomicBool::new(false);
@@ -153,6 +154,7 @@ pub unsafe fn define_test_settings() {
         (c"sift.test_col_wbuf_key_range", c"Testing: the pages of the write buffers of an integer key_cut index hold the range of their keys.", &raw mut sift_col_wbuf_key_range, true),
         (c"sift.test_col_auto_connect", c"Testing: CREATE INDEX connects an index to the sift_col indexes its foreign keys reference.", &raw mut sift_col_auto_connect, true),
         (c"sift.test_derived_change_audit", c"Testing: a derived refresh checks again each source it took for unchanged since the last complete refresh, and fails if one changed.", &raw mut sift_test_derived_change_audit, false),
+        (c"sift.test_scope_omit_members", c"Testing: omit members from whole-granule scope summaries.", SIFT_TEST_SCOPE_OMIT_MEMBERS.as_ptr(), false),
         (c"sift.test_scope_no_dsets", c"Testing: build scope summaries without SIFT_SMETA_DSETS (legacy summary without distinct sets).", &raw mut sift_test_scope_no_dsets, false),
         (c"sift.test_scope_no_checkpoint_diff", c"Testing: a scope refresh whose journals cannot name the pair changes does not compare the pair checkpoint of the summary with the live pairs, and rebuilds the summary.", &raw mut sift_test_scope_no_checkpoint_diff, false),
     ];

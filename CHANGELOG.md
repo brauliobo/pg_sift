@@ -9,6 +9,8 @@ This file is the changelog of the PostgreSQL extension. The SQLite extension (`s
 
 ## Unreleased
 
+- Added: `sift.check` and `sift.verify` accept `summaries => true` to compare scope aggregates with the visible rows and report missing distinct members.
+
 - Fixed: table: col: a `DELETE` and the change of the part list of a Format Major 2 `sift_table` or `sift_col` index read the list of parts page by page. They held the whole list, several times, so the memory of a write statement grew with the number of parts of the table, not with the rows it wrote.
 - Fixed: col: an equality or `IN` on a `text` column of a `sift_col` index of Format Major 2 finds its rows again. The build wrote the point directory of such a column with another hash than the lookup uses, so the index gave no row. Affected are indexes that 6.0.0rc19 to 6.0.0rc22 built: `UNIQUE` ones on an included column, with no option set, and ones with a `key_order` (`'auto'` too) that the build split into several key ranges. `sift.check` does not find them. The upgrade does not repair an index: run `REINDEX INDEX CONCURRENTLY` on every `sift_col` index in Format Major 2 that one of these release candidates built (test `col/point_lookup_unique_include`).
 - Fixed: col: `LIKE` and `=` find their rows again through a `skip_index = 'column: trigram'` filter of a `UNIQUE` `sift_col` index, or of one with a `key_order` that the build split into several key ranges. The build wrote the filter with another hash than the scan uses and without folding case, so the scan skipped granules that hold matches. Affected are indexes that 6.0.0rc19 to 6.0.0rc22 built; `sift.check` does not find them, and they need the same `REINDEX` (test `col/skip_index_trigram_builds`).

@@ -74,6 +74,11 @@ impl CubeRows {
             rows.want_extra = if rings > 1 { ((1u32 << (rings - 1)) - 1) as u8 } else { 0 };
             rows.want_filter = p.excl_leaf >= 0;
             decode_sel(p, slot, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH, &mut rows);
+            #[cfg(feature = "testing")]
+            if sift_pg_col::test::gucs::SIFT_TEST_SCOPE_OMIT_MEMBERS.load(core::sync::atomic::Ordering::Relaxed) {
+                rows.member = ptr::null();
+                rows.member_null = ptr::null();
+            }
             Self(rows)
         }
     }

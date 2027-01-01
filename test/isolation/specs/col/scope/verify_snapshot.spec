@@ -28,7 +28,7 @@ teardown
 
 session reader
 step rbegin	{ BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS snapshot_taken FROM iso_facts WHERE id = 1; }
-step rverify	{ SELECT scope_key, problem, detail FROM sift.col_scope_verify('iso_facts_col', 50) ORDER BY scope_key; }
+step rverify	{ SELECT scope_key, problem, detail FROM sift.col_scope_verify('iso_facts_col', 50) ORDER BY scope_key; SELECT problem FROM sift.check('iso_facts_col', summaries => true); }
 step rsetting	{ SHOW sift.enable_agg; }
 step rend	{ COMMIT; }
 

@@ -57,27 +57,6 @@ DO $$ BEGIN
 	END IF;
 END $$;
 
-CREATE OR REPLACE FUNCTION sift.check(index regclass DEFAULT NULL, heapallindexed bool DEFAULT false, max_problems int DEFAULT 100)
-RETURNS TABLE (index regclass, segment bigint, problem text, detail text) LANGUAGE sql VOLATILE SET search_path = pg_catalog, sift, pg_temp AS $$
-	-- $1 index, $2 heapallindexed, $3 max_problems (CHECK is a keyword: no qualifying with the function name)
-	SELECT r.index, r.segment, r.problem, r.detail
-	FROM (SELECT o.oid
-		  FROM pg_catalog.pg_class o
-		  JOIN pg_catalog.pg_am a ON a.oid = o.relam
-		  LEFT JOIN pg_catalog.pg_index i ON i.indexrelid = o.oid
-		  WHERE CASE WHEN o.oid = $1 THEN true -- with $2 a table brings its Sift indexes
-				ELSE ($1 IS NULL OR ($2 AND i.indrelid = $1))
-					 AND a.amname IN ('sift', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope') AND o.relkind IN ('i', 'r', 'm')
-					 AND (i.indexrelid IS NULL OR (i.indisvalid AND i.indisready))
-					 AND (o.relpersistence <> 't' OR o.relnamespace = pg_catalog.pg_my_temp_schema())
-					 AND (o.relpersistence <> 'u' OR NOT pg_catalog.pg_is_in_recovery())
-					 AND pg_catalog.has_table_privilege(coalesce(i.indrelid, o.oid), 'MAINTAIN')
-				END
-		  ORDER BY o.oid) c,
-		 LATERAL sift._check(c.oid, $2, $3) r
-	LIMIT $3
-$$;
-
 CREATE OR REPLACE FUNCTION sift.suggest_indexes()
 RETURNS TABLE (relation regclass, reason text, scans bigint, units bigint, ddl text)
 AS 'MODULE_PATHNAME', 'sift_suggest_indexes' LANGUAGE C VOLATILE;
