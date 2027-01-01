@@ -177,6 +177,7 @@ sift_pg_base::from_zeros!(CDvHorizon);
 const _: () = assert!(core::mem::size_of::<CDvWalk>() == 72);
 const _: () = assert!(core::mem::size_of::<CDvMask>() == 16);
 const _: () = assert!(core::mem::size_of::<CDvHorizon>() == 552);
+const _: () = assert!(core::mem::offset_of!(CDvHorizon, ops) == 528);
 #[inline]
 pub(crate) fn xid_is_valid(x: u32) -> bool {
     x != 0

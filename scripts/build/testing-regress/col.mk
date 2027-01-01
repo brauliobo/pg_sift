@@ -94,6 +94,7 @@ TESTING_REGRESS += col/f1/par_morsel_reuse
 TESTING_REGRESS += col/f1/star_part_preserved
 TESTING_REGRESS += col/f2/derived_base_errors
 TESTING_REGRESS += col/f2/derived_delta_inputs
+TESTING_REGRESS += col/f2/derived_dv_horizon
 TESTING_REGRESS += col/f2/derived_health_coldelta_lag
 TESTING_REGRESS += col/f2/derived_incremental
 TESTING_REGRESS += col/f2/derived_inspection

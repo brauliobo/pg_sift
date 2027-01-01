@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_dvd_deserialize(
                 part_gen,
                 dv_gen,
                 granule_rows,
-                ops,
+                ops: &*ops,
                 why,
                 out: dv,
             })

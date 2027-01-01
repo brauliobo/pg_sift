@@ -11,18 +11,20 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 #[derive(Debug)]
-pub struct SiftR3DvdDeserializeArgs {
+pub struct SiftR3DvdDeserializeArgs<'a> {
     pub bytes: *const c_char,
     pub len: u32,
     pub part_gen: u64,
     pub dv_gen: u64,
     pub granule_rows: *const u16,
-    pub ops: *const CDvOps,
+    pub ops: &'a CDvOps,
     pub why: *mut *const c_char,
     pub out: *mut *mut CDv,
 }
 pub unsafe fn sift_r3_dvd_deserialize(
-    SiftR3DvdDeserializeArgs { bytes, len, part_gen, dv_gen, granule_rows, ops, why, out }: SiftR3DvdDeserializeArgs,
+    SiftR3DvdDeserializeArgs { bytes, len, part_gen, dv_gen, granule_rows, ops, why, out }: SiftR3DvdDeserializeArgs<
+        '_,
+    >,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut base_len = 0u32;
@@ -66,7 +68,7 @@ pub unsafe fn sift_r3_dvd_deserialize(
             }
         }
         if error.is_null() && base_len < len {
-            error = dvd_read_tail_impl(&mut *dv, tail, granule_rows, &*ops)?;
+            error = dvd_read_tail_impl(&mut *dv, tail, granule_rows, ops)?;
         }
         if !error.is_null() {
             for i in 0..(*dv).ndirty as usize {
@@ -151,7 +153,7 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
                 part_gen: h.part_gen,
                 dv_gen: h.dv_gen,
                 granule_rows: grows.as_ptr(),
-                ops,
+                ops: &*ops,
                 why,
                 out,
             })?;

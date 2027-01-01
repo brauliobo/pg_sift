@@ -210,6 +210,63 @@ fn encode_chunks(out: &mut Vec<u8>, h: &mut CDvHeaderData, marks: &mut [CDvMark]
     }
     true
 }
+#[cfg(feature = "testing")]
+pub fn test_baseline_tail(base: &[u8]) -> Result<Vec<u8>, SiftError> {
+    use super::SIFT_DV_ARRAY16;
+    use crate::storage::l0::ops::pg::calls::top_xid;
+    use sift_f2_l0::delvec_codec::dv_base_crc;
+    fn chunk<const N: usize>(bytes: &[u8], at: usize) -> Result<[u8; N], SiftError> {
+        bytes
+            .get(at..at + N)
+            .ok_or_else(|| SiftError::invariant("short test baseline"))?
+            .try_into()
+            .map_err(|_| SiftError::invariant("short test baseline"))
+    }
+    fn put(bytes: &mut [u8], at: usize, raw: &[u8]) -> Result<(), SiftError> {
+        bytes
+            .get_mut(at..at + raw.len())
+            .ok_or_else(|| SiftError::invariant("short test baseline"))?
+            .copy_from_slice(raw);
+        Ok(())
+    }
+    let mut h = CDvHeaderData {
+        version: u16::from_ne_bytes(chunk(base, core::mem::offset_of!(CDvHeaderData, version))?),
+        flags: u16::from_ne_bytes(chunk(base, core::mem::offset_of!(CDvHeaderData, flags))?),
+        ngranules: u32::from_ne_bytes(chunk(base, core::mem::offset_of!(CDvHeaderData, ngranules))?),
+        xid_min: u64::from_ne_bytes(chunk(base, core::mem::offset_of!(CDvHeaderData, xid_min))?),
+        xid_max: u64::from_ne_bytes(chunk(base, core::mem::offset_of!(CDvHeaderData, xid_max))?),
+        ndirty_granules: u32::from_ne_bytes(chunk(base, core::mem::offset_of!(CDvHeaderData, ndirty_granules))?),
+        stream_len: u32::from_ne_bytes(chunk(base, core::mem::offset_of!(CDvHeaderData, stream_len))?),
+        pad: u32::from_ne_bytes(chunk(base, core::mem::offset_of!(CDvHeaderData, pad))?),
+        ..Default::default()
+    };
+    let at = super::dv_entries_off(&h, base)?;
+    let granule = u32::from_ne_bytes(chunk(base, at + core::mem::offset_of!(super::CDvGranuleEntry, granule_id))?);
+    let kind = u16::from_ne_bytes(chunk(base, at + core::mem::offset_of!(super::CDvGranuleEntry, kind))?);
+    let ndead = u16::from_ne_bytes(chunk(base, at + core::mem::offset_of!(super::CDvGranuleEntry, ndead))?);
+    let payload_off = u32::from_ne_bytes(chunk(base, at + core::mem::offset_of!(super::CDvGranuleEntry, payload_off))?);
+    if h.ndirty_granules != 1 || kind != SIFT_DV_ARRAY16 || ndead != 2 {
+        return Err(SiftError::invariant("expected two settled test deletes in one granule"));
+    }
+    let row = u16::from_ne_bytes(chunk(base, payload_off as usize + 2)?);
+    let mark = CDvMark { granule, row, xmax: top_xid()?, ..Default::default() };
+    let mut bytes = base.to_vec();
+    h.pad = h.stream_len;
+    h.flags |= SIFT_DV_FLAG_DELTA_TAIL;
+    if !encode_chunks(&mut bytes, &mut h, &mut [mark], usize::MAX) {
+        return Err(SiftError::invariant("cannot encode test delete"));
+    }
+    h.stream_len = bytes.len() as u32;
+    put(&mut bytes, at + core::mem::offset_of!(super::CDvGranuleEntry, ndead), &1u16.to_ne_bytes())?;
+    h.crc32c = dv_base_crc(&bytes, base.len())?;
+    put(&mut bytes, core::mem::offset_of!(CDvHeaderData, flags), &h.flags.to_ne_bytes())?;
+    put(&mut bytes, core::mem::offset_of!(CDvHeaderData, crc32c), &h.crc32c.to_ne_bytes())?;
+    put(&mut bytes, core::mem::offset_of!(CDvHeaderData, xid_min), &h.xid_min.to_ne_bytes())?;
+    put(&mut bytes, core::mem::offset_of!(CDvHeaderData, xid_max), &h.xid_max.to_ne_bytes())?;
+    put(&mut bytes, core::mem::offset_of!(CDvHeaderData, stream_len), &h.stream_len.to_ne_bytes())?;
+    put(&mut bytes, core::mem::offset_of!(CDvHeaderData, pad), &h.pad.to_ne_bytes())?;
+    Ok(bytes)
+}
 pub unsafe fn sift_r3_dv_prepare_delta(
     d: &CSiftPartDesc,
     img: &CDvImage,

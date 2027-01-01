@@ -283,6 +283,8 @@ typedef struct SiftDvHorizon
 	SiftXidHorizonCache hc;
 	SiftDvOps	ops;
 } SiftDvHorizon;
+StaticAssertDecl(sizeof(SiftDvHorizon) == 552, "SiftDvHorizon size");
+StaticAssertDecl(offsetof(SiftDvHorizon, ops) == 528, "SiftDvHorizon ops offset");
 extern void sift_dvd_horizon_open(SiftDvHorizon *h);
 typedef struct SiftDvAppend SiftDvAppend;
 #ifdef SIFT_TESTING

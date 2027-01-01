@@ -558,9 +558,21 @@ pub(crate) unsafe fn part_baseline_inner(
         call_eb(|eb| {
             let _ = sift_r3_part_read_section(stored.index, part.cast(), SEC_DELVEC, &mut len, &mut hdr_p, eb);
         })?;
-        use sift_pg_f2_storage::storage::l0::delvec::CDvHeaderData;
+        use sift_pg_base::zero::FromZeros;
+        use sift_pg_f2_storage::storage::l0::delvec::{CDvHeaderData, CDvHorizon};
         if hdr_p.is_null() || len < size_of::<CDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
             return Ok(ptr::null());
+        }
+        #[cfg(feature = "testing")]
+        let tail;
+        #[cfg(feature = "testing")]
+        if sift_pg_f2_storage::storage::l0::ops::pg::calls::test_fails(c"preagg_dv_tail") {
+            tail = sift_pg_f2_storage::storage::l0::delvec::test_baseline_tail(sift_pg_base::guard::opt_slice(
+                hdr_p.cast(),
+                len as usize,
+            ))?;
+            hdr_p = tail.as_ptr().cast_mut().cast();
+            len = tail.len() as u64;
         }
         let hdr = &*hdr_p.cast::<CDvHeaderData>();
         if hdr.ngranules != ng
@@ -575,8 +587,8 @@ pub(crate) unsafe fn part_baseline_inner(
         for g in 0..ng {
             *rows.add(g as usize) = gds_nrows(dir.cast(), g) as u16;
         }
-        let mut hz = [0u8; 552];
-        pp_dvd_horizon_open(hz.as_mut_ptr().cast())?;
+        let mut hz = CDvHorizon::new_zeroed();
+        pp_dvd_horizon_open(&mut hz)?;
         let mut why = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();
         sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
@@ -585,10 +597,16 @@ pub(crate) unsafe fn part_baseline_inner(
             part_gen: rr.link.src_gen,
             dv_gen: hdr.dv_gen,
             granule_rows: rows,
-            ops: hz.as_ptr().cast(),
+            ops: &hz.ops,
             why: &mut why,
             out: ptr::addr_of_mut!(dv_out).cast(),
         })?;
+        if !why.is_null() {
+            let reason = sift_pg_base::guard::opt_cstr(why).unwrap_or("damaged");
+            return Err(sift_pg_f2_storage::storage::common::corrupt_err(format!(
+                "The baseline deletion vector is damaged: {reason}."
+            )));
+        }
         Ok(dv_out)
     }
 }
