@@ -14,7 +14,7 @@ use crate::plan::join::pg::{
     CSiftAggKey, ExprMutate, bms_is_member, bms_members, bms_num_members, list_first, list_len, list_make_ptrs,
     list_member_oid, list_nth, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info, u64_p,
 };
-use crate::plan::pb::cost;
+use crate::plan::pb::{cost, host_ref};
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -274,7 +274,7 @@ fn add_push_path(
         let groups = if spec.keys.count() == 0 {
             1.0
         } else {
-            let gexprs = crate::plan::pb::core::group_exprs_of_rs(root.cast())?.cast::<sift_abi::PgList>();
+            let gexprs = PgListRef::from_raw(crate::plan::pb::core::group_exprs_of_rs(root.cast())?.cast());
             cost::card_group_estimate_rs(
                 PgRef::from_raw(root),
                 PgRef::from_raw(j.fact),
@@ -354,7 +354,9 @@ fn add_push_path(
         let having_sel = if having == 0 {
             1.0
         } else {
-            crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), crate::pg::node_ptr(having).cast(), 0)?
+            let (planner_root, quals) =
+                (PgRef::from_raw(root.cast()), PgListRef::from_raw(crate::pg::node_ptr(having).cast()));
+            crate::plan::pb::cost_scan::quals_sel_rs(planner_root, quals, 0)?
         };
         let (startup, total, est_rows) = push_path_costs(
             dim_total,
@@ -556,8 +558,9 @@ pub fn skew_charge(
     let hash_budget = join_host::ext::budgets(0)?[0];
     let small_rows = f64::from_bits(join_host::structs::relation_size(small.as_ptr().cast())?[0]);
     let fact_rows = f64::from_bits(join_host::structs::relation_size(fact.as_ptr().cast())?[0]);
-    let skew =
-        crate::plan::pb::price::key_skew_or_excess(root.as_ptr().cast(), fact.as_ptr().cast(), att as i16, None)?;
+    let (planner_root, fact_rel) =
+        (host_ref(root.cast::<sys::PlannerInfo>()), host_ref(fact.cast::<sys::RelOptInfo>()));
+    let skew = crate::plan::pb::price::key_skew_or_excess(planner_root, fact_rel, att as i16, None)?;
     Ok(push_skew_charge(small_rows, hash_budget, skew, fact_rows, input_rows))
 }
 pub fn charge_probes(
@@ -817,12 +820,10 @@ pub(crate) fn join_push_paths_impl(
         }
         .cast();
         let mut charged = 1.0;
-        let guess = crate::plan::pb::cost_share::export_lookup_keys_guess(
-            r.cast(),
-            unsafe { PgRef::from_raw(fact.cast()) },
-            dim.cast(),
-            j.fact_attno as i16,
-        )?;
+        // SAFETY: the planner state, the fact relation and the dimension are live.
+        let (planner_root, fact_rel, lookup) =
+            unsafe { (PgRef::from_raw(r.cast()), PgRef::from_raw(fact.cast()), PgRef::from_raw(dim.cast())) };
+        let guess = crate::plan::pb::cost::lookup_keys_guess_rs(planner_root, fact_rel, j.fact_attno as i16, lookup)?;
         if guess <= 1.0 {
             let g = skew_charge(root_n, fact_r, j.fact_attno, dim_r, input_rows)?;
             charge_probes(fact_r, g, &mut charged, out_n)?;

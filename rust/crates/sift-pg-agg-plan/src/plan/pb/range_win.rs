@@ -2,18 +2,18 @@ use super::backend::query;
 use super::range::{range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var};
 use super::{
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, list_first, list_len, list_nth, node_tag,
-    pg_equal, walk_query_tree,
+    opt_abi, pg_equal, sys_ref, walk_query_tree,
 };
 use crate::hooks::{
     scope_spec_extra_ints, scope_spec_ints, sift_rs_scope_spec_unpack_extra_body,
     sift_rs_scope_spec_unpack_extra_counts, sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
     sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok, sift_rs_win_validate_rolling_frame,
 };
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::CScopeSpec;
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
-    TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC,
+    TAG_CONST, TAG_WINDOWFUNC,
 };
 use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
 use crate::plan::host::exec::bridge;
@@ -30,168 +30,158 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
 use sift_pg_agg_exec::win::stream_abi;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_sys::pg as sys;
+use sift_pg_sys::pg::{self as sys, NodeTag};
 use sift_vec::scope_plan::rewrite_keyrels::{ScopeKeys, ScopeRewrite, run_scope_rewrite};
 use std::collections::HashSet;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
 const FRAMEOPTION_ROWS: i32 = 0x00004;
 use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
-fn period_const_day(c: NodeOpt<'_>) -> Option<f64> {
-    if c.is_none() || node_tag(c.as_ptr()) != TAG_CONST {
-        return None;
-    }
-    let ci = query::const_info(c.as_ptr());
-    if ci.is_null != 0 {
-        return None;
-    }
-    match ci.typid as u32 {
-        DATEOID => Some(ci.integer as f64),
-        TIMESTAMPOID | TIMESTAMPTZOID => Some((ci.integer as f64 / USECS_PER_DAY_F).floor()),
+fn period_const_day(c: Option<PgRef<'_, sys::Node>>) -> Option<f64> {
+    let constant = c?.cast::<sys::Const>().filter(|k| !k.constisnull())?;
+    let value = super::card::const_integer(constant) as f64;
+    match constant.consttype() {
+        DATEOID => Some(value),
+        TIMESTAMPOID | TIMESTAMPTZOID => Some((value / USECS_PER_DAY_F).floor()),
         _ => None,
     }
 }
-pub(super) fn range_join_periods_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    spec: *mut PgNode,
-    att_out: *mut PgNode,
-    cb: *mut PgNode,
-    ctx: *mut PgNode,
-    wd_out: *mut PgNode,
-    cs_out: *mut PgNode,
-) -> Result<bool, SiftError> {
-    unsafe {
-        if root.is_null() || rel.is_null() || spec.is_null() {
-            return Ok(false);
+/// The attribute whose periods bound the range joins, their days and what `cb` charges for them.
+#[derive(Default)]
+pub(super) struct JoinPeriods {
+    pub att: i16,
+    pub window_days: f64,
+    pub cost: f64,
+}
+type Var<'a> = PgRef<'a, sys::Var>;
+/// The bound variables that the comparisons of a relation's join clauses put on one column.
+#[derive(Default)]
+struct Bounds<'a> {
+    lo: Option<(Var<'a>, bool)>,
+    hi: Option<(Var<'a>, bool)>,
+    att: i16,
+}
+impl<'a> Bounds<'a> {
+    fn add(&mut self, op: PgRef<'a, sys::OpExpr>, relid: u32) -> Result<(), SiftError> {
+        let args = op.args();
+        let (Some(col), Some(other)) = (range_join_strip_var(args.get(0)), range_join_strip_var(args.get(1))) else {
+            return Ok(());
+        };
+        if col.varno() as u32 != relid || other.varno() as u32 == relid || other.varattno() <= 0 {
+            return Ok(());
         }
-        let sp = &*spec.cast::<CSiftAggSpec>();
-        if sp.ext.is_null() {
-            return Ok(false);
+        let strategy = backend::win_scope::range_win::compare_type(op.opno().into(), col.vartype().into())?;
+        match strategy {
+            4 | 5 => self.lo = Some((other, strategy == 5)),
+            1 | 2 => self.hi = Some((other, strategy == 1)),
+            _ => return Ok(()),
         }
-        let ext = &*sp.ext;
-        let ndims = ext.ndims;
-        if ndims <= 0 {
-            return Ok(false);
-        }
-        let ri = query::rel_info(rel.cast());
-        let relid = ri.relid as u32;
-        let rli = query::rel_lists(rel.cast());
-        let joininfo = rli.joins;
-        let pi = query::planner_info(root);
-        let nrels = pi.array_size as u32;
-        let (mut window_days, mut cb_sum) = (0.0f64, 0.0f64);
-        let mut found_att = 0i16;
-        for d in 0..(ndims as usize) {
-            let xd = &ext.dim[d];
-            if xd.mode != 5 || xd.fsrc[0] != 0 || xd.kx[0] != 0 {
-                continue; // only SAGG_J_RANGE_SMALL (= 5)
-            }
-            let mut lo_var: *const PgNode = ptr::null();
-            let mut hi_var: *const PgNode = ptr::null();
-            let mut pair_att = 0i16;
-            let (mut lo_strict, mut hi_strict) = (false, false);
-            for elem in list_iter_ptr::<PgNode>((joininfo).cast()) {
-                let rii = query::restrict_info(elem);
-                let cl = rii.clause;
-                if node_tag(cl) != TAG_OPEXPR {
-                    continue;
-                }
-                let oi = query::tail::op_func_info(cl);
-                if list_len(oi.args) != 2 {
-                    continue;
-                }
-                if let Some((col, other)) = range_join_clause_vars(cl.cast_const().cast(), relid) {
-                    if let Some(ranges) = range_join_dim_range_consts(PgRef::from_raw(root), PgRef::from_raw(other))? {
-                        let cvi = query::var_info(col);
-                        for item in list_iter_ptr::<PgNode>((ranges).cast()) {
-                            let dv = crate::plan::host::pg::range_dates(PgRef::from_raw(item))?;
-                            if dv.valid != 0 && dv.hi >= dv.lo {
-                                window_days += dv.hi - dv.lo + 1.0;
-                                cb_sum += invoke_period_cb(PgRef::from_raw(cb), PgRef::from_raw(ctx), dv.lo, dv.hi)?;
-                                found_att = cvi.attno as i16;
-                            }
-                        }
-                    }
-                    continue;
-                }
-                let col = range_join_strip_var(list_first(oi.args));
-                let other = range_join_strip_var(list_nth(oi.args, 1));
-                if col.is_null() || other.is_null() {
-                    continue;
-                }
-                let cvi = query::var_info(col);
-                let ovi = query::var_info(other);
-                if cvi.varno as u32 != relid || ovi.varno as u32 == relid || ovi.attno <= 0 {
-                    continue;
-                }
-                let strategy = backend::win_scope::range_win::compare_type(oi.op_or_result_type, cvi.typid)?;
-                match strategy {
-                    4 | 5 => {
-                        lo_var = other;
-                        lo_strict = strategy == 5;
-                        pair_att = cvi.attno as i16;
-                    }
-                    1 | 2 => {
-                        hi_var = other;
-                        hi_strict = strategy == 1;
-                        pair_att = cvi.attno as i16;
-                    }
-                    _ => {}
-                }
-            }
-            if !lo_var.is_null() && !hi_var.is_null() {
-                let lvi = query::var_info(lo_var);
-                let hvi = query::var_info(hi_var);
-                let vn = lvi.varno as u32;
-                if vn == hvi.varno as u32 && vn > 0 && vn < nrels {
-                    let rta = query::planner_rt(root, vn as u64);
-                    if let (Some(los), Some(his)) = (
-                        range_join_list_vals(root, rta.cast(), lvi.attno as i32, false)?,
-                        range_join_list_vals(root, rta.cast(), hvi.attno as i32, false)?,
-                    ) {
-                        let nl = list_len(los);
-                        if nl > 0 && nl == list_len(his) {
-                            for (lo_n, hi_n) in
-                                list_iter_ptr::<PgNode>(los.cast()).zip(list_iter_ptr::<PgNode>(his.cast()))
-                            {
-                                let (Some(mut lo), Some(mut hi)) =
-                                    (period_const_day(PgRef::from_raw(lo_n)), period_const_day(PgRef::from_raw(hi_n)))
-                                else {
-                                    continue;
-                                };
-                                if lo_strict {
-                                    lo += 1.0;
-                                }
-                                if hi_strict {
-                                    hi -= 1.0;
-                                }
-                                if hi >= lo {
-                                    window_days += hi - lo + 1.0;
-                                    cb_sum += invoke_period_cb(PgRef::from_raw(cb), PgRef::from_raw(ctx), lo, hi)?;
-                                    found_att = pair_att;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if window_days <= 0.0 || found_att <= 0 {
-            return Ok(false);
-        }
-        if !att_out.is_null() {
-            core::ptr::write_unaligned(att_out.cast::<i16>(), found_att);
-        }
-        if !wd_out.is_null() {
-            core::ptr::write_unaligned(wd_out.cast::<f64>(), window_days);
-        }
-        if !cs_out.is_null() {
-            core::ptr::write_unaligned(cs_out.cast::<f64>(), cb_sum);
-        }
-        Ok(true)
+        self.att = col.varattno();
+        Ok(())
     }
+}
+impl JoinPeriods {
+    fn add(&mut self, att: i16, lo: f64, hi: f64, cb: NodeOpt<'_>, ctx: NodeOpt<'_>) -> Result<(), SiftError> {
+        if hi >= lo {
+            self.window_days += hi - lo + 1.0;
+            self.cost += invoke_period_cb(cb, ctx, lo, hi)?;
+            self.att = att;
+        }
+        Ok(())
+    }
+    /// The periods of one range join, from range constants or from pairs of bound constants.
+    fn join(
+        &mut self,
+        root: PlanRootOpt<'_>,
+        rel: PgRef<'_, sys::RelOptInfo>,
+        cb: NodeOpt<'_>,
+        ctx: NodeOpt<'_>,
+    ) -> Result<(), SiftError> {
+        let relid = rel.relid();
+        let mut bounds = Bounds::default();
+        for restriction in rel.joininfo().of::<sys::RestrictInfo>() {
+            let Some(clause) = restriction.clause().filter(|c| c.tag() == NodeTag::T_OpExpr) else {
+                continue;
+            };
+            let Some(op) = clause.cast::<sys::OpExpr>().filter(|op| op.args().len() == 2) else {
+                continue;
+            };
+            let Some((col, other)) = range_join_clause_vars(Some(clause), relid) else {
+                bounds.add(op, relid)?;
+                continue;
+            };
+            if let Some(ranges) = range_join_dim_range_consts(root, other)? {
+                for range in ranges {
+                    let dv = crate::plan::host::pg::range_dates(opt_abi(range))?;
+                    if dv.valid != 0 {
+                        self.add(col.varattno(), dv.lo, dv.hi, cb, ctx)?;
+                    }
+                }
+            }
+        }
+        self.bounded(root, &bounds, cb, ctx)
+    }
+    fn bounded(
+        &mut self,
+        root: PlanRootOpt<'_>,
+        bounds: &Bounds<'_>,
+        cb: NodeOpt<'_>,
+        ctx: NodeOpt<'_>,
+    ) -> Result<(), SiftError> {
+        let (Some((lo_var, lo_strict)), Some((hi_var, hi_strict)), Some(planner)) =
+            (bounds.lo, bounds.hi, sys_ref(root))
+        else {
+            return Ok(());
+        };
+        let vn = lo_var.varno() as u32;
+        if vn != hi_var.varno() as u32 || vn == 0 || vn >= planner.simple_rel_array_size().max(0) as u32 {
+            return Ok(());
+        }
+        let rte = planner.rte(vn);
+        let (Some(los), Some(his)) = (
+            range_join_list_vals(root, rte, lo_var.varattno().into(), false)?,
+            range_join_list_vals(root, rte, hi_var.varattno().into(), false)?,
+        ) else {
+            return Ok(());
+        };
+        if los.len() != his.len() {
+            return Ok(());
+        }
+        for (lo, hi) in los.iter().zip(his) {
+            let (Some(mut lo), Some(mut hi)) = (period_const_day(lo), period_const_day(hi)) else {
+                continue;
+            };
+            if lo_strict {
+                lo += 1.0;
+            }
+            if hi_strict {
+                hi -= 1.0;
+            }
+            self.add(bounds.att, lo, hi, cb, ctx)?;
+        }
+        Ok(())
+    }
+}
+pub(super) fn range_join_periods_rs(
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    spec: &CSiftAggSpec,
+    cb: NodeOpt<'_>,
+    ctx: NodeOpt<'_>,
+) -> Result<Option<JoinPeriods>, SiftError> {
+    let Some(rel) = sys_ref(rel).filter(|_| root.is_some() && !spec.ext.is_null()) else {
+        return Ok(None);
+    };
+    // SAFETY: a spec holds its extension while it is priced.
+    let ext = unsafe { &*spec.ext.cast_const() };
+    let mut periods = JoinPeriods::default();
+    for xd in &ext.dim[..ext.ndims.max(0) as usize] {
+        if xd.mode != 5 || xd.fsrc[0] != 0 || xd.kx[0] != 0 {
+            continue; // only SAGG_J_RANGE_SMALL (= 5)
+        }
+        periods.join(root, rel, cb, ctx)?;
+    }
+    Ok((periods.window_days > 0.0 && periods.att > 0).then_some(periods))
 }
 fn win_frame_off_const(n: *const PgNode) -> Option<i64> {
     if n.is_null() || node_tag(n) != TAG_CONST {
@@ -547,8 +537,8 @@ pub(super) fn win_datum_rs(s_p: NodeOpt<'_>, f: i32, v_p: NodeOpt<'_>) -> Result
 fn invoke_period_cb(cb: NodeOpt<'_>, ctx: NodeOpt<'_>, lo: f64, hi: f64) -> Result<f64, SiftError> {
     crate::plan::host::exec::bridge::combine_values(cb, ctx, lo, hi)
 }
-pub fn scope_rewrite_rs(q: *mut PgNode) -> Result<bool, SiftError> {
-    run_scope_rewrite(&PgOnlyHost, q.cast())
+pub fn scope_rewrite_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
+    run_scope_rewrite(&PgOnlyHost, q.as_ptr().cast())
 }
 pub(super) fn export_datebin_raise(s: u32) -> Result<(), SiftError> {
     crate::plan::host::pg::datebin_check(u64::from(s))

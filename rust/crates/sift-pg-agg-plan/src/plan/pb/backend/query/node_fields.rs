@@ -1,21 +1,13 @@
 use super::*;
+use crate::pg::PlanRootOpt;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
 use crate::plan::host::client::{fd_get, fd_ptr, fd_ptrs, fd_set, fd_set_ptr, field_pointer, list_node, read};
 use crate::plan::host::{inspect, snapshot};
-use core::ffi::c_void;
-use core::ptr;
+use crate::plan::pb::{Expr, sys_ref};
+use core::ffi::c_int;
 use sift_abi::{HostRelOptInfo, PgNode};
-use sift_pg_base::pg::borrow::PgRefOpt;
-#[derive(Clone, Copy, Debug)]
-pub struct BooleanExpr {
-    pub args: *mut PgNode,
-    pub kind: u64,
-}
-pub fn boolean_expr(p0: *mut PgNode) -> BooleanExpr {
-    let args = fd_ptr(p0, FD_BOOLEXPR_ARGS);
-    let bo = fd_get(p0, FD_BOOLEXPR_BOOLOP);
-    BooleanExpr { args: args, kind: bo }
-}
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 #[derive(Clone, Copy, Debug)]
 pub struct Cte {
     pub name: *mut PgNode,
@@ -26,23 +18,15 @@ pub fn cte(p0: NodeOpt<'_>) -> Cte {
     let rc = fd_get(p0.as_ptr(), FD_COMMONTABLEEXPR_CTERECURSIVE);
     Cte { name: nm, recursive: rc }
 }
-pub fn subroot(p0: *mut PgNode, p1: *mut PgNode, i0: i64) -> *mut PgNode {
-    let ids = field_pointer(p1, FD_PLANNERINFO_CTE_PLAN_IDS);
-    let sr = if i0 < list_length(ids.cast()) as i64 {
-        let pid = crate::plan::host::client::list_int(ids.cast(), i0) as i64;
-        if pid > 0 {
-            crate::plan::host::client::list_ptr(
-                field_pointer(field_pointer(p0, FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_SUBROOTS).cast(),
-                pid - 1,
-            )
-            .cast::<c_void>()
-        } else {
-            ptr::null_mut()
-        }
-    } else {
-        ptr::null_mut()
-    };
-    sr.cast()
+/// The planner state of the plan that `owner` made for its CTE number `index`.
+pub fn subroot<'a>(root: PlanRootOpt<'a>, owner: PlanRootOpt<'a>, index: usize) -> PlanRootOpt<'a> {
+    let ids = sys_ref(owner)?.cte_plan_ids().node()?.cells::<c_int>()?;
+    let id = ids.get(index).filter(|&id| id > 0)?;
+    let glob = field_pointer(root.as_ptr().cast(), FD_PLANNERINFO_GLOB);
+    let roots = field_pointer::<PgNode>(glob, FD_PLANNERGLOBAL_SUBROOTS);
+    let sub = crate::plan::host::client::list_ptr(roots.cast(), i64::from(id - 1));
+    // SAFETY: the list holds the planner state of each plan.
+    unsafe { PgRef::from_raw(sub.cast()) }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct AggregateInfo {
@@ -267,17 +251,16 @@ pub fn count_legs() {
 pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
     Ok(sift_cache_used_in_xact(used))
 }
-pub fn restriction(p0: *mut PgNode) -> *mut PgNode {
-    field_pointer(p0, FD_INDEXCLAUSE_RINFO)
+/// The restriction of an `IndexClause`, which the bindings do not describe.
+pub fn restriction(clause: Expr<'_>) -> Option<PgRef<'_, sys::RestrictInfo>> {
+    // SAFETY: an `IndexClause` points to the live `RestrictInfo` it was made from.
+    unsafe { PgRef::from_raw(field_pointer(clause.as_ptr().cast(), FD_INDEXCLAUSE_RINFO)) }
 }
-pub fn index_clause(p0: *mut PgNode) -> *mut PgNode {
-    field_pointer(field_pointer(p0, FD_INDEXCLAUSE_RINFO), FD_RESTRICTINFO_CLAUSE)
+pub fn index_clause(clause: Expr<'_>) -> Expr<'_> {
+    restriction(clause).and_then(|rinfo| rinfo.clause())
 }
-pub fn index_column(p0: *mut PgNode) -> u64 {
-    fd_get(p0, FD_INDEXCLAUSE_INDEXCOL)
-}
-pub fn subplan_id(p0: *mut PgNode) -> u64 {
-    fd_get(p0, FD_SUBPLAN_PLAN_ID)
+pub fn index_column(clause: Expr<'_>) -> u64 {
+    fd_get(clause.as_ptr().cast(), FD_INDEXCLAUSE_INDEXCOL)
 }
 pub fn range_function(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(p0, FD_RANGETBLFUNCTION_FUNCEXPR)
@@ -295,20 +278,14 @@ pub fn placeholder_id(p0: *mut PgNode) -> u64 {
     fd_get(p0, FD_PLACEHOLDERVAR_PHID)
 }
 pub(crate) use read::param_kind;
-pub fn stats_kind(p0: *mut PgNode) -> u64 {
-    fd_get(p0, FD_STATISTICEXTINFO_KIND) & 0xFF
-}
-pub fn relabel_arg(p0: *mut PgNode) -> *mut PgNode {
-    field_pointer(p0, FD_RELABELTYPE_ARG)
+pub fn stats_kind(stats: Expr<'_>) -> u64 {
+    fd_get(stats.as_ptr().cast(), FD_STATISTICEXTINFO_KIND) & 0xFF
 }
 pub fn aggregate_infos(p0: NodeOpt<'_>) -> *mut PgNode {
     field_pointer(p0.as_ptr(), FD_PLANNERINFO_AGGINFOS)
 }
 pub fn opfamily(p0: *mut PgNode, i0: i64) -> u64 {
     arr_rw(field_pointer(p0, FD_INDEXOPTINFO_OPFAMILY), 4, i0 as u64, false, 0)
-}
-pub fn index_keys(p0: *mut sift_abi::HostIndexOptInfo) -> *const core::ffi::c_int {
-    field_pointer(p0.cast::<sift_abi::PgNode>(), FD_INDEXOPTINFO_INDEXKEYS).cast()
 }
 pub fn set_target_expr(p: *mut PgNode, expr: *mut PgNode) {
     fd_set_ptr(p, FD_TARGETENTRY_EXPR, expr)

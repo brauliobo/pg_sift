@@ -73,7 +73,7 @@ pub fn custom_path(node: PgRef<'_, sys::Node>) -> Result<(u64, PgRef<'_, sys::Cu
     let is_join = m == join_cb(17)?;
     let is_sip = m == join_cb(25)?;
     let is_tt = m == join_cb(26)? || m == join_cb(27)?;
-    let ap = u64::from(crate::plan::pb::misc_plan::is_agg_path_rs(path.as_ptr().cast()));
+    let ap = u64::from(crate::plan::pb::misc_plan::is_agg_path_rs(Some(path)));
     Ok((
         u64::from(is_grp)
             | (u64::from(is_bagg) << 1)

@@ -49,11 +49,7 @@ pub fn scan_price(
             .key_expr
             .and_then(|key| key.cast::<Param>())
             .is_some_and(|param| param.paramkind() == ParamKind::PARAM_EXEC);
-    let key_array_len = if pl.spec.by_key {
-        (crate::plan::pb::card_prune::export_const_array_len(raw(pl.key_expr))? as u32) as i64 as u64 as u32
-    } else {
-        0
-    };
+    let key_array_len = if pl.spec.by_key { crate::plan::pb::card::const_array_len_rs(pl.key_expr)? } else { 0 };
     let (cpu_op, cpu_tup, _, _, rand_pg, _) = cost_snapshot()?;
     let rel_rows = f64::from_bits(scope_pg::relation_size(rel.as_ptr().cast())?[0]);
     let r = scan_price_compute(ScanPriceIn {
@@ -376,7 +372,7 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
     let nkeys = if !p.spec.by_key && !p.spec.key_array {
         1.0
     } else if p.spec.key_array {
-        let al = (crate::plan::pb::card_prune::export_const_array_len(raw(p.key_expr))? as u32) as i64 as u64 as u32;
+        let al = crate::plan::pb::card::const_array_len_rs(p.key_expr)?;
         if al > 0 { f64::from(al) } else { 10.0 }
     } else if view_nscope > 0 {
         f64::from(view_nscope)

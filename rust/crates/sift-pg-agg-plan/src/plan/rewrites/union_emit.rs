@@ -19,13 +19,15 @@ use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set};
-use crate::plan::pb::exports::{sift_agg_make_date_pli, sift_agg_union_day_shifts};
+use crate::plan::pb::exports::sift_agg_make_date_pli;
+use crate::plan::pb::misc_plan::union_day_shifts;
 use crate::plan::rewrites::flat::make_join_expr;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, DATEOID, INT4OID, INT8OID, INTERVALOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
@@ -251,17 +253,10 @@ pub fn emit_collapsed_body_impl<'pg>(
                         .cast()
                 }
                 MergeColStrategy::DayShiftValues => {
-                    let mut eptrs: Vec<*mut PgNode> = exprs.iter().map(|&e| e).collect();
-                    let mut sptrs: Vec<*mut PgNode> = vec![ptr::null_mut(); narms];
-                    let mut base_p: *mut PgNode = ptr::null_mut();
-                    sift_agg_union_day_shifts(
-                        PgRef::from_raw(eptrs.as_mut_ptr().cast()),
-                        narms as i32,
-                        PgRef::from_raw(sptrs.as_mut_ptr().cast()),
-                        PgRef::from_raw((&raw mut base_p).cast()),
-                    )?;
+                    let arm_exprs: Vec<_> = exprs.iter().map(|&e| PgRef::from_raw(e.cast())).collect();
+                    let (base, shifts) = union_day_shifts(&arm_exprs)?.unwrap_or_default();
                     for i in 0..narms {
-                        col_buf[i] = borrow_node(sptrs[i]);
+                        col_buf[i] = borrow_node(shifts.get(i).copied().flatten().as_ptr());
                     }
                     let sv = crate::pg::node_ptr(emit_values_col(
                         vals_r,
@@ -270,9 +265,7 @@ pub fn emit_collapsed_body_impl<'pg>(
                         cname.as_bytes(),
                         &col_buf,
                     )?);
-                    (sift_agg_make_date_pli(PgRef::from_raw((base_p).cast()), PgRef::from_raw((sv).cast()))
-                        .map(|p| p.cast::<PgNode>())?)
-                    .cast()
+                    (sift_agg_make_date_pli(base, PgRef::from_raw((sv).cast())).map(|p| p.cast::<PgNode>())?).cast()
                 }
                 MergeColStrategy::IntervalShiftValues { .. } => {
                     let wrap = exprs[wrap_arm as usize];

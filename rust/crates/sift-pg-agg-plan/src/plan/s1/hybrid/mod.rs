@@ -30,7 +30,7 @@ use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{create_gather_path, sift_vis_nblocks};
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 pub fn hyb_scratch_ptrs(sc: *mut PgNode) -> Result<[*mut PgNode; 5], SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
@@ -404,7 +404,9 @@ pub fn pushdown_estimate(
 ) -> Result<(), SiftError> {
     let s = if !a4.is_null() {
         let ld = crate::ile::keys_src::table_lead_impl(a3 as u32)?;
-        crate::plan::pb::price::table_prune_rs(a0.cast(), a1 as usize as u32, a2.cast(), ld)?.to_bits()
+        // SAFETY: the caller passes the planner state and a list of restrictions.
+        let (root, clauses) = unsafe { (PgRef::from_raw(a0.cast()), PgListRef::from_raw(a2.cast())) };
+        crate::plan::pb::price::table_prune_rs(root, a1 as usize as u32, clauses, ld)?.to_bits()
     } else {
         unsafe {
             sift_agg_index_prune(

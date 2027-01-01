@@ -17,7 +17,7 @@ use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::host::client::bitmap;
 use crate::plan::join::search::exports::join_std_ec_ops;
-use crate::plan::pb::read;
+use crate::plan::pb::{host_ref, read};
 use crate::plan::rewrites::path_build::{collect_params_impl, make_path_impl};
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::Ordering;
@@ -93,7 +93,9 @@ fn sip_to_fact(n: *mut PgNode, j: &SipJoin<'_>) -> Result<*mut PgNode, SiftError
 fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &SipJoin<'_>) -> Result<bool, SiftError> {
     let (root, rel) = (raw::<_, HostPlannerInfo>(planner), raw::<_, PgNode>(fact));
     let CSiftAggRelSource { reloid, heapoid, is_table, ix, .. } = *source;
-    let lead_att = crate::plan::pb::price::lead_heap_att_rs(ix)?;
+    // SAFETY: the source names a live index of the fact relation, or none.
+    let index = unsafe { PgRef::from_raw(ix.cast()) };
+    let lead_att = crate::plan::pb::price::lead_heap_att_rs(index)?;
     let mut inp = source.input;
     let slot = sip_add_key_col_impl(&mut inp, raw(j.fact_key))?;
     if slot < 0 {
@@ -139,7 +141,7 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
         let prune = if clauses.is_empty() {
             1.0
         } else {
-            crate::plan::pb::price::index_prune_rs(root, rel.cast(), ix.cast(), raw_list(clauses))?
+            crate::plan::pb::price::index_prune_rs(host_ref(Some(planner)), host_ref(Some(fact)), index, clauses)?
         };
         let cs = crate::plan::pb::core::sift_agg_cold_share(f64::from(ix_pages));
         let floor = (if cover { cover_open } else { open }).max(
@@ -236,7 +238,7 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     for clause in j.dim.baserestrictinfo().of::<sys::RestrictInfo>().filter_map(PgRef::clause) {
         dcl = list_append(dcl, sip_scan_expr(raw(clause))?)?;
     }
-    let dim_cost = read::rel_read_cost_rs(raw(j.dim))?;
+    let dim_cost = read::rel_read_cost_rs(j.dim)?;
     let total = scan + dim_cost + g.cpu_operator_cost * rel_rows;
     let mut priv_l = list_append(ptr::null_mut(), ints)?;
     priv_l = list_append(priv_l, pushed.cast())?;
@@ -347,7 +349,9 @@ fn sip_try_join(
     let kept = planner::selectivity(planner, on_key, if same_t { fact.relid() } else { 0 })?;
     let osel = planner::selectivity(planner, others, dim_relid)?;
     let share = sift_rs_sip_kept_share(dim.tuples(), keys, osel, !others.is_empty());
-    let exc = crate::plan::pb::price::key_skew_or_excess(root, rel.cast(), fk_att, Some((keys * share, share)))?;
+    let excess = Some((keys * share, share));
+    let exc =
+        crate::plan::pb::price::key_skew_or_excess(host_ref(Some(planner)), host_ref(Some(fact)), fk_att, excess)?;
     j.kept = kept * (share + exc).min(1.0);
     if j.kept > SIFT_AGG_SIP_DIM_KEEP {
         return Ok(false);

@@ -64,13 +64,13 @@ pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || refuse_why::explain_why_rs(fcinfo)) }
+    unsafe { crate::guard::run_ffi(err, || refuse_why::explain_why_rs(&*fcinfo)) }
 }
 pub unsafe extern "C" fn sift_rs_ap_agg_refusal_slugs(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || refuse_why::refusal_slugs_rs(fcinfo)) }
+    unsafe { crate::guard::run_ffi(err, || refuse_why::refusal_slugs_rs(&*fcinfo)) }
 }
 pub unsafe extern "C" fn sift_rs_ap_agg_price(
     root: *mut sift_abi::HostPlannerInfo,

@@ -1,29 +1,20 @@
 use super::backend::query;
 use super::card_groups::card_groups_rs;
 use super::cost_scan::key_pg_ndv_rs;
-use super::{
-    PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, list_first, list_len, list_nth, node_tag, pg_expr_mut, pg_lappend,
-    pg_list_free, pg_list_make1,
-};
+use super::{RelOpt, backend, host_ref, node_tag, pg_expr_mut, pg_lappend_ref, pg_list_free, pg_list_make1, sys_ref};
 use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
-use crate::plan::consts::{
-    RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION_WORD as RTE_RELATION,
-    RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES, SIFT_CSTAT_HAS_NDV, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR,
-};
+use crate::plan::consts::{RELOPT_BASEREL, RELOPT_JOINREL, SIFT_CSTAT_HAS_NDV, TAG_VAR};
 use crate::plan::cost::pricing::sift_rs_f6_lookups_guess;
 use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, CardStatsView, snapshot_cost_params};
-use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_cost::card_stats::{card_ndv, card_ndv_multi};
 use sift_cost::{group_spill_cost_exact, lookup_keys_guess};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_sys::pg::Node;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_sys::pg::{self as sys, Node, NodeTag, RTEKind};
 use sift_plan_ir::{PgColStatIr, PgCostParams};
 const STATS_EXT_NDISTINCT: u64 = b'd' as u64;
 pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
@@ -32,20 +23,13 @@ pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
         _ => None,
     }
 }
-pub fn card_leaf_rs(ix: *const HostIndexOptInfo, col: i32) -> Result<i32, SiftError> {
-    let ii = query::index_info(ix.cast());
-    let ca = backend::sift_range::index_paths::cardinality_leaf(col as i64, ii.oid)?;
-    Ok(ca as i32)
+pub fn card_leaf_rs(ix: PlanIndexOpt<'_>, col: i32) -> Result<i32, SiftError> {
+    let oid = sys_ref(ix).map_or(0, |index| index.indexoid());
+    Ok(backend::sift_range::index_paths::cardinality_leaf(col as i64, oid.into())? as i32)
 }
 pub fn card_ndistinct_stats_rs(rel: PlanRelOpt<'_>) -> bool {
-    let rli = query::rel_lists(rel.as_ptr().cast());
-    let statlist = rli.stats;
-    for item in crate::plan::host::client::list_ptrs((statlist).cast()) {
-        if query::node_fields::stats_kind(item) == STATS_EXT_NDISTINCT {
-            return true;
-        }
-    }
-    false
+    let stats = sys_ref(rel).map_or(PgListRef::NIL, |rel| rel.statlist());
+    stats.iter().any(|item| query::node_fields::stats_kind(item) == STATS_EXT_NDISTINCT)
 }
 pub fn card_mixed_groups_rs(
     root: PlanRootOpt<'_>,
@@ -69,16 +53,15 @@ pub fn card_group_estimate_rs(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
-    group_exprs: *mut sift_abi::PgList,
+    group_exprs: PgListRef<'_, Node>,
     rows: f64,
 ) -> Result<f64, SiftError> {
-    let view = super::price::index_view(ix.as_ptr())?;
-    let groups =
-        card_groups_rs(root, rel, ix, view, unsafe { PgListRef::from_raw(group_exprs.cast()) }, rows.max(1.0))?;
+    let view = super::price::index_view(ix)?;
+    let groups = card_groups_rs(root, rel, ix, view, group_exprs, rows.max(1.0))?;
     if groups >= 1.0 {
         return Ok(groups);
     }
-    pg::estimate_groups(root.as_ptr().cast(), group_exprs.cast(), rows)
+    pg::estimate_groups(root.as_ptr().cast(), group_exprs.as_ptr().cast(), rows)
 }
 pub fn group_spill_cost_rs(spec: &CSiftAggSpec, groups: f64, rows: f64) -> Result<(f64, f64), SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
@@ -168,163 +151,128 @@ pub fn preagg_answered_rs(
     if ca == 0 {
         return Ok(0.0);
     }
-    let ri = query::rel_info(rel.as_ptr().cast());
-    let relid = ri.relid as u32;
-    let rli = query::rel_lists(rel.as_ptr().cast());
-    let mut quals: *mut PgNode = ptr::null_mut();
-    for item in crate::plan::host::client::list_ptrs((rli.restrictions).cast()) {
-        let rii = query::restrict_info(item.cast());
-        quals =
-            pg_lappend(quals, probe_qual_mut(unsafe { PgRef::from_raw(rii.clause.cast()) }, relid)?.as_ptr().cast())?;
+    let target = sys_ref(rel);
+    let relid = target.map_or(0, |rel| rel.relid());
+    let restrictions = target.map_or(PgListRef::NIL, |rel| rel.baserestrictinfo());
+    let mut quals = PgListRef::NIL;
+    for restriction in restrictions.of::<sys::RestrictInfo>() {
+        quals = pg_lappend_ref(quals, probe_qual_mut(restriction.clause(), relid)?)?;
     }
     let ans = backend::sift_range::index_paths::index_selectivity(
         ix,
         unsafe { PgRef::from_raw(ptr::from_ref(spec).cast_mut().cast()) },
-        quals.cast(),
+        quals.as_ptr().cast(),
     )?;
     Ok(ans)
 }
-pub fn cte_root_rs(root: *mut HostPlannerInfo, rte: *mut PgNode) -> *mut HostPlannerInfo {
-    unsafe {
-        let rti = query::rte_info(rte.cast());
-        let levelsup = rti.levelsup;
-        let ctename_p = rti.cte_name.cast::<c_char>();
-        let mut owner = root;
-        for _ in 0..levelsup {
-            if owner.is_null() {
-                return ptr::null_mut();
-            }
-            let pi = query::planner_info(owner);
-            owner = pi.parent_root.cast();
-        }
-        if owner.is_null() || ctename_p.is_null() {
-            return ptr::null_mut();
-        }
-        let target = CStr::from_ptr(ctename_p).to_bytes();
-        let pi = query::planner_info(owner);
-        let ql = query::query_lists(pi.parse.cast());
-        let ctes = ql.ctes;
-        for (ndx, cte) in list_iter_ptr::<PgNode>(ctes.cast()).enumerate() {
-            let ci = query::node_fields::cte(PgRef::from_raw(cte));
-            let nm = ci.name.cast::<c_char>();
-            if !nm.is_null() && CStr::from_ptr(nm).to_bytes() == target {
-                if ci.recursive != 0 {
-                    return ptr::null_mut();
-                }
-                return query::node_fields::subroot(root.cast(), owner.cast(), ndx as i64).cast();
-            }
-        }
-        ptr::null_mut()
+pub fn cte_root_rs<'a>(root: PlanRootOpt<'a>, rte: Option<PgRef<'a, sys::RangeTblEntry>>) -> PlanRootOpt<'a> {
+    let (rte, mut owner) = (rte?, sys_ref(root));
+    for _ in 0..rte.ctelevelsup() {
+        owner = owner?.parent_root();
     }
+    let (owner, target) = (owner?, rte.ctename()?);
+    let mut ctes = owner.parse()?.cte_list().iter().enumerate();
+    let (index, cte) = ctes.find_map(|(index, cte)| {
+        let cte = cte?.cast::<sys::CommonTableExpr>()?;
+        (cte.ctename() == Some(target)).then_some((index, cte))
+    })?;
+    if cte.cterecursive() {
+        return None;
+    }
+    query::node_fields::subroot(root, host_ref(Some(owner)), index)
 }
-fn filter_counted(root: PlanRootOpt<'_>, ri: *const PgNode) -> Result<bool, SiftError> {
-    let rii = query::restrict_info(ri.cast());
-    let cl = rii.clause;
-    let tag = node_tag(cl);
-    if tag != TAG_OPEXPR && tag != TAG_SAOP {
+fn filter_counted(root: PlanRootOpt<'_>, restriction: PgRef<'_, sys::RestrictInfo>) -> Result<bool, SiftError> {
+    let args = match restriction.clause() {
+        Some(clause) if clause.tag() == NodeTag::T_OpExpr => clause.cast::<sys::OpExpr>().map(|op| op.args()),
+        Some(clause) => clause.cast::<sys::ScalarArrayOpExpr>().map(|op| op.args()),
+        None => None,
+    };
+    let Some(args) = args.filter(|args| args.len() == 2) else {
         return Ok(true);
-    }
-    let oi = query::tail::op_func_info(cl.cast());
-    let args = oi.args;
-    if list_len(args) != 2 {
-        return Ok(true);
-    }
-    let sa = pg::restriction_stats(root.as_ptr().cast(), args.cast(), 0)?;
+    };
+    let sa = pg::restriction_stats(root.as_ptr().cast(), args.as_ptr().cast(), 0)?;
     if sa.found == 0 {
-        return Ok((pg::ast_has_vars(list_first(args))? != 0) && (pg::ast_has_vars(list_nth(args, 1))? != 0));
+        let has_vars = |i| pg::ast_has_vars(args.get(i).as_ptr().cast()).map(|found| found != 0);
+        return Ok(has_vars(0)? && has_vars(1)?);
     }
     Ok(sa.has_stats != 0)
 }
-fn lookup_counted(root: PlanRootOpt<'_>, lookup: *const HostRelOptInfo) -> Result<bool, SiftError> {
-    let ri = query::rel_info(lookup.cast());
-    if ri.kind == RELOPT_JOINREL {
+fn lookup_counted(root: PlanRootOpt<'_>, lookup: PgRef<'_, sys::RelOptInfo>) -> Result<bool, SiftError> {
+    let planner = sys_ref(root);
+    if u64::from(lookup.reloptkind().0) == RELOPT_JOINREL {
         let mut all = true;
-        for r in crate::plan::pb::bms_members((ri.relids).cast()) {
-            let pr = query::planner_rel(root.as_ptr(), r as i64);
-            if !pr.is_null() {
-                all &= lookup_counted(root, pr)?;
+        for r in lookup.relids() {
+            if let Some(member) = planner.and_then(|p| p.rel(r)) {
+                all &= lookup_counted(root, member)?;
             }
         }
         return Ok(all);
     }
-    let rta = query::planner_rt(root.as_ptr(), ri.relid);
-    let rti = query::rte_info(rta.cast());
-    if rti.kind == RTE_VALUES {
+    let rte = planner.and_then(|p| p.rte(lookup.relid()));
+    let kind = rte.map_or(RTEKind::RTE_RELATION, |rte| rte.rtekind());
+    if kind == RTEKind::RTE_VALUES {
         return Ok(true);
     }
-    if rti.kind == RTE_FUNCTION && list_len(rti.functions.cast()) == 1 {
-        let mi = query::node_fields::range_function(list_first(rti.functions.cast()));
-        if node_tag(mi.cast()) == TAG_FUNCEXPR {
-            let fi = query::tail::op_func_info(mi);
-            for item in crate::plan::host::client::list_ptrs((fi.args).cast()) {
-                if node_tag(item.cast()) != TAG_CONST {
-                    return Ok(false);
-                }
-            }
-            return Ok(true);
+    if let Some(rte) = rte.filter(|rte| kind == RTEKind::RTE_FUNCTION && rte.functions().len() == 1) {
+        let function = rte.functions().get(0).and_then(PgRef::cast::<sys::RangeTblFunction>);
+        if let Some(call) = function.and_then(|f| f.funcexpr()).and_then(PgRef::cast::<sys::FuncExpr>) {
+            return Ok(call.args().iter().all(|arg| arg.is_some_and(|arg| arg.tag() == NodeTag::T_Const)));
         }
     }
-    if rti.kind != RTE_RELATION {
+    if kind != RTEKind::RTE_RELATION {
         return Ok(false);
     }
-    let rli = query::rel_lists(lookup.cast());
-    for item in crate::plan::host::client::list_ptrs((rli.restrictions).cast()) {
-        if !filter_counted(root, item)? {
+    for restriction in lookup.baserestrictinfo().of::<sys::RestrictInfo>() {
+        if !filter_counted(root, restriction)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
-fn scan_filtered_bases(p: *const PgNode, relids: *const sift_abi::PgBitmapset) -> (bool, f64) {
-    let pi = query::planner_info(p as *mut _);
-    let size = pi.array_size as i32;
+fn scan_filtered_bases(root: PlanRootOpt<'_>, relids: PgSet<'_>) -> (bool, f64) {
+    let Some(planner) = sys_ref(root) else {
+        return (false, 0.0);
+    };
     let (mut nrel, mut nfilt) = (0, 0);
     let mut min_rows = 0.0f64;
-    for r in 1..size {
-        if !relids.is_null() && !bms_is_member(r, relids) {
+    for r in 1..planner.simple_rel_array_size().max(0) as u32 {
+        if !relids.is_empty() && !relids.contains(r) {
             continue;
         }
-        let pr = query::planner_rel(p as *mut _, r as i64);
-        if pr.is_null() {
+        let Some(rel) = planner.rel(r).filter(|rel| u64::from(rel.reloptkind().0) == RELOPT_BASEREL) else {
             continue;
-        }
-        let ri = query::rel_info(pr.cast());
-        if ri.kind != RELOPT_BASEREL {
-            continue;
-        }
-        let rli = query::rel_lists(pr.cast());
+        };
         nrel += 1;
-        if !rli.restrictions.is_null() {
+        if !rel.baserestrictinfo().is_empty() {
             nfilt += 1;
         }
-        let rmax = ri.rows.max(1.0);
+        let rmax = rel.rows().max(1.0);
         min_rows = if nrel == 1 { rmax } else { min_rows.min(rmax) };
     }
     let is_corr = nrel >= 2 && nfilt >= 2;
     (is_corr, if is_corr { min_rows } else { 0.0 })
 }
-pub(super) fn relation_subroot(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>, relid: u64) -> *mut HostPlannerInfo {
-    let rte = query::planner_rt(root.as_ptr(), relid);
-    match query::rte_info(rte.cast()).kind {
-        RTE_SUBQUERY => query::rel_lists(rel.as_ptr().cast()).subroot.cast(),
-        RTE_CTE => cte_root_rs(root.as_ptr(), rte).cast(),
-        _ => ptr::null_mut(),
+pub(super) fn relation_subroot<'a>(root: PlanRootOpt<'a>, rel: RelOpt<'a>, relid: u32) -> PlanRootOpt<'a> {
+    let rte = sys_ref(root).and_then(|p| p.rte(relid));
+    match rte.map_or(RTEKind::RTE_RELATION, |rte| rte.rtekind()) {
+        RTEKind::RTE_SUBQUERY => host_ref(rel.and_then(|rel| rel.subroot())),
+        RTEKind::RTE_CTE => cte_root_rs(root, rte),
+        _ => None,
     }
 }
 fn correlated_join_cap(root: PlanRootOpt<'_>, lookup: PlanRelOpt<'_>) -> (bool, f64) {
-    let ri = query::rel_info(lookup.as_ptr().cast());
-    if ri.kind == RELOPT_JOINREL {
-        return scan_filtered_bases(root.as_ptr().cast(), ri.relids);
+    let Some(rel) = sys_ref(lookup) else {
+        return (false, 0.0);
+    };
+    let kind = u64::from(rel.reloptkind().0);
+    if kind == RELOPT_JOINREL {
+        return scan_filtered_bases(root, rel.relids());
     }
-    if ri.kind == RELOPT_BASEREL {
-        let sub = relation_subroot(root, lookup, ri.relid);
-        if !sub.is_null() {
-            let spi = query::planner_info(sub);
-            let ql = query::query_lists(spi.parse.cast());
-            if ql.set_operations.is_null() {
-                return scan_filtered_bases(sub.cast(), ptr::null());
-            }
-        }
+    if kind == RELOPT_BASEREL
+        && let Some(sub) = relation_subroot(root, Some(rel), rel.relid())
+        && sys_ref(Some(sub)).and_then(|s| s.parse()).is_some_and(|parse| parse.set_operations().is_none())
+    {
+        return scan_filtered_bases(Some(sub), PgSet::EMPTY);
     }
     (false, 0.0)
 }
@@ -332,17 +280,20 @@ pub fn lookup_keys_guess_rs(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
     att: i16,
-    lookup: *const HostRelOptInfo,
+    lookup: PlanRelOpt<'_>,
 ) -> Result<f64, SiftError> {
-    let (is_corr, corr_cap) = unsafe { correlated_join_cap(root, PgRef::from_raw(lookup)) };
-    let counted = lookup_counted(root, lookup)?;
-    let lri = query::rel_info(lookup.cast());
-    let lrows = lri.rows;
+    let (is_corr, corr_cap) = correlated_join_cap(root, lookup);
+    let target = sys_ref(lookup);
+    let counted = match target {
+        Some(target) => lookup_counted(root, target)?,
+        None => true,
+    };
+    let lrows = target.map_or(0.0, |target| target.rows());
     let rows = lrows.max(1.0);
     let mut stat = None;
     if (is_corr && corr_cap > rows) || !counted {
-        let ri = query::rel_info(rel.as_ptr().cast());
-        let var = pg::make_var(ri.relid, att as i64, 0, 0, 0, 0)?;
+        let relid = sys_ref(rel).map_or(0, |rel| rel.relid());
+        let var = pg::make_var(relid.into(), att as i64, 0, 0, 0, 0)?;
         let stats = pg::variable_stats(root.as_ptr().cast(), var, 0, 0.0)?;
         stat = Some(PgColStatIr {
             is_default: stats.default_estimate != 0,
@@ -356,7 +307,7 @@ pub fn lookups_guess_rs(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
     atts: &[i16],
-    lookups: &[*mut HostRelOptInfo],
+    lookups: &[PlanRelOpt<'_>],
     input_rows: f64,
 ) -> Result<f64, SiftError> {
     let n = atts.len().min(lookups.len());
@@ -364,6 +315,6 @@ pub fn lookups_guess_rs(
     for (&att, &lk) in atts[..n].iter().zip(&lookups[..n]) {
         g.push(if att > 0 { lookup_keys_guess_rs(root, rel, att, lk)? } else { 1.0 });
     }
-    let ri = query::rel_info(rel.as_ptr().cast());
-    Ok(sift_rs_f6_lookups_guess(&atts[..n], &g, n as u32, ri.rows, input_rows))
+    let rows = sys_ref(rel).map_or(0.0, |rel| rel.rows());
+    Ok(sift_rs_f6_lookups_guess(&atts[..n], &g, n as u32, rows, input_rows))
 }

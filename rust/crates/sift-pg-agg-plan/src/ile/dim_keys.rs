@@ -21,7 +21,8 @@ use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::consts::JOIN_INNER;
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::FD_RANGETBLENTRY_PERMINFOINDEX;
-use crate::plan::pb::read_plan::export_dim_cost;
+use crate::plan::pb::read_plan::enabled_dim_price;
+use crate::plan::pb::sys_ref;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
@@ -260,7 +261,8 @@ pub unsafe fn sift_agg_dim_path(
                             cold,
                         );
                         planner::set_costs(planner::live(ip)?, f64::from_bits(pinfo[1]), new_tot);
-                        if new_tot < export_dim_cost(root.as_ptr().cast(), best.cast(), ptr::null_mut())? {
+                        let path = PgRef::from_raw(best.cast());
+                        if new_tot < enabled_dim_price(sys_ref(root), path, false, 0, None)? {
                             best = ip;
                         }
                     }

@@ -2,13 +2,13 @@ use crate::pg::{NodeOpt, PlanRelOpt};
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::guard;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
 #[cfg(feature = "host-pg")]
 pub mod card;
 #[cfg(feature = "host-pg")]
 pub mod join;
-use crate::plan::pb::{card_groups, card_prune, cost_share, misc, misc_plan, refuse, rules, rules_cte};
+use crate::plan::pb::{card_groups, card_prune, misc, misc_plan, refuse, rules, rules_cte};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 pub(crate) fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
@@ -86,7 +86,8 @@ pub unsafe extern "C" fn agg_refusals_begin() {
     planner_entry(|| refuse::export_refusals_begin())
 }
 pub unsafe extern "C" fn agg_explain_planned(ps: *mut PgNode) {
-    planner_entry(|| crate::plan::pb::refuse_why::explain_planned_rs(ps.cast_const().cast()))
+    // SAFETY: the C caller passes a PlannedStmt or NULL.
+    planner_entry(|| crate::plan::pb::refuse_why::explain_planned_rs(unsafe { PgRef::from_raw(ps.cast()) }))
 }
 pub unsafe extern "C" fn agg_explain_take() -> *mut PgNode {
     planner_entry(|| refuse::export_explain_take()).cast()
@@ -173,9 +174,6 @@ pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut PgNode, k: *mut PgNo
         })
     })
 }
-pub fn sift_agg_union_day_shifts(e: NodeOpt<'_>, n: c_int, s: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<bool, SiftError> {
-    misc_plan::union_day_shifts_rs(e.as_ptr().cast(), n, s.as_ptr().cast(), b.as_ptr().cast())
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_place_date_shift_key(
     p: *mut PgNode,
@@ -184,16 +182,25 @@ pub unsafe extern "C" fn sift_agg_place_date_shift_key(
     hv: *mut PgNode,
     av: *mut PgNode,
 ) -> bool {
-    planner_entry(|| misc_plan::place_date_shift_key_rs(p.cast(), e.cast(), g.cast(), hv.cast(), av.cast()))
+    planner_entry(|| {
+        // SAFETY: the C caller passes the plan, the expression and the list of grouping expressions, or NULL.
+        let (plan, expr, exprs) =
+            unsafe { (PgRef::from_raw(p.cast()), PgRef::from_raw(e.cast()), PgRef::from_raw(g.cast())) };
+        misc_plan::place_date_shift_key_rs(plan, expr, exprs, hv.cast(), av.cast())
+    })
 }
 pub unsafe extern "C" fn sift_agg_normal_cost(l: *mut HostRelOptInfo, k: f64) -> f64 {
     planner_entry(|| rules_cte::export_normal_cost(l, k))
 }
 pub unsafe extern "C" fn sift_agg_agg_kind(a: *mut c_void, k: *mut c_void) -> bool {
-    (planner_entry(|| rules_cte::export_agg_kind(a.cast(), k.cast()))) != 0
+    planner_entry(|| {
+        // SAFETY: the C caller passes an Aggref and the place for its kind.
+        let (agg, kind) = unsafe { (PgRef::from_raw(a.cast()), k.cast::<u32>().as_mut()) };
+        kind.map_or(Ok(false), |kind| rules::agg_kind_rs(agg, kind))
+    })
 }
 pub unsafe extern "C" fn sift_agg_kind_takes(k: u32, t: u32) -> bool {
-    (planner_entry(|| rules_cte::export_agg_kind_takes(k, t))) != 0
+    planner_entry(|| rules::agg_kind_takes_rs(k, t))
 }
 pub fn sift_agg_kind_takes_col(a: NodeOpt<'_>, c: bool) -> Result<bool, SiftError> {
     rules::agg_kind_takes_col_rs(a, c)
@@ -202,7 +209,8 @@ pub fn sift_shared_flatten_join_vars(n: NodeOpt<'_>, rt: NodeOpt<'_>) -> Result<
     rules_cte::export_shared_flatten_vars(n, rt).map(|p| p.cast())
 }
 pub unsafe extern "C" fn sift_agg_const_array_len(e: *mut PgNode) -> u32 {
-    (planner_entry(|| card_prune::export_const_array_len(e.cast()))) as u32
+    // SAFETY: the C caller passes an expression or NULL.
+    planner_entry(|| crate::plan::pb::card::const_array_len_rs(unsafe { PgRef::from_raw(e.cast()) }))
 }
 pub unsafe extern "C" fn sift_agg_card_query(cl: *mut PgNode, ri: u32, ix: *mut HostIndexOptInfo, o: *mut PgNode) {
     planner_entry(|| unsafe {
@@ -308,7 +316,7 @@ pub unsafe fn sift_hybrid_par_can_parallel(
     cl: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     misc::hybrid_par_can_parallel_rs(
-        unsafe { PgRef::from_raw(r.as_ptr().cast()) },
+        crate::plan::pb::planner_root(r),
         l,
         dj,
         rk,
@@ -327,13 +335,15 @@ pub unsafe fn sift_hybrid_par_add_partial(
     c: f64,
     w: f64,
 ) -> Result<(), SiftError> {
-    crate::plan::pb::misc::hybrid_par_add_partial_rs(unsafe { PgRef::from_raw(r.as_ptr().cast()) }, l, t, s, c, w)
+    crate::plan::pb::misc::hybrid_par_add_partial_rs(crate::plan::pb::planner_root(r), l, t, s, c, w)
 }
 pub unsafe fn sift_agg_make_date_pli(b: NodeOpt<'_>, s: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(misc_plan::make_date_pli_rs(b, s)?.cast())
 }
 pub unsafe fn sift_agg_arm_plan_note(ar: NodeOpt<'_>, p: NodeOpt<'_>, sc: f64, jr: f64) -> Result<(), SiftError> {
-    crate::plan::pb::rules::arm_plan_note_rs(ar.as_ptr().cast(), p, sc, jr)
+    // SAFETY: the caller passes the name of the arm or nothing.
+    let arm = ar.map(|ar| unsafe { core::ffi::CStr::from_ptr(ar.as_ptr().cast()) });
+    crate::plan::pb::rules::arm_plan_note_rs(arm, p, sc, jr)
 }
 pub unsafe fn sift_agg_tid_qual(p: NodeOpt<'_>, ri: NodeOpt<'_>) -> Result<bool, SiftError> {
     rules::tid_qual_rs(p, ri)
@@ -348,7 +358,15 @@ pub unsafe fn sift_agg_const_keys_as_written(p: NodeOpt<'_>) -> Result<bool, Sif
     rules_cte::const_keys_as_written_rs(p)
 }
 pub unsafe fn sift_agg_const_key_groupings(p: NodeOpt<'_>, o: NodeOpt<'_>) -> Result<bool, SiftError> {
-    rules_cte::const_key_groupings_rs(p, unsafe { &mut *o.as_ptr().cast() })
+    // SAFETY: `o` is the slot of the list that the caller builds.
+    let (slot, mut list) = unsafe {
+        let slot = &mut *o.as_ptr().cast::<*mut PgNode>();
+        let list = PgListRef::from_raw(slot.cast());
+        (slot, list)
+    };
+    let found = rules_cte::const_key_groupings_rs(p, &mut list)?;
+    *slot = list.as_ptr().cast();
+    Ok(found)
 }
 pub unsafe fn sift_agg_const_keys_output(
     r: NodeOpt<'_>,
@@ -356,12 +374,18 @@ pub unsafe fn sift_agg_const_keys_output(
     s: NodeOpt<'_>,
     q: NodeOpt<'_>,
 ) -> Result<*mut PgNode, SiftError> {
-    let tlist = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(t.as_ptr().cast()) };
-    Ok(crate::plan::pb::rules_cte::const_keys_output_rs(r.as_ptr().cast(), tlist, s.as_ptr().cast(), unsafe {
-        &mut *q.as_ptr().cast()
-    })?
-    .cast())
+    // SAFETY: the caller passes the planner state, both target lists and the slot of the qualification.
+    let (root, tlist, scan_tlist, slot, qual) = unsafe {
+        let slot = &mut *q.as_ptr().cast::<*mut PgNode>();
+        let qual = PgRef::from_raw(slot.cast());
+        let tlist = PgListRef::from_raw(t.as_ptr().cast());
+        (PgRef::from_raw(r.as_ptr().cast()), tlist, PgListRef::from_raw(s.as_ptr().cast()), slot, qual)
+    };
+    let (out, qual) = crate::plan::pb::rules_cte::const_keys_output_rs(root, tlist, scan_tlist, qual)?;
+    *slot = qual.as_ptr().cast();
+    Ok(out.as_ptr().cast())
 }
 pub unsafe fn sift_agg_lookup_keys_guess(r: NodeOpt<'_>, l: PlanRelOpt<'_>, a: i16, lk: PlanRelOpt<'_>) -> f64 {
-    planner_entry(|| cost_share::export_lookup_keys_guess(r.as_ptr().cast(), l, lk.as_ptr(), a))
+    let root = crate::plan::pb::planner_root(r);
+    planner_entry(|| crate::plan::pb::cost::lookup_keys_guess_rs(root, l, a, lk))
 }

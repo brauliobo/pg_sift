@@ -108,7 +108,7 @@ fn compile_distinct_row(ap: &mut CAggPlan, row: PgRef<'_, sys::Node>, g: &mut CS
     for &e in leaf::p_list_slice(args) {
         let col = if n == 0 { &mut g.arg } else { &mut g.xcol[n - 1] };
         if !cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, col)?
-            || crate::plan::pb::rules_cte::export_agg_kind_takes(SAGG_COUNT_DISTINCT, col.typid)? == 0
+            || !crate::plan::pb::rules::agg_kind_takes_rs(SAGG_COUNT_DISTINCT, col.typid)?
             || !{
                 let arg1 = expr_type_mod_coll(e)?.2;
                 unsafe { pg_try_call(|| sift_agg_col_order_ok(col.typid, arg1, false)) }?
@@ -211,7 +211,7 @@ fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Aggref>, g: &mut CSif
     } {
         return Ok(true);
     }
-    if crate::plan::pb::rules_cte::export_agg_kind(unfiltered, (&raw mut g.kind).cast())? == 0 {
+    if !crate::plan::pb::rules::agg_kind_rs(Some(unfiltered_r), &mut g.kind)? {
         return Ok(false);
     }
     if (g.kind == SAGG_COUNT || g.kind == SAGG_COUNT_DISTINCT)
@@ -227,7 +227,7 @@ fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Aggref>, g: &mut CSif
     {
         let a0_e = read::tle_expr(list_first((read::agg_args(unfiltered)).cast())?.cast::<c_void>()).cast::<c_void>();
         let bt = base_type_oid(expr_type_mod_coll(a0_e.cast())?.0)?;
-        if crate::plan::pb::rules_cte::export_agg_kind_takes(SAGG_COUNT_ROWS, bt)? != 0 {
+        if crate::plan::pb::rules::agg_kind_takes_rs(SAGG_COUNT_ROWS, bt)? {
             g.kind = SAGG_COUNT_ROWS;
         }
     }

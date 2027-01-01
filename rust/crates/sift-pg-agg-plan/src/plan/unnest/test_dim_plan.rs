@@ -110,8 +110,7 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
         let drel_relid = drel.relid();
         let (source, query, krelid) = if drel_relid != 0 && drel.rtekind() == pg::RTEKind::RTE_CTE {
             let Some(rte) = root.rte(drel_relid) else { return Ok(false) };
-            let Some(source) = PgRef::<pg::PlannerInfo>::from_raw(cte_root_rs(p.root, rte.as_ptr().cast()).cast())
-            else {
+            let Some(source) = crate::plan::pb::sys_ref(cte_root_rs(PgRef::from_raw(p.root.cast()), Some(rte))) else {
                 return Ok(false);
             };
             let Some(query) = source.parse() else { return Ok(false) };

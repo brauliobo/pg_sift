@@ -6,66 +6,63 @@ use super::refuse::{
 };
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN, PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN,
-    PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, TAG_BITMAP_INDEX_SCAN,
-    TAG_EXECUTESTMT, TAG_GROUP, backend, cstr_opt, list_nth, node_tag, pg_copy_object, pg_lappend,
+    PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PlanOpt, StmtOpt,
+    TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, backend, cstr_opt, node_tag, pg_copy_object, pg_lappend, tag_of,
 };
 use crate::pg::NodeOpt;
-use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{
     AGG_REFUSE_COST, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_NONE, AGG_REFUSE_OTHER, AGG_REFUSE_SCOPE, AGG_REFUSE_WHERE,
-    CMD_SELECT, PG_COST_FUZZ,
+    PG_COST_FUZZ,
 };
 use crate::plan::host::pg;
 use crate::plan::ir::shape_refuse::{sift_agg_refusal_row, sift_rs_refuse_candidate_label};
 use crate::plan::scope::route_plan::{scope_placed, scope_planned, scope_scan_planned, scope_unread};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use sift_abi::PgNode;
+use sift_abi::{HostCallInfo, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_sys::pg::PlannedStmt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::plan_arm_from_name;
+type PlanTest<'t> = &'t dyn Fn(PgRef<'_, sys::Plan>) -> Result<bool, SiftError>;
 pub fn plan_has_rs(
-    p: *const PgNode,
-    subplans: *const sift_abi::PgList,
-    test: &dyn Fn(*const PgNode) -> Result<bool, SiftError>,
+    plan: PlanOpt<'_>,
+    subplans: PgListRef<'_, sys::Node>,
+    test: PlanTest<'_>,
 ) -> Result<bool, SiftError> {
-    if p.is_null() {
+    let Some(plan) = plan else {
         return Ok(false);
-    }
-    if test(p)? {
+    };
+    if test(plan)? {
         return Ok(true);
     }
-    let tag = node_tag(p.cast());
-    let pi = query::tail::plan_info(p.cast());
-    let lefttree = pi.left;
-    let righttree = pi.right;
-    let init_plan = pi.init_plan;
-    if tag == TAG_SUBQUERY_SCAN {
-        let pe = query::tail::plan_extra(p.cast());
-        if plan_has_rs(pe.children, subplans, test)? {
+    let below = |node: Option<PgRef<'_, sys::Node>>| plan_has_rs(node.and_then(PgRef::cast), subplans, test);
+    if tag_of(Some(plan)) == TAG_SUBQUERY_SCAN {
+        let sub = plan.node().cast::<sys::SubqueryScan>().and_then(|scan| scan.subplan());
+        if plan_has_rs(sub, subplans, test)? {
             return Ok(true);
         }
     } else {
-        let kids = backend::run::path_properties::extra_children(p.cast())?;
-        for item in crate::plan::host::client::list_ptrs((kids).cast()) {
-            if plan_has_rs(item, subplans, test)? {
+        let kids = backend::run::path_properties::extra_children(plan.as_ptr().cast())?;
+        // SAFETY: the plans below a node are a list in the planner context.
+        for kid in unsafe { PgListRef::from_raw(kids.cast()) } {
+            if below(kid)? {
                 return Ok(true);
             }
         }
     }
-    for sp in crate::plan::host::client::list_ptrs((init_plan).cast()) {
-        let plan_id = query::node_fields::subplan_id(sp) as i32;
-        if plan_id > 0 && plan_has_rs(list_nth(subplans.cast(), plan_id - 1), subplans, test)? {
+    for sub in plan.init_plan() {
+        let id = sub.and_then(|s| s.cast::<sys::SubPlan>()).map_or(0, |s| s.plan_id());
+        let index = id.checked_sub(1).and_then(|i| usize::try_from(i).ok());
+        if let Some(index) = index
+            && below(subplans.get(index))?
+        {
             return Ok(true);
         }
     }
-    if plan_has_rs(lefttree, subplans, test)? {
-        return Ok(true);
-    }
-    plan_has_rs(righttree, subplans, test)
+    Ok(plan_has_rs(plan.lefttree(), subplans, test)? || plan_has_rs(plan.righttree(), subplans, test)?)
 }
-fn why_arms_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<bool, SiftError> {
+fn why_arms_rs(stmt: StmtOpt<'_>) -> Result<bool, SiftError> {
     flush_trial_refusals()?;
     let arms_snap = REFUSE.with(|r| r.borrow().arms.clone());
     let mut top: Vec<ArmPrice> = Vec::new();
@@ -82,19 +79,15 @@ fn why_arms_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<bool, SiftError>
     let mut used_ams: Vec<u32> = Vec::new();
     let mut derived_done = false;
     let mut winners: Vec<ArmPrice> = Vec::new();
-    if !ps.is_null() {
-        let psi = query::tail::pstmt_info(ps.cast());
-        let plan_tree = psi.plan;
-        let subplans = psi.subplans;
+    if let Some(statement) = stmt {
+        let (plan_tree, subplans) = (statement.plan_tree(), statement.subplans());
         for a in &mut top {
             if a.name == "scope" {
-                // SAFETY: the statement is complete, and not null.
-                let statement = unsafe { PgRef::from_raw(ps.cast::<PlannedStmt>()) };
                 let planned = if a.scan.is_infinite() { scope_planned } else { scope_scan_planned };
-                a.used = statement.map_or(Ok(false), planned)?;
+                a.used = planned(statement)?;
             } else if a.candidate_oid != 0 || a.name.starts_with("sift_") {
                 if !derived_done {
-                    let (oids, ams) = stmt_collect_derived_rs(ps.cast())?;
+                    let (oids, ams) = stmt_collect_derived_rs(stmt)?;
                     used_oids = oids;
                     used_ams = ams;
                     derived_done = true;
@@ -115,7 +108,7 @@ fn why_arms_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<bool, SiftError>
                         plan_top_arm_used_rs(plan_tree, arm_id)
                     } else {
                         plan_has_rs(plan_tree, subplans, &|node| {
-                            Ok(node_tag(node.cast()) == TAG_CUSTOM_SCAN && plan_arm_rs(node) == arm_id)
+                            Ok(tag_of(Some(node)) == TAG_CUSTOM_SCAN && plan_arm_rs(Some(node)) == arm_id)
                         })?
                     };
                 }
@@ -140,18 +133,14 @@ fn why_arms_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<bool, SiftError>
     }
     Ok(!top.is_empty())
 }
-fn tables_have_source(ps: Option<PgRef<'_, sift_pg_sys::pg::PlannedStmt>>, amoid: u32) -> Result<bool, SiftError> {
+fn tables_have_source(stmt: PgRef<'_, sys::PlannedStmt>, amoid: u32) -> Result<bool, SiftError> {
     let cat = query::catalog_oids();
     let tbl_am = cat.table_am as u32;
-    let psi = query::tail::pstmt_info(ps.as_ptr().cast());
-    let rtable = psi.rtable;
-    for rte in crate::plan::host::client::list_ptrs((rtable).cast()) {
-        let rti = query::rte_info(rte.cast());
-        if rti.kind != RTE_RELATION {
+    for rte in stmt.rtable().of::<sys::RangeTblEntry>() {
+        if rte.rtekind() != sys::RTEKind::RTE_RELATION {
             continue;
         }
-        let relid = rti.relid;
-        let (rel, rel_am, idx_list) = backend::run::relation_indexes(relid)?;
+        let (rel, rel_am, idx_list) = backend::run::relation_indexes(rte.relid().into())?;
         let mut found = rel_am == tbl_am;
         let mut close_err = Ok(());
         for ix in crate::plan::host::client::list_oids((idx_list).cast()) {
@@ -175,78 +164,79 @@ fn tables_have_source(ps: Option<PgRef<'_, sift_pg_sys::pg::PlannedStmt>>, amoid
     }
     Ok(false)
 }
-fn reads_index(p: *const PgNode, amoid: u32) -> Result<bool, SiftError> {
-    let tag = node_tag(p.cast());
+fn reads_index(plan: PgRef<'_, sys::Plan>, amoid: u32) -> Result<bool, SiftError> {
+    let tag = tag_of(Some(plan));
     if tag == TAG_CUSTOM_SCAN {
-        return Ok(is_agg_scan_rs(p.cast()));
+        return Ok(is_agg_scan_rs(Some(plan)));
     }
-    if tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN || tag == TAG_BITMAP_INDEX_SCAN {
-        let pe = query::tail::plan_extra(p.cast());
-        let ix = pe.index_or_join;
-        let am = pg::relation_am(ix)? as u32;
-        return Ok(am == amoid);
+    let node = plan.node();
+    let index = match tag {
+        TAG_INDEX_SCAN => node.cast::<sys::IndexScan>().map(|s| s.indexid()),
+        TAG_INDEX_ONLY_SCAN => node.cast::<sys::IndexOnlyScan>().map(|s| s.indexid()),
+        TAG_BITMAP_INDEX_SCAN => node.cast::<sys::BitmapIndexScan>().map(|s| s.indexid()),
+        _ => None,
+    };
+    match index {
+        Some(index) => Ok(pg::relation_am(index.into())? as u32 == amoid),
+        None => Ok(false),
     }
-    Ok(false)
+}
+fn is_agg_scan(plan: PgRef<'_, sys::Plan>) -> bool {
+    tag_of(Some(plan)) == TAG_CUSTOM_SCAN && is_agg_scan_rs(Some(plan))
 }
 fn why_index_arm(
-    raw: *mut u8,
+    raw: NodeOpt<'_>,
     sql: Option<&CStr>,
-    ps: Option<PgRef<'_, sift_pg_sys::pg::PlannedStmt>>,
+    stmt: PgRef<'_, sys::PlannedStmt>,
     ptypes: NodeOpt<'_>,
     nparams: i32,
-    params: *mut sift_pg_sys::pg::ParamListInfoData,
+    params: Option<PgRef<'_, sys::ParamListInfoData>>,
 ) -> Result<(), SiftError> {
     let cat = query::catalog_oids();
     let amoid = cat.col_am as u32;
-    let psi = query::tail::pstmt_info(ps.as_ptr().cast());
-    let plan_tree = psi.plan;
-    let subplans = psi.subplans;
-    let cmd_type = psi.command;
-    if amoid == 0 || cmd_type != CMD_SELECT {
+    let (plan_tree, subplans) = (stmt.plan_tree(), stmt.subplans());
+    if amoid == 0 || stmt.command_type() != sys::CmdType::CMD_SELECT {
         return Ok(());
     }
     let has_aggs = plan_has_rs(plan_tree, subplans, &|n| {
-        let t = node_tag(n.cast());
-        Ok(t == TAG_AGG || t == TAG_GROUP || (t == TAG_CUSTOM_SCAN && is_agg_scan_rs(n)))
+        let t = tag_of(Some(n));
+        Ok(t == TAG_AGG || t == TAG_GROUP || is_agg_scan(n))
     })?;
     let used = if has_aggs {
-        plan_has_rs(plan_tree, subplans, &|n| Ok(node_tag(n.cast()) == TAG_CUSTOM_SCAN && is_agg_scan_rs(n)))?
+        plan_has_rs(plan_tree, subplans, &|n| Ok(is_agg_scan(n)))?
     } else {
-        plan_has_rs(plan_tree, subplans, &|n| reads_index(n.cast(), amoid))?
+        plan_has_rs(plan_tree, subplans, &|n| reads_index(n, amoid))?
     };
-    let pti = query::tail::plan_info(plan_tree.cast());
-    let ps_cost = pti.total;
+    let ps_cost = plan_tree.map_or(0.0, |p| p.total_cost());
     if used {
         return report_arm("index", AGG_REFUSE_NONE, None, true, ps_cost, -1.0, None, None);
     }
-    if !tables_have_source(ps, amoid)? {
+    if !tables_have_source(stmt, amoid)? {
         return report_arm("index", AGG_REFUSE_NO_SOURCE, None, false, 0.0, -1.0, None, None);
     }
     if has_aggs {
         return report_arm("single", AGG_REFUSE_OTHER, None, false, 0.0, -1.0, None, None);
     }
-    let again = backend::run::replan(raw.cast(), sql, ptypes, params.cast(), nparams)?;
-    if !again.is_null() {
-        let apsi = query::tail::pstmt_info(again.cast());
-        if plan_has_rs(apsi.plan, apsi.subplans, &|n| reads_index(n.cast(), amoid))? {
-            let apti = query::tail::plan_info(apsi.plan.cast());
-            return report_arm("index", AGG_REFUSE_COST, None, false, apti.total, ps_cost, None, None);
-        }
+    let again = backend::run::replan(raw.as_ptr(), sql, ptypes, params.as_ptr().cast(), nparams)?;
+    // SAFETY: the replan gives NULL or a statement in the planner context.
+    if let Some(again) = unsafe { PgRef::from_raw(again.cast::<sys::PlannedStmt>()) }
+        && plan_has_rs(again.plan_tree(), again.subplans(), &|n| reads_index(n, amoid))?
+    {
+        let cost = again.plan_tree().map_or(0.0, |p| p.total_cost());
+        return report_arm("index", AGG_REFUSE_COST, None, false, cost, ps_cost, None, None);
     }
     report_arm("index", AGG_REFUSE_WHERE, None, false, 0.0, -1.0, None, None)
 }
 fn why_select(
-    raw: *mut u8,
+    raw: NodeOpt<'_>,
     sql: Option<&CStr>,
-    ps: *const sift_pg_sys::pg::PlannedStmt,
+    stmt: PgRef<'_, sys::PlannedStmt>,
     ptypes: NodeOpt<'_>,
     nparams: i32,
-    params: *mut sift_pg_sys::pg::ParamListInfoData,
+    params: Option<PgRef<'_, sys::ParamListInfoData>>,
 ) -> Result<(), SiftError> {
-    // SAFETY: the planner made the statement.
-    let statement = unsafe { PgRef::from_raw(ps) }.ok_or_else(|| SiftError::invariant("the statement has no plan"))?;
-    backend::run::path_properties::check_permissions(statement)?;
-    if let Some(why) = scope_placed(statement)? {
+    backend::run::path_properties::check_permissions(stmt)?;
+    if let Some(why) = scope_placed(stmt)? {
         let why_s = why.to_string_lossy().into_owned();
         REFUSE.with(|r| {
             let mut st = r.borrow_mut();
@@ -256,23 +246,23 @@ fn why_select(
             st.arms[idx].placed = true;
         });
     }
-    let had_arms = why_arms_rs(ps.cast())?;
+    let had_arms = why_arms_rs(Some(stmt))?;
     let why_store = REFUSE.with(|r| r.borrow().why_store);
     let count = backend::run::path_properties::tuple_count(why_store.cast())?;
     if !had_arms && count == 0 {
-        why_index_arm(raw, sql, unsafe { PgRef::from_raw(ps) }, ptypes, nparams, params)?;
+        why_index_arm(raw, sql, stmt, ptypes, nparams, params)?;
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
-        if let Some(unread) = scope_unread(statement)? {
+        if let Some(unread) = scope_unread(stmt)? {
             report_arm("scope", AGG_REFUSE_SCOPE, Some(&unread), false, 0.0, -1.0, None, None)?;
-        } else if scope_planned(statement)? {
+        } else if scope_planned(stmt)? {
             report_arm("scope", AGG_REFUSE_NONE, None, true, 0.0, -1.0, None, None)?;
         }
     }
     Ok(())
 }
-pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
+pub fn explain_why_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     let [raw, sql, stmt, store, desc, cur_cx] = backend::run::explain_input(fcinfo)?;
     let query = (!sql.is_null()).then(|| unsafe { CStr::from_ptr(sql.cast()) });
     let saved_explain = {
@@ -292,21 +282,20 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
             let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
                 backend::run::prepared_plan(stmt, sql.cast())?;
             let qstr = (!qstr.is_null()).then(|| unsafe { CStr::from_ptr(qstr.cast()) });
+            // SAFETY: the prepared plan holds its statement, types and parameters until it is released.
+            let (eraw, stmts, ptypes, params) = unsafe {
+                (
+                    PgRef::from_raw(eraw),
+                    PgListRef::<sys::Node>::from_raw(stmt_list.cast()),
+                    PgRef::from_raw(ptypes),
+                    PgRef::from_raw(params.cast::<sys::ParamListInfoData>()),
+                )
+            };
             let mut inner_res = Ok(());
-            for ps in crate::plan::host::client::list_ptrs((stmt_list).cast()) {
-                let psi = query::tail::pstmt_info(ps.cast());
-                if psi.command == CMD_SELECT {
-                    if let Err(e) = why_select(
-                        eraw.cast(),
-                        qstr,
-                        ps.cast(),
-                        unsafe { PgRef::from_raw(ptypes) },
-                        nparams,
-                        params.cast(),
-                    ) {
-                        inner_res = Err(e);
-                        break;
-                    }
+            for ps in stmts.of::<sys::PlannedStmt>().filter(|ps| ps.command_type() == sys::CmdType::CMD_SELECT) {
+                inner_res = why_select(eraw, qstr, ps, ptypes, nparams, params);
+                if inner_res.is_err() {
+                    break;
                 }
             }
             let _ = backend::run::release_plan(cplan, estate.cast());
@@ -314,11 +303,11 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
         } else {
             let again_raw = pg_copy_object(raw.cast())?;
             let stmts = backend::run::plan_queries(raw.cast(), sql.cast())?;
-            for ps in crate::plan::host::client::list_ptrs((stmts).cast()) {
-                let psi = query::tail::pstmt_info(ps.cast());
-                if psi.command == CMD_SELECT {
-                    why_select(again_raw.cast(), query, ps.cast(), None, 0, ptr::null_mut())?;
-                }
+            // SAFETY: the copy and the statements stay in the planner context.
+            let (again_raw, stmts) =
+                unsafe { (PgRef::from_raw(again_raw), PgListRef::<sys::Node>::from_raw(stmts.cast())) };
+            for ps in stmts.of::<sys::PlannedStmt>().filter(|ps| ps.command_type() == sys::CmdType::CMD_SELECT) {
+                why_select(again_raw, query, ps, None, 0, None)?;
             }
             Ok(())
         }
@@ -331,7 +320,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
     sync_explain_flag(saved_explain);
     run_res
 }
-pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
+pub fn refusal_slugs_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     let (store, desc) = backend::run::path_properties::begin_explain(fcinfo)?;
     let mut i: c_int = 1;
     while let Some(row) = sift_agg_refusal_row(i) {
@@ -341,7 +330,7 @@ pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftE
     Ok(())
 }
 pub fn explain_take_rs() -> Result<*mut PgNode, SiftError> {
-    explain_planned_rs(ptr::null())?;
+    explain_planned_rs(None)?;
     let (notes, cx, oids) = REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let n = st.explained;
@@ -371,7 +360,7 @@ pub fn explain_take_rs() -> Result<*mut PgNode, SiftError> {
     drop(_old_mcxt);
     res
 }
-pub fn explain_planned_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<(), SiftError> {
+pub fn explain_planned_rs(stmt: StmtOpt<'_>) -> Result<(), SiftError> {
     let active = REFUSE.with(|r| {
         let st = r.borrow();
         st.explaining || st.noticing
@@ -379,7 +368,7 @@ pub fn explain_planned_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<(), S
     if !active {
         return Ok(());
     }
-    let _ = why_arms_rs(ps)?;
+    let _ = why_arms_rs(stmt)?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         reset_arms_state(&mut st);

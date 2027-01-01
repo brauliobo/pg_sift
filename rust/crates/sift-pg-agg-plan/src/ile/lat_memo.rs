@@ -20,7 +20,7 @@ use crate::plan::host::fields::{
 };
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
-use crate::plan::pb::read_plan::export_probe_run_cost;
+use crate::plan::pb::read::probe_run_cost_rs;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::INT8OID;
@@ -351,7 +351,8 @@ impl LateralMemoHost for IleMemoBridge {
             if node_tag(fp) == TAG_PROJECTION_PATH { crate::pg::node_ptr(native::path_info_raw(fp)?[1]) } else { fp };
         if node_tag(loop_p) == TAG_NEST_PATH {
             let lw = native::path_info_raw(loop_p)?;
-            let run = export_probe_run_cost(crate::pg::node_ptr(lw[5]))?;
+            // SAFETY: the facts of a nested loop name its live inner path.
+            let run = probe_run_cost_rs(unsafe { PgRef::from_raw(crate::pg::u64_ptr(lw[5])) })?;
             if run >= 0.0 {
                 return Ok((
                     true,

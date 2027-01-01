@@ -332,7 +332,8 @@ pub fn dim_rel_source_ok(
         return Ok(true);
     }
     if (r0.0 & 0xF) == 3 && (r0.0 & 64) == 0 && r0.2 == 0 {
-        let body = cost::cte_root_rs(root.as_ptr(), rte);
+        // SAFETY: the planner state and its range table entry are live.
+        let body = unsafe { cost::cte_root_rs(PgRef::from_raw(root.as_ptr().cast()), PgRef::from_raw(rte.cast())) };
         let rname = unsafe { guard::cstr_or_empty(u2p::<c_char>(r2.2)) };
         let ctes = scope_pg::query_clauses(scope_pg::planner_query(root.as_ptr().cast())?.0)?.1 as usize as u64;
         let mut cte_q = core::ptr::null_mut::<PgNode>();
@@ -347,10 +348,10 @@ pub fn dim_rel_source_ok(
         }
         let Some(cte_q) = (unsafe { PgRef::<sys::Query>::from_raw(cte_q.cast()) }) else { return Ok(false) };
         if cte_rec
-            || body.is_null()
+            || body.is_none()
             || !union_all_query_ok(cte_q)?
-            || nodes::planned_query_may_raise((body).cast())? != 0
-            || nodes::volatile(read::planner_parse(body).cast())? != 0
+            || nodes::planned_query_may_raise(body.as_ptr().cast())? != 0
+            || nodes::volatile(read::planner_parse(body.as_ptr()).cast())? != 0
         {
             return Ok(false);
         }

@@ -137,8 +137,8 @@ pub(crate) fn check_permissions(statement: PgRef<'_, PlannedStmt>) -> Result<(),
     })?;
     Ok(())
 }
-pub(crate) fn begin_explain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((fcinfo,));
+pub(crate) fn begin_explain(fcinfo: &sift_abi::HostCallInfo) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
+    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((core::ptr::from_ref(fcinfo).cast_mut(),));
     let r = op_d(1, 3, ap)?;
     Ok((r.query.cast(), r.sql.cast()))
 }

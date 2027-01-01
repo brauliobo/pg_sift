@@ -236,14 +236,13 @@ pub fn join_guessed_keys(
     let mut atts = [0i16; SIFT_STAR_MAX_DIMS];
     let mut rels = [0usize; SIFT_STAR_MAX_DIMS];
     fill_probe_atts(sh, true, &mut atts, Some(&mut rels))?;
-    crate::plan::pb::cost_share::export_lookups_guess(
-        crate::pg::opt_abi(Some(root)),
-        unsafe { PgRef::from_raw(sh.fact.cast()) },
-        atts.as_ptr() as *mut PgNode,
-        rels.as_ptr() as *mut PgNode,
-        sh.nd as i32,
-        input_rows,
-    )
+    let n = usize::try_from(sh.nd).unwrap_or(0).min(atts.len());
+    // SAFETY: the probe attributes name the live lookup relations, and the shape holds the fact relation.
+    let (planner_root, fact, lookups) = unsafe {
+        let lookups: Vec<_> = rels[..n].iter().map(|&rel| PgRef::from_raw(crate::pg::u64_const(rel as u64))).collect();
+        (PgRef::from_raw(root.as_ptr().cast()), PgRef::from_raw(sh.fact.cast()), lookups)
+    };
+    crate::plan::pb::cost::lookups_guess_rs(planner_root, fact, &atts[..n], &lookups, input_rows)
 }
 pub fn join_skew_keys(root: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, input_rows: f64) -> Result<f64, SiftError> {
     let mut atts = [0i16; SIFT_STAR_MAX_DIMS];
@@ -321,8 +320,13 @@ pub fn join_dim_lookup_cost(
     let root: *mut PgNode = root_r.as_ptr().cast();
     let jd = &sh.dim[d];
     let gucs = pg_cost_gucs()?;
-    let read =
-        if found { 0.0 } else { crate::plan::pb::read_plan::export_dim_cost(root, jd.path.cast(), sh.fact.cast())? };
+    let read = if found {
+        0.0
+    } else {
+        // SAFETY: the shape holds the path of the dimension and the fact relation.
+        let (path, fact) = unsafe { (PgRef::from_raw(jd.path.cast()), PgRef::from_raw(sh.fact.cast())) };
+        crate::plan::pb::read_plan::enabled_dim_price(root_r.cast(), path, false, 0, fact)?
+    };
     let fact_rows = f64::from_bits(join_host::structs::relation_size(sh.fact.cast())?[0]);
     let in_rows = f64::from_bits(join_host::structs::relation_size(input_rel.as_ptr().cast())?[0]);
     let path_rows = f64::from_bits(join_host::structs::tail::path_costs(jd.path.cast())?[0]);
@@ -396,8 +400,9 @@ fn dim_load_at(
 ) -> Result<f64, SiftError> {
     let fact_rows = f64::from_bits(join_host::structs::relation_size(sh.fact.cast())?[0]);
     let p1 = join_host::structs::tail::path_costs(path.as_ptr().cast())?;
-    let read_cost =
-        crate::plan::pb::read_plan::export_read_cost(root.as_ptr().cast(), path.as_ptr().cast(), sh.fact.cast())?;
+    // SAFETY: the shape holds the fact relation.
+    let fact = unsafe { PgRef::from_raw(sh.fact.cast()) };
+    let read_cost = crate::plan::pb::read_plan::enabled_dim_price(root.cast(), path.cast(), true, 0, fact)?;
     Ok(dim_load_cost(d.mode, d.nkeys, !d.on.is_null(), fact_rows, f64::from_bits(p1[0]), read_cost, 2.0 * cpu_op))
 }
 /// Joins lookup tables with each other where that is cheaper, and returns those that went into another one.

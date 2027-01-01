@@ -1,10 +1,8 @@
 use super::backend::query;
 use super::{
-    PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH, PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
-    PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_PATH as TAG_INDEX_PATH,
-    PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PB_TAG_SORT_PATH as TAG_SORT_PATH,
-    TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, backend, bms_membership, node_tag,
-    pg_expr_walk,
+    PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PB_TAG_SORT_PATH as TAG_SORT_PATH, PathOpt,
+    RelOpt, TAG_MATERIAL_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, backend, bms_membership, node_tag, opt_abi,
+    pg_expr_walk, sys_ref, tag_of,
 };
 use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 pub use crate::plan::abi::rewrite::CSiftAggCostIn;
@@ -14,9 +12,11 @@ use crate::plan::consts::{
 };
 use crate::plan::host::pg;
 use crate::plan::pb::core::{AggSpecExt, AggSpecRef, snapshot_cost_params};
+use crate::plan::pb::read::subpath;
+use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_cost::model::CostPair;
 use sift_cost::{
     agg_scan_cost_exact, distinct_sort_cost, key_pg_ndv, open_cost_exact, topk_offset_cost, two_dim_floor_extra,
@@ -25,8 +25,8 @@ use sift_cost::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_sys::pg::Node;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_sys::pg::{self as sys, Node, NodeTag};
 use sift_plan_ir::PgCostParams;
 pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
     let p = PgCostParams::from(snapshot_cost_params());
@@ -49,15 +49,11 @@ pub(crate) fn scan_cost(i: &CSiftAggCostIn) -> CostPair {
         &p,
     )
 }
-pub fn range_prune_rs(indexoid: u32, quals: *const PgList) -> Result<f64, SiftError> {
-    if quals.is_null() {
+pub fn range_prune_rs(indexoid: u32, quals: PgListRef<'_, Node>) -> Result<f64, SiftError> {
+    if quals.is_empty() {
         return Ok(1.0);
     }
-    let ca = backend::sift_range::index_paths::range_prune(
-        unsafe { PgRef::from_raw(quals as *mut PgNode) },
-        indexoid as u64,
-    )?;
-    Ok(ca)
+    backend::sift_range::index_paths::range_prune(opt_abi(quals.node()), indexoid as u64)
 }
 pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Result<f64, SiftError> {
     let (table, column) = if is_table {
@@ -74,112 +70,117 @@ pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Resul
 }
 const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
 const SIFT_GEN_STATE_OPS: f64 = 3.5;
-fn bms_add_att(bms: *mut sift_abi::PgBitmapset, attno: i32) -> Result<*mut PgNode, SiftError> {
-    if attno <= 0 {
-        return Ok(bms.cast());
-    }
-    pg::bms_add_member(bms.cast(), (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)
+fn bms_add(set: PgSet<'_>, member: i32) -> Result<PgSet<'_>, SiftError> {
+    let set = pg::bms_add_member(set.as_ptr().cast(), member.into())?;
+    // SAFETY: PostgreSQL returns the set with the member, in the planner context.
+    Ok(unsafe { PgSet::from_raw(set.cast()) })
 }
-fn bms_add_member_raw(bms: *mut sift_abi::PgBitmapset, member: i32) -> Result<*mut PgNode, SiftError> {
-    pg::bms_add_member(bms.cast(), member as i64)
+fn bms_add_att(set: PgSet<'_>, attno: i32) -> Result<PgSet<'_>, SiftError> {
+    if attno <= 0 { Ok(set) } else { bms_add(set, attno - FIRST_LOW_INVALID_HEAP_ATT) }
 }
-fn pull_attnos_into(node: *mut PgNode, varno: u64, cols: *mut sift_abi::PgBitmapset) -> Result<*mut PgNode, SiftError> {
-    if node.is_null() {
-        return Ok(cols.cast());
+pub(super) fn bms_union<'a>(a: PgSet<'a>, b: PgSet<'a>) -> Result<PgSet<'a>, SiftError> {
+    let union = pg::bms_union(a.as_ptr().cast(), b.as_ptr().cast())?;
+    // SAFETY: PostgreSQL returns a new set in the planner context.
+    Ok(unsafe { PgSet::from_raw(union.cast()) })
+}
+fn pull_attnos_into<'a>(clauses: *mut c_void, varno: u64, cols: PgSet<'a>) -> Result<PgSet<'a>, SiftError> {
+    if clauses.is_null() {
+        return Ok(cols);
     }
-    let a = pg::ast_varattnos(node.cast(), varno)?;
-    if a.is_null() {
-        return Ok(cols.cast());
+    let attrs = pg::ast_varattnos(clauses.cast(), varno)?;
+    if attrs.is_null() {
+        return Ok(cols);
     }
-    pg::bms_union(cols.cast(), a)
+    let union = pg::bms_union(cols.as_ptr().cast(), attrs)?;
+    // SAFETY: PostgreSQL returns a new set in the planner context.
+    Ok(unsafe { PgSet::from_raw(union.cast()) })
 }
 pub(crate) fn spec_ncols_read_rs(sp: &CSiftAggSpec) -> Result<i32, SiftError> {
-    let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
+    let mut cols = PgSet::EMPTY;
     for &k in &*sp.keys {
-        cols = bms_add_att(cols, k.attno)?.cast();
+        cols = bms_add_att(cols, k.attno)?;
     }
     for &ag in &*sp.calls {
         if ag.kind != SAGG_COUNT_STAR && ag.kind != SAGG_GROUPING {
-            cols = bms_add_att(cols, ag.arg.attno)?.cast();
-            cols = bms_add_att(cols, ag.arg2.attno)?.cast();
+            cols = bms_add_att(cols, ag.arg.attno)?;
+            cols = bms_add_att(cols, ag.arg2.attno)?;
             for c in 0..(ag.nxcols.max(0) as usize) {
-                cols = bms_add_att(cols, ag.xcol[c].attno)?.cast();
+                cols = bms_add_att(cols, ag.xcol[c].attno)?;
             }
         }
     }
-    cols = pull_attnos_into(sp.indexqual.cast(), INDEX_VAR, cols)?.cast();
-    cols = pull_attnos_into(sp.filter.cast(), INDEX_VAR, cols)?.cast();
-    let n = crate::plan::host::client::bitmap(cols).count() as i32;
-    let _ = pg::bms_free(cols.cast());
+    cols = pull_attnos_into(sp.indexqual, INDEX_VAR, cols)?;
+    cols = pull_attnos_into(sp.filter, INDEX_VAR, cols)?;
+    let n = cols.iter().count() as i32;
+    let _ = pg::bms_free(cols.as_ptr().cast());
     Ok(n)
 }
-pub fn spec_cols_keys_derive_rs(
-    root: PlanRootOpt<'_>,
-    ix: PlanIndexOpt<'_>,
-    spec: AggSpecRef<'_>,
-) -> Result<
-    (
-        *mut sift_abi::PgBitmapset,
-        *mut sift_abi::PgBitmapset,
-        *mut sift_abi::PgBitmapset,
-        *mut sift_abi::PgBitmapset,
-        *mut sift_abi::PgBitmapset,
-        f64,
-    ),
-    SiftError,
-> {
+/// The columns that a spec filters on, reads and groups by, and the cost of its expressions for each row.
+pub(crate) struct SpecColumns<'a> {
+    pub filter: PgSet<'a>,
+    pub filter_leaves: PgSet<'a>,
+    pub read: PgSet<'a>,
+    pub measure_leaves: PgSet<'a>,
+    pub keys: PgSet<'a>,
+    pub derive_row: f64,
+}
+pub(crate) fn spec_cols_keys_derive_rs<'a>(
+    root: PlanRootOpt<'a>,
+    ix: PlanIndexOpt<'a>,
+    spec: AggSpecRef<'a>,
+) -> Result<SpecColumns<'a>, SiftError> {
     let sp = spec.get();
-    let mut filter: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    let mut filter_leaves: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    filter = pull_attnos_into(sp.indexqual.cast(), INDEX_VAR, filter)?.cast();
-    filter = pull_attnos_into(sp.filter.cast(), INDEX_VAR, filter)?.cast();
-    let virt = pull_attnos_into(sp.vqual.cast(), SIFT_AGG_BQ_RELID, ptr::null_mut())?;
+    let mut filter = pull_attnos_into(sp.indexqual, INDEX_VAR, PgSet::EMPTY)?;
+    let mut filter_leaves = PgSet::EMPTY;
+    filter = pull_attnos_into(sp.filter, INDEX_VAR, filter)?;
+    let virt = pull_attnos_into(sp.vqual, SIFT_AGG_BQ_RELID, PgSet::EMPTY)?;
     let vatt_json_leaf = |att: i32| -> Result<Option<i32>, SiftError> {
         let vj = backend::sift_range::index_paths::json_leaf(spec.as_ptr() as *mut PgNode, i64::from(att))?;
         Ok((vj.is_json != 0).then_some((vj.leaf - 1) as i32))
     };
     let mut to_del: Vec<i32> = Vec::new();
-    for a in crate::plan::pb::bms_members((filter).cast()) {
-        if let Some(leaf) = vatt_json_leaf(a + FIRST_LOW_INVALID_HEAP_ATT)? {
-            filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
-            to_del.push(a);
+    for a in filter {
+        if let Some(leaf) = vatt_json_leaf(a as i32 + FIRST_LOW_INVALID_HEAP_ATT)? {
+            filter_leaves = bms_add(filter_leaves, leaf)?;
+            to_del.push(a as i32);
         }
     }
     if !to_del.is_empty() {
-        let mut del_bms: *mut sift_abi::PgBitmapset = ptr::null_mut();
+        let mut gone = PgSet::EMPTY;
         for m in to_del {
-            del_bms = bms_add_member_raw(del_bms, m)?.cast();
+            gone = bms_add(gone, m)?;
         }
-        let dm = pg::bms_del_members(filter.cast(), del_bms.cast())?;
-        filter = dm.cast();
+        let rest = pg::bms_del_members(filter.as_ptr().cast(), gone.as_ptr().cast())?;
+        // SAFETY: PostgreSQL returns what is left of the set.
+        filter = unsafe { PgSet::from_raw(rest.cast()) };
     }
-    for a in crate::plan::pb::bms_members((virt).cast()) {
-        let att = a + FIRST_LOW_INVALID_HEAP_ATT;
+    for a in virt {
+        let att = a as i32 + FIRST_LOW_INVALID_HEAP_ATT;
         if let Some(leaf) = vatt_json_leaf(att)? {
-            filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
+            filter_leaves = bms_add(filter_leaves, leaf)?;
         } else if att > 0 {
             let ca = backend::sift_range::index_column(ix, att as i64, 0)?;
             if ca.column >= 0 {
-                filter = bms_add_att(filter, (ca.column + 1) as i32)?.cast();
+                filter = bms_add_att(filter, (ca.column + 1) as i32)?;
             }
         }
     }
-    let mut read: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    let mut measure_leaves: *mut sift_abi::PgBitmapset = ptr::null_mut();
+    let mut read = PgSet::EMPTY;
+    let mut measure_leaves = PgSet::EMPTY;
     let nk = sp.keys.len();
     let na = sp.calls.len();
     for i in 0..(nk + na) {
         let c: CSiftAggCol = if i < nk { sp.keys[i] } else { sp.calls[i - nk].arg };
         if c.jleaf > 0 {
-            measure_leaves = bms_add_member_raw(measure_leaves, c.jleaf - 1)?.cast();
+            measure_leaves = bms_add(measure_leaves, c.jleaf - 1)?;
         } else if c.attno > 0 {
-            read = bms_add_att(read, c.attno)?.cast();
+            read = bms_add_att(read, c.attno)?;
         }
     }
-    let mut keys: *mut sift_abi::PgBitmapset = ptr::null_mut();
+    let mut keys = PgSet::EMPTY;
     for &k in &sp.keys[..nk] {
         if k.jleaf == 0 && k.attno > 0 {
-            keys = bms_add_att(keys, k.attno)?.cast();
+            keys = bms_add_att(keys, k.attno)?;
         }
     }
     let gc = query::guc_costs();
@@ -191,49 +192,46 @@ pub fn spec_cols_keys_derive_rs(
             let pi = backend::sift_range::index_paths::expression_cost(
                 crate::pg::opt_abi(root),
                 spec.as_ptr() as *mut PgNode,
-                read,
+                read.as_ptr().cast(),
                 i as i64,
             )?;
             per_row += pi.cost;
-            read = pi.columns;
+            // SAFETY: the expression cost returns the columns with those it reads.
+            read = unsafe { PgSet::from_raw(pi.columns.cast()) };
             pg_exprs += 1;
         }
     }
     if let Some(ext) = spec.ext() {
         for elem in crate::plan::host::client::list_ptrs((ext.jexpr).cast()) {
             let va = backend::run::expression_vars(elem.cast())?;
-            for item in crate::plan::host::client::list_ptrs((va).cast()) {
-                let vi = query::var_info(item.cast());
-                let idx = vi.attno as i32;
+            // SAFETY: the variables are a new list of nodes.
+            for var in unsafe { PgListRef::<Node>::from_raw(va.cast()) }.of::<sys::Var>() {
+                let idx = i32::from(var.varattno());
                 if idx >= 1 && idx <= ext.nrcol {
                     let rc = ext.rcol[(idx - 1) as usize];
                     if rc.src == SAGG_SRC_ATTR && rc.jleaf == 0 && rc.attno > 0 {
-                        read = bms_add_att(read, rc.attno)?.cast();
+                        read = bms_add_att(read, rc.attno)?;
                     }
                 }
             }
         }
     }
     let derive_row = per_row + 2.0 * f64::from((pg_exprs - 1).max(0)) * cpu_op / sift_vec::VEC_LEN as f64;
-    Ok((filter, filter_leaves, read, measure_leaves, keys, derive_row))
+    Ok(SpecColumns { filter, filter_leaves, read, measure_leaves, keys, derive_row })
 }
-pub(crate) fn quals_sel_rs(root: *mut HostPlannerInfo, quals: *mut PgList, var_relid: i32) -> Result<f64, SiftError> {
-    let mut unest = 0u64;
-    for q in crate::plan::host::client::list_ptrs((quals).cast()) {
-        if node_tag(q.cast()) != TAG_RINFO {
-            unest += 1;
-        } else {
-            let rii = query::restrict_info(q.cast());
-            if rii.selectivity < 0.0 {
-                unest += 1;
-            }
-        }
-    }
+pub(crate) fn quals_sel_rs(
+    root: PlanRootOpt<'_>,
+    quals: PgListRef<'_, Node>,
+    var_relid: i32,
+) -> Result<f64, SiftError> {
+    let unest = quals.iter().filter(|q| {
+        q.and_then(PgRef::cast::<sys::RestrictInfo>).is_none_or(|restriction| restriction.norm_selec() < 0.0)
+    });
+    let unest = unest.count() as u64;
     if unest > 0 {
         backend::sift_range::index_paths::note_qual_estimate(unest)?;
     }
-    let sa = pg::clauselist_selectivity(root.cast(), quals.cast(), var_relid as i64, 0, core::ptr::null_mut())?;
-    Ok(sa)
+    pg::clauselist_selectivity(root.as_ptr().cast(), quals.as_ptr().cast(), var_relid as i64, 0, core::ptr::null_mut())
 }
 pub(crate) fn aggs_row_cost_rs(root: PlanRootOpt<'_>, sp: &CSiftAggSpec) -> Result<f64, SiftError> {
     let gc = query::guc_costs();
@@ -299,45 +297,45 @@ pub(super) fn distinct_sort_cost_rs(root: PlanRootOpt<'_>, group_rows: f64) -> R
     }
     Ok(cost)
 }
-fn cheap_native_path(rel: *const HostRelOptInfo, mut path: *const PgNode, is_table: bool) -> Result<bool, SiftError> {
-    while !path.is_null() && node_tag(path.cast()) == TAG_PROJ_PATH {
-        let pe = query::tail::path_extra(path.cast());
-        path = pe.outer.cast();
+/// The path below the wrappers of the given kinds.
+fn unwrapped<'a>(mut path: PathOpt<'a>, wrappers: &[u64]) -> PathOpt<'a> {
+    while let Some(wrapper) = path.filter(|p| wrappers.contains(&tag_of(Some(*p)))) {
+        path = subpath(wrapper);
     }
-    if path.is_null() {
+    path
+}
+fn cheap_native_path(rel: RelOpt<'_>, path: PathOpt<'_>, is_table: bool) -> Result<bool, SiftError> {
+    let Some(path) = unwrapped(path, &[TAG_PROJ_PATH]) else {
         return Ok(false);
-    }
-    let ri = query::rel_info(rel.cast());
-    let allvis = ri.all_visible;
-    let tag = node_tag(path.cast());
-    if tag == TAG_BITMAP_HEAP_PATH {
+    };
+    let allvis = rel.map_or(0.0, |rel| rel.allvisfrac());
+    let node = path.node();
+    if node.cast::<sys::BitmapHeapPath>().is_some() {
         return Ok(is_table || allvis >= 1.0);
     }
-    let pi = query::tail::path_info(path.cast());
-    if tag != TAG_INDEX_PATH || (!is_table && pi.tag == TAG_INDEX_ONLY_SCAN && allvis < 1.0) {
+    let Some(ip) = node.cast::<sys::IndexPath>() else {
+        return Ok(false);
+    };
+    if !is_table && path.pathtype() == NodeTag::T_IndexOnlyScan && allvis < 1.0 {
         return Ok(false);
     }
-    let pe = query::tail::path_extra(path.cast());
-    let ix = pe.outer;
-    let clauses = pe.inner;
-    let ii = query::index_info(ix.cast());
-    let ow = backend::sift_range::index_paths::may_own(ii.am)?;
+    let index = ip.indexinfo();
+    let ow = backend::sift_range::index_paths::may_own(index.map_or(0, |index| index.relam()).into())?;
     if ow == 0 {
         return Ok(true);
     }
     let gc = query::guc_costs();
     let open = SIFT_OPEN_OPS * gc.operator_cost;
-    if pi.startup.max(pi.total - pi.startup) >= open {
+    let (startup, total) = (path.startup_cost(), path.total_cost());
+    if startup.max(total - startup) >= open {
         return Ok(false);
     }
-    for ic in crate::plan::host::client::list_ptrs((clauses).cast()) {
-        let mi = query::node_fields::index_clause(ic);
-        let cl = mi;
-        if node_tag(cl.cast()) == TAG_OPEXPR {
-            let oi = query::tail::op_func_info(cl);
-            let icol = query::node_fields::index_column(ic);
-            let opf = query::node_fields::opfamily(ix, icol as i64);
-            if oi.op_or_result_type != 0 && pg::operator_strategy(oi.op_or_result_type, opf)? == BT_EQUAL_STRAT {
+    for clause in ip.indexclauses() {
+        let cl = query::node_fields::index_clause(clause);
+        if let Some(op) = cl.and_then(PgRef::cast::<sys::OpExpr>).filter(|op| op.tag() == NodeTag::T_OpExpr) {
+            let column = query::node_fields::index_column(clause) as usize;
+            let opf = index.and_then(|index| index.key_opfamilies().get(column)).unwrap_or(0);
+            if op.opno() != 0 && pg::operator_strategy(op.opno().into(), opf.into())? == BT_EQUAL_STRAT {
                 return Ok(true);
             }
         }
@@ -363,22 +361,23 @@ fn row_search_walk(node: super::Expr<'_>, match_op: u64, match_fn: u64, match_id
     }
     pg_expr_walk(node, &mut |child| row_search_walk(child, match_op, match_fn, match_idx_fn))
 }
-pub fn open_cost_rs(
-    root: *mut HostPlannerInfo,
-    rel: *const HostRelOptInfo,
+pub(crate) fn open_cost_rs(
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     spec: &CSiftAggSpec,
     relid: u32,
     is_table: bool,
 ) -> Result<f64, SiftError> {
-    let ri = query::rel_info(rel.cast());
-    let rli = query::rel_lists(rel.cast());
-    let pi = query::planner_info(root);
-    let qi = query::query_info(pi.parse.cast());
-    let cheap_native = cheap_native_path(rel, ri.cheapest.cast(), is_table)?
-        || (!qi.limit_count.is_null()
-            && rli.cheapest_startup != ri.cheapest
-            && cheap_native_path(rel, rli.cheapest_startup.cast(), is_table)?);
-    let sp = backend::sift_range::index_paths::open_flags(root.cast(), ptr::from_ref(spec).cast_mut().cast())?;
+    let target = sys_ref(rel);
+    let planner = sys_ref(root);
+    let parse = planner.and_then(|p| p.parse());
+    let cheapest = target.and_then(|rel| rel.cheapest_total_path());
+    let startup = target.and_then(|rel| rel.cheapest_startup_path());
+    let cheap_native = cheap_native_path(target, cheapest, is_table)?
+        || (parse.is_some_and(|parse| parse.limit_count().is_some())
+            && startup != cheapest
+            && cheap_native_path(target, startup, is_table)?);
+    let sp = backend::sift_range::index_paths::open_flags(root.as_ptr().cast(), ptr::from_ref(spec).cast_mut().cast())?;
     let has_route_sum = (sp.flags & 1) != 0;
     let is_unnest = (sp.flags & 2) != 0;
     let base_cached_ok = (sp.flags & 4) != 0;
@@ -386,11 +385,12 @@ pub fn open_cost_rs(
     let has_ext = (sp.flags & 16) != 0;
     let vqual = sp.quals;
     let cat = query::catalog_oids();
-    let targeted_open = has_route_sum || (pi.query_level > 1 && is_unnest);
-    let single_ok = pi.query_level == 1
+    let query_level = planner.map_or(0, |p| p.query_level());
+    let targeted_open = has_route_sum || (query_level > 1 && is_unnest);
+    let single_ok = query_level == 1
         && (sp.flags & 32) != 0 // boundParams == NULL && init_plans == NIL
-        && bms_membership(pi.base_rels) == BMS_SINGLETON
-        && (qi.flags & (1 << 4)) == 0
+        && bms_membership(planner.map_or(PgSet::EMPTY, |p| p.all_baserels()).as_ptr().cast()) == BMS_SINGLETON
+        && !parse.is_some_and(|parse| parse.has_sub_links())
         && !has_ext
         && !cheap_native;
     let cached_ok = base_cached_ok
@@ -405,62 +405,39 @@ pub fn open_cost_rs(
     let gc = query::guc_costs();
     Ok(open_cost_exact(cached, is_map, gc.operator_cost))
 }
-pub(super) fn two_shared_savings_rs(arm_paths: *const PgList) -> f64 {
-    let iter = crate::plan::host::client::list_ptrs((arm_paths).cast());
-    if iter.len() <= 1 {
+pub(super) fn two_shared_savings_rs(arm_paths: PgListRef<'_, Node>) -> f64 {
+    if arm_paths.len() <= 1 {
         return 0.0;
     }
-    let mut owns = Vec::with_capacity(iter.len());
-    for mut p in iter {
-        while !p.is_null() && matches!(node_tag(p.cast()), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
-            let pe = query::tail::path_extra(p.cast_const());
-            p = pe.outer;
-        }
-        if p.is_null() || node_tag(p.cast()) != TAG_CUSTOM_PATH {
+    let mut owns = Vec::with_capacity(arm_paths.len());
+    for arm in arm_paths {
+        let path = unwrapped(arm.and_then(PgRef::cast), &[TAG_SUBQUERY_PATH, TAG_PROJ_PATH]);
+        let custom: Option<(PgRef<'_, sys::Path>, PgRef<'_, sys::CustomPath>)> =
+            path.and_then(|p| Some((p, p.node().cast()?)));
+        let Some((path, custom)) = custom else {
+            continue;
+        };
+        if query::node_fields::sift_id_check(opt_abi(Some(path)), 8) == 0 || path.parallel_aware() {
             continue;
         }
-        if query::node_fields::sift_id_check(unsafe { PgRef::from_raw(p) }, 8) == 0 {
-            continue;
-        }
-        let pi = query::tail::path_info(p.cast());
-        if pi.parallel != 0 {
-            continue;
-        }
-        let pe = query::tail::path_extra(p.cast_const());
-        let mut children = 0.0;
-        for item in crate::plan::host::client::list_ptrs((pe.outer).cast()) {
-            let cpi = query::tail::path_info(item.cast());
-            children += cpi.total;
-        }
-        owns.push((pi.total - children).max(0.0));
+        let children: f64 = custom
+            .custom_paths()
+            .iter()
+            .map(|p| p.and_then(PgRef::cast::<sys::Path>).map_or(0.0, |p: PgRef<'_, sys::Path>| p.total_cost()))
+            .sum();
+        owns.push((path.total_cost() - children).max(0.0));
     }
     two_shared_savings(&owns)
-}
-fn unwrap_dim_scan(mut p: *const PgNode) -> *const sift_pg_sys::pg::Path {
-    while !p.is_null()
-        && matches!(
-            node_tag(p.cast()),
-            TAG_SUBQUERY_PATH | TAG_PROJ_PATH | TAG_UNIQUE_PATH | TAG_SORT_PATH | TAG_LIMIT_PATH | TAG_MATERIAL_PATH
-        )
-    {
-        let pe = query::tail::path_extra(p.cast());
-        p = pe.outer.cast();
-    }
-    p.cast()
 }
 pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, SiftError> {
     let params = PgCostParams::from(snapshot_cost_params());
     let mut extra = 0.0f64;
     for item in arm_paths.iter().flatten() {
-        let mut p: *mut PgNode = item.as_ptr().cast();
-        while !p.is_null() && matches!(node_tag(p.cast()), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
-            let pe = query::tail::path_extra(p.cast_const());
-            p = pe.outer;
-        }
-        if p.is_null() || node_tag(p.cast()) != TAG_CUSTOM_PATH {
+        let path = unwrapped(item.cast(), &[TAG_SUBQUERY_PATH, TAG_PROJ_PATH]);
+        let Some(path) = path.filter(|p| p.node().cast::<sys::CustomPath>().is_some()) else {
             continue;
-        }
-        let td = backend::sift_range::index_paths::dimension_paths(unsafe { PgRef::from_raw(p.cast()) })?;
+        };
+        let td = backend::sift_range::index_paths::dimension_paths(opt_abi(Some(path)))?;
         let ncand = td.count as usize;
         if ncand == 0 {
             continue;
@@ -471,26 +448,25 @@ pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, Sif
             if di.found == 0 {
                 continue;
             }
-            let child = di.path;
-            let scan = unwrap_dim_scan(child.cast());
-            if scan.is_null() {
+            // SAFETY: the custom path lists the live paths of its dimensions.
+            let child = unsafe { PgRef::<sys::Path>::from_raw(di.path.cast()) };
+            let scan = unwrapped(
+                child,
+                &[TAG_SUBQUERY_PATH, TAG_PROJ_PATH, TAG_UNIQUE_PATH, TAG_SORT_PATH, TAG_LIMIT_PATH, TAG_MATERIAL_PATH],
+            );
+            let Some(parent) = scan.filter(|s| s.pathtype() != NodeTag::T_Result).and_then(|s| s.parent()) else {
+                continue;
+            };
+            if parent.tuples() <= 1000.0 {
                 continue;
             }
-            let spi = query::tail::path_info(scan.cast());
-            if spi.tag == TAG_RESULT || spi.parent.is_null() {
-                continue;
-            }
-            let ri = query::rel_info(spi.parent.cast());
-            if ri.tuples <= 1000.0 {
-                continue;
-            }
-            let lb = backend::sift_range::index_paths::relation_flag(spi.parent)?;
+            let lb = backend::sift_range::index_paths::relation_flag(parent.as_ptr().cast())?;
             let xd = unsafe { di.dimension.cast::<CSiftAggXDim>().as_ref() };
-            if lb != 0 || xd.is_some_and(|xd| dim_has_lazy_btree_rs(unsafe { PgRef::from_raw(spi.parent) }, xd)) {
+            if lb != 0 || xd.is_some_and(|xd| dim_has_lazy_btree_rs(parent, xd)) {
                 continue;
             }
-            let cpi = query::tail::path_info(child.cast());
-            arm_extra += two_dim_floor_extra(ri.pages as f64, ri.tuples, cpi.total, &params);
+            let total = child.map_or(0.0, |child| child.total_cost());
+            arm_extra += two_dim_floor_extra(f64::from(parent.pages()), parent.tuples(), total, &params);
         }
         backend::sift_range::index_paths::free_spec(td.spec.cast())?;
         if arm_extra > extra {
@@ -499,8 +475,8 @@ pub(super) fn two_dim_cost_rs(arm_paths: PgListRef<'_, Node>) -> Result<f64, Sif
     }
     Ok(extra)
 }
-fn dim_has_lazy_btree_rs(rel: PlanRelOpt<'_>, xd: &CSiftAggXDim) -> bool {
-    if rel.is_none() || xd.nkeys <= 0 {
+fn dim_has_lazy_btree_rs(rel: PgRef<'_, sys::RelOptInfo>, xd: &CSiftAggXDim) -> bool {
+    if xd.nkeys <= 0 {
         return false;
     }
     let nk = xd.nkeys as usize;
@@ -509,15 +485,13 @@ fn dim_has_lazy_btree_rs(rel: PlanRelOpt<'_>, xd: &CSiftAggXDim) -> bool {
             return false;
         }
     }
-    let ri = query::rel_info(rel.as_ptr().cast());
-    let ixlist = ri.indexes;
-    for ix in crate::plan::host::client::list_ptrs((ixlist).cast()) {
-        let ii = query::index_info(ix.cast());
-        if ii.am != 403 || (!ii.predicate.is_null() && (ii.flags & 2) == 0) || (ii.keys as usize) < nk {
+    for ix in rel.indexlist().of::<sys::IndexOptInfo>() {
+        let unmet = !ix.indpred().is_empty() && !ix.pred_ok();
+        if ix.relam() != 403 || unmet || (ix.nkeycolumns() as usize) < nk {
             continue;
         }
-        let keys = query::node_fields::index_keys(ix.cast());
-        if keys.is_null() {
+        let keys = ix.key_columns();
+        if keys.is_empty() {
             continue;
         }
         let mut used = 0u32;
@@ -525,7 +499,7 @@ fn dim_has_lazy_btree_rs(rel: PlanRelOpt<'_>, xd: &CSiftAggXDim) -> bool {
         for k in 0..nk {
             let mut found = false;
             for c in 0..nk {
-                if (used & (1u32 << c)) == 0 && unsafe { *keys.add(c) } == i32::from(xd.kcol[k]) {
+                if (used & (1u32 << c)) == 0 && keys.get(c) == Some(i32::from(xd.kcol[k])) {
                     used |= 1u32 << c;
                     found = true;
                     break;

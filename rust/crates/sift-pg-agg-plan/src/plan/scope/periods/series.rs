@@ -36,7 +36,9 @@ impl PlannedRel {
         }
         let subroot: *mut HostPlannerInfo = match flags & 0xF {
             SUBQUERY => u2p(scope_pg::relation_size(self.rel)?[3]),
-            CTE => cte_root_rs(self.root, rte).cast(),
+            // SAFETY: the planner state and its range table entry are live.
+            CTE => unsafe { cte_root_rs(PgRef::from_raw(self.root), PgRef::from_raw(rte.cast())) }
+                .map_or(core::ptr::null_mut(), PgRef::as_ptr),
             _ => return Ok(None),
         };
         if subroot.is_null() {

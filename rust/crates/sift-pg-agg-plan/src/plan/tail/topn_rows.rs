@@ -276,8 +276,12 @@ pub fn rows_index_price_impl(
     let scan_rel = crate::plan::host::pg::make_or_copy(26, rel)?;
     set::rel_target(scan_rel, rows_scan_target(base, Some(index), spec)?);
     let vqual = spec.vqual;
-    (*open, *scan) =
-        crate::plan::pb::price_bytes::scan_price_rs(root.cast(), scan_rel.cast(), ix.cast(), 0, vqual.cast())?;
+    // SAFETY: the planner state, the copied relation, its index and the spec's vector quals are live.
+    let (planner_root, priced, priced_index, vquals) = unsafe {
+        let priced = PgRef::from_raw(scan_rel.cast());
+        (PgRef::from_raw(root.cast()), priced, PgRef::from_raw(ix.cast()), PgRef::from_raw(vqual.cast()))
+    };
+    (*open, *scan) = crate::plan::pb::price_bytes::scan_price_rs(planner_root, priced, priced_index, 0, vquals)?;
     let hf = if walked >= 0.0 { heap_fetch_cost(base, walked.min(tuples))? } else { 0.0 };
     let cpu_op = snapshot::planner_settings().operator_cost;
     let (fed, nscan, nwalks) = rows_index_walk_cost(RowsIndexWalkCostArgs {
@@ -321,7 +325,12 @@ fn rows_table_scan(ap: &mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Res
         tuples: f64::from_bits(r3[1]),
         rows: f64::from_bits(r3[0]),
         pages: rel.map_or(0.0, |r| f64::from(r.pages())),
-        f_prune: crate::plan::pb::price::clause_prune_rs(root.cast(), crate::pg::node_ptr(r0[3]).cast(), lead as i16)?,
+        f_prune: {
+            // SAFETY: the planner state and the clauses of the relation are live.
+            let (planner_root, clauses) =
+                unsafe { (PgRef::from_raw(root.cast()), PgListRef::from_raw(crate::pg::node_ptr(r0[3]).cast())) };
+            crate::plan::pb::price::clause_prune_rs(planner_root, clauses, lead as i16)?
+        },
         row_frac: rel_row_frac_impl(ap.relid)?,
         groups: f64::from(k),
         f_join: 0.0,

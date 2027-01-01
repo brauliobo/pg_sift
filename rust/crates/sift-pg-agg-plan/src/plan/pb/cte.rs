@@ -175,7 +175,12 @@ pub fn plan_with_fences<'a>(
             }
             let plan_q = backend::cte_gsets::cte_dependencies::deferred_wrap(fences, hit_q, alt_orig, partial)?;
             let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-            *rewrites = cte_rewrite_rs(plan_q.as_ptr(), wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
+            *rewrites = cte_rewrite_rs(
+                crate::plan::pb::typed(plan_q),
+                wi.fences as i32,
+                wi.skipped as i32,
+                (wi.flags & 1) != 0,
+            )?;
             rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, plan_q, w)?;
             if !partial {
                 break;

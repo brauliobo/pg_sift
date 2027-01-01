@@ -8,6 +8,7 @@ use crate::plan::pb::core::sift_agg_cold_share;
 use crate::plan::pb::cost::group_spill_cost_rs;
 use crate::plan::pb::cost_scan::aggs_row_cost_rs;
 use crate::plan::pb::exports::card::sift_agg_index_parts;
+use crate::plan::pb::host_ref;
 use crate::plan::pb::price::parts_open_cost_rs;
 use crate::plan::pb::price_bytes::scan_price_rs;
 use sift_host::SiftError;
@@ -35,10 +36,14 @@ impl ScopePlan<'_> {
             (self.root.as_ptr().cast(), self.table().as_ptr().cast(), (&raw const self.scan_spec).cast());
         let (mut open, mut scan, mut parts) = (0.0, 0.0, 0.0);
         if let Some(index) = self.leaf_index {
-            let index = index.as_ptr().cast();
-            (open, scan) = scan_price_rs(root, rel, index, 0, self.scan_spec.vqual.cast())?;
+            // SAFETY: the plan holds its planner state, table, index and vector quals.
+            let (planner_root, table, index, vqual) = unsafe {
+                let vqual = PgRef::from_raw(self.scan_spec.vqual.cast());
+                (PgRef::from_raw(root), PgRef::from_raw(rel), PgRef::from_raw(index.as_ptr().cast()), vqual)
+            };
+            (open, scan) = scan_price_rs(planner_root, table, index, 0, vqual)?;
             // SAFETY: `index` is a live `IndexOptInfo` from the planner.
-            parts = unsafe { sift_agg_index_parts(PgRef::from_raw(index)) }?;
+            parts = unsafe { sift_agg_index_parts(index) }?;
         } else {
             let table = self.spec.relid;
             // SAFETY: the nodes are live, and the two prices are locals.
@@ -58,7 +63,8 @@ impl ScopePlan<'_> {
         let Some(index) = self.leaf_index else {
             return Ok(0.0);
         };
-        parts_open_cost_rs(0.0, self.table().as_ptr().cast(), index.as_ptr().cast(), parts)
+        let (table, index) = (host_ref(Some(self.table())), host_ref(Some(index)));
+        parts_open_cost_rs(0.0, table, index, parts)
     }
 
     /// Whether a worker can run the scan.

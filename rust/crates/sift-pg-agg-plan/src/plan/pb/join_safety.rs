@@ -123,7 +123,7 @@ fn split_mut<'a>(n: Option<PgRef<'a, sys::Node>>, p: NodeOpt<'a>) -> Result<Opti
     if n.is_some()
         && let Some(plan) = backend::jstar_fuse::join_inputs::residuals(p, super::opt_abi(n))?
     {
-        return Ok(unsafe { PgRef::from_raw(plan.as_ptr().cast()) });
+        return Ok(super::expr_ref(super::opt_abi(Some(plan))));
     }
     pg_expr_mut(n, &mut |child| split_mut(child, p))
 }

@@ -93,7 +93,8 @@ pub fn group_exprs_of(target: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     unsafe { pg_try_call(|| (sift_agg_group_exprs_of(target.as_ptr().cast())).cast::<PgNode>()) }
 }
 pub fn quals_sel(target: NodeOpt<'_>, value0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(crate::plan::pb::cost_scan::quals_sel_rs(target.as_ptr().cast(), value0.as_ptr().cast(), 0 as i32)?.to_bits())
+    let (root, quals) = (crate::plan::pb::planner_root(target), crate::plan::pb::node_list(value0));
+    Ok(crate::plan::pb::cost_scan::quals_sel_rs(root, quals, 0)?.to_bits())
 }
 pub fn scope_spec_pack(target: *const PgNode) -> Result<*mut PgNode, SiftError> {
     unsafe { pg_try_call(|| (sift_agg_scope_spec_pack(target as *mut _)).cast::<PgNode>()) }

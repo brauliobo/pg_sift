@@ -1,26 +1,20 @@
 use super::backend::query;
 use super::card::{
-    CardQueryBuf, build_card_query, card_expr_pred, const_array_len_rs, fill_c_card_query, int_order_kept, leaf_of,
-    may_leak,
+    CardQueryBuf, build_card_query, card_expr_pred, fill_c_card_query, int_order_kept, leaf_of, may_leak,
 };
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
-use super::{backend, index_ref, rel_ref};
-use super::{bms_membership, list_first, list_len, list_nth, node_tag, pg_lappend, pg_lappend_ref, pg_list_free};
+use super::{backend, bms_membership, pg_lappend_ref, pg_list_free, sys_ref};
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
-use crate::plan::consts::{
-    BMS_SINGLETON, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE, TAG_OPEXPR, TAG_VAR,
-};
+use crate::plan::consts::{BMS_SINGLETON, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE};
 use crate::plan::cost::model::SiftCardEst;
 use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, CardStatsView, card_estimate_buf, card_sample_kept_buf};
-use core::ptr;
-use sift_abi::{HostRelOptInfo, PgNode};
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_cost::{card_rel_should_apply, card_shape_prune_factor};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_sys::pg::{BoolExpr, BoolExprType, Node, RestrictInfo};
+use sift_pg_sys::pg::{BoolExpr, BoolExprType, Node, NodeTag, OpExpr, RestrictInfo};
 fn pg_counted(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
@@ -80,13 +74,13 @@ pub(super) fn card_rel_rs(
     let Some(sv) = view else {
         return Ok(false);
     };
-    if sv.get().rows_from_pg || may_leak(root, rel.as_ptr())? {
+    if sv.get().rows_from_pg || may_leak(root, rel)? {
         return Ok(false);
     }
     let ri = query::rel_info(rel.as_ptr().cast());
-    let clauses = match index_ref(ix) {
+    let clauses = match sys_ref(ix) {
         Some(index) if !index.indpred().is_empty() && index.pred_ok() => index.indrestrictinfo(),
-        _ => rel_ref(rel).map_or(PgListRef::NIL, |r| r.baserestrictinfo()),
+        _ => sys_ref(rel).map_or(PgListRef::NIL, |r| r.baserestrictinfo()),
     };
     let mut cq = build_card_query(clauses, ri.relid as u32, ix)?;
     let applied = card_rel_apply(root, rel, sv, &mut cq);
@@ -125,21 +119,20 @@ fn or_clause_kept(
     }
     Ok(true)
 }
-pub fn card_prune_rs(
+pub fn card_prune_rs<'a>(
     root: PlanRootOpt<'_>,
-    rel: *mut HostRelOptInfo,
+    rel: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
     view: Option<CardStatsView<'_>>,
-    clauses: PgListRef<'_, Node>,
-) -> Result<(f64, *mut PgNode), SiftError> {
+    clauses: PgListRef<'a, Node>,
+) -> Result<(f64, PgListRef<'a, Node>), SiftError> {
     let Some(sv) = view else {
-        return Ok((-1.0, clauses.as_ptr().cast()));
+        return Ok((-1.0, clauses));
     };
     if (sv.get().n_sample == 0 && sv.get().total_granules == 0) || may_leak(root, rel)? {
-        return Ok((-1.0, clauses.as_ptr().cast()));
+        return Ok((-1.0, clauses));
     }
-    let ri_info = query::rel_info(rel.cast());
-    let relid = ri_info.relid as u32;
+    let relid = sys_ref(rel).map_or(0, |rel| rel.relid());
     let mut plain = PgListRef::NIL;
     let mut ors = Vec::new();
     for ri in clauses.iter().flatten() {
@@ -155,11 +148,11 @@ pub fn card_prune_rs(
         let _ = pg_list_free(plain.as_ptr().cast());
         let mut cq = build_card_query(clauses, relid, ix)?;
         let est = card_estimate_buf(sv, &mut cq)?;
-        return Ok((if est.g_total > 0.0 { est.g_eff / est.g_total } else { -1.0 }, cq.rest.as_ptr().cast()));
+        return Ok((if est.g_total > 0.0 { est.g_eff / est.g_total } else { -1.0 }, cq.rest));
     }
     if sv.get().n_sample == 0 {
         let _ = pg_list_free(plain.as_ptr().cast());
-        return Ok((-1.0, clauses.as_ptr().cast()));
+        return Ok((-1.0, clauses));
     }
     let ns = sv.get().n_sample as usize;
     let mut kept = vec![true; ns];
@@ -187,53 +180,59 @@ pub fn card_prune_rs(
         wall += w;
     }
     let _ = pg_list_free(plain.as_ptr().cast());
-    Ok((if wall > 0.0 { wsurv / wall } else { -1.0 }, rest.as_ptr().cast()))
+    Ok((if wall > 0.0 { wsurv / wall } else { -1.0 }, rest))
 }
-pub fn card_shape_prune_rs(
+/// The zone overlap of the column that an ordering comparison bounds.
+fn shape_overlap(
+    ri: PgRef<'_, RestrictInfo>,
+    relid: u32,
+    ix: PlanIndexOpt<'_>,
+    sv: CardStatsView<'_>,
+) -> Result<Option<f64>, SiftError> {
+    let Some(op) = ri.clause().and_then(PgRef::cast::<OpExpr>).filter(|op| op.tag() == NodeTag::T_OpExpr) else {
+        return Ok(None);
+    };
+    let args = op.args();
+    if args.len() != 2
+        || !ordering_op_rs(op.opno())?
+        || bms_membership(ri.clause_relids().as_ptr().cast()) != BMS_SINGLETON
+    {
+        return Ok(None);
+    }
+    let a0 = int_order_kept(args.get(0));
+    let side = if a0.is_some_and(|a| a.tag() == NodeTag::T_Var) { 0 } else { 1 };
+    let vnode = if side == 0 { a0 } else { int_order_kept(args.get(1)) };
+    let leaf = leaf_of(ix, relid, vnode)?;
+    if leaf >= 0
+        && pg::ast_has_vars(args.get(1 - side).as_ptr().cast())? == 0
+        && let Some(cs) = sv.leaf_stats(leaf)?
+        && (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0
+    {
+        return Ok(Some(cs.zone_overlap_ratio));
+    }
+    Ok(None)
+}
+pub fn card_shape_prune_rs<'a>(
     root: PlanRootOpt<'_>,
-    rel: *mut HostRelOptInfo,
+    rel: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
     view: Option<CardStatsView<'_>>,
-    clauses: PgListRef<'_, Node>,
-) -> Result<(f64, *mut PgNode), SiftError> {
+    clauses: PgListRef<'a, Node>,
+) -> Result<(f64, PgListRef<'a, Node>), SiftError> {
     let mut share = 1.0f64;
-    let mut others: *mut PgNode = ptr::null_mut();
+    let mut others = PgListRef::NIL;
     let leak = may_leak(root, rel)?;
-    let rel_i = query::rel_info(rel.cast());
-    let relid = rel_i.relid as u32;
+    let relid = sys_ref(rel).map_or(0, |rel| rel.relid());
     for ri in clauses.iter().flatten() {
-        let ri = ri.as_ptr().cast();
-        let mut matched_ov: Option<f64> = None;
-        if let Some(sv) = view
-            && !leak
-        {
-            let rii = query::restrict_info(ri);
-            let cl = rii.clause;
-            if node_tag(cl.cast()) == TAG_OPEXPR {
-                let oi = query::tail::op_func_info(cl.cast());
-                if list_len(oi.args) == 2
-                    && ordering_op_rs(oi.op_or_result_type as u32)?
-                    && bms_membership(rii.clause_relids) == BMS_SINGLETON
-                {
-                    let a0 = int_order_kept(list_first(oi.args).cast())?;
-                    let side = if node_tag(a0.cast()) == TAG_VAR { 0 } else { 1 };
-                    let vnode = if side == 0 { a0 } else { int_order_kept(list_nth(oi.args, 1).cast())? };
-                    let leaf = leaf_of(ix, relid, vnode)?;
-                    if leaf >= 0
-                        && pg::ast_has_vars(list_nth(oi.args, 1 - side))? == 0
-                        && let Some(cs) = sv.leaf_stats(leaf)?
-                        && (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0
-                    {
-                        matched_ov = Some(cs.zone_overlap_ratio);
-                    }
-                }
-            }
-        }
-        if let (Some(ov), Some(sv)) = (matched_ov, view) {
-            let sa = pg::clause_selectivity(root.as_ptr().cast(), ri, 0, 0, core::ptr::null_mut())?;
+        let matched = match (view.filter(|_| !leak), ri.cast::<RestrictInfo>()) {
+            (Some(sv), Some(restriction)) => shape_overlap(restriction, relid, ix, sv)?.map(|ov| (ov, sv)),
+            _ => None,
+        };
+        if let Some((ov, sv)) = matched {
+            let sa = pg::clause_selectivity(root.as_ptr().cast(), ri.as_ptr().cast(), 0, 0, core::ptr::null_mut())?;
             share *= card_shape_prune_factor(sa, ov, sv.get().total_granules as f64);
         } else {
-            others = pg_lappend(others, ri)?;
+            others = pg_lappend_ref(others, Some(ri))?;
         }
     }
     Ok((share, others))
@@ -247,10 +246,10 @@ pub fn card_undecided_rs(
     let Some(sv) = view else {
         return Ok(None);
     };
-    if sv.get().n_sample == 0 || may_leak(root, rel.as_ptr())? {
+    if sv.get().n_sample == 0 || may_leak(root, rel)? {
         return Ok(None);
     }
-    let Some(rel) = rel_ref(rel) else { return Ok(None) };
+    let Some(rel) = sys_ref(rel) else { return Ok(None) };
     let relid = rel.relid();
     let mut cq = build_card_query(rel.baserestrictinfo(), relid, ix)?;
     let est = card_estimate_buf(sv, &mut cq)?;
@@ -269,11 +268,10 @@ pub fn card_undecided_rs(
             keep[c] = keep[c].max(1.0 - est.decided[i]);
         }
     }
-    let ex = backend::run::clause_vars(cq.rest.as_ptr().cast())?;
-    let vars = ex.0;
-    let actual = ex.1;
-    for item in crate::plan::host::client::list_ptrs((vars).cast()) {
-        let leaf = leaf_of(ix, relid, item.cast())?;
+    let (vars, actual) = backend::run::clause_vars(cq.rest.as_ptr().cast())?;
+    // SAFETY: the variables are a new list of nodes.
+    for item in unsafe { PgListRef::<Node>::from_raw(vars.cast()) } {
+        let leaf = leaf_of(ix, relid, item)?;
         if leaf >= 0 && (leaf as usize) < ncols {
             keep[leaf as usize] = 1.0;
         }
@@ -288,7 +286,7 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
     let enable_agg = (gf.flags & (1 << 0)) != 0;
     let enable_col = (gf.flags & (1 << 6)) != 0;
     let ri = query::rel_info(rel.as_ptr().cast());
-    if (!enable_agg && !enable_col) || ri.kind != RELOPT_BASEREL || may_leak(root, rel.as_ptr())? {
+    if (!enable_agg && !enable_col) || ri.kind != RELOPT_BASEREL || may_leak(root, rel)? {
         return Ok(());
     }
     let ub = backend::sift_range::unique_relation(root, rel, ri.tuples)?;
@@ -297,7 +295,7 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
     }
     let cat = query::catalog_oids();
     let col_am = cat.col_am as u32;
-    let Some(relation) = rel_ref(rel) else { return Ok(()) };
+    let Some(relation) = sys_ref(rel) else { return Ok(()) };
     let baserestrict = relation.baserestrictinfo();
     for index in relation.indexlist().of::<sift_pg_sys::pg::IndexOptInfo>() {
         let partial = !index.indpred().is_empty();
@@ -305,7 +303,7 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
             continue;
         }
         let clauses = if partial { index.indrestrictinfo() } else { baserestrict };
-        let ix = unsafe { PgRef::from_raw(index.as_ptr().cast()) };
+        let ix = super::host_ref(Some(index));
         let mut cq = build_card_query(clauses, relation.relid(), ix)?;
         let mut applied = false;
         if cq.npreds > 0 || partial || ri.tuples == 0.0 {
@@ -342,9 +340,6 @@ pub(super) unsafe fn rel_paths_rs(
         }
     }
     Ok(())
-}
-pub(crate) fn export_const_array_len(e: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(const_array_len_rs(e)? as u64)
 }
 pub(super) fn export_card_query(
     cl: PgListRef<'_, Node>,

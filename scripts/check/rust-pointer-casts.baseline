@@ -96,7 +96,6 @@ rust/crates/sift-pg-agg-plan/src/plan/pb/backend/sift_range/mod.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/win_scope/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/win_scope/scope_summary.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/pb/cte.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/pb/misc_plan.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/qual/batch.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/qual/batch_pipe.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/qual/clause.rs	2

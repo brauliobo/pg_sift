@@ -1,6 +1,7 @@
 use crate::pg::NodeOpt;
 pub(crate) use crate::pg::opt_abi;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::nodes::PgNodeType;
 use sift_pg_sys::pg as sys;
 pub use sift_plan_ir::pb_consts::*;
 pub mod backend;
@@ -75,15 +76,13 @@ pub fn pg_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
 pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
     if zero { pg::alloc_zero(sz as u64) } else { pg::alloc(sz as u64) }
 }
-#[inline]
-pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
-    if !p.is_null() {
-        pg::free(p.cast())?;
-    }
-    Ok(())
-}
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;
-type Expr<'a> = Option<PgRef<'a, sys::Node>>;
+pub(crate) type Expr<'a> = Option<PgRef<'a, sys::Node>>;
+pub(crate) type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
+pub(crate) type RelOpt<'a> = Option<PgRef<'a, sys::RelOptInfo>>;
+pub(crate) type PathOpt<'a> = Option<PgRef<'a, sys::Path>>;
+pub(crate) type PlanOpt<'a> = Option<PgRef<'a, sys::Plan>>;
+pub(crate) type StmtOpt<'a> = Option<PgRef<'a, sys::PlannedStmt>>;
 struct PlannerCallback<'f, 'a, R> {
     visit: &'f mut dyn FnMut(Expr<'a>) -> Result<R, SiftError>,
 }
@@ -237,12 +236,65 @@ fn is_widening_int_cast(funcid: u64, include_float4: bool) -> bool {
     ) || (include_float4 && funcid == F_FLOAT8_FLOAT4)
 }
 
-fn rel_ref(rel: crate::pg::PlanRelOpt<'_>) -> Option<PgRef<'_, sys::RelOptInfo>> {
-    // SAFETY: HostRelOptInfo is the ABI handle of the planner's RelOptInfo.
-    unsafe { PgRef::from_raw(rel.as_ptr().cast()) }
+/// A planner node handle as the PostgreSQL type that its tag names.
+pub(crate) fn typed<T: PgNodeType>(node: NodeOpt<'_>) -> Option<PgRef<'_, T>> {
+    expr_ref(node).and_then(PgRef::cast)
 }
 
-fn index_ref(index: crate::pg::PlanIndexOpt<'_>) -> Option<PgRef<'_, sys::IndexOptInfo>> {
-    // SAFETY: HostIndexOptInfo is the ABI handle of the planner's IndexOptInfo.
-    unsafe { PgRef::from_raw(index.as_ptr().cast()) }
+/// A planner node handle as the PostgreSQL node it is.
+pub(crate) fn expr_ref(node: NodeOpt<'_>) -> Expr<'_> {
+    // SAFETY: `PgNode` is the ABI handle of a PostgreSQL node.
+    unsafe { PgRef::from_raw(node.as_ptr().cast()) }
+}
+
+/// The folder's code of a node tag, for the tags that the bindings do not name.
+pub(crate) fn tag_of<T: PgNodeType>(node: Option<PgRef<'_, T>>) -> u64 {
+    node_tag(opt_abi(node).as_ptr())
+}
+
+/// A PostgreSQL planner struct that the crate also names by an opaque handle.
+///
+/// # Safety
+/// `Handle` is the ABI handle of `Self`.
+pub(crate) unsafe trait PlannerStruct {
+    type Handle: PlannerHandle<Struct = Self>;
+}
+pub(crate) trait PlannerHandle {
+    type Struct: PlannerStruct<Handle = Self>;
+}
+macro_rules! planner_structs {
+    ($($handle:ident = $name:ident;)*) => {$(
+        // SAFETY: the handle is the opaque name of this struct.
+        unsafe impl PlannerStruct for sys::$name {
+            type Handle = sift_abi::$handle;
+        }
+        impl PlannerHandle for sift_abi::$handle {
+            type Struct = sys::$name;
+        }
+    )*};
+}
+planner_structs! {
+    HostPlannerInfo = PlannerInfo;
+    HostRelOptInfo = RelOptInfo;
+    HostIndexOptInfo = IndexOptInfo;
+}
+/// The fields of what a planner handle names.
+pub(crate) fn sys_ref<H: PlannerHandle>(handle: Option<PgRef<'_, H>>) -> Option<PgRef<'_, H::Struct>> {
+    // SAFETY: `PlannerStruct` pairs the handle with its struct.
+    unsafe { PgRef::from_raw(handle.as_ptr().cast()) }
+}
+/// The handle of a planner struct.
+pub(crate) fn host_ref<S: PlannerStruct>(node: Option<PgRef<'_, S>>) -> Option<PgRef<'_, S::Handle>> {
+    // SAFETY: `PlannerStruct` pairs the struct with its handle.
+    unsafe { PgRef::from_raw(node.as_ptr().cast()) }
+}
+
+/// A planner node handle as the planner state; `None` when it is no `PlannerInfo`.
+pub(crate) fn planner_root(node: NodeOpt<'_>) -> crate::pg::PlanRootOpt<'_> {
+    host_ref(typed::<sys::PlannerInfo>(node))
+}
+
+/// The items of a node that is a list of nodes; empty for any other.
+pub(crate) fn node_list(node: NodeOpt<'_>) -> PgListRef<'_, sys::Node> {
+    expr_ref(node).and_then(|node| node.list()).unwrap_or_default()
 }

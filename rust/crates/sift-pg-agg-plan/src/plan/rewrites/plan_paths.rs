@@ -146,10 +146,9 @@ pub fn add_join_path_impl(
             return Ok(());
         }
         let floor_g = crate::plan::unnest::plan_cost::unnest_floor_groups_impl(ap, pg_rows)?;
-        let sg_est =
-            crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), group_exprs.cast(), input_rows, true)?;
-        let sg_raw =
-            crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), group_exprs.cast(), input_rows, false)?;
+        let exprs = PgListRef::from_raw(group_exprs.cast());
+        let sg_est = crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), exprs, input_rows, true)?;
+        let sg_raw = crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), exprs, input_rows, false)?;
         let (g_ok, groups, held) = join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
             nkeys: ap.spec.keys.count(),
             nsets: ap.spec.sets.count(),
@@ -170,8 +169,8 @@ pub fn add_join_path_impl(
         }
         if has_text {
             let relid = read::relopt_relid(rel) & 0xFFFF;
-            let tsel =
-                crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), ap.text_filters().as_ptr().cast(), relid as i32)?;
+            let filters = PgListRef::from_raw(ap.text_filters().as_ptr().cast());
+            let tsel = crate::plan::pb::cost_scan::quals_sel_rs(PgRef::from_raw(root.cast()), filters, relid as i32)?;
             if sift_agg_search_key_first(PgRef::from_raw((root).cast()), (rel).cast(), tuples * tsel).map(u64::from)?
                 != 0
             {
@@ -209,7 +208,8 @@ pub fn add_join_path_impl(
         let h_sel = if having.is_null() {
             1.0
         } else {
-            crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), having.cast(), 0)?
+            let (planner_root, clauses) = (PgRef::from_raw(root.cast()), PgListRef::from_raw(having.cast()));
+            crate::plan::pb::cost_scan::quals_sel_rs(planner_root, clauses, 0)?
         };
         let cpaths = if !pg_path.is_null() {
             if !child_paths.is_null() {
@@ -329,8 +329,8 @@ pub fn add_join_path_impl(
         ap.spec.groups_est = groups_est;
         sift_pg_base::pg::planner::set_costs(custom.path(), fin_st, fin_tot);
         let serial_total = sift_agg_forced(fin_tot);
-        let open_c =
-            crate::plan::pb::cost_scan::open_cost_rs(root.cast(), rel.cast(), &ap.spec, ap.relid, ap.is_table)?;
+        let (planner_root, priced) = (PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast()));
+        let open_c = crate::plan::pb::cost_scan::open_cost_rs(planner_root, priced, &ap.spec, ap.relid, ap.is_table)?;
         let _ = invoke::void_ptr_ptr_ptr_ptr_f64_f64_ptr(
             sift_agg_threads_price as *mut PgNode,
             root,

@@ -522,7 +522,9 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
                 fd_set(ar.cast(), FD_AGGREF_AGGFILTER, 0);
             }
             let mut k: u32 = 0;
-            a.action = u64::from(crate::plan::pb::rules_cte::export_agg_kind(ar.cast(), (&raw mut k).cast())? != 0);
+            // SAFETY: the caller passes an Aggref.
+            let agg = unsafe { PgRef::from_raw(ar.cast()) };
+            a.action = u64::from(crate::plan::pb::rules::agg_kind_rs(agg, &mut k)?);
             a.lookup = u64::from(k);
             Ok(true)
         }

@@ -163,7 +163,12 @@ pub(crate) fn source_price(
         }
         tbl_scan_price(root, rel, sr.reloid, cols.cast())
     } else {
-        let price = |rel: *mut HostRelOptInfo| scan_price_rs(root, rel, sr.ix.cast(), key, ptr::null());
+        let price = |rel: *mut HostRelOptInfo| {
+            // SAFETY: the planner state, the relation and the index are live while the source is priced.
+            let (root, rel, index) =
+                unsafe { (PgRef::from_raw(root), PgRef::from_raw(rel), PgRef::from_raw(sr.ix.cast())) };
+            scan_price_rs(root, rel, index, key, None)
+        };
         if !filter_only {
             return price(rel.cast());
         }
@@ -224,7 +229,7 @@ pub(crate) unsafe fn table_spec_cost_impl(
         let r2 = native::rel_facts_raw(rel.as_ptr())?;
         let g = pg_globals()?;
         let mut ci = CSiftAggCostIn {
-            open: open_cost_rs(root.as_ptr(), rel.as_ptr().cast(), sp, relid, true)?,
+            open: open_cost_rs(root, PgRef::from_raw(rel.as_ptr().cast()), sp, relid, true)?,
             qual_row: table_qual_cost_impl(planner::live(root.as_ptr())?, relid, PgListRef::from_raw(sp.vqual.cast()))?,
             tuples: f64::from_bits(rw[4]),
             rows: f64::from_bits(rw[5]),
@@ -510,7 +515,9 @@ pub(crate) fn plan_bind_impl(p: NodeOpt<'_>, s: *const CSiftAggRelSource, rel: N
     native::json_bool(9, p.as_ptr(), s as *mut PgNode, rel.as_ptr(), 0, 0, 0)
 }
 fn prune_fraction(root: *mut HostPlannerInfo, relation: &[u64; 8], lead: i16) -> Result<f64, SiftError> {
-    table_prune_rs(root, relation[0] as u32, u64_ptr(relation[6]), lead)
+    // SAFETY: the caller passes the planner state, and the facts of the relation name its restrictions.
+    let (root, clauses) = unsafe { (PgRef::from_raw(root), PgListRef::from_raw(u64_ptr(relation[6]))) };
+    table_prune_rs(root, relation[0] as u32, clauses, lead)
 }
 pub unsafe fn sift_agg_table_qual_cost(
     root: PlanRootOpt<'_>,

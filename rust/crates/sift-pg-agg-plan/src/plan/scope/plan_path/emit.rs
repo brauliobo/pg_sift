@@ -265,11 +265,8 @@ pub(crate) fn with_summary_paths_detached(
 }
 pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
     unsafe {
-        let ak = if p.spec.by_key && p.spec.key_array {
-            (crate::plan::pb::card_prune::export_const_array_len(raw(p.key_expr))? as u32) as i64 as u64 as u32
-        } else {
-            0
-        };
+        let ak =
+            if p.spec.by_key && p.spec.key_array { crate::plan::pb::card::const_array_len_rs(p.key_expr)? } else { 0 };
         let mut keys = if p.spec.by_key && p.spec.key_array { if ak > 0 { f64::from(ak) } else { 10.0 } } else { 1.0 };
         let (mut dim, mut others) = (1.0f64, 0u64);
         let mut month_counted = false;

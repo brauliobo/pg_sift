@@ -24,7 +24,7 @@ use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::plan::{add_key_expr_mode, expr_role_impl};
 use crate::plan::join::search::exports::join_dim_rel_ok;
-use crate::plan::pb::read_plan::{export_dim_cost, export_read_cost};
+use crate::plan::pb::read_plan::enabled_dim_price;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
@@ -515,7 +515,13 @@ impl LatPlanHost for IleLatHost<'_> {
         let pw = native::path_facts_raw(p)?;
         let sw = native::path_facts_raw(sub)?;
         let fact = self.sh.fact;
-        let rc = if keyed { 0.0 } else { export_read_cost(self.root.as_ptr().cast(), sub.cast(), fact.cast())? };
+        let rc = if keyed {
+            0.0
+        } else {
+            // SAFETY: the shape holds the fact relation and the facts of the path name its subpath.
+            let (path, fact) = unsafe { (PgRef::from_raw(sub.cast()), PgRef::from_raw(fact.cast())) };
+            enabled_dim_price(Some(self.root), path, true, 0, fact)?
+        };
         let g = pg_globals()?;
         Ok(LatLoadInputs {
             total_cost: f64::from_bits(pw[4]),
@@ -586,7 +592,9 @@ impl LatPlanHost for IleLatHost<'_> {
         let krows = key_rows(root, &among, columns)?;
         self.krels = among;
         let orows = f64::from_bits(native::path_facts_raw(kp.outerjoinpath.as_ptr())?[5]);
-        let dcost = export_dim_cost(self.root.as_ptr().cast(), kp.outerjoinpath.as_ptr().cast(), self.sh.fact.cast())?;
+        // SAFETY: the shape holds the fact relation.
+        let fact = unsafe { PgRef::from_raw(self.sh.fact.cast()) };
+        let dcost = enabled_dim_price(Some(self.root), Some(kp.outerjoinpath), false, 0, fact)?;
         let g = pg_globals()?;
         Ok(Some((krows, orows, dcost, kp.run_cost, g.cpu_tuple_cost)))
     }

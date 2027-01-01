@@ -1,6 +1,6 @@
 use super::*;
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, field_pointer};
+use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set};
 use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -206,61 +206,6 @@ pub fn plan_info(p0: *const PgNode) -> PlanInfo {
         parallel: pa,
         rows: f64::from_bits(pr),
         total: f64::from_bits(tc),
-    }
-}
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PlanExtra {
-    pub children: *mut PgNode,
-    pub join_qual: *mut PgNode,
-    pub index_or_join: u64,
-    pub relid: u64,
-    pub cte_plan_id: i64,
-}
-pub fn plan_extra(p0: *const PgNode) -> PlanExtra {
-    let pt = node_tags(p0, false).2;
-    match pt {
-        18 | 19 => {
-            let iq = fd_ptr(p0, if pt == 18 { FD_INDEXSCAN_INDEXQUAL } else { FD_INDEXONLYSCAN_INDEXQUAL });
-            let id = fd_get(p0, if pt == 18 { FD_INDEXSCAN_INDEXID } else { FD_INDEXONLYSCAN_INDEXID });
-            let sr = fd_get(p0, FD_SCAN_SCANRELID);
-            PlanExtra { children: iq, index_or_join: id, relid: sr, ..Default::default() }
-        }
-        1 | 2 => {
-            let cl = fd_ptr(p0, if pt == 1 { FD_HASHJOIN_HASHCLAUSES } else { FD_MERGEJOIN_MERGECLAUSES });
-            let jq = fd_ptr(p0, FD_JOIN_JOINQUAL);
-            let jt = fd_get(p0, FD_JOIN_JOINTYPE);
-            PlanExtra { children: cl, join_qual: jq, index_or_join: jt, ..Default::default() }
-        }
-        28 => PlanExtra {
-            children: field_pointer(p0, FD_FUNCTIONSCAN_FUNCTIONS),
-            index_or_join: 0,
-            relid: fd_get(p0, FD_SCAN_SCANRELID),
-            ..Default::default()
-        },
-        9 => PlanExtra {
-            children: p0.cast_mut(),
-            cte_plan_id: fd_get(p0, FD_CTESCAN_CTEPLANID) as i64,
-            ..Default::default()
-        },
-        33 => PlanExtra {
-            children: p0.cast_mut(),
-            index_or_join: fd_get(p0, FD_BITMAPINDEXSCAN_INDEXID),
-            ..Default::default()
-        },
-        25 => PlanExtra { children: p0.cast_mut(), relid: fd_get(p0, FD_SCAN_SCANRELID), ..Default::default() },
-        _ => PlanExtra {
-            children: match pt {
-                20 => fd_ptr(p0, FD_CUSTOMSCAN_CUSTOM_PLANS),
-                7 => fd_ptr(p0, FD_SUBQUERYSCAN_SUBPLAN),
-                21 => fd_ptr(p0, FD_APPEND_APPENDPLANS),
-                22 => fd_ptr(p0, FD_MERGEAPPEND_MERGEPLANS),
-                23 => fd_ptr(p0, FD_BITMAPAND_BITMAPPLANS),
-                24 => fd_ptr(p0, FD_BITMAPOR_BITMAPPLANS),
-                3 => fd_ptr(p0, FD_NL_NESTPARAMS),
-                _ => ptr::null_mut(),
-            },
-            ..Default::default()
-        },
     }
 }
 #[derive(Clone, Copy, Debug, Default)]

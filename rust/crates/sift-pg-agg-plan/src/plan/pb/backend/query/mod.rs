@@ -4,7 +4,7 @@ pub mod node_fields;
 pub mod tail;
 use crate::hooks::sift_cache_used_in_xact;
 use crate::plan::cost::model::SiftRsPbCostParams;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, list_length, node_tags, read};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, snapshot};
 use core::ffi::c_void;
@@ -376,23 +376,6 @@ pub fn rel_info(p0: *const sift_abi::PgNode) -> RelInfo {
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
-pub struct RelLists {
-    pub restrictions: *mut PgList,
-    pub joins: *mut sift_abi::PgNode,
-    pub stats: *mut sift_abi::PgNode,
-    pub subroot: *mut sift_abi::PgNode,
-    pub cheapest_startup: *mut sift_abi::PgNode,
-}
-#[inline]
-pub fn rel_lists(p0: *const sift_abi::PgNode) -> RelLists {
-    let bri = fd_ptr(p0, FD_RELOPTINFO_BASERESTRICTINFO);
-    let ji = fd_ptr(p0, FD_RELOPTINFO_JOININFO);
-    let sl = fd_ptr(p0, FD_RELOPTINFO_STATLIST);
-    let sr = fd_ptr(p0, FD_RELOPTINFO_SUBROOT);
-    let csp = fd_ptr(p0, FD_RELOPTINFO_CHEAPEST_STARTUP_PATH);
-    RelLists { restrictions: bri.cast(), joins: ji, stats: sl, subroot: sr, cheapest_startup: csp }
-}
-#[derive(Clone, Copy, Debug, Default)]
 pub struct RteInfo {
     pub sample: *mut sift_abi::PgNode,
     pub security_quals: *mut sift_abi::PgNode,
@@ -434,43 +417,6 @@ pub fn rte_info(p0: *mut sift_abi::PgNode) -> RteInfo {
         flags: inh | (lat << 1) | (sr << 2) | (fo << 3),
         relid: rid,
         levelsup: cl,
-    }
-}
-#[derive(Clone, Copy, Debug, Default)]
-pub struct IndexInfo {
-    pub predicate: *mut sift_abi::PgNode,
-    pub restrictions: *mut PgList,
-    pub oid: u64,
-    pub am: u64,
-    pub pages: u64,
-    pub flags: u64,
-    pub collation: u64,
-    pub columns: i64,
-    pub keys: i64,
-}
-#[inline]
-pub fn index_info(p0: *const sift_abi::PgNode) -> IndexInfo {
-    let ip = fd_ptr(p0, FD_INDEXOPTINFO_INDPRED);
-    let ir = fd_ptr(p0, FD_INDEXOPTINFO_INDRESTRICTINFO);
-    let oid = fd_get(p0, FD_INDEXOPTINFO_INDEXOID);
-    let am = fd_get(p0, FD_INDEXOPTINFO_RELAM);
-    let pgs = fd_get(p0, FD_INDEXOPTINFO_PAGES);
-    let hyp = fd_get(p0, FD_INDEXOPTINFO_HYPOTHETICAL);
-    let pok = fd_get(p0, FD_INDEXOPTINFO_PREDOK);
-    let ic = fd_ptr(p0, FD_INDEXOPTINFO_INDEXCOLLATIONS);
-    let nc = fd_get(p0, FD_INDEXOPTINFO_NCOLUMNS);
-    let nkc = fd_get(p0, FD_INDEXOPTINFO_NKEYCOLUMNS);
-    let c0 = if !ic.is_null() { arr_rw(ic, 4, 0, false, 0) } else { 0 };
-    IndexInfo {
-        predicate: ip,
-        restrictions: ir.cast(),
-        oid,
-        am,
-        pages: pgs,
-        flags: hyp | (pok << 1),
-        collation: c0,
-        columns: nc as i64,
-        keys: nkc as i64,
     }
 }
 #[derive(Clone, Copy, Debug, Default)]

@@ -228,9 +228,7 @@ pub fn hybrid_par_add_partial_rs(
     if max_par <= 0 || !consider_par {
         return Ok(());
     }
-    let (Some(rel_ref), Some(ix_ref)) =
-        (unsafe { (PgRef::from_raw(rel.as_ptr().cast()), PgRef::from_raw(text_ix.as_ptr().cast())) })
-    else {
+    let (Some(rel_ref), Some(ix_ref)) = (super::sys_ref(rel), super::typed(text_ix)) else {
         return Ok(());
     };
     let nworkers = backend::run::path_properties::parallel_workers(rel_ref, ix_ref, max_par)?;

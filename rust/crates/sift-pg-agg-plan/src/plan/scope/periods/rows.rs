@@ -61,8 +61,10 @@ impl PlannedRel {
         match flags & 0xF {
             VALUES if flags & (LATERAL | SECURITY_QUALS) == 0 => const_lists(lists),
             CTE if flags & BARRIERS == 0 => {
-                let body = cte_root_rs(self.root, rte);
-                if body.is_null() { Ok(None) } else { selected_rows(scope_pg::planner_query(body.cast())?.0) }
+                // SAFETY: the planner state and its range table entry are live.
+                let body = unsafe { cte_root_rs(PgRef::from_raw(self.root), PgRef::from_raw(rte.cast())) };
+                let Some(body) = body else { return Ok(None) };
+                selected_rows(scope_pg::planner_query(body.as_ptr().cast())?.0)
             }
             _ => Ok(None),
         }

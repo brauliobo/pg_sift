@@ -329,8 +329,8 @@ pub(crate) fn plan_queries(raw: *mut PgNode, sql: *mut PgNode) -> Result<*mut Pg
     }?;
     unsafe { pg_try_call(|| pg_plan_queries(qts.cast(), sql.cast(), 2048, core::ptr::null_mut()).cast()) }
 }
-pub(crate) fn explain_input(fcinfo: *mut sift_abi::HostCallInfo) -> Result<[*mut PgNode; 6], SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((fcinfo,));
+pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<[*mut PgNode; 6], SiftError> {
+    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((ptr::from_ref(fcinfo).cast_mut(),));
     let r = op_d(0, 1, ap)?;
     Ok([r.query.cast(), r.sql.cast(), r.statement.cast(), r.store.cast(), r.descriptor.cast(), r.context.cast()])
 }

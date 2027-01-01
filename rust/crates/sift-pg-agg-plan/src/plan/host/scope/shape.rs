@@ -181,7 +181,11 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 a.action = u64::from(value.is_some());
                 a.rows = value.unwrap_or_default();
             }
-            4 => a.action = (crate::plan::pb::card_prune::export_const_array_len(a.root.cast())? as u32) as i64 as u64,
+            4 => {
+                // SAFETY: the caller passes an expression or NULL.
+                let array = unsafe { PgRef::from_raw(a.root.cast()) };
+                a.action = crate::plan::pb::card::const_array_len_rs(array)?.into()
+            }
             5 => {
                 a.action = u64::from(unsafe {
                     pg_try_call(|| {
@@ -195,7 +199,12 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 }?)
             }
             6 => a.rows = crate::plan::pb::read::sift_agg_fetch_cost(a.attribute != 0),
-            7 => a.rows = crate::plan::pb::read::native_read_cost_rs(a.root.cast(), a.relation.cast())?,
+            7 => {
+                // SAFETY: the caller passes the PlannerInfo and one of its relations.
+                let (root, rel) = unsafe { (PgRef::from_raw(a.root.cast()), PgRef::from_raw(a.relation.cast())) };
+                let rel = rel.ok_or_else(|| SiftError::invariant("the read cost needs a relation"))?;
+                a.rows = crate::plan::pb::read::native_read_cost_rs(root, rel)?
+            }
             9 => a.root = crate::ile::util::rel_card_view_impl(a.expression as u32, a.attribute != 0)? as *mut _,
             10 | 11 => {
                 a.action =

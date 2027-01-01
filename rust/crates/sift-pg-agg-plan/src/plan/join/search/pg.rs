@@ -400,7 +400,8 @@ pub(crate) fn handle_shared_ext(
             }
             let self_ref = entry.self_reference();
             let sub = if rtekind == 6 && !self_ref {
-                crate::plan::pb::cost_share::export_cte_root(a.cast(), entry.as_ptr().cast())?.cast()
+                let planner_root = crate::plan::pb::host_ref(Some(planner));
+                crate::plan::pb::cost::cte_root_rs(planner_root, Some(entry)).as_ptr().cast()
             } else if rtekind == 1 {
                 planner.rel(varno).and_then(|r| r.subroot()).as_ptr().cast::<u8>()
             } else {

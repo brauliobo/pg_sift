@@ -25,7 +25,7 @@ use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::pb::exports::sift_agg_union_day_shifts;
+use crate::plan::pb::misc_plan::union_day_shifts;
 use crate::plan::qual::filter::conjuncts_impl;
 use core::ffi::c_void;
 use core::{mem, ptr};
@@ -452,15 +452,8 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
                     )?;
                 }
                 if is_date {
-                    let mut eptrs: Vec<*mut PgNode> = exprs.iter().map(|&e| e).collect();
-                    let mut tmp: Vec<*mut PgNode> = vec![ptr::null_mut(); arms.len()];
-                    let mut base_p: *mut PgNode = ptr::null_mut();
-                    day_shift = sift_agg_union_day_shifts(
-                        PgRef::from_raw(eptrs.as_mut_ptr().cast()),
-                        arms.len() as i32,
-                        PgRef::from_raw(tmp.as_mut_ptr().cast()),
-                        PgRef::from_raw((&raw mut base_p).cast()),
-                    )?;
+                    let arm_exprs: Vec<_> = exprs.iter().map(|&e| PgRef::from_raw(e.cast())).collect();
+                    day_shift = union_day_shifts(&arm_exprs)?.is_some();
                     let (mut wrap, mut base) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
                     if !day_shift {
                         for (i, &e) in exprs.iter().enumerate() {
@@ -568,7 +561,8 @@ fn check_unsafe_union_scan(
     let t = tag_of(p);
     let is_scan = matches!(t, 37 | 81..=88);
     if is_scan {
-        let excl = !baseline && crate::plan::pb::misc_plan::is_agg_scan_excl_join_filter_rs(p);
+        let node = unsafe { PgRef::<sys::Node>::from_raw(p.cast()) };
+        let excl = !baseline && crate::plan::pb::misc_plan::is_agg_scan_excl_join_filter_rs(node);
         let scanrelid = nodes::scan(p.cast())[0] as u32;
         let in_rels = !excl
             && scanrelid > 0

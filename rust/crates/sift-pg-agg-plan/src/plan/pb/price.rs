@@ -3,140 +3,125 @@ use super::card_prune::{card_prune_rs, card_shape_prune_rs};
 use super::core::{CardStatsExt, CardStatsView};
 use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
-use super::{
-    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend, list_first, list_len, list_nth, node_tag,
-    pg_lappend, pg_list_free,
-};
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRootOpt};
-use crate::plan::consts::{
-    AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST, TAG_NULLTEST,
-    TAG_OPEXPR, TAG_PARAM, TAG_VAR,
-};
+use super::{Expr, RelOpt, backend, pg_lappend_ref, pg_list_free, sys_ref};
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::plan::consts::{F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, SELF_ITEM_POINTER_ATTNO};
 use crate::plan::cost::pricing::sift_rs_f6_key_skew;
 use crate::plan::host::pg;
 use core::cell::RefCell;
-use core::ptr;
 use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
-use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_cost::key_top_excess;
 use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_sys::pg::Node;
+use sift_pg_sys::pg::{self as sys, Node, NodeTag};
 use sift_plan_ir::PgColStatIr;
 const F_SCALARLTSEL: u64 = 103;
 const F_SCALARLESEL: u64 = 336;
 const F_SCALARGTSEL: u64 = 104;
 const F_SCALARGESEL: u64 = 337;
 const SIFT_AGG_LIFT_GROUPS: f64 = 1000.0;
-pub(super) fn index_view<'a>(ix: *const HostIndexOptInfo) -> Result<Option<CardStatsView<'a>>, SiftError> {
-    if ix.is_null() {
+pub(super) fn index_view(ix: PlanIndexOpt<'_>) -> Result<Option<CardStatsView<'_>>, SiftError> {
+    let Some(index) = sys_ref(ix).filter(|index| !index.hypothetical()) else {
         return Ok(None);
-    }
-    let ii = query::index_info(ix.cast());
-    if (ii.flags & 1) != 0 {
-        return Ok(None);
-    }
-    let va = backend::sift_range::relation_cardinality(ii.oid, 0)?;
+    };
+    let va = backend::sift_range::relation_cardinality(index.indexoid().into(), 0)?;
+    // SAFETY: the view is NULL or stays in the planner's cache while the index is planned.
     Ok(unsafe { CardStatsView::from_raw(va.cast()) })
 }
-fn var_correlation(
-    root: *mut HostPlannerInfo,
-    var: *mut PgNode,
-    lead_att: i16,
-    strict_lead: bool,
-) -> Result<f64, SiftError> {
-    if lead_att > 0 && node_tag(var.cast()) == TAG_VAR {
-        let vi = query::var_info(var.cast());
-        if vi.attno as i16 == lead_att {
-            return Ok(1.0);
-        }
+fn var_correlation(root: PlanRootOpt<'_>, var: Expr<'_>, lead_att: i16, strict_lead: bool) -> Result<f64, SiftError> {
+    if lead_att > 0 && var.and_then(|v| v.cast::<sys::Var>()).is_some_and(|v| v.varattno() == lead_att) {
+        return Ok(1.0);
     }
     if lead_att < 0 || (strict_lead && lead_att > 0) {
         return Ok(0.0);
     }
-    Ok(pg::variable_stats(root.cast(), var.cast(), 2, 0.0)?.value)
+    Ok(pg::variable_stats(root.as_ptr().cast(), var.as_ptr().cast(), 2, 0.0)?.value)
 }
 pub fn ordering_op_rs(opno: u32) -> Result<bool, SiftError> {
     let rest = pg::operator_info(opno as u64)?.restriction; // get_oprrest
     Ok(matches!(rest, F_EQSEL | F_SCALARLTSEL | F_SCALARLESEL | F_SCALARGTSEL | F_SCALARGESEL))
 }
-fn zone_answers(clause: *const PgNode) -> Result<bool, SiftError> {
-    match node_tag(clause.cast()) {
-        TAG_BOOLEXPR => {
-            let mi = query::node_fields::boolean_expr(clause.cast_mut());
-            if mi.kind != OR_EXPR && mi.kind != AND_EXPR {
+fn zone_answers(clause: Expr<'_>) -> Result<bool, SiftError> {
+    let Some(clause) = clause else {
+        return Ok(false);
+    };
+    if let Some(bool_expr) = clause.cast::<sys::BoolExpr>() {
+        if bool_expr.boolop() != sys::BoolExprType::OR_EXPR && bool_expr.boolop() != sys::BoolExprType::AND_EXPR {
+            return Ok(false);
+        }
+        for arg in bool_expr.args() {
+            if !zone_answers(arg)? {
                 return Ok(false);
             }
-            for item in crate::plan::host::client::list_ptrs((mi.args).cast()) {
-                if !zone_answers(item.cast())? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
         }
-        TAG_NULLTEST => Ok(true),
-        TAG_OPEXPR | TAG_SAOP => {
-            let oi = query::tail::op_func_info(clause.cast());
-            ordering_op_rs(oi.op_or_result_type as u32)
+        return Ok(true);
+    }
+    match clause.tag() {
+        NodeTag::T_NullTest => Ok(true),
+        NodeTag::T_OpExpr => ordering_op_rs(clause.cast::<sys::OpExpr>().map_or(0, |op| op.opno())),
+        NodeTag::T_ScalarArrayOpExpr => {
+            ordering_op_rs(clause.cast::<sys::ScalarArrayOpExpr>().map_or(0, |op| op.opno()))
         }
         _ => Ok(false),
     }
 }
+/// The variable that an operator compares with a constant or a parameter.
+fn compared_var(clause: Expr<'_>) -> Expr<'_> {
+    let args = clause.filter(|c| c.tag() == NodeTag::T_OpExpr)?.cast::<sys::OpExpr>()?.args();
+    let (2, Some(a0), Some(a1)) = (args.len(), args.get(0), args.get(1)) else {
+        return None;
+    };
+    let value = |n: PgRef<'_, sys::Node>| matches!(n.tag(), NodeTag::T_Const | NodeTag::T_Param);
+    if a0.tag() == NodeTag::T_Var && value(a1) {
+        Some(a0)
+    } else if a1.tag() == NodeTag::T_Var && value(a0) {
+        Some(a1)
+    } else {
+        None
+    }
+}
 fn clause_share(
-    root: *mut HostPlannerInfo,
-    rel: *const HostRelOptInfo,
-    ri: *mut PgNode,
+    root: PlanRootOpt<'_>,
+    rel: RelOpt<'_>,
+    ri: PgRef<'_, sys::RestrictInfo>,
     lead_att: i16,
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
-    let rii = query::restrict_info(ri.cast());
-    let cl = rii.clause;
-    if !zone_answers(cl.cast())? {
+    let clause = ri.clause();
+    if !zone_answers(clause)? {
         return Ok(1.0);
     }
-    let mut only_var: *mut PgNode = ptr::null_mut();
-    if node_tag(cl.cast()) == TAG_OPEXPR {
-        let oi = query::tail::op_func_info(cl.cast());
-        if list_len(oi.args) == 2 {
-            let a0 = list_first(oi.args);
-            let a1 = list_nth(oi.args, 1);
-            let t0 = node_tag(a0.cast());
-            let t1 = node_tag(a1.cast());
-            if t0 == TAG_VAR && (t1 == TAG_CONST || t1 == TAG_PARAM) {
-                only_var = a0;
-            } else if t1 == TAG_VAR && (t0 == TAG_CONST || t0 == TAG_PARAM) {
-                only_var = a1;
+    let c = match compared_var(clause) {
+        Some(var) => var_correlation(root, Some(var), lead_att, strict_lead)?,
+        None => {
+            let vars = backend::run::unique_vars(clause.as_ptr().cast())?;
+            // SAFETY: the unique variables are a new list of nodes.
+            let vars = unsafe { PgListRef::<Node>::from_raw(vars.cast()) };
+            match vars.get(0).filter(|_| vars.len() == 1) {
+                Some(var) => var_correlation(root, Some(var), lead_att, strict_lead)?,
+                None => 0.0,
             }
-        }
-    }
-    let c = if !only_var.is_null() {
-        var_correlation(root, only_var.cast(), lead_att, strict_lead)?
-    } else {
-        let ex = backend::run::unique_vars(cl.cast())?;
-        if list_len(ex.cast()) == 1 {
-            var_correlation(root, list_first(ex).cast(), lead_att, strict_lead)?
-        } else {
-            0.0
         }
     };
-    let gc = query::guc_costs();
-    let gran_rows = gc.granule_rows as f64;
-    if rii.selectivity < 0.0 && c <= 0.7 && !rel.is_null() {
-        let reli = query::rel_info(rel.cast());
-        if reli.tuples > 0.0 && reli.rows > 1.0 {
-            let min_sel = (reli.rows / reli.tuples).min(1.0);
-            if clause_share_exact(min_sel, 0.0, gran_rows) >= 0.999999 {
-                return Ok(1.0);
-            }
+    let gran_rows = query::guc_costs().granule_rows as f64;
+    if ri.norm_selec() < 0.0
+        && c <= 0.7
+        && let Some(rel) = rel
+        && rel.tuples() > 0.0
+        && rel.rows() > 1.0
+    {
+        let min_sel = (rel.rows() / rel.tuples()).min(1.0);
+        if clause_share_exact(min_sel, 0.0, gran_rows) >= 0.999999 {
+            return Ok(1.0);
         }
     }
-    let sa = pg::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
+    let sa = pg::clause_selectivity(root.as_ptr().cast(), ri.as_ptr().cast(), 0, 0, core::ptr::null_mut())?;
     Ok(clause_share_exact(sa, c, gran_rows))
 }
 pub(crate) fn key_skew_or_excess(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     att: i16,
     excess_args: Option<(f64, f64)>,
 ) -> Result<f64, SiftError> {
@@ -146,8 +131,9 @@ pub(crate) fn key_skew_or_excess(
         {
             return Ok(0.0);
         }
-        let var = pg::make_var(query::rel_info(rel.cast()).relid, att as i64, 0, 0, 0, 0)?;
-        let sa = pg::variable_stats(root.cast(), var, 3, 0.0)?;
+        let relid = sys_ref(rel).map_or(0, |rel| rel.relid());
+        let var = pg::make_var(relid.into(), att as i64, 0, 0, 0, 0)?;
+        let sa = pg::variable_stats(root.as_ptr().cast(), var, 3, 0.0)?;
         if sa.found == 0 {
             return Ok(if excess_args.is_some() { 0.0 } else { 1.0 });
         }
@@ -177,65 +163,62 @@ pub(crate) fn key_skew_or_excess(
         Ok(res)
     }
 }
-pub fn sets_groups_rs(p: NodeOpt<'_>, group_exprs: *mut PgList, rows: f64, use_card: bool) -> Result<f64, SiftError> {
+pub fn sets_groups_rs(
+    p: NodeOpt<'_>,
+    group_exprs: PgListRef<'_, Node>,
+    rows: f64,
+    use_card: bool,
+) -> Result<f64, SiftError> {
     let api = query::node_fields::aggplan_info(p);
-    let root = api.root;
-    let rel = api.rel;
-    let spec = api.spec;
+    // SAFETY: the plan holds its planner state and relation.
+    let (root, rel) = unsafe { (PgRef::from_raw(api.root.cast()), PgRef::from_raw(api.rel)) };
     let ix_a = backend::sift_range::index_paths::plan_index(p)?;
-    let ix = ix_a.index;
+    // SAFETY: the plan holds its index.
+    let ix = unsafe { PgRef::from_raw(ix_a.index) };
     let lock_k = ix_a.lock_key;
-    let sp = query::node_fields::spec_info(spec);
+    let sp = query::node_fields::spec_info(api.spec);
     let nkeys = sp.keys;
     let nsets = sp.sets_count as usize;
     let mut total = 0.0f64;
-    let est_one = |exprs: *mut PgList| -> Result<f64, SiftError> {
+    let est_one = |exprs: PgListRef<'_, Node>| -> Result<f64, SiftError> {
         if use_card {
-            unsafe {
-                card_group_estimate_rs(
-                    PgRef::from_raw(root.cast()),
-                    PgRef::from_raw(rel),
-                    PgRef::from_raw(ix),
-                    exprs,
-                    rows,
-                )
-            }
+            card_group_estimate_rs(root, rel, ix, exprs, rows)
         } else {
-            pg::estimate_groups(root.cast(), exprs.cast(), rows)
+            pg::estimate_groups(root.as_ptr().cast(), exprs.as_ptr().cast(), rows)
         }
     };
     if nsets == 0 {
         total = if nkeys == 0 { 1.0 } else { est_one(group_exprs)? };
     } else {
-        let masks = unsafe {
-            {
-                let ptr: *const u32 = sp.sets.cast();
-                crate::guard::opt_slice(ptr, nsets)
-            }
-        };
+        // SAFETY: a spec with sets has one mask for each.
+        let masks = unsafe { crate::guard::opt_slice(sp.sets.cast::<u32>().cast_const(), nsets) };
         for &mask in masks {
             if mask == 0 {
                 total += 1.0;
                 continue;
             }
-            let mut set_exprs: *mut PgNode = ptr::null_mut();
-            for (j, expr) in crate::plan::host::client::list_ptrs((group_exprs).cast()).enumerate() {
+            let mut set_exprs = PgListRef::NIL;
+            for (j, expr) in group_exprs.iter().enumerate() {
                 if (mask & (1u32 << j)) != 0 {
-                    set_exprs = pg_lappend(set_exprs, expr)?;
+                    set_exprs = pg_lappend_ref(set_exprs, expr)?;
                 }
             }
-            if set_exprs.is_null() {
+            if set_exprs.is_empty() {
                 total += 1.0;
             } else {
-                let g = est_one(set_exprs.cast());
-                let _ = pg_list_free(set_exprs.cast());
+                let g = est_one(set_exprs);
+                let _ = pg_list_free(set_exprs.as_ptr().cast());
                 total += g?;
             }
         }
     }
     Ok(if lock_k > 0 { total.min(lock_k as f64) } else { total })
 }
-pub(super) fn reported_groups_rs(p: NodeOpt<'_>, group_exprs: *mut PgList, groups: f64) -> Result<f64, SiftError> {
+pub(super) fn reported_groups_rs(
+    p: NodeOpt<'_>,
+    group_exprs: PgListRef<'_, Node>,
+    groups: f64,
+) -> Result<f64, SiftError> {
     let api = query::node_fields::aggplan_info(p);
     let sp = query::node_fields::spec_info(api.spec);
     let ix_a = backend::sift_range::index_paths::plan_index(p)?;
@@ -247,15 +230,15 @@ pub(super) fn reported_groups_rs(p: NodeOpt<'_>, group_exprs: *mut PgList, group
     Ok(groups.max(lifted.min(groups + SIFT_AGG_LIFT_GROUPS)))
 }
 fn clauses_prune(
-    root: *mut HostPlannerInfo,
-    rel: *const HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: RelOpt<'_>,
     clauses: PgListRef<'_, Node>,
     lead_att: i16,
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
     let mut share = 1.0f64;
-    for item in clauses.iter().flatten() {
-        share *= clause_share(root, rel, item.as_ptr().cast(), lead_att, strict_lead)?;
+    for ri in clauses.of::<sys::RestrictInfo>() {
+        share *= clause_share(root, rel, ri, lead_att, strict_lead)?;
     }
     Ok(share)
 }
@@ -291,24 +274,32 @@ sift_pg_base::pg_backend_local! {
         RefCell::new(([TblPruneMemo::default(); 8], 0));
 }
 pub(crate) fn table_prune_rs(
-    root: *mut HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     relid: u32,
-    clauses: *const PgList,
+    clauses: PgListRef<'_, Node>,
     lead_att: i16,
 ) -> Result<f64, SiftError> {
     let gf = query::guc_flags();
     let plan_epoch = gf.path_flags;
-    let nclauses = list_len(clauses.cast());
+    let key = TblPruneMemo {
+        root: root.as_ptr().addr(),
+        plan_epoch,
+        relid,
+        clauses: clauses.as_ptr().addr(),
+        nclauses: clauses.len() as i32,
+        lead_att,
+        share: 0.0,
+    };
     if plan_epoch != 0 {
         let hit = TBL_PRUNE_MEMO.with(|m| {
             let (arr, _) = *m.borrow();
             arr.iter()
                 .find(|e| {
                     e.plan_epoch == plan_epoch
-                        && e.root == root as usize
+                        && e.root == key.root
                         && e.relid == relid
-                        && e.clauses == clauses as usize
-                        && e.nclauses == nclauses
+                        && e.clauses == key.clauses
+                        && e.nclauses == key.nclauses
                         && e.lead_att == lead_att
                 })
                 .map(|e| e.share)
@@ -317,59 +308,43 @@ pub(crate) fn table_prune_rs(
             return Ok(sh);
         }
     }
-    let rta = query::planner_rt(root, relid as u64);
-    let rti = query::rte_info(rta.cast());
-    let reloid = rti.relid as u32;
-    let pi = query::planner_info(root);
-    let rel = if relid > 0 && (relid as i64) < pi.array_size {
-        let pr = query::planner_rel(root, relid as i64);
-        pr
-    } else {
-        ptr::null_mut()
-    };
+    let planner = sys_ref(root);
+    let reloid = planner.and_then(|p| p.rte(relid)).map_or(0, |rte| rte.relid());
+    let rel = planner.and_then(|p| p.rel(relid));
     let (bounded, lo, hi, rest) = tid_bounds_rs(relid, clauses)?;
     let share = if !bounded {
-        clauses_prune(root, rel, unsafe { PgListRef::from_raw(clauses.cast()) }, lead_att, false)?
+        clauses_prune(root, rel, clauses, lead_att, false)?
     } else {
-        let va = backend::sift_range::relation_cardinality(reloid as u64, 1)?;
+        let va = backend::sift_range::relation_cardinality(reloid.into(), 1)?;
+        // SAFETY: the view is NULL or stays in the planner's cache while the relation is planned.
         let ts = tid_share(unsafe { CardStatsView::from_raw(va.cast()) }, lo, hi);
         let base_sh = if ts >= 0.0 { ts } else { block_share(reloid, lo, hi, lead_att)? };
-        base_sh * clauses_prune(root, rel, unsafe { PgListRef::from_raw(rest.cast()) }, lead_att, false)?
+        base_sh * clauses_prune(root, rel, rest, lead_att, false)?
     };
     if plan_epoch != 0 {
         TBL_PRUNE_MEMO.with(|m| {
             let mut bm = m.borrow_mut();
             let idx = bm.1;
-            bm.0[idx] = TblPruneMemo {
-                root: root as usize,
-                plan_epoch,
-                relid,
-                clauses: clauses as usize,
-                nclauses,
-                lead_att,
-                share,
-            };
+            bm.0[idx] = TblPruneMemo { share, ..key };
             bm.1 = (idx + 1) & 7;
         });
     }
     Ok(share)
 }
-pub fn lead_heap_att_rs(ix: *const HostIndexOptInfo) -> Result<i16, SiftError> {
-    if ix.is_null() {
+pub fn lead_heap_att_rs(ix: PlanIndexOpt<'_>) -> Result<i16, SiftError> {
+    if ix.is_none() {
         return Ok(0);
     }
-    let ca = backend::sift_range::index_paths::leading_attribute(ix.cast_mut())?;
+    let ca = backend::sift_range::index_paths::leading_attribute(ix.as_ptr())?;
     Ok(ca as i16)
 }
 fn clause_indexed(
     relid: u32,
     ix: PlanIndexOpt<'_>,
     tid_ok: bool,
-    ri: *const sift_pg_sys::pg::RestrictInfo,
+    ri: PgRef<'_, sys::RestrictInfo>,
 ) -> Result<bool, SiftError> {
-    let rii = query::restrict_info(ri.cast());
-    let ex = pg::ast_varattnos(rii.clause.cast(), relid as u64)?;
-    let attrs = ex;
+    let attrs = pg::ast_varattnos(ri.clause().as_ptr().cast(), relid.into())?;
     for a in crate::plan::pb::bms_members((attrs).cast()) {
         let att = (a + FIRST_LOW_INVALID_HEAP_ATT) as i16;
         if tid_ok && att == SELF_ITEM_POINTER_ATTNO {
@@ -382,99 +357,86 @@ fn clause_indexed(
     }
     Ok(true)
 }
-fn param_zone_clause(ri: *const sift_pg_sys::pg::RestrictInfo) -> Result<bool, SiftError> {
-    let rii = query::restrict_info(ri.cast());
-    let cl = rii.clause;
-    let ex = backend::run::expression_vars(cl.cast())?;
-    let t = if list_len(ex.cast()) == 1 {
-        let et = pg::expression_info(list_first(ex.cast()))?.ty;
-        et as u32
-    } else {
-        0
+fn param_zone_clause(ri: PgRef<'_, sys::RestrictInfo>) -> Result<bool, SiftError> {
+    let clause = ri.clause().as_ptr().cast();
+    let vars = backend::run::expression_vars(clause)?;
+    // SAFETY: the variables are a new list of nodes.
+    let vars = unsafe { PgListRef::<Node>::from_raw(vars.cast()) };
+    let t = match vars.get(0).filter(|_| vars.len() == 1) {
+        Some(var) => pg::expression_info(var.as_ptr().cast())?.ty as u32,
+        None => 0,
     };
     if t == 0 || t == TEXTOID || t == VARCHAROID || t == BPCHAROID {
         return Ok(false);
     }
-    let ca = backend::sift_range::index_paths::has_param(cl.cast())?;
-    Ok(ca != 0)
+    Ok(backend::sift_range::index_paths::has_param(clause)? != 0)
 }
 pub fn f_prune(
     root: PlanRootOpt<'_>,
-    rel: *mut HostRelOptInfo,
+    rel: PlanRelOpt<'_>,
     ix: PlanIndexOpt<'_>,
     view: Option<CardStatsView<'_>>,
     granules: f64,
     lead: i16,
     clauses: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
-    let ri_info = query::rel_info(rel.cast());
-    let relid = ri_info.relid as u32;
-    let mut ixc: *mut PgNode = ptr::null_mut();
-    for ri in clauses.iter().flatten() {
-        let ri = ri.as_ptr().cast();
+    let target = sys_ref(rel);
+    let relid = target.map_or(0, |rel| rel.relid());
+    let mut indexed = PgListRef::NIL;
+    for ri in clauses.of::<sys::RestrictInfo>() {
         if clause_indexed(relid, ix, view.is_some(), ri)? {
-            ixc = pg_lappend(ixc, ri.cast())?;
+            indexed = pg_lappend_ref(indexed, Some(ri.node()))?;
         }
     }
-    let (zones, mut rest) = card_prune_rs(root, rel, ix, view, unsafe { PgListRef::from_raw(ixc.cast()) })?;
-    let (tbounded, lo, hi, others) = tid_bounds_rs(relid, rest.cast())?;
+    let (zones, mut rest) = card_prune_rs(root, rel, ix, view, indexed)?;
+    let (tbounded, lo, hi, others) = tid_bounds_rs(relid, rest)?;
     let tids = if tbounded { tid_share(view, lo, hi) } else { -1.0 };
     if tids >= 0.0 {
         rest = others;
     }
-    let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, unsafe { PgListRef::from_raw(rest.cast()) })?;
+    let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, rest)?;
     let mut share = shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
-    for ri in crate::plan::host::client::list_ptrs((rest2).cast()) {
-        let eff_lead = if lead > 0 || (view.is_some() && param_zone_clause(ri.cast())?) { lead } else { -1 };
-        share *= clause_share(root.as_ptr(), rel, ri, eff_lead, true)?;
+    for ri in rest2.of::<sys::RestrictInfo>() {
+        let eff_lead = if lead > 0 || (view.is_some() && param_zone_clause(ri)?) { lead } else { -1 };
+        share *= clause_share(root, target, ri, eff_lead, true)?;
     }
     Ok(share.max(1.0 / granules).min(1.0))
 }
 pub fn index_prune_rs(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
-    ix: *const HostIndexOptInfo,
-    clauses: *mut PgList,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
+    clauses: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
     let view = index_view(ix)?;
-    let ri = query::rel_info(rel.cast());
-    let gc = query::guc_costs();
-    let granules = if let Some(sv) = view {
-        (sv.get().total_granules.max(1)) as f64
-    } else {
-        (ri.tuples.max(1.0) / (gc.granule_rows as f64)).ceil().max(1.0)
+    let granules = match view {
+        Some(sv) => sv.get().total_granules.max(1) as f64,
+        None => {
+            let tuples = sys_ref(rel).map_or(0.0, |rel| rel.tuples());
+            (tuples.max(1.0) / (query::guc_costs().granule_rows as f64)).ceil().max(1.0)
+        }
     };
     let lead = lead_heap_att_rs(ix)?;
-    unsafe {
-        f_prune(
-            PgRef::from_raw(root),
-            rel,
-            PgRef::from_raw(ix),
-            view,
-            granules,
-            lead,
-            PgListRef::from_raw(clauses.cast()),
-        )
-    }
+    f_prune(root, rel, ix, view, granules, lead, clauses)
 }
 pub(crate) fn parts_open_cost_rs(
     base: f64,
-    rel: *const HostRelOptInfo,
-    ix: *const HostIndexOptInfo,
+    rel: PlanRelOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     parts: f64,
 ) -> Result<f64, SiftError> {
-    let v = index_view(ix)?;
-    let ri = query::rel_info(rel.cast());
-    let rows = if let Some(sv) = v { (sv.get().total_live_rows.max(1)) as f64 } else { ri.tuples.max(1.0) };
+    let rows = match index_view(ix)? {
+        Some(sv) => sv.get().total_live_rows.max(1) as f64,
+        None => sys_ref(rel).map_or(0.0, |rel| rel.tuples()).max(1.0),
+    };
     let gc = query::guc_costs();
     Ok(parts_open_cost_exact(base, parts, rows, gc.granule_rows as f64, gc.operator_cost))
 }
-pub(super) fn export_var_clustered(r: *mut PgNode, v: *mut PgNode, ld: i16) -> Result<f64, SiftError> {
-    let c = var_correlation(r.cast(), v.cast(), ld, true)?;
-    Ok(var_clustered(c, false))
+pub(super) fn export_var_clustered(r: PlanRootOpt<'_>, v: Expr<'_>, ld: i16) -> Result<f64, SiftError> {
+    Ok(var_clustered(var_correlation(r, v, ld, true)?, false))
 }
-pub fn clause_prune_rs(root: *mut HostPlannerInfo, clauses: *const PgList, lead_att: i16) -> Result<f64, SiftError> {
-    clauses_prune(root, ptr::null(), unsafe { PgListRef::from_raw(clauses.cast()) }, lead_att, true)
+pub fn clause_prune_rs(root: PlanRootOpt<'_>, clauses: PgListRef<'_, Node>, lead_att: i16) -> Result<f64, SiftError> {
+    clauses_prune(root, None, clauses, lead_att, true)
 }
 pub(super) fn stats_parts(view: Option<CardStatsView<'_>>) -> f64 {
     view.map_or(1.0, |sv| (sv.get().nfiles as f64).max(1.0))

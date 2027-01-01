@@ -2,159 +2,128 @@ use super::backend::query;
 use super::core::{CardStatsExt, CardStatsView};
 use super::cost::{card_leaf_rs, cte_root_rs};
 use super::price::{clause_prune_rs, lead_heap_att_rs};
-use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL, backend};
-use super::{list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_make1};
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use super::{Expr, backend, opt_abi, pg_lappend_ref, sys_ref};
+use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
     F_ELEM_CONTAINED_BY_RANGE_WORD as F_ELEM_CONTAINED_BY_RANGE, F_RANGE_CONTAINS_ELEM_WORD as F_RANGE_CONTAINS_ELEM,
-    OR_EXPR, RTE_CTE, RTE_VALUES, TAG_CONST, TAG_OPEXPR, TAG_VAR,
 };
 use crate::plan::cost::model::{
     SiftCardZone, SiftRsInterval, sift_rs_range_join_merge_intervals, sift_rs_range_join_sample_share,
 };
-use crate::plan::host::client::list_ptrs;
 use crate::plan::host::pg;
 use crate::plan::star::push::sift_star_coalesce_ranges;
 use core::ptr;
-use sift_abi::{HostPlannerInfo, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_sys::pg::Node;
-pub fn range_join_strip_var(mut n: *const PgNode) -> *const PgNode {
-    while !n.is_null() && node_tag(n.cast()) == TAG_RELABEL {
-        let mi = query::node_fields::relabel_arg(n.cast_mut());
-        n = mi;
+use sift_pg_sys::pg::{self as sys, Node, NodeTag, RTEKind};
+pub fn range_join_strip_var(mut node: Expr<'_>) -> Option<PgRef<'_, sys::Var>> {
+    while let Some(relabel) = node.and_then(PgRef::cast::<sys::RelabelType>) {
+        node = relabel.arg();
     }
-    if !n.is_null() && node_tag(n.cast()) == TAG_VAR {
-        let vi = query::var_info(n.cast());
-        if vi.levelsup == 0 {
-            return n;
-        }
-    }
-    ptr::null()
+    node.and_then(PgRef::cast::<sys::Var>).filter(|var| var.varlevelsup() == 0)
 }
-pub fn range_join_clause_vars(clause: *const PgNode, relid: u32) -> Option<(*const PgNode, *const PgNode)> {
-    if node_tag(clause.cast()) != TAG_OPEXPR {
-        return None;
-    }
-    let oi = query::tail::op_func_info(clause.cast());
-    if list_len(oi.args) != 2 || (oi.function != F_ELEM_CONTAINED_BY_RANGE && oi.function != F_RANGE_CONTAINS_ELEM) {
-        return None;
-    }
-    let (a, b) = if oi.function == F_RANGE_CONTAINS_ELEM {
-        (list_nth(oi.args, 1), list_first(oi.args))
-    } else {
-        (list_first(oi.args), list_nth(oi.args, 1))
+/// The function and the two arguments of a two argument `OpExpr`.
+fn binary_op(node: Expr<'_>) -> Option<(u64, Expr<'_>, Expr<'_>)> {
+    let op = node.filter(|n| n.tag() == NodeTag::T_OpExpr)?.cast::<sys::OpExpr>()?;
+    let args = op.args();
+    (args.len() == 2).then(|| (u64::from(op.opfuncid()), args.get(0), args.get(1)))
+}
+pub fn range_join_clause_vars(clause: Expr<'_>, relid: u32) -> Option<(PgRef<'_, sys::Var>, PgRef<'_, sys::Var>)> {
+    let (function, first, second) = binary_op(clause)?;
+    let (a, b) = match function {
+        F_RANGE_CONTAINS_ELEM => (second, first),
+        F_ELEM_CONTAINED_BY_RANGE => (first, second),
+        _ => return None,
     };
-    let col = range_join_strip_var(a);
-    let rng = range_join_strip_var(b);
-    if col.is_null() || rng.is_null() {
-        return None;
-    }
-    let cvi = query::var_info(col.cast());
-    let rvi = query::var_info(rng.cast());
-    if cvi.varno as u32 != relid || rvi.varno as u32 == relid || rvi.attno <= 0 {
-        return None;
-    }
-    Some((col, rng))
+    let (col, rng) = (range_join_strip_var(a)?, range_join_strip_var(b)?);
+    (col.varno() as u32 == relid && rng.varno() as u32 != relid && rng.varattno() > 0).then_some((col, rng))
 }
-pub fn range_join_list_vals(
-    root: *mut HostPlannerInfo,
-    mut rte: *mut PgNode,
+pub fn range_join_list_vals<'a>(
+    root: PlanRootOpt<'a>,
+    mut rte: Option<PgRef<'a, sys::RangeTblEntry>>,
     mut resno: i32,
     allow_null: bool,
-) -> Result<Option<*mut PgNode>, SiftError> {
-    let mut rti = query::rte_info(rte.cast());
-    if rti.kind == RTE_CTE {
-        let body = cte_root_rs(root, rte.cast());
-        if body.is_null() {
+) -> Result<Option<PgListRef<'a, Node>>, SiftError> {
+    if rte.is_some_and(|rte| rte.rtekind() == RTEKind::RTE_CTE) {
+        let Some(query) = sys_ref(cte_root_rs(root, rte)).and_then(|body| body.parse()) else {
+            return Ok(None);
+        };
+        let shaped = query.has_aggs() || query.has_window_funcs() || query.has_target_srfs();
+        let Some(from) =
+            query.jointree().filter(|_| !shaped && query.set_operations().is_none() && query.limit_count().is_none())
+        else {
+            return Ok(None);
+        };
+        if from.quals().is_some() || from.fromlist().len() != 1 {
             return Ok(None);
         }
-        let bpi = query::planner_info(body.cast());
-        let q = bpi.parse;
-        let qi = query::query_info(q.cast());
-        let ql = query::query_lists(q.cast());
-        if (qi.flags & 7) != 0 || !ql.set_operations.is_null() || !qi.limit_count.is_null() || ql.jointree.is_null() {
+        let targets = query.target_list().of::<sys::TargetEntry>();
+        let target = targets.filter(|te| i32::from(te.resno()) == resno && !te.resjunk()).last();
+        let Some(var) = target.and_then(|te| te.expr()).and_then(PgRef::cast::<sys::Var>) else {
             return Ok(None);
-        }
-        let fi = query::node_fields::from_expr(ql.jointree);
-        if !fi.quals.is_null() || list_len(fi.from.cast()) != 1 {
-            return Ok(None);
-        }
-        let mut te: *mut PgNode = ptr::null_mut();
-        for t in list_ptrs(ql.targets.cast()) {
-            let ti = query::tail::tle_info(t.cast());
-            if ti.resno as i32 == resno && ti.junk == 0 {
-                te = t;
-            }
-        }
-        if te.is_null() {
-            return Ok(None);
-        }
-        let ti = query::tail::tle_info(te.cast());
-        if node_tag(ti.expr) != TAG_VAR {
-            return Ok(None);
-        }
-        let vi = query::var_info(ti.expr.cast());
-        rte = (list_nth(qi.rtable.cast(), (vi.varno as i32) - 1)).cast();
-        resno = vi.attno as i32;
-        rti = query::rte_info(rte.cast());
+        };
+        let index = usize::try_from(var.varno() - 1).ok();
+        rte = index.and_then(|i| query.rtable().get(i)).and_then(PgRef::cast);
+        resno = var.varattno().into();
     }
-    if rti.kind != RTE_VALUES || rti.values.is_null() {
+    let Some(values) = rte.filter(|rte| rte.rtekind() == RTEKind::RTE_VALUES).map(|rte| rte.values_lists()) else {
+        return Ok(None);
+    };
+    if values.is_empty() {
         return Ok(None);
     }
-    let mut out: *mut PgNode = ptr::null_mut();
-    for row in list_ptrs(rti.values.cast()) {
-        let e = list_nth(row.cast(), resno - 1);
-        if node_tag(e.cast()) != TAG_CONST {
+    let column = usize::try_from(resno - 1).ok();
+    let mut out = PgListRef::NIL;
+    for row in values {
+        let value = row.and_then(PgRef::list).zip(column).and_then(|(row, column)| row.get(column));
+        let Some(constant) = value.and_then(PgRef::cast::<sys::Const>) else {
             return Ok(None);
-        }
-        let ci = query::const_info(e.cast());
-        if ci.is_null != 0 {
+        };
+        if constant.constisnull() {
             if !allow_null {
                 return Ok(None);
             }
             continue;
         }
-        out = pg_lappend(out, e)?;
+        out = pg_lappend_ref(out, value)?;
     }
     Ok(Some(out))
 }
-pub fn range_join_dim_range_consts(root: PlanRootOpt<'_>, rng: NodeOpt<'_>) -> Result<Option<*mut PgNode>, SiftError> {
-    let rvi = query::var_info(rng.as_ptr().cast());
-    let varno = rvi.varno as u32;
-    let varatt = rvi.attno as i16;
-    let rta = query::planner_rt(root.as_ptr(), varno as u64);
-    if let Some(vals) = range_join_list_vals(root.as_ptr(), rta.cast(), varatt as i32, true)? {
+pub fn range_join_dim_range_consts<'a>(
+    root: PlanRootOpt<'a>,
+    rng: PgRef<'a, sys::Var>,
+) -> Result<Option<PgListRef<'a, Node>>, SiftError> {
+    let varno = rng.varno() as u32;
+    let planner = sys_ref(root);
+    let rte = planner.and_then(|p| p.rte(varno));
+    if let Some(vals) = range_join_list_vals(root, rte, rng.varattno().into(), true)? {
         return Ok(Some(vals));
     }
-    let pi = query::planner_info(root.as_ptr());
-    let dim = if (varno as i64) < pi.array_size {
-        let pr = query::planner_rel(root.as_ptr(), varno as i64);
-        pr
-    } else {
-        ptr::null_mut()
-    };
-    if !dim.is_null() {
-        if let Some(found) = backend::sift_range::range::range_dimension(unsafe { PgRef::from_raw(dim.cast()) }, rng)? {
-            return Ok(Some(found.cast()));
-        }
+    let node = opt_abi(Some(rng));
+    let dim = planner.and_then(|p| p.rel(varno));
+    let mut found = None;
+    if dim.is_some() {
+        found = backend::sift_range::range::range_dimension(opt_abi(dim), node)?;
     }
-    if let Some(found) = backend::sift_range::range::range_var(crate::pg::opt_abi(root), rng)? {
-        return Ok(Some(found.cast()));
+    if found.is_none() {
+        found = backend::sift_range::range::range_var(crate::pg::opt_abi(root), node)?;
     }
-    Ok(None)
+    // SAFETY: the ranges are a new list of nodes in the planner context.
+    Ok(found.map(|list| unsafe { PgListRef::from_raw(list.cast()) }))
 }
 pub fn range_join_rows_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     if (gf.flags & 1) == 0 || (gf.flags & 2) != 0 {
         return Ok(());
     }
-    let rli = query::rel_lists(rel.as_ptr().cast());
-    let joininfo = rli.joins;
-    for item in list_ptrs(joininfo) {
-        backend::sift_range::range::range_clause_selec(crate::pg::opt_abi(root), crate::pg::opt_abi(rel), item)?;
+    for item in sys_ref(rel).map_or(PgListRef::NIL, |rel| rel.joininfo()) {
+        backend::sift_range::range::range_clause_selec(
+            crate::pg::opt_abi(root),
+            crate::pg::opt_abi(rel),
+            item.as_ptr().cast(),
+        )?;
     }
     Ok(())
 }
@@ -181,15 +150,14 @@ fn prune_ranges_share(
     ix: PlanIndexOpt<'_>,
     view: Option<CardStatsView<'_>>,
     granules: f64,
-    col: *mut PgNode,
+    col: PgRef<'_, sys::Var>,
     ranges: PgListRef<'_, Node>,
 ) -> Result<f64, SiftError> {
-    let cvi = query::var_info(col.cast());
-    let ftype = cvi.typid as u32;
+    let ftype = col.vartype();
     let floor_share = 1.0 / granules.max(1.0);
     let mut raw: Vec<SiftRsInterval> = Vec::with_capacity(ranges.len().max(1));
     for item in ranges.iter().flatten() {
-        let Some(bound) = backend::sift_range::range::range_bound(item.as_ptr().cast(), ftype as u64)? else {
+        let Some(bound) = backend::sift_range::range::range_bound(item.as_ptr().cast(), ftype.into())? else {
             return Ok(1.0);
         };
         if let Some((lo, hi)) = bound {
@@ -212,9 +180,9 @@ fn prune_ranges_share(
         && let Some(sv) = view
         && sv.get().n_sample > 0
     {
-        let ca = backend::sift_range::index_column(ix, cvi.attno, 0)?;
+        let ca = backend::sift_range::index_column(ix, col.varattno().into(), 0)?;
         if ca.column >= 0 {
-            let leaf = card_leaf_rs(ix.as_ptr(), ca.column as i32)?;
+            let leaf = card_leaf_rs(ix, ca.column as i32)?;
             if leaf >= 0 && (leaf as u32) < sv.get().ncols {
                 return sample_intervals_share(sv, leaf as u32, &raw, granules);
             }
@@ -222,68 +190,53 @@ fn prune_ranges_share(
     }
     let merged = backend::sift_range::range::merge_clause(
         root.as_ptr().cast(),
-        col.cast(),
+        col.as_ptr().cast(),
         raw.as_ptr() as *mut PgNode,
         raw.len(),
     )?;
-    if merged.is_null() {
+    // SAFETY: the merged clause is a new list of nodes in the planner context.
+    let merged = unsafe { PgListRef::<Node>::from_raw(merged.cast()) };
+    if merged.is_empty() {
         return Ok(1.0);
     }
-    let lead = if ix.is_some() { lead_heap_att_rs(ix.as_ptr())? } else { 0 };
-    let share = clause_prune_rs(root.as_ptr(), merged.cast(), lead)?;
+    let lead = if ix.is_some() { lead_heap_att_rs(ix)? } else { 0 };
+    let share = clause_prune_rs(root, merged, lead)?;
     Ok(share.max(floor_share).min(1.0))
 }
-fn const_range_qual(q: *const PgNode, relid: u32) -> Result<Option<(*mut PgNode, *mut PgNode)>, SiftError> {
-    let tag = node_tag(q.cast());
-    if tag == TAG_OPEXPR {
-        let oi = query::tail::op_func_info(q.cast());
-        if list_len(oi.args) != 2 {
-            return Ok(None);
-        }
-        let (a, b) = if oi.function == F_RANGE_CONTAINS_ELEM {
-            (list_nth(oi.args, 1), list_first(oi.args))
-        } else if oi.function == F_ELEM_CONTAINED_BY_RANGE {
-            (list_first(oi.args), list_nth(oi.args, 1))
-        } else {
+/// The column and the constant ranges of a clause, or of the arms of an OR over one column.
+fn const_range_qual(q: Expr<'_>, relid: u32) -> Result<Option<(PgRef<'_, sys::Var>, PgListRef<'_, Node>)>, SiftError> {
+    if let Some((function, first, second)) = binary_op(q) {
+        let (a, b) = match function {
+            F_RANGE_CONTAINS_ELEM => (second, first),
+            F_ELEM_CONTAINED_BY_RANGE => (first, second),
+            _ => return Ok(None),
+        };
+        let Some(var) = range_join_strip_var(a).filter(|v| v.varno() as u32 == relid && v.varattno() > 0) else {
             return Ok(None);
         };
-        let v = range_join_strip_var(a);
-        if v.is_null() || node_tag(b.cast()) != TAG_CONST {
+        let Some(constant) = b.and_then(PgRef::cast::<sys::Const>) else {
+            return Ok(None);
+        };
+        let ranges = if constant.constisnull() { PgListRef::NIL } else { pg_lappend_ref(PgListRef::NIL, b)? };
+        return Ok(Some((var, ranges)));
+    }
+    let Some(or) = q.and_then(PgRef::cast::<sys::BoolExpr>).filter(|b| b.boolop() == sys::BoolExprType::OR_EXPR) else {
+        return Ok(None);
+    };
+    let mut col: Option<PgRef<'_, sys::Var>> = None;
+    let mut all: *mut PgNode = ptr::null_mut();
+    for item in or.args() {
+        let Some((var, ranges)) = const_range_qual(item, relid)? else {
+            return Ok(None);
+        };
+        if col.is_some_and(|col| col.varattno() != var.varattno()) {
             return Ok(None);
         }
-        let vi = query::var_info(v.cast());
-        if vi.varno as u32 != relid || vi.attno <= 0 {
-            return Ok(None);
-        }
-        let ci = query::const_info(b.cast());
-        let rngs = if ci.is_null != 0 { ptr::null_mut() } else { pg_list_make1(b)? };
-        return Ok(Some((v.cast_mut(), rngs)));
+        col = Some(var);
+        all = pg::concat(all, ranges.as_ptr().cast())?;
     }
-    if tag == TAG_BOOLEXPR {
-        let mi = query::node_fields::boolean_expr(q.cast_mut());
-        if mi.kind == OR_EXPR {
-            let mut col: *mut PgNode = ptr::null_mut();
-            let mut col_att = 0i16;
-            let mut all: *mut PgNode = ptr::null_mut();
-            for item in list_ptrs(mi.args) {
-                let Some((ac, ar)) = const_range_qual(item.cast(), relid)? else {
-                    return Ok(None);
-                };
-                let vi = query::var_info(ac.cast());
-                let att = vi.attno as i16;
-                if !col.is_null() && att != col_att {
-                    return Ok(None);
-                }
-                col = ac;
-                col_att = att;
-                all = pg::concat(all, ar)?;
-            }
-            if !col.is_null() {
-                return Ok(Some((col, all)));
-            }
-        }
-    }
-    Ok(None)
+    // SAFETY: the concatenation is a list of nodes in the planner context.
+    Ok(col.map(|col| (col, unsafe { PgListRef::from_raw(all.cast()) })))
 }
 pub fn range_join_prune_rs(
     root: PlanRootOpt<'_>,
@@ -293,14 +246,10 @@ pub fn range_join_prune_rs(
     view_ref: Option<CardStatsView<'_>>,
     granules: f64,
 ) -> Result<f64, SiftError> {
-    if root.is_none() || rel.is_none() {
+    let (Some(_), Some(target)) = (root, sys_ref(rel)) else {
         return Ok(1.0);
-    }
-    let ri = query::rel_info(rel.as_ptr().cast());
-    let relid = ri.relid as u32;
-    let rli = query::rel_lists(rel.as_ptr().cast());
-    let baserestrict = rli.restrictions;
-    let joininfo = rli.joins;
+    };
+    let relid = target.relid();
     let mut share = 1.0f64;
     let ext = if sp.ext.is_null() { None } else { Some(unsafe { &*sp.ext }) };
     let ndims = ext.map_or(0, |e| e.ndims.max(0) as usize);
@@ -336,47 +285,33 @@ pub fn range_join_prune_rs(
         if (xd.mode != 5 && xd.mode != 8) || xd.fsrc[0] != 0 || xd.kx[0] != 0 || xd.fatt[0] <= 0 {
             continue;
         }
-        let att: i16 = if ix.is_some() {
-            let ii = query::index_info(ix.as_ptr().cast());
-            let ik = query::node_fields::index_keys(ix.as_ptr());
-            if xd.fatt[0] <= ii.columns as i32 && !ik.is_null() {
-                unsafe { core::ptr::read_unaligned(ik.add((xd.fatt[0] - 1) as usize)) as i16 }
-            } else {
-                0
-            }
-        } else {
-            xd.fatt[0] as i16
+        let att: i16 = match sys_ref(ix) {
+            Some(index) => index.key_columns().get((xd.fatt[0] - 1) as usize).unwrap_or(0) as i16,
+            None => xd.fatt[0] as i16,
         };
         if att <= 0 {
             continue;
         }
-        for item in list_ptrs(joininfo) {
-            let rii = query::restrict_info(item.cast());
-            if let Some((col, rng)) = range_join_clause_vars(rii.clause.cast_const().cast(), relid) {
-                let cvi = query::var_info(col.cast());
-                if cvi.attno as i16 != att {
+        for item in target.joininfo().of::<sys::RestrictInfo>() {
+            if let Some((col, rng)) = range_join_clause_vars(item.clause(), relid) {
+                if col.varattno() != att {
                     continue;
                 }
-                if let Some(ranges) = range_join_dim_range_consts(root, unsafe { PgRef::from_raw(rng) })? {
-                    let rl = unsafe { PgListRef::from_raw(ranges.cast()) };
-                    share = share.min(prune_ranges_share(root, ix, view_ref, granules, col.cast_mut(), rl)?);
+                if let Some(ranges) = range_join_dim_range_consts(root, rng)? {
+                    share = share.min(prune_ranges_share(root, ix, view_ref, granules, col, ranges)?);
                 }
             }
         }
     }
-    for item in list_ptrs(baserestrict.cast()) {
-        let rii = query::restrict_info(item.cast());
-        if let Some((col, ranges)) = const_range_qual(rii.clause.cast_const().cast(), relid)? {
+    for item in target.baserestrictinfo().of::<sys::RestrictInfo>() {
+        if let Some((col, ranges)) = const_range_qual(item.clause(), relid)? {
             let indexed = if ix.is_none() {
                 true
             } else {
-                let cvi = query::var_info(col.cast());
-                let ca = backend::sift_range::index_column(ix, cvi.attno, 0)?;
-                ca.column >= 0
+                backend::sift_range::index_column(ix, col.varattno().into(), 0)?.column >= 0
             };
             if indexed {
-                let rl = unsafe { PgListRef::from_raw(ranges.cast()) };
-                share = share.min(prune_ranges_share(root, ix, view_ref, granules, col, rl)?);
+                share = share.min(prune_ranges_share(root, ix, view_ref, granules, col, ranges)?);
             }
         }
     }

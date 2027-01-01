@@ -5,17 +5,16 @@ use crate::plan::pb::exports::*;
 use crate::plan::pb::{fuse, qual_fuse};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
 pub unsafe fn sift_agg_join_fact_probe_quals(r: NodeOpt<'_>, sh: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    unsafe {
-        let out = join_inputs::probe_quals(PgRef::from_raw(r.as_ptr().cast()), sh)?;
-        Ok(out.map_or(core::ptr::null_mut(), PgRef::as_ptr))
-    }
+    let out = join_inputs::probe_quals(crate::plan::pb::typed(r), sh)?;
+    Ok(out.map_or(core::ptr::null_mut(), PgRef::as_ptr))
 }
 pub unsafe fn sift_agg_join_dim_raises(r: NodeOpt<'_>, d: NodeOpt<'_>, pq: NodeOpt<'_>) -> Result<bool, SiftError> {
-    unsafe { join_inputs::dimension_quals(PgRef::from_raw(r.as_ptr().cast()), d, pq) }
+    join_inputs::dimension_quals(crate::plan::pb::typed(r), d, pq)
 }
 pub unsafe extern "C" fn sift_agg_fuse_describe(
     ar: *mut sift_abi::handles::SiftAggFuseArm,
@@ -119,8 +118,10 @@ pub unsafe fn sift_agg_range_join_list_vals(
     an: bool,
     o: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
-    let values = (crate::plan::pb::range::range_join_list_vals(r.as_ptr().cast(), t.as_ptr().cast(), rs, an))?;
-    unsafe { *o.as_ptr().cast::<*mut PgNode>() = values.unwrap_or(ptr::null_mut()) };
+    let root = crate::plan::pb::planner_root(r);
+    let values = crate::plan::pb::range::range_join_list_vals(root, crate::plan::pb::typed(t), rs, an)?;
+    let list = values.map_or(ptr::null_mut(), |values| values.as_ptr().cast());
+    unsafe { *o.as_ptr().cast::<*mut PgNode>() = list };
     Ok(values.is_some())
 }
 pub unsafe extern "C" fn sift_agg_range_join_periods(
@@ -134,16 +135,35 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
     cs: *mut f64,
 ) -> bool {
     planner_entry(|| {
-        crate::plan::pb::range_win::range_join_periods_rs(
-            r.cast(),
-            l.cast(),
-            s.cast(),
-            ao.cast(),
-            cb.cast(),
-            cx.cast(),
-            wd.cast(),
-            cs.cast(),
-        )
+        // SAFETY: the C caller passes the planner state, one of its relations, a spec or NULL and a callback.
+        let (root, rel, spec, cb, cx) = unsafe {
+            (
+                PgRef::from_raw(r),
+                PgRef::from_raw(l),
+                s.cast::<CSiftAggSpec>().as_ref(),
+                PgRef::from_raw(cb.cast()),
+                PgRef::from_raw(cx.cast()),
+            )
+        };
+        let Some(spec) = spec else {
+            return Ok(false);
+        };
+        let Some(periods) = crate::plan::pb::range_win::range_join_periods_rs(root, rel, spec, cb, cx)? else {
+            return Ok(false);
+        };
+        // SAFETY: each out-parameter is NULL or points to a value of its type.
+        unsafe {
+            if !ao.is_null() {
+                core::ptr::write_unaligned(ao, periods.att);
+            }
+            if !wd.is_null() {
+                core::ptr::write_unaligned(wd, periods.window_days);
+            }
+            if !cs.is_null() {
+                core::ptr::write_unaligned(cs, periods.cost);
+            }
+        }
+        Ok(true)
     })
 }
 pub unsafe fn sift_agg_scope_spec_pack(s: *mut sift_abi::handles::ScopeSpec) -> *mut PgList {
@@ -209,7 +229,7 @@ pub unsafe fn sift_agg_stat_int_span(
     isdef: *mut bool,
 ) -> Result<bool, SiftError> {
     let (found, lower, upper, distinct, default) =
-        (crate::plan::pb::cost_share::stat_int_span(root, unsafe { PgRef::from_raw(v.as_ptr().cast()) }, ru))?;
+        (crate::plan::pb::cost_share::stat_int_span(root, crate::pg::opt_abi(v), ru))?;
     unsafe {
         *lo = lower;
         *hi = upper;
@@ -219,7 +239,7 @@ pub unsafe fn sift_agg_stat_int_span(
     Ok(found)
 }
 pub unsafe fn sift_agg_join_memoize_params_may_raise(r: NodeOpt<'_>, sh: NodeOpt<'_>) -> Result<bool, SiftError> {
-    unsafe { crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(PgRef::from_raw(r.as_ptr().cast()), sh) }
+    crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(crate::plan::pb::typed(r), sh)
 }
 pub unsafe fn sift_agg_tests_split(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
@@ -319,7 +339,7 @@ pub unsafe fn sift_star_lazy_set_index(
     }
 }
 pub unsafe fn sift_agg_utc_zone(e: NodeOpt<'_>) -> bool {
-    planner_entry(|| qual_fuse::utc_zone_rs(unsafe { PgRef::from_raw(e.as_ptr().cast()) }))
+    planner_entry(|| qual_fuse::utc_zone_rs(crate::plan::pb::typed(e)))
 }
 pub unsafe fn sift_agg_step_open(
     cx: *mut sift_abi::HostMemCtx,
@@ -351,7 +371,7 @@ pub unsafe fn sift_agg_win_frame(
 ) -> bool {
     (planner_entry(|| {
         Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(
-            unsafe { PgRef::from_raw(wc.as_ptr().cast()) },
+            crate::pg::opt_abi(wc),
             unsafe { &mut *rg.as_ptr().cast() },
             unsafe { &mut *hf.as_ptr().cast() },
             fr.as_ptr(),
@@ -359,9 +379,7 @@ pub unsafe fn sift_agg_win_frame(
     })) != 0
 }
 pub unsafe fn sift_agg_win_rolling_frame(wc: Option<PgRef<'_, sys::WindowClause>>, o: NodeOpt<'_>) -> bool {
-    planner_entry(|| {
-        crate::plan::pb::range_win::win_rolling_frame_rs(unsafe { PgRef::from_raw(wc.as_ptr().cast()) }, o)
-    })
+    planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(crate::pg::opt_abi(wc), o))
 }
 pub unsafe fn sift_agg_win_compatible_order(wcs: *mut PgList, te: *mut PgList, bo: NodeOpt<'_>) -> bool {
     (planner_entry(|| {
@@ -403,15 +421,10 @@ pub unsafe fn sift_numavg_datum(a: NodeOpt<'_>) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::export_numavg_datum(a))
 }
 pub unsafe fn sift_agg_scope_union_key_col(u: NodeOpt<'_>, lg: NodeOpt<'_>) -> Result<i16, SiftError> {
-    Ok(unsafe { crate::plan::pb::backend::win_scope::union_column(PgRef::from_raw(u.as_ptr().cast()), lg) } as i16)
+    Ok(crate::plan::pb::backend::win_scope::union_column(crate::plan::pb::typed(u), lg) as i16)
 }
 pub unsafe fn sift_agg_scope_out_float_sum_has_nan(r: NodeOpt<'_>, o: PlanRelOpt<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        crate::plan::pb::scope::scope_out_float_sum_has_nan_rs(
-            PgRef::from_raw(r.as_ptr().cast()),
-            PgRef::from_raw(o.as_ptr().cast()),
-        )
-    }
+    crate::plan::pb::scope::scope_out_float_sum_has_nan_rs(crate::plan::pb::typed(r), crate::plan::pb::sys_ref(o))
 }
 pub unsafe fn sift_agg_marker_take(
     p: *mut crate::plan::abi::rewrite::CAggPlan,

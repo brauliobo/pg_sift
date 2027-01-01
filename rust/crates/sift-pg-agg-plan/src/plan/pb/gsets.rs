@@ -528,7 +528,7 @@ fn factor_mut<'a>(
                         opt_abi(fac),
                         is_left,
                     )?;
-                    return Ok(out.and_then(|o| unsafe { PgRef::from_raw(o.as_ptr().cast()) }));
+                    return Ok(super::expr_ref(super::opt_abi(out)));
                 }
             }
         }
