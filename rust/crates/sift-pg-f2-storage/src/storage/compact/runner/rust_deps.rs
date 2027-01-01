@@ -23,7 +23,7 @@ pub use crate::f2::storage::root::rel::meta::{sift_col_meta_maybe_upgrade_24, si
 pub use crate::f2::storage::root::rel::rel::sift_f2_rel;
 pub use crate::f2::storage::root::tail::rehome::sift_f2_tail_rehome_settled;
 use core::ffi::{c_int, c_void};
-use sift_abi::handles::{SiftManifestBatch, SiftPartIn, SiftSecInput};
+use sift_abi::handles::{SiftManifestBatch, SiftPartIn};
 #[inline]
 pub unsafe fn sift_fsm_tail_shrink(rel: *mut sift_abi::HostRel, force: bool) -> CSiftTailShrinkResult {
     let r = unsafe { crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink(&*rel, force) };
@@ -101,25 +101,8 @@ pub unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, inp: *const SiftPartI
         core::ptr::read(core::ptr::from_ref(&d).cast::<CSiftPartDesc>())
     }
 }
-pub(crate) use crate::host::sift_f2_kll_begin;
-#[inline]
-pub unsafe fn sift_f2_kll_add_granule(
-    kll: *mut crate::host::CSiftF2KllBuild,
-    v: *const c_void,
-    kinds: *const i32,
-    scales: *const u8,
-) {
-    unsafe { crate::host::sift_f2_kll_add_granule(kll, v.cast(), kinds, scales) };
-}
-#[inline]
-pub unsafe fn sift_f2_kll_add_section(
-    kll: *mut crate::host::CSiftF2KllBuild,
-    secs: *mut SiftSecInput,
-    nsec: *mut c_int,
-) {
-    unsafe { crate::host::sift_f2_kll_add_section(kll, secs.cast(), nsec) };
-}
 pub use crate::f2::storage::l0::del::sift_del_bulk;
+pub(crate) use crate::host::sift_f2_kll_begin;
 #[inline]
 pub unsafe fn sift_l0_slab_due(
     rel: *mut sift_abi::HostRel,

@@ -21,9 +21,9 @@ impl Default for CSiftF2KllCols {
 impl CSiftF2KllCols {
     pub fn initialize<T>(
         &self,
-        slots: &mut [core::mem::MaybeUninit<T>],
+        slots: &mut [T],
         part_gen: u64,
-        mut init: impl FnMut(&mut core::mem::MaybeUninit<T>, u16, u64) -> bool,
+        mut init: impl FnMut(&mut T, u16, u64) -> bool,
     ) -> bool {
         slots.iter_mut().enumerate().all(|(i, slot)| {
             let seed = part_gen.wrapping_mul(1_000_003).wrapping_add(u64::from(self.col[i]));

@@ -2,36 +2,45 @@ pub use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
 pub use crate::abi::consts::SIFT_KLL_K_DEFAULT;
 pub use crate::abi::consts::SIFT_KLL_WHOLE_PART;
 use crate::f2::gpu_chunk::SIFT_CELL_F8;
-use crate::host::types::{CGranuleView, CPartDesc, CSiftPart};
+use crate::host::types::{CGranuleView, CPartDesc, CSecInput, CSiftPart};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 pub use sift_col_api::kll::{CSiftF2KllCols, SIFT_F2_KLL_MAX_COLS};
 use sift_col_api::kll::{add_values, present_values};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::PgSlice;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgSlice};
 use sift_pg_core::kll_wire::sift_kll_sec_build;
-use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
+
 use sift_pg_core::{
     kll::SiftKll, kll::SiftKllSecIn, kll::SiftKllSpecCol, kll::sift_kll_add, kll::sift_kll_free,
     kll::sift_kll_init_seeded, kll::sift_kll_merge_wire,
 };
 use sift_sketches::kll::{sec_check, sec_find};
-/// C-ABI mirror of `SiftF2KllBuild` in `src/col/f2/kll/kll.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2KllBuild {
-    pub cxt: *mut HostMemCtx,
-    pub n: c_int,
-    pub col: *const u16,
-    pub typid: *const u32,
-    pub sk: *mut SiftKll,
+/// Opaque to C. The column specification lives through the last update.
+#[derive(Debug)]
+pub struct CSiftF2KllBuild<'a> {
+    cxt: McxtRef<'a>,
+    cols: &'a CSiftF2KllCols,
+    sketches: PgSlice<'a, SiftKll>,
+}
+impl CSiftF2KllBuild<'_> {
+    pub fn columns(&self) -> &[u16] {
+        &self.cols.col[..self.sketches.len()]
+    }
+}
+impl Drop for CSiftF2KllBuild<'_> {
+    fn drop(&mut self) {
+        for sketch in self.sketches.iter_mut() {
+            unsafe { sift_kll_free(sketch) };
+        }
+    }
 }
 /// Prefix of `SiftColIn` (fields used by `sift_f2_kll_add_col`).
 #[repr(C)]
@@ -49,7 +58,7 @@ pub struct CSiftColInPrefix {
     pub scale: u8,
 }
 const _: () = assert!(core::mem::size_of::<CSiftF2KllCols>() == 2052);
-const _: () = assert!(core::mem::size_of::<CSiftF2KllBuild>() == 40);
+
 use crate::host::f2_store::{sift_r3_kll_damage_data, sift_r3_kll_parse_sketch_cols, sift_r3_kll_resolve_index_col};
 pub fn sift_f2_kll_type_ok(typid: u32) -> bool {
     matches!(
@@ -111,71 +120,48 @@ pub fn sift_rs_f2_kll_columns(
     parse_kll_spec_cols(sketches, Some(index), r)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_kll_begin(
+pub unsafe extern "C" fn sift_f2_kll_begin<'a>(
     cxt: *mut HostMemCtx,
     cols: *const CSiftF2KllCols,
     part_gen: u64,
-) -> *mut CSiftF2KllBuild {
-    unsafe { pg_global::result_out(ptr::null_mut(), |out| sift_rs_f2_kll_begin(cxt, cols, part_gen, out)) }
+) -> *mut CSiftF2KllBuild<'a> {
+    unsafe {
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = sift_rs_f2_kll_begin(McxtRef::from_raw(cxt), &*cols, part_gen)?.into_raw();
+            Ok(())
+        })
+    }
 }
-pub unsafe fn sift_rs_f2_kll_begin(
-    cxt: *mut HostMemCtx,
-    cols: *const CSiftF2KllCols,
+pub fn sift_rs_f2_kll_begin<'a>(
+    cxt: McxtRef<'a>,
+    cols: &'a CSiftF2KllCols,
     part_gen: u64,
-    out: *mut *mut CSiftF2KllBuild,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        let b_ptr = sift_host_alloc(cxt, ptr::null_mut(), core::mem::size_of::<CSiftF2KllBuild>(), 8, false, &mut eb)
-            .cast::<CSiftF2KllBuild>();
-        if b_ptr.is_null() {
-            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
-        }
-        let c = &*cols;
-        let count = c.n.max(1) as usize;
-        let sk_ptr = sift_host_alloc(cxt, ptr::null_mut(), count * core::mem::size_of::<SiftKll>(), 8, false, &mut eb)
-            .cast::<SiftKll>();
-        if sk_ptr.is_null() {
-            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
-        }
-        let slots = opt_slice_mut(sk_ptr.cast::<MaybeUninit<SiftKll>>(), c.n.max(0) as usize);
-        if !c.initialize(slots, part_gen, |slot, k, seed| sift_kll_init_seeded(slot.as_mut_ptr(), k, seed, cxt)) {
-            return Err(SiftError::invariant("sift: sketch parameter k out of range"));
-        }
-        b_ptr.write(CSiftF2KllBuild { cxt, n: c.n, col: c.col.as_ptr(), typid: c.typid.as_ptr(), sk: sk_ptr });
-        out.write(b_ptr);
-        Ok(())
+) -> Result<PgBox<'a, CSiftF2KllBuild<'a>>, SiftError> {
+    let n = cols.n as usize;
+    if n > cols.col.len() {
+        return Err(SiftError::invariant("sift: invalid sketch column count"));
     }
-}
-pub unsafe fn sift_f2_kll_free(b: *mut CSiftF2KllBuild) {
-    if b.is_null() {
-        return;
+    let mut build = cxt.boxed(CSiftF2KllBuild { cxt, cols, sketches: cxt.zeroed_slice(n)? })?;
+    if !cols.initialize(&mut build.sketches, part_gen, |sk, k, seed| unsafe {
+        sift_kll_init_seeded(sk, k, seed, cxt.as_ptr())
+    }) {
+        return Err(SiftError::invariant("sift: sketch parameter k out of range"));
     }
-    unsafe {
-        let br = &*b;
-        for sk in opt_slice_mut(br.sk, br.n.max(0) as usize) {
-            sift_kll_free(sk);
-        }
-        sift_host_free(br.sk);
-        sift_host_free(b);
-    }
+    Ok(build)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_add_col(
-    b: *mut CSiftF2KllBuild,
+    b: *mut CSiftF2KllBuild<'_>,
     slot: c_int,
     c: *const CSiftColInPrefix,
     nrows: u32,
 ) {
     unsafe {
-        let (br, col) = (&*b, &*c);
-        let count = br.n.max(0) as usize;
-        let Some(&typid) = opt_slice(br.typid, count).get(slot as usize) else {
+        let (br, col) = (&mut *b, &*c);
+        let Some(sk) = br.sketches.get_mut(slot as usize) else {
             return;
         };
-        let Some(sk) = opt_slice_mut(br.sk, count).get_mut(slot as usize) else {
-            return;
-        };
+        let typid = br.cols.typid[slot as usize];
         let n = nrows as usize;
         let nulls = opt_slice(col.isnull, n);
         let float = col.kind as u32 == SIFT_CELL_F8;
@@ -189,24 +175,20 @@ pub unsafe extern "C" fn sift_f2_kll_add_col(
     }
 }
 pub unsafe fn sift_f2_kll_add_granule(
-    b: *mut CSiftF2KllBuild,
-    v: *const CGranuleView,
-    kinds: *const c_int,
-    scales: *const u8,
+    build: &mut CSiftF2KllBuild<'_>,
+    view: &CGranuleView,
+    kinds: &[c_int],
+    scales: &[u8],
 ) {
     unsafe {
         pg_global::result(|| {
-            let (build, view) = (&*b, &*v);
             let nrows = usize::from((*view.hdr).nrows);
-            let count = build.n.max(0) as usize;
-            let cols = opt_slice(build.col, count);
             let mut nulls = vec![false; nrows.max(1)];
             let mut values = vec![0i64; nrows.max(1)];
-            let sketches = opt_slice_mut(build.sk, count);
-            let types = opt_slice(build.typid, count);
-            for ((&col, sk), &typid) in cols.iter().zip(sketches).zip(types) {
+            for ((&col, sk), &typid) in build.cols.col.iter().zip(build.sketches.iter_mut()).zip(&build.cols.typid) {
                 let idx = usize::from(col);
-                let float = *kinds.add(idx) as u32 == SIFT_CELL_F8;
+                let kind = kinds.get(idx).ok_or_else(|| SiftError::invariant("sift: invalid sketch column"))?;
+                let float = *kind as u32 == SIFT_CELL_F8;
                 if float {
                     crate::host::f2_part::sift_rs_granule_f8(
                         view,
@@ -222,7 +204,7 @@ pub unsafe fn sift_f2_kll_add_granule(
                         nulls.as_mut_ptr(),
                     )?;
                 }
-                let scale = if scales.is_null() { 0 } else { *scales.add(idx) };
+                let scale = scales.get(idx).copied().unwrap_or(0);
                 let present = present_values(&values[..nrows], &nulls).copied();
                 add_values(present, float, typid, scale, |v| {
                     sift_kll_add(sk, v);
@@ -234,34 +216,31 @@ pub unsafe fn sift_f2_kll_add_granule(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_add_section(
-    b: *mut CSiftF2KllBuild,
+    b: *mut CSiftF2KllBuild<'_>,
     secs: *mut sift_abi::handles::SiftSecInput,
     nsec: *mut c_int,
 ) {
     unsafe {
-        pg_global::result(|| sift_rs_f2_kll_add_section(b, secs, nsec));
+        pg_global::result(|| {
+            if let Some(sec) = sift_rs_f2_kll_add_section(&mut *b) {
+                secs.cast::<CSecInput>().add(*nsec as usize).write(sec);
+                *nsec += 1;
+            }
+            Ok(())
+        });
     }
 }
-pub unsafe fn sift_rs_f2_kll_add_section(
-    b: *mut CSiftF2KllBuild,
-    secs: *mut sift_abi::handles::SiftSecInput,
-    nsec: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let br = &*b;
-        let n = br.n.max(0) as usize;
-        let inputs: Vec<_> = opt_slice(br.col, n)
-            .iter()
-            .zip(opt_slice_mut(br.sk, n))
-            .map(|(&col, sketch)| SiftKllSecIn { col, granule: SIFT_KLL_WHOLE_PART, sketch })
-            .collect();
-        let mut len = 0u32;
-        let sec = sift_kll_sec_build(&inputs, inputs.len() as u32, br.cxt, &mut len);
-        if !sec.is_null() {
-            crate::host::f2_part::sift_part_add_section(secs.cast(), nsec, 0x020C, 0, sec, u64::from(len), false);
-        }
-        Ok(())
-    }
+pub fn sift_rs_f2_kll_add_section(build: &mut CSiftF2KllBuild<'_>) -> Option<CSecInput> {
+    let inputs: Vec<_> = build
+        .cols
+        .col
+        .iter()
+        .zip(build.sketches.iter_mut())
+        .map(|(&col, sketch)| SiftKllSecIn { col, granule: SIFT_KLL_WHOLE_PART, sketch })
+        .collect();
+    let mut len = 0u32;
+    let data = unsafe { sift_kll_sec_build(&inputs, inputs.len() as u32, build.cxt.as_ptr(), &mut len) };
+    (!data.is_null()).then(|| CSecInput { tag: 0x020C, data, len: u64::from(len), ..CSecInput::default() })
 }
 /// The current context must stay live until the returned section is dropped.
 pub unsafe fn sift_rs_f2_kll_load<'a>(
@@ -308,7 +287,7 @@ pub unsafe fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll)
         .is_some_and(|found| unsafe { sift_kll_merge_wire(dst, found.blob.as_ptr(), found.blob.len() as u32) })
 }
 pub unsafe fn sift_rs_f2_kll_merge_part(
-    build: &mut CSiftF2KllBuild,
+    build: &mut CSiftF2KllBuild<'_>,
     rel: &HostRel,
     part: &CSiftPart,
     desc: &CPartDesc,
@@ -319,12 +298,11 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
     let Some(section) = (unsafe { sift_rs_f2_kll_load(rel, part)? }) else {
         return Ok(false);
     };
-    let n = build.n.max(0) as usize;
-    let cols = unsafe { opt_slice(build.col, n) };
+    let cols = &build.cols.col[..build.sketches.len()];
     if !cols.iter().all(|&col| matches!(sec_find(&section, col, SIFT_KLL_WHOLE_PART), Ok(Some(_)))) {
         return Ok(false);
     }
-    for (&col, sk) in cols.iter().zip(unsafe { opt_slice_mut(build.sk, n) }) {
+    for (&col, sk) in cols.iter().zip(build.sketches.iter_mut()) {
         if !unsafe { sift_f2_kll_merge_col(&section, col, sk) } {
             return Err(SiftError::invariant("sift: a quantile sketch checked is missing"));
         }

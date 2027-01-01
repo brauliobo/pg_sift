@@ -274,9 +274,8 @@ pub unsafe fn sift_r3_part_stream_begin(
             for s in 0..kn as usize {
                 *kk.add(s) = (*kk.add(s)).min(cap_k);
             }
-            let mut kll = ptr::null_mut();
-            crate::host::sift_rs_f2_kll_begin(cx, w.kll_cols().cast(), *w.part_gen(), &mut kll)?;
-            *w.kll() = kll.cast();
+            let kll = crate::host::sift_rs_f2_kll_begin(&*cx, &*w.kll_cols().cast(), *w.part_gen())?;
+            *w.kll() = kll.into_raw().cast();
             *w.has_kll() = true;
         }
         let mut uf = ptr::null_mut();

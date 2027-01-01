@@ -15,7 +15,7 @@ use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add_granule_ex;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free;
 use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_granule_key_range;
-use crate::host::{CSiftF2KllBuild, sift_f2_kll_free};
+use crate::host::{sift_f2_kll_add_granule, sift_f2_kll_add_section};
 use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_remap_pass_granule;
 use crate::storage::compact::runner::hybrid::encode_api::sift_hybrid_row_key_bytes;
 use core::ffi::{c_char, c_int, c_void};
@@ -93,19 +93,6 @@ unsafe fn sift_granule_open(
 }
 use crate::f2::storage::compact::sink::sift_granule_open_part;
 use crate::storage::compact::runner::rust_deps::sift_f2_kll_begin;
-#[inline]
-unsafe fn sift_f2_kll_add_granule(
-    kll: *mut CSiftF2KllBuild,
-    v: *const CSiftGranuleView,
-    kinds: *const i32,
-    scales: *const u8,
-) {
-    unsafe { crate::storage::compact::runner::rust_deps::sift_f2_kll_add_granule(kll, v.cast(), kinds, scales) };
-}
-#[inline]
-unsafe fn sift_f2_kll_add_section(kll: *mut CSiftF2KllBuild, secs: *mut CCrcSecInput, nsec: *mut c_int) {
-    unsafe { crate::storage::compact::runner::rust_deps::sift_f2_kll_add_section(kll, secs.cast(), nsec) };
-}
 #[inline]
 pub(crate) unsafe fn spec_int_keys(spec: *const CSiftPartSpec) -> c_int {
     unsafe {
@@ -364,12 +351,17 @@ pub(crate) unsafe fn add_kll_section(
     unsafe {
         let sp = &*h.spec;
         let cur = sift_f2d_current_mcxt();
-        let kll = sift_f2_kll_begin(cur, sp.kll.cast(), part_gen);
+        let mut kll =
+            sift_pg_base::pg::PgBox::from_raw(sift_f2_kll_begin(cur, sp.kll.cast(), part_gen)).expect("sketch builder");
         let want = pg_alloc(ptr::null_mut(), sp.ncols.max(1) as usize, true).cast::<bool>();
         let scratch = sift_mem_allocset_create(cur, c"sift hybrid quantiles".as_ptr());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-        for slot in 0..(*kll).n.max(0) as usize {
-            *want.add(usize::from(*(*kll).col.add(slot))) = true;
+        let ncols = sp.ncols as usize;
+        let kinds = sift_pg_base::guard::opt_slice(sp.kinds, ncols);
+        let scales = sift_pg_base::guard::opt_slice(sp.scales, ncols);
+        let wanted = sift_pg_base::guard::opt_slice_mut(want, ncols);
+        for &col in kll.columns() {
+            wanted[usize::from(col)] = true;
         }
         for og in sift_pg_base::guard::opt_slice(grans, ng as usize) {
             let part = if og.is_pass {
@@ -384,14 +376,13 @@ pub(crate) unsafe fn add_kll_section(
                 og.rec
             };
             let v = sift_granule_open_part(&*h.rel, part, rec, gd.data_len, &gd);
-            sift_f2_kll_add_granule(kll, &v, sp.kinds, sp.scales);
+            sift_f2_kll_add_granule(&mut kll, &*ptr::from_ref(&v).cast(), kinds, scales);
             sift_f2d_mcxt_reset(scratch);
         }
         drop(_mcxt);
         sift_f2d_mcxt_delete(scratch);
         pg_free(want);
-        sift_f2_kll_add_section(kll, secs, nsec);
-        sift_f2_kll_free(kll);
+        sift_f2_kll_add_section(&mut *kll, secs.cast(), nsec);
     }
 }
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;

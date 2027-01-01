@@ -311,8 +311,11 @@ pub unsafe fn sift_r3_part_write_joined(
                 skipsec.len,
             );
         }
-        if !kll.is_null() {
-            crate::host::sift_rs_f2_kll_add_section(kll.cast(), secs.as_mut_ptr().cast(), &mut nsec)?;
+        if let Some(section) =
+            kll.cast::<crate::host::CSiftF2KllBuild<'_>>().as_mut().and_then(crate::host::sift_rs_f2_kll_add_section)
+        {
+            secs[nsec as usize] = section;
+            nsec += 1;
         }
         let gens: Vec<_> = descs.iter().map(|d| d.part_gen).collect();
         sift_part_add_section(

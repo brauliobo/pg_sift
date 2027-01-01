@@ -277,20 +277,19 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         }
         let res = &mut *res_p.cast::<CCompactResult>();
         res.new_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
-        let mut kll = ptr::null_mut();
+        let mut kll = None;
         if !spec.kll.is_null()
             && !sift_f2d_part_section(src[0].cast(), SEC_KLL).is_null()
             && sift_dv_join_keeps_sketch(nrows.as_ptr(), ndead.as_ptr(), n)
         {
             let cur_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-            crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)?;
+            let mut build = crate::host::sift_rs_f2_kll_begin(&*cur_cx, &*spec.kll.cast(), res.new_gen)?;
             for i in 0..n_us {
-                let merged = crate::host::sift_rs_f2_kll_merge_part(&mut *kll, rel, &*src[i].cast(), &*at[i].cast());
-                if !matches!(merged, Ok(true)) {
-                    crate::host::sift_f2_kll_free(kll);
-                    return merged;
+                if !crate::host::sift_rs_f2_kll_merge_part(&mut build, rel, &*src[i].cast(), &*at[i].cast())? {
+                    return Ok(false);
                 }
             }
+            kll = Some(build);
         }
         let mut ngranules = 0u64;
         let mut writer_bytes = 0u64;
@@ -304,7 +303,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             &sorted,
             freeze,
             spec.preagg_decl,
-            kll.cast(),
+            kll.as_deref_mut().map_or(ptr::null_mut(), |b| ptr::from_mut(b).cast()),
             &mut ngranules,
             &mut writer_bytes,
             out_p.cast(),

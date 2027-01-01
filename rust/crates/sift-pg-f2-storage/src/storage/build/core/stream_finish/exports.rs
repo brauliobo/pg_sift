@@ -274,12 +274,11 @@ pub unsafe fn sift_r3_part_stream_finish(
         crate::f2::storage::build::stream::point::sift_stream_point_free(w.0.cast());
         if *w.has_kll() && (crate::f2::storage::meta::aux_budget::sift_aux_kll_k(&aux, u32::from(u16::MAX)) as u16) > 0
         {
-            let nsec_before = nsec;
-            crate::host::sift_rs_f2_kll_add_section((*w.kll()).cast(), secs.as_mut_ptr().cast(), &mut nsec)?;
-            if nsec > nsec_before
-                && !crate::f2::storage::meta::aux_budget::sift_aux_charge(Some(&mut aux), secs[(nsec - 1) as usize].len)
+            if let Some(section) = crate::host::sift_rs_f2_kll_add_section(&mut *(*w.kll()).cast())
+                && crate::f2::storage::meta::aux_budget::sift_aux_charge(Some(&mut aux), section.len)
             {
-                nsec = nsec_before;
+                secs[nsec as usize] = section;
+                nsec += 1;
             }
         }
         if !marks.is_null() {
