@@ -1,5 +1,6 @@
 use super::{HOST, JoinExtCtx, PgJoinHost};
 use crate::plan::abi::join::CSiftAggJoinShape;
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_make_ptrs, p_u64, pg_call, pg_call_ret,
@@ -14,6 +15,8 @@ use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
 use sift_col_api::agg_join::{common, empty_reads, join_path, period, raise_order, raise_order_cut, seed, td_order};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::EquivalenceClass;
 #[derive(Copy, Clone, Default)]
 struct TouchMemo {
@@ -110,13 +113,23 @@ pub fn join_make_periods_rs(
 pub fn join_placeholder_in_quals(root: u64, base: u64) -> Result<bool, SiftError> {
     sift_col_api::agg_join::pairs::join_placeholder_in_quals(&HOST, root, base)
 }
-pub fn join_seed_resid(p: u64, sh: u64) -> Result<bool, SiftError> {
-    let root = join_host::structs::tail::aggregate_plan(p_u64(p))?[0];
-    sift_col_api::agg_join::pairs::seed_resid(&HOST, p, root, sh)
+pub(crate) fn join_seed_resid(p: &mut CAggPlan, sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
+    sift_col_api::agg_join::pairs::seed_resid(&HOST, u64_p(ptr::from_mut(p)), u64_p(p.root), u64_p(ptr::from_ref(sh)))
 }
-pub fn join_seed_dims(p: u64, sh: u64, extra: u64, allow_tests: bool) -> Result<bool, SiftError> {
-    let root = join_host::structs::tail::aggregate_plan(p_u64(p))?[0];
-    seed::seed_dims(&HOST, p, root, sh, extra, allow_tests)
+pub(crate) fn join_seed_dims(
+    p: &mut CAggPlan,
+    sh: &CSiftAggJoinShape,
+    extra: Option<PgRef<'_, sys::Node>>,
+    allow_tests: bool,
+) -> Result<bool, SiftError> {
+    seed::seed_dims(
+        &HOST,
+        u64_p(ptr::from_mut(p)),
+        u64_p(p.root),
+        u64_p(ptr::from_ref(sh)),
+        extra.map_or(0, |e| u64_p(e.as_ptr())),
+        allow_tests,
+    )
 }
 pub fn join_prep_test_dim(root: u64, upper: u64, out_rel: u64, sh: u64) -> Result<(bool, bool), SiftError> {
     td_order::prep_test_dim(&HOST, root, upper, out_rel, sh)
@@ -144,13 +157,18 @@ pub fn join_cut_rels(root: u64, out_rel: u64) -> Result<u64, SiftError> {
     let set = raise_order_cut::join_cut_rels(&HOST, root, out_rel)?;
     HOST.bms_build(&set)
 }
-pub fn join_raise_order_ok(p: u64, sh: u64, cut: u64) -> Result<bool, SiftError> {
-    let p0 = join_host::structs::tail::aggregate_plan(p_u64(p))?;
-    raise_order::raise_order_ok(&HOST, p, p0[0], p0[2], sh, cut)
+pub(crate) fn join_raise_order_ok(p: &mut CAggPlan, sh: &CSiftAggJoinShape, cut: PgSet<'_>) -> Result<bool, SiftError> {
+    raise_order::raise_order_ok(
+        &HOST,
+        u64_p(ptr::from_mut(p)),
+        u64_p(p.root),
+        u64_p(p.out),
+        u64_p(ptr::from_ref(sh)),
+        u64_p(cut.as_ptr()),
+    )
 }
-pub fn join_rows_quiet(p: u64, sh: u64) -> Result<bool, SiftError> {
-    let root = join_host::structs::tail::aggregate_plan(p_u64(p))?[0];
-    raise_order::rows_quiet(&HOST, p, root, sh)
+pub(crate) fn join_rows_quiet(p: &mut CAggPlan, sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
+    raise_order::rows_quiet(&HOST, u64_p(ptr::from_mut(p)), u64_p(p.root), u64_p(ptr::from_ref(sh)))
 }
 fn par_paths(o: u64) -> Result<u64, SiftError> {
     let gucs = pg_cost_gucs()?;

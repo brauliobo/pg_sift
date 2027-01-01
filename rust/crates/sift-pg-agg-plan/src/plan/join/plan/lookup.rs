@@ -221,7 +221,7 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
 struct JoinStmt<'a> {
     input_rel: PgRef<'a, sys::Node>,
     extra: Option<PgRef<'a, sys::Node>>,
-    group_exprs: Option<PgListRef<'a, sys::Node>>,
+    group_exprs: PgListRef<'a, sys::Node>,
     topk: u32,
     cut: PgSet<'a>,
 }
@@ -327,42 +327,33 @@ impl JoinFact<'_> {
         unsafe {
             let js = &self.stmt;
             let sh = self.sh;
-            let p3 = join_host::structs::tail::aggregate_flags(ptr::from_mut(p).cast())?;
+            let flags = join_host::structs::tail::aggregate_flags(ptr::from_mut(p).cast())?[0];
             p.pg_input = js.input_rel.as_ptr().cast();
-            p.check_path_avg = p3[0] & (1 << 5) != 0;
+            p.check_path_avg = flags & (1 << 5) != 0;
             p.sub_qual = sh.sub_qual;
-            let p = ptr::from_mut(p).cast::<sift_abi::PgNode>();
-            let extra_p: *mut sift_abi::PgNode = js.extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
-            if !join_seed_dims(u64_p(p), u64_p(ptr::from_ref(sh)), u64_p(extra_p), allow_tests)? {
+            if !join_seed_dims(p, sh, js.extra, allow_tests)? {
                 return Ok(false);
             }
             let compiled = if js.topk > 0 {
-                join_rows_quiet(u64_p(p), u64_p(ptr::from_ref(sh)))?
-                    && crate::plan::tail::topn_rows::rows_compile_impl(&mut *p.cast(), js.topk)?
+                join_rows_quiet(p, sh)? && crate::plan::tail::topn_rows::rows_compile_impl(p, js.topk)?
             } else {
-                let ge = js.group_exprs.unwrap_or_else(|| PgListRef::from_raw(ptr::null()));
-                p.cast::<crate::plan::abi::rewrite::CAggPlan>()
-                    .as_mut()
-                    .map(|ap| join_host::ext::compile_on(ap, js.extra, ge))
-                    .transpose()?
-                    .unwrap_or(0)
-                    != 0
+                join_host::ext::compile_on(p, js.extra, js.group_exprs)? != 0
             };
-            if !compiled || !join_seed_resid(u64_p(p), u64_p(ptr::from_ref(sh)))? {
+            if !compiled || !join_seed_resid(p, sh)? {
                 return Ok(false);
             }
-            let x_ptr = crate::pg::node_ptr(join_host::structs::tail::aggregate_plan(p)?[3]);
-            let x = &*x_ptr.cast::<CSiftAggExt>();
+            let Some(x) = p.seed() else { return Ok(false) };
+            let unnest = x.unnest;
             if has_join_conds(x)
-                && !crate::plan::order::jsonb::json_cast_order_ok_impl(&*p.cast())?
-                && u64::from(crate::plan::host::inlines::agg_refused_at(p, 12, core::ptr::null_mut())) == 0
+                && !crate::plan::order::jsonb::json_cast_order_ok_impl(p)?
+                && join_host::ext::refused_at(ptr::from_mut(p).cast())? == 0
             {
                 return Ok(false);
             }
-            if !join_raise_order_ok(u64_p(p), u64_p(ptr::from_ref(sh)), u64_p(js.cut.as_ptr()))? {
+            if !join_raise_order_ok(p, sh, js.cut)? {
                 return Ok(false);
             }
-            Ok(!x.unnest || crate::plan::unnest::plan::unnest_ready_inner(&mut *p.cast())?)
+            Ok(!unnest || crate::plan::unnest::plan::unnest_ready_inner(p)?)
         }
     }
 }
@@ -477,7 +468,7 @@ impl FactPaths for JoinFact<'_> {
                 });
                 crate::plan::rewrites::plan_paths::add_join_path_impl(
                     plan,
-                    js.group_exprs.unwrap_or(PgListRef::NIL),
+                    js.group_exprs,
                     having,
                     children,
                     xs,
@@ -643,7 +634,7 @@ pub(crate) fn join_rows_paths(
     k: u32,
     cut: PgSet<'_>,
 ) -> Result<(), SiftError> {
-    let stmt = JoinStmt { input_rel, extra: None, group_exprs: None, topk: k, cut };
+    let stmt = JoinStmt { input_rel, extra: None, group_exprs: PgListRef::NIL, topk: k, cut };
     try_facts(root, output_rel, &stmt, None)
 }
 pub(crate) fn lookup_paths_impl(
@@ -683,7 +674,7 @@ pub(crate) fn lookup_paths_impl(
             )
         };
         if let (Some(rr), Some(ir), Some(or)) = (rr, ir, or) {
-            let stmt = JoinStmt { input_rel: ir, extra, group_exprs: Some(group_exprs), topk: 0, cut: cut_set };
+            let stmt = JoinStmt { input_rel: ir, extra, group_exprs, topk: 0, cut: cut_set };
             try_facts(rr, or, &stmt, Some(charge))?;
         }
     }
