@@ -13,8 +13,8 @@ use crate::ile::bounds::agg_append_and_quals;
 use crate::ile::bounds_exists::agg_date_in_range;
 use crate::pg::externs::{appendBinaryStringInfo, get_rel_name};
 use crate::plan::cte::exports::{
-    sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests, sift_cte_folded_query_cached,
-    sift_cte_planner_replaces, sift_cte_prune_materialized_outputs, sift_cte_quals_ec_safe,
+    sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests,
+    sift_cte_prune_materialized_outputs,
 };
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_ptr, pull_vars, read, struct_size};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr};

@@ -3,9 +3,9 @@ use super::{PB_TAG_SUBPLAN as TAG_SUBPLAN, backend};
 use super::{node_tag, pg_expr_mut, pg_lappend, pg_list_make2};
 use crate::plan::consts::{RTE_CTE, RTE_FUNCTION, TAG_FUNCEXPR};
 use crate::plan::consts::{RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES};
+use crate::plan::host::client::list_ptrs;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgSet};
 use sift_pg_sys::pg::Node;
 fn dim_clauses(
@@ -100,7 +100,7 @@ pub fn join_memoize_params_may_raise_impl(
         let rta = query::planner_rt(root, eri.relid);
         if !rta.is_null() {
             let rti = query::rte_info(rta.cast());
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rti.functions).cast()) } {
+            for item in list_ptrs(rti.functions) {
                 let fe = query::node_fields::range_function(item);
                 let expr =
                     if node_tag(fe.cast()) == TAG_FUNCEXPR { query::tail::op_func_info(fe).args } else { fe.cast() };

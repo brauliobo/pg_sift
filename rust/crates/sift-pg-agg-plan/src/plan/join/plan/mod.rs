@@ -175,7 +175,7 @@ fn dim_key_of(
     if !pv.is_null() {
         return Ok((join_role(sh, pv)?, pv, ptr::null_mut()));
     }
-    if d < 0 || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), e)? == 0 || expr_role_impl(sh, e, true)? != d {
+    if d < 0 || !crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), e)? || expr_role_impl(sh, e, true)? != d {
         return Ok((ROLE_NONE, ptr::null_mut(), ptr::null_mut()));
     }
     let first_rel = bms_members((sh.dim[d as usize].rels).cast())?.first().copied().unwrap_or(0);
@@ -313,7 +313,7 @@ pub fn equivalence_keys(
                     dim_key_role: dkr,
                     single_role: sr,
                     is_plain_var: !pv.is_null(),
-                    probe_pgexpr_ok: !pv.is_null() || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), mx)? != 0,
+                    probe_pgexpr_ok: !pv.is_null() || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), mx)?,
                     matches_probe_later: false,
                 });
             }
@@ -392,10 +392,10 @@ fn place_key(
     let ir = shape_ir_basic(sh)?;
     let r0 = join_host::structs::restriction(ri, 0)?;
     let r1 = join_host::structs::restriction_relids(ri, 0)?;
-    let stripped = crate::pg::node_ptr(join_host::ext::result_type(0, 0, crate::pg::node_ptr(arg))?[2]);
+    let stripped = crate::pg::node_ptr(crate::plan::tail::rows_out::below_join_strip_mut(crate::pg::node_ptr(arg))?);
     let col = pg_plain_var(stripped)?;
     let probe = if !col.is_null() { col } else { stripped };
-    let other_s = crate::pg::node_ptr(join_host::ext::result_type(0, 0, crate::pg::node_ptr(other))?[2]);
+    let other_s = crate::pg::node_ptr(crate::plan::tail::rows_out::below_join_strip_mut(crate::pg::node_ptr(other))?);
     let (req, cl, ou, other_r) = unsafe {
         (
             bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[3]).cast())),
@@ -409,7 +409,7 @@ fn place_key(
     };
     let (d, key, kexpr) = dim_key_of(sh, other_r)?;
     let prole = expr_role_impl(sh, probe, false)?;
-    let p_ok = !col.is_null() || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), probe)? != 0;
+    let p_ok = !col.is_null() || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), probe)?;
     if !join_can_place_key(&ir, ((r0[1] >> 2) & 1) != 0, &req, &cl, &ou, prole, p_ok, d) {
         return Ok(false);
     }
@@ -492,7 +492,12 @@ fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
         let ci = join_host::structs::constant(crate::pg::node_ptr(r0[0]))?;
         (ci[0] >> 32) == 0 && (ci[0] as u32) == OID_BOOL && ci[2] != 0
     };
-    let pd_raises = is_pd && join_host::ext::planned_qual_may_raise(crate::pg::node_ptr(root), r0[0])? != 0;
+    let pd_raises = is_pd
+        && crate::ile::safety::planned_expr_may_raise_after_impl(
+            crate::pg::node_ptr(root).cast(),
+            crate::pg::node_ptr(r0[0]),
+            core::ptr::null_mut(),
+        )?;
     let (req_m, cl_m, ou_m) = unsafe {
         (
             bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[3]).cast())),
@@ -601,7 +606,7 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
                 let r0 = join_host::structs::restriction(ri, 0)?;
                 if ri != sq.cast()
                     && ((r0[1] >> 3) & 1) == 0
-                    && join_host::ext::node_may_raise(crate::pg::node_ptr(r0[0]))? != 0
+                    && crate::ile::safety::node_may_raise_impl(crate::pg::node_ptr(r0[0]))?
                 {
                     let cc = join_host::complex::tail::qual_cost(root, crate::pg::node_ptr(r0[0]), 1)?;
                     if !join_subqual_cost_ok(
@@ -623,7 +628,11 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
                 if ((r0[1] >> 3) & 1) == 0
                     && exists_test_dim_of_impl(sh.test_dims.cast(), ri)?.is_null()
                     && join_host::ext::exists_subplan(r0[0])?.is_null()
-                    && join_host::ext::planned_qual_may_raise(root, r0[0])? != 0
+                    && crate::ile::safety::planned_expr_may_raise_after_impl(
+                        root.cast(),
+                        crate::pg::node_ptr(r0[0]),
+                        core::ptr::null_mut(),
+                    )?
                 {
                     return Ok(false);
                 }

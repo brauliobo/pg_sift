@@ -7,10 +7,10 @@ use super::{
     pg_mcxt_delete,
 };
 use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
+use crate::plan::host::client::list_ptrs;
 use crate::plan::host::{invoke, pg};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
 const JOIN_RIGHT: u64 = 3;
 #[derive(Copy, Clone, Default, Debug)]
@@ -196,7 +196,7 @@ pub fn alternative_order_ok(
     let bounded_u = (wi.flags & 8) != 0;
     let hoisted = wi.hits as i32;
     let same_order = if full_join_order && hoisted == 0 && !bounded_u {
-        backend::cte_gsets::cte_dependencies::join_order(plain.cast_mut(), trial.stmt, w)?
+        backend::cte_gsets::cte_dependencies::join_order(plain.cast_mut(), trial.stmt, w, false)?
     } else {
         false
     };
@@ -271,7 +271,7 @@ fn collect_inner_join_quals(n: *const sift_abi::PgNode, quals: &mut *mut sift_ab
     let tag = node_tag(n);
     if tag == TAG_FROMEXPR {
         let mi = query::node_fields::from_expr(n.cast_mut());
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((mi.from).cast()) } {
+        for item in list_ptrs(mi.from) {
             collect_inner_join_quals(item, quals)?;
         }
         if !mi.quals.is_null() {
@@ -307,7 +307,7 @@ pub(super) fn resolve_values_rtes_rs(
     if !ql.jointree.is_null() {
         let fi = query::node_fields::from_expr(ql.jointree);
         let mut has_join = false;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fi.from).cast()) } {
+        for item in list_ptrs(fi.from) {
             if node_tag(item) == TAG_JOINEXPR {
                 has_join = true;
                 break;
@@ -326,7 +326,7 @@ pub(super) fn resolve_values_rtes_rs(
     }
     let qi = query::query_info(q);
     let rtable = qi.rtable;
-    for (idx, rte) in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) }.enumerate() {
+    for (idx, rte) in list_ptrs(rtable.cast()).enumerate() {
         let idx = idx as i32;
         let rti = query::rte_info(rte);
         let is_cand =

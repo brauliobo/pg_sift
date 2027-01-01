@@ -65,19 +65,24 @@ pub(crate) fn handle_rels_ext(op: u32, a_raw: u64, b: u64, c: i32) -> Result<[u6
         }
         124 => {
             if b == 0 {
-                let cp = join_host::ext::tail::custom_path(a.cast())?;
+                let (mask, cp) = join_host::ext::tail::custom_path(unsafe { sift_pg_base::pg::planner::live(a)? })?;
                 let rows_bits = join_host::structs::tail::path_costs(a.cast())?[0];
                 let mut rows = 0.0f64;
-                if (cp[0] & 1) != 0 {
-                    let priv0 = unsafe { super::super::list_first::<c_void>(p_u64(cp[2])) };
-                    let spec = join_host::ext::spec_unpack(priv0.cast(), ptr::null_mut())?;
+                if (mask & 1) != 0 {
+                    let priv0 = unsafe {
+                        super::super::list_first::<c_void>(
+                            cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
+                        )
+                    };
+                    let spec = crate::ile::host_spec::spec_unpack_impl(priv0.cast(), ptr::null_mut())?
+                        .cast::<sift_abi::PgNode>();
                     rows = if unsafe { crate::hooks::sift_agg_has_numeric_paths(spec.cast()) } {
                         0.0
                     } else {
                         f64::from_bits(rows_bits)
                     };
                     crate::plan::host::inlines::sift_agg_spec_free(spec)?;
-                } else if (cp[0] & 6) != 0 {
+                } else if (mask & 6) != 0 {
                     rows = f64::from_bits(rows_bits);
                 }
                 out[0] = rows.to_bits();
@@ -248,7 +253,11 @@ pub(crate) fn handle_period_ext(
                     out[0] = join_host::actual_clauses(a.cast())?;
                 } else {
                     let quals = in_u64[0];
-                    out[0] = join_host::ext::planned_expr_may_raise_after(a.cast(), p_u64(b), p_u64(quals))?;
+                    out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
+                        a.cast(),
+                        p_u64(b),
+                        p_u64(quals),
+                    )?);
                     list_free(quals)?;
                 }
             }

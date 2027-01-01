@@ -52,7 +52,7 @@ impl ExprWalk for RescanWalk {
                 || ((q0[0] >> 14) & 1) != 0
                 || sr4[1] != 0
                 || join_host::volatile(parse)? != 0
-                || join_host::ext::planned_query_has_outer_refs(sub.cast())? != 0
+                || crate::ile::safety::planned_query_has_outer_refs_impl(sub.cast())?
             {
                 return Ok(true);
             }

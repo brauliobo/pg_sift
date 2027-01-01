@@ -549,37 +549,40 @@ pub fn sift_agg_found_open(
         let mut why: *const c_char = pr.0.cast();
         let clean = !pr.1.is_null();
         if why.is_null() {
-            let v = join_host::ext::tail::jrnl_vouches(
-                parent,
-                pidx,
-                (&raw const stamp) as *mut sift_abi::PgNode,
-                f_in.snap.cast(),
-            )? as u32;
+            let v = sift_pg_base::pg::pg_try_call(|| {
+                crate::hooks::sift_jrnl_vouches(parent.cast(), pidx.cast(), (&raw const stamp).cast(), f_in.snap.cast())
+            })?;
             if v != 0 {
-                why = sift_conn_why_name(v as i32);
+                why = sift_conn_why_name(v);
             }
         }
         if why.is_null()
             && !clean
-            && join_host::ext::tail::jrnl_inserted_rows(
-                parent,
-                pidx,
-                (&raw const stamp) as *mut sift_abi::PgNode,
-                f_in.snap.cast(),
-            )? > 0
+            && sift_pg_base::pg::pg_try_call(|| {
+                crate::hooks::sift_jrnl_inserted_rows(
+                    parent.cast(),
+                    pidx.cast(),
+                    (&raw const stamp).cast(),
+                    f_in.snap.cast(),
+                )
+            })? > 0
         {
             why = c"parent rows inserted since the stamp".as_ptr();
         }
         if why.is_null() {
-            let v = join_host::ext::tail::jrnl_changed(
-                parent,
-                pidx,
-                (&raw const stamp) as *mut sift_abi::PgNode,
-                f_in.snap.cast(),
-                (&raw mut found.changed).cast(),
-            )? as u32;
+            let v = sift_pg_base::pg::pg_try_call(|| {
+                crate::hooks::sift_jrnl_changed(
+                    parent.cast(),
+                    pidx.cast(),
+                    (&raw const stamp).cast(),
+                    f_in.snap.cast(),
+                    16384,
+                    false,
+                    (&raw mut found.changed).cast(),
+                )
+            })?;
             if v != 0 {
-                why = sift_conn_why_name(v as i32);
+                why = sift_conn_why_name(v);
             }
         }
         let ch_n = found.changed.n as usize;

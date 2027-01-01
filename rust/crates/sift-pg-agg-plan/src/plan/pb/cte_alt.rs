@@ -9,10 +9,10 @@ use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
 use super::{PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, backend};
 use super::{list_first, list_len, node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_query_walk};
+use crate::plan::host::client::list_ptrs;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_planner::cte_lateral_beats;
 const CTE_COST_FUZZ: f64 = 1.01;
 const CTE_PROPAGATE_SINGLE: u32 = 1 << 0;
@@ -167,7 +167,7 @@ pub(super) fn plan_cte_alt_rs(
     let mut agg_ok = alt_agg_ok(w, rewrites.4, &plain_trial, &trial)?;
     let mut order_ok = alternative_order_ok(w.cast(), plain.cast(), &trial)?;
     if agg_ok && !order_ok && !alt_retry.is_null() {
-        if backend::cte_gsets::cte_dependencies::join_shape(plain.cast(), trial.stmt.cast(), w)? {
+        if backend::cte_gsets::cte_dependencies::join_order(plain.cast(), trial.stmt.cast(), w, true)? {
             let sc = stmt_total_cost(trial.stmt);
             trial_reset_arms(&mut trial, sc, plain_cost)?;
             query::hashjoin(false);
@@ -291,10 +291,14 @@ pub(super) fn plan_dim_alt_rs(
             {
                 let mut skip_plain = trial.has_scope || stmt_has_dominated_sift_agg(trial.stmt.cast())?;
                 if !skip_plain {
-                    skip_plain = !backend::cte_gsets::cte_dependencies::competing_index(
-                        trial.stmt.cast(),
-                        orig_parse.cast_mut(),
-                    )?;
+                    skip_plain = !unsafe {
+                        crate::plan::bridge::query_tree::with_query(orig_parse.cast_mut(), |tree, parse| {
+                            let Some(stmt) = sift_pg_base::pg::borrow::PgRef::from_raw(trial.stmt.cast()) else {
+                                return Ok(true);
+                            };
+                            sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(tree, stmt, parse)
+                        })?
+                    };
                 }
                 if skip_plain {
                     return Ok(trial.stmt.cast());
@@ -440,7 +444,7 @@ fn query_matches_union_buckets_shape(q: *mut PgNode) -> bool {
     {
         return false;
     }
-    let rtes = unsafe { list_iter_ptr::<PgNode>(qi.rtable.cast()) };
+    let rtes = list_ptrs(qi.rtable.cast());
     if rtes.len() < 2 {
         return false;
     }

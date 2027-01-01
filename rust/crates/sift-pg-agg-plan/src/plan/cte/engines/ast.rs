@@ -62,7 +62,7 @@ impl pg::CteRead for PgCteHost {
         ])
     }
     fn fold_constants(&self, node: u64, depth: i32) -> Result<[u64; 4], Self::Error> {
-        let (ok, result) = run_fold_consts(&mut PgCteHost, pg_ptr(node), 2, depth)?;
+        let (ok, result) = unsafe { fold_expression(pg_ptr(node), 2, depth)? };
         Ok([u64::from(ok), u64_p(result.node()), 0, 0])
     }
     fn node_info(&self, node: u64, strip: bool) -> Result<[u64; 4], Self::Error> {

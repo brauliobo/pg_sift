@@ -13,10 +13,9 @@ use crate::plan::join::pg::{
 use crate::plan::join::plan::join_role;
 use crate::plan::join::push::push_small_side;
 use crate::plan::join::search::exports::{
-    JoinAddResultArgs, date_ts_pair, join_add_result, join_charge_and_lift, join_collect_lateral, join_cut_rels,
-    join_dim_rel_limited, join_dim_rel_ok, join_dim_rel_passes, join_fact_needs_elem, join_key_prune_one,
-    join_placeholder_in_quals, join_prep_test_dim, join_raise_order_ok, join_rows_quiet, join_seed_dims,
-    join_seed_resid, note_try_fact,
+    date_ts_pair, join_charge_and_lift, join_collect_lateral, join_cut_rels, join_dim_rel_limited, join_dim_rel_ok,
+    join_dim_rel_passes, join_fact_needs_elem, join_placeholder_in_quals, join_prep_test_dim, join_raise_order_ok,
+    join_rows_quiet, join_seed_dims, join_seed_resid, note_try_fact,
 };
 use crate::plan::join::shape::{
     join_chain_dims, join_demotes_lateral_fact, join_dim_lookup_cost, join_elem_keys_late, join_elem_nest_ok,
@@ -274,7 +273,7 @@ fn fact_column(
 /// Notes how few keys of the fact table `jd` leaves to read, directly or `through` the table it was joined into.
 fn prune_keys(
     root: PgRef<'_, sys::Node>,
-    p: PgRef<'_, sys::Node>,
+    p: &mut CAggPlan,
     sh: &CSiftAggJoinShape,
     jd: &CSiftAggJoinDim,
     fact: u32,
@@ -291,14 +290,31 @@ fn prune_keys(
                 root.as_ptr().cast(),
                 u64::from(pg_var_info(jd.key[k].cast())?.0),
             )?[0];
-            let rels = [u64_p(jd.rel), u64_p(own)];
+            let rels = [jd.rel.cast(), own];
             let is_joined = !own.is_null() && rels[0] != rels[1];
-            join_key_prune_one(
-                u64_p(p.as_ptr()),
-                u64_p(column),
-                &rels[..1 + usize::from(is_joined)],
-                u64_p(jd.key[k]),
-            )?;
+            let mut known: Option<(f64, f64)> = None;
+            for &rel in &rels[..1 + usize::from(is_joined)] {
+                let (share, keys) = join_host::complex::tail::base_lead_att(
+                    p.root.cast(),
+                    p.rel.cast(),
+                    column,
+                    rel,
+                    u64::from(p.relid),
+                    u64::from(p.is_table),
+                    p.index.cast(),
+                    jd.key[k].cast_mut().cast(),
+                )?;
+                let keys = f64::from_bits(keys);
+                if known.is_none_or(|(_, best)| keys < best) {
+                    known = Some((f64::from_bits(share), keys));
+                }
+            }
+            if let Some((share, keys)) = known
+                && share < p.spec.key_share
+            {
+                p.spec.key_share = share;
+                p.spec.key_runs = f64::from(keys as i32);
+            }
         }
     }
     Ok(())
@@ -308,14 +324,11 @@ impl JoinStmt<'_> {
         unsafe {
             let js = self;
             let sh = &*js.sh;
+            let p3 = join_host::structs::tail::aggregate_flags(ptr::from_mut(p).cast())?;
+            p.pg_input = js.input_rel.as_ptr().cast();
+            p.check_path_avg = p3[0] & (1 << 5) != 0;
+            p.sub_qual = sh.sub_qual;
             let p = ptr::from_mut(p).cast::<sift_abi::PgNode>();
-            let p3 = join_host::structs::tail::aggregate_flags(p)?;
-            join_host::ext::tail::set_plan_input(
-                p,
-                js.input_rel.as_ptr().cast(),
-                (p3[0] >> 5) & 1,
-                sh.sub_qual as *mut sift_abi::PgNode,
-            )?;
             let extra_p: *mut sift_abi::PgNode = js.extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
             if !join_seed_dims(u64_p(p), u64_p(ptr::from_ref(sh)), u64_p(extra_p), allow_tests)? {
                 return Ok(false);
@@ -339,7 +352,7 @@ impl JoinStmt<'_> {
             let x = &*x_ptr.cast::<CSiftAggExt>();
             if has_join_conds(x)
                 && !crate::plan::order::jsonb::json_cast_order_ok_impl(&*p.cast())?
-                && join_host::ext::refused_at(p)? == 0
+                && u64::from(crate::plan::host::inlines::agg_refused_at(p, 12, core::ptr::null_mut())) == 0
             {
                 return Ok(false);
             }
@@ -378,7 +391,8 @@ impl FactPaths for JoinStmt<'_> {
             let mut children = 0u64;
             let nd = sh.nd.max(0) as usize;
             let frelid = (join_host::structs::relation(sh.fact.cast())?[0] >> 32) as u32;
-            join_host::ext::tail::set_plan_key_share(p, 1.0f64.to_bits(), 0)?;
+            (*ap).spec.key_share = 1.0;
+            (*ap).spec.key_runs = 0.0;
             for d in 0..nd {
                 let jd = &sh.dim[d];
                 let child = project_payload(&mut *p.cast(), d, jd.rel.cast(), jd.path.cast())?;
@@ -397,18 +411,18 @@ impl FactPaths for JoinStmt<'_> {
                         _ => false,
                     };
                 let dense = !x.is_null() && (&(*x).dim)[d].span > 0.0;
-                if let (Some(root_r), Some(p_r)) = (PgRef::from_raw(root.cast()), PgRef::from_raw(p.cast())) {
+                if let Some(root_r) = PgRef::from_raw(root.cast()) {
                     lookup[d] = join_dim_lookup_cost(root_r, sh, js.input_rel, d, found, dense)?;
                     xt0 += lookup[d].0;
                     xs += lookup[d].1;
-                    prune_keys(root_r, p_r, sh, jd, frelid, None)?;
+                    prune_keys(root_r, &mut *ap, sh, jd, frelid, None)?;
                 }
             }
-            if let (Some(root_r), Some(p_r)) = (PgRef::from_raw(root.cast()), PgRef::from_raw(p.cast())) {
+            if let Some(root_r) = PgRef::from_raw(root.cast()) {
                 for jd in js.merged {
                     for d in sh.dim[..nd].iter().filter(|d| joins_only_matches(d)) {
                         if bms_is_subset(u64_p(jd.rels), u64_p(d.rels))? {
-                            prune_keys(root_r, p_r, sh, jd, frelid, Some(d))?;
+                            prune_keys(root_r, &mut *ap, sh, jd, frelid, Some(d))?;
                         }
                     }
                 }
@@ -438,23 +452,36 @@ impl FactPaths for JoinStmt<'_> {
                 -1
             };
             let (dead_tot, dead_start) = lookup[..nd].get(dead_dim_idx as usize).copied().unwrap_or_default();
-            join_host::ext::tail::set_plan_dead_dimension(
-                p,
-                js.lift_rows.to_bits(),
-                i64::from(dead_dim_idx) as u64,
-                dead_start.to_bits(),
-                dead_tot.to_bits(),
-            )?;
-            join_add_result(JoinAddResultArgs {
-                p: &mut *ap,
-                topk: js.topk,
-                extra: js.extra.map_or(0, |e| u64_p(e.as_ptr())),
-                group_exprs: js.group_exprs.map_or(0, |g| u64_p(g.as_ptr())),
-                children,
-                startup: xs,
-                total: xt0 + elem_cost,
-                input_rows: in_rows,
-            })
+            let plan = &mut *ap;
+            plan.lift_rows = js.lift_rows;
+            plan.dead_dim_idx = dead_dim_idx;
+            plan.dead_dim_startup = dead_start;
+            plan.dead_dim_total = dead_tot;
+            let total = xt0 + elem_cost;
+            let children = PgListRef::from_raw(crate::pg::u64_ptr(children));
+            if js.topk > 0 {
+                let scan = crate::plan::ir::emit_cost::plan_rows_scan_price(plan, in_rows)?;
+                crate::plan::tail::topn_cost::rows_add_impl(plan, js.topk, in_rows, in_rows, scan, children, xs, total)
+            } else {
+                let having = js.extra.and_then(|extra| {
+                    PgRef::from_raw(
+                        crate::plan::host::client::fd_ptr(
+                            extra.as_ptr().cast(),
+                            crate::plan::host::fields::FD_GROUPPATHEXTRADATA_HAVINGQUAL,
+                        )
+                        .cast(),
+                    )
+                });
+                crate::plan::rewrites::plan_paths::add_join_path_impl(
+                    plan,
+                    js.group_exprs.unwrap_or(PgListRef::NIL),
+                    having,
+                    children,
+                    xs,
+                    total,
+                    in_rows,
+                )
+            }
         }
     }
 }
@@ -534,7 +561,10 @@ fn try_facts(
     js: &JoinStmt<'_>,
 ) -> Result<(), SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
-    let base = join_host::ext::plan_base_relids(root, js.input_rel.as_ptr().cast())?;
+    let base = crate::plan::join::pg::u64_p(crate::plan::pb::core::plan_base_relids_rs(
+        root.cast(),
+        js.input_rel.as_ptr().cast(),
+    )?);
     let nrels = bms_num_members(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(base))?;
     if nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || join_placeholder_in_quals(u64_p(root), base)? {
         return Ok(());
@@ -553,7 +583,7 @@ fn try_facts(
                 {
                     continue;
                 }
-                let plan_ok = join_host::ext::plan_fact_ok(root, fact)? != 0;
+                let plan_ok = crate::plan::pb::core::plan_fact_ok_rs(root.cast(), fact.cast())?;
                 if (!plan_ok
                     && !crate::plan::rewrites::partition::partitioned_rel_ok_impl(
                         PgRef::from_raw(root.cast()),
@@ -630,8 +660,8 @@ pub(crate) fn lookup_paths_impl(
     let mut heap_charge = if need > 64 { vec![1.0f64; need] } else { Vec::new() };
     let charge_ptr = if need > 64 { heap_charge.as_mut_ptr() } else { stack_charge.as_mut_ptr() };
     let cut_u = join_cut_rels(u64_p(r), u64_p(out_r))?;
-    if join_host::ext::plan_query_ok(r, out_r)? != 0 {
-        let base = join_host::ext::plan_base_relids(r, in_r)?;
+    if crate::plan::pb::core::plan_query_ok_rs(r.cast(), out_r.cast())? {
+        let base = crate::plan::join::pg::u64_p(crate::plan::pb::core::plan_base_relids_rs(r.cast(), in_r.cast())?);
         let tables = bms_num_members(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(base))? as usize;
         let lateral = usize::from(fd_get(r, FD_PLANNERINFO_HASLATERALRTES) != 0);
         if tables > 1 + SIFT_STAR_MAX_DIMS + lateral {

@@ -7,11 +7,12 @@ use crate::plan::consts::{
     RTE_RELATION_WORD as RTE_RELATION, RTE_SUBQUERY_WORD as RTE_SUBQUERY,
 };
 use crate::plan::cte::decisions::sift_rs_f6_scope_shape_reason;
+use crate::plan::host::client::{list_ints, list_ptrs};
 use crate::plan::host::pg;
 use core::ffi::c_char;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::{list_iter_int, list_iter_ptr};
+use sift_pg_base::pg::ast::list_iter_ptr;
 pub fn scope_compile_member_rollup_rs(
     p: *mut sift_abi::PgNode,
     tlist: *mut sift_abi::PgList,
@@ -28,7 +29,7 @@ pub fn scope_compile_member_rollup_rs(
     let proc_gc = pi.group_clause;
     let mut member_ref = 0u32;
     let mut period_refs = sift_host::StackVec::<i32, 32>::new();
-    for sgc in unsafe { list_iter_ptr::<sift_abi::PgNode>((proc_gc).cast()) } {
+    for sgc in list_ptrs(proc_gc.cast()) {
         let si = query::tail::sgc_info(sgc.cast());
         let ge = pg::sort_expression(sgc, tlist.cast())?;
         let g = ge;
@@ -50,9 +51,9 @@ pub fn scope_compile_member_rollup_rs(
     period_refs.sort_unstable();
     let (mut has_member, mut has_total) = (false, false);
     let mut refs = sift_host::StackVec::<i32, 32>::new();
-    for set in unsafe { list_iter_ptr::<sift_abi::PgNode>(gsets.cast()) }.take(2) {
+    for set in list_ptrs(gsets.cast()).take(2) {
         refs.clear();
-        for r in unsafe { list_iter_int(set.cast()) } {
+        for r in list_ints(set) {
             refs.push(r);
         }
         refs.sort_unstable();
@@ -82,11 +83,11 @@ pub fn scope_compile_member_rollup_rs(
 fn read_through_view(root: *mut sift_abi::HostPlannerInfo, relid: u32) -> bool {
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse.cast());
-    for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((qi.rtable).cast()) } {
+    for elem in list_ptrs(qi.rtable.cast()) {
         let rti = query::rte_info(elem.cast());
         if rti.kind == RTE_SUBQUERY && rti.relkind == RELKIND_VIEW && !rti.subquery.is_null() {
             let sqi = query::query_info(rti.subquery.cast());
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((sqi.rtable).cast()) } {
+            for item in list_ptrs(sqi.rtable.cast()) {
                 let irti = query::rte_info(item.cast());
                 if irti.kind == RTE_RELATION && irti.relid as u32 == relid {
                     return true;

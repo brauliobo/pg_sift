@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::keys_src;
-use crate::plan::bridge::pg_ast::NodePtr;
-use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free, p_list_len, p_list_nth,
 };
@@ -14,18 +13,18 @@ use crate::plan::host::{inspect, pg};
 use core::ffi::c_void;
 use sift_host::SiftError;
 use sift_plan_ir::cte::policy_driver::{CtePolicyHost, RelIndexLeads};
-use sift_plan_ir::pg_ast::PgPtr;
+use sift_plan_ir::pg_ast::PgVarInfo;
 use std::collections::HashSet;
-impl CtePolicyHost for PgCteHost {
+impl CtePolicyHost for PlannerTree<'_> {
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
         keys_src::rel_scannable_impl(relid)
     }
-    fn collect_agg_fact_oids(&mut self, stmt: PgPtr) -> Result<Vec<u32>, SiftError> {
+    fn collect_agg_fact_oids(&mut self, stmt: Self::Node) -> Result<Vec<u32>, SiftError> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        let rtable = client::fd_ptr(stmt.cast(), FD_PSTMT_RTABLE);
+        let rtable = client::fd_ptr(stmt.as_ptr(), FD_PSTMT_RTABLE);
         let rlen = p_list_len(rtable);
-        stmt_walk(stmt.cast(), &mut |p, _| {
+        stmt_walk(stmt.as_ptr(), &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
                 let list = cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();
@@ -78,20 +77,22 @@ impl CtePolicyHost for PgCteHost {
         let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
         res
     }
-    fn collect_expr_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        struct CollectVars<'a>(&'a mut Vec<PgPtr>);
+    fn collect_expr_vars(&mut self, expr: Self::Node) -> Result<Vec<PgVarInfo>, SiftError> {
+        struct CollectVars<'a>(&'a mut Vec<PgVarInfo>);
         impl crate::plan::cte::tree_walk::WalkVisitor for CollectVars<'_> {
             #[inline(always)]
             fn visit(&mut self, n: *mut sift_abi::PgNode) -> Result<WalkCtrl, SiftError> {
-                if node_tags(n).1 == NK_VAR {
-                    self.0.push(PgPtr::new(n));
+                if node_tags(n).1 == NK_VAR
+                    && let Some(n) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(n) }
+                {
+                    self.0.push(crate::plan::bridge::pg_ast::var_snapshot(n));
                     return Ok(WalkCtrl::Skip);
                 }
                 Ok(WalkCtrl::Recurse)
             }
         }
         let mut vars = Vec::new();
-        crate::plan::cte::tree_walk::deep_walk_with(expr.node(), None, 0, false, CollectVars(&mut vars))?;
+        crate::plan::cte::tree_walk::deep_walk_with(expr.as_ptr(), None, 0, false, CollectVars(&mut vars))?;
         Ok(vars)
     }
 }

@@ -2,7 +2,7 @@ use super::{HOST, JoinExtCtx, PgJoinHost};
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_len, list_make_ptrs, p_u64, pg_call, pg_call_ret,
+    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_make_ptrs, p_u64, pg_call, pg_call_ret,
     pg_cost_gucs, pg_var_info, u64_p, u64_pm,
 };
 use crate::plan::join::search::ext::pairs;
@@ -14,7 +14,6 @@ use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
 use sift_col_api::agg_join::{common, empty_reads, join_path, period, raise_order, raise_order_cut, seed, td_order};
 use sift_host::SiftError;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi;
 use sift_pg_sys::pg::EquivalenceClass;
 #[derive(Copy, Clone, Default)]
 struct TouchMemo {
@@ -67,76 +66,6 @@ pub fn join_charge_and_lift(
     charge: u64,
 ) -> Result<f64, SiftError> {
     common::charge_and_lift(&HOST, fact, out_rel, guess, skew, input_rows, charge)
-}
-/// The share of the fact rows that the keys of `dim_rel` leave, and how many keys that are.
-fn join_key_share(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<(f64, f64), SiftError> {
-    let p0 = join_host::structs::tail::aggregate_plan(p_u64(p))?;
-    let p2 = join_host::structs::tail::aggregate_ops(p_u64(p))?;
-    let p3 = join_host::structs::tail::aggregate_flags(p_u64(p))?;
-    let (share, keys) = join_host::complex::tail::base_lead_att(
-        p_u64(p0[0]),
-        p_u64(p0[1]),
-        p_u64(fvar),
-        p_u64(dim_rel),
-        p2[2],
-        p3[0] & 1,
-        p_u64(p2[3]),
-        p_u64(dvar),
-    )?;
-    Ok((f64::from_bits(share), f64::from_bits(keys)))
-}
-/// Keeps the smallest share of the fact rows that a lookup table leaves. `rels` are the table and what it is part of: the
-/// one that finds the fewest keys knows more than the others, which only guess from their rows.
-pub fn join_key_prune_one(p: u64, fvar: u64, rels: &[u64], dvar: u64) -> Result<(), SiftError> {
-    let mut known: Option<(f64, f64)> = None;
-    for &rel in rels {
-        let found = join_key_share(p, fvar, rel, dvar)?;
-        if known.is_none_or(|known| found.1 < known.1) {
-            known = Some(found);
-        }
-    }
-    let Some((share, keys)) = known else {
-        return Ok(());
-    };
-    let plan = join_host::structs::tail::element_plan(p_u64(p));
-    if share < unsafe { (&*plan.spec.cast::<agg_abi::CSiftAggSpec>()).key_share } {
-        join_host::ext::tail::set_plan_key_share(p_u64(p), share.to_bits(), keys as i32 as i64 as u64)?;
-    }
-    Ok(())
-}
-#[derive(Debug)]
-pub struct JoinAddResultArgs<'a> {
-    pub p: &'a mut crate::plan::abi::rewrite::CAggPlan,
-    pub topk: u32,
-    pub extra: u64,
-    pub group_exprs: u64,
-    pub children: u64,
-    pub startup: f64,
-    pub total: f64,
-    pub input_rows: f64,
-}
-pub fn join_add_result(
-    JoinAddResultArgs { p, topk, extra, group_exprs, children, startup, total, input_rows }: JoinAddResultArgs<'_>,
-) -> Result<(), SiftError> {
-    let ap = p;
-    let ch = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(children)) };
-    if topk > 0 {
-        let scan = crate::plan::ir::emit_cost::plan_rows_scan_price(ap, input_rows)?;
-        crate::plan::tail::topn_cost::rows_add_impl(ap, topk, input_rows, input_rows, scan, ch, startup, total)?;
-    } else {
-        let ge = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(group_exprs)) };
-
-        join_host::ext::tail::add_join_path(
-            ap,
-            ge,
-            p_u64(extra),
-            ch,
-            startup.to_bits(),
-            total.to_bits(),
-            input_rows.to_bits(),
-        )?;
-    }
-    Ok(())
 }
 pub fn child_resno(tlist: u64, v: u64) -> Result<i32, SiftError> {
     let (varno, varattno, _, _, _, _, _) = pg_var_info(p_u64(v))?;
@@ -383,11 +312,15 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
     restrictlist: *mut *mut c_void,
 ) -> bool {
     pg_call_ret(false, || {
-        let info = join_host::ext::tail::custom_path(crate::plan::join::search::ptr_cast(cp))?;
-        if (info[0] & 4) == 0 || list_len(p_u64::<sift_abi::PgList>(info[2]))? < 7 || info[1] == 0 {
+        let (mask, path) = join_host::ext::tail::custom_path(unsafe { sift_pg_base::pg::planner::live(cp)? })?;
+        if mask & 4 == 0 || path.custom_paths().is_empty() {
             return Ok(false);
         }
-        let list = p_u64::<sift_abi::PgList>(info[2]);
+        let Some(list) = path.custom_private().and_then(|n| n.list()) else { return Ok(false) };
+        if list.len() < 7 {
+            return Ok(false);
+        }
+        let list = list.as_ptr();
         unsafe {
             let jt_node = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 5).unwrap_or(ptr::null_mut());
             let jt = join_host::integer_value(jt_node.cast())? as i64 as c_int;
@@ -411,11 +344,6 @@ pub fn sift_agg_join_paths(
 }
 pub(crate) fn placeholder_is_expr(r: *mut sift_abi::PgNode, v: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     sift_col_api::agg_join::pairs::placeholder_is_expr(&HOST, u64_pm(r), u64_pm(v))
-}
-pub(crate) fn join_is_sip_path(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(!p.is_null()
-        && (join_host::complex::tail::path_info(p.cast())?[0] & 0xff) == 13
-        && (join_host::ext::tail::custom_path(p.cast())?[0] & 8) != 0)
 }
 pub(crate) fn join_has_custom_path(
     p: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,

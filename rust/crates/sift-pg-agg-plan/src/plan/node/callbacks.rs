@@ -1,11 +1,9 @@
 use super::{SIFT_VEC_LEN, rs_out, rs_void};
-use crate::plan::group::node::sift_agg_group_next;
 use crate::plan::host::client::slot_has_row;
 use crate::plan::join::batch_pipe::{CSiftPipeBatch, sift_pipe_batch_finalize, sift_pipe_batch_reset};
 use crate::plan::node::ca::{self, NodeOp, ScanSlotOp};
 use crate::plan::node::driver::{
-    exec_begin_run, exec_bind_params_run, exec_end_run, exec_par_estimate_run, exec_project_row_out, exec_rescan_run,
-    exec_run_run,
+    exec_begin_run, exec_bind_params_run, exec_end_run, exec_par_estimate_run, exec_rescan_run, exec_run_run,
 };
 use crate::plan::node::scan::agg_parallel;
 use crate::plan::node::snapshot;
@@ -37,15 +35,7 @@ pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut Hos
         if agg_parallel(st, ca::execution(st)?.parallel)? {
             return ca::next_row_op(true, false, st, Some(slot));
         }
-        let sl = ca::values(st, slot)?;
-        let (vals, nulls, mut grp) = (sl.values.cast::<usize>(), sl.nulls, sl.group);
-        while !sift_agg_group_next(grp, vals, nulls) {
-            if !ca::next_row_op(false, true, st, None)? {
-                return Ok(false);
-            }
-            grp = ca::values(st, slot)?.group;
-        }
-        Ok(true)
+        ca::next_group_row(st, slot)
     })
 }
 
@@ -72,8 +62,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut HostSlot {
                 if rm.batched {
                     ca::next_row_op(false, false, st, Some(slot))?
                 } else if snapshot::next_row(st)? {
-                    let sl = ca::values(st, slot)?;
-                    exec_project_row_out(&*spec.as_ptr(), rows, sl.totals, sl.totals_null, sl.values, sl.nulls);
+                    ca::project_row(st, slot, spec, rows)?;
                     true
                 } else {
                     false

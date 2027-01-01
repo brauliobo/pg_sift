@@ -477,7 +477,7 @@ pub fn pg_pull_var_clause(n: *mut PgNode) -> Result<u64, SiftError> {
     join_host::variables(n, ptr::null_mut(), 1).map(|v| v[0])
 }
 pub fn pg_plain_var(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    join_host::ext::is_plain_var(n.cast_mut()).map(|v| crate::pg::node_ptr(v[0]))
+    Ok(crate::plan::bridge::ast_helpers::plain_var_impl(n.cast_mut()))
 }
 pub fn pg_cfi(check_stack: bool) -> Result<(), SiftError> {
     join_host::ext::tail::count(u64::from(check_stack))?[0];

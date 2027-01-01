@@ -248,20 +248,29 @@ impl PgAstHost for ReadHost {
             }
             205 => out[0] = u64_p(run_full_join_leaves(&mut h, PgPtr::new(a_ptr), PgPtr::new(b_ptr))?.node()),
             206 => {
-                let stk = p_u64s_to_list(in_u64)?;
+                use sift_pg_base::pg::borrow::PgRef;
                 let nrt = in_i32.first().copied().unwrap_or(0).max(0) as u32;
                 let want_pjf = in_i32.get(1).copied().unwrap_or(0) != 0;
-                let res = run_window_subquery_props(
-                    &mut h,
-                    PgPtr::new(a_ptr),
-                    PgPtr::new(b_ptr),
-                    PgPtr::new(stk),
-                    c != 0,
-                    nrt,
-                    PgPtr::new(self.folded_cache),
-                    want_pjf,
-                )?;
-                p_list_free(stk);
+                let res = unsafe {
+                    crate::plan::bridge::query_tree::with_query(a_ptr, |tree, q| {
+                        let (Some(q), Some(f)) = (q, PgRef::from_raw(b_ptr)) else { return Ok(Default::default()) };
+                        let stack = in_u64
+                            .iter()
+                            .map(|&p| PgRef::from_raw(crate::pg::node_ptr(p)))
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or_else(|| SiftError::invalid("missing window query in stack"))?;
+                        run_window_subquery_props(
+                            tree,
+                            q,
+                            f,
+                            &stack,
+                            c != 0,
+                            nrt,
+                            PgRef::from_raw(self.folded_cache),
+                            want_pjf,
+                        )
+                    })?
+                };
                 if res.matched
                     && let Some(slot) = io_u8.get_mut(res.rti as usize)
                 {
@@ -456,23 +465,36 @@ impl PgAstHost for ReadHost {
                 out[0] = u64_p(cte.node());
             }
             219 => {
-                let stk = p_u64s_to_list(in_u64)?;
-                let ocx =
-                    OwnRaisesCxRs { owner: self.owner, body: self.body, name_ptr: self.name_ptr, stack_list: stk };
                 let rest_only = self.raising.is_null() && self.rest_raises && !self.where_raises;
-                let res = run_query_own_raises(
-                    &mut h,
-                    PgPtr::new(a_ptr),
-                    PgPtr::new(b_ptr),
-                    c as u32,
-                    in_i32.first().copied().unwrap_or(0) != 0,
-                    in_i32.get(1).copied().unwrap_or(0) != 0,
-                    rest_only,
-                    self.where_raises,
-                    PgPtr::new(self.folded_cache),
-                    PgPtr::new(ptr::from_ref(&ocx) as *mut sift_abi::PgNode),
-                )?;
-                p_list_free(stk);
+                let res = unsafe {
+                    use sift_pg_base::pg::borrow::PgRef;
+                    crate::plan::bridge::query_tree::with_query(a_ptr, |tree, orig| {
+                        let (Some(orig), Some(folded)) = (orig, PgRef::from_raw(b_ptr)) else {
+                            return Err(SiftError::invalid("missing query for CTE evaluation"));
+                        };
+                        run_query_own_raises(
+                            tree,
+                            orig,
+                            folded,
+                            c as u32,
+                            in_i32.first().copied().unwrap_or(0) != 0,
+                            in_i32.get(1).copied().unwrap_or(0) != 0,
+                            rest_only,
+                            self.where_raises,
+                            PgRef::from_raw(self.folded_cache.cast()),
+                            &OwnRaisesCxRs {
+                                owner: PgRef::from_raw(self.owner),
+                                body: PgRef::from_raw(self.body),
+                                name: PgRef::from_raw(self.name_ptr.cast()),
+                                ancestors: in_u64
+                                    .iter()
+                                    .skip(1)
+                                    .map(|&p| PgRef::from_raw(crate::pg::node_ptr(p)))
+                                    .collect(),
+                            },
+                        )
+                    })?
+                };
                 out[0] = u64::from(res.raises);
                 out[1] = u64::from(res.pre_scan_raises);
             }

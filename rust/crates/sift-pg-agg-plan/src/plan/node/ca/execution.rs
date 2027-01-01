@@ -1,5 +1,8 @@
 use super::*;
+use crate::plan::consts::SAGG_OUT_KEY;
+use crate::plan::group::driver::lifecycle::{group_finish_run, group_next_run};
 use crate::plan::join::batch_pipe::CSiftPipeBatch;
+use core::cell::Cell;
 use core::ptr;
 use sift_abi::handles::{
     AggGenAgg, SiftAggBudget, SiftAggFuseCohort, SiftAggGroup, SiftAggRows, SiftAggStarRun, SiftAggState,
@@ -10,6 +13,7 @@ use sift_pg_agg_abi::CSiftAggScanArm;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_base::guard::call_host;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -103,13 +107,12 @@ pub struct Skipped<'a> {
     pub skipped: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Values {
-    pub values: *mut u64,
-    pub nulls: *mut bool,
-    pub group: *mut CSiftAggGroup,
-    pub totals: *const u64,
-    pub totals_null: *const bool,
+struct Values {
+    values: *mut u64,
+    nulls: *mut bool,
+    group: *mut SiftAggGroup,
+    totals: *const u64,
+    totals_null: *const bool,
 }
 
 pub fn init_scan<'a>(
@@ -575,11 +578,26 @@ pub fn skipped(st: &SiftAggState) -> Result<Skipped<'_>, SiftError> {
     }
 }
 
-pub fn set_totals<'a>(st: &'a SiftAggState, totals: &'a mut [u64], tnull: &'a mut [bool]) -> Result<(), SiftError> {
-    call_host(|_| unsafe { sift_ca_totals(st.as_ptr(), totals.as_mut_ptr(), tnull.as_mut_ptr()) })
+pub fn finish_skip(st: &SiftAggState, skip: i64) -> Result<bool, SiftError> {
+    let rf = skipped(st)?;
+    unsafe {
+        crate::plan::node::direct::rows_finish_skip(st.as_ptr().cast(), skip - rf.skipped as i64)?;
+        if let Some(group) = rf.group {
+            let gcx = need(rf.context, "group memory context")?;
+            let naggs = (&*rf.spec.ok_or_else(|| SiftError::invariant("missing aggregate spec"))?.as_ptr()).calls.len();
+            let totals = gcx.alloc_zeroed_slice::<u64>(naggs)?;
+            let tnull = gcx.alloc_zeroed_slice::<bool>(naggs)?;
+            group_finish_run(group.as_ptr())?;
+            if !group_next_run(group.as_ptr(), totals.as_mut_ptr().cast(), tnull.as_mut_ptr())? {
+                return Err(SiftError::invariant("the aggregates of the whole set of a row Top-N have no row"));
+            }
+            call_host(|_| sift_ca_totals(st.as_ptr(), totals.as_mut_ptr(), tnull.as_mut_ptr()))?;
+        }
+        Ok(rf.fetch)
+    }
 }
 
-pub fn values(st: &SiftAggState, slot: &HostSlot) -> Result<Values, SiftError> {
+fn values(st: &SiftAggState, slot: &HostSlot) -> Result<Values, SiftError> {
     let (mut state, mut slot_p) = (st.as_ptr(), slot.as_ptr().cast());
     let (mut values, mut nulls, mut group, mut totals, mut totals_null) =
         (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
@@ -595,7 +613,49 @@ pub fn values(st: &SiftAggState, slot: &HostSlot) -> Result<Values, SiftError> {
             slot.as_ptr(),
         )
     })?;
-    Ok(Values { values, nulls, group: group.cast(), totals, totals_null })
+    Ok(Values { values, nulls, group, totals, totals_null })
+}
+
+pub fn next_group_row(st: &SiftAggState, slot: &HostSlot) -> Result<bool, SiftError> {
+    loop {
+        let row = values(st, slot)?;
+        if unsafe { group_next_run(row.group.cast(), row.values.cast(), row.nulls)? } {
+            return Ok(true);
+        }
+        if !next_row_op(false, true, st, None)? {
+            return Ok(false);
+        }
+    }
+}
+
+pub fn project_row(
+    st: &SiftAggState,
+    slot: &HostSlot,
+    spec: PgRef<'_, CSiftAggSpec>,
+    rows: PgRef<'_, SiftAggRows>,
+) -> Result<(), SiftError> {
+    use sift_pg_agg_exec::topn::rows::CSiftAggRows;
+    use sift_pg_base::pg::executor::Slot;
+    let row = values(st, slot)?;
+    unsafe {
+        let sp = &*spec.as_ptr();
+        let outs = opt_slice(sp.out, sp.nout.max(0) as usize);
+        let count = slot.column_count();
+        let vals = opt_slice(row.values.cast::<Cell<u64>>(), count);
+        let nulls = opt_slice(row.nulls.cast::<Cell<bool>>(), count);
+        for (i, o) in outs.iter().enumerate() {
+            if o.from == SAGG_OUT_KEY {
+                let (value, is_null) = (*rows.as_ptr().cast::<CSiftAggRows>()).key(o.at);
+                vals[i].set(value);
+                nulls[i].set(is_null);
+            } else {
+                let at = o.at.max(0) as usize;
+                vals[i].set(opt_slice(row.totals, sp.calls.len())[at]);
+                nulls[i].set(opt_slice(row.totals_null, sp.calls.len())[at]);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn mark_deferred(st: &SiftAggState) -> Result<(), SiftError> {

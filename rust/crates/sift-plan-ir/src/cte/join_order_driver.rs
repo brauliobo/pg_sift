@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::pg_ast::{PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PgAstRead, PgPtr, list_ptrs};
+use crate::pg_ast::{PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT};
 
 pub(crate) const JO_PLAN_HASH_JOIN: u8 = 1;
 pub(crate) const JO_PLAN_MERGE_JOIN: u8 = 2;
@@ -40,7 +40,7 @@ pub(crate) const JO_F_INIT_ALL_CTE: u32 = 1 << 10;
 
 /// Snapshot of a PostgreSQL `Plan` node.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct JoPlanInfo {
+pub struct JoPlanInfo<N, L, S> {
     pub kind: u8,
     pub jointype: u8,
     pub raw_tag: i32,
@@ -48,21 +48,21 @@ pub struct JoPlanInfo {
     pub scanrelid: u32,
     pub cte_plan_id: i32,
     pub index_oid: u32,
-    pub lefttree: PgPtr,
-    pub righttree: PgPtr,
-    pub subplan: PgPtr,
-    pub children: PgPtr,
-    pub custom_relids: PgPtr,
-    pub init_plan: PgPtr,
+    pub lefttree: N,
+    pub righttree: N,
+    pub subplan: N,
+    pub children: L,
+    pub custom_relids: S,
+    pub init_plan: L,
 }
 
 /// Snapshot of one `ScanOrigin` lookup from `SiftJoinOrigins`.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct JoOriginInfo {
+pub struct JoOriginInfo<N> {
     pub valid: bool,
     pub has_cte: bool,
     pub cte_id: i32,
-    pub rte: PgPtr,
+    pub rte: N,
     pub in_raising: bool,
     pub in_nonempty_quiet: bool,
     pub in_quiet_lookups: bool,
@@ -70,29 +70,44 @@ pub struct JoOriginInfo {
 
 /// Snapshot of `PlannedStmt` pointers.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct JoStmtInfo {
-    pub plan_tree: PgPtr,
-    pub rtable: PgPtr,
-    pub subplans: PgPtr,
+pub struct JoStmtInfo<N, L, R> {
+    pub plan_tree: N,
+    pub rtable: R,
+    pub subplans: L,
 }
 
 /// Host callbacks required by `cte_join_order_driver`.
-pub trait CteJoinOrderHost: PgAstRead {
-    fn stmt_info(&self, stmt: PgPtr) -> JoStmtInfo;
-    fn plan_info(&self, plan: PgPtr) -> JoPlanInfo;
-    fn quiet_plan(&mut self, plan: PgPtr) -> Result<bool, Self::Error>;
-    fn quiet_sort(&mut self, plan: PgPtr) -> Result<bool, Self::Error>;
-    fn agg_sorted_drains_ok(&mut self, plan: PgPtr) -> Result<bool, Self::Error>;
-    fn join_extra_quiet(&mut self, join: PgPtr, hash_inner: PgPtr) -> Result<bool, Self::Error>;
-    fn merge_outer_keys_nonnull(&mut self, merge: PgPtr, outer: PgPtr) -> Result<bool, Self::Error>;
-    fn root_outer_exprs_ok(&mut self, plan: PgPtr, check_joinqual: bool) -> Result<bool, Self::Error>;
-    fn plan_subplan_ids(&mut self, plan: PgPtr, include_initplan: bool) -> Result<Vec<i32>, Self::Error>;
-    fn initplan_ids(&self, init_plan: PgPtr) -> Vec<i32>;
-    fn lookup_rel_ok(&mut self, rtable: PgPtr, rti: u32, index_oid: u32) -> Result<bool, Self::Error>;
-    fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, Self::Error>;
-    fn subplan_is_quiet(&mut self, stmt: PgPtr, subplan: PgPtr) -> Result<bool, Self::Error>;
-    fn scan_origin_id(&self, rtable: PgPtr, rti: u32) -> i32;
-    fn origin_info(&self, origins: PgPtr, scan_id: i32) -> JoOriginInfo;
+pub trait CteJoinOrderHost {
+    type Node: Copy;
+    type List: Copy + IntoIterator<Item = Option<Self::Node>>;
+    type RTable: Copy;
+    type Set: Copy + IntoIterator<Item = u32>;
+    type Error;
+    fn check_stack_and_int(&mut self) -> Result<(), Self::Error>;
+    fn subplan_at(&self, list: Self::List, index: usize) -> Option<Option<Self::Node>>;
+    fn stmt_info(&self, stmt: Option<Self::Node>) -> JoStmtInfo<Option<Self::Node>, Self::List, Self::RTable>;
+    fn plan_info(&self, plan: Option<Self::Node>) -> JoPlanInfo<Option<Self::Node>, Self::List, Self::Set>;
+    fn quiet_plan(&mut self, plan: Option<Self::Node>) -> Result<bool, Self::Error>;
+    fn quiet_sort(&mut self, plan: Option<Self::Node>) -> Result<bool, Self::Error>;
+    fn agg_sorted_drains_ok(&mut self, plan: Option<Self::Node>) -> Result<bool, Self::Error>;
+    fn join_extra_quiet(
+        &mut self,
+        join: Option<Self::Node>,
+        hash_inner: Option<Self::Node>,
+    ) -> Result<bool, Self::Error>;
+    fn merge_outer_keys_nonnull(
+        &mut self,
+        merge: Option<Self::Node>,
+        outer: Option<Self::Node>,
+    ) -> Result<bool, Self::Error>;
+    fn root_outer_exprs_ok(&mut self, plan: Option<Self::Node>, check_joinqual: bool) -> Result<bool, Self::Error>;
+    fn plan_subplan_ids(&mut self, plan: Option<Self::Node>, include_initplan: bool) -> Result<Vec<i32>, Self::Error>;
+    fn initplan_ids(&self, init_plan: Self::List) -> Vec<i32>;
+    fn lookup_rel_ok(&mut self, rtable: Self::RTable, rti: u32, index_oid: u32) -> Result<bool, Self::Error>;
+    fn rte_raises_itself(&mut self, rte: Option<Self::Node>) -> Result<bool, Self::Error>;
+    fn subplan_is_quiet(&mut self, stmt: Option<Self::Node>, subplan: Option<Self::Node>) -> Result<bool, Self::Error>;
+    fn scan_origin_id(&self, rtable: Self::RTable, rti: u32) -> i32;
+    fn origin_info(&self, scan_id: i32) -> JoOriginInfo<Option<Self::Node>>;
 }
 
 #[derive(Clone, Debug, Default)]
@@ -102,10 +117,9 @@ struct JoinInput {
     raising_ctes: BTreeSet<i32>,
 }
 
-struct JoinOrder {
-    stmt: PgPtr,
-    stmt_info: JoStmtInfo,
-    origins: PgPtr,
+struct JoinOrder<H: CteJoinOrderHost> {
+    stmt: Option<H::Node>,
+    stmt_info: JoStmtInfo<Option<H::Node>, H::List, H::RTable>,
     n_joins: usize,
     inputs: Vec<JoinInput>,
     outer_joins: Vec<(i32, u8, i32)>,
@@ -113,12 +127,11 @@ struct JoinOrder {
     allow_quiet_gather: bool,
 }
 
-impl JoinOrder {
-    fn new<H: CteJoinOrderHost>(h: &H, stmt: PgPtr, origins: PgPtr, allow_quiet_gather: bool) -> Self {
+impl<H: CteJoinOrderHost> JoinOrder<H> {
+    fn new(h: &H, stmt: Option<H::Node>, allow_quiet_gather: bool) -> Self {
         Self {
             stmt,
             stmt_info: h.stmt_info(stmt),
-            origins,
             n_joins: 0,
             inputs: Vec::new(),
             outer_joins: Vec::new(),
@@ -127,13 +140,8 @@ impl JoinOrder {
         }
     }
 
-    fn subplan_at<H: CteJoinOrderHost>(&self, h: &H, plan_id: i32) -> Option<PgPtr> {
-        let n = h.list_len(self.stmt_info.subplans);
-        if plan_id >= 1 && (plan_id as usize) <= n {
-            Some(h.list_nth(self.stmt_info.subplans, (plan_id - 1) as usize))
-        } else {
-            None
-        }
+    fn subplan_at(&self, h: &H, plan_id: i32) -> Option<Option<H::Node>> {
+        h.subplan_at(self.stmt_info.subplans, usize::try_from(plan_id).ok()?.checked_sub(1)?)
     }
 }
 
@@ -143,18 +151,18 @@ fn is_join_kind(k: u8) -> bool {
 }
 
 #[inline]
-fn is_full_join(pi: &JoPlanInfo) -> bool {
+fn is_full_join<N, L, S>(pi: &JoPlanInfo<N, L, S>) -> bool {
     is_join_kind(pi.kind) && pi.jointype == PG_JOIN_FULL
 }
 
 #[inline]
-fn is_serial(pi: &JoPlanInfo) -> bool {
+fn is_serial<N, L, S>(pi: &JoPlanInfo<N, L, S>) -> bool {
     (pi.flags & (JO_F_PARALLEL | JO_F_ASYNC)) == 0
         && !matches!(pi.kind, JO_PLAN_GATHER | JO_PLAN_GATHER_MERGE | JO_PLAN_WORKTABLE_SCAN | JO_PLAN_FOREIGN_SCAN)
         && (pi.flags & JO_F_INIT_ALL_CTE_OR_ANY) != 0
 }
 
-fn record_scan<H: CteJoinOrderHost>(h: &H, order: &JoinOrder, input: &mut JoinInput, rti: u32) -> i32 {
+fn record_scan<H: CteJoinOrderHost>(h: &H, order: &JoinOrder<H>, input: &mut JoinInput, rti: u32) -> i32 {
     let id = h.scan_origin_id(order.stmt_info.rtable, rti);
     if id >= 0 {
         input.scans.insert(id);
@@ -162,7 +170,11 @@ fn record_scan<H: CteJoinOrderHost>(h: &H, order: &JoinOrder, input: &mut JoinIn
     id
 }
 
-fn quiet_lookup_plan<H: CteJoinOrderHost>(h: &mut H, plan: PgPtr, order: &JoinOrder) -> Result<bool, H::Error> {
+fn quiet_lookup_plan<H: CteJoinOrderHost>(
+    h: &mut H,
+    plan: Option<H::Node>,
+    order: &JoinOrder<H>,
+) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
     let pi = h.plan_info(plan);
     if !is_serial(&pi) || (pi.flags & (JO_F_HAS_INITPLAN | JO_F_HAS_EXTPARAM)) != 0 || !h.quiet_plan(plan)? {
@@ -185,24 +197,28 @@ fn quiet_lookup_plan<H: CteJoinOrderHost>(h: &mut H, plan: PgPtr, order: &JoinOr
     if id < 0 {
         return Ok(false);
     }
-    let oi = h.origin_info(order.origins, id);
+    let oi = h.origin_info(id);
     Ok(oi.in_quiet_lookups && h.lookup_rel_ok(order.stmt_info.rtable, pi.scanrelid, index_oid)?)
 }
 
-fn quiet_wrapper_child<H: CteJoinOrderHost>(h: &mut H, p: PgPtr, pi: &JoPlanInfo) -> Result<PgPtr, H::Error> {
+fn quiet_wrapper_child<H: CteJoinOrderHost>(
+    h: &mut H,
+    p: Option<H::Node>,
+    pi: &JoPlanInfo<Option<H::Node>, H::List, H::Set>,
+) -> Result<Option<H::Node>, H::Error> {
     if pi.kind == JO_PLAN_SORT && h.quiet_sort(p)? {
         return Ok(pi.lefttree);
     }
     if pi.kind == JO_PLAN_SUBQUERY_SCAN && (pi.flags & JO_F_HAS_QUAL) == 0 && h.quiet_plan(p)? {
         return Ok(pi.subplan);
     }
-    Ok(PgPtr::default())
+    Ok(None)
 }
 
 fn quiet_nonempty_spine<H: CteJoinOrderHost>(
     h: &mut H,
-    p: PgPtr,
-    order: &JoinOrder,
+    p: Option<H::Node>,
+    order: &JoinOrder<H>,
     input: &mut JoinInput,
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
@@ -219,7 +235,7 @@ fn quiet_nonempty_spine<H: CteJoinOrderHost>(
         JO_PLAN_RESULT if (pi.flags & JO_F_RESULT_CONSTQUAL) == 0 => quiet_nonempty_spine(h, pi.lefttree, order, input),
         JO_PLAN_CTE_SCAN => {
             let id = h.scan_origin_id(order.stmt_info.rtable, pi.scanrelid);
-            let oi = h.origin_info(order.origins, id);
+            let oi = h.origin_info(id);
             if !oi.valid || !oi.has_cte || !oi.in_nonempty_quiet {
                 return Ok(false);
             }
@@ -233,8 +249,8 @@ fn quiet_nonempty_spine<H: CteJoinOrderHost>(
 
 fn incremental_merge_drains<H: CteJoinOrderHost>(
     h: &mut H,
-    p: PgPtr,
-    order: &mut JoinOrder,
+    p: Option<H::Node>,
+    order: &mut JoinOrder<H>,
     input: &mut JoinInput,
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
@@ -271,10 +287,7 @@ fn incremental_merge_drains<H: CteJoinOrderHost>(
                 break;
             }
         }
-        if !h.join_extra_quiet(p, PgPtr::default())?
-            || !quiet_nonempty_spine(h, pi.lefttree, order, input)?
-            || blocking.is_none()
-        {
+        if !h.join_extra_quiet(p, None)? || !quiet_nonempty_spine(h, pi.lefttree, order, input)? || blocking.is_none() {
             return Ok(false);
         }
         let bi = h.plan_info(blocking);
@@ -288,13 +301,13 @@ fn incremental_merge_drains<H: CteJoinOrderHost>(
 
 fn inspect_join<H: CteJoinOrderHost>(
     h: &mut H,
-    join: PgPtr,
-    pi: &JoPlanInfo,
-    order: &mut JoinOrder,
+    join: Option<H::Node>,
+    pi: &JoPlanInfo<Option<H::Node>, H::List, H::Set>,
+    order: &mut JoinOrder<H>,
 ) -> Result<Option<bool>, H::Error> {
     let outer = pi.lefttree;
     let inner = pi.righttree;
-    if !h.quiet_plan(join)? || !h.join_extra_quiet(join, PgPtr::default())? {
+    if !h.quiet_plan(join)? || !h.join_extra_quiet(join, None)? {
         return Ok(None);
     }
     order.n_joins += 1;
@@ -331,7 +344,11 @@ fn inspect_join<H: CteJoinOrderHost>(
     Ok(None)
 }
 
-fn inspect_tree<H: CteJoinOrderHost>(h: &mut H, p: PgPtr, order: &mut JoinOrder) -> Result<Option<bool>, H::Error> {
+fn inspect_tree<H: CteJoinOrderHost>(
+    h: &mut H,
+    p: Option<H::Node>,
+    order: &mut JoinOrder<H>,
+) -> Result<Option<bool>, H::Error> {
     h.check_stack_and_int()?;
     let pi = h.plan_info(p);
     if !is_serial(&pi) {
@@ -378,7 +395,7 @@ fn inspect_tree<H: CteJoinOrderHost>(h: &mut H, p: PgPtr, order: &mut JoinOrder)
 fn walk_subplan_ids<H: CteJoinOrderHost>(
     h: &mut H,
     ids: &[i32],
-    order: &mut JoinOrder,
+    order: &mut JoinOrder<H>,
     mut input: Option<&mut JoinInput>,
     quiet_only: bool,
 ) -> Result<bool, H::Error> {
@@ -404,8 +421,8 @@ fn walk_subplan_ids<H: CteJoinOrderHost>(
 
 fn inspect_plan_walk<H: CteJoinOrderHost>(
     h: &mut H,
-    p: PgPtr,
-    order: &mut JoinOrder,
+    p: Option<H::Node>,
+    order: &mut JoinOrder<H>,
     mut input: Option<&mut JoinInput>,
     quiet_only: bool,
 ) -> Result<bool, H::Error> {
@@ -444,7 +461,7 @@ fn inspect_plan_walk<H: CteJoinOrderHost>(
         if input.is_none() && order.root_subplans.contains(&plan_id) {
             return Ok(true);
         }
-        let oi = h.origin_info(order.origins, id);
+        let oi = h.origin_info(id);
         let Some(subplan) = order.subplan_at(h, plan_id) else {
             return Ok(false);
         };
@@ -473,7 +490,7 @@ fn inspect_plan_walk<H: CteJoinOrderHost>(
             h.scan_origin_id(order.stmt_info.rtable, pi.scanrelid)
         };
         if quiet_only {
-            let oi = h.origin_info(order.origins, id);
+            let oi = h.origin_info(id);
             if oi.valid && h.rte_raises_itself(oi.rte)? {
                 return Ok(false);
             }
@@ -485,7 +502,7 @@ fn inspect_plan_walk<H: CteJoinOrderHost>(
     if pi.kind == JO_PLAN_CUSTOM_SCAN
         && let Some(inp) = input.as_deref_mut()
     {
-        for r in h.bms_members(pi.custom_relids) {
+        for r in pi.custom_relids {
             record_scan(h, order, inp, r);
         }
     }
@@ -497,7 +514,7 @@ fn inspect_plan_walk<H: CteJoinOrderHost>(
     if !walk_subplan_ids(h, &expr_ids, order, input.as_deref_mut(), quiet_only)? {
         return Ok(false);
     }
-    for child in list_ptrs(h, pi.children) {
+    for child in pi.children {
         if !inspect_plan_walk(h, child, order, input.as_deref_mut(), quiet_only)? {
             return Ok(false);
         }
@@ -508,8 +525,8 @@ fn inspect_plan_walk<H: CteJoinOrderHost>(
 
 fn root_side_uses_root_ctes<H: CteJoinOrderHost>(
     h: &mut H,
-    p: PgPtr,
-    order: &mut JoinOrder,
+    p: Option<H::Node>,
+    order: &mut JoinOrder<H>,
     allow_cte_raises: bool,
 ) -> Result<bool, H::Error> {
     if p.is_none() {
@@ -531,7 +548,7 @@ fn root_side_uses_root_ctes<H: CteJoinOrderHost>(
             return Ok(true);
         }
         let id = h.scan_origin_id(order.stmt_info.rtable, pi.scanrelid);
-        let oi = h.origin_info(order.origins, id);
+        let oi = h.origin_info(id);
         let Some(sub) = order.subplan_at(h, plan_id) else {
             return Ok(false);
         };
@@ -570,16 +587,16 @@ fn root_side_uses_root_ctes<H: CteJoinOrderHost>(
 
 fn inspect_outer_join<H: CteJoinOrderHost>(
     h: &mut H,
-    join: PgPtr,
-    pi: &JoPlanInfo,
-    order: &mut JoinOrder,
+    join: Option<H::Node>,
+    pi: &JoPlanInfo<Option<H::Node>, H::List, H::Set>,
+    order: &mut JoinOrder<H>,
 ) -> Result<Option<bool>, H::Error> {
     let is_hash = pi.kind == JO_PLAN_HASH_JOIN;
     let right_hash = pi.righttree.is_some() && h.plan_info(pi.righttree).kind == JO_PLAN_HASH;
     let left = pi.lefttree;
     let right = if right_hash { h.plan_info(pi.righttree).lefttree } else { pi.righttree };
     let jt = pi.jointype;
-    let raises = !h.quiet_plan(join)? || !h.join_extra_quiet(join, PgPtr::default())?;
+    let raises = !h.quiet_plan(join)? || !h.join_extra_quiet(join, None)?;
     let n_joins = order.n_joins;
     let n_inputs = order.inputs.len();
     let n_outer = order.outer_joins.len();
@@ -624,8 +641,8 @@ fn inspect_outer_join<H: CteJoinOrderHost>(
 
 fn inspect_root<H: CteJoinOrderHost>(
     h: &mut H,
-    p: PgPtr,
-    order: &mut JoinOrder,
+    p: Option<H::Node>,
+    order: &mut JoinOrder<H>,
     needs_sort: bool,
 ) -> Result<Option<bool>, H::Error> {
     h.check_stack_and_int()?;
@@ -675,8 +692,8 @@ fn inspect_root<H: CteJoinOrderHost>(
 
 fn collect_used_subplans_plan<H: CteJoinOrderHost>(
     h: &mut H,
-    p: PgPtr,
-    order: &JoinOrder,
+    p: Option<H::Node>,
+    order: &JoinOrder<H>,
     used: &mut BTreeSet<i32>,
 ) -> Result<(), H::Error> {
     if p.is_none() {
@@ -698,7 +715,7 @@ fn collect_used_subplans_plan<H: CteJoinOrderHost>(
             collect_used_subplans_plan(h, sub, order, used)?;
         }
     }
-    for child in list_ptrs(h, pi.children) {
+    for child in pi.children {
         collect_used_subplans_plan(h, child, order, used)?;
     }
     collect_used_subplans_plan(h, pi.lefttree, order, used)?;
@@ -706,7 +723,7 @@ fn collect_used_subplans_plan<H: CteJoinOrderHost>(
     Ok(())
 }
 
-fn inspect_order<H: CteJoinOrderHost>(h: &mut H, order: &mut JoinOrder) -> Result<bool, H::Error> {
+fn inspect_order<H: CteJoinOrderHost>(h: &mut H, order: &mut JoinOrder<H>) -> Result<bool, H::Error> {
     let Some(via_cte) = inspect_root(h, order.stmt_info.plan_tree, order, false)? else {
         return Ok(false);
     };
@@ -724,7 +741,7 @@ fn inspect_order<H: CteJoinOrderHost>(h: &mut H, order: &mut JoinOrder) -> Resul
     }
     let mut used = BTreeSet::new();
     collect_used_subplans_plan(h, order.stmt_info.plan_tree, order, &mut used)?;
-    for (idx, sub) in list_ptrs(h, order.stmt_info.subplans).into_iter().enumerate() {
+    for (idx, sub) in order.stmt_info.subplans.into_iter().enumerate() {
         let id = (idx + 1) as i32;
         if used.contains(&id)
             && !subplans.contains(&id)
@@ -737,7 +754,7 @@ fn inspect_order<H: CteJoinOrderHost>(h: &mut H, order: &mut JoinOrder) -> Resul
     Ok(true)
 }
 
-fn orders_match_sets(a: &JoinOrder, b: &JoinOrder, swapped: bool) -> bool {
+fn orders_match_sets<H: CteJoinOrderHost>(a: &JoinOrder<H>, b: &JoinOrder<H>, swapped: bool) -> bool {
     let n = a.inputs.len();
     if n == 0 || n != b.inputs.len() || a.outer_joins != b.outer_joins || (swapped && n != 2) {
         return false;
@@ -778,16 +795,12 @@ fn orders_match_sets(a: &JoinOrder, b: &JoinOrder, swapped: bool) -> bool {
 /// Public entry for `sift_cte_same_join_order` / `sift_cte_swapped_join_order`.
 pub fn run_join_orders_match<H: CteJoinOrderHost>(
     h: &mut H,
-    plain: PgPtr,
-    rewritten: PgPtr,
-    origins: PgPtr,
+    plain: Option<H::Node>,
+    rewritten: Option<H::Node>,
     swapped: bool,
 ) -> Result<bool, H::Error> {
-    if origins.is_none() {
-        return Ok(false);
-    }
-    let mut a = JoinOrder::new(h, plain, origins, true);
-    let mut b = JoinOrder::new(h, rewritten, origins, false);
+    let mut a = JoinOrder::new(h, plain, true);
+    let mut b = JoinOrder::new(h, rewritten, false);
     if !inspect_order(h, &mut a)? || !inspect_order(h, &mut b)? {
         return Ok(false);
     }
@@ -797,10 +810,9 @@ pub fn run_join_orders_match<H: CteJoinOrderHost>(
 /// Test entrypoint backing `sift_test_unmapped_cte_scan`.
 pub fn run_test_unmapped_cte_scan<H: CteJoinOrderHost>(
     h: &mut H,
-    scan: PgPtr,
-    stmt: PgPtr,
-    origins: PgPtr,
+    scan: Option<H::Node>,
+    stmt: Option<H::Node>,
 ) -> Result<bool, H::Error> {
-    let mut order = JoinOrder::new(h, stmt, origins, false);
+    let mut order = JoinOrder::new(h, stmt, false);
     Ok(!inspect_plan_walk(h, scan, &mut order, None, true)?)
 }

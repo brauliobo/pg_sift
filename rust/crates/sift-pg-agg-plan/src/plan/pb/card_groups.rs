@@ -14,13 +14,13 @@ use crate::plan::consts::{
     TAG_VAR,
 };
 use crate::plan::cost::model::SiftColCardStats;
+use crate::plan::host::client::list_ptrs;
 use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
 use sift_cost::card_stats::{CARD_MAX_PREDS, card_ndv, card_ndv_multi};
 use sift_cost::{card_modulo_groups, card_mstats_pg_fresh};
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgListRef, PgSet};
 use sift_pg_sys::pg::Node;
 const F_INT2MOD: u64 = 155;
@@ -34,7 +34,7 @@ fn own_quals_sel(
     let rli = query::rel_lists(rel.cast());
     let baserestrict = rli.restrictions;
     let mut own: *mut sift_abi::PgNode = ptr::null_mut();
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((baserestrict).cast()) } {
+    for ri in list_ptrs(baserestrict.cast()) {
         let rii = query::restrict_info(ri.cast());
         let ex = backend::run::expression_vars(rii.clause.cast())?;
         let vars = ex;
@@ -130,7 +130,7 @@ fn calendar_groups(
     let mut v: *const sift_abi::PgNode = ptr::null();
     let mut other_rels: Vec<i32> = Vec::new();
     let mut ok = true;
-    for x in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
+    for x in list_ptrs(vars) {
         let vi = query::var_info(x.cast());
         if vi.levelsup != 0 {
             ok = false;
@@ -339,7 +339,7 @@ pub fn card_groups_rs(
         let ex = backend::run::expression_vars(expr.as_ptr().cast())?;
         let vars = ex;
         let mut dim_only = !vars.is_null();
-        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
+        for item in list_ptrs(vars) {
             let vi = query::var_info(item.cast());
             if vi.levelsup != 0 || vi.varno as u32 == relid {
                 dim_only = false;
@@ -347,7 +347,7 @@ pub fn card_groups_rs(
             }
         }
         if dim_only {
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
+            for item in list_ptrs(vars) {
                 let vi = query::var_info(item.cast());
                 let ba = pg::bms_add_member(dim_key_rels.cast(), vi.varno as i64)?;
                 dim_key_rels = ba.cast();

@@ -17,9 +17,11 @@ pub(crate) fn blocking_path(
     dr: *mut sift_abi::PgBitmapset,
     nb: bool,
 ) -> Result<BlockingStep, sift_host::SiftError> {
-    let pt = node_tags(p, false).3;
+    let (tag, _, _, pt, _) = node_tags(p, false);
     let wi = crate::pg::node_ptr(crate::plan::host::join::subpath(p, 0)?[0]);
-    if join_is_sip_path(p)? {
+    if tag == sift_pg_sys::pg::NodeTag::T_CustomPath.0 as u32
+        && fd_ptr(p, FD_CUSTOMPATH_METHODS) == crate::plan::host::join::join_cb(25)?
+    {
         return Ok(BlockingStep::No);
     }
     if !wi.is_null() {

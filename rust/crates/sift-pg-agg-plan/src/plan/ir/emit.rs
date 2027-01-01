@@ -3,6 +3,7 @@ use crate::ile::keys_src::rel_scannable_impl;
 use crate::ile::safety::agg_query_reads_rls;
 use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::bridge::support::{agg_gucs, cur_mcxt};
 pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION_WORD as RTE_RELATION};
 use crate::plan::cte::exports::{
@@ -17,6 +18,7 @@ use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
+use sift_plan_ir::gsets_driver::{run_plain_grouping_sets, run_prune_grouping_sets};
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
 pub const RANK_MAX_KEYS: c_int = 8;
 /// Mirror of `ScanMemo` (`src/agg/expr/pg.h`).
@@ -307,12 +309,13 @@ pub fn plan_statement_impl(
                     }
                 }
             }
+            let mut tree = PlannerTree::default();
             if cmd == CMD_SELECT {
                 if has_cte || has_sub_links || query_has_lateral_rte(rtable) {
                     planner::pg_try(|| crate::plan::cte::exports::sift_agg_drop_unused_laterals(parse.as_ptr()))?;
                 }
                 if has_cte || has_sub_links || has_gsets {
-                    planner::pg_try(|| crate::plan::cte::exports::sift_agg_plain_grouping_sets(parse.as_ptr()))?;
+                    planner::pg_try(|| run_plain_grouping_sets(&mut tree, Some(parse)))??;
                 }
             }
             if cmd == CMD_SELECT && sift_json_build_object_calls(parse.as_ptr().cast()) {
@@ -325,8 +328,8 @@ pub fn plan_statement_impl(
                 return Ok(());
             }
             if cmd == CMD_SELECT && (has_cte || has_sub_links || has_gsets) {
-                if planner::pg_try(|| crate::plan::cte::exports::sift_agg_prune_grouping_sets(parse.as_ptr()))? {
-                    planner::pg_try(|| crate::plan::cte::exports::sift_agg_plain_grouping_sets(parse.as_ptr()))?;
+                if planner::pg_try(|| run_prune_grouping_sets(&mut tree, Some(parse)))?? {
+                    planner::pg_try(|| run_plain_grouping_sets(&mut tree, Some(parse)))??;
                 }
             }
             crate::plan::host::snapshot::bump_ast_memo_gen();

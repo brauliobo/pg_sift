@@ -3,6 +3,7 @@ mod rewrite_ast;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::cte::fold::fold_expression;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
@@ -37,7 +38,6 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::BOOLOID;
 use sift_host::SiftError;
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::props_driver::{
     SPINE_NONEMPTY, run_rel_unnullable_in_from, run_series_eval_fn, run_series_nonempty_ex,
 };
@@ -372,8 +372,7 @@ impl PgAstHost for SeriesHost {
                         )?
                     };
                     if let Some(ex) = expr {
-                        let mut host = PgCteHost;
-                        let (ok, f) = run_fold_consts(&mut host, ex, 2, 0)?;
+                        let (ok, f) = unsafe { fold_expression(ex, 2, 0)? };
                         out[0] = u64::from(ok);
                         out[1] = u64_p(f.node());
                     }

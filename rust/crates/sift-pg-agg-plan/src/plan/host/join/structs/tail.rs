@@ -456,5 +456,6 @@ pub fn element_plan(plan: *mut sift_abi::PgNode) -> ElementPlan {
     }
 }
 pub fn attribute(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
-    Ok(super::super::ext::tupdesc_attr(a, b)?)
+    let attr = inspect::tuple_attr(a, b as i64);
+    Ok([attr.ty, attr.typmod, attr.collation, attr.flags])
 }

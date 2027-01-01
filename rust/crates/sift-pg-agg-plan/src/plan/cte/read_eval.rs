@@ -27,8 +27,8 @@ use crate::plan::join::pg::u64_p;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_plan_ir::cte::body_driver::CteBodyHost;
 use sift_plan_ir::cte::body_driver::run_grouped_bounds_ok;
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::read_eval_driver::{CteReadEvalHost, TlistEntryProbe, run_drops_rows, run_float_agg_ok};
 use sift_plan_ir::pg_ast::PgPtr;
 use std::collections::BTreeSet;
@@ -237,10 +237,7 @@ impl CteReadEvalHost for PgCteHost {
         Ok(ok)
     }
     fn fold_having_keeps_rows(&mut self, q: PgPtr) -> Result<(bool, bool), SiftError> {
-        let (ok, having) = run_fold_consts(self, super::leaf::child(q, FD_Q_HAVING), 2, 0)?;
-        if !ok {
-            return Ok((false, false));
-        }
+        let Some(having) = self.fold_spine_expr(super::leaf::child(q, FD_Q_HAVING))? else { return Ok((false, false)) };
         let lp = expressions::implicit_ands(having)?.node();
         let mut has_non_agg = false;
         for &cl in p_list_slice(lp) {

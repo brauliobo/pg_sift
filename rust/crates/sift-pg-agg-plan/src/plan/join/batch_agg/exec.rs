@@ -85,7 +85,7 @@ fn setup_col(
 ) -> Result<(i16, i16), SiftError> {
     let cx: *mut sift_abi::PgNode = cx_r.as_ptr().cast();
     let nat = typid != 0 && join_host::ext::aggregate_class(u64::from(typid), 0)?[2] != 0;
-    let nvt = if nat { join_host::ext::result_type(u64::from(typid), 0, ptr::null_mut())?[0] as u32 } else { 0 };
+    let nvt = if nat { crate::plan::node::datum::result_vec_type(typid)? } else { 0 };
     let pl =
         bagg_compile_col(is_agg, idx as i32, kind, typid, nat, nvt, dres, expr_r.is_some(), filt_r.is_some(), is_gen);
     if is_agg && kind == SAGG_COUNT_STAR {

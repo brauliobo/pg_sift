@@ -334,6 +334,7 @@ pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, Sif
     use crate::plan::pb::rules_cte;
     use sift_cost::plan_tail::{all_rewrite, shared_reduce};
     let q = query;
+    let borrowed = unsafe { PgRef::from_raw(q) };
     let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
             &PtRestHost::new(&rules_cte::all_rewrite_ext),
@@ -346,12 +347,9 @@ pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, Sif
         2 => u64::from(sift_agg_having_filter_push(q.cast())?),
         3 => u64::from(sift_agg_distinct_key_presence(q.cast())?),
         4 => u64::from(sift_agg_cte_lineage_rewrite(q.cast())?),
-        // SAFETY: `q` is null or a live `Query`.
-        5 => u64::from(sift_agg_inline_laterals(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),
-        // SAFETY: `q` is null or a live `Query`.
-        6 => u64::from(sift_agg_inline_mappings(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),
-        // SAFETY: `q` is null or a live `Query`.
-        7 => u64::from(sift_agg_place_dimension_unnests(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),
+        5 => u64::from(sift_agg_inline_laterals(borrowed)?),
+        6 => u64::from(sift_agg_inline_mappings(borrowed)?),
+        7 => u64::from(sift_agg_place_dimension_unnests(borrowed)?),
         8 => u64::from(sift_agg_flat_decorrelate(q.cast())?),
         9 => u64::from(sift_agg_mark_join_unnest(q.cast(), true)?),
         10 => u64::from(exists_lookup_rewrite_impl(q)?),
@@ -368,37 +366,13 @@ pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, Sif
         19 => u64::from(sift_agg_key_push(q.cast())?),
         20 => u64::from(crate::plan::rewrites::pk_strip::pk_strip_impl(unsafe { PgRef::from_raw(q.cast()) })?),
         22 => crate::plan::host::invoke::bool_ptr(sift_agg_distinct_semi_scope as *mut sift_abi::PgNode, q)?,
-        // SAFETY: `q` is null or a live `Query`.
-        99 => u64::from(sift_cte_prune_materialized_outputs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),
+        99 => u64::from(sift_cte_prune_materialized_outputs(borrowed)?),
         _ => 0,
     };
     Ok(changed != 0)
 }
-pub(crate) fn outer_ref(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    crate::ile::safety::outer_refs_node_impl(node, 0)
-}
-pub(crate) fn planner_replaces(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    // SAFETY: `node` is null or a live PG node.
-    sift_cte_planner_replaces(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(node) })
-}
-pub(crate) fn sort_expression(
-    clause: *mut sift_abi::PgNode,
-    list: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::sort_expression(clause, list)?)
-}
 pub(crate) fn window_vars(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pull_vars(node, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?)
-}
-pub(crate) fn safe_quals(quals: *mut sift_abi::PgNode, flags: u8) -> Result<bool, SiftError> {
-    // SAFETY: `quals` is null or a live qual list.
-    sift_cte_quals_ec_safe(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(quals) }, flags)
-}
-pub(crate) fn and_clauses(quals: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::ast_ands_implicit(quals)?)
-}
-pub(crate) fn contains_window(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(pg::ast_window(node)? != 0)
 }
 pub(crate) fn inlined(cte: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
@@ -406,30 +380,20 @@ pub(crate) fn inlined(cte: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         crate::plan::bridge::pg_ast::from_ptr(cte),
     )
 }
-pub(crate) fn folded_query(
-    cache: *mut sift_abi::PgNode,
-    query: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    // SAFETY: `cache` and `query` are null or live PG nodes.
-    let (c_r, q_r) =
-        unsafe { (sift_pg_base::pg::borrow::PgRef::from_raw(cache), sift_pg_base::pg::borrow::PgRef::from_raw(query)) };
-    sift_cte_folded_query_cached(c_r, q_r)
-}
-pub(crate) fn window_target(list: *mut sift_abi::PgNode, resno: i16) -> sift_plan_ir::cte::window_driver::WinTleInfo {
+pub(crate) fn window_target<'p>(
+    list: sift_pg_base::pg::borrow::PgListRef<'p, sift_abi::PgNode>,
+    resno: i16,
+) -> Option<sift_plan_ir::cte::window_driver::WinTleInfo<PgRef<'p, sift_abi::PgNode>>> {
     use sift_plan_ir::cte::window_driver::WinTleInfo;
-    let te = pg::ast_tle_by_resno(list, i64::from(resno));
+    let te = pg::ast_tle_by_resno(list.as_ptr().cast(), i64::from(resno));
     if te.is_null() {
-        return WinTleInfo::default();
+        return None;
     }
-    let ex = fd_ptr(te, FD_TARGETENTRY_EXPR);
-    let rj = fd_get(te, FD_TARGETENTRY_RESJUNK);
-    let sgr = fd_get(te, FD_TARGETENTRY_RESSORTGROUPREF);
-    WinTleInfo {
-        found: true,
-        resjunk: rj != 0,
-        ressortgroupref: sgr as u32,
-        expr: crate::plan::bridge::pg_ast::from_ptr(ex),
-    }
+    Some(WinTleInfo {
+        resjunk: fd_get(te, FD_TARGETENTRY_RESJUNK) != 0,
+        ressortgroupref: fd_get(te, FD_TARGETENTRY_RESSORTGROUPREF) as u32,
+        expr: unsafe { PgRef::from_raw(fd_ptr(te, FD_TARGETENTRY_EXPR)) }?,
+    })
 }
 pub(crate) fn shift_plan(context: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((context,)).with_u(&[0, 0, 3]);

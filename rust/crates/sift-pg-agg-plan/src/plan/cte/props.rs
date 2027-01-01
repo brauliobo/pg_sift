@@ -4,6 +4,7 @@ use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_equal};
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_INTERVAL_PL_DATE};
 use crate::plan::cte::engines::{resolve_values_rtes_rs, run_series_column_ref_rs, run_series_multi_ok_rs};
+use crate::plan::cte::fold::fold_expression;
 use crate::plan::cte::leaf::{
     F_DATE_MI_INTERVAL, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
     F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL,
@@ -32,7 +33,6 @@ use sift_abi::PgNode;
 use sift_abi::pg::{INT4OID, INT8OID, INTERVALOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_plan_ir::cte::body_driver::run_calendar_endpoint;
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::props_driver::{CtePropsHost, SeriesSafeStep, is_trunc_unit_year_or_finer};
 use sift_plan_ir::cte::props_series::{CtePropsSeriesHost, DateTruncArg, SeriesConstInfo, SeriesFnArgs};
 use sift_plan_ir::pg_ast::PgPtr;
@@ -52,8 +52,8 @@ pub fn trunc_unit_year_or_finer_rs(n: PgPtr) -> Result<bool, SiftError> {
 }
 impl CtePropsSeriesHost for PgCteHost {
     fn fold_gs_fn_args(&mut self, fexpr: PgPtr) -> Result<Option<SeriesFnArgs>, SiftError> {
-        let (ok, fe) = run_fold_consts(self, fexpr, 2, 0)?;
-        if !ok || fe.is_null() || client::node_tags(fe.cast(), false).1 != NK_FUNC {
+        let Some(fe) = self.fold_spine_expr(fexpr)? else { return Ok(None) };
+        if fe.is_null() || client::node_tags(fe.cast(), false).1 != NK_FUNC {
             return Ok(None);
         }
         let fid = read::func_id(fe.node()) as u32;
@@ -196,8 +196,7 @@ impl CtePropsSeriesHost for PgCteHost {
 }
 impl CtePropsHost for PgCteHost {
     fn fold_spine_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-        let (ok, res) = run_fold_consts(self, expr, 2, 0)?;
-        Ok(ok.then_some(res))
+        sift_plan_ir::cte::body_driver::CteBodyHost::fold_spine_expr(self, expr)
     }
     fn unwrap_series_tracked_col(&self, tlist: PgPtr, att: i16) -> PgPtr {
         let te = expressions::target_by_resno(tlist, att as i64 as u64)
@@ -338,7 +337,7 @@ impl CtePropsHost for PgCteHost {
         if !ok || mapped.is_null() {
             return Ok(None);
         }
-        let (fok, folded) = run_fold_consts(self, PgPtr::new(mapped), 2, depth)?;
+        let (fok, folded) = unsafe { fold_expression(PgPtr::new(mapped), 2, depth)? };
         if !fok || expressions::vars_at_level(folded, 0)? == 0 {
             return Ok(None);
         }
@@ -404,10 +403,7 @@ impl CtePropsHost for PgCteHost {
         let Some(rem) = remap_reader_expr(PgPtr::new(read::func_args(rd_fn)), body, reader_varno, depth, false)? else {
             return Ok(false);
         };
-        let (fok, rem_f) = run_fold_consts(self, rem, 2, 0)?;
-        if !fok {
-            return Ok(false);
-        }
+        let Some(rem_f) = self.fold_spine_expr(rem)? else { return Ok(false) };
         let rvars = expressions::varnos(rem_f)?.node();
         let args_match = expressions::bitmap_subset(PgPtr::new(rvars), tvars)? != 0;
         p_bms_free(rvars.cast());
@@ -433,8 +429,8 @@ impl CtePropsHost for PgCteHost {
         }
         let er_args = expressions::copy_node(PgPtr::new(er_args_raw))?.node();
         pg::ast_increment_levels(er_args.cast::<sift_abi::PgNode>(), i64::from(-er_depth), i64::from(er_depth))?;
-        let (eok, er_f) = run_fold_consts(self, PgPtr::new(er_args), 2, 0)?;
-        Ok(eok && pg_equal(er_f, rem_f)?)
+        let Some(er_f) = self.fold_spine_expr(PgPtr::new(er_args))? else { return Ok(false) };
+        pg_equal(er_f, rem_f)
     }
     fn exists_body_quiet_without_srf(
         &mut self,

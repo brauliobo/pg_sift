@@ -119,49 +119,49 @@ impl PgPtr {
 
 /// Snapshot of `Query` flags and child list/tree pointers.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct PgQueryInfo {
+pub struct PgQueryInfo<N = PgPtr, L = N> {
     pub flags: u32,
-    pub rtable: PgPtr,
-    pub jointree: PgPtr,
-    pub setops: PgPtr,
-    pub tlist: PgPtr,
-    pub ctes: PgPtr,
-    pub gclause: PgPtr,
-    pub wclause: PgPtr,
-    pub having: PgPtr,
+    pub rtable: L,
+    pub jointree: N,
+    pub setops: N,
+    pub tlist: L,
+    pub ctes: L,
+    pub gclause: L,
+    pub wclause: L,
+    pub having: N,
 }
 
 /// Snapshot of `RangeTblEntry` fields.
 #[derive(Clone, Debug, Default)]
-pub struct PgRteInfo {
+pub struct PgRteInfo<N = PgPtr, L = N> {
     pub kind: u8,
     pub jtype: u8,
     pub flags: u32,
     pub relid: u32,
     pub ctelevelsup: u32,
-    pub subquery: PgPtr,
-    pub aux: PgPtr,
+    pub subquery: N,
+    pub aux: L,
     pub ctename: sift_host::SmallStr,
 }
 
 /// Snapshot of `RangeTblRef` / `FromExpr` / `JoinExpr` / `SetOperationStmt` fields.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct PgJoinInfo {
+pub struct PgJoinInfo<N = PgPtr> {
     pub kind: u8,
     pub jtype: u8,
     pub rti: i32,
-    pub a: PgPtr,
-    pub b: PgPtr,
-    pub quals: PgPtr,
+    pub a: N,
+    pub b: N,
+    pub quals: N,
 }
 
 /// Snapshot of `CommonTableExpr` fields.
 #[derive(Clone, Debug, Default)]
-pub struct PgCteInfo {
+pub struct PgCteInfo<N = PgPtr> {
     pub mat: u8,
     pub recursive: bool,
     pub refcount: i32,
-    pub ctequery: PgPtr,
+    pub ctequery: N,
     pub name: sift_host::SmallStr,
 }
 
@@ -312,4 +312,53 @@ pub(crate) fn collect_child_queries<H: PgAstRead + ?Sized>(
     let mut out = sub_queries(h, q, include_ctes);
     out.extend(h.collect_sublink_queries(q)?);
     Ok(out)
+}
+
+pub trait QueryTree {
+    type Error;
+    type Node: Copy;
+    type List: Copy;
+    type Cells: ExactSizeIterator<Item = Option<Self::Node>>;
+    const NIL: Self::List;
+    fn check_stack_and_int(&mut self) -> Result<(), Self::Error>;
+    fn query_info(&self, q: Self::Node) -> PgQueryInfo<Option<Self::Node>, Self::List>;
+    fn rte_info(&self, rte: Self::Node) -> PgRteInfo<Option<Self::Node>, Self::List>;
+    fn cte_info(&self, cte: Self::Node) -> PgCteInfo<Option<Self::Node>>;
+    fn join_info(&self, n: Self::Node) -> PgJoinInfo<Option<Self::Node>>;
+    fn node_kind(&self, node: Self::Node) -> u8;
+    fn sgc_ref(&self, node: Self::Node) -> u32;
+    fn wc_partition(&self, node: Self::Node) -> Self::List;
+    fn contain_volatile(&mut self, body: Self::Node) -> Result<bool, Self::Error>;
+    fn cells(&self, list: Self::List) -> Self::Cells;
+    fn list_get(&self, list: Self::List, index: usize) -> Option<Self::Node>;
+    fn rte_at(&self, query: Self::Node, rti: u32) -> Option<Self::Node> {
+        self.list_get(self.query_info(query).rtable, rti.checked_sub(1)? as usize)
+    }
+    fn single_from(&self, root: Self::Node) -> Option<Self::Node> {
+        let mut cells = self.cells(self.from_items(root));
+        if cells.len() == 1 { cells.next().flatten() } else { None }
+    }
+    fn find_cte(&self, owner: Self::Node, name: &str) -> Option<(Self::Node, PgCteInfo<Option<Self::Node>>)> {
+        self.cells(self.query_info(owner).ctes)
+            .flatten()
+            .map(|n| (n, self.cte_info(n)))
+            .find(|(_, info)| info.name == name)
+    }
+    fn from_items(&self, from: Self::Node) -> Self::List;
+    fn collect_sublink_queries(&mut self, q: Self::Node) -> Result<Vec<Self::Node>, Self::Error>;
+    fn children(&mut self, q: Self::Node) -> Result<Vec<Self::Node>, Self::Error> {
+        let info = self.query_info(q);
+        let mut out = Vec::new();
+        for rte in self.cells(info.rtable).flatten() {
+            let entry = self.rte_info(rte);
+            if entry.kind == PG_RTE_SUBQUERY {
+                out.extend(entry.subquery);
+            }
+        }
+        for cte in self.cells(info.ctes).flatten() {
+            out.extend(self.cte_info(cte).ctequery.filter(|&n| self.node_kind(n) == PG_NODE_QUERY));
+        }
+        out.extend(self.collect_sublink_queries(q)?);
+        Ok(out)
+    }
 }

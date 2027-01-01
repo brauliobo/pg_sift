@@ -2,6 +2,7 @@
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
+use crate::plan::cte::fold::fold_expression;
 use crate::plan::cte::leaf::{
     FD_NTEST_ARG, FD_NTEST_ISROW, FD_OPER_ARGS, FD_OPER_NO, FD_SCALAR_ARR_ARGS, FD_SCALAR_ARR_OPNO,
     FD_SCALAR_ARR_USEOR, NK_CONST, NK_RELABEL, NK_SAOP, fd_get, fd_ptr, node_tags, p_list_free, p_list_len, p_list_nth,
@@ -19,7 +20,6 @@ use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 use sift_host::SiftError;
 use sift_plan_ir::cte::barrier_driver::{BarrierOpInfo, CteBarrierHost};
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
 use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 use std::collections::BTreeSet;
@@ -130,7 +130,7 @@ impl CteBarrierHost for PgCteHost {
         Ok(ok)
     }
     fn fold_consts(&mut self, n: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-        let (ok, res) = run_fold_consts(self, n, 0, 0)?;
+        let (ok, res) = unsafe { fold_expression(n, 0, 0)? };
         Ok(ok.then_some(res))
     }
     fn relids_in_jointree(&mut self, n: PgPtr, include_joins: bool) -> Result<BTreeSet<u32>, SiftError> {

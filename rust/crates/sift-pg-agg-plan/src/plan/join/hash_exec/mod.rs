@@ -35,10 +35,9 @@ pub fn join_plan_path(
     _clauses: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     custom_plans_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<*mut PgNode, SiftError> {
-    let (best, tlist, custom_plans) =
-        (best_r.as_ptr().cast::<PgNode>(), tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
-    let cp = join_host::ext::tail::custom_path(best)?;
-    let priv_l = crate::pg::node_ptr(cp[2]);
+    let (tlist, custom_plans) = (tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
+    let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
+    let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<sift_abi::PgNode>());
     let op = list_first(custom_plans.cast())?.cast::<sift_abi::PgNode>();
     let ip = list_nth(custom_plans.cast(), 1)?.cast::<sift_abi::PgNode>();
     let otl = u64_p(join_host::structs::tail::plan(op.cast())?.1);
@@ -91,8 +90,17 @@ pub fn join_plan_path(
         }
     }
     let cpriv = list_make_ptrs(&[ints, oexprs, iexprs, resid_out, post_out])?;
-    join_host::complex::tail::custom_scan_plan(0, tlist, ptr::null_mut(), cp[3], custom_plans, tlist, cpriv, 0)
-        .map(|v| v[0])
+    join_host::complex::tail::custom_scan_plan(
+        0,
+        tlist,
+        ptr::null_mut(),
+        u64::from(cp.flags()),
+        custom_plans,
+        tlist,
+        cpriv,
+        0,
+    )
+    .map(|v| v[0])
 }
 pub(crate) struct AggJoinState {
     own_slot: *mut PgNode,
@@ -751,7 +759,7 @@ pub fn join_cscan_exec(
             JoinScanStep::Rescan => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 join_reset(&mut *cs[2].cast::<AggJoinState>())?;
-                join_host::ext::tail::cscan_rescan(node)?;
+                crate::plan::host::inlines::sift_cscan_rescan(node)?;
                 Ok(ptr::null_mut())
             }
             JoinScanStep::Explain => {

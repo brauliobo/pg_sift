@@ -146,10 +146,8 @@ pub fn register_batches(
     first: usize,
     context: PgRef<'_, sys::Node>,
 ) -> Result<(), SiftError> {
-    let none = ptr::null_mut();
-    let callbacks = crate::plan::host::join::ext::tail::callback(none, none, 2, &[])?;
-    let (next, reset) =
-        unsafe { (PgRef::from_raw(callbacks[first].cast()), PgRef::from_raw(callbacks[first + 1].cast())) };
+    let next = unsafe { PgRef::from_raw(join_host::join_cb(7 + first as u64)?.cast()) };
+    let reset = unsafe { PgRef::from_raw(join_host::join_cb(8 + first as u64)?.cast()) };
     batch_register(estate, state, Some(kind), next, reset, Some(context))?;
     crate::plan::host::join::structs::tail::update_state(state.as_ptr().cast(), context.as_ptr().cast(), 2)?;
     Ok(())
@@ -255,12 +253,8 @@ pub fn pipe_batch_init(
         let attlen = (a[3] & 0xffff) as u16 as i16;
         let attbyval = ((a[3] >> 16) & 1) != 0;
         let native = typid != 0 && join_host::ext::aggregate_class(u64::from(typid), 0)?[2] != 0;
-        let vt = if !native {
-            SVEC_DATUM
-        } else {
-            join_host::ext::result_type(u64::from(typid), 0, core::ptr::null_mut())?[0] as u32
-        };
-        let csz = join_host::ext::result_type(0, u64::from(vt), core::ptr::null_mut())?[1] as usize;
+        let vt = if !native { SVEC_DATUM } else { crate::plan::node::datum::result_vec_type(typid)? };
+        let csz = crate::plan::host::inlines::sift_vec_cell_size(u64::from(vt)) as usize;
         b.typid[c] = typid;
         b.typlen[c] = attlen;
         b.typbyval[c] = attbyval;
@@ -540,13 +534,11 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         }
         if !p.prod.is_null() {
             let prod = &*p.prod;
-            if !join_host::ext::tail::callback(
-                prod.next as *mut sift_abi::PgNode,
+            if crate::plan::host::invoke::bool_ptr_ptr(
+                prod.next.cast_mut().cast(),
                 prod.ctx.cast(),
-                1,
-                &[core::ptr::from_mut(out).cast()],
-            )?[0]
-                .is_null()
+                ptr::from_mut(out).cast(),
+            )? != 0
             {
                 p.batches_direct += 1;
                 return Ok(true);
@@ -597,7 +589,7 @@ pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
         if !p.prod.is_null() {
             let prod = &*p.prod;
             if !prod.reset.is_null() {
-                join_host::ext::tail::explain_with_callback(prod.reset as *mut sift_abi::PgNode, prod.ctx.cast())?;
+                crate::plan::host::invoke::void_ptr(prod.reset.cast_mut().cast(), prod.ctx.cast())?;
             }
         }
         if !p.arm_pullers.is_null() {

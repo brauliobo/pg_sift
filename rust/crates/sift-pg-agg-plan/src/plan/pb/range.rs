@@ -12,12 +12,12 @@ use crate::plan::cost::model::{
     SiftCardStatsView, SiftCardZone, SiftRsInterval, sift_rs_range_join_merge_intervals,
     sift_rs_range_join_sample_share,
 };
+use crate::plan::host::client::list_ptrs;
 use crate::plan::host::pg;
 use crate::plan::star::push::sift_star_coalesce_ranges;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_sys::pg::Node;
 pub fn range_join_strip_var(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
@@ -85,7 +85,7 @@ pub fn range_join_list_vals(
             return Ok(None);
         }
         let mut te: *mut sift_abi::PgNode = ptr::null_mut();
-        for t in unsafe { list_iter_ptr::<sift_abi::PgNode>((ql.targets).cast()) } {
+        for t in list_ptrs(ql.targets.cast()) {
             let ti = query::tail::tle_info(t.cast());
             if ti.resno as i32 == resno && ti.junk == 0 {
                 te = t;
@@ -107,7 +107,7 @@ pub fn range_join_list_vals(
         return Ok(None);
     }
     let mut out: *mut sift_abi::PgNode = ptr::null_mut();
-    for row in unsafe { list_iter_ptr::<sift_abi::PgNode>((rti.values).cast()) } {
+    for row in list_ptrs(rti.values.cast()) {
         let e = list_nth(row.cast(), resno - 1);
         if node_tag(e.cast()) != TAG_CONST {
             return Ok(None);
@@ -161,7 +161,7 @@ pub fn range_join_rows_rs(
     }
     let rli = query::rel_lists(rel.cast());
     let joininfo = rli.joins;
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((joininfo).cast()) } {
+    for item in list_ptrs(joininfo) {
         backend::sift_range::range::range_clause_selec(root.cast(), rel.cast(), item)?;
     }
     Ok(())
@@ -276,7 +276,7 @@ fn const_range_qual(
             let mut col: *mut sift_abi::PgNode = ptr::null_mut();
             let mut col_att = 0i16;
             let mut all: *mut sift_abi::PgNode = ptr::null_mut();
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((mi.args).cast()) } {
+            for item in list_ptrs(mi.args) {
                 let Some((ac, ar)) = const_range_qual(item.cast(), relid)? else {
                     return Ok(None);
                 };
@@ -363,7 +363,7 @@ pub fn range_join_prune_rs(
         if att <= 0 {
             continue;
         }
-        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((joininfo).cast()) } {
+        for item in list_ptrs(joininfo) {
             let rii = query::restrict_info(item.cast());
             if let Some((col, rng)) = range_join_clause_vars(rii.clause.cast_const().cast(), relid) {
                 let cvi = query::var_info(col.cast());
@@ -377,7 +377,7 @@ pub fn range_join_prune_rs(
             }
         }
     }
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((baserestrict).cast()) } {
+    for item in list_ptrs(baserestrict.cast()) {
         let rii = query::restrict_info(item.cast());
         if let Some((col, ranges)) = const_range_qual(rii.clause.cast_const().cast(), relid)? {
             let indexed = if ix.is_null() {

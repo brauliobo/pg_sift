@@ -85,7 +85,7 @@ pub(crate) fn cb_dim_next(f: &mut DimFeed, out: &mut CSiftAsofBatch) -> Result<u
     unsafe {
         loop {
             f.generation += 1;
-            if join_host::ext::explain_group(f.src, (&raw mut f.b).cast())? == 0 {
+            if !join_host::ext::source_next(&*f.src.cast(), &mut f.b)? {
                 return Ok(0);
             }
             let n_raw = f.b.n;
@@ -253,9 +253,18 @@ fn merge_open(
     feed.src =
         crate::ile::util::rel_open_impl(estate.cast(), unsafe { &*ptr::from_ref(&inp).cast() }, ptr::null(), true)?
             .cast();
-    let fptr = (&raw mut *feed).cast::<c_void>();
-    st.stream =
-        join_host::ext::run_parallel_join(st.cx, st.hdr[0] as u32 as u64, u64::from(st.hdr[1] != 0), fptr.cast())?;
+    let args = [crate::pg::node_ptr(u64::from(st.hdr[1] != 0)), ptr::from_mut(&mut *feed).cast()];
+    let mut ap = crate::plan::host::operations::ApJoinExec {
+        action: 10,
+        tag: st.hdr[0] as u32 as u64,
+        join: st.cx.cast(),
+        context: join_host::join_cb(4)?.cast(),
+        output: join_host::join_cb(5)?.cast(),
+        input: args.as_ptr() as *mut u8,
+        ..Default::default()
+    };
+    crate::plan::host::operations::join_exec(&mut ap)?;
+    st.stream = ap.join.cast();
     st.feed = Some(feed);
     Ok(())
 }
@@ -269,7 +278,7 @@ fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
         join_host::ext::sift_asof_close(st.stream.cast());
         st.stream = ptr::null_mut();
         if let Some(feed) = st.feed.take() {
-            join_host::ext::tail::source_rescan(feed.src)?;
+            join_host::ext::tail::close_source(&*feed.src.cast())?;
             mcxt_delete(sift_pg_base::pg::borrow::PgRef::from_raw(feed.retained.cast()))?;
         }
         Ok(())

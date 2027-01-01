@@ -10,7 +10,7 @@ use crate::plan::cte::leaf::{
 use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
 use crate::plan::host::{client, pg};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::{PgAstRead, PgCteInfo, PgJoinInfo, PgPtr, PgQueryInfo, PgRteInfo, PgVarInfo};
@@ -53,27 +53,9 @@ pub struct SiftPgCteInfo {
     pub ctequery: *mut sift_abi::PgNode,
     pub name: *const c_char,
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPgVarInfo {
-    pub varno: u32,
-    pub levelsup: u32,
-    pub vartype: u32,
-    pub varcollid: u32,
-    pub varattno: i16,
-}
 #[inline]
 pub unsafe fn req_mut<'a, T>(ptr: *mut T, name: &str) -> Result<&'a mut T, SiftError> {
     unsafe { ptr.as_mut() }.ok_or_else(|| SiftError::invalid(format!("null {name}")))
-}
-pub unsafe fn cstr_to_string(p: *const c_char) -> String {
-    if p.is_null() {
-        return String::new();
-    }
-    let cstr = unsafe { CStr::from_ptr(p) };
-    match cstr.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => cstr.to_string_lossy().into_owned(),
-    }
 }
 #[inline]
 pub fn node_kind(node: PgPtr) -> u8 {
@@ -234,12 +216,12 @@ pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
         name: fd_ptr(p, FD_CTE_NAME).cast(),
     }
 }
-pub fn var_fields(var: PgPtr) -> SiftPgVarInfo {
-    if var.is_null() {
-        return SiftPgVarInfo::default();
-    }
-    let p = var.cast::<c_void>();
-    SiftPgVarInfo {
+pub fn var_fields(var: PgPtr) -> PgVarInfo {
+    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(var.cast()) }.map(var_snapshot).unwrap_or_default()
+}
+pub(crate) fn var_snapshot(var: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>) -> PgVarInfo {
+    let p = var.as_ptr();
+    PgVarInfo {
         varno: read::var_no(p) as u32,
         levelsup: read::var_levelsup(p) as u32,
         vartype: read::var_type(p) as u32,
@@ -334,14 +316,7 @@ impl PgAstRead for PgCteHost {
         PgCteInfo { mat: c.mat, recursive: c.recursive, refcount: c.refcount, ctequery: from_ptr(c.ctequery), name }
     }
     fn var_info(&self, var: PgPtr) -> PgVarInfo {
-        let v = var_fields(var);
-        PgVarInfo {
-            varno: v.varno,
-            levelsup: v.levelsup,
-            vartype: v.vartype,
-            varcollid: v.varcollid,
-            varattno: v.varattno,
-        }
+        var_fields(var)
     }
     fn node_kind(&self, n: PgPtr) -> u8 {
         node_kind(n)

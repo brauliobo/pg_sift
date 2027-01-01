@@ -13,9 +13,8 @@ use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::exports::{
     sift_cte_collect_deferred_fences, sift_cte_hit_deferred_fences, sift_cte_hoist_in_body_and_deps,
     sift_cte_needs_materialization, sift_cte_prepare_safe_queries, sift_cte_readers_raise_alike,
-    sift_cte_restore_deferred_fences, sift_cte_same_join_order, sift_cte_scope_key, sift_cte_swapped_join_order,
-    sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs, sift_cte_tuplestore_cost, sift_cte_wrap_deferred_fences,
-    sift_cte_wrap_rte_offset_zero,
+    sift_cte_restore_deferred_fences, sift_cte_scope_key, sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs,
+    sift_cte_tuplestore_cost, sift_cte_wrap_deferred_fences, sift_cte_wrap_rte_offset_zero,
 };
 use crate::plan::cte::scan;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, node_tags, struct_size};
@@ -181,14 +180,22 @@ pub(crate) fn read_cte(
     if crate::plan::host::client::contains_ptr(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(), cte) != 0 {
         return Ok(None);
     }
-    if sift_plan_ir::cte::policy_driver::run_keep_shared_non_scope_dim(
-        &mut crate::plan::bridge::pg_ast::PgCteHost,
-        sift_plan_ir::pg_ast::PgPtr::new(cte),
-        sift_plan_ir::pg_ast::PgPtr::new(fd_ptr(wk, FD_CTEWALK_TOP)),
-        fd_get(wk, FD_CTEWALK_SCOPE_ONLY) != 0,
-        fd_get(rd, FD_CTEREAD_RAISES) != 0,
-        fd_get(rd, FD_CTEREAD_RAISES_BELOW) != 0,
-    )? {
+    let keep = unsafe {
+        crate::plan::bridge::query_tree::with_query(fd_ptr(wk, FD_CTEWALK_TOP), |tree, top| {
+            let Some(top) = top else { return Ok(false) };
+            let cte =
+                sift_pg_base::pg::borrow::PgRef::from_raw(cte).ok_or_else(|| SiftError::invalid("missing CTE"))?;
+            sift_plan_ir::cte::policy_driver::run_keep_shared_non_scope_dim(
+                tree,
+                cte,
+                top,
+                fd_get(wk, FD_CTEWALK_SCOPE_ONLY) != 0,
+                fd_get(rd, FD_CTEREAD_RAISES) != 0,
+                fd_get(rd, FD_CTEREAD_RAISES_BELOW) != 0,
+            )
+        })?
+    };
+    if keep {
         fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 1); // CTEMaterializeAlways
         fd_set(rd, FD_CTEREAD_INLINED, 0);
         return Ok(None);
@@ -250,6 +257,16 @@ pub(crate) fn inline_cte(
     let (mut sh, mut sk, mut le, mut ns) = (false, false, false, false);
     let mut copies: c_int = 0;
     let rcnt_i = rcnt as i64;
+    // SAFETY: planner query and dependency pointers are null or live PG nodes.
+    let (t_r, q_r, b_r, d_r, sq_r) = unsafe {
+        (
+            sift_pg_base::pg::borrow::PgRef::from_raw(w_top),
+            sift_pg_base::pg::borrow::PgRef::from_raw(q),
+            sift_pg_base::pg::borrow::PgRef::from_raw(body),
+            sift_pg_base::pg::borrow::PgRef::from_raw(r_dp),
+            sift_pg_base::pg::borrow::PgRef::from_raw(w_sq),
+        )
+    };
     if w_so == 0
         && rec == 0
         && mat_m != 2
@@ -257,12 +274,7 @@ pub(crate) fn inline_cte(
         && !(rcnt_i > 1 && pagg)
         && b_ct == 1
         && b_rm == 0
-        && !sift_cte_needs_materialization(
-            // SAFETY: `body` and `r_dp` are null or live PG nodes.
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(body) },
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r_dp) },
-            rcnt_i > 1,
-        )?
+        && !sift_cte_needs_materialization(b_r, d_r, rcnt_i > 1)?
         && (r_sc != 0 || r_map != 0)
         && rcnt_i <= mc
     {
@@ -276,16 +288,6 @@ pub(crate) fn inline_cte(
                 crate::plan::bridge::pg_ast::from_ptr(w_top),
             )? != 0)
         {
-            // SAFETY: planner query and dependency pointers are null or live PG nodes.
-            let (t_r, q_r, b_r, d_r, sq_r) = unsafe {
-                (
-                    sift_pg_base::pg::borrow::PgRef::from_raw(w_top),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(q),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(body),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(r_dp),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(w_sq),
-                )
-            };
             sift_cte_prepare_safe_queries(t_r, q_r, b_r, d_r, r_rzb != 0, sq_r)?
         } else {
             None
@@ -332,11 +334,9 @@ pub(crate) fn inline_cte(
         let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
         let sq = fd_ptr(wk, FD_CTEWALK_SAFE_QUERIES);
         // SAFETY: CTE/query/cache pointers are null or live PG nodes.
-        let (c_r, q_r, t_r, sq_r, fc_r) = unsafe {
+        let (c_r, sq_r, fc_r) = unsafe {
             (
                 sift_pg_base::pg::borrow::PgRef::from_raw(cte),
-                sift_pg_base::pg::borrow::PgRef::from_raw(q),
-                sift_pg_base::pg::borrow::PgRef::from_raw(w_top),
                 sift_pg_base::pg::borrow::PgRef::from_raw(sq),
                 sift_pg_base::pg::borrow::PgRef::from_raw(fc),
             )

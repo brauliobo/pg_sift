@@ -93,13 +93,13 @@ fn virtual_expr_may_raise_after(
         return Ok(false);
     };
     Ok(if root != 0 {
-        join_host::ext::planned_virtual_expr_may_raise_after(
+        crate::ile::safety::planned_virtual_expr_may_raise_after_impl(
             p_u64(root),
             expr.as_ptr().cast(),
             quals.map_or(ptr::null_mut(), |q| q.as_ptr().cast()),
-        )? != 0
+        )?
     } else {
-        join_host::ext::node_may_raise(expr.as_ptr().cast())? != 0
+        crate::ile::safety::node_may_raise_impl(expr.as_ptr().cast())?
     })
 }
 fn pre_derive_raises(
@@ -332,7 +332,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     } else {
                         (ptr::null_mut::<c_void>(), 0)
                     };
-                    if join_host::ext::planned_expr_may_raise(a.cast(), expr)? != 0
+                    if crate::ile::safety::planned_expr_may_raise_impl(a.cast(), expr)?
                         && (kind.is_null()
                             || !crate::ile::jsonb::planned_expr_typeof_checked(
                                 a.cast(),
@@ -374,12 +374,18 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         }
                         if crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a.cast(), ri.cast())? {
                             tests |= join_host::subplans(r0[0])? != 0
-                                || join_host::ext::planned_qual_may_raise(p_u64(p0[0]), r0[0])? != 0;
-                        } else if join_host::ext::planned_qual_may_raise(
+                                || crate::ile::safety::planned_expr_may_raise_after_impl(
+                                    p_u64(p0[0]),
+                                    crate::pg::node_ptr(r0[0]),
+                                    core::ptr::null_mut(),
+                                )?;
+                        } else if crate::ile::safety::planned_expr_may_raise_after_impl(
                             p_u64(p0[0]),
-                            join_host::ext::strip_safe_json_casts(a.cast(), p_u64(r0[0]))?,
-                        )? != 0
-                        {
+                            crate::pg::node_ptr(crate::plan::join::pg::u64_p(
+                                crate::ile::jsonb::strip_safe_json_casts(a.cast(), p_u64(r0[0]))?,
+                            )),
+                            core::ptr::null_mut(),
+                        )? {
                             nontest = true;
                         }
                     }
@@ -387,10 +393,13 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         tests = false;
                     }
                     let iq_safe = sp.indexqual.is_null()
-                        || join_host::ext::planned_qual_may_raise(
+                        || !crate::ile::safety::planned_expr_may_raise_after_impl(
                             p_u64(p0[0]),
-                            join_host::ext::strip_safe_json_casts(a.cast(), sp.indexqual.cast())?,
-                        )? == 0;
+                            crate::pg::node_ptr(crate::plan::join::pg::u64_p(
+                                crate::ile::jsonb::strip_safe_json_casts(a.cast(), sp.indexqual.cast())?,
+                            )),
+                            core::ptr::null_mut(),
+                        )?;
                     let dns_ok = if p0[3] != 0 {
                         let m = (&*pc_u64::<CSiftAggExt>(p0[3])).dim_null_skips_fact;
                         empty_reads::dim_null_skip_supported(&HOST, b, u64::from(m) as u32)?
@@ -516,9 +525,9 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         || sift_pg_base::pg::borrow::PgRef::from_raw(a.cast())
                             .map_or(Ok(false), |ar| pre_derive_raises(ar, None, None))?
                         || jexpr_r
-                        || join_host::ext::planned_expr_may_raise(p_u64(b), sp.filter.cast())? != 0
-                        || join_host::ext::planned_expr_may_raise(p_u64(b), tlist.cast())? != 0
-                        || join_host::ext::planned_expr_may_raise(p_u64(b), having.cast())? != 0,
+                        || crate::ile::safety::planned_expr_may_raise_impl(p_u64(b), sp.filter.cast())?
+                        || crate::ile::safety::planned_expr_may_raise_impl(p_u64(b), tlist.cast())?
+                        || crate::ile::safety::planned_expr_may_raise_impl(p_u64(b), having.cast())?,
                 );
             }
             253 => {
@@ -537,7 +546,9 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     } else {
                         (false, false)
                     };
-                    let resid_r = join_host::ext::planned_rinfos_may_raise(p0[0], sh.resid.cast())? != 0 || xresid_r;
+                    let resid_r =
+                        crate::ile::safety::planned_rinfos_may_raise_impl(crate::pg::u64_ptr(p0[0]), sh.resid.cast())?
+                            || xresid_r;
                     let pdr = sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()).map_or(Ok(false), |ar| {
                         pre_derive_raises(
                             ar,
@@ -546,7 +557,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         )
                     })?;
                     let piped = p0[3] != 0 && crate::plan::host::inlines::sift_agg_ext_piped(p_u64(p0[3]));
-                    let keeps = join_host::ext::piped_keeps_fact(a.cast())? != 0;
+                    let keeps = crate::plan::cte::cols_api::piped_keeps_fact_rs(a.cast())?;
                     out[0] = u64::from(piped)
                         | (u64::from(gen_r) << 1)
                         | (u64::from(jexpr_r) << 2)
@@ -573,11 +584,11 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                             break;
                         }
                         if x.dim[j].kx[k] > 0
-                            && join_host::ext::planned_expr_may_raise_after(
+                            && crate::ile::safety::planned_expr_may_raise_after_impl(
                                 p_u64(p0[0]),
                                 crate::plan::join::search::ptr_cast(sh.dim[j].probe[k]),
                                 pq.cast(),
-                            )? != 0
+                            )?
                         {
                             r = true;
                         }
@@ -587,12 +598,18 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
             }
             254 => match c {
                 0 => out[0] = u64_p((&*a.cast::<CSiftAggJoinShape>()).elem_nest),
-                1 => out[0] = join_host::ext::planned_expr_may_raise_after(a.cast(), p_u64(b), p_u64(in_u64[0]))?,
+                1 => {
+                    out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
+                        a.cast(),
+                        p_u64(b),
+                        p_u64(in_u64[0]),
+                    )?)
+                }
                 2 => {
-                    out[0] = join_host::ext::query_expr_may_raise(
+                    out[0] = u64::from(crate::ile::safety::query_expr_may_raise_impl(
                         p_u64(join_host::structs::planner(a.cast())?[0]),
                         p_u64(b),
-                    )?
+                    )?)
                 }
                 3 => {
                     let p0 = join_host::structs::tail::aggregate_plan(a.cast())?;
@@ -614,9 +631,11 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         ptr::null_mut(),
                         f64::from_bits(tuples_bits),
                     )?;
-                    out[0] = join_host::ext::refused_at(a.cast())?;
+                    out[0] = u64::from(crate::plan::host::inlines::agg_refused_at(a.cast(), 12, core::ptr::null_mut()));
                 }
-                _ => out[0] = join_host::ext::refused_at(a.cast())?,
+                _ => {
+                    out[0] = u64::from(crate::plan::host::inlines::agg_refused_at(a.cast(), 12, core::ptr::null_mut()))
+                }
             },
             255 => {
                 if c == 0 {
@@ -624,7 +643,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     let sh = &*pc_u64::<CSiftAggJoinShape>(b);
                     let has_pc = ((join_host::structs::planner(p_u64(p0[0]))?[3] >> 1) & 1) != 0;
                     let fbri = p_u64::<u8>(join_host::structs::relation(sh.fact.cast())?[2]);
-                    let fr = join_host::ext::planned_rinfos_may_raise(p0[0], fbri.cast())? != 0;
+                    let fr = crate::ile::safety::planned_rinfos_may_raise_impl(crate::pg::u64_ptr(p0[0]), fbri.cast())?;
                     let lat_safe = empty_reads::lateral_arm_post_join_safe(&HOST, u64_p(a), p0[0], b)?;
                     out[0] = u64::from(has_pc) | (u64::from(fr) << 1) | (u64::from(lat_safe) << 2);
                     out[1] = if !sh.elem.is_null() { join_host::structs::relation(sh.elem.cast())?[1] } else { 0 };

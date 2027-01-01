@@ -11,6 +11,8 @@ pub mod pg_ast;
 #[cfg(feature = "host-pg")]
 pub mod pt;
 #[cfg(feature = "host-pg")]
+pub(crate) mod query_tree;
+#[cfg(feature = "host-pg")]
 pub mod rewrite;
 #[cfg(feature = "host-pg")]
 pub mod shells;

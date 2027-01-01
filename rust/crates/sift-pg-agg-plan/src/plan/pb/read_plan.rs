@@ -15,6 +15,7 @@ use crate::plan::consts::{
     F_JSONB_TO_RECORDSET, INNER_VAR, JOIN_INNER, JOIN_SEMI, OUTER_VAR, RTE_FUNCTION, SIFT_SUBSELECT_RUN_OPS,
     TAG_OPEXPR, TAG_VAR,
 };
+use crate::plan::host::client::list_ptrs;
 use crate::plan::host::pg;
 use core::ptr;
 use sift_cost::{
@@ -180,7 +181,7 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
             }
         }
         let pe = query::tail::plan_extra(plan);
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast()) } {
+        for item in list_ptrs(pe.children) {
             let f = rewritten_unnest_fanout(item)?;
             if f > 0.0 {
                 return Ok(f);
@@ -196,7 +197,7 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
     }
     if tag == TAG_APPEND || tag == TAG_MERGE_APPEND {
         let pe = query::tail::plan_extra(plan);
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast()) } {
+        for item in list_ptrs(pe.children) {
             let f = rewritten_unnest_fanout(item)?;
             if f > 0.0 {
                 return Ok(f);
@@ -253,7 +254,7 @@ fn same_cte_self_join(node: *const sift_abi::PgNode) -> bool {
         return false;
     }
     let mut cte_id = -1i32;
-    for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
+    for c in list_ptrs(clauses) {
         if node_tag(c) != TAG_OPEXPR {
             return false;
         }
@@ -404,7 +405,7 @@ fn plan_equiv_walk(
         let plans = pe.children;
         let (mut sum, mut raw, mut w_rows, mut s_rows, mut e_rows) = (0.0, 0.0, 0.0, 0.0, 0.0);
         let mut any_probe = false;
-        for ch in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plans).cast()) } {
+        for ch in list_ptrs(plans) {
             let cpi = query::tail::plan_info(ch.cast_const());
             let (cc, cs, crows, cp) = plan_equiv_walk(stmt, ch, unnest_fanout)?;
             sum += cc;

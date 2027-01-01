@@ -19,7 +19,7 @@ use sift_pg_core::sys::crt::host_cb;
 use sift_plan_ir::pg_ast::PgPtr;
 
 use sift_host::SiftError;
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
+use sift_plan_ir::cte::body_driver::CteBodyHost;
 use sift_plan_ir::cte::read_eval_driver::run_float_agg_ok;
 
 use crate::plan::bridge::pg_ast::PgCteHost;
@@ -119,6 +119,15 @@ pub(crate) fn tree_children(
         }
     }
     Ok(TreeChildren { items, index: 0 })
+}
+
+pub(super) fn borrowed_children<'p>(
+    node: sift_pg_base::pg::borrow::PgRef<'p, PgNode>,
+    query: bool,
+    flags: u64,
+) -> Result<impl Iterator<Item = sift_pg_base::pg::borrow::PgRef<'p, PgNode>>, SiftError> {
+    Ok(walk_children(node.as_ptr(), query, flags)?
+        .filter_map(|c| unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(c) }))
 }
 
 pub fn walk_children(
@@ -692,11 +701,7 @@ pub fn series_subst_mutator(
 }
 
 pub fn fold_values_expr(n: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-    let mut host = PgCteHost;
-    let (ok, mut folded) = run_fold_consts(&mut host, n, 2, 0)?;
-    if !ok {
-        return Ok(None);
-    }
+    let Some(mut folded) = PgCteHost.fold_spine_expr(n)? else { return Ok(None) };
     if !folded.is_null() && client::node_tags(folded.node(), false).1 != NK_CONST {
         let bad = walk_expr(folded.node(), true, &mut |x| {
             let (_, k, _) = node_tags(x);

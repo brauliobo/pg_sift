@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan::host::client::list_oids;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::pg;
@@ -64,7 +65,7 @@ pub(crate) fn find_indexes(
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let il = pg::relation_indexes(relation)?;
     let mut ixs = ptr::null_mut();
-    for ix in unsafe { sift_pg_base::pg::ast::list_iter_oid(il.cast()) } {
+    for ix in list_oids(il) {
         let ix = u64::from(ix);
         let am = pg::relation_am(ix)?;
         if am == first_am || am == second_am {
@@ -87,7 +88,7 @@ pub(crate) fn range_relation(oid: u64) -> Result<(*mut sift_abi::PgNode, usize),
     let out_p: *mut [u64; 3] = buf.cast();
     let out = unsafe { sift_pg_base::guard::opt_slice_mut(out_p, 64) };
     let mut cnt = 0usize;
-    for ix_oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ixs.cast()) } {
+    for ix_oid in list_oids(ixs) {
         let ir_a = pg::relation_open(u64::from(ix_oid), sift_pg_base::pg::LockMode::ACCESS_SHARE, 1)?;
         if !ir_a.is_null() {
             let _ = collect_legs_buf(ir_a, out, &mut cnt)?;

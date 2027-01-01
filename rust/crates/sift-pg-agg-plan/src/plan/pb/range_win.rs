@@ -16,6 +16,7 @@ use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
+use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
 use crate::plan::host::exec::bridge;
 use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
@@ -30,7 +31,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
 use sift_pg_agg_exec::win::stream_abi;
-use sift_pg_base::pg::ast::{list_iter_int, list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_vec::scope_plan::rewrite_keyrels::{ScopeKeys, ScopeRewrite, run_scope_rewrite};
 use std::collections::HashSet;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
@@ -298,7 +299,7 @@ pub(super) fn win_compat_order_rs(
             }
             let ex = backend::run::window_vars(target_exprs.as_ptr().cast())?;
             let wfs = ex;
-            for e in unsafe { list_iter_ptr::<sift_abi::PgNode>((wfs).cast()) } {
+            for e in list_ptrs(wfs) {
                 if node_tag(e) != TAG_WINDOWFUNC {
                     continue;
                 }
@@ -328,7 +329,7 @@ fn scope_i32_to_list(v: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(l)
 }
 fn scope_list_to_i32(il: *const sift_abi::PgNode) -> Vec<i32> {
-    unsafe { list_iter_int(il.cast()).collect() }
+    list_ints(il).collect()
 }
 pub(super) fn scope_spec_pack_rs(s: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
@@ -435,7 +436,7 @@ fn scope_rw_table(n: *mut sift_abi::PgNode, seen: &mut HashSet<u32>, keys: &mut 
         scope_rw_see_table(rti.relid as u32, seen, keys)?;
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
         let fa = backend::sift_range::inheritors(rti.relid)?;
-        for leaf in unsafe { list_iter_oid((fa).cast()) } {
+        for leaf in list_oids(fa) {
             if pg::relation_kind(leaf as u64)? == RELKIND_RELATION {
                 scope_rw_see_table(leaf, seen, keys)?;
             }

@@ -14,10 +14,10 @@ use core::ptr;
 use sift_abi::PgNode;
 use std::collections::BTreeSet;
 
+use crate::plan::cte::fold::fold_expression;
 use sift_abi::pg::{DATEOID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_plan_ir::cte::body_driver::{CalEndpointStep, CteBodyHost, EvalColStep};
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::hoist_driver::run_body_only_hoist_where_raises;
 use sift_plan_ir::cte::projection_driver::run_projects_after_join;
 use sift_plan_ir::cte::props_driver::run_exists_same_srf;
@@ -179,7 +179,7 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn fold_spine_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-        let (ok, res) = run_fold_consts(self, expr, 2, 0)?;
+        let (ok, res) = unsafe { fold_expression(expr, 2, 0)? };
         Ok(ok.then_some(res))
     }
 

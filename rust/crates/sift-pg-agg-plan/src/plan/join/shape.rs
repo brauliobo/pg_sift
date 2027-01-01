@@ -233,15 +233,14 @@ pub fn join_guessed_keys(
     let mut atts = [0i16; SIFT_STAR_MAX_DIMS];
     let mut rels = [0usize; SIFT_STAR_MAX_DIMS];
     fill_probe_atts(sh, true, &mut atts, Some(&mut rels))?;
-    let bits = join_host::ext::lookups_guess(
+    crate::plan::pb::cost_share::export_lookups_guess(
         root.as_ptr().cast(),
         sh.fact.cast(),
         atts.as_ptr() as *mut sift_abi::PgNode,
         rels.as_ptr() as *mut sift_abi::PgNode,
-        sh.nd as u64,
-        input_rows.to_bits(),
-    )?;
-    Ok(f64::from_bits(bits))
+        sh.nd as i32,
+        input_rows,
+    )
 }
 pub fn join_skew_keys(root: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, input_rows: f64) -> Result<f64, SiftError> {
     let mut atts = [0i16; SIFT_STAR_MAX_DIMS];
@@ -290,7 +289,7 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
                 }
             }
             keyed |= !jd.null_safe[k]
-                && join_host::ext::node_nonstrict(pr.cast())? == 0
+                && !crate::ile::safety::node_nonstrict_impl(pr.cast())?
                 && bms_is_member(
                     crate::pg::u64_ptr::<sift_abi::PgBitmapset>(pg_pull_varnos(ptr::null_mut(), pr.cast())?),
                     erelid,
@@ -320,7 +319,7 @@ pub fn join_dim_lookup_cost(
     let jd = &sh.dim[d];
     let gucs = pg_cost_gucs()?;
     let read =
-        if found { 0.0 } else { f64::from_bits(join_host::ext::dim_cost(root, jd.path.cast(), sh.fact.cast())?) };
+        if found { 0.0 } else { crate::plan::pb::read_plan::export_dim_cost(root, jd.path.cast(), sh.fact.cast())? };
     let fact_rows = f64::from_bits(join_host::structs::relation_size(sh.fact.cast())?[0]);
     let in_rows = f64::from_bits(join_host::structs::relation_size(input_rel.as_ptr().cast())?[0]);
     let path_rows = f64::from_bits(join_host::structs::tail::path_costs(jd.path.cast())?[0]);
@@ -389,7 +388,7 @@ fn dim_load_at(
     let fact_rows = f64::from_bits(join_host::structs::relation_size(sh.fact.cast())?[0]);
     let p1 = join_host::structs::tail::path_costs(path.as_ptr().cast())?;
     let read_cost =
-        f64::from_bits(join_host::ext::read_cost(root.as_ptr().cast(), path.as_ptr().cast(), sh.fact.cast())?);
+        crate::plan::pb::read_plan::export_read_cost(root.as_ptr().cast(), path.as_ptr().cast(), sh.fact.cast())?;
     Ok(dim_load_cost(d.mode, d.nkeys, !d.on.is_null(), fact_rows, f64::from_bits(p1[0]), read_cost, 2.0 * cpu_op))
 }
 /// Joins lookup tables with each other where that is cheaper, and returns those that went into another one.

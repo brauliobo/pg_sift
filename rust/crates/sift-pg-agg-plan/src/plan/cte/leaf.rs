@@ -9,7 +9,7 @@ use crate::plan::cte::stats_slot::StatsSlot;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::{pg, snapshot};
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::PgNode;
@@ -57,22 +57,16 @@ pub fn cstr_eq_ref(
     if a == b {
         return true;
     }
-    let bytes = |p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>| match p {
-        None => &[][..],
-        // SAFETY: `PgRef<'_, c_char>` borrows a live NUL-terminated PG C string.
-        Some(r) => unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) },
-    };
-    bytes(a) == bytes(b)
+    name_bytes(a) == name_bytes(b)
 }
 
 /// Compares a nullable NUL-terminated PG C string handle against a Rust `&str` without allocation.
 #[inline]
 pub fn cstr_eq_str(a: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>, b: &str) -> bool {
-    match a {
-        None => b.is_empty(),
-        // SAFETY: `PgRef<'_, c_char>` borrows a live NUL-terminated PG C string.
-        Some(r) => unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) == b.as_bytes() },
-    }
+    name_bytes(a) == b.as_bytes()
+}
+fn name_bytes(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> &[u8] {
+    p.map_or(&[], |r| unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) })
 }
 
 /// Reads a nullable C string address into a stack-backed `SmallStr` (zero heap alloc for PG names).
@@ -85,25 +79,12 @@ pub fn small_cstr_u64(p: u64) -> sift_host::SmallStr {
 /// Reads a nullable C string handle into a stack-backed `SmallStr` (zero heap alloc for PG names).
 #[inline]
 pub fn small_cstr_ref(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> sift_host::SmallStr {
-    let Some(r) = p else {
-        return sift_host::SmallStr::new();
-    };
-    // SAFETY: `PgRef<'_, c_char>` borrows a live NUL-terminated PG C string.
-    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) };
-    sift_host::SmallStr::from_str_lossy_bytes(bytes)
+    sift_host::SmallStr::from_str_lossy_bytes(name_bytes(p))
 }
 
 /// Reads a nullable C string handle into an owned Rust `String`.
 pub fn cstr_string(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> String {
-    let Some(r) = p else {
-        return String::new();
-    };
-    // SAFETY: `PgRef<'_, c_char>` borrows a live NUL-terminated PG C string.
-    let cstr = unsafe { CStr::from_ptr(r.as_ptr().cast_const()) };
-    match cstr.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => cstr.to_string_lossy().into_owned(),
-    }
+    String::from_utf8_lossy(name_bytes(p)).into_owned()
 }
 
 /// Runs a closure with a temporary NUL-terminated C string pointer.

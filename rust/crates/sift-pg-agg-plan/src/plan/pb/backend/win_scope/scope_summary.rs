@@ -1,5 +1,6 @@
 use super::*;
 use crate::plan::fuse::show::scope_const_keys;
+use crate::plan::host::client::list_ptrs;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::{inspect, invoke, operations, pg};
 use core::ffi::c_void;
@@ -290,10 +291,10 @@ pub(crate) fn join_equivalence(
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let ecs = field_pointer(rt, FD_PLANNERINFO_EQ_CLASSES);
     let s2 = pg::bms_singleton(count)?;
-    for ec in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ecs.cast()) } {
+    for ec in list_ptrs(ecs) {
         let ms = field_pointer(ec, FD_EQUIVALENCECLASS_EC_MEMBERS);
         let (mut ky, mut ot) = (ptr::null_mut(), ptr::null_mut());
-        for em in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
+        for em in list_ptrs(ms) {
             let ex = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_EXPR);
             let er = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_RELIDS);
             let v = pg::ast_strip_relabel(ex);
@@ -328,7 +329,7 @@ pub(crate) fn join_kind(sj: *mut sift_abi::PgNode) -> (*mut sift_abi::PgBitmapse
 }
 pub(crate) fn join_keys(root: *mut sift_abi::PgNode, count: i64, index: i64) -> bool {
     let ecs = field_pointer(root, FD_PLANNERINFO_EQ_CLASSES);
-    for ec in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ecs.cast()) } {
+    for ec in list_ptrs(ecs) {
         let hc = fd_get(ec, FD_EQUIVALENCECLASS_EC_HAS_CONST);
         let hv = fd_get(ec, FD_EQUIVALENCECLASS_EC_HAS_VOLATILE);
         let ms = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_MEMBERS);
@@ -336,7 +337,7 @@ pub(crate) fn join_keys(root: *mut sift_abi::PgNode, count: i64, index: i64) -> 
             continue;
         }
         let (mut ky, mut ot) = (false, false);
-        for em in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
+        for em in list_ptrs(ms) {
             let v = pg::ast_strip_relabel(field_pointer(em, FD_EQUIVALENCEMEMBER_EM_EXPR));
             if node_tags(v, false).1 == 6 && read::var_levelsup(v) == 0 {
                 let vn = fd_get(v, FD_VAR_VARNO);

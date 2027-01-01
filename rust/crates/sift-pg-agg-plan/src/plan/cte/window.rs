@@ -1,40 +1,56 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::bridge::pg_ast::{PgCteHost, from_ptr, to_ptr};
-use crate::plan::pb::backend::run::path_properties as pg;
+use crate::plan::bridge::query_tree::PlannerTree;
+use crate::plan::cte::exports::{sift_cte_planner_replaces, sift_cte_quals_ec_safe};
+use crate::plan::host::pg;
+use crate::plan::pb::backend::run::path_properties;
+use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_plan_ir::cte::window_driver::{CteWindowHost, WinTleInfo};
-use sift_plan_ir::pg_ast::{PgPtr, list_ptrs};
-impl CteWindowHost for PgCteHost {
-    fn pull_vars(&mut self, n: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = from_ptr(pg::window_vars(to_ptr(n).cast())?);
-        Ok(list_ptrs(self, lp).to_vec())
+use sift_plan_ir::pg_ast::PgVarInfo;
+
+impl CteWindowHost for PlannerTree<'_> {
+    fn pull_vars(&mut self, n: Self::Node) -> Result<Vec<PgVarInfo>, SiftError> {
+        let list = unsafe { PgListRef::<PgNode>::from_raw(path_properties::window_vars(n.as_ptr())?.cast()) };
+        Ok(list.iter().flatten().map(crate::plan::bridge::pg_ast::var_snapshot).collect())
     }
-    fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = from_ptr(pg::and_clauses(to_ptr(quals).cast())?);
-        Ok(list_ptrs(self, lp).to_vec())
+    fn and_clauses(&mut self, quals: Option<Self::Node>) -> Result<Self::List, SiftError> {
+        let clauses = pg::ast_ands_implicit(quals.map_or(core::ptr::null_mut(), PgRef::as_ptr))?;
+        Ok(unsafe { PgListRef::from_raw(clauses.cast()) })
     }
-    fn tle_by_resno(&self, tlist: PgPtr, resno: i16) -> WinTleInfo {
-        pg::window_target(to_ptr(tlist).cast(), resno)
+    fn tle_by_resno(&self, tlist: Self::List, resno: i16) -> Option<WinTleInfo<Self::Node>> {
+        path_properties::window_target(tlist, resno)
     }
-    fn has_outer_ref(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        pg::outer_ref(to_ptr(n).cast())
+    fn has_outer_ref(&mut self, n: Self::Node) -> Result<bool, SiftError> {
+        crate::ile::safety::outer_refs_node_impl(n.as_ptr(), 0)
     }
-    fn planner_replaces(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        pg::planner_replaces(to_ptr(n).cast())
+    fn planner_replaces(&mut self, n: Self::Node) -> Result<bool, SiftError> {
+        sift_cte_planner_replaces(Some(n))
     }
-    fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(from_ptr(pg::sort_expression(to_ptr(sgc).cast(), to_ptr(tlist).cast())?))
+    fn replaces_targets(&mut self, list: Self::List) -> Result<bool, SiftError> {
+        sift_cte_planner_replaces(unsafe { PgRef::from_raw(list.as_ptr().cast()) })
     }
-    fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
-        pg::safe_quals(to_ptr(quals).cast(), flags)
+    fn sgc_expr(&mut self, sgc: Self::Node, tlist: Self::List) -> Result<Option<Self::Node>, SiftError> {
+        let expr = pg::sort_expression(sgc.as_ptr(), tlist.as_ptr().cast())?;
+        Ok(unsafe { PgRef::from_raw(expr) })
     }
-    fn contain_window_func(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        pg::contains_window(to_ptr(n).cast())
+    fn equal(&mut self, a: Self::Node, b: Self::Node) -> Result<bool, SiftError> {
+        Ok(pg::ast_equal(a.as_ptr(), b.as_ptr())? != 0)
     }
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        pg::inlined(to_ptr(cte).cast())
+    fn quals_ec_safe(&mut self, quals: Option<Self::Node>, flags: u8) -> Result<bool, SiftError> {
+        sift_cte_quals_ec_safe(quals, flags)
     }
-    fn folded_query_cached(&mut self, cache: PgPtr, q: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(from_ptr(pg::folded_query(to_ptr(cache), to_ptr(q).cast())?))
+    fn contain_window_func(&mut self, n: Self::Node) -> Result<bool, SiftError> {
+        Ok(pg::ast_window(n.as_ptr())? != 0)
+    }
+    fn cte_inlined(&mut self, cte: Self::Node) -> Result<bool, SiftError> {
+        path_properties::inlined(cte.as_ptr())
+    }
+    fn folded_query_cached(
+        &mut self,
+        cache: Option<Self::Node>,
+        q: Self::Node,
+    ) -> Result<Option<Self::Node>, SiftError> {
+        self.cached_query(super::exports::opt_pg(cache), Some(q))
     }
 }

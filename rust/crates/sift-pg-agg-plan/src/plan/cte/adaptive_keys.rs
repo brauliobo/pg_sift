@@ -19,7 +19,7 @@ use crate::plan::cte::leaf::{
     is_adaptive_routing_active, node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_slice, with_cstr,
 };
 use crate::plan::cte::stats_slot::{StatsSlot, probe_once_relation_stats};
-use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
+use crate::plan::cte::tree::{borrowed_children, make_int_const, make_tle, make_var};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
@@ -95,10 +95,9 @@ fn shift_lifted_cte_levels(node: Option<PgRef<'_, PgNode>>, lifted: &[String], d
     pg::ast_check_stack()?;
     let (_, k, _) = node_tags(node_p);
     if k == NK_QUERY {
-        let kids = walk_children(node_p, true, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES)?;
+        let kids = borrowed_children(node, true, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES)?;
         for c in kids {
-            // SAFETY: children of a live `Query` are live PG nodes.
-            shift_lifted_cte_levels(unsafe { PgRef::from_raw(c) }, lifted, depth + 1)?;
+            shift_lifted_cte_levels(Some(c), lifted, depth + 1)?;
         }
         return Ok(());
     }
@@ -118,9 +117,8 @@ fn shift_lifted_cte_levels(node: Option<PgRef<'_, PgNode>>, lifted: &[String], d
         }
         return Ok(());
     }
-    for c in walk_children(node_p, false, 0)? {
-        // SAFETY: children of a live expression node are live PG nodes.
-        shift_lifted_cte_levels(unsafe { PgRef::from_raw(c) }, lifted, depth)?;
+    for c in borrowed_children(node, false, 0)? {
+        shift_lifted_cte_levels(Some(c), lifted, depth)?;
     }
     Ok(())
 }

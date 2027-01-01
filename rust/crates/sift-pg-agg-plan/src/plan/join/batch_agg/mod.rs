@@ -107,7 +107,7 @@ pub fn path_has_sift(
     }
     let p0 = join_host::complex::tail::path_info(p)?;
     let tag = (p0[0] & 0xff) as u32;
-    if tag == 13 && (join_host::ext::tail::custom_path(p)?[0] & 32) != 0 {
+    if tag == 13 && (join_host::ext::tail::custom_path(unsafe { sift_pg_base::pg::planner::live(p)? })?.0 & 32) != 0 {
         return Ok(true);
     }
     let sub = if let Some(pr) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()) } {
@@ -400,14 +400,14 @@ pub extern "C" fn sift_agg_batch_agg_paths(
                     q = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(next.cast()) };
                 }
                 if let Some(qr) = q {
-                    if (join_host::ext::tail::custom_path(qr.as_ptr().cast())?[0] & 32) != 0 {
+                    if (join_host::ext::tail::custom_path(qr)?.0 & 32) != 0 {
                         has_native = true;
                         break;
                     }
                 }
             }
         }
-        let gexprs = join_host::ext::group_exprs_of(r.cast())?;
+        let gexprs = crate::plan::pb::core::group_exprs_of_rs(r.cast())?;
         let gucs = pg_cost_gucs()?;
         let r0 = join_host::structs::planner(r.cast())?;
         let q0 = join_host::structs::query_flags(r0[0])?;
@@ -419,7 +419,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             | (u32::from(gucs.sift_planning_without_sift_agg) << 1)
             | (u32::from((q0[0] & 0xff) != 1) << 2)
             | (u32::from(q1[3] != 0) << 3)
-            | (u32::from(join_host::ext::query_has_rls_root(r.cast())? != 0) << 4)
+            | (u32::from(crate::ile::safety::query_has_rls_root_impl(r.cast())?) << 4)
             | (u32::from(((r0[3] >> 2) & 1) != 0) << 5)
             | (u32::from(((q0[0] >> 14) & 1) != 0) << 6)
             | (u32::from(((q0[0] >> 9) & 1) != 0) << 7)
@@ -526,8 +526,8 @@ pub fn bagg_plan_path(
         tlist_r.as_ptr().cast::<sift_abi::PgNode>(),
         custom_plans_r.as_ptr().cast::<sift_abi::PgNode>(),
     );
-    let cp = join_host::ext::tail::custom_path(best)?;
-    let priv_l = crate::pg::node_ptr(cp[2]);
+    let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
+    let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<sift_abi::PgNode>());
     let ctlist = u64_p(join_host::structs::tail::plan(list_first(custom_plans.cast())?.cast())?.1);
     let mut rctx = RemapOuterCtx { hdr: ExprCbHeader::for_mutate::<RemapOuterCtx>(), tlist: ctlist };
     let mut keys_out = 0u64;
@@ -580,7 +580,7 @@ pub fn bagg_plan_path(
         2,
         tlist,
         list_nth(priv_l.cast(), 3)?.cast(),
-        cp[3],
+        u64::from(cp.flags()),
         custom_plans,
         list_first(priv_l.cast())?.cast(),
         cpriv,

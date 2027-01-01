@@ -1,3 +1,4 @@
+use crate::plan::host::client::list_ptrs;
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod range_win;
@@ -303,7 +304,7 @@ pub(crate) fn scope_index(sp: *mut sift_abi::PgNode, ix: *mut HostIndexOptInfo) 
     if !bind_ops(sp, ioid, 0)? {
         return Ok(false);
     }
-    for pr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pred.cast()) } {
+    for pr in list_ptrs(pred) {
         if node_tags(pr, false).1 != 11
             || fd_get(pr, FD_NULLTEST_NULLTESTTYPE) != 0
             || fd_get(pr, FD_NULLTEST_ARGISROW) != 0
@@ -351,7 +352,7 @@ pub(crate) fn bind_index(
     let mut bs = ptr::null_mut();
     if oid != to {
         let il = field_pointer(rl, FD_RELOPTINFO_INDEXLIST);
-        for cd in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(il.cast()) } {
+        for cd in list_ptrs(il) {
             let coid = fd_get(cd, FD_INDEXOPTINFO_INDEXOID);
             let cpr = fd_get(cd, FD_INDEXOPTINFO_INDPRED);
             let cpk = fd_get(cd, FD_INDEXOPTINFO_PREDOK);
@@ -432,7 +433,7 @@ pub(crate) fn union_column(query: *mut sift_abi::PgNode, group: *mut sift_abi::P
     let art = fd_ptr(aq, FD_QUERY_RTABLE);
     let lrel = fd_get(group, FD_SIFTSCOPELEG_REL);
     let lkey = fd_get(group, FD_SIFTSCOPELEG_KEY);
-    for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) } {
+    for te in list_ptrs(tl) {
         let ex = read::tle_expr(te).cast::<c_void>();
         if node_tags(ex.cast_const().cast(), false).1 == 6 && read::var_attno(ex) == lkey {
             let vr = list_node(art.cast(), read::var_no(ex) as i64 - 1);

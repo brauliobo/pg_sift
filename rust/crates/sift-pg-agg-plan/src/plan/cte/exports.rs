@@ -2,6 +2,7 @@ use crate::guard;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_append};
 use crate::plan::bridge::pg_ast::{from_ptr, to_ptr};
+use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::adaptive_keys::{
     adaptive_branch_rs, probe_once_begin_rs, probe_once_end_rs, probe_once_open_rs, try_adaptive_key_plan_rs,
 };
@@ -10,14 +11,13 @@ use crate::plan::cte::cols_api::{
     resolve_datum_col_rs,
 };
 use crate::plan::cte::engines::run_resolve_rte_values_rows_rs;
-use crate::plan::cte::fold::folded_query_cached_rs;
 use crate::plan::cte::gsets_prune::window_isolates_key_rs;
 use crate::plan::cte::hoist::{hit_deferred_fences_rs, wrap_rte_offset_zero_rs};
 use crate::plan::cte::lateral::{
     lateral_drop_unused_rs, lateral_inline_laterals_rs, lateral_inline_mappings_rs, lateral_place_dimension_unnests_rs,
     lateral_raising_ok_rs,
 };
-use crate::plan::cte::leaf::{folded_cache_new, join_origins_new, p_list_free};
+use crate::plan::cte::leaf::{folded_cache_new, p_list_free};
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::read::run_cte_readers_raise_alike_rs;
 use crate::plan::cte::scan::{plan_has_repeated_lateral_work_rs, tuplestore_cost_rs};
@@ -35,7 +35,7 @@ use sift_plan_ir::cte::hoist_driver::{
     run_collect_deferred_fences, run_hoist_in_body_and_deps, run_join_needs_deferred_fence, run_needs_materialization,
     run_prepare_safe_queries, run_restore_deferred_fences, run_tag_deferred_fences, run_wrap_deferred_fences,
 };
-use sift_plan_ir::cte::join_order_driver::{run_join_orders_match, run_test_unmapped_cte_scan};
+use sift_plan_ir::cte::join_order_driver::run_test_unmapped_cte_scan;
 use sift_plan_ir::cte::join_pin_driver::{run_mark_join_origins, run_restore_join_origins, run_tag_join_inputs};
 use sift_plan_ir::cte::projection_driver::{run_prepare_filters, run_prune_materialized_outputs};
 use sift_plan_ir::cte::props_driver::{SPINE_NONEMPTY, run_func_series_nonempty, run_series_nonempty_ex};
@@ -50,7 +50,7 @@ fn opt_ptr(r: Option<PgRef<'_, PgNode>>) -> *mut PgNode {
     r.map_or(ptr::null_mut(), PgRef::as_ptr)
 }
 #[inline]
-fn opt_pg(r: Option<PgRef<'_, PgNode>>) -> PgPtr {
+pub(super) fn opt_pg(r: Option<PgRef<'_, PgNode>>) -> PgPtr {
     from_ptr(opt_ptr(r))
 }
 pub unsafe extern "C" fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32 {
@@ -108,10 +108,14 @@ pub fn sift_agg_place_dimension_unnests(q: Option<PgRef<'_, PgNode>>) -> Result<
     lateral_place_dimension_unnests_rs(crate::plan::join::pg::u64_pm(opt_ptr(q)))
 }
 pub unsafe extern "C" fn sift_agg_plain_grouping_sets(q: *mut sift_abi::PgNode) {
-    planner_entry(|| run_plain_grouping_sets(&mut PgCteHost, from_ptr(q)))
+    planner_entry(|| unsafe {
+        crate::plan::bridge::query_tree::with_query(q, |tree, root| run_plain_grouping_sets(tree, root))
+    })
 }
 pub unsafe extern "C" fn sift_agg_prune_grouping_sets(q: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| run_prune_grouping_sets(&mut PgCteHost, from_ptr(q)))
+    planner_entry(|| unsafe {
+        crate::plan::bridge::query_tree::with_query(q, |tree, root| run_prune_grouping_sets(tree, root))
+    })
 }
 pub fn sift_cte_collect_deferred_fences(
     r: Option<PgRef<'_, PgNode>>,
@@ -131,17 +135,11 @@ pub unsafe extern "C" fn sift_cte_float_agg_ok(a: *mut sift_abi::PgNode, q: *mut
     planner_entry(|| run_float_agg_ok(&mut PgCteHost, from_ptr(a), from_ptr(q), qa))
 }
 pub fn sift_cte_fold_consts(n: Option<PgRef<'_, PgNode>>) -> Result<(bool, *mut PgNode), SiftError> {
-    let (ok, value) = run_fold_consts(&mut PgCteHost, opt_pg(n), 0, 0)?;
-    Ok((ok, value.node()))
+    let (ok, value) = run_fold_consts(&mut PlannerTree::default(), n, 0, 0)?;
+    Ok((ok, value.map_or(core::ptr::null_mut(), PgRef::as_ptr)))
 }
 pub unsafe extern "C" fn sift_cte_folded_cache() -> *mut sift_abi::PgNode {
     planner_entry(|| folded_cache_new().map(to_ptr))
-}
-pub fn sift_cte_folded_query_cached(
-    fc: Option<PgRef<'_, PgNode>>,
-    q: Option<PgRef<'_, PgNode>>,
-) -> Result<*mut PgNode, SiftError> {
-    folded_query_cached_rs(opt_pg(fc), opt_pg(q)).map(to_ptr)
 }
 pub fn func_series_nonempty(series: PgPtr) -> Result<bool, SiftError> {
     run_func_series_nonempty(&mut PgCteHost, series)
@@ -267,13 +265,6 @@ pub fn sift_cte_restore_deferred_fences(f: Option<PgRef<'_, PgNode>>) {
 pub unsafe extern "C" fn sift_cte_restore_join_origins(s: *mut sift_abi::PgNode, o: *mut sift_abi::PgNode) {
     planner_entry(|| run_restore_join_origins(&mut PgCteHost, from_ptr(s), from_ptr(o)))
 }
-pub fn sift_cte_same_join_order(
-    p: Option<PgRef<'_, PgNode>>,
-    r: Option<PgRef<'_, PgNode>>,
-    o: Option<PgRef<'_, PgNode>>,
-) -> Result<bool, SiftError> {
-    run_join_orders_match(&mut PgCteHost, opt_pg(p), opt_pg(r), opt_pg(o), false)
-}
 pub fn sift_cte_scope_key(
     c: Option<PgRef<'_, PgNode>>,
     ow: Option<PgRef<'_, PgNode>>,
@@ -282,13 +273,6 @@ pub fn sift_cte_scope_key(
     fc: Option<PgRef<'_, PgNode>>,
 ) -> Result<bool, SiftError> {
     run_cte_scope_key(&mut PgCteHost, opt_pg(c), opt_pg(ow), opt_pg(t), opt_pg(sq), opt_pg(fc))
-}
-pub fn sift_cte_swapped_join_order(
-    p: Option<PgRef<'_, PgNode>>,
-    r: Option<PgRef<'_, PgNode>>,
-    o: Option<PgRef<'_, PgNode>>,
-) -> Result<bool, SiftError> {
-    run_join_orders_match(&mut PgCteHost, opt_pg(p), opt_pg(r), opt_pg(o), true)
 }
 pub fn sift_cte_tag_deferred_fences(f: Option<PgRef<'_, PgNode>>, s: Option<PgRef<'_, PgNode>>) {
     run_tag_deferred_fences(&mut PgCteHost, opt_pg(f), opt_pg(s));
@@ -380,7 +364,11 @@ pub unsafe extern "C" fn sift_rs_cte_test_unmapped(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            *out = run_test_unmapped_cte_scan(&mut PgCteHost, PgPtr::new(plan), PgPtr::new(stmt), join_origins_new()?)?;
+            *out = run_test_unmapped_cte_scan(
+                &mut super::join_order::JoinPlans(&super::leaf::JoinOriginsRs::default()),
+                PgRef::from_raw(plan),
+                PgRef::from_raw(stmt),
+            )?;
             Ok(())
         })
     }

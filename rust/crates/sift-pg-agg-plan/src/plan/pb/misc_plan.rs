@@ -13,6 +13,7 @@ use super::{
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
+use crate::plan::host::client::{list_oids, list_ptrs};
 use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
@@ -68,7 +69,7 @@ pub fn plan_top_arm_used_rs(p: *const sift_abi::PgNode, arm: u32) -> bool {
             _ => return false,
         }
     };
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((kids).cast()) } {
+    for item in list_ptrs(kids) {
         if plan_top_arm_used_rs(item, arm) {
             return true;
         }
@@ -96,7 +97,7 @@ fn collect_derived_scan(
         push_unique_u32(oids, proj_oid);
         push_unique_u32(ams, proj_am);
     }
-    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid((scope_oids_list).cast()) } {
+    for oid in list_oids(scope_oids_list) {
         if oid != 0 {
             push_unique_u32(oids, oid);
             push_unique_u32(ams, scope_am);
@@ -145,10 +146,10 @@ fn collect_derived_node(
         let pe = query::tail::plan_extra(plan);
         kids = pe.children;
     }
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((kids).cast()) } {
+    for item in list_ptrs(kids) {
         collect_derived_node(item, subplans, scratch, oids, ams)?;
     }
-    for sp in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((init_plan).cast()) } {
+    for sp in list_ptrs(init_plan) {
         let plan_id = query::node_fields::subplan_id(sp) as i32;
         if plan_id > 0 {
             collect_derived_node(list_nth(subplans.cast(), plan_id - 1), subplans, scratch, oids, ams)?;
@@ -166,7 +167,7 @@ pub fn stmt_collect_derived_rs(ps: *const sift_abi::PgNode) -> Result<(Vec<u32>,
     let subplans = psi.subplans;
     let res = (|| -> Result<(), SiftError> {
         collect_derived_node(plan_tree, subplans, scratch.cast(), &mut oids, &mut ams)?;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((subplans).cast()) } {
+        for item in list_ptrs(subplans.cast()) {
             collect_derived_node(item, subplans, scratch.cast(), &mut oids, &mut ams)?;
         }
         Ok(())

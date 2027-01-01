@@ -3,9 +3,9 @@ use super::backend::query;
 use super::refuse::agg_refuse_rs;
 use crate::plan::consts::{AGG_REFUSE_JOIN, CMD_SELECT, CTE_MAX_COPIES, CTE_MAX_NESTED_COPIES};
 use crate::plan::cte::trial::sift_rs_cte_copy_cap;
+use crate::plan::host::client::list_ptrs;
 use crate::plan::pb::leaf::pb_slice_ro;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
 fn plain_agg_cte_body(body: *const sift_pg_sys::pg::Query) -> bool {
     let qi = query::query_info(body as *mut sift_abi::PgNode);
     let ql = query::query_lists(body.cast());
@@ -27,9 +27,9 @@ pub fn cte_inline_ctes_impl(
     let gf = query::guc_flags();
     let scope_en = (gf.flags & (1 << 3)) != 0;
     if !scope_only && scope_en {
-        'outer: for wi in unsafe { list_iter_ptr::<sift_abi::PgNode>(with_qs.cast()) } {
+        'outer: for wi in list_ptrs(with_qs) {
             let ql = query::query_lists(wi.cast());
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ql.ctes.cast()) } {
+            for item in list_ptrs(ql.ctes) {
                 if backend::cte_gsets::cte_dependencies::prepare_proof(wi, item.cast(), w, mark_dimensions)?
                     && !mark_dimensions
                 {

@@ -85,8 +85,8 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             9 => return join_host::structs::operator(p_u64(a)),
             10 => out[0] = join_host::structs::expression_type(p_u64(a))?[0],
             11 => out[0] = join_host::variables(p_u64(a), p_u64(b), 0)?[0],
-            12 => out[0] = join_host::ext::is_plain_var(p_u64(a))?[0],
-            13 => out[0] = join_host::ext::strip_relabel_const(a)?[0],
+            12 => out[0] = u64_p(crate::plan::bridge::ast_helpers::plain_var_impl(p_u64(a))),
+            13 => out[0] = u64_p(crate::plan::host::inlines::sift_strip_relabel_const(p_u64(a))),
             14 => out[0] = join_host::volatile(a)?,
             15 => out[0] = join_host::has_vars(a)?,
             16 => out[0] = join_host::subplans(a)?,
@@ -126,9 +126,17 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 out[1] = r0[2];
             }
             25 => return join_host::structs::restriction(p_u64(a), 0),
-            26 => out[0] = join_host::ext::planned_qual_may_raise(p_u64(a), b)?,
-            27 => out[0] = join_host::ext::planned_expr_may_raise(p_u64(a), p_u64(b))?,
-            28 => out[0] = join_host::ext::planned_rinfos_may_raise(a, p_u64(b))?,
+            26 => {
+                out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
+                    p_u64(a),
+                    crate::pg::node_ptr(b),
+                    core::ptr::null_mut(),
+                )?)
+            }
+            27 => out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_impl(p_u64(a), p_u64(b))?),
+            28 => {
+                out[0] = u64::from(crate::ile::safety::planned_rinfos_may_raise_impl(crate::pg::u64_ptr(a), p_u64(b))?)
+            }
             29 => out[0] = u64::from(crate::plan::pb::join_star::join_dim_quals_raise_rs(p_u64(a), p_u64(b))?),
             30 => {
                 let sh = &*pc_u64::<CSiftAggJoinShape>(a);
@@ -209,9 +217,13 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             }
             34 => {
                 out[0] = if a != 0 {
-                    join_host::ext::planned_expr_may_raise_after(p_u64(a), p_u64(b), ptr::null_mut())?
+                    u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
+                        p_u64(a),
+                        p_u64(b),
+                        ptr::null_mut(),
+                    )?)
                 } else {
-                    join_host::ext::node_may_raise(p_u64(b))?
+                    u64::from(crate::ile::safety::node_may_raise_impl(p_u64(b))?)
                 };
             }
             36 => {
@@ -290,7 +302,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 let s = join_host::operator_strategy(a, opf)? as i64 as i32;
                 out[0] = (if c != 0 && s != 0 { bt_commute(s) } else { s }) as i64 as u64;
             }
-            56 => out[0] = join_host::ext::pgexpr_plan_ok(p_u64(a), p_u64(b))?,
+            56 => out[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(p_u64(a), p_u64(b))?),
             57 => out[0] = join_host::structs::relation_paths(p_u64(a))?[3],
             58 => return join_host::structs::tail::path_params(a),
             _ => {}
@@ -375,7 +387,7 @@ pub(crate) fn handle_shared_ext(
             }
             let self_ref = ((rte0.0 >> 10) & 1) != 0;
             let sub = if rtekind == 6 && !self_ref {
-                join_host::ext::cte_root(a.cast(), rr[1])?.cast()
+                crate::plan::pb::cost_share::export_cte_root(a.cast(), rr[1])?.cast()
             } else if rtekind == 1 && !rr[0].is_null() {
                 p_u64::<u8>(join_host::structs::relation_subquery(rr[0])?[0])
             } else {
@@ -389,7 +401,7 @@ pub(crate) fn handle_shared_ext(
                     if !te.is_null() {
                         let ti = join_host::structs::target(te)?;
                         if ti[2] == 0 {
-                            let next = join_host::ext::is_plain_var(p_u64(ti[0]))?[0];
+                            let next = u64_p(crate::plan::bridge::ast_helpers::plain_var_impl(p_u64(ti[0])));
                             if next != 0 && (join_host::structs::variable(p_u64(next))?[1] as u32) == vartype {
                                 out[0] = 2;
                                 out[1] = u64_p(sub);

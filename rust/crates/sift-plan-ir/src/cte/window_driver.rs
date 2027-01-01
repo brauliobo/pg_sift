@@ -6,31 +6,36 @@ use crate::pg_ast::{
     EC_ALLOW_IS_NULL, EC_ALLOW_NON_HASH_OP, PG_JOIN_FULL, PG_NODE_CONST, PG_NODE_JOIN_EXPR, PG_NODE_QUERY,
     PG_NODE_RANGE_TBL_REF, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS, PG_Q_HAS_LIMIT,
     PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW,
-    PG_Q_SELECT, PG_RTE_CTE, PG_RTE_LATERAL, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr,
-    RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W, RT_WHOLE, find_cte_by_name, list_ptrs, rte_at,
+    PG_Q_SELECT, PG_RTE_CTE, PG_RTE_LATERAL, PG_RTE_SEC_QUALS, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgVarInfo, QueryTree,
+    RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W, RT_WHOLE,
 };
 
 /// Result of looking up a `TargetEntry` by `resno`.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct WinTleInfo {
-    pub found: bool,
+#[derive(Copy, Clone, Debug)]
+pub struct WinTleInfo<N> {
     pub resjunk: bool,
     pub ressortgroupref: u32,
-    pub expr: PgPtr,
+    pub expr: N,
 }
 
 /// Host callbacks required by `cte_window_driver`.
-pub trait CteWindowHost: PgAstRead {
-    fn has_outer_ref(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
-    fn planner_replaces(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
-    fn tle_by_resno(&self, tlist: PgPtr, resno: i16) -> WinTleInfo;
-    fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, Self::Error>;
-    fn pull_vars(&mut self, n: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, Self::Error>;
-    fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    fn contain_window_func(&mut self, n: PgPtr) -> Result<bool, Self::Error>;
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, Self::Error>;
-    fn folded_query_cached(&mut self, cache: PgPtr, q: PgPtr) -> Result<PgPtr, Self::Error>;
+pub trait CteWindowHost: QueryTree {
+    fn has_outer_ref(&mut self, n: Self::Node) -> Result<bool, Self::Error>;
+    fn planner_replaces(&mut self, n: Self::Node) -> Result<bool, Self::Error>;
+    fn replaces_targets(&mut self, list: Self::List) -> Result<bool, Self::Error>;
+    fn tle_by_resno(&self, tlist: Self::List, resno: i16) -> Option<WinTleInfo<Self::Node>>;
+    fn sgc_expr(&mut self, sgc: Self::Node, tlist: Self::List) -> Result<Option<Self::Node>, Self::Error>;
+    fn equal(&mut self, a: Self::Node, b: Self::Node) -> Result<bool, Self::Error>;
+    fn pull_vars(&mut self, n: Self::Node) -> Result<Vec<PgVarInfo>, Self::Error>;
+    fn quals_ec_safe(&mut self, quals: Option<Self::Node>, flags: u8) -> Result<bool, Self::Error>;
+    fn and_clauses(&mut self, quals: Option<Self::Node>) -> Result<Self::List, Self::Error>;
+    fn contain_window_func(&mut self, n: Self::Node) -> Result<bool, Self::Error>;
+    fn cte_inlined(&mut self, cte: Self::Node) -> Result<bool, Self::Error>;
+    fn folded_query_cached(
+        &mut self,
+        cache: Option<Self::Node>,
+        q: Self::Node,
+    ) -> Result<Option<Self::Node>, Self::Error>;
 }
 
 /// Output of `run_window_subquery_props`.
@@ -42,37 +47,36 @@ pub struct WindowPropsResult {
     pub rt_flag: u8,
 }
 
-struct WindowQualsState {
-    window: PgPtr,
-    wrappers: Vec<PgPtr>,
-    wrapper_rtis: Vec<u32>,
+struct WindowQualsState<N> {
+    window: N,
+    wrappers: Vec<(N, u32, Option<N>)>,
     seen_cols: BTreeSet<i16>,
-    seen_exprs: Vec<PgPtr>,
+    seen_exprs: Vec<N>,
     simple: bool,
     pushable: bool,
     partition_col: bool,
 }
 
-fn window_quals_safe<H: CteWindowHost>(h: &mut H, quals: PgPtr) -> Result<bool, H::Error> {
+fn window_quals_safe<H: CteWindowHost>(h: &mut H, quals: H::Node) -> Result<bool, H::Error> {
     Ok(!h.has_outer_ref(quals)? && !h.planner_replaces(quals)? && !h.contain_volatile(quals)?)
 }
 
-fn attno_in_all_window_partitions<H: CteWindowHost>(h: &mut H, attno: i16, sub: PgPtr) -> Result<bool, H::Error> {
+fn attno_in_all_window_partitions<H: CteWindowHost>(h: &mut H, attno: i16, sub: H::Node) -> Result<bool, H::Error> {
     if attno <= 0 {
         return Ok(false);
     }
     let qi = h.query_info(sub);
-    let te = h.tle_by_resno(qi.tlist, attno);
-    if !te.found || te.resjunk {
+    let Some(te) = h.tle_by_resno(qi.tlist, attno) else { return Ok(false) };
+    if te.resjunk {
         return Ok(false);
     }
-    for wc in list_ptrs(h, qi.wclause) {
+    for wc in h.cells(qi.wclause).flatten() {
         let mut in_part = false;
-        for sgc in list_ptrs(h, h.wc_partition(wc)) {
+        for sgc in h.cells(h.wc_partition(wc)).flatten() {
             let sref = h.sgc_ref(sgc);
             let same = (te.ressortgroupref != 0 && sref == te.ressortgroupref) || {
                 let se = h.sgc_expr(sgc, qi.tlist)?;
-                h.equal(te.expr, se)?
+                if let Some(se) = se { h.equal(te.expr, se)? } else { false }
             };
             if same {
                 in_part = true;
@@ -89,8 +93,7 @@ fn attno_in_all_window_partitions<H: CteWindowHost>(h: &mut H, attno: i16, sub: 
 fn map_var_to_win_cols<H: CteWindowHost>(
     h: &mut H,
     attno: i16,
-    wraps: &[PgPtr],
-    wrap_rtis: &[u32],
+    wraps: &[(H::Node, u32, Option<H::Node>)],
     from_wrap: usize,
 ) -> Result<Option<BTreeSet<i16>>, H::Error> {
     if attno <= 0 {
@@ -98,26 +101,20 @@ fn map_var_to_win_cols<H: CteWindowHost>(
     }
     let mut cur = BTreeSet::new();
     cur.insert(attno);
-    for i in from_wrap..wraps.len() {
+    for &(wrap, rti, _) in &wraps[from_wrap..] {
         let mut next = BTreeSet::new();
-        let tlist = h.query_info(wraps[i]).tlist;
+        let tlist = h.query_info(wrap).tlist;
         for &att in &cur {
-            let te = h.tle_by_resno(tlist, att);
-            if !te.found
-                || te.resjunk
-                || h.contain_volatile(te.expr)?
-                || h.planner_replaces(te.expr)?
-                || h.has_outer_ref(te.expr)?
-            {
+            let Some(te) = h.tle_by_resno(tlist, att) else { return Ok(None) };
+            if te.resjunk || h.contain_volatile(te.expr)? || h.planner_replaces(te.expr)? || h.has_outer_ref(te.expr)? {
                 return Ok(None);
             }
             let vars = h.pull_vars(te.expr)?;
             if vars.is_empty() {
                 return Ok(None);
             }
-            for vp in vars {
-                let wv = h.var_info(vp);
-                if wv.levelsup != 0 || wv.varno != wrap_rtis[i] || wv.varattno <= 0 {
+            for wv in vars {
+                if wv.levelsup != 0 || wv.varno != rti || wv.varattno <= 0 {
                     return Ok(None);
                 }
                 next.insert(wv.varattno);
@@ -130,15 +127,15 @@ fn map_var_to_win_cols<H: CteWindowHost>(
 
 fn window_quals_status<H: CteWindowHost>(
     h: &mut H,
-    quals: PgPtr,
+    quals: Option<H::Node>,
     rti: u32,
     start: usize,
-    check: &mut WindowQualsState,
+    check: &mut WindowQualsState<H::Node>,
 ) -> Result<bool, H::Error> {
     check.simple &= h.quals_ec_safe(quals, EC_ALLOW_IS_NULL | EC_ALLOW_NON_HASH_OP)?;
     let clauses = h.and_clauses(quals)?;
     let win_tlist = h.query_info(check.window).tlist;
-    for c in clauses {
+    for c in h.cells(clauses).flatten() {
         if h.node_kind(c) == PG_NODE_CONST {
             continue;
         }
@@ -148,17 +145,16 @@ fn window_quals_status<H: CteWindowHost>(
         }
         check.simple &= vars.len() == 1;
         let mut pushable = true;
-        for vp in vars {
-            let v = h.var_info(vp);
+        for v in vars {
             if v.levelsup != 0 || v.varno != rti {
                 return Ok(false);
             }
-            let Some(cols) = map_var_to_win_cols(h, v.varattno, &check.wrappers, &check.wrapper_rtis, start)? else {
+            let Some(cols) = map_var_to_win_cols(h, v.varattno, &check.wrappers, start)? else {
                 return Ok(false);
             };
             for col in cols {
-                let te = h.tle_by_resno(win_tlist, col);
-                if !te.found || te.resjunk {
+                let Some(te) = h.tle_by_resno(win_tlist, col) else { return Ok(false) };
+                if te.resjunk {
                     return Ok(false);
                 }
                 let pcol = attno_in_all_window_partitions(h, col, check.window)?;
@@ -184,15 +180,20 @@ fn window_quals_status<H: CteWindowHost>(
     Ok(true)
 }
 
-fn window_input<H: CteWindowHost>(h: &mut H, q: PgPtr, rti: u32, stack: &mut Vec<PgPtr>) -> Result<PgPtr, H::Error> {
-    let Some(rte) = rte_at(h, q, rti) else {
-        return Ok(PgPtr::default());
+fn window_input<H: CteWindowHost>(
+    h: &mut H,
+    q: H::Node,
+    rti: u32,
+    stack: &mut Vec<H::Node>,
+) -> Result<Option<H::Node>, H::Error> {
+    let Some(rte) = h.rte_at(q, rti) else {
+        return Ok(None);
     };
     let info = h.rte_info(rte);
     if (info.flags & (PG_RTE_SEC_QUALS | PG_RTE_LATERAL)) != 0 {
-        return Ok(PgPtr::default());
+        return Ok(None);
     }
-    let mut sub = PgPtr::default();
+    let mut sub = None;
     if info.kind == PG_RTE_SUBQUERY {
         sub = info.subquery;
     } else if info.kind == PG_RTE_CTE
@@ -200,15 +201,15 @@ fn window_input<H: CteWindowHost>(h: &mut H, q: PgPtr, rti: u32, stack: &mut Vec
         && (info.ctelevelsup as usize) < stack.len()
     {
         let owner = stack[info.ctelevelsup as usize];
-        if let Some((cte, ci)) = find_cte_by_name(h, owner, &info.ctename)
+        if let Some((cte, ci)) = h.find_cte(owner, &info.ctename)
             && h.cte_inlined(cte)?
-            && h.node_kind(ci.ctequery) == PG_NODE_QUERY
+            && let Some(body) = ci.ctequery.filter(|&n| h.node_kind(n) == PG_NODE_QUERY)
         {
-            sub = ci.ctequery;
+            sub = Some(body);
             stack.drain(0..info.ctelevelsup as usize);
         }
     }
-    if sub.is_some() {
+    if let Some(sub) = sub {
         stack.insert(0, sub);
     }
     Ok(sub)
@@ -216,14 +217,12 @@ fn window_input<H: CteWindowHost>(h: &mut H, q: PgPtr, rti: u32, stack: &mut Vec
 
 fn window_over_full_join<H: CteWindowHost>(
     h: &mut H,
-    q: PgPtr,
-    stack: &mut Vec<PgPtr>,
-    folded_cache: PgPtr,
+    q: H::Node,
+    stack: &mut Vec<H::Node>,
+    folded_cache: Option<H::Node>,
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
-    if q.is_none() {
-        return Ok(false);
-    }
+
     let qi = h.query_info(q);
     const DISALLOWED: u32 = PG_Q_HAS_ROWMARKS
         | PG_Q_HAS_SETOPS
@@ -238,61 +237,53 @@ fn window_over_full_join<H: CteWindowHost>(
     if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & DISALLOWED) != 0 || h.contain_volatile(q)? {
         return Ok(false);
     }
-    let fq = h.folded_query_cached(folded_cache, q)?;
-    if fq.is_none() {
-        return Ok(false);
-    }
+    let Some(fq) = h.folded_query_cached(folded_cache, q)? else { return Ok(false) };
     let fqi = h.query_info(fq);
-    if fqi.having.is_some() || fqi.jointree.is_none() {
+    if fqi.having.is_some() {
         return Ok(false);
     }
-    let fj = h.join_info(fqi.jointree);
-    if h.list_len(fj.a) != 1 {
-        return Ok(false);
-    }
+    let Some(root) = fqi.jointree else { return Ok(false) };
+    let fj = h.join_info(root);
+    let Some(from) = h.single_from(root) else { return Ok(false) };
     if fj.quals.is_some() {
         if (qi.flags & PG_Q_HAS_WINDOW) != 0 {
             return Ok(false);
         }
-        return Ok(run_window_subquery_props_inner(h, q, fq, stack, false, 0, folded_cache, true)?.matched);
+        return Ok(run_window_subquery_props(h, q, fq, stack, false, 0, folded_cache, true)?.matched);
     }
-    let from = h.list_nth(fj.a, 0);
+
     let from_j = h.join_info(from);
     if from_j.kind == PG_NODE_JOIN_EXPR {
         return Ok(from_j.jtype == PG_JOIN_FULL);
     }
     if from_j.kind == PG_NODE_RANGE_TBL_REF && from_j.rti > 0 {
-        let sub = window_input(h, q, from_j.rti as u32, stack)?;
+        let Some(sub) = window_input(h, q, from_j.rti as u32, stack)? else { return Ok(false) };
         return window_over_full_join(h, sub, stack, folded_cache);
     }
     Ok(false)
 }
 
-fn run_window_subquery_props_inner<H: CteWindowHost>(
+pub fn run_window_subquery_props<H: CteWindowHost>(
     h: &mut H,
-    q: PgPtr,
-    f: PgPtr,
-    stack: &[PgPtr],
+    q: H::Node,
+    f: H::Node,
+    stack: &[H::Node],
     whole: bool,
     nrtable: u32,
-    folded_cache: PgPtr,
+    folded_cache: Option<H::Node>,
     want_post_join: bool,
 ) -> Result<WindowPropsResult, H::Error> {
     let qi = h.query_info(q);
     let fqi = h.query_info(f);
     const Q_BLOCKED: u32 = PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET | PG_Q_HAS_SETOPS | PG_Q_HAS_ROWMARKS | PG_Q_HAS_SRFS;
-    if (qi.flags & Q_BLOCKED) != 0 || fqi.having.is_some() || fqi.jointree.is_none() {
+    if (qi.flags & Q_BLOCKED) != 0 || fqi.having.is_some() {
         return Ok(WindowPropsResult::default());
     }
-    let fj = h.join_info(fqi.jointree);
-    if fj.quals.is_none() {
-        return Ok(WindowPropsResult::default());
-    }
-    let Some(f0) = h.list_single(fj.a) else {
-        return Ok(WindowPropsResult::default());
-    };
+    let Some(root) = fqi.jointree else { return Ok(WindowPropsResult::default()) };
+    let Some(quals) = h.join_info(root).quals else { return Ok(WindowPropsResult::default()) };
+    let Some(f0) = h.single_from(root) else { return Ok(WindowPropsResult::default()) };
     let first_from = h.join_info(f0);
-    if first_from.kind != PG_NODE_RANGE_TBL_REF || first_from.rti <= 0 || !window_quals_safe(h, fj.quals)? {
+    if first_from.kind != PG_NODE_RANGE_TBL_REF || first_from.rti <= 0 || !window_quals_safe(h, quals)? {
         return Ok(WindowPropsResult::default());
     }
 
@@ -300,37 +291,20 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
     let mut cur_q = f;
     let mut cur_rti = rti;
     let mut cur_stack = stack.to_vec();
-    let mut full_join = false;
-    let mut check = WindowQualsState {
-        window: PgPtr::default(),
-        wrappers: Vec::new(),
-        wrapper_rtis: Vec::new(),
-        seen_cols: BTreeSet::new(),
-        seen_exprs: Vec::new(),
-        simple: true,
-        pushable: false,
-        partition_col: false,
-    };
-
-    while cur_rti >= 1 && (cur_rti as usize) <= h.list_len(h.query_info(cur_q).rtable) {
+    let mut wrappers = Vec::new();
+    let window = loop {
         h.check_stack_and_int()?;
-        let sub = window_input(h, cur_q, cur_rti, &mut cur_stack)?;
-        if sub.is_none() {
-            break;
-        }
+        let Some(sub) = window_input(h, cur_q, cur_rti, &mut cur_stack)? else {
+            return Ok(WindowPropsResult::default());
+        };
         let sqi = h.query_info(sub);
         const SUB_BAD: u32 = PG_Q_HAS_ROWMARKS | PG_Q_HAS_SETOPS | PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET;
         if (sqi.flags & PG_Q_SELECT) == 0 || (sqi.flags & SUB_BAD) != 0 || h.contain_volatile(sub)? {
-            break;
+            return Ok(WindowPropsResult::default());
         }
-        let fsub = h.folded_query_cached(folded_cache, sub)?;
-        if fsub.is_none() {
-            break;
-        }
-        if (sqi.flags & PG_Q_HAS_WINDOW) != 0 && h.list_len(sqi.wclause) > 0 {
-            check.window = sub;
-            full_join = want_post_join && window_over_full_join(h, sub, &mut cur_stack, folded_cache)?;
-            break;
+        let Some(fsub) = h.folded_query_cached(folded_cache, sub)? else { return Ok(WindowPropsResult::default()) };
+        if (sqi.flags & PG_Q_HAS_WINDOW) != 0 && h.cells(sqi.wclause).len() > 0 {
+            break sub;
         }
         let fsub_qi = h.query_info(fsub);
         const WRAP_BAD: u32 = PG_Q_HAS_AGGS
@@ -340,61 +314,60 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
             | PG_Q_HAS_DISTINCT
             | PG_Q_HAS_SRFS
             | PG_Q_HAS_SUBLINKS;
-        if (sqi.flags & WRAP_BAD) != 0 || fsub_qi.having.is_some() || fsub_qi.jointree.is_none() {
-            break;
+        if (sqi.flags & WRAP_BAD) != 0 || fsub_qi.having.is_some() {
+            return Ok(WindowPropsResult::default());
         }
-        let fsub_j = h.join_info(fsub_qi.jointree);
-        let Some(next0) = h.list_single(fsub_j.a) else {
-            break;
+        let Some(root) = fsub_qi.jointree else { return Ok(WindowPropsResult::default()) };
+        let fsub_j = h.join_info(root);
+        let Some(next0) = h.single_from(root) else {
+            return Ok(WindowPropsResult::default());
         };
         let next_from = h.join_info(next0);
         if next_from.kind != PG_NODE_RANGE_TBL_REF || next_from.rti <= 0 {
-            break;
+            return Ok(WindowPropsResult::default());
         }
-        if fsub_j.quals.is_some() && !window_quals_safe(h, fsub_j.quals)? {
-            break;
+        if let Some(wq) = fsub_j.quals
+            && !window_quals_safe(h, wq)?
+        {
+            return Ok(WindowPropsResult::default());
         }
         cur_rti = next_from.rti as u32;
-        check.wrappers.push(fsub);
-        check.wrapper_rtis.push(cur_rti);
+        wrappers.push((fsub, cur_rti, fsub_j.quals));
         cur_q = fsub;
-    }
-
-    if check.window.is_none() || (nrtable > 0 && (rti < 1 || rti > nrtable)) {
+    };
+    if nrtable > 0 && rti > nrtable {
         return Ok(WindowPropsResult::default());
     }
-    let mut valid = window_quals_status(h, fj.quals, rti, 0, &mut check)?;
+    let full_join = want_post_join && window_over_full_join(h, window, &mut cur_stack, folded_cache)?;
+    let mut check = WindowQualsState {
+        window,
+        wrappers,
+        seen_cols: BTreeSet::new(),
+        seen_exprs: Vec::new(),
+        simple: true,
+        pushable: false,
+        partition_col: false,
+    };
+    let mut valid = window_quals_status(h, Some(quals), rti, 0, &mut check)?;
     for i in 0..check.wrappers.len() {
         if !valid {
             break;
         }
-        let wq = h.join_info(h.query_info(check.wrappers[i]).jointree).quals;
-        valid = window_quals_status(h, wq, check.wrapper_rtis[i], i + 1, &mut check)?;
+        let (_, rti, wq) = check.wrappers[i];
+        valid = window_quals_status(h, wq, rti, i + 1, &mut check)?;
     }
     if !valid || check.pushable || (!check.simple && (!full_join || check.partition_col)) {
         return Ok(WindowPropsResult::default());
     }
     let mut rt_flag = RT_UNCOND | if whole { RT_WHOLE } else { 0 };
     if (qi.flags & (PG_Q_HAS_ROWMARKS | PG_Q_HAS_SETOPS)) == 0
-        && !h.planner_replaces(qi.tlist)?
-        && !h.planner_replaces(qi.having)?
+        && !h.replaces_targets(qi.tlist)?
+        && match qi.having {
+            Some(n) => !h.planner_replaces(n)?,
+            None => true,
+        }
     {
         rt_flag |= RT_UNCOND_W | RT_LOCAL_UNCOND_W;
     }
     Ok(WindowPropsResult { matched: true, post_join_filter: !check.simple, rti, rt_flag })
-}
-
-/// Public entry for `sift_cte_window_subquery_props`.
-pub fn run_window_subquery_props<H: CteWindowHost>(
-    h: &mut H,
-    q: PgPtr,
-    f: PgPtr,
-    stack_list: PgPtr,
-    whole: bool,
-    nrtable: u32,
-    folded_cache: PgPtr,
-    want_post_join: bool,
-) -> Result<WindowPropsResult, H::Error> {
-    let stack = list_ptrs(h, stack_list);
-    run_window_subquery_props_inner(h, q, f, &stack, whole, nrtable, folded_cache, want_post_join)
 }

@@ -9,7 +9,6 @@ use crate::plan::qual::normalize::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -290,36 +289,6 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mu
         }
         plan.batch_ok = true;
         ok = crate::plan::rewrites::plan::compile_on_impl(plan, extra, groups)?;
-        Ok(())
-    });
-    ok
-}
-pub unsafe extern "C" fn sift_agg_compile_fact(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut c_void,
-    out_rel: *mut c_void,
-    ix: *mut c_void,
-    extra: *mut c_void,
-    spec: *mut c_void,
-    scan_tlist: *mut *mut PgList,
-) -> bool {
-    let mut ok = false;
-    crate::plan::bridge::support::pg_call(|| {
-        let (mut a5, mut a6, mut v0) = (spec.cast(), scan_tlist.cast(), 0);
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_agg_source_open(
-                root.cast(),
-                fact.cast(),
-                out_rel.cast(),
-                ix.cast(),
-                extra.cast(),
-                &raw mut a5,
-                &raw mut a6,
-                &raw mut v0,
-                e,
-            )
-        })?;
-        ok = v0 != 0;
         Ok(())
     });
     ok

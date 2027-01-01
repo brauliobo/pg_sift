@@ -1,5 +1,3 @@
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::consts::SAGG_OUT_KEY;
 use crate::plan::fuse::cohort::cohort_owner;
 use crate::plan::node::scan::{
     exec_begin_init, exec_begin_setup, exec_begin_star_and_tail, exec_bind_params, exec_check_fusable, exec_end_scan,
@@ -9,7 +7,7 @@ use crate::plan::node::scan::{
 };
 use core::ffi::c_int;
 use sift_abi::PgExecutorState;
-use sift_abi::handles::{SiftAggFuseCohort, SiftAggRows, SiftAggState};
+use sift_abi::handles::{SiftAggFuseCohort, SiftAggState};
 use sift_agg_vexpr::exec::{
     AggFusableOkArgs, agg_fusable_ok, arm_budget_share, exec_source_count, fusable_source_ok, partition_fused_arms,
     rank_star_arms,
@@ -17,7 +15,6 @@ use sift_agg_vexpr::exec::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 pub use sift_pg_agg_exec::scan::stats::CSiftAggParSummary;
-use sift_pg_agg_exec::topn::rows::CSiftAggRows;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::ParallelContext;
 
@@ -59,30 +56,6 @@ pub fn exec_fusable_spec(
         rows: sp.rows,
         topk: sp.topk,
     })
-}
-
-pub unsafe fn exec_project_row_out(
-    sp: &CSiftAggSpec,
-    rows: sift_pg_base::pg::borrow::PgRef<'_, SiftAggRows>,
-    totals: *const u64,
-    totals_null: *const bool,
-    values: *mut u64,
-    isnull: *mut bool,
-) {
-    unsafe {
-        let nout = sp.nout.max(0) as usize;
-        let (outs, vals, nulls) = (opt_slice(sp.out, nout), opt_slice_mut(values, nout), opt_slice_mut(isnull, nout));
-        for i in 0..nout {
-            let o = outs[i];
-            if o.from == SAGG_OUT_KEY {
-                (vals[i], nulls[i]) = (*rows.as_ptr().cast::<CSiftAggRows>()).key(o.at);
-            } else {
-                let at = o.at.max(0) as usize;
-                vals[i] = opt_slice(totals, sp.calls.len())[at];
-                nulls[i] = opt_slice(totals_null, sp.calls.len())[at];
-            }
-        }
-    }
 }
 
 pub fn exec_begin_run(st: &SiftAggState, estate: &PgExecutorState, eflags: c_int) -> Result<(), SiftError> {

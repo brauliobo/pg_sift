@@ -25,6 +25,14 @@ impl<T> PartialEq for PgRef<'_, T> {
     }
 }
 
+impl<T> Eq for PgRef<'_, T> {}
+
+impl<T> core::hash::Hash for PgRef<'_, T> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.ptr.hash(state);
+    }
+}
+
 impl<'a, T> PgRef<'a, T> {
     /// # Safety
     /// NULL, or a complete `T` that stays readable for `'a`, and with it every node, list, set and string its fields point to.
@@ -140,6 +148,12 @@ impl<C> Copy for PgCells<'_, C> {}
 impl<C> Clone for PgCells<'_, C> {
     fn clone(&self) -> Self {
         *self
+    }
+}
+
+impl<C: PgCell> Default for PgCells<'_, C> {
+    fn default() -> Self {
+        Self::NIL
     }
 }
 
@@ -292,6 +306,12 @@ impl<'a, T: Copy> PgArray<'a, T> {
 pub struct PgSet<'a> {
     set: *const Bitmapset,
     borrow: PhantomData<&'a Bitmapset>,
+}
+
+impl Default for PgSet<'_> {
+    fn default() -> Self {
+        Self::EMPTY
+    }
 }
 
 impl<'a> PgSet<'a> {

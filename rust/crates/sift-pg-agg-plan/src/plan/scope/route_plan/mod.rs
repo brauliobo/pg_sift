@@ -1,4 +1,5 @@
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::borrow::PgRef;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 use crate::plan::abi::scope::CSiftScopeLeg;
@@ -117,44 +118,40 @@ fn route_build_one(
     }
     Ok(router)
 }
-pub unsafe extern "C" fn sift_agg_scope_route_build(
-    ops: *const c_void,
-    index: *mut sift_abi::HostRel,
+pub(crate) fn sift_agg_scope_route_build(
+    ops: &sift_abi::handles::SiftStoreOps,
+    index: Option<&sift_abi::HostRel>,
     summary_oid: u32,
-    ord: c_int,
-    keys: *mut c_void,
-    econtext: *mut sift_abi::PgExprContext,
-    snap: *mut sift_abi::HostSnap,
-    cx: *mut c_void,
-) -> *const c_void {
-    unsafe {
-        scope_pg_call(ptr::null(), || {
-            let ev = exec::eval_switch(keys.cast(), econtext.cast())?;
-            if ev.1 != 0 {
-                return Ok(ptr::null());
-            }
-            let mut stack = [0i64; 64];
-            let (n, k) = route_keys_eval(ev.2 as u32, ev.0, &mut stack)?;
-            if n < 0 {
-                return Ok(ptr::null());
-            }
-            let r = crate::pg::node_ptr(route_build_one(
-                ops as *mut sift_abi::PgNode,
-                index.cast(),
-                summary_oid,
-                ord,
-                false,
-                k,
-                n,
-                snap.cast(),
-                cx.cast(),
-            )?);
-            if !k.is_null() && k != stack.as_mut_ptr() {
-                pg_free(k.cast())?;
-            }
-            Ok(r.cast_const().cast())
-        })
+    ord: i32,
+    keys: PgRef<'_, sift_pg_sys::pg::ExprState>,
+    econtext: Option<PgRef<'_, sift_abi::PgExprContext>>,
+    snap: Option<PgRef<'_, sift_abi::HostSnap>>,
+    cx: sift_pg_base::pg::McxtRef<'_>,
+) -> Result<*const c_void, SiftError> {
+    let ev = exec::eval_switch(keys.as_ptr().cast(), econtext.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))?;
+    if ev.1 != 0 {
+        return Ok(ptr::null());
     }
+    let mut stack = [0i64; 64];
+    let (n, k) = route_keys_eval(ev.2 as u32, ev.0, &mut stack)?;
+    if n < 0 {
+        return Ok(ptr::null());
+    }
+    let r = crate::pg::node_ptr(route_build_one(
+        ops.as_ptr().cast(),
+        index.map_or(ptr::null_mut(), |v| v.as_ptr().cast()),
+        summary_oid,
+        ord,
+        false,
+        k,
+        n,
+        snap.map_or(ptr::null_mut(), |v| v.as_ptr().cast()),
+        cx.as_ptr().cast(),
+    )?);
+    if !k.is_null() && k != stack.as_mut_ptr() {
+        pg_free(k.cast())?;
+    }
+    Ok(r.cast_const().cast())
 }
 pub extern "C" fn sift_rs_scope_route_cx_gone(cx: *mut c_void) {
     scope_route_cache_clear_cx(cx as usize);

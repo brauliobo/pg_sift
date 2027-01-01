@@ -326,13 +326,13 @@ pub(crate) fn handle_dg_ext(
                         (false, 0, 0)
                     };
                     let call_safe = |func: u32, inputs: *mut u8, result: u32| -> Result<bool, SiftError> {
-                        Ok(join_host::ext::planned_support_call_may_raise(
+                        Ok(!crate::ile::safety::planned_support_call_may_raise_impl(
                             p_u64(a),
-                            u64::from(func),
+                            func,
                             inputs.cast(),
-                            u64::from(result),
-                            u64::from(coll),
-                        )? == 0)
+                            result,
+                            coll,
+                        )?)
                     };
                     let ok = eq_builtin_oids_ok(opno, fn_oid, hjop, hfn, lhash, rhash, hf)
                         && call_safe(fn_oid, args.cast(), OID_BOOL)?

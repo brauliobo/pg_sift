@@ -8,7 +8,7 @@ use crate::c::sift_host_limit_get;
 use crate::hooks::sift_agg_rows_end;
 use crate::hooks::{sift_agg_spec_path_avgs, sift_agg_topk_run_end, sift_cache_cx_bytes, sift_mem_release_os};
 use crate::plan::consts::{SAGG_EMPTY_FIRST, SSO_DONE_INT as SSO_DONE};
-use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_free, sift_agg_group_next};
+use crate::plan::group::node::sift_agg_group_free;
 use crate::plan::join::batch_pipe::sift_batch_unregister;
 use crate::plan::node::ca::{self, CustomOp, NodeOp, RescanOp, RetainOp, RewriteSrc};
 use crate::plan::node::driver::{CSiftAggParSummary, exec_fusable_spec};
@@ -206,20 +206,7 @@ pub fn exec_run_rows(st: &SiftAggState, estate: &PgExecutorState) -> Result<(), 
                 ca::fetch_source(false, st, src_idx)?;
             }
         }
-        let rf = ca::skipped(st)?;
-        super::direct::rows_finish_skip(st.as_ptr().cast(), skip - (rf.skipped as i64))?;
-        if let Some(group) = rf.group {
-            let gcx = rf.context.ok_or_else(|| SiftError::invariant("missing group memory context"))?;
-            let naggs = (&*req_spec(rf.spec)?.as_ptr()).calls.len();
-            let totals = gcx.alloc_zeroed_slice::<u64>(naggs)?;
-            let tnull = gcx.alloc_zeroed_slice::<bool>(naggs)?;
-            sift_agg_group_finish(group.as_ptr());
-            if !sift_agg_group_next(group.as_ptr(), totals.as_mut_ptr().cast(), tnull.as_mut_ptr()) {
-                return Err(SiftError::invariant("the aggregates of the whole set of a row Top-N have no row"));
-            }
-            ca::set_totals(st, totals, tnull)?;
-        }
-        if rf.fetch {
+        if ca::finish_skip(st, skip)? {
             ca::row_batch(st, estate)?;
         }
         Ok(())

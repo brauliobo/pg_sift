@@ -85,36 +85,23 @@ pub(crate) fn deferred_fences(
     Ok((q, fn_))
 }
 pub(crate) fn join_order(
-    root: *mut sift_abi::PgNode,
-    left: *mut sift_abi::PgNode,
-    right: *mut sift_abi::PgNode,
+    plain: *mut sift_abi::PgNode,
+    trial: *mut sift_abi::PgNode,
+    walk: *mut sift_abi::PgNode,
+    swapped: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let origins = fd_ptr(right, FD_CTEWALK_JOIN_ORIGINS);
-    // SAFETY: `root`, `left`, and `origins` are null or live PG nodes.
-    let (r, l, o) = unsafe {
-        (
-            sift_pg_base::pg::borrow::PgRef::from_raw(root),
-            sift_pg_base::pg::borrow::PgRef::from_raw(left),
-            sift_pg_base::pg::borrow::PgRef::from_raw(origins),
+    use crate::plan::cte::{join_order::JoinPlans, leaf::JoinOriginsRs};
+    use sift_pg_base::pg::borrow::PgRef;
+    let origins = fd_ptr(walk, FD_CTEWALK_JOIN_ORIGINS).cast::<JoinOriginsRs>();
+    unsafe {
+        let Some(origins) = origins.as_ref() else { return Ok(false) };
+        sift_plan_ir::cte::join_order_driver::run_join_orders_match(
+            &mut JoinPlans(origins),
+            PgRef::from_raw(plain),
+            PgRef::from_raw(trial),
+            swapped,
         )
-    };
-    sift_cte_same_join_order(r, l, o)
-}
-pub(crate) fn join_shape(
-    root: *mut sift_abi::PgNode,
-    left: *mut sift_abi::PgNode,
-    right: *mut sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
-    let origins = fd_ptr(right, FD_CTEWALK_JOIN_ORIGINS);
-    // SAFETY: `root`, `left`, and `origins` are null or live PG nodes.
-    let (r, l, o) = unsafe {
-        (
-            sift_pg_base::pg::borrow::PgRef::from_raw(root),
-            sift_pg_base::pg::borrow::PgRef::from_raw(left),
-            sift_pg_base::pg::borrow::PgRef::from_raw(origins),
-        )
-    };
-    sift_cte_swapped_join_order(r, l, o)
+    }
 }
 pub(crate) fn union_safe(query: *mut sift_abi::PgNode, walk: *mut sift_abi::PgNode, plain: bool) -> bool {
     let (qr, rels) = unsafe {
@@ -216,16 +203,6 @@ pub(crate) fn copy_values(
     );
     ap.kind = pp.cursor_options as i64;
     Ok(op_d(3, 3, ap)?.query.cast())
-}
-pub(crate) fn competing_index(
-    root: *mut sift_abi::PgNode,
-    relation: *mut sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
-    sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(
-        &mut crate::plan::bridge::pg_ast::PgCteHost,
-        crate::plan::bridge::pg_ast::from_ptr(root.cast()),
-        crate::plan::bridge::pg_ast::from_ptr(relation.cast()),
-    )
 }
 pub(crate) fn local_walk(
     query: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
