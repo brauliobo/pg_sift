@@ -90,7 +90,9 @@ pub unsafe extern "C" fn sift_agg_json_exception_raise(
     ln: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) {
-    planner_entry(|| crate::plan::host::exec::bridge::check_json_cast(pl.cast(), cx.cast(), ty.into(), jc.into(), ln.into()))
+    planner_entry(|| {
+        crate::plan::host::exec::bridge::check_json_cast(pl.cast(), cx.cast(), ty.into(), jc.into(), ln.into())
+    })
 }
 pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -> u32 {
     (planner_entry(|| {
@@ -149,27 +151,49 @@ pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
     planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s))
 }
 pub unsafe fn sift_agg_scope_close(p: *mut sift_abi::handles::ScopePlan) -> Result<(), sift_host::SiftError> {
-    crate::plan::pb::backend::win_scope::scope_summary::close_scope(p.cast())
+    crate::plan::pb::backend::win_scope::scope_summary::close_scope(unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(p.cast())
+    })
 }
 pub unsafe fn sift_agg_scope_count(p: *mut sift_abi::handles::ScopePlan) -> Result<c_int, sift_host::SiftError> {
-    Ok(crate::plan::pb::backend::win_scope::scope_summary::finish_summary(p.cast())? as c_int)
+    Ok(crate::plan::pb::backend::win_scope::scope_summary::finish_summary(unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(p.cast())
+    })? as c_int)
 }
 pub unsafe extern "C" fn sift_agg_marker_joins(p: *mut crate::plan::abi::rewrite::CAggPlan) {
-    planner_entry(|| crate::plan::pb::scope::marker_joins_rs(p.cast()))
+    planner_entry(|| {
+        crate::plan::pb::scope::marker_joins_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()) })
+    })
 }
 pub unsafe extern "C" fn sift_agg_marker_pack(m: *mut sift_abi::handles::SiftAggMarker) -> *mut sift_abi::PgList {
-    planner_entry(|| crate::plan::pb::rollup_markers::marker_pack_rs(m.cast())).cast()
+    planner_entry(|| {
+        let out = crate::plan::pb::rollup_markers::marker_pack_rs(unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(m.cast())
+        })?;
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
+    })
+    .cast()
 }
 pub unsafe extern "C" fn sift_agg_marker_unpack(l: *mut sift_abi::PgList) -> *mut sift_abi::handles::SiftAggMarker {
-    planner_entry(|| crate::plan::pb::rollup_markers::marker_unpack_rs(l)).cast()
+    planner_entry(|| {
+        let out = crate::plan::pb::rollup_markers::marker_unpack_rs(unsafe {
+            sift_pg_base::pg::borrow::PgListRef::from_raw(l.cast())
+        })?;
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
+    })
+    .cast()
 }
 pub unsafe extern "C" fn sift_agg_marker_begin(
     s: *mut sift_abi::handles::SiftAggSpec,
     e: *mut sift_abi::PgExecutorState,
     ef: c_int,
 ) {
-    planner_entry(|| {
-        crate::plan::pb::backend::win_scope::scope_summary::bind_marker(s.cast(), e.cast(), i64::from(ef))
+    planner_entry(|| unsafe {
+        crate::plan::pb::backend::win_scope::scope_summary::bind_marker(
+            sift_pg_base::pg::borrow::PgRef::from_raw(s.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(e),
+            i64::from(ef),
+        )
     });
 }
 pub unsafe fn sift_agg_marker_explain(
@@ -177,8 +201,12 @@ pub unsafe fn sift_agg_marker_explain(
     ix: u32,
     es: *mut sift_abi::PgExplainState,
 ) {
-    planner_entry(|| {
-        crate::plan::pb::backend::win_scope::scope_summary::explain_scope_marker(m.cast(), es, u64::from(ix))
+    planner_entry(|| unsafe {
+        crate::plan::pb::backend::win_scope::scope_summary::explain_scope_marker(
+            sift_pg_base::pg::borrow::PgRef::from_raw(m.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(es),
+            u64::from(ix),
+        )
     });
 }
 pub unsafe fn sift_agg_stat_int_span(
@@ -364,13 +392,23 @@ pub unsafe fn sift_agg_scope_compile_member_rollup(
     p: *mut sift_abi::handles::ScopePlan,
     tl: *mut sift_abi::PgList,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::scope::scope_compile_member_rollup_rs(p.cast(), tl.cast())
+    unsafe {
+        crate::plan::pb::scope::scope_compile_member_rollup_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+            sift_pg_base::pg::borrow::PgListRef::from_raw(tl.cast()),
+        )
+    }
 }
 pub unsafe fn sift_agg_scope_union_key_col(
     u: *mut sift_abi::PgNode,
     lg: *mut sift_abi::PgNode,
 ) -> Result<i16, sift_host::SiftError> {
-    Ok(crate::plan::pb::backend::win_scope::union_column(u, lg) as i16)
+    Ok(unsafe {
+        crate::plan::pb::backend::win_scope::union_column(
+            sift_pg_base::pg::borrow::PgRef::from_raw(u.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(lg),
+        )
+    } as i16)
 }
 pub unsafe fn sift_agg_scope_open(p: *mut sift_abi::handles::ScopePlan) -> Result<(), sift_host::SiftError> {
     crate::plan::pb::scope::scope_open_rs(p.cast())
@@ -379,24 +417,45 @@ pub unsafe fn sift_agg_scope_index_usable(
     p: *mut sift_abi::handles::ScopePlan,
     ix: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::scope::scope_index_usable_rs(p.cast(), ix)
+    unsafe {
+        crate::plan::pb::scope::scope_index_usable_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ix.cast()),
+        )
+    }
 }
 pub unsafe fn sift_agg_scope_candidate(
     p: *mut sift_abi::handles::ScopePlan,
     l: *mut sift_abi::HostIndexOptInfo,
     ix: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::scope::scope_candidate_rs(p.cast(), l.cast(), ix)
+    unsafe {
+        crate::plan::pb::scope::scope_candidate_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(l.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ix.cast()),
+        )
+    }
 }
 pub unsafe fn sift_agg_scope_out_float_sum_has_nan(
     r: *mut sift_abi::PgNode,
     o: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::scope::scope_out_float_sum_has_nan_rs(r.cast(), o)
+    unsafe {
+        crate::plan::pb::scope::scope_out_float_sum_has_nan_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(o.cast()),
+        )
+    }
 }
 pub unsafe fn sift_agg_marker_take(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     ri: *mut sift_pg_sys::pg::RestrictInfo,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::rollup_markers::marker_take_rs(p.cast(), ri.cast())
+    unsafe {
+        crate::plan::pb::rollup_markers::marker_take_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ri),
+        )
+    }
 }

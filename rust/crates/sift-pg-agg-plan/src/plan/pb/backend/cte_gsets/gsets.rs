@@ -30,9 +30,8 @@ pub(crate) struct GroupPlan<'a> {
 }
 pub(crate) fn deparse_context<'a>(oid: u64) -> Result<NodeOpt<'a>, SiftError> {
     let ap = pg::relation_name(oid)?;
-    let ctx = unsafe { pg_try_call(|| deparse_context_for(ap.cast(), oid as u32).cast()) }?;
-    // SAFETY: `ctx` is a live deparse context list returned by PostgreSQL.
-    Ok(unsafe { PgRef::from_raw(ctx) })
+    // SAFETY: `deparse_context_for` returns a live deparse context list.
+    unsafe { Ok(PgRef::from_raw(pg_try_call(|| deparse_context_for(ap.cast(), oid as u32).cast())?)) }
 }
 pub(crate) fn advice_column<'a>(b: NodeOpt<'a>, at: i64) -> Result<(NodeOpt<'a>, u64), SiftError> {
     let b = ptr_of(b);
@@ -71,13 +70,13 @@ pub(crate) fn deparse_quals<'a>(
     let exp = pg::ast_ands_explicit(quals)?;
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
-    let an = unsafe { advice_qual_mut(exp.cast(), (&raw mut cx).cast(), &mut st, &mut eb) };
-    let dp = if cx.valid
-        && (remap || unsafe { pg_try_call(|| u64::from(sift_derived_predicate_ok(quals.cast(), true))) }? != 0)
-    {
-        unsafe { pg_try_call(|| (deparse_expression(an.cast(), context.cast(), false, false)).cast::<PgNode>()) }?
-    } else {
-        ptr::null_mut()
+    let dp = unsafe {
+        let an = advice_qual_mut(exp.cast(), (&raw mut cx).cast(), &mut st, &mut eb);
+        if cx.valid && (remap || pg_try_call(|| u64::from(sift_derived_predicate_ok(quals.cast(), true)))? != 0) {
+            pg_try_call(|| (deparse_expression(an.cast(), context.cast(), false, false)).cast::<PgNode>())?
+        } else {
+            ptr::null_mut()
+        }
     };
     let mut vn = ptr::null_mut();
     if !remap && !dp.is_null() {
@@ -221,10 +220,12 @@ pub(crate) fn open_source<'a>(source: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftEr
     let source = ptr_of(source);
     let oid = fd_get(source, FD_SIFTAGGRELSOURCE_RELOID);
     let it = fd_get(source, FD_SIFTAGGRELSOURCE_IS_TABLE);
-    let rel =
-        unsafe { pg_try_call(|| sift_agg_source_open(oid as u32, it != 0, 1, ptr::null_mut()).cast::<PgNode>()) }?;
-    // SAFETY: `rel` is null or a live opened relation handle.
-    Ok(unsafe { PgRef::from_raw(rel) })
+    // SAFETY: `sift_agg_source_open` returns null or a live relation handle.
+    unsafe {
+        Ok(PgRef::from_raw(pg_try_call(|| {
+            sift_agg_source_open(oid as u32, it != 0, 1, ptr::null_mut()).cast::<PgNode>()
+        })?))
+    }
 }
 pub(crate) fn compile_path<'a>(
     group: &GroupPlan<'a>,
@@ -264,7 +265,7 @@ pub(crate) fn add_path(
         if !extra_p.is_null() { field_pointer(extra_p, FD_GROUPPATHEXTRADATA_HAVINGQUAL) } else { ptr::null_mut() };
     let (ap, hv_r) = unsafe { (&mut *plan.cast(), PgRef::from_raw(hv.cast())) };
     if let Some(out_r) = group.output {
-        crate::plan::rewrites::plan::add_group_path_impl(ap, out_r.node(), group.expressions, hv_r)?;
+        crate::plan::rewrites::plan::add_group_path_impl(ap, out_r, group.expressions, hv_r)?;
     }
     if parallel && !crate::plan::rewrites::plan::outputs_as_written_impl(ap, hv_r)? {
         let rt = fd_ptr(plan, FD_AGGPLAN_ROOT);
@@ -291,7 +292,7 @@ pub(crate) fn add_path(
             if crate::plan::rewrites::plan::compile_on_impl(pp_ap, extra, group.expressions)?
                 && let Some(out_r) = group.output
             {
-                crate::plan::rewrites::plan::add_group_path_impl(pp_ap, out_r.node(), group.expressions, hv_r)?;
+                crate::plan::rewrites::plan::add_group_path_impl(pp_ap, out_r, group.expressions, hv_r)?;
             }
         }
     }

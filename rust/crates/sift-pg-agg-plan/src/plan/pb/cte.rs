@@ -18,6 +18,14 @@ type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
     r.map_or(ptr::null_mut(), PgRef::as_ptr)
 }
+pub(super) fn copy_node<'a>(n: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
+    // SAFETY: `pg_copy_object` returns null or a live copied PG node.
+    Ok(unsafe { PgRef::from_raw(pg_copy_object(ptr_of(n))?) })
+}
+pub(super) fn save_arms_ref<'a>() -> NodeOpt<'a> {
+    // SAFETY: `arms_save_rs` returns null or a live saved-arms snapshot.
+    unsafe { PgRef::from_raw(arms_save_rs()) }
+}
 
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CteTrial<'a> {
@@ -83,8 +91,7 @@ pub fn stmt_total_cost(stmt: NodeOpt<'_>) -> f64 {
 }
 pub fn trial_reset_arms(t: &mut CteTrial<'_>, scan_cost: f64, normal_cost: f64) -> Result<(), SiftError> {
     arms_restore_rs(ptr_of(t.saved), None, 0, scan_cost, normal_cost)?;
-    // SAFETY: `arms_save_rs` returns a live saved-arms snapshot or null.
-    t.saved = unsafe { PgRef::from_raw(arms_save_rs()) };
+    t.saved = save_arms_ref();
     Ok(())
 }
 pub fn trial_discard(
@@ -121,8 +128,7 @@ pub fn plan_in_cx<'a>(
 ) -> Result<(NodeOpt<'a>, CxOpt<'a>), SiftError> {
     let cx = backend::cte_gsets::named_context(caller, name)?;
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(cx)) };
-    // SAFETY: `pg_copy_object` returns a live copied `Query` in `cx`.
-    let q = unsafe { PgRef::from_raw(pg_copy_object(ptr_of(pp.parse))?) };
+    let q = copy_node(pp.parse)?;
     let qpp = PlannerParams { parse: q, ..pp };
     let res = if postgres_only { plan_postgres_rs(qpp)? } else { cte_plan_query_rs(qpp)? };
     Ok((res, cx))
@@ -133,8 +139,7 @@ pub fn plan_scope_keys_inline<'a>(pp: PlannerParams<'a>, w: NodeOpt<'a>) -> Resu
     if wi.skipped == 0 {
         return cte_plan_query_rs(pp);
     }
-    // SAFETY: `pg_copy_object` returns a live copied `Query`.
-    let keys = unsafe { PgRef::from_raw(pg_copy_object(ptr_of(pp.parse))?) };
+    let keys = copy_node(pp.parse)?;
     let kw = backend::cte_gsets::cte_dependencies::new_walk(w)?;
     cte_inline_ctes_rs(keys, kw, true, false)?;
     let saved = arms_save_rs();
@@ -158,8 +163,7 @@ pub fn plan_with_fences<'a>(
 ) -> Result<(), SiftError> {
     let n = list_len(ptr_of(fences).cast_const());
     if save_arms {
-        // SAFETY: `arms_save_rs` returns a live saved-arms snapshot or null.
-        trial.saved = unsafe { PgRef::from_raw(arms_save_rs()) };
+        trial.saved = save_arms_ref();
     }
     let rewritten = {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
@@ -232,17 +236,14 @@ pub fn cte_plan_plain_in_rs<'a>(
         None
     };
     if let Some(postgres) = postgres {
-        // SAFETY: `pg_copy_object` returns a live copied `Query`.
-        let pg_q = unsafe { PgRef::from_raw(pg_copy_object(postgres.as_ptr())?) };
+        let pg_q = copy_node(Some(postgres))?;
         backend::cte_gsets::cte_dependencies::tag_inputs(pg_q, w)?;
         plan_postgres_rs(PlannerParams { parse: pg_q, ..pp })
     } else if scope_inline {
-        // SAFETY: `pg_copy_object` returns a live copied `Query`.
-        let q = if isolate { unsafe { PgRef::from_raw(pg_copy_object(ptr_of(pp.parse))?) } } else { pp.parse };
+        let q = if isolate { copy_node(pp.parse)? } else { pp.parse };
         plan_scope_keys_inline(PlannerParams { parse: q, ..pp }, w)
     } else {
-        // SAFETY: `pg_copy_object` returns a live copied `Query`.
-        let q = if isolate { unsafe { PgRef::from_raw(pg_copy_object(ptr_of(pp.parse))?) } } else { pp.parse };
+        let q = if isolate { copy_node(pp.parse)? } else { pp.parse };
         cte_plan_query_rs(PlannerParams { parse: q, ..pp })
     }
 }
@@ -258,8 +259,7 @@ pub(crate) fn cte_prepare_variant_guard<'a>(
     let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, cx_name)?;
     *cx_out = cx;
     let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(cx)) };
-    // SAFETY: `pg_copy_object` returns a live copied `Query` in `cx`.
-    let q = unsafe { PgRef::from_raw(pg_copy_object(ptr_of(parse))?) };
+    let q = copy_node(parse)?;
     if has_cte {
         backend::cte_gsets::cte_dependencies::prepare_filters(q, w)?;
         cte_inline_ctes_rs(q, w, false, mark_dimensions)?;

@@ -76,22 +76,22 @@ pub(crate) fn deferred_fences<'a>(
 ) -> Result<(NodeOpt<'a>, NodeOpt<'a>), sift_host::SiftError> {
     let walk_p = ptr_of(walk);
     let df = fd_ptr(walk_p, FD_CTEWALK_DEFERRED_FENCE_RTES);
-    // SAFETY: `df` is null or a live PG node list from `walk`.
-    let fn_ = sift_cte_collect_deferred_fences(query, unsafe { PgRef::from_raw(df) })?;
-    let _ = pg::free_list(df)?;
-    fd_set_ptr(walk_p, FD_CTEWALK_DEFERRED_FENCE_RTES, ptr::null_mut::<PgNode>());
-    // SAFETY: `fn_` is null or a live fence list returned by `sift_cte_collect_deferred_fences`.
-    let fn_r = unsafe { PgRef::from_raw(fn_) };
-    let q = if fn_r.is_some() {
-        sift_cte_tag_deferred_fences(fn_r, None);
-        let cp = pg::ast_copy(ptr_of(query))?;
-        sift_cte_restore_deferred_fences(fn_r);
-        // SAFETY: `cp` is a live copied `Query`.
-        unsafe { PgRef::from_raw(cp) }
-    } else {
-        query
-    };
-    Ok((q, fn_r))
+    // SAFETY: `df` is null or a live PG node list from `walk`, and `fn_` / `cp` are live PG nodes.
+    unsafe {
+        let fn_ = sift_cte_collect_deferred_fences(query, PgRef::from_raw(df))?;
+        let _ = pg::free_list(df)?;
+        fd_set_ptr(walk_p, FD_CTEWALK_DEFERRED_FENCE_RTES, ptr::null_mut::<PgNode>());
+        let fn_r = PgRef::from_raw(fn_);
+        let q = if fn_r.is_some() {
+            sift_cte_tag_deferred_fences(fn_r, None);
+            let cp = pg::ast_copy(ptr_of(query))?;
+            sift_cte_restore_deferred_fences(fn_r);
+            PgRef::from_raw(cp)
+        } else {
+            query
+        };
+        Ok((q, fn_r))
+    }
 }
 pub(crate) fn join_order(
     plain: NodeOpt<'_>,

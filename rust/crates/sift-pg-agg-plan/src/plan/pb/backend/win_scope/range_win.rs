@@ -91,7 +91,7 @@ pub(crate) fn range_relation(oid: u64) -> Result<(*mut sift_abi::PgNode, usize),
     for ix_oid in list_oids(ixs) {
         let ir_a = pg::relation_open(u64::from(ix_oid), sift_pg_base::pg::LockMode::ACCESS_SHARE, 1)?;
         if !ir_a.is_null() {
-            let _ = collect_legs_buf(ir_a, out, &mut cnt)?;
+            let _ = collect_legs_buf(unsafe { PgRef::from_raw(ir_a) }, out, &mut cnt)?;
             pg::relation_close(ir_a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         }
     }

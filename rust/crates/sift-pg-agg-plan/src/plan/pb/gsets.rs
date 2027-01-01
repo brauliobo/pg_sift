@@ -3,17 +3,16 @@ use super::backend::cte_gsets::gsets as group;
 use super::backend::query;
 use super::rules_cte::const_keys_as_written_rs;
 use super::{
-    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF, PB_TAG_QUERY as TAG_QUERY,
-    PB_TAG_RELABEL as TAG_RELABEL, PB_TAG_SUBPLAN as TAG_SUBPLAN, list_first, list_len, list_nth, node_tag,
-    pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
+    PB_TAG_LIST as TAG_LIST, PB_TAG_QUERY as TAG_QUERY, PB_TAG_SUBPLAN as TAG_SUBPLAN, list_first, list_len, list_nth,
+    node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
 };
 use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
-    AGGKIND_NORMAL, CMD_SELECT, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ,
-    F_INT4_INT2, F_INT4EQ_WORD as F_INT4EQ, F_INT8_INT2, F_INT8_INT4, F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2,
-    F_NUMERIC_INT4, F_NUMERIC_INT8, PARAM_EXTERN_WORD as PARAM_EXTERN,
+    AGGKIND_NORMAL, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ, F_INT4_INT2,
+    F_INT4EQ_WORD as F_INT4EQ, F_INT8_INT2, F_INT8_INT4, F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4,
+    F_NUMERIC_INT8, PARAM_EXTERN_WORD as PARAM_EXTERN,
 };
-use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC};
+use crate::plan::consts::{TAG_CONST, TAG_PARAM, TAG_SUBLINK, TAG_WINDOWFUNC};
 use crate::plan::host::pg;
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::pb::leaf::is_widening_int_cast;
@@ -84,31 +83,26 @@ pub(super) fn gset_having_safe_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bo
         && !(pg::ast_returns_set(hq.as_ptr().cast())? != 0)
         && !having_disallowed_walk(hq_node)?)
 }
-fn unwrap_relabel<'a>(mut n: NodeOpt<'a>) -> NodeOpt<'a> {
-    while let Some(cur) = n
-        && node_tag(cur.as_ptr()) == TAG_RELABEL
-    {
-        // SAFETY: `relabel_arg` returns null or the live child `Node`.
-        n = unsafe { PgRef::from_raw(query::node_fields::relabel_arg(cur.as_ptr())) };
+fn unwrap_relabel<'a>(mut n: Option<PgRef<'a, sys::Node>>) -> Option<PgRef<'a, sys::Node>> {
+    while let Some(rt) = n.and_then(PgRef::cast::<sys::RelabelType>) {
+        n = rt.arg();
     }
     n
 }
-fn const_finite_bound(n: NodeOpt<'_>) -> Result<Option<(ArithBound, f64)>, SiftError> {
+fn const_finite_bound(n: Option<PgRef<'_, sys::Node>>) -> Result<Option<(ArithBound, f64)>, SiftError> {
     let Some(n) = unwrap_relabel(n) else {
         return Ok(None);
     };
-    let np = n.as_ptr();
-    let tag = node_tag(np);
-    if tag == TAG_CONST {
-        let ci = query::const_info(np);
-        if ci.is_null != 0 {
+    if let Some(c) = n.cast::<sys::Const>() {
+        if c.constisnull() {
             return Ok(None);
         }
-        let v = match ci.typid as u32 {
+        let ci = query::const_info(c.as_ptr().cast());
+        let v = match c.consttype() {
             INT2OID | INT4OID | INT8OID => ci.integer as f64,
             FLOAT4OID | FLOAT8OID => ci.float,
             NUMERICOID => {
-                let (finite, number) = backend::run::constant_double(np)?;
+                let (finite, number) = backend::run::constant_double(c.as_ptr().cast())?;
                 if !finite {
                     return Ok(None);
                 }
@@ -118,21 +112,24 @@ fn const_finite_bound(n: NodeOpt<'_>) -> Result<Option<(ArithBound, f64)>, SiftE
         };
         return Ok(arith_const_bound(v).map(|b| (b, v)));
     }
-    if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(np);
-        if list_len(fi.args) == 1 && is_widening_int_cast(fi.function, true) {
-            // SAFETY: `list_first` returns null or a live PG node.
-            return const_finite_bound(unsafe { PgRef::from_raw(list_first(fi.args)) });
+    if let Some(fe) = n.cast::<sys::FuncExpr>() {
+        let args = fe.args();
+        if args.len() == 1 && is_widening_int_cast(u64::from(fe.funcid()), true) {
+            return const_finite_bound(args.get(0));
         }
     }
     Ok(None)
 }
-fn nullif_zero_arg<'a>(n: NodeOpt<'a>, int_mode: bool, want_type: u32) -> Result<NodeOpt<'a>, SiftError> {
-    let oi = query::tail::op_func_info(ptr_of(n));
-    if list_len(oi.args) != 2 {
+fn nullif_zero_arg<'a>(
+    n: PgRef<'a, sys::OpExpr>,
+    int_mode: bool,
+    want_type: u32,
+) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
+    let args = n.args();
+    if args.len() != 2 {
         return Ok(None);
     }
-    let f = pg::operator_info(oi.op_or_result_type)?.function;
+    let f = pg::operator_info(u64::from(n.opno()))?.function;
     let fn_ok = if int_mode {
         matches!(
             f,
@@ -144,19 +141,16 @@ fn nullif_zero_arg<'a>(n: NodeOpt<'a>, int_mode: bool, want_type: u32) -> Result
     if !fn_ok {
         return Ok(None);
     }
-    // SAFETY: `oi.args` has 2 live elements.
-    let arg1 = unsafe { PgRef::from_raw(list_nth(oi.args, 1)) };
-    match const_finite_bound(arg1)? {
-        // SAFETY: `oi.args` has 2 live elements.
-        Some((_, v)) if v == 0.0 => Ok(unsafe { PgRef::from_raw(list_first(oi.args)) }),
+    match const_finite_bound(args.get(1))? {
+        Some((_, v)) if v == 0.0 => Ok(args.get(0)),
         _ => Ok(None),
     }
 }
-fn bounded_int_expr(q: NodeOpt<'_>, n: NodeOpt<'_>) -> Result<Option<ArithBound>, SiftError> {
+fn bounded_int_expr(q: NodeOpt<'_>, n: Option<PgRef<'_, sys::Node>>) -> Result<Option<ArithBound>, SiftError> {
     let Some(n) = unwrap_relabel(n) else {
         return Ok(None);
     };
-    let np = n.as_ptr();
+    let np = n.as_ptr().cast();
     let et = pg::expression_info(np)?.ty;
     let typid = et as u32;
     let bits: u8 = match typid {
@@ -168,23 +162,25 @@ fn bounded_int_expr(q: NodeOpt<'_>, n: NodeOpt<'_>) -> Result<Option<ArithBound>
     if let Some((b, _)) = const_finite_bound(Some(n))? {
         return Ok(Some(b));
     }
-    let tag = node_tag(np);
-    if tag == TAG_VAR || tag == TAG_AGGREF {
-        if tag == TAG_AGGREF {
-            let ai = query::tail::aggref_info(np);
-            if ai.levelsup != 0 {
+    if n.cast::<sys::Var>().is_some() || n.cast::<sys::Aggref>().is_some() {
+        if let Some(ar) = n.cast::<sys::Aggref>() {
+            if ar.agglevelsup() != 0 {
                 return Ok(None);
             }
-            // SAFETY: `pg_list_make3` returns a live PG list.
-            let triple = unsafe { PgRef::from_raw(pg_list_make3(ai.direct_args, ai.args, ai.filter)?) };
-            if group::can_raise(q, Some(n), triple)? {
+            let triple = pg_list_make3(
+                ar.aggdirectargs().as_ptr().cast(),
+                ar.args().as_ptr().cast(),
+                ar.aggfilter().map_or(ptr::null_mut(), |f| f.as_ptr().cast()),
+            )?;
+            let (n_ref, triple_ref) = unsafe { (PgRef::from_raw(np), PgRef::from_raw(triple)) };
+            if group::can_raise(q, n_ref, triple_ref)? {
                 return Ok(None);
             }
         }
         return Ok(Some(ArithBound { max_abs: int_width_max_abs(bits), min_nz: 1.0, nonzero: false }));
     }
-    if tag == TAG_NULLIF {
-        if let Some(arg) = nullif_zero_arg(Some(n), true, typid)?
+    if let Some((sift_pg_base::pg::nodes::OperatorKind::NullIf, ni)) = n.operator() {
+        if let Some(arg) = nullif_zero_arg(ni, true, typid)?
             && let Some(mut b) = bounded_int_expr(q, Some(arg))?
         {
             b.nonzero = true;
@@ -192,20 +188,23 @@ fn bounded_int_expr(q: NodeOpt<'_>, n: NodeOpt<'_>) -> Result<Option<ArithBound>
         }
         return Ok(None);
     }
-    if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(np);
-        if list_len(fi.args) == 1 && matches!(fi.function, F_INT4_INT2 | F_INT8_INT2 | F_INT8_INT4) {
-            // SAFETY: `fi.args` has 1 live element.
-            return bounded_int_expr(q, unsafe { PgRef::from_raw(list_first(fi.args)) });
+    if let Some(fe) = n.cast::<sys::FuncExpr>() {
+        let args = fe.args();
+        if args.len() == 1 && matches!(u64::from(fe.funcid()), F_INT4_INT2 | F_INT8_INT2 | F_INT8_INT4) {
+            return bounded_int_expr(q, args.get(0));
         }
     }
     Ok(None)
 }
-fn bounded_real_expr(q: NodeOpt<'_>, n: NodeOpt<'_>, want_type: u32) -> Result<Option<ArithBound>, SiftError> {
+fn bounded_real_expr(
+    q: NodeOpt<'_>,
+    n: Option<PgRef<'_, sys::Node>>,
+    want_type: u32,
+) -> Result<Option<ArithBound>, SiftError> {
     let Some(n) = unwrap_relabel(n) else {
         return Ok(None);
     };
-    let np = n.as_ptr();
+    let np = n.as_ptr().cast();
     let is_f8 = want_type == FLOAT8OID;
     let et = pg::expression_info(np)?.ty;
     if (et as u32) != want_type {
@@ -214,22 +213,19 @@ fn bounded_real_expr(q: NodeOpt<'_>, n: NodeOpt<'_>, want_type: u32) -> Result<O
     if let Some((b, _)) = const_finite_bound(Some(n))? {
         return Ok(Some(b));
     }
-    let tag = node_tag(np);
-    if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(np);
+    if let Some(fe) = n.cast::<sys::FuncExpr>() {
         let ok_cast = if is_f8 {
-            matches!(fi.function, F_FLOAT8_INT2 | F_FLOAT8_INT4 | F_FLOAT8_INT8)
+            matches!(u64::from(fe.funcid()), F_FLOAT8_INT2 | F_FLOAT8_INT4 | F_FLOAT8_INT8)
         } else {
-            matches!(fi.function, F_NUMERIC_INT2 | F_NUMERIC_INT4 | F_NUMERIC_INT8)
+            matches!(u64::from(fe.funcid()), F_NUMERIC_INT2 | F_NUMERIC_INT4 | F_NUMERIC_INT8)
         };
-        if list_len(fi.args) == 1 && ok_cast {
-            // SAFETY: `fi.args` has 1 live element.
-            return bounded_int_expr(q, unsafe { PgRef::from_raw(list_first(fi.args)) });
+        if fe.args().len() == 1 && ok_cast {
+            return bounded_int_expr(q, fe.args().get(0));
         }
         return Ok(None);
     }
-    if tag == TAG_NULLIF {
-        if let Some(arg) = nullif_zero_arg(Some(n), false, want_type)?
+    if let Some((sift_pg_base::pg::nodes::OperatorKind::NullIf, ni)) = n.operator() {
+        if let Some(arg) = nullif_zero_arg(ni, false, want_type)?
             && let Some(mut b) = bounded_real_expr(q, Some(arg), want_type)?
         {
             b.nonzero = true;
@@ -237,23 +233,24 @@ fn bounded_real_expr(q: NodeOpt<'_>, n: NodeOpt<'_>, want_type: u32) -> Result<O
         }
         return Ok(None);
     }
-    if tag == TAG_OPEXPR {
-        let oi = query::tail::op_func_info(np);
-        let fn_oid = if oi.function != 0 { oi.function } else { pg::operator_info(oi.op_or_result_type)?.function };
+    if let Some((sift_pg_base::pg::nodes::OperatorKind::Call, oe)) = n.operator() {
+        let fn_oid = if oe.opfuncid() != 0 {
+            u64::from(oe.opfuncid())
+        } else {
+            pg::operator_info(u64::from(oe.opno()))?.function
+        };
+        let args = oe.args();
         let um = if is_f8 { F_FLOAT8UM } else { F_NUMERIC_UMINUS };
-        if fn_oid == um && list_len(oi.args) == 1 {
-            // SAFETY: `oi.args` has 1 live element.
-            return bounded_real_expr(q, unsafe { PgRef::from_raw(list_first(oi.args)) }, want_type);
+        if fn_oid == um && args.len() == 1 {
+            return bounded_real_expr(q, args.get(0), want_type);
         }
-        if list_len(oi.args) != 2 {
+        if args.len() != 2 {
             return Ok(None);
         }
-        // SAFETY: `oi.args` has 2 live elements.
-        let (a_arg, b_arg) = unsafe { (PgRef::from_raw(list_first(oi.args)), PgRef::from_raw(list_nth(oi.args, 1))) };
-        let Some(a) = bounded_real_expr(q, a_arg, want_type)? else {
+        let Some(a) = bounded_real_expr(q, args.get(0), want_type)? else {
             return Ok(None);
         };
-        let Some(b) = bounded_real_expr(q, b_arg, want_type)? else {
+        let Some(b) = bounded_real_expr(q, args.get(1), want_type)? else {
             return Ok(None);
         };
         let (add_f, sub_f, mul_f, div_f) = if is_f8 {
@@ -278,26 +275,30 @@ fn bounded_real_expr(q: NodeOpt<'_>, n: NodeOpt<'_>, want_type: u32) -> Result<O
     }
     Ok(None)
 }
-pub(super) fn strip_bounded_arith_mut<'a>(n: NodeOpt<'a>, q: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
+pub(super) fn strip_bounded_arith_mut<'a>(
+    n: Option<PgRef<'a, sys::Node>>,
+    q: NodeOpt<'a>,
+) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
     let Some(n) = n else {
         return Ok(None);
     };
     pg_check_interrupts()?;
-    let np = n.as_ptr();
-    if node_tag(np) == TAG_OPEXPR {
+    let np = n.as_ptr().cast();
+    if matches!(n.operator(), Some((sift_pg_base::pg::nodes::OperatorKind::Call, _))) {
         let et = pg::expression_info(np)?.ty;
         let ty = et as u32;
         if (ty == FLOAT8OID || ty == NUMERICOID) && bounded_real_expr(q, Some(n), ty)?.is_some() {
             // SAFETY: `null_const` returns a live `Const` node.
-            return Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::null_const(ty as u64, -1, 0)?) });
+            return Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::null_const(ty as u64, -1, 0)?.cast()) });
         }
     }
     let out = pg_expr_mut(np, &mut |child| {
         // SAFETY: `child` is null or a live PG node passed by `pg_expr_mut`.
-        Ok(ptr_of(strip_bounded_arith_mut(unsafe { PgRef::from_raw(child) }, q)?))
+        let res = strip_bounded_arith_mut(unsafe { PgRef::from_raw(child.cast()) }, q)?;
+        Ok(res.map_or(ptr::null_mut(), |r| r.as_ptr().cast()))
     })?;
     // SAFETY: `out` is null or a live mutated PG node.
-    Ok(unsafe { PgRef::from_raw(out) })
+    Ok(unsafe { PgRef::from_raw(out.cast()) })
 }
 pub(super) fn index_advice_rs(base: NodeOpt<'_>, sp: &CSiftAggSpec) -> Result<Option<String>, SiftError> {
     unsafe {
@@ -467,114 +468,115 @@ fn same_for_every_row(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     }
     Ok(!crate::ile::safety::node_may_raise_impl(np)?)
 }
-fn bounded_column(n: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let np = ptr_of(n);
-    if node_tag(np) != TAG_VAR {
+fn bounded_column(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
+    let Some(v) = n.and_then(PgRef::cast::<sys::Var>) else {
+        return Ok(false);
+    };
+    if v.vartype() != NUMERICOID {
         return Ok(false);
     }
-    let et = pg::expression_info(np)?.ty;
-    if (et as u32) != NUMERICOID {
+    Ok(i64::from(v.vartypmod()) >= i64::from(VARHDRSZ))
+}
+fn bounded_numeric(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
+    let Some(n) = n else {
         return Ok(false);
+    };
+    if let Some(fe) = n.cast::<sys::FuncExpr>() {
+        return Ok(matches!(u64::from(fe.funcid()), F_NUMERIC_INT2 | F_NUMERIC_INT4 | F_NUMERIC_INT8));
     }
-    let tm = pg::expression_info(np)?.typmod;
-    Ok(tm >= i64::from(VARHDRSZ))
+    if let Some(sl) = n.cast::<sys::SubLink>()
+        && sl.sub_link_type() == sys::SubLinkType::EXPR_SUBLINK
+    {
+        let expr = sl
+            .subselect()
+            .and_then(PgRef::cast::<sys::Query>)
+            .and_then(|q| q.target_list().get(0))
+            .and_then(PgRef::cast::<sys::TargetEntry>)
+            .and_then(|te| te.expr());
+        return bounded_numeric(expr);
+    }
+    if let Some(ar) = n.cast::<sys::Aggref>()
+        && u64::from(ar.aggfnoid()) == F_SUM_NUMERIC
+    {
+        let expr = ar.args().get(0).and_then(PgRef::cast::<sys::TargetEntry>).and_then(|te| te.expr());
+        return bounded_column(expr);
+    }
+    bounded_column(Some(n))
 }
-fn bounded_numeric(n: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let np = ptr_of(n);
-    let tag = node_tag(np);
-    if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(np);
-        return Ok(matches!(fi.function, F_NUMERIC_INT2 | F_NUMERIC_INT4 | F_NUMERIC_INT8));
-    }
-    if tag == TAG_SUBLINK {
-        let mi = query::node_fields::sublink(np);
-        if mi.kind == EXPR_SUBLINK {
-            let ql = query::query_lists(mi.query);
-            let ti = query::tail::tle_info(list_first(ql.targets.cast()));
-            // SAFETY: `ti.expr` is null or a live PG node.
-            return bounded_numeric(unsafe { PgRef::from_raw(ti.expr) });
-        }
-    }
-    if tag == TAG_AGGREF {
-        let ai = query::tail::aggref_info(np);
-        if ai.function == F_SUM_NUMERIC {
-            let ti = query::tail::tle_info(list_first(ai.args));
-            // SAFETY: `ti.expr` is null or a live PG node.
-            return bounded_column(unsafe { PgRef::from_raw(ti.expr) });
-        }
-    }
-    bounded_column(n)
-}
-fn factor_mut<'a>(n: NodeOpt<'a>, changed: &mut bool) -> Result<NodeOpt<'a>, SiftError> {
+fn factor_mut<'a>(
+    n: Option<PgRef<'a, sys::Node>>,
+    changed: &mut bool,
+) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
     let Some(n_ref) = n else {
         return Ok(None);
     };
-    let np = n_ref.as_ptr();
-    if node_tag(np) == TAG_QUERY {
+    if n_ref.cast::<sys::Query>().is_some() {
         return Ok(Some(n_ref));
     }
-    if node_tag(np) == TAG_AGGREF {
-        let ai = query::tail::aggref_info(np);
-        if ai.function == F_SUM_NUMERIC
-            && ai.levelsup == 0
-            && ai.distinct.is_null()
-            && ai.order.is_null()
-            && ai.kind == AGGKIND_NORMAL
-        {
-            let ti = query::tail::tle_info(list_first(ai.args));
-            let mul = ti.expr;
-            if node_tag(mul) == TAG_OPEXPR {
-                let _ex = pg::ast_set_op(mul)?;
-                let oi = query::tail::op_func_info(mul);
-                if oi.function == F_NUMERIC_MUL {
-                    // SAFETY: `oi.args` has 2 live elements.
-                    let (l, r) =
-                        unsafe { (PgRef::from_raw(list_first(oi.args)), PgRef::from_raw(list_nth(oi.args, 1))) };
-                    if bounded_numeric(l)? && bounded_numeric(r)? {
-                        let col = if same_for_every_row(r)? && (pg::ast_vars_at_level(ptr_of(l), 0)? != 0) {
-                            l
-                        } else if same_for_every_row(l)? && (pg::ast_vars_at_level(ptr_of(r), 0)? != 0) {
-                            r
-                        } else {
-                            None
-                        };
-                        if let Some(col_r) = col {
-                            *changed = true;
-                            let is_left = l.is_some_and(|lr| lr == col_r);
-                            let fac = if is_left { r } else { l };
-                            // SAFETY: `mul` is a live `OpExpr`.
-                            return group::factor_sum(
-                                Some(n_ref),
-                                unsafe { PgRef::from_raw(mul) },
-                                Some(col_r),
-                                fac,
-                                is_left,
-                            );
-                        }
-                    }
+    if let Some(ar) = n_ref.cast::<sys::Aggref>()
+        && u64::from(ar.aggfnoid()) == F_SUM_NUMERIC
+        && ar.agglevelsup() == 0
+        && ar.aggdistinct().is_empty()
+        && ar.aggorder().is_empty()
+        && ar.aggkind() as u64 == AGGKIND_NORMAL
+        && let Some(mul) =
+            ar.args().get(0).and_then(PgRef::cast::<sys::TargetEntry>).and_then(|te| te.expr()).and_then(|e| {
+                match e.operator() {
+                    Some((sift_pg_base::pg::nodes::OperatorKind::Call, oe)) => Some(oe),
+                    _ => None,
+                }
+            })
+    {
+        let _ex = pg::ast_set_op(mul.as_ptr().cast())?;
+        if u64::from(mul.opfuncid()) == F_NUMERIC_MUL {
+            let (l, r) = (mul.args().get(0), mul.args().get(1));
+            if bounded_numeric(l)? && bounded_numeric(r)? {
+                let (l_node, r_node) = unsafe {
+                    (
+                        l.and_then(|x| PgRef::from_raw(x.as_ptr().cast())),
+                        r.and_then(|x| PgRef::from_raw(x.as_ptr().cast())),
+                    )
+                };
+                let col = if same_for_every_row(r_node)? && (pg::ast_vars_at_level(ptr_of(l_node), 0)? != 0) {
+                    l_node
+                } else if same_for_every_row(l_node)? && (pg::ast_vars_at_level(ptr_of(r_node), 0)? != 0) {
+                    r_node
+                } else {
+                    None
+                };
+                if let Some(col_r) = col {
+                    *changed = true;
+                    let is_left = l_node.is_some_and(|lr| lr == col_r);
+                    let fac = if is_left { r_node } else { l_node };
+                    let (ar_node, mul_node) =
+                        unsafe { (PgRef::from_raw(n_ref.as_ptr().cast()), PgRef::from_raw(mul.as_ptr().cast())) };
+                    let out = group::factor_sum(ar_node, mul_node, Some(col_r), fac, is_left)?;
+                    return Ok(out.and_then(|o| unsafe { PgRef::from_raw(o.as_ptr().cast()) }));
                 }
             }
         }
     }
-    let out = pg_expr_mut(np, &mut |child| {
-        // SAFETY: `child` is null or a live PG node passed by `pg_expr_mut`.
-        Ok(ptr_of(factor_mut(unsafe { PgRef::from_raw(child) }, changed)?))
+    let out = pg_expr_mut(n_ref.as_ptr().cast(), &mut |child| {
+        let res = factor_mut(unsafe { PgRef::from_raw(child.cast()) }, changed)?;
+        Ok(res.map_or(ptr::null_mut(), |r| r.as_ptr().cast()))
     })?;
-    // SAFETY: `out` is null or a live mutated PG node.
-    Ok(unsafe { PgRef::from_raw(out) })
+    Ok(unsafe { PgRef::from_raw(out.cast()) })
 }
-pub fn factor_constants_rs(q: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let qp = ptr_of(q);
-    let qi = query::query_info(qp);
-    if qi.command != CMD_SELECT || (qi.flags & 1) == 0 {
+pub fn factor_constants_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
+    let Some(q) = q else {
+        return Ok(false);
+    };
+    if q.command_type() != sys::CmdType::CMD_SELECT || !q.has_aggs() {
         return Ok(false);
     }
-    let ql = query::query_lists(qp);
     let mut changed = false;
-    // SAFETY: `ql.targets` and `ql.having` are null or live PG nodes.
-    let new_tl = factor_mut(unsafe { PgRef::from_raw(ql.targets.cast()) }, &mut changed)?;
-    let new_hq = factor_mut(unsafe { PgRef::from_raw(ql.having) }, &mut changed)?;
-    query::node_fields::set_targets(qp, ptr_of(new_tl), ptr_of(new_hq));
+    let new_tl = factor_mut(q.target_list().node(), &mut changed)?;
+    let new_hq = factor_mut(q.having_qual(), &mut changed)?;
+    query::node_fields::set_targets(
+        q.as_ptr().cast(),
+        new_tl.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
+        new_hq.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
+    );
     Ok(changed)
 }
 fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64) -> Result<bool, SiftError> {

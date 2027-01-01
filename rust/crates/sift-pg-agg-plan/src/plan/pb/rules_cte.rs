@@ -164,7 +164,9 @@ pub fn cte_rewrite_rs(
                 continue;
             }
             let hit = match pass_id {
-                13 => super::gsets::factor_constants_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?,
+                13 => {
+                    super::gsets::factor_constants_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q.cast()) })?
+                }
                 21 => super::range_win::scope_rewrite_rs(q)?,
                 _ => backend::run::path_properties::rewrite_pass(pass_id as u64, q)?,
             };

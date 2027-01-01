@@ -1,14 +1,13 @@
 use super::backend;
 use super::backend::query;
 use super::cte::{
-    CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, cte_inline_ctes_rs, cte_plan_plain_in_rs, plan_in_cx,
-    plan_postgres_rs, plan_with_fences, prepare_fences, stmt_total_cost, trial_discard, trial_refresh,
-    trial_reset_arms,
+    CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, copy_node, cte_inline_ctes_rs, cte_plan_plain_in_rs,
+    plan_in_cx, plan_postgres_rs, plan_with_fences, prepare_fences, save_arms_ref, stmt_total_cost, trial_discard,
+    trial_refresh, trial_reset_arms,
 };
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
-use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
-use super::{node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_query_walk};
+use super::{node_tag, pg_equal, pg_mcxt_delete, pg_query_walk};
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode};
@@ -155,12 +154,7 @@ pub(super) fn plan_cte_alt_rs<'a>(
         *best_cx = None;
         return Ok(plain);
     }
-    let alt_retry = if full_join_order && hoisted == 0 && enable_hj {
-        // SAFETY: `pg_copy_object` returns a live copied `Query`.
-        unsafe { PgRef::from_raw(pg_copy_object(ptr_of(alt))?) }
-    } else {
-        None
-    };
+    let alt_retry = if full_join_order && hoisted == 0 && enable_hj { copy_node(alt)? } else { None };
     let mut plain_cost = stmt_total_cost(plain);
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
@@ -393,12 +387,7 @@ pub(super) fn plan_lateral_share_alt_rs<'a>(
 ) -> Result<NodeOpt<'a>, SiftError> {
     let mut trial = CteTrial { cx: lcx, ..Default::default() };
     let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
-    let plain_q = if plain.is_none() && join_origins.is_some() {
-        // SAFETY: `pg_copy_object` returns a live copied `Query`.
-        unsafe { PgRef::from_raw(pg_copy_object(ptr_of(lat))?) }
-    } else {
-        None
-    };
+    let plain_q = if plain.is_none() && join_origins.is_some() { copy_node(lat)? } else { None };
     let lw = backend::cte_gsets::cte_dependencies::local_walk(lat, memo, join_origins)?;
     cte_inline_ctes_rs(lat, lw, false, false)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(lw);
@@ -517,8 +506,7 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
     let mut trial = CteTrial { cx, ..Default::default() };
     let (alt, ok, max_arms) = {
         let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
-        // SAFETY: `pg_copy_object` returns a live copied `Query`.
-        let alt = unsafe { PgRef::from_raw(pg_copy_object(ptr_of(pp.parse))?) };
+        let alt = copy_node(pp.parse)?;
         let (ok, max_arms) = backend::cte_gsets::cte_dependencies::union_budget(alt)?;
         (alt, ok, max_arms)
     };
@@ -529,8 +517,7 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;
     let run_trial_base = |t: &mut CteTrial<'a>| -> Result<(), SiftError> {
-        // SAFETY: `arms_save_rs` returns a live saved-arms snapshot or null.
-        t.saved = unsafe { PgRef::from_raw(arms_save_rs()) };
+        t.saved = save_arms_ref();
         let result = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(t.cx)) };
             pp.hybrid_plan(alt)?
