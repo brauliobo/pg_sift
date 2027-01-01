@@ -68,42 +68,31 @@ impl Default for LookupCache {
 sift_pg_base::pg_backend_local! {
     static LOOKUP_CACHE: RefCell<LookupCache> = RefCell::new(LookupCache::default());
 }
-fn leaf_free(lf: NonNull<WbufLeafC>) {
-    LOOKUP_CACHE.with(|cell| {
-        for slot in &mut cell.borrow_mut().leaves {
-            if *slot == Some(lf) {
-                *slot = None;
-            }
-        }
-    });
-    unsafe { sift_cache_delete_context((*lf.as_ptr()).cx) };
+fn leaf_free(slot: usize) {
+    if let Some(lf) = LOOKUP_CACHE.with(|cell| cell.borrow_mut().leaves[slot].take()) {
+        // SAFETY: the slot owned the leaf, and its context holds it.
+        unsafe { sift_cache_delete_context(lf.as_ref().cx) };
+    }
 }
-fn leaf_victim() -> Option<NonNull<WbufLeafC>> {
+/// The slot and age of the unpinned leaf used longest ago.
+fn leaf_victim() -> Option<(usize, u64)> {
     LOOKUP_CACHE.with(|cell| {
-        let c = cell.borrow();
-        let mut lru: Option<NonNull<WbufLeafC>> = None;
-        unsafe {
-            for &opt in &c.leaves {
-                let Some(lf) = opt else { continue };
-                let lfr = lf.as_ref();
-                if !lfr.pinned && lru.is_none_or(|cur| lfr.used < cur.as_ref().used) {
-                    lru = Some(lf);
-                }
-            }
-        }
-        lru
+        let leaves = &cell.borrow().leaves;
+        // SAFETY: a filled slot owns a live leaf.
+        let filled = leaves.iter().enumerate().filter_map(|(i, lf)| lf.map(|lf| (i, unsafe { lf.as_ref() })));
+        filled.filter(|(_, lf)| !lf.pinned).map(|(i, lf)| (i, lf.used)).min_by_key(|&(_, used)| used)
     })
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_oldest")]
 pub extern "C" fn lookup_cache_oldest(_ctx: Option<core::ptr::NonNull<c_void>>) -> u64 {
-    leaf_victim().map_or(u64::MAX, |lf| unsafe { lf.as_ref().used })
+    leaf_victim().map_or(u64::MAX, |(_, used)| used)
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_evict")]
 pub extern "C" fn lookup_cache_evict(_ctx: Option<core::ptr::NonNull<c_void>>) -> bool {
-    let Some(lf) = leaf_victim() else {
+    let Some((slot, _)) = leaf_victim() else {
         return false;
     };
-    leaf_free(lf);
+    leaf_free(slot);
     true
 }
 #[inline]
@@ -153,7 +142,7 @@ fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), Sif
         Ok(())
     }
 }
-fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<NonNull<WbufLeafC>, SiftError> {
+fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<(usize, NonNull<WbufLeafC>), SiftError> {
     unsafe {
         let loc = index.locator();
         if LOOKUP_CACHE.with(|cell| cell.borrow().cxt.is_null()) {
@@ -171,7 +160,7 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<NonNul
                 };
                 let lfr = lf.as_ref();
                 if lfr.rel == loc && lfr.seg_gen == entry.r#gen && lfr.col == col {
-                    hit = Some(lf);
+                    hit = Some((i, lf));
                     return;
                 }
                 if !lfr.pinned && (lru_slot.is_none() || lfr.used < lru_used) {
@@ -183,7 +172,7 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<NonNul
                 if let Some(lf) = opt {
                     let lfr = lf.as_ref();
                     if !lfr.pinned && lfr.rel == loc && lfr.seg_gen < entry.r#gen {
-                        to_drop.push(lf);
+                        to_drop.push(i);
                         free_slot = Some(i);
                     }
                 }
@@ -192,15 +181,13 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<NonNul
         if let Some(lf) = hit {
             return Ok(lf);
         }
-        for lf in to_drop {
-            leaf_free(lf);
+        for slot in to_drop {
+            leaf_free(slot);
         }
         let slot = if let Some(s) = free_slot {
             s
         } else if let Some(l) = lru_slot {
-            if let Some(victim) = LOOKUP_CACHE.with(|cell| cell.borrow().leaves[l]) {
-                leaf_free(victim);
-            }
+            leaf_free(l);
             l
         } else {
             return Err(invariant_err("write buffer lookup: every cached leaf is being read"));
@@ -218,18 +205,19 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<NonNul
         }
         let lf = NonNull::new_unchecked(ptr_lf);
         LOOKUP_CACHE.with(|cell| cell.borrow_mut().leaves[slot] = Some(lf));
-        Ok(lf)
+        Ok((slot, lf))
     }
 }
 pub unsafe fn sift_cwbuf_lookup_forget(index: Option<&HostRel>) {
-    let to_drop: Vec<_> = unsafe {
-        let Some(idx) = index else { return };
-        let loc = idx.locator();
-        LOOKUP_CACHE
-            .with(|cell| cell.borrow().leaves.iter().flatten().copied().filter(|&lf| lf.as_ref().rel == loc).collect())
-    };
-    for lf in to_drop {
-        leaf_free(lf);
+    let Some(idx) = index else { return };
+    let loc = idx.locator();
+    let to_drop: Vec<usize> = LOOKUP_CACHE.with(|cell| {
+        let leaves = &cell.borrow().leaves;
+        // SAFETY: a filled slot owns a live leaf.
+        (0..leaves.len()).filter(|&i| leaves[i].is_some_and(|lf| unsafe { lf.as_ref() }.rel == loc)).collect()
+    });
+    for slot in to_drop {
+        leaf_free(slot);
     }
 }
 fn leaf_fill(
@@ -291,7 +279,7 @@ fn cwbuf_lookup_ref(
     pred: &SiftColPredC,
     mcxt: Option<&HostMemCtx>,
 ) -> Result<(*mut CItemPointerData, u32, u64), SiftError> {
-    let lf = leaf_get(index, entry, pred.col)?;
+    let (slot, lf) = leaf_get(index, entry, pred.col)?;
     unsafe {
         let lfr = &mut *lf.as_ptr();
         lfr.used = crate::host::sift_cache_tick();
@@ -338,17 +326,17 @@ fn cwbuf_lookup_ref(
                 match cache_commit_try() {
                     Ok(true) => Ok(got),
                     Ok(false) => {
-                        leaf_free(lf);
+                        leaf_free(slot);
                         Ok(got)
                     }
                     Err(e) => {
-                        leaf_free(lf);
+                        leaf_free(slot);
                         Err(e)
                     }
                 }
             }
             Err(e) => {
-                leaf_free(lf);
+                leaf_free(slot);
                 Err(e)
             }
         }

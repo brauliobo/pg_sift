@@ -21,14 +21,9 @@ pub unsafe extern "C" fn set_release_cb(arg: *mut c_void) {
         }
     }
 }
-fn set_drop(s: NonNull<BatchSetC>) {
-    BCACHE.with(|cell| {
-        for slot in &mut cell.borrow_mut().sets {
-            if *slot == Some(s) {
-                *slot = None;
-            }
-        }
-    });
+fn set_drop(slot: usize) {
+    let Some(s) = BCACHE.with(|cell| cell.borrow_mut().sets[slot].take()) else { return };
+    // SAFETY: the slot owned the set. Readers that still hold it are counted in `refs`.
     unsafe {
         let sr = &mut *s.as_ptr();
         sr.kept = false;
@@ -37,32 +32,25 @@ fn set_drop(s: NonNull<BatchSetC>) {
         }
     }
 }
-fn set_victim() -> Option<NonNull<BatchSetC>> {
+/// The slot and age of the unread set used longest ago.
+fn set_victim() -> Option<(usize, u64)> {
     BCACHE.with(|cell| {
-        let c = cell.borrow();
-        let mut lru: Option<NonNull<BatchSetC>> = None;
-        unsafe {
-            for &opt in &c.sets {
-                let Some(s) = opt else { continue };
-                let sr = s.as_ref();
-                if sr.refs == 0 && lru.is_none_or(|cur| sr.used < cur.as_ref().used) {
-                    lru = Some(s);
-                }
-            }
-        }
-        lru
+        let sets = &cell.borrow().sets;
+        // SAFETY: a filled slot owns a live set.
+        let filled = sets.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, unsafe { s.as_ref() })));
+        filled.filter(|(_, s)| s.refs == 0).map(|(i, s)| (i, s.used)).min_by_key(|&(_, used)| used)
     })
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_oldest")]
 pub extern "C" fn sets_cache_oldest(_ctx: Option<core::ptr::NonNull<c_void>>) -> u64 {
-    set_victim().map_or(u64::MAX, |s| unsafe { s.as_ref().used })
+    set_victim().map_or(u64::MAX, |(_, used)| used)
 }
 #[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_evict")]
 pub extern "C" fn sets_cache_evict(_ctx: Option<core::ptr::NonNull<c_void>>) -> bool {
-    let Some(s) = set_victim() else {
+    let Some((slot, _)) = set_victim() else {
         return false;
     };
-    set_drop(s);
+    set_drop(slot);
     true
 }
 pub(crate) fn ensure_wbuf_cache_cxt(
@@ -200,36 +188,27 @@ fn set_settle(s: &mut BatchSetC, index: &HostRel) -> Result<bool, SiftError> {
     });
     Ok(true)
 }
-fn set_kept_for(index: &HostRel, entry: &SiftSegEntryC) -> Option<NonNull<BatchSetC>> {
-    unsafe {
-        let loc = index.locator();
-        BCACHE.with(|cell| {
-            cell.borrow().sets.iter().flatten().copied().find(|&s| {
-                let sr = s.as_ref();
-                sr.rel == loc.rel_number && sr.db == loc.db_oid && sr.seg_gen == entry.r#gen
-            })
+fn set_kept_for(index: &HostRel, entry: &SiftSegEntryC) -> Option<(usize, NonNull<BatchSetC>)> {
+    let loc = index.locator();
+    BCACHE.with(|cell| {
+        cell.borrow().sets.iter().enumerate().find_map(|(i, &s)| {
+            // SAFETY: a filled slot owns a live set.
+            let (s, sr) = s.map(|s| (s, unsafe { s.as_ref() }))?;
+            (sr.rel == loc.rel_number && sr.db == loc.db_oid && sr.seg_gen == entry.r#gen).then_some((i, s))
         })
-    }
+    })
 }
 pub unsafe fn sift_cwbuf_batches_forget(index: Option<&HostRel>) {
-    let to_drop: Vec<_> = unsafe {
-        let Some(idx) = index else { return };
-        let loc = idx.locator();
-        BCACHE.with(|cell| {
-            cell.borrow()
-                .sets
-                .iter()
-                .flatten()
-                .copied()
-                .filter(|&s| {
-                    let sr = s.as_ref();
-                    sr.rel == loc.rel_number && sr.db == loc.db_oid
-                })
-                .collect()
-        })
-    };
-    for s in to_drop {
-        set_drop(s);
+    let Some(idx) = index else { return };
+    let loc = idx.locator();
+    let to_drop: Vec<usize> = BCACHE.with(|cell| {
+        let sets = &cell.borrow().sets;
+        // SAFETY: a filled slot owns a live set.
+        let kept = |i: usize| sets[i].map(|s| unsafe { s.as_ref() });
+        (0..sets.len()).filter(|&i| kept(i).is_some_and(|s| s.rel == loc.rel_number && s.db == loc.db_oid)).collect()
+    });
+    for slot in to_drop {
+        set_drop(slot);
     }
 }
 fn set_refresh(
@@ -292,20 +271,20 @@ fn cwbuf_batches_shared_impl(
             let _old_mcxt = PgMcxtGuard::switch(tmp_raw);
             let mut r = wbuf_open_lazy_impl(index, entry, schema, tmp_raw.as_ref())?;
             let mut existing = set_kept_for(index, entry);
-            if let Some(s) = existing {
+            if let Some((slot, s)) = existing {
                 let sr = s.as_ref();
                 if sr.schema_hash != schema.hash || (sr.refs > 0 && sr.schema != ptr::from_ref(schema)) {
-                    set_drop(s);
+                    set_drop(slot);
                     existing = None;
                 }
             }
             let mut refreshed = None;
-            if let Some(s) = existing {
+            if let Some((slot, s)) = existing {
                 match set_refresh(&mut *s.as_ptr(), &mut r, index, entry, schema, dirver) {
                     Ok(true) => refreshed = Some(s),
-                    Ok(false) => set_drop(s),
+                    Ok(false) => set_drop(slot),
                     Err(e) => {
-                        set_drop(s);
+                        set_drop(slot);
                         return Err(e);
                     }
                 }
@@ -356,8 +335,8 @@ fn cwbuf_batches_shared_impl(
                 }
                 (slot, c.sets[slot])
             });
-            if let Some(v) = victim {
-                set_drop(v);
+            if victim.is_some() {
+                set_drop(slot);
             }
             BCACHE.with(|cell| cell.borrow_mut().sets[slot] = Some(s));
             sr.kept = true;
