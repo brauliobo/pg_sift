@@ -84,7 +84,7 @@ pub(super) unsafe fn lc_emit_group(
         let st = state_tail(st_ref);
         let sp = &*st.spec;
         let spec_v = SpecView::new(sp);
-        let aggs_sl = spec_v.aggs();
+        let (cols, aggs_sl) = spec_v.output();
         let row_cx = st.row_cx;
         let grain = st.time_grain;
         let mut km = st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut();
@@ -93,7 +93,7 @@ pub(super) unsafe fn lc_emit_group(
             let ncols = sp.ncols.max(0) as usize;
             let mut v = vec![0usize; ncols.max(1)];
             let mut n = vec![false; ncols.max(1)];
-            for (i, &c) in spec_v.cols().iter().enumerate() {
+            for (i, &c) in cols.iter().enumerate() {
                 if c == SCOPE_COL_KEY {
                     v[i] = scope_key_datum(sp.key_type, km.as_deref_mut(), gk.scope_key)?;
                 } else if c == SCOPE_COL_MONTH {
@@ -214,7 +214,7 @@ pub unsafe fn list_cube_run(
 ) -> Result<bool, SiftError> {
     let tail = unsafe { state_tail(st_ref) };
     let ext = tail.dim_ext;
-    let derived = if matches!(SpecView::new(sp).dim_groups(), [dg] if dg.join == -2) {
+    let derived = if matches!(SpecView::new(sp).dimensions().groups, [dg] if dg.join == -2) {
         unsafe { super::execution::DerivedDim::at(&ext, 0) }
     } else {
         None

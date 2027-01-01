@@ -99,10 +99,11 @@ pub(crate) unsafe fn emit_empty_map(sp: &CScopeSpec, key: Datum, arg: &mut PgCus
 
 pub(crate) fn pg_scope_dim_filter_and_group_dims(sp: &CScopeSpec, fdims: &mut [i32], gdims: &mut [i32]) {
     let sv = SpecView::new(sp);
-    for (dst, flt) in fdims.iter_mut().zip(sv.dim_filters()) {
+    let dims = sv.dimensions();
+    for (dst, flt) in fdims.iter_mut().zip(dims.filters) {
         *dst = flt.dim;
     }
-    for (dst, grp) in gdims.iter_mut().zip(sv.dim_groups()) {
+    for (dst, grp) in gdims.iter_mut().zip(dims.groups) {
         *dst = grp.dim;
     }
 }

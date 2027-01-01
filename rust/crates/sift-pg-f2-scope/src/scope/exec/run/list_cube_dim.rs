@@ -201,7 +201,7 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
     } else {
         (i32::MIN, i32::MAX)
     };
-    let aggs_sl = spec_v.aggs();
+    let aggs_sl = spec_v.output().1;
     let mut aggs: Vec<LcAggDescC> = Vec::with_capacity(aggs_sl.len());
     let (mut need_pf, mut need_elem) = (false, false);
     for a in aggs_sl {
@@ -627,7 +627,7 @@ pub(super) fn prepare_lc_dim_target<S: SlcRangeSource>(
     sp: &CScopeSpec,
     reader: &ListCubeReader<S>,
 ) -> Option<LcDimTarget> {
-    let [dg] = SpecView::new(sp).dim_groups() else {
+    let [dg] = SpecView::new(sp).dimensions().groups else {
         st.reject(c"list cube dim requires a single scope dimension");
         return None;
     };

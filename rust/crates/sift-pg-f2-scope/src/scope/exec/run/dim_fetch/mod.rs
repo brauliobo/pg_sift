@@ -58,10 +58,10 @@ pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
     if sp.map_each || sp.ndim_joins > 0 || sp.ngroup_dims > 1 || sp.nkey_rel_groups > 0 {
         return true;
     }
-    if spec.dim_groups().iter().any(|g| g.join == -2) {
+    if spec.dimensions().groups.iter().any(|g| g.join == -2) {
         return true;
     }
-    for a in spec.aggs() {
+    for a in spec.output().1 {
         if a.kind == SAGG_MIN
             || a.kind == SAGG_MAX
             || (a.fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0
@@ -86,7 +86,7 @@ unsafe fn prepare_one_dim_join(
     unsafe {
         let is_ext = ext.is_some();
         let max_keys = if is_ext { SIFT_SCOPE_DIM_EXT_MAX_KEYS } else { SIFT_SCOPE_DIM_JOIN_MAX_KEYS };
-        let dj = &SpecView::new(sp).dim_joins()[join_idx];
+        let dj = &SpecView::new(sp).dimensions().joins[join_idx];
         let n_flt = if is_ext { dj.nfilters.max(0) as usize } else { 0 };
         let n_out = if is_ext { dj.nout.max(0) as usize } else { 0 };
         let mut out_len = vec![0i16; n_out];
@@ -254,8 +254,9 @@ pub unsafe fn dim_prepare_common(
         }
         let spec = SpecView::new(sp);
         let lists = spec.lists();
-        let sp_dim_groups = spec.dim_groups();
-        let sp_dim_joins = spec.dim_joins();
+        let dims = spec.dimensions();
+        let sp_dim_groups = dims.groups;
+        let sp_dim_joins = dims.joins;
         if let Some(ex) = ext.as_deref_mut() {
             let ex_groups = opt_slice_mut(ex.groups, ngd);
             for (g, dg) in ex_groups.iter_mut().zip(sp_dim_groups) {
@@ -267,7 +268,7 @@ pub unsafe fn dim_prepare_common(
             }
         }
         let dx_filters = opt_slice_mut(dx.filters, ndf);
-        for (fe, flt) in dx_filters.iter_mut().zip(spec.dim_filters()) {
+        for (fe, flt) in dx_filters.iter_mut().zip(dims.filters) {
             if flt.op == SDFLT_EQ_STR {
                 let bytes = list_str(
                     lists.dimensions.ok_or_else(|| SiftError::invariant("missing dimension values"))?,
@@ -304,7 +305,7 @@ pub unsafe fn dim_prepare_common(
             ex.fclause_missing = pg_alloc(na * size_of::<bool>(), true)?.cast();
             let fc_code = opt_slice_mut(ex.fclause_code, naggs);
             let fc_miss = opt_slice_mut(ex.fclause_missing, naggs);
-            for (j, a) in spec.aggs().iter().enumerate() {
+            for (j, a) in spec.output().1.iter().enumerate() {
                 let fc = a.fclause;
                 let tag = fc & SCOPE_FCLAUSE_DIM_TAG_MASK;
                 let idx = (fc >> 16) & 0x7FFF;
@@ -386,7 +387,7 @@ pub unsafe fn collect_active_fks(
 ) -> Result<bool, SiftError> {
     unsafe {
         let ndj = sp.ndim_joins.max(0) as usize;
-        let sp_dim_joins = SpecView::new(sp).dim_joins();
+        let sp_dim_joins = SpecView::new(sp).dimensions().joins;
         let ext_joins = opt_slice_mut(ext.joins, ndj);
         for (je, dj) in ext_joins.iter_mut().zip(sp_dim_joins) {
             let dim = dj.dim;

@@ -47,7 +47,7 @@ pub unsafe fn dim_push_row(
         let (period, member_key) = (st.period, st.member_key_datum);
         let spec = SpecView::new(sp);
         let lists = spec.lists();
-        let cols = spec.cols();
+        let cols = spec.output().0;
         for (i, &ci) in cols.iter().enumerate() {
             if let Some((SCOPE_COL_PERIOD, lidx)) = scope_col_decode(ci) {
                 let (cv, cn) = nested_const(lists.periods, period, lidx as i32);
@@ -72,8 +72,7 @@ pub unsafe fn emit_zero_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let spec = SpecView::new(sp);
-        let cols = spec.cols();
-        let sp_aggs = spec.aggs();
+        let (cols, sp_aggs) = spec.output();
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
         for (i, &c) in cols.iter().enumerate() {
@@ -124,9 +123,8 @@ unsafe fn emit_dim_bucket_row(
     unsafe {
         let spec = SpecView::new(sp);
         let lists = spec.lists();
-        let cols = spec.cols();
-        let sp_aggs = spec.aggs();
-        let sp_dgroups = spec.dim_groups();
+        let (cols, sp_aggs) = spec.output();
+        let sp_dgroups = spec.dimensions().groups;
         let key_group = current_key_group(ext, sp);
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
@@ -235,8 +233,7 @@ pub unsafe fn emit_lookup_bucket(
     unsafe {
         let spec = SpecView::new(sp);
         let lists = spec.lists();
-        let cols = spec.cols();
-        let sp_aggs = spec.aggs();
+        let (cols, sp_aggs) = spec.output();
         let key_group = current_key_group(ext, sp);
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
@@ -320,8 +317,7 @@ pub unsafe fn bin_band_emit_total_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let spec = SpecView::new(sp);
-        let cols = spec.cols();
-        let sp_aggs = spec.aggs();
+        let (cols, sp_aggs) = spec.output();
         let total_bm = crate::scope::exec::run::gsets::bin_band_total_mask(sp, -1);
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
@@ -365,8 +361,7 @@ pub unsafe fn bin_band_emit_leaf(
         let mut emitted = false;
         let spec = SpecView::new(sp);
         let lists = spec.lists();
-        let cols = spec.cols();
-        let sp_aggs = spec.aggs();
+        let (cols, sp_aggs) = spec.output();
         for b in 0..(sp.nbin_bands.max(0) as usize) {
             let bm = if map_slot_rep >= 0 { sp.bin_band_masks[b] & 31 } else { sp.bin_band_masks[b] };
             if bin_band_rows(&l.bin_n, l.nnull, bm) == 0 {
@@ -470,8 +465,7 @@ pub unsafe fn emit_map_each_group(
         }
         let spec = SpecView::new(sp);
         let lists = spec.lists();
-        let cols = spec.cols();
-        let sp_aggs = spec.aggs();
+        let (cols, sp_aggs) = spec.output();
         let c_leaf = opt_slice(c.leaf, use_attno as usize + 1);
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
@@ -613,8 +607,7 @@ pub unsafe fn emit_row(
         let res = (|| -> Result<(), SiftError> {
             let spec = SpecView::new(sp);
             let lists = spec.lists();
-            let cols = spec.cols();
-            let sp_aggs = spec.aggs();
+            let (cols, sp_aggs) = spec.output();
             let mut v = vec![0usize; cols.len().max(1)];
             let mut n = vec![false; cols.len().max(1)];
             for (i, &ci) in cols.iter().enumerate() {

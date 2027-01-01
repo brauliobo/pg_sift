@@ -213,7 +213,7 @@ pub fn sift_f2_scope_ext_cell_matches(
     }
     let spec_v = Some(SpecView::new(sp));
 
-    let nf = spec_v.map_or(0, |v| v.dim_filters().len());
+    let nf = spec_v.map_or(0, |v| v.dimensions().filters.len());
     for f in 0..nf {
         let flt = load_dim_filter_desc(spec_v, sc, dx, f);
         if !eval_one_dim_filter(&flt, keys, dim_slot, inexact) {

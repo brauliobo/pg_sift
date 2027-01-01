@@ -256,13 +256,14 @@ pub unsafe fn scope_input_layout(
     n_exprs: i32,
 ) -> sift_vec::scope_plan::spec_codec::ScopeInputLayout {
     let spec = SpecView::new(sp);
-    let n_sets = spec.dim_filters().iter().filter(|f| f.op == SDFLT_IN_SET).count() as i32;
+    let dims = spec.dimensions();
+    let n_sets = dims.filters.iter().filter(|f| f.op == SDFLT_IN_SET).count() as i32;
     let mut n_dn = 0i32;
     let mut n_dfn = 0i32;
     let mut n_lkn = 0i32;
     if !sp.topk && !sp.scan {
-        let dim_joins = spec.dim_joins();
-        for dg in spec.dim_groups() {
+        let dim_joins = dims.joins;
+        for dg in dims.groups {
             if let Ok(jk) = usize::try_from(dg.join)
                 && dim_joins.get(jk).is_some_and(|dj| dj.left)
             {
@@ -282,10 +283,10 @@ pub unsafe fn scope_input_layout(
                 }
             }
         }
-        let lookups = spec.lookup_joins();
-        for lg in spec.lookup_groups() {
+        let lookups = spec.lookup_plan();
+        for lg in lookups.groups {
             if let Ok(lk) = usize::try_from(lg.lookup)
-                && lookups.get(lk).is_some_and(|l| l.left)
+                && lookups.joins.get(lk).is_some_and(|l| l.left)
             {
                 n_lkn += if lg.has_map_key { sp.nmap_active } else { 1 };
             }

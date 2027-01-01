@@ -175,7 +175,7 @@ pub unsafe fn dim_sets_prepare(
     dx: &mut CSiftScopeDimExec,
 ) -> Result<(), SiftError> {
     let layout = unsafe { crate::scope::exec::run::abi::scope_input_layout(sp, -1, cm.nexprs) };
-    for (f, flt) in SpecView::new(sp).dim_filters().iter().enumerate() {
+    for (f, flt) in SpecView::new(sp).dimensions().filters.iter().enumerate() {
         if flt.op == SDFLT_IN_SET {
             let idx = flt.ival as i32;
             let (arr, isnull, _) = unsafe { cm.eval(layout.expr_dim_sets.0 + idx) }?;

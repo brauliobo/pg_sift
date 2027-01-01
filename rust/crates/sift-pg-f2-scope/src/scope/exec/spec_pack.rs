@@ -77,7 +77,7 @@ pub fn scope_spec_ints(s: &CScopeSpec) -> Vec<i32> {
         offset: s.offset,
     };
     let spec = SpecView::new(s);
-    let (cols, aggs_raw) = (spec.cols(), spec.aggs());
+    let (cols, aggs_raw) = spec.output();
     let aggs: Vec<SpecAggWire> = aggs_raw
         .iter()
         .map(|a| SpecAggWire {
@@ -154,7 +154,8 @@ fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
 /// The integers of `s` that only its extended forms carry.
 pub fn scope_spec_extra_ints(s: &CScopeSpec) -> Vec<i32> {
     let spec = SpecView::new(s);
-    let (kr, td, lk, lg) = (spec.key_rel_groups(), spec.topk_dims(), spec.lookup_joins(), spec.lookup_groups());
+    let lookups = spec.lookup_plan();
+    let (kr, td, lk, lg) = (spec.key_rel_groups(), spec.topk_dims(), lookups.joins, lookups.groups);
     let ns = if s.map_each { s.nmap_active.max(1) as usize } else { 0 };
     let mut extra = ScopeSpecExtra {
         key_rel_groups: kr.iter().copied().map(to_key_group_wire).collect(),

@@ -11,6 +11,7 @@ use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_pg_agg_plan::plan::abi::scope::{
     CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin,
 };
+use sift_pg_base::guard::opt_slice;
 
 use crate::f2::scope::common::{ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
 use crate::f2::scope::exec::lookup_prep::{LookupGroupSpec, LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS};
@@ -38,6 +39,17 @@ pub(crate) struct SpecLists<'a> {
     pub filter_values: Option<&'a PgList>,
 }
 
+pub(crate) struct SpecDimensions<'a> {
+    pub filters: &'a [CScopeDimFilter],
+    pub groups: &'a [CScopeDimGroup],
+    pub joins: &'a [CScopeDimJoin],
+}
+
+pub(crate) struct SpecLookups<'a> {
+    pub joins: &'a [CScopeLookupJoin],
+    pub groups: &'a [CScopeLookupGroup],
+}
+
 impl<'a> ExecScopeSpecView<'a> {
     #[inline]
     pub const fn new(raw: &'a CScopeSpec) -> Self {
@@ -50,45 +62,30 @@ impl<'a> ExecScopeSpecView<'a> {
     }
 
     #[inline]
-    pub fn cols(&self) -> &'a [c_int] {
-        // SAFETY: `SpecView` contract guarantees `col` has `ncols` valid entries.
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.col, self.raw.ncols.max(0) as usize) }
+    pub(crate) fn output(&self) -> (&'a [c_int], &'a [CSiftAggCall]) {
+        let s = self.raw;
+        let cols = unsafe { opt_slice(s.col, s.ncols.max(0) as usize) };
+        let aggs = unsafe { opt_slice(s.agg, s.naggs.max(0) as usize) };
+        (cols, aggs)
     }
 
     #[inline]
-    pub fn aggs(&self) -> &'a [CSiftAggCall] {
-        // SAFETY: `SpecView` contract guarantees `agg` has `naggs` valid entries.
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.agg, self.raw.naggs.max(0) as usize) }
+    pub(crate) fn dimensions(&self) -> SpecDimensions<'a> {
+        let s = self.raw;
+        SpecDimensions {
+            filters: unsafe { opt_slice(s.dim_filters, s.ndim_filters.max(0) as usize) },
+            groups: unsafe { opt_slice(s.dim_groups, s.ngroup_dims.max(0) as usize) },
+            joins: unsafe { opt_slice(s.dim_joins, s.ndim_joins.max(0) as usize) },
+        }
     }
 
     #[inline]
-    pub fn dim_filters(&self) -> &'a [CScopeDimFilter] {
-        // SAFETY: `SpecView` contract guarantees `dim_filters` has `ndim_filters` valid entries.
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.dim_filters, self.raw.ndim_filters.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn dim_groups(&self) -> &'a [CScopeDimGroup] {
-        // SAFETY: `SpecView` contract guarantees `dim_groups` has `ngroup_dims` valid entries.
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.dim_groups, self.raw.ngroup_dims.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn dim_joins(&self) -> &'a [CScopeDimJoin] {
-        // SAFETY: `SpecView` contract guarantees `dim_joins` has `ndim_joins` valid entries.
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.dim_joins, self.raw.ndim_joins.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn lookup_joins(&self) -> &'a [CScopeLookupJoin] {
-        // SAFETY: `SpecView` contract guarantees `lookups` has `nlookups` valid entries.
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.lookups, self.raw.nlookups.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn lookup_groups(&self) -> &'a [CScopeLookupGroup] {
-        // SAFETY: `SpecView` contract guarantees `lookup_groups` has `nlookup_groups` valid entries.
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.lookup_groups, self.raw.nlookup_groups.max(0) as usize) }
+    pub(crate) fn lookup_plan(&self) -> SpecLookups<'a> {
+        let s = self.raw;
+        SpecLookups {
+            joins: unsafe { opt_slice(s.lookups, s.nlookups.max(0) as usize) },
+            groups: unsafe { opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize) },
+        }
     }
 
     #[inline]
@@ -129,7 +126,7 @@ impl<'a> ExecScopeSpecView<'a> {
 
     #[inline]
     pub fn agg_desc(&self, j: usize) -> Option<ScopeAggDesc> {
-        let a = self.aggs().get(j)?;
+        let a = self.output().1.get(j)?;
         Some(ScopeAggDesc {
             kind: a.kind,
             fclause: a.fclause,
@@ -142,7 +139,7 @@ impl<'a> ExecScopeSpecView<'a> {
     }
 
     pub fn agg_descs(&self) -> Vec<ScopeAggDesc> {
-        let aggs = self.aggs();
+        let aggs = self.output().1;
         let mut out = Vec::with_capacity(aggs.len());
         for j in 0..aggs.len() {
             if let Some(ad) = self.agg_desc(j) {
@@ -153,7 +150,7 @@ impl<'a> ExecScopeSpecView<'a> {
     }
 
     pub fn lookup_join_spec(&self, k: usize) -> Option<LookupJoinSpec> {
-        let lk = self.lookup_joins().get(k)?;
+        let lk = self.lookup_plan().joins.get(k)?;
         let mut out = LookupJoinSpec { nkeys: lk.nkeys, nout: lk.nout, left: lk.left, ..LookupJoinSpec::default() };
         for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
             out.key_kind[j] = lk.keys[j].kind;
@@ -164,7 +161,7 @@ impl<'a> ExecScopeSpecView<'a> {
     }
 
     pub fn lookup_group_spec(&self, s: usize) -> Option<LookupGroupSpec> {
-        let lg = self.lookup_groups().get(s)?;
+        let lg = self.lookup_plan().groups.get(s)?;
         Some(LookupGroupSpec {
             lookup: lg.lookup,
             attr: lg.attr,
@@ -182,7 +179,7 @@ impl<'a> ExecScopeSpecView<'a> {
         f: usize,
     ) -> Option<ScopeDimFilterDesc> {
         const SDFLT_JOIN_KEYS: u8 = 4;
-        let flt = self.dim_filters().get(f)?;
+        let flt = self.dimensions().filters.get(f)?;
         let dx = dx?;
         // SAFETY: `dx.filters` is allocated with `ndim_filters` entries when non-null.
         let fe = unsafe { sift_pg_base::guard::opt_slice(dx.filters, self.raw.ndim_filters.max(0) as usize).get(f) }?;
@@ -224,7 +221,7 @@ impl<'a> ExecScopeSpecView<'a> {
     }
 
     pub fn has_agg_kind(&self, distinct: bool) -> bool {
-        self.aggs().iter().any(|a| {
+        self.output().1.iter().any(|a| {
             if distinct {
                 a.kind == SAGG_COUNT_DISTINCT && a.fclause != SCOPE_FCLAUSE_DIST_DIM
             } else {
@@ -234,7 +231,7 @@ impl<'a> ExecScopeSpecView<'a> {
     }
 
     pub fn has_member_lookup(&self) -> bool {
-        for lk in self.lookup_joins() {
+        for lk in self.lookup_plan().joins {
             for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
                 if lk.keys[j].kind == sift_f2_agg::scope::merge_lookup::SCOPE_LKEY_MEMBER {
                     return true;

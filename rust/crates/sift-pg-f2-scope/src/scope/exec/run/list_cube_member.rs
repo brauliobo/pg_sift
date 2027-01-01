@@ -170,9 +170,8 @@ pub(super) fn list_cube_member_run(
         let dim_dict: Vec<&[u8]> =
             dim_target.as_ref().map_or_else(Vec::new, |t| t.dim_dict_owned.iter().map(Vec::as_slice).collect());
 
-        let spec_v = SpecView::new(sp);
-        let ndim_cols = spec_v
-            .cols()
+        let (cols, _) = SpecView::new(sp).output();
+        let ndim_cols = cols
             .iter()
             .filter_map(|&c| match scope_col_decode(c) {
                 Some((SCOPE_COL_LOOKUP, didx)) => Some(didx + 1),

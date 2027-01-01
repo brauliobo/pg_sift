@@ -112,7 +112,7 @@ impl LookupHost {
     ) -> Result<Option<LookupSource<'a>>, SiftError> {
         // SAFETY: the scope has a plan and a description for each of its lookup relations.
         unsafe {
-            let lk = &SpecView::new(inputs.spec).lookup_joins()[k];
+            let lk = &SpecView::new(inputs.spec).lookup_plan().joins[k];
             let plan = inputs
                 .meta
                 .child(inputs.first_plan + k as i32)
@@ -202,7 +202,7 @@ impl LookupHost {
         // SAFETY: the scope describes as many groups as it counts; their types are looked up in the catalog.
         unsafe {
             let sp = inputs.spec;
-            for lg in SpecView::new(sp).lookup_groups() {
+            for lg in SpecView::new(sp).lookup_plan().groups {
                 let (ops, typlen, typbyval) = type_ops(lg.r#type)?;
                 if lg.is_key && ops.is_none() {
                     return Ok(false);

@@ -42,7 +42,7 @@ pub(crate) unsafe fn pg_scope_join_filter_match(
         let (jk, slot) = list_int_pair(refs, idx);
         let (djk, eje) = (&*dx.joins.add(jk as usize), &*ext.joins.add(jk as usize));
         if v == i64::MIN || !sorted_has_i64(opt_slice(djk.keys, djk.nkeys as usize), djk.nkeys, v) {
-            return spec.dim_joins()[jk as usize].left
+            return spec.dimensions().joins[jk as usize].left
                 && !eje.filter_nulls.is_null()
                 && *eje.filter_nulls.add(slot as usize);
         }
@@ -103,12 +103,12 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
 ) -> DimGroupMeta {
     unsafe {
         let spec = SpecView::new(sp);
-        let dg = &spec.dim_groups()[s as usize];
+        let dims = spec.dimensions();
+        let dg = &dims.groups[s as usize];
         let is_dict = sc_p.meta().dim_desc[dg.dim as usize].kind == 1;
-        let left_join = dg.join >= 0 && spec.dim_joins()[dg.join as usize].left;
-        let (null_val, null_isnull) = dimension_groups(ext, spec.dim_groups().len())
-            .get(s as usize)
-            .map_or((0, true), |g| (g.null_val, g.null_isnull));
+        let left_join = dg.join >= 0 && dims.joins[dg.join as usize].left;
+        let (null_val, null_isnull) =
+            dimension_groups(ext, dims.groups.len()).get(s as usize).map_or((0, true), |g| (g.null_val, g.null_isnull));
         DimGroupMeta { dim: dg.dim, join: dg.join, attr: dg.attr, left_join, is_dict, null_val, null_isnull }
     }
 }
@@ -120,7 +120,7 @@ pub(crate) unsafe fn pg_scope_dim_group_datum(
     gkey: i64,
 ) -> Result<(Datum, bool), SiftError> {
     unsafe {
-        let dg = &SpecView::new(sp_p).dim_groups()[s as usize];
+        let dg = &SpecView::new(sp_p).dimensions().groups[s as usize];
         dim_input_datum(sc, dg.dim, dg.r#type, gkey)
     }
 }
