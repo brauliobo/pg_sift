@@ -92,7 +92,7 @@ pub(super) const SCOPE_HOST: ScopeHost =
         sift_scope_plan_synopsis_may_have_key:
             crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_may_have_key,
         sift_f2s_lineage_free: crate::f2::scope::store::prebuilt_lineage::sift_f2s_lineage_free,
-        sift_rs_f2b_lineage_read: crate::f2::scope::store::prebuilt_lineage::sift_rs_f2b_lineage_read,
+        sift_rs_f2b_lineage_read: crate::f2::scope::store::lineage::rt::read_lineage,
         sift_f2_scope_refresh: crate::f2::scope::store::refresh::main_rt::sift_f2_scope_refresh,
         sift_f2_scope_refresh_merged: crate::f2::scope::store::refresh::main_rt::sift_f2_scope_refresh_merged,
         sift_f2_scope_build_member_router_storage:
@@ -144,6 +144,6 @@ pub(super) const SCOPE_HOST: ScopeHost =
         sift_f2_scope_keymap: crate::f2::scope::store::open::sift_f2_scope_keymap,
         sift_f2_scope_reads_any: crate::f2::scope::store::open::sift_f2_scope_reads_any,
         sift_f2_scoped: crate::f2::scope::store::open::sift_f2_scoped,
-        sift_f2s_write_sections: crate::f2::scope::store::storage_api::sift_f2s_write_sections,
+        sift_f2s_write_sections: crate::f2::scope::store::storage_rt::write_sections,
         sift_scope_storage_open: crate::f2::scope::store::storage_api::sift_scope_storage_open,
     };

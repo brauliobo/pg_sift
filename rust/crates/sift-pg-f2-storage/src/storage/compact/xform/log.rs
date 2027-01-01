@@ -1,6 +1,7 @@
 use crate::f2::consts::{SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT};
-use crate::f2::storage::abi::base::{CCrcSecInput, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_meta_upgrade_minor_try};
-use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
+use crate::f2::storage::abi::base::{INVALID_BLOCK_NUMBER, pg_free, sift_f2d_meta_upgrade_minor_try};
+use sift_pg_col::host::types::CSecInput;
+
 use crate::f2::storage::common::{compact_visit, invalid_err};
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
@@ -39,26 +40,24 @@ fn manifest_new_gen(rel: &HostRel) -> Result<u64, SiftError> {
 }
 fn write_lineage_sections(
     rel: &HostRel,
-    secs: &[CCrcSecInput],
+    secs: &[CSecInput],
     meta_gen: u64,
     nrows: u32,
 ) -> Result<CSiftManifestScopeRef, SiftError> {
-    let (sp, n) = (secs.as_ptr(), secs.len() as c_int);
+    let mut out = CSiftManifestScopeRef::default();
     unsafe {
-        pg_try(move || {
-            let mut out = (crate::host::bindings().scope.sift_f2s_write_sections)(
-                rel.as_ptr(),
-                SIFT_SCOPE_LINEAGE_ORD as i32,
-                sp.cast(),
-                n,
-                meta_gen,
-                nrows,
-                ptr::null_mut(),
-            );
-            out.flags = SIFT_SCOPEREF_LINEAGE;
-            out
-        })
+        (crate::host::bindings().scope.sift_f2s_write_sections)(
+            rel,
+            i32::from(SIFT_SCOPE_LINEAGE_ORD),
+            secs,
+            meta_gen,
+            nrows,
+            None,
+            &mut out,
+        )?;
     }
+    out.flags = SIFT_SCOPEREF_LINEAGE;
+    Ok(out)
 }
 unsafe fn raw_wire_slice<'a, T>(p: *const c_void, n: u32) -> &'a [u8] {
     unsafe { opt_slice(p.cast::<u8>(), (n as usize) * core::mem::size_of::<T>()) }
@@ -94,9 +93,6 @@ fn encode_draft_wire(d: &CSiftTransformDraft, seq: u64, m_before: u64, m_after: 
         )
     }
 }
-fn make_sec_in(tag: u16, flags: u16, data: *const u8, len: u64) -> CCrcSecInput {
-    CCrcSecInput { tag, flags, pad: 0, data, len, crc32c: 0, pad2: 0, fill: None, fill_arg: ptr::null_mut() }
-}
 fn write_one_event_part(
     rel: &HostRel,
     d: &CSiftTransformDraft,
@@ -108,23 +104,19 @@ fn write_one_event_part(
     compact_visit(CompactVisit::AssembleLineage);
     let ev_wire = encode_draft_wire(d, seq, m_before, m_after);
     let corr_wire: Vec<u8>;
-    let mut secs = [
-        make_sec_in(SEC_TRANSFORM_EVENT, SIFT_SEC_FLAG_REQUIRED, ev_wire.as_ptr().cast(), ev_wire.len() as u64),
-        make_sec_in(SEC_TRANSFORM_CORRECTIONS, 0, ptr::null(), 0),
-    ];
+    let mut secs = [CSecInput::from_bytes(SEC_TRANSFORM_EVENT, &ev_wire), CSecInput::default()];
     let nsec = if d.ncorrections > 0 {
         let cb_len = (d.ncorrections as usize) * core::mem::size_of::<SiftTransformCorrection>();
         let (cs_bytes, cp) = unsafe {
             (opt_slice(d.corrs.cast::<u8>(), cb_len), opt_slice(d.corr_payload, d.corr_payload_bytes as usize))
         };
         corr_wire = encode_corr_section_wire(d.ncorrections, d.fold_overflow, cs_bytes, cp);
-        secs[1].flags = if (d.flags & SIFT_XFORM_F_COMPLETE_CORR) != 0 { SIFT_SEC_FLAG_REQUIRED } else { 0 };
-        secs[1].data = corr_wire.as_ptr().cast();
-        secs[1].len = corr_wire.len() as u64;
+        secs[1] = CSecInput::from_bytes(SEC_TRANSFORM_CORRECTIONS, &corr_wire);
+        if d.flags & SIFT_XFORM_F_COMPLETE_CORR == 0 {
+            secs[1].flags = 0;
+        }
         2
     } else {
-        corr_wire = Vec::new();
-        let _ = &corr_wire;
         1
     };
     write_lineage_sections(rel, &secs[..nsec], gen_val, d.nout)
@@ -169,7 +161,7 @@ pub(crate) fn write_root_merged_inner(
         &to_rout(prev_out),
         &to_rout(new_out),
     );
-    let sec = make_sec_in(SEC_TRANSFORM_EVENT, SIFT_SEC_FLAG_REQUIRED, wire.as_ptr().cast(), wire.len() as u64);
+    let sec = CSecInput::from_bytes(SEC_TRANSFORM_EVENT, &wire);
     let sref =
         write_lineage_sections(rel, core::slice::from_ref(&sec), gen_val, (prev_dir.len() + new_dir.len()) as u32)?;
     note_root_write();
@@ -278,8 +270,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             retired_seq = prev.dir_hdr.retired_seq;
         } else if found_ref {
             let mut llog: CSiftLineageLog<'_> = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut lok = false;
-            (crate::host::bindings().scope.sift_rs_f2b_lineage_read)(rel.as_ptr(), &mut llog, &mut lok)?;
+            let lok = (crate::host::bindings().scope.sift_rs_f2b_lineage_read)(rel, &mut llog)?;
             if lok && !llog.events().is_empty() {
                 next_seq = next_seq.max(llog.hdr.next_seq);
                 let res = (|| -> Result<(), SiftError> {

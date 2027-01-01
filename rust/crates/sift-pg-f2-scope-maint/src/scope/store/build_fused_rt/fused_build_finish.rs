@@ -535,7 +535,7 @@ unsafe fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32,
                     ptr::null_mut(),
                     ptr::null(),
                     (flags & SIFT_SCOPEREF_PREBUILT) != 0,
-                    ptr::null_mut(),
+                    None,
                     sift_pg_w6a_maint_step_bytes(),
                 )?
             };

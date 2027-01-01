@@ -219,17 +219,7 @@ pub(crate) fn sift_pg_w6b_build_stats_ptr() -> *mut sift_abi::HostScopeBuildStat
     }
 }
 /* ---- Pure Rust CRC32C / UTF8 / List / BMS Helpers ---- */
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_crc32c_step(crc: u32, data: *const c_void, len: usize, init: bool, fin: bool) -> u32 {
-    unsafe {
-        let mut c = if init { !0u32 } else { crc };
-        if len > 0 && !data.is_null() {
-            let bytes = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len);
-            c = sift_simd::agg::crc32c_update(c, bytes);
-        }
-        if fin { c ^ !0u32 } else { c }
-    }
-}
+
 #[inline]
 pub(crate) unsafe fn sift_pg_utf8_valid(s: *const c_char, len: u32) -> bool {
     unsafe {

@@ -14,14 +14,12 @@ pub(super) use super::ent_rt::sift_f2s_parts_exact;
 pub(super) use super::open::sift_f2s_storage_cfg;
 pub(super) use super::ops_api::sift_f2s_mem_open;
 pub(super) use super::pack_open::CSiftManifestScopeRef;
-pub(super) use super::pg_leaf::{
-    sift_host_current_mcxt, sift_pg_col_meta_read_tail, sift_pg_mcxt_create, sift_pg_part_read_sec_bytes,
-};
+pub(super) use super::pg_leaf::{sift_host_current_mcxt, sift_pg_col_meta_read_tail, sift_pg_mcxt_create};
 pub(super) use super::unnamed::mark_unpublished;
 
-pub(super) use super::slot_abi::{sift_pg_w5a_corrupt, sift_pg_w5a_part_section};
+pub(super) use super::slot_abi::sift_pg_w5a_corrupt;
 pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
-pub(super) use super::storage_api::sift_f2s_write_summary;
+
 pub(super) use super::structs::CScopeParts;
 pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 pub(super) use crate::c::sift_host_alloc;
@@ -62,20 +60,13 @@ use sift_abi::SiftErrBuf;
 pub(super) use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
-pub(super) use sift_abi::ffi::CSiftSecDirEntry;
+
 pub(super) use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_GRANULE_ROWS};
 pub(super) use sift_abi::pg::USECS_PER_DAY;
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) const CLUSTER_SAMPLE_GRANULES: u32 = 16;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
-#[repr(C)]
-pub(super) struct CScopeCopy {
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSiftSecDirEntry,
-    crc: u32,
-}
 #[inline]
 pub(crate) unsafe fn use_l1_meas_only(rel: &sift_abi::HostRel, shape: &SiftScopeShapeC) -> bool {
     (unsafe { sift_pg_w6b_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1 as i32 })

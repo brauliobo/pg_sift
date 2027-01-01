@@ -42,25 +42,24 @@ pub(crate) unsafe fn storage_ref(
     unsafe { Ok(sift_f2_scope_ref(p.as_ref(), ord)) }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
+pub unsafe fn write_sections(
     rel: &HostRel,
     ord: i32,
-    sec: *const CSecInput,
-    nsec: i32,
+    sections: &[CSecInput],
     gen_id: u64,
     nkeys: u32,
-    part: *mut CSiftPartDesc,
+    part: Option<&mut CSiftPartDesc>,
     out: &mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sec0 = &*sec;
+        let sec0 = sections.first().ok_or_else(|| sift_host::SiftError::invariant("scope part has no sections"))?;
         let bulk_tail =
             sift_pg_bulk_run_eligible(rel.as_ptr()) || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK);
         mark_unpublished(rel)?;
         let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_part_write_scope(rel, gen_id, sec, nsec, nkeys, bulk_tail, &mut d)?;
-        if !part.is_null() {
-            ptr::write(part, d);
+        sift_pg_part_write_scope(rel, gen_id, sections, nkeys, bulk_tail, &mut d)?;
+        if let Some(part) = part {
+            *part = d;
         }
         sift_pg_maint_objects(d.nbytes);
         *out = CSiftManifestScopeRef {

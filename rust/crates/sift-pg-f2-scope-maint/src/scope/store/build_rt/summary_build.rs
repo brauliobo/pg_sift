@@ -167,7 +167,7 @@ pub(super) unsafe fn build_summary_parts(
                 ptr::null_mut(),
                 ptr::null(),
                 keep_pairs,
-                summary.map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()),
+                summary.map(|p| &mut *ptr::from_mut(p).cast()),
                 started,
             )
         });
@@ -464,28 +464,22 @@ pub unsafe extern "C" fn sift_f2_scope_validate(heap: *mut sift_abi::HostRel, re
     };
     unsafe { build_all(&*heap, &*rel, SummaryAction::Validate, SIFT_SCOPEREF_ACTIVE, &run, 0) }
 }
+struct SummaryCopy<'a> {
+    rel: &'a sift_abi::HostRel,
+    section: sift_pg_f2_storage::storage::abi::PartSection<'a>,
+    crc: u32,
+}
 unsafe extern "C" fn copy_summary(arg: *mut c_void, off: u64, len: u64, out: *mut c_char) {
     unsafe {
-        let copy = &mut *arg.cast::<CScopeCopy>();
-        let sec = &*copy.sec;
-        crate::pg_result(copy.rel, || {
-            sift_pg_part_read_sec_bytes(
-                copy.rel.cast::<sift_abi::HostRel>().as_ref(),
-                copy.part,
-                copy.sec,
-                off,
-                len,
-                out.cast(),
-            )
-        });
-        copy.crc = sift_pg_w6b_crc32c_step(copy.crc, out.cast(), len as usize, false, false);
-        if off + len == sec.len {
-            copy.crc = sift_pg_w6b_crc32c_step(copy.crc, ptr::null(), 0, false, true);
-            if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && copy.crc != sec.crc32c {
-                crate::pg_result(copy.rel, || {
-                    sift_pg_w5a_corrupt(copy.rel, c"Scope section checksum mismatch.".as_ptr())
-                });
-            }
+        let copy = &mut *arg.cast::<SummaryCopy<'_>>();
+        let dst = sift_pg_base::guard::opt_slice_mut(out.cast(), len as usize);
+        crate::pg_result(copy.rel.as_ptr(), || copy.section.read_at(copy.rel, off, dst));
+        copy.crc = sift_simd::agg::crc32c_update(copy.crc, dst);
+        let sec = copy.section.entry();
+        if off + len == sec.len && sec.flags & SIFT_SEC_FLAG_NO_CRC == 0 && !copy.crc != sec.crc32c {
+            crate::pg_result(copy.rel.as_ptr(), || {
+                sift_pg_w5a_corrupt(copy.rel.as_ptr(), c"Scope section checksum mismatch.".as_ptr())
+            });
         }
     }
 }
@@ -495,44 +489,39 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
         let (mut moved_ref, mut moved) = (CSiftManifestScopeRef::default(), false);
         crate::pg_result(rel, || sift_pg_w4_horizon_begin(rel));
         if load_live_ref(&*rel, ord, &mut expect) {
-            let part = crate::pg_result_val(rel.as_ref(), || {
-                crate::scope::store::pg_leaf::sift_pg_part_open(&*rel, expect.header_blk, expect.meta_gen)
-            })
-            .as_ptr();
-            let mut sec = sift_pg_w5a_part_section(&*part, SEC_SCOPE_HDR);
-            if sec.is_null() {
-                sec = sift_pg_w5a_part_section(&*part, SEC_SCOPE_ROOT);
-            }
-            if sec.is_null() {
+            use crate::shared::CSecInput;
+            let view = crate::pg_result_val(rel.as_ref(), || {
+                let part = crate::scope::store::pg_leaf::sift_pg_part_open(&*rel, expect.header_blk, expect.meta_gen)?;
+                sift_pg_col::host::types::OpenPart::borrow(part.as_ptr())
+                    .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
+            });
+            let Some(section) = view.section(SEC_SCOPE_HDR).or_else(|| view.section(SEC_SCOPE_ROOT)) else {
                 sift_pg_w4_horizon_end(rel);
                 crate::pg_result(rel, || sift_pg_w5a_corrupt(rel, c"Missing scope section.".as_ptr()));
-            }
-            let s = &*sec;
-            let mut copy = CScopeCopy { rel, part, sec, crc: 0 };
-            let mut input =
-                crate::shared::CSecInput { tag: s.tag, flags: SIFT_SEC_FLAG_REQUIRED, ..Default::default() };
-            if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-                let mut data = ptr::null_mut();
-                crate::pg_result(rel, || {
-                    sift_pg_w6b_part_read_sec_alloc(
-                        rel.cast::<sift_abi::HostRel>().as_ref(),
-                        part,
-                        s.tag,
-                        &mut input.len,
-                        &mut data,
-                    )
-                });
-                input.data = data.cast();
+                return;
+            };
+            let s = section.entry();
+            let mut copy = SummaryCopy { rel: &*rel, section, crc: !0 };
+            let data;
+            let input = if s.flags & SIFT_SEC_FLAG_INLINE != 0 {
+                data = crate::pg_result_val(Some(copy.rel), || section.read(copy.rel));
+                CSecInput::from_bytes(s.tag, &data)
             } else {
-                copy.crc = sift_pg_w6b_crc32c_step(0, ptr::null(), 0, true, false);
-                input.len = s.len;
-                input.fill = Some(copy_summary);
-                input.fill_arg = (&raw mut copy).cast();
-            }
+                CSecInput::from_fill(s.tag, SIFT_SEC_FLAG_REQUIRED, s.len, copy_summary, &mut copy)
+            };
             let mut new_gen = 0u64;
             crate::pg_result(rel, || sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen));
-            let nrows = (*part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr().nrows as u32;
-            moved_ref = sift_f2s_write_summary(&*rel, ord, (&raw const input).cast(), new_gen, nrows, ptr::null_mut());
+            crate::pg_result(rel, || {
+                super::super::storage_rt::write_sections(
+                    &*rel,
+                    ord,
+                    &[input],
+                    new_gen,
+                    view.nrows() as u32,
+                    None,
+                    &mut moved_ref,
+                )
+            });
             moved = true;
         }
         sift_pg_w4_horizon_end(rel);

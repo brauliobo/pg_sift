@@ -17,7 +17,7 @@ use crate::scope::store::pg_leaf::{
     sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_read_sec_bytes, sift_pg_part_section,
     sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost, sift_pg_part_write_one, sift_pg_seg_corrupt,
 };
-use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
+use crate::scope::store::storage_rt::write_sections;
 use crate::scope::store::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR, SIFT_PAGE_PAYLOAD};
 use crate::shared::CSecInput;
 use core::ffi::{c_char, c_void};
@@ -381,7 +381,7 @@ pub(crate) unsafe fn repack(
         with_directory_context(c"sift scope cow repack", || {
             let old_part = open_derived_part(rel, root)?.as_ptr();
             let hdr_sec = sift_pg_part_section(&*old_part, SEC_SCOPE_HDR);
-            let Some(dir) = open_directory(Some(rel), &*old_part)? else { return Ok(true) };
+            let Some(dir) = open_directory(rel, &*old_part)? else { return Ok(true) };
             let old_dir = dir.raw;
             let n = dir.spans.len() as u32;
             if n == 0 {
@@ -439,17 +439,8 @@ pub(crate) unsafe fn repack(
             ];
             let nrows = (*old_part).hdr().nrows as u32;
             let mut sref = CSiftManifestScopeRef::default();
-            sift_rs_f2b_write_sections(
-                rel,
-                0,
-                secs.as_ptr(),
-                2,
-                new_gen,
-                nrows,
-                core::ptr::from_mut(root).cast(),
-                &mut sref,
-            )
-            .map(|()| true)
+            write_sections(rel, 0, &secs, new_gen, nrows, Some(&mut *core::ptr::from_mut(root).cast()), &mut sref)
+                .map(|()| true)
         })
     }
 }
@@ -478,12 +469,12 @@ pub(crate) unsafe fn link(
     }
     let mut all_spans = Vec::new();
     unsafe {
-        if let Some(dir) = open_directory(Some(rel), &*p1)? {
+        if let Some(dir) = open_directory(rel, &*p1)? {
             all_spans.extend_from_slice(dir.spans);
         }
         if let Some(stage) = staging {
             let p2 = open_derived_part(rel, stage)?.as_ptr();
-            if let Some(dir) = open_directory(Some(rel), &*p2)? {
+            if let Some(dir) = open_directory(rel, &*p2)? {
                 all_spans.extend_from_slice(dir.spans);
             }
         }
@@ -518,7 +509,7 @@ pub(crate) unsafe fn inspect_directory<T>(
     unsafe {
         with_directory_context(c"sift scope cow inspect", || {
             let part = open_derived_part(rel, root)?.as_ptr();
-            let dir = open_directory(Some(rel), &*part)?;
+            let dir = open_directory(rel, &*part)?;
             Ok(inspect(dir.map_or(&[], |d| d.spans)))
         })
     }

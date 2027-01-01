@@ -19,15 +19,15 @@ pub(crate) use crate::scope::store::pg::{
     clear_rebuild_reason, record_dirty_members, record_fallback_reason, record_folded_rows, record_full_build,
     record_granule_visits, record_lineage_replay, record_parallel_workers, record_rebuilt_partitions,
     record_scope_build, sift_pg_dsa_get_addr, sift_pg_fsm_note_orphans, sift_pg_horizon_vac_begin,
-    sift_pg_mcxt_create_exact, sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_plan_cache_get,
-    sift_pg_rel_is_index, sift_pg_rel_oid, sift_pg_scope_njournals, sift_pg_scope_spec_at, sift_pg_snap_unregister,
-    sift_pg_temp_file_limit, sift_pg_w4_scope_am_options, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_col_meta_ro_compat,
+    sift_pg_mcxt_create_exact, sift_pg_part_open_desc, sift_pg_plan_cache_get, sift_pg_rel_is_index, sift_pg_rel_oid,
+    sift_pg_scope_njournals, sift_pg_scope_spec_at, sift_pg_snap_unregister, sift_pg_temp_file_limit,
+    sift_pg_w4_scope_am_options, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_col_meta_ro_compat,
     sift_pg_w6a_derived_identity, sift_pg_w6a_derived_ledger_read, sift_pg_w6a_derived_note_unusable,
     sift_pg_w6a_derived_scope_root, sift_pg_w6a_err_budget_small, sift_pg_w6a_index_info_read,
     sift_pg_w6a_lock_heap_nowait, sift_pg_w6a_plan_ensure_hydrated, sift_pg_w6a_plan_has_l0, sift_pg_w6a_plan_memo_ctx,
     sift_pg_w6a_rel_is_tbl_am, sift_pg_w6a_scope_take, sift_pg_w6a_unlock_heap, sift_pg_w6a_validate_index_shape,
-    sift_pg_w6b_alloc_huge, sift_pg_w6b_build_stats_ptr, sift_pg_w6b_crc32c_step, sift_pg_w6b_current_resowner,
-    sift_pg_w6b_fsm_reclaim, sift_pg_w6b_granule_progress, sift_pg_w6b_index_close_share, sift_pg_w6b_index_open_share,
+    sift_pg_w6b_alloc_huge, sift_pg_w6b_build_stats_ptr, sift_pg_w6b_current_resowner, sift_pg_w6b_fsm_reclaim,
+    sift_pg_w6b_granule_progress, sift_pg_w6b_index_close_share, sift_pg_w6b_index_open_share,
     sift_pg_w6b_is_autovacuum, sift_pg_w6b_is_in_parallel_mode, sift_pg_w6b_limit_build_mem_min,
     sift_pg_w6b_limit_granule_rows, sift_pg_w6b_log_refresh_fallback, sift_pg_w6b_max_par_maint_workers,
     sift_pg_w6b_mcxt_set_parent, sift_pg_w6b_opt_stream_v2_allowed, sift_pg_w6b_pace_pay,
@@ -266,7 +266,6 @@ pub(crate) use sift_pg_fsm_note_orphans as sift_pg_w6b_fsm_note_orphans;
 pub(crate) use sift_pg_horizon_vac_begin as sift_pg_w4_horizon_begin;
 pub(crate) use sift_pg_mcxt_create_exact as sift_pg_w6b_mcxt_exact_create;
 
-pub(crate) use sift_pg_part_read_sec as sift_pg_w6b_part_read_sec_alloc;
 pub(crate) use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 pub(crate) use sift_pg_rel_is_index as sift_pg_w6a_rel_is_index;
 pub(crate) use sift_pg_temp_file_limit as sift_pg_w6b_temp_file_limit;

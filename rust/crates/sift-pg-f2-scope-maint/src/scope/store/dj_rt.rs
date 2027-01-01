@@ -7,7 +7,7 @@ use super::pg_leaf::{
     sift_pg_part_write_cost, sift_pg_seg_corrupt,
 };
 use super::route_members::CSiftPairCkptV2Hdr;
-use super::scan_storage::sift_rs_f2b_write_sections;
+use super::storage_rt::write_sections;
 use super::types::CScopeStorageFull;
 use crate::c::sift_host_free;
 use crate::cube::abi::Section;
@@ -203,14 +203,13 @@ pub(crate) unsafe fn commit_journal(
             fill: None,
             fill_arg: ptr::null_mut(),
         };
-        sift_rs_f2b_write_sections(
+        write_sections(
             sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
             ord,
-            &sec,
-            1,
+            core::slice::from_ref(&sec),
             gen_id,
             total_nkeys,
-            summary.map_or(ptr::null_mut(), ptr::from_mut),
+            summary,
             ref_out,
         )
     }

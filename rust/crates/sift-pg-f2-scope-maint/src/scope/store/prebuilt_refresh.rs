@@ -15,7 +15,7 @@ use super::pg_leaf::{
     ctree_packed_read, sift_pg_colz_require, sift_pg_invariant_fail, sift_pg_manifest_new_gen,
     sift_pg_part_read_sec_bytes, sift_pg_seg_corrupt,
 };
-use super::scan_storage::sift_rs_f2b_write_sections;
+use super::storage_rt::write_sections;
 use super::twohop_rt::load_pairs;
 use super::v3_rt::sift_pg_pairs_multiset;
 use crate::c::sift_host_free;
@@ -347,7 +347,7 @@ unsafe fn fast_flip_write(
             cur: 0,
         };
         let sec = CSecInput::from_fill(SEC_SCOPE_HDR, SIFT_SEC_FLAG_REQUIRED, pos, fill_patch_cb, &mut ctx);
-        let rs = sift_rs_f2b_write_sections(rel, ord, &raw const sec, 1, gen_id, nkeys, ptr::null_mut(), sref);
+        let rs = write_sections(rel, ord, core::slice::from_ref(&sec), gen_id, nkeys, None, sref);
         #[cfg(feature = "testing")]
         if rs.is_ok() {
             let bc: i64 = spans.iter().take(nfl.max(0) as usize).map(|s| s.len as i64).sum();

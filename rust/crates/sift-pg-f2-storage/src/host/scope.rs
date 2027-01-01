@@ -172,8 +172,8 @@ pub struct ScopeHost {
     ),
     pub sift_scope_plan_synopsis_may_have_key:
         sift_pg_base::host_type!(rs_unsafe, (*const CScopePlanSynopsis, i64), bool),
-    pub sift_f2s_lineage_free: sift_pg_base::host_type!(rs_unsafe, (*mut CSiftLineageLog<'_>), ()),
-    pub sift_rs_f2b_lineage_read: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, *mut CSiftLineageLog<'_>, *mut bool), Result<(), sift_host::SiftError>),
+    pub sift_f2s_lineage_free: sift_pg_base::host_type!(rs_unsafe, (&mut CSiftLineageLog<'_>), ()),
+    pub sift_rs_f2b_lineage_read: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, &mut CSiftLineageLog<'_>), Result<bool, sift_host::SiftError>),
     pub sift_f2_scope_refresh: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), i32),
     pub sift_f2_scope_refresh_merged: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), i32),
     pub sift_f2_scope_build_member_router_storage: sift_pg_base::host_type!(
@@ -227,8 +227,8 @@ pub struct ScopeHost {
     pub sift_f2_scoped: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), bool),
     pub sift_f2s_write_sections: sift_pg_base::host_type!(
         rs_unsafe,
-        (*mut sift_abi::HostRel, i32, *const c_void, i32, u64, u32, *mut sift_abi::handles::SiftPart),
-        sift_abi::ffi::CSiftManifestScopeRef
+        (&sift_abi::HostRel, i32, &[sift_pg_col::host::types::CSecInput], u64, u32, Option<&mut sift_pg_base::abi::sift_types::CSiftPartDesc>, &mut sift_abi::ffi::CSiftManifestScopeRef),
+        Result<(), sift_host::SiftError>
     ),
     pub sift_scope_storage_open:
         sift_pg_base::host_type!(c_unsafe, (*const CSiftScopeStorage, i32, *mut SiftScopeMeta, u32), bool),

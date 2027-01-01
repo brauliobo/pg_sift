@@ -18,7 +18,7 @@ use crate::scope::store::pg_leaf::{
     ctree_packed_read, sift_host_current_mcxt, sift_pg_manifest_new_gen, sift_pg_mcxt_create, sift_pg_part_open,
     sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_seg_corrupt,
 };
-use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
+use crate::scope::store::storage_rt::write_sections;
 use crate::scope::store::types::{
     CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, move_part_tail, sift_pg_fsm_release,
     sift_pg_horizon_vac_end, sift_pg_maint_step_active, sift_pg_maint_step_can_reserve_since,
@@ -97,7 +97,7 @@ impl CScopeStorageFull {
                 reader,
                 dirty.as_ref().map_or(ptr::null(), Vec::as_ptr),
                 false,
-                summary.map_or(ptr::null_mut(), ptr::from_mut),
+                summary,
                 started,
             )?;
             Ok(true)
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
             fill: None,
             fill_arg: ptr::null_mut(),
         };
-        sift_rs_f2b_write_sections(rel, ord, &raw const sec, 1, gen_id, nk, ptr::null_mut(), out)
+        write_sections(rel, ord, core::slice::from_ref(&sec), gen_id, nk, None, out)
     }
 }
 #[repr(C)]

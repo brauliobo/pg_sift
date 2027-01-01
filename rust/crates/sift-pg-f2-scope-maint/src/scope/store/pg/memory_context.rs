@@ -193,18 +193,17 @@ pub(crate) unsafe fn sift_pg_part_write_one(
 pub(crate) unsafe fn sift_pg_part_write_scope(
     rel: &HostRel,
     gen_id: u64,
-    secs: *const CSecInput,
-    nsec: i32,
+    secs: &[CSecInput],
     nkeys: u32,
     bulk_tail: bool,
-    desc_out: *mut CSiftPartDesc,
+    desc_out: &mut CSiftPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         access::sift_f2s_pg_xid_to_fxid(
-            i64::from(nsec),
+            secs.len() as i64,
             rel.as_ptr().cast(),
-            secs.cast(),
-            desc_out.cast(),
+            secs.as_ptr().cast(),
+            core::ptr::from_mut(desc_out).cast(),
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             gen_id,

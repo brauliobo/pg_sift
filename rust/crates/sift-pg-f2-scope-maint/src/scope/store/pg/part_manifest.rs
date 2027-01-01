@@ -2,7 +2,7 @@ use crate::host::UncommittedGuard;
 use crate::scope::store::cfg::structs::CF2Store;
 use crate::scope::store::pg::{host_try_copy, sift_col_meta_read};
 use crate::scope::store::types::CManifestRead;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::{HostRel, SiftErrBuf};
@@ -50,28 +50,6 @@ pub(crate) unsafe fn sift_pg_part_open_desc(
         })?
     };
     core::ptr::NonNull::new(part).ok_or_else(|| sift_host::SiftError::invariant("scope part open returned null"))
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_part_read_sec(
-    rel: Option<&HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-    bytes_out: *mut u64,
-    ptr_out: *mut *mut c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ptr_out = ptr::null_mut();
-        *bytes_out = 0;
-        crate::scope::store::pg::pg_try_copy(|| {
-            *ptr_out = crate::host::sift_part_read_section(
-                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                part,
-                tag,
-                bytes_out,
-            )
-            .cast()
-        })
-    }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_part_read_sec_bytes(

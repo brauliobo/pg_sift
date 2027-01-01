@@ -19,7 +19,7 @@ use crate::scope::store::pg_leaf::{count_cow_bytes, set_packed_temp_bytes};
 use crate::scope::store::pg_leaf::{
     sift_pg_col_meta_caps, sift_pg_maint_can_write_since, sift_pg_manifest_new_gen, sift_pg_part_write_cost,
 };
-use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
+use crate::scope::store::storage_rt::write_sections;
 use crate::scope::store::types::{
     CPartHeaderData, CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, extent_slots, payload_pages,
     sift_pg_mem_budget_maint,
@@ -54,7 +54,7 @@ impl CScopeStorageFull {
         old_ptr: *mut CScopeChunkReader,
         cd: *const bool,
         preb: bool,
-        pt: *mut CSiftPartDesc,
+        pt: Option<&mut CSiftPartDesc>,
         started: u64,
     ) -> Result<CSiftManifestScopeRef, sift_host::SiftError> {
         unsafe {
@@ -174,18 +174,19 @@ impl CScopeStorageFull {
                                     });
                                     if op_res.is_ok() {
                                         let mut rd: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-                                        op_res = sift_rs_f2b_write_sections(
+                                        op_res = write_sections(
                                             &*rel.cast::<sift_abi::HostRel>(),
                                             ord,
-                                            secs.as_ptr(),
-                                            2,
+                                            &secs,
                                             gen_id,
                                             nk,
-                                            &raw mut rd,
+                                            Some(&mut rd),
                                             &mut reference,
                                         );
-                                        if op_res.is_ok() && !pt.is_null() {
-                                            ptr::write_unaligned(pt.cast::<CSiftPartDesc>(), rd);
+                                        if op_res.is_ok()
+                                            && let Some(pt) = pt
+                                        {
+                                            *pt = rd;
                                         }
                                         #[cfg(feature = "testing")]
                                         if op_res.is_ok() {
@@ -213,7 +214,7 @@ impl CScopeStorageFull {
                             gen_id,
                             nk,
                             fl,
-                            pt.cast(),
+                            pt,
                             started,
                             tr,
                             &mut reference,
@@ -249,14 +250,13 @@ impl CScopeStorageFull {
                         }
                         if op_res.is_ok() {
                             let sec = hdr_sec_input(&pk.borrow());
-                            op_res = sift_rs_f2b_write_sections(
+                            op_res = write_sections(
                                 &*rel.cast::<sift_abi::HostRel>(),
                                 ord,
-                                &raw const sec,
-                                1,
+                                core::slice::from_ref(&sec),
                                 gen_id,
                                 nk,
-                                pt.cast(),
+                                pt,
                                 &mut reference,
                             );
                         }

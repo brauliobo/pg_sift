@@ -58,7 +58,6 @@ pub(crate) unsafe fn storage_open(
         Ok(true)
     }
 }
-pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2b_write_sections;
 pub(crate) unsafe fn expected_refs(
     rel: &HostRel,
     refs: &mut [CSiftManifestScopeRef],

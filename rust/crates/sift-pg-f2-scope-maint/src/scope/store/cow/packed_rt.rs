@@ -21,7 +21,7 @@ use crate::scope::store::pg_leaf::{
     sift_pg_col_meta_caps, sift_pg_invariant_fail, sift_pg_maint_can_write_since, sift_pg_manifest_new_gen,
     sift_pg_part_open, sift_pg_part_read_sec_bytes, sift_pg_part_write_cost, sift_pg_seg_corrupt,
 };
-use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
+use crate::scope::store::storage_rt::write_sections;
 #[cfg(feature = "testing")]
 use crate::scope::store::types::CSiftPart;
 use crate::scope::store::types::{
@@ -373,16 +373,7 @@ unsafe fn store_extent(
                 sec.fill = None;
             }
             let mut rf = CSiftManifestScopeRef::default();
-            let st = sift_rs_f2b_write_sections(
-                rel,
-                ord,
-                &raw const sec,
-                1,
-                gen_base + u64::from(sl),
-                0,
-                ptr::null_mut(),
-                &mut rf,
-            );
+            let st = write_sections(rel, ord, core::slice::from_ref(&sec), gen_base + u64::from(sl), 0, None, &mut rf);
             let st = st.and_then(|()| sift_pg_part_open(rel, rf.header_blk, rf.meta_gen));
             if let Ok(pt) = st {
                 let pt = pt.as_ref();
@@ -456,10 +447,10 @@ pub(crate) unsafe fn write_root_object(
     mut gen_id: u64,
     nk: u32,
     fl: u32,
-    pt: *mut c_void,
+    pt: Option<&mut sift_pg_base::abi::sift_types::CSiftPartDesc>,
     st_t: u64,
     mut tree: CScopeChunkTreeHdr,
-    ref_out: *mut CSiftManifestScopeRef,
+    ref_out: &mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nch = usize::from(tree.nchunks);
@@ -551,7 +542,7 @@ pub(crate) unsafe fn write_root_object(
         rt.hdr.crc = root_crc(rt.hdr.owner_gen, rt.hdr.first_gen, &rt.exts);
         let sec = CSecInput::from_fill(SEC_SCOPE_ROOT, SIFT_SEC_FLAG_REQUIRED, sec_len, fill_root_cb, &mut rt);
         let mut rf = CSiftManifestScopeRef::default();
-        sift_rs_f2b_write_sections(rel, ord, &raw const sec, 1, gen_id, nk, pt.cast(), &mut rf)?;
+        write_sections(rel, ord, core::slice::from_ref(&sec), gen_id, nk, pt, &mut rf)?;
         #[cfg(feature = "testing")]
         {
             count_root_payload(sec_len);

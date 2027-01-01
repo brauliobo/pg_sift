@@ -24,7 +24,7 @@ use crate::scope::store::lineage::handoff::{
 };
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use crate::scope::store::lineage::rewrite::rewrite_ent_route;
-use crate::scope::store::prebuilt_lineage::sift_rs_f2b_lineage_read;
+use crate::scope::store::lineage::rt::read_lineage;
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, CSiftScopeRefreshBudget};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
@@ -179,9 +179,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         if diff.nretired == 0 {
             return Ok(false);
         }
-        let mut found = false;
-        sift_rs_f2b_lineage_read(rel.as_ptr(), &mut log, &mut found)?;
-        if !found {
+        if !read_lineage(rel, &mut log)? {
             return Ok(false);
         }
         plan.is_v3 = (old.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && old.part_dir.len() > 0;

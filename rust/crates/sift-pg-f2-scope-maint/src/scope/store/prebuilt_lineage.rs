@@ -24,7 +24,6 @@ const _: () = assert!(size_of::<CSiftLineageLog<'_>>() == 40);
 const _: () = assert!(size_of::<CSiftLineageFoldBuf>() == 40);
 use crate::scope::store::lineage::rt::{
     sift_f2b_hook_fold_buf_grow, sift_f2b_hook_lineage_abort_run, sift_f2b_hook_lineage_prune_run,
-    sift_f2b_hook_lineage_read_run,
 };
 /* ---- 1. prebuilt.c ---- */
 #[inline]
@@ -246,22 +245,12 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
         Ok(())
     }
 }
-pub unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog<'_>) {
-    if log.is_null() {
-        return;
-    }
+pub unsafe fn sift_f2s_lineage_free(log: &mut CSiftLineageLog<'_>) {
     unsafe {
-        let (events, raw) = (*log).take();
+        let (events, raw) = log.take();
         host_pfree(events.cast::<u8>());
         host_pfree(raw);
     }
-}
-pub unsafe fn sift_rs_f2b_lineage_read(
-    rel: *mut HostRel,
-    log: *mut CSiftLineageLog<'_>,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2b_hook_lineage_read_run(&*rel, &mut *log, &mut *ok_out) }
 }
 pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run,

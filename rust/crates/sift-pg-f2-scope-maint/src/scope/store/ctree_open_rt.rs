@@ -134,7 +134,7 @@ pub(crate) unsafe fn open_tree(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut sec = sift_pg_part_section(&part, SEC_SCOPE_HDR);
-        let cow = open_directory(Some(rel), &part)?.map_or(ptr::null(), |d| d.raw);
+        let cow = open_directory(rel, &part)?.map_or(ptr::null(), |d| d.raw);
         let directory = if let Some(root) = sift_pg_part_section(&part, SEC_SCOPE_ROOT).as_ref() {
             sec = root;
             Some(read_root_hdr(Some(rel), &part, root)?)

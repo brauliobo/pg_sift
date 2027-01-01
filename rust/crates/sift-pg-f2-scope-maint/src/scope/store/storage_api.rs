@@ -1,8 +1,6 @@
-use super::pack_open::CSiftManifestScopeRef;
 use super::pairs_probe::{sift_rs_f2b_fuse_par_cleanup, sift_rs_f2b_fuse_par_leader, sift_rs_f2b_fuse_par_worker};
 use super::scan_storage::{
-    CSiftScopeStorage, derived_readiness, sift_rs_f2b_relocate_tail, sift_rs_f2b_snapshot, sift_rs_f2b_write_sections,
-    storage_open,
+    CSiftScopeStorage, derived_readiness, sift_rs_f2b_relocate_tail, sift_rs_f2b_snapshot, storage_open,
 };
 use crate::scope::store::cow::root::{CScopeChunkExtent, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks};
 use core::ffi::c_void;
@@ -68,33 +66,6 @@ pub unsafe extern "C" fn sift_scope_storage_open(
             storage_open(&*storage, ord, &mut *meta.cast(), flags)
         })
     }
-}
-pub unsafe fn sift_f2s_write_sections(
-    rel: *mut sift_abi::HostRel,
-    ord: i32,
-    sec: *const c_void,
-    nsec: i32,
-    gen_id: u64,
-    nkeys: u32,
-    part: *mut sift_abi::handles::SiftPart,
-) -> CSiftManifestScopeRef {
-    let mut out = CSiftManifestScopeRef::default();
-    unsafe {
-        crate::pg_result(rel, || {
-            sift_rs_f2b_write_sections(&*rel, ord, sec.cast(), nsec, gen_id, nkeys, part.cast(), &mut out)
-        });
-    }
-    out
-}
-pub(crate) unsafe fn sift_f2s_write_summary(
-    rel: &sift_abi::HostRel,
-    ord: i32,
-    sec: *const c_void,
-    gen_id: u64,
-    nkeys: u32,
-    part_out: *mut sift_abi::handles::SiftPart,
-) -> CSiftManifestScopeRef {
-    unsafe { sift_f2s_write_sections(rel.as_ptr(), ord, sec, 1, gen_id, nkeys, part_out.cast()) }
 }
 pub unsafe extern "C" fn sift_f2s_derived_readiness(
     base: *mut sift_abi::HostRel,

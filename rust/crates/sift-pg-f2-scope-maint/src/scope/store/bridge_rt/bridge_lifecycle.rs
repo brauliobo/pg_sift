@@ -69,7 +69,7 @@ pub(crate) struct BridgeDeletes {
 pub(crate) unsafe fn sift_f2s_bridge_lookup(rel: &HostRel, old_gen: u64) -> Result<Option<BridgedPart>, SiftError> {
     unsafe {
         let s = crate::scope::store::pg::pg_try_copy(|| bridge_get(false))?;
-        if s.is_null() || lineage_has_folded(Some(rel), &[old_gen], true, None)? {
+        if s.is_null() || lineage_has_folded(rel, &[old_gen], true, None)? {
             return Ok(None);
         }
         crate::scope::store::pg::pg_try_copy(|| {

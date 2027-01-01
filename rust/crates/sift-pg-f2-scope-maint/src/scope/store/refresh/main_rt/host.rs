@@ -305,12 +305,7 @@ impl RefreshHost for Refresh<'_> {
         let (rel, diff) = (self.rel(), &self.diff);
         // SAFETY: the relation is open and `diff` holds the retired generations.
         unsafe {
-            lineage_has_folded(
-                rel.cast::<sift_abi::HostRel>().as_ref(),
-                sift_pg_base::guard::opt_slice(diff.retired, diff.nretired as usize),
-                false,
-                None,
-            )
+            lineage_has_folded(&*rel, sift_pg_base::guard::opt_slice(diff.retired, diff.nretired as usize), false, None)
         }
     }
     fn tier(&mut self, changed_pairs: u32) -> Result<Tier, SiftError> {
@@ -397,7 +392,7 @@ impl Refresh<'_> {
         // SAFETY: as for `folded`.
         unsafe {
             let retired = sift_pg_base::guard::opt_slice(diff.retired, diff.nretired as usize);
-            if lineage_has_folded(rel.cast::<sift_abi::HostRel>().as_ref(), retired, false, Some(&mut rows))? {
+            if lineage_has_folded(&*rel, retired, false, Some(&mut rows))? {
                 pg_try_copy(|| sift_pg_w6b_note_folded_rows(rows))?;
             }
             Ok(())

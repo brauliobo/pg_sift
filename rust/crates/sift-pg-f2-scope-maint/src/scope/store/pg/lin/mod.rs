@@ -276,10 +276,10 @@ pub(crate) unsafe fn sift_pg_transform_abort(
     }
 }
 #[inline]
-unsafe fn transform_root_present(rel: Option<&HostRel>) -> bool {
+unsafe fn transform_root_present(rel: &HostRel) -> bool {
     unsafe {
         let mut rv: shared::CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
-        if crate::host::sift_transform_read_root(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &mut rv) {
+        if crate::host::sift_transform_read_root(rel.as_ptr(), &mut rv) {
             crate::host::sift_transform_root_free(&mut rv);
             true
         } else {
@@ -289,16 +289,16 @@ unsafe fn transform_root_present(rel: Option<&HostRel>) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_has_folded_check(
-    rel: *mut HostRel,
+    rel: &HostRel,
     retired: &[u64],
     deltas_only: bool,
     rows: Option<&mut u64>,
 ) -> Result<Option<bool>, sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            transform_root_present(rel.cast::<sift_abi::HostRel>().as_ref()).then(|| {
+            transform_root_present(rel).then(|| {
                 crate::host::sift_transform_has_folded(
-                    &*rel,
+                    rel,
                     retired.as_ptr(),
                     retired.len() as u32,
                     deltas_only,
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
 #[inline]
 pub(crate) unsafe fn sift_pg_transform_root_exists(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     let mut exists = false;
-    (unsafe { crate::scope::store::pg::pg_try_copy(|| exists = transform_root_present(Some(rel))) })?;
+    (unsafe { crate::scope::store::pg::pg_try_copy(|| exists = transform_root_present(rel)) })?;
     Ok(exists)
 }
 pub(crate) unsafe fn sift_pg_transform_read_part_ev(

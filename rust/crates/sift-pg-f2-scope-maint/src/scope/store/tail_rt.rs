@@ -1,7 +1,7 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::pack_open::CSiftManifestScopeRef;
-use super::pg_leaf::{sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_read_sec, sift_pg_part_section};
-use super::scan_storage::sift_rs_f2b_write_sections;
+use super::pg_leaf::{sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_section};
+use super::storage_rt::write_sections;
 use crate::f2::consts::{
     SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR, SIFT_FSM_META_SLAB, SIFT_TAIL_MAX_PIECES, SIFT_TAIL_MOVE_BLOCKS,
     SIFT_TAIL_SHRINK_MIN_BLOCKS,
@@ -36,35 +36,21 @@ struct CMove {
     mv: CSiftPartMove,
 }
 
-#[repr(C)]
-struct RWrArg {
-    ix: *mut c_void,
-    secs: *const CSecInput,
-    ns: i32,
+struct RWrArg<'a> {
+    ix: &'a sift_abi::HostRel,
+    secs: &'a [CSecInput],
     gen_id: u64,
     nr: u32,
-    nd: *mut CSiftPartDesc,
+    nd: &'a mut CSiftPartDesc,
 }
-
 unsafe extern "C" fn rw_cb(a: *mut c_void) {
-    let w = unsafe { &*a.cast::<RWrArg>() };
-    let mut rf = CSiftManifestScopeRef::default();
     unsafe {
-        crate::pg_try_fn(w.ix.cast(), || {
-            sift_rs_f2b_write_sections(
-                &*w.ix.cast::<sift_abi::HostRel>(),
-                0,
-                w.secs,
-                w.ns,
-                w.gen_id,
-                w.nr,
-                w.nd,
-                &mut rf,
-            )
+        let w = &mut *a.cast::<RWrArg<'_>>();
+        crate::pg_try_fn(w.ix.as_ptr(), || {
+            write_sections(w.ix, 0, w.secs, w.gen_id, w.nr, Some(w.nd), &mut CSiftManifestScopeRef::default())
         });
     }
 }
-
 fn raise_cut(p: &sift_pg_col::host::types::CSiftPart, hw: u32, cut: &mut u32) -> bool {
     let hi = unsafe { sift_pg_derived_part_hi_block(p) };
     if hi > *cut {
@@ -173,7 +159,7 @@ unsafe fn relocate_tail_in_cx(
             } else if rt.is_packed || !rt.remote.is_null() {
                 ok_cut = raise_cut(&*rt_ptr, hw, &mut cut);
             } else {
-                let Some(dir) = open_directory(Some(ix), &*rt_ptr)? else { continue };
+                let Some(dir) = open_directory(ix, &*rt_ptr)? else { continue };
                 let spans = dir.spans;
                 for sp in spans {
                     if !ok_cut {
@@ -261,7 +247,7 @@ unsafe fn relocate_tail_exec(
                     continue;
                 }
                 any = true;
-                let Some(dir) = open_directory(Some(ix), &*rt_ptr)? else { continue };
+                let Some(dir) = open_directory(ix, &*rt_ptr)? else { continue };
                 let spans = dir.spans;
                 let sgens: Vec<u64> = spans.iter().map(|s| s.part_gen).collect();
                 let cm = sift_rs_f2b_cow_dir_any_moved(&sgens, &mgens);
@@ -351,7 +337,7 @@ unsafe fn relocate_tail_exec(
                 &mvb,
             );
             let rt_ptr = open_derived_part(ix, &r.part)?.as_ptr();
-            let Some(old) = open_directory(Some(ix), &*rt_ptr)? else { continue };
+            let Some(old) = open_directory(ix, &*rt_ptr)? else { continue };
             let ds = size_of::<CScopeCowDir>() + core::mem::size_of_val(old.spans);
             let nd = crate::scope::store::common::host_palloc(ds, false)?.cast::<CScopeCowDir>();
             sift_pg_base::guard::copy_opt(old.raw.cast::<u8>(), nd.cast::<u8>(), ds);
@@ -365,12 +351,10 @@ unsafe fn relocate_tail_exec(
                 }
             }
             if chg || sift_pg_derived_part_touches_tail(rt_ptr, cut, ptr::null_mut()) {
-                let mut hl = 0u64;
-                let mut hdata = ptr::null_mut();
-                sift_pg_part_read_sec(Some(ix), rt_ptr, SEC_SCOPE_HDR, &mut hl, &mut hdata)?;
+                let header = old.data.read(ix)?;
                 let (enc_data, enc_len) = encode_directory(nd)?;
                 let secs = [
-                    CSecInput::from_bytes(SEC_SCOPE_HDR, sift_pg_base::guard::opt_slice(hdata.cast(), hl as usize)),
+                    CSecInput::from_bytes(SEC_SCOPE_HDR, &header),
                     CSecInput::from_bytes(
                         SEC_SCOPE_COW_DIR,
                         sift_pg_base::guard::opt_slice(enc_data.cast(), enc_len as usize),
@@ -383,19 +367,12 @@ unsafe fn relocate_tail_exec(
                 let rt = &*rt_ptr;
                 let rw = if sift_pg_derived_part_touches_tail(rt_ptr, cut, ptr::null_mut()) {
                     let tb = sift_pg_tail_blocks_from(rt.extents_ptr(), rt.hdr().total_extents, 0);
-                    tb.max((hl + enc_len).div_ceil(BLCKSZ as u64))
+                    tb.max((header.len() as u64 + enc_len).div_ceil(BLCKSZ as u64))
                 } else {
                     0
                 };
                 let mut ndesc: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut w = RWrArg {
-                    ix: ix.as_ptr().cast(),
-                    secs: secs.as_ptr(),
-                    ns: 2,
-                    gen_id: ng,
-                    nr: rt.hdr().nrows as u32,
-                    nd: &mut ndesc,
-                };
+                let mut w = RWrArg { ix, secs: &secs, gen_id: ng, nr: rt.hdr().nrows as u32, nd: &mut ndesc };
                 sift_pg_tail_write_below_cut(ix, rw, cut, guard, rw_cb, &mut w)?;
                 (*guard.cast::<UncommittedGuard>()).track_part(&*(&raw const ndesc).cast(), 0)?;
                 r.link.derived_gen = ng;

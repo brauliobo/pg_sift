@@ -492,7 +492,7 @@ impl RefreshInput<'_> {
                         old.chunk_reader.cast(),
                         chunk_dirty,
                         false,
-                        self.summary.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut),
+                        self.summary.as_deref_mut(),
                         started,
                     )
                 });

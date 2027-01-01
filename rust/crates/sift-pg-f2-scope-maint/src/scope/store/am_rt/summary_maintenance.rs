@@ -382,8 +382,8 @@ unsafe fn superseded_blocks(
         if let Some(dj) = new_dj {
             new = open(dj.base_header_blk, dj.base_part_gen)?;
         }
-        if let Some(old) = open_directory(Some(index), old.as_ref())? {
-            let new = open_directory(Some(index), new.as_ref())?;
+        if let Some(old) = open_directory(index, old.as_ref())? {
+            let new = open_directory(index, new.as_ref())?;
             let old_refs: Vec<_> = old.spans.iter().map(|s| (s.header_blk, s.part_gen)).collect();
             let new_blks: Vec<_> = new.into_iter().flat_map(|d| d.spans).map(|s| s.header_blk).collect();
             for (blk, g) in diff_superseded_cow_spans(&old_refs, &new_blks, INVALID_BLOCK_NUMBER) {
