@@ -4,7 +4,7 @@ use crate::core::{SIFT_PAGEMASK_WORDS, SiftCUnitViewC};
 use crate::scan::source::seg_nsb;
 use crate::scan::unit::{col_blocks_allvisible_impl, col_hf_page_clear_impl, segments_current_impl};
 use crate::scan::{
-    COLO_TABLE, ColCursorC, GExactC, bit_test, cseg_dead_fits, cseg_dirty_any_try, cseg_dirty_units_try, cseg_keyed,
+    COLO_TABLE, ColCursorC, GExactC, cseg_dead_fits, cseg_dirty_any_try, cseg_dirty_units_try, cseg_keyed,
     cseg_unit_sb, cseg_unit_view_try, jitter, sb_pages, vis_has_heap, vis_sb_mask_try,
 };
 use crate::seg::segment::Segment;
@@ -140,7 +140,7 @@ pub(crate) unsafe fn sift_rs_col_gorder_exact(
                         if !ok {
                             break;
                         }
-                        if bit_test(dirty.as_ptr(), k) {
+                        if sift_abi::bits::bit_test(&dirty, k as usize) {
                             ok = crate::seg::seg_checked(seg, |seg| rows.add_unit(seg, k))?;
                         }
                     }

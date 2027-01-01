@@ -101,7 +101,7 @@ pub(crate) fn reap_overflow(
                 let mut j = 0u32;
                 let mut nd = 0usize;
                 for i in 0..r.nrows {
-                    if !bit_test(live.as_ptr(), i) {
+                    if !sift_abi::bits::bit_test(&live, i as usize) {
                         continue;
                     }
                     let row_j = j;

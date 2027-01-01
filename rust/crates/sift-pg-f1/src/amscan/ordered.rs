@@ -11,7 +11,7 @@ use crate::amscan::{
 use crate::common::{allocset_create, regrow_huge_in};
 use crate::scan::ggroups_gfree::{SiftColGroupsC, sift_rs_col_gorder_groups_open};
 use crate::scan::source::{sift_rs_col_close, sift_rs_col_open};
-use crate::scan::{GOrdPairC, SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, bit_test};
+use crate::scan::{GOrdPairC, SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr::{self, NonNull};
@@ -282,7 +282,7 @@ impl OrdScan {
                 let tid = tid_to_key_d(tid);
                 let (values, isnull) = batch.second.unwrap_or((batch.vals, batch.nulls));
                 // SAFETY: the bitmap has a bit for each row of the batch.
-                let knull = isnull.is_some_and(|n| unsafe { bit_test(n.as_ptr(), r as u32) });
+                let knull = isnull.is_some_and(|n| sift_abi::bits::bit_test(n, r as usize));
                 let g = if self.pair { batch.vals[r] } else { 0 };
                 self.add(OrdRow { g, knull, k: values[r], tid })?;
             }

@@ -381,7 +381,7 @@ impl ScanUnit<'_> {
                     break;
                 }
                 let off = if dense { q - lo + 1 } else { u32::from(offs[(q - lo) as usize]) };
-                if !unsafe { bit_test(offmask.as_ptr(), off - 1) } {
+                if !sift_abi::bits::bit_test(&offmask, (off - 1) as usize) {
                     #[cfg(feature = "testing")]
                     {
                         let bidx = if keyed { p } else { blk & (SIFT_SB_PAGES as u32 - 1) };

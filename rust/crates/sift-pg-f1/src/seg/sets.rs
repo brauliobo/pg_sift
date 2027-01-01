@@ -10,7 +10,6 @@ use crate::guard::opt_slice;
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
 use crate::seg::blob::{Blob, BlobSection, read_offsets};
 use crate::seg::pagg::{pagg_start, seg_pagg_header_impl, seg_within};
-use crate::seg::points::bit_test;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zones;
 use crate::seg::{
@@ -25,6 +24,7 @@ use core::cell::Cell;
 use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::bit_test;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_col::host::types::{OpenSets, SET_MEMO_N, SetSummary};
@@ -245,7 +245,7 @@ impl<'a> SetProbe<'a> {
             COL_TEST_LUT => {
                 let bits = unsafe { opt_slice(t.lut, t.lutbits.div_ceil(64) as usize) };
                 let range = t.lo.max(0)..=t.hi.min(i64::from(t.lutbits) - 1);
-                let codes = range.filter(|&k| bit_test(bits, k as u32)).take(SET_PROBE_KEYS + 1).collect::<Vec<_>>();
+                let codes = range.filter(|&k| bit_test(bits, k as usize)).take(SET_PROBE_KEYS + 1).collect::<Vec<_>>();
                 Some(if t.lo <= t.hi && codes.len() <= SET_PROBE_KEYS {
                     Self::Codes(codes)
                 } else {
@@ -269,7 +269,7 @@ impl<'a> SetProbe<'a> {
                     .any(|&v| sift_cset_may_hold(s, v, v))
             }
             Self::Bitmap(bits, n) if s.kind == SIFT_CSET_EXACT_K => {
-                sift_cset_members(s).any(|m| (m as u64) < u64::from(n) && bit_test(bits, m as u32))
+                sift_cset_members(s).any(|m| (m as u64) < u64::from(n) && bit_test(bits, m as usize))
             }
             Self::Bitmap(..) => true,
         }

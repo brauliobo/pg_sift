@@ -9,6 +9,7 @@ use crate::seg::segment::Segment;
 use crate::seg::{PointLeafC, SIFT_SB_SHIFT, seg_corrupt};
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_hash};
 use core::ffi::c_int;
+use sift_abi::bits::bit_test;
 use sift_abi::varint::get_varint_upto;
 use sift_host::SiftError;
 pub const SIFT_CPOINT_MAX_ROWS: u32 = 65_536;
@@ -296,7 +297,7 @@ impl<'s, 'k> Addresses<'s, 'k> {
     /// Takes an address of a kept unit; false when no later one is.
     fn push(&mut self, key: u64) -> Result<bool, SiftError> {
         let unit = self.unit_of(key)?;
-        if self.keep.is_none_or(|(keep, _)| bit_test(keep, unit)) {
+        if self.keep.is_none_or(|(keep, _)| bit_test(keep, unit as usize)) {
             self.found.push(key);
         }
         Ok(self.keep.is_none_or(|(_, last)| unit <= last))
@@ -334,13 +335,9 @@ impl<'s, 'k> Addresses<'s, 'k> {
         self.found
     }
 }
-#[inline]
-pub(super) fn bit_test(bits: &[u64], at: u32) -> bool {
-    (bits[(at / 64) as usize] >> (at % 64)) & 1 != 0
-}
 /// The last of the first `n` bits that is set.
 fn last_set(bits: &[u64], n: u32) -> Option<u32> {
-    (0..n).rev().find(|&at| bit_test(bits, at))
+    (0..n).rev().find(|&at| bit_test(bits, at as usize))
 }
 /// The heap addresses of the rows with one of `keys` in the units of `keep`, unless there are over `limit`.
 ///
@@ -367,7 +364,7 @@ pub(super) fn find_addresses(
     for &key in keys {
         point_probe(seg, col, leaf, key, |slot, pos| {
             if let Some(seen) = seen.as_deref_mut() {
-                if bit_test(seen, pos) {
+                if bit_test(seen, pos as usize) {
                     return Ok(());
                 }
                 seen[(pos / 64) as usize] |= 1 << (pos % 64);
