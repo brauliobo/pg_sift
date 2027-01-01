@@ -286,7 +286,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                     }
                 }
                 let key = doc.key;
-                let cand = p.bridge.is_null() || eval_tidbridge_probe_tid(p.bridge, key) != SIFT_TIDPROBE_NO;
+                let cand = p.bridge.is_null() || eval_tidbridge_probe_tid(&*p.bridge, key) != SIFT_TIDPROBE_NO;
                 if cand || p.scoring {
                     hit.fill(false);
                     if p.nphr > 0 {

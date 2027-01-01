@@ -207,7 +207,10 @@ unsafe fn union_seg(
             &mut t.info,
             left_out,
         )?;
-        t.bind_blob(blob, pinned);
+        t.bind_blob(
+            if blob.is_null() { None } else { Some(opt_slice(blob, t.info.post_len as usize)) },
+            pinned,
+        );
         t.term = l.wide;
         t.len = l.widelen;
         opt_slice_mut(l.nterms, s + 1)[s] = c_int::from(t.info.df > 0);

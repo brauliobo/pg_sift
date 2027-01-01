@@ -76,8 +76,8 @@ pub struct CLeafTerm {
 }
 
 impl CLeafTerm {
-    pub(crate) unsafe fn bind_blob(&mut self, blob: *const u8, pinned: bool) {
-        self.blob = NonNull::new(blob.cast_mut());
+    pub(crate) fn bind_blob(&mut self, blob: Option<&[u8]>, pinned: bool) {
+        self.blob = blob.and_then(|b| NonNull::new(b.as_ptr().cast_mut()));
         self.blob_pinned = pinned;
     }
     pub(crate) fn resident(&self) -> bool {
@@ -481,19 +481,14 @@ pub(crate) use crate::dispatch::stats::eval_tail_stat;
 /// # Safety
 /// `br`, `sb`, and `out` must be valid pointers for `sift_tidbridge_block_mask`.
 #[inline]
-pub unsafe fn eval_tidbridge_block_mask(
-    br: *const CSiftTidBridge,
-    sb: *const CSiftTidBridgeSB,
-    block: c_int,
-    out: *mut OffsetMask,
-) {
+pub fn eval_tidbridge_block_mask(br: &CSiftTidBridge, sb: &CSiftTidBridgeSB, block: c_int, out: &mut [OffsetMask]) {
     // SAFETY: caller upholds `sift_tidbridge_block_mask` contract.
     let _ = unsafe {
         sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_block_mask(
-            br.cast(),
-            sb.cast(),
+            core::ptr::from_ref(br).cast_mut().cast(),
+            core::ptr::from_ref(sb).cast_mut().cast(),
             block,
-            out,
+            out.as_mut_ptr(),
             core::ptr::null_mut(),
         )
     };
@@ -503,9 +498,13 @@ pub unsafe fn eval_tidbridge_block_mask(
 /// # Safety
 /// `br` must be a valid `SiftTidBridge` pointer.
 #[inline]
-pub unsafe fn eval_tidbridge_probe_tid(br: *const CSiftTidBridge, key: u64) -> c_int {
+pub fn eval_tidbridge_probe_tid(br: &CSiftTidBridge, key: u64) -> c_int {
     // SAFETY: caller upholds `sift_tidbridge_probe_tid` contract.
     unsafe {
-        sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(br.cast(), key, core::ptr::null_mut()) as i32
+        sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(
+            core::ptr::from_ref(br).cast_mut().cast(),
+            key,
+            core::ptr::null_mut(),
+        ) as i32
     }
 }

@@ -465,7 +465,7 @@ pub(crate) unsafe fn cscan_count_rs(
                             let found = crate::dispatch::host_try(|| {
                                 bm25a_csc_group_verify(h.cast(), tid, needs_doc, &mut doc, keys.as_mut_ptr(), nulls)
                             })?;
-                            Ok(found && (!needs_doc || crate::phrase_api::doc_pass(&*(*h).plan, doc, ptr::null_mut())))
+                            Ok(found && (!needs_doc || crate::phrase_api::doc_pass(&*(*h).plan, &*doc, None)))
                         },
                         gcounts_out,
                     )

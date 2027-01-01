@@ -113,7 +113,7 @@ impl SearchPlan<'_> {
                         }
                         Ok(rows
                             .document(key)?
-                            .is_some_and(|doc| crate::phrase_api::doc_pass(plan, doc.as_ptr(), core::ptr::null_mut())))
+                            .is_some_and(|doc| crate::phrase_api::doc_pass(plan, &*doc.as_ptr(), None)))
                     },
                     |block, mask| match &mut readable {
                         Some(reader) => reader.add_page(block, mask, emit),

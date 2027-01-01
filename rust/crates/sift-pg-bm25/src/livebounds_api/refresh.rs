@@ -203,7 +203,11 @@ impl LiveBoundsHost for BoundScan<'_> {
         rank: &mut u32,
     ) -> u8 {
         const ZERO: [u16; SIFT_OFFMASK_WORDS * 64] = [0; SIFT_OFFMASK_WORDS * 64];
-        let drow = if !self.dl[pg].is_null() { self.dl[pg] } else { ZERO.as_ptr() };
+        let drow = if !self.dl[pg].is_null() {
+            unsafe { crate::guard::opt_slice(self.dl[pg], SIFT_OFFMASK_WORDS * 64) }
+        } else {
+            &ZERO
+        };
         let tf = (!all_tf1).then_some(self.blk_tf.as_slice());
         // SAFETY: `self.bm`, `tm`, `tmc`, `tf`, `drow`, and `rank` are valid.
         unsafe { sift_bm25_row_max_bound(&self.bm, tm, tmc, tf, drow, max_q, cur_bound, rank) }

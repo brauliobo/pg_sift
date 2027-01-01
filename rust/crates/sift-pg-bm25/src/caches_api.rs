@@ -14,6 +14,7 @@ use crate::liveness::seg_page_mask_live_rs;
 use crate::rank_abi::BlockMask;
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
 use crate::segment::{seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs};
+use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -159,7 +160,7 @@ pub(crate) unsafe fn deadkeys_tighten_bound(
         }
         let (mut max_q, mut rank) = (0u8, 0u32);
         for (pg, &dl_pg) in dl.iter().enumerate() {
-            let drow = if !dl_pg.is_null() { dl_pg } else { zero.as_ptr() };
+            let drow = if !dl_pg.is_null() { opt_slice(dl_pg, zero.len()) } else { &zero };
             max_q = sift_bm25_row_max_bound(&r, &tm[pg], &tmc[pg], tf, drow, max_q, cur_bound, &mut rank);
             if max_q >= cur_bound {
                 return Ok(cur_bound);

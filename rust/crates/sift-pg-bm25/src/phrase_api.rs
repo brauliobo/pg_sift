@@ -289,16 +289,18 @@ unsafe fn doc_score(p: &CSiftPlan, d: &mut RsDoc) -> f32 {
         score
     }
 }
-pub(crate) unsafe fn doc_pass(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: *mut f32) -> bool {
+pub(crate) fn doc_pass(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: Option<&mut f32>) -> bool {
     unsafe {
-        let bytes = pos_text_slice(&*doc);
+        let bytes = pos_text_slice(doc);
         let d = sift_doc_open(Some((&*p.st).analyzer()), bytes);
         for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
             if !sift_doc_recheck(&*q.cast::<SiftQuery>(), d) {
                 return false;
             }
         }
-        if !score.is_null() && p.rescore {
+        if let Some(score) = score
+            && p.rescore
+        {
             *score = doc_score(p, d);
         }
     }
@@ -319,7 +321,7 @@ pub unsafe fn sift_plan_eval_doc(p: &CSiftPlan, doc: *mut sift_abi::handles::Var
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck(plan: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena) -> bool {
-    unsafe { doc_pass(&*plan, doc.cast(), ptr::null_mut()) }
+    unsafe { doc_pass(&*plan, &*doc, None) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck_needed(plan: *const CSiftPlan) -> bool {

@@ -232,7 +232,7 @@ unsafe fn rank_candidate(
         r.verification.segment.set(seg);
         let verify_res = crate::count::in_scratch(r.tmpcx.as_ref(), || {
             crate::count::verify_candidate(r.verify, r.arg, &mut tid, heap, |doc| {
-                rank_doc_pass_score(r.plan, doc.cast(), &mut score)
+                rank_doc_pass_score(&*r.plan, &*doc.cast::<sift_abi::handles::Varlena>(), &mut score)
             })
         });
         r.verification.segment.set(-1);
@@ -495,7 +495,7 @@ pub(super) unsafe fn rank_wbuf_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Resu
         for &h in sift_pg_base::guard::opt_slice(p.mhit, p.nmhit.max(0) as usize) {
             if (!p.score_root.is_null() && h.score <= 0.0)
                 || (!p.filter.is_null() && !FilterRows::borrow(&*p.filter.cast()).has(h.key))
-                || (!p.bridge.is_null() && eval_tidbridge_probe_tid(p.bridge, h.key) == SIFT_TIDPROBE_NO)
+                || (!p.bridge.is_null() && eval_tidbridge_probe_tid(&*p.bridge, h.key) == SIFT_TIDPROBE_NO)
             {
                 continue;
             }
@@ -522,7 +522,7 @@ pub(super) unsafe fn rank_zero_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Resu
                         check_interrupts_err()?;
                         let p2 = &*r.plan;
                         let flt_ok = p2.filter.is_null() || FilterRows::borrow(&*p2.filter.cast()).has(key);
-                        let br_ok = p2.bridge.is_null() || eval_tidbridge_probe_tid(p2.bridge, key) != SIFT_TIDPROBE_NO;
+                        let br_ok = p2.bridge.is_null() || eval_tidbridge_probe_tid(&*p2.bridge, key) != SIFT_TIDPROBE_NO;
                         if flt_ok && br_ok {
                             let sure = ((pm.sure[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0;
                             let seg_tag = if pm.recheck && !sure { -1 } else { -2 };

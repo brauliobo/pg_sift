@@ -141,7 +141,7 @@ unsafe fn iter_merge(
                     let in_blk = page % SIFT_BLK_PAGES;
                     if b.block != blk {
                         b.block = blk;
-                        eval_tidbridge_block_mask(b.bridge, b.sb, blk, b.offsets.as_mut_ptr());
+                        eval_tidbridge_block_mask(&*b.bridge, &*b.sb, blk, &mut b.offsets);
                     }
                     for (k, mw) in mask.iter_mut().enumerate() {
                         *mw &= b.offsets[in_blk][k];
@@ -435,7 +435,7 @@ pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMa
                     }
                     it.mpos += 1;
                     if (it.zero && h.score > 0.0)
-                        || (!p.bridge.is_null() && eval_tidbridge_probe_tid(p.bridge, h.key) == SIFT_TIDPROBE_NO)
+                        || (!p.bridge.is_null() && eval_tidbridge_probe_tid(&*p.bridge, h.key) == SIFT_TIDPROBE_NO)
                     {
                         continue;
                     }

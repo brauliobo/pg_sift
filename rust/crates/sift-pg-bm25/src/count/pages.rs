@@ -337,7 +337,7 @@ pub(crate) unsafe fn count_ranges(
                 },
                 |plan, tid, needs_doc| {
                     verify_candidate(verify, arg, tid, needs_doc, |doc| {
-                        crate::phrase_api::doc_pass(plan, doc, ptr::null_mut())
+                        crate::phrase_api::doc_pass(plan, &*doc, None)
                     })
                 },
                 |_, _| Ok(true),

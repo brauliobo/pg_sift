@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_bm25_row_max_bound(
     all_row: &OffsetMask,
     live_row: &OffsetMask,
     tf: Option<&[u8]>,
-    drow: *const u16,
+    drow: &[u16],
     mut max_q: u8,
     cur_bound: u8,
     rankp: &mut u32,
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_bm25_row_max_bound(
                 let m = 1u64 << bit;
                 if (live & m) != 0 {
                     let tf_val = tf.map_or(1, |values| u32::from(values[rank as usize]));
-                    let dl_val = u32::from(*drow.add(w * 64 + bit));
+                    let dl_val = u32::from(drow[w * 64 + bit]);
                     let q = sift_kern_bound_u8(bm, tf_val, dl_val);
                     if q > max_q {
                         max_q = q;

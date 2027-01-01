@@ -75,7 +75,7 @@ use crate::dispatch::io::{seg_corrupt_msg, seg_maint_budget};
 pub(super) const fn typealign8(v: u64) -> u64 {
     (v + 7) & !7
 }
-pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::Arguments<'_>) -> ! {
+pub(super) fn walk_corrupt_fmt(seg: &CSiftSegment, args: core::fmt::Arguments<'_>) -> ! {
     struct WalkBuf {
         b: [u8; 384],
         n: usize,
@@ -92,17 +92,16 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
     let _ = core::fmt::Write::write_fmt(&mut out, args);
     out.b[out.n] = 0;
     unsafe {
-        let seg_ref = &*seg;
         crate::host::unwrap_or_raise(seg_corrupt_msg(
-            seg_ref.index(),
-            seg_ref.entry.seg_gen,
+            seg.index(),
+            seg.entry.seg_gen,
             core::ffi::CStr::from_ptr(out.b.as_ptr().cast()),
         ));
     }
     sift_pg_base::guard::diverge_abort("walk_corrupt_fmt")
 }
-pub(super) unsafe fn walk_corrupt(seg: *mut CSiftSegment, msg: &str) -> ! {
-    unsafe { walk_corrupt_fmt(seg, format_args!("{msg}")) }
+pub(super) fn walk_corrupt(seg: &CSiftSegment, msg: &str) -> ! {
+    walk_corrupt_fmt(&*seg, format_args!("{msg}"))
 }
 pub(super) struct Walk {
     pub(super) seg: *mut CSiftSegment,
@@ -142,7 +141,7 @@ fn walk_docs(w: &mut Walk) {
                     st.parts.docmap_presence -= rb;
                     let offsets = &*om.cast();
                     if let Err((bad_off, bad_dl)) = walk_check_dl_row(offsets, row, w.verify, &mut w.ndocs, &mut sum) {
-                        walk_corrupt_fmt(seg, format_args!("Absent slot ({blk},{}) has dl {bad_dl}.", bad_off + 1));
+                        walk_corrupt_fmt(&*seg, format_args!("Absent slot ({blk},{}) has dl {bad_dl}.", bad_off + 1));
                     }
                 }
             }
@@ -151,7 +150,7 @@ fn walk_docs(w: &mut Walk) {
         let h = (*seg).header();
         if w.ndocs != h.ndocs || sum != h.sum_dl {
             walk_corrupt_fmt(
-                seg,
+                &*seg,
                 format_args!(
                     "DOCMAP holds {} docs and {} tokens, the header {} and {}.",
                     w.ndocs, sum, h.ndocs, h.sum_dl
@@ -178,7 +177,7 @@ unsafe fn check_record(
         let tstr = core::str::from_utf8(tbytes).unwrap_or("");
         if used != reclen {
             walk_corrupt_fmt(
-                w.seg,
+                &*w.seg,
                 format_args!(
                     "Posting ({},{}) of \"{tstr}\" has a position record of {reclen} bytes holding another number.",
                     (key >> 16) as u32,
@@ -188,7 +187,7 @@ unsafe fn check_record(
         }
         if !sift_bm25::walk_verify::verify_pos_record_meta(ckpt, tf, dl, cnt, last, w.stops) {
             walk_corrupt_fmt(
-                w.seg,
+                &*w.seg,
                 format_args!(
                     "Posting ({},{}) of \"{tstr}\" has {cnt} positions ending at {last} for tf {tf}, dl {dl}.",
                     (key >> 16) as u32,
@@ -217,13 +216,13 @@ unsafe fn walk_term(
         let Some(shared) = walk_term_prefix(prev, tbytes, w.verify, block_start) else {
             let pbytes = opt_slice(w.prev.as_ptr(), w.prevlen.max(0) as usize);
             let pstr = core::str::from_utf8(pbytes).unwrap_or("");
-            walk_corrupt_fmt(seg, format_args!("Dictionary term \"{tstr}\" follows \"{pstr}\"."));
+            walk_corrupt_fmt(&*seg, format_args!("Dictionary term \"{tstr}\" follows \"{pstr}\"."));
         };
         sift_pg_base::guard::copy_opt(term.cast::<u8>(), w.prev.as_mut_ptr(), len.max(0) as usize);
         w.prevlen = len;
         if u64::from(info_ref.df) > w.ndocs {
             walk_corrupt_fmt(
-                seg,
+                &*seg,
                 format_args!("Term \"{tstr}\" has df {} in a segment of {} docs.", info_ref.df, w.ndocs),
             );
         }
@@ -236,7 +235,7 @@ unsafe fn walk_term(
                 s
             };
             if info_ref.slot != expected {
-                walk_corrupt_fmt(seg, format_args!("Term \"{tstr}\" has slot {}, expected {expected}.", info_ref.slot));
+                walk_corrupt_fmt(&*seg, format_args!("Term \"{tstr}\" has slot {}, expected {expected}.", info_ref.slot));
             }
         }
         let c = if w.verify {
@@ -273,7 +272,7 @@ unsafe fn walk_term(
         while let Some(g) = sift_next(&mut *cur) {
             let k = sift_grp_tids(g, None, opt_slice_mut(w.tids.cast(), SIFT_GRP_MAXTIDS));
             if k == 0 || n + k > info_ref.df || (g.n != 0 && g.n != k) || g.base != n {
-                walk_corrupt_fmt(seg, format_args!("Term \"{tstr}\" decodes past its df {}.", info_ref.df));
+                walk_corrupt_fmt(&*seg, format_args!("Term \"{tstr}\" decodes past its df {}.", info_ref.df));
             }
             let gid = g.gid;
             sift_post_group_tf(c, w.gtf);
@@ -286,7 +285,7 @@ unsafe fn walk_term(
                 bs.get(bi as usize).copied()
             };
             let Some(bound) = bound.filter(|b| b.gid == gid) else {
-                walk_corrupt_fmt(seg, format_args!("Term \"{tstr}\" has no bound for SB {gid}."));
+                walk_corrupt_fmt(&*seg, format_args!("Term \"{tstr}\" has no bound for SB {gid}."));
             };
             let docs = set.get(spare, &mut *seg, gid)?;
             let tids_sl = opt_slice(w.tids, k as usize);
@@ -295,7 +294,7 @@ unsafe fn walk_term(
             if bad_rc == 1 {
                 let bt = tids_sl[bad_idx as usize];
                 walk_corrupt_fmt(
-                    seg,
+                    &*seg,
                     format_args!(
                         "Posting ({},{}) of \"{tstr}\" lies in a group of SB {}.",
                         (bt >> 16) as u32,
@@ -305,7 +304,7 @@ unsafe fn walk_term(
                 );
             }
             if bad_rc == 2 {
-                walk_corrupt_fmt(seg, format_args!("Postings of \"{tstr}\" are out of order."));
+                walk_corrupt_fmt(&*seg, format_args!("Postings of \"{tstr}\" are out of order."));
             }
             let first_b = *term.cast::<u8>();
             let field_term = w.verify && nf > 0 && first_b >= SIFT_FIELD_BASE && first_b < SIFT_FIELD_BASE + (nf as u8);
@@ -347,7 +346,7 @@ unsafe fn walk_term(
                     let bt = tids_sl[bi_u];
                     let bslot = (((bt >> 16) as usize) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT;
                     walk_corrupt_fmt(
-                        seg,
+                        &*seg,
                         format_args!(
                             "Posting ({},{}) of \"{tstr}\" (tf {}, dl {}, bound {b_ub}) exceeds its bounds {}/{}/{}.",
                             (bt >> 16) as u32,
@@ -373,13 +372,13 @@ unsafe fn walk_term(
             n += k;
         }
         if n != info_ref.df {
-            walk_corrupt_fmt(seg, format_args!("Term \"{tstr}\" has {n} postings, df {}.", info_ref.df));
+            walk_corrupt_fmt(&*seg, format_args!("Term \"{tstr}\" has {n} postings, df {}.", info_ref.df));
         }
         if !pr.is_null() {
             let rest = sift_post_pos_rest(&*pr);
             if rest != 0 {
                 walk_corrupt_fmt(
-                    seg,
+                    &*seg,
                     format_args!("Term \"{tstr}\" has {rest} bytes of positions after its {} postings.", info_ref.df),
                 );
             }
@@ -453,7 +452,7 @@ pub unsafe fn sift_seg_walk(
         }
         let st_ref = &mut *st_out;
         if st_ref.nterms != hdr.nterms {
-            walk_corrupt_fmt(seg, format_args!("Dictionary holds {} terms, the header {}.", st_ref.nterms, hdr.nterms));
+            walk_corrupt_fmt(&*seg, format_args!("Dictionary holds {} terms, the header {}.", st_ref.nterms, hdr.nterms));
         }
         let dm = &*unwrap_or_raise(docmap_rs(&mut *seg));
         walk_finalize_parts(

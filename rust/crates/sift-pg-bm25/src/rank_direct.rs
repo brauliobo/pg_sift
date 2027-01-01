@@ -13,7 +13,6 @@ use crate::posting_api::CSiftPostingCursor;
 use crate::posting_tf_api::{sift_post_block_tf, sift_post_group_tf};
 use crate::seg_abi::CSiftSegment;
 use crate::seg_abi::PageMask;
-use core::ffi::c_void;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
@@ -90,6 +89,6 @@ pub(crate) unsafe fn rank_apply_live_bounds(
     (persisted || cached).then_some(bounds)
 }
 #[inline]
-pub(crate) unsafe fn rank_doc_pass_score(plan: *mut CSiftPlan, doc: *mut c_void, score: *mut f32) -> bool {
-    unsafe { doc_pass(&*plan, doc.cast(), score) }
+pub(crate) fn rank_doc_pass_score(plan: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: &mut f32) -> bool {
+    doc_pass(plan, doc, Some(score))
 }

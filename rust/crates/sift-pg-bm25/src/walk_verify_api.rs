@@ -34,7 +34,7 @@ pub(super) fn verify_live(w: &mut Walk) {
         };
         if let Err((1, _)) = verify(&[], &[], false) {
             walk_corrupt_fmt(
-                seg,
+                &*seg,
                 format_args!("Liveness header lists {} SBs in {} pages, expected {nsb}.", lh.nsb, h.live_npages),
             );
         }
@@ -50,11 +50,11 @@ pub(super) fn verify_live(w: &mut Walk) {
         pg_pfree(d_raw);
         pg_pfree(l_raw);
         if rc == 2 {
-            walk_corrupt(seg, "Liveness bits are set past the last doc.");
+            walk_corrupt(&*seg, "Liveness bits are set past the last doc.");
         }
         if rc == 3 {
             walk_corrupt_fmt(
-                seg,
+                &*seg,
                 format_args!(
                     "{live} live and {} dead of {} docs (dirty flag {}).",
                     lh.ndead,
@@ -91,7 +91,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 let n = dm.pagemask.len();
                 g.pages[..n] == dm.pagemask && g.pages[n..].iter().all(|&w| w == 0)
             }) else {
-                walk_corrupt_fmt(seg, format_args!("The live rows of SB {sb} are not those of its pages."));
+                walk_corrupt_fmt(&*seg, format_args!("The live rows of SB {sb} are not those of its pages."));
             };
             let rw = rows.w as usize;
             rowbytes += (size_of::<CSiftLive2RegionData>() as u64) + (dm.np as u64) * u64::from(rows.w);
@@ -107,7 +107,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 let live_row = &rows_off[k * rw..(k + 1) * rw];
                 if let Err(bad_wd) = verify_live2_page(&*om.cast(), live_row, dl, &mut sbdead, &mut dead_dl) {
                     walk_corrupt_fmt(
-                        seg,
+                        &*seg,
                         format_args!(
                             "The live row of page {p} of SB {sb} holds offsets the docmap does not (word {bad_wd})."
                         ),
@@ -116,7 +116,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 k += 1;
             }
             if sbdead > 0 && ((dirty_sl[idx / 8] >> (idx % 8)) & 1) == 0 {
-                walk_corrupt_fmt(seg, format_args!("SB {sb} has {sbdead} dead docs and no dirty bit."));
+                walk_corrupt_fmt(&*seg, format_args!("SB {sb} has {sbdead} dead docs and no dirty bit."));
             }
             dead += sbdead;
         }
@@ -126,7 +126,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             || (!dirty_flag && (anydirty || h.ndead != 0))
         {
             walk_corrupt_fmt(
-                seg,
+                &*seg,
                 format_args!(
                     "{dead} dead docs ({dead_dl} tokens) in {rowbytes} bytes of rows; the header {} ({}), {} bytes (dirty flag {}).",
                     h.ndead,
@@ -147,7 +147,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             crate::host::unwrap_or_raise(seg_live_copy(&l, off, bytes));
             if sift_live2_bounds_checksum(entries.cast(), bh.nentries) != bh.checksum {
                 pg_pfree(entries);
-                walk_corrupt_fmt(seg, format_args!("Bound override checksum mismatch ({} entries).", bh.nentries));
+                walk_corrupt_fmt(&*seg, format_args!("Bound override checksum mismatch ({} entries).", bh.nentries));
             }
             let entries_sl = opt_slice(entries, bh.nentries as usize);
             let mut reason: c_int = 0;
@@ -164,7 +164,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 sbuf[..nn].copy_from_slice(&msg.as_bytes()[..nn]);
                 drop(msg);
                 pg_pfree(entries);
-                walk_corrupt(seg, core::str::from_utf8_unchecked(&sbuf[..nn]));
+                walk_corrupt(&*seg, core::str::from_utf8_unchecked(&sbuf[..nn]));
             }
             pg_pfree(entries);
         }
@@ -181,7 +181,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
 
             if w.nslots != h.nslots {
                 walk_corrupt_fmt(
-                    seg,
+                    &*seg,
                     format_args!("The dictionary has {} terms with a slot, the table {}.", w.nslots, h.nslots),
                 );
             }
@@ -198,7 +198,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
             pg_pfree(have);
             if let Some((i, hv, wv)) = mismatch {
                 walk_corrupt_fmt(
-                    seg,
+                    &*seg,
                     format_args!("The table counts {hv} dead postings for slot {i}, the postings {wv}."),
                 );
             }
