@@ -226,14 +226,6 @@ pub fn copy_slot(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::copy_slot(a.as_ptr(), b.as_ptr())?;
     Ok(0)
 }
-pub fn init_attribute(a: NodeOpt<'_>, b: u64, value0: u64) -> Result<u64, SiftError> {
-    pg::init_attribute(a.as_ptr(), b as i64, value0)?;
-    Ok(0)
-}
-pub fn tupdesc_finalize(a: NodeOpt<'_>) -> Result<u64, SiftError> {
-    crate::plan::host::inlines::sift_tupdesc_finalize(a.as_ptr().cast())?;
-    Ok(0)
-}
 fn explain_state<T>(state: Option<PgRef<'_, T>>) -> *mut sift_abi::PgExplainState {
     state.as_ptr().cast()
 }

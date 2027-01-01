@@ -218,7 +218,6 @@ AP_PG_CALL(sift_ap_single_slot, (void *desc, int64 minimal, void **out, SiftErrB
 	*out=MakeSingleTupleTableSlot(desc,minimal ? &TTSOpsMinimalTuple : &TTSOpsVirtual))
 AP_PG_CALL(sift_ap_null_tuple, (void *slot, void **out, SiftErrBuf *err),
 	*out=ExecStoreAllNullTuple(slot))
-AP_PG_CALL(sift_ap_tupdesc_finalize, (TupleDesc td, SiftErrBuf *err), sift_tupdesc_finalize(td))
 AP_PG_CALL(sift_ap_result_desc, (void *state, void **out, SiftErrBuf *err),
 	*out=ExecGetResultType(state))
 AP_PG_CALL(sift_ap_route_callback, (void **out, SiftErrBuf *err),

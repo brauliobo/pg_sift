@@ -384,7 +384,6 @@ pg_call!(copy_slot, sift_ap_copy_slot, (dest:Ptr, src:Ptr), Ptr);
 pg_call!(project, sift_ap_project, (projection: Borrowed), Ptr);
 pg_call!(pub single_slot, sift_ap_single_slot, (desc:Ptr, minimal:i64), Ptr);
 pg_call!(null_tuple, sift_ap_null_tuple, (slot:Ptr), Ptr);
-pg_direct!(pub template_desc(natts: i64) -> Ptr => server::CreateTemplateTupleDesc(natts as c_int).cast());
 pg_direct!(pub(crate) create_estate() -> Ptr => server::CreateExecutorState().cast());
 pg_direct!(pub(crate) store_ops(oid: u64, table: bool) -> Ptr => crate::hooks::sift_store_ops_require(oid as u32, table).cast_mut().cast());
 pg_direct!(pub(crate) table_slot(rel: Ptr) -> Ptr => server::table_slot_create(rel.cast(), ptr::null_mut()).cast());
@@ -399,7 +398,6 @@ pg_action!(custom_rescan, sift_ap_custom_rescan, (state: Borrowed));
 pg_action!(pub clear_tuple, sift_ap_clear_tuple, (slot:Ptr));
 pg_direct!(pub drop_slot(slot: Ptr) -> () => server::ExecDropSingleTupleTableSlot(slot.cast()));
 pg_action!(store_minimal, sift_ap_store_minimal, (tuple: Borrowed, slot: Borrowed));
-pg_direct!(pub(crate) init_attribute(desc: Ptr, att: i64, ty: u64) -> () => server::TupleDescInitEntry(desc.cast(), att as i16, ptr::null(), ty as u32, -1, 0));
 pg_direct!(pub(crate) free_estate(estate: Ptr) -> () => externs::FreeExecutorState(estate.cast()));
 #[repr(C)]
 #[derive(Default)]

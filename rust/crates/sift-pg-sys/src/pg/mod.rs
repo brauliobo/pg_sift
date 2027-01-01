@@ -37,6 +37,20 @@ mod tuple;
 mod varatt;
 
 pub use bindings::*;
+
+/// # Safety
+/// Initialize all columns before returning. The descriptor belongs to the current
+/// memory context. PostgreSQL can raise an error during construction.
+pub unsafe fn tuple_desc(natts: core::ffi::c_int, init: impl FnOnce(TupleDesc)) -> TupleDesc {
+    // SAFETY: the caller supplies the entries for this new descriptor.
+    unsafe {
+        let desc = bindings::CreateTemplateTupleDesc(natts);
+        init(desc);
+        #[cfg(feature = "pg19")]
+        bindings::TupleDescFinalize(desc);
+        desc
+    }
+}
 pub use catalog::*;
 pub use datum::*;
 pub use fmgr::*;

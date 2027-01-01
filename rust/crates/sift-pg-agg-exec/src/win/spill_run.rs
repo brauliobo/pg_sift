@@ -3,11 +3,11 @@ use crate::abi::bridges::sift_rs_win_spill_cmp_fixed;
 use crate::abi::host_shims::sift_agg_scaled_numeric;
 use crate::abi::par::{PG_INT2_LT, PG_INT8_LT, PG_TC_EQ_OPR_FINFO, PG_TC_GT_OPR, PG_TC_LT_OPR};
 use crate::abi::pg_leaves::{
-    CreateTemplateTupleDesc, DirectFunctionCall1Coll, ExecDropSingleTupleTableSlot, FunctionCall2Coll,
-    MakeSingleTupleTableSlot, TTSOpsMinimalTuple, TTSOpsVirtual, TupleDescInitEntry, c_try, check_interrupts,
-    cstring_to_text_with_len, datum_copy_try, datumEstimateSpace, datumRestore, datumSerialize, getBaseType,
-    int8_numeric, mcxt_alloc, mcxt_create_small, p_u64, palloc, palloc0, pg_type_len_byval, pwt_pg_entry, pwt_type,
-    pwt_unpack, sift_alloc_grow, sift_pwt_bytes, sift_tupdesc_finalize, u64_p,
+    DirectFunctionCall1Coll, ExecDropSingleTupleTableSlot, FunctionCall2Coll, MakeSingleTupleTableSlot,
+    TTSOpsMinimalTuple, TTSOpsVirtual, TupleDescInitEntry, c_try, check_interrupts, cstring_to_text_with_len,
+    datum_copy_try, datumEstimateSpace, datumRestore, datumSerialize, getBaseType, int8_numeric, mcxt_alloc,
+    mcxt_create_small, p_u64, palloc, palloc0, pg_type_len_byval, pwt_pg_entry, pwt_type, pwt_unpack, sift_alloc_grow,
+    sift_pwt_bytes, u64_p,
 };
 use crate::abi::vec::{CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use crate::consts::FMGR_INFO_SIZE;
@@ -196,27 +196,25 @@ pub unsafe fn sift_win_spill_begin<'a>(
         let (codec, own) = pg_own_box(cx.cast(), codec)?;
         sp.codec = codec;
         sp.codec_own = own.cast();
-        let td = c_try(|| CreateTemplateTupleDesc((2 * n_ord + 2) as i32))?;
-        sp.desc = td.cast();
-        for (k, ok) in spec_ords.iter().enumerate() {
-            let kind = (&*codec).ord[k].kind;
-            let vtype = spill_value_type(kind, ktypes[k]);
-            c_try(|| {
-                TupleDescInitEntry(td, (2 * k + 1) as i16, ptr::null(), INT2OID, -1, 0);
-                TupleDescInitEntry(td, (2 * k + 2) as i16, ptr::null(), vtype, -1, 0);
-            })?;
-            att[2 * k] = (2 * k + 1) as i16;
-            op[2 * k] = PG_INT2_LT;
-            coll[2 * k] = 0;
-            att[2 * k + 1] = (2 * k + 2) as i16;
-            op[2 * k + 1] = spill_value_op(kind, ok.desc, klts[k], kgts[k]);
-            coll[2 * k + 1] = ok.collid;
-        }
-        c_try(|| {
-            TupleDescInitEntry(td, (2 * n_ord + 1) as i16, ptr::null(), INT8OID, -1, 0);
-            TupleDescInitEntry(td, (2 * n_ord + 2) as i16, ptr::null(), BYTEAOID, -1, 0);
-            sift_tupdesc_finalize(&mut *td);
+        let td = c_try(|| {
+            sift_pg_sys::pg::tuple_desc((2 * n_ord + 2) as i32, |td| {
+                for (k, ok) in spec_ords.iter().enumerate() {
+                    let kind = (&*codec).ord[k].kind;
+                    let vtype = spill_value_type(kind, ktypes[k]);
+                    TupleDescInitEntry(td.cast(), (2 * k + 1) as i16, ptr::null(), INT2OID, -1, 0);
+                    TupleDescInitEntry(td.cast(), (2 * k + 2) as i16, ptr::null(), vtype, -1, 0);
+                    att[2 * k] = (2 * k + 1) as i16;
+                    op[2 * k] = PG_INT2_LT;
+                    coll[2 * k] = 0;
+                    att[2 * k + 1] = (2 * k + 2) as i16;
+                    op[2 * k + 1] = spill_value_op(kind, ok.desc, klts[k], kgts[k]);
+                    coll[2 * k + 1] = ok.collid;
+                }
+                TupleDescInitEntry(td.cast(), (2 * n_ord + 1) as i16, ptr::null(), INT8OID, -1, 0);
+                TupleDescInitEntry(td.cast(), (2 * n_ord + 2) as i16, ptr::null(), BYTEAOID, -1, 0);
+            })
         })?;
+        sp.desc = td.cast();
         att[nkeys - 1] = (2 * n_ord + 1) as i16;
         op[nkeys - 1] = PG_INT8_LT;
         coll[nkeys - 1] = 0;
@@ -245,9 +243,9 @@ pub unsafe fn sift_win_spill_begin<'a>(
             .cast()
         };
         sp.ts = ts;
-        sp.slot_in = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
+        sp.slot_in = c_try(|| MakeSingleTupleTableSlot(td.cast(), &raw const TTSOpsVirtual))?.cast();
         let out_ops = if raw_keys { &raw const TTSOpsVirtual } else { &raw const TTSOpsMinimalTuple };
-        sp.slot_out = c_try(|| MakeSingleTupleTableSlot(td, out_ops))?.cast();
+        sp.slot_out = c_try(|| MakeSingleTupleTableSlot(td.cast(), out_ops))?.cast();
         Ok(owner)
     }
 }

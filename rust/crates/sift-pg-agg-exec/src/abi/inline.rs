@@ -2,8 +2,7 @@ use crate::abi::agg::CSiftHugeBytes;
 use crate::abi::par::{SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
 use crate::abi::pg_leaves::{
     MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, float_overflow_error, pwt_pg_entry, repalloc_huge_try,
-    sift_fast_budget_close, sift_fast_budget_join, sift_fast_budget_leave, sift_pwt_finalize, sift_pwt_invariant,
-    u64_p,
+    sift_fast_budget_close, sift_fast_budget_join, sift_fast_budget_leave, sift_pwt_invariant, u64_p,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
@@ -75,10 +74,6 @@ pub unsafe fn sift_par_budget_leave(b: *mut c_void, gen_v: u32) -> bool {
 #[inline]
 pub unsafe fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
     unsafe { sift_fast_budget_close(b.cast(), u64::from(consumers)) != 0 }
-}
-#[inline]
-pub fn sift_tupdesc_finalize(td: &mut sift_abi::PgTupleDesc) {
-    pwt_pg_entry(|| unsafe { c_try(|| sift_pwt_finalize(td)) });
 }
 #[inline]
 pub unsafe fn sift_collate_is_c(collid: u32) -> bool {

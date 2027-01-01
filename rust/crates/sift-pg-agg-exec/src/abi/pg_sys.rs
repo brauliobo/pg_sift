@@ -8,15 +8,15 @@ use sift_abi::{HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
 pub use sift_pg_base::pg::server::{
-    BufFileReadExact, BufFileSeek, BufFileWrite, ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc,
-    ExecDropSingleTupleTableSlot, ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyList,
-    ExplainPropertyText, FileSetDeleteAll, FileSetInit, FreeExprContext, MakeSingleTupleTableSlot, MemoryContextAlloc,
-    MemoryContextAllocAligned, MemoryContextAllocZero, TupleDescInitEntry, add_path, bms_add_member, contain_subplans,
-    contain_volatile_functions, copyObjectImpl, cstring_to_text_with_len, equal, estimate_num_groups, exprCollation,
-    exprType, fmgr_info, get_commutator, get_func_namespace, get_sortgroupclause_expr, index_open, lappend,
-    lappend_int, list_concat, list_concat_copy, list_copy, list_copy_head, list_member, makeConst, makeFuncExpr,
-    pull_var_clause, relation_open, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver,
-    shm_mq_set_sender, table_open, table_slot_create,
+    BufFileReadExact, BufFileSeek, BufFileWrite, ChangeVarNodes, CreateExprContext, ExecDropSingleTupleTableSlot,
+    ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FileSetDeleteAll,
+    FileSetInit, FreeExprContext, MakeSingleTupleTableSlot, MemoryContextAlloc, MemoryContextAllocAligned,
+    MemoryContextAllocZero, TupleDescInitEntry, add_path, bms_add_member, contain_subplans, contain_volatile_functions,
+    copyObjectImpl, cstring_to_text_with_len, equal, estimate_num_groups, exprCollation, exprType, fmgr_info,
+    get_commutator, get_func_namespace, get_sortgroupclause_expr, index_open, lappend, lappend_int, list_concat,
+    list_concat_copy, list_copy, list_copy_head, list_member, makeConst, makeFuncExpr, pull_var_clause, relation_open,
+    shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, table_open,
+    table_slot_create,
 };
 use sift_pg_sys::pg::{
     Aggref, ArrayType, CaseExpr, Const, CustomPath, ExprState, FmgrInfo, FuncExpr, IndexFetchTableData, IndexPath,
@@ -94,7 +94,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_pwt_key_set(keys: *mut IndexRuntimeKeyInfo, idx: c_int, value: u64, isnull: bool);
     pub fn sift_pwt_rescan(state: *mut sift_abi::PgCustomScanState);
     pub fn sift_pwt_progress(rel: *mut sift_abi::HostRel, limit: u64);
-    pub fn sift_pwt_finalize(desc: *mut sift_abi::PgTupleDesc);
     pub fn sift_plan_read_var(p: *const Var, r: *mut u64);
     pub fn sift_plan_read_constant(p: *const Const, r: *mut u64);
     pub fn sift_plan_read_param(p: *const Param, r: *mut u64);

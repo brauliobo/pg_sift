@@ -84,10 +84,11 @@ impl<'a> KeySort<'a> {
         unsafe {
             let (columns, sort) = guard(|| {
                 let described = (*index.as_ptr().cast::<pg::RelationData>()).rd_att;
-                let columns = pg::CreateTemplateTupleDesc(count);
-                for at in 1..=shape.keys as i16 {
-                    pg::TupleDescCopyEntry(columns, at, described, at);
-                }
+                let columns = pg::tuple_desc(count, |columns| {
+                    for at in 1..=shape.keys as i16 {
+                        pg::TupleDescCopyEntry(columns, at, described, at);
+                    }
+                });
                 let (memory, coordinate) = (budget as c_int, coordinate.cast());
                 let sort = pg::tuplesort_begin_heap(
                     columns,

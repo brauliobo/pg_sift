@@ -2,7 +2,7 @@ use crate::abi::entry::sift_two_run_raw;
 use crate::abi::pg_leaves::{
     c_try, fast_estate, fast_scan, list_iter_int, list_iter_ptr, list_len, list_nth_ptr, mcxt_alloc, u64_p,
 };
-use crate::abi::pg_sys::{CreateTemplateTupleDesc, ExecShutdownNode, TTSOpsVirtual, list_concat_copy};
+use crate::abi::pg_sys::{ExecShutdownNode, TTSOpsVirtual, list_concat_copy};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::state::agg_state_tail;
 use crate::group::abi::CSiftAggGroup;
@@ -572,17 +572,19 @@ pub(super) unsafe fn init_slot(
     unsafe {
         let st_p = state_tail(state);
         let cps = two_custom_ps(state)?;
-        let td = c_try(|| CreateTemplateTupleDesc((width as c_int).max(1)))?;
-        let mut att = 1i16;
-        for cp in list_iter_ptr::<u8>(cps.cast()).take(st_p.ndims as usize) {
-            let dt = c_try(|| ExecGetResultType(cp.cast()))?;
-            let natts = sift_pg_base::sys::pg_tupdesc_natts(dt.cast());
-            for c in 0..natts {
-                c_try(|| TupleDescCopyEntry(td.cast(), att, dt.cast(), (c + 1) as i16))?;
-                att += 1;
-            }
-        }
-        c_try(|| crate::abi::pg_leaves::sift_pwt_finalize(td.cast()))?;
+        let td = c_try(|| {
+            sift_pg_sys::pg::tuple_desc((width as c_int).max(1), |td| {
+                let mut att = 1i16;
+                for cp in list_iter_ptr::<u8>(cps.cast()).take(st_p.ndims as usize) {
+                    let dt = ExecGetResultType(cp.cast());
+                    let natts = sift_pg_base::sys::pg_tupdesc_natts(dt.cast());
+                    for c in 0..natts {
+                        TupleDescCopyEntry(td.cast(), att, dt.cast(), (c + 1) as i16);
+                        att += 1;
+                    }
+                }
+            })
+        })?;
         st_p.dim_slot = c_try(|| ExecInitExtraTupleSlot(estate.cast(), td.cast(), &raw const TTSOpsVirtual))?;
         Ok(())
     }

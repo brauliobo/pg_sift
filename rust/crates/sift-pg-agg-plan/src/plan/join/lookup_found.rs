@@ -235,13 +235,15 @@ pub fn sift_agg_resid_new<'pg>(cx_r: PgRef<'pg, HostMemCtx>, ext: &CSiftAggExt) 
                 }
             }
             r.econtext = u64_p(crate::plan::host::pg::expr_context(crate::pg::node_ptr(r.estate))?);
-            let desc = crate::plan::host::pg::template_desc((r.ncols as u64) as i64)?;
-            for i in 0..r.ncols.max(0) as usize {
-                let typid = crate::guard::opt_slice(r.col, r.ncols as usize)[i].typid;
-                join_host::init_attribute(PgRef::from_raw(desc), (i + 1) as u64, u64::from(typid))?;
-            }
-            join_host::tupdesc_finalize(PgRef::from_raw(desc))?;
-            r.slot = u64_p(crate::plan::host::pg::single_slot(desc, 0)?);
+            let columns = crate::guard::opt_slice(r.col, r.ncols as usize);
+            let desc = sift_pg_base::pg::guard(|| {
+                sift_pg_sys::pg::tuple_desc(r.ncols, |desc| {
+                    for (att, col) in (1..).zip(columns) {
+                        sift_pg_sys::pg::TupleDescInitEntry(desc, att, core::ptr::null(), col.typid, -1, 0);
+                    }
+                })
+            })?;
+            r.slot = u64_p(crate::plan::host::pg::single_slot(desc.cast(), 0)?);
             let sl = crate::plan::host::pg::slot_info(crate::pg::node_ptr(r.slot), 0)?;
             if r.ncols > 0 && !sl.nulls.is_null() {
                 sift_pg_base::guard::opt_slice_mut(sl.nulls.cast::<bool>(), r.ncols.max(0) as usize).fill(true);

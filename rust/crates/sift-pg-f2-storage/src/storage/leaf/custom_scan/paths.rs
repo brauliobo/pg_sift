@@ -8,7 +8,6 @@ leaf_try!(ClauselistSelectivity, |r| r.cost0 = sift_pg_base::pg::server::clausel
     0,
     core::ptr::null_mut()
 ));
-leaf_try!(CreateTemplateTupleDesc, |r| r.arg0 = sift_pg_base::pg::server::CreateTemplateTupleDesc(r.index1));
 leaf_try!(ExplainPropertyInteger, |r| sift_pg_base::pg::server::ExplainPropertyInteger(
     r.arg1,
     core::ptr::null(),
@@ -18,14 +17,6 @@ leaf_try!(ExplainPropertyInteger, |r| sift_pg_base::pg::server::ExplainPropertyI
 leaf_try!(FreeExprContext, |r| sift_pg_base::pg::server::FreeExprContext(r.arg0, true));
 leaf_try!(TableSlotCreate, |r| r.arg0 =
     sift_pg_base::pg::server::table_slot_create(r.arg0, core::ptr::null_mut()).cast());
-leaf_try!(TupleDescInitEntry, |r| sift_pg_base::pg::server::TupleDescInitEntry(
-    r.arg0,
-    r.index1 as i16,
-    r.arg1,
-    r.oid1,
-    r.index2,
-    0
-));
 leaf_try!(TuplesortGettupleslot, |r| r.flag0 =
     sift_pg_base::pg::server::tuplesort_gettupleslot(r.arg0, true, false, r.arg1, core::ptr::null_mut()));
 leaf_try!(TuplesortPuttupleslot, |r| sift_pg_base::pg::server::tuplesort_puttupleslot(r.arg0, r.arg1));

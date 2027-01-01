@@ -722,7 +722,6 @@ BM25_REQUEST_BEGIN(bm25_pg_fallback_init, Bm25PgFallbackInit)
 			List *ds = ExecInitExprList(list_nth_node(List, cs->custom_exprs, 0), &n->ss.ps), *qs = ExecInitExprList(list_nth_node(List, cs->custom_exprs, 1), &n->ss.ps), *sec = list_nth_node(List, cs->custom_exprs, 2);
 			int nc = Max(list_length(ds), 1);
 			bool need_max = false;
-			sift_tupdesc_finalize(a->load_slot);
 			*h = (CScanPg){
 				.hd = {.heap = n->ss.ss_currentRelation,
 					   .quals = ExecInitQual(list_concat_copy(sec, list_nth_node(List, cs->custom_exprs, 3)),

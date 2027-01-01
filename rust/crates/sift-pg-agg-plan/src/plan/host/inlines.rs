@@ -113,16 +113,6 @@ pub fn sift_index_scan_set_instrument(sc: *mut sift_abi::PgNode, ps: *mut sift_a
     }
     Ok(unsafe { sift_ap_index_scan_set_instrument(sc.cast(), ps.cast()) })
 }
-pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) -> Result<(), SiftError> {
-    unsafe extern "C" {
-        fn sift_ap_tupdesc_finalize(
-            td: *mut sift_abi::PgTupleDesc,
-            err: *mut sift_abi::SiftErrBuf,
-        ) -> sift_abi::SiftStatus;
-    }
-    unsafe { host_result!(sift_ap_tupdesc_finalize(td)) }?;
-    Ok(())
-}
 pub fn sift_rel_unique_bound(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
     unsafe extern "C" {
         fn sift_ap_rel_unique_bound(

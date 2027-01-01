@@ -17,7 +17,6 @@ unsafe extern "C" {
     pub fn ChangeVarNodes(node: *mut PgNode, rt_index: c_int, new_index: c_int, sub: c_int);
     pub fn CreateExecutorState() -> *mut PgExecutorState;
     pub fn CreateExprContext(estate: *mut PgExecutorState) -> *mut PgExprContext;
-    pub fn CreateTemplateTupleDesc(natts: c_int) -> *mut PgTupleDesc;
     pub fn ExecDropSingleTupleTableSlot(sl: *mut HostSlot);
     pub fn ExecEndNode(node: *mut PgNode);
     pub fn ExplainPropertyBool(label: *const c_char, val: bool, es: *mut PgExplainState);

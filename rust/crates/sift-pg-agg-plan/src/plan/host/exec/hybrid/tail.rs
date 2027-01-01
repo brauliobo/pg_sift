@@ -1,5 +1,5 @@
 use super::*;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::{inlines, invoke, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
@@ -627,11 +627,6 @@ fn handle_state_flags_high(a: &mut crate::plan::host::operations::ApStarExec) ->
                     3 => tuplestore_puttupleslot(p1.cast(), p2.cast()),
                     4 => a.action = u64::from(tuplestore_gettupleslot(p1.cast(), true, false, p2.cast())),
                     5 => tuplestore_end(p1.cast()),
-                    6 => {
-                        let slot = field_pointer(a.state, FD_SCANSTATE_SS_SCANTUPLESLOT);
-                        let desc = fd_ptr(slot.cast(), FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
-                        TupleDescCopyEntry(p1.cast(), a.size as i16, desc.cast(), a.size as i16);
-                    }
                     _ => {
                         let estate = fd_ptr(a.state.cast(), FD_PLANSTATE_STATE);
                         let snap = fd_ptr(estate, FD_ESTATE_ES_SNAPSHOT);

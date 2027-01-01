@@ -52,7 +52,6 @@ leaf_request!(ClauselistSelectivity(arg0, arg1, arg2), rust, in arg0: *mut sift_
 leaf_request!(ContainVolatileFunctions(arg0), ffi sift_pg_f2exec_contain_volatile_functions, out arg0: *mut c_void, out flag0: bool);
 leaf_request!(CreateExecutorState, rust, out arg0: *mut sift_abi::PgExecutorState);
 leaf_request!(CreateStandaloneExprContext(flag0), ffi sift_pg_f2exec_create_standalone_expr_context, out arg0: *mut sift_pg_sys::pg::EState, in flag0: bool);
-leaf_request!(CreateTemplateTupleDesc(index1), rust, out arg0: *mut sift_abi::PgTupleDesc, in index1: i32);
 leaf_request!(DerivedCacheClose(arg0), ffi sift_pg_f2exec_derived_cache_close, in arg0: *mut sift_abi::handles::SiftDerivedListCache);
 leaf_request!(DerivedCacheOpen(arg0, arg1, arg2, arg3, arg4, arg5, arg6), ffi sift_pg_f2exec_derived_cache_open, out arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::HostRel, in arg2: *mut sift_abi::handles::SiftColSchema, in arg3: *mut core::ffi::c_char, in arg4: *mut sift_abi::HostSnap, in arg5: *mut sift_abi::HostMemCtx, in arg6: *mut sift_abi::HostMemTracker);
 leaf_request!(DerivedListMatchesView(oid1, arg0, arg1), ffi sift_pg_f2exec_derived_list_matches_view, in arg0: *mut sift_abi::handles::SiftDerivedListPart, in arg1: *mut sift_abi::handles::SiftDerivedListCache, in oid1: u32, out flag0: bool);
@@ -105,8 +104,6 @@ leaf_request!(SlotGetattr(index1, arg0), ffi sift_pg_f2exec_slot_getattr, in arg
 leaf_request!(Spec(arg0), ffi sift_pg_f2exec_spec, out arg0: *mut c_void, out arg1: *mut sift_abi::PgList, out arg2: *mut sift_abi::PgList, out arg3: *mut sift_abi::PgList, out arg4: *mut sift_abi::PgExprContext, out arg5: *mut sift_abi::HostSnap, out arg6: *mut PlanState, out arg7: *mut sift_abi::PgList, out arg8: *mut sift_abi::HostSlot, out arg9: *mut sift_abi::HostSlot, out value0: u64, out value1: u64, out index0: i32, out index1: i32, out flag0: bool);
 leaf_request!(TableSlotCreate(arg0), rust, out arg0: *mut sift_abi::HostRel);
 leaf_request!(TtsValues(index0, arg0), ffi sift_pg_f2exec_tts_values, out arg0: *mut sift_abi::HostSlot, out arg1: *mut bool, out arg2: *mut sift_abi::PgTupleDesc, out index0: i32);
-leaf_request!(TupdescFinalize(arg0), ffi sift_pg_f2exec_tupdesc_finalize, in arg0: *mut sift_abi::PgTupleDesc);
-leaf_request!(TupleDescInitEntry(oid1, index1, index2, arg0), rust, in arg0: *mut sift_abi::PgTupleDesc, in arg1: *mut core::ffi::c_char, in oid1: u32, in index1: i32, in index2: i32);
 leaf_request!(TupleDescInitEntryCollation(oid1, index1, arg0), ffi sift_pg_f2exec_tuple_desc_init_entry_collation, in arg0: *mut sift_abi::PgTupleDesc, in oid1: u32, in index1: i32);
 leaf_request!(TuplesortBeginHeap(index1, arg0, arg1, arg2, arg3, arg4), ffi sift_pg_f2exec_tuplesort_begin_heap, out arg0: *mut sift_abi::PgTupleDesc, in arg1: *mut i16, in arg2: *mut u32, in arg3: *mut u32, in arg4: *mut bool, in index1: i32, in index2: i32);
 leaf_request!(TuplesortGettupleslot(arg0, arg1), rust, in arg0: *mut sift_pg_sys::pg::Tuplesortstate, in arg1: *mut sift_abi::HostSlot, out flag0: bool);

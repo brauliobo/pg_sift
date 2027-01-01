@@ -6,8 +6,8 @@ use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED, ScanHandles};
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
-    CreateTemplateTupleDesc, MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID,
-    TupleDescInitEntry, deconstruct_array, palloc, palloc0, pfree, pg_detoast_datum_packed, table_slot_create,
+    MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID, TupleDescInitEntry,
+    deconstruct_array, palloc, palloc0, pfree, pg_detoast_datum_packed, table_slot_create,
 };
 use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
@@ -285,19 +285,19 @@ pub(crate) unsafe fn fb_begin_rs(
     // SAFETY: the caller supplies live PostgreSQL scan and executor pointers.
     let (nclause, need_max, raw) = unsafe {
         guarded_call(|| {
-            let td = CreateTemplateTupleDesc(1);
-            TupleDescInitEntry(td, 1, c"tid".as_ptr(), TIDOID, -1, 0);
+            let td = sift_pg_sys::pg::tuple_desc(1, |td| {
+                TupleDescInitEntry(td.cast(), 1, c"tid".as_ptr(), TIDOID, -1, 0);
+            });
             let a = requests::FallbackInit::run_checked(|r| {
                 r.action = 0;
                 r.scan = node.cast();
                 r.heap_slot = estate.as_ptr().cast();
-                r.load_slot = td.cast();
             });
             let (h, heap, ttable, qcxt, snap, min_ops) =
                 (a.scan, a.heap_slot, a.load_slot, a.row_slot, a.context, a.node);
             let heapslot = table_slot_create(heap.cast(), ttable.cast());
             let loadslot = table_slot_create(heap.cast(), ttable.cast());
-            let rowslot = MakeSingleTupleTableSlot(td, min_ops.cast());
+            let rowslot = MakeSingleTupleTableSlot(td.cast(), min_ops.cast());
             let cxt = sift_mem_allocset_create(qcxt.cast(), c"sift score scan".as_ptr());
             requests::FallbackInit::run_checked(|r| {
                 r.action = 1;

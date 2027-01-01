@@ -1,11 +1,11 @@
 use crate::abi::inline::sift_f2_granule_rows;
 use crate::abi::pg_leaves::{
     c_try, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, mcxt_cur, node_fields, p_u64, plan_eval, pwt_pg_entry,
-    pwt_type, sift_plan_reset, sift_pwt_finalize, u64_p,
+    pwt_type, sift_plan_reset, u64_p,
 };
 use crate::abi::pg_sys::{
-    CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll, TupleDescInitEntry, datum_copy_try,
-    exprType, get_equality_op_for_ordering_op, get_opcode, getBaseType,
+    ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll, TupleDescInitEntry, datum_copy_try, exprType,
+    get_equality_op_for_ordering_op, get_opcode, getBaseType,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::guard::call_host;
@@ -387,12 +387,14 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(cx: *mut HostMemCtx, spec: *co
             totals.topk = 0;
             let spec = &*spec;
             let naggs = spec.calls.count();
-            let desc = c_try(|| CreateTemplateTupleDesc(naggs))?;
-            for j in 0..naggs {
-                let rty = spec.calls[j as usize].restype;
-                c_try(|| TupleDescInitEntry(desc, (j + 1) as i16, ptr::null(), rty, -1, 0))?;
-            }
-            c_try(|| sift_pwt_finalize(desc))?;
+            let desc = c_try(|| {
+                sift_pg_sys::pg::tuple_desc(naggs, |desc| {
+                    for j in 0..naggs {
+                        let rty = spec.calls[j as usize].restype;
+                        TupleDescInitEntry(desc.cast(), (j + 1) as i16, ptr::null(), rty, -1, 0);
+                    }
+                })
+            })?;
             c_try(|| crate::host::sift_agg_group_new(totals, cx, desc.cast())).map(|p| p.cast())
         })
     }

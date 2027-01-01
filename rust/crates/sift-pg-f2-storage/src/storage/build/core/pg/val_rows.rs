@@ -206,9 +206,9 @@ pub unsafe fn sift_r3_val_cands_begin_try(
     payload_kb: c_int,
 ) -> Result<(pg::TupleDesc, *mut pg::Tuplestorestate), SiftError> {
     Ok(guard(|| unsafe {
-        let desc = pg::CreateTemplateTupleDesc(1);
-        pg::TupleDescInitEntry(desc, 1, ptr::null(), pg::INT8OID, -1, 0);
-        sift_pg_sys::version::finalize_tuple_desc(desc);
+        let desc = pg::tuple_desc(1, |desc| {
+            pg::TupleDescInitEntry(desc, 1, ptr::null(), pg::INT8OID, -1, 0);
+        });
         (desc.cast(), pg::tuplestore_begin_heap(false, false, payload_kb))
     })?)
 }

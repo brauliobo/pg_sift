@@ -1,6 +1,6 @@
 //! The rows of a Top-N in a sort, for a query that no tournament takes.
 
-use crate::abi::pg_leaves::{check_interrupts, invariant_check, plan_eval, sift_plan_row, sift_pwt_finalize};
+use crate::abi::pg_leaves::{check_interrupts, invariant_check, plan_eval, sift_plan_row};
 use crate::abi::win_topn::CSiftAggTopNSpec;
 use crate::consts::INT8OID;
 use crate::host::{
@@ -43,15 +43,14 @@ impl SortColumn {
 fn describe(columns: &[SortColumn]) -> Result<NonNull<PgTupleDesc>, SiftError> {
     // SAFETY: the descriptor is new and has a place for each column.
     let desc = guard(|| unsafe {
-        let desc = pg::CreateTemplateTupleDesc(columns.len() as c_int);
-        for (at, column) in (1..).zip(columns) {
-            pg::TupleDescInitEntry(desc, at, ptr::null(), column.typid, column.typmod, 0);
-            if let Some(collation) = column.collation {
-                pg::TupleDescInitEntryCollation(desc, at, collation);
+        pg::tuple_desc(columns.len() as c_int, |desc| {
+            for (at, column) in (1..).zip(columns) {
+                pg::TupleDescInitEntry(desc, at, ptr::null(), column.typid, column.typmod, 0);
+                if let Some(collation) = column.collation {
+                    pg::TupleDescInitEntryCollation(desc, at, collation);
+                }
             }
-        }
-        sift_pwt_finalize(desc.cast());
-        desc
+        })
     })?;
     NonNull::new(desc.cast()).ok_or_else(|| SiftError::invariant("a Top-N sort has no column descriptor"))
 }

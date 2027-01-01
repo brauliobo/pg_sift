@@ -26,9 +26,9 @@ use core::ptr;
 use sift_col_am::preds::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
-    BuildIndexInfo, MemoryContextReset, PredicateLockRelation, TupleDescCopyEntry, dsa_free, dsa_get_address,
-    dsm_find_mapping, sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own, sift_rs_owned_drop,
-    sift_vis_nblocks, tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot,
+    BuildIndexInfo, MemoryContextReset, PredicateLockRelation, dsa_free, dsa_get_address, dsm_find_mapping,
+    sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own, sift_rs_owned_drop, sift_vis_nblocks,
+    tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot,
 };
 use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 unsafe extern "C" {

@@ -132,12 +132,13 @@ impl MergeHost {
         // SAFETY: the descriptor is made here with its columns, and the arrays hold one entry for each of the at most two sort columns.
         unsafe {
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
-            let desc = call_host_init(scan::CreateTemplateTupleDesc::new(columns.len() as i32), |r, e| r.call(e))?.arg0;
-            for (i, (name, oid)) in (1..).zip(&columns) {
-                let arg1 = name.as_ptr().cast_mut().cast();
-                scan::TupleDescInitEntry { oid1: *oid, index1: i, index2: -1, arg0: desc.cast(), arg1 }.query();
-            }
-            scan::TupdescFinalize::new(desc.cast()).query();
+            let desc = sift_pg_base::pg::guard(|| {
+                sift_pg_sys::pg::tuple_desc(columns.len() as i32, |desc| {
+                    for (i, (name, oid)) in (1..).zip(&columns) {
+                        sift_pg_sys::pg::TupleDescInitEntry(desc, i, name.as_ptr(), *oid, -1, 0);
+                    }
+                })
+            })?;
             let begin = scan::TuplesortBeginHeap {
                 index1: order as i32,
                 index2: (prim::Catalog230::default().query().index0 / 2).max(64),

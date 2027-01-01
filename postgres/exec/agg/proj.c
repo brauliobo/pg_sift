@@ -404,7 +404,6 @@ SiftStatus sift_pg_f2exec_slot_getattr(void *p_0, void **p_1, uint64 *u_0, int32
 }
 SiftStatus sift_pg_f2exec_slot_getallattrs(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(slot_getallattrs((TupleTableSlot *) p_0)); }
 SiftStatus sift_pg_f2exec_tuple_desc_init_entry_collation(void *p_0, uint32 w_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(TupleDescInitEntryCollation((TupleDesc) p_0, (AttrNumber) s_1, (Oid) w_1)); }
-SiftStatus sift_pg_f2exec_tupdesc_finalize(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tupdesc_finalize((TupleDesc) p_0)); }
 SiftStatus sift_pg_f2exec_free_tuple_desc(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(FreeTupleDesc((TupleDesc) p_0)); }
 SiftStatus sift_pg_f2exec_create_standalone_expr_context(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = b_0 ? CreateStandaloneExprContext() : CreateExprContext((EState *) (*p_0)))); }
 SiftStatus sift_pg_f2exec_tuplestore_gettupleslot(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = tuplestore_gettupleslot((Tuplestorestate *) p_0, true, false, (TupleTableSlot *) p_1))); }

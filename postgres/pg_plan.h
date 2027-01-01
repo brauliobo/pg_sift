@@ -208,7 +208,6 @@ extern SiftStatus sift_ap_pgstat_count_index_scan(Relation rel, SiftErrBuf *err)
 extern SiftStatus sift_ap_index_beginscan(Relation hp, Relation ix, Snapshot snap, int nkeys, IndexScanDesc *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_table_beginscan(Relation hp, Snapshot snap, int nkeys, ScanKey keys, TableScanDesc *out, SiftErrBuf *err);
 extern void sift_ap_index_scan_set_instrument(IndexScanDesc sc, PlanState * ps);
-extern SiftStatus sift_ap_tupdesc_finalize(TupleDesc td, SiftErrBuf *err);
 extern SiftStatus sift_ap_rel_unique_bound(PlannerInfo *root, RelOptInfo * rel, bool *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_collate_is_c(Oid coll, bool *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ctype_is_c(Oid coll, bool *out, SiftErrBuf *err);

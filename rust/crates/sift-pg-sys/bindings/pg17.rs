@@ -6545,7 +6545,7 @@ unsafe extern "C-unwind" {
     pub fn list_copy_tail(oldlist: *const List, nskip: ::core::ffi::c_int) -> *mut List;
     #[must_use]
     pub fn list_copy_deep(oldlist: *const List) -> *mut List;
-    pub fn CreateTemplateTupleDesc(natts: ::core::ffi::c_int) -> TupleDesc;
+    pub(super) fn CreateTemplateTupleDesc(natts: ::core::ffi::c_int) -> TupleDesc;
     pub fn CreateTupleDescCopy(tupdesc: TupleDesc) -> TupleDesc;
     pub fn TupleDescCopyEntry(dst: TupleDesc, dstAttno: AttrNumber, src: TupleDesc, srcAttno: AttrNumber);
     pub fn FreeTupleDesc(tupdesc: TupleDesc);

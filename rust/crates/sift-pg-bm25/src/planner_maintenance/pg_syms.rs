@@ -7,12 +7,12 @@ pub(crate) use crate::pg::externs::{
     construct_array, get_op_opfamily_strategy, index_close, pfree, table_close,
 };
 pub(crate) use crate::pg::server::{
-    ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FileSetDeleteAll,
-    FileSetInit, FreeExprContext, MakeSingleTupleTableSlot, TupleDescInitEntry, add_path, bms_add_member,
-    contain_subplans, contain_volatile_functions, copyObjectImpl, equal, estimate_num_groups, exprCollation, exprType,
-    fmgr_info, get_commutator, get_func_namespace, get_sortgroupclause_expr, index_open, lappend, lappend_int,
-    list_concat, list_concat_copy, list_copy, list_copy_head, list_member, pull_var_clause, shm_mq_attach,
-    shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
+    ChangeVarNodes, CreateExprContext, ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExprContext,
+    MakeSingleTupleTableSlot, TupleDescInitEntry, add_path, bms_add_member, contain_subplans,
+    contain_volatile_functions, copyObjectImpl, equal, estimate_num_groups, exprCollation, exprType, fmgr_info,
+    get_commutator, get_func_namespace, get_sortgroupclause_expr, index_open, lappend, lappend_int, list_concat,
+    list_concat_copy, list_copy, list_copy_head, list_member, pull_var_clause, shm_mq_attach, shm_mq_create,
+    shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::pg::BYTEAOID;

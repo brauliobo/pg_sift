@@ -123,22 +123,6 @@ impl<'pg> Record<'pg> {
         }
     }
 }
-unsafe fn td_init_entry(
-    desc: sys::TupleDesc,
-    attno: i32,
-    name: Option<&core::ffi::CStr>,
-    typid: u32,
-    coll: u32,
-) -> PlanResult<()> {
-    unsafe {
-        let name = name.map_or(ptr::null(), |n| n.as_ptr());
-        pg_try_call(|| sys::TupleDescInitEntry(desc, attno as i16, name, typid, -1, 0))?;
-        if coll != 0 {
-            pg_try_call(|| sys::TupleDescInitEntryCollation(desc, attno as i16, coll))?;
-        }
-        Ok(())
-    }
-}
 pub unsafe extern "C" fn sift_agg_recfn_new(
     cx: *mut sift_abi::HostMemCtx,
     e_ptr: *const CSiftAggXElem,
@@ -163,8 +147,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     has_late_out: &mut has_late,
                 });
                 let f = pg::alloc_zero(struct_size(SZ_SIFTAGGRECFN))?;
-                let desc = pg_try_call(|| sys::CreateTemplateTupleDesc(desc_natts))?;
-                fd_set_ptr(f, FD_SIFTAGGRECFN_DESC, desc);
+                let mut entries = Vec::with_capacity(desc_natts as usize);
                 fd_set(f, FD_SIFTAGGRECFN_NCOLS, e.ncols as u64);
                 fd_set(f, FD_SIFTAGGRECFN_ORD_SLOT, ord_slot as u64);
                 fd_set(f, FD_SIFTAGGRECFN_KIND_SLOT, kind_slot as u64);
@@ -172,13 +155,13 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                 fd_set(f, FD_SIFTAGGRECFN_VREAD, e.vread.into());
                 fd_set(f, FD_SIFTAGGRECFN_HAS_LATE, has_late.into());
                 if e.r#fn >= SAGG_E_EACH {
-                    td_init_entry(desc, 1, Some(c"key"), TEXTOID, 0)?;
-                    td_init_entry(desc, 2, Some(c"value"), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0)?;
+                    entries.push((c"key".as_ptr(), TEXTOID, 0));
+                    entries.push((c"value".as_ptr(), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0));
                 }
                 if e.r#fn == SAGG_E_MEMBERS {
-                    td_init_entry(desc, 1, Some(c"value"), JSONBOID, 0)?;
+                    entries.push((c"value".as_ptr(), JSONBOID, 0));
                 }
-                let (mut c, mut dc) = (0, 0);
+                let mut c = 0;
                 for item in list_ptrs(names.cast()) {
                     let s = node_inspect(PgRef::from_raw(item))?.cstr;
                     if c == ord_slot {
@@ -202,8 +185,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                         } else {
                             0
                         };
-                        td_init_entry(desc, dc + 1, (!s.is_null()).then(|| core::ffi::CStr::from_ptr(s)), typ, coll)?;
-                        dc += 1;
+                        entries.push((s, typ, coll));
                     }
                     c += 1;
                 }
@@ -224,7 +206,17 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                         pg_try_call(|| sys::fmgr_info(input, vin))?;
                     }
                 }
-                inlines::sift_tupdesc_finalize(desc.cast())?;
+                let desc = pg_try_call(|| {
+                    sys::tuple_desc(desc_natts, |desc| {
+                        for (att, &(name, typ, coll)) in (1..).zip(&entries) {
+                            sys::TupleDescInitEntry(desc, att, name, typ, -1, 0);
+                            if coll != 0 {
+                                sys::TupleDescInitEntryCollation(desc, att, coll);
+                            }
+                        }
+                    })
+                })?;
+                fd_set_ptr(f, FD_SIFTAGGRECFN_DESC, desc);
                 pg_try_call(|| sys::BlessTupleDesc(desc))?;
                 if e.r#fn >= SAGG_E_EACH {
                     let cast = if e.vread >= SAGG_V_CAST {

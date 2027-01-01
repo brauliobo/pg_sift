@@ -716,4 +716,3 @@ void sift_pwt_progress(Relation rel, uint64 limit) {
 	inputs.offset_rows = sift_bound_value(0);
 	sift_progress_enter(rel, SIFT_PHASE_agg_topn_f2_expand, &inputs);
 }
-void sift_pwt_finalize(TupleDesc desc) { sift_tupdesc_finalize(desc); }

@@ -6,7 +6,6 @@ BuildIndexInfo
 ConditionalLockRelation
 CreateExecutorState
 CreateStandaloneExprContext
-CreateTemplateTupleDesc
 DestroyParallelContext
 DirectFunctionCall2Coll
 ExecDropSingleTupleTableSlot
@@ -559,7 +558,6 @@ sift_pwt_combinable
 sift_pwt_copy
 sift_pwt_error
 sift_pwt_fetch
-sift_pwt_finalize
 sift_pwt_index_att
 sift_pwt_index_fetch
 sift_pwt_invariant

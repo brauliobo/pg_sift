@@ -138,18 +138,17 @@ fn pgexpr_open_pg(
     let cx_p = cx.as_ptr();
     // SAFETY: `cx` is a live PostgreSQL `MemoryContext`.
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast()) };
-    let n = xr.nin.max(1) as u64;
-    let desc = crate::plan::host::pg::template_desc(n as i64)?;
-    if xr.nin == 0 {
-        let _ = unsafe { executor::init_attribute(PgRef::from_raw(desc), 1, None, u64::from(INT4OID), -1) }?;
-    } else {
-        for i in 0..(xr.nin as usize) {
-            let _ = unsafe {
-                executor::init_attribute(PgRef::from_raw(desc), (i + 1) as u64, None, u64::from(xr.inputs[i].typid), -1)
-            }?;
-        }
-    }
-    let _ = executor::finish_tuple_desc(unsafe { PgRef::from_raw(desc) })?;
+    let n = xr.nin.max(1);
+    // SAFETY: the expression supplies one type per input, with one dummy column for constants.
+    let desc = sift_pg_base::pg::guard(|| unsafe {
+        sift_pg_sys::pg::tuple_desc(n, |desc| {
+            for i in 0..n {
+                let ty = if xr.nin == 0 { INT4OID } else { xr.inputs[i as usize].typid };
+                sift_pg_sys::pg::TupleDescInitEntry(desc, i as i16 + 1, ptr::null(), ty, -1, 0);
+            }
+        })
+    })?
+    .cast();
     let slot = crate::plan::host::pg::single_slot(desc, 0)?;
     let ec = executor::expression_context(ps)?.node().as_ptr().cast::<sift_abi::PgExprContext>();
     let _ = executor::set_scan_tuple(unsafe { PgRef::from_raw(ec.cast()) }, unsafe { PgRef::from_raw(slot) });

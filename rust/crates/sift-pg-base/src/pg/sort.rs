@@ -31,12 +31,12 @@ impl<'p> RowSorter<'p> {
             guard(|| {
                 // SAFETY: the descriptor has a column for each key and one for the row.
                 unsafe {
-                    let descriptor = pg::CreateTemplateTupleDesc(keys as c_int + 1);
-                    for key in 1..=keys as i16 {
-                        pg::TupleDescInitEntry(descriptor, key, c"k".as_ptr(), pg::INT8OID, -1, 0);
-                    }
-                    pg::TupleDescInitEntry(descriptor, keys as i16 + 1, c"row".as_ptr(), pg::BYTEAOID, -1, 0);
-                    sift_pg_sys::version::finalize_tuple_desc(descriptor);
+                    let descriptor = pg::tuple_desc(keys as c_int + 1, |descriptor| {
+                        for key in 1..=keys as i16 {
+                            pg::TupleDescInitEntry(descriptor, key, c"k".as_ptr(), pg::INT8OID, -1, 0);
+                        }
+                        pg::TupleDescInitEntry(descriptor, keys as i16 + 1, c"row".as_ptr(), pg::BYTEAOID, -1, 0);
+                    });
                     let slot = |kind| pg::MakeSingleTupleTableSlot(descriptor, kind);
                     (descriptor, slot(&raw const pg::TTSOpsVirtual), slot(&raw const pg::TTSOpsMinimalTuple))
                 }

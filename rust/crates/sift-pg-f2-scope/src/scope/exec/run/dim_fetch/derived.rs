@@ -4,7 +4,6 @@ use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_abi::pg::INT4OID;
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::host::inlines::sift_tupdesc_finalize;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::{Executor, ScanNode};
 use sift_pg_base::pg::{McxtOps, guard, tree};
@@ -46,20 +45,19 @@ pub(super) fn derived_dimension(
         let inputs = query.memory().alloc_slice(&found)?;
         // SAFETY: the descriptor has `columns` columns, and each input names one of them.
         let desc = guard(|| unsafe {
-            let desc = pg::CreateTemplateTupleDesc(columns);
-            for column in 1..=columns as i16 {
-                pg::TupleDescInitEntry(desc, column, ptr::null(), INT4OID, -1, 0);
-            }
-            for input in &*inputs {
-                let column = input.dim as i16 + 1;
-                pg::TupleDescInitEntry(desc, column, ptr::null(), input.in_type, input.in_typmod, 0);
-                if input.in_collid != 0 {
-                    pg::TupleDescInitEntryCollation(desc, column, input.in_collid);
+            pg::tuple_desc(columns, |desc| {
+                for column in 1..=columns as i16 {
+                    pg::TupleDescInitEntry(desc, column, ptr::null(), INT4OID, -1, 0);
                 }
-            }
-            desc
+                for input in &*inputs {
+                    let column = input.dim as i16 + 1;
+                    pg::TupleDescInitEntry(desc, column, ptr::null(), input.in_type, input.in_typmod, 0);
+                    if input.in_collid != 0 {
+                        pg::TupleDescInitEntryCollation(desc, column, input.in_collid);
+                    }
+                }
+            })
         })?;
-        sift_tupdesc_finalize(desc.cast())?;
         // SAFETY: the node, its query and the descriptor live as long as the slot, the context and the expression.
         let (slot, context, state) = guard(|| unsafe {
             let slot = pg::MakeSingleTupleTableSlot(desc, &raw const pg::TTSOpsVirtual);

@@ -37,7 +37,18 @@ pub fn integer_value(
 
     out[0] = {
         let ng = inspect::integer_value(a3.as_ptr());
-        let td = pg::template_desc(ng as i64)?;
+        // SAFETY: the group keys are the leading attributes of the scan slot.
+        let td = unsafe {
+            pg_try_call(|| {
+                sift_pg_sys::pg::tuple_desc(ng as i32, |td| {
+                    let slot = field_pointer(a0.node().as_ptr(), FD_SCANSTATE_SS_SCANTUPLESLOT);
+                    let desc = fd_ptr(slot.cast(), FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
+                    for att in 1..=ng as i16 {
+                        sift_pg_sys::pg::TupleDescCopyEntry(td, att, desc.cast(), att);
+                    }
+                })
+            })?
+        };
         out[1] = (td) as usize as u64;
         let es = fd_ptr(a0.node().as_ptr(), FD_PLANSTATE_STATE);
         let pl = fd_ptr(es, FD_ESTATE_ES_PARAM_LIST_INFO);
@@ -54,12 +65,6 @@ pub fn integer_value(
         (sp) as usize as u64
     };
     Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn copy_tuple_attribute(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: u64) -> Result<(), SiftError> {
-    let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [8, 10, 6, a3], i = [10]);
-    op_e(operations::star_exec, 4, ap)?;
-    Ok(())
 }
 pub fn scan_range_quals(
     a0: HybShell<'_>,
@@ -585,10 +590,6 @@ pub fn ctype_is_c(a2: u64) -> Result<u64, SiftError> {
 }
 pub fn par_estimate(a2: u64) -> Result<u64, SiftError> {
     Ok(sift_par_estimate(a2 as i32) as u64)
-}
-pub fn tupdesc_finalize(a2: NodeOpt<'_>) -> Result<(), SiftError> {
-    crate::plan::host::inlines::sift_tupdesc_finalize(a2.as_ptr().cast())?;
-    Ok(())
 }
 pub fn custom_rescan(a0: HybShell<'_>) -> Result<(), SiftError> {
     pg::custom_rescan(unsafe { PgRef::from_raw(a0.node().as_ptr()) })?;

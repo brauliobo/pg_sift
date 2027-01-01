@@ -6,13 +6,13 @@ use crate::plan::host::fields::*;
 pub use crate::plan::host::pg::{
     allocated, append, ast_check_stack, ast_has_vars, ast_var_clause, clear_tuple, context_alloc, context_zero,
     copy_datum, datum_size, delete_context, drop_slot, float8, free, init_expr, list1, list2, own, reset_context,
-    single_slot, small_context, store_virtual, template_desc,
+    single_slot, small_context, store_virtual,
 };
 use crate::plan::host::{inlines, pg};
 use crate::plan::node::datum::{datum_numeric_nan_res, native_datum_res, result_put_res, vec_datum_res};
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::{FreeExprContext, FunctionCall2Coll, TupleDescInitEntry, fmgr_info_cxt};
+use sift_pg_agg_abi::externs::{FreeExprContext, FunctionCall2Coll, fmgr_info_cxt};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 pub fn slot_value(slot: NodeOpt<'_>, att: i64) -> Result<(u64, u64), SiftError> {
@@ -92,25 +92,6 @@ pub fn put_result(
 }
 pub fn numeric_nan() -> Result<u64, SiftError> {
     Ok(datum_numeric_nan_res()? as u64)
-}
-/// # Safety
-/// The pointers are live objects of the server.
-pub unsafe fn init_attribute(
-    desc: NodeOpt<'_>,
-    att: u64,
-    name: NodeOpt<'_>,
-    typid: u64,
-    typmod: i64,
-) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            TupleDescInitEntry(desc.as_ptr().cast(), att as i16, name.as_ptr().cast(), typid as u32, typmod as i32, 0)
-        })
-    }?;
-    Ok(())
-}
-pub fn finish_tuple_desc(desc: NodeOpt<'_>) -> Result<(), SiftError> {
-    inlines::sift_tupdesc_finalize(desc.as_ptr().cast())
 }
 pub use inlines::reset_expr_context as reset_expression_context;
 /// # Safety

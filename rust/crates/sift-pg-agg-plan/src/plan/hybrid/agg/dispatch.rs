@@ -51,10 +51,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let ngroup = (sp.2 >> 32) as i32;
                 let par_workers = (sp.3 & 0xffff_ffff) as i32;
                 let par_strategy = (sp.3 >> 32) as u32;
-                for i in 0..ngroup {
-                    let _ = exec::copy_tuple_attribute(sh, PgRef::from_raw(group_desc), (i + 1) as u64)?;
-                }
-                let _ = exec::tupdesc_finalize(PgRef::from_raw(group_desc))?;
                 let par_aware = (p[23] >> 32) != 0;
                 sh.with_state_mut(|st| {
                     st.spec = spec;

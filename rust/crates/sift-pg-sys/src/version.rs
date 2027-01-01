@@ -7,11 +7,6 @@ use crate::pg::{
 use core::ffi::{CStr, c_int};
 use core::ptr::null_mut;
 
-#[cfg(feature = "pg19")]
-pub use pg::TupleDescFinalize as finalize_tuple_desc;
-#[cfg(not(feature = "pg19"))]
-pub fn finalize_tuple_desc(_: pg::TupleDesc) {}
-
 /// # Safety
 /// The relations must be open and the snapshot live for the scan. Can raise an error.
 pub unsafe fn begin_index_scan(heap: Relation, index: Relation, snapshot: Snapshot, keys: c_int) -> IndexScanDesc {
