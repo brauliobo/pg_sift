@@ -265,6 +265,7 @@ pub struct SiftScopeNewestC {
     pub row_ord: u32,
 }
 sift_pg_base::from_zeros!(SiftScopeNewestC);
+sift_pg_f2_storage::records! {SiftScopeNewestC{time,gidx,row_ord}}
 /// C-ABI mirror of `SiftTopKOrder`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

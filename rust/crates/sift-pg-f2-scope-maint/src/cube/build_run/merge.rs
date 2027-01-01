@@ -180,13 +180,12 @@ unsafe fn fold_raw_for_merge(
     b: &mut RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
-    r: &mut RawRd,
+    r: &mut RawRd<'_>,
     nodes: &mut Vec<NodeRecC>,
     folded_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut rk: RawKey = FromZeros::new_zeroed();
-        { rd_bytes(r, (&raw mut rk).cast::<u8>(), size_of::<RawKey>()) }?;
+        let rk = rd_value::<RawKey>(r)?;
         if rk.spill_file >= 0 {
             *folded_out = false;
             return Ok(());
@@ -294,7 +293,7 @@ unsafe fn runs_merge_level(
                             }
                             if let Some(key) = &mut acc {
                                 let k = key.as_mut();
-                                let mut r = RawRd { p: raw.as_ptr(), end: raw.as_ptr().add(raw.len()) };
+                                let mut r = RawRd::new(&raw);
                                 let mut folded = false;
                                 status = fold_raw_for_merge(b, sp, k, &mut r, &mut nodes, &mut folded);
                                 if status.is_ok() && !folded {
@@ -431,7 +430,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
             }
             while itr.c.head[i].ord == ord {
                 let raw = cursor_take(&mut itr.c, i)?;
-                let mut r = RawRd { p: raw.as_ptr(), end: raw.as_ptr().add(raw.len()) };
+                let mut r = RawRd::new(&raw);
                 let st = fold_key(b, &sp, k, &mut r, l1_sec);
                 let st2 = if st.is_ok() { sift_rs_f2a_sbld_time_cut(b, k, false) } else { st };
                 drop(raw);

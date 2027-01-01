@@ -63,21 +63,20 @@ unsafe fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) ->
     }
 }
 unsafe fn sday_undump(
-    p: *const c_char,
-    len: u32,
+    bytes: &[u8],
     shape: SiftScopeShapeC,
     dst: &mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if len == 0 {
+        if bytes.is_empty() {
             return Ok(true);
         }
         let hdr_sz = size_of::<SiftScopeShapeC>() + size_of::<u32>();
-        let total = len as usize;
+        let total = bytes.len();
         if total < hdr_sz {
             return Ok(false);
         }
-        let base = p.cast::<u8>();
+        let base = bytes.as_ptr();
         let mut dshape = SiftScopeShapeC::default();
         sift_pg_base::guard::copy_opt(base, ptr::from_mut(&mut dshape).cast::<u8>(), size_of::<SiftScopeShapeC>());
         let mut nb = [0u8; 4];
@@ -194,111 +193,71 @@ pub(super) unsafe fn write_key(
         pool.append(buf.as_slice())
     }
 }
-pub(super) unsafe fn rd_bytes(r: &mut RawRd, dst: *mut u8, n: usize) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let rem = r.end.offset_from(r.p) as usize;
-        if rem < n {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: a damaged run record"));
-        }
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(r.p, dst, n);
-            r.p = r.p.add(n);
-        }
-        Ok(())
-    }
+fn rd_bytes<'a>(r: &mut RawRd<'a>, n: usize) -> Result<&'a [u8], SiftError> {
+    r.take(n).ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope build: a damaged run record"))
 }
-unsafe fn rd_u32(r: &mut RawRd) -> Result<u32, sift_host::SiftError> {
-    let mut b = [0u8; 4];
-    unsafe { rd_bytes(r, b.as_mut_ptr(), 4) }?;
-    Ok(u32::from_ne_bytes(b))
+pub(super) fn rd_value<T: crate::cube::abi::Record>(r: &mut RawRd<'_>) -> Result<T, SiftError> {
+    Section::from(rd_bytes(r, size_of::<T>())?).read(0)
 }
-unsafe fn rd_blob(r: &mut RawRd) -> Result<(*const c_char, u32), sift_host::SiftError> {
-    unsafe {
-        let len = rd_u32(r)?;
-        let rem = r.end.offset_from(r.p) as usize;
-        if rem < len as usize {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: a damaged run record"));
-        }
-        let p = r.p.cast::<c_char>();
-        r.p = r.p.add(len as usize);
-        Ok((p, len))
-    }
+fn rd_blob<'a>(r: &mut RawRd<'a>) -> Result<&'a [u8], SiftError> {
+    let len = rd_value::<u32>(r)?;
+    rd_bytes(r, len as usize)
 }
 unsafe fn rd_and_merge_cube(
-    r: &mut RawRd,
+    r: &mut RawRd<'_>,
     err_msg: &str,
     merge_fn: impl FnOnce(&SiftScopeCubeAccC) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (p, len) = rd_blob(r)?;
+        let bytes = rd_blob(r)?;
         let mut c = crate::cube::cube::CubeGuard::default();
-        let ok = sift_rs_f2a_scube_undump(sift_pg_base::guard::opt_slice(p.cast(), len as usize), &mut c.0)?;
+        let ok = sift_rs_f2a_scube_undump(bytes, &mut c.0)?;
         if !ok {
             return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
         }
         merge_fn(&c.0)
     }
 }
-unsafe fn fold_cube(r: &mut RawRd, dst: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
+unsafe fn fold_cube(r: &mut RawRd<'_>, dst: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe { rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| sift_rs_f2a_scube_merge(dst, c)) }
 }
-unsafe fn fold_tables(
+pub(crate) unsafe fn sift_rs_f2a_key_tables_fold(
     shape: SiftScopeShapeC,
-    r: &mut RawRd,
+    r: &mut RawRd<'_>,
     all: &mut SiftScopeCubeAccC,
     months: &mut SiftScopeMonthTableC,
     days: &mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         fold_cube(r, all)?;
-        let nmonths = rd_u32(r)?;
+        let nmonths = rd_value::<u32>(r)?;
         for _ in 0..nmonths {
-            let mo_u = rd_u32(r)?;
+            let mo_u = rd_value::<u32>(r)?;
             rd_and_merge_cube(r, "scope build: a damaged month cube in a run record", |c| {
                 sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c)
             })?;
         }
-        let (p, len) = rd_blob(r)?;
-        let ok = sday_undump(p, len, shape, days)?;
+        let bytes = rd_blob(r)?;
+        let ok = sday_undump(bytes, shape, days)?;
         if !ok {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: damaged days in a run record"));
         }
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_key_tables_fold(
-    p: *const c_char,
-    end: *const c_char,
-    shape: SiftScopeShapeC,
-    all: &mut SiftScopeCubeAccC,
-    months: &mut SiftScopeMonthTableC,
-    days: &mut SiftScopeDayTableC,
-    next_out: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut r = RawRd { p: p.cast::<u8>(), end: end.cast::<u8>() };
-        let st = fold_tables(shape, &mut r, all, months, days);
-        if st.is_ok() {
-            *next_out = r.p.cast::<c_char>();
-        }
-        st
-    }
-}
 unsafe fn fold_rings(
     v: &mut crate::cube::abi::RustScopeBuild,
-    r: &mut RawRd,
+    r: &mut RawRd<'_>,
     k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nrings = v.nrings as usize;
         for rq in sift_pg_base::guard::opt_slice_mut(k.ring, nrings) {
-            let (mut dropped, mut excl_bits) = (0u8, 0u64);
-            let n = rd_u32(r)?;
-            rd_bytes(r, &mut dropped, 1)?;
-            rd_bytes(r, ptr::from_mut(&mut excl_bits).cast::<u8>(), 8)?;
+            let n = rd_value::<u32>(r)?;
+            let dropped = rd_value::<u8>(r)?;
+            let excl_bits = rd_value::<u64>(r)?;
             for i in 0..n {
-                let mut e: SiftScopeNewestC = FromZeros::new_zeroed();
-                rd_bytes(r, (&raw mut e).cast::<u8>(), size_of::<SiftScopeNewestC>())?;
+                let e = rd_value::<SiftScopeNewestC>(r)?;
                 let is_excl = ((excl_bits >> i) & 1) != 0;
                 sift_topk_offer_excl(rq, e.time, e.gidx, e.row_ord, is_excl);
             }
@@ -308,48 +267,43 @@ unsafe fn fold_rings(
     }
 }
 
-unsafe fn fold_mmap(r: &mut RawRd, k: &mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
+unsafe fn fold_mmap(r: &mut RawRd<'_>, k: &mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n = rd_u32(r)?;
+        let n = rd_value::<u32>(r)?;
         for _ in 0..n {
-            let (mo_u, nord) = (rd_u32(r)?, rd_u32(r)?);
+            let (mo_u, nord) = (rd_value::<u32>(r)?, rd_value::<u32>(r)?);
             for _ in 0..nord {
-                let o = rd_u32(r)?;
+                let o = rd_value::<u32>(r)?;
                 sift_rs_f2a_mmap_add(&mut k.mmap, mo_u as i32, base + o)?;
             }
         }
         Ok(())
     }
 }
-pub(super) unsafe fn fold_key_body(
+pub(super) unsafe fn fold_key_body<'a>(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
-    r: &mut RawRd,
+    r: &mut RawRd<'a>,
     rk: &RawKey,
-    run_nodes_out: &mut Section<'_>,
+    run_nodes_out: &mut Section<'a>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rn_len = u64::from(rk.nnodes) * (size_of::<NodeRecC>() as u64);
-        let rem = r.end.offset_from(r.p) as u64;
-        if rn_len > rem {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: damaged nodes in run"));
-        }
-        *run_nodes_out = sift_pg_base::guard::opt_slice(r.p.cast::<u8>(), rn_len as usize).into();
-        r.p = r.p.add(rn_len as usize);
-        let mut st = fold_tables(sp.shape, r, &mut k.l2_all, &mut k.l2_months, &mut k.l2_days);
+        *run_nodes_out = rd_bytes(r, rn_len as usize)?.into();
+        let mut st = sift_rs_f2a_key_tables_fold(sp.shape, r, &mut k.l2_all, &mut k.l2_months, &mut k.l2_days);
         if st.is_ok() && rk.has_excl != 0 {
             st = sift_rs_f2a_sbld_ensure_excl(&*b, k);
             if st.is_ok() {
                 let ex = &mut *k.excl;
-                st = fold_tables(sp.shape, r, &mut ex.all, &mut ex.months, &mut ex.days);
+                st = sift_rs_f2a_key_tables_fold(sp.shape, r, &mut ex.all, &mut ex.months, &mut ex.days);
             }
         }
         st?;
         fold_rings(b, r, k)?;
         let narr = k.narrivals;
         fold_mmap(r, k, narr)?;
-        if r.p != r.end {
+        if r.avail() != 0 {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: a run record longer than its key"));
         }
         k.member_total += rk.member_total;
@@ -361,13 +315,12 @@ pub(super) unsafe fn fold_key(
     b: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
-    r: &mut RawRd,
+    r: &mut RawRd<'_>,
     l1_sec: Section<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_bld_phase_visit(1);
-        let mut rk: RawKey = FromZeros::new_zeroed();
-        rd_bytes(r, (&raw mut rk).cast::<u8>(), size_of::<RawKey>())?;
+        let rk = rd_value::<RawKey>(r)?;
         let mut run_nodes = Section::EMPTY;
         fold_key_body(b, sp, k, r, &rk, &mut run_nodes)?;
         if rk.spill_file >= 0 {

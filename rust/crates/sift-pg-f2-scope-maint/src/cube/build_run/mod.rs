@@ -37,7 +37,7 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -85,10 +85,7 @@ pub struct SiftSbldRawIterState {
     owner: *mut sift_abi::handles::SiftRsOwned,
     c: RawCursors,
 }
-struct RawRd {
-    p: *const u8,
-    end: *const u8,
-}
+use crate::cube::wire::WireCursor as RawRd;
 #[inline]
 fn sbld_pool_limit(v: &crate::cube::abi::RustScopeBuild, sp: &SiftBuildSpecSnapC) -> u64 {
     unsafe {
@@ -397,5 +394,5 @@ pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuil
 /* ---- Key record serialization & folding ---- */
 pub(crate) mod codec;
 pub(crate) mod merge;
-use codec::{fold_key, fold_key_body, rd_bytes, write_key};
+use codec::{fold_key, fold_key_body, rd_value, write_key};
 pub use merge::*;

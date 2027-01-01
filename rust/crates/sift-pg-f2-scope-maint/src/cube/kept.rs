@@ -12,8 +12,7 @@ use crate::f2::cube::dayblock::sift_sday_free;
 use crate::f2::cube::pfree;
 use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_base::zero::FromZeros;
@@ -117,19 +116,12 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         sift_f2a_phase_visit_kept_load();
         let shape = job.spec.shape;
         let klen = pr.kept_len as usize;
-        let buf = sift_pg_base::pg::palloc_checked(klen)?.cast::<c_char>();
-        let st = job.kept.read_at(pr.kept_off, sift_pg_base::guard::opt_slice_mut(buf.cast(), klen));
-        if !st.is_ok() {
-            pfree(buf);
-            return st;
-        }
-        let flags = *buf.cast::<u8>();
-        pr.kept_cube = sift_pg_base::pg::palloc0_checked(size_of::<SiftScopeCubeAccC>())?.cast::<SiftScopeCubeAccC>();
-        let st = scube_init_inner(&mut *pr.kept_cube, shape);
-        if !st.is_ok() {
-            pfree(buf);
-            return st;
-        }
+        let mut buf = vec![0u8; klen];
+        job.kept.read_at(pr.kept_off, &mut buf)?;
+        let flags = buf[0];
+        let mut r = crate::cube::wire::WireCursor::new(&buf[1..]);
+        pr.kept_cube = sift_pg_base::pg::alloc_typed::<SiftScopeCubeAccC>(1, true)?;
+        scube_init_inner(&mut *pr.kept_cube, shape)?;
         let mut no_months = SiftScopeMonthTableC::default();
         let mut no_days = SiftScopeDayTableC::default();
         if (flags & KEPT_TIME) != 0 {
@@ -138,33 +130,14 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         }
         let mp = pr.kept_months.as_mut().unwrap_or(&mut no_months);
         let dp = pr.kept_days.as_mut().unwrap_or(&mut no_days);
-        let end = buf.add(klen);
-        let mut at = ptr::null();
-        let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, &mut *pr.kept_cube, mp, dp, &mut at);
-        if !st.is_ok() {
-            pfree(buf);
-            return st;
+        sift_f2a_key_tables_fold(shape, &mut r, &mut *pr.kept_cube, mp, dp)?;
+        if flags & KEPT_EXCL != 0 {
+            pr.kept_excl = sift_pg_base::pg::alloc_typed::<SiftKeyExclC>(1, true)?;
+            let ex = &mut *pr.kept_excl;
+            scube_init_inner(&mut ex.all, shape)?;
+            sift_f2a_key_tables_fold(shape, &mut r, &mut ex.all, &mut ex.months, &mut ex.days)?;
         }
-        if (flags & KEPT_EXCL) != 0 {
-            pr.kept_excl = sift_pg_base::pg::palloc0_checked(size_of::<SiftKeyExclC>())?.cast::<SiftKeyExclC>();
-            let st = scube_init_inner(&mut (*pr.kept_excl).all, shape);
-            if !st.is_ok() {
-                pfree(buf);
-                return st;
-            }
-            let mut at2 = ptr::null();
-            let st = {
-                let ex = &mut *pr.kept_excl;
-                sift_f2a_key_tables_fold(at, end, shape, &mut ex.all, &mut ex.months, &mut ex.days, &mut at2)
-            };
-            if !st.is_ok() {
-                pfree(buf);
-                return st;
-            }
-            at = at2;
-        }
-        pfree(buf);
-        if at != end {
+        if r.avail() != 0 {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope refresh: a damaged kept record"));
         }
         Ok(())
