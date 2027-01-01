@@ -109,8 +109,9 @@ impl<'a> UnnestStats<'a> {
     pub(crate) fn floor_groups(&self, input_rows: f64) -> Result<f64, SiftError> {
         let p = self.0;
         let inputs = p.inputs();
-        let Some(seed) = p.seed().filter(|_| inputs.element.is_some()) else { return Ok(-1.0) };
+        // Card stats open the store, so the first path of a session sees a cached open.
         let v = rel_card_view(p.relid, p.is_table)?;
+        let Some(seed) = p.seed().filter(|_| inputs.element.is_some()) else { return Ok(-1.0) };
         let per_row = self.elems_per_row()?;
         let rel_rows = inputs.base.ok_or_else(|| SiftError::invariant("missing unnest relation"))?.rows();
         let scan = rel_rows * per_row;
