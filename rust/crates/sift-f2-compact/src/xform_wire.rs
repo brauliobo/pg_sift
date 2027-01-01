@@ -486,9 +486,7 @@ pub fn compact_slice_rows(
     }
     let limit = if cut_deferred { budget } else { flush_bytes };
     let mut room = limit.saturating_sub(used);
-    if cut_deferred {
-        room /= 2;
-    } else if held < flush_bytes / 2 {
+    if !cut_deferred && held < flush_bytes / 2 {
         let mut need = flush_bytes / 2 - held + rb;
         let cap = need.max(budget.saturating_sub(used) / 2);
         let live = rows_in.saturating_sub(dropped);
@@ -500,10 +498,12 @@ pub fn compact_slice_rows(
             };
         }
         room = room.max(need);
-    } else if room == 0 && used < budget {
-        room = (budget - used) / 2;
+    } else if room == 0 {
+        room = budget.saturating_sub(used);
     }
-    let rows_fit = (room / rb).max(1);
+    // Each slice decodes its whole granule. All the room, rounded up, reaches the budget where half of it never would, and
+    // the floor bounds the slices while rows go into allocated space and the room does not shrink.
+    let rows_fit = room.max(flush_bytes / 8).div_ceil(rb).max(1);
     row_cap.min((left.max(0) as usize).min(rows_fit) as i32)
 }
 

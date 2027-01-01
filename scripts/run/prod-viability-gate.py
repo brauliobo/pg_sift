@@ -12,7 +12,7 @@ B the budget of the case and dN = N(4x) - N(1x):
   beta_rss  = (P4 - P1) / dN and beta_exact = (X4 - X1) / dN, in bytes a row                                          at most 8 and 2
   P4 at most 3 B + base (8 MiB, 12 for a maintenance, 16 for a parallel build)
   temp_bytes (pg_stat_database) and the files left in pg_ls_tmpdir(): `zero` cases write none under temp_file_limit 1 MB, `cap` cases stay under their cap with alpha_tmp at most 5, every case leaves none
-  alpha_time = T4 / max(T1, 0.05 s) at most 5.5 (a case over it measures the smallest and the largest size once more after the lanes finish, and keeps the lower times); alpha_disk = size after a churn and VACUUM over the size of a clean build, at most 2 and no growth over 3 cycles
+  alpha_time = T4 / max(T1, 0.05 s) at most 5.5 (a case over it measures the smallest and the largest size once more after the lanes finish, and keeps the lower times; a case with a work_scope judges the checks of that scope instead, as alpha_work at most 5.5); alpha_disk = size after a churn and VACUUM over the size of a clean build, at most 2 and no growth over 3 cycles
   maint_autovacuum_isolation: a real autovacuum worker with autovacuum_work_mem 2 MB and maintenance_work_mem 64 MB stays under 20 MiB and its scopes report that budget.
 
   scripts/run/prod-viability-gate.py run [--scale-base N] [--only RE] [--summary-tsv PATH] [--dir D] [--av-host H --av-port P --av-log FILE] [--no-rss]
@@ -91,6 +91,7 @@ class Case(NamedTuple):
     fixtures: tuple = ()
     min_rows: int = 0
     exact_alpha: bool = False   # judge α_mem from SIFTMEM_SCOPE peaks when backend RSS is dominated by PG's own VACUUM dead_items
+    work_scope: str = ""        # judge the growth of this scope's checks, its count of units of work, instead of the time
 
 
 def tbl(name, extra=""):
@@ -142,7 +143,8 @@ CASES = [
          drop=drops("b3t", "b3h"), settings=Z1),
     Case("write_f2_col_delta_churn", "B", 2, "zero", 8, ("@updates",), setup=tbl("b4", "alter table b4_{s} add primary key (id);"), drop=drops("b4"), settings=Z1),
     Case("maint_f2_col_vacuum_dead", "C", 2, "zero", 12, ("vacuum c1_{s}",),
-         setup=heap("c1", "delete from c1_{s} where k_lo < 2;", f"({GEN}) generated"), drop=drops("c1"), settings=Z1, min_rows=65536, exact_alpha=True),
+         setup=heap("c1", "delete from c1_{s} where k_lo < 2;", f"({GEN}) generated"), drop=drops("c1"), settings=Z1, min_rows=65536, exact_alpha=True,
+         work_scope="f2_compact"),
     Case("maint_f2_tbl_vacuum_dead", "C", 2, "zero", 12, ("vacuum c2_{s}",), setup=tbl("c2", "delete from c2_{s} where k_lo < 2;"), drop=drops("c2"),
          settings=Z1),
     Case("maint_f2_tbl_vacuum_freeze", "C", 2, "zero", 12, ("vacuum (freeze) c3_{s}",), setup=tbl("c3"), drop=drops("c3"),
@@ -184,6 +186,7 @@ class Trial(NamedTuple):
     left: int                   # files left in pg_ls_tmpdir()
     secs: float
     err: str = ""
+    work: float = 0             # checks of the case's work_scope
 
 
 class Result(NamedTuple):
@@ -367,7 +370,7 @@ def trial(env, ctl, c, s, n, dump, pm):
         settle_horizon(ctl)
     me = Psql(env)
     sampler = Sampler(pm, "parallel worker") if c.workers else None
-    failure, peak, exact, secs, pid = "", 0.0, 0.0, 0.0, 0
+    failure, peak, exact, secs, pid, work = "", 0.0, 0.0, 0.0, 0, 0.0
     try:
         out, failure = me.send(settings_of(c) + "select 'PID', pg_backend_pid(); select sift._test_thp_disable(); select sift._test_malloc_stats(true); select count(*) from sift._test_mem_highwater(true);")
         if failure:
@@ -385,9 +388,11 @@ def trial(env, ctl, c, s, n, dump, pm):
             t0 = time.monotonic()
             _, failure = me.send(("\\o /dev/null\n" if quiet else "") + op + ("\n\\o" if quiet else ""), "OPDONE")
             secs += time.monotonic() - t0
+            done = me.send(f"select 'WORK', coalesce(sum(checks), 0) from sift._test_mem_highwater() where scope = '{c.work_scope}';", "WORKDONE")[0] if c.work_scope else []
             out, hw_err = me.send("select 'PEAK', sift._test_rss_peak_stop(); select 'SCOPE', scope, peak from sift._test_mem_highwater(true) where parent is null;", "HWDONE")
             failure = failure or hw_err or ""
             if not hw_err:
+                work += number(done, "WORK") if c.work_scope else 0
                 peak = max(peak, (number(out, "PEAK") - base) * 1024.0)
                 exact = max(exact, float(sum(int(x.strip().split("|")[2]) for x in out if x.startswith("SCOPE|"))))
             if failure:
@@ -406,7 +411,7 @@ def trial(env, ctl, c, s, n, dump, pm):
     post = ctl.value(fill(c.post, s, n, dump)) if c.post and s == "4x" and not failure else "t"
     if c.drop:
         script(env, fill(c.drop, s, n, dump), strict=False)
-    return Trial(peak, exact, tmp, left, secs, failure[:110]), post == "t"
+    return Trial(peak, exact, tmp, left, secs, failure[:110], work), post == "t"
 
 
 def mb(b):
@@ -450,9 +455,9 @@ def judge(c, trials, ns, caps, skip_rss=False):
             fails.append(f"α_tmp={a_tmp:.1f}>{ALPHA_TMP}")
     if any(t.left for t in trials):
         fails.append(f"left={max(t.left for t in trials)} temp files")
-    a_time = trials[2].secs / max(trials[0].secs, TIME_FLOOR)
+    a_time = trials[2].work / max(trials[0].work, 1) if c.work_scope else trials[2].secs / max(trials[0].secs, TIME_FLOOR)
     if a_time > ALPHA_TIME:
-        fails.append(f"α_time={a_time:.2f}>{ALPHA_TIME}")
+        fails.append(f"{'α_work' if c.work_scope else 'α_time'}={a_time:.2f}>{ALPHA_TIME}")
     return fails, alpha, beta_ex, beta_rss, a_time
 
 
@@ -563,7 +568,7 @@ def run_scale(env, ctl, c, ns, dump, pm, skip_rss):
         best = [attempt(env, ctl, c, s, n, dump, pm) for _ in range(c.runs)]
         post_ok &= all(ok for _, ok in best)
         ts = [b[0] for b in best]
-        trials.append(Trial(min(t.peak for t in ts), min(t.exact for t in ts), max(t.tmp for t in ts), max(t.left for t in ts), min(t.secs for t in ts), next((t.err for t in ts if t.err), "")))
+        trials.append(Trial(min(t.peak for t in ts), min(t.exact for t in ts), max(t.tmp for t in ts), max(t.left for t in ts), min(t.secs for t in ts), next((t.err for t in ts if t.err), ""), max(t.work for t in ts)))
         if "lost" in trials[-1].err:
             trials += [Trial(0, 0, 0, 0, 0, "not run")] * (len(SCALES) - len(trials))
             break
@@ -788,7 +793,7 @@ def run(args):
         for f in [ex.submit(run_lane, lane, e) for lane, e in zip(lanes, envs)]:
             f.result()
     for lane, e in zip(lanes, envs):
-        retry = [c for c in lane if results[c.name].cols.get("a_time", 0) > ALPHA_TIME and not any(t.err for t in results[c.name].trials)]
+        retry = [c for c in lane if not c.work_scope and results[c.name].cols.get("a_time", 0) > ALPHA_TIME and not any(t.err for t in results[c.name].trials)]
         if retry:
             run_lane(retry, e, recheck=True)
     # VACUUM and extent reclamation need the horizon after each churn, without other gate sessions taking snapshots.
@@ -835,6 +840,8 @@ def selftest():
     assert judge(cap, grown[:1] * 3, ns, [10 * MIB] * 3)[0] == []
     slow = [Trial(5 * MIB, 0, 0, 0, 0.01), Trial(5 * MIB, 0, 0, 0, 0.1), Trial(5 * MIB, 0, 0, 0, 0.3)]
     assert judge(c, slow, ns, [0, 0, 0])[0] == ["α_time=6.00>5.5"], judge(c, slow, ns, [0, 0, 0])[0]
+    worked = [Trial(5 * MIB, 0, 0, 0, 1.0, work=100), Trial(5 * MIB, 0, 0, 0, 9.0, work=200), Trial(5 * MIB, 0, 0, 0, 9.0, work=700)]
+    assert judge(c._replace(work_scope="s"), worked, ns, [0, 0, 0])[0] == ["α_work=7.00>5.5"], "a work scope is judged by its checks, not the time"
     crash = [Trial(5 * MIB, 0, 0, 0, 1.0, "backend lost: crash"), Trial(0, 0, 0, 0, 0, "not run"), Trial(0, 0, 0, 0, 0, "not run")]
     assert judge(c, crash, ns, [0, 0, 0])[0] == ["error: backend lost: crash"]
     assert cells_of(Result(c, crash, ["error: backend lost: crash"], dict(alpha=0.0, beta_ex=None, beta_rss=0.0, a_time=0.0, skip=False)))[1:7] == ["5.0MB (ex:untrk)", "-", "-", "-", "-", "-"]

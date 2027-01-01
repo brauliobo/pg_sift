@@ -2,8 +2,8 @@
 
 use sift_f2_compact::hybrid_codecs::{UnionDictOutcome, UnsortedInputDict, build_union_str_dict};
 use sift_f2_compact::xform_wire::{
-    OutIdxEntry, XformEvCache, build_root_part_wire, encode_event_wire_bytes, find_output_entry, merge_out_idx_entries,
-    parse_event_bytes_layout, parse_root_bytes_layout,
+    OutIdxEntry, XformEvCache, build_root_part_wire, compact_slice_rows, encode_event_wire_bytes, find_output_entry,
+    merge_out_idx_entries, parse_event_bytes_layout, parse_root_bytes_layout,
 };
 use sift_f2_wire::transform_log::{SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_EXACT_RUNS};
 use std::time::Instant;
@@ -139,4 +139,36 @@ fn build_union_str_dict_parity_and_bench() {
     assert_eq!(build_union_str_dict(&unsorted, &[], &[true], 64, true, false), Err(UnsortedInputDict { part_idx: 0 }));
 
     eprintln!("build_union_str_dict_bench: low_d64_100k_us={low_us} over_d129_100k_us={over_us}");
+}
+
+#[test]
+fn a_slice_near_the_budget_takes_all_that_is_left() {
+    let (budget, flush, row_bytes, held) = (1 << 20, 1 << 19, 300, 600_000);
+    for deferred in [false, true] {
+        let (mut used, mut slices) = (budget - 40_000, 0);
+        while used < budget {
+            let rows =
+                compact_slice_rows(4096, 4096, true, deferred, row_bytes, flush, budget, used, held, 65536, 0, 0);
+            used += rows as usize * row_bytes;
+            slices += 1;
+        }
+        assert_eq!(
+            slices, 1,
+            "deferred={deferred}: the sink flushes at the budget, and each slice decodes the granule again"
+        );
+    }
+}
+
+#[test]
+fn a_granule_takes_few_slices_while_memory_does_not_grow() {
+    let (budget, flush, row_bytes, held) = (1 << 20, 1 << 19, 300, 600_000);
+    for deferred in [false, true] {
+        let (mut left, mut slices) = (4096, 0);
+        while left > 0 {
+            let used = budget - 4_000;
+            left -= compact_slice_rows(4096, left, true, deferred, row_bytes, flush, budget, used, held, 65536, 0, 0);
+            slices += 1;
+        }
+        assert!(slices <= 19, "deferred={deferred}: {slices} slices, each decoding the granule again");
+    }
 }
