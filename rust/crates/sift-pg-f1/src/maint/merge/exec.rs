@@ -239,7 +239,6 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 by_budget: true,
                 keyed: false,
                 lo_known: true,
-                first_ok: false,
                 roots: info.is_index && sift_rs_maint_segs_roots(in_sl, n),
                 budget: merge_writer_budget(np),
                 held: 0,
@@ -248,7 +247,6 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 w: None,
                 neu: Vec::new(),
                 lo: Vec::new(),
-                first_lo: FromZeros::new_zeroed(),
                 xstamp: if info.is_index { xstamp_inputs(in_sl) } else { SiftXStampC::default() },
                 cut: [0; SIFT_COL_CUT_MAX],
                 carry: [[SiftConnStampC::default(); SIFT_SCOPE_JOURNALS]; SIFT_SCOPE_MAX],
@@ -397,7 +395,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                         }
                     };
                     let _ = colk_merge_rs(
-                        o.writer_ptr(),
+                        crate::order::UnitSink::Cut(&mut o),
                         in_sl.as_ptr(),
                         seg.as_ptr(),
                         n,
@@ -408,7 +406,6 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                         urows,
                         mkb,
                         &*cx_raw,
-                        Some(&mut o),
                         sl_i,
                         sl_n,
                         ubase,

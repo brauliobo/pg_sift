@@ -78,9 +78,6 @@ static uint64 f1a1_cb_call(uint32 id, void *a, void *b, void *c, void *d, uint64
 }
 static uint64 f1a1_gbuf_oldest(void *c pg_attribute_unused()) { return sift_rs_f1a1_cb(0, NULL, NULL, NULL, NULL, 0); }
 static void f1a1_adjust_indexes(PlannerInfo *root, Oid relid pg_attribute_unused(), RelOptInfo *rel) { (void) f1a1_cb_call(1, root, rel, NULL, NULL, 0); }
-static void f1a1_build_cb(Relation idx pg_attribute_unused(), ItemPointer tid, Datum *v, bool *isn, bool alive, void *st) { (void) f1a1_cb_call(3, st, tid, v, isn, alive ? 1 : 0); }
-static void f1a1_price_cb(Relation idx pg_attribute_unused(), ItemPointer tid, Datum *v, bool *isn, bool alive, void *st) { (void) f1a1_cb_call(4, st, tid, v, isn, alive ? 1 : 0); }
-static void f1a1_sample_cb(Relation idx pg_attribute_unused(), ItemPointer tid, Datum *v, bool *isn, bool alive, void *st) { (void) f1a1_cb_call(5, st, tid, v, isn, alive ? 1 : 0); }
 static BlockNumber f1a1_probe_next(ReadStream *s pg_attribute_unused(), void *d, void *pb) { return (BlockNumber) sift_rs_f1a1_cb(6, d, pb, NULL, NULL, 0); }
 static BlockNumber f1a1_feed_next(ReadStream *s pg_attribute_unused(), void *d, void *pb) { return (BlockNumber) f1a1_cb_call(7, d, pb, NULL, NULL, 0); }
 static bool f1a1_gbuf_evict(void *c pg_attribute_unused()) { return sift_rs_f1a1_cb(2, NULL, NULL, NULL, NULL, 0) != 0; }
@@ -482,18 +479,8 @@ SiftStatus sift_pg_f1_scope_multiplicity(void *ptr, int32 num, void **out_ptr2, 
 	*out_ptr2 = sp;
 	*out_value = sp && num >= 0 && num < sp->n ? sp->s[num]->max_multiplicity : 0.0);
 }
-SiftStatus sift_pg_f1_build_scan(void *heap, void *idx, void *info, void *state, double *out, SiftErrBuf *err) { CF_TRY(err, *out = table_index_build_scan(heap, idx, info, false, true, f1a1_build_cb, state, NULL)); }
-SiftStatus sift_pg_f1_build_range(void *heap, void *idx, void *info, void *state, void *scan, uint32 first, uint32 count, double *out, SiftErrBuf *err) {
-	CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, true, false, false, first, count,
-													f1a1_build_cb, state, scan));
-}
-SiftStatus sift_pg_f1_price_scan(void *heap, void *idx, void *info, void *state, uint32 first, uint32 count, double *out, SiftErrBuf *err) {
-	CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, false, false, false, first, count,
-													f1a1_price_cb, state, NULL));
-}
-SiftStatus sift_pg_f1_sample_scan(void *heap, void *idx, void *info, void *state, uint32 first, uint32 count, double *out, SiftErrBuf *err) {
-	CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, false, false, false, first, count,
-													f1a1_sample_cb, state, NULL));
+SiftStatus sift_pg_index_build_scan(void *heap, void *idx, void *info, IndexBuildCallback callback, void *state, void *scan, uint32 first, uint32 count, bool allow_sync, bool progress, double *out, SiftErrBuf *err) {
+	CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, allow_sync, false, progress, first, count, callback, state, scan));
 }
 SiftStatus sift_pg_f1_table_beginscan_strat(void *heap, void *snapshot, uint32 st, uint32 cnt, void **out_ptr, SiftErrBuf *err) {
 	CF_TRY(err, TableScanDesc sc = table_beginscan_strat(heap, snapshot, 0, NULL, true, false);

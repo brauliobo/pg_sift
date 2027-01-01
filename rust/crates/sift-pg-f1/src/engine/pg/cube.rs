@@ -3,19 +3,18 @@ use crate::abi::pg_req::{
     F1A_TAG_VAR as TAG_VAR,
 };
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
-use crate::abi::ws::{SIFT_SRC_CAL, SiftF1ScanC, SiftSrcUnitC};
+use crate::abi::ws::{SIFT_SRC_CAL, SiftF1ScanC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
-use crate::engine::cube_abi::{CUBE_KEYS, SiftF1UnitSinkC, UnitOffer, with_f1_rel};
-use crate::engine::cube_orch::{cube_of, sift_rs_f1_cube_begin, sift_rs_f1_cube_offer};
-use crate::engine::cube_sinks::{
-    rollup_coverage, sift_rs_f1_dc_offer, sift_rs_f1_dict_count_begin, sift_rs_f1_ktab_begin, sift_rs_f1_ktab_offer,
-};
+use crate::engine::cube_abi::{CUBE_KEYS, with_f1_rel};
+use crate::engine::cube_orch::sift_rs_f1_cube_begin;
+use crate::engine::cube_sinks::{rollup_coverage, sift_rs_f1_dict_count_begin, sift_rs_f1_ktab_begin};
 use crate::engine::pg::cal_key::{CalendarKey, SiftSrcFoldArgsC, leaf_int, leaf_plain};
 pub(crate) use crate::engine::pg::cube_rd::sift_cpg_f1_stats_add;
 use crate::engine::pg::preagg_pred::{count_clauses, count_only_reader, heap_att_leaf_impl, preds_of};
 use crate::engine::preagg_orch::CubeAggregate;
 use crate::engine::pred::Pred;
-use crate::engine::stored::{GroupTable, ScanStats, UnitReader};
+use crate::engine::sink;
+use crate::engine::stored::{GroupTable, ScanStats};
 use crate::engine::{
     F1_LIKE_PREFIX, F1P_NOTNULL, F1P_NULL, SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT,
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_SUM, SCV_CODE, SCV_F64, SCV_I32,
@@ -32,6 +31,7 @@ use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::handles::SiftF1UnitSink;
 use sift_abi::pg::{NUMERICOID, TEXTOID};
 use sift_f1_col::engine::preagg_eval::dict_count_implies;
 use sift_host::SiftError;
@@ -45,31 +45,8 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::Node;
-/// The callback of a sink whose state answers units with `$offer`.
-macro_rules! unit_offer {
-    ($name:ident, $offer:path) => {
-        unsafe extern "C" fn $name(
-            arg: *mut c_void,
-            rd: *const c_void,
-            src: *mut c_void,
-            u: *const SiftSrcUnitC,
-        ) -> bool {
-            unsafe {
-                pg_global::result_out(false, |done| {
-                    *done = $offer(arg, &UnitReader::new(rd, src, &*u))?;
-                    Ok(())
-                })
-            }
-        }
-    };
-}
-pub(super) use unit_offer;
-unit_offer!(cube_offer, sift_rs_f1_cube_offer);
-unit_offer!(ktab_offer, sift_rs_f1_ktab_offer);
-unit_offer!(dict_count_offer, sift_rs_f1_dc_offer);
 /// What stored groups need to know to answer a query.
 pub(crate) struct CubeBinding {
-    pub(crate) offer: UnitOffer,
     pub(crate) group: GroupTable,
     pub(crate) stats: ScanStats,
     pub(crate) cal_key: Option<CalendarKey>,
@@ -174,8 +151,7 @@ pub(crate) unsafe fn bind_cube(
             return Ok(None);
         }
         let (group, stats) = (GroupTable::new(a.group), ScanStats::new(a.stats));
-        let offer = cube_offer;
-        Ok(Some(CubeBinding { offer, group, stats, cal_key, key_leaf, key_text, distinct, aggs, preds, nprune }))
+        Ok(Some(CubeBinding { group, stats, cal_key, key_leaf, key_text, distinct, aggs, preds, nprune }))
     }
 }
 struct AggregateBinder<'s> {
@@ -277,7 +253,6 @@ pub(crate) struct TextTest {
     pub(crate) text: Vec<u8>,
 }
 pub(crate) struct DictCountBinding {
-    pub(crate) offer: UnitOffer,
     pub(crate) group: GroupTable,
     pub(crate) stats: ScanStats,
     pub(crate) test: TextTest,
@@ -371,7 +346,7 @@ pub(crate) unsafe fn bind_dict_count(
             }
         }
         let (group, stats) = (GroupTable::new(a.group), ScanStats::new(a.stats));
-        Ok(Some(DictCountBinding { offer: dict_count_offer, group, stats, test }))
+        Ok(Some(DictCountBinding { group, stats, test }))
     }
 }
 /* ---- Public C sink constructors & `f1_preagg_ops` callbacks ---- */
@@ -379,40 +354,36 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
     a: *const SiftSrcFoldArgsC,
     scan: *const SiftF1ScanC,
     cx: *mut HostMemCtx,
-) -> *mut SiftF1UnitSinkC {
+) -> *mut SiftF1UnitSink {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = sift_rs_f1_cube_begin(&*a, scan, {
-                let _h: *const sift_abi::HostMemCtx = cx;
-                _h.as_ref()
-            })?;
+            out = sift_rs_f1_cube_begin(&*a, scan.as_ref(), cx.as_ref())?.map_or(ptr::null_mut(), ptr::from_mut);
             Ok(())
         });
     }
     out
 }
-pub unsafe extern "C" fn sift_f1_cube_set_group(sink: *mut SiftF1UnitSinkC, g: *mut sift_abi::handles::SiftAggGroup) {
-    unsafe { cube_of(sink).set_group(GroupTable::new(g.cast())) };
+pub unsafe extern "C" fn sift_f1_cube_set_group(sink: *mut SiftF1UnitSink, g: *mut sift_abi::handles::SiftAggGroup) {
+    unsafe {
+        if let Some(cube) = sink.as_mut().and_then(|sink| sink::from_handle(sink).cube()) {
+            cube.set_group(GroupTable::new(g.cast()));
+        }
+    }
 }
 pub unsafe extern "C" fn sift_f1_ktab_begin(
     a: *const SiftSrcFoldArgsC,
     cx: *mut HostMemCtx,
-    cube: *mut SiftF1UnitSinkC,
-) -> *mut SiftF1UnitSinkC {
+    cube: *mut SiftF1UnitSink,
+) -> *mut SiftF1UnitSink {
     let mut out = cube;
     unsafe {
         pg_global::result(|| {
+            let Some(cube) = cube.as_mut() else { return Ok(()) };
             let rd = sift_f1_reader_of((*a).is_table);
             let caps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
                 .try_run()?;
-            out = sift_rs_f1_ktab_begin(
-                ScanStats::new((*a).stats),
-                sift_pg_base::pg::context(cx),
-                cube,
-                caps.b1,
-                ktab_offer,
-            )?;
+            out = sift_rs_f1_ktab_begin(ScanStats::new((*a).stats), &*cx, cube, caps.b1)?;
             Ok(())
         });
     }
@@ -422,12 +393,13 @@ pub unsafe extern "C" fn sift_f1_dict_count_begin(
     a: *const SiftSrcFoldArgsC,
     scan: *const SiftF1ScanC,
     cx: *mut HostMemCtx,
-    next: *mut SiftF1UnitSinkC,
-) -> *mut SiftF1UnitSinkC {
+    next: *mut SiftF1UnitSink,
+) -> *mut SiftF1UnitSink {
     let mut out = next;
     unsafe {
         pg_global::result(|| {
-            out = sift_rs_f1_dict_count_begin(&*a, scan, sift_pg_base::pg::context(cx), next)?;
+            out = sift_rs_f1_dict_count_begin(&*a, scan.as_ref(), &*cx, next.as_mut())?
+                .map_or(ptr::null_mut(), ptr::from_mut);
             Ok(())
         });
     }
@@ -473,14 +445,10 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     quals,
                     estate: ptr::null_mut(),
                 };
-                let sink = sift_rs_f1_cube_begin(&a, ptr::null(), {
-                    let _h: *const sift_abi::HostMemCtx = cur_mcxt();
-                    _h.as_ref()
-                })?;
-                let cov = if sink.is_null() {
-                    0.0
-                } else {
-                    rollup_coverage(cube_of(sink), &preagg_info(rel, is_table)?, rel)?
+                let sink = sift_rs_f1_cube_begin(&a, None, cur_mcxt().cast::<sift_abi::HostMemCtx>().as_ref())?;
+                let cov = match sink.and_then(|sink| sink::from_handle(sink).cube()) {
+                    Some(cube) => rollup_coverage(cube, &preagg_info(rel, is_table)?, rel)?,
+                    None => 0.0,
                 };
                 let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
                 if cov > 0.0 {

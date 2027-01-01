@@ -23,6 +23,8 @@ pub mod buf;
 #[cfg(feature = "host-pg")]
 pub mod build;
 #[cfg(feature = "host-pg")]
+pub mod build_scan;
+#[cfg(feature = "host-pg")]
 mod bytes;
 #[cfg(feature = "host-pg")]
 pub mod catalog;

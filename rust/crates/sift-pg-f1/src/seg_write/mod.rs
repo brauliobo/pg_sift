@@ -20,6 +20,7 @@ use crate::core::batch_dead::{sift_cfound_done, sift_cfound_view};
 use crate::core::bit_test;
 use crate::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
 use crate::core::f1_limit;
+use crate::core::order_bound::{OrderCtxC, SiftBoundC, sift_colk_batch_bound};
 use crate::core::spool::{SiftEntC, SiftEntSetC, sift_rs_eset_grow};
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC, SiftColBatchC};
 use crate::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
@@ -40,6 +41,7 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
 pub use types::ColSegWriter;
 pub(crate) use types::{CountAcc, MirrorPiece, MirrorPrio, OrdBlock, PointAcc, SetAcc};
 pub(crate) const CDICT_LOOKUP_MIN: i64 = 1024;
@@ -263,12 +265,10 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
                 w.format = col_write_minor(s, w.format.min(SIFT_COL_FORMAT_TAGS as u8), false);
             }
         }
-        if let Some(f) = w.first_fn
-            && w.nsb == 0
-        {
-            crate::leaf::pg::run(|err| {
-                crate::leaf::pg::raw::first_unit_cb((f as *mut u8).cast(), w.first_arg, ptr::from_ref(b).cast(), err)
-            })?;
+        if w.keyed && w.nsb == 0 {
+            let ctx = OrderCtxC { schema: w.schema, leaf: w.cut.as_ptr(), nleaf: w.ncut as c_int };
+            let mut first = SiftBoundC::new_zeroed();
+            w.first_lo = sift_colk_batch_bound(&ctx, Some(b), false, Some(&mut first)).then_some(first);
         }
         if w.nsb > 0 {
             let prev_id = opt_slice(w.sbdir, w.nsb as usize)[(w.nsb - 1) as usize].id;

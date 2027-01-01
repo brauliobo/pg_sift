@@ -11,16 +11,14 @@ use crate::host::sift_agg_refusal_row;
 use crate::root::am::SIFT_COL_FORMAT_MINOR;
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
+use core::ffi::{CStr, c_int};
 use sift_abi::{HostCallInfo, HostRel};
 use sift_f1_col::choices_logic::{
     ChoiceSummaryItem, after_auto as after_auto_str, choice_kind_bit, filter_point_tid_list, format_choices_notice,
     split_auto_paths,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::{cstr_or_empty, opt_cstr, opt_slice};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::guard::cstr_or_empty;
 use std::ffi::CString;
 fn to_cstring(s: &str) -> CString {
     CString::new(s).unwrap_or_default()
@@ -37,7 +35,7 @@ struct DeriveState<'a> {
     defs: &'a [SiftColDef],
     stats: Option<Vec<SiftColLeafStatsC>>,
     minor: c_int,
-    minor_choice: *const c_char,
+    minor_choice: String,
     out: Vec<FoundItem>,
 }
 impl DeriveState<'_> {
@@ -67,7 +65,7 @@ impl DeriveState<'_> {
         if m > self.minor {
             self.minor = m;
             let row = self.msg_row(id)?;
-            self.minor_choice = row.choice;
+            self.minor_choice = unsafe { cstr_or_empty(row.choice) }.to_owned();
         }
         Ok(())
     }
@@ -75,8 +73,8 @@ impl DeriveState<'_> {
         match self.stats {
             Some(ref stats) => Ok(stats),
             None => {
-                let ptr = choices_par::invalidate_and_stats(self.index)?;
-                Ok(self.stats.insert(unsafe { opt_slice(ptr, self.defs.len()) }.to_vec()))
+                let stats = choices_par::invalidate_and_stats(self.index, self.defs.len())?;
+                Ok(self.stats.insert(stats))
             }
         }
     }
@@ -87,39 +85,30 @@ impl DeriveState<'_> {
             2 => 6,
             _ => 8,
         };
-        unsafe {
-            let p = crate::root::pg_callbacks::opt_str(self.index, w);
-            if p.is_null() { c"" } else { CStr::from_ptr(p) }
-        }
+        choices_par::index_option(self.index, w)
     }
 }
 fn after_auto(opt: &CStr) -> Option<&str> {
     after_auto_str(opt.to_str().ok()?)
 }
-unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *const c_char) {
-    if ctx.is_null() || id.is_null() {
-        return;
-    }
-    let (d, id_c, val_c) =
-        unsafe { (&mut *ctx.cast::<DeriveState<'_>>(), CStr::from_ptr(id), to_cstring(cstr_or_empty(val))) };
-    let _ = d.add(id_c, val_c, None);
+fn text(s: &CStr) -> &str {
+    s.to_str().unwrap_or("")
 }
 fn derive_all(
     heap: Option<&HostRel>,
     index: &HostRel,
     kinds: c_int,
-) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
+) -> Result<(Vec<FoundItem>, c_int, String), SiftError> {
     unsafe {
-        let (rows_ptr, nrows, defs_cols, defs_ncols) = choices_par::read_choices_init(index)?;
-        let defs = opt_slice(defs_cols, defs_ncols.max(0) as usize);
+        let (rows, defs) = choices_par::read_choices_init(index)?;
         let mut d = DeriveState {
             index,
             kinds,
-            rows: opt_slice(rows_ptr, nrows.max(0) as usize),
+            rows,
             defs,
             stats: None,
             minor: 0,
-            minor_choice: ptr::null(),
+            minor_choice: String::new(),
             out: Vec::new(),
         };
         let ko = d.opt_str(0);
@@ -134,9 +123,9 @@ fn derive_all(
                 d.add(c"key-order", to_cstring(kos), None)?;
             }
         }
-        d.add_nonempty(c"array-lengths", cstr_or_empty(choices_par::array_lengths_names(index)?))?;
+        d.add_nonempty(c"array-lengths", &choices_par::array_lengths_names(index)?)?;
         if let Some(paths) = choices_par::auto_paths_opt(index)? {
-            let (js, ar) = split_auto_paths(cstr_or_empty(paths));
+            let (js, ar) = split_auto_paths(text(&paths));
             d.add_nonempty(c"jsonb-paths", &js)?;
             d.add_nonempty(c"array-elements", &ar)?;
         }
@@ -146,9 +135,9 @@ fn derive_all(
             }
         }
         let (pt_p, list, rk, pt_auto, pt_kc) = choices_par::point_tid_options(index);
-        let pt_opt = cstr_or_empty(pt_p);
+        let pt_opt = text(pt_p);
         if !pt_opt.is_empty() && pt_opt != "off" {
-            let shown = filter_point_tid_list(cstr_or_empty(list), opt_cstr(rk));
+            let shown = filter_point_tid_list(text(list), rk.map(text));
             if !shown.is_empty() {
                 if pt_auto {
                     d.add(c"point-directory-auto", to_cstring(&shown), None)?;
@@ -162,10 +151,10 @@ fn derive_all(
                 }
             }
         }
-        let (oa_p, gl, al, ga, explicit_layout) = choices_par::order_array_options(index)?;
-        let oa_opt = cstr_or_empty(oa_p);
+        let (oa_p, gl, al, ga, explicit_layout) = choices_par::order_array_options(index);
+        let oa_opt = text(oa_p);
         if (!oa_opt.is_empty() || al) && oa_opt != "off" {
-            let group = ga.then(|| cstr_or_empty(gl));
+            let group = ga.then(|| text(gl));
             if let Some(choice) = order_arrays(index, heap, defs, d.stats()?, group) {
                 let id = if al { c"order-array-auto" } else { c"order-array-listed" };
                 d.need_minor(choice.minor, id)?;
@@ -179,7 +168,7 @@ fn derive_all(
             }
         }
         let (rk_p, rk_on, rk_ctid, rk_inc, rk_why) = choices_par::row_key_choice(heap, index)?;
-        let rk_s = cstr_or_empty(rk_p);
+        let rk_s = text(rk_p);
         if rk_on {
             d.add(
                 if rk_ctid {
@@ -193,8 +182,8 @@ fn derive_all(
             if rk_inc {
                 d.add(c"track-changes-concurrent", to_cstring(rk_s), None)?;
             }
-        } else if !rk_why.is_null() {
-            d.add(c"sift-col-index-does-not-track-changes", to_cstring(cstr_or_empty(rk_why)), None)?;
+        } else if let Some(why) = rk_why {
+            d.add(c"sift-col-index-does-not-track-changes", why.to_owned(), None)?;
         }
         if heap.is_some() {
             let note = crate::root::cluster::col_key_cut_note_impl(index)?;
@@ -207,34 +196,17 @@ fn derive_all(
             d.add(c"wildcard-keys-overflow", to_cstring(&val), None)?;
         }
         if let Some(heap_ref) = heap {
-            d.add_nonempty(
-                c"foreign-key-not-indexed",
-                cstr_or_empty(choices_par::unindexed_fk_names(heap_ref, index)?),
-            )?;
+            d.add_nonempty(c"foreign-key-not-indexed", &choices_par::unindexed_fk_names(heap_ref, index)?)?;
             let names = choices_par::indexed_att_names(heap_ref, index)?;
-            let mut cols = String::new();
-            for nm_p in names {
-                if nm_p.is_null() {
-                    continue;
-                }
-                let name = CStr::from_ptr(nm_p);
-                if volatile_name(name) {
-                    if !cols.is_empty() {
-                        cols.push_str(", ");
-                    }
-                    cols.push_str(name.to_str().unwrap_or(""));
-                }
-            }
-            if !cols.is_empty() {
-                d.add(c"hot-update-columns", to_cstring(&cols), None)?;
+            let volatile: Vec<&str> = names.iter().filter(|n| volatile_name(n)).map(|n| text(n)).collect();
+            if !volatile.is_empty() {
+                d.add(c"hot-update-columns", to_cstring(&volatile.join(", ")), None)?;
             }
         }
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
-            choices_par::run_col_caps(
-                index,
-                (caps_add_cb as *const ()).cast::<core::ffi::c_void>().cast_mut(),
-                ptr::from_mut(&mut d).cast(),
-            )?;
+            choices_par::run_col_caps(index, &mut |id, val| {
+                let _ = d.add(id, val, None);
+            })?;
         }
         let (has_scope, coded, two) = choices_par::scope_minor_flags(index)?;
         if has_scope {
@@ -268,15 +240,15 @@ pub(crate) fn choices_say_impl(heap: Option<&HostRel>, index: &HostRel, kinds: c
                 value: f.value.to_str().unwrap_or(""),
             })
             .collect();
-        if let Some((head, detail)) = format_choices_notice(cstr_or_empty(name), &items) {
-            let lib = if minor > 0 { sift_rs_bld_minor_lib(minor) } else { ptr::null() };
+        if let Some((head, detail)) = format_choices_notice(text(&name), &items) {
+            let lib = if minor > 0 { sift_rs_bld_minor_lib(minor) } else { c"" };
             choices_par::say_final_layout(
                 index,
-                cstr_or_empty(name),
+                text(&name),
                 &head,
                 &detail,
-                cstr_or_empty(minor_choice),
-                cstr_or_empty(lib),
+                &minor_choice,
+                text(lib),
                 minor,
                 cur_minor,
                 SIFT_COL_FORMAT_MINOR,
@@ -292,28 +264,13 @@ pub(crate) fn index_choices_impl(fc: &HostCallInfo) -> Result<(), SiftError> {
     let (index, heap, qname) = choices_par::open_choices_srf(fc)?;
     let (found, _, _) = derive_all(Some(&heap), &index, SIFT_CHOICE_ALL)?;
     for f in &found {
-        unsafe {
-            choices_par::write_choice_row(
-                fc,
-                &f.row,
-                f.value.as_ptr(),
-                f.cost.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-                qname,
-            )?;
-        }
+        choices_par::write_choice_row(fc, &f.row, &f.value, f.cost.as_deref(), &qname)?;
     }
     Ok(())
 }
 pub(crate) fn help_impl(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
-    let (rsi, rows_ptr, nrows, all, slug) = choices_par::explain_options_srf(fcinfo)?;
+    let call = choices_par::explain_options_srf(fcinfo)?;
     unsafe {
-        sift_rs_ch_help_run(
-            PgRef::from_raw(rsi.cast()),
-            sift_pg_base::guard::opt_slice(rows_ptr, nrows.max(0) as usize),
-            all,
-            sift_pg_base::guard::cstr_or_empty(slug),
-            sift_agg_refusal_row,
-            sift_cpg_ch_help_row,
-        )
+        sift_rs_ch_help_run(call.rsi, call.rows, call.all, text(call.slug), sift_agg_refusal_row, sift_cpg_ch_help_row)
     }
 }

@@ -219,7 +219,7 @@ pub(super) unsafe fn colb_old_build(heap: &HostRel, index: &HostRel, o: &mut Col
                 pg_wt_finish(wt.as_ptr())?;
             }
             let rows = in_arr.iter().map(|e| e.ndocs as f64).sum::<f64>();
-            sift_rs_colb_publish(index, out_segs, nout, false)?;
+            sift_rs_colb_publish(index, sift_pg_base::guard::opt_slice_mut(out_segs, nout.max(0) as usize), false)?;
             let rh = pg::get_heapam_table_am_routine(heap.as_ptr());
             let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
             pg_mem_assert_within(&mut mt)?;
@@ -313,7 +313,7 @@ pub(super) unsafe fn compute_reuse_plan(
     let (rows, hblks, participants, caller) = (init.rows, init.hblks, init.participants, init.caller);
     let budget = unsafe { super::run::sift_rs_colb_budget(1) };
     let cr = col_rel_info(index, None)?;
-    if unsafe { sift_rs_colb_spill_leaf_of(cr.schema, cr.cut, cr.ncut, u64::from(hblks), rows, budget) } >= 0 {
+    if unsafe { sift_rs_colb_spill_leaf_of(&*cr.schema, cr.cut(), u64::from(hblks), rows, budget) } >= 0 {
         let mut nm = String::new();
         let mut price = BtPricing { old_us, heap_floor_us, ..BtPricing::default() };
         let cands = unsafe { colb_btree_candidates(index, heap, info)? };
@@ -351,7 +351,8 @@ pub(super) fn say_build_source(
     heap_mb: f64,
     room_mb: f64,
 ) -> Result<(), SiftError> {
-    let nm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
+    let nm = col_final_name_impl(index)?;
+    let nm = nm.to_str().unwrap_or("");
     let hint = "SET sift.col_build_source = heap reads the heap, as releases before 5.1 did.";
     if src == COLB_OLD {
         pg_notice(

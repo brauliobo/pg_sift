@@ -234,7 +234,6 @@ SiftStatus sift_pg_f1_get_rel_relkind(uint64 value, bool is_table, uint64 *out_r
 	: (OidIsValid(sift_col_am_oid()) && get_rel_relam(relid) == sift_col_am_oid() && sift_col_index_oid_engine(relid) == SIFT_FORMAT_MAJOR && !sift_col_index_stale(relid)));
 }
 SiftStatus sift_pg_f1_table_relation_size(void *heap, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) table_relation_size(heap, MAIN_FORKNUM)); }
-SiftStatus sift_pg_f1_offer(void *cube, void *rd, void *src, void *unit, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = ((const SiftF1UnitSink *) cube)->offer(((const SiftF1UnitSink *) cube)->arg, rd, src, unit)); }
 SiftStatus sift_pg_f1_agg_vexpr_cover(void *ptr, void *ptr2, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, SiftF1Src  *s = ptr;
 	*out_result = (sift_agg_vexpr_cover(s->quals, &s->in, ptr2), (uint64) (int64) sift_agg_vexpr_filter(s->vctx, s->quals, ptr2, s->mask)));

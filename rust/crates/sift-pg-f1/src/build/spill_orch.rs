@@ -6,6 +6,7 @@ use crate::build::open_orch::{
     sift_rs_colb_range_of_row,
 };
 use crate::build::orch::{sift_rs_colb_spill_batch, sift_rs_colb_spill_row_bytes};
+use crate::build::pg::spill::spill_fits_raw;
 use crate::build::ranges::sift_rs_colb_ranges_cut;
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::sift_cpg_palloc;
@@ -37,7 +38,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
@@ -95,8 +96,7 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
     open_io: *mut *mut ColOpenRs,
     open_env: &BuildWriterEnvC,
     batch_io: *mut *mut SiftColBatchC,
-    flush_batch_cb: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
-    flush_ctx: *mut c_void,
+    mut flush_batch: impl FnMut() -> Result<(), SiftError>,
     pagecxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
             let sb = blk >> sb_shift;
             let mut b = *batch_io;
             if (*b).nrows > 0 && (*b).sb != sb {
-                host_result!(flush_batch_cb(flush_ctx))?;
+                flush_batch()?;
                 b = *batch_io;
             }
             if (*b).nrows == 0 && (*b).sb != sb {
@@ -301,7 +301,6 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     held: &[*mut SiftColBatchC],
     held_rows: u64,
     open_ok: bool,
-    fits_cb: unsafe fn(f64, *mut f64, *mut f64) -> bool,
     g_out: &mut ColRangesC,
     open_out: *mut *mut ColOpenRs,
     scx_out: &mut *mut HostMemCtx,
@@ -330,7 +329,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             true
         } else {
             need = spill_row_bytes(SIFT_ROWFILE_BLOCK_MAX)? * (entries as f64);
-            !unsafe { fits_cb(need, &mut lim, &mut rm) }
+            !spill_fits_raw(need, &mut lim, &mut rm)
         };
         if try_open {
             let aim = unsafe { sift_colk_run_rows(index, held_rows, held.len()) };
@@ -415,13 +414,13 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     }
     let nr = nr_raw.min(512);
     let mut ok_cut = false;
-    let def_ptr = unsafe { (*sc).cols_ptr().add(leaf as usize) }.cast();
+    let def = unsafe { &*(*sc).cols_ptr().add(leaf as usize) };
     unsafe {
         sift_rs_colb_ranges_cut(
             cxt,
-            g_out,
+            &mut *g_out,
             leaf,
-            def_ptr,
+            def,
             nr,
             sift_pg_base::guard::opt_slice(ksample, nksample as usize),
             &mut ok_cut,
@@ -436,7 +435,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
         let mut cnt = vec![0u64; gn.max(1)];
         for &ba in held {
             for r in 0..unsafe { (*ba).nrows } {
-                let rg = unsafe { sift_rs_colb_range_of_row(g_out, ba, r) }.max(0) as usize;
+                let rg = unsafe { sift_rs_colb_range_of_row(&*g_out, &*ba, r) }.max(0) as usize;
                 cnt[rg] += 1;
             }
         }
@@ -452,7 +451,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                 if refs.len() >= SIFT_CHUNKPLAN_ROWS {
                     break 'collect;
                 }
-                if unsafe { sift_rs_colb_range_of_row(g_out, ba, r) } as usize == most {
+                if unsafe { sift_rs_colb_range_of_row(&*g_out, &*ba, r) } as usize == most {
                     refs.push(SiftColRowRefC { b: ba, row: r });
                 }
             }
@@ -465,7 +464,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     let need = row_b * (entries as f64);
     let mut lim = 0.0f64;
     let mut rm = 0.0f64;
-    if !unsafe { fits_cb(need, &mut lim, &mut rm) } {
+    if !spill_fits_raw(need, &mut lim, &mut rm) {
         let lim_s = if lim < 0.0 { "any size".to_string() } else { format!("{:.0} MB", lim / 1_048_576.0) };
         let rm_s = if rm < 0.0 { "any size".to_string() } else { format!("{:.0} MB", rm / 1_048_576.0) };
         return Err(SiftError::limit(format!(

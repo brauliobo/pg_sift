@@ -14,6 +14,7 @@ pub mod preagg;
 pub mod preagg_eval;
 pub mod preagg_orch;
 pub(crate) mod pred;
+pub(crate) mod sink;
 pub(crate) mod stored;
 pub mod unnest_driver;
 pub mod unnest_orch;

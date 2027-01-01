@@ -57,7 +57,8 @@ pub(crate) unsafe fn order_arrays(
                 if !nm.is_empty() {
                     nm.push_str(", ");
                 }
-                let lname = cstr_or_empty(sift_cpg_ch_leaf_name(index, &defs[c]));
+                let lname = sift_cpg_ch_leaf_name(index, &defs[c]);
+                let lname = lname.to_str().unwrap_or("");
                 nm.push_str(lname);
                 if s.gord_rows <= s.gord_grp_rows {
                     if s.gord_ends_rows > 0.0 {
@@ -106,7 +107,8 @@ pub(crate) unsafe fn order_layout(
             if s.gord_rows <= 0.0 {
                 continue;
             }
-            let nm = cstr_or_empty(sift_cpg_ch_leaf_name(index, &defs[c]));
+            let nm = sift_cpg_ch_leaf_name(index, &defs[c]);
+            let nm = nm.to_str().unwrap_or("");
             if !out.is_empty() {
                 out.push_str(", ");
             }

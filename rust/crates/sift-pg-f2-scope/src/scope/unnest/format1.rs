@@ -3,8 +3,9 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::grow_cols;
 use crate::host::agg_class_of_oid;
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullGroup};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
+use sift_abi::handles::SiftF1UnitSink;
 use sift_abi::{HostRel, HostSnap, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::agg::CSiftAggVexpr;
@@ -41,7 +42,7 @@ pub(crate) struct Format1Source {
     joined: bool,
     quals: Option<Box<CSiftAggVexpr>>,
     required: *const sift_pg_f1::core::src_zone::SiftColPruneC,
-    cells: *const c_void,
+    cells: Option<&'static SiftF1UnitSink>,
     tids: Option<(u64, u64)>,
     scan: Option<ElementScan>,
     batch: CSiftF2ExtBatch,
@@ -64,7 +65,7 @@ impl Format1Source {
             joined: false,
             quals: None,
             required: ptr::null(),
-            cells: ptr::null(),
+            cells: None,
             tids: None,
             scan: None,
             batch: FromZeros::new_zeroed(),
@@ -290,7 +291,7 @@ pub(crate) unsafe fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: boo
                 elem_types: &u.st[0].etype,
                 counts,
             };
-            source.cells = cell_sink(cx, &mut run)?.map_or(ptr::null(), |sink| ptr::from_ref(sink).cast());
+            source.cells = cell_sink(cx, &mut run)?.map(|sink| &*sink);
             if !u.table {
                 source.required = required_element_test(cx, &*u.x)?.map_or(ptr::null(), ptr::from_ref);
             }

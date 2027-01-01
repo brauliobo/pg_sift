@@ -621,9 +621,6 @@ SIFT_PG_LEAF(sift_parallel_pg_planner,
 				(*arg_p2) = rp->heap;
 			} else
 				sift_f1_rel_close(rp);
-		} else if (m == 3) {
-			const SiftF1UnitSink *s = arg_p0;
-			(*arg_b0) = s->offer(s->arg, (*arg_p1), (*arg_p2), (*arg_p3));
 		} else
 			(*arg_u640) = (uint64) sift_col_w128_numeric((((sift_w128) arg_i640 << 64) | (sift_w128) (*arg_u640)), (*arg_i322));
 	}

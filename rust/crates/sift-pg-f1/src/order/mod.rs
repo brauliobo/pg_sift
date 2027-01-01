@@ -293,22 +293,27 @@ fn cut_at(ctx: &OrderCtxC, refs: &[RowRefC], unit_rows: usize, slack: usize, spl
     }
     end
 }
-/// Where cut units go. `open` says that the next unit continues the key run of the last one.
+/// Segments that cut units go to.
 pub(crate) trait UnitWriters {
-    fn next_writer(&mut self, open: bool) -> Result<*mut SiftColSegWriterC, SiftError>;
+    /// The writer for the next unit, which `open` says continues the key run of the last one. A writer that holds its
+    /// share is finished first, and a new one begun.
+    fn next_writer(&mut self, open: bool) -> Result<&mut SiftColSegWriterC, SiftError>;
+}
+pub(crate) enum UnitSink<'a> {
+    One(&'a mut SiftColSegWriterC),
+    Cut(&'a mut dyn UnitWriters),
 }
 enum CutInput<'a, 'c> {
     Rows(&'a mut [RowRefC]),
     Merge(&'a mut merge::MergeSrc<'c>),
 }
 unsafe fn cut_rows(
-    mut w: *mut SiftColSegWriterC,
+    mut sink: UnitSink<'_>,
     mut input: CutInput<'_, '_>,
     schema: *const SiftColSchema,
     ctx: &OrderCtxC,
     unit_rows: u32,
     cx: McxtRef<'_>,
-    mut writers: Option<&mut dyn UnitWriters>,
     seq0: u32,
 ) -> Result<c_int, SiftError> {
     unsafe {
@@ -324,7 +329,7 @@ unsafe fn cut_rows(
         let mut tmp: Vec<RowRefC> = Vec::with_capacity(want);
         let (mut pos, mut whead) = (0usize, 0usize);
         let mut seq = seq0;
-        let (mut num, mut eof, mut split) = (0u32, false, false);
+        let (mut num, mut eof, mut split, mut open) = (0u32, false, false, false);
         loop {
             let (rows, open_after) = match &mut input {
                 CutInput::Rows(rs) => {
@@ -358,7 +363,7 @@ unsafe fn cut_rows(
                     }
                     let end = cut_at(ctx, &win[whead..], ur, slack, &mut split);
                     sort_by_tid(&mut win[whead..whead + end], &mut tp, &mut tmp);
-                    if writers.is_some() && (win.len() - whead) == end && !eof {
+                    if matches!(sink, UnitSink::Cut(_)) && (win.len() - whead) == end && !eof {
                         if let Some(r) = source.next_row()? {
                             win.push(r);
                         } else {
@@ -384,15 +389,12 @@ unsafe fn cut_rows(
             (*out).keyed = true;
             seq += 1;
             sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(&mut *out, &rows[..end]))?;
-            if w.is_null() {
-                if let Some(writers) = writers.as_deref_mut() {
-                    w = writers.next_writer(false)?;
-                }
-            }
-            sift_r3_ord_colw_add(&mut *w, &*out)?;
-            if let Some(writers) = writers.as_deref_mut() {
-                w = writers.next_writer(open_after)?;
-            }
+            let w = match &mut sink {
+                UnitSink::One(w) => &mut **w,
+                UnitSink::Cut(writers) => writers.next_writer(open)?,
+            };
+            sift_r3_ord_colw_add(w, &*out)?;
+            open = open_after;
             if let CutInput::Merge(source) = &mut input {
                 source.done_rows(&win[whead..whead + end]);
                 whead += end;
@@ -433,7 +435,8 @@ pub unsafe fn sift_rs_colk_write(
             }
         }
         sort_refs(&mut refs, &ctx);
-        let units = cut_rows(w, CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, None, unit_base)?;
+        let units =
+            cut_rows(UnitSink::One(&mut *w), CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, unit_base)?;
         *out = units;
         Ok(())
     }

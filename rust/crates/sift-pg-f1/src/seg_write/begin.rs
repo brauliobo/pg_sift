@@ -1,12 +1,14 @@
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, pg_mem_init_sub, sift_r3_mem_rebase,
 };
+use crate::bm25::SiftSegEntry;
 use crate::c::sift_host_pin_heap;
 use crate::common::zero_si;
 use crate::core::batch_dead::sift_cfound_create;
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC};
 use crate::leaf::pg;
 use crate::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
+use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::{ColSegWriter, col_write_minor};
 use crate::table::col::api::{SIFT_COLS_STR, SiftColSchema};
 use crate::table::col::dict::{SiftCDictC, sift_cdict_create};
@@ -17,6 +19,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::zero::FromZeros;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colw_begin<'p>(
@@ -148,8 +151,7 @@ pub unsafe fn sift_rs_colw_begin<'p>(
                 cut: [0; SIFT_COL_CUT_MAX],
                 aim_rows: 0,
                 keyed: false,
-                first_fn: None,
-                first_arg: ptr::null_mut(),
+                first_lo: None,
                 format: col_write_minor(s, format as u8, true),
                 setting: format as u8,
                 set: Vec::new(),
@@ -192,5 +194,61 @@ pub unsafe fn sift_rs_colw_begin<'p>(
         })();
         drop(_old_mcxt);
         Ok(&mut *res?)
+    }
+}
+/// A segment writer in a memory context of its own, which goes with it.
+#[derive(Debug)]
+pub(crate) struct SegWriter<'p> {
+    writer: &'p mut ColSegWriter,
+    cx: PgMemCtx<'p>,
+}
+
+impl<'p> SegWriter<'p> {
+    /// # Safety
+    /// As [`sift_rs_colw_begin`].
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) unsafe fn begin(
+        wt: *mut c_void,
+        seg_gen: u64,
+        schema: &SiftColSchema,
+        pol: *const SiftCcPolicyC,
+        format: c_int,
+        parent: &'p HostMemCtx,
+        budget: usize,
+    ) -> Result<Self, SiftError> {
+        unsafe {
+            let cx = crate::common::allocset_create(Some(parent), c"sift_col build segment")?;
+            let cx = PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("no memory context"))?;
+            let own = sift_pg_base::pg::context(cx.mcxt().as_ptr());
+            let writer = sift_rs_colw_begin(wt, seg_gen, schema, pol, format, own, budget)?;
+            Ok(Self { writer, cx })
+        }
+    }
+
+    /// The context that the caller's work for this segment runs in.
+    pub(crate) fn context(&self) -> &HostMemCtx {
+        // SAFETY: the context lives until this value is dropped.
+        unsafe { sift_pg_base::pg::context(self.cx.mcxt().as_ptr()) }
+    }
+
+    /// Writes the segment out and gives its memory back.
+    ///
+    /// # Safety
+    /// As [`sift_rs_colw_finish`].
+    pub(crate) unsafe fn finish(self, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
+        unsafe { sift_rs_colw_finish(self.writer, entry) }
+    }
+}
+
+impl core::ops::Deref for SegWriter<'_> {
+    type Target = ColSegWriter;
+    fn deref(&self) -> &ColSegWriter {
+        self.writer
+    }
+}
+
+impl core::ops::DerefMut for SegWriter<'_> {
+    fn deref_mut(&mut self) -> &mut ColSegWriter {
+        self.writer
     }
 }

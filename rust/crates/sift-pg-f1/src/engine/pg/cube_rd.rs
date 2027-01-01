@@ -1,7 +1,7 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
-use crate::engine::cube_abi::{SiftF1UnitSinkC, SiftSrcPresenceC, SiftSrcRollupNeedC};
+use crate::engine::cube_abi::{SiftSrcPresenceC, SiftSrcRollupNeedC};
 use crate::engine::stored::{GroupTable, Scratch, SegmentId, UnitReader, VectorColumn};
 use crate::execution_kernels::agg_abi::CSiftAggScanStats;
 use crate::root::rel_cache_api::col_pre_stats_impl;
@@ -158,12 +158,6 @@ pub(crate) fn sift_cpg_f1rd_seg_count(
         ..unit_req(10, u)
     };
     unsafe { run_rd(r, |r| r.b0.then_some(r.u64s_0)) }
-}
-
-pub(crate) fn sift_cpg_f1_sink_offer(s: &SiftF1UnitSinkC, u: &UnitReader<'_>) -> Result<bool, SiftError> {
-    let (rd, src, unit) = u.raw_parts();
-    let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 3, p0: ptr::from_ref(s).cast_mut(), p1: rd.cast_mut(), p2: src, p3: unit.cast_mut());
-    unsafe { run_rd(r, |r| r.b0) }
 }
 
 pub(crate) fn rows_per_unit_share(index: &HostRel) -> Result<f64, SiftError> {

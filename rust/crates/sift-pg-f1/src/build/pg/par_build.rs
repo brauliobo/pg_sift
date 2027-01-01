@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         let nmerge = if is_conc { 0 } else { nlaunched };
         let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
         let stamped = !is_conc && sift_col_track_on(index.as_ptr());
-        sift_rs_colb_publish(index, segs, nsegs, stamped)?;
+        sift_rs_colb_publish(index, sift_pg_base::guard::opt_slice_mut(segs, nsegs.max(0) as usize), stamped)?;
         crate::maint::sql_worker::build_merge_impl(sift_pg_base::pg::held(index.as_ptr()), gap, gapn, nmerge)?;
         build_result(heap_tuples, index_tuples)
     }
@@ -556,7 +556,7 @@ pub(crate) unsafe fn colb_btree_build_par(
         let (segs, nsegs) = colp_collect(parts, segcap, nlaunched + 1)?;
         pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
         let stamped = !is_conc && sift_col_track_on(index.as_ptr());
-        sift_rs_colb_publish(index, segs, nsegs, stamped)?;
+        sift_rs_colb_publish(index, sift_pg_base::guard::opt_slice_mut(segs, nsegs.max(0) as usize), stamped)?;
         build_result(heap_tuples, index_tuples)
     }
 }

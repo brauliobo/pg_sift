@@ -285,7 +285,8 @@ pub(crate) fn inspect_foreign_key(
     Ok(ForeignKeyOutcome { say, fkatt, conname, spec: Err(reason) })
 }
 pub(crate) fn log_connection(index: &HostRel, cnm: &str, why: &str, notice: bool) -> Result<(), SiftError> {
-    let inm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
+    let inm = col_final_name_impl(index)?;
+    let inm = inm.to_str().unwrap_or("");
     let msg = format!("sift_col index \"{inm}\": foreign key \"{cnm}\" is not connected: {why}");
     if notice {
         pg_notice(&msg, None, None)?;
@@ -295,7 +296,8 @@ pub(crate) fn log_connection(index: &HostRel, cnm: &str, why: &str, notice: bool
     Ok(())
 }
 pub(crate) fn explain_connection(index: &HostRel, cnm: &str, s: &SiftConnSpecC) -> Result<(), SiftError> {
-    let inm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
+    let inm = col_final_name_impl(index)?;
+    let inm = inm.to_str().unwrap_or("");
     let q = |p: *const c_char| -> Result<&str, SiftError> {
         let cs = if p.is_null() { c"" } else { unsafe { CStr::from_ptr(p) } };
         quote_ident(cs)

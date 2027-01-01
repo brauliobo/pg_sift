@@ -12,7 +12,6 @@ use crate::scan::source::ops::{
     sift_rs_col_next, sift_rs_col_open,
 };
 use crate::scan::unit::seg::sift_col_unit_stored;
-use crate::seg::SiftColSegmentC;
 use crate::seg::dict::cseg_dict;
 use crate::seg::pagg::unit_agg;
 use crate::seg::segment::Segment;
@@ -33,16 +32,13 @@ use sift_pg_base::pg::{active_snapshot, guard};
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::common::put_row;
 use crate::engine::pg::pagg_rc::{key_text, preagg_schema, sift_cpg_pagg_attname, w128_numeric};
-fn next_unit(src: *mut crate::abi::src::SiftColSourceC, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
-    host_out(false, |output, err| unsafe { sift_rs_col_next(src.cast(), unit, output, err) })
-}
-fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
-    unsafe { sift_col_unit_stored(unit).map(|(s, u)| (ptr::from_ref(s).cast_mut(), u)) }
+fn next_unit(src: &mut crate::abi::src::SiftColSourceC, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
+    host_out(false, |output, err| unsafe { sift_rs_col_next(ptr::from_mut(src).cast(), unit, output, err) })
 }
 pub unsafe fn sift_rs_col_unit_aggs_sql(
     rsi: Rows<'_>,
     index: &HostRel,
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut crate::abi::src::SiftColSourceC,
     sc: &SiftColSchema,
     leaf: c_int,
 ) -> Result<(), SiftError> {
@@ -51,7 +47,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
         let is_float = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit)? {
-            let Some((seg, u)) = unit_stored_seg(&unit) else {
+            let Some((seg, u)) = sift_col_unit_stored(&unit) else {
                 let mut v = [0usize; 11];
                 let mut nl = [true; 11];
                 nl[1] = false;
@@ -63,13 +59,13 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
                 put_row(&mut *rsi.as_ptr(), v, nl)?;
                 continue;
             };
-            let a = unit_agg(Segment::from_ref(&*seg), leaf, u)?;
+            let a = unit_agg(Segment::from_ref(seg), leaf, u)?;
             let mut exact = false;
             (sift_rs_pagg_unit_preagg_ok(&unit, &mut exact))?;
             let minmax = def.store != SIFT_COLS_STR && a.nnull < a.nvals;
             let mut v = [0usize; 11];
             let mut nl = [false; 11];
-            v[0] = ((&*seg).entry.seg_gen) as usize;
+            v[0] = seg.entry.seg_gen as usize;
             v[1] = unit.sb as usize;
             v[2] = unit.nrows as usize;
             v[3] = usize::from(exact);
@@ -99,7 +95,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
 pub unsafe fn sift_rs_col_unit_hists_sql(
     rsi: Rows<'_>,
     index: &HostRel,
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut crate::abi::src::SiftColSourceC,
     mcxt: &HostMemCtx,
     sc: &SiftColSchema,
     dim: c_int,
@@ -111,13 +107,13 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
         let md = if meas >= 0 { Some(&cols[meas as usize]) } else { None };
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit)? {
-            let Some((seg, u)) = unit_stored_seg(&unit) else {
+            let Some((seg, u)) = sift_col_unit_stored(&unit) else {
                 continue;
             };
             let mut hd: SiftCHistDimC = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut ok = false;
             sift_rs_pagg_seg_hist(
-                crate::seg::segment::Segment::from_ref(&*seg),
+                crate::seg::segment::Segment::from_ref(seg),
                 u,
                 dim,
                 &*mcxt.as_ptr(),
@@ -254,7 +250,7 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist
                 let n1 = sift_cpg_arg_cstr(fcinfo, 1)?;
                 if !is_hist {
                     let leaf = find_leaf_rs(index, sc, n1.as_bytes(), false)?;
-                    sift_rs_col_unit_aggs_sql(rsi, index, src.cast(), sc, leaf)
+                    sift_rs_col_unit_aggs_sql(rsi, index, &mut *src.cast(), sc, leaf)
                 } else {
                     let dim = find_leaf_rs(index, sc, n1.as_bytes(), true)?;
                     let meas = if !fcinfo.args().is_null(2) {
@@ -263,7 +259,15 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist
                     } else {
                         -1
                     };
-                    sift_rs_col_unit_hists_sql(rsi, index, src.cast(), sift_pg_base::pg::context(mcxt), sc, dim, meas)
+                    sift_rs_col_unit_hists_sql(
+                        rsi,
+                        index,
+                        &mut *src.cast(),
+                        sift_pg_base::pg::context(mcxt),
+                        sc,
+                        dim,
+                        meas,
+                    )
                 }
             })();
             let cr = host_result!(sift_rs_col_close(src));

@@ -11,7 +11,6 @@ use crate::seg::core_exports::live_rows;
 use crate::seg::dict::cseg_dict_release;
 use crate::seg::maint::decode_unit;
 use crate::seg::segment::Segment;
-use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::SiftColSchema;
 use core::cmp::Ordering;
 use core::ffi::c_int;
@@ -404,7 +403,7 @@ impl MergeSrc<'_> {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn colk_merge_rs(
-    w: *mut SiftColSegWriterC,
+    sink: crate::order::UnitSink<'_>,
     ent: *const SiftSegEntry,
     seg: *const *mut SiftColSegmentC,
     n: c_int,
@@ -415,7 +414,6 @@ pub(crate) unsafe fn colk_merge_rs(
     unit_rows: u32,
     memory_kb: u64,
     cx: McxtRef<'_>,
-    writers: Option<&mut dyn crate::order::UnitWriters>,
     slice: c_int,
     nslices: c_int,
     unit_base: u32,
@@ -522,7 +520,7 @@ pub(crate) unsafe fn colk_merge_rs(
             hi,
             tracker: inputs,
         };
-        cut_rows(w, super::CutInput::Merge(&mut m), schema, &ctx, unit_rows, cx, writers, unit_base)
+        cut_rows(sink, super::CutInput::Merge(&mut m), schema, &ctx, unit_rows, cx, unit_base)
     }
 }
 use crate::core::order_bound::{

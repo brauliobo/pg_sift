@@ -3,7 +3,11 @@ use crate::abi::bm::SiftColFillC;
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::ParallelWorker;
 use crate::bm25::SiftSegEntry;
+use crate::build::pg::ops::{ScanRange, index_build_scan};
+use crate::seg_write::begin::SegWriter;
+use sift_pg_base::pg::build_scan::BuildRows;
 use sift_pg_base::pg::{LockMode, OpenRel, TableRel};
+use sift_pg_sys::pg::ItemPointerData;
 
 use crate::build::orch::sift_rs_colb_copy_row;
 use crate::build::pg::btree::{BtPlan, colb_btree_scan};
@@ -12,9 +16,9 @@ use crate::build::pg::ops::{
     ColBuild, F1_PROGRESS_SUBPHASE, F1_PROGRESS_TUPLES_DONE, INVALID_BLOCK_NUMBER, PROGRESS_SCAN_BLOCKS_DONE,
     SCOPE_ROWS_FACTOR, SIFT_COL_BUILD_RUNS, SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE, SIFT_SB_PAGES, SIFT_SB_SHIFT,
     SIFT_SEG_SCOPE, SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE, SIFT_WRITE_BULK,
-    SIFT_WRITE_SHARED, build_env_info, col_rel_info, colb_flush_batch_cb, colb_scan_report, colb_scan_watch,
-    pg_build_heap_total, pg_make_row, pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub, pg_progress_incr,
-    pg_progress_update, pg_rel_nblocks, pg_test_phase_wait, pg_wt_begin, pg_wt_finish,
+    SIFT_WRITE_SHARED, build_env_info, col_rel_info, colb_scan_report, colb_scan_watch, pg_build_heap_total,
+    pg_make_row, pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub, pg_progress_incr, pg_progress_update,
+    pg_rel_nblocks, pg_test_phase_wait, pg_wt_begin, pg_wt_finish,
 };
 use crate::build::pg::spill::{
     colb_make_room, colb_open_finish, colb_segs_room, colb_spill_batch, colb_spill_finish, colb_spill_sample,
@@ -38,7 +42,6 @@ use crate::scope::fill::{
     sift_rs_scope_fill_begin, sift_rs_scope_fill_members, sift_scope_cut, sift_scope_fill_fk_leaf, sift_scope_fill_hook,
 };
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
-use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::types::{sift_colw_full, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_preagg};
 use crate::store::eng::sift_colk_run_rows;
@@ -50,35 +53,36 @@ use core::sync::atomic::Ordering;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
     let n = arr.len() as i32;
     b.aim =
         if b.spill_aim > 0 { b.spill_aim } else { unsafe { sift_colk_run_rows(&*b.index, b.held_rows, arr.len()) } };
-    b.w = colb_writer_begin(b, b.budget)?;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.wcxt) };
+    let mut w = colb_writer_begin(b, b.budget)?;
+    let wcxt = w.context().as_ptr();
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(wcxt) };
     let mut written = 0i32;
     let mut eb = SiftErrBuf::default();
     let ubase = if b.spill_final { b.unit_base } else { 0 };
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_colk_write(
-                b.w,
+                ptr::from_mut(&mut *w),
                 arr.as_ptr(),
                 n,
                 b.r.schema,
                 b.r.cut,
                 b.r.ncut,
                 sift_colk_unit_rows(b.aim),
-                &*b.wcxt,
+                sift_pg_base::pg::context(wcxt),
                 ubase,
                 &mut written,
             )
         })
     };
     drop(_old_mcxt);
+    b.w = Some(w);
     check_host_st(st, &eb)?;
     if b.spill_final {
         b.unit_base += written as u32;
@@ -96,7 +100,7 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
     }
     Ok(())
 }
-unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result<(), SiftError> {
+unsafe fn colb_scope_feed(b: &mut ColBuild, src: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         for s in 0..b.scopes.len() {
             let fk_leaf = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*b.sfill), s as i32) as usize;
@@ -133,7 +137,7 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
             for i in 0..n as usize {
                 pg::cbatch_add_scoped(
                     sb.batch.cast(),
-                    src.cast(),
+                    ptr::from_ref(src).cast_mut().cast(),
                     *b.srow.add(i),
                     sb.scope_leaf,
                     *b.skey.add(i),
@@ -151,10 +155,10 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
     }
     unsafe { sift_colb_peak_note() };
     let cur_batch = b.batch;
-    unsafe { colb_scope_feed(b, cur_batch)? };
+    unsafe { colb_scope_feed(b, &*cur_batch)? };
     if b.spill.is_some() {
         unsafe {
-            colb_spill_batch(b, cur_batch)?;
+            colb_spill_batch(b, &*cur_batch)?;
             sift_cbatch_reset(b.batch, 0);
         }
         return Ok(());
@@ -181,29 +185,33 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
         b.batch = unsafe { sift_cbatch_create(b.heldcxt, b.r.schema) };
         return Ok(());
     }
-    if b.w.is_null() {
-        b.wcxt = unsafe { mcxt_create(b.cxt.as_ref(), c"sift_col build segment", false)? };
+    if b.w.is_none() {
         let gen_id = unsafe { next_gen(b)? };
         let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-        b.w = unsafe {
-            sift_rs_colw_begin(
+        let mut w = unsafe {
+            SegWriter::begin(
                 b.wt,
                 gen_id,
                 &*b.r.schema,
                 b.r.policy.cast(),
                 minor,
-                sift_pg_base::pg::context(b.wcxt),
+                sift_pg_base::pg::context(b.cxt),
                 b.budget,
             )
         }?;
         if !b.fill.is_null() {
-            unsafe { sift_rs_colw_set_fill(&mut *b.w, b.fill.cast::<SiftColFillC>().as_mut()) }?;
+            unsafe { sift_rs_colw_set_fill(&mut w, b.fill.cast::<SiftColFillC>().as_mut()) }?;
         }
-        unsafe { sift_colw_set_index_rows(&mut *b.w, b.total_rows) };
-        unsafe { sift_rs_colw_set_preagg(&mut *b.w, &*b.r.pagg) }?;
+        sift_colw_set_index_rows(&mut w, b.total_rows);
+        sift_rs_colw_set_preagg(&mut w, unsafe { &*b.r.pagg })?;
+        b.w = Some(w);
     }
-    unsafe { sift_rs_colw_add(&mut *b.w, &*b.batch) }?;
-    if unsafe { sift_colw_full(&mut *b.w) } {
+    let mut full = false;
+    if let Some(w) = b.w.as_mut() {
+        unsafe { sift_rs_colw_add(w, &*b.batch) }?;
+        full = sift_colw_full(w);
+    }
+    if full {
         end_segment(b)?;
     }
     unsafe { sift_cbatch_reset(b.batch, 0) };
@@ -214,7 +222,7 @@ fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
         return Ok(());
     }
     let env = b.writer_env();
-    let b_ptr: *mut c_void = ptr::from_mut(b).cast();
+    let b_ptr = ptr::from_mut(b);
     unsafe {
         sift_rs_colb_flush_page(
             sift_pg_base::guard::opt_slice_mut(b.rows, (b.nrows).max(0) as usize),
@@ -223,8 +231,7 @@ fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
             ptr::addr_of_mut!(b.open).cast(),
             &env,
             &raw mut b.batch,
-            colb_flush_batch_cb,
-            b_ptr,
+            || colb_flush_batch(&mut *b_ptr),
             sift_pg_base::pg::context(b.pagecxt),
         )
     }?;
@@ -236,42 +243,42 @@ pub(crate) fn colb_report_rows(b: &mut ColBuild) {
     pg_progress_incr(F1_PROGRESS_TUPLES_DONE, delta);
     b.reported = b.indexed;
 }
-pub(super) unsafe fn build_cb_impl(
-    state: *mut ColBuild,
-    tid: *const CItemPointerData,
-    values: *const usize,
-    isnull: *const bool,
-) -> Result<(), SiftError> {
-    let b = unsafe { &mut *state.cast::<ColBuild>() };
-    let _ = unsafe { pg::invalidate(b.index.cast()) };
-    let t = unsafe { &*tid };
-    let blk = ((u32::from(t.bi_hi)) << 16) | u32::from(t.bi_lo);
-    if blk != b.page {
-        flush_page(b)?;
-        b.page = blk;
-        b.pages_seen += 1;
+impl BuildRows for ColBuild {
+    fn row(&mut self, tid: &ItemPointerData, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
+        // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
+        let tid = unsafe { &*ptr::from_ref(tid).cast::<CItemPointerData>() };
+        let b = self;
+        let _ = unsafe { pg::invalidate(b.index.cast()) };
+        let t = tid;
+        let blk = ((u32::from(t.bi_hi)) << 16) | u32::from(t.bi_lo);
+        if blk != b.page {
+            flush_page(b)?;
+            b.page = blk;
+            b.pages_seen += 1;
+        }
+        if b.nrows == b.maxrows {
+            let new_max = b
+                .maxrows
+                .checked_mul(2)
+                .ok_or_else(|| SiftError::oom("column build row buffer capacity overflow", "Reduce rows per page."))?;
+            let bytes = sift_pg_base::pg::mem::checked_array_bytes::<SiftColRowC>(new_max.max(1) as usize)?;
+            b.rows = unsafe { crate::pg::repalloc_checked(b.rows.cast(), bytes)? }.cast();
+            b.maxrows = new_max;
+        }
+        let mut row = SiftColRowC::default();
+        unsafe {
+            pg_make_row(b.r.cr, tid, values, nulls, &mut row, sift_pg_base::pg::context(b.tmpcxt))?;
+            let dst = &mut *b.rows.add(b.nrows as usize);
+            sift_rs_colb_copy_row(&*b.r.schema, &row, dst, sift_pg_base::pg::context(b.pagecxt));
+            b.nrows += 1;
+            let _ = crate::pg::mcxt::host_mcxt_reset(b.tmpcxt);
+        }
+        b.indexed += 1.0;
+        if b.indexed - b.reported >= 1024.0 {
+            colb_report_rows(b);
+        }
+        Ok(())
     }
-    if b.nrows == b.maxrows {
-        let new_max = b
-            .maxrows
-            .checked_mul(2)
-            .ok_or_else(|| SiftError::oom("column build row buffer capacity overflow", "Reduce rows per page."))?;
-        let bytes = sift_pg_base::pg::mem::checked_array_bytes::<SiftColRowC>(new_max.max(1) as usize)?;
-        b.rows = unsafe { crate::pg::repalloc_checked(b.rows.cast(), bytes)? }.cast();
-        b.maxrows = new_max;
-    }
-    let mut row = SiftColRowC::default();
-    unsafe {
-        pg_make_row(b.r.cr, tid, values, isnull, &mut row, sift_pg_base::pg::context(b.tmpcxt))?;
-        sift_rs_colb_copy_row(b.r.schema, &row, b.rows.add(b.nrows as usize), sift_pg_base::pg::context(b.pagecxt));
-        b.nrows += 1;
-        let _ = crate::pg::mcxt::host_mcxt_reset(b.tmpcxt);
-    }
-    b.indexed += 1.0;
-    if b.indexed - b.reported >= 1024.0 {
-        colb_report_rows(b);
-    }
-    Ok(())
 }
 unsafe fn heap_tuples_est(heap: &HostRel, pages: u32) -> Result<f64, SiftError> {
     let take = pages.min(64);
@@ -395,9 +402,8 @@ unsafe fn colb_alloc(
             pagecxt,
             tmpcxt,
             heldcxt,
-            wcxt: ptr::null_mut(),
             wt,
-            w: ptr::null_mut(),
+            w: None,
             fill: ptr::null_mut(),
             sfill: ptr::null_mut(),
             batch,
@@ -509,8 +515,8 @@ pub(crate) unsafe fn colb_scan(
             if b.r.key_cut || b.nscope > 0 {
                 unsafe { colb_spill_sample(b, heap, info)? };
             }
-            let rs = unsafe { pg::build_scan(heap.as_ptr(), b.index.cast(), info.as_ptr(), ptr::from_mut(b).cast()) }?;
-            Ok(rs)
+            let index = unsafe { &*b.index };
+            index_build_scan(heap, index, info, b, ScanRange::Whole)
         }
     })();
     drop(_old_mcxt);
@@ -531,18 +537,8 @@ pub(crate) unsafe fn colb_scan_sb(
     let cnt = SIFT_SB_PAGES.min(nblocks - st);
     let res = (|| -> Result<f64, SiftError> {
         let rsc = unsafe { pg::table_beginscan_strat(heap.as_ptr(), snapshot.as_ptr(), st, cnt) }?;
-        let rs = unsafe {
-            pg::build_range(
-                heap.as_ptr(),
-                b.index.cast(),
-                info.as_ptr(),
-                ptr::from_mut(b).cast(),
-                rsc,
-                0,
-                INVALID_BLOCK_NUMBER,
-            )
-        }?;
-        Ok(rs)
+        let index = unsafe { &*b.index };
+        index_build_scan(heap, index, info, b, ScanRange::Shared(rsc.cast()))
     })();
     drop(_old_mcxt);
     let tuples = res?;
@@ -574,10 +570,10 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
             crate::conn::pg::fill::sift_conn_fill_end(b.fill.cast::<crate::abi::bm::SiftColFillC>().as_mut())
         })?;
         for s in 0..b.scopes.len() {
-            let rows = segs_sum(opt_slice(b.segs, b.nsegs.max(0) as usize), false);
-            let entries = segs_sum(opt_slice(b.scopes[s].segs, b.scopes[s].nsegs.max(0) as usize), false);
-            let before = segs_sum(opt_slice(b.segs, b.nsegs.max(0) as usize), true);
-            let added = segs_sum(opt_slice(b.scopes[s].segs, b.scopes[s].nsegs.max(0) as usize), true);
+            let rows = segs_sum(b.segments(), false);
+            let entries = segs_sum(b.scopes[s].segments(), false);
+            let before = segs_sum(b.segments(), true);
+            let added = segs_sum(b.scopes[s].segments(), true);
             super::spill::sift_r3_ch_scope_report(&*b.index, s as i32, rows, entries, before, added)?;
         }
         for s in 0..b.scopes.len() {
@@ -597,7 +593,10 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
     Ok(b.nsegs)
 }
 pub(crate) fn colb_free(mut b: Box<ColBuild>) {
-    for sb in b.scopes.drain(..) {
+    // A writer deletes its own context, so it goes before the context around it.
+    b.w = None;
+    for mut sb in b.scopes.drain(..) {
+        sb.w = None;
         let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(sb.cxt) };
     }
     let _ = unsafe { crate::pg::mcxt::host_mcxt_delete(b.cxt) };
@@ -655,7 +654,7 @@ pub(crate) unsafe fn serial_build(
         }
         pg_wt_finish(wt.cast())?;
         let stamped = !is_conc && sift_col_track_on(index.as_ptr());
-        sift_rs_colb_publish(index, b.segs, nsegs, stamped)?;
+        sift_rs_colb_publish(index, sift_pg_base::guard::opt_slice_mut(b.segs, nsegs.max(0) as usize), stamped)?;
         colb_free(b);
         let rres = pg::build_alloc(heap_tuples, index_tuples)?;
         Ok(rres.cast())

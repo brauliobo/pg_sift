@@ -14,14 +14,12 @@ pub use crate::consts::{SIFT_COL_CUT_MAX, SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_
 pub use crate::consts::{SIFT_COL_FORMAT_TAGS, SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS};
 pub(crate) use crate::consts::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_TID_MAXOFF};
 pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
-use crate::core::SiftColBatchC;
 pub use crate::core::spool::SIFT_ESET_ROWS;
 pub(crate) use crate::table::col::gorder::meta::SIFT_CGORD_L_WHOLE;
 pub use crate::table::col::gorder::read::{SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE};
 pub(crate) use crate::table::col::point::SIFT_CPOINT_PK_RBITS;
 pub(crate) use crate::table::col::point::SIFT_CPOINT_TID_LIST;
 pub(crate) use crate::table::col::setsum::{SIFT_CSET_EXACT, SIFT_CSET_RUNS};
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 pub use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR};
 pub use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
@@ -31,7 +29,6 @@ pub use sift_f1_store::bm_abi_consts::*;
 pub use sift_pg_col::host::types::{
     SetsLeafC, SiftColFillC, SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC, SuperHeaderC, VersUnitC, ZoneArraysC,
 };
-pub type SiftColFirstUnitFn = Option<unsafe fn(*mut c_void, *const SiftColBatchC)>;
 const _: () = assert!(size_of::<SiftColSBRefC>() == 32);
 const _: () = assert!(size_of::<SiftConnStampC>() == 16);
 const _: () = assert!(size_of::<SiftColFillC>() == 40);

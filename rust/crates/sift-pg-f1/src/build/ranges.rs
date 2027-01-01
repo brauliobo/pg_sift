@@ -1,7 +1,9 @@
 use crate::bm25::SiftSegEntry;
 use crate::build::{ColRangesC, sift_r3_bld_publish_dir};
 use crate::common::alloc_huge_in;
+use crate::table::col::api::SiftColDef;
 use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_f1_col::key_ranges::range_of_key;
 pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_int {
@@ -16,9 +18,9 @@ pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_i
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_ranges_cut(
     cx: &HostMemCtx,
-    g: *mut ColRangesC,
+    g: &mut ColRangesC,
     leaf: c_int,
-    def: *const c_void,
+    def: &SiftColDef,
     nr: c_int,
     sample: &[i64],
     out_ok: &mut bool,
@@ -30,7 +32,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
         let bounds = sift_f1_col::key_ranges::cut_ranges(nr_u, s_slice);
         crate::guard::write_slice(bp, &bounds);
         let n = bounds.len() + 1;
-        *g = ColRangesC { n: n as i32, leaf, def, bound: bp, single: sp };
+        *g = ColRangesC { n: n as i32, leaf, def: ptr::from_ref(def).cast(), bound: bp, single: sp };
         *out_ok = n >= 3;
         Ok(())
     }
@@ -67,22 +69,16 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_colb_publish(
+pub fn sift_rs_colb_publish(
     index: &sift_abi::HostRel,
-    segs: *mut SiftSegEntry,
-    nsegs: c_int,
+    slice: &mut [SiftSegEntry],
     stamped: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if nsegs <= 0 || segs.is_null() {
-            return Ok(());
-        }
-        let slice = crate::guard::opt_slice_mut(segs, nsegs.max(0) as usize);
-        sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
-            a.sb_lo.cmp(&b.sb_lo).then_with(|| a.seg_gen.cmp(&b.seg_gen))
-        });
-        sift_r3_bld_publish_dir(index, slice, stamped)
+    if slice.is_empty() {
+        return Ok(());
     }
+    sift_host::sort::sort_unstable_by(slice, &mut |a, b| a.sb_lo.cmp(&b.sb_lo).then_with(|| a.seg_gen.cmp(&b.seg_gen)));
+    sift_r3_bld_publish_dir(index, slice, stamped)
 }
 pub(crate) fn volatile_name(name: &CStr) -> bool {
     let lower = name.to_string_lossy().to_ascii_lowercase();

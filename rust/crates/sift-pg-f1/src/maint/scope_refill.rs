@@ -245,7 +245,7 @@ impl ScopeOutRs<'_> {
     }
 }
 impl UnitWriters for ScopeOutRs<'_> {
-    fn next_writer(&mut self, open: bool) -> Result<*mut ColSegWriter, SiftError> {
+    fn next_writer(&mut self, open: bool) -> Result<&mut ColSegWriter, SiftError> {
         unsafe {
             if let Some(mut wp) = self.w {
                 let wr = wp.as_mut();
@@ -253,7 +253,8 @@ impl UnitWriters for ScopeOutRs<'_> {
                     self.rows_done += sift_colw_rows(wr);
                     self.finish()?;
                 }
-            } else {
+            }
+            if self.w.is_none() {
                 let pcx = crate::common::allocset_create(Some(self.cx), c"sift_col scope refill segment")?;
                 self.pcx = PgMemCtx::from_owned(pcx);
                 let mut wt = ptr::null_mut();
@@ -277,7 +278,7 @@ impl UnitWriters for ScopeOutRs<'_> {
                 sift_rs_colw_set_keyed(nw, self.info.aim_rows, &self.cut[..(self.ncut).max(0) as usize])?;
                 self.w = NonNull::new(nw);
             }
-            Ok(self.w.map_or(ptr::null_mut(), NonNull::as_ptr))
+            self.w.map(|mut w| w.as_mut()).ok_or_else(|| SiftError::invariant("no segment writer"))
         }
     }
 }
@@ -410,19 +411,19 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                         out: Vec::new(),
                     };
                     let urows = sift_colk_unit_rows(info.aim_rows);
+                    let (cut, ncut) = (o.cut, o.ncut);
                     let _ = colk_merge_rs(
-                        ptr::null_mut(),
+                        crate::order::UnitSink::Cut(&mut o),
                         ptr::null(),
                         ptr::null(),
                         0,
                         None,
                         schema,
-                        o.cut.as_ptr(),
-                        o.ncut,
+                        cut.as_ptr(),
+                        ncut,
                         urows,
                         (mb / 1024) as u64,
                         &*mcx_raw,
-                        Some(&mut o),
                         0,
                         1,
                         0,

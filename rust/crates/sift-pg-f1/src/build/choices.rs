@@ -1,16 +1,16 @@
 use crate::abi::bm::{SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SEEKORD};
 
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_int};
 
-pub fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
+pub fn sift_rs_bld_minor_lib(minor: c_int) -> &'static CStr {
     if minor >= i32::from(SIFT_COL_FORMAT_SCOPE) {
-        c"5.0".as_ptr()
+        c"5.0"
     } else if minor >= i32::from(SIFT_COL_FORMAT_SEEKORD) {
-        c"4.3".as_ptr()
+        c"4.3"
     } else if minor >= i32::from(SIFT_COL_FORMAT_ENDORD) {
-        c"4.0".as_ptr()
+        c"4.0"
     } else {
-        c"3.7".as_ptr()
+        c"3.7"
     }
 }
 pub(crate) use crate::build::choices_driver::choices_say_impl as sift_rs_col_choices_say;

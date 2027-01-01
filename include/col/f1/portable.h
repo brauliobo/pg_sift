@@ -473,7 +473,6 @@ typedef struct SiftColSBRef
 	uint32		len;
 	uint32		pad;
 } SiftColSBRef;
-typedef void (*SiftColFirstUnitFn) (void *arg, const SiftColBatch *b);
 typedef struct SiftColFill
 {
 	void		(*batch) (struct SiftColFill *f, SiftColBatch *view);			/* fills the found flags of the rows of the view */

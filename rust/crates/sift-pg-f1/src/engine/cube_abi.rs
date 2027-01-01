@@ -1,29 +1,12 @@
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SiftF1RelC;
-use crate::abi::ws::SiftSrcUnitC;
 use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
-use core::ffi::c_void;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
 pub(super) const CUBE_KEYS: usize = 2;
-pub(super) use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
-/// C-ABI mirror of `SiftF1UnitSink` (`src/col/f1/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftF1UnitSinkC {
-    pub offer: Option<UnitOffer>,
-    pub arg: *mut c_void,
-}
 pub use crate::abi::ws::{SiftSrcPresenceC, SiftSrcRollupNeedC};
-/// A callback that offers a unit to a sink.
-pub type UnitOffer =
-    unsafe extern "C" fn(arg: *mut c_void, rd: *const c_void, src: *mut c_void, unit: *const SiftSrcUnitC) -> bool;
-pub(super) fn register_box<T>(cx: Option<&HostMemCtx>, val: T) -> Result<*mut T, SiftError> {
-    // SAFETY: Caller passes a valid Postgres `HostMemCtx` (or null for current context).
-    unsafe { crate::pg::mcxt::pg_own_box(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), val).map(|(p, _)| p) }
-}
+pub(super) use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 pub(super) fn zero_vec() -> SiftVecC {
     SiftVecC {
         data: ptr::null_mut(),

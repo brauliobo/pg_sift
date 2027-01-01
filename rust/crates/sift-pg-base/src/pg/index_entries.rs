@@ -1,5 +1,6 @@
 //! The entries of the btree indexes of a table and its rows, compared with each other.
 
+use super::build_scan::COLUMNS;
 use core::ops::ControlFlow;
 use core::ptr::null_mut;
 use sift_abi::{HostRel, HostSnap};
@@ -81,7 +82,6 @@ pub fn stray_entries(
     snapshot: &HostSnap,
     mut sound: impl FnMut(u64),
 ) -> Result<Faults, PgError> {
-    const COLUMNS: usize = pg::INDEX_MAX_KEYS as usize;
     let mut stray = Faults::default();
     let (table, index): (Relation, Relation) = (table.as_ptr().cast(), index.as_ptr().cast());
     let snapshot = snapshot.as_ptr().cast();

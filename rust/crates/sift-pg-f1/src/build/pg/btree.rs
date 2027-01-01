@@ -372,7 +372,7 @@ pub(crate) unsafe fn colb_btree_candidates(
 ) -> Result<Vec<u32>, SiftError> {
     unsafe {
         let cr = col_rel_info(index, None)?;
-        let leaf = sift_rs_colb_key_leaf(cr.schema, cr.cut, cr.ncut);
+        let leaf = sift_rs_colb_key_leaf(&*cr.schema, cr.cut());
         let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
         if leaf < 0 || rii.1 {
             return Ok(Vec::new());
@@ -481,7 +481,7 @@ pub(crate) unsafe fn colb_btree_scan(
         let btrun_sz = rsz.u64s_5 as usize;
         let max_per_page = btrun_sz.saturating_sub(2) / 2;
         let res = (|| -> Result<f64, SiftError> {
-            let kleaf = sift_rs_colb_key_leaf(b.r.schema, b.r.cut, b.r.ncut);
+            let kleaf = sift_rs_colb_key_leaf(&*b.r.schema, b.r.cut());
             let kdef = (*b.r.schema).cols_ptr().add(kleaf as usize);
             let rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run()?;
             let slot = rsl.p1;
@@ -567,14 +567,7 @@ pub(crate) unsafe fn colb_btree_scan(
                         let root =
                             CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: (blk & 0xFFFF) as u16, ip_posid: off };
                         let mut row = SiftColRowC::default();
-                        pg_make_row(
-                            b.r.cr,
-                            &root,
-                            vals.as_ptr(),
-                            isnull.as_ptr(),
-                            &mut row,
-                            sift_pg_base::pg::context(b.tmpcxt),
-                        )?;
+                        pg_make_row(b.r.cr, &root, &vals, &isnull, &mut row, sift_pg_base::pg::context(b.tmpcxt))?;
                         let v = &*row.val.add(kleaf as usize);
                         let t = v.isnull || v.overflow;
                         let kv = if t { 0 } else { sift_rs_colb_key_of(&*kdef, v) };

@@ -62,9 +62,11 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
             if !delta_next_try(sp)? {
                 return Ok(false);
             }
-            let (rd_ptr, unit_ptr) = (ptr::from_ref(rd).cast(), ptr::from_ref(&sp.unit).cast());
-            if !cube.is_null() && pg::offer(cube.cast(), rd_ptr, src.cast(), unit_ptr)? != 0 {
-                continue;
+            if let Some(handle) = cube.cast_mut().cast::<sift_abi::handles::SiftF1UnitSink>().as_mut() {
+                let unit = crate::engine::stored::UnitReader::new(ptr::from_ref(rd).cast(), src.cast(), &sp.unit);
+                if crate::engine::sink::offer(Some(crate::engine::sink::from_handle(handle)), &unit)? {
+                    continue;
+                }
             }
             let unit = sp.unit;
             if unit.nsu > 0 {

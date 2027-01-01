@@ -1,6 +1,7 @@
-use crate::abi::bm::{SIFT_COL_CUT_MAX, SiftColFillC, SiftColFirstUnitFn, SiftColSBRefC, SiftMemTrackerC, VersUnitC};
+use crate::abi::bm::{SIFT_COL_CUT_MAX, SiftColFillC, SiftColSBRefC, SiftMemTrackerC, VersUnitC};
 use crate::core::SiftCZoneC;
 use crate::core::batch_dead::SiftColFoundViewC;
+use crate::core::order_bound::SiftBoundC;
 use crate::core::spool::SiftEntSetC;
 use crate::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
 use crate::seg_write::groups::KeyGroups;
@@ -134,8 +135,8 @@ pub struct ColSegWriter {
     pub(crate) cut: [c_int; SIFT_COL_CUT_MAX],
     pub(crate) aim_rows: u32,
     pub(crate) keyed: bool,
-    pub(crate) first_fn: SiftColFirstUnitFn,
-    pub(crate) first_arg: *mut c_void,
+    /// The bound of the first unit of a keyed segment.
+    pub(crate) first_lo: Option<SiftBoundC>,
     pub(crate) format: u8,
     pub(crate) setting: u8,
     pub(crate) set: Vec<SetAcc>,
@@ -192,10 +193,6 @@ pub fn sift_colw_full(w: &mut ColSegWriter) -> bool {
         let pressure = crate::abi::bm::sift_r3_mem_pressure(&mut w.tracker, true);
         pressure >= crate::abi::bm::SOFT_MEMORY_PRESSURE || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
     }
-}
-pub unsafe fn sift_colw_on_first_unit(w: &mut ColSegWriter, fn_ptr: SiftColFirstUnitFn, arg: *mut c_void) {
-    w.first_fn = fn_ptr;
-    w.first_arg = arg;
 }
 pub fn sift_colw_entry_leaves(spec: &SiftCPaggSpecC, ncols: c_int, ords: &mut c_int) -> c_int {
     let (mut leaves, mut nords) = (0i32, 0i32);

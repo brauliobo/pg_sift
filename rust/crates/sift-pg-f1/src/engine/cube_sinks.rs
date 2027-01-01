@@ -1,9 +1,10 @@
 use crate::engine::cube_abi::*;
-use crate::engine::cube_orch::{CubeState, cube_of};
+use crate::engine::cube_orch::CubeState;
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::cube::bind_dict_count;
 use crate::engine::preagg_orch::GroupFold;
 use crate::engine::pred::{Pred, rollup_passes};
+use crate::engine::sink::{self, SinkRef, UnitSink};
 use crate::engine::stored::{
     GroupTable, Groups, Presence, Rollup, ScanStats, SegmentId, UnitReader, Value, VectorBatch,
 };
@@ -11,10 +12,10 @@ use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SIFT_VEC_LEN;
 use sift_abi::col::SIFT_COL_CMP_CONTAINS;
+use sift_abi::handles::SiftF1UnitSink;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_col::engine::preagg_eval::{expand_presence_chunks, rollup_collect_dims, rollup_map_dims};
 use sift_host::SiftError;
@@ -34,17 +35,17 @@ impl GroupRef {
     }
 }
 /// Answers a whole segment at its first unit with one count, and passes on what it cannot count.
-pub(super) struct SegCountState {
-    next: *const SiftF1UnitSinkC,
+pub(super) struct SegCountState<'a> {
+    next: Option<SinkRef<'a>>,
     group: GroupRef,
     stats: ScanStats,
     counted: Vec<SegmentId>,
     read: Vec<SegmentId>,
 }
-impl SegCountState {
+impl<'a> SegCountState<'a> {
     /// # Safety
-    /// `next` is null or a sink, and the pipe of `group` a pipe, that outlives the value.
-    pub(super) const unsafe fn new(next: *const SiftF1UnitSinkC, group: GroupRef, stats: ScanStats) -> Self {
+    /// The pipe of `group` is a pipe that outlives the value.
+    pub(super) const unsafe fn new(next: Option<SinkRef<'a>>, group: GroupRef, stats: ScanStats) -> Self {
         Self { next, group, stats, counted: Vec::new(), read: Vec::new() }
     }
     pub(super) fn offer(
@@ -54,11 +55,11 @@ impl SegCountState {
     ) -> Result<bool, SiftError> {
         let group = self.group.get();
         let segment = unit.segment()?.filter(|segment| !self.read.contains(segment) && group.takes_cells());
-        let Some(segment) = segment else { return unsafe { unit.offer_to(self.next) } };
+        let Some(segment) = segment else { return sink::offer(self.next.as_deref_mut(), unit) };
         if !self.counted.contains(&segment) {
             let Some(rows) = count()? else {
                 self.read.push(segment);
-                return unsafe { unit.offer_to(self.next) };
+                return sink::offer(self.next.as_deref_mut(), unit);
             };
             self.counted.push(segment);
             group.merge(&mut [], &[Acc { n: rows as i64, ..Acc::default() }], 1)?;
@@ -185,17 +186,16 @@ pub(super) fn merge_presence(
     merged
 }
 /// Answers a segment from its table of keys, and gives the units of the others to the cube sink.
-struct KtabState {
-    sink: SiftF1UnitSinkC,
-    cube: *mut CubeState,
+struct KtabState<'a> {
+    cube: &'a mut CubeState,
     stats: ScanStats,
     leaf: c_int,
     answered: Vec<SegmentId>,
     read: Vec<SegmentId>,
 }
-impl KtabState {
-    fn offer(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
-        let cube = unsafe { &mut *self.cube };
+impl UnitSink for KtabState<'_> {
+    fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
+        let cube = &mut *self.cube;
         let Some(segment) = unit.segment()?.filter(|segment| !self.read.contains(segment)) else {
             return cube.offer(unit);
         };
@@ -214,88 +214,62 @@ impl KtabState {
         Ok(true)
     }
 }
-struct DictCountState {
-    sink: SiftF1UnitSinkC,
-    seg: SegCountState,
+struct DictCountState<'a> {
+    seg: SegCountState<'a>,
     leaf: c_int,
     op: c_int,
     text: Vec<u8>,
 }
 /// # Safety
-/// `cube` is null or the sink of a cube that lives as long as `cx`, with nobody else holding a reference to its state.
-pub(crate) unsafe fn sift_rs_f1_ktab_begin(
+/// `cube` is the sink of a cube that lives as long as `cx`, with nobody else holding a reference to it.
+pub(crate) unsafe fn sift_rs_f1_ktab_begin<'a>(
     stats: ScanStats,
-    cx: &HostMemCtx,
-    cube: *mut SiftF1UnitSinkC,
+    cx: &'a HostMemCtx,
+    cube: &'a mut SiftF1UnitSink,
     has_segment_groups: bool,
-    offer: UnitOffer,
-) -> Result<*mut SiftF1UnitSinkC, SiftError> {
+) -> Result<&'a mut SiftF1UnitSink, SiftError> {
     unsafe {
-        if cube.is_null() || !has_segment_groups {
+        if !has_segment_groups {
             return Ok(cube);
         }
-        let state = cube_of(cube);
-        let leaf = state.segment_leaf();
+        let leaf = sink::from_handle(&mut *cube).cube().map_or(-1, |state| state.segment_leaf());
         if leaf < 0 {
             return Ok(cube);
         }
-        let raw = register_box(
-            Some(cx),
-            KtabState {
-                sink: SiftF1UnitSinkC { offer: Some(offer), arg: ptr::null_mut() },
-                cube: state,
-                stats,
-                leaf,
-                answered: Vec::new(),
-                read: Vec::new(),
-            },
-        )?;
-        (*raw).sink.arg = raw.cast();
-        Ok(&raw mut (*raw).sink)
+        let Some(cube) = sink::from_handle(cube).cube() else {
+            return Err(SiftError::invariant("a key table needs the sink of a cube"));
+        };
+        let state = KtabState { cube, stats, leaf, answered: Vec::new(), read: Vec::new() };
+        sink::hold(McxtRef::from_raw(cx.as_ptr()), state)
     }
 }
-/// # Safety
-/// `arg` is the state of a live sink of `sift_rs_f1_ktab_begin`.
-pub(crate) unsafe fn sift_rs_f1_ktab_offer(
-    arg: *mut core::ffi::c_void,
-    unit: &UnitReader<'_>,
-) -> Result<bool, SiftError> {
-    unsafe { &mut *arg.cast::<KtabState>() }.offer(unit)
+impl UnitSink for DictCountState<'_> {
+    fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
+        let Self { seg, leaf, op, text } = self;
+        seg.offer(unit, || unit.segment_count(*leaf, *op, text))
+    }
 }
 /// # Safety
 /// `a` and `scan` are the live arguments of a scan; `cx` and `next` live as long as the sink is used.
-pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
+pub(crate) unsafe fn sift_rs_f1_dict_count_begin<'a>(
     a: &SiftSrcFoldArgsC,
-    scan: *const crate::abi::ws::SiftF1ScanC,
-    cx: &HostMemCtx,
-    next: *mut SiftF1UnitSinkC,
-) -> Result<*mut SiftF1UnitSinkC, SiftError> {
+    scan: Option<&crate::abi::ws::SiftF1ScanC>,
+    cx: &'a HostMemCtx,
+    next: Option<&'a mut SiftF1UnitSink>,
+) -> Result<Option<&'a mut SiftF1UnitSink>, SiftError> {
     unsafe {
-        let bound = bind_dict_count(a, scan.as_ref(), McxtRef::from_raw(cx.as_ptr()))?
+        let bound = bind_dict_count(a, scan, McxtRef::from_raw(cx.as_ptr()))?
             .filter(|bound| bound.test.op != SIFT_COL_CMP_CONTAINS as c_int);
         let Some(bound) = bound else { return Ok(next) };
-        let raw = register_box(
-            Some(cx),
-            DictCountState {
-                sink: SiftF1UnitSinkC { offer: Some(bound.offer), arg: ptr::null_mut() },
-                seg: SegCountState::new(next, GroupRef::Direct(bound.group), bound.stats),
-                leaf: bound.test.leaf,
-                op: bound.test.op,
-                text: bound.test.text,
-            },
-        )?;
-        (*raw).sink.arg = raw.cast();
-        Ok(&raw mut (*raw).sink)
+        let next = next.map(|next| sink::from_handle(next));
+        let state = DictCountState {
+            seg: SegCountState::new(next, GroupRef::Direct(bound.group), bound.stats),
+            leaf: bound.test.leaf,
+            op: bound.test.op,
+            text: bound.test.text,
+        };
+        sink::hold(McxtRef::from_raw(cx.as_ptr()), state).map(Some)
     }
-}
-/// # Safety
-/// `arg` is the state of a live sink of `sift_rs_f1_dict_count_begin`.
-pub(crate) unsafe fn sift_rs_f1_dc_offer(
-    arg: *mut core::ffi::c_void,
-    unit: &UnitReader<'_>,
-) -> Result<bool, SiftError> {
-    let DictCountState { seg, leaf, op, text, .. } = unsafe { &mut *arg.cast::<DictCountState>() };
-    seg.offer(unit, || unit.segment_count(*leaf, *op, text))
 }
 /// The share of the units that the rollups of an index answer for this cube.
 ///

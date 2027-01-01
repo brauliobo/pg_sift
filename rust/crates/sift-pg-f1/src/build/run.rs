@@ -1,18 +1,17 @@
 //! Format 1 build orchestration, run compaction picker, open-unit & spill sizing
 //! (`src/col/f1/build/{build,run,open,spill}.c` cutover).
 
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ffi::{CStr, c_int};
 
 use crate::bm25::SiftSegEntry;
 use crate::build::{PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE, SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
 
-pub fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
+pub fn sift_rs_col_ambuildphasename(phase: i64) -> Option<&'static CStr> {
     match phase {
-        PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE => c"initializing".as_ptr(),
-        SIFT_COL_PHASE_SCAN => c"scanning table".as_ptr(),
-        SIFT_COL_PHASE_WRITE => c"writing segments".as_ptr(),
-        _ => ptr::null(),
+        PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE => Some(c"initializing"),
+        SIFT_COL_PHASE_SCAN => Some(c"scanning table"),
+        SIFT_COL_PHASE_WRITE => Some(c"writing segments"),
+        _ => None,
     }
 }
 
@@ -32,101 +31,72 @@ pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
 
 /// Pure-Rust level compaction picker for `run.c:compact()`.
 /// Returns the number of segments picked into `pick_out[0..32]` and the output `level_out`.
-///
-/// # Safety
-/// `segs`, `lvl`, `pick_out`, `level_out` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_colb_compact_pick(
-    segs: *const SiftSegEntry,
-    lvl: *const u8,
-    nsegs: c_int,
+pub fn sift_rs_colb_compact_pick(
+    seg_s: &[SiftSegEntry],
+    lvl_s: &[u8],
     maxruns: c_int,
     budget: usize,
     pick_out: &mut [c_int],
     level_out: &mut c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let nsegs_u = nsegs.max(0) as usize;
-        if nsegs_u < 2 || segs.is_null() || lvl.is_null() {
-            return 0;
-        }
-        let (seg_s, lvl_s) = (crate::guard::opt_slice(segs, nsegs_u), crate::guard::opt_slice(lvl, nsegs_u));
-        let fan = ((maxruns - 1) / 4).clamp(2, 32) as usize;
+    let nsegs_u = seg_s.len();
+    if nsegs_u < 2 || lvl_s.len() < nsegs_u {
+        return 0;
+    }
+    let fan = ((maxruns - 1) / 4).clamp(2, 32) as usize;
 
-        let mut count = [0usize; 16];
-        for &l in lvl_s {
-            count[usize::from(l.min(15))] += 1;
+    let mut count = [0usize; 16];
+    for &l in lvl_s {
+        count[usize::from(l.min(15))] += 1;
+    }
+    let mut level: i32 = -1;
+    for (l, &c) in count.iter().enumerate() {
+        if c >= fan {
+            level = l as i32;
+            break;
         }
-        let mut level: i32 = -1;
-        for (l, &c) in count.iter().enumerate() {
-            if c >= fan {
-                level = l as i32;
+    }
+
+    let mut pick = [0i32; 32];
+    let mut n = 0usize;
+    if level >= 0 {
+        let mut bytes: u64 = 0;
+        let max_take = fan.min(count[level as usize]);
+        let limit = (2 * budget) as u64;
+        for i in 0..nsegs_u {
+            if n >= max_take {
                 break;
             }
-        }
-
-        let mut pick = [0i32; 32];
-        let mut n = 0usize;
-        if level >= 0 {
-            let mut bytes: u64 = 0;
-            let max_take = fan.min(count[level as usize]);
-            let limit = (2 * budget) as u64;
-            for i in 0..nsegs_u {
-                if n >= max_take {
+            if i32::from(lvl_s[i]) == level {
+                if n >= 2 && 4 * bytes.saturating_add(seg_s[i].bytes) > limit {
                     break;
                 }
-                if i32::from(lvl_s[i]) == level {
-                    if n >= 2 && 4 * bytes.saturating_add(seg_s[i].bytes) > limit {
-                        break;
-                    }
-                    bytes = bytes.saturating_add(seg_s[i].bytes);
-                    pick[n] = i as i32;
-                    n += 1;
-                }
-            }
-        } else {
-            for k in 0..2 {
-                let mut low: i32 = -1;
-                for i in 0..nsegs_u {
-                    if (k == 0 || i as i32 != pick[0]) && (low < 0 || lvl_s[i] < lvl_s[low as usize]) {
-                        low = i as i32;
-                    }
-                }
-                pick[n] = low;
+                bytes = bytes.saturating_add(seg_s[i].bytes);
+                pick[n] = i as i32;
                 n += 1;
             }
-            level = i32::from(lvl_s[pick[0] as usize].max(lvl_s[pick[1] as usize]));
-            if pick[0] > pick[1] {
-                pick.swap(0, 1);
+        }
+    } else {
+        for k in 0..2 {
+            let mut low: i32 = -1;
+            for i in 0..nsegs_u {
+                if (k == 0 || i as i32 != pick[0]) && (low < 0 || lvl_s[i] < lvl_s[low as usize]) {
+                    low = i as i32;
+                }
             }
+            pick[n] = low;
+            n += 1;
         }
-
-        for (i, &val) in pick.iter().enumerate().take(n) {
-            pick_out[i] = val;
-        }
-        *level_out = level;
-
-        n as i32
-    }
-}
-
-/// Pure-Rust open-unit victim selector (largest open unit by bytes).
-///
-/// # Safety
-/// `cx_ptrs`, `bytes` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_colb_open_victim(cx_ptrs: *const *mut c_void, bytes: &[usize], n: c_int) -> c_int {
-    let nu = n.max(0) as usize;
-    if nu == 0 || cx_ptrs.is_null() || bytes.is_empty() {
-        return -1;
-    }
-    // SAFETY: slices have length `nu`.
-    // SAFETY: slice has length `nu`.
-    let (cxs, bts) = unsafe { (crate::guard::opt_slice(cx_ptrs, nu), bytes) };
-    let mut v: c_int = -1;
-    for i in 0..nu {
-        if !cxs[i].is_null() && (v < 0 || bts[i] > bts[v as usize]) {
-            v = i as i32;
+        level = i32::from(lvl_s[pick[0] as usize].max(lvl_s[pick[1] as usize]));
+        if pick[0] > pick[1] {
+            pick.swap(0, 1);
         }
     }
-    v
+
+    for (i, &val) in pick.iter().enumerate().take(n) {
+        pick_out[i] = val;
+    }
+    *level_out = level;
+
+    n as i32
 }

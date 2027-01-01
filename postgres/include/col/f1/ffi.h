@@ -446,11 +446,7 @@ typedef struct SiftF1TypeTest
 	bool		rootless;
 } SiftF1TypeTest;
 #define SIFT_F1_MAX_TYPE_TESTS	8
-typedef struct SiftF1UnitSink
-{
-	bool		(*offer) (void *arg, const SiftF1ReaderOps *rd, void *src, const SiftSrcUnit *unit);
-	void	   *arg;
-} SiftF1UnitSink;
+typedef struct SiftF1UnitSink SiftF1UnitSink;
 #define SIFT_F1_MAX_ELEM_COLS	16	/* the columns of the elements of a shredded array a source reads (SIFT_AGG_XELEM_COLS of the engine) */
 #define SIFT_F1_MAX_ELEM_ARRAYS	4	/* the shredded arrays of a row a source reads (SIFT_AGG_XSTREAMS of the engine) */
 StaticAssertDecl(SIFT_F1_MAX_ELEM_COLS == SIFT_AGG_XELEM_COLS, "the element columns of a source are those of the unnest");

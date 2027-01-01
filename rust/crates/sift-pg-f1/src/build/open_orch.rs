@@ -1,6 +1,10 @@
+use crate::abi::bm::SiftColFillC;
 use crate::bm25::SiftSegEntry;
+use crate::build::pg::choices_par::sift_colb_peak_note;
+use crate::build::pg::ops::ColBuild;
+use crate::build::pg::spill::colb_segs_room;
 use crate::build::ranges::{sift_rs_colb_range_of_key, sift_rs_colb_ranges_isolate};
-use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_compact_pick, sift_rs_colb_open_victim};
+use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_compact_pick};
 use crate::build::{ColRangesC, SIFT_BUILD_SOURCE_HEAP, sift_col_build_source};
 use crate::col::pg_prim::{
     sift_cpg_mcxt_create, sift_cpg_mem_assert, sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_wt_release,
@@ -22,8 +26,10 @@ use crate::root::am::sift_col_format_minor;
 use crate::root::rowfile::{PackedRowFile, Sink};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
+use crate::seg_write::begin::SegWriter;
 use crate::seg_write::finish::sift_rs_colw_finish;
-use crate::seg_write::types::{ColSegWriter, sift_colw_full, sift_colw_set_index_rows};
+use crate::seg_write::sift_rs_colw_set_fill;
+use crate::seg_write::types::{sift_colw_full, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_set_arrival, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -31,9 +37,10 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_VARLENA};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_codec::f8_key;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 use sift_pg_base::zero::FromZeros;
@@ -57,50 +64,38 @@ pub fn sift_rs_colb_key_of(def: &SiftColDef, v: &SiftColValueC) -> i64 {
     let (d, vr) = (def, v);
     if d.store == SIFT_COLS_INT { vr.v as i64 } else { crun_key(d, f8_key(f64::from_bits(vr.v as u64))) }
 }
-pub(crate) unsafe fn sift_rs_colb_range_of_val(g: &ColRangesC, v: *const SiftColValueC) -> c_int {
-    unsafe {
-        let (gr, vr) = (&*g, &*v);
-        if vr.isnull || vr.overflow {
-            gr.n - 1
-        } else {
-            let k = sift_rs_colb_key_of(&*gr.def.cast::<SiftColDef>(), &*v);
-            sift_rs_colb_range_of_key(g, k)
-        }
+pub(crate) unsafe fn sift_rs_colb_range_of_val(g: &ColRangesC, v: &SiftColValueC) -> c_int {
+    if v.isnull || v.overflow {
+        return g.n - 1;
     }
+    unsafe { sift_rs_colb_range_of_key(g, sift_rs_colb_key_of(&*g.def.cast::<SiftColDef>(), v)) }
 }
-pub(crate) unsafe fn sift_rs_colb_range_of_row(g: *const ColRangesC, batch: *const SiftColBatchC, r: u32) -> c_int {
+pub(crate) unsafe fn sift_rs_colb_range_of_row(gr: &ColRangesC, batch: &SiftColBatchC, r: u32) -> c_int {
     unsafe {
-        let gr = &*g;
-        let kv = &*(*batch).col.add(gr.leaf as usize);
+        let kv = &*batch.col.add(gr.leaf as usize);
         let bit = |p: *const u64| -> bool { !p.is_null() && ((*p.add((r >> 6) as usize)) >> (r & 63)) & 1 != 0 };
         if bit(kv.nulls) || bit(kv.ovf) {
             gr.n - 1
         } else {
             let (d, k) = (&*gr.def.cast::<SiftColDef>(), *kv.key.add(r as usize));
-            sift_rs_colb_range_of_key(&*g, crun_key(d, k))
+            sift_rs_colb_range_of_key(gr, crun_key(d, k))
         }
     }
 }
-pub unsafe fn sift_rs_colb_key_leaf(sc: *const SiftColSchema, cut: *const c_int, ncut: c_int) -> c_int {
-    unsafe {
-        if ncut <= 0 || sc.is_null() || cut.is_null() {
-            return -1;
-        }
-        let l = *cut;
-        let def = &(*sc).cols()[l as usize];
-        if def.parent >= 0
-            || (def.store != SIFT_COLS_INT && def.store != SIFT_COLS_F4 && def.store != SIFT_COLS_F8)
-            || col_def_value_lanes(def) > 1
-        {
-            return -1;
-        }
-        l
+pub fn sift_rs_colb_key_leaf(sc: &SiftColSchema, cut: &[c_int]) -> c_int {
+    let Some(&l) = cut.first() else { return -1 };
+    let def = &sc.cols()[l as usize];
+    if def.parent >= 0
+        || (def.store != SIFT_COLS_INT && def.store != SIFT_COLS_F4 && def.store != SIFT_COLS_F8)
+        || col_def_value_lanes(def) > 1
+    {
+        return -1;
     }
+    l
 }
-pub unsafe fn sift_rs_colb_spill_leaf_of(
-    sc: *const SiftColSchema,
-    cut: *const c_int,
-    ncut: c_int,
+pub fn sift_rs_colb_spill_leaf_of(
+    sc: &SiftColSchema,
+    cut: &[c_int],
     nblocks: u64,
     total_rows: u64,
     budget: usize,
@@ -112,7 +107,7 @@ pub unsafe fn sift_rs_colb_spill_leaf_of(
     if total_rows == 0 || nblocks.saturating_mul(SIFT_BLKSZ) < (budget as u64) / 2 {
         return -1;
     }
-    unsafe { sift_rs_colb_key_leaf(sc, cut, ncut) }
+    sift_rs_colb_key_leaf(sc, cut)
 }
 pub fn sift_rs_colb_open_allowed(shared: bool, scope_leaf: c_int, has_btree: bool) -> bool {
     if shared || scope_leaf >= 0 || has_btree || sift_col_build_source.load(Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP
@@ -161,9 +156,14 @@ pub struct BuildWriterEnvC {
     pub segcap: *mut c_int,
     pub segs_fixed: bool,
     pub maxruns: c_int,
-    pub peak_cb: Option<unsafe fn()>,
-    pub room_cb: unsafe fn(ctx: *mut c_void, n: c_int, err: *mut SiftErrBuf) -> SiftStatus,
-    pub room_ctx: *mut c_void,
+    pub(crate) owner: *mut ColBuild,
+}
+impl BuildWriterEnvC {
+    /// # Safety
+    /// `cut` has `ncut` entries.
+    unsafe fn cut(&self) -> &[c_int] {
+        unsafe { sift_pg_base::guard::opt_slice(self.cut, self.ncut.max(0) as usize) }
+    }
 }
 unsafe fn next_gen(env: &BuildWriterEnvC) -> Result<u64, SiftError> {
     unsafe {
@@ -180,42 +180,39 @@ unsafe fn open_writer(
     budget: usize,
     keyed: bool,
     format: c_int,
-) -> Result<(*mut ColSegWriter, *mut HostMemCtx), SiftError> {
+) -> Result<SegWriter<'static>, SiftError> {
     unsafe {
-        let wcxt = crate::common::allocset_create(Some(&*parent), c"sift_col build segment")?;
-        let seg_gen = next_gen(env)?;
-        let w = begin_colw_gen(
-            sift_pg_base::pg::borrow::PgRef::from_raw(env.wt),
-            seg_gen,
+        let mut w = SegWriter::begin(
+            env.wt,
+            next_gen(env)?,
             &*env.schema,
-            sift_pg_base::pg::borrow::PgRef::from_raw(env.policy.cast_mut()),
+            env.policy.cast(),
             format,
-            sift_pg_base::pg::context(wcxt),
+            sift_pg_base::pg::context(parent.as_ptr()),
             budget,
-            sift_pg_base::pg::borrow::PgRef::from_raw(env.fill),
         )?;
-        sift_colw_set_index_rows(w, env.total_rows);
-        sift_rs_colw_set_preagg(w, &*env.pagg)?;
-        if keyed {
-            sift_rs_colw_set_keyed(w, env.aim, sift_pg_base::guard::opt_slice(env.cut, (env.ncut).max(0) as usize))?;
+        if !env.fill.is_null() {
+            sift_rs_colw_set_fill(&mut w, env.fill.cast::<SiftColFillC>().as_mut())?;
         }
-        Ok((w, wcxt))
+        sift_colw_set_index_rows(&mut w, env.total_rows);
+        sift_rs_colw_set_preagg(&mut w, &*env.pagg)?;
+        if keyed {
+            let cut = env.cut();
+            sift_rs_colw_set_keyed(&mut w, env.aim, cut)?;
+        }
+        Ok(w)
     }
 }
-unsafe fn finish_writer(env: &BuildWriterEnvC, w: *mut ColSegWriter, wcxt: *mut HostMemCtx) -> Result<(), SiftError> {
+unsafe fn finish_writer(env: &BuildWriterEnvC, w: SegWriter<'_>) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::host_result!((env.room_cb)(env.room_ctx, 1))?;
-        if let Some(cb) = env.peak_cb {
-            cb();
-        }
+        colb_segs_room(&mut *env.owner, 1)?;
+        sift_colb_peak_note();
         let idx = *env.nsegs;
         let dst = (*env.segs).add(idx as usize);
-        sift_rs_colw_finish(&mut *w, &mut *dst)?;
+        w.finish(&mut *dst)?;
         *env.nsegs = idx + 1;
-        if let Some(cb) = env.peak_cb {
-            cb();
-        }
-        host_mcxt_delete(wcxt)
+        sift_colb_peak_note();
+        Ok(())
     }
 }
 pub(crate) fn sift_rs_colb_make_room(env: &BuildWriterEnvC) -> Result<(), SiftError> {
@@ -229,9 +226,8 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
             let mut level: c_int = 0;
             let cur_nsegs = *env.nsegs;
             let n = sift_rs_colb_compact_pick(
-                *env.segs,
-                env.lvl,
-                cur_nsegs,
+                opt_slice(*env.segs, cur_nsegs.max(0) as usize),
+                opt_slice(env.lvl, cur_nsegs.max(0) as usize),
                 env.maxruns,
                 env.budget,
                 &mut pick,
@@ -274,11 +270,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 )?;
                 sift_rs_colw_set_preagg(w, &*env.pagg)?;
                 sift_colw_set_index_rows(w, env.total_rows);
-                sift_rs_colw_set_keyed(
-                    w,
-                    env.aim,
-                    sift_pg_base::guard::opt_slice(env.cut, (env.ncut).max(0) as usize),
-                )?;
+                sift_rs_colw_set_keyed(w, env.aim, env.cut())?;
                 sift_rs_colk_streams(
                     stream.as_mut_ptr(),
                     segs.as_ptr(),
@@ -290,7 +282,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 )?;
                 let urows = sift_colk_unit_rows(env.aim);
                 colk_merge_rs(
-                    w,
+                    crate::order::UnitSink::One(&mut *w),
                     in_ents[0].as_ptr(),
                     segs.as_ptr(),
                     n as i32,
@@ -301,7 +293,6 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     urows,
                     (env.budget / 1024) as u64,
                     sift_pg_base::pg::context(cx),
-                    None,
                     0,
                     1,
                     0,
@@ -371,8 +362,7 @@ pub struct ColOpenRs {
     pcx: *mut HostMemCtx,
     ucx: *mut HostMemCtx,
     xcx: *mut HostMemCtx,
-    wcxt: *mut HostMemCtx,
-    w: *mut ColSegWriter,
+    w: Option<SegWriter<'static>>,
     #[cfg(feature = "testing")]
     nsingle: c_int,
     rows: u64,
@@ -474,8 +464,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
             pcx,
             ucx,
             xcx,
-            wcxt: ptr::null_mut(),
-            w: ptr::null_mut(),
+            w: None,
             #[cfg(feature = "testing")]
             nsingle,
             rows: 0,
@@ -493,13 +482,16 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         let cur = MemoryContextMemAllocated(o.cx[i], false);
         o.total = o.total.wrapping_add(cur).wrapping_sub(o.bytes[i]);
         o.bytes[i] = cur;
-        if o.w.is_null() {
-            let fmt = sift_col_format_minor.load(Ordering::Relaxed);
-            let (w, wcxt) = open_writer(env, sift_pg_base::pg::context(env.cxt), o.wbudget, true, fmt)?;
-            sift_rs_colw_set_arrival(&mut *w)?;
-            o.w = w;
-            o.wcxt = wcxt;
-        }
+        let mut w = match o.w.take() {
+            Some(w) => w,
+            None => {
+                let fmt = sift_col_format_minor.load(Ordering::Relaxed);
+                let mut w = open_writer(env, sift_pg_base::pg::context(env.cxt), o.wbudget, true, fmt)?;
+                sift_rs_colw_set_arrival(&mut w)?;
+                w
+            }
+        };
+        let wcxt = w.context().as_ptr();
         let x = sift_cbatch_create(o.xcx, env.schema);
         (*x).keyed = true;
         (*x).unsorted = true;
@@ -510,7 +502,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         }
         drop(_old_mcxt);
         o.units += 1;
-        let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(o.wcxt);
+        let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(wcxt);
         let urows = o.unit_rows.max(o.nrows[i]);
         let write_res = (|| -> Result<(), SiftError> {
             let mut written = 0i32;
@@ -519,7 +511,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
             for _ in 0..passes {
                 let ub = *env.unit_base;
                 sift_rs_colk_write(
-                    o.w,
+                    ptr::from_mut(&mut *w),
                     x_arr.as_ptr(),
                     1,
                     env.schema,
@@ -536,25 +528,24 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         })();
         drop(_old2_mcxt);
         write_res?;
-        o.wpeak = o.wpeak.max(MemoryContextMemAllocated(o.wcxt, true));
+        o.wpeak = o.wpeak.max(MemoryContextMemAllocated(wcxt, true));
         o.upeak = o.upeak.max(MemoryContextMemAllocated(o.ucx, true));
         o.xpeak = o.xpeak.max(MemoryContextMemAllocated(o.xcx, true));
         host_mcxt_reset(o.ucx)?;
         host_mcxt_reset(o.xcx)?;
-        if let Some(cb) = env.peak_cb {
-            cb();
-        }
+        sift_colb_peak_note();
         host_mcxt_delete(o.cx[i])?;
         o.total = o.total.wrapping_sub(o.bytes[i]);
         o.bytes[i] = 0;
         o.pk[i] = ptr::null_mut();
         o.cx[i] = ptr::null_mut();
         o.nrows[i] = 0;
-        if sift_colw_full(&mut *o.w) {
-            finish_writer(env, o.w, o.wcxt.cast())?;
+        if sift_colw_full(&mut w) {
+            finish_writer(env, w)?;
             *env.lvl.add((*env.nsegs - 1) as usize) = 0;
-            o.w = ptr::null_mut();
             make_room_inner(env)?;
+        } else {
+            o.w = Some(w);
         }
         Ok(())
     }
@@ -565,7 +556,7 @@ pub(crate) unsafe fn open_take_inner(
     row: *const SiftColRowC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut i = sift_rs_colb_range_of_val(&o.g, (*row).val.add(o.g.leaf as usize)).max(0) as usize;
+        let mut i = sift_rs_colb_range_of_val(&o.g, &*(*row).val.add(o.g.leaf as usize)).max(0) as usize;
         if open_mut(1) && (o.rows & 1) != 0 {
             i = 0;
             while !(*o.g.single.add(i)) {
@@ -594,7 +585,8 @@ pub(crate) unsafe fn open_take_inner(
         let lim = if open_mut(4) { 8 * o.cap } else { o.cap };
         while o.total > lim {
             o.evictions += 1;
-            let vic = sift_rs_colb_open_victim(o.cx.as_ptr().cast(), &o.bytes, o.g.n) as usize;
+            let open = (0..o.g.n.max(0) as usize).rev().filter(|&k| !o.cx[k].is_null());
+            let vic = open.max_by_key(|&k| o.bytes[k]).ok_or_else(|| SiftError::invariant("no open unit"))?;
             open_append(env, o, vic)?;
         }
         (host_result!(sift_cpg_mem_assert(c"col_build_open".as_ptr(), &*o.pcx, b1)))?;
@@ -642,8 +634,8 @@ pub(crate) unsafe fn sift_rs_colb_open_finish(env: &BuildWriterEnvC, o: *mut Col
                 }
             }
         }
-        if !ob.w.is_null() {
-            finish_writer(e, ob.w, ob.wcxt.cast())?;
+        if let Some(w) = ob.w.take() {
+            finish_writer(e, w)?;
             *e.lvl.add((*e.nsegs - 1) as usize) = 0;
         }
         #[cfg(feature = "testing")]

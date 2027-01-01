@@ -35,7 +35,7 @@ pub struct ElementScanSpec<'a> {
     pub quals: *const CSiftAggVexpr,
     pub elems: &'a [SiftF1ElemSpecC],
     pub required: *const SiftColPruneC,
-    pub cells: *const c_void,
+    pub cells: Option<&'a sift_abi::handles::SiftF1UnitSink>,
     pub range: Option<&'a SiftF1RangeC>,
     pub tids: Option<(u64, u64)>,
 }
@@ -82,7 +82,7 @@ impl ElementScan {
         scan.range = spec.range.map_or(ptr::null(), ptr::from_ref);
         scan.elem = spec.elems.as_ptr();
         scan.nelem = spec.elems.len() as i32;
-        scan.cube = spec.cells;
+        scan.cube = spec.cells.map_or(ptr::null(), |cells| ptr::from_ref(cells).cast());
         scan.elems = spec.required;
         scan.tid_range = spec.tids.is_some();
         (scan.tid_lo, scan.tid_hi) = spec.tids.unwrap_or_default();

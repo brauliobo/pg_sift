@@ -3,13 +3,13 @@ use crate::abi::pg_req::F1A_TAG_OPER_EXPR as TAG_OPER_EXPR;
 use crate::abi::pg_req::F1A_TAG_RELABEL as TAG_RELABEL;
 use crate::abi::pg_req::F1A_TAG_VAR as TAG_VAR;
 use crate::abi::pg_req::{ParallelBuild, ParallelJson, ParallelPlanner, RootDescriptor, RootOptions};
-use crate::abi::ws::{SiftF1ScanC, SiftSrcUnitC};
+use crate::abi::ws::SiftF1ScanC;
 use crate::core::store_card::SiftSrcLayoutC;
-use crate::engine::cube_abi::SiftF1UnitSinkC;
 use crate::engine::pagg_sql::sift_rs_col_unit_pagg_sql;
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::preagg_pred::{count_clauses, count_only_reader, heap_att_leaf_impl};
 use crate::engine::preagg_eval::sift_rs_eng_range_narrow_int;
+use crate::engine::sink::{self, SinkRef, UnitSink};
 use crate::engine::stored::UnitReader;
 use crate::engine::{
     BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, SCL_SCALAR, SCV_CODE, SCV_I32, SCV_I64,
@@ -28,6 +28,7 @@ use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2,
     SIFT_COLT_INT4, SIFT_COLT_NUMERIC,
 };
+use sift_abi::handles::SiftF1UnitSink;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -155,9 +156,8 @@ struct SegCount {
     read: *mut sift_abi::PgBitmapset,
 }
 #[allow(missing_debug_implementations)]
-pub struct RangeCount {
-    sink: SiftF1UnitSinkC,
-    next: *const SiftF1UnitSinkC,
+pub struct RangeCount<'a> {
+    next: Option<SinkRef<'a>>,
     group: *mut c_void,
     stats: *mut c_void,
     cx: *mut HostMemCtx,
@@ -165,10 +165,10 @@ pub struct RangeCount {
     range: SiftColRangeC,
     segs: Vec<SegCount>,
 }
-fn rc_offer_impl(c: &mut RangeCount, reader: &UnitReader<'_>) -> Result<bool, SiftError> {
+fn rc_offer_impl(c: &mut RangeCount<'_>, reader: &UnitReader<'_>) -> Result<bool, SiftError> {
     let (rd, src, unit) = reader.raw_parts();
     let u = unsafe { &*unit };
-    let next_call = |c: &RangeCount| unsafe { reader.offer_to(c.next) };
+    let next_call = |c: &mut RangeCount<'_>| sink::offer(c.next.as_deref_mut(), reader);
     let Some(seg) = reader.segment()? else { return next_call(c) };
     let pos = c.segs.iter().position(|it| it.seg == seg);
     let idx = if let Some(p) = pos {
@@ -224,7 +224,7 @@ fn rc_str_side(range: &mut SiftColRangeC, upper: bool, bytes: &[u8], exclusive: 
     }
 }
 unsafe fn rc_bind(
-    c: &mut RangeCount,
+    c: &mut RangeCount<'_>,
     host: &HostRel,
     lay: &SiftSrcLayoutC,
     clause: PgRef<'_, Node>,
@@ -319,11 +319,11 @@ unsafe fn rc_bind(
         Ok(true)
     }
 }
-unsafe fn bind_range_count(
+unsafe fn bind_range_count<'a>(
     a: &SiftSrcFoldArgsC,
     scan: Option<&SiftF1ScanC>,
     cx: McxtRef<'_>,
-) -> Result<Option<RangeCount>, SiftError> {
+) -> Result<Option<RangeCount<'a>>, SiftError> {
     let Some(rd) = (unsafe { count_only_reader(a, scan) }) else { return Ok(None) };
     let caps = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: ptr::from_ref(rd).cast_mut()).try_run()?
@@ -334,8 +334,7 @@ unsafe fn bind_range_count(
     let _in_cx = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
     let lay = unsafe { super::cube::layout_of(a)? };
     let mut rc = RangeCount {
-        sink: SiftF1UnitSinkC { offer: Some(rc_offer_c_tramp), arg: ptr::null_mut() },
-        next: ptr::null(),
+        next: None,
         group: a.group,
         stats: a.stats,
         cx: cx.as_ptr(),
@@ -366,33 +365,21 @@ pub unsafe extern "C" fn sift_f1_range_count_begin(
     a: *const SiftSrcFoldArgsC,
     scan: *const SiftF1ScanC,
     cx: *mut HostMemCtx,
-    next: *mut SiftF1UnitSinkC,
-) -> *mut SiftF1UnitSinkC {
+    next: *mut SiftF1UnitSink,
+) -> *mut SiftF1UnitSink {
     unsafe {
         pg_global::result_out(next, |out| {
             let cx = McxtRef::from_raw(cx);
             if let Some(mut rc) = bind_range_count(&*a, scan.as_ref(), cx)? {
-                rc.next = next;
-                let (raw, _) = crate::pg::mcxt::pg_own_box(cx.as_ptr(), rc)?;
-                (*raw).sink.arg = raw.cast();
-                *out = ptr::addr_of_mut!((*raw).sink);
+                rc.next = next.as_mut().map(|next| sink::from_handle(next));
+                *out = ptr::from_mut(sink::hold(cx, rc)?);
             }
             Ok(())
         })
     }
 }
-unsafe extern "C" fn rc_offer_c_tramp(
-    arg: *mut c_void,
-    rd: *const c_void,
-    src: *mut c_void,
-    unit: *const SiftSrcUnitC,
-) -> bool {
-    let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            out = rc_offer_impl(&mut *arg.cast(), &UnitReader::new(rd, src, &*unit))?;
-            Ok(())
-        });
+impl UnitSink for RangeCount<'_> {
+    fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
+        rc_offer_impl(self, unit)
     }
-    out
 }

@@ -1,16 +1,13 @@
 //! Stored cells of an unnest over Format 1: the sinks that answer a unit without reading its elements.
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::SiftVecC;
-use crate::abi::ws::{SiftF1ElemSpecC, SiftSrcUnitC};
+use crate::abi::ws::SiftF1ElemSpecC;
 use crate::core::ctest::SiftColPredC;
 use crate::core::src_zone::SiftColPruneC;
-use crate::engine::cube_abi::SiftF1UnitSinkC;
-use crate::engine::pg::cube::unit_offer;
 use crate::engine::pg::preagg_pred::preds_of;
+use crate::engine::sink;
 use crate::engine::stored::UnitReader;
-use crate::engine::unnest_driver::{
-    ElementAggregate, UnCubeState, register_count, register_sink, sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer,
-};
+use crate::engine::unnest_driver::{ElementAggregate, UnCubeState, register_count};
 use crate::engine::{
     ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET,
     SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT,
@@ -21,14 +18,14 @@ use crate::host::{sift_agg_class, sift_agg_elem_leaf_pred, sift_agg_ext_required
 use crate::leaf::predicate_hooks::rd_layout_try;
 use crate::store_run::reader_for;
 use crate::table::col::dict::SiftColValueC;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::handles::SiftAggElemEval;
+use sift_abi::handles::SiftF1UnitSink;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
@@ -52,7 +49,7 @@ pub struct CellSinkSpec<'a> {
 pub unsafe fn cell_sink<'a>(
     cx: McxtRef<'a>,
     run: &mut CellSinkSpec<'_>,
-) -> Result<Option<&'a SiftF1UnitSinkC>, SiftError> {
+) -> Result<Option<&'a mut SiftF1UnitSink>, SiftError> {
     unsafe {
         let spec = &*run.emitter.spec.cast::<CSiftAggSpec>();
         let ext = &*spec.ext;
@@ -62,7 +59,7 @@ pub unsafe fn cell_sink<'a>(
             return Ok(cells);
         }
         let Some(pred) = counted_element(cx, spec, ext)? else { return Ok(cells) };
-        Ok(Some(register_count(cx, cells, &*pipe.cast(), run.stats, pred, un_count_offer)?))
+        Ok(Some(register_count(cx, cells, &*pipe.cast(), run.stats, pred)?))
     }
 }
 unsafe fn cube_sink<'a>(
@@ -70,7 +67,7 @@ unsafe fn cube_sink<'a>(
     run: &mut CellSinkSpec<'_>,
     spec: &CSiftAggSpec,
     ext: &CSiftAggExt,
-) -> Result<Option<&'a SiftF1UnitSinkC>, SiftError> {
+) -> Result<Option<&'a mut SiftF1UnitSink>, SiftError> {
     unsafe {
         let functions = [SAGG_E_RECORDSET, SAGG_E_ELEMS_TEXT, ELEM_MEMBERS, ELEM_EACH, ELEM_EACH_TEXT];
         if ext.ndims != 0 || run.elems.image != 0 || !functions.contains(&ext.elem.r#fn) {
@@ -95,7 +92,7 @@ unsafe fn cube_sink<'a>(
             is_f64: sift_agg_class(call.arg.typid) as u32 == SAGG_C_F64,
         });
         let state = UnCubeState::new(run, ext, served.u64s_0, aggregates.collect(), row_preds)?;
-        register_sink(cx, state, un_cube_offer).map(Some)
+        sink::hold(cx, state).map(Some)
     }
 }
 unsafe fn counted_element<'a>(
@@ -240,5 +237,3 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     };
     Ok(r.b0.then_some(r.u64s_0))
 }
-unit_offer!(un_cube_offer, sift_rs_f1_un_cube_offer);
-unit_offer!(un_count_offer, sift_rs_f1_un_cnt_offer);

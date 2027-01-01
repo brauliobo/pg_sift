@@ -1,8 +1,7 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootDescriptor, RootFormat};
 use crate::abi::src::ScanKeyDataC;
-use crate::abi::ws::{SiftCHeadEntC, SiftF1ScanC, SiftSrcUnitC};
+use crate::abi::ws::{SiftCHeadEntC, SiftF1ScanC};
 use crate::core::store_card::SiftSrcLayoutC;
-use crate::engine::cube_abi::SiftF1UnitSinkC;
 use crate::engine::gorder::GWalkRunSpec;
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::gorder::{
@@ -11,6 +10,8 @@ use crate::engine::pg::gorder::{
     WalkHost, WalkShape, Winners, cmp_clause, gord_answered, int_key_type, int_leaf, pin_values, ucol_add,
     walk_shape_init,
 };
+use crate::engine::sink::{HeldSink, UnitSink};
+use crate::engine::stored::UnitReader;
 use crate::engine::{sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range};
 use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::execution_kernels::group_topk::CSiftAggTopKItem;
@@ -126,39 +127,29 @@ unsafe extern "C" fn rows_open_tramp(
     out
 }
 struct HeadSink {
-    sink: SiftF1UnitSinkC,
     rows: *mut c_void,
     stats: *mut CSiftAggScanStats,
     leaf: c_int,
     desc: bool,
     want: u32,
 }
-unsafe extern "C" fn head_offer_tramp(
-    arg: *mut c_void,
-    rd: *const c_void,
-    src: *mut c_void,
-    unit: *const SiftSrcUnitC,
-) -> bool {
-    let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            let h = &mut *arg.cast::<HeadSink>();
+impl UnitSink for HeadSink {
+    fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
+        let (rd, src, unit) = unit.raw_parts();
+        unsafe {
             let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = sift_pg_base::zero::FromZeros::new_zeroed();
-            let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: h.leaf, b1: h.desc, u32s_0: h.want, p3: ents.as_mut_ptr()).try_run()?;
+            let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: self.leaf, b1: self.desc, u32s_0: self.want, p3: ents.as_mut_ptr()).try_run()?;
             if !r.b0 {
-                out = false;
-                return Ok(());
+                return Ok(false);
             }
             let isnull = false;
-            for i in 0..h.want as usize {
-                let _rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: h.rows, p1: ptr::addr_of!(ents[i].key).cast_mut(), p2: ptr::from_ref(&isnull).cast_mut(), u64s_0: ents[i].addr, b1: true).try_run()?;
+            for i in 0..self.want as usize {
+                let _rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: self.rows, p1: ptr::addr_of!(ents[i].key).cast_mut(), p2: ptr::from_ref(&isnull).cast_mut(), u64s_0: ents[i].addr, b1: true).try_run()?;
             }
-            (&mut *h.stats).run_heads += 1;
-            out = true;
-            Ok(())
-        });
+            (&mut *self.stats).run_heads += 1;
+            Ok(true)
+        }
     }
-    out
 }
 pub(crate) unsafe fn run_walk<'a>(
     sh: &WalkShape<'a>,
@@ -431,7 +422,7 @@ pub(crate) unsafe fn finish_order(
     emit.fold.set(fold);
     let spec_keys = &*spec.keys;
     let k0 = &spec_keys[spec.topk_item[0].pos as usize];
-    let mut hs_box: Option<Box<HeadSink>> = None;
+    let mut head: Option<HeldSink<'_>> = None;
     if totals.is_null() && star.is_null() && next_chunk.is_none() {
         if !filtered
             && spec.keys.count() == 1
@@ -447,18 +438,14 @@ pub(crate) unsafe fn finish_order(
             };
             let lay = rlay.p3.cast::<SiftSrcLayoutC>();
             if let Some((leaf, _)) = indexed_leaf(unsafe { &*lay }, k0.attno, false) {
-                let mut h = Box::new(HeadSink {
-                    sink: SiftF1UnitSinkC { offer: Some(head_offer_tramp), arg: ptr::null_mut() },
+                let sink = head.insert(HeldSink::new(HeadSink {
                     rows,
                     stats,
                     leaf,
                     desc: sort_desc(&spec.topk_item[0])?,
                     want: spec.topk,
-                });
-                let hptr: *mut HeadSink = &mut *h;
-                h.sink.arg = hptr.cast();
-                scan.cube = ptr::addr_of!(h.sink).cast();
-                hs_box = Some(h);
+                }));
+                scan.cube = ptr::from_mut(sink.handle()).cast_const().cast();
             }
         }
     }
@@ -490,6 +477,6 @@ pub(crate) unsafe fn finish_order(
         }
     }
     let _rfin = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 2, p0: fold, b0: true).try_run()? };
-    drop(hs_box);
+    drop(head);
     Ok(())
 }

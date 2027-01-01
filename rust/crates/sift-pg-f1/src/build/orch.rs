@@ -31,11 +31,10 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
 #[inline]
 fn key_of_val(def: &SiftColDef, v: &SiftColValueC) -> i64 {
@@ -71,14 +70,8 @@ fn range_of_row(g: &ColRangesC, b: &SiftColBatchC, r: u32) -> usize {
         }
     }
 }
-pub unsafe fn sift_rs_colb_copy_row(
-    sc: *const SiftColSchema,
-    sr: &SiftColRowC,
-    dst: *mut SiftColRowC,
-    mcxt: &HostMemCtx,
-) {
+pub unsafe fn sift_rs_colb_copy_row(sc: &SiftColSchema, sr: &SiftColRowC, dr: &mut SiftColRowC, mcxt: &HostMemCtx) {
     unsafe {
-        let dr = &mut *dst;
         let nc = sr.ncols.max(0) as usize;
         dr.tid = sr.tid;
         dr.ncols = sr.ncols;
@@ -90,7 +83,7 @@ pub unsafe fn sift_rs_colb_copy_row(
         let sr_elems = opt_slice(sr.elem, nc);
         let dr_elems = opt_slice_mut(dr.elem, nc);
         dr_vals.copy_from_slice(sr_vals);
-        for (c, def) in opt_slice((*sc).cols_ptr(), nc).iter().enumerate() {
+        for (c, def) in opt_slice(sc.cols_ptr(), nc).iter().enumerate() {
             if def.parent < 0 {
                 let sv = &sr_vals[c];
                 if def.store == SIFT_COLS_STR && !sv.isnull {
@@ -238,8 +231,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
     rows_cnt: &[u64],
     target: u64,
     batch_io: *mut *mut SiftColBatchC,
-    flush_run_cb: unsafe fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
-    ctx: *mut c_void,
+    mut flush_run: impl FnMut() -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = ng.max(0) as usize;
@@ -293,7 +285,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                                 break;
                             }
                             if u64::from((**batch_io).nrows) >= target {
-                                host_result!(flush_run_cb(ctx))?;
+                                flush_run()?;
                             }
                         }
                         crate::root::chunk_spool::close_spool_inner(sift_pg_base::pg::borrow::PgRef::from_raw(
@@ -311,13 +303,13 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                         };
                         crate::core::batch_copy::batch_add_row(&mut **batch_io, row.raw(), version)?;
                         if u64::from((**batch_io).nrows) >= target {
-                            host_result!(flush_run_cb(ctx))?;
+                            flush_run()?;
                         }
                     }
                     file.close();
                 }
             }
-            host_result!(flush_run_cb(ctx))?;
+            flush_run()?;
             i = j;
         }
         Ok(())

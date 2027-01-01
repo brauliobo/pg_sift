@@ -1,16 +1,18 @@
 use crate::abi::src::SiftVecC;
-use crate::engine::cube_abi::{SiftF1UnitSinkC, UnitOffer, register_box, zero_vec};
+use crate::engine::cube_abi::zero_vec;
 use crate::engine::cube_sinks::{GroupRef, SegCountState};
 use crate::engine::pg::unnest::{CellSinkSpec, ElementEmitter};
 use crate::engine::pred::{Pred, could_leave_out, zone_tests_net};
+use crate::engine::sink::{self, UnitSink};
 use crate::engine::stored::{Rollup, ScanStats, Scratch, UnitReader, Value, VectorBatch};
 use crate::engine::unnest_orch::{RollupBinding, TupleSink, bind_rollup, fold_tuples};
 use crate::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggPipe};
 use crate::root::pg_callbacks::cur_mcxt;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{SIFT_VEC_LEN, SVEC_I64};
+use sift_abi::handles::SiftF1UnitSink;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -153,45 +155,34 @@ impl UnCubeState {
     }
 }
 #[allow(missing_debug_implementations)]
-pub(crate) struct UnCountState {
-    seg: SegCountState,
+pub(crate) struct UnCountState<'a> {
+    seg: SegCountState<'a>,
     test: *const crate::core::ctest::SiftColPredC,
 }
-pub(crate) fn register_sink<T: 'static>(
-    cx: McxtRef<'_>,
-    state: T,
-    offer: UnitOffer,
-) -> Result<&SiftF1UnitSinkC, SiftError> {
-    let arg = register_box(unsafe { cx.as_ptr().cast::<sift_abi::HostMemCtx>().as_ref() }, state)?.cast();
-    Ok(cx.alloc(SiftF1UnitSinkC { offer: Some(offer), arg })?)
+impl UnitSink for UnCubeState {
+    fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
+        self.offer(unit)
+    }
 }
-/// # Safety
-/// `arg` is the state of a live cube sink.
-pub(crate) unsafe fn sift_rs_f1_un_cube_offer(arg: *mut c_void, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
-    unsafe { &mut *arg.cast::<UnCubeState>() }.offer(unit)
-}
-/// # Safety
-/// `next` is null or a sink, `pipe` a pipe and `test` an element test; they and the counters outlive the current context.
-pub(crate) unsafe fn register_count<'a>(
-    cx: McxtRef<'a>,
-    next: Option<&SiftF1UnitSinkC>,
-    pipe: &CSiftAggPipe,
-    stats: &mut crate::execution_kernels::agg_abi::CSiftAggScanStats,
-    test: &crate::core::ctest::SiftColPredC,
-    offer: UnitOffer,
-) -> Result<&'a SiftF1UnitSinkC, SiftError> {
-    unsafe {
-        let seg = SegCountState::new(
-            next.map_or(ptr::null(), ptr::from_ref),
-            GroupRef::Pipe(pipe),
-            ScanStats::new(ptr::from_mut(stats).cast()),
-        );
-        register_sink(cx, UnCountState { seg, test }, offer)
+impl UnitSink for UnCountState<'_> {
+    fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
+        let test = self.test;
+        self.seg.offer(unit, || unsafe { unit.segment_elements(&*test) })
     }
 }
 /// # Safety
-/// `arg` is the state of a live sink of `register_count`.
-pub(crate) unsafe fn sift_rs_f1_un_cnt_offer(arg: *mut c_void, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
-    let UnCountState { seg, test, .. } = unsafe { &mut *arg.cast::<UnCountState>() };
-    seg.offer(unit, || unsafe { unit.segment_elements(&**test) })
+/// `pipe` is a pipe and `test` an element test; they and the counters outlive the current context.
+pub(crate) unsafe fn register_count<'a>(
+    cx: McxtRef<'a>,
+    next: Option<&'a mut SiftF1UnitSink>,
+    pipe: &CSiftAggPipe,
+    stats: &mut crate::execution_kernels::agg_abi::CSiftAggScanStats,
+    test: &crate::core::ctest::SiftColPredC,
+) -> Result<&'a mut SiftF1UnitSink, SiftError> {
+    unsafe {
+        let next = next.map(|next| sink::from_handle(next));
+        let stats = ScanStats::new(ptr::from_mut(stats).cast());
+        let seg = SegCountState::new(next, GroupRef::Pipe(pipe), stats);
+        sink::hold(cx, UnCountState { seg, test })
+    }
 }

@@ -12,9 +12,6 @@ use crate::build::choices_orch::{ScanSums, scan_report};
 use crate::build::open_orch::BuildWriterEnvC;
 use crate::build::pg::btree::{btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb};
 use crate::build::pg::choices_par::sift_colb_peak_note;
-use crate::build::pg::run::{build_cb_impl, colb_flush_batch};
-use crate::build::pg::spill::{colb_segs_room, price_cb_impl, sample_cb_impl, spill_fits_raw, spill_run};
-
 use crate::build::run::sift_rs_col_ambuildphasename;
 pub(crate) use crate::build::{SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
 use crate::core::SiftColBatchC;
@@ -25,7 +22,7 @@ use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{rel_meta_info, xid_op};
 use crate::scope::fill::SiftScopeFillHeadC;
 pub(crate) use crate::seg::SIFT_SB_SHIFT;
-use crate::seg_write::types::ColSegWriter;
+use crate::seg_write::begin::SegWriter;
 use crate::table::col::api::SiftColSchema;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -35,6 +32,7 @@ pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::build_scan::{BuildRows, BuildScan};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_base::sys::pg::IndexBuildResult;
@@ -74,6 +72,13 @@ pub(crate) struct ColRelInfo {
     pub track: bool,
     pub key_cut: bool,
 }
+impl ColRelInfo {
+    /// # Safety
+    /// `cut` has `ncut` entries, as `col_rel_info` leaves it.
+    pub(crate) unsafe fn cut(&self) -> &[c_int] {
+        unsafe { sift_pg_base::guard::opt_slice(self.cut, self.ncut.max(0) as usize) }
+    }
+}
 pub(crate) fn col_rel_info(index: &HostRel, private_cx: Option<McxtRef<'_>>) -> Result<ColRelInfo, SiftError> {
     let cx_p = private_cx.map_or(ptr::null_mut(), |m| m.as_ptr());
     let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: cx_p, b0: private_cx.is_some());
@@ -97,13 +102,13 @@ pub(crate) fn col_rel_info(index: &HostRel, private_cx: Option<McxtRef<'_>>) -> 
 }
 pub(crate) unsafe fn pg_make_row(
     col_rel: *mut c_void,
-    tid: *const CItemPointerData,
-    values: *const usize,
-    isnull: *const bool,
+    tid: &CItemPointerData,
+    values: &[usize],
+    nulls: &[bool],
     row: *mut SiftColRowC,
     mcxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut(), p3: values.cast_mut(), p4: isnull.cast_mut(), p5: row, p6: mcxt.as_ptr());
+    let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: ptr::from_ref(tid).cast_mut(), p3: values.as_ptr().cast_mut(), p4: nulls.as_ptr().cast_mut(), p5: row, p6: mcxt.as_ptr());
     unsafe { r.try_call() }
 }
 pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
@@ -150,9 +155,8 @@ pub(crate) struct ColBuild {
     pub pagecxt: *mut HostMemCtx,
     pub tmpcxt: *mut HostMemCtx,
     pub heldcxt: *mut HostMemCtx,
-    pub wcxt: *mut HostMemCtx,
     pub wt: *mut c_void,
-    pub w: *mut ColSegWriter,
+    pub(crate) w: Option<SegWriter<'static>>,
     pub fill: *mut c_void,
     pub sfill: *mut SiftScopeFillHeadC,
     pub batch: *mut SiftColBatchC,
@@ -198,32 +202,15 @@ pub(crate) struct ColBuild {
     pub skey: *mut i64,
     pub scap: u32,
 }
-unsafe fn colb_peak_cb() {
-    unsafe { sift_colb_peak_note() };
-}
-unsafe fn colb_room_cb(ctx: *mut c_void, n: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { status_from_res(colb_segs_room(&mut *ctx.cast::<ColBuild>(), n), &mut *eb) }
-}
-pub(crate) unsafe fn colb_spill_fits_cb(need: f64, lim: *mut f64, rm: *mut f64) -> bool {
-    let mut l = -1.0;
-    let mut r = -1.0;
-    let ok = spill_fits_raw(need, &mut l, &mut r);
-    unsafe {
-        sift_pg_base::guard::write_opt(lim, l);
-        sift_pg_base::guard::write_opt(rm, r);
-    }
-    ok
-}
-pub(crate) unsafe fn colb_spill_run_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { status_from_res(spill_run(&mut *ctx.cast::<ColBuild>()), &mut *eb) }
-}
-pub(crate) unsafe fn colb_flush_batch_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { status_from_res(colb_flush_batch(&mut *ctx.cast::<ColBuild>()), &mut *eb) }
-}
 impl ColBuild {
+    /// # Safety
+    /// `segs` has `nsegs` entries, as `colb_segs_room` keeps it.
+    pub(crate) unsafe fn segments(&self) -> &[SiftSegEntry] {
+        unsafe { sift_pg_base::guard::opt_slice(self.segs, self.nsegs.max(0) as usize) }
+    }
     pub(crate) fn writer_env(&mut self) -> BuildWriterEnvC {
-        let b_ptr: *mut c_void = ptr::from_mut(self).cast();
         BuildWriterEnvC {
+            owner: ptr::from_mut(self),
             index: self.index,
             wt: self.wt,
             cxt: self.cxt,
@@ -244,9 +231,6 @@ impl ColBuild {
             segcap: &raw mut self.segcap,
             segs_fixed: self.segs_fixed,
             maxruns: self.maxruns,
-            peak_cb: Some(colb_peak_cb),
-            room_cb: colb_room_cb,
-            room_ctx: b_ptr,
         }
     }
 }
@@ -350,9 +334,9 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
     id: u32,
     a: *mut c_void,
     b: *mut c_void,
-    c: *mut c_void,
-    d: *mut c_void,
-    u: u64,
+    _c: *mut c_void,
+    _d: *mut c_void,
+    _u: u64,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -360,23 +344,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
         let res = (|| -> Result<u64, SiftError> {
             match id {
                 1 => adjust_indexes_impl(&*a.cast(), &*b.cast::<sift_abi::HostRel>()).map(|_| 0),
-                3 => build_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
-                4 => price_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
-                5 => sample_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
                 7 => Ok(u64::from(btree_feed_next_cb(a.cast(), b.cast())?)),
-                9 => {
-                    colb_segs_room(&mut *a.cast::<ColBuild>(), u as i32)?;
-                    Ok(0)
-                }
-                10 => Ok(u64::from(colb_spill_fits_cb(f64::from_bits(u), a.cast(), b.cast()))),
-                11 => {
-                    spill_run(&mut *a.cast::<ColBuild>())?;
-                    Ok(0)
-                }
-                12 => {
-                    colb_flush_batch(&mut *a.cast::<ColBuild>())?;
-                    Ok(0)
-                }
                 13 => {
                     set_rel_pathlist_impl(&*a.cast(), &*b.cast::<sift_abi::HostRel>())?;
                     Ok(0)
@@ -394,7 +362,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
     }
 }
 pub unsafe extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
-    sift_rs_col_ambuildphasename(phase).cast_mut()
+    sift_rs_col_ambuildphasename(phase).map_or(ptr::null_mut(), |name| name.as_ptr().cast_mut())
 }
 pub unsafe extern "C" fn sift_col_ambuild(
     heap: *mut HostRel,
@@ -460,5 +428,44 @@ pub unsafe fn sift_scope_report(
 ) {
     unsafe {
         pg_global::result(|| super::spill::sift_r3_ch_scope_report(&*index.as_ptr(), s, rows, entries, before, added));
+    }
+}
+
+/// What an index build scan reads.
+pub(crate) enum ScanRange {
+    Whole,
+    Blocks(u32, u32),
+    /// The part of a parallel build that this scan of the table has.
+    Shared(*mut sift_pg_sys::pg::TableScanDescData),
+}
+/// Feeds the rows of `heap` for `index` to `rows`.
+pub(crate) fn index_build_scan<T: BuildRows>(
+    heap: &HostRel,
+    index: &HostRel,
+    info: &sift_abi::PgIndexInfo,
+    rows: &mut T,
+    range: ScanRange,
+) -> Result<f64, SiftError> {
+    let (scan, first, count, allow_sync, progress) = match range {
+        ScanRange::Whole => (ptr::null_mut(), 0, INVALID_BLOCK_NUMBER, false, true),
+        ScanRange::Blocks(first, count) => (ptr::null_mut(), first, count, false, false),
+        ScanRange::Shared(scan) => (scan, 0, INVALID_BLOCK_NUMBER, true, false),
+    };
+    let mut state = BuildScan::new(rows, index);
+    let (callback, arg) = state.callback();
+    // SAFETY: the relations are open, `arg` stays borrowed through the call, and `scan` is null or a scan of `heap`.
+    unsafe {
+        pg::index_build_scan(
+            heap.as_ptr(),
+            index.as_ptr().cast(),
+            info.as_ptr(),
+            callback,
+            arg,
+            scan.cast(),
+            first,
+            count,
+            allow_sync,
+            progress,
+        )
     }
 }

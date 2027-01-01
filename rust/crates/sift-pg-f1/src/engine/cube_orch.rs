@@ -5,14 +5,15 @@ use crate::engine::pg::cal_key::CalendarKey;
 use crate::engine::pg::cube::{CubeBinding, bind_cube, leaf_type};
 use crate::engine::preagg_orch::{CubeAggregate, GroupFold, fold_groups};
 use crate::engine::pred::{Pred, could_leave_out, keep_cells, with_unit_verdicts};
+use crate::engine::sink::{self, UnitSink};
 use crate::engine::stored::{GroupTable, Groups, ScanStats, Scratch, UnitReader, VectorBatch};
 use crate::engine::{F1P_NOTNULL, F1P_NULL, SF1V_NONE, SF1V_SOME, SIFT_CAL_DAY};
 pub(crate) use crate::pagg::types::SIFT_PAGG_CAL_GROUPS;
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SIFT_VEC_LEN};
+use sift_abi::handles::SiftF1UnitSink;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_f1_col::engine::preagg_eval::{
     CubeAggMeta, cube_bind_hist_slots, cube_seg_leaf_select, eval_cube_unit_verdict,
@@ -21,7 +22,6 @@ use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[allow(missing_debug_implementations)]
 pub struct CubeState {
-    sink: SiftF1UnitSinkC,
     group: GroupTable,
     stats: ScanStats,
     pub(super) nkeys: usize,
@@ -339,20 +339,20 @@ fn needed_measures(aggs: &[CubeAggregate], key_leaf: c_int) -> Option<SiftSrcRol
 }
 /// # Safety
 /// `a` and `scan` are the live arguments of a scan, and `cx` lives as long as the sink is used.
-pub(crate) unsafe fn sift_rs_f1_cube_begin(
+pub(crate) unsafe fn sift_rs_f1_cube_begin<'a>(
     a: &crate::engine::pg::cal_key::SiftSrcFoldArgsC,
-    scan: *const crate::abi::ws::SiftF1ScanC,
-    cx: Option<&HostMemCtx>,
-) -> Result<*mut SiftF1UnitSinkC, SiftError> {
+    scan: Option<&crate::abi::ws::SiftF1ScanC>,
+    cx: Option<&'a HostMemCtx>,
+) -> Result<Option<&'a mut SiftF1UnitSink>, SiftError> {
     unsafe {
-        let Some(CubeBinding { offer, group, stats, cal_key, key_leaf, key_text, distinct, aggs, preds, nprune }) =
-            bind_cube(a, scan.as_ref(), McxtRef::from_raw(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr())))?
+        let Some(CubeBinding { group, stats, cal_key, key_leaf, key_text, distinct, aggs, preds, nprune }) =
+            bind_cube(a, scan, McxtRef::from_raw(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr())))?
         else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         let nkeys = key_leaf.iter().filter(|&&leaf| leaf >= 0).count();
         let filtered = aggs.iter().any(|g| !g.filter.is_empty());
-        let Some(need) = needed_measures(&aggs, key_leaf[0]) else { return Ok(ptr::null_mut()) };
+        let Some(need) = needed_measures(&aggs, key_leaf[0]) else { return Ok(None) };
         let (dist_leaf, dist_agg, one_dist) = distinct.map_or((-1, 0, false), |d| (d.leaf, d.aggregate, d.only_leaf));
         let hist_leaf = if nkeys > 0 {
             key_leaf[0]
@@ -383,10 +383,9 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
         let filters_fit = !(filtered && nkeys == 0 && dist_leaf >= 0)
             && aggs.iter().flat_map(|g| &g.filter).all(|p| p.leaf == hist_leaf);
         if !filters_fit || (nkeys >= 2 && rollup.is_none()) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let state = CubeState {
-            sink: SiftF1UnitSinkC { offer: Some(offer), arg: ptr::null_mut() },
             group,
             stats,
             nkeys,
@@ -418,17 +417,16 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
             keys: VectorBatch::new(),
             values: VectorBatch::new(),
         };
-        let raw = register_box(cx, state)?;
-        (*raw).sink.arg = raw.cast();
-        Ok(&raw mut (*raw).sink)
+        sink::hold(McxtRef::from_raw(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr())), state).map(Some)
     }
 }
-/// The state behind the sink that `sift_rs_f1_cube_begin` made.
-///
-/// # Safety
-/// `sink` is such a sink, and nobody else holds a reference to its state.
-pub(crate) unsafe fn cube_of<'a>(sink: *const SiftF1UnitSinkC) -> &'a mut CubeState {
-    unsafe { &mut *(*sink).arg.cast::<CubeState>() }
+impl UnitSink for CubeState {
+    fn unit(&mut self, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
+        self.offer(unit)
+    }
+    fn cube(&mut self) -> Option<&mut CubeState> {
+        Some(self)
+    }
 }
 impl CubeState {
     pub(crate) fn set_group(&mut self, group: GroupTable) {
@@ -439,9 +437,4 @@ impl CubeState {
         let keys = self.nkeys as c_int;
         cube_seg_leaf_select(self.hist_leaf, self.hist_text, keys, self.cal_key.is_some(), self.dist_leaf, &tested)
     }
-}
-/// # Safety
-/// `arg` is the state of a live cube sink.
-pub(crate) unsafe fn sift_rs_f1_cube_offer(arg: *mut c_void, unit: &UnitReader<'_>) -> Result<bool, SiftError> {
-    unsafe { &mut *arg.cast::<CubeState>() }.offer(unit)
 }

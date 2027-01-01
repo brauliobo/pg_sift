@@ -4,7 +4,7 @@ use crate::abi::ws::{
     SiftSrcDictC, SiftSrcHistC, SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC,
     SiftStrViewC,
 };
-use crate::engine::cube_abi::{SiftF1UnitSinkC, zero_hist, zero_rollup, zero_unit_agg, zero_vec};
+use crate::engine::cube_abi::{zero_hist, zero_rollup, zero_unit_agg, zero_vec};
 use crate::engine::pg::cube_rd;
 use crate::engine::pg::unnest::{sift_cpg_f1rd_seg_elem_count, sift_cpg_un_cube_has_rollup};
 use crate::execution_kernels::agg_abi::CSiftAggScanStats;
@@ -282,14 +282,6 @@ impl<'a> UnitReader<'a> {
     }
     pub(crate) fn stores_rollups(&self) -> bool {
         sift_cpg_un_cube_has_rollup(self)
-    }
-    /// # Safety
-    /// `sink` is null or a live sink.
-    pub(crate) unsafe fn offer_to(&self, sink: *const SiftF1UnitSinkC) -> Result<bool, SiftError> {
-        let Some(sink) = (unsafe { sink.as_ref() }) else {
-            return Ok(false);
-        };
-        cube_rd::sift_cpg_f1_sink_offer(sink, self)
     }
 }
 

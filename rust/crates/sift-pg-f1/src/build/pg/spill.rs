@@ -10,9 +10,10 @@ use crate::build::orch::{sift_rs_colb_spill_batch, sift_rs_colb_spill_finish_dra
 use crate::build::pg::choices_par::{col_final_name_impl, sift_colb_peak_note};
 use crate::build::pg::ops::{
     ColBuild, ColSpill, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN, SCOPE_ROWS_FACTOR, SIFT_DIR_WIDE_MAX_I32,
-    SIFT_MEM_MIN_MAINT_BYTES, SIFT_SB_PAGES, SIFT_SB_SHIFT, build_env_info, col_rel_info, colb_spill_fits_cb,
-    colb_spill_run_cb, pg_make_row, pg_mem_assert_within, pg_mem_init_sub, pg_rel_nblocks,
+    SIFT_MEM_MIN_MAINT_BYTES, SIFT_SB_PAGES, SIFT_SB_SHIFT, build_env_info, col_rel_info, pg_make_row,
+    pg_mem_assert_within, pg_mem_init_sub, pg_rel_nblocks,
 };
+use crate::build::pg::ops::{ScanRange, index_build_scan};
 use crate::build::pg::run::colb_write_run;
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::spill_orch::{scope_report_msg, sift_rs_colb_scope_say_rollup, sift_rs_colb_spill_start_run};
@@ -25,9 +26,8 @@ use crate::root::pg_callbacks::{cur_mcxt, dir_read_snap, mcxt_create, opt_str, p
 use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::sift_rs_scope_fill_member;
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
-use crate::seg_write::begin::sift_rs_colw_begin;
-use crate::seg_write::finish::sift_rs_colw_finish;
-use crate::seg_write::types::{ColSegWriter, sift_colw_set_index_rows};
+use crate::seg_write::begin::SegWriter;
+use crate::seg_write::types::sift_colw_set_index_rows;
 use crate::seg_write::{sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
 use crate::store::store::try_store_new_gen;
 use core::ffi::{c_int, c_void};
@@ -39,7 +39,9 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::build_scan::BuildRows;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::ItemPointerData;
 fn temp_room() -> (f64, i32) {
     let r = pg::prepare_temp_tablespaces().unwrap_or_default();
     let room = r.0;
@@ -92,34 +94,33 @@ pub(crate) struct PriceState {
     seen: u32,
     n: u32,
 }
-pub(super) unsafe fn price_cb_impl(
-    state: *mut PriceState,
-    tid: *const CItemPointerData,
-    values: *const usize,
-    isnull: *const bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let p = &mut *state.cast::<PriceState>();
-        p.seen += 1;
-        if p.seen % p.stride != 0
-            || p.n == 16384
-            || (crate::pg::mcxt::mcxt_allocated(p.cx, false) as i64) > (8i64 << 20)
-        {
-            return Ok(());
+impl BuildRows for PriceState {
+    fn row(&mut self, tid: &ItemPointerData, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
+        // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
+        let tid = unsafe { &*ptr::from_ref(tid).cast::<CItemPointerData>() };
+        unsafe {
+            let p = self;
+            p.seen += 1;
+            if p.seen % p.stride != 0
+                || p.n == 16384
+                || (crate::pg::mcxt::mcxt_allocated(p.cx, false) as i64) > (8i64 << 20)
+            {
+                return Ok(());
+            }
+            let t = tid;
+            let t_key = crate::amscan::tid_to_key_d(t);
+            let l_key = crate::amscan::tid_to_key_d(&p.last);
+            if t_key <= l_key {
+                return Ok(());
+            }
+            p.last = *t;
+            let mut row = SiftColRowC::default();
+            pg_make_row(p.cr, tid, values, nulls, &mut row, sift_pg_base::pg::context(p.tmpcx))?;
+            crate::core::batch_copy::batch_add_row(&mut *p.batch, &row, [0, 0])?;
+            p.n += 1;
+            let _ = crate::pg::mcxt::host_mcxt_reset(p.tmpcx);
+            Ok(())
         }
-        let t = &*tid;
-        let t_key = crate::amscan::tid_to_key_d(t);
-        let l_key = crate::amscan::tid_to_key_d(&p.last);
-        if t_key <= l_key {
-            return Ok(());
-        }
-        p.last = *t;
-        let mut row = SiftColRowC::default();
-        pg_make_row(p.cr, tid, values, isnull, &mut row, sift_pg_base::pg::context(p.tmpcx))?;
-        crate::core::batch_copy::batch_add_row(&mut *p.batch, &row, [0, 0])?;
-        p.n += 1;
-        let _ = crate::pg::mcxt::host_mcxt_reset(p.tmpcx);
-        Ok(())
     }
 }
 pub(crate) unsafe fn colb_spill_price(
@@ -163,16 +164,7 @@ pub(crate) unsafe fn colb_spill_price(
             p.batch = unsafe { sift_cbatch_create(cx, cr.schema) };
             unsafe { sift_cbatch_reset(p.batch, st >> SIFT_SB_SHIFT) };
             p.last = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 };
-            let _ = unsafe {
-                pg::price_scan(
-                    heap.as_ptr(),
-                    index.as_ptr().cast(),
-                    info.as_ptr(),
-                    ptr::from_mut(&mut p).cast(),
-                    st,
-                    SIFT_SB_PAGES.min(nb - st),
-                )
-            }?;
+            index_build_scan(heap, index, info, &mut p, ScanRange::Blocks(st, SIFT_SB_PAGES.min(nb - st)))?;
             held.push(p.batch);
         }
         let mut refs: Vec<SiftColRowRefC> = Vec::with_capacity(16384);
@@ -233,7 +225,7 @@ pub(crate) fn colb_make_room(b: &mut ColBuild) -> Result<(), SiftError> {
     sift_rs_colb_make_room(&env)
 }
 pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
-    let leaf = if b.shared { -1 } else { unsafe { sift_rs_colb_key_leaf(b.r.schema, b.r.cut, b.r.ncut) } };
+    let leaf = if b.shared { -1 } else { unsafe { sift_rs_colb_key_leaf(&*b.r.schema, b.r.cut()) } };
     if leaf < 0 || b.ksample.is_null() || b.entries == 0 || b.held_rows == 0 {
         return Ok(false);
     }
@@ -263,7 +255,7 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
     unsafe {
         sift_rs_colb_spill_start_run(
             &*b.index,
-            sift_pg_base::guard::cstr_or_empty(fname),
+            fname.to_str().unwrap_or(""),
             sift_pg_base::pg::context(b.cxt),
             sift_pg_base::pg::context(b.heldcxt),
             b.r.schema,
@@ -277,7 +269,6 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
             &b.held,
             b.held_rows,
             open_ok,
-            colb_spill_fits_cb,
             &mut s.g,
             ptr::addr_of_mut!(op).cast(),
             &mut s.cx,
@@ -320,7 +311,7 @@ pub(crate) fn spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild, batch: *const SiftColBatchC) -> Result<(), SiftError> {
+pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild, batch: &SiftColBatchC) -> Result<(), SiftError> {
     let s = b.spill.as_ref().ok_or_else(|| SiftError::invariant("colb_spill_batch without spill"))?;
     let mut mt = SiftMemTrackerC::default();
     let (s_cx, budget) = unsafe {
@@ -357,7 +348,7 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
         (*b.batch).unsorted = true;
     }
     let mut eb = SiftErrBuf::default();
-    let b_ptr: *mut c_void = ptr::from_mut(b).cast();
+    let b_ptr = ptr::from_mut(b);
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_colb_spill_finish_drain(
@@ -368,8 +359,7 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
                 sift_pg_base::guard::opt_slice(s.rows, (s.g.n).max(0) as usize),
                 b.spill_run_rows,
                 &raw mut b.batch,
-                colb_spill_run_cb,
-                b_ptr,
+                || spill_run(&mut *b_ptr),
             )
         })
     };
@@ -411,84 +401,83 @@ pub(crate) struct SampleState {
     rowcap: u32,
     cx: *mut HostMemCtx,
 }
-pub(super) unsafe fn sample_cb_impl(
-    state: *mut SampleState,
-    tid: *const CItemPointerData,
-    values: *const usize,
-    isnull: *const bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let sm = &mut *state.cast::<SampleState>();
-        let s = sm.seen;
-        sm.seen += 1;
-        if s != sm.next {
-            return Ok(());
-        }
-        sm.next = sample_next(sm.next, sm.stride);
-        let b = &*sm.b;
-        for k in &mut sm.of {
-            if k.scope < 0 {
-                let mut row = SiftColRowC::default();
-                pg_make_row(b.r.cr, tid, values, isnull, &mut row, sift_pg_base::pg::context(sm.cx))?;
-                let v = &*row.val.add(k.leaf as usize);
-                if !v.isnull && !v.overflow && k.n < k.cap {
-                    let def = (*b.r.schema).cols_ptr().add(k.leaf as usize);
-                    let kv = sift_rs_colb_key_of(&*def, v);
-                    *k.keys.add(k.n as usize) = kv;
-                    k.n += 1;
-                }
-            } else if !*isnull.add((k.att - 1) as usize) {
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cxt);
-                let mut m = 0i64;
-                let mut n = 0u32;
-                let mut eb = SiftErrBuf::default();
-                let st1 = crate::guard::run_ffi(&mut eb, || {
-                    sift_rs_scope_fill_member(
-                        ScopeFillState::borrow(&*b.sfill),
-                        k.scope,
-                        k.typid,
-                        *values.add((k.att - 1) as usize),
-                        &mut m,
-                    )
-                });
-                let st2 = if st1 == SiftStatus::Ok {
-                    crate::guard::run_ffi(&mut eb, || {
-                        sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
-                            st: ScopeFillState::borrow_mut(&mut *b.sfill),
-                            scope: k.scope,
-                            fk: &m,
-                            nulls: ptr::null(),
-                            nrows: 1,
-                            row_out: &mut sm.row,
-                            key_out: &mut sm.key,
-                            cap_io: &mut sm.rowcap,
-                            out_n: &mut n,
-                        })
-                    })
-                } else {
-                    st1
-                };
-                drop(_old_mcxt);
-                check_host_st(st2, &eb)?;
-                k.rows += 1;
-                k.entries += u64::from(n);
-                for j in 0..n {
-                    if k.n >= k.cap {
-                        break;
+impl BuildRows for SampleState {
+    fn row(&mut self, tid: &ItemPointerData, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
+        // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
+        let tid = unsafe { &*ptr::from_ref(tid).cast::<CItemPointerData>() };
+        unsafe {
+            let sm = self;
+            let s = sm.seen;
+            sm.seen += 1;
+            if s != sm.next {
+                return Ok(());
+            }
+            sm.next = sample_next(sm.next, sm.stride);
+            let b = &*sm.b;
+            for k in &mut sm.of {
+                if k.scope < 0 {
+                    let mut row = SiftColRowC::default();
+                    pg_make_row(b.r.cr, tid, values, nulls, &mut row, sift_pg_base::pg::context(sm.cx))?;
+                    let v = &*row.val.add(k.leaf as usize);
+                    if !v.isnull && !v.overflow && k.n < k.cap {
+                        let def = (*b.r.schema).cols_ptr().add(k.leaf as usize);
+                        let kv = sift_rs_colb_key_of(&*def, v);
+                        *k.keys.add(k.n as usize) = kv;
+                        k.n += 1;
                     }
-                    *k.keys.add(k.n as usize) = *sm.key.add(j as usize);
-                    k.n += 1;
+                } else if !nulls[(k.att - 1) as usize] {
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cxt);
+                    let mut m = 0i64;
+                    let mut n = 0u32;
+                    let mut eb = SiftErrBuf::default();
+                    let st1 = crate::guard::run_ffi(&mut eb, || {
+                        sift_rs_scope_fill_member(
+                            ScopeFillState::borrow(&*b.sfill),
+                            k.scope,
+                            k.typid,
+                            values[(k.att - 1) as usize],
+                            &mut m,
+                        )
+                    });
+                    let st2 = if st1 == SiftStatus::Ok {
+                        crate::guard::run_ffi(&mut eb, || {
+                            sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
+                                st: ScopeFillState::borrow_mut(&mut *b.sfill),
+                                scope: k.scope,
+                                fk: &m,
+                                nulls: ptr::null(),
+                                nrows: 1,
+                                row_out: &mut sm.row,
+                                key_out: &mut sm.key,
+                                cap_io: &mut sm.rowcap,
+                                out_n: &mut n,
+                            })
+                        })
+                    } else {
+                        st1
+                    };
+                    drop(_old_mcxt);
+                    check_host_st(st2, &eb)?;
+                    k.rows += 1;
+                    k.entries += u64::from(n);
+                    for j in 0..n {
+                        if k.n >= k.cap {
+                            break;
+                        }
+                        *k.keys.add(k.n as usize) = *sm.key.add(j as usize);
+                        k.n += 1;
+                    }
                 }
             }
+            let _ = crate::pg::mcxt::host_mcxt_reset(sm.cx);
+            Ok(())
         }
-        let _ = crate::pg::mcxt::host_mcxt_reset(sm.cx);
-        Ok(())
     }
 }
-unsafe fn sample_add(sm: &mut SampleState, b: *mut ColBuild, scope: c_int) -> Result<(), SiftError> {
+unsafe fn sample_add(sm: &mut SampleState, b: &mut ColBuild, scope: c_int) -> Result<(), SiftError> {
     unsafe {
-        let br = &*b;
-        let leaf = sift_rs_colb_key_leaf(br.r.schema, br.r.cut, br.r.ncut);
+        let br = &mut *b;
+        let leaf = sift_rs_colb_key_leaf(&*br.r.schema, br.r.cut());
         let (att, typid, cap) = if scope >= 0 {
             let root_b = &*sm.b;
             let sl = *root_b.r.scope_leaf.add(scope as usize);
@@ -527,24 +516,23 @@ pub(crate) unsafe fn colb_spill_sample(
         };
         if b.r.key_cut
             && !b.shared
-            && sift_rs_colb_spill_leaf_of(b.r.schema, b.r.cut, b.r.ncut, u64::from(nb), b.total_rows, b.budget) >= 0
+            && sift_rs_colb_spill_leaf_of(&*b.r.schema, b.r.cut(), u64::from(nb), b.total_rows, b.budget) >= 0
         {
-            sample_add(&mut sm, b_ptr, -1)?;
+            sample_add(&mut sm, &mut *b_ptr, -1)?;
         }
         for s in 0..b.scopes.len() {
             let sb: *mut ColBuild = &mut *b.scopes[s];
             let sbr = &*sb;
             if !sbr.shared
                 && sift_rs_colb_spill_leaf_of(
-                    sbr.r.schema,
-                    sbr.r.cut,
-                    sbr.r.ncut,
+                    &*sbr.r.schema,
+                    sbr.r.cut(),
                     u64::from(nb) * SCOPE_ROWS_FACTOR,
                     sbr.total_rows,
                     sbr.budget,
                 ) >= 0
             {
-                sample_add(&mut sm, sb, s as i32)?;
+                sample_add(&mut sm, &mut *sb, s as i32)?;
             }
         }
         if sm.of.is_empty() {
@@ -557,18 +545,8 @@ pub(crate) unsafe fn colb_spill_sample(
             let st = ((u64::from(i) * u64::from(nsb) / u64::from(take) + u64::from(nsb) / u64::from(take) / 2)
                 * u64::from(SIFT_SB_PAGES)) as u32;
             if st < nb {
-                let mut rs: f64 = Default::default();
-                if let Err(e) = pg::sample_scan(
-                    heap.as_ptr(),
-                    b.index.cast(),
-                    info.as_ptr(),
-                    ptr::from_mut(&mut sm).cast(),
-                    st,
-                    SIFT_SB_PAGES.min(nb - st),
-                )
-                .map(|value| {
-                    rs = value;
-                }) {
+                let range = ScanRange::Blocks(st, SIFT_SB_PAGES.min(nb - st));
+                if let Err(e) = index_build_scan(heap, &*b.index, info, &mut sm, range) {
                     let _ = crate::pg::mcxt::host_mcxt_delete(sm.cx);
                     return Err(e);
                 }
@@ -623,7 +601,7 @@ pub(crate) unsafe fn colb_scope_say_rollup(index: &HostRel) -> Result<(), SiftEr
         unsafe {
             sift_rs_colb_scope_say_rollup(
                 index,
-                sift_pg_base::guard::cstr_or_empty(fname),
+                fname.to_str().unwrap_or(""),
                 sift_pg_base::guard::cstr_or_empty(rcols),
                 sift_pg_base::pg::context(cur_mcxt()),
                 crate::guard::opt_slice(segs, nsegs.max(0) as usize),
@@ -662,41 +640,29 @@ pub(crate) unsafe fn next_gen(b: &ColBuild) -> Result<u64, SiftError> {
         Ok((b.nsegs + 1) as u64)
     }
 }
-pub(crate) fn colb_writer_begin(b: &mut ColBuild, budget: usize) -> Result<*mut ColSegWriter, SiftError> {
-    b.wcxt = unsafe { mcxt_create(b.cxt.as_ref(), c"sift_col build segment", false)? };
+pub(crate) fn colb_writer_begin(b: &mut ColBuild, budget: usize) -> Result<SegWriter<'static>, SiftError> {
     let gen_id = unsafe { next_gen(b)? };
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-    let w = unsafe {
-        sift_rs_colw_begin(
-            b.wt,
-            gen_id,
-            &*b.r.schema,
-            b.r.policy.cast(),
-            minor,
-            sift_pg_base::pg::context(b.wcxt),
-            budget,
-        )
+    let mut w = unsafe {
+        SegWriter::begin(b.wt, gen_id, &*b.r.schema, b.r.policy.cast(), minor, sift_pg_base::pg::context(b.cxt), budget)
     }?;
     if !b.fill.is_null() {
-        unsafe { sift_rs_colw_set_fill(w, b.fill.cast::<SiftColFillC>().as_mut()) }?;
+        unsafe { sift_rs_colw_set_fill(&mut w, b.fill.cast::<SiftColFillC>().as_mut()) }?;
     }
-    sift_colw_set_index_rows(w, b.total_rows);
-    sift_rs_colw_set_preagg(w, unsafe { &*b.r.pagg })?;
-    sift_rs_colw_set_keyed(w, b.aim, unsafe { sift_pg_base::guard::opt_slice(b.r.cut, (b.r.ncut).max(0) as usize) })?;
+    sift_colw_set_index_rows(&mut w, b.total_rows);
+    sift_rs_colw_set_preagg(&mut w, unsafe { &*b.r.pagg })?;
+    sift_rs_colw_set_keyed(&mut w, b.aim, unsafe { b.r.cut() })?;
     Ok(w)
 }
 pub(crate) fn end_segment(b: &mut ColBuild) -> Result<(), SiftError> {
-    if !b.w.is_null() {
+    if let Some(w) = b.w.take() {
         unsafe {
             colb_segs_room(b, 1)?;
             sift_colb_peak_note();
             let dst = b.segs.add(b.nsegs as usize);
-            sift_rs_colw_finish(&mut *b.w, &mut *dst)?;
+            w.finish(&mut *dst)?;
             b.nsegs += 1;
             sift_colb_peak_note();
-            let _ = crate::pg::mcxt::host_mcxt_delete(b.wcxt);
-            b.w = ptr::null_mut();
-            b.wcxt = ptr::null_mut();
         }
     }
     Ok(())

@@ -231,7 +231,6 @@ SiftStatus sift_pg_f1_scope_stamp(void *ptr, void *fill, int64 scope, int64 jour
 	CF_TRY(err, *out_ptr = ptr;
 	*(SiftConnStamp *) *out_ptr = ((const SiftColFill *) fill)->scope_stamp(fill, (int) scope, (int) journal));
 }
-SiftStatus sift_pg_f1_first_unit_cb(void *ptr, void *arg, void *batch, SiftErrBuf *err) { CF_TRY(err, ((SiftColFirstUnitFn) ptr)(arg, batch)); }
 SiftStatus sift_pg_f1_scope_info(void *ptr, void *mcxt, uint64 *out_result, int64 *out_num, void **out_ptr2, void **out_ptr3, uint64 *out_value, SiftErrBuf *err) {
 	CF_TRY(err, Relation	index = ptr;
 	{
