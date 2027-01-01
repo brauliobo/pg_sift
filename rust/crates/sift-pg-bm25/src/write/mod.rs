@@ -93,5 +93,6 @@ pub(crate) fn segment_spec(
         blob_max: pg_blob_max(fmt64),
         dict_max: pg_dict_max(fmt64),
     };
-    SegmentSpec { generation, format, positions, k1, b, fields, attributes, limits }
+    let superblock = sift_bm25::write::SuperblockSize::<{ crate::seg_abi::SIFT_SB_SHIFT }>;
+    SegmentSpec { superblock, generation, format, positions, k1, b, fields, attributes, limits }
 }

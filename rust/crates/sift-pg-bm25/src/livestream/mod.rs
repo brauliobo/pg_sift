@@ -26,7 +26,7 @@ pub(super) const DOCSET_MAX_RESERVE: usize = 16 << 20;
 pub(super) const STREAM_POSTINGS: u32 = crate::consts::SIFT_GRP_MAXTIDS as u32;
 pub(super) const STREAM_POS_KEEP: usize = 128 * 1024;
 pub(super) const STREAM_SLICE_PAGES: usize = 32;
-pub(super) const STREAM_SLICES: usize = SIFT_SB_PAGES / STREAM_SLICE_PAGES;
+pub(super) const STREAM_SLICES: usize = SIFT_SB_PAGES.div_ceil(STREAM_SLICE_PAGES);
 pub(super) const LIVE_GROUP_BYTES: usize = SIFT_SB_PAGES * 64;
 #[repr(C)]
 #[derive(Debug)]

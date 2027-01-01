@@ -17,7 +17,7 @@ const PAYLOAD: u64 = SIFT_PAGE_PAYLOAD as u64;
 const REGION_HEADER: u64 = 48;
 const REGION_END: usize = 16;
 const BOUNDS_HEADER: u64 = 24;
-const BOUND: u64 = size_of::<Live2BoundEntry>() as u64;
+const BOUND: u64 = Live2BoundEntry::WIRE_SIZE as u64;
 const FIELD_COUNTS: u64 = SIFT_MAX_FIELDS as u64 * 8;
 
 /// The pages that say which rows of a segment live: contiguous, filled in order.

@@ -86,11 +86,13 @@ impl<'p> PageSource for &'p Pages {
     }
 }
 
+pub const KEY_SHIFT: u32 = 16 + sift_bm25::SIFT_SB_SHIFT;
+
 pub struct Dead(pub BTreeSet<u64>);
 
 impl Dead {
     fn of(&self, sb: u32) -> impl Iterator<Item = &u64> {
-        self.0.range(u64::from(sb) << 24..u64::from(sb + 1) << 24)
+        self.0.range(u64::from(sb) << KEY_SHIFT..u64::from(sb + 1) << KEY_SHIFT)
     }
 }
 
@@ -101,7 +103,7 @@ impl Liveness for Dead {
 
     fn retain(&mut self, sb: u32, pages: &PageMask, rows: &mut [OffsetMask]) -> Result<(), SiftError> {
         for (page, row) in pages_of(*pages).zip(rows) {
-            for key in self.of(sb).filter(|&&key| (key >> 16) as usize % 256 == page) {
+            for key in self.of(sb).filter(|&&key| (key >> 16) as usize % (1 << sift_bm25::SIFT_SB_SHIFT) == page) {
                 let at = (key & 0xffff) as usize - 1;
                 row[at / 64] &= !(1 << (at % 64));
             }

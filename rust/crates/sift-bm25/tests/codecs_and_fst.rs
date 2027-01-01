@@ -13,7 +13,7 @@ fn wire_struct_sizes_and_roundtrips_match_c_spec() {
     assert_eq!(size_of::<CWinDirEnt>(), 8);
     assert_eq!(size_of::<CTfCkpt>(), 24);
     assert_eq!(size_of::<CListRestart>(), 24);
-    assert_eq!(Live2BoundEntry::WIRE_SIZE, 32);
+    assert_eq!(Live2BoundEntry::WIRE_SIZE, if cfg!(feature = "sb-shift-3") { 24 } else { 32 });
 
     // Varint & zigzag edge values
     for &v in &[0u64, 1, 127, 128, 16_383, 16_384, u32::MAX as u64, u64::MAX] {
@@ -34,10 +34,11 @@ fn wire_struct_sizes_and_roundtrips_match_c_spec() {
     assert_ne!(term_hash64(b"hospitality"), term_hash64(b"hospitaliti"));
 
     // BND2 FNV-1a checksum sensitivity
-    let mut e = Live2BoundEntry { post_off: 4096, sb: 7, pad: 0, blk: [120; 16] };
+    let mut e = Live2BoundEntry { post_off: 4096, sb: 7, pad: 0, blk: [120; sift_bm25::SIFT_BLKS_PER_SB] };
     let c1 = live2_bounds_checksum(&[e]);
     assert_eq!(c1, fnv1a_32(&e.to_le_bytes()));
-    e.blk[5] = 119;
+    assert_eq!(Live2BoundEntry::from_le_bytes(e.to_le_bytes()), e);
+    e.blk[0] = 119;
     assert_ne!(live2_bounds_checksum(&[e]), c1);
 }
 

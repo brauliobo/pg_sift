@@ -134,14 +134,17 @@ struct Allowed(Vec<u64>);
 
 impl Filter for Allowed {
     fn next(&self, sb: u32) -> Option<u32> {
-        self.0.get(self.0.partition_point(|key| key >> 24 < u64::from(sb))).map(|key| (key >> 24) as u32)
+        self.0
+            .get(self.0.partition_point(|key| key >> pages::KEY_SHIFT < u64::from(sb)))
+            .map(|key| (key >> pages::KEY_SHIFT) as u32)
     }
 
     fn retain(&self, sb: u32, pages: &PageMask, rows: &mut [OffsetMask]) -> Result<(), SiftError> {
         for (page, row) in pages_of(*pages).zip(rows) {
             for (at, word) in row.iter_mut().enumerate() {
                 for bit in bits_of(*word) {
-                    let key = (u64::from(sb) << 8 | page as u64) << 16 | (at * 64 + bit + 1) as u64;
+                    let key =
+                        (u64::from(sb) << sift_bm25::SIFT_SB_SHIFT | page as u64) << 16 | (at * 64 + bit + 1) as u64;
                     *word &= !(u64::from(self.0.binary_search(&key).is_err()) << bit);
                 }
             }
@@ -250,12 +253,13 @@ impl Index {
 fn keys(sb: u32, rows: &PageMasks) -> impl Iterator<Item = u64> {
     rows.iter().flat_map(move |(page, row)| {
         let set = row.iter().enumerate().flat_map(|(at, &word)| bits_of(word).map(move |bit| at * 64 + bit));
-        set.map(move |row| (u64::from(sb) << 8 | u64::from(page)) << 16 | (row as u64 + 1))
+        set.map(move |row| (u64::from(sb) << sift_bm25::SIFT_SB_SHIFT | u64::from(page)) << 16 | (row as u64 + 1))
     })
 }
 
 fn write(analyzer: &Analyzer, docs: &[(u64, String)], generation: u64, positions: bool) -> (CSiftSegEntry, Pages) {
     let spec = SegmentSpec {
+        superblock: sift_bm25::write::SuperblockSize::<{ sift_bm25::SIFT_SB_SHIFT }>,
         generation,
         format: 1,
         positions,
@@ -296,7 +300,7 @@ fn a_search_finds_what_reading_every_text_finds() {
         let mut random = Random(11);
         let dead = Dead(index.texts.keys().copied().filter(|_| random.below(9) == 0).collect());
         let allowed: Vec<_> =
-            index.texts.keys().copied().filter(|key| key >> 24 != 1 && random.below(4) == 0).collect();
+            index.texts.keys().copied().filter(|key| key >> pages::KEY_SHIFT != 1 && random.below(4) == 0).collect();
         let filter = Allowed(allowed);
         let (mut asked, mut found) = (0, 0);
         for i in 0..250 {
@@ -348,7 +352,9 @@ fn texts_are_read_only_where_the_words_of_a_phrase_meet() {
     let none = Dead(Default::default());
     let (phrase, asked) = index.find("\"rare zebra\"", &none, &AMPLE);
     let (both, no_text) = index.find("rare AND zebra", &none, &AMPLE);
-    let in_second = |keys: &[u64]| keys.iter().filter(|&&key| index.segments[1].0.sb_lo <= (key >> 24) as u32).count();
+    let in_second = |keys: &[u64]| {
+        keys.iter().filter(|&&key| index.segments[1].0.sb_lo <= (key >> pages::KEY_SHIFT) as u32).count()
+    };
     assert!(!phrase.is_empty() && asked >= in_second(&phrase) / 3 && asked < both.len());
     assert_eq!(no_text, 0);
 }

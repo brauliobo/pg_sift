@@ -1,8 +1,8 @@
 use super::SiftTermInfo;
 use core::ffi::c_int;
 use sift_bm25::walk_verify::{
-    CDfClassStats, CLive2BoundEntry, CPartStats, account_df_class, df_class, doc_rank, sb_dirty_blocks,
-    verify_live2_bounds, walk_account_term, walk_check_tids,
+    CDfClassStats, CLive2BoundEntry, CPartStats, account_df_class, df_class, doc_rank, verify_live2_bounds,
+    walk_account_term, walk_check_tids,
 };
 pub type SiftLive2BoundEntry = CLive2BoundEntry;
 pub type SiftPartStats = CPartStats;
@@ -76,19 +76,6 @@ pub fn sift_rs_verify_live2_bounds(
         *out_reason = reason;
     }
     bad
-}
-pub unsafe fn sift_rs_sb_dirty_blocks(
-    has_row: *const bool,
-    maskidx: *const u8,
-    om_all: &[u64],
-
-    rows_off: &[u8],
-
-    rows_w: usize,
-) -> u32 {
-    let (hr, mi, om, ro) =
-        unsafe { (&*(has_row.cast::<[bool; 256]>()), &*(maskidx.cast::<[u8; 256]>()), om_all, rows_off) };
-    sb_dirty_blocks(hr, mi, om, ro, rows_w)
 }
 pub fn sift_rs_walk_check_tids(tids: &[u64], gid: u32, n_before: u32, prev: u64, bad_idx_out: &mut u32) -> c_int {
     let ts = tids;

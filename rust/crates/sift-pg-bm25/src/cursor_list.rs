@@ -1,9 +1,9 @@
 use super::blob::{sift_blob_kind, sift_w_for};
 use super::cursor::{GroupBuilder, cur_ended, cur_found, gallop_tid, gr_poff, set_err};
 use super::{
-    EfBlk, PACKED_TYPE, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SIFT_GROUPED, SIFT_LIST,
-    SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SIFT_LIST_SLICE, SiftCur, active_kernels, blk_cnt, ef_highs, ef_l, ef_lows,
-    get_varint_n, get_varint_padded, ld_upto8, ld32, sift_tid, tid_blk, tid_gid, tid_off,
+    EfBlk, PACKED_TYPE, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_SHIFT, SIFT_GROUPED, SIFT_LIST, SIFT_LIST_BLOCK,
+    SIFT_LIST_OB_MAX, SIFT_LIST_SLICE, SiftCur, active_kernels, blk_cnt, ef_highs, ef_l, ef_lows, get_varint_n,
+    get_varint_padded, ld_upto8, ld32, sift_tid, tid_blk, tid_gid, tid_off,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_ls_seek(c: &mut SiftCur, target: u32, err_out: &mut *const
                 if tid_gid(x) != gid {
                     break;
                 }
-                let pg = tid_blk(x) & (SIFT_GROUP_PAGES as u32 - 1);
+                let pg = tid_blk(x) & (crate::seg_abi::SIFT_SB_PAGES as u32 - 1);
                 let off = tid_off(x) - 1;
                 if let Err(msg) = b.add(pg, off) {
                     set_err(err_out, msg);

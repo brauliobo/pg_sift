@@ -38,6 +38,15 @@ pub fn pages_of(pages: PageMask) -> impl Iterator<Item = usize> {
     pages.into_iter().enumerate().flat_map(|(at, word)| bits_of(word).map(move |bit| at * 64 + bit))
 }
 
+pub fn docmap_pages(chunk: &[u8]) -> Result<PageMask, sift_host::SiftError> {
+    crate::bitmap::chunk::chunk_check(chunk)?;
+    let pages = crate::bitmap::chunk::chunk_pagemask(chunk);
+    if SIFT_SB_PAGES < SIFT_PAGEMASK_WORDS * 64 && pages_of(pages).any(|page| page >= SIFT_SB_PAGES) {
+        return Err(sift_host::SiftError::corrupt_index("DOCMAP page exceeds superblock width."));
+    }
+    Ok(pages)
+}
+
 /// The rows of one superblock: a mask for each of its pages that has any.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PageMasks {

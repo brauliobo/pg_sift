@@ -3,8 +3,8 @@ use crate::host::{alloc_typed, pg_alloc_res, res_out_to_status, res_to_status};
 use crate::liveness::seg_live_rows_rs;
 use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
-    CDocCache, CDocMap, CDocSet, CSBDocSlots, CSBDocs, CSiftDocChunk, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY, dl_code_bits, dl_row_bytes, seg_note_stream_docs, sift_key_block,
+    CDocCache, CDocMap, CDocSet, CSBDocSlots, CSBDocs, CSiftDocChunk, CSiftSegment, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
+    dl_code_bits, dl_row_bytes, seg_note_stream_docs, sift_key_block,
 };
 use crate::segment::{indexed_rs, seg_corrupt_err, seg_docs_rs, sift_seg_release_sb};
 use core::mem::size_of;
@@ -24,17 +24,15 @@ fn sbdocs_layout(dm: &CDocMap, bits: usize, slots: &mut CSBDocSlots) -> u32 {
     let mut start = 0u32;
     let shift = bits.trailing_zeros();
     let ix = unsafe { &*dm.ix };
-    for p in 0..SIFT_SB_PAGES {
+    for (p, slot) in slots.start.iter_mut().enumerate() {
         if p % 64 == 0 {
             slots.base[p / 64] = start;
         }
-        slots.start[p] = (start - slots.base[p / 64]) as u16;
-        if !ix.rows[p].is_null() {
+        *slot = (start - slots.base[p / 64]) as u16;
+        if p < SIFT_SB_PAGES && !ix.rows[p].is_null() {
             start += ((dl_row_bytes(dm.dlcode, ix.rowlen[p] as usize) * 8) >> shift) as u32;
         }
     }
-    slots.base[SIFT_PAGEMASK_WORDS] = start;
-    slots.start[SIFT_SB_PAGES] = 0;
     start
 }
 #[inline]

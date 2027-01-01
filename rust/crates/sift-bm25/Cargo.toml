@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+sb-shift-3 = ["sift-host/sb-shift-3"]
+
 [lints]
 workspace = true
 

@@ -362,11 +362,12 @@ impl<S: PageSource + Clone> StoredLiveness<S, &SegmentMeta> {
                 if end != header.tbl_off {
                     return Err(SiftError::corrupt_index("Live row size differs from the header."));
                 }
-                if let Some(bh) = live.bounds_header::<32>()?
+                const BOUND: usize = crate::segment::live::Live2BoundEntry::WIRE_SIZE;
+                if let Some(bh) = live.bounds_header::<BOUND>()?
                     && bh.nentries > 0
                 {
                     let entries = live
-                        .bounds::<32>()?
+                        .bounds::<BOUND>()?
                         .ok_or_else(|| SiftError::corrupt_index("Bound override checksum mismatch."))?;
                     let mut prev = None;
                     for raw in entries {

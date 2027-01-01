@@ -35,6 +35,7 @@ impl Corpus {
         analyzer.set_positions(positions);
         let (k1, b) = (1.2_f32, 0.75_f32);
         let spec = SegmentSpec {
+            superblock: sift_bm25::write::SuperblockSize::<{ sift_bm25::SIFT_SB_SHIFT }>,
             generation: 1,
             format: 11,
             positions,

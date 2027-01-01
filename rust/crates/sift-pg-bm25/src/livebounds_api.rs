@@ -7,7 +7,6 @@ use crate::host::{
     check_interrupts_err, host_mcxt_create_checked, mcxt_create, pg_alloc, pg_alloc_res, pg_mcxt_current,
     pg_mcxt_delete, pg_mcxt_reset, pg_repalloc, rs_register_drop, unwrap_or_raise,
 };
-use crate::livebounds_walk::sift_rs_sb_dirty_blocks;
 use crate::liveness::{live2_rows_rs, live2_rs, seg_page_mask_live_rs};
 use crate::posting_api::{
     CSiftPostingCursor, sift_post_cursor, sift_post_open, sift_post_open_uncached, sift_post_window_bound,
@@ -34,6 +33,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::SIFT_BLKS_PER_SB;
 use sift_bm25::posting::tf::CGroupBounds;
 use sift_bm25::walk_driver::LiveBoundsHost;
+use sift_bm25::walk_verify::sb_dirty_blocks;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -191,9 +191,9 @@ unsafe fn sb_dirty_blocks_res(seg: *mut CSiftSegment, dm: &mut CDocMap, i: i64) 
         for (p, hr) in has_row.iter_mut().enumerate() {
             *hr = !ix.rows[p].is_null();
         }
-        Ok(sift_rs_sb_dirty_blocks(
-            has_row.as_ptr(),
-            ix.maskidx.as_ptr(),
+        Ok(sb_dirty_blocks(
+            &has_row,
+            &ix.maskidx,
             opt_slice(dm.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS),
             opt_slice(rows.off, (dm.np.max(0) as usize) * (rows.w as usize)),
             rows.w as usize,

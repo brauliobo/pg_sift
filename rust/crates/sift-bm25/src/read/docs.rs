@@ -7,10 +7,10 @@ use sift_page::ByteSource;
 
 use super::meta::SegmentMeta;
 use crate::abi_consts::SIFT_MAX_OFFSET;
-use crate::bitmap::chunk::{chunk_check, chunk_count, chunk_offsets, chunk_pagemask};
+use crate::bitmap::chunk::{chunk_count, chunk_offsets};
 use crate::bitmap::pages_count;
 use crate::seg_abi_consts::SIFT_DL_CODE_SHIFT;
-use crate::segment::masks::{OffsetMask, PageMask, has_page, pages_before, pages_of};
+use crate::segment::masks::{OffsetMask, PageMask, docmap_pages, has_page, pages_before, pages_of};
 use crate::segment::{dl_row_bytes, expand_dl, packed_dl};
 use crate::varint::align4;
 use crate::{SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
@@ -93,8 +93,7 @@ impl DocBuffers {
         if chunk_count(chunk) != ndocs {
             return Err(corrupt("DOCMAP chunk count does not match doc count."));
         }
-        chunk_check(chunk).map_err(|_| corrupt("DOCMAP page chunk is corrupt."))?;
-        self.pages = chunk_pagemask(chunk);
+        self.pages = docmap_pages(chunk).map_err(|_| corrupt("DOCMAP page chunk is corrupt."))?;
         self.offsets.resize(pages_count(&self.pages) as usize, OffsetMask::default());
         if chunk_offsets(chunk, &self.pages, self.offsets.as_flattened_mut()) != self.offsets.len() {
             return Err(corrupt("DOCMAP chunk offsets count mismatch."));

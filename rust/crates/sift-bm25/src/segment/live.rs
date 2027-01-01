@@ -1,7 +1,7 @@
 use crate::SIFT_BLKS_PER_SB;
 use crate::varint::fnv1a_32;
 
-/// Persisted dirty-block bound override entry (32 bytes, `SiftLive2BoundEntry`),
+/// Persisted dirty-block bound override entry (`SiftLive2BoundEntry`),
 /// sorted strictly by `(post_off, sb)`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Live2BoundEntry {
@@ -12,20 +12,20 @@ pub struct Live2BoundEntry {
 }
 
 impl Live2BoundEntry {
-    pub const WIRE_SIZE: usize = 32;
+    pub const WIRE_SIZE: usize = (16 + SIFT_BLKS_PER_SB).next_multiple_of(8);
 
-    pub fn to_le_bytes(self) -> [u8; 32] {
-        let mut out = [0u8; 32];
+    pub fn to_le_bytes(self) -> [u8; Self::WIRE_SIZE] {
+        let mut out = [0u8; Self::WIRE_SIZE];
         out[0..8].copy_from_slice(&self.post_off.to_le_bytes());
         out[8..12].copy_from_slice(&self.sb.to_le_bytes());
         out[12..16].copy_from_slice(&self.pad.to_le_bytes());
-        out[16..32].copy_from_slice(&self.blk);
+        out[16..16 + SIFT_BLKS_PER_SB].copy_from_slice(&self.blk);
         out
     }
 
-    pub fn from_le_bytes(src: [u8; 32]) -> Self {
+    pub fn from_le_bytes(src: [u8; Self::WIRE_SIZE]) -> Self {
         let mut blk = [0u8; SIFT_BLKS_PER_SB];
-        blk.copy_from_slice(&src[16..32]);
+        blk.copy_from_slice(&src[16..16 + SIFT_BLKS_PER_SB]);
         Self {
             post_off: u64::from_le_bytes([src[0], src[1], src[2], src[3], src[4], src[5], src[6], src[7]]),
             sb: u32::from_le_bytes([src[8], src[9], src[10], src[11]]),

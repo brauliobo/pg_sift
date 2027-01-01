@@ -5,6 +5,7 @@ use sift_page::ByteSink;
 use super::attributes::{Attributes, copy_refs};
 use super::live::RegionEnd;
 use super::workspace::{Spool, Workspace, read_all};
+use super::{SegmentSpec, SuperblockSize};
 use crate::abi_consts::SIFT_MAX_OFFSET;
 use crate::bitmap::ContainerType;
 use crate::bitmap::chunk::chunk_encode;
@@ -12,7 +13,6 @@ use crate::seg_abi_consts::{
     SIFT_ATTR_HAS_FIELDDL, SIFT_DL_CODE_SHIFT, SIFT_FIELDDL_MAGIC, SIFT_MAX_BM25_FIELDS, SIFT_SEGFMT_ATTR,
     SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
 };
-use crate::segment::attributes::AttributeLayout;
 use crate::segment::batch::DocBatch;
 use crate::segment::masks::{OffsetMask, PageMask, pages_of};
 use crate::segment::{dl_row_bytes, encode_dl_row};
@@ -23,6 +23,7 @@ const FIELD_REF: usize = 16;
 /// The documents of a segment: which rows exist, and the length of each. Written superblock by superblock.
 #[derive(Debug)]
 pub(super) struct Documents<S> {
+    size: SuperblockSize<SIFT_SB_SHIFT>,
     format: u8,
     block: Superblock,
     last: Option<u64>,
@@ -53,7 +54,7 @@ struct Fields<S> {
     documents: [u64; SIFT_MAX_BM25_FIELDS],
 }
 
-/// 256 table pages. `lengths` has a place for each row from the first to the last document of a page, 0 for a row without one.
+/// `lengths` has a place for each row from the first to the last document of a page, 0 for a row without one.
 #[derive(Debug, Default)]
 pub(super) struct Superblock {
     pub(super) number: u32,
@@ -128,13 +129,8 @@ pub(super) fn pad4<B: ByteSink>(sink: &mut B) -> Result<(), SiftError> {
 }
 
 impl<S: Spool> Documents<S> {
-    pub(super) fn new<W: Workspace<Spool = S>>(
-        format: u8,
-        fields: usize,
-        attributes: AttributeLayout,
-        memory: usize,
-        work: &W,
-    ) -> Result<Self, SiftError> {
+    pub(super) fn new<W: Workspace<Spool = S>>(spec: SegmentSpec, memory: usize, work: &W) -> Result<Self, SiftError> {
+        let SegmentSpec { superblock, format, fields, attributes, .. } = spec;
         if fields > 0 && format < SIFT_SEGFMT_FIELDDL || fields > SIFT_MAX_FIELDS {
             return Err(SiftError::invariant(format!("sift: {fields} fields in a segment of format {format}")));
         }
@@ -160,6 +156,7 @@ impl<S: Spool> Documents<S> {
             Some(LiveRows { rows: work.spool(part * 2)?, ends: work.spool(part)? })
         };
         Ok(Self {
+            size: superblock,
             format,
             block: Superblock { fields: vec![Vec::new(); fields], ..Superblock::default() },
             last: None,
@@ -194,7 +191,7 @@ impl<S: Spool> Documents<S> {
             if self.last.is_some_and(|last| key <= last) || !(1..=SIFT_MAX_OFFSET).contains(&offset) {
                 return Err(SiftError::invariant("sift: segment doc sink of order or invalid offset"));
             }
-            let superblock = block >> SIFT_SB_SHIFT;
+            let (superblock, page) = self.size.split(block);
             if self.last.is_none() {
                 self.first = superblock;
             }
@@ -206,7 +203,7 @@ impl<S: Spool> Documents<S> {
                 self.block.clear(superblock);
             }
             let lengths = &docs.field_lengths[i * columns..][..columns];
-            self.block.add(block as usize % (1 << SIFT_SB_SHIFT), offset, length, lengths);
+            self.block.add(page, offset, length, lengths);
             if let Some(attributes) = &mut self.attributes {
                 attributes.add(docs, i)?;
             }

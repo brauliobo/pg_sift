@@ -55,9 +55,19 @@ impl WriteLimits {
     }
 }
 
+#[derive(Copy, Clone, Debug)]
+pub struct SuperblockSize<const SHIFT: u32>;
+
+impl<const SHIFT: u32> SuperblockSize<SHIFT> {
+    pub(super) fn split(self, block: u32) -> (u32, usize) {
+        (block >> SHIFT, (block & ((1 << SHIFT) - 1)) as usize)
+    }
+}
+
 /// What a segment is to be.
 #[derive(Copy, Clone, Debug)]
 pub struct SegmentSpec {
+    pub superblock: SuperblockSize<{ crate::SIFT_SB_SHIFT }>,
     pub generation: u64,
     pub format: u8,
     pub positions: bool,
@@ -96,7 +106,7 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
             work,
             out: StreamWriter::new(sink, PageId::new(SIFT_PT_DATA, spec.generation)),
             header: SegmentHeader::default(),
-            documents: Documents::new(spec.format, spec.fields, spec.attributes, work.budget() / 8, work)?,
+            documents: Documents::new(spec, work.budget() / 8, work)?,
             reported: 0,
             terms: None,
         })

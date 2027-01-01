@@ -110,6 +110,7 @@ fn write_with(
 
 fn spec(format: u8, positions: bool, fields: usize) -> SegmentSpec {
     SegmentSpec {
+        superblock: sift_bm25::write::SuperblockSize::<{ sift_bm25::SIFT_SB_SHIFT }>,
         generation: 9,
         format,
         positions,
@@ -180,10 +181,11 @@ fn merged_segments_have_the_bytes_of_one_written_from_the_documents_that_live() 
             let docs = docs(12_000, positions, fields > 0);
             let spec = spec(format, positions, fields);
             // every other document is in the second segment, and a whole superblock is dead
-            let is_dead = |doc: &Doc| doc.key % 7 == 0 || doc.key >> 24 == 8;
+            let last = docs.last().unwrap().key >> pages::KEY_SHIFT;
+            let is_dead = |doc: &Doc| doc.key % 7 == 0 || doc.key >> pages::KEY_SHIFT == last;
             let mut dead = Dead(docs.iter().filter(|doc| is_dead(doc)).map(|doc| doc.key).collect());
             let live: Vec<Doc> = docs.iter().filter(|doc| !is_dead(doc)).cloned().collect();
-            assert!(docs.iter().any(|doc| doc.key >> 24 == 8) && live.len() > 8_000);
+            assert!(docs.iter().any(|doc| doc.key >> pages::KEY_SHIFT == last) && live.len() > 8_000);
             let (_, expected, pages) = write(&live, spec, &Work::new(AMPLE)).expect("written");
             for budget in [AMPLE, SCARCE] {
                 let work = Work::new(budget);
@@ -310,7 +312,9 @@ fn verifying_walk_checks_seeks_and_counts_live_documents() {
         live[4] = 1;
         live[8] = 1;
         live[48] = 1;
-        live[rows + 40] &= !1;
+        let at = rows + 40;
+        let page = meta.header.live_first as usize + at / SIFT_PAGE_PAYLOAD;
+        pages.0[page][SIFT_PAGE_DATA_OFFSET + at % SIFT_PAGE_PAYLOAD] &= !1;
         assert!(verify_segment(&pages, &entry, 1.2, 0.75, false).is_err());
         entry.flags |= sift_bm25::abi_consts::SIFT_SEG_DIRTY;
         assert_eq!(verify_segment(&pages, &entry, 1.2, 0.75, false).expect("one deletion").live_docs, 11999);
@@ -341,7 +345,7 @@ fn stored_column(bytes: &[u8], docs: &[Doc], columns: usize, column: usize) -> V
     assert_eq!(u32_at(bytes, end - 8) & !(1 << 30), 1 << 31 | columns as u32);
     let directory = end - 16 - fields - superblocks * columns * 40;
     let mut found = Vec::new();
-    for (number, of_block) in docs.chunk_by(|a, b| a.key >> 24 == b.key >> 24).enumerate() {
+    for (number, of_block) in docs.chunk_by(|a, b| a.key >> pages::KEY_SHIFT == b.key >> pages::KEY_SHIFT).enumerate() {
         let entry = &bytes[directory + (number * columns + column) * 40..][..40];
         let record = &bytes[u64_at(entry, 0) as usize..][..u32_at(entry, 8) as usize];
         assert_eq!(record[..24], entry[16..], "the directory repeats the head of the record");
@@ -464,4 +468,58 @@ fn write_limits_control_dict_blocks_and_grouped_threshold() -> Result<(), SiftEr
     let result = sift_bm25::read::verify_segment(&pages, &entry, 1.2, 0.75, false)?;
     assert!(result.parts.grouped_dir > 0);
     Ok(())
+}
+
+#[test]
+fn docmap_round_trips_at_superblock_boundaries() -> Result<(), SiftError> {
+    let width = if cfg!(feature = "sb-shift-3") { 8 } else { 256 };
+    let docs: Vec<_> = (0..2 * width + 1)
+        .flat_map(|page| {
+            [1, 291].map(|offset| Doc {
+                key: page << 16 | offset,
+                length: 1,
+                terms: vec![(b"word".to_vec(), 1, vec![])],
+            })
+        })
+        .collect();
+    for grouped_min_df in [1, u32::MAX] {
+        let mut spec = spec(11, false, 0);
+        spec.limits.grouped_min_df = grouped_min_df;
+        let (_, entry, pages) = write(&docs, spec, &Work::new(AMPLE))?;
+        let result = sift_bm25::read::verify_segment(&pages, &entry, 1.2, 0.75, false)?;
+        assert_eq!(result.parts.grouped_dir > 0, grouped_min_df == 1);
+        let meta = SegmentMeta::open(&pages, &entry)?;
+        let mut segment = sift_bm25::read::Segment::new(&pages, &meta)?;
+        let term = segment.term(b"word")?.expect("term");
+        let mut postings = segment.postings(term)?;
+        let mut start = 0;
+        for (sb, count) in [width, width, 1].into_iter().enumerate() {
+            let group = postings.seek(sb as u32)?.expect("posting group");
+            let rows = group.documents();
+            assert_eq!(rows.sb, sb as u32);
+            let end = start + 2 * count as usize;
+            assert!(rows.keys().eq(docs[start..end].iter().map(|d| d.key)));
+            start = end;
+            let chunk = segment.docs_from(sb as u32)?.expect("DOCMAP superblock");
+            assert_eq!(chunk.sb, sb as u32);
+            assert_eq!(chunk.rows().len(), count as usize);
+            assert_eq!(u64::from(chunk.ndocs), 2 * count);
+            for row in chunk.rows() {
+                assert_eq!((row[0], row[290 / 64]), (1, 1 << (290 % 64)));
+            }
+        }
+        assert!(segment.docs_from(3)?.is_none());
+        assert!(postings.seek(3)?.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn docmap_checks_page_numbers_even_for_a_single_row() {
+    use sift_bm25::bitmap::{ContainerType, chunk::chunk_encode};
+    use sift_bm25::segment::masks::docmap_pages;
+    for encoding in [ContainerType::Array, ContainerType::Bitmap] {
+        let chunk = chunk_encode(&[1 << 8, 0, 0, 0], &[1, 0, 0, 0, 0, 0, 0, 0], encoding);
+        assert_eq!(docmap_pages(&chunk).is_err(), cfg!(feature = "sb-shift-3"));
+    }
 }

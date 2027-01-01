@@ -15,7 +15,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_bm25::bitmap::{chunk_check_cstr, chunk_count, chunk_offsets, chunk_pagemask, chunk_width};
+use sift_bm25::bitmap::{chunk_count, chunk_offsets, chunk_width};
 use sift_bm25::varint::align4;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
@@ -308,17 +308,12 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
         if chunk_count(chunk) != h0 {
             return Err(seg_corrupt_err(seg, c"DOCMAP chunk count does not match doc count."));
         }
-        if chunk_check_cstr(chunk).is_some() {
-            return Err(seg_corrupt_err(seg, c"DOCMAP page chunk is corrupt."));
-        }
-        let pm = chunk_pagemask(chunk);
+        let pm = sift_bm25::segment::masks::docmap_pages(chunk)
+            .map_err(|_| seg_corrupt_err(seg, c"DOCMAP page chunk is corrupt."))?;
         dm.pagemask.copy_from_slice(&pm[..SIFT_PAGEMASK_WORDS]);
         let np = dm.pagemask.iter().map(|&w| pc64(w) as usize).sum::<usize>();
         let om = crate::guard::opt_slice_mut(dm.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS);
-        if pm.iter().map(|&w| pc64(w) as usize).sum::<usize>() != np
-            || np > SIFT_SB_PAGES
-            || chunk_offsets(chunk, &pm, &mut om[..np * SIFT_OFFMASK_WORDS]) != np
-        {
+        if chunk_offsets(chunk, &pm, &mut om[..np * SIFT_OFFMASK_WORDS]) != np {
             return Err(seg_corrupt_err(seg, c"DOCMAP chunk offsets count mismatch."));
         }
         dm.np = np as i32;

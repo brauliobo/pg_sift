@@ -56,18 +56,13 @@ pub mod wbuf_pack;
 pub mod wbuf_read;
 pub mod write;
 
-/// Superblock shift (`1 << 8 = 256` heap pages per superblock).
-pub const SIFT_SB_SHIFT: u32 = 8;
-/// Heap pages per superblock (`256`).
+pub use sift_host::pg_consts_shared::SIFT_GROUP_SHIFT as SIFT_SB_SHIFT;
+pub(crate) use sift_host::pg_consts_shared::SIFT_SCORE_BLOCK_SHIFT as SIFT_BLK_SHIFT;
 pub(crate) const SIFT_SB_PAGES: usize = 1 << SIFT_SB_SHIFT;
-/// Scoring block shift (`1 << 4 = 16` heap pages per scoring block).
-pub(crate) const SIFT_BLK_SHIFT: u32 = 4;
-/// Heap pages per scoring block (`16`).
 pub(crate) const SIFT_BLK_PAGES: usize = 1 << SIFT_BLK_SHIFT;
-/// Scoring blocks per superblock (`16`).
 pub const SIFT_BLKS_PER_SB: usize = SIFT_SB_PAGES / SIFT_BLK_PAGES;
-/// 64-bit words in a 256-bit superblock page mask (`4`).
-pub const SIFT_PAGEMASK_WORDS: usize = SIFT_SB_PAGES.div_ceil(64);
+/// The on-disk bitmap header always reserves 256 page bits.
+pub const SIFT_PAGEMASK_WORDS: usize = 256 / u64::BITS as usize;
 
 /// Maximum bytes of an indexed term.
 pub const SIFT_MAX_TERM_BYTES: usize = 255;
