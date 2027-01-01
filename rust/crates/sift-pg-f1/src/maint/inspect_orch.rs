@@ -226,7 +226,8 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
             crate::seg::with_open_seg(index, e, mcxt, |seg| {
                 let nsb = seg.nsb;
                 for u in 0..nsb {
-                    let (rec, len) = cseg_unit(seg, u)?;
+                    let record = cseg_unit(seg, u)?;
+                    let (rec, len) = record.address();
                     let mut ok = false;
                     unit_tally_cb(rec, len, sc, ch, by, &mut ok);
                     if !ok {

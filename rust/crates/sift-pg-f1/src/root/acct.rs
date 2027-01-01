@@ -3,7 +3,6 @@ use crate::abi::pg_req::{RootArgument, RootFormat, RootStats};
 use crate::bm25::SiftSegEntry;
 use crate::common::corrupt_err;
 use crate::core::SiftCUnitViewC;
-use crate::core::unit_read::sift_cunit_parse;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info,
 };
@@ -61,9 +60,9 @@ fn add_segment(
         let (sc, h) = (&*sr.schema, &*(sr.hdr));
         let (ncols, mut chunk_total, mut dict_total) = (sc.ncols(), 0i64, 0i64);
         for u in 0..sr.nsb {
-            let (rec, len) = cseg_unit(Segment::from_raw(seg), u)?;
+            let record = cseg_unit(Segment::from_raw(seg), u)?;
             let mut v = SiftCUnitViewC::default();
-            if !sift_cunit_parse(rec, len, sr.schema, &mut v) {
+            if !record.parse(&mut v) {
                 return Err(corrupt_err(format!("Unit {u} of segment {} does not parse.", sr.entry.seg_gen)));
             }
             for (c, chunk_c) in chunks.iter_mut().enumerate().take(ncols) {
