@@ -54,7 +54,7 @@ rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/mod.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/tail.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/mod.rs	11
-rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/tail.rs	5
+rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/tail.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/lazy.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/mod.rs	2

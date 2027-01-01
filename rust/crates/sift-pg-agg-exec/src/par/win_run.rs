@@ -1,4 +1,4 @@
-use crate::abi::agg::{CSiftWinFuncSpec, SIFT_AGG_MAX_COLS};
+use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::entry::{sift_window_create, sift_window_step};
 use crate::abi::handles::sift_win_carry_put;
 use crate::abi::pg_leaves::{
@@ -115,7 +115,7 @@ pub unsafe fn sift_par_win_spill_open(
                 n_part: 1,
                 n_ord,
                 n_funcs: nfuncs,
-                funcs: ws.func as *mut _,
+                funcs: ws.func.cast_mut(),
                 topk: sift_pg_base::zero::FromZeros::new_zeroed(),
                 has_frame: false,
                 _pad: [0; 7],
@@ -135,8 +135,7 @@ pub unsafe fn sift_par_win_spill_open(
             let mut cols = [-1i32; SIFT_AGG_MAX_COLS];
             let arg_slots = opt_slice(arg_slot, nfuncs_u);
             let arg_cols = opt_slice_mut(s.arg_col, nfuncs_u);
-            let ws_funcs_ptr: *const CSiftWinFuncSpec = ws.func.cast();
-            let ws_funcs = opt_slice(ws_funcs_ptr, nfuncs_u);
+            let ws_funcs = opt_slice(ws.func, nfuncs_u);
             for f in 0..nfuncs_u {
                 let aslot = arg_slots[f];
                 arg_cols[f] = if aslot < 0 {
@@ -623,7 +622,7 @@ pub unsafe fn sift_agg_par_win_open(
             })?;
             let ord_arr = mcxt_alloc(&*pcx.cast(), (win.n_ord.max(1) as usize) * size_of::<CSiftParWinKey>())?
                 .cast::<CSiftParWinKey>();
-            w.ws = CSiftParWinSpec { n_ord: win.n_ord, ord: ord_arr, nfuncs: win.n_funcs, func: win.funcs.cast() };
+            w.ws = CSiftParWinSpec { n_ord: win.n_ord, ord: ord_arr, nfuncs: win.n_funcs, func: win.funcs };
             w.n_part = win.n_part;
             w.part_slot = spec.part_slot;
             w.ord_slot = spec.ord_slot;

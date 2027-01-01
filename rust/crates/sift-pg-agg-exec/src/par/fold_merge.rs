@@ -266,11 +266,10 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
         });
     }
 }
-unsafe fn merge_rec(l: &mut CParLocal, bytes: &[u8]) -> Result<bool, SiftError> {
+unsafe fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool, SiftError> {
     unsafe {
         let g = l.g;
         let rec = bytes.as_ptr();
-        let h = &*rec.cast::<CSiftAggRecHdr>();
         if (h.flags & AGGREC_DIST_INT) != 0 {
             if l.dist.is_null() {
                 l.dist = c_try(|| sift_agg_par_dist_new(&mut *g))?.cast();
@@ -324,7 +323,8 @@ unsafe extern "C" fn par_lmerge(loc: *mut c_void, rec: *const u8) {
             for i in 0..(*g).nsets() {
                 group_compact_flush(&mut *g, SetIndex::at(i as u32))?;
             }
-            if merge_rec(l, opt_slice(rec, (*rec.cast::<CSiftAggRecHdr>()).len as usize))? {
+            let h = &*rec.cast::<CSiftAggRecHdr>();
+            if merge_rec(l, h, opt_slice(rec, h.len as usize))? {
                 group_spill_if_over(&mut *g)?;
             }
             Ok(())
@@ -397,7 +397,7 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
                 let h = &*rp.cast::<CSiftAggRecHdr>();
                 if (h.flags & special) != 0 || (*(*g).set_ptr(h.set_idx as usize)).ht.lock_at() != 0 {
                     b.flush(l)?;
-                    grps |= merge_rec(l, &rem[..h.len as usize])?;
+                    grps |= merge_rec(l, h, &rem[..h.len as usize])?;
                 } else {
                     if b.n != 0 && b.si != h.set_idx {
                         b.flush(l)?;

@@ -28,7 +28,7 @@ pub struct CSiftParWinSpec {
     pub n_ord: c_int,
     pub ord: *const CSiftParWinKey,
     pub nfuncs: c_int,
-    pub func: *const u8,
+    pub func: *const CSiftWinFuncSpec,
 }
 pub use crate::win::stream_abi::CSiftWinVal;
 /// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`, size 104).
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_par_win_run(
 ) -> bool {
     unsafe {
         let (spec, item) = (&*sp, &*it);
-        let funcs = opt_slice(spec.func.cast::<CSiftWinFuncSpec>(), spec.nfuncs as usize);
+        let funcs = opt_slice(spec.func, spec.nfuncs as usize);
         for i in 0..(item.nparts as usize) {
             let lo = (*item.pstart.add(i)) as usize;
             let hi = (*item.pstart.add(i + 1)) as usize;
