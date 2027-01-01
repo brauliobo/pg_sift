@@ -27,8 +27,8 @@ pub unsafe fn sift_spool_open(
     unsafe { sift_pg_core::sys::runtime::spool::sift_spool_open(ar.cast(), fs.cast(), name, rf) }
 }
 #[inline]
-pub unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSiftSpoolRef {
-    let rf = unsafe { sift_pg_core::sys::runtime::spool::sift_spool_export(sp) };
+pub unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftSpool) -> CSiftSpoolRef {
+    let rf = unsafe { sift_pg_core::sys::runtime::spool::SpoolOwner::from_raw(sp) }.export();
     CSiftSpoolRef { len: rf.len, mem: rf.mem, first: rf.first }
 }
 #[inline]

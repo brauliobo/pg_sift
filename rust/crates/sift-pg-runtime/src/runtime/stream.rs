@@ -242,7 +242,7 @@ fn sw_write_spool_inner(
         let mut buf = vec![0u8; cap];
         while len > 0 {
             let n = len.min(SPOOL_CHUNK as u64) as usize;
-            spool_read_try(sp_ptr.cast(), buf.as_mut_ptr(), n)?;
+            spool_read_try(&mut *sp_ptr.cast(), &mut buf[..n])?;
             sw_write_try(sw, &buf[..n])?;
             len -= n as u64;
         }
@@ -279,7 +279,10 @@ fn sw_write_spool32_inner(
         let mut left = sift_spool_len(sp_ptr.cast()) / 8;
         while left > 0 {
             let k = left.min(wide.len() as u64) as usize;
-            spool_read_try(sp_ptr.cast(), wide.as_mut_ptr().cast::<u8>(), k * 8)?;
+            spool_read_try(
+                &mut *sp_ptr.cast(),
+                sift_pg_base::guard::opt_slice_mut(wide.as_mut_ptr().cast::<u8>(), k * 8),
+            )?;
             stream_narrow_u64_to_u32(&wide[..k], &mut narrow[..k]);
             let bytes = sift_pg_base::guard::opt_slice(narrow.as_ptr().cast::<u8>(), k * 4);
             sw_write_try(sw, bytes)?;

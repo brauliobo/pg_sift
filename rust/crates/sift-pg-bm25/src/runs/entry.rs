@@ -118,8 +118,9 @@ pub unsafe fn run_new_home(mcxt: Option<&HostMemCtx>, home: *mut CRunHome, field
         let run_ptr = run_new(mcxt, home.fileset, home.arena, home.worker, id, fields);
         if home.resident_budget != 0 {
             let reserved = home.resident_budget.saturating_sub(home.resident_used.min(home.resident_budget));
-            (&mut *run_ptr).resident_limit =
-                reserved.max(sift_pg_core::sys::runtime::spool::sift_spool_arena_free(home.arena.cast()));
+            (&mut *run_ptr).resident_limit = reserved.max(
+                sift_pg_core::sys::runtime::spool::SpoolArena::from_raw(home.arena.cast()).map_or(0, |a| a.free()),
+            );
         }
         run_ptr
     }

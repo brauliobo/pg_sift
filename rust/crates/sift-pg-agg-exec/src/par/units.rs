@@ -364,7 +364,7 @@ pub fn par_stream_rebalance(h: ParHdr<'_>, q: MorselQueue<'_>) -> Result<(), Sif
         let pos = i * u.stride() + (size_of::<UnitRecHdr>() as u64);
         unsafe {
             c_try(|| {
-                sift_spool_seek(refs.cast(), pos);
+                sift_spool_seek(&mut *refs.cast(), pos);
                 sift_spool_read(refs, (&raw mut ph).cast(), size_of::<CSiftParPartHdr>());
             })
         }?;
@@ -406,7 +406,7 @@ unsafe extern "C" fn read_cdview_cb(arg: *mut c_void, off: u32, mcxt: *mut HostM
             }
             let mut hdr = [0u32; 4];
             c_try(|| {
-                sift_spool_seek(cdv.cast(), u64::from(off));
+                sift_spool_seek(&mut *cdv.cast(), u64::from(off));
                 sift_spool_read(cdv, hdr.as_mut_ptr().cast(), size_of::<[u32; 4]>());
             })?;
             let body = (hdr[1] as usize) * 32 + (hdr[2] as usize) * 24;
@@ -428,7 +428,7 @@ unsafe extern "C" fn contains_dead_cb(arg: *mut c_void, id: u64) -> bool {
             Ok(sift_host::sort::try_binary_search_u64(m.start, m.end, |mid| {
                 let mut v = 0u64;
                 c_try(|| {
-                    sift_spool_seek(m.dead.cast(), mid * 8);
+                    sift_spool_seek(&mut *m.dead.cast(), mid * 8);
                     sift_spool_read(m.dead, (&raw mut v).cast(), 8);
                 })?;
                 Ok(v.cmp(&id))
@@ -484,12 +484,12 @@ pub unsafe fn par_read_unit(
                 let lo = sift_host::sort::try_partition_point_u64(0, u.nrefs, |mid| {
                     let mut st = 0u32;
                     c_try(|| {
-                        sift_spool_seek(r.refs.cast(), mid * u.stride());
+                        sift_spool_seek(&mut *r.refs.cast(), mid * u.stride());
                         sift_spool_read(r.refs, (&raw mut st).cast(), 4);
                     })?;
                     Ok(st <= rng.first)
                 })?;
-                c_try(|| sift_spool_seek(r.refs.cast(), (lo - 1) * u.stride()))?;
+                c_try(|| sift_spool_seek(&mut *r.refs.cast(), (lo - 1) * u.stride()))?;
             }
             c_try(|| {
                 sift_spool_read(r.refs, (&raw mut r.rec).cast(), size_of::<UnitRecHdr>());

@@ -9,9 +9,8 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;
 use sift_pg_core::bm25::simd::SiftGrp;
 use sift_pg_core::sys::runtime::spool::{
-    sift_spool_budget, sift_spool_close, sift_spool_delete, sift_spool_export, sift_spool_limit_resident,
-    sift_spool_open, sift_spool_pool, sift_spool_read, sift_spool_rewind, sift_spool_seek, sift_spool_shared,
-    sift_spool_write,
+    SpoolOwner, sift_spool_budget, sift_spool_close, sift_spool_delete, sift_spool_limit_resident, sift_spool_open,
+    sift_spool_pool, sift_spool_read, sift_spool_rewind, sift_spool_seek, sift_spool_shared, sift_spool_write,
 };
 /* ---- Spool (direct C calls under pg_try) & LZ4 (op 21) ---- */
 crate::dispatch::bm25_res_fns! {
@@ -21,10 +20,10 @@ crate::dispatch::bm25_res_fns! {
     spool_open(arena: *mut c_void, fileset: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char, storage: CSiftSpoolRef) -> *mut c_void
         => sift_spool_open(arena.cast(), fileset.cast(), name, storage).cast();
     spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_void => sift_spool_pool(pool).cast();
-    spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSiftSpoolRef => sift_spool_export(sp.cast());
+    spool_export(sp: *mut sift_abi::handles::SiftSpool) -> CSiftSpoolRef => SpoolOwner::from_raw(sp).export();
     spool_write(s: *mut c_void, src: *const u8, bytes: usize) -> () => sift_spool_write(s.cast(), src.cast(), bytes);
     spool_read(s: *mut c_void, dst: *mut u8, bytes: usize) -> () => sift_spool_read(s.cast(), dst.cast(), bytes);
-    spool_seek(s: *mut c_void, off: u64) -> () => sift_spool_seek(s.cast(), off);
+    spool_seek(s: *mut c_void, off: u64) -> () => sift_spool_seek(&mut *s.cast(), off);
     spool_rewind(s: *mut c_void) -> () => sift_spool_rewind(s.cast());
 }
 #[inline]

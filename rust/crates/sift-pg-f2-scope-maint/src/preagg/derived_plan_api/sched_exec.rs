@@ -146,9 +146,9 @@ unsafe fn sift_mem_allocset_exact_create(
 }
 use sift_pg_core::sys::runtime::spool::{RecordSpool, sift_spool_arena_init, sift_spool_arena_size, sift_spool_shared};
 #[inline]
-unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftAggSpec) -> CSpoolRef {
+unsafe fn sift_spool_export(sp: *mut sift_abi::handles::SiftSpool) -> CSpoolRef {
     unsafe {
-        let rf = sift_pg_core::sys::runtime::spool::sift_spool_export(sp);
+        let rf = sift_pg_core::sys::runtime::spool::SpoolOwner::from_raw(sp).export();
         crate::f2::preagg::common::pod_cast(rf)
     }
 }

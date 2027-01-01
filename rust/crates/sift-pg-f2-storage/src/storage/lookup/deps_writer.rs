@@ -314,7 +314,7 @@ unsafe extern "C" fn deps_writer_fill(arg: *mut c_void, off: u64, n: u64, out: *
         };
         if rem > 0 {
             if sp_off != w.spool_pos {
-                sift_spool_seek(w.spool.cast(), sp_off);
+                sift_spool_seek(&mut *w.spool.cast(), sp_off);
             }
             sift_spool_read(w.spool.cast(), out.add(written).cast(), rem);
             w.spool_pos = sp_off + (rem as u64);

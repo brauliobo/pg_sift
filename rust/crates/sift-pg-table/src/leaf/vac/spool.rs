@@ -95,7 +95,7 @@ impl<T: Copy + FromZeros> Spool<T> {
     pub fn seek(&mut self, at: u64) -> Result<(), PgError> {
         self.at = at;
         // SAFETY: the spool is open.
-        guard(|| unsafe { sift_spool_seek(self.raw.cast(), at * Self::ITEM as u64) })
+        guard(|| unsafe { sift_spool_seek(&mut *self.raw.cast(), at * Self::ITEM as u64) })
     }
 
     pub fn read(&mut self) -> Result<Option<T>, PgError> {
