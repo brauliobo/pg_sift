@@ -6,6 +6,7 @@ use sift_maint::format_ux::{
     UxOpView, format_build_line, format_check_line, format_maintain_line, format_upgrade_line, format_vacuum_line,
     should_emit_build, took_long, write_bytes, write_count, write_duration, write_ratio, write_size_summary,
 };
+use sift_pg_base::cstr::write_cstr_buf;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_quiet_build_notice: AtomicBool = AtomicBool::new(false);
@@ -44,20 +45,16 @@ fn quiet_build_notice() -> bool {
         false
     }
 }
-fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    Some(unsafe { CStr::from_ptr(p) }.to_str().unwrap_or(""))
-}
-fn op_view(op: &SiftUxOp) -> UxOpView<'_> {
+/// Non-null string fields must be readable for the lifetime of the descriptor.
+unsafe fn op_view(op: &SiftUxOp) -> UxOpView<'_> {
+    let text = |p: *const c_char| (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_str().unwrap_or(""));
     UxOpView {
-        am: cstr_opt(op.am).unwrap_or(""),
-        name: cstr_opt(op.name).unwrap_or(""),
-        noun: cstr_opt(op.noun).unwrap_or("rows"),
-        extra: cstr_opt(op.extra),
-        format_before: cstr_opt(op.format_before),
-        format_after: cstr_opt(op.format_after).unwrap_or(""),
+        am: text(op.am).unwrap_or(""),
+        name: text(op.name).unwrap_or(""),
+        noun: text(op.noun).unwrap_or("rows"),
+        extra: text(op.extra),
+        format_before: text(op.format_before),
+        format_after: text(op.format_after).unwrap_or(""),
         elapsed_us: op.elapsed_us,
         rows: op.rows,
         dead_rows: op.dead_rows,
@@ -69,50 +66,40 @@ fn op_view(op: &SiftUxOp) -> UxOpView<'_> {
         heap_bytes: op.heap_bytes,
         pages_before: op.pages_before,
         pages_after: op.pages_after,
-        shrink_deferred: cstr_opt(op.shrink_deferred),
+        shrink_deferred: text(op.shrink_deferred),
         free_blocks: op.free_blocks,
     }
 }
-fn write_buf(buf: *mut c_char, len: usize, text: &str) -> *const c_char {
-    let dst = unsafe { opt_slice_mut(buf.cast::<u8>(), len) };
-    if !dst.is_empty() {
-        let take = text.len().min(dst.len() - 1);
-        dst[..take].copy_from_slice(&text.as_bytes()[..take]);
-        dst[take] = 0;
-    }
-    buf
-}
-fn with_ux_line(
-    buf: *mut c_char,
-    len: usize,
-    op: *const SiftUxOp,
-    f: impl FnOnce(&UxOpView<'_>, bool) -> String,
-) -> *const c_char {
-    let text = match unsafe { op.as_ref() } {
-        Some(op_ref) => f(&op_view(op_ref), quiet_build_notice()),
-        None => String::new(),
-    };
-    write_buf(buf, len, &text)
+pub fn sift_rs_span_fail_msg(what: Option<&str>, need: usize, have: usize) -> [u8; 256] {
+    let label = what.unwrap_or("?");
+    let mut out = [0; 256];
+    let text = format!("corrupt data: a read of {label} needs {need} bytes, {have} are left");
+    write_cstr_buf(&mut out, text.as_bytes());
+    out
 }
 pub unsafe extern "C" fn sift_fmt_duration(buf: *mut c_char, len: usize, usecs: i64) -> *const c_char {
     let mut s = String::new();
     write_duration(&mut s, usecs);
-    write_buf(buf, len, &s)
+    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
+    buf
 }
 pub unsafe extern "C" fn sift_fmt_bytes(buf: *mut c_char, len: usize, bytes: u64) -> *const c_char {
     let mut s = String::new();
     write_bytes(&mut s, bytes);
-    write_buf(buf, len, &s)
+    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
+    buf
 }
 pub unsafe extern "C" fn sift_fmt_count(buf: *mut c_char, len: usize, n: u64) -> *const c_char {
     let mut s = String::new();
     write_count(&mut s, n);
-    write_buf(buf, len, &s)
+    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
+    buf
 }
 pub unsafe extern "C" fn sift_fmt_ratio(buf: *mut c_char, len: usize, heap_bytes: u64, bytes: u64) -> *const c_char {
     let mut s = String::new();
     let _ = write_ratio(&mut s, heap_bytes, bytes);
-    write_buf(buf, len, &s)
+    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
+    buf
 }
 pub unsafe extern "C" fn sift_fmt_size_summary(
     buf: *mut c_char,
@@ -123,7 +110,8 @@ pub unsafe extern "C" fn sift_fmt_size_summary(
 ) -> *const c_char {
     let mut s = String::new();
     write_size_summary(&mut s, bytes, rows, heap_bytes);
-    write_buf(buf, len, &s)
+    write_cstr_buf(unsafe { opt_slice_mut(buf.cast(), len) }, s.as_bytes());
+    buf
 }
 pub extern "C" fn sift_ux_should_emit_build(
     elapsed_us: i64,
@@ -136,18 +124,21 @@ pub extern "C" fn sift_ux_should_emit_build(
 pub extern "C" fn sift_ux_should_emit_timing(elapsed_us: i64) -> bool {
     took_long(elapsed_us, quiet_build_notice())
 }
-pub unsafe extern "C" fn sift_ux_build_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    with_ux_line(buf, len, op, format_build_line)
+macro_rules! ux_lines {
+    ($($name:ident => $format:ident),* $(,)?) => {$(
+        pub unsafe extern "C" fn $name(buf:*mut c_char,len:usize,op:*const SiftUxOp)->*const c_char{
+            unsafe {
+                let text=op.as_ref().map(|op|$format(&op_view(op),quiet_build_notice())).unwrap_or_default();
+                write_cstr_buf(opt_slice_mut(buf.cast(),len),text.as_bytes());
+            }
+            buf
+        }
+    )*};
 }
-pub unsafe extern "C" fn sift_ux_vacuum_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    with_ux_line(buf, len, op, format_vacuum_line)
-}
-pub unsafe extern "C" fn sift_ux_maintain_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    with_ux_line(buf, len, op, format_maintain_line)
-}
-pub unsafe extern "C" fn sift_ux_upgrade_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    with_ux_line(buf, len, op, format_upgrade_line)
-}
-pub unsafe extern "C" fn sift_ux_check_line(buf: *mut c_char, len: usize, op: *const SiftUxOp) -> *const c_char {
-    with_ux_line(buf, len, op, format_check_line)
+ux_lines! {
+    sift_ux_build_line => format_build_line,
+    sift_ux_vacuum_line => format_vacuum_line,
+    sift_ux_maintain_line => format_maintain_line,
+    sift_ux_upgrade_line => format_upgrade_line,
+    sift_ux_check_line => format_check_line,
 }

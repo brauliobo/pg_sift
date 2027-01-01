@@ -6,7 +6,7 @@ pub mod jsonb;
 pub mod names;
 pub mod names_text;
 pub mod shape;
-pub use sift_pg_core::sys::root::col::{source_fold, suggest};
+pub use sift_pg_core::sys::root::col::{sift_rs_srcfold_and_gate, suggest};
 pub mod types;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_runtime_root_col: sift_pg_base::FnTable<25> = sift_pg_base::FnTable([

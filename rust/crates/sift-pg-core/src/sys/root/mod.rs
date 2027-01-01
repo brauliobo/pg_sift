@@ -4,7 +4,6 @@ pub mod extent;
 pub mod filter;
 pub mod format_ux;
 pub mod range;
-pub mod span;
 pub mod tidbridge;
 pub mod tidbridge_probe;
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};

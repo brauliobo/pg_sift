@@ -13,7 +13,7 @@ use crate::crt::ops_inspect::sift_rs_r3_inspect_expect_check;
 use crate::csys::sql_api::opt_cstr;
 use crate::root::filter;
 use crate::root::filter::sift_filter_create;
-use crate::root::span::sift_rs_span_fail_msg;
+use crate::root::format_ux::sift_rs_span_fail_msg;
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -324,9 +324,8 @@ pub unsafe extern "C" fn sift_page_init(page: *mut c_char, ptype: c_int, gen_id:
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_span_fail(what: *const c_char, need: usize, have: usize) {
-    let mut msg: [c_char; 256] = [0; 256];
     unsafe {
-        sift_rs_span_fail_msg(what, need, have, msg.as_mut_ptr(), msg.len());
+        let mut msg = sift_rs_span_fail_msg(sift_pg_base::guard::opt_cstr(what), need, have);
         pg_global::result(|| pg::sift_crt_pg_filter_build(msg.as_mut_ptr().cast()));
     }
 }

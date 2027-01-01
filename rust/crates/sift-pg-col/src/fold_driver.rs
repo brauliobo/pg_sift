@@ -15,7 +15,7 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
-use sift_pg_core::sys::root::col::source_fold::sift_rs_srcfold_and_gate;
+use sift_pg_core::sys::root::col::sift_rs_srcfold_and_gate;
 pub type SiftSrcOpen = unsafe extern "C" fn(
     *mut SiftSrcOpenArg,
     *const SiftAggInput,
@@ -220,7 +220,7 @@ unsafe fn srcfold_batch_driver(fold: &SiftSrcFold, batch: &SiftAggBatch) -> Resu
             let mut allowed = [0u64; SIFT_VEC_WORDS];
             host_result!(granules::sift_cm_fold_gate(f, allowed.as_mut_ptr()))?;
             let b = &mut *bs;
-            b.n_active = sift_rs_srcfold_and_gate(b.mask.as_mut_ptr(), allowed.as_ptr(), SIFT_VEC_WORDS);
+            b.n_active = sift_rs_srcfold_and_gate(&mut b.mask, &allowed);
             b.all_active = b.n_active == b.n_raw;
         }
         if (*bs).n_active == 0 {

@@ -7,6 +7,7 @@ use sift_pg_runtime::root::extent::{SiftExtVec, SiftExtent, sift_ext_append, sif
 use sift_pg_runtime::root::filter::{
     sift_filter_add_page, sift_filter_block, sift_filter_create, sift_filter_has, sift_filter_sb,
 };
+use sift_pg_runtime::root::format_ux::sift_rs_span_fail_msg;
 use sift_pg_runtime::root::format_ux::{
     SiftUxOp, sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_fmt_ratio, sift_fmt_size_summary,
     sift_ux_build_line, sift_ux_check_line, sift_ux_maintain_line, sift_ux_should_emit_build,
@@ -18,7 +19,6 @@ use sift_pg_runtime::root::range::{
     sift_bound_push_key_null, sift_bound_push_tid, sift_bound_unpack, sift_prefix_range, sift_range_apart,
     sift_range_contains, sift_range_overlap,
 };
-use sift_pg_runtime::root::span::sift_rs_span_fail_msg;
 use sift_pg_runtime::root::tidbridge::{
     SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidProbe, SiftTidRowLoc, sift_tidbridge_add_page_mask,
     sift_tidbridge_add_rowloc, sift_tidbridge_add_score, sift_tidbridge_add_tid, sift_tidbridge_bytes,
@@ -277,10 +277,8 @@ fn range_bounds_and_weighted_interval_scheduling() {
 
 #[test]
 fn span_fail_message_and_filter_and_tidbridge() {
-    let mut msg: [c_char; 128] = [0; 128];
-    // SAFETY: valid pointers.
-    unsafe { sift_rs_span_fail_msg(c"u32".as_ptr(), 4, 2, msg.as_mut_ptr(), msg.len()) };
-    assert_eq!(cbuf_str(&msg), "corrupt data: a read of u32 needs 4 bytes, 2 are left");
+    let msg = sift_rs_span_fail_msg(Some("u32"), 4, 2);
+    assert_eq!(CStr::from_bytes_until_nul(&msg).unwrap(), c"corrupt data: a read of u32 needs 4 bytes, 2 are left");
 
     // SAFETY: valid test allocator.
     unsafe {
@@ -376,7 +374,7 @@ fn pg_only_pure_algorithms() {
     use sift_pg_runtime::root::cache::limit::sift_cache_auto_cap_kb;
     use sift_pg_runtime::root::col::cluster::{SiftClusterZone, SiftLeafClust, sift_col_leaf_clustering};
     use sift_pg_runtime::root::col::dictcache_api::sift_cdict_parsed_bytes;
-    use sift_pg_runtime::root::col::source_fold::sift_rs_srcfold_and_gate;
+    use sift_pg_runtime::root::col::sift_rs_srcfold_and_gate;
     use sift_pg_runtime::root::col::suggest::{SUGGEST_MAX_SPEC_BYTES, SuggestTree};
 
     assert_eq!(sift_cache_auto_cap_kb(4096, 1024 * 1024 * 1024, 100), 2621);
@@ -416,10 +414,7 @@ fn pg_only_pure_algorithms() {
     assert_eq!(tree.emit_spec("doc", SUGGEST_MAX_SPEC_BYTES), "doc.id int4");
 
     let mut mask = [u64::MAX, 0x3Fu64];
-    // SAFETY: valid buffers.
-    unsafe {
-        let gate = [0b1011u64, 0u64];
-        let after = sift_rs_srcfold_and_gate(mask.as_mut_ptr(), gate.as_ptr(), 2);
-        assert_eq!(after, 3);
-    }
+    let gate = [0b1011u64, 0u64];
+    assert_eq!(sift_rs_srcfold_and_gate(&mut mask, &gate), 3);
+    assert_eq!(mask, gate);
 }
