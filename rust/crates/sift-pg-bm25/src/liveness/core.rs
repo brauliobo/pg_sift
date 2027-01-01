@@ -1,16 +1,17 @@
 use crate::SiftTermInfo;
 use crate::host::{alloc_aligned, alloc_typed, host_ensure_aligned_buf};
 use crate::kernels::sift_kern;
+#[cfg(feature = "host-pg")]
+use crate::seg_abi::CSiftLive2Dead;
 use crate::seg_abi::{
-    CDocMap, CLive2, CSiftDocChunk, CSiftLive2Dead, CSiftLive2HeaderData, CSiftLive2RegionData, CSiftSegment,
-    SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE,
-    SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, live_start, live2_dirty_start, pc64, seg_live_clear, seg_live_copy,
-    seg_live_of, seg_live2_clear, seg_live2_dead, seg_live2_header, seg_live2_region, seg_mark_dirty, sift_block_sb,
-    sift_key_block,
+    CDocMap, CLive2, CSiftDocChunk, CSiftLive2HeaderData, CSiftLive2RegionData, CSiftSegment, SIFT_MAX_OFFSET,
+    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_LIVEROWS,
+    SIFT_SIMD_ALIGN, live_start, live2_dirty_start, pc64, seg_live_copy, seg_live_of, seg_live2_dead, seg_live2_header,
+    seg_live2_region, sift_block_sb, sift_key_block,
 };
-use crate::segment::{
-    docmap_rs, indexed_rs, loaded_rs, note_sb_dirty, seg_corrupt_err, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs,
-};
+#[cfg(feature = "host-pg")]
+use crate::segment::{docmap_rs, note_sb_dirty};
+use crate::segment::{indexed_rs, loaded_rs, seg_corrupt_err, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -379,16 +380,14 @@ pub(crate) unsafe fn seg_term_stats_rs(seg: &mut CSiftSegment, info: &mut SiftTe
     }
     Ok(())
 }
-pub(super) unsafe fn delete_ranks(
-    seg: &mut CSiftSegment,
-    sb: u32,
-    dead: *const u64,
-    nd: c_int,
-) -> Result<(), SiftError> {
+#[cfg(feature = "host-pg")]
+pub(super) unsafe fn delete_ranks(seg: &mut CSiftSegment, sb: u32, dead: &[u64]) -> Result<(), SiftError> {
     unsafe {
         let l = seg_live_of(seg);
-        seg_mark_dirty(seg.index, &raw mut seg.entry)?;
-        seg_live_clear(&raw const l, sb - (*seg.hdr).sb_lo, dead, nd)?;
+        crate::dispatch::host_try(|| crate::bm25::sift_seg_mark_dirty(seg.index, (&raw mut seg.entry).cast()))?;
+        crate::dispatch::host_try(|| {
+            crate::bm25::sift_live_clear(&*ptr::from_ref(&l).cast(), sb - (*seg.hdr).sb_lo, dead)
+        })?;
         let dm = &mut *docmap_rs(seg)?;
         dm.live_ok = false;
         dm.live_om_ok = false;
@@ -396,20 +395,28 @@ pub(super) unsafe fn delete_ranks(
     }
     Ok(())
 }
+#[cfg(feature = "host-pg")]
 pub(super) unsafe fn delete_bits2(
     seg: &mut CSiftSegment,
     sb: u32,
-    bits: *const u64,
-    nd: c_int,
+    bits: &[u64],
     dead: &mut CSiftLive2Dead,
 ) -> Result<(), SiftError> {
     unsafe {
         let l = seg_live_of(seg);
-        seg_mark_dirty(seg.index, &raw mut seg.entry)?;
+        crate::dispatch::host_try(|| crate::bm25::sift_seg_mark_dirty(seg.index, (&raw mut seg.entry).cast()))?;
         let l2 = &mut *live2_rs(seg)?;
-        seg_live2_clear(&raw const l, &raw const l2.h, sb - (*seg.hdr).sb_lo, bits, nd, dead)?;
+        crate::dispatch::host_try(|| {
+            crate::bm25::sift_live2_clear(
+                &*ptr::from_ref(&l).cast(),
+                &*ptr::from_ref(&l2.h).cast(),
+                sb - (*seg.hdr).sb_lo,
+                bits,
+                &*ptr::from_ref(dead).cast(),
+            )
+        })?;
         l2.rok = false;
-        l2.h.ndead += nd as u32;
+        l2.h.ndead += bits.len() as u32;
         l2.h.dead_dl += dead.dl;
         note_sb_dirty(seg, sb);
     }

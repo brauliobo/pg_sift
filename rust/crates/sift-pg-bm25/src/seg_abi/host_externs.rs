@@ -1,13 +1,12 @@
 use super::*;
 pub(crate) use crate::dispatch::io::seg_bad_format_err;
 pub(crate) use crate::dispatch::io::{
-    seg_bump_dead_windows, seg_call_attr_close, seg_call_bulkdelete_cb, seg_call_progress, seg_call_read_term,
-    seg_corrupt_hdr, seg_corrupt_msg, seg_live_clear, seg_live_copy, seg_live_dirty, seg_live_ndead, seg_live_write,
-    seg_live2_clear, seg_live2_dead, seg_live2_dirty, seg_live2_header, seg_live2_region, seg_live2_set_dead,
-    seg_live2_write, seg_maint_budget, seg_mark_dirty, seg_note_docdir_read, seg_read_header, seg_sink_docs,
-    seg_sink_postings, seg_sink_term, seg_sr_init, seg_sr_read, seg_sr_release, seg_sr_unlock, seg_sw_begin,
-    seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool, seg_test_segfmt, seg_wt_bm25_f21,
-    seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
+    seg_bump_dead_windows, seg_call_attr_close, seg_call_progress, seg_call_read_term, seg_corrupt_hdr,
+    seg_corrupt_msg, seg_live_copy, seg_live_dirty, seg_live_ndead, seg_live_write, seg_live2_dead, seg_live2_dirty,
+    seg_live2_header, seg_live2_region, seg_live2_set_dead, seg_live2_write, seg_maint_budget, seg_note_docdir_read,
+    seg_read_header, seg_sink_docs, seg_sink_postings, seg_sink_term, seg_sr_init, seg_sr_read, seg_sr_release,
+    seg_sr_unlock, seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool, seg_test_segfmt,
+    seg_wt_bm25_f21, seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
 };
 pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 use crate::{SIFT_CT_AUTO, SiftTermInfo};

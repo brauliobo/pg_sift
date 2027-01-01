@@ -328,6 +328,7 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
     }
     Ok(())
 }
+#[cfg(feature = "host-pg")]
 pub(crate) fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
     unsafe {
         let idx = sb - (*seg.hdr).sb_lo;

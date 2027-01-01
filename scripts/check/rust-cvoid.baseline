@@ -1,5 +1,5 @@
 # *c_void per crate and in total: only lower. See rust_ratchet.py.
-TOTAL	11147
+TOTAL	11145
 sift-ffi	8
 sift-mariadb	2
 sift-pg-agg-abi	25
@@ -7,7 +7,7 @@ sift-pg-agg-exec	1431
 sift-pg-agg-plan	759
 sift-pg-agg-plan-cold	9
 sift-pg-base	162
-sift-pg-bm25	810
+sift-pg-bm25	808
 sift-pg-col	333
 sift-pg-core	56
 sift-pg-f1	866

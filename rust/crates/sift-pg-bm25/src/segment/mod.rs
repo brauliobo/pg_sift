@@ -21,7 +21,9 @@ pub(crate) use attrs::attr_block_get;
 pub use attrs::{
     sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr, sift_seg_attr_page_mask,
 };
-pub(crate) use docmap::{docmap_rs, docref_rs, index_sb_rs, load_sb_rs, note_sb_dirty};
+#[cfg(feature = "host-pg")]
+pub(crate) use docmap::note_sb_dirty;
+pub(crate) use docmap::{docmap_rs, docref_rs, index_sb_rs, load_sb_rs};
 pub(crate) use rows::{
     dl_row_rs, field_block, indexed_rs, loaded_rs, seg_block_dl_rs, seg_block_field_dl_rs, seg_docs_next_rs,
     seg_docs_rs, seg_field_sums_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,

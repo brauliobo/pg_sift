@@ -1,6 +1,6 @@
 use crate::bm25::{sift_sw_write_spool, sift_wt_write_seghdr};
 use crate::dispatch::host_try;
-use crate::seg_abi::{CItemPointerData, CSiftSegHeaderData, CSiftStreamReader};
+use crate::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -186,14 +186,6 @@ pub(crate) unsafe fn seg_call_read_term(
     len: usize,
 ) -> Result<(), SiftError> {
     unsafe { host_try(|| cb(arg, out.cast(), len)) }
-}
-#[inline]
-pub(crate) unsafe fn seg_call_bulkdelete_cb(
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    tid: *mut CItemPointerData,
-    state: *mut c_void,
-) -> Result<bool, SiftError> {
-    unsafe { host_try(|| cb(tid, state)) }
 }
 #[inline]
 pub(crate) unsafe fn seg_sink_docs(

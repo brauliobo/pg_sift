@@ -1,16 +1,23 @@
-use super::core::{SIFT_DEAD_RECOUNT_PCT, delete_bits2, delete_ranks, live2_rows_rs, live2_rs, seg_page_live_rs};
+use super::core::{SIFT_DEAD_RECOUNT_PCT, live2_rows_rs, live2_rs};
+#[cfg(feature = "host-pg")]
+use super::core::{delete_bits2, delete_ranks, seg_page_live_rs};
 use crate::SiftTermInfo;
 use crate::host::{
     check_interrupts_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, res_out_to_status, res_to_status,
 };
+#[cfg(feature = "host-pg")]
 use crate::seg_abi::{
-    CItemPointerData, CSiftDocChunk, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftLive2RegionData,
-    CSiftScoreRef, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS,
-    live2_dirty_start, seg_bump_dead_windows, seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_doc_field_dl,
-    seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header, seg_live2_set_dead, seg_maint_budget, seg_post_open,
+    CItemPointerData, CSiftDocChunk, CSiftLive2Dead, CSiftLive2RegionData, SIFT_SB_PAGES, seg_doc_field_dl,
+};
+use crate::seg_abi::{
+    CSiftLive, CSiftLive2HeaderData, CSiftScoreRef, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SEG_DIRTY,
+    SIFT_SEGFMT_LIVEROWS, live2_dirty_start, seg_bump_dead_windows, seg_cur_peek_gid, seg_cur_seek, seg_live_copy,
+    seg_live_ndead, seg_live_of, seg_live2_header, seg_live2_set_dead, seg_maint_budget, seg_post_open,
     seg_refresh_bounds, seg_sr_release, seg_sr_unlock,
 };
-use crate::segment::{docmap_rs, docref_rs, load_sb_rs, seg_corrupt_err, seg_docs_next_rs, seg_page_rs};
+use crate::segment::{docmap_rs, docref_rs, load_sb_rs, seg_corrupt_err};
+#[cfg(feature = "host-pg")]
+use crate::segment::{seg_docs_next_rs, seg_page_rs};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -18,6 +25,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+#[cfg(feature = "host-pg")]
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- Dead-posting table scan (`count_dead` / `sift_seg_refresh_dead`) ---- */
@@ -266,6 +274,7 @@ pub unsafe fn sift_rs_r3_seg_refresh_dead(
         )
     }
 }
+#[cfg(feature = "host-pg")]
 #[derive(Debug, Default)]
 pub struct VacuumCounts {
     pub kept: i64,
@@ -278,6 +287,7 @@ impl VacuumCounts {
         stats.tuples_removed += self.removed as f64;
     }
 }
+#[cfg(feature = "host-pg")]
 pub(crate) unsafe fn bulkdelete(
     s: &mut CSiftSegment,
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
@@ -321,7 +331,7 @@ pub(crate) unsafe fn bulkdelete(
                                 let o = wd * 64 + m.trailing_zeros() as usize;
                                 let mut tid =
                                     CItemPointerData::new(dc.sb * (SIFT_SB_PAGES as u32) + (p as u32), (o + 1) as u16);
-                                let is_dead = seg_call_bulkdelete_cb(cb, &raw mut tid, cbstate)?;
+                                let is_dead = crate::dispatch::host_try(|| cb(&mut tid, cbstate))?;
                                 if is_dead {
                                     dead.push(first + (k as u64) * u64::from(rows.w) * 8 + (o as u64));
                                     sums.dl += u64::from(*dl.add(o));
@@ -345,7 +355,7 @@ pub(crate) unsafe fn bulkdelete(
                         k += 1;
                     }
                     if !dead.is_empty() {
-                        delete_bits2(s, dc.sb, dead.as_ptr(), dead.len() as i32, &mut sums)?;
+                        delete_bits2(s, dc.sb, &dead, &mut sums)?;
                     }
                 } else {
                     let dm = docmap_rs(s)?;
@@ -367,7 +377,7 @@ pub(crate) unsafe fn bulkdelete(
                                         dc.sb * (SIFT_SB_PAGES as u32) + (p as u32),
                                         (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
                                     );
-                                    let is_dead = seg_call_bulkdelete_cb(cb, &raw mut tid, cbstate)?;
+                                    let is_dead = crate::dispatch::host_try(|| cb(&mut tid, cbstate))?;
                                     if is_dead {
                                         dead.push(r);
                                     } else {
@@ -380,7 +390,7 @@ pub(crate) unsafe fn bulkdelete(
                         }
                     }
                     if !dead.is_empty() {
-                        delete_ranks(s, dc.sb, dead.as_ptr(), dead.len() as i32)?;
+                        delete_ranks(s, dc.sb, &dead)?;
                     }
                 }
                 counts.removed += dead.len() as i64;
