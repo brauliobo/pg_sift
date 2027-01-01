@@ -8,7 +8,7 @@ use crate::index_access::{guarded_call, requests};
 use crate::liveness::seg_page_live_rs;
 use crate::planner_maintenance::pg_syms::{
     MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID, TupleDescInitEntry,
-    deconstruct_array, palloc, palloc0, pfree, pg_detoast_datum_packed, table_slot_create,
+    palloc, palloc0, pfree, pg_detoast_datum_packed, table_slot_create,
 };
 use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
@@ -16,7 +16,7 @@ use crate::seg_abi::{
     SIFT_BLK_PAGES, SIFT_SB_PAGES, SIFT_SB_SHIFT,
 };
 use crate::segment::{attr_ncols, block_attr, seg_docs_rs};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -312,31 +312,9 @@ pub(crate) unsafe fn fb_begin_rs(
     Ok((nclause, need_max, handles))
 }
 pub(super) unsafe fn query_array<'a>(datum: u64) -> &'a [&'a [u8]] {
-    let request = unsafe { requests::ArrayInfo::run_checked(|r| r.datum = datum) };
-    let (mut values, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
-    unsafe {
-        deconstruct_array(
-            request.array.cast(),
-            request.element as u32,
-            -1,
-            false,
-            b'i' as c_char,
-            &mut values,
-            &mut nulls,
-            &mut count,
-        );
-    }
-    let n = count as usize;
-    unsafe {
-        let texts = palloc(n.max(1) * size_of::<&[u8]>()).cast::<&[u8]>();
-        let mut used = 0;
-        for (&value, &is_null) in opt_slice(values, n).iter().zip(opt_slice(nulls, n)) {
-            if !is_null {
-                let text = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(value));
-                texts.add(used).write(pos_text_slice(&*text.cast()));
-                used += 1;
-            }
-        }
-        opt_slice(texts, used)
-    }
+    use sift_pg_base::pg::{McxtOps, McxtRef};
+    let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+    crate::host::unwrap_or_raise::<&mut [&[u8]], _>(
+        unsafe { super::doc::query_texts(datum as usize) }.and_then(|texts| cx.alloc_slice(&texts)),
+    )
 }

@@ -33,7 +33,6 @@ request!(Lexize, bm25_pg_lexize, token: i64, dictionary: i64, length: i64, count
 request!(CacheAction, bm25_pg_cache_action, success: bool, action: i64, kind: i64, count: i64, context: *mut sift_abi::HostMemCtx, name: *mut core::ffi::c_char, options: *const u8, fields: *const core::ffi::c_char, index_name: *const core::ffi::c_char, value: u64);
 #[cfg(not(feature = "host-embed"))]
 request!(FormKeys, bm25_pg_form_keys, slot: *mut sift_abi::HostSlot, info: *mut sift_abi::PgIndexInfo, heap: *mut sift_abi::HostRel, estate: *mut c_void, values: *mut u64, nulls: *mut bool);
-request!(ArrayInfo, bm25_pg_array_info, array: *mut u8, datum: u64, element: u64);
 request!(DocumentSizes, bm25_pg_document_sizes, count: i64, index: *mut sift_abi::HostRel, values: *mut u64, nulls: *mut bool, sizes: *mut u8, columns: *mut u8, output: *mut u8);
 request!(BuildOptions, bm25_pg_build_options, index: *mut sift_abi::HostRel, options: *mut u8);
 request!(RunHome, bm25_pg_run_home, worker: i64, context: *mut sift_abi::HostMemCtx, fileset: *mut u8, home: *mut c_void, shared: *mut u8, budget: u64);

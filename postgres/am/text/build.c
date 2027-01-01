@@ -278,10 +278,6 @@ BM25_REQUEST_BEGIN(bm25_pg_form_keys, Bm25PgFormKeys)
 			FormIndexDatum(ii, a->slot, a->estate, a->values, a->nulls);
 		}
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_array_info, Bm25PgArrayInfo)
-		ArrayType *arr = DatumGetArrayTypeP((Datum) a->datum);
-		*a = (Bm25PgArrayInfo){.array = arr, .datum = a->datum, .element = ARR_ELEMTYPE(arr)};
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_included_columns, Bm25PgIncludedColumns)
 		Relation idx = a->index;
 		int nk = IndexRelationGetNumberOfKeyAttributes(idx), nc = Min(IndexRelationGetNumberOfAttributes(idx) - nk, SIFT_ATTR_MAXCOLS);

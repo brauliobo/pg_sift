@@ -109,3 +109,19 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
 #[unsafe(no_mangle)]
 pub static sift_vtbl_bm25_index_access_doc: sift_pg_base::FnTable<2> =
     sift_pg_base::FnTable([sift_bm25_assemble_doc as *const (), sift_bm25_slot_doc as *const ()]);
+
+pub(crate) unsafe fn query_texts<'a>(datum: usize) -> Result<Vec<&'a [u8]>, SiftError> {
+    with_elements(unsafe { array(datum)? }, |values, nulls| {
+        values
+            .iter()
+            .zip(nulls)
+            .filter(|(_, null)| !**null)
+            .map(|(&value, _)| {
+                super::guarded_call(|| unsafe {
+                    let text = pg::pg_detoast_datum_packed(pg::DatumGetPointer(value));
+                    crate::dispatch::pos_text_slice(&*text.cast())
+                })
+            })
+            .collect()
+    })
+}

@@ -609,12 +609,6 @@ typedef struct
 extern SiftStatus bm25_pg_form_keys(Bm25PgFormKeys *a, SiftErrBuf *err);
 typedef struct
 {
-	void *array;
-	uint64 datum, element;
-} Bm25PgArrayInfo;
-extern SiftStatus bm25_pg_array_info(Bm25PgArrayInfo *a, SiftErrBuf *err);
-typedef struct
-{
 	int64 keys, count;
 	void *index;
 	void *types;

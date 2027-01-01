@@ -268,7 +268,7 @@ pub(crate) fn semi_bad(node: PlanNode<'_>) -> Result<bool, SiftError> {
         })
     }
 }
-pub(crate) struct RelInfo<'a> {
+pub(crate) struct SearchRelation<'a> {
     pub restricts: PlanList<'a>,
     pub indexes: PgListRef<'a, sift_pg_sys::pg::IndexOptInfo>,
     pub joins: PlanList<'a>,
@@ -279,11 +279,11 @@ pub(crate) struct RelInfo<'a> {
     pub kind: i64,
     pub relid: u32,
 }
-pub(crate) fn rel_info(rel: PlanRel<'_>) -> RelInfo<'_> {
+pub(crate) fn rel_info(rel: PlanRel<'_>) -> SearchRelation<'_> {
     let r = rel.as_ptr().cast();
     // SAFETY: `rel` is a live PostgreSQL `RelOptInfo`.
     unsafe {
-        RelInfo {
+        SearchRelation {
             restricts: PlanList::from_raw(sift_pg_base::sys::pg_relopt_baserestrictinfo(r).cast()),
             indexes: PgListRef::from_raw(sift_pg_base::sys::pg_relopt_indexlist(r).cast()),
             joins: PlanList::from_raw(sift_pg_base::sys::pg_relopt_joininfo(r).cast()),
@@ -530,7 +530,7 @@ pub(crate) fn walk_args(call_info: &HostCallInfo) -> Result<(&[u8], i64, i64, i6
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BridgeSearchInput<'a> {
     pub query: &'a [u8],
-    pub array: *mut c_void,
+    pub array: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ArrayType>,
     pub limit: i64,
     pub oid: u64,
     pub flags: u64,
@@ -543,7 +543,7 @@ pub(crate) fn bridge_args(call_info: &HostCallInfo) -> Result<BridgeSearchInput<
     // SAFETY: detoasted query text stays alive for `call_info`.
     Ok(BridgeSearchInput {
         query: unsafe { RawBytesArg { data: r.query, len: r.len }.bytes(call_info) },
-        array: r.array,
+        array: unsafe { sift_pg_base::pg::planner::live(r.array)? },
         limit: r.limit,
         oid: r.oid,
         flags: r.flags,

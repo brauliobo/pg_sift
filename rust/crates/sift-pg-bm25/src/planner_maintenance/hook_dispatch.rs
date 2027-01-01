@@ -7,20 +7,18 @@ use crate::bm25::{
 use crate::guard::opt_slice;
 use crate::host::rs_register_drop;
 use crate::host::unwrap_or_raise;
+#[cfg(feature = "testing")]
+use crate::planner_maintenance::pg_syms::MemoryContextMemAllocated;
 use crate::planner_maintenance::pg_syms::{
     BufferGetBlockNumber, adjust_appendrel_attrs_multilevel, bm25_pg_tbm_calculate_entries, bms_add_member,
     bms_membership, clamp_row_est, compute_bitmap_pages, compute_parallel_worker, cost_bitmap_tree_node,
     deconstruct_array, fmgr_info, get_op_opfamily_strategy, get_opfamily_proc, get_sortgroupclause_expr,
     get_typlenbyvalalign, lappend, list_member, pg_try,
 };
-#[cfg(feature = "testing")]
-use crate::planner_maintenance::pg_syms::{MemoryContextMemAllocated, TIDOID};
 use crate::planner_maintenance::plan::ast::opt_node_ptr;
 use crate::planner_maintenance::plan::ast::{PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, plan_live};
 use crate::planner_maintenance::plan::bm25_scans_only;
 use crate::text_index::TextIndex;
-#[cfg(feature = "testing")]
-use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -28,6 +26,8 @@ use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_META_BM25_64BIT;
 use sift_pg_base::pg::SysCacheId;
+#[cfg(feature = "testing")]
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::catalog::{release_syscache, search_syscache3};
 use sift_pg_base::sys::pg_layout;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
@@ -399,14 +399,19 @@ pub(super) fn sample(
 /// # Safety
 /// `array` must be such an array.
 #[cfg(feature = "testing")]
-pub(super) unsafe fn array_tids(array: *mut c_void) -> Result<Vec<CItemPointerData>, SiftError> {
-    let (mut items, mut count) = (ptr::null_mut(), 0);
-    // SAFETY: the caller's.
-    pg_try(|| unsafe {
-        deconstruct_array(array.cast(), TIDOID, 6, false, b's' as c_char, &mut items, ptr::null_mut(), &mut count);
-    })?;
-    // SAFETY: the function returns `count` addresses of rows.
-    Ok(unsafe { opt_slice(items, count.max(0) as usize).iter().map(|&at| *(at as *const CItemPointerData)).collect() })
+pub(super) unsafe fn array_tids(
+    array: PgRef<'_, sift_pg_sys::pg::ArrayType>,
+) -> Result<Vec<CItemPointerData>, SiftError> {
+    crate::index_access::doc::with_elements(array, |values, nulls| {
+        if nulls.contains(&true) {
+            return Err(sift_pg_base::pg::PgError::new(
+                crate::index_access::sqlstate::INVALID_PARAMETER_VALUE,
+                "row identifier array cannot contain nulls",
+            )
+            .into());
+        }
+        Ok(values.iter().map(|&v| unsafe { *sift_pg_sys::pg::DatumGetPointer(v) }).collect())
+    })
 }
 #[cfg(feature = "testing")]
 pub(super) fn text_datum(text: &str) -> Result<u64, SiftError> {

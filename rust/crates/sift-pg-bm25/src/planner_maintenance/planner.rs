@@ -1,18 +1,16 @@
 use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::eval_api::QuerySource;
-use crate::guard::opt_slice;
 use crate::planner_maintenance::pg_syms::{
     add_partial_path, add_path, bm25a_relid_is_sift_table, clamp_row_est, clauselist_selectivity, contain_leaked_vars,
-    contain_subplans, contain_var_clause, contain_volatile_functions, deconstruct_array, estimate_array_length,
-    estimate_num_groups, exprType, extract_actual_clauses, get_commutator, get_element_type, get_negator,
-    get_op_opfamily_strategy, get_opclass_family, get_opfamily_member, get_rel_name, lappend, list_copy,
-    makeTargetEntry, pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable, sift_attr_datum,
-    tlist_member,
+    contain_subplans, contain_var_clause, contain_volatile_functions, estimate_array_length, estimate_num_groups,
+    exprType, extract_actual_clauses, get_commutator, get_element_type, get_negator, get_op_opfamily_strategy,
+    get_opclass_family, get_opfamily_member, get_rel_name, lappend, list_copy, makeTargetEntry,
+    pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable, sift_attr_datum, tlist_member,
 };
 use crate::planner_maintenance::plan::ast::{
     BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, node_inspect, opt_node_ptr,
 };
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 use sift_host::SiftError;
@@ -68,23 +66,7 @@ pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -
         let val = ni.value as usize;
         let is_arr = pg_try(|| unsafe { get_element_type(exprType(arg)) != 0 })?;
         if is_arr {
-            let mut texts = Vec::new();
-            let (el, nl, n) = pg_try(|| unsafe {
-                let arr = pg_detoast_datum_packed((val as *mut u8).cast());
-                let (mut el, mut nl, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-                deconstruct_array(arr.cast(), 25, -1, false, b'i' as c_char, &mut el, &mut nl, &mut n);
-                (el, nl, n.max(0) as usize)
-            })?;
-            // SAFETY: `deconstruct_array` populated `n` elements and null flags.
-            let (elems, nulls) = unsafe { (opt_slice(el, n), opt_slice(nl, n)) };
-            for (&elem, &is_null) in elems.iter().zip(nulls) {
-                if !is_null {
-                    // SAFETY: each non-null element is a text datum.
-                    texts.push(pg_try(|| unsafe {
-                        crate::dispatch::pos_text_slice(&*pg_detoast_datum_packed((elem as *mut u8).cast()).cast())
-                    })?);
-                }
-            }
+            let texts = unsafe { crate::index_access::doc::query_texts(val)? };
             if texts.is_empty() {
                 return Ok(EstimateSrc::default());
             }
