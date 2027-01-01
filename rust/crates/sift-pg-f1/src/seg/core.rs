@@ -59,7 +59,7 @@ use crate::leaf::segment_callbacks::{
     sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
 };
 #[inline]
-fn seg_is_keyed(e: &SiftSegEntry) -> bool {
+pub(super) fn seg_is_keyed(e: &SiftSegEntry) -> bool {
     (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED
 }
 #[inline]

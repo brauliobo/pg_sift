@@ -9,9 +9,8 @@ pub(crate) fn gorder_info(seg: Segment<'_>, col: c_int) -> Result<Option<(u32, u
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(None);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
-    if gr.hdr.vtotal != 0 || !unsafe { gord_probe_ok(seg, gr, col)? } {
+    let gr = &mut g.borrow_mut();
+    if gr.hdr.vtotal != 0 || !gord_probe_ok(seg, gr, col)? {
         return Ok(None);
     }
     Ok(Some((gr.hdr.entries, gr.hdr.values)))
@@ -20,15 +19,13 @@ pub(crate) fn gorder_compact(seg: Segment<'_>, col: c_int) -> Result<bool, SiftE
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(false);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    Ok(unsafe { (&*g).hdr.quant != 0 })
+    Ok(g.borrow().hdr.quant != 0)
 }
 pub(crate) fn gorder_ends(seg: Segment<'_>, col: c_int) -> Result<Option<(u32, u32, u32, u32)>, SiftError> {
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(None);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &*g };
+    let gr = g.borrow();
     if gr.hdr.vtotal == 0 || gr.hdr.gcol >= 0 || gr.hdr.strbytes != 0 {
         return Ok(None);
     }
@@ -50,20 +47,21 @@ pub(crate) fn gorder_chunk(
     key: &mut [i64],
     addr: &mut [u64],
 ) -> Result<u32, SiftError> {
-    gorder_head(seg, col, c, u32::MAX, key, addr)
+    let Some(g) = gord_leaf(seg, col)? else {
+        return Err(seg_corrupt(format!("The global order of leaf {col} has no chunk {c}.")));
+    };
+    gorder_head(seg, &mut g.borrow_mut(), col, c, key, addr)
 }
 pub(crate) fn gorder_group(seg: Segment<'_>, col: c_int) -> Result<c_int, SiftError> {
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(-1);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    Ok(unsafe { (&*g).hdr.gcol })
+    Ok(g.borrow().hdr.gcol)
 }
 pub(crate) fn gorder_ngroups(seg: Segment<'_>, col: c_int) -> Result<u32, SiftError> {
     let Some(g) = gord_leaf(seg, col)? else {
         return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &*g };
+    let gr = g.borrow();
     Ok(if gr.hdr.gcol < 0 { 1 } else { gr.hdr.ngroups })
 }

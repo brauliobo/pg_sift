@@ -4,7 +4,7 @@ use crate::seg::gorder::core::{decode_addrs_chunk, gorder_group_at, gorder_range
 use crate::seg::gorder::core_exports::gorder_ngroups;
 use crate::seg::gorder::scan::{gord_addrs, gord_seek};
 use crate::seg::gorder::sub::{
-    gord_dirent, gord_leaf, gord_strs, gorder_group_view, gorder_str, plain_get, plain_leaf, pos_resolve, seek_fence,
+    gord_dirent, gord_leaf, gord_strs, gorder_group_view, leaf_str, plain_get, plain_leaf, pos_resolve, seek_fence,
     seek_load, seek_window, window_set,
 };
 use crate::seg::segment::Segment;
@@ -23,22 +23,20 @@ pub(crate) fn gorder_collation(seg: Segment<'_>, col: c_int) -> Result<u32, Sift
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(0);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    Ok(unsafe { (&*g).hdr.collid })
+    Ok(g.borrow().hdr.collid)
 }
 pub(crate) fn gorder_strrank(seg: Segment<'_>, col: c_int, s: &[u8], after: bool) -> Result<u32, SiftError> {
     let Some(g) = gord_leaf(seg, col)? else {
         return Err(seg_corrupt(format!("The global order of leaf {col} has no strings.")));
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
+    let gr = &mut g.borrow_mut();
     if gr.hdr.strbytes == 0 {
         return Err(seg_corrupt(format!("The global order of leaf {col} has no strings.")));
     }
     let _ = gord_strs(seg, gr, col)?;
     let (collid, hi) = (gr.hdr.collid, gr.nstr);
     Ok(sift_host::sort::try_partition_point_usize(0, hi as usize, |mid| {
-        let (rstr, rlen) = gorder_str(seg, col, mid as u32)?;
+        let (rstr, rlen) = leaf_str(seg, gr, col, mid as u32)?;
         // SAFETY: `rstr` holds `rlen` bytes and `s` is a valid byte slice.
         let cmp = unsafe { sift_cgord_str_order(rstr, rlen, s.as_ptr().cast(), s.len() as u32, collid) };
         Ok(if after { cmp <= 0 } else { cmp < 0 })
@@ -233,13 +231,12 @@ pub(crate) fn gord_seek_seek(
         let start = from.max(base + b * SIFT_CGORD_SUB as u32) - base;
         let hi = end - base;
         let mut pos = [0i64; SIFT_CGORD_CAP];
-        let pg = plain_leaf(seg, col)?;
+        let mut pg = plain_leaf(seg, col)?;
         let pcol = col - seg.columns().len() as c_int;
         // SAFETY: `s` is initialized and `pos` holds `SIFT_CGORD_CAP`.
         unsafe { sift_cgord_pos_decode(&s, b, pos.as_mut_ptr()) };
         let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
-            // SAFETY: `pg` lives in `seg.state().go`.
-            let (k, _) = unsafe { plain_get(seg, &mut *pg, pcol, pos[mid] as u64)? };
+            let (k, _) = unsafe { plain_get(seg, &mut pg, pcol, pos[mid] as u64)? };
             Ok(if after { k <= key } else { k < key })
         })? as u32;
         return Ok(base + lo);
@@ -279,23 +276,20 @@ pub(crate) unsafe fn gord_seek_before(
             as u32;
     Ok(i)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn gord_pos_head(
     seg: Segment<'_>,
     g: &GOrdLeafC,
     col: c_int,
     c: u32,
     d: &SiftCGOrdDirC,
-    w: u32,
     key: &mut [i64],
     addr: &mut [u64],
 ) -> Result<u32, SiftError> {
     let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
     let _raw = seek_load(seg, g, col, c, d, &mut s, false)?;
-    let take = w.min(s.m);
     // SAFETY: `s` was initialized by `seek_load` and `_raw` stays alive through this call.
-    unsafe { pos_resolve(seg, col, &s, 0, take, key, addr)? };
-    Ok(take)
+    unsafe { pos_resolve(seg, col, &s, 0, s.m, key, addr)? };
+    Ok(s.m)
 }
 pub(crate) fn gord_plain_addrs(
     seg: Segment<'_>,

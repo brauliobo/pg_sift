@@ -33,8 +33,7 @@ pub(crate) fn gorder_chunks(seg: Segment<'_>, col: c_int, flags: u32, complete_o
         let Some(g) = gord_leaf(seg, slot)? else {
             continue;
         };
-        // SAFETY: `g` is a valid `GOrdLeafC` in `seg.mcxt`.
-        let gr = unsafe { &mut *g };
+        let gr = &mut g.borrow_mut();
         if complete_only && (gr.hdr.vtotal != 0 || gr.hdr.quant == 0) {
             continue;
         }

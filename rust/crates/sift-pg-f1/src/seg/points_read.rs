@@ -9,12 +9,13 @@ use crate::abi::bm::{
 use crate::common::align8_u64;
 use crate::host::{sift_cseg_pts_find, sift_cseg_pts_keep};
 use crate::seg::segment::Segment;
-use crate::seg::{GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, as_cells, head_cached, seg_corrupt};
+use crate::seg::{GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, head_cached, seg_corrupt};
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_pk_bytes};
+use core::cell::RefCell;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
 use sift_pg_base::zero::FromZeros;
 struct CachedPoints {
     dict_end: u64,
@@ -53,6 +54,13 @@ fn build_point_leaf(
         pk,
     }
 }
+fn order_leaves<'s>(seg: Segment<'s>, orders: &[GOrdLeafC]) -> Result<&'s [RefCell<GOrdLeafC>], SiftError> {
+    let mut leaves = PgVec::with_capacity_in(seg.memory(), orders.len())?;
+    for &order in orders {
+        leaves.push(RefCell::new(order))?;
+    }
+    Ok(leaves.into_slice()?.leak())
+}
 fn cached_points(seg: Segment<'_>) -> Result<bool, SiftError> {
     if !head_cached() {
         return Ok(false);
@@ -67,7 +75,7 @@ fn cached_points(seg: Segment<'_>) -> Result<bool, SiftError> {
     state.point_bytes.set(cached.point_bytes);
     state.gorder_bytes.set(cached.gorder_bytes);
     state.pt.set(seg.memory().alloc_slice(cached.pt)?);
-    state.go.set(as_cells(seg.memory().alloc_slice(cached.go)?));
+    state.go.set(order_leaves(seg, cached.go)?);
     state.pt_checked.set(true);
     Ok(true)
 }
@@ -343,7 +351,7 @@ pub(crate) fn point_leaves<'s>(seg: Segment<'s>) -> Result<&'s [PointLeafC], Sif
     state.gorder_bytes.set(orders.iter().map(|order| order.bytes).sum());
     state.point_bytes.set(end - first - state.gorder_bytes.get());
     state.pt.set(seg.memory().alloc_slice(&points)?);
-    state.go.set(as_cells(seg.memory().alloc_slice(&orders)?));
+    state.go.set(order_leaves(seg, &orders)?);
     state.pt_checked.set(true);
     keep_points(seg, &points, &orders)?;
     Ok(state.pt.get())

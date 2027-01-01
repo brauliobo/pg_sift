@@ -12,7 +12,7 @@ use crate::abi::consts::{SIFT_LANES, SIFT_SCOPE_MAX};
 use crate::abi::sift_types::SiftColDef;
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::scope::journal::SiftConnStampC;
-use core::cell::{Cell, UnsafeCell};
+use core::cell::{Cell, RefCell, UnsafeCell};
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
@@ -370,7 +370,7 @@ pub struct SegPriv<'cx> {
     /// The superblocks the units have rows of, once asked (cseg_sb_spans)
     pub spans: Cell<Option<&'cx [SiftCSbSpanC]>>,
     /// Two for each leaf, or none at all.
-    pub go: Cell<&'cx [Cell<GOrdLeafC>]>,
+    pub go: Cell<&'cx [RefCell<GOrdLeafC>]>,
 }
 impl fmt::Debug for SegPriv<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -574,8 +574,7 @@ pub(crate) fn leaf_stats(seg: Segment<'_>, col: c_int, acc: &mut SiftColLeafStat
     let ncols_i = seg.columns().len() as c_int;
     for k in 0..2 {
         if let Some(g) = gord_leaf(seg, col + k * ncols_i)? {
-            // SAFETY: `g` is a valid `GOrdLeafC` in `seg.mcxt`.
-            let gr = unsafe { &*g };
+            let gr = g.borrow();
             if gr.hdr.vtotal != 0 {
                 acc.gord_ends_rows += f64::from(gr.hdr.vtotal);
                 acc.gord_ends_bytes += gr.bytes as f64;

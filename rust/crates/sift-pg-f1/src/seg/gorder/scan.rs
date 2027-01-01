@@ -21,12 +21,7 @@ use sift_pg_base::zero::FromZeros;
 unsafe fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {
     unsafe { ptr::read_unaligned(g.ents.add((c as usize) * SIFT_CGORD_DIRENT as usize).cast::<i64>()) }
 }
-fn gord_chunk_memo(seg: Segment<'_>, col: c_int, c: u32, memo: &mut SiftCGOrdBufC) -> Result<u32, SiftError> {
-    let Some(g) = gord_leaf(seg, col)? else {
-        return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
-    };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let at = c * unsafe { (&*g).hdr.crows };
+fn gord_chunk_memo(seg: Segment<'_>, col: c_int, at: u32, memo: &mut SiftCGOrdBufC) -> Result<u32, SiftError> {
     if memo.at != at || (!memo.compact && (memo.afrom != 0 || memo.an < memo.rows)) {
         gord_fill(seg, col, at, u32::MAX, false, memo)?;
     }
@@ -113,8 +108,7 @@ pub(crate) fn gord_seek(
     if vs >= ve {
         return Ok(ve);
     }
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
+    let gr = &mut g.borrow_mut();
     let crows = gr.hdr.crows;
     let c0 = vs / crows;
     let lo = c0 + 1;
@@ -155,26 +149,25 @@ fn gorder_span(
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(None);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
+    let hdr = g.borrow().hdr;
     if group {
-        if gr.hdr.gcol < 0 || is_str || gr.hdr.vtotal != 0 {
+        if hdr.gcol < 0 || is_str || hdr.vtotal != 0 {
             return Ok(None);
         }
         let (a, b, ns, ne) = gorder_range(seg, col, lo)?;
         return Ok((ns == ne).then_some((a, b)));
     }
-    if gr.hdr.gcol >= 0
-        || (gr.hdr.strbytes != 0) != is_str
-        || gr.hdr.vtotal != 0
-        || !unsafe { gord_probe_ok(seg, gr, col)? }
+    if hdr.gcol >= 0
+        || (hdr.strbytes != 0) != is_str
+        || hdr.vtotal != 0
+        || !gord_probe_ok(seg, &mut g.borrow_mut(), col)?
     {
         return Ok(None);
     }
     if lo > hi {
         return Ok(Some((0, 0)));
     }
-    let vals = gr.hdr.values;
+    let vals = hdr.values;
     let a = gord_seek(seg, col, 0..vals, lo, false, memo)?;
     let b = gord_seek(seg, col, a..vals, hi, true, memo)?;
     Ok(Some((a, b)))
@@ -193,15 +186,13 @@ pub(crate) fn gord_addrs(
     let Some(g) = gord_leaf(seg, col)? else {
         return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
-    let crows = gr.hdr.crows;
+    let crows = g.borrow().hdr.crows;
     for c in (a / crows)..=((b - 1) / crows) {
-        let d = unsafe { gord_dirent(seg, gr, col, c)? };
+        let d = unsafe { gord_dirent(seg, &mut g.borrow_mut(), col, c)? };
         let from = a.max(c * crows);
         let to = b.min((c + 1) * crows);
-        if !gord_plain_addrs(seg, gr, col, c, &d, memo, (from - c * crows)..(to - c * crows))? {
-            let _ = gord_chunk_memo(seg, col, c, memo)?;
+        if !gord_plain_addrs(seg, &g.borrow(), col, c, &d, memo, (from - c * crows)..(to - c * crows))? {
+            let _ = gord_chunk_memo(seg, col, c * crows, memo)?;
         }
         out.extend_from_slice(&memo.addr[(from - c * crows) as usize..(to - c * crows) as usize]);
     }
@@ -250,9 +241,8 @@ pub(crate) fn gorder_strkeys(
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(None);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &*g };
-    if gr.hdr.strbytes == 0 || gr.hdr.collid != collid {
+    let hdr = g.borrow().hdr;
+    if hdr.strbytes == 0 || hdr.collid != collid {
         return Ok(None);
     }
     let rlo = match lo {
@@ -342,12 +332,11 @@ pub(crate) fn gorder_each(
         let Some(g) = gord_leaf(seg, col)? else {
             return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
         };
-        // SAFETY: `g` lives in `seg.state().go`.
-        let crows = unsafe { (&*g).hdr.crows };
+        let crows = g.borrow().hdr.crows;
         for c in (a / crows)..=((b - 1) / crows) {
             let from = a.max(c * crows);
             let to = b.min((c + 1) * crows);
-            let _ = gord_chunk_memo(seg, col, c, &mut memo)?;
+            let _ = gord_chunk_memo(seg, col, c * crows, &mut memo)?;
             for i in from..to {
                 on_tid(memo.addr[(i - c * crows) as usize]);
             }
@@ -367,13 +356,12 @@ pub(crate) fn gorder_before(
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(None);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
+    let gr = &mut g.borrow_mut();
     if gr.hdr.gcol >= 0
         || gr.hdr.strbytes != 0
         || gr.hdr.vtotal != 0
         || ve > gr.hdr.values
-        || !unsafe { gord_probe_ok(seg, gr, col)? }
+        || !gord_probe_ok(seg, gr, col)?
     {
         return Ok(None);
     }

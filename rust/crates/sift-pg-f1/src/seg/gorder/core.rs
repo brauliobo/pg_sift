@@ -2,7 +2,7 @@
 use crate::common::align8;
 use crate::seg::gorder::exports::{gord_pos_head, gord_seek_fill};
 use crate::seg::gorder::sub::{gord_dirent, gord_gat, gord_leaf};
-use crate::seg::probe::{SegmentHeapProbe, probe_close, probe_key, probe_ok, probe_open};
+use crate::seg::probe::{SegmentHeapProbe, probe_ok};
 use crate::seg::segment::Segment;
 use crate::seg::{
     GOrdLeafC, SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_COL_PAD, SiftCGOrdBufC, cgord_anchor_bytes,
@@ -16,12 +16,12 @@ pub(crate) use crate::table::col::gorder::read::SIFT_CGORD_GRPENT;
 use crate::table::col::gorder::read::{sift_cgord_grp_span, sift_cgord_grp_unpack};
 use crate::table::col::gorder::seek::{SiftCGOrdDirC, SiftCGOrdGrpC};
 use crate::table::col::gquant::sift_gq_kmax;
-use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
 pub(crate) const SIFT_CGORD_GRP_EAGER: u64 = 1_048_576;
 #[cfg(feature = "testing")]
@@ -35,7 +35,7 @@ pub(crate) fn gord_decoded(_n: u32) {
         sift_col_gorder_decoded += i64::from(_n)
     };
 }
-pub(crate) unsafe fn gord_probe_ok(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Result<bool, SiftError> {
+pub(crate) fn gord_probe_ok(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Result<bool, SiftError> {
     if gr.hdr.quant == 0 {
         return Ok(true);
     }
@@ -48,59 +48,30 @@ pub(crate) unsafe fn gord_probe_ok(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_
 pub(crate) fn gorder_slot(seg: Segment<'_>, col: c_int, grouped: bool) -> Result<c_int, SiftError> {
     let ncols = seg.columns().len() as c_int;
     if grouped && let Some(g) = gord_leaf(seg, ncols + col)? {
-        // SAFETY: `g` lives in `seg.state().go`.
-        return Ok(if unsafe { gord_probe_ok(seg, &mut *g, ncols + col)? } { ncols + col } else { -1 });
+        return Ok(if gord_probe_ok(seg, &mut g.borrow_mut(), ncols + col)? { ncols + col } else { -1 });
     }
     let Some(g) = gord_leaf(seg, col)? else {
         return Ok(-1);
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
-    if (gr.hdr.gcol >= 0) == grouped && unsafe { gord_probe_ok(seg, gr, col)? } { Ok(col) } else { Ok(-1) }
+    let gr = &mut g.borrow_mut();
+    if (gr.hdr.gcol >= 0) == grouped && gord_probe_ok(seg, gr, col)? { Ok(col) } else { Ok(-1) }
 }
-pub(crate) struct GOrdProbeGuard(*mut SegmentHeapProbe);
-impl GOrdProbeGuard {
-    pub(crate) unsafe fn open(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Result<Self, SiftError> {
-        let h = if gr.hdr.quant != 0 && unsafe { gord_probe_ok(seg, gr, col)? } {
-            probe_open(seg, gr, col)?
+pub(crate) struct GOrdProbeGuard<'s>(Option<SegmentHeapProbe<'s>>);
+impl<'s> GOrdProbeGuard<'s> {
+    pub(crate) unsafe fn open(seg: Segment<'s>, gr: &mut GOrdLeafC, col: c_int) -> Result<Self, SiftError> {
+        let probe = if gr.hdr.quant != 0 && gord_probe_ok(seg, gr, col)? {
+            unsafe { SegmentHeapProbe::open(seg, gr, col)? }
         } else {
-            ptr::null_mut()
+            None
         };
-        Ok(Self(h))
+        Ok(Self(probe))
     }
-    pub(crate) fn key(&self, addr: u64, out: &mut i64) -> Result<bool, SiftError> {
-        // SAFETY: `self.0` was opened by `probe_open` and is live until drop.
-        let Some(pr) = (unsafe { self.0.as_ref() }) else {
-            return Ok(false);
-        };
-        match unsafe { probe_key(pr, addr)? } {
-            Some(k) => {
-                *out = k;
-                Ok(true)
-            }
-            None => Ok(false),
-        }
-    }
-    pub(crate) fn close(mut self) -> Result<(), SiftError> {
-        let h = self.0;
-        self.0 = ptr::null_mut();
-        if !h.is_null() {
-            // SAFETY: `h` was opened by `probe_open` and is closed once.
-            unsafe { probe_close(h)? };
-        }
-        Ok(())
-    }
-}
-impl Drop for GOrdProbeGuard {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            let _ = unsafe { probe_close(self.0) };
-            self.0 = ptr::null_mut();
-        }
+    pub(crate) fn close(self) -> Result<(), SiftError> {
+        self.0.map_or(Ok(()), SegmentHeapProbe::close)
     }
 }
 pub(crate) fn compact_probe(
-    pr: &GOrdProbeGuard,
+    pr: &GOrdProbeGuard<'_>,
     buf: &SiftCGOrdBufC,
     i: u32,
     key: &mut i64,
@@ -112,14 +83,12 @@ pub(crate) fn compact_probe(
     if lo == hi {
         return Ok(true);
     }
-    let mut k = 0i64;
-    if !pr.key(buf.addr[idx], &mut k)? {
-        return Ok(false);
-    }
+    let Some(probe) = &pr.0 else { return Ok(false) };
+    let Some(k) = probe.key(buf.addr[idx])? else { return Ok(false) };
     *key = lo.max(hi.min(k));
     Ok(true)
 }
-pub(crate) fn compact_key(pr: &GOrdProbeGuard, buf: &mut SiftCGOrdBufC, i: u32) -> Result<i64, SiftError> {
+pub(crate) fn compact_key(pr: &GOrdProbeGuard<'_>, buf: &mut SiftCGOrdBufC, i: u32) -> Result<i64, SiftError> {
     let idx = i as usize;
     if ((buf.exact[idx / 64] >> (idx % 64)) & 1) == 0 {
         let mut k = 0i64;
@@ -233,38 +202,34 @@ pub(crate) unsafe fn compact_all(
 }
 pub(crate) fn gorder_head(
     seg: Segment<'_>,
+    gr: &mut GOrdLeafC,
     col: c_int,
     c: u32,
-    w: u32,
     key: &mut [i64],
     addr: &mut [u64],
 ) -> Result<u32, SiftError> {
-    let Some(g) = gord_leaf(seg, col)? else {
-        return Err(seg_corrupt(format!("The global order of leaf {col} has no chunk {c}.")));
-    };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
     if c >= gr.hdr.chunks {
         return Err(seg_corrupt(format!("The global order of leaf {col} has no chunk {c}.")));
     }
     let d = unsafe { gord_dirent(seg, gr, col, c)? };
     let m = cgord_chunk_rows(&gr.hdr, c);
+    let key = &mut key[..m as usize];
+    let addr = &mut addr[..m as usize];
     if (d.pad & SIFT_CGORD_COMPACT) != 0 {
         let mut all: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
         unsafe { compact_all(seg, gr, col, c, &d, &mut all)? };
-        let take = w.min(m) as usize;
-        key[..take].copy_from_slice(&all.key[..take]);
-        addr[..take].copy_from_slice(&all.addr[..take]);
-        return Ok(take as u32);
+        key.copy_from_slice(&all.key[..m as usize]);
+        addr.copy_from_slice(&all.addr[..m as usize]);
+        return Ok(m);
     }
     if (d.pad & SIFT_CGORD_POS) != 0 {
-        return gord_pos_head(seg, gr, col, c, &d, w, key, addr);
+        return gord_pos_head(seg, gr, col, c, &d, key, addr);
     }
     let klen8 = align8(d.klen as usize);
     let alen8 = align8(d.alen as usize);
     let mut buf = vec![0u8; klen8 + alen8 + SIFT_COL_PAD];
     seg.read(gr.at + u64::from(d.off), &mut buf[..klen8 + alen8])?;
-    // SAFETY: `buf` holds `klen8 + alen8 + SIFT_COL_PAD` bytes; `key`/`addr` have room for `w.min(m)`.
+    // SAFETY: `buf` holds `klen8 + alen8 + SIFT_COL_PAD` bytes; `key`/`addr` have room for `m`.
     let ok = unsafe {
         sift_cgord_decode(SiftCgordDecodeArgs {
             mcxt: seg.mcxt,
@@ -275,7 +240,7 @@ pub(crate) fn gorder_head(
             pad: d.pad,
             m,
             first: d.first,
-            w,
+            w: m,
             key: key.as_mut_ptr(),
             addr: addr.as_mut_ptr(),
         })
@@ -283,9 +248,8 @@ pub(crate) fn gorder_head(
     if !ok {
         return Err(seg_corrupt(format!("The global order of leaf {col} has a malformed chunk {c}.")));
     }
-    let take = w.min(m);
-    gord_decoded(take);
-    Ok(take)
+    gord_decoded(m);
+    Ok(m)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gord_window(
@@ -368,8 +332,7 @@ pub(crate) fn gord_fill(
     let Some(g) = gord_leaf(seg, col)? else {
         return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
+    let gr = &mut g.borrow_mut();
     let crows = gr.hdr.crows;
     let c = p / crows;
     let d = unsafe { gord_dirent(seg, gr, col, c)? };
@@ -388,7 +351,7 @@ pub(crate) fn gord_fill(
     if w == u32::MAX {
         buf.at = c * crows;
         buf.rows = cgord_chunk_rows(&gr.hdr, c);
-        buf.cm = gorder_head(seg, col, c, u32::MAX, &mut buf.key, &mut buf.addr)?;
+        buf.cm = gorder_head(seg, gr, col, c, &mut buf.key, &mut buf.addr)?;
         buf.afrom = 0;
         buf.an = buf.cm;
         buf.compact = false;
@@ -423,12 +386,7 @@ pub(crate) unsafe fn gord_grp_read(
     }
     Ok(())
 }
-pub(crate) fn gord_group_table(seg: Segment<'_>, col: c_int) -> Result<(), SiftError> {
-    let Some(g) = gord_leaf(seg, col)? else {
-        return Ok(());
-    };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
+fn gord_group_table(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Result<(), SiftError> {
     if gr.hdr.gcol < 0 || !gr.grps.is_null() || gr.hdr.ngroups == 0 || gr.hdr.gbits != 0 {
         return Ok(());
     }
@@ -436,7 +394,7 @@ pub(crate) fn gord_group_table(seg: Segment<'_>, col: c_int) -> Result<(), SiftE
     let bytes = n * size_of::<SiftCGOrdGrpC>();
     // SAFETY: `seg.mcxt` is live; `dst` holds `n` `SiftCGOrdGrpC` entries for the segment lifetime.
     unsafe {
-        let dst: *mut SiftCGOrdGrpC = host_alloc(seg.mcxt, bytes, 8, false).cast();
+        let dst: *mut SiftCGOrdGrpC = palloc_aligned_in_checked(seg.mcxt, bytes, 8, true)?.cast();
         gord_grp_read(seg, gr, col, 0, sift_pg_base::guard::opt_slice_mut(dst, n))?;
         gr.grps = dst.cast();
     }
@@ -446,8 +404,7 @@ pub(crate) fn gorder_range(seg: Segment<'_>, col: c_int, group: i64) -> Result<(
     let Some(g) = gord_leaf(seg, col)? else {
         return Err(seg_corrupt(format!("The global order of leaf {col} is not there.")));
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
+    let gr = &mut g.borrow_mut();
     if gr.hdr.gcol < 0 {
         return Ok((0, gr.hdr.values, gr.hdr.values, gr.hdr.entries));
     }
@@ -455,7 +412,7 @@ pub(crate) fn gorder_range(seg: Segment<'_>, col: c_int, group: i64) -> Result<(
     if gr.grps.is_null() {
         gr.gprobes += 1;
         if gr.gprobes > 1 && u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
-            gord_group_table(seg, col)?;
+            gord_group_table(seg, gr, col)?;
         }
     }
     let grps: *const SiftCGOrdGrpC = gr.grps.cast();
@@ -508,13 +465,12 @@ pub(crate) fn gorder_group_at(seg: Segment<'_>, col: c_int, gi: u32) -> Result<(
     let Some(g) = gord_leaf(seg, col)? else {
         return Err(seg_corrupt(format!("The global order of leaf {col} has no group {gi}.")));
     };
-    // SAFETY: `g` lives in `seg.state().go`.
-    let gr = unsafe { &mut *g };
+    let gr = &mut g.borrow_mut();
     if gr.hdr.gcol < 0 || gi >= gr.hdr.ngroups {
         return Err(seg_corrupt(format!("The global order of leaf {col} has no group {gi}.")));
     }
     if u64::from(gr.hdr.ngroups) * SIFT_CGORD_GRPENT <= SIFT_CGORD_GRP_EAGER {
-        gord_group_table(seg, col)?;
+        gord_group_table(seg, gr, col)?;
     }
     let e = if !gr.grps.is_null() {
         let grps: *const SiftCGOrdGrpC = gr.grps.cast();

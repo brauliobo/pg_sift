@@ -3,9 +3,8 @@ use crate::abi::bm::{
 };
 use crate::common::align8_u64;
 use crate::seg::core::{seg_read_stream, unit_of_sb};
-use crate::seg::gorder::core::gord_grp_read;
-use crate::seg::gorder::core_exports::gorder_chunk;
-use crate::seg::gorder::sub::{gord_dir_read, gord_dirent, gord_gat, gord_leaf, gord_perm, gord_strs, gorder_str};
+use crate::seg::gorder::core::{gord_grp_read, gorder_head};
+use crate::seg::gorder::sub::{gord_dir_read, gord_dirent, gord_gat, gord_leaf, gord_perm, gord_strs, leaf_str};
 use crate::seg::points::{Addresses, read_codes, row_list_len};
 use crate::seg::points_read::point_leaves;
 use crate::seg::segment::{Reader, Segment, Stream};
@@ -52,9 +51,8 @@ fn verify_gorder(handle: Segment<'_>, col: c_int, total: u32) -> Result<(), Sift
     let Some(g) = gord_leaf(handle, col)? else {
         return Ok(());
     };
-    // SAFETY: `g` lives in `handle.state().go`.
     unsafe {
-        let gr = &mut *g;
+        let gr = &mut g.borrow_mut();
         let mut run = SiftCGOrdGrpRunC { vnext: 0, nnext: gr.hdr.values, prev: 0, started: false };
         if gr.hdr.strbytes != 0 {
             let _ = gord_strs(handle, gr, col)?;
@@ -116,7 +114,7 @@ fn verify_gorder(handle: Segment<'_>, col: c_int, total: u32) -> Result<(), Sift
                 let chunk = p / gr.hdr.crows;
                 if chunk != have {
                     have = chunk;
-                    let _ = gorder_chunk(handle, col, have, &mut key, &mut addr)?;
+                    let _ = gorder_head(handle, gr, col, have, &mut key, &mut addr)?;
                 }
                 let slot = (p % gr.hdr.crows) as usize;
                 let k = key[slot];
@@ -148,7 +146,7 @@ fn verify_gorder(handle: Segment<'_>, col: c_int, total: u32) -> Result<(), Sift
         if gr.hdr.strbytes != 0 {
             let mut seen = if gr.hdr.strperm { vec![0u8; (gr.nstr as usize) / 8 + 1] } else { Vec::new() };
             for r in 0..gr.nstr {
-                let _ = gorder_str(handle, col, r)?;
+                let _ = leaf_str(handle, gr, col, r)?;
                 if !seen.is_empty() {
                     let code = gord_perm(handle, gr, col, r)? as usize;
                     if (seen[code / 8] >> (code % 8)) & 1 != 0 {
