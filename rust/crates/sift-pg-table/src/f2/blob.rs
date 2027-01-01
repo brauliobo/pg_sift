@@ -1,6 +1,5 @@
 pub use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::{SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD, sift_crc32c};
-use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::pg::{McxtRef, RelFields};
 use sift_table_f2::blob::SiftTblBlobRefHdr;
@@ -89,11 +88,7 @@ pub fn sift_rs_tbl_blob_release_ref(
     release: &mut crate::leaf::CExtVec,
 ) -> Result<(), sift_host::SiftError> {
     let (_hdr, exts, _inline) = decode_checked_ref(rel, ref_bytes)?;
-    for ext in &exts {
-        // SAFETY: `release` is a valid mutable `CExtVec`.
-        unsafe {
-            sift_pg_core::sys::root::extent::sift_ext_vec_add(ptr::from_mut(release).cast(), ptr::from_ref(ext).cast())
-        };
-    }
+    // SAFETY: `release` owns its host allocation.
+    unsafe { release.release_list() }.append(&exts);
     Ok(())
 }

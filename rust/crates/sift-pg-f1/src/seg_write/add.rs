@@ -22,7 +22,6 @@ use crate::table::col::runs::{SiftCPaggColC, sift_crun_build};
 use crate::table::col::setsum::{sift_cset_build, sift_cset_build_filter, sift_cset_build_pres, sift_cset_keys};
 use crate::table::host_helpers::{host_alloc, host_realloc, si_append};
 use core::mem::size_of;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::hll::sift_hll_build_buf;

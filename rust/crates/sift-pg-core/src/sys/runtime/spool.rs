@@ -54,7 +54,7 @@ pub struct CSiftSpool<'a> {
     /// Whether `file` stands at its end, where writes go, and not where the next read starts.
     file_at_end: bool,
 }
-impl CSiftSpool<'_> {
+impl<'a> CSiftSpool<'a> {
     fn seek_file(&mut self, at: u64, at_end: bool) -> Result<(), SiftError> {
         self.open_file()?.seek(SpillPos::after(at))?;
         self.file_at_end = at_end;
@@ -67,7 +67,7 @@ impl CSiftSpool<'_> {
     fn open_file(&self) -> Result<&SpillFile, SiftError> {
         self.file().ok_or_else(|| SiftError::invariant("a spool has no file"))
     }
-    fn open_arena(&self) -> Result<SpoolArena<'_>, SiftError> {
+    fn open_arena(&self) -> Result<SpoolArena<'a>, SiftError> {
         self.arena.ok_or_else(|| SiftError::invariant("a shared spool has no arena"))
     }
 }

@@ -39,7 +39,9 @@ pub unsafe fn sift_r3_dv_extents_push(
 ) -> Result<(), SiftError> {
     with_dv_extents(rel, d, |exts| {
         unsafe {
-            sift_pg_core::sys::root::extent::sift_ext_append(v.cast(), n, exts.as_ptr().cast(), exts.len() as c_int)
+            if let Some(mut dst) = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(v.cast(), n) {
+                dst.append_parts(exts.as_ptr().cast(), exts.len() as c_int);
+            }
         };
         Ok(())
     })

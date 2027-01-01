@@ -14,7 +14,7 @@ use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, try_raise_ereport};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::{HostCallInfo, HostMemCtx, HostMemTracker, HostRel, SiftErrBuf};
+use sift_abi::{HostCallInfo, HostMemCtx, HostMemTracker, HostRel};
 use sift_col_am::memtrack_telemetry::{MemKinds, assert_limit_bytes, classify_leak_kind};
 use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_worker_rss_check;
 use sift_pg_base::pg::frame::global as pg_global;
