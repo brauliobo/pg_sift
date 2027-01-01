@@ -37,6 +37,7 @@
 6	fn	cat_lookup_oid
 8	fn	core_ereport
 6	fn	detach_tracked_entry
+3	fn	emit_each_f8
 2	fn	free_entry_slot
 3	fn	has_job
 4	fn	hor_subxact_cb

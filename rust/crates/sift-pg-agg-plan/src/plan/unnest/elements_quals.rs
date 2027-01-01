@@ -218,11 +218,11 @@ unsafe fn elem_cols_mut_node(n: NodeOpt<'_>, ctx: &mut CAggPlan) -> Result<*mut 
             let relid = crate::plan::unnest::host::rel_paths(ctx.elem_rel.cast())?.i32s[0] as u32;
             return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
         }
-        mutator_recurse(n.as_ptr().cast(), (elem_cols_mut_cb as *mut u8).cast(), ptr::from_mut(ctx).cast())
+        mutator_recurse(n.as_ptr().cast(), elem_cols_mut_cb, ptr::from_mut(ctx).cast())
     }
 }
 unsafe extern "C" fn elem_cols_mut_cb(
-    n: *mut PgNode,
+    n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,

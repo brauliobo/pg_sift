@@ -133,8 +133,7 @@ fn pg_expr_mut<'a>(
     visit: &mut dyn FnMut(Expr<'a>) -> Result<Expr<'a>, SiftError>,
 ) -> Result<Expr<'a>, SiftError> {
     let mut ctx = PlannerCallback { visit };
-    let out =
-        pg::mutate_expr(node.as_ptr().cast(), run::ap_pb_mut_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast())?;
+    let out = pg::mutate_expr(node.as_ptr().cast(), run::ap_pb_mut_tramp, (&raw mut ctx).cast())?;
     Ok(unsafe { PgRef::from_raw(out.cast()) })
 }
 #[unsafe(no_mangle)]

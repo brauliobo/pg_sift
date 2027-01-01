@@ -178,10 +178,10 @@ fn strip_subplans_node(n: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     if node_inspect(n.as_ptr().cast())?.tag == TAG_SUBPLAN {
         return make_bool_const(true, false);
     }
-    mutator_recurse(n.as_ptr().cast(), (strip_subplans_cb as *mut u8).cast(), ptr::null_mut())
+    mutator_recurse(n.as_ptr().cast(), strip_subplans_cb, ptr::null_mut())
 }
 unsafe extern "C" fn strip_subplans_cb(
-    n: *mut PgNode,
+    n: *mut c_void,
     _ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,

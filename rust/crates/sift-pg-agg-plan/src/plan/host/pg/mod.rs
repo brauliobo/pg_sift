@@ -382,7 +382,7 @@ pg_action!(report_error, sift_ap_report_error, (code: i32, msg: Ptr));
 pg_call!(mutate_expr_buffer, sift_ap_mutate_expr_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool), u64);
 pg_call!(walk_expr_children, sift_ap_walk_expr_children, (node: Ptr), Ptr);
 pg_call!(walk_expr, sift_ap_walk_expr, (node: Ptr, callback: Walk, context: Ptr), u64);
-pg_call!(mutate_expr, sift_ap_mutate_expr, (node: Ptr, callback: Ptr, context: Ptr), Ptr);
+pg_call!(mutate_expr, sift_ap_mutate_expr, (node: Ptr, callback: Mutate, context: Ptr), Ptr);
 pg_call!(deep_expr_children, sift_ap_deep_expr_children, (node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64), u64);
 pg_call!(deep_mutate, sift_ap_deep_mutate, (node: Ptr, is_query: bool, flags: i32, callback: Rewriter, context: Ptr), Ptr);
 pg_call!(walk_lookup_reads, sift_ap_walk_lookup_reads, (ps: Ptr, reads: Ptr), bool);

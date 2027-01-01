@@ -164,7 +164,7 @@ fn run_strip_nulling(n: *mut PgNode, c: &mut StripNullingCtx) -> Result<*mut PgN
         let mut nested = StripNullingCtx { join_rti: c.join_rti, depth: c.depth + 1 };
         return host_pg::mutate_query(n.cast(), strip_nulling_cb, (&raw mut nested).cast(), 0);
     }
-    mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ptr::from_mut(c).cast())
+    mutator_recurse(n.cast(), strip_nulling_cb, ptr::from_mut(c).cast())
 }
 unsafe extern "C" fn strip_nulling_cb(
     n: *mut c_void,

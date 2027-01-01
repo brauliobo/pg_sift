@@ -94,7 +94,7 @@ pub unsafe extern "C" fn advice_qual_mut(
             if tg == 8 || tg == 27 {
                 q.valid = false;
             }
-            out = (pg::mutate_expr(n.cast(), advice_qual_mut as *mut PgNode, ctx.cast())?).cast();
+            out = (pg::mutate_expr(n.cast(), advice_qual_mut, ctx.cast())?).cast();
             Ok(())
         });
         if rc != SiftStatus::Ok {

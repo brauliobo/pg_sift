@@ -24,7 +24,6 @@
 8	struct	CTwoDisjointCell
 12	struct	CohortPrepReq
 8	struct	FuseCtx
-6	struct	IleMutCtx
 4	struct	LocateUsage
 8	struct	RankPgState
 9	struct	SiftCdScanInfo

@@ -306,11 +306,11 @@ unsafe fn run_res_mutator(mut n: *mut PgNode, c: &mut TestResCtx<'_>) -> Result<
         if ni.tag == TAG_VAR {
             c.ok = false;
         }
-        mutator_recurse(n.cast(), (res_mutator_cb as *mut u8).cast(), ptr::from_mut(c).cast())
+        mutator_recurse(n.cast(), res_mutator_cb, ptr::from_mut(c).cast())
     }
 }
 unsafe extern "C" fn res_mutator_cb(
-    n: *mut PgNode,
+    n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,

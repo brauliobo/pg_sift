@@ -50,7 +50,7 @@ impl<'p> Rewrite<'_, 'p> {
             }
         }
         let context = ptr::from_ref(self).cast_mut().cast();
-        let node = pg::mutate_expr(expr.as_ptr().cast(), (rewrite_child as *mut u8).cast(), context)?;
+        let node = pg::mutate_expr(expr.as_ptr().cast(), rewrite_child, context)?;
         unsafe { planner::live(node) }
     }
 }

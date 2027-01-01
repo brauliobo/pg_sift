@@ -74,10 +74,10 @@ fn resolve_ios_vars_node(node: NodeOpt<'_>, ctx: NodeOpt<'_>) -> Result<*mut PgN
         }
         return pg_copy(node.as_ptr().cast());
     }
-    mutator_recurse(node.as_ptr().cast(), (resolve_ios_vars_cb as *mut u8).cast(), ctx.as_ptr().cast())
+    mutator_recurse(node.as_ptr().cast(), resolve_ios_vars_cb, ctx.as_ptr().cast())
 }
 unsafe extern "C" fn resolve_ios_vars_cb(
-    node: *mut PgNode,
+    node: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,

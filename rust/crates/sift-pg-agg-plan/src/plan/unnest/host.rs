@@ -127,9 +127,7 @@ pub unsafe fn cb_finish<T>(
     }
 }
 pub(crate) use crate::plan::host::pg::json_iter as jb_iter_init;
-pub fn mutator_recurse(n: *mut PgNode, cb: *mut PgNode, ctx: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::mutate_expr(n, cb, ctx)
-}
+pub(crate) use crate::plan::host::pg::mutate_expr as mutator_recurse;
 pub(crate) struct JsonStep {
     pub iterator: *mut PgNode,
     pub data: *mut PgNode,

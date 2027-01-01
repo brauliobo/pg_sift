@@ -117,7 +117,6 @@
 8	fn	agg_class_of
 7	fn	agg_mode_finish
 3	fn	agg_refused_at
-11	fn	aggregate_final_info
 4	fn	aggregate_kind
 11	fn	ap_pb_mut_tramp
 8	fn	append_json_scan_key
@@ -180,7 +179,7 @@
 3	fn	deserialize_state
 2	fn	dim_is_joined
 8	fn	dimcache_journal_stamp
-12	fn	dimension_cache_find
+17	fn	dimension_cache_find
 9	fn	dir_to_u32
 8	fn	dist_notnull_elem_inner
 4	fn	dlen
@@ -298,12 +297,10 @@
 13	fn	pg_call_ret
 7	fn	pg_sqlstate
 8	fn	pgexpr_info
-7	fn	pgexpr_item
-10	fn	pgexpr_open
+6	fn	pgexpr_item
 6	fn	pgexpr_renumber
 6	fn	pgexpr_vars
-2	fn	pipe_column
-9	fn	pipe_run
+7	fn	pipe_run
 3	fn	piped
 12	fn	placeholder_key_impl
 17	fn	plain_agg_col
@@ -346,7 +343,6 @@
 2	fn	rows_k_of_impl
 4	fn	rows_window_aggs_impl
 10	fn	rs_out
-11	fn	rs_own
 12	fn	s1_pg_call
 3	fn	same
 3	fn	same_value
@@ -389,8 +385,8 @@
 17	fn	sift_agg_month_expr_derive
 10	fn	sift_agg_null_range_of
 6	fn	sift_agg_nulled_placeholder
-8	fn	sift_agg_pgexpr_bind
-7	fn	sift_agg_pgexpr_open
+7	fn	sift_agg_pgexpr_bind
+8	fn	sift_agg_pgexpr_open
 8	fn	sift_agg_pgqual_prepare
 6	fn	sift_agg_prune_grouping_sets
 2	fn	sift_agg_refuse_enter_level
@@ -432,7 +428,7 @@
 1	fn	star_dim_split
 9	fn	star_filters_fact_impl
 7	fn	star_hash_bytes64
-9	fn	star_probe
+7	fn	star_probe
 6	fn	store_open
 4	fn	sublinks
 2	fn	subplan_ok_impl
@@ -440,7 +436,7 @@
 15	fn	take
 10	fn	text_in_fn
 2	fn	text_query_given
-7	fn	throw_errdata
+5	fn	throw_errdata
 3	fn	tle_expr_by_resno
 8	fn	to_exec_mut_cb
 8	fn	topk_tie

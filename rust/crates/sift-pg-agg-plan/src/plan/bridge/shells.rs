@@ -1,4 +1,4 @@
-use crate::guard::{call_host, opt_slice};
+use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE};
 use crate::plan::bridge::pg::planner;

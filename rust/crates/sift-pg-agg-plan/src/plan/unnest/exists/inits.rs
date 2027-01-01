@@ -139,10 +139,10 @@ fn lookup_probe_qual_node(n: *mut PgNode, lookup: &mut u32) -> Result<*mut PgNod
         }
         return Ok(v);
     }
-    mutator_recurse(n.cast(), (lookup_probe_qual_cb as *mut u8).cast(), ptr::from_mut(lookup).cast())
+    mutator_recurse(n.cast(), lookup_probe_qual_cb, ptr::from_mut(lookup).cast())
 }
 unsafe extern "C" fn lookup_probe_qual_cb(
-    n: *mut PgNode,
+    n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,

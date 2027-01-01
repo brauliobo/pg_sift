@@ -676,7 +676,7 @@ fn bind_case_node(n: NodeOpt<'_>, c: &TestCand) -> Result<*mut PgNode, SiftError
     if pg_equal(n.as_ptr().cast_const().cast(), c.bind.cast())? {
         return pg_copy(c.value.cast());
     }
-    mutator_recurse(n.as_ptr().cast(), (bind_case_cb as *mut u8).cast(), ptr::from_ref(c).cast_mut().cast())
+    mutator_recurse(n.as_ptr().cast(), bind_case_cb, ptr::from_ref(c).cast_mut().cast())
 }
 
 unsafe extern "C" fn bind_case_cb(

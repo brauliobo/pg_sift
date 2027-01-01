@@ -57,7 +57,7 @@ fn to_exec(n: *mut PgNode, t: &mut ToExec) -> Result<*mut PgNode, SiftError> {
         return Ok(v);
     }
     t.foreign |= matches!(ni.tag, TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF);
-    mutator_recurse(n.cast(), to_exec_mut_cb as *mut PgNode, ptr::from_mut(t).cast())
+    mutator_recurse(n.cast(), to_exec_mut_cb, ptr::from_mut(t).cast())
 }
 
 unsafe extern "C" fn to_exec_mut_cb(
