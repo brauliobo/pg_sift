@@ -333,7 +333,7 @@ pub(super) unsafe extern "C" fn jsonb_lit(v: *const sys::JsonbValue, lit: *mut C
 }
 
 pub(super) unsafe extern "C" fn jsonpath_lit(
-    v: *const jsonpath::Header,
+    v: *const jsonpath::JsonPathHeader,
     vars: *mut sys::Jsonb,
     lit: *mut CLit,
 ) -> bool {
@@ -344,7 +344,7 @@ pub(super) unsafe extern "C" fn jsonpath_lit(
     })
 }
 
-pub(super) unsafe extern "C" fn jsonpath_key(v: *const jsonpath::Header) -> *mut c_char {
+pub(super) unsafe extern "C" fn jsonpath_key(v: *const jsonpath::JsonPathHeader) -> *mut c_char {
     ile_pg_entry!(ptr::null_mut(), { unsafe { jsonpath::path_key(v) } })
 }
 

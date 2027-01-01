@@ -1,4 +1,4 @@
-use super::jsonpath::Item;
+use super::jsonpath::JsonPathItem;
 use super::native;
 use sift_pg_sys::pg as sys;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -49,7 +49,7 @@ use sift_plan_ir::ile_jsonb_records::{
     JPI_GREATER, JPI_IS_UNKNOWN, JPI_KEY, JPI_LE, JPI_LESS, JPI_NOT, JPI_NOT_EQUAL, JPI_NULL, JPI_NUMERIC, JPI_OR,
     JPI_ROOT, JPI_STARTS_WITH, JPI_STRING, JPI_TYPE,
 };
-fn jpi_raises(v: &Item<'_>) -> Result<bool, SiftError> {
+fn jpi_raises(v: &JsonPathItem<'_>) -> Result<bool, SiftError> {
     match v.kind() {
         JPI_ROOT | JPI_CURRENT | JPI_KEY | JPI_ANY_ARRAY | JPI_ANY_KEY | JPI_ANY | JPI_NULL | JPI_STRING
         | JPI_NUMERIC | JPI_BOOL => {}
@@ -69,14 +69,14 @@ fn jpi_raises(v: &Item<'_>) -> Result<bool, SiftError> {
     v.next()?.as_ref().map_or(Ok(false), jpi_raises)
 }
 pub fn jsp_raises_const(path: PgRef<'_, sys::Const>) -> Result<bool, SiftError> {
-    Item::lax(path)?.as_ref().map_or(Ok(true), jpi_raises)
+    JsonPathItem::lax(path)?.as_ref().map_or(Ok(true), jpi_raises)
 }
 
-fn current_type(item: &Item<'_>) -> Result<bool, SiftError> {
+fn current_type(item: &JsonPathItem<'_>) -> Result<bool, SiftError> {
     Ok(item.kind() == JPI_CURRENT && item.next()?.is_some_and(|next| next.kind() == JPI_TYPE && !next.has_next()))
 }
 
-fn type_cmp(cmp: &Item<'_>, op: u64, want: &[u8]) -> Result<bool, SiftError> {
+fn type_cmp(cmp: &JsonPathItem<'_>, op: u64, want: &[u8]) -> Result<bool, SiftError> {
     if cmp.kind() != op {
         return Ok(false);
     }
@@ -91,7 +91,7 @@ fn type_cmp(cmp: &Item<'_>, op: u64, want: &[u8]) -> Result<bool, SiftError> {
 
 pub fn jp_const_numeric_impl(expr: Option<PgRef<'_, sys::Node>>, path: PgListRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let Some(constant) = expr.and_then(PgRef::cast::<sys::Const>) else { return Ok(false) };
-    let Some(mut item) = Item::lax(constant)? else { return Ok(false) };
+    let Some(mut item) = JsonPathItem::lax(constant)? else { return Ok(false) };
     let mut matched = 0;
     let mut next = loop {
         let Some(next) = item.next()? else { return Ok(false) };

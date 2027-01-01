@@ -14,28 +14,28 @@ use sift_plan_ir::ile_jsonb_records::{
 const JPI_VARIABLE: u64 = 28;
 
 #[repr(C)]
-pub(super) struct Header {
+pub(super) struct JsonPathHeader {
     kind: sys::JsonPathItemType,
     next: i32,
 }
 
 // PostgreSQL fills the item in place. The host checks its size and alignment in plan/cost/stats.c.
 #[repr(C, align(8))]
-pub(super) struct Item<'p> {
-    header: Header,
+pub(super) struct JsonPathItem<'p> {
+    header: JsonPathHeader,
     payload: MaybeUninit<[u8; 56]>,
     path: PhantomData<&'p sys::JsonPath>,
 }
 
 unsafe extern "C-unwind" {
-    fn jspInit(item: *mut Header, path: *mut sys::JsonPath);
-    fn jspGetNext(item: *const Header, next: *mut Header) -> bool;
-    fn jspGetArg(item: *const Header, arg: *mut Header);
-    fn jspGetLeftArg(item: *const Header, arg: *mut Header);
-    fn jspGetRightArg(item: *const Header, arg: *mut Header);
-    fn jspGetString(item: *const Header, len: *mut i32) -> *mut c_char;
-    fn jspGetNumeric(item: *const Header) -> sys::Numeric;
-    fn jspGetBool(item: *const Header) -> bool;
+    fn jspInit(item: *mut JsonPathHeader, path: *mut sys::JsonPath);
+    fn jspGetNext(item: *const JsonPathHeader, next: *mut JsonPathHeader) -> bool;
+    fn jspGetArg(item: *const JsonPathHeader, arg: *mut JsonPathHeader);
+    fn jspGetLeftArg(item: *const JsonPathHeader, arg: *mut JsonPathHeader);
+    fn jspGetRightArg(item: *const JsonPathHeader, arg: *mut JsonPathHeader);
+    fn jspGetString(item: *const JsonPathHeader, len: *mut i32) -> *mut c_char;
+    fn jspGetNumeric(item: *const JsonPathHeader) -> sys::Numeric;
+    fn jspGetBool(item: *const JsonPathHeader) -> bool;
     fn getKeyJsonValueFromContainer(
         container: *mut sys::JsonbContainer,
         name: *const c_char,
@@ -44,16 +44,16 @@ unsafe extern "C-unwind" {
     ) -> *mut sys::JsonbValue;
 }
 
-impl<'p> Item<'p> {
+impl<'p> JsonPathItem<'p> {
     fn empty() -> Self {
         Self {
-            header: Header { kind: sys::JsonPathItemType(0), next: 0 },
+            header: JsonPathHeader { kind: sys::JsonPathItemType(0), next: 0 },
             payload: MaybeUninit::uninit(),
             path: PhantomData,
         }
     }
 
-    fn read(fill: impl FnOnce(*mut Header) -> bool) -> Result<Option<Self>, SiftError> {
+    fn read(fill: impl FnOnce(*mut JsonPathHeader) -> bool) -> Result<Option<Self>, SiftError> {
         let mut item = Self::empty();
         let found = guard(|| fill(ptr::from_mut(&mut item).cast()))?;
         Ok(found.then_some(item))
@@ -83,7 +83,7 @@ impl<'p> Item<'p> {
         Self::read(|out| unsafe { jspGetNext(ptr::from_ref(self).cast(), out) })
     }
 
-    fn child(&self, get: unsafe extern "C-unwind" fn(*const Header, *mut Header)) -> Result<Self, SiftError> {
+    fn child(&self, get: unsafe extern "C-unwind" fn(*const JsonPathHeader, *mut JsonPathHeader)) -> Result<Self, SiftError> {
         let mut child = Self::empty();
         guard(|| unsafe { get(ptr::from_ref(self).cast(), ptr::from_mut(&mut child).cast()) })?;
         Ok(child)
@@ -120,7 +120,7 @@ pub(super) fn json_literal(value: &sys::JsonbValue) -> Option<CLit> {
     }
 }
 
-pub(super) unsafe fn path_literal(item: *const Header, vars: *mut sys::Jsonb) -> Result<Option<CLit>, SiftError> {
+pub(super) unsafe fn path_literal(item: *const JsonPathHeader, vars: *mut sys::Jsonb) -> Result<Option<CLit>, SiftError> {
     let (kind, next) = unsafe { ((*item).kind.0, (*item).next) };
     if next > 0 {
         return Ok(None);
@@ -147,9 +147,9 @@ pub(super) unsafe fn path_literal(item: *const Header, vars: *mut sys::Jsonb) ->
     })?)
 }
 
-pub(super) unsafe fn path_key(item: *const Header) -> Result<*mut c_char, SiftError> {
+pub(super) unsafe fn path_key(item: *const JsonPathHeader) -> Result<*mut c_char, SiftError> {
     if u64::from(unsafe { (*item).kind.0 }) == JPI_CURRENT
-        && let Some(key) = Item::read(|out| unsafe { jspGetNext(item, out) })?
+        && let Some(key) = JsonPathItem::read(|out| unsafe { jspGetNext(item, out) })?
         && key.kind() == JPI_KEY
         && !key.has_next()
     {

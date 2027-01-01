@@ -9,8 +9,8 @@ use crate::plan::consts::{C_COLLATION_OID_WORD as C_COLLATION_OID, SCOPE_TOPK_MA
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, cost_snapshot, expr_type_mod_coll, guc_snapshot,
-    list_first, list_len, list_nth, pg_alloc_typed, pg_free, p2u, scope_pg_call, u2p,
+    PG_LOCK_NO_LOCK, cost_snapshot, expr_type_mod_coll, guc_snapshot, list_first, list_len, list_nth, p2u,
+    pg_alloc_typed, pg_free, scope_pg_call, u2p,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -20,8 +20,8 @@ use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_scope_plan::scan::{
-    ScanGroupCell, ScanRunVerdict, ScanSerialReason, eval_scan_groups, member_pairs_count, scale_fsum_cols, scale_i64_to_i128,
-    scan_begin_parallel_cfg, scan_weight_mode, sorted_member_contains, source_scan_price,
+    ScanGroupCell, ScanRunVerdict, ScanSerialReason, eval_scan_groups, member_pairs_count, scale_fsum_cols,
+    scale_i64_to_i128, scan_begin_parallel_cfg, scan_weight_mode, sorted_member_contains, source_scan_price,
     use_hash_filter as scan_use_hash_filter, weigh_rows_sorted, weight_capacity as scan_weight_cap,
 };
 const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
@@ -305,11 +305,11 @@ pub fn scan_fold_scaled(
                 }
             }
         }
-        let _ = crate::plan::scope::pg::exec::host_operation(
+        let _ = crate::plan::scope::pg::exec::host_pointer_operation(
             crate::plan::scope::pg::exec::HostOperation::Group,
             group,
             6,
-            [extra_bs as usize as u64, keys as usize as u64, args as usize as u64, cells.as_ptr() as usize as u64],
+            [extra_bs.cast_mut().cast(), keys.cast_mut().cast(), args.cast_mut().cast(), cells.as_mut_ptr().cast()],
         )?;
         Ok(())
     }

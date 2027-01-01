@@ -37,7 +37,7 @@ pub const BOOL_IS_NOT_TRUE: u64 = 1;
 pub use crate::abi::consts::C_COLLATION_OID;
 pub use crate::plan::consts::DEFAULT_COLLATION_OID;
 pub const COERCE_EXPLICIT_CALL: i64 = 0;
-const F_JSONB_EXTRACT_PATH: u32 = 3217;
+pub(crate) const F_JSONB_EXTRACT_PATH: u32 = 3217;
 use crate::plan::consts::{
     F_FLOAT4_JSONB, F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_JSONB_EXISTS_ALL, F_JSONB_EXISTS_ANY,
     F_JSONB_EXTRACT_PATH_TEXT, F_NUMERIC_JSONB,

@@ -97,7 +97,7 @@ impl SourcePlan {
 
 /// A source with its relations open and the conditions of the query on it.
 #[derive(Clone, Copy, Debug)]
-struct Source {
+struct ScopeScanSource {
     plan: SourcePlan,
     rel: *mut PgNode,
     heap: *mut PgNode,
@@ -108,7 +108,7 @@ struct Source {
     nruntime: c_int,
 }
 
-impl Source {
+impl ScopeScanSource {
     fn open(node: &PgCustomScanState, plan: SourcePlan) -> Result<Self, SiftError> {
         let (spec, none) = (plan.spec(), ptr::null_mut::<PgNode>());
         let rel = cat::source_open(spec.relid.into(), spec.is_table.into())?;
@@ -127,8 +127,8 @@ impl Source {
             let index_quals = exec::spec_index_qual(scan.cast())?;
             // SAFETY: `SourcePlan::read` unpacked it into the memory of the query.
             let json_quals = unsafe { (*scan).jsonqual };
-            let args = [p2u(rel), p2u(index_quals), p2u(json_quals), p2u(node.executor()?.memory().as_ptr())];
-            source.table_quals = u2p(plan.scope_op(14, args)?[0]);
+            let args = [rel, index_quals, json_quals.cast(), node.executor()?.memory().as_ptr().cast()];
+            source.table_quals = u2p(exec::host_pointer_operation(exec::HostOperation::Scope, plan.ops, 14, args)?[0]);
             return Ok(source);
         }
         source.heap = cat::table_open(tail::relation_attr(rel, 1)?.3)?;
@@ -150,7 +150,12 @@ impl Source {
         let expressions = node.expressions()?.as_ptr().cast::<PgNode>();
         cat::source_enter(self.rel, is_table.into(), snapshot(node)?)?;
         if is_table {
-            self.plan.scope_op(15, [p2u(self.rel), p2u(self.table_quals), p2u(expressions)])?;
+            exec::host_pointer_operation(
+                exec::HostOperation::Scope,
+                self.plan.ops,
+                15,
+                [self.rel, self.table_quals, expressions.cast()],
+            )?;
         } else if self.nruntime > 0 {
             exec::runtime_keys(expressions, self.runtime_keys.cast(), self.nruntime as u64)?;
         }
@@ -230,7 +235,7 @@ impl Members {
         member_pairs_count(self.arrays.n, self.weights())
     }
 
-    fn array_bytes(&self, source: &Source) -> Result<usize, SiftError> {
+    fn array_bytes(&self, source: &ScopeScanSource) -> Result<usize, SiftError> {
         if self.arrays.member.is_null() {
             return Ok(0);
         }
@@ -238,21 +243,21 @@ impl Members {
         Ok(tail::member_array_bytes(source.rel, self.arrays.member.cast(), self.arrays.n.into(), column)? as usize)
     }
 
-    fn hash_filter(&self, source: &Source) -> Result<bool, SiftError> {
+    fn hash_filter(&self, source: &ScopeScanSource) -> Result<bool, SiftError> {
         let (is_table, held) = (source.plan.spec().is_table, !self.arrays.member.is_null());
         let max_bytes = exec::setup_costs()?.2 as usize;
         Ok(scan_use_hash_filter(is_table, source.plan.unnests()?, held, self.array_bytes(source)?, max_bytes))
     }
 
     /// The slots of the hash table that weighs the rows, or zero when every row counts once.
-    fn weight_slots(&self, source: &Source) -> Result<usize, SiftError> {
+    fn weight_slots(&self, source: &ScopeScanSource) -> Result<usize, SiftError> {
         let (spec, unnests) = (source.plan.spec(), source.plan.unnests()?);
         let slots =
             scan_weight_cap(self.arrays.n, spec.is_table, unnests, spec.once, self.hash_filter(source)?, self.pairs());
         Ok(slots as usize)
     }
 
-    fn bytes(&self, source: &Source) -> Result<usize, SiftError> {
+    fn bytes(&self, source: &ScopeScanSource) -> Result<usize, SiftError> {
         let pairs = self.len() * (size_of::<u64>() + size_of::<u32>());
         if self.dropped() {
             return Ok(pairs);
@@ -261,7 +266,7 @@ impl Members {
         Ok(pairs + array + self.weight_slots(source)? * size_of::<CSiftScopeMemberWeight>())
     }
 
-    fn scan_price(&self, source: &Source, workers: i32, with_out: bool) -> Result<f64, SiftError> {
+    fn scan_price(&self, source: &ScopeScanSource, workers: i32, with_out: bool) -> Result<f64, SiftError> {
         let (plan, spec) = (&source.plan, source.plan.spec());
         let (mut kept, mut total, mut routed_parts, mut distinct) = (0, 0, 0.0, 0.0);
         if self.router != 0 {
@@ -300,7 +305,7 @@ impl Members {
 
 /// What the executions since the last rescan did.
 #[derive(Debug)]
-struct Run {
+struct ScopeScanRun {
     memory: *mut HostMemCtx,
     keys: Vec<u64>,
     /// One group per key, or a single one when the keys are counted together.
@@ -319,14 +324,14 @@ struct Run {
 #[derive(Debug)]
 pub(crate) struct ScopeScan {
     /// The partitions that the start of the query kept.
-    sources: Vec<Source>,
+    sources: Vec<ScopeScanSource>,
     first: SourcePlan,
     key: *mut PgNode,
     key_type: u32,
     child: Child,
     workers: i32,
     serial_why: Option<&'static CStr>,
-    run: Option<Run>,
+    run: Option<ScopeScanRun>,
 }
 
 fn snapshot(node: &PgCustomScanState) -> Result<*mut PgNode, SiftError> {
@@ -385,11 +390,11 @@ impl ScopeScan {
         Ok(distinct)
     }
 
-    fn start(&self, node: &PgCustomScanState) -> Result<Run, SiftError> {
+    fn start(&self, node: &PgCustomScanState) -> Result<ScopeScanRun, SiftError> {
         let query = node.executor()?.memory();
         query.switch(|| {
             let memory = query.child(c"sift agg scope groups")?;
-            let mut run = Run {
+            let mut run = ScopeScanRun {
                 memory: memory.as_ptr(),
                 keys: self.keys(node)?,
                 groups: Vec::new(),
@@ -415,7 +420,7 @@ impl ScopeScan {
     }
 
     /// The members of every key: all keys of the first source, then those of the next.
-    fn members(&self, node: &PgCustomScanState, run: &Run, ngroups: usize) -> Result<Vec<Members>, SiftError> {
+    fn members(&self, node: &PgCustomScanState, run: &ScopeScanRun, ngroups: usize) -> Result<Vec<Members>, SiftError> {
         let (cells, by_key) = (ngroups * self.sources.len(), self.first.spec().by_key);
         let mut arrays = vec![EMPTY_MEMBERS; cells];
         let mut routers = vec![0u64; cells];
@@ -445,7 +450,12 @@ impl ScopeScan {
     }
 
     /// Reads the members of the keys, then their rows, unless the join of the plan is cheaper.
-    fn aggregate(&self, node: &PgCustomScanState, run: &mut Run, memory: McxtRef<'_>) -> Result<(), SiftError> {
+    fn aggregate(
+        &self,
+        node: &PgCustomScanState,
+        run: &mut ScopeScanRun,
+        memory: McxtRef<'_>,
+    ) -> Result<(), SiftError> {
         let by_key = self.first.spec().by_key;
         let (nkeys, ngroups) = (run.keys.len(), if by_key { run.keys.len() } else { 1 });
         let members = self.members(node, run, ngroups)?;
@@ -498,10 +508,10 @@ impl ScopeScan {
     fn fold(
         &self,
         node: &PgCustomScanState,
-        source: &Source,
+        source: &ScopeScanSource,
         members: &Members,
         group: *mut CSiftAggGroup,
-        run: &mut Run,
+        run: &mut ScopeScanRun,
     ) -> Result<(), SiftError> {
         let (plan, spec, member) = (&source.plan, source.plan.spec(), source.member_type()?);
         let scale = if nodes::type_native(member.oid.into())? == 0 { SIFT_AGG_SCALE_DATUM } else { 0 };
@@ -611,7 +621,7 @@ impl ScopeScan {
     }
 }
 
-impl Run {
+impl ScopeScanRun {
     /// The next row of the groups, with its scope key in the last column when the query groups by it.
     fn next<'n>(&mut self, node: &'n PgCustomScanState, by_key: bool) -> Result<Option<&'n HostSlot>, SiftError> {
         let slot = node.slot()?;
@@ -657,7 +667,7 @@ impl CustomNode for ScopeScan {
                 continue;
             }
             let plan = SourcePlan::read(node, list_nth(scopes, at)?, list_nth(scans, at)?, list_nth(prices, at)?)?;
-            sources.push(Source::open(node, plan)?);
+            sources.push(ScopeScanSource::open(node, plan)?);
         }
         let first = match sources.first() {
             Some(source) => source.plan,
@@ -707,7 +717,7 @@ impl CustomNode for ScopeScan {
 
     fn end(mut self, _node: &PgCustomScanState) -> Result<(), PgError> {
         self.stop()?;
-        Ok(self.sources.iter().try_for_each(Source::close)?)
+        Ok(self.sources.iter().try_for_each(ScopeScanSource::close)?)
     }
 
     fn explain(
@@ -737,7 +747,7 @@ impl CustomNode for ScopeScan {
                 ancestors.map_or(ptr::null(), ptr::from_ref) as *mut PgNode,
             )?;
         }
-        out.text(c"Scope Source", if join.is_some() { c"Join" } else { c"Member scan" })?;
+        out.text(c"Scope ScopeScanSource", if join.is_some() { c"Join" } else { c"Member scan" })?;
         let Some(run) = run.filter(|_| join.is_none()) else {
             return Ok(());
         };

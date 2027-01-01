@@ -541,11 +541,12 @@ pub fn compile_scan(
 ) -> Result<bool, SiftError> {
     let q2 = scope_pg::query_features(scope_pg::planner_query(plan.root.as_ptr().cast())?.0)?;
     let pre_ok = q2.2 == 0 && key_filter(plan)? && key_bound(plan);
-    let having = nodes::grouppathextradata_havingqual(extra.cast())?;
+    let having =
+        crate::plan::host::client::fd_ptr(extra.cast(), crate::plan::host::fields::FD_GROUPPATHEXTRADATA_HAVINGQUAL);
     let upper = scope_pg::upper_targets(plan.root.as_ptr().cast())?.0;
     // SAFETY: the relation, the condition and the target of the hook are live.
     let (out_rel, having, upper) =
-        unsafe { (PgRef::from_raw(out.cast()), PgRef::from_raw(u2p::<Node>(having)), PgRef::from_raw(upper.cast())) };
+        unsafe { (PgRef::from_raw(out.cast()), PgRef::from_raw(having.cast::<Node>()), PgRef::from_raw(upper.cast())) };
     let Some(out_rel) = out_rel.filter(|_| pre_ok) else { return Ok(false) };
     let Some(key) = scan_key(plan, out_rel, having, upper)? else { return Ok(false) };
     let key = if let ScanKey::Column(column) = key { Some(column) } else { None };

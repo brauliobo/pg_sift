@@ -4,7 +4,6 @@ use crate::ile::safety::{hashed_plan_is_quiet, lookup_alternative};
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::dim_compose::scalar_dim;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::p2u;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::exprs::{self, ValueType};
@@ -149,7 +148,7 @@ fn over_scan_columns<'a>(plan: &ScopePlan<'_>, expr: Expr<'a>) -> Result<Option<
 pub fn derived_over_scan<'a>(plan: &ScopePlan<'_>, expr: Expr<'a>) -> Result<Option<Expr<'a>>, SiftError> {
     let changed = over_scan_columns(plan, expr)?;
     if let Some(changed) = changed {
-        nodes::fix_ops(p2u(changed.as_ptr()))?;
+        crate::plan::host::pg::ast_fix_ops(changed.as_ptr().cast())?;
     }
     Ok(changed)
 }

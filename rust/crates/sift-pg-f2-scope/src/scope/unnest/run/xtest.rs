@@ -49,7 +49,7 @@ const F_INT2LE: u32 = 148;
 const F_INT4LE: u32 = 149;
 const F_INT2GE: u32 = 151;
 const F_INT4GE: u32 = 150;
-const F_TEXTNE: u32 = 157;
+use sift_host::pg_consts_shared::F_TEXTNE;
 use crate::abi::consts::F_INT8EQ;
 const F_INT8NE: u32 = 468;
 const INT8_LT_OID: u32 = 469;

@@ -3,10 +3,10 @@ use crate::ile::safety::agg_op_strategy;
 use crate::plan::abi::scope::{CScopeDimFilter, ScopePlan};
 use crate::plan::consts::{AGG_CMP_NE_LONG as AGG_CMP_NE, SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT};
 use crate::plan::cost::scope::sift_rs_scope_dim_set_elem_ok;
+use crate::plan::host::{client::list_length, pg::append};
 use crate::plan::scope::dim_compose::scalar_dim;
 use crate::plan::scope::dim_map::add_dim_filter;
 use crate::plan::scope::keys_cube::given_keys::is_runtime_stable;
-use crate::plan::scope::pg_leaf::{lappend, list_len, p2u, u2p};
 use core::ffi::c_char;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, TEXTOID};
 use sift_host::SiftError;
@@ -69,8 +69,8 @@ pub fn compile_dim_set(plan: &mut ScopePlan<'_>, test: PgRef<'_, ScalarArrayOpEx
     if !sift_rs_scope_dim_set_elem_ok(u8::from(kind == SIFT_SLDIM_DICT), element, collation != 0, deterministic) {
         return Ok(false);
     }
-    plan.dim_set_exprs = u2p(lappend(p2u(plan.dim_set_exprs), p2u(set.as_ptr()))?);
-    let position = list_len(p2u(plan.dim_set_exprs))? - 1;
+    let position = list_length(plan.dim_set_exprs) as i32;
+    plan.dim_set_exprs = append(plan.dim_set_exprs.cast(), set.as_ptr().cast())?.cast();
     add_dim_filter(
         plan,
         CScopeDimFilter {

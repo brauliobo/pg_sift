@@ -70,6 +70,7 @@ pub const F_INT8EQ: u32 = 467;
 pub const F_JSONB_ARRAY_LENGTH: u32 = 3207;
 pub const F_LOWER_TEXT: u32 = 870;
 pub const F_TEXTEQ: u32 = 67;
+pub const F_TEXTNE: u32 = 157;
 pub const F_TIMESTAMPTZ_DATE: u32 = 1174;
 pub const F_TIMESTAMP_DATE: u32 = 2024;
 pub const GENERIC_XLOG_FULL_IMAGE: i32 = 1;

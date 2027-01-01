@@ -22,7 +22,7 @@ use sift_pg_sys::pg::{
 use sift_scope_plan::join_graph::rel_sjs_isolated;
 use sift_vec::scope_plan::cube_dim_engine::map_path_key_ok;
 
-const F_JSONB_EXTRACT_PATH: u32 = 3217;
+use crate::plan::qual::jsonb::F_JSONB_EXTRACT_PATH;
 const F_JSONB_OBJECT_FIELD: u32 = 3478;
 
 type Expr<'a> = PgRef<'a, Node>;

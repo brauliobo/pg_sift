@@ -10,7 +10,7 @@ use crate::plan::scope::lookup_map::document::{document_rel, is_isolated};
 use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::pg::cat::tail::unfiltered_aggregate_kind;
-use crate::plan::scope::pg_leaf::{TryAuxCtx, init_aux_scope_plan, lappend, list_len, p2u, u2p};
+use crate::plan::scope::pg_leaf::{TryAuxCtx, init_aux_scope_plan};
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::{fact_ok, index_col};
@@ -30,8 +30,7 @@ use sift_pg_sys::pg::{
 };
 use sift_vec::scope_plan::cube_dim_engine::{lc_assign_group_slot, lc_find_or_add_out_col, lc_path_matches_col};
 
-const F_TEXTEQ: u32 = 67;
-const F_TEXTNE: u32 = 157;
+use sift_host::pg_consts_shared::{F_TEXTEQ, F_TEXTNE};
 /// The first argument number of an aggregate that stands for a text column of the records.
 const TEXT_ARGUMENT: i32 = 100;
 
@@ -130,9 +129,9 @@ pub(super) fn add_predicate(
         return Ok(None);
     }
     let Some(value) = exprs::text_node(value)? else { return Ok(None) };
-    let values = p2u(plan.spec.lc_filter_vals);
-    let val_idx = list_len(values)? as i16;
-    plan.spec.lc_filter_vals = u2p(lappend(values, p2u(value.as_ptr()))?);
+    let values = plan.spec.lc_filter_vals;
+    let val_idx = crate::plan::host::client::list_length(values) as i16;
+    plan.spec.lc_filter_vals = crate::plan::host::pg::append(values.cast(), value.as_ptr().cast())?.cast();
     Ok(add_filter(plan, CScopeListCubeFilter { str_idx: column as u8, op, is_where, val_idx }))
 }
 

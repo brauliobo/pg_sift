@@ -21,7 +21,7 @@ use sift_scope_plan::union_probe::{UnionProbePlan, probes_before_load};
 pub static sift_agg_scope_union_semi_probe_methods: NodeScanMethods = NodeScanMethods::new::<UnionSemiProbe>();
 pub(super) static PATH: PathMethods = PathMethods::new::<UnionSemiProbe>(UnionSemiProbe::NODE_NAME);
 
-const PAGE_BYTES: f64 = 8192.0;
+const UNION_PAGE_BYTES: f64 = 8192.0;
 
 #[derive(Debug)]
 pub(super) struct UnionSemiProbe {
@@ -134,7 +134,7 @@ impl CustomNode for UnionSemiProbe {
         if scope_ix.is_null() {
             return Err(closed().into());
         }
-        let blocks = ((plan.member_rows.max(0.0) * 8.0 / PAGE_BYTES).ceil() as u64).saturating_add(4);
+        let blocks = ((plan.member_rows.max(0.0) * 8.0 / UNION_PAGE_BYTES).ceil() as u64).saturating_add(4);
         let load_after = probes_before_load(blocks, plan.probe_rows, plan.member_rows, exec::setup_costs()?.3);
         Ok(Self {
             rows,
