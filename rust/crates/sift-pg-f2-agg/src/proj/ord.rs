@@ -16,7 +16,7 @@ use crate::leaf::pg_req::{
     sift_f2as_invariant, sift_f2as_key_numeric, sift_f2as_key_plan, sift_f2as_key_set, sift_f2as_key_union,
     sift_f2as_key_value, sift_f2as_numeric_exception, sift_f2as_pg_phase, sift_f2as_rel_key_spec, sift_f2as_row_bound,
     sift_f2as_scan_append, sift_f2as_scan_preds, sift_f2as_slot_create, sift_f2as_sort_begin, sift_f2as_text_datum,
-    sift_f2as_time_window, sift_f2as_tuple_desc, sift_f2as_tuple_entry, sift_f2as_tuple_finalize,
+    sift_f2as_time_window,
 };
 use crate::proj::ordered_tuples::f2_amcanreturn_err;
 pub use crate::proj::ordered_tuples::*;
@@ -481,28 +481,21 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
     unsafe {
         let nkey: c_int = ordered.map_or(0, |o| o.nkey);
         let nret: c_int = state.nret.get();
-        let mut dr = expr::F2AsTupleDesc { columns: nret + 1 + nkey, ..Default::default() };
-        pg_try(|eb| sift_f2as_tuple_desc(&mut dr, eb))?;
-        let td = dr.descriptor;
-        let mut ir = expr::F2AsTupleEntry {
-            descriptor: td.cast(),
-            attribute: 1,
-            name: c"addr".as_ptr().cast_mut(),
-            type_id: INT8OID,
-            typmod: -1,
-            dimensions: 0,
-        };
-        pg_try(|eb| sift_f2as_tuple_entry(&mut ir, eb))?;
         let itupdesc = state.itupdesc.get();
-        for j in 0..nret.max(0) as usize {
-            let ar = crate::scan::zones_dyn::attribute(itupdesc.cast(), state.ret_att[j].get() - 1)?;
-            ir.attribute = (j + 2) as c_int;
-            ir.name = c"c".as_ptr().cast_mut();
-            ir.type_id = ar.type_id;
-            ir.typmod = ar.typmod;
-            ir.dimensions = ar.dimensions;
-            pg_try(|eb| sift_f2as_tuple_entry(&mut ir, eb))?;
-        }
+        let td = sift_pg_base::pg::guard(|| {
+            use sift_pg_sys::pg::{TupleDescAttr, TupleDescInitEntry, tuple_desc};
+            tuple_desc(nret + 1 + nkey, |td| {
+                TupleDescInitEntry(td, 1, c"addr".as_ptr(), INT8OID, -1, 0);
+                for j in 0..nret as usize {
+                    let index = state.ret_att[j].get() - 1;
+                    let ar = &*TupleDescAttr(itupdesc.cast(), index as usize);
+                    TupleDescInitEntry(td, j as i16 + 2, c"c".as_ptr(), ar.atttypid, ar.atttypmod, ar.attndims.into());
+                }
+                for k in 0..nkey {
+                    TupleDescInitEntry(td, (nret + 2 + k) as i16, c"key".as_ptr(), INT8OID, -1, 0);
+                }
+            })
+        })?;
         let nk = nkey.max(0) as usize;
         let att_sl = &mut att[..nk + 1];
         let op_sl = &mut op[..nk + 1];
@@ -513,12 +506,6 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
             for k in 0..nk {
                 let a_no = (nret + 2 + k as c_int) as i16;
                 att_sl[k] = a_no;
-                ir.attribute = i32::from(a_no);
-                ir.name = c"key".as_ptr().cast_mut();
-                ir.type_id = INT8OID;
-                ir.typmod = -1;
-                ir.dimensions = 0;
-                pg_try(|eb| sift_f2as_tuple_entry(&mut ir, eb))?;
                 let desc_k = ord.desc[k];
                 let nf_k = ord.nulls_first[k];
                 if desc_k == fwd && comm == 0 {
@@ -536,8 +523,6 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
         op_sl[nk] = if ordered.is_some() && !fwd { comm } else { INT8LESS_OP };
         coll_sl[nk] = 0;
         nf_sl[nk] = false;
-        let mut fr = expr::F2AsTupleFinalize { descriptor: td.cast() };
-        pg_try(|eb| sift_f2as_tuple_finalize(&mut fr, eb))?;
         Ok(td.cast())
     }
 }

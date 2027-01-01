@@ -196,10 +196,7 @@ pub unsafe fn agg_gen_new(
         }
         if ag.natts > 0 {
             let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-            let desc = crate::host::s1_template_desc(ag.natts as u64 as i64)?;
-            for i in 1..=ag.natts {
-                c_try(|| TupleDescInitEntry(desc.cast(), i as i16, c"a".as_ptr(), INT4OID, -1, 0))?;
-            }
+            let mut attrs = vec![(INT4OID, -1, 0); ag.natts as usize];
             for &ga in guard::opt_slice(ag.agg, spec.calls.len()) {
                 if !ga.is_null() {
                     let rargs = u64_p::<PgList>(native_ast::agg_args(((*ga).r#ref) as *const _));
@@ -209,21 +206,27 @@ pub unsafe fn agg_gen_new(
                             i64::from(pg_layout().pvc_recurse_placeholders),
                         )?;
                         for v in list_iter_ptr::<sift_abi::PgNode>(vl.cast()) {
-                            let att = ((native_ast::var_info(v.cast_const()) >> 16) & 0xffff) as i16 as u64;
-                            let vt = native_ast::var_type(v.cast_const());
-                            let vm = native_ast::typmod(v.cast_const())? as i64;
-                            let vc = native_ast::var_collation(v.cast_const());
-                            c_try(|| {
-                                TupleDescInitEntry(desc.cast(), att as i16, c"a".as_ptr(), vt as u32, vm as i32, 0)
-                            })?;
-                            if vc != 0 {
-                                c_try(|| TupleDescInitEntryCollation(desc.cast(), att as i16, vc as u32))?;
-                            }
+                            let att = (native_ast::var_info(v.cast_const()) >> 16) as i16;
+                            attrs[att as usize - 1] = (
+                                native_ast::var_type(v.cast_const()) as u32,
+                                native_ast::typmod(v.cast_const())? as i32,
+                                native_ast::var_collation(v.cast_const()) as u32,
+                            );
                         }
                     }
                 }
             }
-            let _ = crate::host::s1_finish_tuple_desc(desc)?;
+            let desc = c_try(|| {
+                sift_pg_sys::pg::tuple_desc(ag.natts as i32, |desc| {
+                    for (att, &(typid, typmod, coll)) in (1..).zip(&attrs) {
+                        TupleDescInitEntry(desc.cast(), att, c"a".as_ptr(), typid, typmod, 0);
+                        if coll != 0 {
+                            TupleDescInitEntryCollation(desc.cast(), att, coll);
+                        }
+                    }
+                })
+            })?
+            .cast();
             let slot = crate::host::s1_single_slot(desc, 0)?;
             let _ = crate::host::s1_clear_tuple(slot)?;
             let _ = crate::host::s1_set_slot_nulls(slot)?;

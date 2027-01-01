@@ -23,9 +23,9 @@ sift_pg_base::pg_status! {
 }
 pub use sift_pg_agg_exec::abi::externs::{sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own};
 pub use sift_pg_agg_exec::abi::pg_sys::{
-    DirectFunctionCall1Coll, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll,
-    TupleDescInitEntryCollation, create_gather_path, datum_copy_try, datumEstimateSpace, datumGetSize, datumRestore,
-    datumSerialize, dsm_find_mapping, float_overflow_error, get_attname, getBaseType, numeric_int8,
+    DirectFunctionCall1Coll, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll, create_gather_path,
+    datum_copy_try, datumEstimateSpace, datumGetSize, datumRestore, datumSerialize, dsm_find_mapping,
+    float_overflow_error, get_attname, getBaseType, numeric_int8,
 };
 pub use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use sift_pg_agg_exec::shared::externs::{sift_apc_rank_cxt_new, sift_gpu_pg_cursor};
@@ -40,8 +40,8 @@ pub use sift_pg_base::pg::server::{
     CreateExprContext, ExecDropSingleTupleTableSlot, ExecEndNode, ExplainPropertyBool, ExplainPropertyFloat,
     ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FreeExprContext, GetActiveSnapshot,
     InitMaterializedSRF, MemoryContextAllocAligned, PredicateLockRelation, RelationGetNumberOfBlocksInFork,
-    TupleDescInitEntry, aclcheck_error, clauselist_selectivity, compute_parallel_worker, cstring_to_text_with_len,
-    dsa_free, dsa_get_address, estimate_num_groups, fmgr_info, fmgr_info_cxt, get_func_namespace, index_open,
+    aclcheck_error, clauselist_selectivity, compute_parallel_worker, cstring_to_text_with_len, dsa_free,
+    dsa_get_address, estimate_num_groups, fmgr_info, fmgr_info_cxt, get_func_namespace, index_open,
     pg_detoast_datum_packed, sift_host_mcxt_register_cb, sift_vis_nblocks, table_open, table_slot_create,
     try_index_open, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort,
     tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end, tuplestore_puttupleslot, tuplestore_putvalues,

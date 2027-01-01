@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     has_late_out: &mut has_late,
                 });
                 let f = pg::alloc_zero(struct_size(SZ_SIFTAGGRECFN))?;
-                let mut entries = Vec::with_capacity(desc_natts as usize);
+                let mut entries = vec![(ptr::null(), 0, 0); desc_natts as usize];
                 fd_set(f, FD_SIFTAGGRECFN_NCOLS, e.ncols as u64);
                 fd_set(f, FD_SIFTAGGRECFN_ORD_SLOT, ord_slot as u64);
                 fd_set(f, FD_SIFTAGGRECFN_KIND_SLOT, kind_slot as u64);
@@ -155,17 +155,16 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                 fd_set(f, FD_SIFTAGGRECFN_VREAD, e.vread.into());
                 fd_set(f, FD_SIFTAGGRECFN_HAS_LATE, has_late.into());
                 if e.r#fn >= SAGG_E_EACH {
-                    entries.push((c"key".as_ptr(), TEXTOID, 0));
-                    entries.push((c"value".as_ptr(), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0));
+                    entries[0] = (c"key".as_ptr(), TEXTOID, 0);
+                    entries[1] = (c"value".as_ptr(), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0);
                 }
                 if e.r#fn == SAGG_E_MEMBERS {
-                    entries.push((c"value".as_ptr(), JSONBOID, 0));
+                    entries[0] = (c"value".as_ptr(), JSONBOID, 0);
                 }
-                let mut c = 0;
-                for item in list_ptrs(names.cast()) {
+                let mut dc = 0;
+                for (c, item) in (0..).zip(list_ptrs(names.cast())) {
                     let s = node_inspect(PgRef::from_raw(item))?.cstr;
                     if c == ord_slot {
-                        c += 1;
                         continue;
                     }
                     if e.r#fn == SAGG_E_MEMBERS {
@@ -185,9 +184,9 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                         } else {
                             0
                         };
-                        entries.push((s, typ, coll));
+                        entries[dc] = (s, typ, coll);
+                        dc += 1;
                     }
-                    c += 1;
                 }
                 for ci in 0..e.ncols as usize {
                     let t = e.col_type[ci];

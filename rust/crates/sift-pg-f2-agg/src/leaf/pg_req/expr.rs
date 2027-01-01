@@ -7,9 +7,6 @@ macro_rules! request {
  pub(crate) struct $name { $(pub(crate) $field: $ty,)+ }
  };
 }
-request!(F2AsTupleDesc, descriptor: *mut sift_abi::PgTupleDesc, columns: i32);
-request!(F2AsTupleEntry, descriptor: *mut sift_abi::PgTupleDesc, attribute: i32, name: *mut core::ffi::c_char, type_id: u32, typmod: i32, dimensions: i32);
-request!(F2AsTupleFinalize, descriptor: *mut sift_abi::PgTupleDesc);
 request!(F2AsSlotCreate, slot: *mut sift_abi::HostSlot, descriptor: *mut sift_abi::PgTupleDesc, minimal: bool);
 request!(F2AsSlotDrop, slot: *mut sift_abi::HostSlot);
 request!(F2AsSlotAttr, datum: u64, slot: *mut sift_abi::HostSlot, attribute: i32, is_null: bool);

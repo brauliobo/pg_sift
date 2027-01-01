@@ -38,8 +38,8 @@ use crate::plan::scope::route_plan::sift_agg_route_keys;
 use sift_pg_agg_abi::externs::{
     BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
     ExecDropSingleTupleTableSlot, FreeExprContext, GetActiveSnapshot, MemoryContextDelete,
-    RelationGetNumberOfBlocksInFork, TupleDescInitEntry, TupleDescInitEntryCollation, cstring_to_text_with_len,
-    fmgr_info_cxt, index_close, index_endscan, try_index_open,
+    RelationGetNumberOfBlocksInFork, cstring_to_text_with_len, fmgr_info_cxt, index_close, index_endscan,
+    try_index_open,
 };
 unsafe extern "C" {
     pub fn CreateTupleDescCopy(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
@@ -137,11 +137,10 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
         }
         1 if a.kind != 11 && a.kind != 14 => {
             match a.kind {
-                0..=6 | 9 => {
+                1..=6 => {
                     // SAFETY: each descriptor or expression operation supplies its PostgreSQL arguments.
                     unsafe {
                         pg_try_call(|| match a.kind {
-                            0 => TupleDescInitEntryCollation(p0.cast(), a.value as i16, a.flags as u32),
                             1 => a.state = CreateTupleDescCopy(p0.cast()).cast(),
                             2 => a.state = ExecTypeFromTL(p0.cast()).cast(),
                             3 => {
@@ -152,15 +151,7 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                             }
                             4 => a.state = CreateStandaloneExprContext().cast(),
                             5 => ReScanExprContext(p0.cast()),
-                            6 => FreeExprContext(p0.cast(), true),
-                            _ => TupleDescInitEntry(
-                                p0.cast(),
-                                a.value as i16,
-                                p1.cast(),
-                                a.flags as u32,
-                                a.index as i32,
-                                0,
-                            ),
+                            _ => FreeExprContext(p0.cast(), true),
                         })
                     }?;
                 }

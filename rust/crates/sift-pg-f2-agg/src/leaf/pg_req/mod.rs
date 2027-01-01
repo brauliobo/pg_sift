@@ -21,9 +21,6 @@ unsafe extern "C" {
     pub(crate) fn sift_f2as_pg_phase(which: c_int);
 }
 sift_pg_base::pg_status! {
-    pub(crate) fn sift_f2as_tuple_desc(r: *mut expr::F2AsTupleDesc);
-    pub(crate) fn sift_f2as_tuple_entry(r: *mut expr::F2AsTupleEntry);
-    pub(crate) fn sift_f2as_tuple_finalize(r: *mut expr::F2AsTupleFinalize);
     pub(crate) fn sift_f2as_slot_create(r: *mut expr::F2AsSlotCreate);
     pub(crate) fn sift_f2as_slot_drop(r: *mut expr::F2AsSlotDrop);
     pub(crate) fn sift_f2as_slot_attr(r: *mut expr::F2AsSlotAttr);

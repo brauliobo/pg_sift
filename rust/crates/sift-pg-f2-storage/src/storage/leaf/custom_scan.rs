@@ -104,7 +104,6 @@ leaf_request!(SlotGetattr(index1, arg0), ffi sift_pg_f2exec_slot_getattr, in arg
 leaf_request!(Spec(arg0), ffi sift_pg_f2exec_spec, out arg0: *mut c_void, out arg1: *mut sift_abi::PgList, out arg2: *mut sift_abi::PgList, out arg3: *mut sift_abi::PgList, out arg4: *mut sift_abi::PgExprContext, out arg5: *mut sift_abi::HostSnap, out arg6: *mut PlanState, out arg7: *mut sift_abi::PgList, out arg8: *mut sift_abi::HostSlot, out arg9: *mut sift_abi::HostSlot, out value0: u64, out value1: u64, out index0: i32, out index1: i32, out flag0: bool);
 leaf_request!(TableSlotCreate(arg0), rust, out arg0: *mut sift_abi::HostRel);
 leaf_request!(TtsValues(index0, arg0), ffi sift_pg_f2exec_tts_values, out arg0: *mut sift_abi::HostSlot, out arg1: *mut bool, out arg2: *mut sift_abi::PgTupleDesc, out index0: i32);
-leaf_request!(TupleDescInitEntryCollation(oid1, index1, arg0), ffi sift_pg_f2exec_tuple_desc_init_entry_collation, in arg0: *mut sift_abi::PgTupleDesc, in oid1: u32, in index1: i32);
 leaf_request!(TuplesortBeginHeap(index1, arg0, arg1, arg2, arg3, arg4), ffi sift_pg_f2exec_tuplesort_begin_heap, out arg0: *mut sift_abi::PgTupleDesc, in arg1: *mut i16, in arg2: *mut u32, in arg3: *mut u32, in arg4: *mut bool, in index1: i32, in index2: i32);
 leaf_request!(TuplesortGettupleslot(arg0, arg1), rust, in arg0: *mut sift_pg_sys::pg::Tuplesortstate, in arg1: *mut sift_abi::HostSlot, out flag0: bool);
 leaf_request!(TuplesortPerformsort(arg0), ffi sift_pg_tuplesort_perform, in arg0: *mut Tuplesortstate);

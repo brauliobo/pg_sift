@@ -376,34 +376,22 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                 fixed[k] = (native_ast::typlen((u64::from(typids[k])) as u32)? as i64) > 0;
             }
             let nv = assign_vcols(&varies[..nargs], &fixed[..nargs], &mut vcol[..nargs]);
-            let desc = executor::template_desc((base + nv) as u64 as i64)?;
-            let _ = executor::init_attribute(
-                PgRef::from_raw(desc),
-                1,
-                PgRef::from_raw(crate::ffi_ptr(c"sid".as_ptr())),
-                u64::from(INT4OID),
-                -1,
-            )?;
-            if weighted {
-                let _ = executor::init_attribute(
-                    PgRef::from_raw(desc),
-                    2,
-                    PgRef::from_raw(crate::ffi_ptr(c"count".as_ptr())),
-                    u64::from(INT8OID),
-                    -1,
-                )?;
-            }
-            for k in 0..nargs {
-                if vcol[k] >= 0 {
-                    let _ = executor::init_attribute(
-                        PgRef::from_raw(desc),
-                        (base + 1 + vcol[k]) as u64,
-                        PgRef::from_raw(crate::ffi_ptr(c"a".as_ptr())),
-                        u64::from(typids[k]),
-                        -1,
-                    )?;
-                }
-            }
+            let desc = sift_pg_base::pg::guard(|| {
+                use sift_pg_sys::pg::{TupleDescInitEntry, tuple_desc};
+                tuple_desc(base + nv, |desc| {
+                    TupleDescInitEntry(desc, 1, c"sid".as_ptr(), INT4OID, -1, 0);
+                    if weighted {
+                        TupleDescInitEntry(desc, 2, c"count".as_ptr(), INT8OID, -1, 0);
+                    }
+                    for k in 0..nargs {
+                        if vcol[k] >= 0 {
+                            let att = (base + 1 + vcol[k]) as i16;
+                            TupleDescInitEntry(desc, att, c"a".as_ptr(), typids[k], -1, 0);
+                        }
+                    }
+                })
+            })?
+            .cast();
             let ns = native_ast::length(sl.cast_const()) as usize;
             let mut att = vec![0i16; ns + 1];
             let mut ops = vec![0u32; ns + 1];
@@ -446,7 +434,6 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                     gs.prevnull.push(false);
                 }
             }
-            let _ = executor::finish_tuple_desc(PgRef::from_raw(desc))?;
             gs.pcx = executor::small_context(scx, crate::ffi_ptr(c"sift agg distinct".as_ptr()))?.cast();
             gs.tcx = executor::small_context(scx, crate::ffi_ptr(c"sift agg sort cmp".as_ptr()))?.cast();
             gs.put = executor::single_slot(desc, 0)?.cast();

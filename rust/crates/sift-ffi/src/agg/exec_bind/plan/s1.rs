@@ -96,7 +96,6 @@ pub const PLAN_S1: PlanS1Hooks = {
                 exec::executor::expression_context(PgRef::from_raw(a0.cast())).map(|p| p.node().as_ptr().cast())
             },
             s1_fake_agg_state: |a0| exec::fake_agg_state(PgRef::from_raw(a0.cast())),
-            s1_finish_tuple_desc: |a0| exec::executor::finish_tuple_desc(PgRef::from_raw(a0.cast())),
             s1_fold_approx_row: |a0, a1, a2, a3| exec::fold_approx_row(a0.cast(), a1.cast(), a2, a3),
             s1_free: |a0| exec::executor::free(a0.cast()).map(|p| p.cast()),
             s1_generated_variables: ast::generated_variables,
@@ -165,7 +164,6 @@ pub const PLAN_S1: PlanS1Hooks = {
             s1_take_ordered_state: |a0, a1, a2, a3| {
                 exec::take_ordered_state(PgRef::from_raw(a0.cast()), PgRef::from_raw(a1.cast()), a2, a3)
             },
-            s1_template_desc: |a0| exec::executor::template_desc(a0).map(|p| p.cast()),
             s1_tuple_memory: |a0| exec::executor::tuple_memory(PgRef::from_raw(a0.cast())).as_ptr().cast(),
             s1_append: |a0, a1| exec::executor::append(a0.cast(), a1.cast()).map(|p| p.cast()),
             s1_var_clause: |a0, a1| exec::executor::ast_var_clause(a0.cast(), a1).map(|p| p.cast()),

@@ -3,24 +3,6 @@
 
 /* === f2_expr_requests.h === */
 
-typedef struct F2AsTupleDesc
-{
-	void * descriptor;
-	int32 columns;
-} F2AsTupleDesc;
-typedef struct F2AsTupleEntry
-{
-	void * descriptor;
-	int32 attribute;
-	void * name;
-	uint32 type_id;
-	int32 typmod;
-	int32 dimensions;
-} F2AsTupleEntry;
-typedef struct F2AsTupleFinalize
-{
-	void * descriptor;
-} F2AsTupleFinalize;
 typedef struct F2AsSlotCreate
 {
 	void * slot;

@@ -188,9 +188,6 @@ f2as_limits(const Query *query, void **limit, void **offset)
 	    return st; \
 	}
 
-F2AS_CALL(sift_f2as_tuple_desc, F2AsTupleDesc, r->descriptor = CreateTemplateTupleDesc(r->columns);)
-F2AS_CALL(sift_f2as_tuple_entry, F2AsTupleEntry, TupleDescInitEntry(r->descriptor, (AttrNumber) r->attribute, r->name, r->type_id, r->typmod, r->dimensions);)
-F2AS_CALL(sift_f2as_tuple_finalize, F2AsTupleFinalize, sift_tupdesc_finalize(r->descriptor);)
 F2AS_CALL(sift_f2as_slot_create, F2AsSlotCreate, r->slot = MakeSingleTupleTableSlot(r->descriptor, r->minimal ? &TTSOpsMinimalTuple : &TTSOpsVirtual);)
 F2AS_CALL(sift_f2as_slot_drop, F2AsSlotDrop, ExecDropSingleTupleTableSlot(r->slot);)
 F2AS_CALL(sift_f2as_slot_attr, F2AsSlotAttr, r->datum = (uint64) slot_getattr(r->slot, (AttrNumber) r->attribute, &r->is_null);)
