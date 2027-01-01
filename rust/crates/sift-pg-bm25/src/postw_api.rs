@@ -24,11 +24,11 @@ use sift_pg_base::pg_leaf;
 #[derive(Debug)]
 pub struct CSiftPostingWriter {
     driver: PostwDriver,
-    output: Output,
+    output: PostingWriterOutput,
 }
 
 #[derive(Debug, Default)]
-struct Output {
+struct PostingWriterOutput {
     sw: *mut CStreamWriter,
     mcxt: *mut HostMemCtx,
     rawfile: *mut CStreamWriter,
@@ -38,12 +38,12 @@ struct Output {
 type Header<'a> = dyn FnMut(&mut SiftTermInfo) -> Result<(), SiftError> + 'a;
 type Source<'a> = dyn FnMut(&mut [u8]) -> Result<usize, SiftError> + 'a;
 struct PostingHost<'a> {
-    output: &'a mut Output,
+    output: &'a mut PostingWriterOutput,
     header: Option<&'a mut Header<'a>>,
     source: Option<&'a mut Source<'a>>,
 }
 
-impl Output {
+impl PostingWriterOutput {
     fn host(&mut self) -> PostingHost<'_> {
         PostingHost { output: self, header: None, source: None }
     }
@@ -382,7 +382,7 @@ pub unsafe fn sift_postw_begin(
     unsafe {
         let r = &*ref_p;
         let driver = PostwDriver::new(!sw.is_null(), r.k1, r.b, r.avgdl, r.avgdl_ref, sift_grouped_min_df as u32);
-        let output = Output { sw, mcxt, ..Output::default() };
+        let output = PostingWriterOutput { sw, mcxt, ..PostingWriterOutput::default() };
         let writer = Box::into_raw(Box::new(CSiftPostingWriter { driver, output }));
         rs_register_drop(mcxt, writer.cast(), pw_drop_void);
         writer
