@@ -6,7 +6,7 @@ use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoi
 use crate::plan::abi::star::star_preserves_dim;
 use crate::plan::qual::filter::guarded_qual_impl;
 use core::{mem, ptr};
-use sift_abi::{HostPlannerInfo, PgList, PgNode};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, main_dims_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;

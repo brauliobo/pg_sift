@@ -29,7 +29,7 @@ use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields, planner};
 use sift_pg_bm25::planner_maintenance::plan::bm25_scans_only;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -576,6 +576,7 @@ fn push_key_to_leaves(
                         continue;
                     };
                     let (l, r) = (l.as_ptr().cast(), r.as_ptr().cast());
+                    let cl = raw(item.clause());
                     let (v, k) = if node_tag(l) == TAG_VAR && node_tag(r) == TAG_CONST {
                         (l, r)
                     } else if node_tag(r) == TAG_VAR && node_tag(l) == TAG_CONST {
@@ -663,7 +664,7 @@ pub(crate) fn dim_keys_filter_impl(
             if fatt > 0 {
                 // SAFETY: the planner keeps the relation.
                 let relation = unsafe { PgRef::from_raw(fact.as_ptr().cast()) };
-                let _ = push_key_to_leaves(Some(plan), i32::from(xd.kcol[k]), relation, fatt)?;
+                let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), relation, fatt)?;
             }
         }
     }

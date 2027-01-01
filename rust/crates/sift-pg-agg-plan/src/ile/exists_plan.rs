@@ -1,4 +1,5 @@
 use super::exists_rel::{PlainRelDim, exists_plain_rel_dim_impl};
+use super::key_rels::{Clause, Rel, Root, clauses, raw, raw_root};
 use super::keys_src::unique_index_on;
 use super::lat_plan::lateral_join_dim_impl;
 use super::native;
@@ -10,7 +11,6 @@ use crate::ile::pg::{
     u64_ptr,
 };
 use crate::ile::unique_key::UniqueIndexKey;
-use crate::pg::PlanRootOpt;
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::AGG_REFUSE_JSON_ORDER;
 pub use crate::plan::abi::unnest::CSiftAggExistsSplit;

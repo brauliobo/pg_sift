@@ -36,7 +36,7 @@ use sift_ht::lateral_driver::{
 };
 use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;

@@ -8,7 +8,7 @@ use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_VAR, expr_type, list_first, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, u64_ptr,
+    TAG_VAR, list_first, list_len, node_tag, nodes_equal, opexpr_binary, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;

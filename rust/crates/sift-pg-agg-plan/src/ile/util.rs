@@ -25,7 +25,6 @@ use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::pg::{borrow::PgRef, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::Path;
 const CSTRINGOID: u32 = 2275;
 /* ---- Settings, pricing (PG 17 disable_cost preserved), & live hooks ---- */

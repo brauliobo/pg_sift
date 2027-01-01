@@ -21,7 +21,7 @@ use crate::plan::host::fields::{
     FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_PERMINFOINDEX,
     FD_RANGETBLENTRY_SECURITYQUALS,
 };
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL_OID};
 use sift_abi::{PgList, PgNode};
@@ -289,7 +289,7 @@ pub fn keys_query_build<'a>(
     // SAFETY: the new query and the list of clauses live in the planner context.
     let (query, items) = unsafe { (planner::live(q)?, PgListRef::<Node>::from_raw(quals.cast())) };
     for item in items.iter() {
-        let (r, ok) = remap_columns_impl(item.as_ptr().cast(), map)?;
+        let (r, ok) = remap_columns_impl(item, map)?;
         if ok {
             conds = list_append(conds, r)?;
         }

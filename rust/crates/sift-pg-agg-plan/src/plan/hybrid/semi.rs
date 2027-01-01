@@ -1,4 +1,5 @@
 use crate::guard::opt_slice;
+use crate::pg::NodeOpt;
 use crate::hooks::{pg_children_iter, pg_fields, pg_node_list};
 use crate::plan::consts::{
     ANY_SUBLINK_WORD as ANY_SUBLINK, BOOL_IS_TRUE, EXISTS_SUBLINK_WORD as EXISTS_SUBLINK,
@@ -18,7 +19,7 @@ use sift_abi::{PgList, PgNode};
 use sift_col_am::hybrid_quals::HybridQualsHost;
 use sift_col_am::hybrid_semi::SemiPlanHost;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 use sift_planner::hybrid_scan::{hybrid_filter_type, hybrid_type_usable};
