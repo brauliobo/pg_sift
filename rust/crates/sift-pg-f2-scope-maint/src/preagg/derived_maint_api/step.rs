@@ -18,7 +18,6 @@ use super::refresh::{
 pub(super) use crate::f2::consts::MAINT_STEP_GONE;
 pub(super) use crate::f2::preagg::derived::maintenance::{
     sift_host_derived_refresh_finish_obs, sift_host_derived_scope_snapshot_begin, sift_host_derived_step_close,
-    sift_host_derived_wants_restart_close, sift_host_derived_wants_restart_open,
 };
 pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_derived_track_col_delta, sift_host_derived_backpressure, sift_host_derived_index_quarantined,
@@ -53,6 +52,7 @@ use crate::preagg::derived::abi::{SiftDerivedBuild, SiftDerivedLedger, SiftDeriv
 use crate::preagg::derived::budget::sift_derived_step_cap;
 use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived::ledger::{ledger_facts, publish_diff};
+use crate::scope::store::pg::probe::input_locks::InputLocks;
 use crate::shared::{LookupView, SiftPartDesc};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -75,13 +75,13 @@ pub(crate) struct CRefreshMetaSnap {
     pub shrink_blocked: u16,
     pub _pad: [u8; 6],
 }
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct CStepOpen {
     pub heapoid: u32,
     pub blocks_before: u32,
     pub heap: *mut sift_abi::HostRel,
     pub index: *mut sift_abi::HostRel,
-    pub locks: *mut c_void,
+    pub(crate) locks: InputLocks,
     pub status: c_int,
     pub _pad: i32,
 }

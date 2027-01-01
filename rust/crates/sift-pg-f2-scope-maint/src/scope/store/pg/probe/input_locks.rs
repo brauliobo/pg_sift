@@ -104,7 +104,7 @@ impl InputLocks {
         Ok(Some(locks))
     }
     /// Locks one relation, `false` when another session has a lock that conflicts.
-    fn add(&mut self, oid: u32) -> Result<bool, SiftError> {
+    pub(crate) fn add(&mut self, oid: u32) -> Result<bool, SiftError> {
         self.0.reserve(1);
         // SAFETY: the function takes any object id.
         let locked = guard(|| unsafe { ConditionalLockRelationOid(oid, LockMode::ACCESS_SHARE.as_raw()) })?;
