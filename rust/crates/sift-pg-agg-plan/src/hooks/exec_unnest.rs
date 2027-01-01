@@ -29,12 +29,5 @@ pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::{
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{SiftRsUnDimFilterOnArgs, sift_rs_un_dim_filter_on};
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
-    SiftRsUnElemEvalChunksArgs, sift_rs_un_elem_eval_chunks,
-};
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{SiftRsUnRowTestOneArgs, sift_rs_un_row_test_one};
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
-    SiftRsUnRowTestsEvalMaskArgs, sift_rs_un_row_tests_eval_mask,
-};
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
-    sift_rs_un_dim_apply_res, sift_rs_un_dim_pay_vec_type, sift_rs_un_row_tests_buf_drop, sift_rs_un_row_tests_buf_new,
+    eval_keep_cmps, sift_rs_un_dim_apply_res, sift_rs_un_dim_pay_vec_type,
 };
