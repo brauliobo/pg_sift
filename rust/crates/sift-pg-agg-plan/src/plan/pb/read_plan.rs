@@ -299,7 +299,7 @@ fn cte_scan_est_rows(stmt: StmtOpt<'_>, node: Plan<'_>) -> f64 {
     let (Some(left), Some(mut inner)) = (sub.lefttree(), sub.righttree()) else {
         return est;
     };
-    let is_semi = equi_join(sub).is_some_and(|(join, _)| join.jointype() == JoinType::JOIN_SEMI);
+    let is_semi = sub.node().cast::<sys::Join>().is_some_and(|join| join.jointype() == JoinType::JOIN_SEMI);
     while matches!(tag_of(Some(inner)), TAG_HASH | TAG_SORT | TAG_MATERIAL) {
         let Some(next) = inner.lefttree() else {
             break;
