@@ -1,4 +1,4 @@
-172410
+172411
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -13,3 +13,4 @@
 +51	scope: preserve summary blocks when merge memory shrinks
 +79	scope: subtract only the summary measures a read loaded
 +4	storage: proj: keep a full column record for every projection layout column
++1	bug fix: release retained scratch memory between indexes during VACUUM

@@ -33,7 +33,7 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
 pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_alloc_build, sift_host_derived_bind_cleanup, sift_host_derived_bind_open,
     sift_host_derived_identity, sift_host_derived_ops_call_build, sift_host_derived_ops_has_build,
-    sift_host_derived_ops_refresh_needed,
+    sift_host_derived_ops_refresh_needed, sift_host_derived_trim_part_scratch,
 };
 pub(crate) use crate::f2::preagg::pdl::derived_am::{sift_derived_async_build, sift_derived_refresh_mode};
 pub(crate) use crate::f2::preagg::pdl::derived_bind::sift_derived_base_quarantined;
@@ -327,6 +327,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
                 c.info,
                 cap,
             );
+            sift_host_derived_trim_part_scratch();
             if scope == SIFT_MSTEP_DONE || (scope == SIFT_MSTEP_MORE && build.ledger.n > 0) {
                 build.rebuilt_batches += 1;
                 build.written_bytes += build.ledger.header.total_derived_bytes;
