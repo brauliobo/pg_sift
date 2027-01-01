@@ -152,19 +152,5 @@ pub(crate) unsafe fn sift_scope_dirty_fast(
     nm: u32,
     out: *mut *mut SiftScopeDirtyC,
 ) -> u32 {
-    unsafe {
-        rs_out(0u32, |o| {
-            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(
-                old,
-                pm,
-                members,
-                nm,
-                ptr::null(),
-                0,
-                false,
-                out,
-                &mut *o,
-            )
-        })
-    }
+    unsafe { super::api_build::sift_scope_dirty_rows(old, pm, members, nm, ptr::null(), 0, false, out) }
 }

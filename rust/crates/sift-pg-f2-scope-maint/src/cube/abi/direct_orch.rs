@@ -12,14 +12,14 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostScopeBuildStats, SiftStatus};
 use sift_pg_base::pg::xact;
 pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
-    job_v: &mut crate::cube::abi::RustRefreshJob,
+    job_v: &mut crate::cube::abi::RustRefreshJob<'_>,
     slice_base: u32,
     out: &mut SiftScopePoolC,
 ) -> super::SiftScopeBuildSpecC {
     unsafe {
         let j = &*job_v;
         let old = &*j.old;
-        let mut bs = j.spec;
+        let mut bs = *j.spec;
         bs.slice_base = slice_base;
         bs.flags |= old.hdr.flags & super::SIFT_SMETA_L1_MEAS_ONLY;
         bs.l1_full_shape = j.all_hi > j.all_lo
@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
     }
 }
 pub(crate) unsafe fn sift_f2a_rjob_subbuild(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     mask: &SiftScopeGranMaskC,
     slice_base: u32,
@@ -265,8 +265,8 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         };
         let bs = sift_f2a_rjob_subbuild_spec_init(job, slice_base, out);
         let mut b = ptr::null_mut();
-        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&bs, job.sub, &mut b)?;
-        crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, &*job.old)?;
+        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&bs, job.subset()?, &mut b)?;
+        crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, job.old)?;
         let base_order_s = sift_pg_base::guard::opt_slice(job.base_order, job.nparts as usize);
         for o in 0..job.nparts as usize {
             let i = base_order_s[o] as usize;
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
 pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *mut SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     parts: &[SiftScopePartMapEntryC],
     part_ids: *const u64,
     part_phys_first: *const u32,
@@ -333,12 +333,12 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         bs.flags |= old.hdr.flags
             & (super::SIFT_SMETA_ENTITY_MONTH | super::SIFT_SMETA_EM_DAY_MASKS | super::SIFT_SMETA_L1_MEAS_ONLY);
         let src = src.renumbered(&moves);
-        let probe = super::probe_of(&*pm);
+        let probe = super::probe_of(pm);
         let mat = match probe.and_then(|pr| Some((pr.materialize?, pr.arg))) {
             Some((materialize, arg)) => sift_pg_base::pg::pg_try_call(|| materialize(arg))?,
             None => ptr::null_mut(),
         };
-        let use_pm = if mat.is_null() { pm } else { mat };
+        let use_pm = mat.as_ref().unwrap_or(pm);
         let mut b = ptr::null_mut();
         { crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&bs, use_pm, &mut b) }?;
         { crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, old) }?;

@@ -126,7 +126,7 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
     em: *mut SiftEmitC,

@@ -23,24 +23,24 @@ unsafe fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError>
 
 pub(super) unsafe fn collect_granule_contrib(
     old: &SiftScopeMetaC,
-    spec: Option<&crate::cube::abi::SiftScopeBuildSpecC>,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     nd: &SiftScopeL1NodeC,
-    d: *const SiftScopeDirtyC,
-    pm: *const SiftScopePairMapC,
+    d: Option<&SiftScopeDirtyC>,
+    pm: &SiftScopePairMapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     retired: &[SiftScopeGranRangeC],
     gref: SiftScopeGranRefC,
     key: i64,
-    out: *mut SiftKeySubStateC,
-    sub_granules: *mut u64,
+    out: &mut SiftKeySubStateC,
+    sub_granules: &mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
         let oldr = old;
         let is_ret = !retired.is_empty() && gran_in_ranges(retired, gref.global_granule_idx);
         let sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
         let mut have_live = false;
-        let shape = spec.map_or_else(|| (*out).shape, |s| s.shape);
-        let bin_cut = spec.map_or(ptr::null(), |s| s.bin_cut.as_ptr());
+        let shape = spec.shape;
+        let bin_cut = spec.bin_cut.as_ptr();
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
@@ -68,7 +68,7 @@ pub(super) unsafe fn collect_granule_contrib(
         if is_ret {
             return Ok(false);
         }
-        let src = spec.and_then(|s| s.old_src.as_ref()).unwrap_or(src);
+        let src = spec.old_src.as_ref().unwrap_or(src);
         if gref.slice_id == SIFT_SCOPE_PURE_GRANULE
             && !outr.dual_excl
             && !outr.null_filt
@@ -77,9 +77,7 @@ pub(super) unsafe fn collect_granule_contrib(
         {
             let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())?);
             let gc = in_context(gran_cx.0, || src.cube(gref.global_granule_idx))?;
-            if !sub_granules.is_null() {
-                *sub_granules += 1;
-            }
+            *sub_granules += 1;
             if !gc.all.is_null() {
                 scube_merge_inner(&mut outr.all, &*gc.all)?;
             }
@@ -100,9 +98,7 @@ pub(super) unsafe fn collect_granule_contrib(
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         rows.want_filter = outr.dual_excl || outr.null_filt;
         in_context(gran_cx.0, || src.rows(gref.global_granule_idx, &mut rows))?;
-        if !sub_granules.is_null() {
-            *sub_granules += 1;
-        }
+        *sub_granules += 1;
         let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
         let rb = rows.as_rows();
         let (mut answers, mut last) = (HashMap::new(), None);
@@ -118,7 +114,7 @@ pub(super) unsafe fn collect_granule_contrib(
                     Some((asked, owned)) if asked == member => owned,
                     _ => match answers.entry(member) {
                         Entry::Occupied(known) => *known.get(),
-                        Entry::Vacant(new) => match old_member_owned(old, nd, d.as_ref(), pm.as_ref(), key, member)? {
+                        Entry::Vacant(new) => match old_member_owned(old, nd, d, pm, key, member)? {
                             Some(owned) => *new.insert(owned),
                             None => return Ok(false),
                         },
@@ -131,7 +127,7 @@ pub(super) unsafe fn collect_granule_contrib(
             }
             if excl {
                 if outr.dual_excl && !outr.null_filt {
-                    sift_rs_f2a_scope_fold_row(out, rb, r, bin_cut, true)?;
+                    sift_rs_f2a_scope_fold_row(outr, rb, r, bin_cut, true)?;
                 }
                 continue;
             }

@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_scope_build_begin(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
 ) -> *mut crate::cube::abi::RustScopeBuild {
-    unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&*spec, pm, o)) }
+    unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&*spec, &*pm, o)) }
 }
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_em_live as sift_scope_build_em_live;
 pub(crate) unsafe fn sift_scope_build_end(

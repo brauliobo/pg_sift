@@ -91,7 +91,7 @@ fn em_want(v: &mut crate::cube::abi::RustScopeBuild, gidx: u32) -> bool {
 }
 pub unsafe fn sift_rs_f2a_scope_build_begin(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *mut SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     out: *mut *mut crate::cube::abi::RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
             b.multi_part_ids |= sp.source_multi_part_ids;
         }
         b.nrings = nrings;
-        let pm_nkeys = (&*pm).nkeys;
+        let pm_nkeys = pm.nkeys;
         let depth_s = &mut b.depth[..nrings as usize];
         for r in 0..nrings {
             depth_s[r as usize] = sift_rs_f2a_scope_ring_depth(&*spec, pm_nkeys, r);

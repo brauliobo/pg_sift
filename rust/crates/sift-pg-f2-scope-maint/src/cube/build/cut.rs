@@ -294,10 +294,7 @@ pub(super) unsafe fn granule_cut(
         let mut first_ord = u32::MAX;
         let mut one_key = b.mask.is_null();
         let first_owned_row = rows_full.first_owned_row;
-        let mut r = if !want_em
-            && rows_full.has_first_owners
-            && rows_full.first_owners_pm == b.pm.cast::<u8>().cast_const().cast()
-        {
+        let mut r = if !want_em && rows_full.has_first_owners && rows_full.first_owners_pm == b.pm.cast() {
             first_owned_row
         } else {
             0
@@ -344,19 +341,17 @@ pub(super) unsafe fn granule_cut(
                     break;
                 }
             }
-            let mut owners = if rows_full.has_first_owners
-                && rows_full.first_owners_pm == b.pm.cast::<u8>().cast_const().cast()
-                && start == first_owned_row
-            {
-                SiftScopeOwnersC { pm: b.pm, pos: rows_full.first_owners_pos, end: rows_full.first_owners_end }
-            } else {
-                let mut ow = crate::f2::cube::empty_owners();
-                status = spm_owners_res(&*b.pm, m, &mut ow);
-                if !status.is_ok() {
-                    break;
-                }
-                ow
-            };
+            let mut owners =
+                if rows_full.has_first_owners && rows_full.first_owners_pm == b.pm.cast() && start == first_owned_row {
+                    SiftScopeOwnersC { pm: b.pm, pos: rows_full.first_owners_pos, end: rows_full.first_owners_end }
+                } else {
+                    let mut ow = crate::f2::cube::empty_owners();
+                    status = spm_owners_res(&*b.pm, m, &mut ow);
+                    if !status.is_ok() {
+                        break;
+                    }
+                    ow
+                };
             let mut run_idx = u32::MAX;
             loop {
                 let (mut ord, mut more) = (0u32, false);

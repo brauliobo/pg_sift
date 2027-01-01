@@ -113,87 +113,68 @@ unsafe extern "C" fn never_gone_cb(_arg: *const c_void, _d: u32, _id: i64, _mont
 
 pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const SiftScopePairMapC,
-    dirty: *const SiftScopeDirtyC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    pm: &SiftScopePairMapC,
+    dirty: Option<&SiftScopeDirtyC>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    retired: *const SiftScopeGranRangeC,
-    nretired: u32,
-    p: *mut SiftCubeKeyPlanC,
-    sub_granules: *mut u64,
+    retired: &[SiftScopeGranRangeC],
+    p: &mut SiftCubeKeyPlanC,
+    sub_granules: &mut u64,
     exact_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         *exact_out = false;
-        let pr = &mut *p;
-        let ord = crate::f2::cube::resolve_root_ord(old, &*pr.old, pr.old_ord)?;
+
+        let ord = crate::f2::cube::resolve_root_ord(old, &*p.old, p.old_ord)?;
         if ord == u32::MAX {
             return Ok(());
         }
         let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
-        let lok = sift_rs_f2a_scope_load_l2_state(old, pr.old, ord, &raw mut l2)?;
+        let lok = sift_rs_f2a_scope_load_l2_state(old, p.old, ord, &raw mut l2)?;
         if !lok {
             return Ok(());
         }
         let l2 = &mut l2;
-        let spec = spec.as_ref();
-        let lossless_ret = nretired > 0 && spec.is_some_and(|s| s.retired_lossless) && dirty.is_null();
-        let by_dirty = sift_dset_gone_dirty(dirty);
-        let never_gone = SiftDsetGoneC { fn_ptr: never_gone_cb, arg: ptr::null() };
-        let gone: *const SiftDsetGoneC = if nretired == 0 && !dirty.is_null() {
-            &by_dirty
+        let lossless_ret = !retired.is_empty() && spec.retired_lossless && dirty.is_none();
+        let gone = if retired.is_empty() {
+            dirty.map(sift_dset_gone_dirty)
         } else if lossless_ret {
-            &never_gone
+            Some(SiftDsetGoneC { fn_ptr: never_gone_cb, arg: ptr::null() })
         } else {
-            ptr::null()
-        };
-        let ret_slice = if nretired > 0 && !retired.is_null() {
-            sift_pg_base::guard::opt_slice(retired, nretired as usize)
-        } else {
-            &[]
+            None
         };
         let mut psub = ptr::null_mut();
-        if let Err(e) = sift_rs_f2a_psub_begin(old, &*p, ord, &*l2, &mut psub) {
+        if let Err(e) = sift_rs_f2a_psub_begin(old, p, ord, &*l2, &mut psub) {
             sift_scope_sub_state_free(l2);
             return Err(e);
         }
-        let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
+        let (l1_first, l1_count) = ((&*p.old).l1_first, (&*p.old).l1_count);
         let mut patched: *mut SiftKeyNodeRecC = ptr::null_mut();
         let mut widened: Vec<bool> = Vec::new();
-        if !pr.dirty_refs.is_null() {
+        if !p.dirty_refs.is_null() {
             patched = palloc((l1_count as usize).max(1) * size_of::<SiftKeyNodeRecC>(), true).cast::<SiftKeyNodeRecC>();
             widened = vec![false; l1_count as usize];
         }
         let mut losses = SubLosses::default();
         let (mut exact, mut any_patched) = (true, false);
         let l2_shape = l2.shape;
-        let collect_one =
-            |node: &SiftScopeL1NodeC, gref: SiftScopeGranRefC| -> Result<Option<SubStateGuard>, SiftError> {
-                let mut g = SubStateGuard(SiftKeySubStateC { shape: l2_shape, ..SiftKeySubStateC::default() });
-                if collect_granule_contrib(
-                    old,
-                    spec,
-                    node,
-                    dirty,
-                    pm,
-                    src,
-                    ret_slice,
-                    gref,
-                    pr.key,
-                    &raw mut g.0,
-                    sub_granules,
-                )? {
-                    Ok(Some(g))
-                } else {
-                    Ok(None)
-                }
-            };
+        let key = p.key;
+        let mut collect_one = |node: &SiftScopeL1NodeC,
+                               gref: SiftScopeGranRefC|
+         -> Result<Option<SubStateGuard>, SiftError> {
+            let mut g = SubStateGuard(SiftKeySubStateC { shape: l2_shape, ..SiftKeySubStateC::default() });
+            if collect_granule_contrib(old, spec, node, dirty, pm, src, retired, gref, key, &mut g.0, sub_granules)? {
+                Ok(Some(g))
+            } else {
+                Ok(None)
+            }
+        };
         let run_res = (|| -> Result<(), SiftError> {
             for i in 0..l1_count {
                 if !exact {
                     break;
                 }
-                let (all_dirty, mask) = pr.node_dirt(i, l1_count);
+                let (all_dirty, mask) = p.node_dirt(i, l1_count);
                 if !all_dirty && mask == 0 {
                     continue;
                 }
@@ -273,8 +254,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                             }
                         }
                         if exact {
-                            sift_pg_base::guard::opt_slice_mut(pr.dirty_node, l1_count as usize)[i as usize] = true;
-                            pr.dirty_refs.add(i as usize).write(0);
+                            sift_pg_base::guard::opt_slice_mut(p.dirty_node, l1_count as usize)[i as usize] = true;
+                            p.dirty_refs.add(i as usize).write(0);
                         }
                     }
                 }
@@ -295,8 +276,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             }
             if exact && losses.time_all && !widened.is_empty() {
                 let patched_s = sift_pg_base::guard::opt_slice_mut(patched, (l1_count) as usize);
-                let dirty_refs_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, (l1_count) as usize);
-                let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1_count) as usize);
+                let dirty_refs_s = sift_pg_base::guard::opt_slice_mut(p.dirty_refs, (l1_count) as usize);
+                let dirty_node_s = sift_pg_base::guard::opt_slice_mut(p.dirty_node, (l1_count) as usize);
                 for i in 0..l1_count {
                     if !exact {
                         break;
@@ -345,8 +326,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     }
                 }
             }
-            if exact && !gone.is_null() {
-                sift_rs_f2a_scope_sub_dsets_exact(l2, &*gone, 0, &mut losses.all, &mut losses.mo, &mut losses.ex)?;
+            if exact && let Some(gone) = &gone {
+                sift_rs_f2a_scope_sub_dsets_exact(l2, gone, 0, &mut losses.all, &mut losses.mo, &mut losses.ex)?;
             }
             if exact && lossless_ret {
                 losses.all.dsets = 0;
@@ -357,12 +338,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 losses.ex.groups = mm_zero();
             }
             if exact {
-                exact = repair_l2_from_slices(old, pr, l2, &losses.all, &losses.mo)?;
+                exact = repair_l2_from_slices(old, p, l2, &losses.all, &losses.mo)?;
             }
             if exact {
                 exact = sift_rs_f2a_scope_repair_l2_from_l1(
                     old,
-                    &*p,
+                    p,
                     if any_patched { sift_pg_base::guard::opt_slice(patched, l1_count as usize) } else { &[] },
                     l2,
                     &losses.all,
@@ -376,15 +357,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 )?;
             }
             if exact {
-                sift_rs_f2a_psub_finish(psub.cast(), gone.as_ref(), l2, &mut *p, &mut exact)?;
+                sift_rs_f2a_psub_finish(psub.cast(), gone.as_ref(), l2, p, &mut exact)?;
             }
             Ok(())
         })();
         sift_psub_free(psub.cast());
         if run_res.is_ok() && exact {
-            sift_scope_keep_l2(&mut *p, &mut *l2)?;
+            sift_scope_keep_l2(p, &mut *l2)?;
             if any_patched {
-                pr.patched_nodes = patched;
+                p.patched_nodes = patched;
             } else if !patched.is_null() {
                 pfree(patched);
             }

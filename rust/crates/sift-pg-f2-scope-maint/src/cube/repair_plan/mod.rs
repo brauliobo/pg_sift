@@ -118,69 +118,48 @@ unsafe fn estimate_part_local(
 }
 unsafe fn plan_meas_only_repair(
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const SiftScopePairMapC,
-    dirty: *const SiftScopeDirtyC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    pm: &SiftScopePairMapC,
+    dirty: Option<&SiftScopeDirtyC>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    retired: *const SiftScopeGranRangeC,
-    nretired: u32,
-    p: *mut SiftCubeKeyPlanC,
-    sub_granules: *mut u64,
+    retired: &[SiftScopeGranRangeC],
+    p: &mut SiftCubeKeyPlanC,
+    sub_granules: &mut u64,
     exact_grans: u64,
     exact_live: u64,
     after_part_grans: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pr = &mut *p;
-        let n = (&*pr.old).l1_count as usize;
-        let saved_node = sift_pg_base::guard::opt_slice(pr.dirty_node, n).to_vec();
-        let saved_refs = if !pr.dirty_refs.is_null() {
-            Some(sift_pg_base::guard::opt_slice(pr.dirty_refs, n).to_vec())
-        } else {
-            None
-        };
-        let ret_slice = if nretired > 0 && !retired.is_null() {
-            sift_pg_base::guard::opt_slice(retired, nretired as usize)
-        } else {
-            &[]
-        };
+        let n = (&*p.old).l1_count as usize;
+        let saved_node = sift_pg_base::guard::opt_slice(p.dirty_node, n).to_vec();
+        let saved_refs =
+            if !p.dirty_refs.is_null() { Some(sift_pg_base::guard::opt_slice(p.dirty_refs, n).to_vec()) } else { None };
         let mut part_live = 0u64;
         let mut ncold = 0u32;
-        let part_ok = estimate_part_local(old, pr, ret_slice, &mut part_live, &mut ncold)?;
-        let part_feasible = part_ok && (ncold > 0 || nretired > 0);
+        let part_ok = estimate_part_local(old, p, retired, &mut part_live, &mut ncold)?;
+        let part_feasible = part_ok && (ncold > 0 || !retired.is_empty());
         let part_cost = if part_feasible { part_live } else { u64::MAX };
         let sub_cost = exact_grans + exact_live;
         let mut try_repair = |force_part: Option<bool>| -> Result<bool, sift_host::SiftError> {
             let mut ok = false;
             match force_part {
-                Some(force) => sift_f2a_plan_drops_part_local(old, spec, &mut *p, force, &mut ok)?,
-                None => sift_rs_f2a_scope_subtract_key(
-                    old,
-                    spec,
-                    pm,
-                    dirty,
-                    src,
-                    retired,
-                    nretired,
-                    p,
-                    sub_granules,
-                    &mut ok,
-                )?,
+                Some(force) => sift_f2a_plan_drops_part_local(old, spec, p, force, &mut ok)?,
+                None => sift_rs_f2a_scope_subtract_key(old, spec, pm, dirty, src, retired, p, sub_granules, &mut ok)?,
             }
             if !ok {
-                restore_dirty_masks(pr, &saved_node, saved_refs.as_deref());
+                restore_dirty_masks(p, &saved_node, saved_refs.as_deref());
             } else {
-                *after_part_grans = count_dirty_granules(old, pr)?;
+                *after_part_grans = count_dirty_granules(old, p)?;
             }
             Ok(ok)
         };
         let mut solved;
         if part_cost <= sub_cost {
-            solved = try_repair(Some(nretired > 0))?;
+            solved = try_repair(Some(!retired.is_empty()))?;
             if !solved {
                 solved = try_repair(None)?;
             }
-            if !solved && nretired == 0 {
+            if !solved && retired.is_empty() {
                 solved = try_repair(Some(true))?;
             }
         } else {
@@ -190,11 +169,11 @@ unsafe fn plan_meas_only_repair(
             }
         }
         if !solved {
-            let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, n);
+            let dirty_node_s = sift_pg_base::guard::opt_slice_mut(p.dirty_node, n);
             for i in 0..n {
                 dirty_node_s[i] = true;
-                if !pr.dirty_refs.is_null() {
-                    pr.dirty_refs.add(i).write(0);
+                if !p.dirty_refs.is_null() {
+                    p.dirty_refs.add(i).write(0);
                 }
             }
         }
@@ -203,34 +182,28 @@ unsafe fn plan_meas_only_repair(
 }
 pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const SiftScopePairMapC,
-    dirty: *const SiftScopeDirtyC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    pm: &SiftScopePairMapC,
+    dirty: Option<&SiftScopeDirtyC>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    retired: *const SiftScopeGranRangeC,
-    nretired: u32,
-    p: *mut SiftCubeKeyPlanC,
-    sub_granules: *mut u64,
+    retired: &[SiftScopeGranRangeC],
+    p: &mut SiftCubeKeyPlanC,
+    sub_granules: &mut u64,
     exact_grans_out: &mut u64,
     after_part_grans_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (oldr, pr) = (old, &mut *p);
-        if pr.old.is_null() || pr.dirty_node.is_null() {
+        let oldr = old;
+        if p.old.is_null() || p.dirty_node.is_null() {
             return Ok(());
         }
-        let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
-        let ret_slice = if nretired > 0 && !retired.is_null() {
-            sift_pg_base::guard::opt_slice(retired, nretired as usize)
-        } else {
-            &[]
-        };
+        let (l1_first, l1_count) = ((&*p.old).l1_first, (&*p.old).l1_count);
         let mut ndirty_nodes = 0u32;
         let mut any_partial = false;
         let mut exact_grans = 0u64;
         let mut exact_live = 0u64;
         for i in 0..l1_count {
-            let (dn, mask) = pr.node_dirt(i, l1_count);
+            let (dn, mask) = p.node_dirt(i, l1_count);
             if dn {
                 ndirty_nodes += 1;
             }
@@ -243,14 +216,14 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
             let nd = node_at(old, l1_first + i)?;
             let g = if dn { u64::from(nd.nrefs) } else { u64::from(mask.count_ones()) };
             exact_grans += g;
-            if ret_slice.is_empty() {
+            if retired.is_empty() {
                 exact_live += g;
             } else {
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 let mut nr = 0u32;
                 sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nr)?;
                 for (q, &gref) in refs.iter().take(nd.nrefs as usize).enumerate() {
-                    if (dn || (mask & (1u64 << q)) != 0) && !gran_in_ranges(ret_slice, gref.global_granule_idx) {
+                    if (dn || (mask & (1u64 << q)) != 0) && !gran_in_ranges(retired, gref.global_granule_idx) {
                         exact_live += 1;
                     }
                 }
@@ -266,7 +239,6 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
                     dirty,
                     src,
                     retired,
-                    nretired,
                     p,
                     sub_granules,
                     exact_grans,
@@ -275,7 +247,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
                 )?;
             } else if ndirty_nodes == l1_count && ndirty_nodes > 0 {
                 let mut dummy = false;
-                sift_f2a_plan_drops_part_local(old, spec, &mut *p, true, &mut dummy)?;
+                sift_f2a_plan_drops_part_local(old, spec, p, true, &mut dummy)?;
             }
         }
         *exact_grans_out = exact_grans;
@@ -291,8 +263,8 @@ unsafe extern "C" fn dirty_has_cb(arg: *const c_void, _d: u32, id: i64, _month: 
     let s = unsafe { sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) };
     s.binary_search(&id).is_ok()
 }
-pub unsafe fn sift_dset_gone_dirty(dirty: *const SiftScopeDirtyC) -> SiftDsetGoneC {
-    SiftDsetGoneC { fn_ptr: dirty_has_cb, arg: dirty.cast() }
+pub fn sift_dset_gone_dirty(dirty: &SiftScopeDirtyC) -> SiftDsetGoneC {
+    SiftDsetGoneC { fn_ptr: dirty_has_cb, arg: ptr::from_ref(dirty).cast() }
 }
 unsafe fn sub_cube_dsets_exact(
     dr: &mut SiftScopeCubeAccC,

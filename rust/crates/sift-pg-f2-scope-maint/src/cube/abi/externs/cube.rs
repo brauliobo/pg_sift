@@ -164,26 +164,3 @@ pub unsafe fn sift_f2a_call_dset_gone(
         Ok(())
     }
 }
-#[inline]
-pub unsafe fn sift_f2a_refresh_job_row_delta_info(
-    job: &mut RustRefreshJob,
-    sub_granules_ptr: &mut *mut u64,
-    new_l0_slices: &mut u32,
-) {
-    let j = &mut *job;
-    *sub_granules_ptr = &raw mut j.sub_granules;
-    *new_l0_slices = j.new_l0_slices;
-}
-#[inline]
-pub fn sift_f2a_refresh_job_row_delta_update(
-    job: &mut RustRefreshJob,
-    add_exact_hits: u64,
-    set_new_l0: bool,
-    new_l0_slices: u32,
-) {
-    let j = &mut *job;
-    j.exact_posting_hit_granules += add_exact_hits;
-    if set_new_l0 {
-        j.new_l0_slices = new_l0_slices;
-    }
-}

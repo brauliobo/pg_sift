@@ -76,7 +76,7 @@ pub(super) unsafe fn patch_desc_section(
     tag: u16,
     old_sec: Section<'_>,
     pat_sec: Section<'_>,
-    snap: &RustRefreshJob,
+    snap: &RustRefreshJob<'_>,
     rec_size: u32,
     is_year: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -177,7 +177,7 @@ pub(super) unsafe fn begin_concat_sec(
 pub(super) unsafe fn build_patched_pcontrib_pool(
     old: &SiftScopeMetaC,
     pat_sec: Section<'_>,
-    snap: &RustRefreshJob,
+    snap: &RustRefreshJob<'_>,
     pc_pool: &mut SiftScopePoolC,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     unsafe {

@@ -4,7 +4,7 @@ use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
 pub unsafe fn sift_rs_f2a_refresh_run(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
@@ -72,12 +72,12 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let live_old = base - tomb;
         let renumber = job.new_l0_slices == 0 && tomb > live_old;
         let wide = job.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
-        let sub_nkeys = (&*job.sub).nkeys;
+        let sub_nkeys = job.subset()?.nkeys;
         let mut by_ord: Vec<*const SiftCubeKeyPlanC> = vec![ptr::null(); (sub_nkeys as usize).max(1)];
         for p in 0..(job.nplans as usize) {
             let pl = job.plans.add(p);
             let mut ord = -1i32;
-            let st = spm_key_ordinal_res(&*job.sub, (&*pl).key, &mut ord);
+            let st = spm_key_ordinal_res(job.subset()?, (&*pl).key, &mut ord);
             if !st.is_ok() {
                 pfree(swap);
                 return st;
@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             }
         }
         let mask = SiftScopeGranMaskC { off: off.as_ptr(), gidx: mgidx, all_lo: job.all_lo, all_hi: job.all_hi };
-        let pool_inline = sift_refresh_pool_inline(&job.spec);
+        let pool_inline = sift_refresh_pool_inline(job.spec);
         let own_scratch = sinfo.scratch.is_null();
         let mut scratch_pool = SiftScopePoolC::default();
         let mut rebuilt = Section::EMPTY;

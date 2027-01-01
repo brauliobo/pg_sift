@@ -3,10 +3,10 @@ use crate::cube::object::node_at;
 use crate::f2::cube::abi::{
     RustRefreshJob, SIFT_SCOPE_L1_CAP, SIFT_SMETA_CODED_MEM, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTISET,
     SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftEntHomeC, SiftRefreshSpecInfoC, SiftScopeDirtyC,
-    SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC,
-    SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopePartSwapC, sift_f2a_phase_visit_refresh,
-    sift_f2a_refresh_compact_rebuild, sift_f2a_refresh_mpost_hit_cb, sift_f2a_refresh_rebuild_cost,
-    sift_f2a_refresh_set_dirty_out, sift_f2a_refresh_spec_info_raw, sift_f2a_rjob_flush_stats,
+    SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePairMapC,
+    SiftScopePartMapEntryC, SiftScopePartSwapC, sift_f2a_phase_visit_refresh, sift_f2a_refresh_compact_rebuild,
+    sift_f2a_refresh_mpost_hit_cb, sift_f2a_refresh_rebuild_cost, sift_f2a_refresh_set_dirty_out,
+    sift_f2a_refresh_spec_info_raw, sift_f2a_rjob_flush_stats,
 };
 use crate::f2::cube::assemble::{sift_rs_f2a_plan_drops_ex, sift_rs_f2a_refresh_run};
 use crate::f2::cube::assemble_em::sift_rs_f2a_refresh_job_changed;
@@ -17,12 +17,10 @@ use crate::f2::cube::native_v3::sift_rs_f2a_v3_copy_parts;
 use crate::f2::cube::object::{
     sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_node_hits_any, sift_rs_f2a_scope_node_refs,
 };
-use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_free, sift_rs_f2a_spm_probed_subset, sift_spm_build, spm_key_of_res, spm_next_res, spm_owners_res,
-};
+use crate::f2::cube::pairmap::{PairSubset, spm_key_of_res, spm_next_res, spm_owners_res};
 use crate::f2::cube::part_contrib::{sift_scope_parts_base_order, sift_u64_sort_dedup};
 use crate::f2::cube::row_delta::{sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows};
-use crate::f2::cube::{palloc, palloc_huge, pfree};
+use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -79,79 +77,6 @@ fn union_sorted(mut a: &[u32], mut b: &[u32]) -> Vec<u32> {
         }
     }
     out
-}
-unsafe fn key_pairs(
-    pm: *const SiftScopePairMapC,
-    keys: &[i64],
-    multiset: bool,
-    sub_out: &mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let pmr = &*pm;
-        if !pmr.probe.is_null() {
-            *sub_out = sift_rs_f2a_spm_probed_subset(&*pm, keys)?.as_ptr();
-            return Ok(());
-        }
-        let nk = pmr.nkeys as usize;
-        let mut asked = vec![false; nk.max(1)];
-        let mut a_rest = sift_pg_base::guard::opt_slice(pmr.scope_keys, nk);
-        let mut b_rest = keys;
-        let mut a_idx = 0usize;
-        while let (Some(&sk), Some(&k)) = (a_rest.first(), b_rest.first()) {
-            match sk.cmp(&k) {
-                core::cmp::Ordering::Less => {
-                    a_rest = &a_rest[1..];
-                    a_idx += 1;
-                }
-                core::cmp::Ordering::Greater => {
-                    b_rest = &b_rest[1..];
-                }
-                core::cmp::Ordering::Equal => {
-                    asked[a_idx] = true;
-                    a_rest = &a_rest[1..];
-                    a_idx += 1;
-                    b_rest = &b_rest[1..];
-                }
-            }
-        }
-        let mut n = 0u64;
-        for i in 0..(pmr.nmembers as usize) {
-            let (off0, off1) = (
-                sift_pg_base::guard::opt_slice(pmr.offsets, pmr.nmembers as usize + 1)[i],
-                sift_pg_base::guard::opt_slice(pmr.offsets, pmr.nmembers as usize + 1)[i + 1],
-            );
-            for j in off0..off1 {
-                let ord = (sift_pg_base::guard::opt_slice(pmr.key_ordinals, pmr.npairs as usize)[j as usize]) as usize;
-                if asked[ord] {
-                    n += 1;
-                }
-            }
-        }
-        let pairs =
-            palloc_huge((n.max(1) as usize) * size_of::<SiftScopeMemberKeyC>(), false).cast::<SiftScopeMemberKeyC>();
-        let mut k = 0usize;
-        let member_ids_s = sift_pg_base::guard::opt_slice(pmr.member_ids, pmr.nmembers as usize);
-        for i in 0..(pmr.nmembers as usize) {
-            let (mid, off0, off1) = (
-                member_ids_s[i],
-                sift_pg_base::guard::opt_slice(pmr.offsets, pmr.nmembers as usize + 1)[i],
-                sift_pg_base::guard::opt_slice(pmr.offsets, pmr.nmembers as usize + 1)[i + 1],
-            );
-            for j in off0..off1 {
-                let ord = (sift_pg_base::guard::opt_slice(pmr.key_ordinals, pmr.npairs as usize)[j as usize]) as usize;
-                if asked[ord] {
-                    pairs.add(k).write(SiftScopeMemberKeyC {
-                        member: mid,
-                        key: sift_pg_base::guard::opt_slice(pmr.scope_keys, pmr.nkeys as usize)[ord],
-                    });
-                    k += 1;
-                }
-            }
-        }
-        *sub_out = sift_spm_build(pairs, n, multiset);
-        pfree(pairs);
-        Ok(())
-    }
 }
 #[derive(Copy, Clone)]
 struct MemberKey {
@@ -383,16 +308,16 @@ unsafe fn resolve_old_key(
 }
 unsafe fn plan_dirty_key(
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const SiftScopePairMapC,
-    d: *const SiftScopeDirtyC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    pm: &SiftScopePairMapC,
+    d: &SiftScopeDirtyC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     held: *const u32,
     nheld: u32,
     p: *mut SiftCubeKeyPlanC,
 
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (oldr, dr, pr) = (old, &*d, &mut *p);
@@ -410,7 +335,7 @@ unsafe fn plan_dirty_key(
                 let mut took = false;
                 let st = sift_rs_f2a_scope_take_rows(
                     &*key_old,
-                    &*spec,
+                    spec,
                     pm,
                     &*d,
                     src,
@@ -437,7 +362,7 @@ unsafe fn plan_dirty_key(
             let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1c) as usize);
             let dirty_refs_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, (l1c) as usize);
             for i in 0..l1c {
-                let (nd, hits_node) = load_node_and_hits(&*key_old, pr.old_root.l1_first + i, d.as_ref())?;
+                let (nd, hits_node) = load_node_and_hits(&*key_old, pr.old_root.l1_first + i, Some(d))?;
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 if meas_only {
                     let mut nt = 0u32;
@@ -471,7 +396,7 @@ unsafe fn plan_dirty_key(
             }
         }
         let drop_old = if !key_old.is_null() { key_old } else { old };
-        sift_rs_f2a_plan_drops_ex(&*drop_old, spec, pm, d, src, ptr::null(), 0, p, job)?;
+        sift_rs_f2a_plan_drops_ex(&*drop_old, spec, pm, Some(d), src, &[], &mut *p, job)?;
         let drops = if pr.ndrop > 0 && !pr.drop.is_null() {
             sift_pg_base::guard::opt_slice(pr.drop, pr.ndrop as usize)
         } else {

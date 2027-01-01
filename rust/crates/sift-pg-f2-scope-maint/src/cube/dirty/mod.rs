@@ -158,7 +158,7 @@ unsafe fn note_pair_changes(
         spm_owners_res(pm, member, &mut it)?;
         let (mut ord, mut more) = (0u32, false);
         spm_next_res(&mut it, &mut ord, &mut more)?;
-        let (pmr, mut rest) = (&*pm, keys);
+        let (pmr, mut rest) = (pm, keys);
         while !rest.is_empty() || more {
             let now = if more {
                 let mut kv = 0i64;
@@ -293,23 +293,17 @@ fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: &mut [core:
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
     old: &SiftScopeMetaC,
-    pm: *mut SiftScopePairMapC,
-    members: *const i64,
-    nm: u32,
-    held: *const SiftScopeRowHitC,
-    nh: u32,
+    pm: &SiftScopePairMapC,
+    members: &[i64],
+    held: &[SiftScopeRowHitC],
     whole: bool,
-    out: *mut *mut SiftScopeDirtyC,
+    out: &mut *mut SiftScopeDirtyC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_dirty(6);
         let oldr = old;
-        let mut sorted = if nm > 0 && !members.is_null() {
-            sift_pg_base::guard::opt_slice(members, nm as usize).to_vec()
-        } else {
-            Vec::new()
-        };
+        let mut sorted = members.to_vec();
         sorted.sort_unstable();
         let mut c: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(64);
         let mut h: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(16);
@@ -318,7 +312,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             let mut exact_mult = false;
             sift_rs_f2a_scope_member_keys_exact(old, &mut exact_mult)?;
             for &m_id in &sorted {
-                note_pair_changes(old, &*pm, m_id, exact_mult, &mut c)?;
+                note_pair_changes(old, pm, m_id, exact_mult, &mut c)?;
             }
         } else {
             for k in 0..oldr.hdr.nkeys {
@@ -336,16 +330,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 }
             }
             for &m_id in &sorted {
-                note_owners(&*pm, m_id, &mut c)?;
+                note_owners(pm, m_id, &mut c)?;
             }
         }
         let nedited = c.len();
-        for i in 0..(nh as usize) {
-            let cur_m = sift_pg_base::guard::opt_slice(held, nh as usize)[i].member;
-            let dup = i > 0 && { sift_pg_base::guard::opt_slice(held, nh as usize)[i - 1].member == cur_m };
-            if !dup {
-                note_owners(&*pm, cur_m, &mut h)?;
-            }
+        for group in held.chunk_by(|a, b| a.member == b.member) {
+            note_owners(pm, group[0].member, &mut h)?;
         }
         if whole {
             for item in &h {

@@ -275,7 +275,7 @@ unsafe fn old_member_owned(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     d: Option<&SiftScopeDirtyC>,
-    pm: Option<&SiftScopePairMapC>,
+    pm: &SiftScopePairMapC,
     key: i64,
     member: i64,
 ) -> Result<Option<bool>, SiftError> {
@@ -310,11 +310,9 @@ unsafe fn old_member_owned(
                 return Ok(if has { None } else { Some(false) });
             }
         }
-        let Some(pm) = pm else {
-            return Ok(Some(false));
-        };
+
         let mut owns = false;
-        sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns)?;
+        sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns)?;
         Ok(Some(owns))
     }
 }

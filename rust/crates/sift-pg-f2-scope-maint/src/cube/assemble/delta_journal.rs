@@ -24,7 +24,7 @@ impl ScopeOut for JournalOut {
     }
 }
 pub(super) unsafe fn refresh_try_delta_journal(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     sinfo: &SiftRefreshSpecInfoC,
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,

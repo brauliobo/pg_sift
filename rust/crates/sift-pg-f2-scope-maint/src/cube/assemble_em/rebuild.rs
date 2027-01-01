@@ -1,7 +1,7 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
 unsafe fn rebuild_affected_em(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     sinfo: &SiftRefreshSpecInfoC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     affected: Option<&[i64]>,
@@ -190,7 +190,7 @@ unsafe fn finish_em_merge_into_pool(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     added_grans: u64,
@@ -246,13 +246,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
             &mut rebuilt_pool,
             have_rebuilt,
             ok_out,
-            (!repair_all).then(|| (&*job.old).entity_month.get()),
+            (!repair_all).then(|| (job.old).entity_month.get()),
             &EmMerge { drop_parts: if repair_all { &[] } else { dirty_parts }, ..Default::default() },
         )
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     live_old_grans: u64,
@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         *ok_out = false;
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         sift_f2a_rjob_spec_info(job, &mut sinfo);
-        let oldr = &*job.old;
+        let oldr = job.old;
         let old_em = em_read_header(oldr.entity_month.get())?;
         if !job.part_ids.is_null() && job.ndirty_part_ids > 0 {
             if old_em.is_some_and(|hdr| hdr.npart_ids > 0) {

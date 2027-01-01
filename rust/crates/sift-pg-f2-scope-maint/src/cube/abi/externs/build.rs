@@ -128,7 +128,7 @@ pub unsafe fn sift_f2a_merge_job_mpost_info(
 }
 #[inline]
 pub unsafe fn sift_f2a_refresh_job_mpost_info(
-    job_v: &RustRefreshJob,
+    job_v: &RustRefreshJob<'_>,
     parts: *mut *const SiftScopePartMapEntryC,
     part_ids: *mut *const u64,
     nparts: &mut u32,

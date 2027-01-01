@@ -11,7 +11,7 @@ use crate::host::{
 };
 
 #[inline]
-pub unsafe fn sift_f2a_rjob_spec_info(job: &RustRefreshJob, out: &mut SiftRefreshSpecInfoC) {
+pub unsafe fn sift_f2a_rjob_spec_info(job: &RustRefreshJob<'_>, out: &mut SiftRefreshSpecInfoC) {
     fill_refresh_spec_info(&(&*job).spec, &mut *out);
 }
 #[inline]
@@ -19,7 +19,7 @@ pub unsafe fn sift_f2a_refresh_spec_info_raw(spec: &SiftScopeBuildSpecC, out: &m
     fill_refresh_spec_info(&*spec, &mut *out);
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_flush_stats(job: &RustRefreshJob, stats: *mut sift_abi::HostScopeBuildStats) {
+pub unsafe fn sift_f2a_rjob_flush_stats(job: &RustRefreshJob<'_>, stats: *mut sift_abi::HostScopeBuildStats) {
     if stats.is_null() {
         return;
     }
@@ -74,7 +74,7 @@ pub unsafe fn sift_f2a_bld_spec_snap(vspec: &SiftScopeBuildSpecC, out: &mut Sift
 
 pub unsafe fn sift_f2a_bld_alloc_build(
     vspec: &SiftScopeBuildSpecC,
-    pm: *mut SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     budget: u64,
 ) -> Result<core::ptr::NonNull<RustScopeBuild>, sift_host::SiftError> {
     unsafe {

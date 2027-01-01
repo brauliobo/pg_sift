@@ -53,7 +53,7 @@ pub(super) unsafe fn peek_merge_step(
     idx: u32,
     buf: &mut SiftScopeL2RootC,
     ip: u32,
-    snap: &RustRefreshJob,
+    snap: &RustRefreshJob<'_>,
     key_cx: &HostMemCtx,
 ) -> Result<(bool, PeekStep), sift_host::SiftError> {
     unsafe {
@@ -74,7 +74,7 @@ pub(super) unsafe fn peek_merge_step(
 pub(crate) unsafe fn merge_mpost_checked(
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
-    job: &crate::cube::abi::RustRefreshJob,
+    job: &crate::cube::abi::RustRefreshJob<'_>,
     mp_pool: &mut crate::cube::abi::SiftScopePoolC,
     out_sec: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
@@ -212,23 +212,21 @@ fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
 }
 pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const crate::f2::cube::abi::SiftScopePairMapC,
-    dirty: *const SiftScopeDirtyC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    pm: &crate::f2::cube::abi::SiftScopePairMapC,
+    dirty: Option<&SiftScopeDirtyC>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    retired: *const SiftScopeGranRangeC,
-    nretired: u32,
-    p: *mut SiftCubeKeyPlanC,
+    retired: &[SiftScopeGranRangeC],
+    p: &mut SiftCubeKeyPlanC,
 
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pr = &mut *p;
-        pr.drop = ptr::null_mut();
-        pr.dead_slices = ptr::null_mut();
-        pr.ndrop = 0;
-        pr.ndead = 0;
-        if pr.old.is_null() {
+        p.drop = ptr::null_mut();
+        p.dead_slices = ptr::null_mut();
+        p.ndrop = 0;
+        p.ndead = 0;
+        if p.old.is_null() {
             return Ok(());
         }
         let cx = sift_host_current_mcxt();
@@ -243,7 +241,6 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             dirty,
             src,
             retired,
-            nretired,
             p,
             &mut job.sub_granules,
             &mut exact_grans,
@@ -256,48 +253,48 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         }
         let st = sift_rs_f2a_refresh_kept_spool(job, &mut *p);
         if st.is_ok() {
-            repair_outputs_keep(pr);
+            repair_outputs_keep(p);
         }
         sift_f2a_mcxt_delete(repair_cx);
         st?;
         sift_rs_f2a_scope_meta_trim(old)?;
-        let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
+        let (l1_first, l1_count) = ((&*p.old).l1_first, (&*p.old).l1_count);
         let mut cap = 0u32;
         for i in 0..l1_count {
             let nd = node_at(old, l1_first + i)?;
-            let (is_dirty, mask) = pr.node_dirt(i, l1_count);
+            let (is_dirty, mask) = p.node_dirt(i, l1_count);
             if !is_dirty && mask == 0 {
                 continue;
             }
             let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
             let mut _nr = 0u32;
             sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut _nr)?;
-            let need = pr.ndrop + u32::from(nd.nrefs);
+            let need = p.ndrop + u32::from(nd.nrefs);
             if need > cap {
                 cap = (cap * 2).max(need);
-                pr.drop = crate::cube::common::regrow_in(core::ptr::null_mut(), pr.drop.cast(), (cap as usize) * 4)
+                p.drop = crate::cube::common::regrow_in(core::ptr::null_mut(), p.drop.cast(), (cap as usize) * 4)
                     .cast::<u32>();
-                pr.dead_slices =
-                    crate::cube::common::regrow_in(core::ptr::null_mut(), pr.dead_slices.cast(), (cap as usize) * 4)
+                p.dead_slices =
+                    crate::cube::common::regrow_in(core::ptr::null_mut(), p.dead_slices.cast(), (cap as usize) * 4)
                         .cast::<u32>();
             }
             for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
                 if !is_dirty && (mask & (1u64 << q)) == 0 {
                     continue;
                 }
-                pr.drop.add(pr.ndrop as usize).write(r.global_granule_idx);
-                pr.ndrop += 1;
+                p.drop.add(p.ndrop as usize).write(r.global_granule_idx);
+                p.ndrop += 1;
                 if r.slice_id < SIFT_SCOPE_INLINE_SCAN {
-                    pr.dead_slices.add(pr.ndead as usize).write(r.slice_id);
-                    pr.ndead += 1;
+                    p.dead_slices.add(p.ndead as usize).write(r.slice_id);
+                    p.ndead += 1;
                 }
             }
         }
         job.exact_posting_hit_granules += exact_grans;
         job.granules_after_part_expand += after_part_grans;
-        job.granules_after_key_expand += u64::from(pr.ndrop);
-        if pr.ndrop > 1 {
-            sift_pg_base::guard::opt_slice_mut(pr.drop, pr.ndrop as usize).sort_unstable();
+        job.granules_after_key_expand += u64::from(p.ndrop);
+        if p.ndrop > 1 {
+            sift_pg_base::guard::opt_slice_mut(p.drop, p.ndrop as usize).sort_unstable();
         }
         Ok(())
     }
@@ -368,7 +365,7 @@ impl SectionRead for SecCursor<'_> {
 }
 pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     st: *mut SiftEmitStreamState,
-    job: &crate::cube::abi::RustRefreshJob,
+    job: &crate::cube::abi::RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
     plan: &SiftCubeKeyPlanC,
     o_ord: u32,
@@ -379,9 +376,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     emitted_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let snap = job;
-        let (pl, oldr, sub_nkeys) = (&*plan, &*snap.old, (&*snap.sub).nkeys);
-        let old_meta = if pl.from_overlay { oldr.delta_overlay } else { snap.old };
+        let (pl, oldr, sub_nkeys) = (&*plan, job.old, job.subset()?.nkeys);
+        let old_meta: *const SiftScopeMetaC = if pl.from_overlay { oldr.delta_overlay } else { job.old };
         let old_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
         let src = [
             SiftJoinSrcC {
@@ -413,11 +409,11 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
         ];
         let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         for r in 0..oldr.ntopk_rings {
-            depth[r as usize] = sift_f2a_scope_ring_depth(&snap.spec, sub_nkeys, r);
+            depth[r as usize] = sift_f2a_scope_ring_depth(job.spec, sub_nkeys, r);
         }
         sift_rs_f2a_join_key_stream(
             st,
-            &snap.spec,
+            job.spec,
             pl.key,
             &src,
             2,

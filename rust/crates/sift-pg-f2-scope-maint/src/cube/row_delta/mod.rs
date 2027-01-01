@@ -7,8 +7,7 @@ use crate::f2::cube::abi::{
     SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeySubStateC, SiftScopeCubeAccC,
     SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaC,
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC, SiftSliceSwapC,
-    sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_phase_visit_row_delta,
-    sift_f2a_refresh_job_row_delta_info, sift_f2a_refresh_job_row_delta_update, sift_f2a_scope_node_part_id,
+    sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_phase_visit_row_delta, sift_f2a_scope_node_part_id,
 };
 use crate::f2::cube::cube::{
     scube_add_row_inner, scube_init_inner, sift_scube_dset_ids, sift_scube_free, sift_smonth_find, sift_smonth_free,
@@ -152,11 +151,11 @@ struct DeltaPart {
     taken: SiftKeySubStateC,
     live: SiftKeySubStateC,
 }
-pub(crate) struct Delta {
+pub(crate) struct Delta<'a> {
     spec_shape: SiftScopeShapeC,
     bin_cut: *const [f64; 2],
     moves: bool,
-    pm: *const SiftScopePairMapC,
+    pm: &'a SiftScopePairMapC,
     key: i64,
     dsets: bool,
     shape: SiftScopeShapeC,
@@ -165,9 +164,9 @@ pub(crate) struct Delta {
     rows: Vec<u64>,
     moved: Vec<u64>,
     slices: Vec<SiftSliceSwapC>,
-    sub_granules: *mut u64,
+    sub_granules: &'a mut u64,
 }
-impl Delta {
+impl Delta<'_> {
     unsafe fn delta_part(&mut self, part_id: u64) -> Result<usize, sift_host::SiftError> {
         unsafe {
             sift_f2a_phase_visit_row_delta(0);
@@ -213,7 +212,7 @@ unsafe fn dset_has(st: &SiftKeySubStateC, month: i32, d: u32, id: i64) -> bool {
 unsafe extern "C" fn delta_gone_cb(arg: *const c_void, d: u32, id: i64, month: i32, part_id: u64) -> bool {
     unsafe {
         sift_f2a_phase_visit_row_delta(1);
-        let dl = &*arg.cast::<Delta>();
+        let dl = &*arg.cast::<Delta<'_>>();
         for p in &dl.parts {
             if p.part_id == part_id {
                 let in_taken = dset_has(&p.taken, month, d, id);
@@ -235,7 +234,7 @@ struct GranuleFold {
     taken_from: usize,
 }
 unsafe fn fold_granule(
-    dl: &mut Delta,
+    dl: &mut Delta<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     gref: SiftScopeGranRefC,
     f: &GranuleFold,
@@ -256,9 +255,7 @@ unsafe fn fold_granule(
             sift_f2a_mcxt_delete(gran_cx);
             return st;
         }
-        if !dl.sub_granules.is_null() {
-            *dl.sub_granules += 1;
-        }
+        *dl.sub_granules += 1;
         let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
         let rb = rows.as_rows();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
@@ -283,7 +280,7 @@ unsafe fn fold_granule(
                     prev_owns
                 } else {
                     let mut o = false;
-                    status = sift_rs_f2a_spm_owns_key(&*dl.pm, mem, dl.key, &mut o);
+                    status = sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut o);
                     if !status.is_ok() {
                         break;
                     }
@@ -326,7 +323,7 @@ unsafe fn fold_granule(
     }
 }
 unsafe fn put_slice_swap(
-    dl: &mut Delta,
+    dl: &mut Delta<'_>,
     slice_id: u32,
     gidx: u32,
     cube: &SiftScopeCubeAccC,
@@ -352,7 +349,7 @@ unsafe fn put_slice_swap(
     }
 }
 unsafe fn swap_slice(
-    dl: &mut Delta,
+    dl: &mut Delta<'_>,
     gref: SiftScopeGranRefC,
     cube: &mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
@@ -365,7 +362,7 @@ unsafe fn swap_slice(
         Ok(keeps)
     }
 }
-fn keep_moved(dl: &mut Delta, from: usize) {
+fn keep_moved(dl: &mut Delta<'_>, from: usize) {
     sift_f2a_phase_visit_row_delta(5);
     let mut w = from;
     for i in from..dl.rows.len() {
@@ -379,7 +376,7 @@ fn keep_moved(dl: &mut Delta, from: usize) {
     dl.moved.clear();
 }
 unsafe fn take_node(
-    dl: &mut Delta,
+    dl: &mut Delta<'_>,
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     src: &crate::cube::abi::SiftScopeGranSourceC,

@@ -32,7 +32,7 @@ pub unsafe fn sift_refresh_pool_inline(spec: &crate::cube::abi::SiftScopeBuildSp
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_init(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -74,7 +74,7 @@ pub unsafe fn sift_plan_free_kept(p: &mut SiftCubeKeyPlanC) {
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_spool(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     p: &mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_load(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     pr: &mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_free_plans(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (plans, nplans) = (job.plans, job.nplans);

@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
 pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
-    job: &crate::cube::abi::RustRefreshJob,
+    job: &crate::cube::abi::RustRefreshJob<'_>,
     out_pool: &mut SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: &mut bool,

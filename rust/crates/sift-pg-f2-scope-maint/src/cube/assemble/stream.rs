@@ -4,7 +4,7 @@ use crate::cube::native_v3_read::ContribCursor;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn refresh_run_stream_assembly(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     sinfo: &SiftRefreshSpecInfoC,
     old: &SiftScopeMetaC,

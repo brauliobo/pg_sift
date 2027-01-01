@@ -49,7 +49,15 @@ pub(crate) unsafe fn sift_scope_dirty_rows(
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o| {
-            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(old, pm, members, nm, held, nh, whole, out, &mut *o)
+            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(
+                old,
+                &*pm,
+                sift_pg_base::guard::opt_slice(members, nm as usize),
+                sift_pg_base::guard::opt_slice(held, nh as usize),
+                whole,
+                &mut *out,
+                &mut *o,
+            )
         })
     }
 }
@@ -99,7 +107,13 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
     unsafe {
         rs_void(|| {
             crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_combined(
-                old, spec, pm, &*swap, dirty, ndirty, src, stats,
+                old,
+                &*spec,
+                &*pm,
+                &*swap,
+                sift_pg_base::guard::opt_slice(dirty, ndirty as usize),
+                src,
+                stats,
             )
         })
     };
@@ -115,7 +129,14 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::refresh::dirty::sift_rs_f2a_scope_refresh_dirty(old, spec, pm, dirty, ndirty, src, stats)
+            crate::f2::cube::refresh::dirty::sift_rs_f2a_scope_refresh_dirty(
+                old,
+                &*spec,
+                &*pm,
+                sift_pg_base::guard::opt_slice(dirty, ndirty as usize),
+                src,
+                stats,
+            )
         })
     };
 }
@@ -129,7 +150,7 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(old, spec, pm, &*swap, src, stats)
+            crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(old, &*spec, &*pm, &*swap, src, stats)
         })
     };
 }

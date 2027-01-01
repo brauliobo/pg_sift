@@ -78,12 +78,13 @@ fn alloc_huge_copy<T: Copy>(src: &[T]) -> *mut T {
 }
 pub(crate) unsafe fn sift_spm_build(pairs: *mut SiftScopeMemberKeyC, n: u64, multiset: bool) -> *mut SiftScopePairMapC {
     unsafe {
-        let built = if n > 0 && !pairs.is_null() {
-            let ps = sift_pg_base::guard::opt_slice_mut(pairs, n as usize);
-            build_csr(ps, multiset)
-        } else {
-            build_csr::<SiftScopeMemberKeyC>(&mut [], multiset)
-        };
+        let rows = sift_pg_base::guard::opt_slice_mut(pairs, n as usize);
+        build_pairs(rows, multiset).as_ptr()
+    }
+}
+fn build_pairs(rows: &mut [SiftScopeMemberKeyC], multiset: bool) -> core::ptr::NonNull<SiftScopePairMapC> {
+    let built = build_csr(rows, multiset);
+    unsafe {
         let pm_ptr = palloc(size_of::<SiftScopePairMapC>(), true).cast::<SiftScopePairMapC>();
         let pm = &mut *pm_ptr;
         pm.nkeys = built.scope_keys.len() as u32;
@@ -93,7 +94,7 @@ pub(crate) unsafe fn sift_spm_build(pairs: *mut SiftScopeMemberKeyC, n: u64, mul
         pm.member_ids = alloc_huge_copy(&built.member_ids);
         pm.offsets = alloc_huge_copy(&built.offsets);
         pm.key_ordinals = alloc_huge_copy(&built.key_ordinals);
-        pm_ptr
+        core::ptr::NonNull::from(pm)
     }
 }
 pub unsafe fn sift_rs_f2a_spm_probed_subset(
@@ -325,6 +326,13 @@ pub unsafe fn sift_rs_f2a_spm_patched(
         Ok(())
     }
 }
+unsafe fn free_csr(pm: &SiftScopePairMapC) {
+    unsafe {
+        pfree(pm.member_ids);
+        pfree(pm.offsets);
+        pfree(pm.key_ordinals);
+    }
+}
 pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> {
     if pm.is_null() {
         return Ok(());
@@ -341,9 +349,7 @@ pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC) -> Result<(), sif
             pfree(pm);
             return st;
         }
-        pfree(pmr.member_ids);
-        pfree(pmr.offsets);
-        pfree(pmr.key_ordinals);
+        free_csr(pmr);
         if !pmr.base.is_null() {
             pfree(pmr.tomb_members);
             pfree(pmr.extra_keys);
@@ -392,5 +398,65 @@ pub(crate) unsafe fn spm_owners_res(
             crate::f2::cube::empty_owners()
         };
         Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct PairSubset<'a>(
+    core::ptr::NonNull<SiftScopePairMapC>,
+    core::marker::PhantomData<&'a SiftScopePairMapC>,
+);
+impl core::ops::Deref for PairSubset<'_> {
+    type Target = SiftScopePairMapC;
+    fn deref(&self) -> &Self::Target {
+        unsafe { self.0.as_ref() }
+    }
+}
+impl Drop for PairSubset<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            let map = self.0.as_ref();
+            if map.probe.is_null() {
+                free_csr(map);
+            }
+            pfree(map.scope_keys);
+            pfree(self.0.as_ptr());
+        }
+    }
+}
+impl<'a> PairSubset<'a> {
+    pub(crate) unsafe fn select(
+        pm: &'a SiftScopePairMapC,
+        keys: &[i64],
+        multiset: bool,
+    ) -> Result<Self, sift_host::SiftError> {
+        unsafe {
+            let map = if pm.probe.is_null() {
+                let view = csr_view(pm);
+                let mut rest = keys;
+                let asked: Vec<_> = view
+                    .scope_keys
+                    .iter()
+                    .map(|key| {
+                        while rest.first().is_some_and(|k| k < key) {
+                            rest = &rest[1..];
+                        }
+                        rest.first() == Some(key)
+                    })
+                    .collect();
+                let mut pairs = Vec::new();
+                for (&member, span) in view.member_ids.iter().zip(view.offsets.windows(2)) {
+                    for &ord in &view.key_ordinals[span[0] as usize..span[1] as usize] {
+                        if asked[ord as usize] {
+                            pairs.push(SiftScopeMemberKeyC { member, key: view.scope_keys[ord as usize] });
+                        }
+                    }
+                }
+                build_pairs(&mut pairs, multiset)
+            } else {
+                sift_rs_f2a_spm_probed_subset(pm, keys)?
+            };
+            Ok(Self(map, core::marker::PhantomData))
+        }
     }
 }

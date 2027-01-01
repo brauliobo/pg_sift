@@ -394,7 +394,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         Ok(())
     }
 }
-pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob) -> bool {
+pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob<'_>) -> bool {
     unsafe {
         #[derive(Default)]
         struct DirtyPartsInfo {
@@ -436,7 +436,7 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJo
 }
 pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     p: &mut SiftCubeKeyPlanC,
     force_local: bool,
     ok_out: &mut bool,
@@ -475,7 +475,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
             }
             let mut shape = SiftScopeShapeC::default();
             let mut sflags = 0u32;
-            sift_f2a_spec_join_info(&*spec, &mut shape, &mut sflags);
+            sift_f2a_spec_join_info(spec, &mut shape, &mut sflags);
             let Some(mut tables) =
                 crate::cube::part_contrib_codec::decode::load_cold_opts(old, pr.old, pr.old_ord, &dparts, shape, true)?
             else {

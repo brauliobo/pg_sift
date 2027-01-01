@@ -331,7 +331,7 @@ pub struct RustScopeBuild {
     pub fold_cx: *mut HostMemCtx,
     pub caller: *mut HostMemCtx,
     pub spec: SiftScopeBuildSpecC,
-    pub pm: *mut SiftScopePairMapC,
+    pub pm: *const SiftScopePairMapC,
     pub mask: *const SiftScopeGranMaskC,
     pub ring_order: *const c_void,
     pub mem: CMemTracker,
@@ -404,11 +404,11 @@ pub struct RustScopeBuild {
     pub end_work: core::ptr::NonNull<RustEndWork>,
 }
 #[derive(Debug)]
-pub struct RustRefreshJob {
-    pub old: *const crate::cube::abi::SiftScopeMetaC,
-    pub spec: SiftScopeBuildSpecC,
-    pub sub: *mut SiftScopePairMapC,
-    pub pairs: *const SiftScopePairMapC,
+pub struct RustRefreshJob<'a> {
+    pub old: &'a crate::cube::abi::SiftScopeMetaC,
+    pub spec: &'a SiftScopeBuildSpecC,
+    pub(crate) sub: Option<crate::cube::pairmap::PairSubset<'a>>,
+    pub pairs: &'a SiftScopePairMapC,
     pub plans: *mut SiftCubeKeyPlanC,
     pub nplans: u32,
     pub parts: *mut SiftScopePartMapEntryC,
@@ -561,4 +561,47 @@ pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRef
     };
 }
 sift_pg_base::from_zeros!(SiftScopeBuildSpecC);
-sift_pg_base::from_zeros!(RustRefreshJob);
+
+impl<'a> RustRefreshJob<'a> {
+    pub(crate) fn new(
+        old: &'a crate::cube::abi::SiftScopeMetaC,
+        spec: &'a SiftScopeBuildSpecC,
+        pairs: &'a SiftScopePairMapC,
+    ) -> Self {
+        Self {
+            old,
+            spec,
+            pairs,
+            sub: None,
+            kept: sift_pg_base::zero::FromZeros::new_zeroed(),
+            plans: Default::default(),
+            nplans: 0,
+            parts: Default::default(),
+            part_ids: Default::default(),
+            part_phys_first: Default::default(),
+            base_order: Default::default(),
+            nparts: 0,
+            total_granules: 0,
+            max_part_gen: 0,
+            all_lo: 0,
+            all_hi: 0,
+            pass: Default::default(),
+            npass: 0,
+            retired_gens: Default::default(),
+            nretired_gens: 0,
+            changed: Default::default(),
+            nchanged: 0,
+            dirty_part_ids: Default::default(),
+            ndirty_part_ids: 0,
+            sub_granules: 0,
+            new_l0_slices: 0,
+            exact_posting_hit_granules: 0,
+            granules_after_part_expand: 0,
+            granules_after_key_expand: 0,
+            em_repair_rows: 0,
+        }
+    }
+    pub(crate) fn subset(&self) -> Result<&SiftScopePairMapC, sift_host::SiftError> {
+        self.sub.as_deref().ok_or_else(|| sift_host::SiftError::invariant("scope refresh: missing key subset"))
+    }
+}

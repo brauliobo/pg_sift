@@ -92,7 +92,7 @@ unsafe fn em_collect_section_ents(sec: Section<'_>, out: &mut Vec<i64>) -> Resul
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_refresh_job_changed(
-    job: &mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob<'_>,
     dirty: &[SiftScopeDirtyC],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -117,21 +117,21 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
     }
 }
 unsafe fn em_old_keys(
-    snap: &RustRefreshJob,
+    snap: &RustRefreshJob<'_>,
     e: i64,
     keys: &mut Vec<i64>,
     added_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (oldr, before) = (&*snap.old, keys.len());
+        let (oldr, before) = (snap.old, keys.len());
         let mut kbuf = [0i64; 32];
         if oldr.pair_ckpt_v2.len() > 0 || oldr.member_keys.len() > 0 {
             let (mut big, mut nk) = (Vec::new(), 0u32);
-            sift_rs_f2a_scope_member_keys(&*snap.old.cast(), e, kbuf.as_mut_ptr(), kbuf.len() as u32, &mut nk)?;
+            sift_rs_f2a_scope_member_keys(snap.old, e, kbuf.as_mut_ptr(), kbuf.len() as u32, &mut nk)?;
             let slice = if (nk as usize) > kbuf.len() {
                 big.resize(nk as usize, 0i64);
                 let mut nk2 = 0u32;
-                sift_rs_f2a_scope_member_keys(&*snap.old.cast(), e, big.as_mut_ptr(), nk, &mut nk2)?;
+                sift_rs_f2a_scope_member_keys(snap.old, e, big.as_mut_ptr(), nk, &mut nk2)?;
                 &big[..nk2 as usize]
             } else {
                 &kbuf[..nk as usize]
@@ -141,12 +141,12 @@ unsafe fn em_old_keys(
         if oldr.ent_route.len() > 0 {
             let mut big = Vec::new();
             let mut nh = 0u32;
-            let rc = sift_rs_f2a_scope_ent_route(&*snap.old.cast(), e, kbuf.as_mut_ptr(), kbuf.len() as u32, &mut nh)?;
+            let rc = sift_rs_f2a_scope_ent_route(snap.old, e, kbuf.as_mut_ptr(), kbuf.len() as u32, &mut nh)?;
             if rc != SIFT_ROUTE_NONE && nh > 0 {
                 let slice = if (nh as usize) > kbuf.len() {
                     big.resize(nh as usize, 0i64);
                     let mut nh2 = 0u32;
-                    sift_rs_f2a_scope_ent_route(&*snap.old.cast(), e, big.as_mut_ptr(), nh, &mut nh2)?;
+                    sift_rs_f2a_scope_ent_route(snap.old, e, big.as_mut_ptr(), nh, &mut nh2)?;
                     &big[..nh2 as usize]
                 } else {
                     &kbuf[..nh as usize]
@@ -154,18 +154,14 @@ unsafe fn em_old_keys(
                 keys.extend(slice.iter().copied().filter(|&k| k != SIFT_SCOPE_UNASSIGNED_KEY));
             }
         }
-        if oldr.pair_ckpt_v2.len() == 0
-            && oldr.member_keys.len() == 0
-            && oldr.ent_route.len() == 0
-            && !snap.pairs.is_null()
-        {
+        if oldr.pair_ckpt_v2.len() == 0 && oldr.member_keys.len() == 0 && oldr.ent_route.len() == 0 {
             let changed = if snap.nchanged > 0 && !snap.changed.is_null() {
                 sift_pg_base::guard::opt_slice(snap.changed, snap.nchanged as usize)
             } else {
                 &[]
             };
             if changed.binary_search(&e).is_err() {
-                crate::f2::cube::pairmap::for_each_owner_key(&*snap.pairs, e, |kv| {
+                crate::f2::cube::pairmap::for_each_owner_key(snap.pairs, e, |kv| {
                     keys.push(kv);
                     Ok(())
                 })?;
@@ -176,13 +172,13 @@ unsafe fn em_old_keys(
     }
 }
 unsafe fn em_collect_affected_ents(
-    snap: &RustRefreshJob,
+    snap: &RustRefreshJob<'_>,
     fresh: &SiftScopeMetaC,
     added_grans: u64,
     out: &mut Vec<i64>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (oldr, freshr) = (&*snap.old, fresh);
+        let (oldr, freshr) = (snap.old, fresh);
         if added_grans > 0 && freshr.entity_month.len() > 0 {
             em_collect_section_ents(freshr.entity_month.get(), out)?;
         }
@@ -211,10 +207,10 @@ unsafe fn em_collect_affected_ents(
                 if !sift_pg_base::guard::opt_slice(pl.dirty_node, (l1_count) as usize)[i as usize] {
                     continue;
                 }
-                let nd = node_at(&*snap.old, l1_first + i)?;
+                let nd = node_at(snap.old, l1_first + i)?;
                 if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
                     let boff = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
-                        let b = sift_rs_f2a_scope_l1_base(&*snap.old, &nd)?;
+                        let b = sift_rs_f2a_scope_l1_base(snap.old, &nd)?;
                         b + u64::from(nd.bloom_off)
                     } else {
                         u64::from(nd.bloom_off)
@@ -226,15 +222,15 @@ unsafe fn em_collect_affected_ents(
                         out.extend_from_slice(&buf);
                     }
                 } else if nd.member_count > 0 {
-                    if snap.sub.is_null() {
+                    if snap.sub.is_none() {
                         out.clear();
                         return Ok(false);
                     }
                     let (mut pg_ents, mut pg_n, mut pg_cap) = (ptr::null_mut(), 0u32, 0u32);
                     let st = sift_rs_f2a_pck2_collect_node_ents(
-                        &*snap.old,
+                        snap.old,
                         &nd,
-                        &*snap.sub,
+                        snap.subset()?,
                         &mut pg_ents,
                         &mut pg_n,
                         &mut pg_cap,
@@ -253,7 +249,7 @@ unsafe fn em_collect_affected_ents(
     }
 }
 unsafe fn em_mark_affected_granules(
-    snap: &RustRefreshJob,
+    snap: &RustRefreshJob<'_>,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     affected: &[i64],
     live_old_grans: u64,
@@ -282,12 +278,12 @@ unsafe fn em_mark_affected_granules(
         keys.sort_unstable();
         keys.dedup();
         for &k in &keys {
-            let Some((_, rbuf)) = sift_rs_f2a_scope_l2_find_ord(&*snap.old, k)? else {
+            let Some((_, rbuf)) = sift_rs_f2a_scope_l2_find_ord(snap.old, k)? else {
                 continue;
             };
             for i in 0..rbuf.l1_count {
-                let nd = node_at(&*snap.old, rbuf.l1_first + i)?;
-                let hits = sift_rs_f2a_scope_node_hits_any(&*snap.old, &nd, &affected, affected.len() as u32)?;
+                let nd = node_at(snap.old, rbuf.l1_first + i)?;
+                let hits = sift_rs_f2a_scope_node_hits_any(snap.old, &nd, &affected, affected.len() as u32)?;
                 if !hits {
                     continue;
                 }
@@ -297,7 +293,7 @@ unsafe fn em_mark_affected_granules(
                 }
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 let mut _nr = 0u32;
-                sift_rs_f2a_scope_node_refs(&*snap.old, &nd, refs.as_mut_ptr(), &mut _nr)?;
+                sift_rs_f2a_scope_node_refs(snap.old, &nd, refs.as_mut_ptr(), &mut _nr)?;
                 for r in refs.iter().take(usize::from(nd.nrefs)) {
                     let g = r.global_granule_idx;
                     if g < snap.all_lo && bit_test(&live_bits, g) {

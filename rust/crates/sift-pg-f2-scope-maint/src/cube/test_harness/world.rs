@@ -38,7 +38,7 @@ fn sift_f2a_test_build_object(req: &mut TestBuildReq) -> Result<(), sift_host::S
         spec.time_leaf = r.time_leaf;
         spec.output = OutRef::new(&mut *r.out);
         let mut b = ptr::null_mut();
-        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&*(&raw const spec), r.pm, &mut b)?;
+        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&*(&raw const spec), &*r.pm, &mut b)?;
         for p in 0..r.nparts {
             let mut pb = 0u32;
             crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(

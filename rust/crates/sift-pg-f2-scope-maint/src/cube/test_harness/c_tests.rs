@@ -362,7 +362,7 @@ unsafe extern "C" fn sift_mpost_merge_sources(
 unsafe extern "C" fn sift_mpost_refresh_merge(
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,
-    job: *const crate::cube::abi::RustRefreshJob,
+    job: *const crate::cube::abi::RustRefreshJob<'_>,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) -> bool {
