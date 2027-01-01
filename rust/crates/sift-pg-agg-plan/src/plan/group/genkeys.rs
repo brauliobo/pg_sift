@@ -613,8 +613,8 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
             (g.scratch, g.owned, g.nkeys, g.agen, g.codes)
         };
         for i in 0..nkeys {
-            if !gens[i].is_null() {
-                RsGenKey::free_raw(gens[i]);
+            if let Some(key) = core::ptr::NonNull::new(gens[i].cast()) {
+                RsGenKey::free(Some(key));
                 pg_free(codes[i].cast());
             }
         }

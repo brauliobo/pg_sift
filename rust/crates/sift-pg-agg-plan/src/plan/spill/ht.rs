@@ -1,4 +1,3 @@
-use crate::pg::NodeOpt;
 use crate::plan::node::{
     BITOID, CASHOID, VARBITOID, ca, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out, rs_void,
 };
@@ -15,13 +14,13 @@ use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 
 type Functions = [sift_pg_sys::pg::FmgrInfo; 3];
 // The direct hash table exports read the table pointer at offset zero.
 #[repr(C)]
 #[derive(Debug)]
-pub(crate) struct RsGenKey<'a> {
+pub struct RsGenKey<'a> {
     rs: NonNull<GenKeyTable>,
     owned: NonNull<sift_abi::handles::SiftRsOwned>,
     typid: u32,
@@ -141,10 +140,9 @@ impl<'a> RsGenKey<'a> {
         }
     }
 
-    pub(crate) unsafe fn free_raw(k_ptr: *mut Self) {
-        if k_ptr.is_null() {
-            return;
-        }
+    pub unsafe fn free(key: Option<NonNull<Self>>) {
+        let Some(key) = key else { return };
+        let k_ptr = key.as_ptr();
         // SAFETY: caller transfers ownership of `k_ptr` allocated in `RsGenKey::new`.
         let (vcx, owned, finfos) = unsafe {
             let k = &*k_ptr;
@@ -282,33 +280,19 @@ pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut sift_abi::handles::SiftGrou
         });
     }
 }
-pub unsafe fn sift_gspill_put_bucket_ht(
-    sp: *mut sift_abi::handles::SiftGroupSpill,
-    bucket: u32,
-    ht: *const CSiftSaltedHT,
-) {
-    // SAFETY: caller passes live `sp` and `ht` pointers.
-    unsafe {
-        rs_void(|| {
-            let s = &mut *sp.cast::<RsGroupSpill<'_>>();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr());
-            let res = s.put_bucket_ht(bucket, &*ht);
-            drop(_old_mcxt);
-            res
-        });
-    }
+pub fn sift_gspill_put_bucket_ht(s: &mut RsGroupSpill<'_>, bucket: u32, ht: &CSiftSaltedHT) {
+    rs_void(|| {
+        // SAFETY: the spill owns its context until it is closed.
+        let _guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr()) };
+        s.put_bucket_ht(bucket, ht)
+    });
 }
-pub unsafe fn sift_gspill_flush(sp: *mut sift_abi::handles::SiftGroupSpill) {
-    // SAFETY: caller passes a live `sp` pointer.
-    unsafe {
-        rs_void(|| {
-            let s = &mut *sp.cast::<RsGroupSpill<'_>>();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr());
-            let res = s.flush();
-            drop(_old_mcxt);
-            res
-        });
-    }
+pub fn sift_gspill_flush(s: &mut RsGroupSpill<'_>) {
+    rs_void(|| {
+        // SAFETY: the spill owns its context until it is closed.
+        let _guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr()) };
+        s.flush()
+    });
 }
 pub fn gspill_iter_begin_res<'a, 'shape>(
     sp: &'a mut RsGroupSpill<'shape>,
@@ -367,18 +351,12 @@ pub unsafe extern "C" fn sift_gspill_free(sp: *mut sift_abi::handles::SiftGroupS
         sift_r3_mcxt_delete(cxt);
     }
 }
-pub unsafe fn sift_genkey_new(cx: *mut HostMemCtx, typid: u32, collid: u32) -> *mut sift_abi::PgNode {
+pub fn sift_genkey_new(cx: Option<PgRef<'_, HostMemCtx>>, typid: u32, collid: u32) -> *mut c_void {
     rs_out(|| {
-        // SAFETY: caller passes a live PostgreSQL `MemoryContext`.
-        let cx_r = unsafe { PgRef::from_raw(cx) }.ok_or_else(|| SiftError::invalid("sift: null genkey context"))?;
-        Ok(RsGenKey::new(cx_r, typid, collid)?.cast())
+        let cx = cx.ok_or_else(|| SiftError::invalid("sift: null genkey context"))?;
+        Ok(RsGenKey::new(cx, typid, collid)?.cast())
     })
 }
-pub unsafe fn sift_genkey_intern(k: NodeOpt<'_>, value: usize) -> u32 {
-    // SAFETY: caller passes a live `RsGenKey` pointer.
-    rs_out(|| unsafe { &mut *k.as_ptr().cast::<RsGenKey<'_>>() }.intern(value))
-}
-pub unsafe fn sift_genkey_free(k: *mut sift_abi::PgNode) {
-    // SAFETY: caller transfers ownership of `k`.
-    unsafe { RsGenKey::free_raw(k.cast()) };
+pub unsafe fn sift_genkey_intern(k: &mut RsGenKey<'_>, value: usize) -> u32 {
+    rs_out(|| k.intern(value))
 }

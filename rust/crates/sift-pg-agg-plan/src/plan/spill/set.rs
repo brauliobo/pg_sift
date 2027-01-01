@@ -254,11 +254,3 @@ pub fn rec_hash(rec: &[u8]) -> u64 {
 pub fn rec_len(rec: &[u8]) -> u32 {
     spill_rec_len(rec)
 }
-pub unsafe fn sift_gspill_bytes(sp: *const sift_abi::handles::SiftGroupSpill) -> u64 {
-    // SAFETY: caller passes a live `SiftGroupSpill` pointer.
-    unsafe { (*sp.cast::<RsGroupSpill<'_>>()).bytes }
-}
-pub unsafe fn sift_gspill_puts(sp: *const sift_abi::handles::SiftGroupSpill) -> u32 {
-    // SAFETY: caller passes a live `SiftGroupSpill` pointer.
-    unsafe { (*sp.cast::<RsGroupSpill<'_>>()).puts }
-}
