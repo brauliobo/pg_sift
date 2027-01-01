@@ -463,7 +463,7 @@ pub fn add_rows_paths_impl(
         set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
         return add_rows_partition_paths_impl(Some(planner), Some(base), Some(output), k);
     }
-    if !crate::ile::keys_src::base_rel_ok_impl(planner, input)? {
+    if !crate::ile::keys_src::base_rel_ok_impl(planner, base)? {
         return Ok(());
     }
     set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
