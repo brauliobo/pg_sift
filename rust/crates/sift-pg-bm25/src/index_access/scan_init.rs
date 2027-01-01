@@ -7,8 +7,8 @@ use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED, ScanHandles};
 use crate::index_access::{guarded_call, requests};
 use crate::liveness::seg_page_live_rs;
 use crate::planner_maintenance::pg_syms::{
-    MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID, TupleDescInitEntry,
-    pfree, pg_detoast_datum_packed, table_slot_create,
+    MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID, TupleDescInitEntry, pfree,
+    pg_detoast_datum_packed, table_slot_create,
 };
 use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
