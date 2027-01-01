@@ -172,8 +172,8 @@ impl SortedWords<'_> {
                     term.position_bytes += len;
                 }
                 term.position_bytes += write_steps(file, word)?;
+                last = word.pos + (word.count - 1) * word.step;
             }
-            last = word.pos + (word.count - 1) * word.step;
             term.count += word.count;
             self.advance()?;
         }

@@ -1,3 +1,4 @@
+use sift_bm25::doc_sort::{DocOccurrence, coalesce_occurrence};
 use sift_bm25::source_chunks::{SourceBuffer, source_chunk};
 use sift_host::SiftError;
 
@@ -47,4 +48,25 @@ fn chunks_keep_complete_words_and_all_bytes() -> Result<(), SiftError> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn irregular_prefix_occurrences_only_accumulate_frequency() {
+    let prefix = [sift_bm25::SIFT_PREFIX_SEP, b'b'];
+    let mut run = DocOccurrence::default();
+    for pos in [3, 4, 8, 9] {
+        assert!(coalesce_occurrence(&mut run, &prefix, pos, false).is_none());
+    }
+    assert_eq!((run.pos, run.count, run.step), (0, 4, 0));
+}
+
+#[test]
+fn positioned_words_split_at_a_change_of_stride() {
+    let mut run = DocOccurrence::default();
+    for pos in [3, 5, 7] {
+        assert!(coalesce_occurrence(&mut run, b"bird", pos, true).is_none());
+    }
+    let first = coalesce_occurrence(&mut run, b"bird", 12, true).unwrap();
+    assert_eq!((first.pos, first.count, first.step), (3, 3, 2));
+    assert_eq!((run.pos, run.count, run.step), (12, 1, 0));
 }

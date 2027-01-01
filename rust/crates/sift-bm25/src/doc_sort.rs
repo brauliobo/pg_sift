@@ -97,8 +97,8 @@ pub fn decode_event(src: &[u8], out: &mut DocOccurrence) -> bool {
 pub fn coalesce_occurrence(slot: &mut DocOccurrence, term: &[u8], pos: u32, positioned: bool) -> Option<DocOccurrence> {
     let len = term.len();
     if slot.len as usize == len && &slot.term[..len] == term {
-        let step = pos.wrapping_sub(slot.pos.wrapping_add((slot.count - 1).wrapping_mul(slot.step)));
-        if !positioned || slot.count == 1 || step == slot.step {
+        let step = if positioned { pos - (slot.pos + (slot.count - 1) * slot.step) } else { 0 };
+        if slot.count == 1 || step == slot.step {
             slot.step = step;
             slot.count += 1;
             return None;
@@ -106,7 +106,7 @@ pub fn coalesce_occurrence(slot: &mut DocOccurrence, term: &[u8], pos: u32, posi
     }
     let evicted = (slot.len > 0).then_some(*slot);
     slot.len = len as i32;
-    slot.pos = pos;
+    slot.pos = if positioned { pos } else { 0 };
     slot.count = 1;
     slot.step = 0;
     slot.positioned = positioned;
