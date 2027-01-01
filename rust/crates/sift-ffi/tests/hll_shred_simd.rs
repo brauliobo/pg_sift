@@ -120,7 +120,7 @@ fn hll_ffi_sparse_dense_merge_and_encode() {
             sift_hll_add(b, sift_hll_hash_i64(i));
         }
         let s = b"hello-hll";
-        sift_hll_add(a, sift_hll_hash_bytes(s.as_ptr().cast(), s.len() as i32));
+        sift_hll_add(a, sift_hll_hash_bytes(s));
 
         let mut blob = vec![0u8; 8 + 16384 * 6 / 8];
         let blen = sift_hll_encode_buf(b, blob.as_mut_ptr(), blob.len() as u32);

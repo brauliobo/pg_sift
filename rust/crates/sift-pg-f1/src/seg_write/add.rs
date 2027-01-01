@@ -343,6 +343,28 @@ unsafe fn add_runs(
         Ok(())
     }
 }
+/// # Safety
+/// The column and optional dictionary must own readable arrays of their advertised lengths.
+pub(crate) unsafe fn unit_hll(
+    def: &crate::table::col::api::SiftColDef,
+    col: &SiftCPaggColC,
+    dict: Option<&crate::table::col::dict::SiftCDictC>,
+) -> Option<Vec<u8>> {
+    unsafe {
+        let words = (col.n as usize).div_ceil(64);
+        if !col.ready || opt_slice(col.ovf, words).iter().any(|&word| word != 0) {
+            return None;
+        }
+        let keys = opt_slice(col.key, col.n as usize);
+        let data = if def.store == SIFT_COLS_STR && !keys.is_empty() {
+            let d = dict.filter(|d| !d.off.is_null() && !d.bytes.is_null())?;
+            Some((opt_slice(d.off, d.n as usize + 1), opt_slice(d.bytes, d.nbytes)))
+        } else {
+            None
+        };
+        sift_hll_build_buf(def, keys, opt_slice(col.nulls, words), data)
+    }
+}
 fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) -> Result<(), SiftError> {
     unsafe {
         if w.hll.is_empty() {
@@ -352,22 +374,16 @@ fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) -> Result<(), SiftError
         let scols = (*w.schema).cols();
         let dicts = opt_slice(w.dict, ncols);
         let hlls = &mut w.hll[..];
-        let mut tmp = vec![0u8; SIFT_HLL_MAX_BYTES];
         for (c, (col, a)) in cols.iter().zip(hlls.iter_mut()).enumerate() {
             if a.blobs.data.is_null() {
                 continue;
             }
             let offs = opt_slice_mut(a.off, nsb + 2);
             offs[nsb] = a.blobs.len as u64;
-            let n = sift_hll_build_buf(
-                &scols[c],
-                ptr::from_ref(col).cast(),
-                dicts[c].cast(),
-                tmp.as_mut_ptr(),
-                SIFT_HLL_MAX_BYTES as u32,
-            );
-            if n > 0 {
-                si_append((&raw mut a.blobs).cast(), &tmp[..(n as usize)])?;
+            if let Some(tmp) =
+                unit_hll(&scols[c], col, dicts[c].as_ref()).filter(|v| !v.is_empty() && v.len() <= SIFT_HLL_MAX_BYTES)
+            {
+                si_append((&raw mut a.blobs).cast(), &tmp)?;
                 a.any = true;
                 w.anyhll = true;
                 a.kinds |= u32::from(tmp[0]);

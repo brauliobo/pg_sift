@@ -7,6 +7,7 @@ use crate::seg::seg_corrupt;
 use crate::seg::segment::Segment;
 use crate::seg::sets::{SETS, open_set, unit_run};
 use crate::seg::sets_exports::{run_blob, unit_sketch};
+use crate::seg_write::add::unit_hll;
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_matches};
 pub(super) use crate::table::col::setsum::SIFT_CSET_BLOOM;
@@ -16,7 +17,6 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_core::sys::hll::sift_hll_build_buf;
 pub(super) const VERIFY_DUP_SCAN: u32 = 16;
 pub(super) use crate::common::bit_test;
 pub(super) fn zone_equal(def: &SiftColDef, a: &SiftCZoneC, b: &SiftCZoneC) -> bool {
@@ -96,15 +96,7 @@ pub(super) unsafe fn verify_hll(s: Segment<'_>, c: c_int, u: u32, col: &SiftCPag
         } else {
             ptr::null_mut()
         };
-        let mut want = vec![0u8; blob.len().max(2048)];
-        let wlen = sift_hll_build_buf(
-            def as *const SiftColDef,
-            core::ptr::from_ref(col).cast(),
-            dict.cast(),
-            want.as_mut_ptr(),
-            want.len() as u32,
-        );
-        if wlen == 0 || wlen as usize != blob.len() || want[..wlen as usize] != *blob {
+        if unit_hll(def, col, dict.as_ref()).as_deref() != Some(&*blob) {
             return Err(seg_corrupt(format!("The sketch of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())

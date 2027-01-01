@@ -224,7 +224,7 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: Option<ApproxHash<'_>>, d: u64) 
             2 => Ok(sift_hll_hash_i32(d as i32)),
             3 => Ok(sift_hll_hash_i64(d as i64)),
             4 => approx_text_hash(d),
-            5 => Ok(sift_hll_hash_bytes(u64_p(d), 16)),
+            5 => Ok(sift_hll_hash_bytes(sift_pg_base::guard::opt_slice(u64_p(d), 16))),
             _ => ah.ok_or_else(|| SiftError::invariant("missing approx hash state"))?.hash_extended(d),
         }
     }

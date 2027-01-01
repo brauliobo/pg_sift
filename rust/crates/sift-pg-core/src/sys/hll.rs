@@ -1,11 +1,11 @@
-use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
-use core::ffi::{c_int, c_void};
+use super::root::host_alloc_in;
+use crate::c::{CAbiHost, sift_host_free};
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::col::{
     SIFT_COLD_DERIVED, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_DATE, SIFT_COLT_INT2,
     SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
 };
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_simd::hll::{hll_count_zeros, hll_merge_max, hll_merge_packed6, hll_pack_6bit};
 use sift_sketches::hll::{
     HLL_DENSE_BLOB_LEN, HLL_DENSE_PAYLOAD_LEN, HLL_FORM_DENSE, HLL_FORM_LIST, HLL_HDR_LEN, HLL_M, HLL_MAX_RANK, HLL_P,
@@ -24,37 +24,9 @@ pub struct SiftHll {
 }
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
 pub use crate::abi::sift_types::SiftColDef;
-/// C-ABI mirror of `SiftCPaggCol` in `src/col/api/leaf.h`.
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftCPaggCol {
-    pub key: *const i64,
-    pub nulls: *const u64,
-    pub ovf: *const u64,
-    pub n: u32,
-    pub ready: bool,
-    pub ranged: bool,
-    pub lo: i64,
-    pub hi: i64,
-}
-/// Leading C-ABI fields of `SiftCDict` in `src/col/api/predicate.h`.
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftCDictHead {
-    pub mcxt: *mut HostMemCtx,
-    pub n: u32,
-    pub cap: u32,
-    pub off: *const u32,
-    pub bytes: *const u8,
-}
 #[inline]
 const fn pack_ent(reg: u32, rank: u32) -> u32 {
     (reg << 6) | rank
-}
-#[inline]
-unsafe fn hll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
-    let mut eb = SiftErrBuf::default();
-    unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, zero, &mut eb) }
 }
 fn compact(h: &mut SiftHll) {
     if h.n <= 1 || h.e.is_null() {
@@ -78,7 +50,7 @@ fn densify(h: &mut SiftHll) {
         if !h.r.is_null() {
             return;
         }
-        let r = hll_alloc_in(h.cxt, HLL_M, 16, true).cast::<u8>();
+        let r = host_alloc_in(h.cxt, HLL_M, 16, true).cast::<u8>();
         if r.is_null() {
             return;
         }
@@ -132,7 +104,7 @@ fn put(h: &mut SiftHll, reg: u32, rank: u32) {
             if h.n >= h.cap / 2 {
                 let new_cap = if h.cap != 0 { (h.cap * 2).min((2 * HLL_SPARSE_LIMIT) as u32) } else { 32 };
                 let bytes = (new_cap as usize) * core::mem::size_of::<u32>();
-                let new_e = hll_alloc_in(h.cxt, bytes, 8, false).cast::<u32>();
+                let new_e = host_alloc_in(h.cxt, bytes, 8, false).cast::<u32>();
                 if new_e.is_null() {
                     return;
                 }
@@ -334,11 +306,7 @@ pub fn sift_hll_hash_i32(v: i32) -> u64 {
 pub extern "C" fn sift_hll_hash_i64(v: i64) -> u64 {
     hash_i64(&CAbiHost, v)
 }
-pub unsafe fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
-    if len <= 0 || p.is_null() {
-        return hash_bytes(&CAbiHost, &[]);
-    }
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len.max(0) as usize) };
+pub fn sift_hll_hash_bytes(bytes: &[u8]) -> u64 {
     hash_bytes(&CAbiHost, bytes)
 }
 pub unsafe extern "C" fn sift_hll_leaf_ok(_s: *const sift_abi::handles::SiftColSchema, d: *const SiftColDef) -> bool {
@@ -364,78 +332,28 @@ pub unsafe extern "C" fn sift_hll_leaf_ok(_s: *const sift_abi::handles::SiftColS
         }
     }
 }
-#[inline]
-unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
-    if bits.is_null() || n == 0 {
-        return false;
-    }
-    let nwords = (n as usize).div_ceil(64);
-    let words = unsafe { sift_pg_base::guard::opt_slice(bits, nwords) };
-    words.iter().any(|&w| w != 0)
-}
-#[inline]
-unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
-    if bits.is_null() {
-        return false;
-    }
-    let word = unsafe { *bits.add((i >> 6) as usize) };
-    ((word >> (i & 63)) & 1) != 0
-}
-pub unsafe fn sift_hll_build_buf(
-    def: *const SiftColDef,
-    c: *const SiftCPaggCol,
-    dict: *const SiftCDictHead,
-    out: *mut u8,
-    cap: u32,
-) -> u32 {
-    unsafe {
-        if def.is_null() || c.is_null() || out.is_null() {
-            return 0;
+pub fn sift_hll_build_buf(
+    def: &SiftColDef,
+    keys: &[i64],
+    nulls: &[u64],
+    dict: Option<(&[u32], &[u8])>,
+) -> Option<Vec<u8>> {
+    let wide = matches!(def.col_type, SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ);
+    let mut hll = Hll::new();
+    for (i, &k) in keys.iter().enumerate() {
+        if nulls.get(i / 64).is_some_and(|word| word & (1 << (i % 64)) != 0) {
+            continue;
         }
-        let (def_ref, col) = (&*def, &*c);
-        if !col.ready || bits_any(col.ovf, col.n) {
-            return 0;
-        }
-        let wide = matches!(def_ref.col_type, SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ);
-        let mut hll = Hll::new();
-        let n = col.n as usize;
-        if n > 0 && !col.key.is_null() {
-            let keys = sift_pg_base::guard::opt_slice(col.key, n);
-            if def_ref.store == SIFT_COLS_STR {
-                if dict.is_null() {
-                    return 0;
-                }
-                let d = &*dict;
-                if d.off.is_null() || d.bytes.is_null() {
-                    return 0;
-                }
-                for (i, &k) in keys.iter().enumerate() {
-                    if bit_test(col.nulls, i as u32) {
-                        continue;
-                    }
-                    let code = k as usize;
-                    let (start, end) = (*d.off.add(code) as usize, *d.off.add(code + 1) as usize);
-                    let slen = end.saturating_sub(start);
-                    let s = sift_pg_base::guard::opt_slice(d.bytes.add(start), slen);
-                    hll.add_hash(hash_bytes(&CAbiHost, s));
-                }
-            } else {
-                for (i, &k) in keys.iter().enumerate() {
-                    if bit_test(col.nulls, i as u32) {
-                        continue;
-                    }
-                    let hash = if wide { hash_i64(&CAbiHost, k) } else { hash_i32(&CAbiHost, k as i32) };
-                    hll.add_hash(hash);
-                }
-            }
-        }
-        let Some(encoded) = hll.encode() else {
-            return 0;
+        let hash = if def.store == SIFT_COLS_STR {
+            let (off, bytes) = dict?;
+            let pair = off.get(usize::try_from(k).ok()?..)?.get(..2)?;
+            sift_hll_hash_bytes(bytes.get(pair[0] as usize..pair[1] as usize)?)
+        } else if wide {
+            sift_hll_hash_i64(k)
+        } else {
+            sift_hll_hash_i32(k as i32)
         };
-        if encoded.len() > cap as usize {
-            return 0;
-        }
-        sift_pg_base::guard::write_slice(out, encoded.as_ref());
-        encoded.len() as u32
+        hll.add_hash(hash);
     }
+    hll.encode()
 }
