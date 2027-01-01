@@ -64,7 +64,7 @@ use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_sys::pg as pg_sys;
 unsafe extern "C" {
     /* Non-throwing exported PG helpers and C runtime queries */
@@ -238,8 +238,8 @@ pub fn list_first(l: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
 pub fn list_nth_oid(l: *const sift_abi::PgList, idx: c_int) -> u32 {
     leaf::p_list_nth_oid((l.cast_mut()).cast(), idx.max(0) as usize)
 }
-pub fn bms_member(bms: *const sift_abi::PgBitmapset, x: c_int) -> bool {
-    leaf::p_bms_member((bms.cast_mut()).cast(), x)
+pub fn bms_member(bms: PgSet<'_>, x: c_int) -> bool {
+    x >= 0 && bms.contains(x as u32)
 }
 pub fn err_limit(msg: &str, hint: &str) -> SiftError {
     SiftError::limit(msg.to_owned(), hint.to_owned())

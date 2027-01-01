@@ -9,6 +9,7 @@ use crate::plan::host::{client as ap_host, pg};
 use core::ffi::CStr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgSet;
 #[inline]
 pub fn list_free(l: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let _ = pg::free_list(l)?;
@@ -343,17 +344,17 @@ pub fn rt_fetch(rti: u32, rtable: *mut sift_abi::PgNode) -> Result<*mut sift_abi
 pub fn pg_equal(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(throwing::equal(a, b)? != 0)
 }
-pub fn bms_membership(b: *mut sift_abi::PgBitmapset) -> u64 {
-    ap_host::bitmap(b).membership()
+pub fn bms_membership(b: PgSet<'_>) -> u64 {
+    ap_host::bitmap(b.as_ptr().cast()).membership()
 }
-pub fn bms_singleton_member(b: *mut sift_abi::PgBitmapset) -> Result<i32, SiftError> {
-    Ok(ap_host::bitmap(b).next(-1))
+pub fn bms_singleton_member(b: PgSet<'_>) -> Result<i32, SiftError> {
+    Ok(ap_host::bitmap(b.as_ptr().cast()).next(-1))
 }
-pub fn bms_is_member(x: i32, b: *mut sift_abi::PgBitmapset) -> Result<bool, SiftError> {
-    Ok(ap_host::bitmap(b).member(x))
+pub fn bms_is_member(x: i32, b: PgSet<'_>) -> Result<bool, SiftError> {
+    Ok(ap_host::bitmap(b.as_ptr().cast()).member(x))
 }
-pub fn bms_is_subset(a: *mut sift_abi::PgBitmapset, b: *mut sift_abi::PgBitmapset) -> Result<bool, SiftError> {
-    Ok(ap_host::bitmap(a).subset(ap_host::bitmap(b)))
+pub fn bms_is_subset(a: PgSet<'_>, b: PgSet<'_>) -> Result<bool, SiftError> {
+    Ok(ap_host::bitmap(a.as_ptr().cast()).subset(ap_host::bitmap(b.as_ptr().cast())))
 }
 pub fn bms_union(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::bms_union(a, b)

@@ -122,16 +122,14 @@ pub fn plan_bridge_dispatch(
             let mut acc = core::ptr::null_mut::<sift_abi::PgNode>();
             if b == 0 {
                 let fl = if c != 0 { QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES } else { 0 };
-                collect_node_tag(crate::pg::node_ptr(a), TAG_QUERY, Some(fl), unsafe { &mut *(&raw mut acc).cast() })?;
+                collect_node_tag(crate::pg::node_ptr(a), TAG_QUERY, Some(fl), &mut acc)?;
             } else if b == 3 {
                 acc = (throwing::walk_expr_children(crate::pg::node_ptr(a))?).cast();
             } else if b == 4 {
                 let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
                 acc = (throwing::var_clause(crate::pg::node_ptr(a), flags as u64)?).cast();
             } else if b == 1 || b == 2 {
-                collect_node_tag(crate::pg::node_ptr(a), if b == 1 { TAG_AGGREF } else { TAG_VAR }, None, unsafe {
-                    &mut *(&raw mut acc).cast()
-                })?;
+                collect_node_tag(crate::pg::node_ptr(a), if b == 1 { TAG_AGGREF } else { TAG_VAR }, None, &mut acc)?;
             }
             out[0] = u64_p(acc);
         }

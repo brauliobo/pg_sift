@@ -18,11 +18,11 @@ use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::global as pg_global;
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
@@ -42,8 +42,8 @@ pub use crate::plan::abi::join::CSiftAggElemRte;
 pub use sift_pg_agg_exec::abi::spec::CSiftAggXElem;
 pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 /* ---- Direct Rust spill / gj_bits / numeric-wire leaf helpers (replaces host_spill externs) ---- */
-pub unsafe fn gj_bits_open(cx: *mut HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_open(cx.cast())) }
+pub unsafe fn gj_bits_open(cx: McxtRef<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_open(cx.as_ptr().cast())) }
 }
 pub unsafe fn gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> Result<bool, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_get(b, ord)) }
@@ -71,24 +71,24 @@ pub unsafe fn probe_numeric_wire(
     wire_out: *mut *mut sift_abi::PgNode,
 ) -> bool {
     let (mut a1, mut a2, mut v2) = (ptr::null_mut(), ptr::null_mut(), 0);
-    let ok = call_host(|eb| unsafe {
-        planner::sift_pg_plan_agg_numeric_nan(
-            v.cast_mut(),
-            &raw mut a1,
-            &raw mut a2,
-            u64::from(r),
-            u64::from(is_nan),
-            &raw mut v2,
-            eb,
-        )
-    })
-    .is_ok();
     unsafe {
+        let ok = call_host(|eb| {
+            planner::sift_pg_plan_agg_numeric_nan(
+                v.cast_mut(),
+                &raw mut a1,
+                &raw mut a2,
+                u64::from(r),
+                u64::from(is_nan),
+                &raw mut v2,
+                eb,
+            )
+        })
+        .is_ok();
         *wire_out = if ok { a1 } else { ptr::null_mut() };
         *p_out = if ok { a2.cast() } else { ptr::null() };
         *len_out = if ok { v2 as u32 } else { 0 };
+        ok
     }
-    ok
 }
 /* ---- Hybrid B-Agg drivers ---- */
 pub fn hybrid_b_loop(
@@ -101,20 +101,22 @@ pub fn hybrid_b_loop(
     fold_arg: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     let mut chunks = 0u64;
-    loop {
-        let mut more = u64::from(reads_score);
-        call_host(|e| unsafe {
-            if chunk_sub == 0 {
-                planner::sift_pg_plan_hybrid_b_chunk(run, src_fn.cast_mut(), src_arg, &raw mut more, e)
-            } else {
-                planner::sift_pg_plan_hybrid_b_chunk_pages(run, src_fn.cast_mut(), src_arg, &raw mut more, e)
+    unsafe {
+        loop {
+            let mut more = u64::from(reads_score);
+            call_host(|e| {
+                if chunk_sub == 0 {
+                    planner::sift_pg_plan_hybrid_b_chunk(run, src_fn.cast_mut(), src_arg, &raw mut more, e)
+                } else {
+                    planner::sift_pg_plan_hybrid_b_chunk_pages(run, src_fn.cast_mut(), src_arg, &raw mut more, e)
+                }
+            })?;
+            if more == 0 {
+                break;
             }
-        })?;
-        if more == 0 {
-            break;
+            call_host(|e| planner::sift_pg_plan_hybrid_b_emit(run, fold.cast_mut(), fold_arg, e))?;
+            chunks += 1;
         }
-        call_host(|e| unsafe { planner::sift_pg_plan_hybrid_b_emit(run, fold.cast_mut(), fold_arg, e) })?;
-        chunks += 1;
     }
     Ok(chunks)
 }
@@ -231,12 +233,11 @@ pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSift
     }
 }
 pub unsafe fn extract_xdim_meta(
-    in_p: *const CSiftStarIntersectIn,
+    input: &CSiftStarIntersectIn,
     meta: &mut [CSiftStarXDimMeta; SIFT_STAR_MAX_DIMS],
     has_found: &mut [bool; SIFT_STAR_MAX_DIMS],
 ) -> c_int {
     unsafe {
-        let input = &*in_p;
         let x = &*input.x;
         let ndims = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
         for (d, found) in sift_pg_base::guard::opt_slice(input.found, ndims).iter().enumerate() {
@@ -259,7 +260,7 @@ pub unsafe fn extract_xdim_meta(
     }
 }
 pub unsafe fn collect_xdim_meta(
-    in_p: *const CSiftStarIntersectIn,
+    in_p: &CSiftStarIntersectIn,
 ) -> (c_int, [CSiftStarXDimMeta; SIFT_STAR_MAX_DIMS], [bool; SIFT_STAR_MAX_DIMS]) {
     let mut meta = [CSiftStarXDimMeta {
         mode: 0,
@@ -276,10 +277,9 @@ pub unsafe fn collect_xdim_meta(
     let ndims = unsafe { extract_xdim_meta(in_p, &mut meta, &mut has_found) };
     (ndims, meta, has_found)
 }
-pub unsafe fn sift_star_intersect_empty(in_p: *const CSiftStarIntersectIn) -> bool {
+pub unsafe fn sift_star_intersect_empty(inp: &CSiftStarIntersectIn) -> bool {
     unsafe {
-        let (ndims, meta, has_found) = collect_xdim_meta(in_p);
-        let inp = &*in_p;
+        let (ndims, meta, has_found) = collect_xdim_meta(inp);
         sift_rs_star_intersect_empty(
             ndims,
             meta.as_ptr(),
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
     unsafe {
         let mut count = 0;
         crate::plan::bridge::support::pg_call(|| {
-            let (ndims, meta, has_found) = collect_xdim_meta(in_p);
+            let (ndims, meta, has_found) = collect_xdim_meta(&*in_p);
             let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] =
                 sift_pg_base::zero::FromZeros::new_zeroed();
             let inp = &*in_p;

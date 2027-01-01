@@ -25,8 +25,9 @@ pub fn const_info(node: *const PgNode) -> u64 {
     if node.is_null() {
         return 0;
     }
-    (unsafe { sift_pg_sys::pg_const_type(node.cast()) } as u64)
-        | ((unsafe { sift_pg_sys::pg_const_isnull(node.cast()) } as u64) << 32)
+    unsafe {
+        (sift_pg_sys::pg_const_type(node.cast()) as u64) | ((sift_pg_sys::pg_const_isnull(node.cast()) as u64) << 32)
+    }
 }
 #[inline]
 pub fn op_args(node: *const PgNode) -> *mut PgList {
@@ -159,33 +160,35 @@ pub fn var_info(node: *const PgNode) -> u64 {
     if node.is_null() {
         return 1 << 48;
     }
-    ((unsafe { sift_pg_sys::pg_var_no(node.cast()) }.cast_unsigned() as u64) & 0xffff)
-        | (((unsafe { sift_pg_sys::pg_var_attno(node.cast()) } as u64) & 0xffff) << 16)
-        | (((unsafe { sift_pg_sys::pg_var_levelsup(node.cast()) } as u64) & 0xffff) << 32)
-        | (u64::from(unsafe { sift_pg_sys::pg_var_nulling(node.cast()) }.is_null()) << 48)
+    unsafe {
+        ((sift_pg_sys::pg_var_no(node.cast()).cast_unsigned() as u64) & 0xffff)
+            | (((sift_pg_sys::pg_var_attno(node.cast()) as u64) & 0xffff) << 16)
+            | (((sift_pg_sys::pg_var_levelsup(node.cast()) as u64) & 0xffff) << 32)
+            | (u64::from(sift_pg_sys::pg_var_nulling(node.cast()).is_null()) << 48)
+    }
 }
 #[inline]
 pub fn target_info(node: *const PgNode) -> u64 {
     if node.is_null() {
         return 0;
     }
-    (unsafe { sift_pg_sys::pg_tle_resjunk(node.cast()) } as u64)
-        | ((unsafe { sift_pg_sys::pg_tle_sortgroupref(node.cast()) } as u64) << 1)
-        | (((unsafe { sift_pg_sys::pg_tle_resno(node.cast()) } as u64) & 0xffff) << 33)
+    unsafe {
+        (sift_pg_sys::pg_tle_resjunk(node.cast()) as u64)
+            | ((sift_pg_sys::pg_tle_sortgroupref(node.cast()) as u64) << 1)
+            | (((sift_pg_sys::pg_tle_resno(node.cast()) as u64) & 0xffff) << 33)
+    }
 }
 #[inline]
 pub fn const_int(node: *const PgNode) -> u64 {
     if node.is_null() {
         return 0;
     }
-    {
-        let layout = sift_pg_sys::pg_layout();
-        let v = unsafe { sift_pg_sys::pg_const_value(node.cast()) } as u64;
-        match unsafe { sift_pg_sys::pg_const_type(node.cast()) } {
-            t if t == layout.int2oid => v as i16 as u64,
-            t if t == layout.int4oid => v as i32 as u64,
-            _ => v,
-        }
+    let layout = sift_pg_sys::pg_layout();
+    let (v, ty) = unsafe { (sift_pg_sys::pg_const_value(node.cast()) as u64, sift_pg_sys::pg_const_type(node.cast())) };
+    match ty {
+        t if t == layout.int2oid => v as i16 as u64,
+        t if t == layout.int4oid => v as i32 as u64,
+        _ => v,
     }
 }
 #[inline]
@@ -193,24 +196,21 @@ pub fn operator(node: *const PgNode) -> u64 {
     if node.is_null() {
         return 0;
     }
-    (unsafe { sift_pg_sys::pg_op_no(node.cast()) } as u64)
-        | ((unsafe { sift_pg_sys::pg_op_funcid(node.cast()) } as u64) << 32)
+    unsafe { (sift_pg_sys::pg_op_no(node.cast()) as u64) | ((sift_pg_sys::pg_op_funcid(node.cast()) as u64) << 32) }
 }
 #[inline]
 pub fn function(node: *const PgNode) -> u64 {
     if node.is_null() {
         return 0;
     }
-    (unsafe { sift_pg_sys::pg_func_id(node.cast()) } as u64)
-        | ((unsafe { sift_pg_sys::pg_func_retset(node.cast()) } as u64) << 32)
+    unsafe { (sift_pg_sys::pg_func_id(node.cast()) as u64) | ((sift_pg_sys::pg_func_retset(node.cast()) as u64) << 32) }
 }
 #[inline]
 pub fn agg_info(node: *const PgNode) -> u64 {
     if node.is_null() {
         return 0;
     }
-    (unsafe { sift_pg_sys::pg_agg_fnoid(node.cast()) } as u64)
-        | ((unsafe { sift_pg_sys::pg_agg_type(node.cast()) } as u64) << 32)
+    unsafe { (sift_pg_sys::pg_agg_fnoid(node.cast()) as u64) | ((sift_pg_sys::pg_agg_type(node.cast()) as u64) << 32) }
 }
 pub fn length(list: *const PgList) -> u64 {
     list_length(list)
