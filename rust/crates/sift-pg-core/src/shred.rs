@@ -316,6 +316,7 @@ fn fold_tail_copy(src: &[u8], dst: &mut [u8], mut hi: bool) -> bool {
     }
     hi
 }
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 pub(crate) unsafe fn fold_ascii_chunked<const N: usize, S>(
     src: *const u8,
@@ -347,6 +348,7 @@ pub(crate) unsafe fn fold_ascii_chunked<const N: usize, S>(
         if s_tail.is_empty() { hi } else { fold_tail_copy(s_tail, d_tail, hi) }
     }
 }
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 pub(crate) unsafe fn has_high_chunked<const N: usize>(
     p: *const u8,
