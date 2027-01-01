@@ -815,8 +815,7 @@ pub(crate) fn join_push_paths_impl(
         j.dim_path = unsafe {
             use sift_pg_base::pg::planner::live;
             let keys = [(j.fact_attno, PgRef::from_raw(j.dim_var.cast()))];
-            let (root, dim) = (PgRef::from_raw(r.cast()), PgRef::from_raw(dim.cast()));
-            crate::ile::dim_keys::sift_agg_dim_path(root, live(fact)?, dim, mode, &keys)?
+            crate::ile::dim_keys::sift_agg_dim_path(live(r)?, live(fact)?, live(dim)?, mode, &keys)?
         }
         .cast();
         let mut charged = 1.0;

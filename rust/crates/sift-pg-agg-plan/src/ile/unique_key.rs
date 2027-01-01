@@ -7,9 +7,7 @@ use crate::abi::consts::{
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
-use crate::ile::pg::{
-    TAG_VAR, list_first, list_len, node_tag, nodes_equal, opexpr_binary, u64_ptr,
-};
+use crate::ile::pg::{TAG_VAR, list_first, list_len, node_tag, nodes_equal, opexpr_binary, u64_ptr};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
@@ -300,16 +298,10 @@ pub(crate) fn rel_unique_on_impl(rel: Rel<'_>, keys: &[UniqueIndexKey<'_>]) -> R
             let expr = if att == 0 { expressions.next().flatten() } else { None };
             let mut matched = false;
             for key in keys {
-                if ukey_is(
-                    key,
-                    owner.relid(),
-                    att,
-                    expr,
-                    family,
-                    coll,
-                )? && (!key.null_safe
-                    || index.nullsnotdistinct()
-                    || (att > 0 && rel.notnullattnums().contains(att as u32)))
+                if ukey_is(key, owner.relid(), att, expr, family, coll)?
+                    && (!key.null_safe
+                        || index.nullsnotdistinct()
+                        || (att > 0 && rel.notnullattnums().contains(att as u32)))
                 {
                     matched = true;
                     break;

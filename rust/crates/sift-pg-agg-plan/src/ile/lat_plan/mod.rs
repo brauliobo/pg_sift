@@ -136,14 +136,18 @@ pub fn add_sort_clause(q: *mut PgNode, te: *mut PgNode, out: &mut *mut PgList) -
     *out = list_append(*out, sgc)?;
     Ok(true)
 }
-pub fn init_dim_query(
+fn copied_query(query: PgRef<'_, Query>) -> Result<PgRef<'_, Query>, SiftError> {
+    let copy = exprs::copy(query.node())?.cast();
+    copy.ok_or_else(|| SiftError::invariant("the copy of a query is no query"))
+}
+pub fn init_dim_query<'a>(
     attrs: PgSet<'_>,
-    sub: PgRef<'_, Query>,
+    sub: PgRef<'a, Query>,
     t: &Ties<'_>,
     fl_low: i32,
-) -> Result<(PgRef<'static, Query>, *mut PgList, Vec<*mut PgNode>), SiftError> {
-    let q = copy_object(sub.as_ptr().cast())?;
-    let query = unsafe { planner::live(q)? };
+) -> Result<(PgRef<'a, Query>, *mut PgList, Vec<*mut PgNode>), SiftError> {
+    let query = copied_query(sub)?;
+    let q = query.as_ptr().cast::<PgNode>();
     let (vis, junk) = visible_outputs(attrs, query, fl_low)?;
     let mut tl = vis;
     let rq = if t.rest.is_empty() {
@@ -164,14 +168,14 @@ fn make_tid_te() -> Result<*mut PgNode, SiftError> {
     let tid_v = native::var_ptr(1, SELF_ITEM_PTR_ATTNO as u64, u64::from(TIDOID), -1i32 as i64 as u64, 0, 0)?;
     native::state_ptr(tid_v, 8, 0, c"sift_tid".as_ptr() as *mut PgNode, 1)
 }
-pub fn dimension_query(
+pub fn dimension_query<'a>(
     attrs: PgSet<'_>,
-    sub: PgRef<'_, Query>,
+    sub: PgRef<'a, Query>,
     t: &Ties<'_>,
     unique: bool,
     ix: Option<PgRef<'_, IndexOptInfo>>,
     fl_low: i32,
-) -> Result<Option<PgRef<'static, Query>>, SiftError> {
+) -> Result<Option<PgRef<'a, Query>>, SiftError> {
     let (query, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
     let q = query.as_ptr().cast::<PgNode>();
     let mut tl = pg_fields::targets(q.cast());
@@ -237,15 +241,15 @@ pub fn dimension_query(
     }
     Ok(Some(query))
 }
-pub fn ranked_query(
+pub fn ranked_query<'a>(
     attrs: PgSet<'_>,
-    sub: PgRef<'_, Query>,
+    sub: PgRef<'a, Query>,
     t: &Ties<'_>,
     from: i64,
     to: i64,
     r: &mut CSiftAggLatLevels,
     fl_low: i32,
-) -> Result<Option<PgRef<'static, Query>>, SiftError> {
+) -> Result<Option<PgRef<'a, Query>>, SiftError> {
     let (query, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
     let inn = query.as_ptr().cast::<PgNode>();
     fd_set_ptr(inn, FD_QUERY_LIMITOFFSET, ptr::null_mut::<c_void>());
@@ -459,8 +463,8 @@ pub fn ungated_sub(
     map: Option<&[u32]>,
     fl_low: i32,
 ) -> Result<*mut PgNode, SiftError> {
-    let q = copy_object(sub.as_ptr().cast())?;
-    let query = unsafe { planner::live(q)? };
+    let query = copied_query(sub)?;
+    let q = query.as_ptr().cast::<PgNode>();
     let conjs = u64_ptr::<c_void>(native_ast::implicit((native_ast::quals(sub.as_ptr().cast())) as *const _)?);
     let mut quals: *mut PgList = ptr::null_mut();
     for ql in crate::plan::host::client::list_ptrs(conjs.cast()) {

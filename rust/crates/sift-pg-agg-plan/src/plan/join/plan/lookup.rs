@@ -196,13 +196,7 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
                     .take(jd.nkeys.max(0) as usize)
                     .map(|(&att, &key)| (att, PgRef::from_raw(key.cast())))
                     .collect::<Vec<_>>();
-                crate::ile::dim_keys::sift_agg_dim_path(
-                    PgRef::from_raw(root.cast()),
-                    live(sh.fact)?,
-                    PgRef::from_raw(jd.rel),
-                    jd.mode,
-                    &keys,
-                )?
+                crate::ile::dim_keys::sift_agg_dim_path(live(root)?, live(sh.fact)?, live(jd.rel)?, jd.mode, &keys)?
             }
             .cast();
         } else if jd.path.is_null() {
@@ -222,7 +216,7 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
             jd.path = join_host::project_path(root, jd.rel.cast(), jd.path.cast(), target)?.cast();
         }
     }
-    unsafe { join_host::ext::sift_agg_dim_keys_join(PgRef::from_raw(root.cast()), sh) }
+    unsafe { join_host::ext::sift_agg_dim_keys_join(sift_pg_base::pg::planner::live(root)?, sh) }
 }
 #[derive(Copy, Clone)]
 struct JoinStmt<'a> {

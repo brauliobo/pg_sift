@@ -196,7 +196,14 @@ unsafe fn sip_emit_row_slices(
                 false
             } else {
                 let tag = *b.tag.add(r as usize);
-                ((*src.as_ptr()).fetch)(src.as_ptr(), tag, attnos.as_ptr(), na as c_int, vals_ptr(fvals), null_ptr(fnull))
+                ((*src.as_ptr()).fetch)(
+                    src.as_ptr(),
+                    tag,
+                    attnos.as_ptr(),
+                    na as c_int,
+                    vals_ptr(fvals),
+                    null_ptr(fnull),
+                )
             };
             if !ok {
                 return Err(SiftError::invariant("a row of the filtered scan has no columns to fetch"));

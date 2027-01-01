@@ -504,8 +504,8 @@ pub fn join_chain_dims(
                 let cands = unsafe {
                     use sift_pg_base::pg::planner::live;
                     crate::ile::dim_keys::sift_agg_dim_join_paths(
-                        PgRef::from_raw(root.cast()),
-                        PgRef::from_raw(rel.cast()),
+                        live(root)?,
+                        live(rel)?,
                         live(pe)?,
                         live(pd)?,
                         !is_semi_pure,

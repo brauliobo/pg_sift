@@ -1,6 +1,6 @@
 use crate::guard::opt_slice;
-use crate::pg::NodeOpt;
 use crate::hooks::{pg_children_iter, pg_fields, pg_node_list};
+use crate::pg::NodeOpt;
 use crate::plan::consts::{
     ANY_SUBLINK_WORD as ANY_SUBLINK, BOOL_IS_TRUE, EXISTS_SUBLINK_WORD as EXISTS_SUBLINK,
     IS_NOT_NULL_WORD as IS_NOT_NULL, PARAM_EXEC_WORD as PARAM_EXEC, PVC_RECURSE_PLACEHOLDERS, TAG_AGGREF, TAG_BOOLTEST,

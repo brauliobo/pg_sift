@@ -14,7 +14,6 @@ use crate::ile::pg::{
     TAG_PLACEHOLDER_VAR, TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, copy_object, expr_type, list_append, list_concat,
     list_first, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, u64_ptr,
 };
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
@@ -29,7 +28,7 @@ use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields, planner};
 use sift_pg_bm25::planner_maintenance::plan::bm25_scans_only;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -46,9 +45,7 @@ const DIM_TAG_APPEND: i32 = 88;
 const TAG_HASH_JOIN: i32 = 89;
 const TAG_MERGE_JOIN: i32 = 90;
 const TAG_NEST_LOOP: i32 = 91;
-fn fact_key_list(fact: NodeOpt<'_>, attno: i16) -> Result<super::key_rels::Expr<'_>, SiftError> {
-    // SAFETY: the planner keeps the relation.
-    let fact: super::key_rels::Rel<'_> = unsafe { planner::live(fact.as_ptr())? };
+fn fact_key_list(fact: Rel<'_>, attno: i16) -> Result<Expr<'_>, SiftError> {
     for cl in fact.baserestrictinfo().of::<sys::RestrictInfo>().filter_map(PgRef::clause) {
         let Some(sa) = cl.cast::<sys::ScalarArrayOpExpr>() else {
             continue;
@@ -128,15 +125,12 @@ fn indexed_tbl(root: Root<'_>, rel: Rel<'_>) -> bool {
         && root.rte(rel.relid()).is_some_and(|rte| rte.rtekind() == sys::RTEKind::RTE_RELATION && !rte.inh())
 }
 pub fn sift_agg_dim_path(
-    root: PlanRootOpt<'_>,
+    root_ref: Root<'_>,
     fact: Rel<'_>,
-    dim: PlanRelOpt<'_>,
+    dim_ref: Rel<'_>,
     mode: u32,
     keys: &[(i16, Expr<'_>)],
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: the planner keeps its state and the dimension.
-    let (root_ref, dim_ref): (Root<'_>, Rel<'_>) =
-        unsafe { (planner::live(root.as_ptr())?, planner::live(dim.as_ptr())?) };
     let root = raw_root(root_ref);
     let dim: *mut sift_abi::HostRelOptInfo = dim_ref.as_ptr().cast();
     unsafe {
@@ -181,7 +175,7 @@ pub fn sift_agg_dim_path(
                 continue;
             };
             let kk = raw(Some(var.node())).cast_const();
-            let sa = raw(fact_key_list(PgRef::from_raw(fact.as_ptr().cast()), pa)?).cast_const();
+            let sa = raw(fact_key_list(fact, pa)?).cast_const();
             if sa.is_null() {
                 continue;
             }
@@ -316,15 +310,12 @@ fn nloops(
     Ok(j.cast())
 }
 pub fn sift_agg_dim_join_paths(
-    root: PlanRootOpt<'_>,
-    jrel: PlanRelOpt<'_>,
+    root_ref: Root<'_>,
+    jr_ref: Rel<'_>,
     a_ref: PgRef<'_, sys::Path>,
     b_ref: PgRef<'_, sys::Path>,
     inner: bool,
 ) -> Result<*mut PgList, SiftError> {
-    // SAFETY: the planner keeps its state and the join relation.
-    let (root_ref, jr_ref): (Root<'_>, Rel<'_>) =
-        unsafe { (planner::live(root.as_ptr())?, planner::live(jrel.as_ptr())?) };
     let mut ps: *mut PgList = ptr::null_mut();
     for p in paths(jr_ref).iter().flatten() {
         if p.param_info().is_none() {
@@ -338,9 +329,7 @@ pub fn sift_agg_dim_join_paths(
     let ba = nloops(root_ref, jr_ref, b_ref, a_ref)?;
     list_concat(ps, list_concat(ab.cast(), ba.cast())?)
 }
-pub unsafe fn sift_agg_dim_keys_join(plan_root: PlanRootOpt<'_>, s: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
-    // SAFETY: the planner keeps its state.
-    let live_root: Root<'_> = unsafe { planner::live(plan_root.as_ptr())? };
+pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
     let root = raw_root(live_root);
     if !s.elem.is_null() {
         return Ok(());
@@ -490,7 +479,7 @@ fn find_tlist_expr(plan: PgRef<'_, sys::Plan>, e: Expr<'_>) -> Result<Option<i32
 fn push_key_to_leaves(
     input: Option<PgRef<'_, sys::Plan>>,
     col_idx: i32,
-    fact: NodeOpt<'_>,
+    fact: Rel<'_>,
     fatt: i16,
 ) -> Result<bool, SiftError> {
     let Some(p) = input else {
@@ -568,10 +557,8 @@ fn push_key_to_leaves(
                 }
             }
             if ex.is_null() {
-                // SAFETY: the planner keeps the relation.
-                let rel: super::key_rels::Rel<'_> = unsafe { planner::live(fact.as_ptr())? };
-                let fid = rel.relid();
-                for item in rel.baserestrictinfo().of::<sys::RestrictInfo>() {
+                let fid = fact.relid();
+                for item in fact.baserestrictinfo().of::<sys::RestrictInfo>() {
                     let Some((l, r, opno, ic)) = opexpr_binary(item.clause()) else {
                         continue;
                     };
@@ -662,9 +649,7 @@ pub(crate) fn dim_keys_filter_impl(
                 fatt = idx.index_attno((xd.fatt[k] - 1) as usize).unwrap_or(0);
             }
             if fatt > 0 {
-                // SAFETY: the planner keeps the relation.
-                let relation = unsafe { PgRef::from_raw(fact.as_ptr().cast()) };
-                let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), relation, fatt)?;
+                let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;
             }
         }
     }
