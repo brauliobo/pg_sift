@@ -247,7 +247,7 @@ unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i3
 unsafe fn scan_node(
     m: &crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
-    slot_cut: *const [f64; 2],
+    slot_cut: &[[f64; 2]],
     r: &SiftScopeL2RootC,
     nd: &SiftScopeL1NodeC,
     q: &SiftScopeQueryNeedsC,
@@ -282,7 +282,7 @@ unsafe fn scan_node(
 unsafe fn nodes_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
-    slot_cut: *const [f64; 2],
+    slot_cut: &[[f64; 2]],
     r: Option<&SiftScopeL2RootC>,
     shape: SiftScopeShapeC,
     q: &SiftScopeQueryNeedsC,

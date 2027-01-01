@@ -87,7 +87,7 @@ pub(crate) unsafe fn dim_note_row(
     rr: &SiftScopeRowsC,
     row: u32,
     valid: &[bool],
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
 ) -> Result<(), SiftError> {
     unsafe {
         let nk = u32::from(dim.nk);
@@ -109,11 +109,11 @@ pub(crate) unsafe fn dim_note_row(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scube_add_row(
+pub(crate) unsafe fn scube_add_row_inner(
     a: &mut SiftScopeCubeAccC,
     r: &SiftScopeRowsC,
     row: u32,
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (ar, rr) = (&mut *a, &*r);
@@ -179,17 +179,28 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
         Ok(())
     }
 }
-pub(crate) use self::sift_rs_f2a_scube_add_row as scube_add_row_inner;
+pub unsafe fn sift_rs_f2a_scube_add_row(
+    a: &mut SiftScopeCubeAccC,
+    r: &SiftScopeRowsC,
+    row: u32,
+    thresholds: *const [f64; 2],
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let cuts = if thresholds.is_null() {
+            &[][..]
+        } else {
+            sift_pg_base::guard::opt_slice(thresholds, a.shape.nmeas as usize)
+        };
+        scube_add_row_inner(a, r, row, cuts)
+    }
+}
 pub unsafe fn sift_rs_f2a_scube_add_rows(
     a: &mut SiftScopeCubeAccC,
     r: &SiftScopeRowsC,
-    sel: *const u32,
-    nsel: u32,
-    bin_cut: *const [f64; 2],
+    selected: impl IntoIterator<Item = u32>,
+    bin_cut: &[[f64; 2]],
 ) -> Result<(), sift_host::SiftError> {
-    for i in 0..nsel {
-        let row =
-            if sel.is_null() { i } else { unsafe { sift_pg_base::guard::opt_slice(sel, nsel as usize)[i as usize] } };
+    for row in selected {
         unsafe { scube_add_row_inner(&mut *a, &*r, row, bin_cut) }?;
     }
     Ok(())

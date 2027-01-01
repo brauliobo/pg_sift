@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
             }
             sift_scube_free(out);
         }
-        let (meta_flags, slot_cut) = ((*m).hdr.flags, (*m).map_meas.slot_cut.as_ptr());
+        let (meta_flags, slot_cut) = ((*m).hdr.flags, &(*m).map_meas.slot_cut);
         let ex = nodes_cube(m, meta_flags, slot_cut, r.as_ref(), shape, qr, e, edr, out)?;
         let has = (&*out).row_count > 0;
         if !has {
@@ -128,7 +128,7 @@ unsafe fn span_granules(
 unsafe fn key_granules_slice(
     m: &crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
-    slot_cut: *const [f64; 2],
+    slot_cut: &[[f64; 2]],
     r: &SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
                 own.push(mem);
             }
         }
-        let (meta_flags, slot_cut) = ((*m).hdr.flags, (*m).map_meas.slot_cut.as_ptr());
+        let (meta_flags, slot_cut) = ((*m).hdr.flags, &(*m).map_meas.slot_cut);
         let mut read = 0u32;
         if let Some(r) = r {
             read = key_granules_slice(m, meta_flags, slot_cut, &*r, q, e, &span, &own, acc)?;

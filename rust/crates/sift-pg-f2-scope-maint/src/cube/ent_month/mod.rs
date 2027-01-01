@@ -309,7 +309,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
             if ar.bin_slot[mi] >= 0 && ar.has_cut {
                 let mut tmp: SiftScopeLeafAggC = FromZeros::new_zeroed();
                 let tmp = &mut tmp;
-                shape_bin_add(&sh, ar.bin_cut.as_ptr(), tmp, m, v);
+                shape_bin_add(&sh, &ar.bin_cut, tmp, m, v);
                 if (tmp.zflags & SIFT_SLA_BINS) != 0 {
                     add_slot_bins(ar, slot, h, m, ar.bin_slot[mi], &tmp.bin_n);
                 }
@@ -323,7 +323,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 r,
                 row,
                 &valid,
-                if ar.has_cut { ar.bin_cut.as_ptr() } else { ptr::null() },
+                if ar.has_cut { &ar.bin_cut } else { &[] },
                 Some(&mut ar.dim_bytes),
             );
             drop(_mcxt);

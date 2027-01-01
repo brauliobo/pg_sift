@@ -141,7 +141,7 @@ unsafe fn rows_cube(
             )?
         };
         scube_init_inner(out, shape)?;
-        let slot_cut = mr.map_meas.slot_cut.as_ptr();
+        let slot_cut = &mr.map_meas.slot_cut;
         let rb = rows.as_rows();
         for i in 0..rb.n {
             let idx = i as usize;

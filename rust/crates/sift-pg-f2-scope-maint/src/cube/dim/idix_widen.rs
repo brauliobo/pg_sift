@@ -75,12 +75,12 @@ pub unsafe fn sift_scube_shape_dim_note(
     rr: &SiftScopeRowsC,
     row: u32,
     valid: &[bool],
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
 ) {
     unsafe {
         let gm = rec_m_mut(rec, nk);
         let ge = if sr.minmax { rec_ext_mut(sr, rec, nk) } else { ptr::null_mut() };
-        let gb = if sr.dim_bins && mm_any(sr.bin_meas) && !bin_cut.is_null() {
+        let gb = if sr.dim_bins && mm_any(sr.bin_meas) && !bin_cut.is_empty() {
             rec_bins_mut(sr, rec, nk)
         } else {
             ptr::null_mut()
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     r: &SiftScopeRowsC,
     row: u32,
     valid: &[bool],
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
     mut bytes_io: Option<&mut usize>,
 ) -> Result<(), sift_host::SiftError> {
     let (sr, _rr) = (&*s, &*r);

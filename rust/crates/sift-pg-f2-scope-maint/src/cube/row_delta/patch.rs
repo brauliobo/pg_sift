@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         with_l2_and_psub(old, p, |l2, psub| {
             let mut dl = Delta {
                 spec_shape: spec.shape,
-                bin_cut: spec.bin_cut.as_ptr(),
+                bin_cut: &spec.bin_cut,
                 moves: spec.moves,
                 pm,
                 key: pr.key,
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
             let mut next_new_sid = oldr.hdr.nl0_slices + job.new_l0_slices;
             let mut dl = Delta {
                 spec_shape: spec.shape,
-                bin_cut: spec.bin_cut.as_ptr(),
+                bin_cut: &spec.bin_cut,
                 moves: spec.moves,
                 pm,
                 key: pr.key,

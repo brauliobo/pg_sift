@@ -153,7 +153,7 @@ struct DeltaPart {
 }
 pub(crate) struct Delta<'a> {
     spec_shape: SiftScopeShapeC,
-    bin_cut: *const [f64; 2],
+    bin_cut: &'a [[f64; 2]],
     moves: bool,
     pm: &'a SiftScopePairMapC,
     key: i64,

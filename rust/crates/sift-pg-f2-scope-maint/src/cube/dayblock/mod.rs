@@ -324,7 +324,7 @@ unsafe fn sday_add_leaf_row(
     index: usize,
     r: &SiftScopeRowsC,
     row: u32,
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
 ) {
     unsafe {
         let shape = t.shape;
@@ -360,13 +360,12 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
     t: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     r: &SiftScopeRowsC,
-    sel: *const u32,
-    nsel: u32,
-    bin_cut: *const [f64; 2],
+    selected: impl IntoIterator<Item = u32>,
+    bin_cut: &[[f64; 2]],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let t = &mut *t;
-        crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
+        crate::f2::cube::for_each_timed_row(r, selected, |row, ts| {
             if !sift_day_time_ok(ts) {
                 return Ok(());
             }

@@ -40,7 +40,7 @@ pub(super) unsafe fn collect_granule_contrib(
         let sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
         let mut have_live = false;
         let shape = spec.shape;
-        let bin_cut = spec.bin_cut.as_ptr();
+        let bin_cut = &spec.bin_cut;
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
@@ -138,8 +138,8 @@ pub(super) unsafe fn collect_granule_contrib(
                 && !rb.time.is_null()
                 && (rb.time_null.is_null() || sift_pg_base::guard::opt_slice(rb.time_null, rb.n as usize)[ri] == 0);
             if has_t {
-                sift_rs_f2a_smonth_add_rows(&mut outr.months, outr.shape, rb, &r, 1, bin_cut)?;
-                sift_rs_f2a_sday_add_rows(&mut outr.days, outr.l1_sh, &*rb, &r, 1, bin_cut)?;
+                sift_rs_f2a_smonth_add_rows(&mut outr.months, outr.shape, rb, [r], bin_cut)?;
+                sift_rs_f2a_sday_add_rows(&mut outr.days, outr.l1_sh, &*rb, [r], bin_cut)?;
             }
         }
         Ok(true)

@@ -291,3 +291,8 @@ pub struct SiftMonthMapAccC {
 sift_pg_base::from_zeros!(SiftMonthMapAccC);
 
 sift_pg_base::from_zeros!(SiftScopeEditC);
+impl SiftBuildSpecSnapC {
+    pub(crate) unsafe fn bin_cuts(&self) -> &[[f64; 2]] {
+        unsafe { sift_pg_base::guard::opt_slice(self.bin_cut_ptr, self.shape.nmeas as usize) }
+    }
+}

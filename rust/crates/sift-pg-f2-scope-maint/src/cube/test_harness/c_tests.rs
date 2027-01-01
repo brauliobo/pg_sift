@@ -257,7 +257,7 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
     unsafe {
         rs_void(|| {
             sift_rs_f2a_scube_init(&mut cube, one_measure())?;
-            sift_rs_f2a_scube_add_rows(&mut cube, &rows, ptr::null(), n, ptr::null())
+            sift_rs_f2a_scube_add_rows(&mut cube, &rows, 0..n, &[])
         });
         let found = !sift_scube_group(&cube, 0, i64::from(n) - 1).is_null();
         sift_scube_free(&mut cube);

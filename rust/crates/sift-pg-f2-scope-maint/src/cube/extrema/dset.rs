@@ -6,7 +6,7 @@ pub(crate) use sift_f2_cube::shape::{ext_add_one2_raw, ext_merge2_raw};
 
 pub(crate) fn leaf_add_val(
     sh: &SiftScopeShapeC,
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
     l: &mut SiftScopeLeafAggC,
     m: u32,
     first: bool,

@@ -169,16 +169,14 @@ pub(crate) unsafe fn create_temp_mcxt(name: *const core::ffi::c_char) -> Result<
 #[inline]
 pub(crate) unsafe fn for_each_timed_row(
     rr: &abi::SiftScopeRowsC,
-    sel: *const u32,
-    nsel: u32,
+    selected: impl IntoIterator<Item = u32>,
     mut on_row: impl FnMut(u32, i64) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if rr.time.is_null() {
             return Ok(());
         }
-        for i in 0..nsel {
-            let row = if sel.is_null() { i } else { sift_pg_base::guard::opt_slice(sel, nsel as usize)[i as usize] };
+        for row in selected {
             if !rr.time_null.is_null() && sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[row as usize] != 0
             {
                 continue;

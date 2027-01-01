@@ -73,8 +73,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
-    sel: *const u32,
-    nsel: u32,
+    selected: core::ops::Range<u32>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut sh, mut time_leaf) = (SiftScopeShapeC::default(), -1i16);
@@ -90,7 +89,6 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 *k.l1_rows.data = 0;
             }
         }
-        let sel_s = if nsel > 0 && !sel.is_null() { sift_pg_base::guard::opt_slice(sel, nsel as usize) } else { &[] };
         let mut skip_mask = mm_zero();
         for m in 0..u32::from(sh.nmeas) {
             let mi = m as usize;
@@ -98,7 +96,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 mm_set(&mut skip_mask, m);
             } else if !rr.meas_null[mi].is_null() {
                 let mn = rr.meas_null[mi];
-                for &ri in sel_s {
+                for ri in selected.clone() {
                     if sift_pg_base::guard::opt_slice(mn, rr.n as usize)[ri as usize] == SIFT_MEAS_ASIDE {
                         mm_set(&mut skip_mask, m);
                         break;
@@ -113,7 +111,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             }
         }
         let mut sbuf = StackRowBuf::new(PgBytes::from_mut((&raw mut k.l1_rows).cast()));
-        for &r in sel_s {
+        for r in selected {
             let ri = r as usize;
             let has_t = !rr.time.is_null()
                 && (rr.time_null.is_null() || { sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0 });

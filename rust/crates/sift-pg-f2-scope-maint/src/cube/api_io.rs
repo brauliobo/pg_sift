@@ -4,7 +4,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::PgBytes;
 pub(crate) unsafe fn sift_scube_add_row(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32, bin_cut: &[[f64; 2]]) {
-    unsafe { rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_row(a, r, row, bin_cut.as_ptr())) };
+    unsafe { rs_void(|| crate::f2::cube::cube::ops::scube_add_row_inner(a, r, row, bin_cut)) };
 }
 pub unsafe fn sift_scube_add_rows(
     a: &mut SiftScopeCubeAccC,
@@ -13,7 +13,9 @@ pub unsafe fn sift_scube_add_rows(
     nsel: u32,
     bin_cut: &[[f64; 2]],
 ) {
-    unsafe { rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_rows(a, r, sel, nsel, bin_cut.as_ptr())) };
+    unsafe {
+        rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_rows(a, r, selected_rows(sel, nsel), bin_cut))
+    };
 }
 pub unsafe fn sift_scube_init(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
     unsafe { rs_void(|| crate::f2::cube::cube::sift_rs_f2a_scube_init(a, shape)) };
@@ -33,7 +35,9 @@ pub(crate) unsafe fn sift_sday_add_rows(
     bin_cut: &[[f64; 2]],
 ) {
     unsafe {
-        rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_add_rows(t, shape, &*r, sel, nsel, bin_cut.as_ptr()))
+        rs_void(|| {
+            crate::f2::cube::dayblock::sift_rs_f2a_sday_add_rows(t, shape, &*r, selected_rows(sel, nsel), bin_cut)
+        })
     };
 }
 pub unsafe fn sift_sday_merge_cube(
@@ -58,9 +62,8 @@ pub(crate) unsafe fn sift_smonth_add_rows(
                 &mut *t,
                 shape,
                 r,
-                sel,
-                nsel,
-                bin_cut.as_ptr(),
+                selected_rows(sel, nsel),
+                bin_cut,
             )
         })
     };
@@ -155,4 +158,9 @@ pub(crate) unsafe fn sift_scope_dirty_fast(
     out: *mut *mut SiftScopeDirtyC,
 ) -> u32 {
     unsafe { super::api_build::sift_scope_dirty_rows(old, pm, members, nm, ptr::null(), 0, false, out) }
+}
+
+unsafe fn selected_rows<'a>(sel: *const u32, n: u32) -> impl Iterator<Item = u32> + 'a {
+    let rows = (!sel.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(sel, n as usize) });
+    (0..n).map(move |i| rows.map_or(i, |r| r[i as usize]))
 }

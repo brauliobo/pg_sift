@@ -406,7 +406,7 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 SiftScopeCubeAccC,
             ) = (FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed());
             let add_all = |dst: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, n: usize, _eb: &mut SiftErrBuf| {
-                let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(dst, r, ptr::null(), n as u32, ptr::null());
+                let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(dst, r, 0..n as u32, &[]);
             };
             {
                 let _ = super::cube::sift_rs_f2a_scube_init(&mut a, shape);

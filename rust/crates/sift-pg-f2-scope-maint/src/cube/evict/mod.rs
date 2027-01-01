@@ -43,7 +43,6 @@ pub use fold::{
     sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_fold_gran_cube, sift_rs_f2a_sbld_fold_members,
     sift_rs_f2a_sbld_free_member_folds,
 };
-use sift_abi::format::SIFT_GRANULE_ROWS;
 pub(crate) use sift_abi::pg::BLCKSZ;
 pub use unspill::{
     sift_rs_f2a_sbld_drop_l2_run, sift_rs_f2a_sbld_enforce_budget, sift_rs_f2a_sbld_ensure_excl,

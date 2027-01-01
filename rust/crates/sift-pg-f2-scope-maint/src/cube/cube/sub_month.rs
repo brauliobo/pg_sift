@@ -286,9 +286,8 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
     t: &mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     r: &SiftScopeRowsC,
-    sel: *const u32,
-    nsel: u32,
-    bin_cut: *const [f64; 2],
+    selected: impl IntoIterator<Item = u32>,
+    bin_cut: &[[f64; 2]],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let tr = &mut *t;
@@ -304,7 +303,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
                 sift_scube_bytes(cube).wrapping_sub(before)
             }
         };
-        let st = crate::f2::cube::for_each_timed_row(&*r, sel, nsel, |row, ts| {
+        let st = crate::f2::cube::for_each_timed_row(&*r, selected, |row, ts| {
             let mid = scope_month_of(ts);
             let cube = match current {
                 Some((month, mut ptr)) if month == mid => ptr.as_mut(),

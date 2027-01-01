@@ -6,21 +6,10 @@ use crate::f2::cube::evict::sbld_l1_meas_only;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use sift_pg_base::zero::FromZeros;
 
-pub(crate) const IDENTITY_RIDS: [u32; SIFT_GRANULE_ROWS] = {
-    let mut a = [0u32; SIFT_GRANULE_ROWS];
-    let mut i = 0;
-    while i < SIFT_GRANULE_ROWS {
-        a[i] = i as u32;
-        i += 1;
-    }
-    a
-};
-
 unsafe fn direct_fold_l1_run(
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
-    rids_ptr: *const u32,
     rstart: u32,
     rlen: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -31,27 +20,27 @@ unsafe fn direct_fold_l1_run(
         let l1_meas = sbld_l1_meas_only(sp);
         let ht = sp.time_leaf >= 0;
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-        sift_rs_f2a_scube_add_rows(&mut k.l1_all, rows, rids_ptr, rlen, sp.bin_cut_ptr)?;
+        sift_rs_f2a_scube_add_rows(&mut k.l1_all, rows, rstart..rstart + rlen, sp.bin_cuts())?;
         if l1_meas {
-            sift_rs_f2a_scube_add_rows(&mut k.l2_all, rows, rids_ptr, rlen, sp.bin_cut_ptr)?;
+            sift_rs_f2a_scube_add_rows(&mut k.l2_all, rows, rstart..rstart + rlen, sp.bin_cuts())?;
         }
         if ht {
             if l1_meas {
-                sift_rs_f2a_smonth_add_rows(&mut k.l2_months, sh, rows, rids_ptr, rlen, sp.bin_cut_ptr)?;
+                sift_rs_f2a_smonth_add_rows(&mut k.l2_months, sh, rows, rstart..rstart + rlen, sp.bin_cuts())?;
             }
             if !rdm {
-                sift_rs_f2a_smonth_add_rows(&mut k.l1_months, l1_sh, rows, rids_ptr, rlen, sp.bin_cut_ptr)?;
+                sift_rs_f2a_smonth_add_rows(&mut k.l1_months, l1_sh, rows, rstart..rstart + rlen, sp.bin_cuts())?;
             } else if !rr.time.is_null() {
                 for r in rstart..(rstart + rlen) {
                     if (rr.time_null.is_null()
                         || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize] == 0)
                         && !sift_day_time_ok(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[r as usize])
                     {
-                        sift_rs_f2a_smonth_add_rows(&mut k.l1_months, l1_sh, rows, &r, 1, sp.bin_cut_ptr)?;
+                        sift_rs_f2a_smonth_add_rows(&mut k.l1_months, l1_sh, rows, [r], sp.bin_cuts())?;
                     }
                 }
             }
-            sift_rs_f2a_sday_add_rows(&mut k.l1_days, l1_sh, rr, rids_ptr, rlen, sp.bin_cut_ptr)?;
+            sift_rs_f2a_sday_add_rows(&mut k.l1_days, l1_sh, rr, rstart..rstart + rlen, sp.bin_cuts())?;
             if !rr.time.is_null() {
                 let arr = k.narrivals;
                 for r in rstart..(rstart + rlen) {
@@ -554,17 +543,16 @@ pub(super) unsafe fn granule_cut(
                         offer_run_topk(b, sp, &mut *(k), rows, gidx, rn, false);
                     } else {
                         let (rlen, rstart) = (u32::from(rn.len), u32::from(rn.start));
-                        let rids_ptr = IDENTITY_RIDS.as_ptr().add(rstart as usize);
                         if stored {
-                            status = sift_rs_f2a_scube_add_rows(&mut thin, rows, rids_ptr, rlen, sp.bin_cut_ptr);
+                            status = sift_rs_f2a_scube_add_rows(&mut thin, rows, rstart..rstart + rlen, sp.bin_cuts());
                             if !status.is_ok() {
                                 break;
                             }
                         }
                         if k.l1_rows.len == 0 && (k.l1_all.row_count > 0 || (independent && nkey_inc >= 8)) {
-                            status = direct_fold_l1_run(sp, k, rows, rids_ptr, rstart, rlen);
+                            status = direct_fold_l1_run(sp, k, rows, rstart, rlen);
                         } else {
-                            status = sift_rs_f2a_sbld_l1_push_rows(&mut *b, k, rows, rids_ptr, rlen);
+                            status = sift_rs_f2a_sbld_l1_push_rows(&mut *b, k, rows, rstart..rstart + rlen);
                         }
                         if !status.is_ok() {
                             break;

@@ -320,7 +320,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     dst: &mut SiftKeySubStateC,
     rows: &SiftScopeRowsC,
     r: u32,
-    bin_cut: *const [f64; 2],
+    bin_cut: &[[f64; 2]],
     is_excl: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -328,9 +328,9 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
         let (all, months, days) = if is_excl {
             crate::cube::ensure_key_excl(&mut dr.excl, dr.shape)?;
             let ex = &mut *dr.excl;
-            (ptr::from_mut(&mut ex.all), ptr::from_mut(&mut ex.months), ptr::from_mut(&mut ex.days))
+            (&mut ex.all, &mut ex.months, &mut ex.days)
         } else {
-            (ptr::from_mut(&mut dr.all), ptr::from_mut(&mut dr.months), ptr::from_mut(&mut dr.days))
+            (&mut dr.all, &mut dr.months, &mut dr.days)
         };
         scube_add_row_inner(&mut *all, &*rows, r, bin_cut)?;
         let has_t = dr.has_time
@@ -339,8 +339,8 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
                 sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize] == 0
             });
         if has_t {
-            { sift_rs_f2a_smonth_add_rows(&mut *months, dr.shape, rows, &r, 1, bin_cut) }?;
-            sift_rs_f2a_sday_add_rows(&mut *days, dr.l1_sh, &*rows, &r, 1, bin_cut)?;
+            { sift_rs_f2a_smonth_add_rows(&mut *months, dr.shape, rows, [r], bin_cut) }?;
+            sift_rs_f2a_sday_add_rows(&mut *days, dr.l1_sh, &*rows, [r], bin_cut)?;
         }
         Ok(())
     }

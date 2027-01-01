@@ -229,16 +229,16 @@ pub(crate) fn meas_cmp_shape(s: &SiftScopeShapeC, m: u32, x: i64, y: i64) -> i32
     }
 }
 #[inline]
-pub(crate) fn bin_idx(s: &SiftScopeShapeC, bin_cut: *const [f64; 2], m: u32, v: i64) -> usize {
-    let cut = unsafe { sift_pg_base::guard::opt_slice(bin_cut, s.nmeas as usize)[m as usize] };
+pub(crate) fn bin_idx(s: &SiftScopeShapeC, bin_cut: &[[f64; 2]], m: u32, v: i64) -> usize {
+    let cut = bin_cut[m as usize];
     sift_f2_cube::shape::bin_idx_cut(mm_test(s.float_meas, m), cut, v)
 }
 #[inline]
-pub(crate) fn shape_bin_add(sh: &SiftScopeShapeC, bin_cut: *const [f64; 2], l: &mut SiftScopeLeafAggC, m: u32, v: i64) {
+pub(crate) fn shape_bin_add(sh: &SiftScopeShapeC, bin_cut: &[[f64; 2]], l: &mut SiftScopeLeafAggC, m: u32, v: i64) {
     if !mm_test(sh.bin_meas, m) {
         return;
     }
-    if bin_cut.is_null() {
+    if bin_cut.is_empty() {
         l.zflags &= !SIFT_SLA_BINS;
         return;
     }
