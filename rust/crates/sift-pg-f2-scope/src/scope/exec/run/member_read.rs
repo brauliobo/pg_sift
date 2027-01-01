@@ -232,7 +232,7 @@ pub unsafe fn read_member<F>(
     add_row: &mut F,
 ) -> Result<bool, SiftError>
 where
-    F: FnMut(&SiftScopeCubeAccC, i64, i32) -> Result<(), SiftError>,
+    F: FnMut(&SiftScopeCubeAccC, i64, i32, &mut bool) -> Result<(), SiftError>,
 {
     unsafe {
         if let Some(hr) = has_rollup.as_deref_mut() {
@@ -516,7 +516,7 @@ where
                         break;
                     }
                     if acc.0.row_count > 0 {
-                        add_row(&acc.0, eid, 0)?;
+                        add_row(&acc.0, eid, 0, inexact)?;
                         if sp.member_rollup {
                             if let (Some(ro), Some(hr)) = (rollup_out.as_deref_mut(), has_rollup.as_deref_mut()) {
                                 if *hr {
@@ -562,7 +562,7 @@ where
                         }
                         if acc.0.row_count > 0 {
                             in_months = in_months.wrapping_add(acc.0.row_count);
-                            add_row(&acc.0, eid, mo)?;
+                            add_row(&acc.0, eid, mo, inexact)?;
                         }
                     }
                     if !*inexact && !w.ranged {

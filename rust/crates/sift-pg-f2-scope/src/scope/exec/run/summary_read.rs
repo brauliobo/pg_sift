@@ -80,13 +80,14 @@ pub(super) unsafe fn lc_emit_group(
     dict: &[&[u8]],
     dims: LcEmitDims<'_>,
 ) -> Result<(), SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
+        let st = state_tail(st_ref);
         let sp = &*st.spec;
         let spec_v = SpecView::new(sp);
         let aggs_sl = spec_v.aggs();
         let row_cx = st.row_cx;
+        let grain = st.time_grain;
+        let mut km = st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
         let res = (|| -> Result<(), SiftError> {
             let ncols = sp.ncols.max(0) as usize;
@@ -94,13 +95,9 @@ pub(super) unsafe fn lc_emit_group(
             let mut n = vec![false; ncols.max(1)];
             for (i, &c) in spec_v.cols().iter().enumerate() {
                 if c == SCOPE_COL_KEY {
-                    v[i] = scope_key_datum(
-                        sp.key_type,
-                        st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut(),
-                        gk.scope_key,
-                    )?;
+                    v[i] = scope_key_datum(sp.key_type, km.as_deref_mut(), gk.scope_key)?;
                 } else if c == SCOPE_COL_MONTH {
-                    v[i] = bucket_datum(sp, st.time_grain, gk.bucket)?;
+                    v[i] = bucket_datum(sp, grain, gk.bucket)?;
                 } else if let Some((SCOPE_COL_DIM, _)) = scope_col_decode(c) {
                     if let Some((dv, dn)) = dims.dim_out {
                         v[i] = dv;
@@ -216,8 +213,9 @@ pub unsafe fn list_cube_run(
     keys: &[i64],
 ) -> Result<bool, SiftError> {
     let tail = unsafe { state_tail(st_ref) };
+    let ext = tail.dim_ext;
     let derived = if matches!(SpecView::new(sp).dim_groups(), [dg] if dg.join == -2) {
-        unsafe { super::execution::DerivedDim::at(&tail.dim_ext, 0) }
+        unsafe { super::execution::DerivedDim::at(&ext, 0) }
     } else {
         None
     };
@@ -372,9 +370,8 @@ pub unsafe fn read_summary(
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
+        let st = state_tail(st_ref);
         let spec_v = SpecView::new(sp);
         let meta = sc.meta();
         let meta_flags = sc.meta().hdr.flags;
@@ -402,7 +399,9 @@ pub unsafe fn read_summary(
             return crate::scope::exec::run::gsets::read_bin_band_distinct(st_ref, sp, sc, w, keys);
         }
         if sp.by_member || spec_v.has_member_lookup() {
+            let (grain, mut keys_read, mut inexact) = (st.time_grain, st.keys_read, st.inexact);
             if sp.nlookups > 0 {
+                let (dx, ext) = (st.dx, st.dim_ext);
                 let kd = if st.emit_key && !keys.is_empty() {
                     scope_key_datum(
                         sp.key_type,
@@ -416,51 +415,61 @@ pub unsafe fn read_summary(
                 let ok = crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
                     sc,
                     sp,
-                    Some(&st.dx),
-                    Some(&st.dim_ext),
-                    st.time_grain,
+                    Some(&dx),
+                    Some(&ext),
+                    grain,
                     w,
                     if keys.is_empty() { 0 } else { keys[0] },
                     kd,
                     keys.len() as u32,
                     st_ref,
-                    &mut st.keys_read,
-                    &mut st.inexact,
+                    &mut keys_read,
+                    &mut inexact,
                     &mut fb,
-                )?;
+                );
+                let st = state_tail(st_ref);
+                st.keys_read = keys_read;
+                st.inexact |= inexact;
                 if let Some(msg) = fb {
                     st.fallback = msg.as_ptr();
                 }
-                return Ok(ok);
+                return ok;
             }
             let mut rollup = SiftScopeCubeAccC::default();
             let mut has_rollup = false;
             let ok = if keys.is_empty() {
                 true
             } else {
-                let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32| add_row(&mut *st_ptr, c, k, mo);
+                let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32, inexact: &mut bool| {
+                    add_row(st_ref, c, k, mo)?;
+                    *inexact |= state_tail(st_ref).inexact;
+                    Ok(())
+                };
                 let mut fb = None;
                 let ok = read_member(
                     sc,
                     sp,
-                    st.time_grain,
+                    grain,
                     w,
                     keys[0],
                     None,
                     if sp.member_rollup { Some(&mut rollup) } else { None },
                     if sp.member_rollup { Some(&mut has_rollup) } else { None },
-                    &mut st.keys_read,
-                    &mut st.inexact,
+                    &mut keys_read,
+                    &mut inexact,
                     &mut fb,
                     &mut cb,
-                )?;
+                );
+                let st = state_tail(st_ref);
+                st.keys_read = keys_read;
+                st.inexact |= inexact;
                 if let Some(msg) = fb {
                     st.fallback = msg.as_ptr();
                 }
-                ok
+                ok?
             };
             if ok && sp.member_rollup {
-                st.member_is_null = true;
+                state_tail(st_ref).member_is_null = true;
                 let res = if has_rollup {
                     let r = add_row(st_ref, &rollup, 0, 0);
                     scube_free(&mut rollup);
@@ -470,12 +479,12 @@ pub unsafe fn read_summary(
                 } else {
                     Ok(())
                 };
-                st.member_is_null = false;
+                state_tail(st_ref).member_is_null = false;
                 res?;
             } else if has_rollup {
                 scube_free(&mut rollup);
             }
-            return Ok(ok && !st.inexact);
+            return Ok(ok && !state_tail(st_ref).inexact);
         }
         if sp.nkey_rel_groups > 0 && !sp.by_key {
             let nkg = sp.nkey_rel_key_groups.max(0) as usize;
@@ -503,6 +512,7 @@ pub unsafe fn read_summary(
                 };
             let mut ok = true;
             for grp in groups {
+                let st = state_tail(st_ref);
                 if !ok || st.inexact {
                     break;
                 }
@@ -519,12 +529,12 @@ pub unsafe fn read_summary(
                     crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
                     st.kr_mt = &mut mt;
                     let run_res = read_grp_months(st_ref, &grp.keys, &mut ok);
-                    st.kr_mt = ptr::null_mut();
+                    state_tail(st_ref).kr_mt = ptr::null_mut();
                     let emit_res = run_res.and_then(|()| {
-                        if ok && !st.inexact {
+                        if ok && !state_tail(st_ref).inexact {
                             crate::f2::cube::cube::sift_smonth_sort(&raw const mt);
                             for i in 0..(mt.n as usize) {
-                                if st.inexact {
+                                if state_tail(st_ref).inexact {
                                     break;
                                 }
                                 let e = &*mt.e.add(i);
@@ -539,20 +549,20 @@ pub unsafe fn read_summary(
                     emit_res?;
                 } else {
                     let saved = st.merge;
-                    let mut merge = ScopeMerge::new(st.spec.as_ref())?;
+                    let mut merge = ScopeMerge::new(Some(sp))?;
                     st.merge = &mut merge;
                     let read = read_grp_months(st_ref, &grp.keys, &mut ok);
-                    st.merge = saved;
+                    state_tail(st_ref).merge = saved;
                     read?;
-                    if ok && !st.inexact {
+                    if ok && !state_tail(st_ref).inexact {
                         merge.emit(|key, month, cube, nkeys| {
-                            state_tail(st_ptr).merged_keys = nkeys;
-                            add_row(&mut *st_ptr, cube, key as i64, month)
+                            state_tail(st_ref).merged_keys = nkeys;
+                            add_row(st_ref, cube, key as i64, month)
                         })?;
                     }
                 }
             }
-            return Ok(ok && !st.inexact);
+            return Ok(ok && !state_tail(st_ref).inexact);
         }
         if !keys_bound && !sp.by_key {
             return reader.read_merged(st_ref, None);
@@ -565,11 +575,12 @@ pub unsafe fn read_summary(
                 if spec_v.is_scalar() {
                     add_row(st_ref, &*scube_none(), 0, 0)?;
                 }
-                return Ok(!st.inexact);
+                return Ok(!state_tail(st_ref).inexact);
             }
             let mut ok = true;
             for (i, &k) in keys.iter().enumerate() {
                 let root = scope_l2_find(meta, k)?;
+                let st = state_tail(st_ref);
                 if !st.kr_vals.is_null() {
                     let (kv, kn) = (*st.kr_vals.add(i), *st.kr_nulls.add(i));
                     st.cur_kr_vals = kv;
@@ -583,7 +594,7 @@ pub unsafe fn read_summary(
                     reader.read_key(st_ref, root.as_ref(), k)?;
                 }
             }
-            return Ok(ok && !st.inexact);
+            return Ok(ok && !state_tail(st_ref).inexact);
         }
         let (mut every, mut ok) = (AllKeys::new(sc), true);
         let mut root = SiftScopeL2RootC::default();
@@ -595,6 +606,6 @@ pub unsafe fn read_summary(
                 reader.read_key(st_ref, root_ref, key)?;
             }
         }
-        Ok(ok && !st.inexact)
+        Ok(ok && !state_tail(st_ref).inexact)
     }
 }

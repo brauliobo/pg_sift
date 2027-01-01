@@ -135,8 +135,7 @@ pub(crate) unsafe fn emit_grand_total(
     if (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) == 0 {
         return Ok(());
     }
-    let st_ptr = ptr::from_mut(st_ref);
-    let st = unsafe { state_tail(st_ptr) };
+    let st = unsafe { state_tail(st_ref) };
     let saved_period = st.period;
     let saved_sc = st.sc;
     st.period = -1;
@@ -179,8 +178,7 @@ pub(crate) unsafe fn read_bin_band_distinct(
     if keys.is_empty() {
         return Ok(true);
     }
-    let st_ptr = ptr::from_mut(st_ref);
-    let st = unsafe { state_tail(st_ptr) };
+    let st = unsafe { state_tail(st_ref) };
     let nbb = (sp.nbin_bands.max(0) as usize).min(SCOPE_MAX_BIN_BANDS_C);
     let total_bm = bin_band_total_mask(sp, -1);
     let meas_idx = sp.bin_band_meas as usize;
@@ -190,7 +188,7 @@ pub(crate) unsafe fn read_bin_band_distinct(
     let mut period_dist = 0u64;
     let mut inexact_local = false;
     let ok = {
-        let mut cb = |c: &SiftScopeCubeAccC, eid: i64, _mo: i32| -> Result<(), SiftError> {
+        let mut cb = |c: &SiftScopeCubeAccC, eid: i64, _mo: i32, _: &mut bool| -> Result<(), SiftError> {
             if c.row_count == 0 {
                 return Ok(());
             }
@@ -249,11 +247,12 @@ pub(crate) unsafe fn read_bin_band_distinct(
         return Ok(false);
     }
     if bin_band_rows(&period_leaf.bin_n, period_leaf.nnull, total_bm) > 0 {
+        let grain = st.time_grain;
         let _ = unsafe {
             bin_band_emit_leaf(
                 st_ref,
                 sp,
-                st.time_grain,
+                grain,
                 0 as Datum,
                 0,
                 &period_leaf,

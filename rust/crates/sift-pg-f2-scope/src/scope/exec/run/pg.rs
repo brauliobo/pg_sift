@@ -40,7 +40,7 @@ pub const PV_TWO_TARGET: u32 = 9;
 pub use crate::pg::externs::{sift_f2agg_mcxt_create, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes};
 
 #[inline]
-pub unsafe fn state_tail<'a>(st: *mut PgCustomScanState) -> &'a mut CScopeStateTail {
+pub unsafe fn state_tail(st: &mut PgCustomScanState) -> &mut CScopeStateTail {
     unsafe { &mut *f2s_pg_state_tail(st) }
 }
 
@@ -169,11 +169,16 @@ impl CssMeta<'_> {
 }
 
 #[inline]
-pub unsafe fn css_meta(css: &PgCustomScanState) -> CssMeta<'_> {
-    let meta = unsafe { leaf::custom_scan::Spec::new(ptr::from_ref(css).cast_mut().cast()).query() };
+pub unsafe fn css_meta(css: &mut PgCustomScanState) -> CssMeta<'_> {
+    unsafe { scan_parts(css) }.1
+}
+
+pub unsafe fn scan_parts(css: &mut PgCustomScanState) -> (&mut CScopeStateTail, CssMeta<'_>) {
+    let meta = unsafe { leaf::custom_scan::Spec::new(css.as_ptr().cast()).query() };
+    let tail = unsafe { &mut *meta.arg0.cast::<CScopeStateTail>() };
     let leaf::custom_scan::Spec { arg1: ps_list, arg2: expr_list, arg3: tlist, arg4: ec, arg5: snap, arg6: ps, .. } =
         meta;
-    CssMeta {
+    let inputs = CssMeta {
         nps: meta.index0,
         nexprs: meta.index1,
         ps_list: unsafe { ps_list.cast::<PgList>().as_ref() },
@@ -182,7 +187,8 @@ pub unsafe fn css_meta(css: &PgCustomScanState) -> CssMeta<'_> {
         ec: unsafe { ec.cast::<PgExprContext>().as_ref() },
         snap: unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() },
         ps: ps.cast(),
-    }
+    };
+    (tail, inputs)
 }
 
 unsafe fn child_run(child: &mut PlanState, rescan: bool) -> Result<Option<&mut HostSlot>, SiftError> {

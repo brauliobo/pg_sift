@@ -7,7 +7,7 @@ use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope
 use crate::scope::exec::run::abi::CSiftScopeDimExec;
 use crate::scope::exec::run::abi::to_f2b_span;
 use crate::scope::exec::run::core::scope_key_code;
-use crate::scope::exec::run::pg::{css_meta, eval_expr, state_tail};
+use crate::scope::exec::run::pg::{eval_expr, scan_parts};
 use crate::scope::store::open::KeyCodes;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{
@@ -271,8 +271,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
     if !sp_ref.key_given || sp_ref.key_rel {
         return Ok(None);
     }
-    let arg_p = ptr::from_mut(arg);
-    let (st, cm) = unsafe { (state_tail(arg_p), css_meta(arg)) };
+    let (st, cm) = unsafe { scan_parts(arg) };
     if st.key.is_null() {
         return Ok(None);
     }

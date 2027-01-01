@@ -310,7 +310,20 @@ pub(crate) unsafe fn pg_scope_read_member_cb(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut kr, mut inex) = (*keys_read, *inexact);
-        let res = read_member(sc, sp, grain, w, key, filter_members, None, None, &mut kr, &mut inex, fallback, cb);
+        let res = read_member(
+            sc,
+            sp,
+            grain,
+            w,
+            key,
+            filter_members,
+            None,
+            None,
+            &mut kr,
+            &mut inex,
+            fallback,
+            &mut |cube, key, month, _| cb(cube, key, month),
+        );
         *keys_read = kr;
         *inexact |= inex;
         res

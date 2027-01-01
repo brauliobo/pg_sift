@@ -28,7 +28,7 @@ pub(super) unsafe fn read_member_partial<F>(
     add_row: &mut F,
 ) -> Result<(), SiftError>
 where
-    F: FnMut(&SiftScopeCubeAccC, i64, i32) -> Result<(), SiftError>,
+    F: FnMut(&SiftScopeCubeAccC, i64, i32, &mut bool) -> Result<(), SiftError>,
 {
     unsafe {
         let mut reader = EmCubeReader::open(meta, need)?;
@@ -57,7 +57,7 @@ where
                             break;
                         }
                         if got && acc.0.row_count > 0 {
-                            add_row(&acc.0, eid, mo)?;
+                            add_row(&acc.0, eid, mo, inexact)?;
                         }
                     }
                 }
@@ -98,7 +98,7 @@ where
                         }
                         if err_opt.is_none() && !*inexact && edge_cubes[i].row_count > 0 {
                             if let Err(err) = crate::f2::cube::abi::sift_f2a_scope_meta_fit(meta, &mut edge_cubes[i])
-                                .and_then(|()| add_row(&edge_cubes[i], eid, edge_mo))
+                                .and_then(|()| add_row(&edge_cubes[i], eid, edge_mo, inexact))
                             {
                                 err_opt = Some(err);
                             }
@@ -171,7 +171,7 @@ where
                     break;
                 }
                 if have[i] && accs[i].0.row_count > 0 {
-                    add_row(&accs[i].0, eid, 0)?;
+                    add_row(&accs[i].0, eid, 0, inexact)?;
                     if sp.member_rollup
                         && let (Some(ro), Some(hr)) = (rollup_out.as_deref_mut(), has_rollup.as_deref_mut())
                     {

@@ -96,8 +96,7 @@ pub(super) unsafe fn resolve_array_dist_members(
     arg: &mut PgCustomScanState,
     max_members: u32,
 ) -> Result<Option<DistMemberIds<'static>>, sift_host::SiftError> {
-    let (st, cm) =
-        unsafe { (crate::scope::exec::run::pg::state_tail(arg), crate::scope::exec::run::pg::css_meta(arg)) };
+    let (st, cm) = unsafe { crate::scope::exec::run::pg::scan_parts(arg) };
     let Some(kl) = (unsafe {
         crate::scope::exec::run::core::scope_key_list(
             st.key.cast::<sift_pg_sys::pg::ExprState>().as_mut(),

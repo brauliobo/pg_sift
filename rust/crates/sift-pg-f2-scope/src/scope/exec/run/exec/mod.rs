@@ -42,22 +42,22 @@ pub unsafe fn dim_push_row(
     v: &mut [Datum],
     n: &mut [bool],
 ) -> Result<(), SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
+        let st = state_tail(st_ref);
+        let (period, member_key) = (st.period, st.member_key_datum);
         let spec = SpecView::new(sp);
         let lists = spec.lists();
         let cols = spec.cols();
         for (i, &ci) in cols.iter().enumerate() {
             if let Some((SCOPE_COL_PERIOD, lidx)) = scope_col_decode(ci) {
-                let (cv, cn) = nested_const(lists.periods, st.period, lidx as i32);
+                let (cv, cn) = nested_const(lists.periods, period, lidx as i32);
                 n[i] = cn;
                 v[i] = cv;
             } else if ci == SCOPE_COL_MEMBER && !n[i] {
                 let typid = scan_col_typid(st_ref, i as i32);
                 v[i] = sift_abi::datum::from_int(typid, v[i] as i64);
             } else if ci == SCOPE_COL_KEY && sp.by_member && !n[i] {
-                v[i] = st.member_key_datum;
+                v[i] = member_key;
             }
         }
         push_row_raw(st_ref, v, n)
@@ -549,14 +549,16 @@ pub unsafe fn emit_row(
     month: i32,
     c: &SiftScopeCubeAccC,
 ) -> Result<(), SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
+        let st = state_tail(st_ref);
         let sp = &*st.spec;
         let sc = st.sc.as_ref();
         let window = st.w_cur.as_ref();
         let row_cx = st.row_cx;
         let mut inexact = st.inexact;
+        let (grain, member_key, member_null, period) =
+            (st.time_grain, st.member_key_datum, st.member_is_null, st.period);
+        let nkeys = row_keys(st, sp, c);
         let d1m = if let Some(merge) = st.merge.as_ref() {
             merge.dset1_meas()
         } else {
@@ -570,15 +572,15 @@ pub unsafe fn emit_row(
                 sc,
                 sp,
                 window,
-                st.time_grain,
+                grain,
                 d1m,
                 key,
                 month,
                 c,
                 kr_vals_s,
                 kr_nulls_s,
-                row_keys(st, sp, c),
-                st.member_key_datum,
+                nkeys,
+                member_key,
                 st_ref,
                 &mut inexact,
             );
@@ -592,30 +594,18 @@ pub unsafe fn emit_row(
                 return Ok(());
             }
             if (sp.bin_band_meas as u32) >= u32::from(c.shape.nmeas) {
-                st.inexact = true;
+                state_tail(st_ref).inexact = true;
                 return Ok(());
             }
             let l = &opt_slice(c.leaf, usize::from(c.shape.nmeas))[sp.bin_band_meas as usize];
             if (l.zflags & SIFT_SLA_SKIP) != 0 || ((l.zflags & SIFT_SLA_BINS) == 0 && l.nnull < c.row_count) {
-                st.inexact = true;
+                state_tail(st_ref).inexact = true;
                 return Ok(());
             }
-            let _ = bin_band_emit_leaf(
-                st_ref,
-                sp,
-                st.time_grain,
-                key,
-                month,
-                l,
-                -1,
-                kr_vals_s,
-                kr_nulls_s,
-                st.member_key_datum,
-                None,
-            )?;
+            let _ = bin_band_emit_leaf(st_ref, sp, grain, key, month, l, -1, kr_vals_s, kr_nulls_s, member_key, None)?;
             return Ok(());
         }
-        if st.period >= 0 && sp.nperiods > 0 && (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) != 0 && c.row_count > 0 {
+        if period >= 0 && sp.nperiods > 0 && (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) != 0 && c.row_count > 0 {
             crate::scope::exec::run::gsets::grand_record_cube(c)?;
         }
         let reset_row = sift_pg_base::pg::mcxt_current() != row_cx;
@@ -632,8 +622,8 @@ pub unsafe fn emit_row(
                 let (mut dval, mut is_dist) = (0u64, false);
                 if ci >= 0 {
                     let call = &sp_aggs[ci as usize];
-                    if !scope_col_check(sc, sp, window, st.time_grain, month, call, c, d1m, &mut dval, &mut is_dist)? {
-                        st.inexact = true;
+                    if !scope_col_check(sc, sp, window, grain, month, call, c, d1m, &mut dval, &mut is_dist)? {
+                        state_tail(st_ref).inexact = true;
                         return Ok(());
                     }
                 }
@@ -645,25 +635,25 @@ pub unsafe fn emit_row(
                     }
                 }
                 if ci == SCOPE_COL_MEMBER {
-                    n[i] = st.member_is_null;
-                    if st.member_is_null {
+                    n[i] = member_null;
+                    if member_null {
                         v[i] = 0;
                     } else {
                         let typid = scan_col_typid(st_ref, i as i32);
                         v[i] = sift_abi::datum::from_int(typid, key as i64);
                     }
                 } else if let Some((SCOPE_COL_PERIOD, lidx)) = dec {
-                    let (cv, cn) = nested_const(lists.periods, st.period, lidx as i32);
+                    let (cv, cn) = nested_const(lists.periods, period, lidx as i32);
                     n[i] = cn;
                     v[i] = cv;
                 } else if is_dist {
                     v[i] = dval as Datum;
                 } else if ci == SCOPE_COL_KEY {
-                    v[i] = if sp.by_member { st.member_key_datum } else { key };
+                    v[i] = if sp.by_member { member_key } else { key };
                 } else if ci == SCOPE_COL_MONTH {
-                    v[i] = bucket_datum(sp, st.time_grain, month)?;
+                    v[i] = bucket_datum(sp, grain, month)?;
                 } else if ci == SCOPE_COL_KEYS {
-                    v[i] = row_keys(st, sp, c) as Datum;
+                    v[i] = nkeys as Datum;
                 } else if ci >= 0 {
                     let call = &sp_aggs[ci as usize];
                     let (dv, dn) = scope_agg_datum(call, c)?;
@@ -687,9 +677,8 @@ pub unsafe fn add_row(
     key: i64,
     month: i32,
 ) -> Result<(), SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
+        let st = state_tail(st_ref);
         let sp = &*st.spec;
         if sp.by_month && !bucket_ok(sp, st.time_grain, month)? {
             st.fallback = c"a bucket of the dates from 294277-01-01 on, which date_trunc raises on".as_ptr();
@@ -716,15 +705,18 @@ pub unsafe fn add_row(
         let row_cx = st.row_cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
         let mut inexact = st.inexact;
+        let (dx, ext, grain) = (st.dx, st.dim_ext, st.time_grain);
+        let emit_key = st.emit_key;
+        let km = st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut();
+        let merge = st.merge.as_mut();
         let res = (|| -> Result<(), SiftError> {
             let datum = if sp.by_member {
                 key as Datum
-            } else if st.emit_key {
-                scope_key_datum(sp.key_type, st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut(), key)?
+            } else if emit_key {
+                scope_key_datum(sp.key_type, km, key)?
             } else {
                 0
             };
-            let (dx, ext) = (st.dx, st.dim_ext);
             if sp.nlookups > 0 {
                 crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_emit(
                     sp,
@@ -734,13 +726,13 @@ pub unsafe fn add_row(
                     c,
                     datum,
                     month,
-                    st.time_grain,
+                    grain,
                     st_ref,
                     &mut inexact,
                 )
             } else if sp.has_dim_usage {
                 let ext_ref = ext.use_ext.then_some(&ext);
-                let g = if ext.use_ext { st.time_grain } else { sift_f2_agg::scope::exec::GRAIN_MONTH };
+                let g = if ext.use_ext { grain } else { sift_f2_agg::scope::exec::GRAIN_MONTH };
                 crate::f2::scope::exec::dimension_filter::sift_rs_scope_dim_emit_common(
                     sp,
                     sc,
@@ -753,7 +745,7 @@ pub unsafe fn add_row(
                     st_ref,
                     &mut inexact,
                 )
-            } else if let Some(merge) = st.merge.as_mut() {
+            } else if let Some(merge) = merge {
                 merge.add(datum, month, sp, sc.dset_filter_meas(), c)
             } else {
                 emit_row(st_ref, datum, month, c)
