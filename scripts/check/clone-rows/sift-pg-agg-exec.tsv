@@ -81,7 +81,6 @@
 8	fn	agg_class_of_oid
 3	fn	agg_is_ext
 5	fn	aggk_hash1
-10	fn	alloc_column_sources
 8	fn	avail_dist_budget
 3	fn	batch_active
 10	fn	bind_batch_vecs

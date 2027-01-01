@@ -54,7 +54,6 @@
 5	fn	anchor_flags_of
 7	fn	apply_vm_set_and_unlock
 6	fn	as_mut_slice
-4	fn	cast_fn_ptr
 5	fn	cc_stamp_read_try
 4	fn	cd_anchor_sane
 3	fn	cd_corrupt_err

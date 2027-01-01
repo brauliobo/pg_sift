@@ -149,6 +149,14 @@ pub unsafe extern "C" fn sift_meta_memo_inval(rel: *mut HostRel) {
         }
     });
 }
+pub(crate) fn remember_version(relid: u32, file: u32, peek: CMetaPeek) {
+    if peek.status == SIFT_FMT_KNOWN {
+        let slot = sift_r3_host_meta_major_memo_slot() % MAJOR_MEMO_N;
+        META_STATE.with(|cell| {
+            cell.borrow_mut().memo[slot] = MajorMemo { relid, file, major: peek.major, minor: peek.minor };
+        });
+    }
+}
 pub(crate) fn resolve_version(rel: &HostRel) -> Result<(u16, u16), SiftError> {
     let info = sift_r3_host_meta_rel_info(rel);
     let hit = META_STATE.with(|cell| {
@@ -171,15 +179,7 @@ pub(crate) fn resolve_version(rel: &HostRel) -> Result<(u16, u16), SiftError> {
             let minor = if major == SIFT_FORMAT2_MAJOR { sift_new_relation_format_minor() } else { 0 };
             Ok((major, minor))
         }
-        SIFT_FMT_KNOWN => {
-            let slot = sift_r3_host_meta_major_memo_slot() % MAJOR_MEMO_N;
-            META_STATE.with(|cell| {
-                let mut s = cell.borrow_mut();
-                s.memo[slot] =
-                    MajorMemo { relid: info.oid, file: info.loc.rel_number, major: peek.major, minor: peek.minor };
-            });
-            Ok((peek.major, peek.minor))
-        }
+        SIFT_FMT_KNOWN => Ok((peek.major, peek.minor)),
         SIFT_FMT_OTHER => {
             let (rname, ver) = unsafe {
                 (

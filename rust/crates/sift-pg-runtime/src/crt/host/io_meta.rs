@@ -272,7 +272,9 @@ pub(crate) fn peek_meta_page(rel: &HostRel) -> Result<CMetaPeek, SiftError> {
         pg::sift_crt_pg_peek_meta(index, held, page.as_mut_ptr(), &mut is_new, &mut valid, &mut kind, &mut used)?;
         let peek = crate::crt::meta_peek::sift_rs_r3_meta_peek_page(is_new, valid, kind, used, page.as_ptr());
         if held == 0 {
-            let loc = sift_r3_host_meta_rel_info(rel).loc;
+            let info = sift_r3_host_meta_rel_info(rel);
+            crate::crt::meta_peek::remember_version(info.oid, info.loc.rel_number, peek);
+            let loc = info.loc;
             let cached: plan::CMetaPeek = ptr::read((&raw const peek).cast());
             plan::sift_col_meta_plan_cache_put_peek((&raw const loc).cast(), cached);
         }

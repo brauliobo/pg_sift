@@ -138,6 +138,7 @@ SELECT
     AS scope_parity_ok;
 
 -- Fresh session to measure cold/post-flush planning buffer counts
+SELECT pg_stat_force_next_flush() AS flushed \gset
 SELECT current_database() AS curdb \gset
 \connect :curdb
 SET client_min_messages = warning;

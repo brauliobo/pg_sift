@@ -8,6 +8,7 @@
 9	block	sift_un_late_row_gate
 12	block	try_two_level_list_cube_direct
 11	block	unnest_path_members_inner
+9	block	up_ext_dispatch
 16	block	vx_ext_cmp_str
 1	const	BT_EQ
 1	const	BT_EQUAL_STRATEGY
@@ -129,7 +130,7 @@
 14	fn	arms_restore_rs
 9	fn	array_query_finish
 16	fn	array_query_step
-28	fn	asof_plan_path
+29	fn	asof_plan_path
 3	fn	ast_copy
 4	fn	ast_type_layout
 4	fn	attribute_layout
@@ -145,6 +146,7 @@
 2	fn	build_sum1_unless_none
 9	fn	call_combine
 8	fn	call_transition
+3	fn	card_leaf_value_rs
 5	fn	card_sample_kept_buf
 11	fn	case_conds_walk
 9	fn	case_expr
@@ -155,7 +157,6 @@
 3	fn	coalesce
 4	fn	coerce_via_io_fields
 3	fn	cohort_info
-13	fn	col_same
 8	fn	col_to_rs
 15	fn	collect_sublinks
 9	fn	collect_vatt_tree
@@ -173,10 +174,9 @@
 7	fn	copy_transition_value
 4	fn	copy_tuple_attribute
 3	fn	count
-3	fn	cstr_to_pg
 2	fn	cte
-4	fn	cte_targetlist_may_raise
 10	fn	decode
+13	fn	deep_mutate
 3	fn	default
 7	fn	derive
 19	fn	derive_pack_rs
@@ -217,6 +217,7 @@
 9	fn	fsum_add
 4	fn	fuse_parts_sig
 11	fn	gated_key
+7	fn	gives_one_row
 4	fn	gj_bits_set
 3	fn	grouping_set_info
 10	fn	has_param_tree
@@ -255,7 +256,6 @@
 5	fn	lens
 3	fn	local_column
 4	fn	lock_relation_predicate
-8	fn	make_alias
 6	fn	make_or_copy
 5	fn	make_zero_or_one
 6	fn	member_equality
@@ -297,25 +297,18 @@
 7	fn	pgexpr_renumber
 6	fn	pgexpr_vars
 8	fn	pipe_run
-13	fn	placeholder_values_impl
 17	fn	plain_agg_col
 17	fn	plain_scalar_oid
-4	fn	plain_var_impl
 53	fn	plan_dim_alt_rs
-16	fn	plan_has_repeated_lateral_work_rs
 5	fn	planned_query_may_raise
 6	fn	planstate_ps_exprcontext_fields
 8	fn	pstmt_info
-8	fn	qual_is_const_true_or_notnull
-3	fn	query_conds_implicit
-4	fn	query_quals_implicit
 9	fn	radix_held
 3	fn	rank_begin
 8	fn	rank_next
 9	fn	rank_restore
 3	fn	read_of_rs
 5	fn	recheck_row
-9	fn	ref_in_reading
 4	fn	rel_has_placeholder
 2	fn	rel_loc_eq
 3	fn	rel_loc_from_c
@@ -324,6 +317,7 @@
 8	fn	relation_name_of
 3	fn	relation_shape
 4	fn	release_visibility_buffer
+11	fn	remap_single_var
 4	fn	remove
 3	fn	require_group
 15	fn	res_mutator_cb
@@ -338,7 +332,7 @@
 2	fn	rows_k_of_impl
 3	fn	rows_window_aggs_impl
 10	fn	rs_out
-2	fn	rtf_is_jsonb_srf
+4	fn	rte_fn_raises
 12	fn	s1_pg_call
 3	fn	same
 3	fn	same_value
@@ -358,14 +352,15 @@
 5	fn	set_operation
 4	fn	set_output_tid
 4	fn	set_query_where
-2	fn	set_reference_names
+3	fn	set_reference_names
 3	fn	set_u_slice
 3	fn	sgc_info
+4	fn	shallow_query
 6	fn	shell_operation
 3	fn	shell_pointers
 3	fn	sift_agg_arm_candidate_priced
 13	fn	sift_agg_bq_open_uncast
-4	fn	sift_agg_cte_lineage_rewrite
+5	fn	sift_agg_cte_lineage_rewrite
 5	fn	sift_agg_distinct_key_presence
 3	fn	sift_agg_distinct_tests
 7	fn	sift_agg_fuse_plan_may_raise
@@ -374,7 +369,8 @@
 3	fn	sift_agg_genkeys_hash
 7	fn	sift_agg_group_new
 6	fn	sift_agg_group_next
-4	fn	sift_agg_having_filter_push
+12	fn	sift_agg_guarded_qual
+5	fn	sift_agg_having_filter_push
 7	fn	sift_agg_index_addr_frac
 5	fn	sift_agg_invert_parents
 10	fn	sift_agg_join_paths
@@ -391,7 +387,7 @@
 15	fn	sift_agg_scope_add_lookup_out_exprs
 14	fn	sift_agg_star_elem_pushes
 14	fn	sift_agg_star_open_raw
-20	fn	sift_agg_test_dim_keys_exact_safe
+16	fn	sift_agg_test_dim_keys_exact_safe
 6	fn	sift_batch_unregister
 5	fn	sift_gspill_iter_end
 2	fn	sift_hybrid_key_of_tid
@@ -423,15 +419,16 @@
 8	fn	star_probe
 6	fn	store_open
 18	fn	strip_nulling_cb
-4	fn	sublinks
+6	fn	sublink_info
+8	fn	sublink_info
+8	fn	sublinks
 4	fn	table_quals
 15	fn	take
-3	fn	target
+2	fn	target_head
 10	fn	text_in_fn
 2	fn	text_query_given
 4	fn	throw_errdata
 3	fn	tle_expr_by_resno
-14	fn	to_comb_mut
 15	fn	to_exec_mut_cb
 8	fn	topk_tie
 5	fn	try_expr_children_fast
@@ -442,6 +439,7 @@
 2	fn	unique_index
 4	fn	unnest_or_arms_inner
 3	fn	update_bs_count
+4	fn	var_head
 4	fn	var_info
 1	fn	vec_valid_opt
 6	fn	view_value_datum
@@ -641,6 +639,7 @@
 1	text	osa held state already released
 1	text	ow tests already dropped
 1	text	ow tests already dropped
+1	text	push join has no snapshot
 1	text	s1_hybrid_exec: unknown entry %
 1	text	scope qual under an outer join that can null it
 1	text	sift periodic calenda
@@ -678,3 +677,4 @@
 1	text	the stored summary cannot cover the scan under SERIALIZABLE
 1	text	the stored summary cannot cover this transaction's staged wr
 1	text	the stored summary is unavailable to this snapshot
+1	text	unexpected planner node type
