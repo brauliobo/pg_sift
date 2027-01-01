@@ -151,18 +151,14 @@ pub unsafe fn sift_rs_col_dir_read_families(
         Ok(())
     }
 }
-pub(crate) fn cseg_dirty_any(seg: Segment<'_>, first: u32, n: u32) -> Result<bool, SiftError> {
-    if u64::from(first) + u64::from(n) > u64::from(seg.nsb) {
-        return Err(seg_corrupt(format!(
-            "Units {first} to {} of {} are not units of this segment.",
-            first + n,
-            seg.nsb
-        )));
+fn dirty_scan(seg: Segment<'_>, first: u32, n: u32, out: Option<&mut [u64]>) -> Result<bool, SiftError> {
+    let end = u64::from(first) + u64::from(n);
+    if end > u64::from(seg.nsb) {
+        return Err(seg_corrupt(format!("Units {first} to {end} of {} are not units of this segment.", seg.nsb)));
     }
     let sb_lo = seg.header().sb_lo;
-    let sbdir = seg.units();
-    for u in first..(first + n) {
-        let id = sbdir[u as usize].id;
+    for u in first..end as u32 {
+        let id = seg.units()[u as usize].id;
         if id < sb_lo {
             return Err(seg_corrupt(format!(
                 "Unit {u} of {} (SB {id}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
@@ -170,22 +166,15 @@ pub(crate) fn cseg_dirty_any(seg: Segment<'_>, first: u32, n: u32) -> Result<boo
             )));
         }
     }
-    // SAFETY: `seg` is an open segment and `first..first+n` is in bounds.
-    unsafe { sift_r3_live_dirty_scan(seg.as_ptr(), first, n, ptr::null_mut()) }
+    let dst = out.map_or(ptr::null_mut(), |bits| bits[..(end as usize).div_ceil(64)].as_mut_ptr());
+    // SAFETY: the range is checked and the optional output covers all units through its end.
+    unsafe { sift_r3_live_dirty_scan(seg.as_ptr(), first, n, dst) }
+}
+pub(crate) fn cseg_dirty_any(seg: Segment<'_>, first: u32, n: u32) -> Result<bool, SiftError> {
+    dirty_scan(seg, first, n, None)
 }
 pub(crate) fn cseg_dirty_units(seg: Segment<'_>, bits: &mut [u64]) -> Result<(), SiftError> {
-    let sb_lo = seg.header().sb_lo;
-    for (u, r) in seg.units().iter().enumerate() {
-        if r.id < sb_lo {
-            return Err(seg_corrupt(format!(
-                "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                seg.nsb, r.id
-            )));
-        }
-    }
-    // SAFETY: `seg` is an open segment and `bits` holds at least `seg.nsb` bits.
-    let _ = unsafe { sift_r3_live_dirty_scan(seg.as_ptr(), 0, seg.nsb, bits.as_mut_ptr())? };
-    Ok(())
+    dirty_scan(seg, 0, seg.nsb, Some(bits)).map(|_| ())
 }
 pub(crate) fn live_rows(seg: Segment<'_>) -> Result<u64, SiftError> {
     let ndocs = seg.header().ndocs;

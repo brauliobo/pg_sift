@@ -4,16 +4,15 @@ use crate::leaf::segment_callbacks::{
     sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel, sift_r3_probe_read_key,
 };
 use crate::seg::core::{seg_is_keyed, unit_of_sb};
-use crate::seg::dead::{dead_fits, unit_dead};
+use crate::seg::dead::{DeadRows, dead_fits};
 use crate::seg::segment::Segment;
 use crate::seg::{GOrdLeafC, SIFT_SB_SHIFT, seg_corrupt};
 use crate::table::col::api::{SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4};
 use crate::table::col::gorder::meta::sift_cgord_leaf_ok;
 use core::cell::Cell;
 use core::ffi::c_int;
-use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{OpenRel, PgVec};
 type ProbeDead<'s> = Cell<Option<&'s [u64]>>;
 #[derive(Debug)]
@@ -59,17 +58,14 @@ impl<'s> SegmentHeapProbe<'s> {
             return Ok(rows);
         }
         let end = if keyed { seg.nsb } else { u + 1 };
-        let (mut dead, mut n, mut room) = (ptr::null_mut(), 0, 0);
-        // SAFETY: the segment owns this allocation. No reference escapes until the last growth.
-        let rows = unsafe {
-            for k in u..end {
-                if !unit_dead(seg, k, seg.memory(), &mut dead, &mut n, &mut room)? {
-                    return Err(seg_corrupt(format!("The head of unit {k} cannot be read.")));
-                }
+        let mut dead = DeadRows::new(seg.memory());
+        for k in u..end {
+            if !dead.add_unit(seg, k)? {
+                return Err(seg_corrupt(format!("The head of unit {k} cannot be read.")));
             }
-            sift_col_probe_dead += i64::from(n);
-            opt_slice_mut(dead, n as usize)
-        };
+        }
+        let rows = dead.finish();
+        unsafe { sift_col_probe_dead += rows.len() as i64 };
         if keyed {
             rows.sort_unstable();
         }

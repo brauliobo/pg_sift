@@ -55,8 +55,8 @@ pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_live_ndead, sift_r3_sr_read_ranges,
 };
 use crate::leaf::segment_callbacks::{
-    sift_r3_dv_bits, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept, sift_r3_seg_read_header_used,
-    sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
+    sift_r3_dv_bits, sift_r3_dv_has_unit, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept,
+    sift_r3_seg_read_header_used, sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
 };
 #[inline]
 pub(super) fn seg_is_keyed(e: &SiftSegEntry) -> bool {
@@ -516,12 +516,12 @@ pub(crate) fn unit_stored_dirty(seg: Segment<'_>, u: u32) -> Result<bool, SiftEr
     let b = unsafe { sift_r3_live_byte_kept(seg.as_ptr(), idx / 8)? };
     Ok(((b >> (idx % 8)) & 1) != 0)
 }
+pub(super) fn scan_bound(seg: Segment<'_>, u: u32) -> bool {
+    // SAFETY: the open segment holds the scan's deletion vector.
+    unsafe { sift_r3_dv_has_unit(seg.as_ptr(), u) }
+}
 pub(crate) fn unit_dirty(seg: Segment<'_>, u: u32) -> Result<bool, SiftError> {
-    // SAFETY: `seg` is an open segment.
-    if !unsafe { sift_r3_dv_bits(seg.as_ptr(), u) }.is_null() {
-        return Ok(true);
-    }
-    unit_stored_dirty(seg, u)
+    Ok(scan_bound(seg, u) || unit_stored_dirty(seg, u)?)
 }
 pub(crate) fn cseg_live(seg: Segment<'_>, u: u32, bits: &mut [u64]) -> Result<(), SiftError> {
     if u >= seg.nsb {
@@ -532,21 +532,15 @@ pub(crate) fn cseg_live(seg: Segment<'_>, u: u32, bits: &mut [u64]) -> Result<()
     let r = &seg.units()[u as usize];
     let n = r.nrows;
     let nw = crate::seg::net::col_nwords(n);
+    let sl = &mut bits[..nw];
     if unit_stored_dirty(seg, u)? {
         // SAFETY: `seg` is open and `bits` has at least `nw` words.
-        unsafe { sift_r3_live_bits(seg.as_ptr(), r.rank_base, n, bits.as_mut_ptr(), nw as u32)? };
+        unsafe { sift_r3_live_bits(seg.as_ptr(), r.rank_base, n, sl.as_mut_ptr(), nw as u32)? };
     } else {
-        let sl = &mut bits[..nw];
-        sl.fill(0);
-        let full = (n / 64) as usize;
-        for w in sl.iter_mut().take(full) {
-            *w = u64::MAX;
-        }
-        if !n.is_multiple_of(64) {
-            sl[full] = (1u64 << (n % 64)) - 1;
-        }
+        let (live, padding) = sl.split_at_mut((n as usize).div_ceil(64));
+        live.fill(u64::MAX);
+        padding.fill(0);
     }
-    let sl = &mut bits[..nw];
     if !dv_bits.is_null() {
         // SAFETY: `dv_bits` has at least `nw` words when non-null.
         for (b, &dv) in sl.iter_mut().zip(unsafe { opt_slice(dv_bits, nw) }) {
