@@ -1,5 +1,5 @@
 use crate::abi::consts::{MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS};
-use crate::abi::ws::{SiftSrcBufC, SiftSrcDictC, SiftSrcSelC, SiftSrcUnitC, SiftSrcVecC};
+use crate::abi::ws::{SiftSrcBufC, SiftSrcDictC, SiftSrcSelC, SiftSrcUnitC, SiftSrcVecC, col_nwords};
 use crate::core::store_card::SiftSrcStatsC;
 use crate::dml::aux_bulk::path_stats_rs;
 use crate::dml::c_prims::mcxt_reset;
@@ -170,7 +170,7 @@ fn prep_src_buf<'a, 'b>(
         *buf = Some(LeafBuffer {
             data: cx.zeroed_slice(cap)?,
             nulls: cx.zeroed_slice(cap)?,
-            overflow: cx.zeroed_slice(cap.div_ceil(64))?,
+            overflow: cx.zeroed_slice(col_nwords(cap))?,
         });
     }
     buf.as_mut().ok_or_else(|| SiftError::invariant("missing reader buffer"))
