@@ -29,6 +29,7 @@ pub(super) fn refresh_run_stream_assembly(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let oldr = old;
+        let overlay_meta = crate::cube::views::MetaView::new(old).delta_overlay();
         let mut st_ptr = ptr::null_mut();
         sift_rs_f2a_emit_stream_begin(sinfo.output.required()?, em, pool_inline, cur_cx, &mut st_ptr)?;
         if !skip_opt_seed
@@ -56,8 +57,8 @@ pub(super) fn refresh_run_stream_assembly(
                 sinfo.output.borrow_source(),
             );
             old_pcur = ContribCursor::open(old)?;
-            if !oldr.delta_overlay.is_null() {
-                ov_pcur = ContribCursor::open(&*oldr.delta_overlay)?;
+            if let Some(meta) = overlay_meta {
+                ov_pcur = ContribCursor::open(meta)?;
             }
         }
         let mut windowed = fresh.alias();
@@ -100,7 +101,7 @@ pub(super) fn refresh_run_stream_assembly(
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         while res.is_ok() && (ik < oldr.hdr.nkeys || ip < snap.nplans) {
             let mut obuf = SiftScopeL2RootC::default();
-            let (has_o, step) = match peek_merge_step(old, ik, oldr.hdr.nkeys, &mut obuf, ip, snap, key_cx) {
+            let (has_o, step) = match peek_merge_step(Some(old), ik, &mut obuf, ip, snap, key_cx) {
                 Ok(v) => v,
                 Err(e) => {
                     res = Err(e);
@@ -110,14 +111,14 @@ pub(super) fn refresh_run_stream_assembly(
             let prev_cx = step.prev_cx;
             res = step.res.and_then(|()| {
                 if step.take_left {
-                    let overlay = match oldr.delta_overlay.as_ref() {
+                    let overlay = match overlay_meta {
                         Some(ov) => sift_rs_f2a_scope_l2_find_ord(ov, obuf.scope_key)?,
                         None => None,
                     };
                     let (src_m, src_o, src_r, pcur) = if let Some((ov_ord, ovbuf)) = &overlay {
-                        (&*oldr.delta_overlay.cast_const(), *ov_ord, ovbuf as *const SiftScopeL2RootC, &mut ov_pcur)
+                        (overlay_meta, *ov_ord, ovbuf, &mut ov_pcur)
                     } else {
-                        (old, ik, &obuf as *const SiftScopeL2RootC, &mut old_pcur)
+                        (Some(old), ik, &obuf, &mut old_pcur)
                     };
                     let pcw_opt = track_pcontrib.then_some((&raw mut pcw, out_ord, pcur));
                     copy_key_and_pcontrib(st_ptr, (src_m, src_o, src_r), remap, pcw_opt)?;
@@ -129,7 +130,13 @@ pub(super) fn refresh_run_stream_assembly(
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     let same = has_o && obuf.scope_key == pl.key;
                     let o_ord = ik;
-                    let src_old = if pl.from_overlay { &*oldr.delta_overlay.cast_const() } else { old };
+                    let src_old = if pl.from_overlay {
+                        overlay_meta.ok_or_else(|| {
+                            crate::err_of(SiftStatus::ErrInvariant, "scope merge: missing overlay for planned key")
+                        })?
+                    } else {
+                        old
+                    };
                     let src_root: *const SiftScopeL2RootC = if pl.from_overlay { pl.old } else { &obuf };
                     let src_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
                     let src_pcur = if pl.from_overlay { &mut ov_pcur } else { &mut old_pcur };

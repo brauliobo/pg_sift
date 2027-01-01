@@ -101,7 +101,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
         sift_rs_f2a_pcw_init_budget(&raw mut delta_pcw, cur_cx, pool_inline, ptr::null_mut())?;
         let delta_pcw = &mut delta_pcw;
         let mut ov_pcur = ContribCursor::default();
-        let ov_ptr = ov.map_or(ptr::null(), ptr::from_ref);
         if let Some(ov_meta) = ov {
             ov_pcur = ContribCursor::open(ov_meta)?;
         }
@@ -117,7 +116,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         while res.is_ok() && !journal.kept.exceeded() && (ovi < ov_nkeys || ip < snap.nplans) {
             let mut ovbuf = SiftScopeL2RootC::default();
-            let (_, step) = match peek_merge_step(&*ov_ptr, ovi, ov_nkeys, &mut ovbuf, ip, snap, key_cx) {
+            let (_, step) = match peek_merge_step(ov, ovi, &mut ovbuf, ip, snap, key_cx) {
                 Ok(v) => v,
                 Err(e) => {
                     res = Err(e);
@@ -128,7 +127,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
             res = step.res.and_then(|()| {
                 if step.take_left {
                     let pcw_opt = Some((ptr::from_mut(delta_pcw), out_keys, &mut ov_pcur));
-                    copy_key_and_pcontrib(dst, (ov_ptr, ovi, &ovbuf), None, pcw_opt)?;
+                    copy_key_and_pcontrib(dst, (ov, ovi, &ovbuf), None, pcw_opt)?;
                     out_keys += 1;
                     ovi += 1;
                 } else {

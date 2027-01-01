@@ -51,17 +51,17 @@ pub(super) struct PeekStep {
 }
 
 pub(super) unsafe fn peek_merge_step(
-    meta: &SiftScopeMetaC,
+    meta: Option<&SiftScopeMetaC>,
     idx: u32,
-    nkeys: u32,
     buf: &mut SiftScopeL2RootC,
     ip: u32,
     snap: &SiftRefreshJobSnapC,
     key_cx: *mut HostMemCtx,
 ) -> Result<(bool, PeekStep), sift_host::SiftError> {
     unsafe {
-        let has = idx < nkeys;
-        if has {
+        let current = meta.filter(|m| idx < m.hdr.nkeys);
+        let has = current.is_some();
+        if let Some(meta) = current {
             *buf = root_at(meta, idx)?;
         }
         let prev_cx = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
@@ -120,17 +120,19 @@ pub(crate) unsafe fn merge_mpost_checked(
 }
 pub(super) unsafe fn copy_key_and_pcontrib(
     dst: *mut SiftEmitStreamState,
-    (src_meta, src_ord, src_root): (*const SiftScopeMetaC, u32, *const SiftScopeL2RootC),
+    (src_meta, src_ord, src_root): (Option<&SiftScopeMetaC>, u32, &SiftScopeL2RootC),
     remap: Option<&RefMapper<'_>>,
     pcw: Option<(*mut SiftPartContribWriterC, u32, &mut ContribCursor<'_>)>,
 ) -> Result<(), sift_host::SiftError> {
+    let src_meta = src_meta
+        .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope merge: missing source for copied key"))?;
     unsafe {
-        sift_rs_f2a_join_rec_copy_stream(dst, &*src_meta, src_ord, src_root, remap)?;
+        sift_rs_f2a_join_rec_copy_stream(dst, src_meta, src_ord, src_root, remap)?;
         if let Some((w, out_ord, pcur)) = pcw {
             return crate::f2::cube::part_contrib::sift_rs_f2a_pcw_copy_key_filtered(
                 w,
                 out_ord,
-                &*src_meta,
+                src_meta,
                 src_root,
                 src_ord,
                 &[],
