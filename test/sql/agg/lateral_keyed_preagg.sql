@@ -87,6 +87,7 @@ END $$;
 \pset format unaligned
 -- The whole month needs no raw key scan. Tied mapping rows are also tested with the index's native first row.
 SELECT 'whole month' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01');
+SELECT reason, units FROM sift.col_rollup_misses() WHERE rel = 'a2_fact_cube'::regclass;
 SELECT 'two-level' AS scenario, parity, from_cube, fused FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', true, true);
 SELECT 'native first row' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', false);
 SELECT 'partial month' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-12', '2025-02-01');

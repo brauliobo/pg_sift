@@ -88,6 +88,9 @@ SELECT 'whole month' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', 
 scenario|parity|from_cube|scanned|ordered_probes|fused
 whole month|t|t|f|t|f
 (1 row)
+SELECT reason, units FROM sift.col_rollup_misses() WHERE rel = 'a2_fact_cube'::regclass;
+reason|units
+(0 rows)
 SELECT 'two-level' AS scenario, parity, from_cube, fused FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', true, true);
 scenario|parity|from_cube|fused
 two-level|t|t|t
