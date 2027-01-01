@@ -174,7 +174,7 @@ pub(crate) fn pstrdup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
     sift_pdl_pg_pstrdup(cs.as_ptr().cast())
 }
-pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_pdl_subtransaction_body(arg: *mut c_void) {
     let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };
     match kind {
         0 => crate::preagg::pdl::derived_am::subxact_vac_check(arg.cast()),

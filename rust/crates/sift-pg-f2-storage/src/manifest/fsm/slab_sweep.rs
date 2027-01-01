@@ -15,14 +15,15 @@ use sift_f2_fsm::slab_ops::{
 use sift_f2_fsm::slab_reclaim::plan_sparse_repack_floor;
 use sift_f2_fsm::sweep::{AllocTouchTracker, RelLocator};
 use sift_host::{BlockNo, SiftError};
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::RelFields as _;
 
 sift_pg_base::pg_backend_local! {
     static SPARSE_CURSORS: RefCell<SparseCursorCache> = const { RefCell::new(SparseCursorCache::new()) };
-    static DRY_POOLS: RefCell<MetaPoolDryTable> = const { RefCell::new(MetaPoolDryTable::new()) };
+    static DRY_POOLS: StateCell<MetaPoolDryTable> = const { StateCell::new(MetaPoolDryTable::new()) };
     static ALLOC_TOUCHED: RefCell<AllocTouchTracker> = const { RefCell::new(AllocTouchTracker::new()) };
-    static SLAB_MEMOS: RefCell<SlabMemoCache> = const { RefCell::new(SlabMemoCache::new()) };
-    static ONLINE_RECLAIM_NEG: RefCell<OnlineReclaimNegativeCache> = const { RefCell::new(OnlineReclaimNegativeCache::new()) };
+    static SLAB_MEMOS: StateCell<SlabMemoCache> = const { StateCell::new(SlabMemoCache::new()) };
+    static ONLINE_RECLAIM_NEG: StateCell<OnlineReclaimNegativeCache> = const { StateCell::new(OnlineReclaimNegativeCache::new()) };
 }
 
 pub(crate) fn locator(rel: &HostRel) -> RelLocator {
@@ -89,23 +90,23 @@ pub(crate) fn rehome_sparse(
 }
 
 pub(crate) fn with_online_reclaim_neg<R>(f: impl FnOnce(&OnlineReclaimNegativeCache) -> R) -> R {
-    ONLINE_RECLAIM_NEG.with(|cell| f(&cell.borrow()))
+    ONLINE_RECLAIM_NEG.with_data(|s| f(&s))
 }
 
 pub(crate) fn online_reclaim_found_nothing(loc: RelLocator, root_lsn: u64, high_water: u32) {
-    ONLINE_RECLAIM_NEG.with(|cell| cell.borrow_mut().record_clean(loc, root_lsn, high_water));
+    ONLINE_RECLAIM_NEG.with_data(|s| s.record_clean(loc, root_lsn, high_water));
 }
 
 pub(crate) fn meta_pool_forget(loc: RelLocator) {
-    DRY_POOLS.with(|cell| cell.borrow_mut().forget(loc));
+    DRY_POOLS.with_data(|s| s.forget(loc));
 }
 
 pub(crate) fn meta_pool_should_refill(loc: RelLocator, retry_every: u32) -> bool {
-    DRY_POOLS.with(|cell| cell.borrow_mut().should_try_refill(loc, retry_every))
+    DRY_POOLS.with_data(|s| s.should_try_refill(loc, retry_every))
 }
 
 pub(crate) fn meta_pool_set_dry(loc: RelLocator, dry: bool) {
-    DRY_POOLS.with(|cell| cell.borrow_mut().set_dry(loc, dry));
+    DRY_POOLS.with_data(|s| s.set_dry(loc, dry));
 }
 
 pub(crate) fn alloc_touch_track(loc: RelLocator, subid: u32) {
@@ -131,28 +132,27 @@ pub(crate) fn alloc_touch_commit(subid: u32, parent_subid: u32) {
 }
 
 pub(crate) fn chain_memo_forget(loc: RelLocator) {
-    SLAB_MEMOS.with(|cell| cell.borrow_mut().forget(loc));
-    ONLINE_RECLAIM_NEG.with(|cell| cell.borrow_mut().forget(loc));
+    SLAB_MEMOS.with_data(|s| s.forget(loc));
+    ONLINE_RECLAIM_NEG.with_data(|s| s.forget(loc));
 }
 
 /// The chain page that lists the slab with the block. The outer `None` means that the chain is not known.
 pub(crate) fn chain_memo_find(loc: RelLocator, head: u32, stamp: u64, blk: u32) -> Option<Option<u32>> {
-    SLAB_MEMOS.with(|cell| {
-        let memos = cell.borrow();
+    SLAB_MEMOS.with_data(|memos| {
         let (slabs, _) = memos.lookup(loc, head, stamp)?;
         Some(find_slab_owner_in_addrs(slabs, blk))
     })
 }
 
 pub(crate) fn chain_memo_put(loc: RelLocator, head: u32, stamp: u64, slabs: Vec<SlabAddress>) {
-    SLAB_MEMOS.with(|cell| cell.borrow_mut().put(loc, head, stamp, slabs));
+    SLAB_MEMOS.with_data(|s| s.put(loc, head, stamp, slabs));
 }
 
 /// The chain page that last had a free page, or zero.
 pub(crate) fn chain_memo_with_free(loc: RelLocator, head: u32, stamp: u64) -> u32 {
-    SLAB_MEMOS.with(|cell| cell.borrow().lookup(loc, head, stamp).map_or(0, |(_, with_free)| with_free))
+    SLAB_MEMOS.with_data(|s| s.lookup(loc, head, stamp).map_or(0, |(_, with_free)| with_free))
 }
 
 pub(crate) fn chain_memo_set_free(loc: RelLocator, head: u32, stamp: u64, blk: u32) {
-    SLAB_MEMOS.with(|cell| cell.borrow_mut().set_with_free(loc, head, stamp, blk));
+    SLAB_MEMOS.with_data(|s| s.set_with_free(loc, head, stamp, blk));
 }

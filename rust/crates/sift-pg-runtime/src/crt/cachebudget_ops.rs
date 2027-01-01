@@ -13,8 +13,7 @@ use sift_pg_base::host_result;
 
 pub(crate) fn compact_tracking() {
     resolve_resets();
-    let reserved = CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
+    let reserved = CACHE.with_data(|s| {
         if s.entry_by_cx.is_empty() {
             s.entry_by_cx.shrink_to_fit();
             s.active_entries.shrink_to_fit();
@@ -24,8 +23,7 @@ pub(crate) fn compact_tracking() {
     if let Some(reserved) = reserved {
         free_entry_slot(reserved);
     }
-    let idle_slab = CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
+    let idle_slab = CACHE.with_data(|s| {
         if s.live_slots > 0 {
             return None;
         }
@@ -40,12 +38,12 @@ pub(crate) fn compact_tracking() {
 
 pub(crate) fn root_context() -> Result<CtxPtr, SiftError> {
     resolve_resets();
-    if let Some(cur) = CACHE.with(|c| c.borrow().cache_root) {
+    if let Some(cur) = CACHE.with_data(|s| s.cache_root) {
         return Ok(cur);
     }
     let root = sift_r3_host_cache_create_root()?;
     let root_ptr = CtxPtr::new(root).ok_or_else(|| SiftError::invariant("cache root context was null"))?;
-    CACHE.with(|c| c.borrow_mut().cache_root = Some(root_ptr));
+    CACHE.with_data(|s| s.cache_root = Some(root_ptr));
     // SAFETY: `root_ptr` was just created by `sift_r3_host_cache_create_root`.
     let _ = register_container(unsafe { root_ptr.as_ref() })?;
     Ok(root_ptr)
@@ -59,8 +57,7 @@ pub unsafe fn sift_rs_r3_cache_create_context(
     let res: Result<*mut HostMemCtx, SiftError> = (|| unsafe {
         let root_ptr = root_context()?;
         let root = root_ptr.as_ref();
-        let root_slot = CACHE.with(|cell| {
-            let s = cell.borrow();
+        let root_slot = CACHE.with_data(|s| {
             let slot = &s.inline_containers[0];
             if slot.cx == Some(root_ptr) && first_child(root).map(CtxPtr::from_ref) != slot.last_head {
                 Some(s.root_slot_ref())
@@ -75,8 +72,7 @@ pub unsafe fn sift_rs_r3_cache_create_context(
         host_result!(sift_r3_host_cache_create_child(root.as_ptr(), name, &mut cx))?;
         let cx_ptr = CtxPtr::new(cx).ok_or_else(|| SiftError::invariant("cache child context was null"))?;
         register_container(cx_ptr.as_ref())?;
-        CACHE.with(|cell| {
-            let mut s = cell.borrow_mut();
+        CACHE.with_data(|s| {
             let slot = &mut s.inline_containers[0];
             if slot.cx == Some(root_ptr) && first_child(root).map(CtxPtr::from_ref) == Some(cx_ptr) {
                 slot.last_head = Some(cx_ptr);
@@ -111,8 +107,7 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
                 Err(e) => return write_error(err, &e),
             }
         };
-        let (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve) = CACHE.with(|cell| {
-            let s = cell.borrow();
+        let (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve) = CACHE.with_data(|s| {
             let self_c = s.find_container(cx_ptr);
             let self_te = if self_c.is_none() { s.find_tracked_entry(cx_ptr) } else { None };
             let cx_parent = context_parent(cx_ptr.as_ref());
@@ -136,14 +131,13 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
         }
         if need_reserve {
             match alloc_entry_slot() {
-                Ok(p) => CACHE.with(|c| c.borrow_mut().reserved_entry = Some(p)),
+                Ok(p) => CACHE.with_data(|s| s.reserved_entry = Some(p)),
                 Err(e) => return write_error(err, &e),
             }
         }
         let mut free_c: Option<ContainerRef> = None;
         let mut need_track_new = false;
-        CACHE.with(|cell| {
-            let mut s = cell.borrow_mut();
+        CACHE.with_data(|s| {
             if let Some(self_te) = self_te {
                 if let Some(own) = s.entry(self_te).owner {
                     let own_ref = s.container_mut(own);
@@ -163,12 +157,12 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
                     let active: Vec<EntryRef> = s.active_entries.iter().copied().collect();
                     for te in active {
                         if s.entry(te).owner == Some(self_c) {
-                            detach_tracked_entry(&mut s, te);
+                            detach_tracked_entry(s, te);
                         }
                     }
                     let last_self = s.container(self_c).last_self;
                     s.tracked_bytes = s.tracked_bytes.saturating_sub(last_self);
-                    if release_container_slot(&mut s, self_c) {
+                    if release_container_slot(s, self_c) {
                         free_c = Some(self_c);
                     }
                 } else if let Some(new_owner) = new_owner {
@@ -179,11 +173,11 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
                 }
             } else if let Some(new_owner) = new_owner {
                 if let Some(old_ate) = old_ate {
-                    let _ = resync_entry(&mut s, old_ate);
+                    let _ = resync_entry(s, old_ate);
                 }
                 if let Some(self_te) = self_te {
                     s.entry_mut(self_te).owner = Some(new_owner);
-                    let _ = resync_entry(&mut s, self_te);
+                    let _ = resync_entry(s, self_te);
                 } else {
                     need_track_new = true;
                 }
@@ -193,13 +187,13 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
                 }
             } else {
                 if let Some(old_ate) = old_ate {
-                    let _ = resync_entry(&mut s, old_ate);
+                    let _ = resync_entry(s, old_ate);
                 }
                 if let Some(self_te) = self_te {
-                    detach_tracked_entry(&mut s, self_te);
+                    detach_tracked_entry(s, self_te);
                 }
                 if let Some(new_ate) = new_ate {
-                    let _ = resync_entry(&mut s, new_ate);
+                    let _ = resync_entry(s, new_ate);
                 }
             }
         });
@@ -212,7 +206,7 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
         {
             return write_error(err, &e);
         }
-        CACHE.with(|c| c.borrow_mut().update_total());
+        CACHE.with_data(|s| s.update_total());
         SiftStatus::Ok
     }
 }
@@ -222,12 +216,12 @@ pub(crate) unsafe fn sift_rs_r3_cache_retire_context(cx: *mut HostMemCtx) -> Res
         if cx.is_null() {
             return Ok(());
         }
-        let retired = match CACHE.with(|c| c.borrow().retired_root) {
+        let retired = match CACHE.with_data(|s| s.retired_root) {
             Some(r) => r,
             None => {
                 let raw = sift_r3_host_cache_create_retired()?;
                 let r = CtxPtr::new(raw).ok_or_else(|| SiftError::invariant("retired cache root was null"))?;
-                CACHE.with(|c| c.borrow_mut().retired_root = Some(r));
+                CACHE.with_data(|s| s.retired_root = Some(r));
                 r
             }
         };
@@ -240,21 +234,20 @@ pub unsafe fn sift_rs_r3_cache_resync_context(cx: *mut HostMemCtx, err: *mut Sif
         return SiftStatus::Ok;
     };
     resolve_resets();
-    if let Some(container) = CACHE.with(|cell| cell.borrow().find_container(cx_ptr)) {
+    if let Some(container) = CACHE.with_data(|s| s.find_container(cx_ptr)) {
         if let Err(e) = cache_sync_container(container) {
             return unsafe { write_error(err, &e) };
         }
-        CACHE.with(|c| c.borrow_mut().update_total());
+        CACHE.with_data(|s| s.update_total());
         return SiftStatus::Ok;
     }
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
+    CACHE.with_data(|s| {
         if let Some(te) = s.ancestor_tracked_entry(Some(unsafe { cx_ptr.as_ref() })) {
             let in_budget = s.entry(te).cx.is_some_and(|p| s.in_budget(Some(unsafe { p.as_ref() })));
             if !in_budget {
-                detach_tracked_entry(&mut s, te);
+                detach_tracked_entry(s, te);
             } else {
-                let _ = resync_entry(&mut s, te);
+                let _ = resync_entry(s, te);
             }
             s.update_total();
         }
@@ -263,8 +256,7 @@ pub unsafe fn sift_rs_r3_cache_resync_context(cx: *mut HostMemCtx, err: *mut Sif
 }
 
 unsafe extern "C" fn uncharge_cb(_arg: *mut c_void) {
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
+    CACHE.with_data(|s| {
         s.charged = None;
         s.update_total();
     });
@@ -274,8 +266,7 @@ pub unsafe fn sift_cache_charge(cx: *mut HostMemCtx) {
     let Some(cx_ptr) = CtxPtr::new(cx) else {
         return;
     };
-    let cb_ptr: *mut CMemContextCallback = CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
+    let cb_ptr: *mut CMemContextCallback = CACHE.with_data(|s| {
         debug_assert!(s.charged.is_none());
         s.charged = Some(cx_ptr);
         s.charged_cb.func = Some(uncharge_cb);
@@ -292,8 +283,7 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
             return;
         };
         resolve_resets();
-        let (was_evicting, prev_deleting, ate) = CACHE.with(|cell| {
-            let mut s = cell.borrow_mut();
+        let (was_evicting, prev_deleting, ate) = CACHE.with_data(|s| {
             let (was_ev, prev_del) = (s.evicting, s.deleting_cx);
             let c = s.find_container(cx_ptr);
             let te = if c.is_none() { s.find_tracked_entry(cx_ptr) } else { None };
@@ -328,8 +318,7 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
             (was_ev, prev_del, ate)
         });
         crate::crt::host::pg_syms::MemoryContextDelete(cx);
-        CACHE.with(|cell| {
-            let mut s = cell.borrow_mut();
+        CACHE.with_data(|s| {
             s.deleting_cx = prev_deleting;
             s.evicting = was_evicting;
             if let Some(ate) = ate {
@@ -338,7 +327,7 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
                     !ate_ref.detached && ate_ref.cx.is_some()
                 };
                 if live {
-                    let _ = resync_entry(&mut s, ate);
+                    let _ = resync_entry(s, ate);
                 }
             }
             s.update_total();
@@ -350,7 +339,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut u8) -> Result<(), SiftError
     unsafe {
         resolve_resets();
         let cx = sift_r3_host_mcxt_chunk_ctx(ptr.cast());
-        let tracked = !cx.is_null() && CACHE.with(|c| c.borrow().in_budget(cx.as_ref()));
+        let tracked = !cx.is_null() && CACHE.with_data(|s| s.in_budget(cx.as_ref()));
         crate::pg::externs::sift_par_host_pfree(ptr.cast());
         if tracked {
             return host_result!(sift_rs_r3_cache_resync_context(cx));
@@ -367,7 +356,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_destroy_hash(hash: *mut u8) -> Result<(), 
             let p = context_parent(&*c).map_or(core::ptr::null_mut(), HostMemCtx::as_ptr);
             (c, p)
         };
-        let tracked = CACHE.with(|c| c.borrow().in_budget(cx.as_ref()));
+        let tracked = CACHE.with_data(|s| s.in_budget(cx.as_ref()));
         crate::crt::host::pg_syms::hash_destroy(hash.cast());
         if tracked {
             return host_result!(sift_rs_r3_cache_resync_context(survivor));

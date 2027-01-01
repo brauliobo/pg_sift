@@ -310,6 +310,7 @@ void *sift_store_numeric(int64 value, int scale, uint64 *size) {
 }
 void *sift_store_numeric_exception(const char *data, uint64 len, MemoryContext cx) { return DatumGetPointer(sift_f2_num64_exception_datum(data, len, cx)); }
 void sift_cd_pg_xid_status(TransactionId xid, bool *cur, bool *progress, bool *commit, TransactionId *top, int *open_max) {
+	SIFT_POINT("sift-cd-xid-status");
 	bool current = TransactionIdIsCurrentTransactionId(xid);
 	bool active = !current && TransactionIdIsInProgress(xid);
 	if (cur)

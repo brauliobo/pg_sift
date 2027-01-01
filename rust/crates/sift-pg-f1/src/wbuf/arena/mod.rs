@@ -5,13 +5,13 @@ use crate::wbuf::{
     arena_spin_acquire, arena_spin_release, db_exists_try, my_database_id, my_proc_number, rel_uses_local_bufs,
     shm_log_grow_refused, ts_diff_exceeds,
 };
-use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ops::{Deref, DerefMut};
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::RelFields;
 pub const ARENA_SLOTS: usize = 256;
 pub const ARENA_PAGE_SHIFT: usize = 14;
@@ -131,41 +131,40 @@ impl Default for ArenaLocal {
     }
 }
 sift_pg_base::pg_backend_local! {
-    static ALOCAL: RefCell<ArenaLocal> = RefCell::new(ArenaLocal::default());
+    static ALOCAL: StateCell<ArenaLocal> = StateCell::new(ArenaLocal::default());
 }
 #[inline]
 fn limit_err(msg: impl Into<String>) -> SiftError {
     SiftError::limit(msg, "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).")
 }
 fn arena_get() -> Result<Option<ArenaHandle>, SiftError> {
-    if let Some(a) = ALOCAL.with(|c| c.borrow().arena) {
+    if let Some(a) = ALOCAL.with_data(|s| s.arena) {
         return Ok(Some(a));
     }
     let handle = arena_get_try()?.map(ArenaHandle);
     if let Some(a) = handle {
-        ALOCAL.with(|c| c.borrow_mut().arena = Some(a));
+        ALOCAL.with_data(|s| s.arena = Some(a));
     }
     Ok(handle)
 }
 fn seg_map(idx: c_int) -> Result<*mut u8, SiftError> {
-    let cur = ALOCAL.with(|c| c.borrow().segmem[idx as usize]);
+    let cur = ALOCAL.with_data(|s| s.segmem[idx as usize]);
     if !cur.is_null() {
         return Ok(cur);
     }
     let ptr_out = arena_seg_map_try(idx)?.map_or(ptr::null_mut(), |p| p.as_ptr().cast::<u8>());
     if !ptr_out.is_null() {
-        ALOCAL.with(|c| c.borrow_mut().segmem[idx as usize] = ptr_out);
+        ALOCAL.with_data(|s| s.segmem[idx as usize] = ptr_out);
     }
     Ok(ptr_out)
 }
 fn seg_unmap(idx: c_int) {
     arena_seg_unmap(idx);
-    ALOCAL.with(|c| c.borrow_mut().segmem[idx as usize] = ptr::null_mut());
+    ALOCAL.with_data(|s| s.segmem[idx as usize] = ptr::null_mut());
 }
 fn arena_unmap_surplus(a: ArenaHandle) {
     let n = a.lock().nsegs;
-    while let Some(idx) = ALOCAL.with(|c| {
-        let mut st = c.borrow_mut();
+    while let Some(idx) = ALOCAL.with_data(|st| {
         if st.nmapped > n {
             st.nmapped -= 1;
             Some(st.nmapped)
@@ -221,10 +220,7 @@ fn arena_trim(a: ArenaHandle) {
 }
 fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
     arena_unmap_surplus(a);
-    let (mapped, refused_at) = ALOCAL.with(|c| {
-        let st = c.borrow();
-        (st.nmapped, st.grow_refused_at)
-    });
+    let (mapped, refused_at) = ALOCAL.with_data(|st| (st.nmapped, st.grow_refused_at));
     unsafe {
         let now = crate::col::pg_prim::sift_cpg_now_ts();
         let retry_ok = refused_at == 0 || ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS);
@@ -242,7 +238,7 @@ fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
                 let why = sift_pg_base::cstr::cstr_lossy(crate::host::sift_dsm_why());
                 return Err(limit_err(format!("sift: {why}")));
             }
-            ALOCAL.with(|c| c.borrow_mut().nmapped = cur_mapped + 1);
+            ALOCAL.with_data(|s| s.nmapped = cur_mapped + 1);
         }
         if !grow {
             return Ok(n > mapped);
@@ -252,12 +248,11 @@ fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
                 shm_log_grow_refused();
             }
             let ts = crate::col::pg_prim::sift_cpg_now_ts();
-            ALOCAL.with(|c| c.borrow_mut().grow_refused_at = ts);
+            ALOCAL.with_data(|s| s.grow_refused_at = ts);
             a.lock().want_grow = false;
             return Ok(n > mapped);
         }
-        ALOCAL.with(|c| {
-            let mut st = c.borrow_mut();
+        ALOCAL.with_data(|st| {
             st.nmapped = st.nmapped.max(n + 1);
         });
         let release = {
@@ -285,7 +280,7 @@ fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
 #[inline]
 fn page_ptr(id: u32) -> *mut u8 {
     let (seg, pg) = ((id as usize) / ARENA_SEG_PAGES, (id as usize) % ARENA_SEG_PAGES);
-    let base = ALOCAL.with(|c| c.borrow().segmem[seg]);
+    let base = ALOCAL.with_data(|s| s.segmem[seg]);
     unsafe { base.add(pg * ARENA_PAGE) }
 }
 fn page_alloc(a: &mut ArenaC) -> Option<u32> {
@@ -356,14 +351,14 @@ fn slot_is(s: &ArenaSlotC, loc: CRelFileLocator, seg_gen: u64) -> bool {
     s.used && s.seg_gen == seg_gen && s.rel == loc.rel_number && s.db == loc.db_oid
 }
 fn slot_find(a: &mut ArenaC, indexoid: u32, loc: CRelFileLocator, seg_gen: u64, create: bool) -> Option<usize> {
-    let hint = ALOCAL.with(|c| c.borrow().slot_hint);
+    let hint = ALOCAL.with_data(|s| s.slot_hint);
     if slot_is(&a.slot[hint], loc, seg_gen) {
         return Some(hint);
     }
     let (mut free_idx, mut used) = (None::<usize>, 0 as c_int);
     for i in 0..ARENA_SLOTS {
         if slot_is(&a.slot[i], loc, seg_gen) {
-            ALOCAL.with(|c| c.borrow_mut().slot_hint = i);
+            ALOCAL.with_data(|s| s.slot_hint = i);
             return Some(i);
         }
         if a.slot[i].used {
@@ -381,7 +376,7 @@ fn slot_find(a: &mut ArenaC, indexoid: u32, loc: CRelFileLocator, seg_gen: u64, 
         None
     })?;
     let pg = page_alloc(a)?;
-    ALOCAL.with(|c| c.borrow_mut().slot_hint = fi);
+    ALOCAL.with_data(|s| s.slot_hint = fi);
     a.epoch += 1;
     a.slot[fi] = ArenaSlotC {
         used: true,
@@ -410,7 +405,7 @@ fn slot_enter(
     create: bool,
 ) -> Result<Option<(ArenaLock, usize)>, SiftError> {
     loop {
-        let nmapped = ALOCAL.with(|c| c.borrow().nmapped);
+        let nmapped = ALOCAL.with_data(|s| s.nmapped);
         {
             let mut guard = a.lock();
             if guard.nsegs <= nmapped {

@@ -1,4 +1,4 @@
-use core::cell::RefCell;
+use crate::backend_cell::StateCell;
 use core::ffi::{CStr, c_int};
 use core::marker::PhantomData;
 use core::num::NonZeroU64;
@@ -53,7 +53,7 @@ struct FileSlot {
 
 crate::pg_backend_local! {
     /// The files that no owner has ended yet. A handle is the place here and how often it was used.
-    static FILES: RefCell<Vec<FileSlot>> = const { RefCell::new(Vec::new()) };
+    static FILES: StateCell<Vec<FileSlot>> = const { StateCell::new(Vec::new()) };
 }
 
 impl FileSetRef<'_> {
@@ -170,7 +170,7 @@ impl SpillFile {
     }
 
     fn enter(open: Open) -> Self {
-        FILES.with_borrow_mut(|slots| {
+        FILES.with_data(|slots| {
             let at = slots.iter().position(|slot| slot.open.is_none()).unwrap_or(slots.len());
             if at == slots.len() {
                 slots.push(FileSlot::default());
@@ -187,7 +187,7 @@ impl SpillFile {
     fn slot<R>(&self, f: impl FnOnce(&mut FileSlot) -> R) -> Option<R> {
         let key = self.0.get() - 1;
         let (at, uses) = (key as u32 as usize, (key >> 32) as u32);
-        FILES.with_borrow_mut(|slots| slots.get_mut(at).filter(|slot| slot.uses == uses).map(f))
+        FILES.with_data(|slots| slots.get_mut(at).filter(|slot| slot.uses == uses).map(f))
     }
 
     fn take(&self) -> Option<Open> {

@@ -1,9 +1,9 @@
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, sift_f2d_fsm_release_try, sift_f2d_register_preferred_cbs,
 };
-use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_abi::HostRel;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 struct PreferredState {
@@ -22,8 +22,8 @@ impl PreferredState {
     }
 }
 sift_pg_base::pg_backend_local! {
-    static PREFERRED: RefCell<PreferredState> = const {
-        RefCell::new(PreferredState {
+    static PREFERRED: StateCell<PreferredState> = const {
+        StateCell::new(PreferredState {
             extents: Vec::new(),
             pos: 0,
             locator: CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 },
@@ -32,29 +32,29 @@ sift_pg_base::pg_backend_local! {
     };
 }
 extern "C" fn preferred_clear_cb() {
-    PREFERRED.with(|cell| cell.borrow_mut().clear());
+    PREFERRED.with_data(|s| s.clear());
 }
 #[inline]
-fn rel_matches(rel: &HostRel, st: &PreferredState) -> bool {
-    st.has_any() && rel.locator() == st.locator
+fn matches(loc: CRelFileLocator, st: &PreferredState) -> bool {
+    st.has_any() && loc == st.locator
 }
 pub fn sift_part_preferred_of(rel: &HostRel) -> bool {
-    PREFERRED.with(|cell| rel_matches(rel, &cell.borrow()))
+    let loc = rel.locator();
+    PREFERRED.with_data(|s| matches(loc, s))
 }
 pub unsafe fn sift_rs_part_prefer_extents(
     rel: &HostRel,
     ext: *const CExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    if PREFERRED.with(|cell| !cell.borrow().registered) {
+    if PREFERRED.with_data(|s| !s.registered) {
         unsafe { sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb)? };
-        PREFERRED.with(|cell| cell.borrow_mut().registered = true);
+        PREFERRED.with_data(|s| s.registered = true);
     }
     let count = n.max(0) as usize;
     let copy = if count > 0 && !ext.is_null() { unsafe { opt_slice(ext, count) }.to_vec() } else { Vec::new() };
     let loc = rel.locator();
-    PREFERRED.with(|cell| {
-        let mut st = cell.borrow_mut();
+    PREFERRED.with_data(|st| {
         st.extents = copy;
         st.pos = 0;
         st.locator = loc;
@@ -65,17 +65,16 @@ pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
     let Some(&target) = (unsafe { locator.as_ref() }) else {
         return;
     };
-    PREFERRED.with(|cell| {
-        let mut st = cell.borrow_mut();
+    PREFERRED.with_data(|st| {
         if st.has_any() && st.locator == target {
             st.clear();
         }
     });
 }
 pub fn sift_rs_part_release_preferred(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    let held = PREFERRED.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if rel_matches(rel, &st) {
+    let loc = rel.locator();
+    let held = PREFERRED.with_data(|st| {
+        if matches(loc, st) {
             let pos = st.pos;
             st.pos = 0;
             Some((core::mem::take(&mut st.extents), pos))
@@ -93,10 +92,10 @@ pub unsafe fn sift_part_take_preferred(rel: &HostRel, want: &mut u64, chunk: u64
     if out.is_null() {
         return 0;
     }
-    PREFERRED.with(|cell| {
-        let mut st = cell.borrow_mut();
+    let loc = rel.locator();
+    PREFERRED.with_data(|st| {
         let (mut taken, mut rem) = (0usize, *want);
-        while rem > 0 && rel_matches(rel, &st) {
+        while rem > 0 && matches(loc, st) {
             let pos = st.pos;
             let head = &mut st.extents[pos];
             let take = u64::from(head.nblocks).min(rem).min(chunk);

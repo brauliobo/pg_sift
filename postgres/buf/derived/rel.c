@@ -112,7 +112,7 @@ extern void sift_rs_pdl_validate_list_lookup(const char *value);
 #define sift_rs_pdl_derived_build_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_scope_host_pg[110])
 extern void sift_rs_pdl_preagg_span_worker(dsm_segment *seg, shm_toc *toc);
 #define sift_rs_pdl_owed_refresh ((void (*)(Oid indexoid)) sift_vtbl_f2_scope_host_pg[114])
-#define sift_rs_pdl_subxact_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[116])
+#define sift_rs_pdl_subtransaction_body ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[116])
 #define sift_rs_pdl_demand_reset ((void (*)(void)) sift_vtbl_f2_scope_host_pg[109])
 #define sift_rs_pdl_demand_end_sub ((void (*)(bool is_abort, SubTransactionId my_sub, SubTransactionId parent_sub)) sift_vtbl_f2_scope_host_pg[108])
 void sift_f2c_phase_visit(int which) {
@@ -333,7 +333,7 @@ static void pdl_end_demand_sub_cb(SubXactEvent ev, SubTransactionId my_sub, SubT
 	if (ev == SUBXACT_EVENT_ABORT_SUB || ev == SUBXACT_EVENT_COMMIT_SUB)
 		sift_rs_pdl_demand_end_sub(ev == SUBXACT_EVENT_ABORT_SUB, my_sub, par_sub);
 }
-static void pdl_subxact_cb_tramp(void *arg) { sift_rs_pdl_subxact_cb(arg); }
+static void pdl_subtransaction_body_tramp(void *arg) { sift_rs_pdl_subtransaction_body(arg); }
 #define PG_LEAF(signature, ...) \
     extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
 PG_LEAF(SiftStatus sift_pdl_pg_add_reloption_kind(uint64 *out_u0, SiftErrBuf *error),
@@ -516,7 +516,7 @@ PG_LEAF(SiftStatus sift_pdl_pg_quarantine_skips(void *p0, uint64 u0, uint64 *out
 PG_LEAF(SiftStatus sift_pdl_pg_vacuum_defer(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_vacuum_defer(p0, pdl_owed_refresh_cb, NULL);)
 PG_LEAF(SiftStatus sift_pdl_pg_run_in_subxact(void *p0, void *p1, void *p2, void *p3, uint64 u0, uint64 u1,
 											  void **out_p0, SiftErrBuf *error),
-		(*out_p0) = sift_run_in_subxact(p3 ? (SiftSubxactFn) p3 : pdl_subxact_cb_tramp, p0, p1,
+		(*out_p0) = sift_run_in_subxact(p3 ? (SiftSubxactFn) p3 : pdl_subtransaction_body_tramp, p0, p1,
 										u1 ? CurrentMemoryContext : p2, (int) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_f2_queue_refresh(void *p0, void *p1, uint64 u0, SiftErrBuf *error),
 		SiftRefreshPolicy pol = *(const SiftRefreshPolicy *) p1;

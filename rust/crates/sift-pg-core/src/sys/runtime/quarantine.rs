@@ -3,6 +3,7 @@
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::sync::atomic::Ordering;
+use sift_pg_base::backend_cell::StateCell;
 use std::collections::HashSet;
 
 use sift_pg_base::pg::shmem::{ShmGuard, ShmLock, ShmReadGuard};
@@ -26,9 +27,9 @@ struct OutOfService {
 
 sift_pg_base::pg_backend_local! {
     static OUT_OF_SERVICE: RefCell<OutOfService> = RefCell::default();
-    static LOCAL: RefCell<[CQuarEntry; QUAR_LOCAL]> = const { RefCell::new([CQuarEntry::EMPTY; QUAR_LOCAL]) };
+    static LOCAL: StateCell<[CQuarEntry; QUAR_LOCAL]> = const { StateCell::new([CQuarEntry::EMPTY; QUAR_LOCAL]) };
     static WARN_SEEN: RefCell<[(u32, i64); QUAR_LOCAL]> = const { RefCell::new([(0, 0); QUAR_LOCAL]) };
-    static BACKEND_STATE: RefCell<QuarBackendState> = const { RefCell::new(QuarBackendState::new()) };
+    static BACKEND_STATE: StateCell<QuarBackendState> = const { StateCell::new(QuarBackendState::new()) };
 }
 
 /// The shared table. `limit` is the number of entries that this server may use.
@@ -76,7 +77,7 @@ impl QuarShm {
 
     /// Adds what this session noted. What finds no room stays noted.
     pub fn publish_local(&self, recovery: bool, limit: i32) {
-        let stays = LOCAL.with(|local| self.write().publish(&mut *local.borrow_mut(), recovery, limit, &self.counters));
+        let stays = LOCAL.with_data(|s| self.write().publish(&mut *s, recovery, limit, &self.counters));
         sift_rs_quar_unpublished_set(stays);
     }
 }
@@ -93,7 +94,7 @@ pub struct QuarState {
 
 impl QuarState {
     pub fn of(shared: Option<&QuarShm>) -> Self {
-        let local = LOCAL.with(|local| local.borrow().iter().any(|entry| entry.used));
+        let local = LOCAL.with_data(|s| s.iter().any(|entry| entry.used));
         let Some(shared) = shared else { return Self { local, active: local, generation: 0 } };
         let generation = shared.counters.generation.load(Ordering::Relaxed);
         Self { local, active: local || !shared.counters.is_empty(), generation }
@@ -102,7 +103,7 @@ impl QuarState {
 
 /// Forgets the indexes whose files are gone, here and in the shared table.
 pub fn quar_reap(shared: Option<&QuarShm>, gone: &[CQuarEntry]) {
-    LOCAL.with(|local| reap_local_slice(&mut *local.borrow_mut(), gone));
+    LOCAL.with_data(|s| reap_local_slice(&mut *s, gone));
     if let Some(shared) = shared {
         shared.write().reap(gone, &shared.counters);
     }
@@ -110,7 +111,7 @@ pub fn quar_reap(shared: Option<&QuarShm>, gone: &[CQuarEntry]) {
 
 /// The entries that this session noted.
 pub fn with_quar_local<R>(f: impl FnOnce(&[CQuarEntry]) -> R) -> R {
-    LOCAL.with(|local| f(&*local.borrow()))
+    LOCAL.with_data(|s| f(&*s))
 }
 
 pub fn quar_local_confirmed(key: QuarKey) -> bool {
@@ -127,8 +128,7 @@ pub fn quar_local_reason(key: QuarKey) -> Option<[u8; C_QUAR_REASON_LEN]> {
 }
 
 pub fn sift_rs_quar_record_local(mut damage: CQuarEntry, recovery: bool) {
-    LOCAL.with(|local| {
-        let local = &mut *local.borrow_mut();
+    LOCAL.with_data(|local| {
         if let Some(at) = slot_for_slice(local, damage.key(), true) {
             take_entry_slot(&mut local[at], &mut damage, recovery, &mut false);
         }
@@ -137,8 +137,7 @@ pub fn sift_rs_quar_record_local(mut damage: CQuarEntry, recovery: bool) {
 
 /// Counts an operation that left out the index. True when this session did not know the index yet.
 pub fn quar_skip_local(key: QuarKey, indexoid: u32, now_us: i64, kind: QuarSkip, persisted: bool) -> bool {
-    LOCAL.with(|local| {
-        let local = &mut *local.borrow_mut();
+    LOCAL.with_data(|local| {
         let Some(at) = slot_for_slice(local, key, true) else { return false };
         let entry = &mut local[at];
         let is_new = !entry.same_file(key);
@@ -157,8 +156,8 @@ pub fn quar_skip_local(key: QuarKey, indexoid: u32, now_us: i64, kind: QuarSkip,
 
 /// Notes the cause that the index itself holds.
 pub fn quar_describe_local(key: QuarKey, code: i32, reason: [u8; C_QUAR_REASON_LEN]) {
-    LOCAL.with(|local| {
-        if let Some(entry) = local.borrow_mut().iter_mut().find(|entry| entry.same_file(key)) {
+    LOCAL.with_data(|s| {
+        if let Some(entry) = s.iter_mut().find(|entry| entry.same_file(key)) {
             entry.sqlerrcode = code;
             entry.reason = reason;
         }
@@ -178,37 +177,37 @@ pub fn sift_rs_quar_warn_due(relid: u32, now_us: i64) -> bool {
 }
 
 pub fn sift_rs_quar_unpublished_get() -> bool {
-    BACKEND_STATE.with(|state| state.borrow().unpublished)
+    BACKEND_STATE.with_data(|s| s.unpublished)
 }
 
 pub fn sift_rs_quar_unpublished_set(unpublished: bool) {
-    BACKEND_STATE.with(|state| state.borrow_mut().unpublished = unpublished);
+    BACKEND_STATE.with_data(|s| s.unpublished = unpublished);
 }
 
 pub fn sift_rs_quar_persisting_get() -> bool {
-    BACKEND_STATE.with(|state| state.borrow().persisting)
+    BACKEND_STATE.with_data(|s| s.persisting)
 }
 
 pub fn sift_rs_quar_persisting_set(persisting: bool) {
-    BACKEND_STATE.with(|state| state.borrow_mut().persisting = persisting);
+    BACKEND_STATE.with_data(|s| s.persisting = persisting);
 }
 
 pub fn sift_rs_quar_note_damage(sqlerrcode: i32) {
-    BACKEND_STATE.with(|state| state.borrow_mut().note_damage(sqlerrcode));
+    BACKEND_STATE.with_data(|s| s.note_damage(sqlerrcode));
 }
 
 pub fn sift_rs_quar_is_damaged(sqlerrcode: i32) -> bool {
-    BACKEND_STATE.with(|state| state.borrow().is_damaged(sqlerrcode))
+    BACKEND_STATE.with_data(|s| s.is_damaged(sqlerrcode))
 }
 
 pub fn sift_rs_quar_consume_damage(sqlerrcode: i32) -> bool {
-    BACKEND_STATE.with(|state| state.borrow_mut().consume_damage_caught(sqlerrcode))
+    BACKEND_STATE.with_data(|s| s.consume_damage_caught(sqlerrcode))
 }
 
 pub fn quar_enqueue_ask(indexoid: u32, key: QuarKey, subject: String) -> bool {
-    BACKEND_STATE.with(|state| state.borrow_mut().enqueue_ask(indexoid, key, subject))
+    BACKEND_STATE.with_data(|s| s.enqueue_ask(indexoid, key, subject))
 }
 
 pub fn sift_rs_quar_drain_asks() -> Vec<PersistAskItem> {
-    BACKEND_STATE.with(|state| state.borrow_mut().drain_asks())
+    BACKEND_STATE.with_data(|s| s.drain_asks())
 }

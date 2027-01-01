@@ -10,10 +10,10 @@ pub(crate) use crate::crt::host::worker_par::{
 };
 use crate::root::format_ux::{sift_fmt_bytes, sift_fmt_count, sift_fmt_duration};
 use crate::shm::manifest_epoch::manifest_invalidate;
-use core::cell::RefCell;
 use core::ffi::c_char;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::xact::current_subxact;
 use sift_shm::RelFileLocator;
 const WARN_SLOTS: usize = 8;
@@ -43,7 +43,7 @@ impl OpsState {
     }
 }
 sift_pg_base::pg_backend_local! {
-    static OPS: RefCell<OpsState> = const { RefCell::new(OpsState::new()) };
+    static OPS: StateCell<OpsState> = const { StateCell::new(OpsState::new()) };
 }
 fn fmt_ux(f: unsafe extern "C" fn(*mut c_char, usize, u64) -> *const c_char, v: u64) -> String {
     let mut buf: [c_char; 64] = [0; 64];
@@ -59,8 +59,7 @@ pub unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool {
         return true;
     }
     let (oid, now) = unsafe { (sift_r3_host_rel_oid(index), sift_r3_host_now_us()) };
-    OPS.with(|cell| {
-        let mut s = cell.borrow_mut();
+    OPS.with_data(|s| {
         let row = &mut s.warn_seen[k];
         let mut tmp = [(0u32, 0i64); WARN_SLOTS];
         for (dst, src) in tmp.iter_mut().zip(row.iter()) {
@@ -105,8 +104,7 @@ pub unsafe fn sift_log_stall(index: &HostRel, start: i64) {
         if min_ms < 0 || ms < i64::from(min_ms) {
             return;
         }
-        let ok = OPS.with(|cell| {
-            let mut s = cell.borrow_mut();
+        let ok = OPS.with_data(|s| {
             if now - s.last_stall_log < USECS_PER_MINUTE {
                 return false;
             }
@@ -131,8 +129,7 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
         }
         let CRelFileLocator { spc_oid, db_oid, rel_number } = *loc;
         let (target, subid) = (RelFileLocator { spc_oid, db_oid, rel_number }, current_subxact());
-        let added = OPS.with(|cell| {
-            let mut s = cell.borrow_mut();
+        let added = OPS.with_data(|s| {
             for f in s.xact_files.iter().rev() {
                 if f.loc == target && f.subid == subid {
                     return false;
@@ -147,13 +144,12 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
     }
 }
 pub(crate) fn sift_rs_r3_ops_xact_files_end(is_abort: bool) -> Result<(), SiftError> {
-    let files = OPS.with(|cell| core::mem::take(&mut cell.borrow_mut().xact_files));
+    let files = OPS.with_data(|s| core::mem::take(&mut s.xact_files));
     if is_abort { files.iter().try_for_each(|file| manifest_invalidate(&file.loc)) } else { Ok(()) }
 }
 pub(crate) fn sift_rs_r3_ops_subxact_files(is_abort: bool, my_subid: u32, parent_subid: u32) -> Result<(), SiftError> {
     if !is_abort {
-        OPS.with(|cell| {
-            let mut s = cell.borrow_mut();
+        OPS.with_data(|s| {
             for f in &mut s.xact_files {
                 if f.subid == my_subid {
                     f.subid = parent_subid;
@@ -162,8 +158,8 @@ pub(crate) fn sift_rs_r3_ops_subxact_files(is_abort: bool, my_subid: u32, parent
         });
         return Ok(());
     }
-    let dropped: Vec<XactFile> = OPS.with(|cell| {
-        let files = &mut cell.borrow_mut().xact_files;
+    let dropped: Vec<XactFile> = OPS.with_data(|s| {
+        let files = &mut s.xact_files;
         let (dropped, kept) = files.iter().partition(|file| file.subid == my_subid);
         *files = kept;
         dropped

@@ -3,7 +3,10 @@
 
 PostgreSQL runs reset, transaction, resource owner, invalidation, error context and exit callbacks from inside
 its own functions. So a callback must not borrow a cell, and a cell that a callback borrows must not stay
-borrowed over a call into PostgreSQL, also not through a function that lends it to a closure.
+borrowed over a call into PostgreSQL, also not through a function that lends it to a closure. A `StateCell`
+lends its value to a closure only, and that closure must not call PostgreSQL at all: every call in it has to be
+one that this script can follow to its end, a C function that cannot raise, or one of the reads listed in
+`rust-exit-borrow.reads`.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -24,10 +27,13 @@ from lint_file_cache import apply_nice, map_files
 from rust_ffi_safety_lib import FN_HEADER_RE, _fn_body_span, find_balanced, line_index, strip_cfg_test, strip_rs
 
 BASELINE = 'scripts/check/rust-exit-borrow.baseline'
+READS = 'scripts/check/rust-exit-borrow.reads'
 MESSAGE = ('a cleanup callback can run while this cell is borrowed: keep the state in a Cell and take/replace it, '
            'or use try_borrow_mut and give the busy case a defined result')
 HELD = ('borrowed over a call into PostgreSQL, which can run the callback that borrows it again: finish the calls into '
         'PostgreSQL first, then borrow to store the result')
+CLOSURE = ('called in a `StateCell::with_data` closure: a raise there leaves the cell borrowed for the callbacks that '
+           'follow; make the call outside the closure and pass its result in')
 UNEXPLAINED = ('a held borrow in the baseline needs the reason the call cannot come back into the cell: repair it at the '
                'owner, or end its row with that reason')
 REGISTRAR = re.compile(
@@ -70,6 +76,22 @@ RECEIVER = re.compile(r'(?<![.\w:])([a-z_]\w*)\s*$')
 REBOUND = (r'\blet\b[^=;]*\b{0}\b|\|[^|\n]*\b{0}\b[^|\n]*\||\bfor\b[^{{;]*\b{0}\b[^{{;]*\bin\b|'
            r'\b{0}\b[^;{{}}.]*=>')
 UNKNOWN = '?::'
+OWN_VALUE = re.compile(r"\s*&?\s*(?:'\w+\s+)?(?:mut\s+)?self\b.*", re.S)
+LOCAL_CLOSURE = re.compile(r'\blet\s+(?:mut\s+)?([a-z_]\w*)\s*(?::[^=;]*)?=\s*(?:move\s*)?\|')
+STATE = re.compile(r'\b(\w+)\s*\.\s*with_data\s*\(')
+STATE_TYPE = re.compile(r'\b([A-Z_]\w*)\s*:\s*(?:\w+::)*StateCell\s*<\s*(?:\w+::)*(\w+)')
+STATE_PARAM = re.compile(r'\s*(?:move\s*)?\|\s*(?:mut\s+)?(\w+)')
+PATH_VALUE = re.compile(r'\s*((?:\w+::)*[a-z_]\w*)\s*$')
+MACRO_ENTRY = re.compile(r'\s*(?:->\s*[^;{=]+?)?=>\s*')
+DECLARED_TYPE = re.compile(r'\b(?:struct|enum|union|trait|type)\s+([A-Z]\w*)')
+IMPORT = re.compile(r'\buse\s+([^;]+);')
+RENAMED = re.compile(r'\b(\w+)\s+as\s+(\w+)\b')
+STANDARD = {'alloc', 'any', 'array', 'char', 'cmp', 'convert', 'core', 'env', 'fmt', 'fs', 'hint', 'io', 'iter', 'mem',
+            'panic', 'process', 'ptr', 'slice', 'std', 'str', 'sync', 'thread', 'time'}
+PRIMITIVES = {'bool', 'c_char', 'c_int', 'c_uint', 'char', 'f32', 'f64', 'i8', 'i16', 'i32', 'i64', 'isize', 'str', 'u8',
+              'u16', 'u32', 'u64', 'usize'}
+NOT_CALLS = {'as', 'cfg', 'else', 'fn', 'for', 'if', 'in', 'let', 'loop', 'match', 'move', 'mut', 'ref', 'return',
+             'unsafe', 'while'}
 MUTABLE = ('borrow_mut', 'with_borrow_mut', 'take', 'replace', 'set')
 C_PREPROCESSOR = re.compile(r'^[ \t]*#(?:.*\\\n)*.*$', re.M)
 
@@ -158,6 +180,69 @@ def borrowed_span(body, access):
     return body[head:statement_end(body, head, closed + 1)]
 
 
+def arity(text, opened):
+    """How many arguments, or parameters besides `self`, the parentheses that open at `opened` hold."""
+    inside = text[opened + 1:find_balanced(text, opened, '(', ')')]
+    inside = CLOSURE_HEAD.sub('', inside.replace('->', '  '))
+    parts, depth, last = [], 0, 0
+    for i, char in enumerate(inside):
+        depth += {'(': 1, '[': 1, '{': 1, '<': 1, ')': -1, ']': -1, '}': -1, '>': -1}.get(char, 0)
+        if char == ',' and depth <= 0:
+            parts.append(inside[last:i])
+            last = i + 1
+    parts.append(inside[last:])
+    return sum(1 for part in parts if part.strip() and not OWN_VALUE.fullmatch(part))
+
+
+def entry_span(text, m):
+    """The expression of a `fn name(..) => expr;` entry of a macro, which is the body that the macro writes."""
+    opened = text.find('(', m.end() - 1)
+    closed = find_balanced(text, opened, '(', ')')
+    arrow = MACRO_ENTRY.match(text, closed + 1)
+    if not arrow:
+        return -1, -1
+    depth = 0
+    for i in range(arrow.end(), len(text)):
+        depth += {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}.get(text[i], 0)
+        if not depth and text[i] == ';':
+            return arrow.end(), i
+    return -1, -1
+
+
+def standard_imports(text):
+    """Names that a `use` takes from the standard library."""
+    return {name for path in IMPORT.findall(text) if re.match(r'(?:::)?(?:core|std|alloc)\b', path)
+            for name in re.findall(r'\b(\w+)\b(?!\s*::)', path)}
+
+
+def imports(text):
+    """The names that `use` brings in, and what a renamed one is called where it is declared."""
+    paths = IMPORT.findall(text)
+    return ({name for path in paths for name in re.findall(r'\b(\w+)\b(?!\s*::)', path)},
+            {new: old for path in paths for old, new in RENAMED.findall(path) if new != '_'})
+
+
+def state_closure(body, access, scope, cell):
+    """What a `with_data` closure calls; a method of its value is written `@CELL.name`."""
+    argument = body[access.end():find_balanced(body, access.end() - 1, '(', ')')]
+    if value := PATH_VALUE.match(argument):
+        return [value[1]]
+    inner = Scope(None, scope.generics, '', '')
+    inner.types = dict(scope.types)
+    if param := STATE_PARAM.match(argument):
+        inner.types[param[1]] = f'@{cell}'
+    return calls_in(argument, inner)
+
+
+def lent(header, body, access):
+    """Whether `.borrow` is no cell's: one with arguments, or `Borrow::borrow` of a generic parameter."""
+    obj, op = access.groups()
+    if op in ('borrow', 'borrow_mut') and not re.compile(r'\s*\)').match(body, access.end()):
+        return True
+    kind = re.search(rf'\b{obj}\s*:\s*([A-Z]\w*)\b', header)
+    return bool(kind and re.search(rf'\b{kind[1]}\s*:\s*(?:\w+::)*Borrow\b', header))
+
+
 def closure_arguments(body, scope):
     for m in CLOSURE_CALL.finditer(body):
         argument = body[m.end():find_balanced(body, m.end() - 1, '(', ')')]
@@ -191,11 +276,12 @@ class Scope:
     def method_call(self, text, m):
         """`.name`, or `Type.name` on `self` or on a parameter of a known type."""
         found = RECEIVER.search(text, max(0, m.start() - 80), m.start())
-        return f'{self.types.get(found[1], "") if found else ""}.{m[1]}'
+        return f'{self.types.get(found[1], "") if found else ""}.{m[1]}/{arity(text, m.end() - 1)}'
 
 
 def calls_in(text, scope):
     """Called names; a method counts only when a trait of ours declares it."""
+    text = re.sub(r'#\s*\[\s*cfg(?:_attr)?\b[^]]*\]', '', text)
     text = TURBOFISH.sub('', text)
     paths = {scope.path_call(text, m) for m in CALL.finditer(text)}
     return sorted(paths | {scope.method_call(text, m) for m in METHOD.finditer(text)})
@@ -226,10 +312,12 @@ def scan_rust(raw):
     text = strip_cfg_test(strip_rs(source))
     line = None
     cells = set(re.findall(r'\b(\w+)\s*:\s*(?:\w+::)*RefCell\s*<', text))
-    functions, declared, holds, closures = [], set(), [], []
+    functions, declared, holds, closures, states = [], set(), [], [], []
     blocks, bodies = list(impl_blocks(text)), []
     for m in FN_HEADER_RE.finditer(text):
-        start, end = _fn_body_span(text, m)
+        start, end = entry_span(text, m)
+        if start < 0:
+            start, end = _fn_body_span(text, m)
         if start < 0:
             declared.add(m[1])
             continue
@@ -245,6 +333,8 @@ def scan_rust(raw):
         generics = set(GENERIC.findall(header.split('(')[0])) | (around[3] if around else set())
         scope = Scope(owner, generics, header, body)
         params = set(CLOSURE_PARAM.findall(header))
+        count = arity(text, text.index('(', m.end() - 1))
+        bound = params | set(LOCAL_CLOSURE.findall(body))
         def part(names, begin, stop):
             nonlocal line
             accesses = []
@@ -252,22 +342,30 @@ def scan_rust(raw):
                 line = line or line_index(text)
                 obj, op = access.groups()
                 cell = {v: k for k, v in LOCAL.findall(body[:access.start()])}.get(obj, obj)
-                if op not in ('take', 'replace', 'set') or cell in cells:
+                if (op not in ('take', 'replace', 'set') or cell in cells) and not lent(header, body, access):
                     accesses.append((line(start + access.start()), cell, op))
-            calls = set(calls_in(body[begin:stop], scope))
-            functions.append((m[1], names, m.start(), calls, accesses, owner, bare))
+            calls = set(calls_in(body[begin:stop], scope)) - bound
+            functions.append((m[1], names, m.start(), calls, accesses, owner, bare, count))
 
         for access in ACCESS.finditer(body):
             obj, op = access.groups()
             cell = {v: k for k, v in LOCAL.findall(body[:access.start()])}.get(obj, obj)
-            if op.endswith(('borrow', 'borrow_mut')) or (op in ('take', 'replace', 'set') and cell in cells):
+            borrows = op.endswith(('borrow', 'borrow_mut')) and not lent(header, body, access)
+            if borrows or (op in ('take', 'replace', 'set') and cell in cells):
                 line = line or line_index(text)
                 span = borrowed_span(body, access) if 'borrow' in op else ''
                 lends = any(re.search(rf'(?<![.\w]){name}\b', span) for name in params)
                 if 'borrow' in op:
                     at = line(start + access.start())
-                    spanned = sorted(set(calls_in(span, scope)) - params)
+                    spanned = sorted(set(calls_in(span, scope)) - bound)
                     holds.append((m.start(), at, cell, op in MUTABLE, spanned, lends))
+        for access in STATE.finditer(body):
+            line = line or line_index(text)
+            cell = {v: k for k, v in LOCAL.findall(body[:access.start()])}.get(access[1], access[1])
+            spanned = sorted(set(state_closure(body, access, scope, cell)) - bound)
+            argument = body[access.end():find_balanced(body, access.end() - 1, '(', ')')]
+            lends = any(re.search(rf'(?<![.\w]){name}\b', argument) for name in params)
+            states.append((m.start(), line(start + access.start()), cell, spanned, lends))
         for name, at, argument in closure_arguments(body, scope):
             line = line or line_index(text)
             closures.append((m.start(), line(start + at), name, calls_in(argument, scope)))
@@ -276,7 +374,9 @@ def scan_rust(raw):
             arms = [*ARM.finditer(body)]
             for arm, after in zip(arms, [*arms[1:], None]):
                 part({arm_name(m[1], arm[1])}, arm.end(), after.start() if after else len(body))
-    return callbacks(NOT_PASSED.sub('', text)), functions, declared, trait_methods(text), holds, closures
+    facts = (states, dict(STATE_TYPE.findall(text)), standard_imports(text), set(DECLARED_TYPE.findall(text)),
+             imports(text))
+    return callbacks(NOT_PASSED.sub('', text)), functions, declared, trait_methods(text), facts, holds, closures
 
 
 def scan(path, raw):
@@ -302,51 +402,110 @@ def crate(path):
     return path.split('/')[2]
 
 
+def visible_crates(root):
+    """crate -> the crates of ours whose code it can name: itself and what it depends on, also through others."""
+    needs = {p.parent.name: set(re.findall(r'(?m)^(sift-[\w-]+)\s*[.=]', p.read_text()))
+             for p in (root / 'rust/crates').glob('*/Cargo.toml')}
+    seen = {}
+    for name in needs:
+        seen[name], todo = {name}, [name]
+        while todo:
+            new = needs.get(todo.pop(), set()) - seen[name]
+            seen[name] |= new
+            todo += new
+    return seen
+
+
 class Calls:
-    def __init__(self, rust):
+    def __init__(self, rust, visible=None):
+        self.visible = visible or {}
+        self.declaring = defaultdict(set)
+        for path, (_, _, _, traits, *_) in rust:
+            for method in traits:
+                self.declaring[method].add(crate(path))
         self.traits = set().union(*(traits for _, (_, _, _, traits, *_) in rust))
         self.by_name = defaultdict(list)
         self.typed = defaultdict(list)
         self.body = {}
         self.bare = set()
+        self.arity = {}
+        self.standard = {path: value[4][2] for path, value in rust}
+        self.imported = {path: value[4][4][0] for path, value in rust}
+        renames = defaultdict(dict)
+        for path, value in rust:
+            renames[crate(path)] |= value[4][4][1]
+        self.renamed = {path: {new: old for new, old in renames[crate(path)].items() if new in value[4][4][0]}
+                        for path, value in rust}
         for path, (_, functions, *_) in rust:
-            for name, names, at, calls, accesses, owner, bare in functions:
+            for name, names, at, calls, accesses, owner, bare, count in functions:
                 for alias in names:
                     key = path, at, alias
                     self.by_name[alias].append(key)
                     self.typed[owner, alias].append(key)
                     self.body[key] = name, calls, accesses
+                    self.arity[key] = count
                     if bare:
                         self.bare.add(key)
+        self.types = set().union(*(value[4][3] for _, value in rust)) | {owner for owner, _ in self.typed if owner}
 
     def typed_choices(self, qualifier, method):
         return qualifier and self.typed.get((qualifier, method))
 
     def plain(self, name):
         """The name as C declares it: a path that names no function of one of our types."""
+        if '.' in name:
+            return name.partition('/')[0]
         qualifier, _, method = name.rpartition('::')
         return name if self.typed_choices(qualifier, method) else method
 
     def targets(self, path, name):
         """Every function a call can run: all implementations for a trait method, else what the name resolves to."""
+        name, _, count = name.partition('/')
         *qualifier, method = re.split(r'::|\.', name)
         qualifier = ''.join(qualifier)
-        if method in self.traits and distinctive(method):
-            return self.typed_choices(qualifier, method) or self.by_name.get(method, [])
-        return [] if '.' in name else self.direct(path, name, anywhere=distinctive(method))
+        of_value = '.' in name or qualifier[:1].isupper() or qualifier == '?'
+        if method == 'with_data' and '.' in name:
+            return []
+        if of_value and method in self.traits and distinctive(method) and self.sees(path, self.declaring[method]):
+            return self.typed_choices(qualifier, method) or [
+                k for k in self.by_name.get(method, []) if not count or self.arity[k] == int(count)]
+        if '.' in name:
+            return self.typed_choices(qualifier, method) or []
+        return self.direct(path, name, anywhere=distinctive(method))
 
     @cache
     def direct(self, path, name, anywhere=False):
         """What a path call runs. A type of ours that defines the name decides; without one, the name alone does."""
         qualifier, _, method = name.rpartition('::')
+        method = method if qualifier else self.renamed.get(path, {}).get(method, method)
         if choices := self.typed_choices(qualifier, method):
             return [k for k in choices if k[0] == path] or [k for k in choices if crate(k[0]) == crate(path)] or choices
-        choices = self.by_name.get(method, ())
+        if qualifier[:1].isupper() and qualifier not in self.types | {'Self'}:
+            return []
+        choices = [k for k in self.by_name.get(method, ())
+                   if method.startswith('sift_') or self.sees(path, {crate(k[0])})]
+        if not qualifier or qualifier.islower():
+            return self.in_scope(path, qualifier, method, [k for k in choices if k in self.bare], anywhere)
         near = [k for k in choices if k[0] == path] or [k for k in choices if crate(k[0]) == crate(path)]
         targets = near or (choices if anywhere or method.startswith('sift_') else [])
-        if len(targets) != 1 or (not qualifier or qualifier.islower()) and targets[0] not in self.bare:
+        return targets if len(targets) == 1 else []
+
+    def sees(self, path, crates):
+        """Whether code in `path` can name something of one of `crates`; without a crate graph, it can."""
+        return crate(path) not in self.visible or not self.visible[crate(path)].isdisjoint(crates)
+
+    def in_scope(self, path, module, method, free, anywhere):
+        """The free functions that a bare or module path call can mean. A method is never among them."""
+        if module:
+            named = [k for k in free if re.search(rf'/{module}(?:/mod)?\.rs$', k[0])]
+            if named or module in STANDARD:
+                return [k for k in named if crate(k[0]) == crate(path)] or named
+        elif method in self.standard.get(path, ()):
             return []
-        return targets
+        near = [k for k in free if k[0] == path] or [k for k in free if crate(k[0]) == crate(path)]
+        if near or method in self.imported.get(path, ()):
+            return near or free
+        return free if len(free) == 1 and (anywhere or method.startswith('sift_')) else []
 
 
 def reachable(calls, roots):
@@ -366,11 +525,23 @@ def reachable(calls, roots):
     return sorted((*row, root) for row, root in rows.items())
 
 
-def entering(calls, external):
-    """Functions that reach a function of PostgreSQL, or one of our C functions that can."""
+def unseen(calls, quiet, path, name):
+    """A call that cannot be followed to its end: a C function that a macro declares, or an unknown wrapper."""
+    if '.' in name or calls.targets(path, name):
+        return False
+    qualifier, _, method = name.rpartition('::')
+    if qualifier and method == 'default':
+        return False
+    if method in quiet or method in NOT_CALLS or qualifier in STANDARD | PRIMITIVES:
+        return False
+    return not qualifier[:1].isupper() and method not in calls.standard.get(path, ())
+
+
+def entering(calls, reaches):
+    """Functions that make a call for which `reaches(path, name)` holds, themselves or through others."""
     callers, todo = defaultdict(list), []
     for key, (_, names, _) in calls.body.items():
-        if any(calls.plain(name) in external for name in names):
+        if any(reaches(key[0], name) for name in names):
             todo.append(key)
         for name in names:
             for target in calls.targets(key[0], name):
@@ -384,9 +555,12 @@ def entering(calls, external):
     return found
 
 
-def held(rust, calls, rows, external):
-    """Borrows of a cell that a callback borrows, alive over a call into PostgreSQL."""
-    inside = entering(calls, external)
+def held(rust, calls, rows, external, quiet):
+    """Borrows of a cell that a callback borrows, alive over a call into PostgreSQL, and `StateCell` closures that
+    make one."""
+    inside = entering(calls, lambda path, name: calls.plain(name) in external)
+    pg = lambda path, name: calls.plain(name) in external - quiet or unseen(calls, quiet, path, name)
+    outside = entering(calls, pg)
     taken = {}
     for path, _, cell, op, _, root in rows:
         previous = taken.get((crate(path), cell), (root, False))
@@ -394,8 +568,22 @@ def held(rust, calls, rows, external):
     first = lambda path, names: next(
         (calls.plain(n) for n in names
          if calls.plain(n) in external or any(key in inside for key in calls.targets(path, n))), None)
+    reaching = lambda path, names: next(
+        (calls.plain(n) for n in names
+         if pg(path, n) or any(key in outside for key in calls.targets(path, n))), None)
     names_at = {(path, at): name for path, (_, functions, *_) in rust for name, _, at, *_ in functions}
-    found, lenders = [], {}
+    found, lenders, stated = [], {}, set()
+    types = {path: value[4][1] for path, value in rust}
+    for path, value in rust:
+        for at, line, cell, spanned, lends in value[4][0]:
+            kind = types[path].get(cell) or next(
+                (t[cell] for other, t in types.items() if cell in t and crate(other) == crate(path)), '')
+            spanned = [n.replace(f'@{cell}.', f'{kind}.') for n in spanned]
+            if lends:
+                lenders[path, at] = cell
+                stated.add((path, at))
+            if into := reaching(path, spanned):
+                found.append((path, line, cell, 'closure', names_at[path, at], into))
     for path, (*_, holds, _) in rust:
         for at, line, cell, mutable, spanned, lends in holds:
             if (crate(path), cell) not in taken or not (mutable or taken[crate(path), cell][1]):
@@ -407,21 +595,37 @@ def held(rust, calls, rows, external):
     for path, (*_, closures) in rust:
         for at, line, name, spanned in closures:
             lender = next((k for k in calls.direct(path, name) if k[:2] in lenders), None)
-            if lender and (cell := lenders[lender[:2]]) and (into := first(path, spanned)):
+            if not lender:
+                continue
+            cell = lenders[lender[:2]]
+            if lender[:2] in stated:
+                if into := reaching(path, spanned):
+                    found.append((path, line, cell, 'closure', names_at[path, at], into))
+            elif into := first(path, spanned):
                 root = taken[crate(lender[0]), cell][0]
                 found.append((path, line, cell, 'held', names_at[path, at], f'{into}, borrowed by {root}'))
     return found
 
 
-def analyze(results, quiet=frozenset()):
+def read_reads(root):
+    """C functions that only read, each with the reason."""
+    path = root / READS
+    rows = [line.split('\t', 1) for line in (path.read_text().splitlines() if path.exists() else []) if line]
+    if bare := [row[0] for row in rows if len(row) < 2 or not row[1].strip()]:
+        sys.exit(f'{READS}: no reason for {", ".join(bare)}')
+    return frozenset(row[0] for row in rows)
+
+
+def analyze(results, quiet=frozenset(), reads=frozenset(), visible=None):
     rust = [(path, value) for path, value in results if path.endswith('.rs')]
     roots = c_roots(value for path, value in results if not path.endswith('.rs'))
     for _, (names, *_) in rust:
         roots |= names
-    calls = Calls(rust)
+    calls = Calls(rust, visible)
     rows = reachable(calls, roots)
     declared = set().union(*(declared for _, (_, _, declared, *_) in rust))
-    return rows + held(rust, calls, rows, declared - calls.by_name.keys() - calls.traits - quiet)
+    external = declared - calls.by_name.keys() - calls.traits - quiet
+    return rows + held(rust, calls, rows, external, quiet | reads)
 
 
 def quiet_calls(root):
@@ -438,7 +642,7 @@ def collect(root):
     paths = [*(root / 'rust/crates').glob('sift-*/src/**/*.rs'), *(root / 'postgres').rglob('*.[ch]')]
     files = [(p.relative_to(root).as_posix(), p) for p in sorted(paths)]
     results = map_files('exit-borrow', [Path(__file__), HERE / 'rust_ffi_safety_lib.py'], files, scan)
-    return analyze(list(zip((p for p, _ in files), results)), quiet_calls(root))
+    return analyze(list(zip((p for p, _ in files), results)), quiet_calls(root), read_reads(root), visible_crates(root))
 
 
 def key(row):
@@ -485,10 +689,11 @@ def main():
     if args.update_baseline:
         write_baseline(args.root, found, known)
         return 0
-    new = found - Counter({entry: count for entry, (count, _) in known.items()})
+    new = found - Counter({entry: count for entry, (count, _) in known.items() if not entry.endswith('\tclosure')})
     for path, line, cell, op, name, root in rows:
         if key((path, line, cell, op, name, root)) in new:
             what = f'{cell} in {name} is {HELD} (first call: {root})' if op == 'held' else \
+                f'{cell} in {name}: {root} is {CLOSURE}' if op == 'closure' else \
                 f'{cell}.{op}() in {name}, reached from callback {root}: {MESSAGE}'
             print(f'{path}:{line}: {what}')
     unexplained = sorted(e for e in found.keys() & known.keys() if e.endswith('\theld') and not known[e][1])
@@ -496,6 +701,61 @@ def main():
         print(f'{BASELINE}: {entry}: {UNEXPLAINED}')
     print(f'rust-exit-borrow: {sum(new.values())} new, {len(unexplained)} without a reason, {sum(found.values())} total')
     return int(bool(new or unexplained))
+
+
+def selftest_rows(files, **options):
+    return analyze([(f'rust/crates/{path}', scan(path, source.encode())) for path, source in files.items()], **options)
+
+
+def selftest_states():
+    source = '''
+thread_local! { static SHARED: StateCell<Shared> = const { StateCell::new(Shared) }; }
+struct Shared;
+impl Shared { fn refresh(&mut self) { self.ask() } fn ask(&mut self) { elog() } fn count(&mut self) {} }
+struct Far; struct Near;
+trait Keyed { fn same_key(&self, k: u32); }
+trait Plain { fn same_key(&mut self); }
+impl Keyed for Near { fn same_key(&self, k: u32) {} }
+impl Plain for Far { fn same_key(&mut self) { elog() } }
+extern "C" { fn elog(); }
+host_fns! { fn entry() => elog(); }
+fn direct_call() { SHARED.with_data(|s| elog()); }
+fn through_method() { SHARED.with_data(|s| s.refresh()); }
+fn through_entry() { SHARED.with_data(|s| entry()); }
+fn macro_declared() { SHARED.with_data(|s| declared_by_a_macro()); }
+fn only_value() { SHARED.with_data(|s| { s.count(); core::mem::take(s); NonNull::new(s) }); }
+fn conditional() { SHARED.with_data(|s| { #[cfg(not(any(test, feature = "debug")))] s.count(); }); }
+fn other_arity(e: E) { SHARED.with_data(|s| e.same_key(1)); }
+fn same_arity(e: E) { SHARED.with_data(|s| e.same_key()); }
+fn lend_state<R>(f: impl FnOnce(&mut Shared) -> R) -> R { SHARED.with_data(|s| f(s)) }
+fn lends_pg() { lend_state(|s| elog()); }
+fn lends_value() { lend_state(|s| s.count()); }
+'''
+    rows = selftest_rows({'sift-pg-x/src/s.rs': source})
+    assert sorted(name for _, _, _, op, name, _ in rows if op == 'closure') == [
+        'direct_call', 'lends_pg', 'macro_declared', 'same_arity', 'through_entry', 'through_method'], sorted(rows)
+    assert len(rows) == 6, sorted(rows)
+    downstream = {'sift-pg-y/src/d.rs': 'trait Away { fn far_away(&self); } impl Away for D { fn far_away(&self) { x() } }',
+                  'sift-pg-x/src/s.rs': 'fn asks(e: E) { SHARED.with_data(|s| e.far_away()); } extern "C" { fn x(); }'}
+    assert not selftest_rows(downstream, visible={'sift-pg-x': {'sift-pg-x'}, 'sift-pg-y': {'sift-pg-x', 'sift-pg-y'}})
+    assert selftest_rows(downstream)
+
+
+def selftest_resolution():
+    callers = '''
+struct Pool;
+impl Pool { fn wipe_all(&self) {} fn new() { STATE.with(|c| c.borrow_mut()); } }
+fn arm(cx: Cx) { cx.on_reset(resolving_xact, null()); }
+fn resolving_xact(out: &mut Sink, owner: Rows) { wipe_all(); core::mem::take(owner); NonNull::new(owner); out.borrow(1); }
+fn lent_xact<R: Borrow<u32>>(owner: R) { owner.borrow(); }
+fn arm_lent(cx: Cx) { cx.on_reset(lent_xact, null()); }
+'''
+    callees = '''
+fn wipe_all() { STATE.with(|c| c.borrow_mut()); }
+fn take(value: u32) { STATE.with(|c| c.borrow_mut()); }
+'''
+    rows = selftest_rows({'sift-pg-x/src/a.rs': callers, 'sift-pg-x/src/b.rs': callees})
+    assert sorted(name for _, _, _, _, name, _ in rows) == ['wipe_all'], sorted(rows)
 
 
 def selftest():
@@ -571,6 +831,8 @@ static void arm(void) { sift_xact_callback(hook, NULL); cb.func = gone; }
     assert sorted(name for _, _, _, op, name, _ in rows if op == 'held') == [
         'guard_over_pg', 'holds_dyn', 'holds_loud', 'holds_over_pg', 'holds_rebound', 'lends_over_pg',
         'scrutinee'], sorted(rows)
+    selftest_states()
+    selftest_resolution()
     with tempfile.TemporaryDirectory() as tree:
         (Path(tree) / BASELINE).parent.mkdir(parents=True)
         entries = Counter({'a.rs\tf\tSTATE\theld': 2, 'a.rs\tg\tSTATE\tset': 1})

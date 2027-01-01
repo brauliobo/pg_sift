@@ -220,7 +220,8 @@ impl Merger<'_> {
         if !self.keeps {
             return;
         }
-        update_merge_work(|m| m.workspace = m.workspace.max(selection.bytes() as i64));
+        let bytes = selection.bytes() as i64;
+        update_merge_work(|m| m.workspace = m.workspace.max(bytes));
         let after = host::io_usage();
         let used = SELECTION_IO.get();
         SELECTION_IO.set(core::array::from_fn(|i| used[i] + after[i] - before[i]));

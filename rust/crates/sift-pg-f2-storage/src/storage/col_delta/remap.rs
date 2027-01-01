@@ -121,6 +121,7 @@ fn ensure_remap_inited() -> Result<(), SiftError> {
     CD_REMAPS_INITED.with(|c| c.set(true));
     Ok(())
 }
+#[derive(Default)]
 struct SlotHit {
     found: bool,
     has_col_delta: bool,
@@ -132,43 +133,28 @@ struct SlotHit {
 }
 fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: u64) -> SlotHit {
     if !CD_REMAPS_INITED.with(Cell::get) {
-        return SlotHit {
-            found: false,
-            has_col_delta: false,
-            cd_npages: 0,
-            remap: ptr::null(),
-            tid_min: 0,
-            tid_max: 0,
-            tid_bloom: 0,
-        };
+        return SlotHit::default();
     }
     let key =
         CdRemapKey { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number, part_id: entry.part_id };
     let tick = sift_cache_tick();
+    let Some(writers) = CD_REMAP_CACHE.with(|c| c.borrow().writers(key, entry.manifest_gen, cd_appends)) else {
+        return SlotHit::default();
+    };
+    // The status lookup can raise an error, which skips the end of a borrow of the cache.
+    if !writers.holds(|xid| unsafe { committed_or_current_cb(ptr::null_mut(), xid, 0) }) {
+        return SlotHit::default();
+    }
     CD_REMAP_CACHE.with(|c| {
-        let mut cache = c.borrow_mut();
-        match cache.find_current(key, entry.manifest_gen, cd_appends, tick, |xid| unsafe {
-            committed_or_current_cb(ptr::null_mut(), xid, 0)
-        }) {
-            Some(s) => SlotHit {
-                found: true,
-                has_col_delta: s.has_col_delta,
-                cd_npages: s.cd_npages,
-                remap: s.remap_addr as *const CSiftCdRemapMap,
-                tid_min: s.new_tid_min,
-                tid_max: s.new_tid_max,
-                tid_bloom: s.new_tid_bloom,
-            },
-            None => SlotHit {
-                found: false,
-                has_col_delta: false,
-                cd_npages: 0,
-                remap: ptr::null(),
-                tid_min: 0,
-                tid_max: 0,
-                tid_bloom: 0,
-            },
-        }
+        c.borrow_mut().hit(key, entry.manifest_gen, cd_appends, tick).map_or_else(SlotHit::default, |s| SlotHit {
+            found: true,
+            has_col_delta: s.has_col_delta,
+            cd_npages: s.cd_npages,
+            remap: s.remap_addr as *const CSiftCdRemapMap,
+            tid_min: s.new_tid_min,
+            tid_max: s.new_tid_max,
+            tid_bloom: s.new_tid_bloom,
+        })
     })
 }
 fn slot_may_contain(h: &SlotHit, tid: u64) -> bool {

@@ -73,7 +73,7 @@ unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
     }
     // SAFETY: as above.
     stages().into_iter().for_each(|st| unsafe { host_mem_set(&mut *st, 0) });
-    STAGES.with(|c| c.borrow_mut().clear());
+    STAGES.with_data(|s| s.clear());
     updates::reset_pool();
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
     Ok(())
@@ -151,7 +151,7 @@ pub unsafe fn sift_r3_stage_get(
             }
             STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;
             let nst = sift_r3_stg_alloc_new_try(&*rel, spec.cast())?;
-            STAGES.with(|c| c.borrow_mut().push(nst));
+            STAGES.with_data(|s| s.push(nst));
             STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
             *out = nst;
             Ok(())

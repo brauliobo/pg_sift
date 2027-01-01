@@ -62,11 +62,15 @@ pub fn install_panic_hook() {
     });
 }
 
+fn panic_text() -> String {
+    LAST_PANIC.with(|cell| cell.try_borrow().map(|text| text.clone()).unwrap_or_default())
+}
+
 #[cold]
 #[inline(never)]
 fn report_abort(panic: &str) {
     use std::io::Write;
-    let before = LAST_PANIC.with(|cell| cell.try_borrow().map(|text| text.clone()).unwrap_or_default());
+    let before = panic_text();
     let _ = writeln!(std::io::stderr(), "sift fatal: {panic}; the panic before it: {before}");
 }
 
@@ -410,7 +414,7 @@ pub fn drop_payload(_: Box<dyn Any + Send>) {}
 
 /// The text of the last panic of this thread.
 pub(crate) fn last_panic() -> String {
-    match LAST_PANIC.with_borrow(String::clone) {
+    match panic_text() {
         text if text.is_empty() => "unexpected rust panic".into(),
         text => text,
     }

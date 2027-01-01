@@ -740,6 +740,7 @@ sift_shm_dsa_attach(SiftShmDsa *shared, int tranche, dsa_area **local, MemoryCon
 		if (test_name != NULL && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, test_name) != NULL)
 			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: DSA attach failed (%s)", test_name)));	/* check-errors: allow */
 #endif
+		SIFT_POINT(ctx_name);
 		*cx = sift_shm_create_context(ctx_name);
 		MemoryContextSwitchTo(*cx);
 		if (shared->handle != DSA_HANDLE_INVALID)

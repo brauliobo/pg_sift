@@ -9,13 +9,13 @@ use crate::host::{
     sift_cache_create_context, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
     sift_host_mcxt_register_cb,
 };
-use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{GranSlotC, TidSlotC, build_tid_index_slots, fill_tid_slots_tree};
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use std::collections::HashMap;
 pub(super) const GRAN_INDEX_MIN_GRANULES: u32 = 16;
@@ -70,7 +70,7 @@ impl TidCache {
     }
 }
 sift_pg_base::pg_backend_local! {
-    static TIDS: RefCell<TidCache> = RefCell::new(TidCache::new());
+    static TIDS: StateCell<TidCache> = StateCell::new(TidCache::new());
 }
 pub use crate::f2::storage::col_delta::CSiftF2Loc;
 pub use sift_pg_table::types::TidScan;
@@ -91,12 +91,11 @@ pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try, sift_rs_f2_tid_dir_granules,
 };
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {
-    TIDS.with(|c| c.borrow().by_loc.len() as i32)
+    TIDS.with_data(|s| s.by_loc.len() as i32)
 }
 fn tid_victim(force: bool) -> *mut TidIndex {
     let stress = unsafe { sift_f2s3_loc_stress() };
-    TIDS.with(|c| {
-        let st = c.borrow();
+    TIDS.with_data(|st| {
         let len = st.lru.len();
         for (idx, &p) in st.lru.iter().enumerate() {
             let ix = unsafe { &*p };
@@ -126,12 +125,11 @@ pub unsafe extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: *mut c_void) -> bool {
     let Some(ix) = (unsafe { tid_victim(false).as_mut() }) else {
         return false;
     };
-    TIDS.with(|c| unsafe { c.borrow_mut().drop_entry(ix) });
+    TIDS.with_data(|s| unsafe { s.drop_entry(ix) });
     true
 }
 pub unsafe fn f2_locate_invalidate(relid: u32) {
-    TIDS.with(|c| {
-        let mut st = c.borrow_mut();
+    TIDS.with_data(|st| {
         if relid == 0 {
             let mut keep = Vec::new();
             let all = core::mem::take(&mut st.lru);
@@ -165,8 +163,7 @@ pub unsafe fn f2_locate_forget(locator: Option<&CRelFileLocator>) {
         return;
     };
     let key = LocateLocKey::of(*loc);
-    TIDS.with(|c| {
-        let mut st = c.borrow_mut();
+    TIDS.with_data(|st| {
         if let Some(ix) = st.by_loc.get(&key).copied().and_then(|p| unsafe { p.as_mut() }) {
             if ix.visits > 0 {
                 ix.manifest_version = u64::MAX;
@@ -177,9 +174,8 @@ pub unsafe fn f2_locate_forget(locator: Option<&CRelFileLocator>) {
     });
 }
 pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
-    let relids: Vec<u32> = TIDS.with(|c| {
-        c.borrow()
-            .lru
+    let relids: Vec<u32> = TIDS.with_data(|s| {
+        s.lru
             .iter()
             .filter_map(|&p| {
                 let ix = unsafe { &*p };
@@ -258,9 +254,9 @@ pub(super) unsafe fn acquire_tid_index(
     mcxt: McxtRef<'_>,
 ) -> Result<(*mut TidIndex, Option<Box<TidIndex>>), SiftError> {
     unsafe {
-        if TIDS.with(|c| !c.borrow().registered) {
+        if TIDS.with_data(|s| !s.registered) {
             sift_f2s3_loc_register_cache();
-            TIDS.with(|c| c.borrow_mut().registered = true);
+            TIDS.with_data(|s| s.registered = true);
         }
         if v.slabs_in_memory || sift_cache_limit_bytes() == 0 {
             let mut owned = build_tid_index(rel, v)?;
@@ -268,7 +264,7 @@ pub(super) unsafe fn acquire_tid_index(
             return Ok((ptr, Some(owned)));
         }
         let key = LocateLocKey::of(v.locator);
-        let existing = TIDS.with(|c| c.borrow().by_loc.get(&key).copied());
+        let existing = TIDS.with_data(|s| s.by_loc.get(&key).copied());
         if let Some(p) = existing {
             let ix = &mut *p;
             if ix.manifest_version != v.manifest_version && ix.visits == 0 && ix.matches(v) {
@@ -278,7 +274,7 @@ pub(super) unsafe fn acquire_tid_index(
             if ix.manifest_version == v.manifest_version {
                 ix.tick = sift_cache_tick();
                 ix.visits += 1;
-                TIDS.with(|c| c.borrow_mut().touch(ix));
+                TIDS.with_data(|s| s.touch(ix));
                 let mut eb = SiftErrBuf::default();
                 let st = sift_host_mcxt_register_cb(mcxt.as_ptr(), tid_visit_done_cb, p.cast(), &mut eb);
                 if st != SiftStatus::Ok {
@@ -292,7 +288,7 @@ pub(super) unsafe fn acquire_tid_index(
                 let ptr = &raw mut *owned;
                 return Ok((ptr, Some(owned)));
             }
-            TIDS.with(|c| c.borrow_mut().drop_entry(ix));
+            TIDS.with_data(|s| s.drop_entry(ix));
         }
         let mut built = build_tid_index(rel, v)?;
         if built.bytes > sift_cache_limit_bytes() {
@@ -300,7 +296,7 @@ pub(super) unsafe fn acquire_tid_index(
             return Ok((ptr, Some(built)));
         }
         let max_entries = { sift_f2s3_loc_tid_limit() }.max(1);
-        while TIDS.with(|c| c.borrow().by_loc.len()) >= max_entries {
+        while TIDS.with_data(|s| s.by_loc.len()) >= max_entries {
             if !sift_f2s3_loc_evict_one_rs(ptr::null_mut()) {
                 break;
             }
@@ -312,8 +308,7 @@ pub(super) unsafe fn acquire_tid_index(
             .cast::<TidIndex>();
         p.write(*built);
         let ix = &*p;
-        TIDS.with(|c| {
-            let mut st = c.borrow_mut();
+        TIDS.with_data(|st| {
             st.by_loc.insert(key, p);
             st.touch(ix);
         });

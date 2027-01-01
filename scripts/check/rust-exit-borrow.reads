@@ -1,0 +1,6 @@
+sift_crt_pg_first_child	reads the first child of a memory context
+sift_crt_pg_next_child	reads the next sibling of a memory context
+sift_crt_pg_parent	reads the parent of a memory context
+sift_crt_pg_resource_count	returns a constant
+sift_crt_pg_resources	returns the address of a constant table
+sift_crt_pg_track_lookup	counts a test step

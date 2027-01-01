@@ -204,8 +204,9 @@ impl<L> F1LoadRegistry<L> {
         self.entries.get(&relid).map(|(load, _)| load)
     }
 
-    pub fn insert(&mut self, relid: u32, load: L, subid: u32) {
-        self.entries.insert(relid, (load, subid));
+    /// Returns the load that the relation had, for the caller to drop.
+    pub fn insert(&mut self, relid: u32, load: L, subid: u32) -> Option<L> {
+        self.entries.insert(relid, (load, subid)).map(|(load, _)| load)
     }
 
     pub fn take(&mut self, relid: u32) -> Option<L> {

@@ -20,7 +20,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
 fn effective_limit_bytes(configured_kb: i32) -> usize {
-    let explicit = CACHE.with(|c| c.borrow().backend_cache_explicit);
+    let explicit = CACHE.with_data(|s| s.backend_cache_explicit);
     let kb = if !explicit && configured_kb > 0 {
         sift_cache_auto_cap_kb(configured_kb, sift_cache_host_ram_bytes(), sift_r3_host_cache_max_conns())
     } else {
@@ -33,13 +33,13 @@ pub extern "C" fn sift_cache_limit_bytes() -> usize {
     effective_limit_bytes(sift_r3_host_cache_guc_kb())
 }
 pub fn sift_cache_budget_explicit() -> bool {
-    CACHE.with(|c| c.borrow().backend_cache_explicit)
+    CACHE.with_data(|s| s.backend_cache_explicit)
 }
 pub unsafe extern "C" fn sift_rs_r3_cache_total_bytes(out_bytes: *mut usize, err: *mut SiftErrBuf) -> SiftStatus {
     if let Err(e) = cache_sync_fast() {
         return unsafe { write_error(err, &e) };
     }
-    let total = CACHE.with(|c| c.borrow().total_bytes);
+    let total = CACHE.with_data(|s| s.total_bytes);
     unsafe { *out_bytes = total };
     SiftStatus::Ok
 }
@@ -52,19 +52,17 @@ pub extern "C" fn sift_cache_scan_bytes() -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_tick() -> u64 {
     sift_xact_touch();
-    CACHE.with(|c| {
-        let mut s = c.borrow_mut();
+    CACHE.with_data(|s| {
         s.clock_now = s.clock_now.wrapping_add(1);
         s.clock_now
     })
 }
 pub extern "C" fn sift_cache_used_in_xact(tick: u64) -> bool {
-    CACHE.with(|c| tick > c.borrow().xact_floor)
+    CACHE.with_data(|s| tick > s.xact_floor)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_register(kind: *const CCacheKind) {
-    CACHE.with(|c| {
-        let mut s = c.borrow_mut();
+    CACHE.with_data(|s| {
         let idx = s.nkinds;
         if let Some(slot) = s.kinds.get_mut(idx) {
             *slot = kind;
@@ -73,8 +71,7 @@ pub unsafe extern "C" fn sift_cache_register(kind: *const CCacheKind) {
     });
 }
 pub unsafe fn sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const CCacheKind {
-    CACHE.with(|c| {
-        let s = c.borrow();
+    CACHE.with_data(|s| {
         if i < 0 || (i as usize) >= s.nkinds {
             return core::ptr::null();
         }
@@ -88,11 +85,10 @@ pub unsafe fn sift_cache_cx_bytes(cx: *mut sift_abi::HostMemCtx) -> usize {
 }
 fn note_reclaimed(before: usize, after: usize) {
     let f = before.saturating_sub(after);
-    CACHE.with(|c| c.borrow_mut().reclaimed += f);
+    CACHE.with_data(|s| s.reclaimed += f);
 }
 fn trim_reclaimed() {
-    let rec = CACHE.with(|c| {
-        let mut s = c.borrow_mut();
+    let rec = CACHE.with_data(|s| {
         if s.reclaimed >= CACHE_TRIM_BYTES {
             let r = s.reclaimed;
             s.reclaimed = 0;
@@ -110,15 +106,11 @@ fn evict_oldest(oldest: &mut [u64; SIFT_CACHE_MAX_KINDS], nkinds: usize, keep_fr
         let Some(v) = sift_maint::progress_fmt::pick_oldest_victim(&oldest[..nkinds], keep_from) else {
             return Ok(false);
         };
-        let (before, kind) = CACHE.with(|c| {
-            let s = c.borrow();
-            (s.total_bytes, s.kinds[v])
-        });
+        let (before, kind) = CACHE.with_data(|s| (s.total_bytes, s.kinds[v]));
         if !sift_r3_host_cache_call_evict_one(&*kind)? {
             return Ok(false);
         }
-        let after = CACHE.with(|c| {
-            let mut s = c.borrow_mut();
+        let after = CACHE.with_data(|s| {
             s.evictions[v] += 1;
             s.total_bytes
         });
@@ -128,26 +120,23 @@ fn evict_oldest(oldest: &mut [u64; SIFT_CACHE_MAX_KINDS], nkinds: usize, keep_fr
     }
 }
 fn evict_to(limit: usize, keep_from: u64) -> Result<bool, SiftError> {
-    let (nkinds, kinds_snap) = CACHE.with(|c| {
-        let s = c.borrow();
-        (s.nkinds, s.kinds)
-    });
+    let (nkinds, kinds_snap) = CACHE.with_data(|s| (s.nkinds, s.kinds));
     let mut oldest = [u64::MAX; SIFT_CACHE_MAX_KINDS];
     for i in 0..nkinds {
         oldest[i] = sift_r3_host_cache_call_oldest(unsafe { &*kinds_snap[i] })?;
     }
-    CACHE.with(|c| c.borrow_mut().evicting = true);
+    CACHE.with_data(|s| s.evicting = true);
     let res = (|| -> Result<bool, SiftError> {
         if sift_r3_host_cache_stress() {
             while evict_oldest(&mut oldest, nkinds, keep_from)? {}
         }
         let mut fits = true;
-        while fits && CACHE.with(|c| c.borrow().total_bytes > limit) {
+        while fits && CACHE.with_data(|s| s.total_bytes > limit) {
             fits = evict_oldest(&mut oldest, nkinds, keep_from)?;
         }
         Ok(fits)
     })();
-    CACHE.with(|c| c.borrow_mut().evicting = false);
+    CACHE.with_data(|s| s.evicting = false);
     res
 }
 fn make_room(need: usize, keep_from: u64) -> Result<bool, SiftError> {
@@ -161,8 +150,7 @@ fn make_room(need: usize, keep_from: u64) -> Result<bool, SiftError> {
             limit /= 2;
         }
         let mut fits = need <= limit;
-        let need_reconcile = CACHE.with(|c| {
-            let mut s = c.borrow_mut();
+        let need_reconcile = CACHE.with_data(|s| {
             if need == 0 {
                 s.unseen_commits = if gained > 0 { 0 } else { s.unseen_commits + 1 };
             }
@@ -175,23 +163,23 @@ fn make_room(need: usize, keep_from: u64) -> Result<bool, SiftError> {
         if sift_r3_host_cache_stress() {
             let _ = evict_to(if fits { limit - need } else { 0 }, keep_from)?;
         }
-        let total = CACHE.with(|c| c.borrow().total_bytes);
+        let total = CACHE.with_data(|s| s.total_bytes);
         if fits && total > limit - need {
             fits = evict_to(limit - need, keep_from)?;
         } else if pressure == SIFT_ADMIT_DENY && total > 0 {
             let _ = evict_to(0, keep_from)?;
         }
-        let cur_total = CACHE.with(|c| c.borrow().total_bytes);
+        let cur_total = CACHE.with_data(|s| s.total_bytes);
         if !sift_shm_backend_cache_reserve(if fits { cur_total + need } else { cur_total }) {
             fits = false;
             if cur_total > 0 {
                 let _ = evict_to(0, keep_from)?;
-                let after_total = CACHE.with(|c| c.borrow().total_bytes);
+                let after_total = CACHE.with_data(|s| s.total_bytes);
                 let _ = sift_shm_backend_cache_reserve(after_total);
             }
         }
         if fits && need > 0 {
-            CACHE.with(|c| c.borrow_mut().unseen_room += need);
+            CACHE.with_data(|s| s.unseen_room += need);
         }
         trim_reclaimed();
         Ok(fits)
@@ -207,7 +195,7 @@ pub unsafe fn sift_rs_r3_cache_room(need: usize, out_ok: *mut bool, err: *mut Si
     }
 }
 pub unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
-    let keep_from = CACHE.with(|c| c.borrow().clock_now);
+    let keep_from = CACHE.with_data(|s| s.clock_now);
     match make_room(0, keep_from) {
         Ok(ok) => {
             unsafe { *out_ok = ok };
@@ -218,15 +206,12 @@ pub unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -
 }
 fn evict_all_kinds() -> Result<(), SiftError> {
     let _ = cache_sync_fast()?;
-    let (before, nkinds, kinds_snap) = CACHE.with(|c| {
-        let s = c.borrow();
-        (s.total_bytes, s.nkinds, s.kinds)
-    });
+    let (before, nkinds, kinds_snap) = CACHE.with_data(|s| (s.total_bytes, s.nkinds, s.kinds));
     for i in 0..(nkinds * 2) {
         sift_r3_host_cache_call_evict_all(unsafe { &*kinds_snap[i % nkinds] })?;
     }
     let _ = cache_sync_fast()?;
-    let after = CACHE.with(|c| c.borrow().total_bytes);
+    let after = CACHE.with_data(|s| s.total_bytes);
     note_reclaimed(before, after);
     Ok(())
 }
@@ -234,8 +219,7 @@ pub(crate) fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let limit = sift_cache_limit_bytes();
         sift_colz_cctx_release();
-        let (used, has_root) = CACHE.with(|c| {
-            let mut s = c.borrow_mut();
+        let (used, has_root) = CACHE.with_data(|s| {
             let u = s.clock_now != s.xact_floor;
             s.xact_floor = s.clock_now;
             (u, s.cache_root.is_some())
@@ -244,31 +228,28 @@ pub(crate) fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
             if let Err(e) = cache_sync_fast() {
                 return write_error(err, &e);
             }
-            let need_rec = CACHE.with(|c| {
-                let s = c.borrow();
-                s.unseen_room > 0 || s.unseen_commits > 0
-            });
+            let need_rec = CACHE.with_data(|s| s.unseen_room > 0 || s.unseen_commits > 0);
             if need_rec && let Err(e) = cache_reconcile() {
                 return write_error(err, &e);
             }
-            if CACHE.with(|c| c.borrow().total_bytes > limit)
+            if CACHE.with_data(|s| s.total_bytes > limit)
                 && let Err(e) = evict_to(limit, u64::MAX)
             {
                 return write_error(err, &e);
             }
-            let cur = CACHE.with(|c| c.borrow().total_bytes);
+            let cur = CACHE.with_data(|s| s.total_bytes);
             if !sift_shm_backend_cache_reserve(cur) && cur > 0 {
                 if let Err(e) = evict_to(0, u64::MAX) {
                     return write_error(err, &e);
                 }
-                let after = CACHE.with(|c| c.borrow().total_bytes);
+                let after = CACHE.with_data(|s| s.total_bytes);
                 let _ = sift_shm_backend_cache_reserve(after);
             }
         } else {
-            let cur = CACHE.with(|c| c.borrow().total_bytes);
+            let cur = CACHE.with_data(|s| s.total_bytes);
             let _ = sift_shm_backend_cache_reserve(cur);
         }
-        CACHE.with(|c| c.borrow_mut().reclaimed = 0);
+        CACHE.with_data(|s| s.reclaimed = 0);
         if sift_mem_idle_trim_due() {
             sift_colz_thread_fini();
             sift_mem_trim_idle(CACHE_IDLE_TRIM_FREE_BYTES);
@@ -277,8 +258,7 @@ pub(crate) fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
     }
 }
 pub(crate) fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftStatus {
-    let keep = CACHE.with(|c| {
-        let mut s = c.borrow_mut();
+    let keep = CACHE.with_data(|s| {
         if s.cache_root.is_none() || s.evicting {
             return None;
         }
@@ -291,24 +271,21 @@ pub(crate) fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftSt
     let res = (|| -> Result<(), SiftError> {
         evict_all_kinds()?;
         cache_reconcile()?;
-        CACHE.with(|c| c.borrow_mut().unseen_room = keep);
+        CACHE.with_data(|s| s.unseen_room = keep);
         Ok(())
     })();
-    CACHE.with(|c| c.borrow_mut().evicting = false);
+    CACHE.with_data(|s| s.evicting = false);
     if let Err(e) = res {
         return unsafe { write_error(err, &e) };
     }
-    let total_plus = CACHE.with(|c| {
-        let s = c.borrow();
-        s.total_bytes + s.unseen_room
-    });
+    let total_plus = CACHE.with_data(|s| s.total_bytes + s.unseen_room);
     let _ = unsafe { sift_shm_backend_cache_reserve(total_plus) };
     trim_reclaimed();
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        if CACHE.with(|c| c.borrow().cache_root.is_none()) {
+        if CACHE.with_data(|s| s.cache_root.is_none()) {
             let _ = sift_shm_backend_cache_reserve(0);
             return SiftStatus::Ok;
         }
@@ -319,17 +296,17 @@ pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
         if let Err(e) = cache_sync_fast() {
             return write_error(err, &e);
         }
-        let total = CACHE.with(|c| c.borrow().total_bytes);
+        let total = CACHE.with_data(|s| s.total_bytes);
         let _ = sift_shm_backend_cache_reserve(total);
         sift_mem_trim_os();
-        CACHE.with(|c| c.borrow_mut().reclaimed = 0);
+        CACHE.with_data(|s| s.reclaimed = 0);
         SiftStatus::Ok
     }
 }
 pub(crate) fn sift_rs_r3_cache_assign(newval: i32, is_explicit: bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        CACHE.with(|c| c.borrow_mut().backend_cache_explicit = is_explicit);
-        if CACHE.with(|c| c.borrow().cache_root.is_none()) {
+        CACHE.with_data(|s| s.backend_cache_explicit = is_explicit);
+        if CACHE.with_data(|s| s.cache_root.is_none()) {
             let _ = sift_shm_backend_cache_reserve(0);
             return SiftStatus::Ok;
         }
@@ -349,7 +326,7 @@ pub(crate) fn sift_rs_r3_cache_assign(newval: i32, is_explicit: bool, err: &mut 
         if let Err(e) = cache_sync_fast() {
             return write_error(err, &e);
         }
-        let total = CACHE.with(|c| c.borrow().total_bytes);
+        let total = CACHE.with_data(|s| s.total_bytes);
         let _ = sift_shm_backend_cache_reserve(total);
         trim_reclaimed();
         SiftStatus::Ok

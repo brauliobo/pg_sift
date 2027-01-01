@@ -201,7 +201,7 @@ pub(crate) fn wbuf_arena_read_impl(
 }
 #[unsafe(export_name = "sift_rs_f1_arena_rebuild_release_cb")]
 pub extern "C" fn arena_rebuild_release_cb() {
-    let Some(a) = ALOCAL.with(|c| c.borrow().arena) else {
+    let Some(a) = ALOCAL.with_data(|s| s.arena) else {
         return;
     };
     let me = my_proc_number();
@@ -225,8 +225,7 @@ pub(crate) fn wbuf_arena_rebuild_enter_impl(index: &HostRel, seg_gen: u64) -> Re
         if rel_uses_local_bufs(index) {
             return Ok((ARENA_REBUILD_NO_SLOT, -1));
         }
-        let reg = ALOCAL.with(|c| {
-            let mut st = c.borrow_mut();
+        let reg = ALOCAL.with_data(|st| {
             let was = st.registered;
             st.registered = true;
             was
@@ -259,7 +258,7 @@ pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
     if slot < 0 {
         return;
     }
-    let Some(a) = ALOCAL.with(|c| c.borrow().arena) else {
+    let Some(a) = ALOCAL.with_data(|s| s.arena) else {
         return;
     };
     let me = my_proc_number();
@@ -273,10 +272,7 @@ pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
     unsafe { arena_cv_broadcast(a.0) };
 }
 pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
-    let (a, gc_stmt) = ALOCAL.with(|c| {
-        let st = c.borrow();
-        (st.arena, st.gc_statement)
-    });
+    let (a, gc_stmt) = ALOCAL.with_data(|st| (st.arena, st.gc_statement));
     a.is_some_and(|h| unsafe {
         (*h.as_ptr()).gc_wanted && gc_stmt != sift_pg_sys::pg::GetCurrentStatementStartTimestamp()
     })
@@ -288,7 +284,7 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), SiftError> {
     unsafe {
         let (squeezed, mydb) = {
             let stmt = sift_pg_sys::pg::GetCurrentStatementStartTimestamp();
-            ALOCAL.with(|c| c.borrow_mut().gc_statement = stmt);
+            ALOCAL.with_data(|s| s.gc_statement = stmt);
             let mut guard = a.lock();
             guard.gc_wanted = false;
             let sq = guard.squeezed;

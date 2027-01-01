@@ -10,7 +10,7 @@ use crate::manifest::core_f2::{
 };
 use crate::manifest::mf::io::{CSiftManifestEntryDelta, SIFT_MC_MAX_BATCH, SiftMcPublishFn};
 use crate::manifest::pg_io::pg_call_res;
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
@@ -18,6 +18,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::sweep::OrphanHints;
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::externs::{sift_pg_tranche_new, sift_pg_tranche_register};
 use sift_pg_base::pg::{RelFields as _, guard};
 use sift_pg_base::pg_leaf;
@@ -50,9 +51,7 @@ fn dsm_try(
 /* ---- Commit Combiner DSM (`McTable`) ---- */
 static MC_TABLE: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
 static MC_TRIED: AtomicBool = AtomicBool::new(false);
-sift_pg_base::pg_backend_local! {
-    static MC_QDIR_LOC: RefCell<[u64; 4]> = const { RefCell::new([0u64; 4]) };
-}
+sift_pg_base::pg_backend_local! {}
 #[inline]
 fn mc_rel_hash64(loc: &CRelFileLocator) -> u64 {
     let a = (u64::from(loc.db_oid) << 32) | u64::from(loc.spc_oid);
@@ -64,6 +63,7 @@ fn mc_rel_hash64(loc: &CRelFileLocator) -> u64 {
     x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     x ^ (x >> 33)
 }
+static MC_QDIR_LOC: PgBackendRaw<[u64; 4]> = PgBackendRaw::new([0; 4]);
 unsafe fn mc_queue_init_cb(val: *mut c_void, arg: *mut c_void) {
     unsafe {
         let q = align_cl(val.cast::<u8>()).cast();
@@ -121,14 +121,12 @@ fn with_mc_queues(f: impl FnOnce(*mut c_void)) {
     if base.is_null() {
         return;
     }
-    MC_QDIR_LOC.with(|cell| {
-        let mut queues = cell.borrow_mut();
-        let q = queues.as_mut_ptr().cast();
-        let name = c"sift cache mc queues".as_ptr();
-        if unsafe { sift_shm_dhash_attach(q, base.add(MC_QDIR_OFF).cast(), false, name) } {
-            f(q.cast());
-        }
-    });
+    let q = MC_QDIR_LOC.as_ptr().cast();
+    let name = c"sift cache mc queues".as_ptr();
+    // SAFETY: the handle starts as zeros and lives as long as the process.
+    if unsafe { sift_shm_dhash_attach(q, base.add(MC_QDIR_OFF).cast(), false, name) } {
+        f(q.cast());
+    }
 }
 unsafe extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
     with_mc_queues(|q| unsafe {
@@ -226,22 +224,17 @@ pub(crate) unsafe fn combine_submit_try(
         };
         let loc = (*rel).locator();
         let mut qpin = None;
-        MC_QDIR_LOC.with(|cell| {
-            let mut q = cell.borrow_mut();
+        {
+            let q = MC_QDIR_LOC.as_ptr();
             let mut tranche = *base.cast::<core::ffi::c_int>();
-            if sift_shm_dhash_attach(
-                q.as_mut_ptr().cast(),
-                base.add(MC_QDIR_OFF).cast(),
-                true,
-                c"sift cache mc queues".as_ptr(),
-            ) {
+            if sift_shm_dhash_attach(q.cast(), base.add(MC_QDIR_OFF).cast(), true, c"sift cache mc queues".as_ptr()) {
                 let init = &mut |value: &[core::cell::Cell<u8>]| {
                     mc_queue_init_cb(value.as_ptr().cast_mut().cast(), (&raw mut tranche).cast())
                 };
-                let (dir, hash) = (&*q.as_ptr().cast(), mc_rel_hash64(&loc));
+                let (dir, hash) = (&*q.cast(), mc_rel_hash64(&loc));
                 qpin = crate::host::sift_shm_dhash_pin_or_insert(dir, locator_key(&loc), hash, init);
             }
-        });
+        }
         if let Some(pin) = qpin {
             let arena = CombArenaC {
                 pool: base.add(MC_DYN_POOL_OFF).cast(),
@@ -271,10 +264,7 @@ pub(crate) unsafe fn combine_submit_try(
                 u0: SIFT_MC_SLOT_SIZE as u64,
             };
             let st = a.call(err);
-            MC_QDIR_LOC.with(|cell| {
-                let q = cell.borrow();
-                crate::host::sift_shm_dhash_unpin(&*q.as_ptr().cast(), &pin);
-            });
+            crate::host::sift_shm_dhash_unpin(&*MC_QDIR_LOC.as_ptr().cast(), &pin);
             if st == SiftStatus::Ok {
                 *out_ver = req.hdr_out;
             }

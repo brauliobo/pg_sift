@@ -299,7 +299,7 @@ unsafe fn load_snap(
                     let mut acts = empty_actions();
                     let mut lst = CPlanViewState::default();
                     let mut more = false;
-                    let cache_cx = CACHE.with(|c| c.borrow().cache_cx);
+                    let cache_cx = CACHE.with_data(|s| s.cache_cx);
                     let nact = sift_rs_plan_cache_share_card(
                         ensure_lifecycle(p_mut),
                         ensure_lifecycle(sr),
@@ -397,7 +397,7 @@ pub(super) unsafe fn build_snap(
         let sr = if let Some(sr) = s {
             let id = ensure_lifecycle(sr);
             if !sift_rs_plan_cache_is_retired(id) {
-                CACHE.with(|c| c.borrow_mut().unlink(sr));
+                CACHE.with_data(|s| s.unlink(sr));
             }
             if sift_rs_plan_cache_unlink_for_refresh(id, &mut st) {
                 sync_lifecycle(sr, &st);
@@ -430,12 +430,11 @@ pub(super) unsafe fn build_snap(
             }
             return Ok(ptr::from_ref(sr));
         }
-        let cache_cx = CACHE.with(|c| c.borrow().cache_cx);
+        let cache_cx = CACHE.with_data(|s| s.cache_cx);
         leaf::f2r_cache_adopt_in(sr.cx, cache_cx);
         let key = LocKey::of(sr.locator);
         let s_ptr = ptr::from_mut(sr);
-        CACHE.with(|c| {
-            let mut st_c = c.borrow_mut();
+        CACHE.with_data(|st_c| {
             st_c.by_loc.insert(key, s_ptr);
             st_c.touch(sr);
         });
@@ -450,7 +449,7 @@ pub(super) unsafe fn build_snap(
         }
         let committed = leaf::f2r_cache_commit();
         if !committed {
-            CACHE.with(|c| c.borrow_mut().unlink(sr));
+            CACHE.with_data(|s| s.unlink(sr));
             if sift_rs_plan_cache_mark_private(ensure_lifecycle(sr), true, &mut st) {
                 sync_lifecycle(sr, &st);
             }

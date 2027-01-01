@@ -32,6 +32,7 @@ use sift_f2_part::store::state::{
     StoreAttField, StoreXactLookup, StoreXactSlot, StoreXactTable, compute_att_sig, compute_idx_sig,
 };
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::xact;
 use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
 #[derive(Default)]
@@ -47,7 +48,7 @@ struct StoreFastState {
     fast_ptr: usize,
 }
 sift_pg_base::pg_backend_local! {
-    static STORE_CACHE: RefCell<StoreCacheTable> = RefCell::new(StoreCacheTable::new());
+    static STORE_CACHE: StateCell<StoreCacheTable> = StateCell::new(StoreCacheTable::new());
     static STORE_XACT: RefCell<StoreXactTable> = const { RefCell::new(StoreXactTable::new()) };
     static STORE_FAST: RefCell<StoreFastState> = RefCell::new(StoreFastState::default());
 }
@@ -207,7 +208,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
                 return Ok(ptr_s);
             }
             let tick = sift_cache_tick();
-            let h = STORE_CACHE.with(|c| c.borrow_mut().touch(relid, tick));
+            let h = STORE_CACHE.with_data(|s| s.touch(relid, tick));
             if h == ptr_s as usize {
                 STORE_FAST.with(|f| f.borrow_mut().fast_tick = tick);
                 return Ok(ptr_s);
@@ -220,15 +221,14 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             let b = f.borrow();
             (b.att_gen, b.idx_gen)
         });
-        let probe = STORE_CACHE.with(|c| c.borrow().probe(relid, ag_cur, ig_cur));
+        let probe = STORE_CACHE.with_data(|s| s.probe(relid, ag_cur, ig_cur));
         let mut hit = false;
         match probe {
             StoreCacheProbe::Miss => {}
             StoreCacheProbe::Hit(_) => hit = true,
             StoreCacheProbe::NeedsVerify { need_att, need_idx, att_sig, idx_sig } => {
                 let (ag2, ig2, stale) = verify_stale(&*rel, need_att, need_idx, att_sig, idx_sig)?;
-                let (still_present, dropped) = STORE_CACHE.with(|c| {
-                    let mut tbl = c.borrow_mut();
+                let (still_present, dropped) = STORE_CACHE.with_data(|tbl| {
                     if stale { (false, tbl.remove(relid)) } else { (tbl.update_gens(relid, ag2, ig2), None) }
                 });
                 if let Some(d) = dropped {
@@ -239,7 +239,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         }
         if hit {
             let tick = sift_cache_tick();
-            let h = STORE_CACHE.with(|c| c.borrow_mut().touch(relid, tick));
+            let h = STORE_CACHE.with_data(|s| s.touch(relid, tick));
             STORE_FAST.with(|f| {
                 let mut b = f.borrow_mut();
                 b.fast_relid = relid;
@@ -283,8 +283,8 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         op_dispatch::adopt_cache(cx.cast())?;
         let tick = sift_cache_tick();
         let (relhash, is_index) = rel_hash_and_is_index(&*rel, &*(s));
-        STORE_CACHE.with(|c| {
-            c.borrow_mut().insert(StoreCacheSlot {
+        STORE_CACHE.with_data(|cache| {
+            cache.insert(StoreCacheSlot {
                 relid,
                 handle: s as usize,
                 ctx: cx as usize,
@@ -299,7 +299,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         });
         let cmt_committed = op_dispatch::commit_cache()?;
         if !cmt_committed {
-            let dropped = STORE_CACHE.with(|c| c.borrow_mut().remove_if_handle(relid, s as usize));
+            let dropped = STORE_CACHE.with_data(|cache| cache.remove_if_handle(relid, s as usize));
             if let Some(d) = dropped {
                 drop_slot_ctx(d.ctx, d.tick);
             }
@@ -384,7 +384,7 @@ unsafe fn packers_build(rel: &sift_abi::HostRel, store: *mut CSiftF2Store) -> Re
         op_dispatch::resync_cache(cx.cast())?;
         let cmt_committed = op_dispatch::commit_cache()?;
         if !cmt_committed {
-            let dropped = STORE_CACHE.with(|c| c.borrow_mut().remove_if_handle(relid, store as usize));
+            let dropped = STORE_CACHE.with_data(|s| s.remove_if_handle(relid, store as usize));
             if let Some(d) = dropped {
                 drop_slot_ctx(d.ctx, d.tick);
             }
@@ -395,7 +395,7 @@ unsafe fn packers_build(rel: &sift_abi::HostRel, store: *mut CSiftF2Store) -> Re
 pub unsafe extern "C" fn sift_rs_store_invalidate(hashvalue: u32) {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     STORE_XACT.with(|t| t.borrow_mut().invalidate(hashvalue));
-    let removed = STORE_CACHE.with(|c| c.borrow_mut().invalidate(hashvalue));
+    let removed = STORE_CACHE.with_data(|s| s.invalidate(hashvalue));
     for d in removed {
         drop_slot_ctx(d.ctx, d.tick);
     }
@@ -412,7 +412,7 @@ pub(crate) fn sift_rs_store_subxact_end(is_commit: bool, my_subid: u32, parent_s
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_oldest(_ctx: *mut c_void) -> u64 {
-    let old = STORE_CACHE.with(|c| c.borrow().oldest());
+    let old = STORE_CACHE.with_data(|s| s.oldest());
     match old {
         Some(s) if !sift_cache_used_in_xact(s.tick) => s.tick,
         _ => u64::MAX,
@@ -420,12 +420,12 @@ pub unsafe extern "C" fn sift_rs_store_oldest(_ctx: *mut c_void) -> u64 {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_evict_one(_ctx: *mut c_void) -> bool {
-    let old = STORE_CACHE.with(|c| c.borrow().oldest());
+    let old = STORE_CACHE.with_data(|s| s.oldest());
     let Some(s) = old else { return false };
     if sift_cache_used_in_xact(s.tick) {
         return false;
     }
-    let dropped = STORE_CACHE.with(|c| c.borrow_mut().remove(s.relid));
+    let dropped = STORE_CACHE.with_data(|cache| cache.remove(s.relid));
     let Some(d) = dropped else { return false };
     drop_slot_ctx(d.ctx, d.tick);
     true
@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {
     run_store(ptr::null_mut(), (), || op_dispatch::invalidate(relid));
 }
 pub fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store {
-    STORE_CACHE.with(|c| c.borrow().cached_handle(relid) as *mut CSiftF2Store)
+    STORE_CACHE.with_data(|s| s.cached_handle(relid) as *mut CSiftF2Store)
 }
 pub unsafe fn sift_f2_store_from_oid(relid: u32) -> *mut CSiftF2Store {
     run_store(ptr::null_mut(), ptr::null_mut(), || store_from_oid_impl(relid))

@@ -130,6 +130,126 @@ impl<T: fmt::Debug> fmt::Debug for PgBackendCell<T> {
     }
 }
 
+/// State that no borrow leaves. Its closures cannot call PostgreSQL, which `rust-exit-borrow.py` checks, so a
+/// callback that PostgreSQL runs always finds it free.
+#[derive(Debug, Default)]
+pub struct StateCell<T>(RefCell<T>);
+
+impl<T> StateCell<T> {
+    pub const fn new(value: T) -> Self {
+        Self(RefCell::new(value))
+    }
+
+    /// Reads or changes the state. `f` works on the value alone and cannot keep a reference to it.
+    #[inline]
+    pub fn with_data<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        f(&mut self.0.borrow_mut())
+    }
+
+    /// Puts `value` in place and returns what was there, to be worked on or dropped outside the cell.
+    #[inline]
+    pub fn replace(&self, value: T) -> T {
+        self.0.replace(value)
+    }
+
+    #[inline]
+    pub fn take(&self) -> T
+    where
+        T: Default,
+    {
+        self.0.take()
+    }
+}
+
+macro_rules! forward_state {
+    ($cell:ident, $inner:ident) => {
+        impl<T> $cell<StateCell<T>> {
+            #[inline]
+            #[track_caller]
+            pub fn with_data<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+                self.$inner().with_data(f)
+            }
+
+            #[inline]
+            #[track_caller]
+            pub fn replace(&self, value: T) -> T {
+                self.$inner().replace(value)
+            }
+
+            #[inline]
+            #[track_caller]
+            pub fn take(&self) -> T
+            where
+                T: Default,
+            {
+                self.$inner().take()
+            }
+        }
+    };
+}
+
+forward_state!(PgBackendCell, state);
+forward_state!(PgBackendLazy, get_or_init);
+
+impl<T> PgBackendCell<StateCell<T>> {
+    #[inline]
+    const fn state(&self) -> &StateCell<T> {
+        &self.0
+    }
+}
+
+impl<T> PgBackendTls<StateCell<T>> {
+    #[inline]
+    #[track_caller]
+    pub fn with_data<R>(&'static self, f: impl FnOnce(&mut T) -> R) -> R {
+        LocalKey::with(self, |state| state.with_data(f))
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn replace(&'static self, value: T) -> T {
+        LocalKey::with(self, |state| state.replace(value))
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn take(&'static self) -> T
+    where
+        T: Default,
+    {
+        LocalKey::with(self, StateCell::take)
+    }
+}
+
+/// The same methods for a `StateCell` in a plain `thread_local!`.
+pub trait LocalState<T> {
+    fn with_data<R>(&'static self, f: impl FnOnce(&mut T) -> R) -> R;
+    fn replace(&'static self, value: T) -> T;
+    fn take(&'static self) -> T
+    where
+        T: Default;
+}
+
+impl<T> LocalState<T> for LocalKey<StateCell<T>> {
+    #[inline]
+    fn with_data<R>(&'static self, f: impl FnOnce(&mut T) -> R) -> R {
+        self.with(|state| state.with_data(f))
+    }
+
+    #[inline]
+    fn replace(&'static self, value: T) -> T {
+        self.with(|state| state.replace(value))
+    }
+
+    #[inline]
+    fn take(&'static self) -> T
+    where
+        T: Default,
+    {
+        self.with(StateCell::take)
+    }
+}
+
 /// Direct static lazily-initialized cell for non-`const` single-threaded PG
 /// backend state (such as `RefCell<HashMap<..>>`).
 pub struct PgBackendLazy<T> {

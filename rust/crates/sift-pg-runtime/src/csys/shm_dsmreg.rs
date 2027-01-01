@@ -1,11 +1,11 @@
 //! The registry of shared tables: which segment holds the table of a name, for this build of the library.
 
 use crate::crt::vis_dsm::{self as host, AddinLock};
-use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::StateCell;
 pub use sift_pg_table::types::SiftDsmInitFn;
 use sift_shm::SIFT_DSM_CODE_ID_BYTES;
 use sift_shm::dsmreg::{
@@ -43,8 +43,8 @@ struct Local {
 }
 
 sift_pg_base::pg_backend_local! {
-    static LOCAL: RefCell<Local> = const {
-        RefCell::new(Local {
+    static LOCAL: StateCell<Local> = const {
+        StateCell::new(Local {
             no_room: None,
             directory: None,
             #[cfg(feature = "testing")]
@@ -80,25 +80,25 @@ pub(crate) unsafe fn sift_rs_dsm_dir_init(dir: *mut DsmDir) {
 }
 
 pub(crate) fn no_room() -> NoRoom {
-    LOCAL.with_borrow(|local| local.no_room.clone()).unwrap_or_else(|| NoRoom::new(c"", None))
+    LOCAL.with_data(|local| local.no_room.clone()).unwrap_or_else(|| NoRoom::new(c"", None))
 }
 
 fn note_no_room(why: &CStr, hint: Option<&CStr>) {
-    LOCAL.with_borrow_mut(|local| local.no_room = Some(NoRoom::new(why, hint)));
+    LOCAL.with_data(|local| local.no_room = Some(NoRoom::new(why, hint)));
 }
 
 /// The text stays valid until this process fails to get another table.
 pub extern "C" fn sift_dsm_why() -> *const c_char {
-    LOCAL.with_borrow(|local| local.no_room.as_ref().map_or(c"".as_ptr(), |no_room| no_room.why.as_ptr()))
+    LOCAL.with_data(|local| local.no_room.as_ref().map_or(c"".as_ptr(), |no_room| no_room.why.as_ptr()))
 }
 
 fn directory_segment() -> Result<Option<&'static DsmDir>, SiftError> {
-    if let Some(directory) = LOCAL.with_borrow(|local| local.directory) {
+    if let Some(directory) = LOCAL.with_data(|local| local.directory) {
         return Ok(Some(directory));
     }
     match host::directory_segment()? {
         Ok(directory) => {
-            LOCAL.with_borrow_mut(|local| local.directory = Some(directory));
+            LOCAL.with_data(|local| local.directory = Some(directory));
             Ok(Some(directory))
         }
         Err(why) => {
@@ -146,7 +146,7 @@ fn hold(entry: &'static DsmDirEnt) -> Result<*mut c_void, SiftError> {
 
 fn note_held(_entry: &'static DsmDirEnt) {
     #[cfg(feature = "testing")]
-    LOCAL.with_borrow_mut(|local| local.last_held = Some(_entry));
+    LOCAL.with_data(|local| local.last_held = Some(_entry));
 }
 
 /// The table `name` of `size` bytes, made if there is none. Null when the server has no room for it; [`no_room`]
@@ -235,7 +235,12 @@ pub fn find(name: &CStr, build: &CStr) -> Result<Option<(*mut c_void, usize)>, S
 }
 
 fn mapped_bytes() -> Option<&'static [DsmDynBytes; DSM_DYN_MAX]> {
-    LOCAL.with_borrow_mut(|local| *local.mapped_bytes.get_or_insert_with(host::mapped_bytes_table))
+    if let Some(found) = LOCAL.with_data(|local| local.mapped_bytes) {
+        return found;
+    }
+    let table = host::mapped_bytes_table();
+    LOCAL.with_data(|local| local.mapped_bytes = Some(table));
+    table
 }
 
 /// Notes how many bytes the table `name` has mapped besides its segment.
@@ -287,7 +292,7 @@ pub(crate) fn handle_of(entry: &DsmDirEnt) -> u32 {
 /// Counts one user too many for the last table. False when this process has none.
 #[cfg(feature = "testing")]
 pub(crate) fn test_leak_user() -> bool {
-    let last = LOCAL.with_borrow(|local| local.last_held);
+    let last = LOCAL.with_data(|local| local.last_held);
     last.inspect(|entry| _ = entry.users.fetch_add(1, Ordering::Relaxed)).is_some()
 }
 

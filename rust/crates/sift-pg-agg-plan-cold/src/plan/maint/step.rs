@@ -12,9 +12,10 @@ use sift_maint::step_policy::{
 pub use sift_maint::types::{SkipReason, StepOutcome};
 use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_DEFER_STARVE_US, SIFT_TIER_P2};
 use sift_pg_base::abi::engine::CSiftSegEntry;
+use sift_pg_base::backend_cell::StateCell;
 sift_pg_base::pg_backend_local! {
     static STEP_WATCH: RefCell<StepLockWatch> = const { RefCell::new(StepLockWatch::new()) };
-    static STEP_ACCT: RefCell<StepAccountant> = const { RefCell::new(StepAccountant::new()) };
+    static STEP_ACCT: StateCell<StepAccountant> = const { StateCell::new(StepAccountant::new()) };
     static REL_HOLDS: RefCell<BackendRelHoldTable> = const { RefCell::new(BackendRelHoldTable::new()) };
     static DRAIN_STACK: RefCell<DrainHoldStack> = const { RefCell::new(DrainHoldStack::new()) };
 }
@@ -90,13 +91,13 @@ pub fn sift_rs_maint_build_matches(build: &[c_char], local_build: &[c_char]) -> 
     true
 }
 pub fn sift_rs_maint_acct_end(peak_aux_out: &mut c_int) -> bool {
-    let (was, peak) = STEP_ACCT.with(|a| a.borrow_mut().end());
+    let (was, peak) = STEP_ACCT.with_data(|s| s.end());
     *peak_aux_out = peak;
     was
 }
 /// Ends the accounting of a step: whether one ran, when it began, what it wrote and where the WAL was.
 pub fn sift_rs_maint_acct_stop_paced() -> (bool, i64, u64, u64) {
-    STEP_ACCT.with(|a| a.borrow_mut().stop_paced())
+    STEP_ACCT.with_data(|s| s.stop_paced())
 }
 /// What the current step has done so far.
 #[derive(Clone, Copy, Debug)]
@@ -112,19 +113,16 @@ pub struct StepSnapshot {
     pub horizon: u64,
 }
 pub fn sift_rs_maint_acct_snapshot(cur_wal: u64) -> StepSnapshot {
-    STEP_ACCT.with(|cell| {
-        let a = cell.borrow();
-        StepSnapshot {
-            stepping: a.stepping,
-            phase: a.phase,
-            done: a.done,
-            total: a.total,
-            written: a.written,
-            objects: a.objects,
-            wal_delta: a.wal_delta(cur_wal),
-            aux_workers: a.aux_workers,
-            horizon: a.unsettled_horizon,
-        }
+    STEP_ACCT.with_data(|a| StepSnapshot {
+        stepping: a.stepping,
+        phase: a.phase,
+        done: a.done,
+        total: a.total,
+        written: a.written,
+        objects: a.objects,
+        wal_delta: a.wal_delta(cur_wal),
+        aux_workers: a.aux_workers,
+        horizon: a.unsettled_horizon,
     })
 }
 pub fn sift_rs_maint_blocker_slug(
@@ -254,31 +252,31 @@ pub fn sift_rs_drain_stack_push(db: u32) -> bool {
     DRAIN_STACK.with(|s| s.borrow_mut().push(db))
 }
 pub fn sift_rs_maint_acct_begin(wal_bytes: u64) -> bool {
-    STEP_ACCT.with(|a| a.borrow_mut().begin(wal_bytes))
+    STEP_ACCT.with_data(|s| s.begin(wal_bytes))
 }
 pub fn sift_rs_maint_acct_set_stage(phase: u32, done: u64, total: u64) -> bool {
-    STEP_ACCT.with(|a| a.borrow_mut().set_stage(phase, done, total))
+    STEP_ACCT.with_data(|s| s.set_stage(phase, done, total))
 }
 pub fn sift_rs_maint_acct_set_phase(phase: u32) -> bool {
-    STEP_ACCT.with(|a| a.borrow_mut().set_phase(phase))
+    STEP_ACCT.with_data(|s| s.set_phase(phase))
 }
 pub fn sift_rs_maint_acct_note_objects(bytes: u64) -> bool {
-    STEP_ACCT.with(|a| a.borrow_mut().note_objects(bytes))
+    STEP_ACCT.with_data(|s| s.note_objects(bytes))
 }
 pub fn sift_rs_maint_acct_note_aux_workers(change: c_int) -> bool {
-    STEP_ACCT.with(|a| a.borrow_mut().note_aux_workers(change))
+    STEP_ACCT.with_data(|s| s.note_aux_workers(change))
 }
 pub fn sift_rs_maint_acct_active() -> bool {
-    STEP_ACCT.with(|a| a.borrow().accounting)
+    STEP_ACCT.with_data(|s| s.accounting)
 }
 pub fn sift_rs_maint_acct_progressed() -> bool {
-    STEP_ACCT.with(|a| a.borrow().progressed())
+    STEP_ACCT.with_data(|s| s.progressed())
 }
 pub fn sift_rs_maint_acct_step_bytes(cur_wal: u64) -> u64 {
-    STEP_ACCT.with(|a| a.borrow().step_bytes(cur_wal))
+    STEP_ACCT.with_data(|s| s.step_bytes(cur_wal))
 }
 pub fn sift_rs_maint_acct_budget_spent(budget: u64, cur_wal: u64) -> bool {
-    STEP_ACCT.with(|a| a.borrow_mut().budget_spent(budget, cur_wal))
+    STEP_ACCT.with_data(|s| s.budget_spent(budget, cur_wal))
 }
 pub fn sift_rs_maint_acct_can_write(
     budget: u64,
@@ -288,16 +286,16 @@ pub fn sift_rs_maint_acct_can_write(
     cur_wal: u64,
     commit: bool,
 ) -> bool {
-    STEP_ACCT.with(|a| a.borrow_mut().can_write(budget, bytes, indivisible, started, cur_wal, commit))
+    STEP_ACCT.with_data(|s| s.can_write(budget, bytes, indivisible, started, cur_wal, commit))
 }
 pub fn sift_rs_maint_acct_skip_of(outcome: u32) -> u32 {
-    STEP_ACCT.with(|a| a.borrow().skip_of(outcome))
+    STEP_ACCT.with_data(|s| s.skip_of(outcome))
 }
 pub fn sift_rs_maint_acct_finalize_outcome(raw_outcome: u32, lock_yielded: bool, cap_yielded: bool) -> u32 {
-    STEP_ACCT.with(|a| a.borrow_mut().finalize_outcome(raw_outcome, lock_yielded, cap_yielded))
+    STEP_ACCT.with_data(|s| s.finalize_outcome(raw_outcome, lock_yielded, cap_yielded))
 }
 pub fn sift_rs_maint_acct_take_last_yielded() -> bool {
-    STEP_ACCT.with(|a| a.borrow_mut().take_last_yielded())
+    STEP_ACCT.with_data(|s| s.take_last_yielded())
 }
 pub fn sift_rs_maint_page_write_cost(pages: u64, needs_wal: bool, blcksz: u64, xlog_image: u64) -> u64 {
     page_write_cost(pages, needs_wal, blcksz, xlog_image)
@@ -343,14 +341,14 @@ pub fn sift_rs_vac_holds_promote_subxact(my_subid: u32, parent_subid: u32) {
     REL_HOLDS.with(|t| t.borrow_mut().promote_subxact(my_subid, parent_subid));
 }
 pub fn sift_rs_maint_acct_start_paced(started_at: i64) {
-    STEP_ACCT.with(|a| a.borrow_mut().start_paced(started_at));
+    STEP_ACCT.with_data(|s| s.start_paced(started_at));
 }
 pub fn sift_rs_maint_acct_note_written(bytes: u64) {
-    STEP_ACCT.with(|a| a.borrow_mut().note_written(bytes));
+    STEP_ACCT.with_data(|s| s.note_written(bytes));
 }
 pub fn sift_rs_maint_acct_note_cut() {
-    STEP_ACCT.with(|a| a.borrow_mut().note_cut());
+    STEP_ACCT.with_data(|s| s.note_cut());
 }
 pub fn sift_rs_maint_acct_note_skip(why: u32, horizon: u64) {
-    STEP_ACCT.with(|a| a.borrow_mut().note_skip(why, horizon));
+    STEP_ACCT.with_data(|s| s.note_skip(why, horizon));
 }

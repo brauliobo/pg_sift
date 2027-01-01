@@ -16,7 +16,7 @@ use crate::maint::pg;
 use crate::runtime::maint::policy::{
     sift_rs_vacuum_parallel_defer, sift_rs_vacuum_rewrite_budget, sift_rs_vacuum_rewrite_cap,
 };
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -29,6 +29,7 @@ use sift_maint::shm_defer::SIFT_MK_BM25_MERGE;
 use sift_pg_agg_plan_cold::plan::maint::orch::sift_rs_mops_promote_locked;
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
 use sift_pg_agg_plan_cold::plan::maint::step::sift_maint_step_cold_admitted;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::{PgMcxtGuard, RelFields, externs, mcxt, pg_try_call};
 use sift_pg_f2_storage::storage::common::{pg_alloc_cur, pg_mcxt_delete};
 #[repr(C)]
@@ -67,7 +68,7 @@ struct OwedRun<'a> {
     index: &'a HostRel,
 }
 sift_pg_base::pg_backend_local! {
-    static VAC_OWED: RefCell<Vec<OwedItem>> = const { RefCell::new(Vec::new()) };
+    static VAC_OWED: StateCell<Vec<OwedItem>> = const { StateCell::new(Vec::new()) };
     static OWED_HOOKED: Cell<bool> = const { Cell::new(false) };
 }
 pub fn host_vac_ops_flags(ops: &HostMaintOps) -> (bool, bool) {
@@ -338,7 +339,7 @@ pub unsafe extern "C" fn sift_rs_maint_owed_space_cb(arg: *mut c_void) {
     }
 }
 pub unsafe extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
-    let due = VAC_OWED.with(|v| core::mem::take(&mut *v.borrow_mut()));
+    let due = VAC_OWED.take();
     if event != XACT_EVENT_PRE_COMMIT || due.is_empty() {
         return;
     }
@@ -370,8 +371,8 @@ fn owe(
             let (index, heap) = (&*i.index.cast::<HostRel>(), &*i.heaprel.cast::<HostRel>());
             (index.oid(), heap.oid(), i.message_level)
         };
-        VAC_OWED.with(|v| {
-            v.borrow_mut().push(OwedItem { index: idx_oid, heap: heap_oid, message_level: msg_lvl, space, arg });
+        VAC_OWED.with_data(|s| {
+            s.push(OwedItem { index: idx_oid, heap: heap_oid, message_level: msg_lvl, space, arg });
         });
         if !OWED_HOOKED.with(Cell::get) {
             pg::xact_callback(0)?;

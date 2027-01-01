@@ -8,10 +8,11 @@ mod runs;
 pub mod stage_exports;
 pub mod updates;
 
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_pg_base::backend_cell::StateCell;
 use std::rc::Rc;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -70,7 +71,7 @@ static SPEC_LAST_GEN: AtomicU64 = AtomicU64::new(0);
 
 sift_pg_base::pg_backend_local! {
     static STAGES_END: Cell<bool> = const { Cell::new(false) };
-    static STAGES: RefCell<Vec<*mut CTxnStage>> = const { RefCell::new(Vec::new()) };
+    static STAGES: StateCell<Vec<*mut CTxnStage>> = const { StateCell::new(Vec::new()) };
     static HELD: Rc<Cell<u64>> = Rc::default();
 }
 
@@ -153,7 +154,7 @@ fn host_mem_set(st: &mut CTxnStage, bytes: u64) {
 
 fn stage_find(loc: &CRelFileLocator) -> *mut CTxnStage {
     let is_of = |&&st: &&*mut CTxnStage| unsafe { (*st).locator == *loc };
-    STAGES.with(|stages| stages.borrow().iter().find(is_of).copied().unwrap_or(ptr::null_mut()))
+    STAGES.with_data(|s| s.iter().find(is_of).copied().unwrap_or(ptr::null_mut()))
 }
 
 unsafe fn stage_of(rel: &HostRel) -> *mut CTxnStage {
@@ -167,7 +168,7 @@ unsafe fn stage_of(rel: &HostRel) -> *mut CTxnStage {
 }
 
 fn stages() -> Vec<*mut CTxnStage> {
-    STAGES.with(|stages| stages.borrow().clone())
+    STAGES.with_data(|s| s.clone())
 }
 
 unsafe fn flush_stage_rows_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
@@ -209,7 +210,7 @@ unsafe fn drop_stage(st: *mut CTxnStage) -> Result<(), SiftError> {
         host_mem_set(&mut *st, 0);
         sift_cdi_cache_free(st);
         free_parts((*st).rows.take());
-        STAGES.with(|stages| stages.borrow_mut().retain(|&other| other != st));
+        STAGES.with_data(|s| s.retain(|&other| other != st));
         pg_mcxt_delete((*st).cx);
     }
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);

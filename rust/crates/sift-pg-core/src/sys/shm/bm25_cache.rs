@@ -1,5 +1,6 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
+use sift_pg_base::backend_cell::StateCell;
 use sift_shm::RelFileLocator;
 use std::collections::{HashMap, VecDeque};
 #[inline]
@@ -133,7 +134,7 @@ impl SegCacheState {
     }
 }
 sift_pg_base::pg_backend_local! {
-    static SEG_CACHE: RefCell<SegCacheState> = RefCell::default();
+    static SEG_CACHE: StateCell<SegCacheState> = StateCell::new(Default::default());
 }
 /// An object that stays in the cache until it is unpinned.
 #[derive(Copy, Clone, Debug)]
@@ -144,8 +145,7 @@ pub struct Pinned {
     pub ready: bool,
 }
 pub fn sift_rs_segcache_lookup_pin(key: &SegKey, tick: u64) -> Option<Pinned> {
-    SEG_CACHE.with(|cache| {
-        let cache = &mut *cache.borrow_mut();
+    SEG_CACHE.with_data(|cache| {
         let handle = *cache.by_key.get(key)?;
         let ent = cache.by_id.get_mut(&handle)?;
         ent.used = tick;
@@ -158,8 +158,7 @@ pub fn sift_rs_segcache_lookup_pin(key: &SegKey, tick: u64) -> Option<Pinned> {
     })
 }
 pub fn sift_rs_segcache_insert_pin(key: SegKey, obj: *mut c_void, tick: u64) -> Pinned {
-    SEG_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
+    SEG_CACHE.with_data(|cache| {
         cache.last_id += 1;
         let handle = cache.last_id;
         cache.bytes = cache.bytes.saturating_add(key.size);
@@ -169,16 +168,15 @@ pub fn sift_rs_segcache_insert_pin(key: SegKey, obj: *mut c_void, tick: u64) -> 
     })
 }
 pub fn sift_rs_segcache_ready(handle: u64) {
-    SEG_CACHE.with(|cache| {
-        if let Some(ent) = cache.borrow_mut().by_id.get_mut(&handle) {
+    SEG_CACHE.with_data(|s| {
+        if let Some(ent) = s.by_id.get_mut(&handle) {
             ent.ready = true;
         }
     });
 }
 /// The object if the cache does not keep it. The caller frees it.
 pub fn sift_rs_segcache_unpin(handle: u64, tick: u64) -> Option<*mut c_void> {
-    SEG_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
+    SEG_CACHE.with_data(|cache| {
         let ent = cache.by_id.get_mut(&handle)?;
         ent.pins -= 1;
         if ent.pins > 0 {
@@ -193,32 +191,24 @@ pub fn sift_rs_segcache_unpin(handle: u64, tick: u64) -> Option<*mut c_void> {
     })
 }
 pub fn sift_rs_segcache_abort_new(handle: u64) -> Option<*mut c_void> {
-    SEG_CACHE.with(|cache| cache.borrow_mut().drop_ent(handle))
+    SEG_CACHE.with_data(|s| s.drop_ent(handle))
 }
 pub fn sift_rs_segcache_oldest() -> u64 {
-    SEG_CACHE.with(|cache| {
-        let cache = cache.borrow();
-        cache.lru.front().and_then(|id| cache.by_id.get(id)).map_or(u64::MAX, |ent| ent.used)
-    })
+    SEG_CACHE.with_data(|cache| cache.lru.front().and_then(|id| cache.by_id.get(id)).map_or(u64::MAX, |ent| ent.used))
 }
 /// Removes the object that nobody used for the longest time. The caller frees it.
 pub fn sift_rs_segcache_evict_one() -> Option<*mut c_void> {
-    SEG_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
+    SEG_CACHE.with_data(|cache| {
         let oldest = *cache.lru.front()?;
         cache.drop_ent(oldest)
     })
 }
 pub fn sift_rs_segcache_has(key: &SegKey) -> bool {
-    SEG_CACHE.with(|cache| {
-        let cache = cache.borrow();
-        cache.by_key.get(key).and_then(|id| cache.by_id.get(id)).is_some_and(|ent| ent.ready)
-    })
+    SEG_CACHE.with_data(|cache| cache.by_key.get(key).and_then(|id| cache.by_id.get(id)).is_some_and(|ent| ent.ready))
 }
 /// Forgets a file. The caller frees the objects; those still in use come out of their last unpin.
 pub fn sift_rs_segcache_drop_file(file: RelFileLocator) -> Vec<*mut c_void> {
-    SEG_CACHE.with(|cache| {
-        let cache = &mut *cache.borrow_mut();
+    SEG_CACHE.with_data(|cache| {
         let mut unused = Vec::new();
         for (&id, ent) in cache.by_id.iter_mut().filter(|(_, ent)| !ent.stale && ent.key.file == file) {
             if ent.pins > 0 {
@@ -232,5 +222,5 @@ pub fn sift_rs_segcache_drop_file(file: RelFileLocator) -> Vec<*mut c_void> {
     })
 }
 pub fn sift_rs_segcache_bytes() -> usize {
-    SEG_CACHE.with(|cache| cache.borrow().bytes)
+    SEG_CACHE.with_data(|s| s.bytes)
 }

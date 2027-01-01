@@ -75,7 +75,7 @@ f2t_sql(int32 id, FunctionCallInfo fcinfo)
 	return out;
 }
 static void
-f2t_subxact_cb(void *arg)
+f2t_subtransaction_body(void *arg)
 {
 	F2tSubtransaction *c = arg;
 	SIFT_RS_CALL(NULL, sift_rs_f2_test_subxact((int32) c->kind, (Relation) c->relation, (int32) c->mode, c->check, &_sift_eb));
@@ -189,7 +189,7 @@ SiftStatus sift_f2t_payload_text(F2tPayloadText *c, SiftErrBuf *err)
 SiftStatus sift_f2t_subtransaction(F2tSubtransaction *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		ErrorData  *e = sift_run_in_subxact(f2t_subxact_cb, c, NULL, NULL, SIFT_SUBXACT_ROLLBACK);
+		ErrorData  *e = sift_run_in_subxact(f2t_subtransaction_body, c, NULL, NULL, SIFT_SUBXACT_ROLLBACK);
 		char	   *res = e ? psprintf("%s %s", unpack_sql_state(e->sqlerrcode), e->message) : "ok";
 		if (e)
 			FreeErrorData(e);

@@ -4,6 +4,7 @@
 //! a callback that fails while its memory context is reset leaves its error here when the transaction goes on.
 //! Every guard above the callback then fails with it, until it is raised as a PostgreSQL error or the transaction aborts.
 
+use crate::backend_cell::StateCell;
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -15,7 +16,7 @@ static KEEPERS: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     pub(crate) static LAST_PANIC: RefCell<String> = const { RefCell::new(String::new()) };
-    static KEPT: RefCell<Option<KeptError>> = const { RefCell::new(None) };
+    static KEPT: StateCell<Option<KeptError>> = const { StateCell::new(None) };
 }
 
 struct KeptError {
@@ -27,11 +28,13 @@ struct KeptError {
 #[cold]
 #[inline(never)]
 pub fn keep(error: SiftError) {
-    KEPT.with_borrow_mut(|slot| {
-        if slot.is_none() {
-            *slot = Some(KeptError { error, reported: false });
-            KEEPERS.fetch_add(1, Ordering::Relaxed);
-        }
+    KEPT.with(|kept| {
+        kept.with_data(|slot| {
+            if slot.is_none() {
+                *slot = Some(KeptError { error, reported: false });
+                KEEPERS.fetch_add(1, Ordering::Relaxed);
+            }
+        });
     });
 }
 
@@ -59,7 +62,7 @@ pub fn take() -> Option<SiftError> {
 #[cold]
 #[inline(never)]
 fn take_kept() -> Option<KeptError> {
-    let kept = KEPT.with_borrow_mut(Option::take);
+    let kept = KEPT.with(StateCell::take);
     if kept.is_some() {
         KEEPERS.fetch_sub(1, Ordering::Relaxed);
     }
@@ -98,13 +101,16 @@ fn settle_kept(st: SiftStatus, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     if of_postgres || matches!(st, SiftStatus::ErrHostPropagate | SiftStatus::ErrCanceled) {
         return st;
     }
-    KEPT.with_borrow_mut(|slot| match slot {
-        Some(kept) => {
-            kept.reported = true;
-            err.map_or_else(|| kept.error.status(), |eb| crate::guard::write_to(eb, &kept.error))
-        }
-        None => st,
-    })
+    let reported = KEPT.with(|kept| {
+        kept.with_data(|slot| {
+            slot.as_mut().map(|kept| {
+                kept.reported = true;
+                kept.error.clone()
+            })
+        })
+    });
+    let Some(error) = reported else { return st };
+    err.map_or_else(|| error.status(), |eb| crate::guard::write_to(eb, &error))
 }
 
 /// Runs the body of a callback whose signature has no error and whose default would lose or keep rows.

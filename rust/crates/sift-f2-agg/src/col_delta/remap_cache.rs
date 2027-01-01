@@ -121,23 +121,22 @@ impl CdRemapCache {
         self.entries.is_empty()
     }
 
-    /// Finds an up-to-date cached entry matching `(manifest_gen, cd_appends)` and open writers.
-    /// On hit, updates its LRU tick and moves it to the MRU tail.
-    pub fn find_current(
-        &mut self,
-        key: CdRemapKey,
-        manifest_gen: u64,
-        cd_appends: u64,
-        new_tick: u64,
-        writer_check: impl FnMut(u32) -> bool,
-    ) -> Option<&CdRemapEntry> {
-        let s = self.entries.get_mut(&key)?;
-        if s.manifest_gen != manifest_gen || s.cd_appends != cd_appends || !s.writers.holds(writer_check) {
-            return None;
-        }
-        s.tick = new_tick;
+    /// The writers that the answer for `key` depends on, when the entry is of this version. Their verdicts are asked for
+    /// with the cache not borrowed, and [`hit`](Self::hit) looks again.
+    pub fn writers(&self, key: CdRemapKey, manifest_gen: u64, cd_appends: u64) -> Option<RemapWriters> {
+        Some(self.current(key, manifest_gen, cd_appends)?.writers.clone())
+    }
+
+    /// The entry for `key` when it is of this version, with its LRU tick moved to `tick` at the tail.
+    pub fn hit(&mut self, key: CdRemapKey, manifest_gen: u64, cd_appends: u64, tick: u64) -> Option<&CdRemapEntry> {
+        self.current(key, manifest_gen, cd_appends)?;
+        self.entries.get_mut(&key)?.tick = tick;
         self.entries.touch(&key);
         self.entries.get(&key)
+    }
+
+    fn current(&self, key: CdRemapKey, manifest_gen: u64, cd_appends: u64) -> Option<&CdRemapEntry> {
+        self.entries.get(&key).filter(|s| s.manifest_gen == manifest_gen && s.cd_appends == cd_appends)
     }
 
     /// Returns the oldest LRU entry's tick, or `u64::MAX` when empty.

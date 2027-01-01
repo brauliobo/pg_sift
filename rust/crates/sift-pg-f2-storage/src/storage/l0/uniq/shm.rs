@@ -4,12 +4,13 @@ use crate::f2::storage::l0::uniq::{
     sift_fmix64, sift_r3_uniq_gate_abort, sift_r3_uniq_step_unlink, sift_r3_uniq_test_dsm_fail_owned,
 };
 use crate::host::segment::{SegmentKind, SharedState, attach, shortage};
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::lwlock::{LwLock, LwLockHeld, Tranche};
 use sift_pg_base::pg::{guard, xact};
 use sift_pg_sys::pg;
@@ -69,7 +70,7 @@ struct Owned {
 sift_pg_base::pg_backend_local! {
     static REGISTRY: Cell<Option<&'static Registry>> = const { Cell::new(None) };
     static WATCHED: Cell<bool> = const { Cell::new(false) };
-    static OWNED: RefCell<Vec<Owned>> = const { RefCell::new(Vec::new()) };
+    static OWNED: StateCell<Vec<Owned>> = const { StateCell::new(Vec::new()) };
 }
 #[inline]
 fn stripe_of(hash: u32) -> usize {
@@ -213,8 +214,7 @@ impl Registry {
     }
 }
 fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
-    let mut to_drop = OWNED.with(|cell| {
-        let mut owned = cell.borrow_mut();
+    let mut to_drop = OWNED.with_data(|owned| {
         if first >= owned.len() {
             return Vec::new();
         }
@@ -264,15 +264,15 @@ pub fn sift_uniq_shm_release(locator: &CRelFileLocator) {
 }
 fn end_transaction() {
     owned_release_where(0, |_| true);
-    OWNED.with(|c| c.borrow_mut().clear());
+    OWNED.with_data(|s| s.clear());
 }
 fn end_subtransaction(is_abort: bool, own: u32, parent: u32) {
-    let first = OWNED.with(|c| c.borrow().iter().rposition(|o| o.subid != own).map_or(0, |at| at + 1));
+    let first = OWNED.with_data(|s| s.iter().rposition(|o| o.subid != own).map_or(0, |at| at + 1));
     if is_abort {
         sift_r3_uniq_gate_abort();
         owned_release_where(first, |_| true);
     } else {
-        OWNED.with(|c| c.borrow_mut()[first..].iter_mut().for_each(|o| o.subid = parent));
+        OWNED.with_data(|s| s[first..].iter_mut().for_each(|o| o.subid = parent));
     }
 }
 /// # Safety
@@ -348,7 +348,7 @@ pub(crate) fn uniq_shm_reserve(k: &CUniqKey, xid: u32, tid: CItemPointerData) ->
     if sift_r3_uniq_test_dsm_fail_owned() {
         return Err(SiftError::oom("could not list the unique key entries of the transaction (test)", String::new()));
     }
-    OWNED.with(|c| c.borrow_mut().reserve(1));
+    OWNED.with_data(|s| s.reserve(1));
     let st_idx = stripe_of(k.hash);
     let (_held, link) = u.reserve_slot(st_idx)?;
     let Some(slot) = link.checked_sub(1) else { return Ok(false) };
@@ -368,7 +368,7 @@ pub(crate) fn uniq_shm_reserve(k: &CUniqKey, xid: u32, tid: CItemPointerData) ->
         u.slot[head as usize - 1].prev_slot.set(link);
     }
     let subid = xact::current_subxact();
-    OWNED.with(|c| c.borrow_mut().push(Owned { slot, stripe: st_idx as u32, xid, subid, locator: k.locator }));
+    OWNED.with_data(|s| s.push(Owned { slot, stripe: st_idx as u32, xid, subid, locator: k.locator }));
     Ok(true)
 }
 pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(out: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {

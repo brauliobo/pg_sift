@@ -7,12 +7,12 @@ use crate::crt::host::pg_syms::{self, before_shmem_exit};
 use crate::runtime::shm_budget::{
     sift_rs_admit_give, sift_rs_admit_limit_bytes, sift_rs_admit_lower, sift_rs_admit_pressure, sift_rs_admit_take,
 };
-use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_alloc::{Full, Source};
 pub use sift_pg_agg_exec::shared::sys::shm_budget::PgOnExitCb;
+use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::pg::frame::global as pg_global;
 use std::sync::Arc;
 pub type CacheReclaimFn = unsafe fn();
@@ -52,7 +52,7 @@ impl BudgetState {
     }
 }
 sift_pg_base::pg_backend_local! {
-    static BUDGET: RefCell<BudgetState> = const { RefCell::new(BudgetState::new()) };
+    static BUDGET: StateCell<BudgetState> = const { StateCell::new(BudgetState::new()) };
 }
 #[inline]
 fn ledger(attach: bool) -> Option<&'static CAdmitLedger> {
@@ -71,8 +71,7 @@ unsafe extern "C" fn leave_cb(code: c_int, generation: usize) {
 }
 /// Asks PostgreSQL to call `leave_cb`: the first time, or again after a connection added callbacks of its own.
 fn call_at_exit(first: bool) {
-    let generation = BUDGET.with(|c| {
-        let mut s = c.borrow_mut();
+    let generation = BUDGET.with_data(|s| {
         ((s.exit_gen == 0) == first).then(|| {
             s.exit_gen += 1;
             s.exit_gen as usize
@@ -85,7 +84,7 @@ fn call_at_exit(first: bool) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_is_exiting() -> bool {
-    BUDGET.with(|c| c.borrow().exiting)
+    BUDGET.with_data(|s| s.exiting)
 }
 pub extern "C" fn sift_shm_exit_after_connect() {
     call_at_exit(false);
@@ -95,18 +94,16 @@ fn register_exit_cb(
     func: PgOnExitCb,
     arg: usize,
 ) -> bool {
-    let dup = BUDGET.with(|c| {
-        let mut s = c.borrow_mut();
-        let (cbs, n) = pick(&mut s);
+    let dup = BUDGET.with_data(|s| {
+        let (cbs, n) = pick(s);
         cbs.iter().take(*n).any(|slot| slot.is_some_and(|e| e.func as usize == func as usize && e.arg == arg))
     });
     if dup {
         return true;
     }
     call_at_exit(true);
-    BUDGET.with(|c| {
-        let mut s = c.borrow_mut();
-        let (cbs, n) = pick(&mut s);
+    BUDGET.with_data(|s| {
+        let (cbs, n) = pick(s);
         let Some(slot) = cbs.get_mut(*n) else {
             return false;
         };
@@ -134,8 +131,7 @@ pub unsafe extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize
     let _ = register_exit_cb(|s| (&mut s.dsa_cbs, &mut s.ndsa), func, arg);
 }
 fn return_credits(include_cache: bool) {
-    let bytes = BUDGET.with(|c| {
-        let mut s = c.borrow_mut();
+    let bytes = BUDGET.with_data(|s| {
         let admitted = core::mem::take(&mut s.local_admitted).max(0) as u64;
         admitted + if include_cache { core::mem::take(&mut s.local_backend_cache) as u64 } else { 0 }
     });
@@ -150,7 +146,7 @@ unsafe extern "C" fn return_credits_exit_cb(_code: c_int, arg: usize) {
 }
 pub(crate) fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
     unsafe {
-        let expected = BUDGET.with(|c| c.borrow().exit_gen);
+        let expected = BUDGET.with_data(|s| s.exit_gen);
         if gen_arg != expected {
             return;
         }
@@ -159,8 +155,7 @@ pub(crate) fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
         let saved = crate::pg::externs::CurrentResourceOwner;
         crate::pg::externs::CurrentResourceOwner = ptr::null_mut();
         loop {
-            let cb = BUDGET.with(|c| {
-                let mut s = c.borrow_mut();
+            let cb = BUDGET.with_data(|s| {
                 if s.nbefore == 0 {
                     None
                 } else {
@@ -172,11 +167,11 @@ pub(crate) fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
             let Some(cb) = cb else { break };
             (cb.func)(code, cb.arg);
         }
-        BUDGET.with(|c| c.borrow_mut().exiting = true);
-        let mut i = BUDGET.with(|c| c.borrow().ndsa);
+        BUDGET.with_data(|s| s.exiting = true);
+        let mut i = BUDGET.with_data(|s| s.ndsa);
         while i > 0 {
             i -= 1;
-            let cb = BUDGET.with(|c| c.borrow().dsa_cbs[i]);
+            let cb = BUDGET.with_data(|s| s.dsa_cbs[i]);
             if let Some(cb) = cb {
                 (cb.func)(code, cb.arg);
             }
@@ -198,10 +193,7 @@ pub(crate) fn sift_crt_shm_budget_xact_end() {
 pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
     unsafe {
         let new_limit = sift_rs_admit_limit_bytes(newval);
-        let (local_cache, reclaim) = BUDGET.with(|c| {
-            let s = c.borrow();
-            (s.local_backend_cache, s.cache_reclaim)
-        });
+        let (local_cache, reclaim) = BUDGET.with_data(|s| (s.local_backend_cache, s.cache_reclaim));
         if local_cache == 0 {
             return;
         }
@@ -209,7 +201,7 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
             if let Some(ledger) = ledger_attached() {
                 sift_rs_admit_give(ledger, local_cache as u64);
             }
-            BUDGET.with(|c| c.borrow_mut().local_backend_cache = 0);
+            BUDGET.with_data(|s| s.local_backend_cache = 0);
             return;
         }
         if (local_cache > new_limit || sift_shm_server_memory_used() > new_limit)
@@ -238,7 +230,7 @@ pub extern "C" fn sift_shm_mem_pressure(extra: usize) -> c_int {
     c_int::from(sift_rs_admit_pressure(limit as u64, sift_shm_server_memory_used() as u64, extra as u64))
 }
 fn return_at_exit() {
-    if !BUDGET.with(|c| core::mem::replace(&mut c.borrow_mut().exit_registered, true)) {
+    if !BUDGET.with_data(|s| core::mem::replace(&mut s.exit_registered, true)) {
         // SAFETY: the callback is a static function that takes any argument.
         unsafe { sift_shm_register_before_exit(return_credits_exit_cb, 1) };
         sift_xact_callback(Some(shm_budget_xact_cb), ptr::null_mut());
@@ -284,7 +276,7 @@ pub(crate) fn server_memory(minimum: usize) -> Option<Arc<dyn Source>> {
         return None;
     }
     return_at_exit();
-    let (reclaim, cached) = BUDGET.with(|c| (c.borrow().cache_reclaim, c.borrow().local_backend_cache));
+    let (reclaim, cached) = BUDGET.with_data(|s| (s.cache_reclaim, s.local_backend_cache));
     if let Some(reclaim) = reclaim
         && cached > 0
         && sift_shm_mem_pressure(minimum) == SIFT_ADMIT_DENY
@@ -295,17 +287,14 @@ pub(crate) fn server_memory(minimum: usize) -> Option<Arc<dyn Source>> {
     Some(Arc::new(ServerMemory { ledger: ledger_get(), limit: limit as u64 }))
 }
 pub fn sift_shm_register_cache_reclaim(func: Option<CacheReclaimFn>) {
-    BUDGET.with(|c| c.borrow_mut().cache_reclaim = func);
+    BUDGET.with_data(|s| s.cache_reclaim = func);
 }
 pub unsafe extern "C" fn sift_shm_mem_admit(bytes: usize) -> bool {
     let limit = sift_shm_server_memory_limit();
     if limit == 0 || bytes == 0 {
         return true;
     }
-    let (reclaim, local_cache) = BUDGET.with(|c| {
-        let s = c.borrow();
-        (s.cache_reclaim, s.local_backend_cache)
-    });
+    let (reclaim, local_cache) = BUDGET.with_data(|s| (s.cache_reclaim, s.local_backend_cache));
     if let Some(rc) = reclaim
         && local_cache > 0
     {
@@ -318,28 +307,28 @@ pub unsafe extern "C" fn sift_shm_mem_admit(bytes: usize) -> bool {
     } else if !reserve_bytes(bytes, limit, true) {
         return false;
     }
-    BUDGET.with(|c| c.borrow_mut().local_admitted += bytes as i64);
+    BUDGET.with_data(|s| s.local_admitted += bytes as i64);
     true
 }
 #[cfg(feature = "testing")]
 pub fn sift_shm_mem_admitted() -> usize {
-    BUDGET.with(|c| c.borrow().local_admitted.max(0) as usize)
+    BUDGET.with_data(|s| s.local_admitted.max(0) as usize)
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_shm_backend_cache_reserved() -> usize {
-    BUDGET.with(|c| c.borrow().local_backend_cache)
+    BUDGET.with_data(|s| s.local_backend_cache)
 }
 pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
     if bytes == 0 {
         return;
     }
-    let admitted = BUDGET.with(|c| c.borrow().local_admitted);
+    let admitted = BUDGET.with_data(|s| s.local_admitted);
     if admitted <= 0 {
         return;
     }
     let Some(ledger) = ledger_attached() else { return };
     let give = bytes.min(admitted as usize);
-    BUDGET.with(|c| c.borrow_mut().local_admitted -= give as i64);
+    BUDGET.with_data(|s| s.local_admitted -= give as i64);
     sift_rs_admit_give(ledger, give as u64);
 }
 pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
@@ -347,7 +336,7 @@ pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
     if limit == 0 {
         bytes = 0;
     }
-    let cur = BUDGET.with(|c| c.borrow().local_backend_cache);
+    let cur = BUDGET.with_data(|s| s.local_backend_cache);
     if bytes > cur && !reserve_bytes(bytes - cur, limit, true) {
         return false;
     }
@@ -356,6 +345,6 @@ pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
     {
         sift_rs_admit_give(ledger, (cur - bytes) as u64);
     }
-    BUDGET.with(|c| c.borrow_mut().local_backend_cache = bytes);
+    BUDGET.with_data(|s| s.local_backend_cache = bytes);
     true
 }

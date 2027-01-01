@@ -117,7 +117,7 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<133> = sift_pg_base
     crate::preagg::pdl::lookup_ddl::sift_rs_pdl_is_bypass_suffix as *const (),
     crate::preagg::pdl::derived_am::sift_rs_pdl_owed_refresh as *const (),
     crate::preagg::pdl::sift_rs_pdl_owner_cb as *const (),
-    crate::preagg::pdl::sift_rs_pdl_subxact_cb as *const (),
+    crate::preagg::pdl::sift_rs_pdl_subtransaction_body as *const (),
     crate::preagg::pdl::derived_am::sift_rs_pdl_validate_base as *const (),
     crate::scope::exec::run::sift_rs_scope_run as *const (),
     crate::scope::unnest::stream::sift_rs_two_stream_can_add as *const (),
