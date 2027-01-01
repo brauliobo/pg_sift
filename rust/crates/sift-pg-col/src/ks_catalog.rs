@@ -363,13 +363,17 @@ pub unsafe extern "C" fn sift_keystore_word_codes(
 }
 
 pub unsafe fn sift_keystore_intern(
-    ks: *mut SiftKeyStore,
-    batch: *const SiftCDict,
-    pol: *const SiftCcPolicy,
-    map: *mut u32,
+    ks: sift_pg_base::pg::borrow::PgRef<'_, SiftKeyStore>,
+    batch: &SiftCDict,
+    pol: &SiftCcPolicy,
+    map: &mut [u32],
 ) -> u32 {
-    // SAFETY: caller guarantees `ks`, `batch`, `pol`, and `map` are valid with no `Drop` frames on the stack.
-    unsafe { pg_global::result_out(0, |out| sift_rs_ks_intern(ks.cast(), batch.cast(), pol.cast(), map, out)) }
+    // The caller supplies one code per dictionary entry inside a PostgreSQL error frame.
+    unsafe {
+        pg_global::result_out(0, |out| {
+            sift_rs_ks_intern(ks.as_ptr().cast(), batch.as_ptr().cast(), pol.as_ptr().cast(), map.as_mut_ptr(), out)
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u32 {

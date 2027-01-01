@@ -122,11 +122,11 @@ fn km_store_close(m: &CSiftKeyMap, vs: PgRef<'_, SiftKeyStore>) -> Result<(), Si
     }
     Ok(())
 }
-fn km_intern_batch(m: &mut CSiftKeyMap, batch: *mut sift_abi::PgNode, codes: *mut u32) -> Result<(), SiftError> {
-    let pol = m.pol.as_mut_ptr().cast();
+fn km_intern_batch(m: &CSiftKeyMap, batch: &sift_abi::handles::SiftCDict, codes: &mut [u32]) -> Result<(), SiftError> {
+    let pol = unsafe { &*m.pol.as_ptr().cast::<sift_abi::handles::SiftCcPolicy>() };
     let vs = km_store_open(m)?;
     let r = planner::pg_try(|| unsafe {
-        let _ = sift_pg_col::ks_catalog::sift_keystore_intern(vs.as_ptr(), batch.cast(), pol, codes.cast());
+        let _ = sift_pg_col::ks_catalog::sift_keystore_intern(vs, batch, pol, codes);
     });
     km_store_close(m, vs)?;
     r
@@ -263,12 +263,12 @@ pub unsafe extern "C" fn sift_keymap_collect_end(m: *mut CSiftKeyMap, keep_codes
             let batch = km.pending;
             let (bn, bmcxt) = ((*batch).n, (*batch).mcxt);
             let codes = if bn > 0 {
-                pg_alloc_in(if keep_codes { cur_mcxt() } else { bmcxt }, (bn as usize) * size_of::<u32>(), false)?
+                pg_alloc_in(if keep_codes { cur_mcxt() } else { bmcxt }, (bn as usize) * size_of::<u32>(), true)?
                     .cast::<u32>()
             } else {
                 ptr::null_mut()
             };
-            km_intern_batch(km, batch.cast(), codes)?;
+            km_intern_batch(km, &*batch.cast(), sift_pg_base::guard::opt_slice_mut(codes, bn as usize))?;
             km.pending = ptr::null_mut();
             pg_mcxt_delete(bmcxt);
             if keep_codes {
@@ -306,7 +306,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
                 ));
                 intern_bytes(one, s, len)?;
                 let mut nc = 0u32;
-                km_intern_batch(m, one.cast(), &mut nc)?;
+                km_intern_batch(m, &*one.cast(), core::slice::from_mut(&mut nc))?;
                 c = i64::from(nc);
             }
         }
