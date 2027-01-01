@@ -1,8 +1,10 @@
 use crate::abi::spec::CSiftAggScanStats;
+use crate::abi::spec::HybridTrusted;
 use crate::abi::vec::CSiftBatchSel;
 use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_vec::VEC_LEN;
 const SIFT_VET_NONE: u32 = 0;
 pub const SIFT_VET_UNSETTLED: u32 = 2;
@@ -31,7 +33,7 @@ pub struct CSiftAggVet {
     pub vm_visible: bool,
     pub heard_xmin: u64,
     pub stats: *mut CSiftAggScanStats,
-    pub vm_trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
+    pub vm_trusted: HybridTrusted,
     pub vm_arg: *mut c_void,
 }
 #[derive(Copy, Clone)]
@@ -44,16 +46,9 @@ use crate::leaf::{
     sift_r3_vet_fetch_blkoff, sift_r3_vet_fetch_ctid, sift_r3_vet_is_mvcc, sift_r3_vet_prefetch_block,
     sift_r3_vet_prefetch_dist, sift_r3_vet_vm_all_visible, sift_r3_vet_vm_trusted,
 };
-pub unsafe fn sift_agg_vet_fence(
-    v: *mut CSiftAggVet,
-    trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    arg: *mut c_void,
-) {
-    unsafe {
-        let v = &mut *v;
-        v.vm_trusted = trusted;
-        v.vm_arg = arg;
-    }
+pub fn sift_agg_vet_fence<T>(vet: &mut CSiftAggVet, trusted: HybridTrusted, arg: Option<PgRef<'_, T>>) {
+    vet.vm_trusted = trusted;
+    vet.vm_arg = arg.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast());
 }
 unsafe fn row_visible(v: &mut CSiftAggVet, addr: u64) -> Result<bool, sift_host::SiftError> {
     let blk = (addr >> 16) as u32;

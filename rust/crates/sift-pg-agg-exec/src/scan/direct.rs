@@ -34,31 +34,21 @@ use core::cell::Cell;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr::{self, NonNull};
+use sift_abi::handles::SiftAggBq;
 use sift_abi::{
-    HostMemCtx, HostPlannerInfo, HostRel, HostSlot, HostSnap, PgBitmapset, PgCustomScanState, PgExecutorState,
-    PgExplainState,
+    HostMemCtx, HostPlannerInfo, HostRel, HostSlot, HostSnap, PgCustomScanState, PgExecutorState, PgExplainState,
 };
 use sift_f2_agg::map_preagg::contract_emit::single_key_map_bridge_eligible;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_AGG_BQ_RELID, SIFT_AGG_MAX_COLS};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard};
-use sift_pg_sys::pg::{RelOptInfo, ScanState, get_atttypetypmodcoll};
+use sift_pg_sys::pg::{RelOptInfo, get_atttypetypmodcoll};
 unsafe extern "C" {
     fn pull_varattnos(node: *const sift_abi::PgNode, varno: u32, varattnos: *mut *mut c_void);
 }
-#[cfg(not(feature = "host-pg"))]
-#[inline]
-unsafe fn sift_pg_map_single_key_bridge_spec(
-    _spec: *const CSiftAggSpec,
-    _heap: *mut HostRel,
-    _index: *mut HostRel,
-) -> *const CSiftAggSpec {
-    ptr::null()
-}
-#[cfg(feature = "host-pg")]
 use crate::host::sift_pg_map_single_key_bridge_spec;
 struct ScanOutput {
     group: *mut CSiftAggGroup,
@@ -136,13 +126,8 @@ fn run_scan(src: &CSiftAggScanSrc, snap: &HostSnap, skip: &[u64], out: &ScanOutp
     }
 }
 #[inline]
-fn css_info(css: PgRef<'_, c_void>) -> [u64; 9] {
-    let info = fast_scan(unsafe { &*css.as_ptr().cast() });
-    info
-}
-#[inline]
-fn slot_desc(slot: PgRef<'_, HostSlot>) -> *mut u8 {
-    unsafe { sift_pg_sys::pg_slot_desc(slot.as_ptr().cast()).cast() }
+fn css_info(css: PgRef<'_, PgCustomScanState>) -> [u64; 9] {
+    fast_scan(unsafe { &*css.as_ptr() })
 }
 /// Owned temporary PostgreSQL memory context for one scan source pass.
 pub(crate) struct ScanMcxt(NonNull<HostMemCtx>);
@@ -163,7 +148,7 @@ impl ScanMcxt {
 }
 /// Validated handle to a live `SiftAggState` custom scan node during execution.
 #[derive(Copy, Clone)]
-pub(crate) struct AggScanRun<'a>(PgRef<'a, c_void>);
+pub(crate) struct AggScanRun<'a>(pub(super) PgRef<'a, PgCustomScanState>);
 pub(crate) struct RunStateInfo<'a> {
     pub spec: &'a CSiftAggSpec,
     pub has_star: bool,
@@ -186,25 +171,27 @@ pub(crate) struct SourceInfo<'a> {
     pub zone_is_null: bool,
 }
 impl<'a> AggScanRun<'a> {
-    /// # Safety
-    /// `st` must point to a live PostgreSQL `SiftAggState` custom scan state for `'a`.
-    pub(crate) unsafe fn new(st: *mut c_void) -> Result<Self, SiftError> {
-        unsafe { PgRef::from_raw(st) }.map(Self).ok_or_else(|| SiftError::invariant("missing SiftAggState"))
+    fn slot_desc(self) -> Result<Option<PgRef<'a, sift_abi::PgTupleDesc>>, SiftError> {
+        let slot = NonNull::new(u64_p::<HostSlot>(css_info(self.0)[1]))
+            .ok_or_else(|| SiftError::invariant("missing scan slot"))?;
+        unsafe { Ok(PgRef::from_raw(sift_pg_sys::pg_slot_desc(slot.as_ptr().cast()).cast())) }
     }
-    pub(crate) fn open_text_search(self) -> Result<*mut c_void, SiftError> {
+    pub(crate) fn open_text_search(self) -> Result<Option<PgRef<'a, sift_abi::PgNode>>, SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             if (*st.spec).text_indexoid != 0 {
                 let snap = u64_p::<c_void>(css_info(self.0)[6]);
-                c_try(|| sift_agg_text_open(st.spec, (*st.sources).heap, snap.cast(), mcxt_cur().cast()))
+                Ok(PgRef::from_raw(
+                    c_try(|| sift_agg_text_open(st.spec, (*st.sources).heap, snap.cast(), mcxt_cur().cast()))?.cast(),
+                ))
             } else {
-                Ok(ptr::null_mut())
+                Ok(None)
             }
         }
     }
     pub(crate) fn finish_star(self) -> Result<(), SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             let star = st.star;
             c_try(|| {
                 st.star_passes = sift_agg_star_passes(star);
@@ -215,7 +202,7 @@ impl<'a> AggScanRun<'a> {
     }
     pub(crate) fn run_state(self) -> Result<RunStateInfo<'a>, SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             let spec = st.spec.as_ref().ok_or_else(|| SiftError::invariant("missing agg spec"))?;
             Ok(RunStateInfo {
                 spec,
@@ -230,14 +217,14 @@ impl<'a> AggScanRun<'a> {
     }
     pub(crate) fn set_path_avgs_result(self, is_unsafe: bool) {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             st.path_avgs_unsafe = is_unsafe;
             st.path_avgs_checked = true;
         }
     }
     pub(crate) fn source_info(self, idx: c_int) -> Result<SourceInfo<'a>, SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             let src = &*st.sources.add(idx as usize);
             let info = css_info(self.0);
             let spec = src.spec.as_ref().ok_or_else(|| SiftError::invariant("missing source spec"))?;
@@ -268,7 +255,7 @@ impl<'a> AggScanRun<'a> {
         unnest: bool,
     ) -> Result<(), SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             let mut pass = *st.sources.add(idx as usize);
             pass.spec = ptr::from_ref(spec);
             let mut bridged_single_key = false;
@@ -324,12 +311,17 @@ impl<'a> AggScanRun<'a> {
                 })?;
             } else {
                 let text = self.open_text_search()?;
-                let out =
-                    ScanOutput { group: st.group, stats: &raw mut st.stats, star: st.star.cast(), text: text.cast() };
+                let st = agg_state_tail(self.0.as_ptr().cast());
+                let out = ScanOutput {
+                    group: st.group,
+                    stats: &raw mut st.stats,
+                    star: st.star.cast(),
+                    text: text.map_or(ptr::null_mut(), |t| t.as_ptr().cast()),
+                };
                 let skip = opt_slice(st.gpu.skip, st.gpu.nskip.max(0) as usize);
                 let res = c_try(|| run_scan(&pass, snap, skip, &out));
-                if !text.is_null() {
-                    let _ = c_try(|| sift_agg_text_close(text));
+                if let Some(text) = text {
+                    let _ = c_try(|| sift_agg_text_close(text.as_ptr().cast()));
                 }
                 res?;
             }
@@ -338,7 +330,7 @@ impl<'a> AggScanRun<'a> {
     }
     pub(crate) fn probe_path_avg_bounded(self, idx: c_int, leaf_ids: &[c_int]) -> Result<bool, SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             let src = &*st.sources.add(idx as usize);
             let mut paths = ptr::null_mut();
             for &id in leaf_ids {
@@ -361,7 +353,7 @@ impl<'a> AggScanRun<'a> {
         fvals: &mut [f64],
     ) -> Result<(), SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             let src = &*st.sources.add(idx as usize);
             let cx = ScanMcxt::create(c"sift avg bounds")?;
             let _old_mcxt = cx.switch();
@@ -399,7 +391,7 @@ impl<'a> AggScanRun<'a> {
     }
     pub(crate) fn open_star_initial(self, snap: &HostSnap, defer: c_int) -> Result<(i64, bool), SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             let pass0 = if st.star_preopened {
                 st.star_preopened = false;
                 SSO_SCAN
@@ -433,18 +425,16 @@ impl<'a> AggScanRun<'a> {
     }
     pub(crate) fn open_star_next(self, pass: u32) -> Result<i64, SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             Ok(i64::from(c_try(|| sift_agg_star_open(st.star.cast(), pass, st.nsources as u32))?))
         }
     }
     pub(crate) fn prepare_group(self, spec: &CSiftAggSpec, snap: &HostSnap) -> Result<bool, SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
-            let slot = PgRef::from_raw(u64_p::<HostSlot>(css_info(self.0)[1]))
-                .ok_or_else(|| SiftError::invariant("missing scan slot"))?;
-            let desc = slot_desc(slot);
+            let st = agg_state_tail(self.0.as_ptr().cast());
+            let desc = self.slot_desc()?;
             if spec.parts.is_empty() && spec.ext.is_null() && spec.text_indexoid == 0 {
-                let (_plan, qual) = crate::host::scan_plan_qual(self.0.as_ptr())?;
+                let (_plan, qual) = crate::host::scan_plan_qual(self.0.as_ptr().cast())?;
                 let plan_rows = crate::leaf::rows_th::sift_r3_th_plan_rows(
                     self.0.as_ptr().cast::<sift_pg_sys::pg::PlanState>().as_ref(),
                 );
@@ -457,7 +447,7 @@ impl<'a> AggScanRun<'a> {
                     plan_rows,
                     !qual.is_null(),
                     McxtRef::from_raw(st.gcx),
-                    desc.cast::<sift_abi::PgTupleDesc>().as_ref(),
+                    desc.map(|d| &*d.as_ptr()),
                     &mut st.gpu,
                 )?
                 .map_or(ptr::null_mut(), |group| ptr::from_mut(group).cast());
@@ -467,7 +457,8 @@ impl<'a> AggScanRun<'a> {
             }
             if st.group.is_null() {
                 let cx = if spec.part_finish { st.pcx } else { st.gcx };
-                st.group = c_try(|| crate::host::sift_agg_group_new(spec, cx, desc.cast()))?;
+                st.group =
+                    c_try(|| crate::host::sift_agg_group_new(spec, cx, desc.map_or(ptr::null_mut(), PgRef::as_ptr)))?;
             }
             c_try(|| sift_agg_group_set_budget(st.group.cast(), st.exec_budget))?;
             Ok(st.gpu.nskip > 0 || !st.gpu.cpu_rows.is_null())
@@ -475,10 +466,8 @@ impl<'a> AggScanRun<'a> {
     }
     pub(crate) fn sweep_distinct(self, snap: &HostSnap) -> Result<bool, SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
-            let slot = PgRef::from_raw(u64_p::<HostSlot>(css_info(self.0)[1]))
-                .ok_or_else(|| SiftError::invariant("missing scan slot"))?;
-            let desc = slot_desc(slot);
+            let st = agg_state_tail(self.0.as_ptr().cast());
+            let desc = self.slot_desc()?;
             c_try(|| {
                 crate::sweep::exec::sift_agg_dist_sweep(
                     &raw mut st.group,
@@ -488,17 +477,17 @@ impl<'a> AggScanRun<'a> {
                     st.nsources,
                     ptr::from_ref(snap).cast_mut(),
                     &raw mut st.stats,
-                    desc.cast(),
+                    desc.map_or(ptr::null_mut(), PgRef::as_ptr),
                 )
             })
         }
     }
     pub(crate) fn finish_group(self) -> Result<(), SiftError> {
-        unsafe { c_try(|| sift_agg_group_finish(agg_state_tail(self.0.as_ptr()).group)) }
+        unsafe { c_try(|| sift_agg_group_finish(agg_state_tail(self.0.as_ptr().cast()).group)) }
     }
     pub(crate) fn advance_partition(self) -> Result<Option<(c_int, &'a HostSnap, PgMcxtGuard)>, SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             let next_ok = (*st.spec).part_finish && {
                 st.part_at += 1;
                 st.part_at < st.nsources
@@ -507,23 +496,23 @@ impl<'a> AggScanRun<'a> {
                 return Ok(None);
             }
             let info = css_info(self.0);
-            let slot =
-                PgRef::from_raw(u64_p::<HostSlot>(info[1])).ok_or_else(|| SiftError::invariant("missing scan slot"))?;
             let snap = u64_p::<HostSnap>(info[6]).as_ref().ok_or_else(|| SiftError::invariant("missing snapshot"))?;
-            let desc = slot_desc(slot);
+            let desc = self.slot_desc()?;
             let guard = PgMcxtGuard::switch(st.rcx);
             c_try(|| {
                 sift_agg_group_free(st.group);
                 MemoryContextReset(st.pcx);
             })?;
-            st.group = c_try(|| crate::host::sift_agg_group_new(st.spec, st.pcx, desc.cast()))?;
+            st.group = c_try(|| {
+                crate::host::sift_agg_group_new(st.spec, st.pcx, desc.map_or(ptr::null_mut(), PgRef::as_ptr))
+            })?;
             c_try(|| sift_agg_group_set_budget(st.group.cast(), st.exec_budget))?;
             Ok(Some((st.part_at, snap, guard)))
         }
     }
     pub(crate) fn enter_sources(self, estate: PgRef<'_, PgExecutorState>) -> Result<(), SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             if !st.source_entered {
                 st.source_entered = true;
                 let es_info = fast_estate(&*estate.as_ptr().cast());
@@ -538,7 +527,7 @@ impl<'a> AggScanRun<'a> {
     }
     pub(crate) fn shutdown_run(self) -> Result<(), SiftError> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             if !st.par.is_null() {
                 c_try(|| sift_agg_par_node_shutdown(st.par.cast()))?;
             }
@@ -550,7 +539,7 @@ impl<'a> AggScanRun<'a> {
     }
     pub(crate) fn par_path_avgs_snap(self) -> Option<&'a HostSnap> {
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             if st.path_avgs == 0 {
                 return None;
             }
@@ -559,7 +548,7 @@ impl<'a> AggScanRun<'a> {
         }
     }
     pub(crate) fn par_set_alone(self, alone: bool) -> Result<(), SiftError> {
-        unsafe { c_try(|| sift_agg_par_node_set_alone(agg_state_tail(self.0.as_ptr()).par.cast(), alone)) }
+        unsafe { c_try(|| sift_agg_par_node_set_alone(agg_state_tail(self.0.as_ptr().cast()).par.cast(), alone)) }
     }
     pub(crate) fn par_step(
         self,
@@ -570,15 +559,15 @@ impl<'a> AggScanRun<'a> {
         let arg1_p = arg1.map_or(ptr::null_mut(), PgRef::as_ptr);
         let coord_p = coordinate.map_or(ptr::null_mut(), PgRef::as_ptr);
         unsafe {
-            let st = agg_state_tail(self.0.as_ptr());
+            let st = agg_state_tail(self.0.as_ptr().cast());
             c_try(|| {
                 if kind == 1 {
                     sift_agg_par_node_initialize(st.par.cast(), arg1_p.cast(), coord_p.cast());
                 } else if kind == 2 {
-                    exec_agg_bind_params(self.0.as_ptr());
+                    exec_agg_bind_params(self.0.as_ptr().cast());
                     sift_agg_par_node_reinitialize(st.par.cast(), arg1_p.cast(), coord_p.cast());
                 } else {
-                    exec_agg_bind_params(self.0.as_ptr());
+                    exec_agg_bind_params(self.0.as_ptr().cast());
                     sift_agg_par_node_worker(st.par.cast(), coord_p.cast());
                 }
                 if !st.par.is_null() && sift_agg_par_node_attached(st.par.cast()) {
@@ -636,7 +625,7 @@ pub(crate) fn open_scan_batch_quals<'a>(
     spec: &CSiftAggSpec,
     inp: &mut CSiftAggInput,
     vectors: &'a ScanVectors,
-) -> Result<Option<PgRef<'a, c_void>>, SiftError> {
+) -> Result<Option<PgRef<'a, SiftAggBq>>, SiftError> {
     unsafe {
         let mut probe = *inp;
         probe.ncols = 0;
@@ -652,7 +641,7 @@ pub(crate) fn open_scan_batch_quals<'a>(
                 spec.vqual_ordered,
             )
         })?;
-        Ok(PgRef::from_raw(bq.cast()))
+        Ok(PgRef::from_raw(bq))
     }
 }
 pub(crate) fn open_scan_source<'a>(
@@ -710,25 +699,25 @@ pub(crate) fn column_type(heapoid: u32, att: i16) -> Result<(u32, i32, u32), Sif
     }
     Ok((ty, tm, co))
 }
-pub(crate) fn pull_qual_columns(bq_clauses: PgListRef<'_, c_void>) -> Result<*mut PgBitmapset, SiftError> {
+pub(crate) fn pull_qual_columns(bq_clauses: PgListRef<'_, c_void>) -> Result<PgSet<'_>, SiftError> {
     let mut attrs = ptr::null_mut();
     unsafe { c_try(|| pull_varattnos(bq_clauses.as_ptr().cast(), SIFT_AGG_BQ_RELID, &raw mut attrs))? };
-    Ok(attrs.cast())
+    Ok(unsafe { PgSet::from_raw(attrs.cast()) })
 }
-pub(crate) fn bind_column_state(node: PgRef<'_, PgCustomScanState>, state: PgRef<'_, c_void>) {
+pub(super) fn bind_column_state(node: PgRef<'_, PgCustomScanState>, state: PgRef<'_, super::col::ColScanStateRs>) {
     let _ = unsafe { sift_fast_set_state(node.as_ptr().cast(), state.as_ptr().cast()) };
 }
-pub(crate) fn open_column_run(
-    ss: PgRef<'_, ScanState>,
+pub(crate) fn open_column_run<'a>(
+    ss: PgRef<'_, PgCustomScanState>,
     in_ptr: &mut CSiftAggInput,
     vexpr_ptr: Option<PgRef<'_, c_void>>,
     bq_clauses: PgListRef<'_, c_void>,
     held: &ScanVectors,
-    cx: McxtRef<'_>,
-) -> Result<(*mut c_void, *mut CSiftBatchSel, *mut c_void), SiftError> {
+    cx: McxtRef<'a>,
+) -> Result<(Option<PgRef<'a, CSiftAggSource>>, Option<&'a mut CSiftBatchSel>, Option<PgRef<'a, SiftAggBq>>), SiftError>
+{
     unsafe {
-        let ss_opaque = PgRef::from_raw(ss.as_ptr().cast::<c_void>()).ok_or_else(|| SiftError::invariant("ss"))?;
-        let estate = u64_p::<c_void>(css_info(ss_opaque)[2]);
+        let estate = u64_p::<c_void>(css_info(ss)[2]);
         let vx_p = vexpr_ptr.map_or(ptr::null_mut(), PgRef::as_ptr);
         let rel = c_try(|| sift_agg_rel_open(estate.cast(), ptr::from_mut(in_ptr).cast(), vx_p.cast(), false))?;
         let (bs, bq) = if !bq_clauses.is_empty() {
@@ -745,18 +734,18 @@ pub(crate) fn open_column_run(
                     false,
                 )
             })?;
-            (bs.cast(), bq.cast())
+            (bs.cast::<CSiftBatchSel>().as_mut(), PgRef::from_raw(bq))
         } else {
-            (ptr::null_mut(), ptr::null_mut())
+            (None, None)
         };
-        Ok((rel.cast(), bs, bq))
+        Ok((PgRef::from_raw(rel.cast()), bs, bq))
     }
 }
-pub(crate) fn open_scan_filter(bq: PgRef<'_, c_void>, bs: &mut CSiftBatchSel) -> Result<(), SiftError> {
+pub(crate) fn open_scan_filter(bq: PgRef<'_, SiftAggBq>, bs: &mut CSiftBatchSel) -> Result<(), SiftError> {
     unsafe { c_try(|| crate::host::sift_agg_bq_filter(bq.as_ptr().cast(), ptr::from_mut(bs).cast())) }
 }
-pub(crate) unsafe fn column_state<T>(node: PgRef<'_, c_void>) -> *mut T {
-    u64_p(fast_state(unsafe { &*node.as_ptr().cast() }))
+pub(super) unsafe fn column_state(node: PgRef<'_, PgCustomScanState>) -> Option<&mut super::col::ColScanStateRs> {
+    unsafe { u64_p::<super::col::ColScanStateRs>(fast_state(&*node.as_ptr().cast())).as_mut() }
 }
 pub(crate) fn next_column_batch(src: PgRef<'_, CSiftAggSource>, batch: &mut CSiftAggBatch) -> Result<bool, SiftError> {
     unsafe {

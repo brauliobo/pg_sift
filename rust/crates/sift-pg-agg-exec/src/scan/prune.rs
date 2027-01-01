@@ -1,7 +1,7 @@
 use crate::abi::pg_leaves::{c_try, check_interrupts, fast_scan, u64_p};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggSpec;
-use crate::common::{pg_bms_count, pg_bms_next, pg_list_len, pg_list_nth, pg_run, pg_run_void};
+use crate::common::{pg_run, pg_run_void};
 use crate::host::{agg_planned_qual_may_raise, sift_agg_qual_eval_null_test, sift_agg_qual_optional_param};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -11,10 +11,10 @@ use sift_cost::plan_cost::part_prune_start_share;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use sift_pg_base::abi::counted::CountedArray;
-use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgSet};
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-use sift_pg_base::sys::pg::{Expr, PartitionPruneInfo, PlanState};
+use sift_pg_base::sys::pg::{Expr, PartitionPruneInfo, PlanState, PlannerInfo, RelOptInfo};
 use sift_pg_base::sys::pg_layout;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::analytical_plan::part_prune_outcome;
@@ -105,26 +105,18 @@ unsafe extern "C" {
     fn list_make1_impl(t: c_int, d: *mut c_void) -> *mut PgList;
     fn list_make4_impl(t: c_int, d1: *mut c_void, d2: *mut c_void, d3: *mut c_void, d4: *mut c_void) -> *mut PgList;
 }
-fn bms_is_empty(bms: Option<PgRef<'_, PgBitmapset>>) -> Result<bool, SiftError> {
-    let Some(bms) = bms else { return Ok(true) };
-    Ok(pg_bms_count(bms.as_ptr())? == 0)
+struct PruneUnit<'a> {
+    initial: bool,
+    plan: Option<PgRef<'a, PartitionPruneInfo>>,
+    rels: PgOidList<'a>,
+    array: Option<PgRef<'a, Expr>>,
 }
-fn bms_intersect<'a>(
-    a_bms: Option<PgRef<'a, PgBitmapset>>,
-    b_bms: Option<PgRef<'a, PgBitmapset>>,
-) -> Result<Option<PgRef<'a, PgBitmapset>>, SiftError> {
-    let a = a_bms.map_or(ptr::null_mut(), PgRef::as_ptr);
-    let b = b_bms.map_or(ptr::null(), |p| p.as_ptr().cast_const());
-    let out = unsafe { c_try(|| bms_int_members(a, b))? };
-    Ok(unsafe { PgRef::from_raw(out) })
-}
-type PruneUnit = (bool, *mut PartitionPruneInfo, *mut PgList, *mut Expr);
-fn plan_prune_unit_rs(
-    root: PgRef<'_, HostPlannerInfo>,
-    parent: PgRef<'_, HostRelOptInfo>,
+fn plan_prune_unit_rs<'a>(
+    root: PgRef<'a, PlannerInfo>,
+    parent: PgRef<'_, RelOptInfo>,
     subpaths: PgListRef<'_, c_void>,
     quals: PgListRef<'_, c_void>,
-) -> Result<PruneUnit, SiftError> {
+) -> Result<PruneUnit<'a>, SiftError> {
     unsafe {
         let nq = quals.len();
         let mut array = ptr::null_mut();
@@ -132,8 +124,8 @@ fn plan_prune_unit_rs(
         for idx in 0..nq {
             q_list = c_try(|| {
                 sift_prune_rewrite(
-                    root.as_ptr(),
-                    parent.as_ptr(),
+                    root.as_ptr().cast(),
+                    parent.as_ptr().cast(),
                     quals.as_ptr().cast(),
                     idx as c_int,
                     q_list,
@@ -142,25 +134,36 @@ fn plan_prune_unit_rs(
             })?;
         }
         let mut n_levels = 0;
-        let prune =
-            c_try(|| sift_prune_make(root.as_ptr(), parent.as_ptr(), subpaths.as_ptr().cast(), q_list, &mut n_levels))?;
+        let prune = c_try(|| {
+            sift_prune_make(
+                root.as_ptr().cast(),
+                parent.as_ptr().cast(),
+                subpaths.as_ptr().cast(),
+                q_list,
+                &mut n_levels,
+            )
+        })?;
         if prune.is_null() {
-            return Ok((false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()));
+            return Ok(PruneUnit { initial: false, plan: None, rels: PgOidList::NIL, array: None });
         }
         let mut rels = ptr::null_mut();
         let mut used = false;
         let mut has_initial = false;
         for idx in 0..n_levels {
-            rels = c_try(|| sift_prune_relations(root.as_ptr(), prune, idx, rels, &mut used, &mut has_initial))?;
+            rels = c_try(|| sift_prune_relations(root.as_ptr().cast(), prune, idx, rels, &mut used, &mut has_initial))?;
         }
-        let used_array = if used { array } else { ptr::null_mut() };
-        Ok((has_initial, prune, rels, used_array))
+        Ok(PruneUnit {
+            initial: has_initial,
+            plan: PgRef::from_raw(prune),
+            rels: PgOidList::from_raw(rels.cast()),
+            array: if used { PgRef::from_raw(array) } else { None },
+        })
     }
 }
 /// Plans which partitions a scan may leave out when it starts.
-pub fn prune_plan(
-    root: PgRef<'_, HostPlannerInfo>,
-    parent: PgRef<'_, HostRelOptInfo>,
+pub fn sift_agg_part_prune_plan(
+    root: PgRef<'_, PlannerInfo>,
+    parent: PgRef<'_, RelOptInfo>,
     leaves: PgListRef<'_, c_void>,
     sp: &mut CSiftAggSpec,
 ) -> Result<(), SiftError> {
@@ -168,24 +171,30 @@ pub fn prune_plan(
         let mut subpaths = ptr::null_mut();
         let mut ordered = ptr::null_mut();
         let quals = c_try(|| {
-            sift_prune_paths(root.as_ptr(), parent.as_ptr(), leaves.as_ptr().cast(), &mut subpaths, &mut ordered)
+            sift_prune_paths(
+                root.as_ptr().cast(),
+                parent.as_ptr().cast(),
+                leaves.as_ptr().cast(),
+                &mut subpaths,
+                &mut ordered,
+            )
         })?;
         if quals.is_null() {
             return Ok(());
         }
         let subpaths_ref: PgListRef<'_, c_void> = PgListRef::from_raw(subpaths.cast());
         let quals_ref: PgListRef<'_, c_void> = PgListRef::from_raw(quals.cast());
-        let (_, prune, rels, arr) = plan_prune_unit_rs(root, parent, subpaths_ref, quals_ref)?;
-        sp.prune = prune.cast();
-        sp.prune_rels = rels.cast();
-        sp.prune_array = arr.cast();
+        let unit = plan_prune_unit_rs(root, parent, subpaths_ref, quals_ref)?;
+        sp.prune = unit.plan.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
+        sp.prune_rels = unit.rels.as_ptr().cast();
+        sp.prune_array = unit.array.map_or(ptr::null_mut(), PgRef::as_ptr).cast();
         let ordered_ref: PgListRef<'_, c_void> = PgListRef::from_raw(ordered.cast());
         for ri in ordered_ref.iter().flatten() {
             let rf = crate::abi::pg_leaves::node_fields::restrict(live(ri.as_ptr())?);
             let pseudo = rf[0] != 0;
             let cl = u64_p::<c_void>(rf[1]);
             let mut guard = ptr::null_mut();
-            if !pseudo && c_try(|| agg_planned_qual_may_raise(root.as_ptr(), cl.cast()))? {
+            if !pseudo && c_try(|| agg_planned_qual_may_raise(root.as_ptr().cast(), cl.cast()))? {
                 break;
             }
             let other = c_try(|| sift_agg_qual_optional_param(cl.cast(), &raw mut guard))?;
@@ -207,10 +216,16 @@ pub fn prune_plan(
                 c_try(|| list_make1_impl(pg_layout().t_list, other.cast()))?.cast()
             };
             let clauses_ref: PgListRef<'_, c_void> = PgListRef::from_raw(clauses.cast());
-            let (has_init, plan, rels, arr) = plan_prune_unit_rs(root, parent, subpaths_ref, clauses_ref)?;
-            if has_init {
+            let unit = plan_prune_unit_rs(root, parent, subpaths_ref, clauses_ref)?;
+            if unit.initial {
                 let quad = c_try(|| {
-                    list_make4_impl(pg_layout().t_list, condition.cast(), plan.cast(), rels.cast(), arr.cast())
+                    list_make4_impl(
+                        pg_layout().t_list,
+                        condition.cast(),
+                        unit.plan.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
+                        unit.rels.as_ptr().cast(),
+                        unit.array.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
+                    )
                 })?;
                 sp.prune_opt = c_try(|| lappend(sp.prune_opt.cast(), quad.cast()))?.cast();
             }
@@ -218,23 +233,6 @@ pub fn prune_plan(
         Ok(())
     }
 }
-pub unsafe fn sift_agg_part_prune_plan(
-    root: *mut HostPlannerInfo,
-    parent: *mut HostRelOptInfo,
-    leaves: *mut PgList,
-    spec: *mut CSiftAggSpec,
-) {
-    pg_run_void(|| unsafe {
-        let (Some(root), Some(parent), Some(sp)) = (PgRef::from_raw(root), PgRef::from_raw(parent), spec.as_mut())
-        else {
-            return Ok(());
-        };
-        prune_plan(root, parent, PgListRef::from_raw(leaves.cast()), sp)
-    });
-}
-/// The partitions a scan reads; PostgreSQL stores the empty set as a NULL `Bitmapset`.
-#[derive(Copy, Clone)]
-struct KeptParts<'a>(Option<PgRef<'a, PgBitmapset>>);
 fn part_prune_keep_unit<'a>(
     nparts: c_int,
     prune: Option<PgRef<'a, PartitionPruneInfo>>,
@@ -242,7 +240,7 @@ fn part_prune_keep_unit<'a>(
     prune_array: Option<PgRef<'a, Expr>>,
     ps: PgRef<'a, PlanState>,
     eflags: c_int,
-) -> Result<Option<KeptParts<'a>>, SiftError> {
+) -> Result<Option<PgSet<'a>>, SiftError> {
     let Some(prune) = prune else {
         return Ok(None);
     };
@@ -309,7 +307,7 @@ fn part_prune_keep_unit<'a>(
         })();
         let result = c_try(|| sift_prune_end(ctx, run.is_ok()));
         run?;
-        result.map(|p| Some(KeptParts(PgRef::from_raw(p))))
+        result.map(|p| Some(PgSet::from_raw(p.cast())))
     }
 }
 fn part_prune_keep_all_rs<'a>(
@@ -320,18 +318,13 @@ fn part_prune_keep_all_rs<'a>(
     prune_opt: PgListRef<'a, c_void>,
     ps: PgRef<'a, PlanState>,
     eflags: c_int,
-) -> Result<Option<KeptParts<'a>>, SiftError> {
+) -> Result<Option<PgSet<'a>>, SiftError> {
     if (prune.is_none() && prune_opt.is_empty()) || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
         return Ok(None);
     }
-    let mut keep: Option<PgRef<'a, PgBitmapset>> = None;
-    let mut ran = false;
-    if let Some(KeptParts(k)) = part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)? {
-        keep = k;
-        ran = true;
-    }
+    let mut keep = part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)?;
     for opt in prune_opt.iter().flatten() {
-        if ran && bms_is_empty(keep)? {
+        if keep.is_some_and(PgSet::is_empty) {
             break;
         }
         let (enabled, plan, rels, array) = unsafe {
@@ -349,17 +342,21 @@ fn part_prune_keep_all_rs<'a>(
         if !enabled {
             continue;
         }
-        if let Some(KeptParts(ok)) = part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)? {
-            keep = if ran { bms_intersect(keep, ok)? } else { ok };
-            ran = true;
+        if let Some(next) = part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)? {
+            keep = Some(match keep {
+                None => next,
+                Some(prev) => unsafe {
+                    PgSet::from_raw(c_try(|| bms_int_members(prev.as_ptr().cast(), next.as_ptr().cast()))?.cast())
+                },
+            });
         }
     }
-    Ok(ran.then_some(KeptParts(keep)))
+    Ok(keep)
 }
 pub unsafe extern "C" fn sift_agg_part_prune_exec(spec: *mut CSiftAggSpec, ps: *mut PlanState, eflags: c_int) {
     pg_run_void(|| unsafe {
         let (Some(sp), Some(ps_ref)) = (spec.as_mut(), PgRef::from_raw(ps)) else { return Ok(()) };
-        let Some(KeptParts(keep)) = part_prune_keep_all_rs(
+        let Some(keep) = part_prune_keep_all_rs(
             sp.parts.count(),
             PgRef::from_raw(sp.prune.cast()),
             PgOidList::from_raw(sp.prune_rels.cast()),
@@ -377,14 +374,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(spec: *mut CSiftAggSpec, ps: *
                 preserves |= mode_preserves_dim(ext.dim[d].mode as i32);
             }
         }
-        let mut kept = Vec::new();
-        if let Some(keep_bms) = keep {
-            let mut k = pg_bms_next(keep_bms.as_ptr(), -1)?;
-            while k >= 0 {
-                kept.push(k as usize);
-                k = pg_bms_next(keep_bms.as_ptr(), k)?;
-            }
-        }
+        let mut kept: Vec<_> = keep.iter().map(|k| k as usize).collect();
         let (parts_none, _, removed) = part_prune_outcome(kept.len() as i32, sp.parts.count(), preserves);
         if kept.is_empty() {
             kept.push(0);
@@ -400,68 +390,39 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(spec: *mut CSiftAggSpec, ps: *
     });
 }
 /// The pruning steps of a spec as a list that a plan can carry; NIL without steps.
-pub fn prune_pack(spec: &CSiftAggSpec) -> Result<*mut PgList, SiftError> {
-    if spec.prune.is_null() && spec.prune_opt.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let list = pg_layout().t_list;
-    unsafe { c_try(|| list_make4_impl(list, spec.prune, spec.prune_rels, spec.prune_array, spec.prune_opt.cast())) }
-}
 pub unsafe extern "C" fn sift_agg_part_prune_pack(s: *const CSiftAggSpec) -> *mut PgList {
-    pg_run(ptr::null_mut(), || match unsafe { s.as_ref() } {
-        Some(sp) => prune_pack(sp),
-        None => Ok(ptr::null_mut()),
+    pg_run(ptr::null_mut(), || unsafe {
+        let Some(sp) = s.as_ref().filter(|sp| !sp.prune.is_null() || !sp.prune_opt.is_null()) else {
+            return Ok(ptr::null_mut());
+        };
+        c_try(|| list_make4_impl(pg_layout().t_list, sp.prune, sp.prune_rels, sp.prune_array, sp.prune_opt.cast()))
     })
 }
 pub unsafe extern "C" fn sift_agg_part_prune_unpack(p: *mut PgList, s: *mut CSiftAggSpec) {
-    pg_run_void(|| unsafe {
+    unsafe {
         let sp = &mut *s;
-        if p.is_null() {
-            sp.prune = ptr::null_mut();
-            sp.prune_rels = ptr::null_mut();
-            sp.prune_array = ptr::null_mut();
-            sp.prune_opt = ptr::null_mut();
-            return Ok(());
-        }
-        let len = pg_list_len(p.cast())?;
-        sp.prune = pg_list_nth(p.cast(), 0)?;
-        sp.prune_rels = pg_list_nth(p.cast(), 1)?;
-        sp.prune_array = pg_list_nth(p.cast(), 2)?;
-        sp.prune_opt = if len >= 4 { pg_list_nth(p.cast(), 3)? } else { ptr::null_mut() };
-        Ok(())
-    });
+        let fields = PgListRef::<'_, c_void>::from_raw(p.cast());
+        sp.prune = fields.get(0).map_or(ptr::null_mut(), PgRef::as_ptr);
+        sp.prune_rels = fields.get(1).map_or(ptr::null_mut(), PgRef::as_ptr);
+        sp.prune_array = fields.get(2).map_or(ptr::null_mut(), PgRef::as_ptr);
+        sp.prune_opt = fields.get(3).map_or(ptr::null_mut(), PgRef::as_ptr).cast();
+    }
 }
 /// The partitions of `np` that the steps in `packed` keep; `None` when no step ran.
-pub fn prune_packed(
-    packed: PgListRef<'_, c_void>,
+pub fn sift_agg_part_prune_packed<'a>(
+    packed: PgListRef<'a, c_void>,
     np: c_int,
-    ps: PgRef<'_, PlanState>,
+    ps: Option<PgRef<'a, PlanState>>,
     ef: c_int,
-) -> Result<Option<*mut PgBitmapset>, SiftError> {
-    let kept = unsafe {
+) -> Result<Option<PgSet<'a>>, SiftError> {
+    let Some(ps) = ps else { return Ok(None) };
+    unsafe {
         let prune = packed.get(0).and_then(|p| PgRef::from_raw(p.as_ptr().cast()));
         let rels = packed.get(1).map_or(PgOidList::NIL, |p| PgOidList::from_raw(p.as_ptr().cast()));
         let arr = packed.get(2).and_then(|p| PgRef::from_raw(p.as_ptr().cast()));
         let opt = packed.get(3).map_or(PgListRef::NIL, |p| PgListRef::from_raw(p.as_ptr().cast()));
-        part_prune_keep_all_rs(np, prune, rels, arr, opt, ps, ef)?
-    };
-    Ok(kept.map(|KeptParts(keep)| keep.map_or(ptr::null_mut(), PgRef::as_ptr)))
-}
-pub unsafe fn sift_agg_part_prune_packed(
-    p: *mut PgList,
-    np: c_int,
-    ps: *mut PlanState,
-    ef: c_int,
-    k: *mut *mut PgBitmapset,
-) -> bool {
-    pg_run(false, || unsafe {
-        let Some(ps_ref) = PgRef::from_raw(ps) else { return Ok(false) };
-        let kept = prune_packed(PgListRef::from_raw(p.cast()), np, ps_ref, ef)?;
-        if let Some(keep) = kept {
-            *k = keep;
-        }
-        Ok(kept.is_some())
-    })
+        part_prune_keep_all_rs(np, prune, rels, arr, opt, ps, ef)
+    }
 }
 /// Whether the steps of a spec run when the scan starts.
 pub fn prune_at_start(spec: &CSiftAggSpec) -> Result<bool, SiftError> {

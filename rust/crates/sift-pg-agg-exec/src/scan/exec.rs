@@ -16,6 +16,7 @@ use sift_abi::HostSnap;
 use sift_abi::handles::SiftAggState;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::sys::pg::PlanState;
 unsafe extern "C" {
@@ -25,7 +26,9 @@ unsafe extern "C" {
 pub const SSO_DONE: i64 = 0;
 pub use crate::consts::SSO_SCAN;
 pub unsafe extern "C" fn exec_text_begin(st: *const c_void) -> *mut c_void {
-    crate::common::pg_run(ptr::null_mut(), || unsafe { AggScanRun::new(st.cast_mut())?.open_text_search() })
+    crate::common::pg_run(ptr::null_mut(), || unsafe {
+        AggScanRun(live(st)?).open_text_search().map(|t| t.map_or(ptr::null_mut(), |text| text.as_ptr().cast()))
+    })
 }
 pub unsafe extern "C" fn exec_text_end(text: *mut c_void) {
     if !text.is_null() {
@@ -33,7 +36,7 @@ pub unsafe extern "C" fn exec_text_end(text: *mut c_void) {
     }
 }
 pub unsafe extern "C" fn exec_star_finish(st: *mut c_void) {
-    pg_run_void(|| unsafe { AggScanRun::new(st)?.finish_star() });
+    pg_run_void(|| unsafe { AggScanRun(live(st)?).finish_star() });
 }
 fn rewrite_count_rows_spec<'a>(src: &CSiftAggSpec, cx: McxtRef<'a>) -> Result<&'a mut CSiftAggSpec, SiftError> {
     unsafe {
@@ -121,7 +124,7 @@ fn exec_agg_path_avgs_ok_inner(run: AggScanRun<'_>, snap: &HostSnap) -> Result<b
 }
 pub unsafe extern "C" fn exec_agg_path_avgs_ok(st: *mut c_void, snap: *mut HostSnap) -> bool {
     crate::common::pg_run(false, || unsafe {
-        let run = AggScanRun::new(st)?;
+        let run = AggScanRun(live(st)?);
         let snap = snap.as_ref().ok_or_else(|| SiftError::invariant("missing snapshot"))?;
         exec_agg_path_avgs_ok_inner(run, snap)
     })
@@ -131,7 +134,7 @@ pub unsafe extern "C" fn exec_agg_use_postgres(st: *mut SiftAggState) {
 }
 pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut HostSnap) {
     pg_run_void(|| unsafe {
-        let run = AggScanRun::new(st)?;
+        let run = AggScanRun(live(st)?);
         let snap = snap.as_ref().ok_or_else(|| SiftError::invariant("missing snapshot"))?;
         let info = run.run_state()?;
         let orig_spec = info.spec;
@@ -180,7 +183,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut HostSnap) {
 }
 pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
     crate::common::pg_run(false, || unsafe {
-        let run = AggScanRun::new(st)?;
+        let run = AggScanRun(live(st)?);
         let Some((part_at, snap, _part_mcxt)) = run.advance_partition()? else {
             return Ok(false);
         };
@@ -195,15 +198,13 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
 pub unsafe extern "C" fn exec_agg_enter_sources(st: *mut c_void, estate: *mut sift_abi::PgExecutorState) {
     pg_run_void(|| unsafe {
         let estate = PgRef::from_raw(estate).ok_or_else(|| SiftError::invariant("missing executor state"))?;
-        AggScanRun::new(st)?.enter_sources(estate)
+        AggScanRun(live(st)?).enter_sources(estate)
     });
 }
 /// Frees what a plan node holds that a scan of the index replaced.
-pub fn exec_detach_bypassed(ps: PgRef<'_, PlanState>) -> Result<(), SiftError> {
+pub fn sift_agg_exec_detach_bypassed(ps: Option<PgRef<'_, PlanState>>) -> Result<(), SiftError> {
+    let Some(ps) = ps else { return Ok(()) };
     unsafe { c_try(|| sift_scan_pg_detach(ps.as_ptr())) }
-}
-pub unsafe fn sift_agg_exec_detach_bypassed(ps: *mut PlanState) {
-    pg_run_void(|| unsafe { PgRef::from_raw(ps) }.map_or(Ok(()), exec_detach_bypassed));
 }
 fn exec_agg_par_dispatch(
     kind: u64,
@@ -225,12 +226,7 @@ pub unsafe extern "C" fn exec_agg_par_initialize(
     coordinate: *mut c_void,
 ) {
     pg_run_void(|| unsafe {
-        exec_agg_par_dispatch(
-            1,
-            AggScanRun::new(node.cast())?,
-            PgRef::from_raw(pcxt.cast()),
-            PgRef::from_raw(coordinate),
-        )
+        exec_agg_par_dispatch(1, AggScanRun(live(node)?), PgRef::from_raw(pcxt.cast()), PgRef::from_raw(coordinate))
     });
 }
 pub unsafe extern "C" fn exec_agg_par_reinitialize(
@@ -239,12 +235,7 @@ pub unsafe extern "C" fn exec_agg_par_reinitialize(
     coordinate: *mut c_void,
 ) {
     pg_run_void(|| unsafe {
-        exec_agg_par_dispatch(
-            2,
-            AggScanRun::new(node.cast())?,
-            PgRef::from_raw(pcxt.cast()),
-            PgRef::from_raw(coordinate),
-        )
+        exec_agg_par_dispatch(2, AggScanRun(live(node)?), PgRef::from_raw(pcxt.cast()), PgRef::from_raw(coordinate))
     });
 }
 pub unsafe extern "C" fn exec_agg_par_worker(
@@ -253,11 +244,11 @@ pub unsafe extern "C" fn exec_agg_par_worker(
     coordinate: *mut c_void,
 ) {
     pg_run_void(|| unsafe {
-        exec_agg_par_dispatch(3, AggScanRun::new(node.cast())?, PgRef::from_raw(toc), PgRef::from_raw(coordinate))
+        exec_agg_par_dispatch(3, AggScanRun(live(node)?), PgRef::from_raw(toc), PgRef::from_raw(coordinate))
     });
 }
 pub unsafe extern "C" fn exec_agg_shutdown(node: *mut sift_abi::PgCustomScanState) {
-    pg_run_void(|| unsafe { AggScanRun::new(node.cast())?.shutdown_run() });
+    pg_run_void(|| unsafe { AggScanRun(live(node)?).shutdown_run() });
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_10_exec: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([

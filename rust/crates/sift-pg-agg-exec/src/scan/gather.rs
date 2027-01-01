@@ -4,8 +4,10 @@ use crate::abi::vec::{
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use core::ffi::c_void;
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::abi::consts::SIFT_GATHER_NONE;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_vec::VEC_WORDS;
 pub extern "C" fn sift_gather_width(t: u32) -> usize {
     match t {
@@ -23,17 +25,25 @@ fn gather<const W: usize>(
     src: Option<&[[u8; W]]>,
     src_valid: Option<&[u64]>,
     indices: &[u32],
-    dst: &mut [[u8; W]],
-    valid: &mut [u64],
+    dst: &mut [MaybeUninit<[u8; W]>],
+    valid: &mut [MaybeUninit<u64>],
 ) {
     for ((word, rows), dst_chunk) in valid.iter_mut().zip(indices.chunks(64)).zip(dst.chunks_mut(64)) {
         let mut bits = 0u64;
         for (i, (&r, lane)) in rows.iter().zip(dst_chunk).enumerate() {
             let ok = r != SIFT_GATHER_NONE && src_valid.is_none_or(|vs| ((vs[(r as usize) >> 6] >> (r & 63)) & 1) != 0);
-            *lane = if ok && let Some(from) = src { from[r as usize] } else { [0; W] };
+            lane.write(if ok && let Some(from) = src { from[r as usize] } else { [0; W] });
             bits |= u64::from(ok) << i;
         }
-        *word = bits;
+        word.write(bits);
+    }
+}
+#[inline]
+pub fn gather_len(n: u32) -> Result<usize, sift_host::SiftError> {
+    if n as usize <= sift_vec::VEC_LEN {
+        Ok(n as usize)
+    } else {
+        Err(sift_host::SiftError::invariant("invalid gather batch"))
     }
 }
 pub unsafe extern "C" fn sift_vec_gather(
@@ -44,26 +54,37 @@ pub unsafe extern "C" fn sift_vec_gather(
     idx: *const u32,
     n: u32,
 ) {
-    crate::common::pg_run_void(|| unsafe { gather_rows(out, out_valid, out_data, src, idx, n) });
+    crate::common::pg_run_void(|| unsafe {
+        let indices = opt_slice(idx, gather_len(n)?);
+        gather_rows(
+            out.cast::<MaybeUninit<_>>().as_mut(),
+            out_valid.cast::<[_; _]>().as_mut(),
+            PgRef::from_raw(out_data.cast()),
+            src.as_ref(),
+            indices,
+            n,
+        )
+    });
 }
 pub unsafe fn gather_rows(
-    out: *mut CSiftVec,
-    out_valid: *mut u64,
-    out_data: *mut c_void,
-    src: *const CSiftVec,
-    idx: *const u32,
+    out: Option<&mut MaybeUninit<CSiftVec>>,
+    out_valid: Option<&mut [MaybeUninit<u64>; VEC_WORDS]>,
+    out_data: Option<PgRef<'_, MaybeUninit<u8>>>,
+    src: Option<&CSiftVec>,
+    indices: &[u32],
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out.is_null() || out_valid.is_null() || src.is_null() || n as usize > sift_vec::VEC_LEN {
-            return Err(sift_host::SiftError::invariant("invalid gather batch"));
+        let invalid = || sift_host::SiftError::invariant("invalid gather batch");
+        let (Some(out), Some(valid_out), Some(s)) = (out, out_valid, src) else { return Err(invalid()) };
+        let n_usize = gather_len(n)?;
+        if !indices.is_empty() && indices.len() != n_usize {
+            return Err(invalid());
         }
-        let s = &*src;
         let w = sift_gather_width(s.ty());
-        let n_usize = n as usize;
         let v = CSiftVec::from_parts(CSiftVecParts {
-            data: out_data.cast(),
-            valid: out_valid,
+            data: out_data.map_or(ptr::null_mut(), |d| d.as_ptr().cast()),
+            valid: valid_out.as_mut_ptr().cast(),
             sel: ptr::null_mut(),
             len: n as u16,
             all_valid: false,
@@ -76,10 +97,10 @@ pub unsafe fn gather_rows(
             typlen: s.typlen,
             typbyval: s.typbyval,
         })?;
-        let valid_out = opt_slice_mut(out_valid, VEC_WORDS);
-        valid_out[n_usize.div_ceil(64)..].fill(0);
-        if n_usize > 0 && !idx.is_null() && !out_data.is_null() {
-            let indices = opt_slice(idx, n_usize);
+        if let Some(out_data) = out_data
+            && !indices.is_empty()
+        {
+            valid_out[n_usize.div_ceil(64)..].fill(MaybeUninit::new(0));
             let max_r = source_len(indices);
             let src_valid = (!s.all_valid && !s.valid_mut_ptr().is_null())
                 .then(|| opt_slice(s.valid_mut_ptr(), max_r.div_ceil(64)));
@@ -89,7 +110,7 @@ pub unsafe fn gather_rows(
                         (!s.data_mut_ptr().is_null()).then(|| opt_slice(s.data_mut_ptr().cast::<[u8; $w]>(), max_r)),
                         src_valid,
                         indices,
-                        opt_slice_mut(out_data.cast::<[u8; $w]>(), n_usize),
+                        opt_slice_mut(out_data.as_ptr().cast(), n_usize),
                         valid_out,
                     )
                 };
@@ -102,9 +123,9 @@ pub unsafe fn gather_rows(
                 _ => run_gather!(32),
             }
         } else {
-            valid_out[..n_usize.div_ceil(64)].fill(0);
+            valid_out.fill(MaybeUninit::new(0));
         }
-        *out = v;
+        out.write(v);
     }
     Ok(())
 }

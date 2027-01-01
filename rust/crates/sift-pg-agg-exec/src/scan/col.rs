@@ -1,7 +1,7 @@
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
-use crate::common::{pg_alloc_in, pg_bms_next, pg_run_void};
+use crate::common::{pg_alloc_in, pg_run_void};
 use crate::host::{sift_agg_input_holds, sift_agg_source_usable, sift_rs_col_scan_opfamily_clause};
 use crate::scan::direct::{
     ScanVectors, alloc_column_sources, bind_column_state, check_column_clauses, column_state, column_type,
@@ -109,7 +109,7 @@ unsafe extern "C" {
 }
 pub use crate::shared::ile_keys_src::CSiftAggRelSource;
 #[repr(C)]
-struct ColScanStateRs {
+pub(super) struct ColScanStateRs {
     run: ColScanRun,
     held: ScanVectors,
 }
@@ -126,7 +126,7 @@ struct ColScanRun {
     cx: *mut c_void,
     src: *mut c_void,
     in_data: CSiftAggInput,
-    bq: *mut c_void,
+    bq: *mut sift_abi::handles::SiftAggBq,
     sel: *mut CSiftBatchSel,
     b: CSiftAggBatch,
     pos: u16,
@@ -182,14 +182,11 @@ fn col_scan_add_bq_cols_rs(
     heapoid: u32,
     bq_clauses: PgListRef<'_, c_void>,
 ) -> Result<bool, SiftError> {
-    let attrs = pull_qual_columns(bq_clauses)?;
-    let mut x = pg_bms_next(attrs, -1)?;
-    while x >= 0 {
-        let att = (x + FIRST_LOW_INVALID_HEAP_ATT) as i16;
+    for x in pull_qual_columns(bq_clauses)? {
+        let att = (x as i32 + FIRST_LOW_INVALID_HEAP_ATT) as i16;
         if att <= 0 || col_scan_add_attr_rs(in_data, relid, heapoid, att)? < 0 {
             return Ok(false);
         }
-        x = pg_bms_next(attrs, x)?;
     }
     Ok(true)
 }
@@ -212,7 +209,7 @@ fn col_scan_covered_rs(
     Ok(true)
 }
 /// Adds the paths that read the columns of a relation through its index.
-pub fn col_scan_rel_paths(
+pub fn sift_agg_col_scan_rel_paths(
     root: PgRef<'_, HostPlannerInfo>,
     rel: PgRef<'_, RelOptInfo>,
     rte: PgRef<'_, RangeTblEntry>,
@@ -341,20 +338,6 @@ pub fn col_scan_rel_paths(
         Ok(())
     }
 }
-pub unsafe fn sift_agg_col_scan_rel_paths(
-    root: *mut HostPlannerInfo,
-    rel: *mut RelOptInfo,
-    _rti: u32,
-    rte: *mut RangeTblEntry,
-) {
-    pg_run_void(|| unsafe {
-        let (Some(root), Some(rel), Some(rte)) = (PgRef::from_raw(root), PgRef::from_raw(rel), PgRef::from_raw(rte))
-        else {
-            return Ok(());
-        };
-        col_scan_rel_paths(root, rel, rte)
-    });
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_plan_path_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -395,7 +378,7 @@ pub unsafe extern "C" fn sift_col_scan_begin_rs(
         Ok(())
     });
 }
-fn col_scan_run_rs(ss: PgRef<'_, ScanState>, st: &mut ColScanRun, held: &ScanVectors) -> Result<(), SiftError> {
+fn col_scan_run_rs(ss: PgRef<'_, PgCustomScanState>, st: &mut ColScanRun, held: &ScanVectors) -> Result<(), SiftError> {
     unsafe {
         let mut b = PgAstBridge;
         let priv_p = st.priv_list as usize as u64;
@@ -453,9 +436,9 @@ fn col_scan_run_rs(ss: PgRef<'_, ScanState>, st: &mut ColScanRun, held: &ScanVec
         st.in_data = in_data;
         let cx_ref = McxtRef::from_raw(st.cx.cast());
         let (src, sel, bq) = open_column_run(ss, &mut st.in_data, PgRef::from_raw(vexpr_ptr), bq_list, held, cx_ref)?;
-        st.src = src;
-        st.sel = sel;
-        st.bq = bq;
+        st.src = src.map_or(ptr::null_mut(), |s| s.as_ptr().cast());
+        st.sel = sel.map_or(ptr::null_mut(), ptr::from_mut);
+        st.bq = bq.map_or(ptr::null_mut(), PgRef::as_ptr);
         st.ran = true;
         Ok(())
     }
@@ -473,11 +456,9 @@ struct SipEmitReq {
 pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut ScanState) -> *mut sift_abi::HostSlot {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
-        let ss_ref = PgRef::from_raw(ss).ok_or_else(|| SiftError::invariant("missing scan state"))?;
-        let ss_opaque =
-            PgRef::from_raw(ss.cast::<c_void>()).ok_or_else(|| SiftError::invariant("missing scan state"))?;
-        let state = column_state::<ColScanStateRs>(ss_opaque);
-        let (st, held) = (&mut (*state).run, &(*state).held);
+        let ss_ref = PgRef::from_raw(ss.cast()).ok_or_else(|| SiftError::invariant("missing scan state"))?;
+        let state = column_state(ss_ref).ok_or_else(|| SiftError::invariant("missing column state"))?;
+        let (st, held) = (&mut state.run, &state.held);
         if !st.ran {
             col_scan_run_rs(ss_ref, st, held)?;
         }
@@ -550,16 +531,14 @@ fn col_scan_release_rs(node: PgRef<'_, PgCustomScanState>, st: &mut ColScanRun, 
 pub unsafe extern "C" fn sift_col_scan_end_rs(node: *mut PgCustomScanState) {
     pg_run_void(|| unsafe {
         let Some(node_ref) = PgRef::from_raw(node) else { return Ok(()) };
-        let Some(opaque_ref) = PgRef::from_raw(node.cast::<c_void>()) else { return Ok(()) };
-        let Some(st) = column_state::<ColScanStateRs>(opaque_ref).as_mut() else { return Ok(()) };
+        let Some(st) = column_state(node_ref) else { return Ok(()) };
         col_scan_release_rs(node_ref, &mut st.run, false)
     });
 }
 pub unsafe extern "C" fn sift_col_scan_rescan_rs(node: *mut PgCustomScanState) {
     pg_run_void(|| unsafe {
         let Some(node_ref) = PgRef::from_raw(node) else { return Ok(()) };
-        let Some(opaque_ref) = PgRef::from_raw(node.cast::<c_void>()) else { return Ok(()) };
-        let Some(st) = column_state::<ColScanStateRs>(opaque_ref).as_mut() else { return Ok(()) };
+        let Some(st) = column_state(node_ref) else { return Ok(()) };
         col_scan_release_rs(node_ref, &mut st.run, true)
     });
 }
@@ -569,9 +548,9 @@ pub unsafe extern "C" fn sift_col_scan_explain_rs(
     es: *mut sift_abi::PgExplainState,
 ) {
     pg_run_void(|| unsafe {
-        let node_ref = PgRef::from_raw(node.cast::<c_void>()).ok_or_else(|| SiftError::invariant("missing node"))?;
+        let node_ref = PgRef::from_raw(node).ok_or_else(|| SiftError::invariant("missing node"))?;
         let es_ref = PgRef::from_raw(es).ok_or_else(|| SiftError::invariant("missing explain state"))?;
-        let st = &(*column_state::<ColScanStateRs>(node_ref)).run;
+        let st = &column_state(node_ref).ok_or_else(|| SiftError::invariant("missing column state"))?.run;
         let mut b = PgAstBridge;
         let ints = b.list_nth(st.priv_list as usize as u64, 0)?;
         let oid = b.list_nth_int(ints, 0)? as u32;
