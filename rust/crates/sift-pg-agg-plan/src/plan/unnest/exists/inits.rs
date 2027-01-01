@@ -1,21 +1,18 @@
 use crate::plan::abi::unnest::{
-    ANY_SUBLINK, ARRAY_SUBLINK, CMD_SELECT, CSiftAggKey, EXISTS_SUBLINK, F_JSONB_ARRAY_ELEMENTS, JOIN_LEFT, PARAM_EXEC,
-    PARAM_EXTERN, PARAM_SUBLINK, PVC_RECURSE_PLACEHOLDERS, RELKIND_PARTITIONED_TABLE, RTE_FUNCTION, RTE_SUBQUERY,
-    SIFT_AGG_UNIQUE_KEYS,
+    ARRAY_SUBLINK, CSiftAggKey, F_JSONB_ARRAY_ELEMENTS, PARAM_EXEC, PARAM_EXTERN, PVC_RECURSE_PLACEHOLDERS,
+    RELKIND_PARTITIONED_TABLE, SIFT_AGG_UNIQUE_KEYS,
 };
 use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::unnest::exists::lookup::{
-    fn_rte_ok, initplan_of, is_text_type, join_op_ok, lk_rte_ok, lookup_var_of, make_array_saop, op_strict,
-    query_has_tablesample, subroot_of, try_rewrite_join,
+    entry, fn_rte_ok, initplan_of, is_text_type, join_op_ok, lk_rte_ok, local_column, lookup_var_of, make_array_saop,
+    op_strict, query_has_tablesample, single_function, subroot_of, try_rewrite_join,
 };
 use crate::plan::unnest::host::{
-    TAG_ALTSUBPLAN, TAG_RELABELTYPE, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_JOINEXPR as TAG_JOINEXPR,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_QUERY as TAG_QUERY,
-    UNNEST_TAG_RTR as TAG_RTR, UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
-    UNNEST_TAG_VAR as TAG_VAR, cb_finish, check_stack_and_interrupts, contain_volatile, get_commutator, lappend,
-    list_concat, list_first, list_len, list_make1, list_make2, list_member_int, list_nth, list_set_nth,
-    make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_children, node_inspect, pg_copy,
-    pull_var_clause, pull_varnos_of_level, requests, text_bytes_equal,
+    TAG_ALTSUBPLAN, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, check_stack_and_interrupts,
+    contain_volatile, get_commutator, lappend, list_concat, list_len, list_make1, list_make2, list_member_int,
+    list_nth, list_set_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_children,
+    node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level, requests, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
@@ -25,96 +22,81 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::PgSet;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_sys::{Node, pg};
 fn rewrite_in_sublink(
-    sub: *mut sift_pg_sys::pg::Query,
-    sl_ptr: *mut sift_abi::PgNode,
+    sub: PgRef<'_, pg::Query>,
+    sl: PgRef<'_, pg::SubLink>,
     fn_rti: u32,
-) -> Result<*mut sift_pg_sys::pg::ScalarArrayOpExpr, SiftError> {
-    let sl = node_inspect(sl_ptr.cast())?;
-    if sl.i32s[0] != ANY_SUBLINK {
+) -> Result<*mut pg::ScalarArrayOpExpr, SiftError> {
+    if sl.sub_link_type() != pg::SubLinkType::ANY_SUBLINK {
         return Ok(ptr::null_mut());
     }
-    let op = node_inspect(sl.ptrs[0].cast_const().cast())?;
-    let lk_q = node_inspect(sl.ptrs[1].cast_const().cast())?;
-    if op.tag != TAG_OPEXPR || lk_q.tag != TAG_QUERY || list_len(op.ptrs[0].cast())? != 2 {
+    let (Some(op), Some(query)) =
+        (sl.testexpr().and_then(PgRef::cast::<pg::OpExpr>), sl.subselect().and_then(PgRef::cast::<pg::Query>))
+    else {
+        return Ok(ptr::null_mut());
+    };
+    let args = op.args();
+    if args.len() != 2 {
         return Ok(ptr::null_mut());
     }
-    let a0 = list_first(op.ptrs[0].cast())?;
-    let a1 = list_nth(op.ptrs[0].cast(), 1)?;
-    let n0 = node_inspect(a0)?;
-    let n1 = node_inspect(a1)?;
-    let (e_var, e_vn, prm, opno) = if n0.tag == TAG_VAR && n1.tag == TAG_PARAM {
-        (a0, n0, n1, op.u32s[0])
-    } else if n1.tag == TAG_VAR && n0.tag == TAG_PARAM {
-        let comm = get_commutator(op.u32s[0])?;
-        if comm == 0 {
-            return Ok(ptr::null_mut());
-        }
-        (a1, n1, n0, comm)
+    let (Some(l), Some(r)) = (args.get(0), args.get(1)) else { return Ok(ptr::null_mut()) };
+    let (v, param, opno) = if let (Some(v), Some(p)) = (l.cast::<pg::Var>(), r.cast::<pg::Param>()) {
+        (v, p, op.opno())
+    } else if let (Some(v), Some(p)) = (r.cast::<pg::Var>(), l.cast::<pg::Param>()) {
+        (v, p, get_commutator(op.opno())?)
     } else {
         return Ok(ptr::null_mut());
     };
-    if e_vn.i32s[0] as u32 != fn_rti
-        || e_vn.i32s[2] != 0
-        || e_vn.i32s[1] <= 0
-        || prm.i32s[0] != PARAM_SUBLINK
-        || prm.i32s[1] != 1
+    if opno == 0
+        || !local_column(v, fn_rti)
+        || param.paramkind() != pg::ParamKind::PARAM_SUBLINK
+        || param.paramid() != 1
+        || !select_ok(query)
+        || query.has_target_srfs()
+        || query.has_for_update()
     {
         return Ok(ptr::null_mut());
     }
-    let fl = lk_q.u32s[0];
-    if lk_q.i32s[0] != CMD_SELECT || (fl & (4 | 8 | 16 | 4096)) != 0 {
-        return Ok(ptr::null_mut());
-    }
-    let mut tle_expr: *mut sift_abi::PgNode = ptr::null_mut();
-    for item in crate::plan::unnest::host::list_ptrs(lk_q.ptrs[2].cast()) {
-        let te = node_inspect(item)?;
-        if te.i32s[1] != 0 {
-            continue;
-        }
-        if !tle_expr.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        tle_expr = te.ptrs[0].cast();
-    }
-    if tle_expr.is_null() || !join_op_ok(e_vn.u32s[0], tle_expr.cast(), opno)? {
-        return Ok(ptr::null_mut());
-    }
-    if is_text_type(e_vn.u32s[0]) && !text_bytes_equal(op.u32s[3])? {
-        return Ok(ptr::null_mut());
-    }
-    if safety_flag(11, sl.ptrs[1].cast_const().cast(), ptr::null(), 0)?
-        || contain_volatile(sl.ptrs[1].cast_const().cast())?
-        || safety_flag(9, sub.cast(), sl.ptrs[1].cast_const().cast(), 0)?
-        || safety_flag(12, sl.ptrs[1].cast_const().cast(), ptr::null(), 0)?
-        || query_has_tablesample(sl.ptrs[1].cast(), ptr::null_mut(), ptr::null_mut())?
+    let mut visible = query.target_list().of::<pg::TargetEntry>().filter(|te| !te.resjunk());
+    let Some(expr) = visible.next().and_then(|te| te.expr()) else { return Ok(ptr::null_mut()) };
+    if visible.next().is_some()
+        || !join_op_ok(v.vartype(), expr, opno)?
+        || (is_text_type(v.vartype()) && !text_bytes_equal(op.inputcollid())?)
     {
         return Ok(ptr::null_mut());
     }
-    make_array_saop(e_var.cast(), opno, op.u32s[3], pg_copy(sl.ptrs[1].cast_const().cast())?.cast(), sl.i32s[1])
+    let q = query.as_ptr().cast();
+    if safety_flag(11, q, ptr::null(), 0)?
+        || contain_volatile(q)?
+        || safety_flag(9, sub.as_ptr().cast(), q, 0)?
+        || safety_flag(12, q, ptr::null(), 0)?
+        || query_has_tablesample(query.as_ptr(), ptr::null_mut(), ptr::null_mut())?
+    {
+        return Ok(ptr::null_mut());
+    }
+    make_array_saop(v.as_ptr(), opno, op.inputcollid(), pg_copy(q)?.cast(), sl.location())
 }
-fn try_rewrite_in(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let qn = node_inspect(sub.cast())?;
-    let jt = node_inspect(qn.ptrs[0].cast_const().cast())?;
-    if list_len(jt.ptrs[0].cast())? != 1 {
+fn try_rewrite_in(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Result<bool, SiftError> {
+    let from = jt.fromlist();
+    if from.len() != 1 {
         return Ok(false);
     }
-    let r0 = node_inspect(list_first(jt.ptrs[0].cast())?)?;
-    if r0.tag != TAG_RTR {
+    let Some(r) = from.get(0).and_then(PgRef::cast::<pg::RangeTblRef>) else { return Ok(false) };
+    let fn_rti = r.rtindex() as u32;
+    let (Some(rte), Some(filter)) = (entry(sub, fn_rti), jt.quals()) else { return Ok(false) };
+    if !fn_rte_ok(rte)? {
         return Ok(false);
     }
-    let fn_rti = r0.i32s[0] as u32;
-    let fn_rte = list_nth(qn.ptrs[1].cast(), (fn_rti - 1) as i32)?;
-    if !fn_rte_ok(fn_rte.cast())? || jt.ptrs[1].is_null() {
-        return Ok(false);
-    }
-    let quals = make_ands_implicit(jt.ptrs[1].cast())?;
+    let quals = make_ands_implicit(filter.as_ptr().cast())?;
+    // SAFETY: make_ands_implicit returns a live list of expressions.
+    let clauses = unsafe { PgListRef::<Node>::from_raw(quals.cast()) };
     let mut out = ptr::null_mut();
     let mut changed = false;
-    for c in crate::plan::unnest::host::list_ptrs(quals.cast()) {
-        let saop = if node_inspect(c)?.tag == TAG_SUBLINK {
-            rewrite_in_sublink(sub.cast(), c.cast(), fn_rti)?
+    for c in clauses.iter().flatten() {
+        let saop = if let Some(link) = c.cast::<pg::SubLink>() {
+            rewrite_in_sublink(sub, link, fn_rti)?
         } else {
             ptr::null_mut()
         };
@@ -122,7 +104,7 @@ fn try_rewrite_in(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             changed = true;
             out = lappend(out, saop.cast())?;
         } else {
-            out = lappend(out, c)?;
+            out = lappend(out, c.as_ptr().cast())?;
         }
     }
     if changed {
@@ -130,7 +112,7 @@ fn try_rewrite_in(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         qr.i32s[0] = 8;
         qr.i32s[1] = 2 | 16;
         qr.i32s[2] = 1;
-        qr.arg0 = sub.cast();
+        qr.arg0 = sub.as_ptr().cast();
         qr.arg4 = make_ands_explicit(out.cast())?.cast();
         qr.execute(36)?;
     }
@@ -169,108 +151,92 @@ unsafe extern "C" fn lookup_probe_qual_cb(
         cb_finish(|| lookup_probe_qual_node(n.cast(), &mut lookup).map(|p| p.cast()), n.cast(), st, err)
     }
 }
-fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let qn = node_inspect(q.cast())?;
-    let jt = node_inspect(qn.ptrs[0].cast_const().cast())?;
-    if list_len(jt.ptrs[0].cast())? != 1 {
+fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) -> Result<bool, SiftError> {
+    let from = jt.fromlist();
+    if from.len() != 1 {
         return Ok(false);
     }
-    let join_ptr = list_first(jt.ptrs[0].cast())?;
-    let join = node_inspect(join_ptr)?;
-    if join.tag != TAG_JOINEXPR || join.i32s[0] != JOIN_LEFT {
+    let Some(join) =
+        from.get(0).and_then(PgRef::cast::<pg::JoinExpr>).filter(|j| j.jointype() == pg::JoinType::JOIN_LEFT)
+    else {
         return Ok(false);
-    }
-    let la = node_inspect(join.ptrs[0].cast_const().cast())?;
-    let ra = node_inspect(join.ptrs[1].cast_const().cast())?;
-    if la.tag != TAG_RTR || ra.tag != TAG_RTR {
+    };
+    let (Some(l), Some(r)) =
+        (join.larg().and_then(PgRef::cast::<pg::RangeTblRef>), join.rarg().and_then(PgRef::cast::<pg::RangeTblRef>))
+    else {
         return Ok(false);
-    }
-    let elem = la.i32s[0] as u32;
-    let mut lookup = ra.i32s[0] as u32;
-    let rtable = qn.ptrs[1];
-    let rte_ptr = list_nth(rtable.cast(), (lookup - 1) as i32)?;
-    let fn_ptr = list_nth(rtable.cast(), (elem - 1) as i32)?;
-    let rte = node_inspect(rte_ptr)?;
-    let fn_rte = node_inspect(fn_ptr)?;
-    let has_sub = rte.i32s[4] != 0 && crate::plan::host::pg::has_subclass(u64::from(rte.u32s[0]))? != 0;
-    if fn_rte.i32s[0] != RTE_FUNCTION
-        || fn_rte.i32s[2] != 0
-        || list_len(fn_rte.ptrs[0].cast())? != 1
-        || !lk_rte_ok(q.cast(), rte_ptr.cast())?
-        || safety_flag(10, q.cast(), jt.ptrs[1].cast_const().cast(), 0)?
-        || rte.i32s[1] == RELKIND_PARTITIONED_TABLE
-        || has_sub
-        || !safety_flag(1, join.ptrs[2].cast_const().cast(), ptr::null(), 0)?
+    };
+    let elem = l.rtindex() as u32;
+    let mut lookup = r.rtindex() as u32;
+    let (Some(rte), Some(f)) = (entry(q, lookup), entry(q, elem).and_then(single_function)) else { return Ok(false) };
+    let filter = jt.quals().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
+    let on = join.quals().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
+    if !lk_rte_ok(q, rte)?
+        || safety_flag(10, q.as_ptr().cast(), filter, 0)?
+        || i32::from(rte.relkind() as u8) == RELKIND_PARTITIONED_TABLE
+        || (rte.inh() && crate::plan::host::pg::has_subclass(u64::from(rte.relid()))? != 0)
+        || !safety_flag(1, on, ptr::null(), 0)?
+        || f.funcid() != F_JSONB_ARRAY_ELEMENTS
     {
-        return Ok(false);
-    }
-    let rtf = node_inspect(list_first(fn_rte.ptrs[0].cast())?)?;
-    let fexpr = node_inspect(rtf.ptrs[0].cast_const().cast())?;
-    if fexpr.tag != TAG_FUNCEXPR || fexpr.u32s[0] != F_JSONB_ARRAY_ELEMENTS {
         return Ok(false);
     }
     let mut keys = [CSiftAggKey { expr: ptr::null(), opno: 0, collid: 0, null_safe: false }; SIFT_AGG_UNIQUE_KEYS];
     let mut nkeys = 0usize;
-    let jquals = make_ands_implicit(join.ptrs[2].cast())?;
-    for n in crate::plan::unnest::host::list_ptrs(jquals.cast()) {
-        let op = node_inspect(n)?;
-        if op.tag != TAG_OPEXPR || list_len(op.ptrs[0].cast())? != 2 || crate::plan::host::pg::ast_sublink(n)? != 0 {
+    let jquals = make_ands_implicit(on)?;
+    // SAFETY: make_ands_implicit returns a live list of expressions.
+    let clauses = unsafe { PgListRef::<Node>::from_raw(jquals.cast()) };
+    for clause in clauses.iter().flatten() {
+        let Some(op) = clause.cast::<pg::OpExpr>() else { return Ok(false) };
+        let args = op.args();
+        if args.len() != 2 || crate::plan::host::pg::ast_sublink(clause.as_ptr().cast())? != 0 {
             return Ok(false);
         }
-        let a0 = list_first(op.ptrs[0].cast())?;
-        let a1 = list_nth(op.ptrs[0].cast(), 1)?;
-        let mut key_opt = lookup_var_of(a0.cast())?;
-        let mut key_ptr = a0;
-        let mut probe = a1;
-        let mut opno = op.u32s[0];
-        if key_opt.is_none_or(|kv| kv.i32s[0] as u32 != lookup || kv.i32s[2] != 0) {
-            key_opt = lookup_var_of(a1.cast())?;
-            key_ptr = a1;
-            probe = a0;
-            opno = get_commutator(opno)?;
-        }
-        let Some(kv) = key_opt else {
+        let (Some(a0), Some(a1)) = (args.get(0), args.get(1)) else { return Ok(false) };
+        let key = |v: &PgRef<'_, pg::Var>| v.varno() as u32 == lookup && v.varlevelsup() == 0;
+        let (kv, probe, opno) = if let Some(kv) = lookup_var_of(a0).filter(key) {
+            (kv, a1, op.opno())
+        } else if let Some(kv) = lookup_var_of(a1).filter(key) {
+            (kv, a0, get_commutator(op.opno())?)
+        } else {
             return Ok(false);
         };
-        let kn_raw = node_inspect(key_ptr)?;
-        let key_var_ptr = if kn_raw.tag == TAG_RELABELTYPE { kn_raw.ptrs[0] } else { key_ptr.cast() };
         // SAFETY: pull_varnos_of_level returns a planner-owned set for the probe.
-        if kv.i32s[0] as u32 != lookup
-            || kv.i32s[2] != 0
-            || kv.i32s[1] <= 0
+        if kv.varattno() <= 0
             || opno == 0
             || !op_strict(opno)?
             || nkeys == SIFT_AGG_UNIQUE_KEYS
-            || !unsafe { PgSet::from_raw(pull_varnos_of_level(ptr::null_mut(), probe.cast(), 0)?.cast()) }
+            || !unsafe { PgSet::from_raw(pull_varnos_of_level(ptr::null_mut(), probe.as_ptr().cast(), 0)?.cast()) }
                 .iter()
                 .eq([elem as u32])
         {
             return Ok(false);
         }
-        keys[nkeys] = CSiftAggKey { expr: key_var_ptr.cast(), opno, collid: op.u32s[3], null_safe: false };
+        keys[nkeys] = CSiftAggKey { expr: kv.as_ptr().cast(), opno, collid: op.inputcollid(), null_safe: false };
         nkeys += 1;
     }
     if nkeys == 0 {
         return Ok(false);
     }
     let mut uqr = requests::PlanAction::default();
-    uqr.u32s[0] = rte.u32s[0];
+    uqr.u32s[0] = rte.relid();
     uqr.u32s[1] = lookup;
     uqr.i32s[0] = nkeys as i32;
     uqr.arg0 = keys.as_ptr() as *mut sift_abi::PgNode;
     if uqr.execute(31)?.u64s[0] == 0 {
         return Ok(false);
     }
-    let vars = pull_var_clause(list_make2(qn.ptrs[2].cast(), jt.ptrs[1].cast())?.cast(), PVC_RECURSE_PLACEHOLDERS)?;
+    let vars = pull_var_clause(list_make2(q.target_list().as_ptr().cast(), filter)?.cast(), PVC_RECURSE_PLACEHOLDERS)?;
     for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
         let vn = node_inspect(item)?;
         if vn.i32s[0] as u32 == lookup && vn.i32s[1] <= 0 {
             return Ok(false);
         }
     }
+    let rte_ptr = rte.as_ptr().cast();
     let inner = pg_copy(rte_ptr)?;
-    let perms = if rte.i32s[7] != 0 {
-        let p = list_make1(pg_copy(crate::plan::host::pg::ast_permissions(qn.ptrs[5].cast(), rte_ptr)?)?)?;
+    let perms = if rte.perminfoindex() != 0 {
+        let p =
+            list_make1(pg_copy(crate::plan::host::pg::ast_permissions(q.rteperminfos().as_ptr().cast(), rte_ptr)?)?)?;
         let mut ir = requests::EditNode::default();
         ir.i32s[0] = 9;
         ir.i32s[1] = 2;
@@ -291,7 +257,7 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
         let name = node_inspect(name_node)?.cstr as *mut sift_abi::PgNode;
         tlist = lappend(tlist, crate::plan::host::pg::target_entry(col, (i + 1) as i64, name, 0, 0)?)?;
     }
-    let probe_q = lookup_probe_qual_node(join.ptrs[2].cast(), &mut lookup)?;
+    let probe_q = lookup_probe_qual_node(on, &mut lookup)?;
     let subq =
         requests::PlanAction { arg0: inner, arg1: perms, arg2: probe_q.cast(), arg3: tlist, ..Default::default() }
             .execute(54)?
@@ -305,100 +271,95 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     qlr.execute(36)?;
     let mut lrr = requests::EditNode::default();
     lrr.i32s[0] = 5;
-    lrr.arg0 = rte.ptrs[4].cast();
-    lrr.arg1 = rte.ptrs[5].cast();
+    lrr.arg0 = rte.alias().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
+    lrr.arg1 = rte.eref().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     lrr.arg2 = subq;
     let lateral = lrr.execute(35)?.arg0;
-    list_set_nth(rtable.cast(), (lookup - 1) as i32, lateral.cast())?;
+    list_set_nth(q.rtable().as_ptr().cast(), (lookup - 1) as i32, lateral.cast())?;
     let mut jqr = requests::EditNode::default();
     jqr.i32s[0] = 10;
-    jqr.arg0 = join_ptr;
+    jqr.arg0 = join.as_ptr().cast();
     jqr.execute(36)?;
     Ok(true)
 }
-fn rewrite_exists_sublink(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let qn = node_inspect(sub.cast())?;
-    let fl = qn.u32s[0];
-    if qn.i32s[0] != CMD_SELECT
-        || (fl & (1 | 2 | 4 | 8 | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096 | 8192 | 16384)) != 0
-        || qn.ptrs[0].is_null()
-    {
-        return Ok(false);
-    }
-    let tl = qn.ptrs[2];
-    if crate::plan::host::pg::ast_sublink(tl.cast())? != 0
-        || safety_flag(4, tl.cast_const().cast(), ptr::null(), 1)?
-        || contain_volatile(tl.cast_const().cast())?
-        || safety_flag(9, sub.cast(), tl.cast_const().cast(), 0)?
-    {
-        return Ok(false);
-    }
-    if try_rewrite_join(sub)? || rewrite_unique_left_lookup(sub)? {
-        return Ok(true);
-    }
-    try_rewrite_in(sub)
+fn select_ok(q: PgRef<'_, pg::Query>) -> bool {
+    q.command_type() == pg::CmdType::CMD_SELECT && !q.has_modifying_cte() && q.row_marks().is_empty()
 }
-fn rewrite_walk(n: *mut sift_abi::PgNode, changed: &mut bool) -> Result<(), SiftError> {
-    if n.is_null() {
-        return Ok(());
+fn rewrite_exists_sublink(query: PgRef<'_, pg::Query>) -> Result<bool, SiftError> {
+    let Some(jt) = query.jointree() else { return Ok(false) };
+    if !select_ok(query)
+        || query.has_aggs()
+        || query.has_window_funcs()
+        || query.has_target_srfs()
+        || query.has_for_update()
+        || !query.group_clause().is_empty()
+        || !query.grouping_sets().is_empty()
+        || query.having_qual().is_some()
+        || query.limit_count().is_some()
+        || query.limit_offset().is_some()
+        || !query.distinct_clause().is_empty()
+        || query.set_operations().is_some()
+        || !query.cte_list().is_empty()
+    {
+        return Ok(false);
     }
+    let tl = query.target_list().as_ptr().cast();
+    if crate::plan::host::pg::ast_sublink(tl)? != 0
+        || safety_flag(4, tl, ptr::null(), 1)?
+        || contain_volatile(tl)?
+        || safety_flag(9, query.as_ptr().cast(), tl, 0)?
+    {
+        return Ok(false);
+    }
+    Ok(try_rewrite_join(query, jt)? || rewrite_unique_left_lookup(query, jt)? || try_rewrite_in(query, jt)?)
+}
+fn rewrite_walk(n: PgRef<'_, Node>, changed: &mut bool) -> Result<(), SiftError> {
     check_stack_and_interrupts()?;
-    let ni = node_inspect(n.cast())?;
-    if ni.tag == TAG_SUBLINK {
-        let sub = ni.ptrs[1];
-        if node_inspect(sub.cast_const().cast())?.tag == TAG_QUERY {
-            if ni.i32s[0] == EXISTS_SUBLINK && rewrite_exists_sublink(sub.cast())? {
+    if let Some(link) = n.cast::<pg::SubLink>() {
+        if let Some(sub) = link.subselect().and_then(PgRef::cast::<pg::Query>) {
+            if link.sub_link_type() == pg::SubLinkType::EXISTS_SUBLINK && rewrite_exists_sublink(sub)? {
                 *changed = true;
-                return Ok(());
+            } else {
+                rewrite_query(sub, changed)?
             }
-            rewrite_query(sub.cast(), changed)?;
         }
         return Ok(());
     }
-    if ni.tag == TAG_QUERY {
-        return rewrite_query(n, changed);
+    if let Some(query) = n.cast::<pg::Query>() {
+        return rewrite_query(query, changed);
     }
-    let kids = node_children(n.cast())?;
-    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
-        rewrite_walk(item.cast(), changed)?;
-    }
+    sift_pg_base::pg::tree::any_child(n, |item| {
+        rewrite_walk(item, changed)?;
+        Ok(false)
+    })?;
     Ok(())
 }
-fn rewrite_query(q: *mut sift_abi::PgNode, changed: &mut bool) -> Result<(), SiftError> {
-    if q.is_null() {
-        return Ok(());
-    }
-    let qn = node_inspect(q.cast())?;
-    for item in crate::plan::unnest::host::list_ptrs(qn.ptrs[4].cast()) {
-        let cte = node_inspect(item)?;
-        if node_inspect(cte.ptrs[0].cast_const().cast())?.tag == TAG_QUERY {
-            rewrite_query(cte.ptrs[0].cast(), changed)?;
+fn rewrite_query(q: PgRef<'_, pg::Query>, changed: &mut bool) -> Result<(), SiftError> {
+    for cte in q.cte_list().of::<pg::CommonTableExpr>() {
+        if let Some(query) = cte.ctequery().and_then(PgRef::cast::<pg::Query>) {
+            rewrite_query(query, changed)?
         }
     }
-    for item in crate::plan::unnest::host::list_ptrs(qn.ptrs[1].cast()) {
-        let rte = node_inspect(item)?;
-        if rte.i32s[0] == RTE_SUBQUERY && !rte.ptrs[1].is_null() {
-            rewrite_query(rte.ptrs[1].cast(), changed)?;
+    for rte in q.rtable().of::<pg::RangeTblEntry>() {
+        if rte.rtekind() == pg::RTEKind::RTE_SUBQUERY
+            && let Some(sub) = rte.subquery()
+        {
+            rewrite_query(sub, changed)?
         }
     }
-    if !qn.ptrs[0].is_null() {
-        let jt = node_inspect(qn.ptrs[0].cast_const().cast())?;
-        rewrite_walk(jt.ptrs[1].cast(), changed)?;
+    for item in [q.jointree().and_then(|jt| jt.quals()), q.target_list().node(), q.having_qual()].into_iter().flatten()
+    {
+        rewrite_walk(item, changed)?;
     }
-    rewrite_walk(qn.ptrs[2].cast(), changed)?;
-    rewrite_walk(qn.ptrs[3].cast(), changed)?;
     Ok(())
 }
 pub(crate) fn exists_lookup_rewrite_impl(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if q.is_null() {
+    // SAFETY: the rewrite pass receives a live query or NULL.
+    let Some(query) = (unsafe { PgRef::<pg::Query>::from_raw(q.cast()) }).filter(|q| select_ok(*q)) else {
         return Ok(false);
-    }
-    let qn = node_inspect(q.cast())?;
-    if qn.i32s[0] != CMD_SELECT || (qn.u32s[0] & (16 | 4096)) != 0 {
-        return Ok(false);
-    }
+    };
     let mut changed = false;
-    rewrite_query(q, &mut changed)?;
+    rewrite_query(query, &mut changed)?;
     Ok(changed)
 }
 pub fn exists_has_subplan_param_inner(
