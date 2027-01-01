@@ -1,3 +1,4 @@
+use super::backend;
 use super::backend::query;
 use super::cte::{
     CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, cte_inline_ctes_rs, cte_plan_plain_in_rs, plan_in_cx,
@@ -7,25 +8,32 @@ use super::cte::{
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
 use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
-use super::{PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, backend};
-use super::{list_first, list_len, node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_query_walk};
-use crate::plan::host::client::list_ptrs;
+use super::{node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_query_walk};
+use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use core::ptr;
-use sift_abi::PgNode;
+use sift_abi::{HostMemCtx, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as sys;
 use sift_planner::cte_lateral_beats;
+
+type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
+type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
+
+fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
+    r.map_or(ptr::null_mut(), PgRef::as_ptr)
+}
+
 const CTE_COST_FUZZ: f64 = 1.01;
 const CTE_PROPAGATE_SINGLE: u32 = 1 << 0;
 const CTE_PROPAGATE_SCOPE: u32 = 1 << 1;
-use crate::plan::consts::{
-    CMD_SELECT, QTW_EXAMINE_RTES_BEFORE, RTE_RELATION_WORD as RTE_RELATION, RTE_SUBQUERY_WORD as RTE_SUBQUERY,
-};
-fn stmt_has_dominated_sift_agg(stmt: *const PgNode) -> Result<bool, SiftError> {
-    if stmt.is_null() {
+
+fn stmt_has_dominated_sift_agg(stmt: NodeOpt<'_>) -> Result<bool, SiftError> {
+    let Some(stmt) = stmt else {
         return Ok(false);
-    }
+    };
     let mut found = false;
-    crate::plan::cte::tree::stmt_walk(stmt.cast_mut(), &mut |p, _| {
+    crate::plan::cte::tree::stmt_walk(stmt.as_ptr(), &mut |p, _| {
         if node_tag(p) == super::PB_TAG_CUSTOM_SCAN && super::misc_plan::has_agg_spec_rs(p) {
             let da = backend::sift_range::derived_sources(p)?;
             if da.preagg != 0 || da.list_preagg != 0 {
@@ -37,45 +45,45 @@ fn stmt_has_dominated_sift_agg(stmt: *const PgNode) -> Result<bool, SiftError> {
     })?;
     Ok(found)
 }
-fn plan_adaptive_alt(
-    pp: PlannerParams,
-    w: *mut PgNode,
+fn plan_adaptive_alt<'a>(
+    pp: PlannerParams<'a>,
+    w: NodeOpt<'a>,
     mark_dimensions: bool,
-    cx: *mut sift_abi::HostMemCtx,
-    caller: *mut sift_abi::HostMemCtx,
-    plain: *const PgNode,
-    rewritten: *const sift_pg_sys::pg::PlannedStmt,
-) -> Result<*mut PgNode, SiftError> {
+    cx: CxOpt<'a>,
+    caller: CxOpt<'a>,
+    plain: NodeOpt<'a>,
+    rewritten: Option<PgRef<'a, sys::PlannedStmt>>,
+) -> Result<NodeOpt<'a>, SiftError> {
     let aw = backend::cte_gsets::cte_dependencies::new_walk(w)?;
-    let mut acx = ptr::null_mut();
+    let mut acx = None;
     let (alt_snap, _acx_guard) = super::cte::cte_prepare_variant_guard(
         pp.parse,
         caller,
-        c"sift adaptive alt snap".as_ptr().cast(),
+        c"sift adaptive alt snap",
         true,
         mark_dimensions,
         aw,
-        &raw mut acx,
+        &mut acx,
     )?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(aw);
-    let _ = cte_rewrite_rs(alt_snap, wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
+    let _ = cte_rewrite_rs(ptr_of(alt_snap), wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
     drop(_acx_guard);
     let res = backend::cte_gsets::cte_dependencies::copy_values(pp, alt_snap, cx, caller, plain, rewritten);
-    let _ = pg_mcxt_delete(acx);
+    let _ = pg_mcxt_delete(ptr_of(acx));
     res
 }
-pub(super) fn plan_cte_alt_rs(
-    pp: PlannerParams,
-    alt_orig: *mut PgNode,
-    w: *mut PgNode,
-    caller: *mut sift_abi::HostMemCtx,
-    cx: *mut sift_abi::HostMemCtx,
-    plain_out: &mut *mut PgNode,
-    plain_cx: &mut *mut sift_abi::HostMemCtx,
-    best_cx: &mut *mut sift_abi::HostMemCtx,
-    postgres: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    let _cx_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+pub(super) fn plan_cte_alt_rs<'a>(
+    pp: PlannerParams<'a>,
+    alt_orig: NodeOpt<'a>,
+    w: NodeOpt<'a>,
+    caller: CxOpt<'a>,
+    cx: CxOpt<'a>,
+    plain_out: &mut NodeOpt<'a>,
+    plain_cx: &mut CxOpt<'a>,
+    best_cx: &mut CxOpt<'a>,
+    postgres: NodeOpt<'a>,
+) -> Result<NodeOpt<'a>, SiftError> {
+    let _cx_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(cx)) };
     let (alt, fences) = prepare_fences(alt_orig, w)?;
     let mut plain = *plain_out;
     let mut trial = CteTrial { cx, ..Default::default() };
@@ -88,21 +96,18 @@ pub(super) fn plan_cte_alt_rs(
     let found = wi.fences as i32;
     let scope_keys = wi.skipped as i32;
     let hoisted = wi.hits as i32;
-    let pruned_only_cand = postgres.is_null()
+    let pruned_only_cand = postgres.is_none()
         && found == 0
         && !union_collapsed
-        && crate::plan::cte::exports::sift_cte_prune_materialized_outputs(
-            // SAFETY: `alt` is a live copied `Query`.
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(alt) },
-        )?;
-    let mut rewrites = cte_rewrite_rs(alt, found, scope_keys, union_collapsed)?;
+        && crate::plan::cte::exports::sift_cte_prune_materialized_outputs(alt)?;
+    let mut rewrites = cte_rewrite_rs(ptr_of(alt), found, scope_keys, union_collapsed)?;
     let only_pruned = pruned_only_cand && !rewrites.0 && !rewrites.1 && !rewrites.2 && !rewrites.3 && !rewrites.4;
-    let changed = only_pruned || ((rewrites.0 || rewrites.1) && !pg_equal(alt, pp.parse)?);
+    let changed = only_pruned || ((rewrites.0 || rewrites.1) && !pg_equal(ptr_of(alt), ptr_of(pp.parse))?);
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;
     let enable_hj = (gf.flags & (1 << 9)) != 0;
     let forced = agg_force && (!union_collapsed || bounded_u);
-    if postgres.is_null() && (only_pruned || (!rewrites.1 && rewrites.0 && changed)) {
+    if postgres.is_none() && (only_pruned || (!rewrites.1 && rewrites.0 && changed)) {
         plan_with_fences(
             PlannerParams { parse: alt, ..pp },
             alt_orig,
@@ -116,13 +121,13 @@ pub(super) fn plan_cte_alt_rs(
         )?;
         if trial.has_agg {
             *best_cx = trial.cx;
-            return Ok(trial.stmt.cast());
+            return Ok(trial.stmt);
         }
         drop(_cx_guard);
         trial_discard(&mut trial, None, 0, 0.0)?;
-        *best_cx = ptr::null_mut();
-        if plain.is_null() {
-            plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, ptr::null_mut(), false, false)?;
+        *best_cx = None;
+        if plain.is_none() {
+            plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, None, false, false)?;
             *plain_out = plain;
         }
         return Ok(plain);
@@ -130,29 +135,33 @@ pub(super) fn plan_cte_alt_rs(
     drop(_cx_guard);
     if !rewrites.1 || !changed {
         trial_discard(&mut trial, None, 0, 0.0)?;
-        *best_cx = ptr::null_mut();
-        if plain.is_null() {
-            plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, postgres, postgres.is_null(), false)?;
+        *best_cx = None;
+        if plain.is_none() {
+            plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, postgres, postgres.is_none(), false)?;
             *plain_out = plain;
         }
         return Ok(plain);
     }
-    if plain.is_null() {
-        plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, postgres, postgres.is_null(), true)?;
+    if plain.is_none() {
+        plain = cte_plan_plain_in_rs(pp, caller, plain_cx, w, postgres, postgres.is_none(), true)?;
         *plain_out = plain;
     }
     let mut plain_trial = CteTrial::default();
-    trial_refresh(&mut plain_trial, plain.cast())?;
+    trial_refresh(&mut plain_trial, plain)?;
     if !backend::cte_gsets::cte_dependencies::union_safe(plain, w, true)
         || (rewrites.3 && !rewrites.2 && found == 0 && plain_trial.has_scope)
     {
         trial_discard(&mut trial, None, 0, 0.0)?;
-        *best_cx = ptr::null_mut();
+        *best_cx = None;
         return Ok(plain);
     }
-    let alt_retry =
-        if full_join_order && hoisted == 0 && enable_hj { pg_copy_object(alt.cast())? } else { ptr::null_mut() };
-    let mut plain_cost = stmt_total_cost(plain.cast());
+    let alt_retry = if full_join_order && hoisted == 0 && enable_hj {
+        // SAFETY: `pg_copy_object` returns a live copied `Query`.
+        unsafe { PgRef::from_raw(pg_copy_object(ptr_of(alt))?) }
+    } else {
+        None
+    };
+    let mut plain_cost = stmt_total_cost(plain);
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
         alt_orig,
@@ -165,9 +174,9 @@ pub(super) fn plan_cte_alt_rs(
         true,
     )?;
     let mut agg_ok = alt_agg_ok(w, rewrites.4, &plain_trial, &trial)?;
-    let mut order_ok = alternative_order_ok(w.cast(), plain.cast(), &trial)?;
-    if agg_ok && !order_ok && !alt_retry.is_null() {
-        if backend::cte_gsets::cte_dependencies::join_order(plain.cast(), trial.stmt.cast(), w, true)? {
+    let mut order_ok = alternative_order_ok(w, plain, &trial)?;
+    if agg_ok && !order_ok && alt_retry.is_some() {
+        if backend::cte_gsets::cte_dependencies::join_order(plain, trial.stmt, w, true)? {
             let sc = stmt_total_cost(trial.stmt);
             trial_reset_arms(&mut trial, sc, plain_cost)?;
             query::hashjoin(false);
@@ -185,7 +194,7 @@ pub(super) fn plan_cte_alt_rs(
             query::hashjoin(enable_hj);
             retry_res?;
             agg_ok = alt_agg_ok(w, rewrites.4, &plain_trial, &trial)?;
-            order_ok = alternative_order_ok(w.cast(), plain.cast(), &trial)?;
+            order_ok = alternative_order_ok(w, plain, &trial)?;
         }
     }
     let fuzz = if union_collapsed || mat_agg { 1.0 } else { CTE_COST_FUZZ };
@@ -194,10 +203,15 @@ pub(super) fn plan_cte_alt_rs(
             (!rewrites.3 || trial.has_scope)
                 && (forced
                     || (!union_collapsed && !rewrites.1)
-                    || plan_no_costlier_plain_rs(trial.stmt.cast_const().cast(), plain, fuzz, Some(&mut plain_cost))?)
+                    || plan_no_costlier_plain_rs(
+                        ptr_of(trial.stmt).cast_const(),
+                        ptr_of(plain),
+                        fuzz,
+                        Some(&mut plain_cost),
+                    )?)
         } else {
-            let ppsi = query::tail::pstmt_info(plain.cast());
-            let tpsi = query::tail::pstmt_info(trial.stmt.cast());
+            let ppsi = query::tail::pstmt_info(ptr_of(plain));
+            let tpsi = query::tail::pstmt_info(ptr_of(trial.stmt));
             !union_collapsed && rewrites.2 && !agg_force && !plan_no_costlier_rs(ppsi.plan, tpsi.plan, CTE_COST_FUZZ)?
         }
     } else {
@@ -205,12 +219,14 @@ pub(super) fn plan_cte_alt_rs(
     };
     if take {
         *best_cx = trial.cx;
-        return Ok(trial.stmt.cast());
+        return Ok(trial.stmt);
     }
-    let adaptive_ok = union_collapsed && fences.is_null() && !full_join_order && raising_empty && !agg_force;
+    let adaptive_ok = union_collapsed && fences.is_none() && !full_join_order && raising_empty && !agg_force;
     if order_ok && adaptive_ok && (!rewrites.3 || trial.has_scope) {
-        let routed = plan_adaptive_alt(pp, w, false, trial.cx, caller, plain, trial.stmt.cast_const().cast())?;
-        if !routed.is_null() {
+        // SAFETY: `trial.stmt` is null or a live `PlannedStmt`.
+        let rewritten = unsafe { PgRef::from_raw(ptr_of(trial.stmt).cast()) };
+        let routed = plan_adaptive_alt(pp, w, false, trial.cx, caller, plain, rewritten)?;
+        if routed.is_some() {
             *best_cx = trial.cx;
             return Ok(routed);
         }
@@ -233,23 +249,24 @@ pub(super) fn plan_cte_alt_rs(
         0
     };
     trial_discard(&mut trial, cost_arm, prop, plain_cost)?;
-    *best_cx = ptr::null_mut();
+    *best_cx = None;
     Ok(plain)
 }
-pub(super) fn plan_dim_alt_rs(
-    pp: PlannerParams,
-    orig_parse: *const PgNode,
-    w: *mut PgNode,
+pub(super) fn plan_dim_alt_rs<'a>(
+    pp: PlannerParams<'a>,
+    orig_parse: NodeOpt<'a>,
+    w: NodeOpt<'a>,
     mark_dimensions: bool,
-    cx: *mut sift_abi::HostMemCtx,
-    mut plain: *mut PgNode,
-    plain_out: Option<&mut *mut PgNode>,
-    plain_cx: Option<&mut *mut sift_abi::HostMemCtx>,
-) -> Result<*mut PgNode, SiftError> {
+    cx: CxOpt<'a>,
+    mut plain: NodeOpt<'a>,
+    plain_out: Option<&mut NodeOpt<'a>>,
+    plain_cx: Option<&mut CxOpt<'a>>,
+) -> Result<NodeOpt<'a>, SiftError> {
     let mut trial = CteTrial { cx, ..Default::default() };
-    let mut pcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-    let caller = unsafe { sift_pg_base::pg::mcxt_current() };
-    let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
+    let mut pcx: CxOpt<'a> = None;
+    // SAFETY: `mcxt_current` returns the live current PostgreSQL memory context.
+    let caller: CxOpt<'a> = unsafe { PgRef::from_raw(sift_pg_base::pg::mcxt_current()) };
+    let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
     let (alt, fences) = prepare_fences(pp.parse, w)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     let union_collapsed = (wi.flags & 1) != 0;
@@ -257,16 +274,16 @@ pub(super) fn plan_dim_alt_rs(
     let raising_empty = (wi.flags & 32) != 0;
     let scope_dims = (wi.flags & 64) != 0;
     let plain_dim = (wi.flags & 128) != 0;
-    if !plain.is_null() && !union_collapsed && plain_dim {
+    if plain.is_some() && !union_collapsed && plain_dim {
         let mut plain_check = CteTrial::default();
-        trial_refresh(&mut plain_check, plain.cast())?;
+        trial_refresh(&mut plain_check, plain)?;
         if plain_check.has_agg && (plain_check.has_scope || !mark_dimensions) {
             drop(_trial_guard);
-            trial_discard(&mut trial, None, 0, stmt_total_cost(plain.cast()))?;
+            trial_discard(&mut trial, None, 0, stmt_total_cost(plain))?;
             return Ok(plain);
         }
     }
-    let mut rewrites = cte_rewrite_rs(alt, wi.fences as i32, wi.skipped as i32, union_collapsed)?;
+    let mut rewrites = cte_rewrite_rs(ptr_of(alt), wi.fences as i32, wi.skipped as i32, union_collapsed)?;
     drop(_trial_guard);
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
@@ -276,113 +293,113 @@ pub(super) fn plan_dim_alt_rs(
         &mut rewrites,
         &mut trial,
         caller,
-        stmt_total_cost(plain.cast()),
+        stmt_total_cost(plain),
         true,
     )?;
     let mut own_plain = false;
-    if plain.is_null() {
-        if let Some(p) = plain_out.as_deref().copied().filter(|p| !p.is_null()) {
-            plain = p;
+    if plain.is_none() {
+        if let Some(p) = plain_out.as_deref().copied().flatten() {
+            plain = Some(p);
             own_plain = true;
         } else {
-            if alternative_order_ok(w.cast(), ptr::null(), &trial)?
-                && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt.cast(), w, false)
+            if alternative_order_ok(w, None, &trial)?
+                && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt, w, false)
                 && trial.has_agg
             {
-                let mut skip_plain = trial.has_scope || stmt_has_dominated_sift_agg(trial.stmt.cast())?;
+                let mut skip_plain = trial.has_scope || stmt_has_dominated_sift_agg(trial.stmt)?;
                 if !skip_plain {
-                    skip_plain = !unsafe {
-                        crate::plan::bridge::query_tree::with_query(orig_parse.cast_mut(), |tree, parse| {
-                            let Some(stmt) = sift_pg_base::pg::borrow::PgRef::from_raw(trial.stmt.cast()) else {
-                                return Ok(true);
-                            };
-                            sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(tree, stmt, parse)
-                        })?
-                    };
+                    if let Some(stmt) = trial.stmt {
+                        skip_plain = !sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(
+                            &mut crate::plan::bridge::query_tree::PlannerTree::default(),
+                            stmt,
+                            orig_parse,
+                        )?;
+                    }
                 }
                 if skip_plain {
-                    return Ok(trial.stmt.cast());
+                    return Ok(trial.stmt);
                 }
             }
             let (p_stmt, p_cx) =
-                plan_in_cx(PlannerParams { parse: orig_parse.cast_mut(), ..pp }, caller, "sift plain plan", true)?;
+                plan_in_cx(PlannerParams { parse: orig_parse, ..pp }, caller, "sift plain plan", true)?;
             plain = p_stmt;
             own_plain = true;
             if let (Some(po), Some(pc)) = (plain_out, plain_cx) {
                 *po = plain;
-                *pc = p_cx.cast();
+                *pc = p_cx;
             } else {
-                pcx = p_cx.cast();
+                pcx = p_cx;
             }
         }
     }
     let mut plain_trial = CteTrial::default();
-    trial_refresh(&mut plain_trial, plain.cast())?;
+    trial_refresh(&mut plain_trial, plain)?;
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;
     let new_scope = trial.has_scope && !plain_trial.has_scope;
-    let ppsi = query::tail::pstmt_info(plain.cast());
-    let tpsi = query::tail::pstmt_info(trial.stmt.cast());
+    let ppsi = query::tail::pstmt_info(ptr_of(plain));
+    let tpsi = query::tail::pstmt_info(ptr_of(trial.stmt));
     let cheaper_union =
         scope_dims && !plain_dim && !agg_force && !plan_no_costlier_rs(ppsi.plan, tpsi.plan, CTE_COST_FUZZ)?;
-    let safe = alternative_order_ok(w.cast(), plain.cast(), &trial)?
+    let safe = alternative_order_ok(w, plain, &trial)?
         && backend::cte_gsets::cte_dependencies::union_safe(plain, w, true)
-        && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt.cast(), w, false);
-    let mut plain_cost = stmt_total_cost(plain.cast());
+        && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt, w, false);
+    let mut plain_cost = stmt_total_cost(plain);
     let fuzz = if union_collapsed { 1.0 } else { CTE_COST_FUZZ };
     let result = if safe
         && (new_scope || ((union_collapsed || cheaper_union || !plain_trial.has_agg) && trial.has_agg))
-        && plan_no_costlier_plain_rs(trial.stmt.cast_const().cast(), plain, fuzz, Some(&mut plain_cost))?
+        && plan_no_costlier_plain_rs(ptr_of(trial.stmt).cast_const(), ptr_of(plain), fuzz, Some(&mut plain_cost))?
     {
-        trial.stmt.cast()
+        trial.stmt
     } else {
-        let adaptive_ok = union_collapsed && fences.is_null() && !full_join_order && raising_empty && !agg_force;
+        let adaptive_ok = union_collapsed && fences.is_none() && !full_join_order && raising_empty && !agg_force;
         let routed = if safe && adaptive_ok {
+            // SAFETY: `trial.stmt` is null or a live `PlannedStmt`.
+            let rewritten = unsafe { PgRef::from_raw(ptr_of(trial.stmt).cast()) };
             plan_adaptive_alt(
-                PlannerParams { parse: orig_parse.cast_mut(), ..pp },
+                PlannerParams { parse: orig_parse, ..pp },
                 w,
                 mark_dimensions,
                 trial.cx,
                 caller,
                 plain,
-                trial.stmt.cast_const().cast(),
+                rewritten,
             )?
         } else {
-            ptr::null_mut()
+            None
         };
-        if !routed.is_null() {
+        if routed.is_some() {
             routed
         } else {
             trial_discard(&mut trial, None, 0, plain_cost)?;
-            if own_plain { ptr::null_mut() } else { plain }
+            if own_plain { None } else { plain }
         }
     };
-    if !pcx.is_null() {
-        pg_mcxt_delete(pcx)?;
+    if let Some(pcx) = pcx {
+        pg_mcxt_delete(pcx.as_ptr())?;
     }
     Ok(result)
 }
-pub(super) fn plan_lateral_share_alt_rs(
-    pp: PlannerParams,
-    lat: *mut PgNode,
-    lcx: *mut sift_abi::HostMemCtx,
-    memo: *mut PgNode,
-    join_origins: *const PgNode,
-    caller: *mut sift_abi::HostMemCtx,
-    best: *mut PgNode,
-    best_cx: *mut sift_abi::HostMemCtx,
-    mut plain: *const PgNode,
-) -> Result<*mut PgNode, SiftError> {
+pub(super) fn plan_lateral_share_alt_rs<'a>(
+    pp: PlannerParams<'a>,
+    lat: NodeOpt<'a>,
+    lcx: CxOpt<'a>,
+    memo: NodeOpt<'a>,
+    join_origins: NodeOpt<'a>,
+    caller: CxOpt<'a>,
+    best: NodeOpt<'a>,
+    best_cx: CxOpt<'a>,
+    mut plain: NodeOpt<'a>,
+) -> Result<NodeOpt<'a>, SiftError> {
     let mut trial = CteTrial { cx: lcx, ..Default::default() };
-    let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
-    let plain_q =
-        if plain.is_null() && !join_origins.is_null() { pg_copy_object(lat.cast())? } else { ptr::null_mut() };
-    // SAFETY: `lat` is a live `Query`.
-    let lw = backend::cte_gsets::cte_dependencies::local_walk(
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(lat) },
-        memo,
-        join_origins.cast_mut(),
-    )?;
+    let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
+    let plain_q = if plain.is_none() && join_origins.is_some() {
+        // SAFETY: `pg_copy_object` returns a live copied `Query`.
+        unsafe { PgRef::from_raw(pg_copy_object(ptr_of(lat))?) }
+    } else {
+        None
+    };
+    let lw = backend::cte_gsets::cte_dependencies::local_walk(lat, memo, join_origins)?;
     cte_inline_ctes_rs(lat, lw, false, false)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(lw);
     if (wi.flags & 256) == 0 {
@@ -391,9 +408,9 @@ pub(super) fn plan_lateral_share_alt_rs(
         return Ok(best);
     }
     let (alt, fences) = prepare_fences(lat, lw)?;
-    let mut rewrites = cte_rewrite_rs(alt, wi.fences as i32, wi.skipped as i32, false)?;
+    let mut rewrites = cte_rewrite_rs(ptr_of(alt), wi.fences as i32, wi.skipped as i32, false)?;
     drop(_trial_guard);
-    let best_cost = stmt_total_cost(best.cast());
+    let best_cost = stmt_total_cost(best);
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
         lat,
@@ -406,15 +423,15 @@ pub(super) fn plan_lateral_share_alt_rs(
         true,
     )?;
     let wi2 = backend::cte_gsets::cte_dependencies::walk_flags(lw);
-    if (wi2.flags & 4) != 0 && plain.is_null() {
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
+    if (wi2.flags & 4) != 0 && plain.is_none() {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
         backend::cte_gsets::cte_dependencies::tag_inputs(plain_q, lw)?;
         plain = plan_postgres_rs(PlannerParams { parse: plain_q, ..pp })?;
     }
-    let extra = backend::cte_gsets::cte_dependencies::store_cost(trial.stmt.cast(), lw)?;
-    let order_ok = alternative_order_ok(lw.cast(), plain.cast(), &trial)?;
-    let tpsi = query::tail::pstmt_info(trial.stmt.cast());
-    let bpsi = query::tail::pstmt_info(best.cast());
+    let extra = backend::cte_gsets::cte_dependencies::store_cost(trial.stmt, lw)?;
+    let order_ok = alternative_order_ok(lw, plain, &trial)?;
+    let tpsi = query::tail::pstmt_info(ptr_of(trial.stmt));
+    let bpsi = query::tail::pstmt_info(ptr_of(best));
     let pd = backend::sift_range::compare_paths(tpsi.plan, bpsi.plan)?;
     if cte_lateral_beats(
         order_ok,
@@ -425,105 +442,118 @@ pub(super) fn plan_lateral_share_alt_rs(
         pd.right_cost,
         CTE_COST_FUZZ,
     ) {
-        if !best_cx.is_null() {
-            pg_mcxt_delete(best_cx)?;
+        if let Some(best_cx) = best_cx {
+            pg_mcxt_delete(best_cx.as_ptr())?;
         }
-        return Ok(trial.stmt.cast());
+        return Ok(trial.stmt);
     }
     trial_discard(&mut trial, None, 0, best_cost)?;
     Ok(best)
 }
-fn query_matches_union_buckets_shape(q: *mut PgNode) -> bool {
-    let qi = query::query_info(q);
-    let ql = query::query_lists(q);
-    if qi.command != CMD_SELECT
-        || ql.set_operations.is_null()
-        || (qi.flags & 1) != 0
-        || !ql.groups.is_null()
-        || !ql.grouping_sets.is_null()
+fn query_matches_union_buckets_shape(q: PgRef<'_, sys::Query>) -> bool {
+    if q.command_type() != sys::CmdType::CMD_SELECT
+        || q.set_operations().is_none()
+        || q.has_aggs()
+        || !q.group_clause().is_empty()
+        || !q.grouping_sets().is_empty()
     {
         return false;
     }
-    let rtes = list_ptrs(qi.rtable.cast());
-    if rtes.len() < 2 {
+    let rtable = q.rtable();
+    if rtable.len() < 2 {
         return false;
     }
     let mut sub_arm_found = false;
-    for rte in rtes {
-        let rti = query::rte_info(rte);
-        if rti.kind != RTE_SUBQUERY || rti.subquery.is_null() {
+    for rte in rtable.of::<sys::RangeTblEntry>() {
+        if rte.rtekind() != sys::RTEKind::RTE_SUBQUERY {
             return false;
         }
-        let aqi = query::query_info(rti.subquery);
-        if aqi.command != CMD_SELECT || (aqi.flags & 1) == 0 || list_len(aqi.rtable.cast()) != 1 {
+        let Some(sub) = rte.subquery() else {
+            return false;
+        };
+        if sub.command_type() != sys::CmdType::CMD_SELECT || !sub.has_aggs() || sub.rtable().len() != 1 {
             return false;
         }
-        let base_rti = query::rte_info(list_first(aqi.rtable.cast()));
-        if base_rti.kind != RTE_RELATION {
+        let Some(base_rte) = sub.rtable().get(0).and_then(PgRef::cast::<sys::RangeTblEntry>) else {
+            return false;
+        };
+        if base_rte.rtekind() != sys::RTEKind::RTE_RELATION {
             return false;
         }
         sub_arm_found = true;
     }
     sub_arm_found
 }
-fn query_has_setops_walk(n: *mut PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
+fn query_has_setops_walk(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
+    let Some(n) = n else {
         return Ok(false);
-    }
-    let tag = node_tag(n.cast());
-    if tag == TAG_QUERY {
-        if query_matches_union_buckets_shape(n) {
+    };
+    if let Some(q) = n.cast::<sys::Query>() {
+        if query_matches_union_buckets_shape(q) {
             return Ok(true);
         }
-        return pg_query_walk(n, QTW_EXAMINE_RTES_BEFORE, &mut query_has_setops_walk);
+        return pg_query_walk(q.as_ptr().cast(), QTW_EXAMINE_RTES_BEFORE, &mut |child| {
+            // SAFETY: `child` is null or a live PG node passed by `pg_query_walk`.
+            query_has_setops_walk(unsafe { PgRef::from_raw(child.cast()) })
+        });
     }
-    if tag == TAG_RTE {
-        let rti = query::rte_info(n.cast());
-        if rti.kind == RTE_SUBQUERY && !rti.subquery.is_null() {
-            return query_has_setops_walk(rti.subquery);
-        }
+    if let Some(rte) = n.cast::<sys::RangeTblEntry>()
+        && rte.rtekind() == sys::RTEKind::RTE_SUBQUERY
+        && let Some(sub) = rte.subquery()
+    {
+        return query_has_setops_walk(Some(sub.node()));
     }
     Ok(false)
 }
-pub(super) fn plan_union_buckets_alt_rs(
-    pp: PlannerParams,
-    caller: *mut sift_abi::HostMemCtx,
-) -> Result<*mut PgNode, SiftError> {
-    if !query_has_setops_walk(pp.parse)? {
-        return Ok(ptr::null_mut());
+pub(super) fn plan_union_buckets_alt_rs<'a>(
+    pp: PlannerParams<'a>,
+    caller: CxOpt<'a>,
+) -> Result<NodeOpt<'a>, SiftError> {
+    // SAFETY: `pp.parse` is null or a live `Query` node.
+    if !query_has_setops_walk(unsafe { PgRef::from_raw(ptr_of(pp.parse).cast()) })? {
+        return Ok(None);
     }
     let cx = backend::cte_gsets::named_context(caller, "sift union buckets plan")?;
     let mut trial = CteTrial { cx, ..Default::default() };
     let (alt, ok, max_arms) = {
-        let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
-        let alt = pg_copy_object(pp.parse.cast())?;
+        let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(trial.cx)) };
+        // SAFETY: `pg_copy_object` returns a live copied `Query`.
+        let alt = unsafe { PgRef::from_raw(pg_copy_object(ptr_of(pp.parse))?) };
         let (ok, max_arms) = backend::cte_gsets::cte_dependencies::union_budget(alt)?;
         (alt, ok, max_arms)
     };
     if !ok {
         trial_discard(&mut trial, None, 0, 0.0)?;
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;
-    let run_trial_base = |t: &mut CteTrial| -> Result<(), SiftError> {
-        t.saved = arms_save_rs();
+    let run_trial_base = |t: &mut CteTrial<'a>| -> Result<(), SiftError> {
+        // SAFETY: `arms_save_rs` returns a live saved-arms snapshot or null.
+        t.saved = unsafe { PgRef::from_raw(arms_save_rs()) };
         let result = {
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(t.cx) };
-            pp.hybrid_plan(alt.cast())?
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr_of(t.cx)) };
+            pp.hybrid_plan(alt)?
         };
-        trial_refresh(t, result.cast())
+        trial_refresh(t, result)
     };
     if max_arms < 4 {
         let (plain, pcx) = plan_in_cx(pp, caller, "sift union buckets base", false)?;
         run_trial_base(&mut trial)?;
-        let mut plain_cost = stmt_total_cost(plain.cast());
+        let mut plain_cost = stmt_total_cost(plain);
         if trial.has_agg
             && (agg_force
-                || plan_no_costlier_plain_rs(trial.stmt.cast_const().cast(), plain, 1.0, Some(&mut plain_cost))?)
+                || plan_no_costlier_plain_rs(
+                    ptr_of(trial.stmt).cast_const(),
+                    ptr_of(plain),
+                    1.0,
+                    Some(&mut plain_cost),
+                )?)
         {
-            pg_mcxt_delete(pcx.cast())?;
-            return Ok(trial.stmt.cast());
+            if let Some(pcx) = pcx {
+                pg_mcxt_delete(pcx.as_ptr())?;
+            }
+            return Ok(trial.stmt);
         }
         trial_discard(&mut trial, None, 0, plain_cost)?;
         return Ok(plain);
@@ -531,18 +561,22 @@ pub(super) fn plan_union_buckets_alt_rs(
     run_trial_base(&mut trial)?;
     if !trial.has_agg {
         trial_discard(&mut trial, None, 0, 0.0)?;
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     if agg_force {
-        return Ok(trial.stmt.cast());
+        return Ok(trial.stmt);
     }
     let (plain, pcx) = plan_in_cx(pp, caller, "sift union buckets base", true)?;
-    let mut plain_cost = stmt_total_cost(plain.cast());
-    if plan_no_costlier_plain_rs(trial.stmt.cast_const().cast(), plain, 1.0, Some(&mut plain_cost))? {
-        pg_mcxt_delete(pcx.cast())?;
-        return Ok(trial.stmt.cast());
+    let mut plain_cost = stmt_total_cost(plain);
+    if plan_no_costlier_plain_rs(ptr_of(trial.stmt).cast_const(), ptr_of(plain), 1.0, Some(&mut plain_cost))? {
+        if let Some(pcx) = pcx {
+            pg_mcxt_delete(pcx.as_ptr())?;
+        }
+        return Ok(trial.stmt);
     }
     trial_discard(&mut trial, None, 0, plain_cost)?;
-    pg_mcxt_delete(pcx.cast())?;
-    Ok(ptr::null_mut())
+    if let Some(pcx) = pcx {
+        pg_mcxt_delete(pcx.as_ptr())?;
+    }
+    Ok(None)
 }

@@ -107,7 +107,9 @@ pub unsafe extern "C" fn sift_agg_dim_cost(
     planner_entry(|| crate::plan::pb::read_plan::export_dim_cost(r, c, f))
 }
 pub unsafe extern "C" fn cte_runs_agg_scan(s: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| crate::plan::pb::cte::cte_runs_agg_scan_rs(s))
+    planner_entry(|| {
+        crate::plan::pb::cte::cte_runs_agg_scan_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(s) })
+    })
 }
 pub unsafe extern "C" fn sift_agg_index_advice(
     b: *mut sift_abi::PgNode,
@@ -241,7 +243,11 @@ pub unsafe fn sift_cte_resolve_values_rtes(
     q: *mut sift_abi::PgNode,
     oq: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-    crate::plan::pb::cte::resolve_values_rtes_rs(q, oq)
+    let out = crate::plan::pb::cte::resolve_values_rtes_rs(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q.cast()) },
+        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(oq.cast()) },
+    )?;
+    Ok(out.map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()))
 }
 pub unsafe fn sift_gset_having_safe(q: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::gsets::gset_having_safe_rs(q)
