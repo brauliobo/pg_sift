@@ -1,7 +1,7 @@
 use super::pg;
 use super::pg_syms::{CSiftWriteTarget, sift_f2_pace_pages};
 use crate::abi::consts::{SIFT_META_BM25_64BIT, SIFT_META_LONG_WORDS};
-use crate::crt::host::leaf::{op, op_io, q};
+use crate::crt::host::leaf::{op, op_io};
 use crate::crt::verify::CExtent;
 use crate::crt::worker;
 use crate::crt::writer::{CStreamWriter, CWriteBytesFn, sw_finish, sw_write};
@@ -15,6 +15,17 @@ use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::pg::entry;
 /// # Safety
 /// `wt` came from `sift_wt_begin`, is not finished, and nothing else uses it during `'a`.
+/// The extents one stream may take; a test can lower it.
+fn max_extents() -> i32 {
+    #[cfg(feature = "testing")]
+    {
+        let lowered = sift_pg_f1::store::upd::sift_test_max_extents.load(core::sync::atomic::Ordering::Relaxed);
+        if lowered > 0 {
+            return lowered as i32;
+        }
+    }
+    sift_f1_store::wire::SIFT_MAX_EXTENTS as i32
+}
 unsafe fn target<'a>(wt: *mut HostWriteTarget) -> &'a mut CSiftWriteTarget {
     unsafe { &mut *wt.cast() }
 }
@@ -164,7 +175,7 @@ pub unsafe extern "C" fn sift_sw_begin(wt: *mut HostWriteTarget, gen_id: u64) ->
             sw.grow = 16;
             sw.ext.ext = op::palloc((16 * mem::size_of::<CExtent>()) as u64)?.cast();
             sw.ext.cap = 16;
-            sw.ext.max = q::test_max_extents() as i32;
+            sw.ext.max = max_extents();
             if !wt.is_bulk() {
                 sw.local = pg::sift_crt_pg_alloc_local()?.cast();
             }

@@ -1,3 +1,5 @@
+use crate::abi::consts::ROLE_PG_READ_ALL_STATS;
+use sift_pg_sys::pg::{GetUserId, has_privs_of_role};
 use super::leaf::actions;
 use crate::bm25::SiftAnalyzerConfig;
 use crate::crt::cstr_or_empty;
@@ -53,7 +55,8 @@ pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
     }
 }
 pub unsafe extern "C" fn sift_may_read_stats() -> bool {
-    crate::crt::host::leaf::q::may_read_stats() != 0
+    // SAFETY: a check of the roles of the current user.
+    unsafe { has_privs_of_role(GetUserId(), ROLE_PG_READ_ALL_STATS) }
 }
 pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
     unsafe {

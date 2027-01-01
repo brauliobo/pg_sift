@@ -48,15 +48,14 @@ pub(crate) fn reason_text(mask: u16, is_defer: bool) -> (CString, u64) {
     (cstring_lossy(text), count)
 }
 pub(crate) fn sift_rs_r3_prog_operation(row: &CProgressRow) -> Option<&'static CStr> {
-    let operation = if row.phase != sift_r3_host_prog_phase_count() {
+    if row.phase != sift_r3_host_prog_phase_count() {
         sift_r3_host_prog_phase_op(row.phase)
     } else if row.job != SIFT_JOB_NONE {
-        sift_job_name(row.job)
+        // SAFETY: a job name is null or a string literal.
+        unsafe { opt_cstr(sift_job_name(row.job)) }
     } else {
-        sift_r3_host_prog_am_op(row.am)
-    };
-    // SAFETY: each of these is null or a string literal.
-    unsafe { opt_cstr(operation) }
+        Some(sift_r3_host_prog_am_op(row.am))
+    }
 }
 pub(crate) unsafe fn sift_progress_notice(r: &CProgressRow, name: &CStr, since: i64, next: Option<&CStr>) {
     unsafe {

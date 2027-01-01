@@ -5,7 +5,6 @@ use super::prog_sql::{
     SIFT_BOUND_UNBOUNDED, SIFT_REDUCE_GAUGE, datum_cstr, datum_lim_ids, datum_num, io_byte_name, phases_slice,
     resources_slice,
 };
-use crate::crt::host::leaf::q;
 use crate::crt::host::prog_sql::{Sink, bounds_digest};
 use crate::crt::host::sql_inspect;
 use crate::crt::progress::{
@@ -338,7 +337,7 @@ unsafe fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> 
         let my_db = sift_r3_host_my_db();
         let uid = sift_pg_sys::pg::GetUserId();
         let suid = super::pg_syms::GetSessionUserId();
-        let may_stats = q::may_read_stats() != 0;
+        let may_stats = crate::crt::host::sql_inspect::sift_may_read_stats();
         if r.db != my_db || (local && r.session != suid) || (r.role != uid && (local || !may_stats)) {
             return Ok(false);
         }
@@ -375,7 +374,7 @@ pub(crate) fn sift_crt_resource_usage(rows: &mut SetRows<'_>) -> Result<(), Sift
         let h = sift_progress_last();
         (|| {
             let (epoch, loss) = sift_progress_visit(ProgressRead::Registry, |row| report_row(row, &mut out))?;
-            if epoch == 0 || q::may_read_stats() != 0 {
+            if epoch == 0 || crate::crt::host::sql_inspect::sift_may_read_stats() {
                 let mut f = Fields::new();
                 f.init_id(epoch, c"registry")?;
                 f.lbl(24, c"lost.checkpoints")?;

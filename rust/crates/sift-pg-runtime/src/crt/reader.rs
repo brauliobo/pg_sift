@@ -3,7 +3,7 @@ use super::verify::CExtent;
 use super::{INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, set_err};
 use crate::abi::consts::FIRST_DATA_BLKNO;
 pub use crate::abi::consts::SIFT_SR_PINS;
-use crate::crt::host::leaf::{op_io, q};
+use crate::crt::host::leaf::op_io;
 use crate::crt::host::{pg, pg_syms, write_out_res, write_res};
 use core::ffi::c_void;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -107,7 +107,7 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
                 let (next_buf, next_page) = op_io::sr_stream_next(core::ptr::from_mut(sr).cast())?;
                 if next_buf as i32 == 0 {
                     sr.ahead = None;
-                    q::sr_stream_end(core::ptr::from_mut(sr).cast());
+                    end_stream(sr);
                     break;
                 }
                 sr.pf_buf = next_buf as i32;
@@ -260,13 +260,34 @@ pub unsafe fn sift_rs_r3_sr_get(
         }
     }
 }
+fn end_stream(sr: &mut CStreamReader) {
+    if !sr.stream.is_null() {
+        // SAFETY: the reader owns its stream, and gives it up here.
+        unsafe { pg_syms::read_stream_end(sr.stream.cast()) };
+        sr.stream = core::ptr::null_mut();
+    }
+}
+fn test_ahead_cold() -> bool {
+    #[cfg(feature = "testing")]
+    // SAFETY: a setting of this backend.
+    let on = unsafe { pg_syms::sift_test_ahead_cold };
+    #[cfg(not(feature = "testing"))]
+    let on = 0;
+    on as u64 != 0
+}
+/// The pages that fit half of `work_mem`, within bounds.
+fn prefetch_limit() -> usize {
+    // SAFETY: a setting of this backend.
+    let bytes = unsafe { pg_syms::work_mem }.max(64) as usize * 1024;
+    (bytes / 8192).clamp(16, 4096)
+}
 unsafe extern "C" fn sr_no_more(_arg: *mut c_void, _off: *mut u64, _len: *mut u64) -> bool {
     false
 }
 pub unsafe extern "C" fn sift_sr_ahead(sr_ptr: *mut CStreamReader, next: CSrAheadFn, arg: *mut c_void, upto: u64) {
     unsafe {
         let sr = &mut *sr_ptr;
-        if q::sr_test_ahead_cold() != 0 {
+        if test_ahead_cold() {
             sr.cold = true;
         }
         let same_fn = match (next, sr.ahead) {
@@ -276,7 +297,7 @@ pub unsafe extern "C" fn sift_sr_ahead(sr_ptr: *mut CStreamReader, next: CSrAhea
         if same_fn && arg == sr.ahead_arg {
             return;
         }
-        q::sr_stream_end(sr_ptr.cast());
+        end_stream(sr);
         sr.ahead = if sift_pg_sys::pg::effective_io_concurrency > 0 { next } else { None };
         sr.ahead_arg = arg;
         sr.pf_limit = (((upto / (SIFT_PAGE_PAYLOAD as u64)) as u32) + 1).min(sr.npages);
@@ -344,7 +365,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
     let (reads0, max_blks) = unsafe {
         let cap = crate::c::sift_host_limit_get(c"prefetch_blocks".as_ptr(), SIFT_PREFETCH_MAX_BLKS as i64)
             .clamp(1, SIFT_PREFETCH_MAX_BLKS as i64) as usize;
-        (pg_syms::pgBufferUsage.shared_blks_read as u64, (q::sr_prefetch_lim() as usize).clamp(1, cap))
+        (pg_syms::pgBufferUsage.shared_blks_read as u64, prefetch_limit().clamp(1, cap))
     };
     let mut blks: Vec<u32> = Vec::with_capacity(max_blks);
     let count = n.max(0) as usize;
