@@ -1,6 +1,7 @@
 use crate::build::btree_reuse;
 use crate::build::choose::{sift_rs_bld_choose_source, sift_rs_bld_heap_floor_us, sift_rs_bld_old_us};
 use crate::build::orch::sift_rs_colb_format_choose_detail;
+use crate::build::pg::btree::{BtPlan, colb_btree_build_par};
 use crate::build::pg::entry;
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::{
@@ -18,15 +19,14 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_abi::{HostMemCtx, HostRel, PgIndexInfo};
+use sift_abi::{HostRel, PgIndexInfo};
 use sift_host::SiftError;
 struct ChosenPlan {
     source: c_int,
     participants: c_int,
-    btree: *mut c_void,
-    bt_owned: *mut c_void,
-    old: *mut c_void,
-    cx: *mut HostMemCtx,
+    old: Option<btree_reuse::ColOld>,
+    btree: Option<Box<BtPlan>>,
+    init: btree_reuse::RebuildInit,
 }
 fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: bool) -> Result<ChosenPlan, SiftError> {
     #[cfg(feature = "testing")]
@@ -51,25 +51,9 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
             sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP,
         )?
     };
-    let (plan_cx, caller, guard, bp, hblks, rows, sp_leaves, early_ret, key_cut) = (
-        init.pcx,
-        init.caller,
-        init.guard,
-        init.participants,
-        init.hblks,
-        init.rows,
-        init.sp_leaves,
-        init.early,
-        init.key_cut,
-    );
-    let mut plan = ChosenPlan {
-        source: COLB_HEAP,
-        participants: 1,
-        btree: ptr::null_mut(),
-        bt_owned: ptr::null_mut(),
-        old: ptr::null_mut(),
-        cx: plan_cx,
-    };
+    let (plan_cx, caller, bp, hblks, rows, sp_leaves, early_ret, key_cut) =
+        (init.pcx, init.caller, init.participants, init.hblks, init.rows, init.sp_leaves, init.early, init.key_cut);
+    let mut plan = ChosenPlan { source: COLB_HEAP, participants: 1, old: None, btree: None, init };
     if early_ret {
         return Ok(plan);
     }
@@ -79,25 +63,24 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
     let mut old_rows = 0u64;
     let mut old_blocks = 0u32;
     let mut old_refusal: *const c_char = ptr::null();
-    if !heap_only
-        && let Some((old, o_rows, o_blocks, o_why, seq_us)) = unsafe { btree_reuse::open_old_index(heap, index, info)? }
-    {
-        plan.old = old;
-        old_rows = o_rows;
-        old_blocks = o_blocks;
-        old_refusal = o_why;
+    if !heap_only {
+        plan.old = unsafe { btree_reuse::open_old_index(heap, index, info)? };
+    }
+    if let Some(old) = &plan.old {
+        old_rows = old.rows;
+        old_blocks = old.blocks;
+        old_refusal = old.why;
+        old_seq_us = old.sequential_cost(index)?;
         if old_refusal.is_null() {
-            old_seq_us = seq_us;
             old_us = sift_rs_bld_old_us(old_blocks, old_seq_us, old_rows);
             heap_floor_us = sift_rs_bld_heap_floor_us(hblks, old_seq_us, rows);
         }
     }
-    let os = !plan.old.is_null() && old_refusal.is_null();
+    let os = plan.old.is_some() && old_refusal.is_null();
     #[cfg(feature = "testing")]
     let bt_ban = sift_test_col_build_btree.load(Ordering::Relaxed) < 0;
     #[cfg(not(feature = "testing"))]
     let bt_ban = false;
-    let mut btree: *mut c_void = ptr::null_mut();
     let mut btrees: *const c_char = ptr::null();
     let mut bt_name: *const c_char = ptr::null();
     let (mut bt_reads, mut bt_rand_reads, mut bt_rand_us, mut bt_us, mut bt_be_us) = (0.0, 0.0, 0.0, f64::MAX, 0.0);
@@ -118,11 +101,9 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
                 heap_floor_us,
             )?
         };
-        btree = bc.btree.cast();
-        plan.bt_owned = btree;
+        plan.btree = bc.btree;
         btrees = bc.btrees;
-        if !bc.btree.is_null() {
-            let bt = unsafe { &*bc.btree };
+        if let Some(bt) = &plan.btree {
             bt_name = bt.name;
             bt_reads = bt.reads;
             bt_rand_reads = bt.random_reads;
@@ -140,13 +121,12 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
             }
         }
     }
-    if !btree.is_null() || os {
+    if plan.btree.is_some() || os {
         if !heap_priced && os {
             heap_us = sift_rs_bld_heap_floor_us(hblks, old_seq_us, rows);
             ranges = key_cut;
         }
-        plan.source = sift_rs_bld_choose_source(os, old_us, !btree.is_null(), bt_us, heap_us, no_room);
-        plan.btree = if plan.source == COLB_BTREE { btree } else { ptr::null_mut() };
+        plan.source = sift_rs_bld_choose_source(os, old_us, plan.btree.is_some(), bt_us, heap_us, no_room);
         plan.participants = if plan.source == COLB_BTREE { bp } else { 1 };
         #[cfg(feature = "testing")]
         sift_test_col_build_spill_said.store(i32::from(sp_leaves > 0), Ordering::Relaxed);
@@ -154,12 +134,12 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
             sift_rs_colb_format_choose_detail(
                 plan_cx,
                 os,
-                !plan.old.is_null(),
+                plan.old.is_some(),
                 old_rows,
                 old_blocks,
                 old_us,
                 old_refusal,
-                !btree.is_null(),
+                plan.btree.is_some(),
                 bt_name,
                 bt_reads,
                 bt_rand_reads,
@@ -181,36 +161,35 @@ fn choose_plan(heap: &HostRel, index: &HostRel, info: &PgIndexInfo, heap_only: b
             btree_reuse::say_build_source(index, det_s, bt_name, plan.source, no_room, heap_mb, room_mb)?;
         }
     }
-    unsafe { btree_reuse::finish_choose_mem(guard, plan_cx)? };
+    unsafe { btree_reuse::finish_choose_mem(plan.init.guard.take(), plan_cx)? };
     #[cfg(feature = "testing")]
     sift_test_col_build_source_used.store(plan.source, Ordering::Relaxed);
     Ok(plan)
 }
-fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
-    unsafe { btree_reuse::close_chosen_plan(plan.old, plan.cx, plan.bt_owned) };
-    Ok(())
-}
 pub(crate) fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &PgIndexInfo) -> Result<*mut c_void, SiftError> {
     let mut build = entry::F1IndexBuild::default();
     unsafe { build.prepare(heap, index, info) }?;
-    let plan = choose_plan(heap, index, info, build.heap_only)?;
+    let mut plan = choose_plan(heap, index, info, build.heap_only)?;
     let mut res: *mut c_void = ptr::null_mut();
     let run_res = (|| -> Result<(), SiftError> {
+        let btree = if plan.source == COLB_BTREE { plan.btree.as_deref() } else { None };
         if plan.source == COLB_OLD {
-            res = unsafe { btree_reuse::build_from_old(heap, index, plan.old)? };
-        } else if plan.source == COLB_BTREE && plan.participants > 1 {
-            res = unsafe { btree_reuse::build_from_btree(heap, index, info, plan.btree, plan.participants - 1)? };
+            let old = plan.old.as_mut().ok_or_else(|| SiftError::invariant("missing replaced index"))?;
+            res = unsafe { btree_reuse::colb_old_build(heap, index, old)? };
+        } else if let Some(bt) = btree
+            && plan.participants > 1
+        {
+            res = unsafe { colb_btree_build_par(heap, index, info, bt, plan.participants - 1)? };
         } else if plan.source == COLB_HEAP && build.parallel_workers > 0 && !build.journal_empty {
             res = unsafe { crate::build::pg::choices_par::sift_colp_build_impl(heap, index, info)? };
         }
         if res.is_null() {
-            res = unsafe { crate::build::pg::run::serial_build(heap, index, info, plan.btree.cast())? };
+            res = unsafe { crate::build::pg::run::serial_build(heap, index, info, btree)? };
         }
         Ok(())
     })();
-    let cl = close_plan(&plan);
+    drop(plan);
     run_res?;
-    cl?;
     unsafe { build.finish(heap, index, SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP) }?;
     Ok(res)
 }

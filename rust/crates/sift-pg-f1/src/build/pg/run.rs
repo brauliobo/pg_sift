@@ -575,7 +575,7 @@ pub(crate) unsafe fn serial_build(
     heap: &HostRel,
     index: &HostRel,
     info: &sift_abi::PgIndexInfo,
-    plan: *const BtPlan,
+    plan: Option<&BtPlan>,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let cr = col_rel_info(index, None)?;
@@ -587,7 +587,7 @@ pub(crate) unsafe fn serial_build(
         let is_conc = rii.0;
         let wt = pg_wt_begin(index, if key_cut { SIFT_WRITE_SHARED } else { SIFT_WRITE_BULK })?;
         let mut b = colb_begin(index, wt, sift_rs_colb_budget(1), ptr::null_mut(), 0, false, 1, !is_conc)?;
-        b.btree = if plan.is_null() { 0 } else { (*plan).btree };
+        b.btree = plan.map_or(0, |bt| bt.btree);
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let acc = palloc_cur(rsz.u64s_4 as usize, true)?;
         let _rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc).try_run()?;
