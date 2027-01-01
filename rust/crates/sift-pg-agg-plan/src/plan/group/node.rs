@@ -4,6 +4,7 @@ use crate::plan::group::driver::{group_merge_acc_run, group_update_set_run};
 use crate::plan::node::{rs_out, rs_void};
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
+use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 
@@ -94,5 +95,5 @@ pub unsafe extern "C" fn group_tables_next(g: *mut CSiftAggGroup, values: *mut u
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_free(g: *mut CSiftAggGroup) {
-    rs_void(|| unsafe { group_free_run(&mut *g) });
+    rs_void(|| unsafe { group_free_run(g.as_mut().ok_or_else(|| SiftError::invariant("missing aggregate group"))?) });
 }
