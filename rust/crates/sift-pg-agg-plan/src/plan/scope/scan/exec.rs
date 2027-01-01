@@ -747,7 +747,7 @@ impl CustomNode for ScopeScan {
                 ancestors.map_or(ptr::null(), ptr::from_ref) as *mut PgNode,
             )?;
         }
-        out.text(c"Scope ScopeScanSource", if join.is_some() { c"Join" } else { c"Member scan" })?;
+        out.text(c"Scope Source", if join.is_some() { c"Join" } else { c"Member scan" })?;
         let Some(run) = run.filter(|_| join.is_none()) else {
             return Ok(());
         };
