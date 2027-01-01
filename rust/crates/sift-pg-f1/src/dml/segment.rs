@@ -11,34 +11,48 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_col::host::types::{SiftColSBRefC, SiftColSegmentC};
 use sift_table_f1::mvcc::VerSum;
+#[repr(transparent)]
+pub(crate) struct Segment(SiftColSegmentC);
+impl Segment {
+    pub(crate) fn units(&self) -> &[SiftColSBRefC] {
+        // SAFETY: the open segment owns its directory and schema.
+        unsafe { opt_slice(self.0.sbdir, self.0.nsb as usize) }
+    }
+    pub(crate) fn schema(&self) -> crate::abi::F1SchemaView<'_> {
+        // SAFETY: only open segments are borrowed as Segment.
+        unsafe { crate::abi::F1SchemaView::from_ref(&*self.0.schema.cast()) }
+    }
+    pub(crate) fn raw(&mut self) -> *mut SiftColSegmentC {
+        &raw mut self.0
+    }
+}
 /// A column segment that is closed when dropped, tied to the lifetime of its open relation and context.
 #[derive(Debug)]
 pub(crate) struct OpenSegment<'a> {
-    raw: NonNull<SiftColSegmentC>,
+    raw: NonNull<Segment>,
     _scope: PhantomData<(&'a HostRel, Option<&'a HostMemCtx>)>,
 }
 impl<'a> OpenSegment<'a> {
     pub(crate) fn open(rel: &'a HostRel, entry: &CSiftSegEntry, cx: Option<&'a HostMemCtx>) -> Result<Self, SiftError> {
         let raw = cseg_open(rel, entry, cx)?;
-        NonNull::new(raw)
+        NonNull::new(raw.cast())
             .map(|raw| Self { raw, _scope: PhantomData })
             .ok_or_else(|| SiftError::invariant("cseg_open returned null"))
     }
-    pub(crate) const fn get(&self) -> &SiftColSegmentC {
+    pub(crate) const fn get(&self) -> &Segment {
         // SAFETY: this value keeps the segment open.
         unsafe { self.raw.as_ref() }
     }
-    pub(crate) const fn as_mut(&mut self) -> &mut SiftColSegmentC {
+    pub(crate) const fn as_mut(&mut self) -> &mut Segment {
         // SAFETY: this value has exclusive ownership of the open segment.
         unsafe { self.raw.as_mut() }
     }
     pub(crate) const fn as_ptr(&self) -> *mut SiftColSegmentC {
-        self.raw.as_ptr()
+        self.raw.as_ptr().cast()
     }
     /// The directory of the units, one for each superblock range.
     pub(crate) fn units(&self) -> &[SiftColSBRefC] {
-        // SAFETY: an open segment has `nsb` units.
-        unsafe { opt_slice(self.get().sbdir, self.get().nsb as usize) }
+        self.get().units()
     }
     pub(crate) fn version_summary(&mut self, unit: u32) -> Result<VerSum, SiftError> {
         // SAFETY: the segment is open.

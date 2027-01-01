@@ -116,10 +116,11 @@ impl<'r> BulkWriter<'r> {
         // SAFETY: the context is new and outlives the segment and the batch.
         let (_own, _cx) = unsafe { (PgMemCtx::from_owned(cx), PgMcxtGuard::switch(cx)) };
         let mut seg = OpenSegment::open(old, seg, _own.as_ref().map(PgMemCtx::mcxt))?;
-        let batch: *mut SiftColBatchC = host::batch_create(cx, seg.get().schema.cast_mut().cast())?.cast();
+        let batch: *mut SiftColBatchC =
+            host::batch_create(cx, ptr::from_ref(seg.get().schema().raw()).cast_mut().cast())?.cast();
         // SAFETY: the new batch is exclusive to this copy.
         let batch = unsafe { &mut *batch };
-        for unit in 0..seg.get().nsb {
+        for unit in 0..seg.units().len() as u32 {
             cseg_decode_unit(seg.as_mut(), batch, u64::from(unit))?;
             // SAFETY: the batch holds the keys, and the versions if there are any, of its rows.
             let (keys, xmin, cmin) = unsafe {

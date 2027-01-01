@@ -26,7 +26,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_col::host::types::{SiftColSegmentC, SiftColVecC};
+use sift_pg_col::host::types::SiftColVecC;
 use sift_table_f1::mvcc::{VerState, VerSum};
 use sift_table_f1::promote_gscan_engine::{F1GScanNav, F1GScanNavHost};
 use sift_table_f1::read_plan::find_exception;
@@ -39,11 +39,6 @@ fn bit_is_set(words: &[u64], i: u32) -> bool {
 #[inline]
 fn schema_ncols(schema: &SiftColSchema) -> usize {
     schema.ncols()
-}
-#[inline]
-fn seg_unit_nrows(seg: &SiftColSegmentC, u: u32) -> u32 {
-    // SAFETY: `seg` is an open `SiftColSegmentC` with `nsb > u` entries in `sbdir`.
-    unsafe { opt_slice(seg.sbdir, seg.nsb as usize)[u as usize].nrows }
 }
 #[repr(C)]
 struct VisArg {
@@ -252,10 +247,10 @@ pub(crate) fn row_tuple_rs(
     // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
     unsafe { crate::dml::heap_tuple::HeapTuple::from_raw(tup) }
 }
-fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(&mut SiftColSegmentC, u32)> {
+fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(&mut crate::dml::segment::Segment, u32)> {
     let (mut seg, mut index) = (ptr::null_mut(), 0);
     // SAFETY: the scan keeps this unit and its segment live until advancing to the next unit.
-    unsafe { sift_col_unit_ref(unit, &mut seg, &mut index).then(|| (&mut *seg, index)) }
+    unsafe { sift_col_unit_ref(unit, &mut seg, &mut index).then(|| (&mut *seg.cast(), index)) }
 }
 fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
     if g.cache_sb == sb {
@@ -291,7 +286,7 @@ fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
                 if let Some((seg, useg)) = stored_segment(&mut unit) {
                     if crate::dml::stor_direct::cseg_ver_sum(seg, useg)?.any {
                         // SAFETY: `seg` is open until `cseg_close` below.
-                        let nrows = seg_unit_nrows(seg, useg) as usize;
+                        let nrows = seg.units()[useg as usize].nrows as usize;
                         xmin.resize(nrows, 0);
                         cmin.resize(nrows, 0);
                         crate::dml::stor_direct::cseg_ver_unit(seg, &mut xmin, &mut cmin, useg)?;
@@ -748,7 +743,7 @@ impl GscanState<'_> {
     }
     fn load_versions(&mut self) -> Result<(), SiftError> {
         let (seg, uu) = stored_segment(&mut self.unit).ok_or_else(|| SiftError::invariant("missing stored unit"))?;
-        let nrows = seg_unit_nrows(seg, uu) as usize;
+        let nrows = seg.units()[uu as usize].nrows as usize;
         self.xm.resize(nrows, 0);
         self.cm.resize(nrows, 0);
         crate::dml::stor_direct::cseg_ver_unit(seg, &mut self.xm, &mut self.cm, uu)?;

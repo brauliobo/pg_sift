@@ -1,4 +1,3 @@
-use crate::abi::F1SchemaView;
 use crate::abi::consts::{
     ACCESS_SHARE_LOCK, MAX_BLOCK_NUMBER, NO_LOCK, PG_NOTICE, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_CHECK_WHOLE,
     SIFT_MAINT_LOCK_BLKNO,
@@ -39,7 +38,7 @@ use sift_abi::handles::SiftCheck;
 use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_col::host::types::{SiftColSchema, SiftColSegmentC, SiftColValueC};
+use sift_pg_col::host::types::SiftColValueC;
 use sift_table_f1::wbuf::{page_nrows, path_zones_key};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -280,7 +279,7 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
                 continue;
             }
             let mut s = OpenSegment::open(rel, e, Some(cx.mcxt()))?;
-            ks.units += i64::from(s.get().nsb);
+            ks.units += i64::from(s.units().len() as u32);
             ks.rows += crate::dml::stor_direct::cseg_live_rows(s.as_mut())? as i64;
             segs.push(s);
         }
@@ -290,7 +289,7 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
             && ks.units > 0
             && !segs.is_empty()
         {
-            let seg_refs: Vec<&SiftColSegmentC> = segs.iter().map(OpenSegment::get).collect();
+            let seg_refs: Vec<&crate::dml::segment::Segment> = segs.iter().map(OpenSegment::get).collect();
             let zp = crate::dml::stor_direct::zone_point(i64::from(leaf_col), &seg_refs, ks.units as u64)?;
             if zp.found != 0 {
                 ks.known = true;
@@ -393,7 +392,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                             v[3] = e.bytes as usize;
                             v[4] = e.sb_lo as usize;
                             v[5] = e.sb_hi as usize;
-                            v[6] = seg.get().nsb as usize;
+                            v[6] = seg.units().len();
                             let live = crate::dml::stor_direct::cseg_live_rows(seg.as_mut())?;
                             v[7] = e.ndocs.saturating_sub(live) as usize;
                             v[8] = usize::from(e.format);
@@ -603,8 +602,6 @@ pub(crate) fn path_stats_rs(
             let tmp = small_mcxt(c"sift_table path stats")?;
             let mut s = OpenSegment::open(rel, seg, Some(tmp.mcxt()))?;
             let sres: Result<(), SiftError> = (|| {
-                // SAFETY: `s` is an open `SiftColSegmentC` with a live `SiftColSchema`.
-                let s_cols = unsafe { F1SchemaView::from_ref(&*s.get().schema.cast::<SiftColSchema>()).cols() };
                 for (k, d) in lcols.iter().enumerate() {
                     if d.attno <= 0 || d.path.is_null() {
                         continue;
@@ -614,7 +611,7 @@ pub(crate) fn path_stats_rs(
                     if d_ps.is_empty() {
                         continue;
                     }
-                    for (j, ed) in s_cols.iter().enumerate() {
+                    for (j, ed) in s.get().schema().cols().iter().enumerate() {
                         // SAFETY: `ed.path` is null or a C string owned by the segment schema.
                         if ed.attno == d.attno
                             && ed.kind == d.kind

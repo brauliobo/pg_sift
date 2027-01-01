@@ -27,8 +27,7 @@ pub(crate) fn schema_of_rs<'a>(
     }
     let cx = small_mcxt(c"sift_table segment layout")?;
     let seg = crate::dml::segment::OpenSegment::open(rel, seg_entry, Some(cx.mcxt()))?;
-    // SAFETY: `seg` is open and owns a live `SiftColSchema`.
-    let seg_sc = unsafe { &*seg.get().schema.cast::<SiftColSchema>() };
+    let seg_sc = seg.get().schema().raw();
     let hash = u64::from(seg_sc.hash);
     let sc = match gcache_schema_by_hash(st, hash) {
         Some(sc) => sc,

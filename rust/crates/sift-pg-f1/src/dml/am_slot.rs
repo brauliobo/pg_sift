@@ -611,7 +611,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     use crate::pagg::types::SiftCHistC;
     use crate::store::types::CSiftSegEntry;
     use sift_pg_base::zero::FromZeros;
-    use sift_pg_col::host::types::SiftColSegmentC;
+
     use sift_table_f1::relcache::overflow_piece;
     // SAFETY: test-only SQL helper dispatcher.
     unsafe {
@@ -662,7 +662,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         let segs = st.dir_segs_copy();
                         fn walk_imm_segs<F>(rel: &HostRel, segs: &[CSiftSegEntry], mut f: F) -> Result<(), SiftError>
                         where
-                            F: FnMut(&mut SiftColSegmentC) -> Result<(), SiftError>,
+                            F: FnMut(&mut crate::dml::segment::Segment) -> Result<(), SiftError>,
                         {
                             for e in segs {
                                 if e.kind != SIFT_SEG_IMMUTABLE {
@@ -678,7 +678,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             let mut grains = [0i64; 4];
                             let mut damage = sift_pg_col::host::types::SiftTestDamageC::default();
                             let wr = walk_imm_segs(&*rel, &segs, |seg| {
-                                let (nsb, sc) = (seg.nsb, seg.schema);
+                                let (nsb, sc) = (seg.units().len() as u32, ptr::from_ref(seg.schema().raw()));
                                 for u in 0..nsb {
                                     if which == 3 {
                                         if damage.blobs >= i64::from(iarg0) {

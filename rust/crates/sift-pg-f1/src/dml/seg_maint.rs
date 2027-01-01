@@ -29,7 +29,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_col::host::types::{SiftColSBRefC, SiftColSegmentC};
+
 use sift_pg_sys::pg::IndexBulkDeleteResult;
 use sift_pg_table::f2::leaf_fast::SIFT_TBL_COALESCE;
 const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
@@ -51,11 +51,6 @@ pub(crate) fn segs_of(dir: &SiftDirSnapshotC) -> &[CSiftSegEntry] {
         let segs: *const CSiftSegEntry = d.add(1).cast();
         opt_slice(segs, dir.nsegs.max(0) as usize)
     }
-}
-#[inline]
-fn seg_units(seg: &SiftColSegmentC) -> &[SiftColSBRefC] {
-    // SAFETY: an open `SiftColSegmentC` has `nsb` initialized `SiftColSBRefC` entries in `sbdir`.
-    unsafe { opt_slice(seg.sbdir, seg.nsb as usize) }
 }
 pub(crate) fn drop_dead_groups_rs(rel: &HostRel, st: &F1TblRel) -> Result<c_int, SiftError> {
     let rel_ptr = rel.as_ptr();
@@ -101,7 +96,7 @@ fn with_cseg_in<T>(
     rel: &HostRel,
     e: &CSiftSegEntry,
     cx: &HostMemCtx,
-    f: impl FnOnce(&mut SiftColSegmentC) -> Result<T, SiftError>,
+    f: impl FnOnce(&mut crate::dml::segment::Segment) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     let mut seg = OpenSegment::open(rel, e, Some(cx))?;
     f(seg.as_mut())
@@ -158,13 +153,13 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
         let fin = with_cseg_in(rel, e, cx_ref, |seg| {
             let vr = crate::dml::stor_direct::version_range(seg)?;
             let mut fin = xid_precedes(vr.high as u32, oldest);
-            let nunits = seg_units(seg).len();
+            let nunits = seg.units().len();
             let mut m = CF1XidFinal { oldest, ..Default::default() };
             for u_idx in 0..nunits {
                 if !fin {
                     break;
                 }
-                let nrows = seg_units(seg)[u_idx].nrows;
+                let nrows = seg.units()[u_idx].nrows;
                 let u = u_idx as u32;
                 let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
                 let dirty = crate::table::f2::pg::segment_dirty(ptr::from_mut(seg).cast(), u)?;
@@ -230,13 +225,13 @@ pub(crate) fn aborted_runs_rs(
         let e = &segs[scan.seg as usize];
         if seg_is_unfrozen(u32::from(e.kind), u32::from(e.flags), u32::from(e.format), e.reserved) {
             with_cseg_in(rel, e, cx_ref, |seg| {
-                let nunits = seg_units(seg).len();
+                let nunits = seg.units().len();
                 while (scan.unit as usize) < nunits {
                     let u = scan.unit;
                     scan.unit += 1;
                     let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
                     if sum.any {
-                        let nrows = seg_units(seg)[u as usize].nrows;
+                        let nrows = seg.units()[u as usize].nrows;
                         unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
                         let aborted = unit_aborted_runs(&xm[..nrows as usize], &live)?;
                         if !aborted.is_empty() {
@@ -282,8 +277,8 @@ pub(crate) fn group_live_rows_rs(rel: &HostRel, st: &F1TblRel) -> Result<f64, Si
             // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
             let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
             with_cseg_in(rel, &e, cx_ref, |seg| {
-                for u in 0..seg.nsb {
-                    let rows = seg_units(seg)[u as usize].nrows as usize;
+                for u in 0..seg.units().len() as u32 {
+                    let rows = seg.units()[u as usize].nrows as usize;
                     let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
                     crate::dml::stor_direct::cseg_live(seg, &mut live, u)?;
                     if sum.any {
@@ -397,7 +392,7 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     Ok(0)
 }
 fn unit_versions(
-    seg: &mut SiftColSegmentC,
+    seg: &mut crate::dml::segment::Segment,
     unit: u32,
     xmin: &mut [u32],
     cmin: &mut [u32],

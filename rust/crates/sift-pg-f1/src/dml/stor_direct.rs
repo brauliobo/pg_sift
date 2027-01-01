@@ -71,9 +71,8 @@ fn selection_words<'a, T>(bits: &'a mut [T], sel: &SiftSrcSelC, unit: &SiftColUn
     };
     checked_words(bits, rows)
 }
-fn unit_rows(seg: &SiftColSegmentC, u: u32) -> Result<usize, SiftError> {
-    // SAFETY: the open segment owns the unit directory.
-    unsafe { sift_pg_base::guard::opt_slice(seg.sbdir, seg.nsb as usize) }
+fn unit_rows(seg: &crate::dml::segment::Segment, u: u32) -> Result<usize, SiftError> {
+    seg.units()
         .get(u as usize)
         .map(|unit| unit.nrows as usize)
         .ok_or_else(|| SiftError::invariant("invalid segment unit"))
@@ -168,19 +167,19 @@ stor_fns! {
             context.map_or_else(|| mcxt_current(), HostMemCtx::as_ptr),
         )
     };
-    pub(super) cseg_close(seg: &mut SiftColSegmentC) -> () => cseg_close_impl(seg);
-    pub(super) cseg_ver_sum(seg: &mut SiftColSegmentC, u: u32) -> sift_table_f1::mvcc::VerSum => {
-        sift_rs_cseg_ver_sum(seg, u)
+    pub(super) cseg_close(seg: &mut crate::dml::segment::Segment) -> () => cseg_close_impl(seg.raw());
+    pub(super) cseg_ver_sum(seg: &mut crate::dml::segment::Segment, u: u32) -> sift_table_f1::mvcc::VerSum => {
+        sift_rs_cseg_ver_sum(seg.raw(), u)
     };
-    pub(super) cseg_ver_unit(seg: &mut SiftColSegmentC, xmin: &mut [u32], cmin: &mut [u32], u: u32) -> () => {
+    pub(super) cseg_ver_unit(seg: &mut crate::dml::segment::Segment, xmin: &mut [u32], cmin: &mut [u32], u: u32) -> () => {
         let rows = unit_rows(seg, u)?;
         if xmin.len().min(cmin.len()) < rows {
             return Err(SiftError::invariant("short version buffers"));
         }
-        sift_rs_cseg_ver_unit(seg, u, xmin.as_mut_ptr(), cmin.as_mut_ptr())
+        sift_rs_cseg_ver_unit(seg.raw(), u, xmin.as_mut_ptr(), cmin.as_mut_ptr())
     };
-    pub(super) cseg_verify(seg: &mut SiftColSegmentC) -> u64 => {
-        sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_verify(seg, out))
+    pub(super) cseg_verify(seg: &mut crate::dml::segment::Segment) -> u64 => {
+        sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_verify(seg.raw(), out))
     };
     pub(super) col_open_table<'a>(
         rel: &'a HostRel => rel.as_ptr(),
@@ -415,17 +414,17 @@ stor_fns! {
             )
         })
     };
-    pub(super) cseg_live_rows(input_seg: &mut SiftColSegmentC) -> u64 => {
-        crate::seg::core_exports::cseg_live_rows(input_seg)
+    pub(super) cseg_live_rows(input_seg: &mut crate::dml::segment::Segment) -> u64 => {
+        crate::seg::core_exports::cseg_live_rows(input_seg.raw())
     };
     pub(super) cseg_bulkdelete(
-        seg: &mut SiftColSegmentC,
+        seg: &mut crate::dml::segment::Segment,
         batch: &mut sift_table_f1::vac_engine::F1VacBatch,
         stats: &mut sift_pg_sys::pg::IndexBulkDeleteResult,
     ) -> u64 => {
         sift_pg_base::guard::result_out(0i64, |output| {
             sift_rs_cseg_bulkdelete(
-                seg,
+                seg.raw(),
                 (super::vac::vac_dead_has as *mut u8).cast(),
                 ptr::from_mut(batch).cast(),
                 ptr::from_mut(stats).cast(),
@@ -434,19 +433,19 @@ stor_fns! {
         })
         .map(|out| out as u64)
     };
-    pub(super) cseg_live(seg: &mut SiftColSegmentC, bits: &mut [u64], u: u32) -> () => {
+    pub(super) cseg_live(seg: &mut crate::dml::segment::Segment, bits: &mut [u64], u: u32) -> () => {
         let rows = unit_rows(seg, u)?;
         if bits.len() < crate::seg::net::col_nwords(rows as u32) {
             return Err(SiftError::invariant("short unit buffer"));
         }
-        cseg_live_impl(seg, u, bits.as_mut_ptr())
+        cseg_live_impl(seg.raw(), u, bits.as_mut_ptr())
     };
-    pub(super) cseg_unit_keys(seg: &mut SiftColSegmentC, keys: &mut [u64], u: u32) -> () => {
+    pub(super) cseg_unit_keys(seg: &mut crate::dml::segment::Segment, keys: &mut [u64], u: u32) -> () => {
         let rows = unit_rows(seg, u)?;
         if keys.len() < rows {
             return Err(SiftError::invariant("short unit buffer"));
         }
-        sift_rs_cseg_unit_keys(seg, u, keys.as_mut_ptr())
+        sift_rs_cseg_unit_keys(seg.raw(), u, keys.as_mut_ptr())
     };
     pub(super) col_track_rechain(relid: u64) -> () => sift_rs_col_track_rechain(relid as u32);
     pub(super) col_key_attr(
@@ -459,23 +458,23 @@ stor_fns! {
             sift_rs_col_key_attr(heap, attno, schema.cast(), column, output)
         })
     };
-    pub(super) cseg_preagg_bytes(seg: &mut SiftColSegmentC) -> u64 => {
-        sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_preagg_bytes(seg, out))
+    pub(super) cseg_preagg_bytes(seg: &mut crate::dml::segment::Segment) -> u64 => {
+        sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_preagg_bytes(seg.raw(), out))
     };
-    pub(super) cseg_kinds_exact(seg: &mut SiftColSegmentC) -> u64 => cseg_kinds_exact_impl(seg).map(u64::from);
+    pub(super) cseg_kinds_exact(seg: &mut crate::dml::segment::Segment) -> u64 => cseg_kinds_exact_impl(seg.raw()).map(u64::from);
     pub(super) cseg_decode_unit(
-        seg: &mut SiftColSegmentC,
+        seg: &mut crate::dml::segment::Segment,
         dst: &mut SiftColBatchC => ptr::from_mut(dst),
         u: u64,
     ) -> () => {
-        sift_rs_cseg_decode_unit(seg, u as u32, dst.cast(), ptr::null(), ptr::null(), ptr::null_mut())
+        sift_rs_cseg_decode_unit(seg.raw(), u as u32, dst.cast(), ptr::null(), ptr::null(), ptr::null_mut())
     };
     pub(super) cseg_leaf_stats(
         col: i64,
-        seg: &mut SiftColSegmentC,
+        seg: &mut crate::dml::segment::Segment,
         acc: &mut crate::seg::SiftColLeafStatsC,
     ) -> () => {
-        sift_rs_cseg_leaf_stats(seg, col as c_int, acc)
+        sift_rs_cseg_leaf_stats(seg.raw(), col as c_int, acc)
     };
     pub(super) src_def_leaf(
         i: usize,
@@ -572,17 +571,17 @@ pub struct VersionRange {
     pub low: u64,
     pub high: u64,
 }
-pub fn version_range(seg: &mut SiftColSegmentC) -> Result<VersionRange, SiftError> {
+pub(super) fn version_range(seg: &mut crate::dml::segment::Segment) -> Result<VersionRange, SiftError> {
     let (mut lo, mut hi) = (0u32, 0u32);
     // SAFETY: `seg` is a live open segment.
-    unsafe { sift_rs_cseg_ver_range(seg, &mut lo, &mut hi)? };
+    unsafe { sift_rs_cseg_ver_range(seg.raw(), &mut lo, &mut hi)? };
     Ok(VersionRange { low: u64::from(lo), high: u64::from(hi) })
 }
 
-pub fn cube(seg: &mut SiftColSegmentC, u: u64) -> Result<Option<&[u8]>, SiftError> {
+pub(super) fn cube(seg: &mut crate::dml::segment::Segment, u: u64) -> Result<Option<&[u8]>, SiftError> {
     let mut len = 0u32;
     // SAFETY: `seg` is a live open segment; when non-null, `out` points to `len` readable bytes.
-    let out = unsafe { cseg_cube_impl(seg, u as u32, &mut len)? };
+    let out = unsafe { cseg_cube_impl(seg.raw(), u as u32, &mut len)? };
     if out.is_null() {
         return Ok(None);
     }
@@ -594,9 +593,9 @@ pub struct ZonePoint {
     pub found: u64,
     pub bits: u64,
 }
-pub fn zone_point(c: i64, segs: &[&SiftColSegmentC], units: u64) -> Result<ZonePoint, SiftError> {
+pub(super) fn zone_point(c: i64, segs: &[&crate::dml::segment::Segment], units: u64) -> Result<ZonePoint, SiftError> {
     let (mut pt, mut ok) = (0.0f64, false);
-    // SAFETY: `&SiftColSegmentC` has the same representation as `*mut SiftColSegmentC` and stays live for this call.
+    // SAFETY: `&crate::dml::segment::Segment` has the same representation as `*mut SiftColSegmentC` and stays live for this call.
     unsafe {
         sift_rs_col_zone_point(segs.as_ptr().cast(), segs.len() as c_int, c as c_int, units as i64, &mut pt, &mut ok)?;
     }
