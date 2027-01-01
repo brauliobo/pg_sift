@@ -221,7 +221,7 @@ fn arena_trim(a: ArenaHandle) {
 fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
     arena_unmap_surplus(a);
     let (mapped, refused_at) = ALOCAL.with_data(|st| (st.nmapped, st.grow_refused_at));
-    let now = sift_pg_base::pg::externs::GetCurrentTimestamp();
+    let now = sift_pg_sys::pg::GetCurrentTimestamp();
     let retry_ok = refused_at == 0 || ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS);
     let (n, grow) = {
         let mut guard = a.lock();
@@ -246,7 +246,7 @@ fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
         if refused_at == 0 {
             shm_log_grow_refused();
         }
-        let ts = sift_pg_base::pg::externs::GetCurrentTimestamp();
+        let ts = sift_pg_sys::pg::GetCurrentTimestamp();
         ALOCAL.with_data(|s| s.grow_refused_at = ts);
         a.lock().want_grow = false;
         return Ok(n > mapped);

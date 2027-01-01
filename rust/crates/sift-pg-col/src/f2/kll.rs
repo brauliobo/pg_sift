@@ -19,10 +19,10 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgSlice};
 use sift_pg_core::kll_wire::sift_kll_sec_build;
 
 use sift_pg_core::{
-    kll::SiftKll, kll::SiftKllSecIn, kll::SiftKllSpecCol, kll::sift_kll_add, kll::sift_kll_free,
-    kll::sift_kll_init_seeded, kll::sift_kll_merge_wire,
+    kll::SiftKll, kll::SiftKllSecIn, kll::sift_kll_add, kll::sift_kll_free, kll::sift_kll_init_seeded,
+    kll::sift_kll_merge_wire,
 };
-use sift_sketches::kll::{sec_check, sec_find};
+use sift_sketches::kll::{KllSpecCol, sec_check, sec_find};
 /// Opaque to C. The column specification lives through the last update.
 #[derive(Debug)]
 pub struct CSiftF2KllBuild<'a> {
@@ -59,7 +59,7 @@ pub struct CSiftColInPrefix {
 }
 const _: () = assert!(core::mem::size_of::<CSiftF2KllCols>() == 2052);
 
-use crate::host::f2_store::{sift_r3_kll_damage_data, sift_r3_kll_parse_sketch_cols, sift_r3_kll_resolve_index_col};
+use crate::host::f2_store::{sift_r3_kll_damage_data, sift_r3_kll_resolve_index_col};
 pub fn sift_f2_kll_type_ok(typid: u32) -> bool {
     matches!(
         typid,
@@ -71,16 +71,18 @@ fn parse_kll_spec_cols(
     index: Option<&HostRel>,
     relation: Option<&sift_abi::handles::SiftColRel>,
 ) -> Result<CSiftF2KllCols, SiftError> {
-    let mut cols =
-        [SiftKllSpecCol { name: ptr::null(), len: 0, k: 0, kll: false, quoted: false }; 2 * SIFT_F2_KLL_MAX_COLS];
-    let mut n = 0u32;
+    let opt = spec.and_then(|s| s.to_str().ok()).ok_or_else(|| {
+        let value = spec.unwrap_or(c"").to_string_lossy();
+        SiftError::invalid(format!("invalid sketches option \"{value}\": expected hll(...) or kll(...)"))
+    })?;
+    let cols = KllSpecCol::parse_spec(opt, false)
+        .map_err(|e| SiftError::invalid(format!("invalid sketches option \"{opt}\": {e}")))?;
+    let (flags, ks): (Vec<_>, Vec<_>) = cols.iter().map(|c| (c.is_kll, c.k)).unzip();
+    crate::host::table::sift_rs_col_sketch_validate(&flags, &ks)?;
     let mut resolved = CSiftF2KllCols::default();
-    unsafe { sift_r3_kll_parse_sketch_cols(spec.map_or(ptr::null(), CStr::as_ptr), cols.as_mut_ptr(), &mut n) }?;
     if let Some(index) = index {
-        let r = relation.map_or(ptr::null(), ptr::from_ref);
-        for c in cols.iter().take(n as usize).filter(|c| c.kll) {
-            let (mut typid, mut leaf) = (0u32, 0);
-            unsafe { sift_r3_kll_resolve_index_col(index, r.cast(), c, &mut typid, &mut leaf) }?;
+        for c in cols.into_iter().filter(|c| c.is_kll) {
+            let (typid, leaf) = unsafe { sift_r3_kll_resolve_index_col(index, relation, c)? };
             if relation.is_some() {
                 resolved.insert(leaf, c.k, typid);
             }

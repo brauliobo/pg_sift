@@ -35,7 +35,6 @@ const SIFT_TEST_PHASE_TBL_PUBLISH: i64 = 69;
 #[cfg(feature = "testing")]
 const SIFT_TEST_PHASE_TBL_STOP: i64 = 70;
 unsafe extern "C" {
-    pub(crate) safe static max_parallel_maintenance_workers: c_int;
     #[cfg(feature = "testing")]
     pub(crate) safe static sift_test_load_publish: c_int;
     #[cfg(feature = "testing")]
@@ -438,7 +437,7 @@ pub(crate) fn ring_start(
     rows_buf: &[u8],
 ) -> Result<Option<LoadRingLeader>, SiftError> {
     let rel_ptr = rel.as_ptr();
-    let nw = max_parallel_maintenance_workers.min((LOAD_MAX_GROUPS - 1) as c_int);
+    let nw = unsafe { sift_pg_sys::pg::max_parallel_maintenance_workers }.min((LOAD_MAX_GROUPS - 1) as c_int);
     let cap = (LOAD_RING_UNITS as usize) * (unit_kb as usize) * 1024 / 4 * 5;
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
     let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
@@ -533,7 +532,7 @@ pub(crate) fn par_run_groups(
     crate::table::f2::pg::lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?;
     let mut ran_par = false;
     if parts > 1 && ng > 1 {
-        let nw = (ng - 1).min(max_parallel_maintenance_workers);
+        let nw = (ng - 1).min(unsafe { sift_pg_sys::pg::max_parallel_maintenance_workers });
         let rowsz = r.uoff[r.units as usize];
         // SAFETY: the group worker reads the run followed by rows and writes one entry per group.
         let mapping = unsafe {

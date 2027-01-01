@@ -6,7 +6,7 @@ use crate::host::types::CSiftFfiFrame;
 use crate::{host::f2_part::sift_exc_reader_close, host::f2_part::sift_rs_granule_tids_head};
 use crate::{
     host::f2_part::sift_r3_cfilt_compile, host::f2_part::sift_r3_dict_pred_prepare,
-    host::f2_part::sift_r3_granule_filter_compressed_live, host::f2_part::sift_r3_granule_filter_compressed_live_ex,
+    host::f2_part::sift_r3_granule_filter_compressed_live,
 };
 use crate::{host::f2_part::sift_r3_cfstr_bits_live, host::f2_part::sift_r3_cfstr_bits_live_in};
 use crate::{
@@ -238,7 +238,6 @@ gran_tramps! {
     pub unsafe extern "C" fn sift_granule_filter_compressed_live(v: *const SiftGranuleView, cp: *const SiftCfiltPred, l: *const u64, om: *mut u64) -> c_int => ret(None, 0, |go, eb| { sift_r3_granule_filter_compressed_live(v.cast(), cp.cast(), l, om, go, eb) });
     pub unsafe extern "C" fn sift_granule_encode(o: *mut c_void, in_: *const c_void) -> CGranuleDesc => ret(None, CGranuleDesc::default(), |go, eb| { sift_rs_granule_encode(o.cast(), in_.cast(), go, eb) });
     pub unsafe extern "C" fn sift_fsst_chunk_open(c: *const SiftChunk, f: *mut SiftFsstChunk) -> bool => ret(None, false, |go, eb| { sift_rs_fsst_chunk_open(c.cast(), f.cast(), go, eb) });
-    pub unsafe extern "C" fn sift_granule_filter_compressed_live_ex(v: *const SiftGranuleView, cp: *const SiftCfiltPred, l: *const u64, om: *mut u64, rm: *mut u64, hr: *mut bool) -> c_int => ret(None, 0, |go, eb| { sift_r3_granule_filter_compressed_live_ex(v.cast(), cp.cast(), l, om, rm, hr, go, eb) });
 }
 pub unsafe fn sift_granule_str_codes_runs(
     v: &CGranuleView,

@@ -14,8 +14,7 @@ use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
     COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
     SiftColCountersC, bit_test, bits_count, check_access_try, close_pg_try, cseg_dict_search_try, cseg_live_try,
-    cseg_unit_sb, host_fail, jitter, open_pg_try, result_to_status, sb_pages, set_ones, sr_ahead_attach, status_out,
-    test_no_roots,
+    cseg_unit_sb, host_fail, jitter, open_pg_try, result_to_status, sb_pages, set_ones, status_out, test_no_roots,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
@@ -28,8 +27,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::free_opt;
 use sift_pg_base::pg::mem::alloc_typed_in;
-const AHEAD_GAP: u64 = 192 * 1024;
-const AHEAD_CLUSTER: u64 = 512 * 1024;
 /// C-ABI mirror of `SiftF2Bound`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -155,60 +152,6 @@ pub(crate) unsafe fn seg_test_impl(
         Ok(())
     }
 }
-unsafe fn next_ahead_unit(c: &ColCursorC, u: u32) -> u32 {
-    unsafe {
-        let nsb = seg_nsb(&*c.seg);
-        let sbdir = (*c.seg).sbdir;
-        let kept: *const u64 = c.ahead_kept;
-        (u..nsb).find(|&x| bit_test(kept, (*sbdir.add(x as usize)).id)).unwrap_or(nsb)
-    }
-}
-pub unsafe extern "C" fn sift_rs_cursor_ahead(arg: *mut c_void, off: *mut u64, len: *mut u64) -> bool {
-    unsafe {
-        let c = &mut *arg.cast::<ColCursorC>();
-        let seg = c.seg;
-        let nsb = seg_nsb(&*seg);
-        let sbdir = (*seg).sbdir;
-        if c.super_flag {
-            return false;
-        }
-        let mut u = next_ahead_unit(c, c.ahead.max(c.cur));
-        loop {
-            if u >= nsb {
-                break;
-            }
-            if u >= c.ahead_end {
-                let mut v = u;
-                let u_ref = &*sbdir.add(u as usize);
-                let mut end = u_ref.off + u_ref.len as u64;
-                let mut kept = u_ref.len as u64;
-                let mut w = next_ahead_unit(c, u + 1);
-                loop {
-                    if w >= nsb || (*sbdir.add(w as usize)).off.saturating_sub(end) >= AHEAD_GAP {
-                        break;
-                    }
-                    let w_ref = &*sbdir.add(w as usize);
-                    v = w;
-                    end = w_ref.off + w_ref.len as u64;
-                    kept += w_ref.len as u64;
-                    w = next_ahead_unit(c, w + 1);
-                }
-                c.ahead_end = v + 1;
-                let span = end - u_ref.off;
-                c.ahead_skip = span > AHEAD_CLUSTER && kept * 2 >= span;
-            }
-            if !c.ahead_skip {
-                (*off, *len) = crate::seg::core::unit_head_span(Segment::from_ref(&*seg), u);
-                c.ahead = u + 1;
-                return true;
-            }
-            c.ahead = c.ahead_end;
-            u = next_ahead_unit(c, c.ahead_end);
-        }
-        c.ahead = nsb;
-        false
-    }
-}
 #[inline]
 fn zone_better(b: &SiftF2BoundC, x: &SiftCZoneC, y: &SiftCZoneC) -> bool {
     if b.desc { x.max > y.max } else { x.min < y.min }
@@ -254,9 +197,6 @@ unsafe fn bound_excludes(src: &SiftColSourceC, c: &ColCursorC, u: u32) -> Result
 }
 unsafe fn cursor_fwd(src: &mut SiftColSourceC, c: &mut ColCursorC) -> bool {
     unsafe {
-        let counted: u32 = src.counted;
-        let sig_gen: u32 = src.sig_gen;
-        let count_em = counted == 0 || counted != sig_gen;
         while c.cur < c.end {
             let w = (c.cur / 64) as usize;
             let b = c.cur % 64;
@@ -266,11 +206,9 @@ unsafe fn cursor_fwd(src: &mut SiftColSourceC, c: &mut ColCursorC) -> bool {
             }
             let step = if kept != 0 { kept.trailing_zeros() } else { 64 - b };
             let run = step.min(c.end - c.cur);
-            if count_em {
-                src.cnt.units_pruned += run as u64;
-                let mask = if run == 64 { u64::MAX } else { (1u64 << run) - 1 };
-                src.cnt.units_set += ((*c.setcut.add(w) >> b) & mask).count_ones() as u64;
-            }
+            src.cnt.units_pruned += run as u64;
+            let mask = if run == 64 { u64::MAX } else { (1u64 << run) - 1 };
+            src.cnt.units_set += ((*c.setcut.add(w) >> b) & mask).count_ones() as u64;
             c.cur += run;
         }
         c.cur < c.end
@@ -278,18 +216,13 @@ unsafe fn cursor_fwd(src: &mut SiftColSourceC, c: &mut ColCursorC) -> bool {
 }
 unsafe fn cursor_prev(src: &mut SiftColSourceC, c: &mut ColCursorC) -> bool {
     unsafe {
-        let counted: u32 = src.counted;
-        let sig_gen: u32 = src.sig_gen;
-        let count_em = counted == 0 || counted != sig_gen;
         while c.end > c.cur {
             let u = c.end - 1;
             if bit_test(c.keep, u) {
                 break;
             }
-            if count_em {
-                src.cnt.units_pruned += 1;
-                src.cnt.units_set += u64::from(bit_test(c.setcut, u));
-            }
+            src.cnt.units_pruned += 1;
+            src.cnt.units_set += u64::from(bit_test(c.setcut, u));
             c.end -= 1;
         }
         c.end > c.cur
@@ -387,16 +320,7 @@ unsafe fn cursor_next_kept(back: bool, c: &ColCursorC, u: u32) -> u32 {
             return (c.cur..u).rev().find(|&x| bit_test(c.keep, x)).unwrap_or(u32::MAX);
         }
         let start = u + 1;
-        if let Some(found) = (start..c.end).find(|&x| bit_test(c.keep, x)) {
-            return found;
-        }
-        if !c.ahead_kept.is_null() {
-            let nu = next_ahead_unit(c, start.max(c.end));
-            if nu < seg_nsb(&*c.seg) {
-                return nu;
-            }
-        }
-        u32::MAX
+        (start..c.end).find(|&x| bit_test(c.keep, x)).unwrap_or(u32::MAX)
     }
 }
 pub(crate) unsafe fn sift_rs_col_sel_alloc(src: &SiftColSourceC, n: u32) -> Result<SiftColSelC, SiftError> {

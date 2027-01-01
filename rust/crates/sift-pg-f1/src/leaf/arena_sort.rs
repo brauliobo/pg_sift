@@ -300,7 +300,7 @@ pub(crate) fn my_database_id() -> u32 {
 }
 #[inline]
 pub(crate) fn ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool {
-    unsafe { TimestampDifferenceExceeds(start, stop, ms as i32) }
+    TimestampDifferenceExceeds(start, stop, ms as i32)
 }
 pub(crate) fn shm_log_grow_refused() {
     let mut eb = SiftErrBuf::default();

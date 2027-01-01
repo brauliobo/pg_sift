@@ -257,16 +257,6 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_granule_filter_compressed_live_ex(
-        v: *const crate::host::types::CGranuleView,
-        cp: *const crate::host::types::CCfiltPred,
-        live: *const u64,
-        out_mask: *mut u64,
-        recheck_mask: *mut u64,
-        has_recheck: *mut bool,
-        res_out: *mut i32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw sift_rs_fsst_chunk_open(
         c: *const crate::host::types::CChunk,
@@ -587,8 +577,8 @@ host_group! { f2_part: F2PartHost {
         snap_xmin: u64
     ) -> i32;
     #[cfg(feature = "host-pg")]
-    fallible sift_r3_gpu_load_granule_view(
-        rel: *mut sift_abi::HostRel,
+    checked sift_r3_gpu_load_granule_view(
+        rel: &sift_abi::HostRel,
         part: *const crate::host::types::CSiftPart,
         gl: u32,
         expected_nrows: u32,

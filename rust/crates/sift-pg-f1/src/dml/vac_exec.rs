@@ -21,7 +21,6 @@ use crate::dml::vac::{
     vac_tomb_keep,
 };
 use crate::host::{sift_mem_trim_os, sift_scans_paid};
-use crate::pg::externs::IsInParallelMode;
 use crate::store::pages::{change_page, f1_pages};
 use crate::store::space_ops::{sift_maint_cut_nowait, sift_maint_space_worth};
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
@@ -33,6 +32,7 @@ use sift_abi::HostRel;
 use sift_abi::bytes::PageBytes;
 use sift_host::SiftError;
 use sift_pg_sys::pg::DEBUG2;
+use sift_pg_sys::pg::IsInParallelMode;
 use sift_table_f1::relcache::{F1AutoDefragTickInput, F1AutoDefragWatermark, eval_auto_defrag_tick};
 use sift_table_f1::vac_engine::{F1VacBatch, FROZEN_XID, SIFT_TBL_REC_DEAD, WbufRecAction};
 use sift_table_f1::wbuf::{RecEdit, edit_page_rec, is_overflow_page, page_nrows, page_vblock};
@@ -141,7 +141,7 @@ fn relation_vacuum_rs(
     let st = tbl_rel(rel)?;
     let init = crate::table::f2::pg::vacuum_cutoffs(rel_ptr, ptr::from_mut(params).cast())?;
     let (oldest_xmin, oldest_mxact) = (init.xmin, init.oldest);
-    let start_ts = crate::table::f2::leaf_fast::timestamp()? as i64;
+    let start_ts = sift_pg_sys::pg::GetCurrentTimestamp();
     let budget = crate::table::f2::leaf_fast::vacuum_batch_bytes();
     let (elevel, aggressive, do_trunc) = (init.level, init.aggressive, init.truncate);
     let mut batch = F1VacBatch::new(oldest_xmin, budget);
@@ -377,11 +377,10 @@ pub(crate) fn settle_async(rel: &HostRel, st: &F1TblRel) -> Result<bool, SiftErr
 }
 pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
-    // SAFETY: `IsInParallelMode` is a read-only PostgreSQL backend query.
-    if !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG) || unsafe { IsInParallelMode() } {
+    if !f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_AUTO_DEFRAG) || IsInParallelMode() {
         return Ok(());
     }
-    let now = crate::table::f2::leaf_fast::timestamp()? as i64;
+    let now = sift_pg_sys::pg::GetCurrentTimestamp();
     let nap = i64::from(sift_maintenance_naptime) * 1000;
     if now - st.defrag_at.get() < nap {
         return Ok(());
@@ -461,7 +460,7 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
 fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Result<bool, SiftError> {
     *r = CSiftTblMaintain { busy: true, ..Default::default() };
     sift_rs_f1_maint_set_flag(5, 0);
-    crate::table::f2::leaf_fast::statement_start()?;
+    sift_pg_sys::pg::SetCurrentStatementStartTimestamp();
     crate::table::f2::pg::start_transaction()?;
     let mut rel = ptr::null_mut();
     let mut locked = false;
@@ -543,7 +542,7 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
     Ok(ran)
 }
 fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> {
-    let start_ts = crate::table::f2::leaf_fast::timestamp()? as i64;
+    let start_ts = sift_pg_sys::pg::GetCurrentTimestamp();
     let errcb = Box::into_raw(Box::new([0u8; 32]));
     let relid = crate::table::f2::pg::worker_connect(errcb.cast(), main_arg)?;
     let cd = CString::new(format!("{}", sift_maintenance_cost_delay)).unwrap_or_default();
@@ -585,7 +584,7 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
             idle,
         );
     }
-    crate::table::f2::leaf_fast::statement_start()?;
+    sift_pg_sys::pg::SetCurrentStatementStartTimestamp();
     crate::table::f2::pg::start_transaction()?;
     let rel = crate::table::f2::pg::try_open_table(relid, ACCESS_SHARE_LOCK)?;
     if !rel.is_null() {

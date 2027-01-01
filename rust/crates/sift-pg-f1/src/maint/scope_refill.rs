@@ -44,8 +44,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
-use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
+use sift_pg_sys::pg::GetCurrentTimestamp;
 #[allow(missing_debug_implementations)]
 pub struct ScopeRunRs<'a> {
     index: NonNull<HostRel>,

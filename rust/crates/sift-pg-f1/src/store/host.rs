@@ -18,7 +18,6 @@ pub const PG_ROW_EXCLUSIVE_LOCK: i64 = crate::abi::consts::ROW_EXCLUSIVE_LOCK as
 pub const PG_SHARE_UPDATE_EXCLUSIVE_LOCK: i64 = crate::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK as i64;
 pub const STORE_EXCLUSIVE_LOCK: i64 = crate::abi::consts::EXCLUSIVE_LOCK as i64;
 pub const PG_ACCESS_EXCLUSIVE_LOCK: i64 = crate::abi::consts::ACCESS_EXCLUSIVE_LOCK as i64;
-pub(crate) const PG_BUF_UNLOCK: u32 = 0;
 pub use sift_f1_store::store_host_wire_types::{
     PG_BUF_COND, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_WARNING,
     PG_ERRCODE_FEATURE_NOT_SUPPORTED, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
@@ -178,12 +177,12 @@ pub(crate) fn sift_f1c_unlock_release_buf(buf: i32) {
     unsafe { UnlockReleaseBuffer(buf) };
 }
 #[inline]
-pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> T {
+pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> Result<T, SiftError> {
     unsafe {
-        LockBuffer(buf, PG_BUF_UNLOCK as i32);
+        unlock_buffer(buf);
         let result = inspect();
-        LockBuffer(buf, PG_BUF_SHARE as i32);
-        result
+        lock_buffer(buf, PG_BUF_SHARE as i32)?;
+        Ok(result)
     }
 }
 pub(crate) fn sift_f1c_buf_copy_page(buf: i32, dst: &mut [u8; crate::consts::SIFT_BLCKSZ]) {

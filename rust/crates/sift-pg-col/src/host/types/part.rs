@@ -20,7 +20,7 @@ sift_pg_base::from_zeros!(CLazyGranule);
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartDict` (40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CPartDict {
     pub col: u16,
     pub kind: u8,

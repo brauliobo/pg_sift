@@ -16,8 +16,11 @@ use core::ptr;
 use sift_abi::float::f8_order;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::c::CAbiHost;
 
 use sift_pg_sys::pg::{double_to_shortest_decimal_buf, float_to_shortest_decimal_buf};
+use sift_shred::dyn_jsonb::{DynBuilder, DynConfig, DynPart};
+use sift_shred::jsonb::JsonbContainer;
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
 unsafe extern "C" {
@@ -343,95 +346,44 @@ pub(super) unsafe fn sift_rs_test_dyn_jsonb_roundtrip<'a>(
 ) -> SiftStatus {
     let (max_subcols, gran_rows) = limits;
     unsafe {
-        use crate::host::f2_store::{
-            sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64, sift_rs_cc_buf_free,
-            sift_rs_dyn_builder_add_jsonb_bytes, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create,
-            sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row, sift_rs_dyn_builder_finish, sift_rs_dyn_deserialize,
-            sift_rs_dyn_find_subcol, sift_rs_dyn_part_drop, sift_rs_dyn_part_stats, sift_rs_dyn_reconstruct_jsonb,
-            sift_rs_dyn_serialize, sift_rs_dyn_subcol_zone,
-        };
-        use crate::host::types::CSiftDynConfig;
-        {
-            let _f = || {
-                let cfg = CSiftDynConfig {
-                    max_subcols: if max_subcols > 0 { max_subcols as u32 } else { 256 },
-                    min_rows_promote: 2,
-                    granule_rows: if gran_rows > 0 { gran_rows as u32 } else { 64 },
-                    blob_threshold: 4096,
-                    jsonb_att: 0,
-                    granule_ends: ptr::null(),
-                    ngranule_ends: 0,
-                };
-                let b = sift_rs_dyn_builder_create(&cfg);
-                for row in batch.clone() {
-                    if let Some(jb) = row {
-                        sift_rs_dyn_builder_add_jsonb_bytes(b, jb.as_ptr(), jb.len())?;
-                    } else {
-                        sift_rs_dyn_builder_begin_row(b);
-                        sift_rs_dyn_builder_end_row(b);
-                    }
-                }
-                let part = sift_rs_dyn_builder_finish(b);
-                sift_rs_dyn_builder_drop(b);
-                let (mut wire_p, mut wire_len, mut wire_cap) = (ptr::null_mut::<u8>(), 0usize, 0usize);
-                sift_rs_dyn_serialize(part, false, &mut wire_p, &mut wire_len, &mut wire_cap);
-                let wire_part = sift_rs_dyn_deserialize(wire_p, wire_len as u64);
-                let st = sift_rs_dyn_part_stats(wire_part);
-                let mut reconstructed_ok = true;
-                for (i, row) in batch.enumerate() {
-                    if !reconstructed_ok {
-                        break;
-                    }
-                    let Some(original) = row else {
-                        continue;
-                    };
-                    let (mut found, mut gp, mut gl, mut gc) = (false, ptr::null_mut::<u8>(), 0usize, 0usize);
-                    sift_rs_dyn_reconstruct_jsonb(wire_part, i as u32, &mut found, &mut gp, &mut gl, &mut gc)?;
-                    if !found || gp.is_null() || !equal(original, sift_pg_base::guard::opt_slice(gp, gl)) {
-                        reconstructed_ok = false;
-                    }
-                    if !gp.is_null() {
-                        sift_rs_cc_buf_free(gp, gl, gc);
-                    }
-                }
-                let (mut zone_pruned, mut skip_pruned) = (0i32, 0i32);
-                let subcol = sift_rs_dyn_find_subcol(wire_part, probe.key.as_ptr().cast(), probe.key.len() as u32);
-                if subcol >= 0 {
-                    for g in 0..st.ngranules {
-                        let z = sift_rs_dyn_subcol_zone(wire_part, subcol, g);
-                        if !sift_dyn_zone_may_match_i64(z, probe.lo, probe.hi) {
-                            zone_pruned += 1;
-                        }
-                        if !sift_dyn_skip_may_match_i64(z, probe.val)
-                            || (!probe.text.is_empty()
-                                && !sift_dyn_skip_may_match_str(z, probe.text.as_ptr().cast(), probe.text.len() as u32))
-                        {
-                            skip_pruned += 1;
-                        }
-                    }
-                }
-                sift_rs_dyn_part_drop(wire_part);
-                sift_rs_dyn_part_drop(part);
-                if !wire_p.is_null() {
-                    sift_rs_cc_buf_free(wire_p, wire_len, wire_cap);
-                }
-                let vals = [
-                    st.n_distinct_keys as usize,
-                    st.n_subcols as usize,
-                    st.mixed_type_subcols as usize,
-                    st.blob_values as usize,
-                    st.raw_input_bytes as usize,
-                    st.subcol_bytes as usize,
-                    st.residual_bytes as usize,
-                    wire_len,
-                    usize::from(reconstructed_ok),
-                    zone_pruned as u32 as usize,
-                    skip_pruned as u32 as usize,
-                ];
-                let nls = [false; 11];
-                sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nls)
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let mut rows = DynBuilder::new(DynConfig {
+                max_subcols: u32::try_from(max_subcols).unwrap_or(0),
+                granule_rows: u32::try_from(gran_rows).ok().filter(|&rows| rows > 0).unwrap_or(64),
+                ..DynConfig::default()
+            });
+            for row in batch.clone() {
+                rows.add_jsonb(row.map(JsonbContainer::parse).transpose()?.as_ref())?;
+            }
+            let wire = rows.finish().serialize_with_host(&CAbiHost);
+            let part = DynPart::deserialize_with_host(&wire, &CAbiHost)?;
+            let st = part.stats();
+            let mut reconstructed_ok = true;
+            for (i, original) in batch.enumerate().filter_map(|(i, row)| Some((i, row?))) {
+                reconstructed_ok &= part.reconstruct_jsonb(i as u32)?.is_some_and(|got| equal(original, &got));
+            }
+            let (mut zone_pruned, mut skip_pruned) = (0usize, 0usize);
+            let subcol = part.find_subcol(probe.key);
+            for zone in (0..st.ngranules).filter_map(|g| part.subcol_zone(subcol?, g)) {
+                zone_pruned += usize::from(!zone.may_hold_range(probe.lo, probe.hi));
+                let skipped =
+                    !zone.may_hold_i64(probe.val) || (!probe.text.is_empty() && !zone.may_hold_str(probe.text));
+                skip_pruned += usize::from(skipped);
+            }
+            let vals = [
+                st.n_distinct_keys as usize,
+                st.n_subcols as usize,
+                st.mixed_type_subcols as usize,
+                st.blob_values as usize,
+                st.raw_input_bytes as usize,
+                st.subcol_bytes as usize,
+                st.residual_bytes as usize,
+                wire.len(),
+                usize::from(reconstructed_ok),
+                zone_pruned,
+                skip_pruned,
+            ];
+            sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &[false; 11])
+        })
     }
 }

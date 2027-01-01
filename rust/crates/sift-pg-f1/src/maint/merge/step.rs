@@ -20,8 +20,8 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMemCtx;
-use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_int, SiftError> {
     loop {
         let sc = merge::begin_step()?;

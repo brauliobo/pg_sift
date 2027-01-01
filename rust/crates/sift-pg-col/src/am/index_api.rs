@@ -10,7 +10,7 @@ use crate::host::table::{
     sift_rs_scope_journal_read_stamp,
 };
 use crate::host::types::{CColKeys, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs};
-use crate::leaves::{access, granules};
+use crate::leaves::access;
 use crate::pg_rs_call_out;
 use crate::scope::journal::{SiftConnKeysC, SiftConnStampC};
 use core::ffi::{c_char, c_int, c_void};
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut sift_abi::handles::Sift
     unsafe {
         let r = &mut *(r_ptr.cast::<CSiftColRel>());
         if r.rowcxt.is_null() {
-            let parent = granules::sift_cm_col_rel_rowcxt(r_ptr.cast());
+            let parent = sift_pg_sys::pg::GetMemoryChunkContext(r_ptr.cast());
             r.rowcxt = pg_global::call_out(ptr::null_mut(), |out, eb| {
                 sift_cpg_mcxt_create(
                     parent.cast::<sift_abi::HostMemCtx>().as_ref(),

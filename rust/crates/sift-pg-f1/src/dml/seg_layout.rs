@@ -368,8 +368,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallIn
             let col_p: *const c_char = args.column.cast();
             let spec_p: *const c_char = args.path.cast();
             let relid = crate::table::f2::pg::require_relation(raw_oid)?;
-            let uid = crate::table::f2::leaf_fast::outer_user()?;
-            if !crate::table::f2::pg::owner_check(relid, RELATION_RELATION_ID, uid as u32)? {
+            if !crate::table::f2::pg::owner_check(relid, RELATION_RELATION_ID, sift_pg_sys::pg::GetOuterUserId())? {
                 let rk = u64::from(crate::table::f2::pg::rel_kind(relid)?);
                 crate::table::f2::pg::acl_error(ptr::null_mut(), relid, rk as i8, 2)?;
             }

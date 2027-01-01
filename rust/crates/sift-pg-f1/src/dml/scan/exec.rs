@@ -41,7 +41,7 @@ use sift_table_f1::read_plan::{offmask_count, offmask_subtract};
 use sift_table_f1::relcache::PageVersions;
 use sift_table_f1::wbuf::page_rec;
 use std::cell::RefCell;
-const SO_TEMP_SNAPSHOT: u32 = 1 << 9;
+const SO_TEMP_SNAPSHOT: u32 = sift_pg_sys::pg::ScanOptions::SO_TEMP_SNAPSHOT.0;
 static PAR_HOOKED: AtomicBool = AtomicBool::new(false);
 struct F1ParImage {
     nunits: u64,

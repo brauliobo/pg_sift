@@ -45,20 +45,6 @@ pub use sift_col_api::types_f2_wire_types::{
     CTidIndexEntry, SIFT_PREAGG_MAX_RLEAVES,
 };
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftDynConfig` in `src/col/shred/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftDynConfig {
-    pub max_subcols: u32,
-    pub min_rows_promote: u32,
-    pub granule_rows: u32,
-    pub blob_threshold: u32,
-    pub jsonb_att: i16,
-    pub granule_ends: *const u32,
-    pub ngranule_ends: u32,
-}
-
 /// C-ABI mirror of `SiftShredColDef` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

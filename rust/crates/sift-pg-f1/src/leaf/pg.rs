@@ -514,7 +514,6 @@ queries! {
     safe_query store_ops_register = sift_pg_f1_store_ops_register() -> ();
     safe_query col_jitter = sift_pg_f1_col_jitter() -> ();
     query reader_parent = sift_pg_f1_reader_parent(cx: *mut HostMemCtx) -> (out_result: *mut HostMemCtx);
-    query sr_ahead = sift_pg_f1_sr_ahead(seg: *mut sift_pg_col::host::types::SiftColSegmentC, ptr: *mut c_void) -> ();
     safe_query register_kept = sift_pg_f1_register_kept() -> ();
     safe_query register_lookup = sift_pg_f1_register_lookup() -> ();
     safe_query register_sets = sift_pg_f1_register_sets() -> ();

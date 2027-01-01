@@ -25,12 +25,10 @@ pub(crate) enum XidStatus {
     Running,
 }
 pub(crate) fn is_own(xid: u32) -> bool {
-    // SAFETY: a lookup in the state of this backend, which raises nothing.
-    unsafe { pg::TransactionIdIsCurrentTransactionId(xid) }
+    pg::TransactionIdIsCurrentTransactionId(xid)
 }
 pub(crate) fn has_own() -> bool {
-    // SAFETY: as above.
-    unsafe { pg::GetTopTransactionIdIfAny() != 0 }
+    pg::GetTopTransactionIdIfAny() != 0
 }
 pub(crate) fn did_commit(xid: u32) -> Result<bool, SiftError> {
     if xid == LAST_COMMITTED.get() {

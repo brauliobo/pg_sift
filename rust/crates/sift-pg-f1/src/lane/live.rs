@@ -7,7 +7,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::store::dir_edit::update_dir;
     pub(crate) use crate::store::host::{
-        CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
+        CSiftXlog, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_PT_LIVE, SIFT_PT_SEGHEADER, buf_page_info, page_init, page_set_used,
         sift_spool_close, sift_spool_len, try_check_page, try_lock_buf, try_raise_ereport, try_raise_seg_corrupt,
         try_read_buf, try_read_checked_buf, try_xlog_abort, try_xlog_finish, try_xlog_register, try_xlog_start,
@@ -128,7 +128,7 @@ pub(crate) fn live_byte_kept_rs(l: &LivePages<'_>, b: u64, pin: &mut i32) -> Res
     try_lock_buf(*pin, PG_BUF_SHARE)?;
     let res =
         try_check_page(l.index, *pin, SIFT_PT_LIVE, l.generation).and_then(|()| live_read_byte_at(l, b, blk, *pin));
-    unsafe { LockBuffer(*pin, sift_pg_base::pg::BufferLock::UNLOCK.as_raw()) };
+    unsafe { crate::store::host::unlock_buffer(*pin) };
     res
 }
 #[derive(Copy, Clone, Debug)]

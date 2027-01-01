@@ -496,7 +496,7 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     // SAFETY: reads PostgreSQL's `TopTransactionContext` global.
     let top_cx = unsafe { sift_pg_sys::pg::TopTransactionContext };
     let cxt = crate::table::f2::pg::alloc_context(top_cx.cast(), true)?;
-    let subid = crate::table::f2::leaf_fast::subtransaction()? as u32;
+    let subid = sift_pg_sys::pg::GetCurrentSubTransactionId();
     let desc = crate::table::f2::leaf_fast::relation_desc(rel);
     let natts = crate::table::f2::leaf_fast::natts(desc);
     let mut out = None;
@@ -625,7 +625,7 @@ pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
     let Some(mut ld) = load_reg_take_relid(relid)? else {
         return Ok(());
     };
-    let active_snap = unsafe { sift_pg_base::pg::server::ActiveSnapshotSet() };
+    let active_snap = sift_pg_sys::pg::ActiveSnapshotSet();
     let res = if ld.refused { Ok(()) } else { flush_load_rs(&mut ld, rel, active_snap) };
     let _ = ld.close();
     res

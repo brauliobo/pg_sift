@@ -13,7 +13,7 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub use sift_pg_col::settings::{SIFT_COL_FORMAT_MINOR, sift_col_format_minor};
-const SUBXACT_EVENT_START_SUB: c_int = 0;
+const SUBXACT_EVENT_START_SUB: c_int = sift_pg_sys::pg::SubXactEvent::SUBXACT_EVENT_START_SUB.0 as c_int;
 use crate::abi::consts::SUBXACT_EVENT_ABORT_SUB;
 const STMT_SPECULATIVE: u32 = 1;
 const STMT_UPDATING: u32 = 2;
@@ -179,7 +179,7 @@ pub(super) fn stmt_note_impl(
         let roots = roots.to_vec();
         let _r_cb = pg_leaf!(RootCallbacks; i32s_0: 4, p0: estate, u64s_0: id).try_run()?;
         let (prev_cid, prev_set) = (b.cid, b.cid_set);
-        b.open.push(StmtEntry { id, what, prev_cid, prev_set, estate, rels, roots });
+        b.open.push(StmtEntry { id, what, prev_cid, prev_set, estate: estate, rels, roots });
         if writing {
             b.cid = xid_op(0)?;
             b.cid_set = true;

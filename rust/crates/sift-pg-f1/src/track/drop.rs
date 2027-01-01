@@ -1,8 +1,7 @@
 use super::orphan_queue::{
     drop_ask_orphans, drop_cci, drop_clean_heap_orphans, drop_cond_lock_delete, drop_delete_trigger,
     drop_finish_concurrent, drop_finish_keystore, drop_init_callbacks, drop_list_orphans, drop_on_dropping,
-    drop_rel_exists, drop_stmt_start_ts, drop_test_gate_and_mutant, drop_top_xid, drop_top_xid_if_any, drop_track_func,
-    drop_worker_enter, drop_xact_is_pre_end,
+    drop_rel_exists, drop_test_gate_and_mutant, drop_top_xid, drop_track_func, drop_worker_enter, drop_xact_is_pre_end,
 };
 use super::orphan_worker::{
     drop_convert_impl, drop_worker_drop_one, drop_worker_leave, drop_worker_list_orphans_tx, drop_worker_nap,
@@ -108,7 +107,7 @@ fn gone_xact_impl(event: c_int) -> Result<(), SiftError> {
             st.concurrent_index = INVALID_OID;
             st.concurrent_heap = INVALID_OID;
         }
-        if st.loaded_stmt != 0 && drop_stmt_start_ts() != st.loaded_stmt {
+        if st.loaded_stmt != 0 && sift_pg_sys::pg::GetCurrentStatementStartTimestamp() != st.loaded_stmt {
             st.loaded_stmt = 0;
         }
         (st.concurrent_index, st.concurrent_heap, st.loaded_stmt)
@@ -125,7 +124,7 @@ fn gone_xact_impl(event: c_int) -> Result<(), SiftError> {
         });
     }
     let deleted = drop_finish_keystore()?;
-    let loading = loaded_stmt != 0 && xid_is_valid(drop_top_xid_if_any());
+    let loading = loaded_stmt != 0 && xid_is_valid(sift_pg_sys::pg::GetTopTransactionIdIfAny());
     let funcoid = if deleted || loading { drop_track_func(true)? } else { INVALID_OID };
     if (!deleted && !loading) || !oid_is_valid(funcoid) {
         return Ok(());

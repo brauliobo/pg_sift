@@ -11,7 +11,7 @@ use crate::dml::mvcc::{CSiftTblRowVer, unit_inserts};
 use crate::dml::open_table::F1Table;
 use crate::dml::scan::CSiftTblBlockRow;
 use crate::dml::scan::exec::filter_page_vers_rs;
-use crate::dml::scan::reader::{CItemPointer, sift_rs_f1_gscan_block_start, sift_rs_f1_gscan_win_rows};
+use crate::dml::scan::reader::{sift_rs_f1_gscan_block_start, sift_rs_f1_gscan_win_rows};
 use crate::dml::versions::SegmentVersions;
 use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
@@ -319,9 +319,7 @@ pub(crate) fn find_tid_rs(g: &mut GscanState<'_>, tid: CItemPointerData) -> Resu
             }
             continue;
         }
-        let ptr: *const CItemPointer = u.tid.as_ptr().cast();
-        // SAFETY: `CItemPointer` and `CItemPointerData` have identical layout and `u.n <= u.tid.len()`.
-        let start = sift_rs_f1_gscan_block_start(unsafe { opt_slice(ptr, u.n as usize) }, u.n, vb);
+        let start = sift_rs_f1_gscan_block_start(&u.tid[..u.n as usize], u.n, vb);
         for j in start as usize..u.n as usize {
             if u.tid[j].block() != vb {
                 break;
@@ -614,9 +612,7 @@ pub(crate) fn gscan_block_rs(
     let mut nout = 0usize;
     for k in 0..gs.cu.len() {
         let n = gs.cu[k].n as usize;
-        let ptr: *const CItemPointer = gs.cu[k].tid.as_ptr().cast();
-        // SAFETY: `CItemPointer` and `CItemPointerData` have identical layout.
-        let first = sift_rs_f1_gscan_block_start(unsafe { opt_slice(ptr, n) }, n as u32, vblock) as usize;
+        let first = sift_rs_f1_gscan_block_start(&gs.cu[k].tid[..n], n as u32, vblock) as usize;
         let last = first + gs.cu[k].tid[first..n].iter().take_while(|t| t.block() == vblock).count();
         for j in first..last {
             let tid = gs.cu[k].tid[j];

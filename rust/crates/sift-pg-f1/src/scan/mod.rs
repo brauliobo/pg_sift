@@ -1,9 +1,12 @@
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCUnitViewC, SiftCZoneC, SiftColBatchC};
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
+use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f1_store::ahead::Ahead;
 pub use sift_f1_store::scan_consts::*;
+pub(crate) mod ahead;
 pub mod filter;
 pub mod ggroups_gfree;
 pub mod gmem;
@@ -78,7 +81,7 @@ pub struct GExactC {
     pub av: [u64; SIFT_PAGEMASK_WORDS],
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct ColCursorC {
     pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     pub keep: *mut u64,
@@ -92,11 +95,6 @@ pub struct ColCursorC {
     pub cur: u32,
     pub end: u32,
     pub nosuper_to: u32,
-    pub ahead_kept: *const u64,
-    pub super_flag: bool,
-    pub ahead: u32,
-    pub ahead_end: u32,
-    pub ahead_skip: bool,
     pub prow: *mut u32,
     pub nprow: u32,
     pub ppred: c_int,
@@ -122,6 +120,7 @@ pub struct ColCursorC {
     pub ps: *mut c_void,
     pub pkept: *mut u64,
     pub ppend: *mut u64,
+    pub ahead: Cell<Ahead>,
 }
 /// C-ABI mirror of `ColMem` (24 bytes).
 #[repr(C)]

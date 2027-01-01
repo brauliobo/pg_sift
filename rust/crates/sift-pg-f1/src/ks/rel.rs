@@ -9,6 +9,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::SIFT_KEYSTORE_META_FLAG;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::check_interrupts;
+use sift_pg_sys::pg::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
 const SIFT_PURGE_PAGE_EVENTS: usize = 1024;
 /// C-ABI `SiftDropStats` matching `src/col/ffi.h` (80 bytes).
 #[repr(C)]
@@ -46,13 +47,12 @@ const REL_VISIT_MERGE_DROPS: i32 = 13;
 const REL_VISIT_CLEAN_HEAPS: i32 = 14;
 const REL_VISIT_NEW_DROPS: i32 = 15;
 use crate::col::ks::{
-    sift_ks_collect_all_drop_heaps_try, sift_ks_current_subxid, sift_ks_drop_file_close, sift_ks_drop_file_open_try,
+    sift_ks_collect_all_drop_heaps_try, sift_ks_drop_file_close, sift_ks_drop_file_open_try,
     sift_ks_drop_file_read_try, sift_ks_drop_file_write_try, sift_ks_drop_page_events,
     sift_ks_drop_unused_for_heap_try, sift_ks_ensure_one_try, sift_ks_find_try, sift_ks_finish_drops_begin_try,
     sift_ks_finish_drops_end_try, sift_ks_follow_names_try, sift_ks_follow_owner_try, sift_ks_init_store_if_exists_try,
-    sift_ks_is_subxact_xid_current, sift_ks_note_drop_xid_try, sift_ks_recovery_in_progress,
-    sift_ks_register_callbacks, sift_ks_rel_finish_layout_try, sift_ks_visit, sift_ks_xact_is_end,
-    sift_ks_xact_is_pre_end,
+    sift_ks_note_drop_xid_try, sift_ks_register_callbacks, sift_ks_rel_finish_layout_try, sift_ks_visit,
+    sift_ks_xact_is_end, sift_ks_xact_is_pre_end,
 };
 pub use sift_pg_col::host::types::CKeystoreNeed;
 struct DropSet {
@@ -229,7 +229,7 @@ fn clean_heaps(set: &mut DropSet) -> Result<bool, sift_host::SiftError> {
                 let key = set.keys[i];
                 let heapoid = (key >> 32) as u32;
                 let xid = key as u32;
-                if heapoid == last || (xid != 0 && !sift_ks_is_subxact_xid_current(xid)) {
+                if heapoid == last || (xid != 0 && !TransactionIdIsCurrentTransactionId(xid)) {
                     continue;
                 }
                 last = heapoid;
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf
                 });
                 sift_drop_stats.queued.store(0, Ordering::Relaxed);
             }
-            if !is_pre_end || sift_ks_recovery_in_progress() {
+            if !is_pre_end || sift_pg_sys::pg::RecoveryInProgress() {
                 return Ok(());
             }
             let stores: Vec<u32> = REL_STATE.with(|cell| cell.borrow().pending_layout.clone());
@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftEr
             let mut st_rel = cell.borrow_mut();
             if st_rel.drops.is_none() {
                 st_rel.drops = Some(DropSet::new());
-                st_rel.first_drop = sift_ks_current_subxid();
+                st_rel.first_drop = GetCurrentSubTransactionId();
             }
             if let Some(ds) = st_rel.drops.as_mut() {
                 ds.add_drop(heapoid, xid)?;

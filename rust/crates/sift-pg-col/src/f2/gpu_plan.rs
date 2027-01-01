@@ -229,6 +229,7 @@ pub(crate) unsafe fn plan_granules(
     plan_cx: *mut HostMemCtx,
 ) -> Result<GpuPlanView, SiftError> {
     unsafe {
+        let plan_cx = &*plan_cx;
         let (ncols, loc) = (q.columns.len(), q.rel.locator());
         (pv.rel, pv.ncols, pv.kinds) = (q.rel.as_ptr(), ncols, q.columns.iter().map(|column| column.kind).collect());
         let mut p = GpuPlanView {
@@ -263,7 +264,7 @@ pub(crate) unsafe fn plan_granules(
                 let mut xmin = 0u64;
                 sift_r3_gpu_plan_begin_walk(
                     q,
-                    mcxt,
+                    mcxt.as_ref(),
                     plan_cx,
                     vet,
                     &mut walk,

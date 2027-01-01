@@ -17,7 +17,7 @@ pub(crate) fn get_typlenbyval_try(typid: u32) -> Result<(i16, bool), sift_host::
     let (mut typlen, mut typbyval) = (0, false);
     // SAFETY: both outputs are locals of this call.
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::get_typlenbyval(typid, &mut typlen, &mut typbyval))?;
+        sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::get_typlenbyval(typid, &mut typlen, &mut typbyval))?;
     }
     Ok((typlen, typbyval))
 }

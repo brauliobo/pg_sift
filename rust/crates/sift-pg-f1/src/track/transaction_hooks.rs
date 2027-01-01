@@ -28,10 +28,10 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::GetCurrentCommandId;
-use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::pg::externs::relation_close;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::GetCurrentTransactionId;
 use std::ffi::CString;
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
@@ -64,7 +64,7 @@ pub(super) fn trk_stmt_cid() -> Result<u32, SiftError> {
 }
 #[inline]
 pub(crate) fn sift_r3_trk_xid_is_current(xid: u32) -> bool {
-    sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(xid)
+    sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid)
 }
 #[inline]
 pub(super) fn trk_xid_state(xid: u32) -> c_int {

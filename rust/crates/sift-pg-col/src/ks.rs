@@ -45,12 +45,6 @@ unsafe extern "C" {
     pub fn sift_ks_limit_codes(def: i64) -> i64;
     pub fn sift_ks_drop_page_events() -> i32;
     pub fn sift_ks_drop_file_close(fd: i32);
-    #[link_name = "TransactionIdIsCurrentTransactionId"]
-    pub fn sift_ks_is_subxact_xid_current(xid: u32) -> bool;
-    #[link_name = "GetCurrentSubTransactionId"]
-    pub fn sift_ks_current_subxid() -> u32;
-    #[link_name = "RecoveryInProgress"]
-    pub fn sift_ks_recovery_in_progress() -> bool;
     pub fn sift_ks_top_xid_valid() -> bool;
     pub fn sift_ks_binary_upgrade() -> bool;
     pub fn sift_ks_xact_is_end(event: i32) -> bool;

@@ -187,6 +187,8 @@ rs_unsafe fn sift_rs_r3_sr_init(sr: &mut CStreamReader, index: &HostRel, extents
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_sr_read_ranges(sr: &mut CStreamReader, r: &[CSrRange]) -> Result<u64, SiftError>;
 #[cfg(feature = "host-pg")]
+rs_unsafe fn sift_sr_ahead(sr: &mut CStreamReader, next: sift_pg_base::abi::engine::CSrAheadFn, arg: core::ptr::NonNull<c_void>, upto: u64);
+#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_sr_point(sr: &mut CStreamReader);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_sr_release(sr: &mut CStreamReader);

@@ -44,10 +44,10 @@ use sift_abi::HostRel;
 use sift_f1_col::merge_plan::merge_by_superblock;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 pub(crate) const DIR_ENTRY_LIMIT: usize = crate::consts::SIFT_DIR_WIDE_MAX;
 /// C-ABI mirror of `MergeSlice` in `src/col/f1/maint/int.h`.
 #[repr(C)]

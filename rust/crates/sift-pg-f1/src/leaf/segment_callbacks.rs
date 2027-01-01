@@ -19,10 +19,9 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_core::sys::root::extent::SiftExtent;
 pub(crate) const SIFT_LIVE_HDR_BYTES: u64 = 8;
 pub(crate) use sift_pg_base::pg::externs::sift_pg_raise_status;
+pub(crate) use sift_pg_sys::pg::{maintenance_work_mem, work_mem};
 unsafe extern "C" {
     pub(crate) fn sift_f1b1_seg_corrupt_raise(rel: *mut HostRel, seg_gen: u64, msg: *const c_char) -> !;
-    pub(crate) static work_mem: c_int;
-    pub(crate) static maintenance_work_mem: c_int;
 }
 pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
     rel: Option<&HostRel>,

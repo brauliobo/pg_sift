@@ -7,8 +7,10 @@ macro_rules! host_group {
         }
         $(host_group!(@call [$(#[$meta])*] $kind $group $name($($arg: $ty),*) $(-> $ret)?);)*
     };
-    (@ptr fallible ($($ty:ty),*)) => { unsafe fn($($ty,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus };
-    (@ptr fallible_c ($($ty:ty),*)) => { unsafe extern "C" fn($($ty,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus };
+    (@ptr checked ($($ty:ty),*)) => { host_group!(@fn [unsafe] ($($ty,)* &mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus) };
+    (@call [$($head:tt)*] checked $($rest:tt)*) => { host_group!(@call [$($head)*] fallible $($rest)*); };
+    (@ptr fallible ($($ty:ty),*)) => { host_group!(@fn [unsafe] ($($ty,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus) };
+    (@ptr fallible_c ($($ty:ty),*)) => { host_group!(@fn [unsafe extern "C"] ($($ty,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus) };
     (@call [$($head:tt)*] fallible_c $($rest:tt)*) => { host_group!(@call [$($head)*] fallible $($rest)*); };
     (@call [$($head:tt)*] fallible $group:ident $name:ident($($arg:ident: $ty:ty),*)) => {
         $($head)*

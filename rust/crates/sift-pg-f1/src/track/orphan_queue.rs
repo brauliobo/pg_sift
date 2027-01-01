@@ -8,7 +8,7 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::externs::GetCurrentTimestamp;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 
 /// The orphan table in shared memory.
 #[derive(Clone, Copy)]
@@ -267,16 +267,6 @@ pub(super) fn drop_top_xid() -> Result<u32, SiftError> {
 }
 
 #[inline]
-pub(super) fn drop_top_xid_if_any() -> u32 {
-    unsafe { pg::get_top_transaction_id_if_any() as u32 }
-}
-
-#[inline]
-pub(super) fn drop_stmt_start_ts() -> i64 {
-    unsafe { pg::get_current_statement_start_timestamp() as i64 }
-}
-
-#[inline]
 pub(super) fn drop_xact_is_pre_end(event: c_int) -> bool {
     pg::xact_is_pre_end(i64::from(event)) != 0
 }
@@ -325,7 +315,7 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
         }
         pg::run(|eb| pg::raw::shm_register_before_exit(eb))?;
         let handle = if let Some(s_shm) = shm {
-            let now = GetCurrentTimestamp();
+            let now = sift_pg_sys::pg::GetCurrentTimestamp();
             let mut table = s_shm.lock();
             table.claim(mydb, now).map(|slot| {
                 let idx = slot.as_ptr().offset_from((*s_shm.0.as_ptr()).slots.as_ptr()) as i64;

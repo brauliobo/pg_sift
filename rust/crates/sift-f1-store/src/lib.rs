@@ -2,6 +2,7 @@
 
 pub mod abi_bm_abi_types;
 pub mod abi_src_abi_types;
+pub mod ahead;
 pub mod bound;
 pub mod build_pg_ops_records;
 pub mod conn_keys_probe_records;

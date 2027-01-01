@@ -209,7 +209,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
         let (buf, p) = try_read_buf(rel, blk, 0, mode)?.into_raw();
         let release = |b: i32| {
             if !published {
-                crate::store::host::LockBuffer(b, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
+                crate::store::host::unlock_buffer(b);
             }
             sift_pg_sys::pg::ReleaseBuffer(b);
         };

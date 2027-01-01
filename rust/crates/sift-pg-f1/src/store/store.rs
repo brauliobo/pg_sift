@@ -220,7 +220,7 @@ pub(crate) fn sift_rs_f1_store_check_page(
         ));
     }
     if sift_f1c_recovery_in_progress() && generation != 0 {
-        let found = with_buffer_unlocked(buf, || sift_f1c_dir_has_page_try(index, generation, ptype, blkno))?;
+        let found = with_buffer_unlocked(buf, || sift_f1c_dir_has_page_try(index, generation, ptype, blkno))??;
         if !found {
             return Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
                 msg: "sift segment recycled during scan, retry".to_owned(),

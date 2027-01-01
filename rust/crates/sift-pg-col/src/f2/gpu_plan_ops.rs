@@ -210,7 +210,7 @@ impl GpuPlan {
         // SAFETY: the plan holds the relation and the pin of the part, and the slices give the lengths.
         unsafe {
             sift_r3_gpu_load_granule_view(
-                self.rel,
+                &*self.rel,
                 part.part.cast(),
                 granule,
                 self.gran[g].nrows,

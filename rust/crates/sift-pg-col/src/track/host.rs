@@ -297,9 +297,7 @@ sift_pg_base::pg_status! {
     pub fn sift_r3_th_drop_trigger(index: *mut HostRel, trig_oid: u32);
     pub fn sift_r3_th_lock_to_arm_heap(heap: *mut HostRel, relid: u32);
 }
-unsafe extern "C" {
-    static IsBinaryUpgrade: bool;
-}
+use sift_pg_sys::pg::IsBinaryUpgrade;
 sift_pg_base::pg_plain_fns! {
     pub sift_r3_th_is_binary_upgrade() -> bool => IsBinaryUpgrade;
 }

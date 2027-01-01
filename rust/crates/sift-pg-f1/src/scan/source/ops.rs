@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::ahead;
 use crate::seg::segment::Segment;
 use sift_abi::handles::SiftMetaPageData;
 use sift_pg_base::pg::mem::alloc_typed;
@@ -152,6 +153,7 @@ pub unsafe fn sift_rs_col_begin_zones(
 ) -> SiftStatus {
     unsafe {
         src.begun = true;
+        ahead::set(src, false);
         let scan_cx = src.scan;
         sift_r3_mcxt_reset(scan_cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
@@ -175,16 +177,11 @@ pub unsafe fn sift_rs_col_begin_zones(
             src.pstream = 0;
             let nseg: c_int = src.nseg;
             let segs: *mut ColCursorC = src.seg;
-            let ahead_kept: *mut u64 = src.ahead_kept;
             for i in 0..nseg as usize {
                 let c = segs.add(i);
                 scan_prune_segment_impl(src, &mut *c, preds, zones, sb_lo, sb_hi, cached)?;
-                (*c).ahead_kept = ahead_kept;
-                (*c).super_flag = src.super_flag;
-                if !ahead_kept.is_null() {
-                    sr_ahead_attach(Segment::from_ref(&*(*c).seg), &mut *c);
-                }
             }
+            ahead::set(src, true);
             if src.ptid_unsorted {
                 crate::guard::opt_slice_mut(src.ptid, src.nptid as usize).sort_unstable();
             }

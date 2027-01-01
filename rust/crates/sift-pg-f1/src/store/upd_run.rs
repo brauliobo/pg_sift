@@ -31,8 +31,8 @@ pub(crate) fn try_store_update(
         let mut qa = InspectLimits::default();
         qa.read();
         let in_vac = crate::store::freelist::sift_in_vacuum();
-        let top_fxid = crate::store::host::GetTopFullTransactionIdIfAny();
-        let in_par = crate::store::host::IsInParallelMode() || qa.b3;
+        let top_fxid = sift_pg_sys::pg::GetTopFullTransactionIdIfAny().value;
+        let in_par = sift_pg_sys::pg::IsInParallelMode() || qa.b3;
         let xid_ok = !in_vac && (top_fxid != 0 || !in_par);
         let mut safexid = 0u64;
         if pending && xid_ok {

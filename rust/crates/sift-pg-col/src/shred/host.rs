@@ -408,7 +408,7 @@ impl Drop for EventGuard<'_> {
 #[inline]
 pub fn sift_r3_check_stack_depth() -> Result<(), SiftError> {
     // SAFETY: `check_stack_depth` is safe to invoke on the backend thread inside a PG guard.
-    sift_pg_base::pg::guard(|| unsafe { sift_pg_base::pg::externs::check_stack_depth() }).map_err(Into::into)
+    sift_pg_base::pg::guard(|| unsafe { sift_pg_sys::pg::check_stack_depth() }).map_err(Into::into)
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_numeric_float8(num: *const NumericData, out: *mut f64);

@@ -248,7 +248,7 @@ pub(crate) fn parallel_merge(
                     selection.len() as i32,
                     workers as i32,
                     total as i32,
-                    sift_pg_base::pg::externs::GetCurrentTimestamp(),
+                    sift_pg_sys::pg::GetCurrentTimestamp(),
                     cut,
                 ))
             })? != 0

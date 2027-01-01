@@ -34,10 +34,11 @@ use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, require_cb};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::guard;
-use sift_pg_base::pg::server::{ActiveSnapshotSet, GetActiveSnapshot};
+use sift_pg_base::pg::server::GetActiveSnapshot;
 use sift_pg_base::pg::{LockMode, OpenRel, TableRel};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::ActiveSnapshotSet;
 use sift_pg_sys::pg::ReturnSetInfo;
 fn active_snap(_call: &sift_abi::HostCallInfo) -> Result<Option<&HostSnap>, SiftError> {
     Ok(unsafe { guard(|| ActiveSnapshotSet().then(|| &*GetActiveSnapshot())) }?)

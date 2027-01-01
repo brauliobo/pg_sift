@@ -255,5 +255,5 @@ pub unsafe fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), S
 
 #[inline]
 pub fn sift_r3_lock_rel_name_try(oid: u32) -> Result<*mut c_char, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::get_rel_name(oid)) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::get_rel_name(oid)) }
 }

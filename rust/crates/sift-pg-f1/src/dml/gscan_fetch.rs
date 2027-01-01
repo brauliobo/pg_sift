@@ -15,9 +15,6 @@ use crate::table::col::api::SiftColSchema;
 use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-unsafe extern "C" {
-    safe static TransactionXmin: u32;
-}
 pub(crate) fn schema_of_rs<'a>(
     rel: &HostRel,
     st: &'a F1TblRel,
@@ -50,7 +47,7 @@ pub(crate) fn schema_of_rs<'a>(
 fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, SiftError> {
     fcache_sweep_dropped(st, false);
     let dir_ver = st.dir_version();
-    let tx_xmin = TransactionXmin;
+    let tx_xmin = unsafe { sift_pg_sys::pg::TransactionXmin };
     fcache_drain_if_invalid(st, dir_ver, tx_xmin, || {
         sift_pg_base::fault_point!();
         sift_dir_version(rel)

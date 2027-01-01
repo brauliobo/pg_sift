@@ -11,7 +11,7 @@ use crate::leaf::rollup_callbacks::{sift_col_hf_asked, sift_col_hf_taken};
 pub(crate) use crate::scan::{
     COL_DV_ROW_PRICE, COL_DV_UNIT_PRICE, SIFT_COL_META_FLAG, SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_SNAP_HELD,
 };
-use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC, SiftColRangeC, SiftColVisibilityC, sb_pages};
+use crate::scan::{COLO_TABLE, SiftColDvUnitC, SiftColRangeC, SiftColVisibilityC, sb_pages};
 use crate::seg::gorder::scan::{gorder_each, gorder_strkeys};
 use crate::seg::segment::Segment;
 use crate::store::ops::CSiftDirSnapshot;
@@ -131,10 +131,6 @@ pub(crate) fn cseg_unit_sb(seg: Segment<'_>, u: u32) -> u32 {
 #[inline]
 pub(crate) fn cseg_unit_of_block(seg: Segment<'_>, blk: u32) -> u32 {
     crate::seg::core::unit_of_sb(seg, crate::wbuf::block_sb(blk))
-}
-#[inline]
-pub(crate) unsafe fn sr_ahead_attach(seg: Segment<'_>, c: &mut ColCursorC) {
-    unsafe { pg::sr_ahead(core::ptr::from_ref(seg.record()).cast_mut(), core::ptr::from_mut(c).cast()) };
 }
 #[inline]
 pub(crate) fn gkept_register() {

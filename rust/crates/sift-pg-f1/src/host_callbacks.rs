@@ -49,7 +49,7 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<38> = sift_pg_base::FnTable(
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<106> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<105> = sift_pg_base::FnTable([
     crate::keycols::pg_sample::keycols_col_stats as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_close as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_granules as *const (),
@@ -100,7 +100,6 @@ pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<106> = sift_pg_base::FnTa
     crate::track::rows::sift_rs_col_rows_memo_inval as *const (),
     crate::leaf::maintenance_callbacks::sift_rs_col_stamps_sql as *const (),
     crate::conn::pg::fill::sift_rs_conn_fill_stamp_cb as *const (),
-    crate::scan::source::sift_rs_cursor_ahead as *const (),
     crate::store::store::sift_rs_f1_dir_memo_evict as *const (),
     crate::store::store::sift_rs_f1_dir_memo_oldest as *const (),
     crate::store::dirchain_memo::sift_rs_f1_dirchain_memo_evict as *const (),

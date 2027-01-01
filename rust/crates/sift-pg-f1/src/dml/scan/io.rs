@@ -22,7 +22,6 @@ use sift_table_f1::read_plan::{analyze_plan, analyze_thin_mask};
 use sift_table_f1::scan_engine::{F1AnalyzeRow, F1BlockRowEntry, F1RowVerMeta, F1ScanHost, SIFT_OFFMASK_WORDS};
 use sift_table_f1::wbuf::page_rec;
 unsafe extern "C" {
-    safe static default_statistics_target: c_int;
     static SnapshotSelfData: c_void;
     static SnapshotAnyData: c_void;
 }
@@ -114,8 +113,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         scan_store_rs(scan, in_groups, &mut c_rv, slot)
     }
     fn clear_slot(&mut self) -> Result<(), Self::Err> {
-        let slot_ptr = self.slot.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut);
-        crate::table::f2::pg::clear_slot(slot_ptr)
+        crate::table::f2::pg::clear_slot(self.scan_and_slot()?.1)
     }
     fn reset_cursor_pos(&mut self, idx: usize, first: u32) {
         self.scan.cursor.index = idx as i32;
@@ -253,7 +251,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         crate::pg::check_interrupts()
     }
     fn analyze_start(&mut self) -> Result<(u64, u64, u64, u32), Self::Err> {
-        let dst = default_statistics_target;
+        let dst = unsafe { sift_pg_sys::pg::default_statistics_target };
         let an_p = crate::table::f2::pg::blocks(self.scan.host_rel().as_ptr())? as u64;
         let an_m = an_p.min(300 * (dst as u64));
         let plan = analyze_plan(self.segments, self.dir.meta[5], self.dir.meta[4], dst);

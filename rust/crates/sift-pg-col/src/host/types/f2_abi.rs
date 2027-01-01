@@ -14,8 +14,6 @@ use sift_abi::ffi::{CRelFileLocator, CSiftExtent as CExtent};
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::guard::opt_slice;
-#[cfg(feature = "host-pg")]
-use sift_shred::dyn_jsonb::{DynStats, DynZone};
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColIn` (120 bytes).
@@ -274,88 +272,6 @@ pub struct CZone {
     pub max: i64,
     pub nnull: u32,
     pub flags: u32,
-}
-
-/// C-ABI mirror of `SiftDynStats` in `src/col/f2/dyn.h` (56 bytes).
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftDynStats {
-    pub nrows: u32,
-    pub ngranules: u32,
-    pub n_distinct_keys: u32,
-    pub n_subcols: u32,
-    pub raw_input_bytes: u64,
-    pub subcol_bytes: u64,
-    pub residual_bytes: u64,
-    pub blob_bytes: u64,
-    pub mixed_type_subcols: u32,
-    pub blob_values: u32,
-}
-
-#[cfg(feature = "host-pg")]
-impl From<DynStats> for CSiftDynStats {
-    fn from(s: DynStats) -> Self {
-        Self {
-            nrows: s.nrows,
-            ngranules: s.ngranules,
-            n_distinct_keys: s.n_distinct_keys,
-            n_subcols: s.n_subcols,
-            raw_input_bytes: s.raw_input_bytes,
-            subcol_bytes: s.subcol_bytes,
-            residual_bytes: s.residual_bytes,
-            blob_bytes: s.blob_bytes,
-            mixed_type_subcols: s.mixed_type_subcols,
-            blob_values: s.blob_values,
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftDynZone` in `src/col/f2/dyn.h` (80 bytes).
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftDynZone {
-    pub imin: i64,
-    pub imax: i64,
-    pub fmin: f64,
-    pub fmax: f64,
-    pub bloom: u64,
-    pub str_min_len: u32,
-    pub str_max_len: u32,
-    pub n_present: u32,
-    pub n_null: u32,
-    pub n_int: u32,
-    pub n_float: u32,
-    pub n_str: u32,
-    pub n_blob: u32,
-    pub type_mask: u16,
-    pub flags: u16,
-    pub pad: u32,
-}
-
-#[cfg(feature = "host-pg")]
-impl From<&DynZone> for CSiftDynZone {
-    fn from(z: &DynZone) -> Self {
-        Self {
-            imin: z.imin,
-            imax: z.imax,
-            fmin: z.fmin,
-            fmax: z.fmax,
-            bloom: z.bloom,
-            str_min_len: z.str_min_len,
-            str_max_len: z.str_max_len,
-            n_present: z.n_present,
-            n_null: z.n_null,
-            n_int: z.n_int,
-            n_float: z.n_float,
-            n_str: z.n_str,
-            n_blob: z.n_blob,
-            type_mask: z.type_mask,
-            flags: z.flags,
-            pad: z.pad,
-        }
-    }
 }
 
 #[cfg(feature = "host-pg")]

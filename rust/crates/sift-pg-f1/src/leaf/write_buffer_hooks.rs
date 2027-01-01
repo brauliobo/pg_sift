@@ -50,7 +50,6 @@ pub(crate) use crate::pg::externs::{
     ConditionVariableBroadcast, ConditionVariablePrepareToSleep, MemoryContextMemAllocated, MemoryContextSetParent,
 };
 unsafe extern "C" {
-    pub(crate) fn HistoricSnapshotActive() -> bool;
     pub(crate) fn sift_col_maint_make_room(index: *mut HostRel) -> bool;
 }
 pub(crate) fn wbuf_or_ovf_cb_rs(segs: &mut [crate::bm25::SiftSegEntry], a: &OvfArgC) {

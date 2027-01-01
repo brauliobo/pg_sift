@@ -50,7 +50,6 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::externs::relation_close;
 use sift_pg_base::pg::externs::table_close;
@@ -59,6 +58,7 @@ use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
 use sift_pg_base::pg::server::relation_open;
 use sift_pg_base::pg::server::table_open;
 use sift_pg_core::sys::root::extent::SiftExtent;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 /// The call of an SQL function.
 #[derive(Copy, Clone)]

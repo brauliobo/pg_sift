@@ -9,6 +9,7 @@ use crate::store::space_relocation::{
     STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE, STORE_JOB_REWRITE, StoreMaintenanceResult, StoreStatusRow,
 };
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::UnlockRelationOid;
 pub(crate) fn insp_fill_f1_rs(row: &mut StoreStatusRow, r: &InspectRelation, sp: &CApiSpace) -> Result<(), SiftError> {
     unsafe {

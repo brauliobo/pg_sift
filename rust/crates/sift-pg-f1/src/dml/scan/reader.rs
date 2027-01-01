@@ -11,7 +11,7 @@ const WIN_SHARE: u64 = 2;
 const WIN_ROW_BYTES: u64 = 24;
 pub(crate) use crate::consts::SIFT_COL_UNIT_MAX_ROWS;
 use crate::dml::leaf::t1_xact_wait_try as sift_t1_xact_wait_try;
-pub use crate::table::lock::row::CItemPointer;
+use sift_abi::ffi::CItemPointerData;
 pub use sift_f1_store::dml_scan_reader_abi_types::{
     BUILD_LIVE, BUILD_RECENTLY_DEAD, BUILD_SKIP, CSiftTblCursor, CSiftTblScanSeg,
 };
@@ -157,7 +157,7 @@ pub(crate) fn build_verdict(
         DelState::Deleted | DelState::Updated => BUILD_RECENTLY_DEAD,
     })
 }
-pub(crate) fn sift_rs_f1_gscan_block_start(tids: &[CItemPointer], n: u32, vblock: u32) -> u32 {
+pub(crate) fn sift_rs_f1_gscan_block_start(tids: &[CItemPointerData], n: u32, vblock: u32) -> u32 {
     if n == 0 || tids.is_empty() {
         return 0;
     }

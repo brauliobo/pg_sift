@@ -7,6 +7,7 @@ use sift_abi::{HostRel, HostWriteTarget};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 
 pub(super) enum Step<'a> {
     Move {

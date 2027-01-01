@@ -306,7 +306,7 @@ pub(super) fn drain_and_publish(
 ) -> Result<u64, SiftError> {
     unsafe {
         #[cfg(feature = "testing")]
-        let hold_start = crate::store::host::GetCurrentTimestamp();
+        let hold_start = sift_pg_sys::pg::GetCurrentTimestamp();
         let mut tb = t.last;
         let mut from = t.lastcnt;
         if tb == INVALID_BLOCK_NUMBER {
@@ -373,7 +373,7 @@ pub(super) fn drain_and_publish(
         unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, true);
         #[cfg(feature = "testing")]
         {
-            let elapsed = crate::store::host::GetCurrentTimestamp() - hold_start;
+            let elapsed = sift_pg_sys::pg::GetCurrentTimestamp() - hold_start;
             let _ = pg_leaf!(StoreGate; n0: 3, i0: elapsed, n1: ntail, u0: final_kept).try_call();
             pg_leaf!(StoreGate; n0: 2, n1: 1).try_call()?;
         }

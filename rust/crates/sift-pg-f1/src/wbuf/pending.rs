@@ -87,7 +87,7 @@ fn cwbuf_pending_impl() -> Result<Option<u32>, SiftError> {
         if oid == 0 {
             continue;
         }
-        if unsafe { crate::leaf::write_buffer_hooks::HistoricSnapshotActive() } {
+        if sift_pg_sys::pg::HistoricSnapshotActive() {
             return Ok(Some(oid));
         }
         let file_oid = relid_by_filenumber_try(spc, relnum)?;

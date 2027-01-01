@@ -61,7 +61,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) pg_prng_uint64_range(state: &mut [u64;2], lo: u64, hi: u64) -> u64 => pg_externs::pg_prng_uint64_range(state.as_mut_ptr().cast(), lo, hi);
     pub(crate) recovery_in_progress() -> u64 => u64::from(pg_externs::RecoveryInProgress());
     pub(crate) indisvalid(rel: &HostRel) -> bool => pg_sys::pg_pg_index_isvalid(pg_sys::pg_relation_index(rel.as_ptr().cast()));
-    pub(crate) get_top_transaction_id_if_any() -> u64 => pg_externs::GetTopTransactionIdIfAny() as u64;
+    pub(crate) get_top_transaction_id_if_any() -> u64 => sift_pg_sys::pg::GetTopTransactionIdIfAny() as u64;
     pub(crate) get_current_statement_start_timestamp() -> u64 => sift_pg_sys::pg::GetCurrentStatementStartTimestamp() as u64;
 
     pub(crate) datum_get_int16(ty: u64, datum: u64) -> u64 => match ty as u32 { sift_abi::pg::INT2OID => i64::from(datum as i16) as u64, sift_abi::pg::INT4OID => i64::from(datum as i32) as u64, _ => datum };
@@ -69,8 +69,8 @@ sift_pg_base::pg_plain_fns! {
 
 sift_pg_base::pg_try_res_fns! {
     pub(crate) maint_release_buffer(buf:i64) -> () => { if buf as c_int != 0 {sift_pg_sys::pg::ReleaseBuffer(buf as c_int);} };
-    pub(crate) get_element_type(rtd: u32) -> u32 => pg_externs::get_element_type(rtd);
-    pub(crate) get_opclass_family(ropc: u32) -> u32 => pg_externs::get_opclass_family(ropc);
+    pub(crate) get_element_type(rtd: u32) -> u32 => sift_pg_sys::pg::get_element_type(rtd);
+    pub(crate) get_opclass_family(ropc: u32) -> u32 => sift_pg_sys::pg::get_opclass_family(ropc);
     pub(crate) get_op_opfamily_strategy(opno: u32, ropf: u32) -> u32 => pg_externs::get_op_opfamily_strategy(opno, ropf) as u32;
     pub(crate) progress_increment(param: i32, delta: i64) -> () => sift_pg_sys::pg::pgstat_progress_parallel_incr_param(param, delta);
     pub(crate) progress_update(param: i32, value: i64) -> () => sift_pg_sys::pg::pgstat_progress_update_param(param, value);

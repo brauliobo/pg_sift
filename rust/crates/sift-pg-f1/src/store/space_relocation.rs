@@ -77,7 +77,6 @@ use sift_pg_base::pg_leaf;
 /* StatusRow column indices */
 pub(crate) use crate::abi::consts_shared::ST_NCOLS;
 unsafe extern "C" {
-    safe static LockTimeout: c_int;
     pub(crate) fn sift_maint_switch_segments(
         m: *mut sift_abi::handles::SiftMetaPageData,
         d: *mut sift_abi::handles::SiftDirectoryData,
@@ -276,7 +275,7 @@ pub(crate) fn cut_lock_try_rs(rel: &sift_abi::HostRel, mode: i64, nowait: bool) 
         let rel_ptr = rel.as_ptr();
         let mut qa = InspectLimits::default();
         qa.read();
-        let (is_bgw, lt) = (qa.b2, LockTimeout);
+        let (is_bgw, lt) = (qa.b2, sift_pg_sys::pg::LockTimeout);
         let wait_ms = if is_bgw || nowait {
             0
         } else if lt > 0 {
