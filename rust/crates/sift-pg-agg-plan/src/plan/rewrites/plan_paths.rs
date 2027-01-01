@@ -452,7 +452,7 @@ pub fn scan_paths_impl(
     );
     let extra = extra_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>());
     let group_exprs = group_exprs_r.as_ptr().cast::<PgNode>();
-    let (srcs, nsrc) = crate::ile::keys_src::rel_sources(root.cast(), input_rel.cast())?;
+    let (srcs, nsrc) = crate::ile::keys_src::rel_sources(root_r, input_rel_r)?;
     let srcs = srcs.cast::<PgNode>();
     let nsrc = nsrc as c_int;
     if nsrc == 0 {

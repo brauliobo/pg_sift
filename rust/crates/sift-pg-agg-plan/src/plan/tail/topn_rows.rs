@@ -463,7 +463,7 @@ pub fn add_rows_paths_impl(
         set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
         return add_rows_partition_paths_impl(Some(planner), Some(base), Some(output), k);
     }
-    if !crate::ile::keys_src::base_rel_ok_impl(root.cast(), rel)? {
+    if !crate::ile::keys_src::base_rel_ok_impl(planner, input)? {
         return Ok(());
     }
     set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
@@ -528,6 +528,7 @@ pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
                 let ix = crate::pg::node_ptr(nodes::relation_source(PgRef::from_raw(s as *mut PgNode))[2]);
                 set::rel_target(scan_rel, rows_scan_target(base, PgRef::from_raw(ix.cast()), sp)?);
             }
+            let (root, scan_rel) = (sift_pg_base::pg::planner::live(root)?, sift_pg_base::pg::planner::live(scan_rel)?);
             (*open, *total) = source_price(root, scan_rel, &*s.cast(), 0, false)?;
             Ok(())
         });
@@ -600,12 +601,12 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(root: *mut HostPlannerInfo, re
                 }
                 return Ok(best.cast());
             }
-            if kind != RELOPT_BASEREL || !crate::ile::keys_src::base_rel_ok_impl(ru, relu.cast())? {
-                return Ok(ptr::null_mut());
-            }
             let (Some(planner), Some(base)) = (PgRef::from_raw(ru.cast()), PgRef::from_raw(relu.cast())) else {
                 return Ok(ptr::null_mut());
             };
+            if kind != RELOPT_BASEREL || !crate::ile::keys_src::base_rel_ok_impl(planner, base)? {
+                return Ok(ptr::null_mut());
+            }
             rows_rel_path(planner, base, base, SIFT_AGG_ROWS_ALL, true).map(|p| p.cast())
         })
     }

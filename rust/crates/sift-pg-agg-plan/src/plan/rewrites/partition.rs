@@ -151,7 +151,7 @@ impl<'a> PartTree for QueryPartitions<'a> {
     }
 
     fn sources(&self, leaf: Rel<'a>) -> Result<Vec<CSiftAggRelSource>, SiftError> {
-        rel_sources_vec(self.root.as_ptr().cast(), leaf.as_ptr().cast())
+        rel_sources_vec(self.root, leaf)
     }
 
     fn scan(&self, source: &CSiftAggRelSource) -> Result<Scan<Index<'a>>, SiftError> {

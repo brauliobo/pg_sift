@@ -129,7 +129,7 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     let mut cin = source.input;
     let mut cover = sip_covered_slice(&mut cin, rel_relid, heapoid, &atts, &mut cslots)?;
     let fk_att = j.fact_key.varattno();
-    let price = |filter_only| keys_src::source_price(root, rel, source, fk_att, filter_only);
+    let price = |filter_only| keys_src::source_price(planner, fact, source, fk_att, filter_only);
     let (cover_open, mut cover_scan) = if cover { price(false)? } else { (0.0, 0.0) };
     let (mut open, mut scan) = if !cover || is_table { price(true)? } else { (0.0, 0.0) };
     let g = pg_globals()?;
@@ -305,7 +305,7 @@ fn sip_try_join(
     if dim.reloptkind() != sys::RelOptKind::RELOPT_BASEREL || !joins_allow(planner, fact.relid(), dim_relid, pushed) {
         return Ok(false);
     }
-    let (root, rel) = (raw::<_, HostPlannerInfo>(planner), raw::<_, PgNode>(fact));
+    let root = raw::<_, HostPlannerInfo>(planner);
     let rte = native::rte_ptr(root as *mut _, u64::from(dim_relid))?;
     let rfl = native_ast::rte_flags(rte.cast())?;
     let rtekind = (rfl & 0xff) as u32;
@@ -353,7 +353,7 @@ fn sip_try_join(
     if j.kept > SIFT_AGG_SIP_DIM_KEEP {
         return Ok(false);
     }
-    for source in &keys_src::rel_sources_vec(root, rel.cast())? {
+    for source in &keys_src::rel_sources_vec(planner, fact)? {
         if keys_src::source_usable(source)? && sip_path(planner, fact, source, &j)? {
             return Ok(true);
         }
@@ -385,7 +385,7 @@ pub(crate) fn sip_rel_paths_impl(
     }
     if pg_globals()?.planning_without_sift_agg
         || fact.reloptkind() != sys::RelOptKind::RELOPT_BASEREL
-        || !base_rel_ok_impl(raw(planner), raw(fact))?
+        || !base_rel_ok_impl(planner, fact)?
         || rinfos_may_raise_impl(raw_list(fact.baserestrictinfo()))?
     {
         return Ok(());
