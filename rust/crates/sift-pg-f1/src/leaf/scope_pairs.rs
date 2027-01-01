@@ -92,11 +92,11 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
         if use_probe {
             let p = conn_probe_begin_on_rs(sift_cpg_mcxt_current(), ps.rel.cast(), ps.btree, ps.skey, ps.snap)?;
             if !ps.km.is_null() {
-                conn_probe_codec_rs(p, ps.km);
+                conn_probe_codec_rs(&mut *p, ps.km);
             }
             conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
             let mut scan = SiftConnProbeScanC::default();
-            conn_probe_open_rs(p, &mut scan)?;
+            conn_probe_open_rs(&*p, &mut scan)?;
             if !ps.km.is_null() {
                 if let Err(e) = pg::run(|eb| pg::raw::reader_keymap_release(false, ps.km, eb)) {
                     let _ = conn_probe_close_rs(&mut scan);
@@ -111,7 +111,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
                     out.extend(conn_slot_code_rs(row, member, kma)?.map(|member| CSiftScopePair { member, key }));
                     Ok(true)
                 };
-                res = conn_probe_key_rs(p, &mut scan, key, &mut add);
+                res = conn_probe_key_rs(&*p, &mut scan, key, &mut add);
                 if res.is_err() {
                     break;
                 }
