@@ -8,8 +8,8 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::cte::leaf;
+use crate::plan::host::fields;
 use crate::plan::host::rewrite::{catalog, set};
-use crate::plan::host::{fields, invoke};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRelOptInfo, PgList, PgNode};
@@ -322,7 +322,7 @@ pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut PgNode, SiftError> 
     let root = planner.as_ptr().cast::<c_void>();
     if planner.tuple_fraction() != 0.0
         || planner.parse().is_some_and(|q| q.limit_count().is_some() || q.limit_offset().is_some())
-        || invoke::bool_ptr(sift_cte_join_needs_deferred_fence as *mut PgNode, root.cast())? != 0
+        || unsafe { sift_pg_base::pg::pg_try_call(|| sift_cte_join_needs_deferred_fence(root.cast())) }? as u64 != 0
     {
         return Ok(ptr::null_mut());
     }

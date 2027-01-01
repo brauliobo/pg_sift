@@ -56,7 +56,7 @@ pub unsafe extern "C" fn holds_marker_walk(
                 hit = true;
                 return Ok(());
             }
-            hit = pg::walk_expr(n.cast(), holds_marker_walk as *mut PgNode, ptr::null_mut())? != 0;
+            hit = pg::walk_expr(n.cast(), holds_marker_walk, ptr::null_mut())? != 0;
             Ok(())
         });
         if rc != SiftStatus::Ok {

@@ -283,7 +283,3 @@ pub unsafe extern "C" fn agg_gen_sort_put_weighted(
         S1Io::handles([handle(s), ptr::null(), handle(args), handle(nulls)]).word(1, u64::from(sid)).ints([count]),
     );
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_sort_each(s: *mut c_void, fn_ptr: *const c_void, arg: *mut c_void) {
-    let _ = s1_enter(entries::agg_gen_sort_each_entry, S1Io::handles([handle(s), handle(fn_ptr), handle(arg)]));
-}

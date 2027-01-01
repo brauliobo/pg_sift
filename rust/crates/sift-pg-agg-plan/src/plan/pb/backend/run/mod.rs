@@ -25,7 +25,7 @@ use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::host::fields::*;
 use crate::plan::ir::extract_grain::sift_agg_distinct_semi_scope;
 use crate::plan::order::latest::{first_value_distinct_impl, window_cut_impl};
-use crate::plan::pb::backend::{pb_cb, u2p};
+use crate::plan::pb::backend::u2p;
 use crate::plan::pb::{Expr, PlannerCallback};
 use crate::plan::rewrites::flat::sift_agg_flat_decorrelate;
 use crate::plan::scope::route_plan::sift_plan_extra_children;

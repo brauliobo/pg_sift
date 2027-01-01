@@ -42,8 +42,6 @@ typedef struct SiftAsofBatch
 	const uint64 *ts_valid;
 	const uint64 *tag;			/* the caller's identifier of the dim row */
 } SiftAsofBatch;
-typedef bool (*SiftAsofNext) (void *ctx, SiftAsofBatch *out);
-typedef void (*SiftAsofRetain) (void *ctx, uint64 tag);
 typedef struct SiftAsofHit
 {
 	bool		found;
@@ -51,8 +49,6 @@ typedef struct SiftAsofHit
 	int64		ts;
 } SiftAsofHit;
 typedef struct SiftAsofStream SiftAsofStream;
-extern SiftAsofStream *sift_asof_open(MemoryContext cx, SiftAsofSpec spec, SiftAsofNext next, SiftAsofRetain retain, void *ctx);
-extern SiftAsofHit sift_asof_probe(SiftAsofStream *s, int64 key, bool key_null, int64 ts, bool ts_null);
 typedef struct SiftGraceStats
 {
 	uint64		build_rows;
@@ -445,7 +441,6 @@ extern bool sift_agg_plan_table(AggPlan *p, Oid relid);
 extern void sift_agg_plan_index(AggPlan *p, Relation irel);
 extern SiftAggRel sift_agg_plan_rel(const AggPlan *p);
 #define sift_agg_resolve_column ((bool (*)(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out)) sift_vtbl_agg_plan_host_pg[206])
-extern bool sift_agg_place_date_shift_key(AggPlan *p, Expr *out, const List *group_exprs, bool (*has_var)(const AggPlan *, const Expr *), void (*add_var)(AggPlan *, Expr *));
 #define SIFT_AGG_BQ_RELID	1
 typedef struct SiftAggBq SiftAggBq;
 struct SiftAggExec;
@@ -487,7 +482,7 @@ sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatc
 						errmsg(spec->aff_type == INT8OID ? "bigint out of range" : "integer out of range")));
 }
 #define SIFT_VN_MAX_FACTORS	3
-#define sift_vn_prefix_of ((bool (*)(const SiftAggDerive *a, const SiftAggDerive *b)) sift_vtbl_agg_plan_host_pg[401])
+#define sift_vn_prefix_of ((bool (*)(const SiftAggDerive *a, const SiftAggDerive *b)) sift_vtbl_agg_plan_host_pg[293])
 extern Node *sift_vn_rewrite_aggs_opts(Node *expr, bool rewrite);
 #define SIFT_AGG_PGX_RELID		1
 typedef struct SiftValCache SiftValCache;

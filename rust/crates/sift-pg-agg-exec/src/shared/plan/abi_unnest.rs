@@ -14,6 +14,8 @@ pub struct CSiftAggInCol {
     pub jint: bool,
 }
 sift_pg_base::from_zeros!(CSiftAggInCol);
+pub type SiftAggBqCol =
+    unsafe extern "C" fn(*mut core::ffi::c_void, *const CSiftAggInCol) -> *const crate::shared::exec_abi_vec::CSiftVec;
 impl Default for CSiftAggInCol {
     fn default() -> Self {
         Self {

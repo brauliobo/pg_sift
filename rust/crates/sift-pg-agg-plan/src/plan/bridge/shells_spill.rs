@@ -9,7 +9,7 @@ use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
     SiftColSchemaRef, agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_rs_owned_drop,
 };
-use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop, sift_rs_gjoin_set_has_filter};
+use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop};
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
 use crate::plan::star::radix::decode_row;
 use core::ffi::{CStr, c_int, c_void};
@@ -34,22 +34,14 @@ pub unsafe fn sift_gjoin_create(
 ) -> Result<*mut CSiftGraceJoin, SiftError> {
     let j = pg_alloc_in(cx.as_ptr().cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
     let rs = sift_rs_gjoin_create(cx.as_ptr().cast(), jtype, hash_mem_bytes, est_build_bytes);
-    let mut owned = 0;
-    let drop_fn = sift_rs_gjoin_drop as *mut PgNode;
     unsafe {
-        planner::call_host(|e| planner::sift_pg_plan_rs_own(cx.as_ptr().cast(), rs.cast(), drop_fn, &mut owned, e))?;
-        let j = &mut *j;
-        j.rs = rs;
-        j.owned = crate::pg::node_ptr(owned).cast();
+        let owned = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::sift_rs_own(cx.as_ptr().cast(), rs.cast(), sift_rs_gjoin_drop)
+        })?;
+        (*j).rs = rs;
+        (*j).owned = owned;
     }
     Ok(j)
-}
-pub unsafe fn sift_gjoin_set_filter(j: &mut CSiftGraceJoin, fn_cb: NodeOpt<'_>, ctx: NodeOpt<'_>) {
-    unsafe {
-        j.match_fn = fn_cb.as_ptr().cast_const().cast();
-        j.match_ctx = ctx.as_ptr().cast();
-        sift_rs_gjoin_set_has_filter(&mut *j.rs, fn_cb.is_some());
-    }
 }
 pub unsafe fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
     if j.is_null() {
@@ -70,7 +62,6 @@ pub unsafe fn sift_star_radix_stream_nulls(
     cx: McxtRef<'_>,
     sh: &CSiftStarShape,
     d: c_int,
-    emit: NodeOpt<'_>,
     ctx: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -94,13 +85,11 @@ pub unsafe fn sift_star_radix_stream_nulls(
                 sift_rs_star_dim_finish(&mut batch)?;
                 {
                     let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer);
-                    crate::guard::call_host(|e| {
-                        planner::sift_pg_plan_sift_star_unmatched_fn(
-                            emit.as_ptr(),
-                            ctx.as_ptr(),
-                            (&raw mut batch).cast(),
-                            i64::from(d),
-                            e,
+                    sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_agg_exec::pipe::exec::sift_agg_pipe_unmatched(
+                            ctx.as_ptr().cast(),
+                            d,
+                            (&raw const batch).cast(),
                         )
                     })?;
                 }
@@ -255,7 +244,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
         out.cast()
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_length_vars(p: *mut c_void, qual: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_agg_unnest_length_vars(p: *mut c_void, qual: *mut c_void) -> *mut c_void {
     unsafe {
         let pi = agg_plan_seed_fields(&*p.cast::<CAggPlan>());
         if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {

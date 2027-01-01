@@ -8,13 +8,12 @@ use sift_pg_sys::pg as sys;
 pub mod cte_dependencies;
 #[cfg(feature = "host-pg")]
 pub mod gsets;
-use super::{bridge, pb_cb};
+use super::bridge;
 use crate::guard;
 use crate::hooks::{sift_derived_predicate_ok, sift_is_score_expr, sift_stats_index_advice, store_ops_for_oid};
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_source_close, sift_agg_source_open};
 use crate::ile::periodic_text::text_branches;
 use crate::ile::safety::agg_aggref_raises;
-use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::exports::{
     sift_cte_collect_deferred_fences, sift_cte_hit_deferred_fences, sift_cte_hoist_in_body_and_deps,
     sift_cte_needs_materialization, sift_cte_restore_deferred_fences, sift_cte_scope_key, sift_cte_tag_deferred_fences,
@@ -131,16 +130,36 @@ pub fn members_flags(p: Option<PgRef<'_, PgNode>>, ok: bool) -> Result<u64, Sift
         | (u64::from(rz) << 5)
         | (u64::from(!vq.is_null() || (nf as i64) > 0 || !ext.is_null() || !txt.is_null()) << 6))
 }
+fn any_plan(
+    statement: Option<PgRef<'_, PgNode>>,
+    predicate: impl Fn(PgRef<'_, sys::Node>) -> bool,
+) -> Result<bool, SiftError> {
+    use crate::plan::cte::tree::{PlanWalkAct, stmt_walk};
+    let Some(stmt) = statement else { return Ok(false) };
+    stmt_walk(stmt, &mut |plan, _| {
+        sift_pg_base::pg::error::check_interrupts()?;
+        Ok(if crate::pg::tagged(Some(plan)).is_some_and(&predicate) {
+            PlanWalkAct::Stop
+        } else {
+            PlanWalkAct::Continue
+        })
+    })
+}
 pub(crate) fn walk_statement(statement: Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
-    ast_helpers::stmt_walk_impl(statement.map_or(ptr::null_mut(), PgRef::as_ptr), pb_cb(13), 0, true)
+    any_plan(statement, |p| {
+        p.tag() == sys::NodeTag::T_CustomScan && crate::plan::pb::misc_plan::is_agg_scan_excl_join_filter_rs(Some(p))
+    })
 }
 pub(crate) fn statement_flags(p: Option<PgRef<'_, PgNode>>) -> Result<u64, SiftError> {
-    let p = p.map_or(ptr::null_mut(), PgRef::as_ptr);
-    let b0 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 0, true)?);
-    let b1 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(13), 1, true)?);
-    // SAFETY: the caller gives a complete planned statement.
-    let b2 = u64::from(unsafe { PgRef::from_raw(p.cast()) }.map_or(Ok(false), scope_planned)?);
-    let b3 = u64::from(ast_helpers::stmt_walk_impl(p, pb_cb(14), 0, true)?);
+    let b0 = u64::from(walk_statement(p)?);
+    let b1 = u64::from(any_plan(p, |n| {
+        n.tag() == sys::NodeTag::T_CustomScan && crate::plan::pb::misc_plan::is_agg_family_scan_rs(Some(n))
+    })?);
+    let b2 = u64::from(p.and_then(|s| unsafe { PgRef::from_raw(s.as_ptr().cast()) }).map_or(Ok(false), scope_planned)?);
+    let b3 = u64::from(any_plan(p, |n| {
+        matches!(n.tag(), sys::NodeTag::T_Append | sys::NodeTag::T_MergeAppend)
+            && fd_get(n.as_ptr().cast(), FD_PLAN_PARALLEL_AWARE) != 0
+    })?);
     Ok(b0 | (b1 << 1) | (b2 << 2) | (b3 << 3))
 }
 pub(crate) fn copy_reader<'a>(

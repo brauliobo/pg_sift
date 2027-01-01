@@ -9,7 +9,7 @@ use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::exec::hybrid;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
-use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::host::{inspect, pg};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -26,7 +26,7 @@ pub struct ApLit {
 use crate::hooks::{sift_store_ops_any, sift_vexpr_ctx_new};
 use crate::ile::util::input_holds_impl;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
-use crate::plan::pb::exports::join::{sift_agg_calendar_step, sift_agg_step_open};
+use crate::plan::pb::exports::join::sift_agg_step_open;
 pub fn index_key_columns(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
@@ -82,55 +82,35 @@ pub fn machine_eligible(a0: *mut PgNode, a1: u64, a2: u64, a3: u64) -> Result<u6
 
     Ok(r.action)
 }
-pub fn text_qual_of(a0: *mut PgNode, a1: *mut PgNode, a2: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-
-    let value: Result<u64, SiftError> = {
-        let mut qbuf = [0u64; 16];
-        let mut col: *const PgNode = ptr::null();
-
-        let dst = if a2.is_some() { a2.as_ptr() } else { qbuf.as_mut_ptr().cast() };
-        let ok = crate::plan::pb::misc_plan::export_text_qual_of(a1, dst.cast(), (&raw mut col).cast(), 1)?;
-        if ok == 0 {
-            return {
-                out[0] = (-1i64) as u64;
-                Ok(out[0])
-            };
-        }
-        invoke::int_ptr_ptr(sift_agg_input_add_text as *mut PgNode, a0, col.cast_mut())
-    };
-    out[0] = value?;
-    Ok(out[0])
-}
-pub fn qual_text_qual_of(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-
+pub fn text_qual_of(
+    input: &mut crate::plan::expr::lower::CSiftAggInput,
+    clause: *mut PgNode,
+    out: NodeOpt<'_>,
+) -> Result<i32, SiftError> {
     let mut qbuf = [0u64; 16];
     let mut col: *const PgNode = ptr::null();
-    let is_tq =
-        crate::plan::pb::misc_plan::export_text_qual_of(a0, qbuf.as_mut_ptr().cast(), (&raw mut col).cast(), 1)?;
-    if is_tq != 0 {
-        return {
-            out[0] = 0;
-            Ok(out[0])
-        };
+    let dst = out.map_or(qbuf.as_mut_ptr().cast(), PgRef::as_ptr);
+    if crate::plan::pb::misc_plan::export_text_qual_of(clause, dst.cast(), (&raw mut col).cast(), 1)? == 0 {
+        return Ok(-1);
     }
-    let mut loc = false;
-    out[0] = invoke::i64_ptr_u32_ptr_ptr(
-        sift_agg_calendar_step as *mut PgNode,
-        a0,
-        1,
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_text(input, col.cast())) }
+}
+pub fn qual_text_qual_of(clause: NodeOpt<'_>) -> Result<i64, SiftError> {
+    let mut qbuf = [0u64; 16];
+    let mut col: *const PgNode = ptr::null();
+    if crate::plan::pb::misc_plan::export_text_qual_of(
+        clause.as_ptr(),
+        qbuf.as_mut_ptr().cast(),
         (&raw mut col).cast(),
-        (&raw mut loc).cast(),
-    )?;
-    Ok(out[0])
+        1,
+    )? != 0
+    {
+        return Ok(0);
+    }
+    crate::plan::pb::qual_fuse::calendar_step_rs(crate::plan::pb::typed(clause), 1).map(|(step, _, _)| step)
 }
-pub fn input_init_info(a0: NodeOpt<'_>, a1: *mut PgNode) -> Result<(), SiftError> {
-    fd_set(a1, FD_SIFTAGGINPUT_INDEXOID, fd_get(a0.as_ptr(), FD_INDEXOPTINFO_INDEXOID));
-    invoke::void_ptr_ptr(sift_agg_input_init_info as *mut PgNode, a1, a0.as_ptr())?;
-
-    Ok(())
-}
+crate::plan::host::pg::pg_direct!(pub input_init_info(a0: NodeOpt<'_>, a1: *mut PgNode) -> () => {fd_set(a1, FD_SIFTAGGINPUT_INDEXOID, fd_get(a0.as_ptr(), FD_INDEXOPTINFO_INDEXOID));
+    sift_agg_input_init_info(a1.cast(), a0.as_ptr().cast())});
 pub fn operator_strategy(a0: NodeOpt<'_>, a1: u64, i1: i64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p = [a0.as_ptr()], u[1] = [a1], i = [i1 - 1]);
@@ -229,19 +209,13 @@ pub fn set_aggsplitquals_text_fields(a0: NodeOpt<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn wrap_filtered_source(
-    a0: NodeOpt<'_>,
-    a1: NodeOpt<'_>,
-    a2: *mut PgNode,
-) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let mut out = [ptr::null_mut::<PgNode>(); 4];
+    cx: NodeOpt<'_>,
+    inner: NodeOpt<'_>,
+    source: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    out[0] = {
-        pack!(ap, p = [a0.as_ptr(), a1.as_ptr(), a2].map(|p| p.cast::<c_void>()));
-        let r = op_d(6, ap)?;
-        out[1] = r.input.cast();
-        r.plan.cast()
-    };
-    Ok((out[0].cast(), out[1].cast()))
+    pack!(ap, p = [cx.as_ptr(), inner.as_ptr(), source].map(|p| p.cast::<c_void>()));
+    Ok(op_d(6, ap)?.plan.cast())
 }
 pub fn qual_context_zero(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -258,7 +232,8 @@ pub fn qual_context_zero(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> R
                 PgRef::from_raw((&raw mut v).cast()),
             )
         }?;
-        out[1] = invoke::int_ptr_ptr(sift_agg_input_add_var as *mut PgNode, a2, v.cast_mut())?;
+        out[1] =
+            unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_var(a2.cast(), v.cast_mut().cast())) }? as u64;
         (st) as usize as u64
     };
     Ok((out[0], out[1]))
@@ -382,23 +357,14 @@ pub fn filter_batch(
     pack!(ap, p = [a0.as_ptr(), a1.as_ptr(), a2, a3, a4].map(|p| p.cast::<c_void>()), u[1] = [a5], i = [10]);
     Ok(op_d(10, ap)?.action)
 }
-pub fn pipe_column(a0: *mut PgNode, a1: u64, a2: NodeOpt<'_>, a3: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [a0, a2.as_ptr(), a3.as_ptr()].map(|p| p.cast::<c_void>()), u[1] = [a1], i = [12]);
-    Ok(op_d(10, ap)?.plan.cast())
-}
 pub fn node_has_param(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::has_any_param_impl(a0.as_ptr())?))
 }
 pub fn aggsplitquals_text(a0: u64) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT))
 }
-pub fn input_add_text(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(invoke::int_ptr_ptr(sift_agg_input_add_text as *mut PgNode, a0.as_ptr(), a1.as_ptr())?)
-}
+crate::plan::host::pg::pg_direct!(pub input_add_text(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> u64 => sift_agg_input_add_text(a0.as_ptr().cast(), a1.as_ptr().cast()) as u64);
 pub fn context_zero(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::context_zero(a0, 128)
 }
-pub fn vexpr_ctx_new(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(sift_vexpr_ctx_new as *mut PgNode, a0)?)
-}
+crate::plan::host::pg::pg_direct!(pub vexpr_ctx_new(a0: *mut PgNode) -> *mut PgNode => sift_vexpr_ctx_new(a0.cast()).cast::<PgNode>());

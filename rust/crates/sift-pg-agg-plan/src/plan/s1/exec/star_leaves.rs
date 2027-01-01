@@ -3,7 +3,7 @@ use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::pack;
-use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
+use crate::plan::host::{inspect, operations, pg, snapshot};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
@@ -57,10 +57,14 @@ pub fn bitmap_node_info(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
     };
     Ok((out[0], out[1], out[2]))
 }
-pub fn tuple_attr(a0: *mut PgNode, a1: *mut PgNode, i1: i64) -> Result<u64, SiftError> {
+pub fn tuple_attr(
+    input: &mut crate::plan::expr::lower::CSiftAggInput,
+    a1: *mut PgNode,
+    i1: i64,
+) -> Result<u64, SiftError> {
     let tuple_attr = inspect::tuple_attr(a1, i1 - 1);
     let v = pg::make_var(1, i1, tuple_attr.ty, tuple_attr.typmod as i64, tuple_attr.collation, 0)?;
-    invoke::int_ptr_ptr(sift_agg_input_add_value as *mut PgNode, a0, v)
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_value(input, v.cast())) }.map(|v| v as u64)
 }
 pub fn table_open(
     a0: u64,
@@ -263,17 +267,21 @@ pub fn star_intersect_pushes(
     a5: NodeOpt<'_>,
 ) -> Result<u64, SiftError> {
     let src = 2u64;
-    invoke::int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr(
-        sift_star_intersect_pushes as *mut PgNode,
-        a0.as_ptr(),
-        src,
-        0,
-        a2.as_ptr(),
-        ptr::null_mut(),
-        a3.as_ptr(),
-        a4.as_ptr(),
-        a5.as_ptr(),
-    )
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_star_intersect_pushes(
+                a0.as_ptr().cast(),
+                src as u32,
+                false,
+                a2.as_ptr().cast(),
+                ptr::null_mut(),
+                a3.as_ptr().cast(),
+                a4.as_ptr().cast(),
+                a5.as_ptr().cast(),
+            )
+        })
+    }
+    .map(|v| v as u64)
 }
 pub fn mem_trim_os(a0: u64, a1: u64) -> Result<(), SiftError> {
     if a0 != 0 {
@@ -292,31 +300,24 @@ pub fn intersect_pushes(
     a5: NodeOpt<'_>,
     i2: i64,
 ) -> Result<u64, SiftError> {
-    let src = if a1.is_some() { 0u64 } else { 2u64 };
     if a1.is_some() {
-        invoke::int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr(
-            sift_star_intersect_pushes as *mut PgNode,
-            a0.as_ptr(),
-            src,
-            1,
-            a2.as_ptr(),
-            a3.as_ptr(),
-            a4.as_ptr(),
-            a5.as_ptr(),
-            crate::pg::node_ptr(i2 as u64),
-        )
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_star_intersect_pushes(
+                    a0.as_ptr().cast(),
+                    0,
+                    true,
+                    a2.as_ptr().cast(),
+                    a3.as_ptr().cast(),
+                    a4.as_ptr().cast(),
+                    a5.as_ptr().cast(),
+                    crate::pg::node_ptr(i2 as u64).cast(),
+                )
+            })
+        }
+        .map(|v| v as u64)
     } else {
-        invoke::int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr(
-            sift_star_intersect_pushes as *mut PgNode,
-            a0.as_ptr(),
-            src,
-            0,
-            a2.as_ptr(),
-            ptr::null_mut(),
-            a3.as_ptr(),
-            a4.as_ptr(),
-            a5.as_ptr(),
-        )
+        star_intersect_pushes(a0, a2, a3, a4, a5)
     }
 }
 fn star_join_parts() -> u64 {
@@ -338,14 +339,8 @@ pub fn planstate_state(a0: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(a0.as_ptr(), FD_PLANSTATE_STATE))
 }
 pub(crate) use pg::index_predicate;
-pub fn input_init_rel(a2: *mut PgNode, a3: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr(sift_agg_input_init_rel as *mut PgNode, a2, a3)?;
-    Ok(())
-}
-pub fn input_init_table(a2: *mut PgNode, a3: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr(sift_agg_input_init_table as *mut PgNode, a2, a3)?;
-    Ok(())
-}
+crate::plan::host::pg::pg_direct!(pub input_init_rel(a2: *mut PgNode, a3: *mut PgNode) -> () => sift_agg_input_init_rel(a2.cast(), a3.cast()));
+crate::plan::host::pg::pg_direct!(pub input_init_table(a2: *mut PgNode, a3: *mut PgNode) -> () => sift_agg_input_init_table(a2.cast(), a3.cast()));
 pub fn estate_es_param_list_info(a0: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a0, FD_ESTATE_ES_PARAM_LIST_INFO))
 }
@@ -353,10 +348,7 @@ pub fn star_leaves_planstate_plan_fields_17(a0: NodeOpt<'_>) -> Result<u64, Sift
     Ok(fd_get(field_pointer(a0.as_ptr(), FD_PLANSTATE_PLAN), FD_INDEXONLYSCAN_INDEXID))
 }
 pub(crate) use pg::ast_varattnos as varattnos;
-pub fn star_dim_finish(a0: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_star_dim_finish as *mut PgNode, a0)?;
-    Ok(())
-}
+crate::plan::host::pg::pg_direct!(pub star_dim_finish(a0: *mut PgNode) -> () => sift_star_dim_finish(a0.cast()));
 pub fn add_dimension_row(
     dim: &mut sift_pg_agg_abi::plan_star::CSiftStarDim,
     row: &crate::plan::abi::star::CSiftStarRow,
@@ -364,10 +356,7 @@ pub fn add_dimension_row(
     // SAFETY: the dimension owns its storage and the row is read only during insertion.
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_star_dim_add(dim, row)) }
 }
-pub fn star_dim_free(a0: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_star_dim_free as *mut PgNode, a0)?;
-    Ok(())
-}
+crate::plan::host::pg::pg_direct!(pub star_dim_free(a0: *mut PgNode) -> () => sift_star_dim_free(a0.cast()));
 pub fn star_dim_peak_extra(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_star_dim_peak_extra(a0))
 }
@@ -386,10 +375,6 @@ pub fn star_dense_shape(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
 }
 pub fn budget_room(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_agg_budget_room(a0, a1))
-}
-pub fn found_column(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
-    invoke::found_column(a0, a1)?;
-    Ok(())
 }
 pub fn set_aggpipe_held(a1: NodeOpt<'_>, a2: u64) -> Result<(), SiftError> {
     fd_set(a1.as_ptr(), FD_SIFTAGGPIPE_HELD, a2 & 0xFFFF_FFFF);

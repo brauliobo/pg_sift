@@ -369,6 +369,11 @@ pub(crate) fn cb_push_group_next(st: &PushState, slot: PgRef<'_, sys::Node>) -> 
         })?
     }))
 }
+unsafe extern "C" fn push_group_next(ctx: *mut core::ffi::c_void, slot: *mut core::ffi::c_void) -> bool {
+    crate::plan::join::pg::pg_call_ret(false, || unsafe {
+        cb_push_group_next(&*ctx.cast(), sift_pg_base::pg::planner::live(slot)?).map(|v| v != 0)
+    })
+}
 fn push_next(node_r: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
     let node: *mut PgNode = node_r.as_ptr().cast();
     unsafe {
@@ -385,15 +390,17 @@ fn push_next(node_r: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
         }
         let nord = (*st.spec.cast::<CSiftAggSpec>()).nord;
         if nord > 0 && st.order.is_null() {
-            st.order = crate::plan::host::invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr(
-                join_host::ext::sift_agg_order_run as *mut PgNode,
-                st.gcx,
-                st.spec,
-                slot,
-                ptr::null_mut(),
-                join_host::join_cb(6)?,
-                ptr::from_mut(st).cast(),
-            )?;
+            st.order = sift_pg_base::pg::pg_try_call(|| {
+                join_host::ext::sift_agg_order_run(
+                    st.gcx.cast(),
+                    st.spec.cast(),
+                    slot.cast(),
+                    ptr::null_mut(),
+                    Some(push_group_next),
+                    ptr::from_mut(st).cast(),
+                )
+            })?
+            .cast();
         }
         crate::plan::host::pg::clear_tuple(slot)?;
         let per_tup = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?;

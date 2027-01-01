@@ -437,14 +437,12 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(n: *mut c_void, ctx: 
         ret
     }
 }
-pub unsafe extern "C" fn sift_agg_distinct_semi_scope(q: *mut c_void) -> bool {
-    let Some(query) = (unsafe { PgRef::<sys::Query>::from_raw(q.cast()) }) else {
-        return false;
-    };
+pub fn sift_agg_distinct_semi_scope(query: Option<PgRef<'_, sys::Query>>) -> bool {
+    let Some(query) = query else { return false };
     if u64::from(query.command_type().0) != CMD_SELECT {
         return false;
     }
     let mut w = DistinctScopeWalk { found: false, in_sublink: 0 };
-    let _ = unsafe { sift_rs_plan_distinct_walker_node(q, (&raw mut w).cast()) };
+    let _ = unsafe { sift_rs_plan_distinct_walker_node(query.as_ptr().cast(), (&raw mut w).cast()) };
     w.found
 }

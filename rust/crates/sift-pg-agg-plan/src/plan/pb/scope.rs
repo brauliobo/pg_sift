@@ -60,7 +60,7 @@ pub(super) fn scope_out_float_sum_has_nan_rs(
     let _ = scope_float_nan_walk(target.exprs().node(), root, &mut found)?;
     Ok(found)
 }
-pub(super) fn marker_joins_rs(p: NodeOpt<'_>) -> Result<(), SiftError> {
+pub(crate) fn marker_joins_rs(p: NodeOpt<'_>) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let scope_en = (gf.flags & (1 << 3)) != 0;
     let api = query::node_fields::aggplan_info(p);

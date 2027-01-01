@@ -29,6 +29,7 @@ HOST_GROUP = re.compile(r'\bhost_group!\s*\{')
 GROUP_FN = re.compile(r'\b(?:safe|raw|fallible)(?:_c)?\s+(\w+)\s*\(')
 EXTERN = re.compile(r'(?:extern "[^"]+"|\bsift_pg_base::pg_extern!)\s*\{')
 CAST = re.compile(r'\bas\s+(?:\*(?:mut|const)\b|usize\b)')
+ERASE = re.compile(r'as\s+(?:\*(?:mut|const)\s+\(\)\s*\)?\s*as\s+)?(?:usize\b|\*(?:mut|const)\s+(?:\w+::)*c_void\b)')
 TRANS = re.compile(r'\btransmute(?:::<[^;{}]*?>)?\(\s*((?:\w+::)*[a-z_]\w*)\s*(?:as\b[^,)]*)?\)')
 NAME = re.compile(r'(?<![\w.:])((?:\w+::)*[a-z_]\w*)\s*$')
 MACRO = re.compile(r'\b\w+!\s*(?:\w+\s*)?\{')
@@ -115,25 +116,29 @@ def read_file(path):
         if m.group(1):
             pub_direct.update(d)
             pub_globs.extend(g)
+    planner = "/sift-pg-agg-plan/src/" in path
     spots = [
-        (n.group(1), m.start() - len(n.group(0)) + n.group(0).index(n.group(1)))
+        (n.group(1), n.start(1), planner and bool(ERASE.match(s, m.start())))
         for m in CAST.finditer(s)
         if (n := NAME.search(s, max(0, m.start() - 200), m.start()))
     ]
-    for name, at in spots + [(m.group(1), m.start(1)) for m in TRANS.finditer(s)]:
+    for name, at, erased in spots + [(m.group(1), m.start(1), False) for m in TRANS.finditer(s)]:
         bare = '::' not in name
         if bare:
             start = max((d[4] for d in defs if d[4] <= at and d[2] == 0), default=0)
             body, n = s[start:at], re.escape(name)
             if re.search(r'(?m)^(?:pub(?:\([^)]*\))?\s+)?(?:static|const)\s+\w+\s*:[^;]*\Z', body):
                 body = ''
+            if erased and re.search(rf'\b{n}\s*:\s*(?:unsafe\s+)?(?:extern\s+"[^"]+"\s+)?fn\s*\(', body):
+                found.append((name, line(at), None, bare, 'local'))
+                continue
             if re.search(
                 rf'(?:\blet\b[^=;]*|\bfor\b[^{{;]*|\bfn\b[^{{]*|\bstatic\b\s*(?:mut\s+)?|\bconst\b\s*|[|(,]\s*(?:mut\s+|ref\s+)*|\{{[^{{}};]*)\b{n}\b\s*(?:[:=,|)\]@}}]|in\b)',
                 body,
             ):
                 continue
         origin = uses.get(name) if bare else (name.rpartition('::')[0], name.rpartition('::')[2])
-        found.append((name, line(at), origin, bare))
+        found.append((name, line(at), origin, bare, erased))
     return (
         path,
         [(d[0], d[1], d[2] == 0 or d[1] != 'rust', d[3]) for d in defs + macro],
@@ -244,10 +249,12 @@ def check_tree(root):
     bad, unclear = [], []
     for path, _, found, _, _, _ in read_all:
         rel, cur_crate, cur_mod, local_uses = file_meta[path]
-        for name, line, origin, bare in found:
-            if origin is None:
+        for name, line, origin, bare, erased in found:
+            if erased == 'local':
+                near = []
+            elif origin is None:
                 all_defs = known.get(name, [])
-                if not any(d[3] != 'c' for d in all_defs):
+                if not erased and not any(d[3] != 'c' for d in all_defs):
                     continue
                 same_file = [d for d in all_defs if d[0] == rel]
                 near = same_file or [d for d in all_defs if d[1] == cur_crate]
@@ -269,6 +276,9 @@ def check_tree(root):
                     all_defs = known.get(own, [])
                     near = [d for d in all_defs if d[1] == cur_crate]
 
+            if erased == 'local' or (erased and near):
+                bad.append(f'{rel}:{line}: {name} loses its callback signature. Pass the typed function directly.')
+                continue
             if not near or all(d[3] == 'c' for d in near):
                 continue
             where = ', '.join(sorted({f'{d[0]}:{d[4]}' for d in near if d[3] != 'c'}))
@@ -334,12 +344,24 @@ def selftest():
             'static OPS: Ops = Ops { begin: begin_scan as *const _, count: count as *const _,\n'
             '    close: scan_close as *const _, local: local_entry as *const _ };\n'
         ))
+        write('rust/crates/sift-pg-agg-plan/src/lib.rs', (
+            'extern "C" fn visit() {}\n'
+            'fn plan(data: *mut u8, cb: unsafe extern "C" fn()) {\n'
+            '    let _ = visit as usize;\n'
+            '    let _ = visit as *const () as *mut core::ffi::c_void;\n'
+            '    let _ = cb as *const c_void;\n'
+            '    let _ = data as *mut c_void;\n'
+            '    let typed: extern "C" fn() = visit;\n'
+            '    typed();\n}\n'
+        ))
         bad, unclear, _ = check_tree(root)
+        for line in (3, 4, 5):
+            assert any(f'lib.rs:{line}:' in b for b in bad), bad
         assert not unclear, f'unexpected unclear: {unclear}'
         assert any('ops.rs:2: begin_scan' in b for b in bad), bad
         assert any('ops.rs:2: count' in b for b in bad), bad
         assert any('ops.rs:3: scan_close' in b for b in bad), bad
-        assert len(bad) == 5, f'expected 5 findings, got {bad}'
+        assert len(bad) == 8, f'expected 8 findings, got {bad}'
         assert any('use_it.rs:10: crate_b::exports::other_rust' in b for b in bad), bad
         assert any('use_it.rs:13: bad_cb' in b for b in bad), bad
         assert not any('score_outputs' in b for b in bad), bad

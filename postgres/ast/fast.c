@@ -42,10 +42,10 @@ ap_deep_mut_cb(Node *n, ApDeepMut *m)
 }
 
 SiftStatus
-sift_ap_deep_mutate(Node *node, bool is_query, int flags, void *callback, void *context, Node **out, SiftErrBuf *err)
+sift_ap_deep_mutate(Node *node, bool is_query, int flags, uint32 (*callback) (Node *, void *, Node **), void *context, Node **out, SiftErrBuf *err)
 {
 	SiftStatus	st;
-	ApDeepMut	m = {(uint32 (*) (Node *, void *, Node **)) callback, context, false};
+	ApDeepMut	m = {callback, context, false};
 
 	if (node == NULL)
 	{

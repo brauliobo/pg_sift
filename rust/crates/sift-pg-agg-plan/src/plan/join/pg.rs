@@ -4,7 +4,7 @@ pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
 use crate::plan::host::{client, join as join_host, snapshot};
-use crate::plan::join::{asof_exec, batch_agg, batch_pipe, hash_exec, lookup_found, push, shared_dim};
+use crate::plan::join::{asof_exec, batch_agg, batch_pipe, hash_exec, lookup_found, push};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
@@ -238,7 +238,7 @@ where
 }
 raw_enum!(JoinScan { Hash = 0, Asof = 1, Aggregate = 2, Push = 3 });
 raw_enum!(JoinScanStep { Begin = 1, Next = 2, End = 3, Rescan = 4, Explain = 5, EstimateParallel = 6, InitParallel = 7, ReinitParallel = 8, AttachWorker = 9, Shutdown = 10 });
-raw_enum!(JoinCallback { FilterPair = 3, BuildParallel = 4, NextAsofBatch = 5, RetainAsofRow = 6, NextPushedRow = 7, NextJoinBatch = 8, ResetJoinBatch = 9, NextAggregateBatch = 10, ResetAggregateBatch = 11, ResetPlanRelations = 12, ForgetBatchFilter = 13, ForgetSharedDimension = 14, MutateExpression = 15, WalkExpression = 16, WalkLookupReads = 17 });
+raw_enum!(JoinCallback { BuildParallel = 4, WalkExpression = 16, WalkLookupReads = 17 });
 pub unsafe extern "C" fn sift_rs_join_cscan_plan(
     kind: u32,
     root: *mut sift_abi::HostPlannerInfo,
@@ -336,54 +336,11 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
     unsafe {
         run_ffi(err, || {
             let val = match JoinCallback::from_raw(kind) {
-                Some(JoinCallback::FilterPair) => hash_exec::cb_gjoin_filter(&mut *ctx.cast(), &*a.cast())?,
                 Some(JoinCallback::BuildParallel) => {
                     hash_exec::cb_jpar_build(&mut *ctx.cast(), !a.is_null(), &mut *b.cast())?;
                     0
                 }
-                Some(JoinCallback::NextAsofBatch) => asof_exec::exec::cb_dim_next(&mut *ctx.cast(), &mut *a.cast())?,
-                Some(JoinCallback::RetainAsofRow) => {
-                    asof_exec::exec::cb_dim_retain(&mut *ctx.cast(), u64_p(a))?;
-                    0
-                }
-                Some(JoinCallback::NextPushedRow) => {
-                    if let Some(slot_r) = PgRef::from_raw(a.cast()) {
-                        push::exec::cb_push_group_next(&*ctx.cast(), slot_r)?
-                    } else {
-                        0
-                    }
-                }
-                Some(JoinCallback::NextJoinBatch) => hash_exec::cb_join_batch_next(&mut *ctx.cast(), &mut *a.cast())?,
-                Some(JoinCallback::ResetJoinBatch) => {
-                    hash_exec::cb_join_batch_reset(&mut *ctx.cast())?;
-                    0
-                }
-                Some(JoinCallback::NextAggregateBatch) => {
-                    batch_agg::exec::cb_bagg_batch_next(&mut *ctx.cast(), &mut *a.cast())?
-                }
-                Some(JoinCallback::ResetAggregateBatch) => {
-                    batch_agg::exec::cb_bagg_batch_reset(&mut *ctx.cast())?;
-                    0
-                }
-                Some(JoinCallback::ResetPlanRelations) => {
-                    super::search::relations::reset(ctx.cast());
-                    0
-                }
-                Some(JoinCallback::ForgetBatchFilter) => {
-                    if let Some(er) = PgRef::from_raw(ctx.cast()) {
-                        batch_pipe::batch_reg_forget(er);
-                    }
-                    0
-                }
-                Some(JoinCallback::ForgetSharedDimension) => {
-                    if let Some(sd) = ctx.cast::<shared_dim::CSiftAggSharedDim>().as_ref() {
-                        shared_dim::shared_dim_forget(sd);
-                    }
-                    0
-                }
-                Some(JoinCallback::MutateExpression | JoinCallback::WalkExpression) => {
-                    (*ctx.cast::<ExprCallback<'_>>()).step(u64_pm(a))?
-                }
+                Some(JoinCallback::WalkExpression) => (*ctx.cast::<ExprCallback<'_>>()).step(u64_pm(a))?,
                 Some(JoinCallback::WalkLookupReads) => {
                     if let Some(ps_r) = PgRef::from_raw(a.cast()) {
                         lookup_found::cb_lookup_reads_walk(&mut *ctx.cast(), ps_r)?
@@ -407,6 +364,11 @@ pub trait ExprMutate {
 pub(crate) enum ExprCallback<'a> {
     Walk(&'a mut dyn ExprWalk),
     Mutate(&'a mut dyn ExprMutate),
+}
+pub(crate) unsafe extern "C" fn mutate_node(n: *mut PgNode, ctx: *mut PgNode) -> *mut PgNode {
+    pg_call_ret(ptr::null_mut(), || unsafe {
+        (*ctx.cast::<ExprCallback<'_>>()).step(u64_pm(n)).map(crate::pg::node_ptr)
+    })
 }
 impl ExprCallback<'_> {
     fn step(&mut self, n: u64) -> Result<u64, SiftError> {

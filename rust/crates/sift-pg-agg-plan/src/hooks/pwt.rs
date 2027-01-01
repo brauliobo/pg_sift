@@ -1,5 +1,4 @@
 use crate::pg::NodeOpt;
-use sift_abi::HostPlannerInfo;
 use sift_abi::handles::{SiftAggParNode, SiftAggParSummary};
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{sift_hbytes_init, sift_hbytes_put, sift_hbytes_room};
 pub unsafe extern "C" fn sift_agg_par_run_end(a0: *mut core::ffi::c_void) {
@@ -51,86 +50,10 @@ pub unsafe extern "C" fn sift_agg_par_launched(
 ) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node_exec::sift_agg_par_launched(a0.cast(), a1, a2) }
 }
-pub unsafe extern "C" fn sift_agg_threads_price(
-    a0: *mut HostPlannerInfo,
-    a1: *mut core::ffi::c_void,
-    a2: *const sift_pg_agg_abi::agg::CSiftAggSpec,
-    a3: *const core::ffi::c_void,
-    a4: f64,
-    a5: f64,
-    a6: *mut core::ffi::c_void,
-) {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_path::sift_agg_threads_price(
-            a0,
-            a1.cast(),
-            a2,
-            a3.cast(),
-            a4,
-            a5,
-            a6.cast(),
-        )
-    }
-}
-pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::sift_agg_join_parallel_safe;
-pub unsafe extern "C" fn sift_agg_par_add_path(
-    a0: *mut HostPlannerInfo,
-    a1: *mut core::ffi::c_void,
-    a2: *mut core::ffi::c_void,
-    a3: *const sift_pg_agg_abi::agg::CSiftAggSpec,
-    a4: *const core::ffi::c_void,
-    a5: *const core::ffi::c_void,
-    a6: *mut core::ffi::c_void,
-    a7: *mut core::ffi::c_void,
-    a8: f64,
-    a9: f64,
-    a10: f64,
-    a11: *mut core::ffi::c_void,
-    a12: f64,
-    a13: bool,
-) -> *const core::ffi::c_char {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::sift_agg_par_add_path(
-            a0,
-            a1.cast(),
-            a2,
-            a3,
-            a4.cast(),
-            a5,
-            a6,
-            a7,
-            a8,
-            a9,
-            a10,
-            a11,
-            a12,
-            a13,
-        )
-    }
-}
-pub unsafe extern "C" fn sift_agg_par_add_rows(
-    a0: *mut HostPlannerInfo,
-    a1: *mut core::ffi::c_void,
-    a2: *const sift_pg_agg_abi::agg::CSiftAggSpec,
-    a3: *const core::ffi::c_void,
-    a4: *const core::ffi::c_void,
-    a5: *mut core::ffi::c_void,
-    a6: f64,
-    a7: f64,
-) -> *const core::ffi::c_char {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::sift_agg_par_add_rows(
-            a0,
-            a1.cast(),
-            a2,
-            a3.cast(),
-            a4.cast(),
-            a5,
-            a6,
-            a7,
-        )
-    }
-}
+pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_path::sift_agg_threads_price;
+pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::{
+    sift_agg_join_parallel_safe, sift_agg_par_add_path, sift_agg_par_add_rows,
+};
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::{
     sift_agg_par_distinct_why, sift_agg_par_rows_serial_why,
 };

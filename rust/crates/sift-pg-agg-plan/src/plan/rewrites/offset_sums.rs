@@ -10,7 +10,7 @@ use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost};
 use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
 use crate::plan::expr::compile::{sift_vn_derive_of_rs, strip_zero_interval};
 use crate::plan::host::rewrite::{catalog, set};
-use crate::plan::host::{invoke, rewrite as nodes, snapshot};
+use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::{date_trunc_source, date_trunc_unit};
 use crate::plan::rewrites::planner::{col_to_rs, derive_from_rs, derive_pack_rs, derive_unpack_rs};
 use core::ffi::{c_char, c_int, c_void};
@@ -318,14 +318,13 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
     }
     fn column(&self, resolver: &'r CSiftAggResolver, e: NodeOpt<'pg>) -> Result<Option<CSiftAggCol>, SiftError> {
         let mut col = zero_col();
-        let read = invoke::bool_ptr_ptr_bool_ptr(
-            resolver.column.cast_mut().cast(),
-            resolver.ctx.cast(),
-            e.node().cast(),
-            0,
+        let read = crate::plan::host::pg::resolve_column(
+            core::ptr::from_ref(resolver).cast_mut().cast(),
+            e.node(),
+            false,
             (&raw mut col).cast(),
         )?;
-        Ok((read != 0).then_some(col))
+        Ok(read.then_some(col))
     }
     fn describe(&self, column: &CSiftAggCol) -> DeriveCol {
         col_to_rs(column)

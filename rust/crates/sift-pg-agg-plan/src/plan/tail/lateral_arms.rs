@@ -23,7 +23,7 @@ use crate::plan::consts::F_UNNEST_ANYARRAY;
 use crate::plan::cte::exports::sift_agg_lateral_raising_ok;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{fields, invoke, rewrite as nodes, snapshot};
+use crate::plan::host::{fields, rewrite as nodes, snapshot};
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -143,7 +143,7 @@ fn lu_rebuild_node<'pg>(c: i32, a: NodeOpt<'pg>, b: u64, in_u64: &[u64]) -> Resu
     Ok(unsafe { borrow_node(copy) })
 }
 fn lu_ext_dispatch(
-    short_fn: NodeOpt<'_>,
+    short_fn: Option<crate::plan::host::pg::Mutator>,
     short_ctx: NodeOpt<'_>,
     in_short: Option<&core::cell::Cell<c_int>>,
     op: u32,
@@ -431,17 +431,18 @@ fn lu_ext_dispatch(
             {
                 cell.set(cell.get() + 1);
             }
+            let callback = short_fn.ok_or_else(|| SiftError::invariant("short mutation requires a mutator"))?;
             let r = if b != 0 {
-                invoke::mutate_expression(short_fn.node(), a, short_ctx.node())
+                crate::plan::host::pg::raw_mutate_expr(a, callback, short_ctx.node())
             } else {
-                invoke::ptr_ptr_ptr(short_fn.node(), a, short_ctx.node()).map(|value| (value) as usize as u64)
+                unsafe { sift_pg_base::pg::pg_try_call(|| callback(a, short_ctx.node())) }
             };
             if c != 0
                 && let Some(cell) = in_short
             {
                 cell.set(cell.get() - 1);
             }
-            out[0] = r?;
+            out[0] = u64_p(r?);
         }
         219 => out[0] = u64_p(lu_rebuild_node(c, a_opt, b, in_u64)?.node()),
         _ => {}
@@ -475,7 +476,7 @@ pub fn sift_agg_is_lateral_arm_case(
 }
 pub unsafe extern "C" fn sift_agg_short_mutator(
     n: *mut c_void,
-    fn_ptr: *mut c_void,
+    mutator: crate::plan::host::pg::Mutator,
     ctx: *mut c_void,
     root: *const sift_abi::HostPlannerInfo,
     in_short: *mut c_int,
@@ -486,7 +487,7 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
             let init_s = in_short_cell.map_or(0, |c| c.get() as u32 as u64);
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
                 let a_r = PgRef::from_raw(crate::pg::node_ptr(a));
-                lu_ext_dispatch(borrow_node(fn_ptr), borrow_node(ctx), in_short_cell, op, a_r, b, c, u, i)
+                lu_ext_dispatch(Some(mutator), borrow_node(ctx), in_short_cell, op, a_r, b, c, u, i)
             });
             let host = PlanRestHost::new(&_ext);
             let mut out = [0u64; 1];

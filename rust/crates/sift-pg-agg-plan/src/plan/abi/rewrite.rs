@@ -204,7 +204,7 @@ pub struct CSiftAggCompileSnap {
 sift_pg_base::from_zeros!(CSiftAggCompileSnap);
 /// C-ABI mirror of `SiftAggResolver` (`src/agg/expr/pg.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggResolver {
     pub column: *const c_void,
     pub ctx: *mut c_void,

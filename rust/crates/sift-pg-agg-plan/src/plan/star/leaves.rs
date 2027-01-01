@@ -179,7 +179,7 @@ fn leaves_add_atts(
             break;
         }
         let at = (x as i32 + first_low) as i16;
-        let sl = star_leaves::tuple_attr((&raw mut l.base_in).cast(), desc, i64::from(at))? as i64 as i32;
+        let sl = star_leaves::tuple_attr(&mut l.base_in, desc, i64::from(at))? as i64 as i32;
         if sl < 0 || (is_tbl && !leaves_table_col_ok(is_f1, l.base_in.col[sl as usize].r#type)) {
             return Ok(false);
         }

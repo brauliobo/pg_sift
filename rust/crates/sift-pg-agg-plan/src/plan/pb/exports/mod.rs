@@ -181,21 +181,6 @@ pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut PgNode, k: *mut PgNo
         })
     })
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_place_date_shift_key(
-    p: *mut PgNode,
-    e: *mut PgNode,
-    g: *mut PgNode,
-    hv: *mut PgNode,
-    av: *mut PgNode,
-) -> bool {
-    planner_entry(|| {
-        // SAFETY: the C caller passes the plan, the expression and the list of grouping expressions, or NULL.
-        let (plan, expr, exprs) =
-            unsafe { (PgRef::from_raw(p.cast()), PgRef::from_raw(e.cast()), PgRef::from_raw(g.cast())) };
-        misc_plan::place_date_shift_key_rs(plan, expr, exprs, hv.cast(), av.cast())
-    })
-}
 pub unsafe extern "C" fn sift_agg_normal_cost(l: *mut HostRelOptInfo, k: f64) -> f64 {
     planner_entry(|| rules_cte::export_normal_cost(l, k))
 }

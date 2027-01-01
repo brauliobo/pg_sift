@@ -100,10 +100,10 @@ pub use sift_pg_base::pg::pstrdup_in_checked as pg_strdup_cx;
 #[inline]
 pub fn pg_mcxt_register(
     cx: *mut sift_abi::HostMemCtx,
-    cb: unsafe extern "C" fn(*mut c_void),
-    arg: NodeOpt<'_>,
+    cb: sift_pg_base::callback::HostCallback,
+    arg: *mut PgNode,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_host_mcxt_register_cb(cx, cb, arg.as_ptr().cast())) }
+    unsafe { host_result!(sift_host_mcxt_register_cb(cx, cb, arg.cast())) }
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -132,7 +132,7 @@ pub fn own_in_cx(
     unsafe {
         let slot = pg_alloc_cx(cx, size_of::<OwnedSlot>(), align_of::<OwnedSlot>(), false)?.cast::<OwnedSlot>();
         *slot = OwnedSlot { ptr: ptr.cast(), drop_fn };
-        if let Err(e) = pg_mcxt_register(cx, owned_slot_cb, PgRef::from_raw(slot.cast())) {
+        if let Err(e) = pg_mcxt_register(cx, owned_slot_cb, slot.cast()) {
             drop_fn(ptr.cast());
             return Err(e);
         }

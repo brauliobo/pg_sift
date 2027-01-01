@@ -419,7 +419,7 @@ pub unsafe fn threads_take(sp: &CSiftAggSpec, rd: f64) -> bool {
         )
     }
 }
-pub unsafe extern "C" fn sift_agg_threads_price(
+pub unsafe fn sift_agg_threads_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,

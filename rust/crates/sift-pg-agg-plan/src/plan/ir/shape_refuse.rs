@@ -12,8 +12,8 @@ use sift_plan_ir::types::JoinType;
 pub struct SiftRsFilterReg {
     inner: FilterReg,
 }
-pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut SiftRsFilterReg) {
-    unsafe { sift_pg_base::guard::drop_raw_box(r) };
+pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut core::ffi::c_void) {
+    unsafe { sift_pg_base::guard::drop_raw_box(r.cast::<SiftRsFilterReg>()) };
 }
 pub fn sift_rs_freg_add(r: Option<&mut SiftRsFilterReg>, bytes: &[u8]) -> c_int {
     r.and_then(|reg| reg.inner.add(bytes).ok()).map_or(-1, |idx| idx as i32)

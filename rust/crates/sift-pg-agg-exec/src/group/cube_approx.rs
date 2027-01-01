@@ -344,7 +344,7 @@ unsafe fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
         _ => crate::common::pg_run(0, || Err(sift_host::SiftError::invariant("invalid approximate aggregate vector"))),
     }
 }
-pub unsafe extern "C" fn sift_approx_fold_vec_row(ga: *mut c_void, acc: *mut Acc, v: *const CSiftVec, r: u16) {
+pub unsafe fn sift_approx_fold_vec_row(ga: *mut c_void, acc: *mut Acc, v: *const CSiftVec, r: u16) {
     unsafe {
         let (vec, idx) = (&*v, r as usize);
         if !vec.valid_at(idx) {

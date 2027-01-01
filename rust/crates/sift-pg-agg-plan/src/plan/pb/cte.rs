@@ -3,7 +3,7 @@ use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
 use super::{backend, opt_abi, pg_copy_ref as copy_node, pg_mcxt_delete, switch_cx};
 use crate::pg::NodeOpt;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::pg;
 use core::ffi::CStr;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -35,14 +35,12 @@ pub struct PlannerParams<'a> {
 }
 impl<'a> PlannerParams<'a> {
     pub(super) fn hybrid_plan(self, query: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-        let p = invoke::hybrid_plan(
-            ptr::null_mut(),
+        let p = crate::plan::host::pg::base_plan(
             query.as_ptr(),
             self.query_string.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
-            self.cursor_options as u64,
+            self.cursor_options,
             self.bound_params.as_ptr(),
-        )
-        .map(backend::u2p)?;
+        )?;
         // SAFETY: `p` is null or a live `PlannedStmt` returned by the planner hook.
         Ok(unsafe { PgRef::from_raw(p) })
     }

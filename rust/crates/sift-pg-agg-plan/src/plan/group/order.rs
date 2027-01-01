@@ -23,7 +23,7 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
-pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
+pub use vx::SiftAggGroupNext;
 #[derive(Debug)]
 pub struct SiftAggOrder {
     cx: *mut HostMemCtx,
@@ -110,7 +110,7 @@ unsafe fn sort_groups(
                     i64::from(o.natts),
                     i64::from(nord),
                     is_band,
-                    next.map_or(0, |f| f as usize as u64),
+                    next,
                     step,
                     eb,
                 )

@@ -12,7 +12,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
 use crate::plan::host::pg;
-use crate::plan::unnest::host::{get_typlenbyvalalign, node_inspect, pull_var_clause, requests, rs_own};
+use crate::plan::unnest::host::{get_typlenbyvalalign, node_inspect, pull_var_clause, requests};
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
 use crate::plan::unnest::pairs::{join_reads, sift_un_late_row_gate, slot_holds};
@@ -320,22 +320,22 @@ unsafe extern "C" fn reach_late_cb(
         let Some(pipe) = UnnestPipeView::new(em).pipe() else {
             return Ok(());
         };
-        let mut r = requests::PipeExec::default();
         if !pipe.sink.is_null() {
-            r.i32s[0] = 8;
-            r.arg0 = pipe.sink as *mut PgNode;
-            r.arg1 = pipe.sink_arg.cast();
-            r.arg2 = bs as *mut PgNode;
-            r.arg3 = keyvec as *mut PgNode;
-            r.arg4 = argvec as *mut PgNode;
+            pg::pipe_sink(
+                core::ptr::from_ref(pipe).cast_mut().cast(),
+                bs as *mut PgNode,
+                keyvec as *mut PgNode,
+                argvec as *mut PgNode,
+            )?;
         } else {
+            let mut r = requests::PipeExec::default();
             r.i32s[0] = 7;
             r.arg0 = pipe.group.cast();
             r.arg1 = bs as *mut PgNode;
             r.arg2 = keyvec as *mut PgNode;
             r.arg3 = argvec as *mut PgNode;
+            r.execute()?;
         }
-        r.execute()?;
         Ok(())
     });
 }
@@ -502,12 +502,7 @@ unsafe fn emit_buffered(
                 &typbyval[..n],
             )))
             .cast();
-            buffer.own = rs_own(
-                sift_pg_base::pg::McxtRef::from_raw(parent.cast()),
-                PgRef::from_raw(buffer.rs.cast()),
-                sift_rs_un_pair_buf_drop,
-            )?
-            .cast();
+            buffer.own = pg::register_drop(parent.cast(), buffer.rs.cast(), sift_rs_un_pair_buf_drop)?.cast();
         }
         let pairs = &mut *buffer.rs.cast::<UnnestPairBuf>();
         let cx = buffer.str_cx;

@@ -82,8 +82,8 @@ pub struct CSiftAggSharedDim {
     id: u64,
     cx: u64,
 }
-pub fn shared_dim_forget(arg: &CSiftAggSharedDim) {
-    let id = arg.id;
+unsafe extern "C" fn shared_dim_forget(arg: *mut core::ffi::c_void) {
+    let id = unsafe { (*arg.cast::<CSiftAggSharedDim>()).id };
     if id != 0 {
         SHARED_DIMS.with(|cell| cell.borrow_mut().remove(id));
     }
@@ -817,7 +817,7 @@ pub fn sift_agg_shared_dim_open(
             h.id = out_id;
             h.cx = u64_p(cx);
         }
-        crate::plan::host::pg::on_reset(cx.cast(), crate::plan::host::pg::join_callback(13)?, h_ptr)?;
+        crate::plan::node::pg_mcxt_register(cx.cast(), shared_dim_forget, h_ptr)?;
         Ok(h_ptr.cast())
     }
 }

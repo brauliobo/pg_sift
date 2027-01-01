@@ -215,10 +215,6 @@ fn join_eval_pair_qual(
     let ok = crate::plan::host::pg::exec_qual(qual_p, crate::pg::node_ptr(ecxt), core::ptr::null_mut())? != 0;
     Ok(ok)
 }
-pub(crate) fn cb_gjoin_filter(st: &mut AggJoinState, pair: &CSiftJoinPair) -> Result<u64, SiftError> {
-    let rq = unsafe { PgRef::from_raw(st.resid_qual.cast()) };
-    Ok(u64::from(join_eval_pair_qual(st, pair, rq)?))
-}
 fn project_pair_to_slot(
     st: &mut AggJoinState,
     pair: &CSiftJoinPair,
@@ -400,13 +396,10 @@ fn join_start(st: &mut AggJoinState, estate: PgRef<'_, sift_pg_sys::pg::Node>) -
             st.est_build_bytes,
         )?
         .cast();
-        if !st.resid_qual.is_null() {
-            join_host::ext::sift_gjoin_set_filter(
-                &mut *st.gj.cast(),
-                PgRef::from_raw(join_host::join_cb(2)?),
-                PgRef::from_raw(ptr::from_mut(st).cast()),
-            );
-        }
+        super::grace::sift_rs_gjoin_set_has_filter(
+            &mut *(*st.gj.cast::<CSiftGraceJoin>()).rs,
+            !st.resid_qual.is_null(),
+        );
         if !st.par_dsm.is_null() {
             join_host::ext::sift_jpar_run_build(
                 PgRef::from_raw(st.par_dsm),
@@ -727,7 +720,13 @@ pub fn join_cscan_exec(
                     batch_puller_init(&mut st.opuller, er, opr, qcx_r)?;
                     batch_puller_init(&mut st.ipuller, er, ipr, qcx_r)?;
                     if let Some(raw_r) = PgRef::from_raw(raw.cast()) {
-                        crate::plan::join::batch_pipe::register_batches(er, node_r, c"SiftHashJoin", 0, raw_r)?;
+                        crate::plan::join::batch_pipe::register_batches(
+                            er,
+                            node_r,
+                            c"SiftHashJoin",
+                            crate::plan::join::batch_pipe::Producer::Join,
+                            raw_r,
+                        )?;
                     }
                 }
                 Ok(ptr::null_mut())

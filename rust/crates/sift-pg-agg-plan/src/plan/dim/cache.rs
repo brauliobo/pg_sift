@@ -225,7 +225,7 @@ pub fn dimcache_ent_pin(e: &mut DimEnt, mcx: PgRef<'_, HostMemCtx>) -> Result<No
         e.pins = dimcache_pin_inner(e, tick);
         e.used = tick;
         pin.as_ptr().write(DimPin { ent: NonNull::new(e_ptr) });
-        pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, PgRef::from_raw(pin.as_ptr().cast()))?;
+        pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, pin.as_ptr().cast())?;
         Ok(pin)
     }
 }

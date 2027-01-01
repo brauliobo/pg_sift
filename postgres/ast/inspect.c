@@ -320,7 +320,7 @@ SiftStatus sift_vx_order(MemoryContext ctx, const SiftAggSpec *plan, TupleTableS
 			MemoryContextSwitchTo(old);
 		}
 	); }
-SiftStatus sift_vx_step(MemoryContext ctx, TupleTableSlot *src, TupleTableSlot *dest, ExprContext *context, ExprState **states, void *group, int64 attrs, int64 orders, bool grouped, uint64 next, bool *result, SiftErrBuf *err)
+SiftStatus sift_vx_step(MemoryContext ctx, TupleTableSlot *src, TupleTableSlot *dest, ExprContext *context, ExprState **states, void *group, int64 attrs, int64 orders, bool grouped, SiftAggGroupNext next, bool *result, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
 		MemoryContext old = MemoryContextSwitchTo((MemoryContext)ctx);
@@ -329,7 +329,7 @@ SiftStatus sift_vx_step(MemoryContext ctx, TupleTableSlot *src, TupleTableSlot *
 		ExprState **exprs = (ExprState **)states;
 		const int natts = (int)attrs, nord = (int)orders;
 		bool got = grouped ? sift_agg_group_next((SiftAggGroup *)group, slot->tts_values, slot->tts_isnull)
-						   : ((SiftAggGroupNext)(uintptr_t)next)(group, slot);
+						   : next(group, slot);
 		(*result) = got;
 		if (got) { {
 				ExecClearTuple(in);

@@ -6,15 +6,14 @@ use crate::plan::host::client::{fd_addr, struct_size};
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::copy_string;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::pg;
 use crate::plan::pb::backend::run::*;
 use crate::plan::tail::plan::place_date_shift_keys;
 use core::ffi::CStr;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_agg_exec::bounds::Range;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::externs::{cstring_to_text_with_len, sift_rs_own, tuplestore_putvalues};
+use sift_pg_agg_abi::externs::{cstring_to_text_with_len, tuplestore_putvalues};
 use sift_pg_base::guard::call_host;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -145,15 +144,17 @@ impl RefusalNote {
         }?;
         let cand = crate::plan::pb::pg_pstrdup_c(self.candidate)?;
         let (coid, cam) = (self.oid, self.am);
-        let copy_name = |oid, lookup| -> Result<*mut PgNode, SiftError> {
+        let copy_name = |oid,
+                         lookup: unsafe extern "C-unwind" fn(u32) -> *mut core::ffi::c_char|
+         -> Result<*mut PgNode, SiftError> {
             if oid == 0 {
                 return Ok(core::ptr::null_mut());
             }
-            let name = invoke::ptr_u32(lookup, oid)?;
+            let name = unsafe { pg_try_call(|| lookup(oid as u32))? }.cast::<PgNode>();
             if name.is_null() { Ok(core::ptr::null_mut()) } else { Ok(copy_string(name)?) }
         };
-        let cname = copy_name(coid, get_rel_name as *mut PgNode)?;
-        let cam_n = copy_name(cam, get_am_name as *mut PgNode)?;
+        let cname = copy_name(coid, get_rel_name)?;
+        let cam_n = copy_name(cam, get_am_name)?;
         fd_set_ptr(nt, FD_SIFTREFUSALNOTE_ARM, arm);
         fd_set_ptr(nt, FD_SIFTREFUSALNOTE_SLUG, self.slug.cast_mut());
         fd_set_ptr(nt, FD_SIFTREFUSALNOTE_REASON, rsn);
@@ -196,7 +197,7 @@ pub(crate) fn scope_context(previous: *mut PgNode) -> Result<*mut PgNode, SiftEr
     let g0 = crate::plan::host::snapshot::planner_settings();
     let cur = g0.current_context;
     if cur != previous.cast() {
-        let _ = pg::on_reset(cur.cast(), pb_cb(0), cur.cast())?;
+        crate::plan::node::pg_mcxt_register(cur.cast(), crate::plan::pb::refuse::on_forget_cx, cur.cast())?;
     }
     Ok(cur.cast())
 }
@@ -330,7 +331,7 @@ pub fn rewrite_pass(pass: u64, query: *mut PgNode) -> Result<bool, SiftError> {
         18 => u64::from(first_value_distinct_impl(query)?),
         19 => u64::from(sift_agg_key_push(query)?),
         20 => u64::from(crate::plan::rewrites::pk_strip::pk_strip_impl(query)?),
-        22 => crate::plan::host::invoke::bool_ptr(sift_agg_distinct_semi_scope as *mut PgNode, q)?,
+        22 => u64::from(sift_agg_distinct_semi_scope(query)),
         99 => u64::from(sift_cte_prune_materialized_outputs(borrowed)?),
         _ => 0,
     };
@@ -351,15 +352,7 @@ pub(crate) fn window_target<'p>(
         expr: unsafe { PgRef::from_raw(fd_ptr(te, FD_TARGETENTRY_EXPR)) }?,
     })
 }
-/// The aggregate plan that date keys are shifted in, and how to find and add its columns.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ShiftContext {
-    pub plan: *mut PgNode,
-    pub has_var: *mut PgNode,
-    pub add_var: *mut PgNode,
-}
-pub(crate) fn shift_plan(context: &ShiftContext) -> Result<[u64; 4], SiftError> {
-    let p = context.plan.cast_const();
+pub(crate) fn shift_plan(p: *const PgNode) -> Result<[u64; 4], SiftError> {
     let rt = fd_ptr(p, FD_AGGPLAN_ROOT);
     let rl = fd_ptr(p, FD_AGGPLAN_REL);
     let out = fd_ptr(p, FD_AGGPLAN_OUT);
@@ -374,53 +367,41 @@ pub(crate) fn shift_plan(context: &ShiftContext) -> Result<[u64; 4], SiftError> 
     };
     Ok([parse, bri, oex, u64::from(!pr.is_null())])
 }
-/// The column of the date `base`, that of the `shift` added to it, and which of both the plan already has.
-fn shift_columns(
-    context: &ShiftContext,
-    base: *mut PgNode,
-    shift: *mut PgNode,
-) -> Result<Option<(*mut PgNode, *mut PgNode, u64)>, SiftError> {
-    let base_col = pg::alloc_zero(struct_size(SZ_SIFTAGGCOL))?;
-    let shift_col = if shift.is_null() { core::ptr::null_mut() } else { pg::alloc_zero(struct_size(SZ_SIFTAGGCOL))? };
-    let read = |expression, column: *mut PgNode| {
-        // SAFETY: the column was just allocated and zeroed.
-        cols_api::read_of_rs(context.plan, expression, false, unsafe { &mut *column.cast() })
+pub(crate) fn place_keys(
+    plan: &mut crate::plan::abi::rewrite::CAggPlan,
+    base: PgRef<'_, sys::Node>,
+    shift: Option<PgRef<'_, sys::Node>>,
+) -> Result<bool, SiftError> {
+    use crate::plan::rewrites::plan_compile::{add_scan_var, scan_tlist_has};
+    let read = |expression| -> Result<Option<CSiftAggCol>, SiftError> {
+        let mut col = crate::plan::cte::cols::zero_col();
+        Ok(cols_api::read_of_rs(core::ptr::from_ref(plan).cast_mut().cast(), expression, false, &mut col)?
+            .then_some(col))
     };
-    let readable = read(base, base_col)?
-        && fd_get(base_col, FD_SIFTAGGCOL_DERIVE) == 0
-        && fd_get(base_col, FD_SIFTAGGCOL_TYPID) == 1082
-        && (shift_col.is_null() || read(shift, shift_col)?);
-    if !readable {
-        return Ok(None);
+    let Some(base_col) = read(base.as_ptr().cast())? else { return Ok(false) };
+    if base_col.derive != 0 || base_col.typid != 1082 {
+        return Ok(false);
     }
-    let has_base = invoke::bool_ptr_ptr(context.has_var, context.plan, base)?;
-    let has_shift = if shift.is_null() { 0 } else { invoke::bool_ptr_ptr(context.has_var, context.plan, shift)? };
-    Ok(Some((base_col, shift_col, has_base | (has_shift << 1))))
-}
-pub(crate) fn place_keys(context: &ShiftContext, base: *mut PgNode, shift: *mut PgNode) -> Result<bool, SiftError> {
-    let Some((base_col, shift_col, held)) = shift_columns(context, base, shift)? else {
+    let shift_col = if let Some(expr) = shift {
+        let Some(col) = read(expr.as_ptr().cast())? else { return Ok(false) };
+        Some(col)
+    } else {
+        None
+    };
+    let has_base = scan_tlist_has(plan.scan_targets(), base)?;
+    let has_shift = shift.map_or(Ok(false), |s| scan_tlist_has(plan.scan_targets(), s))?;
+    let Some((add_base, add_shift)) =
+        (unsafe { place_date_shift_keys(&mut plan.spec, &base_col, has_base, shift_col.as_ref(), has_shift) })?
+    else {
         return Ok(false);
     };
-    let spec = fd_addr(context.plan, FD_AGGPLAN_SPEC);
-    // SAFETY: the spec is that of the plan, and the columns were just read.
-    let placed = unsafe {
-        let (Some(spec), Some(base_col)) =
-            (spec.cast::<CSiftAggSpec>().as_mut(), base_col.cast::<CSiftAggCol>().as_ref())
-        else {
-            return Ok(false);
-        };
-        let shift_col = shift_col.cast::<CSiftAggCol>().as_ref();
-        place_date_shift_keys(spec, base_col, held & 1 != 0, shift_col, held & 2 != 0)?
-    };
-    if let Some((add_base, add_shift)) = placed {
-        if add_base {
-            invoke::void_ptr_ptr(context.add_var, context.plan, base)?;
-        }
-        if add_shift {
-            invoke::void_ptr_ptr(context.add_var, context.plan, shift)?;
-        }
+    if add_base {
+        add_scan_var(plan, base)?;
     }
-    Ok(placed.is_some())
+    if let Some(s) = shift.filter(|_| add_shift) {
+        add_scan_var(plan, s)?;
+    }
+    Ok(true)
 }
 pub(crate) fn shift_date(base: NodeOpt<'_>, shift: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let op = pg::lookup_operator(1082, 23, 0, c"+".as_ptr() as *mut PgNode)?;
@@ -429,10 +410,10 @@ pub(crate) fn shift_date(base: NodeOpt<'_>, shift: NodeOpt<'_>) -> Result<*mut P
 pub(crate) fn freg_own(
     context: *mut PgNode,
     registry: *mut PgNode,
-    drop_fn: *mut PgNode,
+    drop_fn: sift_pg_base::callback::HostCallback,
 ) -> Result<*mut PgNode, SiftError> {
     let owner = pg::context_zero(context, 16)?;
-    let owned = invoke::ptr_ptr_ptr_ptr(sift_rs_own as *mut PgNode, context, registry, drop_fn)?;
+    let owned = pg::register_drop(context, registry, drop_fn)?;
     // SAFETY: the new memory holds the two pointers.
     unsafe {
         let cells = owner.cast::<*mut PgNode>();

@@ -33,7 +33,7 @@ use crate::topn::topk_run::{
 use crate::two::fold::sift_rs_two_fold_outer_spec;
 use crate::two::hash::{CTwoHash, two_hash_next, two_hash_probe};
 use crate::win::stream_abi::{CSiftWindowExec, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
-use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step};
+use crate::win::stream_step::sift_rs_window_create;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -161,9 +161,6 @@ pub unsafe extern "C" fn sift_window_create(
         )
         .map(|w| w.into_raw())
     })
-}
-pub unsafe extern "C" fn sift_window_step(w: *mut CSiftWindowExec) -> bool {
-    crate::common::pg_run(false, || unsafe { sift_rs_window_step(&mut *w) })
 }
 pub unsafe extern "C" fn sift_gtopk_new(
     cx: *mut HostMemCtx,

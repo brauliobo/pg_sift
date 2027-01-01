@@ -52,10 +52,10 @@ sift_pg_base::pg_backend_local! {
         rels: Vec::new(),
     });
 }
-pub fn on_normal_rels_reset(arg: NodeOpt<'_>) {
+pub(crate) extern "C" fn on_normal_rels_reset(arg: *mut core::ffi::c_void) {
     NORMAL_RELS.with(|r| {
         let mut st = r.borrow_mut();
-        if st.cx == arg.as_ptr().cast() {
+        if st.cx == arg.cast() {
             st.rels.clear();
             st.cx = ptr::null_mut();
         }
@@ -97,7 +97,7 @@ pub fn note_normal_rs(rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
     let cx = mc;
     let need_reg = NORMAL_RELS.with(|r| r.borrow().cx != cx.cast());
     if need_reg {
-        pg::on_reset(cx, backend::pb_cb(5), cx)?;
+        crate::plan::node::pg_mcxt_register(cx.cast(), on_normal_rels_reset, cx)?;
         NORMAL_RELS.with(|r| {
             let mut st = r.borrow_mut();
             st.rels.clear();

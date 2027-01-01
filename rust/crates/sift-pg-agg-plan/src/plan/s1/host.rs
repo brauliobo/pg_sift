@@ -72,7 +72,6 @@ pub unsafe extern "C" fn sift_rs_s1_call(entry: u32, io: *mut S1Io, err: *mut Si
             match entry {
                 86 => hooks::renumber_vars_entry(r),
                 117 => batch::residual_next_entry(r),
-                118 => batch::residual_held_column_entry(r),
                 139 => eval::json_vars_mutate_entry(r),
                 210..=229 => crate::plan::hybrid::plan::dispatch(entry, r),
                 230..=249 => store::dispatch(entry, r),

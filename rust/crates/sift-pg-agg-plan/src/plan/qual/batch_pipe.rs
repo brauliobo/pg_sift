@@ -407,8 +407,7 @@ pub fn bq_open<'a>(
     cx: PgRef<'a, PgNode>,
     quals: u64,
     inp: &CSiftAggInput,
-    col_fn: NodeOpt<'_>,
-    arg: NodeOpt<'_>,
+    column: impl Fn(&sift_pg_agg_exec::shared::plan::abi_unnest::CSiftAggInCol) -> Result<*const CSiftVec, SiftError>,
     prepared: Option<PgRef<'a, CSiftAggPgExpr>>,
     ordered: bool,
 ) -> Result<*mut RustBq<'a>, SiftError> {
@@ -429,7 +428,7 @@ pub fn bq_open<'a>(
         col: Vec::new(),
         narrow: Vec::new(),
     }));
-    let _ = crate::plan::host::pg::own(cx_p, bq_raw.cast(), (drop_bq as *const ()).cast())?;
+    crate::plan::host::pg::register_drop(cx_p, bq_raw.cast(), drop_bq)?;
     let host = S1QualPipeHost { bq: bq_raw, prepared, ..S1QualPipeHost::new(Some(cx)) };
     run_bq_open(&host, quals, ordered)?;
     // SAFETY: `bq_raw` was just allocated and the host no longer uses it.
@@ -442,11 +441,11 @@ pub fn bq_open<'a>(
     bq.col.resize(ncols, FromZeros::new_zeroed());
     bq.narrow.resize(ncols, ptr::null_mut());
     for i in 0..ncols {
-        let ci = crate::plan::s1::qual::pipe_column(bq.input_ptr(), i as u64, col_fn, arg)?;
+        let ci = column(&bq.input.col[i])?;
         if ci.is_null() {
             return Err(SiftError::invalid("the scan decodes the columns of its batch quals"));
         }
-        bq.src[i] = ci.cast();
+        bq.src[i] = ci;
         if bq.input.col[i].r#type == SVEC_I32 {
             let bytes = (SIFT_VEC_LEN * size_of::<i32>() + SIFT_VEC_PAD) as u64;
             bq.narrow[i] = crate::plan::host::pg::aligned(cx_p, bytes, 64, 0)?.cast();

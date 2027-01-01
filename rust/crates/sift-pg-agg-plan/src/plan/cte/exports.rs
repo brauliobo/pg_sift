@@ -142,7 +142,7 @@ pub fn sift_cte_hoist_in_body_and_deps(
 ) -> Result<(), SiftError> {
     run_hoist_in_body_and_deps(&mut PgCteHost::default(), t, ow, tg, d, hoisted)
 }
-pub unsafe extern "C" fn sift_cte_join_needs_deferred_fence(r: *mut PgNode) -> bool {
+pub unsafe fn sift_cte_join_needs_deferred_fence(r: *mut PgNode) -> bool {
     planner_entry(|| run_join_needs_deferred_fence(&mut PgCteHost::default(), unsafe { PgRef::from_raw(r) }))
 }
 pub unsafe extern "C" fn sift_cte_mark_join_origins(q: *mut PgNode) -> *mut PgNode {

@@ -231,13 +231,7 @@ pub(crate) fn store_cost(query: NodeOpt<'_>, walk: NodeOpt<'_>) -> Result<f64, s
     sift_cte_tuplestore_cost(query, names)
 }
 pub(crate) fn union_budget(query: NodeOpt<'_>) -> Result<(bool, i32), sift_host::SiftError> {
-    let mut ma: c_int = 0;
-    let allowed = crate::plan::host::invoke::bool_ptr_ptr(
-        sift_agg_union_buckets_rewrite as *mut PgNode,
-        query.as_ptr(),
-        (&raw mut ma).cast(),
-    )? != 0;
-    Ok((allowed, ma))
+    sift_agg_union_buckets_rewrite(query)
 }
 pub(crate) fn prepare_proof(
     ow: NodeOpt<'_>,

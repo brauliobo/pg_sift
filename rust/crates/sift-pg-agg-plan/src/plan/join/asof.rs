@@ -1,6 +1,6 @@
 use crate::plan::bridge::support::opt_slice;
 use crate::plan::common::c_slice;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 pub use sift_planner::join::exec::{
     AsofCursor, CSiftAsofHit, CSiftAsofSpec, CSiftAsofStats, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
     SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_BATCH, SIFT_ASOF_ACT_NEED_RETAIN, SIFT_ASOF_BACKWARD,
@@ -8,7 +8,7 @@ pub use sift_planner::join::exec::{
 use sift_planner::join::exec::{asof_probe_begin, asof_probe_step};
 /// C-ABI mirror of `SiftAsofBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAsofBatch {
     pub n: u32,
     pub key: *const i64,
@@ -18,12 +18,9 @@ pub struct CSiftAsofBatch {
     pub tag: *const u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAsofStream {
     pub spec: CSiftAsofSpec,
-    pub next: *const c_void,
-    pub retain: *const c_void,
-    pub ctx: *mut c_void,
     pub b: CSiftAsofBatch,
     pub pos: u32,
     pub eof: bool,
@@ -46,7 +43,7 @@ impl CSiftAsofStream {
             spec: self.spec,
             pos: self.pos,
             eof: self.eof,
-            has_retain: !self.retain.is_null(),
+            has_retain: true,
             have_prev_dim: self.have_prev_dim,
             prev_dim_key: self.prev_dim_key,
             prev_dim_ts: self.prev_dim_ts,
@@ -112,7 +109,4 @@ pub fn sift_rs_asof_probe_step(
         *hit_out = hit;
     }
     rc
-}
-pub fn sift_asof_stats(s: &CSiftAsofStream) -> &CSiftAsofStats {
-    &s.st
 }

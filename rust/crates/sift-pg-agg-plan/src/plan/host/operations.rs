@@ -17,7 +17,6 @@ macro_rules! pg_operation {
 }
 pg_operation!(index_relation, sift_ap_cte_index_relation, ApCtePredicate);
 pg_operation!(runs_agg, sift_ap_cte_runs_agg, ApCtePredicate);
-pg_operation!(relation_stats, sift_ap_cte_relation_stats, ApCtePredicate);
 pg_operation!(column_scale, sift_ap_cte_column_scale, ApCtePredicate);
 pg_operation!(pg_scope_catalog, sift_ap_scope_catalog, ApScopeCatalog);
 #[inline]

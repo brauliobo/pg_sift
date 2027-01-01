@@ -83,8 +83,7 @@ fn deep_expr_fallback(
     err: &mut Option<SiftError>,
 ) -> bool {
     let mut dcx = DynVisitor { f, err: None };
-    let res =
-        pg::deep_expr_children(node.node(), visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target);
+    let res = pg::deep_expr_children(node.node(), visit_dyn, (&raw mut dcx).cast(), skip_const_list, target);
     let hit = match res {
         Ok(v) => v,
         Err(e) => {
@@ -251,8 +250,7 @@ fn deep_query_fallback(
     f: WalkFn<'_>,
 ) -> Result<bool, SiftError> {
     let mut dcx = DynVisitor { f, err: None };
-    let hit =
-        pg::deep_query(node.node(), visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target, flags)?;
+    let hit = pg::deep_query(node.node(), visit_dyn, (&raw mut dcx).cast(), skip_const_list, target, flags)?;
     match dcx.err {
         Some(e) => Err(e),
         None => Ok(hit != 0),
@@ -357,7 +355,7 @@ where
         return Ok(ptr::null_mut());
     }
     let mut cx = MutVisitor { f, err: None };
-    let out = pg::deep_mutate(node, is_query, flags, mut_visit::<F> as *mut PgNode, (&raw mut cx).cast())?;
+    let out = pg::deep_mutate(node, is_query, flags, mut_visit::<F>, (&raw mut cx).cast())?;
     match cx.err {
         Some(e) => Err(e),
         None => Ok(out),

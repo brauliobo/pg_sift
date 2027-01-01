@@ -1,8 +1,12 @@
 use super::sort::PairSort;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::plan::bridge::support::err_internal;
 use crate::plan::consts::{OID_DATE, OID_INT4, SIFT_AGG_MAX_COLS};
 use crate::plan::host::join as join_host;
-use crate::plan::join::asof::{CSiftAsofBatch, sift_asof_stats};
+use crate::plan::join::asof::{
+    CSiftAsofBatch, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
+    SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_step,
+};
 use crate::plan::join::pg::{
     JoinScanStep, cscan_end_owned, list_first, list_make_ptrs, mcxt_create_small, mcxt_delete, mcxt_reset, opt_cstr,
     pg_own_box, u64_p,
@@ -11,19 +15,18 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM, SVEC_I32};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_win_carry::CSiftAggBatch;
 use sift_pg_agg_abi::input::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_abi::vector::CSiftVec;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::asof_exec::{
     AsofExecDriver, IntColSlice, asof_decode_plan_cols, asof_pack_dim_batch, asof_scatter_row,
 };
 use sift_planner::join::exec::CSiftAsofHit;
-pub(crate) struct DimFeed {
+struct DimFeed {
+    stream: CSiftAsofStream,
     src: *mut PgNode,
     kslot: usize,
     tslot: usize,
@@ -59,7 +62,6 @@ struct AggAsofState {
     row_cx: *mut PgNode,
     drv: AsofExecDriver,
     feed: Option<Box<DimFeed>>,
-    stream: *mut PgNode,
     rest: Option<PairSort>,
     dvals: Vec<u64>,
     dnulls: Vec<bool>,
@@ -84,7 +86,7 @@ fn vec_int_slice<'a>(v: &'a CSiftVec, n: usize, words: usize) -> (IntColSlice<'a
         (col, valid)
     }
 }
-pub(crate) fn cb_dim_next(f: &mut DimFeed, out: &mut CSiftAsofBatch) -> Result<u64, SiftError> {
+fn dim_next(f: &mut DimFeed, out: &mut CSiftAsofBatch) -> Result<u64, SiftError> {
     unsafe {
         loop {
             f.generation += 1;
@@ -145,7 +147,7 @@ fn dim_values(f: &DimFeed, row: u32, values: &mut [u64], nulls: &mut [bool], ret
     }
     Ok(())
 }
-pub(crate) fn cb_dim_retain(f: &mut DimFeed, tag: u64) -> Result<(), SiftError> {
+fn dim_retain(f: &mut DimFeed, tag: u64) -> Result<(), SiftError> {
     if f.nvalues > 0 {
         mcxt_reset(unsafe { PgRef::from_raw(f.retained.cast()) })?;
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(f.retained.cast()) };
@@ -256,69 +258,50 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
         )?
     }
     .cast();
-    let (next, retain) = (join_host::join_cb(4)?, join_host::join_cb(5)?);
-    let mut stream = ptr::null_mut::<c_void>();
-    // SAFETY: the stream keeps the feed, which the state owns for as long as the stream.
-    unsafe {
-        host_result!(sift_ap_asof_open(
-            st.cx.cast(),
-            st.hdr[0],
-            st.hdr[1] != 0,
-            next.cast(),
-            retain.cast(),
-            ptr::from_mut(&mut *feed).cast(),
-            &mut stream,
-        ))
-    }?;
-    st.stream = stream.cast();
+    feed.stream.spec = CSiftAsofSpec { dir: st.hdr[0] as u32, strict: st.hdr[1] != 0 };
     st.feed = Some(feed);
     Ok(())
-}
-unsafe extern "C" {
-    fn sift_ap_asof_open(
-        context: *mut c_void,
-        dir: c_int,
-        strict: bool,
-        next: *mut c_void,
-        retain: *mut c_void,
-        arg: *mut c_void,
-        out: &mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ap_asof_probe(
-        stream: *mut c_void,
-        key: i64,
-        key_null: bool,
-        ts: i64,
-        ts_null: bool,
-        out: &mut CSiftAsofHit,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
 fn sorted_rows(st: &AggAsofState) -> Result<&PairSort, SiftError> {
     st.rest.as_ref().ok_or_else(|| SiftError::invariant("the asof join sorted no rows"))
 }
-fn asof_probe(st: &AggAsofState, key: i64, key_null: bool, ts: i64, ts_null: bool) -> Result<CSiftAsofHit, SiftError> {
-    let mut hit = CSiftAsofHit::default();
-    // SAFETY: the stream of the state is open until `merge_close`.
-    unsafe { host_result!(sift_ap_asof_probe(st.stream.cast(), key, key_null, ts, ts_null, &mut hit)) }?;
-    Ok(hit)
+fn asof_probe(feed: &mut DimFeed, key: i64, key_null: bool, ts: i64, ts_null: bool) -> Result<CSiftAsofHit, SiftError> {
+    let (act, mut hit) = feed.stream.begin_probe(key, key_null, ts, ts_null);
+    if act == SIFT_ASOF_ACT_ERR_FACT_ORDER {
+        return Err(err_internal(
+            "asof join: the fact rows are not in the order of (k, ts); use sift_asof_match_arrays",
+        ));
+    }
+    if act == SIFT_ASOF_ACT_DONE {
+        return Ok(hit);
+    }
+    loop {
+        let mut tag = 0;
+        match sift_rs_asof_probe_step(&mut feed.stream, key, ts, &mut hit, &mut tag) {
+            SIFT_ASOF_ACT_DONE => return Ok(hit),
+            SIFT_ASOF_ACT_ERR_DIM_ORDER => {
+                return Err(err_internal("asof join: the dim rows are not in the order of (k, ts)"));
+            }
+            SIFT_ASOF_ACT_NEED_RETAIN => dim_retain(feed, tag)?,
+            _ => {
+                let mut batch = CSiftAsofBatch::default();
+                if dim_next(feed, &mut batch)? == 0 {
+                    feed.stream.eof = true;
+                    batch.n = 0;
+                }
+                feed.stream.b = batch;
+                feed.stream.pos = 0;
+            }
+        }
+    }
 }
 fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
-    unsafe {
-        if st.stream.is_null() {
-            return Ok(());
-        }
-        let sp = sift_asof_stats(&*st.stream.cast());
-        st.drv.add_stats(*sp);
-        crate::c::sift_host_free(st.stream);
-        st.stream = ptr::null_mut();
-        if let Some(feed) = st.feed.take() {
-            join_host::ext::source_close(feed.src.cast())?;
-            mcxt_delete(PgRef::from_raw(feed.retained.cast()))?;
-        }
-        Ok(())
+    if let Some(feed) = st.feed.take() {
+        st.drv.add_stats(feed.stream.st);
+        join_host::ext::source_close(feed.src.cast())?;
+        mcxt_delete(unsafe { PgRef::from_raw(feed.retained.cast()) })?;
     }
+    Ok(())
 }
 fn merge_row(
     st: &mut AggAsofState,
@@ -327,27 +310,22 @@ fn merge_row(
     slot_r: PgRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<bool, SiftError> {
     let (scan_slot, slot): (*mut PgNode, *mut PgNode) = (scan_slot_r.as_ptr().cast(), slot_r.as_ptr().cast());
-    if st.stream.is_null() {
+    if st.feed.is_none() {
         merge_open(st, estate)?;
     }
     let (k, kn, ts, tn) = extract_kt(st, slot_r)?;
-    let hit = asof_probe(st, k, kn, ts, tn)?;
+    let feed = st.feed.as_mut().ok_or_else(|| SiftError::invariant("the asof join has no open feed"))?;
+    let hit = asof_probe(feed, k, kn, ts, tn)?;
     crate::plan::host::pg::ast_check_stack()?;
     let found = hit.found;
     if !found && st.hdr[2] == 0 {
         return Ok(false);
     }
     mcxt_reset(unsafe { PgRef::from_raw(st.row_cx.cast()) })?;
-    let mut use_saved = false;
-    if found && st.nfetch > 0 {
-        if let Some(ref feed) = st.feed {
-            if (hit.tag >> 32) == feed.generation {
-                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx.cast()) };
-                dim_values(feed, hit.tag as u32, &mut st.dvals, &mut st.dnulls, false)?;
-            } else {
-                use_saved = true;
-            }
-        }
+    let use_saved = found && st.nfetch > 0 && (hit.tag >> 32) != feed.generation;
+    if found && st.nfetch > 0 && !use_saved {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx.cast()) };
+        dim_values(feed, hit.tag as u32, &mut st.dvals, &mut st.dnulls, false)?;
     }
     crate::plan::host::pg::clear_tuple(scan_slot)?;
     let fsl = crate::plan::host::pg::slot_info(slot, 0)?;
@@ -355,8 +333,7 @@ fn merge_row(
     let nfact = (fsl.natts) as usize;
     let nout = st.hdr[12].max(0) as usize;
     let (dvals, dnulls): (&[u64], &[bool]) = if use_saved {
-        let f = st.feed.as_ref().map(|b| (&b.saved[..st.nfetch], &b.saved_null[..st.nfetch]));
-        f.unwrap_or((&[], &[]))
+        (&feed.saved[..st.nfetch], &feed.saved_null[..st.nfetch])
     } else {
         (&st.dvals[..st.nfetch], &st.dnulls[..st.nfetch])
     };
@@ -472,7 +449,6 @@ pub fn asof_cscan_exec(
                         row_cx: ptr::null_mut(),
                         drv: AsofExecDriver::new(lookahead),
                         feed: None,
-                        stream: ptr::null_mut(),
                         rest: None,
                         dvals: vec![0u64; nfetch.max(1)],
                         dnulls: vec![false; nfetch.max(1)],
@@ -601,7 +577,7 @@ pub fn asof_cscan_exec(
                 };
                 join_host::explain_text(b_r, c"Match Direction", dir_c)?;
                 join_host::explain_bool(b_r, c"Strict Match", st.hdr[1] != 0)?;
-                let live = if !st.stream.is_null() { Some(*sift_asof_stats(&*st.stream.cast())) } else { None };
+                let live = st.feed.as_ref().map(|f| f.stream.st);
                 let (s, show) = st.drv.explain_stats(live);
                 if show {
                     for (lbl, val) in

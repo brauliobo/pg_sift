@@ -18,7 +18,7 @@ use crate::plan::cte::cols_api;
 use crate::plan::expr::compile::vn_rewrite_target_opts_impl;
 use crate::plan::fuse::api::fuse_plan_paths;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::{invoke, rewrite as nodes, snapshot};
+use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::pb::exports::{
     sift_agg_const_key_groupings, sift_agg_const_keys_as_written, sift_agg_const_keys_output,
 };
@@ -62,7 +62,12 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             let is_nn_const = out_r.cast::<sys::Const>().is_some_and(|c| !c.constisnull());
             if (is_nn_const && !sets)
                 || affine_key(ap, out_r)?
-                || (!sets && invoke::date_shift_key(ptr::from_mut(ap).cast(), out_e, ge_raw)? != 0)
+                || (!sets
+                    && crate::plan::pb::misc_plan::place_date_shift_key_rs(
+                        ap,
+                        PgRef::from_raw(out_e),
+                        PgRef::from_raw(ge_raw),
+                    )?)
             {
                 continue;
             }
@@ -251,21 +256,6 @@ pub fn compile_on_impl(
         cols_api::single_refused_rs(ptr::from_mut(ap).cast())?;
     }
     Ok(ok)
-}
-pub unsafe extern "C" fn sift_rs_pl_rest_ds_has_var(p: *const CAggPlan, e: *const c_void) -> bool {
-    unsafe {
-        match (p.as_ref(), PgRef::from_raw(e.cast())) {
-            (Some(ap), Some(er)) => run_pg(false, || scan_tlist_has(ap.scan_targets(), er)),
-            _ => false,
-        }
-    }
-}
-pub unsafe extern "C" fn sift_rs_pl_rest_ds_add_var(p: *mut CAggPlan, e: *mut c_void) {
-    unsafe {
-        if let (Some(ap), Some(er)) = (p.as_mut(), PgRef::from_raw(e.cast())) {
-            run_pg((), || add_scan_var(ap, er));
-        }
-    }
 }
 pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
     root: *mut sift_abi::HostPlannerInfo,

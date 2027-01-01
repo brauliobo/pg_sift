@@ -9,7 +9,7 @@ use super::{p2u, u2p};
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::set_pointers;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -28,32 +28,28 @@ pub struct SiftScopeMembers {
     member: *mut u64,
     nkeys: *mut u32,
 }
-use crate::hooks::{
-    sift_agg_scaled_numeric_export as sift_agg_scaled_numeric, sift_window_step, zone_cover, zone_offset_at,
-};
+use crate::hooks::{sift_agg_scaled_numeric_export as sift_agg_scaled_numeric, zone_cover, zone_offset_at};
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
-use sift_pg_agg_abi::externs::{
-    DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, cstring_to_text_with_len, numeric_int8,
-};
+use sift_pg_agg_abi::externs::{ExecIndexEvalRuntimeKeys, cstring_to_text_with_len, numeric_int8};
 unsafe extern "C" {
     pub fn ScanKeyEntryInitialize(sk: *mut c_void, fl: c_int, att: i16, st: u16, sub: u32, col: u32, pr: u32, arg: u64);
-    pub fn float4in(fc: *mut c_void) -> u64;
-    pub fn float8in(fc: *mut c_void) -> u64;
-    pub fn int2in(fc: *mut c_void) -> u64;
-    pub fn int4in(fc: *mut c_void) -> u64;
-    pub fn int8in(fc: *mut c_void) -> u64;
-    pub fn boolin(fc: *mut c_void) -> u64;
-    pub fn jsonb_int2(fc: *mut c_void) -> u64;
-    pub fn jsonb_int4(fc: *mut c_void) -> u64;
-    pub fn jsonb_int8(fc: *mut c_void) -> u64;
-    pub fn jsonb_bool(fc: *mut c_void) -> u64;
-    pub fn jsonb_float4(fc: *mut c_void) -> u64;
-    pub fn jsonb_float8(fc: *mut c_void) -> u64;
-    pub fn numeric_int2(fc: *mut c_void) -> u64;
-    pub fn numeric_int4(fc: *mut c_void) -> u64;
-    pub fn float8_numeric(fc: *mut c_void) -> u64;
-    pub fn numeric_out(fc: *mut c_void) -> u64;
+    pub fn float4in(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn float8in(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn int2in(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn int4in(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn int8in(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn boolin(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn jsonb_int2(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn jsonb_int4(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn jsonb_int8(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn jsonb_bool(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn jsonb_float4(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn jsonb_float8(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_int2(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_int4(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn float8_numeric(fc: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn numeric_out(fc: *mut sift_abi::HostCallInfo) -> u64;
 }
 #[repr(C)]
 #[derive(Debug, Default)]
@@ -71,14 +67,14 @@ pub struct SiftNumAvg {
     scale: i32,
 }
 #[inline]
-pub fn text_in_fn(ty: u32) -> *mut PgNode {
+pub fn text_in_fn(ty: u32) -> crate::plan::host::pg::InputFunction {
     match ty {
-        700 => float4in as *mut PgNode,
-        701 => float8in as *mut PgNode,
-        21 => int2in as *mut PgNode,
-        23 => int4in as *mut PgNode,
-        20 => int8in as *mut PgNode,
-        _ => boolin as *mut PgNode,
+        700 => float4in,
+        701 => float8in,
+        21 => int2in,
+        23 => int4in,
+        20 => int8in,
+        _ => boolin,
     }
 }
 fn jb_exc_text(payload: &[u8]) -> Result<*mut PgNode, SiftError> {
@@ -88,12 +84,7 @@ fn jb_exc_text(payload: &[u8]) -> Result<*mut PgNode, SiftError> {
     }
     match scalar.kind {
         1 => Ok(unsafe { pg_try_call(|| (pnstrdup((scalar.data).cast(), scalar.length as usize)).cast::<PgNode>()) }?),
-        2 => Ok(u2p(invoke::u64_ptr_u32_u64(
-            DirectFunctionCall1Coll as *mut PgNode,
-            numeric_out as *mut PgNode,
-            0,
-            scalar.data as usize as u64,
-        )?)),
+        2 => Ok(u2p(pg::direct_function(numeric_out, scalar.data as usize as u64)?)),
         3 => {
             let s = if scalar.boolean { c"true".as_ptr() } else { c"false".as_ptr() };
             Ok(unsafe {
@@ -191,12 +182,7 @@ pub fn extract_json(payload: &[u8], ty: u32, jc: bool) -> Result<(u32, SiftAggJs
         let scalar = pg::json_scalar(payload, false)?;
         let bad = !scalar.scalar || (scalar.kind != 2 && scalar.kind != 0);
         let sp = if scalar.scalar && scalar.kind == 2 {
-            u2p(invoke::u64_ptr_u32_u64(
-                DirectFunctionCall1Coll as *mut PgNode,
-                numeric_out as *mut PgNode,
-                0,
-                scalar.data as usize as u64,
-            )?)
+            u2p(pg::direct_function(numeric_out, scalar.data as usize as u64)?)
         } else {
             ptr::null_mut()
         };
@@ -229,41 +215,31 @@ pub fn check_json_cast(payload: &[u8], ty: u32, json_cast: bool) -> Result<(), S
         let jb = pg::alloc(payload.len() as u64)?;
         unsafe { sift_pg_base::guard::copy_opt(payload.as_ptr(), jb.cast::<u8>(), payload.len()) };
         let f = match ty {
-            21 => jsonb_int2 as *mut PgNode,
-            23 => jsonb_int4 as *mut PgNode,
-            20 => jsonb_int8 as *mut PgNode,
-            16 => jsonb_bool as *mut PgNode,
-            700 => jsonb_float4 as *mut PgNode,
-            _ => jsonb_float8 as *mut PgNode,
+            21 => jsonb_int2,
+            23 => jsonb_int4,
+            20 => jsonb_int8,
+            16 => jsonb_bool,
+            700 => jsonb_float4,
+            _ => jsonb_float8,
         };
-        crate::plan::host::invoke::u64_ptr_u32_u64(DirectFunctionCall1Coll as *mut PgNode, f, 0, jb as usize as u64)?;
+        pg::direct_function(f, jb as usize as u64)?;
     } else {
         let s = jb_exc_text(payload)?;
         if !s.is_null() {
-            crate::plan::host::invoke::u64_ptr_u32_u64(
-                DirectFunctionCall1Coll as *mut PgNode,
-                text_in_fn(ty),
-                0,
-                s as usize as u64,
-            )?;
+            pg::direct_function(text_in_fn(ty), s as usize as u64)?;
         }
     }
     Ok(())
 }
 pub fn check_numeric_cast(type_id: u64, value: f64) -> Result<(), SiftError> {
     let ty = type_id as u32;
-    let num = invoke::u64_ptr_u32_u64(
-        DirectFunctionCall1Coll as *mut PgNode,
-        float8_numeric as *mut PgNode,
-        0,
-        value.to_bits(),
-    )?;
+    let num = pg::direct_function(float8_numeric, value.to_bits())?;
     let f = match ty {
-        21 => numeric_int2 as *mut PgNode,
-        23 => numeric_int4 as *mut PgNode,
-        _ => numeric_int8 as *mut PgNode,
+        21 => numeric_int2,
+        23 => numeric_int4,
+        _ => numeric_int8,
     };
-    crate::plan::host::invoke::u64_ptr_u32_u64(DirectFunctionCall1Coll as *mut PgNode, f, 0, num)?;
+    pg::direct_function(f, num)?;
     Ok(())
 }
 pub fn make_clause(
@@ -304,13 +280,7 @@ pub fn scan_keys(
                 let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
                 if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
                     *nk_p = 0;
-                } else if invoke::bool_ptr_ptr_ptr(
-                    field_pointer(zn, FD_SIFTZONEOPS_QUALS_KEYS),
-                    sq_cur,
-                    (&raw mut ks).cast(),
-                    count,
-                )? == 0
-                {
+                } else if !crate::plan::host::pg::quals_keys(zn, sq_cur, (&raw mut ks).cast(), count)? {
                     *nk_p = -1;
                 }
             }
@@ -343,22 +313,10 @@ pub fn scan_keys(
                 *nk_p = 0;
             } else {
                 let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
-                let sq = invoke::ptr_ptr_ptr_ptr_ptr(
-                    field_pointer(zn, FD_SIFTZONEOPS_COMPILE_QUALS),
-                    hp,
-                    quals.cast(),
-                    jq,
-                    context,
-                )?;
+                let sq = crate::plan::host::pg::zone_compile(zn, hp, quals.cast(), jq, context)?;
                 let ec = fd_ptr(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
-                invoke::void_ptr_ptr_ptr(field_pointer(zn, FD_SIFTZONEOPS_BIND_QUALS), hp, sq, ec)?;
-                if invoke::bool_ptr_ptr_ptr(
-                    field_pointer(zn, FD_SIFTZONEOPS_QUALS_KEYS),
-                    sq,
-                    (&raw mut ks).cast(),
-                    count,
-                )? == 0
-                {
+                crate::plan::host::pg::zone_bind(zn, hp, sq, ec)?;
+                if !crate::plan::host::pg::quals_keys(zn, sq, (&raw mut ks).cast(), count)? {
                     *nk_p = -1;
                 }
             }
@@ -380,11 +338,6 @@ pub fn set_arm_gate(context: *mut PgNode, arms: *mut PgNode, clause: *mut PgNode
         fd_set_ptr(ar, FD_SIFTAGGSCANARM_GATE, gt);
     }
     Ok(())
-}
-pub fn combine_values(function: NodeOpt<'_>, context: NodeOpt<'_>, left: f64, right: f64) -> Result<f64, SiftError> {
-    let result =
-        f64::from_bits(invoke::f64_f64_f64_ptr(function.as_ptr(), left.to_bits(), right.to_bits(), context.as_ptr())?);
-    Ok(result)
 }
 pub fn set_frame(frame: NodeOpt<'_>, range: i64, start: i64, end: i64, rows: u64) -> Result<(), SiftError> {
     let wf =
@@ -434,8 +387,9 @@ pub fn scaled_numeric(low: u64, high: i64, scale: i64) -> Result<u64, SiftError>
     Ok(result)
 }
 pub fn window_step(run: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let w = unsafe { *run.as_ptr().cast::<*mut PgNode>() };
-    Ok(crate::plan::host::invoke::bool_ptr(sift_window_step as *mut PgNode, w)?)
+    unsafe {
+        sift_pg_agg_exec::win::stream_step::sift_rs_window_step(&mut **run.as_ptr().cast::<*mut _>()).map(u64::from)
+    }
 }
 pub fn average_numeric(average: NodeOpt<'_>) -> Result<u64, SiftError> {
     let na = unsafe { &*average.as_ptr().cast::<SiftNumAvg>() };

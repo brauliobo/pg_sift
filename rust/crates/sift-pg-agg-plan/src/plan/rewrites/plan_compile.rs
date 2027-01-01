@@ -5,7 +5,6 @@
 
 use crate::ile::{safety, util};
 use crate::plan::cte::{cols_api, leaf};
-use crate::plan::host::invoke;
 use crate::plan::host::rewrite::{catalog, set};
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -33,11 +32,11 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
 
 use crate::plan::abi::rewrite::{
-    AGG_REFUSE_AGGREGATE, CAggPlan, CSiftAggCompileSnap, CSiftAggFunc, CSiftAggRel, CSiftAggResolver,
-    PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PlanInputs, REWRITE_TAG_AGGREF as TAG_AGGREF,
-    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_RELABEL as TAG_RELABEL, REWRITE_TAG_ROW_EXPR as TAG_ROW_EXPR,
-    SAGG_J_INNER_EQUI, SAGG_SRC_ELEM, SIFT_AGG_SCALE_DATUM, SVD_PG_EXPR, TAG_FUNC_EXPR, TAG_GROUPING_FUNC,
-    agg_arg_cmp_type, agg_class, agg_col_class, agg_kind_distinct, agg_kind_valued, agg_refused_at, zero_col,
+    AGG_REFUSE_AGGREGATE, CAggPlan, CSiftAggCompileSnap, CSiftAggFunc, CSiftAggRel, PVC_INCLUDE_AGGREGATES,
+    PVC_RECURSE_PLACEHOLDERS, PlanInputs, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_CONST as TAG_CONST,
+    REWRITE_TAG_RELABEL as TAG_RELABEL, REWRITE_TAG_ROW_EXPR as TAG_ROW_EXPR, SAGG_J_INNER_EQUI, SAGG_SRC_ELEM,
+    SIFT_AGG_SCALE_DATUM, SVD_PG_EXPR, TAG_FUNC_EXPR, TAG_GROUPING_FUNC, agg_arg_cmp_type, agg_class, agg_col_class,
+    agg_kind_distinct, agg_kind_valued, agg_refused_at, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
 use crate::plan::bridge::pg::{
@@ -64,7 +63,7 @@ pub fn plan_rel_impl(ap: &CAggPlan) -> Result<CSiftAggRel, SiftError> {
     ap.relation_input()
 }
 
-pub(super) fn scan_tlist_has(
+pub(crate) fn scan_tlist_has(
     tl: PgListRef<'_, sys::TargetEntry>,
     e_r: PgRef<'_, sys::Node>,
 ) -> Result<bool, SiftError> {
@@ -534,13 +533,7 @@ pub fn compile_aggs(ap: &mut CAggPlan, e: PgRef<'_, sys::Node>, order: i32) -> R
 
 fn compile_bin(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>, k: &mut CSiftAggCol) -> Result<bool, SiftError> {
     let e: *mut PgNode = e_r.as_ptr().cast();
-    let rs_fn = crate::pg::node_ptr(invoke::column_resolver()?);
-    let rs = CSiftAggResolver {
-        column: rs_fn.cast_const().cast(),
-        ctx: ptr::from_mut(ap).cast(),
-        arith_ok: false,
-        elem_relid: 0,
-    };
+    let rs = crate::plan::host::pg::plan_resolver(ptr::from_mut(ap).cast())?;
     let (ok_dt, trunc_us, date_source) = date_trunc_bin_impl(&rs, e_r, k)?;
     if ok_dt {
         let idx = ap.spec.nbins as usize;

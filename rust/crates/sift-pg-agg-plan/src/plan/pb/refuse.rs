@@ -8,7 +8,6 @@ use core::ops::{Deref, DerefMut};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
 pub use sift_plan_ir::refusal_tracker::{ArmPrice, ArmTracker, arm_detail, arm_why};
 
 #[derive(Debug)]
@@ -91,22 +90,22 @@ pub fn on_assign_count(newval: bool) {
     });
 }
 
-pub fn on_forget_cx(arg: NodeOpt<'_>) {
+pub(crate) extern "C" fn on_forget_cx(arg: *mut core::ffi::c_void) {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
-        if arg.as_ptr() == st.explain_cx.cast() {
+        if arg == st.explain_cx.cast() {
             st.explain_cx = ptr::null_mut();
             st.explained = ptr::null_mut();
             st.executed_preagg_oids.clear();
             st.executed_preagg_cx = ptr::null_mut();
             st.explaining = false;
         }
-        if arg.as_ptr() == st.arms_cx.cast() {
+        if arg == st.arms_cx.cast() {
             st.arms_cx = ptr::null_mut();
             reset_arms_state(&mut st);
             st.noticing = false;
         }
-        if arg.as_ptr() == st.watched_cx.cast() {
+        if arg == st.watched_cx.cast() {
             st.watched_cx = ptr::null_mut();
         }
         set_explain_from_state(&st);

@@ -12,7 +12,6 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set_ptr, field_pointer, list_
 use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::CSiftLookupReads;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -20,9 +19,6 @@ use sift_pg_agg_abi::externs::{ExplainPropertyBool, ExplainPropertyInteger, Expl
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
-unsafe extern "C" {
-    fn planstate_tree_walker_impl(ps: *mut c_void, cb: *mut c_void, ctx: *mut c_void) -> bool;
-}
 pub fn jpg_node_tag(n: *const PgNode) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
@@ -132,24 +128,16 @@ pub fn text_datum(
 pub fn mutate_expr(node: u64, context: &mut dyn crate::plan::join::pg::ExprMutate) -> Result<u64, SiftError> {
     pg::raw_mutate_expr(
         u2p(node),
-        join_cb(14)?,
+        crate::plan::join::pg::mutate_node,
         ptr::from_mut(&mut crate::plan::join::pg::ExprCallback::Mutate(context)).cast(),
     )
     .map(|p| p2u(p))
 }
 pub fn walk_expr(node: u64, context: &mut dyn crate::plan::join::pg::ExprWalk) -> Result<u64, SiftError> {
-    pg::raw_walk_expr(
-        u2p(node),
-        join_cb(15)?,
-        ptr::from_mut(&mut crate::plan::join::pg::ExprCallback::Walk(context)).cast(),
-    )
+    pg::raw_walk_expr(u2p(node), ptr::from_mut(&mut crate::plan::join::pg::ExprCallback::Walk(context)).cast())
 }
 pub fn walk_query(node: u64, context: &mut dyn crate::plan::join::pg::ExprWalk) -> Result<u64, SiftError> {
-    pg::raw_walk_query(
-        u2p(node),
-        join_cb(15)?,
-        ptr::from_mut(&mut crate::plan::join::pg::ExprCallback::Walk(context)).cast(),
-    )
+    pg::raw_walk_query(u2p(node), ptr::from_mut(&mut crate::plan::join::pg::ExprCallback::Walk(context)).cast())
 }
 pub fn type_cache(a: u64) -> Result<u64, SiftError> {
     let ap = pg::type_cache(a, 0x800)?;
@@ -167,9 +155,7 @@ pub fn compare_paths(a: *mut PgNode, b: *mut PgNode, c: u64, inp: &[u64]) -> Res
 }
 /// Adds the lookup reads of the children of `ps` to `reads`.
 pub fn walk_lookup_reads(ps: PgRef<'_, sys::Node>, reads: &mut CSiftLookupReads) -> Result<bool, SiftError> {
-    let (walker, reads) = (join_cb(16)?, ptr::from_mut(reads));
-    // SAFETY: `ps` is a live plan state, and the walker writes only the borrowed counters.
-    unsafe { pg_try_call(|| planstate_tree_walker_impl(ps.as_ptr().cast(), walker.cast(), reads.cast())) }
+    pg::walk_lookup_reads(ps.as_ptr().cast(), ptr::from_mut(reads).cast())
 }
 pub fn resize(a: *mut PgNode, b: u64, value0: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(if !a.is_null() { pg::resize(a, b)? } else { pg::context_alloc(value0.as_ptr(), b)? })

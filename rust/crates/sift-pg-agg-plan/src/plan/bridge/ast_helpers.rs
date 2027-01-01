@@ -4,7 +4,6 @@
 
 use crate::pg::NodeOpt;
 use crate::plan::cte::tree::WalkCtrl;
-use crate::plan::host::invoke;
 use crate::plan::host::rewrite::{set, throwing};
 use core::ffi::{c_char, c_void};
 use sift_abi::{PgList, PgNode};
@@ -21,11 +20,10 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use crate::hooks::sift_agg_preagg_has_elem_distinct;
 use crate::plan::abi::rewrite::{
     CAggPlan, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE,
-    QTW_IGNORE_RT_SUBQUERIES, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_NESTLOOP as TAG_NESTLOOP,
-    REWRITE_TAG_PHV as TAG_PHV, REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTR as TAG_RTR,
-    REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, REWRITE_TAG_VAR as TAG_VAR,
-    SAGG_J_LEFT_EQUI, SAGG_SRC_ELEM, SVD_PG_EXPR, TAG_BOOL_EXPR, TAG_GROUPING_FUNC, TAG_SETOP, TYPECACHE_EQ_OPR,
-    TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
+    QTW_IGNORE_RT_SUBQUERIES, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_PHV as TAG_PHV,
+    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTR as TAG_RTR, REWRITE_TAG_SUBLINK as TAG_SUBLINK,
+    REWRITE_TAG_VAR as TAG_VAR, SAGG_J_LEFT_EQUI, SAGG_SRC_ELEM, SVD_PG_EXPR, TAG_BOOL_EXPR, TAG_GROUPING_FUNC,
+    TAG_SETOP, TYPECACHE_EQ_OPR, TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
 };
 use crate::plan::bridge::pg::{
     bms_union, copy_object, expr_type_mod_coll, lappend, list_len, list_make1, list_make1_oid, list_nth, make_arg_list,
@@ -430,60 +428,6 @@ pub fn mapped_distinct_cells_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
         }
         Ok(pg_try_call(|| sift_agg_preagg_has_elem_distinct(ap.rel.cast()))?)
     }
-}
-
-fn stmt_walk_plan(
-    p: *mut PgNode,
-    in_nl_inner: bool,
-    visit_fn: *mut PgNode,
-    arg: *mut PgNode,
-    is_pred: bool,
-) -> Result<bool, SiftError> {
-    if p.is_null() {
-        return Ok(false);
-    }
-    sift_pg_base::pg::error::check_interrupts()?;
-    let act = if is_pred {
-        if invoke::bool_ptr_ptr(visit_fn, p, arg)? != 0 { 2 } else { 0 }
-    } else {
-        invoke::u32_ptr_bool_ptr(visit_fn, p, u64::from(in_nl_inner), arg)?
-    };
-    if act != 0 {
-        return Ok(act == 2);
-    }
-    let p1 = nodes::scan(p.cast());
-    for &c in crate::plan::host::client::ptr_list_slice(crate::pg::u64_const(p1[1])) {
-        if stmt_walk_plan(crate::pg::node_ptr(c), in_nl_inner, visit_fn, arg, is_pred)? {
-            return Ok(true);
-        }
-    }
-    if tag_of(p) == TAG_SUBQUERY_SCAN
-        && stmt_walk_plan(crate::pg::node_ptr(p1[2]), in_nl_inner, visit_fn, arg, is_pred)?
-    {
-        return Ok(true);
-    }
-    let p0 = nodes::plan(p.cast());
-    Ok(stmt_walk_plan(crate::pg::node_ptr(p0[0]), in_nl_inner, visit_fn, arg, is_pred)?
-        || stmt_walk_plan(
-            crate::pg::node_ptr(p0[1]),
-            in_nl_inner || tag_of(p) == TAG_NESTLOOP,
-            visit_fn,
-            arg,
-            is_pred,
-        )?)
-}
-
-pub fn stmt_walk_impl(stmt: *mut PgNode, visit_fn: *mut PgNode, arg: u64, is_pred: bool) -> Result<bool, SiftError> {
-    let s = nodes::planned_statement(stmt);
-    if stmt_walk_plan(s[0].cast(), false, visit_fn, crate::pg::node_ptr(arg), is_pred)? {
-        return Ok(true);
-    }
-    for &sp in crate::plan::host::client::ptr_list_slice(s[1].cast_const()) {
-        if stmt_walk_plan(crate::pg::node_ptr(sp), false, visit_fn, crate::pg::node_ptr(arg), is_pred)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// The queries directly under `q`, or only those outside its range table and CTEs.

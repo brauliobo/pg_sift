@@ -209,12 +209,8 @@ pub(super) fn card_sample_kept_buf(
 pub(crate) fn freg_create_rs(cx: sift_pg_base::pg::McxtRef<'_>) -> Result<*mut PgNode, SiftError> {
     let lim = query::pivot_filters() as u32;
     let rs = sift_rs_freg_create(lim);
-    backend::run::path_properties::freg_own(
-        cx.as_ptr().cast(),
-        rs.cast(),
-        (sift_rs_freg_drop as *const ()) as *mut PgNode,
-    )
-    .inspect_err(|_| unsafe { sift_rs_freg_drop(rs.cast()) })
+    backend::run::path_properties::freg_own(cx.as_ptr().cast(), rs.cast(), sift_rs_freg_drop)
+        .inspect_err(|_| unsafe { sift_rs_freg_drop(rs.cast()) })
 }
 pub unsafe extern "C" fn sift_freg_add(r: *mut CSiftFilterReg, canon: *const c_void, len: u32) -> c_int {
     unsafe {

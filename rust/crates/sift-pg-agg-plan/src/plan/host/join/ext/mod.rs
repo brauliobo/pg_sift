@@ -1,6 +1,3 @@
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::fields::*;
-use crate::plan::host::invoke;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::call_host;
 mod exists;
@@ -39,7 +36,7 @@ pub use crate::ile::util::{
     sift_agg_rel_open, sift_agg_rel_ordered, sift_agg_rel_owned, sift_agg_rel_sorted_by, sift_agg_session_dependent,
 };
 pub use crate::plan::bridge::shells::CSiftGraceJoin;
-pub use crate::plan::bridge::shells_spill::{sift_gjoin_create, sift_gjoin_free, sift_gjoin_set_filter};
+pub use crate::plan::bridge::shells_spill::{sift_gjoin_create, sift_gjoin_free};
 pub use crate::plan::cte::exports::{
     func_series_nonempty, sift_agg_plan_json_vars, sift_agg_plan_read_column, sift_cte_fold_consts,
     sift_cte_series_nonempty,
@@ -129,15 +126,13 @@ pub fn attribute_nulls(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
 }
 /// Reads the next batch of a source, and is false at its end.
 pub fn source_next(source: *mut PgNode, batch: *mut PgNode) -> Result<bool, SiftError> {
-    let next = field_pointer(source.cast_const().cast(), FD_SIFTAGGSOURCE_NEXT);
-    Ok(invoke::bool_ptr_ptr(next, source, batch)? != 0)
+    crate::plan::host::pg::source_next(source, batch)
 }
 pub fn source_raise(source: *mut PgNode, code: u64, detail: u64) -> Result<(), SiftError> {
-    invoke::void_ptr_int_u64(field_pointer(source.cast_const().cast(), FD_SIFTAGGSOURCE_RAISE), source, code, detail)
-        .map(drop)
+    crate::plan::host::pg::source_raise(source, code as i32, detail)
 }
 pub fn source_close(source: *mut PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(field_pointer(source.cast_const().cast(), FD_SIFTAGGSOURCE_CLOSE), source).map(drop)
+    crate::plan::host::pg::source_finish(source)
 }
 pub(crate) use crate::plan::host::inlines::sift_op_strategies as op_strategies;
 pub fn type_user_compared(a: u64) -> Result<u64, SiftError> {

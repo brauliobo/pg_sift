@@ -3,7 +3,7 @@ use crate::plan::bridge::shells::sift_star_probe;
 use crate::plan::group::node::sift_agg_group_update;
 use crate::plan::host::client::{fd_addr, fd_get, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::pg;
 use crate::plan::s1::exports::{
     sift_agg_pgexpr_derive, sift_agg_pgexpr_eval, sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open,
     sift_agg_pgexpr_renumber, sift_agg_pgexpr_vars,
@@ -15,7 +15,12 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
-    fn sift_agg_pipe_gated(p: *mut c_void, gt: *const c_void, cb: *mut c_void, arg: *mut c_void);
+    pub(crate) fn sift_agg_pipe_gated(
+        p: *mut c_void,
+        gt: *const c_void,
+        cb: sift_pg_base::callback::HostCallback,
+        arg: *mut c_void,
+    );
     fn ExecPrepareQual(qs: *mut c_void, es: *mut c_void) -> *mut c_void;
     pub(crate) fn ExecStoreVirtualTuple(sl: *mut sift_abi::HostSlot) -> *mut c_void;
 }
@@ -97,21 +102,15 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
             2 => pg_try_call(|| sift_agg_star_attach(p0.cast(), p1.cast()))?,
             3 => pg_try_call(|| sift_agg_pipe_run(p0.cast(), p1.cast(), p2.cast()))?,
             4 => pg_try_call(|| sift_agg_pipe_cells(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,
-            5 => pg_try_call(|| sift_agg_pipe_gated(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,
             7 => pg_try_call(|| sift_agg_group_update(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,
-            8 => {
-                invoke::void_ptr_ptr_ptr_ptr(a.arg0, p1, p2, p3, p4)?;
-            }
             9 => a.arg0 = star_dim(p0.cast(), a.i32s[1]).map(|d| d.cast_mut().cast())?,
             10 => pg_try_call(|| {
                 sift_star_probe(p0.cast(), p1.cast(), p2.cast());
             })?,
-            6 => a.arg0 = pg::pipe_filter(PgRef::from_raw(a.arg0), PgRef::from_raw(a.arg1), PgRef::from_raw(a.arg2))?,
             11 => {
                 a.arg0 = pg::sift_ap_raise_reader();
             }
             12 => pg::raise_error(PgRef::from_raw(a.arg0))?,
-            13 => a.arg0 = pg::own(a.arg0, a.arg1, a.arg2)?,
             14 => {
                 pg::drop_owned(a.arg0)?;
             }

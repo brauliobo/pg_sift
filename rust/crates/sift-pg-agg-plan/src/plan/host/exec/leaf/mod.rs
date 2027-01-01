@@ -1,5 +1,5 @@
 use crate::plan::host::client::{field_pointer, list_node, read};
-use crate::plan::host::{inlines, inspect, invoke, operations, pg};
+use crate::plan::host::{inlines, inspect, operations, pg};
 use crate::plan::pb::misc::cut_of_rs;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
@@ -102,14 +102,9 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
             }
             let ops = fd_ptr(srcs, FD_SIFTAGGSCANSRC_OPS);
             let pa = fd_ptr(ops, FD_SIFTSTOREOPS_PREAGG);
-            let kc = fd_ptr(pa, FD_SIFTPREAGGOPS_KEEPS_CUBES);
-            if kc.is_null() {
-                a.action = 0;
-                return Ok(true);
-            }
             let rid = fd_get(sp, FD_SIFTAGGSPEC_RELID);
             let it = fd_get(sp, FD_SIFTAGGSPEC_IS_TABLE);
-            a.action = invoke::bool_u32_bool(kc, rid, it)?;
+            a.action = u64::from(pg::keeps_cubes(pa, rid as u32, it != 0)?);
             Ok(true)
         }
         _ => Ok(false),
@@ -192,9 +187,6 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                         a.state = ptr::null_mut();
                     }
                 },
-                13 => {
-                    invoke::void_ptr_u32_u64_i64(a.state.cast(), p1.cast(), a.value, a.flags, a.index as u64)?;
-                }
                 15 => {
                     let base = a.context;
                     let rcx = fd_ptr(base.cast_const().cast(), FD_SIFTAGGPGEXPR_RESULT_CX);
@@ -410,9 +402,9 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                         (core::ptr::null_mut(), core::ptr::null_mut())
                     };
                     let sc = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
-                    let pm = fd_ptr(sc, FD_SIFTSCOPEOPS_PROBE_MEMBERS);
+                    let can_probe = fd_get(sc, FD_SIFTSCOPEOPS_PROBE_MEMBERS) != 0;
                     let sm = if !f_ix.is_null()
-                        && !pm.is_null()
+                        && can_probe
                         && unsafe { pg_try_call(|| u64::from(ActiveSnapshotSet())) }? != 0
                     {
                         unsafe {
@@ -454,18 +446,18 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                                 }
                             })
                         }?;
-                        invoke::bool_ptr_ptr_int_ptr_ptr_int_ptr_int_ptr(
-                            pm,
+                        crate::plan::host::pg::probe_members(
+                            sc,
                             f_ix,
                             sm,
-                            a.index as u64,
+                            a.index as i32,
                             snap,
                             skeys.cast(),
-                            nk as u64,
+                            nk as i32,
                             p2.cast(),
-                            a.flags,
+                            a.flags as i32,
                             p3.cast(),
-                        )? != 0
+                        )?
                     } else {
                         false
                     };

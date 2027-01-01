@@ -369,7 +369,8 @@ pub(crate) struct ApRecordInput {
 }
 pg_call!(record_input, sift_ap_record_input, (record: Borrowed, text: Borrowed, index:i64), ApRecordInput);
 pg_call!(record_value, sift_ap_record_value, (record: Borrowed, value:u64), ApRecordValue);
-pg_call!(pipe_filter, sift_ap_pipe_filter, (pipe: Borrowed, callback: Borrowed, context: Borrowed), Ptr);
+type PipeFilter = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
+pg_call!(pipe_filter, sift_ap_pipe_filter, (pipe: Ptr, callback: PipeFilter, context: Ptr), Ptr);
 pg_action!(raise_error, sift_ap_raise_error, (error: Borrowed));
 pg_call!(extra_slot, sift_ap_extra_slot, (estate:Ptr, desc:Ptr), Ptr);
 unsafe extern "C" {
@@ -453,7 +454,50 @@ pub(crate) fn json_scalar(data: &[u8], render: bool) -> Result<ApJsonScalar, Sif
     unsafe { sift_pg_base::host_result!(sift_ap_json_scalar(data.as_ptr(), data.len() as u64, render, &raw mut out)) }?;
     Ok(out)
 }
-pg_call!(parse_input, sift_ap_parse_input, (input: Ptr, text: Ptr), ApRecordValue);
+pub type InputFunction = unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64;
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct ApRegistration {
+    pub(crate) ok: u64,
+    pub(crate) id: u64,
+}
+pg_call!(register_qual,sift_ap_register_qual,(plan:Ptr,quals:Ptr),ApRegistration);
+pg_call!(scope_layout,sift_ap_scope_layout,(scope:Ptr,rel:Ptr,ord:i32,layout:Ptr),bool);
+pg_call!(base_plan,sift_ap_base_plan,(query:Ptr,text:Ptr,options:i32,params:Ptr),Ptr);
+pg_call!(plan_resolver, sift_ap_plan_resolver, (plan:Ptr), crate::plan::abi::rewrite::CSiftAggResolver);
+pub(crate) fn open_scan_source(oid: u32, table: bool) -> Result<Ptr, SiftError> {
+    let open = if table { table_open } else { index_open };
+    open(oid.into(), sift_pg_base::pg::LockMode::ACCESS_SHARE)
+}
+pub(crate) fn close_scan_source(rel: Ptr, table: bool) -> Result<(), SiftError> {
+    let close = if table { table_close } else { index_close };
+    close(rel, sift_pg_base::pg::LockMode::NO_LOCK)
+}
+pg_action!(pipe_sink, sift_ap_pipe_sink,(pipe:Ptr,batch:Ptr,keys:Ptr,args:Ptr));
+pg_call!(quals_keys, sift_ap_quals_keys, (ops: Ptr, quals: Ptr, keys: Ptr, count: Ptr), bool);
+pg_call!(zone_compile, sift_ap_zone_compile, (ops: Ptr, heap: Ptr, index_quals: Ptr, json_quals: Ptr, context: Ptr), Ptr);
+pg_action!(zone_bind, sift_ap_zone_bind, (ops: Ptr, heap: Ptr, quals: Ptr, econtext: Ptr));
+pg_action!(key_members, sift_ap_key_members, (ops: Ptr, heap: Ptr, index_rel: Ptr, ord: i32, snap: Ptr, key_type: u32, keys: Ptr, nkeys: i32, member_type: u32, quals: Ptr, nquals: i32, context: Ptr, by_key: bool, members: Ptr, router: Ptr));
+pg_action!(router_counts, sift_ap_router_counts, (ops: Ptr, router: Ptr, kept: Ptr, total: Ptr));
+pg_call!(range_prune, sift_ap_range_prune, (ops: Ptr, index_oid: u32, quals: Ptr), f64);
+pg_call!(preagg_answered, sift_ap_preagg_answered, (ops: Ptr, relid: u32, is_table: bool, spec: Ptr, quals: Ptr), f64);
+pg_call!(keeps_cubes, sift_ap_keeps_cubes, (ops: Ptr, relid: u32, is_table: bool), bool);
+pg_call!(probe_members, sift_ap_probe_members, (ops: Ptr, index_rel: Ptr, summary: Ptr, ord: i32, snap: Ptr, keys: Ptr, nkeys: i32, members: Ptr, nmembers: i32, keep: Ptr), bool);
+pg_action!(ensure_col, sift_ap_ensure_col, (ops: Ptr, col: u32));
+pg_call!(connection, sift_ap_connection, (ops: Ptr, heap: Ptr, index_rel: Ptr, fk: i16, parent: u32, key: i16, parent_index: Ptr), i32);
+pg_call!(connection_proof, sift_ap_connection_proof, (ops: Ptr, index_rel: Ptr, connection: i32, stamp: Ptr, clean: Ptr), Ptr);
+pg_call!(source_next, sift_ap_source_next, (ops: Ptr, batch: Ptr), bool);
+pg_action!(source_raise, sift_ap_source_raise, (ops: Ptr, col: i32, tag: u64));
+pg_action!(source_finish, sift_ap_source_finish, (ops: Ptr));
+pg_call!(store_schema, sift_ap_store_schema, (ops: Ptr, relid: u32, is_table: bool, schema: Ptr), bool);
+pg_call!(scope_readable, sift_ap_scope_readable, (ops: Ptr, rel: Ptr), bool);
+pg_call!(scope_count, sift_ap_scope_count, (ops: Ptr, rel: Ptr), i32);
+pg_action!(scope_topk, sift_ap_scope_topk, (ops: Ptr, root: Ptr, input_rel: Ptr, output_rel: Ptr));
+pg_action!(scope_upper, sift_ap_scope_upper, (ops: Ptr, root: Ptr, input_rel: Ptr, output_rel: Ptr, extra: Ptr));
+pg_call!(leading_attribute, sift_ap_leading_attribute, (ops: Ptr, relid: u32, is_table: bool), i32);
+pg_call!(resolve_column, sift_ap_resolve_column, (ops: Ptr, expr: Ptr, numeric: bool, column: Ptr), bool);
+pg_direct!(pub(crate) direct_function(function: InputFunction, datum: u64) -> u64 => sift_pg_agg_abi::externs::DirectFunctionCall1Coll(function,0,datum));
+pg_call!(parse_input, sift_ap_parse_input, (input: InputFunction, text: Ptr), ApRecordValue);
 pg_call!(session_zone, sift_ap_session_zone, (name: Ptr), Ptr);
 pg_call!(window_run, sift_ap_window_run, (context: Borrowed, spec: Borrowed, source: Borrowed, carry: Borrowed, emit: Borrowed, arg: Borrowed), Ptr);
 pg_action!(datebin_check, sift_ap_datebin_check, (status: u64));
@@ -478,7 +522,9 @@ pg_call!(cte_plan_context, sift_ap_cte_plan_context, (adaptive: Borrowed), Ptr);
 pg_action!(cte_memo_tables, sift_ap_cte_memo_tables, (memo: Borrowed));
 pg_call!(cte_read_enter, sift_ap_cte_read_enter, (memo: Borrowed, owner: Borrowed, cte: Borrowed), ApCteRead);
 pg_action!(cte_mark, sift_ap_cte_mark, (walk: Borrowed, owner: Borrowed, cte: Borrowed, read: Borrowed));
-pg_call!(swap_relation_stats_hook, sift_ap_cte_swap_relation_stats_hook, (hook: Ptr), Ptr);
+pub(crate) type RelationStatsHook = unsafe extern "C" fn(*mut sift_abi::HostPlannerInfo, Ptr, i16, Ptr) -> bool;
+type StatsHook = Option<RelationStatsHook>;
+pg_call!(swap_relation_stats_hook, sift_ap_cte_swap_relation_stats_hook, (hook: StatsHook), StatsHook);
 pg_action!(cte_member_col, sift_ap_cte_member_col, (plan: Borrowed, attno: i32, column: Ptr));
 pg_call!(cte_datum_resolver, sift_ap_cte_datum_resolver, (), Ptr);
 pg_call!(cte_unnest_elems, sift_ap_cte_unnest_elems, (plan: Borrowed, node: Borrowed), Ptr);

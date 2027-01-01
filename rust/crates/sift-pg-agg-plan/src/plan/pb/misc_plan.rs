@@ -207,22 +207,20 @@ pub(crate) fn union_day_shifts<'a>(
     let node = |word| unsafe { PgRef::from_raw(crate::pg::node_ptr(word)) };
     Ok(Some((node(base), values.into_iter().map(node).collect())))
 }
-pub(super) fn place_date_shift_key_rs(
-    p: NodeOpt<'_>,
+pub(crate) fn place_date_shift_key_rs(
+    plan: &mut crate::plan::abi::rewrite::CAggPlan,
     out_e: NodeOpt<'_>,
     group_exprs: NodeOpt<'_>,
-    has_var: *mut PgNode,
-    add_var: *mut PgNode,
 ) -> Result<bool, SiftError> {
+    let context = core::cell::RefCell::new(plan);
     let Some(out) = super::typed::<sys::Node>(out_e) else {
         return Ok(false);
     };
     if matches!(out.tag(), NodeTag::T_Var | NodeTag::T_Const) {
         return Ok(false);
     }
-    let context = backend::run::path_properties::ShiftContext { plan: p.as_ptr(), has_var, add_var };
     let _ext = PtRestHost::bind(|op, a, b, c, _, _, ints| match op {
-        1 => backend::run::path_properties::shift_plan(&context),
+        1 => backend::run::path_properties::shift_plan(core::ptr::from_ref(&**context.borrow()).cast()),
         2 => Ok([
             backend::run::path_properties::in_date_range(
                 crate::pg::node_ptr(a),
@@ -241,7 +239,13 @@ pub(super) fn place_date_shift_key_rs(
             0,
         ]),
         4 => Ok([
-            u64::from(backend::run::path_properties::place_keys(&context, a as *mut PgNode, b as *mut PgNode)?),
+            u64::from(unsafe {
+                backend::run::path_properties::place_keys(
+                    &mut context.borrow_mut(),
+                    sift_pg_base::pg::planner::live(crate::pg::node_ptr(a))?,
+                    PgRef::from_raw(crate::pg::node_ptr(b).cast()),
+                )?
+            }),
             0,
             0,
             0,

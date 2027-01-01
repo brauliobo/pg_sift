@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<406> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<401> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -274,8 +274,8 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<406> = sift_pg_base
     crate::plan::expr::lower::sift_agg_vexpr_compile as *const (),
     crate::plan::expr::lower::sift_agg_vexpr_filter as *const (),
     crate::plan::expr::lower::sift_agg_vexpr_quals as *const (),
-    crate::plan::bridge::shells::sift_asof_open as *const (),
-    crate::plan::bridge::shells::sift_asof_probe as *const (),
+    crate::plan::s1::exports::sift_vn_rewrite_aggs_opts as *const (),
+    crate::plan::expr::vector_runtime::vx_ext_cast_to_datum as *const (),
     crate::plan::join::batch_pipe::sift_batch_register as *const (),
     crate::plan::order::bsort_cursor::sift_bsort_begin_raw as *const (),
     crate::plan::order::bsort_cursor::sift_bsort_begin_tuple as *const (),
@@ -294,7 +294,7 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<406> = sift_pg_base
     crate::plan::order::bsort::sift_bsort_spilled_bytes as *const (),
     crate::plan::node::callbacks::sift_ca_agg_batch_next as *const (),
     crate::plan::node::callbacks::sift_ca_agg_group_next as *const (),
-    crate::plan::order::osa::sift_ca_osa_hold_pair as *const (),
+    crate::plan::expr::numeric::sift_vn_prefix_of as *const (),
     crate::plan::group::node::sift_ca_shape_merge as *const (),
     crate::plan::pb::exports::sift_card_estimate as *const (),
     crate::plan::cte::exports::sift_cte_float_agg_ok as *const (),
@@ -348,8 +348,8 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<406> = sift_pg_base
     crate::plan::join::pg::sift_rs_join_cscan_exec as *const (),
     crate::plan::join::pg::sift_rs_join_cscan_plan as *const (),
     crate::plan::dim::lateral_memo::sift_rs_lat_memo_take_stats as *const (),
-    crate::plan::rewrites::plan::sift_rs_pl_rest_ds_add_var as *const (),
-    crate::plan::rewrites::plan::sift_rs_pl_rest_ds_has_var as *const (),
+    crate::plan::expr::vector_runtime::vx_ext_cmp_numeric as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_ec_equates as *const (),
     crate::plan::tail::order_paths::sift_rs_pl_rest_order_pathlist as *const (),
     crate::plan::rewrites::plan::sift_rs_pl_rest_plan_path as *const (),
     crate::plan::ir::extract_grain::sift_rs_plan_distinct_walker_node as *const (),
@@ -402,9 +402,4 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<406> = sift_pg_base
     crate::plan::unnest::pairs_emit::sift_un_pair_buf_push as *const (),
     crate::plan::unnest::pairs::sift_un_pairs_new as *const (),
     crate::plan::unnest::pairs::sift_un_setup as *const (),
-    crate::plan::expr::numeric::sift_vn_prefix_of as *const (),
-    crate::plan::s1::exports::sift_vn_rewrite_aggs_opts as *const (),
-    crate::plan::expr::vector_runtime::vx_ext_cast_to_datum as *const (),
-    crate::plan::expr::vector_runtime::vx_ext_cmp_numeric as *const (),
-    sift_pg_agg_plan::plan::join::search::exports::sift_agg_ec_equates as *const (),
 ]);

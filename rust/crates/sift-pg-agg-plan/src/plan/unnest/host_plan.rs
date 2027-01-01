@@ -1,14 +1,14 @@
 use crate::ile::keys_src::{rel_sources, sift_agg_plan_bind};
 use crate::ile::unique_key::{UniqueIndexKey, rel_unique_on_impl};
 use crate::ile::util::rel_card_view_impl;
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, node_ptr};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
 use crate::plan::cost::model::SiftCardStatsView;
 use crate::plan::host::client::{fd_get, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::fields::*;
-use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::host::{inspect, pg};
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::rewrites::plan_paths::add_join_path_impl;
 use crate::plan::unnest::host::{UNNEST_TAG_LIST as TAG_LIST, requests};
@@ -127,7 +127,7 @@ where
             continue;
         }
         let p = new_plan(root, fact, input_rel, out_rel)?;
-        let source: *mut PgNode = node_ptr(invoke::source_open(info.relid.into(), info.is_table.into())?);
+        let source: *mut PgNode = pg::open_scan_source(info.relid, info.is_table)?;
         let step = (|| -> Result<bool, SiftError> {
             // SAFETY: `p`, the entry of `sources` and the opened `source` are live for this step.
             let bound = unsafe {
@@ -139,7 +139,7 @@ where
             }
             Ok(true)
         })();
-        let closed = invoke::source_close(source.cast(), info.is_table.into());
+        let closed = pg::close_scan_source(source, info.is_table);
         // SAFETY: `p` was allocated by `new_plan` above and is not used after `step` ends.
         let freed = unsafe { mcxt_pfree(p.cast()) };
         let more = step?;
@@ -290,21 +290,12 @@ pub fn pipe_run(pipe: *mut CSiftAggPipe, out: *const *mut CSiftVec, bs: *mut CSi
     r.execute()?;
     Ok(())
 }
-pub fn pipe_gated(
+crate::plan::host::pg::pg_direct!(pub pipe_gated(
     pipe: *mut CSiftAggPipe,
     g: *const CSiftAggPipeGate,
     cb: unsafe extern "C" fn(*mut c_void),
-    arg: NodeOpt<'_>,
-) -> Result<(), SiftError> {
-    let mut r = requests::PipeExec::default();
-    r.i32s[0] = 5;
-    r.arg0 = pipe.cast();
-    r.arg1 = g as *mut PgNode;
-    r.arg2 = (cb as *mut u8).cast();
-    r.arg3 = arg.as_ptr();
-    r.execute()?;
-    Ok(())
-}
+    arg: NodeOpt<'_>
+) -> () => crate::plan::host::exec::runtime::sift_agg_pipe_gated(pipe.cast(), g.cast(), cb, arg.as_ptr().cast()));
 pub fn agg_key_unique_on<T>(rel: PgRef<'_, T>, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
     // SAFETY: `rel` is a live planner relation and `keys` holds the given number of keys.
     unsafe { rel_unique_on_impl(sift_pg_base::pg::planner::live(rel.as_ptr())?, &UniqueIndexKey::read(keys)) }

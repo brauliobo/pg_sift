@@ -547,7 +547,7 @@ struct ProbedRel {
 #[derive(Default)]
 struct ProbeOnceState {
     active: bool,
-    prev_hook: Option<NonNull<core::ffi::c_void>>,
+    prev_hook: Option<host_pg::RelationStatsHook>,
     mcxt: Option<NonNull<sift_abi::HostMemCtx>>,
     subquery: Option<(NonNull<MaybeUninit<pg_sys::VariableStatData>>, Option<NonNull<pg_sys::PlannerInfo>>)>,
     probed: Vec<(u32, ProbedRel)>,
@@ -563,11 +563,11 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mcxt = expressions::current_context()?;
-    let prev = host_pg::swap_relation_stats_hook(probe_once_relation_stats as *const () as *mut PgNode)?;
+    let prev = host_pg::swap_relation_stats_hook(Some(probe_once_relation_stats))?;
     PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
         st.active = true;
-        st.prev_hook = NonNull::new(prev.cast());
+        st.prev_hook = prev;
         st.mcxt = NonNull::new(mcxt.cast());
         st.subquery = None;
         st.probed.clear();
@@ -589,7 +589,7 @@ pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
         Some(ph)
     });
     if let Some(ph) = prev {
-        host_pg::swap_relation_stats_hook(ph.map_or(ptr::null_mut(), |hook| hook.as_ptr().cast()))?;
+        host_pg::swap_relation_stats_hook(ph)?;
     }
     Ok(())
 }

@@ -64,7 +64,7 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         });
         FIRST_STATES.with(|m| m.borrow_mut().insert(node as usize, st));
         if !qcx.is_null() {
-            pg_mcxt_register(qcx.cast(), first_qcx_drop_cb, PgRef::from_raw(node.cast()))?;
+            pg_mcxt_register(qcx.cast(), first_qcx_drop_cb, node.cast())?;
         }
         Ok(())
     });

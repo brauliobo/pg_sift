@@ -58,13 +58,15 @@ pub(crate) struct RustGenSort {
 struct SortRunHost<'a> {
     ag: *mut CAggGen,
     s: &'a mut RustGenSort,
-    each_fn: *mut u8,
-    each_arg: *mut u8,
+    emit: Option<&'a mut dyn FnMut(u32, u64, i64) -> Result<(), SiftError>>,
     accs: &'a [*mut Acc],
     args: Vec<u64>,
     nulls: Vec<bool>,
 }
 impl SortRunHost<'_> {
+    fn emit(&mut self, sid: u32, value: u64, count: i64) -> Result<(), SiftError> {
+        self.emit.as_mut().ok_or_else(|| SiftError::invariant("sort iteration requires an emitter"))?(sid, value, count)
+    }
     fn acc_ptr(&self, sid: u32) -> *mut Acc {
         self.accs[sid as usize]
     }
@@ -280,8 +282,7 @@ impl GenSortHost for SortRunHost<'_> {
     }
     fn emit_each_f8(&mut self, sid: u32, val: f64) -> Result<(), SiftError> {
         let d = executor::float8(f64::from_bits(val.to_bits()))?;
-        let _ = executor::emit_group(self.each_fn.cast(), self.each_arg.cast(), u64::from(sid), d, 1)?;
-        Ok(())
+        self.emit(sid, d, 1)
     }
     fn emit_each_slot(&mut self, sid: u32) -> Result<(), SiftError> {
         let cnt = if self.s.weighted { executor::slot_value(self.s.get.cast(), 2)?.0 } else { 1 };
@@ -290,8 +291,7 @@ impl GenSortHost for SortRunHost<'_> {
         } else {
             executor::slot_value(self.s.get.cast(), (self.s.base + 1) as u64 as i64)?.0
         };
-        let _ = executor::emit_group(self.each_fn.cast(), self.each_arg.cast(), u64::from(sid), v, cnt as i64)?;
-        Ok(())
+        self.emit(sid, v, cnt as i64)
     }
 }
 pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> {
@@ -479,8 +479,7 @@ pub fn gensort_put_weighted(
             let mut host = SortRunHost {
                 ag: core::ptr::null_mut(),
                 s,
-                each_fn: core::ptr::null_mut(),
-                each_arg: core::ptr::null_mut(),
+                emit: None,
                 accs: &[],
                 args: Vec::new(),
                 nulls: Vec::new(),
@@ -516,32 +515,20 @@ pub unsafe fn gensort_drain(ag: u64, ga: u64, s_u64: u64, accs: &[*mut Acc]) -> 
             init_nulls[k] = a.knull;
         }
         let mut st = core::mem::replace(&mut s.state, GenSortState::new(sift_col_am::gen_sort::NewArgs::default()));
-        let mut host = SortRunHost {
-            ag: ptr_from_u64(ag),
-            s,
-            each_fn: core::ptr::null_mut(),
-            each_arg: core::ptr::null_mut(),
-            accs,
-            args: init_args,
-            nulls: init_nulls,
-        };
+        let mut host = SortRunHost { ag: ptr_from_u64(ag), s, emit: None, accs, args: init_args, nulls: init_nulls };
         let res = st.drain(&mut host, accs.len() as u32);
         host.s.state = st;
         res
     }
 }
-pub fn gensort_each(s_u64: u64, each_fn: u64, each_arg: u64) -> Result<(), SiftError> {
-    let s = unsafe { &mut *ptr_from_u64::<RustGenSort>(s_u64) };
+pub fn gensort_each(
+    s: core::ptr::NonNull<c_void>,
+    emit: &mut dyn FnMut(u32, u64, i64) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let s = unsafe { s.cast::<RustGenSort>().as_mut() };
     let mut st = core::mem::replace(&mut s.state, GenSortState::new(sift_col_am::gen_sort::NewArgs::default()));
-    let mut host = SortRunHost {
-        ag: core::ptr::null_mut(),
-        s,
-        each_fn: ptr_from_u64(each_fn),
-        each_arg: ptr_from_u64(each_arg),
-        accs: &[],
-        args: Vec::new(),
-        nulls: Vec::new(),
-    };
+    let mut host =
+        SortRunHost { ag: core::ptr::null_mut(), s, emit: Some(emit), accs: &[], args: Vec::new(), nulls: Vec::new() };
     let res = st.each(&mut host);
     host.s.state = st;
     res

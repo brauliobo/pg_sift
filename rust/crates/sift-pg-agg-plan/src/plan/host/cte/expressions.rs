@@ -98,23 +98,6 @@ pub(crate) fn runs_agg(node: *mut sift_abi::PgNode, other: *mut sift_abi::PgNode
     let ap = ApCtePredicate { node: node.cast(), context: other.cast(), ..Default::default() };
     predicate(ap, operations::runs_agg)
 }
-pub(crate) fn relation_stats(
-    node: *mut sift_abi::PgNode,
-    other: *mut sift_abi::PgNode,
-    third: *mut sift_abi::PgNode,
-    fourth: u64,
-    fifth: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    let ap = ApCtePredicate {
-        node: node.cast(),
-        context: other.cast(),
-        argument: third.cast(),
-        result: fifth.cast(),
-        attribute: fourth as i64,
-        ..Default::default()
-    };
-    predicate(ap, operations::relation_stats)
-}
 pub(crate) fn json_features(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ops = ap_host::fd_ptr(node, fields::FD_AGGPLAN_OPS);
     let features = inspect::features(ops);

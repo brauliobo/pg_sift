@@ -49,10 +49,6 @@ pub fn btree_strategy_function(a0: NodeOpt<'_>, a1: u64, a2: u64, a3: u64) -> Re
     pack!(ap, p = [a0.as_ptr()], u[1] = [a1, a2, a3], i = [3]);
     Ok(op_e(operations::star_exec, 2, ap)?.action)
 }
-pub fn on_reset(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(), SiftError> {
-    let _ = pg::on_reset(a0.as_ptr(), a2.as_ptr(), a1.as_ptr())?;
-    Ok(())
-}
 pub fn set_starlazy_spec_qual_nodes_fields(
     a0: NodeOpt<'_>,
     a1: *mut PgNode,

@@ -239,11 +239,7 @@ pub unsafe fn lazy_shared_bind(
             }
         });
         if !found {
-            let _ = star_lazy::on_reset(
-                PgRef::from_raw(qcx),
-                estate,
-                PgRef::from_raw((lazy_shared_reg_gone as *const ()) as *mut PgNode),
-            )?;
+            crate::plan::node::pg_mcxt_register(qcx.cast(), lazy_shared_reg_gone, estate.as_ptr())?;
         }
         let (mut chosen, mut hit, mut pay_mask) = (0u64, false, 0u32);
         let mut pay_map = [0i8; STAR_MAX_PAY];

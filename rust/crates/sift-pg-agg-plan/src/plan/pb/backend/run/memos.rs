@@ -11,7 +11,7 @@ use crate::plan::abi::scope::CSiftScopeLeg;
 use crate::plan::host::client::{fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::scope::run::sift_scope_legs_find;
-use crate::plan::host::{invoke, pg, snapshot};
+use crate::plan::host::{pg, snapshot};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, PgNode, SiftErrBuf, SiftStatus};
@@ -181,12 +181,9 @@ pub(crate) fn find_legs(
     legs: &mut [CSiftScopeLeg; 2],
 ) -> Result<(i32, bool), SiftError> {
     *legs = Default::default();
-    let found = invoke::int_ptr_int_ptr(
-        sift_scope_legs_find as *mut PgNode,
-        index.as_ptr().cast(),
-        scope as u64,
-        legs.as_mut_ptr().cast(),
-    )?;
+    let found = unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_scope_legs_find(index.as_ptr().cast(), scope, legs.as_mut_ptr().cast()))
+    }? as u64;
     let mut valid = false;
     call_host(|err| sift_ap_legs_memo_valid(generation, &mut valid, err))?;
     Ok((found as i64 as i32, valid))

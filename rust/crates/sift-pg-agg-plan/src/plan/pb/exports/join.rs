@@ -122,21 +122,15 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
     l: *mut sift_abi::HostRelOptInfo,
     s: *mut PgNode,
     ao: *mut i16,
-    cb: *mut PgNode,
+    cb: crate::plan::pb::range_win::PeriodCost,
     cx: *mut sift_abi::HostMemCtx,
     wd: *mut f64,
     cs: *mut f64,
 ) -> bool {
     planner_entry(|| {
         // SAFETY: the C caller passes the planner state, one of its relations, a spec or NULL and a callback.
-        let (root, rel, spec, cb, cx) = unsafe {
-            (
-                PgRef::from_raw(r),
-                PgRef::from_raw(l),
-                s.cast::<CSiftAggSpec>().as_ref(),
-                PgRef::from_raw(cb.cast()),
-                PgRef::from_raw(cx.cast()),
-            )
+        let (root, rel, spec, cx) = unsafe {
+            (PgRef::from_raw(r), PgRef::from_raw(l), s.cast::<CSiftAggSpec>().as_ref(), PgRef::from_raw(cx.cast()))
         };
         let Some(spec) = spec else {
             return Ok(false);
@@ -170,9 +164,6 @@ pub unsafe extern "C" fn sift_agg_scope_spec_unpack(pk: *mut PgList) -> *mut sif
 }
 pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
     planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s))
-}
-pub unsafe extern "C" fn sift_agg_marker_joins(p: *mut crate::plan::abi::rewrite::CAggPlan) {
-    planner_entry(|| crate::plan::pb::scope::marker_joins_rs(unsafe { PgRef::from_raw(p.cast()) }))
 }
 pub unsafe extern "C" fn sift_agg_marker_pack(m: *mut sift_abi::handles::SiftAggMarker) -> *mut PgList {
     planner_entry(|| {

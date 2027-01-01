@@ -627,12 +627,12 @@ pub unsafe fn sift_un_late_row_gate(
         g.raise_groups = col >= 0;
         if !g.raise_groups {
             let mut ctx = PairsRaiseCtx { di, read };
-            let mut fr = requests::PipeExec::default();
-            fr.i32s[0] = 6;
-            fr.arg0 = ptr::from_ref(pipe).cast_mut().cast();
-            fr.arg1 = (pairs_slot_raising_cb as *mut u8).cast();
-            fr.arg2 = (&raw mut ctx).cast();
-            g.filter_col = fr.execute()?.arg0.cast();
+            g.filter_col = crate::plan::host::pg::pipe_filter(
+                ptr::from_ref(pipe).cast_mut().cast(),
+                pairs_slot_raising_cb,
+                (&raw mut ctx).cast(),
+            )?
+            .cast();
         }
         Ok((g, lazy_out))
     }

@@ -118,7 +118,7 @@ fn pg_expr_walk<'a>(
         return Ok(hit);
     }
     let mut ctx = PlannerCallback { visit };
-    Ok(pg::walk_expr(raw, run::ap_pb_walk_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast())? != 0)
+    Ok(pg::walk_expr(raw, run::ap_pb_walk_tramp, (&raw mut ctx).cast())? != 0)
 }
 fn pg_query_walk<'a>(
     q: PgRef<'a, sys::Query>,
@@ -126,8 +126,7 @@ fn pg_query_walk<'a>(
     visit: &mut dyn FnMut(Expr<'a>) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let mut ctx = PlannerCallback { visit };
-    Ok(pg::walk_query(q.as_ptr().cast(), run::ap_pb_walk_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast(), flags)?
-        != 0)
+    Ok(pg::walk_query(q.as_ptr().cast(), run::ap_pb_walk_tramp, (&raw mut ctx).cast(), flags)? != 0)
 }
 fn pg_expr_mut<'a>(
     node: Expr<'a>,

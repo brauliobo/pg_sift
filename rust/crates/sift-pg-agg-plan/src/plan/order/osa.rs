@@ -3,7 +3,7 @@ use crate::hooks::sift_cache_cx_bytes;
 use crate::pg::NodeOpt;
 use crate::plan::node::ca::{self, GenInfoOp};
 use crate::plan::node::{FLOAT8OID, pg_free, pg_mcxt_create, rs_void};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, PgNode};
@@ -211,25 +211,18 @@ pub(crate) fn osa_shippable(a: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<bool,
     Ok(ca::eval(ca::EvalOp::OsaEligible(a))?.0)
 }
 
-pub unsafe extern "C" fn sift_ca_osa_hold_pair(arg: *mut c_void, sid: u32, value: usize, count: i64) {
-    // SAFETY: `agg_osa_hold` registered `PgOwned<RsOsaHeld>` as `arg`.
-    unsafe {
-        rs_void(|| {
-            let mut owned = PgOwned::<RsOsaHeld>::from_opaque(arg)?;
-            let h = owned.get().ok_or_else(|| SiftError::invariant("osa held state already released"))?;
-            if h.rs.note_pair_start(sid) {
-                let pos = h.pairs.position()?;
-                h.rs.set_pos(sid, pos.part, pos.at, None);
-            }
-            let (buf, len) = ca::serialize(h.typbyval, ca::SerializeOut::Alloc, i32::from(h.typlen), value as u64)?;
-            let write_res: Result<(), SiftError> = (|| {
-                h.pairs.write_all(&[PairHead { count, len: len as u32 }])?;
-                h.pairs.write(opt_slice(buf, len as usize))
-            })();
-            pg_free(buf.cast());
-            write_res
-        });
+fn hold_pair(h: &mut RsOsaHeld, sid: u32, value: u64, count: i64) -> Result<(), SiftError> {
+    if h.rs.note_pair_start(sid) {
+        let pos = h.pairs.position()?;
+        h.rs.set_pos(sid, pos.part, pos.at, None);
     }
+    let (buf, len) = ca::serialize(h.typbyval, ca::SerializeOut::Alloc, i32::from(h.typlen), value)?;
+    let write_res: Result<(), SiftError> = (|| {
+        h.pairs.write_all(&[PairHead { count, len: len as u32 }])?;
+        h.pairs.write(unsafe { opt_slice(buf, len as usize) })
+    })();
+    pg_free(buf.cast());
+    write_res
 }
 
 pub(crate) unsafe fn osa_hold_impl(
@@ -249,7 +242,7 @@ pub(crate) unsafe fn osa_hold_impl(
         cx_ref.switch(|| -> Result<(), SiftError> {
             let pairs = SpillFile::for_query()?;
             let tc = ca::type_info(info.oid2, None)?;
-            let h = cx_ref.own(RsOsaHeld {
+            let mut h = cx_ref.own(RsOsaHeld {
                 cx,
                 pairs,
                 typlen: tc.index0 as i16,
@@ -260,7 +253,11 @@ pub(crate) unsafe fn osa_hold_impl(
             if !info.arg1.is_null() {
                 mode_spill_res(PgRef::from_raw(ga.cast()))?;
             }
-            ca::each_acc(&*ga.cast(), h)
+            let sort = crate::plan::host::client::fd_ptr(ga.cast(), crate::plan::host::fields::FD_AGGGENAGG_SORT);
+            let sort =
+                core::ptr::NonNull::new(sort.cast()).ok_or_else(|| SiftError::invariant("missing ordered-set sort"))?;
+            let held = h.get().ok_or_else(|| SiftError::invariant("osa held state already released"))?;
+            sift_pg_agg_exec::host::gensort_each(sort, &mut |sid, value, count| hold_pair(held, sid, value, count))
         })
     }
 }

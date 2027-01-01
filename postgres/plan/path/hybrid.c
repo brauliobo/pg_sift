@@ -332,7 +332,6 @@ ap_s1_cb3(uint32 entry, uint64 a0, uint64 a1, uint64 a2, int64 i0)
 }
 
 static bool ap_s1_sq_next(SiftAggSource *s, SiftAggBatch *out) { return ap_s1_cb3(117, SIFT_U64_PTR(((ApS1QualSource *) s)->inner), SIFT_U64_PTR(((ApS1QualSource *) s)->rs), SIFT_U64_PTR(out), 0) != 0; }
-static const SiftVec *ap_s1_sq_held_col(void *arg, const SiftAggInCol *col) { return AP_U2P(ap_s1_cb3(118, SIFT_U64_PTR(arg), 0, 0, col->attno)); }
 static void ap_s1_sq_skip(SiftAggSource *s, const int64 *pk, const bool *pn) { if (((ApS1QualSource *) s)->inner->skip) ((ApS1QualSource *) s)->inner->skip(((ApS1QualSource *) s)->inner, pk, pn); }
 static bool ap_s1_sq_fetch(SiftAggSource *s, uint64 tag, const AttrNumber *a, int n, Datum *v, bool *nu) { return ((ApS1QualSource *) s)->inner->fetch(((ApS1QualSource *) s)->inner, tag, a, n, v, nu); }
 static void ap_s1_sq_close(SiftAggSource *s) { ((ApS1QualSource *) s)->inner->close(((ApS1QualSource *) s)->inner); }
@@ -430,12 +429,9 @@ ap_d_s1_plan(ApStarPlan *a)
 
 		*q = (ApS1QualSource) {.src = {.next = ap_s1_sq_next, .skip = inner->skip ? ap_s1_sq_skip : NULL, .fetch = ap_s1_sq_fetch, .close = ap_s1_sq_close}, .inner = inner, .rs = p2};
 		a->plan = &q->src;
-		a->input = (void *) ap_s1_sq_held_col;
 	} else if (sub == 10) {
 		if (a->kind == 10)
 			a->action = sift_agg_vexpr_filter((SiftVexprCtx *) p0, (const SiftAggVexpr *) p1, &(SiftAggBatch) {.n = (uint16) a->value, .col = (SiftVec *) p2, .mask = (const uint64 *) p3}, (uint64 *) a->relation);
-		else if (a->kind == 12)
-			a->plan = (void *) ((SiftAggBqCol) p1)(p2, &((const SiftAggInput *) p0)->col[a->value]);
 		else {
 			SiftAggCol	col = sift_agg_vatt_is_json((AttrNumber) a->attribute) ? sift_agg_spec_vatt_col((const SiftAggSpec *) p0, (AttrNumber) a->attribute, (Oid) a->value, 0) : sift_agg_elem_vatt_col((AttrNumber) a->attribute, (Oid) a->value);
 
@@ -588,10 +584,10 @@ ap_explain_prepared(const ExecuteStmt *es, const char *sql, void **out, int64 *n
 static void
 ap_define_refusal_gucs(void)
 {
-	sift_xact_callback((XactCallback) sift_ap_pb_cb(1), NULL);
-	sift_subxact_callback((SubXactCallback) sift_ap_pb_cb(2), NULL);
-	DefineCustomBoolVariable("sift.explain_refusals", "Reports as a notice why a query kept the normal plan instead of Custom Scan (SiftAgg): the first reason each candidate path gave up for.", NULL, &sift_refuse_notice, false, PGC_USERSET, 0, NULL, (GucBoolAssignHook) sift_ap_pb_cb(3), NULL);
-	DefineCustomBoolVariable("sift.count_refusals", "Counts in sift.stats() why queries kept the normal plan (refused.<slug>, limit.<id>), without the notice of sift.explain_refusals.", NULL, &sift_refuse_count, false, PGC_SUSET, 0, NULL, (GucBoolAssignHook) sift_ap_pb_cb(4), NULL);
+	sift_xact_callback(ap_pb_forget_arms_xact, NULL);
+	sift_subxact_callback(ap_pb_forget_arms_subxact, NULL);
+	DefineCustomBoolVariable("sift.explain_refusals", "Reports as a notice why a query kept the normal plan instead of Custom Scan (SiftAgg): the first reason each candidate path gave up for.", NULL, &sift_refuse_notice, false, PGC_USERSET, 0, NULL, ap_pb_assign_notice, NULL);
+	DefineCustomBoolVariable("sift.count_refusals", "Counts in sift.stats() why queries kept the normal plan (refused.<slug>, limit.<id>), without the notice of sift.explain_refusals.", NULL, &sift_refuse_count, false, PGC_SUSET, 0, NULL, ap_pb_assign_count, NULL);
 }
 
 static PlannedStmt *
@@ -607,7 +603,7 @@ ap_planner_hook(Query *parse, const char *sql, int cursor_options, ParamListInfo
 static List *
 ap_cte_mark_scannable(Query *query, CteWalk *w)
 {
-	ScanWalk	sc = {.memo = w->memo, .rewrite = w, .mark_cte = (void (*) (Query *, CommonTableExpr *, CteRead *, CteWalk *)) sift_ap_pb_cb(6)};
+	ScanWalk	sc = {.memo = w->memo, .rewrite = w, .mark_cte = ap_pb_mark_cte_cb};
 
 	sift_cte_reads_scannable_walker((Node *) query, &sc);
 	return w->memo->with_queries;
@@ -689,17 +685,13 @@ AP_PG_CALL(sift_ap_legs_memo_next, (int *slot, SiftErrBuf *err),
 
 AP_PG_CALL(sift_ap_cte_index_relation, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = SIFT_U64_PTR(sift_col_is_index((Relation) a->node) ? sift_col_plan_rel((Relation) a->node) : NULL))
 AP_PG_CALL(sift_ap_cte_runs_agg, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = ((ApAdaptiveCx *) a->node)->runs_agg((const PlannedStmt *) a->context))
-AP_PG_CALL(sift_ap_cte_relation_stats, (ApCtePredicate *a, SiftErrBuf *err),
-	a->predicate = ((get_relation_stats_hook_type) a->node)(
-		(PlannerInfo *) a->context, (RangeTblEntry *) a->argument,
-		(AttrNumber) a->attribute, (VariableStatData *) a->result))
 AP_PG_CALL(sift_ap_cte_column_scale, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = ap_cte_column_scale(AP_C(AggPlan, a->node), a->attribute))
 AP_PG_CALL(sift_ap_cte_plan, (void *ac, void *query, void *plain, void **out, SiftErrBuf *err), *out = ap_cte_plan(ac, query, plain))
 AP_PG_CALL(sift_ap_cte_plan_context, (void *ac, void **out, SiftErrBuf *err), *out = ((ApAdaptiveCx *) ac)->cx)
 AP_PG_CALL(sift_ap_cte_memo_tables, (void *memo, SiftErrBuf *err), ap_cte_memo_tables(memo))
 AP_PG_CALL(sift_ap_cte_read_enter, (void *memo, void *owner, void *cte, ApCteRead *out, SiftErrBuf *err), *out = ap_cte_read_enter(memo, owner, cte))
 AP_PG_CALL(sift_ap_cte_mark, (void *walk, void *owner, void *cte, void *read, SiftErrBuf *err), ((ScanWalk *) walk)->mark_cte(owner, cte, read, ((ScanWalk *) walk)->rewrite))
-AP_PG_CALL(sift_ap_cte_swap_relation_stats_hook, (void *hook, void **out, SiftErrBuf *err), (*out = (void *) get_relation_stats_hook, get_relation_stats_hook = (get_relation_stats_hook_type) hook))
+AP_PG_CALL(sift_ap_cte_swap_relation_stats_hook, (get_relation_stats_hook_type hook, get_relation_stats_hook_type *out, SiftErrBuf *err), (*out = get_relation_stats_hook, get_relation_stats_hook = hook))
 AP_PG_CALL(sift_ap_cte_member_col, (void *plan, int32 attno, void *column, SiftErrBuf *err), *AP_M(SiftAggCol, column) = sift_agg_member_col(&AP_M(AggPlan, plan)->spec, (AttrNumber) attno))
 AP_PG_CALL(sift_ap_cte_datum_resolver, (void **out, SiftErrBuf *err), *out = (void *) ap_resolve_datum_col_c)
 AP_PG_CALL(sift_ap_cte_unnest_elems, (void *plan, void *node, void **out, SiftErrBuf *err), *out = ap_unnest_elem_mut(node, &(ApUnnestMutCx) {plan, 0}))

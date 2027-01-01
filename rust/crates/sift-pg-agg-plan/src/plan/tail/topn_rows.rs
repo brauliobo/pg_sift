@@ -5,7 +5,7 @@ use crate::hooks::projection_scan_offered;
 use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr};
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_table_qual_cost, source_price};
-use crate::ile::safety::{agg_planned_expr_may_raise, agg_planned_qual_may_raise};
+use crate::ile::safety::{planned_expr_may_raise_after_impl, planned_expr_may_raise_impl};
 use crate::ile::util::rel_row_frac_impl;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
@@ -27,7 +27,7 @@ use crate::plan::consts::SIFT_OPEN_OPS;
 use crate::plan::cte::cols_api;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{invoke, rewrite as nodes, snapshot};
+use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::join::pg::{p_u64, u64_pm};
 use crate::plan::join::plan::lookup::join_rows_paths;
 use crate::plan::join::search::exports::join_cut_rels;
@@ -182,12 +182,12 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                     out[0] = strip_safe_json_casts(ptr::from_ref(ap_ro).cast(), crate::pg::node_ptr(a))? as usize as u64
                 }
                 11 => {
-                    let f = if b == 1 {
-                        agg_planned_qual_may_raise as *mut PgNode
+                    let node = crate::pg::node_ptr(a);
+                    out[0] = u64::from(if b == 1 {
+                        planned_expr_may_raise_after_impl(ap_ro.root.cast(), node, ptr::null_mut())?
                     } else {
-                        agg_planned_expr_may_raise as *mut PgNode
-                    };
-                    out[0] = invoke::bool_ptr_ptr(f, ap_ro.root.cast(), crate::pg::node_ptr(a))?;
+                        planned_expr_may_raise_impl(ap_ro.root.cast(), node)?
+                    });
                 }
                 12 => {
                     let qc = catalog::qual_cost(crate::pg::node_ptr(a), ap_ro.root.cast())?;

@@ -457,9 +457,3 @@ pub fn gen_info(op: GenInfoOp<'_>) -> Result<GenInfo, SiftError> {
 pub fn keep(agen: &AggGen, ga: &AggGenAgg, acc: &mut Acc, val: u64) -> Result<(), SiftError> {
     unsafe { host_result!(sift_ca_keep(agen.as_ptr(), ga.as_ptr(), ptr::from_mut(acc), val)) }
 }
-pub fn each_acc(
-    ga: &AggGenAgg,
-    arg: sift_pg_base::pg::PgOwned<'_, crate::plan::order::osa::RsOsaHeld>,
-) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_ca_each(ga.as_ptr(), arg.as_opaque().cast())) }
-}

@@ -8,7 +8,7 @@ use crate::plan::host::client::{fd_get, fd_set, list_length, node_tags, read};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, new_node, pack};
-use crate::plan::host::{inspect, invoke, pg, snapshot};
+use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
 use crate::plan::tail::rows_out::placeholder_strip_strict;
 use core::ffi::c_void;
@@ -112,9 +112,7 @@ pub fn copy(a0: *mut PgNode, i0: i64) -> Result<*mut PgNode, SiftError> {
 }
 pub fn ast_u2p(a0: NodeOpt<'_>, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
-    let cfn = fd_ptr(a0.as_ptr(), FD_SIFTAGGRESOLVER_COLUMN);
-    let ctx = fd_ptr(a0.as_ptr(), FD_SIFTAGGRESOLVER_CTX);
-    let ok = invoke::bool_ptr_ptr_bool_ptr(cfn, ctx, a1, 1, a2)?;
+    let ok = u64::from(pg::resolve_column(a0.as_ptr(), a1, true, a2)?);
     if ok != 0 {
         out[1] = crate::plan::host::inlines::sift_agg_col_input_attno(a2) as u64;
     }
@@ -311,11 +309,8 @@ pub fn strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     };
     Ok(value? as usize as u64)
 }
-pub fn record_function_dependency(a0: u64, a1: u64) -> Result<(), SiftError> {
-    let root = fd_ptr(u2p(a0), FD_AGGPLAN_ROOT);
-    invoke::void_ptr_u32(record_plan_function_dependency as *mut PgNode, root, a1)?;
-    Ok(())
-}
+crate::plan::host::pg::pg_direct!(pub record_function_dependency(a0: u64, a1: u64) -> () => {let root = fd_ptr(u2p(a0), FD_AGGPLAN_ROOT);
+    record_plan_function_dependency(root.cast(), a1 as u32)});
 pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = {
         let dep = {
@@ -357,15 +352,7 @@ pub fn ast_type_layout(a0: u64) -> Result<u64, SiftError> {
     Ok(((ap.len as u16) as u64) | ((ap.byval & 1) << 16))
 }
 pub fn aggregate_final_info(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-    let cfn = fd_ptr(a0, FD_SIFTAGGRESOLVER_COLUMN);
-    let ctx = fd_ptr(a0, FD_SIFTAGGRESOLVER_CTX);
-    let ok = invoke::bool_ptr_ptr_bool_ptr(cfn, ctx, a1, 1, a2)?;
-    if ok != 0 {
-        out[1] = crate::plan::host::inlines::sift_agg_col_input_attno(a2) as u64;
-    }
-    out[0] = ok;
-    Ok(out[0])
+    pg::resolve_column(a0, a1, true, a2).map(u64::from)
 }
 pub fn mutate_tree(node: *mut PgNode, entry: u32, arg: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut args = crate::plan::host::operations::ApStarPlan::default();

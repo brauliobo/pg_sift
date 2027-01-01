@@ -330,7 +330,7 @@ unsafe fn sources_par(sp: &CSiftAggSpec) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-pub unsafe extern "C" fn sift_agg_par_add_rows(
+pub unsafe fn sift_agg_par_add_rows(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     serial: *const CSiftAggSpec,
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_par_add_path(
+pub unsafe fn sift_agg_par_add_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     out: *mut c_void,

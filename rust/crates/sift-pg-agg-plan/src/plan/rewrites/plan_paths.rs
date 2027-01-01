@@ -14,9 +14,9 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::pg::{bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3, list_to_vec};
 use crate::plan::consts::{AGG_REFUSE_NO_SOURCE, SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::client::{field_pointer, read};
-use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS, FD_SIFTSTOREOPS_SCOPE};
+use crate::plan::host::fields::FD_SIFTSTOREOPS_SCOPE;
 use crate::plan::host::rewrite::{catalog, set};
-use crate::plan::host::{invoke, rewrite as nodes, snapshot};
+use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::join::search::exports::join_rels_have_index;
@@ -328,35 +328,38 @@ pub fn add_join_path_impl(
         let serial_total = sift_agg_forced(fin_tot);
         let (planner_root, priced) = (PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast()));
         let open_c = crate::plan::pb::cost_scan::open_cost_rs(planner_root, priced, &ap.spec, ap.relid, ap.is_table)?;
-        let _ = invoke::void_ptr_ptr_ptr_ptr_f64_f64_ptr(
-            sift_agg_threads_price as *mut PgNode,
-            root,
-            rel.cast(),
-            (&raw const ap.spec) as *mut PgNode,
-            scan,
-            groups.to_bits(),
-            (open_c + extra_startup + passes_extra + spill).to_bits(),
-            cp,
-        )?;
+        let _ = pg_try_call(|| {
+            sift_agg_threads_price(
+                root.cast(),
+                rel.cast(),
+                &raw const ap.spec,
+                scan.cast(),
+                groups,
+                open_c + extra_startup + passes_extra + spill,
+                cp.cast(),
+            )
+        })?;
         ap.spec.serial_because = if try_par {
             let as_w = outputs_as_written_impl(ap, having_r)?;
-            invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64_f64_ptr_f64_bool(
-                sift_agg_par_add_path as *mut PgNode,
-                root,
-                rel.cast(),
-                out_rel.cast(),
-                (&raw const ap.spec) as *mut PgNode,
-                scan,
-                gm.cast(),
-                ap.scan_targets().as_ptr().cast(),
-                having,
-                groups.to_bits(),
-                serial_total.to_bits(),
-                sift_agg_forced(extra_startup).to_bits(),
-                child_paths,
-                passes.to_bits(),
-                u64::from(as_w),
-            )?
+            pg_try_call(|| {
+                sift_agg_par_add_path(
+                    root.cast(),
+                    rel.cast(),
+                    out_rel.cast(),
+                    &raw const ap.spec,
+                    scan.cast(),
+                    gm.cast(),
+                    ap.scan_targets().as_ptr().cast(),
+                    having.cast(),
+                    groups,
+                    serial_total,
+                    sift_agg_forced(extra_startup),
+                    child_paths.cast(),
+                    passes,
+                    as_w,
+                )
+            })?
+            .cast::<PgNode>()
             .cast()
         } else {
             ptr::null()
@@ -552,6 +555,9 @@ fn relids_have_index_fast(
     join_rels_have_index(root_r, relids_r)
 }
 
+fn scopes() -> impl Iterator<Item = *mut PgNode> {
+    (0..sift_store_ops_count()).map(|i| field_pointer(sift_store_ops_at(i), FD_SIFTSTOREOPS_SCOPE).cast())
+}
 pub fn upper_paths_impl(
     root_r: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     stage: u32,
@@ -570,21 +576,13 @@ pub fn upper_paths_impl(
         distinct_paths_impl(root_r, input_rel_r, output_rel_r)?;
         return Ok(());
     }
-    let scope_callbacks = |field| {
-        (0..sift_store_ops_count())
-            .map(move |i| {
-                let scope = field_pointer(sift_store_ops_at(i), FD_SIFTSTOREOPS_SCOPE);
-                field_pointer(scope, field)
-            })
-            .filter(|callback| !callback.is_null())
-    };
     if stage == ur.ordered as u32 {
         if snapshot::planner_settings().flags & 1 != 0 {
             topk_paths_impl(root_r, input_rel_r, output_rel_r)?;
             add_rows_paths_impl(root_r, input_rel_r, output_rel_r)?;
         }
-        for callback in scope_callbacks(FD_SIFTSCOPEOPS_TOPK_PATHS) {
-            invoke::void_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel)?;
+        for scope in scopes() {
+            crate::plan::host::pg::scope_topk(scope, root, input_rel, output_rel)?;
         }
         return Ok(());
     }
@@ -604,8 +602,8 @@ pub fn upper_paths_impl(
             sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::node_ptr(ir0[1]).cast())
         })? {
             let group_exprs = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
-            for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
-                invoke::void_ptr_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel, extra)?;
+            for scope in scopes() {
+                crate::plan::host::pg::scope_upper(scope, root, input_rel, output_rel, extra)?;
             }
             crate::plan::scope::plan_path::emit::with_summary_paths_detached(root_r, output_rel_r, || {
                 crate::plan::join::plan::lookup::lookup_paths_impl(
@@ -709,12 +707,8 @@ pub(crate) fn subquery_scope_upper_paths(
     if !ok {
         return Ok(());
     }
-    for i in 0..sift_store_ops_count() {
-        let scope = field_pointer(sift_store_ops_at(i), FD_SIFTSTOREOPS_SCOPE);
-        let cb = field_pointer(scope, FD_SIFTSCOPEOPS_UPPER_PATHS);
-        if !cb.is_null() {
-            invoke::void_ptr_ptr_ptr_ptr(cb.cast(), root, input_rel, output_rel, extra)?;
-        }
+    for scope in scopes() {
+        crate::plan::host::pg::scope_upper(scope, root, input_rel, output_rel, extra)?;
     }
     Ok(())
 }

@@ -1,4 +1,4 @@
-use crate::plan::host::{join as host, pg};
+use crate::plan::host::join as host;
 use crate::plan::rewrites::plan::index_owned_impl;
 use sift_col_api::agg_join::host::RelSet;
 use sift_host::SiftError;
@@ -27,7 +27,8 @@ struct PlannerRelations {
 sift_pg_base::pg_backend_local! {
     static RELATIONS: RefCell<PlannerRelations> = RefCell::new(PlannerRelations::default());
 }
-pub(crate) fn reset(root: *const sys::PlannerInfo) {
+extern "C" fn reset(root: *mut core::ffi::c_void) {
+    let root = root.cast::<sys::PlannerInfo>();
     RELATIONS.with(|cell| {
         if root.is_null() || cell.borrow().identity == root {
             cell.replace(PlannerRelations::default());
@@ -36,7 +37,7 @@ pub(crate) fn reset(root: *const sys::PlannerInfo) {
 }
 fn select(root: Root<'_>) -> Result<(), SiftError> {
     if !RELATIONS.with(|cell| cell.borrow().identity == root.as_ptr()) {
-        pg::on_reset(root.planner_cxt().cast(), pg::join_callback(11)?, root.as_ptr().cast())?;
+        crate::plan::node::pg_mcxt_register(root.planner_cxt().cast(), reset, root.as_ptr().cast())?;
         RELATIONS.with(|cell| cell.replace(PlannerRelations { identity: root.as_ptr(), ..Default::default() }));
     }
     Ok(())

@@ -418,16 +418,10 @@ unsafe fn elem_reads_mut_node(n: NodeOpt<'_>, c: &mut ElemReadsCtx<'_>) -> Resul
     }
     let root = c.p.root;
     let in_short = &raw mut c.in_short;
-    pg::short_mutate(
-        n.as_ptr().cast(),
-        (elem_reads_mut_cb as *mut u8).cast(),
-        ptr::from_mut(c).cast(),
-        root.cast(),
-        in_short.cast(),
-    )
+    pg::short_mutate(n.as_ptr().cast(), elem_reads_mut_cb, ptr::from_mut(c).cast(), root.cast(), in_short.cast())
 }
 unsafe extern "C" fn elem_reads_mut_cb(
-    n: *mut PgNode,
+    n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,

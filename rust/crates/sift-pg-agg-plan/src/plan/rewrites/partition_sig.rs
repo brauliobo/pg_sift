@@ -4,9 +4,7 @@ use crate::ile::util;
 use crate::plan::abi::rewrite::{CAggPlan, CSiftScopeLayout, CSiftScopeLayoutDim};
 use crate::plan::abi::scope::CSiftScopeLayoutRollup;
 use crate::plan::bridge::rewrite::{p2u, u2p};
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
-use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::host::rewrite as nodes;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
@@ -76,10 +74,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
             s.extend_from_slice(&a.to_le_bytes());
         }
         s.extend_from_slice(&cschema_serialize_vec(Some(&*p.sch.leaves.cast())));
-        let sc_read = !sc.is_null() && {
-            let readable_fn: *mut PgNode = field_pointer(sc, FD_SIFTSCOPEOPS_READABLE);
-            !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
-        };
+        let sc_read = !sc.is_null() && crate::plan::host::pg::scope_readable(sc, rel)?;
         let fl = [
             u8::from(p.sch.has_jsonb),
             u8::from(!p.sch.att_first.is_null()),
@@ -119,12 +114,11 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
             }
         }
         if sc_read {
-            let nscopes_fn = field_pointer(sc, FD_SIFTSCOPEOPS_NSCOPES);
-            let ns = invoke::int_ptr(nscopes_fn, rel)? as i64 as i32;
+            let ns = crate::plan::host::pg::scope_count(sc, rel)?;
             s.extend_from_slice(&ns.to_le_bytes());
             for ord in 0..ns {
                 let mut l: CSiftScopeLayout = FromZeros::new_zeroed();
-                let hl = invoke::scope_layout(sc, rel, ord as u64, (&raw mut l).cast())? as u8;
+                let hl = crate::plan::host::pg::scope_layout(sc, rel, ord as i32, (&raw mut l).cast())? as u8;
                 s.push(hl);
                 if hl == 0 {
                     continue;

@@ -6,11 +6,10 @@ use crate::plan::abi::rewrite::{
     agg_kind_reads_column, agg_spec_rows_fetch, zero_col,
 };
 use crate::plan::bridge::pg::{lappend, list_copy_head, list_make3, list_ptrs, make_var, tag_of};
-use crate::plan::host::client::{field_pointer, read};
-use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
+use crate::plan::host::client::read;
 use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{invoke, rewrite as nodes, snapshot};
+use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::rewrites::path_build::make_path_impl;
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
@@ -93,8 +92,7 @@ pub(super) fn leading_attribute(p: &CAggPlan, table: bool) -> Result<i32, SiftEr
     if ord.is_null() {
         return Ok(0);
     }
-    let lf = field_pointer(ord, FD_SIFTORDEROPS_LEAD_ATT);
-    Ok(invoke::int_u32_bool(lf, u64::from(p.relid), u64::from(table))? as i32)
+    crate::plan::host::pg::leading_attribute(ord, p.relid, table)
 }
 fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     let lead = leading_attribute(p, p.is_table)?;
@@ -235,25 +233,28 @@ pub fn rows_path<'a>(
             PgListRef::NIL,
             PgListRef::from_raw(dims.as_ptr()),
         )?;
-        let path = custom.as_ptr().cast();
+        let path: *mut PgNode = custom.as_ptr().cast();
         let has_morsels = ap
             .inputs()
             .store
             .is_some_and(|store| (nodes::features(store.as_ptr().cast())[1] as u8) & SIFT_ROWS_MORSELS != 0);
         let not_unnest = ap.spec.ext.is_null() || !((*ap.spec.ext).unnest);
         ap.spec.serial_because = if k != SIFT_AGG_ROWS_ALL && has_morsels && order == spks.cast() && not_unnest {
-            let bscan = crate::plan::ir::emit_cost::plan_bound_scan(ap)?.map_or(ptr::null_mut(), |v| v.as_ptr().cast());
-            invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64(
-                sift_agg_par_add_rows as *mut PgNode,
-                root.cast(),
-                ap.rel.cast(),
-                (&raw const ap.spec) as *mut PgNode,
-                bscan,
-                path,
-                ap.scan_targets().as_ptr().cast(),
-                pr0.to_bits(),
-                dims_startup.to_bits(),
-            )?
+            let bscan: *mut PgNode =
+                crate::plan::ir::emit_cost::plan_bound_scan(ap)?.map_or(ptr::null_mut(), |v| v.as_ptr().cast());
+            pg_try_call(|| {
+                sift_agg_par_add_rows(
+                    root.cast(),
+                    ap.rel.cast(),
+                    &raw const ap.spec,
+                    bscan.cast(),
+                    path.cast(),
+                    ap.scan_targets().as_ptr().cast(),
+                    pr0,
+                    dims_startup,
+                )
+            })?
+            .cast::<PgNode>()
             .cast()
         } else {
             pg_try_call(|| sift_agg_par_rows_serial_why(root.cast(), ap.rel.cast(), !dims.is_empty()))?.cast()

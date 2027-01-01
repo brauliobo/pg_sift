@@ -8,14 +8,13 @@ pub use crate::plan::host::pg::{
     copy_datum, datum_size, delete_context, drop_slot, float8, free, init_expr, list1, list2, own, reset_context,
     single_slot, small_context, store_virtual, template_desc,
 };
-use crate::plan::host::{inlines, invoke, operations, pg, snapshot};
+use crate::plan::host::{inlines, pg, snapshot};
 use crate::plan::node::datum::{datum_numeric_nan_res, native_datum_res, result_put_res, vec_datum_res};
 use crate::plan::order::bsort::{
     bsort_begin_tuple_impl, bsort_finish_impl, bsort_put_raw_impl, bsort_put_slot_impl, sift_bsort_end,
 };
 use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl, bsort_skip_impl};
 use crate::plan::pb::exports::join::sift_agg_step_open;
-use crate::plan::s1::op_e;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -91,20 +90,6 @@ pub fn open_step(state: *mut PgNode, step: *mut PgNode, spec: *mut PgNode) -> Re
         )
     }?;
     Ok(())
-}
-pub fn bind_input_column(
-    bind: NodeOpt<'_>,
-    context: NodeOpt<'_>,
-    att: u64,
-    typid: u64,
-    scale: i64,
-) -> Result<*mut PgNode, SiftError> {
-    let mut args = crate::plan::host::operations::ApStarExec::default().ptrs((bind.as_ptr(), context.as_ptr()));
-    args.value = att;
-    args.flags = typid;
-    args.kind = 14;
-    args.index = scale;
-    Ok(op_e(operations::star_exec, 1, args)?.state.cast())
 }
 pub fn sort_next_raw(sort: *mut PgNode) -> Result<(u64, *mut PgNode), SiftError> {
     match unsafe { bsort_next_raw_impl(sort.cast())? } {
@@ -221,9 +206,5 @@ pub fn sort_get_slot(sort: *mut PgNode, slot: *mut PgNode) -> Result<u64, SiftEr
 }
 pub fn sort_end(sort: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe { sift_bsort_end(sort.as_ptr().cast()) };
-    Ok(())
-}
-pub fn emit_group(emit: *mut PgNode, arg: *mut PgNode, group: u64, value: u64, count: i64) -> Result<(), SiftError> {
-    invoke::void_ptr_u32_u64_i64(emit, arg, group, value, count as u64)?;
     Ok(())
 }

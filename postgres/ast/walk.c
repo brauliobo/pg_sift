@@ -719,9 +719,9 @@ ap_deep_walk_fast(Node *n, ApDeepWalk *w, int depth)
 }
 
 SiftStatus
-sift_ap_deep_expr_children(Node *node, void *callback, void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err)
+sift_ap_deep_expr_children(Node *node, uint32 (*callback) (Node *, void *), void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err)
 {
-	ApDeepWalk	w = {(uint32 (*) (Node *, void *)) callback, context, skip, false, target, err, SIFT_STATUS_OK};
+	ApDeepWalk	w = {callback, context, skip, false, target, err, SIFT_STATUS_OK};
 
 	if (node == NULL) {
 		*out = 0;
@@ -732,10 +732,10 @@ sift_ap_deep_expr_children(Node *node, void *callback, void *context, bool skip,
 }
 
 SiftStatus
-sift_pg_walk_query_tree(Query *node, void *callback, void *context, bool skip, uint64 target, int flags, uint64 *out, SiftErrBuf *err)
+sift_pg_walk_query_tree(Query *node, uint32 (*callback) (Node *, void *), void *context, bool skip, uint64 target, int flags, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus	st;
-	ApDeepWalk	w = {(uint32 (*) (Node *, void *)) callback, context, skip, true, target, err, SIFT_STATUS_OK};
+	ApDeepWalk	w = {callback, context, skip, true, target, err, SIFT_STATUS_OK};
 
 	if (node == NULL) {
 		*out = 0;

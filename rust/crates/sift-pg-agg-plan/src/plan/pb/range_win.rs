@@ -80,11 +80,12 @@ impl<'a> Bounds<'a> {
         Ok(())
     }
 }
+pub(super) type PeriodCost = unsafe extern "C" fn(f64, f64, *mut core::ffi::c_void) -> f64;
 impl JoinPeriods {
-    fn add(&mut self, att: i16, lo: f64, hi: f64, cb: NodeOpt<'_>, ctx: NodeOpt<'_>) -> Result<(), SiftError> {
+    fn add(&mut self, att: i16, lo: f64, hi: f64, cb: PeriodCost, ctx: NodeOpt<'_>) -> Result<(), SiftError> {
         if hi >= lo {
             self.window_days += hi - lo + 1.0;
-            self.cost += invoke_period_cb(cb, ctx, lo, hi)?;
+            self.cost += unsafe { sift_pg_base::pg::pg_try_call(|| cb(lo, hi, ctx.as_ptr().cast()))? };
             self.att = att;
         }
         Ok(())
@@ -94,7 +95,7 @@ impl JoinPeriods {
         &mut self,
         root: PlanRootOpt<'_>,
         rel: PgRef<'_, sys::RelOptInfo>,
-        cb: NodeOpt<'_>,
+        cb: PeriodCost,
         ctx: NodeOpt<'_>,
     ) -> Result<(), SiftError> {
         let relid = rel.relid();
@@ -125,7 +126,7 @@ impl JoinPeriods {
         &mut self,
         root: PlanRootOpt<'_>,
         bounds: &Bounds<'_>,
-        cb: NodeOpt<'_>,
+        cb: PeriodCost,
         ctx: NodeOpt<'_>,
     ) -> Result<(), SiftError> {
         let (Some((lo_var, lo_strict)), Some((hi_var, hi_strict)), Some(planner)) =
@@ -166,7 +167,7 @@ pub(super) fn range_join_periods_rs(
     root: PlanRootOpt<'_>,
     rel: PlanRelOpt<'_>,
     spec: &CSiftAggSpec,
-    cb: NodeOpt<'_>,
+    cb: PeriodCost,
     ctx: NodeOpt<'_>,
 ) -> Result<Option<JoinPeriods>, SiftError> {
     let Some(rel) = sys_ref(rel).filter(|_| root.is_some() && !spec.ext.is_null()) else {
@@ -528,9 +529,6 @@ pub(super) fn win_datum_rs(s_p: NodeOpt<'_>, f: i32, v_p: NodeOpt<'_>) -> Result
             _ => Ok(v.raw[0]),
         }
     }
-}
-fn invoke_period_cb(cb: NodeOpt<'_>, ctx: NodeOpt<'_>, lo: f64, hi: f64) -> Result<f64, SiftError> {
-    crate::plan::host::exec::bridge::combine_values(cb, ctx, lo, hi)
 }
 pub fn scope_rewrite_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
     run_scope_rewrite(&PgOnlyHost, q.as_ptr().cast())

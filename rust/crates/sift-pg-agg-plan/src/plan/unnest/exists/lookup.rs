@@ -35,12 +35,12 @@ pub(super) fn query_has_tablesample(
     root: Option<PgRef<'_, pg::PlannerInfo>>,
 ) -> Result<bool, SiftError> {
     check_stack_and_interrupts()?;
-    let callback = (tablesample_walk_cb as *mut u8).cast();
+    let callback = tablesample_walk_cb;
     let context = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
     Ok(host_pg::walk_query(query.as_ptr().cast(), callback, context, QTW_EXAMINE_RTES_BEFORE)? != 0)
 }
 unsafe extern "C" fn tablesample_walk_cb(
-    node: *mut PgNode,
+    node: *mut c_void,
     root: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
@@ -162,12 +162,12 @@ fn run_strip_nulling(n: *mut PgNode, c: &mut StripNullingCtx) -> Result<*mut PgN
     }
     if ni.tag == TAG_QUERY {
         let mut nested = StripNullingCtx { join_rti: c.join_rti, depth: c.depth + 1 };
-        return host_pg::mutate_query(n.cast(), (strip_nulling_cb as *mut u8).cast(), (&raw mut nested).cast(), 0);
+        return host_pg::mutate_query(n.cast(), strip_nulling_cb, (&raw mut nested).cast(), 0);
     }
     mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ptr::from_mut(c).cast())
 }
 unsafe extern "C" fn strip_nulling_cb(
-    n: *mut PgNode,
+    n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,

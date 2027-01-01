@@ -1,4 +1,5 @@
 use core::ffi::c_void;
+pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 use sift_abi::PgList;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_extern! {
@@ -34,7 +35,7 @@ sift_pg_base::pg_status! {
     pub fn sift_vx_add(set: *mut sift_abi::handles::SiftInSet, value: u64, scale: i64);
     pub fn sift_vx_filter(ctx: *mut sift_abi::handles::SiftVexprCtx, prog: *mut sift_abi::handles::SiftVexprProg, cols: *mut sift_abi::handles::SiftVec, masks: *mut sift_abi::handles::SiftVexprMaskIn, mask: *mut u64, count: u64, result: *mut u64);
     pub fn sift_vx_order(ctx: *mut sift_abi::HostMemCtx, plan: *mut sift_abi::handles::SiftAggSpec, slot: *mut sift_abi::HostSlot, states: *mut sift_pg_base::sys::pg::ExprState, desc: *mut *mut sift_abi::PgTupleDesc, input: *mut *mut sift_abi::HostSlot, minimal: *mut u64, context: *mut u64, count: *mut i64);
-    pub fn sift_vx_step(ctx: *mut sift_abi::HostMemCtx, src: *mut sift_abi::HostSlot, dest: *mut sift_abi::HostSlot, context: *mut sift_abi::PgExprContext, states: *mut sift_pg_base::sys::pg::ExprState, group: *mut sift_abi::handles::SiftAggGroup, attrs: i64, orders: i64, grouped: bool, next: u64, result: *mut bool);
+    pub fn sift_vx_step(ctx: *mut sift_abi::HostMemCtx, src: *mut sift_abi::HostSlot, dest: *mut sift_abi::HostSlot, context: *mut sift_abi::PgExprContext, states: *mut sift_pg_base::sys::pg::ExprState, group: *mut sift_abi::handles::SiftAggGroup, attrs: i64, orders: i64, grouped: bool, next: Option<SiftAggGroupNext>, result: *mut bool);
     pub fn sift_vx_slot(src: *mut sift_abi::HostSlot, dest: *mut sift_abi::HostSlot, count: i64);
     pub fn sift_vx_end(sweep: *mut sift_abi::handles::SiftAggSweep, input: *mut sift_abi::HostSlot, output: *mut sift_abi::HostSlot, ctx: *mut sift_abi::PgExprContext);
     pub fn sift_vx_spread(scan: *mut sift_abi::handles::SiftAggScanSrc, att: i64, freq: *mut f64, distinct: *mut f64, found: *mut bool, rows: *mut u64);

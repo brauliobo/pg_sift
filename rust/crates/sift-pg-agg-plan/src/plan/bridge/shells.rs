@@ -1,13 +1,8 @@
 use crate::guard::{call_host, opt_slice};
-use crate::hooks::pg_alloc_in;
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE};
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::support::{err_internal, output_slots};
-use crate::plan::join::asof::{
-    CSiftAsofHit, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
-    SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_step,
-};
+use crate::plan::bridge::support::output_slots;
 use crate::plan::join::grace::GraceJoinHandle;
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers};
 use crate::plan::star::intersect::{
@@ -16,7 +11,6 @@ use crate::plan::star::intersect::{
 };
 use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -38,8 +32,6 @@ pub use crate::plan::star::run::CSiftStarIntersectIn;
 pub struct CSiftGraceJoin {
     pub rs: *mut GraceJoinHandle,
     pub owned: *mut c_void,
-    pub match_fn: *const c_void,
-    pub match_ctx: *mut c_void,
 }
 pub use crate::plan::abi::join::CSiftAggElemRte;
 pub use sift_pg_agg_exec::abi::spec::CSiftAggXElem;
@@ -63,82 +55,6 @@ pub unsafe fn gj_bits_close(b: *mut PgNode) {
     // SAFETY: the frame releases the owner once, after the final probe.
     if let Ok(owned) = unsafe { PgOwned::<GjBits>::from_opaque(b.cast()) } {
         drop(owned.take());
-    }
-}
-/* ---- ASOF join stream driver ---- */
-pub unsafe extern "C" fn sift_asof_open(
-    cx: *mut sift_abi::HostMemCtx,
-    spec: CSiftAsofSpec,
-    next: *const c_void,
-    retain: *const c_void,
-    ctx: *mut c_void,
-) -> *mut CSiftAsofStream {
-    let mut out = ptr::null_mut();
-    crate::plan::bridge::support::pg_call(|| {
-        let s = pg_alloc_in(cx.cast(), size_of::<CSiftAsofStream>(), true)?.cast::<CSiftAsofStream>();
-        unsafe {
-            let s = &mut *s;
-            s.spec = spec;
-            s.next = next;
-            s.retain = retain;
-            s.ctx = ctx;
-        }
-        out = s;
-        Ok(())
-    });
-    out
-}
-pub unsafe extern "C" fn sift_asof_probe(
-    s: *mut CSiftAsofStream,
-    key: i64,
-    key_null: bool,
-    ts: i64,
-    ts_null: bool,
-) -> CSiftAsofHit {
-    unsafe {
-        let mut hit = CSiftAsofHit::default();
-        crate::plan::bridge::support::pg_call(|| {
-            let act;
-            (act, hit) = (&mut *s).begin_probe(key, key_null, ts, ts_null);
-            if act == SIFT_ASOF_ACT_ERR_FACT_ORDER {
-                return Err(err_internal(
-                    "asof join: the fact rows are not in the order of (k, ts); use sift_asof_match_arrays",
-                ));
-            }
-            if act == SIFT_ASOF_ACT_DONE {
-                return Ok(());
-            }
-            loop {
-                let mut retain_tag = 0u64;
-                let step = sift_rs_asof_probe_step(&mut *s, key, ts, &mut hit, &mut retain_tag);
-                if step == SIFT_ASOF_ACT_DONE {
-                    return Ok(());
-                }
-                if step == SIFT_ASOF_ACT_ERR_DIM_ORDER {
-                    return Err(err_internal("asof join: the dim rows are not in the order of (k, ts)"));
-                }
-                let stream = &mut *s;
-                if step == SIFT_ASOF_ACT_NEED_RETAIN {
-                    let (retain, ctx) = (stream.retain, stream.ctx);
-                    call_host(|e| {
-                        planner::sift_pg_plan_sift_asof_retain(retain as *mut PgNode, ctx.cast(), retain_tag, e)
-                    })?;
-                    continue;
-                }
-                let (next, ctx, batch) = (stream.next, stream.ctx, &raw mut stream.b);
-                let mut more = 0u64;
-                call_host(|e| {
-                    planner::sift_pg_plan_sift_asof_next(next as *mut PgNode, ctx.cast(), batch.cast(), &mut more, e)
-                })?;
-                let s = &mut *s;
-                if more == 0 {
-                    s.eof = true;
-                    s.b.n = 0;
-                }
-                s.pos = 0;
-            }
-        });
-        hit
     }
 }
 /* ---- Star join engine shells ---- */
@@ -200,7 +116,7 @@ unsafe fn with_intersect<T>(input: &CSiftStarIntersectIn, f: impl FnOnce(StarInt
 pub unsafe fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
     unsafe { with_intersect(input, |inp| sift_rs_star_intersect_empty(inp)) }
 }
-pub unsafe extern "C" fn sift_star_intersect_pushes(
+pub unsafe fn sift_star_intersect_pushes(
     in_p: *const CSiftStarIntersectIn,
     src: u32,
     fit: bool,

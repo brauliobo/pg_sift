@@ -9,8 +9,8 @@ use crate::plan::bridge::pg::{
     copy_object, expr_replace_kids, expr_type_mod_coll, lappend, list_make2, palloc, run_pg,
 };
 use crate::plan::fuse::api::{fuse_plan_ok_impl, fuse_plan_paths};
+use crate::plan::host::inspect;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::{inspect, invoke};
 use crate::plan::ir::emit_cost::partition_rows_cost;
 use crate::plan::rewrites::partition_sig::build_source_sig_rs;
 use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_usable_impl};
@@ -223,7 +223,7 @@ fn planner_memory<'a>() -> McxtRef<'a> {
 }
 
 fn open_source(source: &CSiftAggRelSource) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::pg::node_ptr(invoke::source_open(u64::from(source.reloid), u64::from(source.is_table))?))
+    crate::plan::host::pg::open_scan_source(source.reloid, source.is_table)
 }
 
 /// Binds `source` into `plan` and hands its open relation to `bound`.
@@ -239,7 +239,7 @@ fn with_bound<R>(
         plan_bind_impl(PgRef::from_raw(ptr::from_mut(plan).cast()), ptr::from_mut(&mut read), PgRef::from_raw(rel))?
     };
     let result = body(plan, bound, rel)?;
-    invoke::source_close(rel, u64::from(source.is_table))?;
+    crate::plan::host::pg::close_scan_source(rel, source.is_table)?;
     Ok(result)
 }
 

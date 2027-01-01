@@ -519,7 +519,7 @@ pub fn pgexpr_bind(
     cx: PgRef<'_, PgNode>,
     s: &CSiftAggSpec,
     d: &CSiftAggDerive,
-    col_fn: NodeOpt<'_>,
+    col_fn: sift_pg_agg_exec::shared::plan::abi_unnest::SiftAggBqCol,
     arg: NodeOpt<'_>,
     in_out: &mut [*const CSiftVec],
 ) -> Result<*mut CSiftAggPgExpr, SiftError> {
@@ -529,9 +529,13 @@ pub fn pgexpr_bind(
     let mut pin = [CSiftAggPgIn { typid: 0, scale: 0 }; MAX_COLS];
     for i in 0..nin {
         let c = &it.col[i];
-        let vec_ptr =
-            executor::bind_input_column(col_fn, arg, c.attno as u32 as u64, u64::from(c.typid), i64::from(c.scale))?;
-        in_out[i] = vec_ptr.cast();
+        let col = sift_pg_agg_exec::shared::plan::abi_unnest::CSiftAggInCol {
+            attno: c.attno as i16,
+            typid: c.typid,
+            scale: c.scale as i16,
+            ..Default::default()
+        };
+        in_out[i] = unsafe { sift_pg_base::pg::pg_try_call(|| col_fn(arg.as_ptr().cast(), &col)) }?;
         pin[i] = CSiftAggPgIn { typid: c.typid, scale: c.scale };
     }
     pgexpr_of(cx, s, d, &it, &pin[..nin])

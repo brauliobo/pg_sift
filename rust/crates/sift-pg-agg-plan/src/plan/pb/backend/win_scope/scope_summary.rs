@@ -1,6 +1,6 @@
 use super::*;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
-use crate::plan::host::{inspect, invoke, operations, pg};
+use crate::plan::host::{inspect, operations, pg};
 use core::ffi::c_void;
 use sift_abi::{PgExecutorState, PgExplainState, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
@@ -96,7 +96,7 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
     let ir = pg::index_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
     let sc_ops = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
     let mut ord = -1i64;
-    if invoke::bool_ptr(field_pointer(sc_ops, FD_SIFTSCOPEOPS_READABLE), ir)? == 0 {
+    if !pg::scope_readable(sc_ops, ir)? {
         ord = -2;
     } else {
         let ss = unsafe { pg_try_call(|| (sift_scope_specs(ir.cast())).cast::<PgNode>()) }?;
@@ -108,7 +108,7 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
             let sn = fd_ptr(s_o, FD_SIFTSCOPESPEC_KEY_NAME);
             if !sn.is_null() && unsafe { CStr::from_ptr(sn.cast()) }.to_bytes() == kn {
                 let ly = pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTSCOPELAYOUT))?;
-                if invoke::scope_layout(sc_ops, ir, o as u64, ly)? != 0
+                if crate::plan::host::pg::scope_layout(sc_ops, ir, o as i32, ly)?
                     && fd_get(ly, FD_SIFTSCOPELAYOUT_MEMBER_COL) as i64 == col
                 {
                     ord = o;

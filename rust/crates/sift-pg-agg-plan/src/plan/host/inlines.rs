@@ -476,13 +476,10 @@ pub fn sift_card_col(s: *const sift_abi::PgNode, col: u64) -> Result<*const sift
     }
     let ncols = fd_get(s, FD_SIFTCARDSTATSVIEW_NCOLS);
     let cols = fd_get(s, FD_SIFTCARDSTATSVIEW_COLS);
-    let ens = fd_ptr(s, FD_SIFTCARDSTATSVIEW_ENSURE_COL);
     if col >= ncols {
         return Ok(ptr::null());
     }
-    if !ens.is_null() {
-        invoke::void_ptr_u32(ens, s.cast_mut(), col)?;
-    }
+    crate::plan::host::pg::ensure_col(s.cast_mut(), col as u32)?;
     Ok(u2p(cols + col * struct_size(SZ_SIFTCOLCARDSTATS)))
 }
 pub fn sift_hyb_acl_push_max(nquals: i64, width: i64) -> i64 {

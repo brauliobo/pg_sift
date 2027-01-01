@@ -120,7 +120,6 @@ impl PairCtx<'_> {
         )))
     }
     fn short(&mut self, n: u64) -> Result<u64, SiftError> {
-        let cb = join_host::join_cb(14)?;
         let depth = self.in_short.as_ptr();
         let root = self.plan.root.cast();
         let mut ctx = crate::plan::join::pg::ExprCallback::Mutate(self);
@@ -129,7 +128,7 @@ impl PairCtx<'_> {
             sift_pg_base::pg::pg_try_call(|| {
                 u64_p(join_host::ext::sift_agg_short_mutator(
                     p_u64(n),
-                    cb.cast(),
+                    crate::plan::join::pg::mutate_node,
                     ptr::from_mut(&mut ctx).cast(),
                     root,
                     depth,

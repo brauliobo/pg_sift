@@ -6,7 +6,7 @@ use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_DCOLS};
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::generic::agg::{gen_carries_value, gen_sort_share_kb, gen_tmp_reset_thresh, gen_unbounded_builtin};
 use crate::generic::exports::{gen_agg_new, gen_attr_step};
-use crate::host::{gensort_begin, gensort_drain, gensort_each, gensort_end, gensort_put_weighted};
+use crate::host::{gensort_begin, gensort_drain, gensort_end, gensort_put_weighted};
 use sift_abi::acc::Acc;
 use sift_pg_sys::pg::BufFileTell;
 

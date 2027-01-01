@@ -23,8 +23,8 @@ use crate::plan::cte::leaf::{self, child, node_list};
 use crate::plan::cte::{cols, cols_api};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
+use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::join::pg::u64_p;
 use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
 use crate::plan::qual::filter::index_qual_impl;
@@ -32,14 +32,14 @@ use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::tail::plan::upsert_fcol_rs;
 use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::exists::plan::unnest_test_qual_impl;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_cost::plan_tail::mark_join::{MarkEquality, MarkHost, MarkJoin, run_mark_join_unnest};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
 use sift_host::SiftError;
-use sift_pg_base::guard;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg::RTEKind;
@@ -373,15 +373,21 @@ pub fn compile_filter_impl(ap: &mut CAggPlan, mut filter: u64) -> Result<Option<
     let orig = filter;
     filter = cols_api::plan_json_vars_or_test_rs(ptr::from_mut(ap).cast(), orig, false, true)?;
     let mut quals = run_filter_pt(19, ap, filter)?;
-    let mut reg_res =
-        if !quals.is_null() { invoke::register_qual(ptr::from_mut(ap).cast(), quals)? } else { Default::default() };
+    let mut reg_res = if !quals.is_null() {
+        crate::plan::host::pg::register_qual(ptr::from_mut(ap).cast(), quals)?
+    } else {
+        Default::default()
+    };
     if quals.is_null() || reg_res.ok == 0 {
         snap.restore(ap)?;
         filter = cols_api::plan_json_vars_or_test_rs(ptr::from_mut(ap).cast(), orig, false, true)?;
         let dq = derived_qual(ap, unsafe { borrow_node(crate::pg::node_ptr(filter)) })?;
         quals = if dq.is_some() { list_make1(dq.node())? } else { ptr::null_mut() };
-        reg_res =
-            if !quals.is_null() { invoke::register_qual(ptr::from_mut(ap).cast(), quals)? } else { Default::default() };
+        reg_res = if !quals.is_null() {
+            crate::plan::host::pg::register_qual(ptr::from_mut(ap).cast(), quals)?
+        } else {
+            Default::default()
+        };
         if quals.is_null() || reg_res.ok == 0 {
             snap.restore(ap)?;
             return Ok(None);
@@ -733,44 +739,36 @@ pub unsafe fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_union_buckets_rewrite(q: *mut c_void, max_arms: *mut c_int) -> bool {
-    unsafe {
-        guard::write_opt(max_arms, 0);
-        run_pg(false, || {
-            let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| {
-                if op == 1 {
-                    Ok([
-                        build_key_filter_rs(
-                            borrow_node(crate::pg::node_ptr(a)),
-                            (b & 0xFFFF_FFFF) as u32,
-                            (b >> 32) as u32,
-                            (c & 0xFFFF_FFFF) as u32,
-                            (c >> 32) as u32,
-                            in_u64,
-                        )?,
-                        0,
-                        0,
-                        0,
-                    ])
-                } else if op == 2 {
-                    build_values_and_join_rs(
-                        borrow_node(crate::pg::node_ptr(a)),
-                        borrow_node(crate::pg::node_ptr(b)),
-                        c as i32,
-                        d,
-                        in_u64,
-                        in_i32,
-                    )
-                } else {
-                    Ok([0; 4])
-                }
-            });
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(14, &host, &[(q) as usize as u64], &mut out)?;
-            if !max_arms.is_null() {
-                *max_arms = out[1] as i32;
-            }
-            Ok(out[0] != 0)
-        })
-    }
+pub fn sift_agg_union_buckets_rewrite(q: NodeOpt<'_>) -> Result<(bool, i32), sift_host::SiftError> {
+    let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| unsafe {
+        if op == 1 {
+            Ok([
+                build_key_filter_rs(
+                    borrow_node(crate::pg::node_ptr(a)),
+                    (b & 0xFFFF_FFFF) as u32,
+                    (b >> 32) as u32,
+                    (c & 0xFFFF_FFFF) as u32,
+                    (c >> 32) as u32,
+                    in_u64,
+                )?,
+                0,
+                0,
+                0,
+            ])
+        } else if op == 2 {
+            build_values_and_join_rs(
+                borrow_node(crate::pg::node_ptr(a)),
+                borrow_node(crate::pg::node_ptr(b)),
+                c as i32,
+                d,
+                in_u64,
+                in_i32,
+            )
+        } else {
+            Ok([0; 4])
+        }
+    });
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(14, &host, &[crate::pg::p2u(q.as_ptr())], &mut out)?;
+    Ok((out[0] != 0, out[1] as i32))
 }

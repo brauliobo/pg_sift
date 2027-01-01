@@ -7,7 +7,7 @@ use sift_pg_sys::pg as sys;
 pub mod fuse;
 #[cfg(feature = "host-pg")]
 pub mod join_inputs;
-use super::{bridge, pb_cb, u2p};
+use super::{bridge, u2p};
 use crate::abi::consts::SAGG_SRC_DIM;
 use crate::hooks::{store_ops_for_oid, zone_is_utc};
 use crate::ile::safety;
@@ -18,7 +18,7 @@ use crate::plan::host::client::{
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
-use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::host::{inspect, pg};
 use crate::plan::join::search::exports::{
     join_own_paths, join_path_raises, join_rels_have_index, join_subquery_blocking, join_whole_input_block,
 };
@@ -68,9 +68,8 @@ pub fn rel_opf(rel: *mut PgNode, tb: bool, att: i64, ty: u64) -> Result<u64, Sif
     let rid = relation_info.oid;
     let ops = store_ops_for_oid(rid as u32, true)?.cast_mut().cast::<PgNode>();
     if !ops.is_null() {
-        let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
         let mut sch = [0u64; 32];
-        if !sfn.is_null() && invoke::bool_u32_bool_ptr(sfn, rid, 1, sch.as_mut_ptr().cast())? != 0 {
+        if pg::store_schema(ops, rid as u32, true, sch.as_mut_ptr().cast())? {
             let base = sch.as_ptr().cast();
             let natts = fd_get(base, FD_SIFTSTORESCHEMA_NATTS);
             let opfs = fd_ptr(base, FD_SIFTSTORESCHEMA_ATT_OPFAMILY);

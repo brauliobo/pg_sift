@@ -87,7 +87,6 @@ typedef struct FirstWrapState {
 } FirstWrapState;
 bool sift_agg_defer_route_init = false;
 #define sift_ca_shape_merge ((void (*)(const SiftRadixShape *sh, SiftAggSlot64 *d, uint8 *de, const SiftAggSlot64 *s, const uint8 *se)) sift_vtbl_agg_plan_host_pg[294])
-#define sift_ca_osa_hold_pair ((void (*)(void *a, uint32 sid, Datum v, int64 cnt)) sift_vtbl_agg_plan_host_pg[293])
 extern Plan *sift_ca_first_plan_path(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *t, List *c, List *p);
 void * sift_agg_state_tail(void *st) { return (void *)&((SiftAggState *)st)->spec; }
 StaticAssertDecl(offsetof(SiftAggState, sources) - offsetof(SiftAggState, spec) == 48 &&
@@ -332,7 +331,6 @@ SiftStatus sift_ca_weighted(const Datum *values, const bool *nulls, int64 num0, 
 	); }
 
 SiftStatus sift_ca_keep(AggGen *arg0, AggGenAgg *arg1, AggAcc *arg2, uint64 value0, SiftErrBuf *err) { SIFT_LEAF_TRY(agg_gen_keep_result((AggGen *)arg0, (AggGenAgg *)arg1, (AggAcc *)arg2, (Datum)value0, false)); }
-SiftStatus sift_ca_each(AggGenAgg *arg0, void *arg1, SiftErrBuf *err) { SIFT_LEAF_TRY(agg_gen_sort_each(((AggGenAgg *)arg0)->sort, sift_ca_osa_hold_pair, arg1)); }
 SiftStatus sift_ca_paths(void **arg0, void **arg1, void **arg2, void **arg3, void **arg4, void **arg5, void **arg6, void **arg7, int32 *index0) {
 	PlannerInfo *r = (PlannerInfo *)(*arg0);
 	RelOptInfo *in = (RelOptInfo *)(*arg4);

@@ -23,9 +23,9 @@ use crate::plan::cte::cols_api;
 use crate::plan::fuse::show::json_length_qual;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{fields, invoke, rewrite as nodes};
+use crate::plan::host::{fields, rewrite as nodes};
 use crate::plan::pb::exports::card::{sift_agg_compile_text, sift_agg_text_qual};
-use crate::plan::pb::exports::join::{sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals};
+use crate::plan::pb::exports::join::{sift_agg_marker_take, sift_agg_tests_contains_quals};
 use crate::plan::pb::exports::sift_agg_tid_qual;
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::qual::predicate_map::sift_agg_numeric_typmod_scale;
@@ -40,6 +40,23 @@ use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
+fn batch_input(plan: &CAggPlan) -> Result<crate::plan::expr::lower::CSiftAggInput, SiftError> {
+    use crate::plan::expr::lower::{CSiftAggInput, sift_agg_input_init_info};
+    use sift_pg_base::zero::FromZeros;
+    let mut input = CSiftAggInput {
+        indexoid: plan.relid,
+        is_table: plan.is_table,
+        nkeys: if plan.is_table { plan.sch.natts } else { 0 },
+        part_att: plan.tab_att,
+        ..FromZeros::new_zeroed()
+    };
+    if !plan.is_table && !plan.index.is_null() {
+        unsafe {
+            pg_try_call(|| sift_agg_input_init_info(&raw mut input, plan.index))?;
+        }
+    }
+    Ok(input)
+}
 pub(super) fn has_unnest_seed(plan: &CAggPlan) -> bool {
     unsafe { plan.xseed.as_ref() }.is_some_and(|seed| seed.unnest)
 }
@@ -261,7 +278,11 @@ fn ql_ext_tail(
                     .take((va - vb).max(0) as usize)
                     .enumerate()
                 {
-                    let sk = if bqs >= 0 && va == vb + 1 { bqs } else { invoke::clause_stage(a_p, vq)? as i64 as i32 };
+                    let sk = if bqs >= 0 && va == vb + 1 {
+                        bqs
+                    } else {
+                        super::batch::bq_clause_stage_impl(&batch_input(ap)?, crate::pg::p2u(vq))?
+                    };
                     mn = if sc {
                         SIFT_BQ_SCAN
                     } else if idx == 0 {
@@ -315,7 +336,11 @@ fn ql_ext_tail(
                         ok = false;
                     } else {
                         for q in crate::plan::host::client::list_ptrs(ap.spec.vqual.cast()) {
-                            if invoke::plan_ok(a_p, q, ap.root.cast())? == 0 {
+                            if !super::batch::pgqual_plan_ok(
+                                crate::pg::opt_abi(ap.inputs().planner),
+                                &batch_input(ap)?,
+                                crate::pg::p2u(q),
+                            )? {
                                 ap.why = AGG_REFUSE_WHERE;
                                 ap.why_at = q.cast();
                                 ok = false;
@@ -328,7 +353,9 @@ fn ql_ext_tail(
                     && in_i32[1] >= 0
                     && !ap.spec.vqual_ordered
                     && !ap.spec.vqual.is_null()
-                    && invoke::stable_vector(a_p, ap.spec.vqual.cast())? == 0
+                    && !super::batch::bq_vx_stable(&batch_input(ap)?, unsafe {
+                        sift_pg_base::pg::borrow::PgListRef::from_raw(ap.spec.vqual.cast())
+                    })?
                 {
                     ap.why = AGG_REFUSE_WHERE;
                     ok = false;
@@ -343,7 +370,7 @@ fn ql_ext_tail(
                     }
                 }
                 if ok {
-                    let _ = invoke::void_ptr(sift_agg_marker_joins as *mut PgNode, a_p)?;
+                    crate::plan::pb::scope::marker_joins_rs(unsafe { PgRef::from_raw(a_p) })?;
                     ok = unsafe { sift_agg_compile_text(PgRef::from_raw(a_p.cast())) }?
                         && !(ap.spec.tid_range && !ap.text.is_null());
                 }
@@ -425,7 +452,9 @@ fn ql_ext_tail(
                 let rows = f64::from_bits(nodes::relation_cost(ap.inputs().base)[1]).max(1.0);
                 let jt = cols_api::plan_json_vars_or_test_rs(a_p, b, true, true)?;
                 let dn = crate::pg::node_ptr(cols_api::doc_nulls_as_presence_rs(a_p, jt)?);
-                let ul = invoke::ptr_ptr_ptr(sift_agg_unnest_length_vars as *mut PgNode, a_p, dn)?;
+                let ul =
+                    unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_unnest_length_vars(a_p.cast(), dn.cast())) }?
+                        .cast::<PgNode>();
                 let cl = crate::pg::node_ptr(chosen_alts_mut(unsafe { PgRef::from_raw(ul) }, rows)?);
                 let relid = nodes::relation(ap.inputs().base)[0] & 0xFFFF;
                 let _ = crate::plan::host::pg::ast_change_vars(cl, relid, 1, 0)?;
@@ -437,10 +466,14 @@ fn ql_ext_tail(
                     }
                 }
                 if !jb {
-                    let st2 = invoke::plan_stage(a_p, cl, ap.root.cast())? as i64 as i32;
+                    let st2 = super::batch::bq_plan_stage_rs(
+                        crate::pg::opt_abi(ap.inputs().planner),
+                        &batch_input(ap)?,
+                        crate::pg::p2u(cl),
+                    )?;
                     if st2 >= 0 {
                         let mut imp = 0i32;
-                        ap.spec.vqual = (lappend(ap.spec.vqual.cast(), (cl) as usize as u64)?).cast();
+                        ap.spec.vqual = crate::plan::host::pg::append(ap.spec.vqual.cast(), cl.cast())?.cast();
                         let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
                         if c != 0 && hz {
                             let rel = plan_rel_impl(ap)?;
@@ -454,11 +487,13 @@ fn ql_ext_tail(
                                 json_length_qual(&rel, clause.and_then(|n| n.cast()))?
                             };
                             if !iq.is_null() {
-                                ap.spec.indexqual = (lappend(ap.spec.indexqual.cast(), (iq) as usize as u64)?).cast();
+                                ap.spec.indexqual =
+                                    crate::plan::host::pg::append(ap.spec.indexqual.cast(), iq.cast())?.cast();
                                 imp += 1;
                             }
                             if !ln.is_null() {
-                                ap.spec.jsonqual = (lappend(ap.spec.jsonqual.cast(), (ln) as usize as u64)?).cast();
+                                ap.spec.jsonqual =
+                                    crate::plan::host::pg::append(ap.spec.jsonqual.cast(), ln.cast())?.cast();
                                 imp += 1;
                             }
                         }

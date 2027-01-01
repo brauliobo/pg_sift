@@ -27,10 +27,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_plan_pg_detoast_datum(p_1: &mut *mut PgNode, u_0: u64, u_1: &mut u64);
     pub(crate) fn sift_pg_plan_pg_detoast_datum_packed(p_1: &mut *mut PgNode, p_2: &mut *mut PgNode, u_0: u64, u_1: &mut u64);
     pub(crate) fn sift_pg_plan_scope_relation(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode, p_3: &mut *mut PgNode, i_1: i64, i_2: &mut i64, i_3: &mut i64);
-    pub(crate) fn sift_pg_plan_sift_asof_next(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode, u_0: &mut u64);
-    pub(crate) fn sift_pg_plan_sift_asof_retain(p_0: *mut PgNode, p_1: *mut PgNode, u_0: u64);
     pub(crate) fn sift_pg_plan_sift_jpar_build_fn(p_0: *mut PgNode, p_1: *mut PgNode, u_0: u64, u_1: &mut u64);
-    pub(crate) fn sift_pg_plan_sift_star_unmatched_fn(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode, i_1: i64);
     pub(crate) fn sift_pg_plan_agg_agg_price(arg0: *mut PgNode, arg1: &mut *mut PgNode, value0: u64);
     pub(crate) fn sift_pg_plan_agg_doc_chain(arg0: *mut PgNode, arg1: *mut PgNode, arg2: &mut *mut PgNode, number1: &mut i64, value0: &mut u64);
     pub(crate) fn sift_pg_plan_agg_explain_heap_checks(arg0: *mut PgExplainState, arg1: *const u64, value0: u64, value1: u64);
@@ -76,7 +73,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_plan_memory_context_switch_to_24_1(arg0: *mut sift_pg_sys::pg::EState, arg1: *mut PgNode, arg2: *mut PgNode);
     pub(crate) fn sift_pg_plan_prepare_sort_support_ordering(value0: u64, value1: u64, value2: &mut u64);
     pub(crate) fn sift_pg_plan_psprintf(arg0: *mut sift_abi::HostRel, arg2: *const c_char, value0: &mut u64);
-    pub(crate) fn sift_pg_plan_rs_own(arg0: *mut PgNode, arg1: *mut PgNode, arg3: *mut PgNode, value0: &mut u64);
     pub(crate) fn sift_pg_plan_scan_key_entry_initialize(arg0: *mut PgNode, number1: i64, value0: u64, value1: u64, value2: u64);
     pub(crate) fn sift_pg_plan_shm_register_before_exit();
     pub(crate) fn sift_pg_plan_sift_damage_other_data(arg0: *mut PgNode, number1: i64, value0: u64, value1: u64, value2: &mut u64);

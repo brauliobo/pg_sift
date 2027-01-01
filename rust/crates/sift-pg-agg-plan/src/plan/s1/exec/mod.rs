@@ -5,7 +5,7 @@ use crate::hooks::{
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::pack;
-use crate::plan::host::{invoke, operations, pg};
+use crate::plan::host::{operations, pg};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -311,10 +311,7 @@ fn scan_state(a0: NodeOpt<'_>, kind: i64) -> Result<[*mut PgNode; 4], SiftError>
     out[0] = crate::pg::node_ptr(r.action).cast();
     Ok(out)
 }
-pub fn fold_approx_row(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_u16(sift_approx_fold_vec_row as *mut PgNode, a0, a1, crate::pg::node_ptr(a2), a3)?;
-    Ok(())
-}
+crate::plan::host::pg::pg_direct!(pub fold_approx_row(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> () => sift_approx_fold_vec_row(a0.cast(), a1.cast(), crate::pg::node_ptr(a2).cast(), a3 as u16));
 /// # Safety
 /// The pointers are live aggregate states.
 pub unsafe fn osa_takes(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {

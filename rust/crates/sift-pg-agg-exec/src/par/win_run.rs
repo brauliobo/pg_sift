@@ -1,5 +1,5 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
-use crate::abi::entry::{sift_window_create, sift_window_step};
+use crate::abi::entry::sift_window_create;
 use crate::abi::handles::sift_win_carry_put;
 use crate::abi::pg_leaves::{
     PG_MAX_ALLOC_SIZE, c_try, check_interrupts, float_overflow_error, invariant_check, mcxt_alloc, mcxt_alloc_aligned,
@@ -306,7 +306,7 @@ pub unsafe fn sift_par_win_spill_start(
     }
 }
 pub unsafe fn sift_par_win_spill_step(s: *mut CSiftParWinSpill) -> bool {
-    unsafe { pwt_pg_entry(|| c_try(|| sift_window_step((*s).engine.cast()))) }
+    unsafe { pwt_pg_entry(|| crate::win::stream_step::sift_rs_window_step(&mut *(*s).engine.cast())) }
 }
 pub unsafe fn sift_par_win_spill_close(s: *mut CSiftParWinSpill) {
     unsafe {

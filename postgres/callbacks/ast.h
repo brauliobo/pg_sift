@@ -35,7 +35,7 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_agg_arm_candidate_refused ((void (*)(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape)) sift_vtbl_agg_plan_host_pg[18])
 #define sift_agg_array_elems ((void (*)(ArrayType *a, Datum **elems, bool **nulls, int *n)) sift_vtbl_agg_plan_ile[6])
 #define sift_agg_bounds_of ((void (*)(const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, int *n, SiftAggBound *bound)) sift_vtbl_agg_plan_host_pg[26])
-#define sift_agg_ec_equates ((bool (*)(const EquivalenceClass *ec)) sift_vtbl_agg_plan_host_pg[405])
+#define sift_agg_ec_equates ((bool (*)(const EquivalenceClass *ec)) sift_vtbl_agg_plan_host_pg[348])
 #define sift_agg_group_methods ((const CustomPathMethods * (*)(void)) sift_vtbl_agg_plan_host_pg[113])
 #define sift_agg_input_holds ((bool (*)(const SiftAggInput *in, int att, SiftAggClass cls)) sift_vtbl_agg_plan_ile[41])
 #define sift_agg_input_init_rel ((void (*)(SiftAggInput *in, Relation index)) sift_vtbl_agg_plan_host_pg[124])

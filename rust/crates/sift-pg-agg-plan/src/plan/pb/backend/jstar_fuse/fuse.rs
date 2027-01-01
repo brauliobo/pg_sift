@@ -67,7 +67,7 @@ pub(crate) fn arm_keys<'a>(
     fd_set(ar, FD_SIFTAGGFUSEARM_LEAD_ATT, la as u64);
     fd_set_ptr(ar, FD_SIFTAGGFUSEARM_QUALS, iq);
     fd_set_ptr(ar, FD_SIFTAGGFUSEARM_JSONQUAL, jq);
-    fd_set_ptr(ar, FD_SIFTAGGFUSEARM_MAY_UNION, pb_cb(11));
+    pg::fuse_union(ar)?;
     fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, 0);
     Ok((la as i32, iq_list, opf as u32))
 }

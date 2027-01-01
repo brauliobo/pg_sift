@@ -1,6 +1,5 @@
 use crate::plan::cte::adaptive_keys::probe_once_stats_hook_rs;
 use crate::plan::cte::leaf::{FD_VSD_REL, fd_set_ptr};
-use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::pb::exports::planner_entry;
 use core::mem::MaybeUninit;
@@ -34,20 +33,15 @@ impl StatsSlot {
     /// Lets an earlier hook answer first.
     pub(crate) fn ask(
         &self,
-        hook: NonNull<core::ffi::c_void>,
+        hook: pg::RelationStatsHook,
         root: Option<PgRef<'_, pg_sys::PlannerInfo>>,
         rte: PgRef<'_, pg_sys::RangeTblEntry>,
         attnum: i16,
     ) -> Result<bool, SiftError> {
         let root_p: *mut PgNode = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
-        expressions::relation_stats(
-            hook.as_ptr().cast(),
-            root_p,
-            rte.as_ptr().cast(),
-            i64::from(attnum) as u64,
-            self.0.as_ptr().cast(),
-        )
-        .map(|answered| answered != 0)
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| hook(root_p.cast(), rte.as_ptr().cast(), attnum, self.0.as_ptr().cast()))
+        }
     }
 }
 

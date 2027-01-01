@@ -18,15 +18,20 @@ use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
-/// C-ABI mirror of `SiftBatchProducer` (`src/agg/expr/pg.h`).
-#[repr(C)]
+type BatchNext = unsafe extern "C" fn(*mut c_void, *mut CSiftPipeBatch) -> bool;
+type BatchReset = unsafe extern "C" fn(*mut c_void);
+#[derive(Copy, Clone, Debug)]
+pub(crate) enum Producer {
+    Join,
+    Aggregate,
+    External { next: BatchNext, reset: Option<BatchReset> },
+}
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchProducer {
     pub ps: *mut c_void,
     pub kind: *const c_char,
-    pub next: *const c_void,
-    pub reset: *const c_void,
-    pub ctx: *mut c_void,
+    source: Producer,
+    ctx: *mut c_void,
 }
 /// C-ABI mirror of `SiftPipeBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -83,8 +88,7 @@ fn batch_reg_insert(
     estate: PgRef<'_, sift_abi::PgExecutorState>,
     ps: PgRef<'_, sys::Node>,
     kind: Option<&CStr>,
-    next: Option<PgRef<'_, sys::Node>>,
-    reset: Option<PgRef<'_, sys::Node>>,
+    source: Producer,
     ctx: Option<PgRef<'_, sys::Node>>,
 ) -> bool {
     let key = estate.as_ptr() as usize;
@@ -92,8 +96,7 @@ fn batch_reg_insert(
     let prod = CSiftBatchProducer {
         ps: ps_p,
         kind: kind.map_or(ptr::null(), CStr::as_ptr),
-        next: next.map_or(ptr::null(), |p| p.as_ptr().cast_const().cast()),
-        reset: reset.map_or(ptr::null(), |p| p.as_ptr().cast_const().cast()),
+        source,
         ctx: ctx.map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
     };
     BATCH_REGS.with(|regs| {
@@ -111,8 +114,8 @@ fn batch_reg_insert(
         }
     })
 }
-pub fn batch_reg_forget(estate: PgRef<'_, sift_abi::PgExecutorState>) {
-    let key = estate.as_ptr() as usize;
+extern "C" fn batch_reg_forget(estate: *mut c_void) {
+    let key = estate as usize;
     BATCH_REGS.with(|regs| {
         regs.borrow_mut().retain(|e| e.estate != key);
     });
@@ -136,30 +139,27 @@ fn batch_reg_lookup(
         ptr::null()
     })
 }
-pub fn register_batches(
+pub(crate) fn register_batches(
     estate: PgRef<'_, sift_abi::PgExecutorState>,
     state: PgRef<'_, sys::Node>,
     kind: &CStr,
-    first: usize,
+    source: Producer,
     context: PgRef<'_, sys::Node>,
 ) -> Result<(), SiftError> {
-    let next = unsafe { PgRef::from_raw(join_host::join_cb(7 + first as u64)?.cast()) };
-    let reset = unsafe { PgRef::from_raw(join_host::join_cb(8 + first as u64)?.cast()) };
-    batch_register(estate, state, Some(kind), next, reset, Some(context))?;
+    batch_register(estate, state, Some(kind), source, Some(context))?;
     crate::plan::host::join::structs::tail::update_state(state.as_ptr().cast(), context.as_ptr().cast(), 2)?;
     Ok(())
 }
-pub fn batch_register(
+fn batch_register(
     estate: PgRef<'_, sift_abi::PgExecutorState>,
     ps: PgRef<'_, sys::Node>,
     kind: Option<&CStr>,
-    next: Option<PgRef<'_, sys::Node>>,
-    reset: Option<PgRef<'_, sys::Node>>,
+    source: Producer,
     ctx: Option<PgRef<'_, sys::Node>>,
 ) -> Result<(), SiftError> {
-    if batch_reg_insert(estate, ps, kind, next, reset, ctx) {
+    if batch_reg_insert(estate, ps, kind, source, ctx) {
         let qcx = join_host::structs::tail::executor(estate.as_ptr().cast(), 0)?.0;
-        crate::plan::host::pg::on_reset(qcx, crate::plan::host::pg::join_callback(12)?, estate.as_ptr().cast())?;
+        crate::plan::node::pg_mcxt_register(qcx.cast(), batch_reg_forget, estate.as_ptr().cast())?;
     }
     Ok(())
 }
@@ -167,23 +167,21 @@ pub unsafe extern "C" fn sift_batch_register(
     estate: *mut sift_abi::PgExecutorState,
     ps: *mut c_void,
     kind: *const c_char,
-    next: *const c_void,
-    reset: *const c_void,
+    next: BatchNext,
+    reset: Option<BatchReset>,
     ctx: *mut c_void,
 ) {
     pg_call(|| {
-        let (estate_r, ps_r, kind_r, next_r, reset_r, ctx_r) = unsafe {
+        let (estate_r, ps_r, kind_r, ctx_r) = unsafe {
             (
                 PgRef::from_raw(estate),
                 PgRef::from_raw(ps.cast()),
                 (!kind.is_null()).then(|| CStr::from_ptr(kind)),
-                PgRef::from_raw(next.cast()),
-                PgRef::from_raw(reset.cast()),
                 PgRef::from_raw(ctx.cast()),
             )
         };
         if let (Some(estate_r), Some(ps_r)) = (estate_r, ps_r) {
-            batch_register(estate_r, ps_r, kind_r, next_r, reset_r, ctx_r)?;
+            batch_register(estate_r, ps_r, kind_r, Producer::External { next, reset }, ctx_r)?;
         }
         Ok(())
     });
@@ -531,12 +529,12 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         }
         if !p.prod.is_null() {
             let prod = &*p.prod;
-            if crate::plan::host::invoke::bool_ptr_ptr(
-                prod.next.cast_mut().cast(),
-                prod.ctx.cast(),
-                ptr::from_mut(out).cast(),
-            )? != 0
-            {
+            let more = match prod.source {
+                Producer::Join => super::hash_exec::cb_join_batch_next(&mut *prod.ctx.cast(), out)? != 0,
+                Producer::Aggregate => super::batch_agg::exec::cb_bagg_batch_next(&mut *prod.ctx.cast(), out)? != 0,
+                Producer::External { next, .. } => sift_pg_base::pg::pg_try_call(|| next(prod.ctx, out))?,
+            };
+            if more {
                 p.batches_direct += 1;
                 return Ok(true);
             }
@@ -585,8 +583,14 @@ pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
         p.cur_arm = 0;
         if !p.prod.is_null() {
             let prod = &*p.prod;
-            if !prod.reset.is_null() {
-                crate::plan::host::invoke::void_ptr(prod.reset.cast_mut().cast(), prod.ctx.cast())?;
+            match prod.source {
+                Producer::Join => super::hash_exec::cb_join_batch_reset(&mut *prod.ctx.cast())?,
+                Producer::Aggregate => super::batch_agg::exec::cb_bagg_batch_reset(&mut *prod.ctx.cast())?,
+                Producer::External { reset, .. } => {
+                    if let Some(reset) = reset {
+                        sift_pg_base::pg::pg_try_call(|| reset(prod.ctx))?;
+                    }
+                }
             }
         }
         if !p.arm_pullers.is_null() {

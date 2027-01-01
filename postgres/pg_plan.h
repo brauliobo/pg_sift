@@ -3,6 +3,7 @@
 extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 #include "postgres/ffi.h"
 #include "agg/ffi.h"
+#include "utils/selfuncs.h"
 #ifndef SIFT_U64_PTR
 #define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))
 #endif
@@ -259,18 +260,20 @@ extern SiftStatus sift_ap_format_string(const char *fmt, const char *value, char
 extern SiftStatus sift_ap_report_error(int code, const char *msg, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacity, bool apply, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_mutate_expr(Node *node, void *callback, void *context, Node **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_deep_expr_children(Node *node, void *callback, void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_deep_mutate(Node *node, bool is_query, int flags, void *callback, void *context, Node **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_raw_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
+typedef bool (*ApWalk) (void *, void *, SiftStatus *, SiftErrBuf *);
+typedef void *(*ApMutate) (void *, void *, SiftStatus *, SiftErrBuf *);
+extern SiftStatus sift_ap_walk_expr(Node *node, ApWalk callback, void *context, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_mutate_expr(Node *node, ApMutate callback, void *context, Node **out, SiftErrBuf *err);
+extern SiftStatus sift_ap_deep_expr_children(Node *node, uint32 (*callback) (Node *, void *), void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_deep_mutate(Node *node, bool is_query, int flags, uint32 (*callback) (Node *, void *, Node **), void *context, Node **out, SiftErrBuf *err);
+extern SiftStatus sift_ap_raw_walk_expr(Node *node, void *context, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_query_buffer(Query *node, uint64 *buffer, size_t capacity, bool apply, int flags, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_walk_query(Query *node, void *callback, void *context, int flags, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_mutate_query(Query *node, void *callback, void *context, int flags, Node **out, SiftErrBuf *err);
-extern SiftStatus sift_pg_walk_query_tree(Query *node, void *callback, void *context, bool skip, uint64 target, int flags, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_raw_walk_query(Query *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_short_mutate(Node *node, void *callback, void *context, PlannerInfo *root, int *count, Node **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_raw_mutate_expr(Node *node, void *callback, void *context, Node **out, SiftErrBuf *err);
+extern SiftStatus sift_ap_walk_query(Query *node, ApWalk callback, void *context, int flags, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_mutate_query(Query *node, ApMutate callback, void *context, int flags, Node **out, SiftErrBuf *err);
+extern SiftStatus sift_pg_walk_query_tree(Query *node, uint32 (*callback) (Node *, void *), void *context, bool skip, uint64 target, int flags, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_raw_walk_query(Query *node, void *context, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_short_mutate(Node *node, ApMutate callback, void *context, PlannerInfo *root, int *count, Node **out, SiftErrBuf *err);
+extern SiftStatus sift_ap_raw_mutate_expr(Node *node, Node *(*callback)(Node *, void *), void *context, Node **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_make_var(uint64 varno, int64 attno, uint64 type, int64 typmod, uint64 coll, uint64 level, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_make_op(uint64 op, uint64 type, uint64 returns_set, void *left, void *right, uint64 coll, uint64 input_coll, int64 resolve, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_bool_const(uint64 value, uint64 is_null, void **out, SiftErrBuf *err);
@@ -745,6 +748,17 @@ typedef struct ApPathPrefix
 } ApPathPrefix;
 extern SiftStatus sift_ap_pathkeys_prefix(void *keys, void *other, ApPathPrefix *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_equivalent_members(void *group, int64 relid, void **out, SiftErrBuf *err);
+extern SiftStatus sift_ap_walk_lookup_reads(PlanState *ps, void *reads, bool *out, SiftErrBuf *err);
+extern bool ap_j_expr_walk(Node *n, void *ctx);
+extern void ap_pb_forget_arms_xact(XactEvent ev, void *arg);
+extern void ap_pb_forget_arms_subxact(SubXactEvent ev, SubTransactionId s, SubTransactionId p, void *arg);
+extern void ap_pb_assign_notice(bool v, void *e);
+extern void ap_pb_assign_count(bool v, void *e);
+struct CteRead;
+struct CteWalk;
+extern void ap_pb_mark_cte_cb(Query *q, CommonTableExpr *c, struct CteRead *r, struct CteWalk *w);
+struct SiftAggFuseArm;
+extern void sift_ap_fuse_union(struct SiftAggFuseArm *arm);
 extern SiftStatus sift_ap_join_callback(uint64 index, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_left_join_paths(void *planner, void *left_rel, void *right_rel, void *info, void *ids, SiftErrBuf *err);
 extern SiftStatus sift_ap_materialize_paths(void *planner, void *join_rel, void *inner_rel, void *extra, uint64 kind, void *paths, int64 count, SiftErrBuf *err);
@@ -763,7 +777,6 @@ extern SiftStatus sift_ap_join_type(uint64 kind, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_pushed_down(void *info, void *ids, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_index_relation(ApCtePredicate *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_runs_agg(ApCtePredicate *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_relation_stats(ApCtePredicate *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_column_scale(ApCtePredicate *a, SiftErrBuf *err);
 typedef struct ApCteRead
 {
@@ -775,7 +788,7 @@ extern SiftStatus sift_ap_cte_plan_context(void *ac, void **out, SiftErrBuf *err
 extern SiftStatus sift_ap_cte_memo_tables(void *memo, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_read_enter(void *memo, void *owner, void *cte, ApCteRead *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_mark(void *walk, void *owner, void *cte, void *read, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_swap_relation_stats_hook(void *hook, void **out, SiftErrBuf *err);
+extern SiftStatus sift_ap_cte_swap_relation_stats_hook(get_relation_stats_hook_type hook, get_relation_stats_hook_type *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_member_col(void *plan, int32 attno, void *column, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_datum_resolver(void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_unnest_elems(void *plan, void *node, void **out, SiftErrBuf *err);
@@ -813,7 +826,7 @@ typedef struct ApRecordInput
 } ApRecordInput;
 extern SiftStatus sift_ap_record_input(void *record, void *text, int64 index, ApRecordInput *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_record_value(void *record, uint64 value, ApRecordValue *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_pipe_filter(void *pipe, void *callback, void *context, void **out, SiftErrBuf *err);
+extern SiftStatus sift_ap_pipe_filter(void *pipe, int (*callback)(void *, int), void *context, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_raise_error(void *error, SiftErrBuf *err);
 extern SiftStatus sift_ap_extra_slot(void *estate, void *desc, void **out, SiftErrBuf *err);
 extern void *sift_ap_raise_reader(void);

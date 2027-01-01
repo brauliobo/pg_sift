@@ -58,7 +58,7 @@ typedef struct ApTreeBuf {
 	bool		apply;
 } ApTreeBuf;
 typedef struct ApCbCtx {
-	void	   *cb;
+    union { ApWalk walk; ApMutate mutate; };
 	void	   *ctx;
 	SiftStatus	st;
 	SiftErrBuf *err;
@@ -305,8 +305,8 @@ static Node * ap_mut_buf_cb(Node *n, ApTreeBuf *m) {
 	m->n++;
 	return n;
 }
-static Node * ap_cb_mut(Node *n, ApCbCtx *mc) { return mc->st != SIFT_STATUS_OK ? n : (Node *) ((void *(*) (void *, void *, SiftStatus *, SiftErrBuf *)) mc->cb)(n, mc->ctx, &mc->st, mc->err); }
-static bool ap_cb_walk(Node *n, ApCbCtx *wc) { return wc->st != SIFT_STATUS_OK ? true : ((bool (*) (void *, void *, SiftStatus *, SiftErrBuf *)) wc->cb)(n, wc->ctx, &wc->st, wc->err); }
+static Node * ap_cb_mut(Node *n, ApCbCtx *mc) { return mc->st != SIFT_STATUS_OK ? n : (Node *) mc->mutate(n, mc->ctx, &mc->st, mc->err); }
+static bool ap_cb_walk(Node *n, ApCbCtx *wc) { return wc->st != SIFT_STATUS_OK ? true : wc->walk(n, wc->ctx, &wc->st, wc->err); }
 
 /* `sift_ap_make_or_copy`, `sift_ap_copy_tail`, `sift_ap_delete_ptr`, `sift_ap_truncate`,
  * and `sift_ap_ast_ands_implicit` live in `postgres/ast/alloc_fast.c`. */
@@ -523,12 +523,12 @@ SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacit
 /* `sift_ap_walk_expr_children` lives in `postgres/ast/alloc_fast.c`. */
 extern bool sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out);
 
-extern SiftStatus sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_walk_expr(Node *node, ApWalk callback, void *context, uint64 *out, SiftErrBuf *err);
 SiftStatus
-sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err)
+sift_ap_walk_expr(Node *node, ApWalk callback, void *context, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus st;
-	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+	ApCbCtx cb = {.walk = callback, .ctx = context, .st = SIFT_STATUS_OK, .err = err};
 	bool hit = false;
 
 	if (node == NULL)
@@ -549,25 +549,25 @@ sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftEr
 	SIFT_HOST_CATCH();
 	return st;
 }
-AP_PG_CALL(sift_ap_mutate_expr, (Node *node, void *callback, void *context, Node **out, SiftErrBuf *err),
-	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+AP_PG_CALL(sift_ap_mutate_expr, (Node *node, ApMutate callback, void *context, Node **out, SiftErrBuf *err),
+	ApCbCtx cb = {.mutate = callback, .ctx = context, .st = SIFT_STATUS_OK, .err = err};
 	*out = (Node *) expression_tree_mutator(node, ap_cb_mut, &cb); st = cb.st)
-AP_PG_CALL(sift_ap_raw_walk_expr, (Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err), *out = expression_tree_walker(node, (bool (*) (Node *, void *)) callback, context))
+AP_PG_CALL(sift_ap_raw_walk_expr, (Node *node, void *context, uint64 *out, SiftErrBuf *err), *out = expression_tree_walker(node, ap_j_expr_walk, context))
 AP_PG_CALL(sift_ap_mutate_query_buffer, (Query *node, uint64 *buffer, size_t capacity, bool apply, int flags, uint64 *out, SiftErrBuf *err),
 	ApTreeBuf tb = {buffer, 0, capacity, apply};
 	Node *result = (Node *) query_tree_mutator(node, ap_mut_buf_cb, &tb, apply ? flags : flags & ~QTW_DONT_COPY_QUERY);
 	*out = apply ? SIFT_U64_PTR(result) : tb.n)
-AP_PG_CALL(sift_ap_walk_query, (Query *node, void *callback, void *context, int flags, uint64 *out, SiftErrBuf *err),
-	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+AP_PG_CALL(sift_ap_walk_query, (Query *node, ApWalk callback, void *context, int flags, uint64 *out, SiftErrBuf *err),
+	ApCbCtx cb = {.walk = callback, .ctx = context, .st = SIFT_STATUS_OK, .err = err};
 	*out = query_tree_walker(node, ap_cb_walk, &cb, flags); st = cb.st)
-AP_PG_CALL(sift_ap_mutate_query, (Query *node, void *callback, void *context, int flags, Node **out, SiftErrBuf *err),
-	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+AP_PG_CALL(sift_ap_mutate_query, (Query *node, ApMutate callback, void *context, int flags, Node **out, SiftErrBuf *err),
+	ApCbCtx cb = {.mutate = callback, .ctx = context, .st = SIFT_STATUS_OK, .err = err};
 	*out = (Node *) query_tree_mutator(node, ap_cb_mut, &cb, flags); st = cb.st)
-AP_PG_CALL(sift_ap_raw_walk_query, (Query *node, void *callback, void *context, uint64 *out, SiftErrBuf *err), *out = query_tree_walker(node, (bool (*) (Node *, void *)) callback, context, 0))
-AP_PG_CALL(sift_ap_short_mutate, (Node *node, void *callback, void *context, PlannerInfo *root, int *count, Node **out, SiftErrBuf *err),
-	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+AP_PG_CALL(sift_ap_raw_walk_query, (Query *node, void *context, uint64 *out, SiftErrBuf *err), *out = query_tree_walker(node, ap_j_expr_walk, context, 0))
+AP_PG_CALL(sift_ap_short_mutate, (Node *node, ApMutate callback, void *context, PlannerInfo *root, int *count, Node **out, SiftErrBuf *err),
+	ApCbCtx cb = {.mutate = callback, .ctx = context, .st = SIFT_STATUS_OK, .err = err};
 	*out = sift_agg_short_mutator(node, (Node *(*) (Node *, void *)) ap_cb_mut, &cb, root, count); st = cb.st)
-AP_PG_CALL(sift_ap_raw_mutate_expr, (Node *node, void *callback, void *context, Node **out, SiftErrBuf *err), *out = expression_tree_mutator(node, (Node *(*) (Node *, void *)) callback, context))
+AP_PG_CALL(sift_ap_raw_mutate_expr, (Node *node, Node *(*callback)(Node *, void *), void *context, Node **out, SiftErrBuf *err), *out = expression_tree_mutator(node, callback, context))
 AP_PG_CALL(sift_ap_make_var, (uint64 varno, int64 attno, uint64 type, int64 typmod, uint64 coll, uint64 level, void **out, SiftErrBuf *err),
 	*out = (void *) makeVar((Index) varno, (AttrNumber) attno, (Oid) type, (int32) typmod, (Oid) coll, (Index) level))
 AP_PG_CALL(sift_ap_make_op,

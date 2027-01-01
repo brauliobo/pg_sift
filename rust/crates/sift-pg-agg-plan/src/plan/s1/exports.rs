@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_bind(
     cx: *mut PgNode,
     s: *const PgNode,
     d: *const PgNode,
-    col: *const PgNode,
+    col: sift_pg_agg_exec::shared::plan::abi_unnest::SiftAggBqCol,
     arg: *mut PgNode,
     inp: *mut *const PgNode,
 ) -> *mut PgNode {
@@ -233,8 +233,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_bind(
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null pgexpr context"))?;
             let out_p: *mut *const sift_pg_agg_abi::vector::CSiftVec = inp.cast();
             let in_out = opt_slice_mut(out_p, MAX_COLS);
-            s1_expr::pgexpr_bind(cx_r, &*s.cast(), &*d.cast(), PgRef::from_raw(col), PgRef::from_raw(arg), in_out)
-                .map(|p| p.cast())
+            s1_expr::pgexpr_bind(cx_r, &*s.cast(), &*d.cast(), col, PgRef::from_raw(arg), in_out).map(|p| p.cast())
         })
     }
 }

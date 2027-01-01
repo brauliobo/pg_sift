@@ -464,7 +464,7 @@ pub fn bagg_cscan_exec(
                 }
             }
             if let (Some(er), Some(raw_r)) = (er, raw_r) {
-                batch_pipe::register_batches(er, node_r, c"SiftAgg", 2, raw_r)?;
+                batch_pipe::register_batches(er, node_r, c"SiftAgg", batch_pipe::Producer::Aggregate, raw_r)?;
             }
             Ok(ptr::null_mut())
         }

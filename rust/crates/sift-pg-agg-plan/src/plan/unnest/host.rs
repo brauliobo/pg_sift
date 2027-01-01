@@ -188,18 +188,6 @@ pub fn jb_lit(jbv: *const PgNode) -> Result<Option<CLit>, SiftError> {
 
     Ok((pg::json_literal(jbv.cast_mut(), (&raw mut lit).cast())? != 0).then_some(lit))
 }
-pub fn rs_own(
-    cx: sift_pg_base::pg::McxtRef<'_>,
-    ptr: NodeOpt<'_>,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-) -> Result<*mut PgNode, SiftError> {
-    let mut r = requests::PipeExec::default();
-    r.i32s[0] = 13;
-    r.arg0 = cx.as_ptr().cast();
-    r.arg1 = ptr.as_ptr();
-    r.arg2 = drop_fn as *mut PgNode;
-    Ok(r.execute()?.arg0)
-}
 pub fn node_inspect(n: *const PgNode) -> Result<SiftUnPgNode, SiftError> {
     node_inspect_hint(n, 0)
 }

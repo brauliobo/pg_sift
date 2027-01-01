@@ -446,7 +446,6 @@ typedef struct AggGenArg
 struct AggGenSort;
 struct AggMode;
 struct AggOsaHeld;
-typedef void (*AggPairFn) (void *arg, uint32 sid, Datum value, int64 count);
 typedef struct AggGenAgg
 {
 	int			j;				/* the aggregate of the spec */
@@ -516,7 +515,6 @@ extern void agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec
 extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
 typedef struct AggGenSort AggGenSort;
 extern void agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count);
-extern void agg_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg);
 typedef struct SiftTDigestCentroid
 {
 	double		mean;

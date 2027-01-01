@@ -507,10 +507,6 @@ pub fn agg_gen_sort_put_weighted_entry(r: &mut S1Io) -> Result<(), SiftError> {
     )?;
     Ok(())
 }
-pub fn agg_gen_sort_each_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    gensort_each(r.subject, r.input, r.context)?;
-    Ok(())
-}
 pub fn renumber_vars_entry(r: &mut S1Io) -> Result<(), SiftError> {
     r.out[0] = gen_attr_step(u64_p::<sift_abi::PgNode>(r.subject), u64_p::<u64>(r.input))?;
     Ok(())

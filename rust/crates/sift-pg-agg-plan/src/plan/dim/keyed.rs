@@ -416,7 +416,7 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
             e = Some(entry);
         }
         k.ent = e;
-        pg_mcxt_register(cache_ptr(k.t.mcx), probe_abort_cb, PgRef::from_raw(core::ptr::from_mut(k).cast()))?;
+        pg_mcxt_register(cache_ptr(k.t.mcx), probe_abort_cb, core::ptr::from_mut(k).cast())?;
         Ok(true)
     }
 }

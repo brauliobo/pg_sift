@@ -4,7 +4,7 @@ use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::scope::summary;
-use crate::plan::host::{invoke, pg, snapshot};
+use crate::plan::host::{pg, snapshot};
 use core::ffi::{c_char, c_void};
 use sift_abi::PgNode;
 use sift_abi::ffi::CSiftConnStamp;
@@ -238,14 +238,14 @@ pub fn dimension_cache_open(
     key_col: u64,
 ) -> Result<(i32, u64), SiftError> {
     let mut parent_index = 0u32;
-    let connect = fd_ptr(field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_CONN).cast_const().cast(), FD_SIFTCONNOPS_CONN);
-    let conn = invoke::int_ptr_ptr_i16_u32_i16_ptr(
+    let connect = field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_CONN);
+    let conn = crate::plan::host::pg::connection(
         connect,
         heap,
         index,
-        fact_att,
-        parent_oid,
-        key_col,
+        fact_att as i16,
+        parent_oid as u32,
+        key_col as i16,
         (&raw mut parent_index).cast(),
     )?;
     Ok((conn as i32, u64::from(parent_index)))
@@ -258,9 +258,14 @@ pub fn dimension_cache_find(
     stamp: &mut CSiftConnStamp,
 ) -> Result<(*const c_char, bool), SiftError> {
     let mut clean = false;
-    let proof = fd_ptr(field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_CONN).cast_const().cast(), FD_SIFTCONNOPS_PROOF);
-    let why =
-        invoke::ptr_ptr_int_ptr_ptr(proof, index.as_ptr(), conn, ptr::from_mut(stamp).cast(), (&raw mut clean).cast())?;
+    let proof = field_pointer(ops.as_ptr(), FD_SIFTSTOREOPS_CONN);
+    let why = crate::plan::host::pg::connection_proof(
+        proof,
+        index.as_ptr(),
+        conn as i32,
+        ptr::from_mut(stamp).cast(),
+        (&raw mut clean).cast(),
+    )?;
     Ok((why.cast(), clean))
 }
 pub fn store_ops_for_oid(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {

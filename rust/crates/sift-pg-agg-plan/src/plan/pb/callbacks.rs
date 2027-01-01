@@ -2,14 +2,6 @@ use super::*;
 use crate::pg::NodeOpt;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
-pub unsafe extern "C" fn sift_rs_ap_forget_cx(arg: *mut PgNode, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            refuse::on_forget_cx(PgRef::from_raw(arg.cast()));
-            Ok(())
-        })
-    }
-}
 pub unsafe extern "C" fn sift_rs_ap_forget_arms(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -30,14 +22,6 @@ pub unsafe extern "C" fn sift_rs_ap_assign_count(v: bool, err: *mut SiftErrBuf) 
     unsafe {
         crate::guard::run_ffi(err, || {
             refuse::on_assign_count(v);
-            Ok(())
-        })
-    }
-}
-pub unsafe extern "C" fn sift_rs_ap_normal_reset(arg: *mut PgNode, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            rules::on_normal_rels_reset(PgRef::from_raw(arg.cast()));
             Ok(())
         })
     }
@@ -387,12 +371,10 @@ unsafe fn planner_params<'a>(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_0_callbacks: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
-    sift_rs_ap_forget_cx as *const (),
+pub static sift_fn_tbl_0_callbacks: sift_pg_base::FnTable<15> = sift_pg_base::FnTable([
     sift_rs_ap_forget_arms as *const (),
     sift_rs_ap_assign_notice as *const (),
     sift_rs_ap_assign_count as *const (),
-    sift_rs_ap_normal_reset as *const (),
     sift_rs_ap_mark_cte as *const (),
     sift_rs_ap_agg_explain_why as *const (),
     sift_rs_ap_agg_refusal_slugs as *const (),

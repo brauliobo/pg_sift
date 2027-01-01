@@ -18,7 +18,6 @@ sift_pg_base::pg_extern! {
 sift_pg_base::pg_status! {
     pub(super) fn sift_ca_weighted(values: *const u64, nulls: *const bool, num0: i64, arg0: *mut AggGenAgg, oid1: u32);
     pub(super) fn sift_ca_keep(arg0: *mut AggGen, arg1: *mut AggGenAgg, arg2: *mut sift_abi::acc::Acc, value0: u64);
-    pub(super) fn sift_ca_each(arg0: *mut AggGenAgg, arg1: *mut PgNode);
     pub(super) fn sift_ca_ownership(flag0: *mut bool, flag1: *mut bool, arg0: *mut HostPlannerInfo, index0: i32, input_s0: i32);
     pub(super) fn sift_ca_path_target(flag0: *mut bool, flag1: *mut bool, cost0: *mut f64, cost1: *mut f64, num0: *mut i64, arg0: *mut *mut Path, arg1: *mut *mut PathTarget, arg2: *mut *mut PgList, index0: *mut i32, index1: *mut i32, input_p3: *mut PgNode, input_p4: *mut PgNode);
     pub(super) fn sift_ca_first_path(flag0: bool, flag1: bool, cost0: f64, cost1: f64, arg0: *mut HostPlannerInfo, arg1: *mut HostRelOptInfo, arg2: *mut Path, arg3: *mut *mut CustomPath, arg4: *mut PgNode, index1: i32);

@@ -8,10 +8,20 @@ use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{ast, externs, float4, mcxt, pg_try_call, server};
 use sift_pg_sys as sys;
 type Ptr = *mut sift_abi::PgNode;
+type Visitor = unsafe extern "C-unwind" fn(Ptr, Ptr) -> u32;
+type Rewriter = unsafe extern "C-unwind" fn(Ptr, Ptr, *mut Ptr) -> u32;
+type Walk =
+    unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_void, *mut SiftStatus, *mut SiftErrBuf) -> bool;
+pub(crate) type Mutate = unsafe extern "C" fn(
+    *mut core::ffi::c_void,
+    *mut core::ffi::c_void,
+    *mut SiftStatus,
+    *mut SiftErrBuf,
+) -> *mut core::ffi::c_void;
 type ConstPtr = *const sift_abi::PgNode;
 
 #[inline]
-fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
+pub(crate) fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
     // SAFETY: Caller passes plain-data / PG-allocated closure with no non-trivial Drop across PG longjmp.
     unsafe { pg_try_call(f) }
 }
@@ -20,7 +30,7 @@ macro_rules! pg_direct {
     ($vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
         #[inline]
         $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
-            try_pg(|| {
+            $crate::plan::host::pg::try_pg(|| {
                 // SAFETY: Caller supplies valid PostgreSQL handles/values for this backend call.
                 unsafe { $body }
             })
@@ -28,6 +38,7 @@ macro_rules! pg_direct {
     };
 }
 
+pub(crate) use pg_direct;
 macro_rules! pg_nothrow {
     ($vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
         #[inline]
@@ -66,6 +77,7 @@ macro_rules! pg_call {
 }
 
 unsafe extern "C" {
+    fn sift_ap_fuse_union(arm: Ptr);
     fn sift_ap_stack_ok() -> bool;
     fn list_delete_last(list: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
     fn list_concat_unique_ptr(list1: *mut sift_abi::PgList, list2: *const sift_abi::PgList) -> *mut sift_abi::PgList;
@@ -203,8 +215,10 @@ pg_direct!(pub(crate) aligned(context: Ptr, bytes: u64, align: u64, flags: i64) 
 pg_direct!(pub delete_context(context: Ptr) -> Ptr => { externs::MemoryContextDelete(context.cast()); context });
 pg_direct!(pub reset_context(context: Ptr) -> Ptr => { externs::MemoryContextReset(context.cast()); context });
 pg_call!(create_context, sift_ap_create_context, (context: Ptr, label: ConstPtr), Ptr);
+pg_direct!(pub(crate) register_drop(context: Ptr, value: Ptr, dropper: sift_pg_base::callback::HostCallback) -> Ptr => server::sift_rs_own(context.cast(), value.cast(), dropper).cast());
 pg_call!(pub own, sift_ap_own, (context: Ptr, value: Ptr, dropper: ConstPtr), Ptr);
 pg_nothrow!(pub(crate) drop_owned(owned: Ptr) -> Ptr => { externs::sift_rs_owned_drop(owned.cast()); owned });
+pg_direct!(pub(crate) fuse_union(arm: Ptr) -> () => sift_ap_fuse_union(arm));
 pg_call!(on_reset, sift_ap_on_reset, (context: Ptr, callback: Ptr, arg: Ptr), Ptr);
 pg_direct!(pub(crate) huge_zero(context: NodeOpt<'_>, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context.as_ptr()), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
 pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(context), recurse != 0) as u64);
@@ -367,18 +381,20 @@ pg_call!(format_string, sift_ap_format_string, (fmt: Ptr, value: Ptr), Ptr);
 pg_action!(report_error, sift_ap_report_error, (code: i32, msg: Ptr));
 pg_call!(mutate_expr_buffer, sift_ap_mutate_expr_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool), u64);
 pg_call!(walk_expr_children, sift_ap_walk_expr_children, (node: Ptr), Ptr);
-pg_call!(walk_expr, sift_ap_walk_expr, (node: Ptr, callback: Ptr, context: Ptr), u64);
+pg_call!(walk_expr, sift_ap_walk_expr, (node: Ptr, callback: Walk, context: Ptr), u64);
 pg_call!(mutate_expr, sift_ap_mutate_expr, (node: Ptr, callback: Ptr, context: Ptr), Ptr);
-pg_call!(deep_expr_children, sift_ap_deep_expr_children, (node: Ptr, callback: Ptr, context: Ptr, skip: bool, target: u64), u64);
-pg_call!(deep_mutate, sift_ap_deep_mutate, (node: Ptr, is_query: bool, flags: i32, callback: Ptr, context: Ptr), Ptr);
-pg_call!(raw_walk_expr, sift_ap_raw_walk_expr, (node: Ptr, callback: Ptr, context: Ptr), u64);
+pg_call!(deep_expr_children, sift_ap_deep_expr_children, (node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64), u64);
+pg_call!(deep_mutate, sift_ap_deep_mutate, (node: Ptr, is_query: bool, flags: i32, callback: Rewriter, context: Ptr), Ptr);
+pg_call!(walk_lookup_reads, sift_ap_walk_lookup_reads, (ps: Ptr, reads: Ptr), bool);
+pg_call!(raw_walk_expr, sift_ap_raw_walk_expr, (node: Ptr, context: Ptr), u64);
 pg_call!(mutate_query_buffer, sift_ap_mutate_query_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool, flags: i32), u64);
-pg_call!(walk_query, sift_ap_walk_query, (node: Ptr, callback: Ptr, context: Ptr, flags: i32), u64);
-pg_call!(mutate_query, sift_ap_mutate_query, (node: Ptr, callback: Ptr, context: Ptr, flags: i32), Ptr);
-pg_call!(deep_query, sift_pg_walk_query_tree, (node: Ptr, callback: Ptr, context: Ptr, skip: bool, target: u64, flags: i32), u64);
-pg_call!(raw_walk_query, sift_ap_raw_walk_query, (node: Ptr, callback: Ptr, context: Ptr), u64);
-pg_call!(short_mutate, sift_ap_short_mutate, (node: Ptr, callback: Ptr, context: Ptr, root: Ptr, count: Ptr), Ptr);
-pg_call!(raw_mutate_expr, sift_ap_raw_mutate_expr, (node: Ptr, callback: Ptr, context: Ptr), Ptr);
+pg_call!(walk_query, sift_ap_walk_query, (node: Ptr, callback: Walk, context: Ptr, flags: i32), u64);
+pg_call!(mutate_query, sift_ap_mutate_query, (node: Ptr, callback: Mutate, context: Ptr, flags: i32), Ptr);
+pg_call!(deep_query, sift_pg_walk_query_tree, (node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64, flags: i32), u64);
+pg_call!(raw_walk_query, sift_ap_raw_walk_query, (node: Ptr, context: Ptr), u64);
+pg_call!(short_mutate, sift_ap_short_mutate, (node: Ptr, callback: Mutate, context: Ptr, root: Ptr, count: Ptr), Ptr);
+pub type Mutator = unsafe extern "C" fn(Ptr, Ptr) -> Ptr;
+pg_call!(raw_mutate_expr, sift_ap_raw_mutate_expr, (node: Ptr, callback: Mutator, context: Ptr), Ptr);
 pg_call!(make_var, sift_ap_make_var, (varno: u64, attno: i64, ty: u64, typmod: i64, coll: u64, level: u64), Ptr);
 pg_direct!(pub(crate) make_const(ty: u64, typmod: i64, coll: u64, length: i64, value: u64, is_null: u64, byval: u64) -> Ptr => server::makeConst(ty as u32, typmod as i32, coll as u32, length as c_int, value, is_null != 0, byval != 0).cast());
 pg_call!(make_op, sift_ap_make_op, (op: u64, ty: u64, returns_set: u64, left: Ptr, right: Ptr, coll: u64, input_coll: u64, resolve: i64), Ptr);

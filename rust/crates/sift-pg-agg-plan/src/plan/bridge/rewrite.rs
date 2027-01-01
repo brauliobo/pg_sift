@@ -58,7 +58,7 @@ pub use crate::plan::pb::exports::card::{
     sift_agg_reads_other_score, sift_agg_reported_groups, sift_agg_scan_price, sift_agg_score_col,
     sift_agg_source_group_path, sift_agg_text_qual,
 };
-pub use crate::plan::pb::exports::join::{sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals};
+pub use crate::plan::pb::exports::join::{sift_agg_marker_take, sift_agg_tests_contains_quals};
 pub use crate::plan::pb::exports::{
     sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_arm_plan_note, sift_agg_arm_priced_spill,
     sift_agg_arm_refused_by, sift_agg_arm_refused_rows, sift_agg_arm_used, sift_agg_const_key_groupings,

@@ -194,8 +194,8 @@ AP_PG_CALL(sift_ap_record_value, (void *record, uint64 value, ApRecordValue *out
 		   fcinfo->args[0] = (NullableDatum){value, false};
 		   fcinfo->args[1] = (NullableDatum){f->empty_path, false};
 		   out->value = FunctionCallInvoke(fcinfo); out->valid = !fcinfo->isnull)
-AP_PG_CALL(sift_ap_pipe_filter, (void *pipe, void *callback, void *context, void **out, SiftErrBuf *err),
-	*out=sift_agg_pipe_filter_raising(pipe,(int (*)(void *,int))callback,context))
+AP_PG_CALL(sift_ap_pipe_filter, (void *pipe, int (*callback)(void *, int), void *context, void **out, SiftErrBuf *err),
+	*out=sift_agg_pipe_filter_raising(pipe, callback, context))
 AP_PG_CALL(sift_ap_raise_error, (void *error, SiftErrBuf *err),
 	sift_error_throw(error))
 AP_PG_CALL(sift_ap_extra_slot, (void *estate, void *desc, void **out, SiftErrBuf *err),
@@ -357,7 +357,6 @@ ap_s1_call(uint32 entry, uint64 a0, uint64 a1, uint64 a2, uint64 a3, uint64 a4, 
 }
 
 bool sift_ap_semi_planning(void) { return ap_semi_planning; }
-static void ap_s1_star_emit_nulls(void *ctx, int d, const SiftStarDim *b) { sift_agg_pipe_unmatched(ctx, d, b); }
 
 static text *
 ap_hyb_index_text(void *arg)
@@ -476,7 +475,7 @@ void *
 sift_ap_s1_cb(uint32 idx)
 {
 	static void *const tbl[] = {
-		(void *) &ap_hyb_path_methods, (void *) &ap_hyb_agg_path_methods, (void *) &sift_hybrid_plan_methods, (void *) &sift_hybrid_agg_plan_methods, ap_s1_star_emit_nulls,
+		(void *) &ap_hyb_path_methods, (void *) &ap_hyb_agg_path_methods, (void *) &sift_hybrid_plan_methods, (void *) &sift_hybrid_agg_plan_methods, NULL,
 		ap_hyb_ver_a, ap_hyb_ver_b, ap_hyb_ver_pt, ap_hyb_ver_rest, sift_par_next_range, ap_hyb_par_sb,
 		[21] = ap_hyb_agg_recheck, ap_hyb_or_agg, ap_hyb_or_scan, ap_hyb_store_quals, ap_hyb_store_bridge, ap_hyb_index_text, ap_hyb_par_morsel
 	};
@@ -711,11 +710,7 @@ ap_e_s1_exec(ApStarExec *a)
 	uint64		sub = a->action;
 	void	   *p0 = a->state, *p1 = a->input, *p2 = a->context, *p3 = a->output;
 
-	if (sub == 1)
-	{
-		a->state = (void *) ((SiftAggBqCol) p0)(p1, &(SiftAggInCol) {.attno = (int) a->value, .typid = (Oid) a->flags, .scale = (int) a->index});
-	}
-	else if (sub == 3)
+	if (sub == 3)
 	{
 		SiftStarLazy *lz = (SiftStarLazy *) p0;
 
@@ -878,11 +873,11 @@ AP_PG_CALL(sift_ap_json_scalar, (void *data, uint64 length, bool render, ApJsonS
 			.boolean = value.type == jbvBool && value.val.boolean
 		};
 )
-AP_PG_CALL(sift_ap_parse_input, (void *input, void *text, ApRecordValue *out, SiftErrBuf *err),
+AP_PG_CALL(sift_ap_parse_input, (PGFunction input, void *text, ApRecordValue *out, SiftErrBuf *err),
 	ErrorSaveContext esc = {.type = T_ErrorSaveContext};
 	Datum value = 0;
 
-	out->valid = DirectInputFunctionCallSafe((PGFunction) input, (char *) text, InvalidOid, -1, (Node *) &esc, &value);
+	out->valid = DirectInputFunctionCallSafe(input, (char *) text, InvalidOid, -1, (Node *) &esc, &value);
 	out->value = (uint64) value;
 )
 AP_PG_CALL(sift_ap_session_zone, (void *name, void **out, SiftErrBuf *err),
@@ -925,11 +920,6 @@ AP_PG_CALL(sift_ap_cell_set_i128, (void *acc, uint64 lo, int64 hi, SiftErrBuf *e
 		   acc_set_i128(acc, (SiftI128) {.lo = lo, .hi = hi}))
 AP_PG_CALL(sift_ap_cell_narrow_int, (const void *vec, uint16 row, int64 *out, SiftErrBuf *err),
 		   *out = sift_vec_int(group_sum_narrow(vec), row))
-AP_PG_CALL(sift_ap_asof_open, (void *context, int dir, bool strict, void *next, void *retain, void *arg, void **out, SiftErrBuf *err),
-		   *out = sift_asof_open(context, (SiftAsofSpec) {.dir = (SiftAsofDir) dir, .strict = strict},
-								 (SiftAsofNext) next, (SiftAsofRetain) retain, arg))
-AP_PG_CALL(sift_ap_asof_probe, (void *stream, int64 key, bool key_null, int64 ts, bool ts_null, SiftAsofHit *out, SiftErrBuf *err),
-		   *out = sift_asof_probe(stream, key, key_null, ts, ts_null))
 AP_PG_CALL(sift_ap_small_side_visit, (SiftErrBuf *err),
 		   sift_phase_visit(sift_resource_id(agg_join_collect, small_side_visits, count)))
 AP_PG_CALL(sift_ap_join_explain, (void *es, const void *stats, SiftErrBuf *err),

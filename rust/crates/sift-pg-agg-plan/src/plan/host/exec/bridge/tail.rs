@@ -2,7 +2,7 @@ use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines::scalar_array;
-use crate::plan::host::{inspect, invoke, pg, snapshot};
+use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::node::datum;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -41,20 +41,20 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
     let snap = fd_ptr(es.cast(), FD_ESTATE_ES_SNAPSHOT);
     let qcx = fd_ptr(es.cast(), FD_ESTATE_ES_QUERY_CXT);
     let mut mm = SiftScopeMembers { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
-    invoke::void_ptr_ptr_int_ptr_u32_ptr_int_u32_ptr_int_ptr_bool_ptr_ptr(
-        field_pointer(sc, FD_SIFTSCOPEOPS_KEY_MEMBERS),
+    crate::plan::host::pg::key_members(
+        sc,
         hp,
         ix,
-        ord,
+        ord as i32,
         snap,
         20,
         ks,
-        nk as u64,
-        at_ty,
+        nk as i32,
+        at_ty as u32,
         core::ptr::null_mut(),
         0,
         qcx,
-        0,
+        false,
         (&raw mut mm).cast(),
         fd_addr(m, FD_SIFTAGGMARKER_ROUTER),
     )?;
@@ -95,12 +95,7 @@ pub fn bind_marker(spec: *mut PgNode, estate: *mut sift_abi::PgExecutorState, fl
     let rtr = fd_ptr(m, FD_SIFTAGGMARKER_ROUTER);
     if !rtr.is_null() {
         let (mut kp, mut tt) = (0i64, 0i64);
-        invoke::void_ptr_ptr_ptr(
-            field_pointer(sc, FD_SIFTSCOPEOPS_ROUTER_COUNTS),
-            rtr,
-            (&raw mut kp).cast(),
-            (&raw mut tt).cast(),
-        )?;
+        crate::plan::host::pg::router_counts(sc, rtr, (&raw mut kp).cast(), (&raw mut tt).cast())?;
         fd_set(m, FD_SIFTAGGMARKER_UNITS_SKIPPED, (tt - kp) as u64);
     }
     pg::table_close(hp, sift_pg_base::pg::LockMode::NO_LOCK)?;
@@ -280,9 +275,7 @@ pub fn star_keys(
 }
 pub fn prune_fraction(store: NodeOpt<'_>, quals: NodeOpt<'_>, index_id: u64) -> Result<f64, SiftError> {
     let ops = store.as_ptr();
-    let rp = if !ops.is_null() { fd_ptr(ops, FD_SIFTSTOREOPS_RANGE_PRUNE) } else { core::ptr::null_mut() };
-    let result = if !rp.is_null() { f64::from_bits(invoke::f64_u32_ptr(rp, index_id, quals.as_ptr())?) } else { 1.0 };
-    Ok(result)
+    pg::range_prune(ops, index_id as u32, quals.as_ptr())
 }
 pub fn preagg_flags(store: *mut PgNode) -> Result<u64, SiftError> {
     let ops = store;
@@ -301,13 +294,7 @@ pub fn answer_fraction(
 ) -> Result<f64, SiftError> {
     let ops = store;
     let pa = field_pointer(ops, FD_SIFTSTOREOPS_PREAGG);
-    let result = f64::from_bits(invoke::f64_u32_bool_ptr_ptr(
-        field_pointer(pa, FD_SIFTPREAGGOPS_ANSWERED),
-        index_id,
-        0,
-        spec.as_ptr(),
-        clauses.cast(),
-    )?);
+    let result = pg::preagg_answered(pa, index_id as u32, false, spec.as_ptr(), clauses.cast())?;
     Ok(result)
 }
 pub fn json_flags(store: *mut PgNode) -> Result<u64, SiftError> {
