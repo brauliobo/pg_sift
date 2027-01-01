@@ -25,7 +25,7 @@ ANALYZE cbp_map;
 CREATE INDEX cbp_map_text ON cbp_map USING sift (name) WITH (analyzer = keyword);
 INSERT INTO cbp_query VALUES
 	('strip_nulling_cb', 'SELECT c.grp, count(*) FROM cbp c WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(c.items) e(code text, score int) JOIN cbp_map m ON m.raw = e.code WHERE m.name = ''a1'') GROUP BY 1'),
-	('dump_post_cb', 'SELECT sift.verify(''cbp_map_text'', true)'),
+	('held_postings', 'SELECT sift.verify(''cbp_map_text'', true)'),
 	('top_scan_cb', 'SELECT id, v FROM cbp ORDER BY v DESC, id LIMIT 20'),
 	('top_seed_cb', 'SELECT id, v FROM cbp ORDER BY v DESC, id LIMIT 20'),
 	('elem_cols_mut_cb', 'SELECT kv.key, count(*) FROM cbp c, jsonb_each(c.doc) kv WHERE kv.key NOT LIKE ''x%'' GROUP BY 1'),
@@ -50,7 +50,7 @@ SELECT pg_backend_pid() AS pid \gset
 CREATE TABLE cbp_dirty (id int PRIMARY KEY, grp int, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO cbp_dirty SELECT i, i % 10, jsonb_build_object('v', i % 17 + 0.5) FROM generate_series(1, 2000) i;
 CREATE INDEX cbp_dirty_col ON cbp_dirty USING sift_col (id, grp, doc) WITH (paths = 'doc.v float8');
-SET sift.test_callback_fault = 'rs_href_page';
+SET sift.test_callback_fault = 'sift_blk_new';
 UPDATE cbp_dirty SET doc = '{"v": "x"}' WHERE grp = 9 AND id % 50 = 9;
 RESET sift.test_callback_fault;
 SELECT count(*) AS written, pg_backend_pid() = :pid AS same_backend FROM cbp_dirty WHERE doc ->> 'v' = 'x';
