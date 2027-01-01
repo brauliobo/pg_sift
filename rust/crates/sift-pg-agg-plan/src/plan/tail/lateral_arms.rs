@@ -13,10 +13,9 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers::{collect_union_arms_impl, query_is_simple_arm_impl, single_rel_query_impl};
 use crate::plan::bridge::pg::{
-    bms_add_member, bms_free, bms_is_member, copy_node, expr_type_mod_coll, lappend, list_first, list_free, list_len,
-    list_make1, list_make1_int, list_make1_oid, list_member, list_nth_int, list_nth_oid, list_ptrs, make_alias,
-    make_andclause, make_int4_const, make_orclause, make_string_node, make_tlist_entry, rt_fetch, run_pg, tag_of,
-    vec_to_list,
+    bms_add_member, bms_free, copy_node, expr_type_mod_coll, lappend, list_first, list_free, list_len, list_make1,
+    list_make1_int, list_make1_oid, list_member, list_nth_int, list_nth_oid, list_ptrs, make_alias, make_andclause,
+    make_int4_const, make_orclause, make_string_node, make_tlist_entry, rt_fetch, run_pg, tag_of, vec_to_list,
 };
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pt::PlanRestHost;
@@ -356,10 +355,12 @@ fn lu_ext_dispatch(
             }
         }
         213 => {
-            for ec in list_ptrs(read::planner_classes(a).cast()) {
-                if bms_is_member(b as i32, unsafe {
-                    sift_pg_base::pg::borrow::PgSet::from_raw(nodes::class_relids(PgRef::from_raw(ec))[0].cast())
-                })? {
+            // SAFETY: the planner owns the list of equivalence classes.
+            let classes =
+                unsafe { PgListRef::<sift_pg_sys::pg::EquivalenceClass>::from_raw(read::planner_classes(a).cast()) };
+            for class in classes.iter().flatten() {
+                if class.ec_relids().contains(b as u32) {
+                    let ec = class.as_ptr().cast::<PgNode>();
                     for em in list_ptrs(crate::pg::u64_const::<PgNode>(nodes::equivalence_class(u64_p(ec))[3])) {
                         let e = crate::pg::node_ptr(nodes::member(em)[0]);
                         if tag_of(e) == TAG_VAR && read::var_no(e) == b {

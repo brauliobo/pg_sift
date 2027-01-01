@@ -177,10 +177,10 @@ pub fn ast_make_var(b: u64, value0: u64, value1: u64, value2: u64) -> Result<[*m
     out[0] = v.cast();
     Ok(out)
 }
-pub fn ast_copy_8(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    let cp = pg::ast_copy(a.as_ptr())?;
-    fd_set_ptr(cp, FD_NULLTEST_ARG, b.as_ptr());
-    Ok(cp)
+pub fn copy_null_test<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
+    let copy = crate::plan::pb::pg_copy_ref(a)?;
+    fd_set_ptr(copy.as_ptr(), FD_NULLTEST_ARG, b.as_ptr());
+    Ok(copy)
 }
 pub fn ast_copy_3(
     a: NodeOpt<'_>,

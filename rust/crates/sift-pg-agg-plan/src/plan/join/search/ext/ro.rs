@@ -15,7 +15,7 @@ use sift_col_api::agg_join::{common, dim_guard, dim_guard_tree, empty_reads, pai
 use sift_host::SiftError;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 #[repr(C)]
@@ -324,9 +324,10 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 let erelid = join_host::structs::relation(sh.elem.cast())?[0] >> 32;
                 let frelid = join_host::structs::relation(sh.fact.cast())?[0] >> 32;
                 let fns = join_host::complex::tail::planner_entry(PgRef::from_raw(a.cast()), erelid)
-                    .map_or(core::ptr::null_mut(), |r| r.functions().as_ptr().cast::<u8>());
-                for rtf in client::list_ptrs(fns.cast()) {
-                    let expr = join_host::rangetblfunction_funcexpr(PgRef::from_raw(rtf.cast()))?;
+                    .map(|r| r.functions())
+                    .unwrap_or_default();
+                for rtf in fns.of::<sift_pg_sys::pg::RangeTblFunction>() {
+                    let expr = rtf.funcexpr().as_ptr().cast();
                     let is_fe = pg_node_tag(expr)? == 5;
                     let (kind, arg0) = if is_fe {
                         let fe = join_host::structs::function(expr)?;

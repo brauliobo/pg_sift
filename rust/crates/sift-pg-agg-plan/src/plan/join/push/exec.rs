@@ -20,7 +20,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCol;
 use sift_pg_agg_abi::agg::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_base::abi::engine::CMemTracker;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 pub fn push_plan_path(
@@ -50,8 +50,8 @@ pub fn push_plan_path(
         if resno == 0 {
             return Err(SiftError::invariant("sift: the small side of the join does not give its join column"));
         }
-        let rw_tl = crate::plan::host::inlines::sift_vn_rewrite_tlist(PgRef::from_raw(tlist))?;
-        let rw_qual = crate::plan::host::inlines::sift_vn_rewrite_aggs(PgRef::from_raw(having.cast()))?;
+        let rw_tl = crate::plan::host::scope::summary::vn_rewrite_tlist_opts(PgRef::from_raw(tlist))?;
+        let rw_qual = crate::plan::host::scope::summary::vn_rewrite_aggs_opts(PgRef::from_raw(having.cast()))?;
         let dv = pg_var_info(dim_var.cast())?;
         let join_meta = list_make_ptrs(&[
             list_first(join.cast())? as usize as u64,
@@ -67,8 +67,8 @@ pub fn push_plan_path(
         })?;
         let plan = join_host::complex::tail::custom_scan_plan(
             3,
-            rw_tl,
-            rw_qual,
+            rw_tl.as_ptr().cast(),
+            rw_qual.as_ptr(),
             flags,
             custom_plans,
             scan_tlist.cast(),
@@ -238,8 +238,8 @@ fn push_scan(
 ) -> Result<(), SiftError> {
     let node: *mut PgNode = node_r.as_ptr().cast();
     let estate: *mut PgNode = estate_r.as_ptr().cast();
-    let fvar = join_host::boolean_argument(unsafe { PgRef::from_raw(st.key) })?;
-    let fv = pg_var_info(fvar)?;
+    let fvar = join_host::boolean_argument(unsafe { PgRef::from_raw(st.key) });
+    let fv = pg_var_info(fvar.as_ptr())?;
     let mut weights: CSiftScopeWeights = FromZeros::new_zeroed();
     weights.col = CSiftAggCol { attno: i32::from(fv.1), typid: fv.2, ..FromZeros::new_zeroed() };
     weights.sorted = vals.as_ptr().cast_mut().cast();

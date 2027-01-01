@@ -13,7 +13,7 @@ use crate::plan::pb::exports::join::{
     sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_spec_pack, sift_agg_scope_union_key_col,
     sift_scope_read_indexes,
 };
-use crate::plan::pb::exports::{sift_agg_arm_priced, sift_agg_group_exprs_of};
+use crate::plan::pb::exports::sift_agg_arm_priced;
 use crate::plan::rewrites::offset_sums::distinct_key_of_row_impl;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
 use core::ffi::c_void;
@@ -89,9 +89,6 @@ pub fn card_group_estimate(
     }
     .map(f64::to_bits)
 }
-pub fn group_exprs_of(target: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    unsafe { pg_try_call(|| (sift_agg_group_exprs_of(target.as_ptr().cast())).cast::<PgNode>()) }
-}
 pub fn quals_sel(target: NodeOpt<'_>, value0: NodeOpt<'_>) -> Result<u64, SiftError> {
     let (root, quals) = (crate::plan::pb::planner_root(target), crate::plan::pb::node_list(value0));
     Ok(crate::plan::pb::cost_scan::quals_sel_rs(root, quals, 0)?.to_bits())
@@ -115,11 +112,17 @@ pub fn arm_priced(target: NodeOpt<'_>, value0: u64, value1: u64) -> Result<(), S
     }?;
     Ok(())
 }
-pub fn vn_rewrite_tlist_opts(target: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(target.as_ptr().cast(), true)
+pub fn vn_rewrite_tlist_opts(
+    target: NodeOpt<'_>,
+) -> Result<sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::TargetEntry>, SiftError> {
+    let list = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(target.as_ptr().cast(), true)?;
+    // SAFETY: the rewritten target list lives in the planner context.
+    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.cast()) })
 }
-pub fn vn_rewrite_aggs_opts(target: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(target.as_ptr().cast(), true)?.cast::<PgNode>())
+pub fn vn_rewrite_aggs_opts(target: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
+    let node = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(target.as_ptr().cast(), true)?;
+    // SAFETY: the rewritten expression lives in the planner context.
+    Ok(unsafe { crate::pg::borrow_node(node) })
 }
 pub fn scope_out_float_sum_has_nan(target: *mut PgNode, value0: *mut PgNode) -> Result<u64, SiftError> {
     unsafe { sift_agg_scope_out_float_sum_has_nan(PgRef::from_raw(target.cast()), PgRef::from_raw(value0.cast())) }

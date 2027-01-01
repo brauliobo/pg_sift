@@ -295,13 +295,13 @@ pg_call!(ast_implied, sift_ap_ast_implied, (n: Ptr, other: Ptr, first: u64), u64
 pg_call!(ast_refuted, sift_ap_ast_refuted, (n: Ptr, other: Ptr, first: u64), u64);
 pg_call!(ast_leader_only, sift_ap_ast_leader_only, (n: Ptr), u64);
 pg_direct!(pub(crate) ast_copy(n: Ptr) -> Ptr => if n.is_null() { ptr::null_mut() } else { ast::copy_node(n) });
-pg_direct!(pub(crate) ast_negate(n: NodeOpt<'_>) -> Ptr => negate_clause(n.as_ptr()));
+pg_direct!(pub(crate) ast_negate(n: NodeOpt<'_>) -> NodeOpt<'_> => crate::pg::borrow_node(negate_clause(n.as_ptr())));
 pg_direct!(pub(crate) ast_eval_const(n: Ptr, other: Ptr) -> Ptr => externs::eval_const_expressions(other.cast(), n.cast()).cast());
 pg_call!(ast_ands_implicit, sift_ap_ast_ands_implicit, (n: Ptr), Ptr);
 pg_direct!(pub(crate) ast_ands_explicit(n: Ptr) -> Ptr => crate::plan::host::exec::hybrid::make_ands_explicit(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_and(n: Ptr) -> Ptr => externs::make_andclause(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_or(n: Ptr) -> Ptr => externs::make_orclause(n.cast()).cast());
-pg_direct!(pub(crate) ast_make_not(n: NodeOpt<'_>) -> Ptr => externs::make_notclause(n.as_ptr().cast()).cast());
+pg_direct!(pub(crate) ast_make_not(n: NodeOpt<'_>) -> NodeOpt<'_> => crate::pg::borrow_node(externs::make_notclause(n.as_ptr().cast())));
 pg_direct!(pub(crate) ast_change_vars(n: Ptr, first: u64, second: u64, index: i64) -> () => server::ChangeVarNodes(n, first as c_int, second as c_int, index as c_int));
 pg_direct!(pub(crate) ast_increment_levels(n: Ptr, index: i64, level: i64) -> () => IncrementVarSublevelsUp(n, index as c_int, level as c_int));
 pg_direct!(pub(crate) ast_offset_vars(n: Ptr, index: i64, level: i64) -> () => OffsetVarNodes(n, index as c_int, level as c_int));
@@ -335,12 +335,14 @@ pub(crate) fn ast_strip_relabel(n: Ptr) -> Ptr {
     // SAFETY: `n` is null or a live PG `Expr`.
     unsafe { ast::strip_relabel(n.cast()).cast() }
 }
-pg_nothrow!(pub(crate) ast_func_args(n: NodeOpt<'_>) -> Ptr => {
-    if n.is_none() { ptr::null_mut() } else {
-        let (l, tag) = (sys::pg_layout(), sys::pg_node_tag(n.as_ptr().cast()));
-        if tag == l.t_funcexpr { sys::pg_func_args(n.as_ptr().cast()).cast() } else if tag == l.t_opexpr { sys::pg_op_args(n.as_ptr().cast()).cast() } else { ptr::null_mut() }
+pub(crate) fn ast_func_args(n: NodeOpt<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, sys::Node> {
+    let Some(node) = crate::pg::tagged(n) else { return Default::default() };
+    if let Some(call) = node.cast::<sys::pg::FuncExpr>() {
+        call.args()
+    } else {
+        node.cast::<sys::pg::OpExpr>().map(|op| op.args()).unwrap_or_default()
     }
-});
+}
 pg_call!(ast_varnos, sift_ap_ast_varnos, (n: Ptr, other: Ptr), Ptr);
 pg_call!(ast_varnos_at_level, sift_ap_ast_varnos_at_level, (n: Ptr, other: Ptr, index: i64), Ptr);
 pg_direct!(pub ast_var_clause(n: Ptr, index: i64) -> Ptr => server::pull_var_clause(n, index as c_int).cast());

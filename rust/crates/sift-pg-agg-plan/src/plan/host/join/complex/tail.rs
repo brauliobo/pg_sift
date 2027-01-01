@@ -483,13 +483,14 @@ pub fn cte_fold_consts(a: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> 
     let (ok, f) = ext::sift_cte_fold_consts(unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) })?;
     Ok((crate::pg::node_ptr(u64::from(ok)), f))
 }
-pub fn doc_present_var(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub fn doc_present_var<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
     let mut iv = 0;
-    Ok(unsafe {
-        pg_try_call(|| {
-            (ext::sift_agg_doc_present_var(a.as_ptr().cast(), b.as_ptr().cast(), (&raw mut iv).cast())).cast::<PgNode>()
-        })
-    }?)
+    // SAFETY: the returned variable belongs to the planner inputs.
+    unsafe {
+        let var =
+            pg_try_call(|| ext::sift_agg_doc_present_var(a.as_ptr().cast(), b.as_ptr().cast(), (&raw mut iv).cast()))?;
+        Ok(crate::pg::borrow_node(var))
+    }
 }
 pub fn stat_int_span(a: *mut PgNode, b: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let (mut lo, mut hi) = (0i64, 0i64);

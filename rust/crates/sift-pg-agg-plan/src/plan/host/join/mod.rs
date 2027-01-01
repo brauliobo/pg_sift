@@ -96,15 +96,17 @@ pub fn make_const(a: u64, value0: u64, value1: u64, value3: u64) -> Result<[*mut
     out[0] = (pg::make_const(a, -1, 0, value0 as i64, value1, 0, u64::from(value3 != 0))?).cast();
     Ok(out)
 }
-pub fn boolean_argument(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(if pg::ast_is_not(a.as_ptr()) != 0 {
+pub fn boolean_argument(a: NodeOpt<'_>) -> NodeOpt<'_> {
+    let arg = if pg::ast_is_not(a.as_ptr()) != 0 {
         pg::ast_not_arg(a.as_ptr())
     } else if node_tags(a.as_ptr(), false).1 == 14 {
         let args = field_pointer(a.as_ptr(), FD_SCALARARRAYOPEXPR_ARGS);
         list_ptr(args.cast(), 0).cast()
     } else {
         fd_ptr(a.as_ptr(), FD_BOOLEXPR_ARGS)
-    })
+    };
+    // SAFETY: the argument is a child of the input expression.
+    unsafe { crate::pg::borrow_node(arg) }
 }
 pub fn text_datum(
     a: u64,
@@ -322,14 +324,8 @@ pub fn coerceviaio_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
 pub fn booleantest_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(fd_get(a.as_ptr(), FD_BOOLEANTEST_ARG))
 }
-pub fn equivalenceclass_ec_relids(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::pg::node_ptr(fd_get(a.as_ptr(), FD_EQUIVALENCECLASS_EC_RELIDS)))
-}
 pub fn rangetblref_rtindex(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_RANGETBLREF_RTINDEX))
-}
-pub fn rangetblfunction_funcexpr(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::pg::node_ptr(fd_get(a.as_ptr(), FD_RANGETBLFUNCTION_FUNCEXPR)))
 }
 pub fn pathkey_pk_eclass(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(crate::pg::node_ptr(fd_get(a, FD_PATHKEY_PK_ECLASS)))

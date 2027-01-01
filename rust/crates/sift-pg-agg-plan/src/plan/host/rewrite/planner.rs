@@ -2,8 +2,6 @@ use super::*;
 use crate::pg::NodeOpt;
 use crate::pg::p2u;
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
-use core::ptr;
-use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::{Path, PlannerInfo, Query, RelOptInfo};
 
@@ -133,12 +131,6 @@ pub(crate) fn relation_cost(node: Option<PgRef<'_, RelOptInfo>>) -> [u64; 4] {
     [n.rows().to_bits(), n.tuples().to_bits(), startup, per_tuple]
 }
 
-pub(crate) fn lateral_relations(a: NodeOpt<'_>) -> [*mut PgNode; 4] {
-    let p = a.as_ptr().cast_const();
-    let [lr, tpr] = [read::relopt_lateral_relids(a.as_ptr()), read::relopt_top_parent_relids(a.as_ptr())];
-    [lr.cast(), tpr.cast(), inspect::part_count(p.cast_mut()), ptr::null_mut()]
-}
-
 pub(crate) fn path(node: Option<PgRef<'_, Path>>) -> [u64; 4] {
     let Some(n) = node else { return [1 << 18, 0, 0, 0] };
     let flags = u64::from(n.pathtype().0)
@@ -219,14 +211,5 @@ pub(crate) fn ordering(node: Option<PgRef<'_, Query>>) -> [u64; 4] {
         node.as_ptr().cast(),
         [FD_QUERY_DISTINCTCLAUSE, FD_QUERY_SORTCLAUSE, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET],
     )
-}
-pub(crate) fn relation_paths(node: Option<PgRef<'_, RelOptInfo>>) -> [*mut PgNode; 4] {
-    let Some(n) = node else { return [ptr::null_mut(); 4] };
-    [
-        n.indexlist().as_ptr().cast(),
-        n.joininfo().as_ptr().cast(),
-        n.pathlist().as_ptr().cast(),
-        n.cheapest_total_path().as_ptr().cast(),
-    ]
 }
 pub(crate) use inspect::upper_target;

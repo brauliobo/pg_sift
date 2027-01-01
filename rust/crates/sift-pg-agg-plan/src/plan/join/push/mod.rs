@@ -137,13 +137,10 @@ fn find_join(root: PgRef<'_, sys::Node>, j: &mut PushJoin) -> Result<bool, SiftE
     j.semi = !j.semi_rhs.is_null();
     let mut joining: Option<PgRef<'_, sys::Node>> = None;
     unsafe {
-        for ec in PgListRef::<sys::Node>::from_raw(eq_classes.cast()).iter().flatten() {
-            let eci = join_host::structs::equivalence(ec.as_ptr().cast())?;
-            let has_const = (eci[0] & 1) != 0;
-            let ec_relids = join_host::equivalenceclass_ec_relids(PgRef::from_raw(ec.as_ptr().cast()))?;
-            if !has_const && bms_is_member(ec_relids.cast(), fact_relid)? && bms_is_member(ec_relids.cast(), dim_relid)?
-            {
-                joining = Some(ec);
+        for ec in PgListRef::<sys::Node>::from_raw(eq_classes.cast()).of::<sys::EquivalenceClass>() {
+            let relids = ec.ec_relids();
+            if !ec.ec_has_const() && relids.contains(fact_relid) && relids.contains(dim_relid) {
+                joining = Some(ec.node());
                 clauses += 1;
             }
         }

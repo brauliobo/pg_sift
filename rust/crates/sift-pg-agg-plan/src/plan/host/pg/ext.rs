@@ -340,7 +340,7 @@ pg_call!(sort_operator, sift_ap_sort_operator, (key:Ptr, ty:u64), u64);
 pg_call!(outer_nulling, sift_ap_outer_nulling, (root:Ptr, var:Ptr), Ptr);
 pg_call!(copy_custom, sift_ap_copy_custom, (path:Ptr), Ptr);
 pg_call!(hashjoin_path, sift_ap_hashjoin_path, (root:Ptr, rel:Ptr, kind:u64, outer:Ptr, inner:Ptr, extra:Ptr, clauses:Ptr, parallel:i64, aware:u64, restricts:Ptr, required:Ptr), Ptr);
-pg_direct!(pub(crate) target_from_list(targets: NodeOpt<'_>) -> Ptr => externs::make_pathtarget_from_tlist(targets.as_ptr().cast()).cast());
+pg_direct!(pub(crate) target_from_list(targets: NodeOpt<'_>) -> Option<sift_pg_base::pg::borrow::PgRef<'_, sys::pg::PathTarget>> => sift_pg_base::pg::borrow::PgRef::from_raw(externs::make_pathtarget_from_tlist(targets.as_ptr().cast()).cast()));
 pg_call!(custom_path, sift_ap_custom_path, (rel: Borrowed, paths: Borrowed, private_data: Borrowed, keys: Borrowed, methods: Borrowed, rows:f64, startup:f64, total:f64), Ptr);
 pg_call!(postgres_path, sift_ap_postgres_path, (root: Borrowed, rel: Borrowed, input: Borrowed, target: Borrowed, keys: Borrowed, rows:f64), Ptr);
 pg_call!(copy_path, sift_ap_copy_path, (path: Borrowed), Ptr);

@@ -12,7 +12,6 @@ use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::scan::exec::sift_agg_scope_scan_methods;
 use core::ffi::c_void;
 use sift_abi::{PgList, PgNode};
-use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{exprs, pg_try_call};
 use sift_pg_sys::Node;
@@ -380,7 +379,7 @@ pub fn add_path_parts(
         let nparts = parts.len() as i32;
         let mut prune: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let gexprs = if p.spec.scan && p.scan_spec.keys.count() > 0 {
-            summary::group_exprs_of(PgRef::from_raw(root.cast()))? as usize as u64
+            crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(p.root)))?.as_ptr() as usize as u64
         } else {
             0
         };
@@ -416,7 +415,7 @@ pub fn add_path_parts(
             PgRef::from_raw(root.cast()),
             PgRef::from_raw(input_rel.cast()),
             PgRef::from_raw(out_rel),
-            PgRef::from_raw(fb_pt),
+            crate::pg::opt_abi(fb_pt),
             PgRef::from_raw(crate::pg::node_ptr(hv)),
             groups.to_bits(),
         )?) as usize as u64;
@@ -590,14 +589,17 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
             )?
             .cast::<PgNode>();
             let spec = &*sp_ptr.cast::<CScopeSpec>();
-            let tl_out =
-                if spec.scan { summary::vn_rewrite_tlist_opts(PgRef::from_raw(tlist.cast()))? } else { tlist.cast() };
+            let tl_out = if spec.scan {
+                summary::vn_rewrite_tlist_opts(PgRef::from_raw(tlist.cast()))?.as_ptr().cast()
+            } else {
+                tlist.cast()
+            };
             let cpriv =
                 list_concat(list_make1(scopes)?, (list_copy_tail(crate::pg::node_ptr(bp4.1), 4)?) as usize as u64)?;
             let scan_tlist = list_nth(bp4.1, 1)?;
             let qual_raw = list_nth(bp4.1, 2)?;
             let qual = if spec.scan {
-                summary::vn_rewrite_aggs_opts(PgRef::from_raw(crate::pg::node_ptr(qual_raw)))? as usize as u64
+                summary::vn_rewrite_aggs_opts(PgRef::from_raw(crate::pg::node_ptr(qual_raw)))?.as_ptr() as usize as u64
             } else {
                 qual_raw
             };

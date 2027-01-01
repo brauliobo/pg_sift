@@ -54,7 +54,7 @@ pub fn copy_aggregate(a0: NodeOpt<'_>, a1: u64, a3: NodeOpt<'_>, fl: i64) -> Res
         let args = crate::plan::host::inlines::sift_agg_arg_list(a3)?;
         let ta = pg::expression_info(a3.as_ptr())?;
         let atypes = pg::oid_list(ta.ty)?;
-        fd_set_ptr(cp, FD_AGGREF_ARGS, args);
+        fd_set_ptr(cp, FD_AGGREF_ARGS, args.as_ptr());
         fd_set_ptr(cp, FD_AGGREF_AGGARGTYPES, atypes);
         fd_set(cp, FD_AGGREF_INPUTCOLLID, ta.collation);
     } else if (fl & 16) != 0 {

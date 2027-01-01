@@ -18,7 +18,7 @@ use sift_pg_agg_exec::compat::agg1_exec_ffi::spill_set::sift_spill_nparts;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, SIFT_AGG_RESID_COLS};
 use sift_pg_agg_exec::distinct_key::sift_distinct_type_ok;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::planner::live;
 use sift_pg_sys::pg as sys;
 use sift_planner::join::pair_period::{pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan};
@@ -223,11 +223,9 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                             PgRef::from_raw(a.cast()),
                             PgRef::from_raw(p_u64(nt[2])),
                         )?;
-                        if !present.is_null() {
-                            out[0] = u64_p(join_host::complex::ast_copy_8(
-                                PgRef::from_raw(b.cast()),
-                                PgRef::from_raw(present),
-                            )?);
+                        if present.is_some() {
+                            out[0] =
+                                u64_p(join_host::complex::copy_null_test(PgRef::from_raw(b.cast()), present)?.as_ptr());
                         }
                     }
                 }

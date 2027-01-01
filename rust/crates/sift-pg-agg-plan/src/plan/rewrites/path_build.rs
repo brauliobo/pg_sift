@@ -244,7 +244,8 @@ pub fn postgres_path_for(
     let p0 = nodes::planner(root);
     let p4 = nodes::planner_global(root);
     let q1 = nodes::grouping(root.and_then(|r| r.parse()));
-    let ir1 = nodes::relation_paths(input_rel);
+    let cheapest = super::node_ptr(input_rel.and_then(|rel| rel.cheapest_total_path()));
+    let paths = input_rel.map_or(0, |rel| crate::pg::p2u(rel.pathlist().as_ptr()));
     let root = super::node_ptr(root);
     let input_rel = super::node_ptr(input_rel);
     let out_rel = super::node_ptr(out_rel);
@@ -265,8 +266,8 @@ pub fn postgres_path_for(
         let args = [
             (root) as usize as u64,
             (input_rel) as usize as u64,
-            ir1[3] as usize as u64,
-            ir1[2] as usize as u64,
+            cheapest as usize as u64,
+            paths,
             (out_rel) as usize as u64,
             crate::plan::host::client::fd_get(out_rel, fields::FD_RELOPTINFO_PATHLIST),
             (target) as usize as u64,
@@ -279,10 +280,10 @@ pub fn postgres_path_for(
     let mut in_p = if serial_only {
         let host = PtRestHost::new(&path_build_ext);
         let mut res = [0u64; 2];
-        run_plan_tail_entry(32, &host, &[ir1[3] as usize as u64, ir1[2] as usize as u64], &mut res)?;
+        run_plan_tail_entry(32, &host, &[cheapest as usize as u64, paths], &mut res)?;
         crate::pg::node_ptr(res[0])
     } else {
-        ir1[3]
+        cheapest
     };
     if in_p.is_null() {
         return Ok(ptr::null_mut());

@@ -7,6 +7,7 @@ use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::join::pg::u64_p;
 use core::ptr;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     type Error = SiftError;
     fn mutate_expr(
@@ -574,9 +575,12 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64::from(safety::node_nonstrict_impl(u2p(a))?))
     }
     fn expr_not_clause(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(crate::plan::host::pg::ast_make_not(unsafe {
-            sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a))
-        })?))
+        Ok(u64_p(
+            crate::plan::host::pg::ast_make_not(unsafe {
+                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a))
+            })?
+            .as_ptr(),
+        ))
     }
     fn expr_or_clause(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(make_orclause(unsafe {

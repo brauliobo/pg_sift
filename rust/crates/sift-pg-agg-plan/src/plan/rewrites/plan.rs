@@ -180,7 +180,7 @@ pub fn compile_head_impl(
         let tlen = inputs.planner.and_then(|r| r.parse()).map_or(0, |q| q.target_list().len() as i32);
         let target = inputs.output.and_then(|r| r.reltarget());
         let exprs = vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
-        let h_in = extra.map_or(ptr::null_mut(), |ex| nodes::group_having(PgRef::from_raw(ex.as_ptr().cast()))[0]);
+        let h_in = super::node_ptr(crate::pg::opt_abi(extra).and_then(nodes::group_having));
         let having = if h_in.is_null() {
             ptr::null_mut()
         } else {

@@ -151,9 +151,8 @@ fn chosen_alts_mut(n: NodeOpt<'_>, rows: f64) -> Result<u64, SiftError> {
     }
     let mut best = ptr::null_mut::<PgNode>();
     let mut best_cost = f64::INFINITY;
-    let alts = nodes::alternative_plans(n)[0];
-    for i in 0..list_len(alts) {
-        let sp = list_nth(alts, i)?.cast::<PgNode>();
+    for subplan in nodes::alternative_plans(n).iter().flatten() {
+        let sp = subplan.as_ptr();
         let st = f64::from_bits(nodes::subplan_inputs(crate::plan::join::pg::u64_p(sp))[3]);
         let pc = f64::from_bits(nodes::subplan_cost(sp)[0]);
         let c = st + rows * pc;

@@ -10,8 +10,8 @@ use crate::plan::consts::{
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner};
 use crate::plan::unnest::host::{
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR, func_args,
-    get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend, list_first, list_nth, make_const, make_opclause,
-    node_inspect, pg_copy, requests, strip_relabel,
+    get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend, list_nth, make_const, make_opclause, node_inspect,
+    pg_copy, requests, strip_relabel,
 };
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
 use core::ffi::c_char;
@@ -35,9 +35,9 @@ pub fn call_func(e: NodeOpt<'_>) -> Result<u32, SiftError> {
     }
 }
 pub fn pattern_array(e: NodeOpt<'_>) -> Result<Option<(*mut PgNode, i32)>, SiftError> {
-    let args = func_args(e)?;
+    let args = func_args(e);
     let fid = call_func(e)?;
-    let rhs = strip_relabel(list_nth(args.cast(), i32::from(fid != F_JSONB_CONTAINED))?.cast())?;
+    let rhs = strip_relabel(args.get(usize::from(fid != F_JSONB_CONTAINED)).as_ptr().cast())?;
     let rn = node_inspect(rhs.cast())?;
     if rn.tag != TAG_CONST || rn.i32s[2] != 0 {
         return Ok(None);
@@ -176,8 +176,8 @@ pub fn path_head(jp: *mut PgNode, any_buf: &mut [u8], key_out: &mut *mut c_char)
     Ok(cur_t == UN_JPI_ANY_ARRAY)
 }
 pub fn call_path(e: NodeOpt<'_>) -> Result<Option<(*mut PgNode, u32)>, SiftError> {
-    let args = func_args(e)?;
-    let p = strip_relabel(list_nth(args.cast(), 1)?.cast())?;
+    let args = func_args(e);
+    let p = strip_relabel(args.get(1).as_ptr().cast())?;
     let pn = node_inspect(p.cast())?;
     if pn.tag != TAG_CONST || pn.i32s[2] != 0 {
         return Ok(None);
@@ -220,10 +220,10 @@ pub fn unnest_path_array_inner(e: NodeOpt<'_>, table: bool) -> Result<*const PgN
     if array_test_call_inner(e)? {
         return array_test_array_inner(e);
     }
-    let args = func_args(e)?;
+    let args = func_args(e);
     let fid = call_func(e)?;
     if contains_call(fid) || exists_call(fid) {
-        return Ok(strip_relabel(list_nth(args.cast(), i32::from(fid == F_JSONB_CONTAINED))?.cast())?.cast());
+        return Ok(strip_relabel(args.get(usize::from(fid == F_JSONB_CONTAINED)).as_ptr().cast())?.cast());
     }
     let Some((jp, _)) = call_path(e)? else {
         return Ok(ptr::null());
@@ -233,7 +233,7 @@ pub fn unnest_path_array_inner(e: NodeOpt<'_>, table: bool) -> Result<*const PgN
     if !path_head(jp, &mut any_buf, &mut key)? {
         return Ok(ptr::null());
     }
-    let doc = strip_relabel(list_first(args.cast())?.cast())?;
+    let doc = strip_relabel(args.get(0).as_ptr().cast())?;
     if key.is_null() {
         Ok(doc.cast())
     } else {

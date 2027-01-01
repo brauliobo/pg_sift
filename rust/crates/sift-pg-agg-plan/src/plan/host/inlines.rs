@@ -6,7 +6,6 @@ use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_set, list_length, 
 use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, operations, pg, snapshot};
-use crate::plan::s1::exports;
 use crate::plan::scope::route_cache;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -346,9 +345,13 @@ pub fn sift_agg_spec_reads_score(s: *const sift_abi::PgNode) -> bool {
     }
     false
 }
-pub fn sift_agg_arg_list(expr: NodeOpt<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn sift_agg_arg_list(
+    expr: NodeOpt<'_>,
+) -> Result<sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::TargetEntry>, SiftError> {
     let node = pg::target_entry(expr.as_ptr(), 1, core::ptr::null_mut(), 0, 0)?;
-    pg::list1(node)
+    let list = pg::list1(node)?;
+    // SAFETY: the list contains the target entry allocated for this expression.
+    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.cast()) })
 }
 pub fn sift_agg_tlist_add(
     tlist_pp: &mut *mut sift_abi::PgNode,
@@ -652,12 +655,4 @@ pub fn sift_int_pair(a: u64, b: u64) -> bool {
 }
 pub fn is_parallel_worker() -> Result<bool, SiftError> {
     Ok(unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() })
-}
-pub fn sift_vn_rewrite_aggs(e: NodeOpt<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| (exports::sift_vn_rewrite_aggs_opts(e.as_ptr().cast(), true)).cast::<sift_abi::PgNode>())
-    }?)
-}
-pub fn sift_vn_rewrite_tlist(tl: NodeOpt<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tl.as_ptr().cast(), true)?)
 }

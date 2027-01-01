@@ -316,20 +316,20 @@ fn parse_filter_ast(
     }
 }
 fn path_clauses(c: &mut PathCtx<'_>, e: NodeOpt<'_>) -> Result<*mut PgList, SiftError> {
-    let args = func_args(e)?;
+    let args = func_args(e);
     let mut silent = true;
     if call_func(e)? == F_JSONB_PATH_EXISTS {
-        if list_len(args.cast())? != 4 {
+        if args.len() != 4 {
             return Ok(ptr::null_mut());
         }
-        let arg = node_inspect(strip_relabel(list_nth(args.cast(), 3)?.cast())?.cast())?;
+        let arg = node_inspect(strip_relabel(args.get(3).as_ptr().cast())?.cast())?;
         if arg.tag != TAG_CONST || arg.i32s[2] != 0 {
             return Ok(ptr::null_mut());
         }
         silent = arg.u64s[0] != 0;
         let mut vr = requests::JsonPath::default();
         vr.i32s[0] = 10;
-        vr.arg0 = list_nth(args.cast(), 2)?;
+        vr.arg0 = args.get(2).as_ptr().cast::<PgNode>();
         let vo = vr.execute()?;
         c.vars = vo.arg0;
         c.ok = vo.u64s[0] != 0;
@@ -492,8 +492,8 @@ fn part_quals(clauses: *const PgList) -> Result<*mut PgList, SiftError> {
     Ok(quals.cast())
 }
 fn exists_keys(e: NodeOpt<'_>) -> Result<*mut PgList, SiftError> {
-    let args = func_args(e)?;
-    let k = node_inspect(strip_relabel(list_nth(args.cast(), 1)?.cast())?.cast())?;
+    let args = func_args(e);
+    let k = node_inspect(strip_relabel(args.get(1).as_ptr().cast())?.cast())?;
     if k.tag != TAG_CONST || k.i32s[2] != 0 {
         return Ok(ptr::null_mut());
     }

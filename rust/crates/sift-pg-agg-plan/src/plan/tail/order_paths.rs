@@ -514,7 +514,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
                 [ru, relu.cast(), subroot.cast(), ctp.cast()].map(|p: *mut c_void| crate::pg::p2u(p));
             let out = run_order_entry(27, &[root_id, rel_id, qpks, subroot_id, ctp_id])?;
             if out[0] != 0 {
-                let lat = nodes::lateral_relations(PgRef::from_raw(relu.cast()))[0];
+                let lat = read::relopt_lateral_relids(relu).cast();
                 let sp = crate::plan::host::pg::subquery_path(
                     ru.cast(),
                     relu.cast(),

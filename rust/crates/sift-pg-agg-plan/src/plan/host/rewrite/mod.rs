@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_pg_agg_exec::abi::win_topn;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 #[cfg(feature = "host-pg")]
 pub mod catalog;
 #[cfg(feature = "host-pg")]
@@ -377,9 +377,10 @@ pub(crate) fn range_function(a: *mut PgNode) -> [*mut PgNode; 4] {
     [fd_ptr(p, FD_RANGETBLFUNCTION_FUNCEXPR), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
-pub(crate) fn alternative_plans(a: NodeOpt<'_>) -> [*mut PgNode; 4] {
-    let p = a.as_ptr().cast_const();
-    [fd_ptr(p, FD_ALTERNATIVESUBPLAN_SUBPLANS), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
+pub(crate) fn alternative_plans(a: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
+    let plans = fd_ptr(a.as_ptr(), FD_ALTERNATIVESUBPLAN_SUBPLANS);
+    // SAFETY: the alternative subplan owns this list of subplans.
+    unsafe { PgListRef::from_raw(plans.cast()) }
 }
 
 pub(crate) fn string_value(a: *mut PgNode) -> [*mut PgNode; 4] {
@@ -387,9 +388,10 @@ pub(crate) fn string_value(a: *mut PgNode) -> [*mut PgNode; 4] {
     [inspect::string_value(p.cast_mut()), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
-pub(crate) fn group_having(a: NodeOpt<'_>) -> [*mut PgNode; 4] {
-    let p = a.as_ptr().cast_const();
-    [fd_ptr(p, FD_GROUPPATHEXTRADATA_HAVINGQUAL), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
+pub(crate) fn group_having(extra: PgRef<'_, PgNode>) -> Option<PgRef<'_, sift_pg_sys::Node>> {
+    let qual = fd_ptr(extra.as_ptr().cast(), FD_GROUPPATHEXTRADATA_HAVINGQUAL);
+    // SAFETY: the HAVING clause lives with the grouping inputs.
+    unsafe { PgRef::from_raw(qual.cast()) }
 }
 
 pub(crate) fn equivalence_class(a: u64) -> [u64; 4] {
@@ -400,11 +402,6 @@ pub(crate) fn equivalence_class(a: u64) -> [u64; 4] {
     let co = fd_get(p, FD_EQUIVALENCECLASS_EC_COLLATION);
     let ms = fd_get(p, FD_EQUIVALENCECLASS_EC_MEMBERS);
     [u64::from(hc != 0) | (u64::from(hv != 0) << 1), opf, co, ms]
-}
-
-pub(crate) fn class_relids(a: NodeOpt<'_>) -> [*mut PgNode; 4] {
-    let p = a.as_ptr().cast_const();
-    [fd_ptr(p, FD_EQUIVALENCECLASS_EC_RELIDS), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()]
 }
 
 pub(crate) fn member(a: *mut PgNode) -> [u64; 4] {

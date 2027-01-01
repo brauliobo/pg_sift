@@ -488,9 +488,7 @@ pub fn partition_paths_impl(
         return Ok(());
     }
     first.spec.part_finish = groups_end_with_partition(root, input, &first.spec)?;
-    let having = extra.and_then(|v| unsafe {
-        PgRef::from_raw(crate::plan::host::rewrite::group_having(PgRef::from_raw(v.as_ptr().cast()))[0].cast())
-    });
+    let having = crate::pg::opt_abi(extra).and_then(crate::plan::host::rewrite::group_having);
     add_group_path_impl(&mut first, out, group_exprs_r, having)
 }
 

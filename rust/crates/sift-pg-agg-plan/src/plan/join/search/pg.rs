@@ -254,7 +254,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 }
             }
             37 => out[0] = join_host::structs::parameter(a, None)?[0] & 0xffff_ffff,
-            38 => out[0] = u64_p(join_host::boolean_argument(PgRef::from_raw(p_u64(a)))?),
+            38 => out[0] = u64_p(join_host::boolean_argument(PgRef::from_raw(p_u64(a))).as_ptr()),
             40 => {
                 out[0] = if b == 1 {
                     join_host::relabeltype_arg(p_u64(a))?

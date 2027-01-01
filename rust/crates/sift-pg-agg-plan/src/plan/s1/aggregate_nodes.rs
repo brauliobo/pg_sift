@@ -82,7 +82,7 @@ pub fn copy_aggregate(node: *mut PgNode, change: AggregateCopy) -> Result<*mut P
         }
         AggregateArgument::Replace(argument) => {
             let info = pg::expression_info(argument)?;
-            fd_set_ptr(copy, FD_AGGREF_ARGS, sift_agg_arg_list(unsafe { PgRef::from_raw(argument) })?);
+            fd_set_ptr(copy, FD_AGGREF_ARGS, sift_agg_arg_list(unsafe { PgRef::from_raw(argument) })?.as_ptr());
             fd_set_ptr(copy, FD_AGGREF_AGGARGTYPES, pg::oid_list(info.ty)?);
             fd_set(copy, FD_AGGREF_INPUTCOLLID, info.collation);
         }

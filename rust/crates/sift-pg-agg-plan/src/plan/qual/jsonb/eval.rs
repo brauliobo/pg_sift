@@ -92,7 +92,7 @@ impl JqVarsHost for S1JqHost<'_> {
     }
     fn negate_copy(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
         let cp = crate::pg::node_ptr(native_ast::copy(n.0 as *const _)?);
-        Ok(JqNodeId((ast::negate(unsafe { PgRef::from_raw(cp) })?) as usize as u64))
+        Ok(JqNodeId(ast::negate(unsafe { PgRef::from_raw(cp) })?.as_ptr() as usize as u64))
     }
     fn doc_nullable(&mut self, doc: JqNodeId) -> Result<bool, SiftError> {
         let vatt = ((pg_fields::var_info(doc.0 as *const _) >> 16) & 0xffff) as i16;
@@ -179,7 +179,7 @@ impl JqVarsHost for S1JqHost<'_> {
                     native_ast::copy(doc.0 as *const _)?,
                     IS_NOT_NULL_TEST,
                 )?);
-                native_ast::conjunction(notp.cast_const(), nt.cast_const())?
+                native_ast::conjunction(notp.as_ptr().cast_const(), nt.cast_const())?
             }
         };
         Ok(JqNodeId(out))

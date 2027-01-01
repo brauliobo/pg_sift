@@ -635,11 +635,7 @@ pub fn upper_paths_impl(
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e
             } else {
-                let top_id = bms_singleton_member(unsafe {
-                    sift_pg_base::pg::borrow::PgSet::from_raw(
-                        nodes::lateral_relations(PgRef::from_raw(input_rel))[1].cast(),
-                    )
-                })?;
+                let top_id = bms_singleton_member(input_rel_r.top_parent_relids())?;
                 let top_rel = crate::plan::host::pg::base_rel(root, top_id as i64)?;
                 (crate::plan::host::pg::ast_adjust_appendrel(crate::pg::node_ptr(e), root, input_rel, top_rel)?)
                     as usize as u64
@@ -647,13 +643,7 @@ pub fn upper_paths_impl(
             group_exprs = lappend(group_exprs.cast(), adj)?.cast();
         }
         let ps = read::relopt_scheme(input_rel);
-        let inh = !ps.is_null()
-            && ((nodes::rte(unsafe {
-                PgRef::from_raw(crate::plan::host::pg::planner_rte(root.cast(), ir0[0] & 0xFFFF)?.cast())
-            })[0]
-                >> 16)
-                & 1)
-                != 0;
+        let inh = !ps.is_null() && root_r.rte(input_rel_r.relid()).is_some_and(|entry| entry.inh());
         let ge_list = unsafe { PgListRef::from_raw(group_exprs.cast()) };
         if inh {
             partition_paths_impl(
@@ -697,19 +687,15 @@ pub(crate) fn subquery_scope_upper_paths(
         let ir0 = nodes::relation(Some(input_rel_r));
         let kind = ((ir0[0] >> 16) & 0xFF) as u32;
         if kind == RELOPT_JOINREL {
-            let relids = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(read::relopt_relids(input_rel).cast()) };
+            let relids = input_rel_r.relids();
             if !relids_have_index_fast(root_r, relids)? {
                 for member in relids {
-                    let rti = u64::from(member);
-                    let Ok(brel) = crate::plan::host::pg::base_rel(root, rti as i64) else { continue };
-                    if !brel.is_null()
-                        && (!read::relopt_subroot(brel).is_null()
-                            || (nodes::rte(unsafe {
-                                PgRef::from_raw(crate::plan::host::pg::planner_rte(root.cast(), rti)?.cast())
-                            })[0]
-                                & 0xF)
-                                == 2)
-                    {
+                    if root_r.rel(member).is_some_and(|rel| {
+                        rel.subroot().is_some()
+                            || root_r
+                                .rte(member)
+                                .is_some_and(|entry| entry.rtekind() == sift_pg_sys::pg::RTEKind::RTE_SUBQUERY)
+                    }) {
                         ok = true;
                         break;
                     }
