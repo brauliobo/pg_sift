@@ -10,7 +10,7 @@ use crate::index_access::shared_build::BuildShare;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
     ACL_SELECT, EXCLUSIVE_LOCK, FileSetDeleteAll, FileSetInit, LockTuple, OidOutputFunctionCall, UnlockTuple,
-    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck,
+    XactLockTableWait, pg_class_aclcheck,
 };
 #[cfg(feature = "testing")]
 use crate::{consts::PROGRESS_DOCS, host::unwrap_or_raise, index_access::safe_requests::hold_build};
@@ -31,30 +31,6 @@ use sift_pg_sys::pg::{
     pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param, pgstat_progress_update_param,
 };
 const XLTW_INSERT_INDEX: c_int = 5;
-/* ---- Sys / Doc / Extract Rust implementations ---- */
-pub(crate) unsafe fn doc_deconstruct_array_rs(
-    datum: u64,
-    elemtype_out: &mut u32,
-    elems_out: &mut *mut u64,
-    nulls_out: &mut *mut bool,
-    n_out: &mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::ArrayInfo::run_checked(|r| r.datum = datum);
-            let arr = a.array;
-            let et = a.element as u32;
-            let (mut l, mut bv, mut al) = (0i16, false, 0);
-            get_typlenbyvalalign(et, &mut l, &mut bv, &mut al);
-            let (mut es, mut ns, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-            deconstruct_array(arr.cast(), et, c_int::from(l), bv, al, &mut es, &mut ns, &mut n);
-            *elemtype_out = et;
-            *elems_out = es.cast();
-            *nulls_out = ns;
-            *n_out = n;
-        })
-    }
-}
 /* ---- Build & Ranges Rust implementations ---- */
 pub(crate) fn build_progress_start_rs(heap: &HostRel, index: &HostRel, reltuples: f64) -> Result<(), SiftError> {
     unsafe {

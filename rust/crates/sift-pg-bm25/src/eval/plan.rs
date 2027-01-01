@@ -277,10 +277,9 @@ pub unsafe fn sift_plan_set_filter(plan: &mut CSiftPlan, filter: *const crate::e
 pub unsafe fn sift_plan_set_tidbridge(plan: *mut CSiftPlan, bridge: *const CSiftTidBridge) {
     unsafe { (&mut *plan).bridge = bridge };
 }
-pub unsafe fn sift_plan_set_attrs(plan: &mut CSiftPlan, tests: *const CSiftAttrTest, n: c_int) {
-    let plan = &mut *plan;
-    plan.attrs = tests;
-    plan.nattrs = n;
+pub unsafe fn sift_plan_set_attrs(plan: &mut CSiftPlan, tests: &[CSiftAttrTest]) {
+    plan.attrs = tests.as_ptr();
+    plan.nattrs = tests.len() as c_int;
 }
 pub(crate) unsafe fn bind_plan<'a>(
     st: &'a mut CSiftIndexState,

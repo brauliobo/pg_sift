@@ -196,9 +196,11 @@ fn qual_test<'a>(
                 if !attr_type_compat(ty, elem_ty) {
                     return Ok(false);
                 }
-                let Some(arr) = planner::attr_set(ri.value)? else {
+                let array = unsafe { crate::index_access::doc::array(ri.value as usize)? };
+                if sift_pg_base::pg::planner::array_len(array)? > 65536 {
                     return Ok(false);
-                };
+                }
+                let arr = crate::index_access::doc::attr_set(array)?;
                 if op == SIFT_AT_NOT_IN && arr.has_null {
                     *tests = add_test(*tests, col, SIFT_AT_NOT_IN, 0, &[], -1)?;
                     return Ok(true);

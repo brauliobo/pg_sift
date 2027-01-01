@@ -4,22 +4,21 @@ use crate::analyze_api::sift_analyzer_create;
 use crate::bm25::{index_analyzer_options, sift_explain_index, sift_vis_fetch};
 #[cfg(feature = "testing")]
 use crate::bm25::{sift_mem_budget_bytes, sift_mem_init_sub};
-use crate::consts::{SIFT_MODE_COUNT, SIFT_SEMI_MAX_SET};
+use crate::consts::SIFT_MODE_COUNT;
 use crate::dispatch::eval::eval_vis_sb_mask;
 use crate::dispatch::pos_text_slice;
 use crate::entry::cache_api::{sift_semi_cache_get, sift_semi_cache_put};
 use crate::eval::sift_plan_stats;
 use crate::eval_abi::CSiftPlan;
 use crate::eval_abi::CSiftPlanStats;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::host::pg_mcxt_reset;
 use crate::host::unwrap_or_raise;
-use crate::index_access::doc::sift_attr_array_set;
+use crate::index_access::doc::{array, attr_set};
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
 use crate::index_access::host::system::bm25a_check_interrupts_try;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
-use crate::index_access::safe_requests::limit;
 use crate::index_access::scan_exec::{SIFT_MODE_RANKED, ScanHandles};
 use crate::index_access::scan_init::bm25a_csc_ranked_vis;
 use crate::index_access::{guarded_call, requests};
@@ -27,7 +26,7 @@ use crate::phrase_api::{sift_plan_recheck, sift_plan_recheck_possible};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, CreateExprContext, ExecDropSingleTupleTableSlot, ExecEndNode, FreeExprContext,
     MemoryContextDelete, bm25a_rel_must_exist, copyObjectImpl, index_close, index_open, lappend, lappend_int,
-    lappend_oid, list_append_unique, list_concat, list_concat_copy, list_copy, makeTargetEntry, palloc, pfree,
+    lappend_oid, list_append_unique, list_concat, list_concat_copy, list_copy, makeTargetEntry, pfree,
     pg_detoast_datum_packed, pull_var_clause, table_close, table_open, table_slot_create, tuplestore_end,
     tuplestore_rescan,
 };
@@ -47,15 +46,6 @@ use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 use sift_pg_base::sys::pg_layout;
-#[inline]
-fn attr_datum_rs(typid: u32, d: u64) -> i64 {
-    match typid {
-        16 => i64::from((d & 0xFF) != 0),
-        21 => i64::from(d as i16),
-        23 | 1082 => i64::from(d as i32),
-        _ => d as i64,
-    }
-}
 pub(crate) unsafe fn cscan_end_rs(pg_handles: ScanHandles, node: *mut sift_abi::PgNode) {
     let _ = unsafe {
         guarded_call(|| {
@@ -648,16 +638,12 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
         Ok(q.invoke()?.result.cast())
     }
 }
-pub(crate) unsafe fn cscan_eval_param_attrs_inner(pg_handles: &ScanHandles) -> (bool, *mut CSiftAttrTest, c_int) {
+pub(crate) unsafe fn param_attrs<'a>(pg_handles: &ScanHandles, cx: McxtRef<'a>) -> Option<&'a [CSiftAttrTest]> {
     unsafe {
         let h = pg_handles.as_ptr();
-        let src = (*h).attr_ptr.cast::<CSiftAttrTest>();
-        if (*h).nattr <= 0 || src.is_null() {
-            return (false, ptr::null_mut(), 0);
-        }
-        let (base, count) = ((*h).nattr_base, (*h).nattr as usize);
-        let at = palloc(count * core::mem::size_of::<CSiftAttrTest>()).cast::<CSiftAttrTest>();
-        let (src_sl, at_sl) = (opt_slice(src, count), opt_slice_mut(at, count));
+        let base = (*h).nattr_base;
+        let src_sl = opt_slice((*h).attr_ptr.cast::<CSiftAttrTest>(), (*h).nattr as usize);
+        let at_sl = unwrap_or_raise(cx.alloc_slice(src_sl));
         let mut m = 0usize;
         for (i, &orig) in src_sl.iter().enumerate() {
             let mut t = orig;
@@ -671,32 +657,31 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(pg_handles: &ScanHandles) -> (
                     let isn = ev.is_array;
                     let d = ev.value;
                     let pt = ev.size as u32;
+                    if isn {
+                        return None;
+                    }
                     if t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN {
-                        let mut set = ptr::null_mut();
-                        let mut an = false;
-                        let lim = limit(7, SIFT_SEMI_MAX_SET) as c_int;
-                        let kk = if isn { 0 } else { sift_attr_array_set(d, lim, &mut set, &mut an) };
-                        if isn || (t.op == SIFT_AT_IN && kk == 0) || (t.op == SIFT_AT_NOT_IN && an) {
-                            if !set.is_null() {
-                                pfree(set.cast());
-                            }
-                            return (true, at, m as c_int);
+                        let set = unwrap_or_raise(array(d as usize).and_then(attr_set));
+                        if (t.op == SIFT_AT_IN && set.values.is_empty()) || (t.op == SIFT_AT_NOT_IN && set.has_null) {
+                            return None;
                         }
-                        if t.op == SIFT_AT_NOT_IN && kk == 0 {
+                        if set.values.is_empty() {
                             continue;
                         }
-                        t.set = set;
-                        t.nset = kk;
-                    } else if isn {
-                        return (true, at, m as c_int);
+
+                        let values = cx.alloc_slice(&set.values);
+                        drop(set);
+                        let values = unwrap_or_raise(values);
+                        t.set = values.as_mut_ptr();
+                        t.nset = values.len() as c_int;
                     } else {
-                        t.v = attr_datum_rs(pt, d);
+                        t.v = super::host::system::bm25a_attr_datum(pt, d);
                     }
                 }
             }
             at_sl[m] = t;
             m += 1;
         }
-        (false, at, m as c_int)
+        Some(&at_sl[..m])
     }
 }

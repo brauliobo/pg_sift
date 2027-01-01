@@ -1,4 +1,3 @@
-use crate::dispatch::pg_pfree;
 use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::eval_api::QuerySource;
 use crate::guard::opt_slice;
@@ -37,29 +36,6 @@ pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftErr
 }
 pg_function!(element_type(oid: u64) -> u64 => u64::from(get_element_type(oid as u32)));
 pg_function!(attr_value(oid: u64, datum: u64) -> i64 => sift_attr_datum(oid as u32, datum as usize));
-pub(super) struct AttrSet {
-    pub has_null: bool,
-    pub values: Vec<i64>,
-}
-pub(super) fn attr_set(datum: u64) -> Result<Option<AttrSet>, SiftError> {
-    let (count, set, has_null) = pg_try(|| {
-        let (mut set, mut any_null) = (ptr::null_mut(), false);
-        let count = crate::index_access::doc::sift_attr_array_set(datum, 65536, &mut set, &mut any_null);
-        (count, set, any_null)
-    })?;
-    if count < 0 {
-        return Ok(None);
-    }
-    // SAFETY: `sift_attr_array_set` palloc'd `count` `i64` values when `count > 0` (or null when 0).
-    let values = unsafe {
-        let out = opt_slice(set, count as usize).to_vec();
-        if !set.is_null() {
-            pg_pfree(set);
-        }
-        out
-    };
-    Ok(Some(AttrSet { has_null, values }))
-}
 pg_function!(volatile<'a>(node: Option<PlanNode<'a>>) -> bool => contain_volatile_functions(opt_node_ptr(node)));
 pg_function!(family_member(family: u64, lhs: u64, rhs: u64, strategy: i64) -> u64 =>
     u64::from(get_opfamily_member(family as u32, lhs as u32, rhs as u32, strategy as i16)));

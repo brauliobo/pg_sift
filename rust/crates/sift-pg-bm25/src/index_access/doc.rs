@@ -1,81 +1,62 @@
 #[cfg(not(feature = "host-embed"))]
 use crate::consts::INDEX_MAX_KEYS;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::index_access::build::progress::doc_deconstruct_array_rs;
+use crate::guard::opt_slice;
 #[cfg(not(feature = "host-embed"))]
 use crate::index_access::document::{Document, KeyColumns};
 use crate::index_access::host::system::*;
 use crate::index_access::pg_call;
 use crate::index_access::safe_requests::stored_columns;
 use crate::seg_abi::SIFT_ATTR_MAXCOLS;
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 #[cfg(not(feature = "host-embed"))]
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{borrow::PgRef, planner};
+use sift_pg_base::sys::pg;
 #[inline]
 pub(crate) fn is_intlike(typid: u32) -> bool {
     matches!(typid, BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
-/* ---- INCLUDE attributes ---- */
-pub(crate) fn attr_array_set_impl(
-    d: u64,
-    max_n: c_int,
-    out_set: &mut *mut i64,
-    any_null: &mut bool,
-) -> Result<c_int, SiftError> {
-    {
-        *out_set = ptr::null_mut();
-        *any_null = false;
-    }
-    let mut elemtype = 0u32;
-    let mut elems = ptr::null_mut();
-    let mut nulls = ptr::null_mut();
-    let mut n = 0;
-    unsafe { doc_deconstruct_array_rs(d, &mut elemtype, &mut elems, &mut nulls, &mut n) }?;
-    if n == 0 || n > max_n {
-        unsafe {
-            bm25a_pfree(elems);
-            bm25a_pfree(nulls);
-        }
-        return Ok(if n == 0 { 0 } else { -1 });
-    }
-    let nu = n as usize;
-    let (es, ns) = unsafe { (opt_slice(elems, nu), opt_slice(nulls, nu)) };
-    let mut vals: Vec<i64> = Vec::with_capacity(nu);
-    let mut saw_null = false;
-    for i in 0..nu {
-        if ns[i] {
-            saw_null = true;
-        } else {
-            vals.push(bm25a_attr_datum(elemtype, es[i]));
-        }
-    }
-    unsafe {
-        bm25a_pfree(elems);
-        bm25a_pfree(nulls);
-        *any_null = saw_null;
-    }
-    if vals.is_empty() {
-        return Ok(0);
-    }
-    let u = sift_abi::sorted::sort_dedup(&mut vals);
-    let cx = unsafe { bm25a_mcxt_current() };
-    let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |raw, eb| unsafe {
-        bm25a_palloc_try(cx, vals.len() * core::mem::size_of::<i64>(), false, false, raw, eb)
-    })?;
-    let dst = unsafe {
-        {
-            let ptr: *mut i64 = raw.cast();
-            opt_slice_mut(ptr, u)
-        }
-    };
-    dst.copy_from_slice(&vals[..u]);
+pub(crate) struct AttrSet {
+    pub has_null: bool,
+    pub values: Vec<i64>,
+}
 
-    *out_set = raw.cast::<i64>();
-    Ok(u as c_int)
+/// # Safety
+/// The array datum must be live in the current context for the borrow.
+pub(crate) unsafe fn array<'a>(datum: usize) -> Result<PgRef<'a, pg::ArrayType>, SiftError> {
+    let raw = super::guarded_call(|| unsafe { pg::pg_detoast_datum(pg::DatumGetPointer(datum)) })?;
+    unsafe { planner::live(raw) }
+}
+pub(crate) fn with_elements<T>(
+    array: PgRef<'_, pg::ArrayType>,
+    read: impl FnOnce(&[usize], &[bool]) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let parts = planner::deconstruct(array)?;
+    let n = parts.count as usize;
+    unsafe {
+        let result = read(opt_slice(parts.values, n), opt_slice(parts.nulls, n));
+        bm25a_pfree(parts.values);
+        bm25a_pfree(parts.nulls);
+        result
+    }
+}
+pub(crate) fn attr_set(array: PgRef<'_, pg::ArrayType>) -> Result<AttrSet, SiftError> {
+    let element = unsafe { (*array.as_ptr()).elemtype };
+    with_elements(array, |values, nulls| {
+        let mut items: Vec<_> = values
+            .iter()
+            .zip(nulls)
+            .filter(|(_, null)| !**null)
+            .map(|(&value, _)| bm25a_attr_datum(element, value as u64))
+            .collect();
+        let has_null = items.len() != values.len();
+        let count = sift_abi::sorted::sort_dedup(&mut items);
+        items.truncate(count);
+        Ok(AttrSet { values: items, has_null })
+    })
 }
 /// The layout of the columns stored beside the keys: their number, and a bit for each that holds numbers.
 pub(crate) fn build_attr_layout(index: &HostRel, types_out: &mut [u32; SIFT_ATTR_MAXCOLS]) -> Result<u16, SiftError> {
@@ -123,9 +104,6 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
         bm25a_doc_slot_values_try(&*heap, &*info, &*slot, &*estate, &mut values, &mut isnull)?;
         text_of(&*index, &values, &isnull, McxtRef::from_raw(ptr::null_mut()))
     })
-}
-pub fn sift_attr_array_set(d: u64, max_n: c_int, out_set: &mut *mut i64, any_null: &mut bool) -> c_int {
-    pg_call(None, || attr_array_set_impl(d, max_n, out_set, any_null))
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]

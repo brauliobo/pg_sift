@@ -130,6 +130,20 @@ INSERT INTO bm25_inc SELECT i, (i % 5) + 1, 'alpha ' || i FROM generate_series(1
 CREATE INDEX bm25_inc_idx ON bm25_inc USING sift (body) INCLUDE (k);
 VACUUM ANALYZE bm25_dim, bm25_inc;
 SET sift.test_limits = 'semi_set=3';
+SET plan_cache_mode = force_generic_plan;
+PREPARE inc_any(int[]) AS SELECT count(*) FROM bm25_inc WHERE body @@> 'alpha' AND k = ANY($1);
+PREPARE inc_all(int[]) AS SELECT count(*) FROM bm25_inc WHERE body @@> 'alpha' AND k <> ALL($1);
+DO $$
+DECLARE n bigint;
+BEGIN
+	EXECUTE 'EXECUTE inc_any(ARRAY[1,2,3,4])' INTO n;
+	IF n <> 16 THEN RAISE EXCEPTION 'oversized ANY matched % rows, expected 16', n; END IF;
+	EXECUTE 'EXECUTE inc_all(ARRAY[1,2,3,4])' INTO n;
+	IF n <> 4 THEN RAISE EXCEPTION 'oversized ALL matched % rows, expected 4', n; END IF;
+END $$;
+DEALLOCATE inc_any;
+DEALLOCATE inc_all;
+RESET plan_cache_mode;
 CREATE FUNCTION bm25_plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN

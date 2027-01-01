@@ -42,7 +42,6 @@ pub use crate::pg::server::sift_vis_nblocks;
 use crate::planner_maintenance::pg_syms::RelationGetNumberOfBlocksInFork;
 use sift_pg_sys::pg::get_rel_name;
 /* ---- Direct reuses of existing pg_* / ffi_pg primitives ---- */
-pub(crate) use crate::host::pg_alloc as bm25a_palloc_try;
 pub(crate) use crate::host::pg_check_interrupts as bm25a_check_interrupts_try;
 pub(crate) use crate::host::pg_mcxt_current as bm25a_mcxt_current;
 pub(crate) use crate::host::pg_mcxt_delete as bm25a_mcxt_delete;

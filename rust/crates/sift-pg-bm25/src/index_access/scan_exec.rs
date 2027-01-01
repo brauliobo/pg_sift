@@ -168,16 +168,14 @@ pub(crate) unsafe fn cscan_start_op_rs(
                 });
             } else if op == 3 && !(*h).plan.is_null() && (*h).nattr > 0 {
                 McxtRef::from_raw((*h).cxt).switch(|| {
-                    if (*h).has_attr_param {
-                        let (empty, ptr_at, n_at) =
-                            crate::index_access::scan_recheck::cscan_eval_param_attrs_inner(pg_handles);
-                        if empty {
-                            *empty_io = true;
-                        } else if n_at > 0 {
-                            sift_plan_set_attrs(&mut *((*h).plan), ptr_at, n_at);
-                        }
+                    let tests = if (*h).has_attr_param {
+                        super::scan_recheck::param_attrs(pg_handles, McxtRef::from_raw((*h).cxt))
                     } else {
-                        sift_plan_set_attrs(&mut *((*h).plan), (*h).attr_ptr.cast(), (*h).nattr);
+                        Some(crate::guard::opt_slice((*h).attr_ptr.cast(), (*h).nattr as usize))
+                    };
+                    match tests {
+                        Some(tests) => sift_plan_set_attrs(&mut *(*h).plan, tests),
+                        None => *empty_io = true,
                     }
                 });
             } else if op == 4 {
