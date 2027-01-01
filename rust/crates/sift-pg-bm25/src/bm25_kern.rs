@@ -1,4 +1,5 @@
 pub use crate::bitmap_abi::SiftBm25;
+use crate::seg_abi::OffsetMask;
 use core::ffi::c_int;
 use core::ptr;
 pub(crate) use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -157,12 +158,7 @@ pub(crate) unsafe fn block_sel_slices<'a>(
     cand: *const u64,
     knorm: *const f32,
     npages: c_int,
-) -> (
-    &'a mut [[f32; SIFT_KERN_SLOTS]],
-    &'a [[f32; SIFT_KERN_SLOTS]],
-    &'a [[u64; SIFT_OFFMASK_WORDS]],
-    &'a [[u64; SIFT_OFFMASK_WORDS]],
-) {
+) -> (&'a mut [[f32; SIFT_KERN_SLOTS]], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask], &'a [OffsetMask]) {
     let np = npages.max(0) as usize;
     unsafe {
         (
@@ -211,7 +207,7 @@ pub(crate) unsafe fn prune_gt_slices<'a>(
     cand: *mut u64,
     scores: *const f32,
     npages: c_int,
-) -> (&'a mut [[u64; SIFT_OFFMASK_WORDS]], &'a [[f32; SIFT_KERN_SLOTS]]) {
+) -> (&'a mut [OffsetMask], &'a [[f32; SIFT_KERN_SLOTS]]) {
     let np = npages.max(0) as usize;
     unsafe {
         (
@@ -227,7 +223,7 @@ pub(crate) unsafe fn max_merge_slices<'a>(
     other: *const f32,
     mask: *const u64,
     npages: c_int,
-) -> (&'a mut [[f32; SIFT_KERN_SLOTS]], &'a [[f32; SIFT_KERN_SLOTS]], &'a [[u64; SIFT_OFFMASK_WORDS]]) {
+) -> (&'a mut [[f32; SIFT_KERN_SLOTS]], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask]) {
     let np = npages.max(0) as usize;
     unsafe {
         (
@@ -245,7 +241,7 @@ pub(crate) unsafe fn select_gt_slices<'a>(
     scores: *const f32,
     mask: *const u64,
     npages: c_int,
-) -> (&'a mut [u16], &'a mut [f32], &'a [[f32; SIFT_KERN_SLOTS]], &'a [[u64; SIFT_OFFMASK_WORDS]]) {
+) -> (&'a mut [u16], &'a mut [f32], &'a [[f32; SIFT_KERN_SLOTS]], &'a [OffsetMask]) {
     let np = npages.max(0) as usize;
     let slots = np * SIFT_KERN_SLOTS;
     unsafe {
@@ -276,7 +272,7 @@ pub(crate) unsafe fn for_each_knorm_byte(
     mask: *const u64,
     npages: c_int,
     bm: *const SiftBm25,
-    mut bytes_nz: impl FnMut(&[u64; SIFT_OFFMASK_WORDS]) -> u64,
+    mut bytes_nz: impl FnMut(&OffsetMask) -> u64,
     mut on_byte: impl FnMut(&mut [f32; 8], &[u16], usize, u32, f32, f32),
 ) {
     let np = npages.max(0) as usize;

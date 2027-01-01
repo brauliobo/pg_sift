@@ -20,6 +20,7 @@ use crate::c::{
 use crate::livebounds_api::seg_post_open;
 use crate::matcher::TermMatcher;
 use crate::posting_tf_api::sift_post_group_tf;
+use crate::seg_abi::OffsetMask;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -282,7 +283,7 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftError> {
         let mut j = 0usize;
         for group in u.keys[..n].chunk_by(|a, b| sift_key_block(*a) == sift_key_block(*b)) {
             let blk = sift_key_block(group[0]);
-            let mut present = [0u64; SIFT_OFFMASK_WORDS];
+            let mut present = OffsetMask::default();
             let mut row = ptr::null();
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
             seg_page_rs(&mut *u.seg, &dc, page, present.as_mut_ptr(), &raw mut row)?;

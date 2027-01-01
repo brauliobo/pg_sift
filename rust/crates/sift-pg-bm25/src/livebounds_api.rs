@@ -18,6 +18,7 @@ use crate::seg_abi::{
     CDocMap, CSiftDocChunk, CSiftLive, CSiftLive2HeaderData, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES,
     SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS,
 };
+use crate::seg_abi::{GroupPages, OffsetMask};
 use crate::segment::{
     docmap_rs, docref_rs, index_sb_rs, load_sb_rs, seg_block_dl_rs, seg_block_field_dl_rs, seg_docs_next_rs,
     seg_nfields_rs,
@@ -30,9 +31,9 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_bm25::SIFT_BLKS_PER_SB;
 use sift_bm25::posting::tf::CGroupBounds;
 use sift_bm25::walk_driver::LiveBoundsHost;
-use sift_bm25::{SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -267,7 +268,7 @@ impl LiveBoundsHost for BoundScan {
         }
     }
 
-    fn grp_data(&self) -> ([u64; SIFT_PAGEMASK_WORDS], usize, &[u8]) {
+    fn grp_data(&self) -> (GroupPages, usize, &[u8]) {
         // SAFETY: `self.cur_grp` is non-null after `seek_and_load_docs` returns `Ok(true)`.
         unsafe {
             let g = &*self.cur_grp;
@@ -276,7 +277,7 @@ impl LiveBoundsHost for BoundScan {
         }
     }
 
-    fn page_mask_live(&mut self, page: i32, mask: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError> {
+    fn page_mask_live(&mut self, page: i32, mask: &mut OffsetMask) -> Result<bool, SiftError> {
         let cnt = unsafe { seg_page_mask_live_rs(&mut *self.seg, &self.dc, page as usize, mask.as_mut_ptr())? };
         Ok(cnt != 0)
     }
@@ -327,8 +328,8 @@ impl LiveBoundsHost for BoundScan {
     fn row_max_bound(
         &self,
         pg: usize,
-        tm: &[u64; SIFT_OFFMASK_WORDS],
-        tmc: &[u64; SIFT_OFFMASK_WORDS],
+        tm: &OffsetMask,
+        tmc: &OffsetMask,
         all_tf1: bool,
         max_q: u8,
         cur_bound: u8,

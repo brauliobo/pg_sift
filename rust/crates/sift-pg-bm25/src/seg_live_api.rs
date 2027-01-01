@@ -37,9 +37,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
                 let g_ptr = sift_seg_live_rows(&mut *seg, dc.sb, &mut legacy);
                 if !g_ptr.is_null() {
                     let g = &*g_ptr;
-                    let len =
-                        (swar_pc64(g.pages[0]) + swar_pc64(g.pages[1]) + swar_pc64(g.pages[2]) + swar_pc64(g.pages[3]))
-                            as usize;
+                    let len = g.pages.iter().map(|&word| swar_pc64(word) as usize).sum::<usize>();
                     lc.c.g = *g;
                     let nbytes = len * (g.w as usize);
                     sift_pg_base::guard::copy_opt(g.off, lc.c.buf, nbytes);

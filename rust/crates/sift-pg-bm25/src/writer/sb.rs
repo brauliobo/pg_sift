@@ -7,6 +7,7 @@ use crate::dict_api::{dict_writer_begin, sift_dict_writer_external_fst};
 use crate::host::pg_pfree;
 use crate::postw_api::sift_postw_begin;
 use crate::record::{bytes_of, bytes_of_mut};
+use crate::seg_abi::GroupPages;
 use crate::seg_abi::SegFormat;
 use crate::seg_abi::{
     CSiftAttrDirEntry, CSiftDocSBRef, CSiftFieldDlRef, CSiftScoreRef, SIFT_ATTR_HAS_FIELDDL, SIFT_ATTR_MAXCOLS,
@@ -35,7 +36,7 @@ pub(super) unsafe fn flush_sb(w: &mut CSiftSegmentWriter<'_>) -> Result<(), Sift
         if w.liverows.is_some() {
             write_region(w, &om_vec[..np * SIFT_OFFMASK_WORDS])?;
         }
-        let mut pm = [0u64; 4];
+        let mut pm = GroupPages::default();
         pm[..SIFT_PAGEMASK_WORDS].copy_from_slice(&w.pagemask);
         let chunk = encode_chunk(&pm, &om_vec);
         if !w.attr.is_empty() {

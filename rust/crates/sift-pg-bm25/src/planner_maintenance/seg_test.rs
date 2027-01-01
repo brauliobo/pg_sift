@@ -9,12 +9,12 @@ use crate::bm25::sift_store_meta_upgrade_bm25_f21;
 use crate::consts::{PG_BLCKSZ_U64, SIFT_MAX_OFFSET, SIFT_TERM_INLINE, SIFT_TERM_POS};
 use crate::guard::opt_slice;
 use crate::index_access::unpack_tid;
+use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{SIFT_BLK_PAGES, SIFT_SB_PAGES};
 use crate::text_index::{self, TextIndex};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::HostCallInfo;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::pg::LockMode;
 use std::ffi::CString;
@@ -147,7 +147,7 @@ fn put_page_values(
     docs: &crate::seg_abi::CSiftDocChunk,
     page: usize,
     column: c_int,
-    present: &[u64; SIFT_OFFMASK_WORDS],
+    present: &OffsetMask,
 ) -> Result<(), SiftError> {
     const STATES: [&CStr; 3] = [c"value", c"null", c"unknown"];
     let block = seg.page_values(docs, page, column)?;

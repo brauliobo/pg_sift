@@ -3,17 +3,18 @@ use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
 use crate::posting_api::CSiftPostingCursor;
 use crate::posting_tf_api::sift_post_group_tf;
+use crate::rank_abi::block_pages;
 use crate::rank_abi::{
     BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, rank_cur_rewind_list, rank_offmask_and, rank_offmask_or,
     rank_post_block_tf, sum_margin, term_blk_bounds,
 };
 use crate::rank_bounds::term_bound_find_rs;
+use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64};
 use crate::segment::seg_nfields_rs;
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering as AtomOrd;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_core::bm25::simd::SiftGrp;
 const BLK_TF_LAZY_MAX: c_int = 3;
@@ -33,16 +34,12 @@ pub(crate) unsafe fn term_locate_bound(seg: *mut CSiftSegment, has_live_bounds: 
     }
 }
 pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
-    let mut pm = (g.pages[b / 4] >> ((b % 4) * 16)) & 0xffff;
+    let mut pm = block_pages(&g.pages, b);
     if pm == 0 {
         return false;
     }
-    let mut idx = 0u32;
-    for wd in 0..(b / 4) {
-        idx += pc64(g.pages[wd]);
-    }
-    idx += pc64(g.pages[b / 4] & ((1u64 << ((b % 4) * 16)) - 1));
-    *out = [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
+    let mut idx = sift_bm25::segment::masks::pages_before(&g.pages, b * SIFT_BLK_PAGES) as u32;
+    *out = [OffsetMask::default(); SIFT_BLK_PAGES];
     unsafe {
         while pm != 0 {
             let pg = pm.trailing_zeros() as usize;
@@ -105,7 +102,7 @@ pub(super) fn kids_skip(
     }
 }
 pub(super) fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
-    wk.res = [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
+    wk.res = [OffsetMask::default(); SIFT_BLK_PAGES];
     unsafe {
         for i in 0..rs.ug.len() {
             let g_ptr = rs.ug[i];
@@ -113,19 +110,15 @@ pub(super) fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
                 continue;
             }
             let g = &*g_ptr;
-            let mut pm = (g.pages[b / 4] >> ((b % 4) * 16)) & 0xffff;
+            let mut pm = block_pages(&g.pages, b);
             if pm == 0 {
                 continue;
             }
-            let mut idx = 0u32;
-            for wd in 0..(b / 4) {
-                idx += pc64(g.pages[wd]);
-            }
-            idx += pc64(g.pages[b / 4] & ((1u64 << ((b % 4) * 16)) - 1));
+            let mut idx = sift_bm25::segment::masks::pages_before(&g.pages, b * SIFT_BLK_PAGES) as u32;
             while pm != 0 {
                 let pg = pm.trailing_zeros() as usize;
                 if ((live >> pg) & 1) != 0 {
-                    let mut tmp = [0u64; SIFT_OFFMASK_WORDS];
+                    let mut tmp = OffsetMask::default();
                     sift_pg_base::guard::copy_opt(
                         g.off.add((idx as usize) * (g.w as usize)),
                         tmp.as_mut_ptr().cast(),
@@ -154,7 +147,7 @@ fn term_bases(t: &mut RkTerm) {
             return;
         }
         for b in 0..SIFT_BLKS_PER_SB {
-            let np = pc64((g.pages[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xffff) as usize;
+            let np = pc64(block_pages(&g.pages, b)) as usize;
             let len = np * (g.w as usize);
             t.base[b] = n;
             n += crate::chunk::sift_popcount(off, len) as u32;
@@ -196,7 +189,7 @@ pub(super) unsafe fn term_block_tf(
 }
 #[inline]
 pub(super) fn term_has(t: &RkTerm, b: usize) -> bool {
-    !t.g.is_null() && unsafe { (((*t.g).pages[b / 4] >> ((b % 4) * 16)) & 0xffff) != 0 }
+    !t.g.is_null() && unsafe { block_pages(&(*t.g).pages, b) != 0 }
 }
 pub(crate) unsafe fn block_terms_rs(
     p: &CSiftPlan,
@@ -289,7 +282,7 @@ pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -
                 let t = &rs.term[first];
                 if t.act && term_has(t, b) {
                     let v = t.blk_ub;
-                    let mut m = ((*t.g).pages[b / 4] >> ((b % 4) * 16)) & 0xffff;
+                    let mut m = block_pages(&(*t.g).pages, b);
                     while m != 0 {
                         pub_arr[m.trailing_zeros() as usize] += v;
                         m &= m - 1;
@@ -304,7 +297,7 @@ pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -
                     continue;
                 }
                 let v = t.blk_ub;
-                let mut m = ((*t.g).pages[b / 4] >> ((b % 4) * 16)) & 0xffff;
+                let mut m = block_pages(&(*t.g).pages, b);
                 while m != 0 {
                     let pg = m.trailing_zeros() as usize;
                     if v > lm[pg] {
@@ -386,7 +379,7 @@ pub(super) unsafe fn leaf_accum(
             return Ok(());
         }
         if np > 1 {
-            wk.lu = [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
+            wk.lu = [OffsetMask::default(); SIFT_BLK_PAGES];
             for j in 0..nt {
                 let t = &rs.term[first + j];
                 if t.act && term_has(t, b) {

@@ -8,6 +8,7 @@ use crate::index_access::requests::{IndexFlags, Request};
 use crate::index_access::safe_requests::index_info;
 use crate::index_access::{child_context, unique, unpack_tid, with_current, with_errctx};
 use crate::iter::{iter_next_rs, sift_iter_end};
+use crate::seg_abi::OffsetMask;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -191,9 +192,9 @@ unsafe fn add_pages(
 ) -> Result<i64, SiftError> {
     let mut page = CSiftPageMatch {
         blk: 0,
-        offmask: [0; SIFT_OFFMASK_WORDS],
-        sure: [0; SIFT_OFFMASK_WORDS],
-        attr_sure: [0; SIFT_OFFMASK_WORDS],
+        offmask: OffsetMask::default(),
+        sure: OffsetMask::default(),
+        attr_sure: OffsetMask::default(),
         recheck: false,
     };
     let mut rows = [NO_ROW; SIFT_OFFMASK_WORDS * 64];

@@ -2,11 +2,11 @@ use crate::index_access::check_interrupts;
 use crate::index_access::custom_scan::{CScanState, next_row};
 use crate::index_access::host::build::{bm25a_cscan_keyed_row_bytes, bm25a_cscan_rank_next_k};
 use crate::index_access::host::system::{bm25a_work_mem_kb, check_budget};
+use crate::seg_abi::OffsetMask;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::index_access_keyed_scan_records::KeyedScanOp;
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
 use sift_host::SiftError;
@@ -69,7 +69,7 @@ impl PgKeyedHost<'_> {
         b: Option<KeyedRow>,
         tid: &mut u64,
         score: &mut f32,
-        mask: Option<&[u64; SIFT_OFFMASK_WORDS]>,
+        mask: Option<&OffsetMask>,
         held: usize,
     ) -> Result<(*mut c_void, c_int, bool), SiftError> {
         self.ss.keyed_op(op, Some(self.round_cx), a, b, tid, score, mask, held)
@@ -141,7 +141,7 @@ impl KeyedHost for PgKeyedHost<'_> {
     fn next_tie(&mut self) -> Result<Option<u64>, SiftError> {
         Ok(self.op_next(KeyedScanOp::TieNext)?.map(|(t, _)| t))
     }
-    fn filter_page(&mut self, blk: u32, mask: &[u64; SIFT_OFFMASK_WORDS]) -> Result<(), SiftError> {
+    fn filter_page(&mut self, blk: u32, mask: &OffsetMask) -> Result<(), SiftError> {
         check_interrupts()?;
         let (mut t, mut sc) = (u64::from(blk), 0.0f32);
         self.op(KeyedScanOp::FilterPage, None, None, &mut t, &mut sc, Some(mask), 0)?;

@@ -4,6 +4,7 @@ use super::bm25_kern::{
     max_merge_slices, prune_gt_slices, select_gt_slices, select_gt_tail, tf_decode_slot, ub_accum_slot,
 };
 use super::bm25_kern_avx2::{attr_mask_avx2, expand_pdep_avx2};
+use crate::seg_abi::OffsetMask;
 use core::arch::x86_64::*;
 use core::ffi::c_int;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -25,7 +26,7 @@ bm25_simd_io! {
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-fn chunks2_avx512(pages: &[[u64; SIFT_OFFMASK_WORDS]], p: usize) -> u64 {
+fn chunks2_avx512(pages: &[OffsetMask], p: usize) -> u64 {
     let a = load512_u64(&pages[p]);
     let nz = u64::from(_mm512_test_epi16_mask(a, a));
     if p + 1 == pages.len() {

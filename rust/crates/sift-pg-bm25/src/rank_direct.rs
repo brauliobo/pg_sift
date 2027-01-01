@@ -17,6 +17,7 @@ use crate::posting_api::{
 use crate::posting_tf_api::{sift_post_block_tf, sift_post_bounds, sift_post_group_tf};
 use crate::rank_abi::{BlockMask, CSiftGroupBounds};
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
+use crate::seg_abi::{GroupPages, PageMask};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -84,7 +85,7 @@ pub(crate) unsafe fn rank_cur_is_at_gid(pc: *mut CSiftPostingCursor, gid: u32) -
         c.state == 1 && c.g.gid == gid
     }
 }
-unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: *const u64) -> bool {
+unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: &PageMask) -> bool {
     unsafe {
         if (*c).cur_kind != 1 {
             return true;
@@ -93,23 +94,18 @@ unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: *const u64) -> bool {
             return false;
         }
         let cr = &*c;
-        let m = opt_slice(mask, 4);
-        if m.len() < 4 {
-            return false;
-        }
+        let matches = |pages: &GroupPages| pages.iter().zip(mask).any(|(p, m)| p & m != 0);
         if cr.state == 1 && cr.g.gid == gid {
-            let p = cr.g.pages;
-            return ((p[0] & m[0]) | (p[1] & m[1]) | (p[2] & m[2]) | (p[3] & m[3])) != 0;
+            return matches(&cr.g.pages);
         }
-        let mut pbuf = [0u64; 4];
-        sift_cur_peek_pages(c, pbuf.as_mut_ptr()) == 0
-            || ((pbuf[0] & m[0]) | (pbuf[1] & m[1]) | (pbuf[2] & m[2]) | (pbuf[3] & m[3])) != 0
+        let mut pbuf = GroupPages::default();
+        sift_cur_peek_pages(c, pbuf.as_mut_ptr()) == 0 || matches(&pbuf)
     }
 }
 #[inline]
-pub(crate) unsafe fn rank_seek_eq_cand(c: *mut SiftCur, gid: u32, cmask: *const u64) -> *const SiftGrp {
+pub(crate) unsafe fn rank_seek_eq_cand(c: *mut SiftCur, gid: u32, cmask: Option<&PageMask>) -> *const SiftGrp {
     unsafe {
-        if !cmask.is_null() {
+        if let Some(cmask) = cmask {
             match (*c).cur_kind {
                 1 if !cur_pages_match(c, gid, cmask) => return ptr::null(),
                 2 => {

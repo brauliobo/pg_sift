@@ -1,16 +1,14 @@
 //! Shared `#[repr(C)]` evaluator/ranker ABI types and zero-longjmp host
 //! callback declarations for `bm25::{eval,iter,count,wbind,tail,prefix}`.
 
+use crate::seg_abi::{OffsetMask, PageMask};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use crate::SiftTermInfo;
 use crate::bm25_kern::SiftBm25;
 use sift_pg_core::bm25::simd::SiftGrp;
 
-use super::seg_abi::{
-    CItemPointerData, CSiftAttrTest, CSiftSegment, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS,
-};
+use super::seg_abi::{CItemPointerData, CSiftAttrTest, CSiftSegment, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 
 pub(crate) use sift_pg_base::abi::consts_shared::{SQ_PHRASE, SQ_PREFIX, SQ_TERM};
 pub(crate) const SQ_ALL: u32 = 6;
@@ -168,14 +166,14 @@ pub struct CPhraseCheck {
 }
 
 pub use sift_bm25::eval_wire_types::{CSharedHit, CSiftPlanStats};
-pub use sift_bm25::rank_records::CSiftFilterSB;
+pub use sift_pg_base::abi::engine::SiftFilterSB as CSiftFilterSB;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftFilter {
     pub sb: *mut CSiftFilterSB,
     pub nsb: i64,
-    pub row: *mut [u64; SIFT_OFFMASK_WORDS],
+    pub row: *mut OffsetMask,
     pub nrow: i64,
     pub exact_pages: i64,
     pub lossy_pages: i64,
@@ -294,15 +292,15 @@ pub struct CSiftMatchIter {
     pub range_arg: *mut c_void,
     pub sb: u32,
     pub page: c_int,
-    pub pages: [u64; SIFT_PAGEMASK_WORDS],
-    pub om: *mut [u64; SIFT_OFFMASK_WORDS],
+    pub pages: PageMask,
+    pub om: *mut OffsetMask,
     pub pos: *mut c_void,
     pub curs: *mut CIterCurs,
-    pub heap: [u64; SIFT_PAGEMASK_WORDS],
-    pub spages: [u64; SIFT_PAGEMASK_WORDS],
-    pub som: *mut [u64; SIFT_OFFMASK_WORDS],
-    pub apages: [u64; SIFT_PAGEMASK_WORDS],
-    pub aom: *mut [u64; SIFT_OFFMASK_WORDS],
+    pub heap: PageMask,
+    pub spages: PageMask,
+    pub som: *mut OffsetMask,
+    pub apages: PageMask,
+    pub aom: *mut OffsetMask,
 }
 
 #[repr(C)]
@@ -384,7 +382,7 @@ pub unsafe fn eval_tidbridge_block_mask(
     br: *const CSiftTidBridge,
     sb: *const CSiftTidBridgeSB,
     block: c_int,
-    out: *mut [u64; SIFT_OFFMASK_WORDS],
+    out: *mut OffsetMask,
 ) {
     // SAFETY: caller upholds `sift_tidbridge_block_mask` contract.
     let _ = unsafe {

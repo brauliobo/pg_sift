@@ -1,8 +1,9 @@
 use super::seg_abi::{
     CSiftFieldDlTrailer, CSiftScoreRef, CSiftSegHeaderData, CSiftSpoolPool, SIFT_ATTR_MAXCOLS, SIFT_MAX_TERM_BYTES,
-    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
+    SIFT_SB_PAGES,
 };
 use crate::runs::RunSpool;
+use crate::seg_abi::PageMask;
 use core::ptr::NonNull;
 use sift_abi::handles::SiftSpoolArena;
 
@@ -71,7 +72,7 @@ pub struct CSiftSegmentWriter<'cx> {
     pub(super) sb: u32,
     pub(super) sb_ndocs: u32,
     pub(super) sb_maxdl: u16,
-    pub(super) pagemask: [u64; SIFT_PAGEMASK_WORDS],
+    pub(super) pagemask: PageMask,
     pub(super) maxoff: [u16; SIFT_SB_PAGES],
     pub(super) rowstart: [u32; SIFT_SB_PAGES],
     pub(super) nslots: u32,

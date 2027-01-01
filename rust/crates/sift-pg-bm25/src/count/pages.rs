@@ -13,6 +13,7 @@ use crate::seg_abi::{
     CItemPointerData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, pc64,
     seg_sr_release, sift_block_sb,
 };
+use crate::seg_abi::{GroupPages, OffsetMask, PageMask};
 use crate::segment::seg_sb_dirty_rs;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -42,7 +43,7 @@ pub(super) struct CountCtx {
     pub(super) arg: *mut c_void,
     pub(super) tmpcx: *mut sift_abi::HostMemCtx,
     pub(super) sb: u32,
-    pub(super) allvis: [u64; SIFT_PAGEMASK_WORDS],
+    pub(super) allvis: PageMask,
 }
 impl CountCtx {
     pub(super) unsafe fn open(
@@ -60,17 +61,17 @@ impl CountCtx {
                 return Err(e);
             }
         };
-        Ok((Self { plan, vis, verify, arg, tmpcx, sb: u32::MAX, allvis: [0; SIFT_PAGEMASK_WORDS] }, it))
+        Ok((Self { plan, vis, verify, arg, tmpcx, sb: u32::MAX, allvis: PageMask::default() }, it))
     }
 }
-fn offmask_popcount(m: &[u64; SIFT_OFFMASK_WORDS]) -> c_int {
+fn offmask_popcount(m: &OffsetMask) -> c_int {
     let mut n = 0u32;
     for &w in m {
         n += pc64(w);
     }
     n as i32
 }
-unsafe fn allvisible(cc: &mut CountCtx, sb: u32) -> Result<[u64; SIFT_PAGEMASK_WORDS], SiftError> {
+unsafe fn allvisible(cc: &mut CountCtx, sb: u32) -> Result<PageMask, SiftError> {
     if sb != cc.sb {
         cc.sb = sb;
         unsafe { eval_vis_sb_mask(&mut *cc.vis.cast(), sb, &mut cc.allvis)? };
@@ -80,7 +81,7 @@ unsafe fn allvisible(cc: &mut CountCtx, sb: u32) -> Result<[u64; SIFT_PAGEMASK_W
 pub(super) unsafe fn visible_offsets(
     cc: &mut CountCtx,
     blk: u32,
-    offmask: &mut [u64; SIFT_OFFMASK_WORDS],
+    offmask: &mut OffsetMask,
 ) -> Result<c_int, SiftError> {
     let page = (blk as usize) & (SIFT_SB_PAGES - 1);
     unsafe {
@@ -94,7 +95,7 @@ pub(super) unsafe fn visible_offsets(
 unsafe fn recheck_page(cc: &mut CountCtx, pm: &mut CSiftPageMatch) -> Result<c_int, SiftError> {
     unsafe {
         let attrs = (&*cc.plan).nattrs > 0;
-        let mut sure = [0u64; SIFT_OFFMASK_WORDS];
+        let mut sure = OffsetMask::default();
         let (mut any, mut n) = (0u64, 0);
         for (wd, sw) in sure.iter_mut().enumerate() {
             *sw = if pm.recheck { pm.sure[wd] } else { pm.offmask[wd] };
@@ -216,8 +217,8 @@ unsafe fn count_group_rs(
 ) -> Result<i64, SiftError> {
     unsafe {
         let av = allvisible(cc, g.gid)?;
-        let mut want = [0u64; 4];
-        let mut bulk = [0u64; 4];
+        let mut want = GroupPages::default();
+        let mut bulk = GroupPages::default();
         let dirty = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(&mut *seg, g.gid)?;
         let fs_ref = (!fs.is_null()).then(|| &*fs);
         for wd in 0..SIFT_PAGEMASK_WORDS {
@@ -242,7 +243,7 @@ unsafe fn count_group_rs(
                     let bit = m.trailing_zeros() as usize;
                     let page = wd * 64 + bit;
                     if ((bulk[wd] >> bit) & 1) == 0 && ((want[wd] >> bit) & 1) != 0 {
-                        let mut mask = [0u64; SIFT_OFFMASK_WORDS];
+                        let mut mask = OffsetMask::default();
                         sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                         let keep = match fs_ref {
                             None => true,
@@ -314,7 +315,7 @@ unsafe fn count_visible_rs(
             arg: ptr::null_mut(),
             tmpcx: ptr::null_mut(),
             sb: u32::MAX,
-            allvis: [0; SIFT_PAGEMASK_WORDS],
+            allvis: PageMask::default(),
         };
         let mut df_n = if next.is_some() { -1 } else { count_by_df(&*plan)? };
         let mut delta = df_n >= 0;

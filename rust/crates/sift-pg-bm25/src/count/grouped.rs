@@ -13,6 +13,7 @@ use crate::seg_abi::{
     SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, seg_sr_release,
     sift_block_sb, sift_key_block,
 };
+use crate::seg_abi::{OffsetMask, PageMask};
 use crate::segment::{
     seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,
     sift_seg_attr_page_mask,
@@ -124,9 +125,9 @@ unsafe fn attr_group_count_bits(
     attr_blk: &[CSiftAttrBlock; SIFT_ATTR_MAXCOLS],
     gcols: &[c_int],
     pg: usize,
-    src: &[u64; SIFT_OFFMASK_WORDS],
-    src2: Option<&[u64; SIFT_OFFMASK_WORDS]>,
-    out_mask: &mut [u64; SIFT_OFFMASK_WORDS],
+    src: &OffsetMask,
+    src2: Option<&OffsetMask>,
+    out_mask: &mut OffsetMask,
     clear_matched: bool,
     gc: &mut CSiftGroupCounts,
 ) -> Result<i64, SiftError> {
@@ -219,9 +220,9 @@ unsafe fn count_group_grouped(
             while m != 0 {
                 let page = wd * 64 + m.trailing_zeros() as usize;
                 let blk = (g.gid << SIFT_SB_SHIFT) | (page as u32);
-                let mut mask = [0u64; SIFT_OFFMASK_WORDS];
-                let mut unknown = [0u64; SIFT_OFFMASK_WORDS];
-                let mut known = [0u64; SIFT_OFFMASK_WORDS];
+                let mut mask = OffsetMask::default();
+                let mut unknown = OffsetMask::default();
+                let mut known = OffsetMask::default();
                 sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                 let mut keep = fs.is_null() || filter_page_mask(plan.filter, &*fs, page as i32, mask.as_mut_ptr());
                 if keep && dirty {
@@ -345,7 +346,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         arg: ptr::null_mut(),
                         tmpcx: ptr::null_mut(),
                         sb: u32::MAX,
-                        allvis: [0; SIFT_PAGEMASK_WORDS],
+                        allvis: PageMask::default(),
                     };
                     let it_ptr = iter_begin_rs(plan, false)?;
                     let it = &mut *it_ptr;
@@ -404,7 +405,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                 let res = (|| -> Result<(), SiftError> {
                     while iter_next_rs(&mut *it, &mut pm)? {
                         check_interrupts_err()?;
-                        let mut sure = [0u64; SIFT_OFFMASK_WORDS];
+                        let mut sure = OffsetMask::default();
                         let mut any = 0u64;
                         let nattrs = (&*plan).nattrs;
                         for (wd, sw) in sure.iter_mut().enumerate() {
@@ -465,7 +466,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                     seg_sr_release(&mut (&mut *seg).sr);
                                     continue;
                                 }
-                                let mut live = [0u64; SIFT_OFFMASK_WORDS];
+                                let mut live = OffsetMask::default();
                                 seg_page_live_rs(&mut *seg, &dc, page, live.as_mut_ptr())?;
                                 if (0..SIFT_OFFMASK_WORDS).any(|k| (sure[k] & live[k]) != 0) {
                                     let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];

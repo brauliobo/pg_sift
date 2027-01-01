@@ -1,7 +1,7 @@
 //! What the participants of one parallel search share. Every field is an atomic, so nobody needs a lock.
 
 use crate::SIFT_OFFMASK_WORDS;
-use crate::rank_records::{CSiftFilterSB, CSiftParHit, CUnit};
+use crate::rank_records::{CSiftParHit, CUnit};
 use core::fmt;
 use core::marker::PhantomData;
 use core::ops::Range;
@@ -120,7 +120,7 @@ fn attached(attendance: u64) -> usize {
 /// The part of the shared state that exists once.
 #[repr(C)]
 #[derive(Debug)]
-pub struct Board {
+pub struct Board<F> {
     planned: u32,
     superblocks: u32,
     plan_line: [u64; 15],
@@ -132,13 +132,13 @@ pub struct Board {
     drained: AtomicBool,
     pub bind: Published<u8>,
     /// The filter: its superblocks, made last, their rows, and what EXPLAIN tells about it.
-    pub filter: Published<CSiftFilterSB>,
+    pub filter: Published<F>,
     pub filter_rows: Published<[u64; SIFT_OFFMASK_WORDS]>,
     filter_counts: [AtomicU64; 3],
     pub units: Published<CUnit>,
 }
 
-impl Board {
+impl<F> Board<F> {
     pub fn new(planned: u32, superblocks: u32) -> Self {
         Self {
             planned,

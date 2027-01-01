@@ -12,6 +12,7 @@ use crate::dispatch::seg::seg_sr_read;
 use crate::liveness::seg_lookup_rs;
 use crate::liveness::{seg_page_live_rs, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_refresh_dead};
 use crate::livestream::{sift_rs_r3_seg_live_stats, stream_segment};
+use crate::seg_abi::OffsetMask;
 #[cfg(feature = "testing")]
 use crate::seg_abi::{CSiftAttrBlock, SIFT_BLK_PAGES};
 use crate::seg_abi::{CSiftDocChunk, CSiftLive, CSiftScoreRef, CSiftSegHeaderData, CSiftSegment};
@@ -25,7 +26,6 @@ use core::ffi::c_int;
 use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::sys::pg::BufferAccessStrategyData;
@@ -105,12 +105,8 @@ impl<'cx> TextSegment<'cx> {
     }
 
     /// The live rows of a page of `docs`, which this segment returned.
-    pub(crate) fn live_rows(
-        &mut self,
-        docs: &CSiftDocChunk,
-        page: usize,
-    ) -> Result<[u64; SIFT_OFFMASK_WORDS], SiftError> {
-        let mut rows = [0; SIFT_OFFMASK_WORDS];
+    pub(crate) fn live_rows(&mut self, docs: &CSiftDocChunk, page: usize) -> Result<OffsetMask, SiftError> {
+        let mut rows = OffsetMask::default();
         // SAFETY: as in `release`; the function writes one mask.
         unsafe { seg_page_live_rs(self.seg.as_mut(), docs, page, rows.as_mut_ptr()) }?;
         Ok(rows)
@@ -165,12 +161,8 @@ impl<'cx> TextSegment<'cx> {
 
     /// The rows of a page of `docs`, live or dead; `None` when it has none.
     #[cfg(feature = "testing")]
-    pub(crate) fn present_rows(
-        &mut self,
-        docs: &CSiftDocChunk,
-        page: usize,
-    ) -> Result<Option<[u64; SIFT_OFFMASK_WORDS]>, SiftError> {
-        let mut rows = [0; SIFT_OFFMASK_WORDS];
+    pub(crate) fn present_rows(&mut self, docs: &CSiftDocChunk, page: usize) -> Result<Option<OffsetMask>, SiftError> {
+        let mut rows = OffsetMask::default();
         // SAFETY: as in `live_rows`.
         let found = unsafe { seg_page_rs(self.seg.as_mut(), docs, page, rows.as_mut_ptr(), ptr::null_mut()) }?;
         Ok(found.then_some(rows))

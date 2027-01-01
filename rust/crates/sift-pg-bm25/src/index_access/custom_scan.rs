@@ -17,11 +17,11 @@ use crate::index_access::scan_recheck::{
 };
 use crate::index_access::{block_sb, pack_tid, pg_call, status_from_err, with_current};
 use crate::seg_abi::CItemPointerData;
+use crate::seg_abi::{OffsetMask, PageMask};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_PAGEMASK_WORDS;
 use sift_bm25::index_access_keyed_scan_records::KeyedScanOp;
 use sift_bm25::planner_rules::{CScanTotals, cscan_accum_totals, cscan_in_gate, cscan_limit_hint, cscan_start_plan};
 use sift_host::SiftError;
@@ -54,7 +54,7 @@ pub(crate) struct CScanState {
     pub wd: usize,
     pub mask: u64,
     pub vm_sb: u32,
-    pub allvis: [u64; SIFT_PAGEMASK_WORDS],
+    pub allvis: PageMask,
     pub nsearches: i64,
     pub tot: CScanTotals,
     pub keyed: KeyedState,
@@ -115,7 +115,7 @@ impl CScanState {
         pb: Option<KeyedRow>,
         tid: &mut u64,
         score: &mut f32,
-        mask: Option<&[u64; SIFT_OFFMASK_WORDS]>,
+        mask: Option<&OffsetMask>,
         held: usize,
     ) -> Result<(*mut c_void, c_int, bool), SiftError> {
         let handles = active(&self.pg_handles)?;
@@ -198,9 +198,9 @@ fn zero_gcounts() -> CSiftGroupCounts {
 fn zero_page_match() -> CSiftPageMatch {
     CSiftPageMatch {
         blk: 0,
-        offmask: [0; SIFT_OFFMASK_WORDS],
-        sure: [0; SIFT_OFFMASK_WORDS],
-        attr_sure: [0; SIFT_OFFMASK_WORDS],
+        offmask: OffsetMask::default(),
+        sure: OffsetMask::default(),
+        attr_sure: OffsetMask::default(),
         recheck: false,
     }
 }
@@ -564,7 +564,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
             wd: SIFT_OFFMASK_WORDS,
             mask: 0,
             vm_sb: u32::MAX,
-            allvis: [0; SIFT_PAGEMASK_WORDS],
+            allvis: PageMask::default(),
             nsearches: 0,
             tot: CScanTotals::default(),
             keyed: KeyedState::default(),

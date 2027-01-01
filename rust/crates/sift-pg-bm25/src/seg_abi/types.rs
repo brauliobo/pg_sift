@@ -3,6 +3,7 @@ use super::{
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
 };
 use crate::SiftSegEntry;
+use crate::seg_abi::PageMask;
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CSiftSectionRef;
 pub use sift_bm25::seg_abi_types::{
@@ -100,7 +101,7 @@ impl CSiftSegment {
 pub struct CSiftDocChunk {
     pub sb: u32,
     pub ndocs: u32,
-    pub pagemask: [u64; SIFT_PAGEMASK_WORDS],
+    pub pagemask: PageMask,
     pub rank_base: u64,
     pub dirty: bool,
 }
@@ -150,7 +151,7 @@ pub struct CDocMap {
     pub rec: *mut u8,
     pub reccap: usize,
     pub reclen: u64,
-    pub pagemask: [u64; SIFT_PAGEMASK_WORDS],
+    pub pagemask: PageMask,
     pub np: c_int,
     pub nwmax: c_int,
     pub om: *mut u64,
@@ -161,7 +162,7 @@ pub struct CDocMap {
     pub mcxt: *mut sift_abi::HostMemCtx,
     pub xdl: *mut u16,
     pub xcap: usize,
-    pub xdone: [u64; SIFT_PAGEMASK_WORDS],
+    pub xdone: PageMask,
     pub live_ok: bool,
     pub live_sb: u32,
     pub live_bits: *mut u8,
@@ -174,7 +175,7 @@ pub struct CDocMap {
 pub struct CSiftLive2RegionData {
     pub w: u32,
     pub np: u32,
-    pub pages: [u64; SIFT_PAGEMASK_WORDS],
+    pub pages: PageMask,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

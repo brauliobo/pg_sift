@@ -10,6 +10,8 @@ use crate::host::{
 };
 use crate::livebounds_api::{seg_post_open, sift_seg_refresh_bounds};
 #[cfg(feature = "host-pg")]
+use crate::seg_abi::OffsetMask;
+#[cfg(feature = "host-pg")]
 use crate::seg_abi::{CItemPointerData, CSiftDocChunk, CSiftLive2Dead, CSiftLive2RegionData, SIFT_SB_PAGES};
 use crate::seg_abi::{
     CSiftLive, CSiftLive2HeaderData, CSiftScoreRef, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SEG_DIRTY,
@@ -21,6 +23,7 @@ use crate::segment::{docmap_rs, docref_rs, load_sb_rs, seg_corrupt_err};
 use crate::segment::{seg_docs_next_rs, seg_page_rs};
 use core::ffi::c_void;
 use core::mem::size_of;
+#[cfg(feature = "host-pg")]
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::BLCKSZ;
@@ -319,7 +322,7 @@ pub(crate) unsafe fn bulkdelete(
                         if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
                             continue;
                         }
-                        let mut present = [0u64; SIFT_OFFMASK_WORDS];
+                        let mut present = OffsetMask::default();
                         let mut dl = ptr::null();
                         seg_page_rs(s, &dc, p, present.as_mut_ptr(), &raw mut dl)?;
                         let live = rows.off.add(k * (rows.w as usize)).cast::<u64>();
@@ -363,8 +366,8 @@ pub(crate) unsafe fn bulkdelete(
                         if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
                             continue;
                         }
-                        let mut present = [0u64; SIFT_OFFMASK_WORDS];
-                        let mut live = [0u64; SIFT_OFFMASK_WORDS];
+                        let mut present = OffsetMask::default();
+                        let mut live = OffsetMask::default();
                         seg_page_rs(s, &dc, p, present.as_mut_ptr(), ptr::null_mut())?;
                         seg_page_live_rs(s, &dc, p, live.as_mut_ptr())?;
                         let mut r = dc.rank_base + u64::from((*(*dm).ix).before[p]);

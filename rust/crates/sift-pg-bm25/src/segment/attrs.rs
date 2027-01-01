@@ -4,6 +4,7 @@ use super::{ATTR_POINT_MIN, ATTR_POINT_READS, seg_corrupt_err, seg_read_rs, wind
 use crate::dispatch::live::Cached;
 use crate::guard::opt_slice;
 use crate::host::{alloc_typed, res_out_to_status, res_to_status};
+use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
     CDocMap, CSiftAttrBlock, CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftAttrTest, CSiftDocChunk,
     CSiftDocSBRef, CSiftSegment, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN, SIFT_AT_ISNULL, SIFT_AT_LE,
@@ -176,7 +177,7 @@ pub unsafe fn sift_seg_attr_page_mask(
 ) {
     unsafe {
         let pg = pg as usize;
-        let unknown = unknown.cast::<[u64; SIFT_OFFMASK_WORDS]>().as_mut();
+        let unknown = unknown.cast::<OffsetMask>().as_mut();
         let Some(a) = ab.as_ref().filter(|a| !a.row[pg].is_null()) else {
             if let Some(unknown) = unknown {
                 for (word, &bits) in unknown.iter_mut().zip(opt_slice(mask, SIFT_OFFMASK_WORDS)) {

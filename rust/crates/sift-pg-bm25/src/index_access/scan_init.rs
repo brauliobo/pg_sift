@@ -9,6 +9,7 @@ use crate::planner_maintenance::pg_syms::{
     CreateTemplateTupleDesc, MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID,
     TupleDescInitEntry, deconstruct_array, palloc, palloc0, pfree, pg_detoast_datum_packed, table_slot_create,
 };
+use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
     CItemPointerData, CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_RAW, SIFT_AV_NULL, SIFT_AV_UNKNOWN, SIFT_AV_VALUE,
     SIFT_BLK_PAGES, SIFT_SB_PAGES, SIFT_SB_SHIFT,
@@ -62,7 +63,7 @@ fn attr_get_rs(a: &CSiftAttrBlock, row: &[u8], pg: usize, slot: usize, v: &mut i
 struct RsKeyedPage {
     blk: u32,
     hint: c_int,
-    live: [u64; SIFT_OFFMASK_WORDS],
+    live: OffsetMask,
     attrs: *mut CSiftAttrBlock,
     rows: *mut u8,
     kkey: *mut u64,

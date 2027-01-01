@@ -11,6 +11,7 @@ use crate::seg_abi::{
     CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
     SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_SIMD_ALIGN, pc64, seg_sr_release, sift_block_sb, sift_key_block,
 };
+use crate::seg_abi::{OffsetMask, PageMask};
 use crate::segment::{
     seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_seg_attr_page_mask,
 };
@@ -40,7 +41,7 @@ pub unsafe fn filter_page_mask(f: *const CSiftFilter, fs_ref: &CSiftFilterSB, pa
         let Some(fv) = FilterView::from_raw(f) else {
             return false;
         };
-        let mask_ref = &mut *mask.cast::<[u64; SIFT_OFFMASK_WORDS]>();
+        let mask_ref = &mut *mask.cast::<OffsetMask>();
         fv.apply_page_mask(fs_ref, page as usize, mask_ref)
     }
 }
@@ -66,12 +67,7 @@ pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter) {
         }
     }
 }
-fn mask_or(
-    pages: &mut [u64; SIFT_PAGEMASK_WORDS],
-    om: &mut [[u64; SIFT_OFFMASK_WORDS]],
-    page: usize,
-    mask: &[u64; SIFT_OFFMASK_WORDS],
-) {
+fn mask_or(pages: &mut PageMask, om: &mut [OffsetMask], page: usize, mask: &OffsetMask) {
     let bit = 1u64 << (page & 63);
     let Some(word) = pages.get_mut(page / 64) else {
         return;
@@ -92,7 +88,7 @@ struct BridgeMask {
     bridge: *const CSiftTidBridge,
     sb: *const CSiftTidBridgeSB,
     block: c_int,
-    offsets: [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
+    offsets: [OffsetMask; SIFT_BLK_PAGES],
 }
 unsafe fn iter_merge(
     it: &mut CSiftMatchIter,
@@ -144,8 +140,8 @@ unsafe fn iter_merge(
             while m != 0 {
                 let bit = m.trailing_zeros() as usize;
                 let page = wd * 64 + bit;
-                let mut mask = [0u64; SIFT_OFFMASK_WORDS];
-                let mut unknown = [0u64; SIFT_OFFMASK_WORDS];
+                let mut mask = OffsetMask::default();
+                let mut unknown = OffsetMask::default();
                 if bridge.is_some() {
                     page_data = off.add((pc64(pages & ((1u64 << bit) - 1)) as usize) * (g.w as usize));
                 }
@@ -422,7 +418,7 @@ pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMa
                         bridge: p.bridge,
                         sb: &raw const opt_slice(br.sbs, br.nsbs.max(0) as usize)[it.bridge_pos as usize],
                         block: -1,
-                        offsets: [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
+                        offsets: [OffsetMask::default(); SIFT_BLK_PAGES],
                     })
                 } else {
                     None
@@ -466,7 +462,7 @@ pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMa
                     let wd = pg / 64;
                     let pbit = 1u64 << (pg & 63);
                     if (it.pages[wd] & pbit) == 0 {
-                        om_sl[pg] = [0; SIFT_OFFMASK_WORDS];
+                        om_sl[pg] = OffsetMask::default();
                         it.pages[wd] |= pbit;
                     }
                     om_sl[pg][off / 64] |= 1u64 << (off & 63);
@@ -490,8 +486,8 @@ pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter, out: &mut CSiftPageMa
         }
         out.blk = (it.sb << SIFT_SB_SHIFT) | (page as u32);
         out.offmask = *it.om.add(page);
-        out.sure = [0; SIFT_OFFMASK_WORDS];
-        out.attr_sure = [0; SIFT_OFFMASK_WORDS];
+        out.sure = OffsetMask::default();
+        out.attr_sure = OffsetMask::default();
         if ((it.apages[page / 64] >> (page & 63)) & 1) != 0 {
             out.attr_sure = *it.aom.add(page);
         }

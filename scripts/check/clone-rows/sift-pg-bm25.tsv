@@ -91,7 +91,7 @@
 5	fn	seg_corrupt_msg
 5	fn	seg_live_of
 6	fn	seg_live_of
-8	fn	seg_live_rows_rs
+9	fn	seg_live_rows_rs
 3	fn	seg_note_stream_docs
 14	fn	select_gt_scalar_rs
 2	fn	shared
@@ -99,7 +99,7 @@
 4	fn	sift_cur_count
 8	fn	sift_cur_gids
 4	fn	sift_cur_peek_pages
-10	fn	sift_deadkeys_clear
+5	fn	sift_deadkeys_clear
 4	fn	sift_deadkeys_has_bounds
 8	fn	sift_deadkeys_note
 6	fn	sift_inv_spill_fileset
@@ -129,14 +129,13 @@
 4	fn	sift_tids
 2	fn	skip
 5	fn	swar_popcount64
-13	fn	term_mask
+9	fn	term_mask
 3	fn	text_arg
 4	fn	wbuf_open_clear
 3	fn	wbuf_open_totals
 5	fn	with_state
 4	fn	write_str
 12	fn	zero_gcounts
-9	fn	zero_page_match
 29	struct	CEvalLeaf
 7	struct	CEvalNode
 8	struct	CLeafTerm

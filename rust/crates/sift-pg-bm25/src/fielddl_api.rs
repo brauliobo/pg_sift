@@ -17,6 +17,7 @@ use crate::livebounds_walk::sift_rs_doc_rank;
 use crate::liveness::{live2_rs, seg_live_totals_rs, seg_page_live_rs};
 use crate::posting_api::sift_post_cursor;
 use crate::posting_tf_api::sift_post_group_tf;
+use crate::seg_abi::OffsetMask;
 #[cfg(feature = "host-pg")]
 use crate::seg_abi::SIFT_SEGFMT_FIELDDL;
 use crate::seg_abi::{
@@ -81,11 +82,11 @@ impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
         Ok(ok.then_some((self.dc.sb, self.dc.dirty)))
     }
 
-    fn page_present(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError> {
+    fn page_present(&mut self, p: i32, out: &mut OffsetMask) -> Result<bool, SiftError> {
         unsafe { seg_page_rs(self.seg, &self.dc, p as usize, out.as_mut_ptr(), ptr::null_mut()) }
     }
 
-    fn page_live(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<(), SiftError> {
+    fn page_live(&mut self, p: i32, out: &mut OffsetMask) -> Result<(), SiftError> {
         unsafe { seg_page_live_rs(self.seg, &self.dc, p as usize, out.as_mut_ptr()) }
     }
 

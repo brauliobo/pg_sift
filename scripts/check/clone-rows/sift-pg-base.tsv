@@ -77,7 +77,6 @@
 26	struct	CSiftVis
 5	struct	PgMemoryContextCallback
 14	struct	SiftColDef
-6	struct	SiftFilterSB
 7	struct	SiftGranuleDict
 6	struct	SiftPlanPartList
 6	struct	SiftTidBridgeMap

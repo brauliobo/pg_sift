@@ -4,8 +4,8 @@
 //! exposes safe Rust slices (`&'a [T]`) and `Option<&'a ...>` accessors so internal
 //! evaluation, binding, iteration, and run-merge kernels avoid raw pointer arithmetic.
 
+use crate::seg_abi::OffsetMask;
 use core::ffi::{c_char, c_int};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_pg_base::guard::opt_slice;
 
 use crate::eval_abi::{
@@ -30,7 +30,7 @@ pub unsafe fn leaf_term_bytes<'a>(term: &'a CLeafTerm) -> &'a [u8] {
 #[derive(Copy, Clone, Debug)]
 pub struct FilterView<'a> {
     pub sbs: &'a [CSiftFilterSB],
-    pub rows: &'a [[u64; SIFT_OFFMASK_WORDS]],
+    pub rows: &'a [OffsetMask],
 }
 
 impl<'a> FilterView<'a> {
@@ -57,7 +57,7 @@ impl<'a> FilterView<'a> {
     /// Intersects `mask` with the filter's page row bitmap for `page` inside `fs_ref`.
     /// Returns `false` if the page is excluded by the filter.
     #[inline]
-    pub fn apply_page_mask(&self, fs_ref: &CSiftFilterSB, page: usize, mask: &mut [u64; SIFT_OFFMASK_WORDS]) -> bool {
+    pub fn apply_page_mask(&self, fs_ref: &CSiftFilterSB, page: usize, mask: &mut OffsetMask) -> bool {
         let (wd, bit) = (page / 64, page & 63);
         let Some(&pword) = fs_ref.pages.get(wd) else {
             return false;

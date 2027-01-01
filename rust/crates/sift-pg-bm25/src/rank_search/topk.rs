@@ -10,6 +10,7 @@ use crate::kernels::{SiftHit, SiftLazyHit, SiftTopK, sift_kern_topk_init, sift_k
 use crate::rank::{
     block_live_rs, block_terms_rs, rank_seek_unit_pages_rs, score_block_rs, seg_rewind_rs, term_locate_bound,
 };
+use crate::rank_abi::block_pages;
 use crate::rank_abi::{
     CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, Units, rank_budget_check, rank_cur_is_at_gid,
     rank_cur_reset_ops, rank_cur_set_or_kids, rank_doc_pass_score, rank_hitspill_begin, rank_hitspill_end,
@@ -18,6 +19,7 @@ use crate::rank_abi::{
 };
 use crate::rank_bounds::rank_make_units;
 use crate::rank_stream::{rank_seed_units_rs, unit_stream_batch_rs, unit_stream_open_range_rs};
+use crate::seg_abi::PageMask;
 use crate::seg_abi::{
     CSiftDocChunk, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_SB_PAGES, SIFT_SB_SHIFT, seg_sr_release, sift_key_block,
 };
@@ -401,7 +403,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
             }
             rank_cur_reset_ops(r.seg[s].cs.ops);
             let mut g = ptr::null();
-            let mut pages = [0u64; 4];
+            let mut pages = PageMask::default();
             let mut have = rank_seek_unit_pages_rs(r, s, u.gid, blk_mask, theta0, fs, bsb, &mut g, &mut pages);
             (*r.plan).stats.sb_scanned += 1;
             if have {
@@ -414,7 +416,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
             let mut order = [0usize; SIFT_BLKS_PER_SB];
             let mut nblk = 0usize;
             for b in 0..SIFT_BLKS_PER_SB {
-                if ((pages[b / 4] >> ((b % 4) * 16)) & 0xffff) != 0 {
+                if block_pages(&pages, b) != 0 {
                     order[nblk] = b;
                     nblk += 1;
                 }
@@ -483,7 +485,11 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                     (*r.plan).stats.blocks_skipped += 1;
                     continue;
                 }
-                let live = if theta > f32::NEG_INFINITY { block_live_rs(p_c, &r.seg[s], b, theta) } else { 0xffff };
+                let live = if theta > f32::NEG_INFINITY {
+                    block_live_rs(p_c, &r.seg[s], b, theta)
+                } else {
+                    crate::rank_abi::BLOCK_BITS as u32
+                };
                 if live == 0 {
                     (*r.plan).stats.blocks_skipped += 1;
                     continue;

@@ -26,13 +26,12 @@ use crate::rank_api::{
     sift_rank_parallel, sift_rank_reopen, sift_rank_ties,
 };
 use crate::seg_abi::{CItemPointerData, SIFT_SB_PAGES, SIFT_SB_SHIFT};
+use crate::seg_abi::{OffsetMask, PageMask};
 use crate::views::FilterView;
 use crate::wbind::scoring::sift_shared_dir;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_bm25::SIFT_PAGEMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::SiftFilter;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -395,9 +394,9 @@ pub(crate) unsafe fn cscan_iter_next_rs(
 pub(crate) unsafe fn cscan_vis_filter_page_rs(
     pg_handles: &ScanHandles,
     blk: u32,
-    offmask: &mut [u64; SIFT_OFFMASK_WORDS],
+    offmask: &mut OffsetMask,
     vm_sb_io: &mut u32,
-    allvis: &mut [u64; SIFT_PAGEMASK_WORDS],
+    allvis: &mut PageMask,
 ) -> Result<(), SiftError> {
     unsafe {
         let h = pg_handles.as_ptr();

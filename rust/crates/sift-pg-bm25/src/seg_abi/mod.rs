@@ -17,6 +17,8 @@ pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 pub(crate) use sift_pg_base::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 pub use sift_pg_base::abi::consts_shared::{SIFT_NSECTIONS, SIFT_SEGFMT_FMT11};
 pub use types::*;
+pub type PageMask = [u64; SIFT_PAGEMASK_WORDS];
+pub use sift_bm25::segment::masks::{OffsetMask, PageMask as GroupPages};
 
 /// Capability view over on-disk BM25 segment format versions (`1.4` / `1.6` / `1.8` / `1.11` / future).
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]

@@ -11,15 +11,15 @@ use crate::eval_api::{
 };
 use crate::index_access::facets::readable::ReadableRows;
 use crate::index_access::visible_rows::{ReadDirectory, VisibleRows, verify_row_entry};
+use crate::seg_abi::OffsetMask;
 use core::ffi::{c_int, c_void};
 use core::marker::PhantomData;
 use sift_abi::HostRel;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 
 /// The rows of one page: bit `i` is offset `i + 1`.
-pub(super) type PageRows = [u64; SIFT_OFFMASK_WORDS];
+pub(super) type PageRows = OffsetMask;
 
 /// An index that is open for reading.
 pub(super) struct IndexState<'a> {

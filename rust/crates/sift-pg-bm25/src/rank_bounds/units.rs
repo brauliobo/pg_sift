@@ -3,11 +3,12 @@ use crate::eval_abi::{
 };
 use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
+use crate::rank_abi::block_pages;
 use crate::rank_abi::{
     CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound, rank_post_bounds,
     rank_post_window_seek, term_blk_bounds,
 };
-use crate::seg_abi::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release};
+use crate::seg_abi::{SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release};
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
@@ -266,14 +267,9 @@ pub(crate) fn unit_make_rs(
             }
         }
         for k in 0..SIFT_BLKS_PER_SB {
-            let shift = (k % 4) * SIFT_BLK_PAGES;
-            let no_fs = fs_ref.is_some_and(|fr| ((fr.pages[k / 4] >> shift) & 0xffff) == 0);
-            let no_bsb = bsb_ref.is_some_and(|br| ((br.page_mask[k / 4] >> shift) & 0xffff) == 0);
-            let no_both = match (fs_ref, bsb_ref) {
-                (Some(fr), Some(br)) => (((fr.pages[k / 4] & br.page_mask[k / 4]) >> shift) & 0xffff) == 0,
-                _ => false,
-            };
-            if no_fs || no_bsb || no_both {
+            let filtered = fs_ref.map_or(u64::MAX, |fr| block_pages(&fr.pages, k));
+            let bridged = bsb_ref.map_or(u64::MAX, |br| block_pages(&br.page_mask, k));
+            if filtered & bridged == 0 {
                 u.ub[k] = 0.0;
             }
             if u.ub[k] > u.maxub {

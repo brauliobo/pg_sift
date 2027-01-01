@@ -6,6 +6,7 @@ use super::seg_abi::{
 use crate::SiftTermInfo;
 use crate::pos_api::CSiftPosReader;
 use crate::posting_api::CSiftPostingCursor;
+use crate::seg_abi::OffsetMask;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -79,7 +80,7 @@ pub struct CSiftSegCursor {
     pub(super) ch: CSiftDocChunk,
     pub(super) page: c_int,
     pub(super) wd: c_int,
-    pub(super) live: [u64; SIFT_OFFMASK_WORDS],
+    pub(super) live: OffsetMask,
     pub(super) row: *const u16,
     pub(super) m: u64,
     pub(super) fdl: [u16; SIFT_MAX_FIELDS],

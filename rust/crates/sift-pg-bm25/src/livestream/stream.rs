@@ -7,6 +7,7 @@ use crate::livebounds_api::seg_post_open;
 use crate::pos_api::{CSiftPosReader, sift_post_pos_next, sift_post_pos_reader};
 use crate::posting_api::CSiftPostingCursor;
 use crate::posting_tf_api::sift_post_group_tf;
+use crate::seg_abi::{GroupPages, OffsetMask};
 use sift_bm25::segment::batch::Positions;
 use sift_bm25::segment::batch::{DocBatch, PostingBatch};
 use sift_pg_base::guard::opt_slice;
@@ -83,7 +84,7 @@ pub(super) unsafe fn stream_slice_add(
     mut sink: Option<&mut dyn SegmentSink>,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let mut mask = [0u64; 4];
+        let mut mask = GroupPages::default();
         let word = (w_idx * STREAM_SLICE_PAGES) / 64;
         let bit_shift = (w_idx * STREAM_SLICE_PAGES) % 64;
         let slice_bits = ((1u64 << STREAM_SLICE_PAGES) - 1) << bit_shift;
@@ -347,7 +348,7 @@ pub(crate) unsafe fn stream_segment(
                     if ((ch.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
                         continue;
                     }
-                    let mut live = [0u64; SIFT_OFFMASK_WORDS];
+                    let mut live = OffsetMask::default();
                     let mut row = ptr::null();
                     seg_page_rs(&mut *seg, &ch, p, live.as_mut_ptr(), &raw mut row)?;
                     if ch.dirty {

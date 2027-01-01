@@ -1,5 +1,6 @@
 use core::sync::atomic::{AtomicUsize, Ordering};
-use sift_bm25::parallel::{Board, Slot, Stored};
+use sift_bm25::parallel::{Slot, Stored};
+type Board = sift_bm25::parallel::Board<()>;
 use std::thread;
 
 #[test]

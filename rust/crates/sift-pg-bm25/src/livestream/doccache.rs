@@ -1,6 +1,7 @@
 use super::{DOCSET_MAX_RESERVE, doccache_release};
 use crate::host::{alloc_typed, pg_alloc_res, res_out_to_status, res_to_status};
 use crate::liveness::seg_live_rows_rs;
+use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
     CDocCache, CDocMap, CDocSet, CSBDocSlots, CSBDocs, CSiftDocChunk, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
     SIFT_SEG_DIRTY, dl_code_bits, dl_row_bytes, seg_note_stream_docs, sift_key_block,
@@ -70,7 +71,7 @@ unsafe fn sbdocs_mark_dead(seg: &mut CSiftSegment, dm: &CDocMap, sb: u32, e: &mu
         let (ix, mut any) = (&*dm.ix, 0u64);
         for p in 0..SIFT_SB_PAGES {
             let present = opt_slice(dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS), SIFT_OFFMASK_WORDS);
-            let mut live = [0u64; SIFT_OFFMASK_WORDS];
+            let mut live = OffsetMask::default();
             if let Some(g) = g_ref
                 && ((g.pages[p / 64] >> (p % 64)) & 1) != 0
             {

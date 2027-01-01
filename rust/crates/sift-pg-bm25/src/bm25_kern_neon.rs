@@ -1,9 +1,9 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use super::bm25_kern::{
-    SIFT_OFFMASK_WORDS, SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_sel_scalar_rs, bm25_simd_io,
-    expand_scalar_rs, for_each_knorm_byte, max_merge_slices, prune_gt_slices, select_gt_scalar_rs, tf_decode_scalar_rs,
-    ub_accum_slot,
+    SiftBm25, SiftBm25Kernels, attr_mask_scalar_rs, bm25_sel_scalar_rs, bm25_simd_io, expand_scalar_rs,
+    for_each_knorm_byte, max_merge_slices, prune_gt_slices, select_gt_scalar_rs, tf_decode_scalar_rs, ub_accum_slot,
 };
+use crate::seg_abi::OffsetMask;
 use core::arch::aarch64::*;
 use core::ffi::c_int;
 
@@ -28,7 +28,7 @@ fn neon_movemask64(v0: uint8x16_t, v1: uint8x16_t, v2: uint8x16_t, v3: uint8x16_
 }
 #[inline]
 #[target_feature(enable = "neon")]
-fn bytes_nz_neon(pm: &[u64; SIFT_OFFMASK_WORDS]) -> u64 {
+fn bytes_nz_neon(pm: &OffsetMask) -> u64 {
     let q = pm.as_chunks::<2>().0;
     !neon_movemask64(
         vceqzq_u8(vreinterpretq_u8_u64(load_u64(&q[0]))),

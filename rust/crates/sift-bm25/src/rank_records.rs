@@ -1,6 +1,6 @@
 //! Pure-Rust data records and constants extracted from `sift-pg-bm25` (`#![forbid(unsafe_code)]`).
 
-use crate::{SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS};
+use crate::SIFT_BLKS_PER_SB;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 
@@ -38,15 +38,6 @@ pub struct CUnit {
     pub maxub: f32,
     pub nblk: c_int,
     pub ub: [f32; SIFT_BLKS_PER_SB],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftFilterSB {
-    pub sb: u32,
-    pub row: u32,
-    pub pages: [u64; SIFT_PAGEMASK_WORDS],
-    pub lossy: [u64; SIFT_PAGEMASK_WORDS],
 }
 
 #[derive(Debug)]

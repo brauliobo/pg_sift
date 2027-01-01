@@ -2,6 +2,7 @@ use super::{SiftBm25, swar_pc64};
 use crate::consts::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB};
 use crate::kernels::sift_kern_bound_u8;
 use crate::lru_cache::{LruByteCache, LruEntry, lock_unpoison};
+use crate::seg_abi::OffsetMask;
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -22,7 +23,7 @@ struct BoundKey {
 struct DeadSeg {
     used: u64,
     bytes: usize,
-    blocks: HashMap<u32, [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES]>,
+    blocks: HashMap<u32, [OffsetMask; SIFT_BLK_PAGES]>,
     bounds: HashMap<BoundKey, [u8; SIFT_BLKS_PER_SB]>,
 }
 impl LruEntry for DeadSeg {
@@ -121,7 +122,7 @@ pub fn sift_rs_deadkeys_note(
         tick,
         stress,
         |s| &mut s.blocks,
-        || [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
+        || [OffsetMask::default(); SIFT_BLK_PAGES],
         |blk| {
             let (pg, off_u) = ((page as usize) % SIFT_BLK_PAGES, off as usize);
             blk[pg][off_u / 64] |= 1u64 << (off_u % 64);
@@ -133,7 +134,7 @@ pub unsafe fn sift_rs_deadkeys_clear(
     seg_gen: u64,
     sb: u32,
     b: c_int,
-    res: *mut [u64; SIFT_OFFMASK_WORDS],
+    res: *mut OffsetMask,
     tick: u64,
 ) -> bool {
     unsafe {

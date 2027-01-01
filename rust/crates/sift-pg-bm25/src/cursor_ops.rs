@@ -5,6 +5,7 @@ use super::cursor_list::{
 };
 use super::{SIFT_GRP_BYTES, SiftCur, active_kernels};
 use crate::host::{call_host, host_out};
+use crate::seg_abi::GroupPages;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -112,7 +113,7 @@ impl CurHost for FfiCurHost {
     fn cur_gid(&self, id: usize) -> u32 {
         unsafe { Self::cur_ref(id).g.gid }
     }
-    fn cur_pages(&self, id: usize) -> [u64; 4] {
+    fn cur_pages(&self, id: usize) -> GroupPages {
         unsafe { Self::cur_ref(id).g.pages }
     }
     fn kids_len(&self, id: usize) -> usize {
@@ -194,7 +195,7 @@ impl CurHost for FfiCurHost {
             Ok(opt_slice(cm.u.gr.key, rel + 1)[rel] >> 8)
         }
     }
-    fn gr_peek_pages(&mut self, id: usize) -> Result<Option<[u64; 4]>, HostErr> {
+    fn gr_peek_pages(&mut self, id: usize) -> Result<Option<GroupPages>, HostErr> {
         unsafe {
             let c = Self::cur_ptr(id);
             if self.kind(id) != CurKind::Grouped {
@@ -209,7 +210,7 @@ impl CurHost for FfiCurHost {
             if sift_rs_gr_peek_off(cr, &mut off) == 0 {
                 return Ok(None);
             }
-            let mut pages = [0u64; 4];
+            let mut pages = GroupPages::default();
             if has_peek {
                 let cb = self.ops.group_peek_try.ok_or(HostErr::Corrupt("missing group_peek_try"))?;
                 call_host(|eb| cb(c, off, pages.as_mut_ptr().cast(), eb)).map_err(HostErr::Host)?;
@@ -269,7 +270,7 @@ impl CurHost for FfiCurHost {
     fn or_merge_at(&mut self, id: usize, mg: u32, hlen: usize) {
         unsafe { sift_rs_or_merge_at(&mut *Self::cur_ptr(id), mg, hlen as i32) };
     }
-    fn and2_into(&mut self, dst: usize, a: usize, b: usize, mask: [u64; 4]) {
+    fn and2_into(&mut self, dst: usize, a: usize, b: usize, mask: GroupPages) {
         unsafe {
             let dc = Self::cur_mut(dst);
             let ac = Self::cur_ref(a);
@@ -538,7 +539,7 @@ pub unsafe fn sift_rs_cur_peek_pages(
         let res = host.gr_peek_pages(c as usize).map_err(SiftError::from)?;
         match res {
             Some(pages) => {
-                sift_pg_base::guard::copy_opt(pages.as_ptr(), pages_out, 4);
+                sift_pg_base::guard::copy_opt(pages.as_ptr(), pages_out, pages.len());
                 *out_ok = 1;
             }
             None => *out_ok = 0,

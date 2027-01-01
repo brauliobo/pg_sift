@@ -17,6 +17,7 @@ use crate::seg_abi::{
     CSiftAttrBlock, CSiftAttrTest, CSiftDocChunk, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN, SIFT_AT_ISNULL,
     SIFT_AT_LE, SIFT_AT_LT, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_ATTR_RAW, SIFT_BLK_PAGES, SIFT_KERN_PAD, seg_sr_release,
 };
+use crate::seg_abi::{OffsetMask, PageMask};
 use crate::segment::{
     seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,
     sift_seg_attr_page_mask,
@@ -215,7 +216,7 @@ unsafe fn score_mask_and_select(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let kern = &*sift_kern.load(AtomOrd::Acquire);
-        let mask_ptr: *const [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES] =
+        let mask_ptr: *const [OffsetMask; SIFT_BLK_PAGES] =
             if use_cand { &raw const wk.cand } else { &raw const wk.res };
         zero_rows(&mut wk.scores, &*mask_ptr);
         for i in 0..nl {
@@ -261,11 +262,11 @@ pub(crate) unsafe fn score_block_rs(
             kids_skip(rs, theta, n, &r.ord, &r.rest, &r.leafub, true);
             kids_mask(rs, b, live, wk);
         } else if !term_mask(&*g, b, &mut wk.res) {
-            wk.res = [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
+            wk.res = [OffsetMask::default(); SIFT_BLK_PAGES];
         }
         for pg in 0..SIFT_BLK_PAGES {
             if ((live >> pg) & 1) == 0 {
-                wk.res[pg] = [0; SIFT_OFFMASK_WORDS];
+                wk.res[pg] = OffsetMask::default();
             }
         }
         let dead_hit = rank_deadkeys_clear(seg, dc.sb, b as i32, &mut wk.res);
@@ -297,7 +298,7 @@ pub(crate) unsafe fn score_block_rs(
                         any |= wk.res[pg][k];
                     }
                 } else {
-                    wk.res[pg] = [0; SIFT_OFFMASK_WORDS];
+                    wk.res[pg] = OffsetMask::default();
                 }
             }
             if any == 0 {
@@ -436,7 +437,7 @@ pub(crate) unsafe fn score_block_rs(
                     if ncand == 0 {
                         0
                     } else {
-                        wk.cand = [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
+                        wk.cand = [OffsetMask::default(); SIFT_BLK_PAGES];
                         let cand_flat = wk.cand[0].as_mut_ptr();
                         for j in 0..(ncand as usize) {
                             let sl = usize::from(wk.slot[j]);
@@ -465,31 +466,30 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
     fs: *const CSiftFilterSB,
     bsb: *const CSiftTidBridgeSB,
     gp: &mut *const SiftGrp,
-    pages: &mut [u64; 4],
+    pages: &mut PageMask,
 ) -> bool {
     unsafe {
         let p = &*r.plan;
         let seg = *p.seg.add(s);
-        let mut cand = [0u64; 4];
-        let cmask: *const u64 = if !fs.is_null() && !bsb.is_null() {
-            if !rank_bridge_intersect_pages(&*bsb, &(*fs).pages, &mut cand) {
-                rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
-                *gp = ptr::null();
-                return false;
+        let mut cand = PageMask::default();
+        let cmask = match (fs.as_ref(), bsb.as_ref()) {
+            (Some(fs), Some(bsb)) => {
+                if !rank_bridge_intersect_pages(bsb, &fs.pages, &mut cand) {
+                    rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
+                    *gp = ptr::null();
+                    return false;
+                }
+                Some(&cand)
             }
-            cand.as_ptr()
-        } else if !fs.is_null() {
-            (*fs).pages.as_ptr()
-        } else if !bsb.is_null() {
-            (*bsb).page_mask.as_ptr()
-        } else {
-            ptr::null()
+            (Some(fs), None) => Some(&fs.pages),
+            (None, Some(bsb)) => Some(&bsb.page_mask),
+            (None, None) => None,
         };
         let rs = &mut r.seg[s];
         let mut have;
         if !rs.ug.is_empty() {
             *gp = ptr::null();
-            *pages = [0; 4];
+            pages.fill(0);
             let (kid_ptr, nk) = crate::bitmap_api::sift_cur_or_kids(&*rs.root.cast());
             let (nl, mut all_kid) = (p.nleaves as usize, true);
             r.leaf_has.resize(nl, false);
@@ -548,18 +548,18 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
                     }
                 }
             }
-            have = (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
+            have = pages.iter().any(|&word| word != 0);
         } else {
             let g = rank_seek_eq_cand(rs.root.cast(), gid, cmask);
             *gp = g;
             have = !g.is_null();
             if have {
-                *pages = (*g).pages;
+                pages.copy_from_slice(&(&(*g).pages)[..crate::seg_abi::SIFT_PAGEMASK_WORDS]);
             }
         }
-        if have && !cmask.is_null() {
+        if have && let Some(cmask) = cmask {
             let mut any = 0u64;
-            for (pw, &mask) in pages.iter_mut().zip(opt_slice(cmask, 4)) {
+            for (pw, &mask) in pages.iter_mut().zip(cmask) {
                 *pw &= mask;
                 any |= *pw;
             }

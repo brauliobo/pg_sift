@@ -3,8 +3,8 @@ use super::kernels::{SiftHit, SiftTopK};
 use super::seg_abi::{CSiftAttrTest, CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, SIFT_MAX_FIELDS};
 pub(crate) use crate::bm25_kern::SIFT_KERN_SLOTS;
 pub(crate) use crate::posting::SIFT_POST_WINDOW;
+use crate::seg_abi::{OffsetMask, PageMask};
 use core::ffi::{c_int, c_void};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_pg_core::bm25::simd::SiftGrp;
 use std::collections::HashMap;
 pub(crate) const BLK_SLOTS: usize = SIFT_BLK_PAGES * SIFT_KERN_SLOTS;
@@ -13,7 +13,7 @@ pub use sift_bm25::rank_records::{CSiftParHit, CUnit};
 pub(crate) use sift_bm25::rank_records::{
     LeafBoundCur, RANK_SEED, SIFT_ATTR_TABLE, SIFT_RM_BATCH_BMW, SIFT_RM_CONJUNCTIVE, SIFT_RM_MAXSCORE_SB,
 };
-pub(crate) type BlockMask = [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
+pub(crate) type BlockMask = [OffsetMask; SIFT_BLK_PAGES];
 /// C-ABI mirror of `SiftGroupBounds` in `src/bm25/posting/posting.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -197,12 +197,12 @@ impl RankWork {
             vals: [0.0; BLK_SLOTS],
             part: [0.0; BLK_SLOTS],
             slot: [0; BLK_SLOTS],
-            res: [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
-            tm: [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
-            tmc: [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
-            lu: [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
-            flt: [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
-            cand: [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
+            res: [OffsetMask::default(); SIFT_BLK_PAGES],
+            tm: [OffsetMask::default(); SIFT_BLK_PAGES],
+            tmc: [OffsetMask::default(); SIFT_BLK_PAGES],
+            lu: [OffsetMask::default(); SIFT_BLK_PAGES],
+            flt: [OffsetMask::default(); SIFT_BLK_PAGES],
+            cand: [OffsetMask::default(); SIFT_BLK_PAGES],
             blk_tf: [0; BLK_SLOTS + SIFT_KERN_PAD],
             zero: [0; SIFT_KERN_SLOTS],
             attab: [0; SIFT_ATTR_TABLE + 1 + SIFT_KERN_PAD],
@@ -297,6 +297,14 @@ pub(crate) fn sum_margin(nleaves: c_int, x: f32) -> f32 {
     let factor = if diff > (1.0 / 65536.0) { diff } else { 1.0 / 65536.0 };
     x.abs() * (factor as f32)
 }
+pub(crate) const BLOCK_BITS: u64 = (1 << SIFT_BLK_PAGES) - 1;
+
+#[inline]
+pub(crate) fn block_pages(pages: &[u64], block: usize) -> u64 {
+    let first = block * SIFT_BLK_PAGES;
+    (pages[first / 64] >> (first % 64)) & BLOCK_BITS
+}
+
 #[inline]
 pub(crate) fn unit_block_mask(u: &CUnit, theta: f32, fs: *const CSiftFilterSB, bsb: *const CSiftTidBridgeSB) -> u32 {
     unsafe {
@@ -305,8 +313,8 @@ pub(crate) fn unit_block_mask(u: &CUnit, theta: f32, fs: *const CSiftFilterSB, b
             if u.ub[b] <= theta {
                 continue;
             }
-            let fs_ok = fs.is_null() || { (((*fs).pages[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xffff) != 0 };
-            let bsb_ok = bsb.is_null() || { (((*bsb).page_mask[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xffff) != 0 };
+            let fs_ok = fs.is_null() || block_pages(&(*fs).pages, b) != 0;
+            let bsb_ok = bsb.is_null() || block_pages(&(*bsb).page_mask, b) != 0;
             if fs_ok && bsb_ok {
                 mask |= 1u32 << b;
             }
@@ -315,17 +323,17 @@ pub(crate) fn unit_block_mask(u: &CUnit, theta: f32, fs: *const CSiftFilterSB, b
     }
 }
 #[inline]
-pub(crate) fn unit_mask_pages(p: &mut CSiftPlan, u: &CUnit, blk_mask: u32, theta: f32, pages: &mut [u64; 4]) -> bool {
+pub(crate) fn unit_mask_pages(p: &mut CSiftPlan, u: &CUnit, blk_mask: u32, theta: f32, pages: &mut PageMask) -> bool {
     for b in 0..SIFT_BLKS_PER_SB {
         if ((blk_mask >> b) & 1) == 0 {
-            let shift = (b % 4) * 16;
-            if u.ub[b] > 0.0 && u.ub[b] <= theta && ((pages[b / 4] >> shift) & 0xffff) != 0 {
+            let first = b * SIFT_BLK_PAGES;
+            if u.ub[b] > 0.0 && u.ub[b] <= theta && block_pages(pages, b) != 0 {
                 p.stats.blocks_skipped += 1;
             }
-            pages[b / 4] &= !(0xffffu64 << shift);
+            pages[first / 64] &= !(BLOCK_BITS << (first % 64));
         }
     }
-    (pages[0] | pages[1] | pages[2] | pages[3]) != 0
+    pages.iter().any(|&word| word != 0)
 }
 pub(crate) use crate::dispatch::eval::rank_bridge_intersect_pages;
 pub(crate) use crate::dispatch::eval::{

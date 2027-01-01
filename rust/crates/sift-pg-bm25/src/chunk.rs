@@ -1,5 +1,6 @@
 use super::{SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_GRP_BYTES, active_kernels, ld32};
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::seg_abi::GroupPages;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -41,7 +42,7 @@ pub unsafe fn sift_offmask_or(o: *mut u64, a: *const u64, b: *const u64, np: usi
     unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VEC_PRED_OR) };
 }
 /// The chunk of the pages in `pm`, whose offset masks are `om`, in the smallest container.
-pub fn encode_chunk(pm: &[u64; 4], om: &[u64]) -> Vec<u8> {
+pub fn encode_chunk(pm: &GroupPages, om: &[u64]) -> Vec<u8> {
     let om = &om[..pages_count(pm) as usize * SIFT_OFFMASK_WORDS];
     let (mut count, mut maxbit) = (0u32, 0u32);
     // SAFETY: the kernel reads the words of `om`.
@@ -80,7 +81,7 @@ pub unsafe fn sift_rs_chunk_grp(
         }
         let es = if w <= 32 { 2usize } else { 4usize };
         let (entries, dst_buf) = (opt_slice(chunk.add(4), (n as usize) * es), opt_slice_mut(buf, SIFT_GRP_BYTES));
-        let mut pages = [0u64; 4];
+        let mut pages = GroupPages::default();
         if let Err(msg) = chunk_decode_array_into(entries, n, w as usize, &mut pages, dst_buf) {
             *err_out = msg.as_ptr();
             return;

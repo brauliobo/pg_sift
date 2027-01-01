@@ -13,6 +13,7 @@ pub(super) use crate::dispatch::io::{
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::host::res_to_status;
 use crate::liveness::seg_page_mask_live_rs;
+use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
 use crate::segment::{seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs};
 use core::ffi::{c_int, c_void};
@@ -89,8 +90,8 @@ pub(crate) unsafe fn deadkeys_live_block_status(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     b: c_int,
-    tm: *const [u64; SIFT_OFFMASK_WORDS],
-    tmc: *mut [u64; SIFT_OFFMASK_WORDS],
+    tm: *const OffsetMask,
+    tmc: *mut OffsetMask,
     live_pages: &mut u32,
     changed_out: &mut bool,
     eb: *mut SiftErrBuf,
@@ -139,8 +140,8 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
     bm_b: f32,
     field: u8,
     cur_bound: u8,
-    tm: *const [u64; SIFT_OFFMASK_WORDS],
-    tmc: *mut [u64; SIFT_OFFMASK_WORDS],
+    tm: *const OffsetMask,
+    tmc: *mut OffsetMask,
     live_pages: u32,
     tf: *const u8,
     zero: *const u16,
@@ -213,12 +214,7 @@ pub(crate) unsafe fn sift_deadkeys_note(seg: *const CSiftSegment, key: u64) {
         });
     }
 }
-pub(crate) unsafe fn sift_deadkeys_clear(
-    seg: *const CSiftSegment,
-    sb: u32,
-    b: c_int,
-    res: *mut [u64; SIFT_OFFMASK_WORDS],
-) -> bool {
+pub(crate) unsafe fn sift_deadkeys_clear(seg: *const CSiftSegment, sb: u32, b: c_int, res: *mut OffsetMask) -> bool {
     unsafe {
         let seg = &*seg;
         sift_rs_deadkeys_clear(pg_rel_locator(&*seg.index), seg.entry.seg_gen, sb, b, res, pg_cache_tick())

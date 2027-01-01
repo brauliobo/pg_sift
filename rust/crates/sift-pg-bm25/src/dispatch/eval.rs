@@ -7,10 +7,10 @@ use crate::eval_abi::{CSiftIndexState, CWbufTermEnt};
 use crate::host::alloc_typed;
 use crate::host::unwrap_or_raise;
 use crate::posting_tf_api::sift_post_rewind;
-use crate::seg_abi::{CItemPointerData, SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS};
+use crate::seg_abi::{CItemPointerData, SIFT_MAX_TERM_BYTES};
+use crate::seg_abi::{OffsetMask, PageMask};
 use crate::{SiftCur, SiftSegEntry};
 use core::ffi::{c_int, c_void};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
@@ -267,10 +267,10 @@ pub(crate) unsafe fn eval_call_next_range(
     unsafe { host_try(|| cb(arg, lo, hi)) }
 }
 crate::dispatch::bm25_dual_try! {
-    safe eval_vis_sb_mask(vis: &mut CSiftVis, sb: u32, allvis: &mut [u64; SIFT_PAGEMASK_WORDS]) -> ()
+    safe eval_vis_sb_mask(vis: &mut CSiftVis, sb: u32, allvis: &mut PageMask) -> ()
         => pg: crate::bm25::sift_vis_sb_mask(vis, sb, allvis.as_mut_ptr());
            embed: embed_vis_sb_mask(core::ptr::from_mut(vis).cast(), sb, allvis.as_mut_ptr());
-    safe eval_vis_filter_page(vis: &mut CSiftVis, blk: u32, offmask: &mut [u64; SIFT_OFFMASK_WORDS]) -> c_int
+    safe eval_vis_filter_page(vis: &mut CSiftVis, blk: u32, offmask: &mut OffsetMask) -> c_int
         => pg: crate::bm25::sift_vis_filter_page(vis, blk, offmask.as_mut_ptr());
            embed: embed_vis_filter_page(core::ptr::from_mut(vis).cast(), blk, offmask.as_mut_ptr());
 }
@@ -351,8 +351,8 @@ pub(crate) unsafe fn rank_cur_reset_ops(ops_list: *mut sift_abi::PgList) {
 #[inline]
 pub(crate) fn rank_bridge_intersect_pages(
     bsb: &crate::eval_abi::CSiftTidBridgeSB,
-    fs_pages: &[u64; SIFT_PAGEMASK_WORDS],
-    out: &mut [u64; SIFT_PAGEMASK_WORDS],
+    fs_pages: &PageMask,
+    out: &mut PageMask,
 ) -> bool {
     let (bsb, fs, out) = (core::ptr::from_ref(bsb).cast_mut(), fs_pages.as_ptr().cast_mut(), out.as_mut_ptr());
     // SAFETY: the host reads one bridge and one page mask and writes one page mask.

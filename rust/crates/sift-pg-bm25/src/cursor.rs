@@ -2,6 +2,7 @@ use super::{
     PACKED_TYPE, SIFT_GROUP_PAGES, SiftCur, active_kernels, group_width_ok, ld64u, packed_bytes, packed_w_of, sift_stn,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::seg_abi::GroupPages;
 use core::ffi::c_char;
 use core::ptr;
 use sift_bm25::bitmap;
@@ -23,7 +24,7 @@ pub(crate) unsafe fn gallop_tid(t: *const u64, n: u32, i: u32, gid: u32) -> u32 
     }
 }
 pub(crate) struct GroupBuilder {
-    pub(crate) pages: [u64; 4],
+    pub(crate) pages: GroupPages,
     cur: u64,
     r: u32,
     last: u32,
@@ -32,7 +33,7 @@ pub(crate) struct GroupBuilder {
 }
 impl GroupBuilder {
     pub(crate) fn new(w: u32, off: *mut u8) -> Self {
-        Self { pages: [0; 4], cur: 0, r: 0, last: u32::MAX, w, off }
+        Self { pages: GroupPages::default(), cur: 0, r: 0, last: u32::MAX, w, off }
     }
     #[inline]
     pub(crate) unsafe fn flush(&mut self) {
@@ -74,7 +75,7 @@ pub(crate) unsafe fn cur_found(
     c: &mut SiftCur,
     gid: u32,
     w: u32,
-    pages: [u64; 4],
+    pages: GroupPages,
     off: *const u8,
     base: u32,
     n: u32,
@@ -133,7 +134,7 @@ unsafe fn packed_decode(
         }
         let olim = 8 * w;
         let omask = (1u64 << ob) - 1;
-        let mut pages = [0u64; 4];
+        let mut pages = GroupPages::default();
         sift_pg_base::guard::copy_opt(p_sl[1..].as_ptr(), pages.as_mut_ptr().cast::<u8>(), 32);
         let offs_len = (((u64::from(n) * u64::from(ob)) + 7) >> 3) as usize;
         let offs_sl = &p_sl[33..];
@@ -245,7 +246,7 @@ pub unsafe fn sift_rs_gr_decode(
                 return ptr::null();
             }
             let p_sl = opt_slice(p, len as usize);
-            let mut pages = [0u64; 4];
+            let mut pages = GroupPages::default();
             sift_pg_base::guard::copy_opt(p_sl.as_ptr(), pages.as_mut_ptr().cast::<u8>(), 32);
             let np = (active_kernels().popcount)(pages.as_ptr().cast::<u8>(), 32);
             if u64::from(len - 32) != np * u64::from(w) {

@@ -3,6 +3,7 @@ use crate::SiftTermInfo;
 use crate::bitmap_api::cur_next;
 use crate::host::{mcxt_create, pg_mcxt_current, pg_mcxt_delete};
 use crate::livebounds_api::seg_post_open;
+use crate::seg_abi::OffsetMask;
 use crate::seg_abi::{
     CSiftDocChunk, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, pc64,
     seg_live_of, seg_live2_header, seg_sr_release, sift_block_sb, sift_key_block,
@@ -76,7 +77,7 @@ pub(crate) unsafe fn seg_key_live_rs(s: &mut CSiftSegment, key: u64) -> Result<b
         if !seg_docs_rs(s, sb, &mut dc)? {
             return Ok(true);
         }
-        let mut live = [0u64; SIFT_OFFMASK_WORDS];
+        let mut live = OffsetMask::default();
         seg_page_live_rs(s, &dc, (blk as usize) & (SIFT_SB_PAGES - 1), live.as_mut_ptr())?;
         let off = (key & 0xFFFF) as i32 - 1;
         Ok(off >= 0
@@ -113,8 +114,8 @@ pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: *const SiftTer
                     let mut m = g.pages[wd];
                     while m != 0 {
                         let bit = m.trailing_zeros() as usize;
-                        let mut mask = [0u64; SIFT_OFFMASK_WORDS];
-                        let mut plive = [0u64; SIFT_OFFMASK_WORDS];
+                        let mut mask = OffsetMask::default();
+                        let mut plive = OffsetMask::default();
                         sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                         seg_page_live_rs(s, &dc, wd * 64 + bit, plive.as_mut_ptr())?;
                         for k in 0..SIFT_OFFMASK_WORDS {
@@ -139,8 +140,8 @@ pub(crate) unsafe fn seg_live_rank_rs(s: &mut CSiftSegment, key: u64) -> Result<
         let page = (blk as usize) & (SIFT_SB_PAGES - 1);
         let off = (key & 0xFFFF) as i32 - 1;
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        let mut present = [0u64; SIFT_OFFMASK_WORDS];
-        let mut live = [0u64; SIFT_OFFMASK_WORDS];
+        let mut present = OffsetMask::default();
+        let mut live = OffsetMask::default();
         let res = (|| -> Result<i64, SiftError> {
             if off >= 0
                 && (off as usize) < SIFT_OFFMASK_WORDS * 64

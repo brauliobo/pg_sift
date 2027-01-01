@@ -1,10 +1,10 @@
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use super::bm25_kern::{
-    LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS, SiftAttrCodes, SiftBm25,
-    SiftBm25Kernels, attr_mask_scalar_rs, block_sel_slices, bm25_simd_io, call_expand, expand_scalar_rs,
-    for_each_knorm_byte, max_merge_slices, prune_gt_slices, select_gt_slices, select_gt_tail, tf_decode_slot,
-    ub_accum_slot,
+    LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SiftAttrCodes, SiftBm25, SiftBm25Kernels,
+    attr_mask_scalar_rs, block_sel_slices, bm25_simd_io, call_expand, expand_scalar_rs, for_each_knorm_byte,
+    max_merge_slices, prune_gt_slices, select_gt_slices, select_gt_tail, tf_decode_slot, ub_accum_slot,
 };
+use crate::seg_abi::OffsetMask;
 use core::arch::x86_64::*;
 use core::ffi::c_int;
 use sift_pg_base::guard::opt_slice_mut;
@@ -25,7 +25,7 @@ bm25_simd_io! {
 }
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-fn bytes_nz_avx2(pm: &[u64; SIFT_OFFMASK_WORDS]) -> u64 {
+fn bytes_nz_avx2(pm: &OffsetMask) -> u64 {
     let z = _mm256_setzero_si256();
     let q = pm.as_chunks::<4>().0;
     let lo = _mm256_movemask_epi8(_mm256_cmpeq_epi8(load256_u64(&q[0]), z)) as u32;

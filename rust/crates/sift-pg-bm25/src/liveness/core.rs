@@ -9,6 +9,7 @@ use crate::seg_abi::{
     SIFT_SIMD_ALIGN, live_start, live2_dirty_start, pc64, seg_live_copy, seg_live_of, seg_live2_dead, seg_live2_header,
     seg_live2_region, sift_block_sb, sift_key_block,
 };
+use crate::seg_abi::{GroupPages, OffsetMask};
 #[cfg(feature = "host-pg")]
 use crate::segment::{docmap_rs, note_sb_dirty};
 use crate::segment::{indexed_rs, loaded_rs, seg_corrupt_err, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
@@ -96,7 +97,7 @@ pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<*c
             l2.grp = SiftGrp {
                 gid: sb,
                 w: r.w,
-                pages: [0; 4],
+                pages: GroupPages::default(),
                 off: l2.rbuf.add(24 + size_of::<CSiftLive2RegionData>()),
                 base: 0,
                 n: 0,
@@ -143,7 +144,7 @@ unsafe fn sum_grp_page_masks(
             while m != 0 {
                 let bit = m.trailing_zeros() as usize;
                 if ((selected >> bit) & 1) != 0 {
-                    let mut mask = [0u64; SIFT_OFFMASK_WORDS];
+                    let mut mask = OffsetMask::default();
                     sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                     n += count_page(wd * 64 + bit, mask.as_mut_ptr())? as u64;
                 }
@@ -259,7 +260,8 @@ pub(crate) unsafe fn seg_live_rows_rs(
         }
         let dm = &mut *loaded_rs(seg, &dc)?;
         let off = live_sb_offsets(seg, dm, &dc)?;
-        *legacy = SiftGrp { gid: sb, w: (dm.nwmax * 8) as u32, pages: [0; 4], off: off.cast(), base: 0, n: 0 };
+        *legacy =
+            SiftGrp { gid: sb, w: (dm.nwmax * 8) as u32, pages: GroupPages::default(), off: off.cast(), base: 0, n: 0 };
         (&mut (*legacy).pages)[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
         Ok(legacy)
     }
@@ -289,7 +291,7 @@ pub(crate) unsafe fn seg_live_count_rs(
             let mut rows = SiftGrp {
                 gid: dc.sb,
                 w: (dm.nwmax * 8) as u32,
-                pages: [0; 4],
+                pages: GroupPages::default(),
                 off: live_sb_offsets(seg, dm, &dc)?.cast(),
                 base: 0,
                 n: 0,

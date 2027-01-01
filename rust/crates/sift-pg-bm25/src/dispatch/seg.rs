@@ -2,7 +2,9 @@ use crate::SiftSegEntry;
 use crate::bm25::sift_wt_write_seghdr;
 use crate::dispatch::host_try;
 use crate::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
-use core::ffi::{c_char, c_int, c_void};
+#[cfg(not(feature = "host-pg"))]
+use core::ffi::c_void;
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftExtent;

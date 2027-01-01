@@ -34,12 +34,13 @@ use crate::planner_maintenance::pg_syms::{
 use crate::planner_maintenance::plan::ast::node_inspect;
 use crate::query_api::{sift_doc_open, sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::rank_api::sift_rank_tied;
+use crate::seg_abi::PageMask;
 use crate::seg_abi::{CItemPointerData, CSiftAttrTest, SIFT_AT_IN, SIFT_AT_NOT_IN, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostSlot, PgList, SiftErrBuf};
-use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1, SIFT_PAGEMASK_WORDS};
+use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
 use sift_pg_base::pg::ast::list_iter_ptr;
@@ -610,7 +611,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
     late: bool,
     isc: bool,
     vm_sb_io: &mut u32,
-    allvis: &mut [u64; SIFT_PAGEMASK_WORDS],
+    allvis: &mut PageMask,
     _kept_only: bool,
 ) -> Result<(bool, *mut c_void), SiftError> {
     unsafe {

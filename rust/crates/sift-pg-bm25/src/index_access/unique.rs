@@ -15,6 +15,7 @@ use crate::index_access::safe_requests::count_visit;
 use crate::index_access::{check_interrupts, child_context, guarded_call, pack_tid, unpack_tid, with_current};
 use crate::planner_maintenance::wread::WbufReader;
 use crate::seg_abi::CSiftSegment;
+use crate::seg_abi::OffsetMask;
 use crate::text_index::TextIndex;
 use core::ffi::{c_int, c_void};
 use core::ptr::{self, NonNull};
@@ -64,7 +65,7 @@ fn scan_seg_candidates(
             while pages != 0 {
                 let page = w * 64 + (pages.trailing_zeros() as usize);
                 pages &= pages - 1;
-                let mut mask = [0u64; sift_abi::format::SIFT_OFFMASK_WORDS];
+                let mut mask = OffsetMask::default();
                 let row = off_bytes.get(row_off..row_off + gw).unwrap_or_default();
                 row_off += gw;
                 for (j, word_out) in mask.iter_mut().enumerate() {
