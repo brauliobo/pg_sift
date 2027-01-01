@@ -450,10 +450,10 @@ pub fn sql_dec_meta_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
     pin.finish(true, false, Some(used), false)?;
     Ok(SqlRet::Void)
 }
-fn find_first_part(rel: *mut HostRel, only_dv: bool) -> Result<(CSiftPartitionEntry, CSiftPartDesc), SiftError> {
-    let (_, entries) = read_all_partitions(rel)?;
+fn find_first_part(rel: &RelGuard, only_dv: bool) -> Result<(CSiftPartitionEntry, CSiftPartDesc), SiftError> {
+    let (_, entries) = read_all_partitions(rel.raw())?;
     for e in entries {
-        let parts = mf_read_parts(unsafe { &*rel }, &e)?;
+        let parts = mf_read_parts(rel.host(), &e)?;
         for p in parts {
             if !only_dv || p.dv_blk != INVALID_BLOCK_NUMBER {
                 return Ok((e, p));
@@ -465,7 +465,7 @@ fn find_first_part(rel: *mut HostRel, only_dv: bool) -> Result<(CSiftPartitionEn
 pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     if arg_i32(fcinfo, 1)? == 0 {
-        let (entry, pd) = find_first_part(rel.raw(), false)?;
+        let (entry, pd) = find_first_part(&rel, false)?;
         let part = part_open_desc_rs(&rel, &pd, entry.part_id as u32)?;
         let (is_packed, header_blk) = (part.is_packed, part.header_blk);
         let ext = if is_packed {
@@ -507,7 +507,7 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             *pin.data.add(64) ^= 0x55;
             pin.finish(true, false, None, false)?;
         } else if mode == 1 {
-            let (_, pd) = find_first_part(rel.raw(), true)?;
+            let (_, pd) = find_first_part(&rel, true)?;
             let pin = BufPin::read(rel.raw(), 0, pd.dv_blk, BUF_LOCK_EXCL)?;
             *pin.data.add(64) ^= 0x55;
             pin.finish(true, false, None, false)?;

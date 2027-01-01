@@ -141,17 +141,20 @@ impl CSiftPlanSnapshot {
     }
 
     /// # Safety
-    /// `entries` has `n` of them, which outlive the snapshot and all its views.
+    /// The entries outlive the snapshot and all its views.
     #[inline]
-    pub unsafe fn set_partitions(&mut self, entries: *mut CSiftPartitionEntry, n: c_int) {
-        (self.partitions, self.npartitions) = (entries, n);
+    pub unsafe fn set_partitions(&mut self, entries: &[CSiftPartitionEntry]) {
+        (self.partitions, self.npartitions) = (
+            if entries.is_empty() { core::ptr::null_mut() } else { entries.as_ptr().cast_mut() },
+            entries.len() as c_int,
+        );
     }
 
     /// # Safety
-    /// `tails` is null or has a view for each partition, which outlive the snapshot and all its views.
+    /// When present, the slice has a view for each partition, which outlive the snapshot and all its views.
     #[inline]
-    pub unsafe fn set_tails(&mut self, tails: *const crate::types::CSiftPartTailView) {
-        self.tails = tails;
+    pub unsafe fn set_tails(&mut self, tails: Option<&[crate::types::CSiftPartTailView]>) {
+        self.tails = tails.map_or(core::ptr::null(), <[_]>::as_ptr);
     }
 
     fn list(&self, pi: usize) -> Option<SiftPlanPartList> {
