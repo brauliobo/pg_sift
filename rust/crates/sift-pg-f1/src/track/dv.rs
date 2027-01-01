@@ -248,7 +248,15 @@ impl SiftColDeadRs {
         if self.cut_leaf < 0 {
             return Ok(());
         }
-        if let Some(val) = unsafe { dv_slot_cut_val(old, upto, self.cut_att, self.cut_def_ptr, self.cut_name)? } {
+        if let Some(val) = unsafe {
+            dv_slot_cut_val(
+                old,
+                upto,
+                self.cut_att,
+                sift_pg_base::pg::borrow::PgRef::from_raw(self.cut_def_ptr.cast_mut()),
+                self.cut_name,
+            )?
+        } {
             if self.cut_value {
                 self.cut_lo = self.cut_lo.min(val);
                 self.cut_hi = self.cut_hi.max(val);
@@ -294,39 +302,26 @@ impl SiftColDeadRs {
     }
 }
 pub unsafe fn sift_rs_col_dead_begin(
-    index: Option<&HostRel>,
-    log: *mut HostF1Log,
-    old_rel: Option<&HostRel>,
-    out: &mut *mut SiftColDeadRs,
-) -> Result<(), SiftError> {
+    index: &HostRel,
+    log: &HostF1Log,
+    old_rel: &HostRel,
+) -> Result<Box<SiftColDeadRs>, SiftError> {
     unsafe {
-        let idx_r = index.ok_or_else(|| SiftError::invalid("null index"))?;
-        let log_r = log.as_ref().ok_or_else(|| SiftError::invalid("null log"))?;
-        let old_r = old_rel.ok_or_else(|| SiftError::invalid("null old_rel"))?;
-        let init = dv_init(idx_r, old_r)?;
+        let init = dv_init(index, old_rel)?;
         let cxt_raw = crate::leaf::helpers::create_context(
             sift_pg_agg_exec::sift_host_current_mcxt(),
             c"sift dead addresses",
             false,
         )?;
-        let state = Box::new(SiftColDeadRs::new(idx_r, log_r, init, PgMemCtx::from_owned(cxt_raw)));
-        *out = Box::into_raw(state);
-        Ok(())
+        Ok(Box::new(SiftColDeadRs::new(index, log, init, PgMemCtx::from_owned(cxt_raw))))
     }
 }
-pub unsafe fn sift_rs_col_dead_note_row(d: *mut SiftColDeadRs, old: *mut HostSlot, upto: i16) -> Result<(), SiftError> {
-    let (Some(st), Some(slot)) = (unsafe { (d.as_mut(), old.as_ref()) }) else {
-        return Ok(());
-    };
+pub fn sift_rs_col_dead_note_row(st: &mut SiftColDeadRs, slot: &HostSlot, upto: i16) -> Result<(), SiftError> {
     st.note_row(slot, upto)
 }
-pub unsafe fn sift_rs_col_dead_add(d: *mut SiftColDeadRs, key: u64) -> Result<(), SiftError> {
-    let st = unsafe { d.as_mut() }.ok_or_else(|| SiftError::invalid("null SiftColDeadRs"))?;
+pub fn sift_rs_col_dead_add(st: &mut SiftColDeadRs, key: u64) -> Result<(), SiftError> {
     st.add_key(key)
 }
-pub unsafe fn sift_rs_col_dead_end(d: *mut SiftColDeadRs) -> Result<(), SiftError> {
-    let Some(mut boxed) = (unsafe { sift_pg_base::guard::take_raw_box(d) }) else {
-        return Ok(());
-    };
+pub fn sift_rs_col_dead_end(mut boxed: Box<SiftColDeadRs>) -> Result<(), SiftError> {
     boxed.flush()
 }

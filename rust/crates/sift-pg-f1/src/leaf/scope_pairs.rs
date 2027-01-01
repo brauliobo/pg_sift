@@ -228,19 +228,40 @@ unsafe fn sc_key_pairs(
             sorted.sort_unstable();
             sorted.dedup();
         }
-        let mut ps = PairScanRs::new(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &sorted, has_keys);
+        let mut ps = PairScanRs::new(
+            match snap {
+                Some(r) => r.as_ptr(),
+                None => ::core::ptr::null_mut(),
+            },
+            &sorted,
+            has_keys,
+        );
         sc_hop(heap, idx, spec.cast(), 0, &mut ps, km, ptr::null_mut())?;
         let joined = *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>());
         if !joined.is_null() {
             let run_hop = |hop: i32, scan: &mut PairScanRs| -> Result<(), SiftError> {
                 sc_hop(heap, idx, spec.cast(), hop, scan, km, ps.kma)
             };
-            let mut g = PairScanRs::new(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &sorted, has_keys);
+            let mut g = PairScanRs::new(
+                match snap {
+                    Some(r) => r.as_ptr(),
+                    None => ::core::ptr::null_mut(),
+                },
+                &sorted,
+                has_keys,
+            );
             run_hop(1, &mut g)?;
             let mut vias: Vec<i64> = g.out.iter().map(|p| p.member).collect();
             vias.sort_unstable();
             vias.dedup();
-            let mut v = PairScanRs::new(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &vias, true);
+            let mut v = PairScanRs::new(
+                match snap {
+                    Some(r) => r.as_ptr(),
+                    None => ::core::ptr::null_mut(),
+                },
+                &vias,
+                true,
+            );
             run_hop(2, &mut v)?;
             for vp in &v.out {
                 let lo = g.out.partition_point(|gp| gp.member < vp.key);

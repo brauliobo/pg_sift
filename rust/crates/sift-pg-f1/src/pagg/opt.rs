@@ -137,46 +137,40 @@ pub(crate) fn max_rdims_limit() -> usize {
 pub(crate) fn max_meas_limit() -> usize {
     f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64).clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize
 }
-pub unsafe fn sift_cpagg_spec_default(s: Option<F1SchemaView<'_>>, spec: *mut SiftCPaggSpecC) {
-    unsafe {
-        let Some(sr) = s else {
-            return;
-        };
-        if spec.is_null() {
-            return;
+pub fn sift_cpagg_spec_default(s: Option<F1SchemaView<'_>>, sp: &mut SiftCPaggSpecC) {
+    let Some(sr) = s else {
+        return;
+    };
+    *sp = sift_pg_base::zero::FromZeros::new_zeroed();
+    let max_dims = max_dims_limit();
+    let max_rollups = max_rollups_limit();
+    sp.max_groups = f1_limit(c"cube_groups", i64::from(SIFT_PAGG_DEF_GROUPS)).max(0) as u32;
+    sp.permille = SIFT_PAGG_DEF_PERMILLE;
+    let cols = sr.cols();
+    for (c, d) in cols.iter().enumerate() {
+        if dim_ok_inner(sr, d) && d.parent < 0 && (sp.ndims as usize) < max_dims {
+            add_dim(sr, sp, c, false);
         }
-        sift_pg_base::zero::zero_slice(spec, 1);
-        let sp = &mut *spec;
-        let max_dims = max_dims_limit();
-        let max_rollups = max_rollups_limit();
-        sp.max_groups = f1_limit(c"cube_groups", i64::from(SIFT_PAGG_DEF_GROUPS)).max(0) as u32;
-        sp.permille = SIFT_PAGG_DEF_PERMILLE;
-        let cols = sr.cols();
-        for (c, d) in cols.iter().enumerate() {
-            if dim_ok_inner(sr, d) && d.parent < 0 && (sp.ndims as usize) < max_dims {
-                add_dim(sr, sp, c, false);
-            }
+    }
+    for (c, d) in cols.iter().enumerate() {
+        if (sp.nrollups as usize) >= max_rollups {
+            break;
         }
-        for (c, d) in cols.iter().enumerate() {
-            if (sp.nrollups as usize) >= max_rollups {
-                break;
+        if d.kind == SIFT_COLK_GROUP && d.parent < 0 {
+            let mut ru = SiftCPaggRollupC { list: c as i16, ..SiftCPaggRollupC::default() };
+            for (k, cd) in cols.iter().enumerate() {
+                if i32::from(cd.parent) == (c as i32)
+                    && dim_ok_inner(sr, cd)
+                    && (ru.ndims as usize) < SIFT_PAGG_MAX_RDIMS
+                {
+                    ru.dim[ru.ndims as usize] = k as i16;
+                    ru.ndims += 1;
+                }
             }
-            if d.kind == SIFT_COLK_GROUP && d.parent < 0 {
-                let mut ru = SiftCPaggRollupC { list: c as i16, ..SiftCPaggRollupC::default() };
-                for (k, cd) in cols.iter().enumerate() {
-                    if i32::from(cd.parent) == (c as i32)
-                        && dim_ok_inner(sr, cd)
-                        && (ru.ndims as usize) < SIFT_PAGG_MAX_RDIMS
-                    {
-                        ru.dim[ru.ndims as usize] = k as i16;
-                        ru.ndims += 1;
-                    }
-                }
-                rollup_measures(sr, c as i16, &mut ru);
-                if ru.ndims > 0 {
-                    sp.rollup[sp.nrollups as usize] = ru;
-                    sp.nrollups += 1;
-                }
+            rollup_measures(sr, c as i16, &mut ru);
+            if ru.ndims > 0 {
+                sp.rollup[sp.nrollups as usize] = ru;
+                sp.nrollups += 1;
             }
         }
     }

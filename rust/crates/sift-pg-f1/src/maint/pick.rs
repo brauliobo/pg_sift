@@ -36,47 +36,29 @@ fn current_cut(work_mem_kb: c_int) -> SettledCut {
     let segment_kb = 0;
     SettledCut { part_kb: MAINT_PART_KB.load(Ordering::Relaxed), work_mem_kb, segment_kb }
 }
-pub(crate) unsafe fn sift_rs_maint_segs_settle(
-    index_oid: u32,
-    work_mem_kb: c_int,
-    out: *const SiftSegEntry,
-    nout: c_int,
-) {
+pub(crate) fn sift_rs_maint_segs_settle(index_oid: u32, work_mem_kb: c_int, out: &[SiftSegEntry]) {
     let cut = current_cut(work_mem_kb);
-    let slice = unsafe { opt_slice(out, nout.max(0) as usize) };
-    with_settled_state(|st| st.settle(index_oid, cut, slice.iter().map(|e| e.seg_gen)));
+    with_settled_state(|st| st.settle(index_oid, cut, out.iter().map(|e| e.seg_gen)));
 }
-pub(crate) unsafe fn sift_rs_maint_merge_settled(
-    index_oid: u32,
-    work_mem_kb: c_int,
-    sel: *const SiftSegEntry,
-    n: c_int,
-) -> bool {
+pub(crate) fn sift_rs_maint_merge_settled(index_oid: u32, work_mem_kb: c_int, sel: &[SiftSegEntry]) -> bool {
     let cut = current_cut(work_mem_kb);
-    let slice = unsafe { opt_slice(sel, n.max(0) as usize) };
-    with_settled_state(|st| st.is_settled(index_oid, cut, slice.iter().map(|e| e.seg_gen)))
+    with_settled_state(|st| st.is_settled(index_oid, cut, sel.iter().map(|e| e.seg_gen)))
 }
-pub(crate) unsafe fn sift_rs_maint_share_superblock(a: *const SbSpansC, b: *const SbSpansC, allowed: c_int) -> bool {
+pub(crate) unsafe fn sift_rs_maint_share_superblock(a: &SbSpansC, b: &SbSpansC, allowed: c_int) -> bool {
     unsafe {
-        if a.is_null() || b.is_null() {
-            return false;
-        }
-        let (ar, br) = (&*a, &*b);
-        let (sa, sb) = (opt_slice(ar.r, ar.n as usize), opt_slice(br.r, br.n as usize));
+        let (sa, sb) = (opt_slice(a.r, a.n as usize), opt_slice(b.r, b.n as usize));
         let va: Vec<(u32, u32)> = sa.iter().map(|s| (s.lo, s.hi)).collect();
         let vb: Vec<(u32, u32)> = sb.iter().map(|s| (s.lo, s.hi)).collect();
         share_superblock(&va, &vb, allowed.max(0) as u64)
     }
 }
-pub(crate) unsafe fn sift_rs_maint_spans_apart(spans: *const SbSpansC, n: c_int, allowed: c_int) -> bool {
+pub(crate) unsafe fn sift_rs_maint_spans_apart(spans: &[SbSpansC], allowed: c_int) -> bool {
     unsafe {
-        let nu = n.max(0) as usize;
-        if nu < 2 || spans.is_null() {
+        if spans.len() < 2 {
             return true;
         }
-        let ss = crate::guard::opt_slice(spans, nu);
         let mut iv: Vec<(u32, u32, usize)> = Vec::new();
-        for (idx, sp) in ss.iter().enumerate() {
+        for (idx, sp) in spans.iter().enumerate() {
             let r = opt_slice(sp.r, sp.n as usize);
             for s in r {
                 iv.push((s.lo, s.hi, idx));
@@ -85,16 +67,14 @@ pub(crate) unsafe fn sift_rs_maint_spans_apart(spans: *const SbSpansC, n: c_int,
         spans_apart(iv, allowed.max(0) as u64)
     }
 }
-pub(crate) unsafe fn sift_rs_maint_cheapest_window(sel: *mut SiftSegEntry, n: c_int, fan: c_int) -> c_int {
-    let nu = n.max(0) as usize;
+pub(crate) fn sift_rs_maint_cheapest_window(sel: &mut [SiftSegEntry], fan: c_int) -> c_int {
     let fu = fan.max(1) as usize;
-    if nu <= fu || sel.is_null() {
-        return n;
+    if sel.len() <= fu {
+        return sel.len() as c_int;
     }
-    let slice = unsafe { crate::guard::opt_slice_mut(sel, nu) };
-    let bytes: Vec<u64> = slice.iter().map(|e| e.bytes).collect();
+    let bytes: Vec<u64> = sel.iter().map(|e| e.bytes).collect();
     let at = cheapest_window_start(&bytes, fu);
-    slice.copy_within(at..(at + fu), 0);
+    sel.copy_within(at..(at + fu), 0);
     fu as i32
 }
 pub(crate) fn sift_rs_maint_span_cover(sp: &mut [KeySpanC], nspan: u64) -> f64 {

@@ -59,7 +59,7 @@ fn maintenance_blockers(status: &worker::IndexStatus<'_>) -> Result<usize, SiftE
         blockers.push(text(b"temporary table")?);
     }
     if let Some(why) = status.rewrite
-        && unsafe { sift_rs_maint_reindex_wanted(why.as_ptr()) }
+        && sift_rs_maint_reindex_wanted(Some(why))
     {
         let (why, name) = (why.to_string_lossy(), status.name.to_string_lossy());
         blockers.push(text(format!("REINDEX recommended ({why}): the server does not rewrite an index by itself, REINDEX INDEX CONCURRENTLY {name} does").as_bytes())?);
@@ -68,8 +68,8 @@ fn maintenance_blockers(status: &worker::IndexStatus<'_>) -> Result<usize, SiftE
     let array = crate::leaf::pg::run(|eb| unsafe { crate::leaf::pg::raw::construct_array(first.cast(), count, eb) })?;
     Ok(array as usize)
 }
-pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
-    let call = IndexCall::new(unsafe { &*fcinfo });
+pub(crate) fn maint_sql_impl(which: c_int, fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
+    let call = IndexCall::new(fcinfo);
     let relid = call.index_id();
     match which {
         0 => {
@@ -185,7 +185,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
 pub(crate) fn col_stats_impl(index: &HostRel, st: &mut SiftIndexStatsC) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
     let mcxt = unsafe { sift_cpg_mcxt_current() };
-    unsafe { sift_rs_maint_stats_scan(index, sift_pg_base::pg::context(mcxt), dc.segments(), st) }
+    unsafe { sift_rs_maint_stats_scan(index, &*mcxt, dc.segments(), st) }
 }
 pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -253,7 +253,7 @@ pub(crate) fn promote_next_impl(index: &HostRel) -> Result<c_int, SiftError> {
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut p = <PromotePrepC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let prep_res = worker::prepare_promotion(index, snap.cast(), &xpend, sealed_idx, &mut p);
+        let prep_res = worker::prepare_promotion(index, &*snap.cast(), &xpend, sealed_idx, &mut p);
         if prep_res.is_err() || sealed_idx.is_none() {
             sift_cpg_dir_free(snap);
             prep_res?;
@@ -268,11 +268,14 @@ pub(crate) fn promote_next_impl(index: &HostRel) -> Result<c_int, SiftError> {
                 rows = r_out;
                 fmt = f_out;
                 idx_rows = ir_out;
-                worker::finish_write(p.ctx_state.cast(), fmt, idx_rows)?;
+                worker::finish_write(&mut *p.ctx_state.cast(), fmt, idx_rows)?;
             }
             Ok(())
         })();
-        let commit_res = worker::commit_promotion(p.ctx_state.cast(), rows, write_res.is_ok());
+        let commit_res = match sift_pg_base::guard::take_raw_box(p.ctx_state.cast()) {
+            Some(ps) => worker::commit_promotion(ps, rows, write_res.is_ok()),
+            None => Ok(()),
+        };
         drop(_mcxt);
         sift_cpg_dir_free(snap);
         let _ = host_mcxt_delete(p.cx);
@@ -291,16 +294,7 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
         if !sift_cwbuf_stream_kinds_exact(&*p.st) {
             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
         }
-        let w = begin_colw_with_fill(
-            &*index,
-            p.wt,
-            p.schema,
-            p.policy,
-            fmt,
-            sift_pg_base::pg::context(p.cx),
-            p.budget,
-            p.fill,
-        )?;
+        let w = begin_colw_with_fill(&*index, p.wt, p.schema, p.policy, fmt, &*p.cx, p.budget, p.fill)?;
         let (mut idx_rows, mut largest) = (nbr, 0u64);
         for e in imm {
             idx_rows += e.ndocs;
@@ -308,12 +302,7 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
         }
         sift_colw_set_index_rows(w, idx_rows);
         if p.is_index {
-            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(
-                &*index,
-                imm.as_ptr(),
-                imm.len() as c_int,
-                p.pagg
-            ))?;
+            sift_pg_base::host_result!(sift_cpg_mnt_pagg_rewrite_cb(&*index, imm, &mut *p.pagg))?;
         }
         (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
         let ovr = sift_rs_maint_overlay_rows(
@@ -329,16 +318,13 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
             let (c_ptr, c_n, u_rows) =
                 if p.key_cut { (p.cut, p.ncut, sift_colk_unit_rows(p.aim)) } else { (ptr::null(), 0, p.unit_floor) };
             sift_rs_colw_set_keyed(w, p.aim, c_ptr, c_n)?;
-            let mut bs = ptr::null_mut();
-            sift_rs_cwbuf_stream_collect(&mut *p.st, sift_pg_base::pg::context(p.cx), &mut bs)?;
+            let bs = sift_rs_cwbuf_stream_collect(&mut *p.st, &*p.cx)?;
             sift_pg_base::guard::result_out(0i32, |output| {
                 sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, McxtRef::from_raw(p.cx), 0, output)
             })?;
         } else {
             loop {
-                let got =
-                    sift_pg_base::guard::result_out(false, |output| sift_rs_cwbuf_stream_next(p.st, p.ba, output))?;
-                if !got {
+                if !sift_rs_cwbuf_stream_next(&mut *p.st, &mut *p.ba)? {
                     break;
                 }
                 sift_rs_colw_add(w, p.ba)?;

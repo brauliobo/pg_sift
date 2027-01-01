@@ -11,23 +11,15 @@ use crate::maint::sift_rs_maint_is_partition;
 use core::ffi::c_int;
 use sift_f1_col::merge_plan::{ViewSegs, key_chain, mark_key_overlap, mark_overlays};
 pub(crate) unsafe fn sift_rs_col_view_overlays(
-    imm: *const SiftSegEntry,
-    units: *const u32,
-    spans: *const SbSpansC,
-    n: c_int,
-    over: *mut bool,
+    imm: &[SiftSegEntry],
+    units: &[u32],
+    spans: &[SbSpansC],
+    over: &mut [bool],
 ) {
     unsafe {
-        let n = n.max(0) as usize;
-        if n == 0 {
+        if imm.is_empty() {
             return;
         }
-        let (imm, units, spans, over) = (
-            crate::guard::opt_slice(imm, n),
-            crate::guard::opt_slice(units, n),
-            crate::guard::opt_slice(spans, n),
-            crate::guard::opt_slice_mut(over, n),
-        );
         let docs: Vec<u64> = imm.iter().map(|e| e.ndocs).collect();
         let generation: Vec<u64> = imm.iter().map(|e| e.seg_gen).collect();
         let by_tid: Vec<bool> = spans.iter().map(|s| s.by_tid).collect();
@@ -42,32 +34,26 @@ pub(crate) unsafe fn sift_rs_col_view_overlays(
         mark_overlays(&segs, over);
     }
 }
-unsafe fn key_ranges(lo: *const i64, hi: *const i64, n: usize) -> Vec<(i64, i64)> {
-    let (lo, hi) = unsafe { (crate::guard::opt_slice(lo, n), crate::guard::opt_slice(hi, n)) };
+fn key_ranges(lo: &[i64], hi: &[i64]) -> Vec<(i64, i64)> {
     lo.iter().copied().zip(hi.iter().copied()).collect()
 }
-pub(crate) unsafe fn sift_rs_col_view_key_overlap(
-    imm: *const SiftSegEntry,
-    lo: *const i64,
-    hi: *const i64,
-    n: c_int,
+pub(crate) fn sift_rs_col_view_key_overlap(
+    imm: &[SiftSegEntry],
+    lo: &[i64],
+    hi: &[i64],
     after_build: bool,
-    over: *mut bool,
-    key_over: *mut bool,
+    over: &mut [bool],
+    key_over: &mut [bool],
 ) -> c_int {
-    unsafe {
-        let n = n.max(0) as usize;
-        if n == 0 {
-            return 0;
-        }
-        let (keys, over, key_over) =
-            (key_ranges(lo, hi, n), crate::guard::opt_slice_mut(over, n), crate::guard::opt_slice_mut(key_over, n));
-        let partition: Vec<bool> = (0..n).map(|i| sift_rs_maint_is_partition(&*imm.add(i))).collect();
-        mark_key_overlap(&keys, &partition, after_build, over, key_over) as i32
+    if imm.is_empty() {
+        return 0;
     }
+    let keys = key_ranges(lo, hi);
+    let partition: Vec<bool> = imm.iter().map(sift_rs_maint_is_partition).collect();
+    mark_key_overlap(&keys, &partition, after_build, over, key_over) as i32
 }
-pub(crate) unsafe fn sift_rs_col_key_chain(lo: *const i64, hi: *const i64, n: c_int, runs: &mut bool) -> bool {
-    let keys = unsafe { key_ranges(lo, hi, n.max(0) as usize) };
+pub(crate) fn sift_rs_col_key_chain(lo: &[i64], hi: &[i64], runs: &mut bool) -> bool {
+    let keys = key_ranges(lo, hi);
     let (chained, same_key) = key_chain(&keys);
     *runs = same_key;
     chained

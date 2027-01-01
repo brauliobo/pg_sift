@@ -696,13 +696,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                         continue;
                                     };
                                     let mut h = SiftCHistC::new_zeroed();
-                                    if !sift_cpagg_decode(
-                                        F1SchemaView::from_ptr(sc.cast()),
-                                        &cb,
-                                        cb.len() as u32,
-                                        cx.cast(),
-                                        &mut h,
-                                    ) {
+                                    if !sift_cpagg_decode(F1SchemaView::from_ptr(sc.cast()), &cb, &*cx.cast(), &mut h) {
                                         continue;
                                     }
                                     let mut any = false;

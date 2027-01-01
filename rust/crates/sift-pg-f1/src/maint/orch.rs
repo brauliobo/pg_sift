@@ -7,13 +7,12 @@ use crate::core::batch::{sift_cbatch_bytes, sift_cbatch_create, sift_cbatch_rele
 use crate::core::batch_copy::sift_rs_cbatch_merge;
 use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::maint::maintenance_hooks::segment_bound;
-use crate::maint::merge::hooks::{sift_cpg_mrg_spans_cb, sift_cpg_mrg_wbuf_decoded_cb};
+use crate::maint::merge::hooks::{seg_spans_rs, sift_cpg_mrg_wbuf_decoded_cb};
 use crate::maint::pick::{SbSpansC, SiftCSbSpanC, sift_rs_maint_spans_apart};
 use crate::maint::pick_orch::{RewriteViewC, sift_rs_maint_seg_key_range};
 use crate::maint::sift_rs_maint_is_partition;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::root::verify_orch::SiftDirPartC;
-use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::net_exports::net_uncovered;
 use crate::seg::segment::Segment;
@@ -46,9 +45,10 @@ impl MergeWindowRs {
         }
         Ok(unsafe { sift_cbatch_create(self.cx, self.schema) })
     }
-    fn give(&mut self, b: *mut SiftColBatchC) {
-        unsafe { sift_cbatch_release(b.as_mut()) };
-        self.idle.push(b);
+    fn give(&mut self, b: &mut SiftColBatchC) {
+        let bp: *mut SiftColBatchC = b;
+        unsafe { sift_cbatch_release(Some(b)) };
+        self.idle.push(bp);
     }
     fn bytes(&self) -> usize {
         self.used.iter().map(|&b| unsafe { sift_cbatch_bytes(b.as_ref()) }).sum()
@@ -68,86 +68,75 @@ impl MergeWindowRs {
         }
         let old = core::mem::take(&mut self.used);
         for b in old {
-            self.give(b);
+            self.give(unsafe { &mut *b });
         }
         self.used.push(done);
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_mw_begin(
+pub(crate) fn sift_rs_mw_begin(
     win_cx: &HostMemCtx,
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     inputs: c_int,
     budget: usize,
-) -> *mut c_void {
+) -> *mut MergeWindowRs {
+    let win_cx = win_cx.as_ptr();
     let cap = (inputs.max(0) as usize) + 1;
     let w = Box::new(MergeWindowRs {
-        cx: win_cx.as_ptr(),
+        cx: win_cx,
         schema,
         budget,
         peak: 0,
         used: Vec::with_capacity(cap),
         idle: Vec::with_capacity(cap * 2),
     });
-    Box::into_raw(w).cast()
+    Box::into_raw(w)
 }
 pub(crate) unsafe extern "C" fn sift_rs_mw_free(w: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(w.cast::<MergeWindowRs>()) };
 }
-pub(crate) unsafe fn sift_rs_mw_take(w: *mut MergeWindowRs, out: &mut *mut SiftColBatchC) -> Result<(), SiftError> {
-    let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
-    let b = wr.take()?;
-    *out = b;
-    Ok(())
+pub(crate) fn sift_rs_mw_take(wr: &mut MergeWindowRs) -> Result<*mut SiftColBatchC, SiftError> {
+    wr.take()
 }
-pub(crate) unsafe fn sift_rs_mw_add(w: *mut MergeWindowRs, b: *mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_mw_add(wr: &mut MergeWindowRs, b: &mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
     unsafe {
-        let wr = &mut *w.cast::<MergeWindowRs>();
-        if wr.used.len() >= 2 && wr.bytes() + sift_cbatch_bytes(b.as_ref()) > wr.budget {
+        if wr.used.len() >= 2 && wr.bytes() + sift_cbatch_bytes(Some(b)) > wr.budget {
             wr.fold(sb)?;
         }
         wr.used.push(b);
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_mw_rows(
-    w: *mut MergeWindowRs,
-    sb: u32,
-    out: &mut *mut SiftColBatchC,
-) -> Result<(), SiftError> {
-    let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
+pub(crate) fn sift_rs_mw_rows(wr: &mut MergeWindowRs, sb: u32) -> Result<*mut SiftColBatchC, SiftError> {
     if wr.used.len() > 1 {
         wr.fold(sb)?;
     }
-    *out = if wr.used.len() == 1 { wr.used[0] } else { ptr::null_mut() };
-    Ok(())
+    Ok(if wr.used.len() == 1 { wr.used[0] } else { ptr::null_mut() })
 }
-pub(crate) unsafe fn sift_rs_mw_written(w: *mut c_void) {
-    let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
+pub(crate) fn sift_rs_mw_written(wr: &mut MergeWindowRs) {
     wr.peak = wr.peak.max(wr.bytes());
     let old = core::mem::take(&mut wr.used);
     for b in old {
-        wr.give(b);
+        wr.give(unsafe { &mut *b });
     }
 }
-pub(crate) unsafe fn sift_rs_mw_discard(w: *mut c_void, b: *mut SiftColBatchC) {
-    let wr = unsafe { &mut *w.cast::<MergeWindowRs>() };
+pub(crate) fn sift_rs_mw_discard(wr: &mut MergeWindowRs, b: &mut SiftColBatchC) {
     wr.give(b);
 }
-pub(crate) unsafe fn sift_rs_mw_peak(w: *const c_void) -> usize {
-    unsafe { (&*w.cast::<MergeWindowRs>()).peak }
+pub(crate) fn sift_rs_mw_peak(wr: &MergeWindowRs) -> usize {
+    wr.peak
 }
-pub(crate) unsafe fn sift_rs_mw_context(w: *const MergeWindowRs) -> *mut HostMemCtx {
-    unsafe { (&*w).cx }
+pub(crate) fn sift_rs_mw_context(wr: &MergeWindowRs) -> *mut HostMemCtx {
+    wr.cx
 }
-pub(crate) unsafe fn sift_rs_maint_keycut_spans(seg: *const SiftColSegmentC, mcxt: &HostMemCtx, out: *mut SbSpansC) {
+pub(crate) unsafe fn sift_rs_maint_keycut_spans(seg: Segment<'_>, mcxt: &HostMemCtx, out: &mut SbSpansC) {
+    let mcxt = mcxt.as_ptr();
     unsafe {
-        let s = &*seg;
-        let nsb = s.nsb as usize;
-        let r = (host_alloc(mcxt.as_ptr(), nsb.max(1) * size_of::<SiftCSbSpanC>(), 8, false)).cast::<SiftCSbSpanC>();
+        let nsb = seg.nsb as usize;
+        let r = (host_alloc(mcxt, nsb.max(1) * size_of::<SiftCSbSpanC>(), 8, false)).cast::<SiftCSbSpanC>();
         let r_sl = opt_slice_mut(r, nsb);
         let mut n = 0usize;
-        for sb_ent in opt_slice(s.sbdir, nsb) {
+        for sb_ent in opt_slice(seg.sbdir, nsb) {
             let id = sb_ent.id;
             if n > 0 && id <= r_sl[n - 1].hi.saturating_add(1) {
                 r_sl[n - 1].hi = r_sl[n - 1].hi.max(id);
@@ -172,11 +161,11 @@ pub(super) struct ScopeChain {
 /// `sel` are segments of the open index `index`, and nothing else uses the context `scx`.
 pub(super) unsafe fn scope_chain(
     index: &HostRel,
-    scx: *mut HostMemCtx,
+    scx: &HostMemCtx,
     sel: &[SiftSegEntry],
     leaf: c_int,
 ) -> Result<ScopeChain, SiftError> {
-    let index = index.as_ptr();
+    let (index, scx) = (index.as_ptr(), scx.as_ptr());
     let mut chain = ScopeChain::default();
     let (mut lo, mut hi) = (vec![0i64; sel.len().max(1)], vec![0i64; sel.len().max(1)]);
     for (i, e) in sel.iter().enumerate() {
@@ -187,7 +176,10 @@ pub(super) unsafe fn scope_chain(
         chain.rows += e.ndocs;
         unsafe {
             let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
-            let range = sift_rs_maint_seg_key_range(seg, leaf, &mut lo[i], &mut hi[i]);
+            let range = sift_rs_maint_seg_key_range(Segment::from_raw(seg), leaf).map(|(a, b)| {
+                lo[i] = a;
+                hi[i] = b;
+            });
             let closed = cseg_close_impl(seg);
             range?;
             closed?;
@@ -195,7 +187,7 @@ pub(super) unsafe fn scope_chain(
         }
     }
     let n = sel.len() as c_int;
-    chain.chained = unsafe { crate::maint::merge::sift_rs_col_key_chain(lo.as_ptr(), hi.as_ptr(), n, &mut chain.runs) };
+    chain.chained = crate::maint::merge::sift_rs_col_key_chain(&lo[..n as usize], &hi[..n as usize], &mut chain.runs);
     Ok(chain)
 }
 /// Whether reads have spent more on a write buffer than its seal costs.
@@ -204,7 +196,7 @@ pub(super) unsafe fn scope_chain(
 /// `segs` are segments of the open index `index`, and `meta` is its metadata.
 pub(super) unsafe fn wbuf_read_due(
     index: &HostRel,
-    meta: *const c_void,
+    meta: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     segs: &[SiftSegEntry],
     least: f64,
 ) -> Result<bool, SiftError> {
@@ -229,11 +221,11 @@ pub(super) unsafe fn wbuf_read_due(
 /// `sel` are segments of the open index `index`, and `scx` is the current context.
 pub(super) unsafe fn clean_apart(
     index: &HostRel,
-    scx: *mut HostMemCtx,
+    scx: &HostMemCtx,
     sel: &[SiftSegEntry],
     vac_cap: u64,
 ) -> Result<bool, SiftError> {
-    let index = index.as_ptr();
+    let (index, scx) = (index.as_ptr(), scx.as_ptr());
     let clean = sel.iter().all(|e| e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS) == 0);
     if !clean || sel.iter().map(|e| e.bytes).sum::<u64>() <= vac_cap {
         return Ok(false);
@@ -246,12 +238,12 @@ pub(super) unsafe fn clean_apart(
             unsafe {
                 let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
                 open.push(seg);
-                sift_cpg_mrg_spans_cb(seg, &mut spans);
+                let _ = seg_spans_rs(Segment::from_raw(seg), &mut spans);
             }
             Ok(spans)
         })
         .collect();
-    let apart = spans.map(|spans| unsafe { sift_rs_maint_spans_apart(spans.as_ptr(), spans.len() as c_int, 1) });
+    let apart = spans.map(|spans| unsafe { sift_rs_maint_spans_apart(&spans, 1) });
     for seg in open {
         let _ = unsafe { cseg_close_impl(seg) };
     }
@@ -266,7 +258,7 @@ pub(super) unsafe fn adoptable_partitions(
     scx: &HostMemCtx,
     segs: &[SiftSegEntry],
 ) -> Result<Vec<(usize, SiftBound)>, SiftError> {
-    let index = index.as_ptr();
+    let (index, scx) = (index.as_ptr(), scx.as_ptr());
     let (mut ranges, mut bytes, mut found) = (Vec::<SiftRange>::new(), Vec::new(), Vec::new());
     for (i, e) in segs.iter().enumerate() {
         if e.kind != SIFT_SEG_IMMUTABLE
@@ -277,13 +269,15 @@ pub(super) unsafe fn adoptable_partitions(
             continue;
         }
         let range = unsafe {
-            let seg = cseg_open_impl(index, e, scx)?;
-            let step = segment_bound(seg, false)
-                .and_then(|lo| lo.map_or(Ok(None), |lo| Ok(segment_bound(seg, true)?.map(|hi| SiftRange { lo, hi }))));
+            let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
+            let handle = Segment::from_raw(seg);
+            let step = segment_bound(handle, false).and_then(|lo| {
+                lo.map_or(Ok(None), |lo| Ok(segment_bound(handle, true)?.map(|hi| SiftRange { lo, hi })))
+            });
             let closed = cseg_close_impl(seg);
             let range = step?;
             closed?;
-            host_mcxt_reset(scx.as_ptr())?;
+            host_mcxt_reset(scx)?;
             range
         };
         if let Some(range) = range {
@@ -343,22 +337,14 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
 pub(super) fn keep_overlays(segs: &mut [SiftSegEntry]) -> usize {
     retain_prefix(segs, |e| e.kind != SIFT_SEG_IMMUTABLE || !sift_rs_maint_is_partition(e))
 }
-pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
-    segs: *mut SiftSegEntry,
-    nsegs_io: &mut c_int,
-    force: bool,
-) -> c_int {
-    unsafe {
-        let total = (*nsegs_io).max(0) as usize;
-        let entries = opt_slice_mut(segs, total);
-        let mut nimm = 0;
-        *nsegs_io = retain_prefix(entries, |e| {
-            let live = e.flags & 0x0008 == 0;
-            nimm += i32::from(live && e.kind == 1);
-            live && (force || e.flags & SIFT_SEG_UNIT == 0)
-        }) as i32;
-        nimm
-    }
+pub(crate) fn sift_rs_maint_merge_filter_snap(segs: &mut [SiftSegEntry], force: bool) -> (c_int, c_int) {
+    let mut nimm = 0;
+    let kept = retain_prefix(segs, |e| {
+        let live = e.flags & 0x0008 == 0;
+        nimm += i32::from(live && e.kind == 1);
+        live && (force || e.flags & SIFT_SEG_UNIT == 0)
+    }) as c_int;
+    (nimm, kept)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_maint_merge_par_plan(

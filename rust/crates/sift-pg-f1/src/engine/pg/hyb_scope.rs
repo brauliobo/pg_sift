@@ -357,7 +357,10 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
                 spec,
                 g,
                 &*heap,
-                index.cast::<sift_abi::HostRel>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostRel = index;
+                    _h.as_ref()
+                },
                 stats,
                 recheck,
                 recheck_arg,

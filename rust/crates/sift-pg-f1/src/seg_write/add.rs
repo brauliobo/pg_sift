@@ -400,30 +400,33 @@ fn add_excepts(
         let (ncols, nsb) = ((*w.schema).ncols(), w.nsb as usize);
         let scols = (*w.schema).cols();
         let bcols = opt_slice(b.col, ncols);
-        let mut eoff = vec![ptr::null::<u32>(); ncols];
+        let mut eoff: Vec<Option<&[u32]>> = vec![None; ncols];
         let xcubeoff = opt_slice_mut(w.xcubeoff, nsb + 2);
         let xecubeoff = opt_slice_mut(w.xecubeoff, nsb + 2);
         xcubeoff[nsb] = w.xcube.len as u64;
         xecubeoff[nsb] = w.xecube.len as u64;
         for (slot, sdef) in eoff.iter_mut().zip(scols) {
             if sdef.parent >= 0 {
-                *slot = bcols[sdef.parent as usize].eoff;
+                let p = bcols[sdef.parent as usize].eoff;
+                if !p.is_null() {
+                    *slot = Some(opt_slice(p, b.nrows as usize + 1));
+                }
             }
         }
         if w.excepts {
+            let cbytes = opt_slice(w.cube.data.cast::<u8>().add(cubeat), (w.cube.len as usize) - cubeat);
+            let ebytes = opt_slice(w.ecube.data.cast::<u8>().add(ecubeat), (w.ecube.len as usize) - ecubeat);
             let got = sift_cpagg_excepts(
                 F1SchemaView::from_ptr(w.schema),
                 &w.pagg,
-                cols.as_ptr(),
-                eoff.as_ptr(),
+                cols,
+                &eoff,
                 b.nrows,
                 -1,
-                w.cube.data.cast::<u8>().add(cubeat),
-                ((w.cube.len as usize) - cubeat) as u32,
-                w.ecube.data.cast::<u8>().add(ecubeat),
-                ((w.ecube.len as usize) - ecubeat) as u32,
-                (&raw mut w.xcube).cast(),
-                (&raw mut w.xecube).cast(),
+                cbytes,
+                ebytes,
+                &mut *(&raw mut w.xcube).cast(),
+                &mut *(&raw mut w.xecube).cast(),
             )?;
             if got {
                 w.anyexc = true;
@@ -494,7 +497,7 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
                 col.ranged = z.nvals > z.nnull;
                 col.lo = z.min;
                 col.hi = z.max;
-                sift_cpagg_leaf_in(&col, z.min, z.max, w.lagg.add(nsb * ncols + c));
+                sift_cpagg_leaf_in(&col, z.min, z.max, &mut *w.lagg.add(nsb * ncols + c));
             }
             cols.push(col);
         }
@@ -507,15 +510,15 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
         } else {
             unit_bytes
         };
-        let ecube_ptr = if w.format >= PAGG_ECUBE_MINOR as u8 { (&raw mut w.ecube).cast() } else { ptr::null_mut() };
+        let ecube_opt = (w.format >= PAGG_ECUBE_MINOR as u8).then(|| &mut *(&raw mut w.ecube).cast());
         sift_cpagg_cube(
             F1SchemaView::from_ptr(w.schema),
             &w.pagg,
-            cols.as_ptr(),
+            &cols,
             b.nrows,
             scaled_bytes,
-            (&raw mut w.cube).cast(),
-            ecube_ptr,
+            &mut *(&raw mut w.cube).cast(),
+            ecube_opt,
         )?;
         opt_slice_mut(w.cubeoff, nsb + 2)[nsb + 1] = w.cube.len as u64;
         opt_slice_mut(w.ecubeoff, nsb + 2)[nsb + 1] = w.ecube.len as u64;

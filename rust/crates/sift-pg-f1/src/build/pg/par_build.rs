@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
     info: &PgIndexInfo,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let max_w = f1_limit_get(c"par_build_workers".as_ptr(), PAR_MAX_WORKERS) as i32;
+        let max_w = f1_limit_get(c"par_build_workers", PAR_MAX_WORKERS) as i32;
         let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
         let is_conc = rii.0;
         let mut nworkers = rii.2.min(max_w);
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         }
         let rpw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 4, p0: heap.as_ptr()).try_run()?;
         if rpw.i32s_3 < 0 {
-            let limit = f1_limit_get(c"par_build_rows".as_ptr(), PAR_BUILD_ROWS);
+            let limit = f1_limit_get(c"par_build_rows", PAR_BUILD_ROWS);
             let rest = pg::scan_table_relation_estimate_size(heap.as_ptr())?;
             let tuples = rest.1;
             let env = build_env_info();

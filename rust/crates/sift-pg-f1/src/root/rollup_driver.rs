@@ -3,8 +3,8 @@ use crate::leaf::rollup_callbacks::{
     refresh_segment_op, register_rollup, remember_done_req, run_request, unlock_snapshot,
 };
 use crate::root::c_logic_exports::RollupReqC;
-use crate::root::rollup_orch::{ChoiceFn, IsDoneFn, LeafLabelFn, sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs};
-use core::ffi::{c_char, c_int, c_void};
+use crate::root::rollup_orch::{IsDoneFn, LeafLabelFn, sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs};
+use core::ffi::{CStr, c_char, c_void};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -97,23 +97,13 @@ pub unsafe fn sift_rs_col_f1_refresh(
     unsafe {
         let (index, _, hash, relid) = open_index_for_rollup(c"sift.col_refresh()", index_oid, Some(limit))?;
         let s = read_snapshot(&index, false, false)?;
-        let mut gens = vec![0u64; s.nsegs.max(1) as usize];
-        let mut n: c_int = 0;
-        let st_res = sift_rs_col_rollup_stale_segs(
-            &index,
-            s.pagg,
-            s.segs,
-            s.nsegs,
-            s.minor,
-            hash,
-            is_done_fn,
-            gens.as_mut_ptr(),
-            &mut n,
-        );
+        let segs = crate::guard::opt_slice(s.segs, s.nsegs.max(0) as usize);
+        let st_res = sift_rs_col_rollup_stale_segs(&index, &*s.pagg, segs, s.minor, hash, is_done_fn);
         crate::col::pg_prim::sift_cpg_dir_free(s.snap);
-        st_res?;
+        let gens = st_res?;
+        let n = gens.len() as i32;
         let (mut visited, mut done) = (0i32, 0i32);
-        for &g in &gens[..n.max(0) as usize] {
+        for &g in &gens {
             if done >= limit {
                 break;
             }
@@ -134,12 +124,13 @@ pub unsafe fn sift_rs_col_f1_refresh(
 pub unsafe fn sift_rs_col_caps_entry(
     index: &HostRel,
     label_fn: LeafLabelFn,
-    add_fn: ChoiceFn,
-    ctx: *mut c_void,
+    mut add_fn: impl FnMut(&CStr, &CStr),
 ) -> Result<(), SiftError> {
     unsafe {
         let s = read_snapshot(index, true, false)?;
-        let res = sift_rs_col_caps_run(index, s.schema, s.pagg, s.segs, s.nsegs, s.minor, label_fn, add_fn, ctx);
+        let schema = crate::abi::F1SchemaView::from_ref(&*s.schema);
+        let segs = crate::guard::opt_slice(s.segs, s.nsegs.max(0) as usize);
+        let res = sift_rs_col_caps_run(index, schema, &*s.pagg, segs, s.minor, label_fn, &mut add_fn);
         crate::col::pg_prim::sift_cpg_dir_free(s.snap);
         res
     }

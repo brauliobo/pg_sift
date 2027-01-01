@@ -146,7 +146,10 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                             rows,
                             sift_pg_base::pg::held(parent.as_ptr().cast::<sift_abi::HostRel>()),
                             &*pindex.cast::<sift_abi::HostRel>(),
-                            snap.cast::<sift_abi::HostSnap>().as_ref(),
+                            {
+                                let _h: *const sift_abi::HostSnap = snap;
+                                _h.as_ref()
+                            },
                             key,
                             parent_rows,
                             no_hz,
@@ -209,7 +212,16 @@ impl StaleParents {
         let stamps = segment.conn.get(..segment.nconn.max(0) as usize).unwrap_or(&segment.conn);
         for (i, parent) in self.parents.iter().enumerate().filter(|(_, parent)| parent.vouches) {
             let stamp = stamps.get(i).copied().unwrap_or_default();
-            if unsafe { parent_outdates(parent, self.snap.cast::<sift_abi::HostSnap>().as_ref(), &stamp)? } {
+            if unsafe {
+                parent_outdates(
+                    parent,
+                    {
+                        let _h: *const sift_abi::HostSnap = self.snap;
+                        _h.as_ref()
+                    },
+                    &stamp,
+                )?
+            } {
                 return Ok(true);
             }
         }

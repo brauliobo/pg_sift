@@ -73,14 +73,7 @@ pub(in crate::conn) unsafe fn read_conn_journal_info(
                 info.why = SIFT_CONN_NO_JOURNAL;
                 return Ok(info);
             }
-            let mut ok_log = false;
-            sift_rs_col_track_ok_log(
-                index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                heap.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                snap,
-                log_p.cast(),
-                &mut ok_log,
-            )?;
+            let ok_log = sift_rs_col_track_ok_log(index, heap, snap, log_p.cast::<sift_abi::HostF1Log>().as_ref())?;
             if !ok_log {
                 info.why = ConnWhy::NotComplete as c_int;
             } else {
@@ -258,7 +251,16 @@ pub unsafe extern "C" fn sift_conn_vouches(
 ) -> c_int {
     unsafe {
         pg_result_out(index, 0, |out| {
-            sift_rs_conn_vouches(&*heap, &*index, &*stamp, snap.cast::<sift_abi::HostSnap>().as_ref(), out)
+            sift_rs_conn_vouches(
+                &*heap,
+                &*index,
+                &*stamp,
+                {
+                    let _h: *const sift_abi::HostSnap = snap;
+                    _h.as_ref()
+                },
+                out,
+            )
         })
     }
 }

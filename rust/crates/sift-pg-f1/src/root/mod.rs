@@ -1,7 +1,6 @@
 pub mod acct;
 pub mod am;
 pub mod c_logic_exports;
-pub mod choices_cube_exports;
 pub mod chunk_spool;
 pub mod cluster;
 pub mod pg_callbacks;

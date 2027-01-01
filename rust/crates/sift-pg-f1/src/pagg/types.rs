@@ -365,15 +365,14 @@ pub unsafe fn sift_cpagg_cal_rows(
     s: Option<F1SchemaView<'_>>,
     leaf: c_int,
     grain: c_int,
-    c: *const SiftCPaggColC,
-    cells: *mut i64,
+    cr: &SiftCPaggColC,
+    dst: &mut [i64],
 ) -> bool {
-    // SAFETY: caller passes live schema, `SiftCPaggColC`, and `c.n`-element `cells` buffer.
     unsafe {
-        if c.is_null() || cells.is_null() || leaf < 0 {
+        if leaf < 0 {
             return false;
         }
-        let (Some(sv), cr) = (s, &*c) else {
+        let Some(sv) = s else {
             return false;
         };
         let col = ColSlice::from_col(cr);
@@ -383,8 +382,7 @@ pub unsafe fn sift_cpagg_cal_rows(
         if !cal_days_inner(col, date, cr.n, &mut days) {
             return false;
         }
-        let dst = crate::guard::opt_slice_mut(cells, n);
-        cal_cells_inner(col, cr.n, grain, &days, dst);
+        cal_cells_inner(col, cr.n, grain, &days, &mut dst[..n]);
         true
     }
 }
@@ -416,25 +414,21 @@ pub fn sift_cdsets_leaf_ok(s: Option<F1SchemaView<'_>>, leaf: c_int) -> bool {
 }
 pub unsafe fn sift_cdsets_build(
     s: Option<F1SchemaView<'_>>,
-    cols: *const SiftCPaggColC,
+    cslice: &[SiftCPaggColC],
     nrows: u32,
     cal: c_int,
-    leaf: *const c_int,
-    nleaf: c_int,
-    out: *mut sift_pg_sys::pg::StringInfoData,
+    leaves: &[c_int],
+    out: &mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<(), SiftError> {
     unsafe {
-        if out.is_null() {
+        let out_p = core::ptr::from_mut(out);
+        si_reset(out_p.cast());
+        if cal < 0 || leaves.is_empty() {
             return Ok(());
         }
-        si_reset(out.cast());
-        if cols.is_null() || leaf.is_null() || cal < 0 || nleaf <= 0 {
-            return Ok(());
-        }
-        let Some(sv) = s else {
+        let Some(_sv) = s else {
             return Ok(());
         };
-        let cslice = crate::guard::opt_slice(cols, sv.ncols());
         let date = &cslice[cal as usize];
         if !date.ready || date.key.is_null() {
             return Ok(());
@@ -442,7 +436,7 @@ pub unsafe fn sift_cdsets_build(
         let date_col = ColSlice::from_col(date);
         let nr = nrows as usize;
         let mut cell = vec![0i64; nr.max(1)];
-        if !sift_cpagg_cal_rows(s, cal, SIFT_CAL_MONTH, date, cell.as_mut_ptr()) {
+        if !sift_cpagg_cal_rows(s, cal, SIFT_CAL_MONTH, date, &mut cell) {
             return Ok(());
         }
         let mut months: Vec<i64> = Vec::with_capacity(nr);
@@ -465,7 +459,6 @@ pub unsafe fn sift_cdsets_build(
             buf.extend_from_slice(&m.to_le_bytes());
         }
         let mut built_leaves = 0u32;
-        let leaves = crate::guard::opt_slice(leaf, nleaf.max(0) as usize);
         for &lf in leaves {
             let c = &cslice[lf as usize];
             if !c.ready || c.key.is_null() {
@@ -520,49 +513,46 @@ pub unsafe fn sift_cdsets_build(
         Ok(())
     }
 }
-pub unsafe fn sift_cdsets_leaves(
-    s: Option<F1SchemaView<'_>>,
-    b: *const u8,
-    len: u32,
-    cal: &mut c_int,
-    leaf: *mut c_int,
-) -> c_int {
-    unsafe {
-        let Some(sr) = s else { return -1 };
-        if b.is_null() || leaf.is_null() || len < 16 {
-            return -1;
-        }
-        let raw = crate::guard::opt_slice(b, len as usize);
-        let nleaf = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
-        let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
-        let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
-        let mbytes = u64::from(nmonths) * 8;
-        if nleaf == 0 || nmonths == 0 || mbytes > u64::from(len) - 16 || cal_id >= (sr.ncols() as u32) {
-            return -1;
-        }
-        *cal = cal_id as i32;
-        let leaf_sl = crate::guard::opt_slice_mut(leaf, nleaf as usize);
-        let (mut at, mut prev) = (16u64 + mbytes, -1i32);
-        for (i, dst) in leaf_sl.iter_mut().enumerate() {
-            if at + 16 > u64::from(len) {
-                return -1;
-            }
-            let o = at as usize;
-            let lf = u32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
-            let nwords = u32::from_le_bytes([raw[o + 4], raw[o + 5], raw[o + 6], raw[o + 7]]);
-            let bytes = u64::from(nmonths) * u64::from(nwords) * 8;
-            if nwords == 0
-                || bytes > u64::from(len) - at - 16
-                || lf >= (sr.ncols() as u32)
-                || !sift_cdsets_leaf_ok(s, lf as i32)
-                || (i > 0 && (lf as i32) <= prev)
-            {
-                return -1;
-            }
-            at += 16 + bytes;
-            prev = lf as i32;
-            *dst = lf as i32;
-        }
-        if at == u64::from(len) { nleaf as i32 } else { -1 }
+pub fn sift_cdsets_leaves(s: Option<F1SchemaView<'_>>, raw: &[u8], cal: &mut c_int, leaf: &mut [c_int]) -> c_int {
+    let Some(sr) = s else { return -1 };
+    let len = raw.len() as u32;
+    if len < 16 {
+        return -1;
     }
+    let nleaf = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+    let nmonths = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
+    let cal_id = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
+    let mbytes = u64::from(nmonths) * 8;
+    if nleaf == 0
+        || nmonths == 0
+        || (nleaf as usize) > leaf.len()
+        || mbytes > u64::from(len) - 16
+        || cal_id >= (sr.ncols() as u32)
+    {
+        return -1;
+    }
+    *cal = cal_id as i32;
+    let leaf_sl = &mut leaf[..nleaf as usize];
+    let (mut at, mut prev) = (16u64 + mbytes, -1i32);
+    for (i, dst) in leaf_sl.iter_mut().enumerate() {
+        if at + 16 > u64::from(len) {
+            return -1;
+        }
+        let o = at as usize;
+        let lf = u32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
+        let nwords = u32::from_le_bytes([raw[o + 4], raw[o + 5], raw[o + 6], raw[o + 7]]);
+        let bytes = u64::from(nmonths) * u64::from(nwords) * 8;
+        if nwords == 0
+            || bytes > u64::from(len) - at - 16
+            || lf >= (sr.ncols() as u32)
+            || !sift_cdsets_leaf_ok(s, lf as i32)
+            || (i > 0 && (lf as i32) <= prev)
+        {
+            return -1;
+        }
+        at += 16 + bytes;
+        prev = lf as i32;
+        *dst = lf as i32;
+    }
+    if at == u64::from(len) { nleaf as i32 } else { -1 }
 }

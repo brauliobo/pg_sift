@@ -314,7 +314,11 @@ unsafe fn colb_alloc(
             r.ncut = nc;
             r.key_cut = nc > 0;
             let scols = r.scope_cols.add(scope as usize * crate::pagg::types::SIFT_COL_MAX_COLS);
-            sift_cpagg_spec_keep(r.pagg, F1SchemaView::from_ptr(r.schema), scols);
+            sift_cpagg_spec_keep(
+                &mut *r.pagg,
+                F1SchemaView::from_ptr(r.schema),
+                sift_pg_base::guard::opt_slice(scols, (&*r.schema).ncols()),
+            );
             scope_leaf = *r.scope_leaf.add(scope as usize);
         }
         let pagecxt = mcxt_create(cxt, c"sift_col build page", false)?;
@@ -464,7 +468,10 @@ pub(crate) unsafe fn colb_begin(
             b.nscope = b.r.nscope;
             b.metagen = true;
             b.sfill = sift_rs_scope_fill_begin(
-                b.index.cast::<sift_abi::HostRel>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostRel = b.index;
+                    _h.as_ref()
+                },
                 sift_pg_base::pg::context(b.cxt),
                 b.share,
             )?;

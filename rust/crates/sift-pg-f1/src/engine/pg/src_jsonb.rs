@@ -72,7 +72,9 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const S
 pub unsafe fn sift_f1_src_tid_narrow(s: &mut SiftF1SrcC, b: &mut SiftAggBatchC) -> bool {
     unsafe {
         if b.mask != s.mask.as_ptr() {
-            sift_rs_eng_init_batch_mask(s.mask.as_mut_ptr(), c_int::from(b.n), b.mask);
+            let words = (b.n as usize).div_ceil(64);
+            let prev = (!b.mask.is_null()).then(|| sift_pg_base::guard::opt_slice(b.mask, words));
+            sift_rs_eng_init_batch_mask(&mut s.mask, c_int::from(b.n), prev);
         }
         b.mask = s.mask.as_ptr();
         let n = usize::from(b.n);

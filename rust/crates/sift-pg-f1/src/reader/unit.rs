@@ -132,7 +132,7 @@ pub(crate) unsafe fn f1_unit_agg_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut a, mut ok) = (SiftCAggC::default(), false);
-        (sift_rs_col_unit_agg(unit, col, &mut a, &mut ok))?;
+        sift_rs_col_unit_agg(&*unit, col, &mut a, &mut ok)?;
         if !ok {
             return Ok(false);
         }
@@ -179,7 +179,7 @@ pub(crate) unsafe fn f1_unit_hist_impl(
         let mut d: SiftCHistDimC = FromZeros::new_zeroed();
         let mut dict: SiftColDictC = FromZeros::new_zeroed();
         let mut ok = false;
-        sift_rs_col_unit_hist(unit, col, sift_pg_base::pg::context(mcxt.as_ptr()), &cn, &mut d, &mut dict, &mut ok)?;
+        sift_rs_col_unit_hist(unit, col, mcxt, Some(&cn), &mut d, Some(&mut dict), &mut ok)?;
         if !ok {
             return Ok(false);
         }
@@ -207,22 +207,14 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut cn = SiftCRollupNeedC::default();
-        let cn_ptr = need.map_or(ptr::null(), |need| {
-            cube_need(need, col_of_leaf, true, &mut cn);
-            ptr::from_ref(&cn)
+        let cn_opt = need.as_ref().map(|n| {
+            cube_need(n, col_of_leaf, true, &mut cn);
+            &cn
         });
         let mut c: SiftCRollupC = FromZeros::new_zeroed();
         let mut dict: [SiftColDictC; SIFT_SRC_MAX_RDIMS] = FromZeros::new_zeroed();
         let mut ok = false;
-        sift_rs_col_unit_rollup(
-            unit,
-            list,
-            sift_pg_base::pg::context(mcxt.as_ptr()),
-            cn_ptr,
-            &mut c,
-            dict.as_mut_ptr(),
-            &mut ok,
-        )?;
+        sift_rs_col_unit_rollup(&*unit, list, &*mcxt.as_ptr(), cn_opt, &mut c, &mut dict, &mut ok)?;
         if !ok {
             return Ok(false);
         }
@@ -268,7 +260,7 @@ pub(crate) unsafe fn f1_unit_presence_impl(
     p: &mut MaybeUninit<SiftSrcPresenceC>,
 ) -> Result<bool, SiftError> {
     let mut has = false;
-    unsafe { col_unit_src_presence(unit, col, sift_pg_base::pg::context(mcxt.as_ptr()), p.as_mut_ptr(), &mut has) }?;
+    unsafe { col_unit_src_presence(unit, col, mcxt, p.write(SiftSrcPresenceC::default()), &mut has) }?;
     Ok(has)
 }
 pub(crate) unsafe fn f1_seg_hist_impl(

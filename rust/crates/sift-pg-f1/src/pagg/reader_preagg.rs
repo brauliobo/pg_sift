@@ -40,11 +40,7 @@ pub struct SiftSrcPreaggC {
     pub rollup: [SiftSrcPreaggRollupC; SIFT_SRC_MAX_ROLLUPS],
 }
 sift_pg_base::from_zeros!(SiftSrcPreaggC);
-pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrcPreaggC) {
-    // SAFETY: caller passes null or valid `SiftCPaggSpecC` and `SiftSrcPreaggC`.
-    let (Some(sp), Some(out)) = (unsafe { (spec.as_ref(), pa.as_mut()) }) else {
-        return;
-    };
+pub fn sift_src_preagg_spec(sp: &SiftCPaggSpecC, out: &mut SiftSrcPreaggC) {
     out.aggs = true;
     if sp.off {
         return;

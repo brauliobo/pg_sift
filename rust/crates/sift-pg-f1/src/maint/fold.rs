@@ -30,14 +30,14 @@ unsafe fn fold_due(index: &HostRel) -> Result<bool, SiftError> {
     }
     #[cfg(feature = "testing")]
     super::SIFT_COL_FOLD_COUNTS.fetch_add(1, Ordering::Relaxed);
-    let (mut marks, horizon) = unsafe { due_marks(&*log.cast())? };
+    let (mut marks, horizon) = unsafe { due_marks(&*log)? };
     let (foldable, foldable_dv) = count_foldable(&mut marks, horizon)?;
     let due = foldable + foldable_dv > 0 && fold_pays(paid, foldable, foldable_dv, rows);
     unsafe { crate::leaf::pg::fold_due(log, foldable, foldable_dv, due) };
     Ok(due)
 }
-unsafe fn dv_fold(index: &HostRel, log: *mut HostF1Log, horizon: u32) -> Result<u64, SiftError> {
-    let Some(mut marks) = (unsafe { dv_marks(&*log.cast())? }) else {
+unsafe fn dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64, SiftError> {
+    let Some(mut marks) = (unsafe { dv_marks(log)? }) else {
         return Ok(0);
     };
     let newest = newest_record_xid(&mut marks, horizon, |xid| Ok(committed(xid)))?;
@@ -51,12 +51,6 @@ pub unsafe fn sift_rs_col_fold_due(index: *mut HostRel, out_due: *mut bool) -> R
     unsafe { *out_due = fold_due(&*index)? };
     Ok(())
 }
-pub unsafe fn sift_rs_col_dv_fold(
-    index: &HostRel,
-    log: *mut HostF1Log,
-    horizon: u32,
-    out_cleared: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe { *out_cleared = dv_fold(&*index.as_ptr(), log, horizon)? };
-    Ok(())
+pub unsafe fn sift_rs_col_dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64, SiftError> {
+    unsafe { dv_fold(index, log, horizon) }
 }

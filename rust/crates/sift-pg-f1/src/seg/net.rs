@@ -299,15 +299,13 @@ pub(crate) unsafe fn net_unit(
         }
         let built = sift_cpagg_cube_like(
             F1SchemaView::from_ptr(seg.schema),
-            pcol.as_ptr(),
+            &pcol,
             nl,
-            cb,
-            clen,
-            eb_ptr,
-            elen,
+            crate::guard::opt_slice(cb, clen as usize),
+            crate::guard::opt_slice(eb_ptr, elen as usize),
             i32::from(seg.entry.format),
-            ptr::from_mut(cube).cast(),
-            ptr::from_mut(ecube).cast(),
+            &mut *ptr::from_mut(cube).cast(),
+            Some(&mut *ptr::from_mut(ecube).cast()),
         );
         drop(val_vecs);
         drop(null_vecs);

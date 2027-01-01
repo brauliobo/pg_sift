@@ -333,13 +333,7 @@ pub(super) fn cube(seg: Segment<'_>, u: u64) -> Result<Option<crate::seg::blob::
 }
 
 pub(super) fn zone_point(c: i64, segs: &[Segment<'_>], units: u64) -> Result<Option<f64>, SiftError> {
-    let (mut pt, mut ok) = (0.0f64, false);
-    let raw: Vec<_> = segs.iter().map(|s| s.as_ptr()).collect();
-    // SAFETY: the owners keep all segments open for this call.
-    unsafe {
-        sift_rs_col_zone_point(raw.as_ptr(), segs.len() as c_int, c as c_int, units as i64, &mut pt, &mut ok)?;
-    }
-    Ok(ok.then_some(pt))
+    sift_rs_col_zone_point(segs, c as c_int, units as i64)
 }
 
 pub fn selection_unit(a: &mut SiftSrcSelC, cu: &mut SiftColUnitC) -> Result<Option<u32>, SiftError> {

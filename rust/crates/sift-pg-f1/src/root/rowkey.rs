@@ -10,6 +10,7 @@ use core::sync::atomic::Ordering;
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::guard::opt_cstr_bytes as cstr_bytes;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Tuplestorestate;
@@ -202,19 +203,16 @@ pub(crate) fn dead_share_reset_impl() {
 pub(crate) fn dead_share_get_impl(
     heap_oid: u32,
     uoid: u32,
-    old_rows: *mut c_void,
+    old_rows: Option<PgRef<'_, c_void>>,
     cid: u32,
     sub: u32,
-    out_keys: &mut *const u64,
-    out_n: &mut c_int,
-) -> bool {
+) -> Option<&'static [u64]> {
+    let old_rows = old_rows.map_or(ptr::null_mut(), PgRef::as_ptr);
     let ds = unsafe { &*DEAD_SHARE.as_ptr() };
     if ds.whole && ds.heap == heap_oid && ds.uoid == uoid && ds.old == old_rows && ds.cid == cid && ds.sub == sub {
-        *out_keys = ds.keys.as_ptr();
-        *out_n = ds.keys.len() as i32;
-        return true;
+        return Some(&ds.keys);
     }
-    false
+    None
 }
 pub(crate) fn dead_share_begin_impl() -> Result<(), SiftError> {
     unsafe {
@@ -235,12 +233,19 @@ pub(crate) fn dead_share_push_impl(key: u64) -> bool {
     ds.keys.push(key);
     true
 }
-pub(crate) fn dead_share_finish_impl(keep: bool, heap_oid: u32, uoid: u32, old_rows: *mut c_void, cid: u32, sub: u32) {
+pub(crate) fn dead_share_finish_impl(
+    keep: bool,
+    heap_oid: u32,
+    uoid: u32,
+    old_rows: Option<PgRef<'_, c_void>>,
+    cid: u32,
+    sub: u32,
+) {
     let ds = unsafe { &mut *DEAD_SHARE.as_ptr() };
     if keep && heap_oid != INVALID_OID {
         ds.heap = heap_oid;
         ds.uoid = uoid;
-        ds.old = old_rows;
+        ds.old = old_rows.map_or(ptr::null_mut(), PgRef::as_ptr);
         ds.cid = cid;
         ds.sub = sub;
         ds.whole = true;
@@ -337,10 +342,9 @@ pub unsafe fn sift_col_row_key_check(index: &sift_abi::HostRel) {
             let heap = sift_pg_base::pg::OpenRel::from_open(r_hb.p1.cast())
                 .ok_or_else(|| sift_host::SiftError::invariant("row key heap did not open"))?;
             let res = (|| -> Result<(), SiftError> {
-                let mut rk_vec = cstr_bytes(opt_str(index, 0)).to_vec();
-                rk_vec.push(0);
+                let rk = core::ffi::CStr::from_ptr(opt_str(index, 0));
                 let repack = repack_copy_impl(&heap)?;
-                rk_check_column_rs(&heap, index, rk_vec.as_ptr().cast(), false, repack)
+                rk_check_column_rs(&heap, index, rk, false, repack)
             })();
             drop(heap);
             res
@@ -388,8 +392,9 @@ pub(crate) unsafe fn row_key_prepare_impl(
             return Ok(());
         }
         let repack = repack_copy_impl(heap)?;
-        rk_check_column_rs(heap, index, rk_cstr.as_ptr().cast(), true, repack)?;
-        rk_add_point_tid_rs(index, rk_cstr.as_ptr().cast())
+        let rk_c = core::ffi::CStr::from_bytes_with_nul(&rk_cstr).unwrap_or(c"");
+        rk_check_column_rs(heap, index, rk_c, true, repack)?;
+        rk_add_point_tid_rs(index, rk_c)
     }
 }
 pub unsafe extern "C" fn sift_col_index_attno_in(
@@ -420,7 +425,7 @@ pub(crate) unsafe fn sift_col_track_old_keys(
     index: &sift_abi::HostRel,
     heap: &sift_abi::HostRel,
     old_rel: &sift_abi::HostRel,
-    old_rows: *mut Tuplestorestate,
+    old_rows: Option<PgRef<'_, Tuplestorestate>>,
     tombstone: bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -428,7 +433,7 @@ pub(crate) unsafe fn sift_col_track_old_keys(
             index: index.as_ptr(),
             heap: heap.as_ptr(),
             old_rel: old_rel.as_ptr().cast(),
-            old_rows: old_rows.cast(),
+            old_rows: old_rows.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
             cid: stmt_cid_impl()?,
             sub: xid_op(2)?,
             tombstone,

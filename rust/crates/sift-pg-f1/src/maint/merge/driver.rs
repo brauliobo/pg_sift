@@ -29,7 +29,9 @@ use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftDirSnapshot;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::root::range::SiftBound;
 const SIFT_MERGE_ENTRIES_FANIN: c_int = 32;
 pub(crate) const MERGE_GOAL_REWRITE: c_int = 3;
@@ -65,18 +67,13 @@ pub(crate) fn dir_read(
     let c = merge::directory(index, col_dir)?;
     Ok((c.snapshot, c.segments.cast(), c.count as c_int, c.snapshot))
 }
-pub(crate) fn dir_free(snap: Option<&sift_abi::HostSnap>) {
-    unsafe { crate::col::pg_prim::sift_cpg_dir_free(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()) };
-}
-fn use_partitions(segs: *const SiftSegEntry, nsegs: c_int, env: &MrgEnv) {
-    unsafe {
-        sift_rs_maint_use_partitions(
-            opt_slice(segs, nsegs.max(0) as usize),
-            env.vac_cap,
-            env.vac_limit_mb,
-            env.maint_mem,
-        );
+pub(crate) fn dir_free(snap: Option<PgRef<'_, sift_abi::HostSnap>>) {
+    if let Some(snap) = snap {
+        unsafe { crate::col::pg_prim::sift_cpg_dir_free(snap.as_ptr().cast()) };
     }
+}
+fn use_partitions(segs: &[SiftSegEntry], env: &MrgEnv) {
+    sift_rs_maint_use_partitions(segs, env.vac_cap, env.vac_limit_mb, env.maint_mem);
 }
 pub(crate) fn par_bytes() -> u64 {
     #[cfg(feature = "testing")]
@@ -98,22 +95,16 @@ pub(crate) fn pass_limit(env: &MrgEnv) -> u64 {
     }
     (env.maint_mem as u64) * 16
 }
-fn buf_share_due(index: &HostRel, segs: *const SiftSegEntry, nsegs: c_int, rows: u64) -> Result<bool, SiftError> {
+fn buf_share_due(index: &HostRel, segs: &[SiftSegEntry], rows: u64) -> Result<bool, SiftError> {
     let mut buf = 0u64;
-    unsafe { sift_rs_maint_buf_rows(index, opt_slice(segs, nsegs.max(0) as usize), &mut buf) }?;
+    unsafe { sift_rs_maint_buf_rows(index, segs, &mut buf) }?;
     let pct = f64::from_bits(SIFT_COL_AUTO_MERGE_BUFFER_PCT.load(Ordering::Relaxed));
     Ok(buf > 0 && (buf as f64) * 100.0 > pct * ((rows + buf) as f64))
 }
 fn is_ov_entry(e: &SiftSegEntry) -> bool {
     e.kind == SIFT_SEG_IMMUTABLE && (e.flags & (SIFT_SEG_SCOPE | SIFT_SEG_UNIT)) == 0 && !sift_rs_maint_is_partition(e)
 }
-fn clean_apart(
-    index: &HostRel,
-    snap_nsegs: c_int,
-    sel: *const SiftSegEntry,
-    n: c_int,
-    vac_cap: u64,
-) -> Result<bool, SiftError> {
+fn clean_apart(index: &HostRel, snap_nsegs: c_int, sel: &[SiftSegEntry], vac_cap: u64) -> Result<bool, SiftError> {
     unsafe {
         if snap_nsegs > SIFT_MERGE_ENTRIES_FANIN {
             return Ok(false);
@@ -121,7 +112,7 @@ fn clean_apart(
         let c = merge::segment_context()?;
         let scx = c.cast::<HostMemCtx>();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-        let apart = orch::clean_apart(index, scx, opt_slice(sel, n.max(0) as usize), vac_cap);
+        let apart = orch::clean_apart(index, &*scx, sel, vac_cap);
         drop(_old_mcxt);
         let _ = host_mcxt_delete(scx);
         apart
@@ -139,9 +130,9 @@ fn close_view_segs(v: &RewriteViewC) -> Result<(), SiftError> {
 }
 fn pick_big_overlays_impl(
     index: &HostRel,
-    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
+    snap: PgRef<'_, CSiftDirSnapshot>,
     env: &MrgEnv,
-    sel: *mut SiftSegEntry,
+    sel: &mut [SiftSegEntry],
 ) -> Result<c_int, SiftError> {
     unsafe {
         if MAINT_PART_KB.load(Ordering::Relaxed) == 0
@@ -151,10 +142,10 @@ fn pick_big_overlays_impl(
         {
             return Ok(0);
         }
-        let ac = merge::allocate(c"sift_col big overlay pick".as_ptr().cast(), 0, 0, false)?;
+        let ac = merge::allocate_context(c"sift_col big overlay pick", 0, false)?;
         let cx = ac.allocation.cast::<HostMemCtx>();
         let res = (|| -> Result<c_int, SiftError> {
-            let vc = merge::open_view(index, snap.cast(), cx.cast())?;
+            let vc = merge::open_view(index, snap, &*cx)?;
             let v = vc.view.cast::<RewriteViewC>();
             let n = sift_rs_maint_pick_big_overlays_view(&*v, sel);
             close_view_segs(&*(v))?;
@@ -167,21 +158,20 @@ fn pick_big_overlays_impl(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_rewrite_impl(
     index: &HostRel,
-    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    snap: PgRef<'_, CSiftDirSnapshot>,
+    segs: &[SiftSegEntry],
     env: &MrgEnv,
-    sel: *mut SiftSegEntry,
+    sel: &mut [SiftSegEntry],
     cut: &mut bool,
     paced: &mut bool,
     rs: &mut RollStepC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let ac = merge::allocate(c"sift_col rewrite pick".as_ptr().cast(), 0, 0, false)?;
+        let ac = merge::allocate_context(c"sift_col rewrite pick", 0, false)?;
         let cx = ac.allocation.cast::<HostMemCtx>();
-        use_partitions(segs, nsegs, env);
+        use_partitions(segs, env);
         let res = (|| -> Result<c_int, SiftError> {
-            let vc = merge::open_view(index, snap.cast(), cx.cast())?;
+            let vc = merge::open_view(index, snap, &*cx)?;
             let v = vc.view.cast::<RewriteViewC>();
             let dir_units = vc.units;
             let v_n = ((*v).n).max(1) as usize;
@@ -197,7 +187,7 @@ pub(crate) fn pick_rewrite_impl(
                 dir_units,
                 pass_limit(env),
                 par_bytes(),
-                v,
+                &*v,
                 sel,
                 cut,
                 paced,
@@ -208,8 +198,8 @@ pub(crate) fn pick_rewrite_impl(
             p_res?;
             close_res?;
             if rs.on {
-                let bc = merge::allocate(bounded_buf.as_ptr().cast(), v_n as u64, 0, true)?;
-                rs.bounded = bc.allocation.cast();
+                let bc = merge::allocate_copy(opt_slice(bounded_buf.as_ptr().cast::<u8>(), v_n))?;
+                rs.bounded = bc.cast();
                 rs.win.bounded = rs.bounded;
             }
             Ok(nsel)
@@ -220,13 +210,13 @@ pub(crate) fn pick_rewrite_impl(
 }
 pub(crate) fn pick_merge_impl(
     index: &HostRel,
-    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    snap: PgRef<'_, CSiftDirSnapshot>,
+    segs: &[SiftSegEntry],
     force: bool,
     env: &MrgEnv,
-    sel: *mut SiftSegEntry,
+    sel: &mut [SiftSegEntry],
 ) -> Result<c_int, SiftError> {
+    let nsegs = segs.len() as c_int;
     unsafe {
         let p_workers = 1 + if maint_after_build.load(Ordering::Relaxed) {
             maint_merge_workers.load(Ordering::Relaxed)
@@ -236,14 +226,11 @@ pub(crate) fn pick_merge_impl(
         .max(0) as usize;
         let par_budget = merge::environment(index, p_workers as i64)?.maint_mem;
         let fan = ((par_budget * 2 / 5 / MERGE_PER_INPUT_BYTES).max(2).min(env.fanin_limit)) as c_int;
-        use_partitions(segs, nsegs, env);
+        use_partitions(segs, env);
         MAINT_FORCE_BOUNDED.store(false, Ordering::Relaxed);
         let wm_kb = (env.maint_mem / 1024) as c_int;
-        let merge_pick = |s_ptr: *mut c_void, frc: bool, dead: bool| -> Result<c_int, SiftError> {
-            Ok(merge::pick(index, s_ptr, frc, sel.cast(), dead)? as c_int)
-        };
         if force {
-            let mut n = merge_pick(snap.cast(), true, false)?;
+            let mut n = merge::pick(index, snap, true, sel, false)? as c_int;
             if n > 0 {
                 let kc = env.is_index && env.key_cut;
                 let kb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
@@ -254,8 +241,7 @@ pub(crate) fn pick_merge_impl(
                 };
                 let min_ok = sift_rs_maint_force_min_ok(
                     index,
-                    opt_slice(sel, n.max(0) as usize),
-                    n,
+                    &sel[..n.max(0) as usize],
                     kb * 1024,
                     kc,
                     sift_cpg_mrg_mostly_dead_cb,
@@ -264,13 +250,11 @@ pub(crate) fn pick_merge_impl(
                     let all_p = if !kc {
                         true
                     } else {
-                        let dc = merge::directory_parts(index, snap.cast())?;
+                        let dc = merge::directory_parts(index, snap)?;
                         sift_rs_maint_all_part(
-                            sel,
-                            n,
+                            &sel[..n.max(0) as usize],
                             dc.entries.cast::<SiftSegEntry>(),
-                            dc.parts.cast::<SiftDirPartC>(),
-                            dc.count as c_int,
+                            opt_slice(dc.parts.cast::<SiftDirPartC>(), dc.count.max(0) as usize),
                         )
                     };
                     if all_p {
@@ -279,30 +263,30 @@ pub(crate) fn pick_merge_impl(
                 }
             }
             if n > fan {
-                n = sift_rs_maint_cheapest_window(sel, n, fan);
+                n = sift_rs_maint_cheapest_window(&mut sel[..n.max(0) as usize], fan);
                 MAINT_FORCE_BOUNDED.store(true, Ordering::Relaxed);
             }
-            if n > 0 && sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n) {
+            if n > 0 && sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize]) {
                 return Ok(0);
             }
             return Ok(n);
         }
         let mut n;
         if MAINT_PART_KB.load(Ordering::Relaxed) == 0 {
-            n = merge_pick(snap.cast(), false, false)?;
+            n = merge::pick(index, snap, false, sel, false)? as c_int;
             if n > 0
-                && (sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n)
-                    || clean_apart(index, nsegs, sel, n, env.vac_cap)?)
+                && (sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize])
+                    || clean_apart(index, nsegs, &sel[..n.max(0) as usize], env.vac_cap)?)
             {
-                n = merge_pick(snap.cast(), false, true)?;
+                n = merge::pick(index, snap, false, sel, true)? as c_int;
             }
         } else {
-            let dc = merge::directory_parts(index, snap.cast())?;
+            let dc = merge::directory_parts(index, snap)?;
             let ents = dc.entries.cast::<SiftSegEntry>();
             let parts = dc.parts.cast::<SiftDirPartC>();
             let (np, pol_ptr) = (dc.count as c_int, dc.policy);
             let nh = if np > 0 { (*parts).first } else { 0 };
-            let cc = merge::copy_directory(snap.cast())?;
+            let cc = merge::copy_directory(snap)?;
             let ov = cc.copy;
             let ov_segs = cc.segments.cast::<SiftSegEntry>();
             let ov_nsegs_p = cc.count.cast::<c_int>();
@@ -318,52 +302,47 @@ pub(crate) fn pick_merge_impl(
                 }
                 *ov_nsegs_p = k;
             }
-            let pick_res = merge_pick(ov, false, false);
-            dir_free(ov.cast::<sift_abi::HostSnap>().as_ref());
-            n = pick_res?;
+            let ov_ref = PgRef::from_raw(ov.cast()).ok_or_else(|| SiftError::invariant("missing overlay dir"))?;
+            let pick_res = merge::pick(index, ov_ref, false, sel, false);
+            dir_free(PgRef::from_raw(ov.cast()));
+            n = pick_res? as c_int;
             if n == 0 && np > 0 {
                 let last_p = &*parts.add((np - 1) as usize);
-                let m = last_p.first + last_p.n - nh;
+                let m = (last_p.first + last_p.n - nh) as usize;
                 n = sift_rs_maint_pick_ov_runs(
-                    ents.add(nh as usize),
-                    m as c_int,
+                    opt_slice(ents.add(nh as usize), m),
                     SIFT_MERGE_FANIN,
                     SIFT_MERGE_ENTRIES_FANIN,
-                    pol_ptr,
+                    &*pol_ptr.cast(),
                     sift_cpg_mrg_same_tier_cb,
                     sel,
                 );
             }
             if n == 0
-                || { sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n) }
-                || clean_apart(index, nsegs, sel, n, env.vac_cap)?
+                || sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize])
+                || clean_apart(index, nsegs, &sel[..n.max(0) as usize], env.vac_cap)?
             {
                 let nb = pick_big_overlays_impl(index, snap, env, sel)?;
-                n = if nb > 0 { nb } else { merge_pick(snap.cast(), false, true)? };
+                n = if nb > 0 { nb } else { merge::pick(index, snap, false, sel, true)? as c_int };
             }
         }
-        Ok(if n > fan { sift_rs_maint_cheapest_window(sel, n, fan) } else { n })
+        Ok(if n > fan { sift_rs_maint_cheapest_window(&mut sel[..n.max(0) as usize], fan) } else { n })
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn merge_switch_impl(
     index: &HostRel,
-    in_segs: *const SiftSegEntry,
-    n: c_int,
-    out_segs: *const SiftSegEntry,
-    nout: c_int,
+    in_segs: &[SiftSegEntry],
+    out_segs: &[SiftSegEntry],
     start: i64,
     pf: c_int,
     pn: c_int,
-    lo0: *const SiftBound,
-    known: *const [u8; SIFT_BOUND_BYTES],
+    lo0: Option<&SiftBound>,
+    known: Option<&[[u8; SIFT_BOUND_BYTES]]>,
 ) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
     let pn = if crate::maint::sift_test_col_record_partitions.load(Ordering::Relaxed) { pn } else { 0 };
-    let mut docs: i64 = 0;
-    for i in 0..(nout.max(0) as usize) {
-        docs += unsafe { (*out_segs.add(i)).ndocs } as i64;
-    }
+    let docs: i64 = out_segs.iter().map(|e| e.ndocs as i64).sum();
     let mut lo = vec![[0u8; SIFT_BOUND_BYTES]; (pn.max(1)) as usize];
     if pn > 0 {
         let mcxt = unsafe { sift_cpg_mcxt_current() };
@@ -371,40 +350,29 @@ pub(crate) fn merge_switch_impl(
             sift_rs_maint_switch_bounds(
                 &*index.as_ptr(),
                 sift_pg_base::pg::context(mcxt),
-                out_segs,
+                out_segs.as_ptr(),
                 pf,
                 pn,
-                lo0,
-                known,
+                lo0.map_or(ptr::null(), ptr::from_ref),
+                known.map_or(ptr::null(), <[[u8; SIFT_BOUND_BYTES]]>::as_ptr),
                 lo.as_mut_ptr(),
             )
         }?;
     }
-    merge::commit_inputs(
-        index,
-        in_segs.cast(),
-        i64::from(n),
-        out_segs.cast(),
-        i64::from(nout),
-        start,
-        docs,
-        i64::from(pf),
-        i64::from(pn),
-        lo.as_mut_ptr().cast(),
-    )?;
-    if nout >= n {
+    merge::commit_inputs(index, in_segs, out_segs, start, docs, i64::from(pf), i64::from(pn), &lo)?;
+    if out_segs.len() >= in_segs.len() {
         let env = read_env(index)?;
-        unsafe { sift_rs_maint_segs_settle(env.relid, (env.maint_mem / 1024) as c_int, out_segs, nout) };
+        sift_rs_maint_segs_settle(env.relid, (env.maint_mem / 1024) as c_int, out_segs);
     }
     Ok(())
 }
 fn scope_pick_impl(
     index: &HostRel,
-    all_snap: *mut c_void,
+    all_snap: PgRef<'_, CSiftDirSnapshot>,
     s: c_int,
     force: bool,
     env: &MrgEnv,
-    sel: *mut SiftSegEntry,
+    sel: &mut [SiftSegEntry],
 ) -> Result<c_int, SiftError> {
     unsafe {
         let fc = merge::scope_family(index, i64::from(s), all_snap, false)?;
@@ -415,14 +383,15 @@ fn scope_pick_impl(
         if !force {
             *fam_nsegs = keep_overlays(opt_slice_mut(fam_segs, (*fam_nsegs).max(0) as usize)) as c_int;
         }
-        let mut n = merge::pick(index, fam, force, sel.cast(), false)
-            .inspect_err(|_| dir_free(fam.cast::<sift_abi::HostSnap>().as_ref()))? as c_int;
+        let fam_ref = PgRef::from_raw(fam.cast()).ok_or_else(|| SiftError::invariant("missing scope family"))?;
+        let mut n = merge::pick(index, fam_ref, force, sel, false)
+            .inspect_err(|_| dir_free(PgRef::from_raw(fam.cast())))? as c_int;
         let wm_kb = (env.maint_mem / 1024) as c_int;
         if force && n > 1 {
-            let settled = sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n);
+            let settled = sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize]);
             let mut ap = settled;
             if !ap {
-                let ScopeChain { bytes, rows, runs, chained } = scope_chain(index, opt_slice(sel, n as usize), leaf)?;
+                let ScopeChain { bytes, rows, runs, chained } = scope_chain(index, &sel[..n as usize], leaf)?;
                 if chained {
                     let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
                     let pb = if pkb > 0 { (pkb as u64) * 1024 } else { 0 };
@@ -432,19 +401,19 @@ fn scope_pick_impl(
             if ap {
                 n = 0;
             }
-        } else if !force && n > 1 && sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n) {
-            let picked = merge::pick(index, fam, false, sel.cast(), true);
-            dir_free(fam.cast::<sift_abi::HostSnap>().as_ref());
+        } else if !force && n > 1 && sift_rs_maint_merge_settled(env.relid, wm_kb, &sel[..n.max(0) as usize]) {
+            let picked = merge::pick(index, fam_ref, false, sel, true);
+            dir_free(PgRef::from_raw(fam.cast()));
             return Ok(picked? as c_int);
         }
-        dir_free(fam.cast::<sift_abi::HostSnap>().as_ref());
+        dir_free(PgRef::from_raw(fam.cast()));
         Ok(n)
     }
 }
 fn scope_chain(index: &HostRel, sel: &[SiftSegEntry], leaf: c_int) -> Result<ScopeChain, SiftError> {
     let scx = merge::segment_context()?.cast::<HostMemCtx>();
     unsafe {
-        let chain = orch::scope_chain(index, scx, sel, leaf);
+        let chain = orch::scope_chain(index, &*scx, sel, leaf);
         let _ = host_mcxt_delete(scx);
         chain
     }
@@ -452,10 +421,11 @@ fn scope_chain(index: &HostRel, sel: &[SiftSegEntry], leaf: c_int) -> Result<Sco
 fn scope_merge_due_impl(index: &HostRel, force: bool) -> Result<bool, SiftError> {
     let env = read_env(index)?;
     let (all, _, nsegs, _) = dir_read(index, false)?;
+    let all_ref = unsafe { PgRef::from_raw(all.cast()) }.ok_or_else(|| SiftError::invariant("missing dir snapshot"))?;
     let mut sel = vec![SiftSegEntry::default(); (nsegs.max(1)) as usize];
     let mut due = false;
     for s in 0..env.nscope {
-        let r = scope_pick_impl(index, all, s, force, &env, sel.as_mut_ptr());
+        let r = scope_pick_impl(index, all_ref, s, force, &env, &mut sel);
         match r {
             Ok(n) if n > 0 => {
                 due = true;
@@ -463,26 +433,27 @@ fn scope_merge_due_impl(index: &HostRel, force: bool) -> Result<bool, SiftError>
             }
             Ok(_) => {}
             Err(e) => {
-                dir_free(unsafe { all.cast::<sift_abi::HostSnap>().as_ref() });
+                dir_free(unsafe { PgRef::from_raw(all.cast()) });
                 return Err(e);
             }
         }
     }
-    dir_free(unsafe { all.cast::<sift_abi::HostSnap>().as_ref() });
+    dir_free(unsafe { PgRef::from_raw(all.cast()) });
     Ok(due)
 }
 pub(crate) fn scope_merge_step_impl(index: &HostRel, force: bool) -> Result<bool, SiftError> {
     let env = read_env(index)?;
     let (all, _, nsegs, _) = dir_read(index, false)?;
+    let all_ref = unsafe { PgRef::from_raw(all.cast()) }.ok_or_else(|| SiftError::invariant("missing dir snapshot"))?;
     let mut sel = vec![SiftSegEntry::default(); (nsegs.max(1)) as usize];
     let mut prog = false;
     let res = (|| -> Result<(), SiftError> {
         for s in 0..env.nscope {
-            let n = scope_pick_impl(index, all, s, force, &env, sel.as_mut_ptr())?;
+            let n = scope_pick_impl(index, all_ref, s, force, &env, &mut sel)?;
             if n == 0 {
                 continue;
             }
-            let fc = merge::scope_family(index, i64::from(s), all, true)?;
+            let fc = merge::scope_family(index, i64::from(s), all_ref, true)?;
             let leaf = fc.leaf as c_int;
             prog = !scope_chain(index, &sel[..n as usize], leaf)?.chained;
             #[cfg(feature = "testing")]
@@ -503,7 +474,7 @@ pub(crate) fn scope_merge_step_impl(index: &HostRel, force: bool) -> Result<bool
         }
         Ok(())
     })();
-    dir_free(unsafe { all.cast::<sift_abi::HostSnap>().as_ref() });
+    dir_free(unsafe { PgRef::from_raw(all.cast()) });
     res?;
     Ok(prog)
 }
@@ -512,8 +483,13 @@ pub unsafe fn sift_rs_maint_wbuf_read_due_idx(index: *mut HostRel, out_due: *mut
         let idx = &*index;
         let env = read_env(idx)?;
         let (snap, segs, nsegs, meta) = dir_read(idx, false)?;
-        let due = wbuf_read_due(idx, meta, opt_slice(segs, nsegs.max(0) as usize), f64::from(env.unit_limit) / 4.0);
-        dir_free(snap.cast::<sift_abi::HostSnap>().as_ref());
+        let due = wbuf_read_due(
+            idx,
+            PgRef::from_raw(meta.cast_mut()),
+            opt_slice(segs, nsegs.max(0) as usize),
+            f64::from(env.unit_limit) / 4.0,
+        );
+        dir_free(PgRef::from_raw(snap.cast()));
         *out_due = due?;
         Ok(())
     }
@@ -524,45 +500,45 @@ pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
 ) -> Result<(), sift_host::SiftError> {
     let idx = unsafe { &*index.as_ptr() };
     let (snap, segs, nsegs, _) = dir_read(idx, false)?;
+    let segs_sl = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
     let mut rows = 0u64;
-    for e in unsafe { opt_slice(segs, nsegs.max(0) as usize) } {
+    for e in segs_sl {
         if e.kind == SIFT_SEG_IMMUTABLE {
             rows += e.ndocs;
         }
     }
-    let res = buf_share_due(idx, segs, nsegs, rows);
-    dir_free(unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() });
+    let res = buf_share_due(idx, segs_sl, rows);
+    dir_free(unsafe { PgRef::from_raw(snap.cast()) });
     let due = res?;
     *out_due = due;
     Ok(())
 }
-pub unsafe fn sift_rs_maint_mostly_dead_idx(
-    index: &HostRel,
-    e: *const SiftSegEntry,
-    out_dead: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_maint_mostly_dead_idx(index: &HostRel, e: &SiftSegEntry) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let env = read_env(&*index.as_ptr())?;
+        let env = read_env(index)?;
         let mcxt = sift_cpg_mcxt_current();
-        sift_rs_maint_mostly_dead(&*index.as_ptr(), e, sift_pg_base::pg::context(mcxt), env.dead_pct, out_dead)
+        let mut dead = false;
+        sift_rs_maint_mostly_dead(index, e, &*mcxt, env.dead_pct, &mut dead)?;
+        Ok(dead)
     }
 }
-pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *const c_char) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_maint_rewrite_due_idx(idx: &HostRel) -> Result<*const c_char, SiftError> {
     unsafe {
-        let idx = &*index;
         let env = read_env(idx)?;
         MAINT_PASS_BYTES.store(0, Ordering::Relaxed);
         MAINT_PASS_GEN.store(0, Ordering::Relaxed);
         MAINT_OVERLAY_ASKED.store(false, Ordering::Relaxed);
         MAINT_REDECIDED.store(false, Ordering::Relaxed);
-        let ac = merge::allocate(c"sift_col rewrite due".as_ptr().cast(), env.maint_mem as u64, 1, false)?;
+        let ac = merge::allocate_context(c"sift_col rewrite due", env.maint_mem as u64, true)?;
         let cx = ac.allocation.cast::<HostMemCtx>();
         let mt = ac.tracker;
         let (snap, segs, nsegs, _) = dir_read(idx, true)?;
-        use_partitions(segs, nsegs, &env);
+        let snap_ref = PgRef::from_raw(snap.cast()).ok_or_else(|| SiftError::invariant("missing dir snapshot"))?;
+        let segs_sl = opt_slice(segs, nsegs.max(0) as usize);
+        use_partitions(segs_sl, &env);
         let part = MAINT_PART_KB.load(Ordering::Relaxed) > 0;
         let res = (|| -> Result<*const c_char, SiftError> {
-            let vc = merge::open_view(idx, snap, cx.cast())?;
+            let vc = merge::open_view(idx, snap_ref, &*cx)?;
             let v = vc.view.cast::<RewriteViewC>();
             let v_n = (*v).n.max(1) as usize;
             let (conn_stale, ko) = ((*v).conn_stale, (*v).nkover);
@@ -573,16 +549,16 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *
                 if env.is_index && env.key_cut { env.cut_leaf } else { 0 },
                 env.max_wal_mb,
                 &*v,
-                take.as_mut_ptr(),
+                &mut take,
                 &mut ev,
                 &mut ov_ok,
             )?;
-            let ax = merge::rewrite_stats(idx, snap)?;
+            let ax = merge::rewrite_stats(idx, snap_ref)?;
             let merge::RewriteStatsResult { scans_paid, covered, shared, shared_listed } = ax;
             let ov_due = ov_ok
                 && sift_rs_maint_overlay_worth(scans_paid as f64, ev.forced, ev.n, ev.rows, ev.units, ev.sum, ev.cover);
             let RewriteTally { rows, listed, dirty, over_listed, stale } = rewrite_tally(&*v, part && env.key_cut)?;
-            let buf_due = buf_share_due(idx, segs, nsegs, rows)?;
+            let buf_due = buf_share_due(idx, segs_sl, rows)?;
             let frag = f64::from_bits(SIFT_COL_AUTO_MERGE_FRAGMENTATION.load(Ordering::Relaxed));
             let after_b = maint_after_build.load(Ordering::Relaxed);
             let why = if dirty > 0 {
@@ -613,10 +589,11 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *
             Ok(why)
         })();
         let _ = host_mcxt_delete(cx);
-        dir_free(snap.cast::<sift_abi::HostSnap>().as_ref());
+        dir_free(PgRef::from_raw(snap.cast()));
         let why = res?;
-        merge::assert_memory(mt)?;
-        *out_why = why;
-        Ok(())
+        if let Some(mt_ref) = PgRef::from_raw(mt.cast()) {
+            merge::assert_memory(mt_ref)?;
+        }
+        Ok(why)
     }
 }

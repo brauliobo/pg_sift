@@ -116,24 +116,16 @@ fn edge_leaf(b: &SiftBound) -> i64 {
     let _ = unsafe { sift_bound_comp(b, 0, &mut v) };
     v
 }
-pub(crate) unsafe fn sift_rs_maint_seg_key_range(
-    seg: *mut SiftColSegmentC,
-    leaf: c_int,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-        for u in 0..(*seg).nsb {
-            let z = leaf_zone(Segment::from_raw(seg), leaf, u)?;
-            if z.nvals != 0 {
-                lo = lo.min(z.min);
-                hi = hi.max(z.max);
-            }
+pub(crate) unsafe fn sift_rs_maint_seg_key_range(seg: Segment<'_>, leaf: c_int) -> Result<(i64, i64), SiftError> {
+    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+    for u in 0..seg.nsb {
+        let z = leaf_zone(seg, leaf, u)?;
+        if z.nvals != 0 {
+            lo = lo.min(z.min);
+            hi = hi.max(z.max);
         }
-        (*lo_out, *hi_out) = (lo, hi);
-        Ok(())
     }
+    Ok((lo, hi))
 }
 pub(crate) unsafe fn sift_rs_maint_key_meets(vr: &RewriteViewC, i: c_int) -> bool {
     let (n, ii) = (vr.len(), i as usize);
@@ -149,7 +141,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
     cut_leaf: c_int,
     max_wal_size_mb: c_int,
     vr: &RewriteViewC,
-    take: *mut bool,
+    take_sl: &mut [bool],
     ev: &mut OverlayEvC,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
@@ -160,7 +152,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             return Ok(());
         }
         let n = vr.len();
-        let (imms, segs, take_sl) = (vr.imms(), vr.segs(), opt_slice_mut(take, n));
+        let (imms, segs) = (vr.imms(), vr.segs());
         let part_kb = MAINT_PART_KB.load(Ordering::Relaxed);
         let large = imms.iter().map(|e| e.bytes).max().unwrap_or(0);
         let mut idx = Vec::with_capacity(n);
@@ -229,7 +221,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(vr: &RewriteViewC, sel: *mut SiftSegEntry) -> c_int {
+pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(vr: &RewriteViewC, sel_sl: &mut [SiftSegEntry]) -> c_int {
     unsafe {
         let n = vr.len();
         let (imms, kover) = (vr.imms(), opt_slice(vr.kover, n));
@@ -257,7 +249,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(vr: &RewriteViewC, sel
         if let Some(dp) = deepest
             && depth >= 3
         {
-            let (lod, sel_sl) = (klo[dp], opt_slice_mut(sel, n));
+            let lod = klo[dp];
             for j in 0..n {
                 if big[j] && klo[j] <= lod && lod < khi[j] {
                     sel_sl[out_n] = imms[j];
@@ -270,8 +262,8 @@ pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(vr: &RewriteViewC, sel
 }
 pub(crate) unsafe fn sift_rs_maint_roll_pick(
     vr: &RewriteViewC,
-    take: *mut bool,
-    rs: *mut RollStepC,
+    take_sl: &mut [bool],
+    rsr: &mut RollStepC,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -279,7 +271,6 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         let (imms, segs, stale, part, los) =
             (vr.imms(), vr.segs(), opt_slice(vr.stale, n), opt_slice(vr.part, n), opt_slice(vr.lo, np));
         let (klo_sl, khi_sl) = vr.key_bounds();
-        let take_sl = opt_slice_mut(take, n);
         let cur_pass = MAINT_PASS_GEN.load(Ordering::Relaxed);
         let mut pass = cur_pass;
         let mut all = cur_pass != 0 && PASS_ALL.load(Ordering::Relaxed);
@@ -305,7 +296,6 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
             *out_ok = false;
             return Ok(());
         }
-        let rsr = &mut *rs;
         rsr.first = cur_pass == 0;
         PASS_ALL.store(all, Ordering::Relaxed);
         MAINT_PASS_GEN.store(pass, Ordering::Relaxed);
@@ -363,72 +353,77 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
 }
 pub(crate) unsafe fn sift_rs_maint_mostly_dead(
     index: &HostRel,
-    e: *const SiftSegEntry,
+    ent: &SiftSegEntry,
     mcxt: &HostMemCtx,
     dead_rewrite_pct: c_int,
     out_dead: &mut bool,
 ) -> Result<(), SiftError> {
-    let index = index.as_ptr();
+    let (index, mcxt) = (index.as_ptr(), mcxt.as_ptr());
     unsafe {
-        let ent = &*e;
         if (ent.flags & SIFT_SEG_DIRTY) == 0 {
             *out_dead = false;
             return Ok(());
         }
         let mut dead = false;
-        with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), ent, mcxt, |seg| {
-            let live = live_rows(seg)?;
-            dead = if dead_rewrite_pct != 0 {
-                live.saturating_mul(100) < ent.ndocs.saturating_mul((100 - dead_rewrite_pct) as u64)
-            } else if live.saturating_mul(2) <= ent.ndocs {
-                true
-            } else {
-                let rcost = SIFT_COL_REWRITE_ROW + SIFT_COL_REWRITE_BYTE * ent.bytes / ent.ndocs.max(1);
-                let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-                let mut scan = 0u64;
-                for (u, sb) in opt_slice(seg.sbdir, seg.nsb as usize).iter().enumerate() {
-                    let u = u as u32;
-                    if !cseg_dirty_any(seg, u, 1)? {
-                        continue;
+        with_open_seg(
+            {
+                let _h: *const sift_abi::HostRel = index;
+                _h.as_ref()
+            },
+            ent,
+            sift_pg_base::pg::context(mcxt),
+            |seg| {
+                let live = live_rows(seg)?;
+                dead = if dead_rewrite_pct != 0 {
+                    live.saturating_mul(100) < ent.ndocs.saturating_mul((100 - dead_rewrite_pct) as u64)
+                } else if live.saturating_mul(2) <= ent.ndocs {
+                    true
+                } else {
+                    let rcost = SIFT_COL_REWRITE_ROW + SIFT_COL_REWRITE_BYTE * ent.bytes / ent.ndocs.max(1);
+                    let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+                    let mut scan = 0u64;
+                    for (u, sb) in opt_slice(seg.sbdir, seg.nsb as usize).iter().enumerate() {
+                        let u = u as u32;
+                        if !cseg_dirty_any(seg, u, 1)? {
+                            continue;
+                        }
+                        cseg_live(seg, u, &mut bits)?;
+                        let nw = (sb.nrows as usize).div_ceil(64);
+                        let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
+                        let d = sb.nrows.saturating_sub(live_u);
+                        if !net_has(seg, u, d)? {
+                            scan +=
+                                (u64::from(d) * SIFT_COL_DEAD_ROW).min(u64::from(sb.nrows) * SIFT_COL_DEAD_SCAN_ROW);
+                        }
                     }
-                    cseg_live(seg, u, &mut bits)?;
-                    let nw = (sb.nrows as usize).div_ceil(64);
-                    let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
-                    let d = sb.nrows.saturating_sub(live_u);
-                    if !net_has(seg, u, d)? {
-                        scan += (u64::from(d) * SIFT_COL_DEAD_ROW).min(u64::from(sb.nrows) * SIFT_COL_DEAD_SCAN_ROW);
-                    }
+                    scan.saturating_mul(SIFT_COL_DEAD_SCANS) >= live.saturating_mul(rcost)
+                };
+                if !dead {
+                    dead = stale_ovf(seg)?;
                 }
-                scan.saturating_mul(SIFT_COL_DEAD_SCANS) >= live.saturating_mul(rcost)
-            };
-            if !dead {
-                dead = stale_ovf(seg)?;
-            }
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
         *out_dead = dead;
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_maint_all_part(
-    sel: *const SiftSegEntry,
-    n: c_int,
+    sel: &[SiftSegEntry],
     ents: *const SiftSegEntry,
-    parts: *const SiftDirPartC,
-    np: c_int,
+    parts: &[SiftDirPartC],
 ) -> bool {
     unsafe {
-        let nu = n.max(0) as usize;
-        let mut sg: Vec<u64> = opt_slice(sel, nu).iter().map(|e| e.seg_gen).collect();
+        let mut sg: Vec<u64> = sel.iter().map(|e| e.seg_gen).collect();
         sg.sort_unstable();
         let mut found = 0usize;
-        for pk in opt_slice(parts, np.max(0) as usize) {
+        for pk in parts {
             let end = (pk.first + pk.n) as usize;
             for ent in &opt_slice(ents, end)[pk.first as usize..end] {
                 found += usize::from(sg.binary_search(&ent.seg_gen).is_ok());
             }
         }
-        found == nu
+        found == sel.len()
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -441,15 +436,14 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
     dir_units: u64,
     pass_limit: u64,
     par_bytes: u64,
-    v: *const RewriteViewC,
-    sel: *mut SiftSegEntry,
+    vr: &RewriteViewC,
+    sel_sl: &mut [SiftSegEntry],
     cut_out: &mut bool,
     paced_out: &mut bool,
-    rs: *mut RollStepC,
+    rsr: &mut RollStepC,
     nsel_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let vr = &*v;
         let n = vr.len();
         let (imms, segs, stale, over, part) =
             (vr.imms(), vr.segs(), opt_slice(vr.stale, n), opt_slice(vr.over, n), opt_slice(vr.part, n));
@@ -489,7 +483,6 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 }
             }
         }
-        let rsr = &mut *rs;
         if keyed {
             if !overlay_asked
                 && part_kb > 0
@@ -498,12 +491,12 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 && (work || MAINT_PASS_GEN.load(Ordering::Relaxed) != 0)
             {
                 let mut ok = false;
-                sift_rs_maint_roll_pick(vr, take.as_mut_ptr(), rs, &mut ok)?;
+                sift_rs_maint_roll_pick(vr, &mut take, rsr, &mut ok)?;
                 rsr.on = ok;
             } else if overlay_asked {
                 take.fill(false);
                 let (mut ev, mut ok) = (OverlayEvC::default(), false);
-                sift_rs_maint_overlay_set(true, cut_leaf, max_wal_size_mb, vr, take.as_mut_ptr(), &mut ev, &mut ok)?;
+                sift_rs_maint_overlay_set(true, cut_leaf, max_wal_size_mb, vr, &mut take, &mut ev, &mut ok)?;
                 if ok {
                     cut = false;
                 }
@@ -533,8 +526,9 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             && (listed as f64)
                 >= f64::from_bits(SIFT_COL_AUTO_MERGE_FRAGMENTATION.load(Ordering::Relaxed)) * (dir_units as f64)
         {
+            let spans = opt_slice(vr.span, n);
             for (i, t) in take.iter_mut().enumerate() {
-                *t = i == over_idx || dp[i] || sift_rs_maint_share_superblock(vr.span.add(i), vr.span.add(over_idx), 0);
+                *t = i == over_idx || dp[i] || sift_rs_maint_share_superblock(&spans[i], &spans[over_idx], 0);
             }
             cut = true;
         } else if let Some(w) = worst {
@@ -542,7 +536,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             cut = true;
         }
         let (mut nsel, mut refresh) = (0usize, false);
-        let (bounded, sel_sl) = (opt_slice_mut(rsr.bounded, n), opt_slice_mut(sel, n));
+        let bounded = opt_slice_mut(rsr.bounded, n);
         for (i, &tk) in take.iter().enumerate() {
             if tk {
                 bounded[nsel] = part[i] < 0 && rsr.on;
@@ -556,15 +550,15 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             && nsel > 1
             && !dirty_over
             && !refresh
-            && sift_rs_maint_merge_settled(index_oid, work_mem_kb, sel, nsel as i32)
+            && sift_rs_maint_merge_settled(index_oid, work_mem_kb, &sel_sl[..nsel])
         {
             nsel = 0;
         }
         if part_kb == 0 && nsel > 1 && nsel == n {
             let b: u64 = sel_sl[..nsel].iter().map(|e| e.bytes).sum();
-            let ap = (sift_rs_maint_merge_settled(index_oid, work_mem_kb, sel, nsel as i32) || b >= par_bytes)
+            let ap = (sift_rs_maint_merge_settled(index_oid, work_mem_kb, &sel_sl[..nsel]) || b >= par_bytes)
                 && imms.iter().all(|e| (e.flags & SIFT_SEG_DIRTY) == 0);
-            if ap && sift_rs_maint_spans_apart(vr.span, vr.n, 1) && !refresh {
+            if ap && sift_rs_maint_spans_apart(opt_slice(vr.span, vr.n.max(0) as usize), 1) && !refresh {
                 nsel = 0;
             }
         }

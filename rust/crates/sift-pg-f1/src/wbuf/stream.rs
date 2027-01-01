@@ -122,19 +122,8 @@ pub fn sift_cwbuf_stream_kinds_exact(s: &SiftCWbufStreamC) -> bool {
 pub fn sift_rs_cwbuf_stream_rewind(s: &mut SiftCWbufStreamC) -> Result<(), SiftError> {
     stream_rewind_impl(s)
 }
-pub unsafe fn sift_rs_cwbuf_stream_next(
-    s: *mut SiftCWbufStreamC,
-    b: *mut SiftColBatchC,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (sref, bref) = (
-            s.as_mut().ok_or_else(|| SiftError::invalid("null stream"))?,
-            b.as_mut().ok_or_else(|| SiftError::invalid("null batch"))?,
-        );
-        sift_pg_base::guard::write_opt(out, stream_next_impl(sref, bref)?);
-        Ok(())
-    }
+pub fn sift_rs_cwbuf_stream_next(s: &mut SiftCWbufStreamC, b: &mut SiftColBatchC) -> Result<bool, SiftError> {
+    stream_next_impl(s, b)
 }
 fn stream_open_ref(
     index: &HostRel,
@@ -217,31 +206,23 @@ fn stream_open_ref(
         Ok((s, stamp))
     }
 }
-pub unsafe fn sift_rs_cwbuf_stream_open(
+pub fn sift_rs_cwbuf_stream_open(
     index: &HostRel,
-    entry: *const SiftSegEntryC,
-    schema: *const SiftColSchema,
-    stamp: *mut SiftXWaitC,
-    out: &mut *mut SiftCWbufStreamC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (stream, xwait) = stream_open_ref(&*index.as_ptr(), &*entry, &*schema)?;
-        sift_pg_base::guard::write_opt(stamp, xwait);
-        *out = Box::into_raw(stream);
-        Ok(())
-    }
+    entry: &SiftSegEntryC,
+    schema: &SiftColSchema,
+) -> Result<(Box<SiftCWbufStreamC>, SiftXWaitC), SiftError> {
+    stream_open_ref(index, entry, schema)
 }
 pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
     sref: &mut SiftCWbufStreamC,
     mcxt: &HostMemCtx,
-    out: &mut *mut *mut SiftColBatchC,
-) -> Result<(), SiftError> {
+) -> Result<*mut *mut SiftColBatchC, SiftError> {
     unsafe {
+        let mcxt_p = mcxt.as_ptr();
         let nb = sref.nbatches.max(0) as usize;
-        let arr =
-            pg_alloc(mcxt.as_ptr(), nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
+        let arr = pg_alloc(mcxt_p, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
         for i in 0..nb {
-            let b = ptr::from_mut(cbatch_create_try(McxtRef::from_raw(mcxt.as_ptr()), sref.r.schema())?);
+            let b = cbatch_create_try(sift_pg_base::pg::context(mcxt_p), sref.r.schema())?;
             *arr.add(i) = b;
             if !stream_next_impl(sref, &mut *b)? {
                 let seg_gen = sref.r.entry.r#gen;
@@ -252,13 +233,9 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
             }
         }
         stream_rewind_impl(sref)?;
-        *out = arr;
-        Ok(())
+        Ok(arr)
     }
 }
-pub unsafe fn sift_rs_cwbuf_stream_close(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
-    let Some(boxed) = (unsafe { sift_pg_base::guard::take_raw_box(s) }) else {
-        return Ok(());
-    };
+pub fn sift_rs_cwbuf_stream_close(boxed: Box<SiftCWbufStreamC>) -> Result<(), SiftError> {
     boxed.ts.end()
 }

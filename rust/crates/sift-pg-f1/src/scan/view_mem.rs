@@ -155,7 +155,10 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
                 schema,
                 dirver,
                 keys,
-                mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostMemCtx = mcxt;
+                    _h.as_ref()
+                },
                 &mut n,
                 tok_ptr,
                 &mut stamp,

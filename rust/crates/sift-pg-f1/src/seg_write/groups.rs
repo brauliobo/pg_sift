@@ -242,20 +242,17 @@ fn kg_reset(g: &mut KeyGroups) {
 fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC) -> Result<(), SiftError> {
     unsafe {
         let nu = n as usize;
-        let mut blobs = vec![ptr::null::<u8>(); nu];
-        let mut lens = vec![0u32; nu];
-        let mut anycube = false;
         let offs = opt_slice(w.cubeoff, first as usize + nu + 1);
-        for i in 0..nu {
-            let u = (first as usize) + i;
-            let (off0, off1) = (offs[u], offs[u + 1]);
-            let blen = (off1 - off0) as u32;
-            blobs[i] = w.cube.data.cast::<u8>().add(off0 as usize);
-            lens[i] = blen;
-            anycube |= blen > 0;
-        }
+        let blobs: Vec<&[u8]> = (0..nu)
+            .map(|i| {
+                let u = (first as usize) + i;
+                let (off0, off1) = (offs[u], offs[u + 1]);
+                opt_slice(w.cube.data.cast::<u8>().add(off0 as usize), (off1 - off0) as usize)
+            })
+            .collect();
+        let anycube = blobs.iter().any(|b| !b.is_empty());
         let ok = anycube
-            && sift_cpagg_super_cube(F1SchemaView::from_ptr(w.schema), &blobs, &lens, n, ptr::from_mut(merged).cast())?;
+            && sift_cpagg_super_cube(F1SchemaView::from_ptr(w.schema), &blobs, &mut *ptr::from_mut(merged).cast())?;
         if !ok {
             si_reset(ptr::from_mut(merged).cast());
         }
@@ -328,41 +325,39 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         sift_cpagg_cube(
             schema_view,
             &g.calspec,
-            cols.as_ptr(),
+            &cols,
             g.rows,
             unit_bytes,
-            (&raw mut days).cast(),
-            (&raw mut none).cast(),
+            &mut *(&raw mut days).cast(),
+            Some(&mut *(&raw mut none).cast()),
         )?;
         let mut mask = 0u32;
         if days.len > 0 {
             let mut h: SiftCHistC = FromZeros::new_zeroed();
-            let decoded = sift_cpagg_decode(
-                schema_view,
-                opt_slice(days.data.cast(), (days.len as u32) as usize),
-                days.len as u32,
-                cur,
-                &mut h,
-            );
+            let decoded =
+                sift_cpagg_decode(schema_view, opt_slice(days.data.cast(), (days.len as u32) as usize), &*cur, &mut h);
             if decoded
                 && h.ndims == 1
                 && h.dim[0].leaf == i32::from(g.calspec.dim[0].leaf) + SIFT_CAL_DAY * SIFT_PAGG_CAL
             {
                 sift_cdsets_build(
                     schema_view,
-                    cols.as_ptr(),
+                    &cols,
                     g.rows,
                     i32::from(g.calspec.dim[0].leaf),
-                    leaf.as_ptr(),
-                    n as i32,
-                    (&raw mut sets).cast(),
+                    &leaf[..n],
+                    &mut *(&raw mut sets).cast(),
                 )?;
             }
         }
         if sets.len > 0 {
             let mut cal = 0i32;
-            let nleaves =
-                sift_cdsets_leaves(schema_view, sets.data.cast(), sets.len as u32, &mut cal, leaf.as_mut_ptr());
+            let nleaves = sift_cdsets_leaves(
+                schema_view,
+                crate::guard::opt_slice(sets.data.cast(), sets.len.max(0) as usize),
+                &mut cal,
+                &mut leaf,
+            );
             for &lf in leaf.iter().take(nleaves.max(0) as usize) {
                 let ord = sift_cdsets_ordinal(schema_view, lf);
                 mask |= 1u32 << ord;
@@ -395,8 +390,7 @@ fn kg_extra(
             let ok = sift_cpagg_decode(
                 schema_view,
                 opt_slice(merged.data.cast(), (merged.len as u32) as usize),
-                merged.len as u32,
-                cur,
+                &*cur,
                 &mut h,
             );
             if !ok {
@@ -419,11 +413,11 @@ fn kg_extra(
         sift_cpagg_cube(
             schema_view,
             &xs,
-            cols.as_ptr(),
+            &cols,
             g.rows,
             unit_bytes,
-            core::ptr::from_mut(extra).cast(),
-            core::ptr::from_mut(rollup).cast(),
+            &mut *core::ptr::from_mut(extra).cast(),
+            Some(&mut *core::ptr::from_mut(rollup).cast()),
         )
     }
 }

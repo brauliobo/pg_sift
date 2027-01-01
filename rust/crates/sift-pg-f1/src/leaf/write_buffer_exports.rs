@@ -22,7 +22,14 @@ pub unsafe extern "C" fn sift_cwbuf_append(
 ) -> bool {
     unsafe {
         pg_result_out(index, false, |o| {
-            sift_rs_cwbuf_append(index.cast::<sift_abi::HostRel>().as_ref(), h, schema, row, xmin, is_ref, o)
+            let (idx, href, sref, rref) = (
+                index.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
+                h.as_mut().ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
+                schema.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
+                row.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
+            );
+            *o = sift_rs_cwbuf_append(idx, href, sref, rref, xmin, is_ref)?;
+            Ok(())
         })
     }
 }
@@ -35,10 +42,24 @@ pub unsafe extern "C" fn sift_cwbuf_summary(
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_cwbuf_summary(index, entry, nrows, npages)) };
 }
 pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
-    unsafe { pg_global::result_out(false, |o| sift_rs_cwbuf_pending(index, o)) }
+    unsafe {
+        pg_global::result_out(false, |o| {
+            if let Some(oid) = sift_rs_cwbuf_pending()? {
+                sift_pg_base::guard::write_opt(index, oid);
+                *o = true;
+            }
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut HostRel) -> bool {
-    unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_flush(index.cast::<sift_abi::HostRel>().as_ref(), o)) }
+    unsafe {
+        pg_result_out(index, false, |o| {
+            let idx = index.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null index"))?;
+            *o = sift_rs_cwbuf_flush(idx)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cwbuf_pend(
     index: *mut HostRel,
@@ -51,7 +72,16 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
 ) -> bool {
     unsafe {
         pg_result_out(index, false, |o| {
-            sift_rs_cwbuf_pend(index.cast::<sift_abi::HostRel>().as_ref(), h, schema, row, xmin, is_ref, crossed, o)
+            let (idx, href, sref, rref) = (
+                index.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
+                h.as_mut().ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
+                schema.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
+                row.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
+            );
+            let (pended, did_cross) = sift_rs_cwbuf_pend(idx, href, sref, rref, xmin, is_ref)?;
+            sift_pg_base::guard::write_opt(crossed, did_cross);
+            *o = pended;
+            Ok(())
         })
     }
 }
@@ -59,10 +89,20 @@ pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u6
     unsafe { sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal(index, force, o)) }
 }
 pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
-    unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_rotate(&*index, o)) }
+    unsafe {
+        pg_result_out(index, 0u64, |o| {
+            *o = sift_rs_cwbuf_rotate(&*index)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
-    unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(&*index, o)) }
+    unsafe {
+        pg_result_out(index, 0u64, |o| {
+            *o = sift_rs_cwbuf_seal_vacuum(&*index)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cwbuf_arena_gc() {
     unsafe { pg_global::result(|| sift_rs_cwbuf_arena_gc()) };

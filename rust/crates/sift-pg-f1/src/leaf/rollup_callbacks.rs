@@ -97,15 +97,14 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
                 if sh_ptr.is_null() {
                     return;
                 }
-                let (db, lim) = (b as u32, ROLLUP_WORKERS as i32);
+                let (db, lim) = (b as u32, ROLLUP_WORKERS);
                 pg::spin_acquire(&raw mut (*sh_ptr).lock);
                 let sh = &mut *sh_ptr;
-                sh.skipped += sift_rs_col_rollup_drop_busy(sh.req.as_mut_ptr(), &mut sh.nreq, db);
+                sh.skipped += sift_rs_col_rollup_drop_busy(&mut sh.req, &mut sh.nreq, db);
                 sift_rs_col_rollup_release_worker(
-                    sh.worker_db.as_mut_ptr(),
-                    sh.last_launch.as_mut_ptr(),
+                    &mut sh.worker_db[..lim],
+                    &mut sh.last_launch[..lim],
                     &mut sh.nworkers,
-                    lim,
                     db,
                 );
                 pg::spin_release(&raw mut (*sh_ptr).lock);
@@ -170,7 +169,8 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
                 let first_only = a != 0;
                 let mut rows = 0u64;
                 pg_result(p0.cast(), || {
-                    sift_rs_wbuf_count_rows(&*p0.cast::<sift_abi::HostRel>(), p1.cast(), first_only, &mut rows)
+                    rows = sift_rs_wbuf_count_rows(&*p0.cast(), &*p1.cast(), first_only)?;
+                    Ok(())
                 });
                 if first_only { u64::from(rows > 0) } else { u64::from(rows >= 74496 / 4) }
             }
@@ -187,7 +187,7 @@ pub(crate) unsafe fn pop_request(db: u32, index: u32) -> Result<Option<RollupReq
     unsafe {
         pg::spin_acquire(&raw mut (*sh_ptr).lock);
         let sh = &mut *sh_ptr;
-        let idx = sift_rs_col_rollup_find_pop(sh.req.as_ptr(), sh.nreq, db, index);
+        let idx = sift_rs_col_rollup_find_pop(&sh.req[..sh.nreq.max(0) as usize], db, index);
         let out = if idx >= 0 {
             sh.req[idx as usize].busy = true;
             Some(sh.req[idx as usize])
@@ -203,7 +203,7 @@ pub(crate) unsafe fn finish_request(r: &RollupReqC, done: bool, newgen: u64) -> 
     unsafe {
         pg::spin_acquire(&raw mut (*sh_ptr).lock);
         let sh = &mut *sh_ptr;
-        let idx = sift_rs_col_rollup_find_finish(sh.req.as_ptr(), sh.nreq, r.db, r.index, r.seg_gen);
+        let idx = sift_rs_col_rollup_find_finish(&sh.req[..sh.nreq.max(0) as usize], r.db, r.index, r.seg_gen);
         if idx >= 0 {
             let i = idx as usize;
             if done {
@@ -335,7 +335,8 @@ pub(crate) unsafe fn refresh_segment_op(
         let CpgDirRead { snap: after, segs: asegs, nsegs: ansegs, .. } = cpg_dir_read(index)?;
         let mut bn = 0;
         let bsegs = sift_r3_dir_segs(snap.cast(), &mut bn);
-        let new_gen = sift_rs_col_rollup_new_gen(bsegs, bn, asegs, ansegs);
+        let new_gen =
+            sift_rs_col_rollup_new_gen(opt_slice(bsegs, bn.max(0) as usize), opt_slice(asegs, ansegs.max(0) as usize));
         sift_cpg_dir_free(after);
         Ok(new_gen)
     }
@@ -467,7 +468,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
         unsafe {
             crate::guard::run_ffi(eb, || {
                 let mut vals = [0i64; 9];
-                host_result!(sift_rs_col_arena_status_vals(vals.as_mut_ptr()))?;
+                host_result!(sift_rs_col_arena_status_vals(&mut vals))?;
                 let v: [usize; 9] = [
                     sift_abi::datum::from_i32(vals[0] as i32),
                     sift_abi::datum::from_i32(vals[1] as i32),
@@ -504,7 +505,9 @@ unsafe fn rollup_is_done_rs_cb(index: &HostRel, seg_gen: u64, hash: u32) -> bool
 }
 pub unsafe extern "C" fn sift_col_caps(index: *mut HostRel, add: crate::root::rollup_orch::ChoiceFn, ctx: *mut c_void) {
     unsafe {
-        pg_result(index, || sift_rs_col_caps_entry(&*index, leaf_label_rs_cb, add, ctx));
+        pg_result(index, || {
+            sift_rs_col_caps_entry(&*index, leaf_label_rs_cb, |id, val| add(ctx, id.as_ptr(), val.as_ptr()))
+        });
     }
 }
 #[unsafe(no_mangle)]

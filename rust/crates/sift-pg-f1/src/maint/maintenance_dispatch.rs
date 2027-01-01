@@ -72,7 +72,7 @@ pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u
         let q = crate::leaf::helpers::maintenance_index_info(relation);
         if q.8 && q.9 && pg::rows_test_no_track().3 {
             let snap = host_out(ptr::null_mut(), |o, eb| sift_rs_col_dir_read(&*index, 0, false, ptr::null(), o, eb))?;
-            maint_use_partitions_rs(snap.cast());
+            maint_use_partitions_rs(&*snap.cast());
             let ver = (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).version;
             let myoid = (*index).oid();
             if MAINT_PART_KB.load(core::sync::atomic::Ordering::Relaxed) != 0
@@ -95,10 +95,10 @@ pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u
 }
 pub(crate) unsafe fn adopt_commit(
     index: &HostRel,
-    snap: *mut c_void,
+    snap: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     parts: &[(usize, SiftBound)],
 ) -> Result<(), SiftError> {
-    let index = index.as_ptr();
+    let snap = snap.as_ptr();
     unsafe {
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
@@ -127,14 +127,14 @@ pub(super) fn aborted(xid: u32) -> bool {
     xid >= 3 && xid_state(xid) == SIFT_XID_ABORTED as i32
 }
 impl DvWalkState<'_> {
-    unsafe fn open(index: &HostRel, log: *mut HostF1Log, hz: u32) -> Result<Self, SiftError> {
-        let index = index.as_ptr();
+    unsafe fn open(index: &HostRel, log: &HostF1Log, hz: u32) -> Result<Self, SiftError> {
+        let (index_p, log_p) = (index.as_ptr(), log.as_ptr());
         unsafe {
-            let st = dv_settle_begin_rs(&*index)?;
-            match TombWalk::new(log.cast::<crate::tomb::abi::CSiftTombLog>().as_mut()) {
-                Ok(walk) => Ok(Self { index, log, st, walk, cur: Vec::new(), hz }),
+            let st = dv_settle_begin_rs(index)?;
+            match TombWalk::new(log_p.cast::<crate::tomb::abi::CSiftTombLog>().as_mut()) {
+                Ok(walk) => Ok(Self { index: index_p, log: log_p, st, walk, cur: Vec::new(), hz }),
                 Err(e) => {
-                    let _ = dv_settle_end_rs(st);
+                    let _ = dv_settle_end_rs(&*st);
                     Err(e)
                 }
             }
@@ -144,12 +144,7 @@ impl DvWalkState<'_> {
     ///
     /// # Safety
     /// `index` is an open Format 1 index that this session maintains, and `log` its log.
-    pub(super) unsafe fn fold(
-        index: &HostRel,
-        log: *mut HostF1Log,
-        horizon: u32,
-        newest: u32,
-    ) -> Result<u64, SiftError> {
+    pub(super) unsafe fn fold(index: &HostRel, log: &HostF1Log, horizon: u32, newest: u32) -> Result<u64, SiftError> {
         pg::run(|eb| unsafe { pg::raw::wal_snapshot_conflict(index.as_ptr().cast(), u64::from(newest), eb) })?;
         let mut walk = unsafe { Self::open(index, log, horizon) }?;
         let mut cleared = 0;
@@ -183,13 +178,13 @@ impl DvWalkState<'_> {
             }
             log
         };
-        let mut walk = unsafe { Self::open(index, log, 0) }?;
+        let mut walk = unsafe { Self::open(index, &*log, 0) }?;
         let walked = walk.write_again(&old, moves);
         walk.end();
         walked
     }
     fn end(self) {
-        let _ = unsafe { dv_settle_end_rs(self.st) };
+        let _ = unsafe { dv_settle_end_rs(&*self.st) };
     }
     fn record(&mut self) -> (&mut DvSettleRs, &CSiftDvRec) {
         // SAFETY: `open` made `st`, and `end` takes this value.
@@ -290,9 +285,12 @@ pub(crate) unsafe fn reap_overflow_begin(
         Ok(Some((scx, segs, ord_p.cast(), n, fc.1, h.cast())))
     }
 }
-pub(crate) unsafe fn reap_overflow_end(state: *mut c_void) {
+pub(crate) unsafe fn reap_overflow_end(state: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>) {
+    let Some(state) = state else {
+        return;
+    };
     unsafe {
-        let Some(h) = sift_pg_base::guard::take_raw_box(state.cast::<HeapDeadRs>()) else {
+        let Some(h) = sift_pg_base::guard::take_raw_box(state.as_ptr().cast::<HeapDeadRs>()) else {
             return;
         };
         let _ = host_mcxt_delete(h.scx);
@@ -316,29 +314,29 @@ pub(crate) unsafe fn roots_check_commit(
         if !found {
             let mut rg = RootsG { gens: gens.as_mut_ptr(), n: gens.len() as c_int };
             let mut ma = DirMutArg { kind: 3, data: (&raw mut rg).cast() };
-            host_result!(ma.apply(index))?;
+            host_result!(ma.apply(&*index))?;
             host_result!(sift_cpg_log_maint(index, c"flagged the string roots of".as_ptr(), st_ts, nd as i64, 0,))?;
         }
         Ok(())
     }
 }
 pub(crate) unsafe fn run_worker_body_rs(
-    arg: *mut WorkerStepArg,
-    cx: *mut sift_abi::HostMemCtx,
-    name_slot: *mut c_void,
+    arg: &mut WorkerStepArg,
+    cx: &sift_abi::HostMemCtx,
+    name_slot: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     indexoid: u32,
     mode: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cx = cx.cast::<HostMemCtx>();
-        let name = name_slot.cast::<*const c_char>();
+        let cx_p = cx.as_ptr();
+        let name = name_slot.as_ptr().cast::<*const c_char>();
         let open_rx = || -> Result<*mut c_void, SiftError> {
             pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
             Ok(pg::run(|eb| pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?.cast())
         };
         if mode == 2 || mode == 0 || mode == 1 {
-            if rebaseline_step_rs(indexoid, sift_pg_base::pg::context(cx), name)? {
-                let _ = rebaseline_step_rs(indexoid, sift_pg_base::pg::context(cx), name)?;
+            if rebaseline_step_rs(indexoid, cx, name_slot)? {
+                let _ = rebaseline_step_rs(indexoid, cx, name_slot)?;
             }
             if mode == 2 {
                 return Ok(());
@@ -349,7 +347,7 @@ pub(crate) unsafe fn run_worker_body_rs(
                 if !idx.is_null() {
                     let qc = pg::index_state(idx.cast());
                     let mut eb = SiftErrBuf::default();
-                    let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, &mut eb);
+                    let (_, dup) = pg::raw::memory_context_strdup(cx_p.cast(), qc.3, &mut eb);
                     *name = dup as *const c_char;
                     if qc.1 {
                         if pass == 0 {
@@ -399,7 +397,7 @@ pub(crate) unsafe fn run_worker_body_rs(
             let mut eb = SiftErrBuf::default();
             if qc.1 {
                 let began = sift_cpg_now_ts();
-                let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, &mut eb);
+                let (_, dup) = pg::raw::memory_context_strdup(cx_p.cast(), qc.3, &mut eb);
                 *name = dup as *const c_char;
                 let pc = match pg::run(|eb| pg::raw::mops_promote(idx.cast(), eb)) {
                     Ok(v) => v,

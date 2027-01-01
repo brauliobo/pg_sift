@@ -129,7 +129,7 @@ impl MergeOutRs<'_> {
                 self.schema,
                 self.policy,
                 self.format,
-                sift_pg_base::pg::context(pcx),
+                &*pcx,
                 self.budget,
                 ptr::null_mut(),
             )?;
@@ -138,8 +138,8 @@ impl MergeOutRs<'_> {
                 self.live_rows.saturating_sub(self.rows_done) / ((self.parts - self.neu.len() as i32).max(1) as u64);
             let fill = crate::maint::merge::hooks::begin_connection(
                 self.index,
-                sift_pg_base::pg::context(pcx),
-                self.carry.as_mut_ptr().cast(),
+                &*pcx,
+                sift_pg_base::pg::borrow::PgRef::from_raw(self.carry.as_mut_ptr().cast()),
                 rem,
                 self.nconn,
                 self.schema.scoped,
@@ -261,15 +261,14 @@ impl TidMergeRs<'_, '_> {
                 }
                 if t.next >= (*seg).nsb {
                     if let Some(buf) = t.buf.take() {
-                        sift_rs_mw_discard(win, buf.as_ptr());
+                        sift_rs_mw_discard(&mut *win.cast(), &mut *buf.as_ptr());
                     }
                     return Ok(u32::MAX);
                 }
                 let bp = match t.buf {
                     Some(b) => b.as_ptr(),
                     None => {
-                        let mut b = ptr::null_mut();
-                        sift_rs_mw_take(win.cast(), &mut b)?;
+                        let b = sift_rs_mw_take(&mut *win.cast())?;
                         t.buf = NonNull::new(b);
                         b
                     }
@@ -298,8 +297,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
     }
     fn take(&mut self, i: usize, sb: u32) -> Result<(), SiftError> {
         unsafe {
-            let mut b = ptr::null_mut();
-            sift_rs_mw_take(self.win.cast(), &mut b)?;
+            let b = sift_rs_mw_take(&mut *self.win.cast())?;
             if let Some(tseg) = self.tin[i].seg {
                 if self.tin[i].last != u32::MAX && sb <= self.tin[i].last {
                     return Err(SiftError::corrupt_index(format!(
@@ -336,25 +334,27 @@ impl TidInputs for TidMergeRs<'_, '_> {
                 }
             }
             if (*b).nrows > 0 {
-                sift_rs_mw_add(self.win.cast(), b, sb)
+                sift_rs_mw_add(&mut *self.win.cast(), &mut *b, sb)
             } else {
-                sift_rs_mw_discard(self.win, b);
+                sift_rs_mw_discard(&mut *self.win.cast(), &mut *b);
                 Ok(())
             }
         }
     }
     fn emit(&mut self, sb: u32) -> Result<(), SiftError> {
         unsafe {
-            crate::maint::merge::hooks::check_memory(self.inputs_mt, self.window_mt)?;
-            let mut rows = ptr::null_mut();
-            sift_rs_mw_rows(self.win.cast(), sb, &mut rows)?;
+            crate::maint::merge::hooks::check_memory(
+                sift_pg_base::pg::borrow::PgRef::from_raw(self.inputs_mt),
+                sift_pg_base::pg::borrow::PgRef::from_raw(self.window_mt),
+            )?;
+            let rows = sift_rs_mw_rows(&mut *self.win.cast(), sb)?;
             if !rows.is_null() {
-                self.o.held = sift_rs_mw_peak(self.win);
+                self.o.held = sift_rs_mw_peak(&*self.win.cast());
                 if self.o.w.is_none() {
                     self.o.begin()?;
                 }
                 sift_rs_colw_add(self.o.writer_ptr(), rows)?;
-                sift_rs_mw_written(self.win);
+                sift_rs_mw_written(&mut *self.win.cast());
                 let _ = self.o.next_writer(self.o.w, false)?;
                 host_result!(sift_cpg_check_interrupts())?;
             }

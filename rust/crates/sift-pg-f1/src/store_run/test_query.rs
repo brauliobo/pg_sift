@@ -366,9 +366,9 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
                 &unit,
                 dim,
                 sift_pg_base::pg::context(unitcx.as_ptr()),
-                ptr::null(),
+                None,
                 &mut d,
-                &mut dict,
+                Some(&mut dict),
                 &mut ok,
             ))?;
             if !ok {

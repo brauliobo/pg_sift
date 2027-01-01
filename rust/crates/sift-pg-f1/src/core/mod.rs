@@ -3,7 +3,7 @@ use core::ffi::{CStr, c_char, c_int};
 pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::root::pg_callbacks::f1_limit_get(name.as_ptr(), def) }
+        crate::root::pg_callbacks::f1_limit_get(name, def)
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -15,7 +15,8 @@ pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
 pub(crate) unsafe fn f1_log_string_overflow(id: c_int, attno: c_int, path: *const c_char, budget: i64) {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::root::pg_callbacks::f1_log_string_overflow_rs(id, attno, path, budget) };
+        let path = (!path.is_null()).then(|| unsafe { CStr::from_ptr(path) });
+        crate::root::pg_callbacks::f1_log_string_overflow_rs(id, attno, path, budget);
     }
     #[cfg(not(feature = "host-pg"))]
     {

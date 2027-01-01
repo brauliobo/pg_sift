@@ -101,17 +101,8 @@ fn cwbuf_pending_impl() -> Result<Option<u32>, SiftError> {
     }
     Ok(None)
 }
-pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(), SiftError> {
-    let got = cwbuf_pending_impl()?;
-    unsafe {
-        if let Some(oid) = got {
-            sift_pg_base::guard::write_opt(index, oid);
-            sift_pg_base::guard::write_opt(out, true);
-        } else {
-            sift_pg_base::guard::write_opt(out, false);
-        }
-    }
-    Ok(())
+pub fn sift_rs_cwbuf_pending() -> Result<Option<u32>, SiftError> {
+    cwbuf_pending_impl()
 }
 fn rel_loc_oid_spc(index: &HostRel) -> (CRelFileLocator, u32, u32) {
     (index.locator(), index.oid(), unsafe { rel_tablespace(index) })
@@ -260,12 +251,8 @@ pub(crate) fn wbuf_flush_for_read_impl(index: &HostRel) -> Result<(), SiftError>
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cwbuf_flush(index: Option<&HostRel>, out: *mut bool) -> Result<(), SiftError> {
-    unsafe {
-        let idx = index.ok_or_else(|| SiftError::invalid("null index"))?;
-        sift_pg_base::guard::write_opt(out, cwbuf_flush_impl(idx)?);
-        Ok(())
-    }
+pub fn sift_rs_cwbuf_flush(index: &HostRel) -> Result<bool, SiftError> {
+    cwbuf_flush_impl(index)
 }
 fn cwbuf_pend_ref(
     index: &HostRel,
@@ -349,29 +336,15 @@ fn cwbuf_pend_ref(
     }
     Ok((true, crossed))
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_cwbuf_pend(
-    index: Option<&HostRel>,
-    h: *mut SiftCWbufHintC,
-    schema: *const SiftColSchema,
-    row: *const SiftColRowC,
+pub fn sift_rs_cwbuf_pend(
+    index: &HostRel,
+    h: &mut SiftCWbufHintC,
+    schema: &SiftColSchema,
+    row: &SiftColRowC,
     xmin: u32,
     is_ref: bool,
-    crossed: *mut bool,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (idx, href, sref, rref) = (
-            index.ok_or_else(|| SiftError::invalid("null index"))?,
-            h.as_mut().ok_or_else(|| SiftError::invalid("null hint"))?,
-            schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?,
-            row.as_ref().ok_or_else(|| SiftError::invalid("null row"))?,
-        );
-        let (pended, did_cross) = cwbuf_pend_ref(idx, href, sref, rref, xmin, is_ref)?;
-        sift_pg_base::guard::write_opt(crossed, did_cross);
-        sift_pg_base::guard::write_opt(out, pended);
-        Ok(())
-    }
+) -> Result<(bool, bool), SiftError> {
+    cwbuf_pend_ref(index, h, schema, row, xmin, is_ref)
 }
 pub(crate) fn wbuf_count_rows_impl(index: &HostRel, entry: &SiftSegEntryC, first_only: bool) -> Result<u64, SiftError> {
     let hs = wbuf_hs(u16::from(entry.format));
@@ -389,14 +362,8 @@ pub(crate) fn wbuf_count_rows_impl(index: &HostRel, entry: &SiftSegEntryC, first
         Ok(n)
     }
 }
-pub unsafe fn sift_rs_wbuf_count_rows(
-    index: &HostRel,
-    entry: *const SiftSegEntryC,
-    first_only: bool,
-    out: &mut u64,
-) -> Result<(), SiftError> {
-    *out = wbuf_count_rows_impl(unsafe { &*index.as_ptr() }, unsafe { &*entry }, first_only)?;
-    Ok(())
+pub fn sift_rs_wbuf_count_rows(index: &HostRel, entry: &SiftSegEntryC, first_only: bool) -> Result<u64, SiftError> {
+    wbuf_count_rows_impl(index, entry, first_only)
 }
 fn prepare_wbuf_op(index: &HostRel) -> Result<(u16, usize), SiftError> {
     let format = wbuf_new_format(index);
@@ -412,30 +379,19 @@ pub unsafe fn sift_rs_cwbuf_seal(index: *mut HostRel, force: bool, out: *mut u64
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cwbuf_rotate(index: &HostRel, out: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        let (format, hs) = prepare_wbuf_op(&*index.as_ptr())?;
-        sift_pg_base::guard::write_opt(out, lane_rotate_try(&*index.as_ptr(), hs, format)?);
-        Ok(())
-    }
+pub fn sift_rs_cwbuf_rotate(index: &HostRel) -> Result<u64, SiftError> {
+    let (format, hs) = prepare_wbuf_op(index)?;
+    unsafe { lane_rotate_try(index, hs, format) }
 }
-pub unsafe fn sift_rs_cwbuf_seal_vacuum(index: &HostRel, out: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        let idx = &*index.as_ptr();
-        let (format, hs) = prepare_wbuf_op(idx)?;
-        let lim = (wbuf_limit_pages(idx) / 4).max((2 * SIFT_LANES) as u32);
-        let mut seg_gen = lane_seal_try(idx, false, hs, format, lim, false)?;
-        if seg_gen == 0 {
-            seg_gen = lane_seal_try(idx, true, hs, format, 0, true)?;
-        }
-        sift_pg_base::guard::write_opt(out, seg_gen);
-        Ok(())
+pub fn sift_rs_cwbuf_seal_vacuum(index: &HostRel) -> Result<u64, SiftError> {
+    let (format, hs) = prepare_wbuf_op(index)?;
+    let lim = (wbuf_limit_pages(index) / 4).max((2 * SIFT_LANES) as u32);
+    let mut seg_gen = unsafe { lane_seal_try(index, false, hs, format, lim, false)? };
+    if seg_gen == 0 {
+        seg_gen = unsafe { lane_seal_try(index, true, hs, format, 0, true)? };
     }
+    Ok(seg_gen)
 }
-pub unsafe fn sift_rs_cwbuf_flag_sealed(
-    index: &HostRel,
-    entry: *const SiftSegEntryC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || lane_flag_sealed_try(&*index.as_ptr(), &*entry)) }
+pub fn sift_rs_cwbuf_flag_sealed(index: &HostRel, entry: &SiftSegEntryC, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(err, || lane_flag_sealed_try(index, entry)) }
 }

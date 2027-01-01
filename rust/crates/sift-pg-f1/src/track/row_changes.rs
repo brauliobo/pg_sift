@@ -215,7 +215,7 @@ pub(super) fn trk_snap_check(
     own: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if host_out(false, |o, eb| crate::root::am::sift_rs_col_ends_rows(heapoid, o, eb))? {
+        if crate::root::am::ends_rows_impl(heapoid)? {
             return Ok(false);
         }
         let c = pg::run(|eb| {
@@ -270,7 +270,7 @@ pub(super) unsafe fn dv_slot_cut_val(
     slot: &HostSlot,
     upto: i16,
     cut_att: i16,
-    cut_def: *const c_void,
+    cut_def: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     cut_name: bool,
 ) -> Result<Option<i64>, SiftError> {
     let c = unsafe {
@@ -279,7 +279,7 @@ pub(super) unsafe fn dv_slot_cut_val(
                 slot.as_ptr().cast(),
                 i64::from(upto),
                 i64::from(cut_att),
-                cut_def.cast(),
+                cut_def.map_or(ptr::null(), |r| r.as_ptr().cast_const().cast()),
                 cut_name,
                 eb,
             )

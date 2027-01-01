@@ -453,22 +453,13 @@ fn inserted_since_ref(
     Ok(f.held.iter().filter(|h| h.xst == XST_NONE || h.xmin == INVALID_XID || xid_follows_or_equals(h.xmin, x)).count()
         as u64)
 }
-pub unsafe fn sift_rs_cwbuf_inserted_since(
-    index: Option<&HostRel>,
-    entry: *const SiftSegEntryC,
-    schema: *const SiftColSchema,
+pub fn sift_rs_cwbuf_inserted_since(
+    index: &HostRel,
+    entry: &SiftSegEntryC,
+    schema: &SiftColSchema,
     x: u32,
-    out: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (idx, eref, sref) = (
-            index.ok_or_else(|| SiftError::invalid("null index"))?,
-            entry.as_ref().ok_or_else(|| SiftError::invalid("null entry"))?,
-            schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?,
-        );
-        sift_pg_base::guard::write_opt(out, inserted_since_ref(idx, eref, sref, x)?);
-        Ok(())
-    }
+) -> Result<u64, SiftError> {
+    inserted_since_ref(index, entry, schema, x)
 }
 struct BatchesReadOut {
     batches: *mut *mut SiftColBatchC,

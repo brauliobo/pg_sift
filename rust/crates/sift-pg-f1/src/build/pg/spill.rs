@@ -187,11 +187,11 @@ pub(crate) unsafe fn colb_spill_price(
             as i32;
         let mut plan = ptr::null_mut();
         if n > 0 {
-            unsafe { sift_rs_chunkplan_make(cr.schema, refs.as_ptr(), n, nr, share, &mut plan) }?;
+            plan = unsafe { sift_rs_chunkplan_make(&*cr.schema, &refs[..n as usize], nr, share) }?;
         }
         let mut pr = 0.0f64;
         if !plan.is_null() {
-            pr = unsafe { sift_rs_chunkplan_row_bytes(plan.cast()) };
+            pr = unsafe { sift_rs_chunkplan_row_bytes(&*plan.cast()) };
         } else if n > 0 {
             let const_arr: Vec<*const SiftColBatchC> = held.iter().map(|&b| b.cast_const()).collect();
             let blk_sz = (share / (nr as usize * 2)).clamp(F1_ROWFILE_BLOCK_MIN, F1_ROWFILE_BLOCK_MAX);

@@ -89,37 +89,60 @@ pub unsafe extern "C" fn sift_col_dead_begin(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            crate::track::dv::sift_rs_col_dead_begin(
-                index.cast::<sift_abi::HostRel>().as_ref(),
-                log,
-                old_rel.cast::<sift_abi::HostRel>().as_ref(),
-                &mut out,
-            )
+            let idx = index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?;
+            let lg = log.as_ref().ok_or_else(|| SiftError::invalid("null log"))?;
+            let old = old_rel.cast::<HostRel>().as_ref().ok_or_else(|| SiftError::invalid("null old_rel"))?;
+            out = Box::into_raw(crate::track::dv::sift_rs_col_dead_begin(idx, lg, old)?);
+            Ok(())
         });
     }
     out.cast()
 }
 pub unsafe extern "C" fn sift_col_dead_note_row(d: *mut c_void, old: *mut c_void, upto: i16) {
     unsafe {
-        pg_global::result(|| crate::track::dv::sift_rs_col_dead_note_row(d.cast(), old.cast(), upto));
+        pg_global::result(|| {
+            let (Some(st), Some(slot)) =
+                (d.cast::<crate::track::dv::SiftColDeadRs>().as_mut(), old.cast::<sift_abi::HostSlot>().as_ref())
+            else {
+                return Ok(());
+            };
+            crate::track::dv::sift_rs_col_dead_note_row(st, slot, upto)
+        });
     }
 }
 pub unsafe extern "C" fn sift_col_dead_add(d: *mut c_void, key: u64) {
     unsafe {
-        pg_global::result(|| crate::track::dv::sift_rs_col_dead_add(d.cast(), key));
+        pg_global::result(|| {
+            let st = d
+                .cast::<crate::track::dv::SiftColDeadRs>()
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("null SiftColDeadRs"))?;
+            crate::track::dv::sift_rs_col_dead_add(st, key)
+        });
     }
 }
 pub unsafe extern "C" fn sift_col_dead_end(d: *mut c_void) {
     unsafe {
-        pg_global::result(|| crate::track::dv::sift_rs_col_dead_end(d.cast()));
+        pg_global::result(|| {
+            let Some(boxed) = sift_pg_base::guard::take_raw_box(d.cast()) else {
+                return Ok(());
+            };
+            crate::track::dv::sift_rs_col_dead_end(boxed)
+        });
     }
 }
 pub unsafe extern "C" fn sift_col_track_check(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_global::result(|| {
             crate::track::track::sift_rs_col_track_check(
-                heap.cast::<sift_abi::HostRel>().as_ref(),
-                index.cast::<sift_abi::HostRel>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostRel = heap;
+                    _h.as_ref()
+                },
+                {
+                    let _h: *const sift_abi::HostRel = index;
+                    _h.as_ref()
+                },
             )
         });
     }
@@ -127,11 +150,10 @@ pub unsafe extern "C" fn sift_col_track_check(heap: *mut HostRel, index: *mut Ho
 pub unsafe extern "C" fn sift_col_track_rebaseline(index: *mut HostRel, heap: *mut HostRel) -> bool {
     unsafe {
         pg_global::result_out(false, |r| {
-            crate::track::track::sift_rs_col_track_rebaseline(
-                index.cast::<sift_abi::HostRel>().as_ref(),
-                heap.cast::<sift_abi::HostRel>().as_ref(),
-                r,
-            )
+            let idx = index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?;
+            let hp = heap.as_ref().ok_or_else(|| SiftError::invalid("null heap"))?;
+            *r = crate::track::track::sift_rs_col_track_rebaseline(idx, hp)?;
+            Ok(())
         })
     }
 }
@@ -163,7 +185,10 @@ pub unsafe extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
 pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut HostRel) {
     unsafe {
         pg_global::result(|| {
-            crate::track::track::sift_rs_col_f1_track_reconcile(index.cast::<sift_abi::HostRel>().as_ref())
+            crate::track::track::sift_rs_col_f1_track_reconcile({
+                let _h: *const sift_abi::HostRel = index;
+                _h.as_ref()
+            })
         });
     }
 }

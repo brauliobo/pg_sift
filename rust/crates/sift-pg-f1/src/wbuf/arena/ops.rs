@@ -69,26 +69,6 @@ pub(crate) fn wbuf_arena_put_impl(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_wbuf_arena_put(
-    index: Option<&HostRel>,
-    seg_gen: u64,
-    tid: &CItemPointerData,
-    xmin: u32,
-    vals: *const u8,
-    len: usize,
-    limit: usize,
-    out: &mut c_int,
-) -> Result<(), SiftError> {
-    let (idx, bytes) = unsafe {
-        (
-            index.ok_or_else(|| SiftError::invalid("null index"))?,
-            if len == ARENA_GONE { None } else { Some(opt_slice(vals, len)) },
-        )
-    };
-    *out = wbuf_arena_put_impl(idx, seg_gen, tid, xmin, bytes, limit)?;
-    Ok(())
-}
 pub unsafe fn sift_rs_wbuf_arena_full(
     index: *mut HostRel,
     seg_gen: u64,
@@ -363,7 +343,7 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_col_arena_status_vals(out: &mut [i64; 9], err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let Some(a) = arena_get()? else {
@@ -376,7 +356,6 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: &mut SiftErrBuf
                 used += i64::from(s.used);
                 bytes += s.bytes as u64;
             }
-            let out = crate::guard::opt_slice_mut(vals, 9);
             out[0] = used;
             out[1] = ARENA_SLOTS as i64;
             out[2] = bytes as i64;

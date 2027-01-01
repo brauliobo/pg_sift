@@ -12,7 +12,6 @@ use crate::core::batch::{SiftColRowRefC, sift_cbatch_create};
 use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::rows::Columns;
-use crate::guard::run_ffi;
 use crate::leaf::helpers::create_context;
 use crate::maint::merge::exec::{
     MergeRelInfoC, SIFT_BUDGET_MAINT_MEM, SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS, SIFT_SEG_SCOPE,
@@ -64,171 +63,140 @@ pub struct ScopeRunRs<'a> {
     key: *mut i64,
     cap: u32,
 }
-pub unsafe fn sift_rs_maint_scope_run_begin(
-    index: *mut HostRel,
-    sf: *mut c_void,
+pub unsafe fn sift_rs_maint_scope_run_begin<'a>(
+    index: &HostRel,
+    sf: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     parent: &HostMemCtx,
-    out: &mut *mut c_void,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Box<ScopeRunRs<'a>>, SiftError> {
     unsafe {
-        run_ffi(eb, || {
-            let idx = NonNull::new(index).ok_or_else(|| SiftError::invalid("null index"))?;
-            let info = sift_cpg_mrg_rel_info(&*index, parent)?;
-            let schema = info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
-            let (mut cx_raw, mut slice_raw) = (ptr::null_mut(), ptr::null_mut());
-            host_result!(sift_cpg_mcxt_create(parent.as_ptr(), c"sift_col scope run".as_ptr(), false, &mut cx_raw))?;
-            let cx = PgMemCtx::from_owned(cx_raw);
-            host_result!(sift_cpg_mcxt_create(
-                parent.as_ptr(),
-                c"sift_col scope run slice".as_ptr(),
-                false,
-                &mut slice_raw
-            ))?;
-            let slice = PgMemCtx::from_owned(slice_raw);
-            let mut rep = [ptr::null_mut(); SIFT_SCOPE_MAX];
-            for slot in rep.iter_mut().take(info.nscope.max(0) as usize) {
-                let b = sift_cbatch_create(cx_raw, schema);
-                (*b).keyed = true;
-                (*b).unsorted = true;
-                *slot = b;
-            }
-            let b = Box::new(ScopeRunRs {
-                index: idx,
-                sf,
-                info,
-                _cx: cx,
-                cx_raw,
-                _slice: slice,
-                slice_raw,
-                rep,
-                members: [ptr::null(); SIFT_SCOPE_MAX],
-                row: ptr::null_mut(),
-                key: ptr::null_mut(),
-                cap: 0,
-            });
-            *out = Box::into_raw(b).cast();
-            Ok(())
-        })
+        let idx = NonNull::from(index);
+        let info = sift_cpg_mrg_rel_info(index, parent)?;
+        let schema = info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
+        let (mut cx_raw, mut slice_raw) = (ptr::null_mut(), ptr::null_mut());
+        host_result!(sift_cpg_mcxt_create(parent.as_ptr(), c"sift_col scope run".as_ptr(), false, &mut cx_raw))?;
+        let cx = PgMemCtx::from_owned(cx_raw);
+        host_result!(sift_cpg_mcxt_create(
+            parent.as_ptr(),
+            c"sift_col scope run slice".as_ptr(),
+            false,
+            &mut slice_raw
+        ))?;
+        let slice = PgMemCtx::from_owned(slice_raw);
+        let mut rep = [ptr::null_mut(); SIFT_SCOPE_MAX];
+        for slot in rep.iter_mut().take(info.nscope.max(0) as usize) {
+            let b = sift_cbatch_create(cx_raw, schema);
+            (*b).keyed = true;
+            (*b).unsorted = true;
+            *slot = b;
+        }
+        Ok(Box::new(ScopeRunRs {
+            index: idx,
+            sf: sf.as_ptr(),
+            info,
+            _cx: cx,
+            cx_raw,
+            _slice: slice,
+            slice_raw,
+            rep,
+            members: [ptr::null(); SIFT_SCOPE_MAX],
+            row: ptr::null_mut(),
+            key: ptr::null_mut(),
+            cap: 0,
+        }))
     }
 }
-pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut ScopeRunRs<'_>, eb: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_maint_scope_run_batch(r: &mut ScopeRunRs<'_>, b: &SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(eb, || {
-            sift_pg_base::guard::drop_raw_box(run_p);
-            Ok(())
-        })
-    }
-}
-pub unsafe fn sift_rs_maint_scope_run_batch(
-    run_p: *mut ScopeRunRs<'_>,
-    b: *const SiftColBatchC,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        run_ffi(eb, || {
-            let r = &mut *run_p;
-            for s in 0..(r.info.nscope.max(0) as usize) {
-                r.members[s] = host_out(ptr::null(), |output, err| {
-                    sift_rs_scope_fill_members(
-                        ScopeFillState::borrow_mut(&mut *r.sf.cast()),
-                        s as c_int,
-                        &*b,
-                        &mut *output,
-                        err,
-                    )
-                })?;
-            }
-            Ok(())
-        })
+        for s in 0..(r.info.nscope.max(0) as usize) {
+            r.members[s] = host_out(ptr::null(), |output, err| {
+                sift_rs_scope_fill_members(
+                    ScopeFillState::borrow_mut(&mut *r.sf.cast()),
+                    s as c_int,
+                    b,
+                    &mut *output,
+                    err,
+                )
+            })?;
+        }
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_maint_scope_run_add(
-    run_p: *mut ScopeRunRs<'_>,
-    b: *const SiftColBatchC,
+    r: &mut ScopeRunRs<'_>,
+    b: &SiftColBatchC,
     from: u32,
     to: u32,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(eb, || {
-            let r = &mut *run_p;
-            for s in 0..(r.info.nscope.max(0) as usize) {
-                let fkl = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*r.sf.cast()), s as c_int) as usize;
-                let fk = &*(*b).col.add(fkl);
-                let nulls = if fk.nulls.is_null() { ptr::null() } else { fk.nulls.add((from / 64) as usize) };
-                let mut n = 0u32;
-                {
-                    let _old_mcxt = PgMcxtGuard::switch(r.slice_raw);
-                    sift_rs_scope_fill_expand(crate::scope::fill_expand::SiftRsScopeFillExpandArgs {
-                        st: ScopeFillState::borrow_mut(&mut *r.sf.cast()),
-                        scope: s as c_int,
-                        fk: r.members[s].add(from as usize),
-                        nulls,
-                        nrows: to - from,
-                        row_out: &mut r.row,
-                        key_out: &mut r.key,
-                        cap_io: &mut r.cap,
-                        out_n: &mut n,
-                    })?;
-                }
-                let rows_sl = opt_slice(r.row, n as usize);
-                let keys_sl = opt_slice(r.key, n as usize);
-                for (&row_off, &kv) in rows_sl.iter().zip(keys_sl) {
-                    let rref = SiftColRowRefC { b, row: from + row_off };
-                    host_result!(sift_rs_cbatch_add_scoped_rows(
-                        r.rep[s],
-                        &rref,
-                        size_of::<SiftColRowRefC>(),
-                        1,
-                        r.info.scope_leaf[s],
-                        kv,
-                        r.info.scope_cols[s]
-                    ))?;
-                }
+        for s in 0..(r.info.nscope.max(0) as usize) {
+            let fkl = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*r.sf.cast()), s as c_int) as usize;
+            let fk = &*b.col.add(fkl);
+            let nulls = if fk.nulls.is_null() { ptr::null() } else { fk.nulls.add((from / 64) as usize) };
+            let mut n = 0u32;
+            {
+                let _old_mcxt = PgMcxtGuard::switch(r.slice_raw);
+                sift_rs_scope_fill_expand(crate::scope::fill_expand::SiftRsScopeFillExpandArgs {
+                    st: ScopeFillState::borrow_mut(&mut *r.sf.cast()),
+                    scope: s as c_int,
+                    fk: r.members[s].add(from as usize),
+                    nulls,
+                    nrows: to - from,
+                    row_out: &mut r.row,
+                    key_out: &mut r.key,
+                    cap_io: &mut r.cap,
+                    out_n: &mut n,
+                })?;
             }
-            Ok(())
-        })
+            let rows_sl = opt_slice(r.row, n as usize);
+            let keys_sl = opt_slice(r.key, n as usize);
+            for (&row_off, &kv) in rows_sl.iter().zip(keys_sl) {
+                let rref = SiftColRowRefC { b, row: from + row_off };
+                host_result!(sift_rs_cbatch_add_scoped_rows(
+                    r.rep[s],
+                    &rref,
+                    size_of::<SiftColRowRefC>(),
+                    1,
+                    r.info.scope_leaf[s],
+                    kv,
+                    r.info.scope_cols[s]
+                ))?;
+            }
+        }
+        Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_scope_run_write_wrap(
-    run_p: *mut ScopeRunRs<'_>,
-    wt: *mut c_void,
-    fill: *mut c_void,
+    r: &mut ScopeRunRs<'_>,
+    wt: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
+    fill: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     idx_rows: u64,
     fmt: c_int,
-    out: *mut SiftSegEntry,
-    n_out: &mut c_int,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+    out: &mut [SiftSegEntry],
+) -> Result<c_int, SiftError> {
     unsafe {
-        run_ffi(eb, || {
-            let r = &mut *run_p;
-            let ns = r.info.nscope.max(0) as usize;
-            let bud = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2);
-            let schema = r.info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
-            *n_out = maint_scope_run_write(
-                &ScopeRunWriteSpec {
-                    index: r.index.as_ref(),
-                    r: r.info.r,
-                    schema,
-                    policy: r.info.policy,
-                    pagg_base: &*r.info.pagg,
-                    scope_cols: &r.info.scope_cols[..ns],
-                    cx: &*r.cx_raw,
-                    wt,
-                    fill,
-                    idx_rows,
-                    fmt,
-                    aim: r.info.aim_rows,
-                    budget: bud,
-                },
-                &mut r.rep[..ns],
-                out,
-            )?;
-            Ok(())
-        })
+        let ns = r.info.nscope.max(0) as usize;
+        let schema = r.info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
+        let bud = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2);
+        maint_scope_run_write(
+            &ScopeRunWriteSpec {
+                index: r.index.as_ref(),
+                r: r.info.r,
+                schema,
+                policy: r.info.policy,
+                pagg_base: &*r.info.pagg,
+                scope_cols: &r.info.scope_cols[..ns],
+                cx: &*r.cx_raw,
+                wt: wt.as_ptr(),
+                fill: fill.map_or(ptr::null_mut(), |f| f.as_ptr()),
+                idx_rows,
+                fmt,
+                aim: r.info.aim_rows,
+                budget: bud,
+            },
+            &mut r.rep[..ns],
+            out.as_mut_ptr(),
+        )
     }
 }
 struct ScopeOutRs<'a> {
@@ -290,7 +258,7 @@ impl ScopeOutRs<'_> {
                     self.schema,
                     self.info.policy,
                     self.format,
-                    sift_pg_base::pg::context(pcx),
+                    &*pcx,
                     self.budget,
                     self.fill,
                 )?;
@@ -347,11 +315,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     return Ok(false);
                 }
                 let start = sift_cpg_now_ts();
-                let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(
-                    index,
-                    sift_pg_base::pg::context(cx_raw),
-                    rows,
-                )?;
+                let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(index, &*cx_raw, rows)?;
                 let slice_raw = create_context(cx_raw, c"sift_col scope run slice", false)?;
                 let slice_guard = PgMemCtx::from_owned(slice_raw);
                 let mb = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1);
@@ -421,7 +385,11 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     }
                     let mut pagg = *info.pagg;
                     pagg.lean = true;
-                    sift_cpagg_spec_keep(&mut pagg, F1SchemaView::from_ptr(schema), info.scope_cols[s]);
+                    sift_cpagg_spec_keep(
+                        &mut pagg,
+                        F1SchemaView::from_ptr(schema),
+                        opt_slice(info.scope_cols[s], schema.ncols()),
+                    );
                     let mut cut = [0 as c_int; SIFT_COL_CUT_MAX];
                     let ncut = crate::scope::fill::sift_scope_cut(info.r.cast_mut(), s as i32, cut.as_mut_ptr());
                     sorter.done()?;
@@ -479,30 +447,25 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                 }
                 if report {
                     let eb_sum: u64 = ents.iter().map(|e| e.bytes).sum();
-                    for (s, &cnt) in count.iter().enumerate().take(ns) {
-                        let ab: u64 = out_all.iter().filter(|e| e.pad == s as u32).map(|e| e.bytes).sum();
-                        crate::maint::merge::hooks::report_scope(
-                            index,
-                            info.r.cast_mut(),
-                            s as c_int,
-                            rows,
-                            cnt,
-                            eb_sum,
-                            ab,
-                        )?;
+                    if let Some(rel_ref) = sift_pg_base::pg::borrow::PgRef::from_raw(info.r.cast_mut()) {
+                        for (s, &cnt) in count.iter().enumerate().take(ns) {
+                            let ab: u64 = out_all.iter().filter(|e| e.pad == s as u32).map(|e| e.bytes).sum();
+                            crate::maint::merge::hooks::report_scope(
+                                index, rel_ref, s as c_int, rows, cnt, eb_sum, ab,
+                            )?;
+                        }
                     }
                 }
-                crate::maint::merge::hooks::update_scope(
-                    index,
-                    sf,
-                    fill,
-                    scopes.as_mut_ptr(),
-                    scopes.len() as c_int,
-                    out_all.as_ptr(),
-                    out_all.len() as c_int,
-                    egen.as_ptr(),
-                    egen.len() as c_int,
-                )?;
+                if let Some(sf_ref) = sift_pg_base::pg::borrow::PgRef::from_raw(sf) {
+                    crate::maint::merge::hooks::update_scope(
+                        index,
+                        sf_ref,
+                        sift_pg_base::pg::borrow::PgRef::from_raw(fill),
+                        &scopes,
+                        &out_all,
+                        &egen,
+                    )?;
+                }
                 let (mut all_snap, mut all_segs) = (ptr::null_mut(), ptr::null_mut());
                 let all_n: c_int = host_out(0, |output, eb| {
                     sift_cpg_dir_read(
@@ -524,7 +487,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                         .copied()
                         .filter(|e| (e.flags & SIFT_SEG_SCOPE) != 0 && e.pad == s as u32)
                         .collect();
-                    sift_rs_maint_segs_settle(relid, wkb, fam.as_ptr(), fam.len() as c_int);
+                    sift_rs_maint_segs_settle(relid, wkb, &fam);
                 }
                 sift_cpg_dir_free(all_snap.cast());
                 host_result!(sift_cpg_log_maint(
@@ -539,18 +502,5 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
         };
         drop(cx_guard);
         res
-    }
-}
-pub unsafe fn sift_rs_maint_scope_refill(
-    index: &HostRel,
-    report: bool,
-    out_did: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        run_ffi(eb, || {
-            *out_did = scope_refill_ref(&*index.as_ptr(), report)?;
-            Ok(())
-        })
     }
 }

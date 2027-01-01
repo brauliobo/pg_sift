@@ -170,31 +170,23 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             return Err(error);
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let mut blobs = vec![ptr::null::<u8>(); fan as usize];
-        let mut lens = vec![0u32; fan as usize];
         let merge_res = (|| -> Result<(), SiftError> {
             let cubeoff = opt_slice(w.cubeoff, nsb as usize + 1);
             for k in 0..nsu {
                 let n = fan.min(nsb - k * fan);
-                let (mut anycube, before) = (false, cubes.len);
+                let before = cubes.len;
                 cdir[k as usize] = before as u64;
-                for i in 0..(n as usize) {
-                    let u = (k * fan) as usize + i;
-                    let (o0, o1) = (cubeoff[u], cubeoff[u + 1]);
-                    let blen = (o1 - o0) as u32;
-                    blobs[i] = w.cube.data.cast::<u8>().add(o0 as usize);
-                    lens[i] = blen;
-                    anycube |= blen > 0;
-                }
+                let blobs: Vec<&[u8]> = (0..(n as usize))
+                    .map(|i| {
+                        let u = (k * fan) as usize + i;
+                        let (o0, o1) = (cubeoff[u], cubeoff[u + 1]);
+                        opt_slice(w.cube.data.cast::<u8>().add(o0 as usize), (o1 - o0) as usize)
+                    })
+                    .collect();
+                let anycube = blobs.iter().any(|b| !b.is_empty());
                 if n >= 2
                     && anycube
-                    && !sift_cpagg_super_cube(
-                        F1SchemaView::from_ptr(w.schema),
-                        &blobs[..n as usize],
-                        &lens[..n as usize],
-                        n,
-                        (&raw mut cubes).cast(),
-                    )?
+                    && !sift_cpagg_super_cube(F1SchemaView::from_ptr(w.schema), &blobs, &mut *(&raw mut cubes).cast())?
                 {
                     cubes.len = before;
                 }

@@ -9,18 +9,17 @@ use crate::build::ranges::volatile_name;
 use crate::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
 use crate::host::sift_agg_refusal_row;
 use crate::root::am::SIFT_COL_FORMAT_MINOR;
-use crate::root::choices_cube_exports::{
-    sift_rs_ch_after_auto_off, sift_rs_ch_filter_point_tid, sift_rs_ch_format_notice, sift_rs_ch_kind_bit,
-    sift_rs_ch_split_paths,
-};
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel};
+use sift_f1_col::choices_logic::{
+    ChoiceSummaryItem, after_auto as after_auto_str, choice_kind_bit, filter_point_tid_list, format_choices_notice,
+    split_auto_paths,
+};
 use sift_host::SiftError;
-use sift_pg_base::guard::cstr_or_empty;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{cstr_or_empty, opt_cstr, opt_slice};
 use std::ffi::CString;
 fn to_cstring(s: &str) -> CString {
     CString::new(s).unwrap_or_default()
@@ -51,7 +50,7 @@ impl DeriveState<'_> {
     }
     fn add(&mut self, id: &CStr, value: CString, cost: Option<CString>) -> Result<(), SiftError> {
         let row = self.msg_row(id)?;
-        let kbit = unsafe { sift_rs_ch_kind_bit(row.kind) };
+        let kbit = choice_kind_bit(unsafe { cstr_or_empty(row.kind) });
         if (self.kinds & kbit) != 0 {
             self.out.push(FoundItem { row, value, cost });
         }
@@ -94,8 +93,7 @@ impl DeriveState<'_> {
     }
 }
 fn after_auto(opt: &CStr) -> Option<&str> {
-    let off = unsafe { sift_rs_ch_after_auto_off(opt.as_ptr()) };
-    opt.to_str().ok()?.get(usize::try_from(off).ok()?..)
+    after_auto_str(opt.to_str().ok()?)
 }
 unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *const c_char) {
     if ctx.is_null() || id.is_null() {
@@ -137,21 +135,9 @@ fn derive_all(
         }
         d.add_nonempty(c"array-lengths", cstr_or_empty(choices_par::array_lengths_names(index)?))?;
         if let Some(paths) = choices_par::auto_paths_opt(index)? {
-            let (mut js_need, mut ar_need) = (0usize, 0usize);
-            sift_rs_ch_split_paths(paths, ptr::null_mut(), 0, &mut js_need, ptr::null_mut(), 0, &mut ar_need);
-            let mut js = vec![0u8; js_need.max(1)];
-            let mut ar = vec![0u8; ar_need.max(1)];
-            sift_rs_ch_split_paths(
-                paths,
-                js.as_mut_ptr().cast(),
-                js.len(),
-                &mut js_need,
-                ar.as_mut_ptr().cast(),
-                ar.len(),
-                &mut ar_need,
-            );
-            d.add_nonempty(c"jsonb-paths", cstr_or_empty(js.as_ptr().cast()))?;
-            d.add_nonempty(c"array-elements", cstr_or_empty(ar.as_ptr().cast()))?;
+            let (js, ar) = split_auto_paths(cstr_or_empty(paths));
+            d.add_nonempty(c"jsonb-paths", &js)?;
+            d.add_nonempty(c"array-elements", &ar)?;
         }
         for (which, id) in [(1, c"key-lists"), (2, c"cube-ranking"), (3, c"rows-rollup")] {
             if let Some(a) = after_auto(d.opt_str(which)) {
@@ -161,19 +147,16 @@ fn derive_all(
         let (pt_p, list, rk, pt_auto, pt_kc) = choices_par::point_tid_options(index);
         let pt_opt = cstr_or_empty(pt_p);
         if !pt_opt.is_empty() && pt_opt != "off" {
-            let need = sift_rs_ch_filter_point_tid(list, rk, ptr::null_mut(), 0);
-            let mut buf = vec![0u8; need.max(1)];
-            sift_rs_ch_filter_point_tid(list, rk, buf.as_mut_ptr().cast(), buf.len());
-            let shown = cstr_or_empty(buf.as_ptr().cast());
+            let shown = filter_point_tid_list(cstr_or_empty(list), opt_cstr(rk));
             if !shown.is_empty() {
                 if pt_auto {
-                    d.add(c"point-directory-auto", to_cstring(shown), None)?;
+                    d.add(c"point-directory-auto", to_cstring(&shown), None)?;
                 } else if pt_kc {
-                    d.add(c"point-tid-key-cut", to_cstring(shown), None)?;
+                    d.add(c"point-tid-key-cut", to_cstring(&shown), None)?;
                 } else {
                     if d.stats()?.iter().any(|s| s.point_tid_units > 0.0) {
                         d.need_minor(i32::from(SIFT_COL_FORMAT_EXACTSLOT), c"point-tid-explicit")?;
-                        d.add(c"point-tid-explicit", to_cstring(shown), None)?;
+                        d.add(c"point-tid-explicit", to_cstring(&shown), None)?;
                     }
                 }
             }
@@ -276,49 +259,21 @@ pub(crate) fn choices_say_impl(heap: Option<&HostRel>, index: &HostRel, kinds: c
             return Ok(());
         }
         let (name, has_scope, cur_minor) = choices_par::scope_layout_info(index)?;
-        let mut kbits = Vec::with_capacity(found.len());
-        let mut chs = Vec::with_capacity(found.len());
-        let mut vals = Vec::with_capacity(found.len());
-        for f in &found {
-            kbits.push(sift_rs_ch_kind_bit(f.row.kind));
-            chs.push(f.row.choice);
-            vals.push(f.value.as_ptr());
-        }
-        let (mut hneed, mut dneed) = (0usize, 0usize);
-        if sift_rs_ch_format_notice(
-            name,
-            &kbits,
-            &chs,
-            &vals,
-            found.len() as i32,
-            ptr::null_mut(),
-            0,
-            &mut hneed,
-            ptr::null_mut(),
-            0,
-            &mut dneed,
-        ) {
-            let mut head = vec![0u8; hneed.max(1)];
-            let mut detail = vec![0u8; dneed.max(1)];
-            sift_rs_ch_format_notice(
-                name,
-                &kbits,
-                &chs,
-                &vals,
-                found.len() as i32,
-                head.as_mut_ptr().cast(),
-                head.len(),
-                &mut hneed,
-                detail.as_mut_ptr().cast(),
-                detail.len(),
-                &mut dneed,
-            );
+        let items: Vec<ChoiceSummaryItem<'_>> = found
+            .iter()
+            .map(|f| ChoiceSummaryItem {
+                kind_bit: choice_kind_bit(cstr_or_empty(f.row.kind)),
+                choice: cstr_or_empty(f.row.choice),
+                value: f.value.to_str().unwrap_or(""),
+            })
+            .collect();
+        if let Some((head, detail)) = format_choices_notice(cstr_or_empty(name), &items) {
             let lib = if minor > 0 { sift_rs_bld_minor_lib(minor) } else { ptr::null() };
             choices_par::say_final_layout(
                 index,
                 cstr_or_empty(name),
-                cstr_or_empty(head.as_ptr().cast()),
-                cstr_or_empty(detail.as_ptr().cast()),
+                &head,
+                &detail,
                 cstr_or_empty(minor_choice),
                 cstr_or_empty(lib),
                 minor,

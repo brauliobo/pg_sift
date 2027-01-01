@@ -13,6 +13,7 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_col_api::ident::ident_take;
+#[cfg(feature = "host-pg")]
 use sift_pg_base::zero::FromZeros;
 const SKIP_ROWS_TWO: &str = "a rollup of the rows needs two columns, the cube answers one";
 const SKIP_NOT_DIM: &str = "not a low-cardinality leaf: a boolean, integer, date, numeric or text one is";
@@ -45,14 +46,26 @@ fn take_name(p: &mut &str) -> Result<String, String> {
     *p = rest;
     Ok(name)
 }
-fn find_scalar(s: F1SchemaView<'_>, names: *const *const c_char, name: &str) -> Option<usize> {
-    unsafe {
+#[derive(Copy, Clone)]
+pub(crate) struct ColNames<'a>(&'a [*const c_char]);
+impl ColNames<'_> {
+    const EMPTY: Self = Self(&[]);
+    #[cfg(feature = "host-pg")]
+    pub(crate) unsafe fn from_raw(s: Option<F1SchemaView<'_>>, names: *const *const c_char) -> Self {
+        match s {
+            Some(sr) if !names.is_null() => Self(unsafe { sift_pg_base::guard::opt_slice(names, sr.cols().len()) }),
+            _ => Self::EMPTY,
+        }
+    }
+    #[cfg(feature = "host-pg")]
+    pub(crate) fn as_ptr(self) -> *const *const c_char {
+        self.0.as_ptr()
+    }
+    fn find_scalar(self, s: F1SchemaView<'_>, name: &str) -> Option<usize> {
         for (i, d) in s.cols().iter().enumerate() {
-            let np = *names.add(i);
-            if !np.is_null() && d.kind == SIFT_COLK_SCALAR {
-                if cstr_bytes(np) == name.as_bytes() {
-                    return Some(i);
-                }
+            let np = *self.0.get(i)?;
+            if !np.is_null() && d.kind == SIFT_COLK_SCALAR && unsafe { cstr_bytes(np) } == name.as_bytes() {
+                return Some(i);
             }
         }
         None
@@ -114,22 +127,27 @@ fn rows_default_measures(s: F1SchemaView<'_>, ru: &mut SiftCPaggRollupC) {
         }
     }
 }
+fn take_required_name(p: &mut &str, missing: &str) -> Result<String, String> {
+    let name = take_name(p)?;
+    if name.is_empty() {
+        return Err(missing.to_owned());
+    }
+    Ok(name)
+}
 fn parse_rollup(
     p: &mut &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
     loop {
         let mut ru_idx: Option<usize> = None;
         let mut first_name = String::new();
         loop {
-            let dn = take_name(p)?;
-            if dn.is_empty() {
-                return Err("a rollup entry needs a dimension name".to_owned());
-            }
+            let dn = take_required_name(p, "a rollup entry needs a dimension name")?;
             if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
-                let leaf = find_scalar(sr, names, &dn)
+                let leaf = names
+                    .find_scalar(sr, &dn)
                     .ok_or_else(|| format!("rollup dimension \"{dn}\" is not a column of the index"))?;
                 let d = &sr.cols()[leaf];
                 if d.parent < 0 {
@@ -194,7 +212,7 @@ type ColRefFound<'a> = (usize, &'a crate::table::col::api::SiftColDef);
 fn parse_col_ref<'a>(
     p: &mut &str,
     s: Option<F1SchemaView<'a>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     missing_msg: &str,
     not_found_suffix: &str,
 ) -> Result<(String, Option<ColRefFound<'a>>), String> {
@@ -203,7 +221,7 @@ fn parse_col_ref<'a>(
         return Err(missing_msg.to_owned());
     }
     let found = if let Some(sr) = s {
-        let leaf = find_scalar(sr, names, &dn).ok_or_else(|| format!("\"{dn}\" {not_found_suffix}"))?;
+        let leaf = names.find_scalar(sr, &dn).ok_or_else(|| format!("\"{dn}\" {not_found_suffix}"))?;
         let d = &sr.cols()[leaf];
         Some((leaf, d))
     } else {
@@ -214,7 +232,7 @@ fn parse_col_ref<'a>(
 fn parse_colon_measures(
     p: &mut &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut target: Option<(&mut [i16], &mut u8, i16)>,
     kind: &str,
     dim_name: &str,
@@ -229,7 +247,8 @@ fn parse_colon_measures(
             return Err("a measure name is missing".to_owned());
         }
         if let (Some(sr), Some((dst, nmeas, parent))) = (s, target.as_mut()) {
-            let m = find_scalar(sr, names, &mn)
+            let m = names
+                .find_scalar(sr, &mn)
                 .ok_or_else(|| format!("{kind} measure \"{mn}\" is not a column of the index"))?;
             let md = &sr.cols()[m];
             if md.parent != *parent {
@@ -258,7 +277,7 @@ fn parse_colon_measures(
 fn parse_rollup_measures(
     p: &mut &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     spec: Option<&mut SiftCPaggSpecC>,
     ru_idx: Option<usize>,
     first_name: &str,
@@ -272,29 +291,27 @@ fn parse_rollup_measures(
     };
     parse_colon_measures(p, s, names, target, "rollup", first_name, "a rollup")
 }
+#[cfg(feature = "host-pg")]
 fn apply_spec_opt<F>(
     raw: &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
-    spec: *mut SiftCPaggSpecC,
+    names: ColNames<'_>,
+    spec: Option<&mut SiftCPaggSpecC>,
     f: F,
 ) -> *const c_char
 where
-    F: FnOnce(&str, Option<F1SchemaView<'_>>, *const *const c_char, Option<&mut SiftCPaggSpecC>) -> Result<(), String>,
+    F: FnOnce(&str, Option<F1SchemaView<'_>>, ColNames<'_>, Option<&mut SiftCPaggSpecC>) -> Result<(), String>,
 {
-    unsafe {
-        let is_off = !spec.is_null() && (*spec).off;
-        if is_off {
-            let mut dummy: SiftCPaggSpecC = FromZeros::new_zeroed();
-            return res_to_c(f(raw, s, names, Some(&mut dummy)));
-        }
-        res_to_c(f(raw, s, names, spec.as_mut()))
+    if spec.as_deref().is_some_and(|sp| sp.off) {
+        let mut dummy: SiftCPaggSpecC = FromZeros::new_zeroed();
+        return res_to_c(f(raw, s, names, Some(&mut dummy)));
     }
+    res_to_c(f(raw, s, names, spec))
 }
 fn parse_cube(
     p: &mut &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
     loop {
@@ -339,19 +356,16 @@ fn parse_cube(
 fn parse_auto(
     p: &mut &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
     if let Some(sp) = spec.as_deref_mut() {
         sp.ndims = 0;
     }
     loop {
-        let dn = take_name(p)?;
-        if dn.is_empty() {
-            return Err("a column name is missing".to_owned());
-        }
+        let dn = take_required_name(p, "a column name is missing")?;
         if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
-            let leaf = find_scalar(sr, names, &dn).ok_or_else(|| format!("\"{dn}\" is not a column of the index"))?;
+            let leaf = names.find_scalar(sr, &dn).ok_or_else(|| format!("\"{dn}\" is not a column of the index"))?;
             let d = &sr.cols()[leaf];
             if d.parent >= 0 || !dim_ok_inner(sr, d) {
                 return Err(format!("\"{dn}\" must be a top-level integer, date, timestamp, bool or text column"));
@@ -376,7 +390,7 @@ fn parse_auto(
 fn parse_option(
     opt: Option<&str>,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
     unsafe {
@@ -454,7 +468,7 @@ fn parse_option(
 fn for_each_col_ref<'a, F>(
     raw: &str,
     s: Option<F1SchemaView<'a>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
     missing_msg: &str,
     not_found_suffix: &str,
@@ -487,7 +501,7 @@ where
 fn parse_rollup_dims(
     raw: &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
     if is_word(raw, "off") {
@@ -546,7 +560,7 @@ fn parse_rollup_dims(
 fn parse_rows(
     raw: &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
     if is_word(raw, "off") || is_word(raw, "auto") {
@@ -565,7 +579,7 @@ fn parse_rows(
         }
         nrows += 1;
         if let (Some(sr), Some(sp)) = (s, spec.as_deref_mut()) {
-            let leaf = find_scalar(sr, names, &dn).ok_or_else(|| format!("\"{dn}\" is not a column of the index"))?;
+            let leaf = names.find_scalar(sr, &dn).ok_or_else(|| format!("\"{dn}\" is not a column of the index"))?;
             let d = &sr.cols()[leaf];
             if d.parent >= 0 {
                 return Err(format!("\"{dn}\" is a leaf of a list: name it in rollup"));
@@ -591,7 +605,7 @@ fn parse_rows(
                 return Err("a measure name is missing".to_owned());
             }
             if let Some(sr) = s {
-                let m = find_scalar(sr, names, &mn).ok_or_else(|| format!("\"{mn}\" is not a column of the index"))?;
+                let m = names.find_scalar(sr, &mn).ok_or_else(|| format!("\"{mn}\" is not a column of the index"))?;
                 let md = &sr.cols()[m];
                 if !rows_meas_ok(sr, md) {
                     return Err(format!("measure \"{mn}\" must be a smallint, integer, bigint or numeric column"));
@@ -629,7 +643,7 @@ fn parse_rows(
 fn parse_calendar(
     raw: &str,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
+    names: ColNames<'_>,
     mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> Result<(), String> {
     if is_word(raw, "off") {
@@ -677,38 +691,35 @@ fn res_to_c(r: Result<(), String>) -> *const c_char {
         Err(msg) => dup_err(&msg),
     }
 }
-pub unsafe fn sift_cpagg_spec_parse(
-    opt: *const c_char,
+#[cfg(feature = "host-pg")]
+pub(crate) fn sift_cpagg_spec_parse(
+    opt: Option<&str>,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
-    spec: *mut SiftCPaggSpecC,
+    names: ColNames<'_>,
+    spec: Option<&mut SiftCPaggSpecC>,
 ) -> *const c_char {
-    unsafe {
-        let (sref, spref) = (s, spec.as_mut());
-        res_to_c(parse_option(opt_str(opt), sref, names, spref))
-    }
+    res_to_c(parse_option(opt, s, names, spec))
 }
 pub unsafe extern "C" fn sift_cpagg_syntax(opt: *const c_char) -> *const c_char {
-    res_to_c(parse_option(unsafe { opt_str(opt) }, None, ptr::null(), None))
+    res_to_c(parse_option(unsafe { opt_str(opt) }, None, ColNames::EMPTY, None))
 }
-pub unsafe fn sift_cpagg_rollup_apply(
-    opt: *const c_char,
+#[cfg(feature = "host-pg")]
+pub(crate) fn sift_cpagg_rollup_apply(
+    opt: Option<&str>,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
-    spec: *mut SiftCPaggSpecC,
+    names: ColNames<'_>,
+    mut spec: Option<&mut SiftCPaggSpecC>,
 ) -> *const c_char {
-    unsafe {
-        let Some(raw) = opt_str(opt) else {
-            return ptr::null();
-        };
-        if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
-            return ptr::null();
-        }
-        if !spec.is_null() {
-            (*spec).rfixed = true;
-        }
-        res_to_c(parse_rollup_dims(raw, s, names, spec.as_mut()))
+    let Some(raw) = opt else {
+        return ptr::null();
+    };
+    if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
+        return ptr::null();
     }
+    if let Some(sp) = spec.as_deref_mut() {
+        sp.rfixed = true;
+    }
+    res_to_c(parse_rollup_dims(raw, s, names, spec))
 }
 pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const c_char {
     let Some(raw) = (unsafe { opt_str(opt) }) else {
@@ -717,15 +728,16 @@ pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const 
     if trim_ws(raw).is_empty() || is_word(raw, "auto") || is_word(raw, "default") {
         return ptr::null();
     }
-    res_to_c(parse_rollup_dims(raw, None, ptr::null(), None))
+    res_to_c(parse_rollup_dims(raw, None, ColNames::EMPTY, None))
 }
-pub unsafe fn sift_cpagg_rows_apply(
-    opt: *const c_char,
+#[cfg(feature = "host-pg")]
+pub(crate) fn sift_cpagg_rows_apply(
+    opt: Option<&str>,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
-    spec: *mut SiftCPaggSpecC,
+    names: ColNames<'_>,
+    spec: Option<&mut SiftCPaggSpecC>,
 ) -> *const c_char {
-    let Some(raw) = (unsafe { opt_str(opt) }) else {
+    let Some(raw) = opt else {
         return ptr::null();
     };
     if trim_ws(raw).is_empty() {
@@ -740,35 +752,32 @@ pub unsafe fn sift_cpagg_rows_syntax(opt: *const c_char) -> *const c_char {
     if trim_ws(raw).is_empty() {
         return ptr::null();
     }
-    res_to_c(parse_rows(raw, None, ptr::null(), None))
+    res_to_c(parse_rows(raw, None, ColNames::EMPTY, None))
 }
-pub unsafe fn sift_cpagg_calendar_apply(
-    opt: *const c_char,
+#[cfg(feature = "host-pg")]
+pub(crate) fn sift_cpagg_calendar_apply(
+    opt: Option<&str>,
     s: Option<F1SchemaView<'_>>,
-    names: *const *const c_char,
-    spec: *mut SiftCPaggSpecC,
+    names: ColNames<'_>,
+    spec: Option<&mut SiftCPaggSpecC>,
 ) -> *const c_char {
-    unsafe {
-        let raw_opt = opt_str(opt);
-        let is_auto = match raw_opt {
-            None => true,
-            Some(raw) => trim_ws(raw).is_empty() || is_word(raw, "auto"),
-        };
-        if is_auto {
-            let (sref, spref) = (s, spec.as_mut());
-            if let (Some(sr), Some(sp)) = (sref, spref)
-                && !sp.off
-                && !sp.fixed
-                && !sr.raw().kinds
-            {
-                sift_cpagg_spec_calendar(sr, sp);
-                sp.cal_all = true;
-            }
-            return ptr::null();
+    let is_auto = match opt {
+        None => true,
+        Some(raw) => trim_ws(raw).is_empty() || is_word(raw, "auto"),
+    };
+    if is_auto {
+        if let (Some(sr), Some(sp)) = (s, spec)
+            && !sp.off
+            && !sp.fixed
+            && !sr.raw().kinds
+        {
+            sift_cpagg_spec_calendar(sr, sp);
+            sp.cal_all = true;
         }
-        let raw = raw_opt.unwrap_or("");
-        apply_spec_opt(raw, s, names, spec, parse_calendar)
+        return ptr::null();
     }
+    let raw = opt.unwrap_or("");
+    apply_spec_opt(raw, s, names, spec, parse_calendar)
 }
 pub unsafe extern "C" fn sift_cpagg_calendar_syntax(opt: *const c_char) -> *const c_char {
     let Some(raw) = (unsafe { opt_str(opt) }) else {
@@ -777,5 +786,5 @@ pub unsafe extern "C" fn sift_cpagg_calendar_syntax(opt: *const c_char) -> *cons
     if trim_ws(raw).is_empty() || is_word(raw, "auto") {
         return ptr::null();
     }
-    res_to_c(parse_calendar(raw, None, ptr::null(), None))
+    res_to_c(parse_calendar(raw, None, ColNames::EMPTY, None))
 }

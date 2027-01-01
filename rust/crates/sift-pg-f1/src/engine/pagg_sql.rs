@@ -113,7 +113,14 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
             };
             let mut hd: SiftCHistDimC = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut ok = false;
-            sift_rs_pagg_seg_hist(seg, u, dim, mcxt, &mut hd, &mut ok)?;
+            sift_rs_pagg_seg_hist(
+                crate::seg::segment::Segment::from_raw(seg),
+                u,
+                dim,
+                &*mcxt.as_ptr(),
+                &mut hd,
+                &mut ok,
+            )?;
             if !ok {
                 continue;
             }

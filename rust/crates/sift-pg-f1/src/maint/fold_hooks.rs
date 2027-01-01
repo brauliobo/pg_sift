@@ -35,7 +35,7 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 const B2_SEG_TOMB: u8 = 4;
 /// The keys that a pass over the segments takes out, as its callbacks get them.
-struct DeadKeys {
+pub(crate) struct DeadKeys {
     keys: *const u64,
     n: usize,
 }
@@ -72,11 +72,8 @@ pub(super) enum FoldDue {
 pub(crate) use crate::common::xid_precedes;
 /// # Safety
 /// `arg` is the argument that a pass of `Fold` gives to its callbacks.
-pub(crate) unsafe fn fold_dead_cb_rs(tid: &CItemPointerData, arg: *mut c_void) -> bool {
-    let dead = unsafe {
-        let dead = &*arg.cast::<DeadKeys>();
-        opt_slice(dead.keys, dead.n)
-    };
+pub(crate) unsafe fn fold_dead_cb_rs(tid: &CItemPointerData, dead: &DeadKeys) -> bool {
+    let dead = unsafe { opt_slice(dead.keys, dead.n) };
     dead.binary_search(&crate::common::tid_to_key(tid)).is_ok()
 }
 fn oldest_visible_xid() -> Result<u32, SiftError> {
@@ -86,15 +83,13 @@ fn oldest_visible_xid() -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// `log` is the live log of an open index.
-pub(super) unsafe fn dv_marks(log: &CSiftTombLog) -> Result<Option<LogMarks<TombEach<'_>>>, SiftError> {
+pub(super) unsafe fn dv_marks(log: &sift_abi::HostF1Log) -> Result<Option<LogMarks<TombEach<'_>>>, SiftError> {
     let mut ch = crate::track::SiftTombChanC::default();
-    if unsafe {
-        pg::dvecs(ptr::from_ref(log).cast_mut().cast(), (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0
-    } {
+    if unsafe { pg::dvecs(log.as_ptr(), (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0 } {
         return Ok(None);
     }
     // SAFETY: the fold changes the log only after it has read the marks.
-    Ok(Some(LogMarks::new(TombEach::new(Some(log))?)))
+    Ok(Some(LogMarks::new(unsafe { TombEach::new(log.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>().as_ref()) }?)))
 }
 impl<'a> Fold<'a> {
     /// A fold of `index` with the oldest transaction that may still see a row and the most keys of a batch. None when there is nothing to fold or another session maintains the index.
@@ -194,10 +189,10 @@ impl<'a> Fold<'a> {
             let mut dead = DeadKeys { keys: self.keys, n: n as usize };
             let cleared = (|| {
                 for &at in &order {
-                    self.clear_segment(&segments[at as usize], &mut dead, sift_pg_base::pg::context(scx))?;
+                    self.clear_segment(&segments[at as usize], &mut dead, &*scx)?;
                     let _ = pg::run(|eb| pg::raw::clear_point(eb));
                 }
-                self.clear_tombs(segments, (&raw mut dead).cast())
+                self.clear_tombs(segments, Some(&mut dead))
             })();
             let _ = host_mcxt_delete(scx);
             sift_cpg_dir_free(snap);
@@ -205,14 +200,15 @@ impl<'a> Fold<'a> {
         }
     }
     fn clear_segment(&mut self, e: &SiftSegEntry, dead: &mut DeadKeys, scx: &HostMemCtx) -> Result<(), SiftError> {
+        let scx = scx.as_ptr();
         let mut removed = 0i64;
         unsafe {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(self.index, e, scx.as_ptr(), o, eb))?;
+                let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(self.index, e, scx, o, eb))?;
                 let cleared = clear_keys(Segment::from_raw(seg), opt_slice(dead.keys, dead.n as usize));
                 let _ = host_result!(sift_rs_cseg_close(seg));
                 self.removed += cleared? as u64;
-                let _ = host_mcxt_reset(scx.as_ptr());
+                let _ = host_mcxt_reset(scx);
             } else if !pg::test_mutant() {
                 let is_dead = crate::leaf::maintenance_callbacks::sift_rs_b2_fold_dead_cb;
                 let (entry, stats) = (ptr::from_ref(e).cast(), self.stats.as_mut_ptr().cast());
@@ -222,12 +218,13 @@ impl<'a> Fold<'a> {
         }
         Ok(())
     }
-    /// Takes the keys of `dead`, or with null the settled marks, out of the tombstone segments.
-    fn clear_tombs(&mut self, segments: &[SiftSegEntry], dead: *mut c_void) -> Result<(), SiftError> {
+    /// Takes the keys of `dead`, or with none the settled marks, out of the tombstone segments.
+    fn clear_tombs(&mut self, segments: &[SiftSegEntry], mut dead: Option<&mut DeadKeys>) -> Result<(), SiftError> {
+        let dead_p = dead.as_deref_mut().map_or(ptr::null_mut(), |d| ptr::from_mut(d).cast());
         for e in segments.iter().filter(|e| e.kind == B2_SEG_TOMB) {
             let entry = ptr::from_ref(e).cast::<sift_abi::handles::SiftSegEntry>().cast_mut();
             let stats = self.stats.as_mut_ptr().cast();
-            pg::run(|eb| unsafe { pg::raw::maint_bulkdelete_tomb(self.index.cast(), entry, dead, stats, eb) })?;
+            pg::run(|eb| unsafe { pg::raw::maint_bulkdelete_tomb(self.index.cast(), entry, dead_p, stats, eb) })?;
         }
         Ok(())
     }
@@ -240,7 +237,7 @@ impl<'a> Fold<'a> {
                 let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
                     (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
                 host_result!(sift_cpg_dir_read(index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta))?;
-                let settled = self.clear_tombs(opt_slice(segs, nsegs.max(0) as usize), ptr::null_mut());
+                let settled = self.clear_tombs(opt_slice(segs, nsegs.max(0) as usize), None);
                 sift_cpg_dir_free(snap);
                 settled?;
             }
@@ -343,9 +340,12 @@ pub(super) unsafe fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftE
 }
 /// # Safety
 /// `log` is the live log of an open index.
-pub(super) unsafe fn due_marks(log: &CSiftTombLog) -> Result<(LogMarks<TombEach<'_>>, u32), SiftError> {
+pub(super) unsafe fn due_marks(log: &sift_abi::HostF1Log) -> Result<(LogMarks<TombEach<'_>>, u32), SiftError> {
     let horizon = oldest_visible_xid()?;
-    Ok((LogMarks::new(TombEach::new(Some(log))?), horizon))
+    Ok((
+        LogMarks::new(unsafe { TombEach::new(log.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>().as_ref()) }?),
+        horizon,
+    ))
 }
 pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut HostRel) -> *mut DvSettleC {
     unsafe {
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut HostRel) -> *mut D
 pub unsafe extern "C" fn sift_col_dv_settle_end(st: *mut DvSettleC) {
     unsafe {
         let idx = (&*st).index;
-        pg_result(idx, || dv_settle_end_rs(st));
+        pg_result(idx, || dv_settle_end_rs(&*st));
     }
 }
 pub unsafe extern "C" fn sift_col_dv_settled(st: *mut DvSettleC, slots: *const SiftTombC, n: u32) -> bool {
@@ -402,7 +402,15 @@ pub unsafe extern "C" fn sift_col_net_write(
 ) -> u64 {
     unsafe {
         pg_global::result_out(0u64, |out| {
-            *out = crate::maint::maintenance_hooks::col_net_write_rs(wt, seg, entry, net, nextents)?;
+            let wt = sift_pg_base::pg::borrow::PgRef::from_raw(wt)
+                .ok_or_else(|| SiftError::invariant("missing write transaction"))?;
+            *out = crate::maint::maintenance_hooks::col_net_write_rs(
+                wt,
+                Segment::from_raw(seg),
+                &*entry,
+                &mut *net,
+                &mut *nextents,
+            )?;
             Ok(())
         })
     }

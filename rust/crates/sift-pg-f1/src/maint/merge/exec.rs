@@ -198,7 +198,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
         let old = sift_cpg_mcxt_current();
         let work = (|| -> Result<c_int, SiftError> {
             let _mcxt = PgMcxtGuard::switch(cx_raw);
-            let info = sift_cpg_mrg_rel_info(index, sift_pg_base::pg::context(cx_raw))?;
+            let info = sift_cpg_mrg_rel_info(index, &*cx_raw)?;
             let (schema, policy, pagg_init) = if info.is_index && opts.schema_in.is_none() {
                 let schema = info.schema.ok_or_else(|| SiftError::invalid("missing index merge schema"))?;
                 (schema, info.policy, info.pagg.as_ref())
@@ -220,9 +220,9 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 .0
             };
             let wcx = create_context(cx_raw, c"sift_col merge window", false)?;
-            let win = sift_rs_mw_begin(sift_pg_base::pg::context(wcx), schema, n, mb / 5);
+            let win = sift_rs_mw_begin(&*wcx, &*schema, n, mb / 5);
             let _drop_slot = host_out(ptr::null_mut(), |output, err| {
-                sift_cpg_mcxt_register_drop(wcx, win, sift_rs_mw_free, output, err)
+                sift_cpg_mcxt_register_drop(wcx, win.cast(), sift_rs_mw_free, output, err)
             })?;
             let nscope = sift_cschema_nscope(Some(schema));
             let scope = !in_sl.is_empty() && (in_sl[0].flags & SIFT_SEG_SCOPE) != 0;
@@ -319,12 +319,8 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 sift_scope_stamp_older,
                 &mut o.carry[..nsc],
             )?;
-            let (mt_i, mt_w) = crate::maint::merge::hooks::allocate_trackers(
-                sift_pg_base::pg::context(cx_raw),
-                sift_pg_base::pg::context(icx_raw),
-                sift_pg_base::pg::context(sift_rs_mw_context(win.cast()).cast()),
-                mb,
-            )?;
+            let (mt_i, mt_w) =
+                crate::maint::merge::hooks::allocate_trackers(&*cx_raw, &*icx_raw, &*sift_rs_mw_context(&*win), mb)?;
             if let Some(pr) = part
                 && !pr.win.is_null()
                 && pr.bytes > 0
@@ -459,12 +455,12 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 for (i, &sg) in seg.iter().enumerate() {
                     if (in_sl[i].flags & SIFT_SEG_KEYED) != 0 {
                         tin[i].seg = NonNull::new(sg);
-                        tin[i].win = NonNull::new(win);
+                        tin[i].win = NonNull::new(win.cast());
                     }
                 }
             }
             let mut tids = TidMergeRs {
-                win,
+                win: win.cast(),
                 tin,
                 seg: &seg,
                 cur,
@@ -515,9 +511,9 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             #[cfg(feature = "testing")]
             crate::leaf::pg::run(|eb| crate::leaf::pg::raw::rollup_gate(eb))?;
             let pn = if opts.part_bytes > 0 && kc && !scope && info.is_index && n == nimm { nneu } else { 0 };
-            let known = if o.lo_known { o.lo.as_ptr() } else { ptr::null() };
-            merge_switch_impl(index, in_sl.as_ptr(), n, o.neu.as_ptr(), nneu, start, 0, pn, ptr::null(), known)?;
-            crate::maint::merge::hooks::check_memory(mt_w, ptr::null_mut())?;
+            let known = o.lo_known.then_some(o.lo.as_slice());
+            merge_switch_impl(index, in_sl, &o.neu[..nneu.max(0) as usize], start, 0, pn, None, known)?;
+            crate::maint::merge::hooks::check_memory(sift_pg_base::pg::borrow::PgRef::from_raw(mt_w), None)?;
             Ok(nneu)
         })();
         drop(cx_guard);

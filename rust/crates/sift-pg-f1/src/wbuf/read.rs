@@ -63,20 +63,13 @@ pub(crate) fn wbuf_open_impl(
     Ok(r)
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_rs_cwbuf_open(
-    index: *mut HostRel,
+pub(crate) fn sift_rs_cwbuf_open(
+    index: &HostRel,
     entry: &SiftSegEntryC,
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     mcxt: Option<&HostMemCtx>,
-    out: &mut *mut SiftCWbufReaderC,
-) -> Result<(), SiftError> {
-    unsafe {
-        *out = Box::into_raw(wbuf_open_impl(&*index, entry, &*schema, mcxt)?);
-        Ok(())
-    }
-}
-pub unsafe fn sift_cwbuf_close(r: *mut SiftCWbufReaderC) {
-    unsafe { sift_pg_base::guard::drop_raw_box(r) };
+) -> Result<Box<SiftCWbufReaderC>, SiftError> {
+    wbuf_open_impl(index, entry, schema, mcxt)
 }
 pub(crate) fn wbuf_reader_keys(rr: &mut SiftCWbufReaderC, keys: Option<&SiftCWbufKeysC>) {
     if u16::from(rr.entry.format) < SIFT_COL_FORMAT_WBUFKEY as u16 {

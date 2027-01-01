@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut sift_abi::HostRel, pa: *
         sift_pg_base::pg::frame::pg_result(index, || {
             pg_leaf!(StoreColumn; n0: 17, p0: index, p1: spec.as_mut_ptr()).try_call()
         });
-        sift_src_preagg_spec(spec.as_ptr().cast(), pa.cast());
+        sift_src_preagg_spec(&*spec.as_ptr().cast(), &mut *pa.cast());
     }
 }
 pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> c_int {

@@ -183,7 +183,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) colk_unit_head(ctx: *const OrderCtx, seg: *mut SiftColSegment, value: u64, bk: *mut BoundKey) -> () => crate::store::eng::sift_colk_unit_head(&*ctx.cast(), &*seg, value as u32, &mut *bk.cast());
     pub(crate) col_begin(ptr: *mut crate::abi::src::SiftColSourceC, ptr2: *mut SiftColPred, num: i32) -> () => crate::leaf::reader_exports::sift_col_begin(&mut *ptr, ptr2.cast(), num, 0, u32::MAX);
     pub(crate) col_index_oid_engine(value2: u32) -> u32 => u32::from(sift_pg_col::am::index_api::sift_col_index_oid_engine(value2));
-    pub(crate) col_merge_from(ptr2: *mut HostRel, ptr3: *mut HostRel, in_arr: *mut SiftSegEntry, nin: i32, n_base: i32) -> (*mut SiftSegEntry, i32) => { let mut n = 0i32; (crate::maint::maintenance_exports::sift_col_merge_from( sift_pg_base::pg::held(ptr2) ,  sift_pg_base::pg::held(ptr3) , in_arr.cast(), nin, n_base, &mut n).cast(), n) };
+    pub(crate) col_merge_from(ptr2: *mut HostRel, ptr3: *mut HostRel, in_arr: *mut SiftSegEntry, nin: i32, n_base: i32) -> (*mut SiftSegEntry, i32) => { let mut n = 0i32; (crate::maint::maintenance_exports::sift_col_merge_from(&*ptr2, &*ptr3, sift_pg_base::guard::opt_slice(in_arr.cast(), nin.max(0) as usize), n_base, &mut n).cast(), n) };
     pub(crate) conn_fill_begin(ptr2: *mut HostRel, cx: *mut HostMemCtx, br: u64) -> *mut SiftColFill => crate::conn::pg::fill::sift_conn_fill_begin( sift_pg_base::pg::held(ptr2) ,  sift_pg_base::pg::context(cx) , br).cast();
     pub(crate) conn_fill_end(fl: *mut SiftColFill) -> () => crate::conn::pg::fill::sift_conn_fill_end(fl.cast());
     pub(crate) col_track_reconcile(ptr: *mut HostRel) -> () => sift_pg_col::am::connection_api::sift_col_track_reconcile( &*ptr );

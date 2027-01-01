@@ -343,8 +343,7 @@ pub(crate) fn ref_fetch_try(
                     continue;
                 }
                 x.off = refpay.len as usize;
-                let (mut jnull, mut enc_out) = (0u32, 0u32);
-                sift_rs_wbuf_encode_row(refpay, &*schema, &row, &mut jnull, &mut enc_out)?;
+                let _ = sift_rs_wbuf_encode_row(refpay, &*schema, &row)?;
                 x.len = (refpay.len as usize) - x.off;
                 x.live = true;
                 let vals = sift_pg_base::guard::opt_slice(refpay.data.add(x.off).cast::<u8>(), x.len);

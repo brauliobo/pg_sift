@@ -8,7 +8,7 @@ use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::batches::{sift_rs_cwbuf_batches, sift_rs_cwbuf_batches_keys, sift_rs_cwbuf_batches_shared};
 use crate::wbuf::core_wbuf::sift_rs_cwbuf_append;
 use crate::wbuf::lookup::{sift_rs_cwbuf_bulkdelete, sift_rs_cwbuf_pages, sift_rs_cwbuf_summary, sift_rs_cwbuf_verify};
-use crate::wbuf::read::{sift_cwbuf_close, sift_rs_cwbuf_next, sift_rs_cwbuf_open};
+use crate::wbuf::read::{sift_rs_cwbuf_next, sift_rs_cwbuf_open};
 use crate::wbuf::{
     SIFT_COL_FORMAT_WBUFKEY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_LEAF_MASK,
     SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC, SiftCWbufKeysC, SiftSegEntryC, block_sb, key_block,
@@ -317,21 +317,11 @@ pub unsafe fn sift_rs_test_wbuf_append(
                 let rnd = (cb.global_rand_u64)();
                 nbusy = (cb.lock_busy)(index, &mut hint, rnd, bufs.as_mut_ptr());
             }
-            let mut full = false;
-            let st = sift_rs_cwbuf_append(
-                index.cast::<sift_abi::HostRel>().as_ref(),
-                &mut hint,
-                sc,
-                &row,
-                INVALID_XID,
-                false,
-                &mut full,
-            );
+            let st = sift_rs_cwbuf_append(&*index, &mut hint, &*sc, &row, INVALID_XID, false);
             if nbusy > 0 {
                 (cb.unlock_busy)(bufs.as_ptr(), nbusy);
             }
-            st?;
-            if full {
+            if st? {
                 crossed += 1;
             }
             host_result!(sift_cpg_check_interrupts())?;
@@ -352,7 +342,6 @@ pub unsafe fn sift_rs_test_wbuf_special(
     unsafe {
         let cb = &*cbs;
         let mut hint: SiftCWbufHintC = FromZeros::new_zeroed();
-        let mut full = false;
         if is_long {
             let mut owned = gen_row(&*(sc), 1, 1);
             let big = vec![0u8; 300_000];
@@ -360,15 +349,7 @@ pub unsafe fn sift_rs_test_wbuf_special(
             owned.val[2].v = big.as_ptr() as usize;
             owned.val[2].len = 300_000;
             let row = owned.as_row();
-            (sift_rs_cwbuf_append(
-                index.cast::<sift_abi::HostRel>().as_ref(),
-                &mut hint,
-                sc,
-                &row,
-                INVALID_XID,
-                false,
-                &mut full,
-            ))?;
+            let _ = sift_rs_cwbuf_append(&*index, &mut hint, &*sc, &row, INVALID_XID, false)?;
             drop(big);
             return Ok(());
         }
@@ -378,17 +359,9 @@ pub unsafe fn sift_rs_test_wbuf_special(
         let mut owned = gen_row(&*(sc), seed, id as u64);
         let row = owned.as_row();
         (cb.set_fail_grow)(fail_after);
-        let res = sift_rs_cwbuf_append(
-            index.cast::<sift_abi::HostRel>().as_ref(),
-            &mut hint,
-            sc,
-            &row,
-            INVALID_XID,
-            false,
-            &mut full,
-        );
+        let res = sift_rs_cwbuf_append(&*index, &mut hint, &*sc, &row, INVALID_XID, false);
         (cb.set_fail_grow)(0);
-        res
+        res.map(|_| ())
     }
 }
 #[derive(Debug)]
@@ -411,23 +384,17 @@ pub unsafe fn sift_rs_test_wbuf_rows(
             if !is_wbuf(e) {
                 continue;
             }
-            let mut r = ptr::null_mut();
-            (sift_rs_cwbuf_open(index, &*e, sc, mcxt.cast::<sift_abi::HostMemCtx>().as_ref(), &mut r))?;
-            let step = (|| -> Result<(), SiftError> {
-                loop {
-                    let mut row = SiftColRowC::default();
-                    let (mut deleted, mut more) = (false, false);
-                    (sift_rs_cwbuf_next(&mut *r, &mut row, &mut deleted, &mut more))?;
-                    if !more {
-                        break;
-                    }
-                    let id = check_row(&*sc, seed, &row, true)?;
-                    put_row(rsinfo.cast(), [e.r#gen as usize, id as usize, usize::from(deleted)], [false; 3])?;
+            let mut r = sift_rs_cwbuf_open(&*index, e, &*sc, mcxt.as_ref())?;
+            loop {
+                let mut row = SiftColRowC::default();
+                let (mut deleted, mut more) = (false, false);
+                sift_rs_cwbuf_next(&mut r, &mut row, &mut deleted, &mut more)?;
+                if !more {
+                    break;
                 }
-                Ok(())
-            })();
-            sift_cwbuf_close(r);
-            step?;
+                let id = check_row(&*sc, seed, &row, true)?;
+                put_row(rsinfo.cast(), [e.r#gen as usize, id as usize, usize::from(deleted)], [false; 3])?;
+            }
         }
         Ok(())
     }
@@ -476,7 +443,10 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     &*e,
                     sc,
                     ver,
-                    mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
+                    {
+                        let _h: *const sift_abi::HostMemCtx = mcxt;
+                        _h.as_ref()
+                    },
                     &mut nb,
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -487,7 +457,10 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     index,
                     e,
                     sc,
-                    mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
+                    {
+                        let _h: *const sift_abi::HostMemCtx = mcxt;
+                        _h.as_ref()
+                    },
                     &mut nb,
                     ptr::null_mut(),
                     &mut bs,
@@ -579,7 +552,10 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                 sc,
                 snap_ver,
                 if any_range { &keys } else { ptr::null() },
-                mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostMemCtx = mcxt;
+                    _h.as_ref()
+                },
                 &mut nb,
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -662,17 +638,15 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
                         sift_cpg_pfree(blks.cast());
                     }
                 } else {
-                    let (mut nrows, mut npages, mut live) = (0u64, 0u64, 0u64);
-                    let mut next: c_int = 0;
-                    let mut ext_p = ptr::null_mut();
-                    (sift_rs_cwbuf_summary(index, e, &mut nrows, &mut npages))?;
-                    (sift_rs_cwbuf_pages(index, e, &mut next, &mut ext_p))?;
+                    let (mut nrows, mut npages) = (0u64, 0u64);
+                    sift_rs_cwbuf_summary(index, e, &mut nrows, &mut npages)?;
+                    let (next, ext_p) = sift_rs_cwbuf_pages(&*index, e)?;
                     let mut blocks = 0i64;
                     let ext = ext_p.cast::<CSiftExtent>();
                     for k in 0..(next.max(0) as usize) {
                         blocks += i64::from((*ext.add(k)).nblocks);
                     }
-                    (sift_rs_cwbuf_verify(&*index, e, sc, &mut live))?;
+                    let live = sift_rs_cwbuf_verify(&*index, e, &*sc)?;
                     let lanes = (cb.lanes_used)(index, e);
                     let kname = if e.kind == SIFT_SEG_WBUF_OPEN {
                         "active"

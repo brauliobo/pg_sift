@@ -221,7 +221,10 @@ pub(super) unsafe fn rebuild_buffers(
                     view.as_ptr(),
                     ptr::from_ref(be).cast(),
                     sc,
-                    run.cast::<sift_abi::HostMemCtx>().as_ref(),
+                    {
+                        let _h: *const sift_abi::HostMemCtx = run;
+                        _h.as_ref()
+                    },
                     &mut nb,
                     &mut xw,
                     &mut bs,
@@ -444,11 +447,11 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                 }
             }
         }
-        unsafe { sift_rs_chunkplan_make(sc, refs.as_ptr(), refs.len() as u32, gn as i32, budget, &mut plan) }?;
+        plan = unsafe { sift_rs_chunkplan_make(&*sc, &refs, gn as i32, budget) }?;
     }
     let block = (budget / (gn.max(1) * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
     let row_b =
-        if !plan.is_null() { unsafe { sift_rs_chunkplan_row_bytes(plan.cast()) } } else { spill_row_bytes(block)? };
+        if !plan.is_null() { unsafe { sift_rs_chunkplan_row_bytes(&*plan.cast()) } } else { spill_row_bytes(block)? };
     let need = row_b * (entries as f64);
     let mut lim = 0.0f64;
     let mut rm = 0.0f64;
@@ -494,7 +497,7 @@ need / 1_048_576.0
             }?;
             let fp = files_p.cast::<*mut c_void>();
             for i in 0..gn {
-                let rf = unsafe { PackedRowFile::in_context(scx, sc, Sink::File, block)? };
+                let rf = unsafe { PackedRowFile::in_context(&*scx, &*sc, Sink::File, block)? };
                 unsafe { *fp.add(i) = rf.cast() };
             }
             Ok(())
@@ -527,11 +530,12 @@ need / 1_048_576.0
         gucs::SIFT_TEST_COL_SPOOL_RANGES.store(gn as i32, Ordering::Relaxed);
     }
     let msg = if !plan.is_null() {
-        let layer = unsafe { sift_pg_base::guard::opt_cstr(sift_rs_chunkplan_layer(plan)) }.unwrap_or("cascade");
+        let plan_r = unsafe { &*plan.cast() };
+        let layer = sift_rs_chunkplan_layer(plan_r);
         format!(
             "sift_col index \"{fname}\": {gn} key ranges, about {:.1} MB of temporary files, in chunks of {} rows ({layer})",
             need / 1_048_576.0,
-            unsafe { sift_rs_chunkplan_rows(plan) }
+            sift_rs_chunkplan_rows(plan_r)
         )
     } else {
         format!(

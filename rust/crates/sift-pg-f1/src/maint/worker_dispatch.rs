@@ -19,8 +19,8 @@ use crate::maint::inspect_orch::{
 use crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx;
 use crate::maint::merge::step::sift_rs_maint_scope_merge_step;
 use crate::maint::scope_refill::{
-    sift_rs_maint_scope_refill, sift_rs_maint_scope_run_add, sift_rs_maint_scope_run_batch,
-    sift_rs_maint_scope_run_begin, sift_rs_maint_scope_run_end, sift_rs_maint_scope_run_write_wrap,
+    scope_refill_ref, sift_rs_maint_scope_run_add, sift_rs_maint_scope_run_batch, sift_rs_maint_scope_run_begin,
+    sift_rs_maint_scope_run_write_wrap,
 };
 use crate::maint::sql_worker::PromotePrepC;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -149,9 +149,8 @@ impl InspectedIndex {
     }
     /// Why the index needs a rewrite, none when it does not.
     pub(super) fn rewrite_reason(&self) -> Result<Option<&CStr>, SiftError> {
-        let mut why = ptr::null();
         unsafe {
-            sift_rs_maint_rewrite_due_idx(self.index, &mut why)?;
+            let why = sift_rs_maint_rewrite_due_idx(&*self.index)?;
             Ok(name_of(why))
         }
     }
@@ -203,13 +202,13 @@ impl InspectedIndex {
             let IndexSize { rows, bytes, units, preagg: [groups, group_units], buffers, .. } = &mut size;
             let mut listed = 0;
             let plain_segments = sift_r3_dir_segs(plain.cast(), &mut listed);
-            let count = &raw mut (*plain.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs;
+            let count = &mut (*plain.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs;
             let cx = sift_cpg_mcxt_current();
             sift_rs_maint_index_info_scan(
                 &*index,
-                sift_pg_base::pg::context(cx),
+                &*cx,
                 segments,
-                plain_segments,
+                sift_pg_base::guard::opt_slice_mut(plain_segments, segments.len()),
                 count,
                 rows,
                 bytes,
@@ -232,74 +231,65 @@ impl InspectedIndex {
         Ok((space, target.0, target.1))
     }
     pub(super) fn repair(&self, dir: &WorkerDirectory, dry: bool, rows: SqlRows) -> Result<(), SiftError> {
-        unsafe {
-            sift_rs_maint_repair_scan(
-                &*self.index,
-                sift_pg_base::pg::context(sift_cpg_mcxt_current()),
-                dir.segments(),
-                dry,
-                rows.0,
-            )
-        }
+        let rsi = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rows.0.cast()) }
+            .ok_or_else(|| SiftError::invariant("missing ReturnSetInfo"))?;
+        unsafe { sift_rs_maint_repair_scan(&*self.index, &*sift_cpg_mcxt_current(), dir.segments(), dry, rsi) }
     }
     pub(super) fn list_extents(&self, rows: SqlRows) -> Result<(), SiftError> {
+        let rsi = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rows.0.cast()) }
+            .ok_or_else(|| SiftError::invariant("missing ReturnSetInfo"))?;
         unsafe {
             let size = 256 * size_of::<ExtRowC>();
             let list = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), size, false, o, eb))?;
             let mut extents = ExtRowsC { row: list.cast(), n: 0, max: 256 };
             pg::run(|eb| pg::raw::store_extent_map(self.index.cast(), false, (&raw mut extents).cast(), eb))?;
-            sift_rs_maint_extents_emit(rows.0, extents.row, extents.n)
+            sift_rs_maint_extents_emit(rsi, sift_pg_base::guard::opt_slice_mut(extents.row, extents.n.max(0) as usize))
         }
     }
     pub(super) fn list_segments(&self, dir: &WorkerDirectory, rows: SqlRows) -> Result<(), SiftError> {
+        let rsi = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rows.0.cast()) }
+            .ok_or_else(|| SiftError::invariant("missing ReturnSetInfo"))?;
         let (segments, tombs) = (dir.segments(), dir.tomb_segment);
-        unsafe {
-            sift_rs_maint_segments_sql(
-                rows.0,
-                &*self.index,
-                sift_pg_base::pg::context(sift_cpg_mcxt_current()),
-                segments,
-                tombs,
-            )
-        }
+        unsafe { sift_rs_maint_segments_sql(rsi, &*self.index, &*sift_cpg_mcxt_current(), segments, tombs) }
     }
     pub(super) fn list_leaves(&self, dir: &WorkerDirectory, rows: SqlRows) -> Result<(), SiftError> {
+        let rsi = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rows.0.cast()) }
+            .ok_or_else(|| SiftError::invariant("missing ReturnSetInfo"))?;
         let columns = dir.ncols.max(1);
         let (mut chunks, mut bytes) = (vec![0i64; columns * 5], vec![0i64; columns]);
         let (mut dicts, mut dict_bytes) = (vec![0i64; columns], vec![0i64; columns]);
         let (mut paths, mut types) = (vec![ptr::null(); columns], vec![ptr::null(); columns]);
         unsafe {
+            let schema = &*dir.schema;
             sift_rs_maint_leaves_scan(
                 &*self.index,
-                sift_pg_base::pg::context(sift_cpg_mcxt_current()),
-                dir.schema,
+                &*sift_cpg_mcxt_current(),
+                schema,
                 dir.segments(),
-                crate::maint::ops::sift_cpg_mnt_leaves_unit_cb,
-                chunks.as_mut_ptr(),
-                bytes.as_mut_ptr(),
-                dicts.as_mut_ptr(),
-                dict_bytes.as_mut_ptr(),
+                &mut chunks,
+                &mut bytes,
+                &mut dicts,
+                &mut dict_bytes,
             )?;
-            let schema = &*dir.schema;
             let leaves = schema.cols();
             for (leaf, (path, kind)) in leaves.iter().zip(paths.iter_mut().zip(&mut types)) {
                 let leaf = ptr::from_ref(leaf).cast::<sift_abi::ffi::CSiftColDef>().cast_mut();
                 let names = pg::run(|eb| pg::raw::col_leaf_path(self.index.cast(), leaf, eb))?;
                 (*path, *kind) = (names.0.cast_const().cast(), names.1.cast_const().cast());
             }
-            let (chunks, bytes, dict_bytes) = (chunks.as_ptr(), bytes.as_ptr(), dict_bytes.as_ptr());
-            sift_rs_maint_leaves_emit(rows.0, schema, paths.as_ptr(), types.as_ptr(), chunks, bytes, dict_bytes)
+            sift_rs_maint_leaves_emit(rsi, schema, &paths, &types, &chunks, &bytes, &dict_bytes)
         }
     }
 }
 pub(super) unsafe fn prepare_promotion(
     relation: &HostRel,
-    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
+    snap: &sift_pg_base::abi::engine::CSiftDirSnapshot,
     pending: &[usize],
     sealed: Option<usize>,
-    pp: *mut PromotePrepC,
+    pp: &mut PromotePrepC,
 ) -> Result<(), SiftError> {
     let index = relation.as_ptr();
+    let snap = ptr::from_ref(snap).cast_mut();
     unsafe {
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
@@ -309,7 +299,7 @@ pub(super) unsafe fn prepare_promotion(
             let mut chg = StampChg { seg_gen: e.seg_gen, stamp: seg_xstamp_of_entry(e) };
             if !sift_xstamp_settle(&mut chg.stamp) || chg.stamp.open == 0 {
                 let mut ma = DirMutArg { kind: 1, data: (&raw mut chg).cast() };
-                host_result!(ma.apply(index))?;
+                host_result!(ma.apply(relation))?;
             }
         }
         let Some(idx) = sealed else {
@@ -350,17 +340,18 @@ pub(super) unsafe fn prepare_promotion(
             fill: ptr::null_mut(),
             sf: ptr::null_mut(),
         });
-        host_result!(sift_rs_cwbuf_flag_sealed(&*index, s.cast()))?;
+        host_result!(sift_rs_cwbuf_flag_sealed(&*index, &*s.cast()))?;
         let mut bpages = 0u64;
         sift_rs_cwbuf_summary(index, s.cast(), &mut ps.records, &mut bpages)?;
-        sift_rs_cwbuf_stream_open(sift_pg_base::pg::held(index), s.cast(), schema, &mut ps.xw, &mut ps.st)?;
+        let (stream, xw) = sift_rs_cwbuf_stream_open(&*index, &*s.cast(), &*schema)?;
+        ps.xw = xw;
+        ps.st = Box::into_raw(stream);
         ps.nb = sift_cwbuf_stream_batches(&*ps.st);
         ps.ba = sift_cbatch_create(cx, schema);
         if ps.nb > 0 {
             ps.wt = host_out(ptr::null_mut(), |out, eb| sift_cpg_wt_begin(index, 1, out, eb))?;
             let rows = sift_cwbuf_stream_rows(&*ps.st);
-            let (fill, sf) =
-                crate::maint::merge::hooks::maint_scope_fill_begin_rs(relation, sift_pg_base::pg::context(cx), rows)?;
+            let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(relation, &*cx, rows)?;
             ps.fill = fill;
             ps.sf = sf;
         }
@@ -395,38 +386,33 @@ pub(super) unsafe fn prepare_promotion(
         Ok(())
     }
 }
-pub(super) unsafe fn finish_write(state: *mut PromoteState, fmt: c_int, index_rows: u64) -> Result<(), SiftError> {
+pub(super) unsafe fn finish_write(ps: &mut PromoteState, fmt: c_int, index_rows: u64) -> Result<(), SiftError> {
     unsafe {
-        let ps = &mut *state.cast::<PromoteState>();
         if !ps.sf.is_null() {
-            let run = host_out(ptr::null_mut(), |out, eb| {
-                sift_rs_maint_scope_run_begin(ps.index, ps.sf, sift_pg_base::pg::context(ps.cx), out, eb)
-            })?;
+            let sf_ref = sift_pg_base::pg::borrow::PgRef::from_raw(ps.sf)
+                .ok_or_else(|| sift_host::SiftError::invariant("missing scope fill"))?;
+            let mut run = sift_rs_maint_scope_run_begin(&*ps.index, sf_ref, &*ps.cx)?;
             sift_rs_cwbuf_stream_rewind(&mut *ps.st)?;
             loop {
-                let mut got = false;
-                sift_rs_cwbuf_stream_next(ps.st, ps.ba, &mut got)?;
-                if !got {
+                if !sift_rs_cwbuf_stream_next(&mut *ps.st, &mut *ps.ba)? {
                     break;
                 }
-                host_result!(sift_rs_maint_scope_run_batch(run.cast(), ps.ba))?;
+                sift_rs_maint_scope_run_batch(&mut run, &*ps.ba)?;
                 let nr = (&*ps.ba).nrows;
-                host_result!(sift_rs_maint_scope_run_add(run.cast(), ps.ba, 0, nr))?;
+                sift_rs_maint_scope_run_add(&mut run, &*ps.ba, 0, nr)?;
             }
-            let nw = host_out(0, |out, eb| {
-                sift_rs_maint_scope_run_write_wrap(
-                    run.cast(),
-                    ps.wt,
-                    ps.fill,
-                    index_rows,
-                    fmt,
-                    ps.neu.as_mut_ptr().add(1),
-                    out,
-                    eb,
-                )
-            })?;
+            let wt_ref = sift_pg_base::pg::borrow::PgRef::from_raw(ps.wt)
+                .ok_or_else(|| sift_host::SiftError::invariant("missing write transaction"))?;
+            let nw = sift_rs_maint_scope_run_write_wrap(
+                &mut run,
+                wt_ref,
+                sift_pg_base::pg::borrow::PgRef::from_raw(ps.fill),
+                index_rows,
+                fmt,
+                &mut ps.neu[1..],
+            )?;
             ps.nneu += nw;
-            host_result!(sift_rs_maint_scope_run_end(run.cast()))?;
+            drop(run);
             for i in 1..(ps.nneu as usize) {
                 ps.neu[i].flags |= ps.neu[0].flags & B2_SEG_ROOTS;
             }
@@ -439,17 +425,21 @@ pub(super) unsafe fn finish_write(state: *mut PromoteState, fmt: c_int, index_ro
         host_result!(sift_cpg_wt_finish(ps.wt))
     }
 }
-pub(super) unsafe fn commit_promotion(state: *mut PromoteState, rows: u64, success: bool) -> Result<(), SiftError> {
-    let Some(ps) = (unsafe { sift_pg_base::guard::take_raw_box(state.cast::<PromoteState>()) }) else {
-        return Ok(());
-    };
-    unsafe { sift_rs_cwbuf_stream_close(ps.st)? };
+pub(super) unsafe fn commit_promotion(ps: Box<PromoteState>, rows: u64, success: bool) -> Result<(), SiftError> {
+    if let Some(st) = unsafe { sift_pg_base::guard::take_raw_box(ps.st) } {
+        sift_rs_cwbuf_stream_close(st)?;
+    }
     if success {
         unsafe {
-            let (mut npages, mut pages) = (0, ptr::null_mut());
-            sift_rs_cwbuf_pages(ps.index, ps.s.cast(), &mut npages, &mut pages)?;
+            let (npages, pages) = sift_rs_cwbuf_pages(&*ps.index, &*ps.s.cast())?;
             if ps.stamps.n > 0 {
-                host_result!(sift_rs_scope_floor_lower(ps.index.cast::<sift_abi::HostRel>().as_ref(), &ps.stamps))?;
+                host_result!(sift_rs_scope_floor_lower(
+                    {
+                        let _h: *const sift_abi::HostRel = ps.index;
+                        _h.as_ref()
+                    },
+                    &ps.stamps
+                ))?;
             }
             let s_gen = (&*ps.s).seg_gen;
             pg::run(|eb| {
@@ -494,19 +484,15 @@ pub(super) unsafe fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: 
     Ok(())
 }
 pub(super) unsafe fn rebaseline_track(index: &HostRel, heap: &HostRel, start: i64, eb: &mut SiftErrBuf) -> bool {
-    let (index, heap) = (index.as_ptr(), heap.as_ptr());
     unsafe {
         let mut done = false;
         let _ = crate::guard::run_ffi(eb, || {
-            sift_rs_col_track_rebaseline(
-                index.cast::<sift_abi::HostRel>().as_ref(),
-                heap.cast::<sift_abi::HostRel>().as_ref(),
-                &mut done,
-            )
+            done = sift_rs_col_track_rebaseline(index, heap)?;
+            Ok(())
         });
         if done {
             let msg = c"column track re-baseline finished";
-            let _ = sift_cpg_log_maint(index, msg.as_ptr(), start, -1, -1, eb);
+            let _ = sift_cpg_log_maint(index.as_ptr(), msg.as_ptr(), start, -1, -1, eb);
         }
         done
     }
@@ -530,8 +516,14 @@ pub(super) unsafe fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
             } else {
                 let mut rable = false;
                 let _ = sift_rs_col_track_rearmable(
-                    index.cast::<sift_abi::HostRel>().as_ref(),
-                    heap.cast::<sift_abi::HostRel>().as_ref(),
+                    {
+                        let _h: *const sift_abi::HostRel = index;
+                        _h.as_ref()
+                    },
+                    {
+                        let _h: *const sift_abi::HostRel = heap;
+                        _h.as_ref()
+                    },
                     &mut rable,
                 );
                 if rable {
@@ -546,8 +538,14 @@ pub(super) unsafe fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                     let mut armed = false;
                     if lkc != 0 {
                         let _ = sift_rs_col_track_rearm(
-                            index.cast::<sift_abi::HostRel>().as_ref(),
-                            heap.cast::<sift_abi::HostRel>().as_ref(),
+                            {
+                                let _h: *const sift_abi::HostRel = index;
+                                _h.as_ref()
+                            },
+                            {
+                                let _h: *const sift_abi::HostRel = heap;
+                                _h.as_ref()
+                            },
                             &mut armed,
                         );
                     }
@@ -703,13 +701,12 @@ pub(super) fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError>
     }
 }
 pub(crate) unsafe fn scope_stamp_conc(index: &HostRel) -> Result<(), sift_host::SiftError> {
-    let index = index.as_ptr();
     unsafe {
         pg::run(|eb| pg::raw::fill_wait(eb))?;
-        if !crate::common::host_out(false, |o, eb| sift_rs_maint_scope_refill(&*index, true, o, eb))? {
+        if !scope_refill_ref(index, true)? {
             return Ok(());
         }
-        while crate::common::host_out(false, |o, eb| sift_rs_maint_scope_merge_step(&*index, true, o, eb))? {}
+        while sift_rs_maint_scope_merge_step(index, true)? {}
         Ok(())
     }
 }

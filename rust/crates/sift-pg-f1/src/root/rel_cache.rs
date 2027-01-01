@@ -90,7 +90,7 @@ pub(super) fn with_cache_state<R>(f: impl FnOnce(&mut RelCacheState) -> R) -> R 
     REL_CACHE.with(|cell| f(&mut cell.borrow_mut()))
 }
 #[inline]
-pub(super) unsafe fn sift_col_plan_memo(out_plan: *mut u64) -> *mut HostMemCtx {
+pub(super) unsafe fn sift_col_plan_memo(out_plan: &mut u64) -> *mut HostMemCtx {
     unsafe { crate::col::am::tramps_c::sift_col_plan_memo(out_plan).cast() }
 }
 pub(super) unsafe fn rc_index_info(index: &HostRel) -> Result<(u32, u32, c_int, u32), SiftError> {
@@ -195,8 +195,7 @@ pub(super) unsafe fn rc_fold_begin_ctx(index: &HostRel, init_limit: c_int) -> Re
             mcxt_delete(cx);
             return Err(e);
         }
-        let lim =
-            if init_limit > 0 { f1_limit_get(c"pre_census_units".as_ptr(), i64::from(init_limit)) as c_int } else { 0 };
+        let lim = if init_limit > 0 { f1_limit_get(c"pre_census_units", i64::from(init_limit)) as c_int } else { 0 };
         Ok(RcFoldCtx {
             cx,
             stale: r_rel.b4,

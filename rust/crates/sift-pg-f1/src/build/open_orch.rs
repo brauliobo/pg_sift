@@ -572,7 +572,7 @@ pub(crate) unsafe fn open_take_inner(
             let cxi = create_context(o.pcx, c"sift_col build open unit", true)?;
             o.cx[i] = cxi;
             o.nrows[i] = 0;
-            o.pk[i] = PackedRowFile::in_context(cxi, env.schema, Sink::Memory, o.block)?.cast();
+            o.pk[i] = PackedRowFile::in_context(&*cxi, &*env.schema, Sink::Memory, o.block)?.cast();
         }
         let file = &mut *o.pk[i].cast::<PackedRowFile<'_>>();
         let row = LeafRow::of(*row, Columns::of(env.schema));

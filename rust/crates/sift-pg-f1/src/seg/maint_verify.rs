@@ -59,13 +59,12 @@ unsafe fn verify_unit(
         let ncols = sc_cols.len();
         let record = cseg_unit(s, u)?;
         let (cubes, elem_cubes) = (unit_cube(s, u)?, unit_ecube(s, u)?);
-        let ((cube, clen), (ecube, elen)) = (cubes.address(), elem_cubes.address());
         let mut v = SiftCUnitViewC::default();
         if !record.parse(&mut v) || v.nrows != r.nrows {
             return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse or lists another row count.", r.id)));
         }
         let mut need = [false; SIFT_COL_MAX_COLS];
-        if !sift_cpagg_leaves(schema_view, &cubes, &elem_cubes, need.as_mut_ptr()) {
+        if !sift_cpagg_leaves(schema_view, &cubes, &elem_cubes, &mut need) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} do not decode.",
                 r.id
@@ -231,7 +230,7 @@ unsafe fn verify_unit(
         if let Some(kt) = kt {
             sift_ktab_add(kt, &pcol, r.nrows)?;
         }
-        if !sift_cpagg_check(schema_view, pcol.as_ptr(), r.nrows, cube, clen, ecube, elen, i32::from(fmt)) {
+        if !sift_cpagg_check(schema_view, &pcol, r.nrows, &cubes, &elem_cubes, i32::from(fmt)) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} differ from its chunks.",
                 r.id
@@ -239,10 +238,8 @@ unsafe fn verify_unit(
         }
         if fmt >= SIFT_COL_FORMAT_EXCEPT {
             let (xcubes, xelem_cubes) = (unit_xcube(s, u)?, unit_xecube(s, u)?);
-            let ((xcube, xlen), (xecube, xelen)) = (xcubes.address(), xelem_cubes.address());
             let mut own: Vec<Vec<u32>> = vec![Vec::new(); ncols];
-            let mut eoff: Vec<*const u32> = vec![ptr::null(); ncols];
-            for (c, eoff_c) in eoff.iter_mut().enumerate().take(ncols) {
+            for c in 0..ncols {
                 let g = sc_cols[c].parent;
                 if g < 0 || !need[g as usize] {
                     continue;
@@ -255,22 +252,23 @@ unsafe fn verify_unit(
                     }
                     own[gu] = o;
                 }
-                *eoff_c = own[gu].as_ptr();
             }
+            let eoff: Vec<Option<&[u32]>> = (0..ncols)
+                .map(|c| {
+                    let g = sc_cols[c].parent;
+                    (g >= 0 && need[g as usize]).then(|| own[g as usize].as_slice())
+                })
+                .collect();
             let same = sift_cpagg_check_excepts(
                 schema_view,
-                pcol.as_ptr(),
-                eoff.as_ptr(),
+                &pcol,
+                &eoff,
                 r.nrows,
-                cube,
-                clen,
-                ecube,
-                elen,
+                &cubes,
+                &elem_cubes,
                 i32::from(fmt),
-                xcube,
-                xlen,
-                xecube,
-                xelen,
+                &xcubes,
+                &xelem_cubes,
             );
             if !same {
                 return Err(seg_corrupt(format!("The exceptions of the unit of SB {} differ from its chunks.", r.id)));

@@ -181,8 +181,8 @@ pub(crate) unsafe fn is_speculative_impl(heap: &sift_abi::HostRel, blk: u32, off
 pub(crate) unsafe fn supersede_impl(
     index: &sift_abi::HostRel,
     heap: &sift_abi::HostRel,
-    values: *const usize,
-    isnull: *const bool,
+    values: &[usize],
+    isnull: &[bool],
     new_blk: u32,
     new_off: u16,
     speculative_stmt: bool,
@@ -193,6 +193,7 @@ pub(crate) unsafe fn supersede_impl(
             return Ok(());
         }
         let succ = tid_to_key(new_blk, new_off);
+        let key = values[(p.attno - 1) as usize] as u64;
         {
             let pr = &(*SUP_G.as_ptr()).probed;
             if pr.heap == p.heap_oid
@@ -213,15 +214,15 @@ pub(crate) unsafe fn supersede_impl(
                         seq: 0,
                     };
                     tomb_hold_impl(index, &ent)?;
-                    journal_hold(index, p.key_typid, *values.add((p.attno - 1) as usize) as u64)?;
+                    journal_hold(index, p.key_typid, key)?;
                 }
                 return Ok(());
             }
         }
         let (found, old_blk, old_off) =
-            sup_probe_rs(index, heap, p.uoid, p.is_heap_am, p.attno, p.hatt, values, new_blk, new_off, succ)?;
+            sup_probe_rs(index, heap, p.uoid, p.is_heap_am, p.attno, p.hatt, key, new_blk, new_off, succ)?;
         if found {
-            journal_hold(index, p.key_typid, *values.add((p.attno - 1) as usize) as u64)?;
+            journal_hold(index, p.key_typid, key)?;
         }
         let xid2 = xid_op(1)?;
         let cid2 = stmt_cid_impl()?;

@@ -58,16 +58,19 @@ impl F1IndexBuild {
         {
             self.initial_buffers = rh.0;
         }
-        let mut buffered = 0u32;
-        let mut pend = false;
         let mut eb2 = SiftErrBuf::default();
-        unsafe { sift_rs_cwbuf_pending(&mut buffered, &mut pend) }?;
-        self.heap_only = pend && buffered == im.oid;
+        self.heap_only = sift_rs_cwbuf_pending()? == Some(im.oid);
         unsafe {
             sift_cwbuf_discard(im.oid);
             check_host_st(sift_rs_cwbuf_arena_forget(im.oid, &mut eb2), &eb2)?;
-            sift_cwbuf_batches_forget(index.as_ptr().cast::<sift_abi::HostRel>().as_ref());
-            sift_cwbuf_lookup_forget(index.as_ptr().cast::<sift_abi::HostRel>().as_ref());
+            sift_cwbuf_batches_forget({
+                let _h: *const sift_abi::HostRel = index.as_ptr();
+                _h.as_ref()
+            });
+            sift_cwbuf_lookup_forget({
+                let _h: *const sift_abi::HostRel = index.as_ptr();
+                _h.as_ref()
+            });
         }
         if !rh.1 {
             return pg_error(
@@ -86,8 +89,14 @@ impl F1IndexBuild {
             sift_rs_conn_lifecycle(heap, index, false)?;
             sift_rs_scope_resolve(heap, index, false, if is_conc { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN })?;
             sift_rs_scope_precheck(
-                heap.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostRel = heap.as_ptr();
+                    _h.as_ref()
+                },
+                {
+                    let _h: *const sift_abi::HostRel = index.as_ptr();
+                    _h.as_ref()
+                },
             )?;
         }
         #[cfg(feature = "testing")]
@@ -105,8 +114,14 @@ impl F1IndexBuild {
             sift_rs_col_auto_gorder(heap, index, true)?;
             row_key_prepare_impl(heap, index)?;
             sift_rs_col_track_check(
-                heap.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostRel = heap.as_ptr();
+                    _h.as_ref()
+                },
+                {
+                    let _h: *const sift_abi::HostRel = index.as_ptr();
+                    _h.as_ref()
+                },
             )?;
             sift_rs_col_auto_point(heap, index)?;
         }
@@ -143,8 +158,14 @@ impl F1IndexBuild {
             unsafe {
                 check_host_st(sift_rs_col_log_create(index, &mut eb2), &eb2)?;
                 sift_rs_col_track_install(
-                    heap.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                    index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    {
+                        let _h: *const sift_abi::HostRel = heap.as_ptr();
+                        _h.as_ref()
+                    },
+                    {
+                        let _h: *const sift_abi::HostRel = index.as_ptr();
+                        _h.as_ref()
+                    },
                     self.concurrent,
                 )?;
                 conn_build_impl(heap, index)?;

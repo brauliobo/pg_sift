@@ -5,7 +5,6 @@ use core::ptr;
 use sift_f1_col::wide_codec::{NumImgDigits, numimg_digits};
 use sift_f1_store::chunk::codes_below;
 use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 
 use sift_f1_store::mirror::{Mirror, MirrorRange};
@@ -107,8 +106,7 @@ fn calendar_super_leaf_and_codes_below_work() {
         },
     ];
     let mut sl = SiftCSuperLeafC::default();
-    // SAFETY: `units` has 2 initialized entries and `sl` is valid for writes.
-    assert!(unsafe { sift_cpagg_super_leaf(opt_slice(units.as_ptr(), 2), true, &mut sl) });
+    assert!(sift_cpagg_super_leaf(&units, true, &mut sl));
     assert_eq!(sl.nvals, 15);
     assert_eq!(sl.nnull, 1);
     assert_eq!(sl.min, 2);
@@ -268,10 +266,8 @@ fn stored_cubes_with_numbers_that_do_not_fit_are_refused() {
     let accepts = |leaf: &[u8], key: &[u8], sum: &[u8]| {
         let body = [&[1, 1, 0, 0], key, &[1, 1], sum].concat();
         let cube = [&[1], leaf, &[body.len() as u8], &body].concat();
-        let mut raised = false;
-        unsafe {
-            sift_cpagg_leaves(Some(sift_pg_f1::abi::F1SchemaView::from_ref(&schema)), &cube, &[], &raw mut raised)
-        }
+        let mut raised = [false];
+        sift_cpagg_leaves(Some(sift_pg_f1::abi::F1SchemaView::from_ref(&schema)), &cube, &[], &mut raised)
     };
     for (leaf, key, sum, expected) in [
         (vec![0], vec![4], vec![6], true),

@@ -205,9 +205,10 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
                     continue;
                 }
                 if chunks_sl[i].is_null() {
-                    sift_rs_chunkspool_create(scx, plan, &mut chunks_sl[i])?;
+                    chunks_sl[i] = sift_rs_chunkspool_create(&*scx.as_ptr(), &mut *plan.cast())?;
                 }
-                sift_rs_chunkspool_add_rows(chunks_sl[i].cast(), refs.as_ptr().add(start[i] as usize), cnt)?;
+                let s0 = start[i] as usize;
+                sift_rs_chunkspool_add_rows(&mut *chunks_sl[i].cast(), &refs[s0..s0 + (cnt as usize)])?;
                 rows_sl[i] += u64::from(cnt);
             }
             return Ok(());
@@ -245,7 +246,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
         if has_plan {
             for &c in chunks_sl {
                 if !c.is_null() {
-                    sift_rs_chunkspool_seal(c.cast())?;
+                    sift_rs_chunkspool_seal(&mut *c.cast())?;
                 }
             }
         } else {
@@ -260,7 +261,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                     (&*files_sl[k].cast::<PackedRowFile<'_>>()).bytes()
                 } else {
                     let c = chunks_sl[k];
-                    if c.is_null() { 0 } else { sift_rs_chunkspool_bytes(c.cast()) }
+                    if c.is_null() { 0 } else { sift_rs_chunkspool_bytes(&*c.cast()) }
                 };
                 crate::build::SIFT_TEST_COL_SPILL_BYTES.fetch_add(b as i32, Ordering::Relaxed);
                 crate::build::SIFT_TEST_COL_SPILL_ROWS.fetch_add(rows_sl[k] as i32, Ordering::Relaxed);
@@ -284,16 +285,17 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                     let c = chunks_sl[k];
                     if !c.is_null() {
                         loop {
-                            let (mut got, b) = (false, *batch_io);
-                            sift_rs_chunkspool_read_into(c.cast(), b, &mut got)?;
-                            if !got {
+                            let b = *batch_io;
+                            if !sift_rs_chunkspool_read_into(&mut *c.cast(), &mut *b)? {
                                 break;
                             }
                             if u64::from((**batch_io).nrows) >= target {
                                 host_result!(flush_run_cb(ctx))?;
                             }
                         }
-                        crate::root::chunk_spool::close_spool_inner(c.cast())?;
+                        crate::root::chunk_spool::close_spool_inner(sift_pg_base::pg::borrow::PgRef::from_raw(
+                            c.cast(),
+                        ))?;
                     }
                 } else {
                     let file = &mut *files_sl[k].cast::<PackedRowFile<'_>>();
@@ -400,14 +402,7 @@ pub(super) unsafe fn check_old_segments(
         }
         if why.is_none() && cr.track {
             for e in &buffers {
-                let mut ins = 0u64;
-                sift_rs_cwbuf_inserted_since(
-                    view.cast::<sift_abi::HostRel>().as_ref(),
-                    ptr::from_ref(e).cast(),
-                    sc,
-                    next_xid,
-                    &mut ins,
-                )?;
+                let ins = sift_rs_cwbuf_inserted_since(&*view.cast(), &*ptr::from_ref(e).cast(), &*sc, next_xid)?;
                 if ins > 0 {
                     why = Some("a write buffer record does not say who inserted it");
                     break;

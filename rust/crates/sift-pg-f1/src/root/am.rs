@@ -9,6 +9,7 @@ use crate::track::INVALID_OID;
 use core::ffi::{c_int, c_void};
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub use sift_pg_col::settings::{SIFT_COL_FORMAT_MINOR, sift_col_format_minor};
@@ -147,26 +148,26 @@ pub(super) fn stmt_done_impl(id: u64) {
         }
     }
 }
-pub(super) fn stmt_is_open_impl(estate: *mut sift_abi::PgExecutorState) -> bool {
+pub(super) fn stmt_is_open_impl(estate: Option<PgRef<'_, sift_abi::PgExecutorState>>) -> bool {
+    let estate = estate.map_or(core::ptr::null_mut(), PgRef::as_ptr);
     let b = unsafe { &*BATCH.as_ptr() };
     b.open.iter().any(|e| e.estate == estate)
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stmt_note_impl(
-    estate: *mut sift_abi::PgExecutorState,
+    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
     speculative: bool,
     updating: bool,
     writing: bool,
     ending: bool,
-    rels_ptr: *const u32,
-    nrels: c_int,
-    roots_ptr: *const u32,
-    nroots: c_int,
+    rels: &[u32],
+    roots: &[u32],
 ) -> Result<(), SiftError> {
     unsafe {
         if !(speculative || updating || writing || ending) {
             return Ok(());
         }
+        let estate = estate.map_or(core::ptr::null_mut(), PgRef::as_ptr);
         let b = &mut *BATCH.as_ptr();
         let id = b.next_id;
         b.next_id += 1;
@@ -174,16 +175,8 @@ pub(super) unsafe fn stmt_note_impl(
             | (if updating { STMT_UPDATING } else { 0 })
             | (if writing { STMT_WRITING } else { 0 })
             | (if ending { STMT_ENDING } else { 0 });
-        let rels = if nrels > 0 && !rels_ptr.is_null() {
-            (crate::guard::opt_slice(rels_ptr, nrels.max(0) as usize)).to_vec()
-        } else {
-            Vec::new()
-        };
-        let roots = if nroots > 0 && !roots_ptr.is_null() {
-            (crate::guard::opt_slice(roots_ptr, nroots.max(0) as usize)).to_vec()
-        } else {
-            Vec::new()
-        };
+        let rels = rels.to_vec();
+        let roots = roots.to_vec();
         let _r_cb = pg_leaf!(RootCallbacks; i32s_0: 4, p0: estate, u64s_0: id).try_run()?;
         let (prev_cid, prev_set) = (b.cid, b.cid_set);
         b.open.push(StmtEntry { id, what, prev_cid, prev_set, estate, rels, roots });
@@ -210,7 +203,7 @@ pub(crate) fn stmt_cid_impl() -> Result<u32, SiftError> {
     }
     xid_op(0)
 }
-fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
+pub(crate) fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
     unsafe {
         let b = &*BATCH.as_ptr();
         if b.blind_wrote {
@@ -243,9 +236,9 @@ fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
 }
 unsafe fn aminsert_impl(
     index: &sift_abi::HostRel,
-    values: *mut usize,
-    isnull: *mut bool,
-    heap_tid: *mut c_void,
+    values: PgRef<'_, usize>,
+    isnull: PgRef<'_, bool>,
+    heap_tid: &sift_pg_base::abi::CItemPointerData,
     heap: &sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -258,8 +251,7 @@ unsafe fn aminsert_impl(
             b.inserting = true;
             b.blind_wrote |= b.blind;
         }
-        let did =
-            aminsert_exec_rs(index, values, isnull, heap_tid.cast(), heap, seen, stmts, updates, blind, blind_copy)?;
+        let did = aminsert_exec_rs(index, values, isnull, heap_tid, heap, seen, stmts, updates, blind, blind_copy)?;
         let b = &mut *BATCH.as_ptr();
         if did {
             b.seen = true;
@@ -286,14 +278,24 @@ pub unsafe extern "C" fn sift_col_stmt_loaded() {
     }
 }
 pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut sift_pg_base::sys::pg::QueryDesc) {
-    unsafe { pg_global::result(|| stmt_note_pg_rs(qd.cast(), false)) };
+    unsafe {
+        pg_global::result(|| {
+            let Some(qd) = PgRef::from_raw(qd.cast()) else {
+                return Ok(());
+            };
+            stmt_note_pg_rs(qd, false)
+        });
+    }
 }
 pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut sift_pg_base::sys::pg::QueryDesc) {
     unsafe {
         pg_global::result(|| {
+            let Some(qd_ref) = PgRef::from_raw(qd.cast()) else {
+                return Ok(());
+            };
             let r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd).try_run()?;
-            if r_qd.b0 && !stmt_is_open_impl(r_qd.p1.cast()) {
-                stmt_note_pg_rs(qd.cast(), true)?;
+            if r_qd.b0 && !stmt_is_open_impl(PgRef::from_raw(r_qd.p1.cast())) {
+                stmt_note_pg_rs(qd_ref, true)?;
             }
             Ok(())
         });
@@ -309,21 +311,13 @@ pub unsafe fn sift_col_stmt_cid() -> u32 {
     }
     cid
 }
-pub(crate) unsafe fn sift_rs_col_ends_rows(
-    heapoid: u32,
-    out: *mut bool,
-    eb: &mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
+pub unsafe fn sift_col_ends_rows(heapoid: u32) -> bool {
     unsafe {
-        let _f = || {
+        pg_global::result_out(false, |out| {
             *out = ends_rows_impl(heapoid)?;
             Ok(())
-        };
-        sift_pg_base::guard::run_ffi(eb, _f)
+        })
     }
-}
-pub unsafe fn sift_col_ends_rows(heapoid: u32) -> bool {
-    unsafe { pg_global::call_out(false, |yes, eb| sift_rs_col_ends_rows(heapoid, yes, eb)) }
 }
 pub unsafe fn sift_col_writing() -> bool {
     let b = unsafe { &*BATCH.as_ptr() };
@@ -343,7 +337,11 @@ pub unsafe extern "C" fn sift_col_aminsert(
     _index_info: *mut sift_abi::PgIndexInfo,
 ) -> bool {
     unsafe {
-        pg_global::result(|| aminsert_impl(&*index, values, isnull, heap_tid, &*heap));
+        pg_global::result(|| {
+            let values = PgRef::from_raw(values).ok_or_else(|| SiftError::invariant("missing aminsert values"))?;
+            let isnull = PgRef::from_raw(isnull).ok_or_else(|| SiftError::invariant("missing aminsert isnull"))?;
+            aminsert_impl(&*index, values, isnull, &*heap_tid.cast(), &*heap)
+        });
     }
     false
 }

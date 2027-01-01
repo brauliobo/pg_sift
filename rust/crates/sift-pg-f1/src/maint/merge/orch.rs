@@ -97,80 +97,69 @@ pub(crate) fn maint_out_full(
 fn is_ov(e: &SiftSegEntry) -> bool {
     e.kind == SIFT_SEG_IMMUTABLE && (e.flags & (SIFT_SEG_SCOPE | SIFT_SEG_UNIT)) == 0 && !sift_rs_maint_is_partition(e)
 }
-pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
-    ents: *const SiftSegEntry,
-    m: c_int,
+pub(crate) fn sift_rs_maint_pick_ov_runs(
+    ents_sl: &[SiftSegEntry],
     fanin: c_int,
     merge_entries_limit: c_int,
-    pol: *const c_void,
-    same_tier_cb: unsafe fn(*const c_void, *const SiftSegEntry, c_int) -> bool,
-    sel: *mut SiftSegEntry,
+    pol: &crate::bm25::merge::SiftMergePolicy,
+    same_tier_cb: fn(&crate::bm25::merge::SiftMergePolicy, &[SiftSegEntry]) -> bool,
+    sel: &mut [SiftSegEntry],
 ) -> c_int {
-    unsafe {
-        let (m_u, fi) = (m.max(0) as usize, fanin.max(1) as usize);
-        let ents_sl = opt_slice(ents, m_u);
-        let nover = ents_sl.iter().filter(|e| is_ov(e)).count();
-        let (mut longest, mut lat, mut s) = (0usize, 0usize, 0usize);
-        loop {
-            if s >= m_u {
+    let (m_u, fi) = (ents_sl.len(), fanin.max(1) as usize);
+    let nover = ents_sl.iter().filter(|e| is_ov(e)).count();
+    let (mut longest, mut lat, mut s) = (0usize, 0usize, 0usize);
+    loop {
+        if s >= m_u {
+            break;
+        }
+        let end = s + ents_sl[s..].iter().take_while(|e| is_ov(e)).count();
+        if end - s > longest {
+            (longest, lat) = (end - s, s);
+        }
+        for i in s..=end.saturating_sub(fi) {
+            if i + fi > end {
                 break;
             }
-            let end = s + ents_sl[s..].iter().take_while(|e| is_ov(e)).count();
-            if end - s > longest {
-                (longest, lat) = (end - s, s);
+            if same_tier_cb(pol, &ents_sl[i..i + fi]) {
+                let kk =
+                    fi + (fi..(2 * fi).min(end - i)).take_while(|&k| same_tier_cb(pol, &ents_sl[i..i + k + 1])).count();
+                sel[..kk].copy_from_slice(&ents_sl[i..i + kk]);
+                return kk as i32;
             }
-            for i in s..=end.saturating_sub(fi) {
-                if i + fi > end {
-                    break;
-                }
-                let base_ptr = ents_sl[i..].as_ptr();
-                if same_tier_cb(pol, base_ptr, fi as i32) {
-                    let kk = fi
-                        + (fi..(2 * fi).min(end - i))
-                            .take_while(|&k| same_tier_cb(pol, base_ptr, (k + 1) as i32))
-                            .count();
-                    sift_pg_base::guard::copy_opt(base_ptr, sel, kk);
-                    return kk as i32;
-                }
-            }
-            s = end + 1;
         }
-        if longest >= 2 && (nover as i32) > merge_entries_limit {
-            let n = longest.min(fi);
-            sift_pg_base::guard::copy_opt(ents_sl[lat..].as_ptr(), sel, n);
-            return n as i32;
-        }
-        0
+        s = end + 1;
     }
+    if longest >= 2 && (nover as i32) > merge_entries_limit {
+        let n = longest.min(fi);
+        sel[..n].copy_from_slice(&ents_sl[lat..lat + n]);
+        return n as i32;
+    }
+    0
 }
-pub(crate) unsafe fn sift_rs_maint_force_min_ok(
+pub(crate) fn sift_rs_maint_force_min_ok(
     index: &HostRel,
     sel: &[SiftSegEntry],
-    n: c_int,
     cut: u64,
     kc: bool,
-    mostly_dead_cb: unsafe fn(*mut c_void, *const SiftSegEntry) -> bool,
+    mostly_dead_cb: fn(&HostRel, &SiftSegEntry) -> bool,
 ) -> bool {
-    let index = index.as_ptr();
-    unsafe {
-        if cut == 0 || n <= 0 {
+    if cut == 0 || sel.is_empty() {
+        return false;
+    }
+    let (mut bytes, mut rows) = (0u64, 0u64);
+    for e in sel {
+        if e.bytes < cut / 2
+            || e.bytes > (cut / 2) * 3
+            || (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0
+            || mostly_dead_cb(index, e)
+        {
             return false;
         }
-        let (mut bytes, mut rows) = (0u64, 0u64);
-        for e in sel {
-            if e.bytes < cut / 2
-                || e.bytes > (cut / 2) * 3
-                || (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0
-                || mostly_dead_cb(index.cast(), e)
-            {
-                return false;
-            }
-            bytes += e.bytes;
-            rows += e.ndocs;
-        }
-        let need = sift_rs_maint_part_count(bytes, cut, kc).max(rows.div_ceil(SIFT_CPOINT_BUILD_ROWS));
-        (n as u64) <= need
+        bytes += e.bytes;
+        rows += e.ndocs;
     }
+    let need = sift_rs_maint_part_count(bytes, cut, kc).max(rows.div_ceil(SIFT_CPOINT_BUILD_ROWS));
+    (sel.len() as u64) <= need
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_switch_bounds(
@@ -200,13 +189,9 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
                 continue;
             }
             let ent = &out_sl[j];
-            let bound =
-                with_open_seg(Some(index), ent, mcxt, |seg| segment_bound(seg.as_ptr(), false))?.ok_or_else(|| {
-                    SiftError::corrupt_index(format!(
-                        "Segment {} is a partition of the key and holds no row.",
-                        ent.seg_gen
-                    ))
-                })?;
+            let bound = with_open_seg(Some(index), ent, mcxt, |seg| segment_bound(seg, false))?.ok_or_else(|| {
+                SiftError::corrupt_index(format!("Segment {} is a partition of the key and holds no row.", ent.seg_gen))
+            })?;
             sift_bound_pack(&raw const bound, lo_sl[j].as_mut_ptr());
         }
         Ok(())
@@ -264,7 +249,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
     parts: *const SiftDirPartC,
     nrec: c_int,
 ) -> Result<(), SiftError> {
-    let index = index.as_ptr();
+    let (index, cx) = (index.as_ptr(), cx.as_ptr());
     unsafe {
         let vr = &mut *v;
         let imm_cap = vr.n as usize + segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).count();
@@ -282,9 +267,9 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
             }
             let k = vr.n as usize;
             imm_sl[k] = *e;
-            let sp = cseg_open_impl(index, &imm_sl[k], cx)?;
+            let sp = cseg_open_impl(index, &imm_sl[k], sift_pg_base::pg::context(cx))?;
             seg_sl[k] = sp;
-            seg_spans_rs(sp, &mut span_sl[k])?;
+            seg_spans_rs(crate::seg::segment::Segment::from_raw(sp), &mut span_sl[k])?;
             units_sl[k] = (*sp).nsb;
             over_sl[k] = !sift_rs_maint_is_partition(&imm_sl[k]);
             let conn_stale = conn.map_or(Ok(false), |conn| conn.outdate(&*sp))?;
@@ -293,7 +278,13 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
                 conn_stale || (!scope.is_null() && pg::run(|eb| pg::raw::scope_stale(scope, sp.cast(), eb))? != 0);
             vr.n += 1;
         }
-        sift_rs_col_view_overlays(vr.imm, units, vr.span, vr.n, vr.over);
+        let vn = vr.n.max(0) as usize;
+        sift_rs_col_view_overlays(
+            opt_slice(vr.imm, vn),
+            opt_slice(units, vn),
+            opt_slice(vr.span, vn),
+            opt_slice_mut(vr.over, vn),
+        );
         if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && key_cut {
             let mut bad_lin = 0u64;
             if !sift_rs_maint_view_match_parts(vr, entries, opt_slice(parts, nrec.max(0) as usize), &mut bad_lin) {
@@ -301,20 +292,18 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
                     "The lower bound of the partition {bad_lin} is no bound."
                 )));
             }
-            let vn = vr.n as usize;
             let (segs_sl, klo_sl, khi_sl) =
                 (opt_slice(vr.seg, vn), opt_slice_mut(vr.klo, vn), opt_slice_mut(vr.khi, vn));
             for i in 0..vn {
-                sift_rs_maint_seg_key_range(segs_sl[i], cut_leaf, &mut klo_sl[i], &mut khi_sl[i])?;
+                (klo_sl[i], khi_sl[i]) = sift_rs_maint_seg_key_range(Segment::from_raw(segs_sl[i]), cut_leaf)?;
             }
             vr.nkover += sift_rs_col_view_key_overlap(
-                vr.imm,
-                vr.klo,
-                vr.khi,
-                vr.n,
+                opt_slice(vr.imm, vn),
+                klo_sl,
+                khi_sl,
                 maint_after_build.load(Ordering::Relaxed),
-                vr.over,
-                vr.kover,
+                opt_slice_mut(vr.over, vn),
+                opt_slice_mut(vr.kover, vn),
             );
         }
         Ok(())
@@ -402,7 +391,7 @@ pub(crate) fn begin_colw_with_fill(
     fill: *mut c_void,
 ) -> Result<*mut ColSegWriter, SiftError> {
     let seg_gen = host_out(0u64, |output, err| unsafe { sift_cpg_store_new_gen(index.as_ptr(), output, err) })?;
-    begin_colw_gen(wt, seg_gen, schema, policy, fmt, cx, budget, fill)
+    begin_colw_gen(wt, seg_gen, schema, policy, fmt, unsafe { sift_pg_base::pg::context(cx.as_ptr()) }, budget, fill)
 }
 pub(crate) struct ScopeRunWriteSpec<'a> {
     pub(crate) index: &'a HostRel,
@@ -439,14 +428,18 @@ pub(crate) fn maint_scope_run_write(
                     let mut cut = [0i32; SIFT_COL_CUT_MAX];
                     let nc = sift_scope_cut(spec.r, s as i32, cut.as_mut_ptr());
                     pagg.lean = true;
-                    sift_cpagg_spec_keep(&mut pagg, Some(F1SchemaView::from_ref(spec.schema)), spec.scope_cols[s]);
+                    sift_cpagg_spec_keep(
+                        &mut pagg,
+                        Some(F1SchemaView::from_ref(spec.schema)),
+                        opt_slice(spec.scope_cols[s], spec.schema.ncols()),
+                    );
                     let w = begin_colw_with_fill(
                         spec.index,
                         spec.wt,
                         spec.schema,
                         spec.policy,
                         spec.fmt,
-                        sift_pg_base::pg::context(spec.cx.as_ptr()),
+                        spec.cx,
                         spec.budget,
                         spec.fill,
                     )?;
@@ -535,7 +528,10 @@ pub(crate) fn maint_scope_refill_pass(
                 (p, PgMemCtx::from_owned(p))
             };
             let pass_res = with_open_seg(
-                spec.index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostRel = spec.index.as_ptr();
+                    _h.as_ref()
+                },
                 ent,
                 sift_pg_base::pg::context(seg_cx),
                 |seg| {

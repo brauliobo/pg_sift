@@ -8,11 +8,7 @@ use crate::table::host_helpers::si_append;
 use sift_abi::varint::put_varint;
 use sift_f1_store::super_leaf::{UnitAggSample, rollup_super_leaf};
 use sift_host::SiftError;
-pub unsafe fn sift_cpagg_super_leaf(u: &[SiftCAggC], sums: bool, out: *mut SiftCSuperLeafC) -> bool {
-    // SAFETY: caller passes null or a writable `SiftCSuperLeafC`.
-    let Some(o) = (unsafe { out.as_mut() }) else {
-        return false;
-    };
+pub fn sift_cpagg_super_leaf(u: &[SiftCAggC], sums: bool, o: &mut SiftCSuperLeafC) -> bool {
     *o = SiftCSuperLeafC::default();
     let samples: Vec<UnitAggSample> = u
         .iter()
@@ -45,25 +41,22 @@ pub unsafe fn sift_cpagg_super_leaf(u: &[SiftCAggC], sums: bool, out: *mut SiftC
 }
 pub unsafe fn sift_cpagg_super_cube(
     s: Option<F1SchemaView<'_>>,
-    blob: &[*const u8],
-    len: &[u32],
-    n: u32,
-    out: *mut sift_pg_sys::pg::StringInfoData,
+    blobs: &[&[u8]],
+    out: &mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(sv) = s else {
             return Ok(false);
         };
-        if blob.is_empty() || len.is_empty() || out.is_null() || n == 0 {
+        if blobs.is_empty() {
             return Ok(false);
         }
-        let (blobs, lens) = (blob, len);
-        let mut units = Vec::with_capacity(n as usize);
-        for i in 0..(n as usize) {
-            if lens[i] == 0 {
+        let n = blobs.len() as u32;
+        let mut units = Vec::with_capacity(blobs.len());
+        for &bytes in blobs {
+            if bytes.is_empty() {
                 return Ok(true);
             }
-            let bytes = crate::guard::opt_slice(blobs[i], lens[i] as usize);
             let Some(h) = decode_cube_owned(sv, bytes) else {
                 return Ok(false);
             };

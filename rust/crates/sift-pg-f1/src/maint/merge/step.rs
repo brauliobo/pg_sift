@@ -15,14 +15,12 @@ use crate::maint::{
     MAINT_FORCE_BOUNDED, MAINT_PART_KB, MAINT_PASS_BYTES, MAINT_REDECIDED, maint_after_build, maint_merge_workers,
 };
 use core::ffi::c_int;
-use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::root::range::SiftBound;
 fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_int, SiftError> {
     let index_p = index.as_ptr();
     loop {
@@ -36,22 +34,27 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
             let mut sel = vec![SiftSegEntry::default(); nsegs.max(1) as usize];
             let (mut cut, mut paced) = (false, false);
             let mut rs: RollStepC = FromZeros::new_zeroed();
-            let nimm = sift_rs_maint_merge_filter_snap(segs, &mut nsegs, force);
+            let (nimm, kept) =
+                sift_rs_maint_merge_filter_snap(sift_pg_base::guard::opt_slice_mut(segs, nsegs.max(0) as usize), force);
+            nsegs = kept;
             (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs = nsegs;
             let mut n = if goal == MERGE_GOAL_REWRITE {
+                let snap_ref = sift_pg_base::pg::borrow::PgRef::from_raw(snap.cast())
+                    .ok_or_else(|| SiftError::invariant("missing dir snapshot"))?;
                 pick_rewrite_impl(
                     index,
-                    snap.cast(),
-                    segs,
-                    nsegs,
+                    snap_ref,
+                    opt_slice(segs, nsegs.max(0) as usize),
                     &env,
-                    sel.as_mut_ptr(),
+                    &mut sel,
                     &mut cut,
                     &mut paced,
                     &mut rs,
                 )?
             } else {
-                pick_merge_impl(index, snap.cast(), segs, nsegs, force, &env, sel.as_mut_ptr())?
+                let snap_ref = sift_pg_base::pg::borrow::PgRef::from_raw(snap.cast())
+                    .ok_or_else(|| SiftError::invariant("missing dir snapshot"))?;
+                pick_merge_impl(index, snap_ref, opt_slice(segs, nsegs.max(0) as usize), force, &env, &mut sel)?
             };
             let bounded = goal != MERGE_GOAL_REWRITE && MAINT_FORCE_BOUNDED.load(Ordering::Relaxed);
             if paced && n > 0 {
@@ -66,7 +69,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
             if goal != MERGE_GOAL_REWRITE {
                 cut = MAINT_PART_KB.load(Ordering::Relaxed) > 0;
             }
-            let mut all: Vec<SiftSegEntry> = opt_slice(segs, nsegs.max(0) as usize)
+            let all: Vec<SiftSegEntry> = opt_slice(segs, nsegs.max(0) as usize)
                 .iter()
                 .copied()
                 .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
@@ -84,14 +87,14 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                     merge::redecide(index, false)?;
                 }
             }
-            dir_free(snap.cast::<sift_abi::HostSnap>().as_ref());
+            dir_free(sift_pg_base::pg::borrow::PgRef::from_raw(snap.cast()));
             let (mut again, mut res) = (false, SIFT_STEP_IDLE);
             if !skip_busy {
                 if n > 0 {
                     let keyed = if rs.on {
-                        rs.first && merge::auto_keys(index, all.as_mut_ptr().cast(), all.len() as i64)?
+                        rs.first && merge::auto_keys(index, &all)?
                     } else {
-                        n == nimm && merge::auto_keys(index, sel.as_mut_ptr().cast(), i64::from(n))?
+                        n == nimm && merge::auto_keys(index, &sel[..n as usize])?
                     };
                     if goal != MERGE_GOAL_REWRITE && n == nimm && !maint_after_build.load(Ordering::Relaxed) {
                         merge::redecide(index, false)?;
@@ -100,18 +103,16 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                         let mut out = vec![SiftSegEntry::default(); (rs.parts.max(0) as usize) + ROLL_PIECES + 2];
                         let start = crate::col::pg_prim::sift_cpg_now_ts();
                         let (nout, nlow, nwin) = maint_roll_merge(index, &sel[..(n as usize)], &rs, &mut out)?;
-                        let lo0 = if rs.win.has_lo { &rs.win.lo as *const SiftBound } else { ptr::null() };
+                        let lo0 = if rs.win.has_lo { Some(&rs.win.lo) } else { None };
                         merge_switch_impl(
                             index,
-                            sel.as_ptr(),
-                            n,
-                            out.as_ptr(),
-                            nout,
+                            &sel[..n as usize],
+                            &out[..nout.max(0) as usize],
                             start,
                             nlow,
                             nwin,
                             lo0,
-                            ptr::null(),
+                            None,
                         )?;
                     } else {
                         let mut did_par = false;
@@ -134,8 +135,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                             ) {
                                 let pc = merge::parallel_merge(
                                     index,
-                                    sel.as_mut_ptr().cast(),
-                                    i64::from(n),
+                                    &sel[..n as usize],
                                     i64::from(wk2),
                                     i64::from(ns),
                                     cut && n == nimm,
@@ -185,28 +185,9 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
         }
     }
 }
-pub unsafe fn sift_rs_maint_merge_next(
-    index: &HostRel,
-    force: bool,
-    goal: c_int,
-    out_res: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let res = maint_merge_next_ref(&*index.as_ptr(), force, goal)?;
-        sift_pg_base::guard::write_opt(out_res, res);
-        Ok(())
-    }
+pub fn sift_rs_maint_merge_next(index: &HostRel, force: bool, goal: c_int) -> Result<c_int, SiftError> {
+    maint_merge_next_ref(index, force, goal)
 }
-pub unsafe fn sift_rs_maint_scope_merge_step(
-    index: &HostRel,
-    force: bool,
-    out_prog: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(eb, || {
-            *out_prog = scope_merge_step_impl(&*index.as_ptr(), force)?;
-            Ok(())
-        })
-    }
+pub fn sift_rs_maint_scope_merge_step(index: &HostRel, force: bool) -> Result<bool, SiftError> {
+    scope_merge_step_impl(index, force)
 }

@@ -28,15 +28,13 @@ pub unsafe fn sift_rs_col_adopt_partitions(index: *mut HostRel, out_ok: *mut boo
         let mut adopted = false;
         let res = (|| -> Result<(), SiftError> {
             if c.ready {
-                let parts = adoptable_partitions(
-                    idx,
-                    sift_pg_base::pg::context(c.scx),
-                    opt_slice(c.segs, c.nsegs.max(0) as usize),
-                )?;
+                let parts = adoptable_partitions(idx, &*c.scx, opt_slice(c.segs, c.nsegs.max(0) as usize))?;
                 ADOPT_TRIED_INDEX.store(c.oid, Ordering::Relaxed);
                 ADOPT_TRIED_VER.store(c.ver, Ordering::Relaxed);
                 if parts.len() >= 2 {
-                    crate::maint::maintenance_dispatch::adopt_commit(idx, c.snap, &parts)?;
+                    let snap_ref = sift_pg_base::pg::borrow::PgRef::from_raw(c.snap)
+                        .ok_or_else(|| SiftError::invariant("missing dir snapshot"))?;
+                    crate::maint::maintenance_dispatch::adopt_commit(idx, snap_ref, &parts)?;
                     adopted = true;
                 }
             }
@@ -52,10 +50,8 @@ pub unsafe fn sift_rs_col_adopt_partitions(index: *mut HostRel, out_ok: *mut boo
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_f1_track_step(index: &HostRel, out_step: *mut c_int) -> Result<(), SiftError> {
-    let s = track_step_impl(unsafe { &*index.as_ptr() })?;
-    unsafe { *out_step = s };
-    Ok(())
+pub fn sift_rs_col_f1_track_step(index: &HostRel) -> Result<c_int, SiftError> {
+    track_step_impl(index)
 }
 pub fn sift_rs_col_maint_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
     worker_main_impl(main_arg, kind)
@@ -83,15 +79,15 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let d = maint_sql_impl(which, fcinfo)?;
+            let d = maint_sql_impl(which, &*fcinfo)?;
             *out_d = d;
             Ok(())
         };
         sift_pg_base::guard::run_ffi(eb, _f)
     }
 }
-pub unsafe fn sift_rs_col_dv_rekey(index: &HostRel, old: *const u64, nold: c_int) -> Result<(), SiftError> {
-    unsafe { DvWalkState::rekey(&*index.as_ptr(), opt_slice(old, nold.max(0) as usize), &[]) }
+pub unsafe fn sift_rs_col_dv_rekey(index: &HostRel, old: &[u64]) -> Result<(), SiftError> {
+    unsafe { DvWalkState::rekey(index, old, &[]) }
 }
 pub unsafe fn sift_rs_maint_relocated(index: &HostRel, seg_gen: u64, gen2: u64, recut: u64) -> Result<(), SiftError> {
     unsafe { DvWalkState::rekey(&*index.as_ptr(), &[seg_gen], &relocated_moves_from_recut(seg_gen, gen2, recut)) }
@@ -102,11 +98,7 @@ pub unsafe fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError
         else {
             return Ok(());
         };
-        let res = sift_rs_maint_net_refresh_scan(
-            &*index.as_ptr(),
-            sift_pg_base::pg::context(scx),
-            opt_slice(segs, nsegs.max(0) as usize),
-        );
+        let res = sift_rs_maint_net_refresh_scan(&*index.as_ptr(), &*scx, opt_slice(segs, nsegs.max(0) as usize));
         let _ = host_mcxt_delete(scx);
         crate::col::pg_prim::sift_cpg_dir_free(snap);
         res
@@ -118,16 +110,14 @@ pub unsafe fn sift_rs_maint_reap_overflow(index: *mut HostRel, heap: *mut HostRe
     else {
         return Ok(());
     };
-    let res = unsafe {
-        sift_rs_maint_reap_overflow_scan(&*index, sift_pg_base::pg::context(scx), segs, ord, n, dead_cb, state)
-    };
-    unsafe { crate::maint::maintenance_dispatch::reap_overflow_end(state) };
+    let res = unsafe { sift_rs_maint_reap_overflow_scan(&*index, &*scx, segs, ord, n, dead_cb, state) };
+    unsafe {
+        crate::maint::maintenance_dispatch::reap_overflow_end(sift_pg_base::pg::borrow::PgRef::from_raw(state));
+    }
     res
 }
-pub unsafe fn sift_rs_maint_promote_next(index: &HostRel, out_step: *mut c_int) -> Result<(), SiftError> {
-    let s = promote_next_impl(unsafe { &*index.as_ptr() })?;
-    unsafe { *out_step = s };
-    Ok(())
+pub fn sift_rs_maint_promote_next(index: &HostRel) -> Result<c_int, SiftError> {
+    promote_next_impl(index)
 }
 pub unsafe fn sift_rs_scope_stamp_concurrent(index: &HostRel, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_pg_base::guard::run_ffi(eb, || crate::maint::worker_dispatch::scope_stamp_conc(&*index.as_ptr())) }

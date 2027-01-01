@@ -134,10 +134,9 @@ pub(crate) fn pre_census(
     let mut c = SiftCPaggCensusC::default();
     for k in 0..n {
         let u = (u64::from(k) * u64::from(seg.nsb) / u64::from(n)) as u32;
-        let (cube, len) = unit_cube(seg, u)?.address();
-        let (ecube, elen) = unit_ecube(seg, u)?.address();
-        // SAFETY: `seg.schema`, `spec`, `cube`, `ecube`, and `c` are valid.
-        unsafe { sift_cpagg_census(F1SchemaView::from_ptr(seg.schema), spec, minmax, cube, len, ecube, elen, &mut c) };
+        let cube = unit_cube(seg, u)?;
+        let ecube = unit_ecube(seg, u)?;
+        sift_cpagg_census(unsafe { F1SchemaView::from_ptr(seg.schema) }, spec, minmax, &cube, &ecube, &mut c);
     }
     Ok(c)
 }

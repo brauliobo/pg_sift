@@ -9,46 +9,41 @@ use crate::leaf::helpers::create_context;
 use crate::pagg::opt::{calendar_columns, dim_ok_inner};
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
-use crate::root::choices_cube_exports::sift_rs_col_format_caps;
+use crate::root::pg_callbacks::cstr_of;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::prune::{pre_census, pre_stale};
 use crate::seg::segment::Segment;
 use crate::seg::sets::SETS;
 use crate::seg::zone_prune::kinds_exact;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::setsum::SiftCSetC;
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS};
 use crate::table::col::setsum_query::sift_cset_open;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_f1_col::choices_logic::format_col_caps;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::cstr_or_empty;
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
 pub type LeafLabelFn = unsafe fn(index: &sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
 pub type IsDoneFn = unsafe fn(index: &sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
     index: &sift_abi::HostRel,
-    spec: *const SiftCPaggSpecC,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    spec: &SiftCPaggSpecC,
+    segs: &[SiftSegEntry],
     format_minor: c_int,
     opt_hash: u32,
     is_done_fn: IsDoneFn,
-    gens_out: *mut u64,
-    n_out: &mut c_int,
-) -> Result<(), SiftError> {
+) -> Result<Vec<u64>, SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cx = create_context(cur, c"sift_col refresh census", false)?;
         let max_fmt =
             if format_minor >= SIFT_COL_FORMAT_PRESENCE { SIFT_COL_FORMAT_MAX_READ as u8 } else { format_minor as u8 };
-        let mut n = 0usize;
-        let nsegs_u = nsegs.max(0) as usize;
-        let gens_sl = opt_slice_mut(gens_out, nsegs_u);
+        let mut gens = Vec::new();
         let res = (|| -> Result<(), SiftError> {
-            for e in opt_slice(segs, nsegs_u) {
+            for e in segs {
                 if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 || e.format > max_fmt {
                     continue;
                 }
@@ -57,16 +52,15 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
                 }
                 let seg = cseg_open_impl(index.as_ptr(), e, sift_pg_base::pg::context(cx))?;
                 let handle = Segment::from_raw(seg);
-                let step = pre_census(handle, &*spec, format_minor, 0)
-                    .and_then(|c| pre_stale(handle, &*spec, format_minor, &c));
+                let step =
+                    pre_census(handle, spec, format_minor, 0).and_then(|c| pre_stale(handle, spec, format_minor, &c));
                 let r3 = cseg_close_impl(seg);
                 let r4 = host_mcxt_reset(cx);
                 let stale = step?;
                 r3?;
                 r4?;
                 if stale {
-                    gens_sl[n] = e.seg_gen;
-                    n += 1;
+                    gens.push(e.seg_gen);
                 }
             }
             Ok(())
@@ -74,28 +68,22 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
         let del = host_mcxt_delete(cx);
         res?;
         del?;
-        *n_out = n as i32;
-        Ok(())
+        Ok(gens)
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_caps_run(
     index: &sift_abi::HostRel,
-    sc: *const SiftColSchema,
-    spec: *const SiftCPaggSpecC,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    schema: F1SchemaView<'_>,
+    sp: &SiftCPaggSpecC,
+    segs: &[SiftSegEntry],
     format_minor: c_int,
     label_fn: LeafLabelFn,
-    add_fn: ChoiceFn,
-    ctx: *mut c_void,
+    add_fn: &mut dyn FnMut(&CStr, &CStr),
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = &*spec;
-        let sc_r = &*sc;
-        let ncols = sc_r.ncols();
-        let schema = F1SchemaView::from_ref(sc_r);
         let sc_cols = schema.cols();
+        let ncols = sc_cols.len();
         let (mut left, mut nleft) = (String::new(), 0usize);
         if !sp.fixed && !sp.off {
             for (c, def) in sc_cols.iter().enumerate() {
@@ -107,7 +95,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     }
                 }
                 if !have && def.parent < 0 && dim_ok_inner(schema, def) {
-                    let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(index, def));
+                    let lbl = cstr_or_empty(label_fn(index, def));
                     if nleft > 0 {
                         left.push_str(", ");
                     }
@@ -138,12 +126,15 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
         let mut no_set = [0u32; SIFT_COL_MAX_COLS];
         let mut no_pres = [0u32; SIFT_COL_MAX_COLS];
         let res = (|| -> Result<(), SiftError> {
-            for e in opt_slice(segs, nsegs.max(0) as usize) {
+            for e in segs {
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
                 let step = crate::seg::with_open_seg(
-                    index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    {
+                        let _h: *const sift_abi::HostRel = index.as_ptr();
+                        _h.as_ref()
+                    },
                     e,
                     sift_pg_base::pg::context(cx),
                     |seg| {
@@ -151,7 +142,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
                         let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;
                         let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
-                        let c = pre_census(seg, &*spec, format_minor, 0)?;
+                        let c = pre_census(seg, sp, format_minor, 0)?;
                         let (cv, nsb, s_ncols) = (c, seg.nsb, seg.schema().ncols());
                         units += nsb;
                         if sets_ok {
@@ -208,18 +199,14 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                 step?;
                 rs?;
             }
-            let mut dim_lbls = [ptr::null::<c_char>(); SIFT_PAGG_MAX_DIMS];
-            for d in 0..(sp.ndims as usize) {
-                dim_lbls[d] = label_fn(index, &sc_cols[sp.dim[d].leaf as usize]);
-            }
-            let mut col_lbls = [ptr::null::<c_char>(); SIFT_COL_MAX_COLS];
-            for (l, def) in sc_cols.iter().enumerate() {
-                col_lbls[l] = label_fn(index, def);
-            }
-            let mut roll_strs = Vec::with_capacity(sp.nrollups as usize);
-            let mut roll_lbls = [ptr::null::<c_char>(); SIFT_PAGG_MAX_ROLLUPS];
+            let ndims = sp.ndims.max(0) as usize;
+            let nrollups = sp.nrollups.max(0) as usize;
+            let dim_lbls: Vec<&str> =
+                (0..ndims).map(|d| cstr_or_empty(label_fn(index, &sc_cols[sp.dim[d].leaf as usize]))).collect();
+            let col_lbls: Vec<&str> = sc_cols.iter().map(|def| cstr_or_empty(label_fn(index, def))).collect();
+            let mut roll_strs = Vec::with_capacity(nrollups);
             let mut roll_is_rows = [false; SIFT_PAGG_MAX_ROLLUPS];
-            for r in 0..(sp.nrollups as usize) {
+            for r in 0..nrollups {
                 roll_is_rows[r] = sp.rollup[r].list < 0;
                 if roll_is_rows[r] {
                     let mut s = String::new();
@@ -227,71 +214,48 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         if j > 0 {
                             s.push_str(", ");
                         }
-                        let lbl =
-                            sift_pg_base::guard::cstr_or_empty(label_fn(index, &sc_cols[sp.rollup[r].dim[j] as usize]));
-                        s.push_str(lbl);
+                        s.push_str(cstr_or_empty(label_fn(index, &sc_cols[sp.rollup[r].dim[j] as usize])));
                     }
-                    s.push('\0');
-                    roll_lbls[r] = s.as_ptr().cast();
                     roll_strs.push(s);
                 } else {
-                    roll_lbls[r] = c"".as_ptr();
+                    roll_strs.push(String::new());
                 }
             }
-            let call_fmt = |dst: *mut c_char, cap: usize| {
-                sift_rs_col_format_caps(
-                    units,
-                    sets_units,
-                    pres_units,
-                    rows_units,
-                    sp.fixed,
-                    sp.keyauto,
-                    sp.ndims,
-                    opt_slice(dim_lbls.as_ptr(), sp.ndims.max(0) as usize),
-                    opt_slice(with_dim.as_ptr(), sp.ndims.max(0) as usize),
-                    ncols as i32,
-                    opt_slice(col_lbls.as_ptr(), (ncols as i32).max(0) as usize),
-                    opt_slice(sp.pres.as_ptr(), (ncols as i32).max(0) as usize),
-                    opt_slice(bloom.as_ptr(), (ncols as i32).max(0) as usize),
-                    opt_slice(no_set.as_ptr(), (ncols as i32).max(0) as usize),
-                    opt_slice(no_pres.as_ptr(), (ncols as i32).max(0) as usize),
-                    sp.nrollups,
-                    opt_slice(roll_lbls.as_ptr(), sp.nrollups.max(0) as usize),
-                    opt_slice(roll_is_rows.as_ptr(), sp.nrollups.max(0) as usize),
-                    opt_slice(with_roll.as_ptr(), sp.nrollups.max(0) as usize),
-                    dst,
-                    cap,
-                )
-            };
-            let need = call_fmt(ptr::null_mut(), 0);
-            let mut flat = vec![0u8; need.max(1)];
-            call_fmt(flat.as_mut_ptr().cast(), flat.len());
-            let mut pos = 0usize;
-            loop {
-                if pos >= flat.len() || flat[pos] == 0 {
-                    break;
-                }
-                let id_start = pos;
-                pos += flat[pos..].iter().take_while(|&&b| b != 0).count() + 1;
-                let val_start = pos;
-                pos += flat[pos..].iter().take_while(|&&b| b != 0).count() + 1;
-                add_fn(ctx, flat.as_ptr().add(id_start).cast(), flat.as_ptr().add(val_start).cast());
+            let roll_lbls: Vec<&str> = roll_strs.iter().map(String::as_str).collect();
+            for (id, val) in format_col_caps(
+                units,
+                sets_units,
+                pres_units,
+                rows_units,
+                sp.fixed,
+                sp.keyauto,
+                &dim_lbls,
+                &with_dim[..ndims],
+                &col_lbls,
+                &sp.pres[..ncols],
+                &bloom[..ncols],
+                &no_set[..ncols],
+                &no_pres[..ncols],
+                &roll_lbls,
+                &roll_is_rows[..nrollups],
+                &with_roll[..nrollups],
+            ) {
+                add_fn(&cstr_of(&id), &cstr_of(&val));
             }
             let mut what = left;
             if sp.cal_all {
                 for c in calendar_columns(schema) {
-                    if sp.dim[..sp.ndims as usize].iter().any(|dm| dm.cal && dm.leaf as usize == c) {
+                    if sp.dim[..ndims].iter().any(|dm| dm.cal && dm.leaf as usize == c) {
                         continue;
                     }
                     if !what.is_empty() {
                         what.push_str(", ");
                     }
-                    what.push_str(sift_pg_base::guard::cstr_or_empty(label_fn(index, &sc_cols[c])));
+                    what.push_str(cstr_or_empty(label_fn(index, &sc_cols[c])));
                 }
             }
             if !what.is_empty() {
-                what.push('\0');
-                add_fn(ctx, c"cube-columns-left-out".as_ptr(), what.as_ptr().cast());
+                add_fn(c"cube-columns-left-out", &cstr_of(&what));
             }
             Ok(())
         })();

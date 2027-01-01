@@ -354,29 +354,14 @@ fn cwbuf_lookup_ref(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_cwbuf_lookup(
-    index: Option<&HostRel>,
+pub fn sift_rs_cwbuf_lookup(
+    index: &HostRel,
     entry: &SiftSegEntryC,
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     pred: &SiftColPredC,
     mcxt: Option<&HostMemCtx>,
-    n: &mut u32,
-    rows: &mut u64,
-    out: &mut *mut CItemPointerData,
-) -> Result<(), SiftError> {
-    let (idx, sref, cx) = unsafe {
-        (
-            index.ok_or_else(|| SiftError::invalid("null index"))?,
-            schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?,
-            mcxt,
-        )
-    };
-    let (dst, m, r) = cwbuf_lookup_ref(idx, entry, sref, pred, cx)?;
-    *n = m;
-    *rows = r;
-    *out = dst;
-    Ok(())
+) -> Result<(*mut CItemPointerData, u32, u64), SiftError> {
+    cwbuf_lookup_ref(index, entry, schema, pred, mcxt)
 }
 pub(crate) fn sift_rs_wbuf_collect_rows(
     hs: usize,
@@ -418,19 +403,11 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
         })
     }
 }
-pub unsafe fn sift_rs_cwbuf_pages(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    n: &mut c_int,
-    out: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        wbuf_flush_for_read_impl(&*index)?;
-        let (count, extents) = lane_extents_try(&*index, &*entry)?;
-        *n = count;
-        *out = extents.cast();
-        Ok(())
-    }
+pub fn sift_rs_cwbuf_pages(index: &HostRel, entry: &SiftSegEntryC) -> Result<(c_int, *mut c_void), SiftError> {
+    wbuf_flush_for_read_impl(index)?;
+    // SAFETY: `index` is open and `entry` is one of its segments.
+    let (n, out) = unsafe { lane_extents_try(index, entry)? };
+    Ok((n, out.cast()))
 }
 pub unsafe fn sift_rs_cwbuf_summary(
     index: *mut HostRel,
@@ -499,22 +476,15 @@ pub(crate) fn wbuf_verify_page_ref(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cwbuf_verify(
-    index: &HostRel,
-    entry: *const SiftSegEntryC,
-    schema: *const SiftColSchema,
-    out: &mut u64,
-) -> Result<(), SiftError> {
+pub fn sift_rs_cwbuf_verify(index: &HostRel, entry: &SiftSegEntryC, schema: &SiftColSchema) -> Result<u64, SiftError> {
     unsafe {
-        let (idx, eref, sref) = (&*index.as_ptr(), &*entry, &*schema);
-        wbuf_flush_for_read_impl(idx)?;
-        lane_verify_try(idx, eref, wbuf_hs(u16::from(eref.format)), sref)?;
-        let mut r = wbuf_open_impl(idx, eref, sref, None)?;
+        wbuf_flush_for_read_impl(index)?;
+        lane_verify_try(index, entry, wbuf_hs(u16::from(entry.format)), schema)?;
+        let mut r = wbuf_open_impl(index, entry, schema, None)?;
         let (mut live, mut row, mut deleted) = (0u64, SiftColRowC::default(), false);
         while cwbuf_next_impl(&mut r, &mut row, &mut deleted)? {
             live += u64::from(!deleted);
         }
-        *out = live;
-        Ok(())
+        Ok(live)
     }
 }

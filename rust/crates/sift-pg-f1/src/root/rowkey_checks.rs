@@ -13,7 +13,7 @@ use crate::root::rowkey::{
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_create_impl, col_log_impl};
 use crate::track::{INVALID_OID, SiftTombC, tid_to_key};
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
@@ -21,16 +21,16 @@ pub(super) const DEAD_KEYS_CHUNK: usize = 8192;
 pub(crate) unsafe fn rk_check_column_rs(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    name: *const c_char,
+    name: &CStr,
     build: bool,
     repack: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let hmeta = rel_meta_info(heap)?;
         let imeta = rel_meta_info(index)?;
-        let r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: name.cast_mut()).try_run()?;
+        let r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: name.as_ptr().cast_mut()).try_run()?;
         let att = r_an.i32s_2 as i16;
-        let nm_s = sift_pg_base::guard::cstr_or_empty(name);
+        let nm_s = name.to_str().unwrap_or("");
         let hnm_s = sift_pg_base::guard::cstr_or_empty(hmeta.name);
         let inm_s = sift_pg_base::guard::cstr_or_empty(imeta.name);
         if att == 0 {
@@ -89,12 +89,12 @@ pub(crate) unsafe fn rk_check_column_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn rk_add_point_tid_rs(index: &sift_abi::HostRel, rk: *const c_char) -> Result<(), SiftError> {
+pub(crate) unsafe fn rk_add_point_tid_rs(index: &sift_abi::HostRel, rk: &CStr) -> Result<(), SiftError> {
     unsafe {
         let tid = opt_str(index, 1);
         let tid_s = sift_pg_base::guard::cstr_or_empty(tid);
-        let rk_s = sift_pg_base::guard::cstr_or_empty(rk);
-        if !tid.is_null() && !rk.is_null() && crate::keycols::list_has_str(tid_s, rk_s) {
+        let rk_s = sift_pg_base::guard::cstr_or_empty(rk.as_ptr());
+        if !tid.is_null() && crate::keycols::list_has_str(tid_s, rk_s) {
             return Ok(());
         }
         let next = if tid_s.is_empty() || tid_s == "auto" {
@@ -118,9 +118,7 @@ pub(crate) struct DeadKeysReq {
     pub sub: u32,
     pub tombstone: bool,
 }
-unsafe fn own_tomb_entry(log: *mut c_void, key: u64) -> Result<bool, SiftError> {
-    // SAFETY: the caller passes a live log.
-    let log = unsafe { &mut *log.cast::<crate::tomb::abi::CSiftTombLog>() };
+unsafe fn own_tomb_entry(log: &mut crate::tomb::abi::CSiftTombLog, key: u64) -> Result<bool, SiftError> {
     Ok(log.find(key)?.iter().any(|e| xid_is_current(e.xid)))
 }
 unsafe fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, hatt: i16) -> Result<bool, SiftError> {
@@ -169,9 +167,8 @@ unsafe fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, 
         Ok(found)
     }
 }
-pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), SiftError> {
+pub(crate) unsafe fn dead_keys_write_rs(dk: &DeadKeysReq) -> Result<(), SiftError> {
     unsafe {
-        let dk = &*(arg.cast::<DeadKeysReq>());
         let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: dk.index).try_run()?;
         let rk_att = r_cr.i32s_2;
         let imeta = rel_meta_info(&*dk.index)?;
@@ -250,12 +247,17 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
         }
         let hmeta = rel_meta_info(&*dk.heap)?;
         if !dead.is_null() {
-            let mut shared_keys = ptr::null();
-            let mut nshared = 0;
-            if dead_share_get_impl(hmeta.oid, uoid, dk.old_rows, dk.cid, dk.sub, &mut shared_keys, &mut nshared) {
-                let sl = crate::guard::opt_slice(shared_keys, nshared.max(0) as usize);
+            if let Some(sl) = dead_share_get_impl(
+                hmeta.oid,
+                uoid,
+                sift_pg_base::pg::borrow::PgRef::from_raw(dk.old_rows),
+                dk.cid,
+                dk.sub,
+            ) {
                 for &kk in sl {
-                    add_dead_key(log, dead, kk)?;
+                    if let Some(dead_ref) = sift_pg_base::pg::borrow::PgRef::from_raw(dead) {
+                        add_dead_key(&mut *log.cast(), dead_ref, kk)?;
+                    }
                 }
                 let _r_de = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead).try_run()?;
                 return Ok(());
@@ -361,7 +363,9 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                                 continue;
                             }
                             let kk = tid_to_key(tblk, toff);
-                            add_dead_key(log, dead, kk)?;
+                            if let Some(dead_ref) = sift_pg_base::pg::borrow::PgRef::from_raw(dead) {
+                                add_dead_key(&mut *log.cast(), dead_ref, kk)?;
+                            }
                             if keep && !dead_share_push_impl(kk) {
                                 keep = false;
                             }
@@ -371,7 +375,14 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                 mcxt_reset(chunk_cxt);
             }
             if keep {
-                dead_share_finish_impl(true, hmeta.oid, uoid, dk.old_rows, dk.cid, dk.sub);
+                dead_share_finish_impl(
+                    true,
+                    hmeta.oid,
+                    uoid,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(dk.old_rows),
+                    dk.cid,
+                    dk.sub,
+                );
             } else if !dead.is_null() {
                 dead_share_reset_impl();
             }
@@ -398,10 +409,14 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
         loop_res
     }
 }
-unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(), SiftError> {
+unsafe fn add_dead_key(
+    log: &mut crate::tomb::abi::CSiftTombLog,
+    dead: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
+    kk: u64,
+) -> Result<(), SiftError> {
     unsafe {
         if !own_tomb_entry(log, kk)? {
-            let _r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead, u64s_0: kk, b0: true).try_run()?;
+            let _r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead.as_ptr(), u64s_0: kk, b0: true).try_run()?;
         }
         Ok(())
     }

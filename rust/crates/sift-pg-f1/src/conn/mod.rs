@@ -292,7 +292,10 @@ pub unsafe fn sift_rs_conn_take(
 ) -> Result<(), SiftError> {
     unsafe {
         let ConnJournalInfo { why, lineage, trim, tagatt: _, snap_xmin, next_xid: _, log: _ } =
-            read_conn_journal_info(&*heap, &*index, resolve.cast::<sift_abi::HostSnap>().as_ref())?;
+            read_conn_journal_info(&*heap, &*index, {
+                let _h: *const sift_abi::HostSnap = resolve;
+                _h.as_ref()
+            })?;
         if why != SIFT_CONN_OK {
             *out = why;
             return Ok(());
@@ -349,7 +352,10 @@ pub unsafe fn sift_rs_conn_changed(
             &*heap,
             &*index,
             &*stamp,
-            snap.cast::<sift_abi::HostSnap>().as_ref(),
+            {
+                let _h: *const sift_abi::HostSnap = snap;
+                _h.as_ref()
+            },
             cap,
             adds,
             mode,

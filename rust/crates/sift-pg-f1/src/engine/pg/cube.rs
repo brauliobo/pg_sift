@@ -331,7 +331,13 @@ unsafe fn text_test_of(
             };
             (op, literal)
         } else {
-            (sift_rs_eng_dc_cmp_op(ropc.cast(), sift_collate_is_c(ni.2)), constant.to_vec())
+            (
+                sift_rs_eng_dc_cmp_op(
+                    (!ropc.is_null()).then(|| core::ffi::CStr::from_ptr(ropc.cast())),
+                    sift_collate_is_c(ni.2),
+                ),
+                constant.to_vec(),
+            )
         };
         Ok((op != 0).then(|| TextTest { leaf: leaf.id, op, text }))
     }
@@ -377,7 +383,10 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = sift_rs_f1_cube_begin(&*a, scan, cx.cast::<sift_abi::HostMemCtx>().as_ref())?;
+            out = sift_rs_f1_cube_begin(&*a, scan, {
+                let _h: *const sift_abi::HostMemCtx = cx;
+                _h.as_ref()
+            })?;
             Ok(())
         });
     }
@@ -464,7 +473,10 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     quals,
                     estate: ptr::null_mut(),
                 };
-                let sink = sift_rs_f1_cube_begin(&a, ptr::null(), cur_mcxt().cast::<sift_abi::HostMemCtx>().as_ref())?;
+                let sink = sift_rs_f1_cube_begin(&a, ptr::null(), {
+                    let _h: *const sift_abi::HostMemCtx = cur_mcxt();
+                    _h.as_ref()
+                })?;
                 let cov = if sink.is_null() {
                     0.0
                 } else {

@@ -408,7 +408,13 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
             preds,
             nprune,
             need,
-            scratch: Scratch::new(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), c"sift f1 cube sketches")?,
+            scratch: Scratch::new(
+                match cx {
+                    Some(r) => r.as_ptr(),
+                    None => ::core::ptr::null_mut(),
+                },
+                c"sift f1 cube sketches",
+            )?,
             keys: VectorBatch::new(),
             values: VectorBatch::new(),
         };

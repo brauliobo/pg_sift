@@ -45,21 +45,13 @@ fn verify_merged_cube_matches(
         let cx = cx.as_ptr();
         let unit_cubes =
             (first..first + n).map(|u| Ok(unit_cube(s, u)?.to_vec())).collect::<Result<Vec<_>, SiftError>>()?;
-        let anycube = unit_cubes.iter().any(|cube| !cube.is_empty());
-        let ptrs: Vec<*const u8> =
-            unit_cubes.iter().map(|v| if v.is_empty() { ptr::null() } else { v.as_ptr() }).collect();
-        let lens: Vec<u32> = unit_cubes.iter().map(|v| v.len() as u32).collect();
+        let blobs: Vec<&[u8]> = unit_cubes.iter().map(Vec::as_slice).collect();
+        let anycube = blobs.iter().any(|cube| !cube.is_empty());
         let mut want = zero_si();
         sift_r3_si_init(sift_pg_base::pg::context(cx), &mut want)?;
         if (require_multi && n < 2)
             || !anycube
-            || !sift_cpagg_super_cube(
-                F1SchemaView::from_ptr(s.schema),
-                opt_slice(ptrs.as_ptr(), n as usize),
-                opt_slice(lens.as_ptr(), n as usize),
-                n,
-                (&raw mut want).cast(),
-            )?
+            || !sift_cpagg_super_cube(F1SchemaView::from_ptr(s.schema), &blobs, &mut *(&raw mut want).cast())?
         {
             want.len = 0;
         }
@@ -111,16 +103,16 @@ fn verify_key_cube(
         let mut need = [false; SIFT_COL_MAX_COLS];
         let mut sleaf = [0i32; SIFT_COL_MAX_COLS];
         let (mut scal, mut ns) = (-1i32, 0i32);
-        if (!x.is_empty() || !e.is_empty()) && !sift_cpagg_leaves(schema_view, &x, &e, need.as_mut_ptr()) {
+        if (!x.is_empty() || !e.is_empty()) && !sift_cpagg_leaves(schema_view, &x, &e, &mut need) {
             return Err(seg_corrupt(format!("The cube of key group {k} does not decode.")));
         }
         if !ds.is_empty() {
-            ns = sift_cdsets_leaves(schema_view, ds.as_ptr(), ds.len() as u32, &mut scal, sleaf.as_mut_ptr());
+            ns = sift_cdsets_leaves(schema_view, ds, &mut scal, &mut sleaf);
             if ns < 0 {
                 return Err(seg_corrupt(format!("The id sets of key group {k} do not decode.")));
             }
         }
-        if !sift_cpagg_leaves(schema_view, dc, &[], need.as_mut_ptr()) {
+        if !sift_cpagg_leaves(schema_view, dc, &[], &mut need) {
             return Err(seg_corrupt(format!("The cells of days of key group {k} do not decode.")));
         }
         let mut want_mask = 0u32;
@@ -195,39 +187,19 @@ fn verify_key_cube(
             }
         }
         if (!x.is_empty() || !e.is_empty())
-            && !sift_cpagg_check(
-                schema_view,
-                cols.as_ptr(),
-                rows,
-                x.as_ptr(),
-                x.len() as u32,
-                e.as_ptr(),
-                e.len() as u32,
-                i32::from(s.entry.format),
-            )
+            && !sift_cpagg_check(schema_view, &cols, rows, &x, &e, i32::from(s.entry.format))
         {
             return Err(seg_corrupt(format!(
                 "The dims and the rollup of the rows of key group {k} differ from the rows of its units."
             )));
         }
-        if !dc.is_empty()
-            && !sift_cpagg_check(
-                schema_view,
-                cols.as_ptr(),
-                rows,
-                dc.as_ptr(),
-                dc.len() as u32,
-                ptr::null(),
-                0,
-                i32::from(s.entry.format),
-            )
-        {
+        if !dc.is_empty() && !sift_cpagg_check(schema_view, &cols, rows, dc, &[], i32::from(s.entry.format)) {
             return Err(seg_corrupt(format!("The cells of days of key group {k} differ from the rows of its units.")));
         }
         if ns > 0 {
             let mut built = zero_si();
             sift_r3_si_init(sift_pg_base::pg::context(cur.as_ptr()), &mut built)?;
-            sift_cdsets_build(schema_view, cols.as_ptr(), rows, scal, sleaf.as_ptr(), ns, (&raw mut built).cast())?;
+            sift_cdsets_build(schema_view, &cols, rows, scal, &sleaf[..ns as usize], &mut *(&raw mut built).cast())?;
             let same_ds = (built.len as usize) == ds.len()
                 && crate::guard::opt_slice(built.data.cast::<u8>(), built.len.max(0) as usize) == ds;
             if !same_ds {

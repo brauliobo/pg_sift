@@ -102,7 +102,7 @@ fn add_segment(seg: Segment<'_>, chunks: &mut [i64], dicts: &mut [i64], s: &mut 
 }
 unsafe fn col_f1_sections_impl(
     rel: &HostRel,
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
     cur_mcxt: &HostMemCtx,
     only_gen: i64,
 ) -> Result<(), SiftError> {
@@ -118,7 +118,11 @@ unsafe fn col_f1_sections_impl(
                 if e.kind != SIFT_SEG_IMMUTABLE || (only_gen != 0 && (e.seg_gen as i64) != only_gen) {
                     continue;
                 }
-                let seg = cseg_open_impl(rel.as_ptr(), e as *const SiftSegEntry, cur_mcxt)?;
+                let seg = cseg_open_impl(
+                    rel.as_ptr(),
+                    e as *const SiftSegEntry,
+                    sift_pg_base::pg::context(cur_mcxt.as_ptr()),
+                )?;
                 if schema_ptr.is_null() {
                     schema_ptr = (*seg).schema;
                     let nc = (*schema_ptr).ncols();
@@ -131,7 +135,6 @@ unsafe fn col_f1_sections_impl(
                 close_r?;
             }
             let mut total = 0i64;
-            let rsi = &mut *rsi;
             if !schema_ptr.is_null() {
                 let sc = &*schema_ptr;
                 let ncols = sc.ncols();
@@ -184,9 +187,12 @@ unsafe fn col_f1_sections_impl(
         res
     }
 }
-unsafe fn run_sections_sql(fcinfo: *mut sift_abi::HostCallInfo, has_gen_arg: bool) -> Result<(), SiftError> {
+unsafe fn run_sections_sql(
+    fcinfo: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostCallInfo>,
+    has_gen_arg: bool,
+) -> Result<(), SiftError> {
     unsafe {
-        let r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b1: has_gen_arg).try_run()?;
+        let r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b1: has_gen_arg).try_run()?;
         let relid = r_arg.u32s_0;
         let only_gen = if has_gen_arg { r_arg.i64s_0 } else { 0 };
         let rel = super::pg_callbacks::relation_open(relid)?;
@@ -212,12 +218,12 @@ unsafe fn run_sections_sql(fcinfo: *mut sift_abi::HostCallInfo, has_gen_arg: boo
                 crate::pg::pg_try_call(|| crate::bm25::bm25::sift_inspect_require_ready(rel.as_ptr()))?;
             }
             crate::pg::pg_try_call(|| crate::bm25::bm25::sift_check_inspect(meta.oid))?;
-            let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
+            let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true).try_run()?;
             let rsi = r_srf.p1;
             let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()).try_run()?;
             if r_nb.u32s_1 != 0 {
                 let cx = cur_mcxt();
-                col_f1_sections_impl(&rel, rsi.cast(), sift_pg_base::pg::context(cx), only_gen)?;
+                col_f1_sections_impl(&rel, &mut *rsi.cast(), &*cx, only_gen)?;
             }
             Ok(())
         })();
@@ -227,12 +233,24 @@ unsafe fn run_sections_sql(fcinfo: *mut sift_abi::HostCallInfo, has_gen_arg: boo
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
-    unsafe { pg_global::result(|| run_sections_sql(fcinfo, false)) };
+    unsafe {
+        pg_global::result(|| {
+            let fc = sift_pg_base::pg::borrow::PgRef::from_raw(fcinfo)
+                .ok_or_else(|| SiftError::invariant("missing fcinfo"))?;
+            run_sections_sql(fc, false)
+        })
+    };
     0
 }
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_col_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
-    unsafe { pg_global::result(|| run_sections_sql(fcinfo, true)) };
+    unsafe {
+        pg_global::result(|| {
+            let fc = sift_pg_base::pg::borrow::PgRef::from_raw(fcinfo)
+                .ok_or_else(|| SiftError::invariant("missing fcinfo"))?;
+            run_sections_sql(fc, true)
+        })
+    };
     0
 }

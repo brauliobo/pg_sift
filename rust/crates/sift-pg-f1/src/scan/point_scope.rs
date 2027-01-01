@@ -92,17 +92,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
             if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
-            let (mut m, mut r, mut t) = (0u32, 0u64, ptr::null_mut());
-            sift_rs_cwbuf_lookup(
-                index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                &*seg,
-                schema,
-                &*p,
-                src_mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
-                &mut m,
-                &mut r,
-                &mut t,
-            )?;
+            let (t, m, r) = sift_rs_cwbuf_lookup(index, seg, &*schema, &*p, src_mcxt.as_ref())?;
             rows += r;
             if m > 0 {
                 let sl = crate::guard::opt_slice(t, m as usize);

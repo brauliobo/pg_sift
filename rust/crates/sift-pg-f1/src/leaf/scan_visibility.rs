@@ -290,9 +290,18 @@ pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC, out: &mut bool, err:
         if src.hf == 0 {
             let mut ok = false;
             let st = sift_rs_col_track_ok(
-                src.storage().as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                src.heap().as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                src.snap.cast::<sift_abi::HostSnap>().as_ref(),
+                {
+                    let _h: *const sift_abi::HostRel = src.storage().as_ptr();
+                    _h.as_ref()
+                },
+                {
+                    let _h: *const sift_abi::HostRel = src.heap().as_ptr();
+                    _h.as_ref()
+                },
+                {
+                    let _h: *const sift_abi::HostSnap = src.snap;
+                    _h.as_ref()
+                },
                 &mut ok,
                 &mut *err,
             );
@@ -302,8 +311,14 @@ pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC, out: &mut bool, err:
             src.hf = if ok { 1 } else { -1 };
             if src.hf < 0 {
                 let st = sift_rs_col_track_ask(
-                    src.storage().as_ptr().cast::<sift_abi::HostRel>().as_ref(),
-                    src.heap().as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    {
+                        let _h: *const sift_abi::HostRel = src.storage().as_ptr();
+                        _h.as_ref()
+                    },
+                    {
+                        let _h: *const sift_abi::HostRel = src.heap().as_ptr();
+                        _h.as_ref()
+                    },
                     &mut *err,
                 );
                 if st != SiftStatus::Ok {

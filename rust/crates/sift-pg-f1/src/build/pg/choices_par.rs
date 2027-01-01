@@ -285,10 +285,7 @@ pub(crate) fn row_key_choice(
     let rk = unsafe { pstrdup(opt_str(index, 0))? };
     let on = unsafe { sift_col_track_on(index_p) };
     let ctid = on && unsafe { sift_col_track_ctid(index_p) };
-    let mut inc = false;
-    if on {
-        unsafe { sift_rs_col_track_incomplete(index_p.cast::<sift_abi::HostRel>().as_ref(), &mut inc) }?;
-    }
+    let inc = if on { sift_rs_col_track_incomplete(index)? } else { false };
     let why = if !on
         && let Some(heap) = heap
         && unsafe { sift_pg_base::cstr::cstr_bytes(rk) } == b"auto"

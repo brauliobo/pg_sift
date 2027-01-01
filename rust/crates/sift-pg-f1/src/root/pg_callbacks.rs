@@ -42,12 +42,8 @@ pub(crate) unsafe fn pg_corrupt(index: &HostRel, msg: &str) -> Result<(), SiftEr
     let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: index.as_ptr(), p1: cm.as_ptr().cast_mut(), b0: true);
     unsafe { r.try_call() }
 }
-pub(crate) unsafe fn pg_option_err(
-    opt: *const c_char,
-    val: *const c_char,
-    msg: *const c_char,
-) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: opt.cast_mut(), p1: val.cast_mut(), p2: msg.cast_mut(), b0: false);
+pub(crate) unsafe fn pg_option_err(opt: &CStr, val: Option<&CStr>, msg: &CStr) -> Result<(), SiftError> {
+    let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: opt.as_ptr().cast_mut(), p1: val.map_or(ptr::null_mut(), |v| v.as_ptr().cast_mut()), p2: msg.as_ptr().cast_mut(), b0: false);
     unsafe { r.try_call() }
 }
 #[derive(Copy, Clone, Default, Debug)]
@@ -151,15 +147,15 @@ pub(crate) unsafe fn dir_version(index: &HostRel) -> Result<u32, SiftError> {
 pub(crate) unsafe fn snap_version(snap: &sift_abi::HostSnap) -> u32 {
     unsafe { (*snap.as_ptr().cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
 }
-pub(crate) unsafe fn f1_limit_get(name: *const c_char, def: i64) -> i64 {
-    let mut r = pg_leaf!(RootLimit; i32s_0: 0, p0: name.cast_mut(), i64s_0: def);
+pub(crate) fn f1_limit_get(name: &CStr, def: i64) -> i64 {
+    let mut r = pg_leaf!(RootLimit; i32s_0: 0, p0: name.as_ptr().cast_mut(), i64s_0: def);
     unsafe {
         let _ = r.try_call();
     };
     r.i64s_1
 }
-pub(crate) unsafe fn f1_log_string_overflow_rs(id: c_int, attno: c_int, path: *const c_char, budget: i64) {
-    let p_str = if path.is_null() { "" } else { unsafe { CStr::from_ptr(path) }.to_str().unwrap_or("") };
+pub(crate) fn f1_log_string_overflow_rs(id: c_int, attno: c_int, path: Option<&CStr>, budget: i64) {
+    let p_str = path.and_then(|p| p.to_str().ok()).unwrap_or("");
     let sep = if p_str.is_empty() { "" } else { " path " };
     let msg = format!(
         "sift_col: leaf {id} (attribute {attno}{sep}{p_str}) holds strings over {budget} bytes; the rest stay in the heap"
@@ -312,7 +308,7 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
             12 => super::tomblog::tl_unpin_impl(u as u32),
             13 => super::rowkey::dead_share_reset_impl(),
             15 => {
-                return u64::from(super::tombstone_vacuum::drop_keep_cb_rs(a.cast(), b, u != 0));
+                return u64::from(super::tombstone_vacuum::drop_keep_cb_rs(&mut *a.cast(), &mut *b.cast(), u != 0));
             }
             17 => return u64::from(super::rowkey::dead_share_push_impl(u)),
             _ => (),
@@ -332,6 +328,10 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
+            let shell = |p: *mut c_void| {
+                sift_pg_base::pg::borrow::PgRef::from_raw(p.cast())
+                    .ok_or_else(|| SiftError::invariant("missing verify shell"))
+            };
             let val = match id {
                 0 => {
                     super::am::batch_xact_impl(u as i32)?;
@@ -342,49 +342,60 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
                     0
                 }
                 14 => {
-                    super::tombstone_vacuum::dead_keys_write_rs(a.cast())?;
+                    super::tombstone_vacuum::dead_keys_write_rs(&*a.cast())?;
                     0
                 }
-                16 => u64::from(super::tombstone_vacuum::drop_dv_cb_rs(a.cast(), b, u as u32)?),
+                16 => u64::from(super::tombstone_vacuum::drop_dv_cb_rs(
+                    &mut *a.cast(),
+                    sift_pg_base::guard::opt_slice_mut(b.cast(), u as usize),
+                )?),
                 20 => {
-                    super::pg_verify::vfy_step_store(a)?;
+                    super::pg_verify::vfy_step_store(shell(a)?)?;
                     0
                 }
                 21 => {
-                    super::pg_verify::vfy_after_store(a)?;
+                    super::pg_verify::vfy_after_store(shell(a)?)?;
                     0
                 }
                 22 => {
-                    super::pg_verify::vfy_step_segment(a)?;
+                    super::pg_verify::vfy_step_segment(shell(a)?)?;
                     0
                 }
                 23 => {
-                    super::pg_verify::vfy_step_totals(a)?;
+                    super::pg_verify::vfy_step_totals(shell(a)?)?;
                     0
                 }
-                24 => u64::from(super::pg_verify::vfy_step_extra(a, b)?),
+                24 => u64::from(super::pg_verify::vfy_step_extra(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()),
+                    shell(b)?,
+                )?),
                 25 => {
-                    super::pg_verify::vfy_step_heap(a)?;
+                    super::pg_verify::vfy_step_heap(shell(a)?)?;
                     0
                 }
                 26 => {
-                    super::pg_verify::vfy_cleanup(a)?;
+                    super::pg_verify::vfy_cleanup(shell(a)?)?;
                     0
                 }
                 27 => {
-                    super::pg_verify::vfy_step_part_bounds(a)?;
+                    super::pg_verify::vfy_step_part_bounds(shell(a)?)?;
                     0
                 }
                 28 => {
-                    super::pg_verify::vfy_step_duplicates(a)?;
+                    super::pg_verify::vfy_step_duplicates(shell(a)?)?;
                     0
                 }
                 29 => {
-                    super::pg_verify::vfy_step_scope(a)?;
+                    super::pg_verify::vfy_step_scope(shell(a)?)?;
                     0
                 }
                 30 => {
-                    super::pg_verify::vfy_heap_cb(a.cast(), b.cast(), c, d)?;
+                    super::pg_verify::vfy_heap_cb(
+                        &mut *a.cast(),
+                        &*b.cast(),
+                        sift_pg_base::pg::borrow::PgRef::from_raw(c),
+                        sift_pg_base::pg::borrow::PgRef::from_raw(d),
+                    )?;
                     0
                 }
                 _ => 0,

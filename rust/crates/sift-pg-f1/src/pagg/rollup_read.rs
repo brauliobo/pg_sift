@@ -20,7 +20,6 @@ use sift_f1_store::enc::{
     SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 struct OwnedRollupHead {
     list: i32,
     nt: u32,
@@ -191,25 +190,21 @@ fn validate_rollup_owned(s: F1SchemaView<'_>, blob: &[u8]) -> Option<OwnedRollup
 pub unsafe fn sift_cpagg_rollup_decode_need(
     s: Option<F1SchemaView<'_>>,
     blob: &[u8],
-    len: u32,
-    mcxt: *mut HostMemCtx,
-    need: *const SiftCRollupNeedC,
-    r: *mut SiftCRollupC,
+    mcxt: &HostMemCtx,
+    need_ref: Option<&SiftCRollupNeedC>,
+    rr: &mut SiftCRollupC,
 ) -> bool {
     unsafe {
         let Some(sv) = s else {
             return false;
         };
-        if r.is_null() {
-            return false;
-        }
-        sift_pg_base::zero::zero_slice(r, 1);
-        let rr = &mut *r;
+        let mcxt = mcxt.as_ptr();
+        *rr = sift_pg_base::zero::FromZeros::new_zeroed();
         rr.list = -1;
-        if blob.is_empty() || len == 0 {
+        if blob.is_empty() {
             return false;
         }
-        let (raw, need_ref) = (blob, need.as_ref());
+        let raw = blob;
         let mut rd = Rd::new(raw);
         let Some(head) = read_rollup_head(sv, &mut rd) else {
             return false;
@@ -435,12 +430,11 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
 }
 pub unsafe fn sift_cpagg_rollup_decode(
     s: Option<F1SchemaView<'_>>,
-    blob: *const u8,
-    len: u32,
-    mcxt: *mut HostMemCtx,
-    r: *mut SiftCRollupC,
+    blob: &[u8],
+    mcxt: &HostMemCtx,
+    r: &mut SiftCRollupC,
 ) -> bool {
-    unsafe { sift_cpagg_rollup_decode_need(s, opt_slice(blob, len as usize), len, mcxt, ptr::null(), r) }
+    unsafe { sift_cpagg_rollup_decode_need(s, blob, mcxt, None, r) }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: *mut HostMemCtx, o: &mut SiftCHistDimC) -> bool {
@@ -556,18 +550,14 @@ pub(crate) fn leaves_inner(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], need:
     }
     true
 }
-pub unsafe fn sift_cpagg_leaves(s: Option<F1SchemaView<'_>>, blob: &[u8], eblob: &[u8], need: *mut bool) -> bool {
-    unsafe {
-        if need.is_null() {
-            return false;
-        }
-        let Some(sv) = s else {
-            return false;
-        };
-        let ns = crate::guard::opt_slice_mut(need, sv.ncols());
-        let (cb, eb) = (blob, eblob);
-        leaves_inner(sv, cb, eb, ns)
+pub fn sift_cpagg_leaves(s: Option<F1SchemaView<'_>>, blob: &[u8], eblob: &[u8], need: &mut [bool]) -> bool {
+    let Some(sv) = s else {
+        return false;
+    };
+    if need.len() < sv.ncols() {
+        return false;
     }
+    leaves_inner(sv, blob, eblob, &mut need[..sv.ncols()])
 }
 fn spec_of_blobs(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], format: i32) -> Option<SiftCPaggSpecC> {
     let mut spec: SiftCPaggSpecC = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -657,106 +647,81 @@ where
         Some((mn_ptr, mx_ptr))
     }
 }
-type CheckCtx<'a> = (F1SchemaView<'a>, &'a [SiftCPaggColC], &'a [u8], &'a [u8], SiftCPaggSpecC);
-unsafe fn open_check_ctx<'a>(
+type CheckCtx<'a> = (F1SchemaView<'a>, &'a [SiftCPaggColC], SiftCPaggSpecC);
+fn open_check_ctx<'a>(
     s: Option<F1SchemaView<'a>>,
-    cols: *const SiftCPaggColC,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
+    cols: &'a [SiftCPaggColC],
+    cb: &[u8],
+    eb: &[u8],
     format: c_int,
 ) -> Option<CheckCtx<'a>> {
-    unsafe {
-        let sv = s?;
-        if cols.is_null() {
-            return None;
-        }
-        let cslice = crate::guard::opt_slice(cols, sv.ncols());
-        let (cb, eb) = (crate::guard::opt_slice(blob, len as usize), crate::guard::opt_slice(eblob, elen as usize));
-        let spec = spec_of_blobs(sv, cb, eb, format)?;
-        Some((sv, cslice, cb, eb, spec))
-    }
+    let sv = s?;
+    let cslice = cols.get(..sv.ncols())?;
+    let spec = spec_of_blobs(sv, cb, eb, format)?;
+    Some((sv, cslice, spec))
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_cube_like(
     s: Option<F1SchemaView<'_>>,
-    cols: *const SiftCPaggColC,
+    cols: &[SiftCPaggColC],
     nrows: u32,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
+    cb: &[u8],
+    eb: &[u8],
     format: c_int,
-    out: *mut sift_pg_sys::pg::StringInfoData,
-    eout: *mut sift_pg_sys::pg::StringInfoData,
+    out: &mut sift_pg_sys::pg::StringInfoData,
+    eout: Option<&mut sift_pg_sys::pg::StringInfoData>,
 ) -> Result<bool, SiftError> {
+    let Some((sr, cslice, spec)) = open_check_ctx(s, cols, cb, eb, format) else {
+        return Ok(false);
+    };
+    let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, !eb.is_empty() && eout.is_some());
     unsafe {
-        if cols.is_null() || out.is_null() {
-            return Ok(false);
-        }
-        let Some((sr, cslice, _, _, spec)) = open_check_ctx(s, cols, blob, len, eblob, elen, format) else {
-            return Ok(false);
-        };
-        let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0 && !eout.is_null());
         si_append(out, &again)?;
-        si_append(eout, &eagain)?;
-        Ok(true)
+        if let Some(eo) = eout {
+            si_append(eo, &eagain)?;
+        }
     }
+    Ok(true)
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_cpagg_check(
+pub fn sift_cpagg_check(
     s: Option<F1SchemaView<'_>>,
-    cols: *const SiftCPaggColC,
+    cols: &[SiftCPaggColC],
     nrows: u32,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
+    cb: &[u8],
+    eb: &[u8],
     format: c_int,
 ) -> bool {
-    let Some((sr, cslice, cb, eb, spec)) = (unsafe { open_check_ctx(s, cols, blob, len, eblob, elen, format) }) else {
+    let Some((sr, cslice, spec)) = open_check_ctx(s, cols, cb, eb, format) else {
         return false;
     };
-    let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0);
+    let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, !eb.is_empty());
     again.as_slice() == cb && eagain.as_slice() == eb
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_check_excepts(
     s: Option<F1SchemaView<'_>>,
-    cols: *const SiftCPaggColC,
-    eoff: *const *const u32,
+    cols: &[SiftCPaggColC],
+    eoff: &[Option<&[u32]>],
     nrows: u32,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
+    cb: &[u8],
+    eb: &[u8],
     format: c_int,
-    xblob: *const u8,
-    xlen: u32,
-    xeblob: *const u8,
-    xelen: u32,
+    xb: &[u8],
+    xeb: &[u8],
 ) -> bool {
-    unsafe {
-        if xlen == 0 {
-            return xelen == 0;
-        }
-        if xblob.is_null() {
-            return false;
-        }
-        let Some((sr, cslice, cb, eb, spec)) = open_check_ctx(s, cols, blob, len, eblob, elen, format) else {
-            return false;
-        };
-        let (xb, xeb) =
-            (crate::guard::opt_slice(xblob, xlen as usize), crate::guard::opt_slice(xeblob, xelen as usize));
-        let mut rd = Rd::new(xb);
-        let leaf = rd.get_u();
-        if rd.bad || leaf >= (sr.ncols() as u64) {
-            return false;
-        }
-        match build_excepts_vecs(sr, &spec, cslice, eoff, nrows, leaf as i32, cb, eb) {
-            Some((xa, xea)) => xa.as_slice() == xb && xea.as_slice() == xeb,
-            None => false,
-        }
+    if xb.is_empty() {
+        return xeb.is_empty();
+    }
+    let Some((sr, cslice, spec)) = open_check_ctx(s, cols, cb, eb, format) else {
+        return false;
+    };
+    let mut rd = Rd::new(xb);
+    let leaf = rd.get_u();
+    if rd.bad || leaf >= (sr.ncols() as u64) {
+        return false;
+    }
+    match build_excepts_vecs(sr, &spec, cslice, eoff, nrows, leaf as i32, cb, eb) {
+        Some((xa, xea)) => xa.as_slice() == xb && xea.as_slice() == xeb,
+        None => false,
     }
 }

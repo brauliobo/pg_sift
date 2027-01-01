@@ -32,16 +32,24 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
         match id {
             0 => {
                 let arg = &*c.cast::<DirMutArg>();
-                pg_global::result(|| match arg.kind {
-                    0 => maint_adopt_switch_rs(b, arg.data.cast()),
-                    1 => {
-                        maint_stamp_settled_rs(b, arg.data.cast());
-                        Ok(())
-                    }
-                    2 => maint_refill_switch_rs(a, b, arg.data.cast()),
-                    _ => {
-                        maint_set_roots_rs(b, arg.data.cast());
-                        Ok(())
+                pg_global::result(|| {
+                    let dir = sift_pg_base::pg::borrow::PgRef::from_raw(b)
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing dir"))?;
+                    match arg.kind {
+                        0 => maint_adopt_switch_rs(dir, &*arg.data.cast()),
+                        1 => {
+                            maint_stamp_settled_rs(dir, &*arg.data.cast());
+                            Ok(())
+                        }
+                        2 => {
+                            let meta = sift_pg_base::pg::borrow::PgRef::from_raw(a)
+                                .ok_or_else(|| sift_host::SiftError::invariant("missing meta"))?;
+                            maint_refill_switch_rs(meta, dir, &*arg.data.cast())
+                        }
+                        _ => {
+                            maint_set_roots_rs(dir, &*arg.data.cast());
+                            Ok(())
+                        }
                     }
                 });
             }
@@ -53,7 +61,15 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                         sift_rs_cseg_open(a.cast(), st.entry, cur, out, eb)
                     })?;
                     let mut ne: c_int = 0;
-                    let res = col_net_write_rs(b, seg, st.entry, st.net, &mut ne);
+                    let wt = sift_pg_base::pg::borrow::PgRef::from_raw(b)
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing write transaction"))?;
+                    let res = col_net_write_rs(
+                        wt,
+                        crate::seg::segment::Segment::from_raw(seg),
+                        &*st.entry,
+                        &mut *st.net,
+                        &mut ne,
+                    );
                     let written = match res {
                         Ok(w) => w,
                         Err(e) => {
@@ -85,7 +101,11 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                 });
             }
             _ => {
-                pg_global::result(|| run_worker_body_rs(a.cast(), b.cast(), c, u0 as u32, u1 as c_int));
+                pg_global::result(|| {
+                    let name_slot = sift_pg_base::pg::borrow::PgRef::from_raw(c)
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing name slot"))?;
+                    run_worker_body_rs(&mut *a.cast(), &*b.cast(), name_slot, u0 as u32, u1 as c_int)
+                });
             }
         }
     }
@@ -101,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
     unsafe {
         match id {
             0 => u64::from(pg_result_out(a.cast(), false, |o| {
-                *o = mrg_mostly_dead_rs(&*a.cast::<sift_abi::HostRel>(), b.cast())?;
+                *o = mrg_mostly_dead_rs(&*a.cast(), &*b.cast())?;
                 Ok(())
             })),
             1 => {
@@ -169,7 +189,7 @@ pub unsafe extern "C" fn sift_rs_b2_tally_cb(a: *mut c_void, w: *const c_char, g
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(tid: *mut sift_abi::ffi::CItemPointerData, arg: *mut c_void) -> bool {
-    unsafe { fold_dead_cb_rs(&*tid, arg) }
+    unsafe { fold_dead_cb_rs(&*tid, &*arg.cast()) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
     index: *mut HostRel,
@@ -227,7 +247,12 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(index: *mut HostRel, _prop: bool, _busy: *mut u64) -> c_int {
-    unsafe { pg_result_out(index, 0, |o| crate::maint::ops::sift_rs_maint_promote_next(&*index, o)) }
+    unsafe {
+        pg_result_out(index, 0, |o| {
+            *o = crate::maint::ops::sift_rs_maint_promote_next(&*index)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     index: *mut HostRel,
@@ -236,7 +261,12 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     _prop: bool,
     _busy: *mut u64,
 ) -> c_int {
-    unsafe { pg_result_out(index, 0, |o| crate::maint::merge::step::sift_rs_maint_merge_next(&*index, force, goal, o)) }
+    unsafe {
+        pg_result_out(index, 0, |o| {
+            *o = crate::maint::merge::step::sift_rs_maint_merge_next(&*index, force, goal)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
     unsafe {
@@ -255,7 +285,9 @@ pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut HostRel, heap: *mut Ho
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_switching(index: *mut HostRel, old: *const u64, nold: c_int) {
     unsafe {
-        pg_result(index, || crate::maint::ops::sift_rs_col_dv_rekey(&*index, old, nold));
+        pg_result(index, || {
+            crate::maint::ops::sift_rs_col_dv_rekey(&*index, sift_pg_base::guard::opt_slice(old, nold.max(0) as usize))
+        });
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_relocated(index: *mut HostRel, g1: u64, g2: u64, recut: u64) {
@@ -266,12 +298,13 @@ pub unsafe extern "C" fn sift_rs_b2_mops_relocated(index: *mut HostRel, g1: u64,
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *const c_char {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, ptr::null(), |o| {
-            crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx(index, o)
+            *o = crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx(&*index)?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_all(why: *const c_char) -> bool {
-    unsafe { crate::maint::sift_rs_maint_rewrite_all(why) }
+    unsafe { crate::maint::sift_rs_maint_rewrite_all((!why.is_null()).then(|| core::ffi::CStr::from_ptr(why))) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_vac_done(index: *mut HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || maint_buffer_request_rs(&*index)) };

@@ -102,12 +102,15 @@ pub unsafe fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<*const 
         Ok(pre_ptr.cast_const().cast())
     }
 }
-unsafe fn col_index_meta_impl(index: &HostRel, memo: *mut SiftColLeafMemoC) -> Result<*mut c_void, SiftError> {
+unsafe fn col_index_meta_impl(
+    index: &HostRel,
+    mut memo: Option<&mut SiftColLeafMemoC>,
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         let mut plan = 0u64;
         let cx = sift_col_plan_memo(&mut plan);
         let (key, _, _, _) = rc_index_info(index)?;
-        let has_memo = !memo.is_null();
+        let has_memo = memo.is_some();
         if cx.is_null() {
             let (meta, snap) = rc_index_meta_read_rs(index)?;
             let lres = if has_memo {
@@ -120,9 +123,9 @@ unsafe fn col_index_meta_impl(index: &HostRel, memo: *mut SiftColLeafMemoC) -> R
                 crate::execution_kernels::sift_dir_free(snap.cast());
             }
             let (l0, l1) = lres?;
-            if has_memo {
-                (*memo).leaves = l0.cast();
-                (*memo).scope_leaves = l1.cast();
+            if let Some(m) = memo.as_deref_mut() {
+                m.leaves = l0.cast();
+                m.scope_leaves = l1.cast();
             }
             return Ok(meta);
         }
@@ -134,9 +137,9 @@ unsafe fn col_index_meta_impl(index: &HostRel, memo: *mut SiftColLeafMemoC) -> R
             st.meta_memo.get(&key).map(|m| (m.meta, m.leaves, m.scope_leaves))
         });
         if let Some((meta, leaves, scope_leaves)) = cached {
-            if has_memo {
-                (*memo).leaves = leaves.cast();
-                (*memo).scope_leaves = scope_leaves.cast();
+            if let Some(m) = memo.as_deref_mut() {
+                m.leaves = leaves.cast();
+                m.scope_leaves = scope_leaves.cast();
             }
             return Ok(meta);
         }
@@ -164,9 +167,9 @@ unsafe fn col_index_meta_impl(index: &HostRel, memo: *mut SiftColLeafMemoC) -> R
                 st.meta_memo.insert(key, MetaMemoEntry { meta, leaves: l0, scope_leaves: l1 });
             }
         });
-        if has_memo {
-            (*memo).leaves = l0.cast();
-            (*memo).scope_leaves = l1.cast();
+        if let Some(m) = memo.as_deref_mut() {
+            m.leaves = l0.cast();
+            m.scope_leaves = l1.cast();
         }
         Ok(meta)
     }
@@ -184,7 +187,7 @@ pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *co
     })
 }
 pub unsafe extern "C" fn sift_col_index_meta(index: *mut HostRel, memo: *mut SiftColLeafMemoC) -> *mut c_void {
-    unsafe { cache_value(|| col_index_meta_impl(&*index, memo)) }
+    unsafe { cache_value(|| col_index_meta_impl(&*index, memo.as_mut())) }
 }
 #[cfg(feature = "testing")]
 pub unsafe fn col_leaf_fold_check_impl(index: &HostRel) -> Result<(c_int, c_int, bool), SiftError> {

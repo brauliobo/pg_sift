@@ -17,7 +17,7 @@ pub mod sql_worker;
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
 use crate::consts::{SIFT_DIR_WIDE_MAX, SIFT_SEG_ROOTS};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 #[cfg(feature = "testing")]
 pub use sift_pg_col::settings::SIFT_COL_FOLD_COUNTS;
@@ -129,18 +129,14 @@ pub(crate) fn sift_rs_maint_segs_roots(in_segs: &[SiftSegEntry], n: c_int) -> bo
     let s = in_segs;
     s.iter().all(|e| (e.flags & SIFT_SEG_ROOTS) != 0)
 }
-pub unsafe fn sift_rs_maint_rewrite_all(why: *const c_char) -> bool {
-    if why.is_null() {
-        return false;
-    }
-    unsafe { CStr::from_ptr(why) }.to_bytes() != b"write buffer rows"
+pub fn sift_rs_maint_rewrite_all(why: Option<&CStr>) -> bool {
+    why.is_some_and(|w| w.to_bytes() != b"write buffer rows")
 }
-pub(crate) unsafe fn sift_rs_maint_reindex_wanted(why: *const c_char) -> bool {
-    if why.is_null() {
-        return false;
-    }
-    let b = unsafe { CStr::from_ptr(why) }.to_bytes();
-    b != b"write buffer rows" && b != b"overlay units" && b != b"scope segments"
+pub(crate) fn sift_rs_maint_reindex_wanted(why: Option<&CStr>) -> bool {
+    why.is_some_and(|w| {
+        let b = w.to_bytes();
+        b != b"write buffer rows" && b != b"overlay units" && b != b"scope segments"
+    })
 }
 pub(crate) fn sift_rs_maint_overlay_worth(
     scans: f64,

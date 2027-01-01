@@ -88,170 +88,182 @@ pub unsafe fn sift_rs_test_seg_inspect(
                 if which == 0 && (e.flags & SIFT_SEG_BYKEY) == 0 {
                     continue;
                 }
-                with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), e, sift_pg_base::pg::context(mcxt), |seg| {
-                    match which {
-                        0 => {
-                            let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-                            for u in 0..seg.nsb {
-                                let z = leaf_zone(seg, seg.cut[0], u)?;
-                                if z.nvals == z.nnull {
-                                    continue;
+                with_open_seg(
+                    {
+                        let _h: *const sift_abi::HostRel = index;
+                        _h.as_ref()
+                    },
+                    e,
+                    sift_pg_base::pg::context(mcxt),
+                    |seg| {
+                        match which {
+                            0 => {
+                                let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+                                for u in 0..seg.nsb {
+                                    let z = leaf_zone(seg, seg.cut[0], u)?;
+                                    if z.nvals == z.nnull {
+                                        continue;
+                                    }
+                                    lo = lo.min(z.min);
+                                    hi = hi.max(z.max);
                                 }
-                                lo = lo.min(z.min);
-                                hi = hi.max(z.max);
-                            }
-                            put_row(
-                                rsi,
-                                [e.seg_gen as usize, seg.nsb as usize, e.ndocs as usize, lo as usize, hi as usize],
-                                [false; 5],
-                            )?;
-                        }
-                        1 => {
-                            let arr = host_out(0usize, |output, err| {
-                                sift_cpg_int4_array_datum(seg.cut.as_ptr(), seg.ncut, output, err)
-                            })?;
-                            put_row(
-                                rsi,
-                                [
-                                    e.seg_gen as usize,
-                                    usize::from((e.flags & SIFT_SEG_BYKEY) != 0),
-                                    usize::from((e.flags & SIFT_SEG_BYTID) != 0),
-                                    arr,
-                                ],
-                                [false; 4],
-                            )?;
-                        }
-                        2 => {
-                            let mirror = seg.state().mirror.get();
-                            for (i, (r, _)) in mirror.iter().flat_map(Mirror::ranges).enumerate() {
-                                let block = mirror.map_or(0, |mirror| mirror.bytes().len());
                                 put_row(
                                     rsi,
-                                    [e.seg_gen as usize, i, r.off as usize, r.len as usize, block],
+                                    [e.seg_gen as usize, seg.nsb as usize, e.ndocs as usize, lo as usize, hi as usize],
                                     [false; 5],
                                 )?;
                             }
-                        }
-                        3 => {
-                            let needle = sift_pg_base::guard::opt_slice(s_ptr.cast::<u8>(), s_len as usize);
-                            let (signed_, passed, total) = match dict_tsig(seg, leaf, needle)? {
-                                Some((p, t)) => (true, p, t),
-                                None => (false, 0, 0),
-                            };
-                            put_row(
-                                rsi,
-                                [e.seg_gen as usize, usize::from(signed_), passed as usize, total as usize],
-                                [false; 4],
-                            )?;
-                        }
-                        4 => {
-                            let mut cval = SiftColValueC::default();
-                            cval.v = s_ptr as usize;
-                            cval.len = s_len;
-                            let (counted, rows) = match dict_count(seg, leaf, op_code, &cval)? {
-                                Some(r) => (true, r),
-                                None => (false, 0),
-                            };
-                            put_row(rsi, [e.seg_gen as usize, usize::from(counted), rows as usize], [false; 3])?;
-                        }
-                        5 => {
-                            let u = cseg_unit_of_block(seg, arg_i64 as u32);
-                            let keyed =
-                                (seg.entry.flags & SIFT_SEG_KEYED) != 0 || seg.entry.format == SIFT_COL_FORMAT_KEYED;
-                            let kname = if u == u32::MAX {
-                                "unknown"
-                            } else if u >= seg.nsb {
-                                "none"
-                            } else {
-                                "unit"
-                            };
-                            let kd = cstr_datum(kname)?;
-                            put_row(rsi, [i, usize::from(keyed), u as usize, kd], [false, false, u >= seg.nsb, false])?;
-                        }
-                        6 => {
-                            if let Some((entries, values)) = gorder_info(seg, leaf)? {
-                                let (mut c, mut base) = (0u32, 0u32);
-                                loop {
-                                    if base >= entries {
-                                        break;
-                                    }
-                                    let m = gorder_chunk(seg, leaf, c, &mut kv, &mut av)?;
-                                    for k in 0..(m as usize) {
-                                        let pos = base + (k as u32);
-                                        let td = host_out(0usize, |output, err| {
-                                            sift_cpg_tid_datum(
-                                                (av[k] >> 16) as u32,
-                                                (av[k] & 0xFFFF) as u16,
-                                                output,
-                                                err,
-                                            )
-                                        })?;
-                                        put_row(
-                                            rsi,
-                                            [i, pos as usize, kv[k] as usize, td, usize::from(pos >= values)],
-                                            [false, false, pos >= values, false, false],
-                                        )?;
-                                    }
-                                    base += m;
-                                    c += 1;
-                                }
-                            }
-                        }
-                        7 => {
-                            let is_sc = (e.flags & SIFT_SEG_SCOPE) != 0;
-                            let ord = if is_sc { e.pad as i32 } else { -1 };
-                            let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
-                            for s in 0..(seg.nscope.max(0) as usize) {
+                            1 => {
+                                let arr = host_out(0usize, |output, err| {
+                                    sift_cpg_int4_array_datum(seg.cut.as_ptr(), seg.ncut, output, err)
+                                })?;
                                 put_row(
                                     rsi,
                                     [
                                         e.seg_gen as usize,
-                                        kind_d,
-                                        ord as u32 as usize,
-                                        s,
-                                        seg.scope[s][0].lineage as usize,
-                                        seg.scope[s][0].xmin as usize,
+                                        usize::from((e.flags & SIFT_SEG_BYKEY) != 0),
+                                        usize::from((e.flags & SIFT_SEG_BYTID) != 0),
+                                        arr,
                                     ],
-                                    [false; 6],
+                                    [false; 4],
                                 )?;
                             }
-                        }
-                        8 => {
-                            let is_sc = (e.flags & SIFT_SEG_SCOPE) != 0;
-                            let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
-                            for s in 0..(seg.nscope.max(0) as usize) {
-                                for j in 0..(seg.scope_journals[s].max(0) as usize) {
+                            2 => {
+                                let mirror = seg.state().mirror.get();
+                                for (i, (r, _)) in mirror.iter().flat_map(Mirror::ranges).enumerate() {
+                                    let block = mirror.map_or(0, |mirror| mirror.bytes().len());
+                                    put_row(
+                                        rsi,
+                                        [e.seg_gen as usize, i, r.off as usize, r.len as usize, block],
+                                        [false; 5],
+                                    )?;
+                                }
+                            }
+                            3 => {
+                                let needle = sift_pg_base::guard::opt_slice(s_ptr.cast::<u8>(), s_len as usize);
+                                let (signed_, passed, total) = match dict_tsig(seg, leaf, needle)? {
+                                    Some((p, t)) => (true, p, t),
+                                    None => (false, 0, 0),
+                                };
+                                put_row(
+                                    rsi,
+                                    [e.seg_gen as usize, usize::from(signed_), passed as usize, total as usize],
+                                    [false; 4],
+                                )?;
+                            }
+                            4 => {
+                                let mut cval = SiftColValueC::default();
+                                cval.v = s_ptr as usize;
+                                cval.len = s_len;
+                                let (counted, rows) = match dict_count(seg, leaf, op_code, &cval)? {
+                                    Some(r) => (true, r),
+                                    None => (false, 0),
+                                };
+                                put_row(rsi, [e.seg_gen as usize, usize::from(counted), rows as usize], [false; 3])?;
+                            }
+                            5 => {
+                                let u = cseg_unit_of_block(seg, arg_i64 as u32);
+                                let keyed = (seg.entry.flags & SIFT_SEG_KEYED) != 0
+                                    || seg.entry.format == SIFT_COL_FORMAT_KEYED;
+                                let kname = if u == u32::MAX {
+                                    "unknown"
+                                } else if u >= seg.nsb {
+                                    "none"
+                                } else {
+                                    "unit"
+                                };
+                                let kd = cstr_datum(kname)?;
+                                put_row(
+                                    rsi,
+                                    [i, usize::from(keyed), u as usize, kd],
+                                    [false, false, u >= seg.nsb, false],
+                                )?;
+                            }
+                            6 => {
+                                if let Some((entries, values)) = gorder_info(seg, leaf)? {
+                                    let (mut c, mut base) = (0u32, 0u32);
+                                    loop {
+                                        if base >= entries {
+                                            break;
+                                        }
+                                        let m = gorder_chunk(seg, leaf, c, &mut kv, &mut av)?;
+                                        for k in 0..(m as usize) {
+                                            let pos = base + (k as u32);
+                                            let td = host_out(0usize, |output, err| {
+                                                sift_cpg_tid_datum(
+                                                    (av[k] >> 16) as u32,
+                                                    (av[k] & 0xFFFF) as u16,
+                                                    output,
+                                                    err,
+                                                )
+                                            })?;
+                                            put_row(
+                                                rsi,
+                                                [i, pos as usize, kv[k] as usize, td, usize::from(pos >= values)],
+                                                [false, false, pos >= values, false, false],
+                                            )?;
+                                        }
+                                        base += m;
+                                        c += 1;
+                                    }
+                                }
+                            }
+                            7 => {
+                                let is_sc = (e.flags & SIFT_SEG_SCOPE) != 0;
+                                let ord = if is_sc { e.pad as i32 } else { -1 };
+                                let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
+                                for s in 0..(seg.nscope.max(0) as usize) {
                                     put_row(
                                         rsi,
                                         [
                                             e.seg_gen as usize,
                                             kind_d,
+                                            ord as u32 as usize,
                                             s,
-                                            j,
-                                            seg.scope[s][j].lineage as usize,
-                                            seg.scope[s][j].xmin as usize,
+                                            seg.scope[s][0].lineage as usize,
+                                            seg.scope[s][0].xmin as usize,
                                         ],
                                         [false; 6],
                                     )?;
                                 }
                             }
-                        }
-                        9 => {
-                            let nconn = seg.nconn.max(0) as usize;
-                            let nscope = seg.nscope.max(0) as usize;
-                            for c in 0..(nconn + nscope) {
-                                let st = if c < nconn { &seg.conn[c] } else { &seg.scope[c - nconn][0] };
-                                put_row(
-                                    rsi,
-                                    [e.seg_gen as usize, c, st.lineage as usize, st.xmin as usize],
-                                    [false; 4],
-                                )?;
+                            8 => {
+                                let is_sc = (e.flags & SIFT_SEG_SCOPE) != 0;
+                                let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
+                                for s in 0..(seg.nscope.max(0) as usize) {
+                                    for j in 0..(seg.scope_journals[s].max(0) as usize) {
+                                        put_row(
+                                            rsi,
+                                            [
+                                                e.seg_gen as usize,
+                                                kind_d,
+                                                s,
+                                                j,
+                                                seg.scope[s][j].lineage as usize,
+                                                seg.scope[s][j].xmin as usize,
+                                            ],
+                                            [false; 6],
+                                        )?;
+                                    }
+                                }
                             }
+                            9 => {
+                                let nconn = seg.nconn.max(0) as usize;
+                                let nscope = seg.nscope.max(0) as usize;
+                                for c in 0..(nconn + nscope) {
+                                    let st = if c < nconn { &seg.conn[c] } else { &seg.scope[c - nconn][0] };
+                                    put_row(
+                                        rsi,
+                                        [e.seg_gen as usize, c, st.lineage as usize, st.xmin as usize],
+                                        [false; 4],
+                                    )?;
+                                }
+                            }
+                            _ => {}
                         }
-                        _ => {}
-                    }
-                    Ok(())
-                })?;
+                        Ok(())
+                    },
+                )?;
             }
             Ok(())
         };
@@ -288,7 +300,10 @@ pub unsafe fn sift_rs_test_part_bounds(
             let (mut from_lo, mut below_next) = (true, true);
             for e in pk.first..(pk.first + pk.n) {
                 with_open_seg(
-                    index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    {
+                        let _h: *const sift_abi::HostRel = index.as_ptr();
+                        _h.as_ref()
+                    },
                     segs.add(e as usize),
                     sift_pg_base::pg::context(mcxt),
                     |seg| {

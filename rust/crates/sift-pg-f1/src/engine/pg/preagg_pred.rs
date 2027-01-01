@@ -43,7 +43,7 @@ fn pred_comparable(vt: u32, ct: u32) -> bool {
 fn pred_cmp_op(opno: u32) -> Result<c_int, SiftError> {
     unsafe {
         let r = pg::operator_name(opno)?;
-        Ok(sift_rs_eng_pred_cmp_op_name(r.cast()))
+        Ok(sift_rs_eng_pred_cmp_op_name((!r.is_null()).then(|| core::ffi::CStr::from_ptr(r.cast()))))
     }
 }
 pub(crate) fn heap_att_leaf_impl<'a>(

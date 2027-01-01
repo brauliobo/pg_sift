@@ -201,21 +201,8 @@ fn track_rebaseline_ref(index: &HostRel, heap: &HostRel) -> Result<bool, SiftErr
     set_log_chan_current(index, log, witness)?;
     Ok(true)
 }
-pub unsafe fn sift_rs_col_track_rebaseline(
-    index: Option<&HostRel>,
-    heap: Option<&HostRel>,
-    out_ran: *mut bool,
-) -> Result<(), SiftError> {
-    let (i, h, out) = unsafe {
-        (
-            index.ok_or_else(|| SiftError::invalid("null index"))?,
-            heap.ok_or_else(|| SiftError::invalid("null heap"))?,
-            out_ran.as_mut().ok_or_else(|| SiftError::invalid("null out_ran"))?,
-        )
-    };
-    *out = false;
-    *out = track_rebaseline_ref(i, h)?;
-    Ok(())
+pub fn sift_rs_col_track_rebaseline(index: &HostRel, heap: &HostRel) -> Result<bool, SiftError> {
+    track_rebaseline_ref(index, heap)
 }
 pub unsafe fn sift_rs_col_track_rearmable(
     index: Option<&HostRel>,
@@ -336,11 +323,8 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: Option<&HostRel>) -> Result<
     let i = index.ok_or_else(|| SiftError::invalid("null index"))?;
     track_reconcile_ref(i)
 }
-pub unsafe fn sift_rs_col_track_own(log: *const HostF1Log) -> bool {
-    let Some(log_r) = (unsafe { log.as_ref() }) else {
-        return false;
-    };
-    let chan = trk_log_read_chan(log_r);
+pub fn sift_rs_col_track_own(log: &HostF1Log) -> bool {
+    let chan = trk_log_read_chan(log);
     chan.flags == SIFT_TOMB_CURRENT && sift_r3_trk_xid_is_current(chan.base_xid)
 }
 fn track_ok_log_ref(
@@ -371,23 +355,13 @@ fn track_ok_log_ref(
     let own = chan.flags == SIFT_TOMB_CURRENT && sift_r3_trk_xid_is_current(chan.base_xid);
     trk_snap_check(rel_oid(index), rel_oid(heap), snap_r, chan.base_xid, own)
 }
-pub unsafe fn sift_rs_col_track_ok_log(
-    index: Option<&HostRel>,
-    heap: Option<&HostRel>,
+pub fn sift_rs_col_track_ok_log(
+    index: &HostRel,
+    heap: &HostRel,
     snap: Option<&HostSnap>,
-    log: *const HostF1Log,
-    out_ok: &mut bool,
-) -> Result<(), SiftError> {
-    let (i, h, s, l) = unsafe {
-        (
-            index.ok_or_else(|| SiftError::invalid("null index"))?,
-            heap.ok_or_else(|| SiftError::invalid("null heap"))?,
-            snap,
-            log.as_ref(),
-        )
-    };
-    *out_ok = track_ok_log_ref(i, h, s, l)?;
-    Ok(())
+    log: Option<&HostF1Log>,
+) -> Result<bool, SiftError> {
+    track_ok_log_ref(index, heap, snap, log)
 }
 pub unsafe fn sift_rs_col_track_ok(
     index: Option<&HostRel>,
@@ -410,19 +384,11 @@ pub unsafe fn sift_rs_col_track_ok(
         })
     }
 }
-pub unsafe fn sift_rs_col_track_incomplete(index: Option<&HostRel>, out_inc: *mut bool) -> Result<(), SiftError> {
-    let (i, out) = unsafe {
-        (
-            index.ok_or_else(|| SiftError::invalid("null index"))?,
-            out_inc.as_mut().ok_or_else(|| SiftError::invalid("null out_inc"))?,
-        )
-    };
-    *out = false;
-    if !track_on(i) {
-        return Ok(());
+pub fn sift_rs_col_track_incomplete(index: &HostRel) -> Result<bool, SiftError> {
+    if !track_on(index) {
+        return Ok(false);
     }
-    *out = trk_log_get(i, true)?.is_some_and(|(_, chan)| (chan.flags & SIFT_TOMB_COMPLETE) == 0);
-    Ok(())
+    Ok(trk_log_get(index, true)?.is_some_and(|(_, chan)| (chan.flags & SIFT_TOMB_COMPLETE) == 0))
 }
 pub(super) fn f1_tracking_ref(index: &HostRel, heap: &HostRel) -> Result<[bool; 4], SiftError> {
     let on = track_on(index);

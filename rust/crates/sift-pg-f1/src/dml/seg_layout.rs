@@ -293,7 +293,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, sv: F1SchemaView<'_>, spec: &mut SiftCPag
     let opts = st.options();
     // SAFETY: `schema` and `spec` are live references.
     let schema = sv.raw();
-    unsafe { sift_cpagg_spec_default(Some(sv), spec) };
+    sift_cpagg_spec_default(Some(sv), spec);
     let cols = sv.cols();
     let lookup_on = f1_opt_bool_rs(opts, SIFT_TBL_OPT_DICT_LOOKUP);
     spec.table = true;

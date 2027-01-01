@@ -167,10 +167,10 @@ pub(crate) unsafe fn sift_rs_f1_idx_split(r: &mut SiftF1IdxC) -> Result<(), Sift
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_except(r: &mut SiftF1IdxC, leaf: c_int) -> Result<bool, SiftError> {
-    unsafe { sift_pg_base::guard::result_out(false, |o| sift_rs_col_unit_except(&raw mut r.unit, leaf, o)) }
+    unsafe { sift_rs_col_unit_except(&mut r.unit, leaf) }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_keeps_except(r: &SiftF1IdxC, leaf: c_int) -> Result<bool, SiftError> {
-    unsafe { sift_pg_base::guard::result_out(false, |o| sift_rs_col_unit_keeps_except(&r.unit, leaf, o)) }
+    unsafe { sift_rs_col_unit_keeps_except(&r.unit, leaf) }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_presence(
     r: &mut SiftF1IdxC,

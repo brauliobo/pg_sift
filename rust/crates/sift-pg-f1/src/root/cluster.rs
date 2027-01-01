@@ -16,24 +16,18 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 #[unsafe(no_mangle)]
 pub static sift_cluster_advice: AtomicBool = AtomicBool::new(true);
-fn leaf_clustering_impl(
-    segs: &[*mut SiftColSegmentC],
-    c: c_int,
-    units: i64,
-    width: f64,
-) -> Result<SiftLeafClustC, SiftError> {
+fn leaf_clustering_impl(segs: &[Segment<'_>], c: c_int, units: i64, width: f64) -> Result<SiftLeafClustC, SiftError> {
     unsafe {
         let mut za: Vec<SiftClusterZoneC> = Vec::with_capacity(units.max(0) as usize);
         let mut nbad = 0i64;
         for &seg in segs {
-            let (nsb, sbdir) = ((*seg).nsb, (*seg).sbdir);
+            let (nsb, sbdir) = (seg.nsb, seg.sbdir);
             for u in 0..nsb {
-                let z = leaf_zone(Segment::from_raw(seg), c, u)?;
+                let z = leaf_zone(seg, c, u)?;
                 if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
                     nbad += 1;
                 } else if z.nnull < z.nvals {
@@ -71,14 +65,7 @@ fn leaf_rows_per_value_impl(index: &HostRel, attno: i16, rows: f64) -> Result<f6
         Ok(if nd > 0.0 { rows / nd } else { 0.0 })
     }
 }
-fn col_zone_point_impl(
-    segs_ptr: &[*mut SiftColSegmentC],
-
-    c: c_int,
-    units: i64,
-    point_out: &mut f64,
-) -> Result<bool, SiftError> {
-    let segs = segs_ptr;
+fn col_zone_point_impl(segs: &[Segment<'_>], c: c_int, units: i64, point_out: &mut f64) -> Result<bool, SiftError> {
     let lc = leaf_clustering_impl(segs, c, units, 0.01)?;
     if lc.has_range {
         *point_out = lc.point;
@@ -87,21 +74,13 @@ fn col_zone_point_impl(
         Ok(false)
     }
 }
-pub(crate) unsafe fn sift_rs_col_zone_point(
-    segs_ptr: *const *mut SiftColSegmentC,
-    nseg: c_int,
-    c: c_int,
-    units: i64,
-    point_out: &mut f64,
-    ok_out: &mut bool,
-) -> Result<(), SiftError> {
-    let ok = unsafe { col_zone_point_impl(opt_slice(segs_ptr, nseg.max(0) as usize), c, units, &mut *(point_out))? };
-    *ok_out = ok;
-    Ok(())
+pub(crate) fn sift_rs_col_zone_point(segs: &[Segment<'_>], c: c_int, units: i64) -> Result<Option<f64>, SiftError> {
+    let mut pt = 0.0;
+    Ok(col_zone_point_impl(segs, c, units, &mut pt)?.then_some(pt))
 }
 unsafe fn col_f1_clustering_impl(
     index: &HostRel,
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    rsi: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::ReturnSetInfo>,
     cur_mcxt: &HostMemCtx,
     width_pct: f64,
 ) -> Result<(), SiftError> {
@@ -118,21 +97,28 @@ unsafe fn col_f1_clustering_impl(
         let mut units: i64 = 0;
         for e in entries {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = unsafe { cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, cur_mcxt)? };
+                let seg = unsafe {
+                    cseg_open_impl(
+                        index.as_ptr(),
+                        e as *const SiftSegEntry,
+                        sift_pg_base::pg::context(cur_mcxt.as_ptr()),
+                    )?
+                };
                 units += i64::from(unsafe { (*seg).nsb });
                 open_segs.push(seg);
             }
         }
+        let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_raw(p) }).collect();
         let sc = unsafe { &*sc_ptr };
         for (c, def) in sc.cols().iter().enumerate() {
             let scored = def.store == SIFT_COLS_INT && def.kind == SIFT_COLK_SCALAR && def.lane == 0 && units > 0;
             let lc = if scored {
-                leaf_clustering_impl(&open_segs, c as c_int, units, width)?
+                leaf_clustering_impl(&handles, c as c_int, units, width)?
             } else {
                 SiftLeafClustC::default()
             };
             let _r_em = unsafe {
-                pg_leaf!(RootArgument; i32s_0: 2, p0: rsi, p1: index.as_ptr(), p2: core::ptr::from_ref(def).cast_mut(), p3: (&raw const lc).cast_mut(), i32s_2: c as c_int, i64s_0: units, b0: scored).try_run()?
+                pg_leaf!(RootArgument; i32s_0: 2, p0: rsi.as_ptr(), p1: index.as_ptr(), p2: core::ptr::from_ref(def).cast_mut(), p3: (&raw const lc).cast_mut(), i32s_2: c as c_int, i64s_0: units, b0: scored).try_run()?
             };
         }
         Ok(())
@@ -157,7 +143,9 @@ pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallI
                     return Err(invalid_err("width_pct must be between 0 and 100"));
                 }
                 let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
-                col_f1_clustering_impl(&index, r_srf.p1.cast(), sift_pg_base::pg::context(cur_mcxt()), width_pct)
+                let rsi = sift_pg_base::pg::borrow::PgRef::from_raw(r_srf.p1.cast())
+                    .ok_or_else(|| SiftError::invariant("missing ReturnSetInfo"))?;
+                col_f1_clustering_impl(&index, rsi, &*cur_mcxt(), width_pct)
             })();
             drop(index);
             res
@@ -210,7 +198,8 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
             if def.store != SIFT_COLS_INT || def.kind != SIFT_COLK_SCALAR || def.lane != 0 || !is_cand {
                 continue;
             }
-            let lc = leaf_clustering_impl(&open_segs, c as c_int, units, 0.01)?;
+            let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_raw(p) }).collect();
+            let lc = leaf_clustering_impl(&handles, c as c_int, units, 0.01)?;
             if lc.has_range
                 && unsafe { sift_pg_base::guard::opt_cstr_bytes(lc.verdict) } == b"scattered"
                 && lc.point > best_point
@@ -232,7 +221,8 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
                 if def.store != SIFT_COLS_INT || def.kind != SIFT_COLK_SCALAR || def.lane != 0 {
                     continue;
                 }
-                let lc = leaf_clustering_impl(&open_segs, c as c_int, units, 0.01)?;
+                let handles: Vec<Segment<'_>> = open_segs.iter().map(|&p| unsafe { Segment::from_raw(p) }).collect();
+                let lc = leaf_clustering_impl(&handles, c as c_int, units, 0.01)?;
                 if lc.has_range && unsafe { sift_pg_base::guard::opt_cstr_bytes(lc.verdict) } != b"scattered" {
                     competing = true;
                     break;

@@ -19,12 +19,9 @@ use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
 use sift_codec::f8_from_key;
 use sift_host::SiftError;
-pub unsafe fn sift_cpagg_leaf_in(c: *const SiftCPaggColC, _lo: i64, _hi: i64, a: *mut SiftCLeafAggC) {
-    // SAFETY: caller passes null or live `SiftCPaggColC` and `SiftCLeafAggC`.
+pub unsafe fn sift_cpagg_leaf_in(cr: &SiftCPaggColC, _lo: i64, _hi: i64, out: &mut SiftCLeafAggC) {
+    // SAFETY: caller passes live `SiftCPaggColC` and `SiftCLeafAggC`.
     unsafe {
-        let (Some(cr), Some(out)) = (c.as_ref(), a.as_mut()) else {
-            return;
-        };
         let col = ColSlice::from_col(cr);
         let (mut sum, mut sumsq, mut flags) = (0i128, 0i128, 0u32);
         for (i, &kv) in col.keys.iter().enumerate() {
@@ -47,71 +44,65 @@ pub unsafe fn sift_cpagg_leaf_in(c: *const SiftCPaggColC, _lo: i64, _hi: i64, a:
         };
     }
 }
-pub unsafe fn sift_cpagg_leaf(c: *const SiftCPaggColC, a: *mut SiftCLeafAggC) {
+pub unsafe fn sift_cpagg_leaf(c: &SiftCPaggColC, a: &mut SiftCLeafAggC) {
     unsafe { sift_cpagg_leaf_in(c, i64::MIN, i64::MAX, a) };
 }
-pub unsafe fn sift_cpagg_spec_keep(spec: *mut SiftCPaggSpecC, s: Option<F1SchemaView<'_>>, kept: *const bool) {
-    unsafe {
-        let Some(sr) = s else { return };
-        if spec.is_null() || kept.is_null() {
-            return;
+pub fn sift_cpagg_spec_keep(sp: &mut SiftCPaggSpecC, s: Option<F1SchemaView<'_>>, ks: &[bool]) {
+    let Some(sr) = s else { return };
+    let ncols = sr.ncols();
+    let ks = &ks[..ncols.min(ks.len())];
+    for (c, &k) in ks.iter().enumerate() {
+        if !k {
+            sp.absent[c] = true;
+            sp.set[c] = false;
+            sp.pres[c] = false;
+            sp.run[c] = false;
+            sp.hll[c] = false;
+            sp.gorder[c] = false;
+            sp.gorder_only[c] = false;
+            sp.gorder_with[c] = false;
+            sp.count[c] = false;
+            sp.point_tid[c] = false;
         }
-        let sp = &mut *spec;
-        let ncols = sr.ncols();
-        let ks = crate::guard::opt_slice(kept, ncols);
-        for (c, &k) in ks.iter().enumerate() {
-            if !k {
-                sp.absent[c] = true;
-                sp.set[c] = false;
-                sp.pres[c] = false;
-                sp.run[c] = false;
-                sp.hll[c] = false;
-                sp.gorder[c] = false;
-                sp.gorder_only[c] = false;
-                sp.gorder_with[c] = false;
-                sp.count[c] = false;
-                sp.point_tid[c] = false;
-            }
-        }
-        if sp.gorder_group > 0 && !ks[(sp.gorder_group - 1) as usize] {
-            sp.gorder_group = 0;
-        }
-        let retain_leaves = |arr: &mut [i16], len: u8| -> u8 {
-            let mut out = 0usize;
-            for i in 0..(len as usize) {
-                if ks[arr[i] as usize] {
-                    arr[out] = arr[i];
-                    out += 1;
-                }
-            }
-            out as u8
-        };
-        let mut nd = 0usize;
-        for d in 0..(sp.ndims as usize) {
-            let mut dim = sp.dim[d];
-            if !ks[dim.leaf as usize] {
-                continue;
-            }
-            dim.nmeas = retain_leaves(&mut dim.meas, dim.nmeas);
-            sp.dim[nd] = dim;
-            nd += 1;
-        }
-        sp.ndims = nd as c_int;
-        let mut nr = 0usize;
-        for r in 0..(sp.nrollups as usize) {
-            let mut ru = sp.rollup[r];
-            if ru.list >= 0 && !ks[ru.list as usize] {
-                continue;
-            }
-            ru.ndims = retain_leaves(&mut ru.dim, ru.ndims);
-            ru.nmeas = retain_leaves(&mut ru.meas, ru.nmeas);
-            if ru.ndims > 0 {
-                sp.rollup[nr] = ru;
-                nr += 1;
-            }
-        }
-        sp.nrollups = nr as c_int;
     }
+    if sp.gorder_group > 0 && !ks[(sp.gorder_group - 1) as usize] {
+        sp.gorder_group = 0;
+    }
+    let retain_leaves = |arr: &mut [i16], len: u8| -> u8 {
+        let mut out = 0usize;
+        for i in 0..(len as usize) {
+            if ks[arr[i] as usize] {
+                arr[out] = arr[i];
+                out += 1;
+            }
+        }
+        out as u8
+    };
+    let mut nd = 0usize;
+    for d in 0..(sp.ndims as usize) {
+        let mut dim = sp.dim[d];
+        if !ks[dim.leaf as usize] {
+            continue;
+        }
+        dim.nmeas = retain_leaves(&mut dim.meas, dim.nmeas);
+        sp.dim[nd] = dim;
+        nd += 1;
+    }
+    sp.ndims = nd as c_int;
+    let mut nr = 0usize;
+    for r in 0..(sp.nrollups as usize) {
+        let mut ru = sp.rollup[r];
+        if ru.list >= 0 && !ks[ru.list as usize] {
+            continue;
+        }
+        ru.ndims = retain_leaves(&mut ru.dim, ru.ndims);
+        ru.nmeas = retain_leaves(&mut ru.meas, ru.nmeas);
+        if ru.ndims > 0 {
+            sp.rollup[nr] = ru;
+            nr += 1;
+        }
+    }
+    sp.nrollups = nr as c_int;
 }
 pub(crate) fn group_rows(gid: &[u32], cnt: &[u32], ng: usize, perm: &mut [u32], gstart: &mut [u32]) {
     gstart[0] = 0;
@@ -489,25 +480,23 @@ pub(crate) fn build_cube_vecs(
 }
 pub unsafe fn sift_cpagg_cube(
     s: Option<F1SchemaView<'_>>,
-    spec: *const SiftCPaggSpecC,
-    cols: *const SiftCPaggColC,
+    sp: &SiftCPaggSpecC,
+    cslice: &[SiftCPaggColC],
     nrows: u32,
     unit_bytes: usize,
-    out: *mut sift_pg_sys::pg::StringInfoData,
-    eout: *mut sift_pg_sys::pg::StringInfoData,
+    out: &mut sift_pg_sys::pg::StringInfoData,
+    eout: Option<&mut sift_pg_sys::pg::StringInfoData>,
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(sr) = s else {
             return Ok(());
         };
-        if spec.is_null() || cols.is_null() || out.is_null() {
-            return Ok(());
-        }
-        let sp = &*spec;
-        let cslice = crate::guard::opt_slice(cols, sr.ncols());
-        let (cube, elem) = build_cube_vecs(sr, sp, cslice, nrows, unit_bytes, !eout.is_null());
+        let (cube, elem) = build_cube_vecs(sr, sp, cslice, nrows, unit_bytes, eout.is_some());
         si_append(out, &cube)?;
-        si_append(eout, &elem)
+        if let Some(eo) = eout {
+            si_append(eo, &elem)?;
+        }
+        Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -515,7 +504,7 @@ pub(crate) fn build_excepts_vecs(
     s: F1SchemaView<'_>,
     spec: &SiftCPaggSpecC,
     cols: &[SiftCPaggColC],
-    eoff: *const *const u32,
+    eoff: &[Option<&[u32]>],
     nrows: u32,
     leaf: i32,
     cube: &[u8],
@@ -568,11 +557,10 @@ pub(crate) fn build_excepts_vecs(
         let mut tn: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let mut to: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let mut xc: Vec<SiftCPaggColC> = Vec::with_capacity(ncols);
-        let eoff_sl = if eoff.is_null() { None } else { Some(crate::guard::opt_slice(eoff, ncols)) };
         for c in 0..ncols {
             let src = &cols[c];
-            let off_ptr = eoff_sl.map_or(ptr::null(), |sl| sl[c]);
-            if !need[c] || !src.ready || src.key.is_null() || (cdefs[c].parent >= 0 && off_ptr.is_null()) {
+            let off_sl = eoff.get(c).copied().flatten();
+            if !need[c] || !src.ready || src.key.is_null() || (cdefs[c].parent >= 0 && off_sl.is_none()) {
                 xc.push(SiftCPaggColC {
                     key: ptr::null(),
                     nulls: ptr::null(),
@@ -585,7 +573,6 @@ pub(crate) fn build_excepts_vecs(
                 });
                 continue;
             }
-            let off_sl = (!off_ptr.is_null()).then(|| crate::guard::opt_slice(off_ptr, nrows as usize + 1));
             let src_col = ColSlice::from_col(src);
             let mut n = 0usize;
             for &xr in &xrow {
@@ -636,28 +623,20 @@ pub(crate) fn build_excepts_vecs(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_excepts(
     s: Option<F1SchemaView<'_>>,
-    spec: *const SiftCPaggSpecC,
-    cols: *const SiftCPaggColC,
-    eoff: *const *const u32,
+    sp: &SiftCPaggSpecC,
+    cslice: &[SiftCPaggColC],
+    eoff: &[Option<&[u32]>],
     nrows: u32,
     leaf: c_int,
-    cube: *const u8,
-    clen: u32,
-    ecube: *const u8,
-    elen: u32,
-    xcube: *mut sift_pg_sys::pg::StringInfoData,
-    xecube: *mut sift_pg_sys::pg::StringInfoData,
+    cbytes: &[u8],
+    ebytes: &[u8],
+    xcube: &mut sift_pg_sys::pg::StringInfoData,
+    xecube: &mut sift_pg_sys::pg::StringInfoData,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if cols.is_null() || xcube.is_null() || xecube.is_null() {
-            return Ok(false);
-        }
-        let (Some(sr), Some(sp)) = (s, spec.as_ref()) else {
+        let Some(sr) = s else {
             return Ok(false);
         };
-        let cslice = crate::guard::opt_slice(cols, sr.ncols());
-        let (cbytes, ebytes) =
-            (crate::guard::opt_slice(cube, clen as usize), crate::guard::opt_slice(ecube, elen as usize));
         let Some((xb, xe)) = build_excepts_vecs(sr, sp, cslice, eoff, nrows, leaf, cbytes, ebytes) else {
             return Ok(false);
         };

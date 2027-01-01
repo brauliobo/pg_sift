@@ -13,7 +13,7 @@ use crate::wbuf::{
     WbufKeyC, flag_overflow_try, flag_ref_try, get_varint_slice, invalidate_plans_try, lane_lock_tail_try,
     lane_refresh_try, recsize, unzigzag, wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, wbuf_write_row_impl,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_JNULL};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::BLCKSZ;
@@ -96,19 +96,15 @@ pub(crate) fn encode_row_vec(out: &mut Vec<u8>, schema: &SiftColSchema, row: &Si
         (ovf, jnull)
     }
 }
-pub unsafe fn sift_rs_wbuf_encode_row(
-    buf: *mut StringInfoDataC,
+pub fn sift_rs_wbuf_encode_row(
+    buf: &mut StringInfoDataC,
     schema: &SiftColSchema,
     row: &SiftColRowC,
-    jnull: &mut u32,
-    out: &mut u32,
-) -> Result<(), SiftError> {
+) -> Result<(u32, u32), SiftError> {
     let mut tmp = Vec::<u8>::with_capacity(128);
     let (ovf, jn) = encode_row_vec(&mut tmp, schema, row);
-    unsafe { string_info::append(buf.cast(), &tmp)? };
-    *jnull = jn;
-    *out = ovf;
-    Ok(())
+    unsafe { string_info::append(core::ptr::from_mut(buf).cast(), &tmp)? };
+    Ok((ovf, jn))
 }
 pub(crate) fn wbuf_ref_to_arena_impl(
     index: &HostRel,
@@ -193,11 +189,11 @@ fn wbuf_mask(dir: &SiftDirSnapshotC, bits: impl Fn(&crate::wbuf::SiftSegEntryC) 
         .filter(|e| matches!(e.kind, SIFT_SEG_WBUF_OPEN | SIFT_SEG_WBUF_SEALED))
         .fold(0, |mask, e| mask | bits(e))
 }
-pub unsafe fn sift_cwbuf_overflow(dir: *const c_void) -> u32 {
-    unsafe { dir.cast::<SiftDirSnapshotC>().as_ref() }.map_or(0, |d| wbuf_mask(d, |e| e.reserved))
+pub fn sift_cwbuf_overflow(dir: Option<&SiftDirSnapshotC>) -> u32 {
+    dir.map_or(0, |d| wbuf_mask(d, |e| e.reserved))
 }
-pub unsafe fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
-    unsafe { dir.cast::<SiftDirSnapshotC>().as_ref() }.map_or(0, |d| wbuf_mask(d, |e| e.sum_dl as u32))
+pub fn sift_cwbuf_jnull(dir: Option<&SiftDirSnapshotC>) -> u32 {
+    dir.map_or(0, |d| wbuf_mask(d, |e| e.sum_dl as u32))
 }
 pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || invalidate_plans_try(heapoid)) }
@@ -360,24 +356,13 @@ fn cwbuf_append_ref(
     href.tail[lane as usize] = tail;
     Ok(crossed)
 }
-pub unsafe fn sift_rs_cwbuf_append(
-    index: Option<&HostRel>,
-    h: *mut SiftCWbufHintC,
-    schema: *const SiftColSchema,
-    row: *const SiftColRowC,
+pub fn sift_rs_cwbuf_append(
+    index: &HostRel,
+    h: &mut SiftCWbufHintC,
+    schema: &SiftColSchema,
+    row: &SiftColRowC,
     xmin: u32,
     is_ref: bool,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    let (idx, href, sref, rref, out_ref) = unsafe {
-        (
-            index.ok_or_else(|| SiftError::invalid("null index"))?,
-            h.as_mut().ok_or_else(|| SiftError::invalid("null hint"))?,
-            schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?,
-            row.as_ref().ok_or_else(|| SiftError::invalid("null row"))?,
-            out.as_mut().ok_or_else(|| SiftError::invalid("null out"))?,
-        )
-    };
-    *out_ref = cwbuf_append_ref(idx, href, sref, rref, xmin, is_ref)?;
-    Ok(())
+) -> Result<bool, SiftError> {
+    cwbuf_append_ref(index, h, schema, row, xmin, is_ref)
 }
