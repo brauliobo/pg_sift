@@ -408,8 +408,8 @@ pub fn dim_join_edge<'p>(
     rel: PgRef<'p, sys::RelOptInfo>,
     check_unique: bool,
     need_fk: bool,
-) -> Result<Option<crate::plan::abi::scope::Dimension<'p>>, SiftError> {
-    use crate::plan::abi::scope::Dimension;
+) -> Result<Option<crate::plan::abi::scope::ScopeDimension<'p>>, SiftError> {
+    use crate::plan::abi::scope::ScopeDimension;
     let drel = crate::pg::opt_abi(Some(rel));
     let d_id = rel.relid();
     let f_id = relation.relid();
@@ -467,7 +467,7 @@ pub fn dim_join_edge<'p>(
         let pk_att = scope_pg::variable(dv, 0)?[1] as i16;
         let fk_att = scope_pg::variable(fv, 0)?[1] as i16;
         let pk_index = if check_unique { scope_unique_op_index(drel, pk_att, op[1] as u32)? } else { 0 };
-        return Ok((!check_unique || pk_index != 0).then_some(Dimension {
+        return Ok((!check_unique || pk_index != 0).then_some(ScopeDimension {
             rel,
             pk_att,
             fk_att,
@@ -547,7 +547,7 @@ pub fn dim_join_edge<'p>(
             return Ok(None);
         }
     }
-    Ok(Some(Dimension { rel, pk_att, fk_att, pk_type, pk_index, left: false, check_dup: !check_unique }))
+    Ok(Some(ScopeDimension { rel, pk_att, fk_att, pk_type, pk_index, left: false, check_dup: !check_unique }))
 }
 pub fn register_dim_out_expr(
     pl: &mut ScopePlan<'_>,

@@ -138,7 +138,7 @@ impl<'p> LookupRelation<'p> {
     }
 }
 #[derive(Copy, Clone, Debug)]
-pub struct Dimension<'p> {
+pub struct ScopeDimension<'p> {
     pub rel: PgRef<'p, pg::RelOptInfo>,
     pub pk_att: i16,
     pub fk_att: i16,
@@ -323,7 +323,7 @@ pub struct ScopePlan<'p> {
     pub leaf_index: Option<PgRef<'p, pg::IndexOptInfo>>,
     pub pairs: Option<PgRef<'p, pg::RelOptInfo>>,
     pub index: Option<PgRef<'p, pg::IndexOptInfo>>,
-    pub opened: Option<std::rc::Rc<crate::plan::scope::store::ScopeSource>>,
+    pub opened: Option<std::rc::Rc<crate::plan::scope::store::OpenScopeRelations>>,
     pub summary_index: Option<PgRef<'p, pg::IndexOptInfo>>,
     pub table_opfamily: &'p [u32],
     pub layout: CSiftScopeLayout,
@@ -355,7 +355,7 @@ pub struct ScopePlan<'p> {
     pub folded_member_att: i16,
     pub dim_null_exprs: PgListRef<'p, pg::Node>,
     pub dim_flt_null_exprs: PgListRef<'p, pg::Node>,
-    pub dim_rels: Vec<Dimension<'p>>,
+    pub dim_rels: Vec<ScopeDimension<'p>>,
     pub dim_set_exprs: PgListRef<'p, pg::Node>,
     pub key_rel_group_exprs: PgListRef<'p, pg::Node>,
     pub key_path: Option<PgRef<'p, pg::Path>>,

@@ -45,13 +45,13 @@ fn is_null_column(clause: Option<PgRef<'_, Node>>) -> bool {
 }
 
 #[derive(Debug)]
-pub struct ScopeSource {
+pub struct OpenScopeRelations {
     summary: Option<OpenRel<IndexRel>>,
     base: OpenRel,
 }
 
 impl<'p> ScopePlan<'p> {
-    fn source(&self) -> Result<&ScopeSource, SiftError> {
+    fn source(&self) -> Result<&OpenScopeRelations, SiftError> {
         self.opened.as_deref().ok_or_else(|| SiftError::invariant("scope source is not open"))
     }
 
@@ -249,7 +249,7 @@ impl<'p> ScopePlan<'p> {
             .summary_index
             .map(|index| OpenRel::<IndexRel>::open(index.indexoid(), READ).map(OpenRel::locked_to_commit))
             .transpose()?;
-        self.opened = Some(std::rc::Rc::new(ScopeSource { base, summary }));
+        self.opened = Some(std::rc::Rc::new(OpenScopeRelations { base, summary }));
         Ok(())
     }
 
