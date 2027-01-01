@@ -191,3 +191,46 @@ fn unnest_leaf_and_agg_tail_helpers() {
     assert_eq!(topn_tournament_rows(0, 5, 100_000), Some(0));
     assert_eq!(par_groups_est_split(1000, 4, 1024, 64), (250, 16));
 }
+
+#[test]
+fn unnest_chunk_flushes_before_late_rows_and_stops_on_error() {
+    use sift_agg_exec::unnest::emit::{ChunkStep, drive_unnest_chunk};
+    let mut seen = Vec::new();
+    let result = drive_unnest_chunk(
+        6,
+        7,
+        Some(&[0b110101]),
+        |k| k == 3,
+        |step| match step {
+            ChunkStep::FlushPairs(parents, elements) => {
+                assert_eq!(parents, &[7, 7]);
+                seen.extend_from_slice(elements);
+                Ok(())
+            }
+            ChunkStep::LatePair(k) => Err(k),
+        },
+    );
+    assert_eq!(result, Err(3));
+    assert_eq!(seen, [0, 2]);
+}
+
+#[test]
+fn unnest_chunk_keeps_the_last_partial_batch() {
+    use sift_agg_exec::unnest::emit::{ChunkStep, drive_unnest_chunk};
+    let mut batches = Vec::new();
+    let count = drive_unnest_chunk(
+        1025,
+        9,
+        None,
+        |_| false,
+        |step| {
+            if let ChunkStep::FlushPairs(parents, elements) = step {
+                assert!(parents.iter().all(|&r| r == 9));
+                batches.push((elements[0], elements.len()));
+            }
+            Ok::<_, ()>(())
+        },
+    );
+    assert_eq!(count, Ok(1025));
+    assert_eq!(batches, [(0, 1024), (1024, 1)]);
+}

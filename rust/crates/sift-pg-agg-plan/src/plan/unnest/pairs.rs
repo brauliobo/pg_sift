@@ -1,8 +1,7 @@
 use super::late_elem_mask;
 use crate::hooks::{
-    SiftRsUnPairsGatherArgs, SiftRsUnSlotRaisingArgs, sift_gather_width, sift_rs_un_late_elem_mask,
-    sift_rs_un_non_attr_slot, sift_rs_un_pairs_gather, sift_rs_un_slot_holds, sift_rs_un_slot_raising,
-    sift_un_derive_clear,
+    SiftRsUnPairsGatherArgs, sift_gather_width, sift_rs_un_late_elem_mask, sift_rs_un_non_attr_slot,
+    sift_rs_un_pairs_gather, sift_rs_un_slot_holds, sift_rs_un_slot_raising, sift_un_derive_clear,
 };
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, CSiftUnArith, CSiftUnLayout, CSiftVecParts, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM,
@@ -649,17 +648,12 @@ pub unsafe fn un_pairs_eidx(p: *mut sift_abi::PgNode) -> *mut u32 {
 unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: *const *mut sift_abi::PgNode) -> c_int {
     // SAFETY: `di.late_elem` (if non-null) and `read` are live.
     unsafe {
-        sift_rs_un_slot_raising(SiftRsUnSlotRaisingArgs {
-            ncols: di.ncols,
-            nel: di.nel,
-            nderive: di.nderive,
-            late_elem_mask: sift_rs_un_late_elem_mask(di.late_elem),
-            has_late_elem: !di.late_elem.is_null(),
-            nin: di.nin.as_ptr(),
-            ins: di.r#in.as_ptr(),
-            read_ptrs: read.cast(),
+        sift_rs_un_slot_raising(
+            di,
+            sift_rs_un_late_elem_mask(di.late_elem),
+            opt_slice(read.cast(), di.ncols.max(0) as usize + 1),
             slot,
-        })
+        )
     }
 }
 

@@ -220,47 +220,41 @@ pub fn unnest_count_keep_bits(keep: Option<&[u64]>, nel: usize) -> u32 {
 
 /// Action emitted while walking an element chunk of `nel` items.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ChunkStep {
-    /// Emit `m` buffered `(pidx, eidx)` pairs.
-    FlushPairs(u32),
-    /// Emit late-error pair at element index `k`.
+pub enum ChunkStep<'a> {
+    FlushPairs(&'a [u32], &'a [u32]),
     LatePair(u32),
 }
 
-/// Drives `sift_un_emit_chunk` over `0..nel` in safe Rust, filling `(pidx, eidx)` up to
-/// `batch_cap` and invoking `on_step` for each flush or late-error element.
-pub fn drive_unnest_chunk(
+pub fn drive_unnest_chunk<E>(
     nel: usize,
     row: u32,
-    batch_cap: usize,
     keep: Option<&[u64]>,
-    late_is_err: Option<&[bool]>,
-    pidx: &mut [u32],
-    eidx: &mut [u32],
-    mut on_step: impl FnMut(ChunkStep),
-) -> u32 {
-    let mut m = 0usize;
+    mut late: impl FnMut(usize) -> bool,
+    mut on_step: impl FnMut(ChunkStep<'_>) -> Result<(), E>,
+) -> Result<u32, E> {
+    let parents = [row; UNNEST_PAIR_BATCH];
+    let mut elements = [0; UNNEST_PAIR_BATCH];
+    let mut m = 0;
     for k in 0..nel {
-        if late_is_err.is_some_and(|l| l[k]) {
+        if late(k) {
             if m > 0 {
-                on_step(ChunkStep::FlushPairs(m as u32));
+                on_step(ChunkStep::FlushPairs(&parents[..m], &elements[..m]))?;
                 m = 0;
             }
-            on_step(ChunkStep::LatePair(k as u32));
+            on_step(ChunkStep::LatePair(k as u32))?;
         } else if keep.is_none_or(|bits| ((bits[k >> 6] >> (k & 63)) & 1) != 0) {
-            pidx[m] = row;
-            eidx[m] = k as u32;
+            elements[m] = k as u32;
             m += 1;
-            if m == batch_cap {
-                on_step(ChunkStep::FlushPairs(m as u32));
+            if m == elements.len() {
+                on_step(ChunkStep::FlushPairs(&parents, &elements))?;
                 m = 0;
             }
         }
     }
     if m > 0 {
-        on_step(ChunkStep::FlushPairs(m as u32));
+        on_step(ChunkStep::FlushPairs(&parents[..m], &elements[..m]))?;
     }
-    unnest_count_keep_bits(keep, nel)
+    Ok(unnest_count_keep_bits(keep, nel))
 }
 
 /// Cross-row pair accumulator capacity matching `SIFT_UN_BATCH` (`agg/unnest/cells_two.h`).

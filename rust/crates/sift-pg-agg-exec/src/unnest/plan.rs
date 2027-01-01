@@ -176,14 +176,9 @@ pub unsafe fn sift_un_derive_clear(di: *const CSiftUnDeriveIns, read: *const *co
             mask
         };
         sift_rs_un_derive_clear(
-            d.ncols,
-            d.nel,
-            d.nderive,
+            d,
             late_mask,
-            !d.late_elem.is_null(),
-            opt_slice(d.nin.as_ptr(), d.nderive.max(0) as usize),
-            opt_slice(d.r#in.as_ptr(), d.nderive.max(0) as usize),
-            read,
+            opt_slice(read, d.ncols.max(0) as usize + 1),
             opt_slice_mut(on, d.nderive.max(0) as usize),
         );
     }

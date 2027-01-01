@@ -2,18 +2,12 @@ pub use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::{
     sift_agg_cells_agg_ok, sift_agg_cells_filter_dims, sift_agg_cells_range_dim, sift_agg_two_fact_probe,
     sift_rs_un_filter_dims_f2, sift_rs_un_leaf_type, sift_rs_un_raw_elem_cols,
 };
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_pair_buf_push;
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_slot_raising;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
-    SiftRsUnEmitArithPairsArgs, sift_rs_un_emit_arith_pairs,
+    sift_rs_un_emit_arith_pairs, sift_rs_un_pair_buf_push,
 };
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{SiftRsUnEmitChunkArgs, sift_rs_un_emit_chunk};
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
-    SiftRsUnEmitChunkBatchedArgs, sift_rs_un_emit_chunk_batched,
-};
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{SiftRsUnSlotRaisingArgs, sift_rs_un_slot_raising};
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
-    sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new, sift_rs_un_prep_cells_sel,
-    sift_rs_un_slot_holds,
+    sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush, sift_rs_un_prep_cells_sel, sift_rs_un_slot_holds,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_elem_fn_oid, sift_agg_elem_vatt_col, sift_agg_elems_leaf, sift_agg_late_col, sift_agg_late_key,
