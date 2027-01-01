@@ -158,7 +158,9 @@ const _: () = {
     assert!(offset_of!(CSiftPart, remote) == 176);
     assert!(offset_of!(CSiftPart, read_uncached) == 209);
     assert!(size_of::<CSecInput>() == 48);
+    assert!(offset_of!(CSecInput, inline_in_header) == 24);
     assert!(offset_of!(CSecInput, fill) == 32);
+    assert!(offset_of!(CSecInput, fill_arg) == 40);
     assert!(size_of::<CSiftPartMove>() == 40);
     assert!(size_of::<CScopeInputPart>() == 328);
     assert!(size_of::<CScopeInput>() == 4056);

@@ -470,15 +470,8 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             }
             let s = &*sec;
             let mut copy = CScopeCopy { rel, part, sec, crc: 0 };
-            let mut input = CScopeSecInput {
-                tag: s.tag,
-                flags: SIFT_SEC_FLAG_REQUIRED,
-                _pad: 0,
-                data: ptr::null(),
-                len: 0,
-                fill: None,
-                fill_arg: ptr::null_mut(),
-            };
+            let mut input =
+                crate::shared::CSecInput { tag: s.tag, flags: SIFT_SEC_FLAG_REQUIRED, ..Default::default() };
             if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
                 let mut data = ptr::null_mut();
                 crate::pg_result(rel, || sift_pg_w6b_part_read_sec_alloc(rel, part, s.tag, &mut input.len, &mut data));

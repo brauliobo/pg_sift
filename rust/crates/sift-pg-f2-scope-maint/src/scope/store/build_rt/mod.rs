@@ -84,16 +84,6 @@ pub(crate) type ScopeBuilderFn = unsafe fn(
     *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef;
 #[repr(C)]
-pub(super) struct CScopeSecInput {
-    tag: u16,
-    flags: u16,
-    _pad: u32,
-    data: *const u8,
-    len: u64,
-    fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
-    fill_arg: *mut c_void,
-}
-#[repr(C)]
 pub(super) struct CScopeCopy {
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
