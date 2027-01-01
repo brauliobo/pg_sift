@@ -411,6 +411,8 @@ SELECT 1 FROM ch_text LIMIT 0;
 \set VERBOSITY terse
 CREATE INDEX ch_text_idx ON ch_text USING sift_col (id, t, u, pad) WITH (key_cut = 't');
 ERROR:  invalid key_cut option "t": "t" is not an integer, date, timestamp, numeric or float column of the index (at most 4)
+CREATE INDEX ch_text_idx ON ch_text USING sift_col (t, id, u, pad) WITH (key_cut = 't');
+ERROR:  invalid key_cut option "t": "t" is not an integer, date, timestamp, numeric or float column of the index (at most 4)
 DROP TABLE ch_text;
 -- dead tuples: every entry of the btree costs a visit of the heap, dead or not, and the rows are those of the plain scan
 CREATE TABLE ch_bloat (LIKE ch_sorted) WITH (autovacuum_enabled = false);

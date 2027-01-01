@@ -212,6 +212,7 @@ CREATE INDEX ch_text_u ON ch_text (u COLLATE "en-x-icu");
 SELECT 1 FROM ch_text LIMIT 0;
 \set VERBOSITY terse
 CREATE INDEX ch_text_idx ON ch_text USING sift_col (id, t, u, pad) WITH (key_cut = 't');
+CREATE INDEX ch_text_idx ON ch_text USING sift_col (t, id, u, pad) WITH (key_cut = 't');
 DROP TABLE ch_text;
 
 -- dead tuples: every entry of the btree costs a visit of the heap, dead or not, and the rows are those of the plain scan

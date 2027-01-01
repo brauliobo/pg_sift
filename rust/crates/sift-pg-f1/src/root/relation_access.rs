@@ -284,17 +284,9 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
                 names_sl.iter().position(|&nm| sift_pg_base::cstr::cstr_bytes(nm) == tok_b).map_or(-1i32, |i| i as i32);
             let ok = if id >= 0 && *ncut < max_cut {
                 let idx = id as usize;
-                let crun = sift_crun_leaf_ok(schema, &sc_cols[idx]);
-                if crun {
-                    true
-                } else {
-                    let prev = &sc_cols[idx - 1];
-                    sc_cols[idx].lane == 1
-                        && prev.lane == 0
-                        && prev.col_type == sift_abi::col::SIFT_COLT_VARLENA
-                        && (prev.flags & sift_abi::col::SIFT_COLD_SHAPE) != 0
-                        && ((prev.flags & sift_abi::col::SIFT_COLD_NET) != 0 || prev.lanes == 3)
-                }
+                let leaf = &sc_cols[idx];
+                sift_crun_leaf_ok(schema, leaf)
+                    || (leaf.lane == 1 && sc_cols[..idx].last().is_some_and(|prev| prev.shape() != 0))
             } else {
                 false
             };
