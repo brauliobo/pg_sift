@@ -57,12 +57,10 @@ pub fn pg_list_free<T>(list: PgListRef<'_, T>) -> Result<(), SiftError> {
 }
 #[inline]
 pub fn pg_mcxt_reset(cx: sift_pg_base::pg::McxtRef<'_>) -> Result<(), SiftError> {
-    crate::plan::host::snapshot::bump_ast_memo_gen();
     pg::reset_context(cx.as_ptr().cast()).map(|_| ())
 }
 #[inline]
 pub fn pg_mcxt_delete(cx: Option<PgRef<'_, HostMemCtx>>) -> Result<(), SiftError> {
-    crate::plan::host::snapshot::bump_ast_memo_gen();
     pg::delete_context(cx.as_ptr().cast()).map(|_| ())
 }
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;

@@ -333,7 +333,6 @@ pub fn plan_statement_impl<'pg>(
                     planner::pg_try(|| run_plain_grouping_sets(&mut tree, Some(parse)))??;
                 }
             }
-            crate::plan::host::snapshot::bump_ast_memo_gen();
             if has_cte {
                 probe_once = sift_cte_probe_once_begin();
             }

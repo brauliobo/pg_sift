@@ -1,6 +1,6 @@
 //! Whether PostgreSQL hides rows or columns of what a query reads.
 
-use super::{Entry, Found, PlanMemo, Query, address};
+use super::{Entry, Found, Query};
 use crate::abi::consts::RLS_ENABLED;
 use crate::ile::key_rels::{Rel, Root, clauses};
 use crate::ile::leaf;
@@ -23,7 +23,6 @@ struct PlanCache {
 sift_pg_base::pg_backend_local! {
     static PLAN_CACHE: RefCell<PlanCache> =
         const { RefCell::new(PlanCache { depth: 0, len: 0, known: [((0, 0), false); 64] }) };
-    static QUERY_MEMO: RefCell<PlanMemo<128>> = const { RefCell::new(PlanMemo::new()) };
 }
 
 pub(crate) struct RlsPlanScope;
@@ -95,11 +94,8 @@ pub(in crate::ile) fn root_is_secured(root: Option<Root<'_>>, entry: Entry<'_>) 
 }
 /// Whether the query hides rows of a relation that it reads at any level.
 pub(in crate::ile) fn query_is_secured(query: Query<'_>) -> Found {
-    let key = [address(Some(query)), query.rtable().as_ptr().addr() as u64, 0, 0, 0, 0];
-    PlanMemo::answer(&QUERY_MEMO, Some(key), || {
-        let mut open = Readers::new();
-        reads_secured(query, &mut |query, entry| is_secured_in(&mut open, query, entry, true))
-    })
+    let mut open = Readers::new();
+    reads_secured(query, &mut |query, entry| is_secured_in(&mut open, query, entry, true))
 }
 /// Whether every condition on the relation may run before the others.
 pub(in crate::ile) fn is_open(root: Root<'_>, rel: Rel<'_>) -> Found {

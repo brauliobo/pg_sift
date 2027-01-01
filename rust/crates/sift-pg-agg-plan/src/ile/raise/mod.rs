@@ -12,12 +12,9 @@ use super::keys_src::query_one_row_at_most_impl;
 use crate::abi::consts::RELKIND_MATVIEW;
 use crate::ile::{leaf, native};
 use crate::plan::consts::RELKIND_FOREIGN_TABLE;
-use crate::plan::host::snapshot::ast_memo_gen;
 use calls::Call;
-use core::cell::RefCell;
 use sift_abi::pg::{BYTEAOID, FIRST_NORMAL_OID};
 use sift_host::SiftError;
-use sift_pg_base::backend_cell::PgBackendStatic;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::tree::{self, OuterRefs, QueryWalk, any_child};
 use sift_pg_base::pg::{exprs, planner};
@@ -44,14 +41,6 @@ pub(super) struct RaiseFlags {
     /// The WHERE clause of the planned query guards what is computed after it.
     pub top_quals: bool,
 }
-impl RaiseFlags {
-    fn bits(self) -> u64 {
-        let flags =
-            [self.outer_ctes, self.unrun, self.unplanned, self.virtual_top, self.ignore_bc_trunc, self.top_quals];
-        flags.iter().fold(0, |bits, &flag| bits << 1 | u64::from(flag))
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 pub(super) struct RaiseWalk<'a> {
     /// The expression runs when its node starts, so no other init plan has run.
@@ -185,44 +174,6 @@ fn is_quiet(node: Item<'_>) -> Found {
     Ok(quiet && !any_child(node, |part| Ok(!is_quiet(part)?))?)
 }
 
-/// Answers for expressions that live until the planner reads another query.
-#[derive(Debug)]
-pub(super) struct PlanMemo<const N: usize>([(u64, [u64; 6], bool); N]);
-
-impl<const N: usize> PlanMemo<N> {
-    pub(super) const fn new() -> Self {
-        Self([(0, [0; 6], false); N])
-    }
-    fn slot(key: &[u64; 6]) -> usize {
-        let hash =
-            key.iter().fold(0u64, |hash, &word| (hash.rotate_left(23) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        (hash >> 32) as usize % N
-    }
-    pub(super) fn answer(
-        memo: &'static PgBackendStatic<RefCell<Self>>,
-        key: Option<[u64; 6]>,
-        ask: impl FnOnce() -> Found,
-    ) -> Found {
-        let epoch = ast_memo_gen();
-        let Some(key) = key.filter(|_| epoch != 0) else { return ask() };
-        let slot = Self::slot(&key);
-        let known = memo.with_borrow(|memo| memo.0[slot]);
-        if (known.0, known.1) == (epoch, key) {
-            return Ok(known.2);
-        }
-        let answer = ask()?;
-        memo.with_borrow_mut(|memo| memo.0[slot] = (epoch, key, answer));
-        Ok(answer)
-    }
-}
-pub(super) fn address<T>(node: Option<PgRef<'_, T>>) -> u64 {
-    node.map_or(0, |node| node.as_ptr().addr() as u64)
-}
-
-sift_pg_base::pg_backend_local! {
-    static RAISE_MEMO: RefCell<PlanMemo<512>> = const { RefCell::new(PlanMemo::new()) };
-}
-
 impl<'a> RaiseWalk<'a> {
     pub(super) fn of_query(query: Query<'a>) -> Self {
         Self { queries: vec![query], ..Self::default() }
@@ -241,20 +192,7 @@ impl<'a> RaiseWalk<'a> {
 
     pub(super) fn answer(mut self, node: Expr<'a>) -> Found {
         let Some(node) = node else { return Ok(false) };
-        if is_quiet(node)? {
-            return Ok(false);
-        }
-        let known = self.queries.len() <= 2
-            && self.quiet_ctes.is_empty()
-            && address(self.inits) == address(self.planned)
-            && !self.flags.top_quals;
-        let levels = (self.base_queries as u64) << 32 | (self.queries.len() as u64) << 48;
-        let key = known.then(|| {
-            let query = |level: usize| address(self.queries.get(level).copied());
-            let meta = self.flags.bits() | levels;
-            [address(self.planned), query(0), query(1), address(self.quals), address(Some(node)), meta]
-        });
-        PlanMemo::answer(&RAISE_MEMO, key, || self.raises(node))
+        Ok(!is_quiet(node)? && self.raises(node)?)
     }
 
     fn may_raise(&mut self, node: Expr<'a>) -> Found {

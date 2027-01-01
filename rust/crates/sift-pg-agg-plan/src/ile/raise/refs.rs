@@ -1,10 +1,9 @@
 //! What an expression reads: parameters, columns, outer queries and expressions of an index.
 
-use super::{Found, Item, PlanMemo, Query, address};
+use super::{Found, Item, Query};
 use crate::ile::key_rels::{Expr, Root};
 use crate::ile::native;
 use crate::ile::pg::{MutAction, own_column, tree_mutate};
-use core::cell::RefCell;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::tree::{OuterRefs, any_child, finds};
@@ -38,19 +37,13 @@ pub(in crate::ile) fn stands_alone(expr: Expr<'_>) -> Found {
         && !has_param(expr, Some(ParamKind::PARAM_EXEC), false)?)
 }
 
-sift_pg_base::pg_backend_local! {
-    static OUTER_REFS_MEMO: RefCell<PlanMemo<256>> =
-        const { RefCell::new(PlanMemo::new()) };
-}
 /// Whether an expression in `depth` nested queries reads something outside of them.
 pub(in crate::ile) fn has_outer_refs(root: Option<Root<'_>>, depth: u32, node: Item<'_>) -> Found {
-    let key = [address(root), address(Some(node)), u64::from(depth), 0, 0, 0];
-    PlanMemo::answer(&OUTER_REFS_MEMO, Some(key), || OuterRefs { root, depth }.in_node(node))
+    OuterRefs { root, depth }.in_node(node)
 }
 /// As [`has_outer_refs`] for a query itself.
 pub(in crate::ile) fn query_has_outer_refs(root: Option<Root<'_>>, query: Query<'_>) -> Found {
-    let key = [address(root), address(Some(query)), 0, 1, query.rtable().as_ptr().addr() as u64, 0];
-    PlanMemo::answer(&OUTER_REFS_MEMO, Some(key), || OuterRefs { root, depth: 0 }.in_query(query))
+    OuterRefs { root, depth: 0 }.in_query(query)
 }
 
 /// The one relation whose columns an expression reads.

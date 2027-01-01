@@ -66,24 +66,6 @@ sift_pg_base::pg_backend_local! {
     static PATH_SETTINGS_CACHE: Cell<Option<(u64, ApPathSettings)>> = const { Cell::new(None) };
     static STORE_SETTINGS_CACHE: Cell<Option<(u64, ApStoreSettings)>> = const { Cell::new(None) };
     static SCAN_SETTINGS_CACHE: Cell<Option<(u64, ApScanSettings)>> = const { Cell::new(None) };
-    static AST_MEMO_BUMP: Cell<u32> = const { Cell::new(1) };
-}
-#[inline]
-pub(crate) fn ast_memo_gen() -> u64 {
-    // SAFETY: `sift_ap_plan_gen` is a single-threaded PG backend global.
-    let pg = unsafe { sift_ap_plan_gen };
-    if pg == 0 {
-        return 0;
-    }
-    let bump = AST_MEMO_BUMP.with(Cell::get);
-    (pg << 20) ^ u64::from(bump)
-}
-#[inline]
-pub(crate) fn bump_ast_memo_gen() {
-    AST_MEMO_BUMP.with(|c| {
-        let next = c.get().wrapping_add(1);
-        c.set(if next == 0 { 1 } else { next });
-    });
 }
 #[inline]
 fn cached_plan_setting<T: Copy + sift_pg_base::zero::FromZeros>(
