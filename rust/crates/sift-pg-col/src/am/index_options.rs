@@ -203,9 +203,9 @@ pub unsafe fn sift_r3_opt_check_syntax_try(validator_id: c_int, v: *const c_char
                 }
             }
             23 => {
-                let mut sp = ptr::null_mut();
+                let text = (!v.is_null()).then(|| core::ffi::CStr::from_ptr(v));
                 let mut seb = SiftErrBuf::default();
-                if crate::host::agg::sift_rs_scope_parse(v, &mut sp, &mut seb) != SiftStatus::Ok {
+                if crate::scope_options::checked_scope(text, &mut seb).is_none() {
                     let msg = sift_pg_base::guard::ErrorText::text_bytes(&seb)[0];
                     e = match host_out(ptr::null_mut(), |out, eb| {
                         sift_cpg_palloc(sift_cpg_mcxt_current().cast(), msg.len() + 1, false, out, eb)
@@ -216,8 +216,6 @@ pub unsafe fn sift_r3_opt_check_syntax_try(validator_id: c_int, v: *const c_char
                         }
                         Err(_) => c"invalid scope option".as_ptr(),
                     };
-                } else {
-                    crate::host::agg::sift_rs_scope_parsed_drop(sp.cast());
                 }
             }
             _ => {}

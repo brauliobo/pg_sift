@@ -5,25 +5,40 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_scope_plan::decl::parse_scope_option_strict;
+fn parse_scope(text: &CStr) -> Result<SiftRsScopeParsed, SiftError> {
+    let s = text.to_str().map_err(|_| SiftError::invalid("invalid UTF-8 in scope option"))?;
+    let decls = parse_scope_option_strict(s).map_err(|pe| SiftError::invalid(pe.message))?;
+    Ok(SiftRsScopeParsed { specs: decls.iter().map(CScopeSpec::from_decl).collect() })
+}
+#[cfg(feature = "host-pg")]
+pub(crate) fn checked_scope(text: Option<&CStr>, err: &mut SiftErrBuf) -> Option<SiftRsScopeParsed> {
+    let mut parsed = None;
+    let parse = || {
+        let text = text.ok_or_else(|| SiftError::invalid("a name is expected here"))?;
+        parsed = Some(parse_scope(text)?);
+        Ok(())
+    };
+    // SAFETY: err is exclusively borrowed for the whole error frame.
+    match unsafe { crate::guard::run_ffi(err, parse) } {
+        SiftStatus::Ok => parsed,
+        _ => None,
+    }
+}
 pub unsafe fn sift_rs_scope_parse(
     text: *const c_char,
     out: *mut *mut SiftRsScopeParsed,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
-            let out_slot = out.as_mut().ok_or_else(|| SiftError::invalid("sift_rs_scope_parse: null out"))?;
-            *out_slot = ptr::null_mut();
+        crate::guard::run_ffi(err, || {
+            let slot = out.as_mut().ok_or_else(|| SiftError::invalid("sift_rs_scope_parse: null out"))?;
+            *slot = ptr::null_mut();
             if text.is_null() {
                 return Err(SiftError::invalid("a name is expected here"));
             }
-            let s = CStr::from_ptr(text).to_str().map_err(|_| SiftError::invalid("invalid UTF-8 in scope option"))?;
-            let decls = parse_scope_option_strict(s).map_err(|pe| SiftError::invalid(pe.message))?;
-            let parsed = SiftRsScopeParsed { specs: decls.iter().map(CScopeSpec::from_decl).collect() };
-            *out_slot = Box::into_raw(Box::new(parsed));
+            *slot = Box::into_raw(Box::new(parse_scope(CStr::from_ptr(text))?));
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_scope_parsed_drop(p: *mut SiftRsScopeParsed) {

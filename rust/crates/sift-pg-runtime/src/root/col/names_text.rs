@@ -65,10 +65,10 @@ pub unsafe fn sift_rs_names_rewrite_option_for_am(
             return ptr::null_mut();
         };
         match r.mode {
-            NamesMode::Connect => sift_flip7_names_connect_text(text, host, c),
-            NamesMode::Scope => sift_flip7_names_scope_text(text, host, c),
-            NamesMode::Pairs => sift_flip7_names_pairs_text(text, host, c),
-            NamesMode::ListLookup => sift_flip7_names_list_lookup_text(text, host, c),
+            NamesMode::Connect => sift_flip7_names_connect_text(CStr::from_ptr(text), host, ch),
+            NamesMode::Scope => sift_flip7_names_scope_text(CStr::from_ptr(text), host, ch),
+            NamesMode::Pairs => sift_flip7_names_pairs_text(CStr::from_ptr(text), host, ch),
+            NamesMode::ListLookup => sift_flip7_names_list_lookup_text(CStr::from_ptr(text), host, ch),
             _ => {
                 if ch.kind == SiftNameKind::Column && host == ch.relid && !ch.from.is_null() && !ch.to.is_null() {
                     let (txt, f, t) = (
@@ -128,5 +128,5 @@ pub unsafe fn sift_names_renamed_options(
     index: *mut sift_abi::HostRel,
     c: *const SiftNameChange,
 ) -> *mut sift_abi::PgList {
-    unsafe { sift_flip7_names_renamed_options_walk(&*index, c) }
+    unsafe { c.as_ref().map_or(ptr::null_mut(), |chg| sift_flip7_names_renamed_options_walk(&*index, chg)) }
 }
