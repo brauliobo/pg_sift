@@ -285,7 +285,13 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                         let ops = sift_agg_src_par(src);
                         check_interrupts()?;
                         (*kept).sync_bound();
-                        if par_unit_excluded(h, rd, sift_agg_rows_bound(kept), &raw mut stop) {
+                        if par_unit_excluded(
+                            h,
+                            rd,
+                            sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(kept))
+                                .map_or(core::ptr::null(), |bound| bound.as_ptr().cast()),
+                            &raw mut stop,
+                        ) {
                             st_r.grans_pruned_zone += u64::from(u.n);
                             if stop {
                                 st_r.grans_pruned_zone += u64::from(m.n) + u64::from(q.drain());

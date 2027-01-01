@@ -194,10 +194,21 @@ pub unsafe extern "C" fn sift_agg_topk_run_new(
     sp: *const CSiftAggSpec,
     td: *mut sift_abi::PgTupleDesc,
 ) -> *mut CSiftAggTopKRun {
-    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_new(cx, sp, td.cast())) }
+    unsafe {
+        crate::abi::pg_leaves::pwt_pg_entry(|| {
+            sift_rs_topk_run_new(McxtRef::from_raw(cx), &*sp, &*td).map(|run| run.as_ptr())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_topk_run_next(r: *mut CSiftAggTopKRun, v: *mut u64, n: *mut bool) -> bool {
-    unsafe { crate::abi::pg_leaves::pwt_pg_entry(|| sift_rs_topk_run_next(&mut *r, v, n)) }
+    unsafe {
+        crate::abi::pg_leaves::pwt_pg_entry(|| {
+            let Some((values, nulls)) = sift_rs_topk_run_next(&mut *r)? else { return Ok(false) };
+            sift_pg_base::guard::copy_opt(values.as_ptr(), v, values.len());
+            sift_pg_base::guard::copy_opt(nulls.as_ptr(), n, nulls.len());
+            Ok(true)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_topk_run_groups(
     r: *mut CSiftAggTopKRun,
@@ -220,10 +231,15 @@ pub unsafe extern "C" fn sift_agg_topk_run_groups(
     }
 }
 pub unsafe extern "C" fn sift_agg_rows_new(cx: *mut HostMemCtx, sp: *const CSiftAggSpec) -> *mut CSiftAggRows {
-    crate::common::pg_run(ptr::null_mut(), || unsafe { sift_rs_agg_rows_new(cx, sp) })
+    crate::common::pg_run(ptr::null_mut(), || unsafe {
+        sift_rs_agg_rows_new(McxtRef::from_raw(cx), &*sp).map(|rows| rows.as_ptr())
+    })
 }
 pub unsafe extern "C" fn sift_agg_rows_put(r: *mut CSiftAggRows, v: *const u64, n: *const bool, tid: u64) {
-    crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_put(r, v, n, tid) });
+    crate::common::pg_run_void(|| unsafe {
+        let count = (&*(*r).spec).keys.len();
+        sift_rs_agg_rows_put(&mut *r, crate::guard::opt_slice(v, count), crate::guard::opt_slice(n, count), tid)
+    });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_update(
@@ -232,7 +248,15 @@ pub unsafe extern "C" fn sift_agg_rows_update(
     kv: *const *mut CSiftVec,
     tid: *const u64,
 ) {
-    crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_update(r, bs, kv, tid) });
+    crate::common::pg_run_void(|| unsafe {
+        let count = (&*(*r).spec).keys.len();
+        sift_rs_agg_rows_update(
+            &mut *r,
+            &*bs,
+            crate::guard::opt_slice(kv.cast(), count),
+            crate::guard::opt_slice(tid, (*bs).n_raw as usize),
+        )
+    });
 }
 pub unsafe extern "C" fn sift_agg_rows_put_raw(
     r: *mut CSiftAggRows,
@@ -242,13 +266,23 @@ pub unsafe extern "C" fn sift_agg_rows_put_raw(
     n: *const bool,
     tid: u64,
 ) {
-    crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_put_raw(r, iv, s.cast(), sl, n, tid) });
+    crate::common::pg_run_void(|| unsafe {
+        let count = (&*(*r).spec).keys.len();
+        let text = (!s.is_null() && !sl.is_null())
+            .then_some(|i| crate::guard::opt_slice((*s.add(i)).cast(), *sl.add(i) as usize));
+        sift_rs_agg_rows_put_raw(&mut *r, |i| *iv.add(i), text, crate::guard::opt_slice(n, count), tid)
+    });
 }
 pub unsafe extern "C" fn sift_agg_rows_finish(r: *mut CSiftAggRows) {
     crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_finish(&mut *r) });
 }
 pub unsafe extern "C" fn sift_agg_rows_next(r: *mut CSiftAggRows, sr: *mut u32, tid: *mut u64) -> bool {
-    crate::common::pg_run(false, || unsafe { sift_rs_agg_rows_next(&mut *r, sr, tid) })
+    crate::common::pg_run(false, || unsafe {
+        let Some((source, addr)) = sift_rs_agg_rows_next(&mut *r)? else { return Ok(false) };
+        sr.write(source);
+        tid.write(addr);
+        Ok(true)
+    })
 }
 pub unsafe fn sift_agg_rows_skip(r: *mut CSiftAggRows, n: i64) {
     crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_skip(&mut *r, n) });

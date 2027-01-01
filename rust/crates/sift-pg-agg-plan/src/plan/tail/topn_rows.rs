@@ -481,9 +481,13 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
             } else {
                 i64::from(sp.topk)
             };
-            pg_try_call(|| {
-                sift_agg_topn_explain(es.cast(), sp.topn_desc.cast(), bound as i64, sp.topk_ties, sp.topk_ties)
-            })?;
+            sift_agg_topn_explain(
+                &*es,
+                PgListRef::from_raw(sp.topn_desc.cast()),
+                bound as i64,
+                sp.topk_ties,
+                sp.topk_ties,
+            )?;
             let mut aggs = ptr::null_mut::<PgNode>();
             for agg in list_ptrs(sp.agg_desc.cast()) {
                 aggs = (lappend(aggs.cast(), (nodes::string_value(agg)[0]) as usize as u64)?).cast();

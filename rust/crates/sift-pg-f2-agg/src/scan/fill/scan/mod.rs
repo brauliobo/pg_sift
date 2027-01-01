@@ -368,7 +368,12 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                     let cur_cx = mcxt_cur();
                     let mut slice = CAggSliceFill { s, views, score, tid, part_gen, off, n, cx: cur_cx };
                     if !sr.rows.is_null() {
-                        sift_rs_agg_rows_update(sr.rows.cast(), bs_ptr, sr.keyvec, tid.add(off as usize))?;
+                        sift_rs_agg_rows_update(
+                            &mut *sr.rows.cast(),
+                            &sr.bs,
+                            opt_slice(sr.keyvec.cast(), spec.keys.len()),
+                            opt_slice(tid.add(off as usize), sr.bs.n_raw as usize),
+                        )?;
                     }
                     let has_elide = sr.batch_filter_all_true != 0 && !sr.group.is_null();
                     if has_elide {
@@ -461,7 +466,10 @@ pub unsafe fn sift_f2_agg_rows_bound_leaf(s: *const CAggScan) -> c_int {
     }
     unsafe {
         let sr = &*s;
-        if sr.rows.is_null() || !sr.group.is_null() || sift_agg_rows_bound(sr.rows.cast()).is_null() {
+        if sr.rows.is_null()
+            || !sr.group.is_null()
+            || sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(sr.rows.cast())).is_none()
+        {
             return -1;
         }
         let pos = (&*sr.spec).topk_item[0].pos as usize;

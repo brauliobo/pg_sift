@@ -561,7 +561,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_set_rows_bound(
             let cols = &s.columns()[..col as usize];
             let sink_leaf = cols.iter().filter(|c| c.leaf >= 0).count() as c_int;
             let rows = s.rows;
-            let bound = sift_agg_rows_bound(rows.cast());
+            let bound = sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(rows.cast()))
+                .map_or(core::ptr::null(), |bound| bound.as_ptr());
             sift_f2as_pg_agg_scan_set_bound(scan, sink_leaf, bound.cast(), err);
         }
     }

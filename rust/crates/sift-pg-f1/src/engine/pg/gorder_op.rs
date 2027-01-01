@@ -457,7 +457,10 @@ pub(crate) unsafe fn finish_order(
         }
     }
     if !is_table && totals.is_null() && star.is_null() && k0.jleaf == 0 {
-        scan.bound = unsafe { sift_agg_rows_bound(rows.cast()).cast() };
+        scan.bound = unsafe {
+            sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(rows.cast()))
+                .map_or(core::ptr::null(), |bound| bound.as_ptr().cast())
+        };
         scan.bound_att = k0.attno;
     }
     let mut ropen =

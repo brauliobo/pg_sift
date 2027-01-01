@@ -125,7 +125,8 @@ unsafe fn table_set_bound(s: *const c_void, o: &mut CSiftStoreScanOpts) {
         let col = sift_f2as_pg_agg_rows_bound_leaf(s);
         if col >= 0 {
             let scan = &*s.cast::<CAggScan>();
-            o.bound = sift_agg_rows_bound(scan.rows.cast());
+            o.bound = sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(scan.rows.cast()))
+                .map_or(core::ptr::null(), |bound| bound.as_ptr().cast());
             o.bound_leaf = scan.columns()[col as usize].leaf;
         }
     }

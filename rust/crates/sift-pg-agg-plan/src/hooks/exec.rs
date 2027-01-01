@@ -41,7 +41,9 @@ pub use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{
     sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok,
 };
 pub unsafe fn sift_agg_rows_end(a0: NodeOpt<'_>) {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(a0.as_ptr().cast()) }
+    if let Some(rows) = a0 {
+        unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(&mut *rows.as_ptr().cast()) }
+    }
 }
 pub unsafe fn sift_agg_topk_run_end(a0: NodeOpt<'_>) {
     if let Some(run) = a0 {

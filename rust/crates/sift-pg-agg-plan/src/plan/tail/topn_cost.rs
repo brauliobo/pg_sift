@@ -186,7 +186,7 @@ pub fn rows_path(
         }
         let off = offset_rows(query);
         let (sz0, sz1, sz2, sz3) = topn_rows_sizing(k, offered, off, ap.spec.topk_ties, est_groups);
-        ap.spec.topn_desc = pg_try_call(|| sift_agg_topn_desc(root.cast(), ap.spec.ntopk as i32))?.cast();
+        ap.spec.topn_desc = sift_agg_topn_desc(planner, ap.spec.ntopk as i32)?.as_ptr().cast();
         let has_tests = !ap.tests.is_null() && dims.is_empty();
         let ex_c = if has_tests { crate::plan::unnest::exists::plan::unnest_exists_cost_inner(ap)? } else { 0.0 };
         let roc = rows_order_cost(ap, sz0, sz1, fed, sz2)?;

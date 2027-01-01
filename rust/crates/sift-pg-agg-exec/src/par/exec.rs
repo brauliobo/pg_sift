@@ -45,7 +45,7 @@ pub unsafe fn sift_agg_par_topk_new(
     unsafe {
         pwt_pg_entry(|| {
             let t = mcxt_alloc0(&*cx.cast(), size_of::<CSiftAggParTopK>())?.cast::<CSiftAggParTopK>();
-            (*t).run = sift_agg_topk_run_new(cx, sp, desc.cast())?;
+            (*t).run = sift_agg_topk_run_new(&*cx, &*sp, &*desc)?.as_ptr();
             Ok(t)
         })
     }
@@ -68,7 +68,10 @@ pub unsafe fn sift_agg_par_topk_next(
                 sift_agg_topk_run_finish(&mut *t.run)?;
                 par_run_publish_inner(r);
             }
-            sift_agg_topk_run_next(&mut *t.run, v, nl)
+            let Some((values, nulls)) = sift_agg_topk_run_next(&mut *t.run)? else { return Ok(false) };
+            sift_pg_base::guard::copy_opt(values.as_ptr(), v, values.len());
+            sift_pg_base::guard::copy_opt(nulls.as_ptr(), nl, nulls.len());
+            Ok(true)
         })
     }
 }
