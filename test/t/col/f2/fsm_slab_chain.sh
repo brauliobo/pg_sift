@@ -191,9 +191,7 @@ SELECT 'S0|' || sift._test_f2_fsm_recycle_stats() || ' ' || sift._test_f2_fsm('h
 SELECT (pg_temp.budgeted_step('h_col', 2, 0)).more FROM generate_series(1, 10) \g /dev/null
 SELECT 'S1|' || sift._test_f2_fsm_recycle_stats() || ' ' || sift._test_f2_fsm('h_col');
 -- 5) Settled follow-up maintenance_batch writes 0 WAL (cursor parked)
-SELECT pg_current_wal_insert_lsn() AS lsn0 \gset
-SELECT (pg_temp.budgeted_step('h_col', 2, 0)).more \g /dev/null
-SELECT 'PARK|' || (pg_current_wal_insert_lsn() = :'lsn0'::pg_lsn)::text;
+SELECT 'PARK|' || (NOT busy AND wal_bytes = 0)::text FROM pg_temp.budgeted_step('h_col', 2, 0);
 SQL
 ) || bail "5c sparse cursor test failed"
 sql "$p" "SELECT sift._test_f2_release('h_col', $sp_sep0, 1, 'now'), sift._test_f2_release('h_col', $sp_sep1, 1, 'now'), sift._test_f2_release('h_col', $sp_sep2, 1, 'now'), sift._test_f2_release('h_col', $sp_keep, 1, 'now'), sift._test_f2_release('h_col', $sp_anchor, 128, 'now')" \
