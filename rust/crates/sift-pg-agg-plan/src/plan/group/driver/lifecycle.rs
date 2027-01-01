@@ -35,6 +35,7 @@ use sift_pg_agg_exec::leaf::grp_rec_out::{
     agg_datum, group_key_datums_rs, sift_rs_group_bulk_next, sift_rs_group_bulk_settle, sift_rs_group_tlht_next,
 };
 use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe fn group_new_run(
     spec: *const CSiftAggSpec,
@@ -48,8 +49,14 @@ pub unsafe fn group_new_run(
             budget = pg_gucs()?.value2;
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let g = pg_alloc_cx(cx.cast(), size_of::<CSiftAggGroup>(), align_of::<CSiftAggGroup>(), true)?
-            .cast::<CSiftAggGroup>();
+        let g = pg_alloc_cx(
+            sift_pg_base::pg::McxtRef::from_raw(cx.cast()),
+            size_of::<CSiftAggGroup>(),
+            align_of::<CSiftAggGroup>(),
+            true,
+        )?
+        .into_raw()
+        .cast::<CSiftAggGroup>();
         let gk = genkeys_new_res(cx, spec, false)?;
         let grp = &mut *g;
         grp.gkeys = gk.cast();
@@ -69,10 +76,15 @@ pub unsafe fn group_new_run(
         let original = &*spec;
         let grp = &mut *g;
         let bytes = original.calls.len().max(1) * size_of::<u32>();
-        grp.off = pg_alloc_cx(ptr::null_mut(), bytes, 4, false)?.cast();
+        grp.off = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), bytes, 4, false)?.into_raw().cast();
         let nsets = original.sets.count().max(1);
         let bytes = nsets as usize * size_of::<CAggSet>();
-        grp.own_sets(pg_alloc_cx(ptr::null_mut(), bytes, align_of::<CAggSet>(), true)?.cast(), nsets);
+        grp.own_sets(
+            pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), bytes, align_of::<CAggSet>(), true)?
+                .into_raw()
+                .cast(),
+            nsets,
+        );
         let sp = &*grp.spec;
         let naggs = sp.calls.len();
         for (j, off) in sift_pg_base::guard::opt_slice_mut(grp.off, naggs).iter_mut().enumerate() {

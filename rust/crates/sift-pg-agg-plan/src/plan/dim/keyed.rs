@@ -12,7 +12,7 @@ use crate::plan::dim::keyed_driver::{CShmKeyedProbeKey, CShmKeyedProbeVal, CShmK
 use crate::plan::dim::plan::{dimcache_ent_find, dimcache_ent_new, dimcache_ent_publish, dimcache_read_cx_res};
 use crate::plan::dim::registry::{expr_epoch, type_epoch};
 use crate::plan::host::client::slot_has_row;
-use crate::plan::node::{SIFT_FIB64, pg_mcxt_register};
+use crate::plan::node::SIFT_FIB64;
 use core::ffi::c_void;
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::CSiftConnStamp;
@@ -25,6 +25,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::PlanState;
 const KEYED_PROBE_SHARD_CAP: u32 = 512;
@@ -416,7 +417,8 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
             e = Some(entry);
         }
         k.ent = e;
-        pg_mcxt_register(cache_ptr(k.t.mcx), probe_abort_cb, core::ptr::from_mut(k).cast())?;
+        sift_pg_base::pg::McxtRef::from_raw(cache_ptr(k.t.mcx))
+            .on_reset(probe_abort_cb, core::ptr::from_mut(k).cast())?;
         Ok(true)
     }
 }

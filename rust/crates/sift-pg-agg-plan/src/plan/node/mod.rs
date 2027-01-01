@@ -1,8 +1,8 @@
 use crate::pg::NodeOpt;
-use sift_abi::{PgList, PgNode};
+
 use sift_pg_agg_abi::pwt_pg_leaves;
 use sift_pg_agg_exec::abi::pg_sys;
-use sift_pg_base::host_result;
+
 use sift_pg_base::pg::borrow::{PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -32,7 +32,7 @@ pub use crate::plan::consts::{
     DEFAULT_COLLATION_OID, FIRST_NORMAL_OBJECT_ID, PG_CATALOG_NAMESPACE,
     SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM,
 };
-use core::ffi::{CStr, c_void};
+
 use core::ptr;
 pub use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
 pub use sift_abi::agg::{
@@ -49,19 +49,15 @@ pub use sift_abi::pg::{
 };
 
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
+
 pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
 use std::ffi::CString;
 pub mod ca;
 #[inline]
-pub fn exec_slot_meta(
-    estate: &sift_abi::PgExecutorState,
-    scan_slot: &sift_abi::HostSlot,
-    ec: &sift_abi::PgExprContext,
-) -> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::PgTupleDesc, *mut sift_abi::HostMemCtx), SiftError> {
-    use sift_pg_base::pg::executor::{Executor, ExprScope};
-    let desc = unsafe { (*scan_slot.as_ptr().cast::<sift_pg_sys::pg::TupleTableSlot>()).tts_tupleDescriptor.cast() };
-    Ok((estate.memory().as_ptr(), desc, ec.row_memory().as_ptr()))
+pub fn slot_descriptor(slot: &sift_abi::HostSlot) -> Result<PgRef<'_, sift_abi::PgTupleDesc>, SiftError> {
+    unsafe {
+        sift_pg_base::pg::planner::live((*slot.as_ptr().cast::<sift_pg_sys::pg::TupleTableSlot>()).tts_tupleDescriptor)
+    }
 }
 #[inline]
 pub fn rs_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {
@@ -78,86 +74,19 @@ pub fn rs_out<T: Copy + Default, F: FnOnce() -> Result<T, SiftError>>(f: F) -> T
     }
     out
 }
-#[inline]
+pub use sift_pg_base::pg::pstrdup_in_checked as pg_strdup_cx;
+
 pub fn pg_alloc_cx(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: sift_pg_base::pg::McxtRef<'_>,
     bytes: usize,
     align: usize,
     zero: bool,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(sift_pg_base::pg::palloc_aligned_in_checked(cx, bytes, align, zero)?.cast())
+) -> Result<sift_pg_base::pg::PgBox<'_, [core::mem::MaybeUninit<u8>]>, SiftError> {
+    let data = sift_pg_base::pg::palloc_aligned_in_checked(cx.as_ptr(), bytes, align, zero)?;
+    unsafe { sift_pg_base::pg::PgBox::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), bytes)) }
+        .ok_or_else(|| SiftError::invariant("missing allocated buffer"))
 }
-#[inline]
-pub fn pg_realloc(ptr: *mut PgNode, new_bytes: usize) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::repalloc_checked(ptr.cast(), new_bytes)? }.cast())
-}
-#[inline]
-pub fn pg_free(ptr: *mut PgNode) {
-    unsafe { sift_pg_base::guard::free_opt(ptr) }
-}
-pub use sift_pg_base::pg::pstrdup_in_checked as pg_strdup_cx;
-#[inline]
-pub fn pg_mcxt_register(
-    cx: *mut sift_abi::HostMemCtx,
-    cb: sift_pg_base::callback::HostCallback,
-    arg: *mut PgNode,
-) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_host_mcxt_register_cb(cx, cb, arg.cast())) }
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct OwnedSlot {
-    pub ptr: *mut c_void,
-    pub drop_fn: unsafe extern "C" fn(*mut c_void),
-}
-unsafe extern "C" fn owned_slot_cb(arg: *mut c_void) {
-    unsafe {
-        if arg.is_null() {
-            return;
-        }
-        let slot = &mut *arg.cast::<OwnedSlot>();
-        let p = slot.ptr;
-        slot.ptr = ptr::null_mut();
-        if !p.is_null() {
-            (slot.drop_fn)(p);
-        }
-    }
-}
-pub fn own_in_cx(
-    cx: *mut sift_abi::HostMemCtx,
-    ptr: *mut PgNode,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-) -> Result<*mut OwnedSlot, SiftError> {
-    unsafe {
-        let slot = pg_alloc_cx(cx, size_of::<OwnedSlot>(), align_of::<OwnedSlot>(), false)?.cast::<OwnedSlot>();
-        *slot = OwnedSlot { ptr: ptr.cast(), drop_fn };
-        if let Err(e) = pg_mcxt_register(cx, owned_slot_cb, slot.cast()) {
-            drop_fn(ptr.cast());
-            return Err(e);
-        }
-        Ok(slot)
-    }
-}
-pub unsafe fn owned_drop(slot: *mut OwnedSlot) {
-    unsafe {
-        if slot.is_null() {
-            return;
-        }
-        let s = &mut *slot;
-        let p = s.ptr;
-        s.ptr = ptr::null_mut();
-        if !p.is_null() {
-            (s.drop_fn)(p);
-        }
-    }
-}
-pub fn pg_mcxt_create(
-    kind: u32,
-    parent: *mut sift_abi::HostMemCtx,
-    name: &'static CStr,
-) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    Ok(direct::alloc_context(kind, parent.cast(), name.as_ptr() as *mut PgNode)?.cast())
-}
+pub use direct::alloc_context as pg_mcxt_create;
 #[inline]
 pub fn base_type(typid: u32) -> Result<u32, SiftError> {
     if typid >= FIRST_NORMAL_OBJECT_ID { Ok(native_ast::base_type(u32::from(typid))? as u32) } else { Ok(typid) }
@@ -172,73 +101,12 @@ pub(crate) fn pg_gucs() -> Result<ca::Budgets, SiftError> {
 pub fn pg_list_len(list: Option<PgRef<'_, sift_pg_sys::Node>>) -> Result<usize, SiftError> {
     Ok(crate::pg::list_len(list) as usize)
 }
-#[inline]
-pub(crate) fn pg_list_ptrs(list: *const PgList) -> sift_pg_base::pg::ast::PgListPtrIter<PgNode> {
-    // SAFETY: Caller guarantees `list` is null or a live PostgreSQL pointer `List`.
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr(list.cast()) }
-}
-#[inline]
-pub(crate) fn pg_bms_members<'a>(bms: *const sift_abi::PgBitmapset) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
-    // SAFETY: Caller guarantees `bms` is null or a live PostgreSQL `Bitmapset`.
-    unsafe { sift_pg_base::pg::ast::bms_iter(bms.cast()) }
-}
 pub fn pg_list_nth_int(list: sift_pg_base::pg::borrow::PgIntList<'_>, idx: usize) -> Result<i32, SiftError> {
     Ok(list.get(idx).unwrap_or_default())
 }
 #[inline]
 pub fn pg_list_nth_oid(list: PgOidList<'_>, idx: usize) -> Result<u32, SiftError> {
     Ok(crate::plan::host::client::list_oid(list.as_ptr().cast(), idx as i64) as u32)
-}
-#[inline]
-pub fn pg_lappend(list: *mut PgList, elem: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(list, elem.cast()).cast()) }
-}
-#[inline]
-pub fn pg_lappend_int(list: *mut PgList, v: i32) -> Result<*mut PgNode, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_int(list, v).cast()) }
-}
-#[inline]
-pub fn pg_lappend_oid(list: *mut PgList, oid: u32) -> Result<*mut PgNode, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(list, oid).cast()) }
-}
-#[inline]
-pub fn pg_list_make2(x: NodeOpt<'_>, y: NodeOpt<'_>) -> Result<*mut PgList, SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let l = sift_pg_base::pg::server::lappend(ptr::null_mut(), x.as_ptr().cast());
-            sift_pg_base::pg::server::lappend(l, y.as_ptr().cast())
-        })
-    }
-}
-#[inline]
-pub fn pg_list_copy(list: *const PgList) -> Result<*mut PgList, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::list_copy(list)) }
-}
-#[inline]
-pub fn pg_list_concat(l1: *mut PgList, l2: *mut PgList) -> Result<*mut PgList, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::list_concat(l1, l2.cast_const())) }
-}
-#[inline]
-pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
-    if !list.is_null() {
-        unsafe { sift_pg_base::pg::externs::list_free(list) };
-    }
-    Ok(())
-}
-#[inline]
-pub fn pg_bms_add(bms: *mut sift_abi::PgBitmapset, x: i32) -> Result<*mut PgNode, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::bms_add_member(bms, x).cast()) }
-}
-#[inline]
-pub fn pg_bms_free(bms: *mut sift_abi::PgBitmapset) -> Result<(), SiftError> {
-    if !bms.is_null() {
-        unsafe { sift_pg_base::pg::externs::bms_free(bms) };
-    }
-    Ok(())
-}
-#[inline]
-pub fn pg_bms_subset(sub: *const PgNode, sup: *const sift_abi::PgBitmapset) -> Result<bool, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::externs::bms_is_subset(sub.cast(), sup) })
 }
 use sift_pg_sys::pg::{Plan, PlanState};
 

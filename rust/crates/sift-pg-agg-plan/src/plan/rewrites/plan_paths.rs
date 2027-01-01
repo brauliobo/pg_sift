@@ -21,7 +21,7 @@ use crate::plan::host::{rewrite as nodes, snapshot};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::join::search::exports::join_rels_have_index;
-use crate::plan::node::misc::numeric_paths;
+
 use crate::plan::pb::exports::card::{sift_agg_reported_groups, sift_agg_source_group_path};
 use crate::plan::pb::exports::{sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows};
 use crate::plan::pb::refuse;
@@ -130,10 +130,9 @@ pub fn add_join_path_impl(
         let has_text = inputs.has_text;
         let input_rows =
             if ap.seed().is_some_and(|seed| seed.elem.semi) { pg_rows } else { UnnestStats::new(ap).rows(pg_rows)? };
-        let num_paths =
-            numeric_paths(&ap.spec, sift_pg_base::pg::borrow::PgIntList::from_raw(ap.spec.exact_numeric_paths.cast()))?;
+        let has_num_paths = crate::hooks::sift_agg_has_numeric_paths(Some(&ap.spec));
         let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
-        let postgres = path_avgs > 0 || !num_paths.is_null();
+        let postgres = path_avgs > 0 || has_num_paths;
         ap.spec.lock_k = if child_paths.is_null() && ap.spec.ext.is_null() && ap.spec.parts.is_empty() {
             limit_of_impl(PgRef::from_raw(parse))?
         } else {
@@ -317,7 +316,7 @@ pub fn add_join_path_impl(
                 passes_extra,
                 spill,
                 groups,
-                has_num_paths: !num_paths.is_null(),
+                has_num_paths,
                 has_ext: !ap.spec.ext.is_null(),
                 path_avgs,
                 postgres,

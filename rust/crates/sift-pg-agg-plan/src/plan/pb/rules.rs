@@ -19,6 +19,7 @@ use sift_abi::HostRelOptInfo;
 use sift_abi::agg::{SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_MAX, SAGG_MIN, SAGG_STRING_AGG};
 use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg::{self as sys, Node, NodeTag};
 use sift_plan_ir::{agg_kind_from_catalog_name, agg_kind_takes, agg_kind_takes_col, tid_column_first, tid_narrow};
@@ -98,7 +99,7 @@ pub fn note_normal_rs(rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
     let cx = mc;
     let need_reg = NORMAL_RELS.with(|r| r.borrow().cx != cx.cast());
     if need_reg {
-        crate::plan::node::pg_mcxt_register(cx.cast(), on_normal_rels_reset, cx)?;
+        unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.cast()).on_reset(on_normal_rels_reset, cx.cast())? };
         NORMAL_RELS.with(|r| {
             let mut st = r.borrow_mut();
             st.rels.clear();

@@ -10,7 +10,7 @@ use crate::hooks::{
 };
 use crate::plan::bridge::support::{initialized_slot, output_slots};
 use crate::plan::group::genkeys::genkeys_apply_res;
-use crate::plan::node::{ca, pg_alloc_cx, pg_realloc, reset_expr};
+use crate::plan::node::{ca, pg_alloc_cx, reset_expr};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
@@ -28,6 +28,7 @@ use sift_pg_agg_exec::group::fast::{sift_rs_wide_batch_upsert, wide_batch_build,
 use sift_pg_agg_exec::leaf::grp_compact::{sift_rs_group_compact_batch_run, sift_rs_group_gid_fold_slice_run};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_simd::agg::hash1;
 use sift_simd::bits::mask_to_sel16;
@@ -55,14 +56,14 @@ unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSif
             let sbytes = n * size_of::<CAggCodeSlot>();
             let ebytes = n * size_of::<u32>();
             grp.code_slots = if grp.code_slots.is_null() {
-                pg_alloc_cx(ptr::null_mut(), sbytes, 8, false)?.cast()
+                pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), sbytes, 8, false)?.into_raw().cast()
             } else {
-                pg_realloc(grp.code_slots.cast(), sbytes)?.cast()
+                sift_pg_base::pg::repalloc_checked(grp.code_slots.cast(), sbytes)?.cast()
             };
             grp.code_epoch = if grp.code_epoch.is_null() {
-                pg_alloc_cx(ptr::null_mut(), ebytes, 4, false)?.cast()
+                pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), ebytes, 4, false)?.into_raw().cast()
             } else {
-                pg_realloc(grp.code_epoch.cast(), ebytes)?.cast()
+                sift_pg_base::pg::repalloc_checked(grp.code_epoch.cast(), ebytes)?.cast()
             };
             let old_cap = grp.code_cap as usize;
             if n > old_cap {

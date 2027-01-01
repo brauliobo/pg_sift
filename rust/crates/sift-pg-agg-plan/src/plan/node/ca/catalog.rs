@@ -251,7 +251,7 @@ pub fn procedure(oid: u32) -> Result<Procedure, SiftError> {
         host_result!(sift_ca_procedure(oid, &mut name, &mut source, &mut result, &mut volatility, &mut gives_set))?;
         let [name, source] = [name, source].map(|text| {
             let owned = sift_pg_base::guard::cstr_or_empty(text.cast_const()).to_owned();
-            super::super::pg_free(text.cast());
+            sift_pg_base::guard::free_opt(text);
             owned
         });
         Ok(Procedure { name, source, result, volatility: volatility as u8, gives_set })

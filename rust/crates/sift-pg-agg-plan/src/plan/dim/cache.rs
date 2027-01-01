@@ -9,8 +9,7 @@ use crate::plan::dim::registry::{
 };
 use crate::plan::node::ca::{self, LocatorOp, RewriteSrc};
 use crate::plan::node::{
-    FIRST_NORMAL_OBJECT_ID, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free, pg_list_nth, pg_mcxt_create,
-    pg_mcxt_register, snapshot,
+    FIRST_NORMAL_OBJECT_ID, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_nth, pg_mcxt_create, snapshot,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_void};
@@ -21,6 +20,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star;
 use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -220,13 +220,20 @@ pub fn dimcache_ent_pin(e: &mut DimEnt, mcx: PgRef<'_, HostMemCtx>) -> Result<No
     let e_ptr: *mut DimEnt = e;
     // SAFETY: `mcx` is a live PostgreSQL memory context and `e` stays alive until unpinned.
     unsafe {
-        let pin = pg_alloc_cx(mcx.as_ptr(), size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
+        let pin = pg_alloc_cx(
+            sift_pg_base::pg::McxtRef::from_raw(mcx.as_ptr()),
+            size_of::<DimPin>(),
+            align_of::<DimPin>(),
+            false,
+        )?
+        .into_raw()
+        .cast::<DimPin>();
         let pin = NonNull::new(pin).ok_or_else(|| SiftError::invariant("missing dimension pin"))?;
         let tick = sift_cache_tick();
         e.pins = dimcache_pin_inner(e, tick);
         e.used = tick;
         pin.as_ptr().write(DimPin { ent: NonNull::new(e_ptr) });
-        pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, pin.as_ptr().cast())?;
+        sift_pg_base::pg::McxtRef::from_raw(mcx.as_ptr()).on_reset(dimcache_pin_release_cb, pin.as_ptr().cast())?;
         Ok(pin)
     }
 }
@@ -235,7 +242,7 @@ pub fn dimcache_init() -> Result<(), SiftError> {
     if !cur.is_null() {
         return Ok(());
     }
-    let cx = pg_mcxt_create(4, ptr::null_mut(), c"sift cache dimensions")?;
+    let cx = pg_mcxt_create(4, None, c"sift cache dimensions")?.as_ptr();
     CACHE_CX.with(|c| c.set(cx.cast()));
     let kind = Box::into_raw(Box::new(CCacheKind {
         name: c"agg_dimensions".as_ptr(),
@@ -345,7 +352,9 @@ pub fn journal_index(heap: &HostRel) -> Result<u32, SiftError> {
             break;
         }
     }
-    pg_list_free(oids.as_ptr().cast())?;
+    if !oids.is_empty() {
+        unsafe { sift_pg_base::pg::externs::list_free(oids.as_ptr().cast()) };
+    }
     Ok(found)
 }
 pub fn index_loc_and_hash(ioid: u32) -> Result<(CRelFileLocator, u32), SiftError> {

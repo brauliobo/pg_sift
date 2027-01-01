@@ -21,7 +21,7 @@ pub enum AppendOp<'a> {
 
 #[derive(Debug)]
 pub enum CustomOp<'a> {
-    SetCustomPs(&'a PgCustomScanState, NList<'a>),
+    SetCustomPs(&'a PgCustomScanState, PgListRef<'a, PlanState>),
     SetScanTlist(PgRef<'a, PgPlan>, NList<'a>),
     IsWindowPlan(PgRef<'a, PgPlan>),
     CopyTargetEntry(PgRef<'a, TargetEntry>, Option<NRef<'a>>),

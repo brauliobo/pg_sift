@@ -1,9 +1,6 @@
 use crate::pg::NodeOpt;
 use crate::plan::node::ca::{self, AppendOp};
-use crate::plan::node::{
-    FIRST_NORMAL_OBJECT_ID, pg_bms_add, pg_bms_free, pg_bms_subset, pg_list_len, pg_list_nth, pg_list_nth_int, rs_out,
-    snapshot,
-};
+use crate::plan::node::{FIRST_NORMAL_OBJECT_ID, pg_list_len, pg_list_nth, pg_list_nth_int, rs_out, snapshot};
 use crate::plan::order::first_path::distinct_on_res;
 use core::ffi::c_void;
 use core::ptr;
@@ -342,20 +339,22 @@ impl FusePlanHost for RsFusePlanHost {
                     if p1.option == 0 && p1.expressions.is_null() {
                         fl |= 1 << 4;
                     }
-                    let mut ps_bms = ptr::null_mut();
+                    let mut ps_bms = std::collections::BTreeSet::new();
                     for item in PgListRef::<Node>::from_raw(p1.secondary.cast()).of::<NestLoopParam>() {
                         if ca::session_flags(4, item.paramval().map(PgRef::node))?.3 {
                             fl |= 1 << 19;
                         }
-                        ps_bms = pg_bms_add(ps_bms, item.paramno())?.cast();
+                        ps_bms.insert(item.paramno() as u32);
                     }
                     if !right.is_null() {
                         let rp = snapshot::plan_tree(right, ptr::null_mut())?;
-                        if pg_bms_subset(rp.external_params, ps_bms)? {
+                        if sift_pg_base::pg::borrow::PgSet::from_raw(rp.external_params.cast())
+                            .iter()
+                            .all(|id| ps_bms.contains(&id))
+                        {
                             fl |= 1 << 20;
                         }
                     }
-                    pg_bms_free(ps_bms)?;
                 }
                 5 => {
                     if p1.scan_rel > 0 && scan_relation_unsafe(PgRef::from_raw(self.planned), rv, p1.scan_rel)? {
@@ -419,7 +418,9 @@ impl FusePlanHost for RsFusePlanHost {
                             bad = true;
                         }
                         let hops = p1.secondary.cast::<u32>();
-                        for (i, e) in crate::plan::node::pg_list_ptrs(p1.expressions.cast())
+                        for (i, e) in crate::pg::planner_list(&p1.expressions.cast())
+                            .iter()
+                            .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
                             .take(nkeys.max(0) as usize)
                             .enumerate()
                         {
@@ -457,7 +458,10 @@ impl FusePlanHost for RsFusePlanHost {
                         let p2 = snapshot::sort_keys(PgRef::from_raw(p.cast_mut()), false)?;
                         if p2.count > 0 {
                             let mut bad = list_len == 0;
-                            for ch in crate::plan::node::pg_list_ptrs(list.cast()) {
+                            for ch in crate::pg::planner_list(&list.cast())
+                                .iter()
+                                .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+                            {
                                 bad |= ordering_may_raise(ch, &p2)?;
                             }
                             if bad {

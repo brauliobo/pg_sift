@@ -2,7 +2,7 @@ use super::first_path::{FIRST_STATES, FirstExecState, keys_unpack};
 use crate::pg::NodeOpt;
 use crate::plan::host::client::slot_has_row;
 use crate::plan::node::ca::{self, CustomOp, NodeOp, RescanOp, ScanSlotOp};
-use crate::plan::node::{exec_slot_meta, pg_gucs, pg_lappend, pg_list_nth, pg_mcxt_register, rs_out, rs_void};
+use crate::plan::node::{pg_gucs, pg_list_nth, rs_out, rs_void, slot_descriptor};
 use crate::plan::order::bsort::sift_bsort_end;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -12,6 +12,7 @@ use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstStats, First};
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, pg_try_call};
+use sift_pg_base::pg::{build::PgListBuf, context};
 use sift_pg_sys::pg::{Plan, ScanState};
 unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
     FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize)));
@@ -54,12 +55,12 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         .map_or(0, |i| i.ival());
         let plan_r = PgRef::from_raw(pg_list_nth(crate::pg::planner_list(&cplans.cast()), 0)?.as_ptr().cast())
             .ok_or_else(|| SiftError::invariant("missing child plan"))?;
-        let child = ca::init_child(false, &*estate, plan_r, eflags)?.as_ptr().cast();
-        let cps = pg_lappend(ptr::null_mut(), child)?;
-        ca::custom_op(CustomOp::SetCustomPs(&*node, PgListRef::from_raw(cps.cast())))?;
-        let (qcx, _, _) = exec_slot_meta(&*estate, &*n0.slot.cast(), &*n0.context.cast())?;
+        let child = ca::init_child(false, &*estate, plan_r, eflags)?;
+        let cps = PgListBuf::list_in(context(ptr::null_mut()), &[Some(child)])?;
+        ca::custom_op(CustomOp::SetCustomPs(&*node, cps))?;
+        let qcx = sift_pg_base::pg::executor::Executor::memory(&*estate);
         let st = Box::new(FirstExecState {
-            child,
+            child: child.as_ptr().cast(),
             keys,
             cx: ptr::null_mut(),
             first: None,
@@ -70,9 +71,7 @@ pub unsafe extern "C" fn sift_ca_first_begin(
             ran: false,
         });
         FIRST_STATES.with(|m| m.borrow_mut().insert(node as usize, st));
-        if !qcx.is_null() {
-            pg_mcxt_register(qcx.cast(), first_qcx_drop_cb, node.cast())?;
-        }
+        qcx.on_reset(first_qcx_drop_cb, node.cast())?;
         Ok(())
     });
 }
@@ -97,8 +96,9 @@ unsafe fn first_release(st: &mut FirstExecState) {
 unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), SiftError> {
     unsafe {
         let n0 = crate::plan::node::snapshot::scan_node(node.as_ptr().cast())?;
-        let (qcx, desc, ptm) = exec_slot_meta(&*n0.estate.cast(), &*n0.slot.cast(), &*n0.context.cast())?;
-        let (qcx_ref, ptm_ref) = (McxtRef::from_raw(qcx), McxtRef::from_raw(ptm));
+        let desc = slot_descriptor(&*n0.slot.cast())?;
+        let qcx_ref = sift_pg_base::pg::executor::Executor::memory(&*n0.estate.cast::<sift_abi::PgExecutorState>());
+        let ptm_ref = sift_pg_base::pg::executor::ExprScope::row_memory(&*n0.context.cast::<sift_abi::PgExprContext>());
         let child = PgRef::from_raw(st.child.cast()).ok_or_else(|| SiftError::invariant("missing child plan"))?;
         let gucs = pg_gucs()?;
         let (half_hash, half_kb) = (gucs.value0 / 2, (gucs.index0 / 2).max(0) as u64);
@@ -106,7 +106,7 @@ unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), Si
             let cx = qcx_ref.child(c"sift agg first")?;
             st.cx = cx.as_ptr();
             cx.switch(|| -> Result<(), SiftError> {
-                st.first = Some(First::new(&*st.cx, &*desc.cast(), &st.keys, half_hash)?);
+                st.first = Some(First::new(&*st.cx, &*desc.as_ptr().cast(), &st.keys, half_hash)?);
                 Ok(())
             })?;
             Ok(cx)
@@ -123,7 +123,7 @@ unsafe fn first_run(node: NodeOpt<'_>, st: &mut FirstExecState) -> Result<(), Si
         }
         if st.keys.nsort > 0 {
             st_cx.switch(|| -> Result<(), SiftError> {
-                let desc_ref = desc.as_ref().ok_or_else(|| SiftError::invariant("missing tuple desc"))?;
+                let desc_ref = &*desc.as_ptr();
                 let group = ca::scan_slot(ScanSlotOp::MakeMinimal(desc_ref))?;
                 let bound = if st.bound > 0 { i64::from(st.bound) } else { -1 };
                 st.sorted = ca::rescan_op(RescanOp::BlockSort(st_cx, desc_ref, &st.keys, half_kb * 1024, bound))?

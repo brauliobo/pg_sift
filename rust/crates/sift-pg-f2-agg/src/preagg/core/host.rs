@@ -404,7 +404,8 @@ pub(crate) unsafe fn pg_bms_free(bms: *mut PgBitmapset) {
 }
 #[inline]
 pub(crate) unsafe fn pg_list_append_ptr(l: *mut PgList, p: *mut c_void) -> *mut PgList {
-    sift_pg_agg_plan::plan::node::pg_lappend(l.cast(), p.cast()).map_or(ptr::null_mut(), |list| list.cast())
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(l.cast(), p).cast()) }
+        .unwrap_or(ptr::null_mut())
 }
 pub use crate::leaf::pg_context::sift_r3_pg_mcxt_parent as pg_mcxt_parent;
 pub(crate) use sift_pg_base::pg::mcxt::pg_alloc_cur;

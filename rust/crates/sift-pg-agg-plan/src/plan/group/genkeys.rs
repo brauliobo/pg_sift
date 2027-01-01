@@ -5,7 +5,7 @@ use crate::plan::node::datum::{
 use crate::plan::node::{
     INT8OID, SAGG_C_TEXT, SIFT_AGG_MAX_KEYS, SIFT_AGG_SCALE_DATUM, SIFT_VEC_ALIGN, SIFT_VEC_LEN, SIFT_VEC_PAD,
     SIFT_VEC_WORDS, SVD_EXTRACT, SVEC_DATUM, SVEC_DICT32, SVEC_I64, SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type,
-    ca, pg_free, pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
+    ca, pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
 };
 use crate::plan::spill::ht::RsGenKey;
 use core::ffi::{c_char, c_int};
@@ -229,7 +229,9 @@ pub fn genkeys_new_res(
                 continue;
             }
             if g.is_none() {
-                let scratch = pg_mcxt_create(0, cx, c"sift agg generic key values")?;
+                let scratch =
+                    pg_mcxt_create(0, cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift agg generic key values")?
+                        .as_ptr();
                 let mut key_cols: [CSiftAggCol; SIFT_AGG_MAX_KEYS] = FromZeros::new_zeroed();
                 key_cols[..nkeys].copy_from_slice(keys);
                 let empty_vec = EMPTY_KEY_VECTOR;
@@ -615,7 +617,7 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
         for i in 0..nkeys {
             if let Some(key) = core::ptr::NonNull::new(gens[i].cast()) {
                 RsGenKey::free(Some(key));
-                pg_free(codes[i].cast());
+                sift_pg_base::guard::free_opt(codes[i]);
             }
         }
         sift_r3_mcxt_delete(scratch);

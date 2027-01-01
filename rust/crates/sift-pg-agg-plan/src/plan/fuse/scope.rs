@@ -205,8 +205,10 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(ps: *mut c_void, ctx:
             };
             let psi = two_input_states(ps_ref);
             if !psi[0].is_null() {
-                let inputs = psi[1].cast_const();
-                for input in crate::plan::node::pg_list_ptrs(inputs.cast()) {
+                let inputs = psi[1];
+                for input in
+                    crate::pg::planner_list(&inputs.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+                {
                     (&mut *walk_ptr).set_scope(key, child_nested);
                     let _ = sift_rs_plan_fuse_visit_deps_node(input.cast(), ctx);
                 }

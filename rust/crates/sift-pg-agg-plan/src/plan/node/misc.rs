@@ -11,8 +11,9 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgList, PgNode};
 use sift_pg_agg_abi::core_expr_str;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
-use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
+use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{build::PgListBuf, context};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Const, Node, OpExpr, Plan, PlanState, TargetEntry, Var, WindowFunc};
@@ -21,8 +22,8 @@ use sift_agg_vexpr::agg_root::{BuiltinProcEntry, classify_builtin_pair, is_volat
 use sift_host::SiftError;
 
 use super::{
-    INT2OID, INT4OID, INT8OID, NUMERICOID, SAGG_AVG, SAGG_SRC_ATTR, SAGG_SUM, SVD_PG_EXPR, pg_alloc_cx, pg_bms_add,
-    pg_lappend, pg_lappend_oid, pg_list_len, pg_list_nth, rs_out, rs_void,
+    INT2OID, INT4OID, INT8OID, NUMERICOID, SAGG_AVG, SAGG_SRC_ATTR, SAGG_SUM, SVD_PG_EXPR, pg_alloc_cx, pg_list_len,
+    pg_list_nth, rs_out, rs_void,
 };
 use crate::plan::group::root::{builtin_cache_lookup, builtin_cache_store};
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
@@ -109,23 +110,24 @@ pub fn sift_agg_window_finish_tlist(plan: PgRef<'_, Node>) {
             }
             let p1 = snapshot::plan_details(plan.as_ptr().cast())?;
             let orig_tlist = PgListRef::<Node>::from_raw(p1.keys.cast());
-            let mut out_tlist = ptr::null_mut();
+            let cx = context(ptr::null_mut());
+            let mut out_tlist = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
             for te in orig_tlist.of::<TargetEntry>() {
                 let expr_r = PgRef::<Node>::from_raw(pg_fields::target_expr(te.as_ptr().cast()).cast());
                 let new_expr = if let Some(wf) = expr_r.and_then(PgRef::cast::<WindowFunc>) {
-                    let mut a_args = ptr::null_mut();
-                    let mut a_types = ptr::null_mut();
+                    let mut a_args = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
+                    let mut a_types = PgListBuf::<sift_pg_sys::pg::Oid>::new_in(cx);
                     for (j, arg) in wf.args().iter().enumerate() {
                         let Some(arg) = arg else { continue };
                         let te_arg = ca::entry_op(false, false, true, None, Some(arg), (j + 1) as i32, 0, 0, 0, 0, 0)?;
-                        a_args = pg_lappend(a_args, te_arg.as_ptr().cast())?.cast();
-                        a_types = pg_lappend_oid(a_types, native_ast::expr_type(arg.as_ptr().cast())? as u32)?.cast();
+                        a_args.push(Some(te_arg))?;
+                        a_types.push(native_ast::expr_type(arg.as_ptr().cast())? as u32)?;
                     }
                     Some(ca::aggref(
                         wf.winstar(),
                         wf.aggfilter(),
-                        PgListRef::from_raw(a_args.cast()),
-                        PgOidList::from_raw(a_types.cast()),
+                        a_args.into_list(),
+                        a_types.into_list(),
                         PgListRef::NIL,
                         wf.location(),
                         wf.winfnoid(),
@@ -137,9 +139,9 @@ pub fn sift_agg_window_finish_tlist(plan: PgRef<'_, Node>) {
                     None
                 };
                 let (_, _, targets, _) = ca::custom_op(CustomOp::CopyTargetEntry(te, new_expr))?;
-                out_tlist = pg_lappend(out_tlist, targets.as_ptr().cast())?.cast();
+                out_tlist.push(targets)?;
             }
-            ca::custom_op(CustomOp::SetScanTlist(plan_r, PgListRef::from_raw(out_tlist.cast())))?;
+            ca::custom_op(CustomOp::SetScanTlist(plan_r, out_tlist.into_list()))?;
             Ok(())
         });
     }
@@ -154,11 +156,13 @@ pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Resu
         let (qual, qual_uncast, heap_qual, cx_raw) = ca::quals(true, spec, ps, None)?;
         let cx_raw = cx_raw.ok_or_else(|| SiftError::invariant("missing execution context"))?.as_ptr();
         let cx = McxtRef::from_raw(cx_raw);
-        let x =
-            pg_alloc_cx(cx_raw, size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), true)?.cast::<CSiftAggExec>();
+        let x = pg_alloc_cx(cx, size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), true)?
+            .into_raw()
+            .cast::<CSiftAggExec>();
         let pgexpr = spec.pgexpr;
         let nitems = pg_list_len(crate::pg::planner_node(&pgexpr.cast()))?;
-        let items = pg_alloc_cx(cx_raw, nitems.max(1) * size_of::<*mut PgNode>(), 8, true)?.cast::<*mut PgNode>();
+        let items =
+            pg_alloc_cx(cx, nitems.max(1) * size_of::<*mut PgNode>(), 8, true)?.into_raw().cast::<*mut PgNode>();
         let x_ref = &mut *x;
         x_ref.ps = ps.as_ptr().cast();
         x_ref.qual = qual.as_ptr().cast();
@@ -181,7 +185,8 @@ pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Resu
                     && super::direct::pgexpr_exec(PgRef::from_raw(e_ref.as_ptr().cast()))?
                 {
                     if joined.is_null() {
-                        joined = pg_alloc_cx(cx_raw, nj * size_of::<*mut PgNode>(), 8, true)?.cast::<*mut PgNode>();
+                        joined =
+                            pg_alloc_cx(cx, nj * size_of::<*mut PgNode>(), 8, true)?.into_raw().cast::<*mut PgNode>();
                         x_ref.joined = joined.cast();
                     }
                     let (_, ka) = ca::eval(EvalOp::NewKeyExpr(cx, ps, extension, e_ref))?;
@@ -251,7 +256,8 @@ pub fn exec_rebind_vqual_res(spec: &mut CSiftAggSpec, cx: McxtRef<'_>) -> Result
         let old_x = *spec.exec.cast::<CSiftAggExec>();
         let ps =
             PgRef::<PlanState>::from_raw(old_x.ps.cast()).ok_or_else(|| SiftError::invariant("missing plan state"))?;
-        let x = pg_alloc_cx(cx.as_ptr(), size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), false)?
+        let x = pg_alloc_cx(cx, size_of::<CSiftAggExec>(), align_of::<CSiftAggExec>(), false)?
+            .into_raw()
             .cast::<CSiftAggExec>();
         let (qual, qual_uncast, _, _) = ca::quals(false, spec, ps, Some(cx))?;
         x.write(CSiftAggExec { qual: qual.as_ptr().cast(), qual_uncast: qual_uncast.as_ptr().cast(), ..old_x });
@@ -377,18 +383,19 @@ pub fn sift_agg_agg_linear(spec: &CSiftAggSpec, a: &CSiftAggCall) -> Option<CSif
     }
 }
 
-pub(crate) fn numeric_paths(
+pub(crate) fn numeric_paths<'a>(
+    context: McxtRef<'a>,
     spec: &CSiftAggSpec,
     exact: PgIntList<'_>,
-) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    let mut paths = ptr::null_mut();
+) -> Result<sift_pg_base::pg::borrow::PgSet<'a>, SiftError> {
+    let mut paths = sift_pg_base::pg::build::PgSetBuf::new_in(context);
     for leaf in exact {
-        paths = pg_bms_add(paths, leaf)?.cast();
+        paths.insert(leaf as u32)?;
     }
     for a in &*spec.calls {
         if a.arg.typid == NUMERICOID && a.arg.jleaf > 0 {
-            paths = pg_bms_add(paths, i32::from(a.arg.jleaf - 1))?.cast();
+            paths.insert((a.arg.jleaf - 1) as u32)?;
         }
     }
-    Ok(paths)
+    Ok(paths.into_set())
 }

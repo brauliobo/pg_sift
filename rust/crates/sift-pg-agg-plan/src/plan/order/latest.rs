@@ -3,11 +3,9 @@ use crate::hooks::{pg_children_iter, pg_fields};
 use crate::plan::consts::{F_ARRAY_AGG_ANYNONARRAY, PG_CATALOG_NAMESPACE};
 use crate::plan::join::pg::u64_p;
 use crate::plan::node::ca::{self, GroupTargetOp, WindowClauseOp};
+use sift_pg_base::pg::{build::PgListBuf, context};
 
-use crate::plan::node::{
-    INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, pg_lappend, pg_lappend_oid, pg_list_concat, pg_list_copy,
-    pg_list_len,
-};
+use crate::plan::node::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, pg_list_len};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{PgList, PgNode};
@@ -17,7 +15,7 @@ use sift_col_am::order_latest::{
     run_grouped_topk, run_topk_limit, run_window_cut,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Const, Node, OpExpr, Query, RangeTblEntry, RowExpr, SortGroupClause, TargetEntry, Var};
 const F_ROW_NUMBER: u32 = 3100;
@@ -226,6 +224,7 @@ impl LatestHost for RsLatestHost {
         nfields: i32,
     ) -> Result<u64, SiftError> {
         unsafe {
+            let cx = context(ptr::null_mut());
             let need = |p: *mut Node| PgRef::<Node>::from_raw(p).ok_or_else(|| SiftError::invariant("missing node"));
             let row_args = |node: u64| {
                 PgRef::<Node>::from_raw(crate::pg::node_ptr(node).cast())
@@ -237,15 +236,17 @@ impl LatestHost for RsLatestHost {
             let elem = if cols.len() == 1 {
                 crate::pg::node_ptr(cols[0])
             } else {
-                let mut rargs = ptr::null_mut();
+                let mut rargs = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
                 for &c in cols {
-                    rargs = if pg_fields::tag(c as *const _) == LATEST_TAG_ROW_EXPR {
-                        pg_list_concat(rargs, pg_list_copy(row_args(c).as_ptr().cast())?)?
+                    if pg_fields::tag(c as *const _) == LATEST_TAG_ROW_EXPR {
+                        for arg in row_args(c).iter() {
+                            rargs.push(arg)?;
+                        }
                     } else {
-                        pg_lappend(rargs, crate::pg::node_ptr(c))?.cast()
+                        rargs.push(PgRef::from_raw(crate::pg::node_ptr(c).cast()))?;
                     };
                 }
-                ca::row_expr(PgListRef::from_raw(rargs.cast()))?.as_ptr().cast()
+                ca::row_expr(rargs.into_list())?.as_ptr().cast()
             };
             let elem_r = need(elem.cast())?;
             let et = native_ast::expr_type(elem as *const _)? as u32;
@@ -253,36 +254,32 @@ impl LatestHost for RsLatestHost {
             let arr_t = native_ast::array_type(et)? as u32;
             let part = PgListRef::<Node>::from_raw(crate::pg::node_ptr(native_ast::partition(wc as *const _)).cast());
             let ord = PgListRef::<Node>::from_raw(crate::pg::node_ptr(native_ast::order(wc as *const _)).cast());
-            let (mut gtlist, mut gnames) = (ptr::null_mut(), ptr::null_mut());
+            let mut gtlist = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
+            let mut gnames = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
             for (i, key) in part.iter().flatten().enumerate() {
                 let (a3, a4) = ca::group_target(GroupTargetOp::Key(sub_r, key, (i + 1) as i32))?;
-                gtlist = pg_lappend(gtlist, a3.as_ptr().cast())?.cast();
-                gnames = pg_lappend(gnames, a4.as_ptr().cast())?.cast();
+                gtlist.push(a3)?;
+                gnames.push(a4)?;
             }
             let (initial_args, _) = ca::group_target(GroupTargetOp::ArgList(elem_r))?;
-            let mut agg_args = initial_args.as_ptr();
-            let (mut agg_order, mut ridx) = (ptr::null_mut(), 0u32);
+            let mut agg_args = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
+            for arg in PgListRef::from_raw(initial_args.as_ptr().cast()).iter() {
+                agg_args.push(arg)?;
+            }
+            let mut agg_order = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
+            let mut ridx = 0u32;
             for o in ord.iter().flatten() {
                 let sc = crate::pg::node_ptr(native_ast::copy(o.as_ptr().cast())?);
                 let sc_r = PgRef::<SortGroupClause>::from_raw(sc.cast())
                     .ok_or_else(|| SiftError::invariant("missing sort clause"))?;
                 ridx += 1;
-                let (a3, _) = ca::group_target(GroupTargetOp::Order(
-                    sub_r,
-                    o,
-                    sc_r,
-                    (pg_list_len(crate::pg::planner_node(&agg_args.cast()))? + 1) as i32,
-                    ridx,
-                ))?;
-                agg_args = pg_lappend(agg_args.cast(), a3.as_ptr().cast())?.cast();
-                agg_order = pg_lappend(agg_order, sc)?.cast();
+                let (a3, _) =
+                    ca::group_target(GroupTargetOp::Order(sub_r, o, sc_r, (agg_args.list().len() + 1) as i32, ridx))?;
+                agg_args.push(a3)?;
+                agg_order.push(PgRef::from_raw(sc.cast()))?;
             }
-            let arg_types = pg_lappend_oid(ptr::null_mut(), et)?;
-            let (al, tl, ol) = (
-                PgListRef::from_raw(agg_args.cast()),
-                PgOidList::from_raw(arg_types.cast()),
-                PgListRef::from_raw(agg_order.cast()),
-            );
+            let arg_types = PgListBuf::<sift_pg_sys::pg::Oid>::list_in(cx, &[et])?;
+            let (al, tl, ol) = (agg_args.into_list(), arg_types, agg_order.into_list());
             let aggref_r = ca::aggref(false, None, al, tl, ol, -1, F_ARRAY_AGG_ANYNONARRAY, arr_t, ec, ec)?;
             let arr_col_r = if cut_kind != SIFT_CUT_ROWS {
                 ca::group_target(GroupTargetOp::MarkCut(aggref_r, cut_n, cut_kind as u32))?;
@@ -290,8 +287,8 @@ impl LatestHost for RsLatestHost {
             } else {
                 ca::subscript(aggref_r, cut_n, arr_t, et, ec)?.node()
             };
-            let g_query_r = ca::build_group_subquery(sub_r, PgListRef::from_raw(gtlist.cast()), arr_col_r, part)?;
-            let mut top_tlist = ptr::null_mut();
+            let g_query_r = ca::build_group_subquery(sub_r, gtlist.into_list(), arr_col_r, part)?;
+            let mut top_tlist = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
             let expr_tmc = |p: *const PgNode| -> Result<(u32, i32, u32), SiftError> {
                 Ok((
                     native_ast::expr_type(p)? as u32,
@@ -329,13 +326,13 @@ impl LatestHost for RsLatestHost {
                         field += field_count_res(need(crate::pg::node_ptr(cv).cast())?);
                     }
                     if pg_fields::tag(e_u64 as *const _) == LATEST_TAG_ROW_EXPR {
-                        let mut nargs = ptr::null_mut();
+                        let mut nargs = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
                         for arg in row_args(e_u64).iter().flatten() {
                             let (t, m, co) = expr_tmc(arg.as_ptr().cast())?;
-                            nargs = pg_lappend(nargs, make_var(2, field, t, m, co, None)?)?.cast();
+                            nargs.push(PgRef::from_raw(make_var(2, field, t, m, co, None)?.cast()))?;
                             field += 1;
                         }
-                        ca::row_expr(PgListRef::from_raw(nargs.cast()))?.as_ptr().cast()
+                        ca::row_expr(nargs.into_list())?.as_ptr().cast()
                     } else {
                         let (t, m, co) = expr_tmc(e_u64 as *const _)?;
                         if cols.len() > 1 {
@@ -358,13 +355,9 @@ impl LatestHost for RsLatestHost {
                     0,
                     0,
                 )?;
-                top_tlist = pg_lappend(top_tlist, new_te.as_ptr().cast())?.cast();
+                top_tlist.push(Some(new_te))?;
             }
-            let (gl, tl, wc_r) = (
-                PgListRef::from_raw(gnames.cast()),
-                PgListRef::from_raw(top_tlist.cast()),
-                need(crate::pg::node_ptr(wc).cast())?,
-            );
+            let (gl, tl, wc_r) = (gnames.into_list(), top_tlist.into_list(), need(crate::pg::node_ptr(wc).cast())?);
             let tq = ca::build_unnest_projection(
                 g_query_r,
                 cut_kind == SIFT_CUT_ROWS,
@@ -385,10 +378,11 @@ impl LatestHost for RsLatestHost {
         drop_bounds: bool,
         keep_quals: &[u64],
     ) -> Result<(), SiftError> {
-        let mut keep = ptr::null_mut();
+        let cx = unsafe { context(ptr::null_mut()) };
+        let mut keep = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
         if drop_bounds {
             for &kq in keep_quals {
-                keep = pg_lappend(keep, crate::pg::node_ptr(kq))?.cast();
+                keep.push(unsafe { PgRef::from_raw(crate::pg::node_ptr(kq).cast()) })?;
             }
         }
         unsafe {
@@ -399,7 +393,7 @@ impl LatestHost for RsLatestHost {
             ) else {
                 return Err(SiftError::invariant("missing subquery install target"));
             };
-            ca::subquery(drop_bounds, q_r, rte_r, sub_r, PgListRef::from_raw(keep.cast()))
+            ca::subquery(drop_bounds, q_r, rte_r, sub_r, keep.into_list())
         }
     }
     fn int4_const_zero(&mut self) -> Result<u64, SiftError> {
@@ -454,19 +448,25 @@ impl LatestHost for RsLatestHost {
             }
             let part = crate::pg::node_ptr(native_ast::partition(wc as *const _));
             let ord = crate::pg::node_ptr(native_ast::order(wc as *const _));
-            let mut sort = pg_fields::sort(q as *const _).cast::<c_void>();
+            let cx = context(ptr::null_mut());
+            let mut sort = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
+            for entry in PgListRef::from_raw(pg_fields::sort(q as *const _).cast()).iter() {
+                sort.push(entry)?;
+            }
             let npart = pg_list_len(crate::pg::planner_node(&part.cast()))?;
             for list in [part, ord] {
-                for key in crate::plan::node::pg_list_ptrs(list.cast()) {
+                for key in
+                    crate::pg::planner_list(&list.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+                {
                     let sref = self.sgc_ref(key as usize as u64)?;
-                    if !self.has_sgref(sref, sort as usize as u64)? {
-                        sort = pg_lappend(sort.cast(), key)?.cast();
+                    if !self.has_sgref(sref, sort.list().as_ptr() as usize as u64)? {
+                        sort.push(PgRef::from_raw(key.cast()))?;
                     }
                 }
             }
             let q_r = PgRef::<Query>::from_raw(crate::pg::node_ptr(q).cast())
                 .ok_or_else(|| SiftError::invariant("missing query"))?;
-            ca::set_distinct(q_r, PgListRef::from_raw(sort.cast()), npart as i32)
+            ca::set_distinct(q_r, sort.into_list(), npart as i32)
         }
     }
     fn topk_precheck(&mut self, q: u64) -> Result<Option<(i32, u64, u64)>, SiftError> {
@@ -516,7 +516,11 @@ impl LatestHost for RsLatestHost {
             let sub_r = PgRef::<Query>::from_raw(crate::pg::node_ptr(sub).cast())
                 .ok_or_else(|| SiftError::invariant("missing subquery"))?;
             let part = pg_fields::groups(sub as *const _);
-            let mut order = pg_fields::sort(sub as *const _).cast::<c_void>();
+            let cx = context(ptr::null_mut());
+            let mut order = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
+            for entry in PgListRef::from_raw(pg_fields::sort(sub as *const _).cast()).iter() {
+                order.push(entry)?;
+            }
             if !unique {
                 let tlist = PgListRef::<Node>::from_raw(pg_fields::targets(sub as *const _).cast());
                 for te_r in tlist.of::<TargetEntry>() {
@@ -525,18 +529,17 @@ impl LatestHost for RsLatestHost {
                         continue;
                     }
                     let et = native_ast::expr_type(expr as *const _)? as u32;
-                    let (w_node, eq) =
-                        ca::window_clause(WindowClauseOp::Find(PgListRef::from_raw(order.cast()), et, sref))?;
+                    let (w_node, eq) = ca::window_clause(WindowClauseOp::Find(order.list(), et, sref))?;
                     if let Some(w_sgc) = w_node.and_then(PgRef::cast::<SortGroupClause>)
                         && sgc_meta(w_sgc).1 == eq
                     {
                         continue;
                     }
                     let (aa, _) = ca::window_clause(WindowClauseOp::Item(sub_r, te_r, et))?;
-                    order = pg_lappend(order.cast(), aa.as_ptr().cast())?.cast();
+                    order.push(aa)?;
                 }
             }
-            let (wa, _) = ca::window_clause(WindowClauseOp::Build(sub_r, PgListRef::from_raw(order.cast())))?;
+            let (wa, _) = ca::window_clause(WindowClauseOp::Build(sub_r, order.into_list()))?;
             Ok(u64_p(wa.as_ptr()))
         }
     }

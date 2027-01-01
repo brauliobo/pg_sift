@@ -3,13 +3,14 @@ use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
 use crate::plan::host::pg::{PathCandidate, RelationPaths};
 use crate::plan::node::ca::{self, Request};
-use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_nth, pg_list_nth_int, rs_void, snapshot};
+use crate::plan::node::{pg_gucs, pg_list_nth, pg_list_nth_int, rs_void, snapshot};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats, First};
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::{build::PgListBuf, context};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Node, Path, PathTarget, PlannerInfo, Query, RelOptInfo, SortGroupClause};
 const FIRST_ENTRY_OVERHEAD: f64 = 48.0;
@@ -110,11 +111,9 @@ fn first_keys(
     Ok(Some(k))
 }
 fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut PgNode, SiftError> {
-    let mut l = ptr::null_mut();
+    let mut l = PgListBuf::<i32>::new_in(unsafe { context(ptr::null_mut()) });
     let mut push = |vals: &[i32]| -> Result<(), SiftError> {
-        for &v in vals {
-            l = pg_lappend_int(l, v)?.cast();
-        }
+        l.extend(vals)?;
         Ok(())
     };
     push(&[k.nkey, k.nord])?;
@@ -144,7 +143,7 @@ fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut PgNode, SiftError> {
             i32::from(k.sort_nulls_first[i]),
         ])?;
     }
-    Ok(l.cast())
+    Ok(l.into_list().as_ptr().cast())
 }
 pub fn keys_unpack(l: *const PgNode) -> Result<CSiftAggFirstKeys, SiftError> {
     let mut at = 0usize;
@@ -233,10 +232,10 @@ fn make_first_path<'a>(
         let Some(keys) = first_keys(q, refs, exprs, max_cols)? else {
             return Ok(None);
         };
-        let mut key_exprs = ptr::null_mut();
+        let mut key_exprs = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(context(ptr::null_mut()));
         for i in 0..(keys.nkey as usize) {
             if let Some(ex) = exprs.get((keys.key_att[i] - 1) as usize) {
-                key_exprs = pg_lappend(key_exprs, ex.as_ptr().cast())?.cast();
+                key_exprs.push(Some(ex))?;
             }
         }
         let gucs = pg_gucs()?;
@@ -244,7 +243,7 @@ fn make_first_path<'a>(
         let [cpu_op, cpu_tup, seq_pg, rand_pg] = [gucs.cost0, gucs.cost1, gucs.cost2, gucs.cost3];
         let ndv = crate::plan::node::direct::estimate_groups(
             PgRef::from_raw(root.as_ptr().cast()),
-            PgRef::from_raw(key_exprs.cast()),
+            PgRef::from_raw(key_exprs.into_list().as_ptr().cast()),
             ca.cost0,
         )?
         .max(1.0);

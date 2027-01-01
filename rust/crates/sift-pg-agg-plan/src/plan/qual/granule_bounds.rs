@@ -2,11 +2,9 @@ use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::expr::lower::sift_agg_cmp_op_of;
 use crate::plan::node::ca::{self, RewriteSrc};
 use sift_pg_base::pg::borrow::PgRefOpt as _;
+use sift_pg_base::pg::{build::PgListBuf, context};
 
-use crate::plan::node::{
-    SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_lappend, pg_list_make2, pg_list_nth, rs_out,
-    rs_void,
-};
+use crate::plan::node::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_list_nth, rs_out, rs_void};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggInput;
@@ -83,21 +81,25 @@ pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, param
             spec.text_queries = bind_param_node_res(PgRef::from_raw(spec.text_queries.cast()), p)?.cast();
             spec.topk_count = bind_param_node_res(PgRef::from_raw(spec.topk_count.cast()), p)?.cast();
             spec.skip = bind_param_node_res(PgRef::from_raw(spec.skip.cast()), p)?.cast();
-            let mut pgexpr = ptr::null_mut();
+            let cx = context(ptr::null_mut());
+            let mut pgexpr = PgListBuf::<sift_pg_base::pg::borrow::PgListRef<'_, sift_abi::PgNode>>::new_in(cx);
             for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.pgexpr.cast()) {
                 let e0 = bind_param_node_res(
                     PgRef::from_raw(pg_list_nth(crate::pg::planner_list(&item.cast()), 0)?.as_ptr().cast()),
                     p,
                 )?;
-                let pair = pg_list_make2(
-                    PgRef::from_raw(e0),
-                    PgRef::from_raw(
-                        pg_list_nth(crate::pg::planner_list(&item.cast()), 1)?.as_ptr().cast::<sift_abi::PgNode>(),
-                    ),
+                let pair = PgListBuf::list_in(
+                    cx,
+                    &[
+                        PgRef::from_raw(e0),
+                        PgRef::from_raw(
+                            pg_list_nth(crate::pg::planner_list(&item.cast()), 1)?.as_ptr().cast::<sift_abi::PgNode>(),
+                        ),
+                    ],
                 )?;
-                pgexpr = pg_lappend(pgexpr, pair.cast())?.cast();
+                pgexpr.push(pair)?;
             }
-            spec.pgexpr = pgexpr.cast();
+            spec.pgexpr = pgexpr.into_list().as_ptr().cast();
             if !spec.ext.is_null() {
                 let ext = &mut *spec.ext;
                 ext.r#where = bind_param_node_res(PgRef::from_raw(ext.r#where.cast()), p)?.cast();
@@ -446,13 +448,9 @@ fn range_set_of(
     if !ok {
         return Ok(false);
     }
-    let arr = pg_alloc_cx(
-        keep.as_ptr(),
-        SIFT_AGG_MAX_RANGES * size_of::<CSiftAggRange>(),
-        align_of::<CSiftAggRange>(),
-        false,
-    )?
-    .cast::<CSiftAggRange>();
+    let arr = pg_alloc_cx(keep, SIFT_AGG_MAX_RANGES * size_of::<CSiftAggRange>(), align_of::<CSiftAggRange>(), false)?
+        .into_raw()
+        .cast::<CSiftAggRange>();
     *out = CSiftAggRangeSet { nranges: 0, range: arr, periodic: false };
     let c = BoundCtx { relid, params, input };
     ranges_of(&c, clause, out)

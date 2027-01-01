@@ -307,14 +307,23 @@ pub unsafe fn sift_dimcache_find(t: &mut SiftDimTry, budget: u64, out: &mut CSif
         *out = *dim.as_ptr();
         if !out.matched.is_null() {
             let bytes = (usize::try_from(out.nrows).unwrap_or(0).div_ceil(64)) * 8;
-            out.matched = pg_alloc_cx(cache_ptr(t.mcx), bytes, 8, true)?.cast::<u64>();
+            out.matched = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(cache_ptr(t.mcx)), bytes, 8, true)?
+                .into_raw()
+                .cast::<u64>();
         }
         Ok(true)
     }
 }
 pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<NonNull<HostMemCtx>, SiftError> {
     if t.rcx.is_none() {
-        t.rcx = NonNull::new(pg_mcxt_create(4, cache_ptr(t.mcx), c"sift cache dimension")?);
+        t.rcx = NonNull::new(
+            pg_mcxt_create(
+                4,
+                unsafe { (cache_ptr(t.mcx)).cast::<sift_abi::HostMemCtx>().as_ref() },
+                c"sift cache dimension",
+            )?
+            .as_ptr(),
+        );
     }
     t.rcx.ok_or_else(|| SiftError::invariant("missing dimension context"))
 }
@@ -397,8 +406,14 @@ pub unsafe fn sift_dimcache_keep(t: &SiftDimTry, dim: &CSiftStarDim) -> Result<b
             return Ok(false);
         }
         let mut e = dimcache_ent_new(t)?;
-        let dst = pg_alloc_cx(cache_ptr(t.rcx), size_of::<CSiftStarDim>(), align_of::<CSiftStarDim>(), false)?
-            .cast::<CSiftStarDim>();
+        let dst = pg_alloc_cx(
+            sift_pg_base::pg::McxtRef::from_raw(cache_ptr(t.rcx)),
+            size_of::<CSiftStarDim>(),
+            align_of::<CSiftStarDim>(),
+            false,
+        )?
+        .into_raw()
+        .cast::<CSiftStarDim>();
         *dst = *dim;
         e.as_mut().dim = NonNull::new(dst);
         if !dimcache_ent_publish(t, e.as_mut())? {

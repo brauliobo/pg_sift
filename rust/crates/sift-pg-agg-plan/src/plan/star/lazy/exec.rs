@@ -20,6 +20,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{PgList, PgNode};
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAZY_PERSIST_MAX: usize = 8;
@@ -129,7 +130,7 @@ unsafe fn lazy_persist_bind(
         if let Some(cx) = evicted {
             sift_cache_delete_context(cx);
         }
-        let pcx = pg_mcxt_create(5, cache_cx.cast(), c"sift lazy persist")?;
+        let pcx = pg_mcxt_create(5, cache_cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift lazy persist")?.as_ptr();
         let (mask, eff0) = lazy_shared_init_meta(npay, budget);
         let eff = eff0.min((limit as u64 / 4).max(65_536));
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast());
@@ -239,7 +240,7 @@ pub unsafe fn lazy_shared_bind(
             }
         });
         if !found {
-            crate::plan::node::pg_mcxt_register(qcx.cast(), lazy_shared_reg_gone, estate.as_ptr())?;
+            sift_pg_base::pg::McxtRef::from_raw(qcx.cast()).on_reset(lazy_shared_reg_gone, estate.as_ptr().cast())?;
         }
         let (mut chosen, mut hit, mut pay_mask) = (0u64, false, 0u32);
         let mut pay_map = [0i8; STAR_MAX_PAY];

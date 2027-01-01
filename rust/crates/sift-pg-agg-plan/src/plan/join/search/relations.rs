@@ -2,6 +2,7 @@ use crate::plan::host::join as host;
 use crate::plan::rewrites::plan::index_owned_impl;
 use sift_col_api::agg_join::host::RelSet;
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::planner;
 use sift_pg_sys::pg as sys;
@@ -37,7 +38,9 @@ extern "C" fn reset(root: *mut core::ffi::c_void) {
 }
 fn select(root: Root<'_>) -> Result<(), SiftError> {
     if !RELATIONS.with(|cell| cell.borrow().identity == root.as_ptr()) {
-        crate::plan::node::pg_mcxt_register(root.planner_cxt().cast(), reset, root.as_ptr().cast())?;
+        unsafe {
+            sift_pg_base::pg::McxtRef::from_raw(root.planner_cxt().cast()).on_reset(reset, root.as_ptr().cast())?
+        };
         RELATIONS.with(|cell| cell.replace(PlannerRelations { identity: root.as_ptr(), ..Default::default() }));
     }
     Ok(())

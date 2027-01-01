@@ -10,7 +10,7 @@ use crate::plan::dim::keyed_driver::run::{
 };
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
-use crate::plan::node::{INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create};
+use crate::plan::node::{INT8OID, SIFT_FIB64, pg_gucs, pg_mcxt_create};
 use core::ffi::{CStr, c_char};
 use core::ptr::{self, NonNull};
 use sift_abi::HostRel;
@@ -170,7 +170,7 @@ fn keyed_shape<'a>(
     if sa.has_subplans || sb.parallel || sb.kind != 10 {
         return Ok(None);
     }
-    let mut params_bms = ptr::null_mut();
+    let mut params_bms = std::collections::BTreeSet::new();
     for p in unsafe { sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(nlp.secondary.cast()) }
         .of::<sift_pg_sys::pg::NestLoopParam>()
     {
@@ -179,14 +179,14 @@ fn keyed_shape<'a>(
         let varno = (vpacked & 0xffff) as i32;
         let varattno = ((vpacked >> 16) & 0xffff) as i16;
         if (varno != 65534 && varno != 65001) || varattno <= 0 {
-            pg_bms_free(params_bms)?;
             return Ok(None);
         }
-        params_bms = pg_bms_add(params_bms, paramno)?.cast();
+        params_bms.insert(paramno as u32);
     }
     let ip0 = snapshot::plan_tree(ia.plan, ptr::null_mut())?;
-    let subset = pg_bms_subset(ip0.pruning_or_params, params_bms)?;
-    pg_bms_free(params_bms)?;
+    let subset = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(ip0.pruning_or_params.cast()) }
+        .iter()
+        .all(|id| params_bms.contains(&id));
     if !subset {
         return Ok(None);
     }
@@ -291,7 +291,12 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
             return Ok(false);
         }
     }
-    let scratch = pg_mcxt_create(5, cache_ptr(k.t.mcx), c"sift keyed dimension tuple")?;
+    let scratch = pg_mcxt_create(
+        5,
+        unsafe { (cache_ptr(k.t.mcx)).cast::<sift_abi::HostMemCtx>().as_ref() },
+        c"sift keyed dimension tuple",
+    )?
+    .as_ptr();
     let (mut key, mut hit) = (ptr::null_mut(), ptr::null_mut());
     // SAFETY: the slots and scratch context stay live until this keyed read closes.
     unsafe {
@@ -326,7 +331,12 @@ pub(crate) unsafe fn dimcache_keyed_open<'a>(
         if (b.kind != 3 && b.kind != 8) || b.recheck_or_backward {
             return Ok(None);
         }
-        let cx = pg_mcxt_create(5, parent.map_or(ptr::null_mut(), PgRef::as_ptr), c"sift keyed dimension read")?;
+        let cx = pg_mcxt_create(
+            5,
+            (parent.map_or(ptr::null_mut(), PgRef::as_ptr)).cast::<sift_abi::HostMemCtx>().as_ref(),
+            c"sift keyed dimension read",
+        )?
+        .as_ptr();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut t = SiftDimTry::new(Some(sift_pg_base::pg::McxtRef::from_raw(cx)), None);
         t.type_sensitive = true;

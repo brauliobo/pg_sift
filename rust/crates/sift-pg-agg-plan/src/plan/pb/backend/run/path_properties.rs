@@ -17,6 +17,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::externs::{cstring_to_text_with_len, tuplestore_putvalues};
 use sift_pg_base::guard::call_host;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{exprs, guard, pg_try_call};
 use sift_pg_sys::pg::{PlannedStmt, get_am_name, pnstrdup};
@@ -198,7 +199,10 @@ pub(crate) fn scope_context(previous: *mut PgNode) -> Result<*mut PgNode, SiftEr
     let g0 = crate::plan::host::snapshot::planner_settings();
     let cur = g0.current_context;
     if cur != previous.cast() {
-        crate::plan::node::pg_mcxt_register(cur.cast(), crate::plan::pb::refuse::on_forget_cx, cur.cast())?;
+        unsafe {
+            sift_pg_base::pg::McxtRef::from_raw(cur.cast())
+                .on_reset(crate::plan::pb::refuse::on_forget_cx, cur.cast())?
+        };
     }
     Ok(cur.cast())
 }

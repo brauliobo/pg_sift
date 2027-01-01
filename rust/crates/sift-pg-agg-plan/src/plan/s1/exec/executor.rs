@@ -76,7 +76,9 @@ pub fn put_result(
     let results = fd_ptr(expression, FD_SIFTAGGPGEXPR_RESULT_CX);
     let context = if results.is_null() { tuple_memory(fd_ptr(expression, FD_SIFTAGGPGEXPR_ECONTEXT)) } else { results };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
-    result_put_res(typid as u32, vector.cast(), row as u16, value as usize)
+    result_put_res(typid as u32, value as usize, |width| unsafe {
+        crate::guard::opt_slice_mut(vector.byte_add(usize::from(row as u16) * width).cast(), width)
+    })
 }
 pub fn open_step(state: *mut PgNode, step: *mut PgNode, spec: *mut PgNode) -> Result<(), SiftError> {
     let mut why: *const PgNode = ptr::null();

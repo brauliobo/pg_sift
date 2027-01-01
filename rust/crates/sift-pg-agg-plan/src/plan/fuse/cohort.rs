@@ -1,6 +1,6 @@
 use crate::plan::group::driver::lifecycle::{group_finish_run, group_new_run};
 use crate::plan::node::ca::{self, RetainOp};
-use crate::plan::node::{SSO_SCAN, direct, exec_slot_meta, pg_bms_free, pg_gucs, pg_mcxt_create, snapshot};
+use crate::plan::node::{SSO_SCAN, direct, pg_gucs, pg_mcxt_create, slot_descriptor, snapshot};
 use core::ptr;
 use sift_abi::PgExecutorState;
 use sift_abi::handles::{SiftAggFuseCohort, SiftAggState};
@@ -25,7 +25,7 @@ fn cohort_keep(st: &SiftAggState, cohort: &SiftAggFuseCohort, flags: &[bool], in
     }
     let set = keep.into_set();
     let fk = ca::retain(RetainOp::Cohort(st, cohort, set))?;
-    pg_bms_free(set.as_ptr().cast())?;
+    unsafe { sift_pg_base::pg::externs::bms_free(set.as_ptr().cast()) };
     Ok(fk)
 }
 
@@ -85,7 +85,7 @@ pub fn fused_apply_keep(st: &SiftAggState, cohort: &SiftAggFuseCohort, flags: &[
 pub fn fused_run_alone(owner: &SiftAggState, estate: &PgExecutorState) -> Result<(), SiftError> {
     let m = ca::keys(owner)?;
     let gcx = if ca::skipped(owner)?.context.is_none() {
-        pg_mcxt_create(0, m.query_context.as_ptr(), c"sift agg groups")?
+        pg_mcxt_create(0, Some(m.query_context), c"sift agg groups")?.as_ptr()
     } else {
         ptr::null_mut()
     };
@@ -115,16 +115,16 @@ fn begin_arms<'a>(
             let m = ca::keys(owner)?;
             let gcx = match ca::skipped(owner)?.context {
                 Some(cx) => cx.as_ptr(),
-                None => pg_mcxt_create(0, m.query_context.as_ptr(), c"sift agg groups")?,
+                None => pg_mcxt_create(0, Some(m.query_context), c"sift agg groups")?.as_ptr(),
             };
             let os = ca::execution(owner)?;
             if os.star.is_some() {
                 snapshot::star_budget_one_pass(owner, PgRef::from_raw(shared_budget))?;
             }
             let n0 = snapshot::scan_node(owner.as_ptr().cast())?;
-            let (_, desc, _) = exec_slot_meta(estate, &*n0.slot.cast(), &*n0.context.cast())?;
+            let desc = slot_descriptor(&*n0.slot.cast())?;
             let spec_p = os.spec.map_or(ptr::null_mut(), |s| s.as_ptr());
-            let grp = group_new_run(spec_p.cast(), gcx, PgRef::from_raw(desc.cast()), share, false)?;
+            let grp = group_new_run(spec_p.cast(), gcx, PgRef::from_raw(desc.as_ptr().cast()), share, false)?;
             crate::hooks::sift_agg_group_set_budget(&mut *grp.cast(), shared_budget.cast());
             direct::state_attach_cohort(
                 owner.as_ptr().cast(),

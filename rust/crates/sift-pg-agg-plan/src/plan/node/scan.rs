@@ -1,8 +1,5 @@
 use super::misc::{exec_begin_res, exec_rebind_vqual_res, exec_reset_res};
-use super::{
-    SIFT_STAR_MAX_DIMS, SSO_SCAN, pg_free, pg_gucs, pg_lappend, pg_list_free, pg_list_len, pg_list_make2,
-    pg_mcxt_create,
-};
+use super::{SIFT_STAR_MAX_DIMS, SSO_SCAN, pg_gucs, pg_list_len, pg_mcxt_create};
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use crate::c::sift_host_limit_get;
 use crate::hooks::sift_agg_rows_end;
@@ -28,7 +25,8 @@ use sift_pg_agg_exec::topn::rows::CSiftAggRows;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
-use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard};
+use sift_pg_base::pg::{McxtOps, PgMcxtGuard};
+use sift_pg_base::pg::{build::PgListBuf, context};
 use sift_pg_sys::pg::{ParallelContext, Plan, PlanState};
 
 #[derive(Debug)]
@@ -99,7 +97,7 @@ fn bind_params_local(st: &SiftAggState) -> Result<(), SiftError> {
                 let cx = match rtkeys_cx {
                     Some(cx) => cx,
                     None => {
-                        let cx = McxtRef::from_raw(pg_mcxt_create(0, m.query_context.as_ptr(), c"sift agg rtkeys")?);
+                        let cx = pg_mcxt_create(0, Some(m.query_context), c"sift agg rtkeys")?;
                         ca::set_keys_ctx(st, Some(cx))?;
                         rtkeys_cx = Some(cx);
                         cx
@@ -141,8 +139,8 @@ pub fn exec_run_prep<'a>(st: &'a SiftAggState, estate: &PgExecutorState) -> Resu
             ca::enter_source(true, st, None)?;
             return Ok(RunPrep { _rcx: None, fallback: true, rows: false, lead: None });
         }
-        let rcx = McxtRef::from_raw(pg_mcxt_create(0, info.query_context.as_ptr(), c"sift agg run")?);
-        let gcx = McxtRef::from_raw(pg_mcxt_create(0, rcx.as_ptr(), c"sift agg groups")?);
+        let rcx = pg_mcxt_create(0, Some(info.query_context), c"sift agg run")?;
+        let gcx = pg_mcxt_create(0, Some(rcx), c"sift agg groups")?;
         ca::mark_ran(st, rcx, gcx)?;
         drop(qcx_guard);
         let rcx_guard = PgMcxtGuard::switch(rcx.as_ptr());
@@ -179,7 +177,12 @@ pub fn exec_run_rows(st: &SiftAggState, estate: &PgExecutorState) -> Result<(), 
                             if so == SSO_DONE {
                                 break;
                             }
-                            let pass_cx = pg_mcxt_create(0, sift_r3_mcxt_current(), c"sift agg star pass")?;
+                            let pass_cx = pg_mcxt_create(
+                                0,
+                                (sift_r3_mcxt_current()).cast::<sift_abi::HostMemCtx>().as_ref(),
+                                c"sift agg star pass",
+                            )?
+                            .as_ptr();
                             let _old_mcxt = PgMcxtGuard::switch(pass_cx);
                             let pres: Result<(), SiftError> = (|| {
                                 if so == SSO_SCAN {
@@ -236,17 +239,15 @@ pub fn exec_begin_setup(
         let paths =
             if nsources > 0 && (pg_list_len(crate::pg::planner_node(&p1.chain_or_operators.cast()))? as i32) > ndims {
                 super::misc::numeric_paths(
+                    query_cxt,
                     spec,
                     sift_pg_base::pg::borrow::PgIntList::from_raw(spec.exact_numeric_paths.cast()),
                 )?
             } else {
-                ptr::null_mut()
+                PgSet::EMPTY
             };
-        let has_paths = !paths.is_null();
-        if has_paths
-            && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0
-            && !ca::exact_paths(st, PgSet::from_raw(paths.cast()), 0)?
-        {
+        let has_paths = !paths.is_empty();
+        if has_paths && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 && !ca::exact_paths(st, paths, 0)? {
             ca::enter_source(true, st, None)?;
             return Ok((true, has_paths));
         }
@@ -350,10 +351,8 @@ pub fn exec_end_scan(st: &SiftAggState, s: &CSiftAggScanStats, ran: bool) -> Res
         if let Some(fb) = snap.pg_fallback {
             ca::node_op(NodeOp::End(fb))?;
         }
-        for item in crate::plan::node::pg_list_ptrs(n0.children.cast()) {
-            if let Some(ps) = PgRef::from_raw(item.cast()) {
-                ca::node_op(NodeOp::End(ps))?;
-            }
+        for ps in PgListRef::<PlanState>::from_raw(n0.children.cast()).iter().flatten() {
+            ca::node_op(NodeOp::End(ps))?;
         }
         for k in 0..snap.sources {
             ca::close_source(st, k)?;
@@ -411,12 +410,16 @@ pub fn exec_begin_star_and_tail(
             let p1 = snapshot::plan_details(n0.plan)?;
             let leader_reads = !(pg_gucs()?.flag3 && snap.parallel_aware && spec.par_strategy != 0);
             let mut children = [None; SIFT_STAR_MAX_DIMS];
-            let mut cps = n0.children;
+
             let ndims = ext.ndims.max(0) as usize;
             if ndims > SIFT_STAR_MAX_DIMS {
                 return Err(SiftError::invariant("a star join has more dimensions than the planner allows"));
             }
             if leader_reads {
+                let mut cps = PgListBuf::new_in(context(ptr::null_mut()));
+                for child in PgListRef::from_raw(n0.children.cast()).iter() {
+                    cps.push(child)?;
+                }
                 for (d, pl) in
                     sift_pg_base::pg::ast::list_iter_ptr::<Plan>(p1.chain_or_operators.cast()).take(ndims).enumerate()
                 {
@@ -428,9 +431,9 @@ pub fn exec_begin_star_and_tail(
                         eflags,
                     )?;
                     children[d] = Some(ia);
-                    cps = pg_lappend(cps.cast(), ia.as_ptr().cast())?;
+                    cps.push(Some(ia))?;
                 }
-                ca::custom_op(CustomOp::SetCustomPs(&*st.as_ptr().cast(), PgListRef::from_raw(cps.cast())))?;
+                ca::custom_op(CustomOp::SetCustomPs(&*st.as_ptr().cast(), cps.into_list()))?;
             }
             ca::star_init(leader_reads && ext.empty_reads == SAGG_EMPTY_FIRST, st, estate, &mut children)?;
             snapshot::star_budget_one_pass(st, snap.budget)?;
@@ -460,14 +463,17 @@ pub fn exec_register_arm(
 ) -> Result<(), SiftError> {
     unsafe {
         let spec = &*req_spec(ca::execution(st)?.spec)?.as_ptr();
-        let quals = pg_list_make2(PgRef::from_raw(spec.indexqual.cast()), PgRef::from_raw(spec.jsonqual.cast()))?;
-        let qnode = PgRef::from_raw(quals.cast()).ok_or_else(|| SiftError::invariant("missing qual list"))?;
+        let quals = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::list_in(
+            context(ptr::null_mut()),
+            &[PgRef::from_raw(spec.indexqual.cast()), PgRef::from_raw(spec.jsonqual.cast())],
+        )?;
+        let qnode = PgRef::from_raw(quals.as_ptr().cast()).ok_or_else(|| SiftError::invariant("missing qual list"))?;
         let text_ptr =
             ca::rewrite(false, false, false, true, qnode, PgListRef::NIL, RewriteSrc::None, 0, 0)?.cast::<c_char>();
         let sig =
             hash_bytes_seeded(opt_slice(text_ptr.cast::<u8>(), sift_pg_base::cstr::cstr_bytes(text_ptr).len()), 0);
-        pg_list_free(quals)?;
-        pg_free(text_ptr.cast());
+        sift_pg_base::pg::externs::list_free(quals.as_ptr().cast());
+        sift_pg_base::guard::free_opt(text_ptr);
         let parts_sig = if !spec.parts.is_empty() { snapshot::parts_signature(st)? } else { 0 };
         ca::explain_only(!ca::fuse_params(st, estate)?, st, estate, eflags, parts_sig, sig, raise_mask)?;
         ca::describe_scan(st, estate)

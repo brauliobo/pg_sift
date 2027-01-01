@@ -55,9 +55,15 @@ pub(crate) fn datum_size(val: u64, byval: bool, typlen: i16) -> Result<u64, Sift
 }
 
 #[inline]
-pub(crate) fn alloc_context(kind: u32, parent: Ptr, name: Ptr) -> Result<Ptr, SiftError> {
+pub fn alloc_context<'a>(
+    kind: u32,
+    parent: Option<sift_pg_base::pg::McxtRef<'a>>,
+    name: &'static core::ffi::CStr,
+) -> Result<sift_pg_base::pg::McxtRef<'a>, SiftError> {
+    let parent = parent.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
+    let name = name.as_ptr().cast_mut();
     unsafe {
-        Ok(match kind {
+        let child: *mut sift_abi::HostMemCtx = match kind {
             0 => c_try(|| sift_mem_allocset_create(parent.cast(), name.cast()))?.cast(),
             3 => c_try(|| sift_mem_allocset_exact_create(parent.cast(), name.cast()))?.cast(),
             5 => c_try(|| sift_pg_sys::pg::AllocSetContextCreateInternal(parent.cast(), name.cast(), 0, 1024, 8192))?
@@ -66,7 +72,8 @@ pub(crate) fn alloc_context(kind: u32, parent: Ptr, name: Ptr) -> Result<Ptr, Si
                 c_try(|| crate::hooks::sift_cache_create_context_in(parent.cast(), name.cast()))?.cast()
             }
             _ => c_try(|| crate::hooks::sift_cache_create_context(name.cast()))?.cast(),
-        })
+        };
+        child.as_ref().ok_or_else(|| SiftError::invariant("missing memory context"))
     }
 }
 

@@ -111,7 +111,7 @@ pub unsafe fn agg_mode_new(
     if !mode_type_countable(typid, collid, dc.flag2, sortop, tc.oid2, tc.oid3) {
         return Ok(ptr::null_mut());
     }
-    let mcx = pg_mcxt_create(0, cx, c"sift agg mode")?;
+    let mcx = pg_mcxt_create(0, unsafe { cx.cast::<sift_abi::HostMemCtx>().as_ref() }, c"sift agg mode")?.as_ptr();
     unsafe {
         let ss = ca::sort_support(McxtRef::from_raw(cx), collid, sortop)?;
         let meta = ModeMeta { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss.as_ptr().cast() };
@@ -234,7 +234,12 @@ pub(crate) unsafe fn osa_hold_impl(
             return Ok(());
         }
         let ginfo = ca::gen_info(GenInfoOp::Gen(&*agen.cast()))?;
-        let cx = pg_mcxt_create(0, ginfo.arg1.cast(), c"sift agg ordered-set inputs held")?;
+        let cx = pg_mcxt_create(
+            0,
+            (ginfo.arg1).cast::<sift_abi::HostMemCtx>().as_ref(),
+            c"sift agg ordered-set inputs held",
+        )?
+        .as_ptr();
         let cx_ref = McxtRef::from_raw(cx);
         cx_ref.switch(|| -> Result<(), SiftError> {
             let pairs = SpillFile::for_query()?;

@@ -1,6 +1,4 @@
-use crate::plan::node::{
-    BITOID, CASHOID, VARBITOID, ca, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out, rs_void,
-};
+use crate::plan::node::{BITOID, CASHOID, VARBITOID, ca, pg_alloc_cx, pg_mcxt_create, rs_out, rs_void};
 use crate::plan::spill::iter::RsGroupSpillIter;
 use crate::plan::spill::set::RsGroupSpill;
 use core::ffi::c_void;
@@ -35,12 +33,14 @@ pub struct RsGenKey<'a> {
 impl<'a> RsGenKey<'a> {
     pub(crate) fn new(cx: PgRef<'a, HostMemCtx>, typid: u32, collid: u32) -> Result<*mut Self, SiftError> {
         let cx_p = cx.as_ptr();
-        let finfos = pg_alloc_cx(cx_p, size_of::<Functions>(), align_of::<Functions>(), true)?.cast::<Functions>();
-        let tc = ca::type_info(typid, Some(unsafe { (&mut *finfos, &*cx_p) }))?;
-        let k = pg_alloc_cx(cx_p, size_of::<Self>(), align_of::<Self>(), true)?.cast::<Self>();
+        let context = unsafe { &*cx_p };
+        let finfos =
+            pg_alloc_cx(context, size_of::<Functions>(), align_of::<Functions>(), true)?.into_raw().cast::<Functions>();
+        let tc = ca::type_info(typid, Some(unsafe { (&mut *finfos, context) }))?;
+        let k = pg_alloc_cx(context, size_of::<Self>(), align_of::<Self>(), true)?.into_raw().cast::<Self>();
         // SAFETY: `cx_p` is a live PostgreSQL memory context and `k` is freshly allocated in it.
         let (tbl, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx_p, GenKeyTable::new()) }?;
-        let vcx = pg_mcxt_create(0, cx_p, c"sift generic key values")?;
+        let vcx = pg_mcxt_create(0, Some(context), c"sift generic key values")?.as_ptr();
         // SAFETY: `k` points to uninitialized space for one `RsGenKey`.
         unsafe {
             k.write(Self {
@@ -152,9 +152,9 @@ impl<'a> RsGenKey<'a> {
         unsafe {
             sift_r3_mcxt_delete(vcx.as_ptr());
             sift_pg_base::pg::externs::sift_rs_owned_drop(owned.as_ptr());
+            sift_pg_base::guard::free_opt(finfos.as_ptr());
+            sift_pg_base::guard::free_opt(k_ptr);
         }
-        pg_free(finfos.as_ptr().cast());
-        pg_free(k_ptr.cast());
     }
 }
 
@@ -237,14 +237,12 @@ pub fn spill_phase_visit(is_read: bool) {
 
 /* ---- 4. SiftGroupSpill public C-ABI entrypoints ---- */
 pub(super) type SpillContext<'a> = PgRef<'a, HostMemCtx>;
-pub(super) type Registration = ptr::NonNull<crate::plan::node::OwnedSlot>;
+pub(super) type Registration = ptr::NonNull<sift_abi::handles::SiftRsOwned>;
 
 unsafe extern "C" fn drop_gspill_cb(p: *mut c_void) {
-    // SAFETY: registered via `own_in_cx` with `Box::into_raw(RsGroupSpill)`.
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsGroupSpill<'_>>()) };
 }
 unsafe extern "C" fn drop_gspill_iter_cb(p: *mut c_void) {
-    // SAFETY: registered via `own_in_cx` with `Box::into_raw(RsGroupSpillIter)`.
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsGroupSpillIter<'_, '_>>()) };
 }
 pub unsafe extern "C" fn sift_gspill_new(
@@ -255,13 +253,13 @@ pub unsafe extern "C" fn sift_gspill_new(
     unsafe {
         rs_out(|| {
             let cur = sift_r3_mcxt_current();
-            let cxt = pg_mcxt_create(3, cur, c"group spill")?;
+            let cxt = pg_mcxt_create(3, cur.cast::<sift_abi::HostMemCtx>().as_ref(), c"group spill")?.as_ptr();
             let sp = Box::into_raw(RsGroupSpill::new(
                 &*shape,
                 PgRef::from_raw(cxt).ok_or_else(|| SiftError::invariant("missing group spill context"))?,
                 buffer_budget,
             ));
-            let slot = own_in_cx(cxt, sp.cast(), drop_gspill_cb)?;
+            let slot = sift_pg_base::pg::mcxt::register_owned_wrap(cxt, sp.cast(), drop_gspill_cb)?;
             (*sp).owner = Registration::new(slot);
             Ok(sp)
         })
@@ -303,7 +301,8 @@ pub fn gspill_iter_begin_res<'a, 'shape>(
     // SAFETY: `cxt` is the live spill memory context owned by `sp`.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
     let it = Box::leak(RsGroupSpillIter::begin(sp, budget, consume)?);
-    let slot = own_in_cx(cxt, ptr::from_mut(it).cast(), drop_gspill_iter_cb)?;
+    let slot =
+        unsafe { sift_pg_base::pg::mcxt::register_owned_wrap(cxt, ptr::from_mut(it).cast(), drop_gspill_iter_cb)? };
     it.owner = Registration::new(slot);
     Ok(NonNull::from(it))
 }
@@ -335,7 +334,9 @@ pub unsafe extern "C" fn sift_gspill_iter_end(it: *mut SiftGroupSpillIter) {
     // SAFETY: caller transfers ownership of `it` created by `gspill_iter_begin_res`.
     unsafe {
         (*it).close();
-        owned_drop((*it).owner.take().map_or(ptr::null_mut(), Registration::as_ptr));
+        if let Some(slot) = (*it).owner.take() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop(slot.as_ptr());
+        }
     }
 }
 pub unsafe extern "C" fn sift_gspill_free(sp: *mut sift_abi::handles::SiftGroupSpill) {
@@ -346,7 +347,7 @@ pub unsafe extern "C" fn sift_gspill_free(sp: *mut sift_abi::handles::SiftGroupS
         let cxt = s.cxt.as_ptr();
         s.close();
         if let Some(slot) = s.owner.take() {
-            owned_drop(slot.as_ptr());
+            sift_pg_base::pg::externs::sift_rs_owned_drop(slot.as_ptr());
         }
         sift_r3_mcxt_delete(cxt);
     }

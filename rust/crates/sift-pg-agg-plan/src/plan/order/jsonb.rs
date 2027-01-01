@@ -14,6 +14,7 @@ use sift_agg_vexpr::ast::{
 use sift_agg_vexpr::jsonb_order::{AggSpecReads, JsonOrderHost, JsonOrderPlanMeta, json_cast_order_ok};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::sys as pg;
@@ -134,7 +135,7 @@ impl OrderBridge<'_> {
         }
         // SAFETY: `self.1.rel` is a live `RelOptInfo`.
         let rinfos = unsafe { pg::pg_relopt_baserestrictinfo(self.1.rel.cast()) };
-        for ri in crate::plan::node::pg_list_ptrs(rinfos.cast()) {
+        for ri in crate::pg::planner_list(&rinfos.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let (_, clause, _, _, _) = self.ri_info(p, u64_p(ri))?;
             if has_jsonb(clause)? {
                 return Ok(true);

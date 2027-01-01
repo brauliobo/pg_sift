@@ -19,6 +19,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::backend_cell::StateCell;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg::{self as sys, PlanState};
 use sift_planner::join::shared_dim::{
@@ -854,7 +855,7 @@ pub fn sift_agg_shared_dim_open(
             h.id = out_id;
             h.cx = u64_p(cx);
         }
-        crate::plan::node::pg_mcxt_register(cx.cast(), shared_dim_forget, h_ptr)?;
+        sift_pg_base::pg::McxtRef::from_raw(cx.cast()).on_reset(shared_dim_forget, h_ptr.cast())?;
         Ok(h_ptr.cast())
     }
 }

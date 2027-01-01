@@ -11,7 +11,7 @@ use crate::plan::node::snapshot;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggState;
-use sift_abi::{HostMemCtx, HostSlot, PgExecutorState};
+use sift_abi::{HostSlot, PgExecutorState};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -57,8 +57,8 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut HostSlot {
                 rm = ca::outputs(st)?;
             }
             sift_pg_base::pg::executor::Slot::clear(slot)?;
-            let (_, _, ptm) = super::exec_slot_meta(&*n0.estate.cast(), slot, &*n0.context.cast())?;
-            let _mcxt = PgMcxtGuard::switch(ptm.cast::<HostMemCtx>());
+            let ptm = sift_pg_base::pg::executor::ExprScope::row_memory(&*n0.context.cast::<sift_abi::PgExprContext>());
+            let _mcxt = PgMcxtGuard::switch(ptm.as_ptr());
             let got = if let Some(rows) = rm.rows {
                 if rm.batched {
                     ca::next_row_op(false, false, st, Some(slot))?

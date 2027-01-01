@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_datum.c`).
 use crate::plan::bridge::support::{initialized_slot, output_slots};
+use sift_pg_base::pg::McxtOps as _;
 
 use crate::plan::node::ca;
 use core::ffi::{c_int, c_void};
@@ -12,8 +13,8 @@ use sift_host::SiftError;
 use super::{
     BOOLOID, BYTEAOID, CSiftInterval16, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID,
     SAGG_C_TEXT, SVD_EXTRACT, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL,
-    SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, agg_class,
-    base_type, pg_alloc_cx, rs_out, rs_void, text_bytes_equal,
+    SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID, TIMESTAMPOID, TIMESTAMPTZOID, agg_class, base_type,
+    pg_alloc_cx, rs_out, rs_void, text_bytes_equal,
 };
 use crate::hooks::sift_vx_strview;
 use sift_abi::ffi::CSiftI128;
@@ -69,7 +70,7 @@ pub fn toast_raw_size(d: usize) -> Result<usize, SiftError> {
 }
 
 #[inline]
-fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
+fn detoast_packed(d: usize) -> Result<CSiftStrView, SiftError> {
     #[cfg(target_endian = "little")]
     if d != 0 {
         // SAFETY: `d` is a valid non-null PG varlena `Datum` pointer.
@@ -79,16 +80,16 @@ fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
             if (b0 & 0x01) != 0 {
                 if b0 != 0x01 {
                     let total = u32::from(b0 >> 1);
-                    return Ok((p.add(1), total.saturating_sub(1)));
+                    return Ok(sift_vx_strview(p.add(1), total.saturating_sub(1)));
                 }
             } else if (b0 & 0x03) == 0 {
                 let total = p.cast::<u32>().read_unaligned() >> 2;
-                return Ok((p.add(4), total.saturating_sub(4)));
+                return Ok(sift_vx_strview(p.add(4), total.saturating_sub(4)));
             }
         }
     }
     let (ptr, len) = ca::detoast_text(d as u64)?;
-    Ok((ptr.cast::<u8>(), len))
+    Ok(unsafe { sift_vx_strview(ptr.cast(), len) })
 }
 
 pub(crate) fn integer_datum(x: i64, typid: u32, scale: i32) -> Result<usize, SiftError> {
@@ -121,7 +122,9 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 let bytes = sv.as_bytes();
                 if typid == BYTEAOID {
                     let total = 4 + bytes.len();
-                    let b = pg_alloc_cx(ptr::null_mut(), total, 4, false)?.cast::<u8>();
+                    let b = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), total, 4, false)?
+                        .into_raw()
+                        .cast::<u8>();
                     let hdr = (total as u32) << 2;
 
                     ptr::write_unaligned(b.cast::<u32>(), hdr);
@@ -136,7 +139,9 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             }
             SVEC_UUID => {
                 let u = *initialized_slot(v.data_mut_ptr().cast::<CSiftUuid16>(), idx);
-                let out = pg_alloc_cx(ptr::null_mut(), 16, 4, false)?.cast::<u8>();
+                let out = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), 16, 4, false)?
+                    .into_raw()
+                    .cast::<u8>();
                 let mut raw = [0u8; 16];
                 raw[..8].copy_from_slice(&u.hi.to_be_bytes());
                 raw[8..].copy_from_slice(&u.lo.to_be_bytes());
@@ -145,7 +150,9 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             }
             SVEC_INTERVAL => {
                 let iv = *initialized_slot(v.data_mut_ptr().cast::<CSiftInterval16>(), idx);
-                let out = pg_alloc_cx(ptr::null_mut(), 16, 8, false)?.cast::<CSiftInterval16>();
+                let out = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), 16, 8, false)?
+                    .into_raw()
+                    .cast::<CSiftInterval16>();
                 ptr::write_unaligned(out, iv);
                 Ok(out as usize)
             }
@@ -161,37 +168,27 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
     }
 }
 
-pub(crate) fn result_put_res(typid: u32, data: *mut u8, r: u16, d: usize) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
-    unsafe {
-        let idx = usize::from(r);
-        match typid {
-            INT2OID => {
-                ptr::write_unaligned(data.cast::<i64>().add(idx), i64::from(d as i16));
-            }
-            INT4OID | DATEOID => {
-                ptr::write_unaligned(data.cast::<i64>().add(idx), i64::from(d as i32));
-            }
-            BOOLOID => {
-                ptr::write_unaligned(data.cast::<i64>().add(idx), i64::from((d & 0xff) != 0));
-            }
-            INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
-                ptr::write_unaligned(data.cast::<i64>().add(idx), d as i64);
-            }
-            FLOAT4OID => {
-                ptr::write_unaligned(data.cast::<f64>().add(idx), f4_datum_wide(d));
-            }
-            FLOAT8OID => {
-                ptr::write_unaligned(data.cast::<f64>().add(idx), f64::from_bits(d as u64));
-            }
-            _ => {
-                let (p, len) = detoast_packed(d)?;
-                let value = sift_vx_strview(p, len);
-                output_slots(data.cast::<CSiftStrView>(), idx + 1)[idx].write(value);
-            }
+pub(crate) fn result_put_res<'a>(
+    typid: u32,
+    d: usize,
+    cell: impl FnOnce(usize) -> &'a mut [core::mem::MaybeUninit<u8>],
+) -> Result<(), SiftError> {
+    let bits = match typid {
+        INT2OID => i64::from(d as i16) as u64,
+        INT4OID | DATEOID => i64::from(d as i32) as u64,
+        BOOLOID => u64::from((d & 0xff) != 0),
+        INT8OID | TIMESTAMPOID | TIMESTAMPTZOID | FLOAT8OID => d as u64,
+        FLOAT4OID => f4_datum_wide(d).to_bits(),
+        _ => {
+            let view = detoast_packed(d)?;
+            let out = cell(size_of::<CSiftStrView>());
+            assert_eq!(out.len(), size_of::<CSiftStrView>());
+            unsafe { out.as_mut_ptr().cast::<CSiftStrView>().write_unaligned(view) };
+            return Ok(());
         }
-        Ok(())
-    }
+    };
+    cell(size_of::<u64>()).write_copy_of_slice(&bits.to_ne_bytes());
+    Ok(())
 }
 
 /// Checks `sift_agg_type_native`.
@@ -321,7 +318,7 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
             match vec.ty() {
                 SVEC_STRVIEW => {
                     let cp = datum_copy_cur(d, false, -1)?;
-                    result_put_res(TEXTOID, vec.data_mut_ptr().cast(), n as u16, cp)?;
+                    output_slots(vec.data_mut_ptr().cast::<CSiftStrView>(), idx + 1)[idx].write(detoast_packed(cp)?);
                 }
                 SVEC_I32 => {
                     let val = if bt == INT2OID { i32::from(d as i16) } else { d as i32 };
@@ -372,7 +369,11 @@ pub extern "C" fn sift_agg_result_vec_type(typid: u32) -> u32 {
 /// `data` must point to a writable array of the appropriate element type covering row `r`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_result_put(typid: u32, data: *mut c_void, r: u16, d: usize) {
-    rs_void(|| result_put_res(typid, data.cast(), r, d));
+    rs_void(|| {
+        result_put_res(typid, d, |width| unsafe {
+            crate::guard::opt_slice_mut(data.byte_add(usize::from(r) * width).cast(), width)
+        })
+    });
 }
 fn f4_datum_wide(d: usize) -> f64 {
     sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))

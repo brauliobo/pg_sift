@@ -16,6 +16,7 @@ use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec, CSiftVecParts};
 use sift_pg_base::backend_cell::StateCell;
 use sift_pg_base::guard;
+use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_sys::pg as sys;
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
@@ -156,7 +157,7 @@ fn batch_register(
 ) -> Result<(), SiftError> {
     if batch_reg_insert(estate, ps, kind, source, ctx) {
         let qcx = join_host::structs::tail::executor(planner_node(&estate.as_ptr().cast()), 0)?.0;
-        crate::plan::node::pg_mcxt_register(qcx.cast(), batch_reg_forget, estate.as_ptr().cast())?;
+        unsafe { sift_pg_base::pg::McxtRef::from_raw(qcx.cast()).on_reset(batch_reg_forget, estate.as_ptr().cast())? };
     }
     Ok(())
 }

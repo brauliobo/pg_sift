@@ -223,7 +223,7 @@ pub unsafe fn dim_test_open_inner(
             PgRef::from_raw(params.as_ptr().cast()),
             &mut need_main_dim,
         )?;
-        let mut on_specs = crate::plan::node::pg_list_ptrs(on_list.as_ptr().cast());
+        let mut on_specs = on_list.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>());
         let mut lookups = Vec::with_capacity(nlookups);
         for li in 0..nlookups {
             let mut lk = DimTestLookup::new();
