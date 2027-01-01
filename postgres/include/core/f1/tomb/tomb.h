@@ -77,6 +77,12 @@ StaticAssertDecl(offsetof(SiftTomb, key) == 0, "SiftTomb.key at offset 0");
 StaticAssertDecl(offsetof(SiftTomb, xid) == 8, "SiftTomb.xid at offset 8");
 StaticAssertDecl(offsetof(SiftTomb, succ) == 16, "SiftTomb.succ at offset 16");
 StaticAssertDecl(offsetof(SiftTomb, kind) == 24, "SiftTomb.kind at offset 24");
+typedef struct SiftTombArray
+{
+	SiftTomb   *ptr;
+	uint32		len;
+	uint32		cap;
+} SiftTombArray;
 typedef struct SiftTombLog
 {
 	MemoryContext cxt;
@@ -100,12 +106,8 @@ typedef struct SiftTombLog
 	bool		keys_cover;		/* the header covers it (a log written by 4.2.1 does not: sift_tomb_rewrite writes a header that does) */
 	uint32		seqbase;		/* the entries of the logs read before the current one, which only follows them (tomb_follow) */
 	bool		followed;
-	SiftTomb   *ents;			/* sorted by (key, seq): the bulk of the log */
-	uint32		nents;
-	uint32		capents;
-	SiftTomb   *recent;			/* sorted likewise: entries synced since the last merge into ents (small, cheap to insert into) */
-	uint32		nrecent;
-	uint32		caprecent;
+	SiftTombArray ents;
+	SiftTombArray recent;
 	uint64		dvecs;			/* the deletion records (core/f1/tomb/tomb.h) read so far, and the oldest transaction among them: a read of the records asks the commit log of that one first */
 	TransactionId dv_oldest;
 	uint64		foldable;		/* the marks a fold could clear when they were last counted (col/f1/maint/fold.c): a floor until the log is read again, since entries are added and only become clearable */

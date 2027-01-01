@@ -655,8 +655,8 @@ typedef struct CmTestTombInfo {
 CmTestTombInfo sift_cm_test_tomb_info(void *p1) {
 	CmTestTombInfo result = {0};
 	SiftTombLog *log = p1;
-	(result.entries = log ? log->ents : NULL), (result.recent = log ? log->recent : NULL),
-		(result.nentries = log ? log->nents : 0), (result.nrecent = log ? log->nrecent : 0);
+	(result.entries = log ? log->ents.ptr : NULL), (result.recent = log ? log->recent.ptr : NULL),
+		(result.nentries = log ? log->ents.len : 0), (result.nrecent = log ? log->recent.len : 0);
 	result.generation = log ? log->gen : 0;
 	return result;
 }
