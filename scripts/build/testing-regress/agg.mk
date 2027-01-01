@@ -10,6 +10,7 @@ TESTING_REGRESS += agg/antijoin_3vl_scalar_subq
 TESTING_REGRESS += agg/arm_eligibility_cohorts
 TESTING_REGRESS += agg/array/image_native
 TESTING_REGRESS += agg/array/not
+TESTING_REGRESS += agg/array_item_types
 TESTING_REGRESS += agg/bitmap_filter_prune_bridge
 TESTING_REGRESS += agg/bool_column_key
 TESTING_REGRESS += agg/bridges

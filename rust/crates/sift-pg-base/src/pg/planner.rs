@@ -233,6 +233,36 @@ pub fn set_subroot(rel: PgRef<'_, sys::RelOptInfo>, subroot: Root<'_>) {
     unsafe { (*raw(rel)).subroot = raw(subroot) }
 }
 
+#[derive(Debug)]
+pub struct ArrayValues {
+    pub values: *mut sys::Datum,
+    pub nulls: *mut bool,
+    pub count: c_int,
+    pub len: c_int,
+    pub by_value: bool,
+}
+
+/// The element datums and null flags live in the current PostgreSQL context.
+/// Pass-by-reference datums borrow the detoasted array.
+pub fn deconstruct(array: PgRef<'_, sys::ArrayType>) -> Result<ArrayValues, SiftError> {
+    // SAFETY: the live array carries its own element type. PostgreSQL fills both buffers.
+    Ok(guard(|| unsafe {
+        let kind = (*array.as_ptr()).elemtype;
+        let (mut len, mut by_value, mut align) = (0, false, 0);
+        sys::get_typlenbyvalalign(kind, &raw mut len, &raw mut by_value, &raw mut align);
+        let (mut values, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
+        let len = c_int::from(len);
+        sys::deconstruct_array(raw(array), kind, len, by_value, align, &raw mut values, &raw mut nulls, &raw mut count);
+        ArrayValues { values, nulls, count, len, by_value }
+    })?)
+}
+
+/// # Safety
+/// The datum must be a live PostgreSQL array in the current context.
+pub unsafe fn array_values(value: sys::Datum) -> Result<ArrayValues, SiftError> {
+    unsafe { deconstruct(live(guard(|| sys::pg_detoast_datum(sys::DatumGetPointer(value)))?)?) }
+}
+
 pub fn array_len(array: PgRef<'_, sys::ArrayType>) -> Result<i32, SiftError> {
     // SAFETY: the dimensions of an array follow its header.
     Ok(guard(|| unsafe { sys::ArrayGetNItems((*array.as_ptr()).ndim, array.as_ptr().add(1).cast()) })?)
@@ -425,56 +455,48 @@ pub fn sampled_entries(
     limit: f64,
 ) -> Result<f64, SiftError> {
     // SAFETY: the planner holds a lock on the table, and the array is live.
-    Ok(guard(|| unsafe {
-        if !sys::ActiveSnapshotSet() || samples <= 0 {
-            return cutoff;
+    unsafe {
+        if samples <= 0 || !guard(|| sys::ActiveSnapshotSet())? {
+            return Ok(cutoff);
         }
-        let lock = sys::AccessShareLock;
-        let (kind, mut values, mut nulls, mut count) =
-            (sys::lookup_type_cache((*keys.as_ptr()).elemtype, 0), ptr::null_mut(), ptr::null_mut(), 0);
-        sys::deconstruct_array(
-            raw(keys),
-            (*kind).type_id,
-            c_int::from((*kind).typlen),
-            (*kind).typbyval,
-            (*kind).typalign,
-            &raw mut values,
-            &raw mut nulls,
-            &raw mut count,
-        );
-        if count <= 0 {
-            return 0.0;
-        }
-        let (heap, index) = (sys::table_open(relid, sys::NoLock), sys::index_open(index, lock));
-        let scan = version::begin_index_scan(heap, index, sys::GetActiveSnapshot(), 1);
-        let mut entries = 0.0;
-        for sample in 0..i64::from(samples) {
-            let at = ((2 * sample + 1) * i64::from(count) / (2 * i64::from(samples))) as usize;
-            if entries > limit || *nulls.add(at) {
-                continue;
+        let ArrayValues { values, nulls, count, .. } = deconstruct(keys)?;
+        Ok(guard(|| {
+            let lock = sys::AccessShareLock;
+            if count <= 0 {
+                return 0.0;
             }
-            let mut key = MaybeUninit::<sys::ScanKeyData>::zeroed();
-            let equal = sys::BTEqualStrategyNumber as u16;
-            let function = sys::get_opcode(operator);
-            sys::ScanKeyEntryInitialize(
-                key.as_mut_ptr(),
-                0,
-                1,
-                equal,
-                (*kind).type_id,
-                collation,
-                function,
-                *values.add(at),
-            );
-            sys::index_rescan(scan, key.as_mut_ptr(), 1, ptr::null_mut(), 0);
-            while entries <= limit && !sys::index_getnext_tid(scan, sys::ScanDirection::ForwardScanDirection).is_null()
-            {
-                entries += 1.0;
+            let (heap, index) = (sys::table_open(relid, sys::NoLock), sys::index_open(index, lock));
+            let scan = version::begin_index_scan(heap, index, sys::GetActiveSnapshot(), 1);
+            let mut entries = 0.0;
+            for sample in 0..i64::from(samples) {
+                let at = ((2 * sample + 1) * i64::from(count) / (2 * i64::from(samples))) as usize;
+                if entries > limit || *nulls.add(at) {
+                    continue;
+                }
+                let mut key = MaybeUninit::<sys::ScanKeyData>::zeroed();
+                let equal = sys::BTEqualStrategyNumber as u16;
+                let function = sys::get_opcode(operator);
+                sys::ScanKeyEntryInitialize(
+                    key.as_mut_ptr(),
+                    0,
+                    1,
+                    equal,
+                    (*keys.as_ptr()).elemtype,
+                    collation,
+                    function,
+                    *values.add(at),
+                );
+                sys::index_rescan(scan, key.as_mut_ptr(), 1, ptr::null_mut(), 0);
+                while entries <= limit
+                    && !sys::index_getnext_tid(scan, sys::ScanDirection::ForwardScanDirection).is_null()
+                {
+                    entries += 1.0;
+                }
             }
-        }
-        sys::index_endscan(scan);
-        sys::index_close(index, lock);
-        sys::table_close(heap, sys::NoLock);
-        if entries > limit { cutoff } else { entries * f64::from(count) / f64::from(samples) }
-    })?)
+            sys::index_endscan(scan);
+            sys::index_close(index, lock);
+            sys::table_close(heap, sys::NoLock);
+            if entries > limit { cutoff } else { entries * f64::from(count) / f64::from(samples) }
+        })?)
+    }
 }

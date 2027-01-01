@@ -1,3 +1,4 @@
+9	block	constant_array
 12	block	extract_left_key
 8	block	has_extern_param
 8	block	has_param_tree
@@ -131,7 +132,6 @@
 8	fn	arms_restore_rs
 10	fn	array_query_finish
 11	fn	array_query_step
-3	fn	array_values
 30	fn	asof_plan_path
 3	fn	ast_copy
 9	fn	ast_copy_3
@@ -193,7 +193,6 @@
 2	fn	cte
 4	fn	cte_info
 5	fn	cte_targetlist_may_raise
-7	fn	deconstruct_array_datum
 8	fn	deep_mutate
 11	fn	deep_query_fallback
 3	fn	default
@@ -549,9 +548,7 @@
 5	fn	try_expr_children_fast
 7	fn	two_inner_raises
 10	fn	type_class
-2	fn	type_layout
-2	fn	type_layout
-2	fn	type_layout
+3	fn	type_layout
 2	fn	type_scale
 3	fn	un_chunk_flush_cb
 4	fn	unfiltered_aggregate_kind
@@ -577,7 +574,6 @@
 1	sql	Create a columnar index: CREATE INDEX ON <table> USING sift_
 1	sql	Create or identify a covering Format 2 sift_col index, bind
 7	struct	ApArrayInfo
-5	struct	ApArrayValues
 13	struct	ApCteColumns
 16	struct	ApCteHost
 15	struct	ApCtePredicate

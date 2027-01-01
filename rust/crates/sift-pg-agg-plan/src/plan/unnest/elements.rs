@@ -19,10 +19,10 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    cb_finish, deconstruct_array_datum, expr_collation, expr_input_collation, expr_type, expr_typmod, get_element_type,
-    get_opcode, get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth, list_nth_cell_ptr_addr,
-    make_const, make_string_cstr, make_var, mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals,
-    strip_relabel, text_datum_to_cstr,
+    cb_finish, expr_collation, expr_input_collation, expr_type, expr_typmod, get_element_type, get_opcode,
+    get_typlenbyvalalign, lappend, list_first, list_len, list_make1, list_nth, list_nth_cell_ptr_addr, make_const,
+    make_string_cstr, make_var, mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel,
+    text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, rel_info};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -98,23 +98,20 @@ fn const_values(c_ptr: *mut sift_abi::PgNode, scalar: bool, elem: u32) -> Result
     if ainfo.i32s[0] != 1 || ainfo.u32s[0] != elem {
         return Ok(ptr::null_mut());
     }
-    let (dec, len, byval) = deconstruct_array_datum(ainfo.arg0, elem)?;
-    let n = dec.i32s[0];
+    let dec = sift_pg_base::pg::planner::deconstruct(unsafe { sift_pg_base::pg::planner::live(ainfo.arg0)? })?;
+    let n = dec.count;
     if n == 0 || n as usize > SIFT_AGG_XPARTS {
         return Ok(ptr::null_mut());
     }
     let (el, nl) = unsafe {
-        (
-            crate::guard::opt_slice::<u64>(dec.arg0.cast(), n as usize),
-            crate::guard::opt_slice(dec.arg1.cast::<bool>(), n as usize),
-        )
+        (crate::guard::opt_slice::<u64>(dec.values.cast(), n as usize), crate::guard::opt_slice(dec.nulls, n as usize))
     };
     let mut out = ptr::null_mut();
     for (&is_null, &val) in nl.iter().zip(el) {
         if is_null {
             return Ok(ptr::null_mut());
         }
-        let mc = make_const(elem, -1, 0, i32::from(len), val, false, byval)?;
+        let mc = make_const(elem, -1, 0, dec.len, val, false, dec.by_value)?;
         out = lappend(out, mc)?;
     }
     Ok(out.cast())

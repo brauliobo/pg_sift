@@ -368,14 +368,6 @@ pub(crate) fn collation_is_det_try(collid: u32) -> Result<bool, sift_host::SiftE
     let c = unsafe { pg::get_collation_isdeterministic(u64::from(collid)) }?;
     Ok(c != 0)
 }
-pub(crate) unsafe fn deconstruct_text_array_try(
-    arg: usize,
-    vals: *mut *mut usize,
-    nulls: *mut *mut bool,
-    n: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::deconstruct_array_builtin(arg as u64, vals.cast(), nulls.cast(), n.cast()) }
-}
 pub(crate) unsafe fn text_datum_slice_try(d: usize) -> Result<(*const c_char, u32), SiftError> {
     let c = pg::run(|err| unsafe { pg::raw::datum_get_text_pp(d as u64, err) })?;
     Ok((c.0.cast(), c.1 as u32))

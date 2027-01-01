@@ -344,17 +344,6 @@ impl requests::Array {
                 r.u32s[0] = a.element as u32;
                 r.arg0 = a.array;
             }
-            1 => {
-                let a = pg::array_values(
-                    r.arg0,
-                    u64::from(r.u32s[0]),
-                    i64::from(r.i32s[1]),
-                    i64::from(r.i32s[2]),
-                    i64::from(r.i32s[3]),
-                )?;
-                [r.arg0, r.arg1] = [a.values, a.nulls];
-                r.i32s[0] = a.count as i32;
-            }
             2 | 3 => {
                 if k == 2 {
                     let n = pg::exact_integer(r.arg0)?;

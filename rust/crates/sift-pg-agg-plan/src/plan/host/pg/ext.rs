@@ -170,14 +170,6 @@ pub(crate) struct ApArrayInfo {
 pg_call!(array_info, sift_ap_array_info, (value:u64), ApArrayInfo);
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct ApArrayValues {
-    pub(crate) values: Ptr,
-    pub(crate) nulls: Ptr,
-    pub(crate) count: i64,
-}
-pg_call!(array_values, sift_ap_array_values, (array:Ptr, ty:u64, len:i64, byval:i64, align:i64), ApArrayValues);
-#[repr(C)]
-#[derive(Default)]
 pub(crate) struct ApEvaluation {
     pub(crate) ok: u64,
     pub(crate) node: Ptr,

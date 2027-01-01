@@ -335,7 +335,6 @@ leaves! {
     status parallel_context = sift_pg_f1_parallel_context(args: *mut c_void, flag: bool) -> ();
     result parallel_scan = sift_pg_f1_parallel_scan(ptr: *mut sift_abi::HostSnap, ptr2: *const SiftF1Scan, cohort: *mut SiftAggFuseCohort, ptr3: *const SiftAggScanArm, ptr4: *mut HostRel, heap: *mut HostRel, keys: u64, nkeys: i64) -> ();
     result get_collation_isdeterministic = sift_pg_f1_get_collation_isdeterministic(collid: u64) -> (out_result: u64);
-    result deconstruct_array_builtin = sift_pg_f1_deconstruct_array_builtin(arg: u64, vals: *mut u64, nulls: *mut bool, ptr: *mut i32) -> ();
     status datum_get_text_pp = sift_pg_f1_datum_get_text_pp(value: u64) -> (out_ptr: *mut c_char, out_value2: u64);
     result text_datum_get_cstring = sift_pg_f1_text_datum_get_cstring(value: u64) -> (out_result: *mut c_char);
     result key_leaf = sift_pg_f1_key_leaf(indexoid: u64, attno: i64, name: *mut c_char) -> (out_result: u64);

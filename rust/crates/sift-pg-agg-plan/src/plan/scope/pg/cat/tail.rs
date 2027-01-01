@@ -273,9 +273,8 @@ pub fn array_sort_keys(a: u64, b: u64, value0: *mut sift_abi::PgNode, value1: u6
 
         let ap = pg::array_info(b)?;
         let arr = ap.array;
-        let ety = ap.element;
         let nitems = ap.count as usize;
-        let da = crate::plan::host::inlines::array_elements(arr, ety)?;
+        let da = sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(arr)?)?;
         let elems = da.values.cast::<u64>();
         let nulls = da.nulls.cast::<bool>();
         let ne = da.count as usize;
@@ -369,16 +368,6 @@ pub fn relation_attr(a: *mut sift_abi::PgNode, value0: u64) -> Result<(u64, u64,
     let mut ra = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(ra, scope_catalog, u = [1], i = [1], p = [a])?;
     Ok((tid, ta.len as u64, u64::from(ta.byval != 0) | ((ta.align & 0xFF) << 8), ra.type_id))
-}
-pub fn type_layout(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let ap = pg::type_layout(a as u32)?;
-    Ok((ap.len as u64, ap.byval, ap.align))
-}
-pub fn array_values(a: u64, value0: u64, value1: u64, value2: u64, value3: u64) -> Result<(u64, u64, u64), SiftError> {
-    let ap = pg::array_info(a)?;
-    let arr = ap.array;
-    let da = pg::array_values(arr, value0, value1 as i64, i64::from(value2 != 0), value3 as i64)?;
-    Ok((da.count as u64, (da.values) as usize as u64, (da.nulls) as usize as u64))
 }
 pub fn column_statistics(a: u64, value0: u64, value1: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];

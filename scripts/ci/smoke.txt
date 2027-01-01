@@ -4,6 +4,7 @@ col/scan/rescan_keep
 col/f2/scope_map_cic
 col/dv/oracle
 bm25/sift_basic
+agg/array_item_types
 agg/parity_core_dual
 agg/parity_jsonb_dual
 agg/parity_scope_dual

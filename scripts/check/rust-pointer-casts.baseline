@@ -154,7 +154,7 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/periods/rows.rs	8
 rust/crates/sift-pg-agg-plan/src/plan/scope/periods/search.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/scope/periods/series.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/mod.rs	13
-rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/tail.rs	15
+rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/tail.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat_ops.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat_walk.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/exec.rs	11
@@ -167,7 +167,7 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/plan_path/mod.rs	30
 rust/crates/sift-pg-agg-plan/src/plan/scope/plan_path/path.rs	22
 rust/crates/sift-pg-agg-plan/src/plan/scope/route_plan/mod.rs	31
 rust/crates/sift-pg-agg-plan/src/plan/scope/route_plan/plan.rs	20
-rust/crates/sift-pg-agg-plan/src/plan/scope/scan/exec.rs	35
+rust/crates/sift-pg-agg-plan/src/plan/scope/scan/exec.rs	33
 rust/crates/sift-pg-agg-plan/src/plan/scope/scan/mod.rs	20
 rust/crates/sift-pg-agg-plan/src/plan/scope/scan_weights.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/scope/union/mod.rs	5

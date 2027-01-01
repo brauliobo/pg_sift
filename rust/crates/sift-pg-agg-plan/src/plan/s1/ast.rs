@@ -181,10 +181,10 @@ pub struct ArrayInfo {
 pub fn array_info(a0: u64) -> Result<ArrayInfo, SiftError> {
     let ap = pg::array_info(a0)?;
     let (arr, et) = (ap.array, ap.element);
-    let da = crate::plan::host::inlines::array_elements(arr, et)?;
+    let da = sift_pg_base::pg::planner::deconstruct(unsafe { sift_pg_base::pg::planner::live(arr)? })?;
     Ok(ArrayInfo {
-        values: da.values,
-        nulls: da.nulls,
+        values: da.values.cast(),
+        nulls: da.nulls.cast(),
         count: da.count as u32 as usize,
         elem_type: et as u32,
         array: arr,

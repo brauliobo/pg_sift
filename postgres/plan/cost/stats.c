@@ -608,13 +608,6 @@ AP_PG_CALL(sift_ap_expanded, (uint64 value, uint64 *out, SiftErrBuf *err), *out=
 AP_PG_CALL(sift_ap_numeric, (int64 value, uint64 *out, SiftErrBuf *err), *out=NumericGetDatum(int64_to_numeric(value)))
 AP_PG_CALL(sift_ap_array_info, (uint64 value, ApArrayInfo *out, SiftErrBuf *err),
 	ArrayType *ar=DatumGetArrayTypeP(value); *out=(ApArrayInfo){ar,ARR_ELEMTYPE(ar),ARR_NDIM(ar),ArrayGetNItems(ARR_NDIM(ar),ARR_DIMS(ar)),array_contains_nulls(ar)})
-AP_PG_CALL(sift_ap_array_values,
-		   (void *array, uint64 ty, int64 len, int64 byval, int64 align, ApArrayValues *out, SiftErrBuf *err),
-		   int n;
-		   Datum * values;
-		   bool *nulls;
-		   deconstruct_array(array, ty, len, byval, align, &values, &nulls, &n);
-		   *out = (ApArrayValues){values, nulls, n})
 AP_PG_CALL(sift_ap_construct_array, (void *values, void *nulls, uint64 ty, uint64 layout, int64 count, int64 len, void **out, SiftErrBuf *err),
 	int			dims = (int) count, lbs = 1;
 	*out = nulls != NULL ? construct_md_array((Datum *) values, (bool *) nulls, 1, &dims, &lbs, (Oid) ty, (int) len, (layout & 1) != 0, (char) (layout >> 8))

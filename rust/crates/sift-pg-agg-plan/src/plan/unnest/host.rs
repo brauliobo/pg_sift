@@ -75,7 +75,7 @@ pub(crate) mod requests {
     request!(PlanAction { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(Allocate { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
     request!(Datum { arg0: *mut sift_abi::PgNode, u64s: [u64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(Array { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], i64s: [i64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
+    request!(Array { arg0: *mut sift_abi::PgNode, u64s: [u64;4], i64s: [i64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(VectorExpr { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(PipeExec { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, i32s: [i32;8] });
     request!(TupleExec { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, arg5: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
@@ -195,20 +195,6 @@ pub fn ast_set_lhs(kind: i32, node: *mut sift_abi::PgNode, val: *mut sift_abi::P
     sr.arg1 = val;
     sr.execute(36)?;
     Ok(())
-}
-pub(crate) fn deconstruct_array_datum(
-    arr_ptr: *mut sift_abi::PgNode,
-    elem_oid: u32,
-) -> Result<(requests::Array, i16, bool), SiftError> {
-    let (len, byval, align) = get_typlenbyvalalign(elem_oid)?;
-    let mut dr = requests::Array::default();
-    dr.i32s[0] = 1;
-    dr.i32s[1] = i32::from(len);
-    dr.i32s[2] = i32::from(byval);
-    dr.i32s[3] = i32::from(align as u8);
-    dr.u32s[0] = elem_oid;
-    dr.arg0 = arr_ptr;
-    Ok((dr.execute()?, len, byval))
 }
 #[inline]
 pub fn jb_iter_init(container: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {

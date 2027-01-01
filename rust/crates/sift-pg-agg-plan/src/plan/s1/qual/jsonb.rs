@@ -446,9 +446,8 @@ pub fn const_value(a0: *mut sift_abi::PgNode, i1: i64) -> Result<(u64, u64, u64)
 
         out[0] = {
             let cv = read::const_value(a0);
-            let ap = pg::array_info(cv)?;
-            let da = pg::array_values(ap.array, 25, -1, 0, b'i' as i64)?;
-            let n = da.count;
+            let da = sift_pg_base::pg::planner::array_values(cv as usize)?;
+            let n = i64::from(da.count);
             if i1 < 0 || i1 >= n {
                 return {
                     out[0] = 0;

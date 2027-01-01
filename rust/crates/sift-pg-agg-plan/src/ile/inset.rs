@@ -27,8 +27,7 @@ pub unsafe extern "C" fn sift_agg_inset_index(keep: *mut sift_abi::HostMemCtx, s
     ile_pg_entry!((), { unsafe { inset_index_impl(keep, s) } })
 }
 pub(super) unsafe fn array<'p>(value: u64) -> Result<PgRef<'p, sys::ArrayType>, SiftError> {
-    let data = sift_pg_base::pg::guard(|| unsafe { sys::pg_detoast_datum(sys::DatumGetPointer(value as usize)) })?;
-    unsafe { planner::live(data) }
+    unsafe { planner::live(sift_pg_base::pg::guard(|| sys::pg_detoast_datum(sys::DatumGetPointer(value as usize)))?) }
 }
 
 pub(super) unsafe fn array_count(value: u64) -> Result<i32, SiftError> {
@@ -40,27 +39,19 @@ pub(super) unsafe fn array_count(value: u64) -> Result<i32, SiftError> {
     Ok(count)
 }
 
-fn deconstruct(
-    array: PgRef<'_, sys::ArrayType>,
-    elems: &mut *mut usize,
-    nulls: &mut *mut bool,
-    n: &mut c_int,
-) -> Result<(), SiftError> {
-    let (mut len, mut by_val, mut align) = (0, false, 0);
-    Ok(sift_pg_base::pg::guard(|| unsafe {
-        let kind = (*array.as_ptr()).elemtype;
-        sys::get_typlenbyvalalign(kind, &mut len, &mut by_val, &mut align);
-        sys::deconstruct_array(array.as_ptr(), kind, len.into(), by_val, align, elems, nulls, n);
-    })?)
-}
-
 pub unsafe extern "C" fn sift_agg_array_elems(
     a: *mut c_void,
     elems: *mut *mut usize,
     nulls: *mut *mut bool,
     n: *mut c_int,
 ) {
-    ile_pg_entry!((), { unsafe { deconstruct(planner::live(a)?, &mut *elems, &mut *nulls, &mut *n) } })
+    ile_pg_entry!((), {
+        unsafe {
+            let data = planner::deconstruct(planner::live(a)?)?;
+            (*elems, *nulls, *n) = (data.values, data.nulls, data.count);
+            Ok(())
+        }
+    })
 }
 pub(super) enum Binding {
     Unknown,
@@ -127,8 +118,7 @@ unsafe fn array_ints_impl(
             _ => return Ok(None),
         };
         let array = array(d)?;
-        let (mut el, mut nl, mut cnt) = (ptr::null_mut(), ptr::null_mut(), 0);
-        deconstruct(array, &mut el, &mut nl, &mut cnt)?;
+        let planner::ArrayValues { values: el, nulls: nl, count: cnt, .. } = planner::deconstruct(array)?;
         let v = pg_alloc_in(keep, (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
         let mut out = 0usize;
         let (el_s, nl_s) = (opt_slice(el, cnt.max(0) as usize), opt_slice(nl, cnt.max(0) as usize));

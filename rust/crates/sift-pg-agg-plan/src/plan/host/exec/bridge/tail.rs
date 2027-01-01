@@ -28,14 +28,15 @@ pub fn bind_marker(
     let (at_ty, at_tm, at_coll) = (relation_attr.ty, relation_attr.typmod, relation_attr.collation);
     let kty = fd_get(mks, FD_CONST_CONSTTYPE);
     let kval = fd_get(mks, FD_CONST_CONSTVALUE);
-    let (ks, nk) = if kty != 1016 {
-        let p = pg::alloc(8)?;
-        unsafe { ptr::write_unaligned(p.cast::<u64>(), kval) };
-        (p, 1i64)
-    } else {
-        let da = pg::array_info(kval)?;
-        let dc = pg::array_values(da.array, 20, 8, 1, i64::from(b'd'))?;
-        (dc.values, dc.count)
+    let (ks, nk) = unsafe {
+        if kty != 1016 {
+            let p = pg::alloc(8)?;
+            ptr::write_unaligned(p.cast::<u64>(), kval);
+            (p, 1i64)
+        } else {
+            let dc = sift_pg_base::pg::planner::array_values(kval as usize)?;
+            (dc.values.cast(), i64::from(dc.count))
+        }
     };
     let ops = unsafe { pg_try_call(|| (sift_store_ops_require((relid) as u32, false)).cast::<sift_abi::PgNode>()) }?;
     let sc = field_pointer(ops, FD_SIFTSTOREOPS_SCOPE);

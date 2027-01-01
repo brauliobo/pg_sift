@@ -30,6 +30,7 @@
 2	fn	create
 3	fn	default
 3	fn	default
+7	fn	distinct_items
 2	fn	fmt
 7	fn	from_pg
 3	fn	from_raw

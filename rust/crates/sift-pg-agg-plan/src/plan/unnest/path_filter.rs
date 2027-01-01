@@ -18,9 +18,9 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host::{
-    check_stack_and_interrupts, deconstruct_array_datum, func_args, get_negator, get_typlenbyvalalign, jb_iter_init,
-    jb_iter_next, jb_lit, lappend, list_first, list_len, list_make1, list_member, list_nth, make_bool_expr, make_const,
-    make_opclause, make_var, mcxt_alloc, node_children, node_inspect, requests, strip_relabel,
+    check_stack_and_interrupts, func_args, get_negator, get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit,
+    lappend, list_first, list_len, list_make1, list_member, list_nth, make_bool_expr, make_const, make_opclause,
+    make_var, mcxt_alloc, node_children, node_inspect, requests, strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -500,17 +500,10 @@ fn exists_keys(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgList, Sift
     if call_func(e.cast())? == F_JSONB_EXISTS {
         return list_make1(core::ptr::with_exposed_provenance_mut(k.u64s[0] as usize)).map(|p| p.cast());
     }
-    let mut ar = requests::Array::default();
-    ar.i32s[0] = 0;
-    ar.u64s[0] = k.u64s[0];
-    let ainfo = ar.execute()?;
-    let (dec, _, _) = deconstruct_array_datum(ainfo.arg0, TEXTOID)?;
-    let n = dec.i32s[0];
+    let dec = unsafe { sift_pg_base::pg::planner::array_values(k.u64s[0] as usize)? };
+    let n = dec.count;
     let (el, nl) = unsafe {
-        (
-            crate::guard::opt_slice::<u64>(dec.arg0.cast(), n as usize),
-            crate::guard::opt_slice(dec.arg1.cast::<bool>(), n as usize),
-        )
+        (crate::guard::opt_slice::<u64>(dec.values.cast(), n as usize), crate::guard::opt_slice(dec.nulls, n as usize))
     };
     let mut keys = ptr::null_mut();
     for (&is_null, &val) in nl.iter().zip(el) {

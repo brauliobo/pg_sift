@@ -105,15 +105,21 @@ pub(crate) fn range_dimension(
                     {
                         let aa = pg::array_info(read::const_value(ar))?;
                         let et = aa.element;
-                        let ti = pg::type_layout(et as u32)?;
-                        let da = pg::array_values(aa.array, et, ti.len, ti.byval as i64, ti.align as i64)?;
+                        let (da, values, nulls) = unsafe {
+                            let da =
+                                sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(aa.array)?)?;
+                            let n = da.count as usize;
+                            let values = crate::guard::opt_slice(da.values, n);
+                            let nulls = crate::guard::opt_slice(da.nulls, n);
+                            (da, values, nulls)
+                        };
                         let mut ls = ptr::null_mut::<sift_abi::PgNode>();
-                        for j in 0..da.count as usize {
-                            if unsafe { *da.nulls.cast::<bool>().add(j) } {
+                        for (&val, &null) in values.iter().zip(nulls) {
+                            if null {
                                 continue;
                             }
-                            let val = unsafe { ptr::read_unaligned(da.values.cast::<u64>().add(j)) };
-                            let c = pg::make_const(et, -1, 0, ti.len, val, 0, ti.byval)?;
+                            let val = val as u64;
+                            let c = pg::make_const(et, -1, 0, i64::from(da.len), val, 0, u64::from(da.by_value))?;
                             ls = pg::append(ls.cast(), c)?.cast();
                         }
                         return Ok(Some(ls));

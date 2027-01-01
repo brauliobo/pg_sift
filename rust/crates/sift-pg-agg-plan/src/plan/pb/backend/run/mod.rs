@@ -308,13 +308,18 @@ pub(crate) fn constant_array(
     if !matches!(et, 21 | 23 | 20 | 1082 | 1114 | 1184) {
         return Ok(None);
     }
-    let da = crate::plan::host::inlines::array_elements(array.array, et)?;
+    let (da, items, nulls) = unsafe {
+        let da = sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(array.array)?)?;
+        let n = da.count as usize;
+        let values = crate::guard::opt_slice(da.values, n);
+        let nulls = crate::guard::opt_slice(da.nulls, n);
+        (da, values, nulls)
+    };
     let mut values = Vec::with_capacity(da.count as usize);
-    for i in 0..da.count as usize {
-        if unsafe { *da.nulls.cast::<bool>().add(i) } {
+    for (&raw, &null) in items.iter().zip(nulls) {
+        if null {
             continue;
         }
-        let raw = unsafe { core::ptr::read_unaligned(da.values.cast::<u64>().add(i)) };
         let v: i64 = if et == 21 {
             raw as i16 as i64
         } else if et == 23 || et == 1082 {

@@ -540,13 +540,6 @@ typedef struct ApArrayInfo
 	int64 has_nulls;
 } ApArrayInfo;
 extern SiftStatus sift_ap_array_info(uint64 value, ApArrayInfo *out, SiftErrBuf *err);
-typedef struct ApArrayValues
-{
-	void *values;
-	void *nulls;
-	int64 count;
-} ApArrayValues;
-extern SiftStatus sift_ap_array_values(void *array, uint64 ty, int64 len, int64 byval, int64 align, ApArrayValues *out, SiftErrBuf *err);
 typedef struct ApInteger
 {
 	uint64 exact;

@@ -3,9 +3,9 @@ use crate::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SK_ISNULL,
     SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC, SiftStarPushC, collation_is_det_try,
-    deconstruct_text_array_try, f1_idx_reader_ptr, jsonb_key_leaf_try, rd_layout_try, shape_qual_try,
-    star_attr_pushes_try, text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try,
-    zone_fold_run_try, zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals,
+    f1_idx_reader_ptr, jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try, text_datum_cstring_try,
+    text_datum_slice_try, zone_bind_quals, zone_compile_quals_try, zone_fold_run_try, zone_scan_arms_try,
+    zone_scankey_quals_try, zone_table_quals,
 };
 use crate::common::{host_out, invariant_err};
 use crate::core::src_zone::SiftSrcPruneC;
@@ -96,7 +96,8 @@ unsafe fn str_key(lay: *const SiftSrcLayoutC, k: &ScanKeyDataC, out: &mut SiftSr
         let mut nulls = ptr::null_mut();
         let mut n: c_int = 1;
         if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
-            deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n)?;
+            let data = sift_pg_base::pg::planner::array_values(sk_arg)?;
+            (vals, nulls, n) = (data.values, data.nulls, data.count);
         }
         let strs = alloc_typed_in::<SiftColValueC>(ptr::null_mut(), n.max(1) as usize, true)?;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();

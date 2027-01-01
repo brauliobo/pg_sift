@@ -383,7 +383,6 @@ SiftStatus sift_pg_f1_parallel_scan(void *ptr, void *ptr2, void *cohort, void *p
 	MemoryContextDelete(cx));
 }
 SiftStatus sift_pg_f1_get_collation_isdeterministic(uint64 collid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = get_collation_isdeterministic((Oid) collid)); }
-SiftStatus sift_pg_f1_deconstruct_array_builtin(uint64 arg, void *vals, void *nulls, void *ptr, SiftErrBuf *err) { CF_TRY(err, deconstruct_array_builtin(DatumGetArrayTypeP((Datum) arg), TEXTOID, vals, nulls, ptr)); }
 SiftStatus sift_pg_f1_datum_get_text_pp(uint64 value, void **out_ptr, uint64 *out_value2, SiftErrBuf *err) {
 	CF_TRY(err, const text *t = DatumGetTextPP((Datum) value);
 	*out_ptr = (void *) VARDATA_ANY(t), *out_value2 = VARSIZE_ANY_EXHDR(t));

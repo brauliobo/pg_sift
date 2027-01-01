@@ -349,17 +349,15 @@ impl ScopeScan {
             return Ok(vec![value]);
         }
         let key_type = u64::from(self.key_type);
-        let (len, by_value, align) = tail::type_layout(key_type)?;
-        let (count, values, nulls) = tail::array_values(value, key_type, len, by_value, align)?;
-        // SAFETY: PostgreSQL took the array apart into two arrays of `count` values.
+        let data = unsafe { sift_pg_base::pg::planner::array_values(value as usize)? };
         let (values, nulls) = unsafe {
             (
-                crate::guard::opt_slice(u2p::<u64>(values), count as usize),
-                crate::guard::opt_slice(u2p::<bool>(nulls), count as usize),
+                crate::guard::opt_slice(data.values, data.count as usize),
+                crate::guard::opt_slice(data.nulls, data.count as usize),
             )
         };
         let mut keys: Vec<u64> =
-            values.iter().zip(nulls).filter(|(_, null)| !**null).map(|(value, _)| *value).collect();
+            values.iter().zip(nulls).filter(|(_, null)| !**null).map(|(value, _)| *value as u64).collect();
         let compare = tail::type_operators(key_type, 0x40)?.2;
         let mut failed = None;
         sift_host::sort::sort_by(&mut keys[..], &mut |&a, &b| {

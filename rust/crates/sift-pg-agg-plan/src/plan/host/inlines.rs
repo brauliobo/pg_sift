@@ -586,10 +586,6 @@ pub(crate) fn set_pointers<const N: usize>(node: *mut sift_abi::PgNode, fields: 
     super::client::fd_set_batch(node, fields.map(|(id, ptr)| (id, (ptr) as usize as u64)));
 }
 pub(crate) use pg::duplicate as copy_string;
-pub(crate) fn array_elements(array: *mut sift_abi::PgNode, ty: u64) -> Result<pg::ApArrayValues, SiftError> {
-    let info = pg::type_layout(ty as u32)?;
-    pg::array_values(array, ty, info.len, info.byval as i64, info.align as i64)
-}
 pub(crate) fn new_node<const N: usize>(tag: u64, fields: [(u16, u64); N]) -> Result<*mut sift_abi::PgNode, SiftError> {
     const {
         assert!(N <= 4);

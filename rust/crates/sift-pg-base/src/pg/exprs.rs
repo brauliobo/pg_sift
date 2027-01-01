@@ -374,61 +374,48 @@ pub fn distinct_items(constant: PgRef<'_, sys::Const>) -> Result<i32, SiftError>
     if kind == 0 {
         return Ok(1);
     }
-    // SAFETY: the value is an array of this type; the call gives two new arrays with an item for each of the value.
-    Ok(guard(|| unsafe {
-        let (mut items, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
-        let (mut len, mut by_value, mut align) = (0, false, 0);
-        sys::get_typlenbyvalalign(kind, &raw mut len, &raw mut by_value, &raw mut align);
-        let array = sys::pg_detoast_datum(value as *mut _).cast();
-        sys::deconstruct_array(
-            array,
-            kind,
-            c_int::from(len),
-            by_value,
-            align,
-            &raw mut items,
-            &raw mut nulls,
-            &raw mut count,
-        );
-        let (items, nulls) = (opt_slice(items, count as usize), opt_slice(nulls, count as usize));
-        let same = |a: usize, b: usize| sys::datumIsEqual(items[a], items[b], by_value, c_int::from(len));
-        let is_new = |&at: &usize| !nulls[at] && !(0..at).any(|before| !nulls[before] && same(at, before));
-        (0..items.len()).filter(is_new).count() as i32
-    })?)
+    // SAFETY: the constant is an array. The layout comes from its element type.
+    unsafe {
+        let super::planner::ArrayValues { values: items, nulls, count, len, by_value } =
+            super::planner::array_values(value)?;
+        Ok(guard(|| {
+            let (items, nulls) = (opt_slice(items, count as usize), opt_slice(nulls, count as usize));
+            let same = |a: usize, b: usize| sys::datumIsEqual(items[a], items[b], by_value, len);
+            let is_new = |&at: &usize| !nulls[at] && !(0..at).any(|before| !nulls[before] && same(at, before));
+            (0..items.len()).filter(is_new).count() as i32
+        })?)
+    }
 }
 /// The items of a constant array of integers; `None` for NULL and for a constant of another type.
 pub fn integer_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Option<i64>>>, SiftError> {
-    let Some(value) = constant.value() else { return Ok(None) };
-    let kind = element_type(constant.consttype())?;
-    let read: fn(sys::Datum) -> i64 = match kind {
-        INT2OID => |item| i64::from(item as i16),
-        INT4OID => |item| i64::from(item as i32),
-        INT8OID => |item| item as i64,
-        _ => return Ok(None),
-    };
-    // SAFETY: the value is an array of this type.
-    unsafe { array_items(value, kind, |item| Ok(read(item))).map(Some) }
+    array_items(constant, |kind| match kind {
+        INT2OID => Some(|item| Ok(i64::from(item as i16))),
+        INT4OID => Some(|item| Ok(i64::from(item as i32))),
+        INT8OID => Some(|item| Ok(item as i64)),
+        _ => None,
+    })
 }
 /// The items of a constant array of texts; `None` for NULL and for a constant of another type.
 pub fn text_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Option<String>>>, SiftError> {
-    let Some(value) = constant.value().filter(|_| constant.consttype() == sys::TEXTARRAYOID) else { return Ok(None) };
-    // SAFETY: the value is an array of texts, and so is each of its items.
-    unsafe { array_items(value, TEXTOID, |item| string_of(item)).map(Some) }
+    array_items(constant, |kind| match kind {
+        TEXTOID => Some(|item| unsafe { string_of(item) }),
+        _ => None,
+    })
 }
-/// # Safety
-/// `value` must be an array with items of the built-in type `kind`.
-unsafe fn array_items<T>(
-    value: sys::Datum,
-    kind: u32,
-    read: impl Fn(sys::Datum) -> Result<T, SiftError>,
-) -> Result<Vec<Option<T>>, SiftError> {
-    let (mut items, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
-    // SAFETY: the caller gives the type; the call gives two new arrays with an item for each of the value.
+type ReadItem<T> = fn(sys::Datum) -> Result<T, SiftError>;
+fn array_items<T>(
+    constant: PgRef<'_, sys::Const>,
+    decoder: impl FnOnce(u32) -> Option<ReadItem<T>>,
+) -> Result<Option<Vec<Option<T>>>, SiftError> {
+    let Some(value) = constant.value() else { return Ok(None) };
+    let kind = element_type(constant.consttype())?;
+    if kind == 0 {
+        return Ok(None);
+    }
+    let Some(read) = decoder(kind) else { return Ok(None) };
+    // SAFETY: the nonzero element type identifies an array and selects its decoder.
     unsafe {
-        guard(|| {
-            let array = sys::pg_detoast_datum(value as *mut _).cast();
-            sys::deconstruct_array_builtin(array, kind, &raw mut items, &raw mut nulls, &raw mut count);
-        })?;
+        let super::planner::ArrayValues { values: items, nulls, count, .. } = super::planner::array_values(value)?;
         let (values, is_null) = (opt_slice(items, count as usize), opt_slice(nulls, count as usize));
         let item = |(&item, &is_null): (&sys::Datum, &bool)| (!is_null).then(|| read(item)).transpose();
         let owned = values.iter().zip(is_null).map(item).collect::<Result<_, _>>()?;
@@ -436,6 +423,6 @@ unsafe fn array_items<T>(
             sys::pfree(items.cast());
             sys::pfree(nulls.cast());
         })?;
-        Ok(owned)
+        Ok(Some(owned))
     }
 }
