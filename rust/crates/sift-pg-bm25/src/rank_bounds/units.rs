@@ -259,7 +259,7 @@ pub(crate) fn unit_make_rs(
         {
             return None;
         }
-        let mut u = CUnit { seg: s as i32, gid, maxub: 0.0, nblk: 0, ub: [0.0; SIFT_BLKS_PER_SB] };
+        let mut u = CUnit { seg: s as i32, gid, ..CUnit::default() };
         for arr in ubp.iter().take(p.nleaves as usize).flatten() {
             for (dst, &val) in u.ub.iter_mut().zip(arr.iter()) {
                 *dst += val;
