@@ -176,16 +176,8 @@ pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
 ) -> Result<bool, sift_host::SiftError> {
     let mut has = false;
     sift_pg_base::guard::call_host(|_err| {
-        unsafe {
-            let is_gc = matches!(load_fn, Some(super::GranuleLoader::Cache));
-            has = is_gc
-                && crate::host::sift_rs_f2_gcache_has(
-                    rel.as_ptr(),
-                    ptr::from_ref(store).cast_mut(),
-                    ptr::from_ref(pin).cast_mut().cast(),
-                    g,
-                );
-        }
+        let is_gc = matches!(load_fn, Some(super::GranuleLoader::Cache));
+        has = is_gc && crate::host::sift_rs_f2_gcache_has(rel, store, pin, g);
         SiftStatus::Ok
     })?;
     Ok(has)
@@ -293,8 +285,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         if granule >= (*(*pin).part).hdr().ngranules || row >= (*(*pin).gdir.add(granule as usize)).nrows {
             return Err(sift_host::SiftError::corrupt_data("sift: a column delta names a row outside its granule"));
         }
-        let mut gb = core::ptr::null_mut();
-        crate::host::sift_rs_f2_gcache_get(rel.as_ptr(), ptr::from_ref(store).cast_mut(), pg.0, granule, &mut gb)?;
+        let gb = crate::host::sift_rs_f2_gcache_get(rel, store, pin, granule)?.cast();
         loc.gb = gb;
         let dg = sift_pg_base::guard::result_out(core::ptr::null(), |out| {
             crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel.as_ptr(), pg.0, granule, out)
