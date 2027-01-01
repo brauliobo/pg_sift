@@ -251,15 +251,25 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     });
                 }
                 20 => {
-                    a.action = u64::from(crate::plan::pb::core::plan_fact_ok_rs(p0.cast(), p1.cast())?);
+                    // SAFETY: the request names a planner state and one of its relations.
+                    let (root, rel) = unsafe { (PgRef::from_raw(p0.cast()), PgRef::from_raw(p1.cast())) };
+                    a.action = u64::from(crate::plan::pb::core::plan_fact_ok_rs(root, rel)?);
                 }
                 21 => {
                     a.action = u64::from(unsafe {
                         sift_agg_plan_query_ok(PgRef::from_raw(p0.cast()), PgRef::from_raw(p1.cast()))
                     }?);
                 }
-                22 => a.root = crate::plan::pb::core::plan_base_relids_rs(p0.cast(), p1.cast())?.cast(),
-                23 => a.root = crate::plan::pb::core::group_exprs_of_rs(p0.cast())?.cast(),
+                22 => {
+                    // SAFETY: the request names a planner state and one of its relations.
+                    let (root, rel) = unsafe { (PgRef::from_raw(p0.cast()), PgRef::from_raw(p1.cast())) };
+                    a.root = crate::plan::pb::core::plan_base_relids_rs(root, rel)?.as_ptr().cast();
+                }
+                23 => {
+                    // SAFETY: the request names a planner state.
+                    let root = unsafe { PgRef::from_raw(p0.cast()) };
+                    a.root = crate::plan::pb::core::group_exprs_of_rs(root)?.as_ptr().cast();
+                }
                 24 => a.root = host_spec::ext_new_impl()?.cast(),
                 op @ (25 | 26) => {
                     let f = if op == 25 { plan_column_rs } else { plan_read_column_rs };

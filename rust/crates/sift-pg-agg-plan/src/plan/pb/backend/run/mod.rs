@@ -128,8 +128,8 @@ pub fn sort_group_ref(target: Option<PgRef<'_, sys::PathTarget>>, index: i64) ->
     let refs = fd_ptr(target.as_ptr().cast(), FD_PATHTARGET_SORTGROUPREFS);
     if refs.is_null() { 0 } else { arr_rw(refs, 4, index as u64, false, 0) }
 }
-pub(crate) fn grouping_func(expr: NodeOpt<'_>, reference: u32) -> Result<*mut PgNode, SiftError> {
-    Ok({
+pub(crate) fn grouping_func<'a>(expr: NodeOpt<'a>, reference: u32) -> Result<Expr<'a>, SiftError> {
+    let call = {
         let gf = pg::make_or_copy(38, core::ptr::null_mut())?;
         let cp = pg::ast_copy(expr.as_ptr())?;
         let args = pg::list1(cp)?;
@@ -138,15 +138,19 @@ pub(crate) fn grouping_func(expr: NodeOpt<'_>, reference: u32) -> Result<*mut Pg
         fd_set_ptr(gf, FD_GROUPINGFUNC_REFS, refs);
         fd_set(gf, FD_GROUPINGFUNC_LOCATION, (-1i64) as u64);
         gf
-    })
+    };
+    // SAFETY: the new call lives in the planner context, as the expression it groups.
+    Ok(unsafe { PgRef::from_raw(call.cast()) })
 }
-pub(crate) fn grouped_key(grouping: Expr<'_>, key: Expr<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok({
+pub(crate) fn grouped_key<'a>(grouping: Expr<'a>, key: Expr<'a>) -> Result<Expr<'a>, SiftError> {
+    let keyed: *mut PgNode = {
         let zero = pg::make_const(23, -1, 0, 4, 0, 0, 1)?;
         let h = pg::make_op(96, 16, 0, grouping.as_ptr().cast(), zero, 0, 0, 1)?;
         let cp = pg::ast_copy(key.as_ptr().cast())?;
         u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, cp)?)
-    })
+    };
+    // SAFETY: the new expression lives in the planner context, as its parts.
+    Ok(unsafe { PgRef::from_raw(keyed.cast()) })
 }
 pub(crate) fn parameter_value<'a>(param: PgRef<'a, sys::Param>) -> Result<Expr<'a>, SiftError> {
     let made = {
@@ -341,8 +345,10 @@ pub(crate) fn replan(
 pub(crate) fn array_count(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> {
     Ok(pg::array_info(value.constvalue() as u64)?.count.max(0) as u32)
 }
-pub(crate) fn constant_text(value: PgRef<'_, sys::Const>) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::text_to_cstring(value.constvalue() as u64)?.cast())
+pub(crate) fn constant_text<'a>(value: PgRef<'a, sys::Const>) -> Result<&'a str, SiftError> {
+    let text = pg::text_to_cstring(value.constvalue() as u64)?;
+    // SAFETY: the new string ends in NUL and lives in the planner context, as the constant.
+    Ok(unsafe { sift_pg_base::guard::cstr_or_empty(text.cast()) })
 }
 pub(crate) fn release_plan(cached: *mut PgNode, estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
     op_d(0, 3, crate::plan::host::operations::ApPlanHooks::default().ptrs((cached, estate)))?;

@@ -661,8 +661,7 @@ pub(super) fn compile_aggregate_rs<'a>(
     target_list: &mut NodeOpt<'a>,
     expressions: &mut PgListRef<'a, sys::Node>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `group_exprs_of_rs` returns NIL or a live PG `List`.
-    let group_exprs = unsafe { PgListRef::from_raw(group_exprs_of_rs(root.as_ptr().cast())?.cast()) };
+    let group_exprs = group_exprs_of_rs(crate::plan::pb::host_ref(root))?;
     *expressions = group_exprs;
     for attempt in 0..2 {
         let group = group::GroupPlan { root, input, output, extra, expressions: group_exprs };

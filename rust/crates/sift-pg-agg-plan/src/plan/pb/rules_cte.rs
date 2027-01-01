@@ -221,9 +221,7 @@ fn output_grouping<'a>(
     Ok(call.filter(|_| !target.is_null()))
 }
 fn grouping_call<'a>(key: PgRef<'a, sys::Const>, ref_id: u32) -> Result<Expr<'a>, SiftError> {
-    let call = backend::run::grouping_func(crate::pg::opt_abi(Some(key)), ref_id)?;
-    // SAFETY: the new call is a node of the planner context.
-    Ok(unsafe { PgRef::from_raw(call.cast()) })
+    backend::run::grouping_func(crate::pg::opt_abi(Some(key)), ref_id)
 }
 pub fn const_keys_as_written_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
     let api = query::node_fields::aggplan_info(p);
@@ -242,10 +240,10 @@ pub fn const_keys_as_written_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
     let target = ori.target;
     let exprs = ori.target_exprs;
     // SAFETY: the target expressions and the scan target list are lists of the planner.
-    let (exprs, scan_tlist, target) = unsafe {
-        let exprs = PgListRef::<Node>::from_raw(exprs.cast());
-        (exprs, PgListRef::<Node>::from_raw(scan_tlist.cast()), PgRef::from_raw(target.cast()))
-    };
+    let (exprs, scan_tlist) =
+        unsafe { (PgListRef::<Node>::from_raw(exprs.cast()), PgListRef::<Node>::from_raw(scan_tlist.cast())) };
+    // SAFETY: the target of the output relation lives with it.
+    let target = unsafe { PgRef::from_raw(target.cast()) };
     for (i, e) in exprs.iter().enumerate() {
         let Some(k) = const_of(e) else {
             continue;
@@ -398,12 +396,12 @@ pub(super) fn const_keys_output_rs<'a>(
         let mut out_expr = b;
         if let Some(phv) = expr.and_then(PgRef::cast::<sys::PlaceHolderVar>) {
             let mut copy = PgBox::copy_of(phv)?;
-            copy.phexpr = out_expr.cast();
+            copy.phexpr = out_expr.as_ptr().cast();
             let copy = copy.share().node();
             phvs.push(copy);
-            out_expr = copy.as_ptr().cast();
+            out_expr = Some(copy);
         }
-        query::node_fields::set_target_expr(te.as_ptr().cast(), out_expr);
+        query::node_fields::set_target_expr(te.as_ptr().cast(), out_expr.as_ptr().cast());
     }
     let qual = phv_mut(qual, &phvs)?;
     Ok((phv_mut(tlist.node(), &phvs)?, qual))

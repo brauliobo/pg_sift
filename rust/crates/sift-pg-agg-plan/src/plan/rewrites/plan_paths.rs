@@ -601,7 +601,7 @@ pub fn upper_paths_impl(
         if relids_have_index_fast(root_r, unsafe {
             sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::node_ptr(ir0[1]).cast())
         })? {
-            let group_exprs = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
+            let group_exprs = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
             for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
                 invoke::void_ptr_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel, extra)?;
             }
@@ -611,7 +611,7 @@ pub fn upper_paths_impl(
                     input_rel_r,
                     output_rel_r,
                     extra_r,
-                    unsafe { PgListRef::from_raw(group_exprs.cast()) },
+                    group_exprs,
                 )?;
                 // SAFETY: caller provides live PG planner handles for `root`, `input_rel`, `output_rel`, and `extra`.
                 unsafe {
@@ -625,10 +625,14 @@ pub fn upper_paths_impl(
                 join_push_paths_impl(root_r, input_rel_r, output_rel_r, extra_r)
             })?;
         }
-    } else if crate::plan::pb::core::plan_shape_rs(root.cast(), input_rel.cast(), output_rel.cast())? {
+    } else if crate::plan::pb::core::plan_shape_rs(
+        crate::plan::pb::host_ref(Some(root_r)),
+        crate::plan::pb::host_ref(Some(input_rel_r)),
+        crate::plan::pb::host_ref(Some(output_rel_r)),
+    )? {
         let mut group_exprs = ptr::null_mut::<c_void>();
-        let raw_ge = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
-        for e in list_to_vec(raw_ge.cast())? {
+        let raw_ge = crate::plan::pb::core::group_exprs_of_rs(crate::plan::pb::host_ref(Some(root_r)))?;
+        for e in list_to_vec(raw_ge.as_ptr().cast())? {
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e
             } else {

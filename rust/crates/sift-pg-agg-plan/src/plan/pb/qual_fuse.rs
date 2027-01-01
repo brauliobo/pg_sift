@@ -2,7 +2,7 @@ use super::{backend, pg_expr_walk};
 use crate::abi::consts::USECS_PER_MINUTE;
 use crate::pg::NodeOpt;
 use crate::plan::host::pg;
-use core::ffi::{CStr, c_char};
+use core::ffi::CStr;
 use sift_abi::HostMemCtx;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC};
 use sift_agg_vexpr::cal::USECS_PER_HOUR;
@@ -34,8 +34,7 @@ fn unit_of(f: PgRef<'_, sys::FuncExpr>, is_field: bool) -> Result<Option<StepUni
     if k.constisnull() || k.consttype() != TEXTOID {
         return Ok(None);
     }
-    let text = backend::run::constant_text(k)?;
-    let s = unsafe { sift_pg_base::guard::cstr_or_empty(text.cast::<c_char>()) };
+    let s = backend::run::constant_text(k)?;
     Ok(step_unit_lookup(is_field, s).map(|u| StepUnit { us: u.us, len: u.len, cycle: u.cycle }))
 }
 fn bin_step(f: PgRef<'_, sys::FuncExpr>) -> Result<i64, SiftError> {

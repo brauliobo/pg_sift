@@ -569,8 +569,11 @@ fn try_facts(
     mut charge: Option<&mut [f64]>,
 ) -> Result<(), SiftError> {
     let root: *mut PgNode = root_r.as_ptr().cast();
-    let base = crate::plan::pb::core::plan_base_relids_rs(root.cast(), js.input_rel.as_ptr().cast())?;
-    let base_set = unsafe { PgSet::from_raw(base.cast()) };
+    let planner = root_r.cast::<sys::PlannerInfo>();
+    let base_set = crate::plan::pb::core::plan_base_relids_rs(
+        crate::plan::pb::host_ref(planner),
+        crate::plan::pb::host_ref(js.input_rel.cast::<sys::RelOptInfo>()),
+    )?;
     let nrels = bms_num_members(base_set.as_ptr().cast())?;
     if nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || join_placeholder_in_quals(root_r, base_set)? {
         return Ok(());
@@ -579,14 +582,18 @@ fn try_facts(
     let lat_fn_ids = lat_fns.members();
     unsafe {
         for f in base_set.iter() {
-            let fact = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(f)).as_ptr().cast::<PgNode>();
+            let fact_rel = planner.and_then(|planner| planner.rel(f));
+            let fact = fact_rel.as_ptr().cast::<PgNode>();
             let Some(fact_r) = PgRef::from_raw(fact.cast()) else {
                 continue;
             };
             if nrels == 1 && (js.topk > 0 || !join_host::ext::exists_in_stmt(fact_r, Some(output_rel_r), js.extra)?) {
                 continue;
             }
-            let plan_ok = crate::plan::pb::core::plan_fact_ok_rs(root.cast(), fact.cast())?;
+            let plan_ok = crate::plan::pb::core::plan_fact_ok_rs(
+                crate::plan::pb::host_ref(planner),
+                crate::plan::pb::host_ref(fact_rel),
+            )?;
             if (!plan_ok
                 && !crate::plan::rewrites::partition::partitioned_rel_ok_impl(
                     PgRef::from_raw(root.cast()),
@@ -649,9 +656,15 @@ pub(crate) fn lookup_paths_impl(
     let mut heap_charge = if need > 64 { vec![1.0f64; need] } else { Vec::new() };
     let charge = if need > 64 { &mut heap_charge[..] } else { &mut stack_charge[..need] };
     let cut_u = join_cut_rels(u64_p(r), u64_p(out_r))?;
-    if crate::plan::pb::core::plan_query_ok_rs(r.cast(), out_r.cast())? {
-        let base = crate::plan::join::pg::u64_p(crate::plan::pb::core::plan_base_relids_rs(r.cast(), in_r.cast())?);
-        let tables = bms_num_members(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(base))? as usize;
+    if crate::plan::pb::core::plan_query_ok_rs(
+        crate::plan::pb::host_ref(Some(root)),
+        crate::plan::pb::host_ref(Some(output_rel)),
+    )? {
+        let base = crate::plan::pb::core::plan_base_relids_rs(
+            crate::plan::pb::host_ref(Some(root)),
+            crate::plan::pb::host_ref(Some(input_rel)),
+        )?;
+        let tables = bms_num_members(base.as_ptr().cast())? as usize;
         let lateral = usize::from(fd_get(r, FD_PLANNERINFO_HASLATERALRTES) != 0);
         if tables > 1 + SIFT_STAR_MAX_DIMS + lateral {
             let why = format!("{tables} tables, the fact table and up to {SIFT_STAR_MAX_DIMS} it looks up");

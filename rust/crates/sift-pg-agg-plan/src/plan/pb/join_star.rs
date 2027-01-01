@@ -244,7 +244,7 @@ pub(super) fn semi_paths_rs(
     let Some(rel) = backend::jstar_fuse::join_inputs(root, other, extra)? else {
         return Ok(());
     };
-    if !plan_fact_ok_rs(root.as_ptr().cast(), rel.as_ptr().cast())? {
+    if !plan_fact_ok_rs(crate::plan::pb::host_ref(Some(root)), crate::plan::pb::host_ref(Some(rel)))? {
         return Ok(());
     }
     if semi_rel_too_small(force, f64::from(rel.pages()), rel.tuples()) {

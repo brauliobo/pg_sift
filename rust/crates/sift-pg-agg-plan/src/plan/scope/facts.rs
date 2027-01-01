@@ -57,7 +57,7 @@ pub fn compile_facts(
                 && unnest_exists_seed_inner(&mut *facts, PgRef::from_raw(extra.cast()))?
                 && (*facts).spec.ext.as_ref().is_none_or(|ext| ext.test_inits.is_null())
                 && {
-                    let groups = group_exprs_of_rs(plan.root.as_ptr().cast())?;
+                    let groups = group_exprs_of_rs(crate::plan::pb::host_ref(Some(plan.root)))?.as_ptr().cast();
                     unnest_exists_compile_inner(&mut *facts, PgRef::from_raw(extra.cast()), PgRef::from_raw(groups))?
                 };
         }

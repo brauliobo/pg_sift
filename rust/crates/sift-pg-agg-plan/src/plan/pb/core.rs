@@ -1,9 +1,11 @@
-use crate::plan::consts::{TAG_VAR, TAG_WINDOWFUNC};
+use crate::ile::safety::{query_has_rls_root_impl, rel_security_ok_impl};
+use crate::pg::{PlanRelOpt, PlanRootOpt};
 use crate::plan::cost::model::{
     SiftCardEst, SiftCardPred, SiftCardStatsView, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs,
     SiftRsAggEstimateCostArgs, SiftRsPbCostParams, SiftSampleGranule, sift_rs_agg_choose_workers,
     sift_rs_agg_cold_share, sift_rs_agg_estimate_cost, sift_rs_card_estimate, sift_rs_card_sample_kept,
 };
+use crate::plan::host::inlines::stored_relation;
 use crate::plan::host::pg;
 use crate::plan::ir::shape_refuse::{
     SiftRsFilterReg, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create, sift_rs_freg_drop,
@@ -11,23 +13,23 @@ use crate::plan::ir::shape_refuse::{
 };
 use crate::plan::pb::backend::query;
 use crate::plan::pb::card::CardQueryBuf;
-use crate::plan::pb::{
-    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, backend, node_tag, pg_lappend, pg_list_make3,
-    pg_pstrdup,
-};
+use crate::plan::pb::gsets::reads_other_score_rs;
+use crate::plan::pb::{Expr, backend, pg_expr_walk, pg_lappend, pg_lappend_ref, pg_list_make3, pg_pstrdup, sys_ref};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
+use sift_abi::PgNode;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::exprs;
 use sift_pg_col::scope_options::checked_scope;
+use sift_pg_sys::pg as sys;
+use sift_pg_sys::pg::{Node, NodeTag};
 const SCP_SCOPE_IN: c_int = 8;
 use crate::abi::consts::SIFT_SCOPE_MAX;
-use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
-use crate::plan::consts::{RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL};
+use crate::plan::consts::RELKIND_PARTITIONED_TABLE;
 pub(crate) type CardStatsView<'a> = PgRef<'a, SiftCardStatsView>;
 pub(crate) type AggSpecRef<'a> = PgRef<'a, CSiftAggSpec>;
 pub(crate) trait CardStatsExt<'a>: Sized {
@@ -237,187 +239,150 @@ pub(crate) unsafe fn freg_truncate(r: *mut CSiftFilterReg, n: c_int) {
         }
     }
 }
-pub fn plan_query_ok_rs(root: *mut HostPlannerInfo, output_rel: *mut HostRelOptInfo) -> Result<bool, SiftError> {
+pub fn plan_query_ok_rs(root: PlanRootOpt<'_>, output_rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
     let g = query::guc_flags();
     let enable_agg = (g.flags & (1 << 0)) != 0;
     let without_sift_agg = (g.flags & (1 << 1)) != 0;
     if !enable_agg || without_sift_agg {
         return Ok(false);
     }
-    let pi = query::planner_info(root);
-    let parse = pi.parse;
-    let qi = query::query_info(parse.cast());
-    let has_aggs = (qi.flags & (1 << 0)) != 0;
-    let has_distinct_on = (qi.flags & (1 << 3)) != 0;
-    let has_target_srfs = (qi.flags & (1 << 2)) != 0;
-    if has_distinct_on || has_target_srfs {
+    let Some(parse) = sys_ref(root).and_then(|planner| planner.parse()) else {
+        return Ok(false);
+    };
+    if parse.has_distinct_on() || parse.has_target_srfs() {
         return Ok(false);
     }
-    let ql = query::query_lists(parse.cast());
-    let tlist = ql.targets;
-    let group_clause = ql.groups;
-    let distinct_clause = ql.distinct;
-    let having_qual = ql.having;
-    let jointree = ql.jointree;
-    if !has_aggs && group_clause.is_null() && distinct_clause.is_null() {
+    if !parse.has_aggs() && parse.group_clause().is_empty() && parse.distinct_clause().is_empty() {
         return Ok(false);
     }
-    let ri = query::rel_info(output_rel.cast());
-    if ri.target.is_null() {
+    if sys_ref(output_rel).and_then(|rel| rel.reltarget()).is_none() {
         return Ok(false);
     }
-    let triple = pg_list_make3(tlist.cast(), having_qual, jointree)?;
-    let ca = unsafe { backend::sift_range::nulled_placeholder(PgRef::from_raw(triple), PgRef::from_raw(root)) }?;
-    Ok(ca == 0)
+    let tlist = parse.target_list().as_ptr().cast();
+    let triple = pg_list_make3(tlist, parse.having_qual().as_ptr().cast(), parse.jointree().as_ptr().cast())?;
+    // SAFETY: the list is new, and lives with the parts of the query it holds.
+    let triple = unsafe { PgRef::from_raw(triple) };
+    Ok(backend::sift_range::nulled_placeholder(triple, root)? == 0)
 }
-pub fn plan_fact_ok_rs(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Result<bool, SiftError> {
-    let ri = query::rel_info(rel.cast());
-    let reloptkind = ri.kind;
-    let relid = ri.relid;
-    let lateral_relids = ri.lateral_relids;
-    if reloptkind != RELOPT_BASEREL || !lateral_relids.is_null() {
+pub fn plan_fact_ok_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
+    let Some((planner, fact)) = sys_ref(root).zip(sys_ref(rel)) else {
+        return Ok(false);
+    };
+    if fact.reloptkind() != sys::RelOptKind::RELOPT_BASEREL || !fact.lateral_relids().is_empty() {
         return Ok(false);
     }
-    let ca = backend::sift_range::unsafe_relation(root, rel, relid)?;
-    if ca != 0 {
+    if query_has_rls_root_impl(root.as_ptr())?
+        || !rel_security_ok_impl(root.as_ptr(), rel.as_ptr())?
+        || reads_other_score_rs(sys_ref(root), fact.relid())?
+    {
         return Ok(false);
     }
-    let rti = query::rte_info(query::planner_rt(root, relid).cast());
-    let inh = (rti.flags & (1 << 0)) != 0;
-    let tablesample = rti.sample;
-    if inh || !tablesample.is_null() {
+    let Some(entry) = planner.rte(fact.relid()).filter(|entry| !entry.inh() && entry.tablesample().is_none()) else {
         return Ok(false);
-    }
-    Ok(crate::plan::host::inlines::stored_relation(rti.kind, rti.relkind)
-        && crate::ile::keys_src::rel_has_source_impl(root, rel)?)
+    };
+    Ok(stored_entry(entry) && crate::ile::keys_src::rel_has_source_impl(root.as_ptr(), rel.as_ptr())?)
 }
-pub fn plan_base_relids_rs(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Result<*mut PgNode, SiftError> {
-    let ri = query::rel_info(rel.cast());
-    let relids = ri.relids;
-    let pi = query::planner_info(root);
-    let simple_size = pi.array_size as i32;
+fn stored_entry(entry: PgRef<'_, sys::RangeTblEntry>) -> bool {
+    stored_relation(u64::from(entry.rtekind().0), u64::from(entry.relkind() as u8))
+}
+/// The base relations below `rel`, as a new set.
+pub fn plan_base_relids_rs<'a>(root: PlanRootOpt<'a>, rel: PlanRelOpt<'a>) -> Result<PgSet<'a>, SiftError> {
+    let Some((planner, rel)) = sys_ref(root).zip(sys_ref(rel)) else {
+        return Ok(PgSet::EMPTY);
+    };
     let mut base: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    for r in crate::plan::pb::bms_members((relids).cast()) {
-        if r < simple_size {
-            let pr = query::planner_rel(root, r as i64);
-            let sub = pr;
-            if !sub.is_null() {
-                let sri = query::rel_info(sub.cast());
-                if sri.kind == RELOPT_BASEREL {
-                    let ba = pg::bms_add_member(base.cast(), r as i64)?;
-                    base = ba.cast();
-                }
-            }
+    for r in rel.relids() {
+        if planner.rel(r).is_some_and(|sub| sub.reloptkind() == sys::RelOptKind::RELOPT_BASEREL) {
+            base = pg::bms_add_member(base.cast(), i64::from(r))?.cast();
         }
     }
-    Ok(base.cast())
+    // SAFETY: the set is new, in the planner context.
+    Ok(unsafe { PgSet::from_raw(base.cast()) })
 }
 pub fn plan_shape_rs(
-    root: *mut HostPlannerInfo,
-    input_rel: *mut HostRelOptInfo,
-    output_rel: *mut HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    input_rel: PlanRelOpt<'_>,
+    output_rel: PlanRelOpt<'_>,
 ) -> Result<bool, SiftError> {
     if !plan_query_ok_rs(root, output_rel)? {
         return Ok(false);
     }
-    let iri = query::rel_info(input_rel.cast());
-    let reloptkind = iri.kind;
-    let relid = iri.relid;
-    let lateral_relids = iri.lateral_relids;
-    let part_scheme = iri.partitions;
-    if reloptkind != RELOPT_BASEREL && reloptkind != RELOPT_OTHER_MEMBER_REL {
+    let Some((planner, input)) = sys_ref(root).zip(sys_ref(input_rel)) else {
+        return Ok(false);
+    };
+    let reloptkind = input.reloptkind();
+    if reloptkind != sys::RelOptKind::RELOPT_BASEREL && reloptkind != sys::RelOptKind::RELOPT_OTHER_MEMBER_REL {
         return Ok(false);
     }
-    let ori = query::rel_info(output_rel.cast());
-    if !lateral_relids.is_null() || ori.target.is_null() {
+    let has_target = sys_ref(output_rel).and_then(|rel| rel.reltarget()).is_some();
+    if !input.lateral_relids().is_empty() || !has_target {
         return Ok(false);
     }
-    let rti = query::rte_info(query::planner_rt(root, relid).cast());
-    let rtekind = rti.kind;
-    let relkind = rti.relkind;
-    let inh = (rti.flags & (1 << 0)) != 0;
-    let tablesample = rti.sample;
-    if rtekind != RTE_RELATION || !tablesample.is_null() {
+    let Some(entry) = planner.rte(input.relid()) else {
+        return Ok(false);
+    };
+    if entry.rtekind() != sys::RTEKind::RTE_RELATION || entry.tablesample().is_some() {
         return Ok(false);
     }
-    let rte_stored = crate::plan::host::inlines::stored_relation(rtekind, relkind);
-    if !crate::ile::safety::rel_security_ok_impl(root, input_rel)? {
+    if !rel_security_ok_impl(root.as_ptr(), input_rel.as_ptr())? {
         return Ok(false);
     }
-    Ok((rte_stored && !inh) || (relkind == RELKIND_PARTITIONED_TABLE && inh && !part_scheme.is_null()))
+    let partitioned = u64::from(entry.relkind() as u8) == RELKIND_PARTITIONED_TABLE;
+    Ok((stored_entry(entry) && !entry.inh()) || (partitioned && entry.inh() && !input.part_scheme().is_null()))
 }
-#[inline]
-fn list_has_member(list: *mut PgList, node: *mut PgNode) -> Result<bool, SiftError> {
-    if list.is_null() {
+fn list_has_member(list: PgListRef<'_, Node>, node: PgRef<'_, Node>) -> Result<bool, SiftError> {
+    if list.iter().flatten().any(|item| item.as_ptr() == node.as_ptr()) {
+        return Ok(true);
+    }
+    if !list.iter().flatten().any(|item| item.tag() == node.tag()) {
         return Ok(false);
     }
-    let target_tag = if !node.is_null() { node_tag(node.cast()) } else { 0 };
-    let mut need_equal = false;
-    for &elem in crate::plan::host::client::ptr_list_ptrs(list.cast()) {
-        if elem == node.cast() {
-            return Ok(true);
-        }
-        if !elem.is_null() && !node.is_null() && node_tag(elem.cast()) == target_tag {
-            need_equal = true;
-        }
-    }
-    if !need_equal {
-        return Ok(false);
-    }
-    Ok(pg::list_member(list.cast(), node.cast())? != 0)
+    Ok(pg::list_member(list.as_ptr().cast(), node.as_ptr().cast())? != 0)
 }
 
-fn dependent_cols_walk(node: *mut PgNode, keys: &mut *mut PgList, grouped: *mut PgNode) -> Result<bool, SiftError> {
-    if node.is_null() {
+/// Adds to `keys` the columns of this level that `node` reads outside the grouped expressions.
+fn dependent_cols_walk<'a>(
+    node: Expr<'a>,
+    keys: &mut PgListRef<'a, Node>,
+    grouped: PgListRef<'a, Node>,
+) -> Result<bool, SiftError> {
+    let Some(n) = node else {
+        return Ok(false);
+    };
+    if list_has_member(*keys, n)?
+        || matches!(n.tag(), NodeTag::T_Aggref | NodeTag::T_GroupingFunc | NodeTag::T_WindowFunc)
+    {
         return Ok(false);
     }
-    crate::plan::cte::tree::walk_expr(node, false, &mut |p| {
-        if list_has_member((*keys).cast(), p)? {
-            return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
-        }
-        let tag = node_tag(p.cast());
-        if tag == TAG_AGGREF || tag == TAG_GROUPINGFUNC || tag == TAG_WINDOWFUNC {
-            return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
-        }
-        let is_top_var = if tag == TAG_VAR {
-            let vi = query::var_info(p.cast());
-            vi.levelsup == 0 // varlevelsup == 0
-        } else {
-            false
-        };
-        let is_grouped_var = if !is_top_var {
-            if list_has_member(grouped.cast(), p)? { pg::ast_has_vars(p.cast())? != 0 } else { false }
-        } else {
-            false
-        };
-        if is_top_var || is_grouped_var {
-            *keys = pg_lappend((*keys).cast(), p.cast())?.cast();
-            return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
-        }
-        Ok(crate::plan::cte::tree::WalkCtrl::Recurse)
-    })
+    let is_own_var = n.cast::<sys::Var>().is_some_and(|var| var.varlevelsup() == 0);
+    if is_own_var || (list_has_member(grouped, n)? && pg::ast_has_vars(n.as_ptr().cast())? != 0) {
+        *keys = pg_lappend_ref(*keys, node)?;
+        return Ok(false);
+    }
+    pg_expr_walk(node, &mut |child| dependent_cols_walk(child, keys, grouped))
 }
-pub fn group_exprs_of_rs(root: *mut HostPlannerInfo) -> Result<*mut PgNode, SiftError> {
-    let pi = query::planner_info(root);
-    let parse = pi.parse;
-    let proc_gc = pi.group_clause;
-    let upper_group_exprs = pi.target_exprs; // upper_targets[UPPERREL_GROUP_AGG]->exprs or NULL
-    let ql = query::query_lists(parse.cast());
-    let tlist = ql.targets;
-    let group_clause = ql.groups;
-    let grouping_sets = ql.grouping_sets;
-    let ex = pg::sort_expressions(group_clause, tlist.cast())?;
-    let grouped = ex;
-    let mut keys = ptr::null_mut::<PgList>();
-    for i_item in crate::plan::host::client::list_ptrs((proc_gc).cast()) {
-        let sgc = i_item;
-        let ge = pg::sort_expression(sgc, tlist.cast())?;
-        keys = pg_lappend(keys.cast(), ge)?.cast();
+fn sorted_exprs<'a>(
+    clauses: PgListRef<'a, Node>,
+    targets: PgListRef<'a, Node>,
+) -> Result<PgListRef<'a, Node>, SiftError> {
+    clauses
+        .of::<sys::SortGroupClause>()
+        .try_fold(PgListRef::NIL, |list, clause| pg_lappend_ref(list, exprs::sorted_expr(clause, targets)?))
+}
+/// The expressions that the grouping of the statement needs from the scan.
+pub fn group_exprs_of_rs<'a>(root: PlanRootOpt<'a>) -> Result<PgListRef<'a, Node>, SiftError> {
+    let Some((planner, parse)) = sys_ref(root).and_then(|planner| Some((planner, planner.parse()?))) else {
+        return Ok(PgListRef::NIL);
+    };
+    let upper = planner.upper_targets()[sys::UpperRelationKind::UPPERREL_GROUP_AGG.0 as usize];
+    // SAFETY: the planner's upper target is NULL or lives with its state.
+    let upper_exprs = unsafe { PgRef::from_raw(upper) }.map_or(PgListRef::NIL, |target| target.exprs());
+    let grouped = sorted_exprs(parse.group_clause(), parse.target_list())?;
+    let mut keys = sorted_exprs(planner.processed_group_clause(), parse.target_list())?;
+    if !upper_exprs.is_empty() && parse.grouping_sets().is_empty() {
+        dependent_cols_walk(upper_exprs.node(), &mut keys, grouped)?;
     }
-    if !upper_group_exprs.is_null() && grouping_sets.is_null() {
-        let _ = dependent_cols_walk(upper_group_exprs.cast(), &mut keys, grouped)?;
-    }
-    Ok(keys.cast())
+    Ok(keys)
 }
 pub fn scope_parse_rs(text: &CStr) -> Result<Result<*mut sift_abi::PgNode, *const c_char>, SiftError> {
     let mut eb = sift_abi::SiftErrBuf::default();

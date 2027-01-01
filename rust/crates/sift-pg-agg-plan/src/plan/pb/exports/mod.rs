@@ -1,4 +1,4 @@
-use crate::pg::{NodeOpt, PlanRelOpt};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::guard;
@@ -47,15 +47,17 @@ pub unsafe extern "C" fn sift_freg_create(cx: *mut PgNode) -> *mut PgNode {
     .cast()
 }
 pub unsafe extern "C" fn sift_agg_plan_base_relids(r: *mut HostPlannerInfo, l: *mut HostRelOptInfo) -> *mut c_void {
-    let r: *mut PgNode = r.cast();
-    planner_entry(|| crate::plan::pb::core::plan_base_relids_rs(r.cast(), l)).cast()
+    // SAFETY: the caller passes its planner state and one of its relations.
+    let (r, l) = unsafe { (PgRef::from_raw(r), PgRef::from_raw(l)) };
+    planner_entry(|| Ok(crate::plan::pb::core::plan_base_relids_rs(r, l)?.as_ptr())).cast()
 }
-pub unsafe fn sift_agg_plan_shape(r: NodeOpt<'_>, i: NodeOpt<'_>, o: NodeOpt<'_>) -> bool {
-    planner_entry(|| crate::plan::pb::core::plan_shape_rs(r.as_ptr().cast(), i.as_ptr().cast(), o.as_ptr().cast()))
+pub unsafe fn sift_agg_plan_shape(r: PlanRootOpt<'_>, i: PlanRelOpt<'_>, o: PlanRelOpt<'_>) -> bool {
+    planner_entry(|| crate::plan::pb::core::plan_shape_rs(r, i, o))
 }
 pub unsafe fn sift_agg_group_exprs_of(r: *mut HostPlannerInfo) -> *mut sift_abi::PgList {
-    let r: *mut PgNode = r.cast();
-    planner_entry(|| crate::plan::pb::core::group_exprs_of_rs(r.cast())).cast()
+    // SAFETY: the caller passes its planner state.
+    let r = unsafe { PgRef::from_raw(r) };
+    planner_entry(|| Ok(crate::plan::pb::core::group_exprs_of_rs(r)?.as_ptr())).cast()
 }
 pub unsafe extern "C" fn sift_scope_parse(t: *mut PgNode, e: *mut PgNode) -> *mut PgNode {
     planner_entry(|| {
@@ -298,8 +300,8 @@ pub unsafe extern "C" fn sift_agg_group_spill_cost(
         Ok(cost)
     })
 }
-pub unsafe fn sift_agg_plan_query_ok(r: NodeOpt<'_>, o: NodeOpt<'_>) -> Result<bool, SiftError> {
-    crate::plan::pb::core::plan_query_ok_rs(r.as_ptr().cast(), o.as_ptr().cast())
+pub unsafe fn sift_agg_plan_query_ok(r: PlanRootOpt<'_>, o: PlanRelOpt<'_>) -> Result<bool, SiftError> {
+    crate::plan::pb::core::plan_query_ok_rs(r, o)
 }
 pub unsafe fn sift_agg_arm_priced_spill(
     ar: NodeOpt<'_>,

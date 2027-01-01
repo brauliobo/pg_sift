@@ -274,7 +274,7 @@ fn add_push_path(
         let groups = if spec.keys.count() == 0 {
             1.0
         } else {
-            let gexprs = PgListRef::from_raw(crate::plan::pb::core::group_exprs_of_rs(root.cast())?.cast());
+            let gexprs = crate::plan::pb::core::group_exprs_of_rs(PgRef::from_raw(root.cast()))?;
             cost::card_group_estimate_rs(
                 PgRef::from_raw(root),
                 PgRef::from_raw(j.fact),

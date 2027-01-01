@@ -372,7 +372,8 @@ pub extern "C" fn sift_agg_batch_agg_paths(
                 }
             }
         }
-        let gexprs = crate::plan::pb::core::group_exprs_of_rs(r.cast())?;
+        // SAFETY: `r` is the planner state of this call.
+        let gexprs = crate::plan::pb::core::group_exprs_of_rs(unsafe { PgRef::from_raw(r.cast()) })?;
         let gucs = pg_cost_gucs()?;
         let r0 = join_host::structs::planner(r.cast())?;
         let q0 = join_host::structs::query_flags(r0[0])?;
@@ -395,17 +396,11 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             | (u32::from(has_native) << 11);
         let in_pt = join_host::structs::tail::path_keys(in_path)?;
         let in_ncols = list_len(crate::pg::u64_ptr::<PgList>(in_pt[1]))? as i32;
-        if !bagg_plan_gate_ok(
-            fail,
-            in_ncols,
-            SIFT_PIPE_MAX_COLS as i32,
-            list_len(gexprs.cast())? as i32,
-            BAGG_MAX_KEYS as i32,
-        ) {
+        if !bagg_plan_gate_ok(fail, in_ncols, SIFT_PIPE_MAX_COLS as i32, gexprs.len() as i32, BAGG_MAX_KEYS as i32) {
             return Ok(());
         }
         let mut bp = BaggPlan { in_pt: in_pt[0], keys: 0, aggs: Vec::new(), ok: true, keys_pass: false };
-        for k in client::list_ptrs((gexprs).cast()) {
+        for k in client::list_ptrs(gexprs.as_ptr().cast()) {
             if !expr_resolvable(bp.in_pt, k as usize as u64)? {
                 return Ok(());
             }

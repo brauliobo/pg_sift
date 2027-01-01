@@ -55,7 +55,7 @@ pub fn plan_shape(
     let mut out = [0u64; 4];
     let ok = (sub == 0
         || planner::pg_try(|| unsafe {
-            sift_agg_plan_shape(PgRef::from_raw(a0), PgRef::from_raw(a1), PgRef::from_raw(a2))
+            sift_agg_plan_shape(PgRef::from_raw(a0.cast()), PgRef::from_raw(a1.cast()), PgRef::from_raw(a2.cast()))
         })?)
         && !a3.is_null()
         && unsafe {
