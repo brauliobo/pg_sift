@@ -1,7 +1,20 @@
 use super::*;
 use crate::cube::abi::Section;
+use crate::cube::abi::{SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SUMSQ_OVF};
 use crate::f2::cube::views::MetaView;
 use sift_host::SiftError;
+
+fn damaged_cube() -> SiftError {
+    SiftError::corrupt_index("damaged entity-month cube")
+}
+
+pub(crate) fn cube_offset(hdr: &SiftScopeEntityMonthHeaderC, e: &SiftScopeEntityMonthEntryC) -> Result<u64, SiftError> {
+    let at = hdr.cubes_off.checked_add(e.cube_off).ok_or_else(damaged_cube)?;
+    if e.cube_len == 0 || at > hdr.fences_off || u64::from(e.cube_len) > hdr.fences_off - at {
+        return Err(damaged_cube());
+    }
+    Ok(at)
+}
 
 fn em_next_entry(
     mv: MetaView<'_>,
@@ -48,30 +61,29 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
         let mut any = false;
         let res = for_each_em_entry(mr, entity_id, include_live, include_excl, month_lo, month_hi, |hdr, e| {
             let em_sec = &mr.entity_month;
-            let cube_off = hdr.cubes_off + e.cube_off;
+            let cube_off = cube_offset(hdr, e)?;
             let cube_len = u64::from(e.cube_len);
-            if !bytes_fit(em_sec.get(), cube_off, cube_len) {
-                return Ok(true);
-            }
             let mut process_bytes = |bytes: *const c_char| -> Result<(), SiftError> {
                 if any {
                     if let Some(folded_ok) = scube_fold_bytes_into(bytes, e.cube_len, out) {
-                        if folded_ok {
-                            em_clear_leaf_top2(out);
+                        if !folded_ok {
+                            return Err(damaged_cube());
                         }
+                        em_clear_leaf_top2(out);
                         return Ok(());
                     }
                 }
                 let mut c = SiftScopeCubeAccC::default();
                 let mut rok = false;
                 sift_rs_f2a_scube_read_bytes(bytes, e.cube_len, &raw mut c, true, true, &mut rok)?;
-                if rok {
-                    if !any {
-                        *out = c;
-                        any = true;
-                    } else {
-                        em_merge_cube(out, &raw mut c)?;
-                    }
+                if !rok {
+                    return Err(damaged_cube());
+                }
+                if !any {
+                    *out = c;
+                    any = true;
+                } else {
+                    em_merge_cube(out, &raw mut c)?;
                 }
                 Ok(())
             };
@@ -118,11 +130,8 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mr, hr, er) = (m, &*hdr, &*e);
-        if !bytes_fit(mr.entity_month.get(), hr.cubes_off + er.cube_off, u64::from(er.cube_len)) {
-            return Ok(());
-        }
         let mut cbuf = [0u8; 4096];
-        let (sec, at, len) = (mr.entity_month.get(), hr.cubes_off + er.cube_off, er.cube_len as usize);
+        let (sec, at, len) = (mr.entity_month.get(), cube_offset(hr, er)?, er.cube_len as usize);
         let view;
         let bytes = if sec.memory().is_none() && len <= cbuf.len() {
             sec.read_into(at, &mut cbuf[..len])?;
@@ -147,7 +156,10 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
             &mut ok,
         );
         st?;
-        if ok && (!require_rows || row_count > 0) {
+        if !ok {
+            return Err(damaged_cube());
+        }
+        if !require_rows || row_count > 0 {
             let mut mm = meas_mask;
             *any_io = true;
             let (pr, sk) = (&mut *present_io, &mut *skip_io);
@@ -159,7 +171,11 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
                     continue;
                 }
                 mm_clear(&mut mm, att);
-                if (zflags[att as usize] & SIFT_SLA_SKIP) != 0 {
+                let flags = zflags[att as usize];
+                if flags & !(SIFT_SLA_FLOAT | SIFT_SLA_BINS | SIFT_SLA_SUMSQ_OVF | SIFT_SLA_SKIP) != 0 {
+                    return Err(damaged_cube());
+                }
+                if (flags & SIFT_SLA_SKIP) != 0 {
                     mm_set(sk, att);
                 } else if row_count > nnull[att as usize] {
                     mm_set(pr, att);

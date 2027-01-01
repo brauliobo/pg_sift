@@ -10,7 +10,7 @@ use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{
     sift_day_time_ok, sift_scope_day_of, sift_scope_day_start, sift_scope_month_end, sift_scope_month_start,
 };
-use crate::f2::cube::ent_month_read::em_seek;
+use crate::f2::cube::ent_month_read::{cursor::cube_offset, em_seek};
 use crate::f2::cube::extrema::{mm_and, mm_andnot, mm_any, mm_or, mm_popcount, mm_set};
 use crate::f2::cube::wire::put_pod;
 use core::ffi::{c_char, c_void};
@@ -382,13 +382,10 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
             if e.day_mask_len > 0 {
                 let mut dmbuf = [0u8; SIFT_EM_DM_WIRE_BYTES];
                 let mut dm_bytes = 0u32;
-                let dm_off = hdr.cubes_off + e.cube_off + u64::from(e.cube_len);
+                let dm_off = cube_offset(&hdr, &e)? + u64::from(e.cube_len);
                 let fit = (em_dm_wire_len_inner(em_sec, dm_off, e.day_mask_len, &mut dm_bytes))?;
-                if !fit || (dm_bytes as usize) > dmbuf.len() {
-                    {
-                        *unknown_out = true
-                    };
-                    return Ok(());
+                if !fit || dm_bytes as usize > dmbuf.len() || u64::from(dm_bytes) > hdr.fences_off - dm_off {
+                    return Err(sift_host::SiftError::corrupt_index("damaged entity-month day mask"));
                 }
                 { em_sec.read_slice(dm_off, &mut dmbuf[..dm_bytes as usize]) }?;
                 let mut dm: SiftEmDayMasksC = sift_pg_base::zero::FromZeros::new_zeroed();

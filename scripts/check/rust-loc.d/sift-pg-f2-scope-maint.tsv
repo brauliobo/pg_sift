@@ -1,7 +1,8 @@
-188359
+188415
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
 +5	bug fix: the spill pool of a scope build is charged to its budget
 +57	bug fix: load plan part lists within the backend cache budget
 +5	scope: retain distinct members when building whole-granule summaries
++56	Detect missing mask bytes in compact member-month directories and reject invalid cube offsets and flags.

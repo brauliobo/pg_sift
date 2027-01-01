@@ -44,7 +44,6 @@ const EM_SEC_BATCH: usize = 64;
 fn mm_clear(m: &mut SiftMeasMaskC, bit: u32) {
     m.w[(bit / 64) as usize] &= !(1u64 << (bit % 64));
 }
-use crate::f2::cube::emit::bytes_fit;
 /// An entity-month section on its way out: the cubes go to `out`, the entries and fences wait in pools.
 pub struct EmOut<'a> {
     pub(crate) out: &'a mut dyn ScopeOut,
