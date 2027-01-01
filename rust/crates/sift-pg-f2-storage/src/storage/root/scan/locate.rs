@@ -56,7 +56,7 @@ impl TidCache {
         }
         self.lru.push(p);
     }
-    unsafe fn remove_entry(&mut self, ix: &mut TidIndex) {
+    fn remove_entry(&mut self, ix: &mut TidIndex) {
         let p = ptr::from_mut(ix);
         if let Some(pos) = self.lru.iter().position(|&x| x == p) {
             self.lru.remove(pos);
@@ -66,10 +66,10 @@ impl TidCache {
             self.by_loc.remove(&key);
         }
     }
-    unsafe fn drop_entry(&mut self, ix: &mut TidIndex) {
-        unsafe { self.remove_entry(ix) };
-        unsafe { free_cached_index(ix) };
-    }
+}
+unsafe fn evict_index(ix: &mut TidIndex) {
+    TIDS.with_data(|s| s.remove_entry(ix));
+    unsafe { free_cached_index(ix) };
 }
 sift_pg_base::pg_backend_local! {
     static TIDS: StateCell<TidCache> = StateCell::new(TidCache::new());
@@ -122,11 +122,7 @@ pub unsafe extern "C" fn sift_f2s3_loc_oldest_rs(_ctx: *mut c_void) -> u64 {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: *mut c_void) -> bool {
-    with_victim(false, |ix| unsafe {
-        TIDS.with_data(|s| s.remove_entry(ix));
-        free_cached_index(ix)
-    })
-    .is_some()
+    with_victim(false, |ix| unsafe { evict_index(ix) }).is_some()
 }
 pub unsafe fn f2_locate_invalidate(relid: u32) {
     let to_free = TIDS.with_data(|st| {
@@ -152,7 +148,7 @@ pub unsafe fn f2_locate_invalidate(relid: u32) {
         for p in matches {
             let ix = unsafe { &mut *p };
             if ix.visits == 0 {
-                unsafe { st.remove_entry(ix) };
+                st.remove_entry(ix);
                 to_free.push(p);
             } else {
                 ix.manifest_version = u64::MAX;
@@ -169,15 +165,15 @@ pub unsafe fn f2_locate_forget(locator: Option<&CRelFileLocator>) {
         return;
     };
     let key = LocateLocKey::of(*loc);
-    TIDS.with_data(|st| {
-        if let Some(ix) = st.by_loc.get(&key).copied().and_then(|p| unsafe { p.as_mut() }) {
-            if ix.visits > 0 {
-                ix.manifest_version = u64::MAX;
-            } else {
-                unsafe { st.drop_entry(ix) };
-            }
+    let existing = TIDS.with_data(|st| st.by_loc.get(&key).copied());
+    if let Some(p) = existing {
+        let ix = unsafe { &mut *p };
+        if ix.visits > 0 {
+            ix.manifest_version = u64::MAX;
+        } else {
+            unsafe { evict_index(ix) };
         }
-    });
+    }
 }
 pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
     let relids: Vec<u32> = TIDS.with_data(|s| {
@@ -294,7 +290,7 @@ pub(super) unsafe fn acquire_tid_index(
                 let ptr = &raw mut *owned;
                 return Ok((ptr, Some(owned)));
             }
-            TIDS.with_data(|s| s.drop_entry(ix));
+            evict_index(ix);
         }
         let mut built = build_tid_index(rel, v)?;
         if built.bytes > (crate::host::bindings().crt.sift_cache_limit_bytes)() {
