@@ -35,6 +35,8 @@ pub mod shared;
 #[cfg(feature = "host-pg")]
 pub mod spill;
 #[cfg(feature = "host-pg")]
+pub mod store_scan;
+#[cfg(feature = "host-pg")]
 pub mod sweep;
 #[cfg(feature = "host-pg")]
 pub mod test;

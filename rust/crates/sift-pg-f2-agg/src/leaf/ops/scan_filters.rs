@@ -40,9 +40,9 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(rel: *mut HostRel, is_table: bool) ->
     })
 }
 
-pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan<'_>, c: *const CAggCol) -> bool {
+pub(crate) unsafe fn sift_pg_sf_quals_read(s: &CAggScan<'_>, c: &CAggCol) -> bool {
     let a = unsafe {
-        leaf::preaggregate::AggMemberVatt::new(crate::common::host_arg(s), crate::common::host_arg(c)).query()
+        leaf::preaggregate::AggMemberVatt::new(crate::common::host_arg(s.spec), crate::common::host_arg(c)).query()
     };
     a.flag0
 }

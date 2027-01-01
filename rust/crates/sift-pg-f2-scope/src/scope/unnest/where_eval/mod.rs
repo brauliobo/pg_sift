@@ -249,13 +249,9 @@ pub(crate) unsafe fn where_preds_inner(
             let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
             let mut q = CSiftStoreQuals::default();
             let (x_where, jsonqual) = ((*u.x).r#where, (*u.spec).jsonqual);
-            sift_pg_base::guard::call_host(|err| {
-                sift_r3_rs_f2_store_compile_quals(u.host.cast(), store, x_where.cast(), jsonqual, cur_cx, &mut q, err)
-            })?;
+            sift_r3_rs_f2_store_compile_quals(u.host.cast(), store, x_where.cast(), jsonqual, cur_cx, &mut q)?;
             if q.nrt > 0 && !u.econtext.is_null() {
-                sift_pg_base::guard::call_host(|err| {
-                    sift_r3_rs_f2_store_bind_quals(u.host.cast(), store, &mut q, u.econtext, err)
-                })?;
+                sift_r3_rs_f2_store_bind_quals(u.host.cast(), store, &mut q, u.econtext)?;
             }
             ps.pred = q.preds.cast();
             ps.npred = q.npreds;

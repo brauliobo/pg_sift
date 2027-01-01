@@ -270,8 +270,7 @@ impl<'a> AggScanRun<'a> {
                 !(*pass.ops).jsonb.is_null() && (*(*pass.ops).jsonb).unnest_run.is_some(),
                 !spec.cpu_rows.is_null(),
             ) {
-                let bridged =
-                    c_try(|| sift_pg_map_single_key_bridge_spec(pass.spec, pass.heap.cast(), pass.index.cast()))?;
+                let bridged = sift_pg_map_single_key_bridge_spec(pass.spec, pass.heap.cast(), pass.index.cast())?;
                 if !bridged.is_null() {
                     pass.spec = bridged;
                     bridged_single_key = true;

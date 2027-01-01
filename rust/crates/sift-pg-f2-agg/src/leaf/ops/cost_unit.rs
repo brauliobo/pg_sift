@@ -300,26 +300,16 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
     }
 }
 
-#[repr(C)]
-pub(crate) struct CSiftParPlanPrefix {
-    refs: *const u8,
-    ref_bytes: usize,
-    nrefs: u32,
-}
-
 pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
-    s_p: *mut c_void,
-    plan_p: *const CSiftParPlanPrefix,
+    scan: &crate::scan::fill::CAggScan<'_>,
+    plan: &sift_pg_base::abi::agg_types::CSiftParPlan,
     attno: i16,
     out: *mut CSiftUnitZone,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut av = leaf::preaggregate::Scan::new(s_p);
-        pg_try(|eb| av.call(eb))?;
-        if av.arg0.is_null() {
-            return Ok(false);
-        }
-        let (host, snap) = (av.arg1, av.arg2);
+        let Some(index) = scan.scan else { return Ok(false) };
+        let host = scan.host()?.as_ptr();
+        let snap = (*core::ptr::from_ref(index).cast::<sift_pg_sys::pg::IndexScanDescData>()).xs_snapshot.cast();
         let mut rm = leaf::primitives::RelationGetDescr::new(host);
         pg_try(|eb| rm.call(eb))?;
         if attno <= 0 || i32::from(attno) > rm.index0 {
@@ -337,18 +327,11 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
         if opt_slice(cols, leaf as usize + 1)[leaf as usize].store != SIFT_COLS_INT {
             return Ok(false);
         }
-        let plan = &*plan_p;
         let mut cur = out;
-        for i in 0..plan.nrefs as usize {
-            let rptr = plan.refs.add(i * 456);
-            let (ngrans, hdr_flags, part_id, g_base, entry_flags) = (
-                ptr::read_unaligned(rptr.cast::<u32>()),
-                ptr::read_unaligned(rptr.add(4).cast::<u16>()),
-                ptr::read_unaligned(rptr.add(328).cast::<u64>()),
-                ptr::read_unaligned(rptr.add(392).cast::<u32>()),
-                ptr::read_unaligned(rptr.add(396).cast::<u32>()),
-            );
-            let l0_head = ptr::read_unaligned(rptr.add(404).cast::<u32>());
+        for part_ref in opt_slice(plan.refs.cast::<crate::scan::fill::scan::CSiftParPartRef>(), plan.nrefs as usize) {
+            let (ngrans, hdr_flags) = (part_ref.hdr.ngranules, part_ref.hdr.flags);
+            let (part_id, g_base, entry_flags, l0_head) =
+                (part_ref.part_id, part_ref.g_base, part_ref.entry_flags, part_ref.l0_head);
             if (u32::from(hdr_flags) & SIFT_PAR_PART_L0_SLAB as u32) != 0 {
                 let mut l0 = leaf::preaggregate::L0SlabRows::new(l0_head, part_id as i32, host);
                 pg_try(|eb| l0.call(eb))?;
@@ -358,7 +341,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                     oid1: part_id as u32,
                     flag0: true,
                     arg0: host,
-                    arg1: crate::common::host_arg(rptr.add(16)),
+                    arg1: crate::common::host_arg(&part_ref.desc),
                     ..Default::default()
                 };
                 pg_try(|eb| pn.call(eb))?;
@@ -386,7 +369,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                         let mut rd_buf = [0u64; 64];
                         let mut op = leaf::preaggregate::ParPartEntry::new(
                             host,
-                            crate::common::host_arg(rptr),
+                            crate::common::host_arg(part_ref),
                             part.cast(),
                             xc_buf.as_mut_ptr().cast(),
                             rd_buf.as_mut_ptr().cast(),

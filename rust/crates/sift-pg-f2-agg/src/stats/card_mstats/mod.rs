@@ -4,7 +4,7 @@ mod card_abi;
 mod card_leaf;
 pub use card::*;
 pub use card_leaf::*;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_pg_agg_plan::plan::cost::model::{sift_card_ndv, sift_card_ndv_multi};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::meta::mstats::{
@@ -369,36 +369,34 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
         nj as u32
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
-    view: *const c_void,
-    ix: *const sift_abi::HostIndexOptInfo,
-    spec: *const sift_abi::handles::SiftAggSpec,
+pub unsafe fn sift_agg_preagg_granule_cells(
+    view: Option<&sift_abi::handles::SiftCardStatsView>,
+    ix: Option<&sift_abi::HostIndexOptInfo>,
+    spec: &sift_abi::handles::SiftAggSpec,
     g_rows: f64,
-) -> f64 {
+) -> Result<f64, sift_host::SiftError> {
     unsafe {
         let (mut total_live, mut spec_nkeys) = (0u64, 0i32);
         let mut leaves = [0u16; SIFT_CARD_MAX_PREDS];
         let mut ndvs = [0.0f64; SIFT_CARD_MAX_PREDS];
         let (mut nk, mut joints, mut njoints) = (0i32, core::ptr::null(), 0u32);
-        crate::preagg::core::host::run_pg_res((), || {
-            sift_f2e_pg_granule_cell_inputs(
-                view.cast(),
-                ix.cast(),
-                spec.cast(),
-                &mut total_live,
-                &mut spec_nkeys,
-                &mut leaves[..SIFT_CARD_MAX_PREDS],
-                &mut ndvs[..SIFT_CARD_MAX_PREDS],
-                &mut nk,
-                &mut joints,
-                &mut njoints,
-            )
-        });
-        if spec.is_null() || spec_nkeys == 0 {
-            return 1.0;
+        sift_f2e_pg_granule_cell_inputs(
+            crate::scan::fill::opt_ptr(view).cast(),
+            crate::scan::fill::opt_ptr(ix).cast(),
+            core::ptr::from_ref(spec).cast(),
+            &mut total_live,
+            &mut spec_nkeys,
+            &mut leaves[..SIFT_CARD_MAX_PREDS],
+            &mut ndvs[..SIFT_CARD_MAX_PREDS],
+            &mut nk,
+            &mut joints,
+            &mut njoints,
+        )?;
+        if spec_nkeys == 0 {
+            return Ok(1.0);
         }
-        if view.is_null() || ix.is_null() || total_live == 0 || nk == 0 {
-            return 50.0f64.min(g_rows.max(1.0));
+        if view.is_none() || total_live == 0 || nk == 0 {
+            return Ok(50.0f64.min(g_rows.max(1.0)));
         }
         let mut d = [0.0f64; SIFT_CARD_MAX_PREDS];
         let nk_usize = (nk as usize).min(SIFT_CARD_MAX_PREDS);
@@ -412,12 +410,11 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
             for jt in jslice {
                 if jt.col_a == lo && jt.col_b == hi && jt.ndv_est > 0.0 {
                     let est = sift_card_ndv(jt.ndv_est, total_live as f64, g_rows);
-                    return est.min(g_rows).max(1.0);
+                    return Ok(est.min(g_rows).max(1.0));
                 }
             }
         }
-        let multi =
-            sift_card_ndv_multi(opt_slice(d.as_ptr(), (nk_usize as c_int) as usize), nk_usize as c_int, g_rows, 0.0);
-        multi.min(g_rows).max(1.0)
+        let multi = sift_card_ndv_multi(&d[..nk_usize], nk_usize as c_int, g_rows, 0.0);
+        Ok(multi.min(g_rows).max(1.0))
     }
 }

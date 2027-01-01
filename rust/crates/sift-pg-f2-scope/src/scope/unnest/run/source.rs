@@ -3,7 +3,7 @@ use super::abi::{CUnPullStats, CUnRun};
 use crate::f2::scope::common::check_interrupts_rs;
 use crate::host::{sift_f2_pull_stats, sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next};
 use crate::shared::{CSiftF2ExtBatch, CSiftF2PullSpec};
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
 use sift_host::SiftError;
 
 impl CUnRun {
@@ -16,10 +16,8 @@ impl CUnRun {
             if let Some(source) = self.format1.as_mut() {
                 return source.begin(None);
             }
-            let spec = shared.map_or(&raw const self.ps, ptr::from_ref);
-            sift_pg_base::guard::call_host(|err| {
-                sift_r3_rs_pull_begin(self.host.cast(), self.snap, spec, &mut self.pull, err)
-            })
+            self.pull = sift_r3_rs_pull_begin(&*self.host.cast(), self.snap, shared.unwrap_or(&self.ps))?;
+            Ok(())
         }
     }
     /// The next batch, which lives until the source reads again.
@@ -28,12 +26,7 @@ impl CUnRun {
         let batch = unsafe {
             match self.format1.as_mut() {
                 Some(source) => source.next()?.map(NonNull::from),
-                None => NonNull::new(
-                    crate::scope::leaf::call_host_init(ptr::null(), |batch, err| {
-                        sift_r3_rs_pull_next(self.pull, batch, err)
-                    })?
-                    .cast_mut(),
-                ),
+                None => NonNull::new(sift_r3_rs_pull_next(self.pull)?.cast_mut()),
             }
         };
         if batch.is_some() {
@@ -46,7 +39,7 @@ impl CUnRun {
         unsafe {
             match self.format1.as_mut() {
                 Some(source) => source.end(),
-                None => sift_pg_base::guard::call_host(|err| sift_r3_rs_pull_end(self.pull, err)),
+                None => sift_r3_rs_pull_end(self.pull),
             }
         }
     }

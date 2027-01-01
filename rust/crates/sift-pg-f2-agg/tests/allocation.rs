@@ -37,6 +37,6 @@ fn failed_scan_allocation_is_not_an_empty_leaf_list() {
     let spec = FromZeros::new_zeroed();
     let mut slot = Box::new_uninit();
     let scan = unsafe { CAggScan::init_at(slot.as_mut_ptr(), &spec) };
-    let leaves = unsafe { sift_f2_agg_dict_leaves(scan) };
+    let leaves = sift_f2_agg_dict_leaves(scan);
     assert_eq!(leaves, Err(SiftError::oom("scan allocation failed", "")));
 }

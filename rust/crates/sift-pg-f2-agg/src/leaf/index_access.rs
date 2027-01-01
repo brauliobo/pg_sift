@@ -361,7 +361,7 @@ pub unsafe fn sift_f2as_pg_ord_scan_slab(
     let _ = unsafe { sift_f2as_scan_slab(&mut r, err) };
 }
 pub unsafe fn sift_f2as_pg_ord_qsort_rows(rows: *mut c_void, nrows: usize, stride: usize, os: *mut c_void) {
-    let cmp = cbs_main2()[2]; // f2as_ord_row_qcmp
+    let cmp = cbs_main2()[1]; // f2as_ord_row_qcmp
     unsafe { qsort_arg(rows.cast(), nrows, stride, cmp, os) };
 }
 pub unsafe fn sift_f2as_pg_ord_reg_release(pcx: *mut HostMemCtx, os: *mut c_void, err: *mut SiftErrBuf) {

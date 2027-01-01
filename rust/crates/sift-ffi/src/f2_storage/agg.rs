@@ -101,34 +101,14 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_store_prefetch_close: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_close,
     sift_store_prefetch_morsel: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_morsel,
     sift_store_prefetch_window: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_window,
-    sift_agg_derived_preagg_share: |heap, index, base| unsafe {
-        crate::f2::agg::preagg::core::cost_memo::sift_agg_derived_preagg_share(&*heap, &*index, &*base)
-    },
+    sift_agg_derived_preagg_share: crate::f2::agg::preagg::core::cost_memo::sift_agg_derived_preagg_share,
     sift_agg_preagg_compile_qual: crate::f2::agg::preagg::core::pred::sift_agg_preagg_compile_qual,
     sift_agg_preagg_row_dim: crate::f2::agg::preagg::core::sift_agg_preagg_row_dim,
-    sift_agg_preagg_find_cal_dim: |o, cd, raw_leaf, phys_leaf, target_stride, origin, date_source| unsafe {
-        crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim(
-            o,
-            &*cd.cast(),
-            raw_leaf,
-            phys_leaf,
-            target_stride,
-            origin,
-            date_source,
-        )
-    },
-    sift_agg_preagg_find_dim_kind: |cd, leaf, kind| unsafe {
-        crate::f2::agg::preagg::dist::sift_agg_preagg_find_dim_kind(&*cd.cast(), leaf, kind)
-    },
-    sift_agg_preagg_find_dim: |cd, leaf| unsafe {
-        crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dim(&*cd.cast(), leaf)
-    },
-    sift_agg_preagg_find_dist: |cd, leaf| unsafe {
-        crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dist(&*cd.cast(), leaf)
-    },
-    sift_agg_preagg_find_meas: |cd, leaf| unsafe {
-        crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_meas(&*cd.cast(), leaf)
-    },
+    sift_agg_preagg_find_cal_dim: crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim,
+    sift_agg_preagg_find_dim_kind: crate::f2::agg::preagg::dist::sift_agg_preagg_find_dim_kind,
+    sift_agg_preagg_find_dim: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dim,
+    sift_agg_preagg_find_dist: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dist,
+    sift_agg_preagg_find_meas: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_meas,
     sift_agg_preagg_fn_map: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map,
     sift_agg_preagg_fn_ok: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok,
     sift_agg_preagg_fcols_cubeable: crate::f2::agg::preagg::filter::sift_agg_preagg_fcols_cubeable,
@@ -333,14 +313,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_store_prefetch_was_offered: crate::f2::agg::source::store_ops_prefetch::sift_store_prefetch_was_offered,
     sift_store_gen_skipped: crate::f2::agg::source::store_prune::sift_store_gen_skipped,
     sift_store_time_may_hold: crate::f2::agg::source::store_prune::sift_store_time_may_hold,
-    sift_r3_rs_num64_datum: |key, scale, out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::proj::qual_store::sift_r3_rs_num64_datum(key, scale).map(|val| {
-                sift_pg_base::guard::write_opt(out, val);
-            }),
-        )
-    },
+    sift_r3_rs_num64_datum: crate::f2::agg::proj::qual_store::sift_r3_rs_num64_datum,
     sift_col_plan_synopsis_has_preagg: |rel, plan, known_out| unsafe {
         crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg(&*rel, plan, known_out)
     },

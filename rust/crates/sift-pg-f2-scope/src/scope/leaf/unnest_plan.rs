@@ -157,13 +157,10 @@ pub(crate) unsafe fn u_pg_host_leaves(host: *mut HostRel, table: bool) -> Result
     Ok(CUnLeaves { schema: a.arg1.cast(), first: a.arg2.cast(), key_leaf: a.arg4.cast() })
 }
 pub(crate) unsafe fn u_pg_map_begin(u: *mut CUnRun) -> Result<*mut c_void, sift_host::SiftError> {
-    super::call_host_init(core::ptr::null_mut(), |out, err| unsafe {
-        crate::host::sift_rs_map_preagg_begin(u.cast(), out, err)
-    })
-    .map(|map| map.cast())
+    unsafe { crate::host::sift_rs_map_preagg_begin(u.cast()) }.map(|map| map.cast())
 }
-sift_pg_base::pg_plain_fns! {
-    pub(crate) u_pg_map_end(map: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::host::sift_rs_map_preagg_end(map.cast(), err) });
+pub(crate) unsafe fn u_pg_map_end(map: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::host::sift_rs_map_preagg_end(map.cast()) }
 }
 pub(crate) unsafe fn u_pg_star_scan_keys(
     star: *mut c_void,

@@ -10,7 +10,7 @@ use crate::scan::fill::scan::{
 };
 use crate::scan::layout::scan_state;
 use crate::scan::zones::agg_zones::zone_tests_impl;
-use crate::source::datum_sink::{sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves};
+use crate::source::datum_sink::{sift_f2_agg_can_part_dict, sift_f2_agg_scan_leaves};
 use crate::source::table_arms::{sift_f2_agg_has_key, sift_f2_agg_unit_weights, sift_r3_rs_agg_scan_set_rows_bound};
 use crate::stats::colstat::{colstat_begin_impl, colstat_end_impl, spec_minmax_only_impl};
 use crate::stats::vis::{VisMap, ask_index_ver, sift_agg_vis_trusted};
@@ -62,14 +62,15 @@ unsafe fn scan_pass<'a>(
             return Ok(());
         }
         let mut nzones: c_int = 0;
-        let zones = zone_tests_impl(&*sr.spec, index.as_ptr().cast(), opt_ptr(sr.star).cast(), &mut nzones, sr.stats)?;
+        let zones =
+            zone_tests_impl(&*sr.spec, index.as_ptr().cast(), opt_ptr(sr.star).cast(), &mut nzones, sr.stats_ptr())?;
         let scan_leaves = sift_f2_agg_scan_leaves(sr, McxtRef::from_raw(ptr::null_mut()))?;
         let (leaves, nleaves) = (scan_leaves.slot(0), scan_leaves.count());
         let window = if sr.par.is_none()
             && sr.pin.is_none()
             && sr.group.is_some()
             && sr.rows.is_none()
-            && sr.pipe.is_null()
+            && sr.pipe.is_none()
             && sr.emit.is_none()
             && sr.gate.is_none()
             && bridge.is_null()
@@ -100,7 +101,7 @@ unsafe fn scan_pass<'a>(
         } else if spec.derived_preagg != 0
             && bridge.is_null()
             && (sr.star.is_none() || agg_preagg_star_ok_flag(&*sr.spec)?)
-            && sr.scope_member.is_null()
+            && sr.scope_member_col.is_none()
             && !spec.tid_range
         {
             let mut cover = opt_ptr(sr.preagg).cast();
@@ -151,7 +152,7 @@ unsafe fn scan_pass<'a>(
             leaf::preaggregate::f2_scan_sink(scan.cast(), ptr::from_mut(sr).cast(), leaves.cast(), nleaves, eb)
         })?;
         if !window.is_null() {
-            let st = &mut *sr.stats;
+            let st = &mut *sr.stats_ptr();
             sift_pg_base::pg::pg_try_call(|| {
                 use sift_pg_f2_storage::storage::root::scan::pin_slot;
                 pin_slot::sift_pin_win_drain(
@@ -163,7 +164,7 @@ unsafe fn scan_pass<'a>(
                 pin_slot::sift_pin_win_end(window.cast());
             })?;
         }
-        sift_f2_agg_flush_grans(ptr::from_mut(sr).cast());
+        sr.flush_grans();
         if sr.par.is_some() {
             let par = opt_ptr(sr.par).cast();
             sr.par = None;
@@ -208,13 +209,13 @@ pub(crate) unsafe fn scan_run<'a>(
         let meta = sift_pg_scan_rel_meta(index.as_ptr(), false)?;
         scan_setup_impl(sr, ScanSchema::new(meta.schema), meta.first, star)?;
         sr.minmax_only =
-            sr.scope_member.is_null() && sr.rows.is_none() && sr.pipe.is_null() && spec_minmax_only_impl(spec);
+            sr.scope_member_col.is_none() && sr.rows.is_none() && sr.pipe.is_none() && spec_minmax_only_impl(spec);
         let star_ok = !spec.ext.is_null() && agg_preagg_star_ok_flag(spec)?;
         sr.shortcuts = agg_scan_shortcuts(
             sr.emit.is_some(),
             sr.gate.is_some(),
-            !sr.scope_member.is_null(),
-            !sr.pipe.is_null(),
+            sr.scope_member_col.is_some(),
+            sr.pipe.is_some(),
             sr.rows.is_some(),
             sr.group.is_some(),
             sr.bq.is_some(),
@@ -225,9 +226,9 @@ pub(crate) unsafe fn scan_run<'a>(
             !spec.cpu_rows.is_null(),
             nkeys,
             !next_chunk.is_null(),
-            sift_f2_agg_can_part_dict(ptr::from_ref(sr).cast::<CAggScan<'_>>().as_ref()),
+            sift_f2_agg_can_part_dict(sr),
         );
-        let reads = if sr.pipe.is_null() {
+        let reads = if sr.pipe.is_none() {
             true
         } else {
             let mut none = false;
@@ -241,7 +242,7 @@ pub(crate) unsafe fn scan_run<'a>(
                 ptr::addr_of_mut!(sr.vet).cast(),
                 heap.as_ptr(),
                 snapshot,
-                sr.stats.cast(),
+                sr.stats_ptr().cast(),
                 eb,
             )
         })?;
@@ -276,7 +277,7 @@ pub(crate) unsafe fn scan_run<'a>(
                     crate::common::host_arg(meta.first),
                     ptr::addr_of_mut!(sr.vet).cast(),
                     ptr::addr_of_mut!(sr.vis).cast(),
-                    sr.stats.cast(),
+                    sr.stats_ptr().cast(),
                     star,
                     eb,
                 )
@@ -294,7 +295,7 @@ pub(crate) unsafe fn scan_run<'a>(
                         &mut par,
                         opt_ptr(sr.group).cast(),
                         opt_ptr(sr.rows).cast(),
-                        sr.stats.cast(),
+                        sr.stats_ptr().cast(),
                         meta.first,
                         index.as_ptr(),
                         snapshot,
@@ -346,14 +347,14 @@ pub(crate) unsafe fn scan_run<'a>(
             }
             pg_try(|eb| sift_r3_host_check_interrupts(eb))?;
             {
-                let st = &mut *sr.stats;
+                let st = &mut *sr.stats_ptr();
                 st.chunks += 1;
                 st.bridge_tids += ntids;
             }
             scan_pass(sr, heap, index, keys, nkeys, snap, skip, nskip, bridge, ptr::null(), ptr::null_mut())?;
         }
-        if !sr.pipe.is_null() {
-            pg_try(|eb| leaf::preaggregate::agg_star_scan_end(star, sr.pipe, eb))?;
+        if sr.pipe.is_some() {
+            pg_try(|eb| leaf::preaggregate::agg_star_scan_end(star, sr.pipe_ptr().cast::<core::ffi::c_void>(), eb))?;
         }
         if let Some(stat) = sr.stat.as_deref_mut() {
             colstat_end_impl(stat)?;
@@ -365,7 +366,7 @@ pub(crate) unsafe fn scan_run<'a>(
                 crate::common::host_arg(sr.spec),
                 opt_ptr(sr.preagg).cast(),
                 index.as_ptr().cast(),
-                (&*sr.stats).grans.saturating_sub(sr.grans0),
+                (&*sr.stats_ptr()).grans.saturating_sub(sr.grans0),
                 c_int::from((sr.shortcuts & SC_CUBES) != 0),
                 eb,
             )

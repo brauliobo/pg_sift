@@ -319,7 +319,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         sift_agg_vis_open(
             u.vis.as_mut_ptr().cast(),
             (&raw mut u.vet).cast(),
-            if format1.is_null() { index } else { ptr::null_mut() },
+            if format1.is_null() { index.as_ref() } else { None },
         );
         {
             let mut ps: CSiftF2PullSpec = FromZeros::new_zeroed();

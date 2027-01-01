@@ -21,7 +21,6 @@ extern void (*const sift_vtbl_f2_agg_leaf[])(void);
 extern void (*const sift_vtbl_f2_agg_preagg_cells_acc[])(void);
 extern void (*const sift_vtbl_f2_agg_preagg_core[])(void);
 extern void (*const sift_vtbl_f2_agg_proj[])(void);
-extern void (*const sift_vtbl_f2_agg_scan_fill[])(void);
 extern void (*const sift_vtbl_f2_agg_stats[])(void);
 extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
 extern void (*const sift_vtbl_f2_scope_preagg[])(void);
@@ -409,8 +408,6 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_f1_reader_of ((const struct SiftF1ReaderOps * (*)(bool is_table)) sift_vtbl_f1_host_pg[22])
 #define sift_f1_rel_close ((void (*)(const SiftF1Rel *r)) sift_vtbl_f1_store[8])
 #define sift_f1_rel_open ((SiftF1Rel (*)(Oid relid, bool is_table)) sift_vtbl_f1_store[9])
-#define sift_f2_agg_fold_prepare ((bool (*)(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n)) sift_vtbl_f2_agg_scan_fill[0])
-#define sift_f2_agg_refuse_nans ((void (*)(const AggScan *s)) sift_vtbl_f2_agg_scan_fill[1])
 #define sift_f2_attr_num64 ((bool (*)(Form_pg_attribute att, uint8 *scale)) sift_vtbl_f2_agg_host[26])
 #define sift_f2_card_build_full ((F2CardView * (*)(Relation rel, bool is_table, const SiftPlanSnapshot *plan, MemoryContext card_cx, uint32 *schema_hash_out)) sift_vtbl_f2_agg_host[27])
 #define sift_f2_card_view_size ((Size (*)(uint32 ncols, uint32 nparts, uint32 nsample)) sift_vtbl_f2_agg_host[29])

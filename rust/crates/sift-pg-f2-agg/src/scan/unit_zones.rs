@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_agg_scan_zones(
     }
     unsafe {
         sift_pg_base::pg::frame::global::result_out(false, |valid| {
-            *valid = sift_f2e_pg_unit_zones_run(s.cast(), plan.cast(), attno, out)?;
+            *valid = sift_f2e_pg_unit_zones_run(&*s.cast(), &*plan, attno, out)?;
             Ok(())
         })
     }

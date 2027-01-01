@@ -5,7 +5,7 @@ use crate::scan::fill::array::ScanArray;
 use crate::scan::fill::member::{member_end_impl, member_new_impl};
 use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::{
-    get_typlenbyval_pg, mcxt_create_exact_rs, scan_open_bq, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta,
+    get_typlenbyval_pg, mcxt_create_exact_rs, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta,
 };
 use crate::scan::fill::scan::filter::filter_proof_setup_impl;
 use crate::scan::fill::scan::pipe_setup::{planned_col_slots, setup_derived, setup_pipe};
@@ -281,7 +281,7 @@ pub(crate) unsafe fn slot_of(
             return Ok(sr.cols.count() + c.derive - 1);
         }
         if c.src == SAGG_SRC_DIM {
-            return Ok(sift_agg_pipe_dim_slot(sr.pipe.cast(), c.dim, c.slot));
+            return Ok(sift_agg_pipe_dim_slot(sr.pipe_ptr().cast(), c.dim, c.slot));
         }
         let idx = col_for(sr, first, *c, false, AGG_DCAP_BLOCK, takes_nan, 0, headerless)?;
         Ok(idx as c_int)
@@ -326,6 +326,57 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
 }
 unsafe extern "C" fn pg_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
     unsafe { input_col_cb(&mut *arg.cast::<BqColsCtx<'_>>(), &*c, true) }
+}
+type Qualifier<'a> = Option<&'a sift_abi::handles::SiftAggBoolQual>;
+unsafe fn scan_open_bq<'a>(
+    sr: &mut CAggScan<'a>,
+    first: *const c_int,
+    headerless: bool,
+) -> Result<(Qualifier<'a>, Qualifier<'a>), SiftError> {
+    let spec = sr.spec;
+    if spec.vqual.is_null() {
+        return Ok((None, None));
+    }
+    unsafe {
+        let s_raw = ptr::from_mut(sr);
+        let mut bq_ctx = BqColsCtx { s: s_raw, first, stage: 1, headerless, err: None };
+        let mut input: sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput =
+            sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut init = leaf::custom_scan::AggInputInitRel::new(
+            !sr.is_table,
+            ptr::from_mut(&mut input).cast(),
+            opt_ptr(sr.host).cast(),
+        );
+        pg_try(|eb| init.call(eb))?;
+        let mut bind = |stage| {
+            let open = if stage == crate::consts::SAGG_STAGE_WHERE {
+                leaf::preaggregate::agg_bq_open
+            } else {
+                leaf::preaggregate::agg_bq_open_uncast
+            };
+            bq_ctx.stage = stage;
+            let mut query = spec.vqual;
+            let result = pg_try(|eb| {
+                open(
+                    (&raw mut query).cast(),
+                    ptr::from_mut(&mut input).cast(),
+                    (bq_col_cb as *mut u8).cast(),
+                    ptr::from_mut(&mut bq_ctx).cast(),
+                    spec.exec.cast(),
+                    spec.vqual_ordered,
+                    eb,
+                )
+            });
+            if let Some(e) = bq_ctx.err.take() {
+                return Err(e);
+            }
+            result?;
+            Ok(query.cast::<sift_abi::handles::SiftAggBoolQual>().as_ref())
+        };
+        let qualified = bind(crate::consts::SAGG_STAGE_WHERE)?;
+        let uncast = bind(crate::consts::SAGG_STAGE_UNCAST_WHERE)?;
+        Ok((qualified, uncast))
+    }
 }
 unsafe fn setup_spec(sr: &mut CAggScan<'_>, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
     unsafe {
@@ -410,21 +461,8 @@ unsafe fn setup_spec(sr: &mut CAggScan<'_>, first: *const c_int, headerless: boo
                 sr.argvec[fvec + i] = &raw mut sr.derived[(drv - 1) as usize].out_vec;
             }
         }
+        (sr.bq, sr.bq_uncast) = scan_open_bq(sr, first, headerless)?;
         let s_raw = ptr::from_mut(sr);
-        if !spec.vqual.is_null() {
-            let mut bq_ctx = BqColsCtx { s: s_raw, first, stage: 1, headerless, err: None };
-            let stage_ptr = ptr::addr_of_mut!(bq_ctx.stage);
-            let open_res = scan_open_bq(
-                &mut *s_raw,
-                (bq_col_cb as *mut u8).cast(),
-                ptr::addr_of_mut!(bq_ctx).cast(),
-                &mut *stage_ptr,
-            );
-            if let Some(e) = bq_ctx.err {
-                return Err(e);
-            }
-            open_res?;
-        }
         for k in 0..spec.nderive.max(0) as usize {
             let dv = &mut *(&*s_raw).derived.slot(k);
             let dr = &*dv.d.cast::<CSiftAggDerive>();
@@ -496,6 +534,7 @@ pub(crate) unsafe fn scan_setup_impl(
     star: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
+        let stats = sr.stats.ok_or_else(|| SiftError::invariant("aggregate scan requires statistics"))?;
         let headerless = if sr.is_table && sr.host.is_some() {
             sift_pg_scan_rel_meta(opt_ptr(sr.host).cast(), true)?.headerless
         } else {
@@ -504,13 +543,13 @@ pub(crate) unsafe fn scan_setup_impl(
         let spec = &*sr.spec;
         let cx = mcxt_create_exact_rs(None, c"sift agg scan")?;
         if cx.is_null() {
-            return Ok(());
+            return Err(SiftError::invariant("aggregate scan context was not created"));
         }
         sr.cx = PgMemCtx::from_owned(cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         sr.schema = schema;
         sr.star = star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref();
-        sr.grans0 = sr.stats.as_ref().map_or(0, |st| st.grans);
+        sr.grans0 = stats.as_ref().grans;
         sr.first = first;
         sr.cols = ScanArray::with_capacity_in(McxtRef::from_raw(cx), planned_col_slots(sr, first)? as usize)?;
         sr.keyvec = ScanArray::zeroed_in(McxtRef::from_raw(cx), spec.keys.len())?;
@@ -518,7 +557,7 @@ pub(crate) unsafe fn scan_setup_impl(
         setup_spec(sr, first, headerless)?;
         if let Some(sw) = spec.scope_weights.as_ref() {
             let idx = col_for(sr, first, sw.col, false, AGG_DCAP_BLOCK, false, 0, headerless)?;
-            sr.scope_member = ptr::from_ref(&sr.cols[idx].vec);
+            sr.scope_member_col = Some(idx);
         }
         if sr.batch_cx.is_none() && sr.cols.iter().any(|ci| ci.json || ci.cls == SAGG_C_DATUM) {
             let cx = call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg json exceptions".as_ptr(), eb))?;

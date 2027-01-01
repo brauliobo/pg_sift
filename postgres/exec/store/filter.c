@@ -531,7 +531,7 @@ SiftStatus sift_pg_f2store_agg_member_vatt(void *p_0, void *p_1, int32 *s_1, boo
 																		((const AggCol *) p_1)->jsonb_cast)
 												 : sift_agg_jvatt_base(false, ((const AggCol *) p_1)->jint, ((const AggCol *) p_1)->typid) +
 													   ((const AggCol *) p_1)->leaf,
-									leaf_b_reads_attno_walk((Node *) ((const AggScan *) p_0)->spec->vqual, s_1))));
+									leaf_b_reads_attno_walk((Node *) ((const SiftAggSpec *) p_0)->vqual, s_1))));
 }
 SiftStatus sift_pg_f2store_leaf_b_late_jexpr_mut(void **p_0, void *p_1, void *p_2, void *p_3, void *p_4, int32 *s_1, bool b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(b_0 ? (void) ((*s_1) = ((int (*)(const void *, int)) p_1)(p_3, (*s_1)))

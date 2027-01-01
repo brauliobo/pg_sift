@@ -232,7 +232,7 @@ unsafe extern "C" fn end(scan: *mut SiftAggScan) {
         pg_global::result(|| {
             let p = &mut *scan.cast::<UnnestParticipant>();
             if !p.u.pull.is_null() {
-                sift_pg_base::guard::call_host(|err| sift_r3_rs_pull_end(p.u.pull, err))?;
+                sift_r3_rs_pull_end(p.u.pull)?;
             }
             if let Some(map) = p.offers.stored.get().filter(|map| !map.is_null()) {
                 u_pg_map_end(map)?;
@@ -281,14 +281,12 @@ impl UnnestParticipant {
         if self.u.where_empty {
             return Ok(());
         }
-        let staged = staged.map_or(ptr::null(), |staged| ptr::from_ref(staged).cast());
         // SAFETY: the run is open, and its pull lives in the context of the participant.
         unsafe {
             let _in_scan = PgMcxtGuard::switch(self.cx);
             let u = &mut self.u;
-            sift_pg_base::guard::call_host(|err| {
-                sift_r3_rs_pull_begin_units(self.index, u.snap, &u.ps, staged, &mut u.pull, err)
-            })
+            u.pull = sift_r3_rs_pull_begin_units(&*self.index, u.snap, &u.ps, staged)?;
+            Ok(())
         }
     }
     /// Reads the granules `first..first + n` of a part of Format 2.
@@ -296,9 +294,7 @@ impl UnnestParticipant {
         // SAFETY: `begin_pull` opened the pull, and `part` is a part of the plan.
         unsafe {
             let since = *sift_f2_pull_stats(self.u.pull).cast::<CUnPullStats>();
-            sift_pg_base::guard::call_host(|err| {
-                sift_r3_rs_pull_unit(self.u.pull, ptr::from_ref(part).cast(), first, n, err)
-            })?;
+            sift_r3_rs_pull_unit(self.u.pull, ptr::from_ref(part).cast(), first, n)?;
             self.read_batches()?;
             count_grans(&self.u, &since);
         }

@@ -303,14 +303,11 @@ pub unsafe fn def_build_col_remap_try<'a>(
                     continue;
                 }
                 let mut cell: CSiftCell = FromZeros::new_zeroed();
-                let mut num_d = 0u64;
-                if e.kind == SIFT_DEFAULT_INT {
-                    let sc = *m.old_scale.add(lf as usize);
-                    sift_r3_rs_num64_datum(e.i, sc, &mut num_d)?;
+                let num_d = if e.kind == SIFT_DEFAULT_INT {
+                    sift_r3_rs_num64_datum(e.i, *m.old_scale.add(lf as usize))?
                 } else {
-                    let cur_cx = sift_r3_mcxt_current();
-                    sift_pg_base::host_result!(sift_r3_rs_num64_exc_datum(e.s.cast(), e.slen, cur_cx, &mut num_d))?;
-                }
+                    sift_r3_rs_num64_exc_datum(e.s.cast(), e.slen, sift_r3_mcxt_current())?
+                };
                 let num_ptr: *mut u8 = core::ptr::with_exposed_provenance_mut(num_d as usize);
                 cell_of_datum(Some(rel), store, None, c_int::from(e.attnum) as u32, num_d as usize, &mut cell)?;
                 let mut eb = SiftErrBuf::default();

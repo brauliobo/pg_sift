@@ -278,9 +278,7 @@ impl<'a> StreamScan<'a> {
             pipe.sink_arg = ptr::from_ref(&shared).cast_mut().cast();
             run.ps.router = source.router.cast();
             xtest_open_inner(run)?;
-            sift_pg_base::guard::call_host(|err| {
-                sift_r3_rs_pull_begin(run.host.cast(), run.snap, &run.ps, &mut run.pull, err)
-            })?;
+            run.pull = sift_r3_rs_pull_begin(&*run.host.cast(), run.snap, &run.ps)?;
             let whole = self.complete && source.router.is_null();
             let result = self.sink(cx, &outputs, &types, whole).and_then(|sink| {
                 shared.sink.replace(sink);
@@ -335,9 +333,7 @@ impl<'a> StreamScan<'a> {
 
     unsafe fn batches(&self, run: &mut CUnRun, shared: &ScanShared<'_>) -> Result<(), SiftError> {
         while !shared.rejected.get() && shared.sink.borrow().is_some() {
-            let batch = crate::scope::leaf::call_host_init(ptr::null(), |batch, err| unsafe {
-                sift_r3_rs_pull_next(run.pull, batch, err)
-            })?;
+            let batch = unsafe { sift_r3_rs_pull_next(run.pull) }?;
             let Some(batch) = (unsafe { batch.as_ref() }) else {
                 break;
             };

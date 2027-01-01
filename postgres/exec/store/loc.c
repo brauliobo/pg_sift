@@ -40,10 +40,6 @@ static inline bool sift_part_has_col_delta(Relation rel, const SiftPartitionEntr
 }
 #define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[64])
 #define sift_rs_agg_scan_run_ext ((SiftStatus (*)(const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int, Snapshot, const uint64 *, int, const SiftScopeRouter *, SiftAggScanStats *, SiftAggStarRun *, SiftAggChunkFn, void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[56])
-#define sift_rs_agg_scan_begin ((SiftStatus (*)(const SiftAggSpec *, Relation, Relation, ScanKey, int, const SiftStoreQuals *, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftAggRows *, SiftAggBatchFn, void *, SiftAggScan **, SiftErrBuf *)) sift_vtbl_f2_agg_host[53])
-#define sift_rs_agg_scan_morsel ((SiftStatus (*)(SiftAggScan *, SiftAggGroup *, const SiftParPartHdr *, uint32, uint32, SiftErrBuf *)) sift_vtbl_f2_agg_host[55])
-#define sift_rs_agg_scan_end ((SiftStatus (*)(SiftAggScan *, SiftErrBuf *)) sift_vtbl_f2_agg_host[54])
-#define sift_rs_agg_source_par_plan ((SiftStatus (*)(EState *, const SiftAggInput *, SiftParPlan *, SiftErrBuf *)) sift_vtbl_f2_agg_host[57])
 #define F2B_BOOL_TRAMP(rel, call) do { bool _ok = false; SIFT_RS_CALL((rel), (call)); return _ok; } while (0)
 #define F2B_PTR_TRAMP(ty, rel, call) do { ty _r = NULL; SIFT_RS_CALL((rel), (call)); return _r; } while (0)
 SiftStatus sift_pg_f2store_changes(void **p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_delta_ops.changes(((SiftDeltaReader *) (*p_0))->source, (uint32) u_0))); }
@@ -257,13 +253,13 @@ SiftStatus sift_pg_f2store_pin_win_json(void **p_0, void *p_5, void *p_6, void *
 }
 SiftStatus sift_pg_f2store_agg_par_window(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_par_window((struct SiftAggParScan *) (*p_0)))); }
 SiftStatus sift_pg_f2store_agg_pinrun_window(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_agg_pinrun_window((struct SiftAggPinRun *) (*p_0)))); }
-SiftStatus sift_pg_f2store_stage_has_pending(void *p_0, void *p_1, void *p_2, void *p_3, void **p_4, void **p_5, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_pg_f2store_stage_has_pending(void *vis, void *vet, void *p_1, void *p_2, void *p_3, void **p_4, void **p_5, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(!RecoveryInProgress() && sift_stage_has_pending((Relation) p_2)) ? sift_stage_flush((Relation) p_2)
 																		  : (void) 0,
 		sift_meta_plan_cache_begin();
 		PG_TRY(); {
 			(*p_4) = (void *) sift_plan_hydrated_get((Relation) p_2, CurrentMemoryContext),
-			sift_agg_vis_fence(&((AggScan *) p_0)->vis, (Relation) p_2, (Snapshot) p_3, sift_agg_vis_ask_index_ver(&((AggScan *) p_0)->vet, (Relation) p_2)),
+			sift_agg_vis_fence(vis, (Relation) p_2, (Snapshot) p_3, sift_agg_vis_ask_index_ver(vet, (Relation) p_2)),
 			(*p_5) = sift_index_beginscan((Relation) p_1, (Relation) p_2, (Snapshot) p_3, s_1);
 		} PG_FINALLY();
 		{
@@ -412,14 +408,6 @@ void sift_agg_scan_run_ext(const SiftAggSpec *sp, SiftAggGroup *g, Relation h, R
 	SIFT_RS_CALL(NULL,
 				 sift_rs_agg_scan_run_ext(sp, g, h, idx, k, nk, sn, sk, nsk, rt, st, star, nc, ca, &_sift_eb));
 }
-SiftAggScan * sift_agg_scan_begin(const SiftAggSpec *sp, Relation h, Relation idx, ScanKey k, int nk, const SiftStoreQuals *q, Snapshot sn, SiftAggScanStats *st, SiftAggStarRun *star, SiftAggRows *r, SiftAggBatchFn em, void *ea) {
-	F2B_PTR_TRAMP(SiftAggScan *, NULL,
-				  sift_rs_agg_scan_begin(sp, h, idx, k, nk, q, sn, st, star, r, em, ea, &_r, &_sift_eb));
-}
-void sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartHdr *h, uint32 f, uint32 n) { SIFT_RS_CALL(NULL, sift_rs_agg_scan_morsel(s, into, h, f, n, &_sift_eb)); }
-void sift_agg_scan_unmatched(SiftAggScan *s) { sift_agg_pipe_finish(s->pipe); }
-void sift_agg_scan_end(SiftAggScan *s) { SIFT_RS_CALL(NULL, sift_rs_agg_scan_end(s, &_sift_eb)); }
-void sift_f2_agg_source_par_plan(EState *es, const SiftAggInput *in, SiftParPlan *o) { SIFT_RS_CALL(NULL, sift_rs_agg_source_par_plan(es, in, o, &_sift_eb)); }
 extern uint64 sift_f2s3_loc_oldest_rs(void *ctx);
 extern bool sift_f2s3_loc_evict_one_rs(void *ctx);
 static const SiftCacheKind loc_tid_index_kind = {"f2_tid_indexes", sift_f2s3_loc_oldest_rs,

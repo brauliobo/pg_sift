@@ -55,100 +55,10 @@ typedef struct AggCol
 	bool		non_filter_use;	/* true when a non-FILTER consumer (WHERE/JOIN/GROUP/agg/derived) reads this column */
 } AggCol;
 typedef struct AggBin AggBin;
-struct SiftAggScan
-{
-	const SiftAggSpec *spec;
-	SiftAggGroup *group;
-	SiftAggRows *rows;			/* a row Top-N: the kept rows go here instead of the group */
-	SiftAggBatchFn emit;			/* where the batches go instead of the group: the engine of a participant of a parallel run */
-	void	   *emit_arg;
-	SiftAggGroup *into;			/* the group of the participant emit folds the batches of the morsel into: its FILTERs say the rows of a filtered argument (NULL: none) */
-	SiftAggScanStats *stats;
-	SiftAggVet	vet;
-	Relation	rows_rel;		/* where a row whose member the leaves cannot answer is read again by its address: the heap of an index, or the sift_table */
-	Snapshot	rows_snap;
-	SiftAggVet	reread;			/* the fetch of those rows, begun at the first (sift_f2_agg_member_end ends it) */
-	bool		members;		/* a column reads a member its leaves may not answer (of a map, or the integer cast of a float8 leaf): the batches keep the addresses of their rows */
-	SiftAggPreagg *preagg;		/* the cubes of the granules a part keeps (col/f1/preagg/preagg.h) */
-	int			ncols;
-	int			cols_cap;
-	AggCol	   *cols;
-	const SiftVec *scope_member;
-	int			nkeyvec;
-	int			keyvec_cap;
-	SiftVec   **keyvec;
-	int			nargvec;
-	int			argvec_cap;
-	SiftVec   **argvec;
-	int			nbins;
-	AggBin	   *bins;
-	int			nderived;
-	SiftAggDerived  *derived;
-	bool		is_table;		/* the host is a sift_table: the cells of its leaves are the datum of the attribute */
-	Relation	host;			/* the index, or the sift_table, the scan reads: the columns of the quals the keys do not say are those of its input */
-	SiftAggBq   *bq;				/* those quals (SiftAggSpec.vqual), run over every batch */
-	SiftAggBq   *bq_uncast;		/* those of them that convert no value of a JSON key that can raise: the rows PostgreSQL keeps before the cast of the others runs (NULL: none) */
-	SiftBatchSel bs;
-	uint64		read_again[SIFT_VEC_WORDS];	/* the rows of the batch whose value of a JSON key the leaf could not hold, read from the payload of its exception */
-	MemoryContext cx;			/* what the setup of the scan allocates, deleted by sift_f2_agg_scan_end */
-	MemoryContext batch_cx;
-	uint32		shortcuts;		/* the SC_* ways past the rows of the scan the statement may take (col/f2/agg/scan.c), decided once it is set up */
-	bool		count_only;
-	bool		minmax_only;	/* every aggregate is a MIN or MAX of an integer column and nothing else is asked: the zones of a part answer it */
-	const SiftPartDesc *visible_part;	/* the part whose rows part_offer found all-visible: its batches are not vetted */
-	AggVisMap	vis;
-	AggColStat  *stat;			/* an ungrouped aggregate of integer columns: the totals of the parts it has read whole */
-	const SiftColSchema *schema;	/* the leaves of the index or table, by id */
-	struct SiftAggStarRun *star;	/* the dimensions of a star join (NULL: none) */
-	SiftAggPipe *pipe;			/* the dimensions of a star join (agg/accumulator.h) */
-	const int  *first;			/* the first leaf of each attribute of the host */
-	int			nfact;
-	int			fact_cap;
-	SiftVec   **fact;			/* the vectors of the columns, for the pipe, and for a row Top-N the heap addresses of the rows (tidvec) after them */
-	SiftVec		tidvec;
-	const SiftClause *gate;		/* an arm of a pass over the union of the keys of its arms: the rows it takes */
-	bool		shared_batch;	/* true when cur_batch->views is shared across multiple arms in a cohort */
-	const SiftScopeRouter *router;	/* a scan for the facts of one scope key: the granules the summary of the scope does not name for it are not read (f2_scope_route.h) */
-	bool		all_visible;	/* the run of granules being read is of a frozen part with no deletion: its rows need no look at the heap */
-	bool		plan_fenced;	/* the visibility fence starts from the manifest the leader planned the units at (SiftParPartRef.manifest_ver) */
-	IndexScanDesc scan;			/* a scan that is begun apart from its run (sift_agg_scan_begin) */
-	SiftStoreScan *store_scan;	/* the same for a sift_table, which has no index to scan */
-	bool		unsatisfiable;	/* a sift_table whose quals no row satisfies */
-	int		   *leaves;
-	int			nleaves;
-	SiftAggRecheck recheck;		/* a fold: whether the heap keeps a row the stored values could not decide */
-	void	   *recheck_arg;
-	int			nstore;			/* a fold: the columns that are a column of the index; the others (the score) are the caller's */
-	SiftAggFoldCol *pub;
-	int			ngate_clause;	/* 0: none */
-	int			gate_clause_cap;
-	SiftClause *gate_clause;	/* the FILTER clauses of the statement when a column that can raise is read under them only: a row raises when one of its gates keeps it */
-	bool		has_gated_args;	/* true when gate_clause can skip filling FILTER-only ARG columns */
-	uint64		fclause_provable;	/* bit f: FILTER clause f can be proven TRUE per granule from zones */
-	uint64		batch_filter_all_true;	/* bit f: FILTER clause f is proven TRUE for every row in cur_batch */
-	const SiftF2Batch *cur_batch;	/* active batch during sift_f2_agg_sink (provides deferred leaf/elem loaders) */
-	uint64		batch_gen;		/* monotonic per-granule generation invalidating pointer-keyed caches */
-	AggDocCacheEntry *doc_cache;	/* per-slice (tid, att) doc reread cache in batch_cx */
-	int			doc_cache_n;
-	int			doc_cache_cap;
-	uint64		doc_cache_last_tid;
-	bool		doc_cache_has_tid;
-	const ColView *map_lay_views;	/* granule views pointer for cached SiftArrayLayouts */
-	int			map_lay_n;
-	AggMapLayout map_lay[SIFT_AGG_MAX_MAP_LAYOUTS];
-	MemoryContext map_lay_cx;
-	struct SiftAggParScan *par;	/* the granules of the scan that the compute threads of the backend fold (agg/par/ffi.h) */
-	struct SiftAggPinRun *pin;	/* the same for the statements of par/pinrun.h */
-	SiftF2GranCounts grans;		/* the granules of the index scan, added to stats after each pass and morsel */
-	uint64		grans0;			/* stats->grans when scan began, to count scanned units without preagg */
-};
 typedef struct SiftAggScan AggScan;
-#define sift_f2_agg_batch_prove_filters ((void (*)(AggScan *s, const SiftF2Batch *b)) sift_vtbl_f2_agg_host[16])
 #define sift_f2_agg_part_dict_offer ((bool (*)(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)) sift_vtbl_f2_agg_host[20])
 #define sift_f2_agg_sink ((void (*)(void *arg, const SiftF2Batch *b)) sift_vtbl_f2_agg_host[21])
 #define sift_f2_agg_zone_tests ((const SiftColPrune *(*)(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats)) sift_vtbl_f2_agg_host[25])
-extern bool sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);
-extern void sift_f2_agg_refuse_nans(const AggScan *s);
 extern bool sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const ColView *head, int r, MemoryContext cx, Datum *d);
 #define sift_f2_table_datum ((bool (*)(const SiftColDef *def, Oid typid, int16 typlen, bool bare, const ColView *cv, int r, MemoryContext cx, Datum *d)) sift_vtbl_f2_agg_host[44])
 #include "agg/ext.h"

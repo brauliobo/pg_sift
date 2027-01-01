@@ -130,7 +130,7 @@ pub(crate) unsafe fn setup_pipe(
         if pipe.is_null() {
             return Ok(());
         }
-        sr.pipe = pipe;
+        sr.pipe = core::ptr::NonNull::new(pipe.cast());
         sift_agg_pipe_take_emit(pipe.cast(), ptr::addr_of_mut!(sr.emit).cast(), ptr::addr_of_mut!(sr.emit_arg));
         let pr = &mut *pipe.cast::<CSiftAggPipe>();
         for d in 0..(x.ndims.max(0) as usize) {

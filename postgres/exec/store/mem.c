@@ -413,16 +413,6 @@ SiftStatus sift_pg_f2store_unconstify(void **p_0, void **p_1, void **p_2, uint32
 			  })));
 }
 SiftStatus sift_pg_f2store_f2_offer_leaf(void *p_0, int32 *s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*s_1) = sift_f2_offer_leaf((const SiftF2GranOffer *) p_0, (*s_1)))); }
-SiftStatus sift_pg_f2store_scan(void **p_0, void **p_1, void **p_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = ((const AggScan *) (*p_0))->scan;
-		void *result_p1 = ((const AggScan *) (*p_0))->host;
-		void *result_p2 = ((const AggScan *) (*p_0))->scan ? ((const AggScan *) (*p_0))->scan->xs_snapshot : NULL;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(void) 0;
-	})));
-}
 SiftStatus sift_pg_f2store_check_for_serializable_conflict_out_needed(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = CheckForSerializableConflictOutNeeded((Relation) p_0, (Snapshot) p_1))); }
 SiftStatus sift_pg_f2store_agg_key_bin_107_0(void **p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_agg_key_bin((const SiftAggSpec *) (*p_0), (int) u_0))); }
 SiftStatus sift_pg_f2store_agg_correction_view_107_0(void *p_0, void *p_1, void **p_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (*(SiftGranuleView *) (*p_2) = sift_agg_correction_view((const SiftF2GranOffer *) p_0, (const bool *) p_1))); }

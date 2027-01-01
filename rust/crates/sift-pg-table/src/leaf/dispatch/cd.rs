@@ -82,8 +82,7 @@ pub unsafe fn cd_attr_flags(x: &CSiftTblF2ExtraPrefix, attnum: u32) -> CdAttrFla
 #[inline]
 pub fn cd_num64_varlena(val: i64, scale: u8) -> Result<(u64, u16), SiftError> {
     unsafe {
-        let mut d = 0u64;
-        sift_r3_rs_num64_datum(val, scale, &mut d)?;
+        let d = sift_r3_rs_num64_datum(val, scale)?;
         let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
         let first = *p;
         let size = if first & 1 != 0 { u32::from(first >> 1) } else { p.cast::<u32>().read_unaligned() >> 2 };

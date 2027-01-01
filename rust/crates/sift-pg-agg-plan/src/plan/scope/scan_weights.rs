@@ -12,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_exec::abi::win_topn::ScanEmit;
 use sift_pg_agg_exec::views::{SelView, VecView};
 use sift_pg_base::guard::call_host;
 use sift_pg_base::zero::FromZeros;
@@ -27,7 +28,6 @@ unsafe extern "C" {
         err: &mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
 }
-type SiftAggBatchFn = unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void);
 #[inline]
 pub fn exact_float_guc() -> Result<bool, SiftError> {
     Ok((guc_snapshot()?.0 & 16) != 0)
@@ -123,7 +123,7 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
     bs: *const CSiftBatchSel,
     keys: *const *mut SiftVec,
     args: *const *mut SiftVec,
-    emit: Option<SiftAggBatchFn>,
+    emit: Option<ScanEmit>,
     arg: *mut c_void,
 ) {
     unsafe {

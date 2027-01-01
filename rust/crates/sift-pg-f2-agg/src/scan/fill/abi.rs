@@ -4,9 +4,11 @@ use crate::source::pred::CColView;
 use crate::views::ColumnViews;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
+use core::ptr::NonNull;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_TEXT};
 use sift_abi::ffi::CSiftArrayLayout;
+use sift_pg_agg_exec::abi::spec::CSiftAggPipe;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
@@ -147,9 +149,9 @@ pub struct CAggDerived {
     pub out_vec: CSiftVec,
     pub _pad_out: [u8; 520],
 }
-pub(super) struct CAggSliceFill<'a> {
+pub(super) struct CAggSliceFill<'a, 'batch> {
     pub s: *mut CAggScan<'a>,
-    pub views: ColumnViews<'a>,
+    pub views: ColumnViews<'batch>,
     pub score: *const f32,
     pub tid: *const u64,
     pub part_gen: u64,
@@ -188,16 +190,23 @@ impl ScanSchema {
         self.defs().len()
     }
 }
+#[derive(Debug, Default)]
+pub(crate) struct DocCache {
+    pub entries: Option<NonNull<CAggDocCacheEntry>>,
+    pub len: c_int,
+    pub capacity: c_int,
+    pub last_tid: Option<u64>,
+}
 #[repr(align(64))]
 #[derive(Debug)]
 pub struct CAggScan<'a> {
     pub spec: &'a CSiftAggSpec,
     pub group: Option<&'a sift_abi::handles::SiftAggGroup>,
     pub rows: Option<&'a sift_abi::handles::SiftAggRows>,
-    pub emit: Option<unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void)>,
+    pub emit: Option<sift_pg_agg_exec::abi::win_topn::ScanEmit>,
     pub emit_arg: *mut c_void,
     pub into: Option<&'a sift_abi::handles::SiftAggGroup>,
-    pub stats: *mut CSiftAggScanStats,
+    pub stats: Option<NonNull<CSiftAggScanStats>>,
     pub vet: CSiftAggVet,
     pub rows_rel: Option<&'a sift_abi::HostRel>,
     pub rows_snap: Option<&'a sift_abi::HostSnap>,
@@ -205,7 +214,7 @@ pub struct CAggScan<'a> {
     pub members: bool,
     pub preagg: Option<&'a sift_abi::handles::SiftAggPreagg>,
     pub cols: ScanArray<CAggCol>,
-    pub scope_member: *const CSiftVec,
+    pub scope_member_col: Option<usize>,
     pub keyvec: ScanArray<*mut CSiftVec>,
     pub argvec: ScanArray<*mut CSiftVec>,
     pub bins: ScanArray<CAggBin>,
@@ -219,12 +228,13 @@ pub struct CAggScan<'a> {
     pub shortcuts: u32,
     pub count_only: bool,
     pub minmax_only: bool,
-    pub visible_part: *const c_void,
+    pub visible_part: usize,
+    pub visible_gen: u64,
     pub vis: crate::stats::vis::VisMap,
     pub(crate) stat: Option<&'a mut crate::stats::colstat::AggColStat>,
     pub schema: ScanSchema,
     pub star: Option<&'a sift_abi::handles::SiftAggStarRun>,
-    pub pipe: *mut c_void,
+    pub pipe: Option<NonNull<CSiftAggPipe>>,
     pub first: *const c_int,
     pub fact: ScanArray<*const CSiftVec>,
     pub tidvec: CSiftVec,
@@ -244,14 +254,10 @@ pub struct CAggScan<'a> {
     pub has_gated_args: bool,
     pub fclause_provable: u64,
     pub batch_filter_all_true: u64,
-    pub cur_batch: *const F2ScanBatch,
+    pub cur_batch: Option<NonNull<F2ScanBatch>>,
     pub batch_gen: u64,
-    pub doc_cache: *mut CAggDocCacheEntry,
-    pub doc_cache_n: c_int,
-    pub doc_cache_cap: c_int,
-    pub doc_cache_last_tid: u64,
-    pub doc_cache_has_tid: bool,
-    pub map_lay_views: *const CColView,
+    pub(crate) doc_cache: DocCache,
+    pub map_lay_views: usize,
     pub map_lay_n: c_int,
     pub map_lay: [CAggMapLayout; SIFT_AGG_MAX_MAP_LAYOUTS],
     pub par: Option<&'a sift_abi::handles::SiftAggParScan>,
@@ -271,6 +277,23 @@ pub fn opt_ptr<T>(handle: Option<&T>) -> *mut T {
     handle.map_or(core::ptr::null_mut(), |handle| core::ptr::from_ref(handle).cast_mut())
 }
 impl<'a> CAggScan<'a> {
+    pub(crate) fn scope_member(&self) -> *const CSiftVec {
+        self.scope_member_col.map_or(core::ptr::null(), |i| &self.cols[i].vec)
+    }
+    pub(crate) fn stats_ptr(&self) -> *mut CSiftAggScanStats {
+        self.stats.map_or(core::ptr::null_mut(), NonNull::as_ptr)
+    }
+    pub(crate) fn pipe_ptr(&self) -> *mut CSiftAggPipe {
+        self.pipe.map_or(core::ptr::null_mut(), NonNull::as_ptr)
+    }
+    pub(crate) fn set_visible_part(&mut self, part: Option<&sift_pg_base::abi::CSiftPartDesc>) {
+        self.visible_part = part.map_or(0, |d| core::ptr::from_ref(d).addr());
+        self.visible_gen = part.map_or(0, |d| d.part_gen);
+    }
+    pub(crate) fn visible_generation(&self, generation: u64) -> bool {
+        self.visible_part != 0 && self.visible_gen == generation
+    }
+
     /// A scan of `spec` that has read nothing, in memory that the caller owns.
     ///
     /// # Safety

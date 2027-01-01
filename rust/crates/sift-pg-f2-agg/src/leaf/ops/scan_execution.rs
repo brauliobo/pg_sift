@@ -1,6 +1,5 @@
-use crate::consts::{F_LOWER_TEXT, NOT_EXPR, SAGG_STAGE_UNCAST_WHERE, SAGG_STAGE_WHERE};
+use crate::consts::{F_LOWER_TEXT, NOT_EXPR};
 use crate::scan::fill::CAggScan;
-use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::CF2ZoneClauseInfo;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, HostSnap};
@@ -8,38 +7,6 @@ use sift_host::SiftError;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
-
-pub(crate) unsafe fn scan_open_bq(
-    sr: &mut CAggScan<'_>,
-    cb: *mut c_void,
-    ctx: *mut c_void,
-    stage_out: &mut u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut inp = [0u64; 1400];
-        let mut init =
-            leaf::custom_scan::AggInputInitRel::new(!sr.is_table, inp.as_mut_ptr().cast(), opt_ptr(sr.host).cast());
-        pg_try(|eb| init.call(eb))?;
-        let sp = &*sr.spec;
-        use leaf::preaggregate::{agg_bq_open, agg_bq_open_uncast};
-        for (stage, open, output) in [
-            (
-                SAGG_STAGE_WHERE,
-                agg_bq_open as unsafe extern "C" fn(_, _, _, _, _, _, _) -> _,
-                &mut opt_ptr(sr.bq).cast(),
-            ),
-            (SAGG_STAGE_UNCAST_WHERE, agg_bq_open_uncast, &mut opt_ptr(sr.bq_uncast).cast()),
-        ] {
-            *stage_out = stage;
-            let mut query = sp.vqual;
-            pg_try(|eb| {
-                open((&raw mut query).cast(), inp.as_mut_ptr().cast(), cb, ctx, sp.exec.cast(), sp.vqual_ordered, eb)
-            })?;
-            *output = query;
-        }
-        Ok(())
-    }
-}
 
 pub(crate) unsafe fn scan_tid_mask(
     vet: *mut c_void,
@@ -65,13 +32,20 @@ pub(crate) unsafe fn scan_tid_mask(
 }
 
 pub(crate) unsafe fn sift_pg_scan_prefetch_open(
-    s: *mut CAggScan<'_>,
+    s: &mut CAggScan<'_>,
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut HostSnap,
     nkeys: c_int,
 ) -> Result<(*const c_void, *mut c_void), SiftError> {
-    let mut a = leaf::preaggregate::StageHasPending::new(nkeys, s.cast(), heap.cast(), index.cast(), snap.cast());
+    let mut a = leaf::preaggregate::StageHasPending::new(
+        nkeys,
+        (&raw mut s.vis).cast(),
+        (&raw mut s.vet).cast(),
+        heap.cast(),
+        index.cast(),
+        snap.cast(),
+    );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok((a.arg4.cast(), a.arg5.cast()))
 }

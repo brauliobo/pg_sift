@@ -410,10 +410,7 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
                 continue;
             }
             if !maps[i].is_null() {
-                let (gens_ptr, ngens, plan_ptr) =
-                    crate::scope::leaf::call_host_init((ptr::null(), 0i32, ptr::null()), |(gp, ng, pp), err| {
-                        sift_rs_mc_cover(maps[i].cast(), snap, gp, ng, pp, err)
-                    })?;
+                let (gens_ptr, ngens, plan_ptr) = sift_rs_mc_cover(maps[i].cast(), snap)?;
                 any_map = true;
                 if shared_plan.is_null() && !plan_ptr.is_null() {
                     shared_plan = plan_ptr;

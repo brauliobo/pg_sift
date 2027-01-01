@@ -178,6 +178,13 @@ def _run(mod):
         ok, err = run()
         assert not ok and f"limit {mod.LOC_LIMIT}" in err, f"selftest LOC limit: {err}"
         (tree / "rust/crates/demo-safe/src/big.rs").unlink()
+        for expr in ("opt_ptr(scan.qual).cast()", "raw.cast()", "scan.raw.cast::<T>()"):
+            w(b, short + "fn bind(scan: Scan) { open(&mut " + expr + "); }\n")
+            ok, err = run()
+            assert not ok and "temporary pointer" in err, f"selftest temporary output: {err}"
+        w(b, short + "fn bind(scan: Scan) { open(&mut scan.raw.cast::<T>().as_mut().value); }\n")
+        ok, err = run()
+        assert ok, f"selftest borrowed field: {err}"
         w(b, short + "fn read(req: Request) { consume(req.p[1]); }\n")
         ok, err = run()
         assert not ok and "indexed request slot" in err, f"selftest indexed request: {err}"

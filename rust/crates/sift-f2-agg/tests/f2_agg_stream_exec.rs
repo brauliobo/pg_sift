@@ -137,7 +137,12 @@ fn ord_stream_budget_router_and_injective_set() {
     assert_eq!(range_bound_limits(10, true, 5), Some((20, i64::MAX, true, false)));
     assert_eq!(dyn_int_range(5, 42), Some((false, 43, i64::MAX)));
     assert_eq!(dyn_int_range(3, 42), Some((true, 42, 42)));
-    assert_eq!(table_dict_leaves_mask(&[0, 1, 1], &[true, true, false], 3), vec![true, false, false]);
+    for (first, second) in [(true, false), (false, true), (true, true), (false, false)] {
+        let mut mask = [true; 3];
+        let columns = [(-1, true), (0, true), (1, first), (1, second), (3, true)];
+        table_dict_leaves_mask(columns.into_iter(), &mut mask);
+        assert_eq!(mask, [true, first && second, false]);
+    }
     let mut live = [0u64; 2];
     live_rows_mask(66, Some(&[0b101, 0b10]), &mut live);
     assert_eq!(live[0] & 0b111, 0b010);

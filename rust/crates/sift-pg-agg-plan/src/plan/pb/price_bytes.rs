@@ -480,14 +480,12 @@ pub(super) fn agg_price_rs(
     if answered > 0.0 {
         let g_rows = b.table_rows / b.granules;
         let gc_a = unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::hooks::sift_agg_preagg_granule_cells(
-                    b.view.map_or(ptr::null_mut(), CardStatsView::as_ptr).cast(),
-                    (ix.as_ptr()).cast(),
-                    spec.as_ptr().cast(),
-                    g_rows,
-                )
-            })
+            crate::hooks::sift_agg_preagg_granule_cells(
+                b.view.map(|v| &*v.as_ptr().cast()),
+                ix.as_ptr().as_ref(),
+                &*spec.as_ptr().cast(),
+                g_rows,
+            )
         }?;
         let scale = preagg_scale_exact(answered, gc_a, g_rows);
         b.f_prune *= scale;

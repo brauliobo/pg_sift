@@ -336,26 +336,18 @@ pub const fn dyn_int_range(strategy: i32, v: i64) -> Option<(bool, i64, i64)> {
     }
 }
 
-/// Computes the per-leaf dictionary-code eligibility mask for a table scan (`agg/scan_table.c:table_dict_leaves`).
-pub fn table_dict_leaves_mask(col_leaves: &[i32], col_dict_ok: &[bool], nleaves: usize) -> Vec<bool> {
-    let mut dict = vec![false; nleaves];
-    let mut blocked = vec![false; nleaves];
-    for (&leaf, &ok) in col_leaves.iter().zip(col_dict_ok.iter()) {
-        if leaf >= 0 && (leaf as usize) < nleaves {
-            let idx = leaf as usize;
-            if ok {
-                dict[idx] = true;
-            } else {
-                blocked[idx] = true;
-            }
+pub fn table_dict_leaves_mask(columns: impl Iterator<Item = (i32, bool)> + Clone, leaves: &mut [bool]) {
+    leaves.fill(false);
+    for (leaf, _) in columns.clone() {
+        if let Some(used) = leaves.get_mut(leaf as usize) {
+            *used = true;
         }
     }
-    for (d, b) in dict.iter_mut().zip(blocked.iter()) {
-        if *b {
-            *d = false;
+    for (leaf, eligible) in columns {
+        if let Some(used) = leaves.get_mut(leaf as usize) {
+            *used &= eligible;
         }
     }
-    dict
 }
 
 /// Initializes a granule's live-row bitmap from `n` rows and optional `dead` mask (`agg/read.c:live_rows`).

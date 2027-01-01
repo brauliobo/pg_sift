@@ -121,6 +121,21 @@ BAD_FILENAME_RE = re.compile(
 
 LOADER_CALL_RE = re.compile(r"#\[unsafe\(link_section = [^\]]*\)\]\s*(?:pub )?static \w+: [^=;]*= (\w+);")
 
+def temporary_output(words, i):
+    if words[i:i + 2] != ["&", "mut"]:
+        return False
+    i += 2
+    if words[i:i + 2] == ["opt_ptr", "("]:
+        return True
+    while i + 2 < len(words) and words[i + 1] == ".":
+        i += 2
+        if words[i] == "cast":
+            while i < len(words) and words[i] not in ("(", ")", ";", ",", "}"):
+                i += 1
+            return words[i:i + 2] == ["(", ")"] and words[i + 2:i + 3] != ["."]
+    return False
+
+
 class Source:
     """Normalized Rust token stream, line anchors, and inline hygiene findings for one src/ file."""
 
@@ -136,6 +151,7 @@ class Source:
         self.path, norm, self.anchors, self.anchor_lines = path, [], [], []
         self.nlines, self.cfg_test_lines, self.has_forbid_unsafe = len(text.splitlines()), [], False
         self.indexed_slots = []
+        self.temporary_outputs = []
         self.zero_extended = [text.count("\n", 0, m.start()) + 1 for m in ZERO_EXTENDED_RE.finditer(text)]
         self.ignored = [(text.count("\n", 0, m.start()) + 1, why) for pattern, why in IGNORED_RES for m in pattern.finditer(text)]
         self.drop_types, self.eager = set(DROP_RE.findall(text)), []
@@ -280,7 +296,7 @@ class Source:
             self.path, self.callbacks, self.norm,
             array("I", self.anchors), array(al_type, self.anchor_lines), self.body_anchors,
             self.nlines, self.cfg_test_lines, self.has_forbid_unsafe,
-            self.indexed_slots, self.zero_extended, self.ignored, self.drop_types, self.eager,
+            self.indexed_slots, self.temporary_outputs, self.zero_extended, self.ignored, self.drop_types, self.eager,
             self.abi_pub_consts, self.abi_pub_structs,
             self.local_consts, self.local_repr_c_structs,
             self.ffi_exports, self.extern_c_imports,
@@ -300,7 +316,7 @@ class Source:
             self.path, self.callbacks, self.norm,
             self.anchors, self.anchor_lines, self.body_anchors,
             self.nlines, self.cfg_test_lines, self.has_forbid_unsafe,
-            self.indexed_slots, self.zero_extended, self.ignored, self.drop_types, self.eager,
+            self.indexed_slots, self.temporary_outputs, self.zero_extended, self.ignored, self.drop_types, self.eager,
             self.abi_pub_consts, self.abi_pub_structs,
             self.local_consts, self.local_repr_c_structs,
             self.ffi_exports, self.extern_c_imports,
@@ -343,6 +359,8 @@ class Source:
                     self.pg_panic_count += 1
                 elif w in ("panic", "unreachable") and i + 2 < n and words[i + 1] == "!" and words[i + 2] in ("(", "[", "{"):
                     self.pg_panic_count += 1
+            if w == "&" and temporary_output(words, i):
+                self.temporary_outputs.append(lines[i])
             if w == "." and self.norm.startswith(".i[n]", i) and words[i + 1] in {"p", "u", "i", "b", "w", "s"}:
                 self.indexed_slots.append(lines[i])
             if w == "extern" and i + 2 < n and words[i + 1] == '"C"' and words[i + 2] == "{":
@@ -836,6 +854,10 @@ def check_hygiene(tree, paths, sources, update):
         for ln, name in src.retired_dispatchers:
             print(f"{src.path}:{ln}: retired planner dispatch `{name}`. "
                   "Use a named typed operation for the field.", file=sys.stderr)
+            ok = False
+        for ln in src.temporary_outputs:
+            print(f"{src.path}:{ln}: output points to a temporary pointer. Store the returned handle in its owner.",
+                  file=sys.stderr)
             ok = False
         for ln in src.indexed_slots:
             print(f"{src.path}:{ln}: indexed request slot: define a named, typed request field", file=sys.stderr)

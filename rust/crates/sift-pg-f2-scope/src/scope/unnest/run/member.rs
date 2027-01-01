@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
-use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
+use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN};
 use sift_f2_agg::unnest::exec::find_map_dict_code;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -85,11 +85,7 @@ pub(crate) unsafe fn json_column(
                 bits &= bits - 1;
                 let r = (wd * 64 + bit) as u16;
                 let ru = r as usize;
-                let mut plen = 0u32;
-                let mut pay = ptr::null();
-                sift_pg_base::guard::call_host(|err| {
-                    sift_r3_rs_pull_payload(u.pull, pcol_i, r, &mut plen, &mut pay, err)
-                })?;
+                let (pay, plen) = sift_r3_rs_pull_payload(u.pull, pcol_i, r)?;
                 let mut res = UN_JX_NULL;
                 let mut ival = 0i64;
                 let mut fval = 0.0f64;
@@ -155,11 +151,7 @@ pub(crate) unsafe fn json_raise_col(u: &mut CUnRun, i: usize, r: u32) -> Result<
         }
         let jtyp = json_type(u, i);
         let pcol_i = opt_slice(u.pcol, ncols)[i];
-        let mut plen = 0u32;
-        let mut pay = ptr::null();
-        sift_pg_base::guard::call_host(|err| {
-            sift_r3_rs_pull_payload(u.pull, pcol_i, r as u16, &mut plen, &mut pay, err)
-        })?;
+        let (pay, plen) = sift_r3_rs_pull_payload(u.pull, pcol_i, r as u16)?;
         if pay.is_null() {
             return Ok(());
         }
@@ -562,11 +554,8 @@ pub(crate) unsafe fn member_column(
                             .read_unaligned();
                         number_member(u, i, tid, r, f)?;
                     } else if c_copy.length && !u.pull.is_null() {
-                        let mut tag = SIFT_COLTAG_UNSURE;
                         let pcol_i = opt_slice(u.pcol, ncols)[i];
-                        sift_pg_base::guard::call_host(|err| {
-                            sift_r3_rs_pull_tag(u.pull.cast(), pcol_i, r as u16, &mut tag, err)
-                        })?;
+                        let tag = sift_r3_rs_pull_tag(u.pull, pcol_i, r as u16)?;
                         if tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE {
                             heap_member(u, i, tid, r)?;
                         }

@@ -60,11 +60,7 @@ pub(super) fn stored_share(base: &HostRel, summary: &HostRel) -> Result<f64, Sif
     }
 }
 pub(super) fn derived_share(heap: &HostRel, index: &HostRel, base: &HostRel) -> Result<f64, SiftError> {
-    unsafe {
-        pg_try(move || {
-            (crate::host::bindings().agg.sift_agg_derived_preagg_share)(heap.as_ptr(), index.as_ptr(), base.as_ptr())
-        })
-    }
+    (crate::host::bindings().agg.sift_agg_derived_preagg_share)(heap, index, base)
 }
 pub(super) fn leaf_holds(relid: u64, is_table: bool, att: c_int, kind: c_int) -> Result<bool, SiftError> {
     unsafe { pg_try(move || (crate::host::bindings().agg.sift_f2_ops_leaf_holds)(relid as u32, is_table, att, kind)) }

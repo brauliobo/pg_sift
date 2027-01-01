@@ -349,29 +349,26 @@ unsafe fn row_try_combine_month_day(pa: *mut CSiftAggPreagg, o: &GranuleOffer<'_
         let Some(desc) = o.desc() else {
             return Ok(false);
         };
-        let mut fold_month_now = true;
-        let month_rec = if par.month_stored.granularity != SIFT_PREAGG_GRANULE {
-            if par.month_part_gen == desc.part_gen {
-                if !par.month_part_ok {
-                    return Ok(false);
-                }
-                fold_month_now = false;
-                ptr::null()
-            } else {
-                let mr = stored_part_inner(&mut par.month_stored, o.desc_ptr())?;
-                if mr.as_ref().is_none_or(|r| r.link.derived_gen == 0) {
-                    par.month_part_gen = desc.part_gen;
-                    par.month_part_ok = false;
-                    return Ok(false);
-                }
-                mr
-            }
-        } else {
-            let (mr, _) = stored_granule_why_inner(&mut par.month_stored, o)?;
-            if mr.as_ref().is_none_or(|r| r.link.derived_gen == 0) {
+        let is_part = par.month_stored.granularity != SIFT_PREAGG_GRANULE;
+        let month_rec = if is_part && par.month_part_gen == desc.part_gen {
+            if !par.month_part_ok {
                 return Ok(false);
             }
-            mr
+            None
+        } else {
+            let record = if is_part {
+                stored_part_inner(&mut par.month_stored, o.desc_ptr())?
+            } else {
+                stored_granule_why_inner(&mut par.month_stored, o)?.0
+            };
+            let Some(record) = record.as_ref().filter(|r| r.link.derived_gen != 0) else {
+                if is_part {
+                    par.month_part_gen = desc.part_gen;
+                    par.month_part_ok = false;
+                }
+                return Ok(false);
+            };
+            Some(record)
         };
         let mut tmp_lo: SiftColValue = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut tmp_hi = tmp_lo;
@@ -380,9 +377,8 @@ unsafe fn row_try_combine_month_day(pa: *mut CSiftAggPreagg, o: &GranuleOffer<'_
         let decided = o.undecided([lo_idx, hi_idx]);
         let offer = o.with_rewritten(&preds, &decided);
         let mut ok = true;
-        if fold_month_now {
-            let is_part = par.month_stored.granularity != SIFT_PREAGG_GRANULE;
-            let slot = if is_part { 0 } else { derived_payload_slot(&*month_rec, o.g()) };
+        if let Some(month_rec) = month_rec {
+            let slot = if is_part { 0 } else { derived_payload_slot(month_rec, o.g()) };
             let grans = if is_part { u64::from(desc.ngranules) } else { 1 };
             let month_offer = if is_part { offer.for_whole_part() } else { offer };
             set_date_bounds(values, split.interior_lo, split.interior_hi);

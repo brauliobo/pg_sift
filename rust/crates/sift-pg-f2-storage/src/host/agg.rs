@@ -213,47 +213,27 @@ pub struct AggHost {
     pub sift_store_prefetch_morsel: sift_pg_base::host_type!(rs_unsafe, (*mut c_void, u32, u32), ()),
     pub sift_store_prefetch_window: sift_pg_base::host_type!(rs_unsafe, (*mut c_void, u32), ()),
     pub sift_agg_derived_preagg_share: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*mut sift_abi::HostRel, *mut sift_abi::HostRel, *mut sift_abi::HostRel),
-        f64
+        rs_safe,
+        (&sift_abi::HostRel, &sift_abi::HostRel, &sift_abi::HostRel),
+        Result<f64, sift_host::SiftError>
     ),
     pub sift_agg_preagg_compile_qual:
         sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::PgNode, *mut CSiftPreaggQual, *mut c_int), bool),
     pub sift_agg_preagg_row_dim:
         sift_pg_base::host_type!(rs_unsafe, (*const sift_pg_base::abi::sift_types::SiftColDef), bool),
     pub sift_agg_preagg_find_cal_dim: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            &GranuleOffer<'_>,
-            *const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc,
-            c_int,
-            c_int,
-            i64,
-            i64,
-            bool
-        ),
+        rs_safe,
+        (&GranuleOffer<'_>, &crate::storage::preagg::types::SiftPreaggCubeDesc, c_int, c_int, i64, i64, bool),
         c_int
     ),
-    pub sift_agg_preagg_find_dim_kind: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc, c_int, u32),
-        c_int
-    ),
-    pub sift_agg_preagg_find_dim: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc, c_int),
-        c_int
-    ),
-    pub sift_agg_preagg_find_dist: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc, c_int),
-        c_int
-    ),
-    pub sift_agg_preagg_find_meas: sift_pg_base::host_type!(
-        rs_unsafe,
-        (*const crate::f2::storage::compact::hybrid::splice::CSiftPreaggCubeDesc, c_int),
-        c_int
-    ),
+    pub sift_agg_preagg_find_dim_kind:
+        sift_pg_base::host_type!(rs_safe, (&crate::storage::preagg::types::SiftPreaggCubeDesc, c_int, u32), c_int),
+    pub sift_agg_preagg_find_dim:
+        sift_pg_base::host_type!(rs_safe, (&crate::storage::preagg::types::SiftPreaggCubeDesc, c_int), c_int),
+    pub sift_agg_preagg_find_dist:
+        sift_pg_base::host_type!(rs_safe, (&crate::storage::preagg::types::SiftPreaggCubeDesc, c_int), c_int),
+    pub sift_agg_preagg_find_meas:
+        sift_pg_base::host_type!(rs_safe, (&crate::storage::preagg::types::SiftPreaggCubeDesc, c_int), c_int),
     pub sift_agg_preagg_fn_map: sift_pg_base::host_type!(rs_safe, (u32), bool),
     pub sift_agg_preagg_fn_ok: sift_pg_base::host_type!(rs_safe, (u32), bool),
     pub sift_agg_preagg_fcols_cubeable:
@@ -396,7 +376,7 @@ pub struct AggHost {
     pub sift_store_gen_skipped: sift_pg_base::host_type!(rs_unsafe, (*const u64, c_int, u64), bool),
     pub sift_store_time_may_hold:
         sift_pg_base::host_type!(rs_unsafe, (*const CSiftStoreTimeWindow, bool, i64, i64, bool), bool),
-    pub sift_r3_rs_num64_datum: sift_pg_base::host_type!(rs_unsafe, (i64, u8, *mut u64, *mut SiftErrBuf), SiftStatus),
+    pub sift_r3_rs_num64_datum: sift_pg_base::host_type!(rs_safe, (i64, u8), Result<u64, sift_host::SiftError>),
     pub sift_col_plan_synopsis_has_preagg: sift_pg_base::host_type!(
         rs_unsafe,
         (*mut sift_abi::HostRel, *const sift_abi::handles::SiftPlanSnapshot, *mut bool),

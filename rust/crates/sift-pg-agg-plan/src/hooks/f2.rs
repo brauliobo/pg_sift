@@ -5,7 +5,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn sift_arr_query_add(q: *mut core::ffi::c_void, p: *const u8, len: u32, v: i64, remaining: *mut usize) -> bool;
     [] safe fn projection_scan_offered(rel: &sift_pg_sys::pg::RelOptInfo) -> bool;
     [] safe fn projection_of_scan(plan: &sift_pg_sys::pg::CustomScan) -> Result<sift_pg_sys::pg::Oid, sift_host::SiftError>;
-    [unsafe extern "C" ] unsafe fn sift_agg_preagg_granule_cells(view: *const core::ffi::c_void, ix: *const sift_abi::HostIndexOptInfo, spec: *const sift_abi::handles::SiftAggSpec, g_rows: f64) -> f64;
+    [unsafe ] unsafe fn sift_agg_preagg_granule_cells(view: Option<&sift_abi::handles::SiftCardStatsView>, ix: Option<&sift_abi::HostIndexOptInfo>, spec: &sift_abi::handles::SiftAggSpec, g_rows: f64) -> Result<f64, sift_host::SiftError>;
     [unsafe extern "C" ] unsafe fn sift_agg_preagg_has_elem_distinct(rel: *mut sift_abi::HostRel) -> bool;
     [unsafe extern "C" ] unsafe fn sift_derived_plan_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32;
     [unsafe extern "C" ] unsafe fn sift_derived_predicate_ok(predicate: *mut sift_abi::PgList, require_leakproof: bool) -> bool;

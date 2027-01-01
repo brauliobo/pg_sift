@@ -135,10 +135,10 @@ pub(crate) unsafe fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result
 
 pub(crate) unsafe fn par_redo(u: &mut CUnRun) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::guard::call_host(|err| sift_r3_rs_pull_end(u.pull, err))?;
+        sift_r3_rs_pull_end(u.pull)?;
         dict_reset_inner(u);
         u.mat_gen = 0;
-        sift_pg_base::guard::call_host(|err| sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err))?;
+        u.pull = sift_r3_rs_pull_begin(&*u.host.cast(), u.snap, &u.ps)?;
         u.seen = u.pulled;
         u.pulled = 0;
         Ok(())

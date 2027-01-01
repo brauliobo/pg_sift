@@ -515,9 +515,7 @@ pub(crate) unsafe fn unnest_pull_begin_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !map.is_null() {
-            u.ps.plan = crate::scope::leaf::call_host_init(ptr::null(), |plan, err| {
-                sift_rs_mc_cover(map.cast(), snap, &mut u.ps.skip_gens, &mut u.ps.nskip_gens, plan, err)
-            })?;
+            (u.ps.skip_gens, u.ps.nskip_gens, u.ps.plan) = sift_rs_mc_cover(map.cast(), snap)?;
         }
         u.ps.gran_sink = if !map.is_null() { Some(sift_agg_map_preagg_try_granule) } else { None };
         u.ps.gran_arg = map;

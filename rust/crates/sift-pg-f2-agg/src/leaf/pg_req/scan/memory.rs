@@ -9,7 +9,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2scan_cache_delete_context(p_0: *mut sift_abi::HostMemCtx);
     pub(crate) fn sift_pg_f2scan_relation_get_descr(p_0: *mut sift_abi::HostRel, p_1: *mut *mut sift_abi::PgTupleDesc, p_2: *mut *mut sift_abi::PgList, p_3: *mut *mut core::ffi::c_char, p_4: *mut *mut c_void, p_5: *mut *mut i16, b_0: bool, u32_0: *mut u32, u32_1: *mut u32, u32_2: *mut u32, u32_3: *mut u32, u64_0: *mut u64, i32_1: *mut i32);
     pub(crate) fn sift_pg_f2scan_agg_preagg_try_granule(p_0: *mut *mut c_void, p_1: *mut *mut c_void, p_2: *mut *mut c_void, p_3: *mut *mut c_void, p_4: *mut *mut c_void, p_5: *mut *mut c_void, p_6: *mut *mut c_void, p_7: *mut *mut c_void, p_8: *mut *mut c_void, p_9: *mut *mut c_void, p_10: *mut *mut c_void, p_11: *mut *mut c_void);
-    pub(crate) fn sift_pg_f2scan_value(p_0: *mut *mut c_void, p_1: *mut *mut c_void, p_2: *mut *mut c_void);
+    pub(crate) fn sift_pg_f2scan_value(p_0: *mut *mut c_void, p_1: *mut *mut c_void);
     pub(crate) fn sift_pg_f2scan_pgstat_count_index_scan(p_0: *mut sift_abi::HostRel);
     pub(crate) fn sift_pg_f2scan_f2_key_trusted_gen(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, u64_0: *mut u64);
     pub(crate) fn sift_pg_f2scan_col_amcanreturn(p_0: *mut sift_abi::HostRel, b_0: *mut bool, i32_1: i32);

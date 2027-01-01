@@ -411,8 +411,7 @@ fn attribute_length(att: &FormDataPgAttribute) -> i16 {
 pub fn datum_from_int(att: &FormDataPgAttribute, val: i64, scale: u8) -> Result<usize, SiftError> {
     let attlen = attribute_length(att);
     if attlen == -1 {
-        let mut d = 0u64;
-        unsafe { sift_r3_rs_num64_datum(val, scale, &mut d) }?;
+        let d = sift_r3_rs_num64_datum(val, scale)?;
         Ok(d as usize)
     } else {
         Ok(sift_abi::datum::from_len(attlen, val))
@@ -466,12 +465,7 @@ pub unsafe fn granule_exc_payload(
 }
 pub fn numeric_exception(bytes: Option<&[u8]>, mcxt: McxtRef<'_>) -> Result<usize, SiftError> {
     let (pay, len) = bytes.map_or((ptr::null(), 0), |b| (b.as_ptr().cast(), b.len() as u32));
-    unsafe {
-        sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_r3_rs_num64_exc_datum(pay, len, mcxt.as_ptr(), output, eb)
-        })
-        .map(|d| d as usize)
-    }
+    unsafe { sift_r3_rs_num64_exc_datum(pay, len, mcxt.as_ptr()) }.map(|d| d as usize)
 }
 pub unsafe fn datum_copy_for_slot(slot: &HostSlot, attnum: u32, datum: usize) -> Result<usize, SiftError> {
     let mut io = CSiftF2PgIo { p2: slot.as_ptr().cast(), a: attnum, b: 4, u0: datum as u64, ..Default::default() };

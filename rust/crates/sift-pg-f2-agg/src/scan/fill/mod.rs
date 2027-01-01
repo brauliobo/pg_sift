@@ -26,7 +26,6 @@ pub use abi::*;
 use core::ffi::c_int;
 use core::ptr;
 use member::{fill_member_impl, member_raise_impl};
-pub use prepare::*;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I64, SAGG_C_TEXT, SIFT_CELL_INT, SVEC_DICT32, SVEC_F64, SVEC_I64,
     SVEC_STRVIEW,
@@ -101,12 +100,8 @@ pub unsafe extern "C" fn sift_f2_agg_text_view(cv: *const CColView, row: c_int, 
     }
     unsafe { text_view_at(&*cv, row as usize, table) }
 }
-pub unsafe fn sift_f2_agg_dict_leaves(s: *const CAggScan<'_>) -> Result<*mut bool, SiftError> {
-    if s.is_null() {
-        return Ok(ptr::null_mut());
-    }
+pub fn sift_f2_agg_dict_leaves(sr: &CAggScan<'_>) -> Result<*mut bool, SiftError> {
     Ok(unsafe {
-        let sr = &*s;
         let nc = sr.cols.len();
         let out = palloc_aligned_in_checked(ptr::null_mut(), nc.max(1), 1, false)?.cast::<bool>();
 
@@ -424,32 +419,32 @@ pub(crate) unsafe fn raise_at_impl(
         Ok(())
     }
 }
-/// Calls `visit` for the column `v` belongs to, or for every column the derived value `v` is made of.
+/// Visits the source columns of the vector at this address.
 ///
 /// # Safety
 /// The records of `derived` must point to values that are still readable.
 pub(crate) unsafe fn visit_source_columns(
     cols: &mut [CAggCol],
     derived: &[CAggDerived],
-    v: &CSiftVec,
+    vector_addr: usize,
     visit: &mut dyn FnMut(&mut CAggCol),
 ) {
-    if let Some(col) = cols.iter_mut().find(|col| ptr::eq(&col.vec, v)) {
+    if let Some(col) = cols.iter_mut().find(|col| ptr::from_ref(&col.vec).addr() == vector_addr) {
         return visit(col);
     }
-    let Some(dv) = derived.iter().find(|dv| ptr::eq(&dv.out_vec, v)) else {
+    let Some(dv) = derived.iter().find(|dv| ptr::from_ref(&dv.out_vec).addr() == vector_addr) else {
         return;
     };
     // SAFETY: the caller answers for what a derived value points to; its prefix is another item of `derived`.
     unsafe {
-        visit_source_columns(cols, derived, &*dv.src, visit);
+        visit_source_columns(cols, derived, dv.src.addr(), visit);
         if let Some(prefix) = dv.prefix.as_ref() {
-            visit_source_columns(cols, derived, &prefix.out_vec, visit);
+            visit_source_columns(cols, derived, ptr::from_ref(&prefix.out_vec).addr(), visit);
         }
         let conditions = (*dv.d.cast::<CSiftAggDerive>()).ncond.clamp(0, 4) as usize;
         let inputs = if dv.pg.is_null() { 0 } else { ptr::read_unaligned(dv.pg.add(64).cast::<c_int>()).clamp(0, 256) };
         for &input in dv.cond[..conditions].iter().chain(&dv.pgin[..inputs as usize]) {
-            visit_source_columns(cols, derived, &*input, visit);
+            visit_source_columns(cols, derived, input.addr(), visit);
         }
     }
 }
@@ -457,8 +452,8 @@ pub(crate) unsafe fn cols_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftEr
     unsafe {
         let spec = &*sr.spec;
         let filters = sr.argvec.iter().skip(spec.filter_vec());
-        for v in sr.keyvec.iter().chain(filters).map(|v| v.cast_const()).chain([sr.scope_member]) {
-            visit_source_columns(&mut sr.cols, &sr.derived, &*v, &mut |c| {
+        for v in sr.keyvec.iter().chain(filters).map(|v| v.cast_const()).chain([sr.scope_member()]) {
+            visit_source_columns(&mut sr.cols, &sr.derived, v.addr(), &mut |c| {
                 c.stage = c.stage.min(SAGG_STAGE_GROUP_FILTER)
             });
         }
@@ -497,7 +492,7 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
         return Ok(());
     }
     unsafe {
-        let Some(b) = sr.cur_batch.as_ref() else {
+        let Some(b) = sr.cur_batch.map(|b| b.as_ref()) else {
             return Ok(());
         };
         if b.load_leaves.is_none() {
@@ -683,8 +678,3 @@ pub unsafe fn sift_f2_agg_fill_one_col(
         });
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_scan_fill: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    prepare::sift_f2_agg_fold_prepare as *const (),
-    prepare::sift_f2_agg_refuse_nans as *const (),
-]);

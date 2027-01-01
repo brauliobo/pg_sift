@@ -5,8 +5,6 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 
-/// An array of a scan that C also reads: `int n; int cap; T *items;`.
-///
 /// The room is fixed when it is made, so an item never moves and a pointer to it stays valid while others are added.
 #[repr(C)]
 #[derive(Debug)]

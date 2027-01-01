@@ -14,7 +14,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
         )
     },
     sift_agg_vis_free: crate::f2::agg::stats::vis::sift_agg_vis_free,
-    sift_agg_vis_open: |m, v, index| unsafe { crate::f2::agg::stats::vis::sift_agg_vis_open(m, v, index.as_ref()) },
+    sift_agg_vis_open: crate::f2::agg::stats::vis::sift_agg_vis_open,
     sift_agg_vis_part: crate::f2::agg::stats::vis::sift_agg_vis_part,
     sift_agg_vis_part_visible: crate::f2::agg::stats::vis::sift_agg_vis_part_visible,
     sift_cache_cx_bytes: sift_pg_runtime::crt::cachebudget_evict::sift_cache_cx_bytes,
@@ -266,100 +266,18 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_progress_in_build: sift_pg_runtime::crt::progress_ops::sift_progress_in_build,
     sift_progress_subphase: sift_pg_runtime::crt::progress_ops::sift_progress_subphase,
     sift_r3_pg_list_append_in: crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_list_append_in,
-    sift_r3_rs_f2_store_bind_quals: |rel, store, q, econtext, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::source::store_plan::sift_r3_pg_store_bind_quals(rel, store, q.cast(), econtext),
-        )
-    },
-    sift_r3_rs_f2_store_compile_quals: |rel, store, quals, jsonqual, cx, out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::source::store_plan::sift_r3_pg_store_compile_quals(
-                rel,
-                store,
-                quals,
-                jsonqual,
-                cx,
-                out.cast(),
-            ),
-        )
-    },
-    sift_r3_rs_pull_begin: |rel, snap, spec, out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::sink::core::sift_r3_rs_pull_begin(&*rel, snap, &*spec.cast()).map(|v| {
-                sift_pg_base::guard::write_opt(out, v);
-            }),
-        )
-    },
-    sift_r3_rs_pull_begin_units: |index, snap, spec, staged, out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::sink::core::sift_r3_rs_pull_begin_units(
-                &*index,
-                snap,
-                &*spec.cast(),
-                staged.cast::<sift_abi::HostPendingIndex>().as_ref(),
-            )
-            .map(|v| sift_pg_base::guard::write_opt(out, v)),
-        )
-    },
-    sift_r3_rs_pull_end: |ptr, err| unsafe {
-        sift_pg_base::guard::result_to_status(err, crate::f2::agg::sink::core::sift_r3_rs_pull_end(ptr))
-    },
-    sift_r3_rs_pull_next: |ptr, out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::sink::granule::sift_r3_rs_pull_next(ptr).map(|v| {
-                sift_pg_base::guard::write_opt(out, v.cast());
-            }),
-        )
-    },
-    sift_r3_rs_pull_payload: |ptr, i, row, len_out, out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::sink::granule::sift_r3_rs_pull_payload(ptr, i, row).map(|(bytes, len)| {
-                sift_pg_base::guard::write_opt(len_out, len);
-                sift_pg_base::guard::write_opt(out, bytes);
-            }),
-        )
-    },
-    sift_r3_rs_pull_tag: |ptr, i, row, out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::sink::granule::sift_r3_rs_pull_tag(ptr.cast(), i, row).map(|v| {
-                sift_pg_base::guard::write_opt(out, v);
-            }),
-        )
-    },
-    sift_r3_rs_pull_unit: |ptr, part, first, n, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::sink::core::sift_r3_rs_pull_unit(ptr, part, first, n),
-        )
-    },
-    sift_rs_map_preagg_begin: |u, out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_begin(u).map(|v| {
-                sift_pg_base::guard::write_opt(out, v);
-            }),
-        )
-    },
-    sift_rs_map_preagg_cover: |m, snap, skip_out, nskip_out, ret_out, err| unsafe {
-        sift_pg_base::guard::result_to_status(
-            err,
-            crate::f2::agg::map::cover::sift_rs_map_preagg_cover(m, snap).map(|(skip, nskip, ret)| {
-                sift_pg_base::guard::write_opt(skip_out, skip);
-                sift_pg_base::guard::write_opt(nskip_out, nskip);
-                sift_pg_base::guard::write_opt(ret_out, ret);
-            }),
-        )
-    },
-    sift_rs_map_preagg_end: |m, err| unsafe {
-        sift_pg_base::guard::result_to_status(err, crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_end(m))
-    },
+    sift_r3_rs_f2_store_bind_quals: crate::f2::agg::source::store_plan::sift_r3_pg_store_bind_quals,
+    sift_r3_rs_f2_store_compile_quals: crate::f2::agg::source::store_plan::sift_r3_pg_store_compile_quals,
+    sift_r3_rs_pull_begin: crate::f2::agg::sink::core::sift_r3_rs_pull_begin,
+    sift_r3_rs_pull_begin_units: crate::f2::agg::sink::core::sift_r3_rs_pull_begin_units,
+    sift_r3_rs_pull_end: crate::f2::agg::sink::core::sift_r3_rs_pull_end,
+    sift_r3_rs_pull_next: crate::f2::agg::sink::granule::sift_r3_rs_pull_next,
+    sift_r3_rs_pull_payload: crate::f2::agg::sink::granule::sift_r3_rs_pull_payload,
+    sift_r3_rs_pull_tag: crate::f2::agg::sink::granule::sift_r3_rs_pull_tag,
+    sift_r3_rs_pull_unit: crate::f2::agg::sink::core::sift_r3_rs_pull_unit,
+    sift_rs_map_preagg_begin: crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_begin,
+    sift_rs_map_preagg_cover: crate::f2::agg::map::cover::sift_rs_map_preagg_cover,
+    sift_rs_map_preagg_end: crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_end,
     sift_rs_map_preagg_try_granule: crate::f2::agg::map::cover::sift_rs_mc_try_granule,
     sift_rs_par_run: sift_pg_runtime::csys::par_morsel::sift_rs_par_run,
     sift_rs_r3_cache_adopt_in: sift_pg_runtime::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in,

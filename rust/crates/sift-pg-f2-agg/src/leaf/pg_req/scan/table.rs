@@ -4,8 +4,6 @@ use sift_pg_base::pg_try_status_fns;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
-    pub(crate) fn sift_pg_f2scan_f2_agg_batch_begin(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::SiftF2Batch);
-    pub(crate) fn sift_pg_f2scan_f2_agg_fold_prepare(p_0: *mut sift_abi::handles::SiftAggScan, p_1: *mut sift_abi::handles::ColView, p_2: *mut u64, u64_0: u64, i32_1: i32, i32_2: i32);
     pub(crate) fn sift_pg_f2scan_value_11_13(p_0: *mut sift_abi::PgExecutorState, p_1: *mut sift_abi::handles::SiftAggInput, p_2: *mut sift_abi::handles::SiftAggVexpr, p_3: *mut *mut sift_abi::handles::SiftAggSource, b_0: bool, b_1: bool);
     pub(crate) fn sift_pg_f2scan_preagg_record_unit(p_0: *mut sift_abi::handles::SiftPreaggStored, p_1: *mut sift_pg_base::abi::CSiftPartDesc, i32_1: *mut i32);
     pub(crate) fn sift_pg_f2scan_agg_fuse_dispatch(p_0: *mut sift_abi::handles::SiftAggFuseCohort, p_1: *mut c_void, p_2: *mut u64, u32_0: u32);

@@ -1,6 +1,7 @@
 use crate::types::{CColView, CSiftPredSet, SiftColPred, SiftPreaggDecl};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 host_table! {
 f2 F2Host;
 rs_unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
@@ -45,21 +46,8 @@ c_unsafe fn sift_preagg_decl_parse(
     decl: *mut SiftPreaggDecl,
     off: *mut bool,
 ) -> *const c_char;
-rs_try fn sift_r3_rs_num64_datum(
-    key: i64,
-    scale: u8,
-    out: *mut u64);
-rs_unsafe fn sift_r3_rs_num64_exc_datum_inner(
-    p: *const c_char,
-    len: u32,
-    cx: *mut HostMemCtx,
-    out: *mut u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus;
-rs_try fn sift_r3_rs_store_hydrate_inner(
-    rel: *mut HostRel,
-    s: *mut c_void);
-rs_try fn sift_r3_rs_store_scopes_inner(
-    rel: *mut HostRel,
-    s: *mut c_void);
+rs_safe fn sift_r3_rs_num64_datum(key: i64, scale: u8) -> Result<u64, SiftError>;
+rs_unsafe fn sift_r3_rs_num64_exc_datum_inner(p: *const c_char, len: u32, cx: *mut HostMemCtx) -> Result<u64, SiftError>;
+rs_unsafe fn sift_r3_rs_store_hydrate_inner(rel: *mut HostRel, s: *mut c_void) -> Result<(), SiftError>;
+rs_unsafe fn sift_r3_rs_store_scopes_inner(rel: *mut HostRel, s: *mut c_void) -> Result<(), SiftError>;
 }

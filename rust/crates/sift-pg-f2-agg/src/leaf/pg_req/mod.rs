@@ -193,13 +193,12 @@ pub(crate) fn cbs_main() -> [*mut c_void; 12] {
     };
     callbacks
 }
-pub(crate) fn cbs_main2() -> [*mut c_void; 12] {
-    let mut callbacks = [ptr::null_mut(); 12];
+pub(crate) fn cbs_main2() -> [*mut c_void; 2] {
+    let mut callbacks = [ptr::null_mut(); 2];
     let _ = unsafe {
         crate::leaf::pg_req::scan::sift_pg_f2scan_value(
             &raw mut callbacks[0],
             &raw mut callbacks[1],
-            &raw mut callbacks[2],
             &mut SiftErrBuf::default(),
         )
     };
