@@ -29,44 +29,8 @@ pub fn sift_rs_ib_new(
     Box::into_raw(Box::new(RsInvBuf(InvDriver::new(budget, positions, seg_postings, blob_max, pool_max))))
 }
 
-pub unsafe fn sift_rs_ib_drop(b: *mut RsInvBuf) {
-    // SAFETY: `b` was allocated via `Box::into_raw` in `sift_rs_ib_new`.
-    unsafe { sift_pg_base::guard::drop_raw_box(b) };
-}
-
 pub fn sift_rs_ib_f21(b: &mut RsInvBuf, f21: bool, seg_postings: u64, blob_max: u64) {
     b.0.set_f21(f21, seg_postings, blob_max);
-}
-
-pub unsafe fn sift_rs_ib_fields(b: *mut RsInvBuf, nfields: c_int) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid `b`.
-    unsafe { (*b).0.set_fields(nfields) }
-}
-
-pub unsafe fn sift_rs_ib_attrs(b: *mut RsInvBuf, layout: u16) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid `b`.
-    unsafe { (*b).0.set_attrs(layout) }
-}
-
-pub unsafe fn sift_rs_ib_lifecycle(b: *mut RsInvBuf, which: c_int, bytes: usize, fill: usize) {
-    // SAFETY: caller provides valid `b`.
-    let d = unsafe { &mut (*b).0 };
-    match which {
-        0 => d.park(),
-        1 => d.reset(),
-        2 => d.set_build_limit(bytes, fill),
-        _ => {}
-    }
-}
-
-pub unsafe fn sift_rs_ib_full(b: *const RsInvBuf, pool_max: u32, run_docs_limit: u32, dict_max: u64) -> bool {
-    // SAFETY: caller provides valid `b`.
-    unsafe { (*b).0.is_full(pool_max, run_docs_limit, dict_max) }
-}
-
-pub unsafe fn sift_rs_ib_fits(b: *const RsInvBuf, nterms: c_int, textlen: usize, pool_max: u32) -> bool {
-    // SAFETY: caller provides valid `b`.
-    unsafe { (*b).0.fits(nterms, textlen, pool_max) }
 }
 
 pub fn sift_rs_ib_stat(b: &RsInvBuf, which: c_int) -> usize {
@@ -87,11 +51,6 @@ pub fn sift_rs_ib_stat(b: &RsInvBuf, which: c_int) -> usize {
 
 pub fn sift_rs_ib_after(b: &RsInvBuf, key: u64) -> bool {
     b.0.after(key)
-}
-
-pub unsafe fn sift_rs_ib_write_fits(b: *const RsInvBuf, available: usize) -> bool {
-    // SAFETY: caller provides valid `b`.
-    unsafe { (*b).0.write_fits(available) }
 }
 
 pub fn sift_rs_ib_admit(

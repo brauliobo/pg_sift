@@ -16,11 +16,6 @@ pub fn sift_rs_pos_cache_new() -> *mut RsPosCache {
     Box::into_raw(Box::new(RsPosCache(PosCache::default())))
 }
 
-pub unsafe fn sift_rs_pos_cache_drop(c: *mut RsPosCache) {
-    // SAFETY: `c` was allocated via `Box::into_raw` in `sift_rs_pos_cache_new`.
-    unsafe { sift_pg_base::guard::drop_raw_box(c) };
-}
-
 pub unsafe fn sift_rs_pos_get(
     cache: &mut RsPosCache,
     host: &mut impl PosIoHost,
@@ -53,11 +48,6 @@ pub unsafe fn sift_rs_pr_open(meta: PosMeta, inline_pos: *const u8) -> *mut RsPo
         &[]
     };
     Box::into_raw(Box::new(RsPosReader(PosReaderState::open(meta, inl))))
-}
-
-pub unsafe fn sift_rs_pr_drop(r: *mut RsPosReader) {
-    // SAFETY: `r` was allocated via `Box::into_raw` in `sift_rs_pr_open`.
-    unsafe { sift_pg_base::guard::drop_raw_box(r) };
 }
 
 pub fn sift_rs_pr_next<'a>(r: &'a mut RsPosReader, host: &mut impl PosIoHost) -> Result<&'a [u8], SiftError> {

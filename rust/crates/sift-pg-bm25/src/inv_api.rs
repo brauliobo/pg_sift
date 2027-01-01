@@ -12,12 +12,11 @@ use crate::host::{
 use crate::inv_driver::RowAttributes;
 #[cfg(feature = "host-pg")]
 use crate::inv_driver::sift_rs_ib_admit;
-use crate::inv_driver::{
-    RsInvBuf, sift_rs_ib_add, sift_rs_ib_drop, sift_rs_ib_f21, sift_rs_ib_fields, sift_rs_ib_fits, sift_rs_ib_full,
-    sift_rs_ib_new, sift_rs_ib_spill, sift_rs_ib_stat, sift_rs_ib_write,
-};
 #[cfg(feature = "host-pg")]
-use crate::inv_driver::{sift_rs_ib_after, sift_rs_ib_attrs, sift_rs_ib_lifecycle, sift_rs_ib_write_fits};
+use crate::inv_driver::sift_rs_ib_after;
+use crate::inv_driver::{
+    RsInvBuf, sift_rs_ib_add, sift_rs_ib_f21, sift_rs_ib_new, sift_rs_ib_spill, sift_rs_ib_stat, sift_rs_ib_write,
+};
 use crate::runs::entry::run_new;
 #[cfg(feature = "host-pg")]
 use crate::runs::entry::run_new_home;
@@ -71,7 +70,7 @@ fn seg_postings_for(budget: usize) -> u64 {
 
 unsafe extern "C" fn ib_drop_void(p: *mut c_void) {
     // SAFETY: registered by `sift_inv_create` via `rs_register_drop_handle`.
-    unsafe { sift_rs_ib_drop(p.cast::<RsInvBuf>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsInvBuf>()) };
 }
 
 impl InvHost for CSiftInvBuf {
@@ -223,45 +222,44 @@ pub unsafe fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
 
 pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
     // SAFETY: `b` and `b.rs` are valid.
-    unsafe { crate::query_api::checked_result(|| sift_rs_ib_fields((&*b).rs, nfields)) };
+    unsafe { crate::query_api::checked_result(|| (*(*b).rs).0.set_fields(nfields)) };
 }
 
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_attrs(b: *mut CSiftInvBuf, layout: u16) {
     // SAFETY: `b` and `b.rs` are valid.
-    unsafe { crate::query_api::checked_result(|| sift_rs_ib_attrs((&*b).rs, layout)) };
+    unsafe { crate::query_api::checked_result(|| (*(*b).rs).0.set_attrs(layout)) };
 }
 
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_park(b: *mut CSiftInvBuf) {
     // SAFETY: `b` and `b.rs` are valid.
-    unsafe { sift_rs_ib_lifecycle((&*b).rs, 0, 0, 0) };
+    unsafe { (*(*b).rs).0.park() };
 }
 
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_unpark(b: *mut CSiftInvBuf) {
     // SAFETY: `b` and `b.rs` are valid.
-    unsafe { sift_rs_ib_lifecycle((&*b).rs, 1, 0, 0) };
+    unsafe { (*(*b).rs).0.reset() };
 }
 
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_set_build_limit(b: *mut CSiftInvBuf, bytes: usize, fill: usize) {
     // SAFETY: `b` and `b.rs` are valid.
-    unsafe { sift_rs_ib_lifecycle((&*b).rs, 2, bytes, fill) };
+    unsafe { (*(*b).rs).0.set_build_limit(bytes, fill) };
 }
 
 pub unsafe fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
     // SAFETY: `b` and `b.rs` are valid.
     unsafe {
-        let rs = (&*b).rs;
-        let f21 = sift_rs_ib_stat(&*rs, 6) != 0;
-        sift_rs_ib_full(rs, pool_max(), pg_inv_run_docs_limit(), pg_dict_max(f21))
+        let driver = &(*(*b).rs).0;
+        driver.is_full(pool_max(), pg_inv_run_docs_limit(), pg_dict_max(driver.f21))
     }
 }
 
 pub unsafe fn sift_inv_fits(b: *const CSiftInvBuf, nterms: c_int, textlen: usize) -> bool {
     // SAFETY: `b` and `b.rs` are valid.
-    unsafe { sift_rs_ib_fits((&*b).rs, nterms, textlen, pool_max()) }
+    unsafe { (*(*b).rs).0.fits(nterms, textlen, pool_max()) }
 }
 
 pub unsafe fn sift_inv_small_doc(b: &CSiftInvBuf) -> usize {
@@ -289,7 +287,7 @@ pub(crate) unsafe fn sift_inv_mem_bytes(b: &CSiftInvBuf) -> usize {
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_write_fits(b: &CSiftInvBuf, available: usize) -> bool {
     // SAFETY: `b.rs` is valid.
-    unsafe { sift_rs_ib_write_fits(b.rs, available) }
+    unsafe { (*b.rs).0.write_fits(available) }
 }
 
 #[cfg(feature = "host-pg")]

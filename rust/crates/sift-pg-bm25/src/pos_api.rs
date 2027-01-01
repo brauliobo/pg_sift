@@ -1,6 +1,6 @@
 use super::pos_driver::{
-    RsPosCache, RsPosReader, sift_rs_pos_cache_drop, sift_rs_pos_cache_new, sift_rs_pos_get, sift_rs_pr_ckpt_ok,
-    sift_rs_pr_drop, sift_rs_pr_next, sift_rs_pr_open, sift_rs_pr_record, sift_rs_pr_rest,
+    RsPosCache, RsPosReader, sift_rs_pos_cache_new, sift_rs_pos_get, sift_rs_pr_ckpt_ok, sift_rs_pr_next,
+    sift_rs_pr_open, sift_rs_pr_record, sift_rs_pr_rest,
 };
 use super::pos_phrase::sift_rs_pos_next;
 use crate::SiftPosBuf;
@@ -64,12 +64,12 @@ pub unsafe extern "C" fn sift_post_has_positions(c: *const SiftPostingCursor) ->
 
 unsafe extern "C" fn pos_cache_drop_void(p: *mut c_void) {
     // SAFETY: registered via `rs_register_drop`.
-    unsafe { sift_rs_pos_cache_drop(p.cast::<RsPosCache>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsPosCache>()) };
 }
 
 unsafe extern "C" fn pr_drop_void(p: *mut c_void) {
     // SAFETY: registered via `rs_register_drop`.
-    unsafe { sift_rs_pr_drop(p.cast::<RsPosReader>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsPosReader>()) };
 }
 
 pub(super) unsafe fn post_positions_rs(c: *mut c_void, rank: u32, out: *mut SiftPosBuf) -> Result<(), SiftError> {

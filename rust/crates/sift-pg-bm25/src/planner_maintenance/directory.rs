@@ -43,7 +43,7 @@ impl IndexDirectory {
         unsafe {
             let segs = pg_dir_segs(snap, &mut count);
             Self {
-                meta: ptr::read(snap.cast::<CSiftF1MetaPage>()),
+                meta: ptr::read_unaligned((&raw const (*snap).meta).cast::<CSiftF1MetaPage>()),
                 version: (*snap).version,
                 segs: opt_slice(segs, count.max(0) as usize).to_vec(),
             }

@@ -29,11 +29,6 @@ pub unsafe fn sift_rs_ps_clone(src: *const RsPostStream) -> *mut RsPostStream {
     Box::into_raw(Box::new(RsPostStream(cloned)))
 }
 
-pub unsafe fn sift_rs_ps_drop(s: *mut RsPostStream) {
-    // SAFETY: `s` was allocated via `Box::into_raw` in `sift_rs_ps_open`/`sift_rs_ps_clone`.
-    unsafe { sift_pg_base::guard::drop_raw_box(s) };
-}
-
 pub fn sift_rs_ps_is_list(s: &RsPostStream) -> bool {
     s.0.is_list
 }

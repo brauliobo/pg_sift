@@ -8,9 +8,9 @@ use crate::host::{
 use crate::kernels::sift_kern;
 use crate::pos_driver::RsPosCache;
 use crate::post_stream::{
-    RsPostStream, sift_rs_ps_clone, sift_rs_ps_drop, sift_rs_ps_fmt11_bytes, sift_rs_ps_group_read,
-    sift_rs_ps_groups_off, sift_rs_ps_locate, sift_rs_ps_nrows, sift_rs_ps_nwin, sift_rs_ps_open,
-    sift_rs_ps_window_bound, sift_rs_ps_window_max_bound, sift_rs_ps_window_seek,
+    RsPostStream, sift_rs_ps_clone, sift_rs_ps_fmt11_bytes, sift_rs_ps_group_read, sift_rs_ps_groups_off,
+    sift_rs_ps_locate, sift_rs_ps_nrows, sift_rs_ps_nwin, sift_rs_ps_open, sift_rs_ps_window_bound,
+    sift_rs_ps_window_max_bound, sift_rs_ps_window_seek,
 };
 use crate::posting::{SiftPostSidecar, sift_rs_post_attach_parse, sift_rs_post_fmt11_bytes};
 use crate::posting_tf_api::sift_post_rewind;
@@ -263,7 +263,7 @@ impl PostStreamHost for PostCursorHost {
     }
 }
 unsafe extern "C" fn ps_drop_void(p: *mut c_void) {
-    unsafe { sift_rs_ps_drop(p.cast::<RsPostStream>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsPostStream>()) };
 }
 /* ---- Resident open / attach ---- */
 unsafe fn post_attach(
