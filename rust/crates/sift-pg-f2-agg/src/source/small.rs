@@ -335,25 +335,22 @@ unsafe fn mvcc_entry_matches(e: &CTwoMvccCacheEntry, info: &DlpMvccInfo, snap: &
     unsafe { cstr_opt_eq(sift_pg_base::cstr::opt_c_str(e.where_ptr), info.where_ptr) }
 }
 pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
-    cache: &mut *mut sift_abi::PgList,
+    cache: &mut Option<ptr::NonNull<sift_abi::PgList>>,
     cache_cx: Option<&HostMemCtx>,
-    dlp: *mut c_void,
+    list_part: &mut SiftDerivedListPart,
     snap: Option<&sift_abi::HostSnap>,
 ) -> Result<bool, SiftError> {
     let cache_context = sift_pg_base::pg::mem::context_ptr(cache_cx);
-    let list_part = dlp.cast::<SiftDerivedListPart>();
+    let dlp = ptr::from_mut(list_part).cast();
 
     unsafe {
         sift_f2as_pg_phase(5);
         let Some(snap) = snap else { return Ok(false) };
-        if dlp.is_null() {
-            return Ok(false);
-        }
-        let info = read_dlp_mvcc_info(&*dlp.cast(), snap);
+        let info = read_dlp_mvcc_info(list_part, snap);
         let bypass_only = (info.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
         let entity_from = if bypass_only { 0 } else { mvcc_from_xid(info.snap_xmin, info.hdr.entity_stamp.xmin) };
         let lookup_from = if bypass_only { 0 } else { mvcc_from_xid(info.snap_xmin, info.hdr.lookup_stamp.xmin) };
-        let list = *cache;
+        let list = cache.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
         let cache_iter = sift_pg_base::pg::ast::list_iter_ptr::<CTwoMvccCacheEntry>(list.cast());
         let len = cache_iter.len();
         let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
@@ -367,7 +364,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
             }
             match eval_mvcc_cache_entry(e.ok, bypass_only, e.entity_from, e.lookup_from, entity_from, lookup_from) {
                 MvccEntryVerdict::HitValid => {
-                    (*list_part).mvcc_cached.set(true);
+                    list_part.mvcc_cached.set(true);
                     return Ok(true);
                 }
                 MvccEntryVerdict::HitInvalid => return Ok(false),
@@ -389,7 +386,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                 }
             }
             call_eb(|eb| sift_f2as_pg_dlp_unlock(dlp, eb))?;
-            (*list_part).mvcc_cached.set(true);
+            list_part.mvcc_cached.set(true);
             return Ok(true);
         }
         if len < TWO_MVCC_CACHE_MAX {
@@ -418,9 +415,11 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                 snap: snap.as_ptr(),
                 ok,
             };
-            *cache = call_eb(|eb| sift_r3_pg_list_append_in(cache_context, list.cast(), ent_ptr.cast(), eb))?.cast();
+            *cache = ptr::NonNull::new(
+                call_eb(|eb| sift_r3_pg_list_append_in(cache_context, list.cast(), ent_ptr.cast(), eb))?.cast(),
+            );
             if ok {
-                (*list_part).mvcc_cached.set(true);
+                list_part.mvcc_cached.set(true);
             }
         }
         Ok(ok)

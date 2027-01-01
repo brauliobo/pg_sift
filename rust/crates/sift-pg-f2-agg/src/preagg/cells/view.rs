@@ -104,6 +104,17 @@ impl<'a> StoredCell<'a> {
         self.read(self.cube.bin_meas != 0, offset)
     }
     #[inline]
+    pub fn aggregate_bins(self, per_fact: bool) -> [u32; 5] {
+        if !per_fact {
+            return self.bins();
+        }
+        self.read(self.stores(0) && self.cube.bin_meas != 0, self.values_offset() - self.cube.bins_size())
+    }
+    #[inline]
+    pub fn dist_for_dim(self, dim: c_int, bin: c_int) -> &'a SiftPreaggDistRef {
+        self.dist(if self.cube.bin_meas != 0 { dim as usize * 6 + bin as usize } else { dim as usize })
+    }
+    #[inline]
     pub fn values(self) -> StoredValues {
         self.read(self.stores(SIFT_PCUBE_ELEM_ENUM), self.values_offset())
     }

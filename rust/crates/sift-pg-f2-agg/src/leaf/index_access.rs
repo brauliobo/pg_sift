@@ -9,7 +9,7 @@ use crate::leaf::scan_callbacks::sift_col_v2_ops;
 use crate::scan::layout::{OrderedCursor, OrderedScan, ScanState, scan_state};
 use crate::sink::image::CSiftStrCell;
 use crate::source::pred::CColView;
-use crate::two::core::abi_ops::{pag_bins, pag_fact_bins, pag_fact_enum, pag_fact_enum_nn, pag_fact_meas};
+
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;

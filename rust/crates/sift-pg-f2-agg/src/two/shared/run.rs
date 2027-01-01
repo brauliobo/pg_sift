@@ -120,7 +120,7 @@ pub(super) unsafe fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no
 pub(super) unsafe fn two_preagg_pull(
     ctx: &mut CTwoPreaggCtx,
     snap: Option<&sift_abi::HostSnap>,
-    used_fallback: *mut bool,
+    used_fallback: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
         let u = ctx.u;
@@ -135,7 +135,7 @@ pub(super) unsafe fn two_preagg_pull(
         if let Some(e) = ext
             && e.bail_no_cube
         {
-            if !two_preagg_prune_stored_static(ctx, host.cast()) {
+            if !two_preagg_prune_stored_static(ctx, host.cast::<sift_abi::HostRel>().as_ref()) {
                 write_opt(e.data_bailed, true);
                 return Ok(false);
             }
@@ -155,16 +155,16 @@ pub(super) unsafe fn two_preagg_pull(
         }
         ctx.progress = CTwoPullProgress { grans0, used_fallback: false, gran_bailed: false, _pad: [0; 6] };
         if !ctx.stored.is_null() && (star.is_null() || ext.is_some_and(|e| e.dead_left_dim < 0)) {
-            let (skip, nskip, plan) = sift_r3_pg_preagg_cover_parts(
+            let coverage = sift_r3_pg_preagg_cover_parts(
                 vet_heap.cast::<sift_abi::HostRel>().as_ref(),
-                host.cast(),
+                &*host.cast(),
                 snap,
-                (*u).ps.router,
-                ctx.stored.cast(),
+                (*u).ps.router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref(),
+                ctx.stored.cast::<sift_abi::PgList>().as_ref(),
                 |offer| two_preagg_try_granule_rs(ctx, offer),
             )?;
             let ps = &mut (*u).ps;
-            (ps.skip_gens, ps.nskip_gens, ps.plan) = (skip, nskip, plan);
+            ps.set_coverage(coverage);
             two_preagg_batch_flush_rs(ctx)?;
         }
         (&mut *u).ps.gran_bail =
@@ -260,29 +260,31 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
             let mut run = Box::<CTwoUnRun>::new(sift_pg_base::zero::FromZeros::new_zeroed());
             let mut ctx = Box::<CTwoPreaggCtx>::new(sift_pg_base::zero::FromZeros::new_zeroed());
             let init_ok = sift_r3_pg_two_preagg_ctx_init(
-                (&mut *ctx as *mut CTwoPreaggCtx).cast(),
-                (&mut *run as *mut CTwoUnRun).cast(),
-                outer_spec.cast(),
-                outer_group.cast(),
-                plan.cast(),
-                ext.cast(),
-                inner_spec.cast(),
-                inner_group.cast(),
+                &mut ctx,
+                &mut run,
+                &*outer_spec,
+                ptr::NonNull::new(outer_group),
+                &*plan,
+                ext.as_ref(),
+                &*inner_spec,
+                ptr::NonNull::new(inner_group),
                 &*heap,
                 index.as_ref(),
-                keys.cast(),
+                ptr::NonNull::new(keys),
                 nkeys,
                 snap.as_ref(),
-                router.cast(),
-                stats.cast(),
-                star.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
+                router.as_ref(),
+                ptr::NonNull::new(stats.cast()),
+                ptr::NonNull::new(star),
+                None,
+                None,
             )?;
             if !init_ok {
                 return Ok(());
             }
-            let pull_res = two_preagg_pull(&mut ctx, snap.as_ref(), used_fallback);
+            let mut fallback = false;
+            let pull_res = two_preagg_pull(&mut ctx, snap.as_ref(), &mut fallback);
+            write_opt(used_fallback, fallback);
             let fin_res = sift_r3_pg_two_preagg_ctx_finish(&mut ctx);
             ok = crate::common::closed(pull_res, fin_res)?;
             Ok(())
@@ -291,18 +293,15 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     unsafe { finish_out(out, st, ok) }
 }
 pub(super) unsafe fn cov_add(
-    cov_p: *mut CSiftTwoCoverage,
+    cov_p: Option<&mut CSiftTwoCoverage>,
     part_gen: u64,
     granule: u32,
     arm_mask: u32,
     whole_granule: bool,
-    mp: *const CSiftPreaggMonthPlan,
+    mp: Option<&CSiftPreaggMonthPlan>,
 ) -> Result<(), SiftError> {
-    if cov_p.is_null() {
-        return Ok(());
-    }
+    let Some(cov) = cov_p else { return Ok(()) };
     unsafe {
-        let cov = &mut *cov_p;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cov.cx);
         if cov.nentries == cov.cap {
             let ncap = (cov.cap * 2).max(16);
@@ -344,7 +343,7 @@ pub(super) unsafe fn cov_add(
             day_hi: ptr::null_mut(),
         };
         if !whole_granule
-            && let Some(mpr) = mp.as_ref()
+            && let Some(mpr) = mp
             && mpr.nmonths > 0
         {
             let nm = mpr.nmonths as usize;
@@ -437,7 +436,7 @@ pub(super) unsafe fn shared_record_cov(
             return Ok(());
         };
         let whole = !first.gran_partial;
-        cov_add(sh.cov, part_gen, granule, ok_mask, whole, if whole { ptr::null() } else { &first.mplan })?;
+        cov_add(sh.cov.as_mut(), part_gen, granule, ok_mask, whole, (!whole).then_some(&first.mplan))?;
         if let Some(cov) = sh.cov.as_mut() {
             cov.any_covered = true;
             if !whole {

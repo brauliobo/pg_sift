@@ -2,7 +2,7 @@ use super::par::{SIFT_PM_SPECIAL_MASK, cell_bin_count_sum, group_acc_of_f64_sum_
 use crate::two::core::abi::{CTwoCompIndex, CTwoPartBind, CTwoPreaggCtx, NullSubBinOverride, two_preagg_cell_fcnt};
 use crate::two::core::comp::two_preagg_comp_count;
 use core::ffi::c_int;
-use core::ptr;
+
 use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::agg::SAGG_AVG;
 use sift_f2_agg::two_preagg::comp_exec::{
@@ -104,10 +104,10 @@ pub(super) unsafe fn accumulate_cell_direct(
     dst: &mut [Acc],
 ) -> Result<(), FoldErr> {
     unsafe {
-        let (grp, grpr, cdr) = (stored.header, stored.header(), stored.cube());
+        let grpr = stored.header();
         let fcnt = two_preagg_cell_fcnt(pb, stored);
-        let meas_ptr = |m: c_int| ptr::from_ref(stored.aggregate_measure(m, pb.is_list));
-        let mut bins_cached: *const [u32; 5] = ptr::null();
+        let measure = |m: c_int| stored.aggregate_measure(m, pb.is_list);
+        let mut bins_cached = None;
         for &aj in active_aggs {
             let j = aj as usize;
             let desc = &descs[j];
@@ -129,12 +129,12 @@ pub(super) unsafe fn accumulate_cell_direct(
                     }
                 }
                 STWO_AGG_FACT_NONNULL => {
-                    let nn = (*meas_ptr(desc.meas)).count_nonnull;
+                    let nn = measure(desc.meas).count_nonnull;
                     add_count_or_dist(d, nn, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_ELEM_CNT_STAR => {
                     let cnt = if desc.fclause > 0 {
-                        two_preagg_comp_count(pb, comp, grp, j)
+                        two_preagg_comp_count(pb, comp, stored, j)
                     } else if pb.nn_meas >= 0 {
                         stored.measure(pb.nn_meas).count_nonnull
                     } else {
@@ -148,9 +148,8 @@ pub(super) unsafe fn accumulate_cell_direct(
                 }
                 STWO_AGG_BIN_COUNT => {
                     let sum = cell_bin_count_sum(
-                        cdr,
+                        stored,
                         pb,
-                        grp,
                         cell,
                         j as u8,
                         desc.bin_mask,
@@ -161,12 +160,8 @@ pub(super) unsafe fn accumulate_cell_direct(
                     add_sum_or_count(d, sum, fcnt, desc.outer_kind == SAGG_SUM, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG => {
-                    let pm = if desc.src == STWO_AGG_FACT_AVG {
-                        meas_ptr(desc.meas)
-                    } else {
-                        ptr::from_ref(stored.measure(desc.meas))
-                    };
-                    let pmr = &*pm;
+                    let pm = if desc.src == STWO_AGG_FACT_AVG { measure(desc.meas) } else { stored.measure(desc.meas) };
+                    let pmr = pm;
                     if desc.arg_cls == SAGG_C_F64
                         && !exact_float
                         && op == 5
@@ -175,14 +170,14 @@ pub(super) unsafe fn accumulate_cell_direct(
                     {
                         if pmr.count_nonnull == 0 {
                             if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                                add_fsum_count(d, (*meas_ptr(desc.meas)).count_nonnull);
+                                add_fsum_count(d, measure(desc.meas).count_nonnull);
                             }
                             continue;
                         }
                         let fv = pmr.u.f;
                         if fv.sum_hi.is_finite() && fv.sum_lo.is_finite() && ((d.n as u64) & FSUM_NAN_BIT) == 0 {
                             let cnt = if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                                (*meas_ptr(desc.meas)).count_nonnull
+                                measure(desc.meas).count_nonnull
                             } else {
                                 pmr.count_nonnull
                             };
@@ -203,7 +198,7 @@ pub(super) unsafe fn accumulate_cell_direct(
                         return Err(FoldErr::FloatOverflow);
                     }
                     if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                        let fnn = (*meas_ptr(desc.meas)).count_nonnull;
+                        let fnn = measure(desc.meas).count_nonnull;
                         if desc.arg_cls == SAGG_C_F64 && !exact_float {
                             tmp.n = (((tmp.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | (fnn & SIFT_AGG_FSUM_COUNT_MASK))
                                 as i64;

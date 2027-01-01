@@ -6,7 +6,7 @@ use crate::consts::{
     STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE,
 };
 use crate::leaf::pg_req::{
-    expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_aligned, f2_palloc_in, f2_rel_close, f2_rel_fields, f2_rel_open, scan,
+    expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_aligned, f2_palloc_in, f2_rel_close, f2_rel_open, scan,
     sift_f2as_index_info, sift_f2as_rel_info, sift_f2as_snapshot, sift_f2as_sort_put,
 };
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -20,9 +20,9 @@ use crate::two::fill::derived::{close_stored, open_stored, sort_stored};
 use crate::two::fold::par_batch::two_preagg_batch_init;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64};
 use sift_abi::pg::DATEOID;
-use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month_unit_stride;
@@ -47,55 +47,58 @@ unsafe extern "C" {
     static mut sift_preagg_read_stats: [u64; 32];
 }
 /* ---- Preagg cover parts, elem_distinct, two_preagg_ctx ---- */
-pub unsafe fn sift_r3_pg_preagg_cover_parts(
+impl crate::two::core::abi::CTwoPullSpec {
+    pub(crate) fn set_coverage(&mut self, coverage: Option<crate::preagg::core::stored::PartCoverage>) {
+        (self.skip_gens, self.nskip_gens, self.plan) =
+            coverage.map_or((ptr::null(), 0, ptr::null()), |c| (c.skip.as_ptr(), c.count, c.plan.as_ptr().cast()));
+    }
+}
+pub(crate) unsafe fn sift_r3_pg_preagg_cover_parts(
     heap: Option<&HostRel>,
-    base: *mut u8,
+    base: &HostRel,
     snap: Option<&sift_abi::HostSnap>,
-    router: *const c_void,
-    stored: *mut c_void,
+    router: Option<&sift_abi::handles::SiftScopeRouter>,
+    stored: Option<&sift_abi::PgList>,
     mut fold: impl FnMut(&sift_pg_f2_storage::host::GranuleOffer<'_>) -> Result<bool, SiftError>,
-) -> Result<(*const u64, c_int, *const c_void), SiftError> {
+) -> Result<Option<crate::preagg::core::stored::PartCoverage>, SiftError> {
     let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
-    let empty = (ptr::null(), 0, ptr::null());
+
     unsafe {
-        if stored.is_null() {
-            return Ok(empty);
-        }
+        let Some(stored) = stored else { return Ok(None) };
+        let stored = ptr::from_ref(stored).cast_mut();
         let heap = heap.ok_or_else(|| SiftError::invariant("missing preaggregate heap"))?;
         let mut snr = expr::F2AsSnapshot { snapshot: snapshot.cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_snapshot(&mut snr, eb))?;
         if snr.serializable || !snr.mvcc {
-            return Ok(empty);
+            return Ok(None);
         }
         let has_part_stored = sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(stored.cast()).any(|s| {
             let st_s = &*s;
             !st_s.rejected && (st_s.granularity as c_int) == SIFT_PREAGG_PART as i32
         });
         if !has_part_stored {
-            return Ok(empty);
+            return Ok(None);
         }
         let mut pending = false;
-        pg_try(|eb| scan::sift_pg_f2scan_stage_has_pending(base.cast(), &mut pending, eb))?;
+        pg_try(|eb| scan::sift_pg_f2scan_stage_has_pending(base.as_ptr().cast(), &mut pending, eb))?;
         if !{ RecoveryInProgress() } && pending {
-            pg_try(|eb| scan::sift_pg_f2scan_stage_flush(base.cast(), eb))?;
+            pg_try(|eb| scan::sift_pg_f2scan_stage_flush(base.as_ptr().cast(), eb))?;
         }
-        pg_try(|eb| scan::sift_pg_f2scan_stage_has_pending(base.cast(), &mut pending, eb))?;
+        pg_try(|eb| scan::sift_pg_f2scan_stage_has_pending(base.as_ptr().cast(), &mut pending, eb))?;
         if pending {
-            return Ok(empty);
+            return Ok(None);
         }
         let cur_cx = f2_cur_mcxt();
         let mut pgr_ptr3 = core::ptr::null_mut();
-        pg_try(|eb| scan::sift_pg_f2scan_plan_cache_get(base.cast(), cur_cx.cast(), &raw mut pgr_ptr3, eb))?;
+        pg_try(|eb| scan::sift_pg_f2scan_plan_cache_get(base.as_ptr().cast(), cur_cx.cast(), &raw mut pgr_ptr3, eb))?;
         let mut plan = pgr_ptr3;
-        let store = if heap.as_ptr() == base.cast() {
-            let opened = sift_pg_f2_storage::storage::store::store_open_impl(sift_pg_base::pg::held(
-                base.cast::<sift_abi::HostRel>(),
-            ))?;
+        let store = if heap.as_ptr() == base.as_ptr().cast() {
+            let opened = sift_pg_f2_storage::storage::store::store_open_impl(base)?;
             let store = opened.as_ref().ok_or_else(|| SiftError::invariant("missing preaggregate table store"))?;
             let mut svr_ptr3 = core::ptr::null_mut();
             pg_try(|eb| {
                 scan::sift_pg_f2scan_f2_slab_view(
-                    base.cast(),
+                    base.as_ptr().cast(),
                     opened.cast(),
                     cur_cx.cast(),
                     &raw mut svr_ptr3,
@@ -111,15 +114,15 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         };
         let (vp, plan) = crate::preagg::core::source::sift_agg_preagg_visible_parts(
             heap,
-            &*base.cast(),
+            base,
             snap,
             ptr::NonNull::new(plan.cast()),
             0,
         )?;
-        let Some(plan) = plan else { return Ok(empty) };
+        let Some(plan) = plan else { return Ok(None) };
         let nclean: c_int = vp.nclean;
         if nclean <= 0 {
-            return Ok(empty);
+            return Ok(None);
         }
         let schema: *mut u8 = if let Some(store) = store {
             store.schema.cast()
@@ -127,7 +130,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             let mut cr_ptr1: *mut u8 = core::ptr::null_mut();
             pg_try(|eb| {
                 scan::sift_pg_f2scan_col_rel_private(
-                    base.cast(),
+                    base.as_ptr().cast(),
                     (&raw mut cr_ptr1).cast(),
                     Default::default(),
                     false,
@@ -148,7 +151,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             let mut nskip = 0;
             for (i, &desc) in clean_sl.iter().enumerate() {
                 let part_gen = (&*desc.cast::<CSiftPartDesc>()).part_gen;
-                if !router.is_null() && !{ sift_scope_router_wants_part(router.cast(), part_gen) } {
+                if router.is_some_and(|r| !sift_scope_router_wants_part(ptr::from_ref(r).cast(), part_gen)) {
                     continue;
                 }
                 let part_cd = bloom_sl.get(i).copied().unwrap_or(0);
@@ -185,7 +188,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                 let mut por_ptr3 = core::ptr::null_mut();
                 pg_try(|eb| {
                     scan::sift_pg_f2scan_f2_view_part_open(
-                        base.cast(),
+                        base.as_ptr().cast(),
                         crate::common::host_arg(desc),
                         store.map_or(core::ptr::null_mut(), |h| core::ptr::from_ref(h).cast_mut()).cast(),
                         &raw mut por_ptr3,
@@ -198,7 +201,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                 let mut cd_filter: CSiftColDeltaGranMap = sift_pg_base::zero::FromZeros::new_zeroed();
                 cd_filter.attnum_bloom = part_cd;
                 let mut offer: CSiftF2GranOffer = sift_pg_base::zero::FromZeros::new_zeroed();
-                offer.rel = base.cast();
+                offer.rel = base.as_ptr().cast();
                 offer.part = por_ptr3.cast();
                 offer.desc = desc.cast();
                 offer.schema = schema.cast();
@@ -217,9 +220,13 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         })();
         let nskip = closed(covered, host_mcxt_delete(scratch))?;
         if nskip <= 0 {
-            return Ok(empty);
+            return Ok(None);
         }
-        Ok((skipped, nskip, plan.as_ptr().cast()))
+        Ok(ptr::NonNull::new(skipped).map(|skip| crate::preagg::core::stored::PartCoverage {
+            skip,
+            count: nskip,
+            plan,
+        }))
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) -> bool {
@@ -229,77 +236,70 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
         if am == 0 {
             return false;
         }
-        let mut found = false;
-
-        pg_global::call(|eb| {
-            let mut rr = expr::F2AsRelInfo { relation: (rel).cast(), ..Default::default() };
-            if sift_f2as_rel_info(&mut rr, eb) != SiftStatus::Ok {
-                return sift_abi::SiftStatus::from_u32(eb.status);
-            }
-            let idxlist = rr.indexes;
-            for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(idxlist.cast()) {
-                let mut ir = expr::F2AsIndexInfo { index: (ix).cast(), ..Default::default() };
-                if sift_f2as_index_info(&mut ir, eb) != SiftStatus::Ok {
-                    return sift_abi::SiftStatus::from_u32(eb.status);
-                }
+        pg_global::result_out(false, |found| {
+            let mut rr = expr::F2AsRelInfo { relation: rel.cast(), ..Default::default() };
+            pg_try(|eb| sift_f2as_rel_info(&mut rr, eb))?;
+            for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rr.indexes.cast()) {
+                let mut ir = expr::F2AsIndexInfo { index: ix.cast(), ..Default::default() };
+                pg_try(|eb| sift_f2as_index_info(&mut ir, eb))?;
                 if ir.access_method != am {
                     continue;
                 }
-                let idx = f2_rel_open(1, ir.oid, 1, eb);
-                if idx.is_null() {
-                    return sift_abi::SiftStatus::from_u32(eb.status);
-                }
-                let (_, rfr) = f2_rel_fields(idx, false, eb);
-                let opt = rfr.options;
-                let mut has_dist = false;
-                if let Some(opt_r) = opt.cast::<sift_pg_f2_scope::preagg::pdl::abi::CPdlPreaggIndexOptions>().as_ref() {
-                    let u_off: i32 = opt_r.unnest;
-                    let m_off: i32 = opt_r.measures;
-                    if u_off > 0 && m_off > 0 {
-                        let u_str = sift_pg_base::cstr::cstr_lossy(opt.cast::<c_char>().add(u_off as usize));
-                        let m_str = sift_pg_base::cstr::cstr_lossy(opt.cast::<c_char>().add(m_off as usize));
-                        if !u_str.eq_ignore_ascii_case("none")
-                            && (m_str.contains("distinct") || m_str.contains("DISTINCT"))
-                        {
-                            has_dist = true;
+                let idx = call_eb(|eb| f2_rel_open(1, ir.oid, 1, eb))?;
+                let index = idx.as_ref().ok_or_else(|| SiftError::invariant("missing preaggregate index"))?;
+                let fields = crate::common::relation_fields(index);
+                let result = fields.map(|rfr| {
+                    let opt = rfr.options;
+                    let mut has_dist = false;
+                    if let Some(opt_r) =
+                        opt.cast::<sift_pg_f2_scope::preagg::pdl::abi::CPdlPreaggIndexOptions>().as_ref()
+                    {
+                        let u_off: i32 = opt_r.unnest;
+                        let m_off: i32 = opt_r.measures;
+                        if u_off > 0 && m_off > 0 {
+                            let u_str = sift_pg_base::cstr::cstr_lossy(opt.cast::<c_char>().add(u_off as usize));
+                            let m_str = sift_pg_base::cstr::cstr_lossy(opt.cast::<c_char>().add(m_off as usize));
+                            if !u_str.eq_ignore_ascii_case("none")
+                                && (m_str.contains("distinct") || m_str.contains("DISTINCT"))
+                            {
+                                has_dist = true;
+                            }
                         }
                     }
-                }
-                let _ = f2_rel_close(1, idx, 1, eb);
-                if has_dist {
-                    found = true;
+                    has_dist
+                });
+                if closed(result, pg_try(|eb| f2_rel_close(1, idx, 1, eb)))? {
+                    *found = true;
                     break;
                 }
             }
-            sift_abi::SiftStatus::from_u32(eb.status)
-        });
-
-        found
+            Ok(())
+        })
     }
 }
 #[inline]
 fn agg_class_i32(typid: u32) -> bool {
     matches!(typid, 21 | 23 | 1082) // INT2OID, INT4OID, DATEOID
 }
-pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
-    ctx: *mut c_void,
-    u: *mut c_void,
-    outer_spec: *const c_void,
-    outer_group: *mut c_void,
-    plan: *const sift_pg_sys::pg::Plan,
-    ext: *const c_void,
-    inner_spec: *const c_void,
-    inner_group: *mut c_void,
+pub(crate) unsafe fn sift_r3_pg_two_preagg_ctx_init(
+    state: &mut CTwoPreaggCtx,
+    run: &mut CTwoUnRun,
+    outer: &CSiftAggSpec,
+    outer_group: Option<ptr::NonNull<sift_abi::handles::SiftAggGroup>>,
+    cells: &CSiftTwoCellsPlan,
+    extended: Option<&CSiftTwoExtPlan>,
+    inner: &CSiftAggSpec,
+    inner_group: Option<ptr::NonNull<sift_abi::handles::SiftAggGroup>>,
     heap: &HostRel,
     index: Option<&HostRel>,
-    keys: *mut c_void,
+    keys: Option<ptr::NonNull<sift_pg_sys::pg::ScanKeyData>>,
     nkeys: c_int,
     snap: Option<&sift_abi::HostSnap>,
-    router: *const c_void,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-    star: *mut c_void,
-    shared_stored: *mut c_void,
-    shared: *mut c_void,
+    router: Option<&sift_abi::handles::SiftScopeRouter>,
+    stats: Option<ptr::NonNull<sift_abi::handles::SiftAggScanStats>>,
+    star: Option<ptr::NonNull<sift_abi::handles::SiftAggStarRun>>,
+    shared_stored: Option<&sift_abi::PgList>,
+    shared: Option<ptr::NonNull<crate::two::shared::cache::TwoSharedScanState>>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let init_vec = |v: &mut CSiftVec, data: *mut u8, valid: *mut u64, ty: u32, all_valid: bool| {
@@ -307,13 +307,8 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 CSiftVec::from_parts(CSiftVecParts { data, valid, all_valid, dense: true, r#type: ty, ..v.parts() });
             vec.map(|next| *v = next)
         };
-        let state = ctx.cast::<CTwoPreaggCtx>();
-        let run = u.cast::<CTwoUnRun>();
-        let inner = &*inner_spec.cast::<CSiftAggSpec>();
-        let outer = &*outer_spec.cast::<CSiftAggSpec>();
-        let cells = &*plan.cast::<CSiftTwoCellsPlan>();
-        let extended = ext.cast::<CSiftTwoExtPlan>().as_ref();
-        opt_slice_mut(state.cast::<u8>(), size_of::<CTwoPreaggCtx>()).fill(0);
+        let outer_group = outer_group.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+        let ext = extended.map_or(ptr::null(), ptr::from_ref);
         let inner_ext = &*inner.ext;
         let elem_gleaf = inner_ext.elem.group_leaf;
         let elem_fn = inner_ext.elem.r#fn;
@@ -336,15 +331,15 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         }
         pg_try(|eb| {
             scan::sift_pg_f2scan_f2_unnest_open(
-                u.cast(),
-                crate::common::host_arg(inner_spec),
-                inner_group.cast(),
+                ptr::from_mut(run).cast(),
+                crate::common::host_arg(ptr::from_ref(inner)),
+                inner_group.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast(),
                 heap.as_ptr().cast(),
                 index.map_or(ptr::null_mut(), HostRel::as_ptr),
-                keys.cast(),
+                keys.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast(),
                 snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
-                stats.cast(),
-                star.cast(),
+                stats.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast(),
+                star.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast(),
                 nkeys,
                 eb,
             )
@@ -356,26 +351,26 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         let ext_where: *const c_void = inner_ext.r#where.cast();
         if where_empty
             || (!ext_where.is_null() && !where_preds)
-            || !{ two_preagg_joins_ok(ctx.cast(), u.cast(), plan.cast(), ext.cast())? }
+            || !{ two_preagg_joins_ok(state, run, cells, extended)? }
         {
             {
                 let run_m = &mut *run;
                 run_m.star = ptr::null_mut();
             }
-            pg_try(|eb| scan::sift_pg_f2scan_f2_unnest_close(u.cast(), eb))?;
+            pg_try(|eb| scan::sift_pg_f2scan_f2_unnest_close(ptr::from_mut(run).cast(), eb))?;
             return Ok(false);
         }
-        let ml = two_preagg_find_month_leaf(u.cast::<CTwoUnRun>().as_ref(), ext.cast());
+        let ml = two_preagg_find_month_leaf(run, extended);
         {
             let state_m = &mut *state;
+            state_m.u = run;
             let run_r = &*run;
-            state_m.u = u.cast();
-            state_m.outer_spec = outer_spec.cast();
-            state_m.outer_group = outer_group;
-            state_m.plan = plan.cast();
+            state_m.outer_spec = outer;
+            state_m.outer_group = outer_group.cast();
+            state_m.plan = cells;
             state_m.ext = ext.cast();
-            state_m.inner_spec = inner_spec.cast();
-            state_m.shared = shared;
+            state_m.inner_spec = inner;
+            state_m.shared = shared.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast();
             state_m.range_dim = -1;
             state_m.range_leaf = -1;
             state_m.month_leaf = ml;
@@ -412,18 +407,18 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 }
             }
         }
-        if !spine_init(&mut *state)? {
+        if !spine_init(state)? {
             let close = crate::two::core::spine::sift_rs_two_preagg_spine_close(state);
-            (*run).star = ptr::null_mut();
-            closed(close, pg_try(|eb| scan::sift_pg_f2scan_f2_unnest_close(u.cast(), eb)))?;
+            run.star = ptr::null_mut();
+            closed(close, pg_try(|eb| scan::sift_pg_f2scan_f2_unnest_close(ptr::from_mut(run).cast(), eb)))?;
             return Ok(false);
         }
-        let npred: c_int = (&*run).ps.npred;
+        let npred: c_int = run.ps.npred;
         if npred > 0 {
             let ps = pg_try_call(|| {
                 crate::source::pred::set::sift_f2_pred_sets_new(sift_pg_base::pg::mcxt_current(), npred)
             })?;
-            (&mut *state).psets = ps.cast();
+            state.psets = ps.cast();
         }
         let cur_cx = f2_cur_mcxt();
         let (upipe, rdim) = {
@@ -443,11 +438,11 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             let c: c_int = cells.key_ecol[i];
             let kind: u8 = extended.map_or(STWO_KEY_NONE, |e| e.keys[i].kind);
             let ktypid: u32 = k.typid;
-            (&mut *state).rpay[i] = -1;
+            state.rpay[i] = -1;
             if (i as c_int) == month_kidx
                 || (extended.is_some() && kind != STWO_KEY_NONE && kind != STWO_KEY_ELEM && kind != STWO_KEY_RDIM_PAY)
             {
-                crate::two::core::spine::sift_rs_two_preagg_alloc_key_vec(ctx.cast(), i as c_int, ktypid)?;
+                crate::two::core::spine::sift_rs_two_preagg_alloc_key_vec(state, i, ktypid)?;
             } else if c < 0 {
                 let pay = -1 - c;
                 let dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim = upipe.dim[rdim as usize];
@@ -463,16 +458,16 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 init_vec(rv, data.cast(), rval.cast(), vt, false)?;
                 state_m.keyvec[i] = rv;
             } else {
-                let ev_is_i64 = (&*state).ev[c as usize].ty() == SVEC_I64;
+                let ev_is_i64 = state.ev[c as usize].ty() == SVEC_I64;
                 if agg_class_i32(ktypid) && ev_is_i64 {
-                    crate::two::core::spine::sift_rs_two_preagg_alloc_key_vec(ctx.cast(), i as c_int, ktypid)?;
+                    crate::two::core::spine::sift_rs_two_preagg_alloc_key_vec(state, i, ktypid)?;
                 } else {
                     let state_m = &mut *state;
                     state_m.keyvec[i] = &raw mut state_m.ev[c as usize];
                 }
             }
         }
-        crate::two::core::spine_emit::sift_rs_two_preagg_const_keys(ctx.cast())?;
+        crate::two::core::spine_emit::sift_rs_two_preagg_const_keys(state)?;
 
         let dv_data = call_eb(|eb| f2_palloc_aligned(cur_cx, SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0, eb))?;
         let nvec = outer.vectors().max(1);
@@ -497,7 +492,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             state_m.gcx = gcx;
             state_m.gran_scratch_cx = gscx;
             let run_m = &mut *run;
-            run_m.ps.router = router;
+            run_m.ps.router = router.map_or(ptr::null(), ptr::from_ref).cast();
             &raw mut state_m.validation_mem
         };
         pg_try(|eb| scan::sift_pg_f2scan_mem_init(vmem.cast(), eb))?;
@@ -509,14 +504,16 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             list_m.ext = ext.cast();
             list_m.cache_cx = gcx;
             list_m.validation_mem = vmem;
-            (&mut *state).list_bind = list;
+            state.list_bind = list;
         }
-        if !shared.is_null() || !shared_stored.is_null() {
+        if shared.is_some() || shared_stored.is_some() {
             let mut noted = false;
             let veto = inner.derived_list_veto;
             let mut out_list: *mut c_void = ptr::null_mut();
             let mut sgran = false;
-            for s in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(shared_stored.cast()) {
+            for s in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
+                shared_stored.map_or(ptr::null(), ptr::from_ref).cast_mut().cast(),
+            ) {
                 let sidx: *mut c_void = (&*s.cast::<CSiftPreaggStored>()).index.cast();
                 let rfr = crate::common::relation_fields(&*sidx.cast())?;
                 let vetoed = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(veto.cast()).any(|ent| {
@@ -553,7 +550,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 state_m.stored = out_list.cast();
                 state_m.stored_granules = sgran;
             }
-            (&mut *state).stored_shared = true;
+            state.stored_shared = true;
         }
         let stored = &mut *state;
         if stored.stored_shared {
@@ -561,11 +558,11 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         } else {
             open_stored(stored)?;
         }
-        two_preagg_batch_init(ctx.cast());
+        two_preagg_batch_init(state);
         let run_m = &mut *run;
         run_m.ps.gran_sink = Some(two_preagg_try_granule);
         run_m.ps.gran_flush = Some(two_preagg_batch_flush);
-        run_m.ps.gran_arg = ctx;
+        run_m.ps.gran_arg = ptr::from_mut(state).cast();
         Ok(true)
     }
 }

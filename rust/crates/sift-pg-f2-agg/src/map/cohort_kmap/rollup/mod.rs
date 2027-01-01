@@ -11,8 +11,7 @@ use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::elem_where::ElemWhereCache;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::two::core::abi::{
-    CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, TWO_STAR_MAX_DIMS, pag_fact_bins, pag_fact_count, pag_fact_meas,
-    stored_slot, two_preagg_cell_fcnt,
+    CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, TWO_STAR_MAX_DIMS, stored_slot, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::two_preagg_entity_present;
 use crate::two::core::pg::sift_f2pg_two_rstat_inc;
@@ -149,7 +148,7 @@ unsafe fn verify_null_sub_with_bins(
             need_bins: true,
             need_fact: true,
         };
-        merge_shared_proj_masks(ctx, ctx.pb.pp, rcube, rcd, o.rows_pass(), &mut rmasks);
+        merge_shared_proj_masks(ctx, rcube, rcd, o.rows_pass(), &mut rmasks);
         rmasks.dim_mask |= rspec.bound_mask;
         rmasks.apply_to(&mut rspec);
         let rspec_key = spec_key(rcd, &rspec);
@@ -162,18 +161,18 @@ unsafe fn verify_null_sub_with_bins(
         let mut rgran = CPreaggGran::default();
         if !ctx.shared.is_null() && !subtract {
             two_preagg_shared_read_gran(
-                ctx.shared.cast(),
-                &*read_rel.cast(),
+                &mut *ctx.shared.cast(),
+                read_rel,
                 read_gen,
-                ctx.pb.pp,
+                &*ctx.pb.pp,
                 rcube,
                 read_slot,
-                rspec_ptr,
+                rspec_ptr.as_ref(),
                 rspec_key,
                 &mut rgran,
             )?;
         } else {
-            rgran = PreaggSection::new(&*read_rel.cast(), &*ctx.pb.pp).granule(
+            rgran = PreaggSection::new(read_rel, &*ctx.pb.pp).granule(
                 rcube,
                 read_slot,
                 true,
@@ -193,7 +192,7 @@ unsafe fn verify_null_sub_with_bins(
             if rcd.bin_meas > 0 {
                 reads.meas |= 1u32 << (u32::from(rcd.bin_meas) - 1);
             }
-            if !crate::two::core::abi::call_elem_live_subtract(ctx, Some(&mut rdict), o, rcd_ptr, &reads, &mut rgran)? {
+            if !crate::two::core::abi::call_elem_live_subtract(ctx, Some(&mut rdict), o, rcd, &reads, &mut rgran)? {
                 ctx.gran_data_rejected = true;
                 return Ok(false);
             }
@@ -248,7 +247,7 @@ unsafe fn verify_null_sub_with_bins(
         let scan_sel_only =
             ctx.eev.is_null() && (ctx.ext.is_null() || (*ctx.ext).mapped_null_elem_mask == 0) && !sub_dim_has_pred;
         let mut accum_cell = |c: u32| {
-            let cgrp_p = PreaggCells::new(gr, cdr).get(c).header;
+            let cgrp_p = PreaggCells::new(gr, cdr).get(c);
             let cgrp = &*cgrp_p;
             if cgrp.row_count != 0
                 && let Some(ti) = target_idx.project_and_lookup(
@@ -263,7 +262,7 @@ unsafe fn verify_null_sub_with_bins(
                 let tiu = ti as usize;
                 sum_fcnt[tiu] = sum_fcnt[tiu].wrapping_add(fcnt);
                 if ((cgrp.dim_null_mask >> (sub_dim as u32)) & 1) == 0 {
-                    let cb = &*pag_fact_bins(cdr, cgrp_p);
+                    let cb = &cgrp_p.aggregate_bins(true);
                     let mut cb_sum = 0u64;
                     for b in 0..5 {
                         let v = u64::from(cb[b]);
@@ -292,17 +291,17 @@ unsafe fn verify_null_sub_with_bins(
                 ok = false;
                 break;
             }
-            let grp_p = PreaggCells::new(gr, cdr).get(c).header;
+            let grp_p = PreaggCells::new(gr, cdr).get(c);
             let s_fcnt = sum_fcnt[ti];
-            let rgrp_p = PreaggCells::new(&rgran, rcd).get(rc).header;
+            let rgrp_p = PreaggCells::new(&rgran, rcd).get(rc);
             let n1 = if rnn_meas >= 0 {
-                (*pag_fact_meas(rcd, rgrp_p, rnn_meas)).count_nonnull
+                rgrp_p.aggregate_measure(rnn_meas, true).count_nonnull
             } else {
-                pag_fact_count(rcd, rgrp_p)
+                rgrp_p.fact_count()
             };
             let fcnt0 = two_preagg_cell_fcnt(&ctx.pb, PreaggCells::new(gr, cdr).get(c));
-            let bins0 = *pag_fact_bins(cdr, grp_p);
-            let bins1 = *pag_fact_bins(rcd, rgrp_p);
+            let bins0 = grp_p.aggregate_bins(true);
+            let bins1 = rgrp_p.aggregate_bins(true);
             let nn_bins = nonnull_bins[ti];
             let (mut cell_zm, mut cell_ambig, mut m) = (0u64, 0u64, (*ctx.plan).rewrite_dist_id);
             while m != 0 {

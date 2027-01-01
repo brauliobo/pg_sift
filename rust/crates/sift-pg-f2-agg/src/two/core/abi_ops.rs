@@ -1,10 +1,10 @@
 use super::abi::*;
-use crate::preagg::cells::CSiftPreaggMeasure;
+
 use crate::preagg::cells::view::StoredCell;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::ffi::c_int;
+
 use core::ptr;
 use sift_abi::format::{SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64};
 use sift_f2_agg::bound_agg::DistSource;
@@ -14,51 +14,11 @@ use sift_pg_f2_scope::preagg::derived::abi::{SiftConnStamp, SiftDerivedLedger, S
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::host::SiftPreaggSketchRef;
+
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
-use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
+
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggSpan;
-#[inline]
-pub unsafe fn pag_fact_count(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> u64 {
-    unsafe { core::ptr::read_unaligned(grp.byte_add(cd.fact_offset()).cast::<u64>()) }
-}
-#[inline]
-pub unsafe fn pag_fact_meas(
-    cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-    m: c_int,
-) -> *const CSiftPreaggMeasure {
-    unsafe { grp.byte_add(cd.fact_offset() + size_of::<u64>()).cast::<CSiftPreaggMeasure>().add(m as usize) }
-}
-#[inline]
-pub unsafe fn pag_bins(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const [u32; 5] {
-    unsafe { grp.add(1).cast::<CSiftPreaggMeasure>().add(cd.nmeasures as usize).cast::<[u32; 5]>() }
-}
-#[inline]
-pub unsafe fn pag_fact_bins(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const [u32; 5] {
-    unsafe { pag_fact_meas(cd, grp, c_int::from(cd.nmeasures)).cast::<[u32; 5]>() }
-}
-#[inline]
-pub unsafe fn pag_fact_enum(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const CSiftPreaggElemEnum {
-    unsafe { pag_fact_bins(cd, grp).byte_add(cd.bins_size()).cast::<CSiftPreaggElemEnum>() }
-}
-const _: () = assert!(size_of::<CSiftPreaggElemEnum>() == 48);
-#[inline]
-pub unsafe fn pag_fact_enum_nn(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const [u32; 4] {
-    unsafe { pag_fact_enum(cd, grp).add(1).cast::<[u32; 4]>() }
-}
-#[inline]
-pub unsafe fn pag_dist_ref(
-    cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-    d: c_int,
-    b: c_int,
-) -> *const SiftPreaggDistRef {
-    let base = cd.fact_offset() + cd.fact_size() + (cd.nsketches as usize) * size_of::<SiftPreaggSketchRef>();
-    let slot = if cd.bin_meas != 0 { (d as usize) * 6 + (b as usize) } else { d as usize };
-    unsafe { grp.byte_add(base).cast::<SiftPreaggDistRef>().add(slot) }
-}
 #[inline]
 pub fn two_preagg_cell_fcnt(pb: &CTwoPartBind, cell: StoredCell<'_>) -> u64 {
     if pb.nn_meas >= 0 {
@@ -290,8 +250,9 @@ pub fn preagg_span_ref(span: Option<&mut CPreaggSpan>) {
     }
 }
 #[inline]
-pub unsafe fn preagg_span_unref(span: *mut CPreaggSpan) {
-    if let Some(s) = unsafe { span.as_mut() } {
+pub unsafe fn preagg_span_unref(span: Option<ptr::NonNull<CPreaggSpan>>) {
+    if let Some(mut span) = span {
+        let s = unsafe { span.as_mut() };
         s.refs -= 1;
         if s.refs == 0 {
             let owned = s.owned;
@@ -299,7 +260,7 @@ pub unsafe fn preagg_span_unref(span: *mut CPreaggSpan) {
                 if !owned.is_null() {
                     super::pg::sift_f2pg_two_pfree(owned);
                 }
-                super::pg::sift_f2pg_two_pfree(span);
+                super::pg::sift_f2pg_two_pfree(span.as_ptr());
             }
         }
     }
@@ -363,26 +324,6 @@ pub fn reads_for_aggs(
     }
     reads
 }
-pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
-    if list.is_null() {
-        return Vec::new();
-    }
-    let mut buf = [ptr::null_mut::<u8>(); 64];
-    unsafe {
-        let n = crate::two::core::pg::sift_f2pg_two_list_copy(list, false, buf.as_mut_ptr().cast(), 64);
-        if n <= 0 {
-            return Vec::new();
-        }
-        let nu = n as usize;
-        if nu <= 64 {
-            buf[..nu].iter().map(|p| p.cast()).collect()
-        } else {
-            let mut vec = vec![ptr::null_mut::<u8>(); nu];
-            crate::two::core::pg::sift_f2pg_two_list_copy(list, false, vec.as_mut_ptr().cast(), n);
-            vec.into_iter().map(|p| p.cast()).collect()
-        }
-    }
-}
 #[inline]
 pub unsafe fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftTwoKeyPlan>, u8) {
     unsafe {
@@ -445,25 +386,15 @@ unsafe fn two_used_dim_mask(ctx: &CTwoPreaggCtx) -> u32 {
 unsafe fn two_cd_filter_rs(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cdr: &CSiftPreaggCubeDesc,
     reads: &crate::preagg::core::CSiftPreaggReads,
-    att_bloom_out: &mut u64,
-    inputs_out: &mut *const sift_abi::PgBitmapset,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(u64, Option<ptr::NonNull<sift_abi::PgBitmapset>>), sift_host::SiftError> {
     unsafe {
-        let stored = ctx.pb.stored;
-        if stored.is_null() {
-            *att_bloom_out = 0;
-            *inputs_out = ptr::null();
-            return Ok(());
-        }
-        let st = &*stored;
-        *att_bloom_out = st.att_bloom;
-        *inputs_out = st.inputs;
-        if cd.is_null() || ctx.u.is_null() {
-            return Ok(());
-        }
-        let (cdr, u) = (&*cd, &*ctx.u);
+        let Some(st) = ctx.pb.stored.as_ref() else { return Ok((0, None)) };
+        let mut bloom = st.att_bloom;
+        let mut inputs = st.inputs;
+        let current = (bloom, ptr::NonNull::new(inputs.cast_mut()));
+        let Some(u) = ctx.u.as_ref() else { return Ok(current) };
         let reads_sketches = reads.sketches;
         if st.inputs.is_null()
             || st.binding.store.is_null()
@@ -471,17 +402,17 @@ unsafe fn two_cd_filter_rs(
             || o.is_remapped()
             || (cdr.nsketches > 0 && reads_sketches)
         {
-            return Ok(());
+            return Ok(current);
         }
         let store = &*st.binding.store.cast::<crate::map::abi::CSiftF2Store>();
         if store.ncols <= 0 {
-            return Ok(());
+            return Ok(current);
         }
         let mut used = vec![0u64; (store.ncols as usize).div_ceil(64)];
         let mut bail = false;
         crate::map::bound::cd::mark_cube(&mut used, store, cdr, &mut bail);
         if bail {
-            return Ok(());
+            return Ok(current);
         }
         let dmask = two_used_dim_mask(ctx);
         for d in 0..(cdr.ndims as usize) {
@@ -529,29 +460,29 @@ unsafe fn two_cd_filter_rs(
             st.binding.leaf,
             store,
             &mut used,
-            att_bloom_out,
-            inputs_out,
-        )
+            &mut bloom,
+            &mut inputs,
+        )?;
+        Ok((bloom, ptr::NonNull::new(inputs.cast_mut())))
     }
 }
 pub unsafe fn call_elem_live_subtract(
     ctx: &mut CTwoPreaggCtx,
     rollup_dicts: Option<&mut [CSiftKeyDict]>,
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
 
     reads: &crate::preagg::core::CSiftPreaggReads,
     gran: &mut sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut att_bloom = 0u64;
-        let mut inputs: *const sift_abi::PgBitmapset = ptr::null();
-        two_cd_filter_rs(ctx, o, cd, reads, &mut att_bloom, &mut inputs)?;
+        let (att_bloom, bitmap) = two_cd_filter_rs(ctx, o, cd, reads)?;
+        let inputs = bitmap.map_or(ptr::null(), |p| p.as_ptr().cast_const());
         let subtracted = crate::preagg::live::elem::elem_live_subtract_rs(
             ctx.pb.stored.as_mut(),
             ctx.pb.record.as_ref(),
             o,
-            cd.as_ref(),
+            Some(cd),
             rollup_dicts.unwrap_or(&mut ctx.pb.dict),
             ctx.part_cx.as_ref(),
             reads,
@@ -573,17 +504,16 @@ pub(crate) fn apply_dlp_lookup_cert(
     apply_lookup_cert(stored.map(|s| &s.ledger), record, &mut dlp.hdr.entity_stamp, &mut dlp.hdr.lookup_stamp);
 }
 pub unsafe fn check_derived_mvcc(
-    mvcc_cache: &mut *mut sift_abi::PgList,
+    mvcc_cache: &mut Option<ptr::NonNull<sift_abi::PgList>>,
     cache_cx: Option<&sift_abi::HostMemCtx>,
-    dlp: *mut SiftDerivedListPart,
+    dlp: &mut SiftDerivedListPart,
     stored: Option<&CSiftPreaggStored>,
     record: Option<&SiftDerivedRecord>,
     snap: Option<&sift_abi::HostSnap>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        apply_dlp_lookup_cert(&mut *dlp, stored, record);
-        let mvcc_ok =
-            crate::source::small::sift_r3_rs_derived_list_mvcc_cached(mvcc_cache, cache_cx, dlp.cast(), snap)?;
+        apply_dlp_lookup_cert(dlp, stored, record);
+        let mvcc_ok = crate::source::small::sift_r3_rs_derived_list_mvcc_cached(mvcc_cache, cache_cx, dlp, snap)?;
         (*dlp).lookup_stale.set(!mvcc_ok);
         if mvcc_ok {
             return Ok(true);
@@ -591,7 +521,7 @@ pub unsafe fn check_derived_mvcc(
         let mut matched = false;
         sift_pg_base::pg::error::pg_try(|eb| {
             sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_mvcc_bypass(
-                dlp.cast(),
+                ptr::from_mut(dlp).cast(),
                 snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
                 &mut matched,
                 eb,

@@ -255,3 +255,47 @@ fn preagg_measures_keep_cell_and_fact_boundaries() {
         }
     }
 }
+
+#[test]
+fn preagg_fact_bins_and_distinct_sets_keep_their_own_slots() {
+    use sift_abi::format::{SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT};
+    use sift_pg_f2_agg::preagg::cells::view::PreaggCells;
+    use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
+    let cube = CSiftPreaggCubeDesc {
+        nmeasures: 1,
+        bin_meas: 1,
+        ndistinct: 2,
+        flags: SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN,
+        ..Default::default()
+    };
+    let stride = cube.cell_size() / 8;
+    let mut words = vec![0u64; stride * 2];
+    for (i, cell) in words.chunks_exact_mut(stride).enumerate() {
+        let base = i as u32 * 100;
+        let set = |n: u32| {
+            let mut bytes = [0u8; 8];
+            bytes[..4].copy_from_slice(&n.to_ne_bytes());
+            u64::from_ne_bytes(bytes)
+        };
+        cell[24] = set(base + 1);
+        cell[34] = set(base + 2);
+        cell[37] = u64::from(base + 3);
+        cell[41] = set(base + 4);
+        cell[43] = set(base + 5);
+        for slot in 0..12 {
+            cell[45 + slot] = set(base + 10 + slot as u32);
+        }
+    }
+    let gran = CPreaggGran { cells: words.as_mut_ptr().cast(), ncells: 2, ..Default::default() };
+    for (i, cell) in unsafe { PreaggCells::new(&gran, &cube) }.iter().enumerate() {
+        let base = i as u32 * 100;
+        assert_eq!(cell.aggregate_bins(false)[0], base + 1);
+        assert_eq!(cell.aggregate_bins(true)[0], base + 2);
+        assert_eq!(cell.values().hash[0], u64::from(base + 3));
+        assert_eq!(cell.values().rows[0], base + 4);
+        assert_eq!(cell.values_with_measure()[0], base + 5);
+        for slot in 0..12 {
+            assert_eq!(cell.dist_for_dim(slot / 6, slot % 6).off, base + 10 + slot as u32);
+        }
+    }
+}

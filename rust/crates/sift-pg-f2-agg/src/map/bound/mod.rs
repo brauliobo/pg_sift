@@ -59,7 +59,7 @@ fn save_span_flags(mr: &CMapPreagg<'_>, sp: &mut CMapCombineSpan) {
 pub(crate) unsafe fn sift_agg_map_release_bound(mr: &mut CMapPreagg<'_>, sp: &mut CMapCombineSpan) {
     unsafe {
         if !sp.gran.span.is_null() {
-            preagg_span_unref(sp.gran.span);
+            preagg_span_unref(core::ptr::NonNull::new(sp.gran.span));
             sp.gran.span = ptr::null_mut();
         }
         if sp.has_plan {

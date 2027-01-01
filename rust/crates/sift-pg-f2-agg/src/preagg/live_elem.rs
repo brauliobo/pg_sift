@@ -605,6 +605,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 }
             }
             (*grp).row_count += 1;
+            let cell = sift_pg_base::guard::opt_slice_mut(grp.cast::<u8>(), csize);
             let mut eslot = -1i32;
             if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
                 let leaf = cd.enum_leaf as usize;
@@ -635,7 +636,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 if have
                     && !sift_r3_pg_live_elem_enum_add(
                         cd,
-                        grp,
+                        cell,
                         sift_pg_base::guard::opt_slice(ep.cast(), elen as usize),
                         &mut eslot,
                     )
@@ -670,7 +671,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                     }
                     sift_r3_pg_live_elem_meas_add_f8(
                         cd_ptr,
-                        grp,
+                        cell,
                         m as i32,
                         lf.f[e],
                         mk == SIFT_PMEAS_F4,
@@ -688,7 +689,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         if mk == SIFT_PMEAS_NUM64 { cols.get(leaf).map_or(0, |col| i16::from(col.scale)) } else { 0 };
                     sift_r3_pg_live_elem_meas_add_i64(
                         cd_ptr,
-                        grp,
+                        cell,
                         m as i32,
                         lf.i[e],
                         mk == SIFT_PMEAS_NUM64,
@@ -704,7 +705,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
         if per_fact {
             for (cell_idx, facts) in &rfa {
                 let grp = gran.cells.byte_add((*cell_idx as usize) * csize).cast::<CSiftPreaggGroupHdr>();
-                sift_r3_pg_live_elem_finish_facts(cd, grp, facts);
+                sift_r3_pg_live_elem_finish_facts(cd, sift_pg_base::guard::opt_slice_mut(grp.cast(), csize), facts);
             }
         }
         Ok(true)

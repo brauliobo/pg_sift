@@ -8,7 +8,7 @@ use crate::two::core::abi::{
     CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, TWO_STAR_MAX_KEYS, TWO_XELEM_COLS,
 };
 use crate::two::shared::cache::TwoSharedScanState;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COL_CMP_IN;
@@ -25,7 +25,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDimBound;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
-use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
+
 /// The distinct values of `list`, the IN list of predicate `k`, in order, or `None` when the budget has no room for them.
 ///
 /// # Safety
@@ -213,12 +213,13 @@ pub(crate) unsafe fn compute_arm_proj_masks(
 }
 pub(crate) unsafe fn merge_shared_proj_masks(
     ctx: &CTwoPreaggCtx,
-    target_pp: *const CPreaggPart,
+
     target_cube: c_int,
     cd: &CSiftPreaggCubeDesc,
     rows_pass: bool,
     masks: &mut ProjMasks,
 ) {
+    let target_pp = ctx.pb.pp;
     if ctx.shared.is_null() || target_pp.is_null() || target_cube < 0 {
         return;
     }
@@ -363,22 +364,14 @@ pub(crate) fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &SiftPreaggReadSpec) -> u
     }
 }
 pub(crate) unsafe fn two_preagg_star_read_spec(
-    ctx: *mut c_void,
+    ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
-    spec: *mut SiftPreaggReadSpec,
+    cdr: &CSiftPreaggCubeDesc,
+    spr: &mut SiftPreaggReadSpec,
     scratch: &mut StarReadScratch,
-    key: &mut u64,
-) -> Result<*const SiftPreaggReadSpec, SiftError> {
+) -> Result<u64, SiftError> {
     unsafe {
-        *key = 0;
-        if ctx.is_null() || cd.is_null() || spec.is_null() {
-            return Ok(ptr::null());
-        }
-        let ctx = &mut *ctx.cast::<CTwoPreaggCtx>();
         let rows_pass = o.rows_pass();
-        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<SiftPreaggReadSpec>()).fill(0);
-        let (cdr, spr) = (&*cd, &mut *spec);
         let ps = &(&*ctx.u).ps;
         if !rows_pass && !ctx.pb.eb.pred_dim.is_null() {
             for (k, p) in opt_slice(ps.pred, ps.npred.max(0) as usize).iter().enumerate() {
@@ -400,13 +393,12 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
                 }
             }
         }
-        let ctxr = &*ctx;
-        apply_range_dim_spans(ctxr, cdr, spr, scratch);
-        let mut masks = compute_arm_proj_masks(ctxr, cdr, rows_pass);
+
+        apply_range_dim_spans(ctx, cdr, spr, scratch);
+        let mut masks = compute_arm_proj_masks(ctx, cdr, rows_pass);
         masks.dim_mask |= spr.bound_mask;
-        merge_shared_proj_masks(ctxr, ctxr.pb.pp, ctxr.pb.cube, cdr, rows_pass, &mut masks);
+        merge_shared_proj_masks(ctx, ctx.pb.cube, cdr, rows_pass, &mut masks);
         masks.apply_to(spr);
-        *key = spec_key(cdr, spr);
-        Ok(spec)
+        Ok(spec_key(cdr, spr))
     }
 }

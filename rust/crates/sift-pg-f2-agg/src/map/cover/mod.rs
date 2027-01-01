@@ -496,12 +496,13 @@ pub unsafe fn sift_rs_map_preagg_cover(
         let u = mr.run;
         crate::two::preagg::sift_r3_pg_preagg_cover_parts(
             u.heap().cast::<HostRel>().as_ref(),
-            u.host().cast(),
+            &*u.host().cast(),
             snap.as_ref(),
-            (*u.raw()).ps.router,
-            mr.stored,
+            (*u.raw()).ps.router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref(),
+            mr.stored.cast::<sift_abi::PgList>().as_ref(),
             |offer| try_granule(mr, offer),
         )
+        .map(|coverage| coverage.map_or(empty, |c| (c.skip.as_ptr().cast_const(), c.count, c.plan.as_ptr().cast())))
     }
 }
 pub use sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;

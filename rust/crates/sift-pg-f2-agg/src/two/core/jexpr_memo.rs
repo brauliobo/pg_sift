@@ -180,8 +180,8 @@ impl Drop for TwoJexprMemoGuard {
     }
 }
 
-pub(crate) fn two_preagg_jexpr_memo_clear(ctx: *const CTwoPreaggCtx) {
-    let addr = ctx as usize;
+pub(crate) fn two_preagg_jexpr_memo_clear(ctx: &CTwoPreaggCtx) {
+    let addr = core::ptr::from_ref(ctx).addr();
     TWO_JEXPR_MEMO.with(|cell| {
         if let Ok(mut list) = cell.try_borrow_mut() {
             list.retain(|e| e.ctx_addr != addr);
@@ -242,7 +242,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         let Some(row1) = jexpr_single_lookup_row(ctx, jidx) else {
             let mut isnull = false;
             let bcx = ctx.sp.batch_cx;
-            eval_two_jexpr(ctx, o, grp, jidx, bcx.as_ref(), v, n, typid, &mut isnull)?;
+            eval_two_jexpr(ctx, o, grp, jidx, bcx.as_ref(), v.as_mut(), n, typid, &mut isnull)?;
             return Ok(());
         };
         if let Some(slots) = memo.keys.get(key_idx)
@@ -265,7 +265,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         })?;
         let mut isnull = false;
         let gcx = ctx.gcx;
-        eval_two_jexpr(ctx, o, grp, jidx, gcx.as_ref(), &raw mut tmp_vec, 0, typid, &mut isnull)?;
+        eval_two_jexpr(ctx, o, grp, jidx, gcx.as_ref(), Some(&mut tmp_vec), 0, typid, &mut isnull)?;
         let is_valid = !isnull && (valid[0] & 1) != 0;
         let slot = JexprMemoSlot { state: if is_valid { 2 } else { 1 }, val };
         if memo.keys.len() <= key_idx {

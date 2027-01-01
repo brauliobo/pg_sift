@@ -108,7 +108,7 @@ impl PreReduceLookupCache {
                 } else if ((self.has_last >> (d as u32)) & 1) != 0 {
                     self.last_head[d]
                 } else {
-                    let z = &*bind.zones.add(o.g() as usize);
+                    let Some(z) = bind.zones.map(|p| p.add(o.g() as usize).as_ref()) else { return false };
                     let nrows = o.granule_rows();
                     let valid = z.nnull != nrows;
                     let key = if valid { z.lo_bits as i64 } else { 0 };
@@ -669,7 +669,7 @@ unsafe fn run_pre_reduce_with_table(
                         host.exact_float,
                         false,
                         &host.agg_descs[..naggs],
-                        acc_buf.as_mut_ptr(),
+                        &mut acc_buf[..naggs],
                     ) {
                         return Err(fold_error(FoldErr::FloatOverflow));
                     }
@@ -746,7 +746,7 @@ unsafe fn run_pre_reduce_with_table(
                     }
                 }
             }
-            let b_acc = tbl.accs.as_ptr().add(b * naggs);
+            let b_acc = &tbl.accs[b * naggs..(b + 1) * naggs];
             if plan.per_cell_period {
                 host.ctx.has_period_row = true;
                 host.ctx.period_row = tbl.rep_period[b];
@@ -764,19 +764,19 @@ unsafe fn run_pre_reduce_with_table(
                 lookup_init_mult_cached(host.memo.get_mut(), host.ctx, &host.first);
                 loop {
                     if !has_spine {
-                        n = emit_reduced_row(host, grp, c, b_acc, naggs, false, u32::MAX, n)?;
+                        n = emit_reduced_row(host, grp, c, b_acc, false, u32::MAX, n)?;
                     } else if let Some(pre_n) = pre_cached {
                         for m in 0..pre_n {
-                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, m, n)?;
+                            n = emit_reduced_row(host, grp, c, b_acc, true, m, n)?;
                         }
                     } else if let Some(mn) = host.spine_probe_cached(c)? {
                         for m in 0..mn {
-                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, m, n)?;
+                            n = emit_reduced_row(host, grp, c, b_acc, true, m, n)?;
                         }
                     } else {
                         host.spine_probe_begin(c)?;
                         while host.spine_probe_next()? {
-                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, u32::MAX, n)?;
+                            n = emit_reduced_row(host, grp, c, b_acc, true, u32::MAX, n)?;
                         }
                     }
                     if !lookup_next_cached(host.memo.get_mut(), host.ctx, &host.first) {
@@ -801,20 +801,20 @@ unsafe fn emit_reduced_row(
     host: &mut RsTwoFoldHost<'_>,
     grp: &CSiftPreaggGroupHdr,
     c: u32,
-    b_acc: *const Acc,
-    naggs: usize,
+    b_acc: &[Acc],
     has_spine: bool,
     sp_idx: u32,
     mut n: u32,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let sp_slot = if has_spine { host.slot_for(sp_idx) } else { ptr::null_mut() };
+        let sp_slot = if has_spine { host.slot_for(sp_idx) } else { None };
         let put = host.cell_dims(grp, c, sp_slot, n);
         put?;
+        let naggs = b_acc.len();
         let dst = host.ctx.acc.add((n as usize) * naggs);
-        sift_pg_base::guard::copy_opt(b_acc, dst, naggs);
+        sift_pg_base::guard::copy_opt(b_acc.as_ptr(), dst, naggs);
         if host.ctx.lookup_mult > 1 {
-            two_preagg_scale_accs(host.ctx, dst, host.ctx.lookup_mult)?;
+            two_preagg_scale_accs(host.ctx, sift_pg_base::guard::opt_slice_mut(dst, naggs), host.ctx.lookup_mult)?;
         }
         for fg in &mut host.fused_dist {
             fg.push_row(n)?;

@@ -10,19 +10,27 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
 use sift_pg_f2_storage::host::GranuleOffer;
 unsafe fn entity_scan_pk_eq(
-    mut ps: *mut sift_pg_sys::pg::PlanState,
+    mut ps: Option<core::ptr::NonNull<sift_pg_sys::pg::PlanState>>,
     mut pslot: i16,
-    h: *const SiftDerivedListHdr,
+    h: &SiftDerivedListHdr,
     paramno: i32,
     val_out: Option<&mut i64>,
 ) -> Result<bool, SiftError> {
     unsafe {
         for _depth in 0..16 {
             let mut step = CTwoPsStep::default();
-            sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step)?;
+            sift_f2pg_two_ps_inspect(
+                ps.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
+                pslot,
+                pslot,
+                h,
+                true,
+                paramno,
+                &mut step,
+            )?;
             match step.kind {
                 2 => {
-                    ps = step.child.cast();
+                    ps = core::ptr::NonNull::new(step.child.cast());
                     pslot = step.next_p;
                 }
                 4 => {
@@ -35,7 +43,15 @@ unsafe fn entity_scan_pk_eq(
             }
         }
         let mut step = CTwoPsStep::default();
-        sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step)?;
+        sift_f2pg_two_ps_inspect(
+            ps.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
+            pslot,
+            pslot,
+            h,
+            true,
+            paramno,
+            &mut step,
+        )?;
         if step.kind == 4 {
             if let Some(v) = val_out {
                 *v = step.pk_val;
@@ -46,30 +62,44 @@ unsafe fn entity_scan_pk_eq(
     }
 }
 unsafe fn base_pair_matches(
-    ps: *mut sift_pg_sys::pg::PlanState,
+    ps: Option<core::ptr::NonNull<sift_pg_sys::pg::PlanState>>,
     kslot: i16,
     pslot: i16,
-    h: *const SiftDerivedListHdr,
+    h: &SiftDerivedListHdr,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut step = CTwoPsStep::default();
-        sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step)?;
+        sift_f2pg_two_ps_inspect(
+            ps.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
+            kslot,
+            pslot,
+            h,
+            false,
+            -1,
+            &mut step,
+        )?;
         match step.kind {
             1 => {
                 if step.nplans <= 0 || step.plans.is_null() {
                     return Ok(false);
                 }
                 for &child in sift_pg_base::guard::opt_slice(step.plans, step.nplans as usize) {
-                    if !base_pair_matches(child.cast(), kslot, pslot, h)? {
+                    if !base_pair_matches(core::ptr::NonNull::new(child.cast()), kslot, pslot, h)? {
                         return Ok(false);
                     }
                 }
                 Ok(true)
             }
-            2 => base_pair_matches(step.child.cast(), step.next_k, step.next_p, h),
+            2 => base_pair_matches(core::ptr::NonNull::new(step.child.cast()), step.next_k, step.next_p, h),
             3 => {
                 for i in 0..(step.nparams.clamp(0, 16) as usize) {
-                    if entity_scan_pk_eq(step.child.cast(), step.next_p, h, step.paramnos[i], None)? {
+                    if entity_scan_pk_eq(
+                        core::ptr::NonNull::new(step.child.cast()),
+                        step.next_p,
+                        h,
+                        step.paramnos[i],
+                        None,
+                    )? {
                         return Ok(true);
                     }
                 }
@@ -118,7 +148,14 @@ unsafe fn entity_key_matches(
         let ps = sift_f2pg_two_list_nth_ptr(ext.dead_lookup.dim_states.cast(), key.dim);
         if plan == 1 {
             let mut pk_val = 0i64;
-            if !entity_scan_pk_eq(ps.cast(), dr.pcol[key.slot as usize], h, -1, Some(&mut pk_val))? || u.ps.npred <= 0 {
+            if !entity_scan_pk_eq(
+                core::ptr::NonNull::new(ps.cast()),
+                dr.pcol[key.slot as usize],
+                h,
+                -1,
+                Some(&mut pk_val),
+            )? || u.ps.npred <= 0
+            {
                 return Ok(false);
             }
             let np = u.ps.npred as usize;
@@ -142,7 +179,9 @@ unsafe fn entity_key_matches(
             return Ok(const_entity_pred_matches(&preds, i32::from(h.fk_leaf), pk_val));
         }
         for k in 0..(dr.nkeys.max(0) as usize) {
-            if dr.kres[k] == 0 && base_pair_matches(ps.cast(), dr.kcol[k], dr.pcol[key.slot as usize], h)? {
+            if dr.kres[k] == 0
+                && base_pair_matches(core::ptr::NonNull::new(ps.cast()), dr.kcol[k], dr.pcol[key.slot as usize], h)?
+            {
                 return Ok(true);
             }
         }

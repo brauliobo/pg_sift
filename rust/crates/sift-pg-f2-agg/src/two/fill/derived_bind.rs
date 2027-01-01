@@ -61,24 +61,24 @@ unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Resu
 unsafe fn bind_dims(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
-    pp: *const CPreaggPart,
-    cd: *const CSiftPreaggCubeDesc,
+    pp: &CPreaggPart,
+    cd: &CSiftPreaggCubeDesc,
     pb: &mut CTwoPartBind,
     nf_covered: &mut c_int,
 ) -> bool {
     *nf_covered = 0;
     unsafe {
         let is_map = sift_agg_preagg_fn_map((&*(&*ctx.inner_spec).ext).elem.r#fn);
-        let cdr = &*cd;
+        let cdr = cd;
         let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let mut dim_is_row = [false; SIFT_PREAGG_MAX_DIMS];
         for d in 0..nd {
             dim_is_row[d] = sift_agg_preagg_row_dim_leaf(o, cdr.dim_leaf[d]);
         }
-        let ppr = pp.as_ref();
-        let nc = ppr.map_or(0, |p| (p.hdr.ncubes as usize).min(TWO_MAX_CUBES));
+        let nc = (pp.hdr.ncubes as usize).min(TWO_MAX_CUBES);
         let mut cands = Vec::with_capacity(nc);
-        if let Some(ppr) = ppr {
+        {
+            let ppr = pp;
             for k in 0..nc {
                 let mut st = CSiftPreaggCubeStats::default();
                 sift_f2pg_two_part_cube_stats(pp, k as i32, &mut st);
@@ -92,7 +92,8 @@ unsafe fn bind_dims(
         let mut elem_leaves = [0i32; TWO_XELEM_COLS];
         let mut elem_vtypes = [0u32; TWO_XELEM_COLS];
         for c in 0..nel {
-            elem_leaves[c] = sift_derived_list_elem_leaf(ctx.u.as_ref(), ctx.ext, o, pb.derived, c as i32);
+            elem_leaves[c] =
+                sift_derived_list_elem_leaf(ctx.u.as_ref(), ctx.ext.as_ref(), o, pb.derived.as_ref(), c as i32);
             elem_vtypes[c] = ctx.ev[c].ty();
         }
         let ext_opt = ctx.ext.as_ref();
@@ -113,7 +114,7 @@ unsafe fn bind_dims(
             elem_leaves: &elem_leaves[..nel],
             elem_vtypes: &elem_vtypes[..nel],
         };
-        let part_flags = ppr.map_or(0, |p| p.hdr.flags);
+        let part_flags = pp.hdr.flags;
         let Some(res) = bind_derived_dims(&inp, part_flags, &cands, &mut pb.cdim[..nel]) else {
             return false;
         };
@@ -139,7 +140,7 @@ unsafe fn bind_aggs(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     dict: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     pb: &mut CTwoPartBind,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -153,7 +154,7 @@ unsafe fn bind_aggs(
                     != 0
             });
         pb.has_dist = false;
-        let cdr = &*cd;
+        let cdr = cd;
         let nm = usize::from(cdr.nmeasures).min(TWO_MAX_MEAS);
         let u = &*ctx.u;
         let nel = u.nel.clamp(0, TWO_XELEM_COLS as i32) as usize;
@@ -233,28 +234,26 @@ pub(super) unsafe fn bind_cubes(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     dict: &GranuleOffer<'_>,
-    pp: *const CPreaggPart,
-    derived: *mut SiftDerivedListPart,
-    stored: *mut CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
+    pp: Option<&CPreaggPart>,
+    derived: Option<ptr::NonNull<SiftDerivedListPart>>,
+    stored: Option<ptr::NonNull<CSiftPreaggStored>>,
+    record: Option<ptr::NonNull<SiftDerivedRecord>>,
 ) -> Result<bool, SiftError> {
-    if pp.is_null() {
-        return Ok(false);
-    }
+    let Some(pp) = pp else { return Ok(false) };
     unsafe {
         let u = &*ctx.u;
         let plan = &*ctx.plan;
         let rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim =
             if ctx.range_dim >= 0 { (&*u.pipe).dim[ctx.range_dim as usize].cast() } else { ptr::null() };
-        let spec = if let Some(st) = stored.as_ref() {
-            crate::preagg::core::source_ledger::stored_residual_inner(st, &*ctx.inner_spec)?
+        let spec = if let Some(st) = stored {
+            crate::preagg::core::source_ledger::stored_residual_inner(st.as_ref(), &*ctx.inner_spec)?
         } else {
             &*ctx.inner_spec
         };
         let mut implied = ptr::null_mut();
-        if !stored.is_null() {
+        if let Some(stored) = stored {
             implied = sift_r3_pg_preagg_stored_implied_preds(
-                stored.cast(),
+                stored.as_ptr().cast(),
                 o.rel().cast(),
                 o.columns(),
                 sift_pg_base::guard::opt_slice(u.ps.pred, u.ps.npred.max(0) as usize),
@@ -274,14 +273,14 @@ pub(super) unsafe fn bind_cubes(
         let gran_rows = sift_f2d_granule_rows() as f64;
         let mut schema_ok = false;
         for k in 0..(ppr.hdr.ncubes as usize) {
-            let cd = &ppr.cube[k] as *const _ as *const CSiftPreaggCubeDesc;
+            let cd = &*ptr::from_ref(&ppr.cube[k]).cast::<CSiftPreaggCubeDesc>();
             let mut st = CSiftPreaggCubeStats::default();
             sift_f2pg_two_part_cube_stats(pp, k as i32, &mut st);
             let mut cand: CTwoPartBind = FromZeros::new_zeroed();
             cand.pp = pp;
-            cand.derived = derived;
-            cand.stored = stored;
-            cand.record = record;
+            cand.derived = derived.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            cand.stored = stored.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            cand.record = record.map_or(ptr::null(), |r| r.as_ptr().cast_const());
             cand.eb = eb;
             cand.pbind.implied = implied;
             sift_agg_preagg_pred_bind_alloc(&mut cand.pbind, npred, false)?;
@@ -305,7 +304,7 @@ pub(super) unsafe fn bind_cubes(
             cand.eb.cal_date_source = ctx.cal_date_source;
             sift_agg_preagg_elem_bind_cube(
                 o,
-                &*cd,
+                cd,
                 sift_pg_base::guard::opt_slice(u.ps.pred, npred.max(0) as usize),
                 &mut cand.pbind,
                 ctx.range_leaf,
@@ -313,7 +312,7 @@ pub(super) unsafe fn bind_cubes(
                 &mut cand.eb,
                 &mut fb,
             );
-            if !sift_agg_preagg_elem_bind_fdims(o, &*cd, &ctx.fdims[..ctx.nfdims as usize], &mut cand.eb) {
+            if !sift_agg_preagg_elem_bind_fdims(o, cd, &ctx.fdims[..ctx.nfdims as usize], &mut cand.eb) {
                 continue;
             }
             if !two_preagg_bind_ext_part(ctx, o, cd, &mut cand, &mut fb)?
@@ -322,7 +321,7 @@ pub(super) unsafe fn bind_cubes(
                 continue;
             }
             cand.cov_miss = (n_nf_preds - nf_covered) + c_int::from(cand.elem_only) + fb;
-            let uncov = if !stored.is_null() || !derived.is_null() {
+            let uncov = if stored.is_some() || derived.is_some() {
                 0.0
             } else {
                 let sk = PreaggSection::new(sift_pg_base::pg::held(o.rel()), &*pp).empty_granules(k as i32)?;
@@ -331,7 +330,7 @@ pub(super) unsafe fn bind_cubes(
             let fbw = fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows);
             cand.score =
                 physical_cost((st.bytes as f64) / ng, st.est_cells / ng, uncov, 0.0, fbw, st.cell_size, st.ndims);
-            if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb)) || !bind_aggs(ctx, o, dict, cd, &mut cand)? {
+            if (derived.is_none() && two_part_bind_worse(&cand, &ctx.pb)) || !bind_aggs(ctx, o, dict, cd, &mut cand)? {
                 continue;
             }
             schema_ok = true;
@@ -341,8 +340,8 @@ pub(super) unsafe fn bind_cubes(
             }
             let dscore = dist_score(&cand.aggs[..plan.naggs.max(0) as usize]);
             cand.score += fallback_work(0, false, dscore, gran_rows);
-            if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb))
-                || !sift_agg_preagg_dim_dicts(dict, &*cd, &mut cand.dict, derived.as_ref())?
+            if (derived.is_none() && two_part_bind_worse(&cand, &ctx.pb))
+                || !sift_agg_preagg_dim_dicts(dict, cd, &mut cand.dict, cand.derived.as_ref())?
             {
                 continue;
             }
@@ -350,7 +349,7 @@ pub(super) unsafe fn bind_cubes(
             cand.cube = k as i32;
             cand.pbind.pred_zones = ctx.pb.pbind.pred_zones;
             cand.pbind.pred_zones_done = ctx.pb.pbind.pred_zones_done;
-            if !derived.is_null() {
+            if derived.is_some() {
                 add_derived_cube(ctx, &cand)?;
             } else {
                 ctx.pb = cand;

@@ -66,9 +66,9 @@ pub(crate) unsafe fn gran_set_contains(s: Option<&TwoGranSetBox>, o: &GranuleOff
         gs.inner.contains(relid, desc.part_gen, offer.gd().is_none(), offer.g())
     }
 }
-pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut TwoGranSetBox, o: &GranuleOffer<'_>) {
+pub(crate) unsafe fn two_preagg_gran_set_add(s: Option<&mut TwoGranSetBox>, o: &GranuleOffer<'_>) {
     unsafe {
-        let (Some(gs), Some(offer)) = (s.cast::<TwoGranSetBox>().as_mut(), Some(o)) else {
+        let (Some(gs), Some(offer)) = (s, Some(o)) else {
             return;
         };
         let Some(desc) = offer.desc() else {
@@ -85,9 +85,9 @@ pub(crate) unsafe fn two_preagg_pair_gran_ok(ctx: &CTwoPreaggCtx, o: &GranuleOff
 }
 pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) {
     unsafe {
-        two_preagg_gran_set_add(ctx.served.cast(), o);
+        two_preagg_gran_set_add(ctx.served.cast::<crate::two::core::comp::TwoGranSetBox>().as_mut(), o);
         if let Some(ext) = ctx.ext.as_ref() {
-            two_preagg_gran_set_add(ext.pair_ok_grans.cast(), o);
+            two_preagg_gran_set_add(ext.pair_ok_grans.cast::<crate::two::core::comp::TwoGranSetBox>().as_mut(), o);
         }
     }
 }
@@ -237,7 +237,7 @@ fn match_companion_cube(
 pub(crate) unsafe fn two_preagg_bind_ext_part(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     pb: &mut CTwoPartBind,
     score_io: &mut c_int,
 ) -> Result<bool, sift_host::SiftError> {
@@ -259,7 +259,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         return Ok(true);
     }
     unsafe {
-        let (ext, offer, cdr) = (&*ctx.ext, o, &*cd);
+        let (ext, offer, cdr) = (&*ctx.ext, o, cd);
         let inner_elem = &(&*(&*ctx.inner_spec).ext).elem;
         let outer = &*ctx.outer_spec;
         let ux = &*(&*ctx.u).x;
@@ -277,7 +277,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 || col.lane != 0
                 || col.kind != TWO_COLK_SCALAR
                 || sift_f2pg_two_col_def_is_wide(col_p)
-                || !sift_f2_def_top_key(col_p, &mut kname, &mut klen)
+                || !sift_f2_def_top_key(col_p.cast(), &mut kname, &mut klen)
             {
                 return Ok(false);
             }
@@ -286,7 +286,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         if ext.elem_notnull_cols != 0 {
             let nn_ecol = ext.elem_notnull_cols.trailing_zeros() as usize;
             let nn_phys = offer.leaf(inner_elem.col_leaf[nn_ecol]);
-            pb.nn_meas = sift_agg_preagg_find_meas(&*cd, nn_phys);
+            pb.nn_meas = sift_agg_preagg_find_meas(cd, nn_phys);
             if pb.nn_meas < 0 {
                 return Ok(false);
             }
@@ -295,7 +295,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             if ext.keys[i].kind == TWO_KEY_ATTR
                 && !bind_attr_key(
                     o,
-                    &*cd,
+                    cd,
                     ctx.sp.attr_raw_leaf[i],
                     k.typid,
                     true,
@@ -312,7 +312,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast(), s as c_int);
                 if !bind_attr_key(
                     o,
-                    &*cd,
+                    cd,
                     ctx.sp.spine_attr_raw_leaf[s],
                     typid,
                     true,
@@ -333,7 +333,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             if ctx.sp.lookup_leaf[d] >= 0
                 && !bind_attr_key(
                     o,
-                    &*cd,
+                    cd,
                     ctx.sp.lookup_leaf[d],
                     ux.dim[d].ftype[0],
                     true,
@@ -349,7 +349,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             && ctx.sp.entity_raw_leaf >= 0
             && !bind_attr_key(
                 o,
-                &*cd,
+                cd,
                 ctx.sp.entity_raw_leaf,
                 ux.dim[ext.mapping_entity_dim as usize].ftype[0],
                 ctx.sp.entity_star.is_null(),

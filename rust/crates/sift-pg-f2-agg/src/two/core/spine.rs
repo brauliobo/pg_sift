@@ -9,9 +9,8 @@ use super::abi::{
 use super::pg::{
     sift_agg_cells_attr_input_ok, sift_agg_vec_type_of, sift_f2agg_mcxt_create, sift_f2pg_two_bind_filter_clause,
     sift_f2pg_two_drop_slot_cx, sift_f2pg_two_eev_cols, sift_f2pg_two_init_expr, sift_f2pg_two_jexpr_finish,
-    sift_f2pg_two_jexpr_prep, sift_f2pg_two_list_copy, sift_f2pg_two_list_lappend, sift_f2pg_two_make_ecxt,
-    sift_f2pg_two_make_slot, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_open_eev, sift_f2pg_two_tupdesc_atttypid,
-    sift_f2pg_two_type_info,
+    sift_f2pg_two_jexpr_prep, sift_f2pg_two_list_lappend, sift_f2pg_two_make_ecxt, sift_f2pg_two_make_slot,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_open_eev, sift_f2pg_two_tupdesc_atttypid, sift_f2pg_two_type_info,
 };
 use crate::common::call_eb;
 use crate::preagg::dist::sift_agg_preagg_dim_filter_ok;
@@ -55,9 +54,9 @@ fn agg_key_bin(spec: &CSiftAggSpec, key: c_int) -> Option<&CSiftAggBin> {
     }
     None
 }
-pub unsafe fn sift_rs_two_preagg_alloc_key_vec(ctx: *mut CTwoPreaggCtx, i: c_int, typid: u32) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_two_preagg_alloc_key_vec(cr: &mut CTwoPreaggCtx, iu: usize, typid: u32) -> Result<(), SiftError> {
     unsafe {
-        if ctx.is_null() || i < 0 || (i as usize) >= TWO_MAX_KEYS {
+        if iu >= TWO_MAX_KEYS {
             return Ok(());
         }
         let (mut base, mut typlen, mut typbyval) = (0u32, 0i16, false);
@@ -70,8 +69,6 @@ pub unsafe fn sift_rs_two_preagg_alloc_key_vec(ctx: *mut CTwoPreaggCtx, i: c_int
         let valid =
             call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, (TWO_VEC_WORDS + 1) * size_of::<u64>(), 0, true, Some(eb)))?
                 .cast::<u64>();
-        let iu = i as usize;
-        let cr = &mut *ctx;
         cr.kv_buf[iu] = CSiftVec::from_parts(CSiftVecParts {
             data: data.cast(),
             valid,
@@ -88,10 +85,7 @@ pub unsafe fn sift_rs_two_preagg_alloc_key_vec(ctx: *mut CTwoPreaggCtx, i: c_int
         Ok(())
     }
 }
-fn plan_mult_invariant(plan: Option<&CSiftTwoCellsPlan>) -> bool {
-    let Some(pl) = plan else {
-        return false;
-    };
+fn plan_mult_invariant(pl: &CSiftTwoCellsPlan) -> bool {
     let na = pl.naggs.clamp(0, TWO_MAX_AGGS as i32) as usize;
     let mut srcs = [0u8; TWO_MAX_AGGS];
     for j in 0..na {
@@ -100,22 +94,16 @@ fn plan_mult_invariant(plan: Option<&CSiftTwoCellsPlan>) -> bool {
     two_plan_mult_invariant(&srcs[..na])
 }
 pub(crate) unsafe fn two_preagg_joins_ok(
-    ctx: *mut CTwoPreaggCtx,
-    u: *const CTwoUnRun,
-    plan: *const CSiftTwoCellsPlan,
-    ext: *const CSiftTwoExtPlan,
+    cr: &mut CTwoPreaggCtx,
+    ur: &CTwoUnRun,
+    plan: &CSiftTwoCellsPlan,
+    ext_r: Option<&CSiftTwoExtPlan>,
 ) -> Result<bool, sift_host::SiftError> {
-    if ctx.is_null() || u.is_null() {
-        return Ok(false);
-    }
     unsafe {
-        let cr = &mut *ctx;
-        let ur = &*u;
         let (p, x) = (&*ur.pipe, &*ur.x);
         if x.ndims > 0 && !ur.where_preds {
             return Ok(false);
         }
-        let ext_r = ext.as_ref();
         let ucols = opt_slice(ur.cols, ur.ncols.max(0) as usize);
         for d in 0..(x.ndims.max(0) as usize) {
             let dim = p.dim[d];
@@ -161,7 +149,7 @@ pub(crate) unsafe fn two_preagg_joins_ok(
             }
             if !(dr.unique_keys
                 || dr.shape.mode == TWO_SAGG_J_SEMI_EQUI
-                || (dr.shape.mode == TWO_SAGG_J_INNER_EQUI && !dr.shape.on && plan_mult_invariant(plan.as_ref())))
+                || (dr.shape.mode == TWO_SAGG_J_INNER_EQUI && !dr.shape.on && plan_mult_invariant(plan)))
             {
                 return Ok(false);
             }
@@ -179,14 +167,11 @@ pub(crate) unsafe fn two_preagg_joins_ok(
         Ok(true)
     }
 }
-pub(crate) unsafe fn two_preagg_find_month_leaf(u: Option<&CTwoUnRun>, ext: *const CSiftTwoExtPlan) -> c_int {
-    let Some(ur) = u else {
-        return -1;
-    };
+pub(crate) unsafe fn two_preagg_find_month_leaf(ur: &CTwoUnRun, ext: Option<&CSiftTwoExtPlan>) -> c_int {
     unsafe {
         let spec = &*ur.spec;
         let ucols = opt_slice(ur.cols, ur.ncols.max(0) as usize);
-        if let Some(e) = ext.as_ref()
+        if let Some(e) = ext
             && e.has_month
             && e.month_shifted
         {
@@ -347,11 +332,9 @@ pub(crate) unsafe fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftErro
             cr.eev_cols = sift_f2pg_two_eev_cols(cr.eev);
         } else if let Some(ext) = ext_opt {
             let nn = if ext.elem_notnull_cols != 0 { ext.elem_notnull_cols.trailing_zeros() as i32 } else { -1 };
-            let mut ew_ptrs = [ptr::null_mut::<c_void>(); 64];
             let ew_list = (&*(&*cr.inner_spec).ext).elem_where;
-            let n_ew = sift_f2pg_two_list_copy(ew_list.cast(), false, ew_ptrs.as_mut_ptr().cast::<c_void>().cast(), 64);
             let mut kept: *mut PgList = ptr::null_mut();
-            for &q in &ew_ptrs[..n_ew.min(64) as usize] {
+            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ew_list.cast()) {
                 if !sift_f2_unnest_nn_elem(q.cast_const().cast(), nn) {
                     kept = sift_f2pg_two_list_lappend(ptr::null_mut(), kept, q, false)?;
                 }
@@ -428,7 +411,7 @@ pub(crate) unsafe fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftErro
                 cr.sp.spine_cache_ok = true;
                 cr.sp.probe_cache_cx =
                     call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift two preagg spine cache".as_ptr(), eb))?;
-                cr.sp.probe_cache = alloc_probe_cache(cr.sp.probe_cache_cx)?;
+                cr.sp.probe_cache = alloc_probe_cache(cr.sp.probe_cache_cx.as_ref())?.as_ptr();
             }
         }
         if ext.mapping_entity_dim >= 0 {
@@ -491,12 +474,8 @@ pub(crate) unsafe fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftErro
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_two_preagg_spine_close(ctx: *mut CTwoPreaggCtx) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_two_preagg_spine_close(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
     unsafe {
-        if ctx.is_null() {
-            return Ok(());
-        }
-        let cr = &mut *ctx;
         let mut res = Ok(());
         for j in 0..(cr.sp.njexpr.max(0) as usize) {
             let je = &cr.sp.jexpr[j];
@@ -514,16 +493,12 @@ pub unsafe fn sift_rs_two_preagg_spine_close(ctx: *mut CTwoPreaggCtx) -> Result<
         res
     }
 }
-pub(super) unsafe fn alloc_probe_cache(cx: *mut sift_abi::HostMemCtx) -> Result<*mut CTwoSpineProbeEntry, SiftError> {
+pub(super) unsafe fn alloc_probe_cache(
+    cx: Option<&sift_abi::HostMemCtx>,
+) -> Result<core::ptr::NonNull<CTwoSpineProbeEntry>, SiftError> {
     call_eb(|eb| unsafe {
-        sift_f2pg_two_mcxt_alloc(
-            cx.as_ref(),
-            TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(),
-            16,
-            true,
-            Some(eb),
-        )
+        sift_f2pg_two_mcxt_alloc(cx, TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(), 16, true, Some(eb))
     })
-    .map(|p| p.cast())
+    .and_then(|p| core::ptr::NonNull::new(p.cast()).ok_or_else(|| SiftError::invariant("missing spine probe cache")))
 }
 pub(crate) use super::spine_emit::*;

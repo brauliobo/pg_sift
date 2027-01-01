@@ -3,6 +3,7 @@
 //! (`#![forbid(unsafe_code)]`).
 
 use sift_f2_preagg::month_first_day;
+use std::rc::Rc;
 
 /// Common granule-payload cache key across `TwoSharedScan` caches.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -82,13 +83,13 @@ pub struct SharedPartVal {
 }
 
 /// Holds the caches of `TwoSharedScan`; the part cache is bounded by its caller's memory budget.
-#[derive(Debug, Default)]
-pub struct TwoSharedCacheState {
+#[derive(Debug)]
+pub struct TwoSharedCacheState<S, C, D, V> {
     pub payload: Vec<(SharedGranKey, usize)>,
-    pub sel: Vec<(SharedSelKey, usize)>,
-    pub comp: Vec<(SharedCompKey, usize)>,
-    pub dim: Vec<(SharedDimKey, usize)>,
-    pub dist: Vec<(SharedDistKey, usize)>,
+    pub sel: Vec<(SharedSelKey, Rc<S>)>,
+    pub comp: Vec<(SharedCompKey, Rc<C>)>,
+    pub dim: Vec<(SharedDimKey, Rc<D>)>,
+    pub dist: Vec<(SharedDistKey, Rc<V>)>,
     pub part: Vec<(SharedPartKey, SharedPartVal)>,
 }
 
@@ -98,9 +99,21 @@ const MAX_COMP: usize = 16;
 const MAX_DIM: usize = 32;
 const MAX_DIST: usize = 32;
 
-impl TwoSharedCacheState {
-    pub fn new() -> Self {
-        Self::default()
+impl<S, C, D, V> Default for TwoSharedCacheState<S, C, D, V> {
+    fn default() -> Self {
+        Self {
+            payload: Vec::new(),
+            sel: Vec::new(),
+            comp: Vec::new(),
+            dim: Vec::new(),
+            dist: Vec::new(),
+            part: Vec::new(),
+        }
+    }
+}
+impl<S, C, D, V> TwoSharedCacheState<S, C, D, V> {
+    pub fn sel_has_room(&self) -> bool {
+        self.sel.len() < MAX_SEL
     }
 
     pub fn part_get(&self, key: SharedPartKey) -> Option<SharedPartVal> {
@@ -125,17 +138,17 @@ impl TwoSharedCacheState {
         }
     }
 
-    pub fn sel_get(&self, key: SharedSelKey) -> Option<usize> {
-        self.sel.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+    pub fn sel_get(&self, key: SharedSelKey) -> Option<Rc<S>> {
+        self.sel.iter().find(|(k, _)| *k == key).map(|(_, v)| Rc::clone(v))
     }
 
-    pub fn sel_put(&mut self, key: SharedSelKey, ptr: usize) {
+    pub fn sel_put(&mut self, key: SharedSelKey, value: &Rc<S>) {
         if self.sel.len() < MAX_SEL {
-            self.sel.push((key, ptr));
+            self.sel.push((key, Rc::clone(value)));
         }
     }
 
-    pub fn comp_get(&self, key: &SharedCompKey) -> Option<usize> {
+    pub fn comp_get(&self, key: &SharedCompKey) -> Option<Rc<C>> {
         self.comp
             .iter()
             .find(|(k, _)| {
@@ -147,16 +160,16 @@ impl TwoSharedCacheState {
                     && k.ndims == key.ndims
                     && k.dim_map[..k.ndims] == key.dim_map[..key.ndims]
             })
-            .map(|(_, v)| *v)
+            .map(|(_, v)| Rc::clone(v))
     }
 
-    pub fn comp_put(&mut self, key: SharedCompKey, ptr: usize) {
+    pub fn comp_put(&mut self, key: SharedCompKey, value: &Rc<C>) {
         if self.comp.len() < MAX_COMP {
-            self.comp.push((key, ptr));
+            self.comp.push((key, Rc::clone(value)));
         }
     }
 
-    pub fn dim_get(&self, key: &SharedDimKey) -> Option<usize> {
+    pub fn dim_get(&self, key: &SharedDimKey) -> Option<Rc<D>> {
         self.dim
             .iter()
             .find(|(k, _)| {
@@ -175,51 +188,34 @@ impl TwoSharedCacheState {
                             && k.shift_day == key.shift_day
                             && k.shift_time == key.shift_time))
             })
-            .map(|(_, v)| *v)
+            .map(|(_, v)| Rc::clone(v))
     }
 
-    pub fn dim_put(&mut self, key: SharedDimKey, ptr: usize) {
+    pub fn dim_put(&mut self, key: SharedDimKey, value: &Rc<D>) {
         if self.dim.len() < MAX_DIM {
-            self.dim.push((key, ptr));
+            self.dim.push((key, Rc::clone(value)));
         }
     }
 
-    pub fn dist_get(&self, key: SharedDistKey) -> Option<usize> {
-        self.dist.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+    pub fn dist_get(&self, key: SharedDistKey) -> Option<Rc<V>> {
+        self.dist.iter().find(|(k, _)| *k == key).map(|(_, v)| Rc::clone(v))
     }
 
-    pub fn dist_put(&mut self, key: SharedDistKey, ptr: usize) {
+    pub fn dist_put(&mut self, key: SharedDistKey, value: &Rc<V>) {
         if self.dist.len() < MAX_DIST {
-            self.dist.push((key, ptr));
+            self.dist.push((key, Rc::clone(value)));
         }
     }
 
-    /// Drains the 5 per-granule caches in LIFO order, invoking `on_*` callbacks for unref.
-    pub fn reset_granule_caches(
-        &mut self,
-        mut on_payload: impl FnMut(usize),
-        mut on_sel: impl FnMut(usize),
-        mut on_comp: impl FnMut(usize),
-        mut on_dim: impl FnMut(usize),
-        mut on_dist: impl FnMut(usize),
-    ) {
+    pub fn reset_granule_caches(&mut self, mut on_payload: impl FnMut(usize)) {
         while let Some((_, v)) = self.payload.pop() {
             on_payload(v);
         }
-        while let Some((_, v)) = self.sel.pop() {
-            on_sel(v);
-        }
-        while let Some((_, v)) = self.comp.pop() {
-            on_comp(v);
-        }
-        while let Some((_, v)) = self.dim.pop() {
-            on_dim(v);
-        }
-        while let Some((_, v)) = self.dist.pop() {
-            on_dist(v);
-        }
+        self.sel.clear();
+        self.comp.clear();
+        self.dim.clear();
+        self.dist.clear();
     }
-
     /// Drains cached derived list handles in LIFO order on shared-scan teardown.
     pub fn drain_part_derived(&mut self, mut on_derived: impl FnMut(usize)) {
         while let Some((_, v)) = self.part.pop() {

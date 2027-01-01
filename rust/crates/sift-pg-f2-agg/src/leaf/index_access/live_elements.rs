@@ -81,15 +81,18 @@ pub unsafe fn sift_r3_pg_live_elem_point_int(
         )
     };
 }
+fn enum_offset(cd: &CSiftPreaggCubeDesc) -> usize {
+    cd.fact_offset() + size_of::<u64>() + usize::from(cd.nmeasures) * size_of::<PreaggMeasure>() + cd.bins_size()
+}
 pub unsafe fn sift_r3_pg_live_elem_enum_add(
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *mut CSiftPreaggGroupHdr,
+    cd: &CSiftPreaggCubeDesc,
+    cell: &mut [u8],
     bytes: &[u8],
     eslot_out: &mut c_int,
 ) -> bool {
-    let bytes = bytes;
     let h = pag_enum_hash(bytes);
-    let ee = unsafe { &mut *pag_fact_enum(&*cd, grp).cast_mut() };
+    let ee =
+        unsafe { &mut *cell.as_mut_ptr().add(enum_offset(cd)).cast::<crate::two::core::abi::CSiftPreaggElemEnum>() };
     for (s, (hash, count)) in ee.hash.iter_mut().zip(&mut ee.cnt).enumerate() {
         if *hash == h || *hash == 0 {
             *hash = h;
@@ -100,20 +103,24 @@ pub unsafe fn sift_r3_pg_live_elem_enum_add(
     }
     false
 }
-unsafe fn live_note_bin(
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *mut CSiftPreaggGroupHdr,
-    m: c_int,
-    bin_idx: usize,
-    eslot: c_int,
-) {
-    let cdr = unsafe { &*cd };
+unsafe fn live_note_bin(cd: &CSiftPreaggCubeDesc, cell: &mut [u8], m: c_int, bin_idx: usize, eslot: c_int) {
+    let cdr = cd;
     if i32::from(cdr.bin_meas) != m + 1 {
         return;
     }
-    unsafe { (*pag_bins(cdr, grp).cast_mut())[bin_idx] += 1 };
+    unsafe {
+        (*cell
+            .as_mut_ptr()
+            .add(size_of::<CSiftPreaggGroupHdr>() + usize::from(cd.nmeasures) * size_of::<PreaggMeasure>())
+            .cast::<[u32; 5]>())[bin_idx] += 1
+    };
     if eslot >= 0 && (cdr.flags & sift_abi::format::SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-        unsafe { (*pag_fact_enum_nn(cdr, grp).cast_mut())[eslot as usize] += 1 };
+        unsafe {
+            (*cell
+                .as_mut_ptr()
+                .add(enum_offset(cd) + size_of::<crate::two::core::abi::CSiftPreaggElemEnum>())
+                .cast::<[u32; 4]>())[eslot as usize] += 1
+        };
     }
 }
 fn pag_fact_add_f8_rs(sum: &mut f64, comp: &mut f64, flags: &mut u32, n: u32, v: f64, is_f4: bool) {
@@ -157,8 +164,8 @@ pub struct LiveFacts {
     integer: [i128; 16],
 }
 pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *mut CSiftPreaggGroupHdr,
+    cd: &CSiftPreaggCubeDesc,
+    cell: &mut [u8],
     m: c_int,
     fv: f64,
     is_f4: bool,
@@ -166,10 +173,10 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
     facts: Option<&mut LiveFacts>,
 ) {
     unsafe {
-        let pm = &mut *grp.add(1).cast::<PreaggMeasure>().add(m as usize);
+        let pm = &mut *cell.as_mut_ptr().add(size_of::<CSiftPreaggGroupHdr>()).cast::<PreaggMeasure>().add(m as usize);
         measure_add_f8_exact(pm, fv, is_f4, nan_next_table());
-        let b = pag_bin_f8((*cd).bin_cut, fv);
-        live_note_bin(cd, grp, m, b, eslot);
+        let b = pag_bin_f8(cd.bin_cut, fv);
+        live_note_bin(cd, cell, m, b, eslot);
         if let Some(facts) = facts {
             let i = m as usize;
             facts.count[i] += 1;
@@ -178,8 +185,8 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
     }
 }
 pub unsafe fn sift_r3_pg_live_elem_meas_add_i64(
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *mut CSiftPreaggGroupHdr,
+    cd: &CSiftPreaggCubeDesc,
+    cell: &mut [u8],
     m: c_int,
     iv: i64,
     is_num64: bool,
@@ -188,14 +195,14 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_i64(
     facts: Option<&mut LiveFacts>,
 ) {
     unsafe {
-        let pm = &mut *grp.add(1).cast::<PreaggMeasure>().add(m as usize);
+        let pm = &mut *cell.as_mut_ptr().add(size_of::<CSiftPreaggGroupHdr>()).cast::<PreaggMeasure>().add(m as usize);
         pm.add_i64(iv);
         if is_num64 {
             pm.flags |= 32u32; // SIFT_PM_IS_NUM64 == (1 << 5)
             pm.scale_or_special = scale as u32;
         }
-        let b = pag_bin_i64((*cd).bin_cut, iv);
-        live_note_bin(cd, grp, m, b, eslot);
+        let b = pag_bin_i64(cd.bin_cut, iv);
+        live_note_bin(cd, cell, m, b, eslot);
         if let Some(facts) = facts {
             let i = m as usize;
             facts.integer[i] = facts.integer[i].wrapping_add(i128::from(iv));
@@ -203,14 +210,10 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_i64(
         }
     }
 }
-pub unsafe fn sift_r3_pg_live_elem_finish_facts(
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *mut CSiftPreaggGroupHdr,
-    facts: &LiveFacts,
-) {
+pub unsafe fn sift_r3_pg_live_elem_finish_facts(cd: &CSiftPreaggCubeDesc, cell: &mut [u8], facts: &LiveFacts) {
     unsafe {
-        let cdr = &*cd;
-        let fc_ptr = grp.byte_add(cdr.fact_offset()).cast::<u64>();
+        let cdr = cd;
+        let fc_ptr = cell.as_mut_ptr().add(cdr.fact_offset()).cast::<u64>();
         *fc_ptr += 1;
         let nm = usize::from(cdr.nmeasures);
         for m in 0..nm {
@@ -237,11 +240,11 @@ pub unsafe fn sift_r3_pg_live_elem_finish_facts(
             } else {
                 facts.integer[m] as f64 / f64::from(cnt)
             };
-            let fpm = &mut *pag_fact_meas(cdr, grp, m as c_int).cast_mut().cast::<PreaggMeasure>();
+            let fpm = &mut *fc_ptr.add(1).cast::<PreaggMeasure>().add(m);
             measure_add_f8_exact(fpm, favg, mk == 3, nan_next_table());
             if usize::from(cdr.bin_meas) == m + 1 {
                 let b = pag_bin_f8(cdr.bin_cut, favg);
-                (*pag_fact_bins(cdr, grp).cast_mut())[b] += 1;
+                (*fc_ptr.add(1).cast::<PreaggMeasure>().add(nm).cast::<[u32; 5]>())[b] += 1;
             }
         }
     }

@@ -1,8 +1,7 @@
 use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::two::core::abi::{
-    CTwoPreaggCtx, TWO_MAX_AGGS, TWO_SVEC_I32, TWO_SVEC_I64, TWO_VEC_LEN, TWO_VEC_WORDS, pag_bins, pag_fact_bins,
-    two_preagg_cell_fcnt,
+    CTwoPreaggCtx, TWO_MAX_AGGS, TWO_SVEC_I32, TWO_SVEC_I64, TWO_VEC_LEN, TWO_VEC_WORDS, two_preagg_cell_fcnt,
 };
 use core::ptr;
 use sift_f2_agg::bound_agg::{BoundAgg, DistSource};
@@ -31,7 +30,7 @@ impl FusedDistGroup {
         agg: BoundAgg,
         has_bin: bool,
         zval: i64,
-        dict: *const CSiftKeyDict,
+        dict: Option<&CSiftKeyDict>,
         first_agg: i32,
     ) -> Result<(), SiftError> {
         let words = if agg.is_text() { TWO_VEC_LEN * 2 } else { TWO_VEC_LEN };
@@ -53,7 +52,7 @@ impl FusedDistGroup {
         self.agg = agg;
         self.has_bin = has_bin;
         self.zval = zval;
-        self.dict = dict;
+        self.dict = dict.map_or(ptr::null(), ptr::from_ref);
         self.aggs.clear();
         self.aggs.push(first_agg);
         self.cur_valid = false;
@@ -61,18 +60,16 @@ impl FusedDistGroup {
         Ok(())
     }
 
-    pub(super) unsafe fn prep_cell(&mut self, ctx: &CTwoPreaggCtx, cell: crate::preagg::cells::view::StoredCell<'_>) {
-        unsafe {
+    pub(super) fn prep_cell(&mut self, ctx: &CTwoPreaggCtx, cell: crate::preagg::cells::view::StoredCell<'_>) {
+        {
             let grp = cell.header();
-            let grp_p = cell.header;
-            let cdr = cell.cube();
             let dim = self.agg.dist.dim().map(|d| d as usize);
             if dim.is_some_and(|d| ((grp.dim_null_mask >> d) & 1) != 0) {
                 self.cur_valid = false;
                 return;
             }
             if self.has_bin {
-                let bins = if ctx.pb.is_list { &*pag_fact_bins(cdr, grp_p) } else { &*pag_bins(cdr, grp_p) };
+                let bins = &cell.aggregate_bins(ctx.pb.is_list);
                 if two_bin_count_sum(bins, self.agg.bin_mask, two_preagg_cell_fcnt(&ctx.pb, cell)) == 0 {
                     self.cur_valid = false;
                     return;
@@ -143,7 +140,7 @@ pub(super) unsafe fn build_fused_dist_groups(
                     _ => ptr::null(),
                 };
                 let mut fg = pool.pop().unwrap_or_default();
-                fg.reconfigure(agg, has_bin, zval, dict, j as i32)?;
+                fg.reconfigure(agg, has_bin, zval, dict.as_ref(), j as i32)?;
                 groups.push(fg);
             }
         }

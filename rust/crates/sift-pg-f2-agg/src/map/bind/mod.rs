@@ -48,9 +48,9 @@ unsafe fn col_dim_rs(
     unsafe {
         let leaf = crate::two::fill::derived::sift_derived_list_elem_leaf(
             m.run.raw().cast::<CTwoUnRun>().as_ref(),
-            m.list_ext.cast(),
+            m.list_ext.cast::<crate::two::core::abi::CSiftTwoExtPlan>().as_ref(),
             o,
-            pb.derived.cast(),
+            pb.derived.cast::<sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart>().as_ref(),
             c,
         );
         sift_agg_preagg_find_dim(cd, leaf)

@@ -136,7 +136,7 @@ fn two_lookup_cartesian_and_dist_helpers() {
 
 #[test]
 fn two_shared_cache_and_step_coordination() {
-    let mut st = TwoSharedCacheState::new();
+    let mut st = TwoSharedCacheState::<u32, (), (), ()>::default();
     let pk = SharedPartKey { relid: 1, derived_gen: 7, sec_tag: 2 };
     st.part_put(pk, SharedPartVal { part_ptr: 11, derived_ptr: 22, pp_ptr: 33 });
     assert_eq!(st.part_get(pk).map(|v| v.pp_ptr), Some(33));
@@ -154,15 +154,24 @@ fn two_shared_cache_and_step_coordination() {
         nmonths: 0,
         mapped_notnull: 0,
     };
-    st.sel_put(sk, 200);
-    assert_eq!(st.sel_get(sk), Some(200));
-
+    let held = std::rc::Rc::new(200);
+    st.sel_put(sk, &held);
+    let queued = st.sel_get(sk).unwrap();
+    assert!(std::rc::Rc::ptr_eq(&held, &queued));
+    for n in 1..16 {
+        st.sel_put(SharedSelKey { nn_meas: n, ..sk }, &held);
+    }
+    assert!(!st.sel_has_room());
+    let overflow = std::rc::Rc::new(300);
+    st.sel_put(SharedSelKey { nn_meas: 20, ..sk }, &overflow);
+    assert_eq!(std::rc::Rc::strong_count(&overflow), 1);
     let mut unref_p = Vec::new();
-    let mut unref_s = Vec::new();
-    st.reset_granule_caches(|p| unref_p.push(p), |p| unref_s.push(p), |_| {}, |_| {}, |_| {});
+    st.reset_granule_caches(|p| unref_p.push(p));
     assert_eq!(unref_p, vec![100]);
-    assert_eq!(unref_s, vec![200]);
-
+    assert_eq!(std::rc::Rc::strong_count(&held), 2);
+    assert!(st.sel_get(sk).is_none());
+    drop(queued);
+    assert_eq!(std::rc::Rc::strong_count(&held), 1);
     let cap = cov_ht_next_cap(5);
     let mut ht = vec![0u32; cap];
     cov_rehash(&[(10, 1), (10, 2)], &mut ht);

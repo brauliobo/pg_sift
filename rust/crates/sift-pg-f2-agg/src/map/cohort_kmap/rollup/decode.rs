@@ -1,5 +1,5 @@
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::two::core::abi::{CSiftDerivedListBindCtx, CTwoLookupValidation, pg_list_ptrs};
+use crate::two::core::abi::{CSiftDerivedListBindCtx, CTwoLookupValidation};
 use crate::two::core::pg::{sift_f2pg_two_list_lappend, sift_f2pg_two_rel_id, sift_f2pg_two_validation_open};
 use core::ffi::c_int;
 use core::ptr;
@@ -216,8 +216,8 @@ pub(super) unsafe fn get_or_open_lookup_cache(
         let lctx = &mut *list_bind;
         let src_rel = (*derived).source;
         let oid = sift_f2pg_two_rel_id(src_rel.cast());
-        for &ep in &pg_list_ptrs(lctx.validations) {
-            let e = &*ep.cast::<CTwoLookupValidation>();
+        for ep in sift_pg_base::pg::ast::list_iter_ptr::<CTwoLookupValidation>(lctx.validations.cast()) {
+            let e = &*ep;
             if e.index == oid && e.snapshot == offer.snap() {
                 return Ok(e.cache.cast());
             }

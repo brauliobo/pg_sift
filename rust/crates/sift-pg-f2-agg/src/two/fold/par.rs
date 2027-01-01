@@ -8,7 +8,7 @@ use crate::two::core::abi::{
     CInterval, CMemoryContextCallback, CSiftTwoExtPlan, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx,
     NullSubBinOverride, TWO_DIST_BINS, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DIM, TWO_KEY_MONTH, TWO_KEY_SHIFTED_MONTH,
     TWO_MAX_AGGS, TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_STAR_MAX_DIMS,
-    TWO_SVEC_I32, agg_class, cell_day, pag_bins, pag_dist_ref, pag_fact_bins, two_preagg_cell_fcnt,
+    TWO_SVEC_I32, agg_class, cell_day, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::{two_preagg_comp_count, two_preagg_lookup_rows};
 use crate::two::core::pg::sift_f2pg_two_exact_float;
@@ -59,8 +59,8 @@ pub(crate) struct TwoFoldGran {
     pub cx: *mut HostMemCtx,
     pub bind: CTwoPartBind,
     pub comp: CTwoCompIndex,
-    pub shared_comp: *mut TwoSharedComp,
-    pub shared_sel: *mut TwoSharedSel,
+    pub shared_comp: Option<std::rc::Rc<TwoSharedComp>>,
+    pub shared_sel: Option<std::rc::Rc<TwoSharedSel>>,
     pub gran: CPreaggGran,
     pub gd: CGranuleDesc,
     pub g: u32,
@@ -78,6 +78,8 @@ pub(crate) struct TwoFoldGran {
     pub reduced: Result<bool, FoldErr>,
     pub dist_off: u64,
     pub dist_bytes: *const u8,
+    pub dist_len: usize,
+    pub values_len: usize,
     pub acc: *mut Acc,
     pub acc_ok: *mut bool,
     pub lookup: *mut [u32; TWO_STAR_MAX_DIMS],
@@ -90,13 +92,13 @@ pub(crate) struct TwoFoldGran {
     pub key_ok: *mut bool,
     pub key_err: Option<SiftError>,
     pub keys: *mut CTwoKeyValue,
-    pub shared_dim: [*mut TwoSharedDim; TWO_MAX_KEYS],
+    pub shared_dim: [Option<std::rc::Rc<TwoSharedDim>>; TWO_MAX_KEYS],
     pub sets: *mut TwoDistSet,
     pub values: *mut i64,
     pub nsets: i32,
     pub set_slot: [[i8; TWO_DIST_BINS]; TWO_MAX_DIST],
     pub input: [TwoDistInput; TWO_MAX_DIST * TWO_DIST_BINS],
-    pub shared_dist: [*mut TwoSharedDist; TWO_MAX_DIST * TWO_DIST_BINS],
+    pub shared_dist: [Option<std::rc::Rc<TwoSharedDist>>; TWO_MAX_DIST * TWO_DIST_BINS],
 }
 #[repr(C)]
 pub(crate) struct TwoPreaggBatchBox {
@@ -121,7 +123,7 @@ pub(crate) struct TwoPreaggBatchBox {
     pub workers: Vec<TwoParWorkerState>,
     pub states: *mut TwoParWorkerState,
     pub nworkers_prepared: i32,
-    pub cx_pool: Vec<*mut HostMemCtx>,
+    pub cx_pool: Vec<ptr::NonNull<HostMemCtx>>,
 }
 pub(super) unsafe extern "C" fn two_batch_gone(arg: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(arg.cast::<TwoPreaggBatchBox>()) };
@@ -164,12 +166,11 @@ pub(super) unsafe fn two_try_meas_acc(
     ctx: &CTwoPreaggCtx,
     j: usize,
     desc: &TwoAggDesc,
-    pm: *const crate::preagg::cells::CSiftPreaggMeasure,
+    pmr: &crate::preagg::cells::CSiftPreaggMeasure,
     exact_float: bool,
     acc: &mut Acc,
 ) -> bool {
     unsafe {
-        let pmr = &*pm;
         let outer = &*ctx.outer_spec;
         if desc.arg_cls == SAGG_C_F64 {
             if pmr.count_nonnull == 0 {
@@ -213,32 +214,23 @@ pub(super) unsafe fn two_try_meas_acc(
 
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn cell_bin_count_sum(
-    cdr: &CSiftPreaggCubeDesc,
+pub(super) fn cell_bin_count_sum(
+    stored: crate::preagg::cells::view::StoredCell<'_>,
     pb: &CTwoPartBind,
-    grp: *const CSiftPreaggGroupHdr,
     cell: u32,
     agg_idx: u8,
     bin_mask: u8,
     fcnt: u64,
-    null_sub_overrides: &[NullSubBinOverride],
-    bins_cached: &mut *const [u32; 5],
+    overrides: &[NullSubBinOverride],
+    bins: &mut Option<[u32; 5]>,
 ) -> u64 {
-    if !null_sub_overrides.is_empty()
-        && let Some(exact) = lookup_null_sub_bin_override(null_sub_overrides, cell, agg_idx)
+    if !overrides.is_empty()
+        && let Some(exact) = lookup_null_sub_bin_override(overrides, cell, agg_idx)
     {
         return exact;
     }
-    unsafe {
-        let mut p = *bins_cached;
-        if p.is_null() {
-            p = if pb.is_list { pag_fact_bins(cdr, grp) } else { pag_bins(cdr, grp) };
-            *bins_cached = p;
-        }
-        two_bin_count_sum(&*p, bin_mask, fcnt)
-    }
+    two_bin_count_sum(bins.get_or_insert_with(|| stored.aggregate_bins(pb.is_list)), bin_mask, fcnt)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
     ctx: &CTwoPreaggCtx,
@@ -251,19 +243,14 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
     exact_float: bool,
     zero_unused: bool,
     descs: &[TwoAggDesc],
-    out: *mut Acc,
+    outs: &mut [Acc],
 ) -> bool {
-    if out.is_null() {
-        return false;
-    }
     unsafe {
-        let na = descs.len();
-
-        let (grp, grpr, cdr) = (stored.header, stored.header(), stored.cube());
+        let grpr = stored.header();
         let fcnt = two_preagg_cell_fcnt(pb, stored);
-        let outs = opt_slice_mut(out, na);
-        let meas_ptr = |m: c_int| ptr::from_ref(stored.aggregate_measure(m, pb.is_list));
-        let mut bins_cached: *const [u32; 5] = ptr::null();
+
+        let measure = |m: c_int| stored.aggregate_measure(m, pb.is_list);
+        let mut bins_cached = None;
         for (j, (acc, desc)) in outs.iter_mut().zip(descs.iter()).enumerate() {
             if desc.src == 0 {
                 if zero_unused {
@@ -279,21 +266,21 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                     *acc = Acc { n: if is_null { 0 } else { fcnt as i64 }, ..Acc::default() };
                 }
                 STWO_AGG_FACT_NONNULL => {
-                    *acc = Acc { n: (&*meas_ptr(desc.meas)).count_nonnull as i64, ..Acc::default() };
+                    *acc = Acc { n: measure(desc.meas).count_nonnull as i64, ..Acc::default() };
                 }
                 STWO_AGG_FACT_AVG => {
-                    if !two_try_meas_acc(ctx, j, desc, meas_ptr(desc.meas), exact_float, acc) {
+                    if !two_try_meas_acc(ctx, j, desc, measure(desc.meas), exact_float, acc) {
                         return false;
                     }
                 }
                 STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX => {
-                    if !two_try_meas_acc(ctx, j, desc, ptr::from_ref(stored.measure(desc.meas)), exact_float, acc) {
+                    if !two_try_meas_acc(ctx, j, desc, stored.measure(desc.meas), exact_float, acc) {
                         return false;
                     }
                 }
                 STWO_AGG_ELEM_SUM_AVG => {
-                    let fnn = (&*meas_ptr(desc.meas)).count_nonnull;
-                    if !two_try_meas_acc(ctx, j, desc, ptr::from_ref(stored.measure(desc.meas)), exact_float, acc) {
+                    let fnn = measure(desc.meas).count_nonnull;
+                    if !two_try_meas_acc(ctx, j, desc, stored.measure(desc.meas), exact_float, acc) {
                         return false;
                     }
                     acc.n = if desc.arg_cls == SAGG_C_F64 && !exact_float {
@@ -304,7 +291,7 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                 }
                 STWO_AGG_ELEM_CNT_STAR => {
                     let v0 = if desc.fclause > 0 {
-                        two_preagg_comp_count(pb, comp, grp, j)
+                        two_preagg_comp_count(pb, comp, stored, j)
                     } else if pb.nn_meas >= 0 {
                         stored.measure(pb.nn_meas).count_nonnull
                     } else {
@@ -317,9 +304,8 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                 }
                 STWO_AGG_BIN_COUNT => {
                     let sum = cell_bin_count_sum(
-                        cdr,
+                        stored,
                         pb,
-                        grp,
                         cell,
                         j as u8,
                         desc.bin_mask,
@@ -347,13 +333,13 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
         true
     }
 }
-pub(crate) unsafe fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, acc: *mut Acc, mult: u64) -> Result<(), SiftError> {
+pub(crate) unsafe fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u64) -> Result<(), SiftError> {
     unsafe {
         let na = (&*ctx.outer_spec).calls.count().clamp(0, TWO_MAX_AGGS as i32) as usize;
         let mut descs = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
         let mut tvec = [core::mem::MaybeUninit::<TwoAcc>::uninit(); TWO_MAX_AGGS];
         let exact_float = sift_f2pg_two_exact_float();
-        let ac = opt_slice_mut(acc, na);
+
         for j in 0..na {
             descs[j].write(two_agg_desc_at(ctx, None, j));
             tvec[j].write(TwoAcc { n: ac[j].n, v0: ac[j].v0, v1: ac[j].v1 });
@@ -403,7 +389,7 @@ pub(crate) unsafe fn two_preagg_cal_key(
     ext: Option<&CSiftTwoExtPlan>,
     has_const_month: bool,
     const_month: i64,
-    shift_iv: *const CInterval,
+    shift_iv: Option<&CInterval>,
     out: &mut i64,
 ) -> bool {
     let d = pb.eb.month_key_dim;
@@ -450,7 +436,7 @@ pub(crate) unsafe fn two_preagg_cal_key(
             val as i32
         };
         if e.month_shifted {
-            let iv = if !shift_iv.is_null() { shift_iv } else { &raw const e.month_const_iv };
+            let iv = shift_iv.unwrap_or(&e.month_const_iv);
             if !sift_agg_shift_date(d0, iv, &mut d0) {
                 return false;
             }
@@ -459,12 +445,7 @@ pub(crate) unsafe fn two_preagg_cal_key(
         true
     }
 }
-fn project_native(
-    ctx: &CTwoPreaggCtx,
-    f: &mut TwoFoldGran,
-    grp: &CSiftPreaggGroupHdr,
-    c: u32,
-) -> Result<bool, SiftError> {
+fn project_native(ctx: &CTwoPreaggCtx, f: &TwoFoldGran, grp: &CSiftPreaggGroupHdr, c: u32) -> Result<bool, SiftError> {
     let pb = &f.bind;
     unsafe {
         let nc = f.gran.ncells as usize;
@@ -510,7 +491,13 @@ fn project_native(
                 let Some(lrow) = lookup_sl.get(c as usize).map(|r| r[du]) else {
                     return Ok(false);
                 };
-                sift_two_put_payload((&*(&*ctx.u).pipe).dim[du], lrow, kp.pay, Some(&mut tmp), 0)?;
+                sift_two_put_payload(
+                    sift_pg_agg_plan::plan::views::StarDimView::from_raw((&*(&*ctx.u).pipe).dim[du]),
+                    lrow,
+                    kp.pay,
+                    Some(&mut tmp),
+                    0,
+                )?;
                 valid |= (ok as u32) << (i as u32);
                 continue;
             }
@@ -523,15 +510,7 @@ fn project_native(
             }
             if kind == TWO_KEY_MONTH || kind == TWO_KEY_SHIFTED_MONTH {
                 let mut val = 0i64;
-                if two_preagg_cal_key(
-                    pb,
-                    grp,
-                    ctx.ext.as_ref(),
-                    f.has_const_month,
-                    f.const_month,
-                    ptr::null(),
-                    &mut val,
-                ) {
+                if two_preagg_cal_key(pb, grp, ctx.ext.as_ref(), f.has_const_month, f.const_month, None, &mut val) {
                     dst.words[0] = if v.ty() == TWO_SVEC_I32 { u64::from(val as u32) } else { val as u64 };
                     valid |= 1u32 << (i as u32);
                 }
@@ -553,7 +532,7 @@ fn project_native(
                 if kind != TWO_KEY_ATTR || pb.attr_zleaf[i] < 0 {
                     continue;
                 }
-                let Some(z) = opt_slice(pb.attr_zones[i], (f.g as usize) + 1).get(f.g as usize) else {
+                let Some(z) = pb.attr_zones[i].map(|p| p.add(f.g as usize).as_ref()) else {
                     continue;
                 };
                 if z.nnull == f.gd.nrows as u32 {
@@ -582,8 +561,8 @@ pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran) -> Resu
         ctx.has_const_month = f.has_const_month;
         ctx.const_month = f.const_month;
         ctx.has_period_row = false;
-        let result = two_preagg_fold_cells(ctx, &o, cd, f)
-            .and_then(|()| if ctx.pb.has_dist { two_preagg_fold_dist(ctx, &o, cd, f, true) } else { Ok(()) });
+        let result = two_preagg_fold_cells(ctx, &o, &*cd, f)
+            .and_then(|()| if ctx.pb.has_dist { two_preagg_fold_dist(ctx, &o, &*cd, f, true) } else { Ok(()) });
         ctx.has_period_row = false;
         result
     }
@@ -682,7 +661,7 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         };
         let nc = f.gran.ncells as usize;
         let nsets = f.nsets.max(0) as usize;
-        let pass_sl = opt_slice_mut(f.pass, nc);
+
         let key_ok_sl = opt_slice_mut(f.key_ok, nc);
         let zmask_sl = opt_slice(f.null_sub_zero_mask, nc);
         let acc_ok_sl = opt_slice_mut(f.acc_ok, nc);
@@ -690,8 +669,8 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         let overrides = opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
         for &c in opt_slice(f.sel, f.nsel as usize) {
             let cu = c as usize;
-            let grp_p = PreaggCells::new(&f.gran, cd).get(c).header;
-            let grp = &*grp_p;
+            let stored = PreaggCells::new(&f.gran, cd).get(c);
+            let grp = stored.header();
             let lookup_fail = opt_slice_mut(f.lookup, nc)
                 .get_mut(cu)
                 .is_some_and(|lk| !two_preagg_lookup_rows(ctx, &f.bind, &o, grp, lk));
@@ -703,9 +682,7 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
                 n.is_none()
             };
             if lookup_fail || month_fail {
-                if let Some(p) = pass_sl.get_mut(cu) {
-                    *p = false;
-                }
+                *f.pass.add(cu) = false;
                 continue;
             }
             if !f.keys.is_null()
@@ -732,23 +709,23 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
                     exact_float,
                     true,
                     descs,
-                    f.acc.add(cu * naggs),
+                    opt_slice_mut(f.acc.add(cu * naggs), naggs),
                 );
             }
             if !f.sets.is_null() {
                 for k in 0..nsets {
-                    if !f.shared_dist[k].is_null() {
+                    if f.shared_dist[k].is_some() {
                         continue;
                     }
                     let inp = f.input[k];
-                    let dref = &*pag_dist_ref(cd, grp_p, c_int::from(inp.dim), c_int::from(inp.bin));
+                    let dref = stored.dist_for_dim(c_int::from(inp.dim), c_int::from(inp.bin));
                     if let Some(set) = sets_sl.get_mut(cu * nsets + k) {
                         crate::two::shared::cache::decode_dist_ref_set(
                             dref,
-                            f.dist_bytes,
+                            opt_slice(f.dist_bytes, f.dist_len),
                             f.dist_off,
                             inp.cap,
-                            f.values,
+                            opt_slice_mut(f.values.cast::<core::mem::MaybeUninit<i64>>(), f.values_len),
                             set,
                             &mut off,
                         );

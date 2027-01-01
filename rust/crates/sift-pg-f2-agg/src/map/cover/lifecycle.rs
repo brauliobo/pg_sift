@@ -202,7 +202,9 @@ pub unsafe fn sift_rs_map_preagg_end(
             sift_pg_map_derived_list_release(&mut ce.derived);
         }
         if !mr.list_ext.is_null() {
-            let closing = crate::two::fill::derived::close_validations_rs(mr.list_bind.validations.cast());
+            let closing = crate::two::fill::derived::close_validations_rs(
+                mr.list_bind.validations.cast::<sift_abi::PgList>().as_ref(),
+            );
             res = crate::common::closed(res, closing);
             res = crate::common::closed(res, sift_r3_rs_derived_list_close_mvcc_cache(mr.list_bind.mvcc_cache.cast()));
             (crate::host().sift_mem_end)(&raw mut mr.validation_mem);
