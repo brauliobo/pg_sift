@@ -53,7 +53,7 @@ pub fn compile_facts(
             found = bound
                 && documents.is_some_and(|documents| documents.unnest_run.is_some())
                 && unnest_exists_seed_inner(&mut *facts, extra.cast())?
-                && (*(*facts).spec.ext).test_inits.is_null()
+                && (*facts).spec.ext.as_ref().is_none_or(|ext| ext.test_inits.is_null())
                 && {
                     let groups = group_exprs_of_rs(plan.root.as_ptr().cast())?;
                     unnest_exists_compile_inner(&mut *facts, extra.cast(), groups)?
