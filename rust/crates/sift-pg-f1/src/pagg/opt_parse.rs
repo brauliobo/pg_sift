@@ -14,7 +14,6 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_col_api::ident::ident_take;
 use sift_pg_base::guard::opt_cstr;
-use sift_pg_base::pg::borrow::PgRef;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::zero::FromZeros;
 const SKIP_ROWS_TWO: &str = "a rollup of the rows needs two columns, the cube answers one";
@@ -48,12 +47,25 @@ fn take_name(p: &mut &str) -> Result<String, String> {
     *p = rest;
     Ok(name)
 }
+#[cfg(feature = "host-pg")]
+type ColName<'a> = Option<sift_pg_base::pg::borrow::PgRef<'a, c_char>>;
+#[cfg(not(feature = "host-pg"))]
+type ColName<'a> = Option<&'a core::ffi::CStr>;
+#[cfg(feature = "host-pg")]
+fn name_bytes(name: ColName<'_>) -> Option<&[u8]> {
+    // SAFETY: a column name handle is a C string that lives as long as it.
+    name.map(|name| unsafe { cstr_bytes(name.as_ptr()) })
+}
+#[cfg(not(feature = "host-pg"))]
+fn name_bytes(name: ColName<'_>) -> Option<&[u8]> {
+    name.map(core::ffi::CStr::to_bytes)
+}
 #[derive(Copy, Clone)]
-pub(crate) struct ColNames<'a>(&'a [Option<PgRef<'a, c_char>>]);
+pub(crate) struct ColNames<'a>(&'a [ColName<'a>]);
 impl<'a> ColNames<'a> {
     const EMPTY: Self = Self(&[]);
     #[cfg(feature = "host-pg")]
-    pub(crate) fn new(s: Option<F1SchemaView<'_>>, names: &'a [Option<PgRef<'a, c_char>>]) -> Self {
+    pub(crate) fn new(s: Option<F1SchemaView<'_>>, names: &'a [ColName<'a>]) -> Self {
         s.map_or(Self::EMPTY, |sr| Self(&names[..names.len().min(sr.cols().len())]))
     }
     #[cfg(feature = "host-pg")]
@@ -63,7 +75,7 @@ impl<'a> ColNames<'a> {
     fn find_scalar(self, s: F1SchemaView<'_>, name: &str) -> Option<usize> {
         for (i, d) in s.cols().iter().enumerate() {
             let np = *self.0.get(i)?;
-            if d.kind == SIFT_COLK_SCALAR && np.is_some_and(|np| unsafe { cstr_bytes(np.as_ptr()) } == name.as_bytes()) {
+            if d.kind == SIFT_COLK_SCALAR && name_bytes(np) == Some(name.as_bytes()) {
                 return Some(i);
             }
         }
