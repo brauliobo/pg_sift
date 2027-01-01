@@ -20,7 +20,7 @@ use crate::f2::scope::common::SIFT_SCOPE_L1_CAP;
 use crate::scope::store::cfg::structs::{
     CChunkRef, CGranuleView, CRowBuf, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_decode_cols,
     sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_rowbuf_is_group,
-    sift_pg_slot_phys_direct, sift_pg_store_is_table,
+    sift_pg_store_is_table,
 };
 use crate::scope::store::over::core::span_has;
 use core::ffi::{CStr, c_char};
@@ -327,9 +327,7 @@ pub(crate) unsafe fn sift_f2s_member_mask(
     unsafe {
         let first = granules.start;
         let (s, local) = p.granule(first)?;
-        let (member_leaf, mut leaf) = (p.cfg().member_leaf, -1i32);
-        let rs = sift_pg_slot_phys_direct(p, s, member_leaf, false, &mut leaf);
-        rs?;
+        let leaf = s.column(p, p.cfg().member_leaf)?.physical;
         if leaf < 0 {
             keep.fill(true);
             return Ok(());

@@ -2,8 +2,7 @@ use super::cube_rt::{ListElements, list_cube_builder};
 use crate::f2::cube::abi::SiftScopeRowsFullC;
 use crate::scope::store::absorb::sift_rs_f2b_exclude_absorbed;
 use crate::scope::store::cfg::structs::{
-    CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
-    sift_pg_view_open_project,
+    CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group, sift_pg_view_open_project,
 };
 use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::maps_rt::scale_time;
@@ -28,8 +27,7 @@ pub(super) unsafe fn mark_leaf(
     leaf: i32,
     want: &mut [bool],
 ) -> Result<i32, sift_host::SiftError> {
-    let mut phys = -1i32;
-    unsafe { sift_pg_slot_phys_direct(p_ptr, s, leaf, false, &mut phys)? };
+    let phys = unsafe { s.column(p_ptr, leaf)? }.physical;
     if phys >= 0 && (phys as usize) < want.len() {
         want[phys as usize] = true;
     }

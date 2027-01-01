@@ -1,6 +1,5 @@
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::scope::common::SIFT_DERIVED_READY;
-use crate::scope::store::cfg::structs::CF2Store;
 use crate::scope::store::open::StoredLayout;
 use core::mem::size_of;
 use core::ptr;
@@ -16,6 +15,7 @@ use sift_f2_wire::synopses::{
     SIFT_SSYN_HAS_LAYOUT, SIFT_SSYN_HAS_SUMMARY, SIFT_SSYN_MULTI_TOPK, SiftScopeLayoutRollup, SiftScopePlanSynopsisHdr,
     SiftScopePlanSynopsisKey, SiftScopeStampImage, scope_synopsis_bloom_test,
 };
+use sift_pg_table::types::CSiftF2Store;
 const SCOPE_SYN_CRC_FROM: usize = 16;
 pub use sift_pg_f2_storage::host::CScopePlanSynopsis;
 #[derive(Copy, Clone, Debug)]
@@ -314,7 +314,7 @@ pub(crate) fn sift_rs_f2b_plan_synopsis_read_meta(
 pub(crate) fn sift_rs_f2b_plan_synopsis_fill_layout(
     rel: &HostRel,
     owner: &HostRel,
-    store: &CF2Store,
+    store: &CSiftF2Store,
     time_leaf: i32,
     out: &mut StoredLayout,
 ) -> Result<bool, sift_host::SiftError> {

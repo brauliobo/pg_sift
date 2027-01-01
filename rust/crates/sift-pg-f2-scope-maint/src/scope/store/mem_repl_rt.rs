@@ -236,8 +236,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                 && if !crate::scope::store::cfg::structs::sift_pg_rel_is_index(p.relation().as_ptr()) {
                     (cd_flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0
                 } else {
-                    let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
-                    super::slot_abi::sift_pg_w5a_store_time_cols(p.store_ptr().cast(), &mut tc0, &mut tc1, &mut _tc);
+                    let [tc0, tc1] = p.store().spec.time_cols;
                     (tc0 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME0) != 0)
                         || (tc1 - 1 == sc.time_leaf && (cd_flags & SIFT_CDLA_DIRTY_TIME1) != 0)
                 };
@@ -265,7 +264,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                 ok = false;
             } else if let Some(deltas) = deltas.as_ref().map(|m| PartDeltas::new(m)) {
                 let _ = super::slot_meta_rt::sift_f2s_slot_phys(p, s, sc.member_leaf);
-                if !s.map.get().is_null() {
+                if s.map.get().is_some() {
                     record_replace_fallback(c"delta_schema_conversion", c"column delta requires schema conversion");
                     ok = false;
                 } else {

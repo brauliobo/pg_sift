@@ -10,8 +10,7 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_opt_stats_set, sift_pg_pack_threads, sift_pg_page_col_meta,
     sift_pg_par_pool_run, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec,
     sift_pg_part_read_sec_bytes, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one, sift_pg_plan_scopes,
-    sift_pg_rel_and_store_meta, sift_pg_seg_corrupt, sift_pg_stringinfo_init, sift_pg_stringinfo_init_set,
-    sift_pg_syn_page_meta_ok,
+    sift_pg_seg_corrupt, sift_pg_stringinfo_init, sift_pg_stringinfo_init_set, sift_pg_syn_page_meta_ok,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::{

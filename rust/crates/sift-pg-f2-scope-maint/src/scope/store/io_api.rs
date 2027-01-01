@@ -3,11 +3,9 @@ use super::impact_members::{
 };
 use super::plan_synopsis::{
     CScopePlanSynopsis, sift_rs_f2b_plan_synopsis_apply, sift_rs_f2b_plan_synopsis_build,
-    sift_rs_f2b_plan_synopsis_fill_layout, sift_rs_f2b_plan_synopsis_read_meta,
+    sift_rs_f2b_plan_synopsis_read_meta,
 };
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::open::StoredLayout;
 use crate::scope::store::unnamed::{CSiftScopeExecStats, sift_rs_f2b_unnamed_written, sift_rs_f2b_xs_explain};
 use sift_abi::HostRel;
 use sift_f2_manifest::wire::SiftColMetaPageData;
@@ -49,17 +47,6 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
         unsafe { sift_scope_plan_synopsis_read_meta_rs(sift_pg_base::pg::held(index), syn_out.as_mut()) };
     unsafe { sift_pg_base::guard::write_opt(has_syn_out, has_syn) };
     meta
-}
-pub(crate) fn sift_scope_plan_synopsis_fill_layout(
-    rel: &HostRel,
-    owner: &HostRel,
-    store: &CF2Store,
-    time_leaf: i32,
-    out: &mut StoredLayout,
-) -> bool {
-    unsafe {
-        crate::pg_result_val(Some(owner), || sift_rs_f2b_plan_synopsis_fill_layout(rel, owner, store, time_leaf, out))
-    }
 }
 /* ---- delta_journal / misc_utils / route_members / impact_members ---- */
 pub(crate) unsafe fn sift_f2s_unnamed_written(rel: &sift_abi::HostRel) {

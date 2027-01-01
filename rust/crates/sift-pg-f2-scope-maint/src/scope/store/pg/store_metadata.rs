@@ -46,31 +46,6 @@ pub(crate) unsafe fn sift_pg_w6a_index_info_read(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_partentry_at_watermark(e: *const c_void) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_partentry_has_l1_count(e.cast()) != 0;
 }
-pub(crate) unsafe fn sift_pg_w5a_col_map_info(
-    map: *const c_void,
-    leaf: i32,
-    phys_out: *mut i32,
-    mode_out: *mut i32,
-    missing_null_out: *mut bool,
-) {
-    let mut a_i0: i64 = 0;
-    let mut a_i1: i64 = 0;
-    let mut a_i2: i64 = 0;
-    let mut a_u1: u64 = 0;
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_w5a_col_map_info(
-            i64::from(leaf),
-            map.cast(),
-            &raw mut a_i0,
-            &raw mut a_i1,
-            &raw mut a_i2,
-            &raw mut a_u1,
-        );
-        sift_pg_base::guard::write_opt(phys_out, a_i1 as i32);
-        sift_pg_base::guard::write_opt(mode_out, a_i2 as i32);
-        sift_pg_base::guard::write_opt(missing_null_out, a_u1 != 0);
-    }
-}
 /* ---- Pure-Query Small Helpers (op 24 & 25 & 26-33) ---- */
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_store_is_table(st: *const sift_pg_table::types::CSiftF2Store) -> bool => (*(*st).host).host_kind == crate::f2::consts::SIFT_F2_HOST_TABLE;
@@ -98,9 +73,6 @@ pub(crate) unsafe fn sift_pg_w4_derived_payload_slot<R>(rec: *const R, phys_g: u
 }
 pub(crate) unsafe fn sift_pg_w4_pag_cell_size<C>(cd: *const C) -> u32 {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pag_cell_size(cd.cast()) as u32 }
-}
-pub(crate) unsafe fn sift_pg_pdel_may_hit_granule<P>(px: *const P, tix: *const c_void) -> bool {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pdel_idx_may_hit_granule(px.cast(), tix.cast()) != 0 }
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_pdel_idx_has(px: *const c_void, tid: u64) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_pdel_idx_has(px.cast(), tid) != 0;

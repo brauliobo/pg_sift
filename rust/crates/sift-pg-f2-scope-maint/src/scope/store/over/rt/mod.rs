@@ -23,13 +23,12 @@ use crate::scope::store::over::rowset::{
 use crate::scope::store::pg::pred::ScopePredicate;
 use crate::scope::store::query_rt::sift_pg_vis_snap_xmin;
 use crate::scope::store::slot_abi::{
-    SiftScopeRowsFullC, scale_time_i64, sift_pg_w5a_cdi_read_tids, sift_pg_w5a_col_map_info,
-    sift_pg_w5a_part_read_section, sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has,
-    sift_pg_w5a_pending_dead_head, sift_pg_w5a_seg_corrupt, sift_pg_w5a_tier_host_prime,
-    sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached, slot_part_open,
+    SiftScopeRowsFullC, scale_time_i64, sift_pg_w5a_cdi_read_tids, sift_pg_w5a_part_read_vers,
+    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pending_dead_head, sift_pg_w5a_seg_corrupt,
+    sift_pg_w5a_tier_host_prime, sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached,
+    slot_part_open,
 };
-use crate::scope::store::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_gran_map, sift_f2s_slot_phys};
-use crate::scope::store::slot_rt::sift_f2s_slot_leaf_exact;
+use crate::scope::store::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_gran_map};
 use crate::scope::store::structs::CScopeRowSet;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use core::ffi::c_void;
@@ -49,35 +48,44 @@ pub(crate) const ROWSET_FIRST_CAP: u32 = 256;
 pub(crate) use crate::abi::consts::SEC_TID_INDEX;
 pub(crate) use crate::f2::consts::{SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_TIER_FETCH_BATCH};
 pub(crate) use crate::f2::scope::common::{
-    SIFT_CMAP_DIRECT, SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1,
+    SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1,
 };
 pub(crate) const OVERLAY_DIRTY_TIME0: u32 = sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME0 as u32;
 pub(crate) const OVERLAY_DIRTY_TIME1: u32 = sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME1 as u32;
 use crate::scope::store::build_rt::sift_f2s_parts_rows;
-pub(crate) unsafe fn slot_tix(p_ptr: &CScopeParts, s: &CScopeSlot) -> *mut [u8; 24] {
-    if s.tix.get().is_null() {
-        let part = unsafe { slot_part_open(p_ptr, s) };
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(p_ptr.cx) };
-        let (mut raw, mut len) = (ptr::null_mut(), 0u64);
+impl CScopeSlot {
+    unsafe fn tid_index<'a>(
+        &'a self,
+        p: &'a CScopeParts,
+    ) -> Result<&'a [sift_abi::ffi::CSiftTidIndexEntry], sift_host::SiftError> {
+        use sift_host::SiftError;
+        use sift_pg_f2_storage::storage::abi::PartViewRef;
         unsafe {
-            crate::pg_try_fn(p_ptr.relation().as_ptr(), || {
-                let rs = sift_pg_w5a_part_read_section(p_ptr.relation(), &mut *part, SEC_TID_INDEX, &mut raw, &mut len);
-                drop(_mcxt);
-                rs?;
-                let phdr = &(*part).hdr();
-                if raw.is_null() || len != u64::from(phdr.ngranules) * 24 {
-                    return sift_pg_w5a_seg_corrupt(
-                        p_ptr.relation().as_ptr(),
-                        phdr.part_gen,
-                        c"The part has no usable TID index.".as_ptr(),
-                    );
+            if let Some(index) = self.tix.get() {
+                return Ok(index.as_ref());
+            }
+            let part = self.open_part(p)?;
+            let header = part.as_ref().hdr();
+            let view =
+                PartViewRef::from_ptr(part.as_ptr()).ok_or_else(|| SiftError::invariant("The part is not open."))?;
+            if let Some(section) = view.section(SEC_TID_INDEX) {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
+                let bytes = &*section.read(p.relation())?.into_raw();
+                // SAFETY: the parts context owns the bytes. Each entry contains three u64 fields.
+                let (prefix, entries, suffix) = bytes.align_to::<sift_abi::ffi::CSiftTidIndexEntry>();
+                if prefix.is_empty() && suffix.is_empty() && entries.len() == header.ngranules as usize {
+                    self.tix.set(Some(core::ptr::NonNull::from(entries)));
+                    return Ok(entries);
                 }
-                Ok(())
-            });
+            }
+            sift_pg_w5a_seg_corrupt(
+                p.relation().as_ptr(),
+                header.part_gen,
+                c"The part has no usable TID index.".as_ptr(),
+            )?;
+            Err(SiftError::invariant("a damaged part was accepted"))
         }
-        s.tix.set(raw);
     }
-    s.tix.get().cast()
 }
 pub(crate) unsafe fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void {
     if !s.px_lazy.get() {
@@ -148,7 +156,14 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
             if !px.is_null() {
                 let gm = sift_f2s_slot_gran_map(p_ptr, s, g);
                 let hit = gm.is_some_and(GranuleDeltas::moves_rows)
-                    || sift_rs_f2b_px_may_hit(p_ptr, s, g, slot_tix(p_ptr, s).add(g as usize).cast())?;
+                    || sift_rs_f2b_px_may_hit(
+                        p_ptr,
+                        s,
+                        g,
+                        s.tid_index(p_ptr)?
+                            .get(g as usize)
+                            .ok_or_else(|| sift_host::SiftError::invariant("granule outside TID index"))?,
+                    )?;
                 if hit {
                     let gm = gm.map_or(ptr::null(), GranuleDeltas::as_ptr);
                     sift_pg_w5a_cdi_read_tids(p.relation().as_ptr(), part, dir, g, gm, &mut tids)?;
@@ -471,10 +486,8 @@ pub(crate) unsafe fn slot_paths_exact(p_ptr: &CScopeParts, s: &CScopeSlot) -> Re
     let sc = p.cfg();
     let list_meas = p_ptr.list_meas;
     if p.excl_leaf >= 0 && unsafe { sift_pg_store_is_table(p.store_ptr()) } {
-        let phys = unsafe { sift_f2s_slot_phys(p_ptr, s, p.excl_leaf) };
-        let mut mode = SIFT_CMAP_DIRECT as i32;
-        unsafe { sift_pg_w5a_col_map_info(s.map.get(), p.excl_leaf, ptr::null_mut(), &mut mode, ptr::null_mut()) };
-        if phys < 0 || mode != SIFT_CMAP_DIRECT as i32 || !unsafe { sift_f2s_slot_leaf_exact(p_ptr, s, phys) } {
+        let phys = unsafe { s.column(p, p.excl_leaf)? }.direct_leaf();
+        if !unsafe { s.leaf_exact(p_ptr, phys)? } {
             return Ok(false);
         }
     }

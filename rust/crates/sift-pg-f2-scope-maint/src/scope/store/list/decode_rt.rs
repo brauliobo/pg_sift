@@ -4,7 +4,7 @@ use crate::f2::scope::common::SIFT_CHUNK_HAS_OVERFLOW;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::structs::{
     CChunkRef, CGranuleView, CRowBuf, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_str_codes,
-    sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_rowbuf_is_group, sift_pg_slot_leaf_exact,
+    sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_rowbuf_is_group,
 };
 use crate::scope::store::list::lineage::opt_some_slice;
 use crate::scope::store::list::lineage::{ListEnumLeafFfi, sift_rs_f2b_list_fold_granule, sift_rs_f2b_list_slab_row};
@@ -12,7 +12,7 @@ use crate::scope::store::list::meas_exec::{
     CSiftScopeListMeasures, sift_rs_f2b_list_entry_mask, sift_rs_f2b_list_find_slot, sift_rs_f2b_list_plan_decode_enums,
 };
 use crate::scope::store::list::meas_rt::{
-    for_each_matching_list, mm_from_c, phys_direct, sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact,
+    for_each_matching_list, mm_from_c, sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact,
 };
 use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
 use crate::scope::store::map_rows::sift_scope_dict_code;
@@ -61,8 +61,8 @@ unsafe fn decode_one_list(
     r: &mut SiftScopeRowsFullC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pphys = phys_direct(p, s, i32::from(m.parent_leaf))?;
-        let vphys = phys_direct(p, s, i32::from(m.val_leaf))?;
+        let pphys = s.column(p, i32::from(m.parent_leaf))?.direct_leaf();
+        let vphys = s.column(p, i32::from(m.val_leaf))?.direct_leaf();
         let store = p.f2_store();
         let vstore = (*(*store.schema).cols.add(usize::from(m.val_leaf))).store;
         let is_float = vstore == SIFT_COLS_F4 || vstore == SIFT_COLS_F8;
@@ -138,7 +138,7 @@ unsafe fn decode_one_list(
             cnull_vecs.resize_with(nel_u, || vec![false; n as usize]);
             cell_vecs.resize_with(nel_u, || vec![FromZeros::new_zeroed(); n as usize]);
             for k in 0..nel_u {
-                let ephys = phys_direct(p, s, i32::from(uniq_leaves[k]))?;
+                let ephys = s.column(p, i32::from(uniq_leaves[k]))?.direct_leaf();
                 el_ffi[k].phys = ephys;
                 el_ffi[k].target_code = [-2; SIFT_SCOPE_LIST_ENUM_MAX];
                 if ephys < 0 {
@@ -225,18 +225,17 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlo
     let mut res = true;
     unsafe {
         crate::pg_result(p_ptr.relation().as_ptr(), || {
-            let phys = phys_direct(p_ptr, s, leaf)?;
+            let phys = s.column(p_ptr, leaf)?.direct_leaf();
             if phys < 0 {
                 res = false;
                 return Ok(());
             }
-            let mut ex = false;
-            sift_pg_slot_leaf_exact(p_ptr, s, phys, &mut ex)?;
+            let ex = s.leaf_exact(p_ptr, phys)?;
             if ex {
                 res = true;
                 return Ok(());
             }
-            let exc = crate::scope::store::slot_rt::exceptions(p_ptr, s);
+            let exc = s.exceptions(p_ptr)?;
             let (mut part, mut gdir) = (ptr::null_mut::<sift_pg_col::host::types::CSiftPart>(), ptr::null::<c_void>());
             for ex_e in exc {
                 if i32::from(ex_e.col) == phys {
@@ -266,11 +265,8 @@ pub(crate) unsafe fn sift_f2s_list_part_exact(p_ptr: &CScopeParts, s: &CScopeSlo
             if !res {
                 return Ok(());
             }
-            let pphys = phys_direct(p_ptr, s, i32::from(m.parent_leaf))?;
-            let mut pe = false;
-            if pphys >= 0 {
-                sift_pg_slot_leaf_exact(p_ptr, s, pphys, &mut pe)?;
-            }
+            let pphys = s.column(p_ptr, i32::from(m.parent_leaf))?.direct_leaf();
+            let pe = s.leaf_exact(p_ptr, pphys)?;
             if pphys < 0 || !pe || !sift_f2s_leaf_path_exact(p_ptr, s, i32::from(m.val_leaf)) {
                 res = false;
                 return Ok(());

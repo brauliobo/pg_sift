@@ -5,8 +5,7 @@ use crate::host::sift_dset_filter_pick;
 pub(crate) use crate::scope::store::abi::CScopeLeafStats;
 use crate::scope::store::cfg::maps::{kept, sift_f2s_measure_cuts, sift_f2s_measure_option};
 use crate::scope::store::cfg::structs::{
-    CBuildSharedCodecs, CF2Store, CScopeCfgFull, sift_pg_def_map_key, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
-    sift_pg_slot_phys_direct,
+    CBuildSharedCodecs, CF2Store, CScopeCfgFull, sift_pg_def_map_key, sift_pg_part_dict_load,
 };
 use crate::scope::store::list::meas_exec::{
     CSiftScopeListMeasures, ListColMetaFfi, ListP1ColFfi, sift_rs_f2b_list_entry_mask, sift_rs_f2b_list_reads,
@@ -232,12 +231,6 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
         ok
     }
 }
-#[inline]
-pub(crate) unsafe fn phys_direct(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> Result<i32, sift_host::SiftError> {
-    let mut ph = -1i32;
-    unsafe { sift_pg_slot_phys_direct(p, s, leaf, true, &mut ph)? };
-    Ok(ph)
-}
 struct CursorListInferHost<'a>(&'a mut CScopeCursor);
 impl ListInferHost for CursorListInferHost<'_> {
     type Error = SiftError;
@@ -247,13 +240,12 @@ impl ListInferHost for CursorListInferHost<'_> {
             let p = &*p_ptr;
             let s = &p.slots()[0];
             let part = s.open_part(&*p_ptr)?.as_ptr();
-            let pphys = phys_direct(&*p_ptr, s, i32::from(parent))?;
-            let vphys = phys_direct(&*p_ptr, s, i32::from(val))?;
+            let pphys = s.column(&*p_ptr, i32::from(parent))?.direct_leaf();
+            let vphys = s.column(&*p_ptr, i32::from(val))?.direct_leaf();
             let mut pv_exact = pphys >= 0 && vphys >= 0;
             if pv_exact {
-                let (mut pe, mut ve) = (false, false);
-                sift_pg_slot_leaf_exact(&*p_ptr, s, pphys, &mut pe)?;
-                sift_pg_slot_leaf_exact(&*p_ptr, s, vphys, &mut ve)?;
+                let pe = s.leaf_exact(&*p_ptr, pphys)?;
+                let ve = s.leaf_exact(&*p_ptr, vphys)?;
                 pv_exact = pe && ve;
             }
             let part_ncols = ((*part).hdr().ncols) as usize;
@@ -261,13 +253,12 @@ impl ListInferHost for CursorListInferHost<'_> {
                 if ec.bad {
                     continue;
                 }
-                let ephys = phys_direct(&*p_ptr, s, i32::from(ec.leaf))?;
+                let ephys = s.column(&*p_ptr, i32::from(ec.leaf))?.direct_leaf();
                 if pphys < 0 || ephys < 0 {
                     ec.bad = true;
                     continue;
                 }
-                let mut e_exact = false;
-                sift_pg_slot_leaf_exact(&*p_ptr, s, ephys, &mut e_exact)?;
+                let e_exact = s.leaf_exact(&*p_ptr, ephys)?;
                 if !pv_exact || !e_exact {
                     ec.exact = false;
                 }
@@ -381,8 +372,8 @@ pub(crate) unsafe fn sift_f2s_lists_want(
 ) {
     unsafe {
         for_each_matching_list(p_ptr, list_mask, |m| {
-            let pphys = phys_direct(p_ptr, s, i32::from(m.parent_leaf))?;
-            let vphys = phys_direct(p_ptr, s, i32::from(m.val_leaf))?;
+            let pphys = s.column(p_ptr, i32::from(m.parent_leaf))?.direct_leaf();
+            let vphys = s.column(p_ptr, i32::from(m.val_leaf))?.direct_leaf();
             if pphys < 0 || vphys < 0 {
                 return Ok(());
             }
@@ -390,7 +381,7 @@ pub(crate) unsafe fn sift_f2s_lists_want(
             want[vphys as usize] = true;
             for e in 0..usize::from(m.nenums).min(m.enums.len()) {
                 if list_mask.test(u32::from(m.enums[e].slot)) {
-                    let ephys = phys_direct(p_ptr, s, i32::from(m.enums[e].leaf))?;
+                    let ephys = s.column(p_ptr, i32::from(m.enums[e].leaf))?.direct_leaf();
                     if ephys >= 0 {
                         want[ephys as usize] = true;
                     }

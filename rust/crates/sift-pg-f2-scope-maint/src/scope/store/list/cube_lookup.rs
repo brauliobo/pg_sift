@@ -6,9 +6,7 @@ use crate::f2::preagg::pdl::lookup_ddl::{sift_list_lookup_option, sift_list_look
 use crate::f2::preagg::pdl::lookup_probe::sift_derived_cache_probe;
 use crate::preagg::lookup::orch::CDerivedListCache;
 use crate::preagg::pdl::abi::CPdlDerivedOptions;
-use crate::scope::store::cfg::structs::{
-    CF2Store, CGranuleView, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_slot_phys_direct,
-};
+use crate::scope::store::cfg::structs::{CF2Store, CGranuleView, sift_pg_granule_ints, sift_pg_granule_strs};
 use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR};
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::structs::CScopeParts;
@@ -212,8 +210,7 @@ impl SlcLookupState {
             let (fks, fk_nulls) = if self.fk_leaf == member_leaf {
                 (mem.to_vec(), mn.to_vec())
             } else {
-                let mut fp = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s, self.fk_leaf, false, &mut fp)?;
+                let fp = s.column(p_ptr, self.fk_leaf)?.physical;
                 if fp < 0 {
                     return Ok(None);
                 }
@@ -224,8 +221,7 @@ impl SlcLookupState {
             };
             let mut bypass = vec![false; nr];
             if self.bypass_leaf >= 0 {
-                let mut bp = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s, self.bypass_leaf, false, &mut bp)?;
+                let bp = s.column(p_ptr, self.bypass_leaf)?.physical;
                 if bp < 0 {
                     return Ok(None);
                 }

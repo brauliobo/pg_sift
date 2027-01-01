@@ -7,7 +7,7 @@ use crate::scope::store::Phase;
 use crate::scope::store::abi::CScopeDimPlan;
 use crate::scope::store::cfg::structs::{
     CGranuleView, CRowBuf, sift_pg_granule_ints, sift_pg_granule_str_codes, sift_pg_granule_strs,
-    sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
+    sift_pg_rowbuf_is_group,
 };
 use crate::scope::store::dims::ent_slot::{decode_flags, sift_rs_f2b_dim_slab_dict_exact};
 use crate::scope::store::dims::rt::{
@@ -43,8 +43,7 @@ unsafe fn for_each_selected_dim(
                     continue;
                 }
                 let desc = &sc.dim_desc[d];
-                let mut phys = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s, i32::from(desc.leaf), false, &mut phys)?;
+                let phys = s.column(p_ptr, i32::from(desc.leaf))?.physical;
                 f(d, desc, phys)?;
             }
             Ok(())
@@ -66,8 +65,7 @@ pub(crate) unsafe fn sift_f2s_dims_want(p_ptr: &CScopeParts, s: &CScopeSlot, dim
                 -1
             };
             if extra_leaf >= 0 {
-                let mut pphys = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s, extra_leaf, false, &mut pphys)?;
+                let pphys = s.column(p_ptr, extra_leaf)?.physical;
                 if pphys >= 0 {
                     want[pphys as usize] = true;
                 }
@@ -221,7 +219,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     let pleaf = doc_present_leaf(store, i32::from(desc.leaf));
                     let mut pphys = -1i32;
                     if pleaf >= 0 {
-                        sift_pg_slot_phys_direct(p_ptr, s, pleaf, false, &mut pphys)?;
+                        pphys = s.column(p_ptr, pleaf)?.physical;
                     }
                     let mut pnl = Vec::new();
                     if pphys >= 0 {
@@ -237,7 +235,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     let parent = i32::from((*(*store.schema).cols.add(usize::from(desc.leaf as u16))).parent);
                     let mut pphys = -1i32;
                     if parent >= 0 {
-                        sift_pg_slot_phys_direct(p_ptr, s, parent, false, &mut pphys)?;
+                        pphys = s.column(p_ptr, parent)?.physical;
                     }
                     if pphys < 0 {
                         return Ok(());

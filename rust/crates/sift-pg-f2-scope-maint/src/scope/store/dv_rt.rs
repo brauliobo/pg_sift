@@ -1,9 +1,9 @@
 use super::hot_cache::CSiftScopeNeedMask;
 use super::query_rt::{
     SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, rmask_want, rmask_want_span,
-    sift_pg_over_decode_rows, sift_pg_over_dv_meta_excludes, sift_pg_over_rowset_append_rows,
-    sift_pg_over_rowset_finish, sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl,
-    sift_pg_over_slot_gdir, sift_pg_part_swap_read_page, sift_pg_xs_add_gone,
+    sift_pg_over_decode_rows, sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish,
+    sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl, sift_pg_over_slot_gdir,
+    sift_pg_part_swap_read_page, sift_pg_xs_add_gone,
 };
 use super::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlot};
 use crate::c::sift_host_free;
@@ -13,6 +13,23 @@ use crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord;
 use crate::f2::cube::topk::{sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_nmonths};
 
 use core::ptr;
+
+impl CScopeParts {
+    pub(crate) fn dv_excludes(&self, slot: &CScopeSlot, span: super::caches::CSiftScopeSpan) -> bool {
+        let d = &slot.d;
+        if span.all || d.section_flags & 16 == 0 {
+            return false;
+        }
+        if d.dv_nrows == 0 {
+            return true;
+        }
+        let sc = self.cfg();
+        d.col_delta_blk == super::INVALID_BLOCK_NUMBER
+            && sc.time_leaf >= 0
+            && self.store().spec.time_cols[0] - 1 == sc.time_leaf
+            && !super::over::exec::sift_rs_f2b_span_meets_scaled(span, d.dv_time_min, d.dv_time_max, sc.time_unit)
+    }
+}
 
 /* ---- DV entry / slot_dirty / gone orchestration ---- */
 pub(crate) unsafe fn sift_f2b_hook_dv_entry_rows(e_ptr: &CScopeDvDeltaEntry, out_ptr: &mut SiftScopeRowsFullC) {
@@ -182,9 +199,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
         }
         let mut out = Vec::new();
         if !s.unseen.get() && !p.need_summary_excl {
-            let mut excl = false;
-            sift_pg_over_dv_meta_excludes(p, s, &p.gone_span.get(), &mut excl)?;
-            if !excl {
+            if !p.dv_excludes(s, p.gone_span.get()) {
                 sift_pg_over_slot_dv(p, s)?;
                 let dv = s.dv.get();
                 if !dv.is_null() {

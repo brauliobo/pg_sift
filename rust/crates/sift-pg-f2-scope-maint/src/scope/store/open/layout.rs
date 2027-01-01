@@ -11,7 +11,6 @@ use super::super::cfg::structs::{
 use super::super::cow::api::sift_f2_scope_open_ref;
 use super::super::dims::lin_rt::dims_layout;
 use super::super::dims::rt::sift_f2s_dim_reads;
-use super::super::io_api::sift_scope_plan_synopsis_fill_layout;
 use super::super::list::cube::sift_rs_f2b_list_cube_layout;
 use super::super::list::meas_exec::CSiftScopeListMeasures;
 use super::super::list::meas_rt::{sift_f2s_list_reads, sift_f2s_lists_buckets_match, sift_f2s_lists_of};
@@ -21,6 +20,7 @@ use super::super::pg::{
     sift_pg_w4_scope_ready_check,
 };
 use super::super::pg_leaf::sift_pg_bms_add_member;
+use super::super::plan_synopsis::sift_rs_f2b_plan_synopsis_fill_layout;
 use super::super::rt::scope_root_at;
 use super::super::storage_rt::storage_ref;
 use super::super::types::{
@@ -351,17 +351,8 @@ impl LayoutReader<'_> {
         read
     }
     fn read_synopsis(&mut self) -> Result<bool, SiftError> {
-        unsafe {
-            pg_try_copy(|| {
-                sift_scope_plan_synopsis_fill_layout(
-                    self.rel,
-                    self.owner,
-                    self.store,
-                    self.cfg.time_leaf,
-                    &mut self.stored,
-                )
-            })
-        }
+        let store = unsafe { &*ptr::from_ref(self.store).cast::<sift_pg_table::types::CSiftF2Store>() };
+        sift_rs_f2b_plan_synopsis_fill_layout(self.rel, self.owner, store, self.cfg.time_leaf, &mut self.stored)
     }
     /// The reference to the summary and the plan of the relation that stores it.
     fn reference(&self) -> Result<(*const CSiftManifestScopeRef, *const u8), SiftError> {

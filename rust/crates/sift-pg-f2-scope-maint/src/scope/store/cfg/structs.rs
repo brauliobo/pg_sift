@@ -10,9 +10,8 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_granule_tags_exact, sift_pg_list_append_int,
     sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len, sift_pg_list_meas_slots,
     sift_pg_mm_sort_begin, sift_pg_mm_sort_put_rec, sift_pg_part_dict_load, sift_pg_preagg_part_open,
-    sift_pg_rel_is_index, sift_pg_rowbuf_is_group, sift_pg_scope_spec_at, sift_pg_slot_leaf_exact,
-    sift_pg_slot_phys_direct, sift_pg_store_is_table, sift_pg_unsupported_member_err, sift_pg_utf8_valid,
-    sift_pg_view_open_project,
+    sift_pg_rel_is_index, sift_pg_rowbuf_is_group, sift_pg_scope_spec_at, sift_pg_store_is_table,
+    sift_pg_unsupported_member_err, sift_pg_utf8_valid, sift_pg_view_open_project,
 };
 /// Exact C ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
 pub(crate) use crate::shared::CBuildSharedCodecs;

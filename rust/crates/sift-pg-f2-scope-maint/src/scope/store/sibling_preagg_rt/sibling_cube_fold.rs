@@ -3,9 +3,7 @@ use super::super::sibling_preagg::{PreaggGranWireFfi, sift_rs_f2b_preagg_decode_
 use super::super::structs::{CScopeParts, CScopeSlot};
 use super::*;
 use crate::f2::cube::abi::SiftScopePreaggCellC;
-use crate::scope::store::cfg::structs::{
-    CPartDict, sift_pg_part_dict_load, sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
-};
+use crate::scope::store::cfg::structs::{CPartDict, sift_pg_part_dict_load};
 use crate::scope::store::dims::decode_rt::sift_f2s_dim_canon_str;
 use crate::scope::store::pg::sift_pg_w4_derived_granule_span;
 use crate::scope::store::pg::{
@@ -25,14 +23,11 @@ pub(super) unsafe fn leaf_direct_exact(
     leaf: i32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut ph = -1i32;
-        sift_pg_slot_phys_direct(p, s, leaf, false, &mut ph)?;
+        let ph = s.column(p, leaf)?.physical;
         if ph != leaf {
             return Ok(false);
         }
-        let mut ex = false;
-        sift_pg_slot_leaf_exact(p, s, leaf, &mut ex)?;
-        Ok(ex)
+        s.leaf_exact(p, leaf)
     }
 }
 pub(super) unsafe fn slot_leaves_direct_exact(

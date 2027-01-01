@@ -1,7 +1,7 @@
 //! Adds the parts a summary names to the parts of a read.
 use super::super::bridge_rt::{BridgeDeletes, BridgedPart, sift_f2s_bridge_deletes, sift_f2s_bridge_lookup};
 use super::super::pg::{pg_try_copy, sift_pg_w5b_pdel_idx_build};
-use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_store_time_cols};
+use super::super::slot_abi::CPlanSnapshot;
 use super::super::structs::CScopeParts;
 use super::super::structs::CScopeSlot;
 use super::bridge_read::{BridgeRead, UnnamedPart};
@@ -109,13 +109,8 @@ impl Resolver<'_> {
     }
     /// Whether a value changed the time of a row in place, so that zones cannot skip parts.
     fn time_dirty(&self) -> bool {
-        let (mut first, mut second, mut time_col) = (0, 0, 0);
-        // SAFETY: `p` holds the open store and the configuration of the read.
-        let time_leaf = unsafe {
-            let store = self.p.store_ptr().cast();
-            sift_pg_w5a_store_time_cols(store, &mut first, &mut second, &mut time_col);
-            self.p.cfg().time_leaf
-        };
+        let [first, second] = self.p.store().spec.time_cols;
+        let time_leaf = self.p.cfg().time_leaf;
         let flag = match time_leaf + 1 {
             col if col == first => Some(SIFT_CDLA_DIRTY_TIME0),
             col if col == second => Some(SIFT_CDLA_DIRTY_TIME1),

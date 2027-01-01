@@ -19,7 +19,7 @@ use crate::scope::store::stats_test::{
 use crate::scope::store::unnamed::with_xs;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
-use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, PgList};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_col::host::types;
@@ -511,62 +511,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_col_meta_manifest_version(rel: *mut HostRel) -> u64 => reads::sift_f2s_pg_col_meta_read_col_meta_manifest_version(rel.cast());
     pub(crate) sift_pg_col_meta_compat_flags(rel: *mut HostRel) -> u64 => reads::sift_f2s_pg_col_meta_read_col_meta_compat_flags(rel.cast());
     pub(crate) sift_pg_col_meta_high_water(rel: *mut HostRel) -> u32 => reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel.cast()) as u32;
-}
-pub(crate) unsafe fn sift_pg_rel_and_store_meta(
-    rel: &HostRel,
-    store: *const c_void,
-    loc_out: *mut CRelFileLocator,
-    schema_hash_out: &mut u64,
-    tbl_schema_hash_out: &mut u32,
-    is_table_out: &mut bool,
-    ncols_out: &mut i32,
-    cols_out: &mut *const CSiftColDef,
-) {
-    let mut a_i0: i64 = 0;
-    let mut a_p3 = core::ptr::null_mut();
-    let mut a_u1: u64 = 0;
-    let mut a_u2: u64 = 0;
-    let mut a_u3: u64 = 0;
-    unsafe {
-        reads::sift_f2s_pg_rel_and_store_meta(
-            rel.as_ptr().cast(),
-            store.cast(),
-            loc_out.cast(),
-            &raw mut a_i0,
-            &raw mut a_p3,
-            &raw mut a_u1,
-            &raw mut a_u2,
-            &raw mut a_u3,
-        );
-        *schema_hash_out = a_u1;
-        *tbl_schema_hash_out = a_u2 as u32;
-        *is_table_out = a_u3 != 0;
-        *ncols_out = a_i0 as i32;
-        *cols_out = a_p3.cast();
-    }
-}
-pub(crate) unsafe fn sift_pg_w5a_store_time_cols(
-    store: *const CF2Store,
-    tc0: &mut i32,
-    tc1: &mut i32,
-    time_col_out: &mut i32,
-) {
-    let mut a_i0: i64 = 0;
-    let mut a_i1: i64 = 0;
-    let mut a_i2: i64 = 0;
-    let mut a_p0 = core::ptr::null_mut();
-    unsafe {
-        reads::sift_f2s_pg_w5a_store_time_cols(
-            store.cast(),
-            &raw mut a_i0,
-            &raw mut a_i1,
-            &raw mut a_i2,
-            &raw mut a_p0,
-        );
-        *tc0 = a_i0 as i32;
-        *tc1 = a_i1 as i32;
-        *time_col_out = a_i2 as i32;
-    }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_store_f2_rel(store: *const CF2Store, out: *mut c_void) {

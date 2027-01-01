@@ -7,8 +7,7 @@ use crate::scope::store::absorb::sift_rs_f2b_exclude_absorbed;
 use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_kept;
 use crate::scope::store::cfg::structs::{
     CF2Store, CGranuleView, CScopeCfgFull, sift_pg_build_set_list_cube, sift_pg_def_map_key, sift_pg_granule_f8,
-    sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_granule_tags_exact, sift_pg_slot_phys_direct,
-    sift_pg_view_open_project,
+    sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_granule_tags_exact, sift_pg_view_open_project,
 };
 use crate::scope::store::list::cube::{
     CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
@@ -231,8 +230,7 @@ unsafe fn slc_scan_grp(
     gdims: Option<&GranuleDimValues>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut pp = -1i32;
-        sift_pg_slot_phys_direct(p, s, i32::from(g.parent_leaf), false, &mut pp)?;
+        let pp = s.column(p, i32::from(g.parent_leaf))?.physical;
         if pp < 0 {
             cubes.invalidate(gi);
             return Ok(());
@@ -243,7 +241,7 @@ unsafe fn slc_scan_grp(
             [(&g.str_leaf[..usize::from(g.nstr)], &mut sp[..]), (&g.val_leaf[..usize::from(g.nval)], &mut vp[..])]
         {
             for (j, &leaf) in leaves.iter().enumerate() {
-                sift_pg_slot_phys_direct(p, s, i32::from(leaf), false, &mut dst[j])?;
+                dst[j] = s.column(p, i32::from(leaf))?.physical;
                 if dst[j] < 0 {
                     cubes.invalidate(gi);
                     return Ok(());
@@ -440,11 +438,11 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 let s = &p.slots()[0];
                 let lim = end.min(s.base + s.ng);
                 let part_ptr = s.open_part(&*p_ptr)?.as_ptr();
-                let (mut mp, mut tp, mut ep) = (-1i32, -1i32, -1i32);
-                sift_pg_slot_phys_direct(&*p_ptr, s, cfg.member_leaf, false, &mut mp)?;
-                sift_pg_slot_phys_direct(&*p_ptr, s, cfg.time_leaf, false, &mut tp)?;
+                let mut ep = -1i32;
+                let mp = s.column(&*p_ptr, cfg.member_leaf)?.physical;
+                let tp = s.column(&*p_ptr, cfg.time_leaf)?.physical;
                 if excl_leaf >= 0 {
-                    sift_pg_slot_phys_direct(&*p_ptr, s, excl_leaf, false, &mut ep)?;
+                    ep = s.column(&*p_ptr, excl_leaf)?.physical;
                 }
                 s.end.set(lim - s.base);
                 if mp >= 0 && tp >= 0 {

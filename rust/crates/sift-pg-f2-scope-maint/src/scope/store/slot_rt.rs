@@ -3,8 +3,7 @@ use super::scratch::HeaderBatch;
 use super::slot_abi::{
     CGranViewWrap, SiftScopeRowsFullC, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_corrupt,
     sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_part_granule_hdrlen, sift_pg_w5a_part_read_granule_into,
-    sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_read_section, sift_pg_w5a_part_section,
-    sift_pg_w5a_scope_build_em_live, slot_part_open,
+    sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_section, sift_pg_w5a_scope_build_em_live, slot_part_open,
 };
 use super::slot_meta_rt::sift_f2s_slot_gdesc;
 use super::structs::{CScopeParts, CScopeSlot};
@@ -21,12 +20,11 @@ use sift_f2_scope_store::ent_slot_alg::bisect_slot_range;
 
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::pg::sift_pg_w4_granule_open_part;
-use crate::scope::store::types::sift_pg_rel_locator_copy;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
-use sift_abi::ffi::{CByteRange, CRelFileLocator, CSiftGranuleDesc};
+use sift_abi::ffi::{CByteRange, CSiftGranuleDesc};
 use sift_f2_scope_store::dims_slot_ent_exec::plan_header_batch;
 use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
 use sift_host::SiftError;
@@ -168,60 +166,61 @@ impl CScopeParts {
         Ok(slot)
     }
 }
-pub(crate) unsafe fn exceptions<'a>(p_ptr: &'a CScopeParts, s: &'a CScopeSlot) -> &'a [CVariantExcSummary] {
-    unsafe {
-        if (s.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
+impl CScopeSlot {
+    fn no_exceptions(&self) -> bool {
+        self.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC)
             == SIFT_PART_DESC_KNOWN_SECTIONS
-        {
-            return &[];
-        }
-        if !s.exc_read.get() {
-            let part = slot_part_open(p_ptr, s);
-            let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-            let (rel, mcxt) = (p_ptr.relation().as_ptr(), p_ptr.cx);
-            crate::pg_result(rel, || {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-                sift_pg_w5a_part_read_section(
-                    sift_pg_base::pg::held(rel),
-                    &mut *part,
-                    SEC_VARIANT_EXC,
-                    &mut raw,
-                    &mut len,
-                )
-            });
-            s.exc.set(raw.cast());
-            s.nexc.set(if raw.is_null() { 0 } else { (len / (size_of::<CVariantExcSummary>() as u64)) as u32 });
-            s.exc_read.set(true);
-        }
-        opt_slice(s.exc.get(), s.nexc.get() as usize)
     }
-}
-pub(crate) unsafe fn sift_f2s_slot_leaf_exact(p_ptr: &CScopeParts, s: &CScopeSlot, phys: i32) -> bool {
-    unsafe {
+
+    pub(crate) unsafe fn exceptions<'a>(&'a self, p: &'a CScopeParts) -> Result<&'a [CVariantExcSummary], SiftError> {
+        if self.no_exceptions() {
+            return Ok(&[]);
+        }
+        unsafe {
+            if let Some(entries) = self.exc.get() {
+                return Ok(entries.as_ref());
+            }
+            let part = self.open_part(p)?;
+            let view =
+                PartViewRef::from_ptr(part.as_ptr()).ok_or_else(|| SiftError::invariant("The part is not open."))?;
+            let entries = if let Some(section) = view.section(SEC_VARIANT_EXC) {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
+                let bytes = &*section.read(p.relation())?.into_raw();
+                // SAFETY: the context owns the allocation and each field is an unsigned integer.
+                let (prefix, records, suffix) = bytes.align_to::<CVariantExcSummary>();
+                if !prefix.is_empty() || !suffix.is_empty() {
+                    return Err(SiftError::corrupt_data("invalid scope variant exception records"));
+                }
+                records
+            } else {
+                &[]
+            };
+            self.exc.set(Some(core::ptr::NonNull::from(entries)));
+            Ok(entries)
+        }
+    }
+
+    pub(crate) unsafe fn leaf_exact(&self, p: &CScopeParts, phys: i32) -> Result<bool, SiftError> {
         if phys < 0 {
-            return false;
+            return Ok(false);
         }
-        if (s.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
-            == SIFT_PART_DESC_KNOWN_SECTIONS
-        {
-            return true;
+        if self.no_exceptions() {
+            return Ok(true);
         }
-        if (s.d.section_flags & SIFT_PART_DESC_EXACT_MASK) != 0 && phys < 64 {
-            return ((s.d.variant_exact_mask >> phys) & 1) != 0;
+        if self.d.section_flags & SIFT_PART_DESC_EXACT_MASK != 0 && phys < 64 {
+            return Ok((self.d.variant_exact_mask >> phys) & 1 != 0);
         }
-        let mut loc = CRelFileLocator::default();
-        sift_pg_rel_locator_copy(p_ptr.relation().as_ptr(), &mut loc);
+        let loc = sift_pg_base::pg::RelFields::locator(p.relation());
         if phys < 64
-            && let Some(mask) = sift_scope_exact_cache_get(&loc, s.part_gen)
+            && let Some(mask) = sift_scope_exact_cache_get(&loc, self.part_gen)
         {
-            return ((mask >> phys) & 1) != 0;
+            return Ok((mask >> phys) & 1 != 0);
         }
-        let (mask, exact) = sift_f2_scope_store::slot_dims::compute_exact_mask(
-            exceptions(p_ptr, s).iter().map(|e| e.col as u32),
-            phys as u32,
-        );
-        sift_scope_exact_cache_put(&loc, s.part_gen, mask);
-        exact
+        let entries = unsafe { self.exceptions(p)? };
+        let (mask, exact) =
+            sift_f2_scope_store::slot_dims::compute_exact_mask(entries.iter().map(|e| e.col as u32), phys as u32);
+        sift_scope_exact_cache_put(&loc, self.part_gen, mask);
+        Ok(exact)
     }
 }
 unsafe fn read_headers(p: &CScopeParts, s: &CScopeSlot, g: u32, hdrlen: u32) {

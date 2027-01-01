@@ -5,12 +5,11 @@ use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_part_read_sec_bytes};
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use super::sibling_preagg_rt::CPreaggPart;
 use super::slot_abi::{
-    CPlanSnapshot, CSiftZone, sift_pg_w5a_build_col_map, sift_pg_w5a_col_map_info, sift_pg_w5a_corrupt,
-    sift_pg_w5a_dv_granule, sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_note_window,
-    sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_read_nonnull_rows,
-    sift_pg_w5a_part_section, sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
+    CPlanSnapshot, CSiftZone, sift_pg_w5a_build_col_map, sift_pg_w5a_corrupt, sift_pg_w5a_dv_granule,
+    sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check,
+    sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_section,
+    sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
 };
-use super::slot_rt::sift_f2s_slot_leaf_exact;
 use super::structs::{CScopeDvGran, CScopeExcl, CScopeParts, CScopeSlot};
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::f2::consts::{SEC_GRANULE_DIR, SEC_ZONES, SIFT_GDESC_PREAGG_SKIP, SIFT_SMETA_L2_ONLY, SLOT_BATCH_MAX_GRANS};
@@ -212,7 +211,7 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
         let mut m_idx = [0i32; 128];
         for m in 0..nm {
             let ph = sift_f2s_slot_phys(p, s, sc.meas_leaf[m]);
-            if ph < 0 || !sift_f2s_slot_leaf_exact(p, s, ph) {
+            if !crate::pg_result_val(Some(p.relation()), || s.leaf_exact(p, ph)) {
                 return false;
             }
             sphys[m] = ph;
@@ -334,22 +333,46 @@ pub(crate) unsafe fn granule_window<'a>(p_ptr: &CScopeParts, s: &'a CScopeSlot, 
     }
     unsafe { &opt_slice(s.gdir.get(), s.count.get() as usize)[(g - s.first.get()) as usize..] }
 }
-pub(crate) unsafe fn sift_f2s_slot_phys(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32) -> i32 {
-    unsafe {
-        if !s.map_read.get() {
-            let part = slot_part_open(p_ptr, s);
-            let mut mp = ptr::null_mut();
-            let (rel, store, mcxt) = (p_ptr.relation().as_ptr(), p_ptr.store_ptr(), p_ptr.cx);
-            crate::pg_result(rel, || {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-                sift_pg_w5a_build_col_map(store.cast(), sift_pg_base::pg::held(rel), part, &mut mp)
-            });
-            s.map.set(mp);
-            s.map_read.set(true);
+pub(crate) unsafe fn sift_f2s_slot_phys(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> i32 {
+    unsafe { crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).physical }
+}
+pub(crate) struct MappedScopeLeaf {
+    pub(crate) physical: i32,
+    pub(crate) direct: bool,
+    pub(crate) missing_null: bool,
+}
+impl MappedScopeLeaf {
+    pub(crate) fn direct_leaf(&self) -> i32 {
+        if self.direct { self.physical } else { -1 }
+    }
+}
+impl CScopeSlot {
+    pub(crate) unsafe fn column(&self, p: &CScopeParts, leaf: i32) -> Result<MappedScopeLeaf, sift_host::SiftError> {
+        if !self.map_read.get() {
+            unsafe {
+                let part = self.open_part(p)?;
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
+                self.map.set(sift_pg_w5a_build_col_map(p.store(), p.relation(), part.as_ref())?);
+            }
+            self.map_read.set(true);
         }
-        let mut phys = leaf;
-        sift_pg_w5a_col_map_info(s.map.get(), leaf, &mut phys, ptr::null_mut(), ptr::null_mut());
-        phys
+        let Some(map) = self.map.get() else {
+            return Ok(MappedScopeLeaf { physical: leaf, direct: true, missing_null: false });
+        };
+        // SAFETY: the map and its three cur_ncols arrays live in the parts context.
+        unsafe {
+            let map = map.as_ref();
+            let i = leaf as usize;
+            let n = usize::from(map.cur_ncols);
+            if i >= n {
+                return Err(sift_host::SiftError::invariant("scope: column outside part map"));
+            }
+            Ok(MappedScopeLeaf {
+                physical: i32::from(opt_slice(map.phys_col, n)[i]),
+                direct: opt_slice(map.mode, n)[i] == crate::f2::scope::common::SIFT_CMAP_DIRECT as i32,
+                missing_null: opt_slice(map.missing_null, n)[i],
+            })
+        }
     }
 }
 unsafe fn slot_col_zones(p_ptr: &CScopeParts, s: &CScopeSlot, phys: i32) -> *mut CSiftZone {
@@ -399,10 +422,8 @@ unsafe fn slot_col_zones(p_ptr: &CScopeParts, s: &CScopeSlot, phys: i32) -> *mut
         *s.zones.get().add(phys as usize)
     }
 }
-unsafe fn missing_zone(p_ptr: &CScopeParts, s: &CScopeSlot, leaf: i32, g: u32) -> CSiftZone {
+unsafe fn missing_zone(p_ptr: &CScopeParts, s: &CScopeSlot, mn: bool, g: u32) -> CSiftZone {
     unsafe {
-        let mut mn = false;
-        sift_pg_w5a_col_map_info(s.map.get(), leaf, ptr::null_mut(), ptr::null_mut(), &mut mn);
         CSiftZone {
             lo_bits: 0,
             hi_bits: 0,
@@ -417,12 +438,13 @@ pub(crate) unsafe fn sift_f2s_slot_zone(p_ptr: &CScopeParts, s: &CScopeSlot, lea
         if !sc.mem.is_null() && leaf == sc.member_leaf {
             return CSiftZone { lo_bits: 0, hi_bits: 0, nnull: 0, flags: SIFT_ZONE_NONE };
         }
-        let phys = sift_f2s_slot_phys(p_ptr, s, leaf);
+        let col = crate::pg_result_val(Some(p_ptr.relation()), || s.column(p_ptr, leaf));
+        let phys = col.physical;
         if !s.scan.is_null() {
             let _ = sift_f2s_slot_gdesc(p_ptr, s, g);
         }
         if phys < 0 {
-            missing_zone(p_ptr, s, leaf, g)
+            missing_zone(p_ptr, s, col.missing_null, g)
         } else {
             let first = s.first.get();
             *slot_col_zones(p_ptr, s, phys).add((g - first) as usize)
@@ -437,7 +459,8 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p: &CScopeParts, s: &CScopeSlot) -> bool
         if s.excl_zones.get().is_null() {
             let part = slot_part_open(p, s);
             let part_ng = (*part).hdr().ngranules;
-            let phys = sift_f2s_slot_phys(p, s, p.excl_leaf);
+            let col = crate::pg_result_val(Some(p.relation()), || s.column(p, p.excl_leaf));
+            let phys = col.physical;
             if phys >= 0 {
                 s.excl_zones.set(slot_col_zones(p, s, phys));
             } else {
@@ -460,7 +483,7 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p: &CScopeParts, s: &CScopeSlot) -> bool
                 });
                 let excl_zones_s = sift_pg_base::guard::opt_slice_mut(s.excl_zones.get(), (part_ng) as usize);
                 for g in 0..part_ng {
-                    excl_zones_s[g as usize] = missing_zone(p, s, p.excl_leaf, g);
+                    excl_zones_s[g as usize] = missing_zone(p, s, col.missing_null, g);
                 }
             }
             let nnull: u64 = (0..part_ng as usize).map(|g| u64::from((*s.excl_zones.get().add(g)).nnull)).sum();

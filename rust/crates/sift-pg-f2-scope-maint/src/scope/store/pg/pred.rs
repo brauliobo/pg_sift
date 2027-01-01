@@ -3,9 +3,8 @@ use crate::scope::store::cfg::maps;
 use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_predicate_col;
 use crate::scope::store::cfg::structs::{CChunkRef, CGranuleView, CScopeCfgFull};
 use crate::scope::store::map_cells::CSiftScopeMapMeasure;
-use crate::scope::store::pg::phase_stats::{sift_pg_col_value_lanes, sift_pg_store_is_table, sift_pg_w5a_col_map_info};
+use crate::scope::store::pg::phase_stats::{sift_pg_col_value_lanes, sift_pg_store_is_table};
 use crate::scope::store::pg::{pg_alloc_copy, pg_try_copy, reads, storage};
-use crate::scope::store::slot_meta_rt::sift_f2s_slot_phys;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::CColView;
 use core::ffi::{CStr, c_char, c_void};
@@ -133,12 +132,8 @@ impl CScopeParts {
     unsafe fn stored_column(&self, slot: &CScopeSlot, leaf: i32) -> Result<i32, SiftError> {
         // SAFETY: the caller answers for the slot.
         unsafe {
-            let column = pg_try_copy(|| sift_f2s_slot_phys(self, slot, leaf))?;
-            let mut mode = 0;
-            if !slot.map.get().is_null() {
-                sift_pg_w5a_col_map_info(slot.map.get(), leaf, ptr::null_mut(), &mut mode, ptr::null_mut());
-            }
-            if column < 0 || mode != 0 { Err(self.refused("column", leaf)) } else { Ok(column) }
+            let column = slot.column(self, leaf)?.direct_leaf();
+            if column < 0 { Err(self.refused("column", leaf)) } else { Ok(column) }
         }
     }
 }

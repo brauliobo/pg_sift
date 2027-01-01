@@ -1,21 +1,18 @@
 pub mod scan;
 pub mod v3;
 use crate::f2::cube::abi::{SiftScopePairMapC, SiftScopeReadMaskC};
-use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::ent_rt::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, decode_sel};
 use crate::scope::store::list::lineage::opt_some_slice;
 use crate::scope::store::over::core::CSiftF2sSink;
-use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::phase_stats::sift_pg_w5a_store_time_cols;
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::slot_abi::CGranViewWrap;
 use crate::scope::store::slot_abi::SiftScopeRowsFullC;
 use crate::scope::store::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{HostRel, SiftStatus};
 /* ---- Slot / Decode / Storage-Cfg / Object / View / Dims Bridges ---- */
 #[inline]
 pub(crate) unsafe fn sift_pg_slot_dv_gran(
@@ -114,50 +111,6 @@ pub(crate) unsafe fn sift_pg_scope_object_open(
         })
     }
 }
-pub(crate) unsafe fn sift_pg_slot_phys_direct(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-    leaf: i32,
-    direct_only: bool,
-    phys_out: *mut i32,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        *phys_out = -1;
-        let mut phys = -1i32;
-        let st = host_try_copy(err, || {
-            phys = crate::scope::store::slot_meta_rt::sift_f2s_slot_phys(p, s, leaf);
-        });
-        if st == SiftStatus::Ok {
-            let map = s.map.get();
-            let mut mode = 0i32;
-            if direct_only && !map.is_null() {
-                crate::scope::store::pg::phase_stats::sift_pg_w5a_col_map_info(
-                    map,
-                    leaf,
-                    ptr::null_mut(),
-                    &mut mode,
-                    ptr::null_mut(),
-                );
-            }
-            *phys_out = if !direct_only || map.is_null() || mode == 0 { phys } else { -1 };
-        }
-        st
-    })
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_slot_leaf_exact(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: &CScopeSlot,
-    phys: i32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = false;
-        crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::scope::store::slot_rt::sift_f2s_slot_leaf_exact(p, s, phys)
-        })
-    }
-}
 pub(crate) unsafe fn sift_pg_view_open_project(
     gv: &mut CGranViewWrap,
     p: &crate::scope::store::structs::CScopeParts,
@@ -220,51 +173,6 @@ pub(crate) unsafe fn sift_pg_over_slot_dv(
     unsafe {
         let mut dummy = ptr::null();
         sift_pg_slot_dv_gran(p, s, 0, &mut dummy)
-    }
-}
-pub(crate) unsafe fn sift_pg_over_dv_meta_excludes(
-    p: &CScopeParts,
-    s: &CScopeSlot,
-    sp: &CSiftScopeSpan,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (pp, sl, span) = (p, s, &*sp);
-        if span.all || (sl.d.section_flags & 16) == 0 {
-            *out = false;
-            return Ok(());
-        }
-        if sl.d.dv_nrows == 0 {
-            *out = true;
-            return Ok(());
-        }
-        let sc = pp.cfg();
-        let (mut tc0, mut tc1, mut tcol) = (0i32, 0i32, 0i32);
-        sift_pg_w5a_store_time_cols(pp.store_ptr().cast(), &mut tc0, &mut tc1, &mut tcol);
-        if sl.d.col_delta_blk != INVALID_BLOCK_NUMBER || sc.time_leaf < 0 || tc0 - 1 != sc.time_leaf {
-            *out = false;
-            return Ok(());
-        }
-        if sl.d.dv_time_max < sl.d.dv_time_min {
-            *out = true;
-            return Ok(());
-        }
-        let scale = |v: i64, u: i64| -> i64 {
-            if u <= 1 {
-                v
-            } else if v < i64::MIN / u {
-                i64::MIN
-            } else if v > i64::MAX / u {
-                i64::MAX
-            } else {
-                v * u
-            }
-        };
-        let lo = scale(sl.d.dv_time_min, sc.time_unit);
-        let hi = scale(sl.d.dv_time_max, sc.time_unit);
-        let meets = span.all || (hi >= span.lo && (span.hi_open || lo < span.hi));
-        *out = !meets;
-        Ok(())
     }
 }
 #[inline]

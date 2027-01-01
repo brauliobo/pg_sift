@@ -20,8 +20,8 @@ use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vi
 use crate::scope::store::slot_abi::{
     CPlanSnapshot, SiftScopeRowsFullC, sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted,
     sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_may_hit_part,
-    sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols,
-    sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached, slot_part_open,
+    sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel, sift_pg_w5a_vis_granule_inserts_settled,
+    sift_pg_w5a_vis_inserted_cached, slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_parts_visibility_begin, sift_f2s_slot_gdir, sift_f2s_slot_zone,
@@ -190,8 +190,7 @@ unsafe fn overlay_open_inner(
         let p = &*p_ptr;
         let sc = p.cfg();
         let xmin = sift_pg_vis_snap_xmin(p.snap);
-        let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
-        sift_pg_w5a_store_time_cols(p.store_ptr().cast(), &mut tc0, &mut tc1, &mut _tc);
+        let [tc0, tc1] = p.store().spec.time_cols;
         let mut f_buf = [0u64; 39];
         sift_pg_w5a_store_f2_rel(p.store_ptr().cast(), f_buf.as_mut_ptr().cast());
         let mut ks: sift_pg_table::types::CF2KeySet = sift_pg_base::zero::FromZeros::new_zeroed();

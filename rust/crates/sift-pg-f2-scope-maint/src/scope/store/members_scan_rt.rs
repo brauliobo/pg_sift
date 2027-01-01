@@ -2,7 +2,7 @@ use super::caches::CSiftScopeSpan;
 use super::ent_rt::decode_sel;
 use super::mem_replace::{sift_rs_f2b_mem_bytes, sift_rs_f2b_mem_hold, sift_rs_f2b_mem_release};
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
-use super::slot_abi::{SiftScopeRowsFullC, sift_pg_w5a_part_overlaps, sift_pg_w5a_store_time_cols, slot_part_open};
+use super::slot_abi::{SiftScopeRowsFullC, sift_pg_w5a_part_overlaps, slot_part_open};
 use super::slot_meta_rt::{sift_f2s_granule_excl, sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::structs::CScopeParts;
 use crate::f2::cube::abi::SiftScopeCubeAccC;
@@ -157,9 +157,7 @@ unsafe fn members_cubes_scan_inner(
         }
         let mut tm = CF2TimeWin { ruse: [false; 2], _pad: [0; 6], lo: [0; 2], hi: [0; 2] };
         if !span.all && sc.time_leaf >= 0 {
-            let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
-            sift_pg_w5a_store_time_cols(p.store_ptr().cast(), &mut tc0, &mut tc1, &mut _tc);
-            let tcs = [tc0, tc1];
+            let tcs = p.store().spec.time_cols;
             for i in 0..2 {
                 if tcs[i] - 1 == sc.time_leaf {
                     tm.ruse[i] = true;
@@ -212,7 +210,7 @@ unsafe fn members_cubes_scan_inner(
                     let local_span = [[s.phys_first, s.phys_first + s.ng]];
                     let (mut items, mut ns) = (local_span.as_ptr(), 1i32);
                     let mut used_spans = false;
-                    if s.map.get().is_null() {
+                    if s.map.get().is_none() {
                         used_spans = true;
                         ns = sift_pg_mc_gran_spans(
                             p.relation(),

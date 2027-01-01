@@ -43,7 +43,6 @@ const _: () = assert!(size_of::<CSiftF2ScopeCell>() == 32);
 const _: () = assert!(size_of::<CSiftPendDelIndex>() == 64);
 use crate::scope::store::query_rt::sift_f2b_hook_sink_day_invariant;
 use crate::scope::store::query_rt::sift_pg_over_pairs_array as sift_f2b_hook_pairs_array;
-use crate::scope::store::query_rt::sift_pg_pdel_may_hit_granule as sift_f2b_hook_pdel_may_hit_granule;
 #[inline]
 pub(crate) const fn to_span_bounds(s: CSiftScopeSpan) -> SpanBounds {
     SpanBounds { lo: s.lo, hi: s.hi, all: s.all, hi_open: s.hi_open }
@@ -275,11 +274,11 @@ pub(crate) unsafe fn sift_rs_f2b_px_may_hit(
     p: &crate::scope::store::structs::CScopeParts,
     s: &crate::scope::store::structs::CScopeSlot,
     g: u32,
-    tix: *const c_void,
+    tix: &sift_abi::ffi::CSiftTidIndexEntry,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let px = s.px.get().cast::<CSiftPendDelIndex>();
-        if !sift_f2b_hook_pdel_may_hit_granule(px, tix) {
+        if !sift_pg_f2_storage::storage::store::op_dispatch::pdel_may_hit(&*px, tix) {
             return Ok(false);
         }
         if !s.px_gran_built.get() {

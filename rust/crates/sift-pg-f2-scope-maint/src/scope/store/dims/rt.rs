@@ -8,8 +8,7 @@ use crate::scope::store::abi::CScopeDimPlan;
 use crate::scope::store::cfg::maps::{kept, sift_f2s_key_order_leaf, sift_f2s_plain_leaf};
 use crate::scope::store::cfg::structs::{
     CF2Store, CGranuleView, CScopeCfgFull, CScopeDimDesc, sift_pg_def_map_key, sift_pg_granule_ints,
-    sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
-    sift_pg_slot_phys_direct, sift_pg_store_is_table,
+    sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_part_dict_load, sift_pg_store_is_table,
 };
 use crate::scope::store::dim_infer::infer;
 use crate::scope::store::dims::ent_slot::sift_rs_f2b_dim_kex_selective;
@@ -115,8 +114,7 @@ impl<'a> DimReader<'a> {
             let p_ptr = scan.part_at(pidx)?;
             let s = &(*p_ptr).slots()[0];
             let part = s.open_part(&*p_ptr)?.as_ptr();
-            let mut phys = -1i32;
-            sift_pg_slot_phys_direct(&*p_ptr, s, leaf as i32, false, &mut phys)?;
+            let phys = s.column(&*p_ptr, leaf as i32)?.physical;
             if phys < 0 {
                 return Ok(false);
             }
@@ -163,11 +161,11 @@ impl DimStrRows<Strings> for DimReader<'_> {
             self.slot = slot;
             let s = &p.slots()[slot];
             let part = s.open_part(p)?.as_ptr();
-            sift_pg_slot_phys_direct(p, s, leaf as i32, false, &mut self.phys)?;
+            self.phys = s.column(p, leaf as i32)?.physical;
             if is_child {
                 let st = p.f2_store();
                 let par = i32::from((*(*st.schema).cols.add(leaf as usize)).parent);
-                sift_pg_slot_phys_direct(p, s, par, false, &mut self.pphys)?;
+                self.pphys = s.column(p, par)?.physical;
             } else {
                 self.pphys = -1;
             }
@@ -269,12 +267,8 @@ pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p: &CScopeParts, leaf: i32) -> 
         crate::pg_try_fn(p.relation().as_ptr(), || {
             for i in 0..p.n.get().max(0) as usize {
                 let s = &p.slots()[i];
-                let mut phys = -1i32;
-                sift_pg_slot_phys_direct(p, s, leaf, true, &mut phys)?;
-                let mut ex = false;
-                if phys >= 0 {
-                    sift_pg_slot_leaf_exact(p, s, phys, &mut ex)?;
-                }
+                let phys = s.column(p, leaf)?.direct_leaf();
+                let ex = s.leaf_exact(p, phys)?;
                 if phys < 0 || !ex {
                     res = false;
                     return Ok(());

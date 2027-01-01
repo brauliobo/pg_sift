@@ -12,7 +12,7 @@ use crate::scope::store::cfg::rt::{
 };
 use crate::scope::store::cfg::structs::{
     CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_def_map_key, sift_pg_mm_sort_begin,
-    sift_pg_slot_phys_direct, sift_pg_utf8_valid,
+    sift_pg_utf8_valid,
 };
 use crate::scope::store::list::meas_rt::sift_f2s_lists_possible;
 use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
@@ -35,7 +35,7 @@ pub(crate) unsafe fn phys_direct_triple(
 ) -> Result<(i32, i32, i32), sift_host::SiftError> {
     let (mut pa, mut pb, mut pc) = (-1i32, -1i32, -1i32);
     for (lf, dst) in [(a, &mut pa), (b, &mut pb), (c, &mut pc)] {
-        unsafe { sift_pg_slot_phys_direct(p_ptr, s, lf, true, dst) }?;
+        *dst = unsafe { s.column(p_ptr, lf)? }.direct_leaf();
     }
     Ok((pa, pb, pc))
 }

@@ -14,8 +14,7 @@ use super::members_scan_rt::sift_f2s_members_cubes;
 use super::over::dv::sift_rs_f2b_gone_cube;
 use super::over::rt::{key_runs, sift_f2s_added_cube};
 use super::slot_abi::{
-    CTimeStride, scale_time_i64, sift_pg_w5a_part_read_tstride, sift_pg_w5a_store_time_cols, sift_pg_w5a_tstride_build,
-    slot_part_open,
+    CTimeStride, scale_time_i64, sift_pg_w5a_part_read_tstride, sift_pg_w5a_tstride_build, slot_part_open,
 };
 use super::slot_meta_rt::{sift_f2s_granule_excl, sift_f2s_granule_gone, sift_f2s_slot_gdesc, sift_f2s_slot_zone};
 
@@ -113,8 +112,7 @@ unsafe fn read_strides(p: &CScopeParts, gidx: u32) -> Result<(*mut CTimeStride, 
     unsafe {
         let sc = p.cfg();
         let (s, g) = p.require_granule(gidx);
-        let (mut tc0, mut tc1, mut time_col) = (0, 0, 0);
-        sift_pg_w5a_store_time_cols(p.store_ptr().cast(), &mut tc0, &mut tc1, &mut time_col);
+        let time_col = p.store().spec.time_col;
         let _mcxt = PgMcxtGuard::switch(p.scx.reset(p, c"sift scope strides")?);
         let (mut st, mut n) = (ptr::null_mut::<CTimeStride>(), 0);
         if time_col == sc.time_leaf + 1 {

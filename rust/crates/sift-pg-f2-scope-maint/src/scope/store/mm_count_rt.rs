@@ -10,7 +10,7 @@ use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_map_selected;
 use crate::scope::store::cfg::structs::{
     CBuildSharedCodecs, CF2Store, CGranuleView, CScopeMapMeasures, sift_pg_granule_ints, sift_pg_granule_read_open,
     sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_preagg_part_open,
-    sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
+    sift_pg_utf8_valid,
 };
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::pg::pred::finish_map_sort;
@@ -50,8 +50,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
             let mut inex = ppp < 0;
             if !inex {
                 for &ph in &[ppp, k, vp] {
-                    let mut ex_ok = false;
-                    sift_pg_slot_leaf_exact(p, s, ph, &mut ex_ok)?;
+                    let ex_ok = s.leaf_exact(p, ph)?;
                     if !ex_ok {
                         inex = true;
                         break;
@@ -321,8 +320,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
         };
         let mut ok = true;
         for ph in [pr, k, v] {
-            let mut ex = false;
-            sift_pg_slot_leaf_exact(p_ptr, s, ph, &mut ex)?;
+            let ex = s.leaf_exact(p_ptr, ph)?;
             if !ex {
                 ok = false;
                 break;
@@ -403,8 +401,7 @@ unsafe fn map_leaf_complete(
             return Ok(false);
         };
         for ph in [pr, k, v] {
-            let mut ex = false;
-            sift_pg_slot_leaf_exact(p_ptr, s, ph, &mut ex)?;
+            let ex = s.leaf_exact(p_ptr, ph)?;
             if !ex {
                 return Ok(false);
             }

@@ -7,13 +7,12 @@ use super::pg_leaf::sift_pg_rel_locator_hash;
 #[cfg(feature = "testing")]
 use super::slot_abi::count_nonmember_decode;
 use super::slot_abi::{
-    CGranViewWrap, SiftScopeRowsFullC, count_member_first_skip, sift_pg_w5a_col_map_info, sift_pg_w5a_granule_point_f8,
+    CGranViewWrap, SiftScopeRowsFullC, count_member_first_skip, sift_pg_w5a_granule_point_f8,
     sift_pg_w5a_granule_point_ints, sift_pg_w5a_note_decoded, slot_part_open,
 };
 use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::slot_rt::{
-    sift_f2s_members_any_owned, sift_f2s_slot_leaf_exact, sift_f2s_view_open, sift_f2s_view_project_all,
-    sift_f2s_view_project_member,
+    sift_f2s_members_any_owned, sift_f2s_view_open, sift_f2s_view_project_all, sift_f2s_view_project_member,
 };
 use super::structs::{CScopeExcl, CScopeParts, CScopeSlot};
 use super::twohop_rt::load_pairs;
@@ -56,7 +55,7 @@ pub(crate) use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
 pub(crate) const DEC_BATCH: u32 = 1;
 pub(crate) const DEC_MEMBER_FIRST: u32 = 2;
 pub(crate) const DEC_REUSE_MEMBER: u32 = 4;
-use crate::f2::scope::common::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_CMAP_DIRECT};
+use crate::f2::scope::common::SIFT_CHUNK_HAS_OVERFLOW;
 impl CScopeParts {
     pub(crate) unsafe fn allocate(
         rel: &HostRel,
@@ -328,7 +327,8 @@ pub(crate) unsafe fn decode_sel(
         };
         let mut dp = F2bDecodeSelPlanC::default();
         sift_rs_f2b_plan_decode_sel(&din, &mut dp);
-        let excl_phys = if dp.want_filter { sift_f2s_slot_phys(p, s, p.excl_leaf) } else { -1 };
+        let exclusion = dp.want_filter.then(|| crate::pg_result_val(Some(p.relation()), || s.column(p, p.excl_leaf)));
+        let excl_phys = exclusion.as_ref().map_or(-1, |col| col.physical);
         Phase::ProjectDecodeSel.visit();
         sift_f2s_project_want(p, s, &ph, mask, dp.project_need, want_extra, excl_phys, &mut want);
         let mut gv: CGranViewWrap = FromZeros::new_zeroed();
@@ -363,12 +363,8 @@ pub(crate) unsafe fn decode_sel(
             });
             sift_rs_f2b_invert_nulls(opt_slice(enl, sel.n as usize), sel.n, opt_slice_mut(ex, sel.n as usize));
             r.excluded = ex;
-        } else if dp.want_filter {
-            let mut mn = false;
-            sift_pg_w5a_col_map_info(s.map.get(), p.excl_leaf, ptr::null_mut(), ptr::null_mut(), &mut mn);
-            if !mn {
-                mark_all_excluded(p.relation(), sel.n.max(1) as usize, r);
-            }
+        } else if exclusion.is_some_and(|col| !col.missing_null) {
+            mark_all_excluded(p.relation(), sel.n.max(1) as usize, r);
         }
         crate::pg_try_fn(p.relation().as_ptr(), || sift_rs_f2b_exclude_absorbed(p, s, g, rows, sel.n, r));
         let rows_left = p.predicate().is_none_or(|predicate| {
@@ -486,10 +482,8 @@ pub(crate) unsafe fn sift_f2s_leaf_direct(p: &CScopeParts, leaf: i32) -> bool {
         }
         for i in 0..p.n.get().max(0) as usize {
             let s = &p.slots()[i];
-            let phys = sift_f2s_slot_phys(p, s, leaf);
-            let mut mode = SIFT_CMAP_DIRECT as i32;
-            sift_pg_w5a_col_map_info(s.map.get(), leaf, ptr::null_mut(), &mut mode, ptr::null_mut());
-            if phys < 0 || mode != SIFT_CMAP_DIRECT as i32 || !sift_f2s_slot_leaf_exact(p, s, phys) {
+            let phys = crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).direct_leaf();
+            if !crate::pg_result_val(Some(p.relation()), || s.leaf_exact(p, phys)) {
                 return false;
             }
         }

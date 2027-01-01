@@ -9,11 +9,11 @@ pub(crate) use crate::f2::scope::common::{SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_D
 pub(crate) use crate::host::sift_vis_snap_xmin as sift_pg_vis_snap_xmin;
 
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink, sift_pg_over_dv_meta_excludes, sift_pg_over_owns_any_fkeys,
-    sift_pg_over_pairs_array, sift_pg_over_prime_slots, sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish,
+    sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink, sift_pg_over_owns_any_fkeys, sift_pg_over_pairs_array,
+    sift_pg_over_prime_slots, sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish,
     sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl, sift_pg_over_slot_gdir,
-    sift_pg_part_dict_code, sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule, sift_pg_preagg_gran_step,
-    sift_pg_preagg_ngranules, sift_pg_w5a_read_mask, sift_pg_xs_add_gone,
+    sift_pg_part_dict_code, sift_pg_part_swap_read_page, sift_pg_preagg_gran_step, sift_pg_preagg_ngranules,
+    sift_pg_w5a_read_mask, sift_pg_xs_add_gone,
 };
 use core::cell::Cell;
 use core::ptr;

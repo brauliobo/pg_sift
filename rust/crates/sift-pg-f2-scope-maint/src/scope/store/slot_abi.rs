@@ -5,8 +5,8 @@ pub(crate) use crate::f2::cube::abi::SiftScopeRowsFullC;
 use crate::scope::store::cfg::structs::CGranuleView;
 pub(crate) use crate::scope::store::pg::{
     count_member_first_skip, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_build_col_map,
-    sift_pg_w5a_cdi_read_tids, sift_pg_w5a_col_map_info, sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_stamp,
-    sift_pg_w5a_dv_visible_rows, sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints, sift_pg_w5a_in_xact_xid,
+    sift_pg_w5a_cdi_read_tids, sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows,
+    sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints, sift_pg_w5a_in_xact_xid,
     sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_note_decoded,
     sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir,
     sift_pg_w5a_part_granule_hdrlen, sift_pg_w5a_part_read_granule_into, sift_pg_w5a_part_read_nonnull_rows,
@@ -14,7 +14,7 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_w5a_part_set_read_page, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has,
     sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head, sift_pg_w5a_read_mask,
     sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_store_f2_rel,
-    sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build, sift_pg_w5a_xs_add,
+    sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build, sift_pg_w5a_xs_add,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::{count_nonmember_decode, count_sparse_cube_read};
@@ -24,9 +24,7 @@ pub(crate) use crate::shared::CChainStamp;
 pub(crate) use crate::shared::CPlanSnapshot;
 
 pub(crate) use crate::shared::CSiftZone;
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
 /// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
 #[repr(C)]
@@ -64,20 +62,10 @@ const _: () = {
     assert!(offset_of!(CGranViewWrap, v) == 88);
     assert!(offset_of!(CGranViewWrap, want) == 152);
 };
+use super::pg_leaf::sift_pg_part_open_desc;
 pub(crate) use super::pg_leaf::{
     sift_pg_corrupt as sift_pg_w5a_corrupt, sift_pg_seg_corrupt as sift_pg_w5a_seg_corrupt,
 };
-use super::pg_leaf::{sift_pg_part_open_desc, sift_pg_part_read_sec};
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_part_read_section(
-    rel: &HostRel,
-    part: &mut sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-    out: *mut *mut c_void,
-    len_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_part_read_sec(Some(rel), part, tag, len_out, out.cast()) }
-}
 pub(crate) use crate::f2::cube::api::sift_scope_build_em_live;
 pub(crate) use crate::f2::scope::common::sift_f2_rel_hash;
 pub(crate) use crate::f2::scope::store::absorb_rt::sift_pg_dv_granule as sift_pg_w5a_dv_granule;

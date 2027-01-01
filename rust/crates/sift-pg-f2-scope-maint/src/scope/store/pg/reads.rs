@@ -1,9 +1,9 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    SiftColMetaPageData, SiftDeltaStats, SiftDerivedRecord, SiftF2ColMap, SiftF2KeySet, SiftF2Rel, SiftF2Store,
-    SiftParLeader, SiftPartReadPage, SiftPartTailView, SiftPartitionEntry, SiftPendDelIndex, SiftPlanSnapshot,
-    SiftPreaggCubeDesc, SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures, SiftScopePairMap,
-    SiftScopeReconcileCost, SiftScopeSpec, SiftScopeSpecs, SiftScopeStorage,
+    SiftColMetaPageData, SiftDeltaStats, SiftDerivedRecord, SiftF2KeySet, SiftF2Rel, SiftF2Store, SiftParLeader,
+    SiftPartReadPage, SiftPartTailView, SiftPartitionEntry, SiftPendDelIndex, SiftPlanSnapshot, SiftPreaggCubeDesc,
+    SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures, SiftScopePairMap, SiftScopeReconcileCost, SiftScopeSpec,
+    SiftScopeSpecs, SiftScopeStorage,
 };
 use sift_pg_sys::pg::{Integer, ResourceOwnerData, String};
 unsafe extern "C" {
@@ -56,8 +56,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_col_meta_read_col_meta_manifest_version(p0: *mut sift_abi::HostRel) -> u64;
     pub(super) fn sift_f2s_pg_col_meta_read_col_meta_compat_flags(p0: *mut sift_abi::HostRel) -> u64;
     pub(super) fn sift_f2s_pg_col_meta_read_col_meta_high_water(p0: *mut sift_abi::HostRel) -> u64;
-    pub(super) fn sift_f2s_pg_rel_and_store_meta(p0: *mut sift_abi::HostRel, p1: *const SiftF2Store, p2: *mut c_void, out_i0: *mut i64, out_p3: *mut *mut sift_abi::ffi::CSiftColDef, out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64) -> u64;
-    pub(super) fn sift_f2s_pg_w5a_store_time_cols(p0: *const c_void, out_i0: *mut i64, out_i1: *mut i64, out_i2: *mut i64, out_p0: *mut *mut SiftF2Store) -> u64;
     pub(super) fn sift_f2s_pg_f2_store_rel(p0: *const SiftF2Store, p1: *mut SiftF2Rel);
     pub(super) fn sift_f2s_pg_f2_rel_key_info(p0: *const SiftF2Rel, out_i0: *mut i64, out_i1: *mut i64);
     pub(super) fn sift_f2s_pg_part_set_read_page_part_set_read_page_if_unset(p0: *mut sift_pg_col::host::types::CSiftPart, p1: *mut SiftPartReadPage, u1: u64, out_p2: *mut *mut SiftPartReadPage, out_u2: *mut u64) -> u64;
@@ -66,7 +64,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_preagg_ngranules(p0: *const SiftPreaggPart) -> u64;
     pub(super) fn sift_f2s_pg_plan_scopes(plan: *const SiftPlanSnapshot, scopes: *mut *const sift_abi::ffi::CSiftManifestScopeRef, count: *mut i32);
     pub(super) fn sift_f2s_pg_partentry_has_l1_count(p0: *const SiftPartitionEntry) -> u64;
-    pub(super) fn sift_f2s_pg_w5a_col_map_info(i0: i64, p0: *const SiftF2ColMap, out_i0: *mut i64, out_i1: *mut i64, out_i2: *mut i64, out_u1: *mut u64) -> u64;
     pub(super) fn sift_f2s_pg_scope_list_meas_slots(p0: *const SiftScopeListMeasures) -> u64;
     pub(super) fn sift_f2s_pg_f2_delta_attnum(i0: i64, p0: *const sift_pg_table::types::CSiftF2Store) -> u64;
     pub(super) fn sift_f2s_pg_col_def_value_lanes(p0: *const sift_abi::ffi::CSiftColDef) -> u64;
@@ -79,7 +76,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_derived_granule_span(p0: *const SiftDerivedRecord) -> u64;
     pub(super) fn sift_f2s_pg_derived_payload_slot(p0: *const SiftDerivedRecord, u1: u64) -> u64;
     pub(super) fn sift_f2s_pg_pag_cell_size(p0: *const SiftPreaggCubeDesc) -> u64;
-    pub(super) fn sift_f2s_pg_pdel_idx_may_hit_granule(p0: *const SiftPendDelIndex, p1: *const sift_abi::ffi::CSiftTidIndexEntry) -> u64;
     pub(super) fn sift_f2s_pg_pdel_idx_has(p0: *const SiftPendDelIndex, u1: u64) -> u64;
     pub(super) fn sift_f2s_pg_part_tid_excludes(p0: *const SiftPendDelIndex, p1: *const sift_pg_base::abi::CSiftPartDesc) -> u64;
     pub(super) fn sift_f2s_pg_f2_l0_bounds_wanted(p0: *const SiftF2Store, p1: *const SiftPartTailView, p2: *const SiftF2KeySet) -> u64;

@@ -1,4 +1,4 @@
-use crate::scope::store::cfg::structs::{CF2Store, CGranuleView, CPartDict, CPreaggCubesPrefix};
+use crate::scope::store::cfg::structs::{CGranuleView, CPartDict, CPreaggCubesPrefix};
 use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::slot_abi::{CChainStamp, CTimeStride};
@@ -247,25 +247,23 @@ sift_pg_base::pg_plain_fns! {
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_build_col_map(
-    store: *const CF2Store,
+    store: &sift_pg_table::types::CSiftF2Store,
     rel: &HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+    part: &sift_pg_col::host::types::CSiftPart,
+) -> Result<Option<core::ptr::NonNull<sift_pg_table::common::CSiftF2ColMap>>, sift_host::SiftError> {
+    let mut map = core::ptr::null_mut();
     unsafe {
         sift_pg_base::guard::call_host(|err| {
-            let mut a_p3 = core::ptr::null_mut();
-            let st = crate::scope::store::pg::storage::sift_f2s_pg_build_col_map(
-                store.cast(),
+            crate::scope::store::pg::storage::sift_f2s_pg_build_col_map(
+                core::ptr::from_ref(store).cast(),
                 rel.as_ptr(),
-                part,
-                &raw mut a_p3,
+                core::ptr::from_ref(part).cast_mut(),
+                &raw mut map,
                 err,
-            );
-            *out = a_p3.cast();
-            st
-        })
+            )
+        })?;
     }
+    Ok(core::ptr::NonNull::new(map.cast()))
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w4_decode_keyp(v: *const CGranuleView, phys: i32, nr: u32, out: *mut *mut bool) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_f2_decode_keyp(&*v.cast(), phys, nr as i32) });

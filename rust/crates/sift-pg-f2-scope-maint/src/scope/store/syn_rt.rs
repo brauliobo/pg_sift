@@ -2,7 +2,7 @@ use super::open::StoredLayout;
 
 use super::pg_leaf::{
     sift_pg_bms_add_member, sift_pg_col_meta_caps, sift_pg_col_meta_tail_apply, sift_pg_page_col_meta,
-    sift_pg_part_section, sift_pg_rel_and_store_meta, sift_pg_seg_corrupt,
+    sift_pg_part_section, sift_pg_seg_corrupt,
 };
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
 use super::{INVALID_BLOCK_NUMBER, SIFT_SCOPE_CHUNK_BYTES};
@@ -19,19 +19,18 @@ use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::scope::common::{
     SEC_SCOPE_DELTA_JOURNAL, SIFT_DERIVED_READY, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK,
 };
-use crate::scope::store::cfg::structs::CF2Store;
 use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::delta::journal::verify_journal;
 use crate::scope::store::over::core::CSiftMeasMask;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_SCOPE};
 use sift_abi::{HostRel, PgBitmapset, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(crate) use sift_f2_scope_store::store_syn_rt_records::CScopeLayoutListCube;
 use sift_f2_scope_store::store_syn_rt_records::{CScopeTopKDesc, SIFT_F25_SCOPE_SYNOPSIS};
+use sift_pg_table::types::CSiftF2Store;
 
 use sift_f2_wire::synopses::{
     SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_TOPK_RINGS_CAP,
@@ -336,30 +335,20 @@ pub(crate) fn syn_links_match(meta: &SiftColMetaPageData, link_gen: u64, link_bl
 }
 pub(crate) fn syn_fill_layout_apply(
     rel: &HostRel,
-    store: &CF2Store,
+    store: &CSiftF2Store,
     time_leaf: i32,
     syn: &CScopePlanSynopsis,
     out: &mut StoredLayout,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut loc = CRelFileLocator::default();
-        let (mut shash, mut thash, mut is_tbl, mut ncols) = (0u64, 0u32, false, 0i32);
-        let mut cols_ptr = ptr::null();
-        sift_pg_rel_and_store_meta(
-            rel,
-            ptr::from_ref(store).cast(),
-            &mut loc,
-            &mut shash,
-            &mut thash,
-            &mut is_tbl,
-            &mut ncols,
-            &mut cols_ptr,
-        );
+        let loc = sift_pg_base::pg::RelFields::locator(rel);
+        let schema = &*store.schema;
+        let ncols = store.ncols;
         let layout = &mut *ptr::from_mut(&mut out.dims).cast::<CSiftF2ScopeLayout>();
         if syn.hdr.link_hdr.base_relnumber != loc.rel_number
             || syn.hdr.link_hdr.base_spc_oid != loc.spc_oid
-            || u64::from(syn.hdr.link_hdr.base_schema_hash) != shash
-            || (is_tbl && syn.hdr.schema_hash != u64::from(thash))
+            || syn.hdr.link_hdr.base_schema_hash != store.schema_hash
+            || (super::pg::sift_pg_store_is_table(store) && syn.hdr.schema_hash != u64::from(schema.hash))
         {
             return Ok(false);
         }
@@ -367,7 +356,7 @@ pub(crate) fn syn_fill_layout_apply(
         layout.has_em_day_masks = (syn.hdr.flags & SIFT_SSYN_HAS_EM_DAY_MASKS) != 0;
         layout.has_dsets = (syn.hdr.flags & SIFT_SSYN_HAS_DSETS) != 0;
         layout.ndims = i32::from(syn.hdr.ndims);
-        let cols = sift_pg_base::guard::opt_slice(cols_ptr, ncols.max(0) as usize);
+        let cols = schema.cols();
         for d in 0..usize::from(syn.hdr.ndims) {
             let leaf = i32::from(syn.hdr.dim_leaf[d]);
             if leaf < 0 || leaf >= ncols {

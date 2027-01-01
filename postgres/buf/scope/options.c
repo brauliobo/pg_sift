@@ -451,26 +451,6 @@ PG_READ(uint64 sift_f2s_pg_col_meta(void *p0, void **out_p1), return (uint64) (u
 PG_READ(uint64 sift_f2s_pg_col_meta_read_col_meta_manifest_version(void *p0), return sift_col_meta_read((Relation) p0).manifest_version;)
 PG_READ(uint64 sift_f2s_pg_col_meta_read_col_meta_compat_flags(void *p0), return sift_col_meta_read((Relation) p0).common.compat_flags;)
 PG_READ(uint64 sift_f2s_pg_col_meta_read_col_meta_high_water(void *p0), return (uint64) sift_col_meta_read((Relation) p0).high_water;)
-PG_READ(
-	uint64 sift_f2s_pg_rel_and_store_meta(void *p0, void *p1, void *p2, int64 *out_i0, void **out_p3, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3),
-	const SiftF2Store *st = (const SiftF2Store *) (p1);
-	{
-		memcpy(p2, &((Relation) p0)->rd_locator, sizeof(RelFileLocator));
-		(*out_u1) = st->schema_hash;
-		(*out_u2) = st->schema->hash;
-		(*out_u3) = sift_f2s_is_table(st);
-		(*out_i0) = st->ncols;
-		(*out_p3) = (void *) st->schema->cols;
-	} return 0;)
-PG_READ(
-	uint64 sift_f2s_pg_w5a_store_time_cols(void *p0, int64 *out_i0, int64 *out_i1, int64 *out_i2, void **out_p0),
-	*out_p0 = p0;
-	const SiftF2Store *st = (const SiftF2Store *) ((*out_p0)); {
-		(*out_p0) = (*out_p0);
-		(*out_i0) = st->spec.time_cols[0];
-		(*out_i1) = st->spec.time_cols[1];
-		(*out_i2) = st->spec.time_col;
-	} return 0;)
 PG_READ(void sift_f2s_pg_f2_store_rel(void *p0, void *p1), const SiftF2Store *st = (const SiftF2Store *) (p0);
 		*(SiftF2Rel *) p1 = sift_f2_store_rel(st);)
 PG_READ(void sift_f2s_pg_f2_rel_key_info(void *p0, int64 *out_i0, int64 *out_i1), {
@@ -501,17 +481,6 @@ PG_READ(uint64 sift_f2s_pg_partentry_has_l1_count(void *p0),
 		return (uint64) (((const SiftPartitionEntry *) p0)->l0_count == 0 &&
 						 sift_partentry_has_l1_count((const SiftPartitionEntry *) p0) &&
 						 sift_partentry_l1_count((const SiftPartitionEntry *) p0) == 0);)
-PG_READ(
-	uint64 sift_f2s_pg_w5a_col_map_info(int64 i0, void *p0, int64 *out_i0, int64 *out_i1, int64 *out_i2, uint64 *out_u1),
-	*out_i0 = i0;
-	const SiftF2ColMap *m = (const SiftF2ColMap *) p0;
-	int lf = (int) (*out_i0);
-	{
-		(*out_i0) = lf;
-		(*out_i1) = m == NULL ? lf : m->phys_col[lf];
-		(*out_i2) = m == NULL ? SIFT_CMAP_DIRECT : (int) m->mode[lf];
-		(*out_u1) = m == NULL ? 0 : m->missing_null[lf];
-	} return 0;)
 PG_READ(uint64 sift_f2s_pg_scope_list_meas_slots(void *p0), return (uint64) sift_scope_list_meas_slots((const SiftScopeListMeasures *) p0);)
 PG_READ(uint64 sift_f2s_pg_f2_delta_attnum(int64 i0, void *p0), return (uint64) (int64) sift_f2_delta_attnum((const SiftF2Store *) p0, (int) i0);)
 PG_READ(uint64 sift_f2s_pg_col_def_value_lanes(void *p0), return (uint64) (int64) sift_col_def_value_lanes((const SiftColDef *) p0);)
@@ -524,7 +493,6 @@ PG_READ(uint64 sift_f2s_pg_derived_is_slice(void *p0), return (uint64) sift_deri
 PG_READ(uint64 sift_f2s_pg_derived_granule_span(void *p0), return (uint64) sift_derived_granule_span((const SiftDerivedRecord *) p0);)
 PG_READ(uint64 sift_f2s_pg_derived_payload_slot(void *p0, uint64 u1), return (uint64) sift_derived_payload_slot((const SiftDerivedRecord *) p0, (uint32) u1);)
 PG_READ(uint64 sift_f2s_pg_pag_cell_size(void *p0), return (uint64) sift_pag_cell_size((const SiftPreaggCubeDesc *) p0);)
-PG_READ(uint64 sift_f2s_pg_pdel_idx_may_hit_granule(void *p0, void *p1), return (uint64) sift_pdel_idx_may_hit_granule((const SiftPendDelIndex *) p0, (const SiftTidIndexEntry *) p1);)
 PG_READ(uint64 sift_f2s_pg_pdel_idx_has(void *p0, uint64 u1), return (uint64) sift_pdel_idx_has((const SiftPendDelIndex *) p0, u1);)
 PG_READ(uint64 sift_f2s_pg_part_tid_excludes(void *p0, void *p1),
 		return (uint64) (p0 != NULL && ((const SiftPendDelIndex *) p0)->n > 0 &&

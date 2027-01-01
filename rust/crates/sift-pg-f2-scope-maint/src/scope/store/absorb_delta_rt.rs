@@ -19,9 +19,7 @@ use crate::f2::cube::absorbed::{
     sift_scope_absorbed_set_cells, sift_scope_absorbed_span_rows,
 };
 use crate::scope::store::Phase;
-use crate::scope::store::cfg::structs::{
-    CScopeCfgFull, base_measures_of, sift_pg_f2_delta_attnum, sift_pg_slot_phys_direct,
-};
+use crate::scope::store::cfg::structs::{CScopeCfgFull, base_measures_of, sift_pg_f2_delta_attnum};
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::CGenMap;
 use core::mem::size_of;
@@ -207,9 +205,8 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                 let mut pcv: Vec<SiftScopeAbsorbedCellC> = Vec::new();
                 let mut cnt = false;
                 let slot_res: Result<(), sift_host::SiftError> = (|| {
-                    let mut dummy_phys = -1i32;
                     Phase::ReadPart.visit();
-                    sift_pg_slot_phys_direct(p, s, sc.member_leaf, false, &mut dummy_phys)?;
+                    s.column(p, sc.member_leaf)?;
                     Phase::SlotEntry.visit();
                     let entries = p.mr.entries();
                     let Some(entry) = entries.iter().find(|entry| entry.part_id == s.part_id) else {
@@ -265,7 +262,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                             }
                         }
                     }
-                    cnt = cnt && s.map.get().is_null();
+                    cnt = cnt && s.map.get().is_none();
                     Ok(())
                 })();
                 drop(_mcxt);

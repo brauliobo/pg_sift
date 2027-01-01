@@ -1,7 +1,6 @@
 use crate::f2::scope::common::{SIFT_SCOPE_DIMS_CAP, SIFT_SDIM_DICT, SIFT_SDIM_INT};
 use crate::scope::store::cfg::structs::{
     CGranuleView, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_granule_tags_exact,
-    sift_pg_slot_phys_direct,
 };
 use crate::scope::store::list::cube::{SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::map_cells::CSiftStrCell;
@@ -67,8 +66,7 @@ impl GranuleDimValues {
         let mut invalid_dims = Vec::new();
         unsafe {
             for d in &cfg.descs {
-                let mut phys = -1i32;
-                sift_pg_slot_phys_direct(p_ptr, s, d.leaf, false, &mut phys)?;
+                let phys = s.column(p_ptr, d.leaf)?.physical;
                 if phys < 0 {
                     invalid_dims.push(d.dim_idx);
                     continue;

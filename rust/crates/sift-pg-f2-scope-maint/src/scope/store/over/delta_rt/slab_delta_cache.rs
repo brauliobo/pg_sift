@@ -17,7 +17,6 @@ use crate::scope::store::over::dv::sift_rs_f2b_decode_dv_granules;
 use crate::scope::store::over::exec::{DvSigStampFfi, sift_rs_f2b_live_dv_sig};
 use crate::scope::store::over::rowset::sift_rs_f2b_dv_entry_alloc;
 use crate::scope::store::pg::phase_stats::note_bypass;
-use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
@@ -158,8 +157,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
             let mut seen_gens = HashSet::new();
             for i in 0..p.n.get().max(0) as usize {
                 let s = &p.slots()[i];
-                let mut meta_excl = false;
-                sift_pg_over_dv_meta_excludes(p_ptr, s, &span, &mut meta_excl)?;
+                let meta_excl = p.dv_excludes(s, span);
                 if s.part_gen == 0
                     || !sift_rmask_want_span(&mask, s.base, s.ng)
                     || !slot_dirty(p_ptr, s)?
