@@ -245,13 +245,17 @@ test_pool_close_on_full_disk(void)
 		key += 1 + (int64) (((i * 2654435761u) ^ (i >> 3)) & 0x3ffffu);
 		notes[i] = (MemberNote) {10, key, 0};
 	}
+	pgshim_xact_begin();
+	pgshim_buffile_reset_stats();
 	sift_test_pool_init(&pool, 1);
 	sift_test_mpost_build(&part, &part_id, 1, notes, lengthof(notes), true, &pool, &sec);
 	SIFT_CHECKF(pgshim_buffile_live() == 1, "the pool has a file (%zu)", pgshim_buffile_live());
+	SIFT_CHECK(pgshim_buffile_bytes_written() > 0);
 	pgshim_buffile_close_raises = true;
 	SIFT_CHECKF(pgshim_try(close_pool, &pool), "closing the pool raised: %s", pgshim_errmsg);
 	pgshim_buffile_close_raises = false;
 	SIFT_CHECKF(pgshim_buffile_live() == 0, "the file is closed (%zu)", pgshim_buffile_live());
+	pgshim_xact_end();
 }
 
 static void
