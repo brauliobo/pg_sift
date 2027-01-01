@@ -460,7 +460,7 @@ pub unsafe extern "C" fn sift_col_interval_lanes(iv: *const PgInterval, hi: *mut
             return;
         }
         let iv = &*iv;
-        sift_flip7_types_interval_to_lanes(iv.time, iv.day, iv.month, &mut *hi, &mut *lo, &mut *md);
+        [*hi, *lo, *md] = sift_flip7_types_interval_to_lanes(iv);
     }
 }
 pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgInterval {
@@ -470,15 +470,7 @@ pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgI
         if iv.is_null() {
             return ptr::null_mut();
         }
-        let iv_ref = &mut *iv;
-        sift_flip7_types_lanes_to_interval(
-            hi,
-            lo,
-            md,
-            &raw mut iv_ref.time,
-            &raw mut iv_ref.day,
-            &raw mut iv_ref.month,
-        );
+        iv.write(sift_flip7_types_lanes_to_interval([hi, lo, md]));
         iv
     }
 }

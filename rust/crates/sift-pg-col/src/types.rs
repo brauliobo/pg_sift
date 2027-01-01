@@ -31,7 +31,7 @@ use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::abi::SiftColDef;
-use sift_pg_core::sys::root::col::abi::SiftColValue;
+use sift_pg_core::sys::root::col::abi::{PgInterval, SiftColValue};
 
 pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);
 pub(super) const USECS_PER_DAY_I128: i128 = USECS_PER_DAY_I64 as i128;
@@ -299,30 +299,19 @@ pub unsafe extern "C" fn sift_cseg_dict_cached(
     }
 }
 
-pub fn sift_flip7_types_interval_to_lanes(time: i64, day: i32, month: i32, hi: &mut i64, lo: &mut i64, md: &mut i64) {
-    let total = i128::from(time) + (i128::from(day) + i128::from(month) * 30) * USECS_PER_DAY_I128;
-    *hi = (total >> 64) as i64;
-    *lo = ((total as u64) ^ (1u64 << 63)) as i64;
-    *md = (i64::from(month) << 32) | i64::from(day as u32);
+pub fn sift_flip7_types_interval_to_lanes(iv: &PgInterval) -> [i64; 3] {
+    let total = i128::from(iv.time) + (i128::from(iv.day) + i128::from(iv.month) * 30) * USECS_PER_DAY_I128;
+    let hi = (total >> 64) as i64;
+    let lo = ((total as u64) ^ (1u64 << 63)) as i64;
+    let md = (i64::from(iv.month) << 32) | i64::from(iv.day as u32);
+    [hi, lo, md]
 }
 
-pub unsafe fn sift_flip7_types_lanes_to_interval(
-    hi: i64,
-    lo: i64,
-    md: i64,
-    time: *mut i64,
-    day: *mut i32,
-    month: *mut i32,
-) {
+pub fn sift_flip7_types_lanes_to_interval([hi, lo, md]: [i64; 3]) -> PgInterval {
     let total = (i128::from(hi) << 64) | i128::from((lo as u64) ^ (1u64 << 63));
-    let (m, d) = ((md >> 32) as i32, (md as u32) as i32);
-    let t = total - (i128::from(d) + i128::from(m) * 30) * USECS_PER_DAY_I128;
-    // SAFETY: caller guarantees `time`, `day`, and `month` are writable.
-    unsafe {
-        *time = t as i64;
-        *day = d;
-        *month = m;
-    }
+    let (month, day) = ((md >> 32) as i32, (md as u32) as i32);
+    let time = total - (i128::from(day) + i128::from(month) * 30) * USECS_PER_DAY_I128;
+    PgInterval { time: time as i64, day, month }
 }
 
 pub unsafe fn sift_flip7_types_datum_to_values(
@@ -381,4 +370,14 @@ pub unsafe fn sift_flip7_types_datum_to_values(
 unsafe extern "C" {
     pub fn sift_flip7_types_classify_extra(typid: u32) -> u8;
     pub fn sift_flip7_types_is_array(typid: u32) -> bool;
+}
+
+#[test]
+fn interval_lanes_preserve_mixed_signs_and_limits() {
+    for (time, day, month) in [(0, 0, 0), (-1, 30, -1), (i64::MIN, i32::MIN, i32::MAX), (i64::MAX, i32::MAX, i32::MIN)]
+    {
+        let lanes = sift_flip7_types_interval_to_lanes(&PgInterval { time, day, month });
+        let iv = sift_flip7_types_lanes_to_interval(lanes);
+        assert_eq!((iv.time, iv.day, iv.month), (time, day, month));
+    }
 }
