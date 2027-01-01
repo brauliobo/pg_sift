@@ -3,7 +3,7 @@ use crate::plan::host::inlines::host_op;
 use crate::plan::host::{inspect, pg};
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
-use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::{exprs, pg_try_call};
 #[cfg(feature = "host-pg")]
 pub mod path_properties;
 use crate::abi::consts::{PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS};
@@ -116,12 +116,12 @@ pub fn array_column_count(expr: NodeOpt<'_>) -> Result<u64, SiftError> {
     }
     Ok(crate::plan::host::client::bitmap(columns.cast()).count())
 }
-pub fn remap_columns<'a>(expr: Expr<'a>, columns: PgSet<'a>, relid: u64) -> Result<PgSet<'a>, SiftError> {
+pub fn remap_columns<'a>(expr: Expr<'_>, columns: PgSet<'a>, relid: u64) -> Result<PgSet<'a>, SiftError> {
     let raw = expr.as_ptr().cast();
     let attrs = pg::ast_varattnos(raw, 1)?;
     let result = if columns.is_empty() { attrs } else { pg::bms_add_members(columns.as_ptr().cast(), attrs)? };
     pg::ast_change_vars(raw, 1, relid, 0)?;
-    // SAFETY: the set is new, and lives with the expression it was read from.
+    // SAFETY: the set is new, and lives with the set it was added to.
     Ok(unsafe { PgSet::from_raw(result.cast()) })
 }
 pub fn sort_group_ref(target: Option<PgRef<'_, sys::PathTarget>>, index: i64) -> u64 {
@@ -148,16 +148,8 @@ pub(crate) fn grouped_key(grouping: Expr<'_>, key: Expr<'_>) -> Result<*mut PgNo
         u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, cp)?)
     })
 }
-pub(crate) fn copy_base_var(var: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok({
-        let v = pg::ast_copy(var.as_ptr())?;
-        fd_set(v, FD_VAR_VARNO, 1);
-        fd_set(v, FD_VAR_VARNOSYN, 1);
-        v
-    })
-}
-pub(crate) fn parameter_value(param: PgRef<'_, sys::Param>) -> Result<*mut PgNode, SiftError> {
-    Ok({
+pub(crate) fn parameter_value<'a>(param: PgRef<'a, sys::Param>) -> Result<Expr<'a>, SiftError> {
+    let made = {
         let (pt, pm, pc) = (u64::from(param.paramtype()), param.paramtypmod(), u64::from(param.paramcollid()));
         let ti = pg::type_layout(pt as u32)?;
         let (len, bv) = (ti.len, ti.byval != 0);
@@ -170,12 +162,14 @@ pub(crate) fn parameter_value(param: PgRef<'_, sys::Param>) -> Result<*mut PgNod
             let na = pg::numeric(0)?;
             na
         } else if !bv {
-            return pg::ast_copy(param.as_ptr().cast());
+            return exprs::copy(param.node()).map(Some);
         } else {
             0
         };
         pg::make_const(pt, pm as i64, pc, len, val, 0, u64::from(bv))?
-    })
+    };
+    // SAFETY: the new constant lives with the expression it replaces.
+    Ok(unsafe { PgRef::from_raw(made.cast()) })
 }
 pub(crate) fn scope_error(text: *mut PgNode, err: *mut PgNode) -> Result<(), SiftError> {
     let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((text, err));

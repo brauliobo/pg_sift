@@ -1,9 +1,9 @@
 use super::backend::query;
 use super::card_groups::card_groups_rs;
 use super::cost_scan::key_pg_ndv_rs;
-use super::{RelOpt, backend, host_ref, node_tag, pg_expr_mut, pg_lappend_ref, pg_list_free, pg_list_make1, sys_ref};
+use super::{RelOpt, backend, host_ref, pg_expr_mut, pg_lappend_ref, pg_list_free, pg_list_make1, sys_ref};
 use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
-use crate::plan::consts::{RELOPT_BASEREL, RELOPT_JOINREL, SIFT_CSTAT_HAS_NDV, TAG_VAR};
+use crate::plan::consts::{RELOPT_BASEREL, RELOPT_JOINREL, SIFT_CSTAT_HAS_NDV};
 use crate::plan::cost::pricing::sift_rs_f6_lookups_guess;
 use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, CardStatsView, snapshot_cost_params};
@@ -13,6 +13,7 @@ use sift_cost::card_stats::{card_ndv, card_ndv_multi};
 use sift_cost::{group_spill_cost_exact, lookup_keys_guess};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg::{self as sys, Node, NodeTag, RTEKind};
 use sift_plan_ir::{PgColStatIr, PgCostParams};
@@ -123,18 +124,17 @@ pub fn group_spill_cost_rs(spec: &CSiftAggSpec, groups: f64, rows: f64) -> Resul
 }
 fn probe_qual_mut(node: super::Expr<'_>, relid: u32) -> Result<super::Expr<'_>, SiftError> {
     let Some(n) = node else { return Ok(None) };
-    let tag = node_tag(n.as_ptr().cast());
-    let value = if tag == TAG_VAR && {
-        let vi = query::var_info(n.as_ptr().cast());
-        vi.varno as u32 == relid && vi.levelsup == 0
-    } {
-        backend::run::copy_base_var(crate::pg::opt_abi(node))?
-    } else if tag == crate::plan::consts::TAG_PARAM {
-        backend::run::parameter_value(n.cast().expect("a Param"))?
+    let own_var = n.cast::<sys::Var>().filter(|var| var.varno() as u32 == relid && var.varlevelsup() == 0);
+    if let Some(var) = own_var {
+        let mut copy = PgBox::copy_of(var)?;
+        copy.varno = 1;
+        copy.varnosyn = 1;
+        Ok(Some(copy.share().node()))
+    } else if let Some(param) = n.cast::<sys::Param>() {
+        backend::run::parameter_value(param)
     } else {
-        return pg_expr_mut(node, &mut |child| probe_qual_mut(child, relid));
-    };
-    Ok(unsafe { PgRef::from_raw(value.cast()) })
+        pg_expr_mut(node, &mut |child| probe_qual_mut(child, relid))
+    }
 }
 pub fn preagg_answered_rs(
     root: PlanRootOpt<'_>,

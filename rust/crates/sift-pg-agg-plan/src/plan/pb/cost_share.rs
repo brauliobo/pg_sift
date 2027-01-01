@@ -1,13 +1,14 @@
 use super::card::const_array_len_rs;
 use super::cost::{cte_root_rs, lookup_keys_guess_rs, relation_subroot};
 use super::price::{index_prune_rs, lead_heap_att_rs};
-use super::{Expr, RelOpt, backend, pg_copy_ref, pg_lappend_ref, sys_ref, typed};
+use super::{Expr, RelOpt, backend, pg_lappend_ref, sys_ref, typed};
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL};
 use crate::plan::host::pg;
 use crate::plan::pb::range::range_join_strip_var;
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_host::SiftError;
+use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::{self as sys, Node, NodeTag, RTEKind};
 fn same_var(n: Expr<'_>, vno: u32, vatt: i16) -> bool {
@@ -78,13 +79,15 @@ fn cte_keys_clause<'a>(
     };
     for restriction in rel.baserestrictinfo().of::<sys::RestrictInfo>() {
         if let Some((clause, keys)) = const_keys_clause(restriction, varno, var.varattno())? {
-            let copy = pg_copy_ref(Some(clause))?;
-            let args = match copy.and_then(PgRef::cast::<sys::OpExpr>) {
+            let copy = PgBox::copy_of(clause)?;
+            let node = copy.view();
+            let args = match node.cast::<sys::OpExpr>() {
                 Some(op) => op.args(),
-                None => copy.and_then(PgRef::cast::<sys::ScalarArrayOpExpr>).map_or(PgListRef::NIL, |op| op.args()),
+                None => node.cast::<sys::ScalarArrayOpExpr>().map_or(PgListRef::NIL, |op| op.args()),
             };
             let fcopy = super::pg_copy_object(fvar.as_ptr())?;
             crate::plan::host::client::list_replace(args.as_ptr().cast(), 0, fcopy);
+            let copy = Some(copy.share());
             return Ok(copy.map(|copy| (copy, keys)));
         }
     }

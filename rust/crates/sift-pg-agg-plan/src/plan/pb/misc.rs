@@ -15,6 +15,7 @@ use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 use sift_abi::{HostPlannerInfo, PgList, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
@@ -39,11 +40,9 @@ pub fn cut_of_rs(a: NodeOpt<'_>) -> CSiftCut {
     let (kind, n) = cut_decode(ai.location as i32);
     CSiftCut { kind, n }
 }
-pub fn cut_mark_rs(a: NodeOpt<'_>, cut: CSiftCut) {
-    let _ai = query::tail::aggref_set_loc(a, cut_encode(cut.kind, cut.n) as i64);
-}
 pub extern "C" fn sift_agg_cut_mark(a: *mut Aggref, cut: CSiftCut) {
-    cut_mark_rs(unsafe { PgRef::from_raw(a.cast()) }, cut);
+    // SAFETY: the caller gives its own aggregate node.
+    unsafe { (*a).location = cut_encode(cut.kind, cut.n) };
 }
 fn cuttable(a: PgRef<'_, Aggref>) -> bool {
     u64::from(a.aggfnoid()) == F_ARRAY_AGG_ANYNONARRAY
@@ -117,9 +116,9 @@ pub fn slice_cuts_rs(exprs: *mut PgList, having: NodeOpt<'_>) -> Result<*mut PgN
         if n == 0 || n > SIFT_CUT_MAX || cut_find_rs(cuts.cast(), ua)? != ua {
             continue;
         }
-        let copy = crate::pg::opt_abi(super::pg_copy_ref(Some(agg))?);
-        cut_mark_rs(copy, CSiftCut { kind: SIFT_CUT_ROWS, n });
-        cuts = pg_lappend(cuts, copy.as_ptr())?;
+        let mut copy = PgBox::copy_of(agg)?;
+        copy.location = cut_encode(SIFT_CUT_ROWS, n);
+        cuts = pg_lappend(cuts, copy.share().as_ptr().cast())?;
     }
     Ok(cuts)
 }

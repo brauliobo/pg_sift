@@ -2,8 +2,8 @@ use super::backend::query;
 use super::rules::normal_cost_rs;
 use super::{
     Expr, PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
-    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, list_len, pg_check_interrupts, pg_copy_object,
-    pg_equal, pg_expr_mut, pg_lappend_ref, walk_query_tree,
+    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, list_len, pg_check_interrupts, pg_equal,
+    pg_expr_mut, pg_lappend_ref, walk_query_tree,
 };
 use crate::pg::NodeOpt;
 use crate::plan::consts::{
@@ -19,6 +19,7 @@ use crate::plan::tail::plan::sift_rs_pt_notnull_relkind_ok;
 use core::ffi::c_char;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::borrow::{PgCells, PgIntList, PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::{self as sys, Node};
 use sift_planner::{
@@ -395,12 +396,12 @@ pub(super) fn const_keys_output_rs<'a>(
         };
         let b = backend::run::grouped_key(Some(call), k.and_then(PgRef::cast))?;
         let mut out_expr = b;
-        if let Some(phv) = expr.filter(|e| e.cast::<sys::PlaceHolderVar>().is_some()) {
-            let phv = pg_copy_object(phv.as_ptr().cast())?;
-            query::node_fields::set_placeholder_expr(phv, out_expr);
-            // SAFETY: the copy is a live node of the planner context.
-            phvs.extend(unsafe { PgRef::from_raw(phv.cast()) });
-            out_expr = phv;
+        if let Some(phv) = expr.and_then(PgRef::cast::<sys::PlaceHolderVar>) {
+            let mut copy = PgBox::copy_of(phv)?;
+            copy.phexpr = out_expr.cast();
+            let copy = copy.share().node();
+            phvs.push(copy);
+            out_expr = copy.as_ptr().cast();
         }
         query::node_fields::set_target_expr(te.as_ptr().cast(), out_expr);
     }

@@ -6,7 +6,7 @@ use super::cost_scan::{open_cost_rs, range_prune_rs};
 use super::cost_share::off_key_prune_rs;
 use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
-use super::{Expr, backend, opt_abi, pg_copy_ref, pg_expr_walk, pg_lappend_ref, sys_ref};
+use super::{Expr, backend, opt_abi, pg_expr_walk, pg_lappend_ref, sys_ref};
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_OPEN_OPS};
 use crate::plan::cost::model::SiftCostInputs;
@@ -22,6 +22,7 @@ use sift_cost::{
     preagg_scale_exact, scan_inputs_exact,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg::{self as sys, Node, NodeTag};
 use sift_plan_ir::PgCostParams;
@@ -291,9 +292,10 @@ fn pg_qual_rows_cost(
     let mut quals = PgListRef::NIL;
     let mut cols = PgSet::EMPTY;
     let mut ops = 0.0;
-    for source in pg_vquals {
-        let own = pg_copy_ref(source)?;
-        cols = backend::run::remap_columns(own, cols, relid.into())?;
+    for source in pg_vquals.iter().flatten() {
+        let own = PgBox::copy_of(source)?;
+        cols = backend::run::remap_columns(Some(own.view()), cols, relid.into())?;
+        let own = Some(own.share());
         let _ = match_walk(own, &mut ops)?;
         quals = pg_lappend_ref(quals, own)?;
     }
