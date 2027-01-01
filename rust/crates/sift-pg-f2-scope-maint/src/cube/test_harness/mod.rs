@@ -551,21 +551,21 @@ fn cube_partial_sub(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
 }
 fn spill_copy_budget(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
     use super::abi::SiftScopePoolC;
-    use super::pool::{sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close};
+    use super::pool::{sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init};
     use super::spill::Spill;
     use crate::scope::store::spill_handoff::CSiftHandoffReader;
 
     let mut reader = CSiftHandoffReader::new_zeroed();
     let mut pool = SiftScopePoolC::new_zeroed();
-    let mut budget = super::common::new_pool_budget(160 << 10, ptr::null_mut());
+    let mut budget = super::abi::SiftScopePoolBudgetC { used: 0, peak: 0, limit: 160 << 10, live_cx: ptr::null_mut() };
     let bytes: Vec<u8> = (0..3 * 65536).map(|i| (i % 251) as u8).collect();
     unsafe {
         let cx = xact::current_context();
-        reader.lz4 = Spill::new(ptr::null_mut(), cx, c"handoff", 65536, 1);
+        reader.lz4 = Spill::new(None, cx, c"handoff", 65536, 1);
         reader.lz4.create_file()?;
         reader.lz4.append(&bytes)?;
         reader.lz4.seal()?;
-        sift_rs_f2a_scpool_init(&mut pool, cx, 96 << 10)?;
+        sift_scpool_init(&mut pool, sift_pg_base::pg::context(cx), 96 << 10)?;
         sift_scpool_attach_budget(&mut pool, &mut budget);
         let section = Section::shared(&raw mut reader, bytes.len() as u64);
         t.chk(pool.borrow(section, 0, section.len())?, "copy handoff into pool");

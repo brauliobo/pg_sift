@@ -157,6 +157,7 @@
 4	fn	map_parent
 3	fn	matches
 11	fn	measure_fn_from_u32
+7	fn	memo_ensure_registered
 10	fn	merge_day_time
 9	fn	merge_leaf_bounds
 3	fn	mm_clear

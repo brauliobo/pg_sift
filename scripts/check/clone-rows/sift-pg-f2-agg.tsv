@@ -233,7 +233,6 @@
 7	fn	zone_ordered_range
 38	struct	CAggCol
 6	struct	CAggDocCacheEntry
-5	struct	CAggMapLayout
 6	struct	CCardRel
 16	struct	CCardShmKey
 16	struct	CF2AggCtx

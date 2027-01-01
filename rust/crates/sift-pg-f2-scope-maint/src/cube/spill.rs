@@ -440,17 +440,12 @@ impl<F: Borrow<SpillFile>> Spill<F> {
     }
     unsafe fn read_block(&mut self, encoded: EncodedBlock, dst: *mut u8) -> Result<(), SiftError> {
         sift_f2a_phase_visit_spill(2);
-        let encoded = self.locate(block)?;
-        unsafe { self.decode(encoded, dst) }
-    }
-    unsafe fn decode(&mut self, encoded: EncodedBlock, dst: *mut u8) -> Result<(), SiftError> {
-        let EncodedBlock { start, span, raw, packed } = encoded;
-        if !packed {
-            return unsafe { self.read_encoded(start, dst, raw) };
+        if !encoded.packed {
+            return unsafe { self.read_encoded(&encoded, dst) };
         }
-        let mut encoded = vec![0; span];
-        unsafe { self.read_encoded(start, encoded.as_mut_ptr(), span)? };
-        colz::decompress(spill_codec(), &encoded, unsafe { opt_slice_mut(dst, raw) })
+        let mut src = vec![0; encoded.span];
+        unsafe { self.read_encoded(&encoded, src.as_mut_ptr())? };
+        colz::decompress(spill_codec(), &src, unsafe { opt_slice_mut(dst, encoded.raw) })
             .map_err(|_| SiftError::invariant(format!("{}: damaged compressed spill block", self.name())))
     }
     fn cached_block(&mut self, block: u32) -> Result<*const u8, SiftError> {
@@ -505,10 +500,10 @@ impl<F: Borrow<SpillFile>> Spill<F> {
         let encoded = from.locate(block)?;
         buf.resize(encoded.raw, 0);
         if encoded.raw != self.block as usize || self.pending_len != 0 {
-            unsafe { from.decode(encoded, buf.as_mut_ptr()) }?;
+            unsafe { from.read_block(encoded, buf.as_mut_ptr()) }?;
             return self.append(buf);
         }
-        unsafe { from.read_encoded(encoded.start, buf.as_mut_ptr(), encoded.span) }?;
+        unsafe { from.read_encoded(&encoded, buf.as_mut_ptr()) }?;
         self.store_block(&buf[..encoded.span], encoded.packed)?;
         self.raw_len += encoded.raw as u64;
         Ok(())
