@@ -109,11 +109,7 @@ pub(crate) unsafe fn row_key_unique_impl(heap: &sift_abi::HostRel, att: i16) -> 
 }
 fn repack_namespace(oid: u32) -> Result<bool, SiftError> {
     let name = crate::conn::pg::io::namespace_name(oid)?;
-    let repack = unsafe { cstr_bytes(name.cast()) } == b"repack";
-    if !name.is_null() {
-        unsafe { crate::pg::externs::pfree(name.cast()) };
-    }
-    Ok(repack)
+    Ok(name.as_deref() == Some(c"repack"))
 }
 fn repack_copy_impl(heap: &sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {

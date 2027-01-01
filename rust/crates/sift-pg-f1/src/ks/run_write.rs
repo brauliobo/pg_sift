@@ -1,9 +1,8 @@
 use crate::common::{host_out, invariant_err, limit_err};
 use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_MAX_EXTENTS};
-use crate::guard::opt_slice;
 use crate::ks::run::{
     CDictInfo, KeyDirectory, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run, refresh_view,
-    sift_cdict_str, sift_ks_cdict_info, sift_ks_mcxt_delete, sift_ks_visit,
+    sift_ks_cdict_info, sift_ks_mcxt_delete, sift_ks_visit,
 };
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -30,37 +29,19 @@ use crate::col::ks::{
     sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock,
 };
 use crate::host::sift_extension_unlock;
-#[derive(Copy, Clone)]
-struct KsDictRef(*const c_void);
-impl KsDictRef {
-    unsafe fn from_raw(ptr: *const c_void) -> Self {
-        Self(ptr)
-    }
-    fn as_ptr(self) -> *const c_void {
-        self.0
-    }
-}
-#[derive(Copy, Clone)]
-struct KsPolicyRef(*const c_void);
-impl KsPolicyRef {
-    unsafe fn from_raw(ptr: *const c_void) -> Self {
-        Self(ptr)
-    }
-    fn as_ptr(self) -> *const c_void {
-        self.0
-    }
-}
+use crate::table::col::dict::{SiftCDictC,cdict_slice};
+use sift_abi::handles::SiftCcPolicy;
 #[inline]
 const fn vrun_est_bytes(n: u64, str_bytes: u64) -> u64 {
     (VRUN_HEAD_SIZE as u64) + 32 + str_bytes + n * 8
 }
 fn write_one_run(
     ks: &mut RsKeyStore,
-    src: Option<KsDictRef>,
+    src: Option<&SiftCDictC>,
     from: u32,
     lo: u32,
     n: u32,
-    pol: KsPolicyRef,
+    pol: Option<&SiftCcPolicy>,
     old: &[CSiftSegEntry],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -75,12 +56,11 @@ fn write_one_run(
         .cast();
         let res = (|| -> Result<(), sift_host::SiftError> {
             for c in 0..n {
-                let mut len = 0u32;
-                let s = match src {
-                    Some(src) => sift_cdict_str(src.as_ptr().cast(), from + c, &mut len),
-                    None => get_string(ks, from + c, &mut len)?,
+                let bytes = match src {
+                    Some(src) => cdict_slice(src, from + c),
+                    None => get_string(ks, from + c)?,
                 };
-                host_out(0u32, |output, err| sift_ks_cdict_intern_try(t.cast(), s, len, output, err))?;
+                host_out(0u32, |output, err| sift_ks_cdict_intern_try(t.cast(), bytes.as_ptr().cast(), bytes.len() as u32, output, err))?;
             }
             let head = VRunHead::new(0, u64::from(lo), n);
             let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
@@ -88,7 +68,7 @@ fn write_one_run(
             crate::col::ks::write_run(KeyRun {
                 rel: ks.rel(),
                 dict: &mut *t.cast(),
-                pol: pol.as_ptr().cast::<sift_abi::handles::SiftCcPolicy>().as_ref(),
+                pol,
                 header: head_bytes
                     .as_slice()
                     .try_into()
@@ -107,11 +87,11 @@ fn write_one_run(
 }
 fn write_run(
     ks: &mut RsKeyStore,
-    src: Option<KsDictRef>,
+    src: Option<&SiftCDictC>,
     from: u32,
     lo: u32,
     n: u32,
-    pol: KsPolicyRef,
+    pol: Option<&SiftCcPolicy>,
     old: &[CSiftSegEntry],
 ) -> Result<(), sift_host::SiftError> {
     if !old.is_empty() {
@@ -124,19 +104,14 @@ fn write_run(
         }
         let (mut cnt, mut str_bytes) = (0u32, 0u64);
         for k in pos..n {
-            let mut len = 0u32;
-            match src {
-                Some(src) => {
-                    let _ = unsafe { sift_cdict_str(src.as_ptr().cast(), from + k, &mut len) };
-                }
-                None => {
-                    let _ = get_string(ks, from + k, &mut len)?;
-                }
-            }
-            if cnt > 0 && vrun_est_bytes(u64::from(cnt) + 1, str_bytes + u64::from(len)) > VRUN_MAX_BYTES {
+            let len = match src {
+                Some(src) => unsafe { cdict_slice(src, from + k) },
+                None => get_string(ks, from + k)?,
+            }.len() as u64;
+            if cnt > 0 && vrun_est_bytes(u64::from(cnt) + 1, str_bytes + len) > VRUN_MAX_BYTES {
                 break;
             }
-            str_bytes += u64::from(len);
+            str_bytes += len;
             cnt += 1;
         }
         write_one_run(ks, src, from + pos, lo + pos, cnt, pol, &[])?;
@@ -144,7 +119,7 @@ fn write_run(
     }
     Ok(())
 }
-fn merge_runs(ks: &mut RsKeyStore, pol: KsPolicyRef, snap: &KeyDirectory) -> Result<bool, sift_host::SiftError> {
+fn merge_runs(ks: &mut RsKeyStore, pol: Option<&SiftCcPolicy>, snap: &KeyDirectory) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let segs = snap.segments();
         let runs = dir_runs(ks.rel(), segs, ks.epoch)?;
@@ -167,10 +142,8 @@ fn merge_runs(ks: &mut RsKeyStore, pol: KsPolicyRef, snap: &KeyDirectory) -> Res
                 let total_n = runs[i + width - 1].sum_dl + runs[i + width - 1].ndocs - lo;
                 let mut raw = 0u64;
                 for r in &runs[i..i + width] {
-                    let d = load_run(ks, r)?;
-                    let mut info = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
-                    sift_ks_cdict_info(d.cast(), &mut info);
-                    raw += info.nbytes as u64;
+                    load_run(ks, r)?;
+                    raw += ks.current_run().nbytes as u64;
                 }
                 if vrun_est_bytes(total_n, raw) > VRUN_MAX_BYTES {
                     continue;
@@ -186,7 +159,7 @@ fn merge_runs(ks: &mut RsKeyStore, pol: KsPolicyRef, snap: &KeyDirectory) -> Res
         Ok(false)
     }
 }
-fn merge_when_idle(ks: &mut RsKeyStore, pol: KsPolicyRef) -> Result<(), sift_host::SiftError> {
+fn merge_when_idle(ks: &mut RsKeyStore, pol: Option<&SiftCcPolicy>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let got = host_out(false, |output, err| sift_ks_try_merge_lock_try(ks.rel().as_ptr(), output, err))?;
         if !got {
@@ -209,7 +182,7 @@ fn merge_when_idle(ks: &mut RsKeyStore, pol: KsPolicyRef) -> Result<(), sift_hos
 }
 fn map_codes(
     ks: &mut RsKeyStore,
-    batch: KsDictRef,
+    batch: &SiftCDictC,
     batch_n: u32,
     map: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
@@ -221,14 +194,13 @@ fn map_codes(
                 break;
             }
             let e = ks.runs[r];
-            let d = load_run(ks, &e)?;
+            load_run(ks, &e)?;
             for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
                 if *slot != u32::MAX {
                     continue;
                 }
-                let mut len = 0u32;
-                let s = sift_cdict_str(batch.as_ptr().cast(), i as u32, &mut len);
-                let code = sift_cdict_find_ordered(&*d.cast(), opt_slice(s.cast(), len as usize));
+                let s = cdict_slice(batch, i as u32);
+                let code = sift_cdict_find_ordered(ks.current_run(), s);
                 if code >= 0 {
                     *slot = (e.sum_dl + code as u64) as u32;
                     missing -= 1;
@@ -240,9 +212,9 @@ fn map_codes(
 }
 fn append_missing(
     ks: &mut RsKeyStore,
-    batch: KsDictRef,
+    batch: &SiftCDictC,
     batch_n: u32,
-    pol: KsPolicyRef,
+    pol: Option<&SiftCcPolicy>,
     map: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
@@ -258,8 +230,8 @@ fn append_missing(
                 if *slot != u32::MAX {
                     continue;
                 }
-                let mut len = 0u32;
-                let s = sift_cdict_str(batch.as_ptr().cast(), i as u32, &mut len);
+                let s = cdict_slice(batch, i as u32);
+                let len = s.len() as u32;
                 if i64::from(len) > max_entry {
                     return Err(limit_err(
                         format!(
@@ -270,7 +242,7 @@ fn append_missing(
                         "Use a shorter key, or a key column of an integer type.",
                     ));
                 }
-                let code = host_out(0u32, |output, err| sift_ks_cdict_intern_try(fresh.cast(), s, len, output, err))?;
+                let code = host_out(0u32, |output, err| sift_ks_cdict_intern_try(fresh.cast(), s.as_ptr().cast(), len, output, err))?;
                 *slot = lo + code;
             }
             let mut finfo = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
@@ -283,7 +255,7 @@ fn append_missing(
                 ));
             }
             let n = finfo.n;
-            write_run(ks, Some(KsDictRef::from_raw(fresh)), 0, lo, n, pol, &[])?;
+            write_run(ks, Some(&*fresh.cast()), 0, lo, n, pol, &[])?;
             Ok(n)
         })();
         sift_ks_mcxt_delete(sift_pg_base::pg::context(batch_cx));
@@ -355,22 +327,20 @@ pub unsafe fn sift_rs_ks_intern(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ks = &mut *ks_ptr.cast::<RsKeyStore>();
-        let batch = KsDictRef::from_raw(batch);
-        let pol = KsPolicyRef::from_raw(pol);
-        let mut binfo = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
-        sift_ks_cdict_info(batch.as_ptr().cast(), &mut binfo);
-        if binfo.n == 0 {
+        let batch = &*batch.cast::<SiftCDictC>();
+        let pol = pol.cast::<SiftCcPolicy>().as_ref();
+        if batch.n == 0 {
             if is_uninitialized(ks)? {
                 sift_ks_finish_layout_try(ks.rel())?;
             }
             *appended_out = 0;
             return Ok(());
         }
-        let map = crate::guard::opt_slice_mut(map_ptr, binfo.n as usize);
+        let map = crate::guard::opt_slice_mut(map_ptr, batch.n as usize);
         map.fill(u32::MAX);
         refresh_view(ks)?;
         let total = ks.total;
-        let mut missing = map_codes(ks, batch, binfo.n, map)?;
+        let mut missing = map_codes(ks, batch, batch.n, map)?;
         if missing == 0 {
             *appended_out = 0;
             return Ok(());
@@ -379,9 +349,9 @@ pub unsafe fn sift_rs_ks_intern(
         let appended_res = (|| -> Result<u32, sift_host::SiftError> {
             refresh_view(ks)?;
             if ks.total != total {
-                missing = map_codes(ks, batch, binfo.n, map)?;
+                missing = map_codes(ks, batch, batch.n, map)?;
             }
-            if missing > 0 { append_missing(ks, batch, binfo.n, pol, map) } else { Ok(0) }
+            if missing > 0 { append_missing(ks, batch, batch.n, pol, map) } else { Ok(0) }
         })();
         sift_extension_unlock(ks.rel().as_ptr());
         let appended = appended_res?;

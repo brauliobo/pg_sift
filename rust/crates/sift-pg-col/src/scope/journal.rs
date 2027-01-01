@@ -303,7 +303,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             let idx_oid = g.j.index.oid();
             let stamp = *g.stamp;
             let usable = groups_memo_usable(g);
-            let add = |keys: &[i64]| crate::host::f1::sift_conn_tags_add(tags.cast(), keys.as_ptr(), keys.len() as u32);
+            let add = |keys: &[i64]| crate::host::f1::sift_conn_tags_add(&mut *tags.cast(), keys);
             let cached: Option<Vec<i64>> = if usable {
                 let tick = crate::host::sys::sift_cache_tick();
                 SJ.with(|s| {

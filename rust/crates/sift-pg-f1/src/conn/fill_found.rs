@@ -5,7 +5,6 @@ use crate::conn::{SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_chang
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::core_exports::column_directory;
 use core::ffi::{CStr, c_int};
-use core::ptr;
 use sift_host::SiftError;
 
 const FILL_SCAN_NS_PER_PARENT_ROW: f64 = 130.0;
@@ -48,8 +47,7 @@ pub(crate) unsafe fn parent_outdates(
         }
         let limit = parent.rows * f64::from(sift_col_connect_refresh_pct) / 100.0;
         let (most, mut keys) = (limit.max(1.0) as u32, SiftConnKeysC::default());
-        let why =
-            conn_changed_impl(&*parent.heap, &*parent.index, stamp, snap, most, false, 2, ptr::null_mut(), &mut keys)?;
+        let why = conn_changed_impl(&*parent.heap, &*parent.index, stamp, snap, most, false, 2, None, &mut keys)?;
         if why != SIFT_CONN_OK {
             return Ok(true);
         }

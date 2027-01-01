@@ -290,11 +290,7 @@ pub(crate) unsafe fn f1_found_leaf_try(
     lay: *const SiftSrcLayoutC,
     attno: c_int,
 ) -> Result<*const SiftSrcLeafC, sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::conn::pg::walk::sift_f1_found_leaf(rel.map_or(ptr::null_mut(), HostRel::as_ptr), lay, attno)
-        })
-    }
+    unsafe { crate::conn::pg::walk::sift_f1_found_leaf(rel, &*lay, attno).map(ptr::from_ref) }
 }
 pub(crate) unsafe fn delta_next_try(s: &mut SiftF1SrcC) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::delta_next(ptr::from_mut(s).cast()) }?;

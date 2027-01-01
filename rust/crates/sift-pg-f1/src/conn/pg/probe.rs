@@ -1,13 +1,12 @@
-use crate::col::pg_prim::sift_cpg_palloc;
-use crate::common::host_out;
 pub(crate) use crate::conn::pg::dispatch::{SiftConnProbeC, SiftConnProbeScanC};
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, TEXTOID, UUIDOID};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftKeyMap;
+use sift_pg_base::pg::{McxtOps, borrow::PgRef};
 use sift_pg_base::pg::{TableRow, TableRows, guard_with};
 use sift_pg_col::admin::CSiftIxScan;
 const PROBE_IXSCAN_ROW: c_int = -1;
@@ -29,6 +28,15 @@ unsafe fn open_scan(
 ) -> Result<CSiftIxScan, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_ixscan_init(rel, idx, snap, nkeys, atts)) }
 }
+unsafe fn conn_ix_each_slot(ix: &mut CSiftIxScan, each: SlotFn<'_>) -> Result<(), SiftError> {
+    loop {
+        let sl = unsafe { pg::run(|eb| pg::raw::ixscan_next_slot(ptr::from_mut(ix).cast(), eb))? };
+        if sl.is_null() || !each(sl)? {
+            break;
+        }
+    }
+    Ok(())
+}
 fn row_value(row: TableRow<'_>, att: i16) -> Result<Option<(u32, u64)>, SiftError> {
     // SAFETY: the body owns no value.
     let value = unsafe { guard_with(|token| row.value(token, att)) }?;
@@ -37,13 +45,11 @@ fn row_value(row: TableRow<'_>, att: i16) -> Result<Option<(u32, u64)>, SiftErro
 pub(crate) unsafe fn conn_slot_code_rs(
     row: TableRow<'_>,
     att: i16,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    km: Option<PgRef<'_, CSiftKeyMap>>,
 ) -> Result<Option<i64>, SiftError> {
     let Some((typid, datum)) = row_value(row, att)? else { return Ok(None) };
-    if km.is_null() {
-        return unsafe { conn_int_code(typid, datum) };
-    }
-    let (known, code) = unsafe { pg::run(|eb| pg::raw::keymap_code(km, datum, eb))? };
+    let Some(km) = km else { return unsafe { conn_int_code(typid, datum) } };
+    let (known, code) = unsafe { pg::run(|eb| pg::raw::keymap_code(km.as_ptr(), datum, eb))? };
     Ok((known != 0).then_some(code))
 }
 pub(crate) unsafe fn conn_slot_word_rs(row: TableRow<'_>, att: i16) -> Result<Option<i64>, SiftError> {
@@ -55,9 +61,9 @@ pub(crate) unsafe fn conn_slot_word_rs(row: TableRow<'_>, att: i16) -> Result<Op
 unsafe fn emit_slot_pair(
     slot: TableRow<'_>,
     key: i16,
-    km1: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    km1: Option<PgRef<'_, CSiftKeyMap>>,
     key2: i16,
-    km2: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    km2: Option<PgRef<'_, CSiftKeyMap>>,
     f: PairFn<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -77,24 +83,24 @@ unsafe fn emit_slot_pair(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn conn_scan_pairs_rs(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     pred_index: u32,
     key: i16,
-    km1: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    km1: Option<PgRef<'_, CSiftKeyMap>>,
     key2: i16,
-    km2: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
+    km2: Option<PgRef<'_, CSiftKeyMap>>,
+    snap: Option<&sift_abi::HostSnap>,
     f: PairFn<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         for km in [km1, km2] {
-            if !km.is_null() {
-                sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(km))?;
+            if let Some(km) = km {
+                sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(km.as_ptr()))?;
             }
         }
         let res = (|| -> Result<(), SiftError> {
             if pred_index != 0 {
-                if rel.is_null() || snap.is_null() {
+                let (Some(rel), Some(snap)) = (rel, snap) else {
                     return Err(SiftError::invariant("index scan requires an open relation and snapshot"));
                 };
                 let idx = sift_pg_base::pg::pg_try_call(|| {
@@ -103,7 +109,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                 let atts = [key, key2];
                 let natts = if key2 == 0 { 1 } else { 2 };
                 let ires = (|| -> Result<(), SiftError> {
-                    let mut ix = open_scan(&*rel, &*idx, &*snap, 0, Some(&atts[..natts]))?;
+                    let mut ix = open_scan(rel, &*idx, snap, 0, Some(&atts[..natts]))?;
                     let sres = (|| -> Result<(), SiftError> {
                         sift_pg_base::pg::pg_try_call(|| {
                             sift_pg_col::am::tramps::sift_ixscan_rescan(ptr::from_mut(&mut ix).cast(), ptr::null_mut())
@@ -125,40 +131,46 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                 let _ = pg::run(|eb| pg::raw::index_close(idx, eb));
                 ires
             } else {
-                TableRows::new(rel.cast(), snap.cast())
+                TableRows::new(
+                    rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+                    snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+                )
                     .try_scan(None, |_, row| emit_slot_pair(row, key, km1, key2, km2, f))
             }
         })();
         for km in [km1, km2] {
-            if !km.is_null() {
-                let _ = sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(km));
+            if let Some(km) = km {
+                let _ = sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(km.as_ptr()));
             }
         }
         res
     }
 }
-pub(crate) unsafe fn conn_probe_begin_on_rs(
-    cx: &HostMemCtx,
-    parent: *mut c_void,
+pub(crate) unsafe fn conn_probe_begin_on_rs<'a>(
+    cx: &'a HostMemCtx,
+    parent: &HostRel,
     btree: u32,
     key: i16,
     snap: &sift_abi::HostSnap,
-) -> Result<*mut SiftConnProbeC, SiftError> {
+) -> Result<&'a mut SiftConnProbeC, SiftError> {
     unsafe {
-        let p =
-            host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(cx.as_ptr(), size_of::<SiftConnProbeC>(), true, o, eb))?
-                .cast::<SiftConnProbeC>();
-        let c = pg::run(|eb| pg::raw::seg_index_open(parent.cast(), u64::from(btree), i64::from(key), eb))?;
-        let seen = crate::conn::keys_probe::new_seen_keys(cx)?;
-        (*p).parent = c.2 as u32;
-        (*p).index = btree;
-        (*p).pos = c.1 as i16;
-        (*p).keytype = c.0 as u32;
-        (*p).snap = snap.as_ptr();
-        (*p).cx = cx.as_ptr();
-        (*p).seen = seen.cast();
-        (*p).nreads = PROBE_IXSCAN_ROW;
-        Ok(p)
+        let c = pg::run(|eb| pg::raw::seg_index_open(parent.as_ptr().cast(), u64::from(btree), i64::from(key), eb))?;
+        let seen = crate::pg::mcxt::pg_own_box(cx.as_ptr(), crate::conn::keys_probe::SeenKeys::with_capacity(1024))?.0;
+        cx.alloc(SiftConnProbeC {
+            parent: c.2 as u32,
+            index: btree,
+            keytype: c.0 as u32,
+            _pad0: 0,
+            km: ptr::null_mut(),
+            pos: c.1 as i16,
+            reads: [0; 2],
+            _pad1: 0,
+            nreads: PROBE_IXSCAN_ROW,
+            _pad2: 0,
+            snap: snap.as_ptr(),
+            cx: cx.as_ptr(),
+            seen: seen.cast(),
+        })
     }
 }
 pub(crate) fn conn_probe_reads_rs(p: &mut SiftConnProbeC, a: i16, b: i16) {
@@ -166,10 +178,10 @@ pub(crate) fn conn_probe_reads_rs(p: &mut SiftConnProbeC, a: i16, b: i16) {
     p.reads[1] = b;
     p.nreads = c_int::from(a != 0) + c_int::from(b != 0);
 }
-pub(crate) unsafe fn conn_probe_codec_rs(p: &mut SiftConnProbeC, km: *mut sift_pg_base::abi::engine::CSiftKeyMap) {
+pub(crate) unsafe fn conn_probe_codec_rs(p: &mut SiftConnProbeC, km: PgRef<'_, CSiftKeyMap>) {
     unsafe {
-        p.km = km;
-        p.keytype = if pg::keymap_typid(km) as u32 == UUIDOID { UUIDOID } else { TEXTOID };
+        p.km = km.as_ptr();
+        p.keytype = if pg::keymap_typid(km.as_ptr()) as u32 == UUIDOID { UUIDOID } else { TEXTOID };
     }
 }
 pub(crate) unsafe fn conn_probe_open_rs(pr: &SiftConnProbeC) -> Result<SiftConnProbeScanC, SiftError> {
@@ -231,12 +243,7 @@ unsafe fn scan_probe_keys(
                 eb,
             )
         })?;
-        loop {
-            let sl = pg::run(|eb| pg::raw::ixscan_next_slot(ix.cast(), eb))?;
-            if sl.is_null() || !each(sl)? {
-                return Ok(());
-            }
-        }
+        conn_ix_each_slot(&mut scan.ix, each)
     }
 }
 pub(crate) unsafe fn conn_probe_key_rs(

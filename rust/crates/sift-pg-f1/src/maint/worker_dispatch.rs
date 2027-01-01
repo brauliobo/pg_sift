@@ -426,7 +426,7 @@ pub(super) unsafe fn finish_write(ps: &mut PromoteState, fmt: c_int, index_rows:
             }
             sift_scope_fill_stamps(ScopeFillState::borrow(&*ps.sf.cast()), &mut ps.stamps);
         }
-        crate::conn::pg::dispatch::sift_conn_fill_end(ps.fill.cast());
+        crate::conn::pg::dispatch::sift_conn_fill_end(ps.fill.cast::<crate::abi::bm::SiftColFillC>().as_mut());
         if ps.track {
             seg_set_xstamp_entry(&mut ps.neu[0], sift_xstamp_make(&mut *(&raw mut ps.xw).cast()));
         }

@@ -1,3 +1,4 @@
+use crate::table::col::dict::cdict_slice;
 use crate::common::host_out;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_other_err, err_from_buf, pg_free};
@@ -19,10 +20,6 @@ use sift_pg_base::pg::RelFields;
 pub(crate) use sift_pg_col::host::types::{CDICT_HEADER_U32S, CDictInfo, VRUN_HEAD_SIZE};
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
 use crate::host::sift_member_hash_bytes;
-#[inline]
-pub unsafe fn sift_cdict_str(dict: *const sift_abi::handles::SiftCDict, code: u32, len_out: *mut u32) -> *const c_char {
-    unsafe { crate::table::col::dict_order::sift_cdict_str(dict.cast(), code, len_out) }
-}
 pub(crate) use crate::col::ks::{KeyDirectory, sift_ks_cdict_info, sift_ks_visit};
 use crate::col::ks::{
     sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_member_hash_bits, sift_ks_open_rel_try,
@@ -65,12 +62,11 @@ pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<KeyDirectory, sift_hos
         Ok(snap)
     }
 }
-pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_void, sift_host::SiftError> {
+pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<(), sift_host::SiftError> {
     unsafe {
         let key = rel_key(ks.rel(), ks.epoch, e.generation);
-        let cached = ks.get_cached(key);
-        if !cached.is_null() {
-            return Ok(cached);
+        if ks.pin_run(key) {
+            return Ok(());
         }
         if e.bytes < (VRUN_HEAD_SIZE + CDICT_HEADER_BYTES) as u64 {
             return Err(ks_corrupt(ks.rel(), "a run is shorter than its header"));
@@ -83,7 +79,7 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_
             sift_ks_read_run_try(
                 ks.rel().as_ptr(),
                 e,
-                ks.view_cx(),
+                ks.view_cx().as_ptr(),
                 &mut vhead_bytes,
                 &mut cdict_hdr,
                 &mut dict,
@@ -106,15 +102,14 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_
             }
             return Err(ks_corrupt(ks.rel(), "a run does not parse"));
         }
-        ks.put_cached(key, dict.cast(), sift_pg_base::pg::context(info.mcxt), admitted)?;
-        Ok(dict.cast())
+        ks.put_cached(key, &*dict.cast(), sift_pg_base::pg::context(info.mcxt), admitted)?;
+        Ok(())
     }
 }
 pub(crate) fn get_string(
     ks: &mut RsKeyStore,
     code: u32,
-    len_out: &mut u32,
-) -> Result<*const c_char, sift_host::SiftError> {
+) -> Result<&[u8], sift_host::SiftError> {
     unsafe {
         if u64::from(code) >= ks.total {
             refresh_view(ks)?;
@@ -124,9 +119,9 @@ pub(crate) fn get_string(
         }
         let idx = find_run_for_code(&ks.runs, u64::from(code));
         let e = ks.runs[idx];
-        let dict = load_run(ks, &e)?;
+        load_run(ks, &e)?;
         let local = (u64::from(code) - e.sum_dl) as u32;
-        Ok(sift_cdict_str(dict.cast(), local, len_out))
+        Ok(cdict_slice(ks.current_run(), local))
     }
 }
 pub unsafe fn sift_rs_ks_open_epoch(
@@ -141,7 +136,7 @@ pub unsafe fn sift_rs_ks_open_epoch(
             let mut rel = ptr::null_mut();
             let view_cx: *mut HostMemCtx =
                 host_out(ptr::null_mut(), |output, err| sift_ks_open_rel_try(store, lock, &mut rel, output, err))?;
-            let ks = Box::into_raw(Box::new(RsKeyStore::new(&*rel, view_cx, epoch))).cast();
+            let ks = Box::into_raw(Box::new(RsKeyStore::new(&*rel, &*view_cx, epoch))).cast();
             let mut eb2 = SiftErrBuf::default();
             let st2 = sift_pg_col::pg_prim::sift_cpg_mcxt_register_drop(
                 view_cx,
@@ -169,7 +164,7 @@ pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::Sif
         }
         let (rel, view_cx) = {
             let ks = &*ks_ptr.cast::<RsKeyStore>();
-            (ks.rel().as_ptr(), ks.view_cx())
+            (ks.rel().as_ptr(), ks.view_cx().as_ptr())
         };
         host_result!(sift_ks_close_rel_try(rel, view_cx))
     }
@@ -189,10 +184,9 @@ pub unsafe fn sift_rs_ks_string(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ks = &mut *ks_ptr.cast::<RsKeyStore>();
-        let mut len = 0u32;
-        let s = get_string(ks, code, &mut len)?;
-        *len_out = len;
-        *str_out = s;
+        let bytes = get_string(ks, code)?;
+        *len_out = bytes.len() as u32;
+        *str_out = bytes.as_ptr().cast();
         Ok(())
     }
 }
@@ -210,8 +204,8 @@ pub unsafe fn sift_rs_ks_find_code(
         let (nruns, mut found) = (ks.runs.len(), -1i64);
         for i in (0..nruns).rev() {
             let e = ks.runs[i];
-            let d = load_run(ks, &e)?;
-            let code = sift_cdict_find_ordered(&*d.cast(), opt_slice(s.cast(), len as usize));
+            load_run(ks, &e)?;
+            let code = sift_cdict_find_ordered(ks.current_run(), opt_slice(s.cast(), len as usize));
             if code >= 0 {
                 found = (e.sum_dl + code as u64) as i64;
                 break;
@@ -267,30 +261,28 @@ pub unsafe fn sift_rs_ks_word_codes(
                     break;
                 }
                 let e = ks.runs[i];
-                let d = load_run(ks, &e)?;
-                let mut info = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
-                sift_ks_cdict_info(d.cast(), &mut info);
-                let cap_slots = word_slot_capacity(info.n);
+                load_run(ks, &e)?;
+            let d = ks.current_run();
+                let cap_slots = word_slot_capacity(d.n);
                 let bytes = cap_slots * size_of::<u32>();
                 let pinned = ks.pinned_words();
                 let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
                 let mut kept_in_pin = pinned.is_some() && !slots.is_null() && cached_bits == bits;
                 let dict_hash = |c: u32| -> u64 {
-                    let mut slen = 0u32;
-                    let s = sift_cdict_str(d.cast(), c, &mut slen);
-                    sift_member_hash_bytes(s, slen)
+                    let s = cdict_slice(d, c);
+                    sift_member_hash_bytes(s.as_ptr().cast(), s.len() as u32)
                 };
                 if !kept_in_pin {
                     let keep = pinned.is_some() && (!slots.is_null() || crate::common::cache_room(bytes)?);
                     if !slots.is_null() {
                         opt_slice_mut(slots, cap_slots).fill(0);
                     } else {
-                        let target_cx = if keep { info.mcxt } else { ptr::null_mut() };
+                        let target_cx = if keep { d.mcxt } else { ptr::null_mut() };
                         slots = pg_alloc(target_cx, bytes, true)?.cast::<u32>();
                     }
-                    build_word_slots(opt_slice_mut(slots, cap_slots), info.n, dict_hash);
+                    build_word_slots(opt_slice_mut(slots, cap_slots), d.n, dict_hash);
                     if keep {
-                        if sift_ks_cache_resync_commit(info.mcxt) {
+                        if sift_ks_cache_resync_commit(d.mcxt) {
                             ks.set_pinned_words(slots, bits);
                             kept_in_pin = true;
                         } else {

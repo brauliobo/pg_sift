@@ -37,6 +37,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg_leaf;
 fn temp_room() -> (f64, i32) {
     let r = unsafe { pg::prepare_temp_tablespaces() }.unwrap_or_default();
@@ -213,15 +214,7 @@ pub(crate) unsafe fn colb_spill_price(
 fn colb_open_take_held(b: &mut ColBuild) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
     let env = b.writer_env();
-    unsafe {
-        sift_rs_colb_open_take_held(
-            &env,
-            b.open.cast(),
-            arr.as_ptr(),
-            arr.len() as i32,
-            sift_pg_base::pg::context(b.heldcxt),
-        )
-    }?;
+    unsafe { sift_rs_colb_open_take_held(&env, b.open.cast(), &arr, sift_pg_base::pg::context(b.heldcxt)) }?;
     b.held_rows = 0;
     Ok(())
 }
@@ -266,7 +259,7 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
     unsafe {
         sift_rs_colb_spill_start_run(
             &*b.index,
-            fname,
+            sift_pg_base::guard::cstr_or_empty(fname),
             sift_pg_base::pg::context(b.cxt),
             sift_pg_base::pg::context(b.heldcxt),
             b.r.schema,
@@ -332,7 +325,15 @@ pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild, batch: *const SiftColBat
     };
     pg_mem_init_sub(&mut mt, c"col_build_spool", s_cx, budget)?;
     unsafe {
-        sift_rs_colb_spill_batch(&s.g, sift_pg_base::pg::context(s.cx), s.plan.cast(), s.chunk, s.file, s.rows, batch)
+        sift_rs_colb_spill_batch(
+            &s.g,
+            sift_pg_base::pg::context(s.cx),
+            PgRef::from_raw(s.plan.cast()),
+            s.chunk,
+            s.file,
+            sift_pg_base::guard::opt_slice_mut(s.rows, (&*(&s.g)).n.max(0) as usize),
+            batch,
+        )
     }?;
     if !s.plan.is_null() {
         pg_mem_assert_within(&mut mt)?;
@@ -360,7 +361,7 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
                 !s.plan.is_null(),
                 s.chunk,
                 s.file,
-                s.rows,
+                sift_pg_base::guard::opt_slice(s.rows, (s.g.n).max(0) as usize),
                 b.spill_run_rows,
                 &raw mut b.batch,
                 colb_spill_run_cb,
@@ -618,8 +619,8 @@ pub(crate) unsafe fn colb_scope_say_rollup(index: &HostRel) -> Result<(), SiftEr
         unsafe {
             sift_rs_colb_scope_say_rollup(
                 index,
-                fname,
-                rcols,
+                sift_pg_base::guard::cstr_or_empty(fname),
+                sift_pg_base::guard::cstr_or_empty(rcols),
                 sift_pg_base::pg::context(cur_mcxt()),
                 crate::guard::opt_slice(segs, nsegs.max(0) as usize),
                 f64::from(nblks) * 8192.0,
@@ -679,7 +680,9 @@ pub(crate) fn colb_writer_begin(b: &mut ColBuild, budget: usize) -> Result<*mut 
     }
     unsafe { sift_colw_set_index_rows(w, b.total_rows) };
     unsafe { sift_rs_colw_set_preagg(w, b.r.pagg) }?;
-    unsafe { sift_rs_colw_set_keyed(w, b.aim, b.r.cut, b.r.ncut) }?;
+    unsafe {
+        sift_rs_colw_set_keyed(w, b.aim, sift_pg_base::guard::opt_slice(b.r.cut, (b.r.ncut).max(0) as usize), b.r.ncut)
+    }?;
     Ok(w)
 }
 pub(crate) fn end_segment(b: &mut ColBuild) -> Result<(), SiftError> {

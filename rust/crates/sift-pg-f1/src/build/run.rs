@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_colb_compact_pick(
     nsegs: c_int,
     maxruns: c_int,
     budget: usize,
-    pick_out: *mut c_int,
+    pick_out: &mut [c_int],
     level_out: &mut c_int,
 ) -> c_int {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_colb_compact_pick(
         }
 
         for (i, &val) in pick.iter().enumerate().take(n) {
-            *pick_out.add(i) = val;
+            pick_out[i] = val;
         }
         *level_out = level;
 

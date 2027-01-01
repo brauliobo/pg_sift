@@ -436,7 +436,17 @@ pub unsafe extern "C" fn sift_scope_refuse(
     added: f64,
 ) {
     unsafe {
-        pg_global::result(|| sift_rs_scope_refuse(what, limit, entries, rows, estimated, before, added));
+        pg_global::result(|| {
+            sift_rs_scope_refuse(
+                sift_pg_base::guard::cstr_or_empty(what),
+                limit,
+                entries,
+                rows,
+                estimated,
+                before,
+                added,
+            )
+        });
     }
 }
 pub unsafe fn sift_scope_report(

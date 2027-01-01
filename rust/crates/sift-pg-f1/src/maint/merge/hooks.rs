@@ -38,19 +38,11 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
     cx: &HostMemCtx,
     rows: u64,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let (index, cx) = (index.as_ptr(), cx.as_ptr());
     unsafe {
-        let conn = conn_fill_begin_rs(&*index, sift_pg_base::pg::context(cx), rows)?;
-        let sf = sift_rs_scope_fill_begin(
-            {
-                let _h: *const sift_abi::HostRel = index;
-                _h.as_ref()
-            },
-            sift_pg_base::pg::context(cx),
-            rows,
-        )?;
+        let conn = conn_fill_begin_rs(index, cx, rows)?.map_or(ptr::null_mut(), ptr::from_mut);
+        let sf = sift_rs_scope_fill_begin(Some(index), cx, rows)?;
         let fill = if !sf.is_null() {
-            let rc = pg::run(|eb| pg::raw::private_relation(index.cast(), true, cx.cast(), eb))?;
+            let rc = pg::run(|eb| pg::raw::private_relation(index.as_ptr().cast(), true, cx.as_ptr().cast(), eb))?;
             sift_scope_fill_hook(&mut *sf, conn.cast(), rc.9 as i32).cast()
         } else {
             conn.cast()
@@ -88,7 +80,7 @@ pub(crate) unsafe fn view_open_rs(
     let room = segs.len().max(1);
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(relation) };
     let kc = q.8 && q.9;
-    let conn = unsafe { StaleParents::open(index, cx)? };
+    let conn = unsafe { StaleParents::open(relation, &*cx)? };
     let mut scope = unsafe { sift_pg_col::scope::stale::sift_rs_scope_stale_begin(relation, &*cx)? };
     let vr = unsafe { &mut *v };
     vr.imm = alloc_z(room * size_of::<SiftSegEntry>())?.cast();
@@ -285,7 +277,7 @@ pub(crate) unsafe fn update_scope(
     unsafe {
         let mut stamps = SiftScopeStampsC::default();
         sift_scope_fill_stamps(ScopeFillState::borrow(&*sf.as_ptr().cast()), &mut stamps);
-        sift_conn_fill_end(fill.map_or(ptr::null_mut(), |f| f.as_ptr().cast()));
+        sift_conn_fill_end(fill.and_then(|f| f.as_ptr().cast::<crate::abi::bm::SiftColFillC>().as_mut()));
         let ic = pg::run(|eb| {
             pg::raw::maint_inputs_read(index.cast(), scopes.as_ptr().cast_mut().cast(), scopes.len() as i64, eb)
         })?;
@@ -323,7 +315,9 @@ pub(crate) unsafe fn begin_connection(
     let (index, cx) = (index.as_ptr(), cx.as_ptr());
     let carry = carry.map_or(ptr::null_mut(), |c| c.as_ptr());
     unsafe {
-        let mut fill: *mut c_void = conn_fill_begin_rs(&*index, sift_pg_base::pg::context(cx), rows)?.cast();
+        let mut fill: *mut c_void = conn_fill_begin_rs(&*index, sift_pg_base::pg::context(cx), rows)?
+            .map_or(ptr::null_mut(), ptr::from_mut)
+            .cast();
         if scoped {
             let sf = host_out(ptr::null_mut(), |o, eb| {
                 sift_rs_scope_fill_carry(

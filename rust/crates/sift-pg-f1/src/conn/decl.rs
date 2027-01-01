@@ -1,184 +1,124 @@
 use crate::abi::bm::{SIFT_CONN_MAX_CONNECTIONS, sift_r3_mcxt_current};
 use crate::conn::{SiftConnSpecC, SiftConnSpecsC};
-use crate::table::host_helpers::{host_alloc, host_free};
-use core::ffi::c_char;
-use core::mem::size_of;
+use crate::table::host_helpers::{host_free, host_strdup_bytes};
+use core::ffi::CStr;
 use core::ptr;
-fn pstrdup_bytes(bytes: &[u8]) -> *mut c_char {
-    unsafe {
-        let cx = sift_r3_mcxt_current();
-        let p: *mut u8 = host_alloc(cx, bytes.len() + 1, 1, false).cast();
-        sift_pg_base::guard::write_slice(p, bytes.as_ref());
-        *p.add(bytes.len()) = 0;
-        p.cast()
-    }
+use sift_pg_base::pg::{McxtOps, McxtRef};
+
+struct Names {
+    fk: Vec<u8>,
+    schema: Option<Vec<u8>>,
+    table: Vec<u8>,
+    key: Vec<u8>,
 }
-pub unsafe fn sift_conn_skip_ws(mut p: *const c_char) -> *const c_char {
-    unsafe {
-        loop {
-            let b = (*p) as u8;
-            if b == b' ' || b == b'\t' || b == b'\n' {
-                p = p.add(1);
-            } else {
-                return p;
-            }
+
+struct Decl<'a>(&'a [u8]);
+impl Decl<'_> {
+    fn ws(&mut self) {
+        while matches!(self.0.first(), Some(b' ' | b'\t' | b'\n')) {
+            self.0 = &self.0[1..];
         }
     }
-}
-pub unsafe fn sift_conn_read_name(
-    mut p: *const c_char,
-    out: *mut *mut c_char,
-    err: *mut *const c_char,
-) -> *const c_char {
-    unsafe {
-        let mut buf: Vec<u8> = Vec::new();
-        if ((*p) as u8) == b'"' {
-            p = p.add(1);
-            while *p != 0 {
-                let b = (*p) as u8;
-                if b == b'"' {
-                    if ((*p.add(1)) as u8) == b'"' {
-                        p = p.add(1);
-                        buf.push(b'"');
-                    } else {
+    fn take(&mut self, token: &[u8]) -> bool {
+        let Some(rest) = self.0.strip_prefix(token) else { return false };
+        self.0 = rest;
+        true
+    }
+    fn name(&mut self) -> Result<Vec<u8>, String> {
+        if self.take(b"\"") {
+            let mut name = Vec::new();
+            while let Some((&b, rest)) = self.0.split_first() {
+                self.0 = rest;
+                if b == b'"' && !self.take(b"\"") {
+                    if name.is_empty() {
                         break;
                     }
-                } else {
-                    buf.push(b);
+                    return Ok(name);
                 }
-                p = p.add(1);
+                name.push(b);
             }
-            if ((*p) as u8) != b'"' || buf.is_empty() {
-                *err = c"a quoted name is not closed or is empty".as_ptr();
-                return ptr::null();
-            }
-            p = p.add(1);
-        } else {
-            let first = (*p) as u8;
-            if !(first.is_ascii_alphabetic() || first == b'_' || (first & 0x80) != 0) {
-                *err = c"a name is expected here".as_ptr();
-                return ptr::null();
-            }
-            loop {
-                let b = (*p) as u8;
-                if b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || (b & 0x80) != 0 {
-                    buf.push(if (b & 0x80) != 0 { b } else { b.to_ascii_lowercase() });
-                    p = p.add(1);
-                } else {
-                    break;
-                }
-            }
+            return Err("a quoted name is not closed or is empty".into());
         }
-        *out = pstrdup_bytes(&buf);
-        p
+        let start = |b: u8| b.is_ascii_alphabetic() || b == b'_' || !b.is_ascii();
+        if !self.0.first().is_some_and(|&b| start(b)) {
+            return Err("a name is expected here".into());
+        }
+        let n = self.0.iter().take_while(|&&b| start(b) || b.is_ascii_digit() || b == b'$').count();
+        let (name, rest) = self.0.split_at(n);
+        self.0 = rest;
+        Ok(name.to_ascii_lowercase())
     }
-}
-pub unsafe fn sift_conn_read_qualified(
-    p: *const c_char,
-    schema: &mut *mut c_char,
-    name: &mut *mut c_char,
-    err: *mut *const c_char,
-) -> *const c_char {
-    unsafe {
-        let mut first = ptr::null_mut();
-        let next = sift_conn_read_name(p, &mut first, err);
-        if next.is_null() {
-            return ptr::null();
+    fn expect(&mut self, token: &[u8], error: &str) -> Result<(), String> {
+        self.ws();
+        if !self.take(token) {
+            return Err(error.into());
         }
-        if ((*next) as u8) != b'.' {
-            *name = first;
-            return next;
-        }
-        *schema = first;
-        sift_conn_read_name(next.add(1), name, err)
+        self.ws();
+        Ok(())
     }
-}
-unsafe fn parse_one(pp: &mut *const c_char, err: *mut *const c_char) -> *mut SiftConnSpecC {
-    unsafe {
-        let cx = sift_r3_mcxt_current();
-        let s: *mut SiftConnSpecC = host_alloc(cx, size_of::<SiftConnSpecC>(), 8, true).cast();
-        let sr = &mut *s;
-        let mut p = sift_conn_skip_ws(*pp);
-        p = sift_conn_read_name(p, &mut sr.fk, err);
-        if p.is_null() {
-            return ptr::null_mut();
-        }
-        p = sift_conn_skip_ws(p);
-        if ((*p) as u8) != b'-' || ((*p.add(1)) as u8) != b'>' {
-            *err = c"expected '->' after the column of this index that holds the parent key".as_ptr();
-            return ptr::null_mut();
-        }
-        p = sift_conn_skip_ws(p.add(2));
-        p = sift_conn_read_qualified(p, &mut sr.parent_schema, &mut sr.parent_table, err);
-        if p.is_null() {
-            return ptr::null_mut();
-        }
-        p = sift_conn_skip_ws(p);
-        if ((*p) as u8) != b'(' {
-            *err = c"expected '(' and the key column of the parent table after its name".as_ptr();
-            return ptr::null_mut();
-        }
-        p = sift_conn_read_name(sift_conn_skip_ws(p.add(1)), &mut sr.parent_key, err);
-        if p.is_null() {
-            return ptr::null_mut();
-        }
-        p = sift_conn_skip_ws(p);
-        if ((*p) as u8) != b')' {
-            *err = c"expected ')' after the key column: the key is one column".as_ptr();
-            return ptr::null_mut();
-        }
-        *pp = sift_conn_skip_ws(p.add(1));
-        s
-    }
-}
-pub unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *mut SiftConnSpecsC {
-    unsafe {
-        let cx = sift_r3_mcxt_current();
-        let all: *mut SiftConnSpecsC = host_alloc(cx, size_of::<SiftConnSpecsC>(), 8, true).cast();
-        let ar = &mut *all;
-        let mut p = text;
-        let slice = sift_pg_base::cstr::cstr_bytes(text);
-        if slice.starts_with(b"auto:") {
-            ar.automatic = true;
-            p = p.add(5);
-        }
+    fn parse(mut self) -> Result<(bool, Vec<Names>), String> {
+        let automatic = self.take(b"auto:");
+        let mut specs: Vec<Names> = Vec::new();
         loop {
-            if (ar.n as usize) == SIFT_CONN_MAX_CONNECTIONS {
-                let msg = format!("too many connections ({SIFT_CONN_MAX_CONNECTIONS} at most in an index)");
-                *err = pstrdup_bytes(msg.as_bytes());
-                return ptr::null_mut();
+            if specs.len() == SIFT_CONN_MAX_CONNECTIONS {
+                return Err(format!("too many connections ({SIFT_CONN_MAX_CONNECTIONS} at most in an index)"));
             }
-            let s = parse_one(&mut p, err);
-            if s.is_null() {
-                return ptr::null_mut();
+            self.ws();
+            let fk = self.name()?;
+            self.expect(b"->", "expected '->' after the column of this index that holds the parent key")?;
+            let mut table = self.name()?;
+            let schema = if self.take(b".") { Some(core::mem::replace(&mut table, self.name()?)) } else { None };
+            self.expect(b"(", "expected '(' and the key column of the parent table after its name")?;
+            let key = self.name()?;
+            self.expect(b")", "expected ')' after the key column: the key is one column")?;
+            if specs.iter().any(|s| s.fk == fk) {
+                let fk_str = core::str::from_utf8(&fk).unwrap_or("");
+                return Err(format!(
+                    "column \"{fk_str}\" is connected twice: one connection for each column that holds a parent key"
+                ));
             }
-            let new_fk = sift_pg_base::cstr::cstr_bytes((*s).fk);
-            for i in 0..(ar.n as usize) {
-                let cur_fk = sift_pg_base::cstr::cstr_bytes((*ar.c[i]).fk);
-                if cur_fk == new_fk {
-                    let fk_str = core::str::from_utf8(new_fk).unwrap_or("");
-                    let msg = format!(
-                        "column \"{fk_str}\" is connected twice: one connection for each column that holds a parent key"
-                    );
-                    *err = pstrdup_bytes(msg.as_bytes());
-                    return ptr::null_mut();
-                }
+            specs.push(Names { fk, schema, table, key });
+            if self.0.is_empty() {
+                return Ok((automatic, specs));
             }
-            ar.c[ar.n as usize] = s;
-            ar.n += 1;
-            p = sift_conn_skip_ws(p);
-            let b = (*p) as u8;
-            if b == b';' {
-                p = p.add(1);
-                continue;
+            if !self.take(b";") {
+                return Err("unexpected text after the connection".into());
             }
-            if b != 0 {
-                *err = c"unexpected text after the connection".as_ptr();
-                return ptr::null_mut();
-            }
-            break;
         }
-        all
+    }
+}
+
+pub unsafe fn sift_conn_parse(text: &CStr) -> Result<&mut SiftConnSpecsC, &CStr> {
+    unsafe {
+        let cx = McxtRef::from_raw(sift_r3_mcxt_current());
+        let dup = |b: &[u8]| host_strdup_bytes(cx.as_ptr(), b);
+        let (automatic, names) = Decl(text.to_bytes()).parse().map_err(|msg| {
+            let p = dup(msg.as_bytes());
+            if p.is_null() { c"out of memory" } else { CStr::from_ptr(p) }
+        })?;
+        let mut all = SiftConnSpecsC {
+            n: names.len() as i32,
+            automatic,
+            _pad: [0; 3],
+            c: [ptr::null_mut(); SIFT_CONN_MAX_CONNECTIONS],
+        };
+        for (slot, name) in all.c.iter_mut().zip(names) {
+            let spec = SiftConnSpecC {
+                fk: dup(&name.fk),
+                parent_schema: name.schema.as_deref().map_or(ptr::null_mut(), dup),
+                parent_table: dup(&name.table),
+                parent_key: dup(&name.key),
+            };
+            if spec.fk.is_null()
+                || spec.parent_table.is_null()
+                || spec.parent_key.is_null()
+                || (name.schema.is_some() && spec.parent_schema.is_null())
+            {
+                return Err(c"out of memory");
+            }
+            *slot = cx.alloc(spec).map_err(|_| c"out of memory")?;
+        }
+        cx.alloc(all).map_err(|_| c"out of memory")
     }
 }
 pub unsafe extern "C" fn sift_conn_specs_free(all: *mut SiftConnSpecsC) {
@@ -187,9 +127,7 @@ pub unsafe extern "C" fn sift_conn_specs_free(all: *mut SiftConnSpecsC) {
         for i in 0..(ar.n as usize) {
             let s = &*ar.c[i];
             host_free(s.fk);
-            if !s.parent_schema.is_null() {
-                host_free(s.parent_schema);
-            }
+            host_free(s.parent_schema);
             host_free(s.parent_table);
             host_free(s.parent_key);
             host_free(ar.c[i]);

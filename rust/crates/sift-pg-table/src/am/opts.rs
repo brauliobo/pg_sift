@@ -246,9 +246,9 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                         io.cp1 = why;
                     }
                     6 => {
-                        let mut why = ptr::null();
-                        io.b0 = !sift_conn_parse(io.cp0, &mut why).is_null();
-                        io.cp1 = why;
+                        let why = sift_conn_parse(core::ffi::CStr::from_ptr(io.cp0));
+                        io.b0 = why.is_none();
+                        io.cp1 = why.map_or(ptr::null(), core::ffi::CStr::as_ptr);
                     }
                     8 => {
                         sift_rs_f2_kll_validate((!io.cp0.is_null()).then(|| CStr::from_ptr(io.cp0)))?;

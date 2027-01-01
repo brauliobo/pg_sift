@@ -145,7 +145,7 @@ pub fn sift_rs_test_scope_floor_emit(
 }
 pub fn sift_rs_test_scope_stamps_emit(rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo, why: c_int, st: &[SiftConnStampC]) -> Result<(), SiftError> {
     // SAFETY: the name is a static C string.
-    let why_d = unsafe { cstr_ptr_datum(sift_conn_why_name(why))? };
+    let why_d = unsafe { cstr_ptr_datum(sift_conn_why_name(why).as_ptr())? };
     let bad = why != SIFT_CONN_OK;
     for (j, s) in st.iter().enumerate() {
         put_row(rsi, [j, s.lineage as usize, s.xmin as usize, why_d], [bad, bad, bad, false])?;
@@ -154,7 +154,7 @@ pub fn sift_rs_test_scope_stamps_emit(rsi: &mut sift_pg_base::sys::pg::ReturnSet
 }
 pub fn sift_rs_test_changed_emit(rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo, why: c_int, keys: &[i64]) -> Result<(), SiftError> {
     // SAFETY: the name is a static C string.
-    let why_d = unsafe { cstr_ptr_datum(sift_conn_why_name(why))? };
+    let why_d = unsafe { cstr_ptr_datum(sift_conn_why_name(why).as_ptr())? };
     if why != SIFT_CONN_OK || keys.is_empty() {
         return put_row(rsi, [why_d, 0], [false, true]);
     }
@@ -301,7 +301,7 @@ pub unsafe fn sift_rs_test_take_or_gen_tuple(
             0 => {
                 vals[0] = a_i64 as usize;
                 vals[1] = c_u32 as usize;
-                vals[2] = cstr_ptr_datum(sift_conn_why_name(why))?;
+                vals[2] = cstr_ptr_datum(sift_conn_why_name(why).as_ptr())?;
                 nulls[0] = why != SIFT_CONN_OK;
                 nulls[1] = why != SIFT_CONN_OK;
             }

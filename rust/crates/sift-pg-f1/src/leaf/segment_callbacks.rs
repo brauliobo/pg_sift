@@ -55,14 +55,14 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_v
     unsafe {
         match id {
             0 => {
-                crate::conn::pg::dispatch::sift_conn_fill_end(b.cast());
+                crate::conn::pg::dispatch::sift_conn_fill_end(b.cast::<crate::abi::bm::SiftColFillC>().as_mut());
                 pg_global::result(|| crate::scope::fill::sift_rs_scope_fill_end(a.cast()));
             }
             1 => {
-                pg_global::result(|| crate::conn::pg::dispatch::conn_fill_batch_rs(a.cast(), b.cast()));
+                pg_global::result(|| crate::conn::pg::dispatch::conn_fill_batch_rs(&mut *a.cast(), &mut *b.cast()));
             }
             2 => {
-                pg_global::result(|| crate::conn::pg::dispatch::conn_fill_end_rs(a.cast()));
+                pg_global::result(|| crate::conn::pg::dispatch::conn_fill_end_rs(&mut *a.cast()));
             }
             3 => {
                 seg_result(Segment::from_ref(&*a.cast()), |s| crate::seg::core::cseg_unit_fill(s, u0, u1, u2));

@@ -118,9 +118,9 @@ pub fn sift_r3_lock_collect_auto_parents_try(
 }
 pub fn sift_r3_lock_collect_named_parents_try(child: u32, text: &CStr) -> Result<Vec<(u32, i16)>, SiftError> {
     unsafe {
-        let mut perr = ptr::null();
-        let specs: *mut SiftConnSpecsC = sift_conn_parse(text.as_ptr(), &mut perr);
-        let Some(parsed) = specs.as_ref() else { return Ok(Vec::new()) };
+        let Ok(specs) = sift_conn_parse(text) else { return Ok(Vec::new()) };
+        let specs: *mut SiftConnSpecsC = specs;
+        let parsed = &*specs;
         let res = (|| {
             let mut keys = Vec::with_capacity(parsed.n as usize);
             for &spec in &parsed.c[..parsed.n as usize] {

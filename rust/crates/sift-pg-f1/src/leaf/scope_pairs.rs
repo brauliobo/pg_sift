@@ -71,13 +71,13 @@ unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(),
         if let Some((keys, snap)) = probe {
             let p = conn_probe_begin_on_rs(
                 sift_pg_base::pg::context(sift_cpg_mcxt_current()),
-                rel.as_ptr().cast(),
+                rel,
                 ps.btree,
                 ps.skey,
                 snap,
             )?;
             if let Some(km) = ps.km {
-                conn_probe_codec_rs(&mut *p, km.as_ptr());
+                conn_probe_codec_rs(&mut *p, km);
             }
             conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
             let mut scan = conn_probe_open_rs(&*p)?;
@@ -88,7 +88,7 @@ unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(),
                 }
             }
             let mut res = Ok(());
-            let (member, kma, out) = (ps.member, ps.kma.map_or(ptr::null_mut(), PgRef::as_ptr), &mut ps.out);
+            let (member, kma, out) = (ps.member, ps.kma, &mut ps.out);
             for &key in keys {
                 let mut add = |slot: *mut c_void| {
                     let row = sift_pg_base::pg::TableRow::new(&mut *slot.cast());
@@ -113,16 +113,8 @@ unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(),
                 }
                 Ok(())
             };
-            conn_scan_pairs_rs(
-                rel.as_ptr(),
-                ps.btree,
-                ps.member,
-                ps.kma.map_or(ptr::null_mut(), PgRef::as_ptr),
-                ps.skey,
-                ps.km.map_or(ptr::null_mut(), PgRef::as_ptr),
-                ps.snap.map_or(ptr::null_mut(), |s| s.as_ptr()),
-                &mut add,
-            )?;
+            conn_scan_pairs_rs(Some(rel), ps.btree, ps.member, ps.kma, ps.skey, ps.km, ps.snap, &mut add)?;
+        }
         }
         ps.distinct();
         Ok(())

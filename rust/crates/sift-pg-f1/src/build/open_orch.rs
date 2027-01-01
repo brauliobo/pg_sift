@@ -36,7 +36,6 @@ use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtent;
@@ -199,7 +198,12 @@ unsafe fn open_writer(
         sift_colw_set_index_rows(w, env.total_rows);
         sift_rs_colw_set_preagg(w, env.pagg)?;
         if keyed {
-            sift_rs_colw_set_keyed(w, env.aim, env.cut, env.ncut)?;
+            sift_rs_colw_set_keyed(
+                w,
+                env.aim,
+                sift_pg_base::guard::opt_slice(env.cut, (env.ncut).max(0) as usize),
+                env.ncut,
+            )?;
         }
         Ok((w, wcxt))
     }
@@ -236,7 +240,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 cur_nsegs,
                 env.maxruns,
                 env.budget,
-                pick.as_mut_ptr(),
+                &mut pick,
                 &mut level,
             ) as usize;
             let cx = create_context(env.cxt, c"sift_col build merge", false)?;
@@ -276,7 +280,12 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 )?;
                 sift_rs_colw_set_preagg(w, env.pagg)?;
                 sift_colw_set_index_rows(w, env.total_rows);
-                sift_rs_colw_set_keyed(w, env.aim, env.cut, env.ncut)?;
+                sift_rs_colw_set_keyed(
+                    w,
+                    env.aim,
+                    sift_pg_base::guard::opt_slice(env.cut, (env.ncut).max(0) as usize),
+                    env.ncut,
+                )?;
                 sift_rs_colk_streams(
                     stream.as_mut_ptr(),
                     segs.as_ptr(),
@@ -383,7 +392,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
     sc: *const SiftColSchema,
     budget: usize,
     entries: u64,
-    ksample: *const i64,
+    ksample: Option<&[i64]>,
     nksample: u32,
     leaf: c_int,
     unit_rows: u32,
@@ -394,7 +403,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
 ) -> Result<(), SiftError> {
     unsafe {
         *out = ptr::null_mut();
-        if ksample.is_null() || entries == 0 {
+        if ksample.is_none() || entries == 0 {
             return Ok(());
         }
         let (mem, raw_u, pk_u) = (budget, raw_unit as usize, packed_unit as usize);
@@ -420,7 +429,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
             def_ptr,
             nranges,
             entries,
-            opt_slice(ksample, nksample as usize),
+            ksample.unwrap_or_default(),
             nksample,
             u64::from(unit_rows) * 8,
             max_single / 2,
@@ -597,15 +606,14 @@ pub(crate) unsafe fn open_take_inner(
 pub(crate) unsafe fn sift_rs_colb_open_take_held(
     env: &BuildWriterEnvC,
     o: *mut ColOpenRs,
-    batches: *const *mut SiftColBatchC,
-    nbatches: c_int,
+    batches: &[*mut SiftColBatchC],
     heldcxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         let (e, or) = (&*env, &mut *o);
         let mut values = RowBuf::default();
         let step = (|| -> Result<(), SiftError> {
-            for &ba in opt_slice(batches, nbatches.max(0) as usize) {
+            for &ba in batches {
                 let nr = (*ba).nrows;
                 for r in 0..nr {
                     let row = RowBatch::of(&*ba).read(r, &mut values);

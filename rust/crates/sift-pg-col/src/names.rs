@@ -83,8 +83,8 @@ pub unsafe fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &Sift
         };
         match mode {
             NamesMode::Connect => {
-                let all = sift_conn_parse(text.as_ptr(), &mut ptr::null());
-                let specs = all.as_ref()?;
+                let all: *mut _ = sift_conn_parse(text).ok()?;
+                let specs = &*all;
                 let mut items: Vec<_> = specs.c[..specs.n as usize]
                     .iter()
                     .map(|&p| {

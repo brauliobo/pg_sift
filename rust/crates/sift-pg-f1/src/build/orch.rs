@@ -36,6 +36,7 @@ use sift_codec::f8_key;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
 #[inline]
 fn key_of_val(def: &SiftColDef, v: &SiftColValueC) -> i64 {
     if def.store == SIFT_COLS_INT {
@@ -168,18 +169,18 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
 pub(crate) unsafe fn sift_rs_colb_spill_batch(
     g: *const ColRangesC,
     scx: &HostMemCtx,
-    plan: *mut sift_pg_base::sys::pg::Plan,
+    plan: Option<PgRef<'_, sift_pg_base::sys::pg::Plan>>,
     chunks: *mut *mut c_void,
     files: *mut *mut c_void,
-    rows_cnt: *mut u64,
+    rows_cnt: &mut [u64],
     batch: *const SiftColBatchC,
 ) -> Result<(), SiftError> {
     unsafe {
         let gr = &*g;
         let ng = gr.n.max(0) as usize;
         let nr = (*batch).nrows;
-        let rows_sl = opt_slice_mut(rows_cnt, ng);
-        if !plan.is_null() {
+        let rows_sl = &mut *rows_cnt;
+        if !plan.is_none() {
             let chunks_sl = opt_slice_mut(chunks, ng);
             let mut rng = vec![0u16; nr as usize];
             let mut start = vec![0u32; ng + 1];
@@ -204,7 +205,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
                     continue;
                 }
                 if chunks_sl[i].is_null() {
-                    chunks_sl[i] = sift_rs_chunkspool_create(&*scx.as_ptr(), &mut *plan.cast())?;
+                    chunks_sl[i] = sift_rs_chunkspool_create(&*scx.as_ptr(), &mut *plan.map_or(core::ptr::null_mut(), PgRef::as_ptr).cast())?;
                 }
                 let s0 = start[i] as usize;
                 sift_rs_chunkspool_add_rows(&mut *chunks_sl[i].cast(), &refs[s0..s0 + (cnt as usize)])?;
@@ -231,7 +232,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
     has_plan: bool,
     chunks: *mut *mut c_void,
     files: *mut *mut c_void,
-    rows_cnt: *const u64,
+    rows_cnt: &[u64],
     target: u64,
     batch_io: *mut *mut SiftColBatchC,
     flush_run_cb: unsafe fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
@@ -241,7 +242,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
         let n = ng.max(0) as usize;
         let chunks_sl = opt_slice(chunks, n);
         let files_sl = opt_slice(files, n);
-        let rows_sl = opt_slice(rows_cnt, n);
+        let rows_sl = rows_cnt;
         if has_plan {
             for &c in chunks_sl {
                 if !c.is_null() {

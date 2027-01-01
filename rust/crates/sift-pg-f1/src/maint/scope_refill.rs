@@ -270,7 +270,7 @@ impl UnitWriters for ScopeOutRs<'_> {
                 )?;
                 sift_colw_set_index_rows(nw, self.index_rows);
                 sift_rs_colw_set_preagg(nw, &self.pagg)?;
-                sift_rs_colw_set_keyed(nw, self.info.aim_rows, self.cut.as_ptr(), self.ncut)?;
+                sift_rs_colw_set_keyed(nw, self.info.aim_rows, &self.cut[..(self.ncut).max(0) as usize], self.ncut)?;
                 self.w = NonNull::new(nw);
             }
             Ok(self.w.map_or(ptr::null_mut(), NonNull::as_ptr))

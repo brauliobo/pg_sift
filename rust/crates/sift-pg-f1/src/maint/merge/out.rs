@@ -153,7 +153,7 @@ impl MergeOutRs<'_> {
                 sift_rs_colw_set_preagg(w, pagg)?;
             }
             if self.keyed {
-                sift_rs_colw_set_keyed(w, self.aim_rows, self.cut.as_ptr(), self.ncut)?;
+                sift_rs_colw_set_keyed(w, self.aim_rows, &self.cut[..(self.ncut).max(0) as usize], self.ncut)?;
                 self.first_ok = false;
                 sift_colw_on_first_unit(w, Some(out_first_cb), ptr::from_mut(self).cast());
             }
@@ -181,7 +181,7 @@ impl MergeOutRs<'_> {
                 (|| -> Result<(), SiftError> {
                     sift_rs_colw_finish(self.writer_ptr(), &mut e)?;
                     let fill_p = self.fill.map_or(ptr::null_mut(), NonNull::as_ptr);
-                    crate::conn::pg::dispatch::sift_conn_fill_end(fill_p.cast());
+                    crate::conn::pg::dispatch::sift_conn_fill_end(fill_p.cast::<crate::abi::bm::SiftColFillC>().as_mut());
                     if self.roots {
                         e.flags |= SIFT_SEG_ROOTS;
                     }

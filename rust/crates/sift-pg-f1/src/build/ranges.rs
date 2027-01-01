@@ -1,7 +1,6 @@
 use crate::bm25::SiftSegEntry;
 use crate::build::{ColRangesC, sift_r3_bld_publish_dir};
 use crate::common::alloc_huge_in;
-use crate::guard::opt_slice;
 use core::ffi::{CStr, c_int, c_void};
 use sift_abi::HostMemCtx;
 pub use sift_f1_col::key_ranges::range_of_key;
@@ -21,14 +20,13 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
     leaf: c_int,
     def: *const c_void,
     nr: c_int,
-    sample: *const i64,
-    nsample: u32,
+    sample: &[i64],
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nr_u = nr.max(1) as usize;
         let (bp, sp) = alloc_range_arrays(cx, nr_u)?;
-        let s_slice = opt_slice(sample, nsample as usize);
+        let s_slice = sample;
         let bounds = sift_f1_col::key_ranges::cut_ranges(nr_u, s_slice);
         crate::guard::write_slice(bp, &bounds);
         let n = bounds.len() + 1;

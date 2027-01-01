@@ -16,8 +16,8 @@ pub fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
 pub(crate) use crate::build::choices_driver::choices_say_impl as sift_rs_col_choices_say;
 pub(crate) use crate::build::choices_driver::help_impl as sift_rs_help;
 pub(crate) use crate::build::choices_driver::index_choices_impl as sift_rs_col_index_choices;
-pub unsafe fn sift_rs_scope_refuse(
-    what: *const c_char,
+pub fn sift_rs_scope_refuse(
+    what: &str,
     limit: f64,
     entries: u64,
     rows: u64,
@@ -25,6 +25,6 @@ pub unsafe fn sift_rs_scope_refuse(
     before: f64,
     added: f64,
 ) -> Result<(), sift_host::SiftError> {
-    let ws = unsafe { sift_pg_base::guard::cstr_or_empty(what) };
+    let ws = what;
     crate::build::spill_orch::scope_refuse(ws, limit, entries, rows, estimated, before, added)
 }

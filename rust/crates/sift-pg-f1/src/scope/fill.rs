@@ -1,5 +1,6 @@
 pub use super::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
+use crate::conn::pg::dispatch::{SiftConnProbeC, SiftConnProbeScanC};
 use crate::core::SiftColBatchC;
 use crate::scope::{SiftColFillC, SiftScopePairC, SiftScopeStampsC};
 use crate::table::host_helpers::host_alloc;
@@ -8,6 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use std::collections::HashMap;
 const PROBE_CACHE_DIVISOR: usize = 4;
 const SCOPE_SEEN_ENTRY_BYTES: usize = 48;
@@ -24,7 +26,7 @@ pub struct ScopeSrcC {
 }
 #[derive(Debug)]
 pub(super) struct ScopeProbe {
-    pub(super) probe: *mut c_void,
+    pub(super) probe: *mut SiftConnProbeC,
     out_att: i16,
     pub(super) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     seen: HashMap<i64, (usize, usize)>,
@@ -221,7 +223,7 @@ unsafe fn alloc_fill(mcxt: &HostMemCtx, state: ScopeFillState) -> Result<*mut Si
         let head: *mut SiftScopeFillHeadC =
             (host_alloc(mcxt.as_ptr(), size_of::<SiftScopeFillHeadC>(), 8, true)).cast();
         let (st_ptr, _) = crate::pg::mcxt::pg_own_box(mcxt.as_ptr(), state)?;
-        sift_r3_scope_fill_init_hook(head);
+        sift_r3_scope_fill_init_hook(&mut *head);
         (*head).state = st_ptr.cast();
         Ok(head)
     }
@@ -234,13 +236,17 @@ pub(super) fn run_trim(p: &mut ScopeProbe) {
         p.pool.clear();
     }
 }
-pub(super) unsafe fn run_answer(p: &mut ScopeProbe, run: *mut c_void, val: i64) -> Result<(usize, usize), SiftError> {
+pub(super) unsafe fn run_answer(
+    p: &mut ScopeProbe,
+    run: &mut SiftConnProbeScanC,
+    val: i64,
+) -> Result<(usize, usize), SiftError> {
     if let Some(&range) = p.seen.get(&val) {
         return Ok(range);
     }
     let start = p.pool.len();
     let mut keys: Vec<i64> = Vec::new();
-    unsafe { sift_r3_scope_probe_key(p.probe, run, p.out_att, p.km, val, &mut keys) }?;
+    unsafe { sift_r3_scope_probe_key(&*p.probe, run, p.out_att, PgRef::from_raw(p.km), val, &mut keys) }?;
     keys.sort_unstable();
     keys.dedup();
     let cnt = keys.len();
@@ -255,7 +261,7 @@ pub unsafe fn sift_scope_cut(r: *const c_void, scope: c_int, cut: *mut c_int) ->
     let (mut s_leaf, mut t_leaf) = (0, -1);
     // SAFETY: caller passes a live scope router and a 2-element `cut` buffer.
     unsafe {
-        sift_r3_scope_cut_info(r, scope, &mut s_leaf, &mut t_leaf);
+        sift_r3_scope_cut_info(&*r.cast(), scope, &mut s_leaf, &mut t_leaf);
         let out = crate::guard::opt_slice_mut(cut, 2);
         out[0] = s_leaf;
         if t_leaf >= 0 {
@@ -285,18 +291,9 @@ pub unsafe fn sift_rs_scope_fill_begin(
         let mut stamps = [SiftConnStampC::default(); SIFT_SCOPE_MAX * SIFT_SCOPE_JOURNALS];
         let mut fk_leaves = [0; SIFT_SCOPE_MAX];
 
-        sift_r3_scope_open_all(
-            index,
-            mcxt,
-            &*snap,
-            &mut n,
-            nsrc.as_mut_ptr(),
-            srcs.as_mut_ptr(),
-            stamps.as_mut_ptr(),
-            fk_leaves.as_mut_ptr(),
-        )?;
+        sift_r3_scope_open_all(index, mcxt, &*snap, &mut n, &mut nsrc, &mut srcs, &mut stamps, &mut fk_leaves)?;
         if n == 0 {
-            if !is_par && !snap.is_null() {
+            if !is_par {
                 let _ = sift_r3_scope_snap_end(&*snap);
             }
             return Ok(ptr::null_mut());
@@ -314,10 +311,10 @@ pub unsafe fn sift_rs_scope_fill_begin(
             }
             maps.push(m);
         }
-        if !probing && !is_par && !snap.is_null() {
+        if !probing && !is_par {
             sift_r3_scope_snap_end(&*snap)?;
         }
-        let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap };
+        let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap.as_ptr() };
         alloc_fill(mcxt, ScopeFillState { snap: kept_snap, maps })
     }
 }
@@ -344,10 +341,10 @@ pub unsafe fn sift_rs_scope_fill_begin_rel(
             let stamp = SiftConnStampC { lineage: 0, xmin: sift_r3_scope_snap_xmin(&*snap), reserved: 0 };
             let m = map_begin(sift_pg_base::pg::context(mcxt), &[src], &*snap, rows, &[stamp], 0)?;
             let probing = m.d.is_some();
-            if !probing && !is_par && !snap.is_null() {
+            if !probing && !is_par {
                 sift_r3_scope_snap_end(&*snap)?;
             }
-            let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap };
+            let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap.as_ptr() };
             let head = alloc_fill(sift_pg_base::pg::context(mcxt), ScopeFillState { snap: kept_snap, maps: vec![m] })?;
             *out = head;
             Ok(())
@@ -365,7 +362,7 @@ pub unsafe fn sift_rs_scope_fill_carry(
     unsafe {
         let _f = || {
             let mut nj = [0; SIFT_SCOPE_MAX];
-            let n = sift_r3_scope_carry_info(index, nj.as_mut_ptr())?;
+            let n = sift_r3_scope_carry_info(index, &mut nj)?;
             let mut maps = Vec::with_capacity(n as usize);
             for (i, &nj_i) in nj.iter().enumerate().take(n as usize) {
                 let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
@@ -448,7 +445,7 @@ pub unsafe fn sift_rs_scope_fill_member(
     out: &mut i64,
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes a live `SiftScopeFillHeadC` and valid `scope` index.
-    unsafe { sift_r3_scope_fill_member_pg(st.maps[scope as usize].kma, ty, datum, out) }
+    unsafe { sift_r3_scope_fill_member_pg(PgRef::from_raw(st.maps[scope as usize].kma), ty, datum, out) }
 }
 pub unsafe fn sift_rs_scope_fill_members(
     st: &mut ScopeFillState,
@@ -461,16 +458,16 @@ pub unsafe fn sift_rs_scope_fill_members(
     unsafe {
         crate::guard::run_ffi(err, || {
             let m = &mut st.maps[scope as usize];
-            if m.kma.is_null() {
+            let Some(kma) = PgRef::from_raw(m.kma) else {
                 let cols = crate::guard::opt_slice(b.col, (m.fk_leaf as usize) + 1);
                 *out = cols[m.fk_leaf as usize].key;
                 return Ok(());
-            }
+            };
             let nrows = b.nrows as usize;
             if m.ids.len() < nrows {
                 m.ids.resize(nrows, 0);
             }
-            sift_r3_scope_keymap_batch_codes(m.kma, b, m.fk_leaf, m.ids.as_mut_ptr())?;
+            sift_r3_scope_keymap_batch_codes(kma, b, m.fk_leaf, &mut m.ids)?;
             *out = m.ids.as_ptr();
             Ok(())
         })

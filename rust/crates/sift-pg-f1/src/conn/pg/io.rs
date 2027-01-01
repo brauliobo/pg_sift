@@ -13,7 +13,7 @@ use crate::conn::{
 use crate::dml::open_table::in_context;
 use crate::host::{sift_catalog, sift_col_int_datum, sift_keymap_column_refusal, sift_keymap_type, sift_member_hash};
 use crate::root::am::sift_col_stmt_cid;
-use crate::root::pg_callbacks::{NO_LOCK, cstr_of, dir_read_snap, pg_error, pstrdup, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{NO_LOCK, dir_read_snap, pg_error, rel_meta_info, xid_op};
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_impl, sift_rs_col_log_create};
@@ -47,15 +47,14 @@ pub(crate) struct SiftDependScanC {
     pub dependents: bool,
 }
 #[inline]
-pub(crate) fn quote_ident(s: &CStr) -> Result<*const c_char, SiftError> {
+pub(crate) fn quote_ident(s: &CStr) -> Result<&str, SiftError> {
     let mut r = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: s.as_ptr().cast_mut());
     unsafe { r.try_call()? };
-    Ok(r.p1.cast())
+    Ok(unsafe { sift_pg_base::guard::cstr_or_empty(r.p1.cast()) })
 }
-#[inline]
-pub(crate) fn opt_connect(rel: &HostRel) -> Result<*const c_char, SiftError> {
+pub(crate) fn opt_connect(rel: &HostRel) -> Result<&CStr, SiftError> {
     let r = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel.as_ptr()).try_run()? };
-    Ok(r.p1.cast())
+    Ok(if r.p1.is_null() { c"" } else { unsafe { CStr::from_ptr(r.p1.cast()) } })
 }
 pub(crate) fn conn_rel_info(index: Option<&HostRel>) -> Result<ParallelBuild, SiftError> {
     let p0 = index.map_or(ptr::null_mut(), HostRel::as_ptr);
@@ -221,21 +220,20 @@ pub(crate) fn check_key(heap: &HostRel, index: &HostRel) -> Result<(), SiftError
         Ok(())
     }
 }
-pub(crate) fn conn_specs_impl(child_index: &HostRel) -> Result<*mut SiftConnSpecsC, SiftError> {
+pub(crate) fn conn_specs(child_index: &HostRel) -> Result<Option<&mut SiftConnSpecsC>, SiftError> {
     let text = opt_connect(child_index)?;
-    let tb = if text.is_null() { b"" } else { unsafe { CStr::from_ptr(text).to_bytes() } };
-    if tb.is_empty() || tb == b"off" || tb == b"auto" || tb == b"auto:" {
-        return Ok(ptr::null_mut());
+    if matches!(text.to_bytes(), b"" | b"off" | b"auto" | b"auto:") {
+        return Ok(None);
     }
-    let mut err_s = ptr::null();
-    let s = unsafe { sift_conn_parse(text, &mut err_s) };
-    if s.is_null() {
-        let ts = core::str::from_utf8(tb).unwrap_or("");
-        let es = if err_s.is_null() { "" } else { unsafe { CStr::from_ptr(err_s) }.to_str().unwrap_or("") };
-        return pg_error(ERRCODE_INVALID_PARAM, &format!("invalid connect option \"{ts}\": {es}"), None, None)
-            .map(|()| ptr::null_mut());
+    match unsafe { sift_conn_parse(text) } {
+        Ok(specs) => Ok(Some(specs)),
+        Err(why) => {
+            let ts = text.to_str().unwrap_or("");
+            let es = why.to_str().unwrap_or("");
+            pg_error(ERRCODE_INVALID_PARAM, &format!("invalid connect option \"{ts}\": {es}"), None, None)?;
+            Ok(None)
+        }
     }
-    Ok(s)
 }
 pub(crate) fn conn_index_column_impl(index: &HostRel, heap_att: i16) -> Result<i16, SiftError> {
     let im = unsafe { rel_meta_info(index)? };
@@ -296,20 +294,20 @@ pub(crate) fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, SiftError
     loop_res?;
     Ok(out)
 }
-pub(crate) fn vec_to_oid_list(oids: &[u32]) -> Result<*mut c_void, SiftError> {
+fn vec_to_oid_list(oids: &[u32]) -> Result<sift_pg_base::pg::borrow::PgOidList<'_>, SiftError> {
     let mut lst: *mut c_void = ptr::null_mut();
     for &o in oids {
         let r = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(lst.cast(), o)) }?;
         lst = r.cast();
     }
-    Ok(lst)
+    Ok(unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(lst.cast()) })
 }
 pub unsafe extern "C" fn sift_conn_children(parent_index: u32) -> *mut sift_abi::PgList {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
             let v = conn_children_vec(parent_index)?;
-            out = vec_to_oid_list(&v)?;
+            out = vec_to_oid_list(&v)?.as_ptr();
             Ok(())
         });
     }
@@ -334,7 +332,7 @@ pub unsafe extern "C" fn sift_conn_build_children(
                 }
             }
             sift_pg_base::guard::write_opt(origin_out, origin);
-            out = vec_to_oid_list(&v)?;
+            out = vec_to_oid_list(&v)?.as_ptr();
             Ok(())
         });
     }
@@ -348,80 +346,50 @@ pub(crate) fn conn_depend_impl(child_oid: u32, parent_oid: u32) -> Result<(), Si
     let mut r = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 3, u32s_0: child_oid, u32s_1: parent_oid);
     unsafe { r.try_call() }
 }
-pub(crate) unsafe fn conn_relation_oid_impl(
+pub(crate) fn conn_relation_oid_impl(
     index_table: u32,
-    schema: *const c_char,
-    name: *const c_char,
+    schema: Option<&CStr>,
+    name: &CStr,
     lock: i32,
     missing_ok: bool,
 ) -> Result<u32, SiftError> {
-    let home = if schema.is_null() {
-        let rns = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 3, u32s_0: index_table).try_run()? };
-        let rnm = unsafe {
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: rns.u32s_1, b0: true).try_run()?
-        };
-        rnm.p1
-    } else {
-        ptr::null_mut()
+    let lookup = |schema: Option<&CStr>, allow_missing: bool| {
+        let mut req = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: schema.map_or(ptr::null_mut(), |s|s.as_ptr().cast_mut()), p1: name.as_ptr().cast_mut(), i32s_2: lock, b0: allow_missing);
+        unsafe { req.try_call()? };
+        Ok(req.u32s_0)
     };
-    let try_anc = if schema.is_null() && index_table != 0 {
-        let rp = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: index_table).try_run()? };
-        rp.b0
-    } else {
-        false
-    };
-    let mut rrv = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: if !schema.is_null() { schema.cast::<core::ffi::c_void>().cast_mut() } else { home }, p1: name.cast_mut(), i32s_2: lock, b0: missing_ok || try_anc);
-    let rv_res = unsafe { rrv.try_call() };
-    let mut relid = match rv_res {
-        Ok(()) => rrv.u32s_0,
-        Err(e) => {
-            if !home.is_null() {
-                unsafe { crate::pg::externs::pfree(home.cast()) };
-            }
-            return Err(e);
-        }
-    };
-    if relid == 0 && try_anc {
-        let ranc = unsafe {
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: index_table, b1: true).try_run()?
-        };
-        let ancs = ranc.p1;
-        for anc in unsafe { sift_pg_base::pg::ast::list_iter_oid(ancs.cast()) } {
-            let rns = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 3, u32s_0: anc).try_run()? };
-            let ns = namespace_name(rns.u32s_1)?;
-            let mut rrv2 =
-                pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: ns, p1: name.cast_mut(), i32s_2: lock, b0: true);
-            let res2 = unsafe { rrv2.try_call() };
-            if !ns.is_null() {
-                unsafe { crate::pg::externs::pfree(ns.cast()) };
-            }
-            res2?;
-            relid = rrv2.u32s_0;
-            if relid != 0 {
-                break;
-            }
-        }
-        unsafe { crate::pg::ast::list_free(ancs.cast()) };
-        if relid == 0 && !missing_ok {
-            let mut rrv3 =
-                pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: home, p1: name.cast_mut(), i32s_2: lock, b0: false);
-            let res3 = unsafe { rrv3.try_call() };
-            if !home.is_null() {
-                unsafe { crate::pg::externs::pfree(home.cast()) };
-            }
-            res3?;
-            return Ok(rrv3.u32s_0);
-        }
+    if schema.is_some() {
+        return lookup(schema, missing_ok);
     }
-    if !home.is_null() {
-        unsafe { crate::pg::externs::pfree(home.cast()) };
+    let namespace = |table| {
+        let r = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 3, u32s_0: table).try_run()? };
+        namespace_name(r.u32s_1)
+    };
+    let home = namespace(index_table)?;
+    let ancestors = index_table != 0
+        && unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: index_table).try_run()? }.b0;
+    let oid = lookup(home.as_deref(), missing_ok || ancestors)?;
+    if oid != 0 || !ancestors {
+        return Ok(oid);
     }
-    Ok(relid)
+    let ranc =
+        unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: index_table, b1: true).try_run()? };
+    let result = (|| {
+        for anc in unsafe { sift_pg_base::pg::ast::list_iter_oid(ranc.p1.cast()) } {
+            let oid = lookup(namespace(anc)?.as_deref(), true)?;
+            if oid != 0 {
+                return Ok(oid);
+            }
+        }
+        if missing_ok { Ok(0) } else { lookup(home.as_deref(), false) }
+    })();
+    unsafe { crate::pg::ast::list_free(ranc.p1.cast()) };
+    result
 }
-pub(crate) fn conn_text_impl(s: &SiftConnSpecC) -> Result<*mut c_char, SiftError> {
+pub(crate) fn conn_text_impl(s: &SiftConnSpecC) -> Result<String, SiftError> {
     let q = |p: *const c_char| -> Result<&str, SiftError> {
         let cs = if p.is_null() { c"" } else { unsafe { CStr::from_ptr(p) } };
-        Ok(unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(cs)?) })
+        quote_ident(cs)
     };
     let (qfk, qpt, qpk) = (q(s.fk)?, q(s.parent_table)?, q(s.parent_key)?);
     let text = if !s.parent_schema.is_null() {
@@ -430,8 +398,7 @@ pub(crate) fn conn_text_impl(s: &SiftConnSpecC) -> Result<*mut c_char, SiftError
     } else {
         format!("{qfk} -> {qpt}({qpk})")
     };
-    let cs = cstr_of(&text);
-    unsafe { pstrdup(&cs) }
+    Ok(text)
 }
 pub(super) fn has_sift_index(table: &HostRel) -> Result<bool, SiftError> {
     let ril = unsafe { pg_leaf!(RootFormat; i32s_0: 7, p0: table.as_ptr()).try_run()? };
@@ -546,7 +513,7 @@ pub unsafe extern "C" fn sift_conn_specs(child_index: *mut sift_abi::HostRel) ->
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = conn_specs_impl(&*child_index)?;
+            out = conn_specs(&*child_index)?.map_or(ptr::null_mut(), ptr::from_mut);
             Ok(())
         });
     }
@@ -556,13 +523,19 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut sift_abi::HostRe
     let mut out = 0i16;
     unsafe {
         pg_global::result(|| {
-            let specs = conn_specs_impl(&*child_index)?;
-            if !specs.is_null() {
+            if let Some(specs) = conn_specs(&*child_index)? {
                 let im = rel_meta_info(&*child_index.cast())?;
-                let n = (*specs).n as usize;
+                let n = specs.n as usize;
                 for i in 0..n {
-                    let s = &*(*specs).c[i];
-                    if conn_relation_oid_impl(im.indrelid, s.parent_schema, s.parent_table, NO_LOCK, true)? == parent {
+                    let s = &*specs.c[i];
+                    if conn_relation_oid_impl(
+                        im.indrelid,
+                        (!s.parent_schema.is_null()).then(|| CStr::from_ptr(s.parent_schema)),
+                        CStr::from_ptr(s.parent_table),
+                        NO_LOCK,
+                        true,
+                    )? == parent
+                    {
                         let r = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: parent, p0: s.parent_key).try_run()?;
                         out = r.i32s_2 as i16;
                         break;
@@ -615,7 +588,14 @@ impl SiftDependScanC {
         Ok(rn.b0.then_some(e))
     }
 }
-pub(crate) fn namespace_name(oid: u32) -> Result<*mut c_void, SiftError> {
+pub(crate) fn namespace_name(oid: u32) -> Result<Option<std::ffi::CString>, SiftError> {
     let rnm = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: oid, b0: true).try_run()? };
-    Ok(rnm.p1)
+    if rnm.p1.is_null() {
+        return Ok(None);
+    }
+    unsafe {
+        let name = CStr::from_ptr(rnm.p1.cast()).to_owned();
+        pfree(rnm.p1);
+        Ok(Some(name))
+    }
 }

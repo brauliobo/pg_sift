@@ -40,7 +40,7 @@ unsafe fn lowered(
     s: usize,
 ) -> ([SiftConnStampC; SIFT_SCOPE_JOURNALS], bool) {
     let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-    unsafe { sift_r3_meta_floor_get(meta, s as c_int, now.as_mut_ptr()) };
+    unsafe { sift_r3_meta_floor_get(&*meta.cast(), s as c_int, &mut now) };
     let mut out = now;
     let nj = mine.nj[s] as usize;
     if !entities {
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_scope_floor_get(
     scope: c_int,
     out: *mut SiftConnStampC,
 ) {
-    unsafe { sift_r3_meta_floor_get(meta.cast(), scope, out) };
+    unsafe { sift_r3_meta_floor_get(&*meta, scope, &mut *out.cast()) };
 }
 pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
     meta: *mut sift_abi::handles::SiftMetaPageData,
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
         let mr = &*mine;
         for s in 0..(mr.n as usize) {
             let (next, _) = lowered(meta.cast(), entities, mr, s);
-            sift_r3_meta_floor_put(meta.cast(), s as c_int, next.as_ptr());
+            sift_r3_meta_floor_put(&mut *meta, s as c_int, &next);
         }
     }
 }
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
                 let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
                 let nj = fr.nj[s] as usize;
                 next[..nj].copy_from_slice(&fr.stamp[s][..nj]);
-                sift_r3_meta_floor_put(meta.cast(), s as c_int, next.as_ptr());
+                sift_r3_meta_floor_put(&mut *meta, s as c_int, &next);
             }
         }
     })
@@ -128,7 +128,7 @@ pub unsafe fn sift_scope_floor_raise(
             let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
             let nj = mr.nj[s] as usize;
             next[..nj].copy_from_slice(&mr.stamp[s][..nj]);
-            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+            sift_r3_meta_floor_put(&mut *meta.cast(), s as c_int, &next);
         }
     }
 }
@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: &HostRel) -> Result<(), Sif
         with_switched_mcxt(c"sift_col scope floor", |cx| {
             let dir = crate::store::ops::Directory::read(index)?;
             let mut fs = SiftScopeStampsC::default();
-            fs.n = sift_r3_scope_carry_info(index, fs.nj.as_mut_ptr())?;
+            fs.n = sift_r3_scope_carry_info(index, &mut fs.nj)?;
             let segs = dir.columns();
             if !has_entities(segs) {
                 let f = sift_rs_scope_fill_begin(Some(index), sift_pg_base::pg::context(cx), 0)?;

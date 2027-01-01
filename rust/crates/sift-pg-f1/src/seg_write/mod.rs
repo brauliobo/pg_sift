@@ -288,9 +288,9 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
             w.ecubeoff = host_realloc(w.ecubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
             w.xcubeoff = host_realloc(w.xcubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
             w.xecubeoff = host_realloc(w.xecubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
-            grow_blob_off_arrays(w.set, ncols, cap);
-            grow_blob_off_arrays(w.run, ncols, cap);
-            grow_blob_off_arrays(w.hll, ncols, cap);
+            grow_blob_off_arrays(sift_pg_base::guard::opt_slice_mut(w.set, ncols), cap);
+            grow_blob_off_arrays(sift_pg_base::guard::opt_slice_mut(w.run, ncols), cap);
+            grow_blob_off_arrays(sift_pg_base::guard::opt_slice_mut(w.hll, ncols), cap);
             w.pmask = host_realloc(w.pmask.cast(), cap * SIFT_PAGEMASK_WORDS * size_of::<u64>()).cast();
             w.sbdir = host_realloc(w.sbdir.cast(), cap * size_of::<SiftColSBRefC>()).cast();
             w.vunit = host_realloc(w.vunit.cast(), cap * size_of::<VersUnitC>()).cast();
@@ -438,7 +438,7 @@ pub unsafe fn sift_rs_colw_set_preagg(w: *mut ColSegWriter, spec: *const SiftCPa
 pub unsafe fn sift_rs_colw_set_keyed(
     w: *mut ColSegWriter,
     aim_rows: u32,
-    cut: *const c_int,
+    cut: &[c_int],
     ncut: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -447,7 +447,7 @@ pub unsafe fn sift_rs_colw_set_keyed(
             return Err(corrupt_err("sift_col: a segment is keyed before its first unit"));
         }
         let ncut_u = ncut.max(0) as usize;
-        let cut_sl = opt_slice(cut, ncut_u);
+        let cut_sl = cut;
         let keycol = cut_sl.first().copied().unwrap_or(-1);
         w.keyed = true;
         w.aim_rows = aim_rows;
@@ -510,12 +510,10 @@ pub(super) unsafe fn init_si_array(cx: &sift_abi::HostMemCtx, sis: &mut [StringI
     }
     Ok(())
 }
-unsafe fn grow_blob_off_arrays(arr: *mut SetAcc, ncols: usize, cap: usize) {
-    unsafe {
-        for slot in opt_slice_mut(arr, ncols) {
-            if !slot.off.is_null() {
-                slot.off = host_realloc(slot.off.cast(), (cap + 1) * size_of::<u64>()).cast();
-            }
+fn grow_blob_off_arrays(arr: &mut [SetAcc], cap: usize) {
+    for slot in &mut *arr {
+        if !slot.off.is_null() {
+            slot.off = unsafe { host_realloc(slot.off.cast(), (cap + 1) * size_of::<u64>()) }.cast();
         }
     }
 }

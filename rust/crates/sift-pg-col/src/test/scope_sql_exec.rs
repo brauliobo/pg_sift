@@ -8,6 +8,7 @@ use crate::host::f1::{
     sift_rs_test_scope_stamps_emit, sift_rs_test_take_or_gen_tuple, sift_rs_wbuf_arena_test_slots,
 };
 use crate::host::sys::{sift_col_marks_paid, sift_cwbuf_decoded};
+use crate::host::types::SiftWbufSetStatsC;
 use crate::host::types::agg::SiftSegEntry;
 use crate::host::types::SiftConnGenC;
 use crate::pg_prim::{
@@ -255,7 +256,7 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
                 })();
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
                 res?;
-                crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(sift_conn_why_name(why)))
+                crate::pg_prim::text_datum_bytes(sift_conn_why_name(why).to_bytes())
             }
             15 => {
                 let mut c_b0: bool = false;
@@ -407,12 +408,10 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
             14 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), i64::from(SHARE_UPDATE_EXCL_I), 0)?;
                 let heap = open_heap_of(&*idx.cast::<sift_abi::HostRel>(), SHARE_LOCK_I)?;
-                let mut lin = 0u64;
-                let r = sift_rs_conn_enable(heap, idx.cast(), false, 0, &mut lin);
+                let r = sift_rs_conn_enable(&*heap, &*idx.cast(), false, 0);
                 sift_cpg_table_close(heap, NO_LOCK);
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
-                r?;
-                Ok(lin as usize)
+                Ok(r? as usize)
             }
             15 => {
                 scope::sift_cm_scope_connect(fcinfo)?;
@@ -425,9 +424,9 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                     let snap =
                         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| sift_cpg_xact_snap(output, eb))?;
                     let mut st = SiftConnStampC::default();
-                    let mut why = 0;
-                    sift_rs_conn_take(heap, idx.cast(), snap.cast(), (&raw mut st), ptr::null_mut(), &mut why)?;
-                    let wd = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(sift_conn_why_name(why)))?;
+                    let why =
+                        sift_rs_conn_take(&*heap, &*idx.cast(), snap.cast::<sift_abi::HostSnap>().as_ref(), &mut st)?;
+                    let wd = crate::pg_prim::text_datum_bytes(sift_conn_why_name(why).to_bytes())?;
                     let bad = why != SIFT_CONN_OK;
                     result_row(fcinfo, &[st.lineage as usize, st.xmin as usize, wd], &[bad, bad, false])
                 })();
@@ -449,20 +448,18 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                         reserved: 0,
                     };
                     let cap = fcinfo.args().value::<i32>(3) as u32;
-                    let mut why = 0;
-                    sift_rs_conn_changed(
-                        heap,
-                        idx.cast(),
-                        (&raw const st),
-                        snap.cast(),
+                    let why = sift_rs_conn_changed(
+                        &*heap,
+                        &*idx.cast(),
+                        &st,
+                        snap.cast::<sift_abi::HostSnap>().as_ref(),
                         cap,
                         false,
                         0,
-                        ptr::null_mut(),
+                        None,
                         &mut keys,
-                        &mut why,
                     )?;
-                    let wd = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(sift_conn_why_name(why)))?;
+                    let wd = crate::pg_prim::text_datum_bytes(sift_conn_why_name(why).to_bytes())?;
                     if why != SIFT_CONN_OK || keys.n == 0 {
                         let v = [wd, 0];
                         let nl = [false, true];
@@ -483,11 +480,9 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
             }
             18 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
-                let mut g = SiftConnGenC::default();
-                let mut has = false;
-                let r = sift_rs_conn_gen(idx.cast(), &mut g, &mut has);
+                let r = sift_rs_conn_gen(&*idx.cast());
                 sift_cpg_index_close(idx.cast(), ACCESS_SHARE_I);
-                r?;
+                let (g, has) = r?;
                 result_row(
                     fcinfo,
                     &[g.lineage as usize, g.records as usize, g.trim as usize],
@@ -502,12 +497,10 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                     xmin: fcinfo.args().value::<u32>(2),
                     reserved: 0,
                 };
-                let mut rows = 0u64;
-                let r = sift_rs_conn_inserted_rows(idx.cast(), (&raw const st), &mut rows);
+                let r = sift_rs_conn_inserted_rows(&*idx.cast(), &st);
                 sift_cpg_table_close(heap, NO_LOCK);
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
-                r?;
-                Ok(usize::from(rows > 0))
+                Ok(usize::from(r? > 0))
             }
             _ => Ok(0),
         }

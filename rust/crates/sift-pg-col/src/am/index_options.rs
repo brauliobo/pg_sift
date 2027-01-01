@@ -195,15 +195,10 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
             }
             18 | 19 => e = sift_cpoint_syntax(v),
             21 => e = sift_skip_index_syntax(v),
-            22 => {
-                let mut ce = ptr::null();
-                let sp = sift_conn_parse(v, &mut ce);
-                if sp.is_null() {
-                    e = ce;
-                } else {
-                    crate::host::f1::sift_conn_specs_free(sp);
-                }
-            }
+            22 => match sift_conn_parse(core::ffi::CStr::from_ptr(v)) {
+                Ok(sp) => crate::host::f1::sift_conn_specs_free(sp),
+                Err(why) => e = why.as_ptr(),
+            },
             23 => {
                 let mut seb = SiftErrBuf::default();
                 if crate::scope_options::checked_scope(text, &mut seb).is_none() {

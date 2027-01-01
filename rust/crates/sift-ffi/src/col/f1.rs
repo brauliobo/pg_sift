@@ -34,22 +34,9 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(feature = "host-pg")]
     sift_conn_tags_add: crate::f1::conn::sift_conn_tags_add,
     #[cfg(feature = "host-pg")]
-    sift_conn_why_name: crate::f1::conn::sift_conn_why_name,
+    sift_conn_why_name: |why| crate::f1::conn::sift_conn_why_name(why).as_ptr(),
     #[cfg(feature = "host-pg")]
-    sift_rs_conn_changed: |heap, index, stamp, snap, cap, adds, mode, tags, keys_out, out| unsafe {
-        crate::f1::conn::sift_rs_conn_changed(crate::f1::conn::SiftRsConnChangedArgs {
-            heap,
-            index,
-            stamp,
-            snap,
-            cap,
-            adds,
-            mode,
-            tags,
-            keys_out,
-            out,
-        })
-    },
+    sift_rs_conn_changed: crate::f1::conn::conn_changed_impl,
     #[cfg(feature = "host-pg")]
     sift_rs_conn_gen: crate::f1::conn::sift_rs_conn_gen,
     #[cfg(feature = "host-pg")]

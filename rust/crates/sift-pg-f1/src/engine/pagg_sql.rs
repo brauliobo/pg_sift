@@ -27,6 +27,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRef;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::common::put_row;
 use crate::engine::pg::pagg_rc::{key_text, preagg_schema, sift_cpg_pagg_attname, w128_numeric};
@@ -37,7 +38,7 @@ fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
     unsafe { sift_col_unit_stored(unit).map(|(s, u)| (ptr::from_ref(s).cast_mut(), u)) }
 }
 pub unsafe fn sift_rs_col_unit_aggs_sql(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    rsi: Option<PgRef<'_, sift_pg_base::sys::pg::ReturnSetInfo>>,
     index: &HostRel,
     src: *mut crate::abi::src::SiftColSourceC,
     sc: &SiftColSchema,
@@ -57,7 +58,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
                 v[1] = unit.sb as usize;
                 v[2] = unit.nrows as usize;
                 v[3] = 0;
-                put_row(rsi, v, nl)?;
+                put_row(rsi.map_or(core::ptr::null_mut(), PgRef::as_ptr), v, nl)?;
                 continue;
             };
             let a = unit_agg(Segment::from_ref(&*seg), leaf, u)?;
@@ -88,13 +89,13 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
             }
             nl[10] = !is_float;
             v[10] = sift_cpg_f8_datum(a.sum_f);
-            put_row(rsi, v, nl)?;
+            put_row(rsi.map_or(core::ptr::null_mut(), PgRef::as_ptr), v, nl)?;
         }
         Ok(())
     }
 }
 pub unsafe fn sift_rs_col_unit_hists_sql(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    rsi: Option<PgRef<'_, sift_pg_base::sys::pg::ReturnSetInfo>>,
     index: &HostRel,
     src: *mut crate::abi::src::SiftColSourceC,
     mcxt: &HostMemCtx,
@@ -174,15 +175,15 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                         v[7] = sift_cpg_f8_datum(opt_slice(hd.sumf[su], ng)[g]);
                     }
                 }
-                put_row(rsi, v, nl)?;
+                put_row(rsi.map_or(core::ptr::null_mut(), PgRef::as_ptr), v, nl)?;
             }
         }
         Ok(())
     }
 }
-fn find_leaf_rs(index: &HostRel, sc: &SiftColSchema, name_p: *const c_char, scalar: bool) -> Result<c_int, SiftError> {
+fn find_leaf_rs(index: &HostRel, sc: &SiftColSchema, name_p: &[u8], scalar: bool) -> Result<c_int, SiftError> {
     unsafe {
-        let want = sift_pg_base::cstr::cstr_bytes(name_p);
+        let want = name_p;
         let sv = crate::abi::F1SchemaView::from_ref(sc);
         for (c, def) in sv.cols().iter().enumerate() {
             if scalar && def.kind != SIFT_COLK_SCALAR {
@@ -250,19 +251,27 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist
                 })?;
                 let n1 = host_out(ptr::null_mut(), |output, err| sift_cpg_arg_cstr(fcinfo.as_ptr(), 1, output, err))?;
                 if !is_hist {
-                    let leaf = find_leaf_rs(index, sc, n1, false)?;
-                    sift_rs_col_unit_aggs_sql(rsi, index, src.cast(), sc, leaf)
+                    let leaf = find_leaf_rs(index, sc, sift_pg_base::guard::opt_cstr_bytes(n1), false)?;
+                    sift_rs_col_unit_aggs_sql(PgRef::from_raw(rsi), index, src.cast(), sc, leaf)
                 } else {
-                    let dim = find_leaf_rs(index, sc, n1, true)?;
+                    let dim = find_leaf_rs(index, sc, sift_pg_base::guard::opt_cstr_bytes(n1), true)?;
                     let meas = if !sift_cpg_arg_isnull(fcinfo.as_ptr(), 2) {
                         let n2 = host_out(ptr::null_mut(), |output, err| {
                             sift_cpg_arg_cstr(fcinfo.as_ptr(), 2, output, err)
                         })?;
-                        find_leaf_rs(index, sc, n2, true)?
+                        find_leaf_rs(index, sc, sift_pg_base::guard::opt_cstr_bytes(n2), true)?
                     } else {
                         -1
                     };
-                    sift_rs_col_unit_hists_sql(rsi, index, src.cast(), sift_pg_base::pg::context(mcxt), sc, dim, meas)
+                    sift_rs_col_unit_hists_sql(
+                        PgRef::from_raw(rsi),
+                        index,
+                        src.cast(),
+                        sift_pg_base::pg::context(mcxt),
+                        sc,
+                        dim,
+                        meas,
+                    )
                 }
             })();
             let cr = host_result!(sift_rs_col_close(src));

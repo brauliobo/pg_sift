@@ -378,15 +378,14 @@ pub unsafe fn sift_rs_f1_scope_key_members(
     ord: c_int,
     snap: Option<&sift_abi::HostSnap>,
     key_type: u32,
-    keys: *const usize,
-    nkeys: c_int,
+    keys: &[usize],
     member_type: u32,
     by_key: bool,
     out: *mut SiftScopeMembersC,
     router: *mut *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let keys = opt_slice(keys, nkeys.max(0) as usize);
+        let keys = keys;
         let codes: Vec<i64> = keys.iter().map(|&key| scope_key_code(key_type, key)).collect();
         let groups: Vec<&[i64]> = if by_key { codes.chunks(1).collect() } else { vec![&codes] };
         let slots = opt_slice_mut(out, groups.len()).iter_mut().zip(opt_slice_mut(router, groups.len()));

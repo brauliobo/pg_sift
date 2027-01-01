@@ -443,7 +443,7 @@ pub(crate) fn maint_scope_run_write(
                     )?;
                     sift_colw_set_index_rows(w, spec.idx_rows);
                     sift_rs_colw_set_preagg(w, &pagg)?;
-                    sift_rs_colw_set_keyed(w, spec.aim, cut.as_ptr(), nc)?;
+                    sift_rs_colw_set_keyed(w, spec.aim, &cut[..nc.max(0) as usize], nc)?;
                     let (mut wr, arr) = (0i32, [rb]);
                     sift_rs_colk_write(
                         w,

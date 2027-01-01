@@ -217,7 +217,7 @@ fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
     let b_ptr: *mut c_void = ptr::from_mut(b).cast();
     unsafe {
         sift_rs_colb_flush_page(
-            b.rows,
+            sift_pg_base::guard::opt_slice_mut(b.rows, (b.nrows).max(0) as usize),
             b.nrows,
             SIFT_SB_SHIFT,
             ptr::addr_of_mut!(b.open).cast(),
@@ -460,9 +460,8 @@ pub(crate) unsafe fn colb_begin(
         let nscope = if scopes { col_rel_info(index, None)?.nscope } else { 0 };
         let eff_budget = if nscope > 0 { budget / (1 + nscope as usize) } else { budget };
         let mut b = colb_alloc(index, wt, eff_budget, segs, segcap, shared, nslots, -1, nscope)?;
-        let rf = sift_pg_base::pg::pg_try_call(|| {
-            crate::conn::pg::fill::sift_conn_fill_begin(index, sift_pg_base::pg::context(b.cxt.cast()), b.share)
-        })?;
+        let rf = crate::conn::pg::fill::conn_fill_begin_rs(index, sift_pg_base::pg::context(b.cxt.cast()), b.share)?
+            .map_or(ptr::null_mut(), ptr::from_mut);
         b.fill = rf.cast();
         if nscope > 0 {
             b.nscope = b.r.nscope;
@@ -571,7 +570,7 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
         for sb in &mut b.scopes {
             finish_runs(sb)?;
         }
-        sift_pg_base::pg::pg_try_call(|| crate::conn::pg::fill::sift_conn_fill_end(b.fill.cast()))?;
+        sift_pg_base::pg::pg_try_call(|| crate::conn::pg::fill::sift_conn_fill_end(b.fill.cast::<crate::abi::bm::SiftColFillC>().as_mut()))?;
         for s in 0..b.scopes.len() {
             let rows = segs_sum(opt_slice(b.segs, b.nsegs.max(0) as usize), false);
             let entries = segs_sum(opt_slice(b.scopes[s].segs, b.scopes[s].nsegs.max(0) as usize), false);

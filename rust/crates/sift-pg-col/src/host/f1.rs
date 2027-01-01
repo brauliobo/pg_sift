@@ -8,57 +8,31 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     raw sift_col_returns_str(desc: *const sift_abi::PgTupleDesc, a: i32, nleaves: i32, json: bool) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_conn_enable(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
-        read_after: bool,
-        tag_att: i16,
-        out_lineage: *mut u64) -> Result<(), sift_host::SiftError>;
+    raw sift_rs_conn_enable(heap:&sift_abi::HostRel,index:&sift_abi::HostRel,read_after:bool,tag_att:i16) -> Result<u64,sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_conn_inserted_rows(
-        index: *mut sift_abi::HostRel,
-        stamp: *const crate::scope::journal::SiftConnStampC,
-        out_rows: *mut u64) -> Result<(), sift_host::SiftError>;
+    raw sift_rs_conn_inserted_rows(index:&sift_abi::HostRel,stamp:&crate::scope::journal::SiftConnStampC) -> Result<u64,sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     safe_c sift_conn_integer_type(typid: u32) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_conn_parse(
-        text: *const c_char,
-        err: *mut *const c_char
-    ) -> *mut crate::host::types::SiftConnSpecsC;
+    raw sift_conn_parse(text:&core::ffi::CStr) -> Result<&mut crate::host::types::SiftConnSpecsC,&core::ffi::CStr>;
     #[cfg(feature = "host-pg")]
     raw_c sift_conn_specs_free(all: *mut crate::host::types::SiftConnSpecsC);
     #[cfg(feature = "host-pg")]
-    raw sift_conn_keys_free(k: *mut crate::scope::journal::SiftConnKeysC);
+    raw sift_conn_keys_free(k: &mut crate::scope::journal::SiftConnKeysC);
     #[cfg(feature = "host-pg")]
-    raw sift_conn_tags_add(t: *mut crate::host::types::SiftConnTagsC, keys: *const i64, nkeys: u32);
+    safe sift_conn_tags_add(t: &mut crate::host::types::SiftConnTagsC, keys: &[i64]);
     #[cfg(feature = "host-pg")]
     safe sift_conn_why_name(why: i32) -> *const c_char;
     #[cfg(feature = "host-pg")]
     raw sift_rs_conn_changed(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
-        stamp: *const crate::scope::journal::SiftConnStampC,
-        snap: *mut sift_abi::HostSnap,
-        cap: u32,
-        adds: bool,
-        mode: i32,
-        tags: *mut crate::host::types::SiftConnTagsC,
-        keys_out: *mut crate::scope::journal::SiftConnKeysC,
-        out: *mut i32) -> Result<(), sift_host::SiftError>;
+        heap:&sift_abi::HostRel, index:&sift_abi::HostRel, stamp:&crate::scope::journal::SiftConnStampC,
+        snap:Option<&sift_abi::HostSnap>, cap:u32, adds:bool, mode:i32, tags:Option<&mut crate::host::types::SiftConnTagsC>,
+        keys_out:&mut crate::scope::journal::SiftConnKeysC) -> Result<i32,sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_conn_gen(
-        index: *mut sift_abi::HostRel,
-        gen_out: *mut crate::host::types::SiftConnGenC,
-        out: *mut bool) -> Result<(), sift_host::SiftError>;
+    safe sift_rs_conn_gen(index:&sift_abi::HostRel) -> Result<(crate::host::types::SiftConnGenC,bool),sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_conn_take(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
-        resolve: *mut sift_abi::HostSnap,
-        stamp: *mut crate::scope::journal::SiftConnStampC,
-        gen_out: *mut crate::host::types::SiftConnGenC,
-        out: *mut i32) -> Result<(), sift_host::SiftError>;
+    raw sift_rs_conn_take(heap:&sift_abi::HostRel,index:&sift_abi::HostRel,resolve:Option<&sift_abi::HostSnap>,
+        stamp:&mut crate::scope::journal::SiftConnStampC) -> Result<i32,sift_host::SiftError>;
     safe sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) -> bool;
     raw_c sift_col_decimal_to_w128(
         txt: *const c_char,

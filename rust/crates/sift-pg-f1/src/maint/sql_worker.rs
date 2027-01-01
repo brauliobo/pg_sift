@@ -326,7 +326,7 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
         if p.key_cut || use_floor {
             let (c_ptr, c_n, u_rows) =
                 if p.key_cut { (p.cut, p.ncut, sift_colk_unit_rows(p.aim)) } else { (ptr::null(), 0, p.unit_floor) };
-            sift_rs_colw_set_keyed(w, p.aim, c_ptr, c_n)?;
+            sift_rs_colw_set_keyed(w, p.aim, sift_pg_base::guard::opt_slice(c_ptr, c_n.max(0) as usize), c_n)?;
             let bs = sift_rs_cwbuf_stream_collect(&mut *p.st, &*p.cx)?;
             sift_pg_base::guard::result_out(0i32, |output| {
                 sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, McxtRef::from_raw(p.cx), 0, output)

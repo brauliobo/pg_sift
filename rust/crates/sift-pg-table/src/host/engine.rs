@@ -29,7 +29,7 @@ rs_unsafe fn sift_col_wbuf_lookup_ok(
     op: u32,
     nvals: i32,
 ) -> bool;
-rs_unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *mut c_void;
+rs_unsafe fn sift_conn_parse(text:&core::ffi::CStr) -> Option<&core::ffi::CStr>;
 rs_unsafe fn sift_conn_specs_free(all: *mut SiftConnSpecs);
 c_safe fn sift_maint_standby_streams() -> bool;
 rs_safe fn slot_tid() -> usize;

@@ -20,6 +20,7 @@ use sift_f1_col::choices_logic::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{cstr_or_empty, opt_cstr, opt_slice};
+use sift_pg_base::pg::borrow::PgRef;
 use std::ffi::CString;
 fn to_cstring(s: &str) -> CString {
     CString::new(s).unwrap_or_default()
@@ -305,5 +306,14 @@ pub(crate) fn index_choices_impl(fc: &HostCallInfo) -> Result<(), SiftError> {
 }
 pub(crate) fn help_impl(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     let (rsi, rows_ptr, nrows, all, slug) = choices_par::explain_options_srf(fcinfo)?;
-    unsafe { sift_rs_ch_help_run(rsi.cast(), rows_ptr, nrows, all, slug, sift_agg_refusal_row, sift_cpg_ch_help_row) }
+    unsafe {
+        sift_rs_ch_help_run(
+            PgRef::from_raw(rsi.cast()),
+            sift_pg_base::guard::opt_slice(rows_ptr, nrows.max(0) as usize),
+            all,
+            sift_pg_base::guard::cstr_or_empty(slug),
+            sift_agg_refusal_row,
+            sift_cpg_ch_help_row,
+        )
+    }
 }

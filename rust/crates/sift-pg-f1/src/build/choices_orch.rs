@@ -8,7 +8,7 @@ use core::fmt::Write;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRef;
 /// C-ABI mirror of `SiftMsgRow` (`src/col/f1/build/choices_gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -154,11 +154,10 @@ pub(crate) unsafe fn key_overflow(defs: &[SiftColDef], stats: &[SiftColLeafStats
     }
 }
 pub(crate) unsafe fn sift_rs_ch_help_run(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    rows: *const SiftMsgRowC,
-    nrows: c_int,
+    rsi: Option<PgRef<'_, sift_pg_base::sys::pg::ReturnSetInfo>>,
+    rows: &[SiftMsgRowC],
     all: bool,
-    slug: *const c_char,
+    slug: &str,
     refusal_cb: unsafe fn(
         i: c_int,
         rslug: *mut *const c_char,
@@ -169,9 +168,9 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
     put_row_cb: unsafe fn(rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo, cells: *const *const c_char, n: c_int),
 ) -> Result<(), SiftError> {
     unsafe {
-        let want = cstr_or_empty(slug);
+        let want = slug;
         let mut found = all;
-        for r in opt_slice(rows, nrows.max(0) as usize) {
+        for r in rows {
             if !all && cstr_or_empty(r.id) != want {
                 continue;
             }
@@ -186,7 +185,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
             let off_ptr = if off_replaced.is_empty() { c"".as_ptr() } else { off_replaced.as_ptr().cast::<c_char>() };
             let cells = [r.id, r.kind, r.level, r.message, r.detail, r.hint, r.decision, r.why, off_ptr, r.doc];
             found = true;
-            put_row_cb(rsi, cells.as_ptr(), cells.len() as i32);
+            put_row_cb(rsi.map_or(core::ptr::null_mut(), PgRef::as_ptr), cells.as_ptr(), cells.len() as i32);
         }
         if !all {
             let mut i: c_int = 1;
@@ -218,7 +217,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
                     c"USAGE.md#why-a-query-kept-the-normal-plan".as_ptr(),
                 ];
                 found = true;
-                put_row_cb(rsi, cells.as_ptr(), cells.len() as i32);
+                put_row_cb(rsi.map_or(core::ptr::null_mut(), PgRef::as_ptr), cells.as_ptr(), cells.len() as i32);
             }
         }
         if !found {
