@@ -148,8 +148,8 @@ pub(crate) unsafe fn dir_read_snap(
 pub(crate) unsafe fn dir_version(index: &HostRel) -> Result<u32, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index.as_ptr())) }
 }
-pub(crate) unsafe fn snap_version(snap: *const sift_abi::HostSnap) -> u32 {
-    unsafe { (*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
+pub(crate) unsafe fn snap_version(snap: &sift_abi::HostSnap) -> u32 {
+    unsafe { (*snap.as_ptr().cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
 }
 pub(crate) unsafe fn f1_limit_get(name: *const c_char, def: i64) -> i64 {
     let mut r = pg_leaf!(RootLimit; i32s_0: 0, p0: name.cast_mut(), i64s_0: def);
@@ -183,11 +183,8 @@ pub(crate) unsafe fn mcxt_create(
         })
     }
 }
-pub(crate) unsafe fn mcxt_create_mem(
-    parent: *mut HostMemCtx,
-    name: &'static CStr,
-) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::bm25::bm25::sift_mem_allocset_create(parent, name.as_ptr())) }
+pub(crate) unsafe fn mcxt_create_mem(parent: &HostMemCtx, name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
+    unsafe { crate::pg::pg_try_call(|| crate::bm25::bm25::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr())) }
 }
 pub(crate) unsafe fn mcxt_create_cache(name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {

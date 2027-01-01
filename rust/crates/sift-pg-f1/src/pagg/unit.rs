@@ -72,7 +72,7 @@ unsafe fn x_rollup(
     seg: *mut SiftColSegmentC,
     u: u32,
     list: c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     x: *mut SiftCRollupC,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -90,7 +90,7 @@ unsafe fn x_rollup(
         if blob.is_null() {
             return Ok(false);
         }
-        if !sift_cpagg_rollup_decode(schema_view, blob, len, mcxt, x) {
+        if !sift_cpagg_rollup_decode(schema_view, blob, len, mcxt.as_ptr(), x) {
             return Err(corrupt_cube(seg, u));
         }
         Ok(true)
@@ -100,7 +100,7 @@ unsafe fn hist_except(
     seg: *mut SiftColSegmentC,
     u: u32,
     dim: c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     need: Option<&SiftCRollupNeedC>,
     h: *mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
@@ -125,7 +125,7 @@ unsafe fn hist_except(
         if !x_rollup(seg, u, parent, mcxt, &raw mut r)? {
             return Ok(false);
         }
-        Ok(rollup_dim(&r, dim, mcxt, &mut x) && sift_rs_col_hist_subtract(h, &raw const x))
+        Ok(rollup_dim(&r, dim, mcxt.as_ptr(), &mut x) && sift_rs_col_hist_subtract(h, &raw const x))
     }
 }
 unsafe fn seg_hist(
@@ -133,7 +133,7 @@ unsafe fn seg_hist(
     u: u32,
     net: bool,
     dim: c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     need: Option<&SiftCRollupNeedC>,
     out: &mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
@@ -160,10 +160,10 @@ unsafe fn seg_hist(
             return Ok(decode_dim_or_corrupt(seg, u, bytes, mcxt, dim, need, out)? > 0);
         }
         let mut r: SiftCRollupC = FromZeros::new_zeroed();
-        if !sift_cpagg_rollup_decode(Some(F1SchemaView::from_ref(schema)), blob, len, mcxt, &raw mut r) {
+        if !sift_cpagg_rollup_decode(Some(F1SchemaView::from_ref(schema)), blob, len, mcxt.as_ptr(), &raw mut r) {
             return Err(corrupt_cube(seg, u));
         }
-        Ok(rollup_dim(&r, dim, mcxt, out))
+        Ok(rollup_dim(&r, dim, mcxt.as_ptr(), out))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -171,13 +171,13 @@ unsafe fn decode_dim_or_corrupt(
     seg: *mut SiftColSegmentC,
     u: u32,
     blob: &[u8],
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     dim: c_int,
     need: Option<&SiftCRollupNeedC>,
     out: &mut SiftCHistDimC,
 ) -> Result<c_int, SiftError> {
     // SAFETY: `seg` is open with a live schema and `mcxt` is live.
-    let found = unsafe { decode_dim(&*(*seg).schema, blob, mcxt, dim, need, out) };
+    let found = unsafe { decode_dim(&*(*seg).schema, blob, mcxt.as_ptr(), dim, need, out) };
     if found < 0 {
         return Err(corrupt_cube(seg, u));
     }
@@ -187,7 +187,7 @@ unsafe fn super_hist(
     seg: *mut SiftColSegmentC,
     k: u32,
     dim: c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     need: Option<&SiftCRollupNeedC>,
     out: &mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
@@ -242,7 +242,7 @@ pub unsafe fn sift_rs_col_unit_agg(
 pub unsafe fn col_unit_src_presence(
     unit: *const SiftColUnitC,
     col: c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     p: *mut SiftSrcPresenceC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
@@ -258,7 +258,7 @@ pub unsafe fn col_unit_src_presence(
             *out = false;
             return Ok(());
         };
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
         let presence = seg_checked(Segment::from_raw(seg), |seg| unit_presence(seg, col, u));
         drop(_old_mcxt);
         let presence = presence?;
@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_col_unit_except(unit: *mut SiftColUnitC, leaf: c_int, out:
 pub unsafe fn sift_rs_col_unit_hist(
     unit: *const SiftColUnitC,
     dim: c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     need: *const SiftCRollupNeedC,
     d: *mut SiftCHistDimC,
     dict: *mut SiftColDictC,
@@ -382,7 +382,7 @@ unsafe fn attach_seg_dict_view(
 pub unsafe fn sift_rs_col_unit_rollup(
     unit: *const SiftColUnitC,
     list: c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     need: *const SiftCRollupNeedC,
     r: &mut SiftCRollupC,
     dict: *mut SiftColDictC,
@@ -414,7 +414,7 @@ pub unsafe fn sift_rs_col_unit_rollup(
             F1SchemaView::from_ptr((*seg).schema),
             opt_slice(blob, len as usize),
             len,
-            mcxt,
+            mcxt.as_ptr(),
             eff_need,
             r,
         ) || r.list != list
@@ -444,7 +444,7 @@ pub unsafe fn sift_rs_pagg_seg_hist(
     seg: *mut SiftColSegmentC,
     u: u32,
     dim: c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     out_hd: &mut SiftCHistDimC,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {

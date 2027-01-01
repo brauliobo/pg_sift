@@ -274,7 +274,8 @@ unsafe fn fetch_member_payload<'a>(
     cx: McxtRef<'a>,
 ) -> Result<Option<&'a [u8]>, SiftError> {
     let (mut pay, mut plen) = (ptr::null(), 0u32);
-    let found = unsafe { member_payload_try(doc, member.path, cx.as_ptr(), &mut pay, &mut plen) }?;
+    let found =
+        unsafe { member_payload_try(doc, member.path, sift_pg_base::pg::context(cx.as_ptr()), &mut pay, &mut plen) }?;
     Ok(found.then(|| unsafe { opt_slice(pay.cast(), plen as usize) }))
 }
 pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n: usize) -> Result<bool, SiftError> {
@@ -301,7 +302,7 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n:
             mr.jsonb_cast,
             payload.as_ptr().cast(),
             payload.len() as u32,
-            cx.as_ptr(),
+            sift_pg_base::pg::context(cx.as_ptr()),
             &mut v,
         )?;
         if x == JSON_EXTRACT_RAISES as c_int {
@@ -329,7 +330,7 @@ pub unsafe fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: McxtRe
                 mr.jsonb_cast,
                 payload.as_ptr().cast(),
                 payload.len() as u32,
-                cx.as_ptr(),
+                sift_pg_base::pg::context(cx.as_ptr()),
             )?;
         }
         Ok(())

@@ -2,8 +2,8 @@ use super::transaction_hooks::*;
 use crate::abi::bm::SiftMemTrackerC;
 use crate::col::pg_prim::{
     sift_cpg_cur_xid, sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_lock_page,
-    sift_cpg_mem_budget, sift_cpg_rel_close, sift_cpg_rel_kind, sift_cpg_rel_name, sift_cpg_rel_nblocks,
-    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_tomb_find_seg, sift_cpg_unlock_page, sift_cpg_xid_state,
+    sift_cpg_mem_budget, sift_cpg_rel_close, sift_cpg_rel_nblocks, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_tomb_find_seg, sift_cpg_unlock_page, sift_cpg_xid_state,
 };
 use crate::col::track::hear::{
     sift_rs_col_hear_all_ok, sift_rs_col_hear_find, sift_rs_col_hear_plan, sift_rs_col_hear_witness,
@@ -23,6 +23,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::RelFields;
 use sift_pg_sys::pg::HeapTupleData;
 
 #[derive(Copy, Clone, Debug)]
@@ -108,7 +109,7 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
                 continue;
             };
             let res = (|| -> Result<(), SiftError> {
-                if sift_cpg_rel_kind(heap_r.as_ptr()) as u8 != b'r' {
+                if heap_r.kind() != b'r' {
                     return Ok(());
                 }
                 let mut idx_oids = [0u32; 256];
@@ -229,7 +230,7 @@ pub(super) fn trk_test_hold_gate(gate_kind: c_int) -> Result<(), SiftError> {
 }
 
 pub(super) fn trk_check_err(heap: &HostRel, is_ctid: bool, why: Option<&str>) -> Result<(), SiftError> {
-    let rname = unsafe { sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(heap.as_ptr())) };
+    let rname = &heap.name();
     let msg = if is_ctid {
         format!("track_changes: table \"{rname}\" is not a heap table")
     } else {
@@ -342,7 +343,7 @@ pub(super) fn dv_addr_idx_make(keys: &[u64], mcxt: McxtRef<'_>) -> Result<*mut c
 pub(super) fn dv_mem_begin(mcxt: McxtRef<'_>) -> Result<SiftMemTrackerC, SiftError> {
     host_out(SiftMemTrackerC::default(), |o, eb| unsafe {
         let budget = sift_cpg_mem_budget(0, 1, 1);
-        sift_r3_mem_init_sub(o, c"col_dead_keys".as_ptr(), mcxt.as_ptr(), budget, eb)
+        sift_r3_mem_init_sub(o, c"col_dead_keys".as_ptr(), sift_pg_base::pg::context(mcxt.as_ptr()), budget, eb)
     })
 }
 

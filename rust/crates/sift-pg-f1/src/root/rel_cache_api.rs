@@ -30,7 +30,11 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
                     let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
                     for e in slice {
                         if e.kind == SIFT_SEG_IMMUTABLE {
-                            let seg = cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, cx)?;
+                            let seg = cseg_open_impl(
+                                index.as_ptr(),
+                                e as *const SiftSegEntry,
+                                sift_pg_base::pg::context(cx),
+                            )?;
                             let r = gorder_chunks(Segment::from_raw(seg), leaf, flags, complete_only);
                             let cr = cseg_close_impl(seg);
                             let c = r?;

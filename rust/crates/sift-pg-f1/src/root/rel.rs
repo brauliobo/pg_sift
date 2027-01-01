@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_f1_stored_layout(index: *mut HostRel, hash: *mut u
 unsafe fn f1_rekey_layout_impl(
     index: &HostRel,
     schema: *const SiftColSchema,
-    cur_mcxt: *mut HostMemCtx,
+    cur_mcxt: &HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (snap, entries_ptr, nentries, _, _, _, _, _, _) = dir_read_snap(index, 0, false, false)?;
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            ok = f1_rekey_layout_impl(&*index, schema, cur_mcxt())?;
+            ok = f1_rekey_layout_impl(&*index, schema, sift_pg_base::pg::context(cur_mcxt()))?;
             Ok(())
         });
     }

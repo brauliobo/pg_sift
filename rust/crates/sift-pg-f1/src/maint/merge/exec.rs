@@ -198,7 +198,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
         let old = sift_cpg_mcxt_current();
         let work = (|| -> Result<c_int, SiftError> {
             let _mcxt = PgMcxtGuard::switch(cx_raw);
-            let info = sift_cpg_mrg_rel_info(index, cx_raw)?;
+            let info = sift_cpg_mrg_rel_info(index, sift_pg_base::pg::context(cx_raw))?;
             let (schema, policy, pagg_init) = if info.is_index && opts.schema_in.is_none() {
                 let schema = info.schema.ok_or_else(|| SiftError::invalid("missing index merge schema"))?;
                 (schema, info.policy, info.pagg.as_ref())
@@ -220,7 +220,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 .0
             };
             let wcx = create_context(cx_raw, c"sift_col merge window", false)?;
-            let win = sift_rs_mw_begin(wcx, schema, n, mb / 5);
+            let win = sift_rs_mw_begin(sift_pg_base::pg::context(wcx), schema, n, mb / 5);
             let _drop_slot = host_out(ptr::null_mut(), |output, err| {
                 sift_cpg_mcxt_register_drop(wcx, win, sift_rs_mw_free, output, err)
             })?;
@@ -279,7 +279,14 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             }
             let dir_rel = if has_from { slice_r.map_or(index_p, |s| s.from) } else { index_p };
             let dir_snap = MergeDirSnap(host_out(ptr::null_mut(), |output, err| {
-                sift_rs_col_dir_read(dir_rel.cast(), 0, scope, ptr::null(), output, err)
+                sift_rs_col_dir_read(
+                    sift_pg_base::pg::held(dir_rel.cast::<sift_abi::HostRel>()),
+                    0,
+                    scope,
+                    ptr::null(),
+                    output,
+                    err,
+                )
             })?);
             let mut d_n = 0;
             let d_segs = crate::leaf::segment_callbacks::sift_r3_dir_segs(dir_snap.0.cast(), &mut d_n);
@@ -313,9 +320,9 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 &mut o.carry[..nsc],
             )?;
             let (mt_i, mt_w) = crate::maint::merge::hooks::allocate_trackers(
-                cx_raw,
-                icx_raw,
-                sift_rs_mw_context(win.cast()).cast(),
+                sift_pg_base::pg::context(cx_raw),
+                sift_pg_base::pg::context(icx_raw),
+                sift_pg_base::pg::context(sift_rs_mw_context(win.cast()).cast()),
                 mb,
             )?;
             if let Some(pr) = part
@@ -519,7 +526,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_merge_segments(
-    index: *mut HostRel,
+    index: &HostRel,
     schema: *const SiftColSchema,
     policy: *const c_void,
     pagg: *const SiftCPaggSpecC,
@@ -537,7 +544,7 @@ pub(crate) unsafe fn sift_rs_maint_merge_segments(
     unsafe {
         run_ffi(eb, || {
             let r = merge_segments_ref(
-                &*index,
+                &*index.as_ptr(),
                 opt_slice(in_segs, n.max(0) as usize),
                 MergeExecOpts {
                     schema_in: schema.as_ref(),

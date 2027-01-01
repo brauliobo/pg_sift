@@ -381,7 +381,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         s.gb = if (s.flags & SO_TYPE_ANALYZE) != 0 { sift_f2_gbuf_load_maint(s.rel, held).cast() } else { held.cast() };
         sift_rs_col_delta_scan_attach(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.gb.cast())?;
         if !s.pdel_valid || s.pdel_part != p.entry.part_id {
-            let refresh = |index: &mut *mut c_void, snap| -> Result<(), SiftError> {
+            let refresh = |index: &mut *mut c_void, snap: &sift_abi::HostSnap| -> Result<(), SiftError> {
                 sift_pdel_idx_free(core::mem::replace(index, ptr::null_mut()));
                 *index = crate::leaf::mvcc::pending_index_head_res(&*s.rel, p.entry.part_id, p.tail.pd_head, snap)?;
                 Ok(())

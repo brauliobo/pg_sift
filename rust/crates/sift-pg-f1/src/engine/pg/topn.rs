@@ -317,11 +317,11 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let res_es = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: estate).try_run()?;
             let qcx: *mut HostMemCtx = res_es.p1.cast();
             let snap = res_es.p2.cast::<HostSnap>().as_ref();
-            let cx = crate::root::pg_callbacks::mcxt_create_mem(qcx, c"sift f1 topn")?;
+            let cx = crate::root::pg_callbacks::mcxt_create_mem(sift_pg_base::pg::context(qcx), c"sift f1 topn")?;
             let index = OpenRel::<IndexRel>::open(spec.indexoid, LockMode::ACCESS_SHARE)?.locked_to_commit();
             let im = rel_meta_info(&index)?;
             let heap = OpenRel::<TableRel>::open(im.indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
-            let gw_res = sift_rs_f1_gwalk_exec(cx, &sh, &heap, &index, snap, None);
+            let gw_res = sift_rs_f1_gwalk_exec(sift_pg_base::pg::context(cx), &sh, &heap, &index, snap, None);
             let Ok((true, winners)) = gw_res else {
                 drop(heap);
                 drop(index);

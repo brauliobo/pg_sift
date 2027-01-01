@@ -7,7 +7,6 @@ use crate::dml::leaf::key_tid;
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::vac_exec::auto_defrag_tick;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
-use crate::pg::externs::sift_r3_host_rel_oid;
 use crate::store::host::rel_name_string;
 use crate::table::am::opts::f1_opt_bool_rs;
 use crate::table::common::raise_pg_err;
@@ -20,6 +19,7 @@ use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostRel, HostTableState};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CErrCtx;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::{OnRelation, PgError};
 use sift_pg_base::zero::FromZeros;
 use sift_table_f1::core_gscan_engine::{ChainEndAction, eval_chain_end_step};
@@ -35,7 +35,7 @@ pub(crate) struct TombStamp {
 pub(crate) fn in_context<R>(rel: &HostRel, f: impl FnOnce() -> Result<R, SiftError>) -> Result<R, SiftError> {
     let mut context: CErrCtx = FromZeros::new_zeroed();
     // SAFETY: the context outlives its place on the stack of PostgreSQL, which the second call removes.
-    unsafe { sift_errctx_push((&raw mut context).cast(), sift_r3_host_rel_oid(ptr::from_ref(rel).cast_mut())) };
+    unsafe { sift_errctx_push((&raw mut context).cast(), (*ptr::from_ref(rel).cast_mut()).oid()) };
     let result = f().on_relation(rel).map_err(|error| PgError::from(error).in_current_context().into());
     // SAFETY: as above.
     unsafe { sift_errctx_pop((&raw mut context).cast()) };

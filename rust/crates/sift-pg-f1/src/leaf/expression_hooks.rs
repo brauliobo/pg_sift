@@ -62,7 +62,11 @@ pub(crate) unsafe fn lane_entry_rs(p: &SiftColPredC, out: &mut SiftSrcPruneC) ->
                 if n == 0 {
                     return Ok(false);
                 }
-                let set = crate::leaf::helpers::cpg_palloc_typed::<i64>(ptr::null_mut(), n, false)?;
+                let set = crate::leaf::helpers::cpg_palloc_typed::<i64>(
+                    sift_pg_base::pg::context(ptr::null_mut()),
+                    n,
+                    false,
+                )?;
                 let sl = crate::guard::opt_slice_mut(set, n);
                 for (i, dst) in sl.iter_mut().enumerate() {
                     *dst = (*p.vals.add(i)).v as i64;
@@ -134,10 +138,21 @@ pub(crate) unsafe fn shape_ways_rs(
         let cur_cx = sift_cpg_mcxt_current();
         for i in 0..(nvals as usize) {
             let mut t = SiftColWTestC::default();
-            sift_pg_base::host_result!(shape_test_try(def, vartype, shop, *vals.add(i), cur_cx, &mut t))?;
+            sift_pg_base::host_result!(shape_test_try(
+                def,
+                vartype,
+                shop,
+                *vals.add(i),
+                sift_pg_base::pg::context(cur_cx),
+                &mut t
+            ))?;
             for alternative in shape_alternatives(&t)? {
                 let np = alternative.len();
-                let ands = crate::leaf::helpers::cpg_palloc_typed::<SiftSrcPruneC>(ptr::null_mut(), np, false)?;
+                let ands = crate::leaf::helpers::cpg_palloc_typed::<SiftSrcPruneC>(
+                    sift_pg_base::pg::context(ptr::null_mut()),
+                    np,
+                    false,
+                )?;
                 let mut k = 0usize;
                 for pred in alternative {
                     let mut pr = SiftSrcPruneC::default();
@@ -187,7 +202,11 @@ pub(crate) unsafe fn shape_qual_try(
                 return Ok(());
             }
             let n = ways.len();
-            let kids = crate::leaf::helpers::cpg_palloc_typed::<SiftSrcPruneC>(ptr::null_mut(), n, false)?;
+            let kids = crate::leaf::helpers::cpg_palloc_typed::<SiftSrcPruneC>(
+                sift_pg_base::pg::context(ptr::null_mut()),
+                n,
+                false,
+            )?;
             sift_pg_base::guard::copy_opt(ways.as_ptr(), kids, n);
             *out = if n == 1 {
                 *kids

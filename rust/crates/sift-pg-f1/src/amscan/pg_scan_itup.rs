@@ -51,7 +51,7 @@ use sift_pg_col::types::{sift_flip7_types_key_numeric, sift_flip7_types_nan_nume
 unsafe fn am_scan_source(
     so: &mut ColScanOpaqueC,
     idx: &HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     flags: u32,
     has_keys: bool,
 ) -> Result<(), SiftError> {
@@ -62,7 +62,7 @@ unsafe fn am_scan_source(
             let mut eb = SiftErrBuf::default();
             let st = sift_rs_col_current(&mut *so.src, &mut cur, &mut eb);
             crate::common::check_host_st(st, &eb)?;
-            if so.sflags != flags || so.ssnap != snap || !cur || !sift_col_covers(&*so.src, keys) {
+            if so.sflags != flags || so.ssnap != snap.as_ptr() || !cur || !sift_col_covers(&*so.src, keys) {
                 let st2 = sift_rs_col_close(so.src.cast(), &mut eb);
                 crate::common::check_host_st(st2, &eb)?;
                 so.src = ptr::null_mut();
@@ -75,7 +75,7 @@ unsafe fn am_scan_source(
             let st = sift_rs_col_open(SiftRsColOpenArgs {
                 heap: so.heap()?,
                 index: idx,
-                snapshot: snap,
+                snapshot: snap.as_ptr(),
                 mcxt: so.scx,
                 flags,
                 view: ptr::null(),
@@ -86,7 +86,7 @@ unsafe fn am_scan_source(
             crate::common::check_host_st(st, &eb)?;
             so.src = out.cast();
             so.sflags = flags;
-            so.ssnap = snap;
+            so.ssnap = snap.as_ptr();
         }
         Ok(())
     }
@@ -156,12 +156,18 @@ pub(crate) unsafe fn scan_begin_pg_try(
                     | if want_itup { 0 } else { SIFT_COLO_POINT_TIDS | if lazy { SIFT_COLO_POINT_LAZY } else { 0 } };
                 let has_kr = sat
                     && sift_col_key_range(idx.as_ptr(), so.preds.cast(), so.npreds, ptr::addr_of_mut!(so.keys).cast());
-                am_scan_source(so, idx, snap, flags, has_kr)?;
+                am_scan_source(so, idx, &*snap, flags, has_kr)?;
                 if sat {
                     let mut wt = ptr::null_mut();
                     let mut nw: u32 = 0;
                     if wl >= 0 {
-                        sift_rs_col_wbuf_lookup(&mut *so.src, so.preds.add(wl as usize), so.cxt, &mut nw, &mut wt)?;
+                        sift_rs_col_wbuf_lookup(
+                            &mut *so.src,
+                            so.preds.add(wl as usize),
+                            sift_pg_base::pg::context(so.cxt),
+                            &mut nw,
+                            &mut wt,
+                        )?;
                     }
                     pg::col_begin(&mut *so.src, so.preds.cast(), so.npreds)?;
                     let tids = sift_col_point_tids(&*so.src, ptr::addr_of_mut!(so.ndtids));
@@ -215,7 +221,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
 }
 pub(crate) unsafe fn tomb_hides_pg_try(
     so: &ColScanOpaqueC,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     tid: *const CItemPointerData,
     out: &mut bool,
     err: &mut SiftErrBuf,
@@ -224,7 +230,7 @@ pub(crate) unsafe fn tomb_hides_pg_try(
         let res = (|| -> Result<(), SiftError> {
             let mut hides = false;
             for e in (*so.log.cast::<CSiftTombLog>()).find(tid_to_key_d(&*tid))? {
-                if e.kind != SIFT_TOMB_LOCK && tomb_verdict(&*snap, e)? == SIFT_TOMB_DELETES {
+                if e.kind != SIFT_TOMB_LOCK && tomb_verdict(&*snap.as_ptr(), e)? == SIFT_TOMB_DELETES {
                     let _ = pg::count_hidden();
                     hides = true;
                     break;
@@ -335,7 +341,7 @@ unsafe fn am_heap_str(
         let rm = rel_meta_info(idx)?;
         let (_, attlen, attbyval, _) = tdesc_attr(desc, attno - 1, 0);
         let hattr = (*rm.indkey.add((attno - 1) as usize)) as i32;
-        if !fetch_heap_tuple(so, snap, tid)? {
+        if !fetch_heap_tuple(so, &*snap, tid)? {
             return Ok((0, true));
         }
         let rg = pg_leaf!(RootPage; i32s_0: 10, p0:  so.slot , i32s_2: hattr).try_run()?;

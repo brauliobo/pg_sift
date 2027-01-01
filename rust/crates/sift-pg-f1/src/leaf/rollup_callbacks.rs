@@ -2,7 +2,7 @@ use crate::abi::bm::SIFT_COL_FORMAT_TAGS;
 use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, ROW_EXCLUSIVE_LOCK, SIFT_JOB_ROLLUP};
 use crate::col::pg_prim::{
     sift_cpg_arg_i32, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_maint_lock,
-    sift_cpg_maint_unlock, sift_cpg_now_ts, sift_cpg_rel_oid, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put,
+    sift_cpg_maint_unlock, sift_cpg_now_ts, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put,
 };
 use crate::common::host_out;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
@@ -26,6 +26,7 @@ use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::{LockMode, OpenRel};
@@ -152,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
             5 => {
                 let done = pg_global::result_out(false, |out| {
                     let sh = rollup_shared_ptr()?;
-                    let idx_oid = sift_cpg_rel_oid(p0.cast());
+                    let idx_oid = (*p0.cast::<sift_abi::HostRel>()).oid();
                     pg::spin_acquire(&raw mut (*sh).lock);
                     *out = sift_rs_col_rollup_is_done(
                         opt_slice((*sh).done.as_ptr(), (*sh).ndone.max(0) as usize),
@@ -168,7 +169,9 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
             8 => {
                 let first_only = a != 0;
                 let mut rows = 0u64;
-                pg_result(p0.cast(), || sift_rs_wbuf_count_rows(p0.cast(), p1.cast(), first_only, &mut rows));
+                pg_result(p0.cast(), || {
+                    sift_rs_wbuf_count_rows(&*p0.cast::<sift_abi::HostRel>(), p1.cast(), first_only, &mut rows)
+                });
                 if first_only { u64::from(rows > 0) } else { u64::from(rows >= 74496 / 4) }
             }
             _ => 0,
@@ -312,7 +315,7 @@ pub(crate) unsafe fn refresh_segment_op(
             crate::maint::sift_test_col_refresh_sleep_armed.store(tq.2 as i32, core::sync::atomic::Ordering::Relaxed);
         }
         let res = host_result!(crate::maint::merge::exec::sift_rs_maint_merge_segments(
-            index.as_ptr(),
+            &*index.as_ptr(),
             schema,
             policy,
             pagg,
@@ -371,7 +374,7 @@ pub(crate) unsafe fn open_index_for_rollup(
         })?;
         let index = OpenRel::from_raw(index, LockMode::ROW_EXCLUSIVE)
             .ok_or_else(|| SiftError::invariant("rollup index did not open"))?;
-        let relid = sift_cpg_rel_oid(index.as_ptr());
+        let relid = index.oid();
         pg::run(|eb| pg::raw::check_maintain(u64::from(relid), eb))?;
         let db = pg::worker_env().0 as u32;
         let hc = crate::root::relation_access::relops_pagg_hash_rs(&index)?;

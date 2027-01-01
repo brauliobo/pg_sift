@@ -52,11 +52,11 @@ pub unsafe fn sift_rs_col_fold_due(index: *mut HostRel, out_due: *mut bool) -> R
     Ok(())
 }
 pub unsafe fn sift_rs_col_dv_fold(
-    index: *mut HostRel,
+    index: &HostRel,
     log: *mut HostF1Log,
     horizon: u32,
     out_cleared: *mut u64,
 ) -> Result<(), SiftError> {
-    unsafe { *out_cleared = dv_fold(&*index, log, horizon)? };
+    unsafe { *out_cleared = dv_fold(&*index.as_ptr(), log, horizon)? };
     Ok(())
 }

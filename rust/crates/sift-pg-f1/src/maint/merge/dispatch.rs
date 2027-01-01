@@ -1,4 +1,4 @@
-use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_rel_oid};
+use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mcxt_current};
 use crate::guard::call_host;
 use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
 use crate::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};
@@ -17,6 +17,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::RelFields;
 type Ptr = *mut c_void;
 pub(crate) fn environment(index: &HostRel, workers: i64) -> Result<MrgEnv, SiftError> {
     let index_p = index.as_ptr();
@@ -32,7 +33,7 @@ pub(crate) fn environment(index: &HostRel, workers: i64) -> Result<MrgEnv, SiftE
             }
         }
         Ok(MrgEnv {
-            relid: sift_cpg_rel_oid(index_p),
+            relid: (*index_p).oid(),
             is_index: q.8,
             key_cut: q.9,
             cut_leaf: cut0 as i32,
@@ -66,7 +67,7 @@ pub(crate) struct OpenViewResult {
 }
 pub(crate) fn open_view(index: &HostRel, snapshot: Ptr, context: Ptr) -> Result<OpenViewResult, SiftError> {
     unsafe {
-        let v = view_open_rs(index, snapshot.cast(), context.cast())?;
+        let v = view_open_rs(index, snapshot.cast(), sift_pg_base::pg::context(context.cast()))?;
         Ok(OpenViewResult { view: v.cast(), units: pg::cseg_dir_units(snapshot.cast()) })
     }
 }
@@ -138,7 +139,7 @@ pub(crate) struct CopyDirectoryResult {
 }
 pub(crate) fn copy_directory(snapshot: Ptr) -> Result<CopyDirectoryResult, SiftError> {
     unsafe {
-        let ov = sift_r3_dir_copy(snapshot.cast())?;
+        let ov = sift_r3_dir_copy(&*snapshot.cast::<sift_abi::HostSnap>())?;
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(ov.cast(), &mut nsegs);
         Ok(CopyDirectoryResult {
@@ -221,7 +222,7 @@ pub(crate) fn parallel_merge(
     let index_p = index.as_ptr();
     unsafe {
         let recorded =
-            host_out(false, |rec, eb| sift_rs_colk_recorded(index_p, selection.cast(), count as i32, rec, eb))?;
+            host_out(false, |rec, eb| sift_rs_colk_recorded(&*index_p, selection.cast(), count as i32, rec, eb))?;
         let merged = if recorded {
             pg::run(|eb| pg::raw::colp_merge(index_p.cast(), selection.cast(), count, workers, total, cut, eb))? != 0
         } else {
@@ -305,7 +306,12 @@ pub(crate) fn allocate(source: *const c_void, bytes: u64, track: i64, copy: bool
                 true,
             )?
             .cast();
-            host_result!(sift_r3_mem_init_sub(mt, c"col_rewrite".as_ptr(), cx, bytes as usize))?;
+            host_result!(sift_r3_mem_init_sub(
+                mt,
+                c"col_rewrite".as_ptr(),
+                sift_pg_base::pg::context(cx),
+                bytes as usize
+            ))?;
             mt.cast()
         } else {
             ptr::null_mut()

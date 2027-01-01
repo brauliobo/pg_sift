@@ -149,7 +149,7 @@ unsafe fn gmem_rank(g: *mut ColGOrdMemC, key: i64, after: bool) -> Result<u32, S
 }
 pub(crate) unsafe fn gmem_ranges_impl(
     g: *mut ColGOrdMemC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     pv: *mut GOrdPairC,
     nv: u32,
 ) -> Result<(), SiftError> {
@@ -168,9 +168,9 @@ pub(crate) unsafe fn gmem_ranges_impl(
         (*g).shift = (if bits > lg { bits - lg } else { 0 }).min(63);
         (*g).nb = if nv == 0 { 0 } else { ((range >> (*g).shift) as u32) + 1 };
         let nb = (*g).nb as usize;
-        (*g).bstart = alloc_zero_in_typed::<u32>(mcxt, nb + 2)?;
-        (*g).bdone = alloc_zero_in_typed::<bool>(mcxt, nb + 1)?;
-        (*g).raw = alloc_in_typed::<GOrdPairC>(mcxt, nv as usize + 1)?;
+        (*g).bstart = alloc_zero_in_typed::<u32>(mcxt.as_ptr(), nb + 2)?;
+        (*g).bdone = alloc_zero_in_typed::<bool>(mcxt.as_ptr(), nb + 1)?;
+        (*g).raw = alloc_in_typed::<GOrdPairC>(mcxt.as_ptr(), nv as usize + 1)?;
         let bucket = |key: i64| ((key as u64).wrapping_sub(kmin as u64) >> (*g).shift) as usize;
         let cnt = (*g).bstart.add(1);
         for p in pairs {
@@ -205,12 +205,12 @@ pub(crate) unsafe fn gord_mem_text_impl(
     leaf: c_int,
     collid: u32,
     v_idx: usize,
-    mc: *mut HostMemCtx,
+    mc: &HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
         let bytes = collate_is_c(collid);
         let n = gord_mem_rows_impl(src) as usize;
-        let ent = alloc_in_typed::<GOrdTextC>(mc, n + 1)?;
+        let ent = alloc_in_typed::<GOrdTextC>(mc.as_ptr(), n + 1)?;
         let pv = palloc_typed::<GOrdPairC>(n + 1)?;
         let pn = palloc_typed::<u64>(n + 1)?;
         let (mut nv, mut nn) = (0u32, 0u32);
@@ -275,17 +275,17 @@ pub(crate) unsafe fn gord_mem_text_impl(
             *pv.add(i) = GOrdPairC { key: k, tid: i as u64 };
         }
         sift_host::sort::sort_unstable(crate::guard::opt_slice_mut(pn, nn as usize));
-        let g = alloc_zero_in_typed::<ColGOrdMemC>(mc, 1)?;
+        let g = alloc_zero_in_typed::<ColGOrdMemC>(mc.as_ptr(), 1)?;
         (*g).leaf = leaf;
         (*g).gleaf = -1;
         (*g).plen = plen;
         (*g).pre = if nv > 0 { (*ent).s } else { ptr::null() };
         (*g).n = nv + nn;
         (*g).nvals = nv;
-        (*g).key = alloc_in_typed::<i64>(mc, (*g).n as usize + 1)?;
-        (*g).tid = alloc_in_typed::<u64>(mc, (*g).n as usize + 1)?;
-        (*g).str_arr = alloc_in_typed::<*const c_char>(mc, nv as usize + 1)?;
-        (*g).len = alloc_in_typed::<u32>(mc, nv as usize + 1)?;
+        (*g).key = alloc_in_typed::<i64>(mc.as_ptr(), (*g).n as usize + 1)?;
+        (*g).tid = alloc_in_typed::<u64>(mc.as_ptr(), (*g).n as usize + 1)?;
+        (*g).str_arr = alloc_in_typed::<*const c_char>(mc.as_ptr(), nv as usize + 1)?;
+        (*g).len = alloc_in_typed::<u32>(mc.as_ptr(), nv as usize + 1)?;
         (*g).ent = ent;
         (*g).bytes = bytes;
         (*g).collid = collid;
@@ -321,22 +321,22 @@ unsafe fn gorder_slot(src: &SiftColSourceC, j: c_int, col: c_int) -> c_int {
     }
 }
 unsafe fn ensure_src_cx(
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     cx_p: *mut *mut HostMemCtx,
     name: &'static core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         if (*cx_p).is_null() {
-            *cx_p = allocset_create(mcxt, name)?;
+            *cx_p = allocset_create(mcxt.as_ptr(), name)?;
         }
         Ok(*cx_p)
     }
 }
 pub(crate) unsafe fn gorder_cx_impl(src: &mut SiftColSourceC) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { ensure_src_cx(src.mcxt, &raw mut src.gcx, c"sift col global order") }
+    unsafe { ensure_src_cx(sift_pg_base::pg::context(src.mcxt), &raw mut src.gcx, c"sift col global order") }
 }
 unsafe fn gexact_cx_impl(src: &mut SiftColSourceC) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { ensure_src_cx(src.mcxt, &raw mut src.gxcx, c"sift col unit exactness") }
+    unsafe { ensure_src_cx(sift_pg_base::pg::context(src.mcxt), &raw mut src.gxcx, c"sift col unit exactness") }
 }
 unsafe fn gorder_view(cur: &mut ColCursorC, col: c_int, want: *const SiftCGOrdWantC) -> Result<bool, SiftError> {
     unsafe {

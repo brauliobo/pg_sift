@@ -44,7 +44,7 @@ pub struct SiftIndexStatsC {
 }
 pub(crate) unsafe fn sift_rs_maint_stats_scan(
     index: &HostRel,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
     out: &mut SiftIndexStatsC,
 ) -> Result<(), SiftError> {
@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
                 let mut live = 0u64;
-                with_open_seg(index, e, mcxt, |seg| {
+                with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), e, mcxt, |seg| {
                     live = live_rows(seg)?;
                     Ok(())
                 })?;
@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
 }
 pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     index: &HostRel,
-    scx: *mut HostMemCtx,
+    scx: &HostMemCtx,
     segs: *const SiftSegEntry,
     ord: *const c_int,
     n: c_int,
@@ -88,18 +88,18 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            with_open_seg(index, e, scx, |seg| {
+            with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), e, scx, |seg| {
                 let _ = reap_overflow(seg, dead_fn, dead_arg)?;
                 Ok(())
             })?;
-            host_mcxt_reset(scx)?;
+            host_mcxt_reset(scx.as_ptr())?;
         }
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_maint_repair_scan(
     index: &HostRel,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
     dry: bool,
     rsi: *mut c_void,
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
             host_result!(sift_host_check_interrupts())?;
             pg::run(|eb| pg::raw::repair_gate(15, eb))?;
             let mut a = None;
-            with_open_seg(index, e, mcxt, |seg| {
+            with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), e, mcxt, |seg| {
                 a = Some(if dry { live_audit(seg)? } else { live_repair(seg)? });
                 Ok(())
             })?;
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     index: &HostRel,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
     plain_segs: *mut SiftSegEntry,
     nplain_out: *mut c_int,
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let (mut s_pb, mut s_pu, mut nsb) = (0u64, 0u32, 0u32);
-                with_open_seg(index, e, mcxt, |seg| {
+                with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), e, mcxt, |seg| {
                     nsb = seg.nsb;
                     s_pb = pagg_bytes(seg)?.rest;
                     s_pu = preagg_units(seg)?;
@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     index: &HostRel,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     sc: *const SiftColSchema,
     segs: &[SiftSegEntry],
     unit_tally_cb: unsafe fn(
@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            with_open_seg(index, e, mcxt, |seg| {
+            with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), e, mcxt, |seg| {
                 for u in 0..seg.nsb {
                     let record = cseg_unit(seg, u)?;
                     let (rec, len) = record.address();
@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
 pub(crate) unsafe fn sift_rs_maint_segments_sql(
     rsi: *mut c_void,
     index: &HostRel,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
     tomb_entries: i64,
 ) -> Result<(), SiftError> {
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
             })?;
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let (mut live, mut pb, mut nsb, mut nextents) = (0u64, 0u64, 0u32, 0u32);
-                with_open_seg(index, e, mcxt, |seg| {
+                with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), e, mcxt, |seg| {
                     nsb = seg.nsb;
                     nextents = (&*seg.hdr).nextents;
                     live = live_rows(seg)?;

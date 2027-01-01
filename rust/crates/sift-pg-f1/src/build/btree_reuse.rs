@@ -126,8 +126,12 @@ pub(super) unsafe fn open_old_index(
             let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(&*view.cast(), 1, false, false)? };
             let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col from-index check", true)? };
             let chk_res = (|| -> Result<(), SiftError> {
-                let seg_cx =
-                    unsafe { crate::root::pg_callbacks::mcxt_create_mem(cx, c"sift_col from-index check segment")? };
+                let seg_cx = unsafe {
+                    crate::root::pg_callbacks::mcxt_create_mem(
+                        sift_pg_base::pg::context(cx),
+                        c"sift_col from-index check segment",
+                    )?
+                };
                 use sift_pg_base::pg::{McxtOps, McxtRef};
                 let next_xid = xid_op(3)?;
                 let checked = unsafe {
@@ -303,9 +307,19 @@ pub(super) unsafe fn compute_reuse_plan(
         let mut nm = String::new();
         let mut price = BtPricing { old_us, heap_floor_us, ..BtPricing::default() };
         let cands = unsafe { colb_btree_candidates(index, heap, info)? };
-        if let Some(bt) =
-            unsafe { colb_btree_best(heap, index, info, &cands, rows, participants, caller, &mut nm, &mut price)? }
-        {
+        if let Some(bt) = unsafe {
+            colb_btree_best(
+                heap,
+                index,
+                info,
+                &cands,
+                rows,
+                participants,
+                sift_pg_base::pg::context(caller),
+                &mut nm,
+                &mut price,
+            )?
+        } {
             out.btrees = nm;
             out.files_priced = price.files_priced;
             if price.files_priced {

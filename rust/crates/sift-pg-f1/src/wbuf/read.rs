@@ -67,11 +67,11 @@ pub(crate) unsafe fn sift_rs_cwbuf_open(
     index: *mut HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     out: &mut *mut SiftCWbufReaderC,
 ) -> Result<(), SiftError> {
     unsafe {
-        *out = Box::into_raw(wbuf_open_impl(&*index, entry, &*schema, mcxt.as_ref())?);
+        *out = Box::into_raw(wbuf_open_impl(&*index, entry, &*schema, mcxt)?);
         Ok(())
     }
 }

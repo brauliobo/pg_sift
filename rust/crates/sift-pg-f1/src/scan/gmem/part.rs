@@ -76,7 +76,7 @@ unsafe fn gkept_keep(k: *mut GOrdKept) -> Result<(), SiftError> {
 #[allow(clippy::too_many_arguments)]
 unsafe fn gkept_new(
     src: &SiftColSourceC,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     g: *mut ColGOrdMemC,
     leaf: c_int,
     gleaf: c_int,
@@ -84,9 +84,9 @@ unsafe fn gkept_new(
     collid: u32,
 ) -> Result<*mut GOrdKept, SiftError> {
     unsafe {
-        let k = alloc_zero_in_typed::<GOrdKept>(cx, 1)?;
+        let k = alloc_zero_in_typed::<GOrdKept>(cx.as_ptr(), 1)?;
         let loc = src.storage().locator();
-        (*k).cx = cx;
+        (*k).cx = cx.as_ptr();
         (*k).db = loc.db_oid;
         (*k).rel = loc.rel_number;
         (*k).leaf = leaf;
@@ -101,7 +101,7 @@ unsafe fn gkept_new(
 #[allow(clippy::too_many_arguments)]
 unsafe fn gkept_store(
     src: &mut SiftColSourceC,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
@@ -154,7 +154,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gkept_store_free_impl(
     src: &mut SiftColSourceC,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     g: *mut ColGOrdMemC,
     leaf: c_int,
     gleaf: c_int,
@@ -170,7 +170,7 @@ pub(crate) unsafe fn gkept_store_free_impl(
         }
         let k = gkept_new(src, cx, g, leaf, gleaf, gval, 0)?;
         (*k).nfree = n;
-        (*k).ftok = alloc_in_typed::<GFreeTokC>(cx, n as usize)?;
+        (*k).ftok = alloc_in_typed::<GFreeTokC>(cx.as_ptr(), n as usize)?;
         sift_pg_base::guard::copy_opt(tok, (*k).ftok, n.max(0) as usize);
         gkept_keep(k)?;
         src.gfmem[v as usize] = gkept_use_impl(src, k)?;
@@ -386,7 +386,7 @@ unsafe fn gord_mem_part(
     gleaf: c_int,
     gval: i64,
     v: usize,
-    mc: *mut HostMemCtx,
+    mc: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         let s = gpart_slot(p, gval);
@@ -438,7 +438,7 @@ pub(crate) unsafe fn gord_mem_impl(
         let k = gkept_current(src, leaf, gleaf, gval, collid)?;
         if !k.is_null() {
             src.gmem[vi] = gkept_use_impl(src, k)?;
-            if mcxt_mem_allocated((*k).cx) as usize > GKEPT_BYTES {
+            if mcxt_mem_allocated(sift_pg_base::pg::context((*k).cx)) as usize > GKEPT_BYTES {
                 gkept_drop(k);
             }
             return Ok(true);
@@ -452,15 +452,15 @@ pub(crate) unsafe fn gord_mem_impl(
         if collid == 0 && gleaf >= 0 {
             let part = gpart_get(src, leaf, gleaf)?;
             if !part.is_null() {
-                gord_mem_part(src, part, leaf, gleaf, gval, vi, cx)?;
+                gord_mem_part(src, part, leaf, gleaf, gval, vi, sift_pg_base::pg::context(cx))?;
                 (*src.gmem[vi]).own = cx;
                 return Ok(true);
             }
         }
         let ok = if collid != 0 {
-            gord_mem_text_impl(src, leaf, collid, vi, cx)?
+            gord_mem_text_impl(src, leaf, collid, vi, sift_pg_base::pg::context(cx))?
         } else {
-            gord_mem_num(src, leaf, gleaf, gval, vi, cx)?
+            gord_mem_num(src, leaf, gleaf, gval, vi, sift_pg_base::pg::context(cx))?
         };
         if !ok {
             src.gmem[vi] = ptr::null_mut();
@@ -471,7 +471,7 @@ pub(crate) unsafe fn gord_mem_impl(
         if gleaf >= 0 && gkept_named(src) {
             gdirect_count(src, leaf, gleaf);
         }
-        gkept_store(src, cx, leaf, gleaf, gval, collid, vi)?;
+        gkept_store(src, sift_pg_base::pg::context(cx), leaf, gleaf, gval, collid, vi)?;
         Ok(true)
     }
 }

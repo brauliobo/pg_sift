@@ -64,7 +64,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                 if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
                     continue;
                 }
-                let seg = cseg_open_impl(index, e, mcxt)?;
+                let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(mcxt))?;
                 let res = (|| -> Result<(), SiftError> {
                     let sg = &*seg;
                     let sc = &*sg.schema;

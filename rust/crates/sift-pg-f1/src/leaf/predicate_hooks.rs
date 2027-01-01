@@ -85,11 +85,11 @@ pub(crate) fn f8_exact_int(f: f64) -> bool {
 pub(crate) unsafe fn member_payload_try(
     doc: usize,
     path: *const sift_abi::PgList,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     pay: *mut *const c_char,
     plen: *mut u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::datum_get_jsonb_p(doc as u64, path, cx.cast(), pay.cast(), plen.cast()) }?;
+    let c = unsafe { pg::datum_get_jsonb_p(doc as u64, path, cx.as_ptr().cast(), pay.cast(), plen.cast()) }?;
     Ok(c != 0)
 }
 pub(crate) unsafe fn agg_json_exc_read_try(
@@ -97,11 +97,19 @@ pub(crate) unsafe fn agg_json_exc_read_try(
     jsonb_cast: bool,
     pay: *const c_char,
     plen: u32,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     v: *mut SiftAggJsonValueC,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe {
-        pg::agg_json_exception_raise(false, u64::from(typid), jsonb_cast, pay, u64::from(plen), cx.cast(), v.cast())
+        pg::agg_json_exception_raise(
+            false,
+            u64::from(typid),
+            jsonb_cast,
+            pay,
+            u64::from(plen),
+            cx.as_ptr().cast(),
+            v.cast(),
+        )
     }?;
     Ok(c as i64 as c_int)
 }
@@ -110,7 +118,7 @@ pub(crate) unsafe fn agg_json_exc_raise_try(
     jsonb_cast: bool,
     pay: *const c_char,
     plen: u32,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::agg_json_exception_raise(
@@ -119,7 +127,7 @@ pub(crate) unsafe fn agg_json_exc_raise_try(
             jsonb_cast,
             pay,
             u64::from(plen),
-            cx.cast(),
+            cx.as_ptr().cast(),
             core::ptr::null_mut(),
         )
     }
@@ -183,9 +191,9 @@ pub(crate) unsafe fn par_end_try(s: *mut F1ParScan) -> Result<(), SiftError> {
 pub(crate) unsafe fn zone_compile_quals_try(
     heap: &HostRel,
     indexqual: *mut sift_abi::PgList,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
 ) -> Result<*mut SiftStoreQuals, SiftError> {
-    pg::run(|err| unsafe { pg::raw::parallel_open(cx.cast(), heap.as_ptr(), indexqual, err) })
+    pg::run(|err| unsafe { pg::raw::parallel_open(cx.as_ptr().cast(), heap.as_ptr(), indexqual, err) })
 }
 #[inline]
 pub(crate) unsafe fn zone_bind_quals(q: *mut SiftStoreQuals, econtext: *mut sift_abi::PgExprContext) {
@@ -201,7 +209,7 @@ pub(crate) unsafe fn zone_fold_run_try(
     estate: *mut sift_abi::PgExecutorState,
     stats: *mut SiftAggScanStats,
     star: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     keys: *const SiftF1ScanC,
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
@@ -214,7 +222,7 @@ pub(crate) unsafe fn zone_fold_run_try(
         estate.cast(),
         stats.cast(),
         star,
-        snap.cast(),
+        snap.as_ptr().cast(),
         keys.cast::<core::ffi::c_void>().cast_mut(),
         next_chunk.cast_mut(),
         chunk_arg,
@@ -243,12 +251,12 @@ pub(crate) unsafe fn zone_scan_arms_try(
     index: Option<&HostRel>,
     keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     scan: *const SiftF1ScanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::parallel_scan(
-            snap.cast(),
+            snap.as_ptr().cast(),
             scan.cast(),
             cohort,
             arms,

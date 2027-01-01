@@ -309,9 +309,10 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
                 let cx = allocset_create(gcx, c"sift cache unordered segment order")?;
                 let sl = &f.slot[v];
                 let gval = if gleaf >= 0 { src.gpin_vals[v] } else { 0 };
-                let g = gord_mem_make_impl(leaf, gleaf, gval, cx, sl.pv, sl.nv, sl.pn, sl.nn)?;
+                let g =
+                    gord_mem_make_impl(leaf, gleaf, gval, sift_pg_base::pg::context(cx), sl.pv, sl.nv, sl.pn, sl.nn)?;
                 gkept_stat_bump(2);
-                gkept_store_free_impl(src, cx, g, leaf, gleaf, gval, tok, n, v as i32)?;
+                gkept_store_free_impl(src, sift_pg_base::pg::context(cx), g, leaf, gleaf, gval, tok, n, v as i32)?;
             }
         }
         if !tmp.is_null() {
@@ -420,7 +421,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
     kcol: c_int,
     only: *const i64,
     desc: bool,
-    cxt: *mut HostMemCtx,
+    cxt: &HostMemCtx,
     out: *mut *mut SiftColGroupsC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -460,7 +461,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                     }
                     memrows += bv.rows() as u64;
                 }
-                let c = alloc_zero_in_typed::<SiftColGroupsC>(cxt, 1)?;
+                let c = alloc_zero_in_typed::<SiftColGroupsC>(cxt.as_ptr(), 1)?;
                 (*c).cursors = segs;
                 (*c).nseg = nseg;
                 (*c).desc = desc;
@@ -469,7 +470,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                     (*c).only = *only;
                     return Ok(c);
                 }
-                (*c).seg = alloc_zero_in_typed::<GroupSegC>(cxt, nseg.max(1) as usize)?;
+                (*c).seg = alloc_zero_in_typed::<GroupSegC>(cxt.as_ptr(), nseg.max(1) as usize)?;
                 for j in 0..nseg as usize {
                     let seg = Segment::from_raw((*segs.add(j)).seg);
                     if !cseg_gorder_has(seg, kcol) {
@@ -482,7 +483,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                     seg_head(&mut *c, s, j)?;
                 }
                 if memrows > 0 {
-                    let mb = alloc_huge_in(cxt, memrows as usize * size_of::<i64>(), false)?.cast::<i64>();
+                    let mb = alloc_huge_in(cxt.as_ptr(), memrows as usize * size_of::<i64>(), false)?.cast::<i64>();
                     (*c).mem = mb;
                     let mut m = 0u64;
                     for cm in sv.mems() {

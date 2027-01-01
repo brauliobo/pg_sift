@@ -207,8 +207,8 @@ pub fn current_mcxt() -> *mut sift_abi::HostMemCtx {
     unsafe { a.read() };
     a.p0.cast()
 }
-pub fn switch_mcxt(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    let mut a = pg_leaf!(InspectRuntime; n0: 4, p1: cx);
+pub fn switch_mcxt(cx: &sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
+    let mut a = pg_leaf!(InspectRuntime; n0: 4, p1: cx.as_ptr());
     unsafe { a.read() };
     a.p0.cast()
 }
@@ -333,9 +333,10 @@ pub(crate) fn col_rel_key_info(index: &HostRel) -> (*mut c_void, c_int) {
 pub(crate) fn cseg_open_op(
     rel: &HostRel,
     entry: *const c_void,
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: &sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    Ok(unsafe { pg_leaf!(StoreCatalog; n0: 4, p0: rel.as_ptr(), p1: entry.cast_mut(), p3: mcxt).try_run()? }.p2)
+    Ok(unsafe { pg_leaf!(StoreCatalog; n0: 4, p0: rel.as_ptr(), p1: entry.cast_mut(), p3: mcxt.as_ptr()).try_run()? }
+        .p2)
 }
 pub(crate) fn tbl_refresh_dir_op(rel: &HostRel, st_rel: *mut c_void, full: bool) -> Result<*const c_void, SiftError> {
     unsafe {

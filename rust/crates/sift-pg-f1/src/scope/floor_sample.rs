@@ -95,13 +95,13 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
     })
 }
 pub unsafe fn sift_rs_scope_floor_lower(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     mine: *const SiftScopeStampsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let (dir, meta) = sift_r3_dir_read_full(index)?;
+            let (dir, meta) = sift_r3_dir_read_full(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()))?;
             let mut nsegs: c_int = 0;
             let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
             let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
@@ -112,7 +112,10 @@ pub unsafe fn sift_rs_scope_floor_lower(
             }
             crate::execution_kernels::sift_dir_free(dir.cast());
             if change {
-                crate::leaf::pg::lower_directory(index.cast(), mine.cast())?;
+                crate::leaf::pg::lower_directory(
+                    index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+                    mine.cast(),
+                )?;
             }
             Ok(())
         };
@@ -167,17 +170,17 @@ pub(crate) fn with_switched_mcxt<T>(
         res
     }
 }
-pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_floor_after_build(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         with_switched_mcxt(c"sift_col scope floor", |cx| {
-            let (dir, _) = sift_r3_dir_read_full(index)?;
+            let (dir, _) = sift_r3_dir_read_full(index.as_ptr())?;
             let mut fs = SiftScopeStampsC::default();
             fs.n = sift_r3_scope_carry_info(index, fs.nj.as_mut_ptr())?;
             let mut nsegs: c_int = 0;
             let segs_ptr = sift_r3_dir_segs(dir.cast(), &mut nsegs);
             let segs = if nsegs <= 0 { &[][..] } else { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
             if !has_entities(segs) {
-                let f = sift_rs_scope_fill_begin(index, cx, 0)?;
+                let f = sift_rs_scope_fill_begin(Some(index), sift_pg_base::pg::context(cx), 0)?;
                 sift_scope_fill_stamps(ScopeFillState::borrow(&*f), &mut fs);
                 sift_rs_scope_fill_end(f)?;
             }
@@ -186,7 +189,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let seg = cseg_open_impl(index, e, cx)?;
+                let seg = cseg_open_impl(index.as_ptr(), e, sift_pg_base::pg::context(cx))?;
                 let sr = &*seg;
                 for s in 0..(fs.n as usize) {
                     for j in 0..(fs.nj[s] as usize) {
@@ -205,7 +208,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
         })
     }
 }
-pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_precheck(heap: Option<&HostRel>, index: Option<&HostRel>) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let (nscopes, nblocks) = sift_r3_scope_precheck_info(heap, index)?;
@@ -215,7 +218,7 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
         if crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
             < i32::from(SIFT_COL_FORMAT_PRESENCE)
         {
-            crate::leaf::pg::scope_index_error(index.cast())?;
+            crate::leaf::pg::scope_index_error(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast())?;
         }
         #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
         let mut min_blocks = SCOPE_SAMPLE_MIN_BLOCKS;
@@ -233,9 +236,9 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let sample_rows = (SCOPE_SAMPLE_RUNS as u64) * u64::from(SCOPE_SAMPLE_RUN_BLOCKS) * 200;
-            let fill = sift_rs_scope_fill_begin(index, cx, sample_rows)?;
+            let fill = sift_rs_scope_fill_begin(index, sift_pg_base::pg::context(cx), sample_rows)?;
             let snap = guard(|| RegisterSnapshot(GetTransactionSnapshot()))?;
-            let table = TableRows::new(heap.cast(), snap);
+            let table = TableRows::new(heap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), snap);
             let mut members = ScopeMembers::default();
             let run_res = (|| -> Result<(), SiftError> {
                 for s in 0..(nscopes as usize) {

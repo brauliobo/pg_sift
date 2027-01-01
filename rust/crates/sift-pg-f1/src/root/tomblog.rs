@@ -221,10 +221,10 @@ fn reap_stale(keep: u32) {
         unsafe { drop_entry(cxt, log) };
     }
 }
-unsafe fn refresh_dir_slot(index: &HostRel, cxt: *mut HostMemCtx, dir_slot: *mut *mut c_void) -> Result<(), SiftError> {
+unsafe fn refresh_dir_slot(index: &HostRel, cxt: &HostMemCtx, dir_slot: *mut *mut c_void) -> Result<(), SiftError> {
     let cur = unsafe { *dir_slot };
     let dv = unsafe { dir_version(index)? };
-    if !cur.is_null() && unsafe { snap_version(cur.cast()) } == dv {
+    if !cur.is_null() && unsafe { snap_version(&*cur.cast::<sift_abi::HostSnap>()) } == dv {
         return Ok(());
     }
     if !cur.is_null() {
@@ -233,7 +233,7 @@ unsafe fn refresh_dir_slot(index: &HostRel, cxt: *mut HostMemCtx, dir_slot: *mut
             *dir_slot = ptr::null_mut();
         }
     }
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
     let dr = unsafe { dir_read_snap(index, 3, false, true) };
     drop(_old_mcxt);
     let (snap, _, _, _, _, _, _, _, _) = dr?;
@@ -306,7 +306,7 @@ fn log_ent_prepare(index: &HostRel) -> Result<u32, SiftError> {
             e.tick = tick;
             Ok((e.cxt, e.dir))
         })?;
-        refresh_dir_slot(index, cxt, dir_slot.cast())?;
+        refresh_dir_slot(index, sift_pg_base::pg::context(cxt), dir_slot.cast())?;
         Ok(relid)
     }
 }

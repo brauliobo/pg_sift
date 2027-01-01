@@ -20,9 +20,9 @@ pub use crate::abi::ws::{SiftSrcPresenceC, SiftSrcRollupNeedC};
 /// A callback that offers a unit to a sink.
 pub type UnitOffer =
     unsafe extern "C" fn(arg: *mut c_void, rd: *const c_void, src: *mut c_void, unit: *const SiftSrcUnitC) -> bool;
-pub(super) fn register_box<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
+pub(super) fn register_box<T>(cx: Option<&HostMemCtx>, val: T) -> Result<*mut T, SiftError> {
     // SAFETY: Caller passes a valid Postgres `HostMemCtx` (or null for current context).
-    unsafe { crate::pg::mcxt::pg_own_box(cx, val).map(|(p, _)| p) }
+    unsafe { crate::pg::mcxt::pg_own_box(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), val).map(|(p, _)| p) }
 }
 pub(super) fn zero_vec() -> SiftVecC {
     SiftVecC {

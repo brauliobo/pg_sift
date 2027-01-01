@@ -265,7 +265,7 @@ fn head_read<'a>(sr: Stream<'_>, cx: McxtRef<'a>) -> Result<&'a mut SegHeadC, Si
 pub(crate) unsafe fn cseg_open_impl(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
 ) -> Result<*mut SiftColSegmentC, SiftError> {
     unsafe {
         let er = *entry;
@@ -275,14 +275,14 @@ pub(crate) unsafe fn cseg_open_impl(
         if i32::from(er.format) < SIFT_COL_FORMAT_MIN_READ || i32::from(er.format) > SIFT_COL_FORMAT_MAX_READ {
             sift_r3_format_error(&*index, i32::from(er.format))?;
         }
-        let memory = McxtRef::from_raw(mcxt);
+        let memory = McxtRef::from_raw(mcxt.as_ptr());
         memory.switch(|| {
-            let seg: *mut SiftColSegmentC = palloc_aligned_in_checked(mcxt, size_of::<SiftColSegmentC>(), 8, true)?.cast();
+            let seg: *mut SiftColSegmentC = palloc_aligned_in_checked(mcxt.as_ptr(), size_of::<SiftColSegmentC>(), 8, true)?.cast();
             let pvr = &*memory.alloc(SegPriv::default())?;
             let sr = &mut *seg;
             sr.index = index;
             sr.entry = er;
-            sr.mcxt = mcxt;
+            sr.mcxt = mcxt.as_ptr();
             sr.set_state(pvr);
             let (hdr, used) = sift_r3_seg_read_header_used(&*index, entry)?;
             sr.hdr = hdr;
@@ -320,15 +320,15 @@ pub(crate) unsafe fn cseg_open_impl(
             }
             mirror_attach(stream, opt_slice(hdr.cast(), used as usize))?;
             let cached = head_cached();
-            let found = if cached { sift_cseg_head_find(index.cast(), entry.cast(), hdr.cast(), mcxt).cast::<SegHeadC>().as_ref() } else { None };
+            let found = if cached { sift_cseg_head_find(index.cast(), entry.cast(), hdr.cast(), mcxt.as_ptr()).cast::<SegHeadC>().as_ref() } else { None };
             let hr = if let Some(head) = found {
                 head
             } else {
-                let cx = create_context(mcxt, c"sift cache segment head", true)?;
+                let cx = create_context(mcxt.as_ptr(), c"sift cache segment head", true)?;
                 let hd = head_read(stream, McxtRef::from_raw(cx))?;
                 hd.mirror_sound.set(pvr.mirror_sound.get());
                 if cached {
-                    sift_cseg_head_keep(index.cast(), entry.cast(), cx, ptr::from_mut(hd).cast(), mcxt);
+                    sift_cseg_head_keep(index.cast(), entry.cast(), cx, ptr::from_mut(hd).cast(), mcxt.as_ptr());
                 }
                 &*hd
             };

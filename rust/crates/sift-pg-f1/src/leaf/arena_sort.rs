@@ -108,12 +108,12 @@ pub(crate) fn cache_commit_try() -> Result<bool, SiftError> {
     Ok(unsafe { pg::cache_commit() }? != 0)
 }
 pub(crate) unsafe fn allocset_cache_try(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     name: &'static CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: caller passes valid parent context and C string name.
     sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
-        sift_cpg_mcxt_create(parent, name.as_ptr(), true, out, err)
+        sift_cpg_mcxt_create(parent.as_ptr(), name.as_ptr(), true, out, err)
     })
 }
 pub(crate) unsafe fn gen_context_create_try() -> Result<*mut HostMemCtx, sift_host::SiftError> {
@@ -121,8 +121,8 @@ pub(crate) unsafe fn gen_context_create_try() -> Result<*mut HostMemCtx, sift_ho
     Ok(c as *mut HostMemCtx)
 }
 #[inline]
-pub(crate) unsafe fn mcxt_mem_allocated(cx: *mut HostMemCtx) -> i64 {
-    unsafe { MemoryContextMemAllocated(cx, true) as i64 }
+pub(crate) unsafe fn mcxt_mem_allocated(cx: &HostMemCtx) -> i64 {
+    unsafe { MemoryContextMemAllocated(cx.as_ptr(), true) as i64 }
 }
 /// # Safety
 /// The arguments of [`sift_lane_bulkdelete`], and `entry` is valid.

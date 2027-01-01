@@ -62,7 +62,7 @@ pub(crate) unsafe fn conn_vouch_impl(
     heap: &HostRel,
     index: &HostRel,
     stamp: &SiftConnStampC,
-    snap: *mut HostSnap,
+    snap: Option<&HostSnap>,
 ) -> Result<(c_int, *mut c_void, i16), SiftError> {
     let ConnJournalInfo { why, lineage, trim, tagatt, snap_xmin, next_xid, log } =
         unsafe { read_conn_journal_info(heap, index, snap)? };
@@ -88,7 +88,7 @@ pub(crate) unsafe fn conn_changed_impl(
     heap: &HostRel,
     index: &HostRel,
     stamp: &SiftConnStampC,
-    snap: *mut HostSnap,
+    snap: Option<&HostSnap>,
     cap: u32,
     adds: bool,
     mode: c_int,
@@ -292,7 +292,7 @@ pub unsafe fn sift_rs_conn_take(
 ) -> Result<(), SiftError> {
     unsafe {
         let ConnJournalInfo { why, lineage, trim, tagatt: _, snap_xmin, next_xid: _, log: _ } =
-            read_conn_journal_info(&*heap, &*index, resolve)?;
+            read_conn_journal_info(&*heap, &*index, resolve.cast::<sift_abi::HostSnap>().as_ref())?;
         if why != SIFT_CONN_OK {
             *out = why;
             return Ok(());
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_conn_vouches(
     heap: &HostRel,
     index: &HostRel,
     stamp: &SiftConnStampC,
-    snap: *mut HostSnap,
+    snap: Option<&HostSnap>,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     let (why, _, _) = unsafe { conn_vouch_impl(heap, index, stamp, snap)? };
@@ -345,7 +345,17 @@ pub unsafe fn sift_rs_conn_changed(
     SiftRsConnChangedArgs { heap, index, stamp, snap, cap, adds, mode, tags, keys_out, out }: SiftRsConnChangedArgs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let why = conn_changed_impl(&*heap, &*index, &*stamp, snap, cap, adds, mode, tags, keys_out)?;
+        let why = conn_changed_impl(
+            &*heap,
+            &*index,
+            &*stamp,
+            snap.cast::<sift_abi::HostSnap>().as_ref(),
+            cap,
+            adds,
+            mode,
+            tags,
+            keys_out,
+        )?;
         *out = why;
         Ok(())
     }

@@ -102,9 +102,9 @@ pub(crate) unsafe fn pg_make_row(
     values: *const usize,
     isnull: *const bool,
     row: *mut SiftColRowC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut(), p3: values.cast_mut(), p4: isnull.cast_mut(), p5: row, p6: mcxt);
+    let mut r = pg_leaf!(RootVerify; i32s_0: 6, p1: col_rel, p2: tid.cast_mut(), p3: values.cast_mut(), p4: isnull.cast_mut(), p5: row, p6: mcxt.as_ptr());
     unsafe { r.try_call() }
 }
 pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
     unsafe {
         let res = (|| -> Result<u64, SiftError> {
             match id {
-                1 => adjust_indexes_impl(a.cast(), b.cast()).map(|_| 0),
+                1 => adjust_indexes_impl(a.cast(), &*b.cast::<sift_abi::HostRel>()).map(|_| 0),
                 3 => build_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
                 4 => price_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
                 5 => sample_cb_impl(a.cast(), b.cast(), c.cast(), d.cast()).map(|_| 0),
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                     Ok(0)
                 }
                 13 => {
-                    set_rel_pathlist_impl(a.cast(), b.cast())?;
+                    set_rel_pathlist_impl(a.cast(), &*b.cast::<sift_abi::HostRel>())?;
                     Ok(0)
                 }
                 _ => Ok(0),
@@ -450,7 +450,7 @@ pub unsafe extern "C" fn sift_scope_refuse(
     }
 }
 pub unsafe fn sift_scope_report(
-    index: *mut HostRel,
+    index: &HostRel,
     _r: *const SiftColRel,
     s: c_int,
     rows: u64,
@@ -459,6 +459,6 @@ pub unsafe fn sift_scope_report(
     added: u64,
 ) {
     unsafe {
-        pg_global::result(|| super::spill::sift_r3_ch_scope_report(&*index, s, rows, entries, before, added));
+        pg_global::result(|| super::spill::sift_r3_ch_scope_report(&*index.as_ptr(), s, rows, entries, before, added));
     }
 }

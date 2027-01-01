@@ -101,7 +101,7 @@ fn write_one_run(
                 meta_flag: SIFT_KEYSTORE_META_FLAG,
             })
         })();
-        sift_ks_mcxt_delete(cx);
+        sift_ks_mcxt_delete(sift_pg_base::pg::context(cx));
         res
     }
 }
@@ -286,7 +286,7 @@ fn append_missing(
             write_run(ks, Some(KsDictRef::from_raw(fresh)), 0, lo, n, pol, &[])?;
             Ok(n)
         })();
-        sift_ks_mcxt_delete(batch_cx);
+        sift_ks_mcxt_delete(sift_pg_base::pg::context(batch_cx));
         res
     }
 }

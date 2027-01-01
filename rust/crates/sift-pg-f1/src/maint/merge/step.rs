@@ -84,7 +84,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                     merge::redecide(index, false)?;
                 }
             }
-            dir_free(snap.cast());
+            dir_free(snap.cast::<sift_abi::HostSnap>().as_ref());
             let (mut again, mut res) = (false, SIFT_STEP_IDLE);
             if !skip_busy {
                 if n > 0 {
@@ -186,26 +186,26 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
     }
 }
 pub unsafe fn sift_rs_maint_merge_next(
-    index: *mut HostRel,
+    index: &HostRel,
     force: bool,
     goal: c_int,
     out_res: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let res = maint_merge_next_ref(&*index, force, goal)?;
+        let res = maint_merge_next_ref(&*index.as_ptr(), force, goal)?;
         sift_pg_base::guard::write_opt(out_res, res);
         Ok(())
     }
 }
 pub unsafe fn sift_rs_maint_scope_merge_step(
-    index: *mut HostRel,
+    index: &HostRel,
     force: bool,
     out_prog: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
-            *out_prog = scope_merge_step_impl(&*index, force)?;
+            *out_prog = scope_merge_step_impl(&*index.as_ptr(), force)?;
             Ok(())
         })
     }

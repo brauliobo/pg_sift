@@ -76,7 +76,12 @@ pub(crate) unsafe fn reap_overflow(
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col reap overflow", |cx| {
             let mut mt = SiftMemTrackerC::default();
             let budget = crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 1);
-            host_result!(sift_r3_mem_init_sub(&mut mt, c"col_orphan_sweep".as_ptr(), cx, budget))?;
+            host_result!(sift_r3_mem_init_sub(
+                &mut mt,
+                c"col_orphan_sweep".as_ptr(),
+                sift_pg_base::pg::context(cx),
+                budget
+            ))?;
             let b = sift_cbatch_create(cx, seg.schema);
             let ncols = seg.columns().len();
             let sbdir = seg.units();

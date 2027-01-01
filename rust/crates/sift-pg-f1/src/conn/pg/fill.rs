@@ -78,7 +78,7 @@ pub(crate) unsafe fn conn_fill_end_rs(hook: *mut SiftColFillC) -> Result<(), Sif
         let snap = f.snap;
         f.snap = ptr::null_mut();
         if !snap.is_null() {
-            return sift_r3_scope_snap_end(snap);
+            return sift_r3_scope_snap_end(&*snap);
         }
         Ok(())
     }
@@ -103,11 +103,11 @@ unsafe fn open_child(indrelid: u32, register: bool) -> Result<(OpenRel<TableRel>
     Ok((heap, snapshot, given))
 }
 pub(crate) unsafe fn conn_fill_begin_rs(
-    index: *mut HostRel,
-    mcxt: *mut HostMemCtx,
+    index: &HostRel,
+    mcxt: &HostMemCtx,
     rows: u64,
 ) -> Result<*mut SiftColFillC, SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::col_is_index(index.cast(), mcxt, err) })?;
+    let c = pg::run(|err| unsafe { pg::raw::col_is_index(index.as_ptr().cast(), mcxt.as_ptr(), err) })?;
     let nconn = c.0 as c_int;
     if nconn == 0 {
         return Ok(ptr::null_mut());
@@ -117,14 +117,14 @@ pub(crate) unsafe fn conn_fill_begin_rs(
     let (heap, snap, is_par) = unsafe { open_child(indrelid, true)? };
     unsafe {
         pg::conn_fill_begin_rs(f.cast());
-        (*f).cx = mcxt;
+        (*f).cx = mcxt.as_ptr();
         (*f).nconn = nconn;
     }
     let mut probing = false;
     let res = (|| -> Result<(), SiftError> {
         for i in 0..(nconn as usize) {
             let rc = pg::run(|err| unsafe {
-                pg::raw::conn_index_column(heap.as_ptr(), index.cast(), rel_p, specs, i as i64, err)
+                pg::raw::conn_index_column(heap.as_ptr(), index.as_ptr().cast(), rel_p, specs, i as i64, err)
             })?;
             let pidx = rc.0 as u32;
             let parent = unsafe { OpenRel::from_open(rc.1.cast()) };
@@ -139,14 +139,14 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                 let (key, parent_rows) = (rc.4 as i16, rc.5);
                 let pindex = pg::run(|err| unsafe { pg::raw::index_open(u64::from(pidx), err) })?;
                 let inner = (|| -> Result<(), SiftError> {
-                    let no_hz = pg::run(|err| unsafe { pg::raw::col_test_inval(index.cast(), err) })? != 0;
+                    let no_hz = pg::run(|err| unsafe { pg::raw::col_test_inval(index.as_ptr().cast(), err) })? != 0;
                     let filled = unsafe {
                         fill_connection(
                             mcxt,
                             rows,
-                            parent.as_ptr().cast(),
-                            pindex.cast(),
-                            snap,
+                            sift_pg_base::pg::held(parent.as_ptr().cast::<sift_abi::HostRel>()),
+                            &*pindex.cast::<sift_abi::HostRel>(),
+                            snap.cast::<sift_abi::HostSnap>().as_ref(),
                             key,
                             parent_rows,
                             no_hz,
@@ -156,7 +156,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                     (fc.stamp, fc.keys) = (stamp, keys);
                     if keys.is_null() {
                         let u0 = unsafe { conn_probe_oid(key, parent.as_ptr().cast())? };
-                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent.as_ptr().cast(), u0, key, snap)? };
+                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent.as_ptr().cast(), u0, key, &*snap)? };
                         probing = true;
                     }
                     Ok(())
@@ -175,7 +175,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
     } else if probing && res.is_ok() {
         unsafe { (*f).snap = snap };
     } else {
-        let _ = unsafe { sift_r3_scope_snap_end(snap) };
+        let _ = unsafe { sift_r3_scope_snap_end(&*snap) };
     }
     drop(heap);
     res?;
@@ -209,7 +209,7 @@ impl StaleParents {
         let stamps = segment.conn.get(..segment.nconn.max(0) as usize).unwrap_or(&segment.conn);
         for (i, parent) in self.parents.iter().enumerate().filter(|(_, parent)| parent.vouches) {
             let stamp = stamps.get(i).copied().unwrap_or_default();
-            if unsafe { parent_outdates(parent, self.snap, &stamp)? } {
+            if unsafe { parent_outdates(parent, self.snap.cast::<sift_abi::HostSnap>().as_ref(), &stamp)? } {
                 return Ok(true);
             }
         }
@@ -245,7 +245,7 @@ pub unsafe fn sift_conn_probe_begin(
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(parent, ptr::null_mut(), |out| {
             let uc = pg::run(|eb| pg::raw::col_row_key_unique(parent.cast(), i64::from(key), eb))?;
-            *out = conn_probe_begin_on_rs(cx, parent.cast(), uc as u32, key, snap)?;
+            *out = conn_probe_begin_on_rs(sift_pg_base::pg::context(cx), parent.cast(), uc as u32, key, &*snap)?;
             Ok(())
         })
     }
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_conn_probe_begin_on(
 ) -> *mut SiftConnProbeC {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(parent, ptr::null_mut(), |out| {
-            *out = conn_probe_begin_on_rs(cx, parent.cast(), btree, key, snap)?;
+            *out = conn_probe_begin_on_rs(sift_pg_base::pg::context(cx), parent.cast(), btree, key, &*snap)?;
             Ok(())
         })
     }
@@ -313,14 +313,14 @@ pub unsafe fn sift_conn_probe_batch(
 pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut HostRel) -> f64 {
     unsafe {
         sift_pg_base::pg::frame::global::result_out(0.0f64, |out| {
-            *out = sift_r3_scope_parent_rows(rel)?;
+            *out = sift_r3_scope_parent_rows(&*rel)?;
             Ok(())
         })
     }
 }
-pub unsafe fn sift_conn_fill_begin(index: *mut HostRel, mcxt: *mut HostMemCtx, rows: u64) -> *mut SiftColFillC {
+pub unsafe fn sift_conn_fill_begin(index: &HostRel, mcxt: &HostMemCtx, rows: u64) -> *mut SiftColFillC {
     unsafe {
-        pg_result_out(index, ptr::null_mut(), |out| {
+        pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
             *out = conn_fill_begin_rs(index, mcxt, rows)?;
             Ok(())
         })

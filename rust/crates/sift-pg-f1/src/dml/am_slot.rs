@@ -33,6 +33,7 @@ use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgVec};
 use sift_pg_sys::pg::{HeapTupleData, ItemPointerData, ItemPointerSet, TupleTableSlot};
@@ -556,7 +557,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_trunc(rel: *mut HostRel) {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
         tbl_pg_void(rel, || crate::table::f2::pg::truncate(rel).map(|_| ()));
-        sift_rs_f1_relcache_mark_invalid(crate::pg::externs::sift_r3_host_rel_oid(rel));
+        sift_rs_f1_relcache_mark_invalid((*rel).oid());
     }
 }
 #[unsafe(no_mangle)]

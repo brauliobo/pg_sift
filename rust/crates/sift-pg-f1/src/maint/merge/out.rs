@@ -129,7 +129,7 @@ impl MergeOutRs<'_> {
                 self.schema,
                 self.policy,
                 self.format,
-                pcx,
+                sift_pg_base::pg::context(pcx),
                 self.budget,
                 ptr::null_mut(),
             )?;
@@ -138,7 +138,7 @@ impl MergeOutRs<'_> {
                 self.live_rows.saturating_sub(self.rows_done) / ((self.parts - self.neu.len() as i32).max(1) as u64);
             let fill = crate::maint::merge::hooks::begin_connection(
                 self.index,
-                pcx,
+                sift_pg_base::pg::context(pcx),
                 self.carry.as_mut_ptr().cast(),
                 rem,
                 self.nconn,

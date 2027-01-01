@@ -156,7 +156,7 @@ fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
                 acc = host_alloc(w.mcxt, ncols * size_of::<SetAcc>(), align_of::<SetAcc>(), true).cast();
             }
             let slot = &mut opt_slice_mut(acc, ncols)[c];
-            sift_r3_si_init(w.mcxt, &mut slot.blobs)?;
+            sift_r3_si_init(sift_pg_base::pg::context(w.mcxt), &mut slot.blobs)?;
             slot.off = host_alloc(w.mcxt, ((w.capsb as usize) + 1) * size_of::<u64>(), size_of::<u64>(), true).cast();
         }
         Ok(acc)
@@ -501,10 +501,7 @@ pub unsafe fn sift_rs_colw_add(w: *mut ColSegWriter, b: *const SiftColBatchC) ->
         res
     }
 }
-pub(super) unsafe fn init_si_array(
-    cx: *mut sift_abi::HostMemCtx,
-    sis: &mut [StringInfoDataC],
-) -> Result<(), SiftError> {
+pub(super) unsafe fn init_si_array(cx: &sift_abi::HostMemCtx, sis: &mut [StringInfoDataC]) -> Result<(), SiftError> {
     for si in sis {
         unsafe { sift_r3_si_init(cx, si) }?;
     }

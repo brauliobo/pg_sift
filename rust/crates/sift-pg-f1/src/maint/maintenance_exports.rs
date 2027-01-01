@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut HostRel) {
         pg_result(index, || {
             pg::run(|eb| pg::raw::mops_after_seal(index.cast(), eb))?;
             let mut asked = false;
-            sift_rs_cwbuf_arena_asked_back(index, &mut asked)?;
+            sift_rs_cwbuf_arena_asked_back(&*index, &mut asked)?;
             if asked {
                 pg::run(|eb| pg::raw::mops_promote(index.cast(), eb))?;
             }
@@ -54,28 +54,28 @@ pub unsafe fn sift_col_maint_init() {
     unsafe { pg_global::result(|| pg::run(|eb| pg::raw::rs_f1_set_made_ring_fn(eb))) };
 }
 unsafe fn col_maint_tick_kind(
-    index: *mut HostRel,
+    index: &HostRel,
     work_kind: i64,
     due_fn: unsafe fn(*mut HostRel, *mut bool) -> Result<(), sift_host::SiftError>,
 ) -> bool {
     unsafe {
-        pg_result_out(index, false, |out| {
+        pg_result_out(index.as_ptr(), false, |out| {
             let env = pg::worker_env();
-            if !env.5 || pg::recovery_in_progress() != 0 || pg::relpersistence(index.cast()) != 0 {
+            if !env.5 || pg::recovery_in_progress() != 0 || pg::relpersistence(index.as_ptr().cast()) != 0 {
                 return Ok(());
             }
             let mut due = false;
-            due_fn(index, &mut due)?;
+            due_fn(index.as_ptr(), &mut due)?;
             if !due {
                 return Ok(());
             }
-            *out = pg::run(|eb| pg::raw::maint_request_worker(index.cast(), work_kind, eb))? != 0;
+            *out = pg::run(|eb| pg::raw::maint_request_worker(index.as_ptr().cast(), work_kind, eb))? != 0;
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_col_fold_tick(index: *mut HostRel) -> bool {
-    unsafe { col_maint_tick_kind(index, 2, sift_rs_col_fold_due) }
+    unsafe { col_maint_tick_kind(&*index, 2, sift_rs_col_fold_due) }
 }
 pub unsafe extern "C" fn sift_col_ambulkdelete(
     info: *mut sift_pg_base::sys::pg::IndexVacuumInfo,
@@ -90,7 +90,9 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
                 let rc = pg::run(|eb| pg::raw::private_relation(index, false, core::ptr::null_mut(), eb))?;
                 if rc.8 > 0 {
                     pg::run(|eb| pg::raw::scope_journals_validate(eb))?;
-                    sift_pg_base::host_result!(sift_rs_scope_stamp_concurrent(index.cast()))?;
+                    sift_pg_base::host_result!(sift_rs_scope_stamp_concurrent(sift_pg_base::pg::held(
+                        index.cast::<sift_abi::HostRel>()
+                    )))?;
                 }
             }
             *out = pg::run(|eb| pg::raw::mops_bulkdelete(info, stats, cb.cast_mut(), st, eb))?;
@@ -109,7 +111,7 @@ pub unsafe extern "C" fn sift_col_amvacuumcleanup(
         })
     }
 }
-pub unsafe fn sift_col_f1_track_step(index: *mut HostRel) -> c_int {
+pub unsafe fn sift_col_f1_track_step(index: &HostRel) -> c_int {
     unsafe { pg_global::result_out(0, |o| sift_rs_col_f1_track_step(index, o)) }
 }
 pub unsafe extern "C" fn sift_col_maint_worker_main(arg: usize) {
@@ -122,7 +124,7 @@ pub unsafe extern "C" fn sift_col_track_worker_main(arg: usize) {
     unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 2)) };
 }
 pub unsafe extern "C" fn sift_col_dv_fold(index: *mut HostRel, log: *mut sift_abi::HostF1Log, hz: u32) -> u64 {
-    unsafe { pg_global::result_out(0u64, |o| sift_rs_col_dv_fold(index, log, hz, o)) }
+    unsafe { pg_global::result_out(0u64, |o| sift_rs_col_dv_fold(&*index, log, hz, o)) }
 }
 unsafe fn maint_sql_call(w: c_int, fcinfo: *mut HostCallInfo) -> usize {
     unsafe { pg_global::call_out(0usize, |d, eb| sift_rs_col_maint_sql(w, fcinfo, d, eb)) }
@@ -173,7 +175,7 @@ pub unsafe extern "C" fn sift_col_reads_flush(index: *mut HostRel) {
     unsafe { pg_result(index, || pg::run(|eb| pg::raw::reads_flush(index.cast(), eb))) };
 }
 pub unsafe extern "C" fn sift_col_promote_tick(index: *mut HostRel) -> bool {
-    unsafe { col_maint_tick_kind(index, 3, sift_rs_maint_wbuf_read_due_idx) }
+    unsafe { col_maint_tick_kind(&*index, 3, sift_rs_maint_wbuf_read_due_idx) }
 }
 pub unsafe fn sift_col_merge_writer_budget(np: c_int) -> usize {
     unsafe { sift_cpg_mem_budget(2, np, 1) * 2 / 5 }
@@ -194,7 +196,7 @@ pub unsafe extern "C" fn sift_col_merge_segments(
         pg_rs_call(idx, |eb| {
             let q = pg::maintenance_settings(idx.cast(), 0, 0);
             sift_rs_maint_merge_segments(
-                idx,
+                &*idx,
                 if q.8 { ptr::null() } else { sc },
                 pol.cast(),
                 pagg,
@@ -236,11 +238,11 @@ pub unsafe extern "C" fn sift_col_merge_slice(
         nparticipants: np,
         nmax: nm,
     };
-    unsafe { merge_segments_slice(idx, in_segs, n, &sl) };
+    unsafe { merge_segments_slice(&*idx, in_segs, n, &sl) };
 }
-unsafe fn merge_segments_slice(idx: *mut HostRel, in_segs: *const SiftSegEntry, n: c_int, sl: &MergeSliceC) {
+unsafe fn merge_segments_slice(idx: &HostRel, in_segs: *const SiftSegEntry, n: c_int, sl: &MergeSliceC) {
     unsafe {
-        pg_rs_call(idx, |eb| {
+        pg_rs_call(idx.as_ptr(), |eb| {
             sift_rs_maint_merge_segments(
                 idx,
                 ptr::null(),
@@ -261,8 +263,8 @@ unsafe fn merge_segments_slice(idx: *mut HostRel, in_segs: *const SiftSegEntry, 
     }
 }
 pub unsafe fn sift_col_merge_from(
-    idx: *mut HostRel,
-    from: *mut sift_abi::HostRel,
+    idx: &HostRel,
+    from: &sift_abi::HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     nf: c_int,
@@ -277,7 +279,7 @@ pub unsafe fn sift_col_merge_from(
         bytes: 0,
         nout,
         made: &mut made,
-        from: from.cast(),
+        from: from.as_ptr().cast(),
         nfrom: nf,
         nparticipants: 0,
         nmax: 0,
@@ -287,7 +289,7 @@ pub unsafe fn sift_col_merge_from(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_merge_switch(
-    index: *mut HostRel,
+    index: &HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     out: *const SiftSegEntry,
@@ -299,8 +301,19 @@ pub unsafe fn sift_col_merge_switch(
     known: *const [u8; 40],
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            crate::maint::merge::driver::merge_switch_impl(&*index, in_segs, n, out, nout, start, pf, pn, lo0, known)
+        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
+            crate::maint::merge::driver::merge_switch_impl(
+                &*index.as_ptr(),
+                in_segs,
+                n,
+                out,
+                nout,
+                start,
+                pf,
+                pn,
+                lo0,
+                known,
+            )
         });
     }
 }

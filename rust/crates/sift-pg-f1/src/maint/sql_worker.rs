@@ -185,7 +185,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
 pub(crate) fn col_stats_impl(index: &HostRel, st: &mut SiftIndexStatsC) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
     let mcxt = unsafe { sift_cpg_mcxt_current() };
-    unsafe { sift_rs_maint_stats_scan(index, mcxt, dc.segments(), st) }
+    unsafe { sift_rs_maint_stats_scan(index, sift_pg_base::pg::context(mcxt), dc.segments(), st) }
 }
 pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -291,7 +291,16 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
         if !sift_cwbuf_stream_kinds_exact(&*p.st) {
             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
         }
-        let w = begin_colw_with_fill(&*index, p.wt, p.schema, p.policy, fmt, p.cx, p.budget, p.fill)?;
+        let w = begin_colw_with_fill(
+            &*index,
+            p.wt,
+            p.schema,
+            p.policy,
+            fmt,
+            sift_pg_base::pg::context(p.cx),
+            p.budget,
+            p.fill,
+        )?;
         let (mut idx_rows, mut largest) = (nbr, 0u64);
         for e in imm {
             idx_rows += e.ndocs;
@@ -321,7 +330,7 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
                 if p.key_cut { (p.cut, p.ncut, sift_colk_unit_rows(p.aim)) } else { (ptr::null(), 0, p.unit_floor) };
             sift_rs_colw_set_keyed(w, p.aim, c_ptr, c_n)?;
             let mut bs = ptr::null_mut();
-            sift_rs_cwbuf_stream_collect(&mut *p.st, p.cx, &mut bs)?;
+            sift_rs_cwbuf_stream_collect(&mut *p.st, sift_pg_base::pg::context(p.cx), &mut bs)?;
             sift_pg_base::guard::result_out(0i32, |output| {
                 sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, McxtRef::from_raw(p.cx), 0, output)
             })?;
@@ -341,8 +350,8 @@ fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -
         Ok((rows, fmt, idx_rows))
     }
 }
-pub(crate) fn build_merge_impl(index: *mut HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
-    let res = unsafe { worker::build_merge(&*index, gap, gapn, workers) };
+pub(crate) fn build_merge_impl(index: &HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
+    let res = unsafe { worker::build_merge(&*index.as_ptr(), gap, gapn, workers) };
     maint_merge_workers.store(0, Ordering::Relaxed);
     maint_after_build.store(false, Ordering::Relaxed);
     res

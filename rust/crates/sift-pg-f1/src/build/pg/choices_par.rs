@@ -287,7 +287,7 @@ pub(crate) fn row_key_choice(
     let ctid = on && unsafe { sift_col_track_ctid(index_p) };
     let mut inc = false;
     if on {
-        unsafe { sift_rs_col_track_incomplete(index_p, &mut inc) }?;
+        unsafe { sift_rs_col_track_incomplete(index_p.cast::<sift_abi::HostRel>().as_ref(), &mut inc) }?;
     }
     let why = if !on
         && let Some(heap) = heap
@@ -475,8 +475,8 @@ thread_local! {
 }
 
 #[cfg(feature = "testing")]
-unsafe fn peak_walk(cx: *mut sift_abi::HostMemCtx, top: &mut [(*const c_char, usize); 8]) {
-    let r = unsafe { pg::memory_context_mem_allocated(cx.cast()) };
+unsafe fn peak_walk(cx: &sift_abi::HostMemCtx, top: &mut [(*const c_char, usize); 8]) {
+    let r = unsafe { pg::memory_context_mem_allocated(cx.as_ptr().cast()) };
     let self_b = r.3 as usize;
     let nm: *const c_char = r.0.cast();
     for i in 0..8 {
@@ -490,7 +490,7 @@ unsafe fn peak_walk(cx: *mut sift_abi::HostMemCtx, top: &mut [(*const c_char, us
     }
     let mut k = r.1;
     while !k.is_null() {
-        unsafe { peak_walk(k.cast(), top) };
+        unsafe { peak_walk(sift_pg_base::pg::context(k.cast()), top) };
         let rk = unsafe { pg::memory_context_mem_allocated(k) };
         k = rk.2;
     }
@@ -543,7 +543,7 @@ pub unsafe fn sift_colb_peak_note() {
         {
             PEAK_LOGGED.with(|c| c.set(now));
             let mut top = [(ptr::null(), 0usize); 8];
-            unsafe { peak_walk(top_cx.cast(), &mut top) };
+            unsafe { peak_walk(sift_pg_base::pg::context(top_cx.cast()), &mut top) };
             let mut buf = String::new();
             for (i, &(nm, sz)) in top.iter().enumerate() {
                 if nm.is_null() {

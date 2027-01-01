@@ -130,23 +130,24 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
     }
 }
 pub(crate) unsafe fn conn_probe_begin_on_rs(
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     parent: *mut c_void,
     btree: u32,
     key: i16,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
 ) -> Result<*mut SiftConnProbeC, SiftError> {
     unsafe {
-        let p = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(cx, size_of::<SiftConnProbeC>(), true, o, eb))?
-            .cast::<SiftConnProbeC>();
+        let p =
+            host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(cx.as_ptr(), size_of::<SiftConnProbeC>(), true, o, eb))?
+                .cast::<SiftConnProbeC>();
         let c = pg::run(|eb| pg::raw::seg_index_open(parent.cast(), u64::from(btree), i64::from(key), eb))?;
         let seen = crate::conn::keys_probe::new_seen_keys(cx)?;
         (*p).parent = c.2 as u32;
         (*p).index = btree;
         (*p).pos = c.1 as i16;
         (*p).keytype = c.0 as u32;
-        (*p).snap = snap;
-        (*p).cx = cx;
+        (*p).snap = snap.as_ptr();
+        (*p).cx = cx.as_ptr();
         (*p).seen = seen.cast();
         (*p).nreads = PROBE_IXSCAN_ROW;
         Ok(p)

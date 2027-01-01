@@ -170,20 +170,17 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
         }
     }
 }
-pub(crate) unsafe fn sift_r3_si_init(
-    cx: *mut HostMemCtx,
-    si: *mut StringInfoDataC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::memory_context_switch_to(cx.cast(), si.cast()) }
+pub(crate) unsafe fn sift_r3_si_init(cx: &HostMemCtx, si: *mut StringInfoDataC) -> Result<(), sift_host::SiftError> {
+    unsafe { pg::memory_context_switch_to(cx.as_ptr().cast(), si.cast()) }
 }
 pub(crate) unsafe fn sift_r3_mem_init_sub(
     t: *mut SiftMemTrackerC,
     name: *const c_char,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     budget: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::mem_init_sub(t.cast(), name.cast(), cx.cast(), budget as u64, err) }.0
+    unsafe { pg::raw::mem_init_sub(t.cast(), name.cast(), cx.as_ptr().cast(), budget as u64, err) }.0
 }
 pub(crate) unsafe fn sift_r3_mem_rebase(t: *mut SiftMemTrackerC) -> Result<(), sift_host::SiftError> {
     unsafe { pg::mem_rebase(t.cast()) }

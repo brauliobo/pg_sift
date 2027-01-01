@@ -78,7 +78,7 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
             if e.kind != SiftSegKind::Immutable as u8 || (e.flags & SIFT_SEG_DIRTY) == 0 {
                 continue;
             }
-            let old = switch_mcxt(segcx.cast());
+            let old = switch_mcxt(sift_pg_base::pg::context(segcx.cast()));
             let step = (|| -> Result<(), sift_host::SiftError> {
                 let seg = pg_leaf!(StoreCatalog; n0: 4, p0: rel.as_ptr(), p1: ptr::from_ref(e).cast_mut(), p3: segcx)
                     .try_run()?
@@ -110,7 +110,7 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
                 sift_cseg_close(seg.cast());
                 inner
             })();
-            switch_mcxt(old);
+            switch_mcxt(sift_pg_base::pg::context(old));
             MemoryContextReset(segcx.cast());
             if step.is_err() {
                 res = step;

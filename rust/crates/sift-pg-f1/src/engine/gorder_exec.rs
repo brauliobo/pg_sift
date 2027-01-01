@@ -10,7 +10,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub(crate) unsafe fn sift_rs_f1_gwalk_exec(
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     sh: &WalkShape<'_>,
     heap: &HostRel,
     index: &HostRel,
@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_exec(
     keep: Option<&mut SiftF1GOrdKeepC>,
 ) -> Result<(bool, Winners), SiftError> {
     unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         gorder_op::run_walk(sh, heap, index, snap, keep)
     }
 }
@@ -38,7 +38,8 @@ pub(crate) unsafe fn sift_rs_f1_order_scan_rows(
             let cx = create_context(caller, c"sift f1 gorder", false)?;
             let result = (|| -> Result<bool, SiftError> {
                 let (sh, keep) = gorder_op::prepare_rows(McxtRef::from_raw(cx), order.spec, index, keys, keep)?;
-                let (answered, w) = sift_rs_f1_gwalk_exec(cx, &sh, order.heap, index, order.snap, keep)?;
+                let (answered, w) =
+                    sift_rs_f1_gwalk_exec(sift_pg_base::pg::context(cx), &sh, order.heap, index, order.snap, keep)?;
                 gorder_op::release_rows(order.rows, order.stats, &w, sh.keys.len(), answered)?;
                 Ok(answered)
             })();

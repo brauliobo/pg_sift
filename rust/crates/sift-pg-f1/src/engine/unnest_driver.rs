@@ -162,7 +162,7 @@ pub(crate) fn register_sink<T: 'static>(
     state: T,
     offer: UnitOffer,
 ) -> Result<&SiftF1UnitSinkC, SiftError> {
-    let arg = register_box(cx.as_ptr(), state)?.cast();
+    let arg = register_box(unsafe { cx.as_ptr().cast::<sift_abi::HostMemCtx>().as_ref() }, state)?.cast();
     Ok(cx.alloc(SiftF1UnitSinkC { offer: Some(offer), arg })?)
 }
 /// # Safety

@@ -362,7 +362,15 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
             let mut d: SiftCHistDimC = FromZeros::new_zeroed();
             let mut dict: SiftColDictC = FromZeros::new_zeroed();
             let mut ok = false;
-            (sift_rs_col_unit_hist(&unit, dim, unitcx.as_ptr(), ptr::null(), &mut d, &mut dict, &mut ok))?;
+            (sift_rs_col_unit_hist(
+                &unit,
+                dim,
+                sift_pg_base::pg::context(unitcx.as_ptr()),
+                ptr::null(),
+                &mut d,
+                &mut dict,
+                &mut ok,
+            ))?;
             if !ok {
                 continue;
             }

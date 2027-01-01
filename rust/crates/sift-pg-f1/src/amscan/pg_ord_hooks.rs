@@ -81,7 +81,7 @@ unsafe fn group_equality(
 #[allow(clippy::too_many_arguments)]
 unsafe fn add_pair_paths(
     root: *mut HostPlannerInfo,
-    rel: *mut HostRel,
+    rel: &HostRel,
     rel_r: &pg::RelationInfo,
     ii: *mut c_void,
     ii_r: &pg::IndexInfo,
@@ -143,7 +143,7 @@ unsafe fn add_pair_paths(
                 }
                 p1
             };
-            let rtr = pg::truncate_pathkeys(root, rel, pk.cast())?;
+            let rtr = pg::truncate_pathkeys(root, rel.as_ptr(), pk.cast())?;
             pk = rtr;
             if pk.is_null() {
                 continue;
@@ -173,12 +173,12 @@ unsafe fn add_pair_paths(
         Ok(())
     }
 }
-pub(crate) unsafe fn add_ordered_paths_pg_try(root: *mut HostPlannerInfo, rel: *mut HostRel) -> Result<(), SiftError> {
+pub(crate) unsafe fn add_ordered_paths_pg_try(root: *mut HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let env = cost_env();
-        let rrel = pg::scan_relation_info(rel.cast(), false, core::ptr::null_mut());
+        let rrel = pg::scan_relation_info(rel.as_ptr().cast(), false, core::ptr::null_mut());
         let inherited = inherited_relation(root, rrel.6);
-        if inherited || !pg::has_useful_pathkeys(root, rel.cast())? {
+        if inherited || !pg::has_useful_pathkeys(root, rel.as_ptr().cast())? {
             return Ok(());
         }
         let mut added = ptr::null_mut();
@@ -233,7 +233,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(root: *mut HostPlannerInfo, rel: *
                     continue;
                 }
                 let rpk = pg::build_expression_pathkey(root, var, opno, rrel.4.cast())?;
-                let rtr = pg::truncate_pathkeys(root, rel, rpk.cast())?;
+                let rtr = pg::truncate_pathkeys(root, rel.as_ptr(), rpk.cast())?;
                 if !rtr.is_null() {
                     let rcp = pg::index_path(
                         root,
@@ -252,7 +252,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(root: *mut HostPlannerInfo, rel: *
             }
         }
         for p in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(added.cast()) {
-            pg::add_path(rel, p.cast())?;
+            pg::add_path(rel.as_ptr(), p.cast())?;
         }
         Ok(())
     }
@@ -271,10 +271,10 @@ unsafe fn probe_loops(root_r: &pg::PlannerInfo, outer: *mut c_void) -> f64 {
     }
     loops.max(1.0)
 }
-unsafe fn add_address_paths(root: *mut HostPlannerInfo, rel: *mut HostRel) -> Result<(), SiftError> {
+unsafe fn add_address_paths(root: *mut HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     let env = cost_env();
     let rroot = unsafe { pg::query_info(root) };
-    let rrel = unsafe { pg::scan_relation_info(rel.cast(), false, core::ptr::null_mut()) };
+    let rrel = unsafe { pg::scan_relation_info(rel.as_ptr().cast(), false, core::ptr::null_mut()) };
     let mut added = ptr::null_mut();
     for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rrel.3.cast()) } {
         let ni = unsafe { node_inspect(p.cast()) };
@@ -300,11 +300,11 @@ unsafe fn add_address_paths(root: *mut HostPlannerInfo, rel: *mut HostRel) -> Re
         }
         added = unsafe { pg::scan_lappend(added, bp.cast()) }?;
         let req_outer = unsafe { pg::bms_union(rrel.5, rbp_i.5) }?;
-        let rbh = unsafe { pg::bitmap_heap_path(root, rel, bp.cast(), req_outer) }?;
+        let rbh = unsafe { pg::bitmap_heap_path(root, rel.as_ptr(), bp.cast(), req_outer) }?;
         added = unsafe { pg::scan_lappend(added, rbh.cast()) }?;
     }
     for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(added.cast()) } {
-        unsafe { pg::add_path(rel, p.cast()) }?;
+        unsafe { pg::add_path(rel.as_ptr(), p.cast()) }?;
     }
     Ok(())
 }
@@ -479,10 +479,10 @@ unsafe fn plain_index_for_rows_only(
     }
     Ok(())
 }
-pub(crate) unsafe fn adjust_indexes_impl(root: *mut HostPlannerInfo, rel: *mut HostRel) -> Result<(), SiftError> {
+pub(crate) unsafe fn adjust_indexes_impl(root: *mut HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     let env = cost_env();
     let rroot = unsafe { pg::query_info(root) };
-    let rrel = unsafe { pg::scan_relation_info(rel.cast(), false, core::ptr::null_mut()) };
+    let rrel = unsafe { pg::scan_relation_info(rel.as_ptr().cast(), false, core::ptr::null_mut()) };
     let mut list = rrel.2;
     let mut i = 0i32;
     loop {
@@ -497,7 +497,7 @@ pub(crate) unsafe fn adjust_indexes_impl(root: *mut HostPlannerInfo, rel: *mut H
                 drop(idx);
                 if jres? {
                     list = unsafe { pg::list_delete_nth_cell(list, i) }?;
-                    let _ = unsafe { pg::scan_relation_info(rel.cast(), true, list.cast()) };
+                    let _ = unsafe { pg::scan_relation_info(rel.as_ptr().cast(), true, list.cast()) };
                     continue;
                 }
             }
@@ -510,7 +510,7 @@ pub(crate) unsafe fn adjust_indexes_impl(root: *mut HostPlannerInfo, rel: *mut H
     }
     Ok(())
 }
-pub(crate) unsafe fn set_rel_pathlist_impl(root: *mut HostPlannerInfo, rel: *mut HostRel) -> Result<(), SiftError> {
+pub(crate) unsafe fn set_rel_pathlist_impl(root: *mut HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         add_address_paths(root, rel)?;
         add_ordered_paths_pg_try(root, rel)

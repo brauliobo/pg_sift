@@ -128,7 +128,15 @@ unsafe fn ord_spill(o: *mut ColOrd) -> Result<(), SiftError> {
     unsafe {
         ord_spill_visit();
         let mem_kb = ord_work_mem_kb().saturating_sub(ord_held(&*o) / 1024);
-        ord_sort_begin_pg_try((*o).cxt, (*o).desc, (*o).pair, mem_kb, &mut (*o).sort, &mut (*o).sput, &mut (*o).sget)?;
+        ord_sort_begin_pg_try(
+            sift_pg_base::pg::context((*o).cxt),
+            (*o).desc,
+            (*o).pair,
+            mem_kb,
+            &mut (*o).sort,
+            &mut (*o).sput,
+            &mut (*o).sget,
+        )?;
         for r in 0..(*o).npairs as usize {
             let p = *(*o).pairs.add(r);
             ord_sort_put_pg_try((*o).sort, (*o).sput, 0, p.key, false, p.tid)?;
@@ -301,7 +309,7 @@ unsafe fn ord_pair_open(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result
             (*o).kleaf,
             onlyp,
             (*o).desc,
-            (*o).cxt,
+            sift_pg_base::pg::context((*o).cxt),
             &mut (*o).gcursor
         ))?;
         if !(*o).gcursor.is_null() {

@@ -289,13 +289,23 @@ pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC, out: &mut bool, err:
         }
         if src.hf == 0 {
             let mut ok = false;
-            let st = sift_rs_col_track_ok(src.storage().as_ptr(), src.heap().as_ptr(), src.snap, &mut ok, &mut *err);
+            let st = sift_rs_col_track_ok(
+                src.storage().as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                src.heap().as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                src.snap.cast::<sift_abi::HostSnap>().as_ref(),
+                &mut ok,
+                &mut *err,
+            );
             if st != SiftStatus::Ok {
                 return st;
             }
             src.hf = if ok { 1 } else { -1 };
             if src.hf < 0 {
-                let st = sift_rs_col_track_ask(src.storage().as_ptr(), src.heap().as_ptr(), &mut *err);
+                let st = sift_rs_col_track_ask(
+                    src.storage().as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    src.heap().as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    &mut *err,
+                );
                 if st != SiftStatus::Ok {
                     return st;
                 }

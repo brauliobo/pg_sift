@@ -2,7 +2,7 @@ use crate::abi::ws::SiftColUnitC;
 use crate::col::pg_prim::{
     sift_cpg_active_snap, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_col_open_index,
     sift_cpg_cstr_to_text, sift_cpg_f8_datum, sift_cpg_index_close, sift_cpg_mcxt_current, sift_cpg_rel_indrelid,
-    sift_cpg_rel_name, sift_cpg_srf_init, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_srf_init, sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::common::host_out;
 use crate::consts::SIFT_CAGG_SUMSQ_OVF;
@@ -26,6 +26,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::common::put_row;
 use crate::engine::pg::pagg_rc::{key_text, preagg_schema, sift_cpg_pagg_attname, w128_numeric};
@@ -96,7 +97,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     index: &HostRel,
     src: *mut crate::abi::src::SiftColSourceC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     sc: &SiftColSchema,
     dim: c_int,
     meas: c_int,
@@ -189,7 +190,7 @@ fn find_leaf_rs(index: &HostRel, sc: &SiftColSchema, name_p: *const c_char, scal
                 return Ok(c as c_int);
             }
         }
-        let iname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(index.as_ptr()));
+        let iname = &index.name();
         let nstr = String::from_utf8_lossy(want);
         return Err(SiftError::invalid(format!("index \"{iname}\" has no leaf \"{nstr}\"")));
     }
@@ -254,7 +255,7 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist
                     } else {
                         -1
                     };
-                    sift_rs_col_unit_hists_sql(rsi, index, src.cast(), mcxt, sc, dim, meas)
+                    sift_rs_col_unit_hists_sql(rsi, index, src.cast(), sift_pg_base::pg::context(mcxt), sc, dim, meas)
                 }
             })();
             let cr = host_result!(sift_rs_col_close(src));

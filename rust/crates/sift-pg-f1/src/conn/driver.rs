@@ -239,7 +239,8 @@ pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {
                 continue;
             }
-            let seg: *mut SiftColSegmentC = unsafe { cseg_open_impl(index.as_ptr(), e, mcxt)? };
+            let seg: *mut SiftColSegmentC =
+                unsafe { cseg_open_impl(index.as_ptr(), e, sift_pg_base::pg::context(mcxt))? };
             segments += 1;
             let sn = unsafe { (*seg).nconn.max(0) as usize }.min(nspecs);
             for c in 0..sn {
@@ -261,29 +262,37 @@ pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo
 /// The relations are open, `snap` is a live snapshot, and `mcxt` outlives the use of the set.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fill_connection(
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     rows: u64,
-    parent: *mut HostRel,
-    pindex: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
+    parent: &HostRel,
+    pindex: &HostRel,
+    snap: Option<&sift_abi::HostSnap>,
     key_att: i16,
     parent_rows: f64,
     no_horizon: bool,
 ) -> Result<Option<(SiftConnStampC, *mut c_void)>, SiftError> {
     let mut stamp = SiftConnStampC::default();
     let why: c_int = sift_pg_base::guard::result_out(0, |output| unsafe {
-        sift_rs_conn_take(parent, pindex, snap, &mut stamp, ptr::null_mut(), output)
+        sift_rs_conn_take(
+            parent.as_ptr(),
+            pindex.as_ptr(),
+            snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+            &mut stamp,
+            ptr::null_mut(),
+            output,
+        )
     })?;
     if why != SIFT_CONN_OK {
         return Ok(None);
     }
     if !no_horizon {
-        cpg::set_stamp_horizon(&mut stamp, insert_horizon(unsafe { &*pindex })?)?;
+        cpg::set_stamp_horizon(&mut stamp, insert_horizon(unsafe { &*pindex.as_ptr() })?)?;
     }
     if sift_conn_probe_cheaper(rows, parent_rows) {
         return Ok(Some((stamp, ptr::null_mut())));
     }
-    let keys = unsafe { sift_rs_conn_keyset_load(mcxt, parent.cast(), key_att, snap, sift_fill_list_limit()) }?;
+    let keys =
+        unsafe { sift_rs_conn_keyset_load(mcxt, parent.as_ptr().cast(), key_att, snap, sift_fill_list_limit()) }?;
     Ok(Some((stamp, keys)))
 }
 pub(crate) fn finished_stamp(mut st: SiftConnStampC, orphans: bool) -> SiftConnStampC {

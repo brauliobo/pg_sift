@@ -332,7 +332,12 @@ pub(crate) unsafe fn prepare_rows<'a, 'k>(
         let k = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(kcx) };
             let k = unsafe { palloc_cur(size_of::<SiftF1GOrdKeepC>(), true)? }.cast::<SiftF1GOrdKeepC>();
-            unsafe { (&mut *k).cx = crate::root::pg_callbacks::mcxt_create_mem(kcx, c"sift f1 gorder kept reader")? };
+            unsafe {
+                (&mut *k).cx = crate::root::pg_callbacks::mcxt_create_mem(
+                    sift_pg_base::pg::context(kcx),
+                    c"sift f1 gorder kept reader",
+                )?
+            };
             k
         };
         kr.state = k.cast();

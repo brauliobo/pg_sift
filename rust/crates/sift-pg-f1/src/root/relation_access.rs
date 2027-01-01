@@ -392,11 +392,11 @@ pub(crate) fn relops_pagg_hash_rs(index: &HostRel) -> Result<u32, SiftError> {
         Ok(h)
     }
 }
-unsafe fn zones_new_rs(defs: *const SiftColDef, ncols: c_int, cx: *mut HostMemCtx) -> Result<*mut c_void, SiftError> {
+unsafe fn zones_new_rs(defs: *const SiftColDef, ncols: c_int, cx: &HostMemCtx) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let zs: *mut SiftColZonesC = (alloc_huge_in(cx, size_of::<SiftColZonesC>(), true)?).cast();
+        let zs: *mut SiftColZonesC = (alloc_huge_in(cx.as_ptr(), size_of::<SiftColZonesC>(), true)?).cast();
         let nc = ncols.max(0) as usize;
-        let ptrs: *mut *mut i64 = (alloc_huge_in(cx, (2 * nc).max(1) * size_of::<*mut i64>(), true)?).cast();
+        let ptrs: *mut *mut i64 = (alloc_huge_in(cx.as_ptr(), (2 * nc).max(1) * size_of::<*mut i64>(), true)?).cast();
         let zr = &mut *zs;
         zr.ncols = ncols;
         zr.stride = 1;
@@ -406,8 +406,8 @@ unsafe fn zones_new_rs(defs: *const SiftColDef, ncols: c_int, cx: *mut HostMemCt
         let hi_sl = opt_slice_mut(zr.hi, nc);
         for (c, d) in opt_slice(defs, nc).iter().enumerate() {
             if d.store == SIFT_COLS_INT && d.kind != SIFT_COLK_GROUP {
-                lo_sl[c] = alloc_huge_in(cx, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
-                hi_sl[c] = alloc_huge_in(cx, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
+                lo_sl[c] = alloc_huge_in(cx.as_ptr(), SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
+                hi_sl[c] = alloc_huge_in(cx.as_ptr(), SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
             }
         }
         Ok(zs.cast())
@@ -426,10 +426,10 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
         let cx = super::pg_callbacks::mcxt_create_cache(c"sift cache leaf statistics")?;
         let nc = ncols.max(0) as usize;
         let st0: *mut SiftColLeafStatsC = (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
-        let z0 = zones_new_rs(defs, ncols, cx)?;
+        let z0 = zones_new_rs(defs, ncols, sift_pg_base::pg::context(cx))?;
         let (st1, z1) = if has_scope {
             let s = (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
-            let z = zones_new_rs(defs, ncols, cx)?;
+            let z = zones_new_rs(defs, ncols, sift_pg_base::pg::context(cx))?;
             (s, z)
         } else {
             (ptr::null_mut(), ptr::null_mut())

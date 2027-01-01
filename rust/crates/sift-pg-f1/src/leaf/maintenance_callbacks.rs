@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
     unsafe {
         match id {
             0 => u64::from(pg_result_out(a.cast(), false, |o| {
-                *o = mrg_mostly_dead_rs(a.cast(), b.cast())?;
+                *o = mrg_mostly_dead_rs(&*a.cast::<sift_abi::HostRel>(), b.cast())?;
                 Ok(())
             })),
             1 => {
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(index: *mut HostRel, _prop: bool, _busy: *mut u64) -> c_int {
-    unsafe { pg_result_out(index, 0, |o| crate::maint::ops::sift_rs_maint_promote_next(index, o)) }
+    unsafe { pg_result_out(index, 0, |o| crate::maint::ops::sift_rs_maint_promote_next(&*index, o)) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     index: *mut HostRel,
@@ -233,11 +233,11 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     _prop: bool,
     _busy: *mut u64,
 ) -> c_int {
-    unsafe { pg_result_out(index, 0, |o| crate::maint::merge::step::sift_rs_maint_merge_next(index, force, goal, o)) }
+    unsafe { pg_result_out(index, 0, |o| crate::maint::merge::step::sift_rs_maint_merge_next(&*index, force, goal, o)) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
     unsafe {
-        pg_result(index, || crate::maint::ops::sift_rs_maint_net_refresh(index));
+        pg_result(index, || crate::maint::ops::sift_rs_maint_net_refresh(&*index));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut HostRel, heap: *mut HostRel) {
@@ -252,12 +252,12 @@ pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut HostRel, heap: *mut Ho
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_switching(index: *mut HostRel, old: *const u64, nold: c_int) {
     unsafe {
-        pg_result(index, || crate::maint::ops::sift_rs_col_dv_rekey(index, old, nold));
+        pg_result(index, || crate::maint::ops::sift_rs_col_dv_rekey(&*index, old, nold));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_relocated(index: *mut HostRel, g1: u64, g2: u64, recut: u64) {
     unsafe {
-        pg_result(index, || crate::maint::ops::sift_rs_maint_relocated(index, g1, g2, recut));
+        pg_result(index, || crate::maint::ops::sift_rs_maint_relocated(&*index, g1, g2, recut));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *const c_char {
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_all(why: *const c_char) -> bool
     unsafe { crate::maint::sift_rs_maint_rewrite_all(why) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_vac_done(index: *mut HostRel) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || maint_buffer_request_rs(index)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || maint_buffer_request_rs(&*index)) };
 }
 #[inline]
 pub(crate) fn seg_xstamp_get(e: &SiftSegEntry) -> Option<u32> {

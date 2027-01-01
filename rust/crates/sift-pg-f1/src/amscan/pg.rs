@@ -179,7 +179,7 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(
 }
 pub(super) unsafe fn fetch_heap_tuple(
     so: &mut ColScanOpaqueC,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     tid: &CItemPointerData,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -196,7 +196,7 @@ pub(super) unsafe fn fetch_heap_tuple(
             res?;
         }
         let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-        let req = pg_leaf!(RootPage; i32s_0: 9, p0: so.fetch, p1: snap, p2: so.slot, u32s_0: blk, u32s_1: u32::from(tid.ip_posid)).try_run()?;
+        let req = pg_leaf!(RootPage; i32s_0: 9, p0: so.fetch, p1: snap.as_ptr(), p2: so.slot, u32s_0: blk, u32s_1: u32::from(tid.ip_posid)).try_run()?;
         Ok(req.b0)
     }
 }
@@ -216,7 +216,7 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
     unsafe {
         let (_, idx, snap, _, _, _, _) = scan_fields(scan);
         let rm = rel_meta_info(idx)?;
-        if !fetch_heap_tuple(so, snap, t)? {
+        if !fetch_heap_tuple(so, &*snap, t)? {
             *out = false;
             return Ok(());
         }
@@ -251,7 +251,7 @@ pub(crate) fn ord_spill_visit() {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ord_sort_begin_pg_try(
-    cxt: *mut HostMemCtx,
+    cxt: &HostMemCtx,
     desc: bool,
     pair: bool,
     mem_kb: usize,
@@ -259,7 +259,7 @@ pub(crate) unsafe fn ord_sort_begin_pg_try(
     sput_out: &mut *mut sift_abi::HostSlot,
     sget_out: &mut *mut sift_abi::HostSlot,
 ) -> Result<(), SiftError> {
-    let r = unsafe { pg::ord_sort_create(desc, pair, cxt.cast(), mem_kb as u64)? };
+    let r = unsafe { pg::ord_sort_create(desc, pair, cxt.as_ptr().cast(), mem_kb as u64)? };
     *sput_out = r.0.cast();
     *sget_out = r.1.cast();
     *sort_out = r.2.cast();

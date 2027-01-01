@@ -58,7 +58,7 @@ unsafe fn col_scan_end_impl(so: &mut ColScanOpaqueC, keep: bool) -> Result<(), S
 }
 unsafe fn keep_tids(
     so: &ColScanOpaqueC,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     tids: &mut [CItemPointerData],
 ) -> Result<u32, SiftError> {
     if so.log.is_null() {
@@ -79,7 +79,7 @@ unsafe fn keep_tids(
 }
 unsafe fn keep_unit(
     so: &ColScanOpaqueC,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     unit: &SiftColUnitC,
     sel: &mut SiftColSelC,
 ) -> Result<u32, SiftError> {
@@ -101,7 +101,7 @@ unsafe fn keep_unit(
 }
 unsafe fn col_scan_unit(
     so: &mut ColScanOpaqueC,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     unit: &mut SiftColUnitC,
     sel: &mut SiftColSelC,
     vet: bool,
@@ -146,7 +146,7 @@ unsafe fn col_fill_batch(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Resul
         let mut unit = <SiftColUnitC as FromZeros>::new_zeroed();
         let mut sel = <SiftColSelC as FromZeros>::new_zeroed();
         let (_, _, snap, _, _, want_itup, _) = scan_fields(scan);
-        if !col_scan_unit(so, snap, &mut unit, &mut sel, want_itup)? {
+        if !col_scan_unit(so, &*snap, &mut unit, &mut sel, want_itup)? {
             return Ok(false);
         }
         sift_r3_mcxt_reset(so.batch);
@@ -233,7 +233,7 @@ unsafe fn col_unordered_next(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> R
             }
             if !so.log.is_null() {
                 let mut hides = false;
-                host_result!(tomb_hides_pg_try(so, ord_snapshot(scan), so.tids.add(so.pos as usize), &mut hides))?;
+                host_result!(tomb_hides_pg_try(so, &*ord_snapshot(scan), so.tids.add(so.pos as usize), &mut hides))?;
                 if hides {
                     so.pos += 1;
                     continue;
@@ -259,14 +259,14 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
         let body = (|| -> Result<i64, SiftError> {
             host_result!(scan_begin_pg_try(scan, so, false))?;
             let mut ntids = 0i64;
-            so.ndtids = keep_tids(so, snap, sift_pg_base::guard::opt_slice_mut(so.dtids, so.ndtids as usize))?;
+            so.ndtids = keep_tids(so, &*snap, sift_pg_base::guard::opt_slice_mut(so.dtids, so.ndtids as usize))?;
             if so.ndtids > 0 {
                 host_result!(tbm_add_tuples_try(tbm.cast(), so.dtids, so.ndtids as i32, true))?;
                 ntids += so.ndtids as i64;
             }
             let mut unit = <SiftColUnitC as FromZeros>::new_zeroed();
             let mut sel = <SiftColSelC as FromZeros>::new_zeroed();
-            while col_scan_unit(so, snap, &mut unit, &mut sel, false)? {
+            while col_scan_unit(so, &*snap, &mut unit, &mut sel, false)? {
                 if sel.count > so.cap {
                     so.cap = sel.count.max(so.cap * 2);
                     let bytes = so.cap as usize * size_of::<CItemPointerData>();
@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
                     so.tids = np.cast::<CItemPointerData>();
                 }
                 host_result!(sift_rs_col_tids(&unit, &sel, so.tids))?;
-                sel.count = keep_tids(so, snap, sift_pg_base::guard::opt_slice_mut(so.tids, sel.count as usize))?;
+                sel.count = keep_tids(so, &*snap, sift_pg_base::guard::opt_slice_mut(so.tids, sel.count as usize))?;
                 if sel.count == 0 {
                     continue;
                 }

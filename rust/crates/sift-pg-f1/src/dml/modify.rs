@@ -5,7 +5,7 @@ use crate::dml::core::store_tuple_free_rs;
 use crate::dml::leaf::{SIFT_TBL_OPT_HOT_UPDATE, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::{F1Table, TombStamp};
-use crate::pg::externs::{heap_free_minimal_tuple, sift_r3_host_rel_oid};
+use crate::pg::externs::heap_free_minimal_tuple;
 use crate::table::am::leaf::detoast_slot_tuple_rs;
 use crate::table::am::wal::{check_publication_res, log_change};
 use crate::table::common::{
@@ -24,6 +24,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 use sift_pg_col::host::types::SIFT_TOMB_DELETE;
 use sift_pg_sys::pg::{ItemPointerSet, MinimalTupleData, TM_FailureData, TupleTableSlot};
 use sift_table_f1::core_gscan_engine::{
@@ -240,7 +241,7 @@ fn update(
     unsafe {
         let pg_slot = &mut *ptr::from_mut(slot).cast::<TupleTableSlot>();
         ItemPointerSet(&mut pg_slot.tts_tid, tid.block(), tid.ip_posid);
-        pg_slot.tts_tableOid = sift_r3_host_rel_oid(t.rel());
+        pg_slot.tts_tableOid = (*t.rel()).oid();
     }
     check_conflict(t)?;
     host::count_update(t.rel(), hot, false)?;

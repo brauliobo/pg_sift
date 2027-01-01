@@ -71,7 +71,7 @@ pub(crate) fn wbuf_arena_put_impl(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_wbuf_arena_put(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     seg_gen: u64,
     tid: &CItemPointerData,
     xmin: u32,
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_wbuf_arena_put(
 ) -> Result<(), SiftError> {
     let (idx, bytes) = unsafe {
         (
-            index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?,
+            index.ok_or_else(|| SiftError::invalid("null index"))?,
             if len == ARENA_GONE { None } else { Some(opt_slice(vals, len)) },
         )
     };
@@ -104,12 +104,12 @@ pub unsafe fn sift_rs_wbuf_arena_full(
     *out = slot_find(&mut guard, indexoid, loc, seg_gen, false).is_some_and(|si| slot_full(&guard.slot[si], limit));
     Ok(())
 }
-pub unsafe fn sift_rs_cwbuf_arena_asked_back(index: *mut HostRel, out: &mut bool) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cwbuf_arena_asked_back(index: &HostRel, out: &mut bool) -> Result<(), SiftError> {
     let Some(a) = arena_get()? else {
         *out = false;
         return Ok(());
     };
-    let (loc, _) = rel_loc_and_oid(unsafe { &*index });
+    let (loc, _) = rel_loc_and_oid(unsafe { &*index.as_ptr() });
     let guard = a.lock();
     *out = guard.slot.iter().any(|s| s.used && s.seal_wanted && s.db == loc.db_oid && s.rel == loc.rel_number);
     Ok(())

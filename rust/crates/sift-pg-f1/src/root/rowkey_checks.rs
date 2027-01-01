@@ -273,7 +273,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
             let r_sn = pg_leaf!(RootPage; i32s_0: 3, u32s_0: dk.cid, b0: true).try_run()?;
             snap = r_sn.p1;
         }
-        let (scan, _) = begin_unique_scan(&*dk.heap, &uidx, snap.cast())?;
+        let (scan, _) = begin_unique_scan(&*dk.heap, &uidx, snap.cast::<sift_abi::HostSnap>().as_ref())?;
         let fetch = if !dead.is_null() {
             let r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap).try_run()?;
             r_fb.p1
@@ -423,9 +423,10 @@ pub(super) fn open_unique_index(
 pub(super) unsafe fn begin_unique_scan(
     heap: &sift_abi::HostRel,
     uidx: &sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let r_bs =
-        unsafe { pg_leaf!(RootPage; i32s_0: 4, p0: heap.as_ptr(), p1: uidx.as_ptr(), p2: snap, i32s_2: 1).try_run()? };
+    let r_bs = unsafe {
+        pg_leaf!(RootPage; i32s_0: 4, p0: heap.as_ptr(), p1: uidx.as_ptr(), p2: snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), i32s_2: 1).try_run()?
+    };
     Ok((r_bs.p3.cast(), r_bs.p4.cast()))
 }

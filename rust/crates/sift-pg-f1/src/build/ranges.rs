@@ -16,7 +16,7 @@ pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_i
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_ranges_cut(
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     g: *mut ColRangesC,
     leaf: c_int,
     def: *const c_void,
@@ -37,16 +37,16 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
         Ok(())
     }
 }
-unsafe fn alloc_range_arrays(cx: *mut HostMemCtx, cap: usize) -> Result<(*mut i64, *mut bool), sift_host::SiftError> {
+unsafe fn alloc_range_arrays(cx: &HostMemCtx, cap: usize) -> Result<(*mut i64, *mut bool), sift_host::SiftError> {
     unsafe {
-        let bound_p = alloc_huge_in(cx, cap * core::mem::size_of::<i64>(), false)?;
-        let single_p = alloc_huge_in(cx, cap, true)?;
+        let bound_p = alloc_huge_in(cx.as_ptr(), cap * core::mem::size_of::<i64>(), false)?;
+        let single_p = alloc_huge_in(cx.as_ptr(), cap, true)?;
         Ok((bound_p.cast::<i64>(), single_p.cast::<bool>()))
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     g: &mut ColRangesC,
     leaf: c_int,
     def: *const c_void,

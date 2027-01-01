@@ -75,15 +75,16 @@ pub unsafe fn sift_rs_colb_copy_row(
     sc: *const SiftColSchema,
     sr: &SiftColRowC,
     dst: *mut SiftColRowC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
 ) {
     unsafe {
         let dr = &mut *dst;
         let nc = sr.ncols.max(0) as usize;
         dr.tid = sr.tid;
         dr.ncols = sr.ncols;
-        dr.val = (host_alloc(mcxt, nc.max(1) * size_of::<SiftColValueC>(), 8, false)).cast::<SiftColValueC>();
-        dr.elem = (host_alloc(mcxt, nc.max(1) * size_of::<*mut SiftColValueC>(), 8, true)).cast::<*mut SiftColValueC>();
+        dr.val = (host_alloc(mcxt.as_ptr(), nc.max(1) * size_of::<SiftColValueC>(), 8, false)).cast::<SiftColValueC>();
+        dr.elem = (host_alloc(mcxt.as_ptr(), nc.max(1) * size_of::<*mut SiftColValueC>(), 8, true))
+            .cast::<*mut SiftColValueC>();
         let sr_vals = opt_slice(sr.val, nc);
         let dr_vals = opt_slice_mut(dr.val, nc);
         let sr_elems = opt_slice(sr.elem, nc);
@@ -94,7 +95,7 @@ pub unsafe fn sift_rs_colb_copy_row(
                 let sv = &sr_vals[c];
                 if def.store == SIFT_COLS_STR && !sv.isnull {
                     let len = sv.len as usize;
-                    let s = host_alloc(mcxt, len.max(1), 1, false).cast::<u8>();
+                    let s = host_alloc(mcxt.as_ptr(), len.max(1), 1, false).cast::<u8>();
                     if len > 0 {
                         sift_pg_base::guard::copy_opt(sv.as_str_ptr(), s, len);
                     }
@@ -105,7 +106,8 @@ pub unsafe fn sift_rs_colb_copy_row(
                 if !se.is_null() {
                     let pv = &sr_vals[def.parent as usize];
                     let n = if pv.isnull { 0usize } else { (pv.v as i64).max(0) as usize };
-                    let de = host_alloc(mcxt, n.max(1) * size_of::<SiftColValueC>(), 8, false).cast::<SiftColValueC>();
+                    let de = host_alloc(mcxt.as_ptr(), n.max(1) * size_of::<SiftColValueC>(), 8, false)
+                        .cast::<SiftColValueC>();
                     let de_sl = opt_slice_mut(de, n);
                     de_sl.copy_from_slice(opt_slice(se, n));
                     dr_elems[c] = de;
@@ -113,7 +115,7 @@ pub unsafe fn sift_rs_colb_copy_row(
                         for ev in de_sl {
                             if !ev.isnull {
                                 let len = ev.len as usize;
-                                let s = host_alloc(mcxt, len.max(1), 1, false).cast::<u8>();
+                                let s = host_alloc(mcxt.as_ptr(), len.max(1), 1, false).cast::<u8>();
                                 if len > 0 {
                                     sift_pg_base::guard::copy_opt(ev.as_str_ptr(), s, len);
                                 }
@@ -166,7 +168,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
 }
 pub(crate) unsafe fn sift_rs_colb_spill_batch(
     g: *const ColRangesC,
-    scx: *mut HostMemCtx,
+    scx: &HostMemCtx,
     plan: *mut sift_pg_base::sys::pg::Plan,
     chunks: *mut *mut c_void,
     files: *mut *mut c_void,
@@ -318,7 +320,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
 }
 pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
     index: &HostRel,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
 ) -> Result<f64, SiftError> {
     unsafe {
@@ -377,7 +379,7 @@ pub(super) unsafe fn check_old_segments(
                 why = Some("the index has scope segments");
                 break;
             }
-            let seg = cseg_open_impl(view.cast(), e, seg_cx)?;
+            let seg = cseg_open_impl(view.cast(), e, sift_pg_base::pg::context(seg_cx))?;
             let r = (|| -> Result<(), SiftError> {
                 if !crate::pg::pg_try_call(|| {
                     let desc = sift_pg_base::sys::pg_relation_desc(view.cast());
@@ -399,7 +401,13 @@ pub(super) unsafe fn check_old_segments(
         if why.is_none() && cr.track {
             for e in &buffers {
                 let mut ins = 0u64;
-                sift_rs_cwbuf_inserted_since(view.cast(), ptr::from_ref(e).cast(), sc, next_xid, &mut ins)?;
+                sift_rs_cwbuf_inserted_since(
+                    view.cast::<sift_abi::HostRel>().as_ref(),
+                    ptr::from_ref(e).cast(),
+                    sc,
+                    next_xid,
+                    &mut ins,
+                )?;
                 if ins > 0 {
                     why = Some("a write buffer record does not say who inserted it");
                     break;
@@ -417,7 +425,7 @@ pub(super) unsafe fn check_old_segments(
             if why.is_some() {
                 break;
             }
-            let seg = cseg_open_impl(view.cast(), e, seg_cx)?;
+            let seg = cseg_open_impl(view.cast(), e, sift_pg_base::pg::context(seg_cx))?;
             let (mut st, mut loose) = (false, false);
             let r = sift_rs_colk_streams(&mut st, &seg, 1, cr.cut, cr.ncut, &*seg_cx, &mut loose);
             let cl = cseg_close_impl(seg);

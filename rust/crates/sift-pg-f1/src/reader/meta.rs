@@ -23,6 +23,7 @@ use sift_abi::col::{
 use sift_abi::pg::NAMEDATALEN;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
 use std::collections::HashMap;
 #[derive(Default)]
@@ -204,7 +205,7 @@ pub(crate) unsafe fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<PgR
         if cx.is_null() {
             return idx_layout_build(index);
         }
-        let oid = crate::col::pg_prim::sift_cpg_rel_oid(index.as_ptr());
+        let oid = index.oid();
         let inval = inval_counter();
         if let Some(hit) = LAYOUT_MEMO.with(|cell| {
             let mut cache = cell.borrow_mut();

@@ -103,7 +103,7 @@ fn add_segment(seg: Segment<'_>, chunks: &mut [i64], dicts: &mut [i64], s: &mut 
 unsafe fn col_f1_sections_impl(
     rel: &HostRel,
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    cur_mcxt: *mut HostMemCtx,
+    cur_mcxt: &HostMemCtx,
     only_gen: i64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -217,7 +217,7 @@ unsafe fn run_sections_sql(fcinfo: *mut sift_abi::HostCallInfo, has_gen_arg: boo
             let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()).try_run()?;
             if r_nb.u32s_1 != 0 {
                 let cx = cur_mcxt();
-                col_f1_sections_impl(&rel, rsi.cast(), cx, only_gen)?;
+                col_f1_sections_impl(&rel, rsi.cast(), sift_pg_base::pg::context(cx), only_gen)?;
             }
             Ok(())
         })();

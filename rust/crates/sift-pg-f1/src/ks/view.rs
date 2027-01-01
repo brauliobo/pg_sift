@@ -129,13 +129,7 @@ impl RsKeyStore {
         }
         ptr::null_mut()
     }
-    pub(crate) unsafe fn put_cached(
-        &mut self,
-        key: RunKey,
-        dict: *mut c_void,
-        dict_mcxt: *mut HostMemCtx,
-        admitted: bool,
-    ) {
+    pub(crate) unsafe fn put_cached(&mut self, key: RunKey, dict: *mut c_void, dict_mcxt: &HostMemCtx, admitted: bool) {
         unsafe {
             sift_ks_visit(KS_VISIT_KVIEW_PUT);
             if admitted {
@@ -145,7 +139,14 @@ impl RsKeyStore {
                     cache.registered = true;
                     cache.entries.insert(
                         key,
-                        CachedRunEntry { dict, dict_mcxt, words: ptr::null_mut(), bits: 0, pins: 1, used: 0 },
+                        CachedRunEntry {
+                            dict,
+                            dict_mcxt: dict_mcxt.as_ptr(),
+                            words: ptr::null_mut(),
+                            bits: 0,
+                            pins: 1,
+                            used: 0,
+                        },
                     );
                     first
                 });
@@ -153,7 +154,7 @@ impl RsKeyStore {
                     sift_ks_cache_register();
                 }
                 self.pin = Some(key);
-                sift_cache_adopt(dict_mcxt);
+                sift_cache_adopt(dict_mcxt.as_ptr());
                 if sift_cache_commit() {
                     return;
                 }
@@ -165,10 +166,10 @@ impl RsKeyStore {
                         cache.idle.remove(pos);
                     }
                 });
-                sift_cache_adopt_in(dict_mcxt, self.view_cx);
+                sift_cache_adopt_in(dict_mcxt.as_ptr(), self.view_cx);
             }
             self.local_dict = dict;
-            self.local_mcxt = dict_mcxt;
+            self.local_mcxt = dict_mcxt.as_ptr();
             self.local_gen = key.generation;
         }
     }

@@ -114,7 +114,7 @@ fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError>
         return Ok(());
     }
     // SAFETY: the new child context supplies enough slots for the whole unit.
-    let (cx, dst) = unsafe { sift_r3_dead_entry_alloc(parent.as_ptr(), dead.len() as u32)? };
+    let (cx, dst) = unsafe { sift_r3_dead_entry_alloc(sift_pg_base::pg::context(parent.as_ptr()), dead.len() as u32)? };
     unsafe { sift_pg_base::guard::write_slice(dst, dead) };
     let rows = Rc::new(CachedRows { cx, rows: ptr::slice_from_raw_parts(dst, dead.len()) });
     let tick = crate::host::sift_cache_tick();

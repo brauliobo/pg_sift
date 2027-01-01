@@ -3,7 +3,7 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_lock_page, sift_cpg_log_maint, sift_cpg_maint_lock,
     sift_cpg_maint_unlock, sift_cpg_mcxt_current, sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_xid_state,
+    sift_cpg_rel_nblocks, sift_cpg_xid_state,
 };
 use crate::common::host_out;
 use crate::dml::tomb_dv::{CSiftDvRec, sift_dv_rekey_slots};
@@ -27,6 +27,7 @@ use sift_f1_col::maint_pick::dv_rekey_lookup;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
 use std::ffi::{c_char, c_int, c_void};
@@ -70,10 +71,10 @@ pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u
         };
         let q = crate::leaf::helpers::maintenance_index_info(relation);
         if q.8 && q.9 && pg::rows_test_no_track().3 {
-            let snap = host_out(ptr::null_mut(), |o, eb| sift_rs_col_dir_read(index, 0, false, ptr::null(), o, eb))?;
+            let snap = host_out(ptr::null_mut(), |o, eb| sift_rs_col_dir_read(&*index, 0, false, ptr::null(), o, eb))?;
             maint_use_partitions_rs(snap.cast());
             let ver = (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).version;
-            let myoid = sift_cpg_rel_oid(index);
+            let myoid = (*index).oid();
             if MAINT_PART_KB.load(core::sync::atomic::Ordering::Relaxed) != 0
                 && !(tried_idx == myoid && tried_ver == u64::from(ver))
                 && pg::run(|eb| pg::raw::dir_parts_read(index.cast(), snap.cast(), eb))?.0 == 0
@@ -336,8 +337,8 @@ pub(crate) unsafe fn run_worker_body_rs(
             Ok(pg::run(|eb| pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?.cast())
         };
         if mode == 2 || mode == 0 || mode == 1 {
-            if rebaseline_step_rs(indexoid, cx, name)? {
-                let _ = rebaseline_step_rs(indexoid, cx, name)?;
+            if rebaseline_step_rs(indexoid, sift_pg_base::pg::context(cx), name)? {
+                let _ = rebaseline_step_rs(indexoid, sift_pg_base::pg::context(cx), name)?;
             }
             if mode == 2 {
                 return Ok(());
@@ -355,7 +356,7 @@ pub(crate) unsafe fn run_worker_body_rs(
                             let (mut rd, mut sd) = (false, false);
                             let _ = sift_rs_maint_wbuf_read_due_idx(idx.cast(), &mut rd);
                             if !rd {
-                                let _ = sift_rs_maint_wbuf_share_due_idx(idx.cast(), &mut sd);
+                                let _ = sift_rs_maint_wbuf_share_due_idx(&*idx.cast::<sift_abi::HostRel>(), &mut sd);
                             }
                             if rd || sd {
                                 let mut sg = 0u64;

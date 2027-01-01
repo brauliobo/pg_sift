@@ -171,12 +171,12 @@ pub(crate) unsafe fn colb_btree_best(
     cands: &[u32],
     tuples: u64,
     participants: c_int,
-    plan_cx: *mut HostMemCtx,
+    plan_cx: &HostMemCtx,
     names: &mut String,
     price: &mut BtPricing,
 ) -> Result<Option<Box<BtPlan>>, SiftError> {
     unsafe {
-        let pcx = mcxt_create(plan_cx, c"sift_col build choice", false)?;
+        let pcx = mcxt_create(plan_cx.as_ptr(), c"sift_col build choice", false)?;
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(
             &mut mt,
@@ -294,7 +294,7 @@ pub(crate) unsafe fn colb_btree_best(
                             }
                             let sr =
                                 sim.finish(bt_blks, f64::from(participants), price.cost.seq_us, price.cost.random_us);
-                            let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
+                            let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx.as_ptr());
                             let nm_copy = sift_pg_base::guard::cstr_or_empty(btm.name).to_owned();
                             let mut out_bounds = Vec::with_capacity(bound.len());
                             for bd in &bound {
@@ -472,7 +472,7 @@ pub(crate) unsafe fn colb_btree_scan(
     b: &mut ColBuild,
     heap: &HostRel,
     info: &sift_abi::PgIndexInfo,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     btree: u32,
     rg: Option<&BtRange>,
 ) -> Result<f64, SiftError> {
@@ -497,7 +497,7 @@ pub(crate) unsafe fn colb_btree_scan(
                 rg.is_some_and(|r| r.has_hi),
                 rg.map_or(0, |r| r.hi as u64),
                 heap.as_ptr(),
-                snap,
+                snap.as_ptr(),
             )?;
             let mut feed = BtFeed {
                 scan: rsc.cast(),
@@ -556,7 +556,7 @@ pub(crate) unsafe fn colb_btree_scan(
                             blk,
                             u32::from(off),
                             heap.as_ptr(),
-                            snap,
+                            snap.as_ptr(),
                             slot.cast(),
                             info.as_ptr(),
                             estate.cast(),
@@ -569,7 +569,14 @@ pub(crate) unsafe fn colb_btree_scan(
                         let root =
                             CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: (blk & 0xFFFF) as u16, ip_posid: off };
                         let mut row = SiftColRowC::default();
-                        pg_make_row(b.r.cr, &root, vals.as_ptr(), isnull.as_ptr(), &mut row, b.tmpcxt)?;
+                        pg_make_row(
+                            b.r.cr,
+                            &root,
+                            vals.as_ptr(),
+                            isnull.as_ptr(),
+                            &mut row,
+                            sift_pg_base::pg::context(b.tmpcxt),
+                        )?;
                         let v = &*row.val.add(kleaf as usize);
                         let t = v.isnull || v.overflow;
                         let kv = if t { 0 } else { sift_rs_colb_key_of(&*kdef, v) };

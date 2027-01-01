@@ -29,9 +29,9 @@ pub(crate) unsafe fn cpg_dir_read(index: &HostRel) -> Result<CpgDirRead, SiftErr
     })
 }
 #[inline]
-pub(crate) unsafe fn cpg_palloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
+pub(crate) unsafe fn cpg_palloc_typed<T>(cx: &HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
     host_out(ptr::null_mut(), |raw, err| unsafe {
-        crate::col::pg_prim::sift_cpg_palloc(cx, count.max(1) * core::mem::size_of::<T>(), zero, raw, err)
+        crate::col::pg_prim::sift_cpg_palloc(cx.as_ptr(), count.max(1) * core::mem::size_of::<T>(), zero, raw, err)
     })
     .map(|raw| raw.cast())
 }

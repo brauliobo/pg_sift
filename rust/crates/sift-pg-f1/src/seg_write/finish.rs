@@ -387,7 +387,7 @@ pub unsafe fn sift_rs_colw_finish(w: *mut ColSegWriter, entry: *mut SiftSegEntry
         h.sections[SIFT_SEC_POSTINGS] = SiftSectionRefC { off: 0, len: sift_sw_tell(w.sw.cast()) };
         segw_write_dicts(w, &mut h.sections[SIFT_SEC_DICT])?;
         let cur = sift_r3_mcxt_current();
-        sift_r3_si_init(cur, &mut w.ktab)?;
+        sift_r3_si_init(sift_pg_base::pg::context(cur), &mut w.ktab)?;
         if let Some(kt) = w.kt.as_ref() {
             let bytes = sift_sw_tell(w.sw.cast()) as usize;
             sift_ktab_finish(kt, bytes, &mut *(&raw mut w.ktab).cast())?;

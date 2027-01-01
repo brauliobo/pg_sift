@@ -88,7 +88,13 @@ unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs) -> Result<(), Sif
             false
         };
         if use_probe {
-            let p = conn_probe_begin_on_rs(sift_cpg_mcxt_current(), rel.as_ptr().cast(), ps.btree, ps.skey, ps.snap)?;
+            let p = conn_probe_begin_on_rs(
+                sift_pg_base::pg::context(sift_cpg_mcxt_current()),
+                rel.as_ptr().cast(),
+                ps.btree,
+                ps.skey,
+                &*ps.snap,
+            )?;
             if !ps.km.is_null() {
                 conn_probe_codec_rs(&mut *p, ps.km);
             }
@@ -187,7 +193,7 @@ unsafe fn sc_key_pairs(
     idx: &HostRel,
     kn: *const c_char,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     keys: *const i64,
     nkeys: c_int,
 ) -> Result<Vec<CSiftScopePair>, SiftError> {
@@ -222,19 +228,19 @@ unsafe fn sc_key_pairs(
             sorted.sort_unstable();
             sorted.dedup();
         }
-        let mut ps = PairScanRs::new(snap, &sorted, has_keys);
+        let mut ps = PairScanRs::new(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &sorted, has_keys);
         sc_hop(heap, idx, spec.cast(), 0, &mut ps, km, ptr::null_mut())?;
         let joined = *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>());
         if !joined.is_null() {
             let run_hop = |hop: i32, scan: &mut PairScanRs| -> Result<(), SiftError> {
                 sc_hop(heap, idx, spec.cast(), hop, scan, km, ps.kma)
             };
-            let mut g = PairScanRs::new(snap, &sorted, has_keys);
+            let mut g = PairScanRs::new(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &sorted, has_keys);
             run_hop(1, &mut g)?;
             let mut vias: Vec<i64> = g.out.iter().map(|p| p.member).collect();
             vias.sort_unstable();
             vias.dedup();
-            let mut v = PairScanRs::new(snap, &vias, true);
+            let mut v = PairScanRs::new(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &vias, true);
             run_hop(2, &mut v)?;
             for vp in &v.out {
                 let lo = g.out.partition_point(|gp| gp.member < vp.key);
@@ -294,7 +300,7 @@ pub(crate) unsafe fn scope_groups_try(
     index: &HostRel,
     ord: c_int,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     keys: *const i64,
     nkeys: u32,
     n: *mut u32,
@@ -307,7 +313,7 @@ pub(crate) unsafe fn scope_groups_try(
             let sp = sc as *const SiftScopeSpecsC;
             let spec = (*sp).s[ord as usize];
             let ks = if keys.is_null() { &[] } else { crate::guard::opt_slice(keys, nkeys as usize) };
-            let mut g = PairScanRs::new(snap, ks, !keys.is_null());
+            let mut g = PairScanRs::new(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), ks, !keys.is_null());
             sc_hop(heap, index, spec.cast(), 1, &mut g, km, ptr::null_mut())?;
             let (p, uniq) = sc_pair_vals_palloc(&g.out, false)?;
             *n = uniq;
@@ -322,7 +328,7 @@ pub(crate) unsafe fn scope_members_try(
     index: &HostRel,
     key_name: *const c_char,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     n: *mut u32,
@@ -331,7 +337,7 @@ pub(crate) unsafe fn scope_members_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let pairs = sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys)?;
+            let pairs = sc_key_pairs(heap, index, key_name, km, Some(snap), keys, nkeys)?;
             let (p, uniq) = sc_pair_vals_palloc(&pairs, false)?;
             *n = uniq;
             *out = p;
@@ -345,7 +351,7 @@ pub(crate) unsafe fn scope_key_pairs_try(
     index: &HostRel,
     key_name: *const c_char,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     keys: *const i64,
     nkeys: c_int,
     n: &mut u32,

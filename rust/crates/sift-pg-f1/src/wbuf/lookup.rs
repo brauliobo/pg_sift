@@ -206,7 +206,7 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<NonNul
             return Err(invariant_err("write buffer lookup: every cached leaf is being read"));
         };
         let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
-        let cx = allocset_cache_try(parent, c"sift cache write buffer leaf")?;
+        let cx = allocset_cache_try(sift_pg_base::pg::context(parent), c"sift cache write buffer leaf")?;
         let ptr_lf = pg_alloc(cx, size_of::<WbufLeafC>(), 8, true)? as *mut WbufLeafC;
         let lfr = &mut *ptr_lf;
         lfr.cx = cx;
@@ -221,9 +221,9 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<NonNul
         Ok(lf)
     }
 }
-pub unsafe fn sift_cwbuf_lookup_forget(index: *mut HostRel) {
+pub unsafe fn sift_cwbuf_lookup_forget(index: Option<&HostRel>) {
     let to_drop: Vec<_> = unsafe {
-        let Some(idx) = index.as_ref() else { return };
+        let Some(idx) = index else { return };
         let loc = idx.locator();
         LOOKUP_CACHE
             .with(|cell| cell.borrow().leaves.iter().flatten().copied().filter(|&lf| lf.as_ref().rel == loc).collect())
@@ -356,20 +356,20 @@ fn cwbuf_lookup_ref(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_lookup(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     pred: &SiftColPredC,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     n: &mut u32,
     rows: &mut u64,
     out: &mut *mut CItemPointerData,
 ) -> Result<(), SiftError> {
     let (idx, sref, cx) = unsafe {
         (
-            index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?,
+            index.ok_or_else(|| SiftError::invalid("null index"))?,
             schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?,
-            mcxt.as_ref(),
+            mcxt,
         )
     };
     let (dst, m, r) = cwbuf_lookup_ref(idx, entry, sref, pred, cx)?;
@@ -500,13 +500,13 @@ pub(crate) fn wbuf_verify_page_ref(
     Ok(())
 }
 pub unsafe fn sift_rs_cwbuf_verify(
-    index: *mut HostRel,
+    index: &HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (idx, eref, sref) = (&*index, &*entry, &*schema);
+        let (idx, eref, sref) = (&*index.as_ptr(), &*entry, &*schema);
         wbuf_flush_for_read_impl(idx)?;
         lane_verify_try(idx, eref, wbuf_hs(u16::from(eref.format)), sref)?;
         let mut r = wbuf_open_impl(idx, eref, sref, None)?;

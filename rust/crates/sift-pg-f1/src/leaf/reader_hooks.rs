@@ -130,11 +130,14 @@ pub(crate) unsafe fn shape_test_try(
     typid: u32,
     op: c_int,
     d: usize,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     t: *mut SiftColWTestC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::col_shape_test(def.cast(), u64::from(typid), i64::from(op), d as u64, mcxt, t.cast(), err) }.0
+    unsafe {
+        pg::raw::col_shape_test(def.cast(), u64::from(typid), i64::from(op), d as u64, mcxt.as_ptr(), t.cast(), err)
+    }
+    .0
 }
 pub(crate) unsafe fn shape_apply_try(
     unit: &SiftColUnitC,
@@ -245,12 +248,12 @@ pub(crate) fn col_maint_tick_try(indexoid: u32, dirty_rows: i64) -> Result<(), s
 }
 pub(crate) unsafe fn srczone_preds_try(
     zones: *mut SiftSrcZoneTestsC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     prune: *const SiftSrcPruneC,
     nprune: c_int,
     preds: *mut SiftColPredC,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::srczone_preds(zones.cast(), mcxt, prune.cast(), i64::from(nprune), preds.cast()) }?;
+    let c = unsafe { pg::srczone_preds(zones.cast(), mcxt.as_ptr(), prune.cast(), i64::from(nprune), preds.cast()) }?;
     Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn srcfold_bounds_try(

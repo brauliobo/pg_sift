@@ -286,8 +286,8 @@ struct HybFoldState {
 pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
     spec: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
     g: *mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: Option<&HostRel>,
     stats: *mut sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
     recheck: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     recheck_arg: *mut c_void,
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
     unsafe {
         let cx = create_context(ptr::null_mut(), c"sift f1 hybrid fold", false)?;
         let in_cx = PgMcxtGuard::switch(cx);
-        let opened = open_row_fold(&*spec, &mut *g, &*heap, index.as_ref(), &mut *stats, McxtRef::from_raw(cx));
+        let opened = open_row_fold(&*spec, &mut *g, &*heap.as_ptr(), index, &mut *stats, McxtRef::from_raw(cx));
         drop(in_cx);
         let (fold, inputs) = opened?;
         let wanted = inputs.iter().filter_map(|input| input.wanted).collect();
@@ -373,10 +373,10 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_end(state: *mut sift_abi::handles::Sift
 /// The relations are open, `snap` is a live snapshot, `keys` has `nkeys` values, and `out` and `router` have a slot for each group.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_scope_key_members(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
+    heap: &HostRel,
+    rel: &HostRel,
     ord: c_int,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     key_type: u32,
     keys: *const usize,
     nkeys: c_int,
@@ -391,7 +391,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
         let groups: Vec<&[i64]> = if by_key { codes.chunks(1).collect() } else { vec![&codes] };
         let slots = opt_slice_mut(out, groups.len()).iter_mut().zip(opt_slice_mut(router, groups.len()));
         for (group, (slot, router)) in groups.into_iter().zip(slots) {
-            let pairs = scope_key_pairs(&*heap, &*rel, ord, snap.as_ref(), group)?;
+            let pairs = scope_key_pairs(&*heap.as_ptr(), &*rel.as_ptr(), ord, snap, group)?;
             let runs = || pairs.chunk_by(|a, b| a.member == b.member);
             let members: Vec<usize> = runs().map(|run| scope_key_datum(member_type, run[0].member)).collect();
             let counts: Vec<u32> = runs().map(|run| run.len() as u32).collect();

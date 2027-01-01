@@ -345,9 +345,9 @@ pub(crate) unsafe fn try_dir_reload(
             }
         }
         if !same {
-            let old_cx = switch_mcxt(cxt.as_ptr());
+            let old_cx = switch_mcxt(sift_pg_base::pg::context(cxt.as_ptr()));
             let res = try_dir_read(index, true, None);
-            switch_mcxt(old_cx);
+            switch_mcxt(sift_pg_base::pg::context(old_cx));
             let fresh = res?.into_raw();
             if !(*fresh).chain.is_null() {
                 sift_host_free((*fresh).chain);

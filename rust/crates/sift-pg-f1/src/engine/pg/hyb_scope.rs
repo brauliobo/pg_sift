@@ -353,7 +353,15 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
 ) -> *mut sift_abi::handles::SiftAggScan {
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
-            *out = sift_rs_f1_hyb_fold_begin(spec, g, heap, index, stats, recheck, recheck_arg)?;
+            *out = sift_rs_f1_hyb_fold_begin(
+                spec,
+                g,
+                &*heap,
+                index.cast::<sift_abi::HostRel>().as_ref(),
+                stats,
+                recheck,
+                recheck_arg,
+            )?;
             Ok(())
         })
     }
@@ -405,7 +413,7 @@ pub(crate) unsafe fn scope_key_pairs<'a>(
             rel,
             key,
             ptr::null_mut(),
-            snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+            (snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr)).cast::<sift_abi::HostSnap>().as_ref(),
             first,
             count,
             &mut n,
@@ -483,7 +491,19 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
 ) {
     unsafe {
         pg_result(rel, || {
-            sift_rs_f1_scope_key_members(heap, rel, ord, snap, kt, ks, nk, mt, bk, out.cast(), rt.cast())
+            sift_rs_f1_scope_key_members(
+                &*heap,
+                &*rel,
+                ord,
+                snap.cast::<sift_abi::HostSnap>().as_ref(),
+                kt,
+                ks,
+                nk,
+                mt,
+                bk,
+                out.cast(),
+                rt.cast(),
+            )
         });
     }
 }
@@ -492,7 +512,7 @@ pub(super) unsafe fn create_fold<'a>(
     name: &'static core::ffi::CStr,
     a: &mut SiftSrcFoldArgsC,
 ) -> Result<&'a SiftSrcFold, SiftError> {
-    let rfcx = unsafe { crate::root::pg_callbacks::mcxt_create_mem(cx.as_ptr(), name)? };
+    let rfcx = unsafe { crate::root::pg_callbacks::mcxt_create_mem(sift_pg_base::pg::context(cx.as_ptr()), name)? };
     let mut rfn = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 0, p0: ptr::from_mut(a), p1: rfcx);
     unsafe { rfn.try_call()? };
     Ok(unsafe { &*rfn.p2.cast() })

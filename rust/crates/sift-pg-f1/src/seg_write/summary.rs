@@ -165,7 +165,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
         let mut cdir = vec![0u64; (nsu as usize) + 1];
         let mut cubes = zero_si();
         let cur = sift_r3_mcxt_current();
-        if let Err(error) = sift_r3_si_init(cur, &mut cubes) {
+        if let Err(error) = sift_r3_si_init(sift_pg_base::pg::context(cur), &mut cubes) {
             pg_mcxt_delete(cx);
             return Err(error);
         }

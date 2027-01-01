@@ -321,7 +321,10 @@ pub(super) unsafe fn vfy_after_store(sh: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
-        cv.segcx = crate::root::pg_callbacks::mcxt_create_mem(info.cxt, c"sift_col verify segment")?;
+        cv.segcx = crate::root::pg_callbacks::mcxt_create_mem(
+            sift_pg_base::pg::context(info.cxt),
+            c"sift_col verify segment",
+        )?;
         let (segs, nsegs, _, _, _, _, _) = snap_details(info.snap)?;
         let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
         cv.scoped = slice.iter().any(|e| (e.flags & SIFT_SEG_SCOPE) != 0);
@@ -355,7 +358,7 @@ pub(super) unsafe fn vfy_step_segment(sh: *mut c_void) -> Result<(), SiftError> 
             cv.schema,
             opt_slice(cv.scope_leaf, ns),
             &scols[..ns],
-            cv.segcx,
+            sift_pg_base::pg::context(cv.segcx),
             cv.batch,
             info.seg,
             seg_at,
@@ -407,7 +410,7 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
                 core::ptr::from_mut(cv).cast(),
                 cv.index,
                 cv.schema,
-                cv.segcx,
+                sift_pg_base::pg::context(cv.segcx),
                 cv.batch,
                 opt_slice(segs, nsegs.max(0) as usize),
                 &VFY_CBS,

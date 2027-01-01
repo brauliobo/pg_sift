@@ -40,7 +40,7 @@ pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
 /// The relations of `parent` are open, and `snap` is a live snapshot.
 pub(crate) unsafe fn parent_outdates(
     parent: &StaleParent,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     stamp: &SiftConnStampC,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -74,7 +74,7 @@ pub(crate) struct FoundProof {
 pub(crate) unsafe fn found_proof(index: &sift_abi::HostRel, c: c_int) -> Result<FoundProof, SiftError> {
     unsafe {
         let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_col_dir_read(index.as_ptr(), 0, false, ptr::null(), output, err)
+            sift_rs_col_dir_read(&*index.as_ptr(), 0, false, ptr::null(), output, err)
         })?;
         let mut nsegs: c_int = 0;
         let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
@@ -87,7 +87,7 @@ pub(crate) unsafe fn found_proof(index: &sift_abi::HostRel, c: c_int) -> Result<
         }
         let cur = sift_r3_mcxt_current();
         for entry in segments.iter().filter(|entry| entry.kind == SIFT_SEG_IMMUTABLE) {
-            let seg: *mut SiftColSegmentC = cseg_open_impl(index.as_ptr(), entry, cur)?;
+            let seg: *mut SiftColSegmentC = cseg_open_impl(index.as_ptr(), entry, sift_pg_base::pg::context(cur))?;
             let stamp = if c < (*seg).nconn { (*seg).conn[c as usize] } else { SiftConnStampC::default() };
             cseg_close_impl(seg)?;
             proof.clean &= (stamp.reserved & SIFT_CONN_STAMP_CLEAN) != 0;

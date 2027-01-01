@@ -66,11 +66,11 @@ pub(crate) fn sift_r3_dead_cache_init() -> Result<*mut HostMemCtx, sift_host::Si
     Ok(c as *mut HostMemCtx)
 }
 pub(crate) unsafe fn sift_r3_dead_entry_alloc(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     n: u32,
 ) -> Result<(*mut HostMemCtx, *mut u64), sift_host::SiftError> {
     // SAFETY: caller passes valid parent memory context.
-    let (cx, buf) = unsafe { pg::dead_entry_create(parent.cast(), u64::from(n)) }?;
+    let (cx, buf) = unsafe { pg::dead_entry_create(parent.as_ptr().cast(), u64::from(n)) }?;
     Ok((core::ptr::with_exposed_provenance_mut::<HostMemCtx>(cx as usize), buf.cast()))
 }
 pub(crate) fn sift_r3_live_ndead(seg: Segment<'_>) -> Result<u64, sift_host::SiftError> {
@@ -284,9 +284,9 @@ pub(crate) fn sift_r3_dir_read(
     };
     Ok(snap.into_raw().cast())
 }
-pub(crate) unsafe fn sift_r3_dir_copy(snap: *const sift_abi::HostSnap) -> Result<*mut c_void, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_dir_copy(snap: &sift_abi::HostSnap) -> Result<*mut c_void, sift_host::SiftError> {
     // SAFETY: caller passes valid directory snapshot pointer.
-    Ok(unsafe { pg::dir_copy(snap.cast()) }?.cast())
+    Ok(unsafe { pg::dir_copy(snap.as_ptr().cast()) }?.cast())
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_dir_segs(snap: *const CSiftDirSnapshot, nsegs_out: &mut c_int) -> *mut SiftSegEntry {

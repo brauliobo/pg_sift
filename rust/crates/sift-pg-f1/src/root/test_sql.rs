@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                 if which == 0 && (e.flags & SIFT_SEG_BYKEY) == 0 {
                     continue;
                 }
-                with_open_seg(index, e, mcxt, |seg| {
+                with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), e, sift_pg_base::pg::context(mcxt), |seg| {
                     match which {
                         0 => {
                             let (mut lo, mut hi) = (i64::MAX, i64::MIN);
@@ -287,19 +287,24 @@ pub unsafe fn sift_rs_test_part_bounds(
             }
             let (mut from_lo, mut below_next) = (true, true);
             for e in pk.first..(pk.first + pk.n) {
-                with_open_seg(index.as_ptr(), segs.add(e as usize), mcxt, |seg| {
-                    let mut ok2 = false;
-                    let ok1 = host_out(false, |ok1, eb| rows_within(seg.as_ptr(), &lo, ptr::null(), ok1, eb))?;
-                    (host_result!(rows_within(
-                        seg.as_ptr(),
-                        ptr::null(),
-                        if has_next { &next } else { ptr::null() },
-                        &mut ok2
-                    )))?;
-                    from_lo &= ok1;
-                    below_next &= ok2;
-                    Ok(())
-                })?;
+                with_open_seg(
+                    index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    segs.add(e as usize),
+                    sift_pg_base::pg::context(mcxt),
+                    |seg| {
+                        let mut ok2 = false;
+                        let ok1 = host_out(false, |ok1, eb| rows_within(seg.as_ptr(), &lo, ptr::null(), ok1, eb))?;
+                        (host_result!(rows_within(
+                            seg.as_ptr(),
+                            ptr::null(),
+                            if has_next { &next } else { ptr::null() },
+                            &mut ok2
+                        )))?;
+                        from_lo &= ok1;
+                        below_next &= ok2;
+                        Ok(())
+                    },
+                )?;
             }
             let mut text = String::new();
             for c in 0..(SIFT_BOUND_COMPS as u32) {

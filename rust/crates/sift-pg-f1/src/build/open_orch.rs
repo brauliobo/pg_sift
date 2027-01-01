@@ -178,15 +178,24 @@ unsafe fn next_gen(env: &BuildWriterEnvC) -> Result<u64, SiftError> {
 }
 unsafe fn open_writer(
     env: &BuildWriterEnvC,
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     budget: usize,
     keyed: bool,
     format: c_int,
 ) -> Result<(*mut ColSegWriter, *mut HostMemCtx), SiftError> {
     unsafe {
-        let wcxt = create_context(parent, c"sift_col build segment", false)?;
+        let wcxt = create_context(parent.as_ptr(), c"sift_col build segment", false)?;
         let seg_gen = next_gen(env)?;
-        let w = begin_colw_gen(env.wt, seg_gen, env.schema, env.policy, format, wcxt, budget, env.fill)?;
+        let w = begin_colw_gen(
+            env.wt,
+            seg_gen,
+            env.schema,
+            env.policy,
+            format,
+            sift_pg_base::pg::context(wcxt),
+            budget,
+            env.fill,
+        )?;
         sift_colw_set_index_rows(w, env.total_rows);
         sift_rs_colw_set_preagg(w, env.pagg)?;
         if keyed {
@@ -195,7 +204,7 @@ unsafe fn open_writer(
         Ok((w, wcxt))
     }
 }
-unsafe fn finish_writer(env: &BuildWriterEnvC, w: *mut ColSegWriter, wcxt: *mut HostMemCtx) -> Result<(), SiftError> {
+unsafe fn finish_writer(env: &BuildWriterEnvC, w: *mut ColSegWriter, wcxt: &HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::host_result!((env.room_cb)(env.room_ctx, 1))?;
         if let Some(cb) = env.peak_cb {
@@ -208,7 +217,7 @@ unsafe fn finish_writer(env: &BuildWriterEnvC, w: *mut ColSegWriter, wcxt: *mut 
         if let Some(cb) = env.peak_cb {
             cb();
         }
-        host_mcxt_delete(wcxt)
+        host_mcxt_delete(wcxt.as_ptr())
     }
 }
 pub(crate) fn sift_rs_colb_make_room(env: &BuildWriterEnvC) -> Result<(), SiftError> {
@@ -242,7 +251,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 for i in 0..n {
                     let ent = *(*env.segs).add(pick[i] as usize);
                     in_ents[i].write(ent);
-                    let sp = cseg_open_impl(env.index, in_ents[i].as_ptr(), cx)?;
+                    let sp = cseg_open_impl(env.index, in_ents[i].as_ptr(), sift_pg_base::pg::context(cx))?;
                     segs[i] = sp;
                     opened = i + 1;
                     let mut next: c_int = 0;
@@ -255,7 +264,16 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 }
                 let fmt = sift_col_format_minor.load(Ordering::Relaxed);
                 let seg_gen = next_gen(env)?;
-                let w = begin_colw_gen(env.wt, seg_gen, env.schema, env.policy, fmt, cx, env.budget, env.fill)?;
+                let w = begin_colw_gen(
+                    env.wt,
+                    seg_gen,
+                    env.schema,
+                    env.policy,
+                    fmt,
+                    sift_pg_base::pg::context(cx),
+                    env.budget,
+                    env.fill,
+                )?;
                 sift_rs_colw_set_preagg(w, env.pagg)?;
                 sift_colw_set_index_rows(w, env.total_rows);
                 sift_rs_colw_set_keyed(w, env.aim, env.cut, env.ncut)?;
@@ -363,7 +381,7 @@ pub struct ColOpenRs {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_open_plan(
-    cxt: *mut HostMemCtx,
+    cxt: &HostMemCtx,
     sc: *const SiftColSchema,
     budget: usize,
     entries: u64,
@@ -416,10 +434,15 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         let gn = g.n.max(0) as usize;
         let (mut ucx, mut xcx) = (ptr::null_mut(), ptr::null_mut());
         let pcx = host_out(ptr::null_mut(), |pcx, eb| {
-            sift_cpg_mcxt_create(cxt, c"sift_col build open units".as_ptr(), true, pcx, eb)
+            sift_cpg_mcxt_create(cxt.as_ptr(), c"sift_col build open units".as_ptr(), true, pcx, eb)
         })?;
-        (host_result!(sift_cpg_mcxt_create(cxt, c"sift_col build unit cut".as_ptr(), false, &mut ucx)))?;
-        (host_result!(sift_cpg_mcxt_create(cxt, c"sift_col build open unit decoded".as_ptr(), true, &mut xcx)))?;
+        (host_result!(sift_cpg_mcxt_create(cxt.as_ptr(), c"sift_col build unit cut".as_ptr(), false, &mut ucx)))?;
+        (host_result!(sift_cpg_mcxt_create(
+            cxt.as_ptr(),
+            c"sift_col build open unit decoded".as_ptr(),
+            true,
+            &mut xcx
+        )))?;
         let block = (cap / (gn.max(1) * 2)).clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
         let o = Box::new(ColOpenRs {
             g,
@@ -467,7 +490,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         o.bytes[i] = cur;
         if o.w.is_null() {
             let fmt = sift_col_format_minor.load(Ordering::Relaxed);
-            let (w, wcxt) = open_writer(env, env.cxt, o.wbudget, true, fmt)?;
+            let (w, wcxt) = open_writer(env, sift_pg_base::pg::context(env.cxt), o.wbudget, true, fmt)?;
             sift_rs_colw_set_arrival(w)?;
             o.w = w;
             o.wcxt = wcxt;
@@ -523,7 +546,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         o.cx[i] = ptr::null_mut();
         o.nrows[i] = 0;
         if sift_colw_full(o.w) {
-            finish_writer(env, o.w, o.wcxt)?;
+            finish_writer(env, o.w, sift_pg_base::pg::context(o.wcxt))?;
             *env.lvl.add((*env.nsegs - 1) as usize) = 0;
             o.w = ptr::null_mut();
             make_room_inner(env)?;
@@ -578,7 +601,7 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
     o: *mut ColOpenRs,
     batches: *const *mut SiftColBatchC,
     nbatches: c_int,
-    heldcxt: *mut HostMemCtx,
+    heldcxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         let (e, or) = (&*env, &mut *o);
@@ -595,7 +618,7 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
             Ok(())
         })();
         step?;
-        host_mcxt_reset(heldcxt)
+        host_mcxt_reset(heldcxt.as_ptr())
     }
 }
 pub(crate) unsafe fn sift_rs_colb_open_finish(env: &BuildWriterEnvC, o: *mut ColOpenRs) -> Result<(), SiftError> {
@@ -616,7 +639,7 @@ pub(crate) unsafe fn sift_rs_colb_open_finish(env: &BuildWriterEnvC, o: *mut Col
             }
         }
         if !ob.w.is_null() {
-            finish_writer(e, ob.w, ob.wcxt)?;
+            finish_writer(e, ob.w, sift_pg_base::pg::context(ob.wcxt))?;
             *e.lvl.add((*e.nsegs - 1) as usize) = 0;
         }
         #[cfg(feature = "testing")]

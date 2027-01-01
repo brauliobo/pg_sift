@@ -84,18 +84,18 @@ fn put_chunk(file: *mut c_void, data: *const u8, len: u32) -> Result<(), SiftErr
     }
 }
 fn create_spool_inner(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     plan: *mut SiftChunkPlanRs,
     counted: bool,
 ) -> Result<*mut SiftChunkSpoolRs, SiftError> {
     unsafe {
         let (mut data, mut file) = (ptr::null_mut(), ptr::null_mut());
         let cxt = host_out(ptr::null_mut(), |cxt, eb| {
-            sift_cpg_mcxt_create(parent, c"sift_col spool".as_ptr(), true, cxt, eb)
+            sift_cpg_mcxt_create(parent.as_ptr(), c"sift_col spool".as_ptr(), true, cxt, eb)
         })?;
         sift_pg_base::host_result!(sift_cpg_mcxt_create(cxt, c"sift_col spool chunks".as_ptr(), false, &mut data))?;
         if !counted {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent.as_ptr());
             let res = sift_pg_base::host_result!(sift_cpg_buffile_create(false, &mut file));
             drop(_old_mcxt);
             res?;
@@ -432,7 +432,7 @@ impl ColSpoolHost for PlanHostDirect {
     fn measure_memory(&mut self, probe_n: u32) -> Result<(usize, f64), SiftError> {
         unsafe {
             let cur = sift_cpg_mcxt_current();
-            let sp = create_spool_inner(cur, self.plan, true)?;
+            let sp = create_spool_inner(sift_pg_base::pg::context(cur), self.plan, true)?;
             let res = (|| -> Result<(usize, f64), SiftError> {
                 let s = &mut *sp;
                 SpoolIo(s).open_batch_raw(0)?;
@@ -463,7 +463,7 @@ impl ColSpoolHost for PlanHostDirect {
             pr.mem_cap = mem_cap;
             pr.dict_cap = dict_cap;
             let cur = sift_cpg_mcxt_current();
-            let sp = create_spool_inner(cur, self.plan, true)?;
+            let sp = create_spool_inner(sift_pg_base::pg::context(cur), self.plan, true)?;
             let res = (|| -> Result<u64, SiftError> {
                 let s = &mut *sp;
                 s.cur_ref = self.rref;
@@ -583,7 +583,7 @@ pub(crate) unsafe fn sift_rs_chunkplan_layer(p: *const c_void) -> *const c_char 
     }
 }
 pub(crate) unsafe fn sift_rs_chunkspool_create(
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     plan: *mut sift_pg_base::sys::pg::Plan,
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {

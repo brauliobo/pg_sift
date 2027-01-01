@@ -385,7 +385,13 @@ pub(crate) fn track_segment_inserted(index: &HostRel, e: &SiftSegEntry, xmin: u3
         let rcr = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()? };
         let mut ins = 0u64;
         unsafe {
-            sift_rs_cwbuf_inserted_since(index.as_ptr(), seg.cast(), rcr.p3.cast(), xmin, &mut ins)?;
+            sift_rs_cwbuf_inserted_since(
+                index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                seg.cast(),
+                rcr.p3.cast(),
+                xmin,
+                &mut ins,
+            )?;
         }
         return Ok(ins);
     }

@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
 pub(crate) unsafe fn sift_rs_maint_mostly_dead(
     index: &HostRel,
     e: *const SiftSegEntry,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     dead_rewrite_pct: c_int,
     out_dead: &mut bool,
 ) -> Result<(), SiftError> {
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
             return Ok(());
         }
         let mut dead = false;
-        with_open_seg(index, ent, mcxt, |seg| {
+        with_open_seg(index.cast::<sift_abi::HostRel>().as_ref(), ent, mcxt, |seg| {
             let live = live_rows(seg)?;
             dead = if dead_rewrite_pct != 0 {
                 live.saturating_mul(100) < ent.ndocs.saturating_mul((100 - dead_rewrite_pct) as u64)

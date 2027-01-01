@@ -361,7 +361,7 @@ fn cwbuf_append_ref(
     Ok(crossed)
 }
 pub unsafe fn sift_rs_cwbuf_append(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     h: *mut SiftCWbufHintC,
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
@@ -371,7 +371,7 @@ pub unsafe fn sift_rs_cwbuf_append(
 ) -> Result<(), SiftError> {
     let (idx, href, sref, rref, out_ref) = unsafe {
         (
-            index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?,
+            index.ok_or_else(|| SiftError::invalid("null index"))?,
             h.as_mut().ok_or_else(|| SiftError::invalid("null hint"))?,
             schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?,
             row.as_ref().ok_or_else(|| SiftError::invalid("null row"))?,

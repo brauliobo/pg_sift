@@ -274,7 +274,13 @@ pub(crate) unsafe fn dv_settle_begin_rs(relation: &HostRel) -> Result<*mut DvSet
             let _old_mcxt = PgMcxtGuard::switch(cxt);
             cpg_dir_read(relation)?
         };
-        let rs = sift_rs_dv_settle_new(relation, cxt, segcx, segs, nsegs);
+        let rs = sift_rs_dv_settle_new(
+            relation,
+            sift_pg_base::pg::context(cxt),
+            sift_pg_base::pg::context(segcx),
+            segs,
+            nsegs,
+        );
         let rec = crate::common::pg_alloc_aligned(cxt, SIFT_DV_REC_BYTES, 8, true)?;
         *st_p = DvSettleC { index, cxt, segcx, rs, rec };
         Ok(st_p)
@@ -477,7 +483,7 @@ impl Drop for CloseTableGuard {
 }
 pub(super) unsafe fn rebaseline_step_rs(
     indexoid: u32,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     name: *mut *const c_char,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -492,7 +498,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                     let _idx_guard = CloseIndexGuard(index.cast());
                     let qc = pg::index_state(index);
                     let mut eb = SiftErrBuf::default();
-                    let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, &mut eb);
+                    let (_, dup) = pg::raw::memory_context_strdup(cx.as_ptr().cast(), qc.3, &mut eb);
                     *name = dup as *const c_char;
                     let ready = qc.1
                         && pg::index_ready(index) != 0
@@ -504,7 +510,11 @@ pub(super) unsafe fn rebaseline_step_rs(
                             host_out(ptr::null_mut(), |h, eb| sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, h, eb))?;
                         let _heap_guard = CloseTableGuard(heap);
                         let mut rable = false;
-                        let _ = sift_rs_col_track_rearmable(index.cast(), heap, &mut rable);
+                        let _ = sift_rs_col_track_rearmable(
+                            index.cast::<sift_abi::HostRel>().as_ref(),
+                            heap.cast::<sift_abi::HostRel>().as_ref(),
+                            &mut rable,
+                        );
                         let mut done = false;
                         if rable {
                             let (_, lkc) = pg::raw::conditional_lock_relation_oid(
@@ -514,7 +524,11 @@ pub(super) unsafe fn rebaseline_step_rs(
                             );
                             if lkc != 0 {
                                 let _ = pg::raw::active_snapshot_set(false, &mut eb);
-                                let _ = sift_rs_col_track_rearm(index.cast(), heap, &mut rearmed);
+                                let _ = sift_rs_col_track_rearm(
+                                    index.cast::<sift_abi::HostRel>().as_ref(),
+                                    heap.cast::<sift_abi::HostRel>().as_ref(),
+                                    &mut rearmed,
+                                );
                                 done = rearmed;
                                 let _ = pg::raw::pop_active_snapshot(&mut eb).0;
                                 if rearmed {

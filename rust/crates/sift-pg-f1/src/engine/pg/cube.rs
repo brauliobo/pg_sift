@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = sift_rs_f1_cube_begin(&*a, scan, cx)?;
+            out = sift_rs_f1_cube_begin(&*a, scan, cx.cast::<sift_abi::HostMemCtx>().as_ref())?;
             Ok(())
         });
     }
@@ -397,7 +397,13 @@ pub unsafe extern "C" fn sift_f1_ktab_begin(
             let rd = sift_f1_reader_of((*a).is_table);
             let caps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
                 .try_run()?;
-            out = sift_rs_f1_ktab_begin(ScanStats::new((*a).stats), cx, cube, caps.b1, ktab_offer)?;
+            out = sift_rs_f1_ktab_begin(
+                ScanStats::new((*a).stats),
+                sift_pg_base::pg::context(cx),
+                cube,
+                caps.b1,
+                ktab_offer,
+            )?;
             Ok(())
         });
     }
@@ -412,7 +418,7 @@ pub unsafe extern "C" fn sift_f1_dict_count_begin(
     let mut out = next;
     unsafe {
         pg_global::result(|| {
-            out = sift_rs_f1_dict_count_begin(&*a, scan, cx, next)?;
+            out = sift_rs_f1_dict_count_begin(&*a, scan, sift_pg_base::pg::context(cx), next)?;
             Ok(())
         });
     }
@@ -458,7 +464,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     quals,
                     estate: ptr::null_mut(),
                 };
-                let sink = sift_rs_f1_cube_begin(&a, ptr::null(), cur_mcxt())?;
+                let sink = sift_rs_f1_cube_begin(&a, ptr::null(), cur_mcxt().cast::<sift_abi::HostMemCtx>().as_ref())?;
                 let cov = if sink.is_null() {
                     0.0
                 } else {

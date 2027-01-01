@@ -98,7 +98,7 @@ pub(super) fn init_writer_sub_tracker(
     name: &'static core::ffi::CStr,
 ) -> Result<SiftMemTrackerC, SiftError> {
     sift_pg_base::guard::host_out(SiftMemTrackerC::default(), |output, eb| unsafe {
-        sift_r3_mem_init_sub(output, name.as_ptr(), w.scxt, w.tracker.budget, eb)
+        sift_r3_mem_init_sub(output, name.as_ptr(), sift_pg_base::pg::context(w.scxt), w.tracker.budget, eb)
     })
 }
 fn add_points(w: &mut ColSegWriter, b: &SiftColBatchC, cols: &[SiftCPaggColC]) -> Result<(), SiftError> {

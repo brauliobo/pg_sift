@@ -27,7 +27,7 @@ pub unsafe fn sift_rs_colw_begin(
     schema: *const SiftColSchema,
     pol: *const SiftCcPolicyC,
     format: c_int,
-    parent: *mut HostMemCtx,
+    parent: &HostMemCtx,
     budget: usize,
     out: *mut *mut ColSegWriter,
 ) -> Result<(), SiftError> {
@@ -35,14 +35,14 @@ pub unsafe fn sift_rs_colw_begin(
         if schema.is_null() || out.is_null() {
             return Err(invalid_err("sift_colw_begin: null argument"));
         }
-        let mcxt = create_context(parent, c"sift col segment writer", true)?;
+        let mcxt = create_context(parent.as_ptr(), c"sift col segment writer", true)?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut ColSegWriter, SiftError> {
             sift_host_pin_heap();
             let s = &*schema;
             let ncols = s.ncols();
             let mut tracker = host_out(SiftMemTrackerC::default(), |tracker, eb| {
-                sift_r3_mem_init_sub(tracker, c"col_writer".as_ptr(), mcxt, budget, eb)
+                sift_r3_mem_init_sub(tracker, c"col_writer".as_ptr(), sift_pg_base::pg::context(mcxt), budget, eb)
             })?;
             let mut scxt = ptr::null_mut();
             let mut dcxt = ptr::null_mut();
@@ -100,7 +100,7 @@ pub unsafe fn sift_rs_colw_begin(
                 )
             };
             let mut sis = [zero_si(); 6];
-            super::init_si_array(mcxt, &mut sis)?;
+            super::init_si_array(sift_pg_base::pg::context(mcxt), &mut sis)?;
             let [vblob, cube, ecube, xcube, xecube, buf] = sis;
             sift_r3_mem_rebase(&mut tracker)?;
             let pagg: SiftCPaggSpecC = FromZeros::new_zeroed();

@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_colk_streams(
     }
 }
 pub unsafe fn sift_rs_colk_recorded(
-    index: *mut HostRel,
+    index: &HostRel,
     sel: *const SiftSegEntry,
     n: c_int,
     out: &mut bool,
@@ -206,12 +206,12 @@ pub unsafe fn sift_rs_colk_recorded(
     unsafe {
         let _f = || {
             let mut cut = [0; SIFT_COL_CUT_MAX];
-            let ncut = sift_r3_ord_index_cut(&*index, cut.as_mut_ptr())?;
+            let ncut = sift_r3_ord_index_cut(&*index.as_ptr(), cut.as_mut_ptr())?;
             let cur = sift_r3_mcxt_current();
             let cx = PgMemCtx::small(McxtRef::from_raw(cur), c"sift_col merge cut")?;
             let cut_sl = &cut[..(ncut as usize)];
             for i in 0..(n as usize) {
-                let seg = cseg_open_impl(index, sel.add(i), cx.mcxt().as_ptr())?;
+                let seg = cseg_open_impl(index.as_ptr(), sel.add(i), sift_pg_base::pg::context(cx.mcxt().as_ptr()))?;
                 let ok = cseg_cut_order(&*seg, cut_sl) == CutOrder::Yes;
                 cseg_close_impl(seg)?;
                 if !ok {

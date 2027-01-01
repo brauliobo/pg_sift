@@ -86,7 +86,7 @@ pub(crate) unsafe fn scan_view_load_impl(
         let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
         let dir = host_out(ptr::null_mut(), |output, err| {
             crate::seg::core_exports::sift_rs_col_dir_read(
-                index.as_ptr(),
+                sift_pg_base::pg::held(index.as_ptr()),
                 if keys.is_null() { 0 } else { 2 },
                 scope,
                 keys.cast(),
@@ -155,7 +155,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
                 schema,
                 dirver,
                 keys,
-                mcxt,
+                mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
                 &mut n,
                 tok_ptr,
                 &mut stamp,

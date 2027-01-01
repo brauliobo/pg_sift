@@ -139,9 +139,9 @@ impl ElementScan {
 ///
 /// # Safety
 /// `rel` is an open Format 1 relation.
-pub unsafe fn elements_stored(rel: *mut HostRel, is_table: bool, spec: &SiftF1ElemSpecC) -> Result<bool, SiftError> {
+pub unsafe fn elements_stored(rel: &HostRel, is_table: bool, spec: &SiftF1ElemSpecC) -> Result<bool, SiftError> {
     // SAFETY: the layout of an open relation lives as long as the relation.
-    unsafe { Ok(elements_in_layout(&*rd_layout_try(reader_for(is_table), rel)?, spec)) }
+    unsafe { Ok(elements_in_layout(&*rd_layout_try(reader_for(is_table), rel.as_ptr())?, spec)) }
 }
 
 /// The input column that a Format 1 scan reads for `col`.

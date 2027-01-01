@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
     unit: &SiftColUnitC,
     col: c_int,
     r: *const SiftColRangeC,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
     rows: *mut u64,
     read_bms: *mut *mut c_void,
     out: *mut bool,
@@ -370,7 +370,8 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                     for u in 0..nsb {
                         if !*exact.add(u as usize) {
                             *read_bms =
-                                pg::bitmap_insert(cx, (*read_bms).cast(), i64::from(cseg_unit_sb(seg, u)))?.cast();
+                                pg::bitmap_insert(cx.as_ptr(), (*read_bms).cast(), i64::from(cseg_unit_sb(seg, u)))?
+                                    .cast();
                         }
                     }
                     *rows = cnt;

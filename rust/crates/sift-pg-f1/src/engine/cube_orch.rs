@@ -342,11 +342,11 @@ fn needed_measures(aggs: &[CubeAggregate], key_leaf: c_int) -> Option<SiftSrcRol
 pub(crate) unsafe fn sift_rs_f1_cube_begin(
     a: &crate::engine::pg::cal_key::SiftSrcFoldArgsC,
     scan: *const crate::abi::ws::SiftF1ScanC,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
 ) -> Result<*mut SiftF1UnitSinkC, SiftError> {
     unsafe {
         let Some(CubeBinding { offer, group, stats, cal_key, key_leaf, key_text, distinct, aggs, preds, nprune }) =
-            bind_cube(a, scan.as_ref(), McxtRef::from_raw(cx))?
+            bind_cube(a, scan.as_ref(), McxtRef::from_raw(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr())))?
         else {
             return Ok(ptr::null_mut());
         };
@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
             preds,
             nprune,
             need,
-            scratch: Scratch::new(cx, c"sift f1 cube sketches")?,
+            scratch: Scratch::new(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), c"sift f1 cube sketches")?,
             keys: VectorBatch::new(),
             values: VectorBatch::new(),
         };

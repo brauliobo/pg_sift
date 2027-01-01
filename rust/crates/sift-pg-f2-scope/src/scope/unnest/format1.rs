@@ -97,7 +97,7 @@ impl Format1Source {
         for group in groups {
             let spec = elem_spec(group);
             // SAFETY: `new` took an open Format 1 relation.
-            let stored = unsafe { elements_stored(self.host, is_table, &spec)? };
+            let stored = unsafe { elements_stored(&*self.host, is_table, &spec)? };
             self.slots.push(stored.then_some(self.elems.len()));
             if stored {
                 self.elems.push(spec);

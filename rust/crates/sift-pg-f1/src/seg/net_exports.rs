@@ -70,8 +70,8 @@ pub(crate) fn net_build(seg: Segment<'_>) -> Result<*mut StringInfoDataC, SiftEr
         let cur = sift_r3_mcxt_current();
         let cx = create_context(cur, c"sift_col net unit", false)?;
         let init_res = (|| -> Result<(), SiftError> {
-            sift_r3_si_init(cur, &mut cube)?;
-            sift_r3_si_init(cur, &mut ecube)?;
+            sift_r3_si_init(sift_pg_base::pg::context(cur), &mut cube)?;
+            sift_r3_si_init(sift_pg_base::pg::context(cur), &mut ecube)?;
             Ok(())
         })();
         if let Err(e) = init_res {
@@ -182,8 +182,8 @@ pub(crate) fn net_verify(seg: Segment<'_>) -> Result<(), SiftError> {
     // SAFETY: backend thread initializes and frees scratch StringInfos.
     unsafe {
         let cur = sift_r3_mcxt_current();
-        sift_r3_si_init(cur, &mut cube)?;
-        if let Err(error) = sift_r3_si_init(cur, &mut ecube) {
+        sift_r3_si_init(sift_pg_base::pg::context(cur), &mut cube)?;
+        if let Err(error) = sift_r3_si_init(sift_pg_base::pg::context(cur), &mut ecube) {
             host_free(cube.data);
             return Err(error);
         }

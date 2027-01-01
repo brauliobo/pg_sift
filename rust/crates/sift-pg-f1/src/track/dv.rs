@@ -188,7 +188,8 @@ impl SiftColDeadRs {
                 SIFT_COL_DEAD_SEGMENTS.fetch_add(1, Ordering::Relaxed);
                 found.seg_gen = s.seg_gen;
                 let (find_res, close_res) = unsafe {
-                    let seg: *mut SiftColSegmentC = cseg_open_impl(self.index, s.entry_ptr(), tmp_mcxt.as_ptr())?;
+                    let seg: *mut SiftColSegmentC =
+                        cseg_open_impl(self.index, s.entry_ptr(), sift_pg_base::pg::context(tmp_mcxt.as_ptr()))?;
                     let fr = find_live(
                         Segment::from_raw(seg),
                         keys,
@@ -293,15 +294,15 @@ impl SiftColDeadRs {
     }
 }
 pub unsafe fn sift_rs_col_dead_begin(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     log: *mut HostF1Log,
-    old_rel: *mut HostRel,
+    old_rel: Option<&HostRel>,
     out: &mut *mut SiftColDeadRs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let idx_r = index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?;
+        let idx_r = index.ok_or_else(|| SiftError::invalid("null index"))?;
         let log_r = log.as_ref().ok_or_else(|| SiftError::invalid("null log"))?;
-        let old_r = old_rel.as_ref().ok_or_else(|| SiftError::invalid("null old_rel"))?;
+        let old_r = old_rel.ok_or_else(|| SiftError::invalid("null old_rel"))?;
         let init = dv_init(idx_r, old_r)?;
         let cxt_raw = crate::leaf::helpers::create_context(
             sift_pg_agg_exec::sift_host_current_mcxt(),

@@ -29,7 +29,7 @@ pub unsafe extern "C" fn sift_rs_cseg_open(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let p = cseg_open_impl(index, entry, mcxt)?;
+            let p = cseg_open_impl(index, entry, sift_pg_base::pg::context(mcxt))?;
             *out = p;
             Ok(())
         };
@@ -105,17 +105,17 @@ pub unsafe fn sift_cseg_dir_units(dir: *const SiftDirSnapshot) -> u64 {
     }
     units
 }
-pub unsafe fn sift_col_dir_family(snap: *mut sift_abi::HostSnap, scope: bool) {
+pub unsafe fn sift_col_dir_family(snap: &sift_abi::HostSnap, scope: bool) {
     unsafe {
         let mut nsegs: c_int = 0;
-        let segs_ptr = sift_r3_dir_segs(snap.cast(), &mut nsegs);
+        let segs_ptr = sift_r3_dir_segs(snap.as_ptr().cast(), &mut nsegs);
         let segs_sl = opt_slice_mut(segs_ptr, nsegs.max(0) as usize);
         let out = sift_pg_base::guard::retain_prefix(segs_sl, |e| seg_is_scope(e) == scope);
-        sift_r3_dir_set_nsegs(snap.cast(), out as c_int);
+        sift_r3_dir_set_nsegs(snap.as_ptr().cast(), out as c_int);
     }
 }
 pub unsafe fn sift_rs_col_dir_read(
-    index: *mut HostRel,
+    index: &HostRel,
     kind: c_int,
     scope: bool,
     keys: *const c_void,
@@ -124,11 +124,11 @@ pub unsafe fn sift_rs_col_dir_read(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let snap = sift_r3_dir_read(&*index, kind, keys)?;
+            let snap = sift_r3_dir_read(&*index.as_ptr(), kind, keys)?;
             if kind != 2 {
-                sift_cdict_retire(index.cast(), snap.cast());
+                sift_cdict_retire(index.as_ptr().cast(), snap.cast());
             }
-            sift_col_dir_family(snap.cast(), scope);
+            sift_col_dir_family(&*snap.cast::<sift_abi::HostSnap>(), scope);
             *out = snap;
             Ok(())
         };
@@ -136,16 +136,16 @@ pub unsafe fn sift_rs_col_dir_read(
     }
 }
 pub unsafe fn sift_rs_col_dir_read_families(
-    index: *mut HostRel,
+    index: &HostRel,
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ent = sift_r3_dir_read(&*index, 1, ptr::null())?;
-        sift_cdict_retire(index.cast(), ent.cast());
-        let scp = sift_r3_dir_copy(ent.cast())?;
-        sift_col_dir_family(ent.cast(), false);
-        sift_col_dir_family(scp.cast(), true);
+        let ent = sift_r3_dir_read(&*index.as_ptr(), 1, ptr::null())?;
+        sift_cdict_retire(index.as_ptr().cast(), ent.cast());
+        let scp = sift_r3_dir_copy(&*ent.cast::<sift_abi::HostSnap>())?;
+        sift_col_dir_family(&*ent.cast::<sift_abi::HostSnap>(), false);
+        sift_col_dir_family(&*scp.cast::<sift_abi::HostSnap>(), true);
         *entity = ent;
         *scope = scp;
         Ok(())

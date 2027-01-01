@@ -318,7 +318,15 @@ pub unsafe fn sift_rs_test_wbuf_append(
                 nbusy = (cb.lock_busy)(index, &mut hint, rnd, bufs.as_mut_ptr());
             }
             let mut full = false;
-            let st = sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full);
+            let st = sift_rs_cwbuf_append(
+                index.cast::<sift_abi::HostRel>().as_ref(),
+                &mut hint,
+                sc,
+                &row,
+                INVALID_XID,
+                false,
+                &mut full,
+            );
             if nbusy > 0 {
                 (cb.unlock_busy)(bufs.as_ptr(), nbusy);
             }
@@ -352,7 +360,15 @@ pub unsafe fn sift_rs_test_wbuf_special(
             owned.val[2].v = big.as_ptr() as usize;
             owned.val[2].len = 300_000;
             let row = owned.as_row();
-            (sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full))?;
+            (sift_rs_cwbuf_append(
+                index.cast::<sift_abi::HostRel>().as_ref(),
+                &mut hint,
+                sc,
+                &row,
+                INVALID_XID,
+                false,
+                &mut full,
+            ))?;
             drop(big);
             return Ok(());
         }
@@ -362,7 +378,15 @@ pub unsafe fn sift_rs_test_wbuf_special(
         let mut owned = gen_row(&*(sc), seed, id as u64);
         let row = owned.as_row();
         (cb.set_fail_grow)(fail_after);
-        let res = sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full);
+        let res = sift_rs_cwbuf_append(
+            index.cast::<sift_abi::HostRel>().as_ref(),
+            &mut hint,
+            sc,
+            &row,
+            INVALID_XID,
+            false,
+            &mut full,
+        );
         (cb.set_fail_grow)(0);
         res
     }
@@ -388,7 +412,7 @@ pub unsafe fn sift_rs_test_wbuf_rows(
                 continue;
             }
             let mut r = ptr::null_mut();
-            (sift_rs_cwbuf_open(index, &*e, sc, mcxt, &mut r))?;
+            (sift_rs_cwbuf_open(index, &*e, sc, mcxt.cast::<sift_abi::HostMemCtx>().as_ref(), &mut r))?;
             let step = (|| -> Result<(), SiftError> {
                 loop {
                     let mut row = SiftColRowC::default();
@@ -452,14 +476,22 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     &*e,
                     sc,
                     ver,
-                    mcxt,
+                    mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
                     &mut nb,
                     ptr::null_mut(),
                     ptr::null_mut(),
                     &mut bs,
                 )?;
             } else {
-                sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)?;
+                sift_rs_cwbuf_batches(
+                    index,
+                    e,
+                    sc,
+                    mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
+                    &mut nb,
+                    ptr::null_mut(),
+                    &mut bs,
+                )?;
             }
             let mut prev_sb = 0u32;
             for (k, &b) in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize).iter().enumerate() {
@@ -547,7 +579,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                 sc,
                 snap_ver,
                 if any_range { &keys } else { ptr::null() },
-                mcxt,
+                mcxt.cast::<sift_abi::HostMemCtx>().as_ref(),
                 &mut nb,
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -640,7 +672,7 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
                     for k in 0..(next.max(0) as usize) {
                         blocks += i64::from((*ext.add(k)).nblocks);
                     }
-                    (sift_rs_cwbuf_verify(index, e, sc, &mut live))?;
+                    (sift_rs_cwbuf_verify(&*index, e, sc, &mut live))?;
                     let lanes = (cb.lanes_used)(index, e);
                     let kname = if e.kind == SIFT_SEG_WBUF_OPEN {
                         "active"

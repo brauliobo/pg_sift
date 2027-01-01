@@ -48,7 +48,7 @@ fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     unsafe {
         if r.refpay.data.is_null() {
             let cx = if r.mcxt.is_null() { sift_host_current_mcxt() } else { r.mcxt };
-            sift_r3_si_init(cx, &raw mut r.refpay)?;
+            sift_r3_si_init(sift_pg_base::pg::context(cx), &raw mut r.refpay)?;
         }
         string_info::reset((&raw mut r.refpay).cast());
     }

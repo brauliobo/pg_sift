@@ -66,8 +66,8 @@ impl F1IndexBuild {
         unsafe {
             sift_cwbuf_discard(im.oid);
             check_host_st(sift_rs_cwbuf_arena_forget(im.oid, &mut eb2), &eb2)?;
-            sift_cwbuf_batches_forget(index.as_ptr());
-            sift_cwbuf_lookup_forget(index.as_ptr());
+            sift_cwbuf_batches_forget(index.as_ptr().cast::<sift_abi::HostRel>().as_ref());
+            sift_cwbuf_lookup_forget(index.as_ptr().cast::<sift_abi::HostRel>().as_ref());
         }
         if !rh.1 {
             return pg_error(
@@ -85,7 +85,10 @@ impl F1IndexBuild {
             sift_rs_conn_route_check_parents(heap.as_ptr(), index.as_ptr(), 1)?;
             sift_rs_conn_lifecycle(heap, index, false)?;
             sift_rs_scope_resolve(heap, index, false, if is_conc { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN })?;
-            sift_rs_scope_precheck(heap.as_ptr(), index.as_ptr())?;
+            sift_rs_scope_precheck(
+                heap.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+            )?;
         }
         #[cfg(feature = "testing")]
         {
@@ -101,7 +104,10 @@ impl F1IndexBuild {
             chosen = sift_rs_col_auto_keys(heap, index)?;
             sift_rs_col_auto_gorder(heap, index, true)?;
             row_key_prepare_impl(heap, index)?;
-            sift_rs_col_track_check(heap.as_ptr(), index.as_ptr())?;
+            sift_rs_col_track_check(
+                heap.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+            )?;
             sift_rs_col_auto_point(heap, index)?;
         }
         let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
@@ -136,7 +142,11 @@ impl F1IndexBuild {
         if unsafe { sift_col_track_on(index.as_ptr()) } {
             unsafe {
                 check_host_st(sift_rs_col_log_create(index, &mut eb2), &eb2)?;
-                sift_rs_col_track_install(heap.as_ptr(), index.as_ptr(), self.concurrent)?;
+                sift_rs_col_track_install(
+                    heap.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                    self.concurrent,
+                )?;
                 conn_build_impl(heap, index)?;
             }
         } else {
@@ -145,7 +155,7 @@ impl F1IndexBuild {
         sift_rs_conn_lifecycle(heap, index, true)?;
         unsafe { sift_rs_scope_start(index, self.concurrent) }?;
         if has_scopes {
-            unsafe { sift_rs_scope_floor_after_build(index.as_ptr()) }?;
+            unsafe { sift_rs_scope_floor_after_build(&*index.as_ptr()) }?;
         }
         if self.chosen {
             unsafe { sift_rs_col_auto_keys_report(index) }?;

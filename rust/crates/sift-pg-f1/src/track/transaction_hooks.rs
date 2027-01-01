@@ -4,8 +4,8 @@ pub(super) use crate::abi::consts::{
 };
 pub(super) use crate::abi::consts_shared::PG_ERROR;
 use crate::col::pg_prim::{
-    sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_now_ts, sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_kind,
-    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_tomb_append, sift_cpg_tomb_set_chan, sift_cpg_xid_state,
+    sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_now_ts, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+    sift_cpg_rel_nblocks, sift_cpg_tomb_append, sift_cpg_tomb_set_chan, sift_cpg_xid_state,
 };
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::col::track::hear::{
@@ -29,6 +29,7 @@ pub(super) use sift_f1_store::track_transaction_hooks_records::{
 };
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use std::ffi::CString;
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
 #[inline]
@@ -127,7 +128,7 @@ pub(super) fn trk_hear_channel(heap: &HostRel, index: &HostRel) -> Result<[HearC
     unsafe {
         let ctid = crate::track::sift_col_track_ctid(index.as_ptr());
         let trigs = sift_rs_col_hear_find(index, ctid)?;
-        let heapoid = sift_cpg_rel_oid(heap.as_ptr());
+        let heapoid = heap.oid();
         sift_rs_col_hear_read(heapoid, index, &trigs)
     }
 }
@@ -186,7 +187,7 @@ pub(super) fn trk_repack_witness(heap: &HostRel, index: &HostRel, witness: &mut 
             return Ok(());
         };
         let res = (|| -> Result<(), SiftError> {
-            if sift_cpg_rel_kind(orig_r.as_ptr()) as u8 == b'i' && sift_cpg_rel_indrelid(orig_r.as_ptr()) == oheap {
+            if orig_r.kind() == b'i' && sift_cpg_rel_indrelid(orig_r.as_ptr()) == oheap {
                 let ctid = crate::track::sift_col_track_ctid(orig_r.as_ptr());
                 let trigs = sift_rs_col_hear_find(orig_r, ctid)?;
                 let h = sift_rs_col_hear_read(oheap, orig_r, &trigs)?;
@@ -235,7 +236,7 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
             return Ok(false);
         }
         if concurrent {
-            let heapoid = sift_cpg_rel_oid(heap.as_ptr());
+            let heapoid = heap.oid();
             let ctid = crate::track::sift_col_track_ctid(idx_p);
             for tbl in collect_hear_tables(heapoid, ctid)? {
                 host_result!(sift_rs_col_drain_writers(tbl, SHARE_ROW_EXCLUSIVE_LOCK))?;

@@ -34,6 +34,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_col_api::format::SIFT_COL_MAX_LANES;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
@@ -128,14 +129,14 @@ pub(crate) unsafe fn f1_idx_open_keys_impl<'cx>(
         r.wide = alloc_zero_in_typed(mcxt, n)?;
         r.wgen = alloc_zero_in_typed(mcxt, n)?;
         r.ugen = 1;
-        sift_srcsel_init(&mut r.sel, cx, crate::col::pg_prim::sift_cpg_rel_oid(heap.as_ptr()));
+        sift_srcsel_init(&mut r.sel, cx, heap.oid());
         Ok(r)
     }
 }
 pub unsafe fn sift_rs_f1_idx_close(r: &mut SiftF1IdxC) -> Result<(), SiftError> {
     unsafe {
         let dirty_rows = (*crate::scan::source::ops::sift_col_counters(r.cs.cast())).dirty_rows;
-        let indexoid = crate::col::pg_prim::sift_cpg_rel_oid(r.index);
+        let indexoid = (*r.index).oid();
         host_result!(sift_rs_col_close(r.cs.cast()))?;
         col_maint_tick_try(indexoid, dirty_rows as i64)
     }
@@ -148,7 +149,13 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = FromZeros::new_zeroed();
-        let n = srczone_preds_try(&mut r.zones, r.cxt, prune.as_ptr(), prune.len() as c_int, preds.as_mut_ptr())?;
+        let n = srczone_preds_try(
+            &mut r.zones,
+            sift_pg_base::pg::context(r.cxt),
+            prune.as_ptr(),
+            prune.len() as c_int,
+            preds.as_mut_ptr(),
+        )?;
         if r.elems.is_null() {
             sift_pg_base::guard::call_host(|__err| {
                 sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {

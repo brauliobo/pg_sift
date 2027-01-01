@@ -48,7 +48,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(index: &HostRel, in_segs: &[SiftSegEnt
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         let scan_res = (|| -> Result<(), SiftError> {
             for entry in in_segs {
-                let seg = cseg_open_impl(index.as_ptr(), entry, cx)?;
+                let seg = cseg_open_impl(index.as_ptr(), entry, sift_pg_base::pg::context(cx))?;
                 units += (*seg).nsb;
                 let census = pre_census(Segment::from_raw(seg), &*rel.pagg, minor, 0)?;
                 for d in 0..(pagg.ndims as usize) {
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         let (ncols, mut kept) = ((*rel.schema).ncols(), false);
         let scan_res = (|| -> Result<(), SiftError> {
             for entry in in_segs {
-                let seg = cseg_open_impl(index.as_ptr(), entry, cx)?;
+                let seg = cseg_open_impl(index.as_ptr(), entry, sift_pg_base::pg::context(cx))?;
                 for l in 0..ncols {
                     let def = &(*rel.schema).cols()[l];
                     if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema.as_ref(), def) {
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftEr
         let cur = sift_r3_mcxt_current();
         let cx: *mut HostMemCtx = create_context(cur, c"sift_col auto keys", false)?;
         let snap: *mut sift_abi::HostSnap = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_col_dir_read(index.as_ptr(), 0, false, ptr::null(), output, err)
+            sift_rs_col_dir_read(&*index.as_ptr(), 0, false, ptr::null(), output, err)
         })?
         .cast();
         let mut nsegs: c_int = 0;
@@ -155,7 +155,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftEr
                 if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
                     continue;
                 }
-                let seg = cseg_open_impl(index.as_ptr(), e, cx)?;
+                let seg = cseg_open_impl(index.as_ptr(), e, sift_pg_base::pg::context(cx))?;
                 let (nsb, ncols) = ((*seg).nsb, (*(*seg).schema).ncols());
                 units += nsb;
                 let census = pre_census(Segment::from_raw(seg), &*rel.pagg, minor, 0)?;

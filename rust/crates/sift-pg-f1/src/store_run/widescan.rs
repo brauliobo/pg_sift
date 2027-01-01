@@ -474,7 +474,7 @@ pub unsafe fn sift_rs_colw_test(
             t_ref.verdict = SIFT_COLW_NONE;
         } else if op >= SIFT_COLW_SHAPE_FIRST {
             let d = vals.first().copied().unwrap_or(0);
-            host_result!(shape_test_try(def_ref, typid, op, d, mcxt.as_ptr(), t_ref))?;
+            host_result!(shape_test_try(def_ref, typid, op, d, sift_pg_base::pg::context(mcxt.as_ptr()), t_ref))?;
         } else if op == SIFT_COLW_ISNULL || op == SIFT_COLW_NOTNULL {
             set_test_pred(
                 t_ref,

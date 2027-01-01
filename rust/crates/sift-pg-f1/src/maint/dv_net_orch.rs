@@ -46,7 +46,7 @@ impl DvSettleRs {
         unsafe { host_mcxt_reset(self.segcx) }?;
         self.cur_gen = gen_id;
         if let Ok(pos) = self.segs.binary_search_by_key(&gen_id, |e| e.seg_gen) {
-            let seg = unsafe { cseg_open_impl(self.index, &self.segs[pos], self.segcx) }?;
+            let seg = unsafe { cseg_open_impl(self.index, &self.segs[pos], sift_pg_base::pg::context(self.segcx)) }?;
             self.seg = seg;
         }
         unsafe {
@@ -69,8 +69,8 @@ impl DvSettleRs {
 }
 pub unsafe fn sift_rs_dv_settle_new(
     index: &HostRel,
-    cxt: *mut HostMemCtx,
-    segcx: *mut HostMemCtx,
+    cxt: &HostMemCtx,
+    segcx: &HostMemCtx,
     segs: *const SiftSegEntry,
     nsegs: c_int,
 ) -> *mut c_void {
@@ -83,8 +83,8 @@ pub unsafe fn sift_rs_dv_settle_new(
     let nw = crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS);
     let st = Box::new(DvSettleRs {
         index,
-        cxt,
-        segcx,
+        cxt: cxt.as_ptr(),
+        segcx: segcx.as_ptr(),
         segs: imm,
         seg: ptr::null_mut(),
         cur_gen: 0,
@@ -206,7 +206,7 @@ pub unsafe fn sift_rs_net_split_extents(
 }
 pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     index: &HostRel,
-    scx: *mut HostMemCtx,
+    scx: &HostMemCtx,
     segs: &[SiftSegEntry],
 ) -> Result<(), SiftError> {
     let index = index.as_ptr();
@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_DIRTY) == 0 || e.ndocs.saturating_mul(2) < largest {
                 continue;
             }
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.as_ptr());
             let step = (|| -> Result<(), SiftError> {
                 let seg = cseg_open_impl(index, e, scx)?;
                 let mut net = ptr::null_mut();
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
                 Ok(())
             })();
             drop(_old_mcxt);
-            host_mcxt_reset(scx)?;
+            host_mcxt_reset(scx.as_ptr())?;
             step?;
         }
         Ok(())

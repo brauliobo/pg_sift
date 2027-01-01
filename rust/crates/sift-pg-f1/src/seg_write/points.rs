@@ -49,10 +49,10 @@ use crate::abi::consts::SEEK_SET;
 pub(crate) fn blob_len(b: &SiftBlobC) -> u64 {
     (b.head.len as u64) + b.flen + (b.tail.len as u64)
 }
-pub(crate) unsafe fn blob_init(b: &mut SiftBlobC, cxt: *mut sift_abi::HostMemCtx, mem: usize) -> Result<(), SiftError> {
+pub(crate) unsafe fn blob_init(b: &mut SiftBlobC, cxt: &sift_abi::HostMemCtx, mem: usize) -> Result<(), SiftError> {
     unsafe {
         *b = FromZeros::new_zeroed();
-        b.cxt = cxt;
+        b.cxt = cxt.as_ptr();
         b.mem = mem.min(SIFT_BLOB_MEM);
         sift_r3_si_init(cxt, &mut b.head)?;
         sift_r3_si_init(cxt, &mut b.tail)?;
@@ -185,7 +185,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
         let bmem = segw_blob_mem(w);
         let scxt = w.scxt;
         let a = &mut *w.pt.add(c);
-        blob_init(&mut a.ob[slot].tab, scxt, bmem)?;
+        blob_init(&mut a.ob[slot].tab, sift_pg_base::pg::context(scxt), bmem)?;
         if grouped {
             let (mut nv, mut nl) = (0u32, 0u32);
             for i in 0..(a.n as usize) {
@@ -286,7 +286,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                         0
                     };
                     let mut codes: SiftBlobC = FromZeros::new_zeroed();
-                    blob_init(&mut codes, scxt, bmem)?;
+                    blob_init(&mut codes, sift_pg_base::pg::context(scxt), bmem)?;
                     sift_esrc_open(&mut src, vals_ptr, nulls_ptr)?;
                     sift_rs_cgord_build_text(SiftRsCgordBuildTextArgs {
                         src: (&raw mut src).cast(),
@@ -416,7 +416,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
             }
             let a = &mut *w.pt.add(c);
             if a.want && !a.bad && a.n > 0 {
-                sift_r3_si_init(w.pcxt, &mut a.tab)?;
+                sift_r3_si_init(sift_pg_base::pg::context(w.pcxt), &mut a.tab)?;
                 a.exact = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
                 let use_packed = a.exact && packed_ok();
                 if a.tids {

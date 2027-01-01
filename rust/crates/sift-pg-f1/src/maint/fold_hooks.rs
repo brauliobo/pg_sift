@@ -150,7 +150,12 @@ impl<'a> Fold<'a> {
                 removed: 0,
                 budget: SiftMemTrackerC::default(),
             });
-            host_result!(sift_r3_mem_init_sub(&raw mut fold.budget, c"col_fold_keys".as_ptr(), cxt, budget))?;
+            host_result!(sift_r3_mem_init_sub(
+                &raw mut fold.budget,
+                c"col_fold_keys".as_ptr(),
+                sift_pg_base::pg::context(cxt),
+                budget
+            ))?;
             fold.walk = Some(TombWalk::new(log.cast::<CSiftTombLog>().as_mut())?);
             Ok(Some((fold, horizon, most)))
         }
@@ -189,7 +194,7 @@ impl<'a> Fold<'a> {
             let mut dead = DeadKeys { keys: self.keys, n: n as usize };
             let cleared = (|| {
                 for &at in &order {
-                    self.clear_segment(&segments[at as usize], &mut dead, scx)?;
+                    self.clear_segment(&segments[at as usize], &mut dead, sift_pg_base::pg::context(scx))?;
                     let _ = pg::run(|eb| pg::raw::clear_point(eb));
                 }
                 self.clear_tombs(segments, (&raw mut dead).cast())
@@ -199,15 +204,15 @@ impl<'a> Fold<'a> {
             cleared
         }
     }
-    fn clear_segment(&mut self, e: &SiftSegEntry, dead: &mut DeadKeys, scx: *mut HostMemCtx) -> Result<(), SiftError> {
+    fn clear_segment(&mut self, e: &SiftSegEntry, dead: &mut DeadKeys, scx: &HostMemCtx) -> Result<(), SiftError> {
         let mut removed = 0i64;
         unsafe {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(self.index, e, scx, o, eb))?;
+                let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(self.index, e, scx.as_ptr(), o, eb))?;
                 let cleared = clear_keys(Segment::from_raw(seg), opt_slice(dead.keys, dead.n as usize));
                 let _ = host_result!(sift_rs_cseg_close(seg));
                 self.removed += cleared? as u64;
-                let _ = host_mcxt_reset(scx);
+                let _ = host_mcxt_reset(scx.as_ptr());
             } else if !pg::test_mutant() {
                 let is_dead = crate::leaf::maintenance_callbacks::sift_rs_b2_fold_dead_cb;
                 let (entry, stats) = (ptr::from_ref(e).cast(), self.stats.as_mut_ptr().cast());
@@ -326,7 +331,7 @@ pub(super) unsafe fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftE
         if q.5 {
             return Ok(FoldDue::Yes);
         }
-        let snap = host_out(ptr::null_mut(), |o, eb| sift_rs_col_dir_read(index, 0, false, ptr::null(), o, eb))?;
+        let snap = host_out(ptr::null_mut(), |o, eb| sift_rs_col_dir_read(&*index, 0, false, ptr::null(), o, eb))?;
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
         let segments = opt_slice(segs, nsegs.max(0) as usize);

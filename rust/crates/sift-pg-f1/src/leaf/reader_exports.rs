@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_scope_groups(
 ) -> *mut i64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            sift_rs_scope_groups(&*h.cast(), &*i.cast(), ord, km, sn, k, nk, n, o)
+            sift_rs_scope_groups(&*h.cast(), &*i.cast(), ord, km, &*sn, k, nk, n, o)
         })
     }
 }
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_scope_members(
 ) -> *mut i64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            sift_rs_scope_members(&*h.cast(), &*i.cast(), kn, km, sn, k, nk, n, o)
+            sift_rs_scope_members(&*h.cast(), &*i.cast(), kn, km, &*sn, k, nk, n, o)
         })
     }
 }

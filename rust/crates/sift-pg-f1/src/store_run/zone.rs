@@ -19,6 +19,7 @@ use sift_abi::pg::TEXTOID;
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::{McxtOps, McxtRef, mcxt_current};
 use sift_pg_base::zero::FromZeros;
 const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
@@ -119,7 +120,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
         let prunes = cx.alloc_zeroed_slice::<SiftSrcPruneC>(keys.len() + nprune + MAX_ZONE_PUSHES + 1)?;
         let mut scan = SiftF1ScanC::new_zeroed();
         let lay = &*rd_layout_try(&crate::leaf::reader_vtables::sift_f1_idx_reader, index.as_ptr())?;
-        let indexoid = crate::col::pg_prim::sift_cpg_rel_oid(index.as_ptr());
+        let indexoid = index.oid();
         let mut used = 0;
         for k in keys {
             let (sk_attno, sk_strategy, sk_arg) = (k.sk_attno, k.sk_strategy, k.sk_argument);
@@ -201,7 +202,7 @@ pub(crate) fn check_zone_scan(rel: &HostRel, is_table: bool, nskip: c_int, route
     if nskip == 0 && !routed {
         return Ok(());
     }
-    let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(rel.as_ptr()) };
+    let relid = rel.oid();
     Err(invariant_err(if is_table {
         format!("Format 1 has no device parts to leave out of the scan of table {relid}")
     } else {

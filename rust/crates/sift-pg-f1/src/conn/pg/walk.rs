@@ -51,11 +51,11 @@ pub(crate) struct ConnWalkHandle<'a> {
 pub(in crate::conn) unsafe fn read_conn_journal_info(
     heap: &HostRel,
     index: &HostRel,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
 ) -> Result<ConnJournalInfo, SiftError> {
     unsafe {
         in_context(index, || {
-            let rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: snap).try_run()?;
+            let rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr())).try_run()?;
             let (snap_xmin, is_mvcc, is_ser) = (rsi.u32s_0, rsi.b0, rsi.b1);
             let next_xid = xid_op(3)?;
             let mut info = ConnJournalInfo { why: SIFT_CONN_OK, snap_xmin, next_xid, ..Default::default() };
@@ -74,7 +74,13 @@ pub(in crate::conn) unsafe fn read_conn_journal_info(
                 return Ok(info);
             }
             let mut ok_log = false;
-            sift_rs_col_track_ok_log(index.as_ptr(), heap.as_ptr(), snap, log_p.cast(), &mut ok_log)?;
+            sift_rs_col_track_ok_log(
+                index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                heap.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                snap,
+                log_p.cast(),
+                &mut ok_log,
+            )?;
             if !ok_log {
                 info.why = ConnWhy::NotComplete as c_int;
             } else {
@@ -250,7 +256,11 @@ pub unsafe extern "C" fn sift_conn_vouches(
     stamp: *const SiftConnStampC,
     snap: *mut sift_abi::HostSnap,
 ) -> c_int {
-    unsafe { pg_result_out(index, 0, |out| sift_rs_conn_vouches(&*heap, &*index, &*stamp, snap, out)) }
+    unsafe {
+        pg_result_out(index, 0, |out| {
+            sift_rs_conn_vouches(&*heap, &*index, &*stamp, snap.cast::<sift_abi::HostSnap>().as_ref(), out)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_conn_changed_by(
     heap: *mut HostRel,

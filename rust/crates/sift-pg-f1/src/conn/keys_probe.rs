@@ -26,10 +26,10 @@ pub fn sift_conn_keys_sort_unique(a: &mut [i64], n: u32) -> u32 {
 /// # Safety
 /// `parent` is open, `snap` a live snapshot, and `cx` outlives the use of the set.
 pub unsafe fn sift_rs_conn_keyset_load(
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     parent: *mut c_void,
     key: i16,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     limit: usize,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
@@ -38,7 +38,16 @@ pub unsafe fn sift_rs_conn_keyset_load(
                 each(key);
                 Ok(())
             };
-            conn_scan_pairs_rs(parent.cast(), 0, key, ptr::null_mut(), 0, ptr::null_mut(), snap, &mut pair)
+            conn_scan_pairs_rs(
+                parent.cast(),
+                0,
+                key,
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                &mut pair,
+            )
         };
         let mut stats = KeyStats::default();
         scan(&mut |key| stats.add(key))?;
@@ -47,7 +56,7 @@ pub unsafe fn sift_rs_conn_keyset_load(
         }
         let mut keys = KeySetBuilder::new(&stats);
         scan(&mut |key| keys.add(key))?;
-        Ok(crate::pg::mcxt::pg_own_box(cx, keys.finish())?.0.cast())
+        Ok(crate::pg::mcxt::pg_own_box(cx.as_ptr(), keys.finish())?.0.cast())
     }
 }
 /// # Safety
@@ -59,8 +68,8 @@ pub unsafe fn sift_conn_keyset_has_one(set: *const sift_abi::handles::SiftConnKe
 pub(crate) type SeenKeys = HashMap<i64, bool>;
 /// # Safety
 /// `cx` outlives the use of the map.
-pub(crate) unsafe fn new_seen_keys(cx: *mut HostMemCtx) -> Result<*mut SeenKeys, SiftError> {
-    Ok(unsafe { crate::pg::mcxt::pg_own_box(cx, SeenKeys::with_capacity(1024)) }?.0)
+pub(crate) unsafe fn new_seen_keys(cx: &HostMemCtx) -> Result<*mut SeenKeys, SiftError> {
+    Ok(unsafe { crate::pg::mcxt::pg_own_box(cx.as_ptr(), SeenKeys::with_capacity(1024)) }?.0)
 }
 /// Sets `one` for each row to whether the parent has a row with its key. A null key has none.
 ///

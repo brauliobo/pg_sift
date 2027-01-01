@@ -366,7 +366,8 @@ pub(crate) unsafe fn sup_probe_rs(
                 let (uidx, _, coll0, eq) = super::rowkey_checks::open_unique_index(uoid)?;
                 let r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run()?;
                 let slot = r_sl.p1;
-                let (scan, heapfetch) = super::rowkey_checks::begin_unique_scan(heap, &uidx, snap.cast())?;
+                let (scan, heapfetch) =
+                    super::rowkey_checks::begin_unique_scan(heap, &uidx, snap.cast::<sift_abi::HostSnap>().as_ref())?;
                 let scan_res = (|| -> Result<(), SiftError> {
                     let _r_rs = pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: 0, i32s_3: 1, u32s_0: INVALID_OID, u32s_1: coll0, u32s_2: eq, u64s_0: key).try_run()?;
                     let cur_xid = xid_op(1)?;

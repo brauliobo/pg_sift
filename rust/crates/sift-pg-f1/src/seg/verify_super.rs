@@ -50,7 +50,7 @@ fn verify_merged_cube_matches(
             unit_cubes.iter().map(|v| if v.is_empty() { ptr::null() } else { v.as_ptr() }).collect();
         let lens: Vec<u32> = unit_cubes.iter().map(|v| v.len() as u32).collect();
         let mut want = zero_si();
-        sift_r3_si_init(cx, &mut want)?;
+        sift_r3_si_init(sift_pg_base::pg::context(cx), &mut want)?;
         if (require_multi && n < 2)
             || !anycube
             || !sift_cpagg_super_cube(
@@ -226,7 +226,7 @@ fn verify_key_cube(
         }
         if ns > 0 {
             let mut built = zero_si();
-            sift_r3_si_init(cur.as_ptr(), &mut built)?;
+            sift_r3_si_init(sift_pg_base::pg::context(cur.as_ptr()), &mut built)?;
             sift_cdsets_build(schema_view, cols.as_ptr(), rows, scal, sleaf.as_ptr(), ns, (&raw mut built).cast())?;
             let same_ds = (built.len as usize) == ds.len()
                 && crate::guard::opt_slice(built.data.cast::<u8>(), built.len.max(0) as usize) == ds;

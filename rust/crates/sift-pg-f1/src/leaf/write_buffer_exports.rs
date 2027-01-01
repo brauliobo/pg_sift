@@ -20,7 +20,11 @@ pub unsafe extern "C" fn sift_cwbuf_append(
     xmin: u32,
     is_ref: bool,
 ) -> bool {
-    unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_append(index, h, schema, row, xmin, is_ref, o)) }
+    unsafe {
+        pg_result_out(index, false, |o| {
+            sift_rs_cwbuf_append(index.cast::<sift_abi::HostRel>().as_ref(), h, schema, row, xmin, is_ref, o)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cwbuf_summary(
     index: *mut HostRel,
@@ -34,7 +38,7 @@ pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
     unsafe { pg_global::result_out(false, |o| sift_rs_cwbuf_pending(index, o)) }
 }
 pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut HostRel) -> bool {
-    unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_flush(index, o)) }
+    unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_flush(index.cast::<sift_abi::HostRel>().as_ref(), o)) }
 }
 pub unsafe extern "C" fn sift_cwbuf_pend(
     index: *mut HostRel,
@@ -45,16 +49,20 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
     is_ref: bool,
     crossed: *mut bool,
 ) -> bool {
-    unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_pend(index, h, schema, row, xmin, is_ref, crossed, o)) }
+    unsafe {
+        pg_result_out(index, false, |o| {
+            sift_rs_cwbuf_pend(index.cast::<sift_abi::HostRel>().as_ref(), h, schema, row, xmin, is_ref, crossed, o)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
     unsafe { sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal(index, force, o)) }
 }
 pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
-    unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_rotate(index, o)) }
+    unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_rotate(&*index, o)) }
 }
 pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
-    unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(index, o)) }
+    unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(&*index, o)) }
 }
 pub unsafe extern "C" fn sift_cwbuf_arena_gc() {
     unsafe { pg_global::result(|| sift_rs_cwbuf_arena_gc()) };

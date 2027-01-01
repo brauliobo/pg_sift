@@ -232,7 +232,8 @@ pub(super) fn fold_segments(
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let seg = unsafe { cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, cx)? };
+                let seg =
+                    unsafe { cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, sift_pg_base::pg::context(cx))? };
                 let step_res: Result<(), SiftError> = (|| {
                     let handle = unsafe { Segment::from_raw(seg) };
                     match &mut target {

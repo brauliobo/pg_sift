@@ -144,7 +144,7 @@ stor_fns! {
             return Err(SiftError::invariant("one policy per column required"));
         }
         let mut out = ptr::null_mut();
-        sift_rs_colw_begin(wt.cast(), seg_gen, schema, pol.as_ptr(), format as c_int, parent, budget, &mut out)?;
+        sift_rs_colw_begin(wt.cast(), seg_gen, schema, pol.as_ptr(), format as c_int,  sift_pg_base::pg::context(parent) , budget, &mut out)?;
         Ok(out)
     };
     pub(super) colw_add(w: &mut ColSegWriter, b: &SiftColBatchC) -> () => sift_rs_colw_add(w, b);
@@ -158,7 +158,7 @@ stor_fns! {
     ) -> *mut SiftColSegmentC => {
         cseg_open_impl(
             relation.as_ptr().cast(), ptr::from_ref(entry).cast(),
-            context.map_or_else(|| mcxt_current(), HostMemCtx::as_ptr),
+             sift_pg_base::pg::context(context.map_or_else(|| mcxt_current(), HostMemCtx::as_ptr)) ,
         )
     };
     pub(super) cseg_close(seg: Segment<'_>) -> () => cseg_close_impl(seg.as_ptr());
@@ -170,7 +170,7 @@ stor_fns! {
     ) -> F1Source<'a> => {
         let raw = host_out(ptr::null_mut(), |output, err| {
             sift_rs_col_open_table(
-                rel, schema.cast(), dir, layouts.cast(), vis.cast(), heap_sbs as u32, mcxt, output, err,
+                rel, schema.cast(), dir, layouts.cast(), vis.cast(), heap_sbs as u32,  sift_pg_base::pg::context(mcxt) , output, err,
             )
         })?;
         ptr::NonNull::new(raw.cast())

@@ -210,8 +210,8 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
         g.cx = create_context(w.mcxt, c"sift col key groups", false)?;
-        sift_r3_si_init(w.mcxt, &mut g.cube)?;
-        sift_r3_si_init(w.mcxt, &mut g.sets)?;
+        sift_r3_si_init(sift_pg_base::pg::context(w.mcxt), &mut g.cube)?;
+        sift_r3_si_init(sift_pg_base::pg::context(w.mcxt), &mut g.sets)?;
         w.kg = Some(g);
         Ok(true)
     }
@@ -322,7 +322,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         let mut sets = zero_si();
         let cur = sift_r3_mcxt_current();
         for si in [&mut days, &mut none, &mut sets] {
-            sift_r3_si_init(cur, si)?;
+            sift_r3_si_init(sift_pg_base::pg::context(cur), si)?;
         }
         let cols = kg_cols(w, g);
         sift_cpagg_cube(
@@ -489,7 +489,7 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
                 let inner_res = (|| -> Result<(), SiftError> {
                     let mut sis = [zero_si(); 5];
-                    super::init_si_array(g.cx, &mut sis)?;
+                    super::init_si_array(sift_pg_base::pg::context(g.cx), &mut sis)?;
                     let [mut merged, mut extra, mut rollup, mut sets, none] = sis;
                     kg_merged(w, g.first, g.nunits, &mut merged)?;
                     kg_extra(w, &g, &merged, &mut extra, &mut rollup)?;

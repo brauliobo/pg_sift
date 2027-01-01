@@ -12,7 +12,7 @@ pub unsafe fn sift_rs_col_open_table(
     layouts: *const *const SiftColSchema,
     vis: *const SiftColVisibilityC,
     heap_sbs: u32,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -33,7 +33,19 @@ pub struct SiftRsColOpenArgs<'a> {
 pub unsafe fn sift_rs_col_open(
     SiftRsColOpenArgs { heap, index, snapshot, mcxt, flags, view, keys, out, err }: SiftRsColOpenArgs<'_>,
 ) -> SiftStatus {
-    unsafe { open_pg_try(heap, index, snapshot, mcxt, flags, view, keys, &mut *out, &mut *err) }
+    unsafe {
+        open_pg_try(
+            heap,
+            index,
+            sift_pg_base::pg::held(snapshot),
+            sift_pg_base::pg::context(mcxt),
+            flags,
+            view,
+            keys,
+            &mut *out,
+            &mut *err,
+        )
+    }
 }
 pub unsafe extern "C" fn sift_rs_col_close(src: *mut sift_abi::HostColSource, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { close_pg_try(&mut *src.cast(), &mut *err) }

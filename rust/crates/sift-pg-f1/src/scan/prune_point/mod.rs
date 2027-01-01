@@ -25,6 +25,7 @@ use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::sift_host_realloc_huge;
+use sift_pg_base::pg::RelFields;
 const SIFT_CTID_FILTER: u32 = 64;
 pub unsafe fn scan_window_empty(keep: *const u64, p: &PruneRangeC) -> bool {
     unsafe {
@@ -141,7 +142,7 @@ unsafe fn listed_unit(seg: Segment<'_>, key: u64) -> Result<u32, SiftError> {
         }
         let sg = &*seg;
         if u >= sg.nsb {
-            let name = sift_pg_base::cstr::cstr_lossy(crate::col::pg_prim::sift_cpg_rel_name(sg.index));
+            let name = &(*sg.index).name();
             return Err(corrupt_index(format!(
                 "sift_col index \"{name}\" lists the address {key:x}, which is in no unit of its segment"
             )));

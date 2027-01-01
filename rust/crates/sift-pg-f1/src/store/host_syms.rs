@@ -9,8 +9,8 @@ pub(crate) use crate::pg::pages::lock_buffer as LockBuffer;
 use core::ffi::c_void;
 use sift_abi::handles::SiftColSegment;
 #[inline]
-pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: *const sift_abi::HostSnap) -> bool {
-    unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snapshot.cast_mut()) }
+pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: &sift_abi::HostSnap) -> bool {
+    unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snapshot.as_ptr()) }
 }
 #[inline]
 pub unsafe fn sift_cseg_close(seg: *mut SiftColSegment) {

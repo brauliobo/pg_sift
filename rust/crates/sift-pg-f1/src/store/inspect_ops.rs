@@ -106,7 +106,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         *cxt_out = cxt.cast();
         *snap_out = snapshot.cast();
     }
-    switch_mcxt(cxt.cast());
+    switch_mcxt(unsafe { sift_pg_base::pg::context(cxt.cast()) });
     let mut mt_buf = [0u8; 256];
     let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
     unsafe {
@@ -159,7 +159,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
     };
     unsafe {
         UnregisterSnapshot(snapshot.cast());
-        switch_mcxt(old_cx);
+        switch_mcxt(sift_pg_base::pg::context(old_cx));
         MemoryContextDelete(cxt.cast());
     }
     run_res
@@ -287,7 +287,9 @@ pub(crate) fn insp_space_tbl_rs(r: &InspectRelation, s: &mut CApiSpace) -> Resul
         if e.kind != SiftSegKind::Immutable as u8 {
             continue;
         }
-        let seg = crate::store::host::cseg_open_op(unsafe { &*rel }, ptr::from_ref(e).cast(), mcxt)?;
+        let seg = crate::store::host::cseg_open_op(unsafe { &*rel }, ptr::from_ref(e).cast(), unsafe {
+            sift_pg_base::pg::context(mcxt)
+        })?;
         s.rows += e.ndocs as i64;
         s.dead_rows += (e.ndocs - unsafe { sift_cseg_live_rows(seg) }) as i64;
         s.bytes += e.bytes as i64;
@@ -312,7 +314,9 @@ pub(crate) fn insp_parts_col_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRe
     let mcxt = current_mcxt();
     for e in snap.segments() {
         if e.kind == SiftSegKind::Immutable as u8 {
-            let seg = crate::store::host::cseg_open_op(rel, ptr::from_ref(e).cast(), mcxt)?;
+            let seg = crate::store::host::cseg_open_op(rel, ptr::from_ref(e).cast(), unsafe {
+                sift_pg_base::pg::context(mcxt)
+            })?;
             let res = part_begin(row, c"immutable");
             if res.is_ok() {
                 insp_seg_f1_rs(row, e, seg);
@@ -343,7 +347,9 @@ pub(crate) fn insp_parts_tbl_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRe
     let mcxt = current_mcxt();
     for e in unsafe { dir.segs_slice() } {
         if e.kind == SiftSegKind::Immutable as u8 {
-            let seg = crate::store::host::cseg_open_op(rel, ptr::from_ref(e).cast(), mcxt)?;
+            let seg = crate::store::host::cseg_open_op(rel, ptr::from_ref(e).cast(), unsafe {
+                sift_pg_base::pg::context(mcxt)
+            })?;
             let unf = sift_tbl_seg_unfrozen(e);
             let res = part_begin(row, c"immutable");
             if res.is_ok() {

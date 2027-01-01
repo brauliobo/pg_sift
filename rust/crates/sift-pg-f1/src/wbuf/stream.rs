@@ -218,14 +218,14 @@ fn stream_open_ref(
     }
 }
 pub unsafe fn sift_rs_cwbuf_stream_open(
-    index: *mut HostRel,
+    index: &HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     stamp: *mut SiftXWaitC,
     out: &mut *mut SiftCWbufStreamC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (stream, xwait) = stream_open_ref(&*index, &*entry, &*schema)?;
+        let (stream, xwait) = stream_open_ref(&*index.as_ptr(), &*entry, &*schema)?;
         sift_pg_base::guard::write_opt(stamp, xwait);
         *out = Box::into_raw(stream);
         Ok(())
@@ -233,14 +233,15 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
 }
 pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
     sref: &mut SiftCWbufStreamC,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
     unsafe {
         let nb = sref.nbatches.max(0) as usize;
-        let arr = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
+        let arr =
+            pg_alloc(mcxt.as_ptr(), nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
         for i in 0..nb {
-            let b = ptr::from_mut(cbatch_create_try(McxtRef::from_raw(mcxt), sref.r.schema())?);
+            let b = ptr::from_mut(cbatch_create_try(McxtRef::from_raw(mcxt.as_ptr()), sref.r.schema())?);
             *arr.add(i) = b;
             if !stream_next_impl(sref, &mut *b)? {
                 let seg_gen = sref.r.entry.r#gen;

@@ -160,7 +160,7 @@ b3_idx_tramp! { val
     sift_b3_idx_seg_range_count(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, range: *const SiftColRangeC, cx: *mut HostMemCtx, rows: *mut u64, read: *mut *mut c_void) -> (bool, false) => {
         let r = &*impl_p.cast::<SiftF1IdxC>();
         if r.sel.compact { Ok(false) } else {
-            crate::common::host_out(false, |output, err| sift_rs_col_unit_seg_range(&r.unit, leaf, range, cx, rows, read, output, err))
+            crate::common::host_out(false, |output, err| sift_rs_col_unit_seg_range(&r.unit, leaf, range,  sift_pg_base::pg::context(cx) , rows, read, output, err))
         }
     };
     sift_b3_idx_seg_hist(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, dim: c_int, h: *mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_seg_hist(&mut *impl_p.cast(), dim, &mut *h.cast());
@@ -197,14 +197,14 @@ b3_misc_tramp! { rel
     sift_b3_zone_scan_table(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, rel: *mut HostRel, quals: *const sift_abi::PgList, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = rel] => {
         check_zone_scan(&*rel, true, nskip, false)?;
         let (clauses, estate) = zone_table_quals(quals.cast());
-        zone_fold_run_try(spec, g.cast(), &*rel, true, clauses, estate, stats.cast(), star, snap, ptr::null(), next_chunk, chunk_arg)
+        zone_fold_run_try(spec, g.cast(), &*rel, true, clauses, estate, stats.cast(), star,  sift_pg_base::pg::held(snap) , ptr::null(), next_chunk, chunk_arg)
     };
     sift_b3_zone_scan_run(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, _heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, router: *const c_void, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = index] => {
         check_zone_scan(&*index, false, nskip, !router.is_null())?;
         let scan = f1_key_scan_impl(&*index, sift_pg_base::guard::opt_slice(keys.cast(), nkeys.max(0) as usize),
             spec.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>().as_ref(), star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref())?;
         let quals = zone_scankey_quals_try(&*index, keys.cast(), nkeys)?;
-        zone_fold_run_try(spec, g.cast(), &*index, false, quals, ptr::null_mut(), stats.cast(), star, snap, &scan, next_chunk, chunk_arg)
+        zone_fold_run_try(spec, g.cast(), &*index, false, quals, ptr::null_mut(), stats.cast(), star,  sift_pg_base::pg::held(snap) , &scan, next_chunk, chunk_arg)
     };
     sift_b3_zone_scan_arms(cohort: *mut c_void, arms: *const c_void, heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap) [rel = index] => {
         let scan = if let Some(rel) = index.as_ref() {
@@ -212,7 +212,7 @@ b3_misc_tramp! { rel
         } else {
             sift_pg_base::zero::FromZeros::new_zeroed()
         };
-        zone_scan_arms_try(cohort.cast(), arms.cast(), heap.as_ref(), index.as_ref(), keys.cast(), nkeys, snap, &scan)
+        zone_scan_arms_try(cohort.cast(), arms.cast(), heap.as_ref(), index.as_ref(), keys.cast(), nkeys,  sift_pg_base::pg::held(snap) , &scan)
     };
 }
 
@@ -327,7 +327,8 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     // SAFETY: caller passes valid heap, qual, and memory context pointers.
     unsafe {
         pg_result_out(heap, ptr::null_mut(), |out| {
-            *out = crate::abi::ws::zone_compile_quals_try(&*heap, indexqual.cast(), cx)?.cast();
+            *out =
+                crate::abi::ws::zone_compile_quals_try(&*heap, indexqual.cast(), sift_pg_base::pg::context(cx))?.cast();
             Ok(())
         })
     }

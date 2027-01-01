@@ -454,7 +454,7 @@ fn inserted_since_ref(
         as u64)
 }
 pub unsafe fn sift_rs_cwbuf_inserted_since(
-    index: *mut HostRel,
+    index: Option<&HostRel>,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     x: u32,
@@ -462,7 +462,7 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
 ) -> Result<(), SiftError> {
     unsafe {
         let (idx, eref, sref) = (
-            index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?,
+            index.ok_or_else(|| SiftError::invalid("null index"))?,
             entry.as_ref().ok_or_else(|| SiftError::invalid("null entry"))?,
             schema.as_ref().ok_or_else(|| SiftError::invalid("null schema"))?,
         );

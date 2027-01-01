@@ -60,7 +60,7 @@ fn serialize_dict(
             } else if plan.extra[c] <= plan.compact[c] / CDICT_BLOCKS_CLEAR_DENOM {
                 let mut alt = zero_si();
                 let cur = sift_r3_mcxt_current();
-                sift_r3_si_init(cur, &mut alt)?;
+                sift_r3_si_init(sift_pg_base::pg::context(cur), &mut alt)?;
                 sift_cdict_serialize(d, pol.as_ref(), 0, one)?;
                 sift_cdict_serialize(d, pol.as_ref(), DICT_BLOCKS, &mut alt)?;
                 if (alt.len as usize) <= (one.len as usize) + plan.budget {
@@ -194,7 +194,7 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         let mut spool = DictSpool { mem: Vec::new(), file: ptr::null_mut(), limit: spool_limit, total: 0 };
         let mut one = zero_si();
         let cur = sift_r3_mcxt_current();
-        sift_r3_si_init(cur, &mut one)?;
+        sift_r3_si_init(sift_pg_base::pg::context(cur), &mut one)?;
         let zeros = [0u8; 8];
         let loop_res = (|| -> Result<(), SiftError> {
             for c in 0..ncols {

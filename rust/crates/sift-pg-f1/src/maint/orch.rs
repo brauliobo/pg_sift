@@ -75,14 +75,14 @@ impl MergeWindowRs {
     }
 }
 pub(crate) unsafe fn sift_rs_mw_begin(
-    win_cx: *mut HostMemCtx,
+    win_cx: &HostMemCtx,
     schema: *const SiftColSchema,
     inputs: c_int,
     budget: usize,
 ) -> *mut c_void {
     let cap = (inputs.max(0) as usize) + 1;
     let w = Box::new(MergeWindowRs {
-        cx: win_cx,
+        cx: win_cx.as_ptr(),
         schema,
         budget,
         peak: 0,
@@ -140,15 +140,11 @@ pub(crate) unsafe fn sift_rs_mw_peak(w: *const c_void) -> usize {
 pub(crate) unsafe fn sift_rs_mw_context(w: *const MergeWindowRs) -> *mut HostMemCtx {
     unsafe { (&*w).cx }
 }
-pub(crate) unsafe fn sift_rs_maint_keycut_spans(
-    seg: *const SiftColSegmentC,
-    mcxt: *mut HostMemCtx,
-    out: *mut SbSpansC,
-) {
+pub(crate) unsafe fn sift_rs_maint_keycut_spans(seg: *const SiftColSegmentC, mcxt: &HostMemCtx, out: *mut SbSpansC) {
     unsafe {
         let s = &*seg;
         let nsb = s.nsb as usize;
-        let r = (host_alloc(mcxt, nsb.max(1) * size_of::<SiftCSbSpanC>(), 8, false)).cast::<SiftCSbSpanC>();
+        let r = (host_alloc(mcxt.as_ptr(), nsb.max(1) * size_of::<SiftCSbSpanC>(), 8, false)).cast::<SiftCSbSpanC>();
         let r_sl = opt_slice_mut(r, nsb);
         let mut n = 0usize;
         for sb_ent in opt_slice(s.sbdir, nsb) {
@@ -190,7 +186,7 @@ pub(super) unsafe fn scope_chain(
         chain.bytes += e.bytes;
         chain.rows += e.ndocs;
         unsafe {
-            let seg = cseg_open_impl(index, e, scx)?;
+            let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
             let range = sift_rs_maint_seg_key_range(seg, leaf, &mut lo[i], &mut hi[i]);
             let closed = cseg_close_impl(seg);
             range?;
@@ -248,7 +244,7 @@ pub(super) unsafe fn clean_apart(
         .map(|e| {
             let mut spans = SbSpansC { n: 0, _pad0: 0, r: ptr::null(), by_tid: false, _pad1: [0; 7] };
             unsafe {
-                let seg = cseg_open_impl(index, e, scx)?;
+                let seg = cseg_open_impl(index, e, sift_pg_base::pg::context(scx))?;
                 open.push(seg);
                 sift_cpg_mrg_spans_cb(seg, &mut spans);
             }
@@ -267,7 +263,7 @@ pub(super) unsafe fn clean_apart(
 /// `segs` are segments of the open index `index`, and nothing else uses the context `scx`.
 pub(super) unsafe fn adoptable_partitions(
     index: &HostRel,
-    scx: *mut HostMemCtx,
+    scx: &HostMemCtx,
     segs: &[SiftSegEntry],
 ) -> Result<Vec<(usize, SiftBound)>, SiftError> {
     let index = index.as_ptr();
@@ -287,7 +283,7 @@ pub(super) unsafe fn adoptable_partitions(
             let closed = cseg_close_impl(seg);
             let range = step?;
             closed?;
-            host_mcxt_reset(scx)?;
+            host_mcxt_reset(scx.as_ptr())?;
             range
         };
         if let Some(range) = range {

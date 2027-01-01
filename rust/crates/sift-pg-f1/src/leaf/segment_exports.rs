@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_cseg_close(seg: *mut SiftColSegmentC) {
 unsafe fn col_dir_read_mode(index: &HostRel, mode: c_int, scope: bool) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index.as_ptr(), ptr::null_mut(), |out, eb| {
-            crate::seg::core_exports::sift_rs_col_dir_read(index.as_ptr(), mode, scope, ptr::null(), out, eb)
+            crate::seg::core_exports::sift_rs_col_dir_read(&*index.as_ptr(), mode, scope, ptr::null(), out, eb)
         })
     }
 }
@@ -73,7 +73,7 @@ pub unsafe fn sift_col_dir_read_families(
 ) {
     unsafe {
         pg_result(index.as_ptr(), || {
-            crate::seg::core_exports::sift_rs_col_dir_read_families(index.as_ptr(), entity.cast(), scope.cast())
+            crate::seg::core_exports::sift_rs_col_dir_read_families(&*index.as_ptr(), entity.cast(), scope.cast())
         });
     }
 }

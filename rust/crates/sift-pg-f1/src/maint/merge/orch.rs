@@ -174,8 +174,8 @@ pub(crate) unsafe fn sift_rs_maint_force_min_ok(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_switch_bounds(
-    index: *mut HostRel,
-    mcxt: *mut HostMemCtx,
+    index: &HostRel,
+    mcxt: &HostMemCtx,
     out: *const SiftSegEntry,
     pf: c_int,
     pn: c_int,
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
             }
             let ent = &out_sl[j];
             let bound =
-                with_open_seg(index, ent, mcxt, |seg| segment_bound(seg.as_ptr(), false))?.ok_or_else(|| {
+                with_open_seg(Some(index), ent, mcxt, |seg| segment_bound(seg.as_ptr(), false))?.ok_or_else(|| {
                     SiftError::corrupt_index(format!(
                         "Segment {} is a partition of the key and holds no row.",
                         ent.seg_gen
@@ -252,7 +252,7 @@ pub(crate) fn maint_roll_merge(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_view_open_segs(
     index: &HostRel,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     segs: &[SiftSegEntry],
     v: *mut RewriteViewC,
     units: *mut u32,
@@ -342,7 +342,7 @@ pub(crate) fn maint_merge_open_inputs(
         for (i, ent) in spec.in_ents.iter().enumerate() {
             let in_cx = create_context(spec.icx.as_ptr(), c"sift_col merge input", false)?;
             let src_rel = spec.from.filter(|_| (i as i32) < spec.nfrom).unwrap_or(spec.index);
-            let sp = cseg_open_impl(src_rel.as_ptr(), ent, in_cx)?;
+            let sp = cseg_open_impl(src_rel.as_ptr(), ent, sift_pg_base::pg::context(in_cx))?;
             seg_out[i] = sp;
             if !same_leaves_cb((&*sp).schema, spec.schema, spec.index.as_ptr().cast()) {
                 return Err(SiftError::corrupt_index(format!(
@@ -377,7 +377,7 @@ pub(crate) fn begin_colw_gen(
     schema: *const SiftColSchema,
     policy: *const c_void,
     fmt: c_int,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     budget: usize,
     fill: *mut c_void,
 ) -> Result<*mut ColSegWriter, SiftError> {
@@ -397,7 +397,7 @@ pub(crate) fn begin_colw_with_fill(
     schema: *const SiftColSchema,
     policy: *const c_void,
     fmt: c_int,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     budget: usize,
     fill: *mut c_void,
 ) -> Result<*mut ColSegWriter, SiftError> {
@@ -446,7 +446,7 @@ pub(crate) fn maint_scope_run_write(
                         spec.schema,
                         spec.policy,
                         spec.fmt,
-                        spec.cx.as_ptr(),
+                        sift_pg_base::pg::context(spec.cx.as_ptr()),
                         spec.budget,
                         spec.fill,
                     )?;
@@ -534,91 +534,100 @@ pub(crate) fn maint_scope_refill_pass(
                 ))?;
                 (p, PgMemCtx::from_owned(p))
             };
-            let pass_res = with_open_seg(spec.index.as_ptr(), ent, seg_cx, |seg| {
-                let nsb = seg.nsb;
-                let mut last = u32::MAX;
-                let iters = if spec.is_sample { take } else { nsb as usize };
-                for j in 0..iters {
-                    if spec.is_sample && nsb == 0 {
-                        break;
-                    }
-                    let u = if spec.is_sample {
-                        ((2 * j as u64 + 1) * u64::from(nsb) / (2 * take as u64)) as u32
-                    } else {
-                        j as u32
-                    };
-                    if spec.is_sample && u == last {
-                        continue;
-                    }
-                    last = u;
-                    host_mcxt_reset(spec.ucx.as_ptr())?;
-                    let b = sift_cbatch_create(spec.ucx.as_ptr(), spec.schema);
-                    {
-                        let _mcxt = PgMcxtGuard::switch(spec.ucx.as_ptr());
-                        decode_unit(seg, u, b, None, (ptr::null(), ptr::null_mut()))?;
-                    }
-                    for (s, mem_slot) in members.iter_mut().enumerate().take(ns) {
-                        host_result!(members_cb(spec.sf, s as i32, b, mem_slot))?;
-                    }
-                    if !spec.is_sample {
-                        host_result!(sift_cpg_mem_assert(c"col_scope_refill".as_ptr(), spec.cx.as_ptr(), spec.budget))?;
-                    }
-                    let br = &*b;
-                    let nrows = br.nrows;
-                    let bcols = opt_slice(br.col, ncols);
-                    let st = (nrows / 256).max(1);
-                    for fr in (0..nrows).step_by(SCOPE_RUN_SLICE as usize) {
-                        let chunk = (fr + SCOPE_RUN_SLICE).min(nrows) - fr;
-                        for s in 0..ns {
-                            let fk = &bcols[spec.fk_leaves[s] as usize];
-                            let nulls_p =
-                                if fk.nulls.is_null() { ptr::null() } else { fk.nulls.add((fr / 64) as usize) };
-                            let mut nn = 0u32;
-                            {
-                                let _o2 = PgMcxtGuard::switch(spec.slice_cx.as_ptr());
-                                sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
-                                    st: ScopeFillState::borrow_mut(&mut *spec.sf.cast()),
-                                    scope: s as i32,
-                                    fk: members[s].add(fr as usize),
-                                    nulls: nulls_p,
-                                    nrows: chunk,
-                                    row_out: &mut row_buf,
-                                    key_out: &mut key_buf,
-                                    cap_io: &mut cap,
-                                    out_n: &mut nn,
-                                })?;
-                            }
-                            let (sorter, batch) = (&mut sorters[s], RowBatch::of(&*b));
-                            let (leaf, kept) = (spec.scope_leaf[s] as usize, opt_slice(spec.scope_cols[s], ncols));
-                            let rows_sl = opt_slice(row_buf, nn as usize);
-                            let keys_sl = opt_slice(key_buf, nn as usize);
-                            if spec.is_sample {
-                                let mut e = 0u32;
-                                loop {
-                                    if e >= nn {
-                                        break;
-                                    }
-                                    let (row, key) = (fr + rows_sl[e as usize], keys_sl[e as usize]);
-                                    sorter.sample(batch, row, Some(&Scoped { leaf, key, kept }))?;
-                                    e = sample_next_cb(u64::from(e), st) as u32;
-                                }
-                            } else {
-                                for (&row, &key) in rows_sl.iter().zip(keys_sl) {
-                                    sorter.put(batch, fr + row, Some(&Scoped { leaf, key, kept }))?;
-                                }
-                            }
-                            counts[s] += u64::from(nn);
+            let pass_res = with_open_seg(
+                spec.index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
+                ent,
+                sift_pg_base::pg::context(seg_cx),
+                |seg| {
+                    let nsb = seg.nsb;
+                    let mut last = u32::MAX;
+                    let iters = if spec.is_sample { take } else { nsb as usize };
+                    for j in 0..iters {
+                        if spec.is_sample && nsb == 0 {
+                            break;
                         }
-                        if !spec.is_sample
-                            && let Some(cb) = peak_cb
+                        let u = if spec.is_sample {
+                            ((2 * j as u64 + 1) * u64::from(nsb) / (2 * take as u64)) as u32
+                        } else {
+                            j as u32
+                        };
+                        if spec.is_sample && u == last {
+                            continue;
+                        }
+                        last = u;
+                        host_mcxt_reset(spec.ucx.as_ptr())?;
+                        let b = sift_cbatch_create(spec.ucx.as_ptr(), spec.schema);
                         {
-                            cb();
+                            let _mcxt = PgMcxtGuard::switch(spec.ucx.as_ptr());
+                            decode_unit(seg, u, b, None, (ptr::null(), ptr::null_mut()))?;
                         }
+                        for (s, mem_slot) in members.iter_mut().enumerate().take(ns) {
+                            host_result!(members_cb(spec.sf, s as i32, b, mem_slot))?;
+                        }
+                        if !spec.is_sample {
+                            host_result!(sift_cpg_mem_assert(
+                                c"col_scope_refill".as_ptr(),
+                                spec.cx.as_ptr(),
+                                spec.budget
+                            ))?;
+                        }
+                        let br = &*b;
+                        let nrows = br.nrows;
+                        let bcols = opt_slice(br.col, ncols);
+                        let st = (nrows / 256).max(1);
+                        for fr in (0..nrows).step_by(SCOPE_RUN_SLICE as usize) {
+                            let chunk = (fr + SCOPE_RUN_SLICE).min(nrows) - fr;
+                            for s in 0..ns {
+                                let fk = &bcols[spec.fk_leaves[s] as usize];
+                                let nulls_p =
+                                    if fk.nulls.is_null() { ptr::null() } else { fk.nulls.add((fr / 64) as usize) };
+                                let mut nn = 0u32;
+                                {
+                                    let _o2 = PgMcxtGuard::switch(spec.slice_cx.as_ptr());
+                                    sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
+                                        st: ScopeFillState::borrow_mut(&mut *spec.sf.cast()),
+                                        scope: s as i32,
+                                        fk: members[s].add(fr as usize),
+                                        nulls: nulls_p,
+                                        nrows: chunk,
+                                        row_out: &mut row_buf,
+                                        key_out: &mut key_buf,
+                                        cap_io: &mut cap,
+                                        out_n: &mut nn,
+                                    })?;
+                                }
+                                let (sorter, batch) = (&mut sorters[s], RowBatch::of(&*b));
+                                let (leaf, kept) = (spec.scope_leaf[s] as usize, opt_slice(spec.scope_cols[s], ncols));
+                                let rows_sl = opt_slice(row_buf, nn as usize);
+                                let keys_sl = opt_slice(key_buf, nn as usize);
+                                if spec.is_sample {
+                                    let mut e = 0u32;
+                                    loop {
+                                        if e >= nn {
+                                            break;
+                                        }
+                                        let (row, key) = (fr + rows_sl[e as usize], keys_sl[e as usize]);
+                                        sorter.sample(batch, row, Some(&Scoped { leaf, key, kept }))?;
+                                        e = sample_next_cb(u64::from(e), st) as u32;
+                                    }
+                                } else {
+                                    for (&row, &key) in rows_sl.iter().zip(keys_sl) {
+                                        sorter.put(batch, fr + row, Some(&Scoped { leaf, key, kept }))?;
+                                    }
+                                }
+                                counts[s] += u64::from(nn);
+                            }
+                            if !spec.is_sample
+                                && let Some(cb) = peak_cb
+                            {
+                                cb();
+                            }
+                        }
+                        sampled += u64::from(nrows);
                     }
-                    sampled += u64::from(nrows);
-                }
-                Ok(())
-            });
+                    Ok(())
+                },
+            );
             drop(seg_cx_guard);
             pass_res?;
         }

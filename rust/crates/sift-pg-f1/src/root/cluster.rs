@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_rs_col_zone_point(
 unsafe fn col_f1_clustering_impl(
     index: &HostRel,
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    cur_mcxt: *mut HostMemCtx,
+    cur_mcxt: &HostMemCtx,
     width_pct: f64,
 ) -> Result<(), SiftError> {
     let width = width_pct / 100.0;
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallI
                     return Err(invalid_err("width_pct must be between 0 and 100"));
                 }
                 let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
-                col_f1_clustering_impl(&index, r_srf.p1.cast(), cur_mcxt(), width_pct)
+                col_f1_clustering_impl(&index, r_srf.p1.cast(), sift_pg_base::pg::context(cur_mcxt()), width_pct)
             })();
             drop(index);
             res
@@ -190,7 +190,8 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
         let mut rows: f64 = 0.0;
         for e in entries {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = unsafe { cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, cx)? };
+                let seg =
+                    unsafe { cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, sift_pg_base::pg::context(cx))? };
                 units += i64::from(unsafe { (*seg).nsb });
                 rows += e.ndocs as f64;
                 open_segs.push(seg);

@@ -3,13 +3,13 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     n: &mut c_int,
     stamp: *mut SiftXWaitC,
     out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let got = batches_read(&*index, &*entry, &*schema, None, mcxt.as_ref(), !stamp.is_null(), false)?;
+        let got = batches_read(&*index, &*entry, &*schema, None, mcxt, !stamp.is_null(), false)?;
         sift_pg_base::guard::write_opt(stamp, got.stamp);
         (*n, *out) = (got.n, got.batches);
         Ok(())
@@ -94,7 +94,7 @@ fn set_new(
         c.serial
     });
     unsafe {
-        let cx = allocset_cache_try(ptr::null_mut(), c"sift cache write buffer batch set")?;
+        let cx = allocset_cache_try(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache write buffer batch set")?;
         let s_ptr = pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? as *mut BatchSetC;
         let loc = index.locator();
         let sr = &mut *s_ptr;
@@ -214,9 +214,9 @@ fn set_kept_for(index: &HostRel, entry: &SiftSegEntryC) -> Option<NonNull<BatchS
         })
     }
 }
-pub unsafe fn sift_cwbuf_batches_forget(index: *mut HostRel) {
+pub unsafe fn sift_cwbuf_batches_forget(index: Option<&HostRel>) {
     let to_drop: Vec<_> = unsafe {
-        let Some(idx) = index.as_ref() else { return };
+        let Some(idx) = index else { return };
         let loc = idx.locator();
         BCACHE.with(|cell| {
             cell.borrow()
@@ -379,7 +379,7 @@ fn cwbuf_batches_shared_impl(
         }
         let total_rows: i64 =
             crate::guard::opt_slice(sr.b, sr.n.max(0) as usize).iter().map(|&bp| i64::from((*bp).nrows)).sum();
-        let alloc_bytes = mcxt_mem_allocated(sr.cx);
+        let alloc_bytes = mcxt_mem_allocated(sift_pg_base::pg::context(sr.cx));
         BCACHE.with(|cell| {
             cell.borrow_mut().last_set = SiftWbufSetStatsC {
                 rows: total_rows,
@@ -408,14 +408,14 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     n: &mut c_int,
     tok: *mut SiftCWbufTokenC,
     stamp: *mut u32,
     out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let got = cwbuf_batches_shared_impl(&*index, entry, &*schema, dirver, mcxt.as_ref(), !stamp.is_null())?;
+        let got = cwbuf_batches_shared_impl(&*index, entry, &*schema, dirver, mcxt, !stamp.is_null())?;
         sift_pg_base::guard::write_opt(tok, got.tok);
         sift_pg_base::guard::write_opt(stamp, got.stamp);
         (*n, *out) = (got.n, got.batches);
@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     schema: *const SiftColSchema,
     dirver: u32,
     keys: *const SiftCWbufKeysC,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<&HostMemCtx>,
     n: &mut c_int,
     tok: *mut SiftCWbufTokenC,
     stamp: *mut u32,
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
 ) -> Result<(), SiftError> {
     unsafe {
         let (got, is_partial) =
-            cwbuf_batches_keys_ref(&*index, eref, &*schema, dirver, keys.as_ref(), mcxt.as_ref(), !stamp.is_null())?;
+            cwbuf_batches_keys_ref(&*index, eref, &*schema, dirver, keys.as_ref(), mcxt, !stamp.is_null())?;
         *partial = is_partial;
         sift_pg_base::guard::write_opt(tok, got.tok);
         sift_pg_base::guard::write_opt(stamp, got.stamp);

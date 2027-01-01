@@ -225,7 +225,7 @@ struct DictCountState {
 /// `cube` is null or the sink of a cube that lives as long as `cx`, with nobody else holding a reference to its state.
 pub(crate) unsafe fn sift_rs_f1_ktab_begin(
     stats: ScanStats,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     cube: *mut SiftF1UnitSinkC,
     has_segment_groups: bool,
     offer: UnitOffer,
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_begin(
             return Ok(cube);
         }
         let raw = register_box(
-            cx,
+            Some(cx),
             KtabState {
                 sink: SiftF1UnitSinkC { offer: Some(offer), arg: ptr::null_mut() },
                 cube: state,
@@ -267,15 +267,15 @@ pub(crate) unsafe fn sift_rs_f1_ktab_offer(
 pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
     a: &SiftSrcFoldArgsC,
     scan: *const crate::abi::ws::SiftF1ScanC,
-    cx: *mut HostMemCtx,
+    cx: &HostMemCtx,
     next: *mut SiftF1UnitSinkC,
 ) -> Result<*mut SiftF1UnitSinkC, SiftError> {
     unsafe {
-        let bound = bind_dict_count(a, scan.as_ref(), McxtRef::from_raw(cx))?
+        let bound = bind_dict_count(a, scan.as_ref(), McxtRef::from_raw(cx.as_ptr()))?
             .filter(|bound| bound.test.op != SIFT_COL_CMP_CONTAINS as c_int);
         let Some(bound) = bound else { return Ok(next) };
         let raw = register_box(
-            cx,
+            Some(cx),
             DictCountState {
                 sink: SiftF1UnitSinkC { offer: Some(bound.offer), arg: ptr::null_mut() },
                 seg: SegCountState::new(next, GroupRef::Direct(bound.group), bound.stats),
