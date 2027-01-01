@@ -100,7 +100,7 @@ fn sql_state_datum(code: u32) -> Result<usize, SiftError> {
 
 /// Fails unless the declared row of this function has these columns.
 fn check_row(call: &SqlCall<'_>, types: &[u32]) -> Result<(), SiftError> {
-    check_columns(&call.row_column_types()?, types, types.len() as i32, types.len() as i32)
+    check_columns(call.row_column_types()?, types, types.len() as i32, types.len() as i32)
 }
 
 /// The row of `values`, each made for its column.

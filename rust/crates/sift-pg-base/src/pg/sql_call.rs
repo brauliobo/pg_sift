@@ -68,7 +68,7 @@ impl SetRows<'_> {
     /// The types of the columns that the query expects.
     pub fn column_types(&self) -> impl ExactSizeIterator<Item = u32> + '_ {
         // SAFETY: `InitMaterializedSRF` set the descriptor, which lives as long as the query.
-        unsafe { column_types((*self.info.as_ptr()).setDesc.cast()) }
+        unsafe { column_types_ptr((*self.info.as_ptr()).setDesc.cast()) }
     }
 
     /// # Safety
@@ -86,9 +86,18 @@ impl SetRows<'_> {
     }
 }
 
+/// The types of the columns of `desc`.
+///
 /// # Safety
 /// `desc` is the descriptor of a row, and stays alive while the types are read.
-unsafe fn column_types(desc: *const sift_pg_sys::pg::TupleDescData) -> impl ExactSizeIterator<Item = u32> {
+pub unsafe fn column_types(desc: &sift_abi::PgTupleDesc) -> impl ExactSizeIterator<Item = u32> + '_ {
+    // SAFETY: the caller upholds the contract.
+    unsafe { column_types_ptr(ptr::from_ref(desc).cast()) }
+}
+
+/// # Safety
+/// `desc` is the descriptor of a row, and stays alive while the types are read.
+unsafe fn column_types_ptr(desc: *const sift_pg_sys::pg::TupleDescData) -> impl ExactSizeIterator<Item = u32> {
     // SAFETY: the caller upholds the contract.
     let count = unsafe { sift_pg_sys::pg_tupdesc_natts(desc) };
     // SAFETY: the descriptor has this many columns.
@@ -220,14 +229,14 @@ impl SqlCall<'_> {
     }
 
     /// The types of the columns of the row that this function is declared to return.
-    pub fn row_column_types(&self) -> Result<Vec<u32>, SiftError> {
+    pub fn row_column_types(&self) -> Result<impl ExactSizeIterator<Item = u32> + '_, SiftError> {
         let mut desc = ptr::null_mut();
         crate::guard::call_host(|err| {
             // SAFETY: the call is live, and the function reports its error in `err`.
             unsafe { server::sift_result_desc(self.as_ptr().cast(), &raw mut desc, err) }
         })?;
         // SAFETY: PostgreSQL made the descriptor in the memory of this call.
-        Ok(unsafe { column_types(desc.cast_const().cast()) }.collect())
+        Ok(unsafe { column_types_ptr(desc.cast_const().cast()) })
     }
 
     /// The row that this function returns.

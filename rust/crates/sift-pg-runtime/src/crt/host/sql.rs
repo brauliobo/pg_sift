@@ -4,7 +4,6 @@ use crate::crt::host::{pg, sql_inspect};
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::ST_NCOLS;
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
@@ -111,16 +110,21 @@ pub(super) unsafe fn check_desc_inner(
     nmin: c_int,
     ncols: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut actual = [0u32; ST_NCOLS + 8];
-        let natts = pg::sift_crt_pg_attr_types(ptr::from_ref(desc).cast(), actual.as_mut_ptr().cast()) as usize;
-        check_columns(&actual[..natts.min(actual.len())], types, nmin, ncols)
-    }
+    // SAFETY: the caller passes the live result descriptor.
+    check_columns(unsafe { sift_pg_base::pg::sql_call::column_types(desc) }, types, nmin, ncols)
 }
 /// Whether the SQL declaration of the function has `nmin` to `ncols` columns of these types.
-pub(crate) fn check_columns(actual: &[u32], types: &[u32], nmin: c_int, ncols: c_int) -> Result<(), SiftError> {
+pub fn check_columns(
+    actual: impl ExactSizeIterator<Item = u32>,
+    types: &[u32],
+    nmin: c_int,
+    ncols: c_int,
+) -> Result<(), SiftError> {
     let natts = actual.len() as c_int;
-    if (nmin..=ncols).contains(&natts) && types.starts_with(actual) {
+    if (nmin..=ncols).contains(&natts)
+        && (natts as usize) <= types.len()
+        && actual.eq(types[..natts as usize].iter().copied())
+    {
         return Ok(());
     }
     let msg = format!(

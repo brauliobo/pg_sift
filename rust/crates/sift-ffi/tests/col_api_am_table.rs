@@ -653,3 +653,17 @@ fn compact_group_offsets_and_windows() {
     assert!(!sift_cgord_group_bounds(&mut km, &mut key, &mut exact, 10, &anchor, 1));
     assert!(!sift_cgord_group_bounds(&mut km, &mut key, &mut exact, 10, &anchor[..15], 1));
 }
+
+#[test]
+fn result_columns_check_width_before_reading_types() {
+    use sift_pg_runtime::crt::host::sql::check_columns;
+
+    let expected = [23, 25, 20];
+    for width in [0, 1, 4, 1024] {
+        let actual = (0usize..width).map(|_| panic!("read a column of a rejected row"));
+        assert!(check_columns(actual, &expected, 2, 3).is_err());
+    }
+    assert!(check_columns([23, 25].into_iter(), &expected, 2, 3).is_ok());
+    assert!(check_columns(expected.into_iter(), &expected, 2, 3).is_ok());
+    assert!(check_columns([23, 20].into_iter(), &expected, 2, 3).is_err());
+}

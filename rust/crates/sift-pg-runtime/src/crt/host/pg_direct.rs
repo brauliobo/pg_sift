@@ -8,8 +8,7 @@ use core::ptr;
 use sift_abi::handles::{SiftCheck, SiftDirChange, SiftErr, SiftIndexStats, SiftMaintClaim, SiftSpool};
 use sift_abi::pg::NAMEDATALEN;
 use sift_abi::{
-    HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData, PgNode, PgTupleDesc,
-    SiftStatus,
+    HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData, PgNode, SiftStatus,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::{externs, mcxt_current, server};
@@ -188,14 +187,6 @@ sift_pg_base::pg_plain_fns! {
         let o = [sys::pg_relation_id(rel), p0.byte_add(l.relation_spc).cast::<u32>().read(), p0.byte_add(l.relation_db).cast::<u32>().read(), p0.byte_add(l.relation_number).cast::<u32>().read(), u32::from(rk) | (u32::from(rp) << 8) | (u32::from(matches!(rk, b'r' | b'i' | b'S' | b't' | b'm')) << 16)];
         sift_pg_base::guard::copy_opt(o.as_ptr().cast::<u8>(), p1.cast_mut(), 20);
         0
-    };
-    pub(crate) sift_crt_pg_attr_types(p0: *const PgTupleDesc, p1: *const u32) -> u64 => {
-        let td = p0.cast::<sys::TupleDescData>();
-        let natts = sys::pg_tupdesc_natts(td);
-        if !p1.is_null() {
-            for k in 0..(natts.max(0) as usize) { *p1.cast_mut().add(k) = sys::pg_att_type(sys::pg_tupdesc_full_attr(td, k)); }
-        }
-        natts as i64 as u64
     };
     pub(crate) sift_crt_pg_const_fields(p0: *const PgNode, p1: *const u64) -> u64 => {
         let (out, ok) = (p1.cast_mut(), !p0.is_null() && sys::pg_node_tag(p0.cast()) == sys::pg_layout().t_const);

@@ -160,7 +160,7 @@ pub(crate) fn checked_rows<'a>(
     ncols: usize,
 ) -> Result<SetRows<'a>, SiftError> {
     let rows = call.rows()?;
-    check_columns(&rows.column_types().collect::<Vec<_>>(), types, nmin as i32, ncols as i32)?;
+    check_columns(rows.column_types(), types, nmin as i32, ncols as i32)?;
     Ok(rows)
 }
 
