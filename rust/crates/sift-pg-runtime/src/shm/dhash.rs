@@ -37,13 +37,13 @@ struct Link(Cell<u64>);
 /// The key and the value follow it.
 #[repr(C)]
 #[derive(Debug)]
-struct Node {
+struct DHashNode {
     at: u64,
     next: Link,
     hash: u64,
     refs: AtomicU32,
 }
-const _: () = assert!(size_of::<Node>() == 32);
+const _: () = assert!(size_of::<DHashNode>() == 32);
 
 /// `buckets` points to `nbuckets` links, a power of two, or is none.
 #[repr(C)]
@@ -93,7 +93,7 @@ fn key_equal(a: &[u8], b: &[u8]) -> bool {
 
 #[derive(Clone, Copy)]
 struct DHashEntry<'a> {
-    node: &'a Node,
+    node: &'a DHashNode,
     start: *mut u8,
 }
 
@@ -216,10 +216,10 @@ impl<'a> Nodes<'a> {
         let at = self.alloc(self.layout.node_bytes())?;
         // SAFETY: the new allocation has room for the node and the key, and nobody else knows it.
         let start = unsafe { self.address(at) };
-        let node = Node { at, next: Link(Cell::new(INVALID_DSA_POINTER)), hash, refs: AtomicU32::new(refs) };
+        let node = DHashNode { at, next: Link(Cell::new(INVALID_DSA_POINTER)), hash, refs: AtomicU32::new(refs) };
         // SAFETY: as above.
         unsafe {
-            start.cast::<Node>().write(node);
+            start.cast::<DHashNode>().write(node);
             opt_slice_mut(start.wrapping_add(self.layout.key_off()), self.layout.key_size).copy_from_slice(key);
         }
         // SAFETY: the node was just written.
@@ -244,7 +244,7 @@ impl<'a> Nodes<'a> {
     unsafe fn release(&mut self, pointer: u64) {
         // SAFETY: the node lives while it has a user, and nobody can reach it after the last one.
         unsafe {
-            let refs = &raw const (*self.address(pointer).cast::<Node>()).refs;
+            let refs = &raw const (*self.address(pointer).cast::<DHashNode>()).refs;
             if (*refs).fetch_sub(1, Ordering::AcqRel) == 1 {
                 self.free(pointer);
             }
@@ -316,7 +316,7 @@ impl DHashTable {
 
     fn nodes<'a>(self) -> Nodes<'a> {
         let (key, value) = (self.ctrl.key_size as usize, self.ctrl.val_size as usize);
-        let layout = DHashLayout::new(size_of::<Node>(), key, value, MAXIMUM_ALIGNOF as usize);
+        let layout = DHashLayout::new(size_of::<DHashNode>(), key, value, MAXIMUM_ALIGNOF as usize);
         Nodes { area: self.area, layout, segment: u64::MAX, base: ptr::null_mut(), shard: PhantomData }
     }
 
