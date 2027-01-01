@@ -503,7 +503,6 @@ extern BlockNumber sift_wt_write_page(SiftWriteTarget *wt, Page page);
 extern BlockNumber sift_wt_reserve(SiftWriteTarget *wt, uint32 nblocks);
 extern BlockNumber sift_wt_reserve_below(SiftWriteTarget *wt, uint32 want, uint32 min, BlockNumber limit, uint32 *got);
 extern void sift_wt_put_page(SiftWriteTarget *wt, BlockNumber blkno, Page page);
-typedef bool (*SiftSrAheadFn) (void *arg, uint64 *off, uint64 *len);
 #define SIFT_SR_PINS	8
 typedef struct SiftStreamReader
 {
@@ -521,7 +520,7 @@ typedef struct SiftStreamReader
 	uint32		npages;
 	uint32	   *pagestart;		/* first logical page of each extent, [nextents + 1] */
 	struct ReadStream *stream;	/* read-ahead in progress (sift_sr_ahead, sift_sr_prefetch) */
-	SiftSrAheadFn ahead;		/* where the ranges to read ahead come from, until it has no more */
+	void	   *ahead;			/* where the ranges to read ahead come from, until it has no more */
 	void	   *ahead_arg;
 	bool		cold;			/* reads waited for the device since sift_sr_release: the stream starts with the first range */
 	int			slow;			/* ... counted */
@@ -545,7 +544,6 @@ typedef struct SiftMultiRange
 	uint64		len;
 } SiftMultiRange;
 extern uint64 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n);
-#define sift_sr_ahead ((void (*)(SiftStreamReader *sr, SiftSrAheadFn next, void *arg, uint64 upto)) sift_vtbl_runtime_host_pg[74])
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_ahead_cold;
 extern uint64 sift_test_sr_demand;

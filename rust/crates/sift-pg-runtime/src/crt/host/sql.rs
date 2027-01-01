@@ -9,7 +9,7 @@ use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
-const XIDOID: u32 = 28;
+use sift_pg_sys::pg::XIDOID;
 pub(super) const MAINTAIN_TYPES: [u32; 7] = [BOOLOID, INT8OID, INT4OID, INT4OID, INT8OID, INT8OID, TEXTOID];
 pub(super) const PART_TYPES: [u32; 14] = [
     INT8OID, INT8OID, INT2OID, TEXTOID, INT8OID, INT8OID, INT8OID, INT4OID, INT4OID, BOOLOID, BOOLOID, XIDOID, XIDOID,

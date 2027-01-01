@@ -8,8 +8,8 @@ use core::ptr;
 use sift_abi::handles::{SiftCheck, SiftDirChange, SiftErr, SiftIndexStats, SiftMaintClaim, SiftSpool};
 use sift_abi::pg::NAMEDATALEN;
 use sift_abi::{
-    HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData, PgExplainState, PgNode,
-    PgTupleDesc, SiftStatus,
+    HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData, PgNode, PgTupleDesc,
+    SiftStatus,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::{externs, mcxt_current, server};
@@ -66,10 +66,6 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_default_class(u0: u64) -> u32 => sift_pg_sys::pg::GetDefaultOpClass(u0 as u32, BTREE_AM_OID);
     pub(crate) sift_crt_pg_check_direct(step: CCheckStepFn, arg: *mut u8) -> () => step(arg.cast());
     pub(crate) sift_crt_pg_cstring_text(p0: *const c_char) -> usize => server::cstring_to_text_with_len(p0, sift_pg_base::cstr::cstr_bytes(p0).len() as c_int).addr();
-    pub(crate) sift_crt_pg_explain_float(p0: *mut PgExplainState, p1: *const c_char, p2: *const c_char, u0: u64, i1: i64) -> () => server::ExplainPropertyFloat(p1, p2, f64::from_bits(u0), i1 as c_int, p0);
-    pub(crate) sift_crt_pg_explain_text(p0: *mut PgExplainState, p1: *const c_char, p2: *const c_char) -> () => server::ExplainPropertyText(p1, p2, p0);
-    pub(crate) sift_crt_pg_explain_int(p0: *mut PgExplainState, p1: *const c_char, p2: *const c_char, i1: i64) -> () => server::ExplainPropertyInteger(p1, p2, i1, p0);
-    pub(crate) sift_crt_pg_explain_uint(p0: *mut PgExplainState, p1: *const c_char, p2: *const c_char, u0: u64) -> () => server::ExplainPropertyUInteger(p1, p2, u0, p0);
     pub(crate) sift_crt_pg_write_bytes(p0: *mut u8, p1: *mut u8, p2: *const u8, u0: u64) -> () => { let f: unsafe extern "C" fn(*mut u8, *const u8, usize) = *(&raw const p0).cast(); f(p1, p2, u0 as usize); };
     pub(crate) sift_crt_pg_open_index(u0: u64, i1: i64) -> *mut HostRel => server::index_open(u0 as u32, i1 as c_int);
     pub(crate) sift_crt_pg_nblocks(p0: *mut HostRel) -> u32 => server::RelationGetNumberOfBlocksInFork(p0, 0);
@@ -117,17 +113,17 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_end_scan_tx() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); sift_pg_sys::pg::CommitTransactionCommand(); };
     pub(crate) sift_crt_pg_lwlock_acquire(p0: *mut sift_pg_sys::pg::LWLock, i1: i64) -> () => externs::sift_shm_host_lwlock_acq(p0.cast(), i1 == 0);
     pub(crate) sift_crt_pg_must_exist(u0: u64) -> u32 => bm25_pg::bm25a_rel_must_exist(u0 as u32);
-    pub(crate) sift_crt_pg_not_owner(u0: u64) -> () => server::aclcheck_error(2, bm25_pg::get_relkind_objtype(externs::get_rel_relkind(u0 as u32)), externs::get_rel_name(u0 as u32));
-    pub(crate) sift_crt_pg_access_denied(u0: u64) -> () => server::aclcheck_error(1, bm25_pg::get_relkind_objtype(externs::get_rel_relkind(u0 as u32)), externs::get_rel_name(u0 as u32));
+    pub(crate) sift_crt_pg_not_owner(u0: u64) -> () => server::aclcheck_error(2, bm25_pg::get_relkind_objtype(sift_pg_sys::pg::get_rel_relkind(u0 as u32)), sift_pg_sys::pg::get_rel_name(u0 as u32));
+    pub(crate) sift_crt_pg_access_denied(u0: u64) -> () => server::aclcheck_error(1, bm25_pg::get_relkind_objtype(sift_pg_sys::pg::get_rel_relkind(u0 as u32)), sift_pg_sys::pg::get_rel_name(u0 as u32));
     pub(crate) sift_crt_pg_lock_oid(u0: u64, i1: i64) -> () => { sift_pg_sys::pg::LockRelationOid(u0 as u32, i1 as c_int); };
     pub(crate) sift_crt_pg_acl_check(u0: u64, u1: u64, u2: u64) -> bool => bm25_pg::pg_class_aclcheck(u1 as u32, u0 as u32, u2) == 0;
     pub(crate) sift_crt_pg_pop_snapshot() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); };
-    pub(crate) sift_crt_pg_push_snapshot() -> bool => if !server::ActiveSnapshotSet() { bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot()); true } else { false };
-    pub(crate) sift_crt_pg_f2_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f2_storage::storage::root::maint::inspect::sift_f2_index_stats(&*p0, p1.cast());
+    pub(crate) sift_crt_pg_push_snapshot() -> bool => if !sift_pg_sys::pg::ActiveSnapshotSet() { bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot()); true } else { false };
+    pub(crate) sift_crt_pg_f2_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f2_storage::storage::root::maint::inspect::sift_f2_index_stats(&*p0, &mut *p1.cast());
     pub(crate) sift_crt_pg_col_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f1::maint::maintenance_exports::sift_col_stats(p0, p1);
     pub(crate) sift_crt_pg_removable(p0: *mut HostRel, u0: u64) -> bool => sift_pg_f1::store::directory_exports::sift_store_removable(&*p0, u0);
     pub(crate) sift_crt_pg_read_dir(p0: *mut HostRel) -> *mut u8 => sift_pg_f1::store::abi::sift_dir_read(p0).cast();
-    pub(crate) sift_crt_pg_col_failure(p0: *mut HostRel, p1: *mut PgErrorData) -> () => sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_note_failure(p0, p1);
+    pub(crate) sift_crt_pg_col_failure(p0: *mut HostRel, p1: *mut PgErrorData) -> () => sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_note_failure(&*p0, &*p1);
     pub(crate) sift_crt_pg_track_step(p0: *mut HostRel) -> c_int => sift_pg_f1::maint::maintenance_exports::sift_col_f1_track_step( sift_pg_base::pg::held(p0) );
     pub(crate) sift_crt_pg_quarantine_info(p0: *mut HostRel, p1: *mut i32, p2: *mut c_char, u0: u64) -> bool => sift_pg_f2_storage::manifest::rt::inspect::sift_f2_quarantine_info(&*p0, p1, p2, u0 as usize);
     pub(crate) sift_crt_pg_request_worker(p0: *mut HostRel, u0: u64) -> () => { crate::maint::core_ops_req::sift_maint_request_worker(p0, if u0 != 0 { 2 } else { 0 }); };

@@ -41,18 +41,6 @@ pub struct CErrCtx {
     pub name: [c_char; SIFT_ERRCTX_NAME_LEN],
 }
 crate::from_zeros!(CErrCtx);
-/// A line of a text EXPLAIN. Other formats get the values as properties.
-#[derive(Debug)]
-pub struct ExplainLine {
-    pub label: &'static core::ffi::CStr,
-    pub text: String,
-    pub open: bool,
-}
-impl ExplainLine {
-    pub const fn new(label: &'static core::ffi::CStr) -> Self {
-        Self { label, text: String::new(), open: false }
-    }
-}
 /// Per-superblock page and lossy bitmasks (`src/core/filter.h` `SiftFilterSB`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -176,7 +164,8 @@ pub struct SiftSnapVisKey {
     pub recovery: bool,
     pub xids: *mut u32,
 }
-pub type CSrAheadFn = Option<unsafe extern "C" fn(*mut c_void, *mut u64, *mut u64) -> bool>;
+/// Gives the offset and length of the next range to read ahead.
+pub type CSrAheadFn = Option<unsafe fn(*mut c_void) -> Option<(u64, u64)>>;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CStreamReader {

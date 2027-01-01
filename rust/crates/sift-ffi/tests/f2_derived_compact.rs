@@ -16,9 +16,9 @@ use sift_pg_f2_storage::storage::abi::{
     INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SiftColDeltaAnchor, SiftPartBuf, SiftPartDesc, SiftPartitionEntry,
 };
 use sift_pg_f2_storage::storage::compact::core::{
-    SiftCompactCut, SiftCompactGroup, sift_compact_dead_l0, sift_compact_drains_l0, sift_compact_group_l0,
-    sift_compact_l0_due, sift_compact_l0_pressure, sift_compact_l1_due, sift_compact_l1_threshold,
-    sift_compact_light_maybe, sift_drop_cutoff_units, sift_drop_partition_skippable, sift_drop_time_dirty,
+    CompactGroupRef, SiftCompactCut, sift_compact_dead_l0, sift_compact_l0_due, sift_compact_l0_pressure,
+    sift_compact_l1_due, sift_compact_l1_threshold, sift_compact_light_maybe, sift_drop_cutoff_units,
+    sift_drop_partition_skippable, sift_drop_time_dirty,
 };
 use sift_pg_f2_storage::storage::compact::epoch::{cut_splits, epoch_of_part, sift_epoch_parse};
 use sift_pg_f2_storage::storage::cube::scope::{
@@ -27,9 +27,8 @@ use sift_pg_f2_storage::storage::cube::scope::{
     sift_scope_spans_valid,
 };
 use sift_pg_f2_storage::storage::derived::core::{
-    SiftDepsRefIter, SiftPendDelHead, SiftProjParts, SiftProjServeIn, SiftProjVisIn, sift_deps_pool_parse,
-    sift_deps_ref_iter_init, sift_proj_dv_unchanged, sift_proj_link_of, sift_proj_part_meets_pend,
-    sift_proj_serve_part, sift_proj_vis_class,
+    SiftPendDelHead, SiftProjServeIn, SiftProjVisIn, sift_proj_dv_unchanged, sift_proj_links,
+    sift_proj_part_meets_pend, sift_proj_serve_part, sift_proj_vis_class,
 };
 use sift_pg_f2_storage::storage::preagg::rollup::{sift_preagg_rollup_elidable, sift_preagg_rollup_fill};
 use sift_pg_f2_storage::storage::preagg::soa::{
@@ -219,12 +218,10 @@ fn preagg_dims_soa_codec_float_and_rollup_ffi_roundtrip() {
 
 #[test]
 fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
-    let mut links = [
+    let links = [
         ProjLink { src_gen: 10, proj_gen: 100, src_dv_gen: 3, src_ndead: 0, flags: 0 },
         ProjLink { src_gen: 20, proj_gen: 200, src_dv_gen: 0, src_ndead: 0, flags: 0 },
     ];
-    let parts =
-        SiftProjParts { parts: ptr::null_mut(), nparts: 0, links: links.as_mut_ptr(), nlinks: links.len() as i32 };
     let mut base = zero_part();
     base.part_gen = 10;
     base.flags = (1 << 9) | (1 << 10); // ALL_VISIBLE | DV_SETTLED
@@ -247,11 +244,10 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
     let pend_miss = SiftPendDelHead { tid_min: 300, tid_max: 400 };
     // SAFETY: valid structs.
     unsafe {
-        let found = sift_proj_link_of(&parts, 20);
-        assert!(!found.is_null());
-        assert_eq!((*found).proj_gen, 200);
-        assert!(sift_proj_link_of(&parts, 15).is_null());
-        assert!(sift_proj_dv_unchanged(&base, &links[0]));
+        assert_eq!(sift_proj_links(&links, 20), &links[1..]);
+        assert!(sift_proj_links(&links, 15).is_empty());
+        assert!(sift_proj_dv_unchanged(&base, Some(&links[0])));
+        assert!(!sift_proj_dv_unchanged(&base, None));
         let vis = sift_proj_vis_class(&vis_in);
         assert_eq!(vis, 2); // SPV_SETTLED_DV
         let serve = sift_proj_serve_part(&SiftProjServeIn {
@@ -265,59 +261,9 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
         });
         assert_eq!(serve.serve, 1); // SPS_EXACT
         assert_eq!(serve.proj_gen, 100);
-        assert!(sift_proj_part_meets_pend(&base, &pend_hit));
-        assert!(!sift_proj_part_meets_pend(&base, &pend_miss));
-    }
-
-    use sift_f2_derived::lookup::{
-        DepsRefRec, GranuleDepsInput, LookupDepsHdr, LookupDepsSlot, LookupDepsWriter, SIFT_LOOKUP_DEPS_VERSION_V2,
-        make_lookup_spec,
-    };
-    let spec = make_lookup_spec(1, 2, 0);
-    let mut writer = LookupDepsWriter::new(SIFT_LOOKUP_DEPS_VERSION_V2, spec, 1, true, false);
-    let reference = DepsRefRec { fk: 5, keys: [Some(b"foo".to_vec()), None], outs: [Some(b"quux".to_vec()), None] };
-    writer.set_granule(0, GranuleDepsInput { fks: vec![5], refs: vec![reference], ..Default::default() }).unwrap();
-    let sec = writer.finish().unwrap();
-    let hdr = LookupDepsHdr::decode(&sec).unwrap();
-    let slot = LookupDepsSlot::decode(&sec[LookupDepsHdr::WIRE_SIZE..]).unwrap();
-    let dir_end = LookupDepsHdr::WIRE_SIZE + LookupDepsSlot::WIRE_SIZE;
-    let refs = &sec[slot.refs_off as usize..][..slot.refs_len as usize];
-    assert_eq!(refs, [10, 1, 0, 2, 0]);
-    // SAFETY: the writer produced a valid directory, references and pool in this section.
-    unsafe {
-        let mut parsed_off = 0;
-        let mut nstrings = 0;
-        let mut offs_ptr = ptr::null();
-        let mut bytes_ptr = ptr::null();
-        let err = sift_deps_pool_parse(
-            sec.as_ptr().cast(),
-            dir_end as u64,
-            hdr.data_bytes,
-            true,
-            &mut parsed_off,
-            &mut nstrings,
-            &mut offs_ptr,
-            &mut bytes_ptr,
-        );
-        assert!(err.is_null());
-        assert_eq!(parsed_off, (slot.refs_off + slot.refs_len).next_multiple_of(4) as u64);
-        assert_eq!(nstrings, 2);
-        let mut it = core::mem::MaybeUninit::<SiftDepsRefIter>::uninit();
-        sift_deps_ref_iter_init(
-            it.as_mut_ptr(),
-            refs.as_ptr().cast(),
-            slot.refs_len,
-            true,
-            1,
-            nstrings,
-            offs_ptr,
-            bytes_ptr,
-        );
-        let it = it.assume_init();
-        assert_eq!(it.ptr, refs.as_ptr());
-        assert_eq!(it.end, refs.as_ptr_range().end);
-        assert_eq!(core::slice::from_raw_parts(it.pool_offs, 3), [0, 3, 7]);
-        assert_eq!(core::slice::from_raw_parts(it.pool_bytes.cast::<u8>(), 7), b"fooquux");
+        assert!(sift_proj_part_meets_pend(&base, Some(&pend_hit)));
+        assert!(!sift_proj_part_meets_pend(&base, Some(&pend_miss)));
+        assert!(!sift_proj_part_meets_pend(&base, None));
     }
 }
 
@@ -411,16 +357,13 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         epoch_mult: 1,
         time_unit: 86_400_000_000,
     };
-    // SAFETY: valid structs.
-    unsafe {
-        assert!(sift_drop_time_dirty(&anchor, 0));
-        assert!(!sift_drop_time_dirty(&anchor, 1));
-        assert!(sift_drop_partition_skippable(&entry, false, 0, 50));
-        assert!(sift_compact_light_maybe(&entry, &cut, false));
-        let pres = sift_compact_l0_pressure(&entry, 1);
-        assert!(pres.aggregate_crowded);
-        assert_eq!(pres.target_part_id, 42);
-    }
+    assert!(sift_drop_time_dirty(anchor.flags, 0));
+    assert!(!sift_drop_time_dirty(anchor.flags, 1));
+    assert!(sift_drop_partition_skippable(&entry, false, 0, 50));
+    assert!(sift_compact_light_maybe(&entry, &cut, false));
+    let pres = sift_compact_l0_pressure(&[entry]);
+    assert!(pres.aggregate_crowded);
+    assert_eq!(pres.target_part_id, 42);
 
     // Epoch parse + level 0 groups
     let mut kind = 0u32;
@@ -432,20 +375,23 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         let err = sift_epoch_parse(c"0 days".as_ptr(), ptr::null_mut(), ptr::null_mut());
         assert!(!err.is_null());
         assert!(CStr::from_ptr(err).to_str().unwrap().contains("at least 1"));
-        let mut p = zero_part();
-        p.part_gen = 99;
-        p.flags = 1 << 7; // HAS_TIME0
-        p.time_min[0] = 10;
-        p.time_max[0] = 10;
-        p.nrows = 100;
-        p.ndead = 50;
-        p.nbytes = 1024;
-        assert!(sift_compact_dead_l0(&p, 0.25));
-        let mut gens = [99u64];
-        let grp = SiftCompactGroup { gens: gens.as_mut_ptr(), nbytes: 1024, n: 1, join: false, drain_l1: false };
-        assert!(sift_compact_group_l0(&p, 1, &grp, true, 0.25));
-        assert!(sift_compact_drains_l0(&p, 1, &grp, 1, false, 0.25));
     }
+    let mut p = zero_part();
+    p.part_gen = 99;
+    p.flags = 1 << 7; // HAS_TIME0
+    p.time_min[0] = 10;
+    p.time_max[0] = 10;
+    p.nrows = 100;
+    p.ndead = 50;
+    p.nbytes = 1024;
+    assert!(sift_compact_dead_l0(&p, 0.25));
+    let group = CompactGroupRef { gens: &[99], join: false };
+    assert!(group.is_l0(&[p], true, 0.25));
+    assert!(group.drains_l0(&[p], 1, false, 0.25));
+    assert!(!group.drains_l0(&[p], 1, true, 0.25));
+    assert!(!CompactGroupRef { join: true, ..group }.is_l0(&[p], false, 0.0));
+    p.level = 1;
+    assert!(!group.is_l0(&[p], false, 0.0));
 }
 
 #[test]

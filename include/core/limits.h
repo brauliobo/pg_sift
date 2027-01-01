@@ -274,6 +274,9 @@
 	X(point_comp, "SIFT_POINT_MAX_COMP", "col/f2/ffi.h", SIFT_POINT_MAX_COMP, "columns", \
 	  "columns of one key of a point directory (a key of several columns is nearly all distinct only together)", \
 	  "a key of more columns is not made (the rows are the same)", "-", 1) \
+	X(point_distinct_pct, "-", "rust/crates/sift-pg-f2-storage/src/storage/codec/p1/merge/codec_build.rs", 25, "percent", \
+	  "distinct values among the values of a column that gets a point directory, at least", \
+	  "the column gets none and is read as before (the rows are the same)", "-", 1) \
 	X(point_values, "SIFT_POINT_MAX_VALUES", "col/f2/ffi.h", SIFT_POINT_MAX_VALUES, "values", \
 	  "constants of an equality or IN list the point directory answers", \
 	  "the granules are read (the rows are the same)", "-", 1) \
@@ -522,7 +525,7 @@
 	  "column index drops sorted together before cleaning up their tables", "larger transactions merge sorted pages in temporary files", "-", 1) \
 	X(check_key_units, "-", "postgres/buf/wal/tail.c", 32768, "units", \
 	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1) \
-	X(derived_payload_levels, "SIFT_DERIVED_MAX_PAYLOAD_LEVELS", "col/f2/preagg/ffi.h", 64, "payloads", \
+	X(derived_payload_levels, "SIFT_DERIVED_MAX_PAYLOAD_LEVELS", "rust/crates/sift-f2-preagg/src/merge_plan.rs", 64, "payloads", \
 	  "distinct payload ids tracked before forcing a repack", "forces a repack", "-", 0)
 
 typedef enum SiftLimitId

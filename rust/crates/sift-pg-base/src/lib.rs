@@ -33,6 +33,4 @@ pub struct FnTable<const N: usize>(pub [*const (); N]);
 // SAFETY: `FnTable` holds only immutable static function pointers exported to C.
 unsafe impl<const N: usize> Sync for FnTable<N> {}
 
-unsafe extern "C" {
-    pub fn palloc(size: usize) -> *mut core::ffi::c_void;
-}
+pub use sift_pg_sys::pg::palloc;

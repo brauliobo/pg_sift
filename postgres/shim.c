@@ -82,3 +82,90 @@ void sift_shim_table_relation_fetch_toast_slice(Relation toast, Oid value, int32
 {
 	table_relation_fetch_toast_slice(toast, value, size, offset, length, slice);
 }
+
+TransactionId sift_shim_tuple_xmin(HeapTupleHeader tuple)
+{
+	return HeapTupleHeaderGetXmin(tuple);
+}
+
+TransactionId sift_shim_tuple_update_xid(HeapTupleHeader tuple)
+{
+	return HeapTupleHeaderGetUpdateXid(tuple);
+}
+
+bool sift_shim_xmax_is_locked_only(uint16 infomask)
+{
+	return HEAP_XMAX_IS_LOCKED_ONLY(infomask);
+}
+
+double sift_shim_index_build_scan(Relation table, Relation index, IndexInfo *info, bool progress,
+								  IndexBuildCallback callback, void *state, TableScanDesc scan)
+{
+	return table_index_build_scan(table, index, info, true, progress, callback, state, scan);
+}
+
+void sift_shim_relation_estimate_size(Relation rel, BlockNumber *pages, double *tuples, double *allvisfrac)
+{
+	table_relation_estimate_size(rel, NULL, pages, tuples, allvisfrac);
+}
+
+ExprContext *sift_shim_per_tuple_context(EState *estate)
+{
+	return GetPerTupleExprContext(estate);
+}
+
+TransactionId sift_shim_tuple_raw_xmin(HeapTupleHeader tuple)
+{
+	return HeapTupleHeaderGetRawXmin(tuple);
+}
+
+bool sift_shim_tuple_xmin_frozen(HeapTupleHeader tuple)
+{
+	return HeapTupleHeaderXminFrozen(tuple);
+}
+
+bool sift_shim_tuple_is_heap_only(HeapTuple tuple)
+{
+	return HeapTupleIsHeapOnly(tuple);
+}
+
+TableScanDesc sift_shim_beginscan_tidrange(Relation rel, Snapshot snapshot, ItemPointer low, ItemPointer high)
+{
+#if PG_VERSION_NUM >= 190000
+	return table_beginscan_tidrange(rel, snapshot, low, high, SO_NONE);
+#else
+	return table_beginscan_tidrange(rel, snapshot, low, high);
+#endif
+}
+
+void sift_shim_rescan_tidrange(TableScanDesc scan, ItemPointer low, ItemPointer high)
+{
+	table_rescan_tidrange(scan, low, high);
+}
+
+bool sift_shim_getnextslot_tidrange(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot)
+{
+	return table_scan_getnextslot_tidrange(scan, direction, slot);
+}
+
+ssize_t sift_shim_file_read(File file, void *buffer, size_t amount, pgoff_t offset, uint32 wait)
+{
+	return FileRead(file, buffer, amount, offset, wait);
+}
+
+ssize_t sift_shim_file_write(File file, const void *buffer, size_t amount, pgoff_t offset, uint32 wait)
+{
+	return FileWrite(file, buffer, amount, offset, wait);
+}
+
+void sift_shim_tupdesc_finalize(TupleDesc desc)
+{
+#if PG_VERSION_NUM >= 190000
+	TupleDescFinalize(desc);
+#endif
+}
+
+int sift_shim_parallel_workers(Relation rel, int fallback)
+{
+	return RelationGetParallelWorkers(rel, fallback);
+}

@@ -138,27 +138,10 @@ static inline uint64 sift_preagg_inputs_att_bloom(const Bitmapset *inputs, const
 	}
 	return bloom;
 }
-static inline void sift_preagg_span_ref(SiftPreaggSpan *span) { if (span != NULL) span->refs++; }
-static inline void sift_preagg_span_unref(SiftPreaggSpan *span) {
-	if (span != NULL && --span->refs == 0) {
-		if (span->owned != NULL)
-			pfree(span->owned);
-		pfree(span);
-	}
-}
 SiftStatus sift_pg_f2store_preagg_dist_values(void *p_0, void *p_1, void *p_2, uint32 *w_0, uint32 w_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY((void) ((*w_0) = sift_preagg_dist_values((const SiftPreaggDistRef *) p_0, (const uint8 *) p_1,
 														   (int64 *) p_2, w_1)));
 }
-SiftStatus sift_pg_f2store_preagg_sketch_merge(void *p_0, void *p_1, void *p_2, void **p_3, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(SiftPreaggSketch st = {0};
-	const SiftPreaggSketchRef *rf = (const SiftPreaggSketchRef *) p_2;
-				  (*b_0) = sift_preagg_sketch_merge(
-					  &st, &((const PartBind *) p_0)->pp->sketches[((const PartBind *) p_0)->cube][s_1],
-					  sift_preagg_dist_span_read(((const SiftPreaggGran *) p_1)->rel, ((const SiftPreaggGran *) p_1)->pp, rf->off, rf->len),
-					  rf->len, CurrentMemoryContext);
-				  (*b_0) ? (void) (*(AggAcc *) (*p_3) = (AggAcc){.n = AGGGEN_INIT, .v0 = PointerGetDatum(st.hll)})
-						 : (void) 0;
-	); }
 SiftStatus sift_pg_f2store_preagg_cond_lookup(void *p_0, void **p_1, void **p_2, uint64 *u_0, uint32 w_1, uint32 w_2, uint32 w_3, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY((void) ((*b_0) = ((*p_2) = (void *) sift_preagg_cond_lookup(
 										((const PartBind *) p_0)->cond, (uint16) ((const PartBind *) p_0)->cube,
@@ -189,8 +172,6 @@ SiftStatus sift_pg_f2store_group_acc_of_f64_sum(void **p_0, int64 i_0, double f_
 	*(AggAcc *) (*p_0) = group_acc_of_f64_sum(f_0, f_1, i_0);
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_pg_f2store_preagg_span_unref(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_span_unref((SiftPreaggSpan *) p_0)); }
-SiftStatus sift_pg_f2store_preagg_span_ref(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_span_ref((SiftPreaggSpan *) p_0)); }
 SiftStatus sift_pg_f2store_preagg_note_elem_hit(void *p_0, void *p_1, void *p_2, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_note_elem_hit((SiftPreaggStored *) p_0, (const SiftF2GranOffer *) p_1, s_1,
 											(SiftAggScanStats *) p_2));
 }
@@ -201,9 +182,6 @@ SiftStatus sift_pg_f2store_preagg_record_covers_offer(void *p_0, void *p_1, void
 																   (const SiftDerivedRecord *) p_1,
 																   (const SiftF2GranOffer *) p_2)));
 }
-SiftStatus sift_pg_f2store_preagg_gran_wire_len(void *p_0, void *p_1, uint64 *u_0, uint32 w_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(void) ((*u_0) = sift_preagg_gran_wire_len((Relation) p_0, (const SiftPreaggPart *) p_1, s_1, w_1)));
-}
 SiftStatus sift_pg_f2store_preagg_gran_live_dirty(void *p_0, void *p_1, void *p_2, void *p_3, uint64 u_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*b_0) = sift_preagg_gran_live_dirty((SiftPreaggStored *) p_0, (const SiftDerivedRecord *) p_1,
 													 (const SiftF2GranOffer *) p_2, u_0, (const Bitmapset *) p_3)));
@@ -213,25 +191,10 @@ SiftStatus sift_pg_f2store_preagg_stored_implied_preds(void **p_0, void *p_1, vo
 																	(Relation) p_1, (const SiftColSchema *) p_2,
 																	(const SiftColPred *) p_3, s_1)));
 }
-SiftStatus sift_pg_f2store_preagg_stored_sort(void *p_0, void *p_1, void *p_2, void *p_3, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_stored_sort((List *) p_0, (Oid) w_1, (Relation) p_1, (Relation) p_2,
-										  (const SiftPreaggCovReq *) p_3));
-}
 SiftStatus sift_pg_f2store_preagg_dead_baked(void *p_0, void *p_1, void *p_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*b_0) = sift_preagg_dead_baked((const SiftPreaggStored *) p_0, (const SiftDerivedRecord *) p_1,
 												(const SiftF2GranOffer *) p_2)));
 }
-SiftStatus sift_pg_f2store_preagg_gran_read_view(void *p_0, void *p_1, void *p_2, uint32 w_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		sift_preagg_gran_read_view((Relation) p_0, (const SiftPreaggPart *) p_1, s_1, w_1, (SiftPreaggGran *) p_2));
-}
-SiftStatus sift_pg_f2store_preagg_gran_read_projected(void *p_0, void *p_1, void *p_2, void *p_3, uint32 w_1, int32 s_1, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(sift_preagg_gran_read_projected((Relation) p_0, (const SiftPreaggPart *) p_1, s_1, w_1,
-												  (const SiftPreaggReadSpec *) p_2, (SiftPreaggGran *) p_3));
-}
-SiftStatus sift_pg_f2store_preagg_gran_exceeds_budget(void *p_0, void *p_1, void *p_2, uint32 w_1, int32 s_1, bool *b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY((void) ((*b_0) = sift_preagg_gran_exceeds_budget((Relation) p_0, (const SiftPreaggPart *) p_1,
-																   s_1, w_1, (const SiftPreaggReadSpec *) p_2)));
-}
-SiftStatus sift_pg_f2store_preagg_cube_skipped_grans(void *p_0, void *p_1, uint32 *w_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*w_0) = sift_preagg_cube_skipped_grans((Relation) p_0, (const SiftPreaggPart *) p_1, s_1))); }
 SiftStatus sift_pg_f2store_preagg_stored_open(void *p_0, void *p_1, void *p_2, void *p_3, uint32 w_1, int32 s_1, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY((void) ((*b_0) = sift_preagg_stored_open((SiftPreaggStored *) p_0, (Relation) p_1, (Relation) p_2,
 														   (Oid) w_1, (List *) p_3, s_1)));
@@ -300,7 +263,6 @@ SiftStatus sift_pg_f2store_agg_spec_range_days(void *p_0, void *p_1, void *p_2, 
 		(void) ((*b_0) = sift_agg_spec_range_days((PlannerInfo *) p_0, (RelOptInfo *) p_1, (Relation) p_2,
 												  (Relation) p_3, (const SiftAggSpec *) p_4, f_0, f_1, f_2)));
 }
-SiftStatus sift_pg_f2store_i64_sort_unique(void *p_0, uint64 *u_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = sift_i64_sort_unique((int64 *) p_0, w_1))); }
 SiftStatus sift_pg_f2store_agg_group_merge_cells(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_group_merge_cells((SiftAggGroup *) p_0, NULL, (const AggAcc *) p_1, 1)); }
 SiftStatus sift_pg_f2store_agg_group_update_cells(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_group_update_cells((SiftAggGroup *) p_0, (const SiftBatchSel *) p_1,
 											  (SiftVec *const *) p_2, (SiftVec *const *) p_3,
@@ -365,11 +327,6 @@ SiftStatus sift_pg_f2store_agg_month_expr_derive(void *p_0, void *p_1, void *p_2
 		(void) ((*b_0) = sift_agg_month_expr_derive((const SiftAggSpec *) p_0, s_1, s_2, (SiftMonthUnit *) p_1,
 													&(SiftAggCol){0}, (int *) p_2, (Interval *) p_3)));
 }
-SiftStatus sift_pg_f2store_star_push(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((const SiftStarDim *) p_0)->shape.null_safe == 0 &&
-								   sift_star_push((const SiftStarDim *) p_0, 0).kind == SSP_EXACT &&
-								   sift_star_push((const SiftStarDim *) p_0, 0).nkeys >
-									   (uint32) sift_limit(point_values, SIFT_POINT_MAX_VALUES)));
-}
 SiftStatus sift_pg_f2store_agg_star_one_pass(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_star_one_pass((const SiftAggStarRun *) p_0))); }
 SiftStatus sift_pg_f2store_star_cursor_init(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, uint32 w_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		SiftStarProbe pr = {.n = (uint16) w_1, .active = (const uint64 *) p_1};
@@ -392,26 +349,6 @@ SiftStatus sift_pg_f2store_agg_scan_src_make(void *p_0, void *p_1, void *p_2, ui
 												 &((SiftTwoExtPlan *) p_2)->dead_lookup, CurrentMemoryContext);
 	); }
 SiftStatus sift_pg_f2store_agg_star_dim_try(void **p_0, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_agg_star_dim_try((const SiftAggStarRun *) (*p_0), s_1))); }
-SiftStatus sift_pg_f2store_agg_time_bound_of(void **p_0, int64 *i_0, int64 *i_1, int64 *i_2, int64 *i_3, uint64 *u_0, uint32 *w_0, int32 *s_0, bool *b_0, bool *b_1, bool *b_2, bool *b_3, bool *b_4, bool *b_5, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		SiftTimeBound tb = {0};
-		*b_0 = sift_agg_time_bound_of(*p_0, SIFT_AGG_BQ_RELID, NULL, &tb);
-		if (*b_0) {
-			*i_0 = tb.lo;
-			*i_1 = tb.hi;
-			*i_2 = tb.safe_lo;
-			*i_3 = tb.safe_hi;
-			*w_0 = tb.vartype;
-			*s_0 = tb.attno;
-			*b_1 = tb.exact;
-			*b_2 = tb.empty;
-			*b_3 = tb.has_lo;
-			*b_4 = tb.has_hi;
-			*b_5 = tb.may_raise;
-			*u_0 = tb.safe_allow_inf;
-			*p_0 = NULL;
-		}
-	); }
 SiftStatus sift_pg_f2store_agg_preagg_scope_cell_mult(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*u_0) = (uint64) sift_agg_preagg_scope_cell_mult(
 							  &((const PartBind *) p_0)->scope, (const SiftPreaggCubeDesc *) p_1,
 							  ((const PartBind *) p_0)->dict, (const SiftPreaggGroupHdr *) p_2)));
@@ -466,66 +403,7 @@ SiftStatus sift_pg_f2store_opaque(void **p_0, void **p_1, void **p_2, void **p_3
 		*b_0 = scan->tid_range;
 		*b_1 = scan->ext_recheck;
 	); }
-SiftStatus sift_pg_f2store_opaque_105_0(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = (void *) ((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->preds;
-		void *result_p1 = (void *) ((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->ret_leaf;
-		void *result_p2 = (void *) ((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->sink_leaves;
-		void *result_p3 = (void *) ((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->sink_dict;
-		void *result_p4 =
-			((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->grans
-				? &((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->grans->bytes_decoded
-				: NULL;
-		int32 result_s0 = ((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->npreds;
-		int32 result_s1 = ((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->nret;
-		int32 result_s2 = ((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->nsink_leaves;
-		bool result_b0 = ((F2Scan *) ((*b_0) ? ((IndexScanDesc) (*p_0))->opaque : (*p_0)))->sink != NULL;
-		(*b_0) = result_b0;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(*p_3) = result_p3;
-		(*p_4) = result_p4;
-		(*s_0) = result_s0;
-		(*s_1) = result_s1;
-		(*s_2) = result_s2;
-		(void) 0;
-	})));
-}
-SiftStatus sift_pg_f2store_opaque_105_0_2(void *p_0, void *p_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->bscores = (float4 *) p_1)); }
-SiftStatus sift_pg_f2store_f2_grans(void *p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (F2_GRANS(((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0)), pruned_search))); }
-SiftStatus sift_pg_f2store_f2_grans_105_0(void *p_0, uint64 u_0, int32 s_1, bool b_0, bool b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		b_1 ? (void) (F2_GRANS(((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0)), scanned))
-			: (((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->grans
-				   ? (((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->grans->bytes_compressed += u_0,
-					  ((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->grans->bridge_rows += s_1)
-				   : 0,
-			   s_1 > 0
-				   ? (void) (F2_GRANS(((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0)), scanned))
-				   : (void) (F2_GRANS(((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0)), pruned_search))));
-}
-SiftStatus sift_pg_f2store_opaque_105_0_3(void *p_0, void *p_1, void *p_2, int32 s_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->ext_preds = (const SiftColPred *) p_1,
-		((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->n_ext_preds = s_1,
-		(void) (((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->bridge_parts_skipped = (uint64 *) p_2));
-}
-SiftStatus sift_pg_f2store_opaque_105_0_4(void *p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->ext_recheck = true)); }
-SiftStatus sift_pg_f2store_opaque_105_0_5(void *p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->heap_decide = true)); }
-SiftStatus sift_pg_f2store_opaque_105_0_6(void *p_0, void *p_1, int32 s_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->zones = (const SiftColPrune *) p_1,
-				  (void) (((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->nzones = s_1));
-}
-SiftStatus sift_pg_f2store_opaque_105_0_7(void *p_0, void *p_1, int32 s_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->dyn_preds = (const SiftDynPred *) p_1,
-				  (void) (((F2Scan *) (b_0 ? ((IndexScanDesc) p_0)->opaque : p_0))->ndyn_preds = s_1));
-}
-SiftStatus sift_pg_f2store_f2_stat(SiftErrBuf *err) { SIFT_LEAF_TRY((void) (F2_STAT(compressed))); }
-SiftStatus sift_pg_f2store_sift_lazy_granule(void *p_0, int32 *s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*s_1) = ((const SiftLazyGranule *) p_0)->gd.nrows)); }
 SiftStatus sift_pg_f2store_chunks(void *p_0, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = (((const SiftGranuleHeader *) p_0)->chunks[s_1 + 1].flags & SIFT_CHUNK_HAS_OVERFLOW) != 0)); }
-SiftStatus sift_pg_f2store_pred_class(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (*p_0) ? (void *) ((const SiftPreaggPredBind *) (*p_0))->pred_class : NULL)); }
-SiftStatus sift_pg_f2store_always_true(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = ((*p_0) && ((const SiftPreaggElemBind *) (*p_0))->vq &&
-									!((const SiftPreaggElemBind *) (*p_0))->vq->always_true &&
-									!((const SiftPreaggElemBind *) (*p_0))->vq_implied)
-									   ? (void *) ((const SiftPreaggElemBind *) (*p_0))->vq
-									   : NULL));
-}
 SiftStatus sift_pg_f2store_f2_rel(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((const SiftF2GranOffer *) p_0)->gd &&
 								   (((const SiftF2GranOffer *) p_0)->desc->ext_flags & SIFT_PART_EXT_PREAGG) &&
 								   (((const SiftF2GranOffer *) p_0)->gd->flags & SIFT_GDESC_HAS_PREAGG) &&

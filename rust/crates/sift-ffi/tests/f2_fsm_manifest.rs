@@ -16,6 +16,7 @@ use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::journal::{
     SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS, SIFT_KJ_VERSION_V2, SiftKeyJrnlHeader,
 };
+use sift_f2_manifest::part_tail::{l0_bounds_contains, l0_bounds_widen};
 use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
 use sift_f2_manifest::wire::{
     SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_NONEMPTY, SIFT_PARTDIR_MAGIC, SIFT_PARTLIST_MAGIC,
@@ -23,12 +24,11 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::{PageReader, SiftPageType};
 use sift_host::BlockNo;
-use sift_pg_f2_storage::manifest::aux::{sift_l0_bounds_contains, sift_l0_bounds_widen, sift_rs_scopedir_format_page};
 use sift_pg_f2_storage::manifest::col_delta_batch::{
     CSiftColDeltaRun, sift_col_delta_batch_check, sift_col_delta_rec_rows, sift_col_delta_run_init,
 };
 use sift_pg_f2_storage::manifest::common::CSiftTailCoarse;
-use sift_pg_f2_storage::manifest::core::{sift_manifest_contains, sift_manifest_overlaps};
+use sift_pg_f2_storage::manifest::core::sift_manifest_overlaps;
 use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_build_root;
 use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_class_floor;
 use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_tail_coarse_eligible;
@@ -74,10 +74,10 @@ fn manifest_partdir_partlist_scopedir_tierdir_tail_ffi() {
     lo[0] = 10;
     mid[0] = 20;
     hi[0] = 30;
+    assert!(sift_f2_manifest::bounds::bound_contains(&lo, &hi, &mid));
+    assert!(!sift_f2_manifest::bounds::bound_contains(&lo, &hi, &hi));
     // SAFETY: all bound buffers are 40 bytes.
     unsafe {
-        assert!(sift_manifest_contains(lo.as_ptr(), hi.as_ptr(), mid.as_ptr()));
-        assert!(!sift_manifest_contains(lo.as_ptr(), hi.as_ptr(), hi.as_ptr()));
         assert!(sift_manifest_overlaps(lo.as_ptr(), hi.as_ptr(), mid.as_ptr(), ptr::null()));
     }
 
@@ -127,8 +127,7 @@ fn manifest_partdir_partlist_scopedir_tierdir_tail_ffi() {
     let srefs =
         [SiftManifestScopeRef { scope_ord: 3, flags: SIFT_SCOPEREF_ACTIVE, pad: 0, header_blk: 55, meta_gen: 12 }];
     let mut spage = [0u8; SIFT_RS_BLCKSZ];
-    // SAFETY: `spage` is a valid BLCKSZ buffer.
-    let st = unsafe { sift_rs_scopedir_format_page(spage.as_mut_ptr(), 10, 2, u32::MAX, srefs.as_ptr(), 1) };
+    let st = sift_f2_manifest::scopedir::format_scope_dir_page(&mut spage, 10, 2, BlockNo::new(u32::MAX), &srefs);
     st.expect("format scope directory");
     let pr = PageReader::open(&spage).expect("valid scopedir page");
     assert_eq!(u32::from_le_bytes(pr.payload()[0..4].try_into().expect("magic")), SIFT_SCOPEDIR_MAGIC);
@@ -150,18 +149,14 @@ fn manifest_partdir_partlist_scopedir_tierdir_tail_ffi() {
         flags: SIFT_L0B_NONEMPTY | SIFT_L0B_HAS_KEYS | SIFT_L0B_HAS_TIME0,
         key_sig: 42,
     };
-    // SAFETY: `b1` and `b2` are valid stack structs.
-    let widened = unsafe { sift_l0_bounds_widen(true, &b1, &b2) };
+    let widened = l0_bounds_widen(true, &b1, &b2);
     assert_eq!(widened.time_min[0], 100);
     assert_eq!(widened.time_max[0], 250);
     assert_eq!(widened.key_lo, lo);
     assert_eq!(widened.key_hi, hi);
-    // SAFETY: `widened`, `b1`, `b2` are valid stack structs.
-    unsafe {
-        assert!(sift_l0_bounds_contains(&widened, &b1));
-        assert!(sift_l0_bounds_contains(&widened, &b2));
-        assert!(!sift_l0_bounds_contains(&b1, &b2));
-    }
+    assert!(l0_bounds_contains(&widened, &b1));
+    assert!(l0_bounds_contains(&widened, &b2));
+    assert!(!l0_bounds_contains(&b1, &b2));
 }
 
 #[test]
@@ -181,11 +176,8 @@ fn journal_pack_and_col_delta_ffi() {
     };
     let mut jhdr_page = [0u8; SIFT_RS_BLCKSZ];
     let mut jslot_page = [0u8; SIFT_RS_BLCKSZ];
-    // SAFETY: both buffers are valid BLCKSZ pages.
-    unsafe {
-        sift_f2_journal_init_page(jhdr_page.as_mut_ptr(), &hdr, true);
-        sift_f2_journal_init_page(jslot_page.as_mut_ptr(), &hdr, false);
-    }
+    sift_f2_journal_init_page(&mut jhdr_page, &hdr, true);
+    sift_f2_journal_init_page(&mut jslot_page, &hdr, false);
     let pr_h = PageReader::open(&jhdr_page).expect("valid jrnl hdr page");
     pr_h.check_header(SiftPageType::KeyJrnl, 1, 0).expect("KJ_GEN=1");
     pr_h.verify_sum().expect("crc ok");

@@ -283,22 +283,6 @@ pub unsafe fn drop_raw_box<T: ?Sized>(p: *mut T) {
     }
 }
 
-/// Atomically clears `*slot` to null and drops the `Box<T>` it pointed to (no-op if null),
-/// making double-free structurally impossible.
-///
-/// # Safety
-/// When `*slot` is non-null and aligned, it must have been produced by `Box::into_raw` for `T`
-/// and must not have another owning alias.
-#[inline]
-#[cfg_attr(feature = "testing", track_caller)]
-pub unsafe fn drop_raw_box_opt<T>(slot: &mut *mut T) {
-    let p = core::mem::replace(slot, core::ptr::null_mut());
-    if usable(p, 1) {
-        // SAFETY: caller upholds `drop_raw_box` ownership contract.
-        unsafe { drop_raw_box(p) };
-    }
-}
-
 /// Allocates a heap-resident fixed-size array `Box<[T; N]>` directly on the heap
 /// without staging `[T; N]` on the stack.
 pub fn boxed_array<T, const N: usize>(mut init: impl FnMut() -> T) -> Box<[T; N]> {

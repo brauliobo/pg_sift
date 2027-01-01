@@ -1,4 +1,3 @@
-use crate::root::cache::lru::{DListNode, dlist_delete, dlist_head_node, dlist_is_empty, dlist_push_tail};
 use crate::root::host_alloc_in;
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
@@ -7,6 +6,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostMemCtx;
 pub use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
+use sift_pg_base::pg::dlist;
+use sift_pg_sys::pg::dlist_node;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_victim_visits: AtomicU64 = AtomicU64::new(0);
@@ -23,16 +24,16 @@ unsafe fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
     unsafe { c.slots.cast::<u8>().add((i as usize) * c.stride) }.cast::<SiftCacheSlot>()
 }
 #[inline]
-unsafe fn lru_add(q: &mut SiftPinLru, node: *mut DListNode, held: bool) {
+unsafe fn lru_add(q: &mut SiftPinLru, node: *mut dlist_node, held: bool) {
     unsafe {
         let target = if held { ptr::addr_of_mut!(q.held) } else { ptr::addr_of_mut!(q.eligible) };
-        dlist_push_tail(target, node);
+        dlist::push_last(target, node);
     }
 }
 #[inline]
-unsafe fn lru_move(q: *mut SiftPinLru, node: *mut DListNode, held: bool) {
+unsafe fn lru_move(q: *mut SiftPinLru, node: *mut dlist_node, held: bool) {
     unsafe {
-        dlist_delete(node);
+        dlist::unlink(node);
         lru_add(&mut *(q), node, held);
     }
 }
@@ -72,7 +73,7 @@ pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
             slot.stale = true;
             return;
         }
-        dlist_delete(ptr::addr_of_mut!(slot.node));
+        dlist::unlink(ptr::addr_of_mut!(slot.node));
         if let Some(release) = cache.release {
             release(s);
             return;
@@ -91,10 +92,7 @@ pub unsafe fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot 
     if c.is_null() {
         return ptr::null_mut();
     }
-    unsafe {
-        let elig = &mut (&mut *c).lru.eligible;
-        if dlist_is_empty(elig) { ptr::null_mut() } else { dlist_head_node(elig).cast::<SiftCacheSlot>() }
-    }
+    unsafe { dlist::first(&raw const (*c).lru.eligible).cast() }
 }
 pub unsafe extern "C" fn sift_pin_cache_oldest(ctx: *mut c_void) -> u64 {
     unsafe {
@@ -205,7 +203,7 @@ pub unsafe fn sift_pin_cache_fill(c: *mut SiftPinCache, s: *mut SiftCacheSlot, c
     unsafe {
         let (cache, slot) = (&mut *c, &mut *s);
         *slot = SiftCacheSlot {
-            node: DListNode { prev: ptr::null_mut(), next: ptr::null_mut() },
+            node: dlist::UNLINKED,
             cx,
             used: crate::crt::cachebudget_evict::sift_cache_tick(),
             pins: 0,

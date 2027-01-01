@@ -15,7 +15,6 @@ use crate::f1::maint::b2_mrg_exports::{
 use crate::f1::store_run::sift_f1_store_ops_init;
 use crate::f1::track::b2_drop_worker::sift_col_track_orphans_main;
 use crate::hll::sift_hll_simd_init;
-pub(crate) use crate::pg::externs::{get_rel_name, get_rel_relkind};
 use crate::root::nan_fold::sift_nan_init;
 use crate::runtime::cpu_api::{CSiftCpu, sift_cpu_init, sift_cpu_register};
 use crate::shred::sift_like_simd_init;
@@ -34,13 +33,6 @@ use sift_pg_f2_storage::storage::codec::cfilt::simd::sift_cf_simd_init;
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::relopt_parse_elt;
 use std::ffi::CString;
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CObjectAddress {
-    pub class_id: u32,
-    pub object_id: u32,
-    pub object_sub_id: i32,
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftOptions {
@@ -74,21 +66,6 @@ pub(super) struct PgReloptEnumEltDef {
 }
 // SAFETY: `PgReloptEnumEltDef` holds only immutable static C string pointers and integer discriminants.
 unsafe impl Sync for PgReloptEnumEltDef {}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct PgTm {
-    pub(super) tm_sec: c_int,
-    pub(super) tm_min: c_int,
-    pub(super) tm_hour: c_int,
-    pub(super) tm_mday: c_int,
-    pub(super) tm_mon: c_int,
-    pub(super) tm_year: c_int,
-    pub(super) tm_wday: c_int,
-    pub(super) tm_yday: c_int,
-    pub(super) tm_isdst: c_int,
-    pub(super) tm_gmtoff: c_long,
-    pub(super) tm_zone: *const c_char,
-}
 sift_pg_base::pg_backend_local! {
     pub(super) static CATALOG_CELL: UnsafeCell<CSiftCatalog> = const {
         UnsafeCell::new(CSiftCatalog {
@@ -171,7 +148,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn pg_get_timezone_offset(tz: *const c_void, gmtoff: *mut c_long) -> bool;
     pub(super) fn pg_next_dst_boundary(timep: *const i64, before_gmtoff: *mut c_long, before_isdst: *mut c_int, boundary: *mut i64, after_gmtoff: *mut c_long, after_isdst: *mut c_int, tz: *const c_void) -> c_int;
     pub(super) fn j2date(jd: c_int, year: *mut c_int, month: *mut c_int, day: *mut c_int);
-    pub(super) fn DetermineTimeZoneOffset(tm: *mut PgTm, tzp: *mut c_void) -> c_int;
     fn sift_quarantine_plan_init();
     fn sift_col_init();
     fn sift_bm25_maint_init();

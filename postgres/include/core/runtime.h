@@ -187,7 +187,7 @@ typedef struct SiftXidCache
 	uint8		last_status;
 	SiftXidSlot slots[SIFT_XID_CACHE_SIZE];
 } SiftXidCache;
-#define sift_xid_cache_init ((void (*)(SiftXidCache *c, Snapshot snap)) sift_vtbl_runtime_host_pg[80])
+#define sift_xid_cache_init ((void (*)(SiftXidCache *c, Snapshot snap)) sift_vtbl_runtime_host_pg[79])
 extern SiftXidStatus sift_xid_cache_status(SiftXidCache *c, TransactionId xid);
 typedef enum SiftHorizonStatus
 {
@@ -204,7 +204,7 @@ typedef struct SiftXidHorizonCache
 	SiftXidSlot slots[SIFT_XID_CACHE_SIZE];
 } SiftXidHorizonCache;
 #define sift_xid_horizon_init ((void (*)(SiftXidHorizonCache *c, FullTransactionId horizon)) sift_vtbl_runtime_crt[59])
-#define sift_xid_horizon_status ((SiftHorizonStatus (*)(SiftXidHorizonCache *c, TransactionId xid)) sift_vtbl_runtime_host_pg[81])
+#define sift_xid_horizon_status ((SiftHorizonStatus (*)(SiftXidHorizonCache *c, TransactionId xid)) sift_vtbl_runtime_host_pg[80])
 typedef struct SiftMetaPageData SiftMetaPageData;
 typedef struct SiftMetaReads SiftMetaReads;
 extern void sift_cwbuf_decoded_note(Relation index, uint64 gen, uint64 rows);
@@ -553,126 +553,6 @@ sift_ts_finite(int64 t)
 {
 	return t != INT64_MIN && t != INT64_MAX;
 }
-#define SIFT_U64SET_STACK	64
-#define SIFT_U64SET_MAX_SLOTS	(sizeof(Size) >= 8 ? ((uint64) 1 << 40) : ((uint64) 1 << 26))
-#define SIFT_U64SET_MAX_KEYS	(SIFT_U64SET_MAX_SLOTS / 2)
-typedef struct SiftU64Set
-{
-	uint64	   *key;
-	uint64	   *used;			/* a bit for each slot: a key may be any value, 0 included */
-	uint64		mask;
-	uint64		n;
-	MemoryContext cxt;
-	uint64		stack_key[2 * SIFT_U64SET_STACK];
-	uint64		stack_used[2 * SIFT_U64SET_STACK / 64];
-} SiftU64Set;
-StaticAssertDecl(SIFT_U64SET_MAX_SLOTS <= SIZE_MAX / sizeof(uint64), "a u64set table fits in Size");
-static inline uint64
-sift_u64set_slot(const SiftU64Set *s, uint64 k)
-{
-	uint64		h = k * UINT64CONST(0x9E3779B97F4A7C15);
-	return (h ^ (h >> 32)) & s->mask;
-}
-static inline void
-sift_u64set_alloc(SiftU64Set *s, uint64 cap)
-{
-	SIFT_INVARIANT(cap <= SIFT_U64SET_MAX_SLOTS, "sift: a set of ids holds at most " UINT64_FORMAT " keys, which its callers bound", SIFT_U64SET_MAX_KEYS);
-	s->mask = cap - 1;
-	if (cap == 2 * SIFT_U64SET_STACK)
-	{
-		s->key = s->stack_key;
-		s->used = s->stack_used;
-	}
-	else
-	{
-		/* check-memory: allow table of keys bounded by caller */
-		s->key = MemoryContextAllocHuge(s->cxt, mul_size((Size) cap, sizeof(uint64)));
-		/* check-memory: allow table of keys bounded by caller */
-		s->used = MemoryContextAllocHuge(s->cxt, mul_size((Size) (cap / 64), sizeof(uint64)));
-	}
-	memset(s->used, 0, (Size) (cap / 64) * sizeof(uint64));
-}
-static inline void
-sift_u64set_init(SiftU64Set *s, uint64 n)
-{
-	uint64		cap = 2 * SIFT_U64SET_STACK;
-	while (cap < SIFT_U64SET_MAX_SLOTS && cap / 2 < n)
-		cap *= 2;
-	s->n = 0;
-	s->cxt = CurrentMemoryContext;
-	sift_u64set_alloc(s, cap);
-}
-static inline uint64
-sift_u64set_probe(const SiftU64Set *s, uint64 k, bool *found)
-{
-	uint64		p = sift_u64set_slot(s, k);
-	for (; (s->used[p / 64] >> (p % 64)) & 1; p = (p + 1) & s->mask)
-		if (s->key[p] == k)
-		{
-			*found = true;
-			return p;
-		}
-	*found = false;
-	return p;
-}
-static inline void
-sift_u64set_put(SiftU64Set *s, uint64 p, uint64 k)
-{
-	s->used[p / 64] |= UINT64CONST(1) << (p % 64);
-	s->key[p] = k;
-	s->n++;
-}
-static inline void
-sift_u64set_free(SiftU64Set *s)
-{
-	if (s->key != s->stack_key)
-	{
-		pfree(s->key);
-		pfree(s->used);
-		s->key = s->stack_key;
-		s->used = s->stack_used;
-	}
-}
-static inline void
-sift_u64set_grow(SiftU64Set *s)
-{
-	SiftU64Set	old = *s;
-	uint64		cap = s->mask + 1;
-	bool		found;
-	if (old.key == s->stack_key)
-	{
-		old.key = old.stack_key;
-		old.used = old.stack_used;
-	}
-	s->n = 0;
-	sift_u64set_alloc(s, cap * 2);
-	for (uint64 p = 0; p < cap; p++)
-		if ((old.used[p / 64] >> (p % 64)) & 1)
-			sift_u64set_put(s, sift_u64set_probe(s, old.key[p], &found), old.key[p]);
-	sift_u64set_free(&old);
-}
-static inline bool
-sift_u64set_add(SiftU64Set *s, uint64 k)
-{
-	bool		found;
-	uint64		p = sift_u64set_probe(s, k, &found);
-	if (found)
-		return false;
-	if (2 * (s->n + 1) > s->mask + 1)
-	{
-		sift_u64set_grow(s);
-		p = sift_u64set_probe(s, k, &found);
-	}
-	sift_u64set_put(s, p, k);
-	return true;
-}
-static inline bool
-sift_u64set_has(const SiftU64Set *s, uint64 k)
-{
-	bool		found;
-	(void) sift_u64set_probe(s, k, &found);
-	return found;
-}
 #include "storage/dsm.h"
 #include "storage/lwlock.h"
 #include "core/compat.h"
@@ -873,9 +753,9 @@ typedef struct SiftStructEpochStats
 	uint64 overflows;
 } SiftStructEpochStats;
 extern SiftStructEpochStats sift_struct_epoch_stats;
-#define sift_struct_epoch_enter ((bool (*)(Relation rel)) sift_vtbl_runtime_host_pg[75])
+#define sift_struct_epoch_enter ((bool (*)(Relation rel)) sift_vtbl_runtime_host_pg[74])
 extern bool sift_struct_epoch_hold(Relation rel, MemoryContext owner);
-#define sift_struct_epoch_leave ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[76])
+#define sift_struct_epoch_leave ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[75])
 #define SIFT_DHASH_SHARDS			64U
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftShmDHashShard
 {

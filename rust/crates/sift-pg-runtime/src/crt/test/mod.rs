@@ -280,7 +280,6 @@ pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
     i0: i64,
     u0: u64,
 ) -> bool {
-    // SAFETY: callback 0 passes live `ParTestState` + `ParFillBatch`; callback 1 passes live `AheadPieces` + out pointers.
     unsafe {
         match id {
             0 => test::par_shm::par_fill_cb(
@@ -290,15 +289,6 @@ pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
                 (i0 & 0xFFFF_FFFF) as u32,
                 &mut *p1.cast(),
             ),
-            1 => {
-                if let Some((off, len)) = test::f1_store::ahead_next_cb(&mut *p0.cast()) {
-                    core::ptr::write_unaligned(p1.cast::<u64>(), off);
-                    core::ptr::write_unaligned(core::ptr::with_exposed_provenance_mut::<u64>(u0 as usize), len);
-                    true
-                } else {
-                    false
-                }
-            }
             _ => false,
         }
     }

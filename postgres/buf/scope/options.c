@@ -75,8 +75,8 @@ extern void sift_rs_f2b_bridge_subxact_cb(bool is_abort, uint32 my_subid, uint32
 extern void sift_rs_f2b_par_worker_entry(dsm_segment *seg, shm_toc *toc);
 extern void sift_rs_f2b_par_worker_exit_cb(void);
 extern void sift_rs_f2b_par_pool_detach_cb(void *pool);
-#define sift_rs_f2b_abs_find_cb ((bool (*)(Relation base, const SiftPartitionEntry *entry, void *arg)) sift_vtbl_f2_scope_host_pg[100])
-#define sift_rs_f2b_delta_overlap_cb ((bool (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)) sift_vtbl_f2_scope_host_pg[102])
+#define sift_rs_f2b_abs_find_cb ((bool (*)(Relation base, const SiftPartitionEntry *entry, void *arg)) sift_vtbl_f2_scope_host_pg[91])
+#define sift_rs_f2b_delta_overlap_cb ((bool (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)) sift_vtbl_f2_scope_host_pg[93])
 PG_FUNCTION_INFO_V1(sift_scope_handler);
 static const relopt_parse_elt scope_relopt_tab[] = {
 	SIFT_DERIVED_RELOPTS(ScopeReloptions, common),
@@ -518,7 +518,6 @@ PG_READ(uint64 sift_f2s_pg_scope_list_meas_slots(void *p0), return (uint64) sift
 PG_READ(uint64 sift_f2s_pg_f2_delta_attnum(int64 i0, void *p0), return (uint64) (int64) sift_f2_delta_attnum((const SiftF2Store *) p0, (int) i0);)
 PG_READ(uint64 sift_f2s_pg_col_def_value_lanes(void *p0), return (uint64) (int64) sift_col_def_value_lanes((const SiftColDef *) p0);)
 PG_READ(uint64 sift_f2s_pg_rowbuf_is_group(int64 i0, void *p0), return (uint64) sift_rowbuf_is_group((const SiftRowBuf *) p0, (int) i0);)
-PG_READ(uint64 sift_f2s_pg_u64set_has(void *p0, uint64 u1), return (uint64) sift_u64set_has((const SiftU64Set *) p0, u1);)
 PG_READ(uint64 sift_f2s_pg_col_def_is_present(void *p0), return (uint64) sift_col_def_is_present((const SiftColDef *) p0);)
 PG_READ(uint64 sift_f2s_pg_scope_njournals(void *p0), return (uint64) (int64) sift_scope_njournals((const SiftScopeSpec *) p0);)
 PG_READ(uint64 sift_f2s_pg_f2s_int_type(uint64 u1, uint64 u2), return (uint64) ((sift_f2s_int_type((Oid) u1) || sift_keymap_type((Oid) u1)) && (sift_scope_word_type((Oid) u2) || sift_keymap_type((Oid) u2)));)
@@ -616,10 +615,7 @@ PG_READ(
 	} return 0;)
 PG_READ(uint64 sift_f2s_pg_col_plan_memo_w6a_plan_memo_ctx(uint64 *out_u1, uint64 *out_u2, uint64 *out_u3), uint64		p = 0;
 	return sift_col_plan_memo(&p) == NULL ? 0 : (((*out_u1) = p), ((*out_u2) = SharedInvalidMessageCounter), ((*out_u3) = (uint32) GetCurrentCommandId(false)), 1ULL);)
-PG_READ(void sift_f2s_pg_explain_wanted(void *p0, uint64 *out_u1, uint64 *out_u2), {
-	(*out_u1) = sift_explain_wanted((ExplainState *) p0);
-	(*out_u2) = ((ExplainState *) p0)->format == EXPLAIN_FORMAT_TEXT;
-})
+PG_READ(uint64 sift_f2s_pg_explain_wanted(void *p0), return sift_explain_wanted((ExplainState *) p0);)
 PG_READ(uint64 sift_f2s_pg_int_val(void *p0), return (uint64) (int64) intVal(p0);)
 PG_READ(uint64 sift_f2s_pg_str_val(void *p0, void **out_p1), return (uint64) (uintptr_t) ((*out_p1) = strVal(p0));)
 PG_READ(uint64 sift_f2s_pg_cd_att_bit(int64 i0), return sift_cd_att_bit((int) i0 + FirstLowInvalidHeapAttributeNumber);)

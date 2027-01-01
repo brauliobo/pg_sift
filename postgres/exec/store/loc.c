@@ -38,8 +38,7 @@ static inline bool sift_part_has_col_delta(Relation rel, const SiftPartitionEntr
 	sift_part_tail_read(rel, e, &tv);
 	return tv.has_col_delta;
 }
-#define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[65])
-#define sift_rs_map_dim_open_rcol_expr ((SiftStatus (*)(SiftAggMapPreagg *m, Expr *e, List *vars, uint8 *src_kind, int *pay, int *nin_out, bool *uses_elem0, SiftAggPgExpr ***cache_slot, int ncache, int idx, bool *owned_out, SiftAggPgExpr **out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[64])
+#define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[64])
 #define sift_rs_agg_scan_run_ext ((SiftStatus (*)(const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int, Snapshot, const uint64 *, int, const SiftScopeRouter *, SiftAggScanStats *, SiftAggStarRun *, SiftAggChunkFn, void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[56])
 #define sift_rs_agg_scan_begin ((SiftStatus (*)(const SiftAggSpec *, Relation, Relation, ScanKey, int, const SiftStoreQuals *, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftAggRows *, SiftAggBatchFn, void *, SiftAggScan **, SiftErrBuf *)) sift_vtbl_f2_agg_host[53])
 #define sift_rs_agg_scan_morsel ((SiftStatus (*)(SiftAggScan *, SiftAggGroup *, const SiftParPartHdr *, uint32, uint32, SiftErrBuf *)) sift_vtbl_f2_agg_host[55])
@@ -68,9 +67,6 @@ SiftStatus sift_pg_f2store_preagg_v2_subtract(void *p_0, void *p_1, void *p_2, v
 	SIFT_LEAF_TRY((void) ((*b_0) = sift_preagg_v2_subtract((const SiftPreaggCubeDesc *) p_0, (SiftPreaggGran *) p_1,
 														   (const SiftGranuleView *) p_2, (const uint16 *) p_3,
 														   (int) u_0, (const SiftPreaggReads *) (uintptr_t) u_1)));
-}
-SiftStatus sift_pg_f2store_preagg_gran_read(void *p_0, void *p_1, void *p_3, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_gran_read((Relation) p_0, (const SiftPreaggPart *) p_1, (int) (u_1 >> 32),
-										(uint32) u_1, (SiftPreaggGran *) p_3));
 }
 SiftStatus sift_pg_f2store_derived_base_of(void *p_0, void *p_1, void *p_2, void **p_3, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (*(SiftDerivedBase *) (*p_3) = sift_derived_base_of(
 							  (Relation) p_0, (Relation) p_1, (Relation) p_2, (SiftF2Store *) (uintptr_t) u_0)));
@@ -359,10 +355,6 @@ SiftStatus sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64
 }
 void sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out) { !sift_agg_preagg_try_meas_acc(a, pm, out) ? float_overflow_error() : (void) 0; }
 bool sift_agg_map_preagg_try_granule(void *a, const SiftF2GranOffer *o) { F2B_BOOL_TRAMP(NULL, sift_rs_map_preagg_try_granule((SiftAggMapPreagg *) a, o, &_ok, &_sift_eb)); }
-SiftAggPgExpr * sift_agg_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *v, uint8 *sk, int *pay, int *nin, bool *ue, SiftAggPgExpr ***cs, int nc, int i, bool *ow) {
-	F2B_PTR_TRAMP(SiftAggPgExpr *, NULL,
-				  sift_rs_map_dim_open_rcol_expr(m, e, v, sk, pay, nin, ue, cs, nc, i, ow, &_r, &_sift_eb));
-}
 void sift_r3_raw_note_source_view_visit(void) { sift_phase_visit(sift_resource_id(col_lookup_raw_copy, source_view_visits, count)); }
 bool sift_f2e_pg_pdel_idx_has(const void *px, uint64 tid) { return sift_pdel_idx_has((const SiftPendDelIndex *) px, tid); }
 bool sift_f2e_pg_part_read_sec(void *rel, const void *part, const void *zs, uint64 off, uint64 len, void *dst, SiftErrBuf *err) {
@@ -479,12 +471,6 @@ bool sift_f2s3_loc_stress(void) {
 }
 SiftStatus f2e_loc_rel(Relation rel, SiftF2Rel **metadata, SiftErrBuf *err) { SIFT_LEAF_TRY(*metadata = sift_f2_rel(rel)); }
 SiftStatus f2e_loc_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 granule, SiftF2GranuleLoader loader, SiftF2GranuleBuf **buffer, SiftErrBuf *err) { SIFT_LEAF_TRY(*buffer = loader(rel, store, pin, granule)); }
-SiftStatus f2e_loc_visit(SiftF2GranuleBuf *buffer, const SiftPartitionEntry *entry, const SiftPartTailView *tail, void *arg, SiftF2GranuleVisit visit, bool *stop, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*stop = visit(buffer, entry, tail, arg));
-}
-SiftStatus f2e_loc_accept(const SiftF2GranuleBuf *buffer, const SiftPartitionEntry *entry, int row, void *arg, SiftF2RowAccept accept, bool *accepted, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*accepted = accept(buffer, entry, row, arg));
-}
 SiftStatus f2e_loc_appends(Relation rel, uint32 part_id, bool *recovery, uint64 *appends, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*recovery = RecoveryInProgress();
 		*appends = *recovery ? 0 : sift_part_appends(&rel->rd_locator, part_id);
@@ -543,25 +529,14 @@ void f2e_loc_candidates(void)
 {
 	sift_phase_visit(sift_resource_id(col_tid_locate, visit_candidates_visits, count));
 }
-SiftStatus f2e_loc_finish(Relation rel, const SiftPlanSnapshot *plan, const SiftStructRead *read,
-			   SiftF2Loc *loc, SiftF2LocateRemap remap, SiftF2RowCheck check, void *arg, uint64 tid,
-			   int attempt, bool found, bool published, bool *result, SiftErrBuf *err)
-{
+SiftStatus f2e_loc_gate(bool published, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
-		*result = found;
-		if (!found && remap) {
-			*result = remap(plan, read, tid, loc, arg);
-			if (!attempt && !published)
-				SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_MISS);
-		}
-		if (*result && check) {
-			loc->captured_version = plan->manifest_version;
-			check(rel, tid, loc, arg);
-			loc->captured_version = 0;
-		}
-		if (!attempt && published)
+		if (published)
 			SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_PUBLISHED);
-	); }
+		else
+			SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_MISS);
+	);
+}
 SiftStatus f2e_slab_info(const SiftF2Store *store, const SiftPartSpec **spec, Snapshot *snapshot, bool *recovery, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*spec = &store->spec;
 		*snapshot = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();

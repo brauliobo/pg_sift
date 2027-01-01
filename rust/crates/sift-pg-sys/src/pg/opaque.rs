@@ -17,3 +17,9 @@ opaque! {
     Tuplestorestate,
     WalUsage,
 }
+
+pub const TOAST_PGLZ_COMPRESSION_ID: i32 = 0;
+
+unsafe extern "C" {
+    pub fn palloc(size: usize) -> *mut core::ffi::c_void;
+}

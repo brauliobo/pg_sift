@@ -23,7 +23,7 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_guc_autovac_work_mem() -> i32 => unsafe { super::pg_syms::autovacuum_work_mem };
     pub(crate) fn sift_r3_host_guc_sift_maint_work_mem() -> i32 => unsafe { super::pg_syms::sift_maintenance_work_mem };
     pub(crate) fn sift_r3_host_guc_max_server_mem_kb() -> i32 => unsafe { super::pg_syms::sift_max_server_memory_usage };
-    pub(crate) fn sift_r3_host_hash_mem_limit() -> usize => unsafe { (sift_pg_sys::pg::get_hash_memory_limit() as u64) as usize };
+    pub(crate) fn sift_r3_host_hash_mem_limit() -> usize => sift_pg_sys::pg::get_hash_memory_limit() as usize;
     pub(crate) fn sift_r3_host_heap_free_bytes() -> usize => heap_free_bytes();
     pub(crate) fn sift_r3_host_have_mallinfo2() -> bool => cfg!(all(target_os = "linux", target_env = "gnu"));
 }
@@ -112,8 +112,8 @@ pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
 pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(relid: u32, out_kind: &mut c_char, buf: &mut [c_char]) -> bool {
     // SAFETY: the caller is in a state that may read the catalog, and the names are palloc'd copies.
     unsafe {
-        let name = super::pg_syms::get_rel_name(relid);
-        *out_kind = super::pg_syms::get_rel_relkind(relid);
+        let name = sift_pg_sys::pg::get_rel_name(relid);
+        *out_kind = sift_pg_sys::pg::get_rel_relkind(relid);
         if name.is_null() {
             return false;
         }
@@ -213,14 +213,14 @@ pub(crate) fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
     [b"XX001", b"XX002"].into_iter().any(|state| sqlerrcode == crate::crt::host::pg_sqlstate(state) as c_int)
 }
 /// Whether an error must reach the top: a cancel or a shutdown that waits, or an error of one of these.
-fn must_rethrow(edata: Option<&super::pg_syms::CErrorDataHead>) -> bool {
+fn must_rethrow(edata: Option<&sift_pg_sys::pg::ErrorData>) -> bool {
     // SAFETY: only this backend and its signal handlers write these flags.
     let pending = unsafe { QueryCancelPending != 0 || ProcDiePending != 0 };
     let state = |state: &[u8; 5]| crate::crt::host::pg_sqlstate(state) as c_int;
     pending || edata.is_some_and(|e| e.sqlerrcode & 0x0FFF == state(b"57000") || e.sqlerrcode == state(b"53200"))
 }
 pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const PgErrorData) -> bool {
-    must_rethrow(unsafe { e.cast::<super::pg_syms::CErrorDataHead>().as_ref() })
+    must_rethrow(unsafe { e.cast::<sift_pg_sys::pg::ErrorData>().as_ref() })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
@@ -253,7 +253,7 @@ pub(crate) fn sift_check_run_caught<F: FnMut() -> Result<(), SiftError>>(
         if !sift_r3_host_check_is_problem(sqlerrcode) {
             sift_r3_host_check_rethrow_edata(&mut *edata)?;
         }
-        let ed = &*edata.cast::<super::pg_syms::CErrorDataHead>();
+        let ed = &*edata.cast::<sift_pg_sys::pg::ErrorData>();
         let text = |s: *const c_char| (!s.is_null()).then(|| CStr::from_ptr(s).to_string_lossy().into_owned());
         let damage = (text(ed.message.cast()).unwrap_or_default(), text(ed.detail.cast()));
         super::pg_syms::FreeErrorData(edata);

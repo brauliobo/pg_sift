@@ -24,8 +24,8 @@ typedef struct PRelBuildCtx {
 	int					  epoch_kind;
 	uint32				  epoch_mult;
 } PRelBuildCtx;
-#define sift_f2s3_relops_xact_cb_rs ((void (*)(int event)) sift_vtbl_f2_storage_host_pg[182])
-#define sift_f2s3_relops_subxact_cb_rs ((void (*)(int event, SubTransactionId my_subid, SubTransactionId parent_subid)) sift_vtbl_f2_storage_host_pg[181])
+#define sift_f2s3_relops_xact_cb_rs ((void (*)(int event)) sift_vtbl_f2_storage_host_pg[152])
+#define sift_f2s3_relops_subxact_cb_rs ((void (*)(int event, SubTransactionId my_subid, SubTransactionId parent_subid)) sift_vtbl_f2_storage_host_pg[151])
 static void relops_xact_cb(XactEvent e, void *a pg_attribute_unused()) { sift_f2s3_relops_xact_cb_rs((int) e); }
 static void relops_subxact_cb(SubXactEvent e, SubTransactionId my, SubTransactionId par, void *a pg_attribute_unused()) { sift_f2s3_relops_subxact_cb_rs((int) e, my, par); }
 static void fill_def_info(Relation rel, const SiftColDef *d, PColDefInfo *o) {

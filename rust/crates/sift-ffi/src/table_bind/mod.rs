@@ -2,8 +2,6 @@ mod compact;
 mod engine;
 mod f2;
 mod l0;
-mod manifest;
-mod manifest_io;
 mod root;
 mod storage;
 mod sys;
@@ -14,8 +12,8 @@ static HOST: TableHost = TableHost {
     engine: &crate::table_bind::engine::TABLE,
     f2: &crate::table_bind::f2::TABLE,
     l0: &crate::table_bind::l0::TABLE,
-    manifest: &crate::table_bind::manifest::TABLE,
-    manifest_b: &crate::table_bind::manifest_io::TABLE,
+    manifest: &sift_pg_f2_storage::manifest::table::MANIFEST,
+    manifest_b: &sift_pg_f2_storage::manifest::table::MANIFEST_IO,
     root: &crate::table_bind::root::TABLE,
     storage: &crate::table_bind::storage::TABLE,
     sys: &crate::table_bind::sys::TABLE,

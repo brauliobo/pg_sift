@@ -602,8 +602,6 @@ typedef struct RankInputs {
     bool random;
     int nkeys;
 } RankInputs;
-SiftStatus sift_explain_open_group(ExplainState *es, const char *group, const char *label, bool labeled, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainOpenGroup(group, label, labeled, es)); }
-SiftStatus sift_explain_close_group(ExplainState *es, const char *group, const char *label, bool labeled, SiftErrBuf *err) { SIFT_LEAF_TRY(ExplainCloseGroup(group, label, labeled, es)); }
 SiftStatus sift_apc_bsort_ctx_new(MemoryContext parent, MemoryContext *out, uint32 *rows, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*out = sift_mem_allocset_exact_create(parent, "sift block sort");
 		*rows = sift_limit(bsort_run_rows, PG_UINT32_MAX);

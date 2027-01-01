@@ -1,4 +1,5 @@
 use crate::c::sift_host_limit_get;
+use crate::f1::consts::CASHOID;
 use crate::root::col::abi::{
     PgInterval, SIFT_COL_ARR_NOIMAGE, SIFT_COL_ARRLEN_LANES, SIFT_COL_MAX_LANES, SIFT_COL_SHAPE_INET,
     SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLK_SCALAR,
@@ -15,19 +16,15 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::pg::{BITOID, VARBITOID};
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, JSONBOID,
     NAMEOID, NUMERICOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, TIMETZOID, UUIDOID, VARCHAROID, VARHDRSZ,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_sys::pg::{CIDROID, INETOID, MACADDR8OID, MACADDROID};
 use sift_pg_table::host_helpers::host_strdup_bytes;
-const CIDROID: u32 = 650;
-const MACADDR8OID: u32 = 774;
-use crate::f1::consts::CASHOID;
-const MACADDROID: u32 = 829;
-const INETOID: u32 = 869;
-use sift_abi::pg::{BITOID, VARBITOID};
 const SIFT_COL_MAX_SCALE: i64 = 18;
 const SIFT_COL_MAX_WIDE_SCALE_LONG: i64 = sift_abi::col::SIFT_COL_MAX_WIDE_SCALE as i64;
 const TAG_TYPES: &[(u32, u8)] = &[

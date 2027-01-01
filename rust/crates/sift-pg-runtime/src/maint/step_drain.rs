@@ -65,7 +65,7 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
     if maintenance_reads::config_reload_pending() != 0
         && maintenance_reads::my_backend_type() == BackendType::B_BG_WORKER
     {
-        if maintenance_reads::is_in_parallel_mode() {
+        if sift_pg_sys::pg::IsInParallelMode() {
             sift_maint_skip(SIFT_SKIP_PAUSED);
             sift_rs_maint_step_set_lock_yielded(true);
             return true;

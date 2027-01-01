@@ -1,13 +1,23 @@
 use sift_pg_f2_storage::host::PreaggHost;
 pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
-    record_payload_range: crate::f2::preagg::api::abi::record_payload_range,
+    visit_derived: crate::f2::preagg::derived_ledger_api::read::visit_derived,
+    count_derived_payloads: crate::f2::preagg::derived_ledger_api::read::count_derived_payloads,
+    read_ready_ledger: |index, base, ledger, header_only| unsafe {
+        crate::f2::preagg::derived_ledger_api::read::read_ready_ledger(index, base, ledger, header_only)
+    },
     sift_preagg_gran_read: crate::f2::preagg::api::engine_v2::sift_preagg_gran_read,
     sift_preagg_part_open: crate::f2::preagg::api::engine_v2::sift_preagg_part_open,
     sift_preagg_v2_add_granule: crate::f2::preagg::api::engine_v2::sift_preagg_v2_add_granule,
-    sift_preagg_v2_finish_ng: crate::f2::preagg::api::engine_v2::sift_preagg_v2_finish_ng,
+    sift_preagg_v2_finish_ng: |b, ng, len| unsafe {
+        let sec = crate::f2::preagg::api::engine_v2::sift_preagg_v2_finish_ng(b, ng);
+        if !len.is_null() {
+            *len = sec.map_or(0, |s| s.len() as u64);
+        }
+        sec.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut().cast())
+    },
     sift_preagg_v2_grow: crate::f2::preagg::api::engine_v2::sift_preagg_v2_grow,
     sift_preagg_cell_merge: crate::f2::preagg::api::delta_merge::sift_preagg_cell_merge,
-    sift_preagg_v2_begin: crate::f2::preagg::api::stream_img::sift_preagg_v2_begin,
+    sift_preagg_v2_begin: crate::f2::preagg::api::engine_v2::sift_preagg_v2_begin,
     sift_preagg_v2_cube_granule: |cd,
                                   sketches,
                                   cols,
@@ -21,8 +31,8 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
                                   dist,
                                   ncells,
                                   cflags| unsafe {
-        crate::f2::preagg::api::stream_img::sift_preagg_v2_cube_granule(
-            crate::f2::preagg::api::stream_img::SiftPreaggV2CubeGranuleArgs {
+        crate::f2::preagg::api::engine_v2::sift_preagg_v2_cube_granule(
+            crate::f2::preagg::api::engine_v2::SiftPreaggV2CubeGranuleArgs {
                 cd,
                 sketches,
                 cols,
@@ -45,22 +55,13 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_preagg_cube_declared: crate::f2::preagg::decl::sift_preagg_cube_declared,
     sift_preagg_decl_dim: crate::f2::preagg::decl::sift_preagg_decl_dim,
     sift_preagg_decl_distinct: crate::f2::preagg::decl::sift_preagg_decl_distinct,
-    sift_derived_progress_carried: crate::f2::preagg::derived::budget::sift_derived_progress_carried,
+    sift_progress_build_reused: crate::sys::crt::progress_ops::sift_progress_build_reused,
     sift_drop_add_tally: crate::f2::preagg::derived::check::sift_drop_add_tally,
     sift_drop_flag_parts: crate::f2::preagg::derived::check::sift_drop_flag_parts,
     sift_drop_newest_xid: crate::f2::preagg::derived::check::sift_drop_newest_xid,
     sift_drop_unique_granules: crate::f2::preagg::derived::check::sift_drop_unique_granules,
     sift_drop_vm_ranges: crate::f2::preagg::derived::check::sift_drop_vm_ranges,
-    sift_derived_range_has_dirty: crate::f2::preagg::derived::dirty::sift_derived_range_has_dirty,
-    record_range_slice: crate::f2::preagg::derived_ledger_api::record_range_slice,
-    sift_derived_append: crate::f2::preagg::derived_ledger_api::sift_derived_append,
-    sift_derived_append_carried: crate::f2::preagg::derived_ledger_api::sift_derived_append_carried,
-    sift_derived_carry_records: crate::f2::preagg::derived_ledger_api::sift_derived_carry_records,
-    sift_derived_get: crate::f2::preagg::derived_ledger_api::sift_derived_get,
-    sift_derived_granule_record: crate::f2::preagg::derived_ledger_api::sift_derived_granule_record,
-    sift_derived_lower: crate::f2::preagg::derived_ledger_api::sift_derived_lower,
-    sift_derived_next_record: crate::f2::preagg::derived_ledger_api::sift_derived_next_record,
-    sift_derived_record: crate::f2::preagg::derived_ledger_api::sift_derived_record,
+    sift_derived_sort_put: crate::f2::preagg::derived_ledger_api::dir::sift_derived_sort_put,
     sift_preagg_distinct_unpack: crate::f2::preagg::distinct::sift_preagg_distinct_unpack,
     sift_preagg_distinct_remap: crate::f2::preagg::distinct_write::sift_preagg_distinct_remap,
     sift_pag_plan_derived: |rows, dicts, plan, fk, month, nout, raw, row_card| unsafe {
@@ -84,7 +85,6 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_gran_deps_finish: crate::f2::preagg::lookup::deps::sift_gran_deps_finish,
     sift_lookup_spec_sig: crate::f2::preagg::lookup::deps::sift_lookup_spec_sig,
     sift_map_key_hash: crate::f2::preagg::lookup::deps::sift_map_key_hash,
-    sift_deps_sec_validate_header: crate::f2::preagg::lookup::deps_sec::sift_deps_sec_validate_header,
     sift_derived_list_dirty_view: crate::f2::preagg::lookup::orch::sift_derived_list_dirty_view,
     sift_derived_list_mvcc_ok: crate::f2::preagg::lookup::orch::sift_derived_list_mvcc_ok,
     sift_derived_list_prepare: crate::f2::preagg::lookup::orch::sift_derived_list_prepare,
@@ -109,7 +109,6 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_derived_list_raw_cube: crate::f2::preagg::lookup::read_api::sift_derived_list_raw_cube,
     sift_derived_list_refs_match: crate::f2::preagg::lookup::read_api::sift_derived_list_refs_match,
     sift_lookup_route_validate_header: crate::f2::preagg::lookup::route::sift_lookup_route_validate_header,
-    sift_plan_budget_charge: crate::f2::preagg::lookup::route::sift_plan_budget_charge,
     sift_derived_base_has_derived: |a0| unsafe {
         crate::f2::preagg::pdl::derived_am::sift_derived_base_has_derived(a0.cast())
     },

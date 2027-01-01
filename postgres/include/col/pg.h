@@ -268,96 +268,6 @@ typedef struct SiftShredDec
 #define sift_shred_array_elem_ok ((bool (*)(Oid elem)) sift_vtbl_col_host_pg[74])
 typedef struct SiftShredRecheck SiftShredRecheck;
 extern const char *sift_shred_pay_jsonb(const void *ev, uint32 *len);
-#define SIFT_DYN_BLOB_THRESHOLD		4096
-typedef enum SiftDynTypeTag
-{
-	SIFT_DYN_ABSENT = 0,
-	SIFT_DYN_BOOL = 2,
-	SIFT_DYN_INT64 = 3,
-	SIFT_DYN_FLOAT64 = 4,
-	SIFT_DYN_STRING = 5,
-	SIFT_DYN_ARRAY = 6,
-	SIFT_DYN_OBJECT = 7,
-	SIFT_DYN_BLOB = 8			/* >4 KB string/value stored in direct blob arena */
-} SiftDynTypeTag;
-#define SIFT_DYN_TAG_BIT(t)			(UINT16_C(1) << (uint32) (t))
-typedef struct SiftDynZone
-{
-	int64		imin;
-	int64		imax;
-	double		fmin;
-	double		fmax;
-	uint64		bloom;			/* 64-bit bloom skip index over typed values in this granule */
-	uint32		str_min_len;
-	uint32		str_max_len;
-	uint32		n_present;
-	uint32		n_null;
-	uint32		n_int;
-	uint32		n_float;
-	uint32		n_str;
-	uint32		n_blob;
-	uint16		type_mask;		/* OR of SIFT_DYN_TAG_BIT(tag) seen in this granule */
-	uint16		flags;			/* SIFT_DYN_Z_* */
-	uint32		pad;
-} SiftDynZone;
-StaticAssertDecl(sizeof(SiftDynZone) == 80, "SiftDynZone must be 80 bytes");
-typedef struct SiftDynValue
-{
-	SiftDynTypeTag tag;
-	bool		b;
-	int64		i;
-	double		f;
-	const char *s;
-	uint32		slen;
-} SiftDynValue;
-typedef struct SiftDynConfig
-{
-	uint32		max_subcols;		/* max promoted dynamic subcolumns per part (default 256) */
-	uint32		min_rows_promote;	/* minimum row occurrences for promotion (default 2) */
-	uint32		granule_rows;		/* rows per zone/skip granule (default 1024) */
-	uint32		blob_threshold;		/* byte threshold for SIFT_DYN_BLOB (default 4096) */
-	int16		jsonb_att;			/* source table AttrNumber (0 = unspecified/legacy) */
-	const uint32 *granule_ends;		/* optional ascending cumulative row counts per granule */
-	uint32		ngranule_ends;		/* length of granule_ends (0 = uniform granule_rows) */
-} SiftDynConfig;
-typedef struct SiftDynBuilder SiftDynBuilder;
-typedef struct SiftDynPart SiftDynPart;
-typedef struct SiftDynStats
-{
-	uint32		nrows;
-	uint32		ngranules;
-	uint32		n_distinct_keys;
-	uint32		n_subcols;
-	uint64		raw_input_bytes;
-	uint64		subcol_bytes;
-	uint64		residual_bytes;
-	uint64		blob_bytes;
-	uint32		mixed_type_subcols;
-	uint32		blob_values;
-} SiftDynStats;
-#define sift_dyn_builder_create ((SiftDynBuilder *(*)(const SiftDynConfig *cfg)) sift_vtbl_f2_storage_host_pg[64])
-#define sift_dyn_builder_free ((void (*)(SiftDynBuilder *b)) sift_vtbl_f2_storage_host_pg[67])
-extern void sift_dyn_builder_add_jsonb(SiftDynBuilder *b, Jsonb *jb);
-extern void sift_dyn_builder_put_jbv(SiftDynBuilder *b, const char *ks, uint32 kl, const JsonbValue *v);
-#define sift_dyn_builder_begin_row ((void (*)(SiftDynBuilder *b)) sift_vtbl_f2_storage_host_pg[63])
-#define sift_dyn_builder_put_bool ((void (*)(SiftDynBuilder *b, const char *key, uint32 klen, bool v)) sift_vtbl_f2_storage_host_pg[68])
-#define sift_dyn_builder_put_i64 ((void (*)(SiftDynBuilder *b, const char *key, uint32 klen, int64 v)) sift_vtbl_f2_storage_host_pg[70])
-#define sift_dyn_builder_put_f64 ((void (*)(SiftDynBuilder *b, const char *key, uint32 klen, double v)) sift_vtbl_f2_storage_host_pg[69])
-#define sift_dyn_builder_put_str ((void (*)(SiftDynBuilder *b, const char *key, uint32 klen, const char *s, uint32 slen)) sift_vtbl_f2_storage_host_pg[71])
-extern void sift_dyn_builder_put_raw_json(SiftDynBuilder *b, const char *key, uint32 klen, SiftDynTypeTag tag, const char *raw, uint32 rlen);
-#define sift_dyn_builder_end_row ((void (*)(SiftDynBuilder *b)) sift_vtbl_f2_storage_host_pg[65])
-#define sift_dyn_builder_finish ((SiftDynPart *(*)(SiftDynBuilder *b)) sift_vtbl_f2_storage_host_pg[66])
-#define sift_dyn_part_free ((void (*)(SiftDynPart *p)) sift_vtbl_f2_storage_host_pg[75])
-#define sift_dyn_part_stats ((SiftDynStats (*)(const SiftDynPart *p)) sift_vtbl_f2_storage_host_pg[76])
-#define sift_dyn_find_subcol ((int (*)(const SiftDynPart *p, const char *key, uint32 klen)) sift_vtbl_f2_storage_host_pg[73])
-#define sift_dyn_subcol_type_mask ((uint16 (*)(const SiftDynPart *p, int subcol)) sift_vtbl_f2_storage_host_pg[79])
-#define sift_dyn_subcol_zone ((const SiftDynZone *(*)(const SiftDynPart *p, int subcol, uint32 g)) sift_vtbl_f2_storage_host_pg[80])
-#define sift_dyn_zone_may_match_i64 ((bool (*)(const SiftDynZone *z, int64 lo, int64 hi)) sift_vtbl_f2_storage_host_pg[81])
-#define sift_dyn_skip_may_match_str ((bool (*)(const SiftDynZone *z, const char *s, uint32 slen)) sift_vtbl_f2_storage_host_pg[78])
-#define sift_dyn_get_value ((bool (*)(const SiftDynPart *p, uint32 row, const char *key, uint32 klen, SiftDynValue *out)) sift_vtbl_f2_storage_host_pg[74])
-#define sift_dyn_serialize ((void *(*)(const SiftDynPart *p, uint64 *len_out)) sift_vtbl_f2_storage_host_pg[77])
-extern void *sift_dyn_serialize_zones(const SiftDynPart *p, uint64 *len_out);
-#define sift_dyn_deserialize ((SiftDynPart *(*)(const void *buf, uint64 len)) sift_vtbl_f2_storage_host_pg[72])
 #include "nodes/pg_list.h"
 typedef enum SiftConnWhy
 {
@@ -412,7 +322,7 @@ typedef struct SiftJournalIdentity
 	Oid			unique_oid;
 	AttrNumber	bound_attnum;
 } SiftJournalIdentity;
-#define sift_f2_journal_resolve ((SiftJournalIdentity (*)(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header)) sift_vtbl_f2_storage_host_pg[105])
+#define sift_f2_journal_resolve ((SiftJournalIdentity (*)(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header)) sift_vtbl_f2_storage_host_pg[82])
 extern SiftJournalIdentity sift_f2_journal_bind_lock(Relation heap, Relation index, AttrNumber referenced_key, const char *context);
 #define sift_check_alter_table_deps ((void (*)(Node *parse, Oid named, LOCKMODE lock)) sift_vtbl_table_host_pg[6])
 extern SiftConnSpecs *sift_conn_specs(Relation child_index);
@@ -485,7 +395,7 @@ extern bool sift_rs_f2b_managed_journal_comment(const char *comment);
 extern void sift_rs_f2b_pending_journal_add(uint32 index_oid, uint32 subxid);
 extern void sift_rs_f2b_pending_journal_forget(uint32 index_oid);
 extern void sift_rs_f2b_pending_journal_subxact(bool is_abort, uint32 subxid, uint32 parent_subxid);
-#define sift_rs_f2b_plan_journal_fill ((void (*)(const int16 (*indkeys)[2], uint32 n, uint32 blocks, bool can_parallel, int32 max_pw, int32 max_pmw, int32 maint_kb, int16 *attrs_out, int32 *nattrs_out, int16 (*lanes_out)[2], int32 *workers_out, int32 *work_kb_out)) sift_vtbl_f2_scope_host_pg[105])
+#define sift_rs_f2b_plan_journal_fill ((void (*)(const int16 (*indkeys)[2], uint32 n, uint32 blocks, bool can_parallel, int32 max_pw, int32 max_pmw, int32 maint_kb, int16 *attrs_out, int32 *nattrs_out, int16 (*lanes_out)[2], int32 *workers_out, int32 *work_kb_out)) sift_vtbl_f2_scope_host_pg[96])
 extern uint32 sift_rs_f2b_journal_range_start(uint32 blocks, int32 workers, int32 worker);
 typedef struct SiftScopeRel
 {

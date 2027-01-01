@@ -89,8 +89,8 @@ typedef struct SiftPreaggMergeDicts
 	int			ncols;
 	int			nderived;
 } SiftPreaggMergeDicts;
-#define sift_preagg_merge_dictionary ((bool (*)(const SiftPartDict *const *source, int n, SiftDictEnc **out)) sift_vtbl_f2_scope_host_pg[75])
-#define sift_preagg_merge_parts ((void *(*)(const SiftPreaggMergePart *parts, int nparts, SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)) sift_vtbl_f2_scope_host_pg[76])
+#define sift_preagg_merge_dictionary ((bool (*)(const SiftPartDict *const *source, int n, SiftDictEnc **out)) sift_vtbl_f2_scope_host_pg[68])
+#define sift_preagg_merge_parts ((void *(*)(const SiftPreaggMergePart *parts, int nparts, SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)) sift_vtbl_f2_scope_host_pg[69])
 struct SiftDerivedLedger;
 struct SiftDerivedRecord;
 struct SiftCompactLineageGran;
@@ -146,21 +146,13 @@ typedef struct SiftPreaggDistIter
 	bool		fixed;
 	bool		bad;
 } SiftPreaggDistIter;
-#define sift_preagg_dist_iter_init ((bool (*)(SiftPreaggDistIter *it, const SiftPreaggDistRef *ref, const uint8 *bytes)) sift_vtbl_f2_scope_host_pg[49])
-#define sift_preagg_dist_iter_next ((bool (*)(SiftPreaggDistIter *it, int64 *value, uint32 *mult)) sift_vtbl_f2_scope_host_pg[50])
-#define sift_preagg_distinct_add ((void (*)(SiftPreaggDistinct *set, int64 value, const SiftDictEnc *dict, uint32 count)) sift_vtbl_f2_scope_host_pg[54])
-#define sift_preagg_distinct_unpack ((uint32 (*)(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *values, uint32 *mult, uint32 cap)) sift_vtbl_f2_scope_host_pg[56])
-#define sift_preagg_dist_values ((uint32 (*)(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)) sift_vtbl_f2_scope_host_pg[53])
-#define sift_preagg_distinct_write ((SiftPreaggDistRef (*)(SiftPartBuf *dist, SiftPreaggDistinct *set, const SiftDictEnc *dict)) sift_vtbl_f2_scope_host_pg[57])
-#define sift_preagg_distinct_retract ((bool (*)(SiftPartBuf *out, const SiftPreaggDistRef *ref, const uint8 *bytes, const int64 *taken, uint32 ntaken, SiftPreaggDistRef *kept, bool *saturated)) sift_vtbl_f2_scope_host_pg[55])
-struct SiftHll;
-typedef union SiftPreaggSketch
-{
-	void	   *state;
-	struct SiftHll *hll;
-	SiftKll    *kll;
-} SiftPreaggSketch;
-#define sift_preagg_sketch_merge ((bool (*)(SiftPreaggSketch *sk, const SiftPreaggSketchSpec *spec, const uint8 *blob, uint32 len, MemoryContext cx)) sift_vtbl_f2_scope_host_pg[83])
+#define sift_preagg_dist_iter_init ((bool (*)(SiftPreaggDistIter *it, const SiftPreaggDistRef *ref, const uint8 *bytes)) sift_vtbl_f2_scope_host_pg[48])
+#define sift_preagg_dist_iter_next ((bool (*)(SiftPreaggDistIter *it, int64 *value, uint32 *mult)) sift_vtbl_f2_scope_host_pg[49])
+#define sift_preagg_distinct_add ((void (*)(SiftPreaggDistinct *set, int64 value, const SiftDictEnc *dict, uint32 count)) sift_vtbl_f2_scope_host_pg[53])
+#define sift_preagg_distinct_unpack ((uint32 (*)(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *values, uint32 *mult, uint32 cap)) sift_vtbl_f2_scope_host_pg[55])
+#define sift_preagg_dist_values ((uint32 (*)(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)) sift_vtbl_f2_scope_host_pg[52])
+#define sift_preagg_distinct_write ((SiftPreaggDistRef (*)(SiftPartBuf *dist, SiftPreaggDistinct *set, const SiftDictEnc *dict)) sift_vtbl_f2_scope_host_pg[56])
+#define sift_preagg_distinct_retract ((bool (*)(SiftPartBuf *out, const SiftPreaggDistRef *ref, const uint8 *bytes, const int64 *taken, uint32 ntaken, SiftPreaggDistRef *kept, bool *saturated)) sift_vtbl_f2_scope_host_pg[54])
 extern int	sift_test_preagg_cancel_runs;
 extern bool sift_test_overlay_cancel;
 typedef struct SiftPreaggPathMeasure
@@ -191,8 +183,8 @@ typedef struct SiftPreaggPaths
 	int			enum_leaf;
 	int			fk, raw[2], bypass;
 } SiftPreaggPaths;
-#define sift_preagg_paths_validate ((const char *(*)(const SiftColSchema *base, const SiftPreaggPathSpec *spec, SiftPreaggPaths *out)) sift_vtbl_f2_scope_host_pg[81])
-#define sift_preagg_sketch_path ((const char *(*)(const SiftColSchema *base, int group, const char *name, bool kll, uint16 k, SiftPreaggSketchSpec *out)) sift_vtbl_f2_scope_host_pg[84])
+#define sift_preagg_paths_validate ((const char *(*)(const SiftColSchema *base, const SiftPreaggPathSpec *spec, SiftPreaggPaths *out)) sift_vtbl_f2_scope_host_pg[73])
+#define sift_preagg_sketch_path ((const char *(*)(const SiftColSchema *base, int group, const char *name, bool kll, uint16 k, SiftPreaggSketchSpec *out)) sift_vtbl_f2_scope_host_pg[75])
 #define SIFT_PREAGG_DEAD_PCT	15
 struct SiftPartDict;
 struct SiftColDeltaGranMap;
@@ -208,8 +200,8 @@ typedef struct SiftPreaggReads
 	const struct SiftColDeltaGranMap *prior_patch;	/* optional col-delta state baked into gran */
 	Size       *peak_bytes;
 } SiftPreaggReads;
-#define sift_preagg_v2_subtract ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads)) sift_vtbl_f2_scope_host_pg[93])
-#define sift_preagg_v2_repatch ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, int m, const uint16 *rows, const int64 *values, const bool *isnull, uint16 nrows)) sift_vtbl_f2_scope_host_pg[92])
+#define sift_preagg_v2_subtract ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads)) sift_vtbl_f2_scope_host_pg[84])
+#define sift_preagg_v2_repatch ((bool (*)(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, int m, const uint16 *rows, const int64 *values, const bool *isnull, uint16 nrows)) sift_vtbl_f2_scope_host_pg[83])
 struct SiftPreaggBuild;
 #ifdef SIFT_TESTING
 #include "fmgr.h"
@@ -298,8 +290,8 @@ typedef struct SiftPreaggFamilyMeta
 	SiftPreaggFamilyMetaHdr hdr;
 	SiftPreaggCubeMeta cube[SIFT_PREAGG_MAX_CUBES];
 } SiftPreaggFamilyMeta;
-#define sift_preagg_family_meta_decode ((bool (*)(const void *raw, uint64 len, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[58])
-#define sift_preagg_family_meta_read ((bool (*)(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[59])
+#define sift_preagg_family_meta_decode ((bool (*)(const void *raw, uint64 len, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[57])
+#define sift_preagg_family_meta_read ((bool (*)(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out)) sift_vtbl_f2_scope_host_pg[58])
 #define sift_preagg_family_meta_accum ((void (*)(SiftPreaggFamilyMeta *dst, const SiftPreaggFamilyMeta *src)) sift_vtbl_f2_scope_preagg[16])
 #define sift_preagg_family_meta_scale ((void (*)(SiftPreaggFamilyMeta *fm, double factor)) sift_vtbl_f2_scope_preagg[17])
 struct SiftPreaggIndexSpec;
@@ -366,25 +358,6 @@ sift_derived_granule_span(const SiftDerivedRecord *record)
 		return record->payload_slice >> 16;
 	return record->part.ngranules;
 }
-typedef struct SiftDerivedPayloadRange
-{
-	uint64		source_gen;
-	uint64		payload_id;
-	uint32		logical_start;
-	uint32		physical_start;
-	uint32		len;
-} SiftDerivedPayloadRange;
-static inline SiftDerivedPayloadRange
-sift_derived_payload_range(const SiftDerivedRecord *record)
-{
-	return (SiftDerivedPayloadRange) {
-		.source_gen = record->link.src_gen,
-		.payload_id = record->link.derived_gen,
-		.logical_start = record->granule,
-		.physical_start = sift_derived_slice_offset(record),
-		.len = sift_derived_granule_span(record)
-	};
-}
 typedef struct SiftDerivedEpoch
 {
 	uint64		src_gen;
@@ -416,93 +389,13 @@ StaticAssertDecl(offsetof(SiftDerivedResumeCursor, granule) == 8, "SiftDerivedRe
 StaticAssertDecl(offsetof(SiftDerivedRecord, link) == 0, "SiftDerivedRecord.link at offset 0");
 StaticAssertDecl(offsetof(SiftDerivedRecord, part) == 32, "SiftDerivedRecord.part at offset 32");
 StaticAssertDecl(offsetof(SiftDerivedRecord, granule) == 344, "SiftDerivedRecord.granule at offset 344");
+/* Rust owns the rest: sift-pg-f2-storage, host/preagg_types.rs */
 typedef struct SiftDerivedLedger
 {
 	SiftDerivedLinkHeader header;
-	SiftDerivedRecord *records;
-	struct SiftDerivedOutput *output;
-	struct SiftSpool *input;
-	int			legacy;
-	bool directory;
-	bool keyed;
-	bool v3;
-	bool v4;
-	bool has_dv;
-	bool has_batch_cd;
-	bool lookup_certified;
-	bool has_diag;
-	bool gens_valid;
-	bool links_base_rows;
-	bool scope_absorbed;		/* the summary of the scope leaves out deleted rows and may count column delta cells (SIFT_F24_SCOPE_ABSORBED) */
-	bool epochs_rev;			/* epoch chain uses EPOCH_REV_MAGIC (tail-to-head order) */
-	uint16 diag_flags;
-	uint16 epoch_levels;		/* V4 CoW B-tree EpochTree height (0 if inline or empty) */
-	uint32 diag_dirty_granules;
-	uint32 epoch_pages;			/* V4 EpochTree total pages (leaves + internal branches) */
-	uint64 epoch_digest;		/* V4 rolling 64-bit hash over validated epochs for O(1) unchanged check */
-	uint64 total_slack_bytes;
-	BlockNumber root_blk;
-	SiftConnStamp certified_lookup[2];
-	SiftDerivedWatermark validated;
-	SiftDerivedResumeCursor resume;
-	uint64      corr_ack_seq;
-	uint32      next_slice_id;
-	SiftDerivedEpoch *epochs;
-	int			epoch_nleaves;
-	int		   *epoch_leaf_end;
-	struct SiftJournalVerdict *verdict;
-	int			nleaves;
-	int		   *leaf_end;
-	BlockNumber *blocks;
-	int         n;
-	int         gens;
-	int         nblocks;
-	int         hint_pos;
-	uint64      hint_gen;
-	bool        hint_valid;
+	uint64		body[36];
 } SiftDerivedLedger;
-typedef struct SiftDerivedBuild
-{
-	SiftDerivedLedger ledger;
-	const SiftDerivedLedger *previous;
-	const SiftPlanSnapshot *plan;
-	struct SiftDerivedListBuildView *lookup_view;
-	void	   *am_state;
-	int         capacity;
-	uint64      budget;
-	struct SiftMemTracker *mem;	/* the share of a participant of a parallel build: measured as each record is appended */
-	uint64      publication_cost;
-	bool        publication_admitted;
-	bool        cow_clean;
-	uint64      base_rows_rescanned;
-	uint64      copied_rows;
-	uint64      carried_rows;
-	uint64      reused_batches;
-	uint64      rebuilt_batches;
-	uint64      written_bytes;
-	uint64      source_written_bytes;
-	struct SiftU64Set *seen_payloads;
-	const struct SiftU64Set *unchanged;	/* the generations of the sources whose epoch did not change since the last complete refresh */
-	SiftDerivedTrigger trigger;
-	uint64      granules_read;
-	uint64      scan_cap;
-	uint64      scanned_bytes;
-	uint64      progress_rows;
-	const uint64 *plan_dirty_bits;
-	SiftDerivedEpoch *settled;
-	uint32      nsettled;
-	uint32      resume_granule;
-	uint32      yield_granule;
-	bool        yielded;
-	bool        no_yield;
-	bool        report_progress;
-	bool        partial_step;
-	bool        global_member_invalidated;
-	bool        checked_missing_prev;
-	bool        has_missing_prev;
-	int         repacked_global_delta;
-	SiftUncommittedGuard guard;
-} SiftDerivedBuild;
+typedef struct SiftDerivedBuild SiftDerivedBuild;
 typedef struct SiftDerivedSourcePart
 {
 	SiftPartDesc part;
@@ -511,6 +404,8 @@ typedef struct SiftDerivedSourcePart
 	bool        reuse;
 	bool        unchanged;	/* its epoch is the one the last complete refresh validated */
 } SiftDerivedSourcePart;
+struct SiftJournalVerdict;
+struct SiftUncommittedGuard;
 typedef struct SiftDerivedOps
 {
 	SiftAmKind	kind;
@@ -576,40 +471,8 @@ extern SiftDerivedLinkHeader sift_derived_identity(const SiftDerivedBase *base, 
 #define sift_derived_ledger_read ((void (*)(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only)) sift_vtbl_f2_scope_host_pg[9])
 #define sift_derived_ledger_write ((void (*)(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts)) sift_vtbl_f2_scope_host_pg[10])
 #define sift_derived_move_idle_tail ((bool (*)(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from)) sift_vtbl_f2_scope_host_pg[11])
-extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
 #define sift_derived_record ((const SiftDerivedRecord * (*)(const SiftDerivedLedger *ledger, uint64 src_gen)) sift_vtbl_f2_scope_host_pg[16])
 #define sift_derived_get ((SiftDerivedRecord * (*)(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r)) sift_vtbl_f2_scope_host_pg[8])
-extern int sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen);
-typedef struct SiftDerivedRangeIter
-{
-	const SiftDerivedLedger *ledger;
-	uint64		source_gen;
-	int			pos;
-	SiftDerivedRecord record;
-	SiftDerivedPayloadRange range;
-} SiftDerivedRangeIter;
-static inline void
-sift_derived_range_iter_init(SiftDerivedRangeIter *it, const SiftDerivedLedger *ledger, uint64 source_gen)
-{
-	it->ledger = ledger;
-	it->source_gen = source_gen;
-	it->pos = ledger != NULL ? sift_derived_lower(ledger, source_gen) : 0;
-}
-static inline bool
-sift_derived_range_iter_next(SiftDerivedRangeIter *it)
-{
-	if (it->ledger == NULL || !sift_derived_next_record(it->ledger, it->source_gen, &it->pos, &it->record))
-		return false;
-	it->range = sift_derived_payload_range(&it->record);
-	return true;
-}
-#define SIFT_DERIVED_MAX_PAYLOAD_LEVELS 64
-typedef struct SiftDerivedRepackSet
-{
-	uint64		pids[SIFT_DERIVED_MAX_PAYLOAD_LEVELS];
-	int			n;
-	bool		all;
-} SiftDerivedRepackSet;
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_derived_change_audit;
 #endif
@@ -681,21 +544,21 @@ typedef struct SiftProjPartServe
 	uint8		why;
 	uint64		proj_gen;
 } SiftProjPartServe;
-#define sift_proj_serve_part ((SiftProjPartServe (*)(const SiftProjServeIn *in)) sift_vtbl_f2_storage_host_pg[250])
+#define sift_proj_serve_part ((SiftProjPartServe (*)(const SiftProjServeIn *in)) sift_vtbl_f2_storage_host_pg[214])
 struct SiftF2Store;
 extern SiftProjColumns sift_proj_columns_of_store(Relation rel, const struct SiftF2Store *store);
 typedef struct SiftProjPartSpec SiftProjPartSpec;
 extern void sift_proj_part_spec(const struct SiftF2Store *store, const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjPartSpec *out);
 typedef struct SiftProjCursor SiftProjCursor;
 typedef struct SiftProjRead SiftProjRead;
-#define sift_proj_read_open ((SiftProjRead *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[249])
-#define sift_proj_cursor_on ((SiftProjCursor *(*)(SiftProjRead *read, const SiftPartSpec *spec, bool dead_only)) sift_vtbl_f2_storage_host_pg[246])
-#define sift_proj_cursor_next ((bool (*)(SiftProjCursor *c, const SiftRowBuf **rows, int *r)) sift_vtbl_f2_storage_host_pg[245])
-#define sift_proj_cursor_close ((void (*)(SiftProjCursor *c)) sift_vtbl_f2_storage_host_pg[244])
+#define sift_proj_read_open ((SiftProjRead *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[213])
+#define sift_proj_cursor_on ((SiftProjCursor *(*)(SiftProjRead *read, const SiftPartSpec *spec, bool dead_only)) sift_vtbl_f2_storage_host_pg[210])
+#define sift_proj_cursor_next ((bool (*)(SiftProjCursor *c, const SiftRowBuf **rows, int *r)) sift_vtbl_f2_storage_host_pg[209])
+#define sift_proj_cursor_close ((void (*)(SiftProjCursor *c)) sift_vtbl_f2_storage_host_pg[208])
 struct SiftKeySpec;
 struct SiftKeyPlan;
-#define sift_proj_cursor_seek ((bool (*)(SiftProjCursor *c, const struct SiftKeySpec *ks, const struct SiftKeyPlan *plan)) sift_vtbl_f2_storage_host_pg[248])
-#define sift_proj_cursor_progressive ((void (*)(SiftProjCursor *c)) sift_vtbl_f2_storage_host_pg[247])
+#define sift_proj_cursor_seek ((bool (*)(SiftProjCursor *c, const struct SiftKeySpec *ks, const struct SiftKeyPlan *plan)) sift_vtbl_f2_storage_host_pg[212])
+#define sift_proj_cursor_progressive ((void (*)(SiftProjCursor *c)) sift_vtbl_f2_storage_host_pg[211])
 typedef struct SiftProjVisIn
 {
 	bool		inserts_settled;	/* every inserter committed and older than the snapshot (sift_vis_part_inserts_settled) */
@@ -706,25 +569,13 @@ typedef struct SiftProjVisIn
 	bool		has_envelope;		/* the part has an address range (tid_max != 0) */
 	bool		dirty_vm;		/* heap_host and AGG: the address range includes a heap block that is not all-visible */
 } SiftProjVisIn;
-#define sift_proj_vis_class ((SiftProjHostVis (*)(const SiftProjVisIn *in)) sift_vtbl_f2_storage_host_pg[251])
+#define sift_proj_vis_class ((SiftProjHostVis (*)(const SiftProjVisIn *in)) sift_vtbl_f2_storage_host_pg[215])
 #define sift_derived_cell_value ((SiftColValue (*)(const SiftCell *cell, int kind)) sift_vtbl_f2_scope_host_pg[3])
-typedef struct SiftDerivedOutput
-{
-	struct SiftSpool *records;
-	struct SiftBlockSort *sort;
-	struct SiftSpool *pending;
-	int			written;
-	uint64 last_gen;
-	bool lookup_refs;
-	bool has_slices;
-	bool has_contrib_nodes;
-} SiftDerivedOutput;
 typedef struct SiftDerivedCursor SiftDerivedCursor;
 #define sift_derived_cursor_open ((SiftDerivedCursor * (*)(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger)) sift_vtbl_f2_scope_host_pg[6])
 #define sift_derived_cursor_find ((const SiftDerivedRecord * (*)(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger, uint64 gen, uint32 granule, bool baseline)) sift_vtbl_f2_scope_host_pg[5])
 #define sift_derived_dir_read ((void (*)(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only, SiftDerivedRecord *first)) sift_vtbl_f2_scope_host_pg[7])
-struct SiftU64Set;
-#define sift_derived_proj_spec ((bool (*)(Relation index, const SiftDerivedBase *base, const SiftProjColumns *cols, SiftProjSpec *spec, bool creating)) sift_vtbl_f2_storage_host_pg[51])
+#define sift_derived_proj_spec ((bool (*)(Relation index, const SiftDerivedBase *base, const SiftProjColumns *cols, SiftProjSpec *spec, bool creating)) sift_vtbl_f2_storage_host_pg[48])
 #define KEYED_LINK_MODE			0x80
 #define HAS_DV_LINK_MODE		0x40
 #define RESUME_LINK_MODE		0x20
@@ -827,20 +678,4 @@ StaticAssertDecl(DIR_HEADER + sizeof(DerivedRootV3) + V3_ROOT_LEAF_CAP * sizeof(
 				 "DerivedRootV3 fits a single-page root leaf");
 StaticAssertDecl(DIR_HEADER + sizeof(DerivedRootV3) + V3_BRANCH_CAP * sizeof(DerivedBranchEntry) <= SIFT_PAGE_PAYLOAD,
 				 "DerivedRootV3 fits a V3 branch root");
-typedef SiftStatus (*SiftPageReadTryFn) (void *ctx, BlockNumber blk, uint8 *out, SiftErrBuf *err);
-typedef SiftStatus (*SiftMetaAllocTryFn) (void *ctx, BlockNumber *out, SiftErrBuf *err);
-typedef SiftStatus (*SiftPagesWriteTryFn) (void *ctx, const BlockNumber *blks, const uint8 *imgs, int n, SiftErrBuf *err);
-typedef struct SiftDerivedIoHostC
-{
-	void	   *ctx;
-	SiftPageReadTryFn read_page;
-	SiftMetaAllocTryFn alloc_meta;
-	SiftPagesWriteTryFn write_pages;
-} SiftDerivedIoHostC;
-typedef struct SiftDerivedPgIoCtx
-{
-	Relation	index;
-	SiftUncommittedGuard *guard;
-} SiftDerivedPgIoCtx;
-extern SiftDerivedIoHostC sift_derived_io_host_make(SiftDerivedPgIoCtx *ctx, Relation index, SiftUncommittedGuard *guard);
 #endif /* SIFT_COL_F2_PREAGG_FFI_H */

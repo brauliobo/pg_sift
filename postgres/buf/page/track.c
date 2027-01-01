@@ -359,10 +359,6 @@ static inline void sift_aux_skip_caps(uint64 budget, uint64 off_max, uint64 *aut
 	*auto_cap = Min(budget, agg_cap);
 	*exp_cap = Max(Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), agg_cap), *auto_cap);
 }
-typedef struct RsHandleWrap {
-	void *rs;
-	MemoryContextCallback cb;
-} RsHandleWrap;
 _Thread_local SiftCfCcStats sift_cf_cc_stats;
 void __attribute__((noreturn)) f2e_granule_raise(SiftStatus st, const SiftErrBuf *eb) {
 	if (sift_arena_scoped()) {
@@ -386,61 +382,6 @@ void f2e_filter_note(uint8 tag, bool handled) {
 		sift_cf_cc_stats.declined++;
 	else if (tag < lengthof(sift_cf_cc_stats.node))
 		sift_cf_cc_stats.node[tag]++;
-}
-SiftStatus f2e_wrap(void *rs, MemoryContextCallbackFunction drop_cb, RsHandleWrap **handle, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		RsHandleWrap *wrap = palloc0(sizeof(*wrap));
-		wrap->rs = rs;
-		wrap->cb.func = drop_cb;
-		wrap->cb.arg = wrap;
-		MemoryContextRegisterResetCallback(CurrentMemoryContext, &wrap->cb);
-		*handle = wrap;
-	); }
-SiftStatus f2e_json_value(const JsonbValue *value, int *kind, int64 *integer, bool *boolean, const void **data, uint32 *length, double *number, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		switch (value->type) {
-			case jbvNull:
-				*kind = 1;
-				break;
-			case jbvBool:
-				*kind = 2;
-				*boolean = value->val.boolean;
-				break;
-			case jbvString:
-				*kind = 3;
-				*data = value->val.string.val;
-				*length = value->val.string.len;
-				break;
-			case jbvNumeric: {
-				bool failed = false;
-				Datum numeric = NumericGetDatum(value->val.numeric);
-				*integer = sift_numeric_int8(value->val.numeric, &failed);
-				if (!failed && !DatumGetInt32(DirectFunctionCall1(numeric_scale, numeric)))
-					*kind = 4;
-				else {
-					*kind = 5;
-					*number =
-						DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, numeric));
-				}
-				break;
-			}
-			case jbvBinary:
-				*kind = 6;
-				*integer =
-					JsonContainerIsArray(value->val.binary.data) ? SIFT_DYN_ARRAY : SIFT_DYN_OBJECT;
-				*data = value->val.binary.data;
-				*length = value->val.binary.len;
-				break;
-			default:
-				*kind = 0;
-				break;
-		}
-	); }
-void f2e_json_bytes(const Jsonb *value, const void **data, Size *length) {
-	if (value) {
-		*data = VARDATA_ANY(value);
-		*length = VARSIZE_ANY_EXHDR(value);
-	}
 }
 SiftStatus f2e_append_chunk(StringInfo dst, const void *data, Size n, bool pad, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (n)

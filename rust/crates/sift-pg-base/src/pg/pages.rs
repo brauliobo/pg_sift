@@ -58,18 +58,26 @@ impl Drop for BufferPin {
     }
 }
 
-/// Locks with a mode of [`BufferLock`](super::types::BufferLock), numbered alike for every server version.
+/// Waits for the lock of a page, with a mode of [`BufferLock`](super::types::BufferLock), numbered alike for every
+/// server version.
 ///
 /// # Safety
-/// This backend holds a pin of `buffer`. Can raise an error.
-pub unsafe fn lock_buffer(buffer: Buffer, mode: i32) {
-    let mode = match mode {
-        0 => BufferLockMode::BUFFER_LOCK_UNLOCK,
-        1 => BufferLockMode::BUFFER_LOCK_SHARE,
-        _ => BufferLockMode::BUFFER_LOCK_EXCLUSIVE,
+/// This backend holds a pin of `buffer` and no lock of it.
+pub unsafe fn lock_buffer(buffer: Buffer, mode: i32) -> Result<(), SiftError> {
+    let mode = if mode == super::types::BufferLock::SHARE.as_raw() {
+        BufferLockMode::BUFFER_LOCK_SHARE
+    } else {
+        BufferLockMode::BUFFER_LOCK_EXCLUSIVE
     };
     // SAFETY: the caller holds the pin.
-    unsafe { pg::LockBuffer(buffer, mode) }
+    Ok(guard(|| unsafe { pg::LockBuffer(buffer, mode) })?)
+}
+
+/// # Safety
+/// This backend holds a pin and a lock of `buffer`.
+pub unsafe fn unlock_buffer(buffer: Buffer) {
+    // SAFETY: the caller holds the pin and the lock, so there is a lock to release.
+    unsafe { pg::LockBuffer(buffer, BufferLockMode::BUFFER_LOCK_UNLOCK) }
 }
 
 /// The bytes of a pinned page, share-locked until dropped.

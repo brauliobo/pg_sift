@@ -1,0 +1,30 @@
+# Functions that pg-bindings.py declares `safe`: any argument is fine, at any time, also while the library is preloaded, on the main thread.
+# One belongs here when its source in every supported major takes no pointer, raises no error, and needs no lock and no state that a caller could miss.
+# A line `-NAME REASON` records one that was looked at and does not fit.
+ActiveSnapshotSet
+GetCurrentStatementStartTimestamp
+GetCurrentSubTransactionId
+GetCurrentTimestamp
+GetCurrentTransactionNestLevel
+GetDatabaseEncoding
+GetHeapamTableAmRoutine
+GetOuterUserId
+GetSessionUserId
+GetTopFullTransactionIdIfAny
+GetTopTransactionIdIfAny
+GetUserId
+HistoricSnapshotActive
+IsInParallelMode
+IsTransactionState
+SetCurrentStatementStartTimestamp
+TimestampDifferenceExceeds
+TransactionIdIsCurrentTransactionId
+clamp_row_est
+get_hash_memory_limit
+-CommandCounterIncrement raises in a parallel operation and at the last command of a transaction
+-ConditionVariableCancelSleep writes the condition variable of the last sleep, which can be in memory that is gone
+-GetActiveSnapshot reads through a null pointer when no snapshot is active
+-GetCurrentCommandId raises in a parallel worker
+-GetXLogInsertRecPtr reads shared memory, which is not there yet while the library is preloaded
+-RecoveryInProgress reads shared memory, which is not there yet while the library is preloaded
+-pgstat_progress_update_param writes at the index it is given

@@ -2,16 +2,27 @@ pub use super::shmem::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::abi::pg_types::CMallinfo2;
-use crate::abi::pg_types::{CBufferUsageHead, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb, PgSyscacheCb, PgXactCb};
+use crate::abi::pg_types::{CRusage, PgExitCb, PgSubXactCb, PgSyscacheCb, PgXactCb};
 pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_long, c_void};
 use sift_abi::handles::{SiftFfiFrame, SiftRsOwned};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
+use sift_pg_sys::pg::pg_usleep as pg_usleep_raw;
+pub use sift_pg_sys::pg::{
+    BarrierAttach, BarrierDetach, BarrierInit, BufferGetBlockNumber, ConditionVariableBroadcast, ConditionVariableInit,
+    ConditionVariablePrepareToSleep, GetCurrentCommandId, LWLockInitialize, LockHeldByMe, LockRelease,
+    RecoveryInProgress, TerminateBackgroundWorker, TransactionIdDidCommit, TransactionIdIsInProgress,
+    get_op_opfamily_strategy, hash_bytes, hash_destroy, heap_free_minimal_tuple, initStringInfo, pgBufferUsage,
+    pgWalUsage, standard_ExecutorFinish, standard_ExecutorStart,
+};
 use sift_pg_sys::pg::{BufferAccessStrategyData, LWLock, slock_t};
 /// The signal of a termination request.
 pub const SIGTERM: c_int = 15;
+pub use sift_pg_sys::pg::{
+    IsUnderPostmaster, MaxConnections, MyDatabaseId, MyProcPid, MyStartTimestamp, ParallelWorkerNumber,
+    autovacuum_work_mem, io_combine_limit, maintenance_work_mem, work_mem,
+};
 unsafe extern "C" {
-    pub fn clamp_row_est(nrows: f64) -> f64;
     pub fn MemoryContextReset(cx: *mut HostMemCtx);
     pub fn MemoryContextSetParent(cx: *mut HostMemCtx, new_parent: *mut HostMemCtx);
     pub fn MemoryContextRegisterResetCallback(cx: *mut HostMemCtx, cb: *mut sift_pg_sys::pg::MemoryContextCallback);
@@ -21,14 +32,10 @@ unsafe extern "C" {
     pub fn pfree(ptr: *mut u8);
     pub fn FreeErrorData(edata: *mut sift_abi::PgErrorData);
     pub fn FreeExecutorState(estate: *mut sift_abi::PgExecutorState);
-    pub fn hash_destroy(hashp: *mut sift_pg_sys::pg::HTAB);
     pub fn bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool;
     pub fn bms_is_member(x: c_int, a: *const PgBitmapset) -> bool;
     pub fn bms_free(a: *mut PgBitmapset);
-    pub fn GetTopTransactionIdIfAny() -> u32;
-    pub fn heap_free_minimal_tuple(mtup: *mut sift_pg_sys::pg::MinimalTupleData);
     pub fn BufFileClose(file: *mut sift_abi::HostBufFile);
-    pub fn BufferGetBlockNumber(buf: i32) -> u32;
     pub fn sift_in_vacuum() -> bool;
     pub fn sift_pg_is_parallel_worker() -> bool;
     pub(crate) fn sift_progress_requests(count: u64);
@@ -40,31 +47,18 @@ unsafe extern "C" {
     pub fn table_close(rel: *mut HostRel, lockmode: c_int);
     pub fn index_close(rel: *mut HostRel, lockmode: c_int);
     pub fn RelationClose(rel: *mut HostRel);
-    pub fn LWLockInitialize(lock: *mut LWLock, tranche_id: c_int);
     pub fn sift_pg_tranche_new(name: *const c_char) -> c_int;
     pub fn sift_pg_tranche_register(tranche: c_int, name: *const c_char);
     pub fn LWLockConditionalAcquire(lock: *mut LWLock, mode: c_int) -> bool;
-    pub fn LockRelease(tag: *const sift_pg_sys::pg::LOCKTAG, lockmode: c_int, session_lock: bool) -> bool;
-    pub fn LockHeldByMe(tag: *const sift_pg_sys::pg::LOCKTAG, lockmode: c_int, session_lock: bool) -> bool;
     pub fn UnlockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
     pub fn ConditionalLockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) -> bool;
     pub fn UnlockRelationForExtension(rel: *mut HostRel, lockmode: c_int);
-    pub fn BarrierInit(barrier: *mut sift_pg_sys::pg::Barrier, num_workers: c_int);
-    pub fn BarrierAttach(barrier: *mut sift_pg_sys::pg::Barrier) -> c_int;
-    pub fn BarrierDetach(barrier: *mut sift_pg_sys::pg::Barrier) -> bool;
-    pub fn ConditionVariableInit(cv: *mut sift_pg_sys::pg::ConditionVariable);
-    pub fn ConditionVariableBroadcast(cv: *mut sift_pg_sys::pg::ConditionVariable);
-    pub fn ConditionVariablePrepareToSleep(cv: *mut sift_pg_sys::pg::ConditionVariable);
-    pub fn TerminateBackgroundWorker(handle: *mut sift_pg_sys::pg::BackgroundWorkerHandle);
     pub fn WaitForBackgroundWorkerShutdown(handle: *mut sift_pg_sys::pg::BackgroundWorkerHandle) -> c_int;
     pub fn pgstat_get_wait_event(wait_event_info: u32) -> *const c_char;
     pub fn pgstat_report_activity(state: c_int, cmd_str: *const c_char);
-    #[link_name = "pg_usleep"]
-    fn pg_usleep_raw(microsec: c_long);
     pub fn UnlockRelation(rel: *mut HostRel, lockmode: c_int);
     pub fn UnregisterSnapshot(snap: *mut HostSnap);
     pub fn ReadNextFullTransactionId() -> u64;
-    pub fn hash_bytes(k: *const u8, keylen: c_int) -> u32;
     pub fn list_free(list: *mut sift_abi::PgList);
     pub fn qsort(
         base: *mut c_void,
@@ -72,37 +66,18 @@ unsafe extern "C" {
         size: usize,
         compar: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
     );
-    pub fn get_opclass_family(opclass: u32) -> u32;
-    pub fn get_rel_relkind(relid: u32) -> c_char;
-    pub fn get_rel_name(relid: u32) -> *mut c_char;
     pub fn get_database_name(dbid: u32) -> *mut c_char;
-    pub fn get_element_type(typid: u32) -> u32;
-    pub fn get_op_opfamily_strategy(opno: u32, opfamily: u32) -> c_int;
-    pub fn GetSessionUserId() -> u32;
-    pub safe fn GetCurrentSubTransactionId() -> u32;
-    pub safe fn GetCurrentTimestamp() -> i64;
-    pub fn GetCurrentCommandId(used: bool) -> u32;
-    pub fn RecoveryInProgress() -> bool;
-    pub fn IsTransactionState() -> bool;
-    pub fn IsInParallelMode() -> bool;
-    pub fn GetTopFullTransactionIdIfAny() -> u64;
     pub fn CacheRegisterSyscacheCallback(cacheid: c_int, func: PgSyscacheCb, arg: usize);
     pub fn pg_prng_uint64_range(state: *mut sift_abi::handles::PgPrngState, rmin: u64, rmax: u64) -> u64;
     pub fn dsa_detach(area: *mut PgDsaArea);
     pub fn dsa_get_total_size(area: *mut PgDsaArea) -> usize;
-    pub fn initStringInfo(str: *mut sift_pg_sys::pg::StringInfoData);
     pub fn appendBinaryStringInfo(str: *mut sift_pg_sys::pg::StringInfoData, data: *const c_char, datalen: c_int);
     pub fn SetConfigOption(name: *const c_char, value: *const c_char, context: c_int, source: c_int);
     pub fn RegisterXactCallback(callback: PgXactCb, arg: *mut c_void);
     pub fn RegisterSubXactCallback(callback: PgSubXactCb, arg: *mut c_void);
     pub fn on_proc_exit(function: PgExitCb, arg: usize);
     pub fn before_shmem_exit(function: PgExitCb, arg: usize);
-    pub fn standard_ExecutorStart(qd: *mut sift_pg_sys::pg::QueryDesc, eflags: c_int);
-    pub fn standard_ExecutorFinish(qd: *mut sift_pg_sys::pg::QueryDesc);
     pub fn XidInMVCCSnapshot(xid: u32, snapshot: *mut HostSnap) -> bool;
-    pub fn TransactionIdDidCommit(xid: u32) -> bool;
-    pub fn TransactionIdIsInProgress(xid: u32) -> bool;
-    pub safe fn TransactionIdIsCurrentTransactionId(xid: u32) -> bool;
     pub fn getrusage(who: c_int, usage: *mut CRusage) -> c_int;
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     pub fn malloc_trim(pad: usize) -> c_int;
@@ -189,16 +164,6 @@ unsafe extern "C" {
     pub static sift_dead_rewrite_pct: c_int;
     pub static sift_format_version: c_int;
     pub static sift_format_write_ceiling: c_int;
-    pub static mut work_mem: c_int;
-    pub static mut maintenance_work_mem: c_int;
-    pub static mut autovacuum_work_mem: c_int;
-    pub static mut MaxConnections: c_int;
-    pub static mut MyDatabaseId: u32;
-    pub static mut MyProcPid: c_int;
-    pub static mut MyStartTimestamp: i64;
-    pub static mut ParallelWorkerNumber: c_int;
-    pub static mut io_combine_limit: c_int;
-    pub static mut max_worker_processes: c_int;
     pub static mut CurrentResourceOwner: *mut sift_pg_sys::pg::ResourceOwnerData;
     pub static mut CurrentMemoryContext: *mut HostMemCtx;
     pub static mut TopMemoryContext: *mut HostMemCtx;
@@ -207,13 +172,9 @@ unsafe extern "C" {
     pub fn hash_seq_search(st: *mut sift_abi::handles::HashSeqStatus) -> *mut c_void;
     pub static mut TopTransactionContext: *mut HostMemCtx;
     pub static mut CacheMemoryContext: *mut HostMemCtx;
-    pub static mut InterruptPending: c_int;
     pub static mut error_context_stack: *mut sift_pg_sys::pg::ErrorContextCallback;
-    pub static mut IsUnderPostmaster: bool;
     pub static mut pg_global_prng_state: [u64; 2];
-    pub static mut pgBufferUsage: CBufferUsageHead;
     pub(crate) static sift_maint_ring: *mut BufferAccessStrategyData;
-    pub static mut pgWalUsage: CWalUsageHead;
 }
 #[cfg(feature = "testing")]
 std::thread_local! {
@@ -224,11 +185,21 @@ pub unsafe fn pg_usleep(microsec: c_long) {
     SLEEP_COUNT.set(SLEEP_COUNT.get() + 1);
     unsafe { pg_usleep_raw(microsec) }
 }
+pub use sift_pg_sys::pg::temp_file_limit;
+pub use sift_pg_sys::pg::{
+    ReadBuffer, XLogBeginInsert, XLogInsert, XLogRegisterBuffer, XLogSetRecordFlags, bms_add_members, bms_del_members,
+    bms_difference, bms_get_singleton_member, bms_intersect, bms_make_singleton, bms_num_members,
+    contain_mutable_functions, contain_nonstrict_functions, contain_vars_of_level, copy_pathtarget,
+    eval_const_expressions, find_base_rel, find_join_rel, get_atttype, get_base_element_type, get_func_retset,
+    get_mergejoin_opfamilies, list_append_unique_oid, list_delete_nth_cell, list_delete_oid, list_free_deep,
+    list_member_int, list_member_oid, make_andclause, make_notclause, make_orclause, make_pathtarget_from_tlist,
+    systable_beginscan, systable_endscan, systable_getnext,
+};
+pub(crate) use sift_pg_sys::pg::{ReleaseSysCache, slot_getsomeattrs_int};
 unsafe extern "C" {
     pub fn sift_pg_index_close(arg0: *mut c_void, arg1: i32, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_pg_index_endscan(arg0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_pg_index_rescan(arg0: *mut c_void, arg1: *mut c_void, arg2: i32, err: *mut SiftErrBuf) -> SiftStatus;
-    pub static temp_file_limit: core::ffi::c_int;
     pub fn sift_pg_minimal_slot(
         desc: *mut c_void,
         out: *mut *mut sift_abi::HostSlot,
@@ -237,15 +208,8 @@ unsafe extern "C" {
     pub fn sift_pg_relation_close(arg0: *mut c_void, arg1: i32, err: *mut SiftErrBuf) -> SiftStatus;
 
     // Direct PostgreSQL 17/18/19-portable catalog symbols.
-    pub fn get_func_retset(funcid: u32) -> bool;
-    pub fn get_base_element_type(typid: u32) -> u32;
-    pub fn op_in_opfamily(opno: u32, opfamily: u32) -> bool;
-    pub fn get_mergejoin_opfamilies(opno: u32) -> *mut sift_pg_sys::List;
-    pub fn op_strict(opno: u32) -> bool;
     pub fn op_volatile(opno: u32) -> c_char;
-    pub fn func_strict(funcid: u32) -> bool;
     pub fn get_rel_tablespace(relid: u32) -> u32;
-    pub fn get_atttype(relid: u32, attnum: i16) -> u32;
     pub fn SearchSysCache2(cache_id: c_int, key1: usize, key2: usize) -> *mut sift_pg_sys::pg::HeapTupleData;
     pub(crate) fn SearchSysCache3(
         cache_id: c_int,
@@ -253,7 +217,6 @@ unsafe extern "C" {
         key2: usize,
         key3: usize,
     ) -> *mut sift_pg_sys::pg::HeapTupleData;
-    pub(crate) fn ReleaseSysCache(tuple: *mut sift_pg_sys::pg::HeapTupleData);
     pub fn SysCacheGetAttr(
         cache_id: c_int,
         tup: *mut sift_pg_sys::pg::HeapTupleData,
@@ -263,39 +226,11 @@ unsafe extern "C" {
     pub fn lookup_type_cache(type_id: u32, flags: c_int) -> *mut u8;
 
     // Direct PostgreSQL 17/18/19-portable List & Bitmapset symbols.
-    pub fn list_free_deep(list: *mut sift_pg_sys::List);
-    pub fn list_delete_oid(list: *mut sift_pg_sys::List, datum: u32) -> *mut sift_pg_sys::List;
-    pub fn list_delete_nth_cell(list: *mut sift_pg_sys::List, n: c_int) -> *mut sift_pg_sys::List;
-    pub fn list_member_int(list: *const sift_pg_sys::List, datum: c_int) -> bool;
-    pub fn list_member_oid(list: *const sift_pg_sys::List, datum: u32) -> bool;
     pub fn list_member_ptr(list: *const sift_pg_sys::List, datum: *const u8) -> bool;
-    pub fn list_append_unique_oid(list: *mut sift_pg_sys::List, datum: u32) -> *mut sift_pg_sys::List;
-    pub fn bms_add_members(
-        a: *mut sift_pg_sys::Bitmapset,
-        b: *const sift_pg_sys::Bitmapset,
-    ) -> *mut sift_pg_sys::Bitmapset;
-    pub fn bms_del_members(
-        a: *mut sift_pg_sys::Bitmapset,
-        b: *const sift_pg_sys::Bitmapset,
-    ) -> *mut sift_pg_sys::Bitmapset;
     pub fn bms_union(a: *const sift_pg_sys::Bitmapset, b: *const sift_pg_sys::Bitmapset)
     -> *mut sift_pg_sys::Bitmapset;
-    pub fn bms_intersect(
-        a: *const sift_pg_sys::Bitmapset,
-        b: *const sift_pg_sys::Bitmapset,
-    ) -> *mut sift_pg_sys::Bitmapset;
-    pub fn bms_difference(
-        a: *const sift_pg_sys::Bitmapset,
-        b: *const sift_pg_sys::Bitmapset,
-    ) -> *mut sift_pg_sys::Bitmapset;
-    pub fn bms_num_members(a: *const sift_pg_sys::Bitmapset) -> c_int;
-    pub fn bms_make_singleton(x: c_int) -> *mut sift_pg_sys::Bitmapset;
-    pub fn bms_get_singleton_member(a: *const sift_pg_sys::Bitmapset, member: *mut c_int) -> bool;
 
     // Direct PostgreSQL 17/18/19-portable AST & Optimizer symbols.
-    pub fn contain_mutable_functions(clause: *mut sift_pg_sys::Node) -> bool;
-    pub fn contain_nonstrict_functions(clause: *mut sift_pg_sys::Node) -> bool;
-    pub fn contain_vars_of_level(node: *mut sift_pg_sys::Node, levelsup: c_int) -> bool;
     pub fn expression_tree_walker_impl(
         node: *mut sift_pg_sys::Node,
         walker: unsafe extern "C" fn(*mut sift_pg_sys::Node, *mut u8) -> bool,
@@ -307,10 +242,6 @@ unsafe extern "C" {
         context: *mut u8,
         flags: c_int,
     ) -> bool;
-    pub fn eval_const_expressions(
-        root: *mut sift_pg_sys::PlannerInfo,
-        node: *mut sift_pg_sys::Node,
-    ) -> *mut sift_pg_sys::Node;
     pub fn makeBoolExpr(boolop: c_int, args: *mut sift_pg_sys::List, location: c_int) -> *mut sift_pg_sys::Expr;
     pub fn makeRelabelType(
         arg: *mut sift_pg_sys::Expr,
@@ -319,19 +250,8 @@ unsafe extern "C" {
         rcollid: u32,
         rformat: c_int,
     ) -> *mut sift_pg_sys::RelabelType;
-    pub fn make_andclause(andclauses: *mut sift_pg_sys::List) -> *mut sift_pg_sys::Expr;
-    pub fn make_orclause(orclauses: *mut sift_pg_sys::List) -> *mut sift_pg_sys::Expr;
-    pub fn make_notclause(notclause: *mut sift_pg_sys::Expr) -> *mut sift_pg_sys::Expr;
-    pub fn make_pathtarget_from_tlist(tlist: *mut sift_pg_sys::List) -> *mut sift_pg_sys::PathTarget;
-    pub fn copy_pathtarget(src: *mut sift_pg_sys::PathTarget) -> *mut sift_pg_sys::PathTarget;
-    pub fn find_base_rel(root: *mut sift_pg_sys::PlannerInfo, relid: c_int) -> *mut sift_pg_sys::RelOptInfo;
-    pub fn find_join_rel(
-        root: *mut sift_pg_sys::PlannerInfo,
-        relids: *mut sift_pg_sys::Bitmapset,
-    ) -> *mut sift_pg_sys::RelOptInfo;
 
     // Direct PostgreSQL 17/18/19-portable Buffer, Page, WAL, Executor & Utility symbols.
-    pub fn ReadBuffer(reln: *mut sift_pg_sys::RelationData, block_num: u32) -> c_int;
     pub fn ReadBufferExtended(
         reln: *mut sift_pg_sys::RelationData,
         fork_num: c_int,
@@ -341,27 +261,11 @@ unsafe extern "C" {
     ) -> c_int;
     pub fn PageInit(page: *mut u8, page_size: usize, special_size: usize);
     pub fn PageGetFreeSpace(page: *const u8) -> usize;
-    pub fn XLogBeginInsert();
-    pub fn XLogRegisterBuffer(block_id: u8, buffer: c_int, flags: u8);
     pub fn XLogRegisterData(data: *mut u8, len: u32);
     pub fn XLogRegisterBufData(block_id: u8, data: *mut u8, len: u32);
-    pub fn XLogInsert(rmid: u8, info: u8) -> u64;
-    pub fn XLogSetRecordFlags(flags: u8);
-    pub fn check_stack_depth();
-    pub(crate) fn slot_getsomeattrs_int(slot: *mut sift_pg_sys::TupleTableSlot, attnum: c_int);
     pub fn datumIsEqual(value1: usize, value2: usize, typ_by_val: bool, typ_len: c_int) -> bool;
     pub fn OidFunctionCall1Coll(function_id: u32, collation: u32, arg1: usize) -> usize;
     pub fn OidFunctionCall2Coll(function_id: u32, collation: u32, arg1: usize, arg2: usize) -> usize;
-    pub fn systable_beginscan(
-        heap_relation: *mut sift_pg_sys::RelationData,
-        index_id: u32,
-        index_ok: bool,
-        snapshot: *mut sift_pg_sys::SnapshotData,
-        nkeys: c_int,
-        keys: *mut sift_pg_sys::ScanKeyData,
-    ) -> *mut sift_pg_sys::pg::SysScanDescData;
-    pub fn systable_getnext(sysscan: *mut sift_pg_sys::pg::SysScanDescData) -> *mut sift_pg_sys::pg::HeapTupleData;
-    pub fn systable_endscan(sysscan: *mut sift_pg_sys::pg::SysScanDescData);
     pub fn CacheInvalidateRelcache(rel: *mut sift_abi::HostRel);
     pub fn RelationGetIndexList(rel: *mut sift_abi::HostRel) -> *mut sift_abi::PgList;
     pub fn construct_array(

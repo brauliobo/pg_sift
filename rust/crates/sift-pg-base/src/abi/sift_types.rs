@@ -188,13 +188,6 @@ pub struct CSiftTblScanState {
     pub vers: *mut c_void,
     pub snapshot: *mut sift_abi::HostSnap,
 }
-/// C-ABI mirror of PostgreSQL `dlist_node` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDlistNode {
-    pub prev: *mut CDlistNode,
-    pub next: *mut CDlistNode,
-}
 /// C-ABI mirror of `SiftStrCell` (`src/core/scan_types.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

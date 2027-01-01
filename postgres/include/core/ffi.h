@@ -153,7 +153,7 @@ enum
 };
 extern ErrorData *sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryContext err_cx, int flags);
 extern void sift_subxact_warn_free(ErrorData *e, const char *fmt, ...) pg_attribute_printf(2, 3);
-#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[77])
+#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[76])
 extern void sift_subxact_rethrow(ErrorData *e) __attribute__((noreturn));
 typedef enum SiftWait
 {
@@ -166,7 +166,7 @@ typedef enum SiftWait
 	SIFT_WAIT_TAIL_LOCK,		/* SiftTailShrinkLock: the cut of the free end of a file waits between two tries for the lock of its relation */
 	SIFT_WAIT_COUNT
 } SiftWait;
-#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[78])
+#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[77])
 extern void sift_wait(SiftWait w, long ms);
 #define SIFT_RETRY_TRIES sift_limit(retry_tries, 64)
 static __attribute__((cold, noreturn)) inline void
@@ -453,7 +453,7 @@ extern SiftPlanWork *sift_plan_work;
 extern void sift_xact_touch(void);
 extern void sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg);
 extern int sift_xact_callback(XactCallback fn, void *arg);
-#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[79])
+#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[78])
 extern void sift_subxact_callback(SubXactCallback fn, void *arg);
 static inline bool
 sift_xact_is_end(XactEvent event)

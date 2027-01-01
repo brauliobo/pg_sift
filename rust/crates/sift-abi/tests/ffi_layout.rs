@@ -3,8 +3,8 @@ use sift_abi::acc::Acc;
 
 use sift_abi::ffi::{
     CItemPointerData, CSiftArrayLayout, CSiftColDef, CSiftCompactLineageHdr, CSiftGranuleDesc, CSiftGranuleState,
-    CSiftI128, CSiftInterval16, CSiftLookupDepsSlot, CSiftManifestScopeRef, CSiftSecDirEntry, CSiftTidIndexEntry,
-    CSiftTierPartRef, CSiftTomb, CStringInfoData,
+    CSiftI128, CSiftInterval16, CSiftManifestScopeRef, CSiftSecDirEntry, CSiftTidIndexEntry, CSiftTierPartRef,
+    CSiftTomb, CStringInfoData,
 };
 
 #[test]
@@ -29,16 +29,6 @@ fn shared_c_abi_mirrors_match_c_layouts() {
             offset_of!(CSiftGranuleDesc, row_base)
         ),
         (16, 24, 56)
-    );
-
-    assert_eq!((size_of::<CSiftLookupDepsSlot>(), align_of::<CSiftLookupDepsSlot>()), (64, 8));
-    assert_eq!(
-        (
-            offset_of!(CSiftLookupDepsSlot, nfks),
-            offset_of!(CSiftLookupDepsSlot, fk_codec),
-            offset_of!(CSiftLookupDepsSlot, flags)
-        ),
-        (32, 56, 60)
     );
 
     assert_eq!((size_of::<CSiftTierPartRef>(), align_of::<CSiftTierPartRef>()), (96, 8));

@@ -111,50 +111,6 @@ typedef struct SiftColStats
 #define sift_col_stats_size ((uint64 (*)(uint16 ncols, bool with_nulls)) sift_vtbl_f2_storage_host[1])
 typedef struct SiftColStatsBuilder SiftColStatsBuilder;
 extern SiftColStatsBuilder *sift_col_stats_begin(uint16 ncols);
-typedef struct SiftLfOps
-{
-	uint64		(*load) (void *ctx, uint32 g, const int *cols, int ncols);
-	bool		(*load_whole) (void *ctx, uint32 g, bool dense, uint64 *bytes);
-	bool		(*eval) (void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nactive);
-	double		(*now_ns) (void *ctx);
-	uint32		(*chunk_len) (void *ctx, uint32 g, int col);
-	bool		(*runnable) (void *ctx, uint32 g, int slot);
-} SiftLfOps;
-typedef enum SiftLfMode
-{
-	SIFT_LF_SKIP,				/* no row is left: nothing of the payload is read */
-	SIFT_LF_SPARSE,				/* few rows are: decode them by their index */
-	SIFT_LF_DENSE				/* decode the granule */
-} SiftLfMode;
-typedef struct SiftLfResult
-{
-	SiftLfMode	mode;
-	uint32		n_active;
-	uint64		filter_bytes;	/* what the conjuncts read */
-	bool		dense_read;		/* the filter chunks were read together */
-} SiftLfResult;
-typedef struct SiftLfStats
-{
-	uint64		granules;
-	uint64		skipped;		/* granules with no row left after the conjuncts */
-	uint64		sparse;
-	uint64		dense;
-	uint64		filter_bytes;
-	uint64		payload_bytes_read;
-	uint64		payload_bytes_saved;
-	uint64		whole_reads;
-	uint64		conjunct_runs;	/* tests that ran */
-	uint64		conjunct_skips;	/* tests that did not, as no row was left to give them */
-} SiftLfStats;
-typedef struct SiftLazyFilter
-{
-	SiftAdaptiveFilter af;
-	const SiftLfOps *ops;
-	void	   *ctx;
-	SiftLfStats stats;
-} SiftLazyFilter;
-#define sift_lf_init ((void (*)(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold)) sift_vtbl_f2_storage_host_pg[206])
-#define sift_lf_granule ((SiftLfResult (*)(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)) sift_vtbl_f2_storage_host_pg[205])
 typedef enum SiftTailKind
 {
 	TAIL_PART = 0,				/* a base part with its deletion vector */

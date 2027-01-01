@@ -10,7 +10,7 @@ use crate::crt::cachebudget_ops::{
 };
 use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
-use crate::crt::host::pg_syms::{GetSessionUserId, MyDatabaseId, MyProcPid, sift_catalog, sift_dsm_try};
+use crate::crt::host::pg_syms::{MyDatabaseId, MyProcPid, sift_catalog, sift_dsm_try};
 use crate::crt::host::shm_budget;
 use crate::crt::progress::{CBoundValue, CProgressRow, CProgressShm, CRelStartInfo};
 use crate::crt::progress_ops::sift_rs_r3_progress_set_waiting;
@@ -23,6 +23,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_sys::pg::GetSessionUserId;
 use sift_pg_sys::pg::GetUserId;
 const PROGRESS_TOTAL: usize = 4096 + 256 * 2048;
 const PROGRESS_NAME: &CStr = c"sift_progress_3";

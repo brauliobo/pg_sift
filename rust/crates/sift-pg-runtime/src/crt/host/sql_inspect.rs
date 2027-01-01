@@ -29,8 +29,7 @@ pub(crate) fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftErr
     Ok(unsafe { pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap))? } != 0)
 }
 pub(crate) fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
-    // SAFETY: the user is a value of this backend.
-    may_inspect_as_inner(unsafe { sift_pg_sys::pg::GetUserId() }, heap)
+    may_inspect_as_inner(sift_pg_sys::pg::GetUserId(), heap)
 }
 pub(crate) unsafe fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
     may_inspect_inner(heap_of_rel(rel))
@@ -65,7 +64,7 @@ pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
 pub(crate) fn heap_of_rel(relid: u32) -> u32 {
     // SAFETY: lookups by an object id.
     unsafe {
-        match crate::crt::host::pg_syms::get_rel_relkind(relid) as u8 {
+        match sift_pg_sys::pg::get_rel_relkind(relid) as u8 {
             b'i' | b'I' => sift_pg_sys::pg::IndexGetRelation(relid, true),
             _ => relid,
         }
@@ -150,7 +149,7 @@ pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
 }
 pub(crate) unsafe fn rel_priv_denied_err(relid: u32, heap: u32, maintain_only: bool) -> SiftError {
     unsafe {
-        let rel_name = |oid: u32| cstr_or_empty(crate::crt::host::pg_syms::get_rel_name(oid));
+        let rel_name = |oid: u32| cstr_or_empty(sift_pg_sys::pg::get_rel_name(oid));
         let (rname, hname) = (rel_name(relid), rel_name(heap));
         let kind = if heap == relid { "table" } else { "index" };
         let msg = format!("permission denied for {kind} \"{rname}\"");
@@ -218,7 +217,7 @@ pub unsafe extern "C" fn sift_inspect_expect(relid: u32, want: *const c_char, us
     unsafe { pg_global::result(|| inspect_expect_inner(relid, opt_cstr(want), opt_cstr(use_fn))) };
 }
 pub(crate) unsafe fn sift_crt_may_inspect_sql(oid: u32, outer: bool) -> Result<bool, SiftError> {
-    let uid = unsafe { if outer { sift_pg_sys::pg::GetOuterUserId() } else { sift_pg_sys::pg::GetUserId() } };
+    let uid = if outer { sift_pg_sys::pg::GetOuterUserId() } else { sift_pg_sys::pg::GetUserId() };
     may_inspect_as_inner(uid, oid)
 }
 pub(crate) unsafe fn sift_crt_require_owner(oid: u32) -> Result<(), SiftError> {

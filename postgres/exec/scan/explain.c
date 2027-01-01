@@ -576,13 +576,6 @@ static bool ca_ps_walk_w(PlanState *ps, PlanWalk *c) {
 	return c->mode == 1 ? planstate_tree_walker(ps, ca_ps_walk_w, c)
 						: ((c->nodes = lappend((List *)c->nodes, ps)), false);
 }
-SiftStatus sift_ca_explain(bool *flag0, bool *flag1, bool *flag2, bool *flag3, void **arg0, void **arg1, void **arg2) {
-	ExplainState *es = (ExplainState *)(*arg0);
-	((*arg0) = NULL, (*arg1) = es->deparse_cxt, (*arg2) = es->rtable,
-	 (*flag0) = es->format == EXPLAIN_FORMAT_TEXT, (*flag1) = es->verbose, (*flag2) = es->analyze,
-	 (*flag3) = sift_explain_wanted(es));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ca_deparse(bool flag0, PlannerInfo *arg0, Node *arg1, void **arg2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		PlannerInfo *r = (PlannerInfo *)arg0;
 		PlannedStmt st = {.type = T_PlannedStmt,

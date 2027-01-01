@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::cstr::write_cstr_buf;
-use sift_pg_base::guard::{check_status, drop_raw_box, drop_raw_box_opt, err_from_buf, result_to_status, status_out};
+use sift_pg_base::guard::{check_status, drop_raw_box, err_from_buf, result_to_status, status_out};
 use sift_pg_base::pg::mem::{alloc_typed_with, checked_array_bytes, checked_grow_cap, zero_grown_tail};
 
 #[test]
@@ -120,7 +120,7 @@ fn write_cstr_buf_handles_empty_truncation_and_nul_termination() {
 }
 
 #[test]
-fn drop_raw_box_opt_is_idempotent_and_catches_panicking_drop() {
+fn drop_raw_box_takes_null_and_catches_a_panicking_drop() {
     static DROPS: AtomicUsize = AtomicUsize::new(0);
     struct PanickingDrop;
     impl Drop for PanickingDrop {
@@ -130,12 +130,9 @@ fn drop_raw_box_opt_is_idempotent_and_catches_panicking_drop() {
         }
     }
 
-    let mut slot = Box::into_raw(Box::new(PanickingDrop));
-    // SAFETY: `slot` came from `Box::into_raw`; second call sees null and is a no-op.
+    // SAFETY: the pointer comes from `Box::into_raw`, and null is allowed.
     unsafe {
-        drop_raw_box_opt(&mut slot);
-        assert!(slot.is_null());
-        drop_raw_box_opt(&mut slot);
+        drop_raw_box(Box::into_raw(Box::new(PanickingDrop)));
         drop_raw_box::<PanickingDrop>(core::ptr::null_mut());
     }
     assert_eq!(DROPS.load(Ordering::Relaxed), 1);

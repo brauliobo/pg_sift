@@ -430,15 +430,15 @@ uint64 sift_tbl_leaf_q(uint32 op, const void *p0, const void *p1, int64 i0) {
 		SIFT_INVARIANT(false, "%s", (const char *) p0);
 	return 0;
 }
-#define sift_table_verify_rs ((int64 (*)(Oid relid)) sift_vtbl_f1_host_pg[91])
-#define sift_table_segments_rs ((void (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[89])
-#define sift_table_space_rs ((Datum (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[90])
-#define sift_table_layouts_rs ((void (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[86])
-#define sift_table_maintain_rs ((Datum (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[87])
-#define sift_table_paths_check_rs ((void (*)(FunctionCallInfo fc)) sift_vtbl_f1_host_pg[88])
-#define sift_table_ddl_check_rs ((void (*)(FunctionCallInfo fc)) sift_vtbl_f1_host_pg[85])
-#define sift_tbl_load_worker_rs ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[95])
-#define sift_tbl_load_ring_worker_rs ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[94])
+#define sift_table_verify_rs ((int64 (*)(Oid relid)) sift_vtbl_f1_host_pg[90])
+#define sift_table_segments_rs ((void (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[88])
+#define sift_table_space_rs ((Datum (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[89])
+#define sift_table_layouts_rs ((void (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[85])
+#define sift_table_maintain_rs ((Datum (*)(FunctionCallInfo fc, Oid relid)) sift_vtbl_f1_host_pg[86])
+#define sift_table_paths_check_rs ((void (*)(FunctionCallInfo fc)) sift_vtbl_f1_host_pg[87])
+#define sift_table_ddl_check_rs ((void (*)(FunctionCallInfo fc)) sift_vtbl_f1_host_pg[84])
+#define sift_tbl_load_worker_rs ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[94])
+#define sift_tbl_load_ring_worker_rs ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f1_host_pg[93])
 PG_FUNCTION_INFO_V1(sift_table_verify);
 PG_FUNCTION_INFO_V1(sift_table_segments);
 PG_FUNCTION_INFO_V1(sift_table_space);

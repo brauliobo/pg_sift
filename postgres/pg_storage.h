@@ -85,7 +85,7 @@ extern bool sift_vm_rmgr_active(void);
 extern uint64 sift_r3_pin_cache_oldest(void *ctx);
 extern bool sift_r3_pin_cache_evict_one(void *ctx);
 extern void sift_r3_pin_cache_evict_all(void *ctx);
-#define sift_r3_pin_cache_invalidate ((void (*)(uint32 hashvalue)) sift_vtbl_f2_storage_host_pg[258])
+#define sift_r3_pin_cache_invalidate ((void (*)(uint32 hashvalue)) sift_vtbl_f2_storage_host_pg[222])
 extern void sift_r3_gbuf_on_xact_end(void);
 extern void sift_r3_gbuf_on_subxact(bool is_commit, SubTransactionId mySubid, SubTransactionId parentSubid);
 extern void sift_r3_pin_hold_gone_cb(void *pin);
@@ -113,49 +113,6 @@ SiftStatus fn(type *r, SiftErrBuf *err) { \
 #include "tcop/tcopprot.h"
 #include "utils/pg_lsn.h"
 #include "utils/relfilenumbermap.h"
-struct SiftF2Build
-{
-	Relation	heap;
-	Relation	index;
-	SiftF2Rel  *f;
-	SiftDerivedListBuildView derived;
-	SiftRowBuf *rb;
-	SiftCell   *cells;
-	SiftCell  **elem;
-	MemoryContext cx;
-	MemoryContext runcx;		/* what writing one run allocates: the part, its sections and the commit; reset after each run */
-	MemoryContext rowcxt;
-	SiftPendDelRec *ended;		/* the rows of the run the heap has deleted but a snapshot may still see: deleted in the part once it is committed */
-	int			nended;
-	int			capended;
-	SiftPartDesc written[SIFT_PARTLIST_CAP];	/* the parts of the runs not yet in the manifest: one commit takes a page of them */
-	int			nwritten;
-	uint64		budget;
-	uint64		rows;
-	SiftF2RowTicker tick;
-	int			nparticipants;
-	SiftF2UniqueBuild *unique;	/* the rows of a unique index by key, to find two of one key (NULL: the index is not unique) */
-	SiftF2BuildHand *hand;		/* a participant of a parallel build: where the parts it ends with wait for the commit of the leader (NULL: it commits them) */
-	SiftF2BuildGens *gens;		/* the generations the leader reserved for the runs of the participants */
-	LWLock	   *commit_lock;	/* serializes intermediate commits across a parallel build's lock group */
-	bool	   *range_gen_taken;	/* a staged parallel build: the ranges whose first part took its reserved generation */
-	int			ranges;
-	int			range;
-	const SiftF2BuildRange *splits;
-	double		est_comp_bytes;
-	SiftF2BuildRangeOut *range_out;
-	bool		ranged_committed;
-	SiftF2Stage *stage;
-	bool		presorted;
-	bool		keys_cover_order;
-	bool		tiny;			/* a part of the build is small enough for sift_compact_pack_tails */
-	struct SiftF2ScopeFuse *fuse;	/* the summaries written with the parts (NULL: built after them) */
-	uint32		scopes_fused;	/* the scopes the leader published, a bit each by ordinal */
-	int			parts_written;
-#ifdef SIFT_TESTING
-	SiftF2StageStats stage_stats;
-#endif
-};
 #include "core/host.h"
 #include "storage/ipc.h"
 #include "storage/procarray.h"
@@ -168,37 +125,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0Table
 	SiftL0HotTable hot;
 } SiftL0Table;
 #include "col/f2/cube/int.h"
-#define BL_C(T, x) ((const T *) (x))
-#define BL_M(T, x) ((T *) (x))
-#define BL_VQ_BYTES (16 * 1024)
 #define BL_RMGR_ID 142
 #define BL_XLOG_L0_APPEND 0x50
-struct SiftF2BuildSnapshot {
-	Size		bytes;
-	char		snapshot[FLEXIBLE_ARRAY_MEMBER];
-};
-typedef struct BlSampleWrap {
-	void	   *sample;
-	IndexInfo  *info;
-	EState	   *estate;
-	ExprContext *econtext;
-	ExprState  *qual;
-} BlSampleWrap;
-typedef struct BlValInsert {
-	Relation	heap, index;
-	IndexInfo  *info;
-	ValidateIndexState *state;
-	EState	   *estate;
-	ExprContext *expr;
-	ExprState  *predicate;
-	TupleTableSlot *slot;
-} BlValInsert;
-typedef struct BlCandRows {
-	MemoryContext cx;
-	Size		peak;
-	Tuplestorestate *rows;
-	TupleDesc	desc;
-} BlCandRows;
 typedef struct BlHrefCur {
 	Relation	heap;
 	Snapshot	snap;
@@ -226,10 +154,10 @@ extern SiftStatus sift_test_shard_wait(Relation rel, uint64 part_id, uint32 shar
 extern SiftStatus sift_test_hot_exit(uint64 part_id, SiftErrBuf *err);
 #endif
 extern void sift_rs_f2_build_worker(dsm_segment *seg, shm_toc *toc);
-#define sift_rs_f2_validate_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_storage_host_pg[274])
+#define sift_rs_f2_validate_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_storage_host_pg[238])
 extern SiftStatus sift_r3_build_cb(void *arg, ItemPointer tid, Datum *values, bool *isnull, bool tupleIsAlive, SiftErrBuf *err);
 extern SiftStatus sift_r3_build_sample_row(void *sample, ItemPointer tid, Datum *values, bool *isnull, int range, SiftErrBuf *err);
-#define sift_r3_l0_hot_release_held_on_exit ((void (*)(void)) sift_vtbl_f2_storage_host_pg[257])
+#define sift_r3_l0_hot_release_held_on_exit ((void (*)(void)) sift_vtbl_f2_storage_host_pg[221])
 extern void sift_l0_note(int event);
 extern void sift_l0_phase_visit(int group, int which);
 extern uint32 sift_l0_my_shard(void);
@@ -239,27 +167,18 @@ extern SiftStatus sift_l0_hot_table(SiftL0Table **out, SiftErrBuf *err);
 extern SiftStatus sift_l0_part_queue(Relation rel, uint64 part_id, pg_atomic_uint32 **streak, pg_atomic_uint32 **epochs, SiftErrBuf *err);
 extern bool sift_test_dsm_fails(const char *tag);
 extern SiftStatus sift_l0_log_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_new, char *batch, uint32 batch_len, SiftErrBuf *err);
-#define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[276])
+#define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[240])
 #define sift_f2_scope_fuse_par_leader ((void (*)(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa, const SiftF2BuildRange *ranges, const SiftF2BuildRangeOut *range_out, int nranges, bool concurrent)) sift_vtbl_f2_scope_host_pg[23])
 extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa);
 #define sift_f2_scope_fuse_par_cleanup ((void (*)(void *fuse_shm, dsa_area *dsa)) sift_vtbl_f2_scope_host_pg[22])
-struct BuildIndex;
 extern void sift_f2_progress_row(SiftF2RowTicker *t);
 extern Oid sift_bl_set_col_building(Oid oid);
-extern SiftStatus sift_bl_worker_abort_set(SiftF2Build *bs, SiftErrBuf *err);
 extern SiftStatus sift_bl_tuplesort_est(int np, Size *out, SiftErrBuf *err);
-extern Size sift_bl_dsa_min_size(void);
-extern int sift_bl_max_safe_fds(void);
 extern void sift_bl_spin_init(void *lock);
 extern void sift_bl_spin_acquire(void *lock);
 extern void sift_bl_spin_release(void *lock);
-extern SiftStatus sift_bl_buffile_close_slot(void **slot, bool unwind, SiftErrBuf *err);
-extern void sift_bl_phase_visit(int32 which);
 extern SiftStatus sift_bl_val_heap_blocks(Relation heap, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_bl_file_close(int fd, SiftErrBuf *err);
-extern SiftStatus sift_bl_table_endscan(void *scan, SiftErrBuf *err);
 extern Size sift_bl_debug_query_len(void);
-extern SiftStatus sift_bl_val_ins_end(void *ins, IndexInfo *info, SiftErrBuf *err);
 extern SiftStatus sift_bl_log_debug1(const char *msg, SiftErrBuf *err);
 extern void sift_bl_stats_monotonic(void);
 extern void sift_bl_stats_set(const struct SiftF2StageStats *stats, int32 ranges, int32 parts_written, int32 workers);
@@ -268,38 +187,22 @@ extern void sift_bl_par_add_worker_batches(int *slot);
 extern void sift_bl_par_merge_worker_batches(int val);
 extern void sift_bl_par_set_col_workers(int n);
 extern void sift_bl_stage_stats_set_cur(struct SiftF2StageStats *stats);
-extern SiftStatus sift_bl_stage_stats_add(int32 field_id, uint64 count, SiftErrBuf *err);
-extern bool sift_bl_stage_in_validation(void);
+extern SiftStatus sift_bl_count_stream_part(SiftErrBuf *err);
 extern SiftStatus sift_bl_par_workers_info(Relation heap, const IndexInfo *info, int *req_out, BlockNumber *blocks_out, double *tuples_out, SiftErrBuf *err);
 extern SiftStatus sift_bl_par_scan_est(Relation heap, Snapshot snap, Size *out, SiftErrBuf *err);
 extern SiftStatus sift_bl_par_init_scan(Relation heap, void *pscan, Snapshot snap, SiftErrBuf *err);
 extern SiftStatus sift_bl_par_beginscan(Relation heap, void *pscan, void **out, SiftErrBuf *err);
 extern uint32 sift_bl_wait_event_par_build(void);
-extern SiftStatus sift_bl_par_dsa_create_in_place(void *place, Size sz, int tranche, void *seg, Size init_seg, Size max_seg, SiftErrBuf *err);
-extern SiftStatus sift_bl_par_dsa_attach_in_place(void *place, void *seg, void **out, SiftErrBuf *err);
 extern SiftStatus sift_bl_par_tuplesort_init(void *ss, int np, void *seg, SiftErrBuf *err);
 extern SiftStatus sift_bl_par_tuplesort_attach(void *ss, void *seg, SiftErrBuf *err);
 extern void *sift_bl_shared_fileset_fs(void *sfs);
 extern void sift_bl_shred_reset_keys(Relation rel);
-extern SiftStatus sift_bl_buffile_export_close(void *bf, SiftErrBuf *err);
-extern SiftStatus sift_bl_buffile_delete_fileset(void *sfs, const char *name, SiftErrBuf *err);
-extern SiftStatus sift_bl_buffile_open_fileset(void *sfs, const char *name, void **out, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2_bl_op1(struct BuildIndex *r, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2_bl_op3(struct BuildIndex *r, SiftErrBuf *err);
-#define SIFT_REPORT(call) \
-	do { \
-		SiftStatus st; \
-		SIFT_HOST_TRY(err, st) { call; } \
-		SIFT_HOST_CATCH(); \
-		return st; \
-	} while (0)
-#define BL_OP_WRAP(fn, type, call) \
-SiftStatus fn(type *r, SiftErrBuf *err) { \
-	SiftStatus st; \
-	SIFT_HOST_TRY(err, st) { call; } \
-	SIFT_HOST_CATCH(); \
-	return st; \
-}
+extern void sift_bl_note_sample_bytes(MemoryContext cx);
+extern void sift_bl_note_build_start(void);
+extern void sift_bl_note_init_lsn(XLogRecPtr lsn);
+extern void sift_bl_note_cic_tail(bool held);
+extern SiftStatus sift_hot_chain_ends_try(Page page, OffsetNumber root, HeapTupleHeader *first, HeapTupleHeader *last, SiftErrBuf *err);
+extern SiftStatus sift_bl_build_gate_try(SiftErrBuf *err);
 
 /* === f2_planner_requests.h === */
 #pragma once
@@ -663,15 +566,6 @@ typedef struct F2AsDerivedSpec
 	void * spec;
 	void * options;
 } F2AsDerivedSpec;
-typedef struct F2AsDerivedReady
-{
-	void * relation;
-	bool ready;
-	bool force;
-	void * ledger;
-	bool strict;
-	void * base;
-} F2AsDerivedReady;
 typedef struct F2AsNoteUnusable
 {
 	void * relation;

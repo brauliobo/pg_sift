@@ -1,6 +1,6 @@
 #![cfg(feature = "testing")]
 
-use sift_pg_base::guard::{copy_opt, drop_raw_box_opt, opt_slice, opt_slice_mut, reclaim_vec, take_raw_box_opt};
+use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut, reclaim_vec, take_raw_box_opt};
 use sift_pg_base::guard::{write_opt, write_slice};
 use sift_pg_base::view::{opt_mut, opt_ref, slice_i32};
 use sift_pg_base::zero::zero_slice;
@@ -8,7 +8,7 @@ use std::hint::black_box;
 use std::process::Command;
 
 const ACCESS: &str = "SIFT_TEST_REFUSED_ACCESS";
-const ACCESSES: [&str; 14] = [
+const ACCESSES: [&str; 13] = [
     "opt_slice",
     "opt_slice_mut",
     "copy_from",
@@ -20,7 +20,6 @@ const ACCESSES: [&str; 14] = [
     "slice_i32",
     "zero_slice",
     "take_box",
-    "drop_box",
     "reclaim_vec",
     "size",
 ];
@@ -43,7 +42,6 @@ fn access(name: &str) {
             "slice_i32" => drop(black_box(slice_i32(bad, 1).to_vec())),
             "zero_slice" => zero_slice(good, usize::MAX),
             "take_box" => drop(take_raw_box_opt(&mut bad)),
-            "drop_box" => drop_raw_box_opt(&mut bad),
             "reclaim_vec" => drop(reclaim_vec(bad, 1, 1)),
             _ => drop(black_box(opt_slice(good, usize::MAX / 8).first().map(Box::new))),
         }

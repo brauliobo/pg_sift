@@ -8,7 +8,7 @@ use crate::crt::test::{
     fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_text, make_sqlstate, pg_f1_check_int, sift_lease_block0_x_locks,
     srf_init, srf_put, text_datum, tuple_row,
 };
-use crate::f1::store::host::{GetCurrentTimestamp, InspectRuntime, PG_ELEVEL_NOTICE};
+use crate::f1::store::host::{InspectRuntime, PG_ELEVEL_NOTICE};
 use crate::pg::externs::kill;
 use crate::shm::tid::{test_claim_lease, test_claimed_leases, test_free_lease};
 use core::cell::UnsafeCell;
@@ -20,6 +20,7 @@ use sift_abi::HostCallInfo;
 use sift_host::SiftError;
 use sift_pg_agg_exec::par::group_key::CSiftParGroupRow;
 use sift_pg_base::pg_leaf;
+use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_shm::morsel_test::{ClaimOkArgs, check_lane_runs, claim_ok, fill_zipf_part_sizes, flat_start, lane_work_sum};
 const KEY_SHARED: u64 = 0x5200_0000_0000_0003;
 const KEY_TEST: u64 = 0x5100_0000_0000_0101;

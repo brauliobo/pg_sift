@@ -324,7 +324,7 @@ guarded_fns! {
 pg_try_res_fns! {
     pub(super) api_am_by_oid(in_xact: bool, oid: u32) -> (bool, i32) => {
         let mut am = 0u32;
-        let ok = (in_xact || externs::IsTransactionState()) && crate::csys::sql_api::sift_api_am_by_oid(sift_pg_sys::pg::get_rel_relam(oid), &mut am);
+        let ok = (in_xact || sift_pg_sys::pg::IsTransactionState()) && crate::csys::sql_api::sift_api_am_by_oid(sift_pg_sys::pg::get_rel_relam(oid), &mut am);
         (ok, am as i32)
     };
     pub(super) may_inspect_rel(oid: u32, check_exists: bool) -> bool => {
@@ -355,7 +355,7 @@ pg_try_res_fns! {
     pub(super) vacuum_owes(ops: &HostMaintOps, info: *mut IndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, core::ptr::from_ref(ops).cast());
     pub(super) get_latest_snapshot(use_active: bool) -> *mut HostSnap => {
         if !use_active { GetLatestSnapshot() }
-        else if server::ActiveSnapshotSet() { server::GetActiveSnapshot() }
+        else if sift_pg_sys::pg::ActiveSnapshotSet() { server::GetActiveSnapshot() }
         else { bm25_pg::GetTransactionSnapshot() }
     };
     pub(super) table_open_pair(heap_oid: u32, idx_oid: u32) -> (*mut HostRel, *mut HostRel) => {

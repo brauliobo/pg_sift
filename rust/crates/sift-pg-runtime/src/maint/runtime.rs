@@ -193,7 +193,7 @@ pub unsafe extern "C-unwind" fn sift_maint_assign_naptime(newval: c_int, _extra:
 }
 /* ---- Server host callbacks ---- */
 pub(super) fn reload_config() -> bool {
-    if maintenance_reads::config_reload_pending() == 0 || maintenance_reads::is_in_parallel_mode() {
+    if maintenance_reads::config_reload_pending() == 0 || sift_pg_sys::pg::IsInParallelMode() {
         return false;
     }
     pg_call(|| pg::process_config_file(false));

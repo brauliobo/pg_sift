@@ -1,7 +1,7 @@
 use sift_pg_agg_plan::hooks::SysRootHooks;
 pub const SYS_ROOT: SysRootHooks = SysRootHooks {
     sift_cache_lru_clear: crate::sys::root::cache::lru::sift_cache_lru_clear,
-    sift_cache_lru_enter: crate::sys::root::cache::lru::sift_cache_lru_enter,
+    sift_cache_lru_enter: crate::sys::root::cache::lru::enter,
     sift_cache_lru_evict: crate::sys::root::cache::lru::sift_cache_lru_evict,
     sift_cache_lru_find: crate::sys::root::cache::lru::sift_cache_lru_find,
     sift_cache_lru_oldest: crate::sys::root::cache::lru::sift_cache_lru_oldest,

@@ -78,9 +78,24 @@ pub unsafe fn sift_rs_r3_sr_init(
         SiftStatus::Ok
     }
 }
+/// The next page of the stream: of the range it is in, else of the next one that `ahead` names. A page comes once.
+pub(crate) fn next_stream_page(sr: &mut CStreamReader) -> Option<u32> {
+    while sr.pf_page >= sr.pf_end {
+        // SAFETY: who set `ahead` keeps its argument alive until the reader is released.
+        let (off, len) = unsafe { sr.ahead?(sr.ahead_arg) }?;
+        let last = off.saturating_add(len).div_ceil(SIFT_PAGE_PAYLOAD as u64).min(u64::from(sr.npages)) as u32;
+        let first = off / SIFT_PAGE_PAYLOAD as u64;
+        if len > 0 && first < u64::from(last) {
+            sr.pf_page = sr.pf_page.max(first as u32);
+            sr.pf_end = sr.pf_end.max(last);
+        }
+    }
+    sr.pf_page += 1;
+    Some(sr.pf_page - 1)
+}
 fn sr_unlock(sr: &mut CStreamReader) {
     if sr.locked {
-        unsafe { sift_pg_base::pg::pages::lock_buffer(sr.buf, pg_syms::BUFFER_LOCK_UNLOCK) };
+        unsafe { sift_pg_base::pg::pages::unlock_buffer(sr.buf) };
     }
     sr.locked = false;
 }
@@ -97,6 +112,16 @@ fn sr_unpin(sr: &mut CStreamReader) {
     }
     sr.pin = [0; SIFT_SR_PINS];
 }
+/// Counts the blocks read since `before` as read ahead, for the tests.
+pub(crate) fn note_ahead(before: i64) {
+    #[cfg(feature = "testing")]
+    // SAFETY: the counters belong to this backend, which has one thread that reads.
+    unsafe {
+        pg_syms::sift_test_sr_ahead += (pg_syms::pgBufferUsage.shared_blks_read - before) as u64;
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = before;
+}
 fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftError> {
     unsafe {
         if sr.stream.is_null() && sr.cold && sr.ahead.is_some() {
@@ -104,7 +129,9 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
         }
         while !sr.stream.is_null() && lpage < sr.pf_limit {
             if sr.pf_buf == 0 {
+                let before = pg_syms::pgBufferUsage.shared_blks_read;
                 let (next_buf, next_page) = op_io::sr_stream_next(sr)?;
+                note_ahead(before);
                 if next_buf as i32 == 0 {
                     sr.ahead = None;
                     end_stream(sr);
@@ -135,10 +162,16 @@ fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftErr
         if seq {
             op_io::sr_read_range(sr, lpage, end)?;
         }
+        #[cfg(feature = "testing")]
+        let demand_from = pg_syms::pgBufferUsage.shared_blks_read as u64;
         let (mut buf, mut us) = (0i32, 0u64);
         pg::sift_crt_pg_read_buffer(sr.index, blk, timed, &mut us, &mut buf)?;
         let reads_after = pg_syms::pgBufferUsage.shared_blks_read as u64;
         if reads_after != reads {
+            #[cfg(feature = "testing")]
+            {
+                pg_syms::sift_test_sr_demand += reads_after - demand_from;
+            }
             sr.miss_page = if seq { i64::from(end) - 1 } else { i64::from(lpage) };
             sr.ra = if seq { end - lpage } else { 0 };
             if timed && us >= SR_SLOW_US {
@@ -274,10 +307,10 @@ fn prefetch_limit() -> usize {
     let bytes = unsafe { pg_syms::work_mem }.max(64) as usize * 1024;
     (bytes / 8192).clamp(16, 4096)
 }
-unsafe extern "C" fn sr_no_more(_arg: *mut c_void, _off: *mut u64, _len: *mut u64) -> bool {
-    false
+unsafe fn sr_no_more(_arg: *mut c_void) -> Option<(u64, u64)> {
+    None
 }
-pub unsafe extern "C" fn sift_sr_ahead(sr_ptr: *mut CStreamReader, next: CSrAheadFn, arg: *mut c_void, upto: u64) {
+pub unsafe fn sift_sr_ahead(sr_ptr: *mut CStreamReader, next: CSrAheadFn, arg: *mut c_void, upto: u64) {
     unsafe {
         let sr = &mut *sr_ptr;
         if test_ahead_cold() {

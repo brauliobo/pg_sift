@@ -193,21 +193,8 @@ F2AS_CALL(sift_f2as_tuple_entry, F2AsTupleEntry, TupleDescInitEntry(r->descripto
 F2AS_CALL(sift_f2as_tuple_finalize, F2AsTupleFinalize, sift_tupdesc_finalize(r->descriptor);)
 F2AS_CALL(sift_f2as_slot_create, F2AsSlotCreate, r->slot = MakeSingleTupleTableSlot(r->descriptor, r->minimal ? &TTSOpsMinimalTuple : &TTSOpsVirtual);)
 F2AS_CALL(sift_f2as_slot_drop, F2AsSlotDrop, ExecDropSingleTupleTableSlot(r->slot);)
-F2AS_CALL(sift_f2as_slot_action, F2AsSlotAction, (r->action == 0   ? ExecClearTuple(r->slot)
-								  : r->action == 1 ? (void) ExecStoreVirtualTuple(r->slot)
-								  : r->action == 2 ? (void) ExecStoreMinimalTuple(r->source, r->slot, false)
-								  : r->action == 3 ? (void) ExecCopySlot(r->slot, r->source)
-												   : slot_getallattrs(r->slot));)
 F2AS_CALL(sift_f2as_slot_attr, F2AsSlotAttr, r->datum = (uint64) slot_getattr(r->slot, (AttrNumber) r->attribute, &r->is_null);)
 F2AS_CALL(sift_f2as_tuple_form, F2AsTupleForm, r->tuple = r->is_index ? (void *) index_form_tuple(r->descriptor, r->values, r->nulls) : (void *) heap_form_tuple(r->descriptor, r->values, r->nulls);)
-F2AS_CALL(sift_f2as_tuple_free, F2AsTupleFree, heap_freetuple(r->tuple);)
-F2AS_READ(sift_f2as_slot_info, F2AsSlotInfo,
-	TupleTableSlot *s = r->slot;
-	r->descriptor = s->tts_tupleDescriptor;
-	r->values = s->tts_values;
-	r->nulls = s->tts_isnull;
-	r->columns = s->tts_tupleDescriptor->natts;
-)
 F2AS_READ(sift_f2as_attr_info, F2AsAttrInfo,
 	Form_pg_attribute a = TupleDescAttr((TupleDesc) r->descriptor, r->index);
 	r->type_id = a->atttypid;
@@ -223,7 +210,10 @@ F2AS_READ(sift_f2as_attr_info, F2AsAttrInfo,
 
 F2AS_CALL(sift_f2as_sort_begin, F2AsSortBegin, r->sort = tuplesort_begin_heap(r->descriptor, r->keys, r->attributes, r->operators, r->collations, r->nulls_first, r->work_mem, NULL, TUPLESORT_RANDOMACCESS);)
 F2AS_CALL(sift_f2as_sort_put, F2AsSortPut, tuplesort_puttupleslot(r->sort, r->slot);)
-F2AS_CALL(sift_f2as_sort_get, F2AsSortGet, r->found = tuplesort_gettupleslot(r->sort, r->forward, false, r->slot, NULL);)
+F2AS_CALL(sift_f2as_sort_get, F2AsSortGet,
+	r->found = tuplesort_gettupleslot(r->sort, r->forward, false, r->slot, NULL);
+	if (r->found)
+		slot_getallattrs(r->slot);)
 F2AS_CALL(sift_f2as_sort_action, F2AsSortAction, (r->action == 0   ? tuplesort_performsort
 								  : r->action == 1 ? tuplesort_rescan
 								  : r->action == 2 ? tuplesort_markpos
@@ -578,20 +568,6 @@ F2AS_CALL(sift_f2as_seek_prepare, F2AsSeekPrepare, r->count = sift_agg_proj_seek
 F2AS_CALL(sift_f2as_proj_choose, F2AsProjChoose, *(SiftAggProjChoice *) r->choice = sift_agg_proj_ctx_choose(r->context, r->spec);)
 F2AS_CALL(sift_f2as_served_gens, F2AsServedGens, r->generations = sift_agg_proj_served_gens(r->context, r->choice, &r->count);)
 F2AS_CALL(sift_f2as_derived_spec, F2AsDerivedSpec, r->valid = sift_derived_proj_spec(r->relation, r->base, r->spec, r->options, false);)
-F2AS_CALL(sift_f2as_derived_ready, F2AsDerivedReady,
-	SiftColMetaPageData m = sift_col_meta_read(r->relation);
-	r->ready = m.nderived_links != 0;
-	if (r->ready || r->force)
-	{
-		sift_derived_ledger_read(r->relation, &m, r->ledger, r->strict);
-		if (r->base != NULL)
-		{
-			SiftDerivedLinkHeader id = sift_derived_identity(r->base, r->relation);
-			SiftDerivedLedger *l = r->ledger;
-			r->ready = l->header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&id, &l->header);
-		}
-	}
-)
 F2AS_CALL(sift_f2as_note_unusable, F2AsNoteUnusable, sift_derived_note_unusable(r->relation, r->base, r->reason, "sift_proj");)
 F2AS_CALL(sift_f2as_quarantine_guard, F2AsQuarantineGuard, r->allowed = sift_derived_quarantine_guard(r->relation, (void (*) (void *)) r->callback, r->state, CurrentMemoryContext, r->message);)
 F2AS_CALL(sift_f2as_derived_base, F2AsDerivedBase, *(SiftDerivedBase *) r->base = sift_derived_base_of(r->relation, r->spec, r->ledger, r->context);)

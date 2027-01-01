@@ -38,7 +38,7 @@ pub use server::get_commutator as op_commutator;
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-pub use externs::op_strict;
+pub use sift_pg_sys::pg::op_strict;
 
 /// Returns the volatility category (`'i'`, `'s'`, `'v'`) of operator `opno`.
 ///
@@ -76,13 +76,13 @@ pub use externs::get_func_retset as func_retset;
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-pub use externs::func_strict;
+pub use sift_pg_sys::pg::func_strict;
 
 /// Returns the element type OID of an array type, or `InvalidOid` (0).
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-pub use externs::get_element_type as element_type;
+pub use sift_pg_sys::pg::get_element_type as element_type;
 
 /// Returns the element type OID of an array type (unwrapping domains), or `InvalidOid` (0).
 ///
@@ -100,7 +100,7 @@ pub use server::get_opfamily_proc as opfamily_proc;
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-pub use externs::op_in_opfamily;
+pub use sift_pg_sys::pg::op_in_opfamily;
 
 /// Returns the `OidList` of mergejoinable btree opfamilies containing `opno`.
 ///

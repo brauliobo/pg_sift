@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff:
             return false;
         }
     }
-    let sub = maintenance_reads::get_current_sub_transaction_id();
+    let sub = sift_pg_sys::pg::GetCurrentSubTransactionId();
     let held = sift_rs_vac_holds_push(db, relid, sub);
     pg_call(|| unsafe { pg::rs_maint_vaccleanup_body_cb(ptr::null_mut(), ptr::null_mut(), 2, 0, relid) });
     if capture_cutoff {
@@ -117,17 +117,13 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff:
     }
     true
 }
-/// Drops the requests for the partitions that a VACUUM has compacted.
-///
-/// # Safety
-/// `parts` must point to a set of partitions of C.
-pub unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void) {
+/// Drops the requests for the partitions that a VACUUM has compacted. `parts` is sorted.
+pub fn sift_maint_rel_vacuum_compacted(relid: u32, parts: &[u64]) {
     let (db, mut seq) = (my_db_id(), 0u64);
     if !sift_rs_vac_holds_get_seq(db, relid, &mut seq) || seq == 0 {
         return;
     }
-    // SAFETY: the caller passes the set.
-    let has = |part| unsafe { maintenance_reads::u64set_probe(parts, part) } != 0;
+    let has = |part| parts.binary_search(&part).is_ok();
     if let Some(table) = sift_maint_table() {
         table.purge_rel(db, relid, Some(Settled { seq, parts: Some(&has) }));
     }

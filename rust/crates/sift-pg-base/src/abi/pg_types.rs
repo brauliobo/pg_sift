@@ -12,17 +12,6 @@ pub struct PgMemoryContextCallback {
     pub arg: *mut c_void,
     pub next: *mut c_void,
 }
-/// C-ABI mirror of PostgreSQL `LOCKTAG` (`storage/lock.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CLockTag {
-    pub f1: u32,
-    pub f2: u32,
-    pub f3: u32,
-    pub f4: u16,
-    pub locktag_type: u8,
-    pub lockmethodid: u8,
-}
 /// C-ABI mirror of PostgreSQL `ObjectAccessDrop` (`catalog/objectaccess.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -60,31 +49,6 @@ pub struct CStripVarOut {
     pub levelsup: u32,
     pub attno: i16,
     pub is_var: bool,
-}
-/// Prefix mirror of PostgreSQL `BufferUsage` (`executor/instrument.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CBufferUsageHead {
-    pub shared_blks_hit: i64,
-    pub shared_blks_read: i64,
-}
-/// Prefix mirror of PostgreSQL `WalUsage` (`executor/instrument.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CWalUsageHead {
-    pub wal_records: i64,
-    pub wal_fpi: i64,
-    pub wal_bytes: u64,
-}
-/// Prefix mirror of PostgreSQL `ErrorData` (`utils/elog.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CErrorDataHead {
-    pub _pad: [u8; 48],
-    pub sqlerrcode: c_int,
-    pub _pad2: c_int,
-    pub message: *mut c_char,
-    pub detail: *mut c_char,
 }
 /// C-ABI mirror of POSIX `struct rusage`.
 #[repr(C)]

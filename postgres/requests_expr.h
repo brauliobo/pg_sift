@@ -31,12 +31,6 @@ typedef struct F2AsSlotDrop
 {
 	void * slot;
 } F2AsSlotDrop;
-typedef struct F2AsSlotAction
-{
-	int32 action;
-	void * slot;
-	void * source;
-} F2AsSlotAction;
 typedef struct F2AsSlotAttr
 {
 	uint64 datum;
@@ -52,18 +46,6 @@ typedef struct F2AsTupleForm
 	void * values;
 	void * nulls;
 } F2AsTupleForm;
-typedef struct F2AsTupleFree
-{
-	void * tuple;
-} F2AsTupleFree;
-typedef struct F2AsSlotInfo
-{
-	void * slot;
-	void * descriptor;
-	void * values;
-	void * nulls;
-	int32 columns;
-} F2AsSlotInfo;
 typedef struct F2AsAttrInfo
 {
 	void * descriptor;

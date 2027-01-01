@@ -167,6 +167,7 @@ pg_services! {
     sift_rs_r3_sr_read_ranges: |sr, r| {
         host_out(0, |reads, eb| reader::sift_rs_r3_sr_read_ranges(sr, r.as_ptr(), r.len() as i32, reads, eb))
     },
+    sift_sr_ahead: |sr, next, arg, upto| reader::sift_sr_ahead(sr, next, arg.as_ptr(), upto),
     sift_sr_point: |sr| reader::sift_sr_point(sr),
     sift_sr_release: |sr| reader::sift_sr_release(sr),
     sift_sr_unlock: |sr| reader::sift_sr_unlock(sr),

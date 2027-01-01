@@ -7,11 +7,11 @@ use crate::crt::host::cache_prog::StaticStr;
 use crate::crt::host::leaf::op;
 use crate::crt::progress::{CBoundValue, IO_COUNT, IO_TEMP_BLKS_WRITTEN};
 use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
 use sift_abi::PgExplainState;
 use sift_host::SiftError;
 use sift_pg_base::cstr::cstring_lossy;
 use sift_pg_base::pg::PgMemCtx;
+use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::sql_call::SetRows;
 const IO_SHARED_BLKS_READ: usize = 1;
 const IO_SHARED_BLKS_WRITTEN: usize = 3;
@@ -108,64 +108,22 @@ pub(super) unsafe fn datum_num(v: u64) -> Result<usize, SiftError> {
 pub(super) unsafe fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> {
     Ok(unsafe { pg::sift_crt_pg_text_csv(crate::ffi_ptr(r.limits.as_ptr()))? } as usize)
 }
-pub(super) struct ExplainEmitter<'a> {
-    es: &'a PgExplainState,
-}
-impl<'a> ExplainEmitter<'a> {
-    #[inline]
-    pub(super) const fn new(es: &'a PgExplainState) -> Self {
-        Self { es }
+pub(crate) fn explain_resource(es: &PgExplainState, id: c_int) -> Result<(), SiftError> {
+    let res = &resources_slice()[id as usize];
+    let ph = &phases_slice()[res.phase as usize];
+    // SAFETY: it reads a constant of C.
+    es.integer(c"Schema Version", unsafe { pg::sift_crt_pg_bounds_version() } as i64)?;
+    for (label, value) in [
+        (c"Schema Digest", bounds_digest()),
+        (c"Operation ID", ph.operation.text()),
+        (c"Phase ID", ph.id.text()),
+        (c"Resource ID", res.id.text()),
+        (c"Unit", res.unit_name.text()),
+        (c"Kind", res.kind_name.text()),
+    ] {
+        es.text(label, value)?;
     }
-    fn state(&self) -> *mut PgExplainState {
-        ptr::from_ref(self.es).cast_mut()
-    }
-    #[inline]
-    pub(super) fn text(&self, k: &CStr, v: &CStr) -> Result<(), SiftError> {
-        // SAFETY: the state is that of the running EXPLAIN, and both texts end with a zero byte.
-        unsafe { pg::sift_crt_pg_explain_text(self.state(), k.as_ptr(), v.as_ptr()) }
-    }
-    #[inline]
-    pub(super) fn int(&self, k: &CStr, v: i64) -> Result<(), SiftError> {
-        unsafe { pg::sift_crt_pg_explain_int(self.state(), k.as_ptr(), ptr::null(), v) }
-    }
-    #[inline]
-    pub(super) fn uint(&self, k: &CStr, v: u64) -> Result<(), SiftError> {
-        unsafe { pg::sift_crt_pg_explain_uint(self.state(), k.as_ptr(), ptr::null(), v) }
-    }
-    #[inline]
-    pub(super) fn opt_uint(&self, k: &CStr, v: Option<u64>) -> Result<(), SiftError> {
-        if let Some(val) = v {
-            self.uint(k, val)?;
-        }
-        Ok(())
-    }
-    #[inline]
-    pub(super) fn open(&self, gtype: &CStr, label: Option<&CStr>, labeled: bool) -> Result<(), SiftError> {
-        let lp = label.map_or(ptr::null_mut(), |l| crate::ffi_ptr(l.as_ptr()));
-        unsafe { pg::sift_crt_pg_open_group(self.state(), crate::ffi_ptr(gtype.as_ptr()), lp, u64::from(labeled)) }
-    }
-    #[inline]
-    pub(super) fn close(&self, gtype: &CStr, label: Option<&CStr>, labeled: bool) -> Result<(), SiftError> {
-        let lp = label.map_or(ptr::null_mut(), |l| crate::ffi_ptr(l.as_ptr()));
-        unsafe { pg::sift_crt_pg_close_group(self.state(), crate::ffi_ptr(gtype.as_ptr()), lp, u64::from(labeled)) }
-    }
-    pub(super) fn resource(&self, id: c_int) -> Result<(), SiftError> {
-        unsafe {
-            let res = &resources_slice()[id as usize];
-            let ph = &phases_slice()[res.phase as usize];
-            let ver = pg::sift_crt_pg_bounds_version() as i64;
-            self.int(c"Schema Version", ver)?;
-            self.text(c"Schema Digest", bounds_digest())?;
-            self.text(c"Operation ID", ph.operation.text())?;
-            self.text(c"Phase ID", ph.id.text())?;
-            self.text(c"Resource ID", res.id.text())?;
-            self.text(c"Unit", res.unit_name.text())?;
-            self.text(c"Kind", res.kind_name.text())
-        }
-    }
-}
-pub(crate) fn explain_resource_inner(es: &PgExplainState, id: c_int) -> Result<(), SiftError> {
-    ExplainEmitter::new(es).resource(id)
+    Ok(())
 }
 /// The columns that name resource `id`: those of its schema, and those of its identity.
 pub(crate) fn resource_identity_inner(id: c_int) -> Result<([usize; 2], [usize; 4], &'static CSiftPhase), SiftError> {

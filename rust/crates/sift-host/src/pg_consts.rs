@@ -51,7 +51,6 @@ pub const EXEC_FLAG_EXPLAIN_ONLY: c_int = 0x0001;
 pub const TABLE_INSERT_FROZEN: c_int = 0x0004;
 pub const RLS_ENABLED: c_int = 2;
 pub const UPPERREL_GROUP_AGG: c_int = 2;
-pub const SIFT_XI_KEEP: c_int = 1;
 pub const AGGKIND_NORMAL: u64 = b'n' as u64;
 pub const BTORDER_PROC: u64 = 1;
 pub const RELKIND_RELATION: u32 = b'r' as u32;

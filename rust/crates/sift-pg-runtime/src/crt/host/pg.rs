@@ -141,8 +141,6 @@ macro_rules! pg_ptr_queries {
 pg_actions! {
     sift_crt_pg_evict_all(p0: *mut SiftCacheKind);
     sift_crt_pg_put_values(p0: *mut ReturnSetInfo, p1: *mut u64, p2: *mut bool);
-    sift_crt_pg_open_group(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
-    sift_crt_pg_close_group(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
     sift_crt_pg_phase_total(p0: *mut sift_abi::HostRel, p1: *mut core::ffi::c_char, p2: *mut SiftBoundValue);
     sift_crt_pg_test_wait(i1: i64);
     sift_crt_pg_gate_verify();
@@ -298,8 +296,6 @@ pg_queries! {
     sift_crt_pg_memo_begin();
     sift_crt_pg_opclass_slot();
     sift_crt_pg_memo_valid(p0: *const u64);
-    sift_crt_pg_explain_text_format(p0: *const PgExplainState);
-    sift_crt_pg_verbose(p0: *const sift_abi::PgExplainState);
     sift_crt_pg_explain_state(p0: *const PgExplainState);
     sift_crt_pg_take_refusals(p0: *const SiftRefusalNote);
     sift_crt_pg_plan_index(p0: *const PlanState);

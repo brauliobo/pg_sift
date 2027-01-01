@@ -83,7 +83,7 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
 }
 #[inline]
 pub(crate) fn now_ts() -> i64 {
-    maintenance_reads::get_current_timestamp() as i64
+    sift_pg_sys::pg::GetCurrentTimestamp()
 }
 #[inline]
 pub(crate) fn my_db_id() -> u32 {
@@ -99,7 +99,8 @@ pub(crate) fn my_proc_num() -> i32 {
 }
 #[inline]
 pub(crate) fn recovery_in_progress() -> bool {
-    maintenance_reads::recovery_in_progress()
+    // SAFETY: maintenance runs only in processes that are attached to the shared memory of PostgreSQL.
+    unsafe { sift_pg_sys::pg::RecoveryInProgress() }
 }
 #[inline]
 pub(crate) fn wal_bytes_now() -> u64 {

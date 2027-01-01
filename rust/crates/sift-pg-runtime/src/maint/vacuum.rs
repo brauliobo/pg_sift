@@ -37,7 +37,7 @@ use sift_pg_f2_storage::storage::common::{pg_alloc_cur, pg_mcxt_delete};
 struct CBulkDelete {
     ops: *const c_void,
     info: *mut IndexVacuumInfo,
-    stats: *mut CIndexBulkDeleteResult,
+    stats: *mut IndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
     caller: *mut c_void,
@@ -47,10 +47,10 @@ struct CBulkDelete {
 struct CVacuumCleanup<'a> {
     ops: &'a HostMaintOps,
     info: *mut IndexVacuumInfo,
-    stats: *mut CIndexBulkDeleteResult,
+    stats: *mut IndexBulkDeleteResult,
     skipped: bool,
 }
-pub use sift_pg_f2_storage::host::CIndexBulkDeleteResult;
+pub use sift_pg_f2_storage::host::IndexBulkDeleteResult;
 use sift_pg_sys::pg::IndexVacuumInfo;
 #[derive(Copy, Clone)]
 struct OwedItem {
@@ -156,13 +156,13 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
 pub unsafe extern "C" fn sift_mops_bulkdelete(
     ops: *const c_void,
     info: *mut IndexVacuumInfo,
-    mut stats: *mut CIndexBulkDeleteResult,
+    mut stats: *mut IndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
-) -> *mut CIndexBulkDeleteResult {
+) -> *mut IndexBulkDeleteResult {
     pg_call(|| {
         if stats.is_null() {
-            stats = pg_alloc_cur(size_of::<CIndexBulkDeleteResult>(), true)?.cast();
+            stats = pg_alloc_cur(size_of::<IndexBulkDeleteResult>(), true)?.cast();
         }
         let mut bd = CBulkDelete {
             ops,
@@ -312,8 +312,8 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
 pub unsafe extern "C" fn sift_mops_vacuumcleanup(
     ops: *const sift_abi::HostMaintOps,
     info: *mut IndexVacuumInfo,
-    mut stats: *mut CIndexBulkDeleteResult,
-) -> *mut CIndexBulkDeleteResult {
+    mut stats: *mut IndexBulkDeleteResult,
+) -> *mut IndexBulkDeleteResult {
     unsafe {
         if (*info).analyze_only {
             return stats;
@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_mops_vacuumcleanup(
         let skipped = stats.is_null();
         pg_call(|| {
             if stats.is_null() {
-                stats = pg_alloc_cur(size_of::<CIndexBulkDeleteResult>(), true)?.cast();
+                stats = pg_alloc_cur(size_of::<IndexBulkDeleteResult>(), true)?.cast();
             }
             // SAFETY: C passes its operation table, and PostgreSQL vacuums an open index.
             let (ops, index) = (&*ops, &*(*info).index.cast::<HostRel>());
@@ -383,12 +383,11 @@ fn owe(
     true
 }
 pub fn sift_vacuum_snapshot_blocked() -> bool {
-    maintenance_reads::is_in_parallel_mode()
-        && sift_rs_vacuum_parallel_defer(true, maintenance_reads::active_snapshot_set() != 0)
+    sift_pg_sys::pg::IsInParallelMode() && sift_rs_vacuum_parallel_defer(true, sift_pg_sys::pg::ActiveSnapshotSet())
 }
 pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut sift_abi::HostSnap {
-    if maintenance_reads::is_in_parallel_mode() {
-        if maintenance_reads::active_snapshot_set() == 0 {
+    if sift_pg_sys::pg::IsInParallelMode() {
+        if !sift_pg_sys::pg::ActiveSnapshotSet() {
             return ptr::null_mut();
         }
         let mut out = ptr::null_mut();

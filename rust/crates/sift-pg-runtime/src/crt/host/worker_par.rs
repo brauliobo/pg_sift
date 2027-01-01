@@ -304,7 +304,7 @@ unsafe fn worker_end(w: &mut CSiftParWorker) {
 super::host_fns! {
     pub(crate) fn sift_r3_host_worker_lease_ms() -> i32 => worker_lease_ms();
     pub(crate) fn sift_r3_host_worker_max_guc() -> i32 => unsafe { super::pg_syms::sift_max_maint_workers_val };
-    pub(crate) fn sift_r3_host_worker_max_procs() -> i32 => unsafe { super::pg_syms::max_worker_processes };
+    pub(crate) fn sift_r3_host_worker_max_procs() -> i32 => unsafe { sift_pg_sys::pg::max_worker_processes };
     pub(crate) fn sift_r3_host_worker_bgw_type() -> Option<&'static CStr> => unsafe { opt_cstr(pg::sift_crt_pg_worker_type()) };
 }
 
@@ -574,11 +574,11 @@ pub unsafe extern "C" fn sift_par_barrier_lead(m: *mut CParMember, ev: u32) {
 }
 #[inline]
 pub(crate) fn sift_r3_host_stmt_start_ts() -> i64 {
-    unsafe { (sift_pg_sys::pg::GetCurrentStatementStartTimestamp() as u64) as i64 }
+    sift_pg_sys::pg::GetCurrentStatementStartTimestamp()
 }
 #[inline]
 pub(crate) fn sift_r3_host_is_xact_state() -> bool {
-    unsafe { super::pg_syms::IsTransactionState() }
+    sift_pg_sys::pg::IsTransactionState()
 }
 pub(crate) fn sift_r3_host_register_syscache_cb(cacheid: i32) {
     // SAFETY: the callback lives as long as the backend.
@@ -627,7 +627,7 @@ pub(crate) fn sift_r3_host_ops_emit_log(msg: &[c_char; 512], hint: Option<&CStr>
 pub(crate) fn sift_r3_host_ops_can_track_file() -> bool {
     // SAFETY: reads of the state of this backend.
     unsafe {
-        super::pg_syms::IsTransactionState()
+        sift_pg_sys::pg::IsTransactionState()
             && !super::pg_syms::sift_catalog_absent()
             && super::pg_syms::sift_db_has_extension()
     }

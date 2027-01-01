@@ -237,7 +237,7 @@ fn sw_write_spool_inner(
     unsafe {
         let sp_ptr = sp as *mut sift_abi::handles::SiftSpool;
         let mut len = sift_spool_len(sp_ptr.cast());
-        spool_rewind_try(sp_ptr.cast())?;
+        spool_rewind_try(&mut *sp_ptr.cast())?;
         let cap = (len.min(SPOOL_CHUNK as u64) as usize).max(1);
         let mut buf = vec![0u8; cap];
         while len > 0 {
@@ -275,7 +275,7 @@ fn sw_write_spool32_inner(
         let sp_ptr = sp as *mut sift_abi::handles::SiftSpool;
         let mut wide = [0u64; 256];
         let mut narrow = [0u32; 256];
-        spool_rewind_try(sp_ptr.cast())?;
+        spool_rewind_try(&mut *sp_ptr.cast())?;
         let mut left = sift_spool_len(sp_ptr.cast()) / 8;
         while left > 0 {
             let k = left.min(wide.len() as u64) as usize;

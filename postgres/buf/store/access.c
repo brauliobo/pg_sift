@@ -46,9 +46,9 @@ typedef struct ScopeCowDeadAcc {
 	bool		done;
 	uint64		dead_bytes, total_bytes;
 } ScopeCowDeadAcc;
-#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[273])
-#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[275])
-#define sift_rs_f2_codec_class ((uint32_t (*)(uint16_t enc)) sift_vtbl_f2_storage_host_pg[271])
+#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[237])
+#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[239])
+#define sift_rs_f2_codec_class ((uint32_t (*)(uint16_t enc)) sift_vtbl_f2_storage_host_pg[235])
 static BlockNumber ios_stream_cb(ReadStream *s pg_attribute_unused(), void *priv, void *pb) { return sift_rs_ios_next_block_cb(priv, pb); }
 static void scope_cow_dead_visit(Relation rel, uint64 id pg_attribute_unused(), const SiftPartDesc *part, void *arg) {
 	ScopeCowDeadAcc *acc = arg;
@@ -235,15 +235,6 @@ SIFT_PG_LEAF(sift_cf2_pg_delta_extents, (void *arg_p0, uint32 arg_n0, bool *arg_
 		(*arg_i0) = n;
 		sift_col_delta_chain_free(&chain);
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_ledger, (void *arg_p0, void *arg_p1, void **arg_p2, int64 *arg_i0, void **arg_p3, int64 *arg_i1, uint32 *arg_n0, SiftErrBuf *err)) {
-	SiftDerivedLedger ledger = {0};
-	sift_derived_ledger_read(arg_p0, arg_p1, &ledger, false);
-	(*arg_p2) = ledger.blocks;
-	(*arg_i0) = ledger.nblocks;
-	(*arg_p3) = ledger.records;
-	(*arg_i1) = ledger.n;
-	(*arg_n0) = sift_derived_part_id(arg_p0);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_vacuum_delay, (SiftErrBuf *err)) {
 	sift_vacuum_delay_point();

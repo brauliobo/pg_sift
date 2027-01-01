@@ -129,6 +129,12 @@ pub trait McxtOps<'a>: Sized {
         body()
     }
 
+    /// Runs `body` with this context current and catches the error that PostgreSQL raises in it, as [`guard`] does.
+    #[inline]
+    fn guarded<R>(self, body: impl FnOnce() -> R) -> Result<R, PgError> {
+        self.switch(|| guard(body))
+    }
+
     /// Makes a context that PostgreSQL deletes together with this one, or earlier when its user deletes it.
     fn child(self, name: &'static CStr) -> Result<McxtRef<'a>, PgError> {
         // SAFETY: this borrow keeps the parent alive, the name is static, and the guard catches an error.
@@ -153,6 +159,11 @@ pub trait McxtOps<'a>: Sized {
     /// Moves `value` into this context and drops it with the context.
     fn own<T: 'static>(self, value: T) -> Result<PgOwned<'a, T>, SiftError> {
         PgOwned::new_in(self.mcxt(), value)
+    }
+
+    /// Moves `value` into this context, and borrows it until the context drops it.
+    fn hold<T: 'static>(self, value: T) -> Result<&'a mut T, SiftError> {
+        self.own(value)?.into_mut().ok_or_else(|| SiftError::invariant("a context lost the value that it owns"))
     }
 
     /// Moves `value` into the context, which frees it on reset. A value with a destructor needs

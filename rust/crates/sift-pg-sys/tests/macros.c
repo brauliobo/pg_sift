@@ -54,7 +54,8 @@ C(uint16, datum_flag, (void), 0)
 #endif
 
 static void fill(TupleTableSlot *slot, int att) { CALL(5, P(slot), att); slot->tts_nvalid = att; }
-static const TupleTableSlotOps ops = {.getsomeattrs = fill};
+static void materialize(TupleTableSlot *slot) { CALL(13, P(slot)); }
+static const TupleTableSlotOps ops = {.getsomeattrs = fill, .materialize = materialize};
 C(const void *, slot_ops, (void), &ops)
 #if PG_VERSION_NUM < 190000
 void slot_getsomeattrs_int(TupleTableSlot *slot, int att) { fill(slot, att); }
@@ -82,6 +83,8 @@ C(bool, table_scan_getnextslot, (TableScanDesc s, int d, TupleTableSlot *t), tab
 C(Datum, slot_getattr, (TupleTableSlot *s, int a, bool *n), slot_getattr(s, a, n))
 extern void c_slot_getsomeattrs(TupleTableSlot *slot, int att);
 void c_slot_getsomeattrs(TupleTableSlot *slot, int att) { slot_getsomeattrs(slot, att); }
+extern void c_ExecMaterializeSlot(TupleTableSlot *slot);
+void c_ExecMaterializeSlot(TupleTableSlot *slot) { ExecMaterializeSlot(slot); }
 
 C(Datum, CharGetDatum, (char v), CharGetDatum(v))
 C(Datum, Int16GetDatum, (int16 v), Int16GetDatum(v))
@@ -133,6 +136,15 @@ C(TupleDesc, RelationGetDescr, (Relation r), RelationGetDescr(r))
 C(const char *, RelationGetRelationName, (Relation r), RelationGetRelationName(r))
 C(int, RelationGetNumberOfAttributes, (Relation r), RelationGetNumberOfAttributes(r))
 C(Datum, PG_GETARG_DATUM, (FunctionCallInfo fcinfo, int n), PG_GETARG_DATUM(n))
+
+extern void c_vacuum_delay(void);
+#if PG_VERSION_NUM >= 180000
+void vacuum_delay_point(bool is_analyze) { CALL(13, is_analyze); }
+void c_vacuum_delay(void) { vacuum_delay_point(false); }
+#else
+void vacuum_delay_point(void) { CALL(13); }
+void c_vacuum_delay(void) { vacuum_delay_point(); }
+#endif
 
 C(int, list_length, (const List *l), list_length(l))
 C(void *, list_nth_cell, (const List *l, int n), list_nth_cell(l, n))

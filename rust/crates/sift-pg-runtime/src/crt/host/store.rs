@@ -1,9 +1,6 @@
 use crate::abi::pg_types::CStripVarOut;
 use crate::crt::cstr_or_empty;
-use crate::crt::host::pg_syms::{
-    GetCurrentCommandId, IsTransactionState, get_element_type, get_op_opfamily_strategy, sift_catalog,
-    sift_format_version,
-};
+use crate::crt::host::pg_syms::{GetCurrentCommandId, get_op_opfamily_strategy, sift_catalog, sift_format_version};
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err};
 use crate::csys::store::{COrderOps, CStoreOps, OwnsRelFn, register, require_store_of, store_of};
 use crate::csys::store_qual::{CTableColInfo, sift_rs_store_table_qual};
@@ -18,13 +15,14 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::runtime::quarantine::QuarState;
 use sift_pg_sys::pg::{ArrayType, SharedInvalidMessageCounter};
+use sift_pg_sys::pg::{IsTransactionState, get_element_type};
 pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
     // SAFETY: the catalog of our access methods is null or set up.
     let cat = unsafe { sift_catalog().as_ref() };
     cat.map_or(0, |c| if is_table { c.tbl_am } else { c.col_am })
 }
 pub(crate) unsafe fn sift_store_host_raise_no_owner(relid: u32) -> SiftError {
-    let lbl = unsafe { cstr_or_empty(crate::crt::host::pg_syms::get_rel_name(relid)) };
+    let lbl = unsafe { cstr_or_empty(sift_pg_sys::pg::get_rel_name(relid)) };
     let msg = format!("relation {lbl} is no longer stored by a format of pg_sift");
     pg_err(
         ERRCODE_OBJECT_NOT_IN_PREREQ as u32,

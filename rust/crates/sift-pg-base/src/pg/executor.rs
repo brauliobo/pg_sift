@@ -4,14 +4,12 @@
 //! stands for a live object of the backend, so the reads here need no further proof. They read through the
 //! pointer and hand out copies, because PostgreSQL changes the object while we hold it.
 
-use core::{cell::Cell, ffi::CStr, ptr, ptr::NonNull};
-use sift_abi::{
-    HostMemCtx, HostRel, HostSlot, HostSnap, PgCustomScanState, PgExecutorState, PgExplainState, PgExprContext,
-};
+use core::{cell::Cell, ptr, ptr::NonNull};
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, PgCustomScanState, PgExecutorState, PgExprContext};
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
-    self, CustomScan, CustomScanState, Datum, EState, ExplainState, ExprContext, Oid, ParamListInfoData, PlanState,
-    TupleTableSlot,
+    self, CustomScan, CustomScanState, Datum, EState, ExprContext, Oid, ParamListInfoData, PlanState, TupleTableSlot,
 };
 
 use super::{McxtOps, McxtRef, PgError, guard};
@@ -31,17 +29,38 @@ fn missing(what: &str) -> PgError {
     SiftError::invariant(format!("the executor gave no {what}")).into()
 }
 
+/// What the descriptor of a slot says about one column.
+#[derive(Clone, Copy, Debug)]
+pub struct SlotColumn {
+    pub type_id: Oid,
+    pub size: i16,
+    pub by_value: bool,
+}
+
 pub trait Slot {
     fn column_count(&self) -> usize;
+    /// Column `index`, counted from 0.
+    fn column(&self, index: usize) -> Option<SlotColumn>;
     /// The type of column `index`, counted from 0.
-    fn column_type(&self, index: usize) -> Option<Oid>;
+    fn column_type(&self, index: usize) -> Option<Oid> {
+        self.column(index).map(|column| column.type_id)
+    }
     fn is_empty(&self) -> bool;
     /// Whether both slots have columns of the same types.
     fn same_columns(&self, other: &Self) -> bool;
     /// Whether both slots have the same columns and keep their rows in the same way.
     fn same_kind(&self, other: &Self) -> bool;
+    /// The address of the row in its table, which is not valid when the row comes from no table.
+    fn address(&self) -> CItemPointerData;
+    fn table_id(&self) -> Oid;
+    /// Says that the row is the one at `address` in the table `table`.
+    fn set_address(&self, table: Oid, address: CItemPointerData);
     fn clear(&self) -> Result<(), PgError>;
     fn copy_from(&self, from: &Self) -> Result<(), PgError>;
+    /// Makes the slot keep a copy of its row, so that the row outlives what it came from.
+    fn materialize(&self) -> Result<(), PgError>;
+    /// Takes every column of the row apart at once.
+    fn load(&self) -> Result<(), PgError>;
     /// The value of column `index`, counted from 0, or `None` for a null.
     fn value(&self, index: usize) -> Result<Option<Datum>, PgError>;
     /// Clears the slot, lets `fill` set the values of a new row, and stores it. Every column starts as a null.
@@ -61,6 +80,29 @@ pub trait Slot {
     /// # Safety
     /// The value must be of the type of the column, and what it points to must live until the slot is cleared.
     unsafe fn set(&self, index: usize, value: Datum);
+    /// Stores a row as `store` does, lets `take` read it and clears the slot, all in one guard.
+    ///
+    /// # Safety
+    /// As for `store`, and `take` holds nothing that a jump out of it would leak.
+    unsafe fn pass(&self, fill: impl FnOnce(&[Cell<Datum>], &[Cell<bool>]), take: impl FnOnce())
+    -> Result<(), PgError>;
+    /// Stores a new row with these values, each at its column counted from 0, and a null in every other column.
+    ///
+    /// # Safety
+    /// As for `store`.
+    unsafe fn store_values(&self, row: &[(usize, Datum)]) -> Result<(), PgError> {
+        if row.iter().any(|&(at, _)| at >= self.column_count()) {
+            return Err(SiftError::invariant("a slot has no column at this position").into());
+        }
+        let fill = |values: &[Cell<Datum>], nulls: &[Cell<bool>]| {
+            for &(at, value) in row {
+                values[at].set(value);
+                nulls[at].set(false);
+            }
+        };
+        // SAFETY: the caller upholds it.
+        unsafe { self.store(fill) }
+    }
 }
 
 #[inline]
@@ -97,12 +139,13 @@ impl Slot for HostSlot {
         unsafe { fields(self).tts_tupleDescriptor.as_ref() }.map_or(0, |columns| columns.natts as usize)
     }
 
-    fn column_type(&self, index: usize) -> Option<Oid> {
+    fn column(&self, index: usize) -> Option<SlotColumn> {
         if index >= self.column_count() {
             return None;
         }
         // SAFETY: the descriptor has a column of this number.
-        Some(unsafe { (*pg::TupleDescAttr(fields(self).tts_tupleDescriptor, index)).atttypid })
+        let at = unsafe { &*pg::TupleDescAttr(fields(self).tts_tupleDescriptor, index) };
+        Some(SlotColumn { type_id: at.atttypid, size: at.attlen, by_value: at.attbyval })
     }
 
     #[inline]
@@ -125,6 +168,26 @@ impl Slot for HostSlot {
     }
 
     #[inline]
+    fn address(&self) -> CItemPointerData {
+        let at = fields(self).tts_tid;
+        CItemPointerData { bi_hi: at.ip_blkid.bi_hi, bi_lo: at.ip_blkid.bi_lo, ip_posid: at.ip_posid }
+    }
+
+    #[inline]
+    fn table_id(&self) -> Oid {
+        fields(self).tts_tableOid
+    }
+
+    #[inline]
+    fn set_address(&self, table: Oid, CItemPointerData { bi_hi, bi_lo, ip_posid }: CItemPointerData) {
+        // SAFETY: the slot is live, and both fields can hold any value.
+        unsafe {
+            (*slot(self)).tts_tid = pg::ItemPointerData { ip_blkid: pg::BlockIdData { bi_hi, bi_lo }, ip_posid };
+            (*slot(self)).tts_tableOid = table;
+        }
+    }
+
+    #[inline]
     fn clear(&self) -> Result<(), PgError> {
         // SAFETY: the slot is live.
         guard(|| unsafe { pg::ExecClearTuple(slot(self)) }).map(drop)
@@ -136,6 +199,19 @@ impl Slot for HostSlot {
         }
         // SAFETY: both slots are live and have the same columns.
         guard(|| unsafe { pg::ExecCopySlot(slot(self), slot(from)) }).map(drop)
+    }
+
+    fn materialize(&self) -> Result<(), PgError> {
+        // SAFETY: the slot is live.
+        guard(|| unsafe { pg::ExecMaterializeSlot(slot(self)) })
+    }
+
+    fn load(&self) -> Result<(), PgError> {
+        if self.is_empty() {
+            return Err(SiftError::invariant("a value is read from an empty slot").into());
+        }
+        // SAFETY: the slot holds a row.
+        guard(|| unsafe { pg::slot_getsomeattrs(slot(self), self.column_count() as i32) })
     }
 
     #[inline]
@@ -188,6 +264,24 @@ impl Slot for HostSlot {
             to.set(value);
             null.set(false);
         }
+    }
+
+    #[inline]
+    unsafe fn pass(
+        &self,
+        fill: impl FnOnce(&[Cell<Datum>], &[Cell<bool>]),
+        take: impl FnOnce(),
+    ) -> Result<(), PgError> {
+        // SAFETY: the slot is live, and the caller vouches for the values and for `take`.
+        guard(|| unsafe {
+            pg::ExecClearTuple(slot(self));
+            let (values, nulls) = cells(self);
+            nulls.iter().for_each(|null| null.set(true));
+            fill(values, nulls);
+            pg::ExecStoreVirtualTuple(slot(self));
+            take();
+            pg::ExecClearTuple(slot(self));
+        })
     }
 }
 
@@ -395,62 +489,4 @@ fn start_plan(node: &PgCustomScanState, index: Option<usize>, flags: i32) -> Res
     })?;
     let role = if index.is_some() { "child plan at this position" } else { "outer plan" };
     NonNull::new(child).map(Child).ok_or_else(|| missing(role))
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum Property<'a> {
-    Text(&'a CStr),
-    Integer(i64),
-    Boolean(bool),
-}
-
-/// The output of `EXPLAIN` for one node.
-pub trait Explain {
-    fn analyze(&self) -> bool;
-    fn verbose(&self) -> bool;
-    fn property(&self, label: &CStr, value: Property<'_>) -> Result<(), PgError>;
-
-    fn text(&self, label: &CStr, value: &CStr) -> Result<(), PgError> {
-        self.property(label, Property::Text(value))
-    }
-
-    fn integer(&self, label: &CStr, value: i64) -> Result<(), PgError> {
-        self.property(label, Property::Integer(value))
-    }
-
-    fn boolean(&self, label: &CStr, value: bool) -> Result<(), PgError> {
-        self.property(label, Property::Boolean(value))
-    }
-}
-
-/// Whether the statement asks for `ANALYZE` and for `VERBOSE`.
-#[inline]
-fn options(out: &PgExplainState) -> (bool, bool) {
-    let out = out.as_ptr().cast::<ExplainState>();
-    // SAFETY: PostgreSQL passed a live state.
-    unsafe { ((*out).analyze, (*out).verbose) }
-}
-
-impl Explain for PgExplainState {
-    #[inline]
-    fn analyze(&self) -> bool {
-        options(self).0
-    }
-
-    #[inline]
-    fn verbose(&self) -> bool {
-        options(self).1
-    }
-
-    fn property(&self, label: &CStr, value: Property<'_>) -> Result<(), PgError> {
-        let (out, label) = (self.as_ptr().cast(), label.as_ptr());
-        // SAFETY: the state is live, and the texts live for the call.
-        guard(|| unsafe {
-            match value {
-                Property::Text(text) => pg::ExplainPropertyText(label, text.as_ptr(), out),
-                Property::Integer(number) => pg::ExplainPropertyInteger(label, ptr::null(), number, out),
-                Property::Boolean(flag) => pg::ExplainPropertyBool(label, flag, out),
-            }
-        })
-    }
 }

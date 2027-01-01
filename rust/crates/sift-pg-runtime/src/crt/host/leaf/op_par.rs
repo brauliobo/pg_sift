@@ -7,13 +7,13 @@ use crate::crt::host::cb_sql::{
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ExecutorFinish_hook, ExecutorRun_hook, ExecutorStart_hook, GUC_DISALLOW_IN_AUTO_FILE, GUC_DISALLOW_IN_FILE,
-    GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS, IsTransactionState,
-    MAX_KILOBYTES, PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET, RegisterSubXactCallback, RegisterXactCallback,
-    SIFT_MAINT_MAX_WORKERS, SetConfigOption, create_upper_paths_hook, object_access_hook, planner_hook,
-    set_join_pathlist_hook, set_rel_pathlist_hook, sift_backend_cache_kb, sift_col_track_init, sift_library_build,
-    sift_log_min_duration, sift_maint_assign_max_workers, sift_max_maint_workers_val, sift_max_server_memory_usage,
-    sift_r3_before_hooks, sift_r3_pg_explain_init, sift_r3_pg_rel_info_hook_sync, sift_r3_session_build_val,
-    sift_r3_sift_hooks, sift_shared_cache_kb,
+    GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS, MAX_KILOBYTES,
+    PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET, RegisterSubXactCallback, RegisterXactCallback, SIFT_MAINT_MAX_WORKERS,
+    SetConfigOption, create_upper_paths_hook, object_access_hook, planner_hook, set_join_pathlist_hook,
+    set_rel_pathlist_hook, sift_backend_cache_kb, sift_col_track_init, sift_library_build, sift_log_min_duration,
+    sift_maint_assign_max_workers, sift_max_maint_workers_val, sift_max_server_memory_usage, sift_r3_before_hooks,
+    sift_r3_pg_explain_init, sift_r3_pg_rel_info_hook_sync, sift_r3_session_build_val, sift_r3_sift_hooks,
+    sift_shared_cache_kb,
 };
 #[cfg(feature = "testing")]
 use crate::crt::host::pg_syms::{ProcessUtility_hook, on_proc_exit};
@@ -24,6 +24,7 @@ use core::ptr;
 use sift_pg_base::pg::setting::Bool;
 use sift_pg_base::pg::setting::{Int, Text};
 use sift_pg_base::pg_settings;
+use sift_pg_sys::pg::IsTransactionState;
 unsafe extern "C" fn plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
     crate::crt::dispatch::sift_dispatch_invalidate();
 }

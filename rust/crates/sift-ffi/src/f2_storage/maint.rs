@@ -8,6 +8,7 @@ pub(super) const MAINT_HOST: MaintHost = MaintHost {
     sift_f2_pace_reset: crate::sys::maint::pace_crash::sift_f2_pace_reset,
     sift_f2_step_budget: crate::sys::maint::pace_crash::sift_f2_step_budget,
     sift_maint_standby_blocks_tail: crate::sys::maint::pace_crash::sift_maint_standby_blocks_tail,
+    sift_maint_record_build: crate::sys::maint::runtime::sift_maint_record_build,
     sift_standby_safe_horizon: crate::sys::maint::pace_crash::sift_standby_safe_horizon,
     sift_maint_worker_budget_bytes: crate::sys::maint::pacer::sift_maint_worker_budget_bytes,
     sift_pacer_defer: crate::sys::maint::pacer::sift_pacer_defer,

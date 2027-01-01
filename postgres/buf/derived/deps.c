@@ -371,8 +371,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_api_shrink_blocked_by(void *p0, uint64 u0, uint64
 		(*out_p1) = (void *) sift_api_shrink_blocked_by(sift_fsm_shrink_block(p0, (Oid) u0));
 		(*out_u1) = sift_f2_maintenance_busy(p0);
 		(*out_u2) = sift_fsm_tail_blocks_fast(p0, (BlockNumber) (*out_u2), (BlockNumber) u3);)
-PG_LEAF(SiftStatus sift_pdl_pg_psprintf(void *p0, uint64 u0, uint64 u1, void **out_p1, SiftErrBuf *error), ErrorData  *e = p0;
-	(*out_p1) = psprintf("Format %u.%u derived index (unreadable ledger: %s: %s)", (unsigned) u0, (unsigned) u1, unpack_sql_state(e->sqlerrcode), e->detail && e->detail[0] ? e->detail : e->message);)
 PG_LEAF(
 	SiftStatus sift_pdl_pg_buf_file_create_file_set(void *p0, void *p1, void *p2, void *p3, void *p4, uint64 u0, uint64 u1, uint64 u2, SiftErrBuf *error),
 	SharedFileSet *files = p0;
@@ -441,7 +439,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_f2_gate(SiftErrBuf *error), if (!InterruptHoldoff
 PG_LEAF(SiftStatus sift_pdl_pg_buffer_is_valid(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = BufferIsValid(sift_struct_read_meta(p0));)
 PG_LEAF(SiftStatus sift_pdl_pg_palloc0(uint64 u0, uint64 u1, uint64 *out_u0, SiftErrBuf *error), *out_u0 = u0;
 		(*out_u0) = (uintptr_t) (u1 ? palloc0((Size) (*out_u0)) : palloc((Size) (*out_u0)));)
-PG_LEAF(SiftStatus sift_pdl_pg_uncommitted_guard_rethrow(void *p0, uint64 u0, SiftErrBuf *error), sift_uncommitted_guard_rethrow(p0, u0 != 0);)
 #ifdef SIFT_TESTING
 PG_LEAF(SiftStatus sift_pdl_pg_palloc_object(void *p0, void *p1, SiftErrBuf *error), {
 	MemoryContextCallback *cb = palloc_object(MemoryContextCallback);
@@ -610,8 +607,8 @@ uint64 sift_pdl_compact_globals(const void *p0) {
 }
 uint64 * sift_pdl_request_keys(void) { return &sift_derived_request_keys; }
 #endif
-#define sift_rs_tier_sql_clear_policy ((bool (*)(Oid relid)) sift_vtbl_f2_storage_host_pg[287])
-#define sift_rs_tier_sql_status ((void (*)(ReturnSetInfo *rsi)) sift_vtbl_f2_storage_host_pg[288])
+#define sift_rs_tier_sql_clear_policy ((bool (*)(Oid relid)) sift_vtbl_f2_storage_host_pg[251])
+#define sift_rs_tier_sql_status ((void (*)(ReturnSetInfo *rsi)) sift_vtbl_f2_storage_host_pg[252])
 SiftStatus sift_f2c_par_read_wide(SharedFileSet *fs, uint32 share, uint32 n, SiftExtent *dst, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY({
@@ -636,14 +633,12 @@ void sift_f2v_par_leader_ptrs(SiftParLeader *ldr, void **sh, void **pt) {
 	*sh = ldr->shared;
 	*pt = ldr->parts;
 }
-uint64 sift_f2c_derived_part_preagg_off(const SiftDerivedListPart *part) { return part->hdr.preagg_off; }
 uint16 sift_f2c_derived_view_nout(const SiftDerivedListBuildView *view) { return view->header.n_out; }
 void sift_f2c_derived_cubes_fields(const SiftPreaggPart *part, const void **c, const void **sk, int *nc) {
 	*c = part->cube;
 	*sk = part->sketches;
 	*nc = part->hdr.ncubes;
 }
-void *sift_f2c_hyb_derived_preagg(const SiftDerivedListPart *part) { return part->preagg; }
 void sift_f2c_hyb_copy_preagg_plan(SiftPreaggPlan *pa, const SiftPreaggPart *pp0, const SiftPreaggDecl *decl, int nc, bool extrema)
 {
 	pa->ncubes = pp0->hdr.ncubes;

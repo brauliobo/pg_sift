@@ -309,16 +309,6 @@ SIFT_DEFINE_CMP(sift_cmp_i64, int64_t)
 SIFT_DEFINE_CMP(sift_cmp_u64, uint64_t)
 SIFT_DEFINE_CMP(sift_cmp_u32, uint32_t)
 SIFT_DEFINE_CMP(sift_cmp_f64, double)
-static inline uint32_t
-sift_i64_sort_unique(int64_t *v, uint32_t n)
-{
-	uint32_t	m = 0;
-	qsort(v, n, sizeof(int64_t), sift_cmp_i64);
-	for (uint32_t i = 0; i < n; i++)
-		if (m == 0 || v[i] != v[m - 1])
-			v[m++] = v[i];
-	return m;
-}
 static inline int
 sift_f8_cmp(double a, double b)
 {

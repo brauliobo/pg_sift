@@ -48,10 +48,6 @@ use sift_pg_agg_plan::plan::order::tournament_abi::{
     sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step, sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_theta,
     sift_tourn_fits,
 };
-use sift_pg_agg_plan::plan::qual::adaptive::{
-    SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_dense, sift_afilt_granule_done, sift_afilt_init, sift_afilt_order,
-    sift_afilt_record, sift_afilt_sample_cpu, sift_afilt_skipped, sift_cost_class_ns,
-};
 
 // ============================================================================
 // Minimal C-host stubs for testing sift-ffi without PostgreSQL/SQLite
@@ -214,37 +210,30 @@ fn test_acc_wide_overflow_err_ffi() {
 }
 
 #[test]
-fn test_filter_adapt_ffi() {
-    assert_eq!(sift_cost_class_ns(0), 0.1);
-    assert_eq!(sift_cost_class_ns(8), 15.0);
-
+#[cfg(feature = "host-pg")]
+fn predicates_are_ordered_by_what_they_cost_and_drop() {
+    use sift_pg_base::abi::agg_types::SiftConjunctInit;
+    use sift_pg_f2_storage::storage::meta::adaptive::{ConjunctRun, SiftAdaptiveFilter};
     let init = [
         SiftConjunctInit { col: 1, barrier_group: 0, pass_prior: 0.9, cpu_ns_row: 3.0, io_bytes_row: 8.0 },
         SiftConjunctInit { col: 2, barrier_group: 0, pass_prior: 0.1, cpu_ns_row: 1.0, io_bytes_row: 4.0 },
         SiftConjunctInit { col: 3, barrier_group: 1, pass_prior: 0.05, cpu_ns_row: 0.5, io_bytes_row: 1.0 },
     ];
-    // SAFETY: integers, floats, booleans and nullable pointers only.
-    let mut af: SiftAdaptiveFilter = unsafe { common::zeroed() };
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe {
-        sift_afilt_init(&raw mut af, init.as_ptr(), 3, false);
-        let af = &mut af;
-        assert!(sift_afilt_sample_cpu(af));
-        assert!(sift_afilt_dense(af));
-        let ord = core::slice::from_raw_parts(sift_afilt_order(af), 3);
-        // Slot 1 beats slot 0 within non-raising segment [0..2); barrier slot 2 stays fixed at index 2.
-        assert_eq!(ord, &[1, 0, 2]);
-        for _ in 0..8 {
-            sift_afilt_record(af, 0, 1000, 10, 500.0, 1024, 1000);
-            sift_afilt_record(af, 1, 1000, 900, 2000.0, 4096, 1000);
-            sift_afilt_skipped(af, 2);
-            sift_afilt_granule_done(af, true);
-        }
-        let ord2 = core::slice::from_raw_parts(sift_afilt_order(af), 3);
-        assert_eq!(ord2, &[0, 1, 2]);
-        sift_host_free(af.order.cast());
-        sift_host_free(af.st.cast());
+    let mut order = SiftAdaptiveFilter::new(ptr::null_mut(), &init).unwrap();
+    assert!(order.samples_cpu());
+    assert!(order.is_dense());
+    // Slot 1 beats slot 0; slot 2 can raise and keeps its place.
+    assert_eq!(order.order(), &[1, 0, 2]);
+    let run =
+        |rows_out, cpu_ns, io_bytes| ConjunctRun { rows_in: 1000, rows_out, cpu_ns, io_bytes, granule_rows: 1000 };
+    for _ in 0..8 {
+        order.record(0, run(10, 500.0, 1024));
+        order.record(1, run(900, 2000.0, 4096));
+        order.skipped(2);
+        order.granule_done(true);
     }
+    assert_eq!(order.order(), &[0, 1, 2]);
+    assert_eq!(order.states()[2].total_skipped, 8);
 }
 
 #[test]

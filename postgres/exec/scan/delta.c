@@ -25,13 +25,13 @@
 #include "postgres/ffi.h"
 #include "postgres/callbacks/exec.h"
 static inline bool sift_f2_bridge_needs_tix(bool pending_deletes, const SiftTidBridge *br, bool tid_range) { return pending_deletes || br != NULL || tid_range; }
-#define sift_rs_store_invalidate ((void (*)(uint32 hv)) sift_vtbl_f2_storage_host_pg[283])
+#define sift_rs_store_invalidate ((void (*)(uint32 hv)) sift_vtbl_f2_storage_host_pg[247])
 extern uint64 sift_rs_store_oldest(void *ctx);
 extern bool sift_rs_store_evict_one(void *ctx);
-#define sift_rs_store_att_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[281])
-#define sift_rs_store_idx_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[282])
+#define sift_rs_store_att_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[245])
+#define sift_rs_store_idx_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[246])
 extern bool sift_rs_dict_has_dict32(Oid relid, bool is_table, int att);
-#define sift_rs_cd_remap_builds_take ((void (*)(int64 *misses_out, int64 *builds_out)) sift_vtbl_f2_storage_host_pg[266])
+#define sift_rs_cd_remap_builds_take ((void (*)(int64 *misses_out, int64 *builds_out)) sift_vtbl_f2_storage_host_pg[230])
 const SiftDictOps sift_f2_dict_ops = {.has_dict32 = sift_rs_dict_has_dict32};
 static const SiftCacheKind store_cache_kind = {"f2_store_cache", sift_rs_store_oldest, sift_rs_store_evict_one};
 static SiftF2Invalidator invalidators[16];
@@ -409,7 +409,7 @@ void sift_scan_pg_info(F2Scan *s, SiftScanPgInfo *out) {
 			   ((s->recheck_all) << 15) | ((s->survey) << 16) | ((s->possible) << 17) | ((s->compiled) << 18) |
 			   ((s->tid_range) << 19) | (sift_f2_scan_whole_parts(s) << 20) |
 			   ((s->keys.n_in_vals > 0 || s->keys.n > 1 || s->keys.hull.has_lo || s->keys.hull.has_hi) << 21) |
-			   ((s->bound != NULL && s->bound->active) << 22) | ((s->lf.af.granules_seen > 0) << 23) |
+			   ((s->bound != NULL && s->bound->active) << 22) | ((s->order.granules_seen > 0) << 23) |
 			   (sift_f2_frontier_ready(s) << 24);
 	*out = (SiftScanPgInfo){
 		.p = {s->cx,
@@ -441,7 +441,7 @@ void sift_scan_pg_info(F2Scan *s, SiftScanPgInfo *out) {
 			  &s->keys,
 			  &s->time,
 			  &s->keyplan,
-			  &s->lf.af,
+			  &s->order,
 			  (void *) s->gran_sink,
 			  s->gran_arg},
 		.n = {s->npreds, s->nret, s->nsink_leaves, s->nskip_gens, s->nzones, s->ndyn_preds, s->bound_sink_leaf},
@@ -493,13 +493,13 @@ SiftStatus sift_scan_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, boo
 			sift_f2_scan_sort_put(s, schema, tid, maybe, views, row);
 	);
 }
-SiftStatus sift_scan_bind_filter(F2Scan *s, SiftCfiltPred *preds, bool *valid, const SiftConjunctInit *init, SiftErrBuf *err)
+SiftStatus sift_scan_bind_filter(F2Scan *s, SiftCfiltPred *preds, bool *valid, const SiftAdaptiveFilter *order, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
 		s->cf = preds;
 		s->cf_ok = valid;
 		s->psets = sift_f2_pred_sets_new(s->cx, s->npreds);
-		sift_lf_init(&s->lf, &sift_f2_granule_filter_ops, NULL, init, s->npreds, false);
+		s->order = *order;
 		s->compiled = true;
 	);
 }

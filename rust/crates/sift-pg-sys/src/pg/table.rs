@@ -140,6 +140,14 @@ pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attribute: c_int) {
     }
 }
 
+/// # Safety
+/// `slot` must be live. Can raise an error.
+#[inline]
+pub unsafe fn ExecMaterializeSlot(slot: *mut TupleTableSlot) {
+    // SAFETY: the caller passes a live slot, and every kind of slot has this function.
+    unsafe { (*(*slot).tts_ops).materialize.unwrap_unchecked()(slot) }
+}
+
 // SAFETY: every pointer must address a live object of its type. All of them can raise an error.
 unsafe extern "C-unwind" {
     #[link_name = "sift_shim_index_fetch_begin"]
@@ -179,4 +187,85 @@ unsafe extern "C-unwind" {
         length: i32,
         slice: *mut varlena,
     );
+    #[link_name = "sift_shim_tuple_xmin"]
+    pub fn HeapTupleHeaderGetXmin(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId;
+    #[link_name = "sift_shim_tuple_update_xid"]
+    pub fn HeapTupleHeaderGetUpdateXid(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId;
+    #[link_name = "sift_shim_xmax_is_locked_only"]
+    pub fn HEAP_XMAX_IS_LOCKED_ONLY(infomask: u16) -> bool;
+    #[link_name = "sift_shim_index_build_scan"]
+    pub fn table_index_build_scan(
+        table: Relation,
+        index: Relation,
+        info: *mut super::IndexInfo,
+        progress: bool,
+        callback: super::IndexBuildCallback,
+        state: *mut ::core::ffi::c_void,
+        scan: TableScanDesc,
+    ) -> f64;
+    #[link_name = "sift_shim_relation_estimate_size"]
+    pub fn table_relation_estimate_size(
+        rel: Relation,
+        pages: *mut super::BlockNumber,
+        tuples: *mut f64,
+        visible: *mut f64,
+    );
+    #[link_name = "sift_shim_tuple_raw_xmin"]
+    pub fn HeapTupleHeaderGetRawXmin(tuple: *mut super::HeapTupleHeaderData) -> super::TransactionId;
+    #[link_name = "sift_shim_tuple_xmin_frozen"]
+    pub fn HeapTupleHeaderXminFrozen(tuple: *mut super::HeapTupleHeaderData) -> bool;
+    #[link_name = "sift_shim_tuple_is_heap_only"]
+    pub fn HeapTupleIsHeapOnly(tuple: super::HeapTuple) -> bool;
+    #[link_name = "sift_shim_beginscan_tidrange"]
+    pub fn table_beginscan_tidrange(
+        rel: Relation,
+        snapshot: Snapshot,
+        low: ItemPointer,
+        high: ItemPointer,
+    ) -> TableScanDesc;
+    #[link_name = "sift_shim_rescan_tidrange"]
+    pub fn table_rescan_tidrange(scan: TableScanDesc, low: ItemPointer, high: ItemPointer);
+    #[link_name = "sift_shim_getnextslot_tidrange"]
+    pub fn table_scan_getnextslot_tidrange(
+        scan: TableScanDesc,
+        direction: super::ScanDirection,
+        slot: *mut TupleTableSlot,
+    ) -> bool;
+    #[link_name = "sift_shim_file_read"]
+    pub fn FileRead(
+        file: super::File,
+        buffer: *mut ::core::ffi::c_void,
+        amount: usize,
+        offset: i64,
+        wait: u32,
+    ) -> isize;
+    #[link_name = "sift_shim_file_write"]
+    pub fn FileWrite(
+        file: super::File,
+        buffer: *const ::core::ffi::c_void,
+        amount: usize,
+        offset: i64,
+        wait: u32,
+    ) -> isize;
+    #[link_name = "sift_shim_tupdesc_finalize"]
+    pub fn TupleDescFinalize(desc: super::TupleDesc);
+    #[link_name = "sift_shim_parallel_workers"]
+    pub fn RelationGetParallelWorkers(rel: Relation, fallback: ::core::ffi::c_int) -> ::core::ffi::c_int;
+    #[link_name = "sift_shim_per_tuple_context"]
+    pub fn GetPerTupleExprContext(estate: *mut super::EState) -> *mut super::ExprContext;
+}
+
+/// The delay point of a vacuum, which is told about ANALYZE only since 18.
+///
+/// # Safety
+/// Must be called in a backend. Can raise an error.
+#[inline(always)]
+pub unsafe fn vacuum_delay() {
+    // SAFETY: the caller is in a backend.
+    unsafe {
+        #[cfg(feature = "pg17")]
+        super::vacuum_delay_point();
+        #[cfg(not(feature = "pg17"))]
+        super::vacuum_delay_point(false);
+    }
 }

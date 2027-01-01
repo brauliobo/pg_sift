@@ -382,7 +382,7 @@ pub fn sift_f2_pace_reset() {
     });
 }
 fn pace_should_yield() -> bool {
-    let in_par = maintenance_reads::is_in_parallel_mode();
+    let in_par = sift_pg_sys::pg::IsInParallelMode();
     let par_p = PACE.with(|p| p.borrow().par_paced);
     sift_maint_step_lock_waiter()
         || (!in_par && sift_maint_step_cap_yield())
@@ -390,7 +390,7 @@ fn pace_should_yield() -> bool {
 }
 fn reload_pending() -> Result<(), sift_host::SiftError> {
     let reload = maintenance_reads::config_reload_pending() != 0;
-    let in_par = maintenance_reads::is_in_parallel_mode();
+    let in_par = sift_pg_sys::pg::IsInParallelMode();
     let is_bgworker = maintenance_reads::my_backend_type() == BackendType::B_BG_WORKER;
     let is_av = maintenance_reads::am_auto_vacuum_worker_process() != 0;
     if reload && !in_par && (is_bgworker || is_av) {

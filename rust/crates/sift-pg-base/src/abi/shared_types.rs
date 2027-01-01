@@ -143,20 +143,14 @@ pub struct CSiftStreamReader {
     pub bas: *mut c_void,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct DListHead {
-    pub head: DListNode,
-}
+#[cfg(feature = "host-pg")]
+use sift_pg_sys::pg::{dlist_head, dlist_node};
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct DListNode {
-    pub prev: *mut DListNode,
-    pub next: *mut DListNode,
-}
+#[cfg(feature = "host-pg")]
+crate::from_zeros!(sift_pg_sys::pg::HASHCTL);
 
 /// Keyed LRU backend cache (`src/core/runtime.h` `SiftCacheLru`).
+#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftCacheLru {
@@ -170,13 +164,14 @@ pub struct SiftCacheLru {
     pub kind: *const c_void,
     pub cx: *mut HostMemCtx,
     pub htab: *mut c_void,
-    pub lru: DListHead,
+    pub lru: dlist_head,
 }
 
+#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftCacheLruNode {
-    pub lru: DListNode,
+    pub lru: dlist_node,
     pub used: u64,
 }
 

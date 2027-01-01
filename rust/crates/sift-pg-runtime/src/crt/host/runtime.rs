@@ -29,7 +29,7 @@ const XSTAT_RUNNING: i32 = 5;
 pub(crate) fn sift_r3_host_xid_mvcc_status(xid: u32, snap: &HostSnap, has_own_xid: bool) -> i32 {
     // SAFETY: lookups by a transaction id in a live snapshot.
     unsafe {
-        if has_own_xid && super::pg_syms::TransactionIdIsCurrentTransactionId(xid) {
+        if has_own_xid && sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid) {
             XSTAT_SELF
         } else if super::pg_syms::XidInMVCCSnapshot(xid, ptr::from_ref(snap).cast_mut().cast()) {
             XSTAT_NOT_SEEN

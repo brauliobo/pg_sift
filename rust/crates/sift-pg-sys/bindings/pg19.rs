@@ -39,7 +39,7 @@ opaque!(
     FdwRoutine,
     GenericCosts,
     GenericXLogState,
-    HASHCTL,
+    HASHHDR,
     HASH_SEQ_STATUS,
     IndexArrayKeyInfo,
     JitContext,
@@ -59,7 +59,6 @@ opaque!(
     PGSemaphoreData,
     PROCLOCK,
     ParallelIndexScanDescData,
-    ParallelWorkerInfo,
     ParamExecData,
     ParseState,
     PartitionBoundInfoData,
@@ -81,7 +80,6 @@ opaque!(
     ResultRelInfo,
     RowSecurityDesc,
     RuleLock,
-    SharedFileSet,
     SharedInvalidationMessage,
     SharedJitInstrumentation,
     Sharedsort,
@@ -3236,6 +3234,39 @@ pub struct IndexTupleData {
     pub t_info: ::core::ffi::c_ushort,
 }
 pub type IndexTuple = *mut IndexTupleData;
+pub type HashValueFunc =
+    ::core::option::Option<unsafe extern "C-unwind" fn(key: *const ::core::ffi::c_void, keysize: Size) -> uint32>;
+pub type HashCompareFunc = ::core::option::Option<
+    unsafe extern "C-unwind" fn(
+        key1: *const ::core::ffi::c_void,
+        key2: *const ::core::ffi::c_void,
+        keysize: Size,
+    ) -> ::core::ffi::c_int,
+>;
+pub type HashCopyFunc = ::core::option::Option<
+    unsafe extern "C-unwind" fn(
+        dest: *mut ::core::ffi::c_void,
+        src: *const ::core::ffi::c_void,
+        keysize: Size,
+    ) -> *mut ::core::ffi::c_void,
+>;
+pub type HashAllocFunc = ::core::option::Option<
+    unsafe extern "C-unwind" fn(request: Size, alloc_arg: *mut ::core::ffi::c_void) -> *mut ::core::ffi::c_void,
+>;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct HASHCTL {
+    pub num_partitions: int64,
+    pub keysize: Size,
+    pub entrysize: Size,
+    pub hash: HashValueFunc,
+    pub match_: HashCompareFunc,
+    pub keycopy: HashCopyFunc,
+    pub alloc: HashAllocFunc,
+    pub alloc_arg: *mut ::core::ffi::c_void,
+    pub hcxt: MemoryContext,
+    pub hctl: *mut HASHHDR,
+}
 impl HASHACTION {
     pub const HASH_FIND: HASHACTION = HASHACTION(0);
     pub const HASH_ENTER: HASHACTION = HASHACTION(1);
@@ -3474,6 +3505,20 @@ pub struct TupleTableSlotOps {
     pub copy_heap_tuple: ::core::option::Option<unsafe extern "C-unwind" fn(slot: *mut TupleTableSlot) -> HeapTuple>,
     pub copy_minimal_tuple:
         ::core::option::Option<unsafe extern "C-unwind" fn(slot: *mut TupleTableSlot, extra: Size) -> MinimalTuple>,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct HeapTupleTableSlot {
+    pub base: TupleTableSlot,
+    pub tuple: HeapTuple,
+    pub off: uint32,
+    pub tupdata: HeapTupleData,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct BufferHeapTupleTableSlot {
+    pub base: HeapTupleTableSlot,
+    pub buffer: Buffer,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -3855,10 +3900,18 @@ pub struct BackgroundWorkerHandle {
 pub struct shm_mq {
     _unused: [u8; 0],
 }
-impl shm_mq_result {}
+impl shm_mq_result {
+    pub const SHM_MQ_SUCCESS: shm_mq_result = shm_mq_result(0);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct shm_mq_result(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ParallelWorkerInfo {
+    pub bgwhandle: *mut BackgroundWorkerHandle,
+    pub error_mqh: *mut shm_mq_handle,
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ParallelContext {
@@ -5439,7 +5492,9 @@ pub type object_access_hook_type = ::core::option::Option<
         arg: *mut ::core::ffi::c_void,
     ),
 >;
-impl AclMaskHow {}
+impl AclMaskHow {
+    pub const ACLMASK_ANY: AclMaskHow = AclMaskHow(1);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct AclMaskHow(pub ::core::ffi::c_uint);
@@ -5608,7 +5663,9 @@ impl ExplainSerializeOption {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ExplainSerializeOption(pub ::core::ffi::c_uint);
-impl ExplainFormat {}
+impl ExplainFormat {
+    pub const EXPLAIN_FORMAT_TEXT: ExplainFormat = ExplainFormat(0);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ExplainFormat(pub ::core::ffi::c_uint);
@@ -6248,6 +6305,12 @@ pub struct PROC_HDR {
     pub spins_per_delay: ::core::ffi::c_int,
     pub startupBufferPinWaitBufId: ::core::ffi::c_int,
 }
+#[repr(C)]
+pub struct SharedFileSet {
+    pub fs: FileSet,
+    pub mutex: slock_t,
+    pub refcnt: ::core::ffi::c_int,
+}
 impl GucContext {
     pub const PGC_SIGHUP: GucContext = GucContext(2);
     pub const PGC_SUSET: GucContext = GucContext(5);
@@ -6600,6 +6663,7 @@ pub struct GlobalVisState {
 }
 unsafe extern "C-unwind" {
     pub fn pg_usleep(microsec: ::core::ffi::c_long);
+    pub fn pg_strerror(errnum: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;
     pub fn qsort_arg(
         base: *mut ::core::ffi::c_void,
         nel: usize,
@@ -6654,6 +6718,8 @@ unsafe extern "C-unwind" {
     pub fn pstrdup(in_: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;
     pub fn pnstrdup(in_: *const ::core::ffi::c_char, len: Size) -> *mut ::core::ffi::c_char;
     pub fn psprintf(fmt: *const ::core::ffi::c_char, ...) -> *mut ::core::ffi::c_char;
+    pub fn HeapTupleHeaderGetCmin(tup: *const HeapTupleHeaderData) -> CommandId;
+    pub fn HeapTupleHeaderGetCmax(tup: *const HeapTupleHeaderData) -> CommandId;
     pub fn fmgr_info(functionId: Oid, finfo: *mut FmgrInfo);
     pub fn fmgr_info_cxt(functionId: Oid, finfo: *mut FmgrInfo, mcxt: MemoryContext);
     pub fn fmgr_info_copy(dstinfo: *mut FmgrInfo, srcinfo: *mut FmgrInfo, destcxt: MemoryContext);
@@ -6715,6 +6781,16 @@ unsafe extern "C-unwind" {
     pub fn index_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn try_index_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn index_close(relation: Relation, lockmode: LOCKMODE);
+    pub fn index_insert(
+        indexRelation: Relation,
+        values: *mut Datum,
+        isnull: *mut bool,
+        heap_t_ctid: ItemPointer,
+        heapRelation: Relation,
+        checkUnique: IndexUniqueCheck,
+        indexUnchanged: bool,
+        indexInfo: *mut IndexInfo,
+    ) -> bool;
     pub fn index_beginscan(
         heapRelation: Relation,
         indexRelation: Relation,
@@ -6901,18 +6977,19 @@ unsafe extern "C-unwind" {
     pub fn PushActiveSnapshot(snapshot: Snapshot);
     pub fn PopActiveSnapshot();
     pub fn GetActiveSnapshot() -> Snapshot;
-    pub fn ActiveSnapshotSet() -> bool;
+    pub safe fn ActiveSnapshotSet() -> bool;
     pub fn RegisterSnapshot(snapshot: Snapshot) -> Snapshot;
     pub fn UnregisterSnapshot(snapshot: Snapshot);
     pub fn GlobalVisCheckRemovableXid(rel: Relation, xid: TransactionId) -> bool;
     pub fn GlobalVisCheckRemovableFullXid(rel: Relation, fxid: FullTransactionId) -> bool;
     pub fn XidInMVCCSnapshot(xid: TransactionId, snapshot: Snapshot) -> bool;
-    pub fn HistoricSnapshotActive() -> bool;
+    pub safe fn HistoricSnapshotActive() -> bool;
     pub fn EstimateSnapshotSpace(snapshot: Snapshot) -> Size;
     pub fn SerializeSnapshot(snapshot: Snapshot, start_address: *mut ::core::ffi::c_char);
     pub fn RestoreSnapshot(start_address: *mut ::core::ffi::c_char) -> Snapshot;
     pub static mut NBuffers: ::core::ffi::c_int;
     pub static mut effective_io_concurrency: ::core::ffi::c_int;
+    pub static mut io_combine_limit: ::core::ffi::c_int;
     pub static mut BufferBlocks: *mut ::core::ffi::c_char;
     pub static mut LocalBufferBlockPointers: *mut Block;
     pub fn PrefetchBuffer(reln: Relation, forkNum: ForkNumber, blockNum: BlockNumber) -> PrefetchBufferResult;
@@ -7036,7 +7113,17 @@ unsafe extern "C-unwind" {
     pub fn dsm_find_mapping(handle: dsm_handle) -> *mut dsm_segment;
     pub fn dsm_segment_address(seg: *mut dsm_segment) -> *mut ::core::ffi::c_void;
     pub fn dsm_segment_handle(seg: *mut dsm_segment) -> dsm_handle;
+    pub fn dsa_create_in_place_ext(
+        place: *mut ::core::ffi::c_void,
+        size: usize,
+        tranche_id: ::core::ffi::c_int,
+        segment: *mut dsm_segment,
+        init_segment_size: usize,
+        max_segment_size: usize,
+    ) -> *mut dsa_area;
+    pub fn dsa_attach_in_place(place: *mut ::core::ffi::c_void, segment: *mut dsm_segment) -> *mut dsa_area;
     pub fn dsa_detach(area: *mut dsa_area);
+    pub fn dsa_minimum_size() -> usize;
     pub fn dsa_allocate_extended(area: *mut dsa_area, size: usize, flags: ::core::ffi::c_int) -> dsa_pointer;
     pub fn dsa_free(area: *mut dsa_area, dp: dsa_pointer);
     pub fn dsa_get_address(area: *mut dsa_area, dp: dsa_pointer) -> *mut ::core::ffi::c_void;
@@ -7051,27 +7138,30 @@ unsafe extern "C-unwind" {
     pub static mut XactReadOnly: bool;
     pub static mut CheckXidAlive: TransactionId;
     pub static mut bsysscan: bool;
-    pub fn IsTransactionState() -> bool;
+    pub safe fn IsTransactionState() -> bool;
     pub fn GetTopTransactionId() -> TransactionId;
-    pub fn GetTopTransactionIdIfAny() -> TransactionId;
+    pub safe fn GetTopTransactionIdIfAny() -> TransactionId;
     pub fn GetCurrentTransactionId() -> TransactionId;
-    pub fn GetCurrentSubTransactionId() -> SubTransactionId;
+    pub safe fn GetCurrentSubTransactionId() -> SubTransactionId;
     pub fn GetTopFullTransactionId() -> FullTransactionId;
-    pub fn GetTopFullTransactionIdIfAny() -> FullTransactionId;
+    pub safe fn GetTopFullTransactionIdIfAny() -> FullTransactionId;
     pub fn GetCurrentCommandId(used: bool) -> CommandId;
-    pub fn GetCurrentStatementStartTimestamp() -> TimestampTz;
-    pub fn SetCurrentStatementStartTimestamp();
-    pub fn GetCurrentTransactionNestLevel() -> ::core::ffi::c_int;
-    pub fn TransactionIdIsCurrentTransactionId(xid: TransactionId) -> bool;
+    pub safe fn GetCurrentStatementStartTimestamp() -> TimestampTz;
+    pub safe fn SetCurrentStatementStartTimestamp();
+    pub safe fn GetCurrentTransactionNestLevel() -> ::core::ffi::c_int;
+    pub safe fn TransactionIdIsCurrentTransactionId(xid: TransactionId) -> bool;
     pub fn CommandCounterIncrement();
     pub fn StartTransactionCommand();
     pub fn CommitTransactionCommand();
     pub fn AbortCurrentTransaction();
+    pub fn BeginInternalSubTransaction(name: *const ::core::ffi::c_char);
+    pub fn ReleaseCurrentSubTransaction();
+    pub fn RollbackAndReleaseCurrentSubTransaction();
     pub fn RegisterXactCallback(callback: XactCallback, arg: *mut ::core::ffi::c_void);
     pub fn RegisterSubXactCallback(callback: SubXactCallback, arg: *mut ::core::ffi::c_void);
     pub fn EnterParallelMode();
     pub fn ExitParallelMode();
-    pub fn IsInParallelMode() -> bool;
+    pub safe fn IsInParallelMode() -> bool;
     pub static TTSOpsVirtual: TupleTableSlotOps;
     pub static TTSOpsHeapTuple: TupleTableSlotOps;
     pub static TTSOpsMinimalTuple: TupleTableSlotOps;
@@ -7086,6 +7176,7 @@ unsafe extern "C-unwind" {
     ) -> *mut TupleTableSlot;
     pub fn ExecStoreVirtualTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
     pub fn ExecStoreAllNullTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
+    pub fn ExecFetchSlotHeapTuple(slot: *mut TupleTableSlot, materialize: bool, shouldFree: *mut bool) -> HeapTuple;
     pub fn slot_getsomeattrs_int(slot: *mut TupleTableSlot, attnum: ::core::ffi::c_int);
     pub fn read_stream_begin_relation(
         flags: ::core::ffi::c_int,
@@ -7100,7 +7191,7 @@ unsafe extern "C-unwind" {
     pub fn read_stream_end(stream: *mut ReadStream);
     pub static mut default_table_access_method: *mut ::core::ffi::c_char;
     pub fn table_slot_create(relation: Relation, reglist: *mut *mut List) -> *mut TupleTableSlot;
-    pub fn GetHeapamTableAmRoutine() -> *const TableAmRoutine;
+    pub safe fn GetHeapamTableAmRoutine() -> *const TableAmRoutine;
     pub fn shm_toc_allocate(toc: *mut shm_toc, nbytes: Size) -> *mut ::core::ffi::c_void;
     pub fn shm_toc_insert(toc: *mut shm_toc, key: uint64, address: *mut ::core::ffi::c_void);
     pub fn shm_toc_lookup(toc: *mut shm_toc, key: uint64, noError: bool) -> *mut ::core::ffi::c_void;
@@ -7112,6 +7203,7 @@ unsafe extern "C-unwind" {
         userbuf: *mut Buffer,
         keep_buf: bool,
     ) -> bool;
+    pub fn heap_get_root_tuples(page: Page, root_offsets: *mut OffsetNumber);
     pub fn GetOldestMultiXactId() -> MultiXactId;
     pub fn btree_mask(pagedata: *mut ::core::ffi::c_char, blkno: BlockNumber);
     pub fn RegisterBackgroundWorker(worker: *mut BackgroundWorker);
@@ -7401,6 +7493,7 @@ unsafe extern "C-unwind" {
         oldRelId: Oid,
         arg: *mut ::core::ffi::c_void,
     );
+    pub fn PrepareTempTablespaces();
     pub fn TidStoreCreateLocal(max_bytes: usize, insert_only: bool) -> *mut TidStore;
     pub fn TidStoreDestroy(ts: *mut TidStore);
     pub fn TidStoreSetBlockOffsets(
@@ -7503,7 +7596,7 @@ unsafe extern "C-unwind" {
         len: ::core::ffi::c_int,
         limit: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
-    pub fn GetDatabaseEncoding() -> ::core::ffi::c_int;
+    pub safe fn GetDatabaseEncoding() -> ::core::ffi::c_int;
     pub fn pg_verifymbstr(mbstr: *const ::core::ffi::c_char, len: ::core::ffi::c_int, noError: bool) -> bool;
     pub static mut InterruptPending: sig_atomic_t;
     pub static mut QueryCancelPending: sig_atomic_t;
@@ -7515,9 +7608,11 @@ unsafe extern "C-unwind" {
     pub static mut IsBinaryUpgrade: bool;
     pub static mut DataDir: *mut ::core::ffi::c_char;
     pub static mut MaxBackends: ::core::ffi::c_int;
+    pub static mut MaxConnections: ::core::ffi::c_int;
     pub static mut max_worker_processes: ::core::ffi::c_int;
     pub static mut max_parallel_workers: ::core::ffi::c_int;
     pub static mut MyProcPid: ::core::ffi::c_int;
+    pub static mut MyStartTimestamp: TimestampTz;
     pub static mut MyLatch: *mut Latch;
     pub static mut MyDatabaseId: Oid;
     pub static mut MyDatabaseTableSpace: Oid;
@@ -7530,10 +7625,11 @@ unsafe extern "C-unwind" {
     pub fn PreventCommandIfReadOnly(cmdname: *const ::core::ffi::c_char);
     pub fn PreventCommandDuringRecovery(cmdname: *const ::core::ffi::c_char);
     pub static mut MyBackendType: BackendType;
-    pub fn GetUserId() -> Oid;
-    pub fn GetOuterUserId() -> Oid;
+    pub safe fn GetUserId() -> Oid;
+    pub safe fn GetOuterUserId() -> Oid;
+    pub safe fn GetSessionUserId() -> Oid;
     pub fn superuser() -> bool;
-    pub fn get_hash_memory_limit() -> usize;
+    pub safe fn get_hash_memory_limit() -> usize;
     pub fn RegisterCustomScanMethods(methods: *const CustomScanMethods);
     pub fn makeVar(
         varno: ::core::ffi::c_int,
@@ -7711,7 +7807,7 @@ unsafe extern "C-unwind" {
     pub static mut cpu_operator_cost: f64;
     pub static mut parallel_tuple_cost: f64;
     pub static mut parallel_setup_cost: f64;
-    pub fn clamp_row_est(nrows: f64) -> f64;
+    pub safe fn clamp_row_est(nrows: f64) -> f64;
     pub static mut debug_parallel_query: ::core::ffi::c_int;
     pub static mut parallel_leader_participation: bool;
     pub fn planner(
@@ -7832,6 +7928,13 @@ unsafe extern "C-unwind" {
     pub fn make_pathkeys_for_sortclauses(root: *mut PlannerInfo, sortclauses: *mut List, tlist: *mut List)
     -> *mut List;
     pub fn has_useful_pathkeys(root: *mut PlannerInfo, rel: *mut RelOptInfo) -> bool;
+    pub fn estimate_rel_size(
+        rel: Relation,
+        attr_widths: *mut int32,
+        pages: *mut BlockNumber,
+        tuples: *mut f64,
+        allvisfrac: *mut f64,
+    );
     pub fn create_plan(root: *mut PlannerInfo, best_path: *mut Path) -> *mut Plan;
     pub fn record_plan_function_dependency(root: *mut PlannerInfo, funcid: Oid);
     pub static mut planner_hook: planner_hook_type;
@@ -7943,6 +8046,7 @@ unsafe extern "C-unwind" {
     pub fn pgstat_count_heap_update(rel: Relation, hot: bool, newpage: bool);
     pub fn pgstat_count_heap_delete(rel: Relation);
     pub fn pgstat_fetch_stat_tabentry(relid: Oid) -> *mut PgStat_StatTabEntry;
+    pub static mut autovacuum_work_mem: ::core::ffi::c_int;
     pub static mut autovacuum_freeze_max_age: ::core::ffi::c_int;
     pub static mut ConfigReloadPending: sig_atomic_t;
     pub fn SignalHandlerForConfigReload(postgres_signal_arg: ::core::ffi::c_int, pg_siginfo: *const pg_signal_info);
@@ -7971,8 +8075,8 @@ unsafe extern "C-unwind" {
         errbuf: *mut ::core::ffi::c_char,
         errbuf_size: usize,
     ) -> usize;
-    pub fn GetCurrentTimestamp() -> TimestampTz;
-    pub fn TimestampDifferenceExceeds(
+    pub safe fn GetCurrentTimestamp() -> TimestampTz;
+    pub safe fn TimestampDifferenceExceeds(
         start_time: TimestampTz,
         stop_time: TimestampTz,
         msec: ::core::ffi::c_int,
@@ -8009,6 +8113,7 @@ unsafe extern "C-unwind" {
         values: *const Datum,
         isnull: *const bool,
     );
+    pub fn tuplestore_in_memory(state: *mut Tuplestorestate) -> bool;
     pub fn tuplestore_gettupleslot(
         state: *mut Tuplestorestate,
         forward: bool,
@@ -8042,6 +8147,9 @@ unsafe extern "C-unwind" {
     pub fn BarrierArriveAndWait(barrier: *mut Barrier, wait_event_info: uint32) -> bool;
     pub fn BarrierAttach(barrier: *mut Barrier) -> ::core::ffi::c_int;
     pub fn BarrierDetach(barrier: *mut Barrier) -> bool;
+    pub static mut max_safe_fds: ::core::ffi::c_int;
+    pub fn OpenTemporaryFile(interXact: bool) -> File;
+    pub fn FileClose(file: File);
     pub fn ReadDir(dir: *mut DIR, dirname: *const ::core::ffi::c_char) -> *mut dirent;
     pub fn AcquireExternalFD() -> bool;
     pub fn ReleaseExternalFD();
@@ -8692,9 +8800,13 @@ pub const GUC_NOT_IN_SAMPLE: i32 = 128;
 pub const GUC_NO_SHOW_ALL: i32 = 4;
 pub const GUC_UNIT_KB: i32 = 16777216;
 pub const GUC_UNIT_MB: i32 = 67108864;
+pub const HASH_BLOBS: i32 = 32;
+pub const HASH_CONTEXT: i32 = 1024;
+pub const HASH_ELEM: i32 = 8;
 pub const HEAP_HASNULL: i32 = 1;
 pub const HEAP_NATTS_MASK: i32 = 2047;
 pub const HEAP_TABLE_AM_OID: Oid = 2;
+pub const HEAP_XMAX_INVALID: i32 = 2048;
 pub const INDEX_MAX_KEYS: i32 = 32;
 pub const INDEX_VAR: i32 = -3;
 pub const INETOID: Oid = 869;
@@ -8875,6 +8987,8 @@ pub const VISIBILITYMAP_ALL_FROZEN: i32 = 2;
 pub const VISIBILITYMAP_ALL_VISIBLE: i32 = 1;
 pub const VISIBILITYMAP_VALID_BITS: i32 = 3;
 pub const WAIT_EVENT_PARALLEL_FINISH: i32 = 134217768;
+pub const WAIT_EVENT_BUFFILE_READ: i32 = 167772166;
+pub const WAIT_EVENT_BUFFILE_WRITE: i32 = 167772168;
 pub const WAL_LEVEL_REPLICA: i32 = 1;
 pub const WARNING: i32 = 19;
 pub const WJB_BEGIN_ARRAY: i32 = 4;
@@ -9024,6 +9138,7 @@ layout!(varattrib_4b__bindgen_ty_1, 4, 4, [va_header 0, va_data 4]);
 layout!(varattrib_1b, 1, 1, [va_header 0, va_data 1]);
 layout!(varattrib_1b_e, 2, 1, [va_header 0, va_tag 1, va_data 2]);
 layout!(IndexTupleData, 8, 2, [t_tid 0, t_info 6]);
+layout!(HASHCTL, 80, 8, [num_partitions 0, keysize 8, entrysize 16, hash 24, match_ 32, keycopy 40, alloc 48, alloc_arg 56, hcxt 64, hctl 72]);
 layout!(SharedInvalRelcacheMsg, 12, 4, [id 0, dbId 4, relId 8]);
 layout!(HeapTupleFields__bindgen_ty_1, 4, 4, [t_cid 0, t_xvac 0]);
 layout!(HeapTupleFields, 12, 4, [t_xmin 0, t_xmax 4, t_field3 8]);
@@ -9044,6 +9159,8 @@ layout!(IndexScanDescData, 160, 8, [heapRelation 0, indexRelation 8, xs_snapshot
 layout!(SysScanDescData, 48, 8, [heap_rel 0, irel 8, scan 16, iscan 24, snapshot 32, slot 40]);
 layout!(TupleTableSlot, 72, 8, [type_ 0, tts_flags 4, tts_nvalid 6, tts_ops 8, tts_tupleDescriptor 16, tts_values 24, tts_isnull 32, tts_first_nonguaranteed 40, tts_mcxt 48, tts_tid 56, tts_tableOid 64]);
 layout!(TupleTableSlotOps, 104, 8, [base_slot_size 0, init 8, release 16, clear 24, getsomeattrs 32, getsysattr 40, is_current_xact_tuple 48, materialize 56, copyslot 64, get_heap_tuple 72, get_minimal_tuple 80, copy_heap_tuple 88, copy_minimal_tuple 96]);
+layout!(HeapTupleTableSlot, 112, 8, [base 0, tuple 72, off 80, tupdata 88]);
+layout!(BufferHeapTupleTableSlot, 120, 8, [base 0, buffer 112]);
 layout!(TM_FailureData, 20, 4, [ctid 0, xmax 8, cmax 12, traversed 16]);
 layout!(TM_IndexDelete, 8, 2, [tid 0, id 6]);
 layout!(TM_IndexStatus, 6, 2, [idxoffnum 0, knowndeletable 2, promising 3, freespace 4]);
@@ -9052,6 +9169,7 @@ layout!(TableAmRoutine, 360, 8, [type_ 0, slot_callbacks 8, scan_begin 16, scan_
 layout!(shm_toc_estimator, 16, 8, [space_for_chunks 0, number_of_keys 8]);
 layout!(MultiXactMember, 8, 4, [xid 0, status 4]);
 layout!(BackgroundWorker, 1472, 8, [bgw_name 0, bgw_type 96, bgw_flags 192, bgw_start_time 196, bgw_restart_time 200, bgw_library_name 204, bgw_function_name 1228, bgw_main_arg 1328, bgw_extra 1336, bgw_notify_pid 1464]);
+layout!(ParallelWorkerInfo, 16, 8, [bgwhandle 0, error_mqh 8]);
 layout!(ParallelContext, 120, 8, [node 0, subid 16, nworkers 20, nworkers_to_launch 24, nworkers_launched 28, library_name 32, function_name 40, error_context_stack 48, estimator 56, seg 72, private_memory 80, toc 88, worker 96, nknown_attached_workers 104, known_attached_workers 112]);
 layout!(relopt_parse_elt, 16, 8, [optname 0, opttype 8, offset 12]);
 layout!(ParamExternData, 16, 8, [value 0, isnull 8, pflags 10, ptype 12]);
@@ -9197,6 +9315,7 @@ layout!(XidCache, 256, 4, [xids 0]);
 layout!(PGPROC__bindgen_ty_1, 8, 4, [procNumber 0, lxid 4]);
 layout!(PGPROC, 896, 128, [procgloballist 0, freeProcsLink 8, pid 24, backendType 28, databaseId 32, roleId 36, tempNamespaceId 40, pgxactoff 44, statusFlags 48, vxid 52, xid 60, xmin 64, subxidStatus 68, subxids 72, procLatch 328, sem 344, delayChkptFlags 352, pendingRecoveryConflicts 356, lwWaiting 360, lwWaitMode 361, lwWaitLink 364, cvWaitLink 372, lockGroupLeader 384, lockGroupMembers 392, lockGroupLink 408, waitLock 424, waitLink 432, waitProcLock 448, waitLockMode 456, heldLocks 460, waitStart 464, waitStatus 472, myProcLocks 480, fpInfoLock 736, fpLockBits 752, fpRelId 760, fpVXIDLock 768, fpLocalTransactionId 772, waitLSN 776, syncRepState 784, syncRepLinks 792, procArrayGroupMember 808, procArrayGroupNext 812, procArrayGroupMemberXid 816, clogGroupMember 820, clogGroupNext 824, clogGroupMemberXid 828, clogGroupMemberXidStatus 832, clogGroupMemberPage 840, clogGroupMemberLsn 848, wait_event_info 856]);
 layout!(PROC_HDR, 128, 8, [allProcs 0, xids 8, subxidStates 16, statusFlags 24, allProcCount 32, freeProcsLock 36, freeProcs 40, autovacFreeProcs 56, bgworkerFreeProcs 72, walsenderFreeProcs 88, procArrayGroupFirst 104, clogGroupFirst 108, walwriterProc 112, checkpointerProc 116, spins_per_delay 120, startupBufferPinWaitBufId 124]);
+layout!(SharedFileSet, 52, 4, [fs 0, mutex 44, refcnt 48]);
 layout!(config_enum_entry, 16, 8, [name 0, val 8, hidden 12]);
 layout!(JsonbContainer, 4, 4, [header 0, children 4]);
 layout!(Jsonb, 8, 4, [vl_len_ 0, root 4]);
@@ -9564,3 +9683,15 @@ Join { base(Plan) plan = plan; value($crate::pg::JoinType) jointype = jointype; 
 JoinPath { base(Path) path = path; value($crate::pg::JoinType) jointype = jointype; value(bool) inner_unique = inner_unique; node(Path) outerjoinpath = outerjoinpath; node(Path) innerjoinpath = innerjoinpath; list joinrestrictinfo = joinrestrictinfo; }
 PlanState { node(Plan) plan = plan; node(EState) state = state; value($crate::pg::ExecProcNodeMtd) exec_proc_node = ExecProcNode; value($crate::pg::ExecProcNodeMtd) exec_proc_node_real = ExecProcNodeReal; value(*mut $crate::pg::NodeInstrumentation) instrument = instrument; value(*mut $crate::pg::WorkerNodeInstrumentation) worker_instrument = worker_instrument; value(*mut $crate::pg::SharedJitInstrumentation) worker_jit_instrument = worker_jit_instrument; node(ExprState) qual = qual; node(PlanState) lefttree = lefttree; node(PlanState) righttree = righttree; list init_plan = initPlan; list sub_plan = subPlan; set chg_param = chgParam; value($crate::pg::TupleDesc) ps_result_tuple_desc = ps_ResultTupleDesc; node(TupleTableSlot) ps_result_tuple_slot = ps_ResultTupleSlot; node(ExprContext) ps_expr_context = ps_ExprContext; value(*mut $crate::pg::ProjectionInfo) ps_proj_info = ps_ProjInfo; value(bool) async_capable = async_capable; value($crate::pg::TupleDesc) scandesc = scandesc; value(*const $crate::pg::TupleTableSlotOps) scanops = scanops; value(*const $crate::pg::TupleTableSlotOps) outerops = outerops; value(*const $crate::pg::TupleTableSlotOps) innerops = innerops; value(*const $crate::pg::TupleTableSlotOps) resultops = resultops; value(bool) scanopsfixed = scanopsfixed; value(bool) outeropsfixed = outeropsfixed; value(bool) inneropsfixed = inneropsfixed; value(bool) resultopsfixed = resultopsfixed; value(bool) scanopsset = scanopsset; value(bool) outeropsset = outeropsset; value(bool) inneropsset = inneropsset; value(bool) resultopsset = resultopsset; }
 } }; }
+#[macro_export]
+macro_rules! guarded_functions {
+    ($go:ident) => {
+        $go! {
+        fn get_commutator(opno: $crate::pg::Oid) -> $crate::pg::Oid;
+        fn get_element_type(typid: $crate::pg::Oid) -> $crate::pg::Oid;
+        fn get_opcode(opno: $crate::pg::Oid) -> $crate::pg::RegProcedure;
+        fn getBaseType(typid: $crate::pg::Oid) -> $crate::pg::Oid;
+        fn has_subclass(relationId: $crate::pg::Oid) -> bool;
+        }
+    };
+}

@@ -414,8 +414,8 @@ typedef struct PAutoCandInfo {
 	bool	   is_time, is_fk, is_unique;
 	char	   name[68];
 } PAutoCandInfo;
-#define sift_f2s3_index_choices_rs ((void (*)(Relation rel, void *rsi, const char *qname, bool is_index)) sift_vtbl_f2_storage_host_pg[169])
-#define sift_f2s3_col_clustering_sql_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, double width)) sift_vtbl_f2_storage_host_pg[166])
+#define sift_f2s3_index_choices_rs ((void (*)(Relation rel, void *rsi, const char *qname, bool is_index)) sift_vtbl_f2_storage_host_pg[139])
+#define sift_f2s3_col_clustering_sql_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, double width)) sift_vtbl_f2_storage_host_pg[136])
 Datum sift_f2_col_clustering(PG_FUNCTION_ARGS) { return sift_f2s3_col_clustering_sql_rs(fcinfo, PG_GETARG_OID(0), PG_GETARG_FLOAT8(1) / 100.0); }
 Datum sift_f2_index_choices(PG_FUNCTION_ARGS) {
 	SiftApiRel r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
@@ -606,20 +606,6 @@ SiftStatus f2r_native_order(Relation rel, F2RsNativeOrderColC *cols, RootNativeO
 			out->nkeys = nk;
 		}
 	); }
-typedef struct RootDefFields {
-	uint8  col_type;
-	uint8  lane;
-	uint8  kind;
-	uint16 flags;
-	bool   path_empty;
-} RootDefFields;
-void f2r_def_fields(const SiftColDef *d, RootDefFields *out) {
-	out->col_type = d->type;
-	out->lane = d->lane;
-	out->kind = d->kind;
-	out->flags = d->flags;
-	out->path_empty = !d->path[0];
-}
 SiftStatus f2r_visit_stored(Relation rel, const SiftColSample *s, SiftColSampleVisit visit, void *arg, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(

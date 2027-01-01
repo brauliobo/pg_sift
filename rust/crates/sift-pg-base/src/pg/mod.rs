@@ -35,6 +35,8 @@ pub mod column_stats;
 #[cfg(feature = "host-pg")]
 pub mod custom_scan;
 #[cfg(feature = "host-pg")]
+pub mod dlist;
+#[cfg(feature = "host-pg")]
 pub mod entry;
 /// Without PostgreSQL there are no entries.
 #[cfg(not(feature = "host-pg"))]
@@ -68,6 +70,8 @@ pub mod frame;
 pub mod gateway;
 #[cfg(feature = "host-pg")]
 mod guard;
+#[cfg(feature = "host-pg")]
+pub mod guarded;
 #[cfg(feature = "host-pg")]
 mod heavy_lock;
 #[cfg(feature = "host-pg")]
@@ -129,6 +133,8 @@ pub mod sql_call;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 mod step;
 #[cfg(feature = "host-pg")]
+mod subxact;
+#[cfg(feature = "host-pg")]
 pub mod table_scan;
 #[cfg(feature = "host-pg")]
 mod temp_file;
@@ -158,7 +164,6 @@ pub use caught::{OnRelation, PgError};
 pub use column_stats::ColumnStats;
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
-pub use explain::ExplainFields;
 #[cfg(feature = "host-pg")]
 pub use gateway::{
     palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked, palloc0_checked,
@@ -199,6 +204,8 @@ pub use spill::{FileSetRef, SharedSpill, SpillFile};
 pub use spill_pos::SpillPos;
 #[cfg(feature = "host-pg")]
 pub use sql_call::{CallArgs, SqlCall};
+#[cfg(feature = "host-pg")]
+pub use subxact::{subxact, subxact_read};
 #[cfg(feature = "host-pg")]
 pub use table_scan::{ArrayValue, RowValue, TableRow, TableRows};
 #[cfg(feature = "host-pg")]

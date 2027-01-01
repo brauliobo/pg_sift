@@ -36,11 +36,11 @@ sift_pg_base::pg_backend_local! {
     static DIR_MADE: Cell<Option<Option<&'static AtomicU32>>> = const { Cell::new(None) };
 }
 use crate::crt::host::shm::sift_shm_host_dsa_detach;
-use crate::pg::externs::{IsInParallelMode, IsTransactionState, read_stream_end, sift_library_build};
+pub(crate) use crate::pg::externs::BufferGetBlockNumber as sift_vis_host_buf_block_num;
+use crate::pg::externs::{read_stream_end, sift_library_build};
+use sift_pg_sys::pg::{IsInParallelMode, IsTransactionState};
 unsafe extern "C" {
     pub(crate) fn sift_vis_host_relid(heap: *mut HostRel) -> u32;
-    #[link_name = "BufferGetBlockNumber"]
-    pub(crate) fn sift_vis_host_buf_block_num(buf: i32) -> u32;
     pub(crate) fn sift_vis_host_buf_contents(buf: i32) -> *const u8;
 }
 sift_pg_base::pg_status! {
@@ -359,7 +359,7 @@ pub(crate) fn mapped_bytes_table() -> Option<&'static [DsmDynBytes; DSM_DYN_MAX]
 }
 
 pub(crate) fn in_plain_transaction() -> bool {
-    unsafe { IsTransactionState() && !IsInParallelMode() }
+    IsTransactionState() && !IsInParallelMode()
 }
 
 pub(crate) fn is_writing_columns() -> bool {

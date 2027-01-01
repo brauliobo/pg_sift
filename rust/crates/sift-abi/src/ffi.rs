@@ -241,30 +241,6 @@ no_padding!(
     align 8: u64, u32, u16, u16, u32, u32, u64, u64, u64, u64, u64
 );
 
-/// C-ABI mirror of `SiftLookupDepsSlot` (`col/f2/lookup/deps.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub struct CSiftLookupDepsSlot {
-    pub fk_min: i64,
-    pub fk_max: i64,
-    pub fk_bloom: u64,
-    pub map_bloom: u64,
-    pub nfks: u32,
-    pub nmaps: u32,
-    pub fk_off: u32,
-    pub map_off: u32,
-    pub refs_off: u32,
-    pub refs_len: u32,
-    pub fk_codec: u16,
-    pub map_codec: u16,
-    pub flags: u32,
-}
-no_padding!(
-    CSiftLookupDepsSlot,
-    64,
-    align 8: i64, i64, u64, u64, u32, u32, u32, u32, u32, u32, u16, u16, u32
-);
-
 /// C-ABI mirror of `SiftTierPartRef` (`core/f2/tier.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]

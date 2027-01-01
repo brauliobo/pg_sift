@@ -1,0 +1,9 @@
+# Functions that can raise, and that sift_pg_base::pg::guarded offers as safe functions which return a Result.
+# One belongs here when its source in every supported major takes and returns only plain values, is fine with every one of them inside
+# a transaction, and leaves nothing open when it raises. A guard costs a sigsetjmp: no function that is called once for every row.
+# A line `-NAME REASON` records one that was looked at and does not fit.
+get_commutator
+get_element_type
+get_opcode
+getBaseType
+has_subclass

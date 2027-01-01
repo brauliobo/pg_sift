@@ -30,7 +30,7 @@ unsafe extern "C" {
         align: usize,
         err: *mut SiftErrBuf,
     ) -> *mut u8;
-    pub(crate) fn sift_util_spool_arena_data_off() -> usize;
+    pub(crate) safe fn sift_util_spool_arena_data_off() -> usize;
     pub(crate) fn sift_util_spool_arena_next_off() -> usize;
     pub(crate) fn sift_util_spool_spin_init(lock: *mut sift_abi::handles::SiftSpoolArena);
     pub(crate) fn sift_util_spool_spin_acquire(lock: *mut sift_abi::handles::SiftSpoolArena);

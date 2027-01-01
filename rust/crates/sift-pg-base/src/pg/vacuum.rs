@@ -232,12 +232,7 @@ pub fn set_failsafe(active: bool, paced: bool) -> Result<(), PgError> {
 /// Waits as the cost limit of VACUUM asks, and reacts to a cancel.
 pub fn vacuum_delay() -> Result<(), PgError> {
     // SAFETY: the calling backend runs the VACUUM.
-    guard(|| unsafe {
-        #[cfg(feature = "pg17")]
-        pg::vacuum_delay_point();
-        #[cfg(not(feature = "pg17"))]
-        pg::vacuum_delay_point(false);
-    })
+    guard(|| unsafe { pg::vacuum_delay() })
 }
 
 /// The indexes of a table under VACUUM, with what PostgreSQL counted for each.

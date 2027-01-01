@@ -1,6 +1,6 @@
 use sift_pg_f2_storage::host::RootHost;
 pub(super) const ROOT_HOST: RootHost = RootHost {
-    sift_cache_lru_enter: crate::sys::root::cache::lru::sift_cache_lru_enter,
+    sift_cache_lru_enter: crate::sys::root::cache::lru::enter,
     sift_cache_lru_evict: crate::sys::root::cache::lru::sift_cache_lru_evict,
     sift_cache_lru_find: crate::sys::root::cache::lru::sift_cache_lru_find,
     sift_cache_lru_touch: crate::sys::root::cache::lru::sift_cache_lru_touch,

@@ -339,6 +339,36 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let wa = unsafe { pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel.as_ptr(), u0: fc_fxid(fc, 1)?).try_run()? };
             Ok(Some(u64::from(wa.b0)))
         }
+        85 => {
+            use sift_pg_base::abi::shared_types::SiftCacheLru;
+            let cx = unsafe { crate::crt::entry::cache_create_context(c"sift test lru oom".as_ptr())? };
+            let mut lru = SiftCacheLru {
+                name: c"sift test lru oom".as_ptr(),
+                htab_name: c"sift test lru oom".as_ptr(),
+                keysize: 8,
+                entrysize: 0x4000_0000 + 64,
+                node_off: 8,
+                drop_fn: None,
+                hold_in_xact: false,
+                kind: ptr::null(),
+                cx,
+                htab: ptr::null_mut(),
+                lru: sift_pg_sys::pg::dlist_head {
+                    head: sift_pg_sys::pg::dlist_node { prev: ptr::null_mut(), next: ptr::null_mut() },
+                },
+            };
+            let key: u64 = 1;
+            let err_returned =
+                unsafe { crate::root::cache::lru::enter(&raw mut lru, (&raw const key).cast()) }.is_err();
+            let err_raised = unsafe {
+                sift_pg_base::pg::pg_try_call(|| {
+                    crate::root::cache::lru::sift_cache_lru_enter(&raw mut lru, (&raw const key).cast())
+                })
+            }
+            .is_err();
+            unsafe { sift_pg_sys::pg::MemoryContextDelete(cx.cast()) };
+            Ok(Some(u64::from(err_returned && err_raised)))
+        }
         _ => Err(ct_err("unknown root test id")),
     }
 }

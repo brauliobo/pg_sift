@@ -1,32 +1,30 @@
 pub(crate) use crate::abi::consts::SIFT_MAINT_MAX_WORKERS;
 pub(crate) use crate::abi::consts::{
-    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, BTREE_AM_OID, BUFFER_LOCK_UNLOCK, DEPENDENCY_NORMAL,
-    GUC_DISALLOW_IN_AUTO_FILE, GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL,
-    GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS, INT8ARRAYOID, MAX_KILOBYTES, NO_LOCK, OAT_DROP, OAT_POST_ALTER,
-    OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET, RELATION_RELATION_ID,
-    ROW_EXCLUSIVE_LOCK, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES,
-    SPI_OK_SELECT, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
-    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
-    XACT_EVENT_PREPARE,
+    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, BTREE_AM_OID, DEPENDENCY_NORMAL, GUC_DISALLOW_IN_AUTO_FILE,
+    GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS,
+    INT8ARRAYOID, MAX_KILOBYTES, NO_LOCK, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY,
+    PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET, RELATION_RELATION_ID, ROW_EXCLUSIVE_LOCK, SHARE_LOCK,
+    SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES, SPI_OK_SELECT, SUBXACT_EVENT_ABORT_SUB,
+    SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
+    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
-pub(crate) use crate::abi::pg_types::{CErrorDataHead, CRusage};
+pub(crate) use crate::abi::pg_types::CRusage;
 pub(crate) use crate::abi::sift_types::CSiftMaintOptions;
 pub(crate) use crate::pg::externs::{
     BarrierAttach, BarrierDetach, BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback,
     ConditionVariableBroadcast, ConditionVariableInit, ConditionVariablePrepareToSleep, CurrentMemoryContext,
-    FreeErrorData, GetCurrentCommandId, GetSessionUserId, GetTopFullTransactionIdIfAny, IsTransactionState,
-    IsUnderPostmaster, LWLockConditionalAcquire, MaxConnections, MemoryContextAllocExtended, MemoryContextDelete,
-    MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset, MemoryContextSetParent,
-    MessageContext, MyDatabaseId, MyProcPid, MyStartTimestamp, ParallelWorkerNumber, RegisterSubXactCallback,
-    RegisterXactCallback, RelationClose, SetConfigOption, TerminateBackgroundWorker, TopMemoryContext,
-    TopTransactionContext, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
-    WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot, autovacuum_work_mem, before_shmem_exit, dsa_detach,
-    dsa_get_total_size, error_context_stack, get_database_name, get_element_type, get_op_opfamily_strategy,
-    get_opclass_family, get_rel_name, get_rel_relkind, getrusage, hash_destroy, io_combine_limit, maintenance_work_mem,
-    max_worker_processes, on_proc_exit, pfree, pg_global_prng_state, pg_prng_uint64_range, pg_usleep, pgBufferUsage,
-    pgWalUsage, pgstat_get_wait_event, pgstat_report_activity, pthread_atfork, pthread_sigmask, read_stream_end,
-    relation_close, sift_library_build, sift_pg_tranche_new, sift_pg_tranche_register, sigdelset, sigfillset,
-    standard_ExecutorFinish, standard_ExecutorStart, table_close, work_mem,
+    FreeErrorData, GetCurrentCommandId, IsUnderPostmaster, LWLockConditionalAcquire, MaxConnections,
+    MemoryContextAllocExtended, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextRegisterResetCallback,
+    MemoryContextReset, MemoryContextSetParent, MessageContext, MyDatabaseId, MyProcPid, MyStartTimestamp,
+    ParallelWorkerNumber, RegisterSubXactCallback, RegisterXactCallback, RelationClose, SetConfigOption,
+    TerminateBackgroundWorker, TopMemoryContext, TopTransactionContext, TransactionIdDidCommit,
+    TransactionIdIsInProgress, WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot, autovacuum_work_mem,
+    before_shmem_exit, dsa_detach, dsa_get_total_size, error_context_stack, get_database_name,
+    get_op_opfamily_strategy, getrusage, hash_destroy, io_combine_limit, maintenance_work_mem, on_proc_exit, pfree,
+    pg_global_prng_state, pg_prng_uint64_range, pg_usleep, pgBufferUsage, pgWalUsage, pgstat_get_wait_event,
+    pgstat_report_activity, pthread_atfork, pthread_sigmask, read_stream_end, relation_close, sift_library_build,
+    sift_pg_tranche_new, sift_pg_tranche_register, sigdelset, sigfillset, standard_ExecutorFinish,
+    standard_ExecutorStart, table_close, work_mem,
 };
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};
@@ -137,6 +135,10 @@ unsafe extern "C" {
     pub(crate) static mut sift_test_create_format1: bool;
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_ahead_cold: bool;
+    #[cfg(feature = "testing")]
+    pub(crate) static mut sift_test_sr_ahead: u64;
+    #[cfg(feature = "testing")]
+    pub(crate) static mut sift_test_sr_demand: u64;
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_backend_visits: [u64; 4096];
     #[cfg(feature = "testing")]

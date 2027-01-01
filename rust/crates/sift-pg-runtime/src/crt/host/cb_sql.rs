@@ -248,7 +248,7 @@ pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut sift_pg_sys::pg::Query
 pub(crate) unsafe extern "C" fn per_plan(es: *mut PgExplainState) {
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {
-            pg_global::result(|| misc::sift_crt_explain_print_refusals(es));
+            pg_global::result(|| misc::sift_crt_explain_print_refusals(&*es));
         }
     }
 }
@@ -291,13 +291,12 @@ pub(crate) unsafe extern "C" fn sr_stream_cb(
     private_data: *mut c_void,
     per_buffer_data: *mut c_void,
 ) -> u32 {
+    // SAFETY: `sr_stream_begin` gives the reader that owns the stream and a `u32` for each buffer.
     unsafe {
         let sr = &mut *private_data.cast::<crate::crt::reader::CStreamReader>();
-        let page = sr.pf_page;
-        if page >= sr.pf_end {
+        let Some(page) = crate::crt::reader::next_stream_page(sr) else {
             return sift_abi::pg::INVALID_BLOCK_NUMBER;
-        }
-        sr.pf_page = page + 1;
+        };
         if !per_buffer_data.is_null() {
             per_buffer_data.cast::<u32>().write_unaligned(page);
         }

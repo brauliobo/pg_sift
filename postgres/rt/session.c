@@ -415,8 +415,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_numeric_uint(uint64 u0, uint64 *out_ret, SiftE
 CRT_ACTION(SiftStatus sift_crt_pg_text_csv(const char *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall2Coll(text_to_array, C_COLLATION_OID, CStringGetTextDatum(p0), CStringGetTextDatum(",")));)
 CRT_ACTION(SiftStatus sift_crt_pg_numeric_sub(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall2(numeric_sub, (Datum) u0, (Datum) u1));)
 CRT_ACTION(SiftStatus sift_crt_pg_numeric_in(const char *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (DirectFunctionCall3(numeric_in, CStringGetDatum(p0), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1)));)
-CRT_ACTION(SiftStatus sift_crt_pg_open_group(ExplainState *p0, const char *p1, const char *p2, uint64 u0, SiftErrBuf *err), ExplainOpenGroup(p1, p2, u0 != 0, p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_close_group(ExplainState *p0, const char *p1, const char *p2, uint64 u0, SiftErrBuf *err), ExplainCloseGroup(p1, p2, u0 != 0, p0);)
 CRT_BEGIN(SiftStatus sift_crt_pg_phase_total(Relation p0, const char *p1, SiftBoundValue *p2, SiftErrBuf *err))
 	const SiftInspectOps *ops = sift_meta_inspect_ops(sift_meta_peek_format(p0), false);
 	*p2 = ops ? sift_bound_value(ops->progress_total(p0, strcmp(p1, "promote") == 0)) : sift_bound_unknown();
@@ -755,8 +753,6 @@ CRT_QUERY(uint64 sift_crt_pg_module_version(void), return (uint64) (uintptr_t) S
 CRT_QUERY(uint64 sift_crt_pg_memo_begin(void), return sift_catmemo_begin(&opclass_memo_ring);)
 CRT_QUERY(uint64 sift_crt_pg_opclass_slot(void), return (uint64) SIFT_CATMEMO_SLOT(opclass_memo_ring, 8);)
 CRT_QUERY(uint64 sift_crt_pg_memo_valid(const uint64 *p0), return (uint64) sift_catmemo_valid(&opclass_memo_ring, *p0);)
-CRT_QUERY(uint64 sift_crt_pg_explain_text_format(ExplainState *p0), return (p0->format == EXPLAIN_FORMAT_TEXT);)
-CRT_QUERY(uint64 sift_crt_pg_verbose(ExplainState *p0), return p0->verbose;)
 CRT_READ(uint64 sift_crt_pg_explain_state(ExplainState *p0))
 #if PG_VERSION_NUM >= 180000
 	return (GetExplainExtensionState(p0, sift_r3_explain_ext_id) != NULL);

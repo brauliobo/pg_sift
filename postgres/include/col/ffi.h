@@ -262,7 +262,6 @@ extern int64 sift_col_vet_offsets;	/* the row offsets decoded to check rows agai
 #define COL_STRAT_JSONB_EXISTS	30
 #define COL_STRAT_ARRAY_OVERLAP	31
 #define COL_STRAT_JSONB_TYPE	32
-typedef struct SiftF2BuildSnapshot SiftF2BuildSnapshot;
 extern char *sift_names_rewrite_expr(const char *text, const char *from, const char *to);
 extern bool sift_colz_available(int alg);
 static inline void

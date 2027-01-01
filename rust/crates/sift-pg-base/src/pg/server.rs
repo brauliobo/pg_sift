@@ -4,8 +4,11 @@ use sift_abi::{
     HostCallInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSlot, HostSnap, PgBitmapset, PgDsaArea,
     PgExecutorState, PgExplainState, PgExprContext, PgList, PgNode, PgTupleDesc, SiftErrBuf, SiftStatus,
 };
+pub use sift_pg_sys::pg::{
+    FileSetDeleteAll, FileSetInit, WaitForParallelWorkersToAttach, fmgr_info, get_commutator, get_func_namespace,
+    get_opfamily_proc, tuplesort_end, tuplesort_performsort, tuplestore_begin_heap, tuplestore_end,
+};
 unsafe extern "C" {
-    pub fn ActiveSnapshotSet() -> bool;
     pub fn BufFileCreateTemp(inter_xact: bool) -> *mut sift_abi::HostBufFile;
     pub fn BufFileReadExact(bf: *mut sift_abi::HostBufFile, ptr: *mut u8, sz: usize);
     pub fn BufFileSeek(bf: *mut sift_abi::HostBufFile, fileno: c_int, off: i64, whence: c_int) -> c_int;
@@ -29,8 +32,6 @@ unsafe extern "C" {
     pub fn ExplainPropertyUInteger(label: *const c_char, unit: *const c_char, val: u64, es: *mut PgExplainState);
     pub fn ExplainPropertyList(label: *const c_char, data: *mut PgList, es: *mut PgExplainState);
     pub fn ExplainPropertyText(label: *const c_char, val: *const c_char, es: *mut PgExplainState);
-    pub fn FileSetDeleteAll(fs: *mut sift_pg_sys::pg::FileSet);
-    pub fn FileSetInit(fs: *mut sift_pg_sys::pg::FileSet);
     pub fn FreeExprContext(ec: *mut PgExprContext, is_commit: bool);
     pub fn GetActiveSnapshot() -> *mut HostSnap;
     pub fn InitMaterializedSRF(fcinfo: *mut HostCallInfo, flags: u32);
@@ -57,7 +58,6 @@ unsafe extern "C" {
         typmod: i32,
         attdim: c_int,
     );
-    pub fn WaitForParallelWorkersToAttach(pcxt: *mut sift_pg_sys::pg::ParallelContext);
     pub fn aclcheck_error(aclerr: c_int, objtype: c_int, objectname: *const c_char);
     pub fn add_column_to_pathtarget(target: *mut c_void, expr: *mut PgNode, sortgroupref: u32);
     pub fn add_path(parent_rel: *mut sift_abi::HostRelOptInfo, new_path: *mut sift_pg_sys::pg::Path);
@@ -92,13 +92,8 @@ unsafe extern "C" {
     ) -> f64;
     pub fn exprCollation(expr: *const PgNode) -> u32;
     pub fn exprType(expr: *const PgNode) -> u32;
-    pub fn fmgr_info(fnoid: u32, finfo: *mut sift_pg_sys::pg::FmgrInfo);
     pub fn fmgr_info_cxt(function_id: u32, finfo: *mut c_void, mcxt: *mut HostMemCtx);
-    pub fn get_commutator(opno: u32) -> u32;
-    pub fn get_func_namespace(fnoid: u32) -> u32;
-    pub fn get_opfamily_proc(opfamily: u32, lefttype: u32, righttype: u32, procnum: i16) -> u32;
     pub fn get_sortgroupclause_expr(sgc: *mut sift_pg_sys::pg::SortGroupClause, tlist: *mut PgList) -> *mut PgNode;
-    pub fn get_typlenbyval(typid: u32, len: *mut i16, byval: *mut bool);
     pub fn index_open(relid: u32, lock: c_int) -> *mut HostRel;
     pub fn lappend(list: *mut PgList, datum: *mut c_void) -> *mut PgList;
     pub fn lappend_int(list: *mut PgList, datum: c_int) -> *mut PgList;
@@ -176,7 +171,6 @@ unsafe extern "C" {
         coordinate: *mut c_void,
         sortopt: c_int,
     ) -> *mut sift_pg_sys::pg::Tuplesortstate;
-    pub fn tuplesort_end(state: *mut sift_pg_sys::pg::Tuplesortstate);
     pub fn tuplesort_gettupleslot(
         state: *mut sift_pg_sys::pg::Tuplesortstate,
         forward: bool,
@@ -184,14 +178,7 @@ unsafe extern "C" {
         slot: *mut HostSlot,
         abbrev: *mut usize,
     ) -> bool;
-    pub fn tuplesort_performsort(state: *mut sift_pg_sys::pg::Tuplesortstate);
     pub fn tuplesort_puttupleslot(state: *mut sift_pg_sys::pg::Tuplesortstate, slot: *mut HostSlot);
-    pub fn tuplestore_begin_heap(
-        random_access: bool,
-        inter_xact: bool,
-        max_kbytes: c_int,
-    ) -> *mut sift_pg_sys::pg::Tuplestorestate;
-    pub fn tuplestore_end(state: *mut sift_pg_sys::pg::Tuplestorestate);
     pub fn tuplestore_puttupleslot(state: *mut sift_pg_sys::pg::Tuplestorestate, slot: *mut HostSlot);
     pub fn tuplestore_putvalues(
         state: *mut sift_pg_sys::pg::Tuplestorestate,

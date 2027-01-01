@@ -134,3 +134,15 @@ pub struct SiftConjunctState {
     pub total_rows_out: u64,
     pub total_skipped: u64,
 }
+
+impl From<&SiftConjunctState> for SiftConjunctInit {
+    fn from(state: &SiftConjunctState) -> Self {
+        Self {
+            col: state.col,
+            barrier_group: state.barrier_group,
+            pass_prior: state.pass,
+            cpu_ns_row: state.cpu,
+            io_bytes_row: state.io,
+        }
+    }
+}

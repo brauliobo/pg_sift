@@ -79,7 +79,7 @@ pub fn maint_lock_mode(index: &HostRel, wait: bool, mode: c_int) -> bool {
     got
 }
 pub fn maint_unlock_mode(index: &HostRel, mode: c_int) {
-    let cur_xid = maintenance_reads::get_top_transaction_id_if_any();
+    let cur_xid = sift_pg_sys::pg::GetTopTransactionIdIfAny();
     if OPTIONS_INDEX.with(Cell::get) == index.oid() && OPTIONS_XID.with(Cell::get) == cur_xid {
         return;
     }

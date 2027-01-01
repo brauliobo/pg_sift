@@ -4,16 +4,12 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_f2_agg::pred_ext::iprefix_test;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_table::col::api::SiftColSchema;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_pg_f2_agg::map::month_day::sift_agg_map_month_day_split_ok;
-use sift_pg_f2_agg::preagg::dist::{
-    DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, sift_agg_preagg_dist_score,
-    sift_agg_preagg_find_dim_kind,
-};
+use sift_pg_f2_agg::preagg::dist::sift_agg_preagg_find_dim_kind;
 use sift_pg_f2_agg::preagg::elem::{
     sift_agg_preagg_find_dim, sift_agg_preagg_find_dist, sift_agg_preagg_find_meas, sift_agg_preagg_fn_map,
     sift_agg_preagg_fn_ok,
@@ -24,15 +20,15 @@ use sift_pg_f2_agg::preagg::elem_month::{
     sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
     sift_agg_preagg_date_bounds_month_viable, sift_agg_preagg_find_date_span,
 };
-use sift_pg_f2_agg::scan::chunk_filter::{
-    SiftF2CfiltApplyResArgs, sift_f2_cfilt_apply_res, sift_f2_colview_decoded_bytes,
-};
+use sift_pg_f2_agg::scan::chunk_filter::sift_f2_colview_decoded_bytes;
 use sift_pg_f2_agg::source::pred::sift_f2_str_cmp;
 use sift_pg_f2_agg::source::pred_ext::{SIFT_LIKE_NO, SIFT_LIKE_YES};
 use sift_pg_f2_agg::source::store_prune::{CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold};
+use sift_pg_f2_storage::consts::{SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
 };
+use sift_pg_f2_storage::storage::meta::lazy::apply_chunk_answer;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_alloc(
@@ -97,25 +93,16 @@ fn str_cmp_and_chunk_filter_masks() {
         assert_eq!(sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abc".as_ptr().cast(), 3), 0);
     }
 
+    let pass = [0b1101u64; 128];
     let mut active = [u64::MAX; 128];
-    let mut mask = [0b1101u64; 128];
-    let mut nactive = 0u32;
-    let mut decided = false;
-    // SAFETY: valid buffers.
-    unsafe {
-        assert!(sift_f2_cfilt_apply_res(SiftF2CfiltApplyResArgs {
-            res: 2,
-            mask: mask.as_mut_ptr(),
-            recheck: ptr::null(),
-            has_recheck: false,
-            nrows: 4,
-            active: active.as_mut_ptr(),
-            nactive: &mut nactive,
-            decided: &mut decided
-        }));
-    }
-    assert_eq!(nactive, 3);
-    assert!(decided);
+    assert_eq!(apply_chunk_answer(SIFT_CFILT_BITS, &pass, None, 4, &mut active, 4), Some((3, true)));
+    assert_eq!(active[0], 0b1101);
+    let unsure = [0b0010u64; 128];
+    active[0] = 0b1111;
+    assert_eq!(apply_chunk_answer(SIFT_CFILT_BITS, &pass, Some(&unsure), 4, &mut active, 4), Some((4, false)));
+    assert_eq!(apply_chunk_answer(SIFT_CFILT_UNSUPPORTED, &pass, None, 4, &mut active, 4), None);
+    assert_eq!(apply_chunk_answer(SIFT_CFILT_ALL_FALSE, &pass, None, 4, &mut active, 4), Some((0, true)));
+    assert_eq!(active[0], 0);
 
     let cv = sift_pg_f2_agg::source::pred::CColView {
         kind: 1,
@@ -179,11 +166,6 @@ fn preagg_cube_calendar_and_zone_bounds() {
         assert!(!sift_agg_preagg_cube_is_day_for_leaf(&cd, 3));
     }
 
-    let modes = [DIST_SRC_NONE, DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_ZONE_CONST];
-    // SAFETY: `modes` has 4 entries.
-    let score = unsafe { sift_agg_preagg_dist_score(opt_slice(modes.as_ptr(), 4), 4) };
-    assert_eq!(score, 30);
-
     let mut col = SiftColDef::default();
     col.parent = -1;
     col.col_type = SIFT_COLT_DATE;
@@ -229,7 +211,7 @@ fn preagg_cube_calendar_and_zone_bounds() {
         assert_eq!(split.nboundary, 2);
         assert_eq!(split.interior_hi - split.interior_lo + 1, 60);
         assert!(sift_agg_map_month_day_split_ok(&split));
-        assert!(sift_agg_preagg_date_bounds_month_viable(ptr::null(), -1, preds.as_ptr(), 2, leaf, true, &mut decided));
+        assert!(sift_agg_preagg_date_bounds_month_viable(None, -1, preds.as_ptr(), 2, leaf, true, &mut decided));
         assert!(decided);
     }
     let zone = SiftZone { min_bits: split.interior_lo as u64, max_bits: split.interior_hi as u64, nnull: 0, flags: 0 };

@@ -108,7 +108,6 @@ opaque_handle!(
     HostBuildGuard,
     HostColSource,
     HostF1Log,
-    HostF2Build,
     HostF2Scan,
     HostIndexScan,
     HostLookupCache,

@@ -1,8 +1,6 @@
 use crate::abi::consts::PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY;
 use crate::crt::host::pg;
-use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, MyDatabaseId, relation_close, sift_catalog,
-};
+use crate::crt::host::pg_syms::{ACCESS_SHARE_LOCK, FreeErrorData, MyDatabaseId, relation_close, sift_catalog};
 use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, pg_err};
 use crate::csys::sql_api::{CApiRel, opt_cstr};
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
@@ -11,6 +9,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::guard;
 use sift_pg_base::pg::rel::RelFields;
 use sift_pg_base::pg::sql_call::SetRows;
 use sift_pg_base::pg::types::LockMode;
@@ -87,7 +86,7 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
                 return Err(e);
             }
         }
-        let peek = crate::crt::host::io_meta::sift_meta_peek_format(rel.cast());
+        let peek = guard(|| crate::crt::host::io_meta::sift_meta_peek_format(rel.cast()))?;
         if peek.status == crate::abi::consts::SIFT_FMT_BAD {
             let name = crate::crt::cstr_or_empty(crate::crt::host::sift_r3_host_rel_name(rel.cast()));
             let msg = format!("\"{name}\" has no metapage: block 0 is not one of pg_sift");
@@ -274,7 +273,7 @@ pub(crate) fn sql_status_guarded(
         if error.is_null() {
             return Ok(listed != 0);
         }
-        let message = opt_cstr((*error.cast::<CErrorDataHead>()).message).unwrap_or_default();
+        let message = opt_cstr((*error.cast::<sift_pg_sys::pg::ErrorData>()).message).unwrap_or_default();
         let noted = crate::csys::sql_status::sift_rs_status_row_unreadable(row, cand, message);
         FreeErrorData(error.cast());
         noted?;

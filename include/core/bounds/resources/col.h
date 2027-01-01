@@ -55,24 +55,6 @@
 	X(col_unnest_schedule_par_morsel_stream_visits, col_unnest_schedule, count, observed, sum, visit, "par_morsel_stream.visits", NULL, "report", "col/f2/agg/unnest/morsel.c@par_morsel_stream", "") \
 	X(col_unnest_schedule_par_plan_stream_visits, col_unnest_schedule, count, observed, sum, visit, "par_plan_stream.visits", NULL, "report", "col/f2/agg/unnest/morsel.c@par_plan_stream", "") \
 	X(col_lookup_validation_validation_cache_visits, col_lookup_validation, count, observed, sum, visit, "validation_cache.visits", NULL, "report", "col/f2/agg/two_preagg_derived.c@validation_cache", "") \
-	X(col_build_stage_range_reserve_visits, col_build_stage, count, observed, sum, visit, "range_reserve.visits", NULL, "report", "col/f2/build/commit.c@range_reserve", "") \
-	X(col_build_stage_f2_build_stage_begin_visits, col_build_stage, count, observed, sum, visit, "f2_build_stage_begin.visits", NULL, "report", "col/f2/build/commit.c@sift_f2_build_stage_begin", "") \
-	X(col_build_stage_epoch_window_rows_visits, col_build_stage, count, observed, sum, visit, "epoch_window_rows.visits", NULL, "report", "col/f2/build/stage.c@epoch_window_rows", "") \
-	X(col_build_stage_run_deletes_visits, col_build_stage, count, observed, sum, visit, "run_deletes.visits", NULL, "report", "col/f2/build/stage.c@run_deletes", "") \
-	X(col_build_stage_f2_stage_collect_slices_visits, col_build_stage, count, observed, sum, visit, "f2_stage_collect_slices.visits", NULL, "report", "col/f2/build/stage.c@sift_f2_stage_collect_slices", "") \
-	X(col_build_stage_f2_stage_flush_work_visits, col_build_stage, count, observed, sum, visit, "f2_stage_flush_work.visits", NULL, "report", "col/f2/build/stage.c@sift_f2_stage_flush_work", "") \
-	X(col_build_stage_stage_next_visits, col_build_stage, count, observed, sum, visit, "stage_next.visits", NULL, "report", "col/f2/build/stage.c@sift_stage_next", "") \
-	X(col_build_stage_store_run_visits, col_build_stage, count, observed, sum, visit, "store_run.visits", NULL, "report", "col/f2/build/stage.c@store_run", "") \
-	X(col_build_stage_epoch_runs_visits, col_build_stage, count, observed, sum, visit, "epoch_runs.visits", NULL, "report", "col/f2/build/stage_merge.c@epoch_runs", "") \
-	X(col_build_stage_merge_parts_visits, col_build_stage, count, observed, sum, visit, "merge_parts.visits", NULL, "report", "col/f2/build/stage_merge.c@merge_parts", "") \
-	X(col_build_stage_read_runs_visits, col_build_stage, count, observed, sum, visit, "read_runs.visits", NULL, "report", "col/f2/build/stage_merge.c@read_runs", "") \
-	X(col_build_stage_part_weights_visits, col_build_stage, count, observed, sum, visit, "part_weights.visits", NULL, "report", "col/f2/build/stage.c@part_weights", "") \
-	X(col_build_stage_reserve_pool_visits, col_build_stage, count, observed, sum, visit, "reserve_pool.visits", NULL, "report", "col/f2/build/stage.c@reserve_pool", "") \
-	X(col_build_stage_f2_stage_begin_visits, col_build_stage, count, observed, sum, visit, "f2_stage_begin.visits", NULL, "report", "col/f2/build/stage.c@sift_f2_stage_begin", "") \
-	X(col_build_stage_f2_stage_scan_done_visits, col_build_stage, count, observed, sum, visit, "f2_stage_scan_done.visits", NULL, "report", "col/f2/build/stage.c@sift_f2_stage_scan_done", "") \
-	X(col_build_stage_stage_spilled_visits, col_build_stage, count, observed, sum, visit, "stage_spilled.visits", NULL, "report", "col/f2/build/stage.c@sift_stage_spilled", "") \
-	X(col_build_stage_store_slice_visits, col_build_stage, count, observed, sum, visit, "store_slice.visits", NULL, "report", "col/f2/build/stage.c@store_slice", "") \
-	X(col_build_stage_write_to_spill_visits, col_build_stage, count, observed, sum, visit, "write_to_spill.visits", NULL, "report", "col/f2/build/stage.c@write_to_spill", "") \
 	X(col_build_validate_claim_word_visits, col_build_validate, count, observed, sum, visit, "claim_word.visits", NULL, "report", "col/f2/build/validate.c@claim_word", "") \
 	X(col_build_validate_plan_validation_visits, col_build_validate, count, observed, sum, visit, "plan_validation.visits", NULL, "report", "col/f2/build/validate.c@plan_validation", "") \
 	X(col_build_validate_f2_validate_concurrent_visits, col_build_validate, count, observed, sum, visit, "f2_validate_concurrent.visits", NULL, "report", "col/f2/build/validate.c@sift_f2_validate_concurrent", "") \

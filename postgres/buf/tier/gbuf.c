@@ -111,7 +111,7 @@ PG_FUNCTION_INFO_V1(sift_approx_percentile);
 PG_FUNCTION_INFO_V1(sift_approx_quantiles);
 PG_FUNCTION_INFO_V1(sift_proj_handler);
 
-#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[265])
+#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[229])
 Datum sift_approx_percentile(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, true); }
 Datum sift_approx_quantiles(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, false); }
 
@@ -134,9 +134,9 @@ sift_proj_handler(PG_FUNCTION_ARGS) {
 
 #ifdef SIFT_TESTING
 extern const void *sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n);
-#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[291])
-#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[260])
-#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[261])
+#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[254])
+#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[224])
+#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[225])
 #define sift_rs_test_uniq_shm_fill ((int32 (*)(int32 stripe, int32 n, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[13])
 #define sift_rs_test_uniq_shm_reserve_one ((bool (*)(int32 stripe, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[14])
 const void *
@@ -368,30 +368,6 @@ void sift_pg_f2_stor_fast2_wide(StoreLayout *r) {
 		: s == 3 ? sift_bulk_abort(ST_M(SiftPartBulkWriter, r->store), r->oid)
 		: s == 4 ? sift_bulk_run_abort(ST_M(SiftBulkRun, r->store))
 				 : (void) (r->value = (uint64) ST_C(SiftPartBulkWriter, r->store)->n);
-	else {
-		const SiftF2Store *st = ST_C(SiftF2Store, r->store);
-		*r = s == 0 ? (StoreLayout){
-			.store = (void *) st,
-			.host = (void *) st->host,
-			.schema = (void *) st->schema,
-			.kinds = (void *) st->kinds,
-			.columns = (void *) st->hints,
-			.keys = (void *) st->scales,
-			.parent = (void *) st->leaf_attno,
-			.metadata = (void *) st->att_first,
-			.oid = st->schema_hash,
-			.block = st->host ? (uint32) st->host->am_kind : 0,
-			.kind = k,
-			.mode = st->ncols,
-			.result_code = st->natts,
-			.count = st->host && st->host->release_wide_ref,
-			.detail = st->host && st->host->build_col_remap,
-			.ordinal = st->host && st->host->build_col_map,
-			.width = st->host && st->host->read_wide_blob,
-			.status = st->host && st->host->needs_heap_vet
-		}
-					: (StoreLayout){.store = (void *) st->path_first, .host = (void *) st->key_leaf, .schema = (void *) st->parent, .kinds = (void *) &st->spec};
-	}
 }
 
 /* ---- Fallible SIFT_HOST_TRY-guarded leaf dispatchers ---- */
@@ -826,38 +802,6 @@ st_op_part_tier(uint32 op, PartitionTier *r) {
 			sift_bulk_end(ST_M(SiftPartBulkWriter, r->relation));
 			if (r->partition)
 				sift_bulk_run_end(ST_M(SiftBulkRun, r->partition));
-		}
-		else if (k == 11) {
-			off_t		o = 0;
-			BufFileTell((BufFile *) r->relation, &r->mode, &o);
-			BufFileWrite((BufFile *) r->relation, r->partition, (Size) r->value);
-			r->position = (int64) o;
-		}
-		else if (k == 12) {
-			int32		s = r->mode;
-			if (s == 0 || s == 1 || s == 2)
-				r->partition = s == 0 ? (void *) DatumGetJsonbP(PointerGetDatum(r->relation)) : s == 1 ? (void *) sift_dyn_deserialize(r->relation, r->value) : (void *) sift_dyn_builder_create(ST_C(SiftDynConfig, r->relation));
-			else if (s == 3)
-				sift_dyn_builder_free(ST_M(SiftDynBuilder, r->relation));
-			else if (s == 4) {
-				MemoryContext cur = CurrentMemoryContext;
-				SiftDynPart *dp = sift_dyn_builder_finish(ST_M(SiftDynBuilder, r->relation));
-				MemoryContextSwitchTo((MemoryContext) r->partition);
-				r->data = r->result_code ? sift_dyn_serialize_zones(dp, &r->value) : sift_dyn_serialize(dp, &r->value);
-				MemoryContextSwitchTo(cur);
-				sift_dyn_part_free(dp);
-			}
-			else
-				sift_dyn_builder_add_jsonb(ST_M(SiftDynBuilder, r->relation), ST_M(Jsonb, r->partition));
-		}
-		else if (k == 13) {
-			Jsonb	   *jb = ST_M(Jsonb, r->partition);
-			JsonbValue	v;
-			JsonbExtractScalar(&jb->root, &v)
-				? sift_dyn_builder_put_jbv(ST_M(SiftDynBuilder, r->relation), ST_C(char, r->data), r->oid, &v)
-				: sift_dyn_builder_put_raw_json(ST_M(SiftDynBuilder, r->relation), ST_C(char, r->data), r->oid,
-												JsonContainerIsArray(&jb->root) ? SIFT_DYN_ARRAY : SIFT_DYN_OBJECT,
-												(const char *) &jb->root, VARSIZE_ANY_EXHDR(jb));
 		}
 	}
 	else if (op == 5) {

@@ -57,7 +57,6 @@ extern const struct {
 #define sift_pin_win_take_table (sift_fn_tbl_7_pin_win.sift_pin_win_take_table)
 int64		sift_l0_events[SIFT_L0_NEVENTS];
 int64		sift_l0_events[SIFT_L0_NEVENTS];
-bool		sift_f2_stage_in_validation;
 SiftF2StageStats *sift_f2_stage_stats_cur = NULL;
 int			sift_test_derived_entity_batches = 0;
 #include "postgres/requests.h"
@@ -380,16 +379,6 @@ SiftStatus sift_f2t_insert(F2tInsert *c, SiftErrBuf *err)
 SiftStatus sift_f2t_find_version(F2tFindVersion *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(c->found = sift_manifest_find_entry_ver((Relation) c->relation, c->part_id, c->key ? (const uint8 *) c->key : sift_mf_zero_bound, (SiftPartitionEntry *) c->entry, &c->version));
-}
-SiftStatus sift_f2t_release_unpublished(F2tReleaseUnpublished *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		Relation rel = c->relation;
-		if (c->mode == 2)
-		sift_fsm_release_unpublished(rel, ((SiftUncommittedGuard *) c->guard)->ext, &((SiftUncommittedGuard *) c->guard)->next);
-	else
-		SIFT_POINT("sift-test-fsm-release-retry");
-	);
 }
 SiftStatus sift_f2t_maintenance(F2tMaintenance *c, SiftErrBuf *err)
 {

@@ -1,61 +1,6 @@
 use super::{copy_cstr, cstr_or_empty};
-pub(crate) use crate::crt::host::misc::{
-    sift_r3_host_explain_is_text, sift_r3_host_explain_is_verbose, sift_r3_host_explain_prop_float,
-    sift_r3_host_explain_prop_int, sift_r3_host_explain_prop_text,
-};
-use core::ffi::{CStr, c_char};
-use sift_abi::PgExplainState;
-use sift_maint::explain::{
-    EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT, FormatExplainRefusalArgs, format_explain_item, format_explain_refusal,
-};
-pub use sift_pg_base::abi::engine::ExplainLine;
-use sift_pg_base::cstr::cstring_lossy;
-fn text_item(ln: &mut ExplainLine, num: &str, unit: Option<&CStr>, words: Option<&CStr>, flags: i32) {
-    let unit = unit.map(|unit| unit.to_str().unwrap_or_default());
-    let words = words.map(|words| words.to_str().unwrap_or_default());
-    let item = format_explain_item(!ln.text.is_empty(), &mut ln.open, num, unit, words, flags);
-    ln.text.push_str(&item);
-}
-pub fn sift_explain_int(
-    es: &PgExplainState,
-    ln: &mut ExplainLine,
-    prop: &CStr,
-    unit: Option<&CStr>,
-    words: Option<&CStr>,
-    v: i64,
-    flags: i32,
-) {
-    // SAFETY: the state is that of the running EXPLAIN.
-    let (is_text, is_verbose) = unsafe { (sift_r3_host_explain_is_text(es), sift_r3_host_explain_is_verbose(es)) };
-    if !is_text {
-        if v != 0 || (flags & EXPLAIN_XI_OPT) == 0 {
-            // SAFETY: as above, and the names end with a zero byte.
-            unsafe { sift_r3_host_explain_prop_int(es, prop, unit, v) };
-        }
-    } else if v != 0 || is_verbose || (flags & EXPLAIN_XI_KEEP) != 0 {
-        text_item(ln, &format!("{v}"), unit, words, flags);
-    }
-}
-pub fn sift_explain_pct(es: &PgExplainState, ln: &mut ExplainLine, prop: &CStr, words: &CStr, pct: f64, flags: i32) {
-    // SAFETY: the state is that of the running EXPLAIN.
-    if unsafe { sift_r3_host_explain_is_text(es) } {
-        text_item(ln, &format!("{pct:.1}%"), None, Some(words), flags);
-    } else {
-        // SAFETY: as above.
-        unsafe { sift_r3_host_explain_prop_float(es, prop, c"%", pct, 1) };
-    }
-}
-pub fn sift_explain_end(es: &PgExplainState, mut ln: ExplainLine) {
-    if ln.open {
-        ln.text.push(')');
-    }
-    if !ln.text.is_empty() {
-        let text = cstring_lossy(ln.text);
-        // SAFETY: the state is that of the running EXPLAIN, and both texts end with a zero byte.
-        unsafe { sift_r3_host_explain_prop_text(es, &ln.label, &text) };
-    }
-}
-
+use core::ffi::c_char;
+use sift_maint::explain::{FormatExplainRefusalArgs, format_explain_refusal};
 pub(crate) unsafe fn sift_rs_r3_explain_format_refusal(
     has_oid: bool,
     candidate: *const c_char,

@@ -297,7 +297,7 @@ pub unsafe fn sift_rs_r3_check_step(
 unsafe fn report_caught(ck: &CCheck, segment: u64, edata: *mut sift_abi::PgErrorData) -> Result<(), SiftError> {
     // SAFETY: the error data was copied for the caller, which gives it away.
     unsafe {
-        let head = &*edata.cast::<crate::crt::host::pg_syms::CErrorDataHead>();
+        let head = &*edata.cast::<sift_pg_sys::pg::ErrorData>();
         let message = crate::csys::sql_api::opt_cstr(head.message).unwrap_or_default();
         crate::crt::host::leaf::op_rt::check_put_prob(
             ck,

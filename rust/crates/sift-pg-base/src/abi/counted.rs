@@ -5,6 +5,8 @@ use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ops::Deref;
 use core::ptr;
+#[cfg(feature = "host-pg")]
+use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_host::SiftError;
 
 /// An array in a struct that C also reads: `int n; T *items;`, with `n` at a multiple of eight bytes.
@@ -129,6 +131,23 @@ impl<T: Copy> CountedArray<T> {
         let items = if values.is_empty() { ptr::null() } else { context.alloc_slice(values)?.as_ptr() };
         Ok(Self { count, items })
     }
+
+    /// # Safety
+    /// The array must be alone in memory of PostgreSQL, and no copy of `self` may be read afterwards.
+    pub unsafe fn free(&mut self) {
+        let items = core::mem::take(self).items;
+        // SAFETY: the caller gives up the only array.
+        unsafe { crate::guard::free_opt(items.cast_mut()) };
+    }
+}
+
+impl<T> CountedArray<T> {
+    /// # Safety
+    /// The array must be writable, and no copy of `self` may be read while the result lives.
+    pub unsafe fn as_mut_slice(&mut self) -> &mut [T] {
+        // SAFETY: as in `deref`, and the caller has the only copy.
+        unsafe { crate::guard::opt_slice_mut(self.items.cast_mut(), self.count as usize) }
+    }
 }
 
 #[cfg(feature = "host-pg")]
@@ -142,13 +161,33 @@ impl<T: Copy + FromZeros> CountedArray<T> {
         let len = self.len();
         let count = c_int::try_from(len + 1).map_err(|_| SiftError::invariant("array too long for its count"))?;
         if len == 0 || len >= 8 && len.is_power_of_two() {
-            let grown = context.alloc_zeroed_slice(8.max(len * 2))?;
+            let most = PG_MAX_ALLOC_SIZE / size_of::<T>().max(1);
+            let grown = context.alloc_zeroed_slice(8.max(len * 2).min(most))?;
             grown[..len].copy_from_slice(self);
             self.items = grown.as_mut_ptr();
+        }
+        if count as usize > PG_MAX_ALLOC_SIZE / size_of::<T>().max(1) {
+            return Err(SiftError::invariant("array too long for one allocation"));
         }
         // SAFETY: by the length rule above the array has room for this item, and no copy counts it.
         unsafe { self.items.cast_mut().add(len).write(value) };
         self.count = count;
+        Ok(())
+    }
+
+    /// As [`push`](Self::push), and frees the array that it grows out of.
+    ///
+    /// # Safety
+    /// As for `push`, and no copy of `self` may be read afterwards.
+    pub unsafe fn push_sole(&mut self, context: McxtRef<'_>, value: T) -> Result<(), SiftError> {
+        let mut before = *self;
+        // SAFETY: the caller upholds both contracts, and an array that was replaced has no reader left.
+        unsafe {
+            self.push(context, value)?;
+            if !ptr::eq(before.items, self.items) {
+                before.free();
+            }
+        }
         Ok(())
     }
 }

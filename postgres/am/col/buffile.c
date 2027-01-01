@@ -197,7 +197,6 @@ void sift_pg_f1_estate(void *ptr2, uint64 *out_result, void **out_ptr, void **ou
 }
 void sift_pg_f1_col_jitter(void) { SIFT_COL_JITTER(); }
 void sift_pg_f1_reader_parent(void *cx, void **out_result) { *out_result = (void *) ((MemoryContext) cx)->parent; }
-void sift_pg_f1_sr_ahead(void *seg, void *ptr) { sift_sr_ahead(&((SiftColSegment *) seg)->sr, sift_rs_cursor_ahead, ptr, sift_cseg_units_len(seg)); }
 void sift_pg_f1_dv_oldest(void *src, uint32 *out_result) { *out_result = ((const SiftTombLog *) src)->dv_oldest; }
 void sift_pg_f1_cgord_free_cap(bool is_str, uint64 *out_result) { *out_result = SIFT_CGORD_FREE_CAP(is_str); }
 void sift_pg_f1_cgord_mem_cap(bool non_c_str, uint64 rows, uint64 *out_result) { *out_result = SIFT_CGORD_MEM_CAP(non_c_str, rows); }

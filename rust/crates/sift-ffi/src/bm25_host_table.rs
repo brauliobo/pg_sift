@@ -230,9 +230,8 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_errctx_push: sift_pg_runtime::crt::errctx_extlock::sift_errctx_push,
     #[cfg(feature = "host-pg")]
-    sift_explain_end: sift_pg_runtime::crt::explain_json::sift_explain_end,
     #[cfg(feature = "host-pg")]
-    sift_explain_int: sift_pg_runtime::crt::explain_json::sift_explain_int,
+    #[cfg(feature = "host-pg")]
     #[cfg(feature = "host-pg")]
     sift_cache_adopt: sift_pg_runtime::crt::host::cache_prog::sift_cache_adopt,
     #[cfg(feature = "host-pg")]

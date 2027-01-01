@@ -93,7 +93,6 @@ static void ct_par_overflow(void *arg pg_attribute_unused(), const SiftParRange 
 {
 	elog(ERROR, "sift._test_par_group: the arenas were made too small");	/* check-errors: allow */
 }
-static bool ct_ahead_next(void *arg, uint64 *off, uint64 *len) { return sift_rs_core_test_bool_cb(1, arg, off, 0, (uint64) (uintptr_t) len); }
 static void ct_build_cb(Relation index pg_attribute_unused(), ItemPointer tid pg_attribute_unused(), Datum *values, bool *isnull, bool alive pg_attribute_unused(), void *arg) {
 	if (!isnull[0])
 		sift_rs_core_test_cb(6, arg, NULL, DatumGetInt32(values[0]), 0);
@@ -182,8 +181,6 @@ SIFT_PG_LEAF(sift_test_pg_relation, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0
 		sift_sr_prefetch((SiftStreamReader *) (*arg_p0), (*arg_u0), arg_u1);
 	else if (arg_n0 == 14)
 		(*arg_p2) = (void *) sift_sr_get((SiftStreamReader *) (*arg_p0), (*arg_u0), (Size) arg_u1, (*arg_p1));
-	else if (arg_n0 == 15)
-		sift_sr_ahead((SiftStreamReader *) (*arg_p0), ct_ahead_next, (*arg_p1), (*arg_u0));
 	else if (arg_n0 == 16)
 		sift_sr_release((SiftStreamReader *) (*arg_p0));
 	else if (arg_n0 == 17)

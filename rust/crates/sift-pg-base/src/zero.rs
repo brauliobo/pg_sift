@@ -81,6 +81,7 @@ from_zeros!(
     sift_f2_preagg::PreaggCubeDesc,
     sift_f2_wire::cost_est::NativeOrderCol,
     sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey,
+    sift_f2_wire::epoch_wire::SiftDerivedEpoch,
 );
 from_zeros!(sift_abi::ffi::CItemPointerData);
 from_zeros!(sift_abi::ffi::CSiftGranuleDesc);

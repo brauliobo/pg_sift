@@ -390,38 +390,6 @@ extern bool bm25a_csc_group_verify(void *arg, ItemPointer tid, bool wd, text **d
 
 /* === f2_storage_requests.h === */
 #pragma once
-typedef struct BuildIndex
-{
-	uint64 value;
-	uint64 size;
-	uint64 offset;
-	uint64 reserved_values[3];
-	int64 position;
-	int64 reserved_positions[1];
-	double rows_estimate;
-	double reserved_costs[1];
-	void * heap;
-	void * index;
-	void * info;
-	void * state;
-	void * slot;
-	void * fetch;
-	void * context;
-	void * snapshot;
-	void * worker;
-	void * reserved_pointers[1];
-	uint32 oid;
-	uint32 block;
-	uint32 part_id;
-	uint32 reserved_ids[5];
-	int32 kind;
-	int32 mode;
-	int32 result_code;
-	int32 count;
-	int32 detail;
-	int32 reserved_indices[3];
-} BuildIndex;
-
 typedef struct DeleteMetadata
 {
 	uint64 value;

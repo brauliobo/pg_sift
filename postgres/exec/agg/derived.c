@@ -46,42 +46,6 @@ static inline bool sift_agg_folds_overflow(const SiftAggCall *a) {
 	return (base == SAGG_SUM || base == SAGG_AVG || (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_VAR_SAMP)) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
 }
 static inline bool group_is_ext(const SiftAggCall *a) { return (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_BOOL_AND) || a->kind == SAGG_COUNT_ROWS || group_is_text_slot(a); }
-static inline void two_preagg_sort_stored(TwoPreaggCtx *ctx)
-{
-	const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
-	int			req_leaves[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_DIMS + 1];
-	bool		req_is_str[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_DIMS + 1];
-	int			nreq = 0;
-	if (ctx->ext != NULL) {
-		for (int i = 0; i < ctx->outer_spec->nkeys && nreq < (int) lengthof(req_leaves); i++)
-			if (ctx->ext->keys[i].kind == STWO_KEY_ATTR && ctx->sp.attr_raw_leaf[i] >= 0) {
-				req_leaves[nreq] = ctx->sp.attr_raw_leaf[i];
-				req_is_str[nreq++] = sift_agg_class(ctx->outer_spec->key[i].typid) == SAGG_C_TEXT;
-			}
-		for (int s = 0; s < ctx->ext->n_spine_keys && nreq < (int) lengthof(req_leaves); s++)
-			if (ctx->ext->spine_keys[s].kind == STWO_KEY_ATTR && ctx->sp.spine_attr_raw_leaf[s] >= 0) {
-				req_leaves[nreq] = ctx->sp.spine_attr_raw_leaf[s];
-				req_is_str[nreq++] = sift_agg_class(exprType(list_nth((List *) ctx->ext->spine_cell_keys, s))) == SAGG_C_TEXT;
-			}
-		for (uint32 m = ctx->ext->lookup_dims; m != 0 && nreq < (int) lengthof(req_leaves); m &= m - 1) {
-			const int	d = pg_rightmost_one_pos32(m);
-			if (ctx->sp.lookup_leaf[d] >= 0) {
-				req_leaves[nreq] = ctx->sp.lookup_leaf[d];
-				req_is_str[nreq++] = false;
-			}
-		}
-		if (ctx->ext->mapping_entity_dim >= 0 && ctx->sp.entity_raw_leaf >= 0 && nreq < (int) lengthof(req_leaves)) {
-			req_leaves[nreq] = ctx->sp.entity_raw_leaf;
-			req_is_str[nreq++] = false;
-		}
-	}
-	sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg, ctx->u->vet.heap, ctx->u->host,
-							&(SiftPreaggCovReq) {
-								ctx->u->ps.pred, ctx->u->ps.npred, req_leaves, req_is_str, NULL, nreq,
-								ctx->range_leaf, sift_agg_preagg_range_month_aligned(rdim),
-								ctx->month_leaf, ctx->cal_stride, ctx->cal_date_source
-							});
-}
 static inline void sift_derived_list_release(SiftDerivedListPart **slot) {
 	if (*slot == NULL)
 		return;
@@ -182,7 +146,6 @@ SiftStatus sift_pg_f2exec_derived_list_matches_view(void *p_0, void *p_1, uint32
 						 MemoryContextReset(((SiftDerivedListCache *) p_1)->scratch_cx))
 					  : (void) ((*b_0) = false));
 }
-SiftStatus sift_pg_f2exec_two_preagg_sort_stored(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(two_preagg_sort_stored((TwoPreaggCtx *) p_0)); }
 SiftStatus sift_pg_f2exec_par_pool_wait(SiftErrBuf *err) { SIFT_LEAF_TRY(sift_par_pool_wait()); }
 SiftStatus sift_pg_f2exec_preagg_stored_open_shared(void **p_0, void *p_1, void *p_2, void *p_3, int32 s_1, int32 s_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*p_0) = sift_preagg_stored_open_shared((Relation) (*p_0), (Relation) p_1, (const List *) p_2, s_1,
@@ -193,16 +156,6 @@ SiftStatus sift_pg_f2exec_preagg_stored_can_open(void *p_0, void *p_1, void *p_2
 															   (const List *) p_3, s_1, NULL, NULL)));
 }
 SiftStatus sift_pg_open_derived_list(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_derived_list_open_query((Relation) (*p_0), (const SiftPart *) p_1))); }
-SiftStatus sift_pg_f2exec_preagg_gran_nulls_read(void *p_0, void *p_1, void *p_2, uint32 w_1, int32 s_1, bool *b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY((void) ((*b_0) = sift_preagg_gran_nulls_read((Relation) p_0, (const SiftPreaggPart *) p_1, s_1,
-															   w_1, (SiftPreaggGranNulls *) p_2)));
-}
-SiftStatus sift_pg_f2exec_preagg_dist_span_read(void **p_0, void *p_1, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_preagg_dist_span_read((Relation) (*p_0), (const SiftPreaggPart *) p_1, u_0, u_1))); }
-SiftStatus sift_pg_f2exec_preagg_gran_read_projected_owned(void *p_0, void *p_1, void *p_2, void *p_3, uint32 w_1, int32 s_1, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(sift_preagg_gran_read_projected_owned((Relation) p_0, (const SiftPreaggPart *) p_1, s_1, w_1,
-														(const struct SiftPreaggReadSpec *) p_2,
-														(SiftPreaggGran *) p_3));
-}
 SiftStatus sift_pg_f2exec_preagg_stored_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_stored_close((SiftPreaggStored *) p_0)); }
 SiftStatus sift_pg_f2exec_preagg_stored_close_list(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_stored_close_list((List *) p_0)); }
 SiftStatus sift_pg_f2exec_derived_list_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_derived_list_close((SiftDerivedListPart *) p_0)); }

@@ -9,15 +9,18 @@ use crate::crt::entry::sift_proj_test_reloptions;
 use crate::crt::entry::sift_scope_test_reloptions;
 use crate::crt::entry::sysconf;
 use crate::crt::entry::{
-    CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS, DetermineTimeZoneOffset,
-    ERRCODE_INVALID_PARAM_VAL, PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgTm, RELOPT_SAID, core_ereport, core_limits,
-    get_rel_name, get_rel_relkind, j2date, pg_get_timezone_offset, pg_init_core, pg_next_dst_boundary, relopt_bool,
-    relopt_int, relopt_real, relopt_str, sift_am_oid_is_derived, sift_analyze_validate_stemmer, sift_catalog_write_ok,
+    CATALOG_CELL, CSiftCatalog, CSiftOptions, DEFAULT_OPTS, ERRCODE_INVALID_PARAM_VAL, PG_ERROR, PG_NOTICE,
+    PgReloptEnumEltDef, RELOPT_SAID, core_ereport, core_limits, j2date, pg_get_timezone_offset, pg_init_core,
+    pg_next_dst_boundary, relopt_bool, relopt_int, relopt_real, relopt_str, sift_am_oid_is_derived,
+    sift_analyze_validate_stemmer, sift_catalog_write_ok,
 };
 use crate::crt::host::pg_syms::sift_catalog_state;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_pg_sys::pg::{DetermineTimeZoneOffset, ObjectAddress, pg_tm};
+const NO_OBJECT: ObjectAddress = ObjectAddress { classId: 0, objectId: 0, objectSubId: 0 };
+use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_agg_abi::sys::crt_entry::EntryResultSet;
 use sift_pg_agg_abi::sys::crt_entry::{
@@ -26,9 +29,10 @@ use sift_pg_agg_abi::sys::crt_entry::{
     EntryOptionName, EntryOwner, EntryQuote, EntryRecordDependency, EntryReloptions, EntrySnapshot, EntryStats,
     EntryVacuumError,
 };
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::raw_enum;
-use sift_pg_sys::pg::{GetCurrentStatementStartTimestamp, get_rel_relam};
+use sift_pg_sys::pg::{GetCurrentStatementStartTimestamp, get_rel_name, get_rel_relam, get_rel_relkind};
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::{relopt_parse_elt, relopt_type};
 use std::ffi::CString;
@@ -81,7 +85,7 @@ pub unsafe extern "C" fn sift_catalog() -> *const CSiftCatalog {
     }
 }
 fn relopt_first_mention(name: &str) -> bool {
-    let now = unsafe { GetCurrentStatementStartTimestamp() };
+    let now = GetCurrentStatementStartTimestamp();
     RELOPT_SAID.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.0 != now {
@@ -315,8 +319,8 @@ pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void)
     }
 }
 pub unsafe extern "C" fn sift_depend(
-    dependent: *const CObjectAddress,
-    referenced: *const CObjectAddress,
+    dependent: *const ObjectAddress,
+    referenced: *const ObjectAddress,
     dep_type: c_int,
 ) {
     unsafe {
@@ -329,7 +333,7 @@ pub unsafe extern "C" fn sift_depend(
     }
 }
 pub unsafe extern "C" fn sift_depend_expr(
-    dependent: *const CObjectAddress,
+    dependent: *const ObjectAddress,
     expr: *mut c_void,
     rtable: *mut c_void,
     dep_type: c_int,
@@ -362,8 +366,8 @@ pub unsafe extern "C" fn sift_undepend(
         pg_global::call(|err| r.call(err));
     }
 }
-pub unsafe extern "C" fn sift_create_trigger(stmt: *mut c_void, relid: u32, funcoid: u32) -> CObjectAddress {
-    let mut out = CObjectAddress::default();
+pub unsafe extern "C" fn sift_create_trigger(stmt: *mut c_void, relid: u32, funcoid: u32) -> ObjectAddress {
+    let mut out = NO_OBJECT;
     unsafe {
         sift_catalog_write_guard(c"a trigger".as_ptr());
         let mut r = EntryCreateTrigger::default();
@@ -375,12 +379,12 @@ pub unsafe extern "C" fn sift_create_trigger(stmt: *mut c_void, relid: u32, func
     }
     out
 }
-pub unsafe extern "C" fn sift_drop_object(object: *const CObjectAddress) {
+pub unsafe extern "C" fn sift_drop_object(object: *const ObjectAddress) {
     unsafe {
         let obj = *object;
-        let derived = obj.class_id == 1259
-            && get_rel_relkind(obj.object_id) == (b'i' as c_char)
-            && sift_am_oid_is_derived(get_rel_relam(obj.object_id));
+        let derived = obj.classId == 1259
+            && get_rel_relkind(obj.objectId) == (b'i' as c_char)
+            && sift_am_oid_is_derived(get_rel_relam(obj.objectId));
         sift_catalog_write_guard(c"a drop".as_ptr());
         let mut r = EntryDeleteObject::default();
         r.p0 = crate::ffi_ptr(object);
@@ -388,8 +392,8 @@ pub unsafe extern "C" fn sift_drop_object(object: *const CObjectAddress) {
         pg_global::call(|err| r.call(err));
     }
 }
-pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> CObjectAddress {
-    let mut out = CObjectAddress::default();
+pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> ObjectAddress {
+    let mut out = NO_OBJECT;
     unsafe {
         sift_catalog_write_guard(c"an index".as_ptr());
         let mut r = EntryDefineIndex::default();
@@ -510,7 +514,7 @@ pub(crate) unsafe fn tz_local_offset(tz: *const u8, local: i64) -> i64 {
     const PG_EPOCH_JDATE: i32 = 2_451_545;
     let days = local / USECS_PER_DAY - i64::from(local % USECS_PER_DAY < 0);
     let rem = local - days * USECS_PER_DAY;
-    let mut tm = PgTm {
+    let mut tm = pg_tm {
         tm_sec: ((rem / USECS_PER_SEC) % 60) as i32,
         tm_min: ((rem / USECS_PER_MINUTE) % 60) as i32,
         tm_hour: (rem / USECS_PER_HOUR) as i32,
@@ -528,41 +532,13 @@ pub(crate) unsafe fn tz_local_offset(tz: *const u8, local: i64) -> i64 {
         -(DetermineTimeZoneOffset(&mut tm, crate::ffi_ptr(tz)) as i64) * USECS_PER_SEC
     }
 }
-pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
+pub unsafe fn cache_create_context(name: *const c_char) -> Result<*mut HostMemCtx, SiftError> {
     let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_rs_r3_cache_create_context(name, &mut out, &mut eb) };
-    out
+    unsafe { host_result!(sift_rs_r3_cache_create_context(name, &mut out)) }?;
+    Ok(out)
 }
 pub(crate) unsafe fn cache_destroy_hash(htab: *mut u8) {
     let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab) };
-}
-pub(crate) unsafe fn hash_create(
-    name: *const c_char,
-    nelem: c_long,
-    keysize: usize,
-    entrysize: usize,
-    hcxt: *mut HostMemCtx,
-) -> *mut u8 {
-    let mut r = EntryHash::default();
-    r.i32s_0 = 0;
-    r.p0 = crate::ffi_ptr(name);
-    r.p1 = hcxt.cast();
-    r.u64s_0 = nelem as u64;
-    r.u64s_1 = keysize as u64;
-    r.u64s_2 = entrysize as u64;
-    let _ = unsafe { r.try_call() };
-    r.p2.cast()
-}
-pub(crate) unsafe fn hash_search(htab: *mut u8, key: *const u8, action: c_int, found: *mut bool) -> *mut u8 {
-    let mut r = EntryHash::default();
-    r.i32s_0 = 1;
-    r.i32s_1 = action;
-    r.p0 = htab.cast();
-    r.p1 = crate::ffi_ptr(key);
-    r.p3 = found.cast();
-    let _ = unsafe { r.try_call() };
-    r.p2.cast()
 }
 pub unsafe fn mcxt_register_cb(
     cx: *mut HostMemCtx,

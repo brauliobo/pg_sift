@@ -214,13 +214,6 @@ typedef struct F2tFindVersion
 	bool found;
 } F2tFindVersion;
 extern SiftStatus sift_f2t_find_version(F2tFindVersion *c, SiftErrBuf *err);
-typedef struct F2tReleaseUnpublished
-{
-	void *relation;
-	void *guard;
-	int64 mode;
-} F2tReleaseUnpublished;
-extern SiftStatus sift_f2t_release_unpublished(F2tReleaseUnpublished *c, SiftErrBuf *err);
 typedef struct F2tMaintenance
 {
 	void *relation;

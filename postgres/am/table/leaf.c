@@ -280,9 +280,7 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 				vs->htups += (double) io->u0;
 				vs->tups_inserted += (double) io->u1;
 			}
-		} else if (op == 28)
-			ExecClearTuple((TupleTableSlot *) io->p1);
-		else if (op == 29) {
+		} else if (op == 29) {
 			struct SampleScanState *ss = (struct SampleScanState *) io->p1;
 			TsmRoutine *t = ss->tsmroutine;
 			if (io->b0) {
@@ -622,8 +620,6 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 				TTSOpsVirtual.materialize(s);
 			else if (io->a == 5)
 				ExecStoreVirtualTuple(s);
-			else if (io->a == 6)
-				ExecMaterializeSlot(s);
 			else if (io->a == 7)
 				io->u0 = (uint64) slot_getattr(s, (int) io->b, &io->b0);
 			else if (io->a == 8)

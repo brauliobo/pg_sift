@@ -38,7 +38,6 @@ use sift_pg_f2_storage::storage::meta::key_marks::{
 };
 use sift_pg_f2_storage::storage::meta::key_plan::{SiftKeyPlanC, SiftKeyPredC, sift_key_plan_build};
 use sift_pg_f2_storage::storage::meta::key_plan_probe::{sift_key_marks_spans, sift_key_plan_overlaps};
-use sift_pg_f2_storage::storage::meta::lazy::sift_lf_count;
 use sift_pg_f2_storage::storage::meta::mstats::{
     SiftMStatsC, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get, sift_mstats_col_hist, sift_mstats_col_mcvs,
     sift_mstats_col_ndv, sift_mstats_ndv_estimate, sift_mstats_open,
@@ -186,8 +185,8 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         let mut dm = MaybeUninit::<SiftDaymaskC>::uninit();
         assert!(sift_daymask_open(blob1.cast(), len1, 1, dm.as_mut_ptr()).is_null());
         let dm = dm.assume_init();
-        assert!(sift_daymask_overlaps(&dm, 0, 102, 102));
-        assert!(!sift_daymask_overlaps(&dm, 0, 103, 104));
+        assert!(sift_daymask_overlaps(Some(&dm), 0, 102, 102));
+        assert!(!sift_daymask_overlaps(Some(&dm), 0, 103, 104));
 
         let blobs = [blob1 as *const c_void, blob1 as *const c_void];
         let lens = [len1, len1];
@@ -209,26 +208,26 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         let v30 = SiftKeyValC { isnull: false, i: 30, f: 0.0, p: ptr::null(), len: 0 };
         assert!(sift_key_val_encodable(&spec.cols[0], &v10));
         assert_eq!(sift_key_val_cmp(&spec.cols[0], &v10, &v20), -1);
-        assert_eq!(sift_key_tuple_cmp(&spec, &v20, &v10), 1);
+        assert_eq!(sift_key_tuple_cmp(&spec, &[v20], &[v10]), 1);
 
         let mut buf = [0u8; 16];
         let mut trunc = false;
-        assert!(sift_key_enc_val(&spec.cols[0], &v10, buf.as_mut_ptr(), 16, &mut trunc) > 0);
+        assert!(sift_key_enc_val(&spec.cols[0], &v10, &mut buf, &mut trunc) > 0);
         assert!(!trunc);
-        let mut kbuf = [0u8; 16];
-        let _ = sift_key_enc_tuple(&spec, &v10, 1, kbuf.as_mut_ptr(), &mut trunc);
+        let mut kbuf = [core::mem::MaybeUninit::uninit(); 16];
+        let _ = sift_key_enc_tuple(&spec, &[v10], &mut kbuf[..spec.key_bytes as usize], &mut trunc);
 
         let mb = sift_key_marks_begin(&spec, true);
-        sift_key_marks_enable_subgran(mb, 1);
-        sift_key_marks_add_sub(mb, &v10, &v20, 100, 200);
-        sift_key_marks_add(mb, &v10, &v20);
-        sift_key_marks_add_sub(mb, &v20, &v30, 200, 300);
-        sift_key_marks_add(mb, &v20, &v30);
+        sift_key_marks_enable_subgran(mb.as_mut(), 1);
+        sift_key_marks_add_sub(mb.as_mut(), &[v10], &[v20], 100, 200);
+        sift_key_marks_add(mb.as_mut(), &[v10], &[v20]);
+        sift_key_marks_add_sub(mb.as_mut(), &[v20], &[v30], 200, 300);
+        sift_key_marks_add(mb.as_mut(), &[v20], &[v30]);
         let mut mlen = 0u64;
         let mblob = sift_key_marks_finish(mb, &mut mlen);
         assert!(!mblob.is_null());
         assert!(sift_key_marks_verify(mblob, mlen, &spec, 2).is_null());
-        assert!(sift_key_marks_aux_bytes(mblob.cast(), mlen) < mlen);
+        assert!(sift_key_marks_aux_bytes(sift_pg_base::guard::opt_slice(mblob.cast(), mlen as usize)) < mlen);
 
         let held = HeldKeyMarks::open(mblob.cast(), mlen, &spec, 2).unwrap();
         let km = held.get().unwrap();
@@ -244,10 +243,10 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         let mut plan = MaybeUninit::<SiftKeyPlanC>::uninit();
         sift_key_plan_build(&spec, &pred, 1, plan.as_mut_ptr());
         let plan = plan.assume_init();
-        let mut spans = [[0u32; 2]; 4];
-        let nspans = sift_key_marks_spans(&km, &plan, spans.as_mut_ptr());
+        let mut spans = [MaybeUninit::uninit(); 4];
+        let nspans = sift_key_marks_spans(&km, Some(&plan), &mut spans);
         assert_eq!(nspans, 1);
-        assert_eq!(spans[0], [1, 2]);
+        assert_eq!(spans[0].assume_init(), [1, 2]);
         assert!(!sift_key_plan_overlaps(&plan, km.lo(0), km.hi(0).unwrap()));
         sift_host_free(mblob);
     }
@@ -258,9 +257,9 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
     // SAFETY: valid C-ABI calls for stats, mstats, aux_budget, ux, and lf_count.
     unsafe {
         let sb = sift_col_stats_begin(2);
-        sift_col_stats_granule(sb, 0, 100, 10, 400, 2, 1);
-        sift_ndv_add_i64(sift_col_stats_ndv(sb, 0), 42);
-        sift_col_stats_granule(sb, 1, 100, 0, 800, 5, 2);
+        sift_col_stats_granule(sb.as_mut(), 0, 100, 10, 400, 2, 1);
+        sift_ndv_add_i64(sift_col_stats_ndv(sb.as_mut(), 0), 42);
+        sift_col_stats_granule(sb.as_mut(), 1, 100, 0, 800, 5, 2);
         let mut slen = 0u64;
         let sblob = sift_col_stats_finish(sb, 1, &mut slen);
         let mut cs = MaybeUninit::<SiftColStatsC>::uninit();
@@ -291,15 +290,15 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
         let mut ms = MaybeUninit::<SiftMStatsC>::uninit();
         assert!(sift_mstats_open(mblob, mlen, 2, 1, ms.as_mut_ptr()).is_null());
         let ms = ms.assume_init();
-        let mc0 = sift_mstats_col_get(&ms, 0);
+        let mc0 = sift_mstats_col_get(Some(&ms), 0);
         assert_eq!(mc0.nonnull_rows, 100);
         let mut ndv = SiftMStatsNdv::default();
         assert!(sift_mstats_col_ndv(&ms, 0, &mut ndv));
         assert!(sift_mstats_ndv_estimate(&ndv) >= 20);
         let mut mcvs = [SiftMStatsMcv::default(); 16];
-        assert!(sift_mstats_col_mcvs(&ms, 0, mcvs.as_mut_ptr(), 16) > 0);
+        assert!(sift_mstats_col_mcvs(Some(&ms), 0, mcvs.as_mut_ptr(), 16) > 0);
         let mut fences = [0i64; 17];
-        assert_eq!(sift_mstats_col_hist(&ms, 0, fences.as_mut_ptr()), 16);
+        assert_eq!(sift_mstats_col_hist(Some(&ms), 0, fences.as_mut_ptr()), 16);
 
         let mblobs = [mblob as *const c_void, mblob as *const c_void];
         let mlens = [mlen, mlen];
@@ -343,9 +342,6 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
         };
         let line = sift_f2_ux_table_vacuum_line(&tf);
         assert!(line.contains("sift_table \"t\": removed 1,000 rows (1 batch)"));
-
-        let bits = [0b1011u64, 0b1100u64];
-        assert_eq!(sift_lf_count(bits.as_ptr(), 128), 5);
     }
 }
 

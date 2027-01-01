@@ -1,7 +1,7 @@
 //! PostgreSQL errors as Rust keeps them, apart from the memory of PostgreSQL.
 
 use core::{ffi::c_int, fmt};
-use std::ffi::CString;
+use std::{borrow::Cow, ffi::CString};
 
 use sift_abi::SiftStatus;
 
@@ -102,6 +102,26 @@ impl SiftError {
 
     pub fn into_report(self) -> Option<HostReport> {
         self.0.report.map(|report| *report)
+    }
+
+    fn reported(&self, text: fn(&HostReport) -> &Option<CString>) -> Option<Cow<'_, str>> {
+        self.report().and_then(|report| text(report).as_ref()).map(|text| text.to_string_lossy())
+    }
+
+    /// The message as PostgreSQL reports it.
+    pub fn reported_message(&self) -> Cow<'_, str> {
+        self.reported(|report| &report.message).unwrap_or_else(|| self.to_string().into())
+    }
+
+    /// The detail as PostgreSQL reports it, or an empty text.
+    pub fn reported_detail(&self) -> Cow<'_, str> {
+        self.reported(|report| &report.detail).unwrap_or_else(|| self.detail().into())
+    }
+
+    /// The message and the detail in one line, for a report that quotes this error.
+    pub fn summary(&self) -> String {
+        let (message, detail) = (self.reported_message(), self.reported_detail());
+        if detail.is_empty() { message.into() } else { format!("{message}: {detail}") }
     }
 
     /// The SQLSTATE that PostgreSQL reports for this error.

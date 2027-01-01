@@ -47,17 +47,6 @@ extern void (*const sift_vtbl_f2_scope_host_pg[])(void);
 #include "utils/relcache.h"
 typedef struct AggVisMap AggVisMap;
 typedef struct SiftAggPreagg SiftAggPreagg;
-typedef struct SiftPreaggMisses
-{
-	Oid			relid;
-	int			n;
-	struct
-	{
-		const char *slug;
-		bool		fixable;
-		int64		units;
-	}			at[8];
-} SiftPreaggMisses;
 extern SiftAggPreagg *sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, AggVisMap *vis, SiftAggScanStats *stats);
 struct SiftAggStarRun;
 extern void sift_agg_preagg_set_star(SiftAggPreagg *pa, const struct SiftAggStarRun *star);
@@ -240,7 +229,7 @@ extern void sift_agg_scan_morsel_stream(SiftAggScan *s, bool (*lookup) (void *, 
 extern void sift_agg_scan_morsel(SiftAggScan *s, struct SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
 extern void sift_agg_scan_unmatched(SiftAggScan *s);
 extern void sift_agg_scan_end(SiftAggScan *s);
-#define sift_two_payload_equal ((bool (*)(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)) sift_vtbl_f2_agg_host[75])
+#define sift_two_payload_equal ((bool (*)(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)) sift_vtbl_f2_agg_host[71])
 extern void sift_f2_agg_format_init(void);
 #define sift_f2_agg_source_open ((SiftAggSource *(*)(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)) sift_vtbl_f2_agg_host[22])
 typedef struct SiftAggMapPreagg SiftAggMapPreagg;
@@ -522,7 +511,6 @@ struct SiftAggPreagg
 	int		   *fold_cells;
 	AggAcc	   *fold_acc;
 	uint32		fold_cap;
-	SiftPreaggMisses misses;
 	struct SiftAggTotals *totals;
 };
 #define sift_agg_preagg_cells_to ((void (*)(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, SiftVec *const *keys, const AggAcc *acc, uint16 n)) sift_vtbl_f2_agg_host[3])

@@ -39,12 +39,14 @@ c! {
     RelationGetNumberOfAttributes(Relation) -> c_int; PG_GETARG_DATUM(FunctionCallInfo, c_int) -> Datum;
     list_length(*const List) -> c_int; list_nth_cell(*const List, c_int) -> *mut ListCell; lfirst(*const ListCell) -> *mut c_void;
     lfirst_int(*const ListCell) -> c_int; foreach_oid(*const List) -> u64; slot_getsomeattrs(*mut TupleTableSlot, c_int);
+    ExecMaterializeSlot(*mut TupleTableSlot);
     table_beginscan_strat(Relation, Snapshot, c_int, *mut ScanKeyData, bool, bool) -> TableScanDesc;
     nodeTag(*const c_void) -> u32; IsA(*const c_void) -> bool; foreach(*const List) -> u64;
     makeNode_Const() -> *mut c_void; makeNode_Query() -> *mut c_void; makeNode_CustomPath() -> *mut c_void;
     makeNode_IndexAmRoutine() -> *mut c_void; slot_ops() -> *const TupleTableSlotOps; table_routine() -> *const TableAmRoutine;
     table_beginscan(Relation, Snapshot, c_int, *mut ScanKeyData) -> TableScanDesc; table_endscan(TableScanDesc);
     table_scan_getnextslot(TableScanDesc, c_int, *mut TupleTableSlot) -> bool; slot_getattr(*mut TupleTableSlot, c_int, *mut bool) -> Datum;
+    vacuum_delay();
 }
 
 #[cfg(feature = "pg19")]
@@ -396,6 +398,7 @@ fn table_scans_and_slots() {
                 assert_eq!(std::mem::take(&mut (*slot).tts_tableOid), 4321);
             }
         }
+        assert_eq!(traced(|| ExecMaterializeSlot(slot)), traced(|| c::ExecMaterializeSlot(slot)));
         for valid in 0..=3 {
             for attribute in 1..=3 {
                 let (mut ours, mut theirs) = (false, false);
@@ -457,6 +460,14 @@ fn nodes_and_lists() {
             }
         }
     }
+}
+
+#[test]
+fn vacuum_delay_calls_the_server() {
+    let _server = server();
+    let ours = traced(|| unsafe { vacuum_delay() });
+    assert_eq!(ours, traced(|| unsafe { c::vacuum_delay() }));
+    assert_eq!(ours.1[0], 13);
 }
 
 #[cfg(feature = "pg19")]

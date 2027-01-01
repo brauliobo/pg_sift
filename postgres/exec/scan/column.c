@@ -339,10 +339,6 @@ SiftStatus sift_pg_f2scan_f2_unnest_open(void *p_0, void *p_1, void *p_2, void *
 SiftStatus sift_pg_f2scan_f2_unnest_batch(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_unnest_batch(p_0, p_1)); }
 SiftStatus sift_pg_f2scan_derived_list_mvcc_ok(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = sift_derived_list_mvcc_ok(p_0, p_1)); }
 SiftStatus sift_pg_f2scan_derived_list_unlock(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_derived_list_unlock(p_0)); }
-SiftStatus sift_pg_f2scan_agg_map_dim_open_rcol_expr(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void **p_5, void *p_6, void *p_7, bool *b_0, int32 *i32_1, int32 i32_2, int32 i32_3, SiftErrBuf *err) {
-	SIFT_LEAF_TRY((*p_5) =
-					  sift_agg_map_dim_open_rcol_expr(p_0, p_1, p_2, p_3, p_4, i32_1, p_6, p_7, i32_2, i32_3, b_0));
-}
 SiftStatus sift_pg_f2scan_agg_pgexpr_item(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_pgexpr_item(p_0, p_1, p_2)); }
 SiftStatus sift_pg_f2scan_agg_elem_eval(void *p_0, void *p_1, void *p_2, uint32 u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};

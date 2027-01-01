@@ -1,8 +1,8 @@
 use super::cache_prog::{sift_r3_host_my_db, sift_r3_host_phase_visit, sift_r3_host_prog_phase_count};
 use super::pg;
 use super::prog_sql::{
-    ExplainEmitter, Fields, IO_NAMES, PROG_LOSSES, PROG_STATES, Reading, ReportCtx, SIFT_BOUND_OBSERVED,
-    SIFT_BOUND_UNBOUNDED, SIFT_REDUCE_GAUGE, datum_cstr, datum_lim_ids, datum_num, io_byte_name, phases_slice,
+    Fields, IO_NAMES, PROG_LOSSES, PROG_STATES, Reading, ReportCtx, SIFT_BOUND_OBSERVED, SIFT_BOUND_UNBOUNDED,
+    SIFT_REDUCE_GAUGE, datum_cstr, datum_lim_ids, datum_num, explain_resource, io_byte_name, phases_slice,
     resources_slice,
 };
 use crate::crt::host::prog_sql::{Sink, bounds_digest};
@@ -19,72 +19,78 @@ use crate::crt::worker::sift_job_name;
 use crate::crt::{PhaseVisit, cstr_or_empty};
 use crate::csys::sql_api::opt_cstr;
 use crate::csys::sql_status::scratch;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::PgExplainState;
 use sift_host::SiftError;
 use sift_maint::progress_snapshot::count_workers;
-use sift_pg_base::cstr::{cstring_lossy, from_chars};
+use sift_pg_base::cstr::from_chars;
+use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::sql_call::SetRows;
+fn known(es: &PgExplainState, label: &CStr, value: CBoundValue) -> Result<(), SiftError> {
+    Ok(if value.known { es.unsigned(label, value.value) } else { Ok(()) }?)
+}
 unsafe fn explain_reading(es: &PgExplainState, r: &CProgressRow, m: &Reading<'_>) -> Result<(), SiftError> {
     unsafe {
-        let em = ExplainEmitter::new(es);
         let s = &r.participants[0];
         let phases = phases_slice();
         let resources = resources_slice();
         let phase = &phases[r.phase as usize];
-        em.open(c"Resource", None, true)?;
+        es.open_group(c"Resource", None, true)?;
         if let Some(ri) = m.res_idx {
             let res = &resources[ri];
-            em.resource(ri as i32)?;
-            em.text(c"Action", res.action.text())?;
-            em.text(c"Owner ID", res.site.text())?;
-            em.text(c"Bound Source", phase.source.text())?;
+            explain_resource(es, ri as i32)?;
+            es.text(c"Action", res.action.text())?;
+            es.text(c"Owner ID", res.site.text())?;
+            es.text(c"Bound Source", phase.source.text())?;
         } else {
             let ver = pg::sift_crt_pg_bounds_version() as i64;
-            em.int(c"Schema Version", ver)?;
-            em.text(c"Schema Digest", bounds_digest())?;
-            em.text(c"Operation ID", phase.operation.text())?;
-            em.text(c"Phase ID", phase.id.text())?;
-            em.text(c"Resource ID", m.id)?;
-            em.text(c"Unit", m.unit)?;
-            em.text(c"Kind", c"observed")?;
+            es.integer(c"Schema Version", ver)?;
+            es.text(c"Schema Digest", bounds_digest())?;
+            es.text(c"Operation ID", phase.operation.text())?;
+            es.text(c"Phase ID", phase.id.text())?;
+            es.text(c"Resource ID", m.id)?;
+            es.text(c"Unit", m.unit)?;
+            es.text(c"Kind", c"observed")?;
         }
-        em.text(c"Path ID", phase.variant.text())?;
-        em.opt_uint(c"Generation", (r.handle.generation != 0).then_some(r.handle.generation))?;
-        em.uint(c"Update Sequence", r.seq)?;
-        em.uint(c"Phase Sequence", r.phase_seq)?;
-        em.opt_uint(c"Pass", (r.pass != 0).then_some(r.pass))?;
-        em.text(c"Scope", c"aggregate")?;
+        es.text(c"Path ID", phase.variant.text())?;
+        if r.handle.generation != 0 {
+            es.unsigned(c"Generation", r.handle.generation)?;
+        }
+        es.unsigned(c"Update Sequence", r.seq)?;
+        es.unsigned(c"Phase Sequence", r.phase_seq)?;
+        if r.pass != 0 {
+            es.unsigned(c"Pass", r.pass)?;
+        }
+        es.text(c"Scope", c"aggregate")?;
         let st_lbl = if m.exceeded { c"exceeded" } else { PROG_STATES[(s.state as usize).min(PROG_STATES.len() - 1)] };
-        em.text(c"Status", st_lbl)?;
+        es.text(c"Status", st_lbl)?;
         let ms_lbl = if s.loss != 0 { c"incomplete" } else { m.state };
-        em.text(c"Measurement State", ms_lbl)?;
-        em.text(c"Bound State", m.bound_state)?;
-        em.opt_uint(c"Effective Bound", m.bound.known.then_some(m.bound.value))?;
-        em.opt_uint(if m.gauge { c"Current Value" } else { c"Total" }, m.value.known.then_some(m.value.value))?;
-        em.opt_uint(c"Concurrent Peak", m.peak.known.then_some(m.peak.value))?;
-        em.opt_uint(c"Reserved", m.reserved.known.then_some(m.reserved.value))?;
+        es.text(c"Measurement State", ms_lbl)?;
+        es.text(c"Bound State", m.bound_state)?;
+        known(es, c"Effective Bound", m.bound)?;
+        known(es, if m.gauge { c"Current Value" } else { c"Total" }, m.value)?;
+        known(es, c"Concurrent Peak", m.peak)?;
+        known(es, c"Reserved", m.reserved)?;
         if m.has_rem() {
             let used = if m.reserved.known { m.reserved.value } else { m.value.value };
             if used <= m.bound.value {
-                em.uint(c"Remaining", m.bound.value - used)?;
+                es.unsigned(c"Remaining", m.bound.value - used)?;
             } else {
                 let diff = used - m.bound.value;
                 if diff <= i64::MAX as u64 {
-                    em.int(c"Remaining", -(diff as i64))?;
+                    es.integer(c"Remaining", -(diff as i64))?;
                 } else {
-                    em.text(c"Remaining", &cstring_lossy(format!("-{diff}")))?;
+                    es.words(c"Remaining", &format!("-{diff}"))?;
                 }
             }
         }
         if s.loss != 0 {
             if let Some(lbl) = PROG_LOSSES.get(s.loss as usize).copied().flatten() {
-                em.text(c"Reason", lbl)?;
+                es.text(c"Reason", lbl)?;
             }
         }
-        em.close(c"Resource", None, true)
+        Ok(es.close_group(c"Resource", None, true)?)
     }
 }
 fn emit_reading(
@@ -336,7 +342,7 @@ unsafe fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> 
     unsafe {
         let my_db = sift_r3_host_my_db();
         let uid = sift_pg_sys::pg::GetUserId();
-        let suid = super::pg_syms::GetSessionUserId();
+        let suid = sift_pg_sys::pg::GetSessionUserId();
         let may_stats = crate::crt::host::sql_inspect::sift_may_read_stats();
         if r.db != my_db || (local && r.session != suid) || (r.role != uid && (local || !may_stats)) {
             return Ok(false);
@@ -411,11 +417,10 @@ pub fn sift_progress_explain(es: &PgExplainState, phase: c_int, row: Option<&CPr
     unsafe {
         pg_global::result(|| {
             sift_r3_host_phase_visit(PhaseVisit::ProgressSqlExplain as i32);
-            if pg::sift_crt_pg_explain_text_format(ptr::from_ref(es).cast_mut()) != 0 {
+            if es.is_text() {
                 return Ok(());
             }
-            let em = ExplainEmitter::new(es);
-            em.open(c"Sift Resources", Some(c"Sift Resources"), false)?;
+            es.open_group(c"Sift Resources", Some(c"Sift Resources"), false)?;
             if let Some(r) = row {
                 let sink = Sink::Explain(es);
                 let mut out = ReportCtx { sink, local: false, truncated: false, attached: 0, finished: 0 };
@@ -423,13 +428,13 @@ pub fn sift_progress_explain(es: &PgExplainState, phase: c_int, row: Option<&CPr
             } else {
                 for (i, res) in resources_slice().iter().enumerate() {
                     if res.phase == phase {
-                        em.open(c"Resource", None, true)?;
-                        em.resource(i as i32)?;
-                        em.close(c"Resource", None, true)?;
+                        es.open_group(c"Resource", None, true)?;
+                        explain_resource(es, i as i32)?;
+                        es.close_group(c"Resource", None, true)?;
                     }
                 }
             }
-            em.close(c"Sift Resources", Some(c"Sift Resources"), false)
+            Ok(es.close_group(c"Sift Resources", Some(c"Sift Resources"), false)?)
         });
     }
 }

@@ -1,9 +1,9 @@
 use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
-use crate::abi::pg_types::CErrorDataHead;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostRel;
-use sift_pg_base::pg::{externs, server};
+use sift_pg_base::pg::externs;
 use sift_pg_base::sys;
+use sift_pg_sys::pg::ErrorData;
 use sift_pg_sys::pg::{BackendType, MyBackendType};
 
 macro_rules! safe_reads {
@@ -18,19 +18,18 @@ safe_reads! {
     my_backend_type() -> BackendType => MyBackendType;
     is_under_postmaster() -> u64 => u64::from(externs::IsUnderPostmaster);
     am_auto_vacuum_worker_process() -> u64 => u64::from(MyBackendType == BackendType::B_AUTOVAC_WORKER);
-    active_snapshot_set() -> u64 => u64::from(server::ActiveSnapshotSet());
-    max_worker_processes() -> u64 => externs::max_worker_processes as i64 as u64;
+    max_worker_processes() -> u64 => sift_pg_sys::pg::max_worker_processes as i64 as u64;
     pg_wal_usage() -> u64 => externs::pgWalUsage.wal_bytes;
     transaction_in_progress(p0: u32) -> u64 => u64::from(p0 != 0 && externs::TransactionIdIsInProgress(p0));
     transaction_aborted(p0: u32) -> u64 => u64::from(p0 != 0 && sift_pg_sys::pg::TransactionIdDidAbort(p0));
     kill(p0: i32) -> u64 => { externs::kill(p0 as c_int, 15); 1 };
-    max_wal_senders() -> u64 => raw::max_wal_senders as i64 as u64;
+    max_wal_senders() -> u64 => sift_pg_sys::pg::max_wal_senders as i64 as u64;
     data_directory() -> *const c_char => raw::DataDir;
-    config_reload_pending() -> u64 => u64::from(core::ptr::read_volatile(&raw const raw::ConfigReloadPending) != 0);
+    config_reload_pending() -> u64 => u64::from(core::ptr::read_volatile(&raw const sift_pg_sys::pg::ConfigReloadPending) != 0);
     proc_exit_inprogress() -> u64 => u64::from(sift_pg_agg_exec::abi::pg_sys::proc_exit_inprogress);
     my_beentry() -> u64 => u64::from(!raw::MyBEEntry.is_null());
     my_proc() -> u64 => u64::from(!sift_pg_sys::pg::MyProc.is_null());
-    max_backends() -> u64 => raw::MaxBackends as i64 as u64;
+    max_backends() -> u64 => sift_pg_sys::pg::MaxBackends as i64 as u64;
     async_maintenance() -> u64 => u64::from(crate::crt::host::pg_syms::sift_async_maintenance);
     maintenance_naptime() -> u64 => crate::crt::entry::sift_maintenance_naptime as i64 as u64;
     maintenance_cost_delay() -> u64 => crate::crt::entry::sift_maintenance_cost_delay as i64 as u64;
@@ -52,11 +51,8 @@ pub(super) fn is_lock_waited_for(db: u32, rel: u32) -> Result<bool, sift_host::S
 mod raw {
     use super::*;
     unsafe extern "C" {
-        pub(super) static max_wal_senders: c_int;
         pub(super) static DataDir: *const c_char;
-        pub(super) static ConfigReloadPending: c_int;
         pub(super) static MyBEEntry: *mut u8;
-        pub(super) static MaxBackends: c_int;
         pub(super) fn proc_exit(code: c_int);
     }
 }
@@ -77,24 +73,14 @@ macro_rules! generic_reads {
     };
 }
 generic_reads! {
-    sqlerrcode(p0: *const T) -> (u32, *const c_char, *const c_char) => { let e = &*p0.cast::<CErrorDataHead>(); (e.sqlerrcode as u32, e.message.cast_const(), e.detail.cast_const()) };
+    sqlerrcode(p0: *const T) -> (u32, *const c_char, *const c_char) => { let e = &*p0.cast::<ErrorData>(); (e.sqlerrcode as u32, e.message.cast_const(), e.detail.cast_const()) };
 }
 
 unsafe extern "C" {
-    #[link_name = "GetCurrentTimestamp"]
-    pub(super) safe fn get_current_timestamp() -> u64;
-    #[link_name = "RecoveryInProgress"]
-    pub(super) safe fn recovery_in_progress() -> bool;
-    #[link_name = "IsInParallelMode"]
-    pub(super) safe fn is_in_parallel_mode() -> bool;
     #[link_name = "sift_pg_maint_read_sync_rep_requested"]
     pub(super) safe fn sync_rep_requested() -> u64;
     #[link_name = "sift_pg_maint_read_xlog_standby_info_active"]
     pub(super) safe fn xlog_standby_info_active() -> u64;
-    #[link_name = "GetCurrentSubTransactionId"]
-    pub(super) safe fn get_current_sub_transaction_id() -> u32;
-    #[link_name = "GetTopTransactionIdIfAny"]
-    pub(super) safe fn get_top_transaction_id_if_any() -> u32;
     #[link_name = "sift_pg_maint_read_limit_or"]
     pub(super) safe fn limit_or() -> u64;
     #[link_name = "sift_pg_maint_read_limit"]
@@ -123,8 +109,6 @@ unsafe extern "C" {
     pub(super) safe fn resource_id(p0: i32) -> u64;
     #[link_name = "sift_pg_maint_read_maint_options"]
     pub(super) fn maint_options(p0: *const c_void) -> *const super::CMaintOptions;
-    #[link_name = "sift_pg_maint_read_u64set_probe"]
-    pub(super) fn u64set_probe(p0: *const c_void, p1: u64) -> u64;
     #[link_name = "sift_pg_maint_read_merge_locked"]
     pub(super) fn has_merge_callback(p0: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_pid"]

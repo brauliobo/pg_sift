@@ -587,24 +587,6 @@ pub struct CScopeMemberArrays {
     pub nkeys: *mut u32,
 }
 
-/// C-ABI mirror of `SiftAdaptiveFilter` (`src/agg/vec.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAdaptiveFilter {
-    pub n: c_int,
-    pub io_cold: bool,
-    pub order: *mut c_int,
-    pub cur: *mut c_int,
-    pub seg_start: *mut c_int,
-    pub seg_end: *mut c_int,
-    pub explore_cursor: c_int,
-    pub explore_slot: c_int,
-    pub granules_seen: u32,
-    pub n_reorders: u32,
-    pub window: u32,
-    pub st: *mut SiftConjunctState,
-}
-
 crate::from_zeros!(
     CSiftAggCol,
     CSiftAggCall,

@@ -57,12 +57,10 @@ impl RegisteredSnap {
     /// What a maintenance step reads with: everything that is committed now. A parallel worker, which may take no new
     /// snapshot, gets the active one, and `None` without one.
     pub fn fresh() -> Result<Option<Self>, PgError> {
-        // SAFETY: both functions only read the state of this backend.
-        if !unsafe { pg::IsInParallelMode() } {
+        if !pg::IsInParallelMode() {
             return Self::latest().map(Some);
         }
-        // SAFETY: as above.
-        if !unsafe { pg::ActiveSnapshotSet() } {
+        if !pg::ActiveSnapshotSet() {
             return Ok(None);
         }
         // SAFETY: the active snapshot is valid until it is popped, and is registered before.

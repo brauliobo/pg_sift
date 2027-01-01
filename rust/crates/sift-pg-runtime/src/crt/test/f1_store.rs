@@ -44,6 +44,7 @@ pub(super) mod prelude {
 pub(super) use crate::abi::consts::{
     ERRCODE_WRONG_OBJECT_TYPE, RELKIND_INDEX, RELKIND_RELATION, SIFT_MAINT_LOCK_BLKNO,
 };
+use crate::crt::reader::sift_sr_ahead;
 use crate::crt::test::TestRelation;
 use crate::crt::test::f1_store::prelude::*;
 pub(crate) use crate::crt::test::f1_store_ops::{alloc_many_rs, dispatch, seg_drop_rs, seg_write_rs, sweep_rs};
@@ -308,16 +309,15 @@ pub(super) fn mismatch_err(index: &HostRel, seg: &TestSegRs, off: u64) -> sift_h
         Ok(()) => sift_host::SiftError::corrupt_index(msg),
     }
 }
-pub(crate) fn ahead_next_cb(p: &mut AheadPieces) -> Option<(u64, u64)> {
-    if p.next == AHEAD_PIECES {
-        return None;
-    }
-    let out = (p.off[p.next], u64::from(p.len[p.next]));
+unsafe fn next_piece_ahead(arg: *mut c_void) -> Option<(u64, u64)> {
+    // SAFETY: `read_segment_rs` gives its own pieces, which outlive the reads.
+    let p = unsafe { &mut *arg.cast::<AheadPieces>() };
+    let piece = (*p.off.get(p.next)?, u64::from(p.len[p.next]));
     p.next += 1;
-    Some(out)
+    Some(piece)
 }
 pub(crate) fn read_segment_rs(index: &HostRel, seg: &TestSegRs, mode: i32) -> CtResult<u64> {
-    let mut sr_buf = [0u8; 256];
+    let mut sr_buf = [0u64; 32];
     let sr = sr_buf.as_mut_ptr().cast::<u8>();
     unsafe {
         pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut(), p1: index.as_ptr(), p0: sr, i0: seg.extents.len() as i64, u0: seg.generation).try_call()?
@@ -433,7 +433,7 @@ pub(crate) fn read_segment_rs(index: &HostRel, seg: &TestSegRs, mode: i32) -> Ct
             for i in 0..AHEAD_PIECES {
                 ap.len[i] = next_piece(&mut rng, 0, seg.size - ap.off[i]);
             }
-            unsafe { pg_leaf!(TestRelation; n0: 15, p1: ptr::from_mut(&mut ap), p0: sr, u0: seg.size).try_call()? };
+            unsafe { sift_sr_ahead(sr.cast(), Some(next_piece_ahead), (&raw mut ap).cast(), seg.size) };
             unsafe { pg_leaf!(TestRelation; n0: 28, p0: sr).try_call()? };
             let mut total = 0u64;
             for i in 0..AHEAD_PIECES {

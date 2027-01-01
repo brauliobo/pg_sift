@@ -237,11 +237,11 @@ typedef struct SiftPlanSnapshot
 	uint64		parts_fp, visibility_fp;
 } SiftPlanSnapshot;
 extern bool sift_plan_cache_peek_route(Relation rel, const uint8 *key, SiftManifestRoute *route);
-#define sift_plan_cache_get ((const SiftPlanSnapshot * (*)(Relation rel, MemoryContext mcxt)) sift_vtbl_f2_storage_host_pg[240])
+#define sift_plan_cache_get ((const SiftPlanSnapshot * (*)(Relation rel, MemoryContext mcxt)) sift_vtbl_f2_storage_host_pg[204])
 extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);
 struct SiftF2ScopeLayout;
 struct SiftScopeBaseBins;
-#define sift_plan_scope_map_get ((bool (*)(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out)) sift_vtbl_f2_storage_host_pg[242])
+#define sift_plan_scope_map_get ((bool (*)(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out)) sift_vtbl_f2_storage_host_pg[206])
 extern void sift_plan_cache_forget(const RelFileLocator *locator);
 #ifdef SIFT_TESTING
 typedef struct SiftPlanCacheStats
@@ -622,13 +622,13 @@ sift_part_set_read_page(SiftPart *part, SiftPartReadPage *rp, uint8 mask)
 	part->read_page = rp;
 	part->read_page_mask = rp != NULL ? mask : 0;
 }
-#define sift_part_open ((SiftPart *(*)(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id)) sift_vtbl_f2_storage_host_pg[223])
-#define sift_part_in_memory ((SiftPart *(*)(Relation rel, const SiftPartIn *in, SiftPartDesc *d)) sift_vtbl_f2_storage_host_pg[222])
-#define sift_part_open_desc ((SiftPart *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[224])
+#define sift_part_open ((SiftPart *(*)(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id)) sift_vtbl_f2_storage_host_pg[188])
+#define sift_part_in_memory ((SiftPart *(*)(Relation rel, const SiftPartIn *in, SiftPartDesc *d)) sift_vtbl_f2_storage_host_pg[187])
+#define sift_part_open_desc ((SiftPart *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[189])
 struct SiftByteRange;
 extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote);
 extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst);
-#define sift_part_page_block ((BlockNumber (*)(const SiftPart *part, uint64 page)) sift_vtbl_f2_storage_host_pg[225])
+#define sift_part_page_block ((BlockNumber (*)(const SiftPart *part, uint64 page)) sift_vtbl_f2_storage_host_pg[190])
 extern const SiftSecDirEntry *sift_part_section(const SiftPart *part, uint16 tag);
 extern void *sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len);
 extern void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);

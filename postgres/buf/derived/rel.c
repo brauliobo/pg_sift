@@ -107,14 +107,13 @@ extern IndexBulkDeleteResult *sift_rs_pdl_ambulkdelete(IndexVacuumInfo *info, In
 extern IndexBulkDeleteResult *sift_rs_pdl_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
 extern IndexBuildResult *sift_rs_pdl_ambuild(Relation heap, Relation index, IndexInfo *info);
 extern void sift_rs_pdl_ambuildempty(Relation index);
-#define sift_rs_pdl_validate_base ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[117])
+#define sift_rs_pdl_validate_base ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[107])
 extern void sift_rs_pdl_validate_list_lookup(const char *value);
-#define sift_rs_pdl_derived_build_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_scope_host_pg[110])
+#define sift_rs_pdl_derived_build_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_scope_host_pg[101])
 extern void sift_rs_pdl_preagg_span_worker(dsm_segment *seg, shm_toc *toc);
-#define sift_rs_pdl_owed_refresh ((void (*)(Oid indexoid)) sift_vtbl_f2_scope_host_pg[114])
-#define sift_rs_pdl_subtransaction_body ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[116])
-#define sift_rs_pdl_demand_reset ((void (*)(void)) sift_vtbl_f2_scope_host_pg[109])
-#define sift_rs_pdl_demand_end_sub ((void (*)(bool is_abort, SubTransactionId my_sub, SubTransactionId parent_sub)) sift_vtbl_f2_scope_host_pg[108])
+#define sift_rs_pdl_owed_refresh ((void (*)(Oid indexoid)) sift_vtbl_f2_scope_host_pg[105])
+#define sift_rs_pdl_demand_reset ((void (*)(void)) sift_vtbl_f2_scope_host_pg[100])
+#define sift_rs_pdl_demand_end_sub ((void (*)(bool is_abort, SubTransactionId my_sub, SubTransactionId parent_sub)) sift_vtbl_f2_scope_host_pg[99])
 void sift_f2c_phase_visit(int which) {
 #ifdef SIFT_TESTING
 	static const int pv_tab[172] = {
@@ -293,39 +292,6 @@ PGDLLEXPORT void sift_derived_build_worker(dsm_segment *seg, shm_toc *toc);
 PGDLLEXPORT void sift_preagg_span_worker(dsm_segment *seg, shm_toc *toc);
 PGDLLEXPORT void sift_derived_build_worker(dsm_segment *seg, shm_toc *toc) { sift_rs_pdl_derived_build_worker(seg, toc); }
 PGDLLEXPORT void sift_preagg_span_worker(dsm_segment *seg, shm_toc *toc) { sift_rs_pdl_preagg_span_worker(seg, toc); }
-static void pdl_fill_raw_page_cb(char *img, int p, const BlockNumber *b pg_attribute_unused(), int nb pg_attribute_unused(), void *arg) { memcpy(img, (const uint8 *) arg + (Size) p * BLCKSZ, BLCKSZ); }
-static SiftStatus pdl_page_read_try(void *arg, BlockNumber blk, uint8 *out, SiftErrBuf *err) {
-	const SiftDerivedPgIoCtx *c = arg;
-	SiftStatus	st;
-	SIFT_HOST_TRY(err, st) {
-		Buffer		buf = sift_blk_read(c->index, blk, SIFT_BUF_LOCK_SHARE);
-		memcpy(out, BufferGetPage(buf), BLCKSZ);
-		UnlockReleaseBuffer(buf);
-	} SIFT_HOST_CATCH();
-	return st;
-}
-static SiftStatus pdl_meta_alloc_try(void *arg, BlockNumber *out, SiftErrBuf *err) {
-	const SiftDerivedPgIoCtx *c = arg;
-	SiftStatus	st;
-	*out = InvalidBlockNumber;
-	SIFT_HOST_TRY(err, st) {
-		*out = sift_uncommitted_guard_alloc_meta(c->guard, c->index);
-	} SIFT_HOST_CATCH();
-	return st;
-}
-static SiftStatus pdl_pages_write_try(void *arg, const BlockNumber *blks, const uint8 *imgs, int n, SiftErrBuf *err) {
-	const SiftDerivedPgIoCtx *c = arg;
-	SiftStatus	st;
-	SIFT_HOST_TRY(err, st) {
-		sift_f2_pages_write(c->index, (BlockNumber *) blks, n, pdl_fill_raw_page_cb, (void *) imgs);
-	} SIFT_HOST_CATCH();
-	return st;
-}
-SiftDerivedIoHostC sift_derived_io_host_make(SiftDerivedPgIoCtx *ctx, Relation index, SiftUncommittedGuard *guard) {
-	ctx->index = index;
-	ctx->guard = guard;
-	return (SiftDerivedIoHostC) {.ctx = ctx, .read_page = pdl_page_read_try, .alloc_meta = guard != NULL ? pdl_meta_alloc_try : NULL, .write_pages = pdl_pages_write_try};
-}
 static void pdl_owed_refresh_cb(Relation index, const void *arg pg_attribute_unused(), int lvl pg_attribute_unused()) { sift_rs_pdl_owed_refresh(RelationGetRelid(index)); }
 static void pdl_reset_demand_cb(void *arg pg_attribute_unused()) { sift_rs_pdl_demand_reset(); }
 static void pdl_end_demand_sub_cb(SubXactEvent ev, SubTransactionId my_sub, SubTransactionId par_sub, void *arg pg_attribute_unused()) {
@@ -333,7 +299,6 @@ static void pdl_end_demand_sub_cb(SubXactEvent ev, SubTransactionId my_sub, SubT
 	if (ev == SUBXACT_EVENT_ABORT_SUB || ev == SUBXACT_EVENT_COMMIT_SUB)
 		sift_rs_pdl_demand_end_sub(ev == SUBXACT_EVENT_ABORT_SUB, my_sub, par_sub);
 }
-static void pdl_subtransaction_body_tramp(void *arg) { sift_rs_pdl_subtransaction_body(arg); }
 #define PG_LEAF(signature, ...) \
     extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
 PG_LEAF(SiftStatus sift_pdl_pg_add_reloption_kind(uint64 *out_u0, SiftErrBuf *error),
@@ -359,8 +324,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_ereport(int64 i1, void *p0, void *p1, void *p2, u
 PG_LEAF(SiftStatus sift_pdl_pg_corrupt(void *p0, void *p1, SiftErrBuf *error), SIFT_CORRUPT((Relation) p0, "%s", (const char *) p1);)
 PG_LEAF(SiftStatus sift_pdl_pg_seg_corrupt(void *p0, void *p1, uint64 u0, SiftErrBuf *error), SIFT_SEG_CORRUPT((Relation) p0, u0, "%s", (const char *) p1);)
 PG_LEAF(SiftStatus sift_pdl_pg_fail_corrupt(void *p0, SiftErrBuf *error), SIFT_FAIL_CORRUPT("%s", (const char *) p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_error_rethrow(void *p0, SiftErrBuf *error), sift_error_rethrow(p0);)
-PG_LEAF(SiftStatus sift_pdl_pg_subxact_warn_free(void *p0, void *p1, SiftErrBuf *error), sift_subxact_warn_free(p0, "%s", (const char *) p1);)
 PG_LEAF(SiftStatus sift_pdl_pg_table_open(uint64 u0, uint64 u1, uint64 u2, void **out_p0, SiftErrBuf *error),
 		Oid oid = u2 ? sift_rel_must_exist((Oid) u0) : (Oid) u0;
 		LOCKMODE lk = (LOCKMODE) u1;
@@ -514,10 +477,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_col_meta_init(void *p0, uint64 u0, uint64 u1, uin
 		else sift_col_meta_init_fork(p0, (SiftAmKind) u0, u1, 0, 0);)
 PG_LEAF(SiftStatus sift_pdl_pg_quarantine_skips(void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_quarantine_skips(p0, (int) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_vacuum_defer(void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = sift_vacuum_defer(p0, pdl_owed_refresh_cb, NULL);)
-PG_LEAF(SiftStatus sift_pdl_pg_run_in_subxact(void *p0, void *p1, void *p2, void *p3, uint64 u0, uint64 u1,
-											  void **out_p0, SiftErrBuf *error),
-		(*out_p0) = sift_run_in_subxact(p3 ? (SiftSubxactFn) p3 : pdl_subtransaction_body_tramp, p0, p1,
-										u1 ? CurrentMemoryContext : p2, (int) u0);)
 PG_LEAF(SiftStatus sift_pdl_pg_f2_queue_refresh(void *p0, void *p1, uint64 u0, SiftErrBuf *error),
 		SiftRefreshPolicy pol = *(const SiftRefreshPolicy *) p1;
 		sift_f2_queue_refresh(p0, (Oid) u0, pol);)

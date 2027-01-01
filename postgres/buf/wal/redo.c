@@ -22,18 +22,17 @@ extern uint64 sift_test_manifest_full_reads, sift_test_manifest_dir_visits, sift
 uint64		sift_test_manifest_full_reads, sift_test_manifest_dir_visits, sift_test_manifest_partlist_reads;
 static uint64 plan_tail_hydrations;
 #endif
-#define sift_rs_f2_crc32c ((uint32_t (*)(const uint8_t *data, size_t len)) sift_vtbl_f2_storage_host_pg[272])
-#define sift_rs_col_delta_part_map_free ((SiftStatus (*)(SiftColDeltaPartMap *m, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[269])
-#define sift_rs_uncommitted_guard_track_part ((SiftStatus (*)(SiftUncommittedGuard *g, const SiftPartDesc *d, uint32 part_id, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[290])
-#define sift_rs_manifest_read_range_impl ((SiftManifestRead (*)(Relation rel, const uint8 *lo, const uint8 *hi)) sift_vtbl_f2_storage_host_pg[279])
-#define sift_rs_manifest_read_parts_impl ((SiftPartDesc *(*)(Relation rel, const SiftPartitionEntry *entry, int *nparts)) sift_vtbl_f2_storage_host_pg[278])
-#define sift_rs_manifest_new_gen_impl ((uint64 (*)(Relation rel, uint32 n)) sift_vtbl_f2_storage_host_pg[277])
+#define sift_rs_f2_crc32c ((uint32_t (*)(const uint8_t *data, size_t len)) sift_vtbl_f2_storage_host_pg[236])
+#define sift_rs_col_delta_part_map_free ((SiftStatus (*)(SiftColDeltaPartMap *m, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[233])
+#define sift_rs_manifest_read_range_impl ((SiftManifestRead (*)(Relation rel, const uint8 *lo, const uint8 *hi)) sift_vtbl_f2_storage_host_pg[243])
+#define sift_rs_manifest_read_parts_impl ((SiftPartDesc *(*)(Relation rel, const SiftPartitionEntry *entry, int *nparts)) sift_vtbl_f2_storage_host_pg[242])
+#define sift_rs_manifest_new_gen_impl ((uint64 (*)(Relation rel, uint32 n)) sift_vtbl_f2_storage_host_pg[241])
 extern const char *sift_rs_vm_identify(uint8_t info);
-#define sift_rs_cf2_vm_redo ((void (*)(XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[268])
-#define sift_rs_cf2_vm_desc ((void (*)(StringInfo buf, XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[267])
-#define sift_rs_swept_clean_oldest ((uint64 (*)(void)) sift_vtbl_f2_storage_host_pg[285])
-#define sift_rs_swept_clean_evict ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[284])
-#define sift_rs_orphan_hints_failed ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[280])
+#define sift_rs_cf2_vm_redo ((void (*)(XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[232])
+#define sift_rs_cf2_vm_desc ((void (*)(StringInfo buf, XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[231])
+#define sift_rs_swept_clean_oldest ((uint64 (*)(void)) sift_vtbl_f2_storage_host_pg[249])
+#define sift_rs_swept_clean_evict ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[248])
+#define sift_rs_orphan_hints_failed ((bool (*)(void)) sift_vtbl_f2_storage_host_pg[244])
 #ifdef SIFT_TESTING
 #define sift_rs_cf2_test_sql ((SiftStatus (*)(uint32 which, Oid relid, int64 arg1, int64 *out_val, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg_testing[7])
 #endif
@@ -45,20 +44,11 @@ void		sift_cf2_rt_proc_info(int *max_slots, int *my_slot);
 void		sift_cf2_rt_xlog_crit(uint32 op, Relation rel, Buffer buf, const void *d0, uint32 l0, const void *d1, uint32 l1, uint8 rmid, uint8 info, uint32 flags);
 uint32 sift_crc32c(const void *d, Size n) { return sift_rs_f2_crc32c((const uint8_t *) d, n); }
 void sift_col_delta_part_map_free(SiftColDeltaPartMap *m) { SIFT_RS_CALL(NULL, sift_rs_col_delta_part_map_free(m, &_sift_eb)); }
-void sift_uncommitted_guard_track_part(SiftUncommittedGuard *g, const SiftPartDesc *d, uint32 id) { SIFT_RS_CALL(NULL, sift_rs_uncommitted_guard_track_part(g, d, id, &_sift_eb)); }
 SiftManifestRead sift_manifest_read_range(Relation r, const uint8 *lo, const uint8 *hi) { return sift_rs_manifest_read_range_impl(r, lo, hi); }
 SiftPartDesc *sift_manifest_read_parts(Relation r, const SiftPartitionEntry *e, int *n) { return sift_rs_manifest_read_parts_impl(r, e, n); }
 uint64 sift_manifest_new_gen(Relation r, uint32 n) { return sift_rs_manifest_new_gen_impl(r, n); }
 bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
 uint32 sift_cf2_rt_blk_holdoff(Buffer buf) { return buf != InvalidBuffer && !BufferIsLocal(buf); }
-void sift_uncommitted_guard_rethrow(SiftUncommittedGuard *g, bool committed) {
-	ErrorData  *edata;
-	MemoryContextSwitchTo(g->cx);
-	edata = CopyErrorData();
-	FlushErrorState();
-	sift_uncommitted_guard_finish(g, committed);
-	sift_error_rethrow(edata);
-}
 bool sift_blk_locked_by_me(Buffer buf) {
 	if (BufferIsLocal(buf))
 		return false;

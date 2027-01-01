@@ -4,6 +4,7 @@ use super::{
 };
 use core::ffi::{c_char, c_void};
 use core::mem::offset_of;
+use sift_abi::ffi::CItemPointerData;
 
 pub const SizeOfPageHeaderData: usize = offset_of!(PageHeaderData, pd_linp);
 
@@ -70,6 +71,20 @@ pub unsafe fn RelationGetNumberOfBlocks(relation: super::Relation) -> BlockNumbe
 const fn BlockIdSet(id: &mut BlockIdData, block: BlockNumber) {
     id.bi_hi = (block >> 16) as u16;
     id.bi_lo = block as u16;
+}
+
+impl From<ItemPointerData> for CItemPointerData {
+    #[inline]
+    fn from(tid: ItemPointerData) -> Self {
+        Self { bi_hi: tid.ip_blkid.bi_hi, bi_lo: tid.ip_blkid.bi_lo, ip_posid: tid.ip_posid }
+    }
+}
+
+impl From<CItemPointerData> for ItemPointerData {
+    #[inline]
+    fn from(tid: CItemPointerData) -> Self {
+        Self { ip_blkid: BlockIdData { bi_hi: tid.bi_hi, bi_lo: tid.bi_lo }, ip_posid: tid.ip_posid }
+    }
 }
 
 #[inline(always)]

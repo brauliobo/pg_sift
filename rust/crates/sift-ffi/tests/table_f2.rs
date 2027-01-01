@@ -157,7 +157,7 @@ pub unsafe extern "C" fn hash_bytes_extended(data: *const u8, len: i32, seed: u6
     h
 }
 
-unsafe extern "C" fn cur_xid_is_100(xid: u32) -> bool {
+unsafe extern "C-unwind" fn cur_xid_is_100(xid: u32) -> bool {
     xid == 100
 }
 
@@ -552,7 +552,7 @@ fn a_merged_record_that_cannot_be_allocated_fails_the_coalesce() {
     stage.part_bytes_cap = parts.len() as u32;
     for item in &items {
         let bytes = unsafe { item.rec.cast::<SiftColDeltaEntryHdr>().read_unaligned() }.rec_bytes;
-        unsafe { sift_col_delta_stage_book(&raw mut stage, item, bytes.into(), 0) };
+        unsafe { sift_col_delta_stage_book(&mut stage, item, bytes.into(), 0) };
     }
 
     OUT_OF_MEMORY.set(true);

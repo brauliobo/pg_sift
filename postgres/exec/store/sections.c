@@ -18,18 +18,14 @@ typedef struct CInspScopeLens {
 	bool cow;
 	uint64 em, total, l0, l1, l2, dayblocks, topk, monthmap;
 } CInspScopeLens;
-typedef struct MtDerivedParts {
-	Relation index;
-	SiftF2Counts count;
-} MtDerivedParts;
 #ifdef SIFT_TESTING
 extern Datum sift_f2s3_test_stats_sql_rs(FunctionCallInfo fcinfo, int32 which, bool reset);
-#define sift_f2s3_loc_cache_count_rs ((int32 (*)(void)) sift_vtbl_f2_storage_host_pg[178])
+#define sift_f2s3_loc_cache_count_rs ((int32 (*)(void)) sift_vtbl_f2_storage_host_pg[148])
 #endif
-#define sift_f2s3_inspect_breakdown_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[170])
-#define sift_f2s3_inspect_sections_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[172])
-#define sift_f2s3_inspect_shrink_detail_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool *isnull)) sift_vtbl_f2_storage_host_pg[173])
-#define sift_f2s3_inspect_granules_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid)) sift_vtbl_f2_storage_host_pg[171])
+#define sift_f2s3_inspect_breakdown_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[140])
+#define sift_f2s3_inspect_sections_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool exact)) sift_vtbl_f2_storage_host_pg[142])
+#define sift_f2s3_inspect_shrink_detail_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, bool *isnull)) sift_vtbl_f2_storage_host_pg[143])
+#define sift_f2s3_inspect_granules_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid)) sift_vtbl_f2_storage_host_pg[141])
 PG_FUNCTION_INFO_V1(sift_index_size_breakdown);
 Datum sift_index_size_breakdown(PG_FUNCTION_ARGS)
 {
@@ -59,17 +55,6 @@ Datum sift_test_f2_tid_indexes(PG_FUNCTION_ARGS) { PG_RETURN_INT32(sift_f2s3_loc
 Datum sift_test_f2_probe_stats(PG_FUNCTION_ARGS) { return sift_f2s3_test_stats_sql_rs(fcinfo, 0, PG_GETARG_BOOL(0)); }
 Datum sift_test_f2_vac_stats(PG_FUNCTION_ARGS) { return sift_f2s3_test_stats_sql_rs(fcinfo, 1, PG_GETARG_BOOL(0)); }
 #endif
-static void mt_derived_parts_cb(void *arg)
-{
-	MtDerivedParts *c = arg;
-	bool g = sift_horizon_read_guard(c->index);
-	SiftColMetaPageData m = sift_col_meta_read(c->index);
-	SiftDerivedLedger l;
-	sift_derived_ledger_read(c->index, &m, &l, false);
-	sift_horizon_read_unguard(c->index, g);
-	for (int i = 0; i < l.n; i++)
-		c->count.parts += l.records[i].link.derived_gen != 0;
-}
 static Relation mt_open_f2(Oid relid, LOCKMODE lock, bool worker)
 {
 	Relation rel;
@@ -195,7 +180,7 @@ static Datum field_datum(const F2eField *field) {
 			return (Datum) value;
 	}
 }
-SiftStatus f2e_emit(FunctionCallInfo fcinfo, ReturnSetInfo *rsi, const F2eField *fields, Size n, Datum *result, SiftErrBuf *err)
+SiftStatus f2e_emit(FunctionCallInfo fcinfo, bool set, const F2eField *fields, Size n, Datum *result, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
 		Datum values[16] = {0};
@@ -205,8 +190,10 @@ SiftStatus f2e_emit(FunctionCallInfo fcinfo, ReturnSetInfo *rsi, const F2eField 
 			if (!nulls[i])
 				values[i] = field_datum(&fields[i]);
 		}
-		if (rsi)
+		if (set) {
+			ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 			tuplestore_putvalues(rsi->setResult, rsi->setDesc, values, nulls);
+		}
 		else
 			*result = sift_result_row(fcinfo, values, nulls);
 	); }
@@ -251,7 +238,6 @@ SiftStatus f2e_maintain(FunctionCallInfo fcinfo, Datum *result, SiftErrBuf *err)
 		index_close(info.index, AccessShareLock);
 		*result = BoolGetDatum(true);
 	); }
-void f2e_result_info(FunctionCallInfo fcinfo, ReturnSetInfo **result) { *result = (ReturnSetInfo *) fcinfo->resultinfo; }
 SiftStatus f2e_leaf(Relation rel, int col, bool *scalar, const char **path, const char **type_name, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const SiftColDef *d = &sift_col_rel(rel)->schema->cols[col];
 		*scalar = d->kind == SIFT_COLK_SCALAR;
@@ -294,31 +280,13 @@ SiftStatus f2e_maint_status(Relation rel, Oid *heap, uint64 *blockers, bool *has
 			*threshold = autovacuum_vac_thresh + (int64) scaled;
 		}
 	); }
-SiftStatus f2e_worker_state(Relation rel, bool derived, uint32 failures, uint32 last_error,
-				 const char *message, int64 *parts, int64 *slabs, int64 *retry, uint32 *code,
+SiftStatus f2e_worker_state(Relation rel, uint32 caught, const char *reason, uint32 failures, uint32 last_error,
+				 const char *message, int64 *retry, uint32 *code,
 				 bool *running, bool *skipped, const char **detail, const char **sqlstate,
 				 SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
 		SiftMaintRelState q = sift_maint_rel_state(RelationGetRelid(rel));
-		uint32 caught = 0;
-		const char *reason = "";
-		if (derived) {
-			MtDerivedParts dctx = {.index = rel};
-			ErrorData *e = sift_run_in_subxact(mt_derived_parts_cb, &dctx, NULL, NULL, 0);
-			if (e) {
-				char *buf = palloc(SIFT_COL_MAINT_ERR_LEN);
-				sift_damage_caught(e);
-				caught = e->sqlerrcode;
-				snprintf(buf, SIFT_COL_MAINT_ERR_LEN, (e->detail && e->detail[0]) ? "%s: %s" : "%s",
-						 e->message ? e->message : "", e->detail ? e->detail : "");
-				reason = buf;
-				FreeErrorData(e);
-			} else {
-				*parts = dctx.count.parts;
-				*slabs = dctx.count.slabs;
-			}
-		}
 		*code = q.last_sqlstate ? q.last_sqlstate : caught;
 		if (failures)
 			*code = last_error;
@@ -330,7 +298,7 @@ SiftStatus f2e_worker_state(Relation rel, bool derived, uint32 failures, uint32 
 		else if (q.err_detail[0])
 			*detail = pstrdup(q.err_detail);
 		else
-			*detail = reason;
+			*detail = pstrdup(reason);
 		*sqlstate = unpack_sql_state(*code);
 	); }
 SiftStatus f2e_shrink(FunctionCallInfo fcinfo, Relation rel, bool empty, uint64 *blocks, uint64 *min_safe,
@@ -357,7 +325,9 @@ SiftStatus f2e_shrink(FunctionCallInfo fcinfo, Relation rel, bool empty, uint64 
 			*policy = sift_fsm_tail_policy();
 		}
 	); }
-SiftStatus f2e_inspect_open(SiftApiRel *handle, CInspRelInfo *info, Oid relid, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus f2e_inspect_open(SiftApiRel **out, CInspRelInfo *info, Oid relid, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		SiftApiRel *handle = palloc(sizeof(*handle));
+		*out = handle;
 		*handle = sift_api_open(relid, AccessShareLock);
 		info->rel = handle->rel;
 		info->am = handle->am;
@@ -369,7 +339,11 @@ SiftStatus f2e_inspect_open(SiftApiRel *handle, CInspRelInfo *info, Oid relid, S
 		info->is_bm25 = handle->am == SIFT_API_BM25;
 		info->is_proj = handle->am == SIFT_API_PROJ;
 	); }
-void sift_f2s3_insp_close(SiftApiRel *handle_buf) { sift_api_close(handle_buf, AccessShareLock); }
+void sift_f2s3_insp_close(SiftApiRel *handle_buf)
+{
+	sift_api_close(handle_buf, AccessShareLock);
+	pfree(handle_buf);
+}
 SiftStatus f2e_guard(Relation rel, bool derived, bool *guarded, BlockNumber *blocks, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*guarded = derived && sift_horizon_read_guard(rel);
 		*blocks = RelationGetNumberOfBlocks(rel);

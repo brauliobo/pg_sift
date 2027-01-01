@@ -429,7 +429,7 @@ macro_rules! __pg_entry {
         /// # Safety
         /// Only the function manager may call this.
         #[unsafe(no_mangle)]
-        $vis unsafe extern "C-unwind" fn $name(call: *mut $crate::pg::sql_call::CCallInfo) -> u64 {
+        $vis unsafe extern "C-unwind" fn $name(call: *mut $crate::sys::pg::FunctionCallInfoBaseData) -> u64 {
             $body
             // SAFETY: the function manager passed a live call, and this frame holds only plain values.
             unsafe { $crate::pg::sql_call::run(call, body) }

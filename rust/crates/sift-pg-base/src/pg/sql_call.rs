@@ -5,28 +5,9 @@ use core::ptr::{self, NonNull};
 use sift_abi::HostCallInfo;
 use sift_host::SiftError;
 use sift_pg_sys::pg as pg_sys;
+use sift_pg_sys::pg::{FunctionCallInfoBaseData, NullableDatum};
 
 use super::{caught::PgError, entry, exprs, guard, server};
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-struct CNullableDatum {
-    value: u64,
-    isnull: bool,
-}
-
-/// `FunctionCallInfoBaseData`.
-#[repr(C)]
-#[derive(Debug)]
-pub struct CCallInfo {
-    flinfo: *mut u8,
-    context: *mut u8,
-    resultinfo: *mut u8,
-    fncollation: u32,
-    isnull: bool,
-    nargs: i16,
-    args: [CNullableDatum; 0],
-}
 
 /// An SQL argument of a type that PostgreSQL passes by value.
 pub trait FromDatum {
@@ -75,7 +56,7 @@ impl IntoDatum for Row {
 #[derive(Debug)]
 pub struct SetRows<'call> {
     info: NonNull<pg_sys::ReturnSetInfo>,
-    call: PhantomData<&'call CCallInfo>,
+    call: PhantomData<&'call FunctionCallInfoBaseData>,
 }
 
 impl SetRows<'_> {
@@ -168,7 +149,7 @@ impl<T: IntoDatum> IntoDatum for Option<T> {
 /// }
 /// ```
 #[derive(Debug)]
-pub struct SqlCall<'a>(&'a CCallInfo, &'a [CNullableDatum]);
+pub struct SqlCall<'a>(&'a FunctionCallInfoBaseData, &'a [NullableDatum]);
 
 /// The arguments of a call that a function still takes as a handle.
 pub trait CallArgs {
@@ -187,7 +168,7 @@ impl SqlCall<'_> {
     /// # Safety
     /// The function manager passed `call`, and keeps it and its `nargs` arguments alive and unchanged.
     #[inline]
-    unsafe fn from_raw(call: *const CCallInfo) -> Self {
+    unsafe fn from_raw(call: *const FunctionCallInfoBaseData) -> Self {
         // SAFETY: the caller upholds the contract.
         unsafe {
             let nargs = usize::from((*call).nargs.unsigned_abs());
@@ -269,14 +250,17 @@ impl SqlCall<'_> {
     /// Argument `index`, or `None` when it is NULL or was not passed.
     #[inline]
     pub fn arg<T: FromDatum>(&self, index: usize) -> Option<T> {
-        self.1.get(index).filter(|arg| !arg.isnull).map(|arg| T::from_datum(arg.value))
+        self.1.get(index).filter(|arg| !arg.isnull).map(|arg| T::from_datum(arg.value as u64))
     }
 }
 
 /// # Safety
 /// As [`entry::run`]; the function manager passed `call`.
 #[inline]
-pub unsafe fn run<T: IntoDatum, E>(call: *mut CCallInfo, body: for<'a> fn(SqlCall<'a>) -> Result<T, E>) -> u64
+pub unsafe fn run<T: IntoDatum, E>(
+    call: *mut FunctionCallInfoBaseData,
+    body: for<'a> fn(SqlCall<'a>) -> Result<T, E>,
+) -> u64
 where
     PgError: From<E>,
 {

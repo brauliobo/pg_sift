@@ -8,7 +8,7 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf};
-use sift_f2_l0::delvec::{DvCoverage, DvHeader, SIFT_DV_COV_SIZE, SIFT_DV_HDR_SIZE, SIFT_DV_MAGIC};
+use sift_f2_l0::delvec::{DvCoverage, DvHeader, SIFT_DV_COV_SIZE, SIFT_DV_ENTRY_SIZE, SIFT_DV_HDR_SIZE, SIFT_DV_MAGIC};
 use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
 use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_part::prune::{SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN};
@@ -17,6 +17,7 @@ use sift_f2_part::rdep::{
     varint_get, varint_put,
 };
 use sift_f2_wire::page::crc32c;
+use sift_host::pg_consts_shared::SIFT_DV_FLAG_ALL_SETTLED;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartSpec;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::SiftCfBounds;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::SiftCfDict;
@@ -30,7 +31,7 @@ use sift_pg_f2_storage::storage::codec::cfilt::kern::sift_cf_for;
 use sift_pg_f2_storage::storage::codec::cfilt::vert::SiftCfDeltaVert;
 use sift_pg_f2_storage::storage::codec::cfilt::vert::sift_cf_delta_vert;
 use sift_pg_f2_storage::storage::l0::delvec_wire::{
-    sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
+    settled_dead_rows, sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
 };
 use sift_pg_f2_storage::storage::l0::rdep::{SiftRdepEncodeCompositeArgs, sift_rdep_encode_composite};
 use sift_pg_f2_storage::storage::l0::rowbuf::{CRowBuf, RowBufArrays};
@@ -512,6 +513,30 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
     // SAFETY: computes base CRC.
     let bcrc = unsafe { sift_dvd_base_crc(stream.as_ptr().cast(), base_len) };
     assert_ne!(bcrc, 0);
+
+    assert_eq!(settled_dead_rows(&stream, 42, 7, 0..64), None);
+    hdr.flags |= SIFT_DV_FLAG_ALL_SETTLED;
+    let entry = |granule: u32, dead: u16| {
+        let mut bytes = [0u8; SIFT_DV_ENTRY_SIZE];
+        bytes[..4].copy_from_slice(&granule.to_le_bytes());
+        bytes[6..8].copy_from_slice(&dead.to_le_bytes());
+        bytes
+    };
+    let mut settled = [stream.clone(), entry(3, 5).to_vec(), entry(64, 9).to_vec()].concat();
+    (hdr.ndirty_granules, hdr.ndead_total, hdr.stream_len) = (2, 14, settled.len() as u32);
+    settled[SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE] = 1 << 3;
+    settled[SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE + 8] = 1;
+    let bitmap_crc = crc32c(&settled[SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE..total_len]);
+    DvCoverage { bitmap_crc, ..cov }.encode(&mut settled[SIFT_DV_HDR_SIZE..SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE]);
+    hdr.encode(&mut settled[..SIFT_DV_HDR_SIZE]);
+    hdr.crc32c = crc32c(&settled[12..]);
+    hdr.encode(&mut settled[..SIFT_DV_HDR_SIZE]);
+    for (granules, dead) in [(0..128, 14), (0..64, 5), (64..65, 9), (65..128, 0)] {
+        assert_eq!(settled_dead_rows(&settled, 42, 7, granules), Some(dead));
+    }
+    for (part_gen, dv_gen, granules) in [(41, 7, 0..64), (42, 6, 0..64), (42, 7, 0..129)] {
+        assert_eq!(settled_dead_rows(&settled, part_gen, dv_gen, granules), None);
+    }
 
     // Corrupt a byte and expect an error message
     let mut bad = stream.clone();

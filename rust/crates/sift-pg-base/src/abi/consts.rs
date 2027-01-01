@@ -6,7 +6,6 @@ pub use sift_abi::pg::{
     PG_MAX_ALLOC_SIZE, USECS_PER_DAY, USECS_PER_SEC, VARHDRSZ,
 };
 pub use sift_host::pg_consts::*;
-pub const BUFFER_LOCK_UNLOCK: c_int = sift_abi::SIFT_BUF_LOCK_NONE as i32;
 pub const BUFFER_LOCK_SHARE: c_int = sift_abi::SIFT_BUF_LOCK_SHARE as i32;
 pub const BUFFER_LOCK_EXCLUSIVE: c_int = sift_abi::SIFT_BUF_LOCK_EXCLUSIVE as i32;
 pub use super::engine::SUPERBLOCK_PAGES as SIFT_SB_PAGES;

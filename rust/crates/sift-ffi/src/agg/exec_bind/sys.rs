@@ -17,9 +17,8 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_errctx_push: |a0, a1| unsafe { crate::sys::crt::errctx_extlock::sift_errctx_push(a0.cast(), a1) },
     #[cfg(feature = "host-pg")]
-    sift_explain_end: crate::sys::crt::explain_json::sift_explain_end,
     #[cfg(feature = "host-pg")]
-    sift_explain_int: crate::sys::crt::explain_json::sift_explain_int,
+    #[cfg(feature = "host-pg")]
     #[cfg(feature = "host-pg")]
     gensort_begin: crate::sys::crt::gen_sort::gensort_begin,
     #[cfg(feature = "host-pg")]

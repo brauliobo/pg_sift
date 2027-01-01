@@ -3,17 +3,17 @@ pub(super) static TABLE: StorageHost = StorageHost {
     pg_free: crate::f2::storage::abi::base::pg_free,
     pg_mcxt_delete: crate::f2::storage::common::pg_mcxt_delete,
     pg_mcxt_reset: crate::f2::storage::common::pg_mcxt_reset,
-    sift_cd_pg_delta_changes: crate::f2::storage::col_delta::pg_leaves::sift_cd_pg_delta_changes,
+    sift_cd_pg_delta_changes: crate::f2::storage::col_delta::view::granule_changes,
     sift_cdi_fallback: crate::f2::storage::col_delta::host_fb::sift_cdi_fallback,
     sift_cdi_locate_published: |index, store, a2, tid, loc, tail, range| unsafe {
         crate::f2::storage::col_delta::srv_stage::sift_cdi_locate_published(
             index,
-            store,
-            a2,
+            &*store,
+            a2.cast::<sift_pg_table::types::CTxnStage>().as_mut(),
             tid,
-            loc,
-            tail,
-            range.cast(),
+            &mut *loc,
+            tail.as_mut(),
+            range.cast::<sift_pg_table::types::CF2KeyRange>().as_ref(),
         )
     },
     sift_defaults_add: crate::f2::storage::meta::defaults::sift_defaults_add,
@@ -39,7 +39,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
             },
         )
     },
-    sift_f2_forget_file: crate::f2::storage::build::core::build::exports::sift_f2_forget_file,
+    sift_f2_forget_file: crate::f2::storage::build::core::build::sift_f2_forget_file,
     sift_f2_granule_spans: |p_0, p_1, p_2, p_3, p_4, p_5, p_6| unsafe {
         crate::f2::storage::part::prune::ext::sift_f2_granule_spans(p_0, p_1, p_2, p_3, p_4.cast(), p_5.cast(), p_6)
     },
@@ -73,7 +73,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
         crate::f2::storage::store::scan::sift_f2_store_scan_morsel(s.cast(), refp.cast(), first, n, sink, arg)
     },
     sift_f2_store_scan_open: |o| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_open(o).cast() },
-    sift_f2_store_zones_exclude: crate::f2::storage::store::scan::sift_f2_store_zones_exclude,
+    sift_f2_store_zones_exclude: crate::f2::storage::store::scan::sift_f2_store_zones_exclude_raw,
     sift_f2_tier_maintain: crate::f2::storage::tier::step_run::sift_f2_tier_maintain,
     sift_f2_time_window: crate::f2::storage::part::prune::ext::sift_f2_time_window,
     sift_f2_validation_heap_blocks: crate::f2::storage::build::core::validate::sift_f2_validation_heap_blocks,

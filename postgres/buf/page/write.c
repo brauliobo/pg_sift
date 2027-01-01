@@ -63,8 +63,8 @@ typedef struct HpStreamState {
 	const SiftProbeEntry *entries;
 	int n, pos;
 } HpStreamState;
-#define sift_f2s3_hp_stream_next_rs ((uint32 (*)(const SiftProbeEntry *e, int n, int *pos, int *s, int *cnt)) sift_vtbl_f2_storage_host_pg[168])
-#define sift_f2s3_hp_same_tid_end_rs ((int (*)(const SiftProbeEntry *e, int i, int end)) sift_vtbl_f2_storage_host_pg[167])
+#define sift_f2s3_hp_stream_next_rs ((uint32 (*)(const SiftProbeEntry *e, int n, int *pos, int *s, int *cnt)) sift_vtbl_f2_storage_host_pg[138])
+#define sift_f2s3_hp_same_tid_end_rs ((int (*)(const SiftProbeEntry *e, int i, int end)) sift_vtbl_f2_storage_host_pg[137])
 void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root) {
 	*w = (SiftHotWalk){.page = page, .next = root, .prior = InvalidTransactionId};
 }
@@ -91,6 +91,19 @@ HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w) {
 		w->prior = HeapTupleHeaderGetUpdateXid(tuple);
 	}
 	return tuple;
+}
+/* The first and the last version of the HOT chain at `root` of a locked page; NULL for both when the chain is empty. */
+SiftStatus sift_hot_chain_ends_try(Page page, OffsetNumber root, HeapTupleHeader *first, HeapTupleHeader *last, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY({
+		SiftHotWalk	w;
+		HeapTupleHeader next;
+
+		sift_hot_walk_begin(&w, page, root);
+		*first = sift_hot_walk_next(&w);
+		for (*last = *first; *first && (next = sift_hot_walk_next(&w));)
+			*last = next;
+	});
 }
 static BlockNumber hp_stream_next(ReadStream *s pg_attribute_unused(), void *cd, void *pbd) {
 	return sift_f2s3_hp_stream_next_rs(((HpStreamState *) cd)->entries, ((HpStreamState *) cd)->n,
@@ -251,7 +264,6 @@ SiftStatus sift_f2s3_hp_row_gone_try(Relation heap, TransactionId oldest, uint64
 		}
 	); }
 SiftStatus sift_f2s3_hp_build_gate_21_try(SiftErrBuf *err) { SIFT_LEAF_TRY(SIFT_TEST_GATE(sift_test_build_gate, 21)); }
-SiftStatus sift_f2s3_hp_apply_batch_try(SiftHeapProbeDeadBatch apply, void *arg, const SiftProbeDeadHit *hits, int nhits, SiftErrBuf *err) { SIFT_LEAF_TRY(apply(arg, hits, nhits)); }
 SiftStatus sift_f2s3_wr_aminsert_try(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck check_unique, bool index_unchanged, IndexInfo *index_info, bool *ret_out, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		SiftStageBy by = sift_stage_by(GetCurrentTransactionId(), GetCurrentCommandId(true));
@@ -515,10 +527,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_mem_init_sub(void *p0, void *p1, void *p2, uint64
 PG_LEAF(SiftStatus sift_f2s_pg_mem_used_fuse_par_merge_worker(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = (uint64) sift_mem_used((SiftMemTracker *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_mem_end(void *p0, SiftErrBuf *error), sift_mem_end((SiftMemTracker *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_init_string_info(void *p0, SiftErrBuf *error), initStringInfo((StringInfo) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_explain_property_uinteger(void *p0, void *p1, uint64 u1, SiftErrBuf *error), ExplainPropertyUInteger((const char *) p1, NULL, u1, (ExplainState *) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_explain_property_text(void *p0, void *p1, void *p2, SiftErrBuf *error), ExplainPropertyText((const char *) p1, (const char *) p2, (ExplainState *) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_explain_open_group(void *p0, void *p1, SiftErrBuf *error), ExplainOpenGroup((const char *) p1, (const char *) p1, true, (ExplainState *) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_explain_close_group(void *p0, void *p1, SiftErrBuf *error), ExplainCloseGroup((const char *) p1, (const char *) p1, true, (ExplainState *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_spool_new_file(void *p0, void *p1, void **out_p3, SiftErrBuf *error),
 		MemoryContext old = p0 != NULL ? MemoryContextSwitchTo((MemoryContext) p0) : NULL;
 		(*out_p3) = BufFileCreateTemp(false);
@@ -635,9 +643,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_xact_touch_bridge_pin_rel(void *p0, uint64 *out_u
 PG_LEAF(SiftStatus sift_f2s_pg_horizon_read_guard(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_horizon_read_guard((Relation) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_vacuum_delay_point(SiftErrBuf *error), sift_vacuum_delay_point();)
 PG_LEAF(SiftStatus sift_f2s_pg_f2_pace_pay(SiftErrBuf *error), sift_f2_pace_pay();)
-SiftStatus sift_f2_pg_ledger_has_src_try(const SiftDerivedLedger *prev, uint64 src_gen,
-										 bool *has_out, SiftErrBuf *err);
-SiftStatus sift_f2_pg_u64set_add_try(SiftU64Set *set, uint64 val, SiftErrBuf *err);
 SiftStatus sift_f2_pg_xform_read_root_try(Relation rel, SiftTransformRootView *rv_out,
 										  bool *ok_out, SiftErrBuf *err);
 void sift_f2_pg_xform_root_free(SiftTransformRootView *rv);
@@ -698,16 +703,6 @@ SiftStatus sift_f2_pg_meta_manifest_version_try(Relation rel, uint64 *ver_out, S
 	return st;
 }
 bool sift_f2_pg_maint_step_budget_spent(void) { return sift_maint_step_spent(sift_f2_step_budget()); }
-SiftStatus sift_f2_pg_ledger_has_src_try(const SiftDerivedLedger *prev, uint64 src_gen, bool *has_out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (prev == NULL || sift_derived_record(prev, src_gen) != NULL)
-			*has_out = true;
-		else {
-			int			pos = sift_derived_lower(prev, src_gen);
-			SiftDerivedRecord tmp;
-			*has_out = sift_derived_next_record(prev, src_gen, &pos, &tmp);
-		}
-	); }
-SiftStatus sift_f2_pg_u64set_add_try(SiftU64Set *set, uint64 val, SiftErrBuf *err) { SIFT_LEAF_TRY((void) sift_u64set_add(set, val)); }
 SiftStatus sift_f2_pg_xform_read_root_try(Relation rel, SiftTransformRootView *rv_out, bool *ok_out, SiftErrBuf *err) { SIFT_LEAF_TRY(*ok_out = sift_transform_read_root(rel, rv_out)); }
 void sift_f2_pg_xform_root_free(SiftTransformRootView *rv) { sift_transform_root_free(rv); }
 void sift_f2_pg_xform_visit(int tag)

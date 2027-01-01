@@ -114,13 +114,12 @@ StaticAssertDecl(sizeof(SiftIxScan) == 80, "SiftIxScan size must match pg_host")
 StaticAssertDecl(sizeof(SiftXlog) == 80, "SiftXlog size must match pg_host");
 StaticAssertDecl(sizeof(SiftChunk) == 88, "SiftChunk size must match pg_host");
 StaticAssertDecl(sizeof(SiftColDeltaPatchIter) == 72, "SiftColDeltaPatchIter size must match pg_host");
-StaticAssertDecl(sizeof(SiftU64Set) == 1080, "SiftU64Set size must match pg_host");
 extern bool sift_f2_index_datum(const SiftColDef *d, Oid typid, int16 attlen, bool byval,
 								const ColView *cv, int row, MemoryContext cx, Datum *value);
 extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int row, Datum *val, Form_pg_attribute att);
-#define sift_rs_f2b_journal_row_cb ((bool (*)(void *arg, TupleTableSlot *slot)) sift_vtbl_f2_scope_host_pg[103])
-#define sift_rs_f2b_lin_visit_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[104])
-#define sift_rs_f2b_preagg_floor_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[106])
+#define sift_rs_f2b_journal_row_cb ((bool (*)(void *arg, TupleTableSlot *slot)) sift_vtbl_f2_scope_host_pg[94])
+#define sift_rs_f2b_lin_visit_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[95])
+#define sift_rs_f2b_preagg_floor_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[97])
 static void pg_pred_free(void *a)
 {
 	EState	   *es = (EState *) a;
@@ -377,11 +376,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_keystore_word_codes(void *p0, void *p1, void *p2,
 PG_LEAF(SiftStatus sift_f2s_pg_keystore_find(int64 i0, void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_keystore_find((Relation) p0, (AttrNumber) i0);)
 PG_LEAF(SiftStatus sift_f2s_pg_cdict_intern(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_cdict_intern((SiftCDict *) p0, (const char *) p1, (uint32) u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_pair_iter_close(void *p0, SiftErrBuf *error), sift_pair_iter_close((SiftPairIter *) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_uncommitted_guard_track_part(void *p0, void *p1, uint64 u1, uint64 u2,
-															SiftErrBuf *error),
-		sift_uncommitted_guard_track_part(u2 != 0 ? &((struct SiftDerivedBuild *) p0)->guard
-												  : (SiftUncommittedGuard *) p0,
-										  (const SiftPartDesc *) p1, u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_derived_identity(void *p0, void *p1, void *p2, void *p3, SiftErrBuf *error), SiftDerivedBase base = {.rel = (Relation) p0, .store = (SiftF2Store *) p1};
 	*(SiftDerivedLinkHeader *) p3 = sift_derived_identity(&base, (Relation) p2);)
 PG_LEAF(SiftStatus sift_f2s_pg_col_meta_read_transform_find_lineage_ref(void *p0, void *p1, uint64 *out_u1,
@@ -399,9 +393,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_run_in_subxact(void *p0, void *p1, uint64 u1, uin
 														"cleanup of \"%s\"; retaining bridge and lineage",
 											  sift_rel_label((Oid) u2), RelationGetRelationName((Relation) p1));
 		(*out_u3) = e != NULL;)
-PG_LEAF(SiftStatus sift_f2s_pg_u64set_init(void *p0, uint64 u1, SiftErrBuf *error), sift_u64set_init((SiftU64Set *) p0, (uint32) u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_u64set_add(void *p0, uint64 u1, SiftErrBuf *error), (void) sift_u64set_add((SiftU64Set *) p0, u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_u64set_free(void *p0, SiftErrBuf *error), sift_u64set_free((SiftU64Set *) p0);)
 PG_LEAF(
 	SiftStatus sift_f2s_pg_par_pool_start(int64 i0, void *p0, void *p1, void *p2, SiftErrBuf *error),
 	void (*loop_fn)(int, void *);

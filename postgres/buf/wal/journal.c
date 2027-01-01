@@ -22,9 +22,9 @@ static inline uint64 sift_journal_attr(AttrNumber att) { return att > 0 && att <
 
 static SiftCatMemo track_memo_ring, map_spec_ring;
 
-#define sift_f2s3_jrnl_xact_cb_rs ((void (*)(int event)) sift_vtbl_f2_storage_host_pg[177])
-#define sift_f2s3_jrnl_subxact_cb_rs ((void (*)(int event, SubTransactionId mysubid, SubTransactionId parentsubid)) sift_vtbl_f2_storage_host_pg[175])
-#define sift_f2s3_jrnl_shm_init_rs ((void (*)(void *ptr)) sift_vtbl_f2_storage_host_pg[174])
+#define sift_f2s3_jrnl_xact_cb_rs ((void (*)(int event)) sift_vtbl_f2_storage_host_pg[147])
+#define sift_f2s3_jrnl_subxact_cb_rs ((void (*)(int event, SubTransactionId mysubid, SubTransactionId parentsubid)) sift_vtbl_f2_storage_host_pg[145])
+#define sift_f2s3_jrnl_shm_init_rs ((void (*)(void *ptr)) sift_vtbl_f2_storage_host_pg[144])
 static void jrnl_shm_init_cb(SIFT_DSM_INIT_ARGS) { sift_f2s3_jrnl_shm_init_rs(ptr); }
 static void jrnl_xact_cb(XactEvent e, void *arg pg_attribute_unused()) { sift_f2s3_jrnl_xact_cb_rs((int) e); }
 static void jrnl_subxact_cb(SubXactEvent e, SubTransactionId my, SubTransactionId par, void *arg pg_attribute_unused()) { sift_f2s3_jrnl_subxact_cb_rs((int) e, my, par); }
@@ -516,7 +516,7 @@ bl_log_l0_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_ne
 	}
 	END_CRIT_SECTION();
 }
-SiftStatus sift_l0_log_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_new, char *batch, uint32 batch_len, SiftErrBuf *err) { SIFT_REPORT(bl_log_l0_append(rel, buf, rec, rec_len, is_new, batch, batch_len)); }
+SiftStatus sift_l0_log_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_new, char *batch, uint32 batch_len, SiftErrBuf *err) { SIFT_LEAF_TRY(bl_log_l0_append(rel, buf, rec, rec_len, is_new, batch, batch_len)); }
 /* Opens a cursor over the rows of the heap of `index`; its blocks, when given, are read in their order. With `any` it finds
  * the rows of the running transaction, else those that `snap` sees, or without one those that a vacuum keeps. */
 static BlHrefCur *
@@ -554,7 +554,7 @@ SiftStatus
 sift_href_open(Relation index, Snapshot snap, bool any, const bool *want_att, BlockNumber *blks, uint32 nblks,
 			   Datum **values, bool **isnull, BlHrefCur **out, SiftErrBuf *err)
 {
-	SIFT_REPORT(*out = href_open(index, snap, any, want_att, blks, nblks, values, isnull));
+	SIFT_LEAF_TRY(*out = href_open(index, snap, any, want_att, blks, nblks, values, isnull));
 }
 
 static void
@@ -571,7 +571,7 @@ href_close(BlHrefCur *c)
 	table_close(c->heap, AccessShareLock);
 	pfree(c);
 }
-SiftStatus sift_href_close(BlHrefCur *c, SiftErrBuf *err) { SIFT_REPORT(href_close(c)); }
+SiftStatus sift_href_close(BlHrefCur *c, SiftErrBuf *err) { SIFT_LEAF_TRY(href_close(c)); }
 
 /* Goes to the row at `ctid`, and says whether the running transaction wrote it. */
 static bool
@@ -590,7 +590,7 @@ href_fetch_own(BlHrefCur *c, const ItemPointerData *ctid)
 		heap_freetuple(t);
 	return own;
 }
-SiftStatus sift_href_fetch_own(BlHrefCur *c, const ItemPointerData *ctid, bool *out, SiftErrBuf *err) { SIFT_REPORT(*out = href_fetch_own(c, ctid)); }
+SiftStatus sift_href_fetch_own(BlHrefCur *c, const ItemPointerData *ctid, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = href_fetch_own(c, ctid)); }
 
 static void
 href_row_info(HeapTupleHeader row, bool *frozen, CommandId *cmin)
@@ -652,7 +652,7 @@ href_fetch(BlHrefCur *c, const ItemPointerData *ctid, bool *frozen, CommandId *c
 	ExecStoreBufferHeapTuple(&c->htup, c->slot, c->held);
 	return true;
 }
-SiftStatus sift_href_fetch(BlHrefCur *c, const ItemPointerData *ctid, bool *frozen, CommandId *cmin, bool *out, SiftErrBuf *err) { SIFT_REPORT(*out = href_fetch(c, ctid, frozen, cmin)); }
+SiftStatus sift_href_fetch(BlHrefCur *c, const ItemPointerData *ctid, bool *frozen, CommandId *cmin, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = href_fetch(c, ctid, frozen, cmin)); }
 
 /* Computes the columns of the index for the row that was fetched last. */
 static void
@@ -684,14 +684,14 @@ href_project(BlHrefCur *c)
 			c->values[i] = es ? ExecEvalExpr(es, ec, &c->isnull[i]) : slot_getattr(c->slot, attno, &c->isnull[i]);
 	}
 }
-SiftStatus sift_href_project(BlHrefCur *c, SiftErrBuf *err) { SIFT_REPORT(href_project(c)); }
+SiftStatus sift_href_project(BlHrefCur *c, SiftErrBuf *err) { SIFT_LEAF_TRY(href_project(c)); }
 
 static void
 href_reset(BlHrefCur *c)
 {
 	ResetExprContext(GetPerTupleExprContext(c->estate));
 }
-SiftStatus sift_href_reset(BlHrefCur *c, SiftErrBuf *err) { SIFT_REPORT(href_reset(c)); }
+SiftStatus sift_href_reset(BlHrefCur *c, SiftErrBuf *err) { SIFT_LEAF_TRY(href_reset(c)); }
 
 #ifdef SIFT_TESTING
 /* Waits until a backend collects what writers of the shard queue, and with `second` until one of them has. */
@@ -707,7 +707,7 @@ sift_test_wait_gathering(Relation rel, uint64 part_id, uint32 shard, bool second
 		pg_usleep(1000);
 	}
 }
-SiftStatus sift_test_shard_wait(Relation rel, uint64 part_id, uint32 shard, bool second, SiftErrBuf *err) { SIFT_REPORT(sift_test_wait_gathering(rel, part_id, shard, second)); }
+SiftStatus sift_test_shard_wait(Relation rel, uint64 part_id, uint32 shard, bool second, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_test_wait_gathering(rel, part_id, shard, second)); }
 
 static void
 bl_hot_exit(uint64 part_id)
@@ -715,5 +715,5 @@ bl_hot_exit(uint64 part_id)
 	ereport(FATAL, (errcode(ERRCODE_ADMIN_SHUTDOWN),
 					errmsg("sift: the backend exits holding the entry of partition %llu (test)", (unsigned long long) part_id)));
 }
-SiftStatus sift_test_hot_exit(uint64 part_id, SiftErrBuf *err) { SIFT_REPORT(bl_hot_exit(part_id)); }
+SiftStatus sift_test_hot_exit(uint64 part_id, SiftErrBuf *err) { SIFT_LEAF_TRY(bl_hot_exit(part_id)); }
 #endif

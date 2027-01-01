@@ -536,11 +536,6 @@ uint64 sift_pg_maint_read_resource_id(int p0) {
 	return 1;
 }
 const SiftMaintOptions * sift_pg_maint_read_maint_options(const void *p0) { return sift_maint_options((Relation) p0); }
-uint64 sift_pg_maint_read_u64set_probe(const void *p0, uint64 p1) {
-	bool		found = false;
-	(void) sift_u64set_probe(p0, p1, &found);
-	return found;
-}
 uint64 sift_pg_maint_read_merge_locked(const void *p0) { return (((const SiftMaintOps *) p0)->merge_locked != NULL); }
 uint64 sift_pg_maint_read_pid(const void *p0) {
 	return (((const WalSnd *) p0)->pid != 0 && ((const WalSnd *) p0)->kind == REPLICATION_KIND_PHYSICAL && (((const WalSnd *) p0)->state == WALSNDSTATE_CATCHUP || ((const WalSnd *) p0)->state == WALSNDSTATE_STREAMING));

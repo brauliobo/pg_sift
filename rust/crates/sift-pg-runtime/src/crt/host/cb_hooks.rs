@@ -113,7 +113,7 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
     }
     unsafe {
         pg_global::result(|| {
-            let xid = super::pg_syms::GetTopFullTransactionIdIfAny() as u32;
+            let xid = sift_pg_sys::pg::GetTopFullTransactionIdIfAny().value as u32;
             if xid < FIRST_NORMAL_XID || !guard(|| sift_db_has_extension())? {
                 return Ok(());
             }

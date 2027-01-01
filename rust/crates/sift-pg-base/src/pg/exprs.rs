@@ -109,7 +109,6 @@ pg_reads! {
     pub fn array_type(element: u32) -> u32 = get_array_type(element);
     pub fn calls_nonstrict(expr: Option<Expr<'_>>) -> bool = contain_nonstrict_functions(raw_node(expr));
     pub fn check_stack() -> () = check_stack_depth();
-    pub fn in_parallel_mode() -> bool = IsInParallelMode();
     fn deterministic(oid: u32) -> bool = get_collation_isdeterministic(oid);
     fn opcode(oid: u32) -> u32 = get_opcode(oid);
 }
