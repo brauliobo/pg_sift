@@ -33,6 +33,22 @@ use sift_pg_bm25::{SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftPosBlk, S
 use sift_pg_runtime::sift_rs_cpu_rebind;
 use sift_rs::sift_rs_init;
 
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+static MyProcPid: i32 = 1;
+
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_interrupt_pending() -> bool {
+    false
+}
+
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_check_interrupts(_: *mut SiftErrBuf) -> SiftStatus {
+    SiftStatus::Ok
+}
+
 // Test-only host callback stubs (no PG/SQLite runtime needed).
 /// # Safety
 /// Test-only `sift_host_alloc` stub storing `(size, align)` before the returned pointer.
@@ -306,15 +322,15 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
 #[test]
 fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
     let lim = SiftBm25Limits::default();
-    let mut an = analyzer(0, b"title,body");
-    let an = &raw mut an;
+    let an = analyzer(0, b"title,body");
 
     let qtext = r#"title:"fast search"^2 AND body:eng* AND NOT legacy~1"#;
     // SAFETY: valid pointers and active allocator stubs.
     unsafe {
-        let cx = sift_pg_bm25::query::sift_query_context();
+        let context = ();
+        let cx = &*ptr::from_ref(&context).cast::<HostMemCtx>();
         let raw = sift_rs_query_parse(cx, qtext.as_bytes(), &lim, true).unwrap();
-        let analyzed = sift_rs_query_analyze(cx, raw, &*an, &lim).unwrap();
+        let analyzed = sift_rs_query_analyze(cx, raw, &an, &lim).unwrap();
         assert!(analyzed.analyzed && analyzed.needs_recheck);
 
         let dep = sift_rs_query_deparse(analyzed, true).unwrap();
@@ -323,11 +339,11 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
 
         let ok_doc = "Fast Search\x1Dengine";
         let bad_doc = "Fast Search\x1Dengine legacx";
-        assert!(sift_rs_query_match_doc(analyzed, &*an, ok_doc.as_bytes(), &lim).unwrap());
-        assert!(!sift_rs_query_match_doc(analyzed, &*an, bad_doc.as_bytes(), &lim).unwrap());
+        assert!(sift_rs_query_match_doc(analyzed, &an, ok_doc.as_bytes(), &lim).unwrap());
+        assert!(!sift_rs_query_match_doc(analyzed, &an, bad_doc.as_bytes(), &lim).unwrap());
 
         // SiftDoc open/recheck/term_tf/field_dl/leaf_tf
-        let mut doc = sift_rs_doc_open(an.as_ref(), ok_doc.as_bytes()).unwrap();
+        let mut doc = sift_rs_doc_open(Some(&an), ok_doc.as_bytes()).unwrap();
         assert_eq!(sift_doc_ntokens(Some(&doc)), 3);
         assert_eq!(sift_doc_field_dl(Some(&mut doc), 1), 2);
         assert_eq!(sift_doc_field_dl(Some(&mut doc), 2), 1);
