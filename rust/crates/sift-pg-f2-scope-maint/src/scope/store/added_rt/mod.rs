@@ -434,10 +434,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
     unsafe {
         let (p, cand) = (&*sc.entity.arg, &*cand_ptr);
         let d0 = cand.dset[0];
-        let can_use = !(cand.shape.ndsets == 0 || d0.is_null() || {
-            let d0 = &*d0;
-            d0.overflow || d0.n > 512
-        });
+        let can_use = cand.shape.ndsets > 0 && !d0.is_null() && !(*d0).overflow;
         *ok = can_use;
         if !can_use {
             return;

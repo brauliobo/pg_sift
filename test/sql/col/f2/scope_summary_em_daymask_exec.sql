@@ -105,7 +105,7 @@ ANALYZE members, pairs, metric_map, facts;
 SELECT entity_month_raw_bytes > 0 AS has_entity_month
 FROM sift.scope_section_sizes('facts_scope');
 
-CREATE FUNCTION pg_temp.sedm_check(q text, expect_stored boolean)
+CREATE FUNCTION pg_temp.sedm_check(q text, expect_stored boolean, check_slices boolean DEFAULT false)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
     j jsonb;
@@ -144,6 +144,11 @@ BEGIN
     END IF;
     IF expect_stored AND (n_summary = 0 OR stored = 0 OR raw > 0 OR src NOT LIKE '%Stored summary%') THEN
         RETURN format('NO_STORED summary=%s stored=%s raw=%s src=%s fb=%s', n_summary, stored, raw, src, fb);
+    END IF;
+    IF check_slices AND NOT jsonb_path_exists(p,
+        'strict $.** ? (@."Custom Plan Provider" == "Sift Scope Summary" && @."Month Slices Rebuilt From Rows" == 0)')
+    THEN
+        RETURN 'expected day masks without rebuilding month slices';
     END IF;
     RETURN 'ok';
 END $$;
@@ -218,7 +223,7 @@ WHERE f.deleted_at IS NULL
   AND f.member_id IN (SELECT member_id FROM pairs WHERE group_id = 2)
 GROUP BY 1, 2
 ORDER BY 1, 2
-$q$, true) AS case2_large_scope_partial_month;
+$q$, true, true) AS case2_large_scope_partial_month;
 
 -- Case 3: Partial-month with GROUP BY members.cat + jsonb_each + LEFT JOIN metric_map
 -- + count(DISTINCT member_id).
