@@ -19,6 +19,7 @@ pub struct MapRun<'r> {
     spec: &'r CSiftAggSpec,
     ext: &'r CSiftAggExt,
     cols: &'r [CUnCol],
+    arg_slots: &'r [c_int],
     preds: &'r [SiftColPred],
     raw: *mut CUnRun,
     pipe: *mut CSiftAggPipe,
@@ -36,10 +37,12 @@ impl<'r> MapRun<'r> {
     /// [`Self::out`] is called.
     pub(crate) unsafe fn new(raw: *mut CUnRun) -> Self {
         unsafe {
+            let spec = &*(*raw).spec;
             let cols = opt_slice((*raw).cols, (*raw).ncols.max(0) as usize);
             let scope_col = usize::try_from((*raw).scope_col).ok().and_then(|slot| cols.get(slot));
             Self {
-                spec: &*(*raw).spec,
+                spec,
+                arg_slots: opt_slice((*(*raw).pipe).arg_slot, spec.vectors()),
                 ext: &*(*raw).x,
                 cols,
                 preds: opt_slice(pull_preds(&(*raw).ps), (*raw).ps.npred.max(0) as usize),
@@ -86,6 +89,14 @@ impl<'r> MapRun<'r> {
     pub(crate) fn key_slot(&self, k: c_int) -> c_int {
         // SAFETY: `new` promises an open pipe, which has a slot for each key.
         unsafe { opt_slice((*self.pipe).key_slot, self.nkeys())[k as usize] }
+    }
+    pub(crate) fn arg_col(&self, j: usize) -> Option<&'r CUnCol> {
+        self.col(self.arg_slots[j])
+    }
+    /// Stored cells supply the measures. Only FILTER inputs come from the emitter,
+    /// whose vectors end before the pipe's dimension and joined-expression slots.
+    pub(crate) fn cell_filter_slots(&self) -> impl Iterator<Item = (usize, c_int)> + '_ {
+        self.arg_slots.iter().copied().enumerate().skip(self.spec.filter_vec())
     }
     /// The slot of key `k` of dimension `d`.
     pub(crate) fn dim_key_slot(&self, d: usize, k: usize) -> c_int {

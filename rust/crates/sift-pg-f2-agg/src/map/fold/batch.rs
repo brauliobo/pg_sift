@@ -102,8 +102,7 @@ pub(super) unsafe fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32
     unsafe {
         let run = mr.run;
         let (p, bs) = (&*run.pipe(), run.out().batch());
-        let nvec = run.spec().vectors();
-        for (j, &slot) in sift_pg_base::guard::opt_slice(p.arg_slot, nvec).iter().enumerate() {
+        for (j, slot) in run.cell_filter_slots() {
             *mr.argvec.add(j) = if slot < 0 { ptr::null_mut() } else { run.out().vec(slot) };
         }
         Ok(if ndist > 0 {

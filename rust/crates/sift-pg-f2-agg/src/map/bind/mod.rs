@@ -125,7 +125,7 @@ pub(crate) unsafe fn bind_aggs_rs(
                 let (raw_leaf, zone_ok) = if a.arg.src == SAGG_SRC_ELEM {
                     (e.col_leaf[a.arg.slot as usize], false)
                 } else {
-                    let Some(uc) = u.col(*(*u.pipe()).arg_slot.add(j)) else {
+                    let Some(uc) = u.arg_col(j) else {
                         return Ok(false);
                     };
                     (uc.leaf, !uc.month && !uc.json && !uc.member && uc.mask == 0 && !uc.jtype)
