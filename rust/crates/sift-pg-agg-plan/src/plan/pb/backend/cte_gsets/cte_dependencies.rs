@@ -319,7 +319,7 @@ pub(crate) fn end_proof(owner: NodeOpt<'_>, w: NodeOpt<'_>, scope_only: bool) ->
 fn cte_was_read(walk: *mut PgNode, owner: *mut PgNode, cte: *mut PgNode) -> Result<bool, SiftError> {
     let ctes = fd_ptr(field_pointer(walk, FD_CTEWALK_MEMO), FD_SCANMEMO_CTES);
     let key = CteKey { owner: owner.cast_const().cast(), cte: cte.cast_const().cast() };
-    let find = 0;
+    let find = sys::HASHACTION::HASH_FIND;
     // SAFETY: `ctes` is the live table of the reads of the walk.
     let found = unsafe {
         pg_try_call(|| hash_search(ctes.cast(), (&raw const key).cast(), find, ptr::null_mut()).cast::<PgNode>())

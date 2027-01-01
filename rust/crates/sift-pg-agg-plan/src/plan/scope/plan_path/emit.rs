@@ -12,6 +12,7 @@ use crate::plan::scope::pg_leaf::raw;
 use crate::plan::scope::scan::exec::sift_agg_scope_scan_methods;
 use core::ffi::c_void;
 use sift_abi::{PgList, PgNode};
+use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{exprs, pg_try_call};
 use sift_pg_sys::Node;

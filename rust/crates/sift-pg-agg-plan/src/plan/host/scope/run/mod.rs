@@ -221,7 +221,9 @@ fn named_cte(memo: NodeOpt<'_>, name: &CteName, insert: bool) -> Result<*mut Nam
     let names = fd_ptr(memo.as_ptr(), FD_SCANMEMO_NAMES);
     let action = if insert { HASHACTION::HASH_ENTER } else { HASHACTION::HASH_FIND };
     let entry = unsafe {
-        pg_try_call(|| hash_search(names.cast(), ptr::from_ref(name).cast(), action, ptr::null_mut()).cast::<NamedCte>())
+        pg_try_call(|| {
+            hash_search(names.cast(), ptr::from_ref(name).cast(), action, ptr::null_mut()).cast::<NamedCte>()
+        })
     }?;
     Ok(entry)
 }

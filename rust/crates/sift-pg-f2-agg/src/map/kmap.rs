@@ -54,8 +54,7 @@ pub(crate) fn sift_agg_map_ldim_distinct_ok(mr: &CMapPreagg<'_>) -> bool {
         if (common >> i) & 1 == 0 || k.derive != 0 || k.src != SAGG_SRC_DIM || k.dim != dc.ldim {
             continue;
         }
-        // SAFETY: both are references.
-        if unsafe { sift_agg_key_generic(mr.run.spec(), k) } {
+        if sift_agg_key_generic(mr.run.spec(), k) {
             return false;
         }
         pays.push(k.slot as usize);
@@ -171,8 +170,7 @@ fn collect_kmap_keys(mr: &CMapPreagg<'_>, kidx: &mut [usize; SIFT_AGG_MAX_KEYS])
         if (common >> i) & 1 == 0 || !kmap_col_depends(mr, k) {
             continue;
         }
-        // SAFETY: both are references.
-        if unsafe { sift_agg_key_generic(mr.run.spec(), k) } {
+        if sift_agg_key_generic(mr.run.spec(), k) {
             return None;
         }
         kidx[nk] = i;
