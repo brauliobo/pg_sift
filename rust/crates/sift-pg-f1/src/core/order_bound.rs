@@ -70,7 +70,7 @@ pub fn sift_colk_bound_unpack(cr: &OrderCtxC, sb: &SiftBound) -> BoundKeyC {
 fn row_order(ctx: &OrderCtxC, b: crate::abi::F1BatchView<'_>, x: u32, y: u32) -> Ordering {
     unsafe {
         let nb = (ctx.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
-        let Some(sv) = crate::abi::F1SchemaView::from_ptr(ctx.schema) else {
+        let Some(sv) = ctx.schema.as_ref().map(crate::abi::F1SchemaView::from_ref) else {
             return Ordering::Equal;
         };
         let cols = b.cols();
@@ -126,7 +126,7 @@ pub unsafe fn sift_colk_batch_bound(
         }
         let mut sb = SiftBound::empty();
         let nb = (cr.nleaf as usize).min(SIFT_BOUND_COMPS);
-        let Some(sv) = crate::abi::F1SchemaView::from_ptr(cr.schema) else {
+        let Some(sv) = cr.schema.as_ref().map(crate::abi::F1SchemaView::from_ref) else {
             return false;
         };
         let bcols = bv.cols();

@@ -3,8 +3,7 @@ use crate::build::ranges::{sift_rs_colb_range_of_key, sift_rs_colb_ranges_isolat
 use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_compact_pick, sift_rs_colb_open_victim};
 use crate::build::{ColRangesC, SIFT_BUILD_SOURCE_HEAP, sift_col_build_source};
 use crate::col::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mem_assert,
-    sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_wt_release,
+    sift_cpg_mcxt_create, sift_cpg_mem_assert, sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_wt_release,
 };
 use crate::common::host_out;
 use crate::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN};
@@ -36,6 +35,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtent;
 const SIFT_BLKSZ: u64 = 8192;
@@ -168,7 +168,7 @@ pub struct BuildWriterEnvC {
 unsafe fn next_gen(env: &BuildWriterEnvC) -> Result<u64, SiftError> {
     unsafe {
         if env.shared_or_meta || !env.lvl.is_null() {
-            host_out(0u64, |output, err| sift_cpg_store_new_gen(env.index, output, err))
+            host_out(0u64, |output, err| sift_cpg_store_new_gen(&*env.index, output, err))
         } else {
             Ok((*env.nsegs) as u64 + 1)
         }
@@ -182,7 +182,7 @@ unsafe fn open_writer(
     format: c_int,
 ) -> Result<(*mut ColSegWriter, *mut HostMemCtx), SiftError> {
     unsafe {
-        let wcxt = crate::common::allocset_create(parent.as_ptr(), c"sift_col build segment")?;
+        let wcxt = crate::common::allocset_create(Some(&*parent), c"sift_col build segment")?;
         let seg_gen = next_gen(env)?;
         let w = begin_colw_gen(
             sift_pg_base::pg::borrow::PgRef::from_raw(env.wt),
@@ -237,7 +237,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 &mut pick,
                 &mut level,
             ) as usize;
-            let cx = crate::common::allocset_create(env.cxt, c"sift_col build merge")?;
+            let cx = crate::common::allocset_create(env.cxt.as_ref(), c"sift_col build merge")?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut in_ents = [core::mem::MaybeUninit::new(<SiftSegEntry as FromZeros>::new_zeroed()); 32];
             let mut segs = [ptr::null_mut::<SiftColSegmentC>(); 32];
@@ -254,7 +254,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     opened = i + 1;
                     let mut next: c_int = 0;
                     let exts = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_store_imm_extents(env.index, in_ents[i].as_ptr(), &mut next, output, err)
+                        sift_cpg_store_imm_extents(&*env.index, &*in_ents[i].as_ptr(), &mut next, output, err)
                     })?;
                     if next > 0 {
                         rel_ext.extend_from_slice(crate::guard::opt_slice(exts, next.max(0) as usize));
@@ -434,11 +434,16 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         let gn = g.n.max(0) as usize;
         let (mut ucx, mut xcx) = (ptr::null_mut(), ptr::null_mut());
         let pcx = host_out(ptr::null_mut(), |pcx, eb| {
-            sift_cpg_mcxt_create(cxt.as_ptr(), c"sift_col build open units".as_ptr(), true, pcx, eb)
+            sift_cpg_mcxt_create(cxt.as_ptr().as_ref(), c"sift_col build open units".as_ptr(), true, pcx, eb)
         })?;
-        (host_result!(sift_cpg_mcxt_create(cxt.as_ptr(), c"sift_col build unit cut".as_ptr(), false, &mut ucx)))?;
         (host_result!(sift_cpg_mcxt_create(
-            cxt.as_ptr(),
+            cxt.as_ptr().as_ref(),
+            c"sift_col build unit cut".as_ptr(),
+            false,
+            &mut ucx
+        )))?;
+        (host_result!(sift_cpg_mcxt_create(
+            cxt.as_ptr().as_ref(),
             c"sift_col build open unit decoded".as_ptr(),
             true,
             &mut xcx
@@ -485,7 +490,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
     unsafe {
         let file = &mut *o.pk[i].cast::<PackedRowFile<'_>>();
         file.seal()?;
-        let cur = sift_cpg_mcxt_mem_alloc(o.cx[i]);
+        let cur = MemoryContextMemAllocated(o.cx[i], false);
         o.total = o.total.wrapping_add(cur).wrapping_sub(o.bytes[i]);
         o.bytes[i] = cur;
         if o.w.is_null() {
@@ -531,9 +536,9 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         })();
         drop(_old2_mcxt);
         write_res?;
-        o.wpeak = o.wpeak.max(sift_cpg_mcxt_mem_alloc_rec(o.wcxt, true));
-        o.upeak = o.upeak.max(sift_cpg_mcxt_mem_alloc_rec(o.ucx, true));
-        o.xpeak = o.xpeak.max(sift_cpg_mcxt_mem_alloc_rec(o.xcx, true));
+        o.wpeak = o.wpeak.max(MemoryContextMemAllocated(o.wcxt, true));
+        o.upeak = o.upeak.max(MemoryContextMemAllocated(o.ucx, true));
+        o.xpeak = o.xpeak.max(MemoryContextMemAllocated(o.xcx, true));
         host_mcxt_reset(o.ucx)?;
         host_mcxt_reset(o.xcx)?;
         if let Some(cb) = env.peak_cb {
@@ -578,7 +583,7 @@ pub(crate) unsafe fn open_take_inner(
         let row = LeafRow::of(*row, Columns::of(&*env.schema));
         file.put(&row, [0, 0], &mut o.scratch)?;
         o.nrows[i] += 1;
-        let now = sift_cpg_mcxt_mem_alloc(o.cx[i]);
+        let now = MemoryContextMemAllocated(o.cx[i], false);
         o.total = o.total.wrapping_add(now).wrapping_sub(o.bytes[i]);
         o.bytes[i] = now;
         o.peak = o.peak.max(o.total);
@@ -592,7 +597,7 @@ pub(crate) unsafe fn open_take_inner(
             let vic = sift_rs_colb_open_victim(o.cx.as_ptr().cast(), &o.bytes, o.g.n) as usize;
             open_append(env, o, vic)?;
         }
-        (host_result!(sift_cpg_mem_assert(c"col_build_open".as_ptr(), o.pcx, b1)))?;
+        (host_result!(sift_cpg_mem_assert(c"col_build_open".as_ptr(), &*o.pcx, b1)))?;
         Ok(())
     }
 }

@@ -16,15 +16,7 @@ pub(crate) struct CpgDirRead {
 #[inline]
 pub(crate) unsafe fn cpg_dir_read(index: &HostRel) -> Result<CpgDirRead, SiftError> {
     host_out(CpgDirRead::default(), |out, err| unsafe {
-        sift_cpg_dir_read(
-            index.as_ptr(),
-            &mut out.snap,
-            &mut out.segs,
-            &mut out.nsegs,
-            &mut out.ver,
-            &mut out.meta,
-            err,
-        )
+        sift_cpg_dir_read(index, &mut out.snap, &mut out.segs, &mut out.nsegs, &mut out.ver, &mut out.meta, err)
     })
 }
 pub(crate) unsafe fn index_attribute(index: &HostRel, position: i64) -> (u32, pg::AttributeInfo) {

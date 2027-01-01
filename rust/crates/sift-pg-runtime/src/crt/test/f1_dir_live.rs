@@ -76,7 +76,7 @@ pub(super) fn run_live_repair(fc: &HostCallInfo) -> CtResult<()> {
                 (0..nsb).map(|i| CSiftLiveUnit { sbidx: i, nrows: 1, rank_base: u64::from(i) }).collect();
             for &sb in &sbs {
                 let rank = u64::from(sb);
-                sift_live_clear(&l, sb, &rank, 1);
+                sift_live_clear(&l, sb, &[rank]);
             }
             for &sb in &sbs {
                 legacy_dirty_bit_rs(&idx, &l, sb)?;
@@ -109,7 +109,7 @@ pub(super) fn run_live_repair(fc: &HostCallInfo) -> CtResult<()> {
             run_pass(false, "audit", -1, &mut aud)?;
             run_pass(true, "", -2, &mut aud)?;
             let mut dirty = vec![0u8; (nsb as usize).div_ceil(8)];
-            sift_live_dirty(&l, dirty.as_mut_ptr());
+            sift_live_dirty(&l, &mut dirty);
             let nread: i32 = sbs.iter().map(|&sb| i32::from((dirty[sb as usize / 8] >> (sb % 8)) & 1)).sum();
             put_stage("again", &aud, nread)
         })();

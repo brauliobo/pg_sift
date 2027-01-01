@@ -13,17 +13,18 @@ use crate::{
 };
 use crate::{host::types::CColIn, host::types::CGranuleDesc};
 use crate::{host::types::CGranuleIn, host::types::CGranuleView};
-use crate::{pg_prim::sift_cpg_pfree, pg_prim::sift_cpg_strinfo_init};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::{SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
+use sift_pg_base::pg::externs::initStringInfo;
+use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::{
     abi::CSiftStrCell as CStrCell, abi::SiftChunkRef as CChunkRef, abi::SiftGranuleDict as CGranuleDict,
 };
+use sift_pg_sys::pg::pfree;
 const SIFT_CENC_STR_BLOCK: u8 = 22;
 const SIFT_CENC_FLOAT_BSS: u8 = 20;
 const FROZEN_FXID: u64 = 2;
@@ -74,18 +75,18 @@ fn encode_and_open(
         gin.tier = tier;
         gin.framed = framed;
         let mut out = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-        host_result!(sift_cpg_strinfo_init((&raw mut out).cast()))?;
+        guard(|| initStringInfo((&raw mut out).cast()))?;
         let mut desc = CGranuleDesc::default();
         let enc_res = sift_pg_base::host_result!(sift_rs_granule_encode((&raw mut out).cast(), &gin, (&raw mut desc)));
         if let Err(e) = enc_res {
-            sift_cpg_pfree(out.data.cast());
+            pfree(out.data.cast());
             return Err(e);
         }
         let bytes = out.len as u32;
         let raw = {
             let slice = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), bytes as usize);
             let v = slice.to_vec();
-            sift_cpg_pfree(out.data.cast());
+            pfree(out.data.cast());
             v
         };
         let desc_val = desc;

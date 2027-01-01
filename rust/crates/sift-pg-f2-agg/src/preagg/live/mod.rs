@@ -399,13 +399,13 @@ pub(crate) unsafe fn live_dv_masks(
         let mut dummy = 0u16;
         if !baseline.is_null() {
             call_eb(|eb| {
-                let _ = sift_r3_dv_mask64(baseline.cast(), ptr::null_mut(), prior, &mut dummy, eb);
+                let _ = sift_r3_dv_mask64(baseline.cast(), None, prior, &mut dummy, eb);
             })?;
         }
         let or = &*o;
         if !or.dead.is_null() {
             call_eb(|eb| {
-                let _ = sift_r3_dv_mask64(or.dead.cast(), or.snap, dead, &mut dummy, eb);
+                let _ = sift_r3_dv_mask64(or.dead.cast(), or.snap.as_ref(), dead, &mut dummy, eb);
             })?;
         }
         Ok(sift_preagg_pending_mask(o.cast(), dead))

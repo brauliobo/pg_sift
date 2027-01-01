@@ -3,9 +3,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::common::LockedBuf;
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::host::sift_warn_due;
-    pub(crate) use crate::lane::lane::{
-        CSiftWbufHeaderData, sift_lane_init_header, sift_lane_init_page, sift_lane_npages,
-    };
+    pub(crate) use crate::lane::lane::{CSiftWbufHeaderData, init_page, sift_lane_init_header};
     pub(crate) use crate::store::freelist_ops::{sift_rs_f1_alloc_extent, try_alloc_page};
     pub(crate) use crate::store::host::{
         MAX_GENERIC_XLOG_PAGES, PG_BUF_COND, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ELEVEL_WARNING,
@@ -23,7 +21,7 @@ pub(crate) mod prelude {
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
+
     pub(crate) use sift_f1_store::dir_substrate::wire::SiftSegKind;
     pub(crate) use sift_host::SiftError;
     pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
@@ -31,7 +29,6 @@ pub(crate) mod prelude {
 use self::prelude::*;
 use crate::bm25::bm25::{DeadRows, LaneRecords, LaneSkip};
 use crate::lane::lane::lane_block_list;
-pub(crate) use crate::lane::write::{lane_grow_rs, lane_lock_tail_rs};
 use crate::store::shims::sift_f1lt_stats_add;
 use sift_abi::bytes::{PageBytes, u32_at};
 use sift_f1_store::lane::LaneCursor;
@@ -50,6 +47,7 @@ pub(crate) struct CSiftLanePageHead {
     pub nrecs: u16,
     pub flags: u16,
 }
+sift_pg_base::from_zeros!(CSiftLanePageHead);
 #[repr(C)]
 pub(crate) struct CSiftWbufSummaryData {
     pub(crate) magic: u32,
@@ -57,13 +55,28 @@ pub(crate) struct CSiftWbufSummaryData {
     pub(crate) ndocs: u64,
     pub(crate) sum_dl: u64,
 }
-#[inline]
-pub unsafe fn lane_hdr_ptr(page: *mut u8) -> *mut CSiftWbufHeaderData {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET).cast() }
+/// A record that follows the page header. Every byte pattern is a value of it.
+fn page_record<T: sift_pg_base::zero::FromZeros + Copy>(page: &PageBytes) -> T {
+    let bytes = &page[SIFT_PAGE_DATA_OFFSET..][..size_of::<T>()];
+    // SAFETY: the slice holds `size_of::<T>()` bytes, and the records read here are integers only.
+    unsafe { ptr::read_unaligned(bytes.as_ptr().cast()) }
 }
-#[inline]
-pub(crate) unsafe fn lane_head_ptr(page: *mut u8) -> *mut CSiftLanePageHead {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET).cast() }
+fn put_page_record<T: Copy>(page: &mut PageBytes, record: &T) {
+    let bytes = &mut page[SIFT_PAGE_DATA_OFFSET..][..size_of::<T>()];
+    // SAFETY: the slice holds `size_of::<T>()` bytes.
+    unsafe { ptr::write_unaligned(bytes.as_mut_ptr().cast(), *record) }
+}
+pub fn lane_hdr(page: &PageBytes) -> CSiftWbufHeaderData {
+    page_record(page)
+}
+pub(crate) fn put_lane_hdr(page: &mut PageBytes, hdr: &CSiftWbufHeaderData) {
+    put_page_record(page, hdr);
+}
+pub(crate) fn lane_head(page: &PageBytes) -> CSiftLanePageHead {
+    page_record(page)
+}
+pub(crate) fn put_lane_head(page: &mut PageBytes, head: &CSiftLanePageHead) {
+    put_page_record(page, head);
 }
 #[inline]
 pub(crate) fn segs_have_layout(segs: &[CSiftSegEntry]) -> bool {
@@ -73,37 +86,16 @@ pub(crate) fn segs_have_layout(segs: &[CSiftSegEntry]) -> bool {
             || s.kind == SiftSegKind::WbufSealed as u8
     })
 }
-pub(crate) fn try_lane_read_locked(
-    index: &sift_abi::HostRel,
-    blk: u32,
-    mode: i32,
-) -> Result<(i32, *mut u8), SiftError> {
-    try_read_buf(index, blk, 0, mode as u32).map(LockedBuf::into_raw)
-}
-pub fn lane_read_locked_rs(
-    index: &sift_abi::HostRel,
-    blk: u32,
-    mode: i32,
-    buf_out: &mut i32,
-    page_out: &mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let (b, p) = try_lane_read_locked(index, blk, mode)?;
-            *buf_out = b;
-            *page_out = p;
-            Ok(())
-        })
-    }
+/// The block `blk`, pinned and locked in `mode`.
+pub fn lane_read_locked(index: &sift_abi::HostRel, blk: u32, mode: i32) -> Result<LockedBuf, SiftError> {
+    try_read_buf(index, blk, 0, mode as u32)
 }
 pub(crate) fn lane_read_header_rs(
     index: &sift_abi::HostRel,
     e: &CSiftSegEntry,
 ) -> Result<CSiftWbufHeaderData, SiftError> {
-    let _guard = try_read_checked_buf(index, e.header_blk, PG_BUF_SHARE, SIFT_PT_WBUFHEADER as u32, e.generation)?;
-    let page = _guard.page;
-    Ok(unsafe { *lane_hdr_ptr(page) })
+    let held = try_read_checked_buf(index, e.header_blk, PG_BUF_SHARE, SIFT_PT_WBUFHEADER as u32, e.generation)?;
+    Ok(lane_hdr(held.bytes()))
 }
 /// Copies a page of write buffer `generation`, only its header when `skip` leaves it out. Returns whether it did.
 pub(crate) fn lane_copy_page_rs(
@@ -149,13 +141,13 @@ pub fn sift_lane_next(
     Ok(Some(skipped))
 }
 pub(crate) fn f1lt_read_next_blk_rs(index: &sift_abi::HostRel, blk: u32, generation: u64) -> Result<u32, SiftError> {
-    let guard = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, generation)?;
-    Ok(unsafe { (*lane_head_ptr(guard.page)).next })
+    let held = try_read_checked_buf(index, blk, PG_BUF_SHARE, SIFT_PT_WBUFDATA as u32, generation)?;
+    Ok(lane_head(held.bytes()).next)
 }
 /// Flags the records of dead rows in the write buffer `entry`, adds to `stats`, and returns how many.
 ///
 /// # Safety
-/// `index` is an open relation, the callback of the dead rows can be called with its state, and `stats` is null or valid.
+/// The callback of the dead rows can be called with its state.
 pub unsafe fn sift_lane_bulkdelete(
     index: &sift_abi::HostRel,
     entry: &CSiftSegEntry,
@@ -163,7 +155,7 @@ pub unsafe fn sift_lane_bulkdelete(
     records: LaneRecords<'_>,
     flag: fn(&mut PageBytes, usize),
     DeadRows(is_dead, state): DeadRows,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
+    stats: Option<&mut sift_abi::handles::SiftAggScanStats>,
 ) -> Result<i64, SiftError> {
     let (mut live, mut removed, mut found) = (0i64, 0i64, Vec::new());
     let mut page: PageBytes = [0; SIFT_BLCKSZ];
@@ -185,15 +177,14 @@ pub unsafe fn sift_lane_bulkdelete(
             n
         })?;
         if ndead > 0 {
-            let (buf, ptr) = try_lane_read_locked(index, blk, PG_BUF_EXCL as i32)?;
-            let _held = LockedBuf::new(buf, ptr);
-            try_xlog_edit_one(index, buf, 0, |page| found[..ndead].iter().for_each(|&(at, _)| flag(page, at)))?;
+            let held = lane_read_locked(index, blk, PG_BUF_EXCL as i32)?;
+            try_xlog_edit_one(index, held.buf, 0, |page| found[..ndead].iter().for_each(|&(at, _)| flag(page, at)))?;
         }
         removed += ndead as i64;
         live += (all - ndead) as i64;
         try_check_interrupts()?;
     }
-    sift_f1lt_stats_add(unsafe { stats.as_mut() }, live, removed);
+    sift_f1lt_stats_add(stats, live, removed);
     Ok(removed)
 }
 pub(crate) fn lane_step_rs(index: &sift_abi::HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
@@ -228,27 +219,20 @@ pub(crate) fn find_kind(snap: &Directory, kind: u8) -> Option<CSiftSegEntry> {
     segs.iter().copied().find(|s| s.kind == kind)
 }
 pub(crate) fn last_failure_str(snap: &Directory) -> Option<String> {
-    unsafe {
-        let meta = &snap.header().meta;
-        let flags = u32::from_ne_bytes(meta[SIFT_META_OFF_FLAGS..SIFT_META_OFF_FLAGS + 4].try_into().ok()?);
-        let failed_at =
-            i64::from_ne_bytes(meta[SIFT_META_OFF_MAINT_FAILED_AT..SIFT_META_OFF_MAINT_FAILED_AT + 8].try_into().ok()?);
-        if (flags & SIFT_META_FAILURES_MASK) == 0 || failed_at == 0 {
-            return None;
-        }
-        let mut msg = [0u8; SIFT_MAINT_ERRMSG_LEN];
-        msg.copy_from_slice(&meta[SIFT_META_OFF_MAINT_ERRMSG..SIFT_META_OFF_MAINT_ERRMSG + SIFT_MAINT_ERRMSG_LEN]);
-        msg[SIFT_MAINT_ERRMSG_LEN - 1] = 0;
-        let len = msg.iter().position(|&b| b == 0).unwrap_or(0);
-        if len == 0 {
-            return None;
-        }
-        if pg_verifymbstr(msg.as_ptr().cast(), len as i32, true) {
-            Some(String::from_utf8_lossy(&msg[..len]).into_owned())
-        } else {
-            None
-        }
+    let meta = &snap.header().meta;
+    let flags = u32_at(meta, SIFT_META_OFF_FLAGS);
+    let failed_at =
+        i64::from_ne_bytes(meta[SIFT_META_OFF_MAINT_FAILED_AT..SIFT_META_OFF_MAINT_FAILED_AT + 8].try_into().ok()?);
+    if (flags & SIFT_META_FAILURES_MASK) == 0 || failed_at == 0 {
+        return None;
     }
+    let mut msg = [0u8; SIFT_MAINT_ERRMSG_LEN];
+    msg.copy_from_slice(&meta[SIFT_META_OFF_MAINT_ERRMSG..SIFT_META_OFF_MAINT_ERRMSG + SIFT_MAINT_ERRMSG_LEN]);
+    msg[SIFT_MAINT_ERRMSG_LEN - 1] = 0;
+    let len = msg.iter().position(|&b| b == 0).unwrap_or(0);
+    // SAFETY: `len` bytes of `msg` are readable.
+    let valid = len > 0 && unsafe { pg_verifymbstr(msg.as_ptr().cast(), len as i32, true) };
+    valid.then(|| String::from_utf8_lossy(&msg[..len]).into_owned())
 }
 pub(crate) fn new_wbuf_seg_rs(
     index: &sift_abi::HostRel,
@@ -275,22 +259,18 @@ pub(crate) fn new_wbuf_seg_rs(
                 let n = MAX_GENERIC_XLOG_PAGES.min(SIFT_LANES + 1 - i);
                 let mut xs = try_xlog_start(index)?;
                 for j in 0..n {
-                    let page = try_xlog_register(&mut xs, bufs[i + j], 0)?;
-                    let p = page.as_mut_ptr();
+                    let p = try_xlog_register(&mut xs, bufs[i + j], 0)?;
                     if i + j == 0 {
                         sift_lane_init_header(p, generation, first, SIFT_LANES as i32);
                         if flags == 0 {
                             let sum =
                                 CSiftWbufSummaryData { magic: SIFT_WBUF_SUMMARY_MAGIC, flags: 0, ndocs: 0, sum_dl: 0 };
-                            sift_pg_base::guard::copy_opt(
-                                ptr::from_ref(&sum).cast::<u8>(),
-                                p.add(SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF),
-                                size_of::<CSiftWbufSummaryData>(),
-                            );
-                            page_set_used(page, SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>());
+                            let at = &mut p[SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF..];
+                            ptr::write_unaligned(at[..size_of::<CSiftWbufSummaryData>()].as_mut_ptr().cast(), sum);
+                            page_set_used(p, SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>());
                         }
                     } else {
-                        sift_lane_init_page(p, hdrsize);
+                        init_page(p, hdrsize);
                     }
                 }
                 try_xlog_finish(&mut xs)?;
@@ -318,50 +298,49 @@ pub(crate) fn f1lt_flag_chains_rs(
     entry: &CSiftSegEntry,
     whole: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut hdr = lane_read_header_rs(index, entry)?;
-        for l in 0..SIFT_LANES {
-            let mut blk = if whole { hdr.lanes[l].head } else { hdr.lanes[l].tail };
-            let mut steps = 0u32;
-            while blk != INVALID_BLOCK_NUMBER {
-                lane_step_rs(index, entry.generation, &mut steps)?;
-                let _guard = try_read_checked_buf(index, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, entry.generation)?;
-                let b = _guard.buf;
-                let p = _guard.page;
-                let head = *lane_head_ptr(p);
-                blk = head.next;
-                if (whole || blk == INVALID_BLOCK_NUMBER) && (head.flags & SIFT_WBUFPAGE_SEALED) == 0 {
-                    try_xlog_edit_one(index, b, 0, |wp| {
-                        (*lane_head_ptr(wp.as_mut_ptr())).flags |= SIFT_WBUFPAGE_SEALED;
-                    })?;
-                }
+    let mut hdr = lane_read_header_rs(index, entry)?;
+    for l in 0..SIFT_LANES {
+        let mut blk = if whole { hdr.lanes[l].head } else { hdr.lanes[l].tail };
+        let mut steps = 0u32;
+        while blk != INVALID_BLOCK_NUMBER {
+            lane_step_rs(index, entry.generation, &mut steps)?;
+            let held = try_read_checked_buf(index, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, entry.generation)?;
+            let b = held.buf;
+            let head = lane_head(held.bytes());
+            blk = head.next;
+            if (whole || blk == INVALID_BLOCK_NUMBER) && (head.flags & SIFT_WBUFPAGE_SEALED) == 0 {
+                try_xlog_edit_one(index, b, 0, |page| {
+                    let mut head = lane_head(page);
+                    head.flags |= SIFT_WBUFPAGE_SEALED;
+                    put_lane_head(page, &head);
+                })?;
             }
         }
-        hdr = lane_read_header_rs(index, entry)?;
-        let mut last = [INVALID_BLOCK_NUMBER; SIFT_LANES];
-        let mut more = [0u32; SIFT_LANES];
-        let mut lag = 0u32;
-        for l in 0..SIFT_LANES {
-            if hdr.lanes[l].tail != INVALID_BLOCK_NUMBER {
-                let (la, mo) = links_to_rs(index, entry.generation, hdr.lanes[l].tail, INVALID_BLOCK_NUMBER)?;
-                last[l] = la;
-                more[l] = mo;
-                lag += mo;
-            }
-        }
-        if lag > 0 {
-            let (hb, hp) = try_lane_read_locked(index, entry.header_blk, PG_BUF_EXCL as i32)?;
-            let _guard = LockedBuf::new(hb, hp);
-            try_xlog_edit_one(index, hb, 0, |wp| {
-                let hd = &mut *lane_hdr_ptr(wp.as_mut_ptr());
-                for l in 0..SIFT_LANES {
-                    if more[l] > 0 && hd.lanes[l].tail == hdr.lanes[l].tail {
-                        hd.lanes[l].tail = last[l];
-                        hd.lanes[l].npages += more[l];
-                    }
-                }
-            })?;
-        }
-        Ok(())
     }
+    hdr = lane_read_header_rs(index, entry)?;
+    let mut last = [INVALID_BLOCK_NUMBER; SIFT_LANES];
+    let mut more = [0u32; SIFT_LANES];
+    let mut lag = 0u32;
+    for l in 0..SIFT_LANES {
+        if hdr.lanes[l].tail != INVALID_BLOCK_NUMBER {
+            let (la, mo) = links_to_rs(index, entry.generation, hdr.lanes[l].tail, INVALID_BLOCK_NUMBER)?;
+            last[l] = la;
+            more[l] = mo;
+            lag += mo;
+        }
+    }
+    if lag > 0 {
+        let held = lane_read_locked(index, entry.header_blk, PG_BUF_EXCL as i32)?;
+        try_xlog_edit_one(index, held.buf, 0, |page| {
+            let mut hd = lane_hdr(page);
+            for l in 0..SIFT_LANES {
+                if more[l] > 0 && hd.lanes[l].tail == hdr.lanes[l].tail {
+                    hd.lanes[l].tail = last[l];
+                    hd.lanes[l].npages += more[l];
+                }
+            }
+            put_lane_hdr(page, &hd);
+        })?;
+    }
+    Ok(())
 }

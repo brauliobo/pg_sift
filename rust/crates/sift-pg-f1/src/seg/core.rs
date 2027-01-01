@@ -26,7 +26,6 @@ use crate::seg::{
 use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::{MaybeUninit, size_of};
-use core::ptr;
 use sift_abi::bits::mask_words;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostMemCtx, HostRel};
@@ -277,8 +276,8 @@ pub(crate) unsafe fn cseg_open_impl<'s>(
             sr.entry = er;
             sr.mcxt = mcxt.as_ptr();
             sr.set_state(pvr);
-            let (used, header) = crate::lane::live::seg_read_header_used_rs(index, &*ptr::from_ref(entry).cast())?;
-            let hdr=header.cast::<SiftSegHeaderDataC>();
+            let header = crate::lane::live::seg_read_header_used_rs(index, &*core::ptr::from_ref(entry).cast(), memory)?;
+            let (used, hdr) = (header.len(), header.as_mut_ptr().cast::<SiftSegHeaderDataC>());
             sr.hdr = hdr;
             let h = &*hdr;
             if h.seg_gen != er.seg_gen
@@ -314,7 +313,7 @@ pub(crate) unsafe fn cseg_open_impl<'s>(
             }
             mirror_attach(stream, opt_slice(hdr.cast(), used as usize))?;
             let cached = head_cached();
-            let found = if cached { sift_cseg_head_find(index.as_ptr().cast(), ptr::from_ref(entry).cast(), hdr.cast(), mcxt.as_ptr()).cast::<SegHeadC>().as_ref() } else { None };
+            let found = if cached { sift_cseg_head_find(index, &*core::ptr::from_ref(entry).cast(), h, mcxt.as_ptr()) } else { None };
             let hr = if let Some(head) = found {
                 head
             } else {
@@ -322,7 +321,7 @@ pub(crate) unsafe fn cseg_open_impl<'s>(
                 let hd = head_read(stream, McxtRef::from_raw(cx))?;
                 hd.mirror_sound.set(pvr.mirror_sound.get());
                 if cached {
-                    sift_cseg_head_keep(index.as_ptr().cast(), ptr::from_ref(entry).cast(), cx, ptr::from_mut(hd).cast(), mcxt.as_ptr());
+                    sift_cseg_head_keep(index, &*core::ptr::from_ref(entry).cast(), cx, hd, mcxt.as_ptr());
                 }
                 &*hd
             };

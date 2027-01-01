@@ -1,4 +1,4 @@
-use crate::common::pg_alloc_u8 as pg_alloc;
+use crate::common::pg_alloc_aligned;
 use crate::store::shims::{
     sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note, sift_f1lt_read_tomb_page_try,
     sift_f1lt_visit_journal_phase,
@@ -69,7 +69,8 @@ impl CSiftTombLog {
         if self.journal_pages.is_null() {
             // SAFETY: the log owns the context and its page cache.
             unsafe {
-                let pages = pg_alloc(self.cxt, size_of::<CSiftJournalPages>(), true)?.cast::<CSiftJournalPages>();
+                let pages = pg_alloc_aligned(self.cxt.as_ref(), size_of::<CSiftJournalPages>(), 8, true)?
+                    .cast::<CSiftJournalPages>();
                 (*pages).dir_blk = INVALID_BLOCK_NUMBER;
                 self.journal_pages = pages.cast();
             }
@@ -86,7 +87,8 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin<'a>(
 ) -> Result<&'a mut CSiftJournalWalk, sift_host::SiftError> {
     unsafe {
         sift_f1lt_visit_journal_phase(0);
-        let w = &mut *pg_alloc(cx.as_ptr(), size_of::<CSiftJournalWalk>(), true)?.cast::<CSiftJournalWalk>();
+        let w = &mut *pg_alloc_aligned(cx.as_ptr().as_ref(), size_of::<CSiftJournalWalk>(), 8, true)?
+            .cast::<CSiftJournalWalk>();
         sift_f1lt_visit_journal_phase(1);
         t.ensure_journal_pages()?;
         let pg = &mut *t.journal_pages.cast::<CSiftJournalPages>();

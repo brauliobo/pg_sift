@@ -121,7 +121,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let r = vres.and_then(|()| {
                 let mut orph = ptr::null_mut();
                 unsafe {
-                    sift_pg_base::host_result!(sift_rs_r3_store_orphans(idx.as_ptr(), ptr::null_mut(), &mut orph,))?;
+                    sift_pg_base::host_result!(sift_rs_r3_store_orphans(&idx, ptr::null_mut(), &mut orph,))?;
                 }
                 let mut ba = StoreBitmap::default();
                 ba.n0 = 1;

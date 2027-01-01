@@ -151,18 +151,13 @@ unsafe fn counted_element<'a>(
 unsafe fn required_elements<'a>(cx: McxtRef<'a>, ext: &CSiftAggExt) -> Result<(&'a [SiftColPredC], bool), SiftError> {
     unsafe {
         let mut calls = false;
-        let clauses = sift_agg_ext_required_elems(ext, 0, &mut calls);
-        let most = (crate::pg::list_len(clauses.cast()) as i32) as usize;
+        let clauses = sift_agg_ext_required_elems(ext, &mut calls);
+        let most = clauses.len();
         let (preds, values) =
             (cx.alloc_zeroed_slice::<SiftColPredC>(most)?, cx.alloc_zeroed_slice::<SiftColValueC>(most)?);
         let mut n = 0;
-        for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(clauses.cast()) {
-            n += usize::from(sift_agg_elem_leaf_pred(
-                &ext.elem,
-                clause.cast(),
-                ptr::from_mut(&mut preds[n]).cast(),
-                ptr::from_mut(&mut values[n]).cast(),
-            ));
+        for clause in clauses.iter().flatten() {
+            n += usize::from(sift_agg_elem_leaf_pred(&ext.elem, clause, &mut preds[n], &mut values[n]));
         }
         Ok((&preds[..n], calls))
     }

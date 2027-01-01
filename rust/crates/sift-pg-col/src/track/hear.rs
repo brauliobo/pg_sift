@@ -9,6 +9,8 @@ pub use sift_col_api::track_hear_wire_types::{
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::table_open;
 use sift_pg_base::pg::{OpenRel, PgSlice};
 const HEAR_BOTH: c_int = HEAR_EVENT_0 | HEAR_EVENT_1;
 const PARENT_LOCK_TRIES: c_int = 20;
@@ -247,7 +249,7 @@ pub fn sift_rs_col_hear_all_ok(trigs: &[CHearTrig], event: c_int) -> (u32, bool)
 }
 pub unsafe fn sift_rs_col_open_heap_briefly(index: &HostRel, mode: c_int, what: &CStr) -> Result<OpenRel, SiftError> {
     unsafe {
-        let heapid = sift_r3_th_index_heap_oid(index.as_ptr());
+        let heapid = index.indexed_table().unwrap_or_default();
         if !lock_briefly_impl(heapid, mode)? {
             let iname = index.name();
             let what_s = what.to_string_lossy();
@@ -260,9 +262,7 @@ pub unsafe fn sift_rs_col_open_heap_briefly(index: &HostRel, mode: c_int, what: 
             )?;
             return Err(SiftError::invariant("missing heap lock"));
         }
-        let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-            crate::pg_prim::sift_cpg_table_open(heapid, 0, out, eb)
-        })?;
+        let raw = guard(|| table_open(heapid, 0))?;
         OpenRel::from_open(raw).ok_or_else(|| SiftError::invariant("missing locked heap"))
     }
 }
@@ -342,6 +342,3 @@ pub unsafe extern "C" fn sift_col_hear_plan_empty(plan: *const CHearPlan) -> boo
     let p = unsafe { &*plan };
     p.make.is_null() && p.enable.is_null() && p.drop.is_null()
 }
-pub use crate::pg_prim::sift_cpg_rel_indrelid as sift_r3_th_index_heap_oid;
-pub use crate::pg_prim::sift_cpg_rel_name as sift_r3_th_rel_name;
-pub use crate::pg_prim::sift_cpg_rel_oid as sift_r3_th_rel_oid;

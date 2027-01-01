@@ -95,7 +95,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
     unsafe {
         for km in [km1, km2] {
             if let Some(km) = km {
-                sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(km.as_ptr()))?;
+                sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(&mut *km.as_ptr()))?;
             }
         }
         let res = (|| -> Result<(), SiftError> {
@@ -140,7 +140,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
         })();
         for km in [km1, km2] {
             if let Some(km) = km {
-                let _ = sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(km.as_ptr()));
+                let _ = sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(&mut *km.as_ptr()));
             }
         }
         res

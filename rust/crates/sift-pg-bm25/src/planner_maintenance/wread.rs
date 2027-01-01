@@ -214,7 +214,7 @@ pub(crate) unsafe fn wbuf_bulkdelete(
     let hs = hdr_size(u16::from(entry.format));
     let mut records = |page: &PageBytes, docs: &mut Vec<_>| live_docs(page, hs, docs);
     // SAFETY: the caller's.
-    unsafe { sift_lane_bulkdelete(index, &(*entry).into(), hs, &mut records, flag_deleted, dead, stats) }
+    unsafe { sift_lane_bulkdelete(index, &(*entry).into(), hs, &mut records, flag_deleted, dead, stats.as_mut()) }
 }
 /// Checks every page and returns the number of live documents.
 pub(crate) fn wbuf_verify(index: &TextIndex, entry: &SiftSegEntry) -> Result<u64, SiftError> {

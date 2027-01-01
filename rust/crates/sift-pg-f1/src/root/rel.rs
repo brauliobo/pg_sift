@@ -98,7 +98,7 @@ unsafe fn f1_init_rel_impl(
         pagg.key_table = view.key_table;
         pagg.super_fan = view.superunit;
         if view.nscope > 0 && u32::from(pagg.super_fan) >= SIFT_SUPER_MIN_FAN {
-            let schema = F1SchemaView::from_ptr(view.schema);
+            let schema = view.schema.as_ref().map(F1SchemaView::from_ref);
             for d in 0..(pagg.ndims.max(0) as usize) {
                 let leaf = pagg.dim[d].leaf;
                 let ok = !pagg.dim[d].cal && crate::pagg::types::sift_cdsets_leaf_ok(schema, i32::from(leaf));
@@ -151,7 +151,8 @@ unsafe fn f1_init_rel_impl(
             }
         }
         let names_sl = opt_slice(names.as_ptr(), n);
-        let col_names = crate::pagg::opt_parse::ColNames::new(F1SchemaView::from_ptr(view.schema), names_sl);
+        let col_names =
+            crate::pagg::opt_parse::ColNames::new(view.schema.as_ref().map(F1SchemaView::from_ref), names_sl);
         relops_init_specs_part2_rs(index, opt_slice(defs.as_ptr(), n), col_names, &*view.schema, &mut *view.pagg)?;
         if pagg.gorder_group > 0 {
             let gidx = (pagg.gorder_group - 1) as usize;

@@ -20,7 +20,6 @@ use crate::seg::{
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::col::SIFT_COLD_ASTEXT;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -211,8 +210,7 @@ fn read_zones(seg: Segment<'_>, col: c_int) -> Result<&Zones<'_>, SiftError> {
     }
     let zones = memory.alloc(zones)?;
     if head_cached() {
-        let owner = core::ptr::from_ref(seg.record()).cast();
-        unsafe { sift_cseg_zones_keep(owner, col, memory.as_ptr(), ptr::from_mut(zones).cast()) };
+        unsafe { sift_cseg_zones_keep(seg.record(), col, memory.as_ptr(), zones) };
     }
     Ok(zones)
 }
@@ -222,9 +220,7 @@ pub(super) fn leaf_zones(seg: Segment<'_>, col: c_int) -> Result<&Zones<'_>, Sif
     }
     let cached = if head_cached() {
         // SAFETY: a hit pins the zones and their backing context until the segment closes.
-        unsafe {
-            sift_cseg_zones_find(core::ptr::from_ref(seg.record()).cast_mut().cast(), col).cast::<Zones<'_>>().as_ref()
-        }
+        unsafe { sift_cseg_zones_find(seg.record(), col) }
     } else {
         None
     };

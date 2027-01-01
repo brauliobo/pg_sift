@@ -50,7 +50,11 @@ fn verify_merged_cube_matches(
         sift_r3_si_init(sift_pg_base::pg::context(cx), &mut want)?;
         if (require_multi && n < 2)
             || !anycube
-            || !sift_cpagg_super_cube(F1SchemaView::from_ptr(s.schema), &blobs, &mut *(&raw mut want).cast())?
+            || !sift_cpagg_super_cube(
+                s.schema.as_ref().map(F1SchemaView::from_ref),
+                &blobs,
+                &mut *(&raw mut want).cast(),
+            )?
         {
             want.len = 0;
         }
@@ -77,7 +81,7 @@ fn verify_key_cube(
     unsafe {
         use sift_pg_base::pg::McxtOps;
         let (n, ncols) = (units.len() as u32, defs.len());
-        let schema_view = F1SchemaView::from_ptr(s.schema);
+        let schema_view = s.schema.as_ref().map(F1SchemaView::from_ref);
         let cur = sift_pg_base::pg::McxtRef::from_raw(sift_r3_mcxt_current());
         verify_merged_cube_matches(s, cur, k, first, n, false, "merged part of the cube of key group")?;
         let read = |part| Ok::<_, SiftError>(super_blob(s, k, part)?.to_vec());
@@ -239,7 +243,7 @@ pub(crate) fn verify_super(s: Segment<'_>) -> Result<(), SiftError> {
         };
         let keyed = magic == SUPER_KMAGIC;
         let cur = sift_r3_mcxt_current();
-        let cx = crate::common::allocset_create(cur, c"sift col verify superunits")?;
+        let cx = crate::common::allocset_create(cur.as_ref(), c"sift col verify superunits")?;
         let cx_ref = sift_pg_base::pg::McxtRef::from_raw(cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {

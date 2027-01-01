@@ -4,6 +4,7 @@ use crate::leaf::pg;
 use crate::table::col::api::SiftColDef;
 use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 use core::ffi::CStr;
+use core::ops::Deref;
 use core::ptr;
 use core::ptr::NonNull;
 use sift_abi::HostRel;
@@ -12,15 +13,15 @@ use sift_pg_base::abi::engine::CSiftColSample;
 use sift_pg_base::cstr::cstr_lossy;
 use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::pg::externs::sift_catalog_write_ok;
-use sift_pg_base::pg::{ColumnStats, guard};
+use sift_pg_base::pg::{ColumnStats, LockMode, OpenRel, RelFields, guard};
 use sift_pg_col::types::sift_flip7_types_is_array;
 use sift_pg_sys::pg::{
-    AccessShareLock, ActiveSnapshotSet, BTREE_AM_OID, CommandCounterIncrement, ConditionalLockRelationOid,
-    FormData_pg_index, GETSTRUCT, GetTransactionSnapshot, NoLock, ObjectIdGetDatum, PopActiveSnapshot,
-    PushActiveSnapshot, ReindexIsProcessingHeap, ReindexIsProcessingIndex, Relation, RelationGetDescr,
-    RelationGetIndexList, RelationGetRelationName, ReleaseSysCache, SPI_OK_CONNECT, SPI_connect, SPI_execute,
-    SPI_finish, SearchSysCache1, ShareUpdateExclusiveLock, SysCacheIdentifier, TupleDescAttr, foreach_oid, get_attname,
-    get_namespace_name, get_rel_name, get_rel_relam, quote_identifier, table_close, table_open, varstr_cmp,
+    ActiveSnapshotSet, BTREE_AM_OID, CommandCounterIncrement, ConditionalLockRelationOid, FormData_pg_index, GETSTRUCT,
+    GetTransactionSnapshot, ObjectIdGetDatum, PopActiveSnapshot, PushActiveSnapshot, ReindexIsProcessingHeap,
+    ReindexIsProcessingIndex, Relation, RelationGetDescr, RelationGetIndexList, RelationGetRelationName,
+    ReleaseSysCache, SPI_OK_CONNECT, SPI_connect, SPI_execute, SPI_finish, SearchSysCache1, ShareUpdateExclusiveLock,
+    SysCacheIdentifier, TupleDescAttr, foreach_oid, get_attname, get_namespace_name, get_rel_name, get_rel_relam,
+    quote_identifier, varstr_cmp,
 };
 use std::ffi::CString;
 const SIFT_COL_AUTO_PATHS_SAMPLE: i64 = 2000;
@@ -181,24 +182,37 @@ pub(crate) unsafe fn sift_r3_kc_try_lock_heap(index: &HostRel) -> Result<bool, s
     let index: Relation = index.as_ptr().cast();
     Ok(guard(|| unsafe { ConditionalLockRelationOid((*(*index).rd_index).indrelid, ShareUpdateExclusiveLock) })?)
 }
-pub(crate) unsafe fn sift_r3_kc_open_heap(index: &HostRel, push_snap: bool) -> Result<(&HostRel, bool), SiftError> {
-    let index: Relation = index.as_ptr().cast();
-    Ok(guard(|| unsafe {
-        let heap = table_open((*(*index).rd_index).indrelid, AccessShareLock);
-        let push = push_snap && !ActiveSnapshotSet();
-        if push {
-            PushActiveSnapshot(GetTransactionSnapshot());
-        }
-        (&*heap.cast::<HostRel>(), push)
-    })?)
+struct PushedSnapshot;
+impl Drop for PushedSnapshot {
+    fn drop(&mut self) {
+        // SAFETY: this value stands for the one snapshot that `KcHeap::open` pushed.
+        unsafe { PopActiveSnapshot() }
+    }
 }
-pub(crate) unsafe fn sift_r3_kc_close_heap(heap: &HostRel, pop_snap: bool) -> Result<(), SiftError> {
-    Ok(guard(|| unsafe {
-        if pop_snap {
-            PopActiveSnapshot();
-        }
-        table_close(heap.as_ptr().cast(), NoLock);
-    })?)
+/// The table of an index, closed on drop with its lock kept. `_pushed` comes first: it is popped before the close.
+pub(crate) struct KcHeap {
+    _pushed: Option<PushedSnapshot>,
+    rel: OpenRel,
+}
+impl KcHeap {
+    pub(crate) fn open(index: &HostRel, push_snap: bool) -> Result<Self, SiftError> {
+        let table = index.index().ok_or_else(|| SiftError::invariant("sift: the relation is not an index"))?.table;
+        let rel = OpenRel::<HostRel>::open(table, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        // SAFETY: the transaction snapshot is valid, and what is pushed here is popped by the drop.
+        let pushed = guard(|| unsafe {
+            (push_snap && !ActiveSnapshotSet()).then(|| {
+                PushActiveSnapshot(GetTransactionSnapshot());
+                PushedSnapshot
+            })
+        })?;
+        Ok(Self { _pushed: pushed, rel })
+    }
+}
+impl Deref for KcHeap {
+    type Target = HostRel;
+    fn deref(&self) -> &HostRel {
+        &self.rel
+    }
 }
 pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     heap: &HostRel,

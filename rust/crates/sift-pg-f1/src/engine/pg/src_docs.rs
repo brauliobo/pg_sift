@@ -351,7 +351,8 @@ unsafe fn put_exception(s: &mut SiftF1SrcC, i: usize, r: usize) -> Result<(), Si
                 ptr::write_unaligned(s.data[i].cast::<i64>().add(r), sift_f1_datum_int(typid, v.value));
             } else {
                 let sv_ptr: *mut SiftStrViewC = s.data[i].cast();
-                opt_slice_mut(sv_ptr, r + 1)[r] = SiftStrViewC::make(v.text.cast(), v.tlen);
+                opt_slice_mut(sv_ptr, r + 1)[r] =
+                    SiftStrViewC::make(crate::guard::opt_slice(v.text.cast(), v.tlen as usize));
             }
             opt_slice_mut(s.valid[i], (r >> 6) + 1)[r >> 6] |= 1u64 << (r & 63);
         }

@@ -52,7 +52,7 @@ pub(crate) fn net_build(seg: Segment<'_>) -> Result<Option<&mut StringInfoDataC>
     // SAFETY: backend thread allocates scratch context and StringInfos, cleaned up on every exit.
     unsafe {
         let cur = sift_r3_mcxt_current();
-        let cx = crate::common::allocset_create(cur, c"sift_col net unit")?;
+        let cx = crate::common::allocset_create(cur.as_ref(), c"sift_col net unit")?;
         let init_res = (|| -> Result<(), SiftError> {
             sift_r3_si_init(sift_pg_base::pg::context(cur), &mut cube)?;
             sift_r3_si_init(sift_pg_base::pg::context(cur), &mut ecube)?;

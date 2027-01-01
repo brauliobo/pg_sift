@@ -1,6 +1,6 @@
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FORMAT_MAJOR, cm_peek_format, cm_rel_info, sift_cpg_index_close,
+    ACCESS_SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FORMAT_MAJOR, cm_peek_format, cm_rel_info,
 };
 use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
 use crate::scope::decl::{
@@ -20,8 +20,11 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::index_open;
 pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut sift_abi::HostRel) -> u32 {
     let info = unsafe { cm_rel_info(owner) };
     if info.heap_oid != 0 { info.heap_oid } else { unsafe { (*owner).oid() } }
@@ -247,15 +250,13 @@ pub unsafe fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftErro
         if !qk.found || qk.kind != b'i' {
             continue;
         }
-        let user = host_out(ptr::null_mut(), |o, eb| unsafe {
-            crate::am::relation_access::sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, o, eb)
-        })?;
+        let user = guard(|| unsafe { index_open(oid, ACCESS_SHARE_LOCK) })?;
         let uinfo = unsafe { cm_rel_info(user) };
         let ok = unsafe { sift_col_is_index(user) } || (uinfo.am == scope_am && uinfo.heap_oid != idx_rel);
         if ok && host_out(false, |o, eb| unsafe { super::ffi::sift_sc_has_specs(user, o, eb) })? {
             users.push(oid);
         }
-        unsafe { sift_cpg_index_close(user, ACCESS_SHARE_LOCK) };
+        unsafe { index_close(user, ACCESS_SHARE_LOCK) };
     }
     Ok(users)
 }

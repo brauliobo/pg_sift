@@ -2,7 +2,8 @@ use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX};
 pub(crate) use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYTID, SIFT_SEG_KEYED};
 pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc};
+use crate::col::pg_prim::sift_cpg_mcxt_current;
+use crate::col::pg_prim::sift_cpg_palloc;
 use crate::common::host_out;
 use crate::conn::pg::dispatch::{StaleParents, conn_fill_begin_rs, sift_conn_fill_end};
 use crate::leaf::pg;
@@ -73,7 +74,7 @@ pub(crate) unsafe fn view_open_rs(
     let (index, cx) = (relation.as_ptr(), cx.as_ptr());
     let snap = ptr::from_ref(snap);
     let alloc_z = |bytes: usize| -> Result<*mut c_void, SiftError> {
-        host_out(ptr::null_mut(), |p, eb| unsafe { sift_cpg_palloc(cx, bytes, true, p, eb) })
+        unsafe { sift_cpg_palloc(cx.as_ref(), bytes, true) }.map(|p| p.cast())
     };
     let v = alloc_z(size_of::<RewriteViewC>())?.cast::<RewriteViewC>();
     let segs = unsafe { crate::store::ops::column_entries(&*snap.cast()) };
@@ -353,13 +354,13 @@ pub(crate) unsafe fn allocate_trackers(
     let (cx, icx, wcx) = (cx.as_ptr(), icx.as_ptr(), wcx.as_ptr());
     unsafe {
         let sz = size_of::<crate::abi::bm::SiftMemTrackerC>();
-        let m1 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
-        let m2 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
-        let m3 = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), sz, true, o, eb))?;
+        let m1 = sift_cpg_palloc(None, sz, true)?;
+        let m2 = sift_cpg_palloc(None, sz, true)?;
+        let m3 = sift_cpg_palloc(None, sz, true)?;
         pg_mem_init_sub(&mut *m1.cast(), c"col_merge", sift_pg_base::pg::context(cx), budget)?;
         pg_mem_init_sub(&mut *m2.cast(), c"col_merge_inputs", sift_pg_base::pg::context(icx), budget * 2 / 5)?;
         pg::parent(m2.cast(), m1.cast());
         pg_mem_init_sub(&mut *m3.cast(), c"col_merge_window", sift_pg_base::pg::context(wcx), budget / 5)?;
-        Ok((m2, m3))
+        Ok((m2.cast(), m3.cast()))
     }
 }

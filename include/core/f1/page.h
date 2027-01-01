@@ -571,13 +571,10 @@ typedef struct SiftLive
 	uint64		nbits;			/* rows */
 } SiftLive;
 extern SiftSegHeaderData *sift_seg_read_header(Relation index, const SiftSegEntry *entry);
-extern SiftSegHeaderData *sift_seg_read_header_used(Relation index, const SiftSegEntry *entry, uint32 *used);
-extern int sift_dir_clear_order(const SiftDirSnapshot *snap, int *order);
 extern void sift_seg_mark_dirty(Relation index, SiftSegEntry *entry);
 extern void sift_live_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint64 nbits, BlockNumber *first, uint32 *npages);
 extern void sift_live_copy(const SiftLive *l, uint64 b, uint64 len, uint8 *out);
 extern void sift_live_dirty(const SiftLive *l, uint8 *out);
-extern uint32 sift_live_ndead(const SiftLive *l);
 extern void sift_live_clear(const SiftLive *l, uint32 sbidx, const uint64 *dead, int nd);
 extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, SiftSpool *regions, SiftSpool *rows, bool fields, BlockNumber *first, uint32 *npages);
 extern void sift_live2_header(const SiftLive *l, SiftLive2HeaderData *h);

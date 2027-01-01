@@ -1,5 +1,5 @@
 use crate::c::CAbiHost;
-use crate::col::pg_prim::{sift_cpg_palloc, sift_cpg_shared_blks_read, sift_cpg_strinfo_init};
+use crate::col::pg_prim::sift_cpg_palloc;
 use crate::common::host_out;
 use crate::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
 use crate::core::ctest::SiftCTestC;
@@ -30,8 +30,10 @@ use sift_codec::CcChunk;
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::externs::initStringInfo;
+use sift_pg_base::pg::externs::pgBufferUsage;
+use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
-pub(crate) use sift_pg_col::host::types::SiftCLensC;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_ahead_cold: bool;
@@ -204,25 +206,19 @@ impl ScanUnit<'_> {
             let g = &mut *cur.grp.add(group as usize);
             let arena = src.arena;
             let n = cur.v.nrows;
-            let kept = if !cur.seg.is_null() {
-                sift_cseg_lens_find(cur.seg, cur.u, group, arena).cast::<SiftCLensC>()
-            } else {
-                ptr::null()
-            };
+            let kept = cur.seg.as_ref().and_then(|seg| sift_cseg_lens_find(seg, cur.u, group, arena));
             let cap_counts = ((n as usize + 15) & !15) + 17;
             let cap_eoff = ((n as usize + 16) & !15) + 16;
-            let (mut lead_raw, mut eoff_raw) = (ptr::null_mut(), ptr::null_mut());
-            sift_pg_base::host_result!(sift_cpg_palloc(arena, cap_counts * size_of::<u32>(), true, &mut lead_raw))?;
-            sift_pg_base::host_result!(sift_cpg_palloc(arena, cap_eoff * size_of::<u32>(), true, &mut eoff_raw))?;
-            let lead = lead_raw.cast::<u32>();
+            let lead = sift_cpg_palloc(arena.as_ref(), cap_counts * size_of::<u32>(), true)?.cast::<u32>();
+            let eoff = sift_cpg_palloc(arena.as_ref(), cap_eoff * size_of::<u32>(), true)?.cast::<u32>();
             g.counts = lead.add(1);
-            g.eoff = eoff_raw.cast::<u32>();
+            g.eoff = eoff;
             let cx = sift_pg_base::pg::context(arena);
             let masks = chunk.unwrap_or_default();
             g.nulls = stored_in(cx, masks.nulls)?.map_or(ptr::null(), <[u64]>::as_ptr);
             g.ovf = stored_in(cx, masks.ovf)?.map_or(ptr::null(), <[u64]>::as_ptr);
-            if !kept.is_null() && chunk.is_some_and(|chunk| chunk.n == n) {
-                let (kr, mut acc) = (&*kept, 0u32);
+            if let Some(kr) = kept.filter(|_| chunk.is_some_and(|chunk| chunk.n == n)) {
+                let mut acc = 0u32;
                 let nu = n as usize;
                 let kr_counts = opt_slice(kr.counts, nu);
                 let g_counts = opt_slice_mut(g.counts, nu);
@@ -262,8 +258,10 @@ impl ScanUnit<'_> {
                     )));
                 }
                 g.nelems = total as u32;
-                if chunk.is_some() && !cur.seg.is_null() {
-                    sift_cseg_lens_keep(cur.seg, cur.u, group, n, g.counts, g.nelems);
+                if chunk.is_some()
+                    && let Some(seg) = cur.seg.as_ref()
+                {
+                    sift_cseg_lens_keep(seg, cur.u, group, opt_slice(g.counts, nu), g.nelems);
                 }
                 g.ready = true;
             }
@@ -275,7 +273,7 @@ impl ScanUnit<'_> {
             let (src, cur) = self.parts_mut();
             let seg = cr.seg;
             let seg_ref = &*seg;
-            let reads = sift_cpg_shared_blks_read();
+            let reads = pgBufferUsage.shared_blks_read;
             if !src.unit_seg.is_null() && src.unit_seg != seg.cast() {
                 unit_give_back((*src.unit_seg.cast::<crate::seg::SiftColSegmentC>()).state());
             }
@@ -290,7 +288,7 @@ impl ScanUnit<'_> {
                     seg_ref.entry.seg_gen
                 )));
             }
-            if reads != sift_cpg_shared_blks_read() {
+            if reads != pgBufferUsage.shared_blks_read {
                 src.plan_cold = true;
             }
             #[cfg(feature = "testing")]
@@ -300,9 +298,7 @@ impl ScanUnit<'_> {
             let ncols = (*seg_ref.schema).ncols();
             if src.plan_cold && !src.chunk_units.is_null() && src.units_loaded > 0 {
                 if src.plan_want.is_null() {
-                    let p = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_palloc(src.mcxt, ncols.max(1), false, output, err)
-                    })?;
+                    let p = sift_cpg_palloc(src.mcxt.as_ref(), ncols.max(1), false)?;
                     src.plan_want = p.cast();
                 }
                 let ul = src.units_loaded;
@@ -322,8 +318,7 @@ impl ScanUnit<'_> {
                 src.plan_cold = planned > 0;
             }
             src.units_loaded += 1;
-            let ld =
-                host_out(ptr::null_mut(), |output, err| sift_cpg_palloc(src.arena, ncols.max(1), true, output, err))?;
+            let ld = sift_cpg_palloc(src.arena.as_ref(), ncols.max(1), true)?;
             cur.loaded = ld.cast();
             Ok(())
         }
@@ -338,14 +333,10 @@ impl ScanUnit<'_> {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(br.mcxt);
                 let enc_res = (|| -> Result<*mut SiftColImageC, SiftError> {
                     let mut buf = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-                    sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))?;
-                    let im_raw = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_palloc(ptr::null_mut(), size_of::<SiftColImageC>(), false, output, err)
-                    })?;
+                    guard(|| initStringInfo((&raw mut buf).cast()))?;
+                    let im_raw = sift_cpg_palloc(None, size_of::<SiftColImageC>(), false)?;
                     let ncols = (*br.schema).ncols();
-                    let zones_raw = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_palloc(ptr::null_mut(), ncols.max(1) * size_of::<SiftCZoneC>(), false, output, err)
-                    })?;
+                    let zones_raw = sift_cpg_palloc(None, ncols.max(1) * size_of::<SiftCZoneC>(), false)?;
                     #[cfg(feature = "testing")]
                     {
                         sift_col_mem_encodes += 1;
@@ -393,9 +384,7 @@ impl ScanUnit<'_> {
             if !cur.clean {
                 let nw = cur.v.nrows.div_ceil(64) as usize;
                 let alloc_nw = mask_words(cur.v.nrows as usize).max(1);
-                let live_raw = host_out(ptr::null_mut(), |output, err| {
-                    sift_cpg_palloc(ptr::null_mut(), alloc_nw * size_of::<u64>(), true, output, err)
-                })?;
+                let live_raw = sift_cpg_palloc(None, alloc_nw * size_of::<u64>(), true)?;
                 cur.live = live_raw.cast();
                 let dnw = (br.deadrows / 64) as usize;
                 let dead = opt_slice(br.dead, dnw);

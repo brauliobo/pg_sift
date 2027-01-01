@@ -1,4 +1,5 @@
 #![cfg(feature = "testing")]
+use sift_pg_base::pg::CallArgs;
 use sift_pg_sys::pg::LockRelationOid;
 #[cfg(feature = "testing")]
 pub(crate) mod cases;
@@ -135,12 +136,12 @@ sift_pg_base::pg_plain_fns! {
     pub(super) index_heap(rel: *mut HostRel, oid: u32, missing_ok: bool) -> u64 => u64::from(sql_try(rel, || { sift_pg_sys::pg::IndexGetRelation(oid, missing_ok) }));
     pub(super) open_share(rel: *mut HostRel, oid: u64) -> *mut c_void => sql_try(rel, || { sift_pg_base::pg::server::table_open(oid as u32, sift_pg_base::abi::consts::SHARE_LOCK) .cast() });
     pub(super) nargs(fcinfo: *mut sift_abi::HostCallInfo) -> u64 => sift_pg_base::sys::pg_fcinfo_nargs(fcinfo.cast()) as u64;
-    pub(super) arg_is_null(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> bool => sift_pg_col::pg_prim::sift_cpg_arg_isnull(fcinfo, idx);
-    pub(super) arg_bool(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> bool => sift_pg_col::pg_prim::sift_cpg_arg_bool(fcinfo, idx);
-    pub(super) arg_int32(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> i32 => sift_pg_col::pg_prim::sift_cpg_arg_i32(fcinfo, idx);
-    pub(super) arg_int64(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> i64 => sift_pg_col::pg_prim::sift_cpg_arg_i64(fcinfo, idx);
-    pub(super) arg_oid(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> u32 => sift_pg_col::pg_prim::sift_cpg_arg_oid(fcinfo, idx);
-    pub(super) arg_cstr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> *mut c_char => sql_output(ptr::null_mut(), |out, err| { sift_pg_col::pg_prim::sift_cpg_arg_cstr(fcinfo, idx, out, err) });
+    pub(super) arg_is_null(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> bool => (*fcinfo).args().is_null(idx as usize);
+    pub(super) arg_bool(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> bool => (*fcinfo).args().value::<bool>(idx as usize);
+    pub(super) arg_int32(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> i32 => (*fcinfo).args().value::<i32>(idx as usize);
+    pub(super) arg_int64(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> i64 => (*fcinfo).args().value::<i64>(idx as usize);
+    pub(super) arg_oid(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> u32 => (*fcinfo).args().value::<u32>(idx as usize);
+    pub(super) arg_cstr(fcinfo: *mut sift_abi::HostCallInfo, idx: i32) -> *mut c_char => sql_try(ptr::null_mut(), || sift_pg_sys::pg::text_to_cstring((*fcinfo).args().value::<i64>(idx as usize) as *const _));
 }
 #[inline]
 pub(super) unsafe fn text_datum(data: *const u8) -> usize {
@@ -156,7 +157,7 @@ sift_pg_base::pg_plain_fns! {
     pub(super) array_datum(data: *const u8, length: i64, oid: u64) -> usize => sql_try(ptr::null_mut(), || { construct_array_builtin(data as *mut _, length as core::ffi::c_int, oid as u32,) as usize });
     pub(super) result_row(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(ptr::null_mut(), || { sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(fcinfo, values as *mut _, nulls as *mut _,) as usize });
     pub(super) record_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(ptr::null_mut(), || { f2t_record_result(fcinfo, values as *mut _, nulls as *mut _) });
-    pub(super) composite_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_output(ptr::null_mut(), |out, err| { sift_pg_col::pg_prim::sift_cpg_tuple_form_datum(fcinfo, values.cast(), nulls.cast(), out, err,) });
+    pub(super) composite_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_output(ptr::null_mut(), |out, err| { sift_pg_col::pg_prim::sift_cpg_tuple_form_datum(&*fcinfo, values.cast(), nulls.cast(), &mut *out, &mut *err,) });
     pub(super) float_datum(bits: u64) -> usize => bits as usize;
 }
 pub(super) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
@@ -196,7 +197,9 @@ pub(crate) unsafe fn return_i64_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &
     }
 }
 pub(super) fn rel_must_exist(oid: u32) -> u32 {
-    unsafe { sql_output(ptr::null_mut(), |out, eb| sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, out, eb)) }
+    unsafe {
+        sql_output(ptr::null_mut(), |out, eb| sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, &mut *out, &mut *eb))
+    }
 }
 pub(super) fn active_snap() -> *mut sift_abi::HostSnap {
     unsafe { sql_try(ptr::null_mut(), || sift_pg_base::pg::server::GetActiveSnapshot()) }

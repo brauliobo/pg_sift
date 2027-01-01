@@ -62,7 +62,7 @@ fn write_one_run(
                     None => get_string(ks, from + c)?,
                 };
                 host_out(0u32, |output, err| {
-                    sift_ks_cdict_intern_try(t.cast(), bytes.as_ptr().cast(), bytes.len() as u32, output, err)
+                    sift_ks_cdict_intern_try(&mut *t.cast(), bytes.as_ptr().cast(), bytes.len() as u32, output, err)
                 })?;
             }
             let head = VRunHead::new(0, u64::from(lo), n);
@@ -169,7 +169,7 @@ fn merge_runs(
 }
 fn merge_when_idle(ks: &mut RsKeyStore, pol: Option<&SiftCcPolicy>) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let got = host_out(false, |output, err| sift_ks_try_merge_lock_try(ks.rel().as_ptr(), output, err))?;
+        let got = host_out(false, |output, err| sift_ks_try_merge_lock_try(ks.rel(), output, err))?;
         if !got {
             refresh_view(ks)?;
             return Ok(());
@@ -251,12 +251,12 @@ fn append_missing(
                     ));
                 }
                 let code = host_out(0u32, |output, err| {
-                    sift_ks_cdict_intern_try(fresh.cast(), s.as_ptr().cast(), len, output, err)
+                    sift_ks_cdict_intern_try(&mut *fresh.cast(), s.as_ptr().cast(), len, output, err)
                 })?;
                 *slot = lo + code;
             }
             let mut finfo = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
-            sift_ks_cdict_info(fresh.cast(), &mut finfo);
+            sift_ks_cdict_info(&*fresh.cast(), &mut finfo);
             let max_codes = sift_ks_limit_codes(SIFT_KEYSTORE_MAX_CODES as i64) as u64;
             if u64::from(lo) + u64::from(finfo.n) > max_codes {
                 return Err(sift_host::SiftError::limit_with_detail(
@@ -328,7 +328,7 @@ pub unsafe fn sift_rs_ks_intern(
         if missing == 0 {
             return Ok(0);
         }
-        host_result!(sift_ks_lock_extend_try(ks.rel().as_ptr()))?;
+        host_result!(sift_ks_lock_extend_try(ks.rel()))?;
         let appended_res = (|| -> Result<u32, sift_host::SiftError> {
             refresh_view(ks)?;
             if ks.total != total {
@@ -354,9 +354,8 @@ pub unsafe fn sift_rs_ks_collect_old_extents(
         let mut tmp = [CSiftExtent::default(); SIFT_MAX_EXTENTS];
         let full = || sift_host::SiftError::invariant("more old extents than their buffer holds");
         for e in old {
-            let k = host_out(0i32, |output, err| {
-                sift_ks_seg_extents_try(rel.as_ptr(), e, tmp.as_mut_ptr().cast(), output, err)
-            })?;
+            let k =
+                host_out(0i32, |output, err| sift_ks_seg_extents_try(rel, e, tmp.as_mut_ptr().cast(), output, err))?;
             for item in tmp.iter().take(k as usize) {
                 *ext_out.get_mut(nrel).ok_or_else(full)? = *item;
                 nrel += 1;

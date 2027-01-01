@@ -405,7 +405,7 @@ fn add_excepts(
             let cbytes = opt_slice(w.cube.data.cast::<u8>().add(cubeat), (w.cube.len as usize) - cubeat);
             let ebytes = opt_slice(w.ecube.data.cast::<u8>().add(ecubeat), (w.ecube.len as usize) - ecubeat);
             let got = sift_cpagg_excepts(
-                F1SchemaView::from_ptr(w.schema),
+                w.schema.as_ref().map(F1SchemaView::from_ref),
                 &w.pagg,
                 cols,
                 &eoff,
@@ -500,7 +500,7 @@ pub(crate) fn segw_add_preagg(w: &mut ColSegWriter, b: &SiftColBatchC, unit_byte
         };
         let ecube_opt = (w.format >= PAGG_ECUBE_MINOR as u8).then(|| &mut *(&raw mut w.ecube).cast());
         sift_cpagg_cube(
-            F1SchemaView::from_ptr(w.schema),
+            w.schema.as_ref().map(F1SchemaView::from_ref),
             &w.pagg,
             &cols,
             b.nrows,

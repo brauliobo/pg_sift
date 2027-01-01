@@ -12,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields};
+use sift_pg_sys::pg::get_attnum;
 use std::ffi::CString;
 
 const SQL_REFERRING_INDEXES: &CStr = c"SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_am a ON a.oid = c.relam AND a.amname IN ('sift_col', 'sift_scope', 'sift_preagg', 'sift_proj') WHERE c.relkind IN ('i', 'I') AND EXISTS (SELECT 1 FROM unnest(c.reloptions) o WHERE o ~ '^(connect|scope|pairs|list_lookup)=') ORDER BY c.oid";
@@ -171,7 +172,7 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &NameChange) -> Result<(), Sift
     let index = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_EXCLUSIVE)?;
     let built = index.kind() == b'i';
     // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
-    let renamed = unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) };
+    let renamed = unsafe { sift_names_renamed_options(&index, &ch_c) };
     index.keep_lock();
     // SAFETY: `ch.to_cstr()` is a valid NUL-terminated C string.
     unsafe {
@@ -215,7 +216,7 @@ fn follow_column(heapoid: u32, attno: i16, ch: &NameChange) -> Result<(), SiftEr
         }
         // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
         unsafe {
-            let renamed = sift_names_renamed_options(index.as_ptr(), &ch_c);
+            let renamed = sift_names_renamed_options(&index, &ch_c);
             if !renamed.is_null() {
                 host_result!(access::sift_cm_names_set_options(index.as_ptr().cast(), renamed.cast()))?;
             }
@@ -263,14 +264,14 @@ fn follow_references(ch: &NameChange) -> Result<(), SiftError> {
         let named = {
             let index = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
             // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
-            !unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) }.is_null()
+            !unsafe { sift_names_renamed_options(&index, &ch_c) }.is_null()
         };
         if !named {
             continue;
         }
         let mut index = OpenRel::<IndexRel>::open(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
         // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
-        let renamed = unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) };
+        let renamed = unsafe { sift_names_renamed_options(&index, &ch_c) };
         if !renamed.is_null() {
             let is_derived = derived_am(indexoid)?.1;
             let (mut heap, mut identity) = (None, None);
@@ -440,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(stmt: *mut c_void, eb: *mu
                     for child in opt_slice(inh_p, inh_i1.max(0) as usize).to_vec() {
                         let mut cc = ch.clone();
                         cc.relid = child;
-                        let attno = crate::pg_prim::sift_cpg_get_attnum(child, cc.to_cstr().as_ptr());
+                        let attno = get_attnum(child, cc.to_cstr().as_ptr());
                         follow_column(child, attno, &cc)?;
                         follow_table_options(&cc)?;
                         follow_catalogs_column(child, &cc)?;

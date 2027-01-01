@@ -1,16 +1,13 @@
-use crate::c::sift_host_free;
-use crate::guard::opt_slice;
-use crate::lane::lane::sift_rs_f1_blocks_to_extents;
+use crate::lane::lane::{blocks_to_extents, lane_block_list};
 use crate::store::host::StoreCallback;
 use crate::store::ops::{CSiftDirSnapshot, try_dir_reload};
 use crate::store::shims::{sift_f1tw_lock_try, sift_f1tw_unlock};
-use crate::store::types::CSiftExtent;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
 use crate::tomb::rewrite::{Rewrite, drain_and_publish};
 use crate::tomb::runtime::{sift_rs_f1_tomb_sync, tomb_reset, tomb_segment};
 use crate::tomb::tomb::CSiftTomb;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -71,29 +68,13 @@ fn rewrite_dv_inner(
         }
         drop(walk);
         let fresh = rewrite.finish(t, &old, kept, &page_ents)?;
-        let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel, &old)? };
-        let last_seen = t.last;
-        if last_seen == INVALID_BLOCK_NUMBER {
-            nb2 = 0;
-        } else if !bl.is_null() && nb2 > 0 {
-            let bsl = unsafe { opt_slice(bl, nb2.max(0) as usize) };
-            if let Some(pos) = bsl.iter().position(|&b| b == last_seen) {
-                nb2 = (pos + 1) as i32;
-            }
+        let mut blocks = lane_block_list(rel, &old)?;
+        if t.last == INVALID_BLOCK_NUMBER {
+            blocks.clear();
+        } else if let Some(pos) = blocks.iter().position(|&block| block == t.last) {
+            blocks.truncate(pos + 1);
         }
-        let mut nbuilt: c_int = 0;
-        let built: *mut CSiftExtent = sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
-            sift_rs_f1_blocks_to_extents(bl, nb2, old.header_blk, &mut nbuilt, output)
-        })?;
-        struct BuiltDrop(*mut CSiftExtent);
-        impl Drop for BuiltDrop {
-            fn drop(&mut self) {
-                if !self.0.is_null() {
-                    unsafe { sift_host_free(self.0) };
-                }
-            }
-        }
-        let _bd = BuiltDrop(built);
+        let built = blocks_to_extents(blocks, old.header_blk);
         sift_f1tw_unlock(rel, false);
         sift_f1tw_lock_try(rel, true)?;
         unsafe { try_dir_reload(rel, &mut *dir_slot.cast(), &*cxt) }?;
@@ -106,8 +87,7 @@ fn rewrite_dv_inner(
             sift_f1tw_unlock(rel, true);
             continue;
         }
-        let extents = unsafe { opt_slice(built, nbuilt as usize) };
-        return drain_and_publish(rel, t, &old2, &fresh, extents, kept);
+        return drain_and_publish(rel, t, &old2, &fresh, &built, kept);
     }
 }
 pub unsafe extern "C" fn sift_tomb_rewrite_dv(

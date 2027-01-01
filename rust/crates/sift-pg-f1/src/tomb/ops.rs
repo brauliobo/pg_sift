@@ -1,10 +1,11 @@
 pub(crate) mod prelude {
     pub(crate) use crate::common::LockedBuf;
     pub(crate) use crate::consts::SIFT_PAGE_DATA_OFFSET;
-    pub(crate) use crate::lane::lane::{CSiftLaneData, sift_lane_init_header, sift_lane_init_page};
+    pub(crate) use crate::lane::lane::{CSiftLaneData, init_page, sift_lane_init_header};
     pub(crate) use crate::lane::ops::{
-        lane_grow_rs, lane_hdr_ptr, lane_head_ptr, lane_lock_tail_rs, lane_read_header_rs, try_lane_read_locked,
+        lane_hdr, lane_head, lane_read_header_rs, lane_read_locked, put_lane_hdr, put_lane_head,
     };
+    pub(crate) use crate::lane::write::{LaneFill, LaneGrow, lane_grow_rs, lane_lock_tail_rs};
     pub(crate) use crate::store::dir_edit::{update_dir, update_dir_release};
     pub(crate) use crate::store::freelist_ops::try_alloc_page;
     pub(crate) use crate::store::host::{
@@ -40,6 +41,7 @@ use self::prelude::*;
 pub(crate) use crate::consts::SIFT_TBL_SEG_TOMB;
 use crate::store::host::{InspectRuntime, StoreTomb};
 pub(crate) use crate::tomb::page_access::sift_tomb_entries;
+use sift_abi::bytes::{u16_at, u32_at};
 pub(crate) use sift_abi::format::SIFT_F2_FMT_2_4;
 pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
 pub use sift_f1_store::tomb_ops_records::CSiftTombAppend;
@@ -104,15 +106,10 @@ pub(crate) fn store_meta_minor_rs(idx: &sift_abi::HostRel) -> Result<u16, SiftEr
     if try_rel_nblocks(idx)? == 0 {
         return Ok(0);
     }
-    let (b, p) = try_lane_read_locked(idx, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32)?;
-    let _guard = LockedBuf::new(b, p);
-    unsafe {
-        let d = p.add(SIFT_PAGE_DATA_OFFSET);
-        let magic = ptr::read_unaligned(d.cast::<u32>());
-        let major = ptr::read_unaligned(d.add(4).cast::<u16>());
-        let minor = ptr::read_unaligned(d.add(6).cast::<u16>());
-        Ok(if magic == SIFT_MAGIC && major == SIFT_FORMAT_MAJOR { minor } else { 0 })
-    }
+    let held = lane_read_locked(idx, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32)?;
+    let d = &held.bytes()[SIFT_PAGE_DATA_OFFSET..];
+    let (magic, major, minor) = (u32_at(d, 0), u16_at(d, 4), u16_at(d, 6));
+    Ok(if magic == SIFT_MAGIC && major == SIFT_FORMAT_MAJOR { minor } else { 0 })
 }
 pub(crate) fn store_meta_upgrade_minor_rs(idx: &sift_abi::HostRel, target: u16) -> Result<(), SiftError> {
     if try_rel_nblocks(idx)? == 0 {
@@ -180,9 +177,9 @@ pub(crate) fn read_tomb_head(
 pub(crate) fn f1lt_read_tomb_hdr_rs(rel: &sift_abi::HostRel, seg: &CSiftSegEntry) -> Result<CTombHdrInfo, SiftError> {
     let head = read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
     let used = buf_page_info(head.buf).used as usize;
-    unsafe {
+    {
         let th = tomb_header(&head);
-        let lh = &*lane_hdr_ptr(head.page);
+        let lh = lane_hdr(head.bytes());
         let has_chan = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_NOKEYS;
         let keys_cover = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE;
         Ok(CTombHdrInfo {
@@ -264,8 +261,7 @@ pub(crate) fn f1lt_jdir_read_page_rs(
     from_pos: u16,
     out: &mut [PairJournalSummary],
 ) -> Result<Pjdir, SiftError> {
-    let (b, p) = try_lane_read_locked(rel, blk, PG_BUF_SHARE as i32)?;
-    let page = LockedBuf::new(b, p);
+    let page = lane_read_locked(rel, blk, PG_BUF_SHARE as i32)?;
     let dir = jdir_checked(rel, &page, generation, blk)?;
     let from = dir.entries(page.bytes()).skip(usize::from(from_pos));
     out.iter_mut().zip(from).for_each(|(slot, e)| *slot = e);

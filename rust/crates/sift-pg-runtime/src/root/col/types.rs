@@ -189,13 +189,12 @@ pub unsafe extern "C" fn sift_col_leaf_type(desc: *const sift_abi::PgTupleDesc, 
         host_strdup_bytes(ptr::null_mut(), formatted.as_bytes())
     }
 }
-pub(crate) unsafe fn sift_col_att_typmod(att: *const c_void) -> i32 {
-    unsafe { sift_flip7_types_att_info(&*att.cast()).1 }
-}
 pub unsafe extern "C" fn sift_col_numeric_scale(att: *const c_void, scale: *mut u8) -> bool {
     unsafe {
-        let tm = sift_col_att_typmod(att);
-        let (form, s) = numeric_form(tm);
+        let att = &*att.cast::<sift_pg_sys::pg::FormData_pg_attribute>();
+        let mut typmod = att.atttypmod;
+        sift_pg_sys::pg::getBaseTypeAndTypmod(att.atttypid, &mut typmod);
+        let (form, s) = numeric_form(typmod);
         if form != NumericForm::Narrow {
             return false;
         }

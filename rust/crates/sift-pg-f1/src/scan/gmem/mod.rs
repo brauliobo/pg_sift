@@ -379,7 +379,7 @@ unsafe fn gkept_extend(src: &mut SiftColSourceC, k: &mut GOrdKept) -> Result<boo
     unsafe {
         let cur = sift_host_current_mcxt();
         let ncx = pg::cache_create_context_in(cur, c"sift cache write buffer order extension".as_ptr())?;
-        let tmp = allocset_create(cur, c"sift write buffer order extension scratch")?;
+        let tmp = allocset_create(cur.as_ref(), c"sift write buffer order extension scratch")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = gkept_extend_in(src, k, sift_pg_base::pg::context(ncx));
         drop(_old_mcxt);

@@ -488,8 +488,11 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     let lg = if !refused { load_groups_rs(rel, st) } else { 0 };
     sift_xact_touch();
     if reg {
-        sift_xact_callback(Some(sift_rs_f1_load_xact_event), ptr::null_mut());
-        sift_subxact_callback(Some(sift_rs_f1_load_subxact_event), ptr::null_mut());
+        // SAFETY: the callbacks live as long as the library and take no argument.
+        unsafe {
+            sift_xact_callback(Some(sift_rs_f1_load_xact_event));
+            sift_subxact_callback(Some(sift_rs_f1_load_subxact_event));
+        }
     }
     // SAFETY: reads PostgreSQL's `TopTransactionContext` global.
     let top_cx = unsafe { sift_pg_sys::pg::TopTransactionContext };

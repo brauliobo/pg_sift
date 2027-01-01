@@ -40,7 +40,11 @@ pub(crate) unsafe fn gord_mem_text_impl(
         let mut nulls = PgVec::new_in(cx);
         for i in 0..src.nmem + src.ngb {
             let bv = crate::abi::F1BatchView::from_ref(gord_mem_batch(src, i));
-            let (b, col_v, dict_leaf) = (bv.raw(), &bv.cols()[leaf as usize], bv.dict(leaf as usize));
+            let (b, col_v, dict_leaf) = (
+                bv.raw(),
+                &bv.cols()[leaf as usize],
+                bv.dicts.get(leaf as usize).copied().unwrap_or(core::ptr::null_mut()),
+            );
             for (r_idx, &kr) in bv.tids().iter().enumerate() {
                 let r = r_idx as u32;
                 if cbatch_dead(b, r) {
@@ -85,7 +89,7 @@ pub(crate) unsafe fn gord_mem_text_impl(
 /// The context of the orders of buffered rows.
 pub(crate) unsafe fn gorder_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'static>, SiftError> {
     if src.gcx.is_null() {
-        src.gcx = allocset_create(src.mcxt, c"sift col global order")?;
+        src.gcx = allocset_create(unsafe { src.mcxt.as_ref() }, c"sift col global order")?;
     }
     // SAFETY: the context lives until the source closes or rescans, which drops what was made in it.
     Ok(unsafe { sift_pg_base::pg::context(src.gcx) })

@@ -3,15 +3,15 @@ use crate::host::f1::{
     sift_rs_test_wbuf_delete, sift_rs_test_wbuf_inspect, sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows,
     sift_rs_test_wbuf_set_small, sift_rs_test_wbuf_special,
 };
-use crate::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc};
+use crate::pg_prim::sift_cpg_mcxt_current;
+use crate::pg_prim::sift_cpg_palloc;
 use crate::test::scope_sql_exec::{
     dispatch_scope_test, dispatch_tomb_conn_test, dispatch_wbuf_misc_test, dispatch_wbuf_prepare,
     lock_maint_for_wbuf_del, unlock_maint_after_wbuf_del,
 };
 use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col};
-use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
+use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::{CallArgs, OnRelation};
 pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &mut bool) -> Result<usize, SiftError> {
     unsafe {
@@ -46,7 +46,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             let busy = fcinfo.args().value::<bool>(4);
                             let mut crossed = 0i64;
                             sift_rs_test_wbuf_append(
-                                index.cast(),
+                                &*index.cast(),
                                 schema,
                                 seed,
                                 first,
@@ -75,9 +75,9 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                             match id {
                                 125 => sift_rs_test_wbuf_rows(
                                     rsi.as_ptr().cast(),
-                                    index.cast(),
+                                    &*index.cast(),
                                     schema,
-                                    mcxt,
+                                    mcxt.as_ref(),
                                     segs.cast(),
                                     nsegs,
                                     fcinfo.args().value::<i64>(1) as u64,
@@ -85,9 +85,9 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                                 ),
                                 126 => sift_rs_test_wbuf_batches(
                                     rsi.as_ptr().cast(),
-                                    index.cast(),
+                                    &*index.cast(),
                                     schema,
-                                    mcxt,
+                                    mcxt.as_ref(),
                                     segs.cast(),
                                     nsegs,
                                     ver,
@@ -102,9 +102,9 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                                     let hi = if any { fcinfo.args().value::<i64>(3) } else { 0 };
                                     sift_rs_test_wbuf_keyed(
                                         rsi.as_ptr().cast(),
-                                        index.cast(),
+                                        &*index.cast(),
                                         schema,
-                                        mcxt,
+                                        mcxt.as_ref(),
                                         segs.cast(),
                                         nsegs,
                                         ver,
@@ -118,7 +118,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                                 }
                                 _ => sift_rs_test_wbuf_inspect(
                                     rsi.as_ptr().cast(),
-                                    index.cast(),
+                                    &*index.cast(),
                                     schema,
                                     segs.cast(),
                                     nsegs,
@@ -129,8 +129,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                         }
                         _ => {
                             lock_maint_for_wbuf_del(&*index.cast::<sift_abi::HostRel>())?;
-                            let mut stats = ptr::null_mut();
-                            host_result!(sift_cpg_palloc(ptr::null_mut(), 128, true, &mut stats))?;
+                            let stats = sift_cpg_palloc(None, 128, true)?;
                             let (_snap, segs, nsegs, _) = f1t_dir_read(&*index.cast::<sift_abi::HostRel>())?;
                             let segs = sift_pg_base::guard::opt_slice(segs.cast(), nsegs.max(0) as usize);
                             let (modulus, stats) = (
@@ -147,7 +146,7 @@ pub(super) fn dispatch_scope(id: i32, fcinfo: &sift_abi::HostCallInfo, isnull: &
                     }
                 })();
                 let work = work.on_relation(&*index.cast::<sift_abi::HostRel>());
-                crate::pg_prim::sift_cpg_index_close(index.cast(), lock as i32);
+                index_close(index.cast(), lock as i32);
                 work?;
                 Ok(out)
             }

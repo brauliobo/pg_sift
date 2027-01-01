@@ -1,13 +1,14 @@
 use crate::abi::bm::{
     DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT, DICTS_MAGIC, SIFT_BUDGET_MAINT_MEM, SIFT_COL_FORMAT_DICTIDX,
     SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_TSIG, SiftSectionRefC, sift_r3_mcxt_current,
-    sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    sift_r3_si_init, sift_r3_sw_write,
 };
 use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_mem_budget_bytes};
 use crate::common::zero_si;
 use crate::core::f1_limit;
 use crate::host::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
 use crate::seg_write::points::segw_write_points;
+use crate::seg_write::types::sift_colw_bytes;
 use crate::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, segw_sw_pad8};
 use crate::table::col::dict_ser::{sift_cdict_blocks_extra, sift_cdict_serialize};
 use crate::table::col::gorder::StringInfoDataC;
@@ -161,7 +162,7 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         offs[0..4].copy_from_slice(&DICTS_MAGIC.to_ne_bytes());
         offs[4..8].copy_from_slice(&(ncols as u32).to_ne_bytes());
         segw_sw_pad8(&mut *w.sw)?;
-        let start_off = sift_sw_tell(w.sw.cast());
+        let start_off = sift_colw_bytes(w);
         sec.off = start_off;
         let mut plan = DictPlan {
             extra: vec![0; ncols],
@@ -223,7 +224,7 @@ pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         spool.flush(&mut *w.sw)?;
         segw_sw_pad8(&mut *w.sw)?;
         segw_write_points(w, sec)?;
-        sec.len = sift_sw_tell(w.sw.cast()) - sec.off;
+        sec.len = sift_colw_bytes(w) - sec.off;
         Ok(())
     }
 }

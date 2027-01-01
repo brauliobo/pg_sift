@@ -1,15 +1,10 @@
 use super::transaction_hooks::*;
 use crate::abi::bm::SiftMemTrackerC;
-use crate::col::pg_prim::{
-    sift_cpg_cur_xid, sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_lock_page,
-    sift_cpg_mem_budget, sift_cpg_rel_close, sift_cpg_rel_nblocks, sift_cpg_table_close, sift_cpg_table_open,
-    sift_cpg_tomb_find_seg, sift_cpg_unlock_page, sift_cpg_xid_state,
-};
+use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_mem_budget, sift_cpg_tomb_find_seg, sift_cpg_xid_state};
 use crate::col::track::hear::{
     sift_rs_col_hear_all_ok, sift_rs_col_hear_find, sift_rs_col_hear_plan, sift_rs_col_hear_witness,
 };
 use crate::col::track::swap::{sift_rs_col_hear_apply, sift_rs_col_hear_remove, sift_rs_col_track_trigger_index};
-use crate::common::host_out;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::store::ops::CSiftDirSnapshot;
@@ -21,10 +16,19 @@ use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostF1Log, HostRel, HostSlot, HostSnap, PgBitmapset};
 use sift_host::SiftError;
 
-use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::UnlockPage;
+use sift_pg_base::pg::externs::index_close;
+use sift_pg_base::pg::externs::relation_close;
+use sift_pg_base::pg::externs::table_close;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
+use sift_pg_base::pg::server::index_open;
+use sift_pg_base::pg::server::table_open;
+use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_pg_sys::pg::HeapTupleData;
+use sift_pg_sys::pg::LockPage;
 
 #[derive(Copy, Clone, Debug)]
 pub(super) struct DvCutInitC {
@@ -60,7 +64,7 @@ impl Drop for TrackDirSnap {
 pub(super) struct TombLockGuard<'a>(&'a HostRel);
 impl Drop for TombLockGuard<'_> {
     fn drop(&mut self) {
-        unsafe { sift_cpg_unlock_page(self.0.as_ptr(), SIFT_TOMB_LOCK_BLKNO, SHARE_LOCK) };
+        unsafe { UnlockPage(self.0.as_ptr(), SIFT_TOMB_LOCK_BLKNO, SHARE_LOCK) };
     }
 }
 
@@ -73,7 +77,7 @@ impl OpenIndexGuard {
 }
 impl Drop for OpenIndexGuard {
     fn drop(&mut self) {
-        unsafe { sift_cpg_index_close(self.0.as_ptr(), self.1) };
+        unsafe { index_close(self.0.as_ptr(), self.1) };
     }
 }
 
@@ -86,7 +90,7 @@ impl OpenTableGuard {
 }
 impl Drop for OpenTableGuard {
     fn drop(&mut self) {
-        unsafe { sift_cpg_table_close(self.0.as_ptr(), self.1) };
+        unsafe { table_close(self.0.as_ptr(), self.1) };
     }
 }
 
@@ -152,7 +156,7 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
                 }
                 Ok(())
             })();
-            sift_cpg_rel_close(heap_r.as_ptr(), 0);
+            relation_close(heap_r.as_ptr(), 0);
             res?;
         }
         Ok(())
@@ -160,7 +164,7 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
 }
 
 pub(super) fn trk_reconcile_remove(index: &HostRel) -> Result<(), SiftError> {
-    let nblocks = host_out(0u32, |o, eb| unsafe { sift_cpg_rel_nblocks(index.as_ptr(), o, eb) })?;
+    let nblocks = guard(|| unsafe { RelationGetNumberOfBlocksInFork(index.as_ptr(), 0) })?;
     let log_opt = if nblocks != 0 { trk_log_get(index, false)? } else { None };
     unsafe { sift_rs_col_hear_remove(index)? };
     if let Some((log_p, chan)) = log_opt
@@ -190,7 +194,7 @@ pub(super) fn trk_open_heap_briefly(
 
 #[inline]
 pub(super) fn trk_index_open(oid: u32, lockmode: c_int) -> Result<OpenIndexGuard, SiftError> {
-    let p = host_out(ptr::null_mut(), |o, eb| unsafe { sift_cpg_index_open(oid, lockmode, o, eb) })?;
+    let p = guard(|| unsafe { index_open(oid, lockmode) })?;
     let nn = NonNull::new(p).ok_or_else(|| SiftError::invariant("null opened index"))?;
     Ok(OpenIndexGuard(nn, 0))
 }
@@ -257,7 +261,7 @@ pub(super) fn trk_check_err(heap: &HostRel, is_ctid: bool, why: Option<&str>) ->
 
 pub(super) fn dv_init(index: &HostRel, old_rel: &HostRel) -> Result<DvCutInitC, SiftError> {
     unsafe {
-        let xid = host_out(0u32, |o, eb| sift_cpg_cur_xid(o, eb))?;
+        let xid = guard(|| GetCurrentTransactionId())?;
         let cid = trk_stmt_cid()?;
         let c = pg::run(|eb| pg::raw::relation_info(index.as_ptr().cast(), old_rel.as_ptr().cast(), eb))?;
         let wb = sift_cpg_mem_budget(0, 1, 1);
@@ -321,7 +325,7 @@ pub(super) fn dv_append_many(index: &HostRel, log: &HostF1Log, ents: &[SiftTombC
 }
 
 pub(super) fn dv_lock_tomb(index: &HostRel) -> Result<TombLockGuard<'_>, SiftError> {
-    unsafe { host_result!(sift_cpg_lock_page(index.as_ptr(), SIFT_TOMB_LOCK_BLKNO, SHARE_LOCK))? };
+    unsafe { guard(|| LockPage(index.as_ptr().cast(), SIFT_TOMB_LOCK_BLKNO, SHARE_LOCK))? };
     Ok(TombLockGuard(index))
 }
 
@@ -438,7 +442,7 @@ pub(super) fn rows_stmt_superseded(
 
 #[inline]
 pub(super) fn rows_table_open(oid: u32, lockmode: c_int) -> Result<OpenTableGuard, SiftError> {
-    let p = host_out(ptr::null_mut(), |o, eb| unsafe { sift_cpg_table_open(oid, lockmode, o, eb) })?;
+    let p = guard(|| unsafe { table_open(oid, lockmode) })?;
     let nn = NonNull::new(p).ok_or_else(|| SiftError::invariant("null opened table"))?;
     Ok(OpenTableGuard(nn, 0))
 }

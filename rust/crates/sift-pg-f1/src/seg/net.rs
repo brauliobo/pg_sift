@@ -292,7 +292,7 @@ pub(crate) unsafe fn net_unit(
             null_vecs.push(nulls_vec);
         }
         let built = sift_cpagg_cube_like(
-            F1SchemaView::from_ptr(seg.schema),
+            seg.schema.as_ref().map(F1SchemaView::from_ref),
             &pcol,
             nl,
             crate::guard::opt_slice(cb, clen as usize),

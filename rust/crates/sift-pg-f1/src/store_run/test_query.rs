@@ -37,8 +37,9 @@ use crate::common::put_row;
 use crate::consts::SIFT_COLZ_JNULL;
 pub use sift_pg_col::host::types::QueryTestCbs;
 fn qt_put_tid(rsi: PgRef<'_, ReturnSetInfo>, blk: u32, off: u16, sb: i32) -> Result<(), SiftError> {
-    let td = host_out(0usize, |output, err| unsafe { sift_cpg_tid_datum(blk, off, output, err) })?;
-    put_row(rsi.as_ptr(), [td, sb as u32 as usize], [false, false])
+    let td = sift_cpg_tid_datum(blk, off)?;
+    // SAFETY: the result set of the running function.
+    put_row(unsafe { &mut *rsi.as_ptr() }, [td, sb as u32 as usize], [false, false])
 }
 fn parse_op_str(s: &str) -> Result<c_int, SiftError> {
     match s {
@@ -311,7 +312,7 @@ pub unsafe fn sift_rs_test_col_types(
             sift_rs_col_ovf_bits(&unit, leaf, &mut ovf[..nwords])?;
             let novf: i64 = ovf.iter().take(nwords).map(|w| i64::from(w.count_ones())).sum();
             put_row(
-                rsi.as_ptr(),
+                &mut *rsi.as_ptr().cast(),
                 [
                     unit.sb as usize,
                     usize::from(unit.in_wbuf),

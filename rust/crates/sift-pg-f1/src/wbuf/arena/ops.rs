@@ -343,7 +343,7 @@ pub fn sift_rs_col_arena_status_vals(out: &mut [i64; 9], err: &mut SiftErrBuf) -
     unsafe {
         crate::guard::run_ffi(err, || {
             let Some(a) = arena_get()? else {
-                let why = sift_pg_base::cstr::cstr_lossy(crate::host::sift_dsm_why());
+                let why = crate::host::sift_dsm_why();
                 return Err(limit_err(format!("sift: the references of the write buffers are not shared: {why}")));
             };
             let guard = a.lock();

@@ -11,7 +11,7 @@ use crate::seg::segment::Segment;
 use crate::seg::vers_live::look_load_impl;
 use crate::seg::{
     BISECT_NOSTR, BISECT_STR, BisectSlotC, DICT_BLOCK, DICT_PARSE_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
-    SiftCBisectC, SiftCBisectSlotsC, head_cached, seg_corrupt,
+    head_cached, seg_corrupt,
 };
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::dict_order::sift_cstrs_contains;
@@ -20,7 +20,6 @@ use core::cmp::Ordering;
 use core::ffi::c_int;
 pub(super) use sift_abi::col::DICT_PARSE_THRESHOLD;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
 pub(super) const HASH_WINDOW: u32 = 32;
 pub(super) const SIG_CHUNK: u32 = 64 * 1024;
@@ -48,20 +47,12 @@ impl<'a, 's> Bisection<'a, 's> {
                 dict.bc_tried = true;
                 if dict.n >= BISECT_MIN && head_cached() {
                     if dict.bc.is_none() {
-                        dict.bc = sift_cseg_bisect(core::ptr::from_ref(seg.record()).cast_mut().cast(), dict.col)
-                            .cast::<SiftCBisectC>()
-                            .as_ref();
+                        dict.bc = sift_cseg_bisect(seg.record(), dict.col);
                     }
-                    dict.slots =
-                        sift_cseg_bisect_slots(core::ptr::from_ref(seg.record()).cast_mut().cast(), dict.col, dict.n)
-                            .cast();
+                    dict.slots = sift_cseg_bisect_slots(seg.record(), dict.col, dict.n);
                 }
             }
-            let head = dict.slots.cast::<SiftCBisectSlotsC>();
-            let slots = match head.as_ref() {
-                Some(h) => opt_slice(head.add(1).cast(), h.mask as usize + 1),
-                None => &[],
-            };
+            let slots = dict.slots.unwrap_or_default();
             Self { seg, slots, dict }
         }
     }
@@ -196,7 +187,7 @@ pub(super) unsafe fn look_find_hash(lr: &mut DictLookC<'_>, needle: &[u8]) -> Re
                 let loads = lr.loads;
                 let matched = look_bytes(lr, code)? == needle;
                 let cost = if lr.loads != loads { DICT_ZSTD_COST } else { DICT_READ_COST };
-                sift_cseg_dict_spent(core::ptr::from_ref(seg.record()).cast_mut().cast(), lr.col, cost);
+                sift_cseg_dict_spent(seg.record(), lr.col, cost);
                 if matched {
                     return Ok(i64::from(code));
                 }
@@ -214,8 +205,7 @@ pub(super) unsafe fn look_contains(
 ) -> Result<(u32, u32), SiftError> {
     let first_value = &values[0];
     // SAFETY: the caller holds the lookup and all search values through this scan.
-    let (seg, needle) =
-        unsafe { (Segment::for_lookup(lr), opt_slice(first_value.as_str_ptr(), first_value.len as usize)) };
+    let (seg, needle) = unsafe { (Segment::for_lookup(lr), first_value.str_bytes()) };
     let mut bits = Vec::new();
     let mut sig = Vec::new();
     let sigbytes = if lr.sig_at != 0 { (1usize << lr.sig_lg) / 8 } else { 0 };
@@ -274,13 +264,7 @@ pub(super) unsafe fn look_contains(
     }
     if lr.sig_at != 0 && passed * 2 > nblks {
         // SAFETY: the lookup pins its segment through this scan.
-        unsafe {
-            sift_cseg_dict_heavy(
-                core::ptr::from_ref(seg.record()).cast_mut().cast(),
-                lr.col,
-                u64::from(lr.n) * DICT_PARSE_COST,
-            )
-        };
+        unsafe { sift_cseg_dict_heavy(seg.record(), lr.col, u64::from(lr.n) * DICT_PARSE_COST) };
     }
     Ok((count, passed))
 }
@@ -342,6 +326,6 @@ pub(super) fn look_cum(seg: Segment<'_>, l: &DictLookC<'_>, pos: u32) -> Result<
 }
 pub(super) unsafe fn dict_places(l: &mut DictLookC<'_>, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
     // SAFETY: the caller holds the search key and the segment for the duration of the lookup.
-    let (mut search, key) = unsafe { (Bisection::new(l), opt_slice(c.as_str_ptr(), c.len as usize)) };
+    let (mut search, key) = unsafe { (Bisection::new(l), c.str_bytes()) };
     if op as u32 == SIFT_COL_CMP_EQ { search.equal(key) } else { search.range(op, key) }
 }

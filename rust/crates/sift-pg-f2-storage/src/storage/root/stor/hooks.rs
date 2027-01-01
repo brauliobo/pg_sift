@@ -166,7 +166,7 @@ pub unsafe fn sift_f2d_xid_visible_cached(cache: *mut c_void, xid: u32, cid: u32
     r.mode != 0
 }
 pub unsafe fn sift_f2d_prefetch_blocks_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blks: *const u32,
     n: u32,
     err: *mut SiftErrBuf,

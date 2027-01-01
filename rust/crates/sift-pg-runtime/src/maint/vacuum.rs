@@ -3,7 +3,7 @@ use super::runtime::enqueue;
 use super::step_drain::{sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end};
 use super::{
     EXCLUSIVE_LOCK, RELPERSISTENCE_TEMP, SIFT_JOB_VACUUM, SIFT_WK_BM25_READ_PROMOTE, maint_opts, maintenance_reads,
-    my_db_id, pg_call, recovery_in_progress, sift_dir_clear_order, sift_xid_unassignable,
+    my_db_id, pg_call, recovery_in_progress, sift_xid_unassignable,
 };
 use crate::abi::consts::XACT_EVENT_PRE_COMMIT;
 use crate::crt::dispatch::sift_xact_touch;
@@ -116,9 +116,9 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                 let d = dir.insert(pg::dir_read(index)?);
                 let (snap, nsegs) = (d.as_ptr(), d.snap().nsegs);
                 let seg_cx = pg_try_call(|| sift_mem_allocset_create(cx, c"sift index vacuum segment".as_ptr()))?;
-                let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
-                let n = sift_dir_clear_order(snap.cast_const().cast(), order.as_mut_ptr());
-                for &ord in order.iter().take(n.max(0) as usize) {
+                let segs = sift_pg_base::guard::opt_slice(d.snap().segs_ptr().cast(), nsegs.max(0) as usize);
+                let order: Vec<_> = sift_pg_table::col::live::dir_clear_order_rs(segs).collect();
+                for ord in order {
                     let _seg_mcxt = PgMcxtGuard::switch(seg_cx);
                     if pg::index_known_out(arg.cast(), snap.cast(), i64::from(ord))? {
                         out = true;

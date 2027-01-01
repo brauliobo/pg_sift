@@ -1,7 +1,7 @@
 use crate::abi::src::SiftColSourceC;
 use crate::amscan::{GBUF_SIZE, SIFT_CGORD_STR_MAX, SiftOrdBoundC, gbuf_register};
 use crate::amscan::{SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, tid_to_key_d};
-use crate::common::{pg_alloc_aligned, pg_free};
+use crate::common::pg_alloc_aligned;
 use crate::scan::gorder::{
     OrdSource, sift_rs_col_gorder_clean, sift_rs_col_gorder_exact, sift_rs_col_gorder_open, sift_rs_col_gorder_values,
 };
@@ -16,7 +16,7 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{free_opt, opt_slice};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
 use sift_pg_base::zero::FromZeros;
 const GORD_HEAD_MIN: u32 = 32;
@@ -39,7 +39,7 @@ fn gbuf_spare() -> Option<NonNull<SiftCGOrdBufC>> {
 }
 pub fn sift_rs_gbuf_evict() -> bool {
     // SAFETY: a spare buffer has no owner.
-    gbuf_spare().map(|b| unsafe { pg_free(b.as_ptr()) }).is_some()
+    gbuf_spare().map(|b| unsafe { free_opt(b.as_ptr()) }).is_some()
 }
 /// A decode buffer of one cursor. Drop hands it to the spare buffers of the backend.
 #[repr(transparent)]
@@ -56,7 +56,7 @@ impl GBuf {
                     GBUF_CX.store(cx, Ordering::Relaxed);
                 }
                 // SAFETY: the context of the cursor buffers lives as long as the backend.
-                let raw = unsafe { pg_alloc_aligned(cx, GBUF_SIZE, 8, false)? };
+                let raw = unsafe { pg_alloc_aligned(cx.as_ref(), GBUF_SIZE, 8, false)? };
                 NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))?
             }
         };
@@ -95,7 +95,7 @@ impl Drop for GBuf {
         let n = NGBUF_SPARE.load(Ordering::Relaxed);
         if n >= GBUF_KEEP {
             // SAFETY: the buffer has no other owner.
-            unsafe { pg_free(self.0.as_ptr()) };
+            unsafe { free_opt(self.0.as_ptr()) };
             return;
         }
         if !GBUF_REGISTERED.swap(true, Ordering::Relaxed) {

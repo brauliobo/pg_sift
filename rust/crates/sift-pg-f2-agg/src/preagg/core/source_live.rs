@@ -44,7 +44,7 @@ pub(crate) unsafe fn read_dv_mask64(
 ) -> Result<u16, SiftError> {
     let mut n = 0u16;
     call_eb(|eb| unsafe {
-        let _ = sift_r3_dv_mask64(dv.cast(), snap, out.as_mut_ptr(), &mut n, eb);
+        let _ = sift_r3_dv_mask64(dv.cast(), snap.as_ref(), out.as_mut_ptr(), &mut n, eb);
     })?;
     Ok(n)
 }

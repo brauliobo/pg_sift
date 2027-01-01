@@ -185,7 +185,7 @@ pub(crate) unsafe fn f1c_extend_rs(
         let rel = index.as_ptr();
         let (first, _) = f1c_meta_hwm_head(metabuf);
         let ea = pg_leaf!(StoreWal; p0: rel, n0: 6, n1: first + n).try_run()?;
-        let guard = LockedBuf::new(ea.i0 as i32, ptr::null_mut());
+        let guard = LockedBuf::new(ea.i0 as i32, core::ptr::null_mut());
         let mut update = PendingUpdate::start(index)?;
         let mp = try_xlog_register(&mut update.wal, metabuf, 0)?;
         let offset = SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_HWM;

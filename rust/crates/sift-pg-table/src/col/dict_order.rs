@@ -27,7 +27,7 @@ pub unsafe extern "C" fn sift_cstr_matches(op: c_int, s: *const c_char, len: u32
             return false;
         }
         let (cr, sa) = (&*c, opt_slice(s.cast::<u8>(), len as usize));
-        let sb = opt_slice(cr.as_str_ptr(), cr.len as usize);
+        let sb = cr.str_bytes();
         match op as u32 {
             SIFT_COL_CMP_LT => sa < sb,
             SIFT_COL_CMP_LE => sa <= sb,
@@ -58,7 +58,7 @@ unsafe fn sift_csorted_bound(sr: &SiftCSortedC, cr: &SiftColValueC, after: bool)
         sift_host::sort::partition_point_usize(0, sr.n as usize, |m| {
             let mut len = 0u32;
             let p = (sr.str_fn)(sr.ctx, m as u32, &mut len);
-            let cmp = sift_cstr_cmp(p, len, cr.as_str_ptr().cast::<c_char>(), cr.len);
+            let cmp = sift_cstr_cmp(p, len, cr.str_bytes().as_ptr().cast::<c_char>(), cr.len);
             if after { cmp <= 0 } else { cmp < 0 }
         }) as u32
     }
@@ -119,23 +119,15 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         out_words.fill(0);
         let c0 = &*c;
         let fold = op as u32 == SIFT_COL_CMP_ICONTAINS;
-        let needle_bytes = opt_slice(c0.as_str_ptr(), c0.len as usize);
+        let needle_bytes = c0.str_bytes();
         let needle_buf = needle_bytes.to_vec();
         let nd = SiftLikeNeedle::borrow(&needle_buf, fold).unwrap_or_else(SiftLikeNeedle::zero);
         let mut scratch = Vec::new();
         let (c1, c2) = if nvals >= 3 {
             let v1 = &*c.add(1);
             let v2 = &*c.add(2);
-            let s1 = if v1.len == 0 || v1.as_str_ptr().is_null() {
-                &[][..]
-            } else {
-                opt_slice(v1.as_str_ptr(), v1.len as usize)
-            };
-            let s2 = if v2.len == 0 || v2.as_str_ptr().is_null() {
-                &[][..]
-            } else {
-                opt_slice(v2.as_str_ptr(), v2.len as usize)
-            };
+            let s1 = v1.str_bytes();
+            let s2 = v2.str_bytes();
             (Some(s1), Some(s2))
         } else {
             (None, None)

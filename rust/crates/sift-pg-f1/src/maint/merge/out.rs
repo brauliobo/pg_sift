@@ -2,8 +2,7 @@ use crate::abi::bm::SiftColFillC;
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_wt_begin, sift_cpg_wt_expect,
-    sift_cpg_wt_finish,
+    sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_reset};
@@ -40,6 +39,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_col::merge_plan::TidInputs;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::check_interrupts;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_pack};
 pub(crate) struct TidInRs {
@@ -107,7 +107,7 @@ impl MergeOutRs<'_> {
         unsafe {
             let mut pcx = ptr::null_mut();
             host_result!(sift_cpg_mcxt_create(
-                self.cx.as_ptr(),
+                self.cx.as_ptr().as_ref(),
                 c"sift_col merge partition".as_ptr(),
                 false,
                 &mut pcx
@@ -117,7 +117,7 @@ impl MergeOutRs<'_> {
             let mut wt = ptr::null_mut();
             let br = {
                 let _old_mcxt = PgMcxtGuard::switch(pcx);
-                host_result!(sift_cpg_wt_begin(self.index.as_ptr(), SIFT_WRITE_SHARED, &mut wt))
+                host_result!(sift_cpg_wt_begin(self.index, SIFT_WRITE_SHARED, &mut wt))
             };
             br?;
             self.wt = NonNull::new(wt);
@@ -219,7 +219,7 @@ impl UnitWriters for MergeOutRs<'_> {
             return Ok(self.writer_ptr());
         };
         let wr = unsafe { wp.as_mut() };
-        let wb = unsafe { sift_colw_bytes(wr) };
+        let wb = sift_colw_bytes(wr);
         let nneu = self.neu.len() as i32;
         let cut_by_parts = nneu + 1 < self.parts
             && sift_colk_cut_near(wb, self.units_left / ((self.parts - nneu) as u64), SIFT_SLICE_SLACK_PCT, open);
@@ -357,7 +357,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
                 sift_rs_colw_add(&mut *self.o.writer_ptr(), &*rows)?;
                 sift_rs_mw_written(&mut *self.win.cast());
                 let _ = self.o.next_writer(false)?;
-                host_result!(sift_cpg_check_interrupts())?;
+                check_interrupts()?;
             }
             Ok(())
         }

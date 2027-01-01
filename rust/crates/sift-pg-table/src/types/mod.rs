@@ -26,7 +26,7 @@ pub use root::*;
 #[cfg(feature = "host-pg")]
 pub use scan_layout::*;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_rel_oid};
+pub use sift_pg_col::pg_prim::sift_cpg_mcxt_current;
 pub use storage::*;
 #[cfg(feature = "host-pg")]
 pub use sys::*;

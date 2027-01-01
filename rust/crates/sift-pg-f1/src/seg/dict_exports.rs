@@ -35,11 +35,7 @@ pub(super) fn dict_peek_or_look(seg: Segment<'_>, col: c_int) -> Result<DictPeek
         return Ok(DictPeekResult::Cached(dict));
     }
     // SAFETY: a cache hit pins the dictionary while the segment is open.
-    let cached = unsafe {
-        sift_cseg_dict_peek(core::ptr::from_ref(seg.record()).cast_mut().cast(), col)
-            .cast::<Cell<SiftCDictC>>()
-            .as_ref()
-    };
+    let cached = unsafe { sift_cseg_dict_peek(seg.record(), col) };
     if let Some(dict) = cached {
         seg.change_leaf(col, |leaf| leaf.dict = Some(dict));
         return Ok(DictPeekResult::Cached(dict));

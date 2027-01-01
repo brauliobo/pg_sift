@@ -23,6 +23,7 @@ pub use crate::am::index_maintenance::{
 };
 pub use crate::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 use crate::leaves::access;
+use crate::pg_prim::text_datum_bytes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{SiftColFormatOps, SiftColOptions};
@@ -31,22 +32,18 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::table_close;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::table_open;
 use sift_pg_sys::pg::{IndexBuildResult, ScanKeyData};
 pub const COL_FORMAT2_MAJOR: u16 = 2;
 pub use crate::host::table::sift_r3_raise_err_try;
 pub use crate::pg_prim::sift_cpg_mcxt_create;
-pub use crate::pg_prim::sift_cpg_palloc;
-pub use crate::pg_prim::{
-    sift_cpg_arg_bool, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_cstr_to_text,
-    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_close,
-    sift_cpg_rel_kind, sift_cpg_rel_must_exist, sift_cpg_rel_name, sift_cpg_rel_nblocks, sift_cpg_rel_oid,
-    sift_cpg_rel_open, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close,
-    sift_cpg_table_open,
-};
+pub use crate::pg_prim::{sift_cpg_arg_cstr, sift_cpg_rel_must_exist, sift_cpg_result_row, sift_cpg_srf_put};
 #[inline]
 pub(crate) fn create_cur_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     host_out(ptr::null_mut(), |o, eb| unsafe {
-        sift_cpg_mcxt_create(sift_cpg_mcxt_current(), name.as_ptr(), true, o, eb)
+        sift_cpg_mcxt_create(sift_cpg_mcxt_current().as_ref(), name.as_ptr(), true, o, eb)
     })
 }
 pub use sift_pg_base::pg::mcxt::{mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch};
@@ -136,7 +133,7 @@ pub unsafe fn put_backend_cache_stats(fcinfo: &HostCallInfo) -> Result<(), SiftE
             ];
             let nulls = [false, false, counts.is_none(), counts.is_none(), false, used.is_none(), false, true];
             let rsi = access::sift_cm_call_info(fcinfo.as_ptr().cast(), 0).result_info;
-            host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))?;
+            sift_cpg_srf_put(&*rsi.cast(), &vals, &nulls)?;
         }
         Ok(())
     }
@@ -148,8 +145,7 @@ pub unsafe fn sift_r3_shm_put_row(
     reason: Option<&[u8]>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let text =
-            |s: &[u8]| host_out(0usize, |out, eb| sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as i32, out, eb));
+        let text = |s: &[u8]| text_datum_bytes(s);
         let mut vals = [0usize; 8];
         let nulls = [false, true, size.is_none(), true, true, true, false, reason.is_none()];
         vals[0] = text(name)?;
@@ -159,7 +155,7 @@ pub unsafe fn sift_r3_shm_put_row(
             vals[7] = text(reason)?;
         }
         let rsi = access::sift_cm_call_info(fcinfo.as_ptr().cast(), 0).result_info;
-        host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))
+        sift_cpg_srf_put(&*rsi.cast(), &vals, &nulls)
     }
 }
 pub fn sift_r3_proj_filter_served_pg(
@@ -225,9 +221,9 @@ pub fn sift_r3_ix_att_pos_pg(ix: &sift_abi::HostRel, att: i16) -> Result<c_int, 
 pub unsafe fn sift_r3_col_format1_only_try(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let hoid = cm_rel_info(index.as_ptr()).heap_oid;
-        let heap = host_out(ptr::null_mut(), |o, eb| sift_cpg_table_open(hoid, ACCESS_SHARE_LOCK, o, eb))?;
-        let res = host_out(false, |o, eb| crate::host::table::sift_rs_conn_route_format1(heap, index.as_ptr(), o, eb));
-        sift_cpg_table_close(heap, NO_LOCK);
+        let heap = guard(|| table_open(hoid, ACCESS_SHARE_LOCK))?;
+        let res = host_out(false, |o, eb| crate::host::table::sift_rs_conn_route_format1(&*heap, index, o, eb));
+        table_close(heap, NO_LOCK);
         res
     }
 }

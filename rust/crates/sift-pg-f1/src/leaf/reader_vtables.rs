@@ -298,7 +298,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
             }
             let agg = &*spec.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>();
             agg.check_counts()?;
-            let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 parallel scan")?;
+            let cx = crate::common::allocset_create(None, c"sift f1 parallel scan")?;
             let key_scan = if let Some(rel) = index.as_ref() {
                 f1_key_scan_impl(
                     rel,

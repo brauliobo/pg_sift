@@ -84,11 +84,11 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
                     let nw = pg_leaf!(StoreColumn; n0: 13, p0: seg, p1: wt, p2: ptr::from_ref(e).cast_mut(), p3: na.p2)
                         .try_run()?;
                     if nw.u0 == 0 {
-                        sift_wt_abort(wt.cast());
+                        sift_wt_abort(&*wt.cast());
                     } else {
                         sift_log_maint(
-                            rel.as_ptr(),
-                            c"wrote the net pre-aggregates of".as_ptr(),
+                            rel,
+                            c"wrote the net pre-aggregates of",
                             start,
                             e.ndocs as i64,
                             (nw.u0 * SIFT_BLCKSZ as u64) as i64,

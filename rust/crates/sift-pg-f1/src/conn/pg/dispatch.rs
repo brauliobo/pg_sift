@@ -14,8 +14,7 @@ use core::ops::Range;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::pg::{TableRow, TableRows, guard};
-use sift_pg_sys::pg::{GetActiveSnapshot, GetLatestSnapshot, IsInParallelMode, RegisterSnapshot};
+use sift_pg_base::pg::{RegisteredSnap, TableRow, TableRows};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftConnProbeC {
@@ -61,7 +60,7 @@ pub(crate) struct SiftConnFillC {
     pub(crate) cx: *mut HostMemCtx,
     pub(crate) nconn: c_int,
     pub(crate) _pad0: u32,
-    pub(crate) snap: *mut HostSnap,
+    pub(crate) snap: Option<RegisteredSnap>,
     pub(crate) c: [FillConnC; SIFT_CONN_MAX_CONNECTIONS],
 }
 /// A parent whose changes can make the found flags of a segment stale.
@@ -95,16 +94,9 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: &mut SiftScopeFillHeadC) {
     unsafe { pg::hook(ptr::from_mut(head).cast()) };
 }
-pub(crate) unsafe fn sift_r3_scope_snap_begin() -> Result<(*mut HostSnap, bool), SiftError> {
-    // SAFETY: the backend is in a transaction, and the body owns no value.
-    Ok(guard(|| unsafe {
-        let parallel = IsInParallelMode();
-        let snapshot = if parallel { GetActiveSnapshot() } else { RegisterSnapshot(GetLatestSnapshot()) };
-        (snapshot.cast(), parallel)
-    })?)
-}
-pub(crate) unsafe fn sift_r3_scope_snap_end(snap: *mut HostSnap) -> Result<(), SiftError> {
-    pg::run(|err| unsafe { pg::raw::unregister_snapshot(snap, err) })
+/// What a scope fill reads with.
+pub(crate) fn sift_r3_scope_snap_begin() -> Result<RegisteredSnap, SiftError> {
+    RegisteredSnap::fresh()?.ok_or_else(|| SiftError::invariant("sift: a parallel scope fill has no active snapshot"))
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: &HostSnap) -> u32 {
@@ -265,7 +257,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run<'a>(
     unsafe {
         let scan = McxtRef::from_raw(sift_pg_base::pg::mcxt_current()).boxed(conn_probe_open_rs(probe)?)?;
         if let Some(km) = km {
-            sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(km.as_ptr()))?
+            sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(&mut *km.as_ptr()))?
         }
         Ok(scan)
     }
@@ -290,7 +282,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_close_run(
 ) -> Result<(), SiftError> {
     unsafe {
         if let Some(km) = km {
-            sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(km.as_ptr()))?;
+            sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(&mut *km.as_ptr()))?;
         }
         conn_probe_close_rs(&mut run)
     }

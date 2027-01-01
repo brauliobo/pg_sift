@@ -182,7 +182,7 @@ unsafe fn add_leaf(
     l
 }
 pub unsafe fn sift_rs_col_shred_create_for(
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     desc: *const sift_abi::PgTupleDesc,
     natts: c_int,
     paths: *const c_char,
@@ -190,33 +190,33 @@ pub unsafe fn sift_rs_col_shred_create_for(
     bad_key_cap: usize,
 ) -> Result<*mut SiftColShredAdapter, sift_host::SiftError> {
     unsafe {
-        let a_ptr = crate::root::filter::host_alloc_typed::<SiftColShredAdapter>(mcxt, 1, true);
+        let a_ptr = crate::root::filter::host_alloc_typed::<SiftColShredAdapter>(mcxt.as_ptr(), 1, true);
         if a_ptr.is_null() {
             return Ok(ptr::null_mut());
         }
         let natts_u = natts.max(0) as usize;
-        let attr_ptr = crate::root::filter::host_alloc_typed::<ShredAttr>(mcxt, natts_u + 1, true);
+        let attr_ptr = crate::root::filter::host_alloc_typed::<ShredAttr>(mcxt.as_ptr(), natts_u + 1, true);
         if attr_ptr.is_null() {
             return Ok(ptr::null_mut());
         }
         let a = &mut *a_ptr;
         a.natts = natts;
-        a.mcxt = mcxt;
+        a.mcxt = mcxt.as_ptr();
         a.attr = attr_ptr;
         for i in 1..=natts_u {
             if let Some((name, is_array)) = sift_flip7_jsonb_desc_attr_info(&*desc, i as c_int) {
                 let name_bytes = name.to_bytes();
                 let at = &mut *a.attr.add(i);
-                at.name = host_strdup_bytes(mcxt, name_bytes);
+                at.name = host_strdup_bytes(mcxt.as_ptr(), name_bytes);
                 at.attno = i as c_int;
                 at.array = is_array;
             }
         }
-        let cleaned = take_image_marks(mcxt, paths, a.attr, natts);
+        let cleaned = take_image_marks(mcxt.as_ptr(), paths, a.attr, natts);
         if cleaned.is_null() {
             return Ok(ptr::null_mut());
         }
-        let spec = sift_flip7_jsonb_spec_parse(McxtRef::from_raw(mcxt), CStr::from_ptr(cleaned))?;
+        let spec = sift_flip7_jsonb_spec_parse(McxtRef::from_raw(mcxt.as_ptr()), CStr::from_ptr(cleaned))?;
         a.spec = ptr::from_ref(spec.raw).cast_mut().cast();
         let (ncols, ngroups) = (spec.cols.len(), spec.groups().len());
         if ngroups < 1 {
@@ -224,7 +224,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         }
         let per_attr = ncols + ngroups * 2 + 2;
         for i in 1..=natts_u {
-            let lp = host_alloc_in(mcxt, per_attr * size_of::<ShredLeaf>(), align_of::<ShredLeaf>(), true)
+            let lp = host_alloc_in(mcxt.as_ptr(), per_attr * size_of::<ShredLeaf>(), align_of::<ShredLeaf>(), true)
                 .cast::<ShredLeaf>();
             (*a.attr.add(i)).leaf = lp;
         }
@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
                         return Ok(ptr::null_mut());
                     }
                 };
-                let path = host_strdup_bytes(mcxt, sift_pg_base::cstr::cstr_bytes(ci.name));
+                let path = host_strdup_bytes(mcxt.as_ptr(), sift_pg_base::cstr::cstr_bytes(ci.name));
                 let l = add_leaf(&mut *a.attr.add(idx), LeafKind::RootCol, -1, SIFT_COLK_SCALAR, path, c, 0);
                 let (store, ctype) = leaf_type(ci.ty);
                 l.def.store = store;
@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
             let at = &mut *a.attr.add(idx);
             let gid = at.n as i16;
             let gname_bytes = sift_pg_base::cstr::cstr_bytes(gi.name);
-            let gpath = host_strdup_bytes(mcxt, gname_bytes);
+            let gpath = host_strdup_bytes(mcxt.as_ptr(), gname_bytes);
             let gl = add_leaf(at, LeafKind::Group, -1, SIFT_COLK_GROUP, gpath, -1, g);
             gl.def.store = SIFT_COLS_INT;
             gl.def.col_type = SIFT_COLT_INT8;
@@ -275,14 +275,14 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 let mut kbuf = Vec::with_capacity(gname_bytes.len() + 4);
                 kbuf.extend_from_slice(gname_bytes);
                 kbuf.extend_from_slice(b"#key");
-                let kpath = host_strdup_bytes(mcxt, &kbuf);
+                let kpath = host_strdup_bytes(mcxt.as_ptr(), &kbuf);
                 let kl = add_leaf(at, LeafKind::MapKey, gid, SIFT_COLK_SCALAR, kpath, -1, g);
                 kl.def.store = SIFT_COLS_STR;
                 kl.def.col_type = SIFT_COLT_TEXT;
             }
             for &c in spec.group_cols(g as usize) {
                 let ci = &spec.cols[c as usize];
-                let cpath = host_strdup_bytes(mcxt, sift_pg_base::cstr::cstr_bytes(ci.name));
+                let cpath = host_strdup_bytes(mcxt.as_ptr(), sift_pg_base::cstr::cstr_bytes(ci.name));
                 let cl = add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g);
                 let (store, ctype) = leaf_type(ci.ty);
                 cl.def.store = store;
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
     isnull: *const bool,
     row: *mut SiftColRow,
     first: *const c_int,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     rc: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -432,7 +432,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                 .cast();
         }
         let sh = &mut *a.sh.cast::<CSiftShred>();
-        let cx = McxtRef::from_raw(mcxt);
+        let cx = McxtRef::from_raw(mcxt.as_ptr());
         let natts_u = a.natts.max(0) as usize;
         let attrs = sift_pg_base::guard::opt_slice(a.attr, natts_u + 1);
         let isnull_s = sift_pg_base::guard::opt_slice(isnull, natts_u);
@@ -479,7 +479,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             }
                             let alloc_n = (n as usize).max(1);
                             let e_ptr = host_alloc_in(
-                                mcxt,
+                                mcxt.as_ptr(),
                                 alloc_n * size_of::<SiftColValue>(),
                                 align_of::<SiftColValue>(),
                                 true,

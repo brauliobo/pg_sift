@@ -1,5 +1,5 @@
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_cpg_table_open, sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_r3_raise_err_try,
 };
 use crate::leaves::access;
 use crate::pg_rs_call_out;
@@ -20,8 +20,12 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::table_close;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::table_open;
+use sift_pg_sys::pg::pfree;
 pub unsafe fn th_tracks_addresses(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let ops = cm_col_ops(index)?;
@@ -80,7 +84,7 @@ pub fn th_depend_index(trigger: u32, legacy: bool) -> Result<u32, SiftError> {
             Ok(())
         })();
         if !arr.is_null() {
-            crate::am::relation_access::sift_cpg_pfree(arr.cast());
+            pfree(arr.cast());
         }
         res.map(|()| found)
     }
@@ -91,9 +95,9 @@ pub unsafe fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_clea
         if c_res == 0 {
             return Ok(0);
         }
-        let hrel = host_out(ptr::null_mut(), |out, eb| sift_cpg_table_open(c_res as u32, ACCESS_SHARE_LOCK, out, eb))?;
+        let hrel = guard(|| table_open(c_res as u32, ACCESS_SHARE_LOCK))?;
         let res = crate::common::rel_index_oids(&*hrel);
-        crate::am::relation_access::sift_cpg_table_close(hrel, ACCESS_SHARE_LOCK);
+        table_close(hrel, ACCESS_SHARE_LOCK);
         let oids = res?;
         let mut origin = 0u32;
         let loop_res = (|| -> Result<(), SiftError> {
@@ -196,7 +200,7 @@ pub unsafe extern "C" fn sift_col_hear_plan(
             let plan = sift_rs_col_hear_plan(&*heap, &*index, &values)?;
             out.bad = plan.bad;
             for w in plan.make {
-                let p = crate::pg_prim::palloc_cur_res::<CHearWant>(1, false)?;
+                let p = crate::common::palloc_array::<CHearWant>(1, false)?;
                 p.write(w);
                 host_result!(sift_r3_th_list_append_ptr(out.make, p.cast(), false, &mut out.make))?;
             }

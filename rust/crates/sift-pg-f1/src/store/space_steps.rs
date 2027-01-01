@@ -130,7 +130,7 @@ fn publish(
 }
 fn log_space_step(rel: &HostRel, what: &CStr, start: i64, entry: &CSiftSegEntry, fresh: &CSiftSegEntry) {
     unsafe {
-        sift_log_maint(rel.as_ptr(), what.as_ptr(), start, entry.ndocs as i64, fresh.bytes as i64);
+        sift_log_maint(rel, what, start, entry.ndocs as i64, fresh.bytes as i64);
     }
 }
 

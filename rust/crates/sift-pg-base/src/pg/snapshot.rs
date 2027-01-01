@@ -28,6 +28,12 @@ impl SnapFields for HostSnap {
     }
 }
 
+/// The active snapshot, `None` without one: `GetActiveSnapshot` alone reads through a null entry then.
+pub fn active_snapshot() -> Result<Option<NonNull<HostSnap>>, PgError> {
+    // SAFETY: both functions only read the state of this backend.
+    guard(|| unsafe { pg::ActiveSnapshotSet().then(|| NonNull::new(pg::GetActiveSnapshot().cast())).flatten() })
+}
+
 /// A snapshot that this value registered. Drop gives it back.
 ///
 /// It belongs to the current transaction, like [`OpenRel`](super::OpenRel).

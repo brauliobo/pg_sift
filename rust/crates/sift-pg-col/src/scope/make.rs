@@ -1,4 +1,3 @@
-use crate::pg_prim::sift_cpg_pfree;
 use crate::{
     host::f2::sift_rs_f2b_group_journals_by_heap, host::f2::sift_rs_f2b_managed_journal_comment,
     host::f2::sift_rs_f2b_pending_journal_clear, host::f2::sift_rs_f2b_pending_journal_has,
@@ -12,6 +11,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
+use sift_pg_sys::pg::pfree;
 use sift_scope_plan::scan_routing::hop_journal_attrs;
 const MANAGED_MEMO_N: usize = 8;
 use crate::abi::consts::SIFT_JOURNAL_EMPTY;
@@ -170,7 +170,7 @@ pub fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
     let made: Vec<u32> =
         if n > 0 && !ptr.is_null() { unsafe { sift_pg_base::guard::opt_slice(ptr, n) }.to_vec() } else { Vec::new() };
     if !ptr.is_null() {
-        unsafe { sift_cpg_pfree(ptr.cast()) };
+        unsafe { pfree(ptr.cast()) };
     }
     for index in made {
         unsafe { super::host_b2::journal_drop_one(u64::from(index)) }?;
@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
         }
         let nu = n as usize;
         let raw_vec = sift_pg_base::guard::opt_slice(raw, nu).to_vec();
-        sift_cpg_pfree(raw.cast());
+        pfree(raw.cast());
         let mut heaps = vec![0u32; nu];
         for (i, &oid) in raw_vec.iter().enumerate() {
             heaps[i] = super::ffi::sift_sc_index_heap(oid, false)?;

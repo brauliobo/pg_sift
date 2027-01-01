@@ -1,7 +1,6 @@
 use crate::abi::F1SchemaView;
 use crate::abi::bm::SIFT_COL_FORMAT_EXCEPT;
 use crate::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
-use crate::col::pg_prim::sift_cpg_rel_name;
 use crate::core::SIFT_COLZ_OVERFLOW;
 use crate::guard::opt_slice;
 use crate::pagg::read::{decode_dim, element_range};
@@ -25,13 +24,12 @@ use core::ptr;
 use sift_abi::varint::get_varint_upto;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
 fn corrupt_cube(seg: Segment<'_>, u: u32) -> SiftError {
     // SAFETY: `seg` is an open `SiftColSegmentC` with a live index relation.
     let (name, seg_gen) = unsafe {
-        let nm = sift_cpg_rel_name(seg.index);
-        let s =
-            if nm.is_null() { "?" } else { core::str::from_utf8(sift_pg_base::cstr::cstr_bytes(nm)).unwrap_or("?") };
+        let s = (*seg.index).name();
         let _ = seg_direct_status(seg.record(), SiftStatus::ErrCorruptIndex);
         (s, seg.entry.seg_gen)
     };

@@ -1,6 +1,5 @@
 crate::agg_plan_hooks! {
     f1: F1Hooks;
-    [unsafe ] unsafe fn pg_alloc_u8(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, sift_host::SiftError>;
     [unsafe] unsafe fn sift_conn_keys_free(k: *mut sift_abi::handles::SiftConnKeys);
     [] safe fn sift_conn_why_name(why: core::ffi::c_int) -> *const core::ffi::c_char;
     [unsafe ] unsafe fn sift_conn_probe_batch(p: *mut core::ffi::c_void, keys: *const i64, nulls: *const u64, nrows: u32, one: *mut bool);

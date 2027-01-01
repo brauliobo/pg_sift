@@ -12,7 +12,7 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_ROWS, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SETS,
     SIFT_COL_FORMAT_SUPER, SIFT_COL_FORMAT_TAGS, SIFT_COL_FORMAT_WIDE, SIFT_COLD_SCOPE, SIFT_COLK_GROUP,
     SIFT_COLK_SCALAR, SIFT_ESET_ROWS, SIFT_PAGG_SCOPE_DIM_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColFillC,
-    SiftColSBRefC, VersUnitC, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    SiftColSBRefC, VersUnitC, sift_r3_si_init, sift_r3_sw_write,
 };
 use crate::common::{align8_u64, corrupt_err, err_from_buf, status_from_u32, zero_si};
 use crate::core::batch_copy::sift_cbatch_kinds_exact;
@@ -26,6 +26,7 @@ use crate::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
 pub(crate) use crate::seg::prune::PAGG_ECUBE_MINOR;
 use crate::seg_write::add::{segw_add_preagg, segw_add_vers};
 pub(crate) use crate::seg_write::finish::{segw_mirror, segw_write_mirrored};
+use crate::seg_write::types::sift_colw_bytes;
 use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SiftColSchema};
 use crate::table::col::dict::sift_rs_cdict_intern;
 use crate::table::col::gorder::StringInfoDataC;
@@ -328,7 +329,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         }
         segw_add_vers(w, b)?;
         segw_sw_pad8(&mut *w.sw)?;
-        let off = sift_sw_tell(w.sw.cast());
+        let off = sift_colw_bytes(w);
         sift_r3_sw_write(&mut *w.sw, crate::guard::opt_slice(w.buf.data.byte_add(start).cast(), unit_len))?;
         opt_slice_mut(w.sbdir, w.capsb as usize)[w.nsb as usize] =
             SiftColSBRefC { id: b.sb, nrows: b.nrows, off, rank_base: w.rows, len: unit_len as u32, pad: 0 };

@@ -34,12 +34,6 @@ SiftStatus sift_cpg_ereport_msg(int elevel, const char *msg, const char *detail,
 SiftStatus sift_cpg_store_new_gen(Relation index, uint64 *out, SiftErrBuf *err) { CF_TRY(err, *out = sift_store_new_gen(index)); }
 SiftStatus sift_cpg_store_imm_extents(Relation index, const SiftSegEntry *e, int *next_out, SiftExtent **out, SiftErrBuf *err) { CF_TRY(err, *out = sift_store_immutable_extents(index, e, next_out)); }
 SiftStatus sift_cpg_wt_release(SiftWriteTarget *wt, SiftExtent *rel, int nrel, SiftErrBuf *err) { CF_TRY(err, sift_wt_release(wt, rel, nrel)); }
-void sift_cpg_buffile_tell(BufFile *f, int *fileno, int64 *off) {
-	off_t o = 0;
-	BufFileTell(f, fileno, &o);
-	*off = (int64)o;
-}
-SiftStatus sift_cpg_buffile_read_maybe_eof(BufFile *f, void *dst, Size len, bool eof_ok, Size *got_out, SiftErrBuf *err) { CF_TRY(err, *got_out = BufFileReadMaybeEOF(f, dst, len, eof_ok)); }
 SiftStatus sift_cpg_mcxt_register_drop(MemoryContext cx, void *ptr, void (*drop_fn)(void *), void **slot_out, SiftErrBuf *err) {
 	CF_TRY(err,
 		SiftRsOwned *slot = sift_rs_own(cx ? cx : CurrentMemoryContext, ptr, drop_fn);
@@ -50,29 +44,11 @@ void sift_cpg_mcxt_disarm_drop(void *slot) {
 	if (slot != NULL)
 		((SiftRsOwned *) slot)->ptr = NULL;
 }
-SiftStatus sift_cpg_lock_page(Relation rel, BlockNumber blk, LOCKMODE mode, SiftErrBuf *err) {
-	CF_TRY(err, LockPage(rel, blk, mode));
-}
-SiftStatus sift_cpg_srf_put(ReturnSetInfo *rsi, const Datum *vals, const bool *nulls, SiftErrBuf *err) { CF_TRY(err, tuplestore_putvalues(rsi->setResult, rsi->setDesc, (Datum *)vals, (bool *)nulls)); }
 SiftStatus sift_cpg_tuple_form_datum(FunctionCallInfo fcinfo, const Datum *vals, const bool *nulls, Datum *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		TupleDesc td;
 		SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &td) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 		*out = HeapTupleGetDatum(heap_form_tuple(td, (Datum *)vals, (bool *)nulls));
 	); }
-bool sift_cpg_arg_isnull(FunctionCallInfo fcinfo, int i) { return PG_ARGISNULL(i); }
-Oid sift_cpg_arg_oid(FunctionCallInfo fcinfo, int i) { return PG_GETARG_OID(i); }
-int32 sift_cpg_arg_i32(FunctionCallInfo fcinfo, int i) { return PG_GETARG_INT32(i); }
-int64 sift_cpg_arg_i64(FunctionCallInfo fcinfo, int i) { return PG_GETARG_INT64(i); }
-bool sift_cpg_arg_bool(FunctionCallInfo fcinfo, int i) { return PG_GETARG_BOOL(i); }
-double sift_cpg_arg_f64(FunctionCallInfo fcinfo, int i) { return PG_GETARG_FLOAT8(i); }
-SiftStatus sift_cpg_arg_cstr(FunctionCallInfo fcinfo, int i, char **out, SiftErrBuf *err) { CF_TRY(err, *out = text_to_cstring(PG_GETARG_TEXT_PP(i))); }
-SiftStatus sift_cpg_arg_text(FunctionCallInfo fcinfo, int i, const char **ptr_out, uint32 *len_out, SiftErrBuf *err) {
-	CF_TRY(err,
-		text *t = PG_GETARG_TEXT_PP(i);
-		*ptr_out = VARDATA_ANY(t);
-		*len_out = (uint32)VARSIZE_ANY_EXHDR(t);
-	); }
-SiftStatus sift_cpg_get_attname(Oid relid, AttrNumber att, char **out, SiftErrBuf *err) { CF_TRY(err, *out = get_attname(relid, att, false)); }
 SiftStatus sift_cpg_rel_must_exist(Oid oid, Oid *out, SiftErrBuf *err) { CF_TRY(err, *out = sift_rel_must_exist(oid)); }
 SiftStatus sift_cpg_col_open_index(Oid oid, LOCKMODE mode, Relation *out, SiftErrBuf *err) {
 	CF_TRY(err, *out = sift_col_open_index(oid, mode));
@@ -83,7 +59,6 @@ SiftStatus sift_cpg_maint_lock(Relation rel, bool wait, bool *out, SiftErrBuf *e
 			*out = got;
 	); }
 SiftStatus sift_cpg_maint_unlock(Relation rel, SiftErrBuf *err) { CF_TRY(err, sift_maint_unlock(rel)); }
-SiftStatus sift_cpg_xact_snap(Snapshot *out, SiftErrBuf *err) { CF_TRY(err, *out = GetTransactionSnapshot()); }
 SiftStatus sift_cpg_dir_read(Relation rel, SiftDirSnapshot **snap_out, SiftSegEntry **segs_out, int *nsegs_out, uint64 *ver_out, SiftMetaPageData **meta_out, SiftErrBuf *err) {
 	CF_TRY(err,
 		SiftDirSnapshot *s = sift_dir_read(rel);
@@ -103,7 +78,6 @@ void sift_cpg_dir_free(SiftDirSnapshot *snap) {
 		sift_dir_free(snap);
 }
 SiftStatus sift_cpg_result_row(FunctionCallInfo fcinfo, const Datum *vals, const bool *nulls, Datum *out, SiftErrBuf *err) { CF_TRY(err, *out = sift_result_row(fcinfo, (Datum *)vals, (bool *)nulls)); }
-TransactionId sift_cpg_arg_xid(FunctionCallInfo fcinfo, int i) { return PG_GETARG_TRANSACTIONID(i); }
 void sift_cpg_arg_tid(FunctionCallInfo fcinfo, int i, uint32 *blk, uint16 *off) {
 	ItemPointer tid = PG_GETARG_ITEMPOINTER(i);
 	*blk = ItemPointerGetBlockNumber(tid);

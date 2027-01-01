@@ -153,9 +153,6 @@ pub const fn tid_to_key(blk: u32, off: u16) -> u64 {
     ((blk as u64) << 16) | (off as u64)
 }
 pub use crate::col::am::tramps_c::sift_col_track_ctid;
-pub use crate::col::pg_prim::{
-    sift_cpg_rel_indrelid as sift_r3_trk_index_heapoid, sift_cpg_rel_oid as sift_r3_trk_relid,
-};
 pub use crate::root::rowkey::sift_col_track_on;
 unsafe extern "C" {
     fn sift_col_f1_unpack_trigger(fcinfo: &HostCallInfo, ev: &mut TrackTriggerEventC);

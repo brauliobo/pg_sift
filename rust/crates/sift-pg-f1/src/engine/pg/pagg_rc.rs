@@ -32,6 +32,7 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TI
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ERRCODE_NULL_NOT_ALLOWED;
+use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -125,7 +126,7 @@ pub(crate) fn w128_numeric(value: crate::core::wide::SiftW128C, scale: c_int) ->
 unsafe fn unit_preaggs(fcinfo: &sift_abi::HostCallInfo, hist: bool) -> Result<(), SiftError> {
     let (func, column) = if hist { ("sift.col_unit_hist", "dim") } else { ("sift.col_unit_agg", "leaf") };
     for (argno, name) in [(0, "index"), (1, column)] {
-        if unsafe { crate::col::pg_prim::sift_cpg_arg_isnull(fcinfo.as_ptr(), argno) } {
+        if fcinfo.args().is_null(argno) {
             return pg_error(
                 ERRCODE_NULL_NOT_ALLOWED,
                 &format!("{func}: the argument {name} must not be NULL"),

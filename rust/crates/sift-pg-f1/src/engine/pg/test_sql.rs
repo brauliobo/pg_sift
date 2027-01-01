@@ -6,7 +6,7 @@ use crate::abi::pg_req::{
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC};
 use crate::amscan::key_to_tid_d;
-use crate::col::pg_prim::sift_cpg_active_snap;
+use crate::col::pg_prim::sift_cpg_srf_put;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::DEFAULT_COLLATION;
 use crate::engine::misc_orch::page_masks;
@@ -26,23 +26,21 @@ use sift_abi::agg::SVEC_I32;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{INT4OID, INT8OID, TEXTOID};
-use sift_abi::{HostRel, HostSnap, SiftErrBuf};
+use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, require_cb};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::{ActiveSnapshotSet, GetActiveSnapshot};
 use sift_pg_base::pg::{LockMode, OpenRel, TableRel};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::ReturnSetInfo;
 fn active_snap(_call: &sift_abi::HostCallInfo) -> Result<Option<&HostSnap>, SiftError> {
-    let mut snap = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_cpg_active_snap(&mut snap, &mut eb) };
-    crate::common::check_host_st(st, &eb)?;
-    Ok(unsafe { snap.as_ref() })
+    Ok(unsafe { guard(|| ActiveSnapshotSet().then(|| &*GetActiveSnapshot())) }?)
 }
 fn test_ops_of(relid: u32, is_table: bool) -> Result<&'static CSiftStoreOps, SiftError> {
     unsafe {
@@ -221,7 +219,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                                 .try_run()?;
                         vals[1] = ro2.u64s_1 as usize;
                     }
-                    put_row(rsi, &vals, &nulls)?;
+                    sift_cpg_srf_put(rsi, &vals, &nulls)?;
                 }
                 Ok(())
             })();
@@ -356,7 +354,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                     slot += 1;
                 }
                 out_v[3] = vals[nkeys as usize];
-                put_row(rsi, &out_v, &out_n)?;
+                sift_cpg_srf_put(rsi, &out_v, &out_n)?;
             }
             Ok(())
         })
@@ -429,7 +427,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
                     let v0 = ptr::read_unaligned(v0_data.add(r)) as u32 as usize;
                     let vals = [v0, val];
                     let nulls = [false, isnull];
-                    put_row(rsi, &vals, &nulls)?;
+                    sift_cpg_srf_put(rsi, &vals, &nulls)?;
                 }
             }
             Ok(())
@@ -453,15 +451,6 @@ pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut sift_abi::HostCallI
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe { pg_global::result_out(0usize, |out| sift_rs_f1_ext_test_sql(3, &*fcinfo, out)) }
-}
-unsafe fn put_row<const N: usize>(
-    rsi: &mut ReturnSetInfo,
-    vals: &[usize; N],
-    nulls: &[bool; N],
-) -> Result<(), SiftError> {
-    let mut eb2 = SiftErrBuf::default();
-    let st = unsafe { crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), &mut eb2) };
-    crate::common::check_host_st(st, &eb2)
 }
 unsafe fn heap_attribute(rel: &HostRel, is_table: bool, att: c_int) -> Result<i16, SiftError> {
     unsafe {

@@ -134,7 +134,7 @@ pub unsafe fn sift_scope_floor_raise(
 pub(crate) fn create_temp_mcxt(name: &'static core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         let cur = sift_r3_mcxt_current();
-        crate::common::allocset_create(cur, name)
+        crate::common::allocset_create(cur.as_ref(), name)
     }
 }
 pub(crate) fn with_switched_mcxt<T>(

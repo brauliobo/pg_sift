@@ -69,7 +69,7 @@ pub(super) unsafe fn stale_scopes(idx: &sift_abi::HostRel) -> Result<Option<(usi
         let info = cm_rel_info(idx.as_ptr());
         let mut rel_p = info.cache;
         if rel_p.is_null() {
-            rel_p = host_out(ptr::null_mut(), |o, eb| sift_rs_col_build_rel(idx.as_ptr(), info.index_context, o, eb))?;
+            rel_p = host_out(ptr::null_mut(), |o, eb| sift_rs_col_build_rel(idx, &*info.index_context, o, eb))?;
             access::sift_cm_set_cache(idx.as_ptr().cast(), rel_p);
         }
         let nscope = (*(rel_p.cast::<CSiftColRel>())).nscope;
@@ -89,7 +89,7 @@ pub(super) unsafe fn dir_summary(idx: &sift_abi::HostRel, arg_count: i64, mask: 
         let nsc = arg_count as i32;
         let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
             (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-        host_result!(sift_cpg_dir_read(idx.as_ptr().cast(), &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
+        host_result!(sift_cpg_dir_read(&idx, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
         let res = (|| -> Result<DirSummary, SiftError> {
             let seg_slice = sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize);
             let (mut paid, mut rows, mut entries, mut ecol, mut stored) = (0u64, 0u64, 0u64, 0.0f64, false);
@@ -124,14 +124,7 @@ pub(super) fn scope_floor_get(
     unsafe {
         let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
             (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-        host_result!(sift_cpg_dir_read(
-            arg_index.as_ptr().cast(),
-            &mut snap,
-            &mut segs,
-            &mut nsegs,
-            &mut ver,
-            &mut meta,
-        ))?;
+        host_result!(sift_cpg_dir_read(&arg_index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
         let mut stamps = super::journal::ScopeStamps::default();
         ffi::sift_sc_floor(meta.cast(), scope, stamps.as_mut_ptr().cast());
         sift_cpg_dir_free(snap.cast());
@@ -172,7 +165,7 @@ pub(super) unsafe fn journal_make_lock_check(
         let (m, k) = sc_attnames2(rel, arg_member as i16, arg_key as i16)?;
         let owner = host_out(false, |o, eb| ffi::sift_sc_owner(relid, o, eb))?;
         if !owner {
-            let js = jstmt_str(rel, m, k, false)?;
+            let js = jstmt_str(rel, &m, &k, false)?;
             let rname = rel.name();
             let msg = sift_pg_base::cstr::cstring_lossy(format!(
                 "scope \"{kn}\": \"{rname}\" has no sift_col index that journals its changes, and this role cannot make one: it does not own the table"
@@ -196,8 +189,8 @@ pub(super) unsafe fn journal_make_build_and_finish(
 ) -> Result<u32, SiftError> {
     unsafe {
         let (m, k) = sc_attnames2(rel, arg_member as i16, arg_key as i16)?;
-        let js_plain = jstmt_str(rel, m, k, false)?;
-        let js_conc = jstmt_str(rel, m, k, true)?;
+        let js_plain = jstmt_str(rel, &m, &k, false)?;
+        let js_conc = jstmt_str(rel, &m, &k, true)?;
         let js_plain_c = sift_pg_base::cstr::cstring_lossy(js_plain);
         let journal_name = host_out(ptr::null_mut(), |o, eb| {
             ffi::sift_sc_journal_name(rel.as_ptr().cast(), m.as_ptr(), k.as_ptr(), o, eb)

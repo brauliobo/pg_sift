@@ -1,8 +1,7 @@
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{
-    sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_srf_init, sift_cpg_srf_put,
-};
+use crate::col::pg_prim::init_srf;
+use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_srf_put};
 use crate::core::xstamp::SiftXStampC;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
@@ -19,6 +18,8 @@ use crate::track::orphan_queue::still_orphan_rs;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
@@ -58,7 +59,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                     let st = &mut *c.cast::<NetStepC>();
                     let cur = crate::col::pg_prim::sift_cpg_mcxt_current();
                     let seg = crate::common::host_out(ptr::null_mut(), |out, eb| {
-                        sift_rs_cseg_open(a.cast(), st.entry, cur, out, eb)
+                        sift_rs_cseg_open(&*a.cast(), st.entry, &*cur, out, eb)
                     })?;
                     let mut ne: c_int = 0;
                     let wt = sift_pg_base::pg::borrow::PgRef::from_raw(b)
@@ -238,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
                 return status;
             }
             let (scx, mut seg) = (cxc as *mut sift_abi::HostMemCtx, ptr::null_mut());
-            let s = sift_rs_cseg_open(index, e, scx, &mut seg, eb);
+            let s = sift_rs_cseg_open(&*index, e, &*scx, &mut seg, eb);
             if s != SiftStatus::Ok {
                 pg_mcxt_delete(scx);
                 return s;
@@ -350,12 +351,11 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rsi = ptr::null_mut();
-    let st = unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
+    let rsi = match unsafe { init_srf(&*fcinfo) } {
+        Ok(rows) => rows.as_ptr(),
+        Err(e) => return unsafe { sift_pg_base::guard::write_error(err, &e) },
+    };
+    let relid = unsafe { (*fcinfo).args().value::<u32>(0) };
     let (st, oc) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
     if st != SiftStatus::Ok {
         return st;
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     let CpgDirRead { snap, segs, nsegs, .. } = match unsafe { cpg_dir_read(&*index.cast()) } {
         Ok(d) => d,
         Err(e) => {
-            unsafe { sift_cpg_index_close(index.cast(), 0) };
+            unsafe { index_close(index.cast(), 0) };
             return unsafe { crate::guard::write_error(err, &e) };
         }
     };
@@ -376,15 +376,14 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
         let x = seg_xstamp_get(e);
         let vals: [usize; 3] = [e.seg_gen as usize, e.ndocs as usize, x.unwrap_or(0) as usize];
         let nulls = [false, false, x.is_none()];
-        let st = unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), err) };
-        if st != SiftStatus::Ok {
-            out_st = st;
+        if let Err(e) = unsafe { sift_cpg_srf_put(&*rsi, &vals, &nulls) } {
+            out_st = unsafe { crate::guard::write_error(err, &e) };
             break;
         }
     }
     unsafe {
         sift_cpg_dir_free(snap.cast());
-        sift_cpg_index_close(index.cast(), 0);
+        index_close(index.cast(), 0);
     }
     out_st
 }

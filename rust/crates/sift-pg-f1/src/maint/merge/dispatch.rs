@@ -204,7 +204,7 @@ pub(crate) fn begin_step() -> Result<BeginStepResult, SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let step = host_out(ptr::null_mut(), |out, eb| {
-            sift_cpg_mcxt_create(cur, c"sift col maint step".as_ptr(), true, out, eb)
+            sift_cpg_mcxt_create(cur.as_ref(), c"sift col maint step".as_ptr(), true, out, eb)
         })?;
         Ok(BeginStepResult { context: step.cast(), guard: Some(PgMcxtGuard::switch(step)) })
     }
@@ -312,7 +312,7 @@ pub(crate) struct AllocateResult {
 }
 pub(crate) fn allocate_copy(source: &[u8]) -> Result<Ptr, SiftError> {
     unsafe {
-        let cp = crate::common::pg_alloc_aligned(ptr::null_mut(), source.len(), 8, false)?;
+        let cp = crate::common::pg_alloc_aligned(None, source.len(), 8, false)?;
         sift_pg_base::guard::copy_opt(source.as_ptr(), cp, source.len());
         Ok(cp.cast())
     }
@@ -320,15 +320,10 @@ pub(crate) fn allocate_copy(source: &[u8]) -> Result<Ptr, SiftError> {
 pub(crate) fn allocate_context(name: &CStr, bytes: u64, track: bool) -> Result<AllocateResult, SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
-        let cx = host_out(ptr::null_mut(), |out, eb| sift_cpg_mcxt_create(cur, name.as_ptr(), true, out, eb))?;
+        let cx = host_out(ptr::null_mut(), |out, eb| sift_cpg_mcxt_create(cur.as_ref(), name.as_ptr(), true, out, eb))?;
         let tracker = if track {
-            let mt = crate::common::pg_alloc_aligned(
-                ptr::null_mut(),
-                size_of::<crate::abi::bm::SiftMemTrackerC>(),
-                8,
-                true,
-            )?
-            .cast();
+            let mt =
+                crate::common::pg_alloc_aligned(None, size_of::<crate::abi::bm::SiftMemTrackerC>(), 8, true)?.cast();
             pg_mem_init_sub(&mut *mt, c"col_rewrite", sift_pg_base::pg::context(cx), bytes as usize)?;
             mt.cast()
         } else {

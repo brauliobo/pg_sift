@@ -3,10 +3,7 @@ pub(super) use crate::abi::consts::{
     ROW_EXCLUSIVE_LOCK, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
 };
 pub(super) use crate::abi::consts_shared::PG_ERROR;
-use crate::col::pg_prim::{
-    sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_now_ts, sift_cpg_rel_close, sift_cpg_rel_indrelid,
-    sift_cpg_rel_nblocks, sift_cpg_tomb_append, sift_cpg_tomb_set_chan, sift_cpg_xid_state,
-};
+use crate::col::pg_prim::{sift_cpg_tomb_append, sift_cpg_tomb_set_chan, sift_cpg_xid_state};
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::col::track::hear::{
     HearPlan, collect_hear_tables, sift_rs_col_hear_create, sift_rs_col_hear_drop_all, sift_rs_col_hear_find,
@@ -30,6 +27,12 @@ pub(super) use sift_f1_store::track_transaction_hooks_records::{
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::GetCurrentCommandId;
+use sift_pg_base::pg::externs::GetCurrentTimestamp;
+use sift_pg_base::pg::externs::relation_close;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
+use sift_pg_sys::pg::GetCurrentTransactionId;
 use std::ffi::CString;
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
 #[inline]
@@ -88,7 +91,7 @@ pub(super) fn sift_r3_trk_index_get_relation(indexoid: u32) -> Result<u32, SiftE
 }
 #[inline]
 pub(super) fn sift_r3_trk_now_us() -> i64 {
-    unsafe { sift_cpg_now_ts() }
+    GetCurrentTimestamp()
 }
 #[inline]
 pub(super) fn sift_r3_trk_naptime_ms() -> i32 {
@@ -117,7 +120,7 @@ pub(super) fn trk_log_get(
 }
 #[inline]
 pub(super) fn trk_log_set_chan(index: &HostRel, log: &HostF1Log, chan: &SiftTombChanC) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_cpg_tomb_set_chan(index.as_ptr(), log.as_ptr().cast(), ptr::from_ref(chan).cast())) }
+    unsafe { host_result!(sift_cpg_tomb_set_chan(index, &mut *log.as_ptr().cast(), &*ptr::from_ref(chan).cast())) }
 }
 pub(super) fn trk_log_read_chan(log: &HostF1Log) -> SiftTombChanC {
     let mut chan = SiftTombChanC::default();
@@ -135,9 +138,9 @@ pub(super) fn trk_hear_channel(heap: &HostRel, index: &HostRel) -> Result<[HearC
 pub(super) fn trk_baseline(index: &HostRel, heap: &HostRel, log: &HostF1Log) -> Result<(), SiftError> {
     unsafe {
         pg::run(|eb| pg::raw::track_wait(eb))?;
-        let nblocks = host_out(0u32, |o, eb| sift_cpg_rel_nblocks(heap.as_ptr(), o, eb))?;
-        let xid = host_out(0u32, |o, eb| sift_cpg_cur_xid(o, eb))?;
-        let cid = host_out(0u32, |o, eb| sift_cpg_cur_cid(true, o, eb))?;
+        let nblocks = guard(|| RelationGetNumberOfBlocksInFork(heap.as_ptr(), 0))?;
+        let xid = guard(|| GetCurrentTransactionId())?;
+        let cid = guard(|| GetCurrentCommandId(true))?;
         let mut vmbuf: i64 = 0;
         let mut offs = [0u16; 300];
         let res = (|| -> Result<(), SiftError> {
@@ -156,8 +159,8 @@ pub(super) fn trk_baseline(index: &HostRel, heap: &HostRel, log: &HostF1Log) -> 
                 for &off in &offs[..(c.0 as usize)] {
                     let key = (u64::from(blk) << 16) | u64::from(off);
                     host_result!(sift_cpg_tomb_append(
-                        index.as_ptr(),
-                        log.as_ptr().cast(),
+                        index,
+                        &mut *log.as_ptr().cast(),
                         key,
                         xid,
                         cid,
@@ -188,7 +191,7 @@ pub(super) fn trk_repack_witness(heap: &HostRel, index: &HostRel, witness: &mut 
             return Ok(());
         };
         let res = (|| -> Result<(), SiftError> {
-            if orig_r.kind() == b'i' && sift_cpg_rel_indrelid(orig_r.as_ptr()) == oheap {
+            if orig_r.kind() == b'i' && orig_r.indexed_table().unwrap_or_default() == oheap {
                 let ctid = crate::track::sift_col_track_ctid(orig_r.as_ptr());
                 let trigs = sift_rs_col_hear_find(orig_r, ctid)?;
                 let h = sift_rs_col_hear_read(oheap, orig_r, &trigs)?;
@@ -199,7 +202,7 @@ pub(super) fn trk_repack_witness(heap: &HostRel, index: &HostRel, witness: &mut 
             }
             Ok(())
         })();
-        sift_cpg_rel_close(orig_r.as_ptr(), ACCESS_SHARE_LOCK);
+        relation_close(orig_r.as_ptr(), ACCESS_SHARE_LOCK);
         res
     }
 }

@@ -208,7 +208,7 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         *g.cubeoff = 0;
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
-        g.cx = crate::common::allocset_create(w.mcxt, c"sift col key groups")?;
+        g.cx = crate::common::allocset_create(w.mcxt.as_ref(), c"sift col key groups")?;
         sift_r3_si_init(sift_pg_base::pg::context(w.mcxt), &mut g.cube)?;
         sift_r3_si_init(sift_pg_base::pg::context(w.mcxt), &mut g.sets)?;
         w.kg = Some(g);
@@ -251,7 +251,11 @@ fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC)
             .collect();
         let anycube = blobs.iter().any(|b| !b.is_empty());
         let ok = anycube
-            && sift_cpagg_super_cube(F1SchemaView::from_ptr(w.schema), &blobs, &mut *ptr::from_mut(merged).cast())?;
+            && sift_cpagg_super_cube(
+                w.schema.as_ref().map(F1SchemaView::from_ref),
+                &blobs,
+                &mut *ptr::from_mut(merged).cast(),
+            )?;
         if !ok {
             si_reset(ptr::from_mut(merged).cast());
         }
@@ -295,7 +299,7 @@ fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
 }
 fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Result<u32, SiftError> {
     unsafe {
-        let schema_view = F1SchemaView::from_ptr(w.schema);
+        let schema_view = w.schema.as_ref().map(F1SchemaView::from_ref);
         si_reset(core::ptr::from_mut(part).cast());
         let mut leaf = [0i32; SIFT_PAGG_MAX_DIMS];
         let mut n = 0usize;
@@ -382,7 +386,7 @@ fn kg_extra(
     rollup: &mut StringInfoDataC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let schema_view = F1SchemaView::from_ptr(w.schema);
+        let schema_view = w.schema.as_ref().map(F1SchemaView::from_ref);
         let mut h: SiftCHistC = FromZeros::new_zeroed();
         let cur = sift_r3_mcxt_current();
         if merged.len > 0 {

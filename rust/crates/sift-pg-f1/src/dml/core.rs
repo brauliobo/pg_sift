@@ -16,7 +16,7 @@ use crate::dml::load_ring::SIFT_ACTIVE_LOCK_BLKNO;
 use crate::dml::maint_orch::settle_rs;
 use crate::dml::vac_exec::{auto_defrag_tick, settle_async};
 use crate::host::{sift_cdict_retire, sift_extension_unlock};
-use crate::lane::lane::{sift_lane_init_header, sift_lane_init_page};
+use crate::lane::lane::{init_page, sift_lane_init_header};
 use crate::store::dir_edit::update_dir;
 use crate::store::entry::{sift_alloc_page, sift_store_new_gen};
 use crate::store::host::SIFT_DIRECTORY_BLKNO;
@@ -71,8 +71,7 @@ struct WbLink {
     header: WbufHeader,
 }
 fn init_data_page_rs(p: &mut PageBytes, vb: u32, fl: u16) {
-    // SAFETY: `p` is a writable 8 kB page buffer.
-    unsafe { sift_lane_init_page(p.as_mut_ptr(), TBL_PAGE_INIT as usize) };
+    init_page(p, TBL_PAGE_INIT as usize);
     init_data_page(p, vb, fl);
 }
 unsafe extern "C" fn link_wb_cb(c: &PageBytes, n: &mut PageBytes, h: &mut PageBytes, l: &mut WbLink) {
@@ -164,7 +163,7 @@ pub(crate) fn refresh_full(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError
         ));
     }
     // SAFETY: `rel` is open and `st.dir` is live.
-    unsafe { sift_cdict_retire(rel_ptr.cast(), st.dir_meta_ptr().cast()) };
+    unsafe { sift_cdict_retire(&*rel_ptr.cast(), &*st.dir_meta_ptr().cast()) };
     st.initialized.set(true);
     let segs_sl = st.dir_segs_copy();
     let mut new_indices = Vec::new();
@@ -330,7 +329,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 };
                 // SAFETY: `hp` and `dp` are pinned exclusive buffers registered for generic WAL.
                 unsafe {
-                    sift_lane_init_header(hp.cast(), gen_id, db_blk, 1);
+                    sift_lane_init_header(&mut *hp.cast::<sift_abi::bytes::PageBytes>(), gen_id, db_blk, 1);
                     WbufHeader::init(&mut *hp.cast(), vbase, hdr_vcap, db_blk);
                     init_data_page_rs(&mut *dp.cast(), vbase as u32, flags);
                 }

@@ -314,7 +314,7 @@ unsafe fn colb_alloc(
             let scols = r.scope_cols.add(scope as usize * crate::pagg::types::SIFT_COL_MAX_COLS);
             sift_cpagg_spec_keep(
                 &mut *r.pagg,
-                F1SchemaView::from_ptr(r.schema),
+                r.schema.as_ref().map(F1SchemaView::from_ref),
                 sift_pg_base::guard::opt_slice(scols, (&*r.schema).ncols()),
             );
             scope_leaf = *r.scope_leaf.add(scope as usize);

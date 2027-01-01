@@ -2,8 +2,8 @@ use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
 use crate::c::sift_host_check_interrupts;
-use crate::col::pg_prim::sift_cpg_cstr_to_text;
-use crate::common::{cstr_ptr_datum, host_out, put_row};
+use crate::col::pg_prim::text_datum_bytes;
+use crate::common::put_row;
 use crate::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
 use crate::leaf::pg;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -29,9 +29,7 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::sys::pg::ReturnSetInfo;
 const SIFT_COL_FORMAT_M1: u8 = 52;
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
-    host_out(0usize, |output, err| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast::<c_char>(), s.len() as i32, output, err)
-    })
+    text_datum_bytes(s.as_bytes())
 }
 /// C-ABI mirror of `SiftIndexStats` (`src/core/ffi.h`).
 #[repr(C)]
@@ -119,7 +117,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
                 continue;
             }
             put_row(
-                rsi.as_ptr(),
+                &mut *rsi.as_ptr(),
                 [
                     e.seg_gen as usize,
                     a.pages_damaged as usize,
@@ -297,7 +295,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                 v[10] = usize::from(e.format);
                 nl[10] = e.format < SIFT_COL_FORMAT_M1;
             }
-            put_row(rsi.as_ptr(), v, nl)?;
+            put_row(&mut *rsi.as_ptr(), v, nl)?;
         }
         Ok(())
     }
@@ -316,15 +314,15 @@ pub(crate) unsafe fn sift_rs_maint_leaves_emit(
         for (c, def) in defs.iter().enumerate() {
             let mut v = [0usize; 11];
             v[0] = c;
-            v[1] = cstr_ptr_datum(paths_sl[c].map_or(ptr::null(), core::ffi::CStr::as_ptr))?;
+            v[1] = text_datum_bytes(paths_sl[c].map_or(&[], core::ffi::CStr::to_bytes))?;
             v[2] = cstr_datum(if def.kind == SIFT_COLK_GROUP { "group" } else { "scalar" })?;
-            v[3] = cstr_ptr_datum(types_sl[c].map_or(ptr::null(), core::ffi::CStr::as_ptr))?;
+            v[3] = text_datum_bytes(types_sl[c].map_or(&[], core::ffi::CStr::to_bytes))?;
             for e in 0..5 {
                 v[4 + e] = ch_sl[c * 5 + e] as usize;
             }
             v[9] = by_sl[c] as usize;
             v[10] = db_sl[c] as usize;
-            put_row(rsi.as_ptr(), v, [false; 11])?;
+            put_row(&mut *rsi.as_ptr(), v, [false; 11])?;
         }
         Ok(())
     }
@@ -349,9 +347,9 @@ pub(crate) unsafe fn sift_rs_maint_extents_emit(
             sift_host::sort::sort_by_key(&mut slice[..], |r| r.start);
             for r in slice.iter() {
                 let is_free = sift_pg_base::cstr::cstr_bytes(r.what) == b"free extent";
-                let wd = cstr_ptr_datum(r.what)?;
+                let wd = text_datum_bytes(sift_pg_base::cstr::cstr_bytes(r.what))?;
                 put_row(
-                    rsi.as_ptr(),
+                    &mut *rsi.as_ptr(),
                     [wd, r.seg_gen as usize, r.start as usize, r.nblocks as usize, usize::from(r.pending)],
                     [false, r.seg_gen == 0, false, false, !is_free],
                 )?;

@@ -88,7 +88,7 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_r3_dv_mask64(
         g: *const crate::host::types::CDvGran,
-        snap: *mut sift_abi::HostSnap,
+        snap: Option<&sift_abi::HostSnap>,
         words128: *mut u64,
         out: *mut u16,
         err: *mut SiftErrBuf
@@ -98,8 +98,8 @@ host_group! { f2_store: F2StoreHost {
     raw sift_mstats_set_ndv_exact(b: *mut crate::host::types::SiftMStatsBuilder, c: i32, ndv: u32);
     #[cfg(feature = "host-pg")]
     raw resolve_identity(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
+        heap: &sift_abi::HostRel,
+        index: &sift_abi::HostRel,
         referenced_key: i16,
         inspect_header: bool
     ) -> core::result::Result<crate::host::types::CJournalIdentity, sift_host::SiftError>;
@@ -172,11 +172,11 @@ host_group! { f2_store: F2StoreHost {
     raw sift_r3_gpu_release_pin(slot_ptr: *mut c_void);
     #[cfg(feature = "host-pg")]
     fallible sift_f2d_prefetch_blocks_try(
-        rel: *mut sift_abi::HostRel,
+        rel: &sift_abi::HostRel,
         blks: *const u32,
         n: u32);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_damage_data(rel: *mut sift_abi::HostRel, part_gen: u64, err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_r3_kll_damage_data(rel: &sift_abi::HostRel, part_gen: u64, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     fallible sift_r3_kll_parse_sketch_cols(
         sketches: *const c_char,
@@ -184,7 +184,7 @@ host_group! { f2_store: F2StoreHost {
         n_out: *mut u32);
     #[cfg(feature = "host-pg")]
     fallible sift_r3_kll_resolve_index_col(
-        index: *mut sift_abi::HostRel,
+        index: &sift_abi::HostRel,
         r_ptr: *const c_void,
         c: *const sift_pg_core::kll::SiftKllSpecCol,
         typid_out: *mut u32,

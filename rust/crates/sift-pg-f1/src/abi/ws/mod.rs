@@ -17,7 +17,7 @@ pub use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 use crate::core::SiftCZoneC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::core::store_card::SiftSrcLayoutC;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColDictC;
 pub use crate::table::col::runs::SIFT_CRUN_HEAD_MAX;
 pub use crate::table::col_am::preds::{COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE};
@@ -33,7 +33,7 @@ pub use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
     SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_SHAPE,
 };
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 pub use sift_f1_store::ws_abi_consts::*;
 pub use sift_f1_store::ws_abi_types::{
     SiftAggGranCountsC, SiftF1TypeTestC, SiftSrcRollupNeedMeasC, SiftStarRangeC, SiftStoreAttC, SiftStoreStatsC,
@@ -449,25 +449,16 @@ mod plan_hooks;
 pub(crate) use array_hooks::*;
 pub use plan_hooks::*;
 impl SiftStrViewC {
+    /// A view of `bytes`, which holds the address of more than 12 of them.
     #[inline]
-    pub unsafe fn make(ptr: *const u8, len: u32) -> Self {
-        let mut sv = Self { len, prefix: [0; 4], u: [0; 8] };
-        if len == 0 || ptr.is_null() {
-            return sv;
-        }
-        let n = len as usize;
-        let p = n.min(4);
-        for i in 0..p {
-            sv.prefix[i] = unsafe { *ptr.add(i) };
-        }
-        if n <= 12 {
-            let mut tail = [0u8; 8];
-            for i in 4..n {
-                tail[i - 4] = unsafe { *ptr.add(i) };
-            }
-            sv.u = tail;
-        } else {
-            sv.u = (ptr as usize).to_ne_bytes();
+    pub fn make(bytes: &[u8]) -> Self {
+        let mut sv = Self { len: bytes.len() as u32, prefix: [0; 4], u: [0; 8] };
+        let head = bytes.len().min(4);
+        sv.prefix[..head].copy_from_slice(&bytes[..head]);
+        if bytes.len() > 12 {
+            sv.u = (bytes.as_ptr() as usize).to_ne_bytes();
+        } else if bytes.len() > 4 {
+            sv.u[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
         }
         sv
     }

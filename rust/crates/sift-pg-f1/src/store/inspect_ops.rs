@@ -9,14 +9,17 @@ use crate::store::space_relocation::{
     SIFT_API_BM25, SIFT_API_COL, SIFT_BUDGET_MAINT_MEM, SIFT_CHECK_WHOLE, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF,
     SegmentPartRow, StoreStatusRow,
 };
-use core::ffi::c_void;
+use core::ffi::{CStr, c_void};
+use core::mem::MaybeUninit;
 use sift_abi::HostRel;
+use sift_f1_store::abi_bm_abi_types::SiftMemTrackerC;
+use sift_pg_base::pg::borrow::PgSet;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 pub(crate) fn f1s_orphan_sweep_rs(index: &sift_abi::HostRel) -> Result<i64, SiftError> {
     let rel = index.as_ptr();
     let (mut seen, mut cand) = (ptr::null_mut(), ptr::null_mut());
-    crate::guard::call_host(|err| unsafe { sift_rs_r3_store_orphans(rel, &mut seen, &mut cand, err) })?;
+    crate::guard::call_host(|err| unsafe { sift_rs_r3_store_orphans(&*rel, &mut seen, &mut cand, err) })?;
     if unsafe { pg_leaf!(StoreBitmap; n0: 0, p0: cand).try_run()? }.b0 {
         return Ok(0);
     }
@@ -43,7 +46,7 @@ pub(crate) fn f1s_orphan_sweep_rs(index: &sift_abi::HostRel) -> Result<i64, Sift
             let snap = Directory::read(index)?;
             let mut ref_bms = ptr::null_mut();
             crate::guard::call_host(|err| unsafe {
-                sift_rs_r3_store_segment_blocks_since(rel, snap.0, seen, &mut ref_bms, err)
+                sift_rs_r3_store_segment_blocks_since(&*rel, snap.0, seen, &mut ref_bms, err)
             })?;
             let da = match unsafe { pg_leaf!(StoreBitmap; n0: 1, p0: cand, p1: ref_bms).try_run() } {
                 Ok(da) => da,
@@ -54,26 +57,23 @@ pub(crate) fn f1s_orphan_sweep_rs(index: &sift_abi::HostRel) -> Result<i64, Sift
                     return Err(e);
                 }
             };
-            let (cand2, nmem, mut n, mut ext) = (da.p2, da.i0, 0i32, ptr::null_mut());
+            let (cand2, nmem) = (da.p2, da.i0);
             cand = cand2;
-            let step =
-                crate::guard::call_host(|err| unsafe { sift_rs_r3_store_block_extents(cand2, &mut n, &mut ext, err) })
-                    .and_then(|()| {
-                        if n > 0 {
-                            let chg = CSiftDirChange {
-                                release: ext,
-                                nrelease: n,
-                                extra: INVALID_BUFFER,
-                                ..CSiftDirChange::default()
-                            };
-                            unsafe { try_dir_update(index, &chg) }
-                        } else {
-                            Ok(())
-                        }
-                    });
+            let set = unsafe { PgSet::from_raw(cand2.cast_const().cast()) };
+            let step = unsafe { sift_rs_r3_store_block_extents(set) }.and_then(|mut ext| {
+                if ext.is_empty() {
+                    return Ok(());
+                }
+                let chg = CSiftDirChange {
+                    release: ext.as_mut_ptr(),
+                    nrelease: ext.len() as i32,
+                    extra: INVALID_BUFFER,
+                    ..CSiftDirChange::default()
+                };
+                unsafe { try_dir_update(index, &chg) }
+            });
             unsafe {
                 bms_free(ref_bms.cast());
-                sift_pg_base::guard::free_opt(ext);
             }
             step?;
             Ok(nmem)
@@ -110,10 +110,11 @@ pub unsafe extern "C" fn sift_f1_verify_run(
             *cxt_out = cxt.cast();
             *snap_out = snapshot.cast();
             let old_cx = sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast());
-            let mut mt_buf = [0u64; 32];
+            let mut mt_buf = MaybeUninit::<SiftMemTrackerC>::uninit();
             let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
-            sift_mem_init_sub(mt_buf.as_mut_ptr().cast(), ops.tracker_name, cxt.cast(), false, budget);
-            sift_errctx_push_diagnostic(errctx.cast(), rel_info(index).oid);
+            let name = if ops.tracker_name.is_null() { c"" } else { CStr::from_ptr(ops.tracker_name) };
+            sift_mem_init_sub(&mut mt_buf, name, cxt.cast(), false, budget);
+            sift_errctx_push_diagnostic(&mut *errctx.cast(), rel_info(index).oid);
             let check_step = |tag: u64, fn_p: *const c_void| -> Result<bool, SiftError> {
                 Ok(pg_leaf!(StoreBitmap; n0: 3, p0: ck, p1: fn_p.cast_mut(), p2: ctx, u0: tag).try_run()?.b0)
             };
@@ -150,7 +151,7 @@ pub unsafe extern "C" fn sift_f1_verify_run(
                 assert_mem()?;
                 Ok(())
             })();
-            sift_errctx_pop(errctx.cast());
+            sift_errctx_pop(&mut *errctx.cast());
             let run_res = if run_res.is_ok() && !ops.cleanup.is_null() {
                 pg_leaf!(StoreBitmap; n0: 4, p0: ops.cleanup.cast_mut(), p1: ctx).try_call()
             } else {
@@ -275,9 +276,9 @@ pub(crate) fn insp_space_dir_rs(r: &InspectRelation, s: &mut CApiSpace) -> Resul
     }
     s.last_shrink = i64::from_ne_bytes(sn.meta[680..688].try_into().unwrap_or([0; 8]));
     let sb = u16::from_ne_bytes(sn.meta[698..700].try_into().unwrap_or([0; 2]));
-    s.shrink_blocked_by = sift_api_shrink_blocked_by(sb);
+    s.shrink_blocked_by = sift_api_shrink_blocked_by(sb).map_or(ptr::null(), CStr::as_ptr);
 
-    unsafe { sift_inspect_set_busy(ptr::from_mut(s), sift_maintenance_busy(rel)) };
+    sift_inspect_set_busy(s, unsafe { sift_maintenance_busy(rel) });
     Ok(())
 }
 pub(crate) fn insp_space_tbl_rs(r: &InspectRelation, s: &mut CApiSpace) -> Result<(), SiftError> {
@@ -305,15 +306,13 @@ pub(crate) fn insp_space_tbl_rs(r: &InspectRelation, s: &mut CApiSpace) -> Resul
     }
     s.last_shrink = i64::from_ne_bytes(dir.meta[680..688].try_into().unwrap_or([0; 8]));
     let sb = u16::from_ne_bytes(dir.meta[698..700].try_into().unwrap_or([0; 2]));
-    s.shrink_blocked_by = sift_api_shrink_blocked_by(sb);
+    s.shrink_blocked_by = sift_api_shrink_blocked_by(sb).map_or(ptr::null(), CStr::as_ptr);
     s.has_vblocks = true;
     let next_vb = dir.meta_u64(40);
     s.vblocks_left = i64::from(0xFFFF_FFFEu32) - next_vb as i64;
     let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel);
-    unsafe {
-        ba.read();
-        sift_inspect_set_busy(ptr::from_mut(s), ba.b0);
-    }
+    unsafe { ba.read() };
+    sift_inspect_set_busy(s, ba.b0);
     Ok(())
 }
 pub(crate) fn insp_parts_col_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRel) -> Result<(), SiftError> {

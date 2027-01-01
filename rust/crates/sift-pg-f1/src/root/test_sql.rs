@@ -1,6 +1,7 @@
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_tid_datum};
+use crate::col::pg_prim::text_datum_bytes;
+use crate::col::pg_prim::{sift_cpg_int4_array_datum, sift_cpg_tid_datum};
 use crate::common::host_out;
 use crate::consts::{
     SIFT_CGORD_CAP, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED, SIFT_SEG_LSTATS,
@@ -22,12 +23,11 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftComp;
 use sift_f1_store::mirror::Mirror;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_col::host::types::SiftTombC;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
-    host_out(0usize, |output, err| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast::<c_char>(), s.len() as c_int, output, err)
-    })
+    text_datum_bytes(s.as_bytes())
 }
 use crate::common::put_row;
 /// `which`: 0=segment_keys, 1=cuts, 2=mirror, 3=dict_tsig, 4=dict_count,
@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                 }
                 if which == 10 {
                     put_row(
-                        rsi,
+                        &mut *rsi.cast(),
                         [
                             e.seg_gen as usize,
                             usize::from(e.format),
@@ -100,17 +100,15 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                 hi = hi.max(z.max);
                             }
                             put_row(
-                                rsi,
+                                &mut *rsi.cast(),
                                 [e.seg_gen as usize, seg.nsb as usize, e.ndocs as usize, lo as usize, hi as usize],
                                 [false; 5],
                             )?;
                         }
                         1 => {
-                            let arr = host_out(0usize, |output, err| {
-                                sift_cpg_int4_array_datum(seg.cut.as_ptr(), seg.ncut, output, err)
-                            })?;
+                            let arr = sift_cpg_int4_array_datum(opt_slice(seg.cut.as_ptr(), seg.ncut.max(0) as usize))?;
                             put_row(
-                                rsi,
+                                &mut *rsi.cast(),
                                 [
                                     e.seg_gen as usize,
                                     usize::from((e.flags & SIFT_SEG_BYKEY) != 0),
@@ -125,7 +123,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             for (i, (r, _)) in mirror.iter().flat_map(Mirror::ranges).enumerate() {
                                 let block = mirror.map_or(0, |mirror| mirror.bytes().len());
                                 put_row(
-                                    rsi,
+                                    &mut *rsi.cast(),
                                     [e.seg_gen as usize, i, r.off as usize, r.len as usize, block],
                                     [false; 5],
                                 )?;
@@ -138,7 +136,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                 None => (false, 0, 0),
                             };
                             put_row(
-                                rsi,
+                                &mut *rsi.cast(),
                                 [e.seg_gen as usize, usize::from(signed_), passed as usize, total as usize],
                                 [false; 4],
                             )?;
@@ -151,7 +149,11 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                 Some(r) => (true, r),
                                 None => (false, 0),
                             };
-                            put_row(rsi, [e.seg_gen as usize, usize::from(counted), rows as usize], [false; 3])?;
+                            put_row(
+                                &mut *rsi.cast(),
+                                [e.seg_gen as usize, usize::from(counted), rows as usize],
+                                [false; 3],
+                            )?;
                         }
                         5 => {
                             let u = cseg_unit_of_block(seg, arg_i64 as u32);
@@ -165,7 +167,11 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                 "unit"
                             };
                             let kd = cstr_datum(kname)?;
-                            put_row(rsi, [i, usize::from(keyed), u as usize, kd], [false, false, u >= seg.nsb, false])?;
+                            put_row(
+                                &mut *rsi.cast(),
+                                [i, usize::from(keyed), u as usize, kd],
+                                [false, false, u >= seg.nsb, false],
+                            )?;
                         }
                         6 => {
                             if let Some((entries, values)) = gorder_info(seg, leaf)? {
@@ -177,16 +183,9 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                     let m = gorder_chunk(seg, leaf, c, &mut kv, &mut av)?;
                                     for k in 0..(m as usize) {
                                         let pos = base + (k as u32);
-                                        let td = host_out(0usize, |output, err| {
-                                            sift_cpg_tid_datum(
-                                                (av[k] >> 16) as u32,
-                                                (av[k] & 0xFFFF) as u16,
-                                                output,
-                                                err,
-                                            )
-                                        })?;
+                                        let td = sift_cpg_tid_datum((av[k] >> 16) as u32, (av[k] & 0xFFFF) as u16)?;
                                         put_row(
-                                            rsi,
+                                            &mut *rsi.cast(),
                                             [i, pos as usize, kv[k] as usize, td, usize::from(pos >= values)],
                                             [false, false, pos >= values, false, false],
                                         )?;
@@ -202,7 +201,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             let kind_d = cstr_datum(if is_sc { "scope" } else { "base" })?;
                             for s in 0..(seg.nscope.max(0) as usize) {
                                 put_row(
-                                    rsi,
+                                    &mut *rsi.cast(),
                                     [
                                         e.seg_gen as usize,
                                         kind_d,
@@ -221,7 +220,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             for s in 0..(seg.nscope.max(0) as usize) {
                                 for j in 0..(seg.scope_journals[s].max(0) as usize) {
                                     put_row(
-                                        rsi,
+                                        &mut *rsi.cast(),
                                         [
                                             e.seg_gen as usize,
                                             kind_d,
@@ -241,7 +240,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             for c in 0..(nconn + nscope) {
                                 let st = if c < nconn { &seg.conn[c] } else { &seg.scope[c - nconn][0] };
                                 put_row(
-                                    rsi,
+                                    &mut *rsi.cast(),
                                     [e.seg_gen as usize, c, st.lineage as usize, st.xmin as usize],
                                     [false; 4],
                                 )?;

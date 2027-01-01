@@ -398,7 +398,7 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
     }
     let entries = crate::table::f2::pg::tomb_entries(rel_ptr, st.dir_meta_ptr().cast())?;
     // SAFETY: `rel` is open and `st.dir` holds a live metapage.
-    let scans = unsafe { sift_scans_paid(rel_ptr, st.dir_meta_ptr().cast()) };
+    let scans = unsafe { sift_scans_paid(&*rel_ptr, &*st.dir_meta_ptr().cast()) };
     let tomb_over = crate::tomb::tomb::sift_tomb_over(entries);
     let tomb_press = crate::tomb::tomb::sift_tomb_pressure(entries);
     let defrag_scans = st.defrag_scans.get();
@@ -490,7 +490,7 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
             refresh(rel_ref, st)?;
             let entries = crate::table::f2::pg::tomb_entries(rel, st.dir_meta_ptr().cast())?;
             // SAFETY: `rel` is open and `st.dir` holds a live metapage.
-            let scans = unsafe { sift_scans_paid(rel, st.dir_meta_ptr().cast()) };
+            let scans = unsafe { sift_scans_paid(&*rel, &*st.dir_meta_ptr().cast()) };
             let tomb_press = crate::tomb::tomb::sift_tomb_pressure(entries);
             if settle_only {
                 let oldest = crate::table::f2::pg::oldest_xid(rel)?;
@@ -524,7 +524,7 @@ fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Re
                     refresh(rel_ref, st)?;
                     sift_rs_f1_maint_set_flag(6, removable_tombs_rs(rel_ref, st, true)?);
                     // SAFETY: `rel` is open and `st.dir` holds a live metapage.
-                    let sc2 = unsafe { sift_scans_paid(rel, st.dir_meta_ptr().cast()) };
+                    let sc2 = unsafe { sift_scans_paid(&*rel, &*st.dir_meta_ptr().cast()) };
                     sift_rs_f1_maint_set_flag(7, sc2);
                 } else {
                     maintain_rs(rel_ref, true, false, r)?;

@@ -8,6 +8,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::CallArgs;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::{externs::initStringInfo, guard};
 
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
@@ -15,12 +17,6 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::host_result;
-
-#[cfg(feature = "host-pg")]
-use crate::{
-    pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_palloc,
-    pg_prim::sift_cpg_strinfo_init,
-};
 
 #[cfg(feature = "host-pg")]
 pub use crate::abi::consts::SIFT_CHINT_NUM64;
@@ -39,7 +35,7 @@ pub const WJB_ELEM: c_int = 3;
 #[cfg(feature = "host-pg")]
 pub const WJB_KEY: c_int = 1;
 
-/// Initializes a PostgreSQL `StringInfoData` buffer via `sift_cpg_strinfo_init`.
+/// Initializes a PostgreSQL `StringInfoData` buffer.
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread.
@@ -48,7 +44,7 @@ pub const WJB_KEY: c_int = 1;
 pub fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> {
     let mut s = sift_pg_core::abi::CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     // SAFETY: `s` is valid writable storage for `StringInfoData`.
-    unsafe { host_result!(sift_cpg_strinfo_init((&raw mut s).cast()))? };
+    unsafe { guard(|| initStringInfo((&raw mut s).cast()))? };
     Ok(s)
 }
 
@@ -61,10 +57,7 @@ pub fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> {
 pub unsafe fn palloc_array<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
     let bytes =
         count.checked_mul(core::mem::size_of::<T>()).ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
-    // SAFETY: `sift_cpg_palloc` allocates in the active PostgreSQL memory context.
-    let arr =
-        host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_palloc(sift_cpg_mcxt_current(), bytes, zero, out, eb) })?;
-    Ok(arr.cast::<T>())
+    Ok(crate::pg_prim::sift_cpg_palloc(None, bytes, zero)?.cast::<T>())
 }
 
 ///
@@ -117,15 +110,20 @@ pub fn col_ops_for_index(index: &sift_abi::HostRel) -> Result<*const c_void, Sif
 }
 
 /// Reads an optional C-string PG function argument (`NULL` -> `None`).
+///
+/// # Safety
+/// Argument `argno` is a `text` value.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub fn arg_cstr_opt(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> Result<Option<&core::ffi::CStr>, SiftError> {
-    if fcinfo.args().is_null(argno as usize) {
+pub unsafe fn arg_cstr_opt(
+    fcinfo: &sift_abi::HostCallInfo,
+    argno: usize,
+) -> Result<Option<std::ffi::CString>, SiftError> {
+    if fcinfo.args().is_null(argno) {
         return Ok(None);
     }
-    // SAFETY: extracts non-null text arg as C string.
-    let p = host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_arg_cstr(fcinfo.as_ptr(), argno, out, eb) })?;
-    Ok((!p.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(p) }))
+    // SAFETY: the caller upholds the contract.
+    unsafe { crate::pg_prim::sift_cpg_arg_cstr(fcinfo, argno) }.map(Some)
 }
 
 /// Reads an optional `i32` PG function argument (`NULL` -> `0`).

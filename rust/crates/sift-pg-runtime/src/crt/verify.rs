@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_rs_r3_store_extent_map(
     }
 }
 pub unsafe fn sift_rs_r3_store_segment_blocks_since(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     before: *const c_void,
     out_bms: *mut *mut c_void,
@@ -279,7 +279,7 @@ pub unsafe fn sift_rs_r3_store_segment_blocks_since(
     }
 }
 pub unsafe fn sift_rs_r3_store_orphans(
-    index: *mut HostRel,
+    index: &HostRel,
     seen: *mut *mut c_void,
     out_bms: *mut *mut c_void,
     err: *mut SiftErrBuf,

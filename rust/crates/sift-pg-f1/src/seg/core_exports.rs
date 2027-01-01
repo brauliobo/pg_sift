@@ -21,15 +21,15 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 /* ---------- FFI entrypoints ---------- */
 pub unsafe extern "C" fn sift_rs_cseg_open(
-    index: *mut HostRel,
+    index: &HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     out: *mut *mut SiftColSegmentC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let p = cseg_open_impl(&*index, &*entry, sift_pg_base::pg::context(mcxt))?;
+            let p = cseg_open_impl(&*index, &*entry, sift_pg_base::pg::context(mcxt.as_ptr()))?;
             *out = ptr::from_ref(p.record()).cast_mut();
             Ok(())
         };
@@ -104,7 +104,7 @@ pub(crate) fn sift_cseg_dir_units(entries: &[CSiftSegEntry]) -> u64 {
 }
 fn read_segments(index: &HostRel, segments_only: bool) -> Result<Directory, SiftError> {
     let dir = if segments_only { Directory::read_segments(index)? } else { Directory::read(index)? };
-    unsafe { sift_cdict_retire(index.as_ptr().cast(), dir.0.cast()) };
+    unsafe { sift_cdict_retire(index, dir.header()) };
     Ok(dir)
 }
 pub(crate) fn column_directory(index: &HostRel, scope: bool, segments_only: bool) -> Result<Directory, SiftError> {

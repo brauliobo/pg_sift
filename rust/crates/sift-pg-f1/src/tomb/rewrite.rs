@@ -10,9 +10,15 @@ use crate::tomb::ops::{
     tomb_corrupt_rs, tomb_entries, tomb_header, tomb_page,
 };
 use crate::tomb::tomb::as_tomb_slice;
+use sift_abi::bytes::PageBytes;
 use sift_maint::tomb::build_journal_summary;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
+fn set_next(page: &mut PageBytes, next: u32) {
+    let mut head = lane_head(page);
+    head.next = next;
+    put_lane_head(page, &head);
+}
 fn read_jdir_locked(rel: &sift_abi::HostRel, blk: u32, generation: u64) -> Result<(LockedBuf, Pjdir), SiftError> {
     let guard = try_read_checked_buf(rel, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, generation)?;
     let dir = jdir_checked(rel, &guard, generation, blk)?;
@@ -45,7 +51,7 @@ pub(crate) fn tomb_jdir_append_rs(
         if used < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE || lineage == 0 {
             return Ok(());
         }
-        let dt = unsafe { (*lane_hdr_ptr(hb.page)).lanes[SIFT_TOMB_DIR_LANE].tail };
+        let dt = lane_hdr(hb.bytes()).lanes[SIFT_TOMB_DIR_LANE].tail;
         if dt != INVALID_BLOCK_NUMBER {
             let (db, mut dir) = read_jdir_locked(rel, dt, generation)?;
             if !dir.is_full() {
@@ -59,7 +65,7 @@ pub(crate) fn tomb_jdir_append_rs(
     let v2 = prepare_pjdir_v2(rel)?;
     let ndb = alloc_page_guard(rel, SIFT_PT_WBUFDATA, generation)?;
     let hb = read_tomb_head(rel, header_blk, PG_BUF_EXCL, generation)?;
-    let dt2 = unsafe { (*lane_hdr_ptr(hb.page)).lanes[SIFT_TOMB_DIR_LANE].tail };
+    let dt2 = lane_hdr(hb.bytes()).lanes[SIFT_TOMB_DIR_LANE].tail;
     let ob = if dt2 != INVALID_BLOCK_NUMBER { read_jdir_locked(rel, dt2, generation)?.0 } else { LockedBuf::invalid() };
     let bufs = [ndb.buf, hb.buf, ob.buf];
     let mut xs = try_xlog_start(rel)?;
@@ -74,14 +80,16 @@ pub(crate) fn tomb_jdir_append_rs(
     unsafe {
         Pjdir::create(&mut *np.cast(), v2, sum);
         if !owp.is_null() {
-            (*lane_head_ptr(owp)).next = ndb_blk;
+            set_next(&mut *owp.cast::<sift_abi::bytes::PageBytes>(), ndb_blk);
         }
-        let hd = &mut *lane_hdr_ptr(hwp);
+        let hwp = &mut *hwp.cast::<sift_abi::bytes::PageBytes>();
+        let mut hd = lane_hdr(hwp);
         if hd.lanes[SIFT_TOMB_DIR_LANE].head == INVALID_BLOCK_NUMBER {
             hd.lanes[SIFT_TOMB_DIR_LANE].head = ndb_blk;
         }
         hd.lanes[SIFT_TOMB_DIR_LANE].tail = ndb_blk;
         hd.lanes[SIFT_TOMB_DIR_LANE].npages += 1;
+        put_lane_hdr(hwp, &hd);
     }
     try_xlog_finish(&mut xs)?;
     drop((ob, hb, ndb));
@@ -108,53 +116,46 @@ pub(crate) unsafe fn tomb_prep_rs(
     mut tail: u32,
     entries: &[CSiftTomb],
 ) -> Result<CSiftTombAppend, SiftError> {
-    unsafe {
-        if tail == INVALID_BLOCK_NUMBER {
-            tail = lane_read_header_rs(rel, e)?.lanes[0].tail;
-        }
-        let mut lane = 0i32;
-        let tb_raw = lane_lock_tail_rs(rel, e.generation, &tail, 1, &mut lane)?;
-        if tb_raw == INVALID_BUFFER {
-            tomb_corrupt_rs(rel, "The tombstone segment is sealed.")?;
-        }
-        let mut tail_buf = LockedBuf::new(tb_raw, ptr::null_mut());
-        let used = tomb_page(&tail_buf).nent;
-        if used as usize > SIFT_TOMB_CAP {
-            let blk = buf_page_info(tail_buf.buf).blk;
-            drop(tail_buf);
-            let msg = format!("Tombstone page {blk} lists {used} entries, {SIFT_TOMB_CAP} fit.");
-            tomb_corrupt_rs(rel, &msg)?;
-            return Err(SiftError::corrupt_index(msg));
-        }
-        let mut count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP - used as usize)? as i32;
-        if count == 0 {
-            let first_kind = entries[0].kind;
-            let sd = log.as_ref().is_none_or(|log| log.keys.lineage != 0) || first_kind >= SIFT_TOMB_JOURNAL_FIRST;
-            let sum = sd.then(|| journal_summary(&tail_buf, INVALID_BLOCK_NUMBER));
-            let mut cr = false;
-            let old_tb = tail_buf.into_raw().0;
-            let new_buf = lane_grow_rs(
-                rel,
-                e.generation,
-                e.header_blk,
-                lane,
-                old_tb,
-                SIFT_TOMB_PAGE_INIT,
-                u32::MAX,
-                ptr::null(),
-                ptr::null_mut(),
-                &mut cr,
-            )?;
-            tail_buf = LockedBuf::new(new_buf, ptr::null_mut());
-            if let Some(mut sum) = sum {
-                sum.next = buf_page_info(tail_buf.buf).blk;
-                tomb_jdir_append_rs(rel, log, e.generation, e.header_blk, &sum)?;
-            }
-            count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP)? as i32;
-        }
-        let head_buf = read_tomb_head(rel, e.header_blk, PG_BUF_EXCL, e.generation)?;
-        Ok(CSiftTombAppend { head: head_buf.into_raw().0, tail: tail_buf.into_raw().0, count })
+    if tail == INVALID_BLOCK_NUMBER {
+        tail = lane_read_header_rs(rel, e)?.lanes[0].tail;
     }
+    let locked = lane_lock_tail_rs(rel, e.generation, &[tail])?;
+    let (tb_raw, lane) = locked.map_or((INVALID_BUFFER, 0), |(buf, lane)| (buf, lane as i32));
+    if tb_raw == INVALID_BUFFER {
+        tomb_corrupt_rs(rel, "The tombstone segment is sealed.")?;
+    }
+    let mut tail_buf = LockedBuf::new(tb_raw, ptr::null_mut());
+    let used = tomb_page(&tail_buf).nent;
+    if used as usize > SIFT_TOMB_CAP {
+        let blk = buf_page_info(tail_buf.buf).blk;
+        drop(tail_buf);
+        let msg = format!("Tombstone page {blk} lists {used} entries, {SIFT_TOMB_CAP} fit.");
+        tomb_corrupt_rs(rel, &msg)?;
+        return Err(SiftError::corrupt_index(msg));
+    }
+    let mut count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP - used as usize)? as i32;
+    if count == 0 {
+        let first_kind = entries[0].kind;
+        let sd = log.as_ref().is_none_or(|log| log.keys.lineage != 0) || first_kind >= SIFT_TOMB_JOURNAL_FIRST;
+        let sum = sd.then(|| journal_summary(&tail_buf, INVALID_BLOCK_NUMBER));
+        let at = LaneGrow {
+            generation: e.generation,
+            hdr_blk: e.header_blk,
+            lane,
+            cur: tail_buf.into_raw().0,
+            hdrsize: SIFT_TOMB_PAGE_INIT,
+            limit: u32::MAX,
+        };
+        let (new_buf, _) = lane_grow_rs(rel, at, LaneFill::NONE)?;
+        tail_buf = LockedBuf::new(new_buf, ptr::null_mut());
+        if let Some(mut sum) = sum {
+            sum.next = buf_page_info(tail_buf.buf).blk;
+            tomb_jdir_append_rs(rel, log, e.generation, e.header_blk, &sum)?;
+        }
+        count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP)? as i32;
+    }
+    let head_buf = read_tomb_head(rel, e.header_blk, PG_BUF_EXCL, e.generation)?;
+    Ok(CSiftTombAppend { head: head_buf.into_raw().0, tail: tail_buf.into_raw().0, count })
 }
 pub(crate) unsafe fn tomb_append_seg_rs(
     rel: &sift_abi::HostRel,
@@ -219,7 +220,7 @@ impl<'a> Rewrite<'a> {
         let nb = alloc_page_guard(rel, SIFT_PT_WBUFDATA, generation)?;
         let nb_blk = buf_page_info(nb.buf).blk;
         try_xlog_edit_two(rel, nb.buf, self.prev.buf, |npg, pp| unsafe {
-            sift_lane_init_page(npg.as_mut_ptr(), SIFT_TOMB_PAGE_INIT);
+            init_page(npg, SIFT_TOMB_PAGE_INIT);
             npg[TOMB_COUNT..TOMB_ENTRIES].copy_from_slice(&(entries.len() as u32).to_ne_bytes());
             let len = core::mem::size_of_val(entries);
             let dst = &mut npg[TOMB_ENTRIES..TOMB_ENTRIES + len];
@@ -249,7 +250,7 @@ impl<'a> Rewrite<'a> {
                 try_xlog_edit_two(rel, ndb.buf, self.dbuf.buf, |p2, op2| {
                     Pjdir::create(p2, dv2, &sum);
                     if let Some(op2) = op2 {
-                        unsafe { (*lane_head_ptr(op2.as_mut_ptr())).next = ndb_blk };
+                        set_next(op2, ndb_blk);
                     }
                 })?;
                 if self.dbuf.buf == INVALID_BUFFER {
@@ -276,10 +277,11 @@ impl<'a> Rewrite<'a> {
         drop((self.prev, self.dbuf));
         let generation = self.generation;
         try_xlog_edit_one(self.rel, self.header.buf, 0, |hp| unsafe {
-            sift_lane_init_header(hp.as_mut_ptr(), generation, self.data.head, 1);
-            let lh = &mut *lane_hdr_ptr(hp.as_mut_ptr());
+            sift_lane_init_header(hp, generation, self.data.head, 1);
+            let mut lh = lane_hdr(hp);
             lh.lanes[0] = self.data;
             lh.lanes[SIFT_TOMB_DIR_LANE] = self.dir;
+            put_lane_hdr(hp, &lh);
             let th = CSiftTombHdr { magic: SIFT_TOMB_MAGIC, _pad: 0, nentries: kept, chan: t.chan, keys: t.keys };
             ptr::write_unaligned(hp[TOMB_HEADER..].as_mut_ptr().cast(), th);
             page_set_used(hp, SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE);
@@ -357,7 +359,7 @@ pub(super) fn drain_and_publish(
                     tomb_corrupt_rs(rel, "Pair journal directory page count exceeds its header.")?;
                 }
                 text.push(CSiftExtent { start: db2, nblocks: 1 });
-                db2 = (*lane_head_ptr(p)).next;
+                db2 = lane_head(&*p.cast()).next;
                 UnlockReleaseBuffer(b);
             }
         }

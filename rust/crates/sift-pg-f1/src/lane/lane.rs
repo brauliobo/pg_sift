@@ -1,15 +1,13 @@
 use crate::bm25::bm25::LaneCheck;
-use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
+use crate::common::corrupt_index_err;
 use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
 use crate::store::host::page_set_used;
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
-use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use sift_abi::bytes::u32_at;
+use sift_abi::HostRel;
+use sift_abi::bytes::{PageBytes, u32_at};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const EDIT_HEAD_FRAGS: usize = 6;
 const EDIT_APPEND_FRAGS: usize = 4;
@@ -29,15 +27,18 @@ pub struct CSiftWbufHeaderData {
 }
 sift_pg_base::from_zeros!(CSiftWbufHeaderData);
 const _: () = assert!(size_of::<CSiftWbufHeaderData>() == 104);
-pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
-    unsafe {
-        let data = page.add(SIFT_PAGE_DATA_OFFSET);
-        sift_pg_base::zero::zero_slice(data, hdrsize);
-        ptr::write_unaligned(data.cast::<u32>(), INVALID_BLOCK_NUMBER);
-        page_set_used(&mut *page.cast::<sift_abi::bytes::PageBytes>(), hdrsize);
-    }
+/// Empties a page of a lane that keeps `hdrsize` bytes of its own after the link.
+pub fn init_page(page: &mut PageBytes, hdrsize: usize) {
+    let data = &mut page[SIFT_PAGE_DATA_OFFSET..];
+    data[..hdrsize].fill(0);
+    data[..4].copy_from_slice(&INVALID_BLOCK_NUMBER.to_ne_bytes());
+    page_set_used(page, hdrsize);
 }
-pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, nlanes: i32) {
+pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
+    // SAFETY: C passes a page that it holds for writing.
+    init_page(unsafe { &mut *page.cast::<PageBytes>() }, hdrsize);
+}
+pub fn sift_lane_init_header(page: &mut PageBytes, generation: u64, first: u32, nlanes: i32) {
     let mut hdr = CSiftWbufHeaderData {
         generation,
         lanes: [CSiftLaneData { head: INVALID_BLOCK_NUMBER, tail: INVALID_BLOCK_NUMBER, npages: 0 }; SIFT_LANES],
@@ -47,14 +48,18 @@ pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, 
         let blk = first + l as u32;
         *slot = CSiftLaneData { head: blk, tail: blk, npages: 1 };
     }
-    unsafe {
-        ptr::write_unaligned(page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftWbufHeaderData>(), hdr);
-        page_set_used(&mut *page.cast::<sift_abi::bytes::PageBytes>(), size_of::<CSiftWbufHeaderData>());
+    crate::lane::ops::put_lane_hdr(page, &hdr);
+    page_set_used(page, size_of::<CSiftWbufHeaderData>());
+}
+impl CSiftWbufHeaderData {
+    /// The pages of all lanes.
+    pub fn npages(&self) -> u32 {
+        self.lanes.iter().map(|l| l.npages).sum()
     }
 }
 pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u32 {
-    let h = unsafe { &*hdr };
-    h.lanes.iter().map(|l| l.npages).sum()
+    // SAFETY: C passes a live header.
+    unsafe { &*hdr }.npages()
 }
 pub unsafe extern "C" fn sift_rs_f1_edit_regions(
     page: *const u8,
@@ -124,11 +129,12 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
         n as i32
     }
 }
-pub(crate) fn blocks_to_extents(mut v: Vec<u32>, header: u32) -> Vec<CSiftExtent> {
-    v.push(header);
-    v.sort_unstable();
-    let mut exts: Vec<CSiftExtent> = Vec::with_capacity(v.len());
-    for blk in v {
+/// The extents of the pages `blocks` and of the page `header`.
+pub(crate) fn blocks_to_extents(mut blocks: Vec<u32>, header: u32) -> Vec<CSiftExtent> {
+    blocks.push(header);
+    blocks.sort_unstable();
+    let mut exts: Vec<CSiftExtent> = Vec::with_capacity(blocks.len());
+    for blk in blocks {
         if let Some(last) = exts.last_mut()
             && last.start + last.nblocks == blk
         {
@@ -138,28 +144,6 @@ pub(crate) fn blocks_to_extents(mut v: Vec<u32>, header: u32) -> Vec<CSiftExtent
         }
     }
     exts
-}
-pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
-    blks: *mut u32,
-    nb: i32,
-    header: u32,
-    n_out: *mut i32,
-    ext_out: *mut *mut CSiftExtent,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut v: Vec<u32> = Vec::with_capacity((nb.max(0) as usize) + 1);
-        if nb > 0 && !blks.is_null() {
-            v.extend_from_slice(crate::guard::opt_slice(blks, nb.max(0) as usize));
-        }
-        pg_free(blks);
-        let exts = blocks_to_extents(v, header);
-        let out_p =
-            pg_alloc(ptr::null_mut(), exts.len().max(1) * size_of::<CSiftExtent>(), false)?.cast::<CSiftExtent>();
-        sift_pg_base::guard::write_slice(out_p, exts.as_ref());
-        *n_out = exts.len() as i32;
-        *ext_out = out_p;
-        Ok(())
-    }
 }
 fn lane_step(index: &HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
     crate::store::host::try_check_interrupts()?;
@@ -186,33 +170,6 @@ pub(crate) fn lane_block_list(index: &HostRel, entry: &CSiftSegEntry) -> Result<
         }
     }
     Ok(blks)
-}
-pub(crate) unsafe fn try_lane_blocks(
-    index: &HostRel,
-    entry: *const CSiftSegEntry,
-) -> Result<(i32, *mut u32), SiftError> {
-    unsafe {
-        let blks = lane_block_list(index, &*entry)?;
-        let out_p = pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false)?.cast::<u32>();
-        sift_pg_base::guard::write_slice(out_p, blks.as_ref());
-        Ok((blks.len() as i32, out_p))
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_lane_blocks(
-    index: &HostRel,
-    entry: *const CSiftSegEntry,
-    n_out: *mut i32,
-    blks_out: *mut *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let (n, blks) = try_lane_blocks(index, entry)?;
-            *n_out = n;
-            *blks_out = blks;
-            Ok(())
-        })
-    }
 }
 /// Checks the chains of the write buffer `e` and passes each page, with its block, to `check`.
 pub fn sift_lane_verify(
@@ -262,75 +219,4 @@ pub fn sift_lane_verify(
         }
     }
     Ok(())
-}
-pub(crate) unsafe fn sift_rs_f1_lane_flag_chains(
-    index: &HostRel,
-    entry: *const CSiftSegEntry,
-    whole: bool,
-) -> Result<(), SiftError> {
-    crate::lane::ops::f1lt_flag_chains_rs(index, unsafe { &*entry }, whole)
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
-    index: &HostRel,
-    rotate: bool,
-    force: bool,
-    hdrsize: usize,
-    format: u16,
-    flags: u16,
-    limit: u32,
-    has_records: *const c_void,
-    sealed_out: *mut CSiftSegEntry,
-    gen_out: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *gen_out = crate::lane::write::f1lt_seal_open_rs(
-                index,
-                rotate,
-                force,
-                hdrsize,
-                format,
-                flags,
-                limit,
-                has_records,
-                sealed_out,
-            )?;
-            Ok(())
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_lane_refresh(
-    index: &HostRel,
-    hash: u32,
-    what: *const c_char,
-    hdrsize: usize,
-    format: u16,
-    flags: u16,
-    make_room: *const c_void,
-    gen_out: *mut u64,
-    hdr_blk_out: *mut u32,
-    seg_format_out: *mut u16,
-    tail_out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::lane::write::f1lt_lane_refresh_rs(
-                index,
-                hash,
-                what,
-                hdrsize,
-                format,
-                flags,
-                make_room,
-                gen_out,
-                hdr_blk_out,
-                seg_format_out,
-                tail_out,
-            )
-        })
-    }
 }

@@ -53,7 +53,7 @@ impl DvSettleRs {
         unsafe {
             sift_pg_base::host_result!(crate::col::pg_prim::sift_cpg_mem_assert(
                 c"col_dv_settle".as_ptr(),
-                self.cxt,
+                &*self.cxt,
                 crate::col::pg_prim::sift_cpg_mem_budget(2, 1, 1)
             ))
         }?;

@@ -1,11 +1,10 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{SiftColUnitC, SiftColZoneC, cseg_zone_try};
+use crate::abi::ws::{SiftColUnitC, SiftColZoneC, cseg_zone};
 use crate::c::CAbiHost;
-use crate::common::alloc_zero_in_typed;
 use crate::consts::SIFT_COL_PAD;
 pub use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
 use crate::core::ctest::SiftColPredC;
-use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC, intern_text};
+use crate::core::{SIFT_PAGEMASK_WORDS, intern_text};
 use crate::leaf::scan_visibility::{hf_ignore_tombs, hf_taken_add};
 use crate::pagg::types::SiftCHistDimC;
 use crate::scan::prune_point::scan_point_count_impl;
@@ -31,6 +30,7 @@ use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 
 /// Borrowed open unit together with its scan source, allocated apart from each other.
@@ -108,7 +108,7 @@ impl<'a> ScanUnit<'a> {
                 *self.cu.loaded.add(ci) = 1;
                 if self.src.chunk_units.is_null() {
                     let ncols = Segment::from_ref(&*self.cu.seg).schema().ncols();
-                    self.src.chunk_units = alloc_zero_in_typed::<u32>(self.src.mcxt, ncols)?;
+                    self.src.chunk_units = alloc_typed_in::<u32>(self.src.mcxt, ncols, true)?;
                 }
                 *self.src.chunk_units.add(ci) += 1;
             }
@@ -126,7 +126,7 @@ impl<'a> ScanUnit<'a> {
         unsafe {
             let arena = McxtRef::from_raw(self.src.arena);
             if self.cu.istr.is_null() {
-                self.cu.istr = alloc_zero_in_typed::<ColInlineC>(self.src.arena, (*self.src.schema).ncols())?;
+                self.cu.istr = alloc_typed_in::<ColInlineC>(self.src.arena, (*self.src.schema).ncols(), true)?;
             }
             let inl = &mut *self.cu.istr.add(col as usize);
             let has = |row: &u32| bit_test(inl.have, *row);
@@ -138,7 +138,7 @@ impl<'a> ScanUnit<'a> {
                 inl.id = INL_ID_FLAG | (self.src.inl_seq << 8) | (col as u64);
                 inl.have = ptr::null_mut();
                 if let Some(rows) = rows {
-                    let have = alloc_zero_in_typed::<u64>(self.src.arena, mask_words(chunk.n as usize))?;
+                    let have = alloc_typed_in::<u64>(self.src.arena, mask_words(chunk.n as usize), true)?;
                     let bits = opt_slice_mut(have, mask_words(chunk.n as usize));
                     rows.iter().for_each(|&row| bits[(row / 64) as usize] |= 1 << (row % 64));
                     inl.have = have;
@@ -158,8 +158,7 @@ impl<'a> ScanUnit<'a> {
             if (*(*self.src.schema).cols_ptr().add(col as usize)).store != SIFT_COLS_STR {
                 return Ok(false);
             }
-            let mut z = SiftCZoneC::default();
-            host_result!(cseg_zone_try(self.cu.seg, col, self.cu.u, &mut z))?;
+            let z = cseg_zone(Segment::from_ref(&*self.cu.seg), col, self.cu.u)?;
             Ok((z.flags & SIFT_COLZ_INLINE) != 0)
         }
     }
@@ -209,7 +208,7 @@ impl<'a> ScanUnit<'a> {
                 crate::core::unit::keyed_load_inner(&mut self.cu.v)?;
                 let nw = self.cu.v.npages.div_ceil(64).max(1) as usize;
                 let bytes = nw * size_of::<u64>();
-                self.cu.avk = alloc_zero_in_typed::<u64>(self.src.arena, nw)?;
+                self.cu.avk = alloc_typed_in::<u64>(self.src.arena, nw, true)?;
                 if !self.cu.lane && vis_has_heap(self.src) {
                     col_blocks_allvisible_impl(
                         self.src,
@@ -310,7 +309,7 @@ impl<'a> ScanUnit<'a> {
         }
         unsafe {
             if self.cu.live.is_null() {
-                self.cu.live = alloc_zero_in_typed::<u64>(self.src.arena, mask_words(nrows as usize))?;
+                self.cu.live = alloc_typed_in::<u64>(self.src.arena, mask_words(nrows as usize), true)?;
                 let seg = crate::seg::segment::Segment::from_ref(&*self.cu.seg);
                 let dead =
                     live_dead(seg, self.cu.u, crate::guard::opt_slice_mut(self.cu.live, mask_words(nrows as usize)))?;
@@ -360,7 +359,7 @@ pub(crate) unsafe fn segments_current_impl(src: &mut SiftColSourceC) -> Result<b
             let index = src.storage();
             let now = crate::store::ops::Directory::read_segments(index)?;
             let dir = &*src.dir;
-            let entries = crate::guard::opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize);
+            let entries = dir.segs();
             src.dir_current = entries
                 .iter()
                 .all(|s| s.kind != SIFT_SEG_IMMUTABLE || now.segments().iter().any(|n| n.generation == s.r#gen));
@@ -482,7 +481,7 @@ unsafe fn col_range_allvisible_impl(
     hi: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if crate::host::vis_range_visible(&raw mut (*src).vis, lo, hi)? {
+        if crate::host::vis_range_visible(&mut (*src).vis, lo, hi)? {
             return Ok(true);
         }
         if !hf_seg_impl(src, seg)? {
@@ -502,7 +501,7 @@ pub(crate) unsafe fn col_blocks_allvisible_impl(
     words: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        crate::host::vis_visible_blocks(&raw mut src.vis, list, words)?;
+        crate::host::vis_visible_blocks(&mut src.vis, list, words)?;
         if hf_seg_impl(src, seg)? {
             for (i, &block) in list.iter().enumerate() {
                 let bit = 1u64 << (i % 64);

@@ -1,6 +1,6 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{SiftColSelC, SiftColUnitC, cseg_zone_try, sift_r3_mcxt_reset};
-use crate::common::{alloc_in_typed, palloc0_typed, pg_alloc_aligned, pg_free, pg_realloc};
+use crate::abi::ws::{SiftColSelC, SiftColUnitC, cseg_zone, sift_r3_mcxt_reset};
+use crate::common::{pg_alloc_aligned, pg_realloc};
 use crate::consts::SIFT_COLZ_OVERFLOW;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::misc_state::SiftKeyRangeC;
@@ -26,7 +26,8 @@ use sift_abi::bits::mask_words;
 use sift_abi::heap::{heapify, sift_down};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
+use sift_pg_base::guard::free_opt;
+use sift_pg_base::pg::mem::alloc_typed_in;
 const AHEAD_GAP: u64 = 192 * 1024;
 const AHEAD_CLUSTER: u64 = 512 * 1024;
 /// C-ABI mirror of `SiftF2Bound`.
@@ -58,7 +59,7 @@ pub(crate) unsafe fn scan_add_mem_impl(
             let new_cap = (capmem * 2).max(16);
             let bytes = new_cap as usize * size_of::<ColMemC>();
             let np = if src.mem.is_null() {
-                pg_alloc_aligned(src.mcxt, bytes, 8, false)?
+                pg_alloc_aligned(src.mcxt.as_ref(), bytes, 8, false)?
             } else {
                 pg_realloc(src.mem.cast(), bytes)?
             };
@@ -98,14 +99,14 @@ unsafe fn test_drop(e: &mut ColTestC) {
             return;
         }
         for i in 0..e.pred.nvals as usize {
-            pg_free((*e.vals.add(i)).v as *mut u8);
+            free_opt((*e.vals.add(i)).v as *mut u8);
         }
-        pg_free(e.vals);
+        free_opt(e.vals);
         if !e.t.lut.is_null() {
-            pg_free(e.t.lut.cast_mut());
+            free_opt(e.t.lut.cast_mut());
         }
         if !e.t.set.is_null() {
-            pg_free(e.t.set.cast_mut());
+            free_opt(e.t.set.cast_mut());
         }
     }
 }
@@ -130,7 +131,7 @@ pub(crate) unsafe fn seg_test_impl(
             let values = crate::guard::opt_slice(p.vals, p.nvals as usize);
             let vals = sift_pg_base::pg::mem::alloc_slice_current(values)?;
             for val in crate::guard::opt_slice_mut(vals, values.len()) {
-                let sp = pg_alloc_aligned(src.mcxt, val.len as usize + 1, 8, false)?;
+                let sp = pg_alloc_aligned(src.mcxt.as_ref(), val.len as usize + 1, 8, false)?;
                 sift_pg_base::guard::copy_opt(val.v as *const u8, sp, val.len as usize);
                 val.v = sp as usize;
             }
@@ -225,9 +226,8 @@ unsafe fn best_at_end(src: &SiftColSourceC) -> Result<bool, SiftError> {
             if nsb < 2 {
                 continue;
             }
-            let (mut first, mut last) = (SiftCZoneC::default(), SiftCZoneC::default());
-            host_result!(cseg_zone_try(seg, bcol, 0, &mut first))?;
-            host_result!(cseg_zone_try(seg, bcol, nsb - 1, &mut last))?;
+            let seg = Segment::from_ref(&*seg);
+            let (first, last) = (cseg_zone(seg, bcol, 0)?, cseg_zone(seg, bcol, nsb - 1)?);
             votes += i32::from(zone_better(bound, &last, &first)) - i32::from(zone_better(bound, &first, &last));
         }
         Ok(votes > 0)
@@ -241,8 +241,7 @@ unsafe fn bound_excludes(src: &SiftColSourceC, c: &ColCursorC, u: u32) -> Result
         }
         let b = &*bp;
         let bcol: c_int = src.bound_col;
-        let mut z = SiftCZoneC::default();
-        host_result!(cseg_zone_try(c.seg, bcol, u, &mut z))?;
+        let z = cseg_zone(Segment::from_ref(&*c.seg), bcol, u)?;
         if (z.flags & SIFT_COLZ_OVERFLOW) != 0 || z.nnull >= z.nvals || (b.nulls_first && z.nnull > 0) {
             return Ok(false);
         }
@@ -328,9 +327,10 @@ unsafe fn cursor_heap_top(src: &mut SiftColSourceC) -> Result<(), SiftError> {
         let nseg: c_int = src.nseg;
         let segs: *mut ColCursorC = src.seg;
         if src.chead.is_null() {
-            src.chead = alloc_in_typed::<u64>(
+            src.chead = alloc_typed_in::<u64>(
                 sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(segs.cast()) as *mut HostMemCtx,
                 nseg.max(1) as usize,
+                false,
             )?;
         }
         let chead = src.chead;

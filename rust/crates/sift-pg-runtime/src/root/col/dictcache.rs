@@ -74,9 +74,8 @@ pub(super) fn cache() -> MutexGuard<'static, DictCacheState> {
 pub(super) use crate::col::types::{
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
     sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built, sift_flip7_dc_entry_key,
-    sift_flip7_dc_head_matches, sift_flip7_dc_index_loc, sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit,
-    sift_flip7_dc_pin_register, sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_seg_key,
-    sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info,
+    sift_flip7_dc_head_matches, sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit, sift_flip7_dc_pin_register,
+    sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_seg_key, sift_flip7_dc_snap_gen,
 };
 pub(super) use crate::crt::cachebudget_evict::sift_cache_cx_bytes;
 pub(super) use crate::crt::cachebudget_evict::{sift_cache_budget_explicit, sift_cache_limit_bytes, sift_cache_tick};

@@ -11,11 +11,11 @@ use crate::store::ops::Directory;
 use crate::store::relocate::RsShrinkLayout;
 pub(crate) use crate::store::shims::sift_store_space_exclusive;
 pub(crate) use crate::store::shims::{
-    immutable_extents, sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_cut_lock_try,
-    sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try,
-    sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try,
-    sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try, sift_f1s_say_skipped, sift_f1s_skip_level,
-    sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try,
+    sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_cut_lock_try, sift_f1s_lock_for_cut_try,
+    sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new,
+    sift_f1s_rel_is_index, sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try,
+    sift_f1s_run_shrink_step_try, sift_f1s_say_skipped, sift_f1s_skip_level, sift_f1s_space_test_point,
+    sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try,
     sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 use crate::store::shrink_layout::{sift_rs_f1_shrink_layout, sift_store_shrink_fits};
@@ -134,7 +134,7 @@ pub(crate) fn online_cut(index: &HostRel, elevel: i32) -> Result<u32, SiftError>
 }
 pub(crate) fn seg_extents(rel: &HostRel, e: &CSiftSegEntry) -> Result<Vec<CSiftExtent>, SiftError> {
     if e.kind == SiftSegKind::Immutable as u8 {
-        immutable_extents(rel, e)
+        unsafe { crate::host::sift_rs_r3_store_immutable_extents(rel, e) }
     } else {
         let blocks = crate::lane::lane::lane_block_list(rel, e)?;
         Ok(crate::lane::lane::blocks_to_extents(blocks, e.header_blk))

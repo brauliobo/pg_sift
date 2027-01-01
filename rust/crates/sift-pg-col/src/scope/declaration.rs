@@ -1,7 +1,6 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_r3_proj_quote_ident,
-    sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_r3_proj_quote_ident, sift_r3_raise_err_try,
 };
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
@@ -13,9 +12,10 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::SiftScopeSpec;
 use sift_host::SiftError;
-use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::externs::get_atttype;
 use sift_pg_base::pg::{OpenRel, RelFields};
+use sift_pg_sys::pg::get_attnum;
 use std::format;
 pub const NOTICE_ELEVEL: c_int = 18;
 unsafe extern "C" {
@@ -116,7 +116,7 @@ pub(super) unsafe fn relation_column(
 ) -> Result<i16, SiftError> {
     unsafe {
         let rid = rel.oid();
-        let att = sift_cpg_get_attnum(rid, col_name.as_ptr());
+        let att = get_attnum(rid, col_name.as_ptr());
         let (kn, rn, cn) = (sv.key_name.to_string_lossy(), sv.name.to_string_lossy(), col_name.to_string_lossy());
         if att == 0 {
             raise_err(5, &format!("scope \"{kn}\": relation \"{rn}\" has no column \"{cn}\""), None, None)?;
@@ -233,11 +233,12 @@ pub(super) unsafe fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16)
         let mut uc = ffi::ScopeColumn::default();
         host_result!(ffi::sift_sc_column(rel.as_ptr(), 0, &mut uc))?;
         let oid = rel.oid();
-        let col = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(oid, att, o, eb))?;
-        let qcol = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(col))?;
+        let col = sift_cpg_get_attname(oid, att)?;
+        let qcol = sift_r3_proj_quote_ident(&col)?;
         let qrole = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(uc.label))?;
         let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(oid)?;
-        let (kn, rname, cs, qcs) = (sv.key_name.to_string_lossy(), rel.name(), cstr_lossy(col), qcol.to_string_lossy());
+        let (kn, rname, cs, qcs) =
+            (sv.key_name.to_string_lossy(), rel.name(), col.to_string_lossy(), qcol.to_string_lossy());
         let (qts, qrs) = (qtbl, qrole.to_string_lossy());
         raise_err(
             17,
@@ -265,10 +266,10 @@ pub(super) unsafe fn check_same_type(
             return Ok(());
         }
         let sv = read_spec(spec, 0);
-        let xan = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(x.oid(), xa, o, eb))?;
-        let yan = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(y.oid(), ya, o, eb))?;
-        let (kn, xs, xn, xt) = (sv.key_name.to_string_lossy(), cstr_lossy(xan), x.name(), cstr_lossy(xc.label));
-        let (ys, yn, yt) = (cstr_lossy(yan), y.name(), cstr_lossy(yc.label));
+        let xan = sift_cpg_get_attname(x.oid(), xa)?;
+        let yan = sift_cpg_get_attname(y.oid(), ya)?;
+        let (kn, xs, xn, xt) = (sv.key_name.to_string_lossy(), xan.to_string_lossy(), x.name(), cstr_lossy(xc.label));
+        let (ys, yn, yt) = (yan.to_string_lossy(), y.name(), cstr_lossy(yc.label));
         raise_err(
             14,
             &format!(
@@ -288,7 +289,7 @@ pub unsafe fn scope_relation_rs(
         let sv = read_spec(spec, 0);
         let hoid = heap.oid();
         let (kn, fks) = (sv.key_name.to_string_lossy(), sv.fk.to_string_lossy());
-        let fk = sift_cpg_get_attnum(hoid, sv.fk.as_ptr());
+        let fk = get_attnum(hoid, sv.fk.as_ptr());
         let fk_ix = if fk != 0 {
             let mut ic_res = i64::from(fk);
             host_result!(access::sift_cm_index_column(index.as_ptr().cast(), &mut ic_res))?;
@@ -315,7 +316,7 @@ pub unsafe fn scope_relation_rs(
                 Some("The member key is an int2, int4, int8, text, varchar or uuid column."),
             )?;
         }
-        let named = sift_cpg_get_attnum(hoid, sv.key_name.as_ptr());
+        let named = get_attnum(hoid, sv.key_name.as_ptr());
         if sift_col_is_index(index.as_ptr()) && named != 0 {
             let mut ic_res = i64::from(named);
             host_result!(access::sift_cm_index_column(index.as_ptr().cast(), &mut ic_res))?;
@@ -422,9 +423,9 @@ pub(super) unsafe fn col_is_text(index: &HostRel, spec: &SiftScopeSpec, key: boo
     if roid == 0 {
         return Ok(false);
     }
-    let att = unsafe { sift_cpg_get_attnum(roid, if key { sv.b.as_ptr() } else { sv.a.as_ptr() }) };
+    let att = unsafe { get_attnum(roid, if key { sv.b.as_ptr() } else { sv.a.as_ptr() }) };
     if att == 0 {
         return Ok(false);
     }
-    Ok(sift_keymap_type(unsafe { crate::pg_prim::sift_cpg_get_atttype(roid, att) }))
+    Ok(sift_keymap_type(unsafe { get_atttype(roid, att) }))
 }

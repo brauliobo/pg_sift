@@ -190,7 +190,7 @@ pub use scratch::{McxtOps, PgBox, PgSlice};
 pub use sift_host::{HostReport, SqlState};
 pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
-pub use snapshot::{RegisteredSnap, SnapFields};
+pub use snapshot::{RegisteredSnap, SnapFields, active_snapshot};
 #[cfg(feature = "host-pg")]
 pub use sort::RowSorter;
 pub use spill::{FileSetRef, SharedSpill, SpillFile};

@@ -87,8 +87,8 @@ pub unsafe fn sift_rs_col_flush_held() -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 pub unsafe fn sift_rs_col_route_ambuild(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
     out_res: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -98,22 +98,22 @@ pub unsafe fn sift_rs_col_route_ambuild(
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
-        host_result!(sift_r3_col_ops_check_build_try(ops.cast(), heap, index))?;
+        host_result!(sift_r3_col_ops_check_build_try(ops.cast(), heap.as_ptr(), index.as_ptr()))?;
         let res = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_col_ambuild_run_try(ops.cast(), heap, index, info, output, eb)
+            sift_r3_col_ambuild_run_try(ops.cast(), heap.as_ptr(), index.as_ptr(), info, output, eb)
         })?;
         *out_res = res.cast();
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_route_ambuildempty(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_route_ambuildempty(index: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let format1 = sift_r3_col_format1_only_try(&*index)?;
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
-        host_result!(sift_r3_col_ops_check_build_try(ops.cast(), ptr::null_mut(), index))?;
-        host_result!(sift_r3_col_ambuildempty_run_try(ops.cast(), index))?;
+        host_result!(sift_r3_col_ops_check_build_try(ops.cast(), ptr::null_mut(), index.as_ptr()))?;
+        host_result!(sift_r3_col_ambuildempty_run_try(ops.cast(), index.as_ptr()))?;
         Ok(())
     }
 }
@@ -179,7 +179,7 @@ unsafe fn route_vacuum_common(
     }
 }
 pub unsafe fn sift_rs_col_route_ambulkdelete(
-    index: *mut HostRel,
+    index: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
     stats: *mut c_void,
     cb: *mut c_void,
@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_col_route_ambulkdelete(
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *out = route_vacuum_common(index, stats.cast(), || {
+        *out = route_vacuum_common(index.as_ptr(), stats.cast(), || {
             host_out(ptr::null_mut(), |res, eb| {
                 sift_r3_col_ambulkdelete_run_try(info.cast(), stats.cast(), cb, cb_state, res, eb)
             })
@@ -197,13 +197,13 @@ pub unsafe fn sift_rs_col_route_ambulkdelete(
     }
 }
 pub unsafe fn sift_rs_col_route_amvacuumcleanup(
-    index: *mut HostRel,
+    index: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
     stats: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *out = route_vacuum_common(index, stats.cast(), || {
+        *out = route_vacuum_common(index.as_ptr(), stats.cast(), || {
             host_out(ptr::null_mut(), |res, eb| sift_r3_col_amvacuumcleanup_run_try(info.cast(), stats.cast(), res, eb))
         })?
         .cast();
@@ -229,27 +229,27 @@ pub unsafe fn sift_rs_col_route_ambuildphasename(
     }
 }
 pub unsafe fn sift_rs_col_route_ambeginscan(
-    index: *mut HostRel,
+    index: &HostRel,
     nkeys: c_int,
     norderbys: c_int,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let scan = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_col_ambeginscan_run_try(index, nkeys, norderbys, SIFT_META_QUARANTINED, output, eb)
+            sift_r3_col_ambeginscan_run_try(index.as_ptr(), nkeys, norderbys, SIFT_META_QUARANTINED, output, eb)
         })?;
         *out = scan.cast();
         Ok(())
     }
 }
 pub unsafe fn sift_rs_col_route_amcanreturn(
-    index: *mut HostRel,
+    index: &HostRel,
     attno: c_int,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let can = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_col_amcanreturn_run_try(index, attno, output, eb)
+            sift_r3_col_amcanreturn_run_try(index.as_ptr(), attno, output, eb)
         })?;
         *out = can;
         Ok(())

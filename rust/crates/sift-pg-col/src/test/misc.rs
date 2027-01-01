@@ -3,6 +3,7 @@ pub(super) use crate::host::sys::sift_shred_spec_parse;
 use crate::host::types::{QueryTestCbs, SiftCPaggSpecC, SiftColSchema, SiftKeyRangeC};
 use crate::host::types::{SiftColGroupPredC, SiftColPredC};
 use crate::leaves::testing;
+use crate::pg_prim::init_srf;
 use crate::settings::{SIFT_CATALOG_MEMO_HITS, SIFT_COL_DEAD_SEGMENTS, SIFT_COL_FOLD_COUNTS, SIFT_COL_HF_BLOCK_HITS};
 use crate::test::gucs;
 pub use crate::test::store::dispatch_extra_test;
@@ -14,10 +15,8 @@ use crate::{host::f1::sift_rs_col_filter_group, host::f1::sift_rs_col_filter_poi
 use crate::{host::f1::sift_rs_col_read, host::f1::sift_rs_col_tids};
 use crate::{host::types::SiftColSelC, host::types::SiftColUnitC};
 use crate::{
-    pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_col_open_index,
-    pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_mcxt_current,
-    pg_prim::sift_cpg_rel_indrelid, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_init,
-    pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
+    pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_col_open_index, pg_prim::sift_cpg_mcxt_create,
+    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_put,
     pg_prim::sift_cpg_tid_datum,
 };
 use core::ffi::{CStr, c_int, c_void};
@@ -34,10 +33,18 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::active_snapshot;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::externs::index_close;
+use sift_pg_base::pg::externs::table_close;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::relation_open;
+use sift_pg_base::pg::server::table_open;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
+use std::ffi::CString;
 use std::sync::atomic::{AtomicPtr, Ordering};
 pub(super) struct TestScan<'a> {
     pub(super) src: PgRef<'a, sift_abi::HostColSource>,
@@ -129,10 +136,10 @@ pub(super) fn wbuf_test_schema() -> Result<&'static SiftColSchema, SiftError> {
     WBUF_SCHEMA_CACHE.store(c_res, Ordering::Relaxed);
     Ok(unsafe { &*c_res })
 }
-pub(super) fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: c_int) -> Result<&CStr, SiftError> {
-    let p = host_out(ptr::null_mut(), |o, eb| unsafe { sift_cpg_arg_cstr(fcinfo.as_ptr(), i, o, eb) })?;
-    // text_to_cstring allocates in the current call context.
-    Ok(unsafe { CStr::from_ptr(p) })
+/// # Safety
+/// Argument `i` is a `text` value.
+pub(super) unsafe fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: usize) -> Result<CString, SiftError> {
+    unsafe { sift_cpg_arg_cstr(fcinfo, i) }
 }
 use crate::pg_prim::text_datum_bytes;
 pub(super) fn simd_text(level: c_int) -> Result<usize, SiftError> {
@@ -140,7 +147,7 @@ pub(super) fn simd_text(level: c_int) -> Result<usize, SiftError> {
 }
 pub(super) fn res_row(fcinfo: &sift_abi::HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
     let mut out = 0usize;
-    unsafe { host_result!(sift_cpg_result_row(fcinfo.as_ptr(), vals.as_ptr(), nulls.as_ptr(), &mut out)) }?;
+    unsafe { host_result!(sift_cpg_result_row(fcinfo, vals.as_ptr(), nulls.as_ptr(), &mut out)) }?;
     Ok(out)
 }
 pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
@@ -189,9 +196,8 @@ pub(super) fn with_test_scan<R>(
     unsafe {
         let mut idx = ptr::null_mut();
         host_result!(sift_cpg_col_open_index(oid, ACCESS_SHARE, &mut idx))?;
-        let hoid = sift_cpg_rel_indrelid(idx);
-        let mut heap = ptr::null_mut();
-        host_result!(sift_cpg_table_open(hoid, ACCESS_SHARE, &mut heap))?;
+        let hoid = (*idx).indexed_table().unwrap_or_default();
+        let heap = guard(|| table_open(hoid, ACCESS_SHARE))?;
         let (mut schema, mut pagg, mut qtcbs, mut ncols, mut sb_shift) = Default::default();
         host_result!(testing::sift_cm_test_scan_info(
             idx.cast(),
@@ -208,7 +214,7 @@ pub(super) fn with_test_scan<R>(
         sift_rs_test_parse_query(
             schema.cast(),
             preds.as_ptr(),
-            mcxt,
+            &*mcxt,
             qtcbs.cast(),
             &mut top,
             &mut ntop,
@@ -216,8 +222,7 @@ pub(super) fn with_test_scan<R>(
             &mut ngrp,
             &mut gpreds,
         )?;
-        let mut snap = ptr::null_mut();
-        host_result!(sift_cpg_active_snap(&mut snap))?;
+        let snap = active_snapshot()?.map(|snap| snap.as_ref());
         let oflags = (if (flags & 1) != 0 { SIFT_COLO_NOWBUF } else { 0 })
             | (if (flags & 8) != 0 { SIFT_COLO_POINTS } else { 0 })
             | (if (flags & 16) != 0 { SIFT_COLO_POINT_TIDS } else { 0 })
@@ -240,14 +245,14 @@ pub(super) fn with_test_scan<R>(
             }
         }
         let mut src = ptr::null_mut();
-        sift_rs_col_open(heap, idx, snap.cast(), mcxt, oflags, ptr::null(), keys_ptr, &mut src)?;
+        sift_rs_col_open(&*heap, &*idx, snap, &*mcxt, oflags, ptr::null(), keys_ptr, &mut src)?;
         sift_rs_col_begin_zones(src, top, ntop, ptr::null(), 0, 0, u32::MAX)?;
         if (flags & 4) != 0 {
             host_result!(testing::sift_cm_test_wait_scan())?;
         }
         let mut unitcx = ptr::null_mut::<HostMemCtx>();
         if want_cx {
-            host_result!(sift_cpg_mcxt_create(mcxt, c"sift test unitcx".as_ptr(), false, &mut unitcx))?;
+            host_result!(sift_cpg_mcxt_create(mcxt.as_ref(), c"sift test unitcx".as_ptr(), false, &mut unitcx))?;
         }
         let result = (|| {
             visit(&TestScan {
@@ -264,8 +269,8 @@ pub(super) fn with_test_scan<R>(
             })
         })();
         let closed = host_result!(sift_rs_col_close(src));
-        sift_cpg_table_close(heap, ACCESS_SHARE);
-        sift_cpg_index_close(idx, ACCESS_SHARE);
+        table_close(heap, ACCESS_SHARE);
+        index_close(idx, ACCESS_SHARE);
         let out = result?;
         closed?;
         Ok(out)
@@ -336,9 +341,9 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
         };
         let mut rsi = ptr::null_mut();
         if !is_counters {
-            host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi))?;
+            rsi = init_srf(fcinfo)?.as_ptr();
         }
-        with_test_scan(oid, preds, i64::from(flags), false, |ts| {
+        with_test_scan(oid, &preds, i64::from(flags), false, |ts| {
             let mut unit = SiftColUnitC::default();
             let mut sel = SiftColSelC::default();
             let mut rows = 0i64;
@@ -447,10 +452,9 @@ pub(super) fn run_col_read_or_counters(fcinfo: &sift_abi::HostCallInfo, is_count
                         fmt_col_val(vref, r, &mut buf)?;
                     }
                     let blk = (u32::from(tids[r].bi_hi) << 16) | u32::from(tids[r].bi_lo);
-                    let mut td = 0usize;
-                    host_result!(sift_cpg_tid_datum(blk, tids[r].ip_posid, &mut td))?;
+                    let td = sift_cpg_tid_datum(blk, tids[r].ip_posid)?;
                     let txt = text_datum_bytes(&buf)?;
-                    host_result!(sift_cpg_srf_put(rsi, [td, txt].as_ptr(), isnull.as_ptr()))?;
+                    sift_cpg_srf_put(&*rsi, &[td, txt], &isnull)?;
                 }
             }
             if is_counters {
@@ -485,6 +489,6 @@ pub(super) fn open_arg_relation(
         let oid = host_out(Default::default(), |oid, eb| {
             crate::pg_prim::sift_cpg_rel_must_exist(fcinfo.args().value::<u32>(0), oid, eb)
         })?;
-        host_out(Default::default(), |rel, eb| crate::pg_prim::sift_cpg_rel_open(oid, lock, rel, eb))
+        Ok(guard(|| relation_open(oid, lock))?)
     }
 }

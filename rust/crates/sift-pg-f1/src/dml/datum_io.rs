@@ -69,11 +69,8 @@ pub(crate) fn att_store_rs(
     attbyval: bool,
     attlen: i16,
 ) -> (u8, u8) {
-    let mut scale = 0u8;
     if base_typid == NUMERICOID {
-        // SAFETY: `att` is a valid `FormData_pg_attribute`.
-        let ok = unsafe { sift_col_numeric_scale(ptr::from_ref(att).cast(), &mut scale) };
-        return (if ok { SIFT_COLS_INT } else { SIFT_COLS_VAR }, scale);
+        return sift_col_numeric_scale(att).map_or((SIFT_COLS_VAR, 0), |scale| (SIFT_COLS_INT, scale));
     }
     if base_typid == BPCHAROID || base_typid == UUIDOID {
         return (SIFT_COLS_STR, 0);

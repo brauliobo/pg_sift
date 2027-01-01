@@ -2,7 +2,7 @@ use crate::abi::src::SiftColIndexStatsC;
 use crate::abi::ws::{
     SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLSRC_MAX_LEAVES, SiftColLeafMemoC,
     col_att_expr_try, col_ovf_bit, def_arrlen_head, def_arrlen_lane, def_is_image, def_lane_tested, def_typid_try,
-    index_meta_copy_try, inval_counter, sift_col_plan_memo, sift_scope_time_leaf, tupdesc_attname,
+    index_meta_copy_try, inval_counter, tupdesc_attname,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -183,7 +183,7 @@ unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSr
     unsafe {
         let (heapoid, natts, cols, tupdesc) = index_meta_copy_try(index)?;
         let ncols = cols.len() as c_int;
-        let lay = pg_alloc(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), 8, true)? as *mut SiftSrcLayoutC;
+        let lay = pg_alloc(None, size_of::<SiftSrcLayoutC>(), 8, true)? as *mut SiftSrcLayoutC;
         (*lay).heapoid = heapoid;
         (*lay).natts = natts;
         let mut attexprs = ptr::null_mut();
@@ -194,8 +194,8 @@ unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSr
         }
         (*lay).attexprs = attexprs;
         (*lay).nleaves = ncols;
-        let leaf_arr = pg_alloc(ptr::null_mut(), (ncols.max(1) as usize) * size_of::<SiftSrcLeafC>(), 8, true)?
-            as *mut SiftSrcLeafC;
+        let leaf_arr =
+            pg_alloc(None, (ncols.max(1) as usize) * size_of::<SiftSrcLeafC>(), 8, true)? as *mut SiftSrcLeafC;
         (*lay).leaf = leaf_arr;
         for i in 0..cols.len() {
             src_def_leaf_impl(cols, i, tupdesc, &mut *leaf_arr.add(i))?;
@@ -206,7 +206,7 @@ unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSr
 pub(crate) unsafe fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
     unsafe {
         let mut plan = 0u64;
-        let cx = sift_col_plan_memo(&mut plan);
+        let cx: *mut sift_abi::HostMemCtx = crate::col::am::tramps_c::sift_col_plan_memo(&mut plan).cast();
         if cx.is_null() {
             return idx_layout_build(index);
         }
@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
         let clean_frac = stats.clean_frac;
         let st_ref = crate::common::init_zero(st);
         st_ref.scope = true;
-        let has_time = sift_scope_time_leaf(cols.as_ptr(), cols.len() as c_int) >= 0;
+        let has_time = crate::col::scope::tramps::sift_scope_time_leaf(cols.as_ptr().cast(), cols.len() as c_int) >= 0;
         st_ref.exact_frac = if has_time || clean_frac >= 1.0 { clean_frac } else { 0.0 };
         let wovf = [false; SIFT_COLSRC_MAX_LEAVES];
         let wjnull = [false; SIFT_COLSRC_MAX_LEAVES];

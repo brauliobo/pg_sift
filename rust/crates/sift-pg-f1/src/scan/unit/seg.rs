@@ -1,4 +1,5 @@
 use super::*;
+use crate::abi::ws::cseg_zone;
 use crate::scan::source::seg_nsb;
 use crate::seg::hooks::seg_checked;
 unsafe fn table_allvisible_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<bool, SiftError> {
@@ -48,17 +49,14 @@ unsafe fn seg_exact_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<b
     }
 }
 unsafe fn seg_overflows_impl(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
-    unsafe {
-        let nsb = seg_nsb(&*seg);
-        let mut z = SiftCZoneC::default();
-        for u in 0..nsb {
-            host_result!(cseg_zone_try(core::ptr::from_ref(seg.record()).cast_mut(), col, u, &mut z))?;
-            if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
-                return Ok(true);
-            }
+    let nsb = seg_nsb(&*seg);
+    for u in 0..nsb {
+        let z = cseg_zone(seg, col, u)?;
+        if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
+            return Ok(true);
         }
-        Ok(false)
     }
+    Ok(false)
 }
 unsafe fn units_allvisible_impl(
     src: &mut SiftColSourceC,

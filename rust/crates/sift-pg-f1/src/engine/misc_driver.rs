@@ -172,7 +172,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
     mut sink: impl FnMut(&SiftHybridBatchC) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 hybrid scan")?;
+        let cx = crate::common::allocset_create(None, c"sift f1 hybrid scan")?;
         let scanned = (|| {
             let mut batch_cx = Scratch::new(cx, c"sift f1 hybrid batch")?;
             let _in_cx = PgMcxtGuard::switch(cx);
@@ -251,7 +251,7 @@ impl FoldColumn {
                 FoldValues::Texts(values) => {
                     let texts = rows_of(view.s, off, n).iter().zip(rows_of(view.slen, off, n));
                     for (value, (&text, &len)) in values.iter_mut().zip(texts) {
-                        *value = SiftStrViewC::make(text.cast(), len);
+                        *value = SiftStrViewC::make(crate::guard::opt_slice(text.cast(), len as usize));
                     }
                 }
                 FoldValues::Ints(values) if self.vector.r#type as u32 == SVEC_DATUM => {
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
     recheck_arg: *mut c_void,
 ) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
     unsafe {
-        let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 hybrid fold")?;
+        let cx = crate::common::allocset_create(None, c"sift f1 hybrid fold")?;
         let in_cx = PgMcxtGuard::switch(cx);
         let opened = open_row_fold(&*spec, &mut *g, &*heap.as_ptr(), index, &mut *stats, McxtRef::from_raw(cx));
         drop(in_cx);

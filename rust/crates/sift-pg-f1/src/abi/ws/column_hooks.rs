@@ -20,30 +20,14 @@ use crate::seg::segment::Segment;
 use crate::seg::sets::unit_run;
 use crate::seg::sets_exports::{read_run_heads, run_head_count};
 
-#[inline]
-pub unsafe fn col_vet_try(cu: *const SiftColUnitC, sel: *mut SiftColSelC, err: &mut SiftErrBuf) -> SiftStatus {
-    let mut dummy = false;
-    unsafe { crate::scan::filter::sift_rs_col_vet(cu, sel, &mut dummy, err) }
-}
 pub(crate) use crate::scan::filter::{sift_rs_col_filter, sift_rs_col_filter_lane};
 pub(crate) use crate::scan::read::ops::sift_rs_col_group_offsets;
 pub(crate) use crate::scan::unit::seg::sift_rs_col_zone;
 pub(crate) use crate::wbuf::core_wbuf::sift_rs_cwbuf_invalidate_plans;
+/// The zone of leaf `col` in unit `u`.
 #[inline]
-pub unsafe fn cseg_zone_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    col: c_int,
-    u: u32,
-    z: *mut SiftCZoneC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let st = crate::guard::run_ffi(err, || {
-            *z = crate::seg::zone_prune::leaf_zone(crate::seg::segment::Segment::from_ref(&*seg), col, u)?;
-            Ok(())
-        });
-        crate::seg::hooks::seg_direct_status(&*seg, st)
-    }
+pub(crate) fn cseg_zone(seg: Segment<'_>, col: c_int, u: u32) -> Result<SiftCZoneC, sift_host::SiftError> {
+    seg_checked(seg, |seg| crate::seg::zone_prune::leaf_zone(seg, col, u))
 }
 /// The sorted run of leaf `col` in unit `u`, and where it is in the stream.
 #[inline]

@@ -1,11 +1,11 @@
 use crate::abi::bm::SIFT_COL_FORMAT_ORDLAYOUT;
 use crate::build::pg::choices_par::{sift_cpg_ch_chunks, sift_cpg_ch_leaf_name};
 use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
+use crate::host::RefusalRow;
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 use core::ffi::{c_char, c_int};
 use core::fmt::Write;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
@@ -158,13 +158,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
     rows: &[SiftMsgRowC],
     all: bool,
     slug: &str,
-    refusal_cb: unsafe fn(
-        i: c_int,
-        rslug: *mut *const c_char,
-        text: *mut *const c_char,
-        action: *mut *const c_char,
-        limit: *mut bool,
-    ) -> bool,
+    refusal: fn(c_int) -> Option<RefusalRow>,
     put_row_cb: unsafe fn(rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo, cells: *const *const c_char, n: c_int),
 ) -> Result<(), SiftError> {
     unsafe {
@@ -189,28 +183,23 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
         }
         if !all {
             let mut i: c_int = 1;
-            loop {
-                let (mut rslug, mut text, mut action) = (ptr::null(), ptr::null(), ptr::null());
-                let mut limit = false;
-                if !(refusal_cb(i, &mut rslug, &mut text, &mut action, &mut limit)) {
-                    break;
-                }
+            while let Some(row) = refusal(i) {
                 i += 1;
-                if cstr_or_empty(rslug) != want {
+                if cstr_or_empty(row.slug.as_ptr()) != want {
                     continue;
                 }
-                let why = if limit {
+                let why = if row.limit {
                     c"The query has more of something than a fixed limit of the scan.".as_ptr()
                 } else {
                     c"The scan does not answer this shape of query.".as_ptr()
                 };
                 let cells = [
-                    rslug,
+                    row.slug.as_ptr(),
                     c"refusal".as_ptr(),
                     c"".as_ptr(),
-                    text,
+                    row.text.as_ptr(),
                     c"".as_ptr(),
-                    action,
+                    row.action.as_ptr(),
                     c"".as_ptr(),
                     why,
                     c"".as_ptr(),

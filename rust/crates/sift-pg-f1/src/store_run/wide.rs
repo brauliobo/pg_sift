@@ -2,14 +2,15 @@ use crate::abi::ws::{
     SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, sift_col_numimg_to_text, sift_host_current_mcxt,
     text_numeric_try,
 };
+use crate::common::pg_realloc;
 use crate::common::{corrupt_data_err, pg_alloc_aligned as pg_alloc};
-use crate::common::{pg_free, pg_realloc};
 use crate::table::col::api::SiftColDef;
 use core::ffi::c_int;
 use sift_abi::align::align8;
 use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
 use sift_f1_col::wide_num::{encode_image_numeric, encode_nan_numeric, encode_w128_numeric, wide_join, wide_key_hash};
 use sift_host::SiftError;
+use sift_pg_base::guard::free_opt;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mem::alloc_typed_in;
 const INTERVAL_BYTES: usize = 16;
@@ -18,15 +19,15 @@ fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
         if w.cap >= n {
             return Ok(());
         }
-        pg_free(w.codes);
-        pg_free(w.isnull);
+        free_opt(w.codes);
+        free_opt(w.isnull);
         w.codes = core::ptr::null_mut();
         w.isnull = core::ptr::null_mut();
         w.cap = 0;
         let new_cap = n.max(1024);
         let cap = new_cap as usize;
         w.codes = alloc_typed_in::<u32>(w.cxt, cap, false)?;
-        w.isnull = pg_alloc(w.cxt, cap, 8, false)?.cast();
+        w.isnull = pg_alloc(w.cxt.as_ref(), cap, 8, false)?.cast();
         w.cap = new_cap;
         Ok(())
     }
@@ -36,7 +37,7 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
         let target = 2u32.saturating_mul(n.max(1));
         let nslot = target.checked_next_power_of_two().unwrap_or(u32::MAX).max(64);
         if w.nslot < nslot {
-            pg_free(w.slot);
+            free_opt(w.slot);
             w.slot = core::ptr::null_mut();
             w.nslot = 0;
             w.slot = alloc_typed_in::<u32>(w.cxt, nslot as usize, false)?;
@@ -51,7 +52,7 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
             w.off = alloc_typed_in::<u32>(w.cxt, dcap + 1, false)?;
             w.key = alloc_typed_in::<u64>(w.cxt, dcap * 3, false)?;
             w.bcap = 4096;
-            w.bytes = pg_alloc(w.cxt, w.bcap, 8, false)?.cast();
+            w.bytes = pg_alloc(w.cxt.as_ref(), w.bcap, 8, false)?.cast();
         }
         *w.off = 0;
         Ok(())
@@ -185,7 +186,7 @@ pub(crate) unsafe fn srcwide_build_impl(
             w.cxt = sift_host_current_mcxt();
         }
         if image && w.txt.is_null() {
-            w.txt = pg_alloc(w.cxt, SIFT_NIMG_TEXT_MAX, 8, false)?.cast();
+            w.txt = pg_alloc(w.cxt.as_ref(), SIFT_NIMG_TEXT_MAX, 8, false)?.cast();
         }
         rows_room(w, n)?;
         wide_reset(w, n)?;

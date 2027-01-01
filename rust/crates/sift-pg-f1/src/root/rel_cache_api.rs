@@ -82,7 +82,7 @@ pub unsafe fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<*const 
             return Err(SiftError::invalid("leaf cache entry missing"));
         };
         let pre_ptr = {
-            let p = crate::common::alloc_huge_in(entry_cx, sz, false)?;
+            let p = crate::common::alloc_huge_in(entry_cx.as_ref(), sz, false)?;
             p.cast::<SiftColPreStatsC>().write(pre_buf);
             p
         };

@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
 ) -> Result<Vec<u64>, SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
-        let cx = crate::common::allocset_create(cur, c"sift_col refresh census")?;
+        let cx = crate::common::allocset_create(cur.as_ref(), c"sift_col refresh census")?;
         let max_fmt =
             if format_minor >= SIFT_COL_FORMAT_PRESENCE { SIFT_COL_FORMAT_MAX_READ as u8 } else { format_minor as u8 };
         let mut gens = Vec::new();
@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
             return Ok(());
         }
         let cur = sift_cpg_mcxt_current();
-        let cx = crate::common::allocset_create(cur, c"sift_col cap report")?;
+        let cx = crate::common::allocset_create(cur.as_ref(), c"sift_col cap report")?;
         let (mut units, mut sets_units, mut pres_units) = (0u32, 0u32, 0u32);
         let mut rows_units = 0u32;
         let mut with_dim = [0u32; SIFT_PAGG_MAX_DIMS];

@@ -221,61 +221,59 @@ fn arena_trim(a: ArenaHandle) {
 fn arena_sync(a: ArenaHandle) -> Result<bool, SiftError> {
     arena_unmap_surplus(a);
     let (mapped, refused_at) = ALOCAL.with_data(|st| (st.nmapped, st.grow_refused_at));
-    unsafe {
-        let now = crate::col::pg_prim::sift_cpg_now_ts();
-        let retry_ok = refused_at == 0 || ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS);
-        let (n, grow) = {
-            let mut guard = a.lock();
-            let n = guard.nsegs;
-            let g = guard.want_grow && (n as usize) < ARENA_SEGS && retry_ok;
-            if !g {
-                guard.want_grow = false;
-            }
-            (n, g)
-        };
-        for cur_mapped in mapped..n {
-            if seg_map(cur_mapped)?.is_null() {
-                let why = sift_pg_base::cstr::cstr_lossy(crate::host::sift_dsm_why());
-                return Err(limit_err(format!("sift: {why}")));
-            }
-            ALOCAL.with_data(|s| s.nmapped = cur_mapped + 1);
-        }
-        if !grow {
-            return Ok(n > mapped);
-        }
-        if seg_map(n)?.is_null() {
-            if refused_at == 0 {
-                shm_log_grow_refused();
-            }
-            let ts = crate::col::pg_prim::sift_cpg_now_ts();
-            ALOCAL.with_data(|s| s.grow_refused_at = ts);
-            a.lock().want_grow = false;
-            return Ok(n > mapped);
-        }
-        ALOCAL.with_data(|st| {
-            st.nmapped = st.nmapped.max(n + 1);
-        });
-        let release = {
-            let mut guard = a.lock();
-            let rel = guard.nsegs != n;
-            if !rel {
-                let start = (n as usize) * ARENA_SEG_PAGES;
-                let end = ((n + 1) as usize) * ARENA_SEG_PAGES;
-                for p in (start..end).rev() {
-                    guard.freenext[p] = guard.freehead as u32;
-                    guard.freehead = p as i32;
-                }
-                guard.pages_free += ARENA_SEG_PAGES as u32;
-                guard.nsegs += 1;
-            }
+    let now = sift_pg_base::pg::externs::GetCurrentTimestamp();
+    let retry_ok = refused_at == 0 || ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS);
+    let (n, grow) = {
+        let mut guard = a.lock();
+        let n = guard.nsegs;
+        let g = guard.want_grow && (n as usize) < ARENA_SEGS && retry_ok;
+        if !g {
             guard.want_grow = false;
-            rel
-        };
-        if release {
-            arena_unmap_surplus(a);
         }
-        Ok(true)
+        (n, g)
+    };
+    for cur_mapped in mapped..n {
+        if seg_map(cur_mapped)?.is_null() {
+            let why = crate::host::sift_dsm_why();
+            return Err(limit_err(format!("sift: {why}")));
+        }
+        ALOCAL.with_data(|s| s.nmapped = cur_mapped + 1);
     }
+    if !grow {
+        return Ok(n > mapped);
+    }
+    if seg_map(n)?.is_null() {
+        if refused_at == 0 {
+            shm_log_grow_refused();
+        }
+        let ts = sift_pg_base::pg::externs::GetCurrentTimestamp();
+        ALOCAL.with_data(|s| s.grow_refused_at = ts);
+        a.lock().want_grow = false;
+        return Ok(n > mapped);
+    }
+    ALOCAL.with_data(|st| {
+        st.nmapped = st.nmapped.max(n + 1);
+    });
+    let release = {
+        let mut guard = a.lock();
+        let rel = guard.nsegs != n;
+        if !rel {
+            let start = (n as usize) * ARENA_SEG_PAGES;
+            let end = ((n + 1) as usize) * ARENA_SEG_PAGES;
+            for p in (start..end).rev() {
+                guard.freenext[p] = guard.freehead as u32;
+                guard.freehead = p as i32;
+            }
+            guard.pages_free += ARENA_SEG_PAGES as u32;
+            guard.nsegs += 1;
+        }
+        guard.want_grow = false;
+        rel
+    };
+    if release {
+        arena_unmap_surplus(a);
+    }
+    Ok(true)
 }
 #[inline]
 fn page_ptr(id: u32) -> *mut u8 {

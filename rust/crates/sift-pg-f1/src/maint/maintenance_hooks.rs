@@ -4,10 +4,7 @@ pub(super) use crate::abi::consts::{
     ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_META_FAILURES_MASK,
 };
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{
-    sift_cpg_index_close, sift_cpg_log_maint, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_now_ts,
-    sift_cpg_rel_indrelid, sift_cpg_table_close, sift_cpg_table_open, sift_cpg_wt_finish,
-};
+use crate::col::pg_prim::{sift_cpg_log_maint, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_wt_finish};
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::core::SiftColBatchC;
 use crate::core::unit_read::{sift_cunit_parse, unit_chunk};
@@ -44,7 +41,13 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::GetCurrentTimestamp;
+use sift_pg_base::pg::externs::index_close;
+use sift_pg_base::pg::externs::table_close;
+use sift_pg_base::pg::guard;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
+use sift_pg_base::pg::server::table_open;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CString, c_char, c_int, c_void};
 pub(super) const B2_SEG_ROOTS: u16 = 0x0004;
@@ -256,11 +259,11 @@ pub(crate) unsafe fn dv_settle_begin_rs(relation: &HostRel) -> Result<*mut DvSet
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cxt = host_out(ptr::null_mut(), |out, eb| {
-            sift_cpg_mcxt_create(cur, c"sift deletion records".as_ptr(), false, out, eb)
+            sift_cpg_mcxt_create(cur.as_ref(), c"sift deletion records".as_ptr(), false, out, eb)
         })?;
-        let st_p = crate::common::pg_alloc_aligned(cxt, size_of::<DvSettleC>(), 8, true)?.cast::<DvSettleC>();
+        let st_p = crate::common::pg_alloc_aligned(cxt.as_ref(), size_of::<DvSettleC>(), 8, true)?.cast::<DvSettleC>();
         let segcx = host_out(ptr::null_mut(), |out, eb| {
-            sift_cpg_mcxt_create(cxt, c"sift deletion records segment".as_ptr(), false, out, eb)
+            sift_cpg_mcxt_create(cxt.as_ref(), c"sift deletion records segment".as_ptr(), false, out, eb)
         })?;
         let CpgDirRead { segs, nsegs, .. } = {
             let _old_mcxt = PgMcxtGuard::switch(cxt);
@@ -273,7 +276,7 @@ pub(crate) unsafe fn dv_settle_begin_rs(relation: &HostRel) -> Result<*mut DvSet
             opt_slice(segs, nsegs.max(0) as usize),
         ))
         .cast();
-        let rec = crate::common::pg_alloc_aligned(cxt, SIFT_DV_REC_BYTES, 8, true)?;
+        let rec = crate::common::pg_alloc_aligned(cxt.as_ref(), SIFT_DV_REC_BYTES, 8, true)?;
         *st_p = DvSettleC { index, cxt, segcx, rs, rec };
         Ok(st_p)
     }
@@ -311,9 +314,8 @@ pub(crate) unsafe fn col_net_write_rs(
         const _: () = assert!(core::mem::offset_of!(sift_pg_col::host::types::SiftSegHeaderDataC, _flex_pad) == 132);
         let old_exts = (&raw const old_hdr_r._flex_pad).cast::<SiftExtent>();
         let list_cap = old_next + nadd.max(0) as usize;
-        let list_p = crate::common::pg_alloc_aligned(ptr::null_mut(), list_cap * size_of::<SiftExtent>(), 8, false)?;
-        let rel_p =
-            crate::common::pg_alloc_aligned(ptr::null_mut(), (old_next + 1) * size_of::<SiftExtent>(), 8, false)?;
+        let list_p = crate::common::pg_alloc_aligned(None, list_cap * size_of::<SiftExtent>(), 8, false)?;
+        let rel_p = crate::common::pg_alloc_aligned(None, (old_next + 1) * size_of::<SiftExtent>(), 8, false)?;
         let (mut nlist, mut nrel, mut blocks) = (0, 0, 0u64);
         let ok = sift_rs_net_split_extents(
             opt_slice(old_exts.cast(), old_next),
@@ -392,19 +394,19 @@ pub(crate) unsafe fn sift_cpg_mnt_net_write_cb(
     let idx = idx.as_ptr();
     unsafe {
         let mut step = NetStepC { entry: e, net, written: 0 };
-        let start = sift_cpg_now_ts();
+        let start = GetCurrentTimestamp();
         let (st, rc) = pg::raw::run_step(idx.cast(), (&raw mut step).cast(), eb);
         if st != SiftStatus::Ok {
             return st;
         }
         if rc == 1 && step.written > 0 {
             return sift_cpg_log_maint(
-                idx,
+                &*idx,
                 c"wrote the net pre-aggregates of".as_ptr(),
                 start,
                 e.ndocs as i64,
                 (step.written * 8192) as i64,
-                eb,
+                &mut *eb,
             );
         }
         SiftStatus::Ok
@@ -449,13 +451,13 @@ pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
 struct CloseIndexGuard(*mut HostRel);
 impl Drop for CloseIndexGuard {
     fn drop(&mut self) {
-        unsafe { sift_cpg_index_close(self.0, ROW_EXCLUSIVE_LOCK) };
+        unsafe { index_close(self.0, ROW_EXCLUSIVE_LOCK) };
     }
 }
 struct CloseTableGuard(*mut HostRel);
 impl Drop for CloseTableGuard {
     fn drop(&mut self) {
-        unsafe { sift_cpg_table_close(self.0, 0) };
+        unsafe { table_close(self.0, 0) };
     }
 }
 pub(super) unsafe fn rebaseline_step_rs(
@@ -485,11 +487,10 @@ pub(super) unsafe fn rebaseline_step_rs(
                     let ready = qc.1
                         && pg::index_ready(index) != 0
                         && pg::indisvalid(&*index)
-                        && sift_cpg_rel_indrelid(index.cast()) == heapoid;
+                        && (*index.cast::<HostRel>()).indexed_table().unwrap_or_default() == heapoid;
                     if ready {
-                        let start = sift_cpg_now_ts();
-                        let heap =
-                            host_out(ptr::null_mut(), |h, eb| sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, h, eb))?;
+                        let start = GetCurrentTimestamp();
+                        let heap = guard(|| table_open(heapoid, ACCESS_SHARE_LOCK))?;
                         let _heap_guard = CloseTableGuard(heap);
                         let mut rable = false;
                         let _ = sift_rs_col_track_rearmable(
@@ -521,7 +522,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                                 let _ = pg::raw::pop_active_snapshot(&mut eb).0;
                                 if rearmed {
                                     let _ = sift_cpg_log_maint(
-                                        index.cast(),
+                                        &*index.cast(),
                                         c"column track triggers enabled again".as_ptr(),
                                         start,
                                         -1,

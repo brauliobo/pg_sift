@@ -1,6 +1,5 @@
 use crate::host::types::CLoadDictFn;
 use crate::leaves::granules;
-use crate::pg_prim::sift_cpg_pfree;
 use crate::{
     host::types::CArena, host::types::CArenaErr, host::types::CArenaScope, host::types::CCTest, host::types::CR3ColDef,
     host::types::CStrMemo,
@@ -16,6 +15,7 @@ use sift_abi::handles::{SiftCc, SiftFsst, SiftPart};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::{abi::CStringInfoData, abi::SiftChunkRef as CChunkRef};
+use sift_pg_sys::pg::pfree;
 unsafe extern "C" {
     pub fn sift_f2d_scope_alloc(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut c_void;
     pub fn sift_f2d_scope_alloc_huge(bytes: usize, err: *mut SiftErrBuf) -> *mut c_void;
@@ -79,7 +79,7 @@ pub unsafe fn sift_f2d_gran_range_zone_types(
         if any {
             types
         } else {
-            sift_cpg_pfree(types.cast());
+            pfree(types.cast());
             ptr::null_mut()
         }
     }

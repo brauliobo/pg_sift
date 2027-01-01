@@ -1,6 +1,9 @@
 //! Shared Format 1 error constructors, PostgreSQL memory allocation wrappers,
 //! and common utility helpers.
 
+#[cfg(feature = "host-pg")]
+use crate::col::pg_prim::sift_cpg_srf_put;
+#[cfg(feature = "host-pg")]
 use core::ptr;
 #[cfg(feature = "host-pg")]
 use sift_abi::bits::{RowMask, mask_words};
@@ -23,25 +26,6 @@ pub(crate) fn append_bitmap(dst: &mut [u64], at: u32, src: &[u64], bits: u32) {
             dst[i + 1] |= value >> (64 - shift);
         }
     }
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) fn cache_room(need: usize) -> Result<bool, SiftError> {
-    let mut ok = false;
-    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_room(need, &mut ok)) }?;
-    Ok(ok)
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) fn cache_commit() -> Result<bool, SiftError> {
-    let mut ok = false;
-    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_commit(&mut ok)) }?;
-    Ok(ok)
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(crate::host::sift_rs_r3_cache_adopt_in(cx, parent)) }
 }
 
 #[cfg(feature = "host-pg")]
@@ -112,17 +96,6 @@ fn check_pg_alloc_ptr(p: *mut u8, eb: &SiftErrBuf) -> Result<*mut u8, SiftError>
     Ok(p)
 }
 
-/// Allocates `bytes` in `cx` (or `CurrentMemoryContext` when null) via `sift_host_alloc`,
-/// returning `*mut u8`.
-///
-/// # Safety
-/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
-#[cfg(feature = "host-pg")]
-pub unsafe fn pg_alloc_u8(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    // SAFETY: forwarded from caller.
-    unsafe { pg_alloc_aligned(cx, bytes, 8, zero) }
-}
-
 /// Allocates `bytes` with `align` in `cx` (or `CurrentMemoryContext` when null)
 /// via `sift_host_alloc`, never allowing a `longjmp` across Rust.
 ///
@@ -131,14 +104,23 @@ pub unsafe fn pg_alloc_u8(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Resu
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn pg_alloc_aligned(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     bytes: usize,
     align: usize,
     zero: bool,
 ) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: `cx` is null or valid `MemoryContext`; `eb` is a valid stack `SiftErrBuf`.
-    let p = unsafe { crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) };
+    let p = unsafe {
+        crate::c::sift_host_alloc(
+            cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
+            ptr::null_mut(),
+            bytes.max(1),
+            align,
+            zero,
+            &mut eb,
+        )
+    };
     check_pg_alloc_ptr(p, &eb)
 }
 
@@ -155,40 +137,25 @@ pub unsafe fn pg_realloc(ptr_in: *mut u8, new_bytes: usize) -> Result<*mut u8, S
     check_pg_alloc_ptr(p, &eb)
 }
 
-/// Frees a PostgreSQL `palloc` pointer when non-null via `sift_host_free`.
-///
-/// # Safety
-/// `ptr` must be null or a valid pointer allocated by PG `palloc`/`MemoryContextAlloc`.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn pg_free<T>(ptr: *mut T) {
-    if !ptr.is_null() {
-        // SAFETY: forwarded to `pfree`.
-        unsafe { crate::c::sift_host_free(ptr) };
-    }
-}
-
-#[cfg(feature = "host-pg")]
-#[inline]
-fn huge_allocation_result(p: *mut u8, eb: &SiftErrBuf) -> Result<*mut u8, SiftError> {
-    if p.is_null() {
-        let st = if eb.status != 0 { SiftStatus::from_u32(eb.status) } else { SiftStatus::ErrOom };
-        return Err(err_from_buf(st, eb));
-    }
-    Ok(p)
-}
-
 /// Allocates `bytes` in `cx` (or `CurrentMemoryContext` when null) via `sift_host_alloc_huge`.
 ///
 /// # Safety
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn alloc_huge_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
+pub unsafe fn alloc_huge_in(cx: Option<&HostMemCtx>, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_alloc_huge` wraps PG allocation in `SIFT_HOST_TRY`.
-    let p = unsafe { sift_pg_agg_exec::sift_host_alloc_huge(cx, bytes.max(1), 0, zero, &mut eb) };
-    huge_allocation_result(p, &eb)
+    let p = unsafe {
+        sift_pg_agg_exec::sift_host_alloc_huge(
+            cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
+            bytes.max(1),
+            0,
+            zero,
+            &mut eb,
+        )
+    };
+    check_pg_alloc_ptr(p, &eb)
 }
 
 /// Allocates in `cx` when `cur` is null, else grows `cur` via `sift_host_realloc_huge`.
@@ -197,7 +164,7 @@ pub unsafe fn alloc_huge_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Re
 /// `cx` must be null or valid `MemoryContext`; `cur` must be null or a live PG allocation.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn regrow_huge_in(cx: *mut HostMemCtx, cur: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
+pub unsafe fn regrow_huge_in(cx: Option<&HostMemCtx>, cur: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
     if cur.is_null() {
         // SAFETY: forwarded from caller.
         return unsafe { alloc_huge_in(cx, bytes, false) };
@@ -205,60 +172,19 @@ pub unsafe fn regrow_huge_in(cx: *mut HostMemCtx, cur: *mut u8, bytes: usize) ->
     let mut eb = SiftErrBuf::default();
     // SAFETY: `sift_host_realloc_huge` wraps `repalloc_huge` in `SIFT_HOST_TRY`.
     let p = unsafe { sift_pg_agg_exec::sift_host_realloc_huge(cur, bytes.max(1), &mut eb) };
-    huge_allocation_result(p, &eb)
+    check_pg_alloc_ptr(p, &eb)
 }
 
 /// Creates a child PostgreSQL `AllocSetContext` under `parent` (or current context when null).
 #[cfg(feature = "host-pg")]
-pub fn allocset_create(parent: *mut HostMemCtx, name: &'static core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
+pub fn allocset_create(
+    parent: Option<&HostMemCtx>,
+    name: &'static core::ffi::CStr,
+) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: creates a child AllocSet under `SIFT_HOST_TRY`.
     host_out(ptr::null_mut(), |output, err| unsafe {
         crate::col::pg_prim::sift_cpg_mcxt_create(parent, name.as_ptr(), false, output, err)
     })
-}
-
-/// Allocates `count` items of type `T` in `CurrentMemoryContext` via `pg_alloc_aligned`.
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread with an active `CurrentMemoryContext`.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn palloc_typed<T>(count: usize) -> Result<*mut T, SiftError> {
-    // SAFETY: forwarded from caller.
-    sift_pg_base::pg::mem::alloc_typed(count, false)
-}
-
-/// Allocates `count` zeroed items of type `T` in `CurrentMemoryContext` via `pg_alloc_aligned`.
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread with an active `CurrentMemoryContext`.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn palloc0_typed<T>(count: usize) -> Result<*mut T, SiftError> {
-    // SAFETY: forwarded from caller.
-    sift_pg_base::pg::mem::alloc_typed(count, true)
-}
-
-/// Allocates `count` items of type `T` in `cx` via `pg_alloc_aligned`.
-///
-/// # Safety
-/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn alloc_in_typed<T>(cx: *mut HostMemCtx, count: usize) -> Result<*mut T, SiftError> {
-    // SAFETY: `cx` is null or valid `MemoryContext`.
-    sift_pg_base::pg::mem::alloc_typed_in(cx, count, false)
-}
-
-/// Allocates `count` zeroed items of type `T` in `cx` via `pg_alloc_aligned`.
-///
-/// # Safety
-/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn alloc_zero_in_typed<T>(cx: *mut HostMemCtx, count: usize) -> Result<*mut T, SiftError> {
-    // SAFETY: `cx` is null or valid `MemoryContext`.
-    sift_pg_base::pg::mem::alloc_typed_in(cx, count, true)
 }
 
 pub use sift_abi::align::align8;
@@ -288,9 +214,15 @@ impl LockedBuf {
         Self::new(sift_abi::pg::INVALID_BUFFER, ptr::null_mut())
     }
 
+    /// The buffer, which stays held.
+    #[inline]
+    pub fn buf(&self) -> i32 {
+        self.buf
+    }
+
     /// The page of the locked buffer.
     #[inline]
-    pub(crate) fn bytes(&self) -> &sift_abi::bytes::PageBytes {
+    pub fn bytes(&self) -> &sift_abi::bytes::PageBytes {
         assert!(self.locked);
         // SAFETY: the guard holds the pin and the content lock of a buffer, which maps one page.
         unsafe { &*crate::store::host::buf_page_info(self.buf).page.cast() }
@@ -377,19 +309,11 @@ pub(crate) use sift_pg_base::guard::host_out;
 
 #[cfg(feature = "host-pg")]
 pub(crate) fn put_row<const N: usize>(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+    rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
     vals: [usize; N],
     nulls: [bool; N],
 ) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr())) }
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn cstr_ptr_datum(s: *const core::ffi::c_char) -> Result<usize, SiftError> {
-    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(s) };
-    host_out(0usize, |output, err| unsafe {
-        crate::col::pg_prim::sift_cpg_cstr_to_text(s, bytes.len() as core::ffi::c_int, output, err)
-    })
+    unsafe { sift_cpg_srf_put(&*rsi, &vals, &nulls) }
 }
 
 #[cfg(feature = "host-pg")]

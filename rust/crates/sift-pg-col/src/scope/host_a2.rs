@@ -1,7 +1,5 @@
 use super::ffi;
-use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_rel_name, sift_r3_lock_rel_name_try,
-};
+use crate::am::relation_access::{ACCESS_SHARE_LOCK, attribute_info, cm_rel_info, sift_r3_lock_rel_name_try};
 use crate::host::types::CPairBtreeCand;
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
@@ -14,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields};
+use sift_pg_sys::pg::get_attnum;
 use std::format;
 pub(super) unsafe fn check_readable_notice(
     arg_spec: &SiftScopeSpec,
@@ -63,7 +62,7 @@ fn pair_candidate(oid: u32, member: i16, key: i16, name: Option<&CStr>) -> Resul
     unsafe {
         let ok = ffi::sift_sc_pair(idx, member, key, &mut is_unique);
         let has_pred = access::sift_cm_partial(idx.cast());
-        let named = name.is_some_and(|n| sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(idx)) == n.to_bytes());
+        let named = name.is_some_and(|n| (*idx).name().as_bytes() == n.to_bytes());
         Ok(CPairBtreeCand { oid, ok, named, has_pred, is_unique })
     }
 }
@@ -158,8 +157,8 @@ pub(super) unsafe fn table_pairs_btree(
             return Ok((None, 0, 0, 0));
         }
         let rel = super::decl::open_scope_table(roid)?;
-        let a = sift_cpg_get_attnum(roid, sv.a.as_ptr());
-        let b = sift_cpg_get_attnum(roid, sv.b.as_ptr());
+        let a = get_attnum(roid, sv.a.as_ptr());
+        let b = get_attnum(roid, sv.b.as_ptr());
         let info = cm_rel_info(rel.as_ptr());
         if info.plain_heap
             && a > 0

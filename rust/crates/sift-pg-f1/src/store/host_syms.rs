@@ -12,7 +12,5 @@ pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: &sift_abi::HostSnap) -> b
 }
 #[inline]
 pub(crate) fn sift_horizon_removable(rel: &sift_abi::HostRel, xid: u64) -> bool {
-    unsafe {
-        crate::host::sift_horizon_removable(rel.as_ptr(), sift_pg_core::sys::common::CFullTransactionId { value: xid })
-    }
+    unsafe { crate::host::sift_horizon_removable(rel, sift_pg_core::sys::common::CFullTransactionId { value: xid }) }
 }

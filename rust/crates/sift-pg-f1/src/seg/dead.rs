@@ -159,8 +159,8 @@ impl<'a> SegmentDeadRows<'a> {
             let p = if cap == 0 { ptr::null_mut() } else { self.values.as_mut_ptr().cast() };
             // SAFETY: only this accumulator holds the huge chunk. Initialize its new tail before borrowing it.
             unsafe {
-                let data =
-                    crate::common::regrow_huge_in(self.memory.as_ptr(), p, next * size_of::<u64>())?.cast::<u64>();
+                let data = crate::common::regrow_huge_in(self.memory.as_ptr().as_ref(), p, next * size_of::<u64>())?
+                    .cast::<u64>();
                 sift_pg_base::zero::zero_slice(data.add(cap), next - cap);
                 self.values = crate::guard::opt_slice_mut(data, next);
             }

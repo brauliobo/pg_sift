@@ -164,9 +164,7 @@ pub fn sift_rs_col_projection_index_sql(
             options.is_some(),
             filter.is_some()
         ))?;
-        sift_pg_base::guard::host_out(0, |out, eb| {
-            crate::pg_prim::sift_cpg_cstr_to_text(sql.as_ptr().cast(), (sql.len() - 1) as i32, out, eb)
-        })
+        crate::pg_prim::text_datum_bytes(&sql.as_bytes()[..sql.len() - 1])
     }
 }
 pub fn sift_rs_ix_att_pos(ix: &HostRel, att: i16) -> Result<c_int, SiftError> {

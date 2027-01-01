@@ -1,8 +1,8 @@
 use crate::abi::bm::SIFT_COL_FORMAT_TAGS;
 use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, ROW_EXCLUSIVE_LOCK, SIFT_JOB_ROLLUP};
+use crate::col::pg_prim::init_srf;
 use crate::col::pg_prim::{
-    sift_cpg_arg_i32, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_maint_lock,
-    sift_cpg_maint_unlock, sift_cpg_now_ts, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put,
+    sift_cpg_dir_free, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_result_row, sift_cpg_srf_put,
 };
 use crate::common::host_out;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
@@ -28,7 +28,9 @@ use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::{LockMode, OpenRel};
@@ -241,7 +243,7 @@ pub(crate) unsafe fn begin_refresh(
         {
             return Ok(None);
         }
-        let start = sift_cpg_now_ts();
+        let start = GetCurrentTimestamp();
         let name = pg::index_state(index.as_ptr()).3;
         let sc = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::externs::MemoryContextStrdup(rcx.as_ptr().cast(), name)
@@ -269,7 +271,7 @@ pub(crate) unsafe fn read_snapshot(
 ) -> Result<RollupSnapshot, SiftError> {
     unsafe {
         if refresh {
-            host_result!(sift_cpg_maint_lock(index.as_ptr(), true, ptr::null_mut()))?;
+            host_result!(sift_cpg_maint_lock(index, true, &mut false))?;
         }
         let rc = pg::run(|eb| {
             pg::raw::private_relation(
@@ -327,7 +329,7 @@ pub(crate) unsafe fn refresh_segment_op(
     }
 }
 pub(crate) unsafe fn unlock_snapshot(index: &HostRel, s: RollupSnapshot) -> Result<(), SiftError> {
-    let res = unsafe { host_result!(sift_cpg_maint_unlock(index.as_ptr())) };
+    let res = unsafe { host_result!(sift_cpg_maint_unlock(index)) };
     unsafe { sift_cpg_dir_free(s.snap) };
     res
 }
@@ -388,7 +390,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
             ];
             let nulls = [false; 6];
             *out_datum =
-                host_out(0usize, |out, err| sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), out, err))?;
+                host_out(0usize, |out, err| sift_cpg_result_row(&*fcinfo, v.as_ptr(), nulls.as_ptr(), out, err))?;
             Ok(())
         })
     }
@@ -398,7 +400,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(fcinfo: *mut HostCallInfo, 
         unsafe {
             crate::guard::run_ffi(eb, || {
                 let db = pg::worker_env().0 as u32;
-                let rsi = host_out(ptr::null_mut(), |out, err| sift_cpg_srf_init(fcinfo, out, err))?;
+                let rsi = init_srf(&*fcinfo)?.as_ptr();
                 let mut copy =
                     [RollupReqC { db: 0, index: 0, seg_gen: 0, hash: 0, units: 0, busy: false, _pad: [0; 7], at: 0 };
                         ROLLUP_QUEUE];
@@ -421,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(fcinfo: *mut HostCallInfo, 
                     let v: [usize; 5] =
                         [r.index as usize, r.seg_gen as usize, r.units as usize, r.at as usize, tc as usize];
                     let nulls = [false; 5];
-                    host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr()))?;
+                    sift_cpg_srf_put(&*rsi, &v, &nulls)?;
                 }
                 Ok(())
             })
@@ -451,7 +453,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
                 ];
                 let nulls = [false; 9];
                 *out_datum =
-                    host_out(0usize, |out, err| sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), out, err))?;
+                    host_out(0usize, |out, err| sift_cpg_result_row(&*fcinfo, v.as_ptr(), nulls.as_ptr(), out, err))?;
                 Ok(())
             })
         }
@@ -474,13 +476,13 @@ pub unsafe extern "C" fn sift_col_caps(index: *mut HostRel, add: crate::root::ro
 pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         pg_global::result_out(0usize, |out| {
-            let oid = sift_cpg_arg_oid(fcinfo, 0);
-            let max_s = if sift_cpg_arg_isnull(fcinfo, 1) { i32::MAX } else { sift_cpg_arg_i32(fcinfo, 1) };
+            let oid = (*fcinfo).args().value::<u32>(0);
+            let max_s = if (*fcinfo).args().is_null(1) { i32::MAX } else { (*fcinfo).args().value::<i32>(1) };
             let (mut done, mut left) = (0, 0);
             sift_rs_col_f1_refresh(oid, max_s, rollup_is_done_rs_cb, &mut done, &mut left)?;
             let v: [usize; 2] = [sift_abi::datum::from_i32(done), sift_abi::datum::from_i32(left)];
             let nulls = [false; 2];
-            *out = host_out(0usize, |d, eb| sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), d, eb))?;
+            *out = host_out(0usize, |d, eb| sift_cpg_result_row(&*fcinfo, v.as_ptr(), nulls.as_ptr(), d, eb))?;
             Ok(())
         })
     }

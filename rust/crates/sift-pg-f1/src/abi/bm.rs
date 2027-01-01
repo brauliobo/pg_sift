@@ -43,14 +43,6 @@ const _: () = assert!(size_of::<VersUnitC>() == 32);
 const _: () = assert!(size_of::<SuperHeaderC>() == 32);
 const _: () = assert!(size_of::<SetsLeafC>() == 24);
 const _: () = assert!(size_of::<ZoneArraysC>() == 88);
-#[inline]
-pub unsafe fn sift_mem_used(t: *mut SiftMemTrackerC) -> usize {
-    unsafe { crate::host::sift_mem_used(t.cast()) }
-}
-#[inline]
-pub unsafe fn sift_sw_tell(sw: *const sift_abi::handles::SiftStreamWriter) -> u64 {
-    unsafe { (*sw.cast::<sift_pg_base::abi::engine::CStreamWriter>()).pos }
-}
 pub use crate::col::pg_prim::sift_cpg_mcxt_current as sift_r3_mcxt_current;
 pub use crate::col::pg_prim::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 pub(crate) use crate::leaf::segment_callbacks::{

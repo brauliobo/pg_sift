@@ -1,9 +1,10 @@
 use crate::am::index_options::{SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
-use crate::am::relation_access::{attribute_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_r3_raise_err_try};
+use crate::am::relation_access::{attribute_info, sift_cpg_mcxt_current, sift_r3_raise_err_try};
 use crate::host::agg::sift_rs_col_bpchar_pad_spaces;
 use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
 use crate::leaves::{access, values};
+use crate::pg_prim::sift_cpg_palloc;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::pg::{
@@ -43,9 +44,7 @@ pub unsafe fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) ->
                     host_out(0i64, |o, eb| access::sift_cm_text_length((s as *mut u8).cast(), len as i64, o, eb))?;
                 let pad = sift_rs_col_bpchar_pad_spaces(typmod, char_len as i32);
                 if pad > 0 {
-                    let buf = host_out(ptr::null_mut(), |o, eb| {
-                        sift_cpg_palloc(sift_cpg_mcxt_current().cast(), (len + pad) as usize, false, o, eb)
-                    })?;
+                    let buf = sift_cpg_palloc(None, (len + pad) as usize, false)?;
                     sift_pg_base::guard::copy_opt(s.cast::<u8>(), buf.cast::<u8>(), len.max(0) as usize);
                     sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>().add(len as usize), pad.max(0) as usize)
                         .fill(b' ');
@@ -89,9 +88,9 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     arg: usize,
 ) -> Result<*const c_char, SiftError> {
     unsafe {
-        let buf = crate::pg_prim::palloc_cur_res::<SiftColWTest>(1, false)?;
+        let buf = crate::common::palloc_array::<SiftColWTest>(1, false)?;
         let nul = false;
-        crate::host::f1::sift_rs_colw_test(def, coltype, op, 1, &arg, &nul, sift_cpg_mcxt_current(), buf.cast())?;
+        crate::host::f1::sift_rs_colw_test(def, coltype, op, 1, &arg, &nul, &*sift_cpg_mcxt_current(), buf.cast())?;
         Ok(buf.cast())
     }
 }

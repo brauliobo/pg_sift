@@ -39,8 +39,7 @@ unsafe fn with_locked_tomb_hdr(
     unsafe {
         pg_result(rel.as_ptr(), || {
             let seg = tomb_lock_seg_rs(rel, t)?;
-            let res = try_lane_read_locked(rel, seg.header_blk, PG_BUF_EXCL as i32)
-                .and_then(|(hb, hp)| f(t, &LockedBuf::new(hb, hp)));
+            let res = lane_read_locked(rel, seg.header_blk, PG_BUF_EXCL as i32).and_then(|held| f(t, &held));
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             res
         });
@@ -128,16 +127,16 @@ pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind
     unsafe {
         pg_result_out(rel, CSiftSegEntry::default(), |out| {
             let generation = try_store_new_gen(&*rel)?;
-            let hb = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFHEADER, generation)?, ptr::null_mut());
-            let db = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFDATA, generation)?, ptr::null_mut());
+            let hb = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFHEADER, generation)?, core::ptr::null_mut());
+            let db = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFDATA, generation)?, core::ptr::null_mut());
             let hb_blk = buf_page_info(hb.buf).blk;
             let db_blk = buf_page_info(db.buf).blk;
             try_xlog_edit_two(&*rel, hb.buf, db.buf, |hp, dp| {
-                sift_lane_init_header(hp.as_mut_ptr(), generation, db_blk, 1);
+                sift_lane_init_header(hp, generation, db_blk, 1);
                 hp[TOMB_HEADER..TOMB_HEADER + 4].copy_from_slice(&SIFT_TOMB_MAGIC.to_ne_bytes());
                 page_set_used(hp, SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE);
                 if let Some(dp) = dp {
-                    sift_lane_init_page(dp.as_mut_ptr(), SIFT_TOMB_PAGE_INIT);
+                    init_page(dp, SIFT_TOMB_PAGE_INIT);
                 }
             })?;
             *out = CSiftSegEntry {

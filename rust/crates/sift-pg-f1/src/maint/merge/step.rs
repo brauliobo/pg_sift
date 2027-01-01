@@ -20,6 +20,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMemCtx;
+use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::zero::FromZeros;
 fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_int, SiftError> {
     loop {
@@ -100,7 +101,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                     }
                     if rs.on {
                         let mut out = vec![SiftSegEntry::default(); (rs.parts.max(0) as usize) + ROLL_PIECES + 2];
-                        let start = crate::col::pg_prim::sift_cpg_now_ts();
+                        let start = GetCurrentTimestamp();
                         let (nout, nlow, nwin) = maint_roll_merge(index, &sel[..(n as usize)], &rs, &mut out)?;
                         let lo0 = if rs.win.has_lo { Some(&rs.win.lo) } else { None };
                         merge_switch_impl(

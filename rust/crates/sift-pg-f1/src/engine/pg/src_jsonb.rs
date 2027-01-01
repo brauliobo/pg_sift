@@ -24,6 +24,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::bits::{RowMask, mask_words};
+use sift_abi::handles::SiftAggBq;
 use sift_abi::handles::SiftFilter;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -194,10 +195,9 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
             }
             let (mut i, mut attno) = (0, 0i16);
             while (s.ntexts as usize) < SIFT_F1_MAX_TEXT_TESTS {
-                let q = sift_agg_bq_text(scan.texts.cast(), &mut i, &mut attno);
-                if q.is_null() {
+                let Some(q) = sift_agg_bq_text(scan.texts.cast::<SiftAggBq>().as_ref(), &mut i, &mut attno) else {
                     break;
-                }
+                };
                 for c in 0..s.r#in.ncols as usize {
                     let l = s.col_leaf[c];
                     if s.r#in.col[c].attno == attno

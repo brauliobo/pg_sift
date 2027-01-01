@@ -190,7 +190,7 @@ unsafe fn code_datum(
         let mut buf = None;
         let bytes = srcdict_lookup(dict, code, &mut buf)?;
         if image {
-            let dst = pg_alloc(batch_cx.as_ptr(), bytes.len().max(1), 8, false)?;
+            let dst = pg_alloc(batch_cx.as_ptr().as_ref(), bytes.len().max(1), 8, false)?;
             sift_pg_base::guard::write_slice(dst.cast(), bytes);
             return Ok(dst as usize);
         }
@@ -200,7 +200,7 @@ unsafe fn code_datum(
                 sift_pg_base::pg::server::cstring_to_text_with_len(text, len) as usize
             });
         }
-        let name = pg_alloc(batch_cx.as_ptr(), NAMEDATALEN, 8, true)?;
+        let name = pg_alloc(batch_cx.as_ptr().as_ref(), NAMEDATALEN, 8, true)?;
         sift_pg_base::guard::write_slice(name.cast(), &bytes[..bytes.len().min(NAMEDATALEN - 1)]);
         Ok(name as usize)
     }

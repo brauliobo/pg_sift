@@ -12,7 +12,6 @@ use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::varint::{get_varint_upto, put_varint, unzigzag};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 
 const PK_NULL: u8 = 1;
 const PK_OVERFLOW: u8 = 2;
@@ -42,7 +41,7 @@ unsafe fn put_value(out: &mut Vec<u8>, leaf: &SiftColDef, value: &SiftColValueC,
     } else if is_bytes(leaf) {
         put_varint(out, u64::from(value.len));
         // SAFETY: the value of such a leaf points to this many bytes.
-        out.extend_from_slice(unsafe { opt_slice(value.as_str_ptr(), value.len as usize) });
+        out.extend_from_slice(unsafe { value.str_bytes() });
     } else if leaf.store == SIFT_COLS_INT {
         put_zz(out, value.v as i64);
     } else {

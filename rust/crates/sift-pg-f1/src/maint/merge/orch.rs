@@ -314,7 +314,7 @@ pub(crate) fn maint_merge_open_inputs(
         let (mut exact, mut lb, mut lu, mut lr) = (true, 0u64, 0u64, 0u64);
         let mut segs = Vec::with_capacity(spec.in_ents.len());
         for (i, ent) in spec.in_ents.iter().enumerate() {
-            let in_cx = crate::common::allocset_create(spec.icx.as_ptr(), c"sift_col merge input")?;
+            let in_cx = crate::common::allocset_create(Some(spec.icx), c"sift_col merge input")?;
             let src_rel = spec.from.filter(|_| (i as i32) < spec.nfrom).unwrap_or(spec.index);
             let sp = cseg_open_impl(src_rel, ent, sift_pg_base::pg::context(in_cx))?;
             segs.push(core::ptr::from_ref(sp.record()).cast_mut());
@@ -333,7 +333,7 @@ pub(crate) fn maint_merge_open_inputs(
             lb += ((ent.bytes as f64) * lv) as u64;
             lu += ((uu as f64) * lv) as u64;
             lr += lrows;
-            host_result!(sift_cpg_mem_assert(c"col_merge".as_ptr(), spec.cx.as_ptr(), spec.mb))?;
+            host_result!(sift_cpg_mem_assert(c"col_merge".as_ptr(), spec.cx, spec.mb))?;
             for (k, carry_row) in carry_sl.iter_mut().enumerate() {
                 for (j, dst) in carry_row.iter_mut().enumerate() {
                     let s_st = sp_ref.scope[k][j];
@@ -382,7 +382,7 @@ pub(crate) fn begin_colw_with_fill<'p>(
     budget: usize,
     fill: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> Result<&'p mut ColSegWriter, SiftError> {
-    let seg_gen = host_out(0u64, |output, err| unsafe { sift_cpg_store_new_gen(index.as_ptr(), output, err) })?;
+    let seg_gen = host_out(0u64, |output, err| unsafe { sift_cpg_store_new_gen(index, output, err) })?;
     begin_colw_gen(wt, seg_gen, schema, policy, fmt, cx, budget, fill)
 }
 pub(crate) struct ScopeRunWriteSpec<'a> {
@@ -511,7 +511,7 @@ pub(crate) fn maint_scope_refill_pass(
             } else {
                 let mut p = ptr::null_mut();
                 host_result!(sift_cpg_mcxt_create(
-                    spec.cx.as_ptr(),
+                    spec.cx.as_ptr().as_ref(),
                     c"sift_col scope refill input".as_ptr(),
                     false,
                     &mut p
@@ -548,7 +548,7 @@ pub(crate) fn maint_scope_refill_pass(
                         crate::common::check_host_st(status, &eb)?;
                     }
                     if !spec.is_sample {
-                        host_result!(sift_cpg_mem_assert(c"col_scope_refill".as_ptr(), spec.cx.as_ptr(), spec.budget))?;
+                        host_result!(sift_cpg_mem_assert(c"col_scope_refill".as_ptr(), spec.cx, spec.budget))?;
                     }
                     let br = &*b;
                     let nrows = br.nrows;

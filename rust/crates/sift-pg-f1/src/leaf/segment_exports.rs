@@ -43,7 +43,7 @@ pub unsafe extern "C" fn sift_cseg_open(
     let seg_gen = unsafe { (*entry).seg_gen };
     unsafe {
         seg_gen_rs_call(index.as_ref(), seg_gen, |eb| {
-            crate::seg::core_exports::sift_rs_cseg_open(index, entry, mcxt, &mut out, eb)
+            crate::seg::core_exports::sift_rs_cseg_open(&*index, entry, &*mcxt, &mut out, eb)
         });
     }
     out

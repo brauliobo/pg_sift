@@ -1,6 +1,5 @@
 use sift_pg_agg_plan::hooks::F1Hooks;
 pub const PLAN_F1: F1Hooks = F1Hooks {
-    pg_alloc_u8: crate::f1::common::pg_alloc_u8,
     sift_conn_keys_free: |a0| unsafe { crate::f1::conn::sift_conn_keys_free(&mut *a0.cast()) },
     sift_conn_why_name: |why| crate::f1::conn::sift_conn_why_name(why).as_ptr(),
     sift_conn_probe_batch: |a0, a1, a2, a3, a4| unsafe {

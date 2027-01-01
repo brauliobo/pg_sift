@@ -2,7 +2,7 @@ use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{sift_host_current_mcxt, sift_r3_mcxt_delete};
 use crate::c::CAbiHost;
-use crate::common::{alloc_in_typed, allocset_create};
+use crate::common::allocset_create;
 use crate::core::{SiftCUnitViewC, SiftColBatchC};
 use crate::leaf::scan_visibility::damage_data_try;
 use crate::scan::gmem::{gkept_find_free_impl, gkept_store_free_impl, gkept_use_impl, gord_mem_rows_impl};
@@ -221,7 +221,7 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
             }
         }
         if hit[..gpin_n as usize].contains(&false) {
-            let tmp = allocset_create(sift_host_current_mcxt(), c"sift cache unordered segment rows")?;
+            let tmp = allocset_create(sift_host_current_mcxt().as_ref(), c"sift cache unordered segment rows")?;
             let scratch = sift_pg_base::pg::context(tmp);
             let mut f = GOrdFree {
                 leaf,
@@ -257,7 +257,7 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
                 }
                 let gcx = gorder_cx_impl(src)?;
                 let cx =
-                    sift_pg_base::pg::context(allocset_create(gcx.as_ptr(), c"sift cache unordered segment order")?);
+                    sift_pg_base::pg::context(allocset_create(Some(&*gcx), c"sift cache unordered segment order")?);
                 let of = MemKey { leaf, gleaf, gval: if gleaf >= 0 { src.gpin_vals[v] } else { 0 } };
                 let sl = &mut f.slot[v];
                 sl.nulls.sort_unstable();
@@ -323,7 +323,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
         if gleaf >= 0 {
             want[gleaf as usize] = true;
         }
-        let gb = alloc_in_typed::<*mut SiftColBatchC>(cx.as_ptr(), units as usize + 1)?;
+        let gb = sift_pg_base::pg::mem::alloc_typed_in::<*mut SiftColBatchC>(cx.as_ptr(), units as usize + 1, false)?;
         src.gb = gb;
         let mut ngb = 0usize;
         for i in 0..nseg as usize {

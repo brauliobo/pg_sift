@@ -4,7 +4,7 @@ use crate::crt::test::f1_store::{
     open_index, read_segment_rs, sleep_ms_rs, write_test_segment_rs, wt_open_ct,
 };
 use core::ffi::c_void;
-use sift_abi::bytes::{PageBytes, u16_at, u32_at};
+use sift_abi::bytes::{u16_at, u32_at};
 use sift_maint::pjdir::Pjdir;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{LockMode, OpenRel};
@@ -103,7 +103,7 @@ pub(crate) fn sweep_rs(index: &HostRel) -> CtResult<i64> {
     unsafe {
         maint_lock(index, true)?;
         let mut orphans = ptr::null_mut();
-        if let Err(e) = host_result!(sift_rs_r3_store_orphans(index.as_ptr(), ptr::null_mut(), &mut orphans,)) {
+        if let Err(e) = host_result!(sift_rs_r3_store_orphans(index, ptr::null_mut(), &mut orphans,)) {
             maint_unlock(index, true);
             return Err(e);
         }
@@ -175,11 +175,8 @@ pub(super) fn tomb_pjdir_head(rel: &HostRel) -> CtResult<u32> {
         let Some(hblk) = hdr_blk else {
             return Ok(INVALID_BLOCK_NUMBER);
         };
-        let (mut hb, mut hp) = (INVALID_BUFFER, ptr::null_mut());
-        host_result!(lane_read_locked_rs(rel, hblk, PG_BUF_SHARE as i32, &mut hb, &mut hp,))?;
-        let dh = (*lane_hdr_ptr(hp)).lanes[SIFT_TOMB_DIR_LANE].head;
-        UnlockReleaseBuffer(hb);
-        Ok(dh)
+        let held = lane_read_locked(rel, hblk, PG_BUF_SHARE as i32)?;
+        Ok(lane_hdr(held.bytes()).lanes[SIFT_TOMB_DIR_LANE].head)
     }
 }
 pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
@@ -271,33 +268,23 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let nblks = try_rel_nblocks(&rel).unwrap_or_default();
             let mut mn = 0u16;
             if nblks > 0 {
-                let mut b = INVALID_BUFFER;
-                let mut p = ptr::null_mut();
-                if host_result!(lane_read_locked_rs(&rel, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32, &mut b, &mut p,))
-                    .is_ok()
-                {
-                    unsafe {
-                        let d = p.add(SIFT_PAGE_DATA_OFFSET);
-                        if ptr::read_unaligned(d.cast::<u32>()) == SIFT_MAGIC
-                            && ptr::read_unaligned(d.add(4).cast::<u16>()) == SIFT_FORMAT_MAJOR
-                        {
-                            mn = ptr::read_unaligned(d.add(6).cast::<u16>());
-                        }
-                        UnlockReleaseBuffer(b);
+                if let Ok(held) = lane_read_locked(&rel, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32) {
+                    let page = held.bytes();
+                    if u32_at(page, SIFT_PAGE_DATA_OFFSET) == SIFT_MAGIC
+                        && u16_at(page, SIFT_PAGE_DATA_OFFSET + 4) == SIFT_FORMAT_MAJOR
+                    {
+                        mn = u16_at(page, SIFT_PAGE_DATA_OFFSET + 6);
                     }
                 }
             }
             let (mut mg, mut vr, mut nr, mut ok) = (0u32, 0u16, 0u16, false);
             if dh != INVALID_BLOCK_NUMBER {
-                let mut db = INVALID_BUFFER;
-                let mut p = ptr::null_mut();
-                if host_result!(lane_read_locked_rs(&rel, dh, PG_BUF_SHARE as i32, &mut db, &mut p,)).is_ok() {
-                    let page: &PageBytes = unsafe { &*p.cast() };
+                if let Ok(held) = lane_read_locked(&rel, dh, PG_BUF_SHARE as i32) {
+                    let page = held.bytes();
                     nr = u16_at(page, SIFT_PAGE_DATA_OFFSET + 4);
                     mg = u32_at(page, SIFT_PAGE_DATA_OFFSET + 8);
                     vr = u16_at(page, SIFT_PAGE_DATA_OFFSET + 12);
                     ok = Pjdir::read(page).is_ok();
-                    unsafe { UnlockReleaseBuffer(db) };
                 }
             }
             drop(rel);
@@ -309,18 +296,15 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let dh = tomb_pjdir_head(&rel)?;
             let mut fl = false;
             if dh != INVALID_BLOCK_NUMBER {
-                let mut db = INVALID_BUFFER;
-                let mut p = ptr::null_mut();
-                if host_result!(lane_read_locked_rs(&rel, dh, PG_BUF_EXCL as i32, &mut db, &mut p,)).is_ok() {
-                    if Pjdir::read(unsafe { &*p.cast() }).is_ok_and(|dir| dir.v2) {
-                        fl = try_xlog_edit_one(&rel, db, 0, |wp| {
+                if let Ok(held) = lane_read_locked(&rel, dh, PG_BUF_EXCL as i32) {
+                    if Pjdir::read(held.bytes()).is_ok_and(|dir| dir.v2) {
+                        fl = try_xlog_edit_one(&rel, held.buf(), 0, |wp| {
                             let offset = SIFT_PAGE_DATA_OFFSET + 16;
                             let count = sift_abi::bytes::u32_at(wp, offset);
                             wp[offset..offset + 4].copy_from_slice(&(count ^ 1).to_ne_bytes());
                         })
                         .is_ok();
                     }
-                    unsafe { UnlockReleaseBuffer(db) };
                 }
             }
             Ok(Some(u64::from(fl)))

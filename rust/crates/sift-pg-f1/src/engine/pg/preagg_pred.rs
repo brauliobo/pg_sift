@@ -265,7 +265,7 @@ pub(super) unsafe fn count_only_reader(
             || !a.star.is_null()
             || !a.gate.is_null()
             || a.stats.is_null()
-            || !sift_agg_spec_cubeable(a.spec.cast(), false, false, false)
+            || !sift_agg_spec_cubeable(spec)
             || spec.keys.count() != 0
             || spec.constant_groups
             || spec.vqual_prune_n != (crate::pg::list_len(spec.vqual.cast()) as i32)

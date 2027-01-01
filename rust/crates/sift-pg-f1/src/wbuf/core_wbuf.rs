@@ -186,7 +186,7 @@ fn put_piece(page: &mut [u8; BLCKSZ], tid: CItemPointerData, flags: u16, payload
     page_set_used(page, used + size);
 }
 fn wbuf_mask(dir: &SiftDirSnapshotC, bits: impl Fn(&crate::wbuf::SiftSegEntryC) -> u32) -> u32 {
-    let entries = unsafe { opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize) };
+    let entries = unsafe { dir.segs() };
     entries
         .iter()
         .filter(|e| matches!(e.kind, SIFT_SEG_WBUF_OPEN | SIFT_SEG_WBUF_SEALED))
@@ -238,7 +238,7 @@ pub(crate) fn wbuf_refresh_impl(
     h: &mut SiftCWbufHintC,
 ) -> Result<(), SiftError> {
     let format = wbuf_new_format(index);
-    unsafe { sift_pg_base::host_result!(lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h))? };
+    unsafe { lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h)? };
     wbuf_note_written_impl(index, h.seg_gen);
     Ok(())
 }

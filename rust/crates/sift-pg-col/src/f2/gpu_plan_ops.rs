@@ -257,12 +257,7 @@ pub unsafe fn sift_r3_gpu_dv_mask(
             return Ok(false);
         }
         let mut n = 0u16;
-        sift_pg_base::host_result!(crate::host::f2_store::sift_r3_dv_mask64(
-            dg,
-            snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr),
-            mask_out,
-            &mut n
-        ))?;
+        sift_pg_base::host_result!(crate::host::f2_store::sift_r3_dv_mask64(dg, snap, mask_out, &mut n))?;
         Ok(true)
     }
 }

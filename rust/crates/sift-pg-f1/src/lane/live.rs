@@ -1,7 +1,6 @@
-use sift_abi::handles::SiftSegHeaderData;
 use sift_f1_store::seg_header::SegHeaderPage;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
 pub(crate) mod prelude {
     pub(crate) use crate::common::LockedBuf;
@@ -13,10 +12,9 @@ pub(crate) mod prelude {
         sift_spool_close, sift_spool_len, try_check_page, try_lock_buf, try_raise_ereport, try_raise_seg_corrupt,
         try_read_buf, try_read_checked_buf, try_xlog_abort, try_xlog_finish, try_xlog_register, try_xlog_start,
     };
-    pub(crate) use crate::store::ops::CSiftDirSnapshot;
+
     pub(crate) use crate::store::types::CSiftSegEntry;
-    pub(crate) use crate::table::col::live::{SiftSegEntryC, dir_clear_order_rs};
-    pub(crate) use core::ffi::c_int;
+
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::align::align8_u64;
@@ -61,24 +59,26 @@ pub(crate) fn payload_pages(bytes: u64) -> u32 {
 pub(crate) fn payload_bytes(pages: u32) -> u64 {
     u64::from(pages) * SIFT_PAGE_PAYLOAD as u64
 }
-pub(crate) fn seg_read_header_used_rs(
+/// The written bytes of the header of the segment `entry`, copied to `cx` at the alignment of `u64`.
+pub(crate) fn seg_read_header_used_rs<'a>(
     index: &sift_abi::HostRel,
     entry: &CSiftSegEntry,
-) -> Result<(u32, *mut u8), SiftError> {
-    unsafe {
-        let guard =
-            try_read_checked_buf(index, entry.header_blk, PG_BUF_SHARE, SIFT_PT_SEGHEADER as u32, entry.generation)?;
-        let used = buf_page_info(guard.buf).used;
-        let h = guard.page.add(SIFT_PAGE_DATA_OFFSET);
-        if SegHeaderPage::parse(opt_slice(h, used as usize)).is_none() {
-            drop(guard);
-            let msg = format!("Header block {} holds {used} bytes.", entry.header_blk);
-            try_raise_seg_corrupt(index, entry.generation, &msg)?;
-        }
-        let copy = crate::common::pg_alloc_aligned(ptr::null_mut(), used as usize, 8, false)?;
-        sift_pg_base::guard::copy_opt(h, copy, used as usize);
-        Ok((used, copy))
+    cx: McxtRef<'a>,
+) -> Result<&'a mut [u8], SiftError> {
+    let guard =
+        try_read_checked_buf(index, entry.header_blk, PG_BUF_SHARE, SIFT_PT_SEGHEADER as u32, entry.generation)?;
+    let used = buf_page_info(guard.buf).used as usize;
+    if SegHeaderPage::parse(&guard.bytes()[SIFT_PAGE_DATA_OFFSET..][..used]).is_none() {
+        drop(guard);
+        let msg = format!("Header block {} holds {used} bytes.", entry.header_blk);
+        try_raise_seg_corrupt(index, entry.generation, &msg)?;
+        return Err(SiftError::corrupt_index(msg));
     }
+    let words = cx.alloc_zeroed_slice::<u64>(used.div_ceil(8))?;
+    // SAFETY: the words hold at least `used` bytes, and any bytes are integers.
+    let copy = unsafe { sift_pg_base::guard::opt_slice_mut(words.as_mut_ptr().cast::<u8>(), used) };
+    copy.copy_from_slice(&guard.bytes()[SIFT_PAGE_DATA_OFFSET..][..used]);
+    Ok(copy)
 }
 fn live_blk_for_byte(l: &LivePages<'_>, b: u64) -> Result<u32, SiftError> {
     let pg_idx = payload_page(b);
@@ -251,15 +251,17 @@ impl LiveEdit {
         }
         Ok(Self { x, pg })
     }
-    pub(crate) fn at(&self, b: u64) -> *mut u8 {
-        let target = payload_page(b);
+    /// The payload of the registered page from byte `b` on; empty for a page that is not registered.
+    pub(crate) fn at(&mut self, b: u64) -> &mut [u8] {
         let n = self.x.n.max(0) as usize;
-        for i in 0..n {
-            if self.pg[i] == target {
-                return unsafe { self.x.page[i].add(SIFT_PAGE_DATA_OFFSET + payload_off(b)) };
-            }
+        match self.pg[..n].iter().position(|&page| page == payload_page(b)) {
+            // SAFETY: the record holds a working copy of each registered page until it ends.
+            Some(i) => unsafe {
+                &mut (&mut *self.x.page[i].cast::<sift_abi::bytes::PageBytes>())[SIFT_PAGE_DATA_OFFSET..]
+                    [payload_off(b)..SIFT_PAGE_PAYLOAD]
+            },
+            None => &mut [],
         }
-        ptr::null_mut()
     }
     pub(crate) fn end(mut self, changed: bool) -> Result<(), SiftError> {
         let res = if changed { try_xlog_finish(&mut self.x) } else { try_xlog_abort(&mut self.x) };
@@ -280,23 +282,23 @@ pub(crate) fn live_clear_rs(
     unsafe {
         let fused = payload_page(dirty) == 0;
         if !fused {
-            let e = LiveEdit::begin(l, dirty, dirty, false)?;
-            let at = e.at(dirty);
+            let mut e = LiveEdit::begin(l, dirty, dirty, false)?;
+            let at = &mut e.at(dirty)[0];
             let already = (*at & mask) != 0;
             *at |= mask;
             e.end(!already)?;
         }
         let lo = (bit0 + bits[0]) / 8;
         let hi = (bit0 + bits[bits.len() - 1]) / 8;
-        let e = LiveEdit::begin(l, lo, hi, true)?;
+        let mut e = LiveEdit::begin(l, lo, hi, true)?;
         if fused {
-            *e.at(dirty) |= mask;
+            e.at(dirty)[0] |= mask;
         }
         for &bit in bits {
             let pos = bit0 + bit;
-            *e.at(pos / 8) &= !(1u8 << (pos % 8));
+            e.at(pos / 8)[0] &= !(1u8 << (pos % 8));
         }
-        let h0 = e.at(0);
+        let h0 = e.at(0).as_mut_ptr();
         let nd_p = h0.add(4).cast::<u32>();
         ptr::write_unaligned(nd_p, ptr::read_unaligned(nd_p) + bits.len() as u32);
         if let Some(d) = dead {
@@ -386,7 +388,7 @@ pub(crate) fn live2_changed_pages_rs(
     }
     Ok(())
 }
-pub(crate) fn live2_copy_into_edit(e: &LiveEdit, lo: u64, src: &[u8]) {
+pub(crate) fn live2_copy_into_edit(e: &mut LiveEdit, lo: u64, src: &[u8]) {
     let (end, mut at) = (lo + src.len() as u64, lo);
     loop {
         if at >= end {
@@ -394,7 +396,7 @@ pub(crate) fn live2_copy_into_edit(e: &LiveEdit, lo: u64, src: &[u8]) {
         }
         let n = ((end - at) as usize).min(SIFT_PAGE_PAYLOAD - payload_off(at));
         let s_off = (at - lo) as usize;
-        unsafe { sift_pg_base::guard::copy_opt(src.as_ptr().add(s_off), e.at(at), n) };
+        e.at(at)[..n].copy_from_slice(&src[s_off..s_off + n]);
         at += n as u64;
     }
 }
@@ -409,52 +411,33 @@ pub(crate) fn live2_write_run_rs(
 ) -> Result<(), SiftError> {
     let b0 = lo.max(payload_bytes(first));
     let end = hi.min(payload_bytes(last + 1));
-    let e = LiveEdit::begin(l, b0, end - 1, tail)?;
+    let mut e = LiveEdit::begin(l, b0, end - 1, tail)?;
     let s0 = (b0 - lo) as usize;
     let s1 = (end - lo) as usize;
-    live2_copy_into_edit(&e, b0, &src[s0..s1]);
+    live2_copy_into_edit(&mut e, b0, &src[s0..s1]);
     if tail {
         unsafe {
-            let h = &mut *(e.at(0).cast::<SiftLive2HeaderDataC>());
+            let h = &mut *(e.at(0).as_mut_ptr().cast::<SiftLive2HeaderDataC>());
             h.tbl_ndead = h.ndead;
         }
     }
     e.end(true)
 }
 /* ---- Direct C-ABI exports (`src/core/f1/page.h`) ---- */
-pub unsafe fn sift_seg_read_header_used(
+/// [`seg_read_header_used_rs`] for a caller that raises.
+///
+/// # Safety
+/// The caller runs where PostgreSQL may raise.
+pub unsafe fn sift_seg_read_header<'a>(
     index: &sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
-    usedp: &mut u32,
-) -> *mut SiftSegHeaderData {
+    entry: &CSiftSegEntry,
+    cx: McxtRef<'a>,
+) -> &'a mut [u8] {
     unsafe {
-        let e = *entry;
-        let (used, copy) = pg_result_out(index.as_ptr(), (0u32, ptr::null_mut()), |out| {
-            *out = seg_read_header_used_rs(index, &e)?;
+        pg_result_out(index.as_ptr(), Default::default(), |out| {
+            *out = seg_read_header_used_rs(index, entry, cx)?;
             Ok(())
-        });
-        *usedp = used;
-        copy.cast()
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_read_header(
-    index: *mut sift_abi::HostRel,
-    entry: *const CSiftSegEntry,
-) -> *mut SiftSegHeaderData {
-    let mut used = 0u32;
-    unsafe { sift_seg_read_header_used(&*index, entry, &mut used) }
-}
-pub unsafe fn sift_dir_clear_order(snap: *const CSiftDirSnapshot, order: *mut c_int) -> c_int {
-    unsafe {
-        let s = &*snap;
-        let entries: &[SiftSegEntryC] = opt_slice(s.segs_ptr().cast(), s.nsegs.max(0) as usize);
-        let mut n = 0;
-        for i in dir_clear_order_rs(entries) {
-            order.add(n).write(i);
-            n += 1;
-        }
-        n as c_int
+        })
     }
 }
 #[unsafe(no_mangle)]

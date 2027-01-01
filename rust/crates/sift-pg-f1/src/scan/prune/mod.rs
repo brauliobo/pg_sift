@@ -1,7 +1,6 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{cseg_zone_try, sift_r3_mcxt_reset};
+use crate::abi::ws::{cseg_zone, sift_r3_mcxt_reset};
 use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::src_zone::SiftColPruneC;
 use crate::scan::prune_point::{
@@ -146,7 +145,7 @@ unsafe fn num_test(
         if slot.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
             let res = (|| -> Result<*mut SiftCTestC, SiftError> {
-                let st_ptr = pg_alloc(ptr::null_mut(), size_of::<SiftCTestC>(), 8, true)? as *mut SiftCTestC;
+                let st_ptr = pg_alloc(None, size_of::<SiftCTestC>(), 8, true)? as *mut SiftCTestC;
                 crate::scan::filter::make_test_impl(&mut src.cnt.tests_made, def, None, p, &mut *st_ptr)?;
                 Ok(st_ptr)
             })();

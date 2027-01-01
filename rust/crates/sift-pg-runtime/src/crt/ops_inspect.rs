@@ -53,12 +53,12 @@ fn fmt_dur(us: i64) -> String {
     let mut buf: [c_char; 64] = [0; 64];
     unsafe { cstr_or_empty(sift_fmt_duration(buf.as_mut_ptr(), buf.len(), us)).to_owned() }
 }
-pub unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool {
+pub unsafe fn sift_warn_due(index: &sift_abi::HostRel, kind: i32) -> bool {
     let k = kind as usize;
     if k >= SIFT_WARN_KINDS {
         return true;
     }
-    let (oid, now) = unsafe { (sift_r3_host_rel_oid(index), sift_r3_host_now_us()) };
+    let (oid, now) = unsafe { (sift_r3_host_rel_oid(index.as_ptr()), sift_r3_host_now_us()) };
     OPS.with_data(|s| {
         let row = &mut s.warn_seen[k];
         let mut tmp = [(0u32, 0i64); WARN_SLOTS];

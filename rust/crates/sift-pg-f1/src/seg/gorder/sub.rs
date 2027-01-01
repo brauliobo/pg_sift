@@ -25,6 +25,7 @@ use crate::table::col::gorder::read::{
 };
 use crate::table::col::gorder::seek::SiftCGOrdDirC;
 use crate::table::host_helpers::host_free;
+use core::cell::Cell;
 use core::cell::{RefCell, RefMut};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
@@ -57,14 +58,13 @@ pub(crate) fn gord_leaf(seg: Segment<'_>, col: c_int) -> Result<Option<&RefCell<
     }
     if head_cached() {
         // SAFETY: `seg` is an open segment.
-        let kept: *mut SegGOrdHeadC =
-            unsafe { sift_cseg_gordh_find(core::ptr::from_ref(seg.record()).cast_mut().cast(), col).cast() };
-        if let Some(kr) = unsafe { kept.as_ref() } {
+        if let Some(kept) = unsafe { sift_cseg_gordh_find(seg.record(), col) } {
+            let kr = kept.get();
             gr.hdr = kr.hdr;
             gr.gat = kr.gat;
             gr.dir = kr.dir;
             gr.ents = kr.ents;
-            gr.head = kept;
+            gr.head = kept.as_ptr();
             return Ok(Some(g));
         }
     }
@@ -89,7 +89,7 @@ pub(crate) fn gord_leaf(seg: Segment<'_>, col: c_int) -> Result<Option<&RefCell<
     gr.head = hd;
     if head_cached() {
         // SAFETY: the cache pins the complete head in its own context.
-        unsafe { sift_cseg_gordh_keep(core::ptr::from_ref(seg.record()).cast_mut().cast(), col, cx, gr.head.cast()) };
+        unsafe { sift_cseg_gordh_keep(seg.record(), col, cx, Cell::from_mut(&mut *gr.head)) };
     }
     Ok(Some(g))
 }
@@ -107,7 +107,7 @@ pub(crate) unsafe fn gord_dir_read(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_
             seg.read(gr.at + SIFT_CGORD_HDR, entries)?;
             hd.ents = entries.as_mut_ptr();
             if head_cached() {
-                sift_cseg_gordh_grew(core::ptr::from_ref(seg.record()).cast_mut().cast(), col, len);
+                sift_cseg_gordh_grew(seg.record(), col, len);
             }
         }
         gr.ents = hd.ents;
@@ -204,12 +204,11 @@ pub(crate) fn leaf_str<'a>(seg: Segment<'_>, gr: &'a mut GOrdLeafC, col: c_int, 
         // SAFETY: `seg` is an open segment; `sblk` lives in `seg.mcxt`.
         unsafe {
             if gr.sdict.is_null() {
-                gr.sdict = sift_cseg_dict_peek(core::ptr::from_ref(seg.record()).cast_mut().cast(), col).cast();
+                gr.sdict = sift_cseg_dict_peek(seg.record(), col).map_or(ptr::null_mut(), core::cell::Cell::as_ptr);
             }
             if gr.sdict.is_null()
-                && sift_cseg_dict_spent(core::ptr::from_ref(seg.record()).cast_mut().cast(), col, 0)
-                    >= u64::from(gr.nstr) * DICT_PARSE_COST
-                && !sift_cseg_dict_nokeep(core::ptr::from_ref(seg.record()).cast_mut().cast(), col)
+                && sift_cseg_dict_spent(seg.record(), col, 0) >= u64::from(gr.nstr) * DICT_PARSE_COST
+                && !sift_cseg_dict_nokeep(seg.record(), col)
             {
                 gr.sdict = cseg_dict(seg, col)?.map_or(ptr::null_mut(), core::cell::Cell::as_ptr);
             }
@@ -220,11 +219,7 @@ pub(crate) fn leaf_str<'a>(seg: Segment<'_>, gr: &'a mut GOrdLeafC, col: c_int, 
             if gr.sblk.is_null() {
                 gr.sblk = seg.memory().alloc_zeroed_slice::<u8>(SIFT_CGORD_STR_MAX)?.as_mut_ptr();
             }
-            sift_cseg_dict_spent(
-                core::ptr::from_ref(seg.record()).cast_mut().cast(),
-                col,
-                DICT_ZSTD_COST + DICT_READ_COST,
-            );
+            sift_cseg_dict_spent(seg.record(), col, DICT_ZSTD_COST + DICT_READ_COST);
             return dict_get(seg, col, code, opt_slice_mut(gr.sblk, SIFT_CGORD_STR_MAX));
         }
     }

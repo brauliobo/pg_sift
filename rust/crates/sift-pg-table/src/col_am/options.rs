@@ -259,7 +259,7 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
                 let (k, v) = (cstr_str(p.name).to_owned(), cstr_str(p.val).to_owned());
                 out.push((k, v));
             }
-            sift_r3_opt_pfree(pairs.cast());
+            pfree(pairs.cast());
         }
         Ok(out)
     }
@@ -289,15 +289,12 @@ fn warn_f2_deprecated_impl(index: &HostRel, before: usize) -> Result<(), sift_ho
     }
 }
 pub unsafe fn sift_rs_col_warn_f2_deprecated_relopts(
-    index: *mut HostRel,
+    index: &HostRel,
     before: usize,
 ) -> Result<(), sift_host::SiftError> {
-    warn_f2_deprecated_impl(unsafe { &*index }, before)
+    warn_f2_deprecated_impl(index, before)
 }
-pub unsafe fn sift_rs_col_warn_f2_build_relopts(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_warn_f2_build_relopts(heap: &HostRel, index: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (heap, index) = (&*heap, &*index);
         if sift_r3_opt_is_build_fresh_try(heap, index)? {
@@ -406,4 +403,4 @@ pub unsafe fn sift_rs_col_amoptions(
         Ok(())
     }
 }
-use crate::types::sift_cpg_pfree as sift_r3_opt_pfree;
+use sift_pg_sys::pg::pfree;

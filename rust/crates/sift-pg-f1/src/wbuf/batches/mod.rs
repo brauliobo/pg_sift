@@ -1,4 +1,4 @@
-use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc, pg_free, pg_realloc};
+use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc, pg_realloc};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
@@ -25,6 +25,7 @@ use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::xid::{xid_follows, xid_follows_or_equals};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::guard::free_opt;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
@@ -196,7 +197,7 @@ fn stamp_dead(
     let mut keys = vec![0u64; n as usize];
     let dst = unsafe {
         st.dpos = if st.dpos.is_null() {
-            pg_alloc(sl.cx, bytes, 8, false)?.cast()
+            pg_alloc(sl.cx.as_ref(), bytes, 8, false)?.cast()
         } else {
             pg_realloc(st.dpos.cast(), bytes)?.cast()
         };
@@ -224,7 +225,8 @@ fn stamp_on_page(index: &HostRel, sl: &mut StampListC, blk: u32, page: &PageByte
         if sl.n == sl.cap {
             let new_cap = if sl.cap > 0 { 2 * sl.cap } else { 16 };
             let bytes = (new_cap as usize) * size_of::<PageStampC>();
-            let grown = if sl.p.is_null() { pg_alloc(sl.cx, bytes, 8, true) } else { pg_realloc(sl.p.cast(), bytes) };
+            let grown =
+                if sl.p.is_null() { pg_alloc(sl.cx.as_ref(), bytes, 8, true) } else { pg_realloc(sl.p.cast(), bytes) };
             let Ok(ptr_new) = grown else {
                 sl.stale = true;
                 return;
@@ -272,7 +274,7 @@ fn fresh_read(
                 if xst == XST_ABORTED {
                     return Ok(());
                 }
-                let copy = pg_alloc(arena_raw, rec.payload.len().max(1), 1, false)? as *mut u8;
+                let copy = pg_alloc(arena_raw.as_ref(), rec.payload.len().max(1), 1, false)? as *mut u8;
                 if !rec.payload.is_empty() {
                     sift_pg_base::guard::copy_opt(rec.payload.as_ptr(), copy, rec.payload.len());
                 }
@@ -364,9 +366,9 @@ fn batch_drop_image(b: &mut SiftColBatchC) {
     }
     unsafe {
         let img = &*b.image;
-        pg_free(img.buf);
-        pg_free(img.zones);
-        pg_free(b.image);
+        free_opt(img.buf);
+        free_opt(img.zones);
+        free_opt(b.image);
     }
     b.image = ptr::null_mut();
 }
@@ -396,7 +398,7 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
                     let new_cap = if s.cap > 0 { 2 * s.cap } else { 8 };
                     let bytes = (new_cap as usize) * size_of::<*mut SiftColBatchC>();
                     s.b = if s.b.is_null() {
-                        pg_alloc(s.cx, bytes, 8, false)?.cast()
+                        pg_alloc(s.cx.as_ref(), bytes, 8, false)?.cast()
                     } else {
                         pg_realloc(s.b.cast(), bytes)?.cast()
                     };
@@ -441,7 +443,7 @@ fn inserted_since_ref(
     schema: &SiftColSchema,
     x: u32,
 ) -> Result<u64, SiftError> {
-    let tmp_raw = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer inserters")?;
+    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer inserters")?;
     let (_tmp, _old_mcxt, mut r) = unsafe {
         let tmp = PgMemCtx::from_owned(tmp_raw);
         let old = PgMcxtGuard::switch(tmp_raw);
@@ -477,7 +479,7 @@ fn batches_read(
     want_stamp: bool,
     want_scan_stamp: bool,
 ) -> Result<BatchesReadOut, SiftError> {
-    let tmp_raw = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
+    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer batches")?;
     let (_tmp, _old_mcxt, mut r) = unsafe {
         let tmp = PgMemCtx::from_owned(tmp_raw);
         let old = PgMcxtGuard::switch(tmp_raw);

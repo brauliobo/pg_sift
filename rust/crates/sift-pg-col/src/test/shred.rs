@@ -1,6 +1,7 @@
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::types::{CSiftShredColDef, CSiftShredSpec};
-use crate::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_srf_put};
+use crate::pg_prim::sift_cpg_palloc;
+use crate::pg_prim::{sift_cpg_mcxt_current, sift_cpg_srf_put};
 use crate::shred::abi::{
     CSiftShred, CSiftShredLimits, CSiftShredVal, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4,
     SIFT_SHRED_FLOAT8, SIFT_SHRED_MAP, SIFT_SHRED_TEXT, SIFT_SHRED_VALUE, is_textual,
@@ -15,7 +16,6 @@ use core::ptr;
 use sift_abi::float::f8_order;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 
 use sift_pg_sys::pg::{double_to_shortest_decimal_buf, float_to_shortest_decimal_buf};
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
@@ -89,7 +89,7 @@ fn put_shred_row(
             None => 0,
         },
     ];
-    unsafe { host_result!(sift_cpg_srf_put(rsi.as_ptr().cast(), vals.as_ptr(), nulls.as_ptr())) }
+    unsafe { sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls) }
 }
 unsafe fn parse_spec(spec_text: &CStr) -> Result<&CSiftShredSpec, SiftError> {
     let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -198,13 +198,11 @@ pub(super) unsafe fn sift_rs_test_shred_payloads(
             let Some((pay, _ptag)) = sh.doc().find_pay(pay_rec.key, pay_rec.slot) else {
                 continue;
             };
-            let copy = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_cpg_palloc(ptr::null_mut(), pay.len(), false, output, eb)
-            })?;
+            let copy = sift_cpg_palloc(None, pay.len(), false)?;
             sift_pg_base::guard::copy_opt(pay.as_ptr(), copy.cast::<u8>(), pay.len());
             let vals = [pay_rec.key as usize, pay_rec.slot as usize, copy as usize];
             let nulls = [false; 3];
-            host_result!(sift_cpg_srf_put(rsi.as_ptr().cast(), vals.as_ptr(), nulls.as_ptr()))?;
+            sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls)?;
         }
         Ok(())
     }
@@ -254,7 +252,7 @@ pub(super) unsafe fn sift_rs_test_shred_recheck(
                     None => 0,
                 },
             ];
-            host_result!(sift_cpg_srf_put(rsi.as_ptr().cast(), vals.as_ptr(), nulls.as_ptr()))?;
+            sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls)?;
         }
         Ok(())
     }
@@ -310,7 +308,7 @@ pub(super) unsafe fn sift_rs_test_shred_summary(
                     d5,
                     d6,
                 ];
-                host_result!(sift_cpg_srf_put(rsi.as_ptr().cast(), vals.as_ptr(), nulls.as_ptr()))?;
+                sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nulls)?;
             }
             Ok(())
         })
@@ -431,7 +429,7 @@ pub(super) unsafe fn sift_rs_test_dyn_jsonb_roundtrip<'a>(
                     skip_pruned as u32 as usize,
                 ];
                 let nls = [false; 11];
-                host_result!(sift_cpg_srf_put(rsi.as_ptr().cast(), vals.as_ptr(), nls.as_ptr()))
+                sift_cpg_srf_put(&*rsi.as_ptr(), &vals, &nls)
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }

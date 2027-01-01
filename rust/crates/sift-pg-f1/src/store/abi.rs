@@ -185,7 +185,8 @@ pub(crate) fn f1c_dir_has_page_rs(
         {
             found = true;
         } else {
-            let (_used, hdr_ptr) = seg_read_header_used_rs(index, s)?;
+            let cx = unsafe { sift_pg_base::pg::context(crate::pg::mcxt::mcxt_current()) };
+            let hdr_ptr = seg_read_header_used_rs(index, s, cx)?.as_mut_ptr();
             unsafe {
                 let live_first = ptr::read_unaligned(hdr_ptr.add(44).cast::<u32>());
                 let live_npages = ptr::read_unaligned(hdr_ptr.add(48).cast::<u32>());

@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
     r: *mut SiftTestDamageC,
 ) {
     unsafe {
-        let schema_view = F1SchemaView::from_ptr(sc);
+        let schema_view = sc.as_ref().map(F1SchemaView::from_ref);
         let len_u = len as usize;
         let (orig, r) = (crate::guard::opt_slice(blob, len_u), &mut *r);
         let mut copy = vec![0u8; len_u];
@@ -373,7 +373,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
 ) -> Result<(), SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
-        let cx = crate::common::allocset_create(cur, c"damage")?;
+        let cx = crate::common::allocset_create(cur.as_ref(), c"damage")?;
         let mut t = *tally_io;
         let mut d = UnitDmgState { section, sc, cx, needed: 0, flags: *flags_io, sound: true };
         let res = (|| -> Result<(), SiftError> {

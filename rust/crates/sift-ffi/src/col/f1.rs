@@ -172,8 +172,8 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
         crate::f1::root::test_sql::sift_rs_test_seg_inspect(crate::f1::root::test_sql::SiftRsTestSegInspectArgs {
             which,
             rsi,
-            index,
-            mcxt,
+            index: index.as_ptr(),
+            mcxt: mcxt.as_ptr(),
             segs,
             nsegs,
             leaf,
@@ -234,8 +234,8 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
         crate::f1::scan::source::ops::sift_rs_col_open(crate::f1::scan::source::ops::SiftRsColOpenArgs {
             heap: &*heap,
             index: &*index,
-            snapshot,
-            mcxt,
+            snapshot: snapshot.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+            mcxt: mcxt.as_ptr(),
             flags,
             view,
             keys,
@@ -250,8 +250,8 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_scope_fill_begin_rel: |mcxt, rel, btree, member, key, rows, out, err| unsafe {
         crate::f1::scope::fill::sift_rs_scope_fill_begin_rel(crate::f1::scope::fill::SiftRsScopeFillBeginRelArgs {
-            mcxt,
-            rel,
+            mcxt: mcxt.as_ptr(),
+            rel: rel.as_ptr(),
             btree,
             member,
             key,
@@ -320,7 +320,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
             u,
             rows,
             spec.as_ref(),
-            sift_pg_base::pg::McxtRef::from_raw(cx),
+            sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr()),
             &mut *r,
         )
     },
@@ -344,7 +344,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
             &*sc,
             dim,
             meas,
-            sift_pg_base::pg::McxtRef::from_raw(unitcx),
+            sift_pg_base::pg::McxtRef::from_raw(unitcx.as_ptr()),
             &*cbs,
         )?;
         units_out.write(units);
@@ -392,7 +392,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
         let q = crate::f1::store_run::test_query::sift_rs_test_parse_query(
             &*sc,
             sift_pg_base::guard::cstr_or_empty(text),
-            sift_pg_base::pg::McxtRef::from_raw(mcxt),
+            sift_pg_base::pg::McxtRef::from_raw(mcxt.as_ptr()),
             &*cbs,
         )?;
         out_top.write(q.top.as_mut_ptr());
@@ -412,7 +412,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
             op,
             sift_pg_base::guard::opt_slice(vals, n),
             sift_pg_base::guard::opt_slice(isnull, n),
-            sift_pg_base::pg::McxtRef::from_raw(mcxt),
+            sift_pg_base::pg::McxtRef::from_raw(mcxt.as_ptr()),
             &mut *t,
         )
     },

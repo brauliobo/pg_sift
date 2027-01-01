@@ -1,5 +1,4 @@
 use crate::abi::src::SiftColSourceC;
-use crate::common::alloc_zero_in_typed;
 use crate::consts::SIFT_COL_PAD;
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCUnitViewC};
 use crate::scan::source::seg_nsb;
@@ -19,7 +18,7 @@ use sift_pg_base::zero::FromZeros;
 /// The context of the exact rows of units.
 unsafe fn gexact_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'static>, SiftError> {
     if src.gxcx.is_null() {
-        src.gxcx = crate::common::allocset_create(src.mcxt, c"sift col unit exactness")?;
+        src.gxcx = crate::common::allocset_create(unsafe { src.mcxt.as_ref() }, c"sift col unit exactness")?;
     }
     // SAFETY: the context lives as long as the source.
     Ok(unsafe { sift_pg_base::pg::context(src.gxcx) })
@@ -112,7 +111,11 @@ pub(crate) unsafe fn sift_rs_col_gorder_exact(
         };
         if (*c).gexact.is_null() {
             let gxcx = gexact_cx_impl(src)?;
-            (*c).gexact = alloc_zero_in_typed::<GExactC>(gxcx.as_ptr(), if keyed { 1 } else { nsb as usize })?;
+            (*c).gexact = sift_pg_base::pg::mem::alloc_typed_in::<GExactC>(
+                gxcx.as_ptr(),
+                if keyed { 1 } else { nsb as usize },
+                true,
+            )?;
         }
         let x = (*c).gexact.add(u as usize);
         if (*x).state == 0 {

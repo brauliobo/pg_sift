@@ -35,7 +35,7 @@ use super::batch::{src_int, srcdict_lookup};
 use crate::common::{bit_set, bit_test as bit_at};
 fn batch_text(cx: McxtRef<'_>, bytes: &[u8]) -> Result<SiftStrViewC, SiftError> {
     let bytes = if bytes.len() > 12 { cx.alloc_slice(bytes)? } else { bytes };
-    Ok(unsafe { SiftStrViewC::make(bytes.as_ptr(), bytes.len() as u32) })
+    Ok(SiftStrViewC::make(bytes))
 }
 pub(crate) fn f1_strview_impl(cx: McxtRef<'_>, dict: &SiftSrcDictC, code: u32) -> Result<SiftStrViewC, SiftError> {
     batch_text(cx, srcdict_lookup(dict, code, &mut None)?)
@@ -134,11 +134,9 @@ fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
         return false;
     }
     let isnull = unsafe { opt_slice(v.isnull, to as usize) };
-    let mut dummy = 0i64;
     for e in (from as usize)..(to as usize) {
         let fv = unsafe { ptr::read_unaligned(v.data.cast::<f64>().add(e)) };
-        if (isnull.is_empty() || isnull[e] == 0)
-            && !unsafe { crate::host::sift_unnest_float_int(c_int::from(bits), fv, &mut dummy) }
+        if (isnull.is_empty() || isnull[e] == 0) && crate::host::sift_unnest_float_int(c_int::from(bits), fv).is_none()
         {
             return true;
         }
@@ -191,7 +189,7 @@ impl<'a> ChildOutput<'a> {
         let typ = spec.child_type[c] as u32;
         let width = if typ == SVEC_STRVIEW { size_of::<SiftStrViewC>() } else { size_of::<i64>() };
         let cells = unsafe {
-            let data = pg_alloc(cx.as_ptr(), n.max(1) * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
+            let data = pg_alloc(cx.as_ptr().as_ref(), n.max(1) * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
             match typ {
                 SVEC_STRVIEW => Cells::Text(opt_slice_mut(data.cast(), n.max(1))),
                 SVEC_F64 if spec.child_int_bits[c] == 0 => Cells::Float(opt_slice_mut(data.cast(), n.max(1))),
@@ -228,8 +226,10 @@ impl<'a> ChildOutput<'a> {
                 Cells::Int(out) if e.spec.child_kind[c] => out[dst] = ARRAY_ELEMENT_VALUE,
                 Cells::Int(out) if e.spec.child_type[c] as u32 == SVEC_F64 => {
                     let fv = ptr::read_unaligned(v.data.cast::<f64>().add(src as usize));
-                    let _ =
-                        crate::host::sift_unnest_float_int(c_int::from(e.spec.child_int_bits[c]), fv, &mut out[dst]);
+                    let bits = c_int::from(e.spec.child_int_bits[c]);
+                    if let Some(v) = crate::host::sift_unnest_float_int(bits, fv) {
+                        out[dst] = v;
+                    }
                 }
                 Cells::Int(out) => out[dst] = src_int(v, e.vtype[c], src),
             }

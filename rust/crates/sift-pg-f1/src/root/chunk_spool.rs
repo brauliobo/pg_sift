@@ -1,9 +1,7 @@
 use crate::codec_policy::{SiftCcPolicy, sift_cc_policy_parse};
 use crate::col::compress::sift_colz_available;
 use crate::col::pg_prim::{
-    sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact, sift_cpg_buffile_seek,
-    sift_cpg_buffile_tell, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_disarm_drop,
-    sift_cpg_mcxt_mem_alloc, sift_cpg_pfree, sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init, sift_host_buffile_write,
+    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_disarm_drop, sift_host_buffile_write,
 };
 use crate::common::host_out;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
@@ -26,6 +24,16 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_col::spool_driver::{ChunkPlanState, ChunkSpoolIo, ChunkSpoolState, ColSpoolHost};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::externs::BufFileClose;
+use sift_pg_base::pg::externs::MemoryContextMemAllocated;
+use sift_pg_base::pg::externs::initStringInfo;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::BufFileCreateTemp;
+use sift_pg_base::pg::server::BufFileReadExact;
+use sift_pg_base::pg::server::BufFileSeek;
+use sift_pg_sys::pg::BufFileTell;
+use sift_pg_sys::pg::enlargeStringInfo;
+use sift_pg_sys::pg::pfree;
 const CHUNK_ROWS_MAX: u32 = 16384;
 use crate::abi::consts::SEEK_SET;
 use crate::consts::SIFT_COL_PAD;
@@ -47,7 +55,9 @@ pub struct SiftChunkPlanRs {
 }
 impl Drop for SiftChunkPlanRs {
     fn drop(&mut self) {
-        unsafe { sift_cpg_pfree(self.scratch.data.cast()) };
+        if !self.scratch.data.is_null() {
+            unsafe { pfree(self.scratch.data.cast()) };
+        }
     }
 }
 #[derive(Debug)]
@@ -96,12 +106,17 @@ fn create_spool_inner(
     unsafe {
         let (mut data, mut file) = (ptr::null_mut(), ptr::null_mut());
         let cxt = host_out(ptr::null_mut(), |cxt, eb| {
-            sift_cpg_mcxt_create(parent_p, c"sift_col spool".as_ptr(), true, cxt, eb)
+            sift_cpg_mcxt_create(parent_p.as_ref(), c"sift_col spool".as_ptr(), true, cxt, eb)
         })?;
-        sift_pg_base::host_result!(sift_cpg_mcxt_create(cxt, c"sift_col spool chunks".as_ptr(), false, &mut data))?;
+        sift_pg_base::host_result!(sift_cpg_mcxt_create(
+            cxt.as_ref(),
+            c"sift_col spool chunks".as_ptr(),
+            false,
+            &mut data
+        ))?;
         if !counted {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent_p);
-            let res = sift_pg_base::host_result!(sift_cpg_buffile_create(false, &mut file));
+            let res = guard(|| file = BufFileCreateTemp(false));
             drop(_old_mcxt);
             res?;
         }
@@ -140,7 +155,7 @@ pub(crate) unsafe fn close_spool_inner(
         sift_cpg_mcxt_disarm_drop(slot.cast());
         sift_pg_base::guard::drop_raw_box(s.as_ptr());
         if !file.is_null() {
-            sift_pg_base::host_result!(sift_cpg_buffile_close(file.cast()))?;
+            guard(|| BufFileClose(file.cast()))?;
         }
         host_mcxt_delete(cxt)
     }
@@ -273,12 +288,12 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 return false;
             }
         }
-        unsafe { sift_cpg_mcxt_mem_alloc(self.0.data) >= cap }
+        unsafe { MemoryContextMemAllocated(self.0.data, false) >= cap }
     }
     fn mark_dict_pos(&mut self) -> Result<(), SiftError> {
         if !self.0.file.is_null() {
             unsafe {
-                sift_cpg_buffile_tell(self.0.file.cast(), &mut self.0.dict_fileno, &mut self.0.dict_off);
+                BufFileTell(self.0.file.cast(), &mut self.0.dict_fileno, (&raw mut self.0.dict_off).cast());
             }
         }
         Ok(())
@@ -292,13 +307,13 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     continue;
                 }
                 let mut one = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-                sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut one).cast()))?;
+                guard(|| initStringInfo((&raw mut one).cast()))?;
                 sift_cdict_serialize(&mut *d, Some(&*p.pol.as_ptr().add(c).cast()), 0, &mut one)?;
                 let put_res = put_chunk(
                     sift_pg_base::pg::borrow::PgRef::from_raw(self.0.file),
                     opt_slice(one.data.cast(), one.len.max(0) as usize),
                 );
-                sift_cpg_pfree(one.data.cast());
+                pfree(one.data.cast());
                 put_res?;
                 tot += (size_of::<u32>() + one.len as usize) as u64;
             }
@@ -318,16 +333,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             let res = (|| -> Result<(), SiftError> {
                 self.0.rd = vec![ptr::null_mut(); ncols];
                 if has_dicts {
-                    let rc = host_out(0, |output, err| {
-                        sift_cpg_buffile_seek(
-                            self.0.file.cast(),
-                            self.0.dict_fileno,
-                            self.0.dict_off,
-                            SEEK_SET,
-                            output,
-                            err,
-                        )
-                    })?;
+                    let rc = guard(|| BufFileSeek(self.0.file.cast(), self.0.dict_fileno, self.0.dict_off, SEEK_SET))?;
                     if rc != 0 {
                         return Err(SiftError::invariant("sift_col spool: cannot seek to the dictionaries"));
                     }
@@ -336,18 +342,10 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                             continue;
                         }
                         let mut len = 0u32;
-                        sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
-                            self.0.file.cast(),
-                            (&raw mut len).cast(),
-                            size_of::<u32>()
-                        ))?;
+                        guard(|| BufFileReadExact(self.0.file.cast(), (&raw mut len).cast(), size_of::<u32>()))?;
                         let need = (len as usize) + SIFT_COL_PAD;
-                        sift_pg_base::host_result!(sift_cpg_strinfo_enlarge((&raw mut p.scratch).cast(), need as i32))?;
-                        sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
-                            self.0.file.cast(),
-                            p.scratch.data.cast(),
-                            len as usize
-                        ))?;
+                        guard(|| enlargeStringInfo((&raw mut p.scratch).cast(), need as i32))?;
+                        guard(|| BufFileReadExact(self.0.file.cast(), p.scratch.data.cast(), len as usize))?;
                         let mut used = 0usize;
                         let mut eb = SiftErrBuf::uninit_header();
                         let d = sift_rs_cdict_parse(
@@ -363,13 +361,12 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                         self.0.rd[c] = d;
                     }
                 }
-                let rc =
-                    host_out(0, |output, err| sift_cpg_buffile_seek(self.0.file.cast(), 0, 0, SEEK_SET, output, err))?;
+                let rc = guard(|| BufFileSeek(self.0.file.cast(), 0, 0, SEEK_SET))?;
                 if rc != 0 {
                     return Err(SiftError::invariant("sift_col spool: cannot rewind"));
                 }
                 sift_pg_base::host_result!(sift_cpg_mcxt_create(
-                    self.0.data,
+                    self.0.data.as_ref(),
                     c"sift_col spool chunk".as_ptr(),
                     false,
                     &mut self.0.tmp
@@ -385,18 +382,10 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             let ncols = p.str_cols.len();
             host_mcxt_reset(self.0.tmp)?;
             let mut len = 0u32;
-            sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
-                self.0.file.cast(),
-                (&raw mut len).cast(),
-                size_of::<u32>()
-            ))?;
+            guard(|| BufFileReadExact(self.0.file.cast(), (&raw mut len).cast(), size_of::<u32>()))?;
             let need = len as i32 + SIFT_COL_PAD as i32;
-            sift_pg_base::host_result!(sift_cpg_strinfo_enlarge((&raw mut p.scratch).cast(), need))?;
-            sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
-                self.0.file.cast(),
-                p.scratch.data.cast(),
-                len as usize
-            ))?;
+            guard(|| enlargeStringInfo((&raw mut p.scratch).cast(), need))?;
+            guard(|| BufFileReadExact(self.0.file.cast(), p.scratch.data.cast(), len as usize))?;
             sift_pg_base::zero::zero_slice(p.scratch.data.add(len as usize), SIFT_COL_PAD);
             let mut view = SiftCUnitViewC::default();
             if !sift_cunit_parse(p.scratch.data.cast(), len, p.sc, &raw mut view) {
@@ -449,7 +438,7 @@ impl ColSpoolHost for PlanHostDirect {
             let res = (|| -> Result<(usize, f64), SiftError> {
                 let s = &mut *sp;
                 SpoolIo(s).open_batch_raw(0)?;
-                let base = sift_cpg_mcxt_mem_alloc(s.data);
+                let base = MemoryContextMemAllocated(s.data, false);
                 sift_cbatch_reserve(s.batch.as_mut(), probe_n);
                 sift_pg_base::host_result!(sift_rs_cbatch_add_scoped_rows(
                     s.batch,
@@ -460,7 +449,7 @@ impl ColSpoolHost for PlanHostDirect {
                     0,
                     ptr::null()
                 ))?;
-                let full = sift_cpg_mcxt_mem_alloc(s.data);
+                let full = MemoryContextMemAllocated(s.data, false);
                 Ok((base, (full - base) as f64 / f64::from(probe_n)))
             })();
             let close_res = close_spool_inner(sift_pg_base::pg::borrow::PgRef::from_raw(sp));
@@ -506,14 +495,14 @@ pub unsafe fn sift_rs_chunkplan_make(
     let n = rref.len() as u32;
     unsafe {
         let (ncols, caller) = (sc.ncols(), sift_cpg_mcxt_current());
-        let tcx = crate::common::allocset_create(caller, c"sift_col spool plan")?;
+        let tcx = crate::common::allocset_create(caller.as_ref(), c"sift_col spool plan")?;
         let shape = sift_cbatch_create(tcx, sc);
         let mut str_cols = vec![false; ncols];
         for (slot, &d) in str_cols.iter_mut().zip(opt_slice((&*shape).dict, ncols)) {
             *slot = !d.is_null();
         }
         let mut scratch = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
-        sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast()))?;
+        guard(|| initStringInfo((&raw mut scratch).cast()))?;
         #[cfg(feature = "testing")]
         let (share, tlayer, tunb, tchunk) = {
             let kb = gucs::SIFT_TEST_COL_SPOOL_SHARE_KB.load(Ordering::Relaxed);

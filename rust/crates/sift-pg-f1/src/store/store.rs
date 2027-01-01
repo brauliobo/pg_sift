@@ -129,7 +129,7 @@ pub(crate) fn sift_rs_f1_dir_read_memo(index: &HostRel) -> Result<Directory, Sif
     }
     let snap = Directory::read(index)?;
     let header = snap.header();
-    if header.nchain == 0 && !header.partial && crate::common::cache_room(header.total_bytes())? {
+    if header.nchain == 0 && !header.partial && crate::host::sift_rs_r3_cache_room(header.total_bytes())? {
         let tick = sift_cache_tick();
         let need_reg = DIR_MEMO.with(|cell| {
             let mut c = cell.borrow_mut();

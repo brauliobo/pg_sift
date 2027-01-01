@@ -43,7 +43,7 @@ use crate::col::types::{
 struct Unit<'a>(&'a SiftColUnit);
 impl<'a> Unit<'a> {
     fn shape(self, col: c_int) -> c_int {
-        unsafe { sift_flip7_col_unit_def_shape(ptr::from_ref(self.0).cast(), col) }
+        unsafe { sift_flip7_col_unit_def_shape(self.0, col) }
     }
     fn filter(self, preds: &[SiftColPred], rows: &mut SiftColSel) -> bool {
         let unit = ptr::from_ref(self.0).cast();

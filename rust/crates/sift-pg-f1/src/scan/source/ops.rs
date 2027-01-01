@@ -1,6 +1,7 @@
 use super::*;
 use crate::seg::segment::Segment;
 use sift_abi::handles::SiftMetaPageData;
+use sift_pg_base::pg::mem::alloc_typed;
 pub fn sift_rs_col_check_access(heap: &sift_abi::HostRel, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
     check_access_try(heap, flags, err)
 }
@@ -190,7 +191,7 @@ pub unsafe fn sift_rs_col_begin_zones(
             sift_rs_scan_load_mem(src, preds)?;
             let nmem: c_int = src.nmem;
             let mem: *mut ColMemC = src.mem;
-            let order = crate::common::palloc_typed::<*mut ColMemC>(nmem.max(1) as usize)?;
+            let order = sift_pg_base::pg::mem::alloc_typed::<*mut ColMemC>(nmem.max(1) as usize, false)?;
             let mut norder = 0usize;
             for i in 0..nmem as usize {
                 let m = mem.add(i);
@@ -252,7 +253,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
             if brank == u32::MAX {
                 return Ok(false);
             }
-            let cu = palloc0_typed::<ColUnitC>(1)?;
+            let cu = alloc_typed::<ColUnitC>(1, true)?;
             if mem {
                 let mn = *order.add(if back { (norder - 1 - ocur) as usize } else { ocur as usize });
                 ScanUnit::from_parts(src, &mut *cu).load_memory(&*mn)?;
@@ -300,7 +301,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
             if (*cu).nsu == 0 {
                 let schema: *const SiftColSchema = (*src).schema;
                 if (*schema).ngroups_raw() > 0 {
-                    (*cu).grp = palloc0_typed::<ColGroupC>((*schema).ncols())?;
+                    (*cu).grp = alloc_typed::<ColGroupC>((*schema).ncols(), true)?;
                 } else {
                     (*cu).grp = ptr::null_mut();
                 }

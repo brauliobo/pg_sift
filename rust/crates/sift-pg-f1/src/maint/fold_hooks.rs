@@ -2,10 +2,8 @@ use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftMemTrackerC};
 use crate::abi::consts::ACCESS_SHARE_LOCK;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact, sift_cpg_buffile_seek,
     sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_current, sift_cpg_mem_budget, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_table_close,
-    sift_cpg_table_open, sift_host_buffile_write,
+    sift_cpg_mcxt_current, sift_cpg_mem_budget, sift_host_buffile_write,
 };
 use crate::common::host_out;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
@@ -30,9 +28,18 @@ use sift_f1_col::fold_marks::{FoldHost, LogMark, LogMarks, MarkSource};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::BufFileClose;
+use sift_pg_base::pg::externs::table_close;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::guard;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::pg::server::BufFileCreateTemp;
+use sift_pg_base::pg::server::BufFileReadExact;
+use sift_pg_base::pg::server::BufFileSeek;
+use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
+use sift_pg_base::pg::server::table_open;
 const B2_SEG_TOMB: u8 = 4;
 /// The keys that a pass over the segments takes out, as its callbacks get them.
 pub(crate) struct DeadKeys {
@@ -99,23 +106,25 @@ impl<'a> Fold<'a> {
     pub(super) unsafe fn begin(relation: &'a HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
         let index = relation.as_ptr();
         unsafe {
-            if pg::recovery_in_progress() != 0 || !host_out(false, |o, eb| sift_cpg_maint_lock(index, false, o, eb))? {
+            if pg::recovery_in_progress() != 0 || !host_out(false, |o, eb| sift_cpg_maint_lock(&*index, false, o, eb))?
+            {
                 return Ok(None);
             }
             let log = match crate::root::tomblog::col_log_impl(relation, true) {
                 Ok(lc) => lc.cast::<sift_abi::HostF1Log>(),
                 Err(e) => {
-                    let _ = host_result!(sift_cpg_maint_unlock(index));
+                    let _ = host_result!(sift_cpg_maint_unlock(&*index));
                     return Err(e);
                 }
             };
             if log.is_null() {
-                host_result!(sift_cpg_maint_unlock(index))?;
+                host_result!(sift_cpg_maint_unlock(&*index))?;
                 return Ok(None);
             }
             let cur = sift_cpg_mcxt_current();
-            let cxt =
-                host_out(ptr::null_mut(), |o, eb| sift_cpg_mcxt_create(cur, c"sift fold keys".as_ptr(), false, o, eb))?;
+            let cxt = host_out(ptr::null_mut(), |o, eb| {
+                sift_cpg_mcxt_create(cur.as_ref(), c"sift fold keys".as_ptr(), false, o, eb)
+            })?;
             sift_pg_base::pg::pg_try_call(|| crate::tomb::entry::sift_tomb_sync_all(&*index, &mut *log.cast()))?;
             let horizon = oldest_visible_xid()?;
             let budget = sift_cpg_mem_budget(2, 1, 1);
@@ -126,10 +135,8 @@ impl<'a> Fold<'a> {
             if keys.is_null() {
                 return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
-            let heap = host_out(ptr::null_mut(), |o, eb| {
-                sift_cpg_table_open(sift_cpg_rel_indrelid(index), ACCESS_SHARE_LOCK, o, eb)
-            })?;
-            let nblocks = host_out(0u32, |o, eb| sift_cpg_rel_nblocks(heap, o, eb))?;
+            let heap = guard(|| table_open((*index).indexed_table().unwrap_or_default(), ACCESS_SHARE_LOCK))?;
+            let nblocks = guard(|| RelationGetNumberOfBlocksInFork(heap, 0))?;
             let mut fold = Box::new(Self {
                 walk: None,
                 cxt,
@@ -158,7 +165,7 @@ impl<'a> Fold<'a> {
                 let _ = pg::maint_release_buffer(self.buf);
                 self.buf = 0;
             }
-            sift_cpg_table_close(self.heap, ACCESS_SHARE_LOCK);
+            table_close(self.heap, ACCESS_SHARE_LOCK);
             if newest != 0 {
                 pg::run(|eb| pg::raw::wal_snapshot_conflict(self.index.cast(), u64::from(newest), eb))?;
             }
@@ -197,7 +204,7 @@ impl<'a> Fold<'a> {
         let scx = scx.as_ptr();
         unsafe {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(self.index, e, scx, o, eb))?;
+                let seg = host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(&*self.index, e, &*scx, o, eb))?;
                 let cleared = clear_keys(Segment::from_ref(&*seg), opt_slice(dead.keys, dead.n as usize));
                 let _ = host_result!(sift_rs_cseg_close(seg));
                 self.removed += cleared? as u64;
@@ -235,7 +242,7 @@ impl<'a> Fold<'a> {
             if !cleared && pg::dvecs(self.log, (&raw mut ch).cast()).0 > 0 {
                 let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
                     (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-                host_result!(sift_cpg_dir_read(index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta))?;
+                host_result!(sift_cpg_dir_read(&*index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta))?;
                 let settled = self.clear_tombs(opt_slice(segs, nsegs.max(0) as usize), None);
                 sift_cpg_dir_free(snap);
                 settled?;
@@ -247,10 +254,10 @@ impl<'a> Fold<'a> {
                 })?;
             }
             if !self.spill.is_null() {
-                host_result!(sift_cpg_buffile_close(self.spill.cast()))?;
+                guard(|| BufFileClose(self.spill.cast()))?;
             }
             host_mcxt_delete(self.cxt)?;
-            host_result!(sift_cpg_maint_unlock(index))?;
+            host_result!(sift_cpg_maint_unlock(&*index))?;
             Ok(total)
         }
     }
@@ -297,20 +304,20 @@ impl FoldHost for Fold<'_> {
         unsafe {
             if self.spill.is_null() {
                 let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(self.cxt);
-                host_result!(sift_cpg_buffile_create(false, (&raw mut self.spill).cast()))?;
+                guard(|| self.spill = BufFileCreateTemp(false).cast())?;
             }
             host_result!(sift_host_buffile_write(self.spill.cast(), self.keys.cast(), n as usize * 8))
         }
     }
     fn rewind_spill(&mut self) -> Result<(), SiftError> {
         let mut rc = 0;
-        unsafe { host_result!(sift_cpg_buffile_seek(self.spill.cast(), 0, 0, 0, &mut rc)) }
+        Ok(unsafe { guard(|| rc = BufFileSeek(self.spill.cast(), 0, 0, 0)) }?)
     }
     fn unspill(&mut self, n: u32) -> Result<(), SiftError> {
         if n == 0 {
             return self.rewind_spill();
         }
-        unsafe { host_result!(sift_cpg_buffile_read_exact(self.spill.cast(), self.keys.cast(), n as usize * 8)) }
+        Ok(unsafe { guard(|| BufFileReadExact(self.spill.cast(), self.keys.cast(), n as usize * 8)) }?)
     }
 }
 /// # Safety
@@ -384,7 +391,7 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
     let count = rec.desc.count as usize;
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0u32, |written| {
-            *keys = crate::common::pg_alloc_aligned(ptr::null_mut(), count.max(1) * 8, 8, true)?.cast();
+            *keys = crate::common::pg_alloc_aligned(None, count.max(1) * 8, 8, true)?.cast();
             *written = segments.keys(rec, opt_slice_mut(*keys, count))? as u32;
             Ok(())
         })

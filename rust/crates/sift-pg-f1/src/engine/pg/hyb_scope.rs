@@ -389,10 +389,10 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_end_entry(f: *mut sift_abi::handles
 }
 /* ---- Scope helpers & `sift_f1_scope_ops` callbacks ---- */
 pub(crate) fn scope_key_code(typid: u32, d: usize) -> i64 {
-    unsafe { sift_scope_key_code(typid, ptr::null_mut(), d) }
+    unsafe { sift_scope_key_code(typid, d) }
 }
 pub(crate) fn scope_key_datum(typid: u32, code: i64) -> usize {
-    unsafe { sift_scope_key_datum(typid, ptr::null_mut(), code) }
+    unsafe { sift_scope_key_datum(typid, code) }
 }
 /// The pairs of the keys `codes` in the scope `ord`, sorted by member, in the current context.
 ///

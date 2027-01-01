@@ -437,7 +437,7 @@ unsafe fn commit_narrowed_vals(
     m: usize,
 ) -> bool {
     if m == 0 || m == kept.len() {
-        unsafe { sift_r3_pred_pfree(kept.as_mut_ptr().cast()) };
+        unsafe { pfree(kept.as_mut_ptr().cast()) };
         return m > 0;
     }
     pred.nvals = m as i32;
@@ -508,4 +508,4 @@ pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sif
         Ok(true)
     }
 }
-pub use crate::types::sift_cpg_pfree as sift_r3_pred_pfree;
+use sift_pg_sys::pg::pfree;

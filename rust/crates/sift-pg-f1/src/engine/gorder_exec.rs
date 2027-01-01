@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_rs_f1_order_scan_rows(
             && next_chunk.is_none()
             && gorder_op::can_use_gorder(order.spec, keys)
         {
-            let cx = crate::common::allocset_create(caller, c"sift f1 gorder")?;
+            let cx = crate::common::allocset_create(caller.as_ref(), c"sift f1 gorder")?;
             let result = (|| -> Result<bool, SiftError> {
                 let (sh, keep) = gorder_op::prepare_rows(McxtRef::from_raw(cx), order.spec, index, keys, keep)?;
                 let (answered, w) =
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_rs_f1_order_scan_rows(
                 return Ok(());
             }
         }
-        let cx = crate::common::allocset_create(caller, c"sift f1 rows")?;
+        let cx = crate::common::allocset_create(caller.as_ref(), c"sift f1 rows")?;
         let r = gorder_op::finish_order(McxtRef::from_raw(cx), order, next_chunk);
         r.and(host_mcxt_delete(cx))
     }

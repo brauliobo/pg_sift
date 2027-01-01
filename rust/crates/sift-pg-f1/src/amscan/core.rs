@@ -7,7 +7,7 @@ use crate::amscan::{
     tbm_add_tuples_try, tomb_hides_pg_try,
 };
 use crate::c::sift_host_check_interrupts;
-use crate::common::{allocset_create, palloc_typed, pg_alloc_aligned, pg_realloc};
+use crate::common::{allocset_create, pg_alloc_aligned, pg_realloc};
 use crate::leaf::scan_visibility::invariant_fail_try;
 use crate::scan::filter::{sift_rs_col_filter_points, sift_rs_col_vet};
 use crate::scan::point_scope::sift_rs_col_point_next;
@@ -22,6 +22,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
 unsafe fn col_scan_end_impl(so: &mut ColScanOpaqueC, keep: bool) -> Result<(), SiftError> {
     unsafe {
@@ -33,7 +34,7 @@ unsafe fn col_scan_end_impl(so: &mut ColScanOpaqueC, keep: bool) -> Result<(), S
             sift_r3_mcxt_reset(so.scx);
         }
         sift_r3_mcxt_reset(so.cxt);
-        so.batch = allocset_create(so.cxt, c"sift_col scan batch")?;
+        so.batch = allocset_create(so.cxt.as_ref(), c"sift_col scan batch")?;
         so.started = false;
         so.unsat = false;
         so.recheck = false;
@@ -148,7 +149,7 @@ unsafe fn col_fill_batch(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Resul
             so.n = sel.count;
             so.pos = 0;
             so.funit = false;
-            so.tids = palloc_typed::<CItemPointerData>(so.n.max(1) as usize)?;
+            so.tids = alloc_typed::<CItemPointerData>(so.n.max(1) as usize, false)?;
             host_result!(sift_rs_col_tids(&unit, &sel, so.tids))?;
             if want_itup {
                 host_result!(fill_batch_itup_pg_try(scan, so, &unit, &sel))?;
@@ -263,7 +264,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
                     so.cap = sel.count.max(so.cap * 2);
                     let bytes = so.cap as usize * size_of::<CItemPointerData>();
                     let np = if so.tids.is_null() {
-                        pg_alloc_aligned(ptr::null_mut(), bytes, 8, false)?
+                        pg_alloc_aligned(None, bytes, 8, false)?
                     } else {
                         pg_realloc(so.tids.cast(), bytes)?
                     };

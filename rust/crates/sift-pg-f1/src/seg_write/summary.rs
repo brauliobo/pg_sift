@@ -3,7 +3,7 @@ use crate::abi::bm::{
     HLL_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, PAGG_MAGIC, RUNS_MAGIC, SETS_MAGIC, SIFT_COL_FORMAT_KEYGROUPS,
     SIFT_COL_FORMAT_KINDS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC, SUPER_MAGIC, SetsHeaderC, SetsLeafC, SiftSectionRefC,
     SuperHeaderC, VERS_MAGIC, VersHeaderC, VersUnitC, ZONES_MAGIC, sift_lst_nsample, sift_lst_sampled,
-    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write,
 };
 use crate::common::{align8, zero_si};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SiftCZoneC, f1_limit};
@@ -11,6 +11,7 @@ use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC, SiftCSuperLeafC};
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg_write::groups::segw_kg_close;
+use crate::seg_write::types::sift_colw_bytes;
 use crate::seg_write::{ColSegWriter, LST_MIN_UNITS, MirrorPrio, SetAcc, segw_sw_pad8, segw_write_mirrored};
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use crate::table::col::gorder::StringInfoDataC;
@@ -160,7 +161,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
         let nsu = nsb.div_ceil(fan);
         let ncols = (*w.schema).ncols();
         let nleaf = (*w.schema).cols().iter().filter(|d| super_leaf_ok(d)).count() as u32;
-        let cx = crate::common::allocset_create(w.mcxt, c"sift col superunits")?;
+        let cx = crate::common::allocset_create(w.mcxt.as_ref(), c"sift col superunits")?;
         let mut cdir = vec![0u64; (nsu as usize) + 1];
         let mut cubes = zero_si();
         let cur = sift_r3_mcxt_current();
@@ -185,7 +186,11 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
                 let anycube = blobs.iter().any(|b| !b.is_empty());
                 if n >= 2
                     && anycube
-                    && !sift_cpagg_super_cube(F1SchemaView::from_ptr(w.schema), &blobs, &mut *(&raw mut cubes).cast())?
+                    && !sift_cpagg_super_cube(
+                        w.schema.as_ref().map(F1SchemaView::from_ref),
+                        &blobs,
+                        &mut *(&raw mut cubes).cast(),
+                    )?
                 {
                     cubes.len = before;
                 }
@@ -438,7 +443,7 @@ pub(crate) fn segw_write_zones(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
             at += zone_block_size(def, w.nsb);
         }
         segw_sw_pad8(&mut *w.sw)?;
-        sec.off = sift_sw_tell(w.sw.cast());
+        sec.off = sift_colw_bytes(w);
         segw_write_mirrored(w, MirrorPrio::Zones, &dir)?;
         let nsb = w.nsb as usize;
         for (c, def) in scols.iter().enumerate() {
@@ -510,7 +515,7 @@ pub(crate) fn segw_write_zones(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) 
         segw_sw_pad8(&mut *w.sw)?;
         write_pagg(w)?;
         segw_sw_pad8(&mut *w.sw)?;
-        sec.len = sift_sw_tell(w.sw.cast()) - sec.off;
+        sec.len = sift_colw_bytes(w) - sec.off;
         Ok(())
     }
 }

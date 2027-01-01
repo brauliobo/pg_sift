@@ -2,7 +2,6 @@ use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::abi::pg_req::{RootCallbacks, RootLimit, RootOptions};
 use crate::bm25::SiftSegEntry;
-use crate::common::host_out;
 use crate::maint::merge::exec::SIFT_SEG_ROOTS;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
@@ -23,7 +22,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::{host_result, pg_leaf};
+use sift_pg_base::pg_leaf;
 use sift_pg_table::col_am::rel::am_leaf_plan;
 use std::collections::HashMap;
 const PRE_CENSUS_UNITS: c_int = 16;
@@ -393,8 +392,8 @@ pub(crate) fn leaf_cache_entry(
         let est_bytes = 2usize
             * (ncols.max(0) as usize)
             * (size_of::<SiftColLeafStatsC>() + SIFT_COL_ZONE_SAMPLE as usize * 2 * size_of::<i64>());
-        let _ok = host_out(false, |output, err| unsafe { crate::host::sift_rs_r3_cache_room(est_bytes, output, err) })?;
-        unsafe { host_result!(crate::host::sift_rs_r3_cache_adopt_in(cx, ptr::null_mut())) }?;
+        crate::host::sift_rs_r3_cache_room(est_bytes)?;
+        unsafe { crate::host::sift_rs_r3_cache_adopt_in(cx, ptr::null_mut()) }?;
         let tick = crate::host::sift_cache_tick();
         let entry = LeafEntry {
             _index: key,

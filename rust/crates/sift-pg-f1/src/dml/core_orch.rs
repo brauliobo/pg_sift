@@ -136,7 +136,10 @@ impl F1TblRel {
     fn dir_segs(&self) -> &[CSiftSegEntry] {
         let dir = self.dir_ref();
         // SAFETY: the cache allocation includes every segment following the header.
-        unsafe { opt_slice(dir.segs_ptr().cast(), dir.nsegs.max(0) as usize) }
+        unsafe {
+            let segs = dir.segs();
+            opt_slice(segs.as_ptr().cast(), segs.len())
+        }
     }
     #[inline]
     pub(crate) fn dir_nsegs(&self) -> c_int {
@@ -311,7 +314,7 @@ impl F1TblRel {
 }
 const F1_TBL_STATE_BYTES: usize = 544;
 unsafe extern "C" {
-    static sift_f1_tbl_cache_kind: c_void;
+    static sift_f1_tbl_cache_kind: sift_pg_base::abi::shared_types::CCacheKind;
 }
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
@@ -346,9 +349,9 @@ fn register_callbacks() {
     }
     // SAFETY: the callbacks and the kind live as long as the library.
     unsafe {
-        sift_xact_callback(Some(sift_f1_tbl_cache_xact_cb), ptr::null_mut());
+        sift_xact_callback(Some(sift_f1_tbl_cache_xact_cb));
         sift_shm_register_before_exit(sift_f1_tbl_cache_exit_cb, 0);
-        sift_cache_register((&raw const sift_f1_tbl_cache_kind).cast());
+        sift_cache_register(&sift_f1_tbl_cache_kind);
     }
 }
 fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F1TblRel, SiftError> {

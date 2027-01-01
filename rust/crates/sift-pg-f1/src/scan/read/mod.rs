@@ -1,7 +1,7 @@
 use crate::abi::ws::{SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC};
 use crate::c::CAbiHost;
 use crate::common::key_to_tid;
-use crate::common::{alloc_in_typed, alloc_zero_in_typed, pg_alloc_aligned};
+use crate::common::pg_alloc_aligned;
 use crate::consts::{
     SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64,
 };
@@ -25,6 +25,7 @@ use sift_f1_store::chunk::{Bitmap, Chunk, codes_below};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgVec};
 static EMPTY_CSTR: [u8; 1] = [0];
 fn gather_bits<'a>(cx: McxtRef<'a>, bits: Bitmap<'_>, rows: &[u32]) -> Result<Option<&'a [u64]>, SiftError> {
@@ -47,7 +48,7 @@ fn read_strs(
     let arena = arena.as_ptr();
     // SAFETY: the arena is alive, and each new array is as long as the slice made of it.
     unsafe {
-        let ends_ptr = alloc_zero_in_typed::<u64>(arena, m as usize + 1)?;
+        let ends_ptr = alloc_typed_in::<u64>(arena, m as usize + 1, true)?;
         vec.voff = ends_ptr;
         vec.vbytes = EMPTY_CSTR.as_ptr() as *const c_char;
         let Some(chunk) = chunk else {
@@ -62,7 +63,7 @@ fn read_strs(
             total += text(row_at(at)).len();
             *end = total as u64;
         }
-        let out_ptr = pg_alloc_aligned(arena, total + 1, 8, false)?;
+        let out_ptr = pg_alloc_aligned(arena.as_ref(), total + 1, 8, false)?;
         let mut out = opt_slice_mut(out_ptr, total);
         if rows.is_none() {
             out.copy_from_slice(&texts[..total]);
@@ -104,7 +105,7 @@ impl<'unit> ScanUnit<'unit> {
         unsafe {
             let schema: *const SiftColSchema = self.src().schema;
             let def = &*(*schema).cols_ptr().add(col as usize);
-            let keys = alloc_zero_in_typed::<i64>(arena_ptr, m as usize + SIFT_COL_PAD / 8)?;
+            let keys = alloc_typed_in::<i64>(arena_ptr, m as usize + SIFT_COL_PAD / 8, true)?;
             let chunk = self.chunk_sel(col, rows)?;
             vec.store = i32::from(def.store);
             vec.n = m;
@@ -133,20 +134,20 @@ impl<'unit> ScanUnit<'unit> {
             match def.store {
                 SIFT_COLS_INT => vec.i = keys,
                 SIFT_COLS_F4 | SIFT_COLS_F8 => {
-                    let f = alloc_in_typed::<f64>(arena_ptr, m as usize + 1)?;
+                    let f = alloc_typed_in::<f64>(arena_ptr, m as usize + 1, false)?;
                     for k in 0..m as usize {
                         *f.add(k) = col_f8_from_key(*keys.add(k));
                     }
                     vec.f = f;
                 }
                 SIFT_COLS_STR => {
-                    let codes = alloc_in_typed::<u32>(arena_ptr, m as usize + 1)?;
+                    let codes = alloc_typed_in::<u32>(arena_ptr, m as usize + 1, false)?;
                     for k in 0..m as usize {
                         *codes.add(k) = *keys.add(k) as u32;
                     }
                     vec.codes = codes;
                     if !codes_only {
-                        let d = alloc_in_typed::<SiftColDictC>(arena_ptr, 1)?;
+                        let d = alloc_typed_in::<SiftColDictC>(arena_ptr, 1, false)?;
                         let mut lazy_ok = false;
                         if self.cu().dict_lazy && !self.cu().seg.is_null() && !self.is_inline(col)? {
                             cseg_dict_view_lazy_try(Segment::from_ref(&*self.cu().seg), col, d, &mut lazy_ok)?;
@@ -303,7 +304,7 @@ impl<'unit> ScanUnit<'unit> {
             let (src, cu) = self.parts_mut();
             if cu.keys.is_null() {
                 let n = cu.v.nrows as usize;
-                let keys = alloc_zero_in_typed::<u64>(src.arena, n + 1)?;
+                let keys = alloc_typed_in::<u64>(src.arena, n + 1, true)?;
                 crate::core::unit_read::unit_keys(&mut cu.v, cu.sb, opt_slice_mut(keys, n))?;
                 cu.keys = keys;
             }
@@ -341,7 +342,7 @@ impl<'unit> ScanUnit<'unit> {
                 }
                 codes[cur as u32 as usize] = offsets.len() as u32 - 1;
             }
-            let dict = alloc_zero_in_typed::<SiftColDictC>(cx.as_ptr(), 1)?;
+            let dict = alloc_typed_in::<SiftColDictC>(cx.as_ptr(), 1, true)?;
             (*dict).n = offsets.len() as u32;
             offsets.push(bytes.len() as u32)?;
             bytes.push(0)?;

@@ -169,7 +169,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: &HostRel) -> *mut SiftSr
                     crate::dml::stor_direct::src_def_leaf(i, sv.cols(), desc, lf)?;
                     continue;
                 }
-                let typid = sift_col_def_typid(ptr::from_ref(desc).cast_mut().cast(), ptr::from_ref(def).cast());
+                let typid = sift_col_def_typid(desc, def);
                 let is_wide_t = crate::table::f2::pg::wide_type(typid)?;
                 let wide = is_wide_t && def.store != SIFT_COLS_INT;
                 let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(def.attno), desc)?;
@@ -272,7 +272,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     (d, wb)
                 };
                 let nsegs = (*dir).nsegs.max(0) as usize;
-                let entries: &[CSiftSegEntry] = opt_slice((*dir).segs_ptr().cast(), nsegs);
+                let entries: &[CSiftSegEntry] = opt_slice((*dir).segs().as_ptr().cast(), nsegs);
                 let vers: *mut c_void = SegmentVersions::build(host, st, entries, mcxt)?.cast();
                 let (mut wbuf_lo, mut wbuf_hi) = (u32::MAX, 0u32);
                 for s in &wbuf {

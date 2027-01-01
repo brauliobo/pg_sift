@@ -140,7 +140,7 @@ pub unsafe fn sift_r3_kll_parse_sketch_cols(
     }
 }
 pub unsafe fn sift_r3_kll_resolve_index_col(
-    index: *mut HostRel,
+    index: &HostRel,
     r_ptr: *const c_void,
     c: *const CSiftKllSpecCol,
     typid_out: *mut u32,
@@ -156,7 +156,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
             let natts = (*index).column_count() as i32;
             let mut att: i32 = -1;
             for i in 0..natts {
-                let ai = stor_rel_att(index, i);
+                let ai = stor_rel_att(index.as_ptr(), i);
                 if ai.detail != 0 {
                     continue;
                 }
@@ -182,7 +182,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
                     "",
                 ));
             }
-            let ai = stor_rel_att(index, att);
+            let ai = stor_rel_att(index.as_ptr(), att);
             let typid = ai.oid;
             if !sift_f2_kll_type_ok(typid) {
                 return Err(sql_err(
@@ -208,7 +208,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
             if !r_ptr.is_null() {
                 let mut lr = ColumnProjection { kind: 5, mode: 7, ..Default::default() };
                 lr.count = att + 1;
-                lr.relation = index.cast();
+                lr.relation = index.as_ptr().cast();
                 lr.index = crate::host::input_ptr(r_ptr);
                 lr.project_result()?;
                 *leaf_out = lr.result_code;
@@ -218,7 +218,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
         unit_to_status(res, err)
     }
 }
-pub unsafe fn sift_r3_kll_damage_data(rel: *mut HostRel, part_gen: u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_kll_damage_data(rel: &HostRel, part_gen: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rname = (*rel).name();
         let e = SiftError::corrupt_index(format!(

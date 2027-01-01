@@ -155,7 +155,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             crate::guard::call_host(|eb| {
                 crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(
                     dg,
-                    snap.map_or(ptr::null_mut(), HostSnap::as_ptr),
+                    snap,
                     slot.dead.as_mut_ptr(),
                     &mut ndead,
                     eb,

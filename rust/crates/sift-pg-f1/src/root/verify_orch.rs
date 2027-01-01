@@ -1,7 +1,6 @@
 use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_lock_page, sift_cpg_unlock_page};
 use crate::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -24,9 +23,12 @@ use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_SEG_IMMUTABLE};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::externs::UnlockPage;
+use sift_pg_base::pg::guard;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp, sift_bound_unpack};
+use sift_pg_sys::pg::LockPage;
 const SIFT_NIMG_DSCALE_MAX: i64 = 16383;
 unsafe fn decode_unit_full(seg: Segment<'_>, u: u32, batch: &mut SiftColBatchC) -> Result<(), SiftError> {
     unsafe { decode_unit(seg, u, batch, None, None) }
@@ -204,7 +206,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
 ) -> Result<(), SiftError> {
     let (index_p, segcx_p) = (index.as_ptr(), segcx.as_ptr());
     unsafe {
-        sift_pg_base::host_result!(sift_cpg_lock_page(index_p, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK))?;
+        guard(|| LockPage(index_p.cast(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK))?;
         let res = (|| -> Result<(), SiftError> {
             host_mcxt_reset(segcx_p)?;
             let mut nscope_cnt = *nscope_io;
@@ -270,7 +272,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
             *nscope_io = nscope_cnt;
             host_mcxt_reset(segcx_p)
         })();
-        sift_cpg_unlock_page(index_p, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK);
+        UnlockPage(index_p, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK);
         res
     }
 }

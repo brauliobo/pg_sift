@@ -366,7 +366,7 @@ pub(crate) unsafe fn gord_mem_impl(
             src.gmem[vi] = ptr::null_mut();
         }
         let gcx = gorder_cx_impl(src)?;
-        let cx = sift_pg_base::pg::context(allocset_create(gcx.as_ptr(), c"sift cache write buffer order")?);
+        let cx = sift_pg_base::pg::context(allocset_create(Some(&*gcx), c"sift cache write buffer order")?);
         if collid == 0
             && gleaf >= 0
             && let Some(part) = gpart_get(src, of)?

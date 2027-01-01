@@ -547,8 +547,7 @@ pub(crate) fn put_value_inner(b: &mut SiftColBatchC, id: usize, v_in: &SiftColVa
         let (store, dict) = (def.store, opt_slice(b.dict, id + 1)[id]);
         let mut v = *v_in;
         let mut isnull = v.isnull || v.overflow;
-        let v_bytes =
-            ((store == SIFT_COLS_VAR || !dict.is_null()) && !isnull).then(|| opt_slice(v.as_str_ptr(), v.len as usize));
+        let v_bytes = ((store == SIFT_COLS_VAR || !dict.is_null()) && !isnull).then(|| v.str_bytes());
         if (store == SIFT_COLS_VAR || !dict.is_null()) && !isnull && !leaf_fits_inner(b, id, v_bytes, v.len) {
             v = SiftColValueC {
                 v: 0,
@@ -565,7 +564,7 @@ pub(crate) fn put_value_inner(b: &mut SiftColBatchC, id: usize, v_in: &SiftColVa
         let mcxt = b.mcxt.as_ref();
         if store == SIFT_COLS_VAR {
             let cv = &mut opt_slice_mut(b.col, id + 1)[id];
-            let bytes = if isnull { &[] } else { opt_slice(v.as_str_ptr(), v.len as usize) };
+            let bytes = if isnull { &[] } else { v.str_bytes() };
             return vals_put_var_inner(mcxt, cv, def, bytes, isnull, v.overflow, v.tag);
         }
         let key = if isnull {
@@ -574,7 +573,7 @@ pub(crate) fn put_value_inner(b: &mut SiftColBatchC, id: usize, v_in: &SiftColVa
             match store {
                 SIFT_COLS_INT => v.v as i64,
                 SIFT_COLS_STR => {
-                    let bytes = opt_slice(v.as_str_ptr(), v.len as usize);
+                    let bytes = v.str_bytes();
                     let code = intern_checked(&mut *dict, bytes)?;
                     str_record_inner(b, id, v.len);
                     i64::from(code)

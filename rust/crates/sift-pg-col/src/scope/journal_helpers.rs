@@ -1,5 +1,5 @@
 pub(super) use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::am::relation_access::{NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_r3_proj_quote_ident};
+use crate::am::relation_access::{NO_LOCK, cm_rel_info, sift_r3_proj_quote_ident};
 use crate::leaves::access;
 use crate::pg_prim::sift_cpg_get_attname;
 pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
@@ -9,21 +9,15 @@ use core::ffi::CStr;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
+use sift_pg_sys::pg::get_attnum;
+use std::ffi::CString;
 use std::format;
-pub(super) unsafe fn sc_attnames2(rel: &HostRel, a1: i16, a2: i16) -> Result<(&CStr, &CStr), SiftError> {
+pub(super) fn sc_attnames2(rel: &HostRel, a1: i16, a2: i16) -> Result<(CString, CString), SiftError> {
     let relid = rel.oid();
-    unsafe {
-        let m = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a1, o, eb))?;
-        let k = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, a2, o, eb))?;
-        if m.is_null() || k.is_null() {
-            return Err(SiftError::invariant("missing journal column name"));
-        }
-        Ok((CStr::from_ptr(m), CStr::from_ptr(k)))
-    }
+    Ok((sift_cpg_get_attname(relid, a1)?, sift_cpg_get_attname(relid, a2)?))
 }
 pub(super) use crate::common::cstr_lossy;
 pub(super) fn jstmt_str(rel: &HostRel, m: &CStr, k: &CStr, conc: bool) -> Result<std::string::String, SiftError> {
@@ -74,8 +68,8 @@ unsafe fn journal_tagatt(owner: u32, heap: &HostRel, index: &HostRel) -> Result<
                 if !ok_rel {
                     continue;
                 }
-                let a = sift_cpg_get_attnum(hoid, sv.a.as_ptr());
-                let b = sift_cpg_get_attnum(hoid, sv.b.as_ptr());
+                let a = get_attnum(hoid, sv.a.as_ptr());
+                let b = get_attnum(hoid, sv.b.as_ptr());
                 if a <= 0 || b <= 0 {
                     continue;
                 }

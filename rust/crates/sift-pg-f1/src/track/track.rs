@@ -12,16 +12,20 @@ use super::transaction_hooks::{
 };
 use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK};
 use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
-use crate::common::{corrupt_err, host_out};
+use crate::common::corrupt_err;
 use crate::track::{
     INVALID_OID, SIFT_TOMB_COMPLETE, SIFT_TOMB_CURRENT, SIFT_XID_ABORTED, SiftTombChanC, sift_col_track_ctid,
-    sift_col_track_on, sift_r3_trk_index_heapoid, sift_r3_trk_relid, xid_is_normal,
+    sift_col_track_on, xid_is_normal,
 };
 use core::cell::RefCell;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
 use sift_pg_col::settings::SIFT_CATALOG_MEMO_HITS;
+use sift_pg_sys::pg::GetCurrentTransactionId;
 const TRACKED_RELATION_SLOTS: usize = 8;
 #[derive(Copy, Clone)]
 struct RelationTrackMemo {
@@ -51,7 +55,7 @@ sift_pg_base::pg_backend_local! {
     static TRACK_G: RefCell<BackendTrackingState> = const { RefCell::new(BackendTrackingState::new()) };
 }
 fn rel_oid(rel: &HostRel) -> u32 {
-    unsafe { sift_r3_trk_relid(rel.as_ptr()) }
+    rel.oid()
 }
 fn track_on(index: &HostRel) -> bool {
     unsafe { sift_col_track_on(index.as_ptr()) }
@@ -122,7 +126,7 @@ fn track_check_ref(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     Ok(())
 }
 fn set_log_chan_current(index: &HostRel, log: &HostF1Log, witness: [u32; 2]) -> Result<(), SiftError> {
-    let xid = host_out(0u32, |output, eb| unsafe { crate::col::pg_prim::sift_cpg_cur_xid(output, eb) })?;
+    let xid = guard(|| unsafe { GetCurrentTransactionId() })?;
     let chan = SiftTombChanC { flags: SIFT_TOMB_CURRENT, base_xid: xid, witness };
     trk_log_set_chan(index, log, &chan)
 }
@@ -175,7 +179,7 @@ fn track_rebaseline_ref(index: &HostRel, heap: &HostRel) -> Result<bool, SiftErr
     let basic_ok = !sift_r3_trk_recovery_in_progress()
         && trk_index_ready(index)
         && trk_index_is_valid(index)
-        && unsafe { sift_r3_trk_index_heapoid(index.as_ptr()) } == rel_oid(heap);
+        && index.indexed_table().unwrap_or_default() == rel_oid(heap);
     if !basic_ok || !trackable_ref(heap, index)? {
         return Ok(false);
     }
@@ -287,9 +291,7 @@ pub fn sift_rs_col_track_rechain(relid: u32) -> Result<(), SiftError> {
 }
 fn track_reconcile_ref(index: &HostRel) -> Result<(), SiftError> {
     if track_on(index) {
-        let nblocks = host_out(0u32, |output, err| unsafe {
-            crate::col::pg_prim::sift_cpg_rel_nblocks(index.as_ptr(), output, err)
-        })?;
+        let nblocks = guard(|| unsafe { RelationGetNumberOfBlocksInFork(index.as_ptr(), 0) })?;
         if nblocks == 0 {
             return Ok(());
         }

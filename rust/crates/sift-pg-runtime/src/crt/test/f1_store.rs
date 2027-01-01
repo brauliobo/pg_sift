@@ -18,7 +18,7 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::test::tuple_row;
     pub(crate) use crate::crt::verify::{sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans};
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
-    pub(crate) use crate::f1::lane::ops::{lane_hdr_ptr, lane_read_locked_rs};
+    pub(crate) use crate::f1::lane::ops::{lane_hdr, lane_read_locked};
     pub(crate) use crate::f1::store::freelist_ops::sift_rs_f1_alloc_extent;
     pub(crate) use crate::f1::store::host::{
         PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO,

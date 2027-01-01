@@ -11,6 +11,9 @@ use core::ptr;
 use sift_abi::handles::SiftKeyMap;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 pub use sift_col_api::journal_records::SiftConnStampC;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::index_open;
+use sift_pg_sys::pg::pfree;
 pub type ScopeStamps = [SiftConnStampC; SIFT_SCOPE_JOURNALS];
 use sift_col_api::journal_records::{
     GROUPS_MEMO_GROUPS, GROUPS_MEMO_KEYS, GROUPS_MEMO_N, GroupsMemoEntry, JOURNAL_MEMO_N,
@@ -141,9 +144,7 @@ impl<'a> ScopeJournals<'a> {
     }
     fn add(&mut self, table: OpenRel, joid: u32, lock: i64) -> Result<(), SiftError> {
         journal_step()?;
-        let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            crate::pg_prim::sift_cpg_index_open(joid, lock as i32, output, eb)
-        })?;
+        let raw = guard(|| unsafe { index_open(joid, lock as i32) })?;
         // SAFETY: this open belongs to the pair and its lock stays to commit.
         let index = unsafe { OpenRel::from_open(raw) }.ok_or_else(|| SiftError::invariant("missing journal index"))?;
         self.pairs[self.n] = Some(JournalPair { index, table });
@@ -381,7 +382,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
                     });
                 }
                 if !now_ptr.is_null() {
-                    crate::pg_prim::sift_cpg_pfree(now_ptr.cast());
+                    pfree(now_ptr.cast());
                 }
             }
             add(g.changed);
@@ -510,7 +511,7 @@ pub(super) fn journals_changed(
                 &mut m_n,
             );
             if !gbuf_m.is_null() {
-                crate::pg_prim::sift_cpg_pfree(gbuf_m.cast());
+                pfree(gbuf_m.cast());
             }
             merge_res?;
             if overflow {

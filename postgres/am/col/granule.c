@@ -663,7 +663,6 @@ void sift_flip7_dc_entry_key(void *index, void *entry, int col, uint32 unit, voi
 										   (uint32) unit};
 }
 bool sift_flip7_dc_head_matches(void *hd, void *h) { return ((const SegHead *) hd)->hdrlen == SEG_HDRLEN((const SiftSegHeaderData *) h) && memcmp(((const SegHead *) hd)->hdr, h, ((const SegHead *) hd)->hdrlen) == 0; }
-void sift_flip7_dc_index_loc(void *index, uint32 *spc, uint32 *db, uint32 *rel) { (*spc = ((Relation) index)->rd_locator.spcOid), (*db = ((Relation) index)->rd_locator.dbOid), (*rel = ((Relation) index)->rd_locator.relNumber); }
 void sift_flip7_dc_note_hit(bool hit) { sift_cache_counted(&flip7_dc_counts, hit), sift_cache_stats_note(SIFT_CACHE_CLS_DICT, hit); }
 void sift_flip7_dc_seg_key(void *seg, int col, uint32 unit, void *out, void **seg_mcxt_out) {
 	SiftColSegment *segment = seg;
@@ -671,7 +670,6 @@ void sift_flip7_dc_seg_key(void *seg, int col, uint32 unit, void *out, void **se
 	*seg_mcxt_out = segment->mcxt;
 }
 uint64 sift_flip7_dc_snap_gen(void *snap, int idx) { return ((const SiftDirSnapshot *) snap)->segs[idx].gen; }
-void sift_flip7_dc_snap_info(void *snap, uint32 *version_out, int *nsegs_out) { ((*version_out = ((const SiftDirSnapshot *) snap)->version), (*nsegs_out = ((const SiftDirSnapshot *) snap)->nsegs)); }
 void sift_cm_types_att_info(void *p0, uint64 *out_u0, int64 *out_i0, void **out_p1) {
 	Form_pg_attribute a = p0;
 	int32 tm = a->atttypmod;

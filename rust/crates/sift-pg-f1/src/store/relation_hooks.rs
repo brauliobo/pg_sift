@@ -9,7 +9,7 @@ pub(crate) fn sift_f1s_rel_file_is_new(rel: &sift_abi::HostRel) -> bool {
 }
 pub(crate) use crate::store::shims::prelude::f1s_online_fallback_possible as sift_f1s_online_fallback_possible;
 pub(crate) fn sift_f1s_standby_streams() -> bool {
-    unsafe { sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()) }
+    sift_maint_standby_info()
 }
 pub(crate) use crate::store::shims::prelude::cut_say_skipped_rs as sift_f1s_say_skipped;
 pub(crate) fn sift_f1s_skip_level(elevel: i32) -> i32 {

@@ -188,7 +188,8 @@ fn open_origin(heap: &HostRel, index: &HostRel) -> Result<Option<(OpenRel, bool)
         ric
     } else {
         unsafe {
-            crate::host::table::sift_col_repack_index_oid(crate::am::relation_access::sift_cpg_rel_name(index.as_ptr()))
+            let name = sift_pg_base::cstr::cstring_lossy(index.name());
+            crate::host::table::sift_col_repack_index_oid(name.as_ptr())
         }
     };
     let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {

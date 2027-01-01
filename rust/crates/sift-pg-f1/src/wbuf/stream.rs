@@ -131,7 +131,7 @@ fn stream_open_ref(
     schema: &SiftColSchema,
 ) -> Result<(Box<SiftCWbufStreamC>, SiftXWaitC), SiftError> {
     unsafe {
-        let cx_raw = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer stream")?;
+        let cx_raw = crate::common::allocset_create(None, c"sift col write buffer stream")?;
         let cx = PgMemCtx::from_owned(cx_raw);
         let _old_mcxt = PgMcxtGuard::switch(cx_raw);
         let budget = sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 2);
@@ -220,7 +220,8 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
     unsafe {
         let mcxt_p = mcxt.as_ptr();
         let nb = sref.nbatches.max(0) as usize;
-        let arr = pg_alloc(mcxt_p, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
+        let arr = pg_alloc(mcxt_p.as_ref(), nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
+            as *mut *mut SiftColBatchC;
         for i in 0..nb {
             let b = cbatch_create_try(sift_pg_base::pg::context(mcxt_p), sref.r.schema())?;
             *arr.add(i) = b;

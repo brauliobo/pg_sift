@@ -23,8 +23,8 @@ pub extern "C" fn sift_rs_unit_spare_oldest() -> u64 {
 }
 pub extern "C" fn sift_rs_unit_spare_evict_one() -> bool {
     let Some(spare) = UNIT_POOL.with_borrow_mut(|pool| pool.spares.pop()) else { return false };
-    // SAFETY: eviction transfers this chunk to the cache for release and budget resynchronization.
-    unsafe { crate::host::sift_cache_free(ManuallyDrop::into_inner(spare).into_raw().cast()) };
+    // Eviction hands the chunk to the cache, which frees it and counts the budget again.
+    crate::host::sift_cache_free(ManuallyDrop::into_inner(spare));
     true
 }
 fn spare(buf: ManuallyDrop<UnitBuffer>) {
@@ -120,7 +120,7 @@ pub(crate) unsafe fn unit_room<'s>(
             let next = need.max(cap.saturating_mul(2));
             let old = held.buf.as_ref().map_or(ptr::null_mut(), |buf| buf.as_ptr().cast_mut().cast());
             // SAFETY: the reader owns this chunk. A failed growth leaves it intact. Cells may contain unread bytes.
-            let data = unsafe { crate::common::regrow_huge_in(memory.as_ptr(), old, next)? };
+            let data = unsafe { crate::common::regrow_huge_in(memory.as_ptr().as_ref(), old, next)? };
             let grown = unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), next)) };
             held.buf = grown.map(ManuallyDrop::new);
         }

@@ -115,9 +115,6 @@ pub unsafe fn sift_names_option_names_column(
             || !sift_names_list_option(option, text, column, column).is_null()
     }
 }
-pub unsafe fn sift_names_renamed_options(
-    index: *mut sift_abi::HostRel,
-    c: *const SiftNameChange,
-) -> *mut sift_abi::PgList {
+pub unsafe fn sift_names_renamed_options(index: &sift_abi::HostRel, c: *const SiftNameChange) -> *mut sift_abi::PgList {
     unsafe { c.as_ref().map_or(ptr::null_mut(), |chg| sift_flip7_names_renamed_options_walk(&*index, chg)) }
 }

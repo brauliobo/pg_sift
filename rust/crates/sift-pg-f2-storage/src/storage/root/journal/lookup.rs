@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 let mut meta = CJrnlRelMeta::default();
                 sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut meta))?;
                 let index_oid = meta.relid;
-                let id = resolve_identity(heap, index, 0, true)?;
+                let id = resolve_identity(&*heap, &*index, 0, true)?;
                 let key_att = if id.status == SIFT_JID_OK { id.attnum } else { 0 };
                 let mut has_key = false;
                 let mut k = 0i64;

@@ -54,7 +54,7 @@ unsafe fn verify_unit(
     unsafe {
         let r = &s.units()[u as usize];
         let sc = s.schema;
-        let schema_view = F1SchemaView::from_ptr(sc);
+        let schema_view = sc.as_ref().map(F1SchemaView::from_ref);
         let sc_cols = s.columns();
         let ncols = sc_cols.len();
         let record = cseg_unit(s, u)?;

@@ -35,10 +35,10 @@ pub struct KeycolsRelInfoC {
     pub indnkeyatts: c_int,
 }
 pub(crate) use crate::keycols::pg::{
-    sift_r3_kc_analyze_if_unknown, sift_r3_kc_attr_type, sift_r3_kc_auto_paths_jsonb, sift_r3_kc_close_heap,
-    sift_r3_kc_col_nullfrac, sift_r3_kc_col_stats as kc_col_stats, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno,
-    sift_r3_kc_heap_rows, sift_r3_kc_is_fk, sift_r3_kc_is_time_oid, sift_r3_kc_is_unique, sift_r3_kc_leaf_name,
-    sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
+    KcHeap, sift_r3_kc_analyze_if_unknown, sift_r3_kc_attr_type, sift_r3_kc_auto_paths_jsonb, sift_r3_kc_col_nullfrac,
+    sift_r3_kc_col_stats as kc_col_stats, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
+    sift_r3_kc_is_fk, sift_r3_kc_is_time_oid, sift_r3_kc_is_unique, sift_r3_kc_leaf_name, sift_r3_kc_try_lock_heap,
+    sift_r3_kc_unique_corr,
 };
 pub(crate) use crate::pg::externs::sift_catalog_write_ok;
 pub(crate) use crate::root::am::sift_col_format_minor;
@@ -302,34 +302,27 @@ pub unsafe fn sift_rs_col_auto_redecide(index: &HostRel) -> Result<(), SiftError
         if !sift_r3_kc_try_lock_heap(index)? {
             return Ok(());
         }
-        let (heap, pushed) = sift_r3_kc_open_heap(index, true)?;
-        let res = (|| -> Result<(), SiftError> {
-            let arr =
-                cstr_or_empty(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr())).to_owned();
-            let pt =
-                cstr_or_empty(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr())).to_owned();
-            auto_gorder_impl(heap, index, false)?;
-            auto_point_impl(heap, index)?;
-            let arr2 =
-                cstr_or_empty(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr())).to_owned();
-            let pt2 =
-                cstr_or_empty(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr())).to_owned();
-            let mut what = String::new();
-            if arr != arr2 {
-                what.push_str(&format!("order_array_columns = '{arr2}' (was '{arr}'); "));
-            }
-            if pt != pt2 {
-                what.push_str(&format!("point_tid_columns = '{pt2}' (was '{pt}'); "));
-            }
-            if let Some(trimmed) = what.strip_suffix("; ") {
-                let mut bytes = trimmed.as_bytes().to_vec();
-                bytes.push(0);
-                crate::leaf::pg::keycols_error(index.as_ptr().cast(), bytes.as_ptr().cast())?;
-            }
-            Ok(())
-        })();
-        let close_res = sift_r3_kc_close_heap(heap, pushed);
-        res?;
-        close_res
+        let heap = KcHeap::open(index, true)?;
+        let arr =
+            cstr_or_empty(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr())).to_owned();
+        let pt = cstr_or_empty(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr())).to_owned();
+        auto_gorder_impl(&heap, index, false)?;
+        auto_point_impl(&heap, index)?;
+        let arr2 =
+            cstr_or_empty(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr())).to_owned();
+        let pt2 = cstr_or_empty(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr())).to_owned();
+        let mut what = String::new();
+        if arr != arr2 {
+            what.push_str(&format!("order_array_columns = '{arr2}' (was '{arr}'); "));
+        }
+        if pt != pt2 {
+            what.push_str(&format!("point_tid_columns = '{pt2}' (was '{pt}'); "));
+        }
+        if let Some(trimmed) = what.strip_suffix("; ") {
+            let mut bytes = trimmed.as_bytes().to_vec();
+            bytes.push(0);
+            crate::leaf::pg::keycols_error(index.as_ptr().cast(), bytes.as_ptr().cast())?;
+        }
+        Ok(())
     }
 }

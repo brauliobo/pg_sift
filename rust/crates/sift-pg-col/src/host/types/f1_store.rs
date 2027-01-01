@@ -511,7 +511,7 @@ pub struct DictLookup<'cx> {
 }
 const _: () = assert!(offset_of!(DictLookup<'_>, record) == 0);
 const _: () = assert!(offset_of!(DictLookC<'_>, look) == 0);
-/// C-ABI mirror of `DictLook` (33528 bytes).
+/// A dictionary read in place. It starts with what C knows of it, `DictLook`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct DictLookC<'cx> {
@@ -542,7 +542,7 @@ pub struct DictLookC<'cx> {
     pub _pad2: u32,
     pub stub: SiftCDictC,
     pub bc: Option<&'cx SiftCBisectC>,
-    pub slots: *mut c_void,
+    pub slots: Option<&'cx [Cell<BisectSlotC>]>,
     pub bc_tried: bool,
     pub _pad3: [u8; 7],
     pub kept: Option<&'cx mut [Option<KeptBlock<'cx>>; LOOK_KEEP]>,

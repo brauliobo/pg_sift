@@ -20,7 +20,6 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use sift_abi::bits::mask_words;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_col::host::types::DictLookup;
 
@@ -50,7 +49,7 @@ pub(crate) unsafe fn look_match(
         if colop_scans(op) {
             return Ok(look_contains(l, op, values, lut_sl)?.0);
         }
-        let key = opt_slice(values[0].as_str_ptr(), values[0].len as usize);
+        let key = values[0].str_bytes();
         let (from, to) = Bisection::new(l).range(op, key)?;
         let lr = &*l;
         let mut codes = [0u32; 1024];
@@ -182,18 +181,17 @@ pub(crate) fn dict_search(seg: Segment<'_>, col: c_int, op: c_int) -> Result<Opt
     if let Some(owner) = l {
         let lr = borrow_lookup(owner);
         unsafe {
-            let nokeep = sift_cseg_dict_nokeep(core::ptr::from_ref(seg.record()).cast_mut().cast(), col);
+            let nokeep = sift_cseg_dict_nokeep(seg.record(), col);
             let can_in_place =
                 lr.searchable || lr.hash_at != 0 || (colop_scans(op) && lr.blocked && (lr.sig_at != 0 || nokeep));
             if can_in_place {
                 let parse_cost = u64::from(lr.n) * DICT_PARSE_COST;
                 let under_cost = if lr.hash_at != 0 {
-                    sift_cseg_dict_spent(core::ptr::from_ref(seg.record()).cast_mut().cast(), col, 0) < parse_cost
+                    sift_cseg_dict_spent(seg.record(), col, 0) < parse_cost
                 } else if let Some(bc) = lr.bc {
                     bc.spent.get() < parse_cost
                 } else {
-                    sift_cseg_dict_asked(core::ptr::from_ref(seg.record()).cast_mut().cast(), col)
-                        <= DICT_PARSE_THRESHOLD
+                    sift_cseg_dict_asked(seg.record(), col) <= DICT_PARSE_THRESHOLD
                 };
                 if under_cost || nokeep {
                     return Ok(Some(Dictionary::Lazy(owner)));

@@ -88,9 +88,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
         let mut fs = if cur.v.keyed { ptr::null() } else { sift_filter_sb(filter, cur.sb) };
         let arena = src.arena;
         let nw = sr.nwords as usize;
-        let out_raw = host_out(ptr::null_mut(), |output, err| {
-            sift_cpg_palloc(arena, nw.max(1) * size_of::<u64>(), true, output, err)
-        })?;
+        let out_raw = sift_cpg_palloc(arena.as_ref(), nw.max(1) * size_of::<u64>(), true)?;
         let out = out_raw.cast::<u64>();
         let mut offs = [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
         let mut curblk = -1i32;
@@ -312,11 +310,7 @@ impl ScanUnit<'_> {
         if !few && self.cu().marked {
             let source = self.src();
             unsafe {
-                sift_col_marks_note(
-                    source.storage().as_ptr(),
-                    source.hfgen,
-                    (f64::from(scnt) * COL_MARK_ROW_PRICE) as u64,
-                );
+                sift_col_marks_note(source.storage(), source.hfgen, (f64::from(scnt) * COL_MARK_ROW_PRICE) as u64);
             }
         }
         unsafe {

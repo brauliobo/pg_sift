@@ -283,10 +283,6 @@ host_group! { f2_part: F2PartHost {
         len: *mut u32,
         own: *mut *mut c_void) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    safe part_flags(p: *const crate::host::types::CSiftPart) -> u32;
-    #[cfg(feature = "host-pg")]
-    safe part_remote(p: *const crate::host::types::CSiftPart) -> *mut c_void;
-    #[cfg(feature = "host-pg")]
     raw sift_r3_lazy_granule_load(
         rel: *mut sift_abi::HostRel,
         lg: *mut crate::host::types::part::CLazyGranule,
@@ -424,21 +420,6 @@ host_group! { f2_part: F2PartHost {
     #[cfg(feature = "host-pg")]
     raw sift_rs_promo_literal(zone_flags: u32, s: *const c_char, len: u32, v: *mut i64) -> bool;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_assemble_buf(
-        out: *mut crate::host::types::CPartBuf,
-        in_: *const crate::host::types::CGranuleIn,
-        bodies: *const crate::host::types::CPartBuf,
-        refs: *const sift_pg_core::abi::SiftChunkRef,
-        desc_out: *mut crate::host::types::CGranuleDesc) -> Result<(), sift_host::SiftError>;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_chunk_put_buf(
-        body: *mut crate::host::types::CPartBuf,
-        ref_: *mut sift_pg_core::abi::SiftChunkRef,
-        in_: *const crate::host::types::CGranuleIn,
-        c: i32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw sift_rs_granule_encode(
         out: *mut sift_pg_core::abi::CStringInfoData,
         in_: *const crate::host::types::CGranuleIn,
@@ -554,8 +535,6 @@ host_group! { f2_part: F2PartHost {
         out: *mut *const crate::host::types::CDvGran) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw_c sift_part_page_block(part: *const crate::host::types::CSiftPart, page: u64) -> u32;
-    #[cfg(feature = "host-pg")]
-    raw_c sift_part_section(part: *const crate::host::types::CSiftPart, tag: u16) -> *const crate::host::types::CSecDirEntry;
     #[cfg(feature = "host-pg")]
     raw sift_part_slice_ranges(
         part: *const crate::host::types::CSiftPart,

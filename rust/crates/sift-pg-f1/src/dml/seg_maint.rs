@@ -64,7 +64,7 @@ pub(crate) fn drop_dead_groups_rs(rel: &HostRel, st: &F1TblRel) -> Result<c_int,
     let n = gone.len() as i32;
     if n > 0 {
         // SAFETY: `rel` is open and `gone` holds `n` entries.
-        let mi = unsafe { sift_maint_inputs(rel_ptr, gone.as_ptr(), n) };
+        let mi = unsafe { sift_maint_inputs(&*rel_ptr, &gone) };
         let desc = sift_pg_base::cstr::cstring_lossy(format!("dropped {n} column segments without a live row of"));
         let now = crate::table::f2::leaf_fast::timestamp()?;
         crate::table::f2::pg::maint_replace(

@@ -1,27 +1,24 @@
 use crate::abi::bm::SIFT_SCOPE_JOURNALS;
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{
-    sift_cpg_arg_bool, sift_cpg_arg_f64, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_f8_datum, sift_cpg_get_attname,
-    sift_cpg_tid_datum, sift_cpg_tuple_form_datum,
-};
+use crate::col::pg_prim::text_datum_bytes;
+use crate::col::pg_prim::{sift_cpg_f8_datum, sift_cpg_get_attname, sift_cpg_tid_datum, sift_cpg_tuple_form_datum};
 pub use crate::col::scope::decl::SiftScopeLegC;
 pub use crate::col::scope::journal::SiftConnStampC;
 use crate::common::put_row;
-use crate::common::{cstr_ptr_datum, host_out};
 use crate::conn::sift_conn_why_name;
 use crate::consts::{MAINT_HALF, SIFT_CONN_OK};
 use crate::core::SiftColBatchC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint::decode_unit;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ffi::{c_int, c_void};
 use sift_abi::col::SIFT_COLD_SCOPE;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::CallArgs;
 use sift_scope_plan::legs::{
     ScopeCounts, scope_changed_price, scope_entity_price, scope_refresh_price, scope_units_price,
 };
@@ -112,8 +109,7 @@ fn scope_entries(
                             let col = &*b.col.add(c);
                             let is_null = !col.nulls.is_null() && (((*col.nulls.add(r >> 6)) >> (r & 63)) & 1) != 0;
                             if !is_null {
-                                let td =
-                                    host_out(0usize, |output, err| sift_cpg_tid_datum(blk, tid.ip_posid, output, err))?;
+                                let td = sift_cpg_tid_datum(blk, tid.ip_posid)?;
                                 let kv = *col.key.add(r);
                                 put_row(
                                     rsi,
@@ -151,8 +147,7 @@ pub fn sift_rs_test_scope_stamps_emit(
     why: c_int,
     st: &[SiftConnStampC],
 ) -> Result<(), SiftError> {
-    // SAFETY: the name is a static C string.
-    let why_d = unsafe { cstr_ptr_datum(sift_conn_why_name(why).as_ptr())? };
+    let why_d = text_datum_bytes(sift_conn_why_name(why).to_bytes())?;
     let bad = why != SIFT_CONN_OK;
     for (j, s) in st.iter().enumerate() {
         put_row(rsi, [j, s.lineage as usize, s.xmin as usize, why_d], [bad, bad, bad, false])?;
@@ -164,8 +159,7 @@ pub fn sift_rs_test_changed_emit(
     why: c_int,
     keys: &[i64],
 ) -> Result<(), SiftError> {
-    // SAFETY: the name is a static C string.
-    let why_d = unsafe { cstr_ptr_datum(sift_conn_why_name(why).as_ptr())? };
+    let why_d = text_datum_bytes(sift_conn_why_name(why).to_bytes())?;
     if why != SIFT_CONN_OK || keys.is_empty() {
         return put_row(rsi, [why_d, 0], [false, true]);
     }
@@ -182,42 +176,42 @@ pub fn sift_rs_test_scope_price_sql(
     unsafe {
         if !is_refresh {
             let c = ScopeCounts {
-                nkeys: sift_cpg_arg_i32(fcinfo, 0) as u32,
-                once: sift_cpg_arg_bool(fcinfo, 1),
-                units: sift_cpg_arg_i64(fcinfo, 2) as u64,
-                entries: sift_cpg_arg_i64(fcinfo, 3) as u64,
-                preagg: sift_cpg_arg_f64(fcinfo, 4),
-                entry_instr: sift_cpg_arg_f64(fcinfo, 5),
-                drops: sift_cpg_arg_i32(fcinfo, 6) as u32,
-                key_pairs: sift_cpg_arg_i64(fcinfo, 7) as u64,
-                changed: sift_cpg_arg_i64(fcinfo, 8) as u64,
-                patch_units: sift_cpg_arg_i64(fcinfo, 9) as u64,
-                patch_scan_rows: sift_cpg_arg_i64(fcinfo, 10) as u64,
-                delta_rows: sift_cpg_arg_i64(fcinfo, 11) as u64,
-                pairs: sift_cpg_arg_i64(fcinfo, 12) as u64,
-                path_rows: sift_cpg_arg_i64(fcinfo, 13) as u64,
-                path_units: sift_cpg_arg_i64(fcinfo, 14) as u64,
-                scan_pairs: sift_cpg_arg_i64(fcinfo, 15) as u64,
-                topn: sift_cpg_arg_bool(fcinfo, 16),
-                walk_units: sift_cpg_arg_i64(fcinfo, 17) as u64,
-                group_frac: sift_cpg_arg_f64(fcinfo, 18),
-                group_units: sift_cpg_arg_f64(fcinfo, 19),
-                skip: sift_cpg_arg_f64(fcinfo, 20),
+                nkeys: fcinfo.args().value::<i32>(0) as u32,
+                once: fcinfo.args().value::<bool>(1),
+                units: fcinfo.args().value::<i64>(2) as u64,
+                entries: fcinfo.args().value::<i64>(3) as u64,
+                preagg: fcinfo.args().value::<f64>(4),
+                entry_instr: fcinfo.args().value::<f64>(5),
+                drops: fcinfo.args().value::<i32>(6) as u32,
+                key_pairs: fcinfo.args().value::<i64>(7) as u64,
+                changed: fcinfo.args().value::<i64>(8) as u64,
+                patch_units: fcinfo.args().value::<i64>(9) as u64,
+                patch_scan_rows: fcinfo.args().value::<i64>(10) as u64,
+                delta_rows: fcinfo.args().value::<i64>(11) as u64,
+                pairs: fcinfo.args().value::<i64>(12) as u64,
+                path_rows: fcinfo.args().value::<i64>(13) as u64,
+                path_units: fcinfo.args().value::<i64>(14) as u64,
+                scan_pairs: fcinfo.args().value::<i64>(15) as u64,
+                topn: fcinfo.args().value::<bool>(16),
+                walk_units: fcinfo.args().value::<i64>(17) as u64,
+                group_frac: fcinfo.args().value::<f64>(18),
+                group_units: fcinfo.args().value::<f64>(19),
+                skip: fcinfo.args().value::<f64>(20),
             };
             let vals = [sift_cpg_f8_datum(scope_units_price(&c)), sift_cpg_f8_datum(scope_entity_price(&c))];
             let nulls = [false, false];
             sift_pg_base::host_result!(sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out))?;
         } else {
             let c = ScopeCounts {
-                changed: sift_cpg_arg_i64(fcinfo, 3) as u64,
-                patch_units: sift_cpg_arg_i64(fcinfo, 4) as u64,
-                patch_scan_rows: sift_cpg_arg_i64(fcinfo, 5) as u64,
-                delta_rows: sift_cpg_arg_i64(fcinfo, 6) as u64,
+                changed: fcinfo.args().value::<i64>(3) as u64,
+                patch_units: fcinfo.args().value::<i64>(4) as u64,
+                patch_scan_rows: fcinfo.args().value::<i64>(5) as u64,
+                delta_rows: fcinfo.args().value::<i64>(6) as u64,
                 ..Default::default()
             };
-            let rows = sift_cpg_arg_i64(fcinfo, 0) as u64;
-            let entries = sift_cpg_arg_i64(fcinfo, 1) as u64;
-            let cols = sift_cpg_arg_i32(fcinfo, 2);
+            let rows = fcinfo.args().value::<i64>(0) as u64;
+            let entries = fcinfo.args().value::<i64>(1) as u64;
+            let cols = fcinfo.args().value::<i32>(2);
             let refresh = scope_refresh_price(rows, entries, (entries as f64) * f64::from(cols));
             let read = scope_changed_price(&c);
             let reads = (MAINT_HALF * refresh / read.max(1.0)).ceil() as i64;
@@ -242,8 +236,7 @@ pub fn sift_rs_test_scope_legs_emit(
     // SAFETY: the callback reads the predicate of a live leg and writes the two places it is given.
     unsafe {
         let att_datum = |rel: u32, att: i16| -> Result<usize, SiftError> {
-            let s: *mut c_char = host_out(ptr::null_mut(), |output, err| sift_cpg_get_attname(rel, att, output, err))?;
-            cstr_ptr_datum(s)
+            text_datum_bytes(sift_cpg_get_attname(rel, att)?.as_bytes())
         };
         for (i, l) in legs.iter().enumerate() {
             let joined = l.via_rel != 0;
@@ -311,7 +304,7 @@ pub unsafe fn sift_rs_test_take_or_gen_tuple(
             0 => {
                 vals[0] = a_i64 as usize;
                 vals[1] = c_u32 as usize;
-                vals[2] = cstr_ptr_datum(sift_conn_why_name(why).as_ptr())?;
+                vals[2] = text_datum_bytes(sift_conn_why_name(why).to_bytes())?;
                 nulls[0] = why != SIFT_CONN_OK;
                 nulls[1] = why != SIFT_CONN_OK;
             }
@@ -327,6 +320,6 @@ pub unsafe fn sift_rs_test_take_or_gen_tuple(
             }
             _ => {}
         }
-        sift_pg_base::host_result!(sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out))
+        sift_pg_base::host_result!(sift_cpg_tuple_form_datum(&*fcinfo, vals.as_ptr(), nulls.as_ptr(), &mut *out))
     }
 }

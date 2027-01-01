@@ -21,6 +21,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
+use sift_pg_base::guard::free_opt;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, TempFile};
 use sift_pg_base::zero::FromZeros;
@@ -48,7 +49,7 @@ impl<T: Copy> OrdBuf<T> {
     unsafe fn grow(&mut self, cx: McxtRef<'static>, room: usize) -> Result<(), SiftError> {
         let cur = if self.room == 0 { ptr::null_mut() } else { self.chunk.as_ptr().cast() };
         // SAFETY: `cur` is the chunk of this array.
-        let raw = unsafe { regrow_huge_in(cx.as_ptr(), cur, room * size_of::<T>())? };
+        let raw = unsafe { regrow_huge_in(Some(&*cx), cur, room * size_of::<T>())? };
         self.chunk = NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))?;
         self.room = room;
         Ok(())
@@ -71,7 +72,7 @@ impl<T: Copy> OrdBuf<T> {
     fn free(&mut self) {
         if self.room > 0 {
             // SAFETY: this array owns its chunk.
-            unsafe { crate::common::pg_free(self.chunk.as_ptr()) };
+            unsafe { free_opt(self.chunk.as_ptr()) };
             *self = Self::new();
         }
     }
@@ -334,7 +335,7 @@ impl OrdScan {
     }
     unsafe fn open_pair(&mut self, scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<(), SiftError> {
         for cx in &mut self.groups {
-            *cx = allocset_create(self.cx.as_ptr(), c"sift_col ordered groups")?;
+            *cx = allocset_create(unsafe { self.cx.as_ptr().as_ref() }, c"sift_col ordered groups")?;
         }
         let only = match self.tuples.pair_key(scan)? {
             PairKey::Null => {
@@ -367,7 +368,7 @@ impl OrdScan {
     unsafe fn open(scan: &HostIndexScan, so: &mut ColScanOpaqueC, desc: bool) -> Result<(), SiftError> {
         // SAFETY: `so` is the state of `scan`.
         unsafe { ord_open_heap_first_pg_try(scan, so)? };
-        let cx = allocset_create(so.cxt, c"sift_col ordered scan")?;
+        let cx = allocset_create(unsafe { so.cxt.as_ref() }, c"sift_col ordered scan")?;
         // SAFETY: the context is deleted by `ordered_end_impl`, after the scan that borrows it.
         let cx = unsafe { sift_pg_base::pg::context(cx) };
         // SAFETY: the tuples and the source stay in this context.

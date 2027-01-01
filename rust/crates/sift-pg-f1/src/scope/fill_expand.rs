@@ -6,7 +6,6 @@ use crate::scope::fill::{
     sift_r3_scope_refuse_entries,
 };
 use core::ffi::c_int;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
@@ -155,8 +154,8 @@ pub unsafe fn sift_rs_scope_fill_expand(
                 cap = cap.saturating_mul(2).max(1024).min(max_entries);
                 let row_bytes = (cap as usize) * core::mem::size_of::<u32>();
                 let key_bytes = (cap as usize) * core::mem::size_of::<i64>();
-                *row_out = regrow_huge_in(ptr::null_mut(), (*row_out).cast(), row_bytes)?.cast();
-                *key_out = regrow_huge_in(ptr::null_mut(), (*key_out).cast(), key_bytes)?.cast();
+                *row_out = regrow_huge_in(None, (*row_out).cast(), row_bytes)?.cast();
+                *key_out = regrow_huge_in(None, (*key_out).cast(), key_bytes)?.cast();
                 *cap_io = cap;
             }
             opt_slice_mut(*row_out, cap as usize)[n as usize] = r;

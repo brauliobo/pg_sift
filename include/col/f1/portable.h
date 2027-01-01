@@ -638,45 +638,13 @@ typedef SetsLeaf RunsLeaf;
 typedef struct ZoneArrays ZoneArrays;
 typedef struct SiftCBisect SiftCBisect;
 typedef struct SiftCBisectSlots SiftCBisectSlots;
-typedef struct LookKept LookKept;
+/* The start of the record that Rust builds (DictLookC): C writes look and reads n, and no C code knows what follows. */
 typedef struct DictLook
 {
 	SiftCDictLook look;
 	SiftColSegment *seg;
 	int			col;
 	uint32		n;
-	uint32		fixed;			/* the length of every string, 0: off[] says */
-	uint32		nbytes;
-	uint64		offs_at;		/* stream offsets: plain (form 0): u32 off[n + 1], the strings */
-	uint64		bytes_at;
-	uint64		boff_at;		/* the block forms (2, 3): u32 boff[blocks + 1], the blocks of DICT_BLOCK strings, and for form 2 u32 code[n] in byte order */
-	uint64		blk_at;
-	uint64		blk_len;
-	uint64		perm_at;
-	uint32		perm_bits;
-	uint64		cum_at;			/* form 4: the row counts by block after code[n] (col/f1/enc/enc.h); 0: none */
-	uint64		hash_at;		/* DICT_HASHED: the hash after all of the above; 0: none */
-	uint64		sig_at;			/* the trigram signatures of the blocks, 2^sig_lg bits each (col/f1/enc/enc.h); 0: none */
-	uint32		sig_lg;
-	uint32		blkno;			/* the block in blkraw (UINT32_MAX: none) */
-	bool		searchable;		/* form 2: find and match read the stream */
-	bool		blocked;		/* forms 2 and 3: the strings are in blocks */
-	uint32		reads;			/* strings read in place for sift_cseg_dict_lazy */
-	uint32		loads;			/* blocks decompressed for the strings of sift_cseg_dict_view_lazy */
-	SiftCDict	stub;			/* n and look only: what a test is given instead of the parsed dictionary */
-	SiftCBisect *bc;			/* what the backend kept of the searches of the dictionary (NULL: none yet, or too few strings) */
-	SiftCBisectSlots *slots;	/* the positions its searches looked at (NULL: no search yet) */
-	bool		bc_tried;
-	LookKept   *kept;			/* the last LOOK_KEEP compressed blocks read for a string by code, oldest replaced first (NULL: none yet) */
-	SiftRing	kept_ring;
-	uint32	   *boffw;			/* the block offsets around the last block read, boffw_n of them from block boffw_b0: blocks read in turn take them from one read (NULL: none yet) */
-	uint32		boffw_b0;
-	uint32		boffw_n;
-	uint32		boffw_last1;	/* the last block read, plus 1 */
-	uint16		blkoff[DICT_BLOCK + 1];	/* where its strings start in blkraw */
-	uint8		blkraw[DICT_BLOCK_RAW_MAX];
-	uint8		blkz[DICT_BLOCK_RAW_MAX + DICT_BLOCK_HEAD];
-	char		buf[SIFT_COL_DICT_MAX_ENTRY];	/* the string a bisection looks at */
 } DictLook;
 typedef struct GOrdLeaf GOrdLeaf;
 typedef struct SegPts SegPts;

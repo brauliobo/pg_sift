@@ -145,7 +145,9 @@ fn leaves_of_granule(
         let dg = unsafe { sift_dv_granule(dv, g) };
         if !dg.is_null() {
             let mut nd = 0u16;
-            crate::guard::call_host(|eb| unsafe { sift_r3_dv_mask64(dg, snap, mask.as_mut_ptr(), &mut nd, eb) })?;
+            crate::guard::call_host(|eb| unsafe {
+                sift_r3_dv_mask64(dg, snap.as_ref(), mask.as_mut_ptr(), &mut nd, eb)
+            })?;
             any_dv = nd > 0;
         }
     }

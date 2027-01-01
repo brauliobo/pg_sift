@@ -10,13 +10,13 @@ use crate::core::SiftColBatchC;
 use crate::leaf::pg;
 use crate::seg::SiftColSegmentC;
 use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::handles::SiftConnPred;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-use sift_pg_base::pg::{LockMode, OpenRel, TableRel, guard};
-use sift_pg_sys::pg::{GetActiveSnapshot, GetTransactionSnapshot, IsInParallelMode, RegisterSnapshot};
+use sift_pg_base::pg::{LockMode, OpenRel, SnapFields, TableRel, guard};
+use sift_pg_sys::pg::{GetActiveSnapshot, GetTransactionSnapshot, IsInParallelMode};
 pub(crate) unsafe fn conn_fill_batch_rs(f: &mut SiftConnFillC, view: &mut SiftColBatchC) -> Result<(), SiftError> {
     let nrows = view.nrows as usize;
     let connections = &mut f.c[..f.nconn.max(0) as usize];
@@ -78,15 +78,8 @@ pub unsafe extern "C" fn sift_rs_conn_fill_stamp_cb(hook: *const SiftColFillC, i
         crate::conn::driver::finished_stamp(fc.stamp, fc.orphans)
     })
 }
-pub(crate) unsafe fn conn_fill_end_rs(f: &mut SiftConnFillC) -> Result<(), SiftError> {
-    unsafe {
-        let snap = f.snap;
-        f.snap = ptr::null_mut();
-        if !snap.is_null() {
-            return sift_r3_scope_snap_end(snap);
-        }
-        Ok(())
-    }
+pub(crate) fn conn_fill_end_rs(f: &mut SiftConnFillC) {
+    f.snap = None;
 }
 unsafe fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
     let c = unsafe {
@@ -94,20 +87,18 @@ unsafe fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
     }?;
     Ok(c as u32)
 }
-/// The table of an index and the snapshot to read its parents with. `register` keeps the snapshot after the statement; the second value says that a parallel worker has to use the one it was given.
+/// The table of an index and the snapshot of the statement to read its parents with. A parallel worker has to use the
+/// one it was given.
 ///
 /// # Safety
 /// The backend is in a transaction.
-unsafe fn open_child(indrelid: u32, register: bool) -> Result<(OpenRel<TableRel>, *mut HostSnap, bool), SiftError> {
+unsafe fn open_child(indrelid: u32) -> Result<(OpenRel<TableRel>, NonNull<HostSnap>), SiftError> {
     let heap = OpenRel::<TableRel>::open(indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
     // SAFETY: the backend is in a transaction, and the body owns no value.
-    let (snapshot, given) = guard(|| unsafe {
-        let parallel = IsInParallelMode();
-        let snapshot = if parallel { GetActiveSnapshot() } else { GetTransactionSnapshot() };
-        let snapshot = if register && !parallel { RegisterSnapshot(snapshot) } else { snapshot };
-        (snapshot.cast(), register && parallel)
-    })?;
-    Ok((heap, snapshot, given))
+    let snapshot =
+        guard(|| unsafe { if IsInParallelMode() { GetActiveSnapshot() } else { GetTransactionSnapshot() } })?;
+    let snapshot = NonNull::new(snapshot.cast()).ok_or_else(|| SiftError::invariant("sift: no statement snapshot"))?;
+    Ok((heap, snapshot))
 }
 pub(crate) unsafe fn conn_fill_begin_rs<'a>(
     index: &HostRel,
@@ -121,8 +112,11 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
     }
     let (rel_p, specs, indrelid) = (c.1, c.2, c.3 as u32);
     let f = sift_pg_base::pg::mem::alloc_typed_in::<SiftConnFillC>(mcxt.as_ptr(), 1, true)?;
-    let (heap, snap, is_par) = unsafe { open_child(indrelid, true)? };
+    let (heap, snap) = unsafe { open_child(indrelid)? };
+    // SAFETY: the snapshot of the statement is live.
+    let snap = unsafe { snap.as_ref() }.register()?;
     unsafe {
+        (&raw mut (*f).snap).write(None);
         pg::conn_fill_begin_rs(f.cast());
         (*f).cx = mcxt.as_ptr();
         (*f).nconn = nconn;
@@ -157,7 +151,7 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
                             rows,
                             sift_pg_base::pg::held(parent.as_ptr().cast::<sift_abi::HostRel>()),
                             &*pindex.cast::<sift_abi::HostRel>(),
-                            Some(&*snap),
+                            Some(&snap),
                             key,
                             parent_rows,
                             no_hz,
@@ -167,7 +161,7 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
                     (fc.stamp, fc.keys) = (stamp, keys.map_or(ptr::null(), ptr::from_ref));
                     if keys.is_none() {
                         let u0 = unsafe { conn_probe_oid(key, parent)? };
-                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent, u0, key, &*snap)? };
+                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent, u0, key, &snap)? };
                         probing = true;
                     }
                     Ok(())
@@ -181,12 +175,10 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
         }
         Ok(())
     })();
-    if is_par {
-        unsafe { (*f).snap = ptr::null_mut() };
-    } else if probing && res.is_ok() {
-        unsafe { (*f).snap = snap };
+    if probing && res.is_ok() {
+        unsafe { (*f).snap = Some(snap) };
     } else {
-        let _ = unsafe { sift_r3_scope_snap_end(snap) };
+        drop(snap);
     }
     drop(heap);
     res?;
@@ -202,7 +194,8 @@ impl StaleParents {
         if c.0 as c_int == 0 {
             return Ok(None);
         }
-        let (heap, snap, _) = unsafe { open_child(c.3 as u32, false)? };
+        let (heap, snap) = unsafe { open_child(c.3 as u32)? };
+        let snap = snap.as_ptr();
         let parents = (0..c.0 as c_int)
             .map(|i| {
                 let rc = pg::run(|err| unsafe {

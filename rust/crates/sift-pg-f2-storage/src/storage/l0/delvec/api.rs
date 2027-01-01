@@ -18,7 +18,7 @@ pub unsafe fn sift_dv_row_deleted(g: *const CDvGran, row: u16, xc: *mut CXidCach
     unsafe { pg_global::result_out(false, |out| sift_r3_dv_row_deleted(g, row, xc, out)) }
 }
 pub unsafe extern "C" fn sift_dv_mask64(g: *const CDvGran, snap: *mut sift_abi::HostSnap, words128: *mut u64) -> u16 {
-    unsafe { pg_global::call_out(0u16, |out, eb| sift_r3_dv_mask64(g, snap, words128, out, eb)) }
+    unsafe { pg_global::call_out(0u16, |out, eb| sift_r3_dv_mask64(g, snap.as_ref(), words128, out, eb)) }
 }
 pub unsafe fn sift_dv_visible_rows(
     g: *const CDvGran,

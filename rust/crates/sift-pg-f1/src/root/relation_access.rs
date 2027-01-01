@@ -82,7 +82,7 @@ pub(crate) unsafe fn relops_init_prepare_rs(
             (c"rollup_columns", 8, sift_cpagg_rows_apply),
             (c"calendar_columns", 9, sift_cpagg_calendar_apply),
         ];
-        let view = F1SchemaView::from_ptr(schema);
+        let view = schema.as_ref().map(F1SchemaView::from_ref);
         let ncols = view.map_or(0, |v| v.cols().len());
         let names_sl = opt_slice(names.as_ptr(), ncols);
         let col_names = crate::pagg::opt_parse::ColNames::new(view, names_sl);
@@ -400,9 +400,9 @@ pub(crate) fn relops_pagg_hash_rs(index: &HostRel) -> Result<u32, SiftError> {
 unsafe fn zones_new_rs(defs: &[SiftColDef], cx: &HostMemCtx) -> Result<*mut c_void, SiftError> {
     unsafe {
         let cx_p = cx.as_ptr();
-        let zs: *mut SiftColZonesC = (alloc_huge_in(cx_p, size_of::<SiftColZonesC>(), true)?).cast();
+        let zs: *mut SiftColZonesC = (alloc_huge_in(cx_p.as_ref(), size_of::<SiftColZonesC>(), true)?).cast();
         let nc = defs.len();
-        let ptrs: *mut *mut i64 = (alloc_huge_in(cx_p, (2 * nc).max(1) * size_of::<*mut i64>(), true)?).cast();
+        let ptrs: *mut *mut i64 = (alloc_huge_in(cx_p.as_ref(), (2 * nc).max(1) * size_of::<*mut i64>(), true)?).cast();
         let zr = &mut *zs;
         zr.ncols = nc as c_int;
         zr.stride = 1;
@@ -412,8 +412,10 @@ unsafe fn zones_new_rs(defs: &[SiftColDef], cx: &HostMemCtx) -> Result<*mut c_vo
         let hi_sl = opt_slice_mut(zr.hi, nc);
         for (c, d) in defs.iter().enumerate() {
             if d.store == SIFT_COLS_INT && d.kind != SIFT_COLK_GROUP {
-                lo_sl[c] = alloc_huge_in(cx_p, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
-                hi_sl[c] = alloc_huge_in(cx_p, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
+                lo_sl[c] =
+                    alloc_huge_in(cx_p.as_ref(), SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
+                hi_sl[c] =
+                    alloc_huge_in(cx_p.as_ref(), SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?.cast();
             }
         }
         Ok(zs.cast())
@@ -431,10 +433,11 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
         let nc = ncols.max(0) as usize;
         let defs = opt_slice((&*schema).cols_ptr(), nc);
         let cx = super::pg_callbacks::mcxt_create_cache(c"sift cache leaf statistics")?;
-        let st0: *mut SiftColLeafStatsC = (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
+        let st0: *mut SiftColLeafStatsC =
+            (alloc_huge_in(cx.as_ref(), nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
         let z0 = zones_new_rs(defs, &*cx)?;
         let (st1, z1) = if has_scope {
-            let s = (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
+            let s = (alloc_huge_in(cx.as_ref(), nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
             let z = zones_new_rs(defs, &*cx)?;
             (s, z)
         } else {

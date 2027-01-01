@@ -39,9 +39,12 @@ pub struct SiftDirSnapshotC {
     pub nchain: c_int,
 }
 impl SiftDirSnapshotC {
+    /// # Safety
+    /// The snapshot is a whole one: its `nsegs` entries follow it.
     #[inline]
-    pub unsafe fn segs_ptr(&self) -> *const SiftSegEntryC {
-        unsafe { (self as *const Self).add(1).cast::<SiftSegEntryC>() }
+    pub unsafe fn segs(&self) -> &[SiftSegEntryC] {
+        // SAFETY: as the caller promises.
+        unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(self).add(1).cast(), self.nsegs.max(0) as usize) }
     }
 }
 /// C-ABI mirror of `SiftAggSource` (`src/agg/planning.h`).
@@ -282,27 +285,27 @@ impl SiftColSourceC {
     /// # Safety
     /// The context, schema and both open relations must outlive the source.
     /// A table scan supplies its heap as the storage relation.
-    pub(crate) unsafe fn allocate(
+    pub(crate) unsafe fn allocate<'a>(
         heap: &HostRel,
         index: &HostRel,
-        schema: *const SiftColSchema,
-        mcxt: *mut HostMemCtx,
+        schema: &SiftColSchema,
+        mcxt: &HostMemCtx,
         flags: u32,
-    ) -> Result<*mut Self, sift_host::SiftError> {
+    ) -> Result<&'a mut Self, sift_host::SiftError> {
         // SAFETY: the context is alive, the new block has room for a source, and its zeroed fields are valid.
         unsafe {
-            let parent = McxtRef::from_raw(mcxt);
-            let src = crate::common::pg_alloc_aligned(mcxt, size_of::<Self>(), 128, false)?;
+            let parent = McxtRef::from_raw(mcxt.as_ptr());
+            let src = crate::common::pg_alloc_aligned(Some(mcxt), size_of::<Self>(), 128, false)?;
             sift_pg_base::zero::zero_slice(src, offset_of!(Self, tests));
             let src = src.cast::<Self>();
             (*src).heap = heap.as_ptr();
             (*src).index = index.as_ptr();
-            (*src).mcxt = mcxt;
+            (*src).mcxt = mcxt.as_ptr();
             (*src).flags = flags;
             (*src).schema = schema;
             (*src).arena = PgMemCtx::growing(parent, c"sift_col arena")?.into_raw();
             (*src).scan = PgMemCtx::growing(parent, c"sift_col scan")?.into_raw();
-            Ok(src)
+            Ok(&mut *src)
         }
     }
 

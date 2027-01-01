@@ -228,9 +228,10 @@ pub unsafe extern "C" fn sift_conn_tags(
             if km.is_null() || keys.is_empty() {
                 sift_conn_tags_add(&mut *tags, keys)
             } else {
-                sift_keymap_hold(km.cast());
-                let words: Vec<_> = keys.iter().map(|&key| sift_keymap_member_hash(&*km.cast(), key) as i64).collect();
-                sift_keymap_release(km.cast());
+                let km = &mut *km.cast();
+                sift_keymap_hold(km);
+                let words: Vec<_> = keys.iter().map(|&key| sift_keymap_member_hash(km, key) as i64).collect();
+                sift_keymap_release(km);
                 sift_conn_tags_add(&mut *tags, &words)
             }
             *out = tags;

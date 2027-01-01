@@ -4,8 +4,8 @@ use crate::root::col::dictcache::{
     find_and_pin, has_room, insert_entry, settle_growth, sift_cache_budget_explicit, sift_cache_limit_bytes,
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
     sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built, sift_flip7_dc_entry_key,
-    sift_flip7_dc_head_matches, sift_flip7_dc_index_loc, sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit,
-    sift_flip7_dc_rel_exists, sift_flip7_dc_seg_key, sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info, vacate_key,
+    sift_flip7_dc_head_matches, sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit, sift_flip7_dc_rel_exists,
+    sift_flip7_dc_seg_key, sift_flip7_dc_snap_gen, vacate_key,
 };
 #[cfg(feature = "testing")]
 use crate::root::col::dictcache::{sift_cdict_cache_stats, sift_stream_dict_stats};
@@ -15,7 +15,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_abi::handles::{SegGOrdHead, SiftColSegment};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, RelFields};
 use sift_pg_col::datum_cache::CacheChunk;
 use std::collections::HashSet;
 const CDICT_SLOT_BYTES: usize = 20;
@@ -113,12 +113,9 @@ pub unsafe extern "C" fn sift_cdict_retire(
     if RELATIONS_CHANGED.swap(false, Ordering::AcqRel) {
         drop_removed_relations();
     }
-    let mut loc = RelLoc { spc_oid: 0, db_oid: 0, rel_number: 0 };
-    let (mut version, mut nsegs) = (0u32, 0i32);
-    unsafe {
-        sift_flip7_dc_index_loc(index, &mut loc.spc_oid, &mut loc.db_oid, &mut loc.rel_number);
-        sift_flip7_dc_snap_info(snap, &mut version, &mut nsegs);
-    }
+    // SAFETY: C passes an open index and its directory.
+    let (at, version, nsegs) = unsafe { ((*index).locator(), (*snap).version, (*snap).nsegs) };
+    let loc = RelLoc { spc_oid: at.spc_oid, db_oid: at.db_oid, rel_number: at.rel_number };
     let has_entries = {
         let mut st = cache();
         st.is_newer(loc, version, RETIRE_MEMO, || sift_flip7_dc_retire_ring_slot() as usize)
@@ -144,7 +141,7 @@ pub unsafe extern "C" fn sift_cseg_head_find(
         let st = cache();
         st.entries.get(&k).and_then(|id| st.by_id.get(id)).map(|e| e.obj as *const sift_abi::handles::SegHead)
     };
-    if kept.is_none_or(|kept| !unsafe { sift_flip7_dc_head_matches(kept, h) }) {
+    if kept.is_none_or(|kept| !unsafe { sift_flip7_dc_head_matches(&*kept, &*h) }) {
         unsafe { sift_flip7_dc_note_hit(kept.is_some()) };
         return ptr::null();
     }
@@ -324,7 +321,7 @@ pub unsafe fn sift_rs_cseg_dict_keep(
     let (slot, n, needs_built_cb, size, cx_ref) = unsafe {
         let slot = SegmentSlot::of(&*seg.cast::<SiftColSegment>(), col, u32::MAX);
         let (mut n, mut needs_built_cb) = (0u32, false);
-        sift_flip7_dc_dict_meta(d.cast(), &mut n, &mut needs_built_cb);
+        sift_flip7_dc_dict_meta(&*d.cast(), &mut n, &mut needs_built_cb);
         let size = sift_flip7_dc_mem_allocated(McxtRef::from_raw(cx)) + (n as usize) * CDICT_SLOT_BYTES;
         (slot, n, needs_built_cb, size, McxtRef::from_raw(cx))
     };

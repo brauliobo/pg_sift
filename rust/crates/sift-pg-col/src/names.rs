@@ -294,8 +294,10 @@ fn raise_err_msg(code: c_int, msg: &str) -> Result<(), SiftError> {
 }
 
 pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnull: &mut bool) -> Result<(), SiftError> {
-    let arg_cstr =
-        |i| crate::common::arg_cstr_opt(fcinfo, i)?.ok_or_else(|| SiftError::invariant("missing name argument"));
+    // SAFETY: the SQL declarations of these functions give `text` for each argument that is read.
+    let arg_cstr = |i| {
+        unsafe { crate::common::arg_cstr_opt(fcinfo, i) }?.ok_or_else(|| SiftError::invariant("missing name argument"))
+    };
     // SAFETY: `fcinfo` is a valid SQL call; returned C strings live in the current context.
     unsafe {
         match id {
@@ -325,9 +327,9 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 let (from, to) = (arg_cstr(1)?, arg_cstr(2)?);
                 if id == 43 {
                     *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(rewrite_expr_try(
-                        arg_cstr(0)?,
-                        from,
-                        to,
+                        &arg_cstr(0)?,
+                        &from,
+                        &to,
                     )?))?;
                     return Ok(());
                 }
@@ -393,7 +395,7 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                         "Ask for the paths of the column it is computed from.",
                     );
                 }
-                let (res, _, _) = suggest_spec_try(&rel, attno, col, sample, (0, 0), None)?;
+                let (res, _, _) = suggest_spec_try(&rel, attno, &col, sample, (0, 0), None)?;
                 if res.is_empty() {
                     *isnull = true;
                 } else {
@@ -415,7 +417,7 @@ pub(crate) fn sift_cm_names_rekey_attribute(
     // SAFETY: `index2` is an open index relation and `from`/`to` are valid NUL-terminated C strings.
     unsafe {
         let mut rekeyed = false;
-        crate::host::table::sift_rs_col_rekey(index2.as_ptr(), pos as c_int, from.as_ptr(), to.as_ptr(), &mut rekeyed)?;
+        crate::host::table::sift_rs_col_rekey(index2, pos as c_int, from.as_ptr(), to.as_ptr(), &mut rekeyed)?;
         if rekeyed {
             return Ok(());
         }

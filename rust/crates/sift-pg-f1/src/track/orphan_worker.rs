@@ -1,9 +1,6 @@
 use super::orphan_queue::scan_triggers;
 use super::transaction_hooks::*;
-use crate::col::pg_prim::{
-    sift_cpg_arg_oid, sift_cpg_index_close, sift_cpg_rel_indrelid, sift_cpg_result_row, sift_cpg_table_close,
-    sift_cpg_table_open,
-};
+use crate::col::pg_prim::sift_cpg_result_row;
 use crate::col::track::swap::sift_rs_col_track_function;
 use crate::common::host_out;
 use crate::leaf::pg;
@@ -12,7 +9,13 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::index_close;
+use sift_pg_base::pg::externs::table_close;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::table_open;
 
 pub(super) fn drop_worker_wait_xids(xids: &[u32]) -> Result<(), SiftError> {
     unsafe {
@@ -185,10 +188,10 @@ impl Drop for RelPairCloseGuard {
     fn drop(&mut self) {
         unsafe {
             if !self.heap.is_null() {
-                sift_cpg_table_close(self.heap, 0);
+                table_close(self.heap, 0);
             }
             if !self.index.is_null() {
-                sift_cpg_index_close(self.index, 0);
+                index_close(self.index, 0);
             }
         }
     }
@@ -198,25 +201,25 @@ impl Drop for RelPairCloseGuard {
 pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: &sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_global::result_out(0usize, |out| {
-            let relid = sift_cpg_arg_oid(fcinfo.as_ptr(), 0);
+            let relid = fcinfo.args().value::<u32>(0);
             let oc = pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), ptr::null_mut(), eb))?;
             let index = ptr::with_exposed_provenance_mut::<HostRel>(oc as usize);
-            let mut guard = RelPairCloseGuard { index, heap: ptr::null_mut() };
+            let mut open = RelPairCloseGuard { index, heap: ptr::null_mut() };
             #[cfg(feature = "testing")]
             pg::run(|eb| pg::raw::open_gate(eb))?;
-            let heapoid = sift_cpg_rel_indrelid(index);
-            let heap = host_out(ptr::null_mut(), |h, eb| sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, h, eb))?;
-            guard.heap = heap;
+            let heapoid = (*index).indexed_table().unwrap_or_default();
+            let heap = guard(|| table_open(heapoid, ACCESS_SHARE_LOCK))?;
+            open.heap = heap;
             let (idx_r, heap_r) = (
                 index.as_ref().ok_or_else(|| SiftError::invalid("null index"))?,
                 heap.as_ref().ok_or_else(|| SiftError::invalid("null heap"))?,
             );
             let vals = crate::track::track::f1_tracking_ref(idx_r, heap_r)?;
-            drop(guard);
+            drop(open);
             let [v0, v1, v2, v3] = vals;
             let d = [usize::from(v0), usize::from(v1), usize::from(v2), usize::from(v3)];
             let nl = [false; 4];
-            *out = host_out(0usize, |o, eb| sift_cpg_result_row(fcinfo.as_ptr(), d.as_ptr(), nl.as_ptr(), o, eb))?;
+            *out = host_out(0usize, |o, eb| sift_cpg_result_row(&*fcinfo, d.as_ptr(), nl.as_ptr(), o, eb))?;
             Ok(())
         })
     }

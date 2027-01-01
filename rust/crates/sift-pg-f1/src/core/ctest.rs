@@ -183,10 +183,7 @@ unsafe fn cstrset_make(vals: &[SiftColValueC]) -> Option<&SiftCStrSetC> {
         if n_u > SIFT_CSTRSET_MIN {
             sift_host::sort::sort_unstable_by(&mut vp[..], &mut |&a, &b| {
                 let (xa, xb) = (&*a, &*b);
-                let (sa, sb) = (
-                    crate::guard::opt_slice(xa.as_str_ptr(), xa.len as usize),
-                    crate::guard::opt_slice(xb.as_str_ptr(), xb.len as usize),
-                );
+                let (sa, sb) = (xa.str_bytes(), xb.str_bytes());
                 sa.cmp(sb)
             });
         }
@@ -208,14 +205,14 @@ pub(crate) fn cstrset_has(s: Option<&SiftCStrSetC>, needle: &[u8]) -> bool {
         if n > SIFT_CSTRSET_MIN {
             vp.binary_search_by(|&p| {
                 let xr = &*p;
-                let xs = crate::guard::opt_slice(xr.as_str_ptr(), xr.len as usize);
+                let xs = xr.str_bytes();
                 xs.cmp(needle)
             })
             .is_ok()
         } else {
             vp.iter().any(|&p| {
                 let xr = &*p;
-                let xs = crate::guard::opt_slice(xr.as_str_ptr(), xr.len as usize);
+                let xs = xr.str_bytes();
                 xs == needle
             })
         }
@@ -283,7 +280,7 @@ pub unsafe extern "C" fn sift_ctest_make(
                 };
                 let mut nfound = 0usize;
                 for v in sift_pg_base::guard::opt_slice(pr.vals, count) {
-                    let code = sift_cdict_find(dict, v.as_str_ptr().cast::<c_char>(), v.len);
+                    let code = sift_cdict_find(dict, v.str_bytes().as_ptr().cast::<c_char>(), v.len);
                     if code >= 0 {
                         *codes.add(nfound) = code;
                         nfound += 1;
@@ -370,7 +367,7 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
     unsafe {
         let k = if p.nvals > 0 && !p.vals.is_null() {
             let c = &*p.vals;
-            str_prefix(crate::guard::opt_slice(c.as_str_ptr(), c.len as usize))
+            str_prefix(c.str_bytes())
         } else {
             0
         };
@@ -378,7 +375,7 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
             SIFT_COL_CMP_EQ => k >= z.min && k <= z.max,
             SIFT_COL_CMP_IN => {
                 for c in sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) {
-                    let ki = str_prefix(crate::guard::opt_slice(c.as_str_ptr(), c.len as usize));
+                    let ki = str_prefix(c.str_bytes());
                     if ki >= z.min && ki <= z.max {
                         return true;
                     }
@@ -392,8 +389,7 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
                 let mut pad = [0xFFu8; 8];
                 let copy = (c.len as usize).min(8);
                 if copy > 0 {
-                    let s = crate::guard::opt_slice(c.as_str_ptr(), copy);
-                    pad[..copy].copy_from_slice(s);
+                    pad[..copy].copy_from_slice(&c.str_bytes()[..copy]);
                 }
                 let hi = if c.len >= 8 { k } else { str_prefix(&pad) };
                 z.max >= k && z.min <= hi

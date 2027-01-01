@@ -7,6 +7,8 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftExtent;
 use sift_host::SiftError;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::{context, mcxt::mcxt_current};
 use sift_pg_base::pg_leaf;
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
@@ -92,7 +94,7 @@ crate::dispatch::bm25_dual_try! {
         => pg: crate::index_access::doc::sift_attr_src(wt, mcxt).cast();
            embed: embed_attr_src(wt, mcxt);
     out seg_read_header(index: *mut HostRel, entry: *const SiftSegEntry) -> *mut CSiftSegHeaderData
-        => pg: crate::bm25::sift_seg_read_header(index, entry.cast()).cast();
+        => pg: crate::bm25::sift_seg_read_header(&*index, &*entry.cast(), context(mcxt_current())).as_mut_ptr().cast();
            embed: embed_seg_read_header(index, entry);
 }
 crate::dispatch::bm25_dual_try! {

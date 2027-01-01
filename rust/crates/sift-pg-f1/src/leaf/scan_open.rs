@@ -1,5 +1,6 @@
 use crate::abi::src::SiftColSourceC;
-use crate::col::pg_prim::{sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_xid_state};
+use crate::col::pg_prim::sift_cpg_palloc;
+use crate::col::pg_prim::{sift_cpg_mem_budget, sift_cpg_xid_state};
 use crate::core::misc_state::SiftKeyRangeC;
 
 use crate::core::SiftColBatchC;
@@ -150,7 +151,7 @@ pub(crate) unsafe fn dv_unit_cb_rs<'o>(o: &'o mut ColDvOvC, seg: Segment<'_>, u:
             o.cur_val = SiftColDvUnitC { ndead, bits: if ndead > 0 { bits } else { ptr::null() } };
             if ndead > 0 {
                 sift_col_marks_note(
-                    o.index,
+                    &*o.index,
                     log_gen,
                     (COL_DV_UNIT_PRICE as u64) + u64::from(ndead) * (COL_DV_ROW_PRICE as u64),
                 );
@@ -177,13 +178,15 @@ pub(crate) unsafe fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBu
                 src.hf = -1;
                 return Ok(());
             }
-            let raw = crate::common::pg_alloc_aligned(src.mcxt, size_of::<ColDvOvC>(), 8, true)?;
+            let raw = crate::common::pg_alloc_aligned(src.mcxt.as_ref(), size_of::<ColDvOvC>(), 8, true)?;
             let o = &mut *raw.cast::<ColDvOvC>();
-            o.cx = crate::common::allocset_create(src.mcxt, c"sift_col deletion records")?;
+            o.cx = crate::common::allocset_create(src.mcxt.as_ref(), c"sift_col deletion records")?;
             let budget = sift_cpg_mem_budget(1, 1, 1);
             pg_mem_init_sub(&mut o.mt, c"col_dv_overlay", sift_pg_base::pg::context(o.cx), budget)?;
-            o.rec = crate::common::pg_alloc_aligned(o.cx, size_of::<CSiftDvRec>(), 8, true)?.cast();
-            o.scratch = crate::common::pg_alloc_aligned(o.cx, SIFT_COL_NWORDS_MAX * size_of::<u64>(), 8, false)?.cast();
+            o.rec = crate::common::pg_alloc_aligned(o.cx.as_ref(), size_of::<CSiftDvRec>(), 8, true)?.cast();
+            o.scratch =
+                crate::common::pg_alloc_aligned(o.cx.as_ref(), SIFT_COL_NWORDS_MAX * size_of::<u64>(), 8, false)?
+                    .cast();
             o.unit_fn = (pg::c_dvec_open_try() as *const u8).cast();
             o.log = src.hflog;
             o.generation = src.hfgen;
@@ -249,13 +252,8 @@ pub(crate) unsafe fn open_table_pg_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let src_ptr = SiftColSourceC::allocate(
-                rel,
-                rel,
-                ptr::from_ref(schema).cast_mut(),
-                mcxt.as_ptr(),
-                SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE,
-            )?;
+            let src =
+                SiftColSourceC::allocate(rel, rel, schema, mcxt, SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE)?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
             let segs_sl = crate::store::ops::column_entries(dir);
             let nsegs_u = segs_sl.len();
@@ -271,11 +269,8 @@ pub(crate) unsafe fn open_table_pg_try(
                     nseg += 1;
                 }
             }
-            let src = &mut *src_ptr;
             src.dir = ptr::from_ref(dir).cast_mut().cast();
-            let seg_raw = crate::common::host_out(ptr::null_mut(), |o, eb| {
-                sift_cpg_palloc(ptr::null_mut(), nseg.max(1) * size_of::<ColCursorC>(), true, o, eb)
-            })?;
+            let seg_raw = sift_cpg_palloc(None, nseg.max(1) * size_of::<ColCursorC>(), true)?;
             src.seg = seg_raw.cast();
             let dst_segs = opt_slice_mut(src.seg, nseg);
             for (e, &lay) in segs_sl.iter().zip(lay_sl) {
@@ -283,9 +278,8 @@ pub(crate) unsafe fn open_table_pg_try(
                     && (e.flags & SIFT_SEG_SCOPE) == 0
                     && lay.is_some_and(|lay| lay.hash == shash)
                 {
-                    let seg_p = crate::common::host_out(ptr::null_mut(), |o, eb| {
-                        sift_rs_cseg_open(rel.as_ptr(), e, mcxt.as_ptr(), o, eb)
-                    })?;
+                    let seg_p =
+                        crate::common::host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(rel, e, mcxt, o, eb))?;
                     if (&*(&*seg_p).schema).hash != shash {
                         return sift_pg_base::guard::call_host(|eb| {
                             invariant_fail_try(
@@ -302,7 +296,7 @@ pub(crate) unsafe fn open_table_pg_try(
             src.visibility = *vis;
             src.heap_sbs = heap_sbs;
             src.cnt.segments = src.nseg as u64;
-            *out = NonNull::new(src_ptr.cast());
+            *out = NonNull::new(ptr::from_mut(src).cast());
             Ok(())
         })
     }
@@ -324,8 +318,7 @@ pub(crate) unsafe fn open_pg_try(
             let schema: *mut SiftColSchema = pg::run(|eb| pg::raw::buffer_schema(index.as_ptr(), eb))?.cast();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
             let res = (|| -> Result<*mut SiftColSourceC, sift_host::SiftError> {
-                let src_ptr = SiftColSourceC::allocate(heap, index, schema, mcxt.as_ptr(), flags)?;
-                let src = &mut *src_ptr;
+                let src = SiftColSourceC::allocate(heap, index, &*schema, mcxt, flags)?;
                 let tq = pg::isolation_flags();
                 let is_ser = tq.0 != 0;
                 if tq.4 {
@@ -363,26 +356,20 @@ pub(crate) unsafe fn open_pg_try(
                 }
                 let segs = crate::store::ops::column_entries(&*src.dir.cast());
                 let nsegs_u = segs.len();
-                src.seg = crate::common::pg_alloc_aligned(
-                    ptr::null_mut(),
-                    nsegs_u.max(1) * size_of::<ColCursorC>(),
-                    8,
-                    true,
-                )?
-                .cast();
+                src.seg =
+                    crate::common::pg_alloc_aligned(None, nsegs_u.max(1) * size_of::<ColCursorC>(), 8, true)?.cast();
                 let dst_segs = opt_slice_mut(src.seg, nsegs_u);
                 for e in segs {
                     if e.kind == SIFT_SEG_IMMUTABLE {
-                        let seg_p = crate::common::host_out(ptr::null_mut(), |o, eb| {
-                            sift_rs_cseg_open(index.as_ptr(), e, mcxt.as_ptr(), o, eb)
-                        })?;
+                        let seg_p =
+                            crate::common::host_out(ptr::null_mut(), |o, eb| sift_rs_cseg_open(index, e, mcxt, o, eb))?;
                         dst_segs[src.nseg as usize].seg = seg_p;
                         src.nseg += 1;
                     }
                 }
                 sift_col_segments_opened += i64::from(src.nseg);
                 sift_rs_col_dv_open(src)?;
-                vis_begin(&raw mut src.vis, heap.as_ptr(), snapshot.as_ptr(), ptr::null_mut(), 0)?;
+                vis_begin(&mut src.vis, heap, Some(snapshot), None, 0)?;
                 jitter();
                 pg::vis(&raw mut src.vis, &raw mut src.visibility);
                 if !leader_end {
@@ -395,7 +382,7 @@ pub(crate) unsafe fn open_pg_try(
                     }
                 }
                 src.cnt.segments = src.nseg as u64;
-                Ok(src_ptr)
+                Ok(ptr::from_mut(src))
             })();
             drop(_mcxt);
             *out = NonNull::new(res?.cast());

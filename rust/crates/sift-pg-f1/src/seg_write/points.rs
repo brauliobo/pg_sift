@@ -3,7 +3,7 @@ use crate::abi::bm::{
     SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE, SIFT_CPOINT_EXACT, SIFT_CPOINT_MAGIC, SIFT_CPOINT_MODE_ORDER,
     SIFT_CPOINT_MODE_ROWS, SIFT_CPOINT_MODE_TIDS, SIFT_CPOINT_MODE_ZROWS, SIFT_CPOINT_PACKED, SIFT_CPOINT_PK_PAR,
     SIFT_CPOINT_RECLEN, SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD, SIFT_CPOINT_VERSION_ROWS, SiftSectionRefC,
-    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write,
 };
 use crate::c::{sift_host_buffile_close, sift_host_buffile_seek};
 use crate::common::corrupt_err;
@@ -13,6 +13,7 @@ use crate::core::spool::{
     sift_rs_eset_seal,
 };
 use crate::seg_write::dict::segw_dict_uncached;
+use crate::seg_write::types::sift_colw_bytes;
 use crate::seg_write::{
     CDICT_CODES_PCT, CDICT_LOOKUP_MIN, ColSegWriter, MirrorPrio, OrdBlock, PointAcc, eset_add, segw_blob_mem,
     segw_elem_point, segw_gorder_grouped, segw_gorder_plain, segw_mirror, segw_set_rows, segw_sw_pad8,
@@ -72,7 +73,7 @@ pub(crate) fn blob_free(b: &mut SiftBlobC) {
 }
 pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError> {
     unsafe { segw_sw_pad8(&mut *w.sw) }?;
-    let off = unsafe { sift_sw_tell(w.sw.cast()) };
+    let off = sift_colw_bytes(w);
     unsafe { sift_r3_sw_write(&mut *w.sw, data) }?;
     Ok(off)
 }
@@ -490,7 +491,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
             return Ok(());
         }
         let ncols = (*w.schema).ncols();
-        let block = sift_sw_tell(w.sw.cast()) - sec.off;
+        let block = sift_colw_bytes(w) - sec.off;
         let ver = if w.anyord {
             SIFT_CPOINT_VERSION_ORD
         } else if w.anytids {
@@ -580,7 +581,7 @@ pub(crate) fn segw_write_points(w: &mut ColSegWriter, sec: &SiftSectionRefC) -> 
         for k in 0..(2 * ncols) {
             let o = &(*w.pt.add(k % ncols)).ob[k / ncols];
             if o.nch > 0 {
-                let off = sift_sw_tell(w.sw.cast());
+                let off = sift_colw_bytes(w);
                 let head_hdr = crate::guard::opt_slice(o.tab.head.data.cast::<u8>(), SIFT_CGORD_HDR as usize);
                 segw_mirror(w, MirrorPrio::Order, off, head_hdr);
                 blob_write(&mut *w.sw, &o.tab)?;

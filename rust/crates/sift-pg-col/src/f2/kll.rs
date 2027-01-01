@@ -80,7 +80,7 @@ fn parse_kll_spec_cols(
         let r = relation.map_or(ptr::null(), ptr::from_ref);
         for c in cols.iter().take(n as usize).filter(|c| c.kll) {
             let (mut typid, mut leaf) = (0u32, 0);
-            unsafe { sift_r3_kll_resolve_index_col(index.as_ptr(), r.cast(), c, &mut typid, &mut leaf) }?;
+            unsafe { sift_r3_kll_resolve_index_col(index, r.cast(), c, &mut typid, &mut leaf) }?;
             if relation.is_some() {
                 resolved.insert(leaf, c.k, typid);
             }
@@ -271,7 +271,7 @@ pub unsafe fn sift_rs_f2_kll_load<'a>(
         }
     }
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_kll_damage_data(rel.as_ptr(), part_gen, &mut eb) };
+    let st = unsafe { sift_r3_kll_damage_data(rel, part_gen, &mut eb) };
     Err(sift_pg_base::guard::err_from_buf(st, &eb))
 }
 pub unsafe fn sift_f2_kll_load<'a>(rel: &HostRel, part: &'a CSiftPart) -> Option<PgSlice<'a, u8>> {

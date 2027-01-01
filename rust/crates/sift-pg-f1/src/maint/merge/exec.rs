@@ -2,9 +2,9 @@ use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUT
 pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_SEG_SCOPE, SIFT_WRITE_SHARED};
 use crate::bm25::SiftSegEntry;
 use crate::build::run::sift_rs_colb_budget;
+use crate::col::pg_prim::sift_cpg_palloc;
 use crate::col::pg_prim::{
-    sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_mem_alloc_rec,
-    sift_cpg_mcxt_register_drop, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
+    sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_register_drop, sift_cpg_mem_budget,
 };
 use crate::common::host_out;
 pub(crate) use crate::consts::{PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS, SIFT_SLICE_SLACK_PCT};
@@ -44,6 +44,8 @@ use sift_abi::HostRel;
 use sift_f1_col::merge_plan::merge_by_superblock;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::externs::GetCurrentTimestamp;
+use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 pub(crate) const DIR_ENTRY_LIMIT: usize = crate::consts::SIFT_DIR_WIDE_MAX;
@@ -175,9 +177,9 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
         let n = in_sl.len() as c_int;
         let caller = sift_cpg_mcxt_current();
         let (mut cx_raw, mut icx_raw) = (ptr::null_mut(), ptr::null_mut());
-        host_result!(sift_cpg_mcxt_create(caller, c"sift_col merge".as_ptr(), false, &mut cx_raw))?;
+        host_result!(sift_cpg_mcxt_create(caller.as_ref(), c"sift_col merge".as_ptr(), false, &mut cx_raw))?;
         let cx_guard = PgMemCtx::from_owned(cx_raw);
-        host_result!(sift_cpg_mcxt_create(cx_raw, c"sift_col merge inputs".as_ptr(), false, &mut icx_raw))?;
+        host_result!(sift_cpg_mcxt_create(cx_raw.as_ref(), c"sift_col merge inputs".as_ptr(), false, &mut icx_raw))?;
         let cx_ref = cx_raw.as_ref().ok_or_else(|| SiftError::invalid("null merge context"))?;
         let icx_ref = icx_raw.as_ref().ok_or_else(|| SiftError::invalid("null merge inputs context"))?;
         let old = sift_cpg_mcxt_current();
@@ -204,10 +206,10 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 })?
                 .0
             };
-            let wcx = crate::common::allocset_create(cx_raw, c"sift_col merge window")?;
+            let wcx = crate::common::allocset_create(cx_raw.as_ref(), c"sift_col merge window")?;
             let win = sift_rs_mw_begin(&*wcx, &*schema, n, mb / 5);
             let _drop_slot = host_out(ptr::null_mut(), |output, err| {
-                sift_cpg_mcxt_register_drop(wcx, win.cast(), sift_rs_mw_free, output, err)
+                sift_cpg_mcxt_register_drop(wcx.as_ref(), win.cast(), sift_rs_mw_free, output, err)
             })?;
             let nscope = sift_cschema_nscope(Some(schema));
             let scope = !in_sl.is_empty() && (in_sl[0].flags & SIFT_SEG_SCOPE) != 0;
@@ -251,7 +253,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 cut: [0; SIFT_COL_CUT_MAX],
                 carry: [[SiftConnStampC::default(); SIFT_SCOPE_JOURNALS]; SIFT_SCOPE_MAX],
             };
-            let start = sift_cpg_now_ts();
+            let start = GetCurrentTimestamp();
             let kc = scope || (info.is_index && info.key_cut);
             if info.is_index {
                 if has_from {
@@ -311,7 +313,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             if part.is_some_and(|pr| !pr.win.is_null()) && opts.part_bytes == 0 {
                 o.parts = opts.window_parts;
             } else if build && lr > 0 {
-                let pcx = crate::common::allocset_create(cx_raw, c"sift_col merge row probe")?;
+                let pcx = crate::common::allocset_create(cx_raw.as_ref(), c"sift_col merge row probe")?;
                 let pcx_g = PgMemCtx::from_owned(pcx);
                 let b = sift_cbatch_create(pcx, (&*seg[0]).schema);
                 let ii = (0..in_sl.len().saturating_sub(1))
@@ -320,7 +322,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                 if (&*seg[ii]).nsb > 0 {
                     decode_unit(Segment::from_ref(&*seg[ii]), 0, &mut *b, None, None)?;
                 }
-                let rb = (sift_cpg_mcxt_mem_alloc_rec(pcx, true) as f64) / ((&*b).nrows.max(1) as f64);
+                let rb = (MemoryContextMemAllocated(pcx, true) as f64) / ((&*b).nrows.max(1) as f64);
                 drop(pcx_g);
                 let b1 = sift_rs_colb_budget(1) as f64;
                 let p1 = (((lr as f64) * rb / b1).ceil().max(1.0) as usize).min(DIR_ENTRY_LIMIT);
@@ -447,9 +449,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
             let nneu = o.neu.len() as i32;
             if let Some(sl) = slice_r {
                 if !sl.made.is_null() {
-                    let dst = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_palloc(old, o.neu.len().max(1) * size_of::<SiftSegEntry>(), false, output, err)
-                    })?;
+                    let dst = sift_cpg_palloc(old.as_ref(), o.neu.len().max(1) * size_of::<SiftSegEntry>(), false)?;
                     if !o.neu.is_empty() {
                         sift_pg_base::guard::copy_opt(o.neu.as_ptr(), dst.cast::<SiftSegEntry>(), o.neu.len());
                     }

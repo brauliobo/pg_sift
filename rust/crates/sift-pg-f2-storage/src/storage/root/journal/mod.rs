@@ -170,7 +170,10 @@ pub(crate) unsafe fn track_state(
         if let Some(c) = cached {
             return Ok((c.trackable, c.ok, c.witness));
         }
-        let id = resolve_identity(heap, index, key_att, true)?;
+        let (Some(heap_ref), Some(index_ref)) = (heap.as_ref(), index.as_ref()) else {
+            return Err(SiftError::invariant("missing relation for journal tracking"));
+        };
+        let id = resolve_identity(heap_ref, index_ref, key_att, true)?;
         let mut deaf = true;
         sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
             heap,

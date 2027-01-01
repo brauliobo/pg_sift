@@ -365,7 +365,7 @@ pub(super) unsafe fn gscan_begin_rs(
                     &*copy.cast::<SiftDirSnapshotC>()
                 }
             };
-            let entries = opt_slice(own.segs_ptr().cast(), own.nsegs.max(0) as usize);
+            let entries = opt_slice(own.segs().as_ptr().cast(), own.segs().len());
             (own, entries, SegmentVersions::build(rel, st, entries, &*cxt.cast())?.cast())
         };
         let mut vis_arg = Box::new(VisArg {

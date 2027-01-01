@@ -1,7 +1,6 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, ctest_make_try};
 use crate::common::{err_from_buf, invariant_err};
-use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::source::seg_test_impl;
 use crate::scan::{
@@ -26,6 +25,7 @@ use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::sift_host_realloc_huge;
+use sift_pg_base::guard::free_opt;
 use sift_pg_base::pg::mem::alloc_slice_current;
 use sift_pg_base::pg::{McxtOps, McxtRef, RelFields};
 const SIFT_CTID_FILTER: u32 = 64;
@@ -105,7 +105,7 @@ fn keep_some(nsb: u32, keep: &[u64]) -> bool {
 unsafe fn point_lazy_adopt(c: &mut ColCursorC, i: c_int, keep: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         c.pkept = alloc_slice_current(keep)?;
-        c.ppend = pg_alloc(ptr::null_mut(), core::mem::size_of_val(keep), 8, true)?.cast();
+        c.ppend = crate::common::pg_alloc_aligned(None, core::mem::size_of_val(keep), 8, true)?.cast();
         keep.fill(0);
         c.ptids = true;
         c.ppred = i;
@@ -172,7 +172,7 @@ unsafe fn emit_tids(
                     capptid = 64u32.max((capptid * 2).max(nptid + run_len));
                     let bytes = (capptid as usize) * size_of::<u64>();
                     if ptid.is_null() {
-                        ptid = pg_alloc(ptr::null_mut(), bytes, 8, false)?.cast();
+                        ptid = crate::common::pg_alloc_aligned(None, bytes, 8, false)?.cast();
                     } else {
                         let out_p = sift_host_realloc_huge(ptid.cast(), bytes, &mut eb);
                         if out_p.is_null() {
@@ -245,9 +245,9 @@ unsafe fn prune_point_tids(
             let new_keys = alloc_slice_current(keys)?;
             let new_keep = alloc_slice_current(keep)?;
             let new_tids = alloc_slice_current(&tids)?;
-            pg_free(c.pc_tids);
-            pg_free(c.pc_keys);
-            pg_free(c.pc_keep);
+            free_opt(c.pc_tids);
+            free_opt(c.pc_keys);
+            free_opt(c.pc_keep);
             c.pc_keys = new_keys;
             c.pc_keep = new_keep;
             c.pc_gen = seg_gen;

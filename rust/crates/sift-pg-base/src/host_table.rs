@@ -29,24 +29,24 @@ macro_rules! raw_enum {
 }
 #[macro_export]
 macro_rules! host_type {
-    (c_unsafe, ($($t:ty),*), $r:ty) => { unsafe extern "C" fn($($t),*) -> $r };
-    (c_safe, ($($t:ty),*), $r:ty) => { extern "C" fn($($t),*) -> $r };
-    (rs_unsafe, ($($t:ty),*), $r:ty) => { unsafe fn($($t),*) -> $r };
-    (rs_safe, ($($t:ty),*), $r:ty) => { fn($($t),*) -> $r };
+    (c_unsafe, ($($t:ty),*), $r:ty $(, $lt:lifetime)?) => { $(for<$lt>)? unsafe extern "C" fn($($t),*) -> $r };
+    (c_safe, ($($t:ty),*), $r:ty $(, $lt:lifetime)?) => { $(for<$lt>)? extern "C" fn($($t),*) -> $r };
+    (rs_unsafe, ($($t:ty),*), $r:ty $(, $lt:lifetime)?) => { $(for<$lt>)? unsafe fn($($t),*) -> $r };
+    (rs_safe, ($($t:ty),*), $r:ty $(, $lt:lifetime)?) => { $(for<$lt>)? fn($($t),*) -> $r };
 }
 #[macro_export]
 macro_rules! host_call {
-    (@unsafe $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
+    (@unsafe [$($lt:lifetime)?] $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
         $(#[$m])*
         #[inline]
-        pub unsafe fn $n($($a: $t),*) -> $r {
+        pub unsafe fn $n$(<$lt>)?($($a: $t),*) -> $r {
             unsafe { (host().$n)($($a),*) }
         }
     };
-    (@safe $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
+    (@safe [$($lt:lifetime)?] $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
         $(#[$m])*
         #[inline]
-        pub fn $n($($a: $t),*) -> $r {
+        pub fn $n$(<$lt>)?($($a: $t),*) -> $r {
             (host().$n)($($a),*)
         }
     };
@@ -57,15 +57,15 @@ macro_rules! host_call {
 }
 #[macro_export]
 macro_rules! host_table {
-    ($table:ident; $($(#[$m:meta])* $kind:ident fn $n:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?;)*) => {
+    ($table:ident; $($(#[$m:meta])* $kind:ident fn $n:ident $(<$lt:lifetime>)? ($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?;)*) => {
         #[derive(Debug)]
         pub struct $table {
-            $($(#[$m])* pub $n: $crate::host_type!($kind, ($($t),*), $crate::host_table!(@ret $($r)?)),)*
+            $($(#[$m])* pub $n: $crate::host_type!($kind, ($($t),*), $crate::host_table!(@ret $($r)?) $(, $lt)?),)*
         }
-        $($crate::host_table!(@call $kind [$(#[$m])*] $n ($($a: $t),*) $($r)?);)*
+        $($crate::host_table!(@call $kind [$($lt)?] [$(#[$m])*] $n ($($a: $t),*) $($r)?);)*
     };
     (@ret) => { () };
     (@ret $r:ty) => { $r };
-    (@call $kind:ident [$($m:tt)*] $n:ident $args:tt) => { $crate::host_call!($kind $($m)* $n $args ()); };
-    (@call $kind:ident [$($m:tt)*] $n:ident $args:tt $r:ty) => { $crate::host_call!($kind $($m)* $n $args $r); };
+    (@call $kind:ident $lt:tt [$($m:tt)*] $n:ident $args:tt) => { $crate::host_call!($kind $lt $($m)* $n $args ()); };
+    (@call $kind:ident $lt:tt [$($m:tt)*] $n:ident $args:tt $r:ty) => { $crate::host_call!($kind $lt $($m)* $n $args $r); };
 }

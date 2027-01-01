@@ -15,7 +15,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
 fn order_context<'a>(parent: McxtRef<'a>, name: &'static core::ffi::CStr) -> Result<PgMemCtx<'a>, SiftError> {
     // SAFETY: the fresh child belongs to this owner and borrows its live parent.
-    unsafe { PgMemCtx::from_owned(crate::common::allocset_create(parent.as_ptr(), name)?) }
+    unsafe { PgMemCtx::from_owned(crate::common::allocset_create(parent.as_ptr().as_ref(), name)?) }
         .ok_or_else(|| SiftError::invariant("null order context"))
 }
 pub const SIFT_COLK_SECOND_ROWS: u64 = 4096;

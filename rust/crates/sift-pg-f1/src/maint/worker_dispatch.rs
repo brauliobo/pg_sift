@@ -1,11 +1,11 @@
 use super::maintenance_hooks::*;
 use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::init_srf;
+use crate::col::pg_prim::sift_cpg_palloc;
 use crate::col::pg_prim::{
-    sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_log_maint, sift_cpg_maint_lock, sift_cpg_maint_unlock,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
-    sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_rel_open, sift_cpg_srf_init,
-    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_tuple_form_datum, sift_cpg_wt_begin, sift_cpg_wt_finish,
+    sift_cpg_dir_free, sift_cpg_log_maint, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_current, sift_cpg_mem_budget, sift_cpg_tuple_form_datum, sift_cpg_wt_begin, sift_cpg_wt_finish,
 };
 use crate::core::batch::sift_cbatch_create;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
@@ -48,7 +48,16 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::externs::GetCurrentTimestamp;
+use sift_pg_base::pg::externs::index_close;
+use sift_pg_base::pg::externs::relation_close;
+use sift_pg_base::pg::externs::table_close;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
+use sift_pg_base::pg::server::relation_open;
+use sift_pg_base::pg::server::table_open;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 /// The call of an SQL function.
@@ -73,13 +82,10 @@ impl<'a> IndexCall<'a> {
         0
     }
     pub(super) fn record<const N: usize>(self, values: [usize; N], nulls: [bool; N]) -> Result<usize, SiftError> {
-        host_out(0, |out, eb| unsafe {
-            sift_cpg_tuple_form_datum(self.0.as_ptr(), values.as_ptr(), nulls.as_ptr(), out, eb)
-        })
+        host_out(0, |out, eb| unsafe { sift_cpg_tuple_form_datum(self.0, values.as_ptr(), nulls.as_ptr(), out, eb) })
     }
     pub(super) fn rows(self) -> Result<SqlRows, SiftError> {
-        let rows = host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_srf_init(self.0.as_ptr(), out, eb) })?;
-        Ok(SqlRows(rows.cast()))
+        Ok(SqlRows(unsafe { init_srf(self.0) }?.as_ptr().cast()))
     }
 }
 /// An index that an SQL function has open. Dropping it closes it, and ends the maintenance lock of a repair.
@@ -91,9 +97,9 @@ impl Drop for InspectedIndex {
     fn drop(&mut self) {
         unsafe {
             if self.repair {
-                let _ = host_result!(sift_cpg_maint_unlock(self.index));
+                let _ = host_result!(sift_cpg_maint_unlock(&*self.index));
             }
-            sift_cpg_index_close(self.index, if self.repair { ROW_EXCLUSIVE_LOCK } else { ACCESS_SHARE_LOCK });
+            index_close(self.index, if self.repair { ROW_EXCLUSIVE_LOCK } else { ACCESS_SHARE_LOCK });
         }
     }
 }
@@ -139,8 +145,8 @@ impl InspectedIndex {
         let index = unsafe {
             pg::run(|eb| pg::raw::prevent_command_if_read_only(command, eb))?;
             let index = pg::run(|eb| pg::raw::mops_open_maintain(u64::from(relid), eb))?.cast();
-            if let Err(err) = host_result!(sift_cpg_maint_lock(index, true, ptr::null_mut())) {
-                sift_cpg_index_close(index, ROW_EXCLUSIVE_LOCK);
+            if let Err(err) = host_result!(sift_cpg_maint_lock(&*index, true, &mut false)) {
+                index_close(index, ROW_EXCLUSIVE_LOCK);
                 return Err(err);
             }
             index
@@ -160,8 +166,8 @@ impl InspectedIndex {
     pub(super) fn status(&self) -> Result<IndexStatus<'_>, SiftError> {
         let rewrite = self.rewrite_reason()?;
         unsafe {
-            let heapoid = sift_cpg_rel_indrelid(self.index);
-            let heap = host_out(ptr::null_mut(), |o, eb| sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, o, eb))?;
+            let heapoid = (*self.index).indexed_table().unwrap_or_default();
+            let heap = guard(|| relation_open(heapoid, ACCESS_SHARE_LOCK))?;
             let read = cpg_dir_read(&*self.index).map(|CpgDirRead { snap, meta, .. }| {
                 let mut eb = SiftErrBuf::default();
                 let (_, name) = sift_pg_base::pg::pg_try_eb_or(&mut eb, core::ptr::null(), || {
@@ -181,7 +187,7 @@ impl InspectedIndex {
                 sift_cpg_dir_free(snap);
                 status
             });
-            sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
+            relation_close(heap, ACCESS_SHARE_LOCK);
             read
         }
     }
@@ -250,7 +256,7 @@ impl InspectedIndex {
             .ok_or_else(|| SiftError::invariant("missing ReturnSetInfo"))?;
         unsafe {
             let size = 256 * size_of::<ExtRowC>();
-            let list = host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(ptr::null_mut(), size, false, o, eb))?;
+            let list = sift_cpg_palloc(None, size, false)?;
             let mut extents = ExtRowsC { row: list.cast(), n: 0, max: 256 };
             pg::run(|eb| pg::raw::store_extent_map(self.index.cast(), false, (&raw mut extents).cast(), eb))?;
             sift_rs_maint_extents_emit(rsi, sift_pg_base::guard::opt_slice_mut(extents.row, extents.n.max(0) as usize))
@@ -320,7 +326,7 @@ pub(super) unsafe fn prepare_promotion(
         let s = ptr::from_ref(s_ref);
         let cur = sift_cpg_mcxt_current();
         let cx = host_out(ptr::null_mut(), |out, eb| {
-            sift_cpg_mcxt_create(cur, c"sift_col promote".as_ptr(), false, out, eb)
+            sift_cpg_mcxt_create(cur.as_ref(), c"sift_col promote".as_ptr(), false, out, eb)
         })?;
         core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         let old = ptr::null_mut();
@@ -341,7 +347,7 @@ pub(super) unsafe fn prepare_promotion(
             nneu: 1,
             nb: 0,
             records: 0,
-            start: sift_cpg_now_ts(),
+            start: GetCurrentTimestamp(),
             rw: *pagg_ptr,
             xw: sift_pg_base::zero::FromZeros::new_zeroed(),
             stamps: SiftScopeStampsC::default(),
@@ -359,7 +365,7 @@ pub(super) unsafe fn prepare_promotion(
         ps.nb = sift_cwbuf_stream_batches(&*ps.st);
         ps.ba = sift_cbatch_create(cx, schema);
         if ps.nb > 0 {
-            ps.wt = host_out(ptr::null_mut(), |out, eb| sift_cpg_wt_begin(index, 1, out, eb))?;
+            ps.wt = host_out(ptr::null_mut(), |out, eb| sift_cpg_wt_begin(&*index, 1, out, eb))?;
             let rows = sift_cwbuf_stream_rows(&*ps.st);
             let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(relation, &*cx, rows)?;
             ps.fill = fill;
@@ -479,11 +485,11 @@ pub(super) unsafe fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: 
     let mc = unsafe { pg::run(|eb| pg::raw::merge_transaction(i64::from(workers), index.cast(), eb))? };
     if mc != 0 || gapn > 0 {
         unsafe {
-            host_result!(sift_cpg_maint_lock(index, true, ptr::null_mut()))?;
+            host_result!(sift_cpg_maint_lock(&*index, true, &mut false))?;
             let _ = sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_recycle(index.cast()));
             let _ = sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_maint_orphan_sweep(index.cast()) as u64);
             let _ = pg::run(|eb| pg::raw::col_options(index.cast(), eb));
-            return host_result!(sift_cpg_maint_unlock(index));
+            return host_result!(sift_cpg_maint_unlock(&*index));
         }
     }
     Ok(())
@@ -497,7 +503,7 @@ pub(super) unsafe fn rebaseline_track(index: &HostRel, heap: &HostRel, start: i6
         });
         if done {
             let msg = c"column track re-baseline finished";
-            let _ = sift_cpg_log_maint(index.as_ptr(), msg.as_ptr(), start, -1, -1, eb);
+            let _ = sift_cpg_log_maint(index, msg.as_ptr(), start, -1, -1, eb);
         }
         done
     }
@@ -506,14 +512,14 @@ pub(super) unsafe fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
     let index_ref = index;
     let index = index.as_ptr();
     unsafe {
-        let start = sift_cpg_now_ts();
+        let start = GetCurrentTimestamp();
         let mut step = 0; // SIFT_MSTEP_DONE
         let in_rec = pg::recovery_in_progress() != 0;
         let q = pg::index_state(index.cast());
         let ready = q.1 && pg::index_ready(index.cast()) != 0 && pg::indisvalid(&*index);
-        let heapoid = sift_cpg_rel_indrelid(index);
+        let heapoid = (*index).indexed_table().unwrap_or_default();
         if !in_rec && ready && heapoid != 0 {
-            let heap = host_out(ptr::null_mut(), |out, eb| sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, out, eb))?;
+            let heap = guard(|| table_open(heapoid, ACCESS_SHARE_LOCK))?;
             if !crate::track::sift_col_track_on(index) {
                 let mut cl = false;
                 let _ = sift_rs_col_track_clean_orphans(heapoid, &mut cl);
@@ -558,7 +564,7 @@ pub(super) unsafe fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                         step = 2;
                     } else {
                         let _ = host_result!(sift_cpg_log_maint(
-                            index,
+                            &*index,
                             c"column track triggers enabled again".as_ptr(),
                             start,
                             -1,
@@ -577,14 +583,14 @@ pub(super) unsafe fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                     step = if cl { 0 } else { 2 };
                 }
             }
-            sift_cpg_table_close(heap, 0);
+            table_close(heap, 0);
         }
         Ok(step)
     }
 }
 pub(super) unsafe fn run_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
     unsafe {
-        let start = sift_cpg_now_ts();
+        let start = GetCurrentTimestamp();
         let mut errctx = [0u64; 4];
         let cc = pg::run(|eb| pg::raw::maint_worker_connect(main_arg as u64, errctx.as_mut_ptr().cast(), eb))?;
         let indexoid = cc as u32;
@@ -673,7 +679,7 @@ pub(super) unsafe fn read_directory(index: &HostRel, col_dir: bool) -> Result<Wo
                 ncols = sc_r.ncols_raw() as u64;
             }
         }
-        let nblocks = host_out(0u32, |out, eb| sift_cpg_rel_nblocks(index, out, eb))?;
+        let nblocks = guard(|| RelationGetNumberOfBlocksInFork(index, 0))?;
         let tc = sift_pg_base::pg::pg_try_call(|| {
             if crate::tomb::runtime::sift_tomb_find_seg(snap.cast()).is_null() {
                 0
@@ -705,7 +711,7 @@ pub(super) fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError>
         pg::run(|eb| pg::raw::prevent_command_if_read_only(c"sift.col_maintain()".as_ptr().cast(), eb))?;
         let idx = pg::run(|eb| pg::raw::mops_open_maintain(u64::from(relid), eb))?;
         let res = pg::run(|eb| pg::raw::mops_rewrite(idx, eb));
-        sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
+        index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
         Ok(res? != 0)
     }
 }
@@ -751,12 +757,12 @@ pub(crate) unsafe fn worker_fail_sweep(indexoid: u32, cut: bool) -> Result<i64, 
                         let _ = pg::raw::mops_cut_free_end(idx.cast(), eb);
                     } else {
                         let mut got = false;
-                        if sift_cpg_maint_lock(idx.cast(), false, &mut got, eb) == SiftStatus::Ok && got {
+                        if sift_cpg_maint_lock(&*idx.cast(), false, &mut got, eb) == SiftStatus::Ok && got {
                             let (_, swc) = sift_pg_base::pg::pg_try_eb_or(eb, 0, || {
                                 crate::store::entry::sift_maint_orphan_sweep(idx.cast()) as u64
                             });
                             freed = swc as i64;
-                            let _ = sift_cpg_maint_unlock(idx.cast(), eb);
+                            let _ = sift_cpg_maint_unlock(&*idx.cast(), eb);
                             if freed > 0 {
                                 let rname = sift_pg_base::cstr::cstr_lossy(q.3.cast());
                                 let msg =
@@ -776,7 +782,7 @@ pub(crate) unsafe fn worker_fail_sweep(indexoid: u32, cut: bool) -> Result<i64, 
                         }
                     }
                 }
-                sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
+                index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
             }
             pg::raw::commit_transaction_command(eb).0
         })?;

@@ -240,7 +240,7 @@ unsafe fn col_shred_create_for_try<'a>(
     // SAFETY: caller guarantees `mcxt`, `desc`, and `paths` are valid; `bad_key` is NUL-terminated on null return.
     unsafe {
         let a = sift_rs_col_shred_create_for(
-            mcxt.as_ptr(),
+            mcxt,
             ptr::from_ref(desc).cast(),
             natts,
             paths.as_ptr(),
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_col_shred_row_rc(
 ) {
     // SAFETY: C caller guarantees all pointers are valid for this call.
     unsafe {
-        pg_global::result(|| sift_rs_col_shred_row_rc(a, values, isnull, row.cast(), first, mcxt, rc.cast()));
+        pg_global::result(|| sift_rs_col_shred_row_rc(a, values, isnull, row.cast(), first, &*mcxt, rc.cast()));
     }
 }
 

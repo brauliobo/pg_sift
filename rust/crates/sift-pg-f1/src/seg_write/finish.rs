@@ -12,7 +12,7 @@ use crate::abi::bm::{
     SIFT_SEC_POSTINGS, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_CUTREC, SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED,
     SIFT_SEG_LSTATS, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSectionRefC, SiftSegHeaderDataC,
     sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_mcxt_current, sift_r3_si_init,
-    sift_r3_sw_finish, sift_r3_sw_write, sift_sw_tell,
+    sift_r3_sw_finish, sift_r3_sw_write,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::{align8, corrupt_err};
@@ -21,6 +21,7 @@ use crate::leaf::pg;
 use crate::seg_write::dict::segw_write_dicts;
 use crate::seg_write::points::{segw_build_points, segw_free_points, segw_put8, segw_rooted_ok};
 use crate::seg_write::summary::{segw_write_vers, segw_write_zones};
+use crate::seg_write::types::sift_colw_bytes;
 use crate::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, MirrorPiece, MirrorPrio, segw_sw_pad8};
 use crate::table::col::api::{cschema_serialize_vec, sift_cschema_nconn, sift_cschema_nscope};
 use crate::table::col::gorder::meta::sift_cgord_rows;
@@ -69,7 +70,7 @@ pub(crate) fn segw_mirror(w: &mut ColSegWriter, prio: MirrorPrio, off: u64, data
     w.mirror_bytes.extend_from_slice(data);
 }
 pub(crate) fn segw_write_mirrored(w: &mut ColSegWriter, prio: MirrorPrio, data: &[u8]) -> Result<(), SiftError> {
-    let off = unsafe { sift_sw_tell(w.sw.cast()) };
+    let off = sift_colw_bytes(w);
     segw_mirror(w, prio, off, data);
     if !data.is_empty() {
         unsafe { sift_r3_sw_write(&mut *w.sw, data) }?;
@@ -315,7 +316,7 @@ pub unsafe fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry
         }
         if w.setting >= SIFT_COL_FORMAT_DICTIDX && !w.inexact {
             let mut order_bytes = 0usize;
-            let mut seg_bytes = sift_sw_tell(w.sw.cast()) as usize;
+            let mut seg_bytes = sift_colw_bytes(w) as usize;
             w.dform = host_alloc(ptr::null_mut(), ncols.max(1), 1, true).cast();
             if w.pagg.lookup_pct != 0 {
                 for &dptr in sift_pg_base::guard::opt_slice(w.dict, ncols) {
@@ -383,12 +384,12 @@ pub unsafe fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry
             }
         }
         let mut h = SiftSegHeaderDataC::default();
-        h.sections[SIFT_SEC_POSTINGS] = SiftSectionRefC { off: 0, len: sift_sw_tell(w.sw.cast()) };
+        h.sections[SIFT_SEC_POSTINGS] = SiftSectionRefC { off: 0, len: sift_colw_bytes(w) };
         segw_write_dicts(w, &mut h.sections[SIFT_SEC_DICT])?;
         let cur = sift_r3_mcxt_current();
         sift_r3_si_init(sift_pg_base::pg::context(cur), &mut w.ktab)?;
         if let Some(kt) = w.kt.as_ref() {
-            let bytes = sift_sw_tell(w.sw.cast()) as usize;
+            let bytes = sift_colw_bytes(w) as usize;
             sift_ktab_finish(kt, bytes, &mut *(&raw mut w.ktab).cast())?;
         }
         if w.ktab.len > 0 {
@@ -403,7 +404,7 @@ pub unsafe fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry
         if s.connected || s.scoped {
             segw_put_stamps(w, &mut schema_bytes)?;
         }
-        let docmap_off = sift_sw_tell(w.sw.cast());
+        let docmap_off = sift_colw_bytes(w);
         h.sections[SIFT_SEC_DOCMAP].off = docmap_off;
         h.dictroot_off = schema_bytes.len() as u64;
         segw_write_mirrored(w, MirrorPrio::Head, &schema_bytes)?;
@@ -414,9 +415,9 @@ pub unsafe fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry
         if w.anyver {
             segw_write_vers(w)?;
         }
-        h.sections[SIFT_SEC_DOCMAP].len = sift_sw_tell(w.sw.cast()) - docmap_off;
+        h.sections[SIFT_SEC_DOCMAP].len = sift_colw_bytes(w) - docmap_off;
         let lst_div = f1_limit(c"lst_share_div", LST_SHARE_DIV).max(0) as u64;
-        if !w.lst.is_null() && (w.lstlen as u64) * lst_div <= sift_sw_tell(w.sw.cast()) {
+        if !w.lst.is_null() && (w.lstlen as u64) * lst_div <= sift_colw_bytes(w) {
             segw_sw_pad8(&mut *w.sw)?;
             sift_r3_sw_write(&mut *w.sw, crate::guard::opt_slice(w.lst.cast(), w.lstlen))?;
         } else {

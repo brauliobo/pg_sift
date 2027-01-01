@@ -179,11 +179,13 @@ pub fn sift_colw_rows(w: &ColSegWriter) -> u64 {
 pub fn sift_colw_set_index_rows(w: &mut ColSegWriter, rows: u64) {
     w.index_rows = rows;
 }
-pub unsafe fn sift_colw_bytes(w: &ColSegWriter) -> u64 {
-    unsafe { crate::abi::bm::sift_sw_tell(w.sw.cast()) }
+/// The bytes that the writer has written to its stream.
+pub fn sift_colw_bytes(w: &ColSegWriter) -> u64 {
+    // SAFETY: a writer holds its stream writer until it ends.
+    unsafe { (*w.sw.cast::<sift_pg_base::abi::engine::CStreamWriter>()).pos }
 }
 pub unsafe fn sift_colw_held(w: &mut ColSegWriter) -> usize {
-    unsafe { crate::abi::bm::sift_mem_used(&mut w.tracker) }
+    unsafe { crate::host::sift_mem_used(&mut w.tracker) }
 }
 pub fn sift_colw_full(w: &mut ColSegWriter) -> bool {
     unsafe {

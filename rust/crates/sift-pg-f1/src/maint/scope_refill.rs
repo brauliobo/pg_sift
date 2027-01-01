@@ -4,7 +4,7 @@ use crate::bm25::SiftSegEntry;
 use crate::build::pg::choices_par::sift_colb_peak_note;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
+    sift_cpg_mem_budget, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
 };
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
@@ -44,6 +44,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::externs::GetCurrentTimestamp;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 #[allow(missing_debug_implementations)]
 pub struct ScopeRunRs<'a> {
@@ -70,10 +71,15 @@ pub unsafe fn sift_rs_maint_scope_run_begin<'a>(
         let info = sift_cpg_mrg_rel_info(index, parent)?;
         let schema = info.schema.ok_or_else(|| SiftError::invalid("missing scope run schema"))?;
         let (mut cx_raw, mut slice_raw) = (ptr::null_mut(), ptr::null_mut());
-        host_result!(sift_cpg_mcxt_create(parent.as_ptr(), c"sift_col scope run".as_ptr(), false, &mut cx_raw))?;
+        host_result!(sift_cpg_mcxt_create(
+            parent.as_ptr().as_ref(),
+            c"sift_col scope run".as_ptr(),
+            false,
+            &mut cx_raw
+        ))?;
         let cx = PgMemCtx::from_owned(cx_raw);
         host_result!(sift_cpg_mcxt_create(
-            parent.as_ptr(),
+            parent.as_ptr().as_ref(),
             c"sift_col scope run slice".as_ptr(),
             false,
             &mut slice_raw
@@ -248,10 +254,10 @@ impl UnitWriters for ScopeOutRs<'_> {
                     self.finish()?;
                 }
             } else {
-                let pcx = crate::common::allocset_create(self.cx.as_ptr(), c"sift_col scope refill segment")?;
+                let pcx = crate::common::allocset_create(Some(self.cx), c"sift_col scope refill segment")?;
                 self.pcx = PgMemCtx::from_owned(pcx);
                 let mut wt = ptr::null_mut();
-                host_result!(sift_cpg_wt_begin(self.index.as_ptr(), SIFT_WRITE_SHARED, &mut wt))?;
+                host_result!(sift_cpg_wt_begin(self.index, SIFT_WRITE_SHARED, &mut wt))?;
                 self.wt = NonNull::new(wt);
                 if let Some(last) = self.out.last() {
                     sift_cpg_wt_expect(wt, last.bytes);
@@ -279,7 +285,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
     unsafe {
         let index_p = index.as_ptr();
         let caller = sift_cpg_mcxt_current();
-        let cx_raw = crate::common::allocset_create(caller, c"sift_col scope refill")?;
+        let cx_raw = crate::common::allocset_create(caller.as_ref(), c"sift_col scope refill")?;
         let cx_guard = PgMemCtx::from_owned(cx_raw);
         let cx_ref = &*cx_raw;
         let res = {
@@ -287,10 +293,10 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
             (|| -> Result<bool, SiftError> {
                 let info = sift_cpg_mrg_rel_info(index, sift_pg_base::pg::context(cx_raw))?;
                 let schema = info.schema.ok_or_else(|| SiftError::invalid("missing scope refill schema"))?;
-                let ucx_raw = crate::common::allocset_create(cx_raw, c"sift_col scope refill unit")?;
+                let ucx_raw = crate::common::allocset_create(cx_raw.as_ref(), c"sift_col scope refill unit")?;
                 let (_snap, segs, nsegs, _ver, _meta) = host_out(
                     (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut()),
-                    |(snap, segs, nsegs, ver, meta), eb| sift_cpg_dir_read(index_p, snap, segs, nsegs, ver, meta, eb),
+                    |(snap, segs, nsegs, ver, meta), eb| sift_cpg_dir_read(&*index_p, snap, segs, nsegs, ver, meta, eb),
                 )?;
                 let (mut ents, mut scopes, mut egen, mut rows) = (Vec::new(), Vec::new(), Vec::new(), 0u64);
                 for &e in opt_slice(segs, nsegs.max(0) as usize) {
@@ -305,9 +311,9 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                 if ents.is_empty() {
                     return Ok(false);
                 }
-                let start = sift_cpg_now_ts();
+                let start = GetCurrentTimestamp();
                 let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(index, &*cx_raw, rows)?;
-                let slice_raw = crate::common::allocset_create(cx_raw, c"sift_col scope run slice")?;
+                let slice_raw = crate::common::allocset_create(cx_raw.as_ref(), c"sift_col scope run slice")?;
                 let slice_guard = PgMemCtx::from_owned(slice_raw);
                 let mb = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1);
                 let skb = (mb / 2 / 1024) as c_int;
@@ -365,7 +371,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                 let fmt = sift_col_format_minor.load(Ordering::Relaxed);
                 let mut out_all = Vec::new();
                 for (s, mut sorter) in sorters.into_iter().enumerate() {
-                    let mcx_raw = crate::common::allocset_create(cx_raw, c"sift_col scope refill merge")?;
+                    let mcx_raw = crate::common::allocset_create(cx_raw.as_ref(), c"sift_col scope refill merge")?;
                     let mcx_guard = PgMemCtx::from_owned(mcx_raw);
                     if count[s] == 0 {
                         drop(mcx_guard);
@@ -375,7 +381,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                     pagg.lean = true;
                     sift_cpagg_spec_keep(
                         &mut pagg,
-                        F1SchemaView::from_ptr(schema),
+                        Some(F1SchemaView::from_ref(schema)),
                         opt_slice(info.scope_cols[s], schema.ncols()),
                     );
                     let mut cut = [0 as c_int; SIFT_COL_CUT_MAX];
@@ -455,7 +461,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                 let (mut all_snap, mut all_segs) = (ptr::null_mut(), ptr::null_mut());
                 let all_n: c_int = host_out(0, |output, eb| {
                     sift_cpg_dir_read(
-                        index_p,
+                        &*index_p,
                         &mut all_snap,
                         &mut all_segs,
                         output,
@@ -477,7 +483,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                 }
                 sift_cpg_dir_free(all_snap.cast());
                 host_result!(sift_cpg_log_maint(
-                    index_p,
+                    &*index_p,
                     c"refilled the scope segments of".as_ptr(),
                     start,
                     rows as i64,

@@ -36,17 +36,17 @@ macro_rules! col_route_tramp {
 }
 
 col_route_tramp! { out
-    route_ambuild(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo) [rel = index] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambuild(heap, index, info.cast(), out);
-    route_aminsert(index: *mut sift_abi::HostRel, v: *mut c_void, n: *mut bool, tid: *mut c_void, heap: *mut sift_abi::HostRel, u: c_int, ch: bool, ii: *mut sift_abi::PgIndexInfo) [rel = index] -> (bool, false) => |out| sift_rs_col_route_aminsert(index, v, n, tid, heap, u, ch, ii.cast(), out);
-    route_ambulkdelete(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo, s: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult, cb: *mut c_void, cs: *mut c_void) [rel = (*(info.cast::<*mut c_void>())).cast()] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambulkdelete((*(info.cast::<*mut c_void>())).cast(), info.cast(), s.cast(), cb, cs, out);
-    route_amvacuumcleanup(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo, s: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult) [rel = (*(info.cast::<*mut c_void>())).cast()] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_amvacuumcleanup((*(info.cast::<*mut c_void>())).cast(), info.cast(), s.cast(), out);
-    route_ambeginscan(index: *mut sift_abi::HostRel, nk: c_int, no: c_int) [rel = index] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambeginscan(index, nk, no, out);
-    route_amcanreturn(index: *mut sift_abi::HostRel, attno: c_int) [rel = index] -> (bool, false) => |out| sift_rs_col_route_amcanreturn(index, attno, out);
+    route_ambuild(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo) [rel = index] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambuild(&*heap, &*index, info.cast(), out);
+    route_aminsert(index: *mut sift_abi::HostRel, v: *mut c_void, n: *mut bool, tid: *mut c_void, heap: *mut sift_abi::HostRel, u: c_int, ch: bool, ii: *mut sift_abi::PgIndexInfo) [rel = index] -> (bool, false) => |out| sift_rs_col_route_aminsert(&*index, v, n, tid, &*heap, u, ch, ii.cast(), out);
+    route_ambulkdelete(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo, s: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult, cb: *mut c_void, cs: *mut c_void) [rel = (*(info.cast::<*mut c_void>())).cast()] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambulkdelete(&*((*(info.cast::<*mut c_void>())).cast()), info.cast(), s.cast(), cb, cs, out);
+    route_amvacuumcleanup(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo, s: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult) [rel = (*(info.cast::<*mut c_void>())).cast()] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_amvacuumcleanup(&*((*(info.cast::<*mut c_void>())).cast()), info.cast(), s.cast(), out);
+    route_ambeginscan(index: *mut sift_abi::HostRel, nk: c_int, no: c_int) [rel = index] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambeginscan(&*index, nk, no, out);
+    route_amcanreturn(index: *mut sift_abi::HostRel, attno: c_int) [rel = index] -> (bool, false) => |out| sift_rs_col_route_amcanreturn(&*index, attno, out);
 }
 
 pub(super) unsafe extern "C" fn route_ambuildempty(index: *mut sift_abi::HostRel) {
     // SAFETY: caller passes valid index relation.
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_route_ambuildempty(index)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_route_ambuildempty(&*index)) };
 }
 pub(super) unsafe extern "C" fn route_ambuildphasename(phase: i64) -> *mut c_char {
     // SAFETY: returns phase name string for build phase `phase`.
@@ -288,8 +288,8 @@ pub unsafe extern "C" fn sift_col_option_error(opt: *const c_char, val: *const c
     unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
 }
 pub unsafe extern "C" fn sift_col_warn_f2_deprecated_relopts(idx: *mut sift_abi::HostRel, before: usize) {
-    unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_deprecated_relopts(idx, before)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_deprecated_relopts(&*idx, before)) };
 }
 pub unsafe extern "C" fn sift_col_warn_f2_build_relopts(h: *mut sift_abi::HostRel, idx: *mut sift_abi::HostRel) {
-    unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_build_relopts(h, idx)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_build_relopts(&*h, &*idx)) };
 }

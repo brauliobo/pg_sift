@@ -1,101 +1,258 @@
-use sift_pg_f1::host::{F1Host, register_host};
+use sift_pg_f1::host::{F1Host, RefusalRow, register_host};
+#[cfg(feature = "host-pg")]
+use {
+    core::{cell::Cell, ptr},
+    sift_pg_base::{
+        guard::{call_host, free_opt, host_out, opt_slice, opt_slice_mut},
+        pg::borrow::PgListRef,
+    },
+    sift_pg_col::host::types::*,
+    sift_pg_f1::{seg::points_read::CachedPoints, store::types::CSiftExtent},
+    sift_pg_runtime::{
+        crt::{
+            cachebudget_evict, cachebudget_ops, catalog_callbacks, dispatch, errctx_extlock, host, memtrack, meta_peek,
+            ops_inspect, reader, reads, verify, writer,
+        },
+        csys::{dsmreg_entry, shm_dsmreg, sql_api, vis_entry},
+        maint::pace_crash,
+        root::col::{cluster, dictcache_api, types},
+    },
+};
+/// Runs a call that gives a palloc'd list of extents, and takes the list.
+#[cfg(feature = "host-pg")]
+macro_rules! extents {
+    (|$n:ident, $ext:ident, $eb:ident| $call:expr) => {{
+        let (mut $n, mut $ext) = (0, ptr::null_mut::<verify::CExtent>());
+        call_host(|$eb| {
+            let ($n, $ext) = (&mut $n, &mut $ext);
+            $call
+        })?;
+        let list = opt_slice($ext.cast::<CSiftExtent>(), $n.max(0) as usize).to_vec();
+        free_opt($ext);
+        Ok(list)
+    }};
+}
+fn refusal_row(i: i32) -> Option<RefusalRow> {
+    crate::agg::plan::ir::shape_refuse::sift_agg_refusal_row(i).map(|r| RefusalRow {
+        slug: r.slug,
+        text: r.text,
+        action: r.action,
+        limit: r.limit,
+    })
+}
+#[cfg(not(feature = "host-pg"))]
+static TABLE: F1Host = F1Host { sift_agg_refusal_row: refusal_row };
 macro_rules! pg_services {
-    ($($($module:ident)::+ => [$($name:ident),+ $(,)?]),+ $(,)?) => {
+    ($($($module:ident)::+ => [$($name:ident),+ $(,)?]),+ $(,)?; $($(#[$m:meta])* $field:ident: $bind:expr),+ $(,)?) => {
         $(
             #[cfg(feature = "host-pg")]
             use $($module)::+::{$($name),+};
         )+
-        static TABLE: F1Host = F1Host {
-            sift_agg_refusal_row: crate::agg::exec_bind::plan::ir::PLAN_IR.sift_agg_refusal_row,
-            #[cfg(all(feature = "host-pg", feature = "testing"))]
+        #[cfg(feature = "host-pg")]
+        static TABLE: F1Host = unsafe { F1Host {
+            sift_agg_refusal_row: refusal_row,
+            #[cfg(feature = "testing")]
             sift_stream_dict_count: sift_pg_runtime::root::col::dictcache_api::sift_stream_dict_count,
-            #[cfg(feature = "host-pg")]
-            sift_agg_star_joins_none: |star| unsafe {
-                crate::agg::plan::star::run_exports::sift_agg_star_joins_none(star.cast())
-            },
-            $($(#[cfg(feature = "host-pg")] $name,)+)+
-        };
+            $($($name,)+)+
+            $($field: $bind),+
+        } };
     };
 }
+// SAFETY: each binding passes on what its entry borrows; where the runtime keeps one, the entry is unsafe.
 pg_services! {
     crate::agg::plan::bridge::support => [sift_agg_class],
-    crate::agg::plan::maint::entry => [sift_index_quarantined, sift_maint_inputs, sift_mops_of, sift_mops_rewrite_ex],
     crate::agg::plan::maint::orch => [sift_rs_mops_promote_locked],
-    crate::agg::plan::node::misc => [sift_agg_spec_cubeable],
-    crate::agg::plan::pb::exports::join => [sift_agg_json_float_int],
-    crate::agg::plan::qual::exports => [sift_agg_bq_text],
+    crate::agg::plan::maint::entry => [sift_index_quarantined, sift_mops_of, sift_mops_rewrite_ex],
     crate::agg::plan::quarantine::orch => [sift_index_known_out],
-    crate::agg::plan::scope::col_keys => [sift_keymap_type, sift_member_hash_bytes],
+    crate::agg::plan::scope::col_keys => [sift_keymap_type],
     crate::agg::plan::scope::plan_driver => [scope_upper_paths],
-    crate::agg::plan::scope::keymap => [
-        sift_keymap_column_refusal, sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release,
-        sift_member_hash, sift_scope_key_code, sift_scope_key_datum,
-    ],
-    crate::agg::plan::unnest::cursor => [sift_unnest_count_bits, sift_unnest_float_int],
-    crate::agg::plan::unnest::elements => [sift_agg_elem_col_vec, sift_agg_elem_null_cast_raises],
-    crate::agg::plan::unnest::pairs => [sift_un_month_column],
-    crate::agg::plan::unnest::path_filter => [sift_agg_unnest_path_recheck_rows],
-    crate::agg::plan::unnest::test_eval => [sift_agg_elem_leaf_pred, sift_agg_ext_required_elems],
-    crate::f2::scope::unnest::run::host => [sift_agg_spec_vatt_col],
+    crate::agg::plan::scope::keymap => [sift_member_hash],
     sift_pg_runtime::crt::cachebudget_evict => [
-        sift_cache_limit_bytes, sift_cache_register, sift_cache_scan_bytes, sift_cache_tick,
-        sift_cache_used_in_xact, sift_rs_r3_cache_commit, sift_rs_r3_cache_room,
+        sift_cache_limit_bytes, sift_cache_scan_bytes, sift_cache_tick, sift_cache_used_in_xact,
     ],
-    sift_pg_runtime::crt::cachebudget_ops => [sift_cache_delete_context, sift_rs_r3_cache_adopt_in],
-    sift_pg_runtime::crt::dispatch => [sift_subxact_callback, sift_xact_callback, sift_xact_touch],
-    sift_pg_runtime::crt::entry_pg_ops_ext => [sift_catalog],
-    sift_pg_runtime::crt::errctx_extlock => [
-        sift_errctx_pop, sift_errctx_push, sift_errctx_push_diagnostic, sift_extension_any_held,
-        sift_extension_unlock, sift_rs_r3_check_step, sift_rs_r3_extension_lock,
-    ],
-    sift_pg_runtime::crt::host::cache_prog => [
-        sift_cache_adopt, sift_cache_adopt_in, sift_cache_free, sift_cache_room,
-    ],
-    sift_pg_runtime::crt::host::io_stream => [sift_wt_abort],
+    sift_pg_runtime::crt::cachebudget_ops => [sift_cache_delete_context],
+    sift_pg_runtime::crt::dispatch => [sift_xact_touch],
+    sift_pg_runtime::crt::errctx_extlock => [sift_extension_any_held, sift_extension_unlock],
+    sift_pg_runtime::crt::host::cache_prog => [sift_cache_adopt, sift_cache_adopt_in, sift_cache_room],
     sift_pg_runtime::crt::horizon => [sift_horizon_removable],
     sift_pg_runtime::crt::host::shm_budget => [sift_shm_register_before_exit],
-    sift_pg_runtime::crt::memtrack => [
-        sift_mem_budget_bytes, sift_mem_init_sub, sift_mem_maint_kb, sift_mem_pressure,
-        sift_mem_trim_os, sift_mem_used,
-    ],
-    sift_pg_runtime::crt::meta_peek => [sift_rs_r3_meta_resolve_major],
-    sift_pg_runtime::crt::ops_inspect => [sift_log_maint, sift_warn_due],
-    sift_pg_runtime::crt::reader => [
-        sift_rs_r3_sr_get, sift_rs_r3_sr_init, sift_rs_r3_sr_read_ranges, sift_sr_point,
-        sift_sr_release, sift_sr_unlock,
-    ],
+    sift_pg_runtime::crt::memtrack => [sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_trim_os],
+    sift_pg_runtime::crt::ops_inspect => [sift_warn_due],
     sift_pg_runtime::crt::reads => [
         sift_col_marks_note, sift_col_marks_take, sift_cwbuf_decoded_note, sift_reads_pending,
-        sift_scans_paid,
     ],
     sift_pg_runtime::crt::small => [sift_wait_event],
-    sift_pg_runtime::crt::verify => [
-        sift_rs_r3_store_block_extents, sift_rs_r3_store_immutable_extents,
-        sift_rs_r3_store_orphans, sift_rs_r3_store_segment_blocks_since,
-    ],
-    sift_pg_runtime::crt::writer => [sift_rs_r3_sw_finish, sift_rs_r3_sw_write],
-    sift_pg_runtime::csys::dsmreg_entry => [sift_dsm_unmap],
-    sift_pg_runtime::csys::shm_dsmreg => [sift_dsm_why],
-    sift_pg_runtime::csys::sql_api => [sift_api_shrink_blocked_by, sift_inspect_set_busy],
-    sift_pg_runtime::csys::vis_entry => [vis_begin, vis_range_visible, vis_visible_blocks],
     sift_pg_runtime::maint::core => [sift_maint_unlock],
-    sift_pg_runtime::maint::pace_crash => [sift_maint_standby_info],
     sift_pg_runtime::maint::pacer => [sift_pacer_note_lock_yield],
     sift_pg_runtime::maint::vacuum => [sift_vacuum_rewrite_cap],
-    sift_pg_runtime::root::col::cluster => [sift_col_leaf_clustering],
-    sift_pg_runtime::root::col::dictcache_api => [
-        sift_cdict_cache_budget, sift_cdict_parsed_bytes, sift_cdict_retire, sift_cseg_bisect,
-        sift_cseg_bisect_find, sift_cseg_bisect_slots, sift_cseg_dict_asked, sift_cseg_dict_heavy,
-        sift_cseg_dict_nokeep, sift_cseg_dict_peek, sift_cseg_dict_spent, sift_cseg_gordh_find,
-        sift_cseg_gordh_grew, sift_cseg_gordh_keep, sift_cseg_head_find, sift_cseg_head_keep,
-        sift_cseg_lens_find, sift_cseg_lens_keep, sift_cseg_pts_find, sift_cseg_pts_keep,
-        sift_cseg_sets_find, sift_cseg_sets_keep, sift_cseg_zones_find, sift_cseg_zones_keep,
-    ],
+    sift_pg_runtime::root::col::dictcache_api => [sift_cdict_cache_budget, sift_cdict_parsed_bytes],
     sift_pg_runtime::root::col::jsonb => [sift_col_shred_leaf],
-    sift_pg_runtime::root::col::types => [
-        sift_col_def_typid, sift_col_int_datum, sift_col_key_numeric, sift_col_leaf_store,
-        sift_col_numeric_scale, sift_col_type_of_oid,
-    ],
+    sift_pg_runtime::root::col::types => [sift_col_key_numeric, sift_col_leaf_store, sift_col_type_of_oid];
+    sift_scope_key_code: |typid, d| crate::agg::plan::scope::keymap::sift_scope_key_code(typid, ptr::null_mut(), d),
+    sift_scope_key_datum: |typid, code| crate::agg::plan::scope::keymap::sift_scope_key_datum(typid, ptr::null_mut(), code),
+    sift_keymap_column_refusal: |typid, collation| {
+        let why = crate::agg::plan::scope::keymap::sift_keymap_column_refusal(typid, collation);
+        (!why.is_null()).then(|| core::ffi::CStr::from_ptr(why))
+    },
+    sift_keymap_hold: |m| crate::agg::plan::scope::keymap::sift_keymap_hold(m),
+    sift_keymap_member_hash: |m, code| crate::agg::plan::scope::keymap::sift_keymap_member_hash(m, code),
+    sift_keymap_release: |m| crate::agg::plan::scope::keymap::sift_keymap_release(m),
+    sift_member_hash_bytes: |s| crate::agg::plan::scope::col_keys::sift_member_hash_bytes(s.as_ptr().cast(), s.len() as u32),
+    sift_agg_spec_cubeable: |spec| crate::agg::plan::node::misc::sift_agg_spec_cubeable(ptr::from_ref(spec).cast(), false, false, false),
+    sift_agg_bq_text: |bq, next, attno| {
+        let bq = bq.map_or(ptr::null(), ptr::from_ref);
+        crate::agg::plan::qual::exports::sift_agg_bq_text(bq, next, attno).as_ref()
+    },
+    sift_agg_elem_leaf_pred: |el, eq, p, v| crate::agg::plan::unnest::test_eval::sift_agg_elem_leaf_pred(
+            ptr::from_ref(el).cast(),
+            eq.as_ptr().cast(),
+            ptr::from_mut(p).cast(),
+            ptr::from_mut(v).cast(),
+        ),
+    sift_agg_ext_required_elems: |x, calls| {
+        let list = crate::agg::plan::unnest::test_eval::sift_agg_ext_required_elems(ptr::from_ref(x).cast(), 0, calls);
+        PgListRef::from_raw(list.cast())
+    },
+    sift_agg_json_float_int: |ty, f| {
+        let mut d = 0u64;
+        let kind = crate::agg::plan::pb::exports::join::sift_agg_json_float_int(ty, f, &mut d);
+        (kind, d as usize)
+    },
+    sift_unnest_float_int: |bits, f| {
+        let mut out = 0;
+        crate::agg::plan::unnest::cursor::sift_unnest_float_int(bits, f, &mut out).then_some(out)
+    },
+    sift_maint_inputs: |index, segs| crate::agg::plan::maint::entry::sift_maint_inputs(index.as_ptr(), segs.as_ptr(), segs.len() as i32),
+    sift_cache_register: |kind| cachebudget_evict::sift_cache_register(kind),
+    sift_rs_r3_cache_commit: || host_out(false, |ok, eb| cachebudget_evict::sift_rs_r3_cache_commit(ok, eb)),
+    sift_rs_r3_cache_room: |need| {
+        host_out(false, |ok, eb| cachebudget_evict::sift_rs_r3_cache_room(need, ok, eb))
+    },
+    sift_rs_r3_cache_adopt_in: |cx, parent| {
+        call_host(|eb| cachebudget_ops::sift_rs_r3_cache_adopt_in(cx, parent, eb))
+    },
+    sift_cache_free: |buf| host::cache_prog::sift_cache_free(buf.into_raw().cast()),
+    sift_subxact_callback: |f| dispatch::sift_subxact_callback(f, ptr::null_mut()),
+    sift_xact_callback: |f| dispatch::sift_xact_callback(f, ptr::null_mut()),
+    sift_catalog: || *catalog_callbacks::sift_catalog(),
+    sift_errctx_pop: |ctx| errctx_extlock::sift_errctx_pop(ctx),
+    sift_errctx_push: |ctx, relid| errctx_extlock::sift_errctx_push(ctx, relid),
+    sift_errctx_push_diagnostic: |ctx, relid| errctx_extlock::sift_errctx_push_diagnostic(ctx, relid),
+    sift_rs_r3_check_step: |ck, segment, step, arg| {
+        let ck = ck.map_or(ptr::null_mut(), |ck| ptr::from_mut(ck).cast());
+        host_out(false, |ok, eb| errctx_extlock::sift_rs_r3_check_step(ck, segment, step, arg, ok, eb))
+    },
+    sift_rs_r3_extension_lock: |rel| {
+        call_host(|eb| errctx_extlock::sift_rs_r3_extension_lock(rel.as_ptr(), eb))
+    },
+    sift_wt_abort: |wt| host::io_stream::sift_wt_abort(wt.as_ptr()),
+    sift_mem_init_sub: |t, name, cx, owns_cx, slice| memtrack::sift_mem_init_sub(t.as_mut_ptr().cast(), name.as_ptr(), cx, owns_cx, slice),
+    sift_mem_pressure: |t, exact| memtrack::sift_mem_pressure(ptr::from_mut(t).cast(), exact),
+    sift_mem_used: |t| memtrack::sift_mem_used(ptr::from_mut(t).cast()),
+    sift_rs_r3_meta_resolve_major: |rel| {
+        host_out(0, |major, eb| meta_peek::sift_rs_r3_meta_resolve_major(rel.as_ptr(), major, eb))
+    },
+    sift_log_maint: |index, what, start, docs, bytes| ops_inspect::sift_log_maint(index.as_ptr(), what.as_ptr(), start, docs, bytes),
+    sift_rs_r3_sr_get: |sr, off, dst| {
+        let (len, out) = (dst.len(), dst.as_mut_ptr().cast::<u8>());
+        let mut src = ptr::null();
+        call_host(|eb| reader::sift_rs_r3_sr_get(sr, off, len, out.cast(), &mut src, eb))?;
+        sift_pg_base::guard::copy_opt(src.cast::<u8>(), out, len);
+        Ok(())
+    },
+    sift_rs_r3_sr_init: |sr, index, extents, gen_id| {
+        let n = extents.len() as i32;
+        call_host(|eb| reader::sift_rs_r3_sr_init(sr, index.as_ptr(), extents.as_ptr().cast(), n, gen_id, eb))
+    },
+    sift_rs_r3_sr_read_ranges: |sr, r| {
+        host_out(0, |reads, eb| reader::sift_rs_r3_sr_read_ranges(sr, r.as_ptr(), r.len() as i32, reads, eb))
+    },
+    sift_sr_point: |sr| reader::sift_sr_point(sr),
+    sift_sr_release: |sr| reader::sift_sr_release(sr),
+    sift_sr_unlock: |sr| reader::sift_sr_unlock(sr),
+    sift_scans_paid: |index, meta| reads::sift_scans_paid(index.as_ptr(), meta.as_ptr().cast()),
+    sift_rs_r3_store_block_extents: |set| {
+        extents!(|n, ext, eb| verify::sift_rs_r3_store_block_extents(set.as_ptr().cast(), n, ext, eb))
+    },
+    sift_rs_r3_store_immutable_extents: |index, s| {
+        extents!(|n, ext, eb| verify::sift_rs_r3_store_immutable_extents(index.as_ptr(), ptr::from_ref(s).cast(), n, ext, eb))
+    },
+    sift_rs_r3_store_orphans: sift_pg_runtime::crt::verify::sift_rs_r3_store_orphans,
+    sift_rs_r3_store_segment_blocks_since: sift_pg_runtime::crt::verify::sift_rs_r3_store_segment_blocks_since,
+    sift_rs_r3_sw_finish: |sw| {
+        let (mut n, mut ext) = (0, ptr::null_mut());
+        call_host(|eb| writer::sift_rs_r3_sw_finish(sw, &mut n, &mut ext, eb))?;
+        Ok(opt_slice_mut(ext.cast(), n.max(0) as usize))
+    },
+    sift_rs_r3_sw_write: |sw, data| {
+        call_host(|eb| writer::sift_rs_r3_sw_write(sw, data.as_ptr(), data.len(), eb))
+    },
+    sift_dsm_unmap: |name, size| dsmreg_entry::sift_dsm_unmap(name.as_ptr(), size),
+    sift_dsm_why: || sift_pg_base::cstr::cstr_lossy(shm_dsmreg::sift_dsm_why()).into_owned(),
+    sift_api_shrink_blocked_by: |blocked| {
+        let why = sql_api::sift_api_shrink_blocked_by(blocked);
+        (!why.is_null()).then(|| core::ffi::CStr::from_ptr(why))
+    },
+    sift_inspect_set_busy: |space, busy| sql_api::sift_inspect_set_busy(space, busy),
+    vis_begin: |v, heap, snapshot, index, dir_version| vis_entry::vis_begin(v, heap.as_ptr(), snapshot.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr), index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), dir_version),
+    vis_visible_blocks: |v, blocks, bits| vis_entry::vis_visible_blocks(v, blocks, bits),
+    vis_range_visible: |v, lo, hi| vis_entry::vis_range_visible(v, lo, hi),
+    sift_maint_standby_info: || pace_crash::sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()),
+    sift_col_leaf_clustering: |za, nbad, width| {
+        let mut out = sift_pg_f1::root::SiftLeafClustC::default();
+        let (n, zones, into) = (za.len() as i64, za.as_mut_ptr().cast(), ptr::from_mut(&mut out).cast());
+        cluster::sift_col_leaf_clustering(zones, n, nbad, width, into);
+        out
+    },
+    sift_cdict_retire: |index, snap| dictcache_api::sift_cdict_retire(index, snap),
+    sift_cseg_bisect: |seg, col| dictcache_api::sift_cseg_bisect(ptr::from_ref(seg).cast(), col).cast::<SiftCBisectC>().as_ref(),
+    sift_cseg_bisect_find: |seg, col| dictcache_api::sift_cseg_bisect_find(ptr::from_ref(seg).cast(), col).cast::<SiftCBisectC>().as_ref(),
+    sift_cseg_bisect_slots: |seg, col, n| {
+        let slots = dictcache_api::sift_cseg_bisect_slots(ptr::from_ref(seg).cast(), col, n).cast::<SiftCBisectSlotsC>();
+        slots.as_ref().map(|head| opt_slice(slots.add(1).cast::<Cell<BisectSlotC>>(), head.mask as usize + 1))
+    },
+    sift_cseg_dict_asked: |seg, col| dictcache_api::sift_cseg_dict_asked(ptr::from_ref(seg).cast(), col),
+    sift_cseg_dict_heavy: |seg, col, spent| dictcache_api::sift_cseg_dict_heavy(ptr::from_ref(seg).cast(), col, spent),
+    sift_cseg_dict_nokeep: |seg, col| dictcache_api::sift_cseg_dict_nokeep(ptr::from_ref(seg).cast(), col),
+    sift_cseg_dict_peek: |seg, col| dictcache_api::sift_cseg_dict_peek(ptr::from_ref(seg).cast(), col).cast::<Cell<SiftCDictC>>().as_ref(),
+    sift_cseg_dict_spent: |seg, col, add| dictcache_api::sift_cseg_dict_spent(ptr::from_ref(seg).cast(), col, add),
+    sift_cseg_gordh_find: |seg, col| dictcache_api::sift_cseg_gordh_find(ptr::from_ref(seg).cast(), col).cast::<Cell<SegGOrdHeadC>>().as_ref(),
+    sift_cseg_gordh_grew: |seg, col, bytes| dictcache_api::sift_cseg_gordh_grew(ptr::from_ref(seg).cast(), col, bytes),
+    sift_cseg_gordh_keep: |seg, col, cx, h| dictcache_api::sift_cseg_gordh_keep(ptr::from_ref(seg).cast(), col, cx, h.as_ptr().cast()),
+    sift_cseg_head_find: |index, entry, h, mcxt| {
+        let (entry, h) = (ptr::from_ref(entry).cast(), ptr::from_ref(h).cast());
+        dictcache_api::sift_cseg_head_find(index, entry, h, mcxt).cast::<SegHeadC>().as_ref()
+    },
+    sift_cseg_head_keep: |index, entry, cx, hd, mcxt| {
+        let hd = ptr::from_ref(hd).cast_mut().cast();
+        dictcache_api::sift_cseg_head_keep(index, ptr::from_ref(entry).cast(), cx, hd, mcxt)
+    },
+    sift_cseg_lens_find: |seg, unit, col, arena| dictcache_api::sift_cseg_lens_find(seg, unit, col, arena).cast::<SiftCLensC>().as_ref(),
+    sift_cseg_lens_keep: |seg, unit, col, counts, nelems| dictcache_api::sift_cseg_lens_keep(seg, unit, col, counts.len() as u32, counts.as_ptr(), nelems),
+    sift_cseg_pts_find: |seg| dictcache_api::sift_cseg_pts_find(ptr::from_ref(seg).cast()).cast::<CachedPoints>().as_ref(),
+    sift_cseg_pts_keep: |seg, cx, p| {
+        let p = ptr::from_ref(p).cast_mut().cast();
+        dictcache_api::sift_cseg_pts_keep(ptr::from_ref(seg).cast(), cx, p)
+    },
+    sift_cseg_sets_find: |seg, col| dictcache_api::sift_cseg_sets_find(ptr::from_ref(seg).cast(), col).cast::<OpenSets<'_>>().as_ref(),
+    sift_cseg_sets_keep: |seg, col, cx, sets| {
+        let sets = ptr::from_ref(sets).cast_mut().cast();
+        dictcache_api::sift_cseg_sets_keep(ptr::from_ref(seg).cast(), col, cx, sets)
+    },
+    sift_cseg_zones_find: |seg, col| dictcache_api::sift_cseg_zones_find(ptr::from_ref(seg).cast(), col).cast::<Zones<'_>>().as_ref(),
+    sift_cseg_zones_keep: |seg, col, cx, z| {
+        let z = ptr::from_ref(z).cast_mut().cast();
+        dictcache_api::sift_cseg_zones_keep(ptr::from_ref(seg).cast(), col, cx, z)
+    },
+    sift_col_def_typid: |desc, def| types::sift_col_def_typid(desc, def),
+    sift_col_int_datum: |typid, d| {
+        let mut out = 0;
+        types::sift_col_int_datum(typid, d, &mut out).then_some(out)
+    },
+    sift_col_numeric_scale: |att| {
+        let mut scale = 0;
+        types::sift_col_numeric_scale(ptr::from_ref(att).cast(), &mut scale).then_some(scale)
+    },
 }
 pub fn register() {
     register_host(&TABLE);

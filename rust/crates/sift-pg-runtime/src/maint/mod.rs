@@ -70,10 +70,6 @@ pub(crate) use crate::crt::vis_dsm::sift_dsm_code_id;
 pub use sift_pg_agg_plan_cold::plan::quarantine::pg::sift_damage_caught;
 pub(crate) use sift_pg_f2_storage::manifest::core_f2::{sift_vm_rmgr_active, sift_xid_unassignable};
 #[inline]
-pub(crate) unsafe fn sift_dir_clear_order(snap: *const c_void, order: *mut c_int) -> c_int {
-    unsafe { crate::f1::lane::live::sift_dir_clear_order(snap.cast(), order) }
-}
-#[inline]
 pub(crate) unsafe fn sift_dir_free(snap: *mut c_void) {
     unsafe { crate::f1::store::store_abi2::sift_dir_free(snap.cast()) }
 }

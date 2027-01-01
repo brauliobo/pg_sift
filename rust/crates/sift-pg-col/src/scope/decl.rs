@@ -13,6 +13,8 @@ use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_DATE, SIFT_COL
 use sift_abi::handles::SiftScopeSpec;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::table_open;
 use sift_pg_base::pg::{OpenRel, RelFields};
 const BTREE_MEMO_N: u32 = 8;
 pub use crate::abi::consts::SIFT_COL_MAX_COLS;
@@ -34,7 +36,7 @@ pub struct SiftScopeLegC {
     pub _pad1: u32,
     pub via_pred: *mut sift_abi::PgList,
 }
-use crate::am::relation_access::{ACCESS_SHARE_LOCK, sift_cpg_table_open};
+use crate::am::relation_access::ACCESS_SHARE_LOCK;
 use sift_pg_core::abi::SiftColDef;
 fn leg_predicate(btree: u32) -> Result<*mut sift_abi::PgList, SiftError> {
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -92,9 +94,7 @@ fn pair_index(rel: &HostRel, spec: &SiftScopeSpec, path: c_int, member: i16, key
     Ok(0)
 }
 pub(super) fn open_scope_table(oid: u32) -> Result<OpenRel, SiftError> {
-    let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_cpg_table_open(oid, ACCESS_SHARE_LOCK, out, eb)
-    })?;
+    let rel = guard(|| unsafe { table_open(oid, ACCESS_SHARE_LOCK) })?;
     // SAFETY: take over this open, keeping the lock until commit.
     unsafe { OpenRel::from_open(rel) }.ok_or_else(|| SiftError::invariant("missing scope table"))
 }

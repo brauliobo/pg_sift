@@ -4,9 +4,9 @@ use crate::abi::bm::{
 use crate::bm25::SiftSegEntry;
 
 use crate::keycols::{
-    SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS,
-    append_name, key_shaped_impl, set_chosen, sift_catalog_write_ok, sift_col_format_minor, sift_r3_kc_close_heap,
-    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
+    KcHeap, SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES,
+    SIFT_CSET_RUNS, append_name, key_shaped_impl, set_chosen, sift_catalog_write_ok, sift_col_format_minor,
+    sift_r3_kc_leaf_name, sift_r3_kc_try_lock_heap,
 };
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -61,26 +61,22 @@ pub unsafe fn sift_rs_col_auto_keys_merge(index: &HostRel, in_segs: &[SiftSegEnt
         })();
         pg_mcxt_delete(cx);
         scan_res?;
-        let (heap, _) = sift_r3_kc_open_heap(index, false)?;
+        let heap = KcHeap::open(index, false)?;
         let mut list = String::new();
         let (mut added, ncols) = (false, (*rel.schema).ncols());
-        let pick_res = (|| -> Result<(), SiftError> {
-            for (c, &cubed_c) in cubed.iter().enumerate().take(ncols) {
-                let d = &(*rel.schema).cols()[c];
-                if pagg.set[c] {
-                    append_name(&mut list, sift_r3_kc_leaf_name(index, d.attno));
-                } else if units > 0
-                    && u64::from(cubed_c) * 100 < u64::from(units) * SIFT_COL_AUTO_ADD_PCT
-                    && key_shaped_impl(heap, index, &*rel.schema, d)?
-                {
-                    append_name(&mut list, sift_r3_kc_leaf_name(index, d.attno));
-                    added = true;
-                }
+        for (c, &cubed_c) in cubed.iter().enumerate().take(ncols) {
+            let d = &(*rel.schema).cols()[c];
+            if pagg.set[c] {
+                append_name(&mut list, sift_r3_kc_leaf_name(index, d.attno));
+            } else if units > 0
+                && u64::from(cubed_c) * 100 < u64::from(units) * SIFT_COL_AUTO_ADD_PCT
+                && key_shaped_impl(&heap, index, &*rel.schema, d)?
+            {
+                append_name(&mut list, sift_r3_kc_leaf_name(index, d.attno));
+                added = true;
             }
-            Ok(())
-        })();
-        let _ = sift_r3_kc_close_heap(heap, false);
-        pick_res?;
+        }
+        drop(heap);
         if added {
             set_chosen(index, &list)?;
         }
@@ -102,7 +98,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         }
         let dl_auto = super::kc_opt_flags(index).dl_auto;
         let cur = sift_r3_mcxt_current();
-        let cx: *mut HostMemCtx = crate::common::allocset_create(cur, c"sift_col rewrite keys")?;
+        let cx: *mut HostMemCtx = crate::common::allocset_create(cur.as_ref(), c"sift_col rewrite keys")?;
         let (ncols, mut kept) = ((*rel.schema).ncols(), false);
         let scan_res = (|| -> Result<(), SiftError> {
             for entry in in_segs {
@@ -139,7 +135,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftEr
         let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let spec = &*rel.pagg;
         let cur = sift_r3_mcxt_current();
-        let cx: *mut HostMemCtx = crate::common::allocset_create(cur, c"sift_col auto keys")?;
+        let cx: *mut HostMemCtx = crate::common::allocset_create(cur.as_ref(), c"sift_col auto keys")?;
         let snap = column_directory(index, false, false)?;
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         let mut units = 0u32;

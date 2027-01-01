@@ -109,7 +109,7 @@ fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), Sif
             let grown = 64u32.max(lf.cap * 2);
             let bytes = (grown as usize) * size_of::<WbufEntC>();
             lf.ent = if lf.ent.is_null() {
-                pg_alloc(lf.cx, bytes, 8, false)?.cast()
+                pg_alloc(lf.cx.as_ref(), bytes, 8, false)?.cast()
             } else {
                 pg_realloc(lf.ent.cast(), bytes)?.cast()
             };
@@ -119,7 +119,7 @@ fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), Sif
             let grown = 64u32.max(lf.nbuckets * 2);
             let bytes = (grown as usize) * size_of::<u32>();
             lf.bucket = if lf.bucket.is_null() {
-                pg_alloc(lf.cx, bytes, 8, true)?.cast()
+                pg_alloc(lf.cx.as_ref(), bytes, 8, true)?.cast()
             } else {
                 let p = pg_realloc(lf.bucket.cast(), bytes)?.cast::<u32>();
                 sift_pg_base::zero::zero_slice(p, grown as usize);
@@ -194,7 +194,7 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<(usize
         };
         let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
         let cx = allocset_cache_try(sift_pg_base::pg::context(parent), c"sift cache write buffer leaf")?.as_ptr();
-        let ptr_lf = pg_alloc(cx, size_of::<WbufLeafC>(), 8, true)? as *mut WbufLeafC;
+        let ptr_lf = pg_alloc(cx.as_ref(), size_of::<WbufLeafC>(), 8, true)? as *mut WbufLeafC;
         let lfr = &mut *ptr_lf;
         lfr.cx = cx;
         lfr.rel = loc;
@@ -226,7 +226,7 @@ fn leaf_fill(
     entry: &SiftSegEntryC,
     schema: &SiftColSchema,
 ) -> Result<(), SiftError> {
-    let tmp_raw = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer lookup")?;
+    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer lookup")?;
     unsafe {
         let _tmp = PgMemCtx::from_owned(tmp_raw);
         let _old_mcxt = PgMcxtGuard::switch(tmp_raw);
@@ -253,7 +253,7 @@ fn leaf_fill(
                         let new_cap = 16u32.max(lf.capover * 2);
                         let bytes = (new_cap as usize) * size_of::<CItemPointerData>();
                         lf.over = if lf.over.is_null() {
-                            pg_alloc(lf.cx, bytes, 8, false)?.cast()
+                            pg_alloc(lf.cx.as_ref(), bytes, 8, false)?.cast()
                         } else {
                             pg_realloc(lf.over.cast(), bytes)?.cast()
                         };
@@ -314,7 +314,8 @@ fn cwbuf_lookup_ref(
             }
             let m = tids.len();
             let mcxt_p = mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
-            let dst = pg_alloc(mcxt_p, m.max(1) * size_of::<CItemPointerData>(), 8, false)? as *mut CItemPointerData;
+            let dst =
+                pg_alloc(mcxt_p.as_ref(), m.max(1) * size_of::<CItemPointerData>(), 8, false)? as *mut CItemPointerData;
             if m > 0 {
                 sift_pg_base::guard::copy_opt(tids.as_ptr(), dst, m);
             }

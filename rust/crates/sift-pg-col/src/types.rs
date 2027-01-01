@@ -3,11 +3,11 @@ pub use crate::datum_cache::{
     SiftFlip7ShapeRangeDeserArgs, sift_flip7_col_emit_cluster_row, sift_flip7_col_unit_def_shape,
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
     sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built, sift_flip7_dc_entry_key,
-    sift_flip7_dc_head_matches, sift_flip7_dc_index_loc, sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit,
-    sift_flip7_dc_pin_register, sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_retire_ring_slot,
-    sift_flip7_dc_seg_key, sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info, sift_flip7_shape_decide,
-    sift_flip7_shape_elem_key, sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info, sift_flip7_shape_range_deser,
-    sift_flip7_shape_range_elem_oid, sift_flip7_types_values_to_datum,
+    sift_flip7_dc_head_matches, sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit, sift_flip7_dc_pin_register,
+    sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_retire_ring_slot, sift_flip7_dc_seg_key,
+    sift_flip7_dc_snap_gen, sift_flip7_shape_decide, sift_flip7_shape_elem_key, sift_flip7_shape_fmgr_init,
+    sift_flip7_shape_inet_info, sift_flip7_shape_range_deser, sift_flip7_shape_range_elem_oid,
+    sift_flip7_types_values_to_datum,
 };
 use crate::host::f1::{
     sift_col_decimal_to_w128, sift_col_numimg_from_text, sift_col_numimg_to_text, sift_col_w128_to_decimal,
@@ -15,7 +15,7 @@ use crate::host::f1::{
 use crate::host::sys::{sift_col_numeric_key_exact, sift_cseg_dict_peek, sift_rs_cseg_dict_keep};
 use crate::host::types::SiftW128C;
 use crate::leaves::{access, values};
-use crate::pg_prim::{sift_cpg_mcxt_create, sift_cpg_pfree};
+use crate::pg_prim::sift_cpg_mcxt_create;
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -30,6 +30,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{PgInterval, SiftColValue};
+use sift_pg_sys::pg::pfree;
 
 pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);
 pub(super) const USECS_PER_DAY_I128: i128 = USECS_PER_DAY_I64 as i128;
@@ -126,7 +127,7 @@ pub unsafe fn sift_flip7_types_numeric_wide_key(
         let txt = c_res.cast::<c_char>();
         let mut v = SiftW128C::default();
         let st = sift_col_decimal_to_w128(txt, 0, &mut v);
-        sift_cpg_pfree(txt.cast());
+        pfree(txt.cast());
         let val = match st {
             1 => SiftW128C::from_i128(i128::MAX),
             -1 => SiftW128C::from_i128(i128::MIN),
@@ -164,7 +165,7 @@ pub unsafe fn sift_flip7_types_numeric_image(value: usize, cx: McxtRef<'_>) -> R
         let img = cx.alloc_zeroed_slice::<u8>(max_len)?;
         let mut dsc = 0i32;
         let n = sift_col_numimg_from_text(txt, img.as_mut_ptr(), &mut dsc);
-        sift_cpg_pfree(txt.cast());
+        pfree(txt.cast());
         Ok((&mut img[..n as usize], dsc))
     }
 }
@@ -205,7 +206,7 @@ pub unsafe fn sift_flip7_types_numeric_wide_datum(
         let txt = c_p0.cast::<c_char>();
         let mut wv = SiftW128C::default();
         let ok = sift_col_decimal_to_w128(txt, scale, &mut wv) == 0;
-        sift_cpg_pfree(txt.cast());
+        pfree(txt.cast());
         if ok {
             *hi = wv.hi;
             *lo = (wv.lo ^ (1u64 << 63)) as i64;
@@ -269,9 +270,9 @@ pub unsafe extern "C" fn sift_cseg_dict_cached(
             return d.cast();
         }
         let (mut key, mut seg_mcxt) = (DictKey::default(), ptr::null_mut());
-        sift_flip7_dc_seg_key(seg.cast(), col, 0, &mut key, &mut seg_mcxt);
+        sift_flip7_dc_seg_key(&*seg.cast(), col, 0, &mut key, &mut seg_mcxt);
         let cx = pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_cpg_mcxt_create(seg_mcxt, c"sift cache segment dictionary".as_ptr(), true, out, eb)
+            sift_cpg_mcxt_create(seg_mcxt.as_ref(), c"sift cache segment dictionary".as_ptr(), true, out, eb)
         });
         let loaded = load(seg, col, cx);
         sift_rs_cseg_dict_keep(seg, col, cx, loaded)

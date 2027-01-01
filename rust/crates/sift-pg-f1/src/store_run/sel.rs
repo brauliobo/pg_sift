@@ -1,14 +1,14 @@
 use crate::abi::ws::{
     SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32,
     SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD, SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC,
-    SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC, col_vet_try, dict_full_cb,
-    sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids, sift_rs_col_group_offsets, sift_rs_col_point_narrow,
-    sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane, sift_rs_col_sel_all, sift_rs_col_sel_alloc,
+    SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC, dict_full_cb, sift_col_sel_count,
+    sift_col_sel_idx, sift_rs_col_filter_tids, sift_rs_col_group_offsets, sift_rs_col_point_narrow, sift_rs_col_read,
+    sift_rs_col_read_idx, sift_rs_col_read_lane, sift_rs_col_sel_all, sift_rs_col_sel_alloc,
     sift_rs_col_unit_allvisible, sift_rs_cwbuf_invalidate_plans,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::unsupported_err;
 use crate::common::{err_from_buf, host_out};
-use crate::common::{pg_free, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
 use crate::scan::filter::sift_rs_col_filter_types;
 use crate::table::col::dict::SiftColDictC;
@@ -20,6 +20,7 @@ use sift_abi::bits::mask_words;
 use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
 use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
+use sift_pg_base::guard::free_opt;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
 use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
@@ -102,7 +103,7 @@ fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
     unsafe {
         let need = a.sel.count + (SIFT_COL_IDXPAD as u32);
         if a.idxcap < need {
-            pg_free(a.idx);
+            free_opt(a.idx);
             a.idx = ptr::null_mut();
             a.idxcap = 0;
             let new_cap = need.max(1024);
@@ -228,7 +229,10 @@ pub(crate) unsafe fn srcsel_vet_needed_impl(cu: &SiftColUnitC) -> Result<bool, S
 pub(crate) unsafe fn srcsel_vet_impl(a: &SiftSrcSelC, cu: &SiftColUnitC, bits: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         if srcsel_vet_needed_impl(cu)? {
-            srcsel_stored(a, cu, bits, |vs| sift_pg_base::host_result!(col_vet_try(cu, vs)))?;
+            srcsel_stored(a, cu, bits, |vs| {
+                let mut passed = false;
+                sift_pg_base::host_result!(crate::scan::filter::sift_rs_col_vet(cu, vs, &mut passed))
+            })?;
         }
         Ok(())
     }
@@ -243,16 +247,16 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         if b.cap >= need {
             return Ok(());
         }
-        pg_free(b.data);
-        pg_free(b.isnull);
-        pg_free(b.ovf);
+        free_opt(b.data);
+        free_opt(b.isnull);
+        free_opt(b.ovf);
         b.data = ptr::null_mut();
         b.isnull = ptr::null_mut();
         b.ovf = ptr::null_mut();
         b.cap = 0;
         let new_cap = need.max(4096);
-        b.data = pg_alloc(cxt.as_ptr(), new_cap * 8, 8, false)?.cast();
-        b.isnull = pg_alloc(cxt.as_ptr(), new_cap, 8, false)?.cast();
+        b.data = pg_alloc(cxt.as_ptr().as_ref(), new_cap * 8, 8, false)?.cast();
+        b.isnull = pg_alloc(cxt.as_ptr().as_ref(), new_cap, 8, false)?.cast();
         b.ovf = alloc_typed_in::<u64>(cxt.as_ptr(), mask_words(new_cap), false)?;
         b.cap = new_cap;
         Ok(())

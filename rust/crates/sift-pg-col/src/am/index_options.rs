@@ -6,9 +6,7 @@ pub use crate::am::predicate_values::{
     sift_r3_pred_numeric_key_try, sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try,
     sift_r3_pred_ts_to_tz_try, sift_r3_pred_tz_to_date_try, sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
 };
-use crate::am::relation_access::{
-    attribute_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_r3_raise_err_try,
-};
+use crate::am::relation_access::{attribute_info, sift_r3_raise_err_try};
 pub use crate::am::relation_schema::{
     sift_r3_rel_build_with_try, sift_r3_rel_cache_snap_state, sift_r3_rel_create_cache_memo_try,
     sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try, sift_r3_rel_rekey_run_try,
@@ -27,6 +25,7 @@ use crate::host::table::{
 };
 use crate::host::types::{CDefPair, CReloptDesc, CSiftKeyOrderItem, SiftColSchema, SiftPreaggDecl};
 use crate::leaves::access;
+use crate::pg_prim::sift_cpg_palloc;
 pub(super) use crate::scope::decl::SIFT_COL_MAX_COLS;
 use crate::track::swap::sift_rs_col_swap_origin;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -42,6 +41,7 @@ use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::codec_policy::sift_cc_policy_validate_list;
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
+use sift_pg_sys::pg::pfree;
 pub(super) const SIFT_KLL_COLUMNS_PER_PART: usize = 256;
 pub const SIFT_COL_PRESENT_NULLABLE: c_int = 0;
 pub(super) const SIFT_COL_PRESENT_ALL: c_int = 2;
@@ -185,7 +185,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 let cleaned = sift_col_shred_strip_image_marks(sp);
                 let mut spec = ptr::null_mut();
                 let res = host_result!(sift_rs_shred_spec_parse(cleaned, true, &mut spec));
-                sift_cpg_pfree(cleaned.cast());
+                pfree(cleaned.cast());
                 res?;
             }
             16 => e = sift_epoch_parse(v, ptr::null_mut(), ptr::null_mut()),
@@ -206,9 +206,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 let mut seb = SiftErrBuf::default();
                 if crate::scope_options::checked_scope(text, &mut seb).is_none() {
                     let msg = sift_pg_base::guard::ErrorText::text_bytes(&seb)[0];
-                    e = match host_out(ptr::null_mut(), |out, eb| {
-                        sift_cpg_palloc(sift_cpg_mcxt_current().cast(), msg.len() + 1, false, out, eb)
-                    }) {
+                    e = match sift_cpg_palloc(None, msg.len() + 1, false) {
                         Ok(p) => {
                             sift_pg_base::guard::write_cstr(p.cast::<u8>(), msg);
                             p.cast()

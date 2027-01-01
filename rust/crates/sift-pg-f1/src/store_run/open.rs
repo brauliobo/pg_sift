@@ -83,9 +83,9 @@ pub(super) fn read_slot(sp: &mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
 }
 fn alloc_column(sp: &mut SiftF1SrcC, i: usize, width: usize) -> Result<(), SiftError> {
     unsafe {
-        let dp = pg_alloc(ptr::null_mut(), (SIFT_VEC_LEN + SIFT_VEC_PAD) * width, SIFT_VEC_ALIGN, true)?;
-        let vp = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true)? as *mut u64;
-        let np = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true)? as *mut u64;
+        let dp = pg_alloc(None, (SIFT_VEC_LEN + SIFT_VEC_PAD) * width, SIFT_VEC_ALIGN, true)?;
+        let vp = pg_alloc(None, SIFT_VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true)? as *mut u64;
+        let np = pg_alloc(None, SIFT_VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true)? as *mut u64;
         {
             sp.data[i] = dp.cast();
             sp.valid[i] = vp;
@@ -282,15 +282,15 @@ pub(crate) unsafe fn f1_source_open_impl<'a>(
     unsafe {
         let none: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         let scan = scan.unwrap_or(&none);
-        let cx = allocset_create(parent.as_ptr(), c"sift f1 source")?;
+        let cx = allocset_create(Some(&*parent), c"sift f1 source")?;
         let sp_ptr = alloc_typed_in::<SiftF1SrcC>(cx, 1, true)?;
         let mut source =
             PgBox::from_raw(sp_ptr).ok_or_else(|| invariant_err("a Format 1 scan has an allocated source"))?;
         let sp = &mut *source;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
-            let unit_cx = allocset_create(cx, c"sift f1 source unit")?;
-            let batch_cx = allocset_create(cx, c"sift f1 source batch")?;
+            let unit_cx = allocset_create(cx.as_ref(), c"sift f1 source unit")?;
+            let batch_cx = allocset_create(cx.as_ref(), c"sift f1 source batch")?;
             sp.cx = cx;
             sp.unit_cx = unit_cx;
             sp.batch_cx = batch_cx;

@@ -1,6 +1,5 @@
 pub(crate) mod prelude {
     pub(crate) use crate::consts::SIFT_BLCKSZ;
-    pub(crate) use crate::host::sift_rs_r3_store_immutable_extents;
 
     pub(crate) use crate::store::freelist_ops::{sift_rs_f1_store_tail_blocks, sift_rs_f1_store_truncate};
     pub(crate) use crate::store::host::{
@@ -37,7 +36,6 @@ pub(crate) mod prelude {
         f1s_orphan_sweep_rs, f1s_read_checked_page_rs, f1s_run_chain_step_rs, f1s_run_move_step_rs,
         f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     };
-    pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
 
     pub(crate) use crate::tomb::ops::{f1lt_jdir_read_page_rs, f1lt_journal_test_note, f1lt_read_tomb_page_rs};
 
@@ -179,18 +177,6 @@ pub(crate) use crate::store::shims::prelude::f1s_read_checked_page_rs as sift_f1
 pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreGate; n0: 0);
     unsafe { a.try_call() }
-}
-pub(crate) fn immutable_extents(
-    rel: &sift_abi::HostRel,
-    e: &CSiftSegEntry,
-) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
-    let (mut raw, mut n) = (ptr::null_mut(), 0i32);
-    sift_pg_base::guard::call_host(|eb| unsafe {
-        sift_rs_r3_store_immutable_extents(rel.as_ptr(), ptr::from_ref(e).cast(), &mut n, &mut raw, eb)
-    })?;
-    let extents = unsafe { crate::guard::opt_slice(raw, n as usize) }.to_vec();
-    unsafe { crate::common::pg_free(raw) };
-    Ok(extents)
 }
 pub(crate) use crate::store::space_relocation::{
     cut_say_relocated_rs as sift_cut_say_relocated, cut_say_truncated_rs as sift_cut_say_truncated,

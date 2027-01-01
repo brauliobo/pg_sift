@@ -1,8 +1,7 @@
 pub use crate::gran::write_stream::*;
 use crate::host::types::CZone;
+use crate::host::types::{CSiftPart, part::SIFT_IOS_FULL_SEQ};
 use crate::leaves::granules;
-use crate::pg_prim::sift_cpg_pfree;
-use crate::{host::f2_part::part_flags, host::f2_part::part_remote, host::types::part::SIFT_IOS_FULL_SEQ};
 use crate::{host::f2_part::sift_part_slice_ranges, host::f2_part::sift_r3_part_read_ranges};
 use crate::{host::types::CAuxBudget, host::types::CCcPolicy, host::types::CColPromo};
 use crate::{host::types::CBlockReq, host::types::CCopySlice};
@@ -16,6 +15,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SIFT_PAGE_PAYLOAD;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::codec::SiftFsst;
+use sift_pg_sys::pg::pfree;
 /* ---- granule_part_ffi::mod wrappers ---- */
 #[inline]
 pub fn sift_r3_gp_phase_visit(which: c_int) {
@@ -84,10 +84,11 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
             return crate::guard::write_to(eb, &sift_host::SiftError::invariant("invalid granule range"));
         }
         let part = part.as_ptr();
+        let shape = &*part.cast::<CSiftPart>();
         let dst_base = dst.as_mut_ptr().cast::<c_char>();
         if mode != SIFT_IOS_FULL_SEQ
-            || (part_flags(part.cast()) & SIFT_PART_FLAG_INLINE_STREAM) != 0
-            || !part_remote(part.cast()).is_null()
+            || (shape.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
+            || !shape.remote.is_null()
             || n == 1
         {
             return sift_r3_part_read_ranges(rel.as_ptr(), part.cast(), ranges.as_ptr(), n, dst_base, mode, eb);
@@ -193,7 +194,7 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
                 ))?;
                 sift_pg_base::host_result!(sift_r3_gpw_buf_pad8_try(sec))
             })();
-            sift_cpg_pfree(blob.data.cast());
+            pfree(blob.data.cast());
             res
         })
     }

@@ -154,7 +154,7 @@ impl RsKeyStore {
                 }
                 self.pin = Some(key);
                 sift_cache_adopt(dict_mcxt.as_ptr());
-                if crate::common::cache_commit()? {
+                if crate::host::sift_rs_r3_cache_commit()? {
                     return Ok(());
                 }
                 self.pin = None;
@@ -165,7 +165,7 @@ impl RsKeyStore {
                         cache.idle.remove(pos);
                     }
                 });
-                crate::common::cache_adopt_in(dict_mcxt.as_ptr(), self.view_cx)?;
+                crate::host::sift_rs_r3_cache_adopt_in(dict_mcxt.as_ptr(), self.view_cx)?;
             }
             self.local_dict = dict;
             self.local_mcxt = dict_mcxt.as_ptr();

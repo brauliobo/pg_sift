@@ -1,8 +1,8 @@
 use crate::bm25::bm25::DeadRows;
-use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_mcxt_create, sift_cpg_rel_close};
+use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_mcxt_create};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::lane::lane::{sift_lane_npages, sift_lane_verify, sift_rs_f1_lane_blocks};
+use crate::lane::lane::{blocks_to_extents, lane_block_list, sift_lane_verify};
 use crate::lane::ops::sift_lane_bulkdelete;
 use crate::leaf::helpers::cpg_dir_read;
 use crate::leaf::pg;
@@ -19,6 +19,7 @@ use sift_abi::bytes::PageBytes;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::externs::relation_close;
 use sift_pg_sys::pg::TimestampDifferenceExceeds;
 
 #[derive(Debug)]
@@ -66,7 +67,7 @@ impl OwnedSortRec {
 impl Drop for OwnedSortRec {
     fn drop(&mut self) {
         if !self.ptr.is_null() {
-            unsafe { crate::common::pg_free(self.ptr) };
+            unsafe { sift_pg_base::guard::free_opt(self.ptr) };
         }
     }
 }
@@ -111,7 +112,7 @@ pub(crate) fn cache_commit_try() -> Result<bool, SiftError> {
 pub(crate) fn allocset_cache_try<'a>(parent: McxtRef<'a>, name: &'static CStr) -> Result<McxtRef<'a>, SiftError> {
     // SAFETY: caller passes valid parent context and C string name.
     let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
-        sift_cpg_mcxt_create(parent.as_ptr(), name.as_ptr(), true, out, err)
+        sift_cpg_mcxt_create(Some(&*parent), name.as_ptr(), true, out, err)
     })?;
     // SAFETY: the child lives as long as its parent.
     Ok(unsafe { sift_pg_base::pg::context(cx) })
@@ -143,7 +144,7 @@ pub(crate) unsafe fn lane_bulkdelete_try(
             &mut records,
             sift_rs_wbuf_flag_row,
             dead,
-            stats.map_or(ptr::null_mut(), NonNull::as_ptr),
+            stats.map(|mut p| p.as_mut()),
         )
     }
 }
@@ -153,24 +154,17 @@ pub(crate) unsafe fn lane_extents_try<'a>(
 ) -> Result<&'a mut [crate::store::types::CSiftExtent], SiftError> {
     // SAFETY: caller passes valid index, entry, and out references.
     unsafe {
-        let (mut blks, mut nb) = (ptr::null_mut(), 0);
-        sift_pg_base::host_result!(sift_rs_f1_lane_blocks(index, ptr::from_ref(entry).cast(), &mut nb, &mut blks))?;
-        let (mut ne, mut exts) = (0, ptr::null_mut());
-        crate::lane::lane::sift_rs_f1_blocks_to_extents(
-            blks,
-            nb,
-            (*ptr::from_ref(entry).cast::<crate::store::types::CSiftSegEntry>()).header_blk,
-            &mut ne,
-            &mut exts,
-        )?;
-        Ok(crate::guard::opt_slice_mut(exts, ne.max(0) as usize))
+        let entry = &*ptr::from_ref(entry).cast::<crate::store::types::CSiftSegEntry>();
+        let extents = blocks_to_extents(lane_block_list(index, entry)?, entry.header_blk);
+        let raw = sift_pg_base::pg::mem::alloc_slice_current(&extents)?;
+        Ok(crate::guard::opt_slice_mut(raw, extents.len()))
     }
 }
 pub(crate) unsafe fn lane_npages_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
     unsafe {
         let hdr = crate::lane::ops::lane_read_header_rs(index, &*ptr::from_ref(entry).cast())?;
-        Ok(u64::from(sift_lane_npages(&hdr)))
+        Ok(u64::from(hdr.npages()))
     }
 }
 pub(crate) unsafe fn lane_verify_try(
@@ -237,7 +231,7 @@ pub(crate) unsafe fn lane_rotate_try(index: &HostRel, hs: usize, format: u16) ->
 }
 pub(crate) unsafe fn lane_flag_sealed_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<(), SiftError> {
     // SAFETY: caller passes valid index and entry pointers.
-    unsafe { crate::lane::lane::sift_rs_f1_lane_flag_chains(index, ptr::from_ref(entry).cast(), false) }
+    unsafe { crate::lane::ops::f1lt_flag_chains_rs(index, &*ptr::from_ref(entry).cast(), false) }
 }
 #[inline]
 pub(crate) unsafe fn page_lsn(page: &PageBytes) -> u64 {
@@ -265,7 +259,9 @@ pub(crate) fn arena_seg_map_try(
 }
 pub(crate) fn arena_seg_unmap(idx: c_int) {
     let name = format!("sift_col_wbuf_arena_4_seg{idx}\0");
-    unsafe { sift_dsm_unmap(name.as_ptr().cast(), ARENA_SEG_PAGES * ARENA_PAGE) };
+    if let Ok(name) = core::ffi::CStr::from_bytes_with_nul(name.as_bytes()) {
+        unsafe { sift_dsm_unmap(name, ARENA_SEG_PAGES * ARENA_PAGE) };
+    }
 }
 #[inline]
 pub(crate) unsafe fn arena_spin_acquire(a: NonNull<ArenaC>) {
@@ -321,7 +317,7 @@ pub(crate) unsafe fn arena_slot_alive_try(indexoid: u32, relnum: u32, seg_gen: u
         Ok(d) => d,
         Err(e) => {
             // SAFETY: closes relation opened by `arena_relation`.
-            unsafe { sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK) };
+            unsafe { relation_close(index.cast(), ACCESS_SHARE_LOCK) };
             return Err(e);
         }
     };
@@ -334,7 +330,7 @@ pub(crate) unsafe fn arena_slot_alive_try(indexoid: u32, relnum: u32, seg_gen: u
     // SAFETY: frees snapshot and closes relation opened by `arena_relation`.
     unsafe {
         sift_cpg_dir_free(dir.snap);
-        sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK);
+        relation_close(index.cast(), ACCESS_SHARE_LOCK);
     }
     Ok(alive)
 }

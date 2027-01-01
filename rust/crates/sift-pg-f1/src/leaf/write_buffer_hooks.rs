@@ -1,9 +1,10 @@
 pub use crate::abi::consts::ACCESS_SHARE_LOCK;
-use crate::col::pg_prim::{sift_cpg_dir_free, sift_cpg_rel_indrelid};
+use crate::col::pg_prim::sift_cpg_dir_free;
 use crate::core::batch::SiftColRowC;
-use crate::lane::lane::sift_rs_f1_lane_refresh;
+use crate::lane::write::{OpenLanes, f1lt_lane_refresh_rs};
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
+use crate::store::host::StoreCallback;
 use crate::table::col::api::SiftColSchema;
 pub(crate) use crate::table::col::api::def_has_kinds;
 use crate::table::col::dict::SiftColValueC;
@@ -16,10 +17,12 @@ use crate::wbuf::{
 pub(crate) use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg_leaf;
 pub(crate) const WBUF_SEG_ROOTS_NOW: u16 = 0x0004;
 #[repr(C)]
 pub(crate) struct OvfArgC {
@@ -124,7 +127,7 @@ pub(crate) unsafe fn flag_overflow_try(
                 if (mask & !e.reserved) != 0 || (jmask & !(e.sum_dl as u32)) != 0 {
                     let mut arg = OvfArgC { seg_gen, mask, jmask };
                     pg::run(|err| unsafe { pg::raw::lane_update(index.as_ptr().cast(), (&raw mut arg).cast(), err) })?;
-                    let heapoid = unsafe { sift_cpg_rel_indrelid(index.as_ptr()) };
+                    let heapoid = index.indexed_table().unwrap_or_default();
                     crate::common::host_out((), |_, err| unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, err) })?;
                     #[cfg(feature = "testing")]
                     {
@@ -160,24 +163,18 @@ pub(crate) unsafe fn lane_refresh_try(
     hs: usize,
     format: u16,
     hr: &mut SiftCWbufHintC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_rs_f1_lane_refresh(
-            index,
-            schema_hash,
-            c"column definitions".as_ptr(),
-            hs,
-            format,
-            if crate::leaf::scan_visibility::test_no_roots() { 0 } else { WBUF_SEG_ROOTS_NOW },
-            (sift_col_maint_make_room as *const u8).cast(),
-            &mut hr.seg_gen,
-            &mut hr.hdr,
-            &mut hr.format,
-            hr.tail.as_mut_ptr(),
-            err,
-        )
-    }
+) -> Result<(), SiftError> {
+    let flags = if crate::leaf::scan_visibility::test_no_roots() { 0 } else { WBUF_SEG_ROOTS_NOW };
+    let room = || {
+        let call = (sift_col_maint_make_room as *const u8).cast_mut().cast::<core::ffi::c_void>();
+        // SAFETY: the callback takes the open index that it is called with.
+        let ask = unsafe { pg_leaf!(StoreCallback; n0: 6, p0: call, p1: index.as_ptr()).try_run() };
+        ask.map(|answer| answer.b0)
+    };
+    let mut open = OpenLanes::default();
+    f1lt_lane_refresh_rs(index, schema_hash, "column definitions", hs, format, flags, &room, &mut open)?;
+    (hr.seg_gen, hr.hdr, hr.format, hr.tail) = (open.generation, open.header_blk, open.format, open.tails);
+    Ok(())
 }
 pub(crate) unsafe fn lane_lock_tail_try(
     index: &HostRel,

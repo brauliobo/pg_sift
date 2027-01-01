@@ -6,7 +6,8 @@ use crate::host::f1::{
 };
 use crate::host::types::{CBlobDamage, SiftTestDamageC};
 use crate::leaves::testing;
-use crate::pg_prim::{sift_cpg_arg_text, sift_cpg_mcxt_current, sift_cpg_srf_init};
+use crate::pg_prim::init_srf;
+use crate::pg_prim::sift_cpg_mcxt_current;
 use crate::test::granule::{sift_rs_test_f2_framed_chunks, sift_rs_test_granule_point};
 use crate::test::misc::dispatch_extra_test;
 use crate::test::scope_sql::dispatch_scope;
@@ -21,6 +22,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::externs::index_close;
+use std::ffi::CString;
 pub(super) const TEST_NOWBUF: i64 = 1;
 pub(super) use crate::abi::consts::ACCESS_SHARE;
 pub(super) const ROW_EXCL: i64 = 3;
@@ -40,7 +43,7 @@ pub(super) fn f1t_dir_read(index: &HostRel) -> Result<(*mut c_void, *const c_voi
     let (snap, segs, count, version, _meta) = host_out(
         (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut()),
         |(snap, segs, count, version, meta), eb| unsafe {
-            crate::pg_prim::sift_cpg_dir_read(index.as_ptr(), snap, segs, count, version, meta, eb)
+            crate::pg_prim::sift_cpg_dir_read(index, snap, segs, count, version, meta, eb)
         },
     )?;
     Ok((snap.cast(), segs.cast(), count, version as u32))
@@ -65,7 +68,7 @@ pub(super) fn run_seg_srf(
         let index = f1t_open_col(oid, ACCESS_SHARE, am_check)?;
         let mut rsi = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
-            (host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi)))?;
+            rsi = init_srf(fcinfo)?.as_ptr();
             if which == 10 {
                 let major =
                     host_out(Default::default(), |major, eb| crate::leaves::access::sift_cm_major(index, major, eb))?;
@@ -78,8 +81,8 @@ pub(super) fn run_seg_srf(
             sift_rs_test_seg_inspect(
                 which,
                 rsi.cast(),
-                index.cast(),
-                mcxt,
+                &*index.cast(),
+                &*mcxt,
                 segs.cast(),
                 nsegs,
                 leaf,
@@ -89,7 +92,7 @@ pub(super) fn run_seg_srf(
                 op_code,
             )
         })();
-        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
+        index_close(index.cast(), ACCESS_SHARE as c_int);
         res
     }
 }
@@ -144,9 +147,9 @@ fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, Sift
                 }
                 let mut seg = ptr::null_mut();
                 host_result!(crate::host::f1::sift_rs_cseg_open(
-                    index.cast(),
+                    &*index.cast(),
                     entry.cast_mut(),
-                    sift_cpg_mcxt_current(),
+                    &*sift_cpg_mcxt_current(),
                     &mut seg
                 ))?;
                 let entry = entry as *mut _;
@@ -186,7 +189,7 @@ fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, Sift
             }
             Ok(())
         })();
-        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
+        index_close(index.cast(), ACCESS_SHARE as c_int);
         work?;
         let vals = [items as usize, damaged as usize, refused as usize, unnoticed as usize];
         f1t_result_row(fcinfo, &vals, &[false; 4])
@@ -227,10 +230,10 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
             20..=30 => {
                 let which = id - 20;
                 let am = if which == 7 || which == 8 || which == 10 { 1 } else { 0 };
-                let (mut leaf, mut arg64, mut sp, mut slen, mut opc) = (0, 0i64, ptr::null(), 0u32, 0);
+                let (mut leaf, mut arg64, mut text, mut opc) = (0, 0i64, CString::default(), 0);
                 if which == 3 {
                     leaf = fcinfo.args().value::<i32>(1);
-                    host_result!(sift_cpg_arg_text(fcinfo.as_ptr(), 2, &mut sp, &mut slen))?;
+                    text = f1t_cstr(fcinfo, 2)?;
                 } else if which == 4 {
                     leaf = fcinfo.args().value::<i32>(1);
                     let op_p = f1t_cstr(fcinfo, 2)?;
@@ -243,21 +246,13 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         "ge" => sift_abi::col::SIFT_COL_CMP_GE,
                         _ => sift_abi::col::SIFT_COL_CMP_PREFIX,
                     } as c_int;
-                    host_result!(sift_cpg_arg_text(fcinfo.as_ptr(), 3, &mut sp, &mut slen))?;
+                    text = f1t_cstr(fcinfo, 3)?;
                 } else if which == 5 {
                     arg64 = fcinfo.args().value::<i64>(1);
                 } else if which == 6 {
                     leaf = fcinfo.args().value::<i32>(1);
                 }
-                run_seg_srf(
-                    fcinfo,
-                    which,
-                    am,
-                    leaf,
-                    arg64,
-                    sift_pg_base::guard::opt_slice(sp.cast(), slen as usize),
-                    opc,
-                )?;
+                run_seg_srf(fcinfo, which, am, leaf, arg64, text.as_bytes(), opc)?;
                 Ok(0)
             }
             31 => {
@@ -271,7 +266,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         let Some((seg, u)) = next_stored_unit(sc)? else {
                             break;
                         };
-                        sift_rs_test_unit_cube_damage(seg.as_ptr(), u, rows, pagg.cast(), cx, &mut r)?;
+                        sift_rs_test_unit_cube_damage(seg.as_ptr(), u, rows, pagg.cast(), &*cx, &mut r)?;
                     }
                     Ok(())
                 })?;
@@ -346,12 +341,12 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                 let oid = fcinfo.args().value::<u32>(0);
                 let mut rsi = ptr::null_mut();
                 if id <= 43 {
-                    host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi))?;
+                    rsi = init_srf(fcinfo)?.as_ptr();
                 }
                 let preds = match id {
                     41 => f1t_cstr(fcinfo, 1)?,
                     42 => f1t_cstr(fcinfo, 2)?,
-                    _ => c"",
+                    _ => CString::default(),
                 };
                 let flags = if id == 41 {
                     i64::from(fcinfo.args().value::<i32>(2))
@@ -361,7 +356,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                     0
                 };
                 let mut out_d = 0usize;
-                with_test_scan(oid, preds, flags, id == 44, |sc| {
+                with_test_scan(oid, &preds, flags, id == 44, |sc| {
                     let (schema, src, qtcbs, ncols) =
                         (sc.schema.as_ptr(), sc.src.as_ptr(), sc.callbacks.as_ptr(), sc.ncols);
                     match id {
@@ -403,7 +398,11 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                                 schema.cast(),
                                 dim,
                                 meas,
-                                sc.unit.ok_or_else(|| SiftError::invariant("missing unit context"))?.as_ptr().cast(),
+                                &*(sc
+                                    .unit
+                                    .ok_or_else(|| SiftError::invariant("missing unit context"))?
+                                    .as_ptr()
+                                    .cast()),
                                 &mut u,
                                 &mut a,
                                 &mut ng,
@@ -444,12 +443,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                     ))
                     .map(|()| (ac_p1, ac_p2, ac_p3, ac_p4, ac_p5, ac_i1))
                 }?;
-                let mut pk = ptr::null();
-                let mut pk_len = 0u32;
-                let mut ps = ptr::null();
-                let mut ps_len = 0u32;
-                host_result!(sift_cpg_arg_text(fcinfo.as_ptr(), 3, &mut pk, &mut pk_len))?;
-                host_result!(sift_cpg_arg_text(fcinfo.as_ptr(), 7, &mut ps, &mut ps_len))?;
+                let (pk, ps) = (f1t_cstr(fcinfo, 3)?, f1t_cstr(fcinfo, 7)?);
                 let n = ac_i1 as usize;
                 let json = sift_pg_base::guard::opt_slice(ac_p1.cast::<*const u8>(), n);
                 let lengths: &[usize] = sift_pg_base::guard::opt_slice(ac_p2.cast(), n);
@@ -460,11 +454,11 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                     .ok_or_else(|| SiftError::invalid("missing result set"))?;
                 let args = fcinfo.args();
                 let probe = super::shred::DynJsonbProbe {
-                    key: sift_pg_base::guard::opt_slice(pk.cast(), pk_len as usize),
+                    key: pk.as_bytes(),
                     lo: args.value(4),
                     hi: args.value(5),
                     val: args.value(6),
-                    text: sift_pg_base::guard::opt_slice(ps.cast(), ps_len as usize),
+                    text: ps.as_bytes(),
                 };
                 crate::guard::call_host(|eb| {
                     super::shred::sift_rs_test_dyn_jsonb_roundtrip(
@@ -493,17 +487,17 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                     52 => {
                         let me = fcinfo.args().value::<i32>(2) as u32;
                         let mb = fcinfo.args().value::<i32>(3) as u32;
-                        sift_rs_test_shred(fcinfo, jb, spec, me, mb)?;
+                        sift_rs_test_shred(fcinfo, jb, &spec, me, mb)?;
                     }
                     54 => {
-                        let att = f1t_cstr(fcinfo, 2)?.to_bytes();
-                        sift_rs_test_shred_payloads(fcinfo, jb, spec, att)?;
+                        let att = f1t_cstr(fcinfo, 2)?;
+                        sift_rs_test_shred_payloads(fcinfo, jb, &spec, att.to_bytes())?;
                     }
                     55 => {
-                        let mode = f1t_cstr(fcinfo, 2)?.to_str().unwrap_or("");
-                        sift_rs_test_shred_recheck(fcinfo, jb, spec, mode)?;
+                        let mode = f1t_cstr(fcinfo, 2)?;
+                        sift_rs_test_shred_recheck(fcinfo, jb, &spec, mode.to_str().unwrap_or(""))?;
                     }
-                    _ => sift_rs_test_shred_summary(fcinfo, jb, spec)?,
+                    _ => sift_rs_test_shred_summary(fcinfo, jb, &spec)?,
                 }
                 Ok(0)
             }
@@ -553,7 +547,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                         sift_cpg_f1t_rows_within,
                     )
                 })();
-                crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
+                index_close(index.cast(), ACCESS_SHARE as c_int);
                 work?;
                 Ok(0)
             }

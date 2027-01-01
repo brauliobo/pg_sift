@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                 pg_global::result(|| crate::conn::pg::dispatch::conn_fill_batch_rs(&mut *a.cast(), &mut *b.cast()));
             }
             2 => {
-                pg_global::result(|| crate::conn::pg::dispatch::conn_fill_end_rs(&mut *a.cast()));
+                crate::conn::pg::dispatch::conn_fill_end_rs(&mut *a.cast());
             }
             3 => {
                 seg_result(Segment::from_ref(&*a.cast()), |s| crate::seg::core::cseg_unit_fill(s, u0, u1, u2));
@@ -193,17 +193,16 @@ pub(crate) unsafe fn sift_r3_mem_rebase(t: &mut SiftMemTrackerC) -> Result<(), s
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_mem_pressure(t: &mut SiftMemTrackerC, exact: bool) -> c_int {
-    unsafe { crate::host::sift_mem_pressure(ptr::from_mut(t).cast(), exact) }
+    unsafe { crate::host::sift_mem_pressure(t, exact) }
 }
 pub(crate) unsafe fn sift_r3_sw_write(sw: &mut CStreamWriter, data: &[u8]) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_rs_r3_sw_write(sw, data.as_ptr(), data.len())) }
+    unsafe { sift_rs_r3_sw_write(sw, data) }
 }
 pub(crate) unsafe fn sift_r3_sw_finish(sw: &mut CStreamWriter) -> Result<&[SiftExtent], SiftError> {
-    let mut n = 0;
-    let mut ext = ptr::null_mut();
+    // SAFETY: both records are the extent of C.
     unsafe {
-        sift_pg_base::host_result!(sift_rs_r3_sw_finish(sw, &mut n, &mut ext))?;
-        Ok(sift_pg_base::guard::opt_slice(ext.cast(), n as usize))
+        let extents = sift_rs_r3_sw_finish(sw)?;
+        Ok(sift_pg_base::guard::opt_slice(extents.as_ptr().cast(), extents.len()))
     }
 }
 pub(crate) unsafe fn sift_r3_fill_stamp(

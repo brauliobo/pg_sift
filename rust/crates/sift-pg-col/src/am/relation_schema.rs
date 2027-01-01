@@ -3,8 +3,7 @@ use crate::am::index_options::{
 };
 use crate::am::predicate_values::{sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try};
 use crate::am::relation_access::{
-    attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, option_text, sift_cpg_pfree,
-    sift_r3_raise_err_try,
+    attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, option_text, sift_r3_raise_err_try,
 };
 use crate::host::agg::{sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid};
 use crate::host::f1::sift_col_row_key_on;
@@ -15,7 +14,6 @@ use crate::host::sys::{
 use crate::host::table::{sift_rs_col_am_return_walk, sift_rs_col_option_error, sift_rs_cschema_create};
 use crate::host::types::SiftColSchema;
 use crate::leaves::access;
-use crate::pg_prim::palloc_cur_res;
 use crate::scope::decl::sift_rs_scope_leaves;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -27,6 +25,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::{McxtOps, McxtRef, RelFields};
 use sift_pg_core::abi::SiftColDef;
+use sift_pg_sys::pg::pfree;
 fn raise_jsonb_needs_paths(att_name: &core::ffi::CStr) -> Result<(), SiftError> {
     let nm = att_name.to_string_lossy();
     crate::common::raise_err_with_hint(
@@ -43,25 +42,25 @@ pub struct BuiltRelation<'a>(&'a mut CSiftColRel);
 
 fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Result<BuiltRelation<'a>, SiftError> {
     mcxt.switch(|| unsafe {
-        let r = &mut *palloc_cur_res::<CSiftColRel>(1, true)?;
+        let r = &mut *crate::common::palloc_array::<CSiftColRel>(1, true)?;
         let info = cm_rel_info(index.as_ptr());
         let (desc, natts) = (info.desc, info.natts as c_int);
         let ops = crate::common::col_ops_for_index(index)?;
         let format_flags = access::sift_cm_format_flags(ops.cast_mut());
         let infer_paths = format_flags.infer_paths;
         let max_leaves = host_out(0i64, |o, eb| access::sift_cm_max_leaves(ops.cast_mut(), o, eb))? as c_int;
-        let defs: *mut SiftColDef = palloc_cur_res(max_leaves as usize, true)?;
+        let defs: *mut SiftColDef = crate::common::palloc_array(max_leaves as usize, true)?;
         r.hdr_ops = ops;
         r.natts = natts;
         r.nkeyatts = info.nkeys as c_int;
         let slots = (natts + 1) as usize;
-        r.attlen = palloc_cur_res(slots, false)?;
-        r.attbyval = palloc_cur_res(slots, false)?;
-        r.first = palloc_cur_res(slots, false)?;
-        r.nleaves = palloc_cur_res(slots, false)?;
-        r.json = palloc_cur_res(slots, true)?;
-        r.name = palloc_cur_res(slots, true)?;
-        r.ret = palloc_cur_res(slots, true)?;
+        r.attlen = crate::common::palloc_array(slots, false)?;
+        r.attbyval = crate::common::palloc_array(slots, false)?;
+        r.first = crate::common::palloc_array(slots, false)?;
+        r.nleaves = crate::common::palloc_array(slots, false)?;
+        r.json = crate::common::palloc_array(slots, true)?;
+        r.name = crate::common::palloc_array(slots, true)?;
+        r.ret = crate::common::palloc_array(slots, true)?;
         let paths_unresolved = crate::am::tramps::sift_col_paths_unresolved(index);
         let shred_out = crate::shred::host::col_shred_create_try(mcxt, index, present)?;
         r.shred = shred_out.map_or(ptr::null_mut(), |a| ptr::from_mut(a).cast());
@@ -173,7 +172,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         r.schema = schema;
-        let names: *mut *mut c_char = palloc_cur_res(n as usize, false)?;
+        let names: *mut *mut c_char = crate::common::palloc_array(n as usize, false)?;
         for (i, d) in sift_pg_base::guard::opt_slice(defs, n.max(0) as usize).iter().enumerate() {
             let src = if !d.path.is_null() && *d.path != 0 {
                 core::ffi::CStr::from_ptr(d.path)
@@ -217,16 +216,16 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             stats: CSiftColIndexStats::default(),
         };
         for i in 0..n as usize {
-            sift_cpg_pfree((*names.add(i)).cast());
+            pfree((*names.add(i)).cast());
         }
         for i in r.derived_first as usize..n as usize {
             let p = (*defs.add(i)).path;
             if !p.is_null() {
-                sift_cpg_pfree(p as *mut _);
+                pfree(p as *mut _);
             }
         }
-        sift_cpg_pfree(names.cast());
-        sift_cpg_pfree(defs.cast());
+        pfree(names.cast());
+        pfree(defs.cast());
         Ok(Some(BuiltRelation(r)))
     })?.ok_or_else(|| SiftError::invariant("missing column layout"))
 }
@@ -367,11 +366,9 @@ pub fn sift_r3_rel_cache_snap_state() -> access::CmSnapshot {
 /// The open index must use the column access method.
 pub unsafe fn sift_r3_rel_private_try(index: &HostRel, mcxt: McxtRef<'_>) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let rel = host_out(ptr::null_mut(), |o, eb| {
-            crate::host::table::sift_rs_col_build_rel(index.as_ptr(), mcxt.as_ptr(), o, eb)
-        })?;
+        let rel = host_out(ptr::null_mut(), |o, eb| crate::host::table::sift_rs_col_build_rel(index, mcxt, o, eb))?;
         #[cfg(feature = "testing")]
-        crate::pg_prim::sift_col_test_inval(index.as_ptr());
+        crate::pg_prim::sift_col_test_inval(index);
         Ok(rel)
     }
 }

@@ -47,7 +47,7 @@ impl Prefetch<'_> {
             for (blk, &pg) in blks.iter_mut().zip(pages) {
                 *blk = sift_part_page_block(self.part, pg);
             }
-            sift_f2d_prefetch_blocks_try(self.rel.as_ptr(), blks.as_ptr(), n as u32)?;
+            sift_f2d_prefetch_blocks_try(self.rel, blks.as_ptr(), n as u32)?;
         }
         Ok(n as u64)
     }

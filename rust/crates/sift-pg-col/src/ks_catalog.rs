@@ -1,4 +1,3 @@
-use crate::am::relation_access::sift_cpg_pfree;
 use crate::common::run_err;
 use crate::host::f1::{
     sift_rs_ks_close, sift_rs_ks_ensure_all, sift_rs_ks_find, sift_rs_ks_find_code, sift_rs_ks_finish_drops,
@@ -21,6 +20,7 @@ use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, RelFields, TableRel};
+use sift_pg_sys::pg::pfree;
 use std::ffi::CString;
 
 const KS_TAM_FNS: [*const c_void; 14] = [
@@ -45,23 +45,10 @@ pub unsafe extern "C" fn sift_rs_ks_tam_fns(fns: *mut *mut c_void) {
     unsafe { fns.cast::<*const c_void>().copy_from_nonoverlapping(KS_TAM_FNS.as_ptr(), KS_TAM_FNS.len()) };
 }
 
-fn pg_attname(relid: u32, attno: i16) -> Result<Option<CString>, SiftError> {
-    // SAFETY: `sift_cpg_get_attname` returns a `palloc`'d C string or null.
-    unsafe {
-        let p = host_out(ptr::null_mut(), |o, eb| sift_cpg_get_attname(relid, attno, o, eb))?;
-        if p.is_null() {
-            return Ok(None);
-        }
-        let s = CStr::from_ptr(p).to_owned();
-        sift_cpg_pfree(p.cast());
-        Ok(Some(s))
-    }
-}
-
 fn ks_candidate(heap: &HostRel, col: &CStr, pass: i32, nsp: u32) -> Result<(*mut c_char, u32), SiftError> {
     // SAFETY: `heap` is an open relation and `col` is NUL-terminated.
     host_out((ptr::null_mut(), 0), |(name, oid), eb| unsafe {
-        crate::ks::sift_ks_candidate(heap.as_ptr(), col.as_ptr(), pass, nsp, name, oid, eb)
+        crate::ks::sift_ks_candidate(heap, col.as_ptr(), pass, nsp, name, oid, eb)
     })
 }
 
@@ -72,7 +59,7 @@ pub fn ks_dep_scan(oid: u32, rev: bool, deptype: u8, zsub: bool, zrsub: bool) ->
         host_result!(crate::ks::sift_ks_scan_dependencies(1259, oid, rev, deptype, zsub, zrsub, &mut arr, &mut n,))?;
         let out = opt_slice(arr, n.max(0) as usize).to_vec();
         if !arr.is_null() {
-            sift_cpg_pfree(arr.cast());
+            pfree(arr.cast());
         }
         Ok(out)
     }
@@ -101,7 +88,7 @@ fn ks_heap_stores(heapoid: u32) -> Result<Vec<u32>, SiftError> {
 }
 
 fn ks_store_of_col(relid: u32, col: &CStr) -> Result<bool, SiftError> {
-    Ok(ks_is_store(relid)? && pg_attname(relid, 1)?.as_deref() == Some(col))
+    Ok(ks_is_store(relid)? && sift_cpg_get_attname(relid, 1)?.as_c_str() == col)
 }
 
 fn ks_init_store(store: u32) -> Result<(), SiftError> {
@@ -136,7 +123,7 @@ pub fn sift_ks_drop_unused_for_heap_try(heapoid: u32, cleaned_out: &mut bool, er
 }
 
 fn ks_find_inner(heapoid: u32, attno: i16) -> Result<u32, SiftError> {
-    let Some(col) = pg_attname(heapoid, attno)? else { return Ok(0) };
+    let col = sift_cpg_get_attname(heapoid, attno)?;
     for store in ks_heap_stores(heapoid)? {
         if ks_store_of_col(store, &col)? {
             return Ok(store);
@@ -147,7 +134,7 @@ fn ks_find_inner(heapoid: u32, attno: i16) -> Result<u32, SiftError> {
 
 fn ks_ensure_one(heap: &HostRel, index: &HostRel, attno: i16) -> Result<u32, SiftError> {
     let hoid = heap.oid();
-    let col = pg_attname(hoid, attno)?.unwrap_or_default();
+    let col = sift_cpg_get_attname(hoid, attno)?;
     ks_lock_catalog(hoid)?;
     let mut store = ks_find_inner(hoid, attno)?;
     let hnsp = ks_relation_info(hoid)?.namespace_oid;
@@ -173,13 +160,7 @@ fn ks_ensure_one(heap: &HostRel, index: &HostRel, attno: i16) -> Result<u32, Sif
         let mut pending = false;
         // SAFETY: `heap` and `index` are open relations and `col` is NUL-terminated.
         unsafe {
-            host_result!(crate::ks::sift_ks_create(
-                heap.as_ptr(),
-                col.as_ptr(),
-                index.as_ptr(),
-                &mut store,
-                &mut pending,
-            ))?;
+            host_result!(crate::ks::sift_ks_create(heap, col.as_ptr(), index, &mut store, &mut pending,))?;
         }
         ks_depend(store, hoid, b'a')?;
         let comm = ks_comment_cstr(&col.to_string_lossy(), &heap.name());
@@ -250,7 +231,7 @@ pub fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatu
         let nsp = ks_relation_info(heapoid)?.namespace_oid;
         for store in ks_heap_stores(heapoid)? {
             let was = ks_relation_info(store)?.namespace_oid;
-            let col = pg_attname(store, 1)?.unwrap_or_default();
+            let col = sift_cpg_get_attname(store, 1)?;
             // SAFETY: `cur_name` and `cand` are valid NUL-terminated C strings in the current context.
             unsafe {
                 let cur_name = crate::am::relation_access::sift_r3_lock_rel_name_try(store)?;
@@ -439,7 +420,7 @@ pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut sift_abi::PgList, 
                 return Ok(());
             }
             let res = sift_rs_ks_ensure_all(sift_pg_base::guard::opt_slice(arr, len as usize), &*index);
-            sift_cpg_pfree(arr.cast());
+            pfree(arr.cast());
             res
         });
     }

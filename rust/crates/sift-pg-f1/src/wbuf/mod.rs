@@ -240,7 +240,7 @@ pub struct SiftCWbufReaderC {
 impl Drop for SiftCWbufReaderC {
     fn drop(&mut self) {
         if !self.refpay.data.is_null() {
-            unsafe { crate::common::pg_free(self.refpay.data) };
+            unsafe { sift_pg_base::guard::free_opt(self.refpay.data) };
             self.refpay.data = ptr::null_mut();
         }
     }

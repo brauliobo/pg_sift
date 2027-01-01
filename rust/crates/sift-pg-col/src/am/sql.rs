@@ -1,10 +1,9 @@
 use crate::admin::{sift_rs_cache_stats, sift_rs_col_projection_index_sql, sift_rs_shared_memory};
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
-    cm_in_service_major, cm_peek_format, cm_rel_info, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
-    sift_cpg_get_attnum, sift_cpg_result_row, sift_cpg_srf_put, sift_r3_conn_specs_try,
-    sift_r3_lock_conditional_oid_try, sift_r3_lock_unlock_oid_try, sift_r3_proj_filter_served_pg,
-    sift_r3_raise_err_try, sift_r3_require_stats_reader,
+    cm_in_service_major, cm_peek_format, cm_rel_info, sift_cpg_arg_cstr, sift_cpg_result_row, sift_cpg_srf_put,
+    sift_r3_conn_specs_try, sift_r3_lock_conditional_oid_try, sift_r3_lock_unlock_oid_try,
+    sift_r3_proj_filter_served_pg, sift_r3_raise_err_try, sift_r3_require_stats_reader,
 };
 use crate::am::tramps::col_track_entry_try;
 use crate::host::f1::sift_conn_why_name;
@@ -13,7 +12,7 @@ use crate::host::table::{
     sift_rs_conn_serving_index,
 };
 use crate::leaves::access;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -22,6 +21,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::{LockMode, OpenRel, TableRel};
+use sift_pg_sys::pg::get_attnum;
 
 const COL_SQL_SPACE: c_int = 0;
 const COL_SQL_EXTENTS: c_int = 1;
@@ -181,7 +181,7 @@ pub unsafe fn conn_fill_none_try(idx: &sift_abi::HostRel, fcinfo: &HostCallInfo)
             let nl = [false; 3];
             for c in 0..sp.n as usize {
                 let v: [usize; 3] = [c + 1, 0, 0];
-                host_result!(sift_cpg_srf_put(rsi.as_ptr(), v.as_ptr(), nl.as_ptr()))?;
+                sift_cpg_srf_put(&*rsi.as_ptr(), &v, &nl)?;
             }
         }
         Ok(())
@@ -227,7 +227,7 @@ unsafe fn sql_conn_state(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
             recs as usize,
             crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(sift_conn_why_name(why)))?,
         ];
-        host_out(0usize, |out, eb| sift_cpg_result_row(fcinfo.as_ptr(), vals.as_ptr(), nulls.as_ptr(), out, eb))
+        host_out(0usize, |out, eb| sift_cpg_result_row(fcinfo, vals.as_ptr(), nulls.as_ptr(), out, eb))
     }
 }
 
@@ -283,9 +283,9 @@ unsafe fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
                 if let Some(parent) = OpenRel::<sift_abi::HostRel>::existing(poid, LockMode::ACCESS_SHARE)? {
                     let parent = parent.locked_to_commit();
                     if cm_rel_info(parent.as_ptr()).plain_heap {
-                        let key = sift_cpg_get_attnum(poid, spec.parent_key);
+                        let key = get_attnum(poid, spec.parent_key);
                         if key != 0 {
-                            host_result!(sift_rs_conn_serving_index(parent.as_ptr(), key, maj, &mut pidx))?;
+                            host_result!(sift_rs_conn_serving_index(&parent, key, maj, &mut pidx))?;
                         }
                     }
                 }
@@ -299,7 +299,7 @@ unsafe fn sql_conn_list(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
                 auto as usize,
             ];
             let nl = [false, false, false, pidx == 0, false];
-            host_result!(sift_cpg_srf_put(rsi.as_ptr(), v.as_ptr(), nl.as_ptr()))?;
+            sift_cpg_srf_put(&*rsi.as_ptr(), &v, &nl)?;
         }
         Ok(0)
     }
@@ -336,15 +336,15 @@ unsafe fn sql_proj_index_sql(fcinfo: &HostCallInfo) -> Result<usize, SiftError> 
                 leaves.push(bytes);
             }
         }
-        let idx_name = host_out(ptr::null_mut(), |out, eb| sift_cpg_arg_cstr(fcinfo.as_ptr(), 0, out, eb))?;
+        let idx_name = sift_cpg_arg_cstr(fcinfo, 0)?;
         let opt_s = crate::common::arg_cstr_opt(fcinfo, 3)?;
         let flt_s = crate::common::arg_cstr_opt(fcinfo, 4)?;
         sift_rs_col_projection_index_sql(
-            CStr::from_ptr(idx_name),
+            &idx_name,
             fcinfo.args().value::<u32>(1),
             &leaves,
-            opt_s,
-            flt_s,
+            opt_s.as_deref(),
+            flt_s.as_deref(),
             fcinfo.args().value::<bool>(5),
         )
     }
@@ -417,8 +417,8 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
             };
             match id {
                 1 => {
-                    let scope = host_out(ptr::null_mut(), |o, eb| sift_cpg_arg_cstr(fcinfo, 0, o, eb))?;
-                    sift_rs_cache_stats(&*fcinfo, &sift_pg_base::cstr::cstr_lossy(scope))?;
+                    let scope = sift_cpg_arg_cstr(&*fcinfo, 0)?;
+                    sift_rs_cache_stats(&*fcinfo, &scope.to_string_lossy())?;
                 }
                 2 => sift_rs_shared_memory(&*fcinfo)?,
                 3 => {
@@ -429,11 +429,11 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
                     crate::pg_prim::init_srf(&*fcinfo)?;
                 }
                 5 => {
-                    let flt = host_out(ptr::null_mut(), |o, eb| sift_cpg_arg_cstr(fcinfo, 1, o, eb))?;
+                    let flt = crate::common::arg_cstr_opt(&*fcinfo, 1)?;
                     *out = sift_r3_proj_filter_served_pg(
-                        sift_cpg_arg_oid(fcinfo, 0),
-                        (!flt.is_null()).then(|| CStr::from_ptr(flt)),
-                        sift_cpg_arg_oid(fcinfo, 2),
+                        (*fcinfo).args().value::<u32>(0),
+                        flt.as_deref(),
+                        (*fcinfo).args().value::<u32>(2),
                     )? as usize;
                 }
                 6 => *out = sql_proj_index_sql(&*fcinfo)?,
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
                 9 => *out = sql_conn_fill(&*fcinfo)?,
                 10 => *out = sql_conn_list(&*fcinfo)?,
                 21 => {
-                    if sift_cpg_arg_isnull(fcinfo, 0) {
+                    if (*fcinfo).args().is_null(0) {
                         *isnull = true;
                     } else {
                         *out = sql_dispatch(COL_SQL_REFRESH, &*fcinfo)?;
@@ -450,9 +450,9 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
                 23 => stored(COL_SQL_CHOICES)?,
                 24 => *out = sql_track_old_rows(&*fcinfo)?,
                 26 => {
-                    if sift_cpg_arg_isnull(fcinfo, 0) || sift_cpg_arg_oid(fcinfo, 0) == 0 {
+                    if (*fcinfo).args().is_null(0) || (*fcinfo).args().value::<u32>(0) == 0 {
                         *isnull = true;
-                    } else if sql_derived_am(sift_cpg_arg_oid(fcinfo, 0))? {
+                    } else if sql_derived_am((*fcinfo).args().value::<u32>(0))? {
                         stored(COL_SQL_WORKER_STATE)?;
                     } else {
                         *out = sql_dispatch(COL_SQL_WORKER_STATE, &*fcinfo)?;

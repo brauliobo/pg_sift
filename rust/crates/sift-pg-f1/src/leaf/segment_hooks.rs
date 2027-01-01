@@ -18,7 +18,7 @@ use sift_f1_store::live_audit::live_start;
 
 #[inline]
 pub(crate) unsafe fn sift_r3_sr_point(seg: Segment<'_>) {
-    unsafe { sift_sr_point(seg.sr.get().cast()) };
+    unsafe { sift_sr_point(&mut *seg.sr.get().cast()) };
 }
 pub(crate) fn sift_r3_live_ndead(seg: Segment<'_>) -> Result<u64, sift_host::SiftError> {
     live_ndead(seg.live_pages()).map(u64::from)
@@ -95,16 +95,10 @@ pub(crate) unsafe fn sift_r3_sr_get_copy<const OPEN: bool>(
     dst: &mut [core::mem::MaybeUninit<u8>],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sr = seg.sr.get().cast();
+        let sr = &mut *seg.sr.get().cast();
         for chunk in dst.chunks_mut(SIFT_PAGE_PAYLOAD * 8) {
-            let p = chunk.as_mut_ptr().cast::<u8>();
-            let n = chunk.len();
-            let mut src = ptr::null();
-            sift_pg_base::host_result!(sift_rs_r3_sr_get(sr, off, n, p.cast(), &mut src))?;
-            if src != p.cast() {
-                sift_pg_base::guard::copy_opt(src.cast::<u8>(), p, n);
-            }
-            off += n as u64;
+            sift_rs_r3_sr_get(sr, off, chunk)?;
+            off += chunk.len() as u64;
         }
         sift_sr_unlock(sr);
         Ok(())
@@ -115,24 +109,20 @@ pub(crate) unsafe fn sift_r3_sr_init(s: &SiftColSegmentC) -> Result<(), sift_hos
     unsafe {
         let hdr = s.hdr;
         let exts = hdr.cast::<u8>().add(crate::abi::bm::SEG_HDR_EXTENTS_OFF);
-        sift_pg_base::host_result!(sift_rs_r3_sr_init(
-            s.sr.get().cast(),
-            s.index,
-            exts.cast(),
-            (&*hdr).nextents as i32,
-            s.entry.seg_gen,
-        ))
+        let exts = crate::guard::opt_slice(exts.cast(), (&*hdr).nextents as usize);
+        sift_rs_r3_sr_init(&mut *s.sr.get().cast(), &*s.index, exts, s.entry.seg_gen)
     }
 }
 pub(crate) unsafe fn sift_r3_sr_release(seg: &SiftColSegmentC) {
     // SAFETY: caller passes valid segment.
-    unsafe { sift_sr_release(seg.sr.get().cast()) };
+    unsafe { sift_sr_release(&mut *seg.sr.get().cast()) };
 }
 pub(crate) unsafe fn sift_r3_sr_read_ranges(seg: Segment<'_>, r: &[SiftSrRangeC]) -> Result<u64, sift_host::SiftError> {
     // SAFETY: caller passes valid segment and `n` ranges.
-    sift_pg_base::guard::host_out(0u64, |out, err| unsafe {
-        sift_rs_r3_sr_read_ranges(seg.sr.get().cast(), r.as_ptr().cast(), r.len() as c_int, out, err)
-    })
+    unsafe {
+        let r = crate::guard::opt_slice(r.as_ptr().cast(), r.len());
+        sift_rs_r3_sr_read_ranges(&mut *seg.sr.get().cast(), r)
+    }
 }
 pub(crate) fn sift_r3_format_error(index: &HostRel, fmt: c_int) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid index relation.

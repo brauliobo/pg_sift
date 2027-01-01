@@ -66,8 +66,8 @@ pub fn sift_f1_num_match(f: f64, wanted: i64) -> (i64, bool) {
 pub unsafe fn sift_f1_put_f8_int(s: &mut SiftF1SrcC, i: usize, n: usize, f: f64, member: Option<&mut SiftF1MemberC>) {
     unsafe {
         let typid = member.as_ref().map_or(s.r#in.col[i].typid, |m| m.typid);
-        let mut d = 0usize;
-        let kind = crate::host::sift_agg_json_float_int(typid, f, (&raw mut d).cast()) as c_int;
+        let (kind, d) = crate::host::sift_agg_json_float_int(typid, f);
+        let kind = kind as c_int;
         let w = n >> 6;
         let bit = 1u64 << (n & 63);
         match kind {
@@ -330,7 +330,7 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n:
             return Ok(false);
         }
         if mr.text {
-            *data.add(n) = SiftStrViewC::make(v.text.cast(), v.tlen);
+            *data.add(n) = SiftStrViewC::make(crate::guard::opt_slice(v.text.cast(), v.tlen as usize));
         } else if mr.typid == FLOAT8OID {
             ptr::write_unaligned(data.cast::<f64>().add(n), f64::from_bits(v.value as u64));
         } else {

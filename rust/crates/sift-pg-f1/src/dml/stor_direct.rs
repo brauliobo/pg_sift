@@ -119,24 +119,16 @@ pub(super) fn cseg_leaf_stats(col: i64, seg: Segment<'_>, acc: &mut SiftColLeafS
 }
 
 stor_fns! {
-    pub direct_stor_op(rel: &HostRel => rel.as_ptr()) -> u16 =>
-        host_out(0, |out, err| sift_rs_r3_meta_resolve_major(rel, out, err));
+    pub direct_stor_op(rel: &HostRel) -> u16 => sift_rs_r3_meta_resolve_major(rel);
     pub(super) check_step(
         check: Option<&mut sift_abi::handles::SiftCheck>, step: u64, context: &mut super::aux_bulk::TblVerifyRs<'_>,
         directory: bool,
     ) -> u64 => {
         let callback =
             if directory { super::aux_bulk::tv_step_dir_cb } else { super::aux_bulk::tv_step_seg_cb };
-        host_out(false, |out, err| {
-            sift_rs_r3_check_step(
-                check.map_or(ptr::null_mut(), |c| ptr::from_mut(c).cast()), step, callback,
-                ptr::from_mut(context).cast(), out, err,
-            )
-        })
-        .map(u64::from)
+        sift_rs_r3_check_step(check, step, callback, ptr::from_mut(context).cast()).map(u64::from)
     };
-    pub(super) extension_lock(relation: &HostRel => relation.as_ptr()) -> () =>
-        call_host(|eb| sift_rs_r3_extension_lock(relation.cast(), eb));
+    pub(super) extension_lock(relation: &HostRel) -> () => sift_rs_r3_extension_lock(relation);
     pub(super) colw_begin(
         format: i64, wt: &sift_abi::HostWriteTarget => ptr::from_ref(wt).cast_mut(), schema: &SiftColSchema,
         pol: &[crate::table::col::dict_ser::SiftCcPolicyC], parent: &HostMemCtx, seg_gen: u64,

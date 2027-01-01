@@ -302,17 +302,12 @@ pub(crate) fn cut_lock_try_rs(rel: &sift_abi::HostRel, mode: i64, nowait: bool) 
     }
 }
 pub(crate) fn f1s_lock_for_cut_rs(rel: &sift_abi::HostRel, nowait: bool) -> Result<(i32, i32, bool), SiftError> {
-    unsafe {
-        let m = cut_lock_mode(rel);
-        if m == PG_ACCESS_EXCLUSIVE_LOCK
-            && !rel_info(rel).file_is_new
-            && sift_maint_standby_info(ptr::null_mut(), ptr::null_mut())
-        {
-            return Ok((STORE_NO_LOCK as i32, 0, true));
-        }
-        let (got, waited) = cut_lock_try_rs(rel, m, nowait)?;
-        Ok((if got { m as i32 } else { STORE_NO_LOCK as i32 }, waited, false))
+    let m = cut_lock_mode(rel);
+    if m == PG_ACCESS_EXCLUSIVE_LOCK && !rel_info(rel).file_is_new && sift_maint_standby_info() {
+        return Ok((STORE_NO_LOCK as i32, 0, true));
     }
+    let (got, waited) = cut_lock_try_rs(rel, m, nowait)?;
+    Ok((if got { m as i32 } else { STORE_NO_LOCK as i32 }, waited, false))
 }
 pub(crate) fn f1s_cut_lock_rs(rel: &sift_abi::HostRel, mode: i32, nowait: bool) -> Result<(bool, i32), SiftError> {
     cut_lock_try_rs(rel, i64::from(mode), nowait)

@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
         }
         let (nsegs, segs) = {
             let d = &*dir;
-            (d.nsegs as usize, d.segs_ptr())
+            (d.nsegs as usize, d.segs().as_ptr())
         };
         let mut all = Vec::<CItemPointerData>::new();
         let mut rows = 0u64;

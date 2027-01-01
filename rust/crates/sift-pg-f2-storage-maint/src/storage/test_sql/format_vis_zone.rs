@@ -373,7 +373,9 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         if !dg.is_null() {
                             let mut dead = [0u64; F2T_DV_MASK_WORDS];
                             let mut nd = 0u16;
-                            crate::guard::call_host(|eb| sift_r3_dv_mask64(dg, snap, dead.as_mut_ptr(), &mut nd, eb))?;
+                            crate::guard::call_host(|eb| {
+                                sift_r3_dv_mask64(dg, snap.as_ref(), dead.as_mut_ptr(), &mut nd, eb)
+                            })?;
                             if nd > 0 {
                                 for w in 0..F2T_DV_MASK_WORDS {
                                     sel[w] &= !dead[w];

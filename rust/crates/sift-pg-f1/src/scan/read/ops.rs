@@ -3,6 +3,7 @@ use crate::core::enc::stored_bits;
 use crate::seg::segment::Segment;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::ffi::CItemPointerData;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_rs_col_read_idx(
     unit: &SiftColUnitC,
@@ -54,10 +55,7 @@ pub unsafe fn sift_rs_col_unit_dict_match<'a>(
             host_result!(cdict_match_try(dict, op, c, lut))?;
         } else {
             let code = if !(*d).look.is_null() {
-                crate::seg::dict_search_exports::look_find(
-                    &*(*d).look.cast(),
-                    opt_slice(c.as_str_ptr(), c.len as usize),
-                )?
+                crate::seg::dict_search_exports::look_find(&*(*d).look.cast(), c.str_bytes())?
             } else {
                 crate::table::col::dict::sift_cdict_find(d, c.v as *const c_char, c.len)
             };
@@ -104,7 +102,7 @@ pub unsafe fn sift_rs_col_read_text(
             !r.cu().seg.is_null() && !r.is_inline(col)? && cseg_dict_lazy(Segment::from_ref(&*r.cu().seg), col, m);
         let arena_ptr = r.src().arena;
         let arena = McxtRef::from_raw(arena_ptr);
-        let vo = alloc_zero_in_typed::<u64>(arena_ptr, m as usize + 1)?;
+        let vo = alloc_typed_in::<u64>(arena_ptr, m as usize + 1, true)?;
         let mut c = <SiftColVecC as FromZeros>::new_zeroed();
         let sel_arg = Some((opt_slice(sel.bits, sel.nwords as usize), sel.n, sel.count));
         r.read_sel(col, sel_arg, arena, lazy, &mut c)?;

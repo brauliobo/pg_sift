@@ -140,10 +140,10 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_jrnl_changed: |heap, index, stamp, snap, cap, heap_rows, out_keys, out_why| unsafe {
             crate::table::col_am::conn::sift_rs_jrnl_changed(crate::table::col_am::conn::SiftRsJrnlChangedArgs {
-                heap,
-                index,
+                heap: heap.as_ptr(),
+                index: index.as_ptr(),
                 stamp,
-                snap,
+                snap: snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
                 cap,
                 heap_rows,
                 out_keys,
@@ -242,11 +242,11 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
                                      out_inserted| unsafe {
             crate::table::col_am::router::sift_rs_col_route_aminsert(
                 crate::table::col_am::router::SiftRsColRouteAminsertArgs {
-                    index,
+                    index: index.as_ptr(),
                     values,
                     isnull,
                     heap_tid,
-                    heap,
+                    heap: heap.as_ptr(),
                     check_unique,
                     index_unchanged,
                     index_info,

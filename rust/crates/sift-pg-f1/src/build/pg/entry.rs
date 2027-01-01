@@ -85,7 +85,7 @@ impl F1IndexBuild {
         let is_conc = rii.0;
         unsafe {
             sift_rs_conn_auto(heap, index)?;
-            sift_rs_conn_route_check_parents(heap.as_ptr(), index.as_ptr(), 1)?;
+            sift_rs_conn_route_check_parents(heap, index, 1)?;
             sift_rs_conn_lifecycle(heap, index, false)?;
             sift_rs_scope_resolve(heap, index, false, if is_conc { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN })?;
             sift_rs_scope_precheck(

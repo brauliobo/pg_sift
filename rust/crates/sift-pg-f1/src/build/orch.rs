@@ -97,7 +97,7 @@ pub unsafe fn sift_rs_colb_copy_row(
                     let len = sv.len as usize;
                     let s = host_alloc(mcxt.as_ptr(), len.max(1), 1, false).cast::<u8>();
                     if len > 0 {
-                        sift_pg_base::guard::copy_opt(sv.as_str_ptr(), s, len);
+                        sift_pg_base::guard::copy_opt(sv.str_bytes().as_ptr(), s, len);
                     }
                     dr_vals[c].v = s as usize;
                 }
@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_colb_copy_row(
                                 let len = ev.len as usize;
                                 let s = host_alloc(mcxt.as_ptr(), len.max(1), 1, false).cast::<u8>();
                                 if len > 0 {
-                                    sift_pg_base::guard::copy_opt(ev.as_str_ptr(), s, len);
+                                    sift_pg_base::guard::copy_opt(ev.str_bytes().as_ptr(), s, len);
                                 }
                                 ev.v = s as usize;
                             }

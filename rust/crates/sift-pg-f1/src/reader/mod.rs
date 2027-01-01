@@ -9,7 +9,6 @@ use crate::abi::ws::{
     sift_rs_col_unit_keeps_except, sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_zone,
     srczone_preds_try,
 };
-use crate::common::alloc_zero_in_typed;
 use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_realloc;
@@ -36,6 +35,7 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 #[inline]
@@ -102,7 +102,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl<'cx>(
     unsafe {
         let mcxt = cx.as_ptr();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-        let r = &mut *alloc_zero_in_typed::<SiftF1IdxC>(mcxt, 1)?;
+        let r = &mut *alloc_typed_in::<SiftF1IdxC>(mcxt, 1, true)?;
         r.cxt = mcxt;
         r.heap = heap.as_ptr();
         r.index = index.as_ptr();
@@ -123,11 +123,11 @@ pub(crate) unsafe fn f1_idx_open_keys_impl<'cx>(
         col_scan_note_try(index, &mut *r.cs)?;
         r.lay = f1_idx_layout_impl(index)?.as_ptr();
         let n = (*r.lay).nleaves.max(1) as usize;
-        r.dict = alloc_zero_in_typed(mcxt, n)?;
-        r.buf = alloc_zero_in_typed(mcxt, n)?;
-        r.raw = alloc_zero_in_typed(mcxt, n)?;
-        r.wide = alloc_zero_in_typed(mcxt, n)?;
-        r.wgen = alloc_zero_in_typed(mcxt, n)?;
+        r.dict = alloc_typed_in(mcxt, n, true)?;
+        r.buf = alloc_typed_in(mcxt, n, true)?;
+        r.raw = alloc_typed_in(mcxt, n, true)?;
+        r.wide = alloc_typed_in(mcxt, n, true)?;
+        r.wgen = alloc_typed_in(mcxt, n, true)?;
         r.ugen = 1;
         sift_srcsel_init(&mut r.sel, cx, heap.oid());
         Ok(r)
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
             r.nzbuf = need;
             let bytes = (r.nzbuf as usize) * size_of::<SiftColPruneC>();
             r.zbuf = if r.zbuf.is_null() {
-                pg_alloc(r.cxt, bytes, 8, false)?.cast()
+                pg_alloc(r.cxt.as_ref(), bytes, 8, false)?.cast()
             } else {
                 pg_realloc(r.zbuf.cast(), bytes)?.cast()
             };

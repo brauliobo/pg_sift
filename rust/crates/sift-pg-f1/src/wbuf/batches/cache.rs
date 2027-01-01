@@ -81,7 +81,7 @@ fn set_new(
     unsafe {
         let cx = allocset_cache_try(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache write buffer batch set")?
             .as_ptr();
-        let s_ptr = pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? as *mut BatchSetC;
+        let s_ptr = pg_alloc(cx.as_ref(), size_of::<BatchSetC>(), 8, true)? as *mut BatchSetC;
         let loc = index.locator();
         let sr = &mut *s_ptr;
         sr.cx = cx;
@@ -130,7 +130,7 @@ fn stamp_new_dead(
             let bytes = (n as usize) * size_of::<u32>();
             let cx_p = cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
             st.dpos = if st.dpos.is_null() {
-                pg_alloc(cx_p, bytes, 8, false)?.cast()
+                pg_alloc(cx_p.as_ref(), bytes, 8, false)?.cast()
             } else {
                 pg_realloc(st.dpos.cast(), bytes)?.cast()
             };
@@ -265,7 +265,7 @@ fn cwbuf_batches_shared_impl(
     mcxt: Option<&HostMemCtx>,
     want_stamp: bool,
 ) -> Result<SharedBatchesOut, SiftError> {
-    let tmp_raw = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
+    let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer batches")?;
     unsafe {
         let s = {
             let _tmp = PgMemCtx::from_owned(tmp_raw);
@@ -370,8 +370,8 @@ fn cwbuf_batches_shared_impl(
         sr.used = crate::host::sift_cache_tick();
         let stamp = if want_stamp { set_stamp(sr) } else { 0 };
         let nb = sr.n.max(0) as usize;
-        let batches =
-            pg_alloc(mcxt_p, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
+        let batches = pg_alloc(mcxt_p.as_ref(), nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
+            as *mut *mut SiftColBatchC;
         if nb > 0 {
             sift_pg_base::guard::copy_opt(sr.b, batches, nb);
         }
@@ -429,7 +429,7 @@ fn cwbuf_batches_keys_ref(
             if let Some(k) = found_kr {
                 read_whole = k.spent + k.last >= k.recs;
             } else {
-                let tmp_raw = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer plan")?;
+                let tmp_raw = crate::common::allocset_create(None, c"sift col write buffer plan")?;
                 let _tmp = PgMemCtx::from_owned(tmp_raw);
                 let _old_mcxt = PgMcxtGuard::switch(tmp_raw);
                 let mut r = wbuf_open_impl(index, eref, schema, tmp_raw.as_ref())?;

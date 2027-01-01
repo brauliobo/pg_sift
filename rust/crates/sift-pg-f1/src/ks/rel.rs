@@ -8,6 +8,7 @@ use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::SIFT_KEYSTORE_META_FLAG;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::check_interrupts;
 const SIFT_PURGE_PAGE_EVENTS: usize = 1024;
 /// C-ABI `SiftDropStats` matching `src/col/ffi.h` (80 bytes).
 #[repr(C)]
@@ -45,8 +46,8 @@ const REL_VISIT_MERGE_DROPS: i32 = 13;
 const REL_VISIT_CLEAN_HEAPS: i32 = 14;
 const REL_VISIT_NEW_DROPS: i32 = 15;
 use crate::col::ks::{
-    sift_ks_check_interrupts_try, sift_ks_collect_all_drop_heaps_try, sift_ks_current_subxid, sift_ks_drop_file_close,
-    sift_ks_drop_file_open_try, sift_ks_drop_file_read_try, sift_ks_drop_file_write_try, sift_ks_drop_page_events,
+    sift_ks_collect_all_drop_heaps_try, sift_ks_current_subxid, sift_ks_drop_file_close, sift_ks_drop_file_open_try,
+    sift_ks_drop_file_read_try, sift_ks_drop_file_write_try, sift_ks_drop_page_events,
     sift_ks_drop_unused_for_heap_try, sift_ks_ensure_one_try, sift_ks_find_try, sift_ks_finish_drops_begin_try,
     sift_ks_finish_drops_end_try, sift_ks_follow_names_try, sift_ks_follow_owner_try, sift_ks_init_store_if_exists_try,
     sift_ks_is_subxact_xid_current, sift_ks_note_drop_xid_try, sift_ks_recovery_in_progress,
@@ -152,7 +153,7 @@ fn merge_pair(set: &mut DropSet, src: i32, start: u64, mid: u64, end: u64) -> Re
             let take_left =
                 !have_right || (have_left && set.keys[left.base_off + left.at] <= set.keys[right.base_off + right.at]);
             if set.n == width {
-                host_result!(sift_ks_check_interrupts_try())?;
+                check_interrupts()?;
                 set.write_page()?;
             }
             let val = if take_left {
@@ -309,7 +310,7 @@ pub fn sift_rs_ks_find(heapoid: u32, attno: i16) -> Result<u32, sift_host::SiftE
     Ok(out)
 }
 pub fn sift_rs_ks_finish_layout(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_ks_rel_finish_layout_try(rel.as_ptr(), SIFT_KEYSTORE_META_FLAG)) }
+    unsafe { host_result!(sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG)) }
 }
 pub unsafe fn sift_rs_ks_ensure_all(needs: &[CKeystoreNeed], index: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {

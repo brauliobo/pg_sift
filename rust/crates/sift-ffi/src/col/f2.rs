@@ -223,10 +223,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_rs_fsst_chunk_range: crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_range,
     #[cfg(feature = "host-pg")]
-    part_flags: crate::f2::storage::granule::part::part_flags,
-    #[cfg(feature = "host-pg")]
-    part_remote: crate::f2::storage::part::base::part_remote,
-    #[cfg(feature = "host-pg")]
     sift_r3_lazy_granule_load: crate::f2::storage::granule::part::read_exports::sift_r3_lazy_granule_load,
     #[cfg(feature = "host-pg")]
     sift_r3_lazy_granule_load_framed: |rel, lg, chunks, n, rows, nrows, sparse_decodes, out| unsafe {
@@ -292,10 +288,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_rs_promo_literal: crate::f2::storage::granule::promo::sift_rs_promo_literal,
     #[cfg(feature = "host-pg")]
-    sift_rs_granule_assemble_buf: crate::f2::storage::granule::put::sift_rs_granule_assemble_buf,
-    #[cfg(feature = "host-pg")]
-    sift_rs_granule_chunk_put_buf: crate::f2::storage::granule::put::sift_rs_granule_chunk_put_buf,
-    #[cfg(feature = "host-pg")]
     sift_rs_granule_encode: crate::f2::storage::granule::put::sift_rs_granule_encode,
     #[cfg(feature = "host-pg")]
     sift_rs_granule_encode_buf: crate::f2::storage::granule::put::sift_rs_granule_encode_buf,
@@ -351,8 +343,6 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     sift_r3_pin_dv_granule: crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule,
     #[cfg(feature = "host-pg")]
     sift_part_page_block: crate::f2::storage::part::base::api::sift_part_page_block,
-    #[cfg(feature = "host-pg")]
-    sift_part_section: crate::f2::storage::part::base::api::sift_part_section,
     #[cfg(feature = "host-pg")]
     sift_part_slice_ranges: crate::f2::storage::part::base::api::sift_part_slice_ranges,
     #[cfg(feature = "host-pg")]

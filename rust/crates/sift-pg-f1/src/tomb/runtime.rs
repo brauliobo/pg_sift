@@ -1,6 +1,6 @@
 use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
-use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::{corrupt_other_err, pg_free};
+use crate::common::corrupt_other_err;
+use crate::common::pg_alloc_aligned;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::store::host::{InspectRuntime, StoreTomb, hash_destroy};
 use crate::store::ops::CSiftDirSnapshot;
@@ -25,6 +25,7 @@ use sift_maint::tomb::{
 use sift_maint::tomb_alg::{
     drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort, tomb_run_in_range,
 };
+use sift_pg_base::guard::free_opt;
 use sift_pg_base::guard::write_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg_leaf;
@@ -127,7 +128,7 @@ fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
     let cx = unsafe { McxtRef::from_raw(t.cxt) };
     let runs = unsafe { t.runs.make(cx) }?;
     runs.entries.add(t.ents.entries())?;
-    unsafe { pg_free(t.ents.ptr) };
+    unsafe { free_opt(t.ents.ptr) };
     t.ents = TombArray::default();
     if !t.hotm.is_null() {
         // SAFETY: the table of the log is live.
@@ -360,8 +361,8 @@ impl CSiftTombLog {
             if total > self.caprun as usize {
                 let count = u32::try_from(total).map_err(|_| SiftError::invariant("too many tombstones"))?;
                 let cap = grow_cap(0, count.saturating_mul(2), 8);
-                let buf = pg_alloc(self.cxt, cap as usize * size_of::<CSiftTomb>(), false)?;
-                pg_free(self.run);
+                let buf = pg_alloc_aligned(self.cxt.as_ref(), cap as usize * size_of::<CSiftTomb>(), 8, false)?;
+                free_opt(self.run);
                 self.run = buf.cast();
                 self.caprun = cap;
             }

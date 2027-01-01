@@ -1,7 +1,7 @@
 use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, SIFT_COL_MAX_COLS};
 use crate::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
-use crate::col::pg_prim::{sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current};
+use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::conn::pg::dispatch::{
     conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs, conn_probe_key_rs, conn_probe_open_rs,
     conn_probe_reads_rs, conn_scan_pairs_rs, conn_slot_code_rs, sift_conn_rows_of,
@@ -9,13 +9,15 @@ use crate::conn::pg::dispatch::{
 use crate::leaf::pg;
 use crate::scope::SiftScopePairC;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::col::SIFT_COLD_DERIVED;
 use sift_abi::handles::SiftScopeSpec;
 use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::externs::index_close;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::index_open;
 use std::ffi::CString;
 #[repr(C)]
 struct SiftScopeSpecsC {
@@ -52,11 +54,10 @@ impl SiftScopeSpecsC {
 }
 fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
     unsafe {
-        let rel =
-            crate::common::host_out(ptr::null_mut(), |out, err| sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, out, err))?;
+        let rel = guard(|| index_open(bt, ACCESS_SHARE_LOCK))?;
         let (_, kq) = crate::leaf::helpers::index_attribute(&*rel, 0);
         let first_att = kq.1 as i16;
-        sift_cpg_index_close(rel, NO_LOCK);
+        index_close(rel, NO_LOCK);
         Ok(first_att == att)
     }
 }

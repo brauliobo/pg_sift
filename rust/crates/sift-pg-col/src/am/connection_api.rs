@@ -2,7 +2,7 @@ use crate::am::index_api::sift_col_is_index;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_rel_info, option_text, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_nblocks, sift_r3_raise_err_try,
+    sift_r3_raise_err_try,
 };
 use crate::am::sql::conn_fill_none_try;
 use crate::am::tramps::{CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART};
@@ -12,6 +12,7 @@ use crate::host::table::{
     sift_rs_conn_route_alter, sift_rs_conn_route_check_parents,
 };
 use crate::leaves::access;
+use crate::pg_prim::sift_cpg_palloc;
 use crate::scope::decl::sift_rs_scope_alter;
 use crate::scope::make::sift_rs_scope_journal_alter;
 use crate::track::hear::sift_rs_col_open_heap_briefly;
@@ -27,12 +28,15 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork;
 use sift_pg_core::codec_policy::{SiftCcPolicy, sift_cc_policy_for_columns};
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
 use sift_pg_core::sys::shm::col_track::{CColTrackEntry, sift_rs_col_track_get};
+use sift_pg_sys::pg::pfree;
 pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut sift_abi::HostRel, idx: *mut HostRel, m: u16) {
-    unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_conn_route_check_parents(h, idx, m)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_conn_route_check_parents(&*h, &*idx, m)) };
 }
 pub unsafe extern "C" fn sift_conn_fill_none(idx: *mut HostRel, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe { sift_pg_base::pg::frame::pg_result(idx, || conn_fill_none_try(&*idx, &*fcinfo)) };
@@ -65,20 +69,11 @@ pub unsafe extern "C" fn sift_col_parse_compression(
             let dst = if !policies.is_null() {
                 policies
             } else {
-                host_out(ptr::null_mut(), |o, eb| {
-                    sift_cpg_palloc(
-                        sift_cpg_mcxt_current().cast(),
-                        core::mem::size_of::<SiftCcPolicy>() * (n.max(1) as usize),
-                        false,
-                        o,
-                        eb,
-                    )
-                })?
-                .cast()
+                sift_cpg_palloc(None, core::mem::size_of::<SiftCcPolicy>() * (n.max(1) as usize), false)?.cast()
             };
             let err_str = sift_cc_policy_for_columns(opt, names.cast(), n, dst, ptr::null_mut());
             if policies.is_null() {
-                sift_cpg_pfree(dst.cast());
+                pfree(dst.cast());
             }
             if !err_str.is_null() {
                 return host_result!(sift_rs_col_option_error(c"compression".as_ptr(), opt, err_str));
@@ -118,7 +113,7 @@ pub unsafe fn sift_col_alter_check(index: &HostRel, before: usize) {
     }
     unsafe {
         pg_result(index.as_ptr(), || {
-            let nblks = host_out(0u32, |o, eb| sift_cpg_rel_nblocks(index.as_ptr(), o, eb))?;
+            let nblks = guard(|| RelationGetNumberOfBlocksInFork(index.as_ptr(), 0))?;
             let ops = cm_col_ops(index)?;
             if nblks == 0 {
                 return host_result!(access::sift_cm_reconcile((ops as *mut u8).cast(), index.as_ptr().cast(),));
@@ -136,14 +131,14 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
             host_result!(access::sift_cm_reconcile((ops as *mut u8).cast(), index.cast()))?;
             let heap =
                 sift_rs_col_open_heap_briefly(&*index, ACCESS_SHARE_LOCK, c"resolve its connections and scopes")?;
-            host_result!(sift_rs_conn_route_alter(heap.as_ptr(), index))?;
+            host_result!(sift_rs_conn_route_alter(&heap, &*index))?;
             sift_rs_scope_alter(&heap, &*index)?;
             host_result!(access::sift_cm_alter_base(index.cast(), heap.as_ptr().cast()))?;
             drop(heap);
             let info = cm_rel_info(index);
             let mut rel = info.cache;
             if rel.is_null() {
-                rel = host_out(ptr::null_mut(), |o, eb| sift_rs_col_build_rel(index, info.index_context, o, eb))?;
+                rel = host_out(ptr::null_mut(), |o, eb| sift_rs_col_build_rel(&*index, &*info.index_context, o, eb))?;
                 access::sift_cm_set_cache(index.cast(), rel);
             }
             if (*(rel.cast::<CSiftColRel>())).stale {
@@ -234,7 +229,13 @@ pub unsafe fn col_track_entry_try(trigger: u32) -> Result<*mut CColTrackEntry, S
             }
             if e.cx.is_null() {
                 e.cx = host_out(ptr::null_mut(), |o, eb| {
-                    sift_cpg_mcxt_create(served_cx.cast(), c"sift_col track trigger".as_ptr(), true, o, eb)
+                    sift_cpg_mcxt_create(
+                        served_cx.cast::<sift_abi::HostMemCtx>().as_ref(),
+                        c"sift_col track trigger".as_ptr(),
+                        true,
+                        o,
+                        eb,
+                    )
                 })?;
             }
         }

@@ -1,7 +1,7 @@
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_pfree};
-use crate::common::host_out;
+use crate::col::pg_prim::sift_cpg_mcxt_current;
+use crate::col::pg_prim::text_datum_bytes;
 use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::maint::inspect_orch::{SiftIndexStatsC, sift_rs_maint_stats_scan};
@@ -31,14 +31,13 @@ use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-use std::ffi::CString;
 static WORKER_WORKED: AtomicBool = AtomicBool::new(false);
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE};
 use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
 use crate::bm25::pg_b::maint::SIFT_STEP_FAILED;
 use crate::consts::{SIFT_SEG_ROOTS, SIFT_SEG_XPENDING, SIFT_STEP_IDLE};
 fn text(value: &[u8]) -> Result<usize, SiftError> {
-    host_out(0, |out, err| unsafe { sift_cpg_cstr_to_text(value.as_ptr().cast(), value.len() as c_int, out, err) })
+    text_datum_bytes(value)
 }
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
@@ -372,6 +371,5 @@ pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftE
             }
         }
     }
-    let _ = (CString::default, sift_cpg_pfree);
     Ok(r)
 }

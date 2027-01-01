@@ -71,7 +71,7 @@ host_group! { sys: SysHost {
     );
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_shred_create_for(
-        mcxt: *mut HostMemCtx,
+        mcxt: &HostMemCtx,
         desc: *const c_void,
         natts: i32,
         paths: *const c_char,
@@ -91,7 +91,7 @@ host_group! { sys: SysHost {
         isnull: *const bool,
         row: *mut sift_pg_core::sys::root::col::abi::SiftColRow,
         first: *const i32,
-        mcxt: *mut HostMemCtx,
+        mcxt: &HostMemCtx,
         rc: *mut c_void
     ) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
@@ -130,7 +130,7 @@ host_group! { sys: SysHost {
     ) -> *mut c_char;
     #[cfg(feature = "host-pg")]
     raw sift_names_renamed_options(
-        index: *mut sift_abi::HostRel,
+        index: &sift_abi::HostRel,
         c: *const crate::host::types::SiftNameChange
     ) -> *mut sift_abi::PgList;
     #[cfg(feature = "host-pg")]

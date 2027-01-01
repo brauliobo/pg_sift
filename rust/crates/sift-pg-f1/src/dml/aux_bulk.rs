@@ -37,6 +37,7 @@ use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLTAG_JNULL};
 use sift_abi::handles::SiftCheck;
 use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CErrCtx;
 use sift_table_f1::wbuf::{page_nrows, path_zones_key};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -93,22 +94,22 @@ pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::Host
         let mut tv = TblVerifyRs { rel, segs: Vec::new(), cur_seg: CSiftSegEntry::default(), live: 0 };
         let ts = crate::table::f2::pg::transaction_snapshot()?;
         let sn = crate::table::f2::pg::register_snapshot(ts.cast())?;
-        let mut errctx = [0u64; 25];
+        let mut errctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
         let relid = crate::table::leaf::rel_id(rel);
-        sift_errctx_push_diagnostic(errctx.as_mut_ptr().cast(), relid);
+        sift_errctx_push_diagnostic(&mut errctx, relid);
         let res: Result<(), SiftError> = (|| {
             let ok = crate::dml::stor_direct::check_step(ck.as_deref_mut(), SIFT_CHECK_WHOLE, &mut tv, true)? != 0;
             if ok {
                 let n = tv.segs.len();
                 for i in 0..n {
                     tv.cur_seg = tv.segs[i];
-                    crate::table::f2::pg::err_segment(&mut *errctx.as_mut_ptr().cast(), tv.cur_seg.generation);
+                    crate::table::f2::pg::err_segment(&mut *ptr::from_mut(&mut errctx).cast(), tv.cur_seg.generation);
                     crate::dml::stor_direct::check_step(ck.as_deref_mut(), tv.cur_seg.generation, &mut tv, false)?;
                 }
             }
             Ok(())
         })();
-        sift_errctx_pop(errctx.as_mut_ptr().cast());
+        sift_errctx_pop(&mut errctx);
         let _ = crate::table::f2::pg::unregister_snapshot(sn.cast());
         res?;
         Ok(tv.live)
@@ -520,9 +521,10 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: &sift_abi::HostCallInfo,
             crate::table::f2::pg::check_write(c"sift.table_maintain()".as_ptr().cast_mut())?;
             if crate::table::f2::pg::try_lock_relation(relid, SHARE_UPDATE_EXCLUSIVE_LOCK)? {
                 let rel = crate::table::f2::pg::try_open_table(relid, NO_LOCK)?;
-                if rel.is_null() {
+                let Some(rel_ref) = rel.as_ref() else {
                     crate::table::f2::pg::missing_relation(relid)?;
-                }
+                    return Err(SiftError::invariant("missing relation"));
+                };
                 let mres: Result<(), SiftError> = (|| {
                     crate::table::f2::pg::require_table(rel)?;
                     if (crate::table::f2::pg::check_acl(relid, ACL_MAINTAIN as u32)? as u64) != ACLCHECK_OK {
@@ -530,7 +532,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: &sift_abi::HostCallInfo,
                         let rname = crate::table::f2::leaf_fast::relation_cname(&*rel).as_ptr();
                         crate::table::f2::pg::acl_error(rname.cast(), relid, rk as i8, 1)?;
                     }
-                    maintain_rs(&*rel, false, true, &mut r)
+                    maintain_rs(rel_ref, false, true, &mut r)
                 })();
                 let _ = crate::table::f2::pg::close_table(rel, NO_LOCK);
                 mres?;

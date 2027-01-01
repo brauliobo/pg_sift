@@ -4,7 +4,6 @@ use crate::abi::ws::{
 };
 
 use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::pg_free;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::guard::call_host;
@@ -23,6 +22,7 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_host::SiftError;
+use sift_pg_base::guard::free_opt;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{RelFields, borrow::PgRef};
 use sift_pg_col::settings::SIFT_COL_HF_BLOCK_HITS;
@@ -112,12 +112,13 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             { (src.storage().as_ptr(), src.mcxt, src.schema, src.dir, src.nwtok >= 0) };
         let (nsegs, dirver, segs) = {
             let d = &*dir;
-            (d.nsegs as usize, d.version, d.segs_ptr())
+            (d.nsegs as usize, d.version, d.segs().as_ptr())
         };
         let mut wtok: *mut SiftCWbufTokenC = ptr::null_mut();
         let mut nwtok: c_int = 0;
         if own {
-            wtok = pg_alloc(mcxt, nsegs.max(1) * size_of::<SiftCWbufTokenC>(), 8, true)? as *mut SiftCWbufTokenC;
+            wtok =
+                pg_alloc(mcxt.as_ref(), nsegs.max(1) * size_of::<SiftCWbufTokenC>(), 8, true)? as *mut SiftCWbufTokenC;
             src.wtok = wtok;
             src.nwtok = 0;
         }
@@ -238,8 +239,8 @@ pub use self::scan_load_mem_impl as sift_rs_scan_load_mem;
 fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
     unsafe {
         let (mcxt, hfgen, old_ptr) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);
-        let c_ptr = pg_alloc(mcxt, size_of::<ColHfBlocksC>(), 8, true)? as *mut ColHfBlocksC;
-        let e_ptr = pg_alloc(mcxt, (cap as usize) * size_of::<ColHfBlockC>(), 8, true)? as *mut ColHfBlockC;
+        let c_ptr = pg_alloc(mcxt.as_ref(), size_of::<ColHfBlocksC>(), 8, true)? as *mut ColHfBlocksC;
+        let e_ptr = pg_alloc(mcxt.as_ref(), (cap as usize) * size_of::<ColHfBlockC>(), 8, true)? as *mut ColHfBlockC;
         let c = &mut *c_ptr;
         c.hf_gen = hfgen;
         c.cap = cap;
@@ -262,9 +263,9 @@ fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
                     }
                 }
             }
-            pg_free(old.seen);
-            pg_free(old.e);
-            pg_free(old_ptr);
+            free_opt(old.seen);
+            free_opt(old.e);
+            free_opt(old_ptr);
         }
         sp.hfblocks = c_ptr.cast();
         Ok(())
@@ -285,10 +286,10 @@ unsafe fn col_hf_block(sp: &mut SiftColSourceC, blk: u32) -> Result<Option<usize
         let word = blk / 64;
         if word >= cr.nseen {
             let n = (word + 1).max(cr.nseen * 2);
-            let s = pg_alloc(mcxt, (n as usize) * size_of::<u64>(), 8, true)? as *mut u64;
+            let s = pg_alloc(mcxt.as_ref(), (n as usize) * size_of::<u64>(), 8, true)? as *mut u64;
             if cr.nseen > 0 {
                 sift_pg_base::guard::copy_opt(cr.seen, s, cr.nseen as usize);
-                pg_free(cr.seen);
+                free_opt(cr.seen);
             }
             cr.seen = s;
             cr.nseen = n;

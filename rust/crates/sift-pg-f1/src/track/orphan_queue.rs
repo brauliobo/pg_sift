@@ -1,5 +1,4 @@
 use super::transaction_hooks::*;
-use crate::col::pg_prim::sift_cpg_now_ts;
 use crate::col::track::swap::{sift_rs_col_track_function, sift_rs_col_track_trigger_index};
 use crate::leaf::pg;
 use crate::track::{INVALID_OID, TrackTriggerC, oid_is_valid, xid_is_valid};
@@ -9,6 +8,7 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::externs::GetCurrentTimestamp;
 
 /// The orphan table in shared memory.
 #[derive(Clone, Copy)]
@@ -143,7 +143,7 @@ pub(super) fn drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
             return Ok(());
         };
         let valid_xid = xid_is_valid(xid);
-        let now = sift_cpg_now_ts();
+        let now = GetCurrentTimestamp();
         let nap_us = i64::from(sift_r3_trk_naptime_ms()) * 1000;
         let (mut bail, mut need_spawn, mut wake_procno) = (false, true, 0i32);
         let slot = {
@@ -325,7 +325,7 @@ pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSl
         }
         pg::run(|eb| pg::raw::shm_register_before_exit(eb))?;
         let handle = if let Some(s_shm) = shm {
-            let now = sift_cpg_now_ts();
+            let now = GetCurrentTimestamp();
             let mut table = s_shm.lock();
             table.claim(mydb, now).map(|slot| {
                 let idx = slot.as_ptr().offset_from((*s_shm.0.as_ptr()).slots.as_ptr()) as i64;

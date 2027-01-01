@@ -300,7 +300,7 @@ impl Scratch {
     /// # Safety
     /// `parent` is a live context that outlives the value.
     pub(crate) unsafe fn new(parent: *mut HostMemCtx, name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
-        crate::common::allocset_create(parent, name).map(Self)
+        crate::common::allocset_create(unsafe { parent.as_ref() }, name).map(Self)
     }
     pub(crate) fn reset(&mut self) -> Result<(), SiftError> {
         unsafe { host_mcxt_reset(self.0) }
@@ -399,7 +399,7 @@ impl VectorBatch {
             (false, Some(Value::Int(value))) => self.ints[row] = value,
             (false, _) => self.ints[row] = 0,
             (true, Some(Value::Text(text))) => {
-                self.texts[row] = unsafe { SiftStrViewC::make(text.as_ptr(), text.len() as u32) };
+                self.texts[row] = SiftStrViewC::make(text);
             }
             (true, _) => self.texts[row] = SiftStrViewC::default(),
         }

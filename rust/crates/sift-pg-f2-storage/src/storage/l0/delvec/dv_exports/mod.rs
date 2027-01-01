@@ -137,13 +137,14 @@ pub unsafe fn sift_r3_dv_row_deleted(
 }
 pub unsafe fn sift_r3_dv_mask64(
     g: *const CDvGran,
-    snap: *mut HostSnap,
+    snap: Option<&HostSnap>,
     words128: *mut u64,
     out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
+            let snap = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
             sift_pg_base::guard::opt_slice_mut(words128, SIFT_DV_MASK_WORDS)
                 .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             if !snap.is_null() && *snap.cast::<c_int>() == SNAPSHOT_ANY {

@@ -42,16 +42,17 @@ fn read_stamp(stamp: CSiftConnStamp, snap_xmin: u32) -> CSiftConnStamp {
     }
     from
 }
-pub unsafe fn sift_rs_jrnl_on(index: *mut HostRel, out: *mut bool) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_jrnl_on(index: &HostRel, out: *mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let on = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_conn_jrnl_on_try(index, output, eb))?;
+        let on =
+            sift_pg_base::guard::host_out(false, |output, eb| sift_r3_conn_jrnl_on_try(index.as_ptr(), output, eb))?;
         *out = on;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_jrnl_covers_rows(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -73,45 +74,59 @@ pub unsafe fn sift_rs_jrnl_covers_rows(
     }
 }
 pub unsafe fn sift_rs_jrnl_take(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
+    heap: &HostRel,
+    index: &HostRel,
+    snap: Option<&sift_abi::HostSnap>,
     stamp: *mut CSiftConnStamp,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
-            sift_r3_conn_jrnl_take_try(heap, index, snap, stamp.cast(), output, eb)
+            sift_r3_conn_jrnl_take_try(
+                heap.as_ptr(),
+                index.as_ptr(),
+                snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+                stamp.cast(),
+                output,
+                eb,
+            )
         })?;
         *out_why = why;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_jrnl_vouches(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
-            sift_r3_conn_jrnl_vouches_try(heap, index, stamp.cast(), snap, output, eb)
+            sift_r3_conn_jrnl_vouches_try(
+                heap.as_ptr(),
+                index.as_ptr(),
+                stamp.cast(),
+                snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+                output,
+                eb,
+            )
         })?;
         *out_why = why;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_scope_journal_read_stamp(
-    rel: *mut HostRel,
+    rel: &HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     out: *mut CSiftConnStamp,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let is_f1_index = sift_r3_conn_rel_is_f1_index_try(&*rel)?;
         let s = *stamp;
-        let xmin = sift_r3_conn_snap_xmin(snap.as_ref());
+        let xmin = sift_r3_conn_snap_xmin(snap);
         let res = scope_journal_read_stamp(
             is_f1_index,
             if is_f1_index { FormatMajor::F1 } else { FormatMajor::F2 },
@@ -123,16 +138,22 @@ pub unsafe fn sift_rs_scope_journal_read_stamp(
     }
 }
 pub unsafe fn sift_rs_jrnl_inserted_rows(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     out_rows: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let from = read_stamp(*stamp, sift_r3_conn_snap_xmin(snap.as_ref()));
+        let from = read_stamp(*stamp, sift_r3_conn_snap_xmin(snap));
         let rows = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_r3_conn_jrnl_inserted_rows_try(heap, index, core::ptr::from_ref(&from).cast(), output, eb)
+            sift_r3_conn_jrnl_inserted_rows_try(
+                heap.as_ptr(),
+                index.as_ptr(),
+                core::ptr::from_ref(&from).cast(),
+                output,
+                eb,
+            )
         })?;
         *out_rows = rows;
         Ok(())
@@ -167,10 +188,10 @@ pub unsafe fn sift_rs_jrnl_changed(
     }
 }
 pub unsafe fn sift_rs_jrnl_unchanged(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     out_ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -178,7 +199,7 @@ pub unsafe fn sift_rs_jrnl_unchanged(
             *out_ok = true;
             return Ok(());
         }
-        *out_ok = sift_r3_conn_jrnl_unchanged_try(&*heap, &*index, &*stamp, snap.as_ref())?;
+        *out_ok = sift_r3_conn_jrnl_unchanged_try(&*heap, &*index, &*stamp, snap)?;
         Ok(())
     }
 }
@@ -219,14 +240,14 @@ fn serving_index_impl(parent: &HostRel, key: i16, want_major: u16) -> Result<u32
                     accepts_auto_key: c.accepts_auto_key,
                 });
             }
-            sift_cpg_pfree(raw.cast());
+            pfree(raw.cast());
         }
         let want = if want_major == 0 { None } else { FormatMajor::from_u16(want_major).ok() };
         Ok(select_serving_index(&cands, HostAttrNum(key), want).map_or(INVALID_OID, |(oid, _)| oid.0))
     }
 }
 pub unsafe fn sift_rs_conn_serving_index(
-    parent: *mut sift_abi::HostRel,
+    parent: &sift_abi::HostRel,
     key: i16,
     want_major: u16,
     out_oid: *mut u32,
@@ -342,8 +363,8 @@ fn route_parent_impl(
     }
 }
 pub unsafe fn sift_rs_conn_parents(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     specs: *const CSiftConnSpecs,
     out: *mut CSiftConnParent,
     out_n: *mut c_int,
@@ -374,8 +395,8 @@ pub unsafe fn sift_rs_conn_parents(
     }
 }
 pub unsafe fn sift_rs_conn_route_serving(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     spec: *const CSiftConnSpec,
     parent_out: *mut *mut c_void,
     out_oid: *mut u32,
@@ -423,8 +444,8 @@ fn any_parent_check(
     }
 }
 pub unsafe fn sift_rs_conn_route_format1(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     out_f1: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -440,21 +461,20 @@ pub unsafe fn sift_rs_conn_route_format1(
     }
 }
 pub unsafe fn sift_rs_conn_route_check_parents(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     major: u16,
 ) -> Result<(), sift_host::SiftError> {
-    let (heap, index) = unsafe { (&*heap, &*index) };
     let _ = any_parent_check(heap, index, major, false)?;
     Ok(())
 }
-pub unsafe fn sift_rs_conn_route_alter(heap: *mut HostRel, index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_conn_route_alter(heap: &HostRel, index: &HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let major = sift_r3_conn_format_major_try(&*index)?;
             let _ = any_parent_check(&*heap, &*index, major, false)?;
-            host_result!(sift_r3_conn_journal_alter_try(heap, index))
+            host_result!(sift_r3_conn_journal_alter_try(heap.as_ptr(), index.as_ptr()))
         })
     }
 }
-use crate::types::sift_cpg_pfree;
+use sift_pg_sys::pg::pfree;

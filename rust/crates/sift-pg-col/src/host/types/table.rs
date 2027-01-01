@@ -213,9 +213,12 @@ pub struct SiftColValueC {
 }
 sift_pg_base::from_zeros!(SiftColValueC);
 impl SiftColValueC {
+    /// # Safety
+    /// A string value: `v` is zero or the address of `len` live bytes.
     #[inline]
-    pub fn as_str_ptr(&self) -> *const u8 {
-        self.v as *const u8
+    pub unsafe fn str_bytes(&self) -> &[u8] {
+        // SAFETY: the caller upholds the contract.
+        unsafe { sift_pg_base::guard::opt_slice(self.v as *const u8, self.len as usize) }
     }
 }
 /// C-ABI mirror of `SiftCDictLook` in `src/col/api/predicate.h`.

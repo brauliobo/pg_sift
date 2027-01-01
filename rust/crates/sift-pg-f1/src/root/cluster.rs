@@ -35,15 +35,7 @@ fn leaf_clustering_impl(segs: &[Segment<'_>], c: c_int, units: i64, width: f64) 
                 }
             }
         }
-        let mut out = SiftLeafClustC::default();
-        crate::host::sift_col_leaf_clustering(
-            za.as_mut_ptr().cast(),
-            za.len() as i64,
-            nbad,
-            width,
-            (&raw mut out).cast(),
-        );
-        Ok(out)
+        Ok(crate::host::sift_col_leaf_clustering(&mut za, nbad, width))
     }
 }
 fn leaf_rows_per_value_impl(index: &HostRel, attno: i16, rows: f64) -> Result<f64, SiftError> {

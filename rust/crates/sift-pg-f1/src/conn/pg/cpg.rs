@@ -55,9 +55,7 @@ pub(crate) fn parent_relations(
     }
     let mut refs = [CSiftConnParent { table: 0, index: 0, spec: ptr::null() }; 8];
     let mut n = 0i32;
-    unsafe {
-        sift_rs_conn_parents(heap.as_ptr(), index.as_ptr(), ptr::from_ref(specs).cast(), refs.as_mut_ptr(), &mut n)?
-    };
+    unsafe { sift_rs_conn_parents(heap, index, ptr::from_ref(specs).cast(), refs.as_mut_ptr(), &mut n)? };
     let cnt = n.max(0) as usize;
     Ok((refs[..cnt].iter().map(|r| r.table).collect(), refs[..cnt].iter().map(|r| r.index).collect()))
 }
@@ -167,9 +165,7 @@ pub(crate) fn connection_keys(
     }
     let mut parent = ptr::null_mut();
     let mut srv = 0u32;
-    let r = unsafe {
-        sift_rs_conn_route_serving(heap.as_ptr(), index.as_ptr(), ptr::from_ref(s).cast(), &mut parent, &mut srv)
-    };
+    let r = unsafe { sift_rs_conn_route_serving(heap, index, ptr::from_ref(s).cast(), &mut parent, &mut srv) };
     drop(unsafe { OpenRel::from_open(parent.cast()) });
     r?;
     Ok(Some((found_col, srv)))
@@ -252,7 +248,7 @@ pub(crate) fn inspect_foreign_key(
                 why = Some("the referenced column is not an int2, int4 or int8");
             } else {
                 check_host_st(
-                    unsafe { sift_rs_conn_serving_index(parent.as_ptr(), key, rfm.u32s_0 as u16, &mut srv, &mut eb2) },
+                    unsafe { sift_rs_conn_serving_index(&parent, key, rfm.u32s_0 as u16, &mut srv, &mut eb2) },
                     &eb2,
                 )?;
                 if srv == 0 {

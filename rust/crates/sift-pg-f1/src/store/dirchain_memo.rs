@@ -71,7 +71,7 @@ pub(crate) fn memo_keep(
     let loc = rel_locator_ref(index);
     sift_dirchain_memo_drop(index);
     let bytes = memo_bytes(chain.segs.len(), chain.leaves.len(), chain.inner.len(), chain.blocks.len());
-    if !crate::common::cache_room(bytes)? {
+    if !crate::host::sift_rs_r3_cache_room(bytes)? {
         return Ok(());
     }
     let tick = sift_cache_tick();

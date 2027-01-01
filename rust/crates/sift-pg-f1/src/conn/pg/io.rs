@@ -85,8 +85,7 @@ fn journal_word(typid: u32, d: usize, member: bool) -> Option<i64> {
         if member && sift_keymap_type(typid) {
             return Some(sift_member_hash(typid, d) as i64);
         }
-        let mut out = 0i64;
-        if sift_col_int_datum(typid, d, &mut out) { Some(out) } else { None }
+        sift_col_int_datum(typid, d)
     }
 }
 fn journal_record(
@@ -208,7 +207,7 @@ pub(crate) fn check_key(heap: &HostRel, index: &HostRel) -> Result<(), SiftError
         if typid != INT2OID
             && typid != INT4OID
             && typid != INT8OID
-            && !(ctid && sift_keymap_column_refusal(typid, coll).is_null())
+            && !(ctid && sift_keymap_column_refusal(typid, coll).is_none())
         {
             return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
@@ -257,7 +256,7 @@ fn is_consumer_edge_impl(e: &SiftDependEdgeC, parent_heap: u32) -> bool {
         if ram.try_call().is_err() {
             return false;
         }
-        let cat = &*sift_catalog();
+        let cat = sift_catalog();
         let am = ram.u32s_1;
         if am != cat.col_am && am != cat.scope_am && am != cat.preagg_am {
             return false;
