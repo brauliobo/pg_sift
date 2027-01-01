@@ -24,7 +24,7 @@ unsafe fn copy_and_stitch_descs<T>(
     unsafe {
         let base = (&*t.dst).len;
         shard_copy_to_write(hr, t.pay.0, t.pay.1, &mut *t.dst, io_buf)?;
-        stitch_descs::<T>(hr, t.desc.0, t.desc.1, t.desc.2, t.dst_pool, t.dst_count, key_ord_base, base)
+        stitch_descs::<T>(hr, t.desc.0, t.desc.1, t.desc.2, &mut *t.dst_pool, t.dst_count, key_ord_base, base)
     }
 }
 unsafe fn append_pod_and_inc<T: sift_pg_f2_storage::host::Record>(

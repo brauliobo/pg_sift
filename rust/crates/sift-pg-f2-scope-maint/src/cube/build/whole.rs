@@ -44,15 +44,21 @@ pub(super) unsafe fn em_fold_granule(
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut by_rows = false;
         let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let st = sift_rs_f2a_em_fold_granule(*v.em_ptr, src, gidx, h, gc, sp.time_leaf >= 0, is_excl, &mut by_rows);
+        let res = sift_rs_f2a_em_fold_granule(
+            (*v.em_ptr).as_mut(),
+            src.as_ref(),
+            gidx,
+            h,
+            gc.as_ref(),
+            sp.time_leaf >= 0,
+            is_excl,
+        );
         drop(_mcxt_prev);
-        if st.is_ok() {
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += u64::from(!by_rows && gc.is_null());
-        }
-        st
+        let by_rows = res?;
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += u64::from(!by_rows && gc.is_null());
+        Ok(())
     }
 }
 pub(super) unsafe fn em_fold_rows(
@@ -64,14 +70,12 @@ pub(super) unsafe fn em_fold_rows(
     unsafe {
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
-        let mut by_rows = false;
         let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let st = sift_rs_f2a_em_fold_rows(*v.em_ptr, src, gidx, filt, dual, &mut by_rows);
+        let res = sift_rs_f2a_em_fold_rows((*v.em_ptr).as_mut(), src.as_ref(), gidx, filt, dual);
         drop(_mcxt_prev);
-        if st.is_ok() {
-            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
-        }
-        st
+        let by_rows = res?;
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
+        Ok(())
     }
 }
 pub(super) unsafe fn store_slice(

@@ -177,7 +177,7 @@ impl SiftEmitStreamState {
     unsafe fn close_all_pools(&mut self) {
         for (p, flag) in self.all_pools_mut() {
             if core::mem::take(flag) {
-                unsafe { sift_scpool_close(p) };
+                sift_scpool_close(p);
             }
         }
     }
@@ -209,20 +209,12 @@ impl SiftEmitStreamState {
     }
 }
 unsafe fn init_pool(
-    p: *mut SiftScopePoolC,
+    p: &mut SiftScopePoolC,
     flag: &mut bool,
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-            p,
-            mcxt,
-            limit,
-            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
-        )
-    }?;
+    unsafe { crate::cube::pool::sift_scpool_init(p, mcxt, limit) }?;
     *flag = true;
     Ok(())
 }

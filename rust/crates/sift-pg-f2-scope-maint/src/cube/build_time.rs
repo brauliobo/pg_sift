@@ -4,12 +4,10 @@ use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_L2_HAS_MONTHS, SIFT_SCOPE_SPILL_BLK, SiftEmitStreamStitchC, SiftKeyRecC, SiftScopeCubeAccC,
     SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL2RootC,
-    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeShapeC, SiftScopeYearCellC, SiftScopeYearEntryC,
-    sift_f2a_phase_visit_build_time, sift_f2a_sbld_build_close_files, sift_f2a_sbld_end_close_files,
-    sift_f2a_sbld_key_rec_set_l2, sift_f2a_sbld_run_close_files, sift_f2a_scope_stream_range,
-    sift_f2a_scpool_attach_budget, sift_f2a_scpool_init_blk, sift_f2a_scpool_init_entries, sift_f2a_scpool_section,
-    sift_f2a_scpool_set_limit, sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_len, sift_f2a_scsort_put,
-    sift_f2a_temp_file_limit,
+    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePoolC, SiftScopeShapeC, SiftScopeSortC, SiftScopeYearCellC,
+    SiftScopeYearEntryC, sift_f2a_phase_visit_build_time, sift_f2a_sbld_build_close_files,
+    sift_f2a_sbld_end_close_files, sift_f2a_sbld_key_rec_set_l2, sift_f2a_sbld_run_close_files,
+    sift_f2a_scope_stream_range, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, scube_merge_inner, sift_scube_bytes, sift_scube_free, sift_smonth_bytes,
@@ -20,7 +18,13 @@ use crate::f2::cube::dayblock::{
     sift_rs_f2a_dayblock_pack_month, sift_rs_f2a_sday_merge_cube, sift_rs_f2a_sday_write_cube, sift_scope_day_start,
     sift_scope_year_of, sift_sday_bytes, sift_sday_free, sift_sday_init, sift_sday_sort,
 };
-use crate::f2::cube::pool::sift_scpool_close;
+use crate::f2::cube::pool::sort::{
+    sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scsort_close, sift_scsort_init,
+};
+use crate::f2::cube::pool::{
+    sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_init_entries, sift_scpool_attach_budget, sift_scpool_close,
+    sift_scpool_section,
+};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -65,8 +69,8 @@ pub unsafe extern "C" fn sift_f2a_time_cell_cmp(a: *const c_void, b: *const c_vo
     crate::f2::cube::ord_i32(x.excl.cmp(&y.excl).then_with(|| x.month.cmp(&y.month)).then_with(|| x.off.cmp(&y.off)))
 }
 unsafe fn save_time(
-    order: *mut crate::cube::abi::SiftScopeSortC,
-    cubes: *mut crate::cube::abi::SiftScopePoolC,
+    order: &mut SiftScopeSortC,
+    cubes: &mut SiftScopePoolC,
     months: &mut SiftScopeMonthTableC,
     days: &mut SiftScopeDayTableC,
     excl: bool,
@@ -78,7 +82,7 @@ unsafe fn save_time(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for i in 0..(mn + dn) {
             let is_day = i >= mn;
-            let off = (*cubes).len;
+            let off = cubes.len;
             let mut cell = TimeCellC {
                 off,
                 len: 0,
@@ -103,11 +107,11 @@ unsafe fn save_time(
                 break;
             }
             cell.len = buf.len() as u32;
-            status = (*cubes).append(buf.as_slice());
+            status = cubes.append(buf.as_slice());
             if !status.is_ok() {
                 break;
             }
-            status = sift_f2a_scsort_put(order.cast(), ptr::from_ref(&cell).cast());
+            status = sift_rs_f2a_scsort_put(order, ptr::from_ref(&cell).cast());
             if !status.is_ok() {
                 break;
             }
@@ -126,6 +130,8 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
     unsafe {
         let SbldTimeInfo { shape: _, budget, pool_budget, order, cubes, directory: _, block: _ } =
             sbld_time_info(&mut *b);
+        let order = &mut *order.cast::<SiftScopeSortC>();
+        let cubes = &mut *cubes;
         let kr = &mut *k;
         let mut used = sift_smonth_bytes(&kr.l2_months) + sift_sday_bytes(&kr.l2_days);
         let mut key_used = used + sift_scube_bytes(&kr.l2_all);
@@ -135,34 +141,34 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
             used += excl_time;
             key_used += excl_time + sift_scube_bytes(&ex.all);
         }
-        let order_n = sift_f2a_scsort_len(&*order.cast());
+        let order_n = u64::from(order.n);
         if (used == 0 || (used <= budget / 2 && key_used <= budget * 3 / 4)) && (!finish || order_n == 0) {
             return Ok(());
         }
         if order_n == 0 {
             let mcxt = sift_host_current_mcxt();
-            crate::f2::cube::pool::sort::sift_scsort_init(
-                order.cast(),
+            sift_scsort_init(
+                order,
                 sift_pg_base::pg::context(mcxt),
                 pool_budget.cast(),
                 size_of::<TimeCellC>() as u32,
                 Some(crate::f2::cube::build_time::sift_f2a_time_cell_cmp),
                 false,
             );
-            sift_f2a_scpool_init_blk(
+            sift_rs_f2a_scpool_init_blk(
                 cubes,
                 sift_pg_base::pg::context(mcxt),
                 (budget / 4) as u64,
                 SIFT_SCOPE_SPILL_BLK,
                 1,
             )?;
-            sift_f2a_scpool_attach_budget(&mut *cubes, pool_budget);
+            sift_scpool_attach_budget(cubes, pool_budget.cast());
         }
-        save_time(order.cast(), cubes, &mut kr.l2_months, &mut kr.l2_days, false)?;
+        save_time(order, cubes, &mut kr.l2_months, &mut kr.l2_days, false)?;
         if !kr.excl.is_null() {
             return {
                 let ex = &mut *kr.excl;
-                save_time(order.cast(), cubes, &mut ex.months, &mut ex.days, true)
+                save_time(order, cubes, &mut ex.months, &mut ex.days, true)
             };
         }
         Ok(())
@@ -390,7 +396,11 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             directory: dir_pool,
             block: blk_pool,
         } = sbld_time_info(&mut *b);
-        let order_sec = sift_f2a_scsort_finish(order_sort)?;
+        let order_sort = &mut *order_sort.cast::<SiftScopeSortC>();
+        let cubes_pool = &mut *cubes_pool;
+        let dir_pool = &mut *dir_pool;
+        let blk_pool = &mut *blk_pool;
+        let order_sec = sift_rs_f2a_scsort_finish(order_sort)?;
         let mut out = TimeOutput {
             st: crate::f2::cube::emit_stream::finish::sift_emit_stream_stitch_info(&mut *st_stream.cast()),
             block: blk_pool,
@@ -401,16 +411,16 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             have_year: false,
         };
         let mcxt = sift_host_current_mcxt();
-        sift_f2a_scpool_init_entries(dir_pool, sift_pg_base::pg::context(mcxt))?;
+        sift_rs_f2a_scpool_init_entries(dir_pool, sift_pg_base::pg::context(mcxt))?;
         if sift_f2a_temp_file_limit() == 0 {
-            sift_f2a_scpool_set_limit(&mut *dir_pool, budget as u64);
+            dir_pool.limit = budget as u64;
         }
-        sift_f2a_scpool_attach_budget(&mut *dir_pool, pool_budget);
-        sift_f2a_scpool_init_blk(blk_pool, sift_pg_base::pg::context(mcxt), budget as u64, SIFT_SCOPE_SPILL_BLK, 1)?;
-        sift_f2a_scpool_attach_budget(&mut *blk_pool, pool_budget);
-        (*cubes_pool).seal()?;
+        sift_scpool_attach_budget(dir_pool, pool_budget.cast());
+        sift_rs_f2a_scpool_init_blk(blk_pool, sift_pg_base::pg::context(mcxt), budget as u64, SIFT_SCOPE_SPILL_BLK, 1)?;
+        sift_scpool_attach_budget(blk_pool, pool_budget.cast());
+        cubes_pool.seal()?;
         let (kr, recr) = (&mut *k, &mut *rec);
-        write_cube(&mut *blk_pool, &kr.l2_all, &mut recr.root.all_cube_len)?;
+        write_cube(blk_pool, &kr.l2_all, &mut recr.root.all_cube_len)?;
         if !recr.excl.is_null() {
             let ex = &*recr.excl;
             out.excl.key_ord = *out.st.nkeys;
@@ -420,7 +430,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             out.excl.month_dir_off = *out.st.nexcl_months;
             out.excl.ring_excl_mask = ex.ring_excl_mask;
         }
-        let cubes_sec = sift_f2a_scpool_section(cubes_pool);
+        let cubes_sec = sift_scpool_section(cubes_pool);
         let st = merge_time(&mut out, shape, order_sec, cubes_sec);
         if !st.is_ok() {
             if out.have_year {
@@ -433,8 +443,8 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             *out.st.nexcl_keys += 1;
             recr.excl = ptr::null_mut();
         }
-        let dir_sec = sift_f2a_scpool_section(dir_pool);
-        let blk_len0 = (&*blk_pool).len;
+        let dir_sec = sift_scpool_section(dir_pool);
+        let blk_len0 = blk_pool.len;
         if blk_len0 + dir_sec.len() > u64::from(u32::MAX) {
             return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
@@ -445,15 +455,16 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         if dir_sec.len() > 0 {
             recr.root.flags |= SIFT_L2_HAS_MONTHS;
             recr.root.month_dir_off = blk_len0 as u32;
-            sift_f2a_scope_stream_range(&mut *blk_pool, dir_sec, 0, dir_sec.len())?;
+            sift_f2a_scope_stream_range(blk_pool, dir_sec, 0, dir_sec.len())?;
         }
-        (*blk_pool).seal()?;
-        let blk_sec = sift_f2a_scpool_section(blk_pool);
-        let final_len = (&*blk_pool).len as u32;
+        blk_pool.seal()?;
+        let blk_sec = sift_scpool_section(blk_pool);
+        let final_len = blk_pool.len as u32;
         sift_f2a_sbld_key_rec_set_l2(&mut *rec, blk_sec, final_len);
         sift_scpool_close(dir_pool);
         sift_scpool_close(cubes_pool);
-        sift_f2a_scsort_close(order_sort)
+        sift_scsort_close(order_sort);
+        Ok(())
     }
 }
 /* ---- build_end_close.c + sift_sbld_end_close / sift_sbld_key_reset_cb ---- */

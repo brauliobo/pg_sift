@@ -318,20 +318,17 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
             build_and_verify(&mut w, t, 0, SIFT_SMETA_ENTITY_MONTH);
             let mut shape = SiftScopeShapeC::default();
             shape.nmeas = 1;
-            let mut em_acc = ptr::null_mut();
-            let st_b = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
+            let em_res = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
                 sift_pg_base::pg::context(ptr::null_mut()),
                 shape,
-                ptr::null(),
+                None,
                 0,
                 0,
-                &mut em_acc,
             );
-            t.chk(st_b.is_ok() && !em_acc.is_null(), "compact_em em_begin");
-            if !em_acc.is_null() {
+            t.chk(em_res.is_ok(), "compact_em em_begin");
+            if let Ok(mut em_acc) = em_res {
                 let mut sec_buf = Vec::new();
-                let mut wrote = false;
-                let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(em_acc, &mut sec_buf, &mut wrote);
+                let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(em_acc.as_mut(), &mut sec_buf);
                 t.chk(st_f.is_ok(), "compact_em em_finish");
                 let sec = Section::from(sec_buf.as_slice());
                 t.chk(crate::f2::cube::ent_month_read::em_read_header(sec).is_ok(), "compact_em em_read_header");

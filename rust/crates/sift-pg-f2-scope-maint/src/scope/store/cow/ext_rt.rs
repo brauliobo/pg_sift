@@ -53,7 +53,7 @@ impl CScopeObjectOutput {
         }
     }
     pub(crate) unsafe fn close(&mut self) {
-        unsafe { sift_scpool_close(&mut self.pool) }
+        sift_scpool_close(&mut self.pool)
     }
 }
 impl CScopeStorageFull {

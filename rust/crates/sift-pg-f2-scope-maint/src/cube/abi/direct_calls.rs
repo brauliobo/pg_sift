@@ -2,13 +2,6 @@ pub(crate) use crate::f2::cube::build_run::codec::{
     sift_rs_f2a_key_tables_fold as sift_f2a_key_tables_fold, sift_rs_f2a_key_tables_put as sift_f2a_key_tables_put,
 };
 pub(crate) use crate::f2::cube::emit::sift_rs_f2a_put_refs as sift_f2a_put_refs;
-pub(crate) use crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_row_map as sift_f2a_em_add_row_map;
-pub(crate) use crate::f2::cube::ent_month::finish::sift_rs_f2a_em_get as sift_f2a_em_get;
-pub(crate) use crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_flush_frame as sift_f2a_em_flush_frame;
-pub(crate) use crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_merge_slot as sift_f2a_em_merge_slot;
-pub(crate) use crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_rehash as sift_f2a_em_rehash;
-pub(crate) use crate::f2::cube::ent_month::sift_rs_f2a_em_slot_add_row as sift_f2a_em_slot_add_row;
-pub(crate) use crate::f2::cube::ent_month::spill::sift_rs_f2a_em_spill as sift_f2a_em_spill;
 pub(crate) use crate::f2::cube::ent_month_read::cursor::sift_em_presence_done as sift_f2a_em_presence_done;
 pub(crate) use crate::f2::cube::evict::fold::sift_rs_f2a_sbld_l1_materialize as sift_f2a_sbld_l1_materialize;
 pub(crate) use crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_ensure_excl as sift_f2a_sbld_ensure_excl;

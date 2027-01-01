@@ -162,10 +162,8 @@ impl<'a> EmOut<'a> {
 }
 impl Drop for EmOut<'_> {
     fn drop(&mut self) {
-        unsafe {
-            sift_scpool_close(&mut self.entries);
-            sift_scpool_close(&mut self.fences);
-        }
+        sift_scpool_close(&mut self.entries);
+        sift_scpool_close(&mut self.fences);
     }
 }
 pub fn em_read_header(sec: Section<'_>) -> Result<Option<SiftScopeEntityMonthHeaderC>, SiftError> {

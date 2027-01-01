@@ -213,6 +213,11 @@ pub struct SiftScopePoolC {
     pub spill: crate::f2::cube::spill::Spill,
 }
 sift_pg_base::from_zeros!(SiftScopePoolC);
+impl Default for SiftScopePoolC {
+    fn default() -> Self {
+        sift_pg_base::zero::FromZeros::new_zeroed()
+    }
+}
 pub type SiftSortCmpFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
 /// C-ABI mirror of `SiftScopeSort` (3008 bytes).
 #[repr(C)]

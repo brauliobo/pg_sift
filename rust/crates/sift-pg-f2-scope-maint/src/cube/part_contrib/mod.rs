@@ -7,11 +7,9 @@ use crate::f2::cube::abi::{
     SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
     SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
     SiftScopeSectionC, SiftScopeShapeC, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
-    sift_f2a_merge_job_pcontrib_info, sift_f2a_pcw_pools_abort, sift_f2a_pcw_pools_close, sift_f2a_pcw_pools_create,
-    sift_f2a_pcw_pools_fields, sift_f2a_phase_visit_pcontrib, sift_f2a_refresh_job_dirty_parts_info,
-    sift_f2a_sbld_ensure_excl, sift_f2a_sbld_pcontrib_set_ready, sift_f2a_scpool_append_section,
-    sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_section, sift_f2a_scsort_close,
-    sift_f2a_scsort_finish, sift_f2a_scsort_put, sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
+    sift_f2a_merge_job_pcontrib_info, sift_f2a_pcw_pools_abort, sift_f2a_pcw_pools_create,
+    sift_f2a_phase_visit_pcontrib, sift_f2a_refresh_job_dirty_parts_info, sift_f2a_sbld_ensure_excl,
+    sift_f2a_sbld_pcontrib_set_ready, sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
@@ -26,8 +24,12 @@ use crate::f2::cube::part_contrib_codec::{
     pcontrib_hdr, sift_pcontrib_free_excl, sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_encode_l2,
     sift_rs_f2a_pcontrib_fold_blob, sift_rs_f2a_pcontrib_single_part_id,
 };
-use crate::f2::cube::pool::pool_take;
-use crate::f2::cube::pool::sift_scpool_close;
+use crate::f2::cube::pool::sort::{
+    sift_rs_f2a_scpool_append_section, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scsort_close,
+};
+use crate::f2::cube::pool::{
+    pool_take, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init, sift_scpool_section,
+};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
@@ -260,8 +262,8 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_set_borrow_source(
         if !wr.inited || wr.p.is_null() {
             return;
         }
-        let (blob_pool, _, _, _) = flush::pcw_pools_fields(wr.p);
-        (*blob_pool.cast::<SiftScopePoolC>()).borrow_source = borrow_source;
+        let pools = &mut *wr.p.cast::<crate::cube::abi::pg::RustPcwPools>();
+        pools.blob_pool.borrow_source = borrow_source;
     }
 }
 pub unsafe fn sift_rs_f2a_pcw_close(w: *mut SiftPartContribWriterC) -> Result<(), sift_host::SiftError> {
@@ -272,11 +274,12 @@ pub unsafe fn sift_rs_f2a_pcw_close(w: *mut SiftPartContribWriterC) -> Result<()
         }
         if !wr.p.is_null() {
             let ost = PcontribOrderState::from_pad(wr.pad);
+            let pools = &mut *wr.p.cast::<crate::cube::abi::pg::RustPcwPools>();
             if ost.dir_inited() {
-                let (_, dir_pool, _, _) = flush::pcw_pools_fields(wr.p);
-                sift_scpool_close(dir_pool.cast());
+                sift_scpool_close(&mut pools.dir_pool);
             }
-            sift_f2a_pcw_pools_close(wr.p)?;
+            sift_scpool_close(&mut pools.blob_pool);
+            sift_scsort_close(&mut pools.entry_sort);
         }
         if !wr.own_cx.is_null() {
             sift_f2a_mcxt_delete(wr.own_cx);
@@ -302,47 +305,44 @@ unsafe fn pcw_push_entry(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let e = SiftScopePartContribEntryC { key_ord, cube_len: len, part_id, cube_off: off };
-        let (mut blob_pool, mut dir_pool, mut entry_sort) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let mut sort_budget = ptr::null_mut();
         sift_f2a_phase_visit_pcontrib(5);
-        sift_f2a_pcw_pools_fields(&mut *wr.p.cast(), &mut blob_pool, &mut dir_pool, &mut entry_sort, &mut sort_budget);
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
         let mut ost = PcontribOrderState::from_pad(wr.pad);
-        let pools_ptr = &mut *wr.p.cast::<crate::cube::abi::pg::RustPcwPools>();
+        let pools = &mut *wr.p.cast::<crate::cube::abi::pg::RustPcwPools>();
+        let sort_budget = pools.entry_sort.budget;
         let prev = if ost.mode == sift_f2_cube::pcontrib_order::PCW_MODE_ORDERED && wr.nentries > 0 {
-            Some((pools_ptr.last_key_ord, pools_ptr.last_part_id))
+            Some((pools.last_key_ord, pools.last_part_id))
         } else {
             None
         };
         match ost.observe_push(prev, key_ord, part_id) {
             PcontribPushAction::AppendOrdered => {
                 if !ost.dir_inited() {
-                    sift_f2a_scpool_init(dir_pool, sift_pg_base::pg::context(wr.own_cx), wr.pool_inline)?;
-                    sift_f2a_scpool_attach_budget(&mut *dir_pool.cast(), sort_budget);
+                    sift_scpool_init(&mut pools.dir_pool, sift_pg_base::pg::context(wr.own_cx), wr.pool_inline)?;
+                    sift_scpool_attach_budget(&mut pools.dir_pool, sort_budget);
                     ost.set_dir_inited(true);
                 }
-                (*dir_pool.cast::<crate::cube::abi::SiftScopePoolC>())
-                    .append(record_bytes(core::slice::from_ref(&e)))?;
+                pools.dir_pool.append(record_bytes(core::slice::from_ref(&e)))?;
             }
             PcontribPushAction::SpillToSort => {
                 if ost.dir_inited() {
-                    (*dir_pool.cast::<crate::cube::abi::SiftScopePoolC>()).seal()?;
-                    let dir_sec = sift_f2a_scpool_section(dir_pool.cast());
+                    pools.dir_pool.seal()?;
+                    let dir_sec = sift_scpool_section(&pools.dir_pool);
                     for i in 0..wr.nentries {
                         let old_e: SiftScopePartContribEntryC = dir_sec.read(u64::from(i) * esz)?;
-                        sift_f2a_scsort_put(entry_sort, ptr::from_ref(&old_e).cast())?;
+                        sift_rs_f2a_scsort_put(&mut pools.entry_sort, ptr::from_ref(&old_e).cast())?;
                     }
-                    sift_scpool_close(dir_pool.cast());
+                    sift_scpool_close(&mut pools.dir_pool);
                     ost.set_dir_inited(false);
                 }
-                sift_f2a_scsort_put(entry_sort, ptr::from_ref(&e).cast())?;
+                sift_rs_f2a_scsort_put(&mut pools.entry_sort, ptr::from_ref(&e).cast())?;
             }
             PcontribPushAction::PushToSort => {
-                sift_f2a_scsort_put(entry_sort, ptr::from_ref(&e).cast())?;
+                sift_rs_f2a_scsort_put(&mut pools.entry_sort, ptr::from_ref(&e).cast())?;
             }
         }
-        pools_ptr.last_key_ord = key_ord;
-        pools_ptr.last_part_id = part_id;
+        pools.last_key_ord = key_ord;
+        pools.last_part_id = part_id;
         wr.pad = ost.to_pad();
         wr.nentries += 1;
         Ok(())
@@ -360,8 +360,7 @@ unsafe fn append_contribution(
     }
     unsafe {
         let wr = &mut *w;
-        let (raw, _, _, _) = flush::pcw_pools_fields(wr.p);
-        let pool = &mut *raw.cast::<crate::cube::abi::SiftScopePoolC>();
+        let pool = &mut (*wr.p.cast::<crate::cube::abi::pg::RustPcwPools>()).blob_pool;
         let off = pool.len;
         append(pool, u64::from(len))?;
         pcw_push_entry(wr, key_ord, part_id, off, len)

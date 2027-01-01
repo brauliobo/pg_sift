@@ -38,7 +38,9 @@ use sift_pg_base::zero::FromZeros;
 pub(crate) mod finish;
 pub(crate) mod run_writer;
 pub(crate) mod spill;
-pub(crate) use finish::{sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule};
+pub(crate) use finish::{
+    sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule, sift_rs_f2a_em_get,
+};
 pub(crate) use run_writer::{
     sift_em_drop, sift_em_set_part, sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin, sift_rs_f2a_em_flush_frame,
     sift_rs_f2a_em_rehash,

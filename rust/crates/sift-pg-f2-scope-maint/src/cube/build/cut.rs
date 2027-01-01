@@ -337,7 +337,7 @@ pub(super) unsafe fn granule_cut(
             }
             if want_em && sbld_em_in_shard(sp, m) {
                 for j in start..(start + len) {
-                    status = sift_rs_f2a_em_add_row_map(*v.em_ptr, m, rows, j, u8::from(excl));
+                    status = sift_rs_f2a_em_add_row_map((*v.em_ptr).as_mut(), m, rows, j, u8::from(excl));
                     if !status.is_ok() {
                         break;
                     }

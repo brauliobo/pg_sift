@@ -11,16 +11,6 @@ pub unsafe fn sift_f2a_mpost_close_files(a: &mut SiftMpostAccC) {
 sift_pg_base::pg_plain_fns! {
     pub sift_f2a_mpost_write_v2() -> bool => sift_format_version >= core::ffi::c_int::from(sift_abi::format::SIFT_F2_FMT_2_4);
 }
-#[inline]
-pub unsafe fn sift_f2a_scpool_meta(
-    p: &SiftScopePoolC,
-    limit_out: &mut u64,
-    shared_out: &mut *mut SiftScopePoolBudgetC,
-) {
-    let pr = &*p;
-    *limit_out = pr.limit;
-    *shared_out = pr.shared;
-}
 /// The part map of `src` and the partitions that own the parts, or null when it does not know them, as palloc'd arrays.
 pub(super) unsafe fn collect_parts(
     src: &SiftScopePartSourceC,

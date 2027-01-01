@@ -288,8 +288,8 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             pool_limit.max(((*v.budget) as u64) / 4).min(SIFT_EMIT_STREAM_POOL_CAP)
         };
         let cur_cx = sift_host_current_mcxt();
-        let mut coal_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        let (mut have_coal, ordered) = (false, v.end_ordered);
+        let mut coal_pool = SiftScopePoolC::default();
+        let (mut have_coal, ordered) = (false, &mut *v.end_ordered);
         sift_scsort_init(
             ordered,
             sift_pg_base::pg::context(cur_cx),
@@ -366,7 +366,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     j = next_j;
                     if !have_coal {
                         sift_rs_f2a_scpool_init_blk(
-                            &raw mut coal_pool,
+                            &mut coal_pool,
                             sift_pg_base::pg::context(cur_cx),
                             coal_limit,
                             SIFT_SCOPE_SPILL_BLK,
@@ -419,8 +419,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         if status.is_ok() {
             status = sift_rs_f2a_scsort_finish(ordered).map(|sec| sorted = sec);
         }
-        let coal_sec =
-            if status.is_ok() && have_coal { sift_scpool_section(&raw const coal_pool) } else { Section::EMPTY };
+        let coal_sec = if status.is_ok() && have_coal { sift_scpool_section(&coal_pool) } else { Section::EMPTY };
         if status.is_ok() {
             let crsz = size_of::<CoalescedRec>() as u64;
             for idx in 0..nout {
@@ -452,16 +451,16 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 }
                 mtotal += u64::from(cn.node.member_count);
                 let ar = SiftArrivalRangeC { first: cn.first_arrival, final_ord: final_g };
-                status = sift_rs_f2a_scsort_put(remap, ptr::from_ref(&ar).cast::<c_void>());
+                status = sift_rs_f2a_scsort_put(&mut *remap, ptr::from_ref(&ar).cast::<c_void>());
                 if !status.is_ok() {
                     break;
                 }
                 final_g += u32::from(cn.node.nrefs);
             }
         }
-        sift_scsort_close(&mut *ordered);
+        sift_scsort_close(ordered);
         if have_coal {
-            sift_scpool_close(&raw mut coal_pool);
+            sift_scpool_close(&mut coal_pool);
         }
         if status.is_ok() {
             if let Some((_, k)) = l2_fold {
@@ -497,7 +496,7 @@ pub(super) unsafe fn emit_node_direct(
         }
         sift_rs_f2a_emit_stream_l1_node(st, &nr, l1_sec)?;
         let ar = SiftArrivalRangeC { first: nd.first_arrival, final_ord: *final_g };
-        let s = sift_rs_f2a_scsort_put(remap, ptr::from_ref(&ar).cast::<c_void>());
+        let s = sift_rs_f2a_scsort_put(&mut *remap, ptr::from_ref(&ar).cast::<c_void>());
         if s.is_ok() {
             *final_g += u32::from(nd.d.nrefs);
         }

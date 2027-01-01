@@ -338,42 +338,31 @@ unsafe fn em_mark_affected_granules(
     }
 }
 unsafe fn em_fold_whole(
-    acc: *mut crate::f2::cube::abi::SiftEntityMonthAccC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    acc: &mut crate::f2::cube::abi::SiftEntityMonthAccC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     g: u32,
     h: &SiftScopeGranHeadC,
     has_time: bool,
     is_excl: u8,
     has_rows: bool,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *ok_out = false;
         if has_rows {
-            let mut _used = false;
-            let st = sift_rs_f2a_em_fold_granule(acc, src, g, h, ptr::null(), has_time, is_excl, &mut _used);
-            if st.is_ok() {
-                *ok_out = true;
-            }
-            return st;
+            sift_rs_f2a_em_fold_granule(Some(acc), Some(src), g, h, None, has_time, is_excl)?;
+            return Ok(true);
         }
         if has_time && h.time.nnull > 0 && h.time.nnull < h.nrows {
-            return Ok(());
+            return Ok(false);
         }
-        let gc = (*src).cube(g)?;
-        let gcr = &gc;
+        let gc = src.cube(g)?;
         if has_time && h.time.nnull == 0 {
-            let no_mo = gcr.months.is_null() || (&*gcr.months).n == 0;
+            let no_mo = gc.months.is_null() || (&*gc.months).n == 0;
             if no_mo {
-                return Ok(());
+                return Ok(false);
             }
         }
-        let mut _used = false;
-        let st = sift_rs_f2a_em_fold_granule(acc, src, g, h, gcr, has_time, is_excl, &mut _used);
-        if st.is_ok() {
-            *ok_out = true;
-        }
-        st
+        sift_rs_f2a_em_fold_granule(Some(acc), Some(src), g, h, Some(&gc), has_time, is_excl)?;
+        Ok(true)
     }
 }
 pub(crate) mod patch_sec;

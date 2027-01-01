@@ -2,15 +2,8 @@ use super::*;
 use crate::cube::abi::Section;
 use crate::cube::common::pg_bytes;
 use crate::cube::out::ScopeOut;
-use crate::f2::cube::pool::sift_scpool_close;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
-pub(super) unsafe fn pcw_pools_fields(p: *mut c_void) -> (*mut c_void, *mut c_void, *mut c_void, *mut c_void) {
-    let (mut blob, mut dir, mut sort) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    let mut budget = ptr::null_mut();
-    unsafe { sift_f2a_pcw_pools_fields(&mut *p.cast(), &mut blob, &mut dir, &mut sort, &mut budget) };
-    (blob, dir, sort, budget)
-}
 pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
     w: *mut SiftPartContribWriterC,
     dst_ord: u32,
@@ -184,11 +177,11 @@ unsafe fn pcw_append_dir_and_seal(
     nentries: u32,
 ) -> Result<Section<'static>, sift_host::SiftError> {
     let hdr = SiftScopePartContribHdrC { magic: SIFT_PART_CONTRIB_MAGIC, nentries, dir_off: blob.len };
-    let dir_sec = unsafe { sift_f2a_scpool_section(dir) };
-    sift_f2a_scpool_append_section(blob, dir_sec, 0, dir_sec.len())?;
+    let dir_sec = unsafe { sift_scpool_section(dir) };
+    sift_rs_f2a_scpool_append_section(blob, dir_sec, 0, dir_sec.len())?;
     blob.append(record_bytes(core::slice::from_ref(&hdr)))?;
     blob.seal()?;
-    Ok(unsafe { sift_f2a_scpool_section(blob) })
+    Ok(unsafe { sift_scpool_section(blob) })
 }
 
 pub unsafe fn sift_rs_f2a_pcw_finish(
@@ -205,40 +198,41 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
         }
         sift_f2a_phase_visit_pcontrib(8);
         let (old_cx, old_p) = (wr.own_cx, wr.p);
-        let (old_blob, old_dir, old_sort, sort_budget) = pcw_pools_fields(old_p);
+        let old = &mut *old_p.cast::<crate::cube::abi::pg::RustPcwPools>();
+        let sort_budget = old.entry_sort.budget;
         let mut ost = sift_f2_cube::pcontrib_order::PcontribOrderState::from_pad(wr.pad);
         let plan = ost.finish_plan(wr.nentries, drop_single_part);
         if plan == sift_f2_cube::pcontrib_order::PcontribFinishPlan::ZeroCopyInPlace {
-            (*old_dir.cast::<crate::cube::abi::SiftScopePoolC>()).seal()?;
-            let st = pcw_append_dir_and_seal(&mut *old_blob.cast(), &mut *old_dir.cast(), wr.nentries);
-            sift_scpool_close(old_dir.cast());
+            old.dir_pool.seal()?;
+            let st = pcw_append_dir_and_seal(&mut old.blob_pool, &mut old.dir_pool, wr.nentries);
+            sift_scpool_close(&mut old.dir_pool);
             ost.set_dir_inited(false);
             wr.pad = ost.to_pad();
             return st;
         }
         let used_sorted_dir = plan == sift_f2_cube::pcontrib_order::PcontribFinishPlan::SortedCompact;
         let sorted = if used_sorted_dir {
-            (*old_dir.cast::<crate::cube::abi::SiftScopePoolC>()).seal()?;
-            sift_f2a_scpool_section(old_dir.cast())
+            old.dir_pool.seal()?;
+            sift_scpool_section(&old.dir_pool)
         } else {
-            sift_f2a_scsort_finish(old_sort)?
+            sift_rs_f2a_scsort_finish(&mut old.entry_sort)?
         };
         let n = (sorted.len() / (size_of::<SiftScopePartContribEntryC>() as u64)) as u32;
-        let pool_sec = sift_f2a_scpool_section(old_blob.cast());
+        let pool_sec = sift_scpool_section(&old.blob_pool);
         let (mut dst_cx, mut dst_p) = (ptr::null_mut(), ptr::null_mut());
         sift_f2a_pcw_pools_create(
             sift_pg_base::pg::context(wr.cx),
             wr.pool_inline,
-            sort_budget.cast::<SiftScopePoolBudgetC>(),
+            sort_budget,
             &mut dst_cx,
             &mut dst_p,
         )?;
-        let (dst_blob, dst_dir, _dst_sort, _dst_budget) = pcw_pools_fields(dst_p);
-        (*dst_blob.cast::<SiftScopePoolC>()).borrow_source = (*old_blob.cast::<SiftScopePoolC>()).borrow_source;
-        let out_dir = if used_sorted_dir { dst_dir } else { old_dir };
-        let out_dir_cx = if used_sorted_dir { dst_cx } else { old_cx };
-        sift_f2a_scpool_init(out_dir, sift_pg_base::pg::context(out_dir_cx), wr.pool_inline)?;
-        sift_f2a_scpool_attach_budget(&mut *out_dir.cast(), sort_budget);
+        let dst = &mut *dst_p.cast::<crate::cube::abi::pg::RustPcwPools>();
+        dst.blob_pool.borrow_source = old.blob_pool.borrow_source;
+        let (out_dir, out_dir_cx) =
+            if used_sorted_dir { (&mut dst.dir_pool, dst_cx) } else { (&mut old.dir_pool, old_cx) };
+        sift_scpool_init(out_dir, sift_pg_base::pg::context(out_dir_cx), wr.pool_inline)?;
+        sift_scpool_attach_budget(out_dir, sort_budget);
         let mut merge_cx = ptr::null_mut();
         sift_f2a_allocset_exact_create(
             sift_pg_base::pg::context(old_cx),
@@ -263,17 +257,12 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                     next = idx + 1;
                 }
                 if next == i + 1 {
-                    let off = (*dst_blob.cast::<crate::cube::abi::SiftScopePoolC>()).len;
-                    pool_take(
-                        &mut *dst_blob.cast::<crate::cube::abi::SiftScopePoolC>(),
-                        pool_sec,
-                        e.cube_off,
-                        u64::from(e.cube_len),
-                    )?;
+                    let off = dst.blob_pool.len;
+                    pool_take(&mut dst.blob_pool, pool_sec, e.cube_off, u64::from(e.cube_len))?;
                     e.cube_off = off;
                 } else {
                     pcw_merge_group(
-                        &mut *dst_blob.cast(),
+                        &mut dst.blob_pool,
                         pool_sec,
                         sorted,
                         i,
@@ -285,26 +274,21 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                         &mut e,
                     )?;
                 }
-                (*out_dir.cast::<crate::cube::abi::SiftScopePoolC>())
-                    .append(record_bytes(core::slice::from_ref(&e)))?;
+                out_dir.append(record_bytes(core::slice::from_ref(&e)))?;
                 out_n += 1;
                 i = next;
             }
         }
-        sift_scpool_close(old_blob.cast());
+        sift_scpool_close(&mut old.blob_pool);
+        sift_scsort_close(&mut old.entry_sort);
+        let sec = if out_n > 0 { pcw_append_dir_and_seal(&mut dst.blob_pool, out_dir, out_n)? } else { Section::EMPTY };
+        sift_scpool_close(out_dir);
         if used_sorted_dir {
-            sift_scpool_close(old_dir.cast());
+            sift_scpool_close(&mut old.dir_pool);
         }
-        sift_f2a_scsort_close(old_sort)?;
         wr.p = dst_p;
         wr.own_cx = dst_cx;
         wr.pad = [0; 3];
-        let sec = if out_n > 0 {
-            pcw_append_dir_and_seal(&mut *dst_blob.cast(), &mut *out_dir.cast(), out_n)?
-        } else {
-            Section::EMPTY
-        };
-        sift_scpool_close(out_dir.cast());
         sift_f2a_mcxt_delete(old_cx);
         Ok(sec)
     }
