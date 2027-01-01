@@ -1,0 +1,23 @@
+Parsed test spec with 2 sessions
+
+starting permutation: owned change retry finish
+step owned: SELECT fetch_owned('fs', a.ctid, b.ctid)::int AS x FROM fs a, fs b WHERE a.id = 1 AND b.id = 2;
+x
+-
+1
+(1 row)
+
+step change: BEGIN; UPDATE fs SET v = v + 1 WHERE id = 1 RETURNING old.v, length(old.body), (old.doc->>'body' = old.body)::int AS y;
+v|length|y
+-+------+-
+0| 12800|1
+(1 row)
+
+step retry: UPDATE fs SET v = v + 10 WHERE id = 1 RETURNING old.v, new.v, length(old.body), (old.doc->>'body' = old.body)::int AS y; <waiting ...>
+step finish: COMMIT;
+step retry: <... completed>
+v| v|length|y
+-+--+------+-
+1|11| 12800|1
+(1 row)
+

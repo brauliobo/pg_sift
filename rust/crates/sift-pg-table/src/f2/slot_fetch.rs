@@ -2,6 +2,7 @@ use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSlot, HostSnap};
+use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 pub(crate) const SIFT_POINT_FETCH_MAX_RETRIES: c_int = 8;
 use crate::leaf::slot_fetch::{
@@ -93,7 +94,7 @@ pub(crate) unsafe fn sift_rs_tbl_f2_tuple_fetch_row_version(
     unsafe {
         let found = with_tx_fetch(rel, |f| fetch_one(f, packed, snap, slot))?;
         if found {
-            crate::leaf::slot_materialize(slot)?;
+            slot.materialize()?;
         }
         Ok(found)
     }

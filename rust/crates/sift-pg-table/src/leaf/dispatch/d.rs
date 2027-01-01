@@ -390,9 +390,6 @@ pub fn slot_mark_nonempty(slot: &HostSlot) {
 pub fn slot_store_virtual_tuple(slot: &HostSlot) -> Result<(), SiftError> {
     pg_call(202, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), a: 5, ..Default::default() })
 }
-pub fn slot_materialize(slot: &HostSlot) -> Result<(), SiftError> {
-    pg_call(202, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), a: 6, ..Default::default() })
-}
 pub unsafe fn slot_getattr(slot: &HostSlot, attnum: u32) -> Result<(usize, bool), SiftError> {
     let mut io = CSiftF2PgIo { p1: slot.as_ptr().cast(), a: 7, b: attnum, ..Default::default() };
     pg_call(202, &mut io)?;

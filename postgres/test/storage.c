@@ -3,8 +3,12 @@
 #include "storage/lock.h"
 #ifdef SIFT_TESTING
 #include "access/table.h"
+#include "access/tableam.h"
+#include "utils/datum.h"
+#include "utils/snapmgr.h"
 #include "catalog/index.h"
 #include "executor/instrument.h"
+#include "executor/tuptable.h"
 #include "storage/lmgr.h"
 #include "utils/fmgrprotos.h"
 #include "col/f2/agg/ffi.h"
@@ -630,4 +634,28 @@ F2T_D(sift_test_f2_zone_dump, 144)
 F2T_D(sift_test_f2_zone_census, 145)
 F2T_D(sift_test_f2_release_uncommitted, 146)
 F2T_D(sift_test_part_sections, 147)
+PG_FUNCTION_INFO_V1(sift_test_fetch_slot_owned);
+Datum sift_test_fetch_slot_owned(PG_FUNCTION_ARGS) {
+	Relation rel = table_open(PG_GETARG_OID(0), AccessShareLock);
+	ItemPointer tid = (ItemPointer) PG_GETARG_POINTER(1);
+	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), &TTSOpsVirtual);
+	TupleTableSlot *next = MakeSingleTupleTableSlot(RelationGetDescr(rel), &TTSOpsVirtual);
+	Datum body, doc;
+	bool owned, isnull;
+
+	if (!table_tuple_fetch_row_version(rel, tid, GetActiveSnapshot(), slot))
+		elog(ERROR, "test row not found");
+	body = datumCopy(slot_getattr(slot, 3, &isnull), false, -1);
+	doc = datumCopy(slot_getattr(slot, 4, &isnull), false, -1);
+	if (!table_tuple_fetch_row_version(rel, (ItemPointer) PG_GETARG_POINTER(2), GetActiveSnapshot(), next))
+		elog(ERROR, "second test row not found");
+	owned = TTS_SHOULDFREE(slot) &&
+		datumIsEqual(body, slot_getattr(slot, 3, &isnull), false, -1) &&
+		datumIsEqual(doc, slot_getattr(slot, 4, &isnull), false, -1);
+	ExecDropSingleTupleTableSlot(next);
+	ExecDropSingleTupleTableSlot(slot);
+	table_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(owned);
+}
+
 #endif							/* SIFT_TESTING */
