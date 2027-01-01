@@ -93,22 +93,22 @@ pub unsafe fn sift_r3_conn_rel_is_f1_index_try(rel: &HostRel) -> Result<bool, Si
 pub unsafe fn sift_r3_conn_jrnl_changed_try(
     heap: &HostRel,
     index: &HostRel,
-    stamp: *const SiftConnStampC,
-    snap: &HostSnap,
+    stamp: Option<&sift_abi::ffi::CSiftConnStamp>,
+    snap: Option<&HostSnap>,
     cap: u32,
     heap_rows: bool,
-    out_keys: *mut c_void,
+    out_keys: Option<&mut core::mem::MaybeUninit<crate::scope::journal::SiftConnKeysC>>,
 ) -> Result<c_int, SiftError> {
     let c_res = unsafe {
         host_out(0i64, |res_out, eb| {
             access::sift_cm_journal_changed(
                 index.as_ptr().cast(),
                 heap.as_ptr().cast(),
-                stamp as *mut _,
-                snap.as_ptr().cast(),
+                stamp.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut().cast()),
+                snap.map_or(ptr::null_mut(), HostSnap::as_ptr).cast(),
                 u64::from(cap),
                 heap_rows,
-                out_keys,
+                out_keys.map_or(ptr::null_mut(), |k| k.as_mut_ptr().cast()),
                 res_out,
                 eb,
             )
@@ -120,7 +120,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
 pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     heap: &HostRel,
     index: &HostRel,
-    stamp: *const SiftConnStampC,
+    stamp: &sift_abi::ffi::CSiftConnStamp,
     snap: Option<&HostSnap>,
 ) -> Result<bool, SiftError> {
     let snap = snap.map_or(ptr::null_mut(), HostSnap::as_ptr);
@@ -129,7 +129,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
         host_result!(access::sift_cm_unchanged(
             index.as_ptr().cast(),
             heap.as_ptr().cast(),
-            stamp as *mut _,
+            ptr::from_ref(stamp).cast_mut().cast(),
             snap.cast(),
             &mut has_fn,
             &mut unchanged
@@ -141,18 +141,12 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
         let res = (|| -> Result<bool, SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut why = 0;
-            crate::host::table::sift_rs_jrnl_vouches(heap.as_ptr(), index.as_ptr(), stamp.cast(), snap, &mut why)?;
+            crate::host::table::sift_rs_jrnl_vouches(heap.as_ptr(), index.as_ptr(), stamp, snap, &mut why)?;
             if why != SIFT_CONN_OK {
                 return Ok(false);
             }
             let mut ins = 0u64;
-            crate::host::table::sift_rs_jrnl_inserted_rows(
-                heap.as_ptr(),
-                index.as_ptr(),
-                stamp.cast(),
-                snap,
-                &mut ins,
-            )?;
+            crate::host::table::sift_rs_jrnl_inserted_rows(heap.as_ptr(), index.as_ptr(), stamp, snap, &mut ins)?;
             if ins != 0 {
                 return Ok(false);
             }
@@ -160,7 +154,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
             crate::host::table::sift_rs_jrnl_changed(
                 heap.as_ptr(),
                 index.as_ptr(),
-                stamp.cast(),
+                stamp,
                 snap,
                 0,
                 true,

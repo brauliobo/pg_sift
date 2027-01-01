@@ -13,10 +13,11 @@ use crate::host::table::{
 use crate::host::types::{CColKeys, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs};
 use crate::leaves::{access, granules};
 use crate::pg_rs_call_out;
-use crate::scope::journal::SiftConnStampC;
+use crate::scope::journal::{SiftConnKeysC, SiftConnStampC};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
+use sift_abi::{HostSnap, ffi::CSiftConnStamp};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -303,14 +304,20 @@ pub unsafe extern "C" fn sift_jrnl_take(
     }
 }
 pub unsafe fn sift_jrnl_vouches(
-    h: *mut sift_abi::HostRel,
-    idx: *mut HostRel,
-    st: *const SiftConnStampC,
-    s: *mut sift_abi::HostSnap,
+    h: &HostRel,
+    idx: &HostRel,
+    st: Option<&CSiftConnStamp>,
+    s: Option<&HostSnap>,
 ) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_jrnl_vouches(h.cast(), idx, st.cast(), s.cast(), out)
+        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+            sift_rs_jrnl_vouches(
+                h.as_ptr(),
+                idx.as_ptr(),
+                st.map_or(ptr::null(), ptr::from_ref),
+                s.map_or(ptr::null_mut(), HostSnap::as_ptr),
+                out,
+            )
         })
     }
 }
@@ -326,29 +333,44 @@ pub unsafe extern "C" fn sift_scope_journal_read_stamp(
     }
 }
 pub unsafe fn sift_jrnl_inserted_rows(
-    h: *mut sift_abi::HostRel,
-    idx: *mut HostRel,
-    st: *const SiftConnStampC,
-    s: *mut sift_abi::HostSnap,
+    h: &HostRel,
+    idx: &HostRel,
+    st: Option<&CSiftConnStamp>,
+    s: Option<&HostSnap>,
 ) -> u64 {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_jrnl_inserted_rows(h.cast(), idx, st.cast(), s.cast(), out)
+        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+            sift_rs_jrnl_inserted_rows(
+                h.as_ptr(),
+                idx.as_ptr(),
+                st.map_or(ptr::null(), ptr::from_ref),
+                s.map_or(ptr::null_mut(), HostSnap::as_ptr),
+                out,
+            )
         })
     }
 }
 pub unsafe fn sift_jrnl_changed(
-    h: *mut sift_abi::HostRel,
-    idx: *mut HostRel,
-    st: *const SiftConnStampC,
-    s: *mut sift_abi::HostSnap,
+    h: &HostRel,
+    idx: &HostRel,
+    st: Option<&CSiftConnStamp>,
+    s: Option<&HostSnap>,
     cap: u32,
     hr: bool,
-    keys: *mut c_void,
+    keys: Option<&mut core::mem::MaybeUninit<SiftConnKeysC>>,
 ) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_jrnl_changed(h.cast(), idx, st.cast(), s.cast(), cap, hr, keys, out)
+        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+            sift_rs_jrnl_changed(
+                h.as_ptr(),
+                idx.as_ptr(),
+                st.map_or(ptr::null(), ptr::from_ref),
+                s.map_or(ptr::null_mut(), HostSnap::as_ptr),
+                cap,
+                hr,
+                keys.map_or(ptr::null_mut(), |k| k.as_mut_ptr().cast()),
+                out,
+            )
         })
     }
 }

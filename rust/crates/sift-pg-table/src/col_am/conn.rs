@@ -153,7 +153,15 @@ pub unsafe fn sift_rs_jrnl_changed(
     SiftRsJrnlChangedArgs { heap, index, stamp, snap, cap, heap_rows, out_keys, out_why }: SiftRsJrnlChangedArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let why = sift_r3_conn_jrnl_changed_try(&*heap, &*index, stamp.cast(), &*snap, cap, heap_rows, out_keys)?;
+        let why = sift_r3_conn_jrnl_changed_try(
+            &*heap,
+            &*index,
+            stamp.as_ref(),
+            snap.as_ref(),
+            cap,
+            heap_rows,
+            out_keys.cast::<core::mem::MaybeUninit<_>>().as_mut(),
+        )?;
         *out_why = why;
         Ok(())
     }
@@ -170,7 +178,7 @@ pub unsafe fn sift_rs_jrnl_unchanged(
             *out_ok = true;
             return Ok(());
         }
-        *out_ok = sift_r3_conn_jrnl_unchanged_try(&*heap, &*index, stamp.cast(), snap.as_ref())?;
+        *out_ok = sift_r3_conn_jrnl_unchanged_try(&*heap, &*index, &*stamp, snap.as_ref())?;
         Ok(())
     }
 }
