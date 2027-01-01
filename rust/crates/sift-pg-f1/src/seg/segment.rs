@@ -75,6 +75,9 @@ impl<'s, const OPEN: bool> SegmentReader<'s, OPEN> {
     pub(crate) const unsafe fn from_ref(seg: &'s SiftColSegmentC) -> Self {
         Self { seg, exact: PhantomData }
     }
+    pub(crate) const fn as_ptr(self) -> *mut SiftColSegmentC {
+        core::ptr::from_ref(self.seg).cast_mut()
+    }
     pub(crate) const fn record(self) -> &'s SiftColSegmentC {
         self.seg
     }

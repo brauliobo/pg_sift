@@ -200,7 +200,7 @@ pub(crate) fn sift_r3_live_bits(
     live_bits(seg.live_pages(), rank_base, nrows, bits)
 }
 pub(crate) fn sift_r3_mark_dirty_clear(seg: Segment<'_>, sbidx: u32, bits: &[u64]) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::seg_mark_dirty(core::ptr::from_ref(seg.record()).cast_mut().cast())? };
+    unsafe { pg::seg_mark_dirty(seg.as_ptr().cast())? };
     let l = &seg.live_pages();
     live_clear_rs(
         l,

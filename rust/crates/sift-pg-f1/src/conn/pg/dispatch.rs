@@ -95,16 +95,16 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: &mut SiftScopeFillHeadC) {
     unsafe { pg::hook(ptr::from_mut(head).cast()) };
 }
-pub(crate) unsafe fn sift_r3_scope_snap_begin<'a>() -> Result<(&'a HostSnap, bool), SiftError> {
+pub(crate) unsafe fn sift_r3_scope_snap_begin() -> Result<(*mut HostSnap, bool), SiftError> {
     // SAFETY: the backend is in a transaction, and the body owns no value.
     Ok(guard(|| unsafe {
         let parallel = IsInParallelMode();
         let snapshot = if parallel { GetActiveSnapshot() } else { RegisterSnapshot(GetLatestSnapshot()) };
-        (&*snapshot.cast(), parallel)
+        (snapshot.cast(), parallel)
     })?)
 }
-pub(crate) unsafe fn sift_r3_scope_snap_end(snap: &HostSnap) -> Result<(), SiftError> {
-    pg::run(|err| unsafe { pg::raw::unregister_snapshot(snap.as_ptr(), err) })
+pub(crate) unsafe fn sift_r3_scope_snap_end(snap: *mut HostSnap) -> Result<(), SiftError> {
+    pg::run(|err| unsafe { pg::raw::unregister_snapshot(snap, err) })
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: &HostSnap) -> u32 {

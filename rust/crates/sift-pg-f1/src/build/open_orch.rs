@@ -203,7 +203,7 @@ unsafe fn open_writer(
         Ok((w, wcxt))
     }
 }
-unsafe fn finish_writer(env: &BuildWriterEnvC, w: *mut ColSegWriter, wcxt: &HostMemCtx) -> Result<(), SiftError> {
+unsafe fn finish_writer(env: &BuildWriterEnvC, w: *mut ColSegWriter, wcxt: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::host_result!((env.room_cb)(env.room_ctx, 1))?;
         if let Some(cb) = env.peak_cb {
@@ -216,7 +216,7 @@ unsafe fn finish_writer(env: &BuildWriterEnvC, w: *mut ColSegWriter, wcxt: &Host
         if let Some(cb) = env.peak_cb {
             cb();
         }
-        host_mcxt_delete(wcxt.as_ptr())
+        host_mcxt_delete(wcxt)
     }
 }
 pub(crate) fn sift_rs_colb_make_room(env: &BuildWriterEnvC) -> Result<(), SiftError> {
@@ -547,7 +547,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         o.cx[i] = ptr::null_mut();
         o.nrows[i] = 0;
         if sift_colw_full(&mut *o.w) {
-            finish_writer(env, o.w, sift_pg_base::pg::context(o.wcxt))?;
+            finish_writer(env, o.w, o.wcxt.cast())?;
             *env.lvl.add((*env.nsegs - 1) as usize) = 0;
             o.w = ptr::null_mut();
             make_room_inner(env)?;
@@ -639,7 +639,7 @@ pub(crate) unsafe fn sift_rs_colb_open_finish(env: &BuildWriterEnvC, o: *mut Col
             }
         }
         if !ob.w.is_null() {
-            finish_writer(e, ob.w, sift_pg_base::pg::context(ob.wcxt))?;
+            finish_writer(e, ob.w, ob.wcxt.cast())?;
             *e.lvl.add((*e.nsegs - 1) as usize) = 0;
         }
         #[cfg(feature = "testing")]

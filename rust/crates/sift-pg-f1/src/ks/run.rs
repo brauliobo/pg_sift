@@ -26,8 +26,8 @@ use crate::col::ks::{
     sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_member_hash_bits, sift_ks_open_rel_try,
     sift_ks_read_run_try, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
 };
-pub(crate) unsafe fn sift_ks_mcxt_delete(cx: &HostMemCtx) {
-    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.as_ptr()) };
+pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
+    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx) };
 }
 fn rel_key(rel: &HostRel, epoch: u64, generation: u64) -> RunKey {
     RunKey { epoch, generation, store_oid: rel.oid(), rel_file: rel.locator().rel_number }
@@ -93,13 +93,13 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<(), sif
             .map_err(|_| ks_corrupt(ks.rel(), "a run does not match its directory entry"))?;
         if !vrun_head_matches(&head, ks.epoch, e.sum_dl, e.ndocs) {
             if !info.mcxt.is_null() {
-                sift_ks_mcxt_delete(sift_pg_base::pg::context(info.mcxt));
+                sift_ks_mcxt_delete(info.mcxt.cast());
             }
             return Err(ks_corrupt(ks.rel(), "a run does not match its directory entry"));
         }
         if dict.is_null() || info.n != head.n || !info.stored_order {
             if !info.mcxt.is_null() {
-                sift_ks_mcxt_delete(sift_pg_base::pg::context(info.mcxt));
+                sift_ks_mcxt_delete(info.mcxt.cast());
             }
             return Err(ks_corrupt(ks.rel(), "a run does not parse"));
         }

@@ -294,7 +294,7 @@ pub unsafe fn sift_rs_scope_fill_begin(
         sift_r3_scope_open_all(index, mcxt, &*snap, &mut n, &mut nsrc, &mut srcs, &mut stamps, &mut fk_leaves)?;
         if n == 0 {
             if !is_par {
-                let _ = sift_r3_scope_snap_end(&*snap);
+                let _ = sift_r3_scope_snap_end(snap);
             }
             return Ok(ptr::null_mut());
         }
@@ -312,9 +312,9 @@ pub unsafe fn sift_rs_scope_fill_begin(
             maps.push(m);
         }
         if !probing && !is_par {
-            sift_r3_scope_snap_end(&*snap)?;
+            sift_r3_scope_snap_end(snap)?;
         }
-        let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap.as_ptr() };
+        let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap };
         alloc_fill(mcxt, ScopeFillState { snap: kept_snap, maps })
     }
 }
@@ -342,9 +342,9 @@ pub unsafe fn sift_rs_scope_fill_begin_rel(
             let m = map_begin(sift_pg_base::pg::context(mcxt), &[src], &*snap, rows, &[stamp], 0)?;
             let probing = m.d.is_some();
             if !probing && !is_par {
-                sift_r3_scope_snap_end(&*snap)?;
+                sift_r3_scope_snap_end(snap)?;
             }
-            let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap.as_ptr() };
+            let kept_snap = if !probing || is_par { ptr::null_mut() } else { snap };
             let head = alloc_fill(sift_pg_base::pg::context(mcxt), ScopeFillState { snap: kept_snap, maps: vec![m] })?;
             *out = head;
             Ok(())
@@ -411,7 +411,7 @@ pub unsafe fn sift_rs_scope_fill_end(f: *mut SiftScopeFillHeadC) -> Result<(), S
             let st = ScopeFillState::borrow_mut(head);
             let snap = core::mem::replace(&mut st.snap, ptr::null_mut());
             if !snap.is_null() {
-                sift_r3_scope_snap_end(&*snap)?;
+                sift_r3_scope_snap_end(snap)?;
             }
         }
     }

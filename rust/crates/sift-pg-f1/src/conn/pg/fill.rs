@@ -83,7 +83,7 @@ pub(crate) unsafe fn conn_fill_end_rs(f: &mut SiftConnFillC) -> Result<(), SiftE
         let snap = f.snap;
         f.snap = ptr::null_mut();
         if !snap.is_null() {
-            return sift_r3_scope_snap_end(&*snap);
+            return sift_r3_scope_snap_end(snap);
         }
         Ok(())
     }
@@ -98,7 +98,7 @@ unsafe fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// The backend is in a transaction.
-unsafe fn open_child<'a>(indrelid: u32, register: bool) -> Result<(OpenRel<TableRel>, &'a HostSnap, bool), SiftError> {
+unsafe fn open_child(indrelid: u32, register: bool) -> Result<(OpenRel<TableRel>, *mut HostSnap, bool), SiftError> {
     let heap = OpenRel::<TableRel>::open(indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
     // SAFETY: the backend is in a transaction, and the body owns no value.
     let (snapshot, given) = guard(|| unsafe {
@@ -107,7 +107,7 @@ unsafe fn open_child<'a>(indrelid: u32, register: bool) -> Result<(OpenRel<Table
         let snapshot = if register && !parallel { RegisterSnapshot(snapshot) } else { snapshot };
         (snapshot.cast(), register && parallel)
     })?;
-    Ok((heap, unsafe { &*snapshot }, given))
+    Ok((heap, snapshot, given))
 }
 pub(crate) unsafe fn conn_fill_begin_rs<'a>(
     index: &HostRel,
@@ -157,7 +157,7 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
                             rows,
                             sift_pg_base::pg::held(parent.as_ptr().cast::<sift_abi::HostRel>()),
                             &*pindex.cast::<sift_abi::HostRel>(),
-                            Some(snap),
+                            Some(&*snap),
                             key,
                             parent_rows,
                             no_hz,
@@ -167,7 +167,7 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
                     (fc.stamp, fc.keys) = (stamp, keys.map_or(ptr::null(), ptr::from_ref));
                     if keys.is_none() {
                         let u0 = unsafe { conn_probe_oid(key, parent)? };
-                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent, u0, key, snap)? };
+                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent, u0, key, &*snap)? };
                         probing = true;
                     }
                     Ok(())
@@ -184,9 +184,9 @@ pub(crate) unsafe fn conn_fill_begin_rs<'a>(
     if is_par {
         unsafe { (*f).snap = ptr::null_mut() };
     } else if probing && res.is_ok() {
-        unsafe { (*f).snap = snap.as_ptr() };
+        unsafe { (*f).snap = snap };
     } else {
-        let _ = unsafe { sift_r3_scope_snap_end(&*snap) };
+        let _ = unsafe { sift_r3_scope_snap_end(snap) };
     }
     drop(heap);
     res?;
@@ -206,14 +206,14 @@ impl StaleParents {
         let parents = (0..c.0 as c_int)
             .map(|i| {
                 let rc = pg::run(|err| unsafe {
-                    pg::raw::conn_route_serving(index.as_ptr(), heap.as_ptr(), c.2, i64::from(i), snap.as_ptr(), err)
+                    pg::raw::conn_route_serving(index.as_ptr(), heap.as_ptr(), c.2, i64::from(i), snap, err)
                 })?;
                 let (heap, index, vouches) = (rc.1.cast(), rc.2.cast(), rc.0 != 0);
                 Ok(StaleParent { heap, index, vouches, lineage: rc.3, horizon: rc.4 as u32, rows: rc.5 })
             })
             .collect::<Result<_, SiftError>>();
         drop(heap);
-        Ok(Some(Box::new(Self { snap: snap.as_ptr(), parents: parents? })))
+        Ok(Some(Box::new(Self { snap, parents: parents? })))
     }
     /// Whether so many keys of a parent changed since `segment` was written that its found flags are worth a rewrite.
     pub(crate) fn outdate(&self, segment: &SiftColSegmentC) -> Result<bool, SiftError> {
