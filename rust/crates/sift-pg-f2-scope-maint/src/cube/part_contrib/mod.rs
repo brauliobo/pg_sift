@@ -215,11 +215,9 @@ pub unsafe extern "C" fn sift_u64_sort_dedup(v: *mut u64, n: u32) -> u32 {
     }
     u as u32
 }
-pub unsafe extern "C" fn sift_f2a_pcontrib_entry_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    unsafe {
-        crate::f2::cube::cmp_c_ptrs::<SiftScopePartContribEntryC>(a, b, |x, y| {
-            x.key_ord.cmp(&y.key_ord).then_with(|| x.part_id.cmp(&y.part_id)).then_with(|| x.cube_off.cmp(&y.cube_off))
-        })
+impl crate::cube::pool::sort::SortRecord for SiftScopePartContribEntryC {
+    fn key(&self) -> impl Ord {
+        (self.key_ord, self.part_id, self.cube_off)
     }
 }
 pub unsafe fn sift_rs_f2a_pcw_init_budget(
@@ -329,15 +327,15 @@ unsafe fn pcw_push_entry(
                     let dir_sec = sift_scpool_section(&pools.dir_pool);
                     for i in 0..wr.nentries {
                         let old_e: SiftScopePartContribEntryC = dir_sec.read(u64::from(i) * esz)?;
-                        sift_rs_f2a_scsort_put(&mut pools.entry_sort, ptr::from_ref(&old_e).cast())?;
+                        sift_rs_f2a_scsort_put(&mut pools.entry_sort, &old_e)?;
                     }
                     sift_scpool_close(&mut pools.dir_pool);
                     ost.set_dir_inited(false);
                 }
-                sift_rs_f2a_scsort_put(&mut pools.entry_sort, ptr::from_ref(&e).cast())?;
+                sift_rs_f2a_scsort_put(&mut pools.entry_sort, &e)?;
             }
             PcontribPushAction::PushToSort => {
-                sift_rs_f2a_scsort_put(&mut pools.entry_sort, ptr::from_ref(&e).cast())?;
+                sift_rs_f2a_scsort_put(&mut pools.entry_sort, &e)?;
             }
         }
         pools.last_key_ord = key_ord;

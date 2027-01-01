@@ -17,11 +17,10 @@ use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
 pub mod ops;
 pub(crate) use ops::*;
-pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    let (x, y) = unsafe { (&*(a.cast::<SiftEntRoutePartRecC>()), &*(b.cast::<SiftEntRoutePartRecC>())) };
-    crate::f2::cube::ord_i32(
-        x.entity_id.cmp(&y.entity_id).then_with(|| x.home.cmp(&y.home)).then_with(|| x.part_gen.cmp(&y.part_gen)),
-    )
+impl crate::cube::pool::sort::SortRecord for SiftEntRoutePartRecC {
+    fn key(&self) -> impl Ord {
+        (self.entity_id, self.home, self.part_gen)
+    }
 }
 pub unsafe fn sift_rs_f2a_homes_init(
     s: &mut SiftHomeSetC,
@@ -32,12 +31,10 @@ pub unsafe fn sift_rs_f2a_homes_init(
         let runs = palloc_in(mcxt, size_of::<SiftEntHomeC>() << SIFT_GRANULE_ROW_BITS, false).cast::<SiftEntHomeC>();
         let sr = &mut *s;
         sr.runs = runs;
-        crate::f2::cube::pool::sort::sift_scsort_init(
+        crate::f2::cube::pool::sort::sift_scsort_init::<SiftEntRoutePartRecC>(
             &mut *sr.parts.as_mut_ptr().cast(),
             mcxt,
             crate::cube::pool::sort::sort_budget(budget.cast())?,
-            core::mem::size_of::<SiftEntRoutePartRecC>() as u32,
-            Some(crate::f2::cube::route::sift_ent_route_part_rec_cmp),
             false,
         );
         Ok(())
@@ -79,7 +76,7 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(s: &mut SiftHomeSetC, part_gen: u64) -
         };
         for &r in sift_pg_base::guard::opt_slice(sr.runs, sr.nruns.max(0) as usize) {
             let rec = SiftEntRoutePartRecC { entity_id: r.entity_id, home: r.home, part_gen };
-            sift_rs_f2a_scsort_put(&mut *sr.parts.as_mut_ptr().cast::<SiftScopeSortC>(), ptr::from_ref(&rec).cast())?;
+            sift_rs_f2a_scsort_put(&mut *sr.parts.as_mut_ptr().cast::<SiftScopeSortC>(), &rec)?;
         }
         Ok(())
     }

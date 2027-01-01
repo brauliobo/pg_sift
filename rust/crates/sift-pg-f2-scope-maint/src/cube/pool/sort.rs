@@ -115,7 +115,7 @@ impl SiftScopePoolC {
         Ok(())
     }
 }
-fn pool_free(p: &mut SiftScopePoolC) {
+pub fn sift_scpool_close(p: &mut SiftScopePoolC) {
     p.spill.close();
     unsafe {
         pool_budget_release(p);
@@ -133,9 +133,6 @@ fn pool_free(p: &mut SiftScopePoolC) {
     p.len = 0;
     p.owned_len = 0;
 }
-pub fn sift_scpool_close(pr: &mut SiftScopePoolC) {
-    pool_free(pr);
-}
 pub fn sift_rs_f2a_scope_sections_equal(a: Section<'_>, b: Section<'_>) -> Result<bool, SiftError> {
     if a.len() != b.len() || a.is_empty() {
         return Ok(a.len() == b.len());
@@ -144,6 +141,69 @@ pub fn sift_rs_f2a_scope_sections_equal(a: Section<'_>, b: Section<'_>) -> Resul
     Ok(*a == *b.view(0, b.len())?)
 }
 /* ---- Bounded external merge sort (SiftScopeSort) ---- */
+pub type SiftSortCmpFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
+/// C-ABI mirror of `SiftScopeSort` (3008 bytes).
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftScopeSortC {
+    pool: [SiftScopePoolC; 2],
+    pub cx: *mut HostMemCtx,
+    pub budget: *mut SiftScopePoolBudgetC,
+    cmp: Option<SiftSortCmpFn>,
+    items: *mut c_char,
+    pub size: u32,
+    pub cap: u32,
+    pub max_cap: u32,
+    pub n: u32,
+    runs: u32,
+    _reserved: u32,
+    pub unique: bool,
+}
+
+pub(crate) trait SortRecord: crate::cube::abi::Record {
+    fn key(&self) -> impl Ord;
+}
+impl SortRecord for crate::cube::abi::SiftArrivalRangeC {
+    fn key(&self) -> impl Ord {
+        self.first
+    }
+}
+unsafe extern "C" fn compare<T: SortRecord>(a: *const c_void, b: *const c_void) -> i32 {
+    let (a, b) = unsafe { (a.cast::<T>().read_unaligned(), b.cast::<T>().read_unaligned()) };
+    crate::cube::ord_i32(a.key().cmp(&b.key()))
+}
+impl SiftScopeSortC {
+    pub(crate) fn close_files(&mut self) {
+        for pool in &mut self.pool {
+            pool.spill.close_files();
+        }
+    }
+    fn current(&mut self) -> &mut SiftScopePoolC {
+        &mut self.pool[0]
+    }
+    unsafe fn start_run(&mut self, index: usize) -> Result<(), SiftError> {
+        unsafe {
+            let p = &mut self.pool[index];
+            sift_rs_f2a_scpool_init_blk(p, sift_pg_base::pg::context(self.cx), (*self.budget).limit, BLCKSZ as u32, 2)?;
+            sift_scpool_attach_budget(p, self.budget);
+        }
+        Ok(())
+    }
+    unsafe fn merge_pass(&mut self) -> Result<(), SiftError> {
+        sift_f2a_phase_visit_pool(7);
+        self.current().seal()?;
+
+        unsafe { self.start_run(1)? };
+        let [src, dst] = &mut self.pool;
+        let heads = unsafe { opt_slice_mut(self.items.cast::<u8>(), self.size as usize * 2) };
+        let cmp = self.cmp.ok_or_else(|| SiftError::invariant("scope sort: missing comparison"))?;
+        merge_runs(src, dst, heads, cmp)?;
+        let merged = core::mem::replace(dst, sift_pg_base::zero::FromZeros::new_zeroed());
+        self.runs = self.runs.div_ceil(2);
+        sift_scpool_close(&mut core::mem::replace(src, merged));
+        Ok(())
+    }
+}
 pub(crate) fn sort_budget(
     budget: *mut SiftScopePoolBudgetC,
 ) -> Result<core::ptr::NonNull<SiftScopePoolBudgetC>, SiftError> {
@@ -151,12 +211,10 @@ pub(crate) fn sort_budget(
         .ok_or_else(|| crate::err_of(sift_abi::SiftStatus::ErrInvariant, "scope sort: missing pool budget"))
 }
 
-pub(crate) unsafe fn sift_scsort_init(
+pub(crate) unsafe fn sift_scsort_init<T: SortRecord>(
     sr: &mut SiftScopeSortC,
     cx: &HostMemCtx,
     budget: core::ptr::NonNull<SiftScopePoolBudgetC>,
-    size: u32,
-    cmp: Option<crate::f2::cube::abi::SiftSortCmpFn>,
     unique: bool,
 ) {
     unsafe {
@@ -165,20 +223,12 @@ pub(crate) unsafe fn sift_scsort_init(
         *sr = sift_pg_base::zero::FromZeros::new_zeroed();
         sr.cx = cx.as_ptr();
         sr.budget = budget.as_ptr();
+        let size = size_of::<T>() as u32;
         sr.size = size;
-        sr.cmp = cmp;
+        sr.cmp = Some(compare::<T>);
         sr.unique = unique;
         sr.cap = (BLCKSZ as u32) / size;
         sr.max_cap = (max_bytes as u32) / size;
-    }
-}
-unsafe fn sort_pool(s: &mut SiftScopeSortC, idx: usize) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let lim = (&*s.budget).limit;
-        let p = &mut s.pool[idx];
-        sift_rs_f2a_scpool_init_blk(p, sift_pg_base::pg::context(s.cx), lim, BLCKSZ as u32, 2)?;
-        sift_scpool_attach_budget(p, s.budget);
-        Ok(())
     }
 }
 fn sort_batch(s: &mut SiftScopeSortC) {
@@ -197,25 +247,16 @@ fn sort_batch(s: &mut SiftScopeSortC) {
             c.cmp(&0)
         });
         let mut sorted = vec![0u8; n * sz];
-        for (dst_i, &src_i) in order.iter().enumerate() {
-            sift_pg_base::guard::copy_opt(
-                s.items.add(src_i * sz).cast::<u8>(),
-                sorted.as_mut_ptr().add(dst_i * sz),
-                sz,
-            );
-        }
-        if !s.unique {
-            sift_pg_base::guard::copy_opt(sorted.as_ptr(), s.items.cast::<u8>(), n * sz);
-            return;
+        let items = opt_slice_mut(s.items.cast::<u8>(), n * sz);
+        for (dst, i) in sorted.chunks_exact_mut(sz).zip(order) {
+            dst.copy_from_slice(&items[i * sz..][..sz]);
         }
         let mut out = 0usize;
-        for i in 0..n {
-            let cur = sorted.as_ptr().add(i * sz);
-            let dup = out > 0 && { cmp_fn(s.items.add((out - 1) * sz).cast(), cur.cast()) == 0 };
-            if dup {
+        for cur in sorted.chunks_exact(sz) {
+            if s.unique && out > 0 && cmp_fn(items[(out - 1) * sz..].as_ptr().cast(), cur.as_ptr().cast()) == 0 {
                 continue;
             }
-            sift_pg_base::guard::copy_opt(cur, s.items.add(out * sz).cast::<u8>(), sz);
+            items[out * sz..][..sz].copy_from_slice(cur);
             out += 1;
         }
         s.n = out as u32;
@@ -223,19 +264,17 @@ fn sort_batch(s: &mut SiftScopeSortC) {
 }
 unsafe fn sort_flush(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError> {
     unsafe {
+        if s.runs == 0 {
+            s.start_run(0)?;
+        }
         let len = u64::from(s.n) * u64::from(s.size);
-        let was_zero = s.runs == 0;
+        let items = opt_slice(s.items.cast(), len as usize);
+        let p = s.current();
+        p.append(&len.to_ne_bytes())?;
+        p.append(items)?;
         s.runs += 1;
-        if was_zero {
-            sort_pool(s, 0)?;
-        }
-        let p = &mut s.pool[0] as *mut SiftScopePoolC;
-        (*p).append(&len.to_ne_bytes())?;
-        let st = (*p).append(sift_pg_base::guard::opt_slice(s.items.cast(), (len) as usize));
-        if st.is_ok() {
-            s.n = 0;
-        }
-        st
+        s.n = 0;
+        Ok(())
     }
 }
 fn sort_grow(s: &mut SiftScopeSortC) -> bool {
@@ -255,13 +294,14 @@ fn sort_grow(s: &mut SiftScopeSortC) -> bool {
         true
     }
 }
-pub unsafe fn sift_rs_f2a_scsort_put(
+pub(crate) unsafe fn sift_rs_f2a_scsort_put<T: SortRecord>(
     sr: &mut SiftScopeSortC,
-    record: *const c_void,
+    record: &T,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pool(6);
-        let sz = sr.size as usize;
+        let sz = size_of::<T>();
+        debug_assert_eq!(sz, sr.size as usize);
         if sr.items.is_null() {
             sr.items = palloc_in(sift_pg_base::pg::context(sr.cx), sz * (sr.cap as usize), false).cast::<c_char>();
         }
@@ -271,42 +311,38 @@ pub unsafe fn sift_rs_f2a_scsort_put(
                 sort_flush(sr)?;
             }
         }
-        sift_pg_base::guard::copy_opt(record.cast::<u8>(), sr.items.add((sr.n as usize) * sz).cast::<u8>(), sz);
+        sift_pg_base::guard::copy_opt(
+            ptr::from_ref(record).cast::<u8>(),
+            sr.items.add((sr.n as usize) * sz).cast::<u8>(),
+            sz,
+        );
         sr.n += 1;
         Ok(())
     }
 }
-unsafe fn sort_merge(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError> {
-    sift_f2a_phase_visit_pool(7);
-    let active = s.active as usize;
-    let next = 1 - active;
-    s.pool[active].seal()?;
-    unsafe { sort_pool(s, next) }?;
-    let Some(cmp_fn) = s.cmp else {
-        return Ok(());
-    };
-    let sz = u64::from(s.size);
-    let src_ptr = &mut s.pool[active] as *mut SiftScopePoolC;
-    let dst_ptr = &mut s.pool[next] as *mut SiftScopePoolC;
-    let src_len = unsafe { (&*src_ptr).len };
-    let mut pos = 0u64;
-    let head0 = s.items;
-    let head1 = unsafe { s.items.add(s.size as usize) };
-    let heads = [head0, head1];
-    loop {
-        if pos >= src_len {
-            break;
-        }
-        let mut at = [0u64; 2];
-        let mut end = [0u64; 2];
+fn merge_runs(
+    src: &mut SiftScopePoolC,
+    dst: &mut SiftScopePoolC,
+    heads: &mut [u8],
+    cmp: SiftSortCmpFn,
+) -> Result<(), SiftError> {
+    let sz = heads.len() / 2;
+    let (a, b) = heads.split_at_mut(sz);
+    let heads = [a, b];
+    let mut pos = 0;
+    while pos < src.len {
+        let mut at = [0; 2];
+        let mut end = [0; 2];
         let mut total = 0u64;
         for i in 0..2 {
-            let mut len = 0u64;
-            if pos < src_len {
-                unsafe { crate::f2::cube::pool_read_into(src_ptr.cast(), pos, &mut len) }?;
-                pos += size_of::<u64>() as u64;
+            let mut len = 0;
+            if pos < src.len {
+                let mut header = [0; 8];
+                src.read_at(pos, &mut header)?;
+                pos += 8;
+                len = u64::from_ne_bytes(header);
                 if len > 0 {
-                    unsafe { (*src_ptr).read_at(pos, opt_slice_mut(heads[i].cast(), sz as usize)) }?;
+                    src.read_at(pos, heads[i])?;
                 }
             }
             at[i] = pos;
@@ -314,22 +350,20 @@ unsafe fn sort_merge(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError>
             end[i] = pos;
             total += len;
         }
-        unsafe { (*dst_ptr).append(&total.to_ne_bytes()) }?;
+        dst.append(&total.to_ne_bytes())?;
         while at[0] < end[0] || at[1] < end[1] {
             let i = usize::from(
-                at[0] == end[0] || (at[1] < end[1] && { unsafe { cmp_fn(heads[0].cast(), heads[1].cast()) > 0 } }),
+                at[0] == end[0]
+                    || (at[1] < end[1] && unsafe { cmp(heads[0].as_ptr().cast(), heads[1].as_ptr().cast()) > 0 }),
             );
             sift_pg_base::pg::check_interrupts()?;
-            unsafe { (*dst_ptr).append(sift_pg_base::guard::opt_slice(heads[i].cast(), (sz) as usize)) }?;
-            at[i] += sz;
+            dst.append(heads[i])?;
+            at[i] += sz as u64;
             if at[i] < end[i] {
-                unsafe { (*src_ptr).read_at(at[i], opt_slice_mut(heads[i].cast(), sz as usize)) }?;
+                src.read_at(at[i], heads[i])?;
             }
         }
     }
-    sift_scpool_close(&mut s.pool[active]);
-    s.active = next as u32;
-    s.runs = s.runs.div_ceil(2);
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_scsort_finish<'a>(sr: &mut SiftScopeSortC) -> Result<Section<'a>, sift_host::SiftError> {
@@ -343,10 +377,9 @@ pub unsafe fn sift_rs_f2a_scsort_finish<'a>(sr: &mut SiftScopeSortC) -> Result<S
         }
         sort_flush(sr)?;
         while sr.runs > 1 {
-            sort_merge(sr)?;
+            sr.merge_pass()?;
         }
-        let active = sr.active as usize;
-        let p = &mut sr.pool[active];
+        let p = sr.current();
         p.seal()?;
         let (sec, count) = (sift_scpool_section(p), size_of::<u64>() as u64);
         sec.range(count, sec.len() - count)
@@ -356,7 +389,7 @@ pub unsafe fn sift_scsort_close(sr: &mut SiftScopeSortC) {
     unsafe {
         pfree(sr.items);
         if sr.runs > 0 {
-            sift_scpool_close(&mut sr.pool[sr.active as usize]);
+            sift_scpool_close(sr.current());
         }
     }
 }

@@ -17,7 +17,6 @@ use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_init};
 use crate::f2::cube::wire::{WireCursor, put_var};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -34,11 +33,10 @@ const fn mpost_part_budget(ng: u32) -> u64 {
     let cap = 16u64 << 20;
     if lo < cap { lo } else { cap }
 }
-pub unsafe extern "C" fn sift_f2a_mpost_rec_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    let (x, y) = unsafe { (&*a.cast::<SiftMpostRecC>(), &*b.cast::<SiftMpostRecC>()) };
-    crate::f2::cube::ord_i32(
-        x.part_id.cmp(&y.part_id).then_with(|| x.member.cmp(&y.member)).then_with(|| x.gidx.cmp(&y.gidx)),
-    )
+impl crate::cube::pool::sort::SortRecord for SiftMpostRecC {
+    fn key(&self) -> impl Ord {
+        (self.part_id, self.member, self.gidx)
+    }
 }
 pub unsafe fn sift_rs_f2a_mpost_init(
     a: *mut SiftMpostAccC,
@@ -63,14 +61,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
             }
         }
         let recs = &mut *ar.recs.as_mut_ptr().cast::<SiftScopeSortC>();
-        sift_scsort_init(
-            recs,
-            mcxt,
-            crate::cube::pool::sort::sort_budget(budget.cast())?,
-            size_of::<SiftMpostRecC>() as u32,
-            Some(crate::f2::cube::mpost::sift_f2a_mpost_rec_cmp),
-            true,
-        );
+        sift_scsort_init::<SiftMpostRecC>(recs, mcxt, crate::cube::pool::sort::sort_budget(budget.cast())?, true);
         ar.rec_limit = lim.min(u64::from(recs.cap));
         Ok(())
     }
@@ -99,7 +90,7 @@ pub unsafe fn sift_rs_f2a_mpost_note(
             return Ok(());
         }
         let rec = SiftMpostRecC { part_id, member, gidx, pad: 0 };
-        sift_rs_f2a_scsort_put(&mut *ar.recs.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())
+        sift_rs_f2a_scsort_put(&mut *ar.recs.as_mut_ptr().cast(), &rec)
     }
 }
 pub unsafe fn sift_mpost_note_coarse(a: &mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {

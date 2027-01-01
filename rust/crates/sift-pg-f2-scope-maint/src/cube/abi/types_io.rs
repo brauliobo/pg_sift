@@ -218,24 +218,7 @@ impl Default for SiftScopePoolC {
         sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
-pub type SiftSortCmpFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
-/// C-ABI mirror of `SiftScopeSort` (3008 bytes).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftScopeSortC {
-    pub pool: [SiftScopePoolC; 2],
-    pub cx: *mut HostMemCtx,
-    pub budget: *mut SiftScopePoolBudgetC,
-    pub cmp: Option<SiftSortCmpFn>,
-    pub items: *mut c_char,
-    pub size: u32,
-    pub cap: u32,
-    pub max_cap: u32,
-    pub n: u32,
-    pub runs: u32,
-    pub active: u32,
-    pub unique: bool,
-}
+pub use crate::cube::pool::sort::SiftScopeSortC;
 /// C-ABI mirror of `SiftEmit` (792 bytes).
 #[repr(C)]
 #[derive(Debug, Default)]

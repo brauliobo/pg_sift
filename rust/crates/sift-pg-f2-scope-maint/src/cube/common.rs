@@ -1,6 +1,5 @@
 use super::{abi, cube, dayblock, object, wire};
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::cube::abi::SectionRead;
 use crate::cube::out::ScopeOut;
 use crate::host::{sift_host_alloc_huge, sift_host_realloc_huge};
 use core::ffi::c_void;
@@ -210,14 +209,6 @@ pub(crate) fn decode_gran_refs(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn cmp_c_ptrs<T>(
-    a: *const c_void,
-    b: *const c_void,
-    cmp_fn: impl FnOnce(&T, &T) -> core::cmp::Ordering,
-) -> i32 {
-    unsafe { ord_i32(cmp_fn(&*a.cast::<T>(), &*b.cast::<T>())) }
-}
-#[inline]
 pub(crate) const fn ord_i32(o: core::cmp::Ordering) -> i32 {
     o as i32
 }
@@ -261,17 +252,6 @@ pub(crate) fn write_sec_footer(out: &mut dyn ScopeOut, cnt: u32, flags: u32, poo
 #[inline]
 pub(crate) const fn empty_owners() -> abi::SiftScopeOwnersC {
     abi::SiftScopeOwnersC { pm: ptr::null(), pos: 0, end: 0 }
-}
-#[inline]
-pub(crate) unsafe fn pool_read_into<T>(
-    pool_ptr: *mut c_void,
-    pos: u64,
-    out: &mut T,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let bytes = sift_pg_base::guard::opt_slice_mut(ptr::from_mut(out).cast::<u8>(), size_of::<T>());
-        (*pool_ptr.cast::<abi::SiftScopePoolC>()).read_at(pos, bytes)
-    }
 }
 pub use crate::f2::consts::EM_HLL_M;
 pub const SIFT_AGG_USECS_PER_DAY: i64 = 86_400_000_000;

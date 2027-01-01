@@ -9,10 +9,9 @@ use crate::f2::cube::abi::{
     SiftKeyNodeRecC, SiftKeyRecC, SiftPartContribWriterC, SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeDayTableC,
     SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePoolC, SiftScopeSectionC,
     SiftScopeShapeC, SiftScopeSortC, SiftScopeYearTableC, sift_f2a_allocset_exact_create, sift_f2a_bld_base_bins_of,
-    sift_f2a_bld_cmp_u32_cb, sift_f2a_bld_coalesced_cmp_cb, sift_f2a_bld_mem_end, sift_f2a_bld_mem_used,
-    sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase, sift_f2a_bld_register_key_cb, sift_f2a_bld_stats_copy,
-    sift_f2a_bld_zero_time_runs, sift_f2a_mcxt_delete, sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
+    sift_f2a_bld_mem_end, sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase,
+    sift_f2a_bld_register_key_cb, sift_f2a_bld_stats_copy, sift_f2a_bld_zero_time_runs, sift_f2a_mcxt_delete,
+    sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::{
     sift_rs_f2a_sbld_encode_l1_node, sift_rs_f2a_sbld_fold_l1_to_l2, sift_sbld_release_open_l1,
@@ -114,12 +113,9 @@ sift_pg_base::from_zeros!(CoalescedRec);
 // SAFETY: plain integers without padding, valid for every bit pattern.
 unsafe impl crate::cube::abi::Record for CoalescedRec {}
 const _: () = assert!(size_of::<CoalescedRec>() == size_of::<SiftScopeL1NodeC>() + 24);
-pub unsafe extern "C" fn sift_rs_f2a_sbld_coalesced_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    let (x, y) = unsafe { (&*a.cast::<CoalescedRec>(), &*b.cast::<CoalescedRec>()) };
-    match x.node.member_lo.cmp(&y.node.member_lo).then_with(|| x.first_arrival.cmp(&y.first_arrival)) {
-        Ordering::Less => -1,
-        Ordering::Greater => 1,
-        Ordering::Equal => 0,
+impl crate::cube::pool::sort::SortRecord for CoalescedRec {
+    fn key(&self) -> impl Ord {
+        (self.node.member_lo, self.first_arrival)
     }
 }
 fn end_node_section<'a>(l1_sec: Section<'a>, nd: &NodeRecC) -> Result<Section<'a>, sift_host::SiftError> {

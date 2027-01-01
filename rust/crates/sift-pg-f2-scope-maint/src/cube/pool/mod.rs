@@ -1,7 +1,7 @@
 use crate::cube::abi::{Section, SectionRead};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS,
-    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopePoolRefC, SiftScopeSectionC, SiftScopeSortC, StringInfoDataC,
+    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopePoolRefC, SiftScopeSectionC, StringInfoDataC,
     sift_f2a_mcxt_mem_allocated, sift_f2a_phase_visit_pool, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::out::ScopeOut;

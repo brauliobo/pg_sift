@@ -240,12 +240,10 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         let cur_cx = sift_host_current_mcxt();
         let mut coal_pool = SiftScopePoolC::default();
         let mut have_coal = false;
-        sift_scsort_init(
+        sift_scsort_init::<CoalescedRec>(
             &mut v.end_work.as_mut().ordered,
             sift_pg_base::pg::context(cur_cx),
             crate::cube::pool::sort::sort_budget(v.pool_budget)?,
-            size_of::<CoalescedRec>() as u32,
-            sift_f2a_bld_coalesced_cmp_cb(),
             false,
         );
         let mut cur = EndNode::empty();
@@ -361,8 +359,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 j += 1;
             }
             if status.is_ok() {
-                status =
-                    sift_rs_f2a_scsort_put(&mut v.end_work.as_mut().ordered, ptr::from_ref(&item).cast::<c_void>());
+                status = sift_rs_f2a_scsort_put(&mut v.end_work.as_mut().ordered, &item);
                 nout += 1;
             }
         }
@@ -402,7 +399,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 }
                 mtotal += u64::from(cn.node.member_count);
                 let ar = SiftArrivalRangeC { first: cn.first_arrival, final_ord: final_g };
-                status = sift_rs_f2a_scsort_put(&mut v.end_work.as_mut().remap, ptr::from_ref(&ar).cast::<c_void>());
+                status = sift_rs_f2a_scsort_put(&mut v.end_work.as_mut().remap, &ar);
                 if !status.is_ok() {
                     break;
                 }
@@ -447,7 +444,7 @@ pub(super) unsafe fn emit_node_direct(
         }
         sift_rs_f2a_emit_stream_l1_node(st, &nr, l1_sec)?;
         let ar = SiftArrivalRangeC { first: nd.first_arrival, final_ord: *final_g };
-        let s = sift_rs_f2a_scsort_put(&mut *remap, ptr::from_ref(&ar).cast::<c_void>());
+        let s = sift_rs_f2a_scsort_put(&mut *remap, &ar);
         if s.is_ok() {
             *final_g += u32::from(nd.d.nrefs);
         }

@@ -354,27 +354,6 @@ pub unsafe fn sift_f2a_bld_source_active(
     }
 }
 
-unsafe extern "C" fn f2a_cmp_u32(a: *const c_void, b: *const c_void) -> i32 {
-    let (va, vb) = unsafe { (core::ptr::read_unaligned(a.cast::<u32>()), core::ptr::read_unaligned(b.cast::<u32>())) };
-    if va < vb {
-        -1
-    } else if va > vb {
-        1
-    } else {
-        0
-    }
-}
-
-#[inline]
-pub fn sift_f2a_bld_cmp_u32_cb() -> Option<SiftSortCmpFn> {
-    Some(f2a_cmp_u32)
-}
-
-#[inline]
-pub fn sift_f2a_bld_coalesced_cmp_cb() -> Option<SiftSortCmpFn> {
-    Some(crate::f2::cube::build_end::sift_rs_f2a_sbld_coalesced_cmp)
-}
-
 #[inline]
 pub fn sift_f2a_bld_zero_time_runs(work: &mut RustEndWork) {
     work.time_order = sift_pg_base::zero::FromZeros::new_zeroed();

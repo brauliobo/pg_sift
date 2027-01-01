@@ -204,7 +204,6 @@ unsafe fn build_end_emit(
                     return Err(e);
                 }
             }
-            let cmp_u32_cb = sift_f2a_bld_cmp_u32_cb();
             let nrings = b.nrings;
             let mut n = 0u32;
             let mut loop_res: Result<(), sift_host::SiftError> = Ok(());
@@ -244,12 +243,10 @@ unsafe fn build_end_emit(
                     if k.spill_file >= 0 {
                         sift_rs_f2a_sbld_unspill(b, k, l1_sec, ev_nodes, ev_n)?;
                     }
-                    sift_scsort_init(
+                    sift_scsort_init::<SiftArrivalRangeC>(
                         &mut b.end_work.as_mut().remap,
                         sift_pg_base::pg::context(key_cx),
                         crate::cube::pool::sort::sort_budget(b.pool_budget)?,
-                        size_of::<SiftArrivalRangeC>() as u32,
-                        cmp_u32_cb,
                         false,
                     );
                     if k.nrefs > 0 {

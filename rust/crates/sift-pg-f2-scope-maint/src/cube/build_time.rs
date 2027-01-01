@@ -44,9 +44,10 @@ pub struct TimeCellC {
     pub pad: [u8; 2],
 }
 sift_pg_f2_storage::records! { TimeCellC { off, len, month, day, is_day, excl, pad } }
-pub unsafe extern "C" fn sift_f2a_time_cell_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    let (x, y) = unsafe { (&*a.cast::<TimeCellC>(), &*b.cast::<TimeCellC>()) };
-    crate::f2::cube::ord_i32(x.excl.cmp(&y.excl).then_with(|| x.month.cmp(&y.month)).then_with(|| x.off.cmp(&y.off)))
+impl crate::cube::pool::sort::SortRecord for TimeCellC {
+    fn key(&self) -> impl Ord {
+        (self.excl, self.month, self.off)
+    }
 }
 unsafe fn save_time(
     order: &mut SiftScopeSortC,
@@ -91,7 +92,7 @@ unsafe fn save_time(
             if !status.is_ok() {
                 break;
             }
-            status = sift_rs_f2a_scsort_put(order, ptr::from_ref(&cell).cast());
+            status = sift_rs_f2a_scsort_put(order, &cell);
             if !status.is_ok() {
                 break;
             }
@@ -125,12 +126,10 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
         }
         if order_n == 0 {
             let mcxt = sift_host_current_mcxt();
-            sift_scsort_init(
+            sift_scsort_init::<TimeCellC>(
                 order,
                 sift_pg_base::pg::context(mcxt),
                 crate::cube::pool::sort::sort_budget(pool_budget)?,
-                size_of::<TimeCellC>() as u32,
-                Some(crate::f2::cube::build_time::sift_f2a_time_cell_cmp),
                 false,
             );
             sift_rs_f2a_scpool_init_blk(

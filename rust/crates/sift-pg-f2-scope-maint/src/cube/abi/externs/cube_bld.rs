@@ -49,9 +49,7 @@ pub unsafe fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: Section<'
 }
 
 pub(crate) unsafe fn close_sort_files(s: &mut SiftScopeSortC) {
-    for pool in &mut (*s).pool {
-        pool.spill.close_files();
-    }
+    s.close_files();
 }
 pub unsafe fn sift_f2a_sbld_end_close_files(w: &mut RustEndWork) {
     unsafe {
@@ -129,12 +127,10 @@ pub unsafe fn sift_f2a_pcw_pools_create(
             crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
         )?;
         crate::f2::cube::pool::sift_scpool_attach_budget(&mut p_ref.blob_pool, budget);
-        crate::f2::cube::pool::sort::sift_scsort_init(
+        crate::f2::cube::pool::sort::sift_scsort_init::<SiftScopePartContribEntryC>(
             &mut p_ref.entry_sort,
             sift_pg_base::pg::context(own_cx),
             crate::cube::pool::sort::sort_budget(budget)?,
-            core::mem::size_of::<SiftScopePartContribEntryC>() as u32,
-            Some(crate::f2::cube::part_contrib::sift_f2a_pcontrib_entry_cmp),
             false,
         );
         *own_cx_out = own_cx;
