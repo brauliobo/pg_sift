@@ -127,7 +127,7 @@ impl F1TblRel {
         unsafe { sift_dir_reload(rel, &mut *self.dir_slot().cast(), self.context()) };
     }
     #[inline]
-    pub(super) fn dir_ref(&self) -> &SiftDirSnapshotC {
+    fn dir_ref(&self) -> &SiftDirSnapshotC {
         // SAFETY: `self.dir` always points to a live `SiftDirSnapshotC` allocated in `self.cxt`.
         unsafe { &*self.dir.get() }
     }
@@ -168,6 +168,29 @@ impl F1TblRel {
         self.nwbuf.set(0);
         // SAFETY: `self.dir` points to this state's mutable `SiftDirSnapshotC`.
         unsafe { (*self.dir.get()).nsegs = 0 };
+    }
+    fn directory_header(&self) -> SiftDirSnapshotC {
+        SiftDirSnapshotC { chain: ptr::null_mut(), nchain: 0, ..*self.dir_ref() }
+    }
+    pub(super) fn parallel_directory(&self) -> (SiftDirSnapshotC, Vec<CSiftSegEntry>, u64) {
+        (self.directory_header(), self.dir_segs_copy(), self.dir_next_vb())
+    }
+    pub(super) fn point_directory<'a>(&self, cx: &'a HostMemCtx, sb: u32) -> Result<&'a SiftDirSnapshotC, SiftError> {
+        let entries = self.dir_segs().iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= sb && sb <= s.sb_hi);
+        let n = entries.clone().count();
+        let size = dir_off::SEGS + n * size_of::<CSiftSegEntry>();
+        let out = pg_alloc_in(cx.as_ptr(), size, true)?.cast::<SiftDirSnapshotC>();
+        // SAFETY: the new context allocation holds the header and exactly the selected entries.
+        unsafe {
+            out.write(SiftDirSnapshotC { nsegs: n as c_int, ..self.directory_header() });
+            // Both the allocation and the header size are multiples of the entry alignment.
+            let start: *mut CSiftSegEntry = out.add(1).cast();
+            let dst = opt_slice_mut(start, n);
+            for (slot, entry) in dst.iter_mut().zip(entries) {
+                *slot = *entry;
+            }
+            Ok(&*out)
+        }
     }
     pub(crate) fn dir_segs_copy(&self) -> Vec<CSiftSegEntry> {
         self.dir_segs().to_vec()

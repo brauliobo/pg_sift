@@ -2,7 +2,7 @@ use crate::abi::F1SchemaView;
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::abi::src::SiftDirSnapshotC;
 use crate::dml::c_prims::{
-    CSiftColVisibility, CSiftTblScanState, box_in_mcxt, dir_off, mcxt_create_small, mcxt_delete, mcxt_reset,
+    CSiftColVisibility, CSiftTblScanState, box_in_mcxt, mcxt_create_small, mcxt_delete, mcxt_reset,
 };
 use crate::dml::core_gscan::{sift_rs_f1_gscan_src_map, sift_rs_f1_gscan_win_bounds};
 use crate::dml::core_orch::F1TblRel;
@@ -16,7 +16,6 @@ use crate::dml::versions::SegmentVersions;
 use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
 use crate::scan::source::ops::sift_col_sel_idx;
-use crate::store::types::CSiftSegEntry;
 use crate::table::col::api::SiftColSchema;
 use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
@@ -344,63 +343,40 @@ pub(crate) fn find_tid_rs(g: &mut GscanState<'_>, tid: CItemPointerData) -> Resu
     Ok(None)
 }
 /* ---- Public Rust API for F1 scan/core/slot modules ---- */
+pub(super) enum GroupDirectory<'a> {
+    Point(u32),
+    Scan(&'a SiftDirSnapshotC),
+}
 /// # Safety
 /// The backend must keep the relation, descriptor, snapshot and table state live
 /// through the last slot read. The directory includes its trailing segment entries.
-pub(crate) unsafe fn gscan_begin_rs(
+pub(super) unsafe fn gscan_begin_rs(
     rel: &HostRel,
     desc: &PgTupleDesc,
     st: &F1TblRel,
-    dir: &SiftDirSnapshotC,
+    dir: GroupDirectory<'_>,
     snapshot: Option<&HostSnap>,
-    fetch_sb: u32,
 ) -> Result<ScanOwner, SiftError> {
     let rel_ptr = rel.as_ptr();
     let desc_ptr = ptr::from_ref(desc).cast_mut();
     let st_raw = st.as_host();
     let snap_ptr = snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr);
-    let point = fetch_sb != u32::MAX;
+    let point = matches!(dir, GroupDirectory::Point(_));
     let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
     // SAFETY: `cxt` is newly allocated and owned by the new `GscanState`.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
     let res = (|| -> Result<ScanOwner, SiftError> {
-        let dir_ptr = ptr::from_ref(dir);
-        // SAFETY: `dir_ptr` is a live `SiftDirSnapshotC` followed by `nsegs` `CSiftSegEntry` items.
-        let (dir_ref, segs_sl) = unsafe {
-            let segs: *const CSiftSegEntry = dir_ptr.add(1).cast();
-            (dir, opt_slice(segs, dir.nsegs.max(0) as usize))
-        };
-        let own: *mut SiftDirSnapshotC = if point {
-            let n = segs_sl
-                .iter()
-                .filter(|s| s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb)
-                .count();
-            let d = crate::dml::stor_direct::alloc_directory(n as i64)?.cast::<SiftDirSnapshotC>();
-            // SAFETY: `d` was allocated for `SiftDirSnapshotC` + `n` `CSiftSegEntry` items.
-            unsafe {
-                let dst_hdr: *mut u8 = d.cast();
-                let src_hdr: *const u8 = dir_ptr.cast();
-                opt_slice_mut(dst_hdr, dir_off::SEGS).copy_from_slice(opt_slice(src_hdr, dir_off::SEGS));
-                let out_segs: *mut CSiftSegEntry = d.add(1).cast();
-                let out_sl = opt_slice_mut(out_segs, n);
-                let mut out_n = 0usize;
-                for s in segs_sl {
-                    if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
-                        out_sl[out_n] = *s;
-                        out_n += 1;
-                    }
+        // SAFETY: the scan context owns both kinds of directory copy and all trailing entries.
+        let (own, own_segs, vers) = unsafe {
+            let own = match dir {
+                GroupDirectory::Point(sb) => st.point_directory(&*cxt.cast(), sb)?,
+                GroupDirectory::Scan(src) => {
+                    let copy = crate::table::f2::pg::dir_copy(ptr::from_ref(src).cast_mut().cast())?;
+                    &*copy.cast::<SiftDirSnapshotC>()
                 }
-                (*d).nsegs = out_n as c_int;
-            }
-            d
-        } else {
-            crate::table::f2::pg::dir_copy(dir_ptr.cast::<sift_abi::handles::SiftDirSnapshot>().cast_mut())?.cast()
-        };
-        // SAFETY: `own` is a live `SiftDirSnapshotC` and `cxt` is the live `GscanState` context.
-        let (own_segs, vers) = unsafe {
-            let own_ref = &*own;
-            let entries = opt_slice(own_ref.segs_ptr().cast(), own_ref.nsegs.max(0) as usize);
-            (entries, SegmentVersions::build(rel, st, entries, &*cxt.cast())?.cast())
+            };
+            let entries = opt_slice(own.segs_ptr().cast(), own.nsegs.max(0) as usize);
+            (own, entries, SegmentVersions::build(rel, st, entries, &*cxt.cast())?.cast())
         };
         let mut vis_arg = Box::new(VisArg {
             rel: rel_ptr,
@@ -443,13 +419,13 @@ pub(crate) unsafe fn gscan_begin_rs(
             }
             ncols = ncols.max(schema_ncols(sc_ref));
         }
-        let sbs = (dir_ref.meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
+        let sbs = (own.meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
         let mut sources = Vec::with_capacity(schemas.len());
         for &sc in &schemas {
             let src = crate::dml::stor_direct::col_open_table(
                 rel,
                 sc,
-                unsafe { &*own },
+                own,
                 &layouts,
                 &vis,
                 unsafe { &*cxt.cast() },

@@ -52,7 +52,6 @@ use crate::store_run::sel::{
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
-use crate::table::common::pg_alloc_in;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -371,11 +370,6 @@ stor_fns! {
         result_out(-1i32, |out| sift_rs_f1_unit_rows(unit, out))
             .map(|out| i64::from(out) as u64)
     };
-}
-
-pub fn alloc_directory(count: i64) -> Result<*mut u8, SiftError> {
-    let size = 736 + count.max(0) as usize * core::mem::size_of::<CSiftSegEntry>();
-    pg_alloc_in(ptr::null_mut(), size, true)
 }
 
 #[cfg(feature = "testing")]

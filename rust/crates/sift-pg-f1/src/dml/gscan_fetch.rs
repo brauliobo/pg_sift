@@ -4,7 +4,9 @@ use crate::dml::gcache::{
     CachedGscan, fcache_drain_if_invalid, fcache_evict_slot, fcache_find, fcache_fit, fcache_install,
     fcache_sweep_dropped, gcache_schema_by_gen, gcache_schema_by_hash, gcache_schema_put,
 };
-use crate::dml::gscan_exec::{ScanPin, find_tid_rs, gscan_begin_rs, gscan_park_rs, row_tuple_rs, unit_load_rs};
+use crate::dml::gscan_exec::{
+    GroupDirectory, ScanPin, find_tid_rs, gscan_begin_rs, gscan_park_rs, row_tuple_rs, unit_load_rs,
+};
 use crate::dml::leaf::{SIFT_SB_PAGES, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::host::sift_cache_scan_bytes;
@@ -59,11 +61,11 @@ fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, S
     }
     let pick = fcache_fit(st, sift_cache_scan_bytes() as u64, true, |scan| scan.memory_bytes())?;
     fcache_evict_slot(st, pick)?;
-    // SAFETY: `st.cxt` is the table's relcache memory context; `desc` and `st.dir` are live.
+    // SAFETY: `st.cxt` is the table's relcache memory context; `desc` is live.
     let g = unsafe {
         let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.context().as_ptr());
         let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
-        gscan_begin_rs(rel, &*desc.cast(), st, st.dir_ref(), None, sb)
+        gscan_begin_rs(rel, &*desc.cast(), st, GroupDirectory::Point(sb), None)
     }?;
     Ok(fcache_install(st, pick, g, sb, dir_ver, tx_xmin))
 }

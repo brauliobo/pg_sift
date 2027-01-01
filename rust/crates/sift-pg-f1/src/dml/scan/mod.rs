@@ -41,7 +41,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap};
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::pages::PgPages;
 #[cfg(feature = "host-pg")]
@@ -107,21 +107,6 @@ impl SiftTblParallel {
         let off = Self::segs_offset(self.dir_len);
         // SAFETY: `SiftTblParallel` in DSM holds `nsegs` scan segments at `segs_offset(dir_len)`.
         unsafe { ptr::from_ref(self).cast::<u8>().add(off).cast() }
-    }
-    #[inline]
-    pub(super) fn dir_bytes_mut(&mut self, len: usize) -> &mut [u8] {
-        // SAFETY: caller allocated `segs_offset(len)` bytes for the parallel scan image.
-        let p: *mut u8 = unsafe { ptr::from_mut(self).add(1).cast() };
-        // SAFETY: `p` is valid for `len` writable bytes in DSM.
-        unsafe { opt_slice_mut(p, len) }
-    }
-    #[inline]
-    pub(super) fn segs_slice_mut(&mut self, dir_len: usize, nsegs: usize) -> &mut [CSiftTblScanSeg] {
-        let off = Self::segs_offset(dir_len);
-        // SAFETY: caller allocated room for `nsegs` entries at `off`.
-        let p: *mut CSiftTblScanSeg = unsafe { ptr::from_mut(self).cast::<u8>().add(off).cast() };
-        // SAFETY: `p` is 8-byte aligned and valid for `nsegs` writable `CSiftTblScanSeg` entries.
-        unsafe { opt_slice_mut(p, nsegs) }
     }
 }
 #[cfg(feature = "host-pg")]

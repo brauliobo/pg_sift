@@ -2,12 +2,14 @@ use crate::abi::engine::PG_ELEVEL_DEBUG1 as PG_DEBUG1;
 use crate::abi::src::SiftDirSnapshotC;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs};
 use crate::dml::c_prims::{
-    CSiftTblScanState, dir_off, emit_pg_msg, isolation_is_serializable, mcxt_create_default, mcxt_create_small,
-    mcxt_delete, mcxt_reg_cb, mcxt_reset,
+    CSiftTblScanState, emit_pg_msg, isolation_is_serializable, mcxt_create_default, mcxt_create_small, mcxt_delete,
+    mcxt_reg_cb, mcxt_reset,
 };
 use crate::dml::core::{load_wbuf_rs, rec_row, rec_version, refresh, store_tuple_free_rs};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
-use crate::dml::gscan_exec::{GscanState, gscan_begin_rs, gscan_cursor_rs, gscan_tuple_rs, gscan_want_rs};
+use crate::dml::gscan_exec::{
+    GroupDirectory, GscanState, gscan_begin_rs, gscan_cursor_rs, gscan_tuple_rs, gscan_want_rs,
+};
 use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::F1Table;
@@ -32,7 +34,7 @@ use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::mcxt_current;
 use sift_table_f1::mvcc::VerState;
 use sift_table_f1::read_plan::{offmask_count, offmask_subtract};
@@ -44,13 +46,16 @@ static PAR_HOOKED: AtomicBool = AtomicBool::new(false);
 struct F1ParImage {
     nunits: u64,
     nwbuf: u64,
-    nsegs: c_int,
-    dir: Vec<u8>,
+    dir: SiftDirSnapshotC,
+    entries: Vec<CSiftSegEntry>,
     segs: Vec<CSiftTblScanSeg>,
 }
 impl F1ParImage {
+    fn dir_len(&self) -> usize {
+        size_of::<SiftDirSnapshotC>() + self.entries.len() * size_of::<CSiftSegEntry>()
+    }
     fn total_bytes(&self) -> usize {
-        SiftTblParallel::segs_offset(self.dir.len()) + self.segs.len() * size_of::<CSiftTblScanSeg>()
+        SiftTblParallel::segs_offset(self.dir_len()) + self.segs.len() * size_of::<CSiftTblScanSeg>()
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -66,14 +71,6 @@ struct F1FetchRs {
     ss: CSiftTblScanState,
     vend: u32,
     fresh: bool,
-}
-#[inline]
-fn dir_bytes_rs(dir: &SiftDirSnapshotC) -> usize {
-    dir_off::SEGS + (dir.nsegs.max(0) as usize) * size_of::<CSiftSegEntry>()
-}
-#[inline]
-fn dir_next_vb_of(dir: &SiftDirSnapshotC) -> u64 {
-    dir.meta[5]
 }
 #[inline]
 pub(crate) fn seg_map_rs<'a>(map: &'a mut CSiftTblSeg, seg: &CSiftTblScanSeg) -> &'a mut CSiftTblSeg {
@@ -133,17 +130,13 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut HostRel) -> us
                 (par_xact_end_cb as *mut u8).cast(),
                 (par_subxact_end_cb as *mut u8).cast(),
             )?;
-            let dir = st.dir_ref();
-            let dir_ptr = ptr::from_ref(dir);
-            let dir_len = dir_bytes_rs(dir);
-            let dir_bytes = opt_slice(dir_ptr.cast::<u8>(), dir_len).to_vec();
+            let (dir, entries, next_vb) = st.parallel_directory();
             let wbufs = st.wbufs_mut();
             let mut segs = vec![CSiftTblScanSeg::default(); wbufs.len()];
             let mut map = CSiftTblSeg::default();
             let pages = snap_segs_rs(host, wbufs, &mut segs, &mut map)?;
-            let next_vb = dir_next_vb_of(dir);
             let nunits = u64::from(pages) + next_vb / u64::from(SIFT_SB_PAGES) + 1;
-            let img = F1ParImage { nunits, nwbuf: u64::from(pages), nsegs: segs.len() as c_int, dir: dir_bytes, segs };
+            let img = F1ParImage { nunits, nwbuf: u64::from(pages), dir, entries, segs };
             let total = img.total_bytes();
             let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
             PAR_IMAGES.with(|q| q.borrow_mut().push((relid, img)));
@@ -175,10 +168,14 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(rel: *mut HostRel, psc
             par.next.store(0, Ordering::Relaxed);
             par.nunits = img.nunits;
             par.nwbuf = img.nwbuf;
-            par.nsegs = img.nsegs;
-            par.dir_len = img.dir.len();
-            par.dir_bytes_mut(img.dir.len()).copy_from_slice(&img.dir);
-            par.segs_slice_mut(img.dir.len(), img.segs.len()).copy_from_slice(&img.segs);
+            par.nsegs = img.segs.len() as c_int;
+            par.dir_len = img.dir_len();
+            let dir = pscan.cast::<SiftTblParallel>().add(1).cast::<SiftDirSnapshotC>();
+            dir.write(img.dir);
+            dir.add(1).cast::<CSiftSegEntry>().copy_from_nonoverlapping(img.entries.as_ptr(), img.entries.len());
+            let offset = SiftTblParallel::segs_offset(img.dir_len());
+            let segs = pscan.cast::<u8>().add(offset).cast::<CSiftTblScanSeg>();
+            segs.copy_from_nonoverlapping(img.segs.as_ptr(), img.segs.len());
             #[cfg(feature = "testing")]
             crate::leaf::pg::open_gate()?;
             Ok(len)
@@ -386,7 +383,7 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     // SAFETY: `chunk_cx` is the owning memory context of `s`, and `s`'s desc and dir are live.
     let g_res = unsafe {
         let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
-        gscan_begin_rs(s.host_rel(), &*s.desc.cast(), s.st, &*s.dir.cast(), snap, u32::MAX)
+        gscan_begin_rs(s.host_rel(), &*s.desc.cast(), s.st, GroupDirectory::Scan(&*s.dir), snap)
     };
     s.g = Some(g_res?);
     let want = s.want;
