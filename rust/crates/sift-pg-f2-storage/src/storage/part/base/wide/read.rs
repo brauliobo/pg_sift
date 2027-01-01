@@ -32,8 +32,8 @@ pub(crate) fn wide_read_ranges(
     }
     Ok(())
 }
-pub unsafe fn sift_wide_disk_bytes(wp: *const CWidePart) -> u64 {
-    unsafe { wp.as_ref() }.map_or(0, |wp| wp.meta.phys_bytes)
+pub fn sift_wide_disk_bytes(wp: Option<&CWidePart>) -> u64 {
+    wp.map_or(0, |wp| wp.meta.phys_bytes)
 }
 /// Copies `len` records out of the front of `body`.
 fn take_records<T: Plain>(body: &mut &[u8], len: usize) -> Result<NonNull<T>, SiftError> {

@@ -227,7 +227,7 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
         let mut hdr_blk = INVALID_BLOCK_NUMBER;
         let mut wmeta = CWideMeta::default();
         let chunk = if pin.max_extent_blocks > 0 { pin.max_extent_blocks as u64 } else { SIFT_FSM_MAX_EXTENT };
-        if sift_wide_should_write(rel, &pin, secs.as_ptr(), nsec, hdr_ver, inline_stream, stream_bytes)
+        if sift_wide_should_write(&pin, &secs[..nsec.max(0) as usize], hdr_ver, inline_stream, stream_bytes)
             && (fixed as u64
                 + core::mem::size_of::<CSecDirEntry>() as u64
                 + inline_bytes as u64

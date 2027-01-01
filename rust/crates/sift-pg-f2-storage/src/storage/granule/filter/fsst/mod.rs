@@ -1,7 +1,6 @@
 pub mod eval;
 pub use self::eval::{sift_granule_filter_compressed_live_a, sift_r3_granule_filter_compressed_live};
 use super::*;
-use core::ffi::c_void;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(super) unsafe fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
     let value = unsafe { &*p.vals.add(index) };
@@ -31,20 +30,23 @@ fn fsst_hash(s: &[u8]) -> u32 {
     }
     h
 }
-pub unsafe fn fsst_pred_prepare_impl(fsst: *const c_void, p: &CColPred) -> Result<*mut CFsstPredCache, SiftError> {
+pub unsafe fn fsst_pred_prepare_impl(
+    fsst: &crate::codec::SiftFsst,
+    p: &CColPred,
+) -> Result<*mut CFsstPredCache, SiftError> {
     unsafe {
         let set = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let n = if set { p.nvals } else { 1 };
         let (fc_ptr, needles) = super::scope_alloc_pair::<CFsstPredCache, CFsstNeedle>(n.max(1) as usize)?;
         let fc = &mut *fc_ptr;
-        fc.fsst = fsst;
+        fc.fsst = core::ptr::from_ref(fsst).cast();
         fc.n = n;
         fc.needles = needles;
         fc.min_elen = u32::MAX;
         let entries = opt_slice_mut(needles, n as usize);
         for j in 0..n as usize {
             let needle = predicate_bytes(p, j);
-            let nd = match fsst_needle_make(&*fsst.cast(), needle, p.op == (SIFT_COL_CMP_PREFIX as i32)) {
+            let nd = match fsst_needle_make(fsst, needle, p.op == (SIFT_COL_CMP_PREFIX as i32)) {
                 Ok(nd) => nd,
                 Err(e) => {
                     for prev in &entries[..j] {
@@ -243,7 +245,7 @@ unsafe fn fsst_set_dense(
         let fc: &CFsstPredCache = if !cp.fsst_part.is_null() && (&*cp.fsst_part).fsst == f.t {
             &*cp.fsst_part
         } else {
-            own = fsst_pred_prepare_impl(f.t, &*cp.pred)?;
+            own = fsst_pred_prepare_impl(&*f.t.cast(), &*cp.pred)?;
             &*own
         };
         let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];

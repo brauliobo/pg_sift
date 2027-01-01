@@ -23,6 +23,7 @@ use sift_f2_part::store::scan::{
 use sift_f2_part::store::state::JpathLocalCache;
 use sift_f2_scope_store::list_meas::path_tag_exact;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
@@ -195,7 +196,7 @@ unsafe fn part_float8_paths_bounded(
             }
             Ok(true)
         })();
-        pg_pin_release(pin);
+        pg_pin_release(PgRef::from_raw(pin));
         res
     }
 }

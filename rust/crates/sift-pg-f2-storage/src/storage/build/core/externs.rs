@@ -2,7 +2,7 @@ use super::*;
 use crate::f2::storage::granule::part::write_abi::{CSecInput, CZone};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 
@@ -74,23 +74,16 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     part_gen: u64,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let mut part = ptr::null_mut();
-        if crate::f2::storage::part::base::sift_r3_part_open(rel, hdr_blk, part_gen, part_id as u32, &mut part, &mut eb)
-            != SiftStatus::Ok
-        {
+        let Ok(mut part) = crate::f2::storage::part::base::sift_r3_part_open(&*rel, hdr_blk, part_gen, part_id as u32)
+        else {
             return;
-        }
-        let (mut nb, mut blocks) = (0, ptr::null_mut());
-        if crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut blocks).is_err() {
+        };
+        let Ok(open) = crate::f2::storage::part::base::api::open_part(ptr::from_mut(&mut *part)) else {
             return;
-        }
-        if nb > 0 {
-            let _ =
-                crate::f2::storage::abi::base::sift_f2d_fsm_release_try(&*rel, opt_slice(blocks, nb.max(0) as usize));
-        }
-        if !blocks.is_null() {
-            crate::c::sift_host_free(blocks);
+        };
+        let blocks = open.blocks();
+        if !blocks.is_empty() {
+            let _ = crate::f2::storage::abi::base::sift_f2d_fsm_release_try(&*rel, &blocks);
         }
     }
 }

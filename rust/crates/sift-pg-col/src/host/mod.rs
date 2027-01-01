@@ -1,11 +1,11 @@
 use std::sync::OnceLock;
 macro_rules! host_group {
-    ($group:ident: $Host:ident { $($(#[$meta:meta])* $kind:ident $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?;)* }) => {
+    ($group:ident: $Host:ident { $($(#[$meta:meta])* $kind:ident $name:ident $(<$lt:lifetime>)? ($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?;)* }) => {
         #[derive(Debug)]
         pub struct $Host {
-            $($(#[$meta])* pub $name: host_group!(@ptr $kind ($($ty),*) $(-> $ret)?),)*
+            $($(#[$meta])* pub $name: host_group!(@ptr $kind $(<$lt>)? ($($ty),*) $(-> $ret)?),)*
         }
-        $(host_group!(@call [$(#[$meta])*] $kind $group $name($($arg: $ty),*) $(-> $ret)?);)*
+        $(host_group!(@call [$(#[$meta])*] $kind $group $name $(<$lt>)? ($($arg: $ty),*) $(-> $ret)?);)*
     };
     (@ptr checked ($($ty:ty),*)) => { host_group!(@fn [unsafe] ($($ty,)* &mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus) };
     (@call [$($head:tt)*] checked $($rest:tt)*) => { host_group!(@call [$($head)*] fallible $($rest)*); };
@@ -22,6 +22,7 @@ macro_rules! host_group {
     (@ptr safe $args:tt $(-> $ret:ty)?) => { host_group!(@fn [] $args $(-> $ret)?) };
     (@ptr safe_c $args:tt $(-> $ret:ty)?) => { host_group!(@fn [extern "C"] $args $(-> $ret)?) };
     (@ptr raw $args:tt $(-> $ret:ty)?) => { host_group!(@fn [unsafe] $args $(-> $ret)?) };
+    (@ptr raw <$lt:lifetime> ($($ty:ty),*) -> $ret:ty) => { for<$lt> unsafe fn($($ty),*) -> $ret };
     (@ptr raw_c $args:tt $(-> $ret:ty)?) => { host_group!(@fn [unsafe extern "C"] $args $(-> $ret)?) };
     (@fn [$($abi:tt)*] ($($ty:ty),*) $(-> $ret:ty)?) => { $($abi)* fn($($ty),*) $(-> $ret)? };
     (@call [$($head:tt)*] safe $($rest:tt)*) => { host_group!(@safe [$($head)*] $($rest)*); };
@@ -39,6 +40,13 @@ macro_rules! host_group {
         $($head)*
         #[inline]
         pub unsafe fn $name($($arg: $ty),*) $(-> $ret)? {
+            unsafe { (crate::host::get().$group.$name)($($arg),*) }
+        }
+    };
+    (@raw [$($head:tt)*] $group:ident $name:ident <$lt:lifetime> ($($arg:ident: $ty:ty),*) -> $ret:ty) => {
+        $($head)*
+        #[inline]
+        pub unsafe fn $name<$lt>($($arg: $ty),*) -> $ret {
             unsafe { (crate::host::get().$group.$name)($($arg),*) }
         }
     };

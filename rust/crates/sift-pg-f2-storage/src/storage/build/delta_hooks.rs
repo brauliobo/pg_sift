@@ -1,12 +1,13 @@
 use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::base::{
-    CExtent, SEC_PREAGG, SEC_ZONES, pg_alloc, pg_free, sift_f2d_fsm_release_try, sift_f2d_part_granule_dir_try,
+    CExtent, SEC_PREAGG, SEC_ZONES, pg_alloc, sift_f2d_fsm_release_try, sift_f2d_part_granule_dir_try,
     sift_f2d_part_read_sec_try, sift_f2d_part_section, sift_f2d_xid_horizon_status,
 };
 use crate::f2::storage::abi::consts::{
     SEC_KLL, SIFT_F24_LOGICAL_LINEAGE, SIFT_H_COMMITTED_OLD, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED,
 };
 use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::plain::records;
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CSiftRowBuf,
 };
@@ -156,6 +157,11 @@ fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
         hs == SIFT_H_COMMITTED_OLD
     }
 }
+unsafe fn open_parts<'a>(
+    src: &[*mut c_void],
+) -> Result<Vec<sift_pg_col::host::types::OpenPart<'a>>, sift_host::SiftError> {
+    src.iter().map(|&p| unsafe { sift_pg_col::host::types::OpenPart::borrow(p.cast()) }).collect()
+}
 unsafe fn w4b_mixed_time_nulls(
     rel: &HostRel,
     d: &CSiftPartDesc,
@@ -169,21 +175,11 @@ unsafe fn w4b_mixed_time_nulls(
         if tc < 0 || d.time_min[slot] > d.time_max[slot] {
             return Ok(false);
         }
-        let (mut zlen, mut zptr) = (0u64, ptr::null_mut());
-        sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel.as_ptr(), part, SEC_ZONES, &mut zlen, &mut zptr,))?;
-        if zptr.is_null() {
-            return Ok(true);
-        }
-        let zones = zptr.cast::<CZone>();
-        let ng = ((*part).hdr().ngranules) as usize;
-        let mut mixed = false;
-        for g in 0..ng {
-            if (*zones.add((tc as usize) * ng + g)).nnull > 0 {
-                mixed = true;
-                break;
-            }
-        }
-        pg_free(zptr);
+        let section = sift_f2d_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_ZONES)?;
+        let Some(section) = section else { return Ok(true) };
+        let ng = (*part).hdr().ngranules as usize;
+        let zones = records::<CZone>(&section)?;
+        let mixed = zones[(tc as usize) * ng..][..ng].iter().any(|zone| zone.nnull > 0);
         Ok(mixed)
     }
 }
@@ -292,14 +288,14 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             part_id as u32,
             res.new_gen,
             out_level,
-            src.as_ptr().cast(),
+            &open_parts(&src)?,
             &sorted,
             freeze,
             spec.preagg_decl,
             kll.as_deref_mut().map_or(ptr::null_mut(), |b| ptr::from_mut(b).cast()),
             &mut ngranules,
             &mut writer_bytes,
-            out_p.cast(),
+            &mut *out_p.cast(),
         )?;
         let out_desc = &mut *out_p.cast::<CSiftPartDesc>();
         let mut dvin: Vec<CDvJoinIn> = Vec::with_capacity(n_us);

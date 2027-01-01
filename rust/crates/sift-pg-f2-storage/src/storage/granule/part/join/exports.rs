@@ -8,19 +8,20 @@ pub unsafe fn sift_r3_part_write_joined(
     part_id: u32,
     part_gen: u64,
     level: u16,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
+    parts: &[sift_pg_col::host::types::OpenPart<'_>],
     descs: &[CSiftPartDesc],
     freeze: bool,
     preagg_decl: *const c_void,
     kll: *mut c_void,
     granules_out: &mut u64,
     writer_bytes_out: &mut u64,
-    out: *mut CPartDesc,
+    out: &mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = descs.len() as c_int;
-        let parts = opt_slice(src, descs.len());
-        let sources = parts.iter().map(|&p| open_part(p)).collect::<Result<Vec<_>, _>>()?;
+        let sources: Vec<_> = parts.iter().map(|&p| PartViewRef::from(p)).collect();
+        let raw: Vec<_> = parts.iter().map(|p| p.raw().as_ptr()).collect();
+        let src = raw.as_ptr();
         let Some((&s0, rest)) = sources.split_first() else {
             return Err(corrupt_err("A join requires a source part."));
         };
@@ -150,34 +151,21 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut secs = [CSecInput::default(); 26];
         let mut nsec: c_int = 0;
         let schema = read_sec(&*rel, s0, SEC_SCHEMA)?.unwrap_or(&[]);
-        sift_part_add_section(
-            secs.as_mut_ptr(),
-            &mut nsec,
-            SEC_SCHEMA,
-            SIFT_SEC_FLAG_REQUIRED,
-            if schema.is_empty() { ptr::null() } else { schema.as_ptr().cast() },
-            schema.len() as u64,
-            false,
-        );
+        sift_part_add_section(&mut secs, &mut nsec, CSecInput::from_bytes(SEC_SCHEMA, schema));
         if let Some(defaults) = read_sec(&*rel, s0, SEC_SCHEMA_DEFAULTS)? {
             sift_part_add_section(
-                secs.as_mut_ptr(),
+                &mut secs,
                 &mut nsec,
-                SEC_SCHEMA_DEFAULTS,
-                0,
-                defaults.as_ptr().cast(),
-                defaults.len() as u64,
-                false,
+                CSecInput::optional(SEC_SCHEMA_DEFAULTS, defaults.as_ptr().cast(), defaults.len() as u64),
             );
         }
         sift_part_add_section(
-            secs.as_mut_ptr(),
+            &mut secs,
             &mut nsec,
-            SEC_GRANULE_DIR,
-            SIFT_SEC_FLAG_REQUIRED,
-            dir.cast(),
-            (ng as u64) * core::mem::size_of::<CGranuleDesc>() as u64,
-            false,
+            CSecInput::from_bytes(
+                SEC_GRANULE_DIR,
+                opt_slice(dir.cast(), (ng as usize) * core::mem::size_of::<CGranuleDesc>()),
+            ),
         );
         let mut fill = JoinFill {
             rel: &*rel,
@@ -202,41 +190,39 @@ pub unsafe fn sift_r3_part_write_joined(
         };
         nsec += 1;
         let dict_len = if let Some(dicts) = read_sec(&*rel, s0, SEC_DICTS)? {
-            sift_part_add_section(
-                secs.as_mut_ptr(),
-                &mut nsec,
-                SEC_DICTS,
-                SIFT_SEC_FLAG_REQUIRED,
-                dicts.as_ptr().cast(),
-                dicts.len() as u64,
-                false,
-            );
+            sift_part_add_section(&mut secs, &mut nsec, CSecInput::from_bytes(SEC_DICTS, dicts));
             dicts.len() as u64
         } else {
             0
         };
         sift_part_add_section(
-            secs.as_mut_ptr(),
+            &mut secs,
             &mut nsec,
-            SEC_TID_INDEX,
-            0,
-            tix.cast(),
-            (ng as u64) * core::mem::size_of::<CTidIndexEntry>() as u64,
-            false,
+            CSecInput::optional(SEC_TID_INDEX, tix.cast(), (ng as u64) * core::mem::size_of::<CTidIndexEntry>() as u64),
         );
-        sift_part_add_section(secs.as_mut_ptr(), &mut nsec, SEC_TID_OFFSETS, 0, tid_end.cast(), (ng as u64) * 4, false);
         sift_part_add_section(
-            secs.as_mut_ptr(),
+            &mut secs,
             &mut nsec,
-            SEC_ZONES,
-            0,
-            zones.cast(),
-            (nc as u64) * (ng as u64) * core::mem::size_of::<CZone>() as u64,
-            false,
+            CSecInput::optional(SEC_TID_OFFSETS, tid_end.cast(), (ng as u64) * 4),
         );
-        let (mut alen, mut asec) = (0u64, ptr::null_mut());
-        crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join(&*rel, src, n, ng, &mut alen, &mut asec)?;
-        super::super::write_stream::add_nonnull_sec(&mut secs, &mut nsec, SEC_AGG_TOTALS, asec.cast(), alen);
+        sift_part_add_section(
+            &mut secs,
+            &mut nsec,
+            CSecInput::optional(
+                SEC_ZONES,
+                zones.cast(),
+                (nc as u64) * (ng as u64) * core::mem::size_of::<CZone>() as u64,
+            ),
+        );
+        let parts: Vec<_> = sources.iter().map(|&p| p.open()).collect();
+        let totals = crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join(&*rel, &parts, ng)?;
+        let alen = totals.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        let asec = totals.map_or(ptr::null_mut::<c_void>(), |bytes| bytes.into_raw().cast());
+        super::super::write_stream::add_nonnull_sec(
+            &mut secs,
+            &mut nsec,
+            CSecInput::optional(SEC_AGG_TOTALS, asec.cast(), alen),
+        );
         if has_preagg {
             let (mut palen, mut pasec) = (0u64, ptr::null_mut());
             crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join(
@@ -248,7 +234,11 @@ pub unsafe fn sift_r3_part_write_joined(
                 &mut palen,
                 &mut pasec,
             )?;
-            super::super::write_stream::add_nonnull_sec(&mut secs, &mut nsec, SEC_PREAGG, pasec.cast(), palen);
+            super::super::write_stream::add_nonnull_sec(
+                &mut secs,
+                &mut nsec,
+                CSecInput::optional(SEC_PREAGG, pasec.cast(), palen),
+            );
             has_preagg = !pasec.is_null();
         }
         if has_tstride {
@@ -264,33 +254,20 @@ pub unsafe fn sift_r3_part_write_joined(
             let mut hlen = 0u64;
             let hash = join_tid_hash(&*rel, &sources, fill.dir, nrows, &mut hlen)?;
             ext_flags |= SIFT_PART_EXT_TID_HASH;
-            sift_part_add_section(secs.as_mut_ptr(), &mut nsec, SEC_TID_HASH, 0, hash.cast(), hlen, false);
+            sift_part_add_section(&mut secs, &mut nsec, CSecInput::optional(SEC_TID_HASH, hash.cast(), hlen));
         }
-        if range_zones.len > 0 {
-            sift_part_add_section(
-                secs.as_mut_ptr(),
-                &mut nsec,
-                SEC_RANGE_ZONES,
-                0,
-                range_zones.data.cast(),
-                range_zones.len,
-                false,
-            );
-        }
-        if excs.len > 0 {
-            sift_part_add_section(secs.as_mut_ptr(), &mut nsec, SEC_VARIANT_EXC, 0, excs.data.cast(), excs.len, false);
+        for (tag, buf) in [(SEC_RANGE_ZONES, &range_zones), (SEC_VARIANT_EXC, &excs)] {
+            if buf.len > 0 {
+                sift_part_add_section(&mut secs, &mut nsec, CSecInput::optional(tag, buf.data.cast(), buf.len));
+            }
         }
         if n == 1
             && let Some(pt) = read_sec(&*rel, s0, SEC_POINT)?
         {
             sift_part_add_section(
-                secs.as_mut_ptr(),
+                &mut secs,
                 &mut nsec,
-                SEC_POINT,
-                0,
-                pt.as_ptr().cast(),
-                pt.len() as u64,
-                false,
+                CSecInput::optional(SEC_POINT, pt.as_ptr().cast(), pt.len() as u64),
             );
         }
 
@@ -330,9 +307,7 @@ pub unsafe fn sift_r3_part_write_joined(
             super::super::write_stream::add_nonnull_sec(
                 &mut secs,
                 &mut nsec,
-                SEC_SKIP_INDEX,
-                skipsec.data.cast(),
-                skipsec.len,
+                CSecInput::optional(SEC_SKIP_INDEX, skipsec.data.cast(), skipsec.len),
             );
         }
         if let Some(section) =
@@ -343,13 +318,9 @@ pub unsafe fn sift_r3_part_write_joined(
         }
         let gens: Vec<_> = descs.iter().map(|d| d.part_gen).collect();
         sift_part_add_section(
-            secs.as_mut_ptr(),
+            &mut secs,
             &mut nsec,
-            SEC_JOIN_SOURCE_GENS,
-            0,
-            gens.as_ptr().cast(),
-            (n as u64) * 8,
-            false,
+            CSecInput::optional(SEC_JOIN_SOURCE_GENS, gens.as_ptr().cast(), (n as u64) * 8),
         );
         let mut tmin = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut tmax = [0i64; SIFT_MANIFEST_TIME_COLS];

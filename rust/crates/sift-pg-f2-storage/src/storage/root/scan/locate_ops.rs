@@ -1,6 +1,5 @@
 use super::locate::*;
 use super::slab_view::sift_f2_slab_locate_tid;
-use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{corrupt_data_err, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::part::base::api::sift_part_section;
@@ -25,28 +24,6 @@ use sift_f2_part::tid_locate::{
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_table::types::CSiftF2Store;
-unsafe fn try_tid_dir_grans(
-    rel: &HostRel,
-    pin: &mut CSiftF2PartPin,
-    tid: u64,
-    build: bool,
-) -> Result<Option<Vec<u32>>, SiftError> {
-    unsafe {
-        let mut gptr = ptr::null_mut();
-        let mut ng: c_int = 0;
-        let mut ok = false;
-        sift_rs_f2_tid_dir_granules(rel, ptr::from_mut(pin), tid, build, &mut gptr, &mut ng, &mut ok)?;
-        if !ok {
-            return Ok(None);
-        }
-        let v = opt_slice(gptr, usize::try_from(ng).unwrap_or(0)).to_vec();
-        if !gptr.is_null() {
-            pg_free(gptr);
-        }
-        Ok(Some(v))
-    }
-}
-
 unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranIntervalIdx, SiftError> {
     unsafe {
         let cur = pin.gidx;
@@ -92,7 +69,7 @@ unsafe fn part_granules(
 ) -> Result<Vec<u32>, SiftError> {
     unsafe {
         if lo == hi {
-            if let Some(v) = try_tid_dir_grans(rel, pin, lo, false)? {
+            if let Some(v) = sift_rs_f2_tid_dir_granules(rel, pin, lo, false)? {
                 return Ok(v);
             }
         }
@@ -107,7 +84,7 @@ unsafe fn part_granules(
             sift_f2s3_loc_filter_key_marks_try(rel, pin, range, &mut out)?;
         }
         if lo == hi && out.len() > GRAN_DIR_CANDIDATES {
-            if let Some(v) = try_tid_dir_grans(rel, pin, lo, true)? {
+            if let Some(v) = sift_rs_f2_tid_dir_granules(rel, pin, lo, true)? {
                 return Ok(v);
             }
         }

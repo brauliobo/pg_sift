@@ -138,7 +138,10 @@ pub unsafe fn sift_f2_pin_daymask<'a>(rel: &HostRel, pin: &'a SiftF2PartPin) -> 
 pub unsafe fn sift_part_decoded_size(rel: &HostRel, part: &SiftPart, sec: &CSecDirEntry) -> u64 {
     unsafe {
         pg_result_out(rel.as_ptr(), 0u64, |out| {
-            *out = section_decoded_size(rel, section_of(part.as_ptr().cast(), sec)?)?;
+            *out = section_decoded_size(
+                rel,
+                section_of(crate::storage::part::base::api::open_part(part.as_ptr().cast())?, (*sec).tag)?,
+            )?;
             Ok(())
         })
     }
@@ -151,12 +154,14 @@ pub unsafe fn sift_tid_hash_find(
     cached: &mut TidHashHdr,
 ) -> Result<Vec<CTidHashHit>, sift_host::SiftError> {
     unsafe {
-        let mut hits = ptr::null_mut();
-        let mut n = 0;
-        sift_rs_tid_hash_find(rel, part.as_ptr().cast(), nrows, tid, cached, &mut hits, &mut n)?;
-        let result = opt_slice(hits, n as usize).to_vec();
-        sift_pg_base::guard::free_opt(hits);
-        Ok(result)
+        let found = sift_rs_tid_hash_find(
+            rel,
+            crate::storage::part::base::api::open_part(part.as_ptr().cast())?,
+            nrows,
+            tid,
+            Some(cached),
+        )?;
+        Ok(found.to_vec())
     }
 }
 #[derive(Debug)]
@@ -175,7 +180,9 @@ pub unsafe fn sift_tid_hash_probe(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
-            sift_rs_tid_hash_probe(rel, part, dir, nrows, tid, probe, match_fn, arg)
+            let part = crate::storage::part::base::api::open_part(part)?;
+            let dir = sift_pg_base::guard::opt_slice(dir, part.ngranules() as usize);
+            sift_rs_tid_hash_probe(rel, part, dir, nrows, tid, &mut *probe, |g, r| match_fn(arg, g, r))
         });
     }
 }
@@ -207,10 +214,16 @@ pub unsafe extern "C" fn sift_skip_open(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut CSkipReader {
-    unsafe { sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| sift_rs_skip_open(&*rel, part, out)) }
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+            let found = sift_rs_skip_open(sift_pg_col::host::types::PartReader::borrow(&*rel, part)?)?;
+            *out = found.map_or(ptr::null_mut(), |r| r.into_raw());
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_skip_check(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart) {
-    unsafe { pg_result(rel, || sift_rs_skip_check(&*rel, part)) };
+    unsafe { pg_result(rel, || sift_rs_skip_check(sift_pg_col::host::types::PartReader::borrow(&*rel, part)?)) };
 }
 pub unsafe extern "C" fn sift_skip_query(
     r: *const CSkipReader,
@@ -236,16 +249,16 @@ pub unsafe fn sift_skip_probe_kind(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), SIFT_SKIP_MAY_MATCH, |out| {
-            sift_rs_skip_probe_kind(
-                rel,
-                part.as_ptr().cast(),
+            let mut dummy = 0;
+            *out = sift_rs_skip_probe_kind(
+                sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr().cast())?,
                 r,
                 q,
                 g,
                 no_nulls,
-                kind_out.map_or(ptr::null_mut(), ptr::from_mut),
-                out,
-            )
+                kind_out.unwrap_or(&mut dummy),
+            )?;
+            Ok(())
         })
     }
 }

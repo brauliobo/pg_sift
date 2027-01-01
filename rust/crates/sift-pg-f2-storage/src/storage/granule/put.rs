@@ -150,32 +150,6 @@ pub unsafe fn sift_rs_granule_chunk_put_buf_raw(
 ) -> sift_abi::SiftStatus {
     unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_granule_chunk_put_buf(&mut *body, &mut *ref_, &*in_, c)) }
 }
-pub unsafe fn sift_rs_granule_encode_buf_raw(
-    out: *mut CPartBuf,
-    in_: *const CGranuleIn,
-    desc_out: *mut CGranuleDesc,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            *desc_out = sift_rs_granule_encode_buf(&mut *out, &*in_)?;
-            Ok(())
-        })
-    }
-}
-pub unsafe fn sift_rs_granule_encode_raw(
-    out: *mut CStringInfoData,
-    in_: *const CGranuleIn,
-    desc_out: *mut CGranuleDesc,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            *desc_out = sift_rs_granule_encode(&mut *out, &*in_)?;
-            Ok(())
-        })
-    }
-}
 pub unsafe fn sift_rs_granule_chunk_put_buf(
     body: &mut CPartBuf,
     ref_: &mut CChunkRef,
@@ -429,22 +403,15 @@ pub unsafe fn sift_rs_range_zone_build(
     }
 }
 pub unsafe fn sift_rs_range_zone_read(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    n_out: *mut c_int,
-    out_ptr: *mut *const CRangeZone,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut raw = ptr::null_mut();
-        let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_f2d_part_read_sec_try(rel, part, SEC_RANGE_ZONES, output, &mut raw, eb)
-        })?;
-        let rz_sz = core::mem::size_of::<CRangeZone>() as u64;
-        let n = if !raw.is_null() && len.is_multiple_of(rz_sz) { (len / rz_sz) as i32 } else { 0 };
-        *n_out = n;
-        *out_ptr = raw.cast::<CRangeZone>();
-        Ok(())
+    reader: sift_pg_col::host::types::PartReader<'_>,
+) -> Result<Option<sift_pg_base::pg::PgSlice<'_, CRangeZone>>, sift_host::SiftError> {
+    let Some(bytes) = (unsafe { sift_f2d_part_read_sec_try(reader, SEC_RANGE_ZONES)? }) else { return Ok(None) };
+    let size = core::mem::size_of::<CRangeZone>();
+    if !bytes.len().is_multiple_of(size) {
+        return Ok(None);
     }
+    let n = bytes.len() / size;
+    Ok(unsafe { sift_pg_base::pg::PgBox::from_raw(ptr::slice_from_raw_parts_mut(bytes.into_raw().cast(), n)) })
 }
 pub unsafe fn sift_rs_range_zone_join(
     out: &mut CPartBuf,
@@ -453,14 +420,9 @@ pub unsafe fn sift_rs_range_zone_join(
     goff: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut n: c_int = 0;
-        let mut src = ptr::null();
-        sift_rs_range_zone_read(rel.as_ptr(), part, &mut n, &mut src)?;
-        if n <= 0 || src.is_null() {
-            return Ok(());
-        }
-        let rzs = sift_pg_base::guard::opt_slice(src, n.max(0) as usize);
-        for &rz in rzs {
+        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
+        let Some(rzs) = sift_rs_range_zone_read(reader)? else { return Ok(()) };
+        for &rz in rzs.iter() {
             let mut shifted = rz;
             shifted.granule += goff;
             sift_f2d_part_buf_append_try(

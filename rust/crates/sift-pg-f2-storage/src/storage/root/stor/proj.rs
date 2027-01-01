@@ -13,7 +13,6 @@ use crate::f2::storage::root::stor::proj_scan::{FIRST_LOW_INVALID_HEAP_ATT, SIFT
 use crate::f2::storage::root::stor::{
     ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, StoreLayout, sql_err, stor_rel_att,
 };
-use crate::guard::call_host;
 use crate::host::{
     CDerivedBase, CSiftProjColumns, CSiftProjKey, CSiftProjPartSpec, CSiftProjSpec, SiftDerivedBuild,
     SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart, SiftProjColumnC,
@@ -435,8 +434,7 @@ unsafe fn merge_projection(
     }
     let mut lin = <CSiftCompactLineageView as sift_pg_base::zero::FromZeros>::new_zeroed();
     unsafe {
-        let mut part = ptr::null_mut();
-        call_host(|eb| sift_r3_part_open_desc(base.rel, (&raw const src.part).cast(), src.part_id, &mut part, eb))?;
+        let part = sift_r3_part_open_desc(&*base.rel, &*(&raw const src.part).cast(), src.part_id)?.into_raw();
         if !sift_compact_lineage_read_for_ledger(&*base.rel, part, ptr::from_ref(prev).cast(), &mut lin) {
             return Ok(false);
         }

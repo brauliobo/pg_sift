@@ -338,21 +338,16 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                     let _ = bind_cube(pa, o, cd, pp.sketches[best as usize].as_ptr(), allow_residual, pb_ptr)?;
                     let pb_mut = &mut *pb_ptr;
                     pb_mut.usable = true;
-                    let mut len = 0u64;
-                    if record.is_null() {
-                        let mut exc_p = ptr::null_mut();
-                        pg_try(|eb| {
-                            sift_r3_part_read_section(or.rel(), or.part(), SEC_VARIANT_EXC, &mut len, &mut exc_p, eb)
-                        })?;
-                        pb_mut.exc = exc_p;
+                    let (exc, nexc) = if record.is_null() {
+                        let reader = sift_pg_col::host::types::PartReader::borrow(&*or.rel(), or.part().cast())?;
+                        let sec = sift_r3_part_read_section(reader, SEC_VARIANT_EXC)?;
+                        let nexc = sec.as_ref().map_or(0, |b| (b.len() / 8) as c_int);
+                        (sec.map_or(ptr::null(), |b| b.into_raw().cast_const().cast()), nexc)
                     } else {
-                        pb_mut.exc = ptr::null();
-                    }
-                    pb_mut.nexc = if !pb_mut.exc.is_null() {
-                        (len / 8) as c_int // sizeof(SiftVariantExcSummary) == 8
-                    } else {
-                        0
+                        (ptr::null(), 0)
                     };
+                    pb_mut.exc = exc;
+                    pb_mut.nexc = nexc;
                     pb_mut.usable = sift_agg_preagg_dim_dicts(&dict, cd, &mut pb_mut.dict, ptr::null())?;
                     for j in 0..sr.calls.len() {
                         if !pb_mut.usable {

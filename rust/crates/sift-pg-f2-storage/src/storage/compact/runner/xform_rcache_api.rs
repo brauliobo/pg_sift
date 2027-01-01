@@ -10,7 +10,6 @@ use crate::f2::storage::compact::xform::root_cache::{
     sift_rs_rcache_oldest, sift_rs_rcache_pin_release, sift_rs_rcache_repoint, sift_transform_root_cache_invalidate,
 };
 use crate::f2::storage::compact::xform::sift_rs_xform_parse_root;
-use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
@@ -89,9 +88,8 @@ pub(crate) fn with_open_part<T>(
     part_gen: u64,
     read: impl for<'a> FnOnce(PartViewRef<'a>) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let mut part = ptr::null_mut();
-    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel.as_ptr(), header_blk, part_gen, 0, &mut part)) }?;
-    read(unsafe { open_part(part)? })
+    let mut part = unsafe { sift_r3_part_open(rel, header_blk, part_gen, 0) }?;
+    read(unsafe { sift_pg_col::host::types::OpenPart::borrow(ptr::from_mut(&mut *part))? }.into())
 }
 pub(crate) fn read_meta_dir_try(rel: &HostRel, meta_buf: &mut [u8; 512]) -> Result<(u64, u32, u32, u64), SiftError> {
     let mp = meta_buf.as_mut_ptr();

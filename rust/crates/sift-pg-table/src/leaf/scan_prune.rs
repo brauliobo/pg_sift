@@ -177,15 +177,11 @@ pub(crate) unsafe fn pr_granule_try(
         return Ok(false);
     }
     if unsafe {
-        sift_f2_store_zones_exclude(
-            rel.as_ptr(),
-            ptr::from_ref(st).cast(),
-            pin_raw.cast(),
-            pm.preds.cast(),
-            pm.npreds,
-            g,
-            pm.psets.cast(),
-        )
+        let np = pm.npreds.max(0) as usize;
+        let preds = sift_pg_base::guard::opt_slice(pm.preds.cast(), np);
+        let sets = (!pm.psets.is_null())
+            .then(|| sift_pg_base::guard::opt_slice_mut(pm.psets.cast(), np * size_of::<CSiftPredSet>()));
+        sift_f2_store_zones_exclude(&*rel, &*ptr::from_ref(st).cast(), &mut *pin_raw.cast(), preds, g, sets)
     } {
         return Ok(true);
     }

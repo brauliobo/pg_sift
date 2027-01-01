@@ -99,19 +99,11 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
     visit: impl FnOnce(PartLocateHit<'_>) -> Result<c_int, sift_host::SiftError>,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
-        let mut part = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_part_open_desc(
-            rel.as_ptr(),
-            ptr::from_ref(d).cast(),
-            part_id as u32,
-            &mut part
-        ))?;
-        let mut dir = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_part_granule_dir(rel.as_ptr(), part, &mut dir))?;
+        let part = sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id as u32)?.into_raw();
+        let dir = sift_r3_part_granule_dir(sift_pg_col::host::types::PartReader::borrow(rel, part)?)?;
         let ng = (&*part).hdr().ngranules;
         let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
-        let dir = raw_slice(dir, ng as usize);
-        for (i, granule) in dir.iter().enumerate() {
+        for (i, granule) in dir[..ng as usize].iter().enumerate() {
             grows.add(i).write(granule.nrows);
         }
         let mut unaborted = false;
@@ -119,7 +111,7 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
         if d.dv_blk != INVALID_BLOCK_NUMBER {
             sift_r3_dv_image_read(rel, ptr::from_ref(d).cast(), grows, &mut unaborted, &mut dead)?;
         }
-        let (mk, nm) = sift_r3_del_locate_with_cs(rel, &*part, dir, cs, tid_min, tid_max, done, dead.as_ref(), rm)?;
+        let (mk, nm) = sift_r3_del_locate_with_cs(rel, &*part, &dir, cs, tid_min, tid_max, done, dead.as_ref(), rm)?;
         visit(PartLocateHit {
             marks: raw_slice(mk, nm as usize),
             dead_rows: dead.as_ref(),

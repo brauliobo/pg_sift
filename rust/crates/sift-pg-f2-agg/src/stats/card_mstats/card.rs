@@ -1,5 +1,6 @@
 pub(super) use super::card_abi::{CCardRel, CF2CardPart, CSiftVariantExcSummary};
 pub use super::card_abi::{CF2CardView, CSiftPlanPartList, CSiftPlanSnapshot};
+use sift_pg_col::host::types::PartReader;
 use super::card_leaf::{copy_chosen_parts, count_and_choose_parts, sample_unheld, sift_f2_card_ensure_col};
 use super::{CF2CardMStatsSrc, F2ColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl};
 use crate::abi_readers::part_hdr_dims;
@@ -186,10 +187,7 @@ pub(super) unsafe fn card_open_part(
             pg_try(|eb| sift_rs_col_plan_memo(&mut plan, ptr::addr_of_mut!(cx), eb))?;
         }
         let open = || {
-            let mut part = ptr::null_mut();
-            pg_try(|eb| sift_r3_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), part_id, &mut part, eb))?;
-            NonNull::new(part)
-                .ok_or_else(|| sift_host::SiftError::invariant("cardinality sample requires an open part"))
+            sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id).map(|part| NonNull::from(part.leak()))
         };
         if cx.is_null() {
             return open();
@@ -265,9 +263,7 @@ pub(super) unsafe fn choose_parts(
             p.part = part.as_ptr().cast();
             let (ncols, ng) = part_hdr_dims(part.as_ref().hdr());
             p.ng = ng;
-            let mut dir = ptr::null_mut();
-            pg_try(|eb| sift_r3_part_granule_dir(index.as_ptr(), p.part.cast(), &mut dir, eb))?;
-            p.dir = dir.cast();
+            p.dir = sift_r3_part_granule_dir(PartReader::borrow(index, p.part.cast())?)?.into_raw().cast();
             if !store.is_null() {
                 let mut a = leaf::preaggregate::F2StorePartPhys::new(
                     index.as_ptr(),
@@ -279,23 +275,17 @@ pub(super) unsafe fn choose_parts(
             }
             *read_rows += desc.nrows;
             if read_stats {
-                let read_section = |part: *mut c_void,
-                                    section: u16,
-                                    len: &mut u64,
-                                    blob: &mut *mut c_void|
-                 -> Result<(), sift_host::SiftError> {
-                    pg_try(|eb| sift_r3_part_read_section(index.as_ptr(), part.cast(), section, len, blob, eb))
+                let read_section = |part: *mut c_void, section: u16| -> Result<(u64, *mut c_void), sift_host::SiftError> {
+                    let bytes = sift_r3_part_read_section(PartReader::borrow(index, part.cast())?, section)?;
+                    Ok(bytes.map_or((0, ptr::null_mut()), |b| (b.len() as u64, b.into_raw().cast())))
                 };
-                let (mut len, mut mlen, mut blob) = (0u64, 0u64, ptr::null_mut());
-                let mut mblob = ptr::null_mut();
-                read_section(p.part, SEC_COL_STATS, &mut len, &mut blob)?;
-                read_section(p.part, SEC_MERGEABLE_STATS, &mut mlen, &mut mblob)?;
+                let (len, blob) = read_section(p.part, SEC_COL_STATS)?;
+                let (mlen, mblob) = read_section(p.part, SEC_MERGEABLE_STATS)?;
                 p.has_cs = !blob.is_null()
                     && sift_col_stats_open(blob, len, ncols as u16, p.ng, ptr::addr_of_mut!(p.cs)).is_null();
                 p.has_ms = !mblob.is_null()
                     && sift_mstats_open(mblob, mlen, ncols as u16, p.ng, ptr::addr_of_mut!(p.ms)).is_null();
-                let (mut elen, mut exc) = (0u64, ptr::null_mut());
-                read_section(p.part, SEC_VARIANT_EXC, &mut elen, &mut exc)?;
+                let (elen, exc) = read_section(p.part, SEC_VARIANT_EXC)?;
                 p.exc = exc.cast();
                 p.nexc = if exc.is_null() { 0 } else { (elen as usize / size_of::<CSiftVariantExcSummary>()) as u32 };
             }

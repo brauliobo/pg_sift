@@ -117,15 +117,6 @@ fn is_str_enc(enc: u16) -> bool {
 fn load_be64(p: &[u8]) -> u64 {
     u64::from_be_bytes([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]])
 }
-pub unsafe fn sift_r3_vec_cursor_open(
-    v: *const CGranuleView,
-    col: c_int,
-    vtype: c_int,
-    cur: *mut CGranVecCursor,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(err, || vec_cursor_open_impl(&*v, col, vtype, &mut *cur)) }
-}
 pub fn vec_cursor_open_impl(
     v: &CGranuleView,
     col: c_int,
@@ -455,24 +446,6 @@ fn cursor_decode_inner<'a>(
         )
         .fill(0);
         Ok(exc_ptr.as_ref())
-    }
-}
-pub unsafe fn sift_r3_vec_cursor_decode(
-    cur: *mut CGranVecCursor,
-    row_off: u32,
-    nrows: u16,
-    dst: *mut CSiftVec,
-    exc_out: *mut *const CVariantExcStream,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let exc = vec_cursor_decode_impl(&mut *cur, row_off, nrows, &mut *dst, !exc_out.is_null())?;
-            if let Some(slot) = exc_out.as_mut() {
-                *slot = exc.map_or(core::ptr::null(), core::ptr::from_ref);
-            }
-            Ok(())
-        })
     }
 }
 pub fn vec_cursor_decode_impl<'a>(

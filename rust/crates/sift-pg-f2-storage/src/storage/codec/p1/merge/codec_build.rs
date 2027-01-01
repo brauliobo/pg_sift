@@ -251,12 +251,14 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                 let dptr = *sc.dicts.add(c);
                 let skip_promo = !dptr.is_null() && {
                     let nd = (&*dptr).n;
-                    crate::f2::storage::part::skip_build::needs_dict_bitset(f.spec.skip_decl, c, nd)
-                        || (nd <= SIFT_PAG_DIST_BM_BITS as u32
-                            && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(
-                                f.spec.preagg_decl.cast(),
-                                c as i32,
-                            ))
+                    crate::f2::storage::part::skip_build::needs_dict_bitset(
+                        (!f.spec.skip_decl.is_null()).then(|| &*f.spec.skip_decl.add(c)),
+                        nd,
+                    ) || (nd <= SIFT_PAG_DIST_BM_BITS as u32
+                        && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(
+                            f.spec.preagg_decl.cast(),
+                            c as i32,
+                        ))
                 };
                 if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo {
                     let col_in = CColIn {

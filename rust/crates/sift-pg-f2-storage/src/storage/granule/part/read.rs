@@ -65,27 +65,7 @@ impl<'a> Dicts<'a> {
     }
 }
 
-/// The strings of a decoded dictionary, one after the other, with the start of each one and the end of the last.
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct StrDict<'a> {
-    pub offsets: &'a [u32],
-    pub bytes: &'a [u8],
-}
-impl<'a> StrDict<'a> {
-    /// # Safety
-    /// `read_dict` filled `d` with strings, and its memory lives for `'a`.
-    pub(super) unsafe fn new(d: &CPartDict) -> Self {
-        // SAFETY: `read_str_dict` wrote `n + 1` offsets, and the last one is the length of the strings.
-        unsafe {
-            let offsets = opt_slice(d.off, d.n as usize + 1);
-            Self { offsets, bytes: opt_slice(d.bytes.cast::<u8>(), offsets[d.n as usize] as usize) }
-        }
-    }
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &'a [u8]> + use<'a> {
-        let Self { offsets, bytes } = *self;
-        offsets.windows(2).map(|pair| &bytes[pair[0] as usize..pair[1] as usize])
-    }
-}
+pub(crate) use sift_pg_col::host::types::part::StrDict;
 
 /// Runs over the chunks of a dictionary of strings: checks them and returns the length of all strings, and writes the
 /// strings with their offsets to `out` if it is given.
@@ -282,7 +262,7 @@ pub(crate) fn part_str_dict<'a>(
 ) -> Result<Option<StrDict<'a>>, SiftError> {
     let dict = part_dict_load(rel, part, col, SIFT_DICT_KIND_STR)?;
     // SAFETY: a loaded dictionary is null or was filled by `read_dict`, and stays in the memory of the open part.
-    Ok(unsafe { dict.as_ref().map(|d| StrDict::new(d)) })
+    Ok(unsafe { dict.as_ref().map(|d| StrDict::borrow(d.n, d.off, d.bytes)) })
 }
 /// The dictionary of one column, decoded on the first use.
 pub(super) fn part_dict_load(
@@ -440,17 +420,18 @@ pub(super) fn lazy_chunk_ref(
         Ok(Some((r, end)))
     }
 }
-pub(super) fn lazy_load_impl(
+/// # Safety
+/// `lg` was opened and its part is still open.
+pub unsafe fn sift_r3_lazy_granule_load(
     rel: &HostRel,
     lg: &mut CLazyGranule,
-    chunks: *const c_int,
-    n: c_int,
+    chunks: &[c_int],
 ) -> Result<u64, SiftError> {
     unsafe {
         let hdrlen = 16 + lg.nchunks * 16;
-        let mut ranges = Vec::with_capacity(n.max(1) as usize);
+        let mut ranges = Vec::with_capacity(chunks.len().max(1));
         let mut bytes = 0u64;
-        for &ci in sift_pg_base::guard::opt_slice(chunks, n.max(0) as usize) {
+        for &ci in chunks {
             let Some((r, end)) = lazy_chunk_ref(lg, hdrlen, ci)? else {
                 continue;
             };

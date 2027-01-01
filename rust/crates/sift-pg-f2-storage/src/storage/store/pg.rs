@@ -14,6 +14,7 @@ use sift_abi::HostRel;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 pub fn pg_open_rel(oid: u32) -> Result<*mut HostRel, SiftError> {
     // SAFETY: `relation_open` takes any OID and raises on error inside `pg_try`.
@@ -48,11 +49,11 @@ pub(crate) unsafe fn pg_pin_open(
         })
     }
 }
-pub(crate) unsafe fn pg_pin_release(pin: *mut CSiftF2PartPin) {
-    if !pin.is_null() {
+pub(crate) unsafe fn pg_pin_release(pin: Option<PgRef<'_, CSiftF2PartPin>>) {
+    if let Some(pin) = pin {
         let _ = unsafe {
             pg_try(move || {
-                crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(pin.cast());
+                crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(pin.as_ptr().cast());
             })
         };
     }

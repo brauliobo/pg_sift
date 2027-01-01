@@ -10,7 +10,7 @@ use crate::f2::storage::build::bl::{
 };
 use crate::f2::storage::build::core::CManifestEdit;
 use crate::f2::storage::codec::p1::CF2Rel;
-use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
+use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
 use crate::f2::storage::l0::rowbuf::CRows;
 use crate::f2::storage::root::dml::heap_probe::sift_heap_probe_ended;
 use crate::f2::storage::root::rel::rel::{sift_f2_key_of, sift_f2_rel, sift_f2_row};
@@ -58,16 +58,8 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
     out: &mut CPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
-            rel: index,
-            part_id: pid,
-            part_gen: pgen,
-            level,
-            tier,
-            rows: rows.cast(),
-            memory: ptr::null_mut(),
-            out,
-        })
+        *out = sift_r3_part_write_rows(&*index, pid, pgen, level, tier, &*rows.cast(), None)?;
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_bld_f2_progress_phase(phase: c_int) {

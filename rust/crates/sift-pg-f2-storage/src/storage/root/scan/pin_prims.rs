@@ -118,20 +118,16 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         })?;
         let slab = slot.slab;
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
-            rel.as_ptr(),
-            (*pin).part_ptr(),
+            sift_pg_col::host::types::PartReader::borrow(rel, (*pin).part_ptr())?,
             g,
-            wmask.as_ptr(),
+            Some(&wmask[..usize::from((*(*pin).part_ptr()).hdr().ncols)]),
             gd,
-            slab.cast(),
+            sift_pg_base::guard::opt_slice_mut(slab.cast(), gd.data_len as usize),
         )?;
-        crate::f2::storage::granule::core::sift_rs_granule_open_part(
-            rel.as_ptr(),
-            (*pin).part_ptr(),
-            slab.cast(),
-            gd.data_len,
-            gd,
-            &mut slot.view,
+        slot.view = crate::f2::storage::granule::core::sift_rs_granule_open_part(
+            sift_pg_col::host::types::PartReader::borrow(rel, (*pin).part_ptr())?,
+            sift_pg_base::guard::opt_slice(slab.cast::<u8>(), gd.data_len as usize),
+            Some(gd),
         )?;
         crate::guard::call_host(|eb| f2e_pin_dicts(&raw mut slot.view, wmask.as_mut_ptr(), eb))?;
         slot.part = part_entry.c_part.cast();
@@ -173,23 +169,18 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
         let rec = crate::f2::storage::common::pg_alloc_cur(usize::try_from(gd.data_len).unwrap_or(0).max(1), false)?;
         let rg = crate::f2::storage::common::PgFreePtr(rec.cast());
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
-            rel.as_ptr(),
-            part,
+            sift_pg_col::host::types::PartReader::borrow(rel, part)?,
             g,
-            none.as_ptr(),
+            Some(&none[..usize::from((*part).hdr().ncols)]),
             gd,
-            rg.0.cast(),
+            sift_pg_base::guard::opt_slice_mut(rg.0.cast(), gd.data_len as usize),
         )?;
-        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::f2::storage::granule::core::sift_rs_granule_open_part(
-            rel.as_ptr(),
-            part,
-            rg.0.cast(),
-            gd.data_len,
-            gd,
-            &mut v,
+        let v = crate::f2::storage::granule::core::sift_rs_granule_open_part(
+            sift_pg_col::host::types::PartReader::borrow(rel, part)?,
+            sift_pg_base::guard::opt_slice(rg.0.cast::<u8>(), gd.data_len as usize),
+            Some(gd),
         )?;
-        crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, c_int::from(gd.nrows), tids_out.as_mut_ptr())?;
+        crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, &mut tids_out[..usize::from(gd.nrows)])?;
         Ok(())
     }
 }

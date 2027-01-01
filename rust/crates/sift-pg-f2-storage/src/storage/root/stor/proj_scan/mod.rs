@@ -19,7 +19,7 @@ use crate::f2::storage::granule::core::{
 use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into;
 use crate::f2::storage::granule::part::write_stream::{
-    part_rows_writer_append_impl, part_rows_writer_finish_impl, part_rows_writer_open_impl,
+    PartWriter, part_rows_writer_append_impl, part_rows_writer_finish_impl, part_rows_writer_open_impl,
 };
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_find, sift_dv_granule, sift_r3_dv_read_stream};
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add_granule_ex;
@@ -34,7 +34,6 @@ use crate::f2::storage::root::stor::hooks::sift_f2d_alloc_huge;
 use crate::f2::storage::root::stor::{
     ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, stor_mcxt_create,
 };
-use crate::guard::call_host;
 use crate::host::{
     CDerivedBase, CDerivedPredicate, CSiftProjPartSpec, CSiftProjSpec, SiftDerivedBuild, SiftDerivedRecord,
 };
@@ -124,7 +123,7 @@ impl ProjectionWrite {
                 let pgen = new_gen_inner(index, 1)?;
                 self.generation = pgen;
                 self.writer =
-                    part_rows_writer_open_impl(index.as_ptr(), SIFT_PROJ_PART_ID, pgen, u16::from(src_level), tier)?;
+                    part_rows_writer_open_impl(index, SIFT_PROJ_PART_ID, pgen, u16::from(src_level), tier)?.into_raw();
             }
             sift_rowbuf_sort(rows, spec);
             let mut moved = false;
@@ -172,9 +171,7 @@ impl ProjectionWrite {
             pr.project_result()?;
             let mut remap: *mut c_void = ptr::null_mut();
             if !s0.host.is_null() && (*s0.host).build_col_remap.is_some() {
-                let opart = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_part_open_desc(base.rel, ptr::from_ref(part).cast(), part_id, output, eb)
-                })?;
+                let opart = sift_r3_part_open_desc(&*base.rel, &*ptr::from_ref(part).cast(), part_id)?.into_raw();
                 let mut rmr = PartitionTier {
                     partition: base.store.cast(),
                     data: opart.cast(),
@@ -277,7 +274,11 @@ impl ProjectionWrite {
             rec.link.flags = if self.where_exc { SIFT_DERIVED_HAS_WHERE_EXC } else { 0 };
             if !self.writer.is_null() {
                 rec.link.derived_gen = self.generation;
-                let pd = part_rows_writer_finish_impl(self.writer)?;
+                let writer = PartWriter::resume(
+                    sift_pg_base::pg::PgBox::from_raw(self.writer)
+                        .ok_or_else(|| SiftError::invariant("missing writer"))?,
+                )?;
+                let pd = part_rows_writer_finish_impl(writer)?;
                 rec.part = (&raw const pd).cast::<crate::storage::abi::SiftPartDesc>().read();
                 build.guard.track_part(&rec.part, SIFT_PROJ_PART_ID)?;
             }
@@ -294,9 +295,7 @@ unsafe fn proj_read_open_inner<'a>(
 ) -> Result<*mut SiftProjRead<'a>, SiftError> {
     unsafe {
         let read = scope_alloc(size_of::<SiftProjRead<'_>>(), true)?.cast::<SiftProjRead<'_>>();
-        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_part_open_desc(rel.as_ptr(), d, part_id, output, eb)
-        })?;
+        let part = sift_r3_part_open_desc(rel, &*d, part_id)?.into_raw();
         let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
         let mut dv: *mut c_void = ptr::null_mut();
         if { d.dv_blk } != INVALID_BLOCK_NUMBER {
@@ -368,21 +367,14 @@ pub(crate) unsafe fn sift_r3_proj_seek_try(
             let mut cr = StorageAccess::new(2, 4, read);
             cr.access_result()?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cr.result.cast());
-            let mut len: u64 = 0;
-            let mut blob = ptr::null_mut();
-            let sres = call_host(|eb| {
-                sift_r3_part_read_section(
-                    read.rel.as_ptr(),
-                    read.part,
-                    SIFT_PROJ_SEC_KEY_MARKS,
-                    &mut len,
-                    &mut blob,
-                    eb,
-                )
-            });
+            let blob = sift_r3_part_read_section(
+                sift_pg_col::host::types::PartReader::borrow(&*read.rel, read.part)?,
+                SIFT_PROJ_SEC_KEY_MARKS,
+            )?
+            .map(|bytes| bytes.leak());
             drop(_mcxt);
-            sres?;
-            read.marks = HeldKeyMarks::open(blob.cast(), len, ks, ng)
+            let (blob_ptr, len) = blob.map_or((ptr::null(), 0), |b| (b.as_ptr().cast(), b.len() as u64));
+            read.marks = HeldKeyMarks::open(blob_ptr, len, ks, ng)
                 .map_err(|error| corrupt_err(format!("{}.", error.damage_text())))?;
         }
         let mut spans = vec![[0u32; 2]; cap as usize];
@@ -412,17 +404,10 @@ pub(crate) unsafe fn sift_r3_proj_open_granule_try(
         let r = (|| -> Result<(), SiftError> {
             let rec = sift_f2d_alloc_huge(Some(gcx), gd.data_len as usize, false)?;
             io.rec = rec.cast();
-            {
-                sift_r3_part_read_granule_into(
-                    read.rel.as_ptr(),
-                    read.part,
-                    g,
-                    want.map_or(ptr::null(), <[bool]>::as_ptr),
-                    gd,
-                    rec.cast(),
-                )
-            }?;
-            { sift_rs_granule_open_part(read.rel.as_ptr(), read.part, rec.cast(), gd.data_len, gd, &mut io.view) }?;
+            let reader = sift_pg_col::host::types::PartReader::borrow(&*read.rel, read.part)?;
+            let rec_slice = sift_pg_base::guard::opt_slice_mut(rec.cast(), gd.data_len as usize);
+            sift_r3_part_read_granule_into(reader, g, want, gd, rec_slice)?;
+            io.view = sift_rs_granule_open_part(reader, rec_slice, Some(gd))?;
             Ok(())
         })();
         drop(_mcxt);
@@ -453,7 +438,7 @@ unsafe fn proj_add_window(
             let m = hi - lo;
             let rows: Vec<u16> = (lo..hi).map(|x| x as u16).collect();
             let mut tids = vec![0u64; hi];
-            { sift_rs_granule_tids_head(v, hi as c_int, tids.as_mut_ptr()) }?;
+            { sift_rs_granule_tids_head(v, &mut tids) }?;
             let nrows_g = usize::from((*v.hdr).nrows);
             let mut ci: Vec<Vec<i64>> = vec![Vec::new(); nc];
             let mut cf: Vec<Vec<f64>> = vec![Vec::new(); nc];
@@ -466,20 +451,42 @@ unsafe fn proj_add_window(
                 }
                 cn[k] = vec![false; m];
                 ct[k] = vec![0u8; nrows_g];
-                let mut ntags: c_int = 0;
-                { sift_rs_granule_tags(v, k as c_int, ct[k].as_mut_ptr(), &mut ntags) }?;
+                sift_rs_granule_tags(&*v, k as c_int, &mut ct[k])?;
                 let kind = (*spec.kinds.add(k)) as u32;
                 let (col, rp, mp, np) = (k as c_int, rows.as_ptr(), m as u16, cn[k].as_mut_ptr());
                 if kind == SIFT_CELL_INT {
                     ci[k].resize(m, 0);
-                    { sift_rs_granule_point_ints(v, col, rp, mp, ci[k].as_mut_ptr(), np) }?;
+                    {
+                        sift_rs_granule_point_ints(
+                            &*v,
+                            col,
+                            sift_pg_base::guard::opt_slice(rp, usize::from(mp)),
+                            &mut ci[k],
+                            sift_pg_base::guard::opt_slice_mut(np, usize::from(mp)),
+                        )
+                    }?;
                 } else if kind == SIFT_CELL_F8 {
                     cf[k].resize(m, 0.0);
-                    { sift_rs_granule_point_f8(v, col, rp, mp, cf[k].as_mut_ptr(), np) }?;
+                    {
+                        sift_rs_granule_point_f8(
+                            &*v,
+                            col,
+                            sift_pg_base::guard::opt_slice(rp, usize::from(mp)),
+                            &mut cf[k],
+                            sift_pg_base::guard::opt_slice_mut(np, usize::from(mp)),
+                        )
+                    }?;
                 } else {
                     let z = CStrCell { p: ptr::null(), len: 0, isnull: true };
                     cs[k].resize(m, z);
-                    { sift_rs_granule_point_strs(v, col, rp, mp, cs[k].as_mut_ptr()) }?;
+                    {
+                        sift_rs_granule_point_strs(
+                            &*v,
+                            col,
+                            sift_pg_base::guard::opt_slice(rp, usize::from(mp)),
+                            &mut cs[k],
+                        )
+                    }?;
                 }
             }
             let mut cells = vec![<CSiftCell as sift_pg_base::zero::FromZeros>::new_zeroed(); nc];
@@ -546,9 +553,8 @@ impl ProjIo {
             let mut iv = vec![0i64; sz];
             let mut nv = vec![false; sz];
             let mut tv = vec![0u8; sz];
-            let mut ntags: c_int = 0;
-            { sift_rs_granule_ints(&self.view, col, iv.as_mut_ptr(), nv.as_mut_ptr()) }?;
-            { sift_rs_granule_tags(&self.view, col, tv.as_mut_ptr(), &mut ntags) }?;
+            { sift_rs_granule_ints(&self.view, col, &mut iv, &mut nv) }?;
+            sift_rs_granule_tags(&self.view, col, &mut tv)?;
             let n = len.max(0) as usize;
             Ok(sift_f2_l0::proj_algo::window_rows(&iv[..n], &nv[..n], &tv[..n], key_lo, key_hi))
         }

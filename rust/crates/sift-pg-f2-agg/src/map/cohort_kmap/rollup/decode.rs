@@ -131,15 +131,15 @@ pub(super) unsafe fn read_col_nulls(
         match store {
             SIFT_COLS_INT => {
                 let mut vals = vec![0i64; n.max(1)];
-                sift_rs_granule_ints(gv.as_ptr().cast(), leaf, vals.as_mut_ptr(), out_null.as_mut_ptr()).map(|()| true)
+                sift_rs_granule_ints(&*gv.as_ptr().cast(), leaf, &mut vals, out_null).map(|()| true)
             }
             SIFT_COLS_F4 | SIFT_COLS_F8 => {
                 let mut vals = vec![0.0f64; n.max(1)];
-                sift_rs_granule_f8(gv.as_ptr().cast(), leaf, vals.as_mut_ptr(), out_null.as_mut_ptr()).map(|()| true)
+                sift_rs_granule_f8(&*gv.as_ptr().cast(), leaf, &mut vals, out_null).map(|()| true)
             }
             SIFT_COLS_STR => {
                 let mut cells = vec![CSiftStrCell { p: ptr::null(), len: 0, isnull: true }; n.max(1)];
-                sift_rs_granule_strs_range(gv.as_ptr().cast(), leaf, 0, 0, true, cells.as_mut_ptr().cast())?;
+                sift_rs_granule_strs_range(&*gv.as_ptr().cast(), leaf, 0, 0, true, &mut cells)?;
                 for (dst, sc) in out_null.iter_mut().zip(cells.iter()) {
                     *dst = sc.isnull;
                 }
@@ -159,7 +159,7 @@ pub(super) unsafe fn decode_col(
     unsafe {
         if check_len {
             let mut elen = 0i32;
-            sift_rs_granule_chunk_len(gv.as_ptr().cast(), plan.leaf(), &mut elen)?;
+            sift_rs_granule_chunk_len(&*gv.as_ptr().cast(), plan.leaf(), &mut elen)?;
             if elen as usize != n {
                 return Ok(None);
             }
@@ -168,7 +168,7 @@ pub(super) unsafe fn decode_col(
             ColPlan::Int { leaf, kind, .. } => {
                 let mut vals = vec![0i64; n];
                 let mut isnull = vec![false; n];
-                sift_rs_granule_ints(gv.as_ptr().cast(), leaf, vals.as_mut_ptr(), isnull.as_mut_ptr())?;
+                sift_rs_granule_ints(&*gv.as_ptr().cast(), leaf, &mut vals, &mut isnull)?;
                 for i in 0..n {
                     if !live_dim_transform(kind, &mut vals[i], &mut isnull[i]) {
                         return Ok(None);
@@ -185,7 +185,7 @@ pub(super) unsafe fn decode_col(
             }
             ColPlan::Str { leaf, .. } => {
                 let mut cells = vec![CSiftStrCell { p: ptr::null(), len: 0, isnull: true }; n];
-                sift_rs_granule_strs_range(gv.as_ptr().cast(), leaf, 0, 0, true, cells.as_mut_ptr().cast())?;
+                sift_rs_granule_strs_range(&*gv.as_ptr().cast(), leaf, 0, 0, true, &mut cells)?;
                 Ok(Some(DecodedCol::Str(cells)))
             }
         }

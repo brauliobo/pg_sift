@@ -133,22 +133,12 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                 && tcol >= 0
             {
                 let _scratch = ScratchCxGuard::enter(c"sift dv meta")?;
-                let mut part: *mut sift_pg_col::host::types::CSiftPart = ptr::null_mut();
-                sift_pg_base::host_result!(sift_r3_part_open_desc(
-                    rel.as_ptr(),
-                    ptr::from_mut(d).cast(),
-                    part_id,
-                    &mut part
-                ))?;
-                let mut zlen = 0u64;
-                let mut zones_ptr = core::ptr::null_mut();
-                sift_pg_base::host_result!(sift_r3_part_read_section(
-                    rel.as_ptr(),
-                    part,
-                    SEC_ZONES,
-                    &mut zlen,
-                    &mut zones_ptr
-                ))?;
+                let part = sift_r3_part_open_desc(rel, &*ptr::from_mut(d).cast(), part_id)?.into_raw();
+                let section =
+                    sift_r3_part_read_section(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_ZONES)?;
+                let zlen = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+                let zones_ptr =
+                    section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
                 let (p_ng, p_nc) = (part_ngranules(&*part), u32::from(part_ncols(&*part)));
                 let need_zlen = u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);
                 if !zones_ptr.is_null() && (tcol as u32) < p_nc && zlen >= need_zlen {

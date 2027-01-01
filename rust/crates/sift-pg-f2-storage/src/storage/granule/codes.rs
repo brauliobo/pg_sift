@@ -49,22 +49,11 @@ pub unsafe extern "C" fn sift_granule_part_dict(
         ptr::null()
     }
 }
-pub unsafe fn sift_rs_granule_dict_code(
-    v: i64,
-    d: *const CGranuleDict,
-    code_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let dn = (*d).n;
-            if v < 0 || v >= i64::from(dn) {
-                return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
-            }
-            *code_out = v as u32;
-            Ok(())
-        })
+pub fn sift_rs_granule_dict_code(v: i64, d: &CGranuleDict) -> Result<u32, sift_host::SiftError> {
+    if v < 0 || v >= i64::from(d.n) {
+        return Err(corrupt_err("sift: a dictionary code is past its dictionary"));
     }
+    Ok(v as u32)
 }
 pub(crate) unsafe fn sift_rs_cc_blob_u32(
     raw: &[u8],
@@ -332,22 +321,21 @@ pub unsafe fn sift_rs_granule_point_str(
     }
 }
 pub unsafe fn sift_rs_granule_point_strs(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
-    rows: *const u16,
-    nrows: u16,
-    out: *mut CStrCell,
+    rows: &[u16],
+    out: &mut [CStrCell],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
         let cr = &mut c;
-        let nr = usize::from(nrows);
+        let nr = rows.len();
         let mut k = Vec::with_capacity(nr);
-        let out = sift_pg_base::guard::opt_slice_mut(out, nr);
+        let out = &mut out[..nr];
         let res = (|| -> Result<(), sift_host::SiftError> {
             let (mut word, mut rank) = (0, 0);
-            for (j, &raw_row) in opt_slice(rows, nr).iter().enumerate() {
+            for (j, &raw_row) in rows.iter().enumerate() {
                 let row = c_int::from(raw_row);
                 let isnull = !chunk_row_valid(cr, row);
                 out[j] = CStrCell { p: ptr::null(), len: 0, isnull };
@@ -492,49 +480,42 @@ pub unsafe fn sift_rs_granule_point_str_codes(
     }
 }
 pub unsafe fn sift_rs_granule_frame_ref(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
     row: u16,
-    ref_out: *mut CFrameRef,
-    framed_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<CFrameRef>, sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
         let cr = &mut c;
         let framed = sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row));
-        if framed {
+        let entry = framed.then(|| {
             let k = sift_chunk_rank(&*cr, c_int::from(row)) as u32;
-            *ref_out = CFrameRef { frame: k / GRANULE_FRAME_ROWS, row: (k % GRANULE_FRAME_ROWS) as u16, _pad: 0 };
-        }
+            CFrameRef { frame: k / GRANULE_FRAME_ROWS, row: (k % GRANULE_FRAME_ROWS) as u16, _pad: 0 }
+        });
         sift_chunk_release_strs(cr);
-        *framed_out = framed;
-        Ok(())
+        Ok(entry)
     }
 }
 pub unsafe fn sift_rs_granule_frame_str(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
     frame: u32,
-    off: *mut *mut u32,
-    bytes: *mut *mut c_char,
-    n_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(*mut u32, *mut c_char, c_int), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
         let cr = &mut c;
         let result = sift_rs_frame_strs(Frames::open(cr), frame);
         sift_chunk_release_strs(cr);
-        (*off, *bytes, *n_out) = result?;
-        Ok(())
+        result
     }
 }
 pub unsafe fn sift_rs_granule_frame_f8(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
     frame: u32,
-    out: *mut f64,
+    out: &mut [f64],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
@@ -542,26 +523,21 @@ pub unsafe fn sift_rs_granule_frame_f8(
         let cr = &mut c;
         let k0 = (frame * GRANULE_FRAME_ROWS) as i32;
         let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as i32).min(cr.nnonnull);
-        let __r = sift_rs_frames_f8(
-            Frames::open(&*cr),
-            k0,
-            k1,
-            sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize),
-        );
+        let __r = sift_rs_frames_f8(Frames::open(&*cr), k0, k1, &mut out[..(k1 - k0).max(0) as usize]);
         sift_chunk_release_strs(cr);
         __r?;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_granule_point_tag(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     col: c_int,
     row: u16,
-    tag_out: *mut u8,
+    tag_out: &mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut er = FromZeros::new_zeroed();
-        sift_rs_exc_reader_open(v, col, &raw mut er)?;
+        sift_rs_exc_reader_open(v, col, &mut er)?;
         let er_ref = &mut er;
         let tag = sift_exc_reader_tag(er_ref, u32::from(row));
         sift_exc_reader_close(er_ref);

@@ -10,7 +10,7 @@ use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::compact::runner::{sift_compact_bits_of, sift_compact_open_input};
 use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_extents_push;
-use crate::f2::storage::part::base::api::sift_r3_part_blocks;
+use crate::f2::storage::part::base::api::open_part as borrow_part;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::root::stor::{PartitionTier, StorageMetadata, StoreLayout};
 use crate::f2::storage::store::store_open_impl;
@@ -416,15 +416,11 @@ pub(crate) unsafe fn sift_f2d_tier_release_one_try(
             if (u32::from(d.ext_flags) & u32::from(SIFT_PART_EXT_REMOTE)) == 0
                 && (d.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) == 0
             {
-                let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_part_open_desc(rel.as_ptr(), core::ptr::from_ref(d).cast(), part_id, output, eb)
-                })?;
-                let mut nb: c_int = 0;
-                let mut blocks = ptr::null_mut();
-                { sift_r3_part_blocks(part, &mut nb, &mut blocks) }?;
+                let part = sift_r3_part_open_desc(rel, &*core::ptr::from_ref(d).cast(), part_id)?.into_raw();
+                let blocks = borrow_part(part)?.blocks();
                 if let Some(mut dst) = ReleaseExtents::from_raw(ext_vec.cast(), ext_n) {
-                    dst.append_parts(blocks.cast(), nb)?
-                };
+                    dst.append(&blocks)?;
+                }
             }
             if dropped {
                 { sift_r3_dv_extents_push(rel, &*core::ptr::from_ref(d).cast(), ext_vec, ext_n) }?;

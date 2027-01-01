@@ -511,18 +511,20 @@ unsafe fn gbuf_make_inner(
             if lazy {
                 let lg_ptr = stor_mcxt_alloc_zero(cx.as_ref(), size_of::<CLazyGranule>())?.cast::<CLazyGranule>();
                 gb.lazy = lg_ptr;
-                sift_r3_lazy_granule_open_desc(rel.as_ptr(), part, g, &gdir[g as usize], lg_ptr)?;
+                sift_r3_lazy_granule_open_desc(
+                    sift_pg_col::host::types::PartReader::borrow(rel, part)?,
+                    g,
+                    &gdir[g as usize],
+                    &mut *lg_ptr,
+                )?;
                 let lg = &*lg_ptr;
                 let gd = lg.gd;
                 gb.gdesc = gd;
                 gb.rec = lg.rec;
-                sift_rs_granule_open_part(
-                    rel.as_ptr(),
-                    part,
-                    lg.rec,
-                    gd.data_len,
-                    &raw mut gb.gdesc,
-                    &raw mut gb.view,
+                gb.view = sift_rs_granule_open_part(
+                    sift_pg_col::host::types::PartReader::borrow(rel, part)?,
+                    sift_pg_base::guard::opt_slice(lg.rec.cast::<u8>(), gd.data_len as usize),
+                    Some(&gb.gdesc),
                 )?;
             } else {
                 gb.gdesc = gdir[g as usize];
@@ -539,9 +541,8 @@ unsafe fn gbuf_make_inner(
                 gb.sxmin = gdesc.min_xid as u32;
                 gb.scmin = gdesc.single_cmin;
             } else if !all_frozen {
-                let mut vers = ptr::null_mut();
-                sift_r3_part_read_vers(rel.as_ptr(), part, gdir.as_ptr(), g, &mut vers)?;
-                gb.vers = vers.cast();
+                let vers = sift_r3_part_read_vers(sift_pg_col::host::types::PartReader::borrow(rel, part)?, gdir, g)?;
+                gb.vers = vers.map_or(ptr::null_mut(), |rows| rows.into_raw().cast());
             }
             gb.all_frozen = all_frozen || (!single_xact && gb.vers.is_null());
             let nc = usize::from(ncols);
@@ -603,9 +604,8 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
             gbuf_make_inner(&*rel, None, &*pin, g, parent.as_ref(), true, false)
         });
         let tid_chunk = SIFT_COL_TID_IDX;
-        let mut bytes: u64 = 0;
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_r3_lazy_granule_load(rel, (*gb).lazy, &tid_chunk, 1, &mut bytes)
+            sift_r3_lazy_granule_load(&*rel, &mut *(*gb).lazy, &[tid_chunk]).map(drop)
         });
         let _ = sift_f2_gbuf_tids(gb.cast());
         gb.cast()

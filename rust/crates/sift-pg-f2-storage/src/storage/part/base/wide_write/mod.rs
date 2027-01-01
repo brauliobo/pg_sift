@@ -318,20 +318,16 @@ fn insert_wide_sec(
     *inline_bytes += maxalign_u64(msz as u64) as u32;
     *nsec = n + 1;
 }
-pub unsafe fn sift_wide_should_write(
-    _rel: &sift_abi::HostRel,
-    pin_ptr: *const CPartIn,
-    secs: *const CSecInput,
-    nsec: c_int,
+pub fn sift_wide_should_write(
+    pin: &CPartIn,
+    secs: &[CSecInput],
     hdr_ver: u16,
     inline_stream: bool,
     stream_bytes: u64,
 ) -> bool {
-    let pin = pin_ptr;
     if hdr_ver < SIFT_PARTHDR_VERSION_2_1 || inline_stream || stream_bytes == 0 {
         return false;
     }
-    let pin = unsafe { &*pin };
     if (pin.flags & SIFT_PART_FLAG_SCOPE) != 0 || pin.ngranules == 0 || pin.ncols == 0 {
         return false;
     }
@@ -339,11 +335,10 @@ pub unsafe fn sift_wide_should_write(
     if (pin.fmt21_flags & SIFT_PART_F21_WIDE) == 0 && (pin.level < 1 || (pin.ncols as i32) < min_cols) {
         return false;
     }
-    let sec_slice = unsafe { sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) };
-    let Some((_, gdir)) = find_sec_in(sec_slice, SEC_GRANULE_DIR) else {
+    let Some((_, gdir)) = find_sec_in(secs, SEC_GRANULE_DIR) else {
         return false;
     };
-    let Some((_, grans)) = find_sec_in(sec_slice, SEC_GRANULES) else {
+    let Some((_, grans)) = find_sec_in(secs, SEC_GRANULES) else {
         return false;
     };
     if gdir.fill.is_some() || grans.inline_in_header {

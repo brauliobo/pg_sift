@@ -72,8 +72,8 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_f2_store_scan_morsel: |s, refp, first, n, sink, arg| unsafe {
         crate::f2::storage::store::scan::sift_f2_store_scan_morsel(s.cast(), refp.cast(), first, n, sink, arg)
     },
-    sift_f2_store_scan_open: |o| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_open(o).cast() },
-    sift_f2_store_zones_exclude: crate::f2::storage::store::scan::sift_f2_store_zones_exclude_raw,
+    sift_f2_store_scan_open: |o| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_open(&*o).cast() },
+    sift_f2_store_zones_exclude: crate::f2::storage::store::scan::sift_f2_store_zones_exclude,
     sift_f2_tier_maintain: crate::f2::storage::tier::step_run::sift_f2_tier_maintain,
     sift_f2_time_window: crate::f2::storage::part::prune::ext::sift_f2_time_window,
     sift_f2_validation_heap_blocks: crate::f2::storage::build::core::validate::sift_f2_validation_heap_blocks,
@@ -104,14 +104,14 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_r3_mcxt_current: crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current,
     sift_r3_mcxt_switch: crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch,
     sift_r3_part_open: crate::f2::storage::part::base::format::format_exports::tail::sift_r3_part_open,
-    sift_r3_part_open_desc: crate::f2::storage::part::base::format::format_exports::tail::sift_r3_part_open_desc,
+    sift_r3_part_open_desc: |rel, desc, id| unsafe {
+        crate::f2::storage::part::base::sift_r3_part_open_desc(rel, &desc, id)
+    },
     sift_r3_part_read_section: crate::f2::storage::part::base::api::sift_r3_part_read_section,
     sift_r3_part_read_section_bytes: crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes,
     exc_payload_one: crate::f2::storage::granule::core::exc_payload_one,
     sift_rs_granule_frame_f8: crate::f2::storage::granule::codes::sift_rs_granule_frame_f8,
-    sift_rs_granule_frame_ref: |v, col, row, ref_out, framed_out| unsafe {
-        crate::f2::storage::granule::codes::sift_rs_granule_frame_ref(v, col, row, ref_out.cast(), framed_out)
-    },
+    sift_rs_granule_frame_ref: crate::f2::storage::granule::codes::sift_rs_granule_frame_ref,
     sift_rs_granule_frame_str: crate::f2::storage::granule::codes::sift_rs_granule_frame_str,
     sift_tier_pf_close: |pf| unsafe { crate::f2::storage::tier::prefetch::sift_tier_pf_close(pf.cast()) },
     sift_tier_pf_table_step: |rel, pin, g, owner_cx, pf_slot, next_g, cb_armed, wanted, wanted_arg| unsafe {

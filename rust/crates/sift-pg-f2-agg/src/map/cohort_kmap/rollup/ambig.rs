@@ -366,7 +366,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             }
 
             let mut meas_len = 0i32;
-            sift_rs_granule_chunk_len(gv.as_ptr().cast(), meas_leaf, &mut meas_len)?;
+            sift_rs_granule_chunk_len(&*gv.as_ptr().cast(), meas_leaf, &mut meas_len)?;
             if meas_len as usize != n_elems {
                 return Ok(false);
             }
@@ -375,10 +375,10 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             let mut meas_null = vec![false; n_elems];
             if is_float_meas {
                 meas_f8.resize(n_elems, 0.0);
-                sift_rs_granule_f8(gv.as_ptr().cast(), meas_leaf, meas_f8.as_mut_ptr(), meas_null.as_mut_ptr())?;
+                sift_rs_granule_f8(&*gv.as_ptr().cast(), meas_leaf, &mut meas_f8, &mut meas_null)?;
             } else {
                 meas_i64.resize(n_elems, 0);
-                sift_rs_granule_ints(gv.as_ptr().cast(), meas_leaf, meas_i64.as_mut_ptr(), meas_null.as_mut_ptr())?;
+                sift_rs_granule_ints(&*gv.as_ptr().cast(), meas_leaf, &mut meas_i64, &mut meas_null)?;
             }
 
             let mut decoded_elems: Vec<DecodedElem> = Vec::with_capacity(elem_plans.len());
@@ -403,15 +403,14 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             if has_derived_dims {
                 fk_vals.resize(nrows, 0);
                 fk_null.resize(nrows, false);
-                sift_rs_granule_ints(gv.as_ptr().cast(), fk_leaf, fk_vals.as_mut_ptr(), fk_null.as_mut_ptr())?;
+                sift_rs_granule_ints(&*gv.as_ptr().cast(), fk_leaf, &mut fk_vals, &mut fk_null)?;
                 if bypass_leaf >= 0 {
                     let mut bnull = vec![false; nrows];
                     if !read_col_nulls(&gv, bypass_leaf, bypass_store, nrows, &mut bnull)? {
                         return Ok(false);
                     }
                     let mut btags = vec![0u8; nrows];
-                    let mut ntags = 0i32;
-                    sift_rs_granule_tags(gv.as_ptr().cast(), bypass_leaf, btags.as_mut_ptr(), &mut ntags)?;
+                    let ntags = sift_rs_granule_tags(&*gv.as_ptr().cast(), bypass_leaf, &mut btags)?;
                     if ntags as usize != nrows {
                         return Ok(false);
                     }

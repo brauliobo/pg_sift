@@ -129,11 +129,7 @@ pub(super) fn part_open_try<'a>(
     part_gen: u64,
     part_id: u32,
 ) -> Result<PartViewRef<'a>, SiftError> {
-    let mut out = ptr::null_mut();
-    unsafe {
-        sift_pg_base::host_result!(sift_r3_part_open(rel.as_ptr(), header_blk, part_gen, part_id, &mut out))?;
-        open_part(out)
-    }
+    unsafe { open_part(sift_r3_part_open(rel, header_blk, part_gen, part_id)?.into_raw()) }
 }
 #[inline]
 pub(super) fn inline_extents_of(p: PartViewRef<'_>) -> u32 {

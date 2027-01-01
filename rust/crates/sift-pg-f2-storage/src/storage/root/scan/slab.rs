@@ -15,10 +15,9 @@ use sift_pg_table::rows::new_rows;
 use sift_pg_table::types::CSiftF2Store;
 
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::consts::SIFT_TIER_HOT_L0;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::granule::part::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
+use crate::f2::storage::granule::part::sift_r3_part_write_rows;
 use crate::f2::storage::l0::gbuf::pin_cache::sift_r3_gbuf_single_row;
 use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::ops::slab_flush::flush_slab;
@@ -95,20 +94,10 @@ pub(super) unsafe fn slab_part(
     rows: &Rows,
 ) -> Result<(*mut CSiftPart, CSiftPartDesc), SiftError> {
     let mut part = ptr::null_mut();
-    let mut desc = CPartDesc::new_zeroed();
     // SAFETY: the caller promises it, and the lent rows live until the part is made.
     unsafe {
         let lent = lend(rows, slab_reads(store)?.spec)?;
-        sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
-            rel: ptr::from_ref(rel).cast_mut(),
-            part_id: part_id as u32,
-            part_gen: 0,
-            level: 0,
-            tier: SIFT_TIER_HOT_L0,
-            rows: ptr::from_ref(&*lent).cast(),
-            memory: &raw mut part,
-            out: &mut desc,
-        })?;
+        let desc = sift_r3_part_write_rows(rel, part_id as u32, 0, 0, SIFT_TIER_HOT_L0, &lent, Some(&mut part))?;
         Ok((part.cast(), *ptr::from_ref(&desc).cast()))
     }
 }

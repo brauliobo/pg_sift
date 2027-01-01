@@ -7,7 +7,6 @@ use crate::f2::storage::granule::codes::sift_rs_granule_point_strs;
 use crate::f2::storage::granule::core::sift_rs_granule_point_ints;
 use crate::f2::storage::part::point_dir::{CPointCol, CPointDir, candidates::read_bucket, sift_rs_point_dir_open};
 use crate::f2::storage::part::skip_probe::{CSkipReader, KeyValue, sift_rs_skip_open, skip_keeps};
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_f2_part::point_dir::{
@@ -57,15 +56,16 @@ impl<'a> ContentCheck<'a> {
         unsafe {
             let memory = create_mcxt(c"sift f2 check contents")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(memory.0.cast());
-            let (mut skip, mut points) = (ptr::null_mut(), ptr::null_mut());
-            sift_rs_skip_open(rel, part, &mut skip)?;
-            sift_rs_point_dir_open(rel, part, memory.0.cast(), &mut points)?;
+            let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
+            let skip = sift_rs_skip_open(reader)?.map_or(core::ptr::null_mut(), |r| r.into_raw());
+            let points = sift_rs_point_dir_open(reader, memory.0.cast::<sift_abi::HostMemCtx>().as_ref())?
+                .map(|dir| dir.into_raw().cast_const());
             Ok(Self {
                 rel,
                 part,
                 kinds,
                 skip: skip.as_mut(),
-                points: points.as_ref(),
+                points: points.and_then(|p| p.as_ref()),
                 bucket: Vec::new(),
                 _memory: memory,
             })
@@ -93,9 +93,15 @@ impl<'a> ContentCheck<'a> {
         unsafe {
             if cells.is_int {
                 let (ints, nulls) = (cells.ints.as_mut_ptr(), cells.nulls.as_mut_ptr());
-                sift_rs_granule_point_ints(v, col as i32, rows.as_ptr(), n, ints, nulls)?;
+                sift_rs_granule_point_ints(
+                    &*v,
+                    col as i32,
+                    &rows[..usize::from(n)],
+                    sift_pg_base::guard::opt_slice_mut(ints, usize::from(n)),
+                    sift_pg_base::guard::opt_slice_mut(nulls, usize::from(n)),
+                )?;
             } else {
-                sift_rs_granule_point_strs(v, col as i32, rows.as_ptr(), n, cells.texts.as_mut_ptr())?;
+                sift_rs_granule_point_strs(&*v, col as i32, &rows[..usize::from(n)], &mut cells.texts)?;
             }
         }
         Ok(Some(cells))

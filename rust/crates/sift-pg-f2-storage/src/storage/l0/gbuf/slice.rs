@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
-use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
+use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::common::{corrupt_err, maxalign_u64};
 use crate::f2::storage::granule::part::CLazyGranule;
 use crate::f2::storage::granule::part::read_exports::sift_r3_lazy_granule_load;
@@ -15,7 +15,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-use sift_pg_base::zero::FromZeros;
 #[derive(Copy, Clone)]
 struct SliceReq {
     chunk: usize,
@@ -166,15 +165,7 @@ fn ensure_chunks(rel: &HostRel, gb: &CSiftF2GranuleBuf, chunks: &[c_int]) -> Res
             if lazy.is_null() {
                 return Ok(0);
             }
-            let mut out = 0u64;
-            sift_r3_lazy_granule_load(
-                rel.as_ptr(),
-                lazy.cast::<CLazyGranule>(),
-                chunks.as_ptr(),
-                chunks.len() as c_int,
-                &mut out,
-            )?;
-            return Ok(out);
+            return sift_r3_lazy_granule_load(rel, &mut *lazy.cast::<CLazyGranule>(), chunks);
         }
         let hdr = gb.view.hdr;
         let chunks_arr = hdr.add(1).cast::<CChunkRef>();
@@ -283,8 +274,11 @@ unsafe fn init_sliced(
         })?;
         let chunk_slices = alloc_in(gb.cx.cast(), (nchunks as usize) * core::mem::size_of::<*mut c_char>(), true)?
             .cast::<*mut c_char>();
-        let mut view = <CGranuleView as FromZeros>::new_zeroed();
-        sift_r3_gb_granule_open_part_try(rel.as_ptr(), part.cast(), hdr_buf.cast(), data_len, gd, &mut view)?;
+        let mut view = sift_r3_gb_granule_open_part_try(
+            sift_pg_col::host::types::PartReader::borrow(rel, part.cast())?,
+            sift_pg_base::guard::opt_slice(hdr_buf.cast::<u8>(), data_len as usize),
+            gd.as_ref(),
+        )?;
         {
             view.chunks = chunk_slices.cast();
             gb.rec.set(hdr_buf.cast());

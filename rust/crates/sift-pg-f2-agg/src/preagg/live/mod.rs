@@ -472,12 +472,29 @@ pub(crate) unsafe fn live_cell_from(
         let Some(pr) = p.as_ref() else {
             let r = row;
             if kind == SIFT_CELL_INT {
-                sift_rs_granule_point_ints(v.cast(), leaf, &r, 1, &mut cell.i, &mut cell.isnull)?;
+                sift_rs_granule_point_ints(
+                    &*v.cast(),
+                    leaf,
+                    &[r],
+                    core::slice::from_mut(&mut cell.i),
+                    core::slice::from_mut(&mut cell.isnull),
+                )?;
             } else if kind == SIFT_CELL_F8 {
-                sift_rs_granule_point_f8(v.cast(), leaf, &r, 1, &mut cell.f, &mut cell.isnull)?;
+                sift_rs_granule_point_f8(
+                    &*v.cast(),
+                    leaf,
+                    &[r],
+                    core::slice::from_mut(&mut cell.f),
+                    core::slice::from_mut(&mut cell.isnull),
+                )?;
             } else if kind == SIFT_CELL_STR {
                 let mut sc = CLiveStrCell { p: ptr::null(), len: 0, isnull: false };
-                sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())?;
+                sift_rs_granule_point_strs(
+                    &*v.cast(),
+                    leaf,
+                    &[r],
+                    core::slice::from_mut(&mut *ptr::addr_of_mut!(sc).cast()),
+                )?;
                 cell.isnull = sc.isnull;
                 cell.s = sc.p.cast();
                 cell.slen = sc.len;

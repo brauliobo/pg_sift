@@ -418,9 +418,9 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
             srf_init(fcinfo, 0)?;
             for_each_part_entry(&*g.rel, |e, parts, _| {
                 for d in parts {
-                    let part_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_r3_part_open_desc(g.rel, core::ptr::from_ref(d).cast(), (*e).part_id as u32, output, eb)
-                    })?;
+                    let part_raw =
+                        sift_r3_part_open_desc(&*g.rel, &*core::ptr::from_ref(d).cast(), (*e).part_id as u32)?
+                            .into_raw();
                     let nb = open_part(part_raw)?.blocks().len() as i32;
                     let fs = [
                         F2eField::i64(d.part_gen as i64),
@@ -518,10 +518,8 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         granules += i64::from(d.ngranules);
                         continue;
                     }
-                    let p_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_r3_part_open_desc(g.rel, ptr::from_ref(d).cast(), e.part_id as u32, output, eb)
-                    })?;
-                    let part_raw = p_raw;
+                    let part_raw =
+                        sift_r3_part_open_desc(&*g.rel, &*ptr::from_ref(d).cast(), e.part_id as u32)?.into_raw();
                     let ng = if d.ngranules != 0 { d.ngranules } else { (*part_raw).hdr().ngranules };
                     granules += i64::from(ng);
                     if (d.ext_flags & SIFT_PART_EXT_PREAGG) != 0 {

@@ -232,7 +232,7 @@ pub fn ric_origin_oid(index: &HostRel) -> u32 {
     REINDEX_PAIRS.with(|cell| cell.borrow().iter().find(|p| p.copy == copy_oid).map_or(INVALID_OID, |p| p.origin))
 }
 pub fn out_of_service(rel: &HostRel) -> Result<bool, SiftError> {
-    unsafe { th_out_of_service(rel) }
+    th_out_of_service(rel)
 }
 pub fn heard_whole(heap: &HostRel, orig: &sift_abi::HostRel) -> Result<bool, SiftError> {
     if out_of_service(orig)? {

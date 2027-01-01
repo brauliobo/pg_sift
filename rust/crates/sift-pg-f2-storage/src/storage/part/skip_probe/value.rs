@@ -51,8 +51,16 @@ pub(crate) unsafe fn skip_keeps(
         ntri,
         dict: ptr::null(),
     };
-    let mut verdict = SIFT_SKIP_MAY_MATCH;
-    // SAFETY: `query` points to values of this frame, and the caller opened `r` on `part`, which has granule `g`.
-    unsafe { sift_rs_skip_probe_kind(rel, part, r, &raw const query, g, false, ptr::null_mut(), &raw mut verdict)? };
+    // SAFETY: the caller opened `r` on `part`, which has granule `g`.
+    let verdict = unsafe {
+        sift_rs_skip_probe_kind(
+            sift_pg_col::host::types::PartReader::borrow(rel, part)?,
+            &mut *r,
+            &query,
+            g,
+            false,
+            &mut 0,
+        )?
+    };
     Ok(verdict != SIFT_SKIP_PRUNE)
 }

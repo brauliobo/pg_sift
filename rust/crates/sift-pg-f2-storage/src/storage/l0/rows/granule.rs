@@ -11,7 +11,6 @@ use sift_f2_l0::rows::{Cell, ColumnSource, GranuleReader, Kind, Layout, RowHead,
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMemCtx;
-use sift_pg_base::zero::FromZeros;
 
 use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_HDR_SIZE;
@@ -34,11 +33,14 @@ impl<'a> BatchGranule<'a> {
         if !granule.as_ptr().cast::<CGranuleHeader>().is_aligned() {
             return Err(SiftError::corrupt_index("sift: a slab batch does not begin at a multiple of 8 bytes"));
         }
-        let mut view = CGranuleView::new_zeroed();
         // SAFETY: the record is aligned, and the length is that of `granule`, which the view borrows.
-        let nrows = unsafe {
-            sift_rs_granule_open(granule.as_ptr().cast(), granule.len() as u32, core::ptr::null(), &mut view)?;
-            (*view.hdr).nrows
+        let (view, nrows) = unsafe {
+            let view = sift_rs_granule_open(
+                sift_pg_base::guard::opt_slice(granule.as_ptr().cast::<u8>(), granule.len()),
+                None,
+            )?;
+            let nrows = (*view.hdr).nrows;
+            (view, nrows)
         };
         if nrows != header.nrows {
             let of = header.nrows;
@@ -51,7 +53,7 @@ impl<'a> BatchGranule<'a> {
     fn tids(&self, header: &BatchHeader) -> Result<Vec<u64>, SiftError> {
         let mut tids = vec![0; header.nrows.into()];
         // SAFETY: `open` checked that the granule has as many rows as `tids`.
-        unsafe { sift_rs_granule_tids_head(&self.view, header.nrows.into(), tids.as_mut_ptr())? };
+        unsafe { sift_rs_granule_tids_head(&self.view, &mut tids)? };
         Ok(tids)
     }
 }
@@ -85,7 +87,7 @@ struct ColumnChunk<'a> {
 
 impl<'a> ColumnChunk<'a> {
     fn read(granule: &'a BatchGranule<'_>, col: usize, kind: Kind, span: &Range<usize>) -> Result<Self, SiftError> {
-        let (view, col, mut len, mut ntags) = (&granule.view, col as i32, 0, 0);
+        let (view, col, mut len) = (&granule.view, col as i32, 0);
         // SAFETY: each array has a place for each of the `len` values in the chunk, and that of texts one for each of
         // `span`.
         unsafe {
@@ -93,16 +95,15 @@ impl<'a> ColumnChunk<'a> {
             let len = len.max(1) as usize;
             let values = ChunkValues::room(kind, len, span.len());
             let mut chunk = Self { view, col, first: span.start, nulls: vec![false; len], tags: vec![0; len], values };
-            let nulls = chunk.nulls.as_mut_ptr();
             match &mut chunk.values {
-                ChunkValues::Int(to) => sift_rs_granule_ints(view, col, to.as_mut_ptr(), nulls),
-                ChunkValues::Float(to) => sift_rs_granule_f8(view, col, to.as_mut_ptr(), nulls),
+                ChunkValues::Int(to) => sift_rs_granule_ints(&*view, col, to, &mut chunk.nulls),
+                ChunkValues::Float(to) => sift_rs_granule_f8(&*view, col, to, &mut chunk.nulls),
                 ChunkValues::Text(to) => {
                     let (from, end) = (span.start as i32, span.end as i32);
-                    sift_rs_granule_strs_range(view, col, from, end, false, to.as_mut_ptr())
+                    sift_rs_granule_strs_range(&*view, col, from, end, false, to)
                 }
             }?;
-            sift_rs_granule_tags(view, col, chunk.tags.as_mut_ptr(), &mut ntags)?;
+            sift_rs_granule_tags(&*view, col, &mut chunk.tags)?;
             Ok(chunk)
         }
     }

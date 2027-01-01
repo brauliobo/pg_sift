@@ -15,7 +15,6 @@ pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) ->
     unsafe { hash_bytes_seeded(opt_slice(data, len.max(0) as usize), seed) }
 }
 pub use crate::f2::storage::part::base::api::sift_part_section as sift_f2d_part_section;
-pub use crate::f2::storage::part::base::api::sift_r3_part_read_bytes as sift_f2d_part_read_bytes_try;
 pub use crate::f2::storage::part::base::api::sift_r3_part_read_section as sift_f2d_part_read_sec_try;
 pub use crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes as sift_f2d_part_read_sec_bytes_try;
 pub use crate::f2::storage::part::base::sift_r3_part_open_desc as sift_f2d_part_open_desc_try;
@@ -51,9 +50,8 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
     rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<*mut CGranuleDesc, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |gdir, err| unsafe {
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(rel.as_ptr(), part, gdir, err)
-    })
+    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
+    Ok(crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)?.into_raw().cast())
 }
 #[inline]
 pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {

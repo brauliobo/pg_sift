@@ -165,9 +165,8 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         let mut dead_local = [0u64; SIFT_DV_MASK_WORDS];
         let dead = if dead_out.is_null() { dead_local.as_mut_ptr() } else { dead_out };
         let v = v.cast::<CGranuleView>();
-        let mut bytes_comp = 0;
-        sift_r3_lazy_granule_load(rel, lg, &SIFT_COL_TID_IDX, 1, &mut bytes_comp)?;
-        sift_rs_granule_tids_head(v, c_int::from((*(*v).hdr).nrows), tids)?;
+        let bytes_comp = sift_r3_lazy_granule_load(&*rel, &mut *lg, &[SIFT_COL_TID_IDX])?;
+        sift_rs_granule_tids_head(&*v, sift_pg_base::guard::opt_slice_mut(tids, n as usize))?;
         let patches = sift_cdi_map_granule(cd_map.cast(), g);
         if !patches.is_null() {
             sift_rs_cdi_remap_tids(patches, tids, n)?;

@@ -1,14 +1,11 @@
 use super::*;
 use crate::f2::manifest::rt::io_meta::{f2_pages, report_damage};
 use sift_page::{PageAt, PageSource, PinnedPage};
-pub unsafe fn sift_r3_part_in_memory(
-    rel: Option<&sift_abi::HostRel>,
+pub unsafe fn sift_r3_part_in_memory<'a>(
+    rel: Option<&'a sift_abi::HostRel>,
     pin: &CPartIn,
-    d_out: *mut CPartDesc,
-    out: *mut *mut sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(CPartDesc, PgBox<'a, CSiftPart>), sift_host::SiftError> {
     unsafe {
-        let rel = rel.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr);
         let nsec = pin.nsections as usize;
         let mut secs = sift_pg_base::guard::opt_slice(pin.sections, nsec).to_vec();
         sift_host::sort::sort_by_key(&mut secs[..], |s| s.tag);
@@ -25,7 +22,7 @@ pub unsafe fn sift_r3_part_in_memory(
             dir[i].off = (fixed + inline_bytes) as u64;
             inline_bytes += maxalign_u64(secs[i].len) as u32;
         }
-        let hdr_ver = part_write_version_impl(rel.as_ref(), pin.fmt21_flags)?;
+        let hdr_ver = part_write_version_impl(rel, pin.fmt21_flags)?;
         let total = (fixed + inline_bytes) as usize;
         let mut h = CPartHeaderData::default();
         init_part_hdr(&mut h, pin, hdr_ver, nsec as i32, 0, 0, 0, INVALID_BLOCK_NUMBER, inline_bytes, true);
@@ -39,67 +36,53 @@ pub unsafe fn sift_r3_part_in_memory(
             let data = sift_pg_base::guard::opt_slice(s.data.cast::<u8>(), s.len as usize);
             image[d.off as usize..][..data.len()].copy_from_slice(data);
         }
-        *d_out = sift_part_build_desc(pin, INVALID_BLOCK_NUMBER, total as u64, hdr_ver, pin.fmt21_flags, None, None);
+        let desc = sift_part_build_desc(pin, INVALID_BLOCK_NUMBER, total as u64, hdr_ver, pin.fmt21_flags, None, None);
         let at = PartAt::new(INVALID_BLOCK_NUMBER, pin.part_gen, pin.part_id);
-        *out = keep_part(rel, &PartHeader::parse(image, at)?, ptr::null_mut())?;
-        Ok(())
+        let part = keep_part(rel, &PartHeader::parse(image, at)?, None)?;
+        Ok((desc, part))
     }
 }
 pub unsafe extern "C" fn sift_part_open(
-    p_0: *mut sift_abi::HostRel,
-    p_1: u32,
-    p_2: u64,
-    p_3: u32,
-) -> *mut sift_pg_col::host::types::CSiftPart {
+    rel: *mut HostRel,
+    header_blk: u32,
+    part_gen: u64,
+    part_id: u32,
+) -> *mut CSiftPart {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_r3_part_open(p_0, p_1, p_2, p_3, out, eb)
+        pg_result_out(rel, ptr::null_mut(), |out| {
+            *out = sift_r3_part_open(&*rel, header_blk, part_gen, part_id)?.into_raw();
+            Ok(())
         })
     }
 }
 pub unsafe fn sift_r3_part_open(
-    rel: *mut sift_abi::HostRel,
+    rel: &HostRel,
     header_blk: u32,
     part_gen: u64,
     _part_id: u32,
-    out: *mut *mut sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = open_part(&*rel, PartAt::new(header_blk, part_gen, SIFT_PART_ID_ANY))?;
-            Ok(())
-        })
-    }
+) -> Result<PgBox<'_, CSiftPart>, SiftError> {
+    open_part(rel, PartAt::new(header_blk, part_gen, SIFT_PART_ID_ANY))
 }
-pub unsafe fn sift_r3_part_open_desc(
-    rel: *mut sift_abi::HostRel,
-    d: *const CPartDesc,
+pub unsafe fn sift_r3_part_open_desc<'a>(
+    rel: &'a HostRel,
+    desc: &CPartDesc,
     _part_id: u32,
-    out: *mut *mut sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let desc = &*d;
-            let pgen = desc.part_gen;
-            if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-                let (img, len, remote, part_id) = sift_r3_pf_tier_host_open_try(&*rel, desc.part_gen)?;
-                let image = sift_pg_base::guard::opt_slice(img.cast::<u8>(), len as usize).to_vec();
-                let at = PartAt::new(INVALID_BLOCK_NUMBER, pgen, part_id);
-                let header = PartHeader::parse_remote(image, at)
-                    .map_err(|found| name_index(&*rel, report_damage(&*rel, found)))?;
-                *out = keep_part(rel, &header, remote)?;
-                return Ok(());
-            }
-            let hblk = desc.header_blk;
-            let flags = u32::from(desc.flags);
-            let packed = flags & SIFT_PART_FLAG_PACKED_SLOT != 0;
-            let slot = packed.then_some((flags >> SIFT_PART_PACK_SLOT_SHIFT) as u8 & 0xF);
-            *out = open_part(&*rel, PartAt { slot, ..PartAt::new(hblk, pgen, SIFT_PART_ID_ANY) })?;
-            Ok(())
-        })
+) -> Result<PgBox<'a, CSiftPart>, SiftError> {
+    let pgen = desc.part_gen;
+    if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
+        unsafe {
+            let (img, len, remote, part_id) = sift_r3_pf_tier_host_open_try(rel, desc.part_gen)?;
+            let image = sift_pg_base::guard::opt_slice(img.cast::<u8>(), len as usize).to_vec();
+            let at = PartAt::new(INVALID_BLOCK_NUMBER, pgen, part_id);
+            let header =
+                PartHeader::parse_remote(image, at).map_err(|found| name_index(rel, report_damage(rel, found)))?;
+            return keep_part(Some(rel), &header, PgRef::from_raw(remote.cast()));
+        }
     }
+    let flags = u32::from(desc.flags);
+    let packed = flags & SIFT_PART_FLAG_PACKED_SLOT != 0;
+    let slot = packed.then_some((flags >> SIFT_PART_PACK_SLOT_SHIFT) as u8 & 0xF);
+    open_part(rel, PartAt { slot, ..PartAt::new(desc.header_blk, pgen, SIFT_PART_ID_ANY) })
 }
 pub unsafe fn sift_r3_part_move_tail_guarded(
     rel: &sift_abi::HostRel,

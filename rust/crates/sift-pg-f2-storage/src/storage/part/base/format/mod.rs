@@ -20,12 +20,13 @@ use crate::f2::storage::part::base::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_part::{PartAt, PartHeader, read_extlist};
 use sift_f2_wire::page::{Crc32cHasher, PageWriter, SiftPageType};
 use sift_f2_wire::tags::SiftSecDirEntry;
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::{PgBox, borrow::PgRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CSiftPart;
 fn fits_header_page(secs: &[CSecInput]) -> bool {
@@ -302,7 +303,11 @@ fn name_index(rel: &HostRel, found: SiftError) -> SiftError {
 
 /// Keeps an open part in the current memory context, in the form the C code reads.
 /// `remote` is the object that stores the part, or null when the relation does.
-unsafe fn keep_part(rel: *mut HostRel, header: &PartHeader, remote: *mut c_void) -> Result<*mut CSiftPart, SiftError> {
+unsafe fn keep_part<'a>(
+    rel: Option<&'a HostRel>,
+    header: &PartHeader,
+    remote: Option<PgRef<'_, sift_abi::handles::SiftTierRemote>>,
+) -> Result<PgBox<'a, CSiftPart>, SiftError> {
     let hdr = header.hdr;
     let starts = header.extents.iter().scan(0, |next, run| Some(mem::replace(next, *next + u64::from(run.nblocks))));
     let payload = pg_dup_array(&header.payload)?;
@@ -320,22 +325,24 @@ unsafe fn keep_part(rel: *mut HostRel, header: &PartHeader, remote: *mut c_void)
             inline_len: header.payload.len() as u32,
             is_packed: header.pack_slot.is_some(),
             pack_slot: header.pack_slot.unwrap_or(0),
-            remote,
+            remote: remote.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
             ..sift_pg_col::host::types::CSiftPartParts::new_zeroed()
         })
     }?])?;
-    if remote.is_null() && hdr.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
+    let mut owned = unsafe { PgBox::from_raw(part) }.ok_or_else(|| SiftError::invariant("missing part allocation"))?;
+    if remote.is_none() && hdr.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
         // SAFETY: the part was filled above, and the caller keeps the relation open.
-        unsafe { (*part).wide = sift_r3_wide_open(&*rel, api::open_part(part)?)?.cast() };
+        let rel = rel.ok_or_else(|| SiftError::invariant("wide part requires a relation"))?;
+        owned.wide = unsafe { sift_r3_wide_open(rel, api::open_part(part)?)?.cast() };
     }
-    Ok(part)
+    Ok(owned)
 }
 
-fn open_part(rel: &HostRel, at: PartAt) -> Result<*mut CSiftPart, SiftError> {
+fn open_part(rel: &HostRel, at: PartAt) -> Result<PgBox<'_, CSiftPart>, SiftError> {
     // SAFETY: the caller keeps the relation open.
     unsafe {
         let header = PartHeader::open(&f2_pages(rel), at).map_err(|found| name_index(rel, found))?;
-        keep_part(rel.as_ptr(), &header, ptr::null_mut())
+        keep_part(Some(rel), &header, None)
     }
 }
 fn add_piece(pieces: &mut Vec<CExtent>, start: u32, nblocks: u32) {

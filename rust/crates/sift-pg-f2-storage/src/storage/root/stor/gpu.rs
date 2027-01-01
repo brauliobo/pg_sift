@@ -41,7 +41,6 @@ use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_col::f2::gpu_plan::{GpuColumn, GpuColumns};
 use sift_pg_table::types::CSiftPlanSnapshot;
 const VISIBILITY_MAP_BYTES: usize = BLCKSZ - 24;
@@ -580,15 +579,13 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     o.phys[c] = { *phys_arr.add(l as usize) } as u32;
                 }
                 if text {
-                    let pd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                        sift_r3_part_dict_load(rel, part.cast(), o.phys[c] as c_int, SIFT_DICT_KIND_STR, output, eb)
-                    })?;
-                    if pd.is_null() {
+                    let reader = sift_pg_col::host::types::PartReader::borrow(&*rel, part.cast())?;
+                    let Some(pd) = sift_r3_part_dict_load(reader, o.phys[c] as c_int, SIFT_DICT_KIND_STR)? else {
                         *why_out = c"a text column of the part has no dictionary of codes".as_ptr();
                         ok = false;
                         break;
-                    }
-                    let pdu = pd.cast::<u8>();
+                    };
+                    let pdu = core::ptr::from_ref(pd).cast::<u8>();
                     o.dict[c] = CSiftGpuDictView {
                         n: pdu.add(4).cast::<u32>().read_unaligned(),
                         off: *pdu.add(8).cast::<*const u32>(),
@@ -608,14 +605,13 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     let zbytes = (ng as usize) * size_of::<CZone>();
                     let zbuf = { stor_mcxt_alloc_zero(plan_cx.as_ref(), zbytes.max(1))? }.cast::<CZone>();
                     o.zone[c] = zbuf;
-                    host_result!(sift_r3_part_read_section_bytes(
-                        rel,
-                        part.cast(),
-                        zs,
+                    sift_r3_part_read_section_bytes(
+                        &*rel,
+                        sift_pg_col::host::types::OpenPart::borrow(part.cast())?,
+                        &*zs,
                         u64::from(o.phys[c]) * (zbytes as u64),
-                        zbytes as u64,
-                        zbuf.cast()
-                    ))?;
+                        sift_pg_base::guard::opt_slice_mut(zbuf.cast(), (zbytes) as usize),
+                    )?;
                 }
                 if !w.cur_pdel.is_null() {
                     let masks =
@@ -627,13 +623,17 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                         if !{ sift_f2d_pdel_idx_may_hit(w.cur_pdel, (tidx.byte_add((g as usize) * 24)).cast()) } {
                             continue;
                         }
-                        let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                            sift_r3_part_read_tids(rel, part.cast(), gdir.as_ptr(), g, output, eb)
-                        })?;
+                        let tids = sift_r3_part_read_tids(
+                            sift_pg_col::host::types::GranuleReader {
+                                reader: sift_pg_col::host::types::PartReader::borrow(&*rel, part.cast())?,
+                                dir: gdir,
+                            },
+                            g,
+                        )?;
                         let mask = { stor_mcxt_alloc_zero(plan_cx.as_ref(), SIFT_DV_MASK_WORDS * 8)? }.cast::<u64>();
                         let nrows = usize::from(gdir[g as usize].nrows);
                         for r in 0..nrows {
-                            if sift_f2d_pdel_idx_has(w.cur_pdel, *tids.add(r)) {
+                            if sift_f2d_pdel_idx_has(w.cur_pdel, tids[r]) {
                                 *mask.add(r >> 6) |= 1u64 << (r & 63);
                             }
                         }
@@ -642,7 +642,6 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                         } else {
                             sift_host_free(mask);
                         }
-                        sift_host_free(tids);
                     }
                     o.pend = masks;
                 }

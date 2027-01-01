@@ -84,10 +84,11 @@ pub unsafe fn sift_f2d_part_key_marks_load_try<'p>(
                 return Ok(None);
             }
             let memory = McxtRef::from_raw(sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast()));
-            let (mut len, mut blob) = (0u64, ptr::null_mut());
-            memory.switch(|| {
-                sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, SEC_KEY_MARKS, &mut len, &mut blob,))
+            let section = memory.switch(|| {
+                sift_f2d_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(&*rel, part)?, SEC_KEY_MARKS)
             })?;
+            let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+            let blob = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
             let marks = HeldKeyMarks::open(blob.cast(), len, &*ptr::from_ref(spec).cast(), p.hdr().ngranules)
                 .map_err(|error| SiftError::corrupt_index(format!("{}.", error.damage_text())))?;
             p.key_marks = ptr::from_mut(memory.alloc(marks)?).cast();

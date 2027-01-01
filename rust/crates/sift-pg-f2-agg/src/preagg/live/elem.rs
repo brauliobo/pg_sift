@@ -466,7 +466,15 @@ unsafe fn live_value_i64(
             0,
             val,
             is_null,
-            |vp, l, rp, n, vo, no| sift_rs_granule_point_ints(vp.cast(), l, rp, n, vo, no),
+            |vp, l, rp, n, vo, no| {
+                sift_rs_granule_point_ints(
+                    &*vp.cast(),
+                    l,
+                    sift_pg_base::guard::opt_slice(rp, usize::from(n)),
+                    sift_pg_base::guard::opt_slice_mut(vo, usize::from(n)),
+                    sift_pg_base::guard::opt_slice_mut(no, usize::from(n)),
+                )
+            },
             |pr| pr.val.i,
         )
     }
@@ -499,7 +507,12 @@ unsafe fn live_dict_code(
         } else {
             let mut sc = CLiveStrCell { p: ptr::null(), len: 0, isnull: false };
             let r = row;
-            sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())?;
+            sift_rs_granule_point_strs(
+                &*v.cast(),
+                leaf,
+                &[r],
+                core::slice::from_mut(&mut *ptr::addr_of_mut!(sc).cast()),
+            )?;
             *is_null = sc.isnull;
             if *is_null {
                 return Ok(true);
@@ -630,7 +643,15 @@ pub(super) unsafe fn append_live_row(
                     0.0,
                     &mut f,
                     &mut is_null,
-                    |vp, l, rp, n, vo, no| sift_rs_granule_point_f8(vp.cast(), l, rp, n, vo, no),
+                    |vp, l, rp, n, vo, no| {
+                        sift_rs_granule_point_f8(
+                            &*vp.cast(),
+                            l,
+                            sift_pg_base::guard::opt_slice(rp, usize::from(n)),
+                            sift_pg_base::guard::opt_slice_mut(vo, usize::from(n)),
+                            sift_pg_base::guard::opt_slice_mut(no, usize::from(n)),
+                        )
+                    },
                     |pr| pr.val.f,
                 )? {
                     return Ok(false);

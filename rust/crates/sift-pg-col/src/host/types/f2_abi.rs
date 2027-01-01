@@ -700,3 +700,70 @@ impl CSiftF2PartPin {
         self.range_zones_read = true;
     }
 }
+
+#[cfg(feature = "host-pg")]
+#[derive(Clone, Copy, Debug)]
+pub struct OpenPart<'a> {
+    raw: core::ptr::NonNull<CSiftPart>,
+    borrow: core::marker::PhantomData<&'a CSiftPart>,
+}
+
+#[cfg(feature = "host-pg")]
+impl<'a> OpenPart<'a> {
+    /// # Safety
+    /// The part and its arrays stay open for 'a. Its caches may change through the original pointer.
+    pub unsafe fn borrow(part: *const CSiftPart) -> Result<Self, SiftError> {
+        let raw = core::ptr::NonNull::new(part.cast_mut())
+            .ok_or_else(|| SiftError::corrupt_index("The part is not open."))?;
+        Ok(Self { raw, borrow: core::marker::PhantomData })
+    }
+
+    pub const fn raw(self) -> core::ptr::NonNull<CSiftPart> {
+        self.raw
+    }
+
+    pub fn ncols(self) -> usize {
+        usize::from(unsafe { self.raw.as_ref() }.hdr().ncols)
+    }
+}
+
+#[cfg(feature = "host-pg")]
+#[derive(Clone, Copy, Debug)]
+pub struct PartReader<'a> {
+    pub rel: &'a sift_abi::HostRel,
+    pub part: OpenPart<'a>,
+}
+
+#[cfg(feature = "host-pg")]
+impl<'a> PartReader<'a> {
+    /// # Safety
+    /// The relation and the part must stay open for 'a, as required by OpenPart::borrow.
+    pub unsafe fn borrow(rel: &'a sift_abi::HostRel, part: *const CSiftPart) -> Result<Self, SiftError> {
+        Ok(Self { rel, part: unsafe { OpenPart::borrow(part)? } })
+    }
+}
+
+#[cfg(feature = "host-pg")]
+#[derive(Clone, Copy, Debug)]
+pub struct GranuleReader<'a> {
+    pub reader: PartReader<'a>,
+    pub dir: &'a [CGranuleDesc],
+}
+
+#[cfg(feature = "host-pg")]
+impl<'a> GranuleReader<'a> {
+    /// # Safety
+    /// The open part and its complete directory stay live for 'a.
+    pub unsafe fn borrow(
+        rel: &'a sift_abi::HostRel,
+        part: *const CSiftPart,
+        dir: *const CGranuleDesc,
+    ) -> Result<Self, SiftError> {
+        unsafe {
+            let reader = PartReader::borrow(rel, part)?;
+            let n = reader.part.raw().as_ref().hdr().ngranules;
+            let dir = sift_pg_base::guard::opt_slice(dir, n as usize);
+            Ok(Self { reader, dir })
+        }
+    }
+}

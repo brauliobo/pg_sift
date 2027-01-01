@@ -1,8 +1,8 @@
 use crate::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_KEYCOL_DESC};
 use crate::f2::storage::abi::base::{
-    CColDef, CColIn, CColPred, CCrcSecInput, CPartHeaderData, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
-    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2d_part_read_sec_try, sift_f2d_part_section,
+    CColDef, CColIn, CColPred, CCrcSecInput, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_NUM64,
+    SIFT_CHINT_UUID, pg_free, sift_f2d_part_read_sec_try,
 };
 use crate::f2::storage::abi::consts::{SIFT_CHINT_ASTEXT, SIFT_KEY_COLS_MAX, SIFT_MSTATS_JOINT_MAX};
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan};

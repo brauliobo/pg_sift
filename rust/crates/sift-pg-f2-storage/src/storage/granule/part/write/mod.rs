@@ -1,11 +1,11 @@
 pub mod schema;
-pub use self::schema::{
-    SiftR3PartWriteRowsArgs, sift_exc_classify_col, sift_granule_xid_bounds, sift_part_add_section,
-    sift_part_compressible_bytes, sift_r3_part_add_tstride_section, sift_r3_part_write_rows,
-};
 pub(crate) use self::schema::{
     part_add_tstride_section_impl, part_encode_schema_impl, sift_r3_granule_summarize, sift_r3_part_encode_schema,
     sift_r3_row_elems_fit,
+};
+pub use self::schema::{
+    sift_exc_classify_col, sift_granule_xid_bounds, sift_part_add_section, sift_part_compressible_bytes,
+    sift_r3_part_add_tstride_section, sift_r3_part_write_rows,
 };
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::CGranulePartDict;

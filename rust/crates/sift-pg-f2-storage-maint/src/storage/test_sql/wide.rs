@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader};
 use crate::f2::storage::abi::{PartSection, PartViewRef};
-use crate::f2::storage::part::base::wide::sift_wide_disk_bytes;
+use crate::f2::storage::part::base::wide::{CWidePart, sift_wide_disk_bytes};
 use crate::f2::storage::part::pin_scan::{pin_dyn_part, sift_rs_f2_scan_pin};
 use crate::f2::storage::part::sec_comp::{section_decoded_size, sift_blocked_sec_stats, sift_blocked_sec_stats_reset};
 use crate::f2::storage::root::pg_prims::mf_read_parts;
@@ -63,7 +63,7 @@ pub fn sql_wide_part_bytes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
             return Ok(());
         }
         let p = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
-        total += unsafe { sift_wide_disk_bytes((&*p).wide.cast()) };
+        total += sift_wide_disk_bytes(unsafe { (&*p).wide.cast::<CWidePart>().as_ref() });
         Ok(())
     })?;
     Ok(SqlRet::i64(total as i64))

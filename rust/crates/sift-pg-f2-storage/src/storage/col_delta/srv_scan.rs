@@ -25,7 +25,6 @@ use crate::f2::storage::col_delta::{
     sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
-use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -498,11 +497,11 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
     gm: *const CSiftColDeltaGranMap,
 ) -> *mut u64 {
     run_pg_out(rel, ptr::null_mut(), || unsafe {
-        let mut tids = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_part_read_tids(rel, part, dir, g, &mut tids))?;
+        let reader = sift_pg_col::host::types::GranuleReader::borrow(&*rel, part.cast(), dir.cast())?;
+        let mut tids = crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(reader, g)?;
         if gm.as_ref().is_some_and(|map| GranuleDeltas(map).moves_rows()) {
-            (|| sift_rs_cdi_remap_tids(gm, tids, i32::from((*dir.add(g as usize)).nrows)))()?;
+            (|| sift_rs_cdi_remap_tids(gm, tids.as_mut_ptr(), tids.len() as i32))()?;
         }
-        Ok(tids)
+        Ok(tids.into_raw().cast())
     })
 }

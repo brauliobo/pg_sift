@@ -80,24 +80,6 @@ fn decode_list_len_blob(c: &CChunk, nb: usize, out: &mut [i64]) -> Result<(), Si
     }
 }
 
-pub unsafe fn sift_r3_array_layout_from_lengths(
-    len: *const i64,
-    isnull: *const bool,
-    n: u32,
-    out: *mut CArrayLayout,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let nu = n as usize;
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            array_layout_from_lengths_impl(
-                sift_pg_base::guard::opt_slice(len, nu),
-                sift_pg_base::guard::opt_slice(isnull, nu),
-                &mut *out,
-            )
-        })
-    }
-}
 pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CArrayLayout) -> Result<(), SiftError> {
     let nu = len.len();
     let len_cnt = nu.max(1);
@@ -298,34 +280,6 @@ pub fn vec_cursor_open_key_present_impl(
     }
 }
 
-pub unsafe fn sift_r3_vec_cursor_open_key_present(
-    v: *const CGranuleView,
-    col: c_int,
-    cur: *mut CGranVecCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(err, || vec_cursor_open_key_present_impl(&*v, col, &mut *cur)) }
-}
-pub unsafe fn sift_r3_vec_cursor_key_present(
-    cur: *mut CGranVecCursor,
-    row_off: u16,
-    nrows: u16,
-    out_mask: *mut u64,
-    st_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            *st_out = vec_cursor_key_present_impl(
-                &mut *cur,
-                row_off,
-                nrows,
-                sift_pg_base::guard::opt_slice_mut(out_mask, SIFT_VEC_WORDS),
-            )?;
-            Ok(())
-        })
-    }
-}
 pub fn vec_cursor_key_present_impl(
     cur: &mut CGranVecCursor,
     row_off: u16,

@@ -14,7 +14,6 @@ use crate::f2::storage::part::base::SecDecoded;
 use crate::f2::storage::part::base::read::{alloc_bytes, keep_records};
 use crate::f2::storage::part::base::wide::CWidePart;
 use core::ffi::{c_char, c_int, c_void};
-use core::marker::PhantomData;
 use core::ptr::NonNull;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -225,8 +224,7 @@ impl<'a> GranuleViewRef<'a> {
 /// the whole struct would promise that nothing in it changes.
 #[derive(Copy, Clone, Debug)]
 pub struct PartViewRef<'a> {
-    raw: NonNull<CSiftPart>,
-    _part: PhantomData<&'a CSiftPart>,
+    open: sift_pg_col::host::types::OpenPart<'a>,
 }
 
 /// One entry of the section directory of an open part.
@@ -237,7 +235,17 @@ pub struct PartSection<'a> {
     at: usize,
 }
 
+impl<'a> From<sift_pg_col::host::types::OpenPart<'a>> for PartViewRef<'a> {
+    fn from(part: sift_pg_col::host::types::OpenPart<'a>) -> Self {
+        Self { open: part }
+    }
+}
+
 impl<'a> PartViewRef<'a> {
+    pub fn open(self) -> sift_pg_col::host::types::OpenPart<'a> {
+        self.open
+    }
+
     /// Borrows `ptr` if non-null.
     ///
     /// # Safety
@@ -246,18 +254,18 @@ impl<'a> PartViewRef<'a> {
     /// were set by the part reader. No `&mut` to the part exists while this view is used.
     #[inline]
     pub unsafe fn from_ptr(ptr: *const CSiftPart) -> Option<Self> {
-        NonNull::new(ptr.cast_mut()).map(|raw| Self { raw, _part: PhantomData })
+        unsafe { sift_pg_col::host::types::OpenPart::borrow(ptr) }.ok().map(Self::from)
     }
 
     #[inline]
     pub const fn as_ptr(&self) -> *const CSiftPart {
-        self.raw.as_ptr()
+        self.open.raw().as_ptr()
     }
 
     #[inline]
     pub const fn hdr(&self) -> &'a CPartHeaderData {
         // SAFETY: the part is open for `'a` and its header does not change.
-        unsafe { self.raw.as_ref().hdr() }
+        unsafe { self.open.raw().as_ref().hdr() }
     }
 
     #[inline]
@@ -293,12 +301,12 @@ impl<'a> PartViewRef<'a> {
     #[inline]
     pub fn nextlist_pages(&self) -> c_int {
         // SAFETY: as in `hdr`.
-        unsafe { self.raw.as_ref() }.nextlist_pages()
+        unsafe { self.open.raw().as_ref() }.nextlist_pages()
     }
 
     #[inline]
     pub fn secdir(&self) -> &'a [CSecDirEntry] {
-        unsafe { self.raw.as_ref().secdir() }
+        unsafe { self.open.raw().as_ref().secdir() }
     }
 
     /// Binary-searches the sorted section directory by `tag`.
@@ -316,64 +324,64 @@ impl<'a> PartViewRef<'a> {
 
     #[inline]
     pub fn extents(&self) -> &'a [CExtent] {
-        unsafe { self.raw.as_ref().extents() }
+        unsafe { self.open.raw().as_ref().extents() }
     }
 
     #[inline]
     pub fn pagestart(&self) -> &'a [u64] {
-        unsafe { self.raw.as_ref().pagestart() }
+        unsafe { self.open.raw().as_ref().pagestart() }
     }
 
     #[inline]
     pub fn extlist_pages(&self) -> &'a [u32] {
-        unsafe { self.raw.as_ref().extlist_pages() }
+        unsafe { self.open.raw().as_ref().extlist_pages() }
     }
 
     #[inline]
     pub fn inline_payload(&self) -> &'a [u8] {
-        unsafe { self.raw.as_ref().inline_payload().unwrap_or_default() }
+        unsafe { self.open.raw().as_ref().inline_payload().unwrap_or_default() }
     }
 
     #[inline]
     pub const fn header_blk(&self) -> u32 {
         // SAFETY: the part is open for `'a`.
-        unsafe { (*self.raw.as_ptr()).header_blk }
+        unsafe { (*self.open.raw().as_ptr()).header_blk }
     }
 
     #[inline]
     pub const fn is_packed(&self) -> bool {
         // SAFETY: the part is open for `'a`.
-        unsafe { (*self.raw.as_ptr()).is_packed }
+        unsafe { (*self.open.raw().as_ptr()).is_packed }
     }
 
     #[inline]
     pub const fn io_mode(&self) -> c_int {
         // SAFETY: the part is open for `'a`.
-        unsafe { (*self.raw.as_ptr()).io_mode }
+        unsafe { (*self.open.raw().as_ptr()).io_mode }
     }
 
     #[inline]
     pub const fn read_uncached(&self) -> bool {
         // SAFETY: the part is open for `'a`.
-        unsafe { (*self.raw.as_ptr()).read_uncached }
+        unsafe { (*self.open.raw().as_ptr()).read_uncached }
     }
 
     #[inline]
     pub(crate) const fn pin(&self) -> *mut c_void {
         // SAFETY: the part is open for `'a`.
-        unsafe { (*self.raw.as_ptr()).pin.cast() }
+        unsafe { (*self.open.raw().as_ptr()).pin.cast() }
     }
 
     #[inline]
     pub fn remote(&self) -> Option<NonNull<c_void>> {
         // SAFETY: the part is open for `'a`.
-        NonNull::new(unsafe { (*self.raw.as_ptr()).remote })
+        NonNull::new(unsafe { (*self.open.raw().as_ptr()).remote })
     }
 
     #[inline]
     pub fn wide(&self) -> Option<&'a CWidePart> {
         // SAFETY: `wide` is null or what `sift_r3_wide_open` made for this part; it is only read after that.
-        unsafe { (*self.raw.as_ptr()).wide.cast::<CWidePart>().as_ref() }
+        unsafe { (*self.open.raw().as_ptr()).wide.cast::<CWidePart>().as_ref() }
     }
 
     /// The decoded sections, one for each directory entry, made on the first use.
@@ -381,7 +389,7 @@ impl<'a> PartViewRef<'a> {
     pub(crate) fn decoded(&self) -> Option<&'a [SecDecoded]> {
         // SAFETY: `decoded` is null or the array of `alloc_decoded`, with one slot for each entry.
         unsafe {
-            let slots = (*self.raw.as_ptr()).decoded.cast::<SecDecoded>();
+            let slots = (*self.open.raw().as_ptr()).decoded.cast::<SecDecoded>();
             (!slots.is_null()).then(|| opt_slice(slots, usize::from(self.hdr().nsec)))
         }
     }
@@ -392,7 +400,7 @@ impl<'a> PartViewRef<'a> {
         }
         let bytes = usize::from(self.hdr().nsec).max(1) * size_of::<SecDecoded>();
         // SAFETY: the slots live in the context of the part; all-zero bytes are an empty slot.
-        unsafe { (*self.raw.as_ptr()).decoded = sift_f2d_alloc_huge(Some(self.context()), bytes, true)? };
+        unsafe { (*self.open.raw().as_ptr()).decoded = sift_f2d_alloc_huge(Some(self.context()), bytes, true)? };
         Ok(self.decoded().unwrap_or_default())
     }
 
@@ -400,7 +408,7 @@ impl<'a> PartViewRef<'a> {
     #[inline]
     pub(crate) fn dicts(&self) -> Option<&'a CPartDicts> {
         // SAFETY: `dicts` is null or what `keep_dicts` stored; it does not change after that.
-        unsafe { (*self.raw.as_ptr()).dicts.cast::<CPartDicts>().as_ref() }
+        unsafe { (*self.open.raw().as_ptr()).dicts.cast::<CPartDicts>().as_ref() }
     }
 
     /// Keeps the table of dictionaries of the part, each one still to be decoded.
@@ -416,7 +424,7 @@ impl<'a> PartViewRef<'a> {
             write_slice(d, &dicts);
             let kept = sift_f2d_alloc_huge(Some(self.context()), size_of::<CPartDicts>(), false)?;
             kept.cast::<CPartDicts>().write(CPartDicts { n: entries.len() as c_int, _pad: 0, d, dir });
-            (*self.raw.as_ptr()).dicts = kept;
+            (*self.open.raw().as_ptr()).dicts = kept;
             Ok(&*kept.cast())
         }
     }
@@ -425,7 +433,7 @@ impl<'a> PartViewRef<'a> {
     #[inline]
     pub(crate) fn aux_slot(&self) -> *mut *mut c_void {
         // SAFETY: the part is open for `'a`.
-        unsafe { &raw mut (*self.raw.as_ptr()).aux }
+        unsafe { &raw mut (*self.open.raw().as_ptr()).aux }
     }
 
     /// The memory context that holds the arrays of the part.
@@ -433,7 +441,8 @@ impl<'a> PartViewRef<'a> {
     pub(crate) fn context(&self) -> &'a HostMemCtx {
         // SAFETY: `extents` is an allocation, so it has a context, which lives as long as the part.
         unsafe {
-            &*sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(self.raw.as_ref().extents_ptr().cast()).cast()
+            &*sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(self.open.raw().as_ref().extents_ptr().cast())
+                .cast()
         }
     }
 
@@ -442,7 +451,7 @@ impl<'a> PartViewRef<'a> {
     pub(crate) fn read_page_slot(&self, block: u32) -> Option<NonNull<CSiftPartReadPage>> {
         // SAFETY: `read_page` is null or holds `read_page_mask + 1` slots.
         unsafe {
-            let part = self.raw.as_ptr();
+            let part = self.open.raw().as_ptr();
             NonNull::new((*part).read_page).map(|p| p.add((block & u32::from((*part).read_page_mask)) as usize))
         }
     }

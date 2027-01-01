@@ -273,12 +273,11 @@ pub unsafe fn def_build_col_remap_try<'a>(
             return Ok(None);
         };
         let m = &*map.as_ptr();
-        let (mut slen, mut bytes) = (0u64, ptr::null_mut());
-        sift_r3_part_read_section(rel.as_ptr(), part, SEC_SCHEMA_DEFAULTS, &mut slen, &mut bytes)?;
-        if !bytes.is_null() {
+        let bytes =
+            sift_r3_part_read_section(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_SCHEMA_DEFAULTS)?;
+        if let Some(bytes) = bytes {
             let mut pd = ptr::null_mut();
-            let ds = sift_defaults_decode(bytes.cast(), slen, &mut pd);
-            sift_host_free(bytes);
+            let ds = sift_defaults_decode(bytes.as_ptr().cast(), bytes.len() as u64, &mut pd);
             if ds != SIFT_DEFAULTS_OK {
                 let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
                 let dtxt = cstr_str(sift_defaults_status_text(ds));

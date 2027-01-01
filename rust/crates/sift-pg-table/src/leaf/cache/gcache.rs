@@ -276,18 +276,17 @@ pub(crate) unsafe fn gc_f_key(rel: &HostRel, g: &CSiftF2GranuleBuf, ph: c_int, r
         if sift_cache_limit_bytes() == 0 {
             return None;
         }
-        let mut ok = false;
-        let mut fref = [0u32; 2];
+        let mut entry = None;
         let mut eb = SiftErrBuf::default();
-        let view = (&raw const g.view).cast();
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok)
+            entry = sift_rs_granule_frame_ref(&g.view, ph, row)?;
+            Ok(())
         });
-        if st != SiftStatus::Ok || !ok {
+        let (SiftStatus::Ok, Some(fref)) = (st, entry) else {
             return None;
-        }
+        };
         let (granule, hash) = gc_g_key(rel, &*g.pin, g.granule_id, 0);
-        Some((FKey { granule, col: ph as u32, frame: fref[0] }, fref[1] as u16, hash))
+        Some((FKey { granule, col: ph as u32, frame: fref.frame }, fref.row, hash))
     }
 }
 #[derive(Copy, Clone, Debug)]
@@ -308,24 +307,25 @@ pub(crate) unsafe fn gc_f_inflate_try(
         let fcx = CACHE_CX.get().gc_f_cx;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fcx);
         let res = (|| -> Result<GcInflatedFrame, SiftError> {
-            let mut off = ptr::null_mut();
-            let mut bytes = ptr::null_mut();
-            let mut nstr = 0u32;
-            let mut f8 = ptr::null_mut();
+            let (mut off, mut bytes, mut nstr, mut f8) = (ptr::null_mut(), ptr::null_mut(), 0u32, ptr::null_mut());
             let entry_bytes;
-            let view = (&raw const gb.view).cast();
             if kind == SIFT_CELL_F8 as i32 {
                 let mut eb = SiftErrBuf::default();
-                let ptr_f = sift_host_alloc(fcx, ptr::null_mut(), SIFT_FRAME_ROWS * 8, 8, false, &mut eb);
+                let ptr_f = sift_host_alloc(fcx, ptr::null_mut(), SIFT_FRAME_ROWS * 8, 8, true, &mut eb);
                 if ptr_f.is_null() {
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 f8 = ptr_f.cast();
-                (sift_rs_granule_frame_f8(view, col as i32, fr, ptr_f.cast()))?;
+                sift_rs_granule_frame_f8(
+                    &gb.view,
+                    col as i32,
+                    fr,
+                    sift_pg_base::guard::opt_slice_mut(ptr_f.cast(), SIFT_FRAME_ROWS),
+                )?;
                 entry_bytes = 96 + SIFT_FRAME_ROWS * 8;
             } else {
-                let mut nstr_i = 0i32;
-                (sift_rs_granule_frame_str(view, col as i32, fr, &mut off, &mut bytes, &mut nstr_i))?;
+                let (o, b, nstr_i) = sift_rs_granule_frame_str(&gb.view, col as i32, fr)?;
+                (off, bytes) = (o, b);
                 let n = nstr_i as u32;
                 let total_bytes = (*off.add(n as usize)) as usize;
                 nstr = n;

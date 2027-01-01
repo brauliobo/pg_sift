@@ -89,7 +89,7 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         );
         let mut o = vec![0i64; nu];
         let mut on = vec![false; nu];
-        sift_rs_granule_ints(&v, 0, o.as_mut_ptr(), on.as_mut_ptr())?;
+        sift_rs_granule_ints(&v, 0, &mut o, &mut on)?;
         let ints_ok = (0..nu).all(|r| on[r] == isnull[r] && (on[r] || o[r] == vals[r]));
         let mut rows = vec![0u16; nu + 1];
         let cnt = granule_nonnull_rows_impl(&v, 0, &mut rows[..nu])?;
@@ -230,8 +230,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         let mut tags_ok = true;
         if !presence_only {
             let mut out_tags = vec![0u8; nu];
-            let mut ntags = 0;
-            sift_rs_granule_tags(&v, 0, out_tags.as_mut_ptr(), &mut ntags)?;
+            sift_rs_granule_tags(&v, 0, &mut out_tags)?;
             tags_ok = (0..nu).all(|r| out_tags[r] == tag[r]);
         }
         let key_bytes = if keyp.is_null() { 0u32 } else { (ck.body as usize).saturating_sub(keyp as usize) as u32 };

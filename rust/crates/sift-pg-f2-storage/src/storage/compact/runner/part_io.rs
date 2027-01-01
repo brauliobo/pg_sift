@@ -180,7 +180,10 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
                 return Ok(());
             }
         }
-        sift_f2d_parts_joinable_try(rel.as_ptr(), src, n, freeze, ok_out)?;
+        let sources = opt_slice(src, n.max(0) as usize);
+        let sources =
+            sources.iter().map(|&p| sift_pg_col::host::types::OpenPart::borrow(p)).collect::<Result<Vec<_>, _>>()?;
+        *ok_out = sift_f2d_parts_joinable_try(rel, &sources, freeze)?;
         let _ = (
             sift_host_check_interrupts,
             sift_f2_spec_key_sig,

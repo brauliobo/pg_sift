@@ -417,8 +417,7 @@ pub unsafe extern "C" fn sift_preagg_stored_part(
 pub(crate) unsafe fn open_derived_part(index: &HostRel, desc: *const SiftPartDesc) -> Result<*const c_void, SiftError> {
     unsafe {
         let pid = sift_derived_part_id(index.as_ptr());
-        let mut part = ptr::null_mut();
-        pg_try(|eb| sift_r3_part_open_desc(index.as_ptr(), desc.cast(), pid, &mut part, eb))?;
+        let part = sift_r3_part_open_desc(index, &*desc.cast(), pid)?.into_raw();
         Ok(part.cast_const().cast())
     }
 }
@@ -464,8 +463,8 @@ unsafe fn stored_dv(
         if stored.dv_part_gen == rr.link.derived_gen {
             return Ok(stored.dv);
         }
-        let mut dir: *const c_void = ptr::null();
-        pg_try(|eb| sift_r3_part_granule_dir(o.rel(), o.part(), ptr::addr_of_mut!(dir).cast(), eb))?;
+        let reader = sift_pg_col::host::types::PartReader::borrow(&*o.rel(), o.part().cast())?;
+        let dir = sift_r3_part_granule_dir(reader)?.into_raw().cast_const().cast::<c_void>();
         if stored.dv_cx.is_null() {
             stored.dv_cx =
                 call_eb(|eb| sift_f2agg_mcxt_create(stored.open_cx, c"sift packed preagg delete vector".as_ptr(), eb))?;
@@ -525,8 +524,12 @@ pub(crate) unsafe fn part_baseline_inner(
             )?
             .cast());
         }
-        let (mut len, mut hdr_p) = (0u64, ptr::null_mut());
-        pg_try(|eb| sift_r3_part_read_section(stored.index, part.cast(), SEC_DELVEC, &mut len, &mut hdr_p, eb))?;
+        let section = sift_r3_part_read_section(
+            sift_pg_col::host::types::PartReader::borrow(&*stored.index, part.cast())?,
+            SEC_DELVEC,
+        )?;
+        let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        let hdr_p = section.map_or(ptr::null_mut::<c_void>(), |bytes| bytes.into_raw().cast());
         use sift_pg_f2_storage::storage::l0::delvec::CDvHeaderData;
         if hdr_p.is_null() || len < size_of::<CDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
             return Ok(ptr::null());

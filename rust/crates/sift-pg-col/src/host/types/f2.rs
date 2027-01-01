@@ -114,6 +114,10 @@ sift_pg_base::from_zeros!(CSecInput);
 
 #[cfg(feature = "host-pg")]
 impl CSecInput {
+    pub fn optional(tag: u16, data: *const u8, len: u64) -> Self {
+        Self { tag, flags: 0, data, len, ..Self::default() }
+    }
+
     #[inline]
     pub fn from_bytes(tag: u16, bytes: &[u8]) -> Self {
         Self { tag, flags: 1, data: bytes.as_ptr(), len: bytes.len() as u64, ..Self::default() }

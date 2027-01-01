@@ -303,16 +303,14 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
         }
     }
 }
-pub unsafe fn sift_rs_skip_open(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    out_reader: *mut *mut CSkipReader,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_skip_open<'a>(
+    reader: sift_pg_col::host::types::PartReader<'a>,
+) -> Result<Option<sift_pg_base::pg::PgBox<'a, CSkipReader>>, sift_host::SiftError> {
     unsafe {
-        *out_reader = ptr::null_mut();
+        let (rel, part) = (reader.rel, reader.part.raw().as_ptr().cast_const());
         let sec = sift_f2d_part_section(part, SEC_SKIP_INDEX);
         if sec.is_null() {
-            return Ok(());
+            return Ok(None);
         }
         let sr = *sec;
         let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
@@ -326,14 +324,13 @@ pub unsafe fn sift_rs_skip_open(
         let rr = &mut *r;
         rr.cx = sift_f2d_current_mcxt();
         rr.sec = sr;
-        sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-            rel.as_ptr(),
-            part,
-            sec,
+        sift_f2d_part_read_sec_bytes_try(
+            rel,
+            reader.part,
+            &*sec,
             0,
-            hdr_sz,
-            (&raw mut rr.h).cast()
-        ))?;
+            sift_pg_base::guard::opt_slice_mut((&raw mut rr.h).cast(), (hdr_sz) as usize),
+        )?;
         let phdr = (&*part).hdr();
         let ng = phdr.ngranules;
         let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
@@ -343,7 +340,7 @@ pub unsafe fn sift_rs_skip_open(
         }
         if rr.h.nentries == 0 {
             pg_free(r.cast::<u8>());
-            return Ok(());
+            return Ok(None);
         }
         let ne = rr.h.nentries as usize;
         rr.desc = pg_alloc(None, ne * (desc_sz as usize), false).cast::<SkipColDesc>();
@@ -351,14 +348,13 @@ pub unsafe fn sift_rs_skip_open(
         if rr.desc.is_null() || rr.meta.is_null() {
             return Err(oom_err());
         }
-        sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-            rel.as_ptr(),
-            part,
-            sec,
+        sift_f2d_part_read_sec_bytes_try(
+            rel,
+            reader.part,
+            &*sec,
             hdr_sz,
-            u64::from(rr.h.nentries) * desc_sz,
-            rr.desc.cast()
-        ))?;
+            sift_pg_base::guard::opt_slice_mut(rr.desc.cast(), (u64::from(rr.h.nentries) * desc_sz) as usize),
+        )?;
         let meta_sz = maxalign64((u64::from(ng) + 1) * 4 + u64::from(ng));
         let descs = sift_pg_base::guard::opt_slice(rr.desc, ne);
         for d in descs {
@@ -372,21 +368,13 @@ pub unsafe fn sift_rs_skip_open(
                 return Err(corrupt_err("An entry of the skipping indexes of the part lies outside it."));
             }
         }
-        *out_reader = r;
-        Ok(())
+        Ok(sift_pg_base::pg::PgBox::from_raw(r))
     }
 }
-pub unsafe fn sift_rs_skip_check(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_skip_check(reader: sift_pg_col::host::types::PartReader<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut r = ptr::null_mut();
-        sift_rs_skip_open(rel, part, &mut r)?;
-        if r.is_null() {
-            return Ok(());
-        }
-        let rr = &*r;
+        let rel = reader.rel;
+        let Some(rr) = sift_rs_skip_open(reader)?.map(sift_pg_base::pg::PgBox::leak) else { return Ok(()) };
         let ng = rr.h.ngranules;
         let off_bytes = (u64::from(ng) + 1) * 4;
         let mut off_buf = vec![0u32; SKIP_CHECK_CHUNK + 1];
@@ -396,14 +384,13 @@ pub unsafe fn sift_rs_skip_check(
             for d in descs {
                 let (flags_off, mut last_off) = (u64::from(d.meta_off) + off_bytes, 0u32);
                 if ng == 0 {
-                    sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                        rel.as_ptr(),
-                        part,
+                    sift_f2d_part_read_sec_bytes_try(
+                        rel,
+                        reader.part,
                         &rr.sec,
                         u64::from(d.meta_off),
-                        4,
-                        (&raw mut last_off).cast()
-                    ))?;
+                        crate::storage::abi::plain::records_as_bytes_mut(core::slice::from_mut(&mut last_off)),
+                    )?;
                     if last_off != 0 {
                         return Err(corrupt_err(format!(
                             "An entry of the skipping indexes of the part has nonzero initial offset {last_off}."
@@ -413,22 +400,20 @@ pub unsafe fn sift_rs_skip_check(
                 for at in (0..u64::from(ng)).step_by(SKIP_CHECK_CHUNK) {
                     let n = (SKIP_CHECK_CHUNK as u64).min(u64::from(ng) - at) as usize;
                     sift_pg_base::pg::error::check_interrupts()?;
-                    sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                        rel.as_ptr(),
-                        part,
+                    sift_f2d_part_read_sec_bytes_try(
+                        rel,
+                        reader.part,
                         &rr.sec,
                         u64::from(d.meta_off) + at * 4,
-                        ((n + 1) * 4) as u64,
-                        off_buf.as_mut_ptr().cast()
-                    ))?;
-                    sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                        rel.as_ptr(),
-                        part,
+                        crate::storage::abi::plain::records_as_bytes_mut(&mut off_buf[..=n as usize]),
+                    )?;
+                    sift_f2d_part_read_sec_bytes_try(
+                        rel,
+                        reader.part,
                         &rr.sec,
                         flags_off + at,
-                        n as u64,
-                        fl_buf.as_mut_ptr().cast()
-                    ))?;
+                        &mut fl_buf[..n as usize],
+                    )?;
                     if at == 0 && off_buf[0] != 0 {
                         return Err(corrupt_err(format!(
                             "An entry of the skipping indexes of the part has nonzero initial offset {}.",
@@ -471,7 +456,7 @@ pub unsafe fn sift_rs_skip_check(
         })();
         pg_free(rr.desc.cast::<u8>());
         pg_free(rr.meta.cast::<u8>());
-        pg_free(r.cast::<u8>());
+        pg_free(core::ptr::from_mut(rr).cast::<u8>());
         res
     }
 }

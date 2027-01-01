@@ -168,8 +168,12 @@ pub(super) fn encode_and_open_one(
         }
         v
     };
-    let mut view: CGranuleView = FromZeros::new_zeroed();
-    unsafe { sift_rs_granule_open(raw.as_ptr().cast(), desc.data_len, &desc, &mut view) }?;
+    let view = unsafe {
+        sift_rs_granule_open(
+            sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u8>(), desc.data_len as usize),
+            Some(&desc),
+        )
+    }?;
     Ok((raw, desc, view))
 }
 pub(super) fn shuffled_rows(rows: usize, mut seed: u64) -> Vec<usize> {
@@ -355,20 +359,20 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         if col.kind == SIFT_CELL_INT as i32 {
             let mut o = vec![0i64; nu];
             let mut on = vec![false; nu];
-            sift_rs_granule_ints(&v, 0, o.as_mut_ptr(), on.as_mut_ptr())?;
+            sift_rs_granule_ints(&v, 0, &mut o, &mut on)?;
             for r in 0..nu {
                 legacy &= on[r] == isnull[r] && (on[r] || o[r] == gi[r]);
             }
         } else if col.kind == SIFT_CELL_F8 as i32 {
             let mut o = vec![0.0f64; nu];
             let mut on = vec![false; nu];
-            sift_rs_granule_f8(&v, 0, o.as_mut_ptr(), on.as_mut_ptr())?;
+            sift_rs_granule_f8(&v, 0, &mut o, &mut on)?;
             for r in 0..nu {
                 legacy &= on[r] == isnull[r] && (on[r] || o[r].to_bits() == gf[r].to_bits());
             }
         } else {
             let mut o: Vec<CStrCell> = vec![FromZeros::new_zeroed(); nu];
-            sift_rs_granule_strs_range(&v, 0, 0, n, true, o.as_mut_ptr())?;
+            sift_rs_granule_strs_range(&v, 0, 0, n, true, &mut o)?;
             for r in 0..nu {
                 let eq = o[r].isnull == isnull[r]
                     && (o[r].isnull
@@ -379,8 +383,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
             }
         }
         let mut out_tags = vec![0u8; nu];
-        let mut ntags = 0;
-        sift_rs_granule_tags(&v, 0, out_tags.as_mut_ptr(), &mut ntags)?;
+        sift_rs_granule_tags(&v, 0, &mut out_tags)?;
         let mut tags_ok = true;
         for r in 0..nu {
             tags_ok &= out_tags[r] == if tags { tag[r] } else { 0 };

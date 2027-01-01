@@ -76,3 +76,28 @@ impl CZone {
         self.max = hi.to_bits() as i64;
     }
 }
+
+#[cfg(feature = "host-pg")]
+/// The strings of a decoded dictionary, one after the other, with the start of each one and the end of the last.
+#[derive(Copy, Clone, Debug)]
+pub struct StrDict<'a> {
+    pub offsets: &'a [u32],
+    pub bytes: &'a [u8],
+}
+#[cfg(feature = "host-pg")]
+impl<'a> StrDict<'a> {
+    /// # Safety
+    /// The dictionary contains n + 1 ordered offsets and the final offset counts its bytes, all readable for 'a.
+    pub unsafe fn borrow(n: u32, off: *const u32, bytes: *const c_char) -> Self {
+        unsafe {
+            let offsets = sift_pg_base::guard::opt_slice(off, n as usize + 1);
+            let bytes =
+                sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), offsets.last().copied().unwrap_or(0) as usize);
+            Self { offsets, bytes }
+        }
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &'a [u8]> + use<'a> {
+        let Self { offsets, bytes } = *self;
+        offsets.windows(2).map(|pair| &bytes[pair[0] as usize..pair[1] as usize])
+    }
+}

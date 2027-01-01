@@ -1,24 +1,19 @@
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::CGranuleView;
-use crate::f2::storage::common::{corrupt_err, scope_alloc};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::core::sift_rs_granule_tids_head;
 use crate::f2::storage::granule::part::read::{
     chunk_ref, granule_hdrlen, granule_head_ok, granule_section, part_tid_ends,
 };
-use crate::f2::storage::granule::part::{
-    SEC_GRANULES, SIFT_GRANULE_ROWS, sift_r3_gp_visit_read_ranges_try, sift_r3_gp_visit_tids_cb_try,
-};
+use crate::f2::storage::granule::part::{SEC_GRANULES, SIFT_GRANULE_ROWS, sift_r3_gp_visit_read_ranges_try};
 use crate::f2::storage::l0::gbuf::CByteRange;
-use crate::f2::storage::part::base::api::open_part;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ops::Range;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_col::host::types::CSiftPart;
 const TID_VISIT_BATCH_GRANULES: u32 = 1024;
 const TID_VISIT_BATCH_BYTES: usize = 16 << 20;
 #[inline]
@@ -55,7 +50,7 @@ fn decode_tids(
     (view.rec, view.len, view.hdr) = (rec.as_mut_ptr().cast(), rec.len() as u32, rec.as_ptr().cast());
     let tids = &mut tids[..usize::from(gd.nrows)];
     // SAFETY: the view holds the header and the `_tid` chunk; `tids` takes a row address for each row.
-    unsafe { sift_rs_granule_tids_head(&view, c_int::from(gd.nrows), tids.as_mut_ptr()) }
+    unsafe { sift_rs_granule_tids_head(&view, tids) }
 }
 pub(super) fn read_tids(
     rel: &HostRel,
@@ -71,29 +66,19 @@ pub(super) fn read_tids(
     part.read_bytes(rel, sec.entry().off + gd.data_off, &mut rec)?;
     decode_tids(part, gd, g, &mut rec, tids)
 }
-/// `dir` holds the descriptors of all granules of the part.
 pub unsafe fn sift_r3_part_read_tids(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    dir: *const CGranuleDesc,
+    input: sift_pg_col::host::types::GranuleReader<'_>,
     g: u32,
-    out: *mut *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let part = open_part(part)?;
-            let dir = opt_slice(dir, part.ngranules() as usize);
-            let nrows = usize::from(dir[g as usize].nrows);
-            let tids = scope_alloc(nrows.max(1) * 8, false)?.cast::<u64>();
-            read_tids(&*rel, part, dir, g, opt_slice_mut(tids, nrows))?;
-            *out = tids;
-            Ok(())
-        })
-    }
+) -> Result<sift_pg_base::pg::PgSlice<'_, u64>, SiftError> {
+    use sift_pg_base::pg::{McxtOps, McxtRef};
+    let nrows = usize::from(input.dir[g as usize].nrows);
+    let cx = unsafe { McxtRef::from_raw(core::ptr::null_mut()) };
+    let mut tids = cx.zeroed_slice(nrows)?;
+    read_tids(input.reader.rel, input.reader.part.into(), input.dir, g, &mut tids)?;
+    Ok(tids)
 }
 /// Reads the row addresses of the granules `g0..g0 + n`, many at once, and hands each granule to `visit`.
-fn visit_tids(
+pub(crate) fn visit_tids(
     rel: &HostRel,
     part: PartViewRef<'_>,
     dir: &[CGranuleDesc],
@@ -130,23 +115,4 @@ fn visit_tids(
         }
     }
     Ok(())
-}
-/// `dir` holds the descriptors of all granules of the part; `visit` accepts `arg`.
-pub unsafe fn sift_r3_part_visit_tids(
-    rel: &HostRel,
-    part: *const CSiftPart,
-    dir: *const CGranuleDesc,
-    g0: u32,
-    n: u32,
-    mode: c_int,
-    visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let part = open_part(part)?;
-        let dir = opt_slice(dir, part.ngranules() as usize);
-        visit_tids(rel, part, dir, g0..g0 + n, mode, |g, tids| {
-            host_result!(sift_r3_gp_visit_tids_cb_try(visit, arg, g, tids))
-        })
-    }
 }

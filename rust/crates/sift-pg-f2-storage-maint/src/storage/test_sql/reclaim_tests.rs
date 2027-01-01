@@ -464,7 +464,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         let (view, gdesc) = (&raw const gptr.view, gptr.gdesc);
                         let mut vals = vec![0i64; SIFT_GRANULE_ROWS];
                         let mut nulls = vec![false; SIFT_GRANULE_ROWS];
-                        { sift_rs_granule_ints(view, 0, vals.as_mut_ptr(), nulls.as_mut_ptr()) }?;
+                        { sift_rs_granule_ints(&*view, 0, &mut vals, &mut nulls) }?;
                         let pin_ref = &*pin;
                         let part_ptr = pin_ref.part_ptr();
                         let has_loaded = !(&*part_ptr).dicts.is_null() || !pin_ref.tidx.get().is_null();

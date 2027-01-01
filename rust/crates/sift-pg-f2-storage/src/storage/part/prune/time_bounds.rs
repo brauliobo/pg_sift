@@ -50,14 +50,13 @@ unsafe fn first_true(
         let mut z = CZone::default();
         let off = ((col as u64) * u64::from(ng) + (mid as u64)) * zsz;
         unsafe {
-            sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                rel.as_ptr(),
-                ptr::from_ref(part),
-                ptr::from_ref(zs),
+            sift_f2d_part_read_sec_bytes_try(
+                rel,
+                sift_pg_col::host::types::OpenPart::borrow(ptr::from_ref(part))?,
+                zs,
                 off,
-                zsz,
-                ptr::from_mut(&mut z).cast()
-            ))
+                sift_pg_base::guard::opt_slice_mut(ptr::from_mut(&mut z).cast(), (zsz) as usize),
+            )
         }?;
         Ok(!eval_zone_probe(probe, &z, k, flags))
     })? as u32)
@@ -159,14 +158,13 @@ pub unsafe fn sift_rs_f2_granule_spans(
             if ksr.n_in_vals > 0 {
                 let mut zones = vec![CZone::default(); ng as usize];
                 let zbytes = (ng as u64) * (core::mem::size_of::<CZone>() as u64);
-                sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                    rel,
-                    part,
-                    zs,
+                sift_f2d_part_read_sec_bytes_try(
+                    &*rel,
+                    sift_pg_col::host::types::OpenPart::borrow(part)?,
+                    &*zs,
                     (lead_col as u64) * zbytes,
-                    zbytes,
-                    zones.as_mut_ptr().cast()
-                ))?;
+                    sift_pg_base::guard::opt_slice_mut(zones.as_mut_ptr().cast(), (zbytes) as usize),
+                )?;
                 let vals = sift_pg_base::guard::opt_slice(ksr.extra.in_vals, ksr.n_in_vals as usize);
                 let desc = (ksr.flags & SIFT_KEY_DESC) != 0;
                 let mut n = 0usize;

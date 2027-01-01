@@ -2,7 +2,7 @@ use crate::abi::consts::{SIFT_DV_FLAG_ALL_SETTLED, SIFT_VIS_GRANULE_SETTLED, SIF
 use crate::f2::consts::SIFT_VIS_PART_SETTLED_DV;
 use crate::f2::storage::abi::base::{
     CGranuleDesc, CPartDesc, CPendDelRec, CVisStats, INVALID_BLOCK_NUMBER, SEC_TID_INDEX, SIFT_GDESC_ALL_FROZEN,
-    SIFT_GDESC_SINGLE_XACT, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN, pg_free,
+    SIFT_GDESC_SINGLE_XACT, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN,
     sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init, sift_f2d_dv_granule, sift_f2d_mcxt_create, sift_f2d_mcxt_delete,
     sift_f2d_part_granule_dir_try, sift_f2d_part_open_desc_try, sift_f2d_part_read_sec_try,
     sift_f2d_part_read_tids_try, sift_f2d_pdel_idx_build, sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit,
@@ -147,22 +147,16 @@ pub unsafe fn sift_rs_part_inserts_visible(
                 }
                 continue;
             }
-            let mut vers = ptr::null_mut();
-            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
-                rel.as_ptr(),
-                part,
-                dir_ptr,
-                g,
-                &mut vers,
-            )?;
+            let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
+            let dir = sift_pg_base::guard::opt_slice(dir_ptr, ng as usize);
+            let vers = crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(reader, dir, g)?;
             let mut vis = true;
-            for &rv in sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) {
+            for &rv in vers.as_deref().unwrap_or_default() {
                 if !sift_vis_inserted_cached(xc.as_mut_ptr().cast(), rv.xmin, rv.cmin) {
                     vis = false;
                     break;
                 }
             }
-            pg_free(vers.cast::<u8>());
             if !vis {
                 return Ok(false);
             }
@@ -188,24 +182,17 @@ pub unsafe fn sift_rs_part_try_seal(
             let res = (|| -> Result<bool, sift_host::SiftError> {
                 let (part_ptr, dir_ptr, ng) = open_part_and_gdir(rel, d, part_id)?;
                 for g in 0..ng {
-                    let mut vers = ptr::null_mut();
-                    crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
-                        rel.as_ptr(),
-                        part_ptr.cast(),
-                        dir_ptr,
-                        g,
-                        &mut vers,
-                    )?;
-                    let nrows = usize::from((*dir_ptr.add(g as usize)).nrows);
-                    if !vers.is_null() {
-                        let all_ok = sift_pg_base::guard::opt_slice(vers, nrows).iter().all(|rv| {
+                    let reader = sift_pg_col::host::types::PartReader::borrow(rel, part_ptr)?;
+                    let dir = sift_pg_base::guard::opt_slice(dir_ptr, ng as usize);
+                    let vers = crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(reader, dir, g)?;
+                    if let Some(vers) = vers {
+                        let all_ok = vers.iter().all(|rv| {
                             if !xid_is_normal(rv.xmin) {
                                 return true;
                             }
                             let hst = sift_f2d_xid_horizon_status(hc, rv.xmin);
                             hst == SIFT_H_COMMITTED_OLD || hst == SIFT_H_COMMITTED_NEW
                         });
-                        pg_free(vers.cast::<u8>());
                         if !all_ok {
                             return Ok(false);
                         }
@@ -229,9 +216,7 @@ unsafe fn open_part_and_gdir(
     part_id: u32,
 ) -> Result<(*mut sift_pg_col::host::types::CSiftPart, *mut CGranuleDesc, u32), sift_host::SiftError> {
     unsafe {
-        let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2d_part_open_desc_try(rel.as_ptr(), d, part_id, output, eb)
-        })?;
+        let part_ptr = sift_f2d_part_open_desc_try(rel, d, part_id)?.into_raw();
         let dir_ptr = sift_f2d_part_granule_dir_try(rel, part_ptr)?;
         let ng = crate::f2::storage::granule::part::part_ngranules(&*part_ptr);
         Ok((part_ptr, dir_ptr, ng))
@@ -274,14 +259,12 @@ pub unsafe fn sift_rs_part_count_visible(
         let grows: Vec<_> = sift_pg_base::guard::opt_slice(dir_ptr, ng as usize).iter().map(|gd| gd.nrows).collect();
         let mut tix = ptr::null_mut();
         if !px.is_null() {
-            let mut tlen = 0u64;
-            sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
-                rel.as_ptr(),
-                part_ptr.cast(),
+            let section = sift_f2d_part_read_sec_try(
+                sift_pg_col::host::types::PartReader::borrow(rel, part_ptr.cast())?,
                 SEC_TID_INDEX,
-                &mut tlen,
-                &mut tix
-            ))?;
+            )?;
+            let tlen = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+            tix = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
             if tix.is_null() || tlen != u64::from(ng) * (TID_INDEX_ENTRY_SIZE as u64) {
                 return Err(corrupt_err("The part has no usable TID index."));
             }
@@ -314,32 +297,21 @@ pub unsafe fn sift_rs_part_count_visible(
             } else if gc == SIFT_VIS_PER_ROW {
                 st.granules_per_row += 1;
             }
-            let mut vers = ptr::null_mut();
-            if !granule_inserts_settled(&d, gd, sx) {
-                crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
-                    rel.as_ptr(),
-                    part_ptr.cast(),
-                    dir_ptr,
-                    g,
-                    &mut vers,
-                )?;
-            }
-            let mut tids = ptr::null_mut();
-            if hit {
-                let tst = sift_pg_base::host_result!(sift_f2d_part_read_tids_try(
-                    rel.as_ptr(),
-                    part_ptr.cast(),
-                    dir_ptr,
-                    g,
-                    &mut tids
-                ));
-                if let Err(error) = tst {
-                    pg_free(vers.cast::<u8>());
-                    return Err(error);
-                }
-            }
+            let vers = if granule_inserts_settled(&d, gd, sx) {
+                None
+            } else {
+                let reader = sift_pg_col::host::types::PartReader::borrow(rel, part_ptr)?;
+                let dir = sift_pg_base::guard::opt_slice(dir_ptr, ng as usize);
+                crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(reader, dir, g)?
+            };
+            let tids = if hit {
+                let reader = sift_pg_col::host::types::GranuleReader::borrow(rel, part_ptr.cast(), dir_ptr)?;
+                Some(sift_f2d_part_read_tids_try(reader, g)?)
+            } else {
+                None
+            };
             let nrows = usize::from(gd.nrows);
-            if vers.is_null() && tids.is_null() && (dg.is_null() || dv_outright) {
+            if vers.is_none() && tids.is_none() && (dg.is_null() || dv_outright) {
                 if gc == SIFT_VIS_PER_ROW {
                     (st.rows_checked += nrows as u64);
                 }
@@ -354,8 +326,8 @@ pub unsafe fn sift_rs_part_count_visible(
                 if gc == SIFT_VIS_PER_ROW {
                     st.rows_checked += 1;
                 }
-                if !vers.is_null() {
-                    let rv = *vers.add(r);
+                if let Some(vers) = &vers {
+                    let rv = vers[r];
                     if !{ sift_vis_inserted_cached(xc_ptr.cast(), rv.xmin, rv.cmin) } {
                         continue;
                     }
@@ -366,17 +338,13 @@ pub unsafe fn sift_rs_part_count_visible(
                         continue;
                     }
                 }
-                if !tids.is_null() {
-                    let tid = *tids.add(r);
+                if let Some(tids) = &tids {
+                    let tid = tids[r];
                     if sift_f2d_pdel_idx_has(px, tid) {
                         continue;
                     }
                 }
                 count += 1;
-            }
-            {
-                pg_free(vers.cast::<u8>());
-                pg_free(tids.cast::<u8>());
             }
         }
         Ok(count)

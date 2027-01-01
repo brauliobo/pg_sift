@@ -312,53 +312,45 @@ pub fn sift_agg_totals_find<'a>(cols: &'a [AggTotalsCol], leaf: u16) -> Option<&
     f2d_phase_visit(9);
     cols.binary_search_by_key(&leaf, |c| c.leaf).ok().map(|idx| &cols[idx])
 }
-pub unsafe fn sift_rs_part_agg_totals_join(
-    rel: &HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
+/// The totals section of the join of `sources`; `None` when they cannot share one.
+pub unsafe fn sift_rs_part_agg_totals_join<'a>(
+    rel: &'a HostRel,
+    sources: &[sift_pg_col::host::types::OpenPart<'_>],
     total_ng: u32,
-    len_out: &mut u64,
-    out_ptr: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<sift_pg_base::pg::PgSlice<'a, u8>>, sift_host::SiftError> {
     unsafe {
         f2d_phase_visit(10);
-        *len_out = 0;
-        *out_ptr = ptr::null_mut();
-        if n <= 0 || total_ng == 0 || src.is_null() {
-            return Ok(());
+        if sources.is_empty() || total_ng == 0 {
+            return Ok(None);
         }
-        let np = n as usize;
-        let parts = sift_pg_base::guard::opt_slice(src, np);
-        let mut secs: Vec<&[u8]> = Vec::with_capacity(np);
+        let np = sources.len();
+        let mut secs = Vec::with_capacity(np);
+        for &part in sources {
+            let reader = sift_pg_col::host::types::PartReader { rel, part };
+            let Some(bytes) = sift_f2d_part_read_sec_try(reader, SEC_AGG_TOTALS)? else { return Ok(None) };
+            secs.push(bytes);
+        }
         let mut hdrs: Vec<&AggTotalsHdr> = Vec::with_capacity(np);
         let mut cols_arr: Vec<&[AggTotalsCol]> = Vec::with_capacity(np);
-        for (i, &p) in parts.iter().enumerate() {
-            let mut sec_ptr = ptr::null_mut();
-            let sec_len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-                sift_f2d_part_read_sec_try(rel.as_ptr(), p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb)
-            })?;
-            let ng = crate::f2::storage::granule::part::part_ngranules(&*p);
-            let bytes = sift_pg_base::guard::opt_slice(sec_ptr.cast::<u8>(), sec_len as usize);
-            let Some((h, c)) = (!sec_ptr.is_null()).then(|| sift_agg_totals_validate(bytes, ng)).flatten() else {
-                return Ok(());
-            };
+        for (i, (&p, bytes)) in sources.iter().zip(&secs).enumerate() {
+            let ng = crate::f2::storage::abi::PartViewRef::from(p).ngranules();
+            let Some((h, c)) = sift_agg_totals_validate(bytes, ng) else { return Ok(None) };
             if i > 0 {
                 if h.ncols != hdrs[0].ncols {
-                    return Ok(());
+                    return Ok(None);
                 }
                 for (ci, c0) in c.iter().zip(cols_arr[0].iter()) {
                     if ci.leaf != c0.leaf || ci.kind != c0.kind || ci.scale != c0.scale {
-                        return Ok(());
+                        return Ok(None);
                     }
                 }
             }
-            secs.push(bytes);
             hdrs.push(h);
             cols_arr.push(c);
         }
         let ncols = hdrs[0].ncols;
         if ncols == 0 {
-            return Ok(());
+            return Ok(None);
         }
         let hdr_bytes = (core::mem::size_of::<AggTotalsHdr>() as u64)
             + u64::from(ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
@@ -395,8 +387,8 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             let mut goff = 0usize;
             for i in 0..np {
                 let sc = &cols_arr[i][k];
-                let Some(ss) = sift_agg_totals_col_sums(secs[i], hdrs[i], sc) else {
-                    return Ok(());
+                let Some(ss) = sift_agg_totals_col_sums(&secs[i], hdrs[i], sc) else {
+                    return Ok(None);
                 };
                 sift_pg_base::guard::write_slice(dst.add(goff), ss);
                 goff += ss.len();
@@ -427,8 +419,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             acc.sums_crc = crc32c(sift_pg_base::guard::opt_slice(dst.cast::<u8>(), col_bytes as usize));
             ptr::write(ocols.add(k), acc);
         }
-        *len_out = total_bytes;
-        *out_ptr = out.cast();
-        Ok(())
+        let bytes = ptr::slice_from_raw_parts_mut(out, total_bytes as usize);
+        Ok(sift_pg_base::pg::PgBox::from_raw(bytes))
     }
 }

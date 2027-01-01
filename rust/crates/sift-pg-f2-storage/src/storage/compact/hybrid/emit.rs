@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{
     CCrcSecInput, CGranuleDesc, CPartBuf, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS, SEC_GRANULES, pg_alloc,
-    sift_f2d_part_buf_append_try, sift_f2d_part_read_bytes_try, sift_f2d_part_section,
+    sift_f2d_part_buf_append_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc};
 use crate::f2::storage::common::{invalid_err, oom_err};
@@ -202,12 +202,10 @@ pub(crate) fn check_granule_codec_bad_inner(
         }
         let sec_off = (*gs).off;
         let mut hbuf = vec![0u8; hdrlen];
-        sift_f2d_part_read_bytes_try(
-            rel.as_ptr(),
-            part,
+        crate::storage::part::base::api::open_part(part)?.read_bytes(
+            rel,
             sec_off.wrapping_add(gd.data_off),
-            hdrlen as u64,
-            hbuf.as_mut_ptr().cast(),
+            &mut hbuf,
         )?;
         let mut encs = Vec::with_capacity(nc);
         let mut nn = Vec::with_capacity(nc);

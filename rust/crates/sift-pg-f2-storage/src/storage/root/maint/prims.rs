@@ -31,20 +31,14 @@ pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: PartViewRef<'_>) -> Re
             part.as_ptr(),
             sift_f2_wire::tags::SiftSectionTag::SecGranules as u16,
         );
-        let mut gdir = Vec::new();
-        if ng > 0 {
-            let dir = host_out(core::ptr::null_mut(), |output, eb| {
-                crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
-                    rel.as_ptr(),
-                    part.as_ptr(),
-                    output,
-                    eb,
-                )
-            })?;
-            let ptr: *const GranuleDescC = dir.cast();
-            gdir = sift_pg_base::guard::opt_slice(ptr, ng as usize).to_vec();
-            sift_pg_base::guard::free_opt(dir);
-        }
+        let gdir = if ng > 0 {
+            crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
+                sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?,
+            )?
+            .to_vec()
+        } else {
+            Vec::new()
+        };
         Ok(GranMeta {
             ng,
             ncols: u32::from(part.hdr().ncols),
@@ -186,17 +180,8 @@ pub(super) fn insp_part_open<'a>(
     part_gen: u64,
 ) -> Result<PartViewRef<'a>, SiftError> {
     unsafe {
-        let part = host_out(core::ptr::null_mut(), |p, err| {
-            crate::f2::storage::part::base::format_exports::sift_r3_part_open(
-                rel.as_ptr(),
-                header_blk,
-                part_gen,
-                0,
-                p,
-                err,
-            )
-        })?;
-        open_part(part)
+        let part = crate::f2::storage::part::base::format_exports::sift_r3_part_open(rel, header_blk, part_gen, 0)?;
+        open_part(part.into_raw())
     }
 }
 pub(super) use crate::storage::root::maint::host::insp_gran_exact_rs as sift_f2s3_insp_gran_exact_try;

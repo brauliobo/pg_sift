@@ -305,16 +305,33 @@ unsafe fn load_elem_leaf_from_view(
             SIFT_CELL_INT => {
                 lf.i.resize(nelem, 0);
                 let (vp, np) = (lf.i.as_mut_ptr(), lf.isnull.as_mut_ptr());
-                sift_rs_granule_point_ints(v.cast(), col, rp, n, vp, np)?;
+                sift_rs_granule_point_ints(
+                    &*v.cast(),
+                    col,
+                    sift_pg_base::guard::opt_slice(rp, usize::from(n)),
+                    sift_pg_base::guard::opt_slice_mut(vp, usize::from(n)),
+                    sift_pg_base::guard::opt_slice_mut(np, usize::from(n)),
+                )?;
             }
             SIFT_CELL_F8 => {
                 lf.f.resize(nelem, 0.0);
                 let (vp, np) = (lf.f.as_mut_ptr(), lf.isnull.as_mut_ptr());
-                sift_rs_granule_point_f8(v.cast(), col, rp, n, vp, np)?;
+                sift_rs_granule_point_f8(
+                    &*v.cast(),
+                    col,
+                    sift_pg_base::guard::opt_slice(rp, usize::from(n)),
+                    sift_pg_base::guard::opt_slice_mut(vp, usize::from(n)),
+                    sift_pg_base::guard::opt_slice_mut(np, usize::from(n)),
+                )?;
             }
             SIFT_CELL_STR => {
                 let mut sc = vec![CSiftStrCell { p: ptr::null(), len: 0, isnull: true }; nelem];
-                sift_rs_granule_point_strs(v.cast(), col, rp, n, sc.as_mut_ptr().cast())?;
+                sift_rs_granule_point_strs(
+                    &*v.cast(),
+                    col,
+                    sift_pg_base::guard::opt_slice(rp, usize::from(n)),
+                    sift_pg_base::guard::opt_slice_mut(sc.as_mut_ptr().cast(), sc.len()),
+                )?;
                 lf.s.resize(nelem, ptr::null());
                 lf.slen.resize(nelem, 0);
                 for (i, c) in sc.iter().enumerate() {

@@ -13,9 +13,8 @@ use crate::f2::storage::granule::part::read_exports::{
     part_dicts, sift_r3_part_dict_load, sift_r3_part_granule_dir, sift_r3_part_read_granule_cols,
 };
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
-use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
+use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
 use crate::f2::storage::granule::part::write_abi::CPartIn;
-use crate::f2::storage::part::base::api::sift_r3_part_blocks;
 use crate::f2::storage::part::base::format_exports::{sift_r3_part_open, sift_r3_part_open_desc, sift_r3_part_write};
 use crate::f2::storage::root::entry::sift_rs_f2_pending_dead;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
@@ -248,9 +247,7 @@ pub fn part_open_rs(
     part_gen: u64,
     part_id: u32,
 ) -> Result<*mut CSiftPart, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_r3_part_open(rel, header_blk, part_gen, part_id, out, eb)
-    })
+    unsafe { sift_r3_part_open(&*rel, header_blk, part_gen, part_id) }.map(|part| part.into_raw())
 }
 /// Opens a part for its only holder: reads keep what they decoded in it.
 pub fn part_open_desc_rs<'r>(
@@ -260,9 +257,7 @@ pub fn part_open_desc_rs<'r>(
 ) -> Result<&'r mut CSiftPart, SiftError> {
     // SAFETY: the relation is open, and a part that opened is a new allocation nothing else points to.
     unsafe {
-        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-            sift_r3_part_open_desc(rel.raw(), (&raw const *pd).cast::<CPartDesc>(), part_id, out, eb)
-        })?;
+        let part = sift_r3_part_open_desc(&*rel.raw(), &*(&raw const *pd).cast::<CPartDesc>(), part_id)?.into_raw();
         Ok(&mut *part)
     }
 }
@@ -284,18 +279,20 @@ pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry>
     part_sections_rs(unsafe { &*part }).iter().find(|s| s.tag == tag).copied()
 }
 pub fn part_granule_dir_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*mut CGranuleDesc, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe { sift_r3_part_granule_dir(rel, part, out, eb) })
+    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(&*rel, part)? };
+    Ok(sift_r3_part_granule_dir(reader)?.into_raw().cast())
 }
 pub fn part_read_sec_rs(
     rel: *mut HostRel,
     part: *const CSiftPart,
     tag: u16,
 ) -> Result<Option<(*mut u8, u64)>, SiftError> {
-    let (mut ptr_out, mut len_out) = (ptr::null_mut(), 0u64);
-    crate::guard::call_host(|eb| unsafe {
-        sift_f2d_part_read_sec_try(rel, part, tag, &mut len_out, &mut ptr_out, eb)
-    })?;
-    Ok((!ptr_out.is_null()).then_some((ptr_out.cast::<u8>(), len_out)))
+    let section =
+        unsafe { sift_f2d_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(&*rel, part)?, tag)? };
+    Ok(section.map(|bytes| {
+        let len = bytes.len() as u64;
+        (bytes.into_raw().cast(), len)
+    }))
 }
 /// The decompressed bytes of a section, empty when the part has none with this tag.
 pub fn part_section_data_rs(rel: &RelGuard, part: &mut CSiftPart, tag: u16) -> Result<Vec<u8>, SiftError> {
@@ -316,19 +313,16 @@ pub fn part_read_sec_bytes_rs(
     off: u64,
     dst: &mut [u8],
 ) -> Result<(), SiftError> {
-    crate::guard::call_host(|eb| unsafe {
-        sift_f2d_part_read_sec_bytes_try(rel, part, sec, off, dst.len() as u64, dst.as_mut_ptr().cast(), eb)
-    })
+    unsafe { sift_f2d_part_read_sec_bytes_try(&*rel, sift_pg_col::host::types::OpenPart::borrow(part)?, sec, off, dst) }
 }
 pub fn part_read_granule_rs(
     rel: *mut HostRel,
     part: *const CSiftPart,
     g: u32,
 ) -> Result<(*mut c_char, CGranuleDesc), SiftError> {
-    let mut gd = CGranuleDesc::default();
-    let mut rec = ptr::null_mut();
-    unsafe { sift_r3_part_read_granule_cols(rel, part, g, ptr::null(), &mut gd, &mut rec) }?;
-    Ok((rec, gd))
+    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(&*rel, part)? };
+    let (gd, rec) = sift_r3_part_read_granule_cols(reader, g, None)?;
+    Ok((rec.into_raw().cast(), gd))
 }
 pub fn part_read_tids_rs(
     rel: *mut HostRel,
@@ -336,25 +330,14 @@ pub fn part_read_tids_rs(
     dir: *const CGranuleDesc,
     g: u32,
 ) -> Result<*mut u64, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_r3_part_read_tids(rel, part, dir, g, out, eb)
-    })
+    unsafe {
+        let reader = sift_pg_col::host::types::GranuleReader::borrow(&*rel, part, dir)?;
+        Ok(sift_r3_part_read_tids(reader, g)?.into_raw().cast())
+    }
 }
 pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
-    unsafe {
-        let mut n: c_int = 0;
-        let mut ptr_out = ptr::null_mut();
-        sift_r3_part_blocks(part, &mut n, &mut ptr_out)?;
-        let out = if n > 0 && !ptr_out.is_null() {
-            sift_pg_base::guard::opt_slice(ptr_out, n.max(0) as usize).to_vec()
-        } else {
-            Vec::new()
-        };
-        if !ptr_out.is_null() {
-            pg_free(ptr_out);
-        }
-        Ok(out)
-    }
+    let part = unsafe { sift_pg_col::host::types::OpenPart::borrow(part)? };
+    Ok(crate::f2::storage::abi::PartViewRef::from(part).blocks())
 }
 pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc, SiftError> {
     let mut out: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -374,17 +357,9 @@ pub fn part_write_rows_rs(
 ) -> Result<CSiftPartDesc, SiftError> {
     let mut out: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
-        sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
-            rel,
-            part_id,
-            part_gen,
-            level,
-            tier,
-            rows,
-            memory: ptr::null_mut(),
-            out: (&raw mut out).cast::<CPartDesc>(),
-        })
-    }?;
+        let desc = sift_r3_part_write_rows(&*rel, part_id, part_gen, level, tier, &*rows.cast(), None)?;
+        (&raw mut out).cast::<CPartDesc>().write(desc);
+    }
     Ok(out)
 }
 pub fn part_dicts_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*const CPartDicts, SiftError> {
@@ -401,10 +376,8 @@ pub fn part_dict_load_rs(
     col: i32,
     kind: u16,
 ) -> Result<*const CGranulePartDict, SiftError> {
-    let out = sift_pg_base::guard::host_out(ptr::null(), |out, eb| unsafe {
-        sift_r3_part_dict_load(rel, part, col, kind, out, eb)
-    })?;
-    Ok(out.cast::<CGranulePartDict>())
+    let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(&*rel, part)? };
+    Ok(sift_r3_part_dict_load(reader, col, kind)?.map_or(ptr::null(), ptr::from_ref).cast::<CGranulePartDict>())
 }
 pub fn dir_rows_vec(rel: *mut HostRel, part: *const CSiftPart) -> Result<Vec<u16>, SiftError> {
     unsafe {
@@ -532,11 +505,12 @@ pub fn open_part_granule_rs(
 ) -> Result<(*mut c_char, CGranuleDesc, CGranuleView), SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, g)?;
-        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        if let Err(e) = sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v) {
-            pg_free(rec);
-            return Err(e);
-        }
+        let v = sift_rs_granule_open_part(
+            sift_pg_col::host::types::PartReader::borrow(&*rel, part)?,
+            sift_pg_base::guard::opt_slice(rec.cast::<u8>(), gd.data_len as usize),
+            Some(&gd),
+        )
+        .inspect_err(|_| pg_free(rec))?;
         Ok((rec, gd, v))
     }
 }

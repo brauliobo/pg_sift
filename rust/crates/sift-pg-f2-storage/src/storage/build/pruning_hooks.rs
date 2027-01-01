@@ -54,10 +54,13 @@ pub unsafe fn sift_f2d_skip_open_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = ptr::null_mut();
-    let res = unsafe { crate::f2::storage::part::skip_probe::sift_rs_skip_open(&*index, part, &mut r) };
-    *out_ptr = r.cast();
-    res
+    unsafe {
+        let found = crate::f2::storage::part::skip_probe::sift_rs_skip_open(
+            sift_pg_col::host::types::PartReader::borrow(&*index, part)?,
+        )?;
+        *out_ptr = found.map_or(ptr::null_mut(), |r| r.into_raw().cast());
+    }
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
@@ -71,16 +74,11 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
     out_res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
-            &*index,
-            part,
-            skip.cast(),
-            sq.cast(),
-            g,
-            no_nulls,
-            kind_out,
-            out_res,
-        )
+        let reader = sift_pg_col::host::types::PartReader::borrow(&*index, part)?;
+        let (skip, sq) = (&mut *skip.cast(), &*sq.cast());
+        *out_res =
+            crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(reader, skip, sq, g, no_nulls, kind_out)?;
+        Ok(())
     }
 }
 #[inline]
@@ -90,8 +88,11 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
     chunks: *const c_int,
     nc: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut bytes = 0u64;
-    unsafe { crate::f2::storage::granule::part::sift_r3_lazy_granule_load(rel, lg.cast(), chunks, nc, &mut bytes) }
+    unsafe {
+        let chunks = sift_pg_base::guard::opt_slice(chunks, nc.max(0) as usize);
+        crate::f2::storage::granule::part::sift_r3_lazy_granule_load(&*rel, &mut *lg.cast(), chunks)?;
+    }
+    Ok(())
 }
 #[inline]
 pub fn sift_f2d_part_dict_max(nn: u32) -> u32 {
@@ -133,14 +134,9 @@ pub unsafe fn sift_f2d_compact_release_part_try(
     nrel: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut nb = 0;
-        let mut exts = ptr::null_mut();
-        crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut exts)?;
-        if nb > 0 {
-            let appended = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext.cast(), nrel)
-                .map(|mut dst| dst.append_parts(exts.cast(), nb));
-            crate::c::sift_host_free(exts);
-            appended.transpose()?;
+        let exts = crate::f2::storage::part::base::api::open_part(part)?.blocks();
+        if let Some(mut dst) = sift_pg_core::sys::root::extent::ReleaseExtents::from_raw(rel_ext.cast(), nrel) {
+            dst.append(&exts)?;
         }
         Ok(())
     }
@@ -299,9 +295,8 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_h
                 continue;
             }
             let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cx);
-            let part = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
-                crate::f2::storage::part::base::sift_r3_part_open(rel, r.header_blk, r.meta_gen, 0, p, err)
-            })?;
+            let part =
+                crate::f2::storage::part::base::sift_r3_part_open(&*rel, r.header_blk, r.meta_gen, 0)?.into_raw();
             sift_pg_base::pg::error::check_interrupts()?;
             (*part).read_uncached = true;
             crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(

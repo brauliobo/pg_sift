@@ -22,7 +22,6 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_EXT_KEY_MARKS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::key_marks::reader::KeyMarks;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 pub(crate) struct ScratchCx {
@@ -210,14 +209,13 @@ unsafe fn load_part_marks(r: &mut CompactRanges, idx: usize) -> Result<(), sift_
             let res: Result<(), sift_host::SiftError> = (|| {
                 let sig = sift_rs_f2_part_key_sig(&*r.rel, crate::storage::part::base::api::open_part(part.cast())?)?;
                 if sig == r.key_sig {
-                    let (mut blob, mut len) = (ptr::null_mut(), 0u64);
-                    sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
-                        r.rel,
-                        part,
+                    let section = sift_f2d_part_read_sec_try(
+                        sift_pg_col::host::types::PartReader::borrow(&*r.rel, part)?,
                         SEC_KEY_MARKS,
-                        &mut len,
-                        &mut blob,
-                    ))?;
+                    )?;
+                    let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+                    let blob =
+                        section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
                     let ngranules = (*part).hdr().ngranules;
                     if !blob.is_null() {
                         let key = &*(&raw const r.keys).cast();
@@ -293,9 +291,8 @@ pub(crate) unsafe fn open_maint_part(
     part_id: u32,
 ) -> Result<*mut CSiftPart, sift_host::SiftError> {
     unsafe {
-        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |p, eb| {
-            crate::f2::storage::part::base::sift_r3_part_open(rel, d.header_blk, d.part_gen, part_id, p, eb)
-        })?;
+        let part =
+            crate::f2::storage::part::base::sift_r3_part_open(&*rel, d.header_blk, d.part_gen, part_id)?.into_raw();
         (*part).io_mode = SIFT_IOS_MAINT_SEQ;
         Ok(part)
     }
@@ -352,9 +349,8 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
             slot.header_blk = INVALID_BLOCK_NUMBER;
             slot.dv_blk = INVALID_BLOCK_NUMBER;
             let part = open_maint_part(rel, &d, part_id as u32)?;
-            let (mut nb, mut blocks) = (0, ptr::null_mut());
-            crate::f2::storage::part::base::api::sift_r3_part_blocks(part, &mut nb, &mut blocks)?;
-            sift_f2d_fsm_release_try(&*rel, opt_slice(blocks, nb.max(0) as usize))?;
+            let blocks = crate::f2::storage::part::base::api::open_part(part)?.blocks();
+            sift_f2d_fsm_release_try(&*rel, &blocks)?;
             sift_r3_dv_release(&*rel, &d)?;
         }
         Ok(())

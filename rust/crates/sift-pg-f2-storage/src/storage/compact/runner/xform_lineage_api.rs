@@ -1,7 +1,6 @@
 use crate::f2::consts::SIFT_CLNG_GRANULE_CONCAT;
 use crate::f2::storage::abi::base::sift_f2d_part_section;
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc, CSiftPartSpec};
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::compact::digest::sift_col_lineage_write_allowed;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::lineage::{sift_rs_lineage_dict_map, sift_rs_lineage_gmap_is_concat};
@@ -17,7 +16,7 @@ use crate::f2::storage::compact::xform::draft::{
 use crate::f2::storage::compact::xform::ops::{CSiftCompactLineageView, sift_rs_xform_source_gens};
 use crate::f2::storage::compact::xform::resolve::{sift_transform_resolve_preagg, sift_transform_resolve_preagg_desc};
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
-use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
+use crate::f2::storage::part::base::format_exports::sift_part_open;
 use crate::host::CSiftLineageFoldBuf;
 use crate::storage::compact::runner::xform_log_api::{
     sift_transform_encode_inline, sift_transform_read_root, sift_transform_root_free,
@@ -479,9 +478,7 @@ pub unsafe fn sift_transform_inline_ok(
         for i in 0..nold.max(0) as usize {
             let d = &*inputs.add(i * stride).cast::<CSiftPartDesc>();
             if d.header_blk != INVALID_BLOCK_NUMBER {
-                let p = pg_rs_call_out(rel.as_ptr(), ptr::null_mut(), |po, eb| {
-                    sift_r3_part_open(rel.as_ptr(), d.header_blk, d.part_gen, 0, po, eb)
-                });
+                let p = sift_part_open(rel.as_ptr(), d.header_blk, d.part_gen, 0);
                 if !sift_f2d_part_section(p, SEC_TRANSFORM_EVENT).is_null() {
                     return false;
                 }

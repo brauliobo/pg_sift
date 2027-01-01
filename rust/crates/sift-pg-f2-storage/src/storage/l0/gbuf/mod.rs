@@ -65,12 +65,10 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
         pcopy.read_page = core::ptr::null_mut();
         pcopy.read_page_mask = 0;
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::base::api::sift_r3_part_read_bytes(
-                rel.as_ptr(),
-                (&raw const pcopy),
+            crate::storage::part::base::api::open_part(&raw mut pcopy)?.read_bytes(
+                rel,
                 off,
-                len,
-                dst,
+                crate::guard::opt_slice_mut(dst, len as usize),
             )
         })
     }
@@ -89,15 +87,11 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
         let mut pcopy = *part;
         pcopy.read_page = core::ptr::null_mut();
         pcopy.read_page_mask = 0;
-        crate::f2::storage::part::base::api::sift_r3_part_read_ranges(
-            rel.as_ptr(),
-            (&raw const pcopy),
-            ranges,
-            nr,
-            dst.cast(),
-            mode,
-            err,
-        )
+        crate::guard::run_ffi(err, || {
+            let ranges = crate::guard::opt_slice(ranges, nr.max(0) as usize);
+            let part = crate::storage::part::base::api::open_part(&raw mut pcopy)?;
+            part.read_ranges(rel, ranges, crate::storage::part::base::api::ranges_dst(ranges, dst.cast()), mode)
+        })
     }
 }
 pub use crate::f2::storage::granule::core::sift_rs_granule_open_part as sift_r3_gb_granule_open_part_try;

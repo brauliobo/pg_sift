@@ -2,7 +2,6 @@ use crate::common::call_eb;
 use crate::consts::SEC_ZONES;
 pub(crate) use crate::leaf::ops::sift_f2e_pg_bms_is_member;
 use sift_f2_agg::bound_agg::{BoundAgg, DistSource};
-use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::host::GranuleOffer;
 pub mod bind;
 pub(crate) mod verify;
@@ -268,7 +267,13 @@ unsafe fn cached_part_zones(o: &GranuleOffer<'_>, phys: c_int) -> Result<*const 
         if slot.is_null() {
             let zones = call_eb(|eb| pg_mcxt_alloc(cx, bytes, 0, false, Some(eb)))?;
             let from = (column * bytes) as u64;
-            pg_try(|eb| sift_r3_part_read_section_bytes(o.rel(), part, section, from, bytes as u64, zones.cast(), eb))?;
+            sift_r3_part_read_section_bytes(
+                &*o.rel(),
+                sift_pg_col::host::types::OpenPart::borrow(part)?,
+                &*section,
+                from,
+                sift_pg_base::guard::opt_slice_mut(zones.cast(), bytes),
+            )?;
             *slot = zones;
         }
         Ok(slot.cast_const().cast())

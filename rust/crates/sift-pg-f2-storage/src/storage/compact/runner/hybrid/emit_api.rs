@@ -101,35 +101,19 @@ unsafe fn emit_subpart(
         let dom_part = h.in_parts[h.dp.dominant as usize].part.cast::<CSiftPart>();
         let mut len = 0u64;
         let schema = sift_part_read_section(h.rel.as_ptr(), dom_part, SEC_SCHEMA, &mut len);
-        sift_part_add_section(
-            secs.as_mut_ptr().cast(),
-            &mut nsec,
-            SEC_SCHEMA,
-            SIFT_SEC_FLAG_REQUIRED,
-            schema.cast(),
-            len,
-            false,
-        );
+        sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::from_bytes(SEC_SCHEMA, schema.cast(), len));
         let defaults = sift_part_read_section(h.rel.as_ptr(), dom_part, SEC_SCHEMA_DEFAULTS, &mut len);
         if !defaults.is_null() {
             sift_part_add_section(
-                secs.as_mut_ptr().cast(),
+                &mut secs,
                 &mut nsec,
-                SEC_SCHEMA_DEFAULTS,
-                0,
-                defaults.cast(),
-                len,
-                false,
+                CCrcSecInput::optional(SEC_SCHEMA_DEFAULTS, defaults.cast(), len),
             );
         }
         sift_part_add_section(
-            secs.as_mut_ptr().cast(),
+            &mut secs,
             &mut nsec,
-            SEC_GRANULE_DIR,
-            SIFT_SEC_FLAG_REQUIRED,
-            dir.cast(),
-            u64::from(ng) * size_of::<CGranuleDesc>() as u64,
-            false,
+            CCrcSecInput::from_bytes(SEC_GRANULE_DIR, dir.cast(), u64::from(ng) * size_of::<CGranuleDesc>() as u64),
         );
         let mut fill = HybFill {
             hx: h,
@@ -156,48 +140,32 @@ unsafe fn emit_subpart(
         nsec += 1;
         if dictsec.len > 0 {
             sift_part_add_section(
-                secs.as_mut_ptr().cast(),
+                &mut secs,
                 &mut nsec,
-                SEC_DICTS,
-                SIFT_SEC_FLAG_REQUIRED,
-                dictsec.data.cast(),
-                dictsec.len,
-                false,
+                CCrcSecInput::from_bytes(SEC_DICTS, dictsec.data.cast(), dictsec.len),
             );
         }
         let mut fmt21_flags = 0u32;
         if vers.len > 0 {
             sift_vers_v2_maybe_compact(allow_compact, (&raw mut vers).cast(), &mut fmt21_flags);
-            sift_part_add_section(
-                secs.as_mut_ptr().cast(),
-                &mut nsec,
-                SEC_VERS,
-                SIFT_SEC_FLAG_REQUIRED,
-                vers.data.cast(),
-                vers.len,
-                false,
-            );
+            sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::from_bytes(SEC_VERS, vers.data.cast(), vers.len));
         }
         for (tag, ptr, bytes) in
             [(SEC_TID_INDEX, tix.cast(), u64::from(ng) * 24), (SEC_TID_OFFSETS, tid_end.cast(), u64::from(ng) * 4)]
         {
-            sift_part_add_section(secs.as_mut_ptr().cast(), &mut nsec, tag, 0, ptr, bytes, false);
+            sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::optional(tag, ptr, bytes));
         }
         sift_part_add_section(
-            secs.as_mut_ptr().cast(),
+            &mut secs,
             &mut nsec,
-            SEC_ZONES,
-            0,
-            zones.cast(),
-            (nc as u64) * u64::from(ng) * 24,
-            false,
+            CCrcSecInput::optional(SEC_ZONES, zones.cast(), (nc as u64) * u64::from(ng) * 24),
         );
         let mut ext_flags = 0u8;
         if h.has_preagg {
             let mut pa_len = 0u64;
             let pa = sift_hybrid_splice_preagg(h, grans, dir, &mut pa_len);
             if !pa.is_null() {
-                sift_part_add_section(secs.as_mut_ptr().cast(), &mut nsec, SEC_PREAGG, 0, pa.cast(), pa_len, false);
+                sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::optional(SEC_PREAGG, pa.cast(), pa_len));
                 ext_flags |= SIFT_PART_EXT_PREAGG;
             }
         }
@@ -205,15 +173,7 @@ unsafe fn emit_subpart(
             let mut dlen = 0u64;
             let der = sift_hybrid_lookup_splice(h, grans, &mut dlen);
             if !der.is_null() {
-                sift_part_add_section(
-                    secs.as_mut_ptr().cast(),
-                    &mut nsec,
-                    SEC_DERIVED_LIST,
-                    0,
-                    der.cast(),
-                    dlen,
-                    false,
-                );
+                sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::optional(SEC_DERIVED_LIST, der.cast(), dlen));
             }
         }
         if h.has_tstride {
@@ -229,30 +189,13 @@ unsafe fn emit_subpart(
         if nrows <= u64::from(u32::MAX) && h.any_tid_hash {
             let mut hlen = 0u64;
             let hash = sift_hybrid_tid_hash_single_pass(h, grans, dir, nrows, &mut hlen);
-            sift_part_add_section(secs.as_mut_ptr().cast(), &mut nsec, SEC_TID_HASH, 0, hash.cast(), hlen, false);
+            sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::optional(SEC_TID_HASH, hash.cast(), hlen));
             ext_flags |= SIFT_PART_EXT_TID_HASH;
         }
-        if rz.len > 0 {
-            sift_part_add_section(
-                secs.as_mut_ptr().cast(),
-                &mut nsec,
-                SEC_RANGE_ZONES,
-                0,
-                rz.data.cast(),
-                rz.len,
-                false,
-            );
-        }
-        if excs.len > 0 {
-            sift_part_add_section(
-                secs.as_mut_ptr().cast(),
-                &mut nsec,
-                SEC_VARIANT_EXC,
-                0,
-                excs.data.cast(),
-                excs.len,
-                false,
-            );
+        for (tag, buf) in [(SEC_RANGE_ZONES, &rz), (SEC_VARIANT_EXC, &excs)] {
+            if buf.len > 0 {
+                sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::optional(tag, buf.data.cast(), buf.len));
+            }
         }
         let (mut sk_st, mut sk_bad) = (0, 0);
         let km_ncols = h.km.ncols;
@@ -291,13 +234,9 @@ unsafe fn emit_subpart(
         }
         if sift_hybrid_rebuild_point_dir(h, grans, nrows, gtotal, &mut pointsec) {
             sift_part_add_section(
-                secs.as_mut_ptr().cast(),
+                &mut secs,
                 &mut nsec,
-                SEC_POINT,
-                0,
-                pointsec.data.cast(),
-                pointsec.len,
-                false,
+                CCrcSecInput::optional(SEC_POINT, pointsec.data.cast(), pointsec.len),
             );
         }
         let gen_val = sift_manifest_new_gen(h.rel.as_ptr(), 1);
@@ -321,13 +260,9 @@ unsafe fn emit_subpart(
                     });
                 }
                 sift_part_add_section(
-                    secs.as_mut_ptr().cast(),
+                    &mut secs,
                     &mut nsec,
-                    SEC_TRANSFORM_EVENT,
-                    0,
-                    ev.cast(),
-                    ev_len,
-                    false,
+                    CCrcSecInput::optional(SEC_TRANSFORM_EVENT, ev.cast(), ev_len),
                 );
             }
         }
@@ -345,24 +280,16 @@ unsafe fn emit_subpart(
             };
             if !lin.is_null() && lin_len > 0 {
                 sift_part_add_section(
-                    secs.as_mut_ptr().cast(),
+                    &mut secs,
                     &mut nsec,
-                    SEC_COMPACT_LINEAGE,
-                    0,
-                    lin.cast(),
-                    lin_len,
-                    false,
+                    CCrcSecInput::optional(SEC_COMPACT_LINEAGE, lin.cast(), lin_len),
                 );
             }
             if !gs.is_null() && gs_len > 0 {
                 sift_part_add_section(
-                    secs.as_mut_ptr().cast(),
+                    &mut secs,
                     &mut nsec,
-                    SEC_GRANULE_STATE,
-                    0,
-                    gs.cast(),
-                    gs_len,
-                    false,
+                    CCrcSecInput::optional(SEC_GRANULE_STATE, gs.cast(), gs_len),
                 );
             }
         }

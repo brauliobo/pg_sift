@@ -101,7 +101,7 @@ pub fn part_add_tstride_section_impl(
         }
         sift_pg_base::host_result!(sift_r3_gpw_buf_pad8_try(&mut ts))?;
         sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut ts, opt_slice(tstride.data, tstride.len as usize)))?;
-        sift_part_add_section(secs.as_mut_ptr(), nsec, SEC_GRANULE_TSTRIDE, 0, ts.data.cast(), ts.len, false);
+        sift_part_add_section(secs, nsec, CSecInput::optional(SEC_GRANULE_TSTRIDE, ts.data.cast(), ts.len));
         Ok(())
     }
 }
@@ -120,7 +120,10 @@ pub(super) fn part_promos(rows: &CRows, dicts: &mut [*mut CR3DictEnc]) -> Result
                 let skip_dist = encoder.n <= SIFT_PAG_DIST_BM_BITS as u32
                     && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(decl.cast(), c as i32);
                 let skip_dim = (crate::host::bindings().preagg.sift_preagg_decl_dim)(decl.cast(), c as i32);
-                let skip_index = crate::f2::storage::part::skip_build::needs_dict_bitset(rows.skip_decl, c, encoder.n);
+                let skip_index = crate::f2::storage::part::skip_build::needs_dict_bitset(
+                    (!rows.skip_decl.is_null()).then(|| &*rows.skip_decl.add(c)),
+                    encoder.n,
+                );
                 if skip_dist || skip_dim || skip_index {
                     continue;
                 }
@@ -148,14 +151,14 @@ pub(super) fn part_promos(rows: &CRows, dicts: &mut [*mut CR3DictEnc]) -> Result
         Ok((pm, npromo))
     }
 }
-pub(super) fn write_rows_impl(
+pub unsafe fn sift_r3_part_write_rows(
     rel: &sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,
     tier: c_int,
     input: &CRows,
-    memory: *mut *mut sift_pg_col::host::types::CSiftPart,
+    memory: Option<&mut *mut sift_pg_col::host::types::CSiftPart>,
 ) -> Result<CPartDesc, SiftError> {
     unsafe {
         sift_r3_gpw_phase_visit(0);
@@ -164,12 +167,12 @@ pub(super) fn write_rows_impl(
         if n < 1 {
             return Err(invalid_err("sift: a part holds at least one row"));
         }
-        let w = part_rows_writer_open_impl(rel.as_ptr(), part_id, part_gen, level, tier)?;
-        let writer = &mut *w;
+        let mut w = part_rows_writer_open_impl(rel, part_id, part_gen, level, tier)?;
+        let writer = &mut *w.state;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(writer.cx.cast());
         let res = (|| -> Result<(), SiftError> {
             writer.single_rows = rows;
-            writer.single_memory = memory.cast();
+            writer.single_memory = memory.map_or(ptr::null_mut(), |slot| ptr::from_mut(slot).cast());
             let mut gcap: usize = 16;
             sift_pg_base::host_result!(sift_r3_gpw_buf_reserve_try(&mut writer.gstart_buf, (gcap as u64) * 4))?;
             writer.gstart = writer.gstart_buf.data.cast();
@@ -205,7 +208,7 @@ pub(super) fn write_rows_impl(
                     put_dicts(input, tier, opt_slice(dicts, count), &*codecs, &mut writer.dictsec)?;
                 }
             }
-            if summarize && memory.is_null() {
+            if summarize && writer.single_memory.is_null() {
                 let mut dl = ptr::null_mut();
                 sift_pg_base::host_result!(sift_r3_gpw_derived_begin_try(rel.as_ptr(), input.ncols, rows, &mut dl))?;
                 writer.dl = dl;
@@ -285,30 +288,9 @@ pub unsafe fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32
         if n > 0 { cf | SIFT_EXC_CLS_VALID } else { 0 }
     }
 }
-pub unsafe fn sift_part_add_section(
-    secs: *mut CSecInput,
-    n: *mut c_int,
-    tag: u16,
-    flags: u16,
-    data: *const u8,
-    len: u64,
-    inl: bool,
-) {
-    unsafe {
-        let idx = *n;
-        *n = idx + 1;
-        *secs.add(idx as usize) = CSecInput {
-            tag,
-            flags,
-            _pad0: 0,
-            data,
-            len,
-            inline_in_header: inl,
-            _pad1: [0; 7],
-            fill: None,
-            fill_arg: ptr::null_mut(),
-        };
-    }
+pub fn sift_part_add_section<T>(secs: &mut [T], n: &mut c_int, section: T) {
+    secs[*n as usize] = section;
+    *n += 1;
 }
 pub(crate) fn sift_r3_row_elems_fit(n: u64) -> Result<(), sift_host::SiftError> {
     row_elems_fit_impl(n)
@@ -317,21 +299,3 @@ pub use self::part_add_tstride_section_impl as sift_r3_part_add_tstride_section;
 pub(crate) use self::part_encode_schema_impl as sift_r3_part_encode_schema;
 pub(crate) use super::granule_summarize_impl as sift_r3_granule_summarize;
 pub use super::rows_granule_len_impl;
-#[derive(Debug)]
-pub struct SiftR3PartWriteRowsArgs {
-    pub rel: *mut sift_abi::HostRel,
-    pub part_id: u32,
-    pub part_gen: u64,
-    pub level: u16,
-    pub tier: c_int,
-    pub rows: *const c_void,
-    pub memory: *mut *mut c_void,
-    pub out: *mut CPartDesc,
-}
-pub unsafe fn sift_r3_part_write_rows(
-    SiftR3PartWriteRowsArgs { rel, part_id, part_gen, level, tier, rows, memory, out }: SiftR3PartWriteRowsArgs,
-) -> Result<(), sift_host::SiftError> {
-    let d = write_rows_impl(unsafe { &*rel }, part_id, part_gen, level, tier, unsafe { &*rows.cast() }, memory.cast())?;
-    unsafe { *out = d };
-    Ok(())
-}

@@ -114,20 +114,14 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
     tid: u64,
 ) -> Result<Vec<TidHashHitC>, sift_host::SiftError> {
     unsafe {
-        let mut hits: *mut TidHashHitC = ptr::null_mut();
-        let mut nhits: c_int = 0;
-        crate::f2::storage::part::tid::sift_rs_tid_hash_find(
+        let hits = crate::f2::storage::part::tid::sift_rs_tid_hash_find(
             rel,
-            pin.part_ptr(),
+            crate::storage::part::base::api::open_part(pin.part_ptr())?,
             pin.desc.nrows,
             tid,
-            (&raw mut pin.tid_hash).cast(),
-            (&raw mut hits).cast(),
-            &mut nhits,
+            Some(&mut *(&raw mut pin.tid_hash).cast()),
         )?;
-        let found = sift_pg_base::guard::opt_slice(hits, usize::try_from(nhits).unwrap_or(0)).to_vec();
-        sift_pg_base::guard::free_opt(hits);
-        Ok(found)
+        Ok(hits.iter().map(|h| TidHashHitC { row_idx: h.row_idx, granule_id: h.granule_id }).collect())
     }
 }
 pub(super) unsafe fn sift_f2s3_loc_tidx_try(

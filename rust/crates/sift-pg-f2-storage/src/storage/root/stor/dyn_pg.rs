@@ -278,16 +278,12 @@ impl<'a> DynColumns<'a> {
 
     fn ints(&self, col: c_int) -> Result<Vec<Option<i64>>, SiftError> {
         // SAFETY: the granule is open and both slices have a place for each value of the column.
-        self.values(col, 0, |out, nulls| unsafe {
-            sift_rs_granule_ints(&self.view, col, out.as_mut_ptr(), nulls.as_mut_ptr())
-        })
+        self.values(col, 0, |out, nulls| unsafe { sift_rs_granule_ints(&self.view, col, out, nulls) })
     }
 
     fn floats(&self, col: c_int) -> Result<Vec<Option<f64>>, SiftError> {
         // SAFETY: as in `ints`.
-        self.values(col, 0.0, |out, nulls| unsafe {
-            sift_rs_granule_f8(&self.view, col, out.as_mut_ptr(), nulls.as_mut_ptr())
-        })
+        self.values(col, 0.0, |out, nulls| unsafe { sift_rs_granule_f8(&self.view, col, out, nulls) })
     }
 
     fn strings(&self, col: c_int) -> Result<Vec<Option<&'a [u8]>>, SiftError> {
@@ -295,7 +291,7 @@ impl<'a> DynColumns<'a> {
         let mut cells = vec![CStrCell { p: ptr::null(), len: 0, isnull: true }; len];
         if len > 0 {
             // SAFETY: as in `ints`.
-            unsafe { sift_rs_granule_strs_range(&self.view, col, 0, len as c_int, true, cells.as_mut_ptr())? };
+            unsafe { sift_rs_granule_strs_range(&self.view, col, 0, len as c_int, true, &mut cells)? };
         }
         // SAFETY: a cell points into the granule or into `cx`; both live for `'a`.
         let bytes =
@@ -304,10 +300,10 @@ impl<'a> DynColumns<'a> {
     }
 
     fn tags(&self, col: c_int) -> Result<Vec<u8>, SiftError> {
-        let (mut tags, mut n) = (vec![0u8; self.len(col)?], 0);
+        let mut tags = vec![0u8; self.len(col)?];
         if !tags.is_empty() {
             // SAFETY: as in `ints`.
-            unsafe { sift_rs_granule_tags(&self.view, col, tags.as_mut_ptr(), &mut n)? };
+            unsafe { sift_rs_granule_tags(&self.view, col, &mut tags)? };
         }
         Ok(tags)
     }
@@ -500,18 +496,14 @@ pub unsafe fn dyn_add_granule(
     let mut columns = DynColumns { view: CGranuleView::new_zeroed(), cx };
     let nrows = usize::from(desc.nrows);
     unsafe {
-        let len = record.len() as u32;
         if let Some(dicts) = dicts {
-            sift_rs_granule_open_part(
-                rel.as_ptr(),
-                dicts.as_ptr(),
-                record.as_ptr().cast(),
-                len,
-                desc,
-                &mut columns.view,
+            columns.view = sift_rs_granule_open_part(
+                sift_pg_col::host::types::PartReader::borrow(rel, dicts.as_ptr())?,
+                record,
+                Some(desc),
             )?;
         } else {
-            sift_rs_granule_open(record.as_ptr().cast(), len, desc, &mut columns.view)?;
+            columns.view = sift_rs_granule_open(record, Some(desc))?;
         }
         if probe.is_index {
             add_index_rows(&columns, probe, nrows, rows)

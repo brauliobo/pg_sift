@@ -27,7 +27,7 @@ use crate::f2::storage::part::tid::sift_rs_tid_hash_check;
 use crate::f2::storage::root::entry::sift_rs_f2_check_section_sums;
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::{CSiftAuxPart, CSiftAuxSchema};
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -230,12 +230,14 @@ unsafe fn check_sections(
     granule_rows: &[u16],
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut dir = ptr::null_mut();
-        if part.hdr().ngranules > 0 {
-            crate::guard::call_host(|eb| {
-                read_exports::sift_r3_part_granule_dir(rel.as_ptr(), part.as_ptr(), &mut dir, eb)
-            })?;
-        }
+        let dir = if part.hdr().ngranules > 0 {
+            Some(read_exports::sift_r3_part_granule_dir(sift_pg_col::host::types::PartReader {
+                rel,
+                part: part.open(),
+            })?)
+        } else {
+            None
+        };
         let dict_n = read_exports::part_dict_strings(rel, part)?;
         read_exports::part_dicts_verify(rel, part)?;
         let mut km = CKeySpec::default();
@@ -243,7 +245,7 @@ unsafe fn check_sections(
         let ap = CSiftAuxPart {
             ngranules: part.hdr().ngranules,
             ncols: part.hdr().ncols,
-            dir: dir.cast(),
+            dir: dir.as_ref().map_or(ptr::null(), |d| d.as_ptr().cast()),
             km_spec: if has_km { (&raw const km).cast() } else { ptr::null() },
             dict_n,
             nderived: 0,
@@ -273,7 +275,7 @@ unsafe fn check_sections(
             }
         }
         if has_sec(SEC_SKIP_INDEX) {
-            sift_rs_skip_check(rel, part.as_ptr())?;
+            sift_rs_skip_check(sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?)?;
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER {
             let (mut dv_len, mut dv_out) = (0u32, ptr::null_mut());
@@ -288,7 +290,7 @@ unsafe fn check_sections(
             })()?;
         }
         if has_sec(SEC_TID_HASH) {
-            sift_rs_tid_hash_check(rel, part.as_ptr(), part.hdr().nrows)?;
+            sift_rs_tid_hash_check(rel, part, part.hdr().nrows)?;
         }
         if has_sec(SEC_ROW_PACK) {
             crate::host::row_pack_check_rs(rel, &*part.as_ptr().cast(), part.hdr().nrows)?;
@@ -382,7 +384,7 @@ pub(crate) unsafe fn check_part_impl(
                 let nr = usize::from(gd.nrows);
                 tids.resize(nr, 0);
                 use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_tids_head};
-                sift_rs_granule_tids_head(&gv, c_int::from(gd.nrows), tids.as_mut_ptr())?;
+                sift_rs_granule_tids_head(&gv, &mut tids)?;
                 check_chunks(&mut cc, &gv, g)?;
                 contents.check(&gv, g, gd.nrows)?;
                 let mut val_slices = [&[][..]; SIFT_KEY_ORDER_MAX];
@@ -391,7 +393,7 @@ pub(crate) unsafe fn check_part_impl(
                     let col = i32::from(*spec.sort_cols.add(k));
                     ints.resize(nr, 0);
                     nulls.resize(nr, false);
-                    sift_rs_granule_ints(&gv, col, ints.as_mut_ptr(), nulls.as_mut_ptr())?;
+                    sift_rs_granule_ints(&gv, col, ints.as_mut_slice(), nulls.as_mut_slice())?;
                     val_slices[k] = ints.as_slice();
                     null_slices[k] = nulls.as_slice();
                 }

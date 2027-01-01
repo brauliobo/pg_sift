@@ -260,14 +260,8 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                         (og.tids, false)
                     } else {
                         let hin = &cins[usize::from(og.src_part)];
-                        let mut tp = ptr::null_mut();
-                        sift_pg_base::host_result!(sift_f2d_part_read_tids_try(
-                            h.rel.as_ptr(),
-                            hin.part,
-                            hin.dir,
-                            og.src_g,
-                            &mut tp
-                        ))?;
+                        let reader = sift_pg_col::host::types::GranuleReader::borrow(h.rel, hin.part, hin.dir)?;
+                        let tp = sift_f2d_part_read_tids_try(reader, og.src_g)?.into_raw().cast();
                         (tp, true)
                     };
                     sift_tid_hash_build_add(&mut b, tids, u32::from(cdir[g].nrows));

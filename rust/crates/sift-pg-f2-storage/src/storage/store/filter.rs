@@ -28,7 +28,9 @@ pub(super) unsafe fn prepare_fsst(pred: &CColPred, dict: &CSiftPartDict) -> Resu
     unsafe {
         pg_try(move || {
             sift_pg_col::gran::tramps::gran_result_out(None, core::ptr::null_mut(), |out| {
-                *out = crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(dict.fsst, &*pred.cast())?.cast();
+                *out =
+                    crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(&*dict.fsst.cast(), &*pred.cast())?
+                        .cast();
                 Ok(())
             })
         })

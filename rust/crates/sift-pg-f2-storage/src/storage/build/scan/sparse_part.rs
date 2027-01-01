@@ -70,14 +70,13 @@ fn point_zone(
     }
     let off = ((col as u64) * u64::from(hdr.ngranules) + u64::from(g)) * size_of::<SiftZone>() as u64;
     unsafe {
-        sift_pg_base::host_result!(sift_r3_part_read_section_bytes(
-            rel.as_ptr(),
-            part,
-            zs,
+        sift_r3_part_read_section_bytes(
+            rel,
+            sift_pg_col::host::types::OpenPart::borrow(part)?,
+            &*zs,
             off,
-            size_of::<SiftZone>() as u64,
-            core::ptr::from_mut(out).cast()
-        ))?;
+            sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(out).cast(), size_of::<SiftZone>()),
+        )?;
     }
     Ok(true)
 }
@@ -97,8 +96,10 @@ fn ensure_exc<'a>(
         return Ok(());
     }
     unsafe {
-        let (mut len, mut raw) = (0u64, ptr::null_mut());
-        sift_pg_base::host_result!(sift_r3_part_read_section(rel.as_ptr(), part, SEC_VARIANT_EXC, &mut len, &mut raw))?;
+        let section =
+            sift_r3_part_read_section(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_VARIANT_EXC)?;
+        let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        let raw = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
         let mut nexc = if raw.is_null() { 0 } else { (len as usize / size_of::<CVariantExcSummary>()) as i32 };
         let entries = sift_pg_base::guard::opt_slice(raw.cast(), nexc as usize);
         let ptr = sift_cdi_map_exceptions(s, cd_map, schema, entries, &mut nexc);
@@ -364,14 +365,16 @@ pub(crate) fn sparse_part_scan_impl(
             if let Some(ts) = ts
                 && ts.len == u64::from(part.hdr().ngranules) * size_of::<CTidIndexEntry>() as u64
             {
-                sift_pg_base::host_result!(sift_r3_part_read_section_bytes(
-                    rel.as_ptr(),
-                    part,
-                    ts,
+                sift_r3_part_read_section_bytes(
+                    rel,
+                    sift_pg_col::host::types::OpenPart::borrow(part)?,
+                    &*ts,
                     u64::from(g) * size_of::<CTidIndexEntry>() as u64,
-                    size_of::<CTidIndexEntry>() as u64,
-                    (&raw mut tix[i]).cast()
-                ))?;
+                    sift_pg_base::guard::opt_slice_mut(
+                        (&raw mut tix[i]).cast(),
+                        (size_of::<CTidIndexEntry>()) as usize,
+                    ),
+                )?;
                 has_tix[i] = true;
                 let remaps = sift_cdi_map_remaps(cd_map, g);
                 if (crate::host::bindings().agg.sift_f2_bridge_granule_excluded)(

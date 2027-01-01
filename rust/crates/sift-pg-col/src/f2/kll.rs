@@ -194,18 +194,13 @@ pub unsafe fn sift_f2_kll_add_granule(
                 let float = *kind as u32 == SIFT_CELL_F8;
                 if float {
                     crate::host::f2_part::sift_rs_granule_f8(
-                        view,
+                        &*view,
                         col.into(),
-                        values.as_mut_ptr().cast(),
-                        nulls.as_mut_ptr(),
+                        sift_pg_base::guard::opt_slice_mut(values.as_mut_ptr().cast(), values.len()),
+                        &mut nulls,
                     )?;
                 } else {
-                    crate::host::f2_part::sift_rs_granule_ints(
-                        view,
-                        col.into(),
-                        values.as_mut_ptr(),
-                        nulls.as_mut_ptr(),
-                    )?;
+                    crate::host::f2_part::sift_rs_granule_ints(&*view, col.into(), &mut values, &mut nulls)?;
                 }
                 let scale = scales.get(idx).copied().unwrap_or(0);
                 let present = present_values(&values[..nrows], &nulls).copied();
@@ -242,35 +237,25 @@ pub fn sift_rs_f2_kll_add_section(build: &mut CSiftF2KllBuild<'_>) -> Option<CSe
 }
 /// The current context must stay live until the returned section is dropped.
 pub unsafe fn sift_rs_f2_kll_load<'a>(
-    rel: &HostRel,
+    rel: &'a HostRel,
     part: &'a CSiftPart,
 ) -> Result<Option<PgSlice<'a, u8>>, SiftError> {
     if part.secdir().binary_search_by_key(&0x020C, |e| e.tag).is_err() {
         return Ok(None);
     }
     let part_gen = part.hdr().part_gen;
-    let (len, out_ptr) = sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(len_out, ptr_out), err| unsafe {
-        crate::host::f2_part::sift_r3_part_read_section(
-            rel.as_ptr(),
-            ptr::from_ref(part).cast(),
-            0x020C,
-            len_out,
-            ptr_out,
-            err,
-        )
-    })?;
-    if let Ok(len) = u32::try_from(len) {
-        // The section reader transfers a fresh palloc chunk.
-        let section = unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(out_ptr.cast(), len as usize)) };
-        if section.as_deref().is_some_and(|bytes| sec_check(bytes).is_ok()) {
-            return Ok(section);
+    if let Some(section) = unsafe {
+        crate::host::f2_part::sift_r3_part_read_section(crate::host::types::PartReader::borrow(rel, part)?, 0x020C)
+    }? {
+        if sec_check(&section).is_ok() {
+            return Ok(Some(section));
         }
     }
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_r3_kll_damage_data(rel, part_gen, &mut eb) };
     Err(sift_pg_base::guard::err_from_buf(st, &eb))
 }
-pub unsafe fn sift_f2_kll_load<'a>(rel: &HostRel, part: &'a CSiftPart) -> Option<PgSlice<'a, u8>> {
+pub unsafe fn sift_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Option<PgSlice<'a, u8>> {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |section| {
             *section = sift_rs_f2_kll_load(rel, part)?;

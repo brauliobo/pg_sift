@@ -197,7 +197,10 @@ pub(super) unsafe fn dict_dense(
             let dc: &CR3DictPredCache = if use_part {
                 &*cp.part
             } else {
-                own = dict_pred_prepare_impl(&*cp.pred, d.n, d.off, d.bytes)?;
+                own = dict_pred_prepare_impl(
+                    &*cp.pred,
+                    sift_pg_col::host::types::part::StrDict::borrow(d.n, d.off, d.bytes),
+                )?;
                 &*own
             };
             let nn = c.nnonnull as u32;

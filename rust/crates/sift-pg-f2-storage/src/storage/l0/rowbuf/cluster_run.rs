@@ -191,14 +191,14 @@ fn granule_key_range_impl(spec: &CSiftPartSpec, v: &CGranuleView, out: &mut CGra
         out.hi.fill(0);
         out.phi.fill(0);
         let mut tids = vec![0u64; n.max(1)];
-        sift_rs_granule_tids_head(v, n as i32, tids.as_mut_ptr())?;
+        sift_rs_granule_tids_head(v, &mut tids[..n])?;
         let mut ints: [Vec<i64>; SIFT_KEY_ORDER_MAX] = Default::default();
         let mut nulls: [Vec<bool>; SIFT_KEY_ORDER_MAX] = Default::default();
         for k in 0..nint {
             let mut iv = vec![0i64; n.max(1)];
             let mut nv = vec![false; n.max(1)];
             let col = i32::from(*spec.sort_cols.add(k));
-            (|| sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr()))()?;
+            (|| sift_rs_granule_ints(&*v, col, &mut iv, &mut nv))()?;
             ints[k] = iv;
             nulls[k] = nv;
         }

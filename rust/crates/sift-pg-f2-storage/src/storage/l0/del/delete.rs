@@ -169,26 +169,23 @@ struct HashMatchCtx<'a> {
     hits: Vec<(u32, u32, u16)>,
     cap: usize,
 }
-unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
-    sift_pg_base::ffi_catch_keep!((), {
-        unsafe {
-            let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
-            if ctx.target.superseded(g, row, ctx.cur_tid) || ctx.target.dead(g, row) {
-                return;
-            }
-            for &idx in ctx.o.ord[ctx.cur_ord..].iter().take_while(|&&idx| ctx.o.recs[idx as usize].tid == ctx.cur_tid)
-            {
-                let i = idx as usize;
-                if !ctx.done[i] {
-                    ctx.done[i] = true;
-                    if ctx.hits.len() < ctx.cap {
-                        ctx.hits.push((g, i as u32, row));
-                    }
-                    break;
+impl HashMatchCtx<'_> {
+    fn matched(&mut self, g: u32, row: u16) {
+        if self.target.superseded(g, row, self.cur_tid) || self.target.dead(g, row) {
+            return;
+        }
+        for &idx in self.o.ord[self.cur_ord..].iter().take_while(|&&idx| self.o.recs[idx as usize].tid == self.cur_tid)
+        {
+            let i = idx as usize;
+            if !self.done[i] {
+                self.done[i] = true;
+                if self.hits.len() < self.cap {
+                    self.hits.push((g, i as u32, row));
                 }
+                break;
             }
         }
-    })
+    }
 }
 
 fn locate_via_tid_hash(
@@ -237,13 +234,12 @@ fn locate_via_tid_hash(
             return Ok(false);
         }
         let mut hdr = CTidHashHdr::default();
-        crate::f2::storage::part::base::api::part_read_section_bytes(
-            rel.as_ptr(),
-            part,
-            se.cast(),
+        crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
+            rel,
+            sift_pg_col::host::types::OpenPart::borrow(part)?,
+            &*se.cast(),
             0,
-            hsz,
-            (&raw mut hdr).cast(),
+            sift_pg_base::guard::opt_slice_mut((&raw mut hdr).cast(), (hsz) as usize),
         )?;
         if hdr.magic != SIFT_TID_HASH_MAGIC
             || (hdr.nrows as u64) != nrows
@@ -282,13 +278,12 @@ fn locate_via_tid_hash(
             ctx.cur_tid = o.recs[o.ord[ord_idx] as usize].tid;
             crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
                 rel,
-                part,
-                dir.as_ptr(),
+                crate::storage::part::base::api::open_part(part)?,
+                dir,
                 nrows,
                 ctx.cur_tid,
                 &mut probe,
-                hash_match_cb,
-                ptr::from_mut(&mut ctx).cast(),
+                |g, row| ctx.matched(g, row),
             )
         });
         if !probe.tids.is_null() {
@@ -355,10 +350,10 @@ fn locate_ordered_impl(
             return Ok(());
         }
         let ng = dir.len();
-        let mut len = 0u64;
-        let sec_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_del_part_read_sec_try(rel.as_ptr(), part, SEC_TID_INDEX, &mut len, output, eb)
-        })?;
+        let section =
+            sift_r3_del_part_read_sec_try(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_TID_INDEX)?;
+        let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        let sec_ptr = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
         if sec_ptr.is_null() || len != (ng as u64) * (core::mem::size_of::<CTidIndexEntry>() as u64) {
             return Err(corrupt_err("The part has no usable TID index.".to_string()));
         }
@@ -380,12 +375,12 @@ fn locate_ordered_impl(
             if from == to {
                 continue;
             }
-            let nrows = usize::from(dir[g].nrows);
-            let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_del_part_read_tids_try(rel.as_ptr(), part, dir.as_ptr(), g as u32, output, eb)
-            })?;
-            mark_granule(target, g as u32, sift_pg_base::guard::opt_slice(tids, nrows), cs, done, mk, &mut hits);
-            scope_free(tids);
+            let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
+            let tids = sift_r3_del_part_read_tids_try(
+                sift_pg_col::host::types::GranuleReader { reader, dir: &dir },
+                g as u32,
+            )?;
+            mark_granule(target, g as u32, &tids, cs, done, mk, &mut hits);
         }
         Ok(())
     }

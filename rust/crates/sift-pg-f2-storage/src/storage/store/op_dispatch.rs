@@ -349,7 +349,7 @@ pub(super) unsafe fn open_reader(
             );
             let v = sift_granule_open_part(rel, part, rec_ptr.cast(), data_len, desc_ptr);
             sift_pg_col::gran::tramps::gran_result(None, || {
-                crate::storage::granule::core::ext::sift_rs_exc_reader_open(&v, col as c_int, reader_ptr.cast())
+                crate::storage::granule::core::ext::sift_rs_exc_reader_open(&v, col as c_int, &mut *reader_ptr.cast())
             });
         })
     }
@@ -400,7 +400,7 @@ pub(super) unsafe fn close_reader(reader: &mut CExcReader) -> Result<(), SiftErr
     let reader = ptr::from_mut(reader);
     unsafe {
         pg_try(move || {
-            crate::f2::storage::granule::core::sift_exc_reader_close(reader.cast());
+            crate::f2::storage::granule::core::sift_exc_reader_close(&mut *reader.cast());
         })
     }
 }

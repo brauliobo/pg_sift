@@ -9,13 +9,12 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostRel;
-pub use sift_f2_manifest::manifest_col_vac_sparse_records::CSiftTidHashHdr;
 use sift_f2_manifest::manifest_col_vac_sparse_records::{
     CSiftTidHashSlotV2, CSiftTidHashSlotV3, SIFT_SPARSE_DENSITY_WARMUP, SIFT_SPARSE_DIRTY_SHARE,
     SIFT_SPARSE_HASH_BATCH, SIFT_SPARSE_SLOT_WINDOW, SIFT_SPARSE_VACUUM_BLOCKS,
 };
+pub use sift_f2_part::tid::TidHashHdr as CSiftTidHashHdr;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 use sift_pg_base::pg::xact;
 use sift_pg_base::pg::{McxtOps as _, McxtRef};
@@ -49,11 +48,10 @@ unsafe fn vac_open_part_masks(
     unsafe {
         if (*part_p).is_null() {
             let pid = (*e.cast::<CSiftPartitionEntry>()).part_id as u32;
-            host_result!(sift_r3_part_open_desc(rel.as_ptr(), d.cast(), pid, part_p))?;
-            *dir_p = sift_pg_base::guard::host_out(ptr::null_mut(), |gdir, err| {
-                sift_r3_part_granule_dir(rel.as_ptr(), (*part_p).cast_const(), gdir, err)
-            })?
-            .cast();
+            *part_p = sift_r3_part_open_desc(rel, &*d.cast(), pid)?.into_raw();
+            *dir_p = sift_r3_part_granule_dir(sift_pg_col::host::types::PartReader::borrow(rel, *part_p)?)?
+                .into_raw()
+                .cast();
         }
         let ng = (*(*part_p)).hdr().ngranules;
         let mut masks = ptr::null_mut();
@@ -78,14 +76,14 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
     out_se_off: &mut u64,
     out_se_flags: &mut u32,
     out_inline_payload: &mut *const u8,
-    out_hdr: *mut CSiftTidHashHdr,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<CSiftTidHashHdr, sift_host::SiftError> {
     unsafe {
-        let se = crate::f2::storage::part::base::api::sift_part_section(part, 0x0103);
-        let p = &*part;
+        let section =
+            crate::storage::part::base::api::section_of(crate::storage::part::base::api::open_part(part)?, 0x0103)?;
+        let se = section.entry();
         (*out_se_off, *out_se_flags, *out_inline_payload) =
-            ((*se).off, u32::from((*se).flags), p.inline_payload_ptr().cast());
-        crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(rel, part, se, nrows, out_hdr.cast())
+            (se.off, u32::from(se.flags), (*part).inline_payload_ptr().cast());
+        crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(rel, section, nrows)
     }
 }
 unsafe fn sift_r3_vac_part_read_ranges_try(
@@ -95,17 +93,11 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
     n: c_int,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::f2::storage::part::base::api::sift_r3_part_read_ranges(
-            rel.as_ptr(),
-            part,
-            ranges.cast(),
-            n,
-            dst.cast(),
-            1,
-            err,
-        )
-    })
+    unsafe {
+        let part = crate::storage::part::base::api::open_part(part)?;
+        let ranges = crate::guard::opt_slice(ranges.cast(), n.max(0) as usize);
+        part.read_ranges(rel, ranges, crate::storage::part::base::api::ranges_dst(ranges, dst.cast()), 1)
+    }
 }
 use crate::f2::storage::root::stor::{sift_r3_vac_record_tid_try, sift_r3_vac_scan_block_cb_try};
 use crate::storage::root::HostCallback;
@@ -366,8 +358,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
         let desc = &*d.cast::<CPartDesc>();
         let (part_gen, nrows) = (desc.part_gen, desc.nrows);
         let (mut se_off, mut se_flags, mut inline_payload) = (0u64, 0u32, ptr::null());
-        let mut hdr = CSiftTidHashHdr { magic: 0, version: 0, flags: 0, log2_buckets: 0, nrows: 0 };
-        sift_r3_vac_tid_hash_setup_try(rel, part, nrows, &mut se_off, &mut se_flags, &mut inline_payload, &mut hdr)?;
+        let hdr = sift_r3_vac_tid_hash_setup_try(rel, part, nrows, &mut se_off, &mut se_flags, &mut inline_payload)?;
         let ngranules = (*part).hdr().ngranules;
         let slot_bytes: u64 = if hdr.version == SIFT_TID_HASH_VER_V3 {
             size_of::<CSiftTidHashSlotV3>() as u64
@@ -529,29 +520,21 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                 vfy.sort_unstable();
                 for grp in vfy.chunk_by(|a, b| a.0 == b.0) {
                     let g = grp[0].0;
-                    let gtids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
-                            rel.as_ptr(),
-                            part,
-                            dir.cast(),
-                            g,
-                            output,
-                            eb,
-                        )
-                    })?;
+                    let reader = sift_pg_col::host::types::GranuleReader::borrow(rel, part, dir.cast())?;
+                    let gtids = crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(reader, g)?;
                     let mut rec_err: Option<SiftError> = None;
                     for (j, &(_, row, tid)) in grp.iter().enumerate() {
                         if j > 0 && tid == grp[j - 1].2 && row == grp[j - 1].1 {
                             continue;
                         }
-                        if *gtids.add(row as usize) == tid {
+                        if gtids[row as usize] == tid {
                             if let Err(e) = sift_r3_vac_record_tid_try(HostCallback::from_raw(record, arg), tid) {
                                 rec_err = Some(e);
                                 break;
                             }
                         }
                     }
-                    sift_r3_pfree(gtids);
+
                     if let Some(e) = rec_err {
                         return Err(e);
                     }

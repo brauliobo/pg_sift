@@ -3,13 +3,13 @@ fn chunk_outside(col: c_int) -> SiftError {
     corrupt_err(format!("Chunk {} of a granule lies outside it.", col + 1))
 }
 /// The rows of the granule in which the column has a value, into `rows`; one more than its length when they do not fit.
-fn read_nonnull_rows(
-    rel: &HostRel,
-    part: PartViewRef<'_>,
+pub fn sift_r3_part_read_nonnull_rows(
+    reader: PartReader<'_>,
     gd: &CGranuleDesc,
     col: c_int,
     rows: &mut [u16],
 ) -> Result<u16, SiftError> {
+    let (rel, part) = (reader.rel, PartViewRef::from(reader.part));
     let Some(sec) = granule_section(part, gd).filter(|_| (0..c_int::from(part.ncols())).contains(&col)) else {
         return Err(corrupt_err(format!("Column {col} of a granule is outside the part.")));
     };
@@ -47,21 +47,6 @@ fn read_nonnull_rows(
     let mut bytes = vec![0u8; (vlen as usize).max(1)];
     part.read_bytes(rel, base + u64::from(r.off), &mut bytes[..vlen as usize])?;
     chunk_nonnull_rows_impl(&r, &bytes[..vlen as usize], nrows, rows)
-}
-pub unsafe fn sift_r3_part_read_nonnull_rows(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    gdesc: *const CGranuleDesc,
-    col: c_int,
-    out_rows: *mut u16,
-    cap: u16,
-    out: *mut u16,
-) -> Result<(), SiftError> {
-    unsafe {
-        let rows = opt_slice_mut(out_rows, usize::from(cap));
-        *out = read_nonnull_rows(&*rel, open_part(part)?, &*gdesc, col, rows)?;
-    }
-    Ok(())
 }
 /// How many versions the section stores before each granule, and in total.
 fn vers_base<'a>(part: PartViewRef<'a>, dir: &[CGranuleDesc]) -> Result<&'a [u64], SiftError> {
@@ -188,20 +173,13 @@ fn read_vers(
     }
     sec.read_records(rel, before * 8, usize::from(gd.nrows)).map(Some)
 }
-/// `dir` holds the descriptors of all granules of the part.
-pub unsafe fn sift_r3_part_read_vers(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    dir: *const CGranuleDesc,
+/// `dir` holds the descriptors of all granules of the part; `None` when all rows of the granule are frozen.
+pub fn sift_r3_part_read_vers<'a>(
+    reader: PartReader<'a>,
+    dir: &[CGranuleDesc],
     g: u32,
-    out: *mut *mut CRowVer,
-) -> Result<(), SiftError> {
-    unsafe {
-        let part = open_part(part)?;
-        let vers = read_vers(&*rel, part, opt_slice(dir, part.ngranules() as usize), g)?;
-        *out = vers.map(|rows| scope_records(&rows)).transpose()?.map_or(ptr::null_mut(), |rows| rows.cast());
-    }
-    Ok(())
+) -> Result<Option<PgSlice<'a, CRowVer>>, SiftError> {
+    read_vers(reader.rel, reader.part.into(), dir, g)?.map(|rows| scope_records(&rows)).transpose()
 }
 fn strides<'a>(rel: &HostRel, sec: PartSection<'a>) -> Result<Strides<'a>, SiftError> {
     let kept = &part_aux(sec.part())?.strides;
@@ -242,19 +220,10 @@ fn read_tstride(rel: &HostRel, part: PartViewRef<'_>, g: u32) -> Result<Option<V
         None => sec.read_records(rel, strides.data + u64::from(from) * 16, (to - from) as usize).map(Some),
     }
 }
-/// `n_out` is set only when the part has time strides.
-pub unsafe fn sift_r3_part_read_tstride(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
+/// `None` when the part has no time strides.
+pub fn sift_r3_part_read_tstride<'a>(
+    reader: PartReader<'a>,
     g: u32,
-    n_out: *mut c_int,
-    out: *mut *mut CTimeStride,
-) -> Result<(), SiftError> {
-    unsafe {
-        *out = ptr::null_mut();
-        if let Some(strides) = read_tstride(&*rel, open_part(part)?, g)? {
-            (*n_out, *out) = (strides.len() as c_int, scope_records(&strides)?.cast());
-        }
-    }
-    Ok(())
+) -> Result<Option<PgSlice<'a, CTimeStride>>, SiftError> {
+    read_tstride(reader.rel, reader.part.into(), g)?.map(|strides| scope_records(&strides)).transpose()
 }

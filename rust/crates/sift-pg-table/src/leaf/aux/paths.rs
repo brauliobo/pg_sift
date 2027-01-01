@@ -199,9 +199,8 @@ pub unsafe fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool,
                 }
                 let tmp = PgMemCtx::growing(&*cur, c"sift table path parts check")?;
                 let ready = tmp.mcxt().switch(|| -> Result<bool, SiftError> {
-                    let mut part = ptr::null_mut();
-                    sift_r3_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), pid, &mut part)?;
-                    let Some(map) = ddl_build_col_map_try(store, rel, &*part, tmp.mcxt())? else { return Ok(true) };
+                    let part = sift_r3_part_open_desc(rel, *ptr::from_ref(d).cast(), pid)?;
+                    let Some(map) = ddl_build_col_map_try(store, rel, &part, tmp.mcxt())? else { return Ok(true) };
                     let m = &*map.as_ptr();
                     Ok(!paths_missing(store, opt_slice(m.phys_col, usize::from(m.cur_ncols))))
                 })?;

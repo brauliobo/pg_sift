@@ -2,7 +2,7 @@ use crate::f2::storage::abi::base::{
     CColDef, CDvGran, CDvXmaxEntry, CGranuleDesc, CPartDesc, pg_alloc, sift_f2d_alloc_huge, sift_f2d_format_version,
     sift_f2d_meta_upgrade_minor_try, sift_f2d_snap_info,
 };
-use crate::f2::storage::abi::granule::{CExcReader, CGranuleView};
+use crate::f2::storage::abi::granule::CExcReader;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -118,23 +118,18 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
         want[col as usize] = true;
         let rec = sift_f2d_alloc_huge(None, (*gd).data_len as usize, false)?;
         let _rec_guard = crate::f2::storage::common::PgFreePtr(rec.cast());
-        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
-            rel.as_ptr(),
-            part,
+            sift_pg_col::host::types::PartReader::borrow(rel, part)?,
             g,
-            want.as_ptr(),
-            gd,
-            rec.cast(),
+            Some(&want[..usize::from(p.hdr().ncols)]),
+            &*gd,
+            sift_pg_base::guard::opt_slice_mut(rec.cast(), (*gd).data_len as usize),
         )?;
-        crate::f2::storage::granule::core::sift_rs_granule_open_part(
-            rel.as_ptr(),
-            part,
-            rec.cast(),
-            (*gd).data_len,
-            gd,
-            &mut v,
+        let v = crate::f2::storage::granule::core::sift_rs_granule_open_part(
+            sift_pg_col::host::types::PartReader::borrow(rel, part)?,
+            sift_pg_base::guard::opt_slice(rec.cast::<u8>(), (*gd).data_len as usize),
+            gd.as_ref(),
         )?;
         crate::f2::storage::granule::core::sift_rs_exc_reader_open(&v, col, &mut er)?;
         let mut mask = 0u16;
@@ -332,7 +327,13 @@ pub unsafe fn sift_f2d_granule_point_ints_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::core::sift_rs_granule_point_ints(v.cast(), col, rows, n, vals, isnull)
+            crate::f2::storage::granule::core::sift_rs_granule_point_ints(
+                &*v.cast(),
+                col,
+                sift_pg_base::guard::opt_slice(rows, usize::from(n)),
+                sift_pg_base::guard::opt_slice_mut(vals, usize::from(n)),
+                sift_pg_base::guard::opt_slice_mut(isnull, usize::from(n)),
+            )
         })
     }
 }
@@ -347,7 +348,12 @@ pub unsafe fn sift_f2d_granule_point_strs_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::codes::sift_rs_granule_point_strs(v.cast(), col, rows, n, cells.cast())
+            crate::f2::storage::granule::codes::sift_rs_granule_point_strs(
+                &*v.cast(),
+                col,
+                sift_pg_base::guard::opt_slice(rows, usize::from(n)),
+                sift_pg_base::guard::opt_slice_mut(cells.cast(), usize::from(n)),
+            )
         })
     }
 }
@@ -470,24 +476,19 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
         const SIFT_COL_CMP_EXT_MIN: i32 = 100;
         *none_out = false;
         let p = &*pred;
-        let d = sift_pg_base::guard::host_out(ptr::null(), |out, err| {
-            crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
-                index.as_ptr(),
-                part,
-                p.col,
-                SIFT_DICT_KIND_STR,
-                out,
-                err,
-            )
-        })?;
-        if d.is_null()
-            || p.op >= SIFT_COL_CMP_EXT_MIN
-            || (crate::host::bindings().agg.sift_f2_collation_undecided)(pred.cast())
-        {
+        let d = crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
+            sift_pg_col::host::types::PartReader::borrow(index, part)?,
+            p.col,
+            SIFT_DICT_KIND_STR,
+        )?;
+        if p.op >= SIFT_COL_CMP_EXT_MIN || (crate::host::bindings().agg.sift_f2_collation_undecided)(pred.cast()) {
             return Ok(());
         }
-        let dr = &*d;
-        let dc = crate::f2::storage::granule::filter::dict_pred_prepare_impl(&*pred, dr.n, dr.off, dr.bytes)?;
+        let Some(dr) = d else { return Ok(()) };
+        let dc = crate::f2::storage::granule::filter::dict_pred_prepare_impl(
+            &*pred,
+            sift_pg_col::host::types::part::StrDict::borrow(dr.n, dr.off, dr.bytes),
+        )?;
         if !dc.is_null() {
             let dcr = &*dc;
             *none_out = dcr.n_matches + dcr.n_maybe == 0;

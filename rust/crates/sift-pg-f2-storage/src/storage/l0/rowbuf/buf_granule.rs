@@ -92,7 +92,7 @@ struct GranuleReader<'a> {
 impl GranuleReader<'_> {
     /// Values `at` of column `c` of `rb`, at place `pc` in the part. The texts live in the current context.
     fn decode(&self, rb: &CRowBuf, c: usize, pc: c_int, at: &Range<usize>) -> Result<DecodedCol, SiftError> {
-        let (v, mut len, mut ntags) = (self.view.as_raw(), 0, 0);
+        let (v, mut len) = (self.view.as_raw(), 0);
         // SAFETY: each array has room for all values of the column, and that of the texts for those of `at`.
         unsafe {
             sift_rs_granule_chunk_len(v, pc, &mut len)?;
@@ -105,10 +105,10 @@ impl GranuleReader<'_> {
                 texts: Vec::new(),
             };
             let no_text = CStrCell { p: ptr::null(), len: 0, isnull: true };
-            sift_rs_granule_tags(v, pc, d.tags.as_mut_ptr(), &mut ntags)?;
+            sift_rs_granule_tags(&*v, pc, &mut d.tags)?;
             if let Some(scale) = self.columns.scale(c) {
                 let mut ints = vec![0; room];
-                sift_rs_granule_ints(v, pc, ints.as_mut_ptr(), d.nulls.as_mut_ptr())?;
+                sift_rs_granule_ints(&*v, pc, &mut ints, &mut d.nulls)?;
                 for r in at.clone() {
                     let (mut p, mut len) =
                         if d.tags[r] != 0 { exc_payload_one(v, pc, r as c_int)? } else { (ptr::null(), 0) };
@@ -123,15 +123,15 @@ impl GranuleReader<'_> {
                 if let Some(Some(map)) = self.code_maps.get(c) {
                     sift_rs_granule_dict_codes(v, pc, &map.codes, &mut d.ints, &mut d.nulls)?;
                 } else {
-                    sift_rs_granule_ints(v, pc, d.ints.as_mut_ptr(), d.nulls.as_mut_ptr())?;
+                    sift_rs_granule_ints(&*v, pc, &mut d.ints, &mut d.nulls)?;
                 }
             } else if rb.is_float(c) {
                 d.floats = vec![0.0; room];
-                sift_rs_granule_f8(v, pc, d.floats.as_mut_ptr(), d.nulls.as_mut_ptr())?;
+                sift_rs_granule_f8(&*v, pc, &mut d.floats, &mut d.nulls)?;
             } else {
                 d.texts = vec![no_text; at.len().max(1)];
                 let (from, to) = (at.start as c_int, at.end as c_int);
-                sift_rs_granule_strs_range(v, pc, from, to, false, d.texts.as_mut_ptr())?;
+                sift_rs_granule_strs_range(&*v, pc, from, to, false, &mut d.texts)?;
             }
             Ok(d)
         }
@@ -209,7 +209,7 @@ impl CRowBuf {
         self.reserve(at.len())?;
         let mut tids = vec![0u64; n.max(1)];
         // SAFETY: the array has room for the rows of the granule.
-        unsafe { sift_rs_granule_tids_head(from.view.as_raw(), n as c_int, tids.as_mut_ptr())? };
+        unsafe { sift_rs_granule_tids_head(from.view.as_raw(), &mut tids[..n])? };
         self.set_heads(&tids[at.clone()], versions);
         let mut starts = vec![None; self.columns()];
         for (c, starts) in starts.iter_mut().enumerate() {

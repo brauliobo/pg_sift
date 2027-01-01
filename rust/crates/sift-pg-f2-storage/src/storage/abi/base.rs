@@ -42,6 +42,15 @@ pub struct CCrcSecInput {
     pub fill_arg: *mut c_void,
 }
 sift_pg_base::from_zeros!(CCrcSecInput);
+impl CCrcSecInput {
+    pub fn optional(tag: u16, data: *const u8, len: u64) -> Self {
+        Self { flags: 0, ..Self::from_bytes(tag, data, len) }
+    }
+
+    pub(crate) fn from_bytes(tag: u16, data: *const u8, len: u64) -> Self {
+        Self { tag, flags: 1, data, len, ..<Self as sift_pg_base::zero::FromZeros>::new_zeroed() }
+    }
+}
 /// C-ABI mirror of `SiftColDeltaPatch` (16 bytes).
 pub use crate::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
 pub use crate::f2::storage::granule::part::CPartDict;
@@ -103,9 +112,9 @@ pub use crate::f2::storage::build::hooks::{
     sift_colz_compress, sift_colz_decompress, sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps, sift_f2d_cache_room,
     sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_dv_granule, sift_f2d_hash_bytes_ext,
     sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try, sift_f2d_part_granule_dir_try,
-    sift_f2d_part_open_desc_try, sift_f2d_part_read_bytes_try, sift_f2d_part_read_sec_bytes_try,
-    sift_f2d_part_read_sec_try, sift_f2d_part_read_tids_try, sift_f2d_part_section, sift_f2d_pdel_idx_build,
-    sift_f2d_read_next_fxid, sift_f2d_xid_cache_init, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
+    sift_f2d_part_open_desc_try, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try,
+    sift_f2d_part_read_tids_try, sift_f2d_part_section, sift_f2d_pdel_idx_build, sift_f2d_read_next_fxid,
+    sift_f2d_xid_cache_init, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
 };
 pub use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_cache_adopt_and_commit, sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_col_def_type,
@@ -116,9 +125,9 @@ pub use crate::f2::storage::build::metadata_hooks::{
 };
 pub use crate::f2::storage::root::stor::{
     sift_f2d_alloc_huge, sift_f2d_cache_stats_zone, sift_f2d_format_version, sift_f2d_fsm_release_try,
-    sift_f2d_mcxt_create, sift_f2d_meta_upgrade_minor_try, sift_f2d_pred_i64_set_try, sift_f2d_range_zone_read_try,
-    sift_f2d_register_preferred_cbs, sift_f2d_rel_nblocks, sift_f2d_repalloc_huge, sift_f2d_snap_info,
-    sift_f2d_top_xact_mcxt, sift_f2d_xid_snapshot_sees, sift_f2d_xid_visible_cached,
+    sift_f2d_mcxt_create, sift_f2d_meta_upgrade_minor_try, sift_f2d_pred_i64_set_try, sift_f2d_register_preferred_cbs,
+    sift_f2d_rel_nblocks, sift_f2d_repalloc_huge, sift_f2d_snap_info, sift_f2d_top_xact_mcxt,
+    sift_f2d_xid_snapshot_sees, sift_f2d_xid_visible_cached,
 };
 #[inline]
 pub unsafe fn sift_f2d_mcxt_delete(cx: *mut HostMemCtx) {

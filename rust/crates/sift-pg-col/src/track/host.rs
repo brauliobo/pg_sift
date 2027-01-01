@@ -137,7 +137,7 @@ pub unsafe fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_clea
         Ok(origin)
     }
 }
-pub unsafe fn th_out_of_service(rel: &HostRel) -> Result<bool, SiftError> {
+pub fn th_out_of_service(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         if crate::host::agg::sift_index_quarantined(rel.as_ptr()) {
             return Ok(true);

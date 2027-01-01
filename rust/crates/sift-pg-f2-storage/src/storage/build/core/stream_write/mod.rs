@@ -123,7 +123,7 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                 } else {
                     ptr::null()
                 };
-                crate::storage::granule::part::write_abi::col_set_promo(gcols.add(c), promo);
+                crate::storage::granule::part::write_abi::col_set_promo(&mut lent.cols[c], promo.as_ref());
                 let col = &lent.cols[c];
                 if let Some(sh) = sh
                     && col.kind == SIFT_CELL_STR as i32

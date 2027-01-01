@@ -76,14 +76,12 @@ pub unsafe extern "C" fn sift_skip_join(
             let mut ncols = 0u32;
             for i in 0..count {
                 let p = (*src.add(i)).cast::<crate::f2::storage::abi::structs::CSiftPart>();
-                let (mut slen, mut sptr) = (0u64, ptr::null_mut());
-                sift_pg_base::host_result!(crate::f2::storage::part::base::api::sift_r3_part_read_section(
-                    rel,
-                    p,
+                let section = crate::f2::storage::part::base::api::sift_r3_part_read_section(
+                    sift_pg_col::host::types::PartReader::borrow(&*rel, p)?,
                     sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
-                    &mut slen,
-                    &mut sptr,
-                ))?;
+                )?;
+                let slen = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+                let sptr = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
                 secs[i] = sptr.cast();
                 lens[i] = slen;
                 ngs[i] = (*p).hdr().ngranules;

@@ -385,11 +385,11 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             let mut dn = vec![false; nr];
             let mut s: Vec<CStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nr];
             {
-                sift_rs_granule_tids_head(&v, nr as c_int, tids2.as_mut_ptr())?;
-                sift_rs_granule_ints(&v, 0, k.as_mut_ptr(), kn.as_mut_ptr())?;
-                sift_rs_granule_strs_range(&v, 1, 0, nr as c_int, true, s.as_mut_ptr())?;
-                sift_rs_granule_ints(&v, 2, m.as_mut_ptr(), mn.as_mut_ptr())?;
-                sift_rs_granule_ints(&v, 3, dm.as_mut_ptr(), dn.as_mut_ptr())?;
+                sift_rs_granule_tids_head(&v, &mut tids2)?;
+                sift_rs_granule_ints(&v, 0, &mut k, &mut kn)?;
+                sift_rs_granule_strs_range(&v, 1, 0, nr as c_int, true, &mut s)?;
+                sift_rs_granule_ints(&v, 2, &mut m, &mut mn)?;
+                sift_rs_granule_ints(&v, 3, &mut dm, &mut dn)?;
             }
             let tids = sift_pg_base::guard::opt_slice(tids_ptr, nr);
             for r in 0..nr {

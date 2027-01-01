@@ -453,15 +453,10 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                 }
                 let mut merged_ok = false;
                 if d.col_delta_blk == INVALID_BLOCK_NUMBER && seen {
-                    let part_p = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                        sift_r3_part_open_desc(
-                            idx.as_ptr(),
-                            d as *const _ as *const CPartDesc,
-                            e.part_id as u32,
-                            output,
-                            eb,
-                        )
-                    })?;
+                    let part_p = unsafe {
+                        sift_r3_part_open_desc(idx, &*core::ptr::from_ref(d).cast::<CPartDesc>(), e.part_id as u32)
+                    }
+                    .map(|part| part.into_raw())?;
                     let mut mr = ColumnProjection {
                         index: (e as *const _ as *mut u8).cast(),
                         predicate: (tv as *const _ as *mut u8).cast(),

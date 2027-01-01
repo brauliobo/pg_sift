@@ -16,7 +16,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::{PgBox, PgMcxtGuard, PgMemCtx};
 pub use sift_pg_col::host::types::CPartRowsWriter;
 unsafe fn source_granules_match(ordered: bool, srcs: &[CGranuleSource], starts: &[c_int]) -> bool {
     unsafe {
@@ -155,43 +155,50 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) fn part_rows_writer_open_impl(
-    rel: *mut HostRel,
+pub(crate) struct PartWriter<'a> {
+    pub(super) state: PgBox<'a, CPartRowsWriter>,
+    context: PgMemCtx<'a>,
+}
+
+impl<'a> PartWriter<'a> {
+    pub(crate) fn into_raw(self) -> *mut CPartRowsWriter {
+        let _ = self.context.into_raw();
+        self.state.into_raw()
+    }
+
+    pub(crate) unsafe fn resume(state: PgBox<'a, CPartRowsWriter>) -> Result<Self, SiftError> {
+        let context =
+            unsafe { PgMemCtx::from_owned(state.cx) }.ok_or_else(|| SiftError::invariant("missing writer context"))?;
+        Ok(Self { state, context })
+    }
+}
+
+pub(crate) unsafe fn part_rows_writer_open_impl(
+    rel: &HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,
     tier: c_int,
-) -> Result<*mut CPartRowsWriter, SiftError> {
+) -> Result<PartWriter<'_>, SiftError> {
     unsafe {
         let create_ctx = |parent: *mut HostMemCtx, name: &core::ffi::CStr| -> Result<*mut HostMemCtx, SiftError> {
             crate::f2::storage::root::stor::stor_mcxt_create(parent.as_ref(), name, 1)
                 .map(sift_pg_base::pg::PgMemCtx::into_raw)
         };
         let cx = create_ctx(crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current(), c"sift part stream write")?;
-        let w_raw = match sift_f2d_alloc_huge(cx.as_ref(), core::mem::size_of::<CPartRowsWriter>(), true) {
-            Ok(p) => p,
-            Err(e) => {
-                crate::f2::storage::common::pg_mcxt_delete(cx);
-                return Err(e);
-            }
-        };
-        let w = w_raw.cast::<CPartRowsWriter>();
-        let granule_cx = match create_ctx(cx, c"sift part stream granule encode") {
-            Ok(g) => g,
-            Err(e) => {
-                crate::f2::storage::common::pg_mcxt_delete(cx);
-                return Err(e);
-            }
-        };
-        let writer = &mut *w;
-        writer.rel = rel;
+        let owner = PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("missing writer context"))?;
+        let granule_cx = create_ctx(cx, c"sift part stream granule encode")?;
+        let chunk = sift_f2d_alloc_huge(cx.as_ref(), size_of::<CPartRowsWriter>(), true)?;
+        let mut writer =
+            PgBox::from_raw(chunk.cast::<CPartRowsWriter>()).ok_or_else(|| SiftError::invariant("missing writer"))?;
+        writer.rel = rel.as_ptr();
         writer.part_id = part_id;
         writer.part_gen = part_gen;
         writer.level = level;
         writer.tier = tier;
-        writer.cx = cx.cast();
+        writer.cx = cx;
         writer.granule_cx = granule_cx;
-        Ok(w)
+        Ok(PartWriter { state: writer, context: owner })
     }
 }
 pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
@@ -238,10 +245,7 @@ pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows:
                     from
                 };
                 let mut gc = sift_colin_slice(&col, slice_from);
-                col_set_promo(
-                    &mut gc,
-                    if !promos.is_empty() && promos[c].kind != SIFT_PROMO_NONE { w.promos.add(c) } else { ptr::null() },
-                );
+                col_set_promo(&mut gc, promos.get(c).filter(|p| p.kind != SIFT_PROMO_NONE));
                 output[c].write(gc);
             }
             let mut gi = CGranuleIn {

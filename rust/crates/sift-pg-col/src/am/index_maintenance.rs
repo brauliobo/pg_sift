@@ -224,7 +224,7 @@ pub unsafe fn sift_r3_lock_evtrig_parsetree(fcinfo: &sift_abi::HostCallInfo, out
         trigger_info.statement
     }
 }
-pub unsafe fn cm_peek_format(idx: &HostRel) -> Result<(u64, u16, u64), SiftError> {
+pub fn cm_peek_format(idx: &HostRel) -> Result<(u64, u16, u64), SiftError> {
     let (mut c_u0, mut c_u1, mut c_u2) = (0u64, 0u64, 0u64);
     unsafe { host_result!(access::sift_cm_peek_format(idx.as_ptr().cast(), &mut c_u0, &mut c_u1, &mut c_u2))? };
     Ok((c_u0, c_u1 as u16, c_u2))

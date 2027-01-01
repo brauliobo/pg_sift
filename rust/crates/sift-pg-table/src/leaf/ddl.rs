@@ -274,11 +274,8 @@ pub unsafe fn ddl_build_col_map_try<'a>(
     cx: sift_pg_base::pg::McxtRef<'a>,
 ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, CSiftF2ColMap>>, SiftError> {
     unsafe {
-        let mut slen = 0u64;
-        let mut sc = ptr::null_mut();
-        sift_r3_part_read_section(rel.as_ptr(), part, SEC_SCHEMA, &mut slen, &mut sc)?;
         let Some(schema) =
-            sift_pg_base::pg::PgBox::from_raw(ptr::slice_from_raw_parts_mut(sc.cast::<u8>(), slen as usize))
+            sift_r3_part_read_section(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_SCHEMA)?
         else {
             return Ok(None);
         };

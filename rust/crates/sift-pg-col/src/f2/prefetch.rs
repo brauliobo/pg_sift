@@ -1,7 +1,6 @@
 use crate::abi::consts::{SIFT_PF_MAX_GAP_PAGES, SIFT_PF_MIN_PAGES, SIFT_PF_SINGLE_MIN_PAGES};
-use crate::host::f2_part::sift_r3_wide_prefetch_pages;
-use crate::host::f2_part::{sift_part_page_block, sift_r3_part_read_ranges};
-use crate::host::types::CSiftPart;
+use crate::host::f2_part::{sift_part_page_block, sift_r3_part_read_ranges, sift_r3_wide_prefetch_pages};
+use crate::host::types::{CSiftPart, OpenPart};
 use crate::{abi::consts::SEC_GRANULES, host::types::SIFT_IOS_SELECTIVE};
 use crate::{host::agg::sift_pf_batch, host::agg::sift_pf_free, host::agg::sift_pf_plan};
 use core::ffi::{c_int, c_void};
@@ -10,7 +9,6 @@ use sift_abi::HostRel;
 use sift_abi::ffi::CByteRange;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const SIFT_PF_BATCH_PAGES: usize = 256;
 const SIFT_PF_COLS_MAX_GRANULES: usize = 32;
 use crate::abi::consts::SIFT_GRANULE_MAGIC;
@@ -59,21 +57,13 @@ impl Prefetch<'_> {
         }
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
         if !part.wide.is_null() {
-            let n = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-                sift_r3_wide_prefetch_pages(
-                    self.rel.as_ptr(),
-                    part,
-                    self.spans.as_ptr(),
-                    self.spans.len() as c_int,
-                    want.map_or(ptr::null(), <[bool]>::as_ptr),
-                    want_tids,
-                    pages.as_mut_ptr(),
-                    pages.len() as u32,
-                    output,
-                    eb,
-                )
-            })?;
-            return self.issue_pages(&pages[..(n as usize).min(pages.len())]);
+            let (open, n) = unsafe {
+                let open = OpenPart::borrow(part)?;
+                let n = sift_r3_wide_prefetch_pages(self.rel, open, self.spans, want, want_tids, &mut pages)?;
+                (open, n)
+            };
+            let _ = open;
+            return self.issue_pages(&pages[..n.min(pages.len())]);
         }
         if self.directory.is_empty() || part.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM != 0 {
             return Ok(0);
@@ -148,16 +138,8 @@ impl Prefetch<'_> {
         let mut pcopy = *self.part;
         pcopy.read_page = ptr::null_mut();
         pcopy.read_page_mask = 0;
-        unsafe {
-            host_result!(sift_r3_part_read_ranges(
-                self.rel.as_ptr(),
-                (&raw const pcopy),
-                hdr_ranges.as_ptr(),
-                ng as c_int,
-                hdrs.as_mut_ptr().cast(),
-                SIFT_IOS_SELECTIVE
-            ))?
-        };
+        let open = unsafe { OpenPart::borrow(ptr::from_ref(&pcopy))? };
+        sift_r3_part_read_ranges(self.rel, open, &hdr_ranges[..ng], &mut hdrs, SIFT_IOS_SELECTIVE)?;
         let mut pspans: Vec<(u64, u64)> = Vec::with_capacity(ng * (nwant + usize::from(want_tids)));
         for i in 0..ng {
             let hbuf = &hdrs[i * hdrlen..(i + 1) * hdrlen];

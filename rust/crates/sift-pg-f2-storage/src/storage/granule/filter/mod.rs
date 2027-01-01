@@ -44,7 +44,7 @@ use crate::f2::storage::granule::str_simd::{
 };
 use crate::shred::SiftLikeNeedle;
 use crate::sketches::sift_bits_scatter_valid;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use eval::*;
 pub(crate) use fsst::*;
@@ -68,12 +68,11 @@ pub(crate) fn scope_alloc_pair<H, A>(a_len: usize) -> Result<(*mut H, *mut A), S
 }
 pub unsafe fn dict_pred_prepare_impl(
     p: &CColPred,
-    n: u32,
-    off: *const u32,
-    bytes: *const c_char,
+    dict: sift_pg_col::host::types::part::StrDict<'_>,
 ) -> Result<*mut CR3DictPredCache, SiftError> {
     unsafe {
-        let offsets = sift_pg_base::guard::opt_slice(off, n as usize + 1);
+        let (offsets, data) = (dict.offsets, dict.bytes);
+        let n = offsets.len().saturating_sub(1) as u32;
         let nwords64 = (n + 1).div_ceil(64);
         let (r_ptr, bits) = scope_alloc_pair::<CR3DictPredCache, u64>(nwords64 as usize + 1)?;
         let r = &mut *r_ptr;
@@ -81,7 +80,6 @@ pub unsafe fn dict_pred_prepare_impl(
         r.nwords64 = nwords64;
         r.bits = bits;
         let bits = raw_slice_mut(bits, nwords64 as usize + 1);
-        let data = opt_slice(bytes.cast::<u8>(), offsets.last().copied().unwrap_or(0) as usize);
         let entry = |i: u32| &data[offsets[i as usize] as usize..offsets[i as usize + 1] as usize];
         let v0 = if !p.vals.is_null() { Some(&*p.vals) } else { None };
         let res: Result<(), SiftError> = (|| {
@@ -182,8 +180,8 @@ pub unsafe fn dict_pred_prepare_impl(
                         host_result!(sift_r3_f2_iin_dict_try(
                             p,
                             n,
-                            off,
-                            bytes.cast::<u8>(),
+                            offsets.as_ptr(),
+                            data.as_ptr(),
                             bits.as_mut_ptr(),
                             r.maybe_bits
                         ))?;
@@ -241,35 +239,6 @@ pub unsafe fn dict_pred_prepare_impl(
         r.is_contiguous = r.n_matches > 0 && r.n_matches == r.max_match - r.min_match + 1;
         r.is_all = r.n_matches == n;
         Ok(r_ptr)
-    }
-}
-pub unsafe fn sift_r3_dict_pred_prepare(
-    p: *const CColPred,
-    n: u32,
-    off: *const u32,
-    bytes: *const c_char,
-    out: *mut *mut CR3DictPredCache,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            *out = dict_pred_prepare_impl(&*p, n, off, bytes)?;
-            Ok(())
-        })
-    }
-}
-pub unsafe fn sift_r3_cfilt_compile(
-    cp: *mut CCfiltPred,
-    def: *const CR3ColDef,
-    p: *const CColPred,
-    ok_out: *mut bool,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            *ok_out = cfilt_compile_impl(&mut *cp, &*def, &*p)?;
-            Ok(())
-        })
     }
 }
 pub unsafe fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColPred) -> Result<bool, SiftError> {

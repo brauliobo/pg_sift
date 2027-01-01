@@ -17,8 +17,9 @@ use sift_granule::skip::{
 };
 use sift_sketches::sbbf::nblocks as sbbf_nblocks;
 use sift_sketches::{SBBF_BPK, SBBF_BPK_LEAN, Sbbf};
-pub(crate) unsafe fn needs_dict_bitset(decl: *const u8, col: usize, nd: u32) -> bool {
-    nd as usize <= SKIP_DICT_MAX && !decl.is_null() && unsafe { *decl.add(col) & SKIP_DECL_BLOOM != 0 }
+/// `decl` is the declaration of column `col`, `None` when the index declares no skipping indexes.
+pub(crate) fn needs_dict_bitset(decl: Option<&u8>, nd: u32) -> bool {
+    nd as usize <= SKIP_DICT_MAX && decl.is_some_and(|decl| decl & SKIP_DECL_BLOOM != 0)
 }
 #[inline]
 fn col_eligible(c: &CColIn) -> bool {

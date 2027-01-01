@@ -42,8 +42,8 @@ fn gbuf_tids_impl(gb: &CSiftF2GranuleBuf) -> Result<*const u64, SiftError> {
         if cur_tids.is_null() {
             let tids = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx.cast());
-                let tids = scope_alloc(nrows.max(1) * 8, false)?.cast::<u64>();
-                sift_rs_granule_tids_head(&raw const gb.view, nrows as i32, tids)?;
+                let tids = scope_alloc(nrows.max(1) * 8, true)?.cast::<u64>();
+                sift_rs_granule_tids_head(&gb.view, raw_slice_mut(tids, nrows))?;
                 tids
             };
             let tids_slice = {
@@ -126,14 +126,31 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
             if kind == SIFT_CELL_INT as i32 {
                 let ci = scope_alloc(nrows.max(1) * 8, false)?.cast::<i64>();
                 *gb.col_i.add(p) = ci;
-                sift_rs_granule_ints(&raw const gb.view, phys, ci, isnull)?;
+                sift_rs_granule_ints(
+                    &gb.view,
+                    phys,
+                    sift_pg_base::guard::opt_slice_mut(ci, usize::from((*(gb.view).hdr).nrows)),
+                    sift_pg_base::guard::opt_slice_mut(isnull, usize::from((*(gb.view).hdr).nrows)),
+                )?;
             } else if kind == SIFT_CELL_F8 as i32 {
                 let cf = scope_alloc(nrows.max(1) * 8, false)?.cast::<f64>();
                 *gb.col_f.add(p) = cf;
-                sift_rs_granule_f8(&raw const gb.view, phys, cf, isnull)?;
+                sift_rs_granule_f8(
+                    &gb.view,
+                    phys,
+                    sift_pg_base::guard::opt_slice_mut(cf, usize::from((*(gb.view).hdr).nrows)),
+                    sift_pg_base::guard::opt_slice_mut(isnull, usize::from((*(gb.view).hdr).nrows)),
+                )?;
             } else {
                 let cs = scope_alloc(nrows.max(1) * core::mem::size_of::<CStrCell>(), false)?.cast::<CStrCell>();
-                sift_rs_granule_strs_range(&raw const gb.view, phys, 0, nrows as i32, true, cs)?;
+                sift_rs_granule_strs_range(
+                    &gb.view,
+                    phys,
+                    0,
+                    nrows as i32,
+                    true,
+                    sift_pg_base::guard::opt_slice_mut(cs, nrows),
+                )?;
                 let (cs_s, nu_s) = {
                     *gb.col_s.add(p) = cs;
                     (raw_slice(cs, nrows), raw_slice_mut(isnull, nrows))
@@ -144,8 +161,7 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
             }
             if tagged {
                 let ct = scope_alloc(nrows.max(1), false)?.cast::<u8>();
-                let mut n_out = 0;
-                sift_rs_granule_tags(&raw const gb.view, phys, ct, &mut n_out)?;
+                sift_rs_granule_tags(&gb.view, phys, sift_pg_base::guard::opt_slice_mut(ct, nrows))?;
                 *gb.col_tag.add(p) = ct;
             }
             *gb.col_decoded.add(p) = true;
@@ -166,9 +182,25 @@ fn gbuf_decode_impl(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<
 fn cell_alone(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int, row: u16, c: &mut CF2Cell) -> Result<(), SiftError> {
     unsafe {
         if kind == SIFT_CELL_INT as i32 {
-            { sift_rs_granule_point_ints(&raw const gb.view, phys, &row, 1, &mut c.i, &mut c.isnull) }?;
+            {
+                sift_rs_granule_point_ints(
+                    &gb.view,
+                    phys,
+                    &[row],
+                    core::slice::from_mut(&mut c.i),
+                    core::slice::from_mut(&mut c.isnull),
+                )
+            }?;
         } else if kind == SIFT_CELL_F8 as i32 {
-            { sift_rs_granule_point_f8(&raw const gb.view, phys, &row, 1, &mut c.f, &mut c.isnull) }?;
+            {
+                sift_rs_granule_point_f8(
+                    &gb.view,
+                    phys,
+                    &[row],
+                    core::slice::from_mut(&mut c.f),
+                    core::slice::from_mut(&mut c.isnull),
+                )
+            }?;
         } else {
             let (mut present, mut p, mut len) = (false, ptr::null(), 0u32);
             sift_rs_granule_point_str(&raw const gb.view, phys, row, &mut p, &mut len, &mut present)?;
@@ -177,7 +209,7 @@ fn cell_alone(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int, row: u16, c: &mu
         }
         if column_has_tags(gb, phys) {
             let mut tg = 0u8;
-            sift_rs_granule_point_tag(&raw const gb.view, phys, row, &mut tg)?;
+            sift_rs_granule_point_tag(&gb.view, phys, row, &mut tg)?;
             c.tag = tg;
         } else {
             c.tag = 0;
@@ -237,28 +269,16 @@ pub unsafe fn sift_r3_pin_tidx(
     unsafe {
         let pin = &*pin_p.cast::<CSiftF2PartPin>();
         if pin.tidx.get().is_null() {
-            let (st, eb, sec, len, ng) = {
+            let section = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pin.cx.cast());
-                let (mut len, mut sec) = (0u64, ptr::null_mut());
-                let mut eb = SiftErrBuf::uninit_header();
-                let st = sift_r3_del_part_read_sec_try(
-                    rel,
-                    pin.part_ptr().cast(),
-                    SEC_TID_INDEX,
-                    &mut len,
-                    &mut sec,
-                    eb.as_mut_ptr(),
-                );
-                let ng = pin.granules().len() as u64;
-                (st, eb, sec, len, ng)
+                let reader = sift_pg_col::host::types::PartReader::borrow(&*rel, pin.part_ptr().cast())?;
+                sift_r3_del_part_read_sec_try(reader, SEC_TID_INDEX)?
             };
-            if st != SiftStatus::Ok {
-                return Err(crate::guard::err_from_buf(st, &eb));
-            }
-            if sec.is_null() || len != ng * 24 {
-                return Err(corrupt_err("The TID index of the part does not hold its granules.".to_string()));
-            }
-            pin.tidx.set(sec);
+            let ng = pin.granules().len();
+            let sec = section
+                .filter(|bytes| bytes.len() == ng * 24)
+                .ok_or_else(|| corrupt_err("The TID index of the part does not hold its granules.".to_string()))?;
+            pin.tidx.set(sec.into_raw().cast());
             if !pin.uncached.get() {
                 (crate::host::bindings().crt.sift_cache_resync_context)(pin.cx.cast());
                 if !(crate::host::bindings().crt.sift_cache_commit)() {
@@ -340,9 +360,7 @@ pub unsafe fn sift_r3_gbuf_cell(
                 return Ok(());
             }
             let load_lazy_col = |chunk: c_int| -> Result<u64, SiftError> {
-                let mut bytes = 0u64;
-                sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), &chunk, 1, &mut bytes)?;
-                Ok(bytes)
+                sift_r3_lazy_granule_load(&*rel, &mut *lazy.cast::<CLazyGranule>(), &[chunk])
             };
             let mut decoded = false;
             if !is_dec && !lazy.is_null() && point_reads < SIFT_F2_POINT_READS {
@@ -395,14 +413,21 @@ pub unsafe fn sift_r3_pin_granule_tids(
         let pin = &*pin_p.cast::<CSiftF2PartPin>();
         let (part, gd) = (pin.part_ptr().cast_const(), core::ptr::from_ref(&pin.granules()[g as usize]));
         let mut lg: CLazyGranule = FromZeros::new_zeroed();
-        sift_r3_lazy_granule_open_desc(rel, part.cast(), g, gd, &raw mut lg)?;
+        sift_r3_lazy_granule_open_desc(
+            sift_pg_col::host::types::PartReader::borrow(&*rel, part.cast())?,
+            g,
+            &*gd,
+            &mut lg,
+        )?;
         let _record = PgFreePtr(lg.rec.cast());
         let tid_chunk: c_int = 0;
-        let mut bytes = 0u64;
-        sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes)?;
-        let mut view: crate::f2::storage::abi::granule::CGranuleView = FromZeros::new_zeroed();
-        sift_r3_gb_granule_open_part_try(rel, part.cast(), lg.rec, lg.gd.data_len, &lg.gd, &raw mut view)?;
-        sift_rs_granule_tids_head(&view, c_int::from(lg.gd.nrows), out)?;
+        sift_r3_lazy_granule_load(&*rel, &mut lg, &[tid_chunk])?;
+        let view = sift_r3_gb_granule_open_part_try(
+            sift_pg_col::host::types::PartReader::borrow(&*rel, part.cast())?,
+            sift_pg_base::guard::opt_slice(lg.rec.cast::<u8>(), lg.gd.data_len as usize),
+            Some(&lg.gd),
+        )?;
+        sift_rs_granule_tids_head(&view, raw_slice_mut(out, usize::from(lg.gd.nrows)))?;
         Ok(())
     }
 }

@@ -432,14 +432,9 @@ unsafe fn wr_offer_part_rs(
             }
         }
         if part.is_null() {
-            let p_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_part_open_desc(rel.as_ptr(), core::ptr::from_ref(d).cast(), e.part_id as u32, output, eb)
-            })?;
+            let p_raw = sift_r3_part_open_desc(rel, &*core::ptr::from_ref(d).cast(), e.part_id as u32)?.into_raw();
             part = p_raw;
-            let dir_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_part_granule_dir(rel.as_ptr(), part, output, eb)
-            })?;
-            dir = dir_raw;
+            dir = sift_r3_part_granule_dir(sift_pg_col::host::types::PartReader::borrow(rel, part)?)?.into_raw().cast();
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER && masks.is_null() {
             let mut m_raw = ptr::null_mut();
@@ -482,9 +477,10 @@ unsafe fn wr_offer_part_rs(
         sift_f2s3_vac_stat_bump_rs(2, 1);
         let mut tix = ptr::null_mut();
         if !vm_all_dirty {
-            sift_pg_base::guard::host_out(0u64, |output, eb| {
-                sift_r3_part_read_section(rel.as_ptr(), part, SEC_TID_INDEX, output, &mut tix, eb)
-            })?;
+            let section =
+                sift_r3_part_read_section(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_TID_INDEX)?;
+
+            tix = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
         }
         let ng = (*part).hdr().ngranules as usize;
         let mut skip = vec![false; ng];
@@ -527,22 +523,28 @@ unsafe fn wr_offer_part_rs(
         sift_f2s3_vac_stat_bump_rs(3, u64::from(skipped));
         for run in runs {
             sift_f2s3_vac_stat_bump_rs(4, u64::from(run.count));
-            struct VisitCollect {
-                masks: *const crate::f2::storage::l0::delvec::CDvMask,
-                rm: *const crate::f2::manifest::col_delta_idx::CSiftCdRemapMap,
-                gen_v: u64,
-                tids: Vec<u64>,
-                live: u64,
-            }
-            unsafe extern "C" fn visit_collect_cb(arg: *mut c_void, g: u32, tids: *const u64, nrows: u16) {
-                unsafe {
-                    let o = &mut *arg.cast::<VisitCollect>();
-                    let m = if o.masks.is_null() { ptr::null() } else { o.masks.add(g as usize) };
+            let (gen_v, mut tids_kept) = ((*d).part_gen, Vec::new());
+            let io_mode = if dead.use_probe { 0 } else { 2 }; // SIFT_IOS_FULL_SEQ : SIFT_IOS_MAINT_SEQ
+            let open = crate::f2::storage::part::base::api::open_part(part)?;
+            let entries = sift_pg_base::guard::opt_slice(dir.cast_const().cast(), open.ngranules() as usize);
+            let granules = run.g0..run.g0 + run.count;
+            crate::f2::storage::granule::part::read_tids::visit_tids(
+                rel,
+                open,
+                entries,
+                granules,
+                io_mode,
+                |g, tids| {
+                    let m = if masks_p.is_null() { ptr::null() } else { masks_p.add(g as usize) };
                     let nd = if m.is_null() { 0 } else { (*m).ndead };
-                    let fast = (m.is_null() || nd == 0) && o.rm.is_null();
-                    let mut mv = crate::manifest::col_delta_idx::remap::remaps_for(o.rm.as_ref(), o.gen_v, Some(g));
-                    o.tids.reserve(usize::from(nrows));
-                    for r in 0..nrows {
+                    let fast = (m.is_null() || nd == 0) && rm.is_null();
+                    let mut mv = crate::manifest::col_delta_idx::remap::remaps_for(
+                        rm.cast::<crate::manifest::col_delta_idx::CSiftCdRemapMap>().as_ref(),
+                        gen_v,
+                        Some(g),
+                    );
+                    tids_kept.reserve(tids.len());
+                    for r in 0..tids.len() as u16 {
                         if !fast && !m.is_null() && nd > 0 {
                             let bits = (*m).bits;
                             if !bits.is_null() && (*bits.add((r / 64) as usize) & (1u64 << (r % 64))) != 0 {
@@ -555,28 +557,16 @@ unsafe fn wr_offer_part_rs(
                             0
                         };
                         if tid == 0 {
-                            tid = *tids.add(usize::from(r));
+                            tid = tids[usize::from(r)];
                         }
-                        o.tids.push(tid);
+                        tids_kept.push(tid);
                     }
-                    o.live += u64::from(nrows).saturating_sub(nd.max(0) as u64);
-                }
-            }
-            let mut vc = VisitCollect { masks: masks_p, rm: rm.cast(), gen_v: d.part_gen, tids: Vec::new(), live: 0 };
-            let io_mode = if dead.use_probe { 0 } else { 2 }; // SIFT_IOS_FULL_SEQ : SIFT_IOS_MAINT_SEQ
-            crate::f2::storage::granule::part::read_tids::sift_r3_part_visit_tids(
-                rel,
-                part,
-                dir,
-                run.g0,
-                run.count,
-                io_mode,
-                visit_collect_cb,
-                (&raw mut vc).cast(),
+                    live += (tids.len() as u64).saturating_sub(nd.max(0) as u64);
+                    Ok(())
+                },
             )?;
-            wr_check_tids_cb(cb, &vc.tids, dead, probe_part)?;
+            wr_check_tids_cb(cb, &tids_kept, dead, probe_part)?;
             dead.drain_pending(probe.as_deref_mut())?;
-            live += vc.live;
         }
         Ok(live)
     }

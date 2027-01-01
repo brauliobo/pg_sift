@@ -284,8 +284,10 @@ pub unsafe extern "C" fn sift_ixscan_next(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_option_error(opt: *const c_char, val: *const c_char, why: *const c_char) -> ! {
     let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe { sift_rs_col_option_error(opt, val, why, &mut eb) };
-    unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
+    unsafe {
+        let st = sift_rs_col_option_error(opt, val, why, &mut eb);
+        sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), st, &eb)
+    }
 }
 pub unsafe extern "C" fn sift_col_warn_f2_deprecated_relopts(idx: *mut sift_abi::HostRel, before: usize) {
     unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_deprecated_relopts(&*idx, before)) };

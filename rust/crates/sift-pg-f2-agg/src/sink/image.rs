@@ -141,8 +141,9 @@ impl Pull {
         // SAFETY: `granule.view` is open and `img`, `tag` cover `granule.n` rows.
         unsafe {
             let view = ptr::from_mut(&mut self.granule.view);
-            sift_rs_granule_strs_range(view, leaf, 0, 0, true, img.cast())?;
-            sift_rs_granule_tags(view, leaf, tag, &mut 0)?;
+            let n = self.granule.n as usize;
+            sift_rs_granule_strs_range(&*view, leaf, 0, 0, true, sift_pg_base::guard::opt_slice_mut(img.cast(), n))?;
+            sift_rs_granule_tags(&*view, leaf, sift_pg_base::guard::opt_slice_mut(tag, n))?;
             let updates = self.granule.changes;
             if updates.is_null() {
                 return Ok(());

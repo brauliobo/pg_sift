@@ -130,7 +130,7 @@ fn leaves_of_granule(
     let (_rec, gd, v) = open_part_granule_rs(rel, p, g)?;
     let nr = gd.nrows as usize;
     let mut tid = vec![0u64; nr];
-    unsafe { sift_rs_granule_tids_head(&v, nr as c_int, tid.as_mut_ptr()) }?;
+    unsafe { sift_rs_granule_tids_head(&v, &mut tid) }?;
     let mut mask = [0u64; F2T_DV_MASK_WORDS];
     let mut any_dv = false;
     if !dv.is_null() {
@@ -168,18 +168,17 @@ fn leaves_of_granule(
             let mut sv: Vec<CStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); cn.max(1)];
             let mut isnull = vec![false; cn.max(1)];
             let mut tags = vec![0u8; cn.max(1)];
-            let mut ntags = 0;
             if kinds[c] == SIFT_CELL_INT as i32 {
-                unsafe { sift_rs_granule_ints(&v, c as c_int, iv.as_mut_ptr(), isnull.as_mut_ptr()) }?;
+                unsafe { sift_rs_granule_ints(&v, c as c_int, &mut iv, &mut isnull) }?;
             } else if kinds[c] == SIFT_CELL_F8 as i32 {
-                unsafe { sift_rs_granule_f8(&v, c as c_int, fv.as_mut_ptr(), isnull.as_mut_ptr()) }?;
+                unsafe { sift_rs_granule_f8(&v, c as c_int, &mut fv, &mut isnull) }?;
             } else {
-                unsafe { sift_rs_granule_strs_range(&v, c as c_int, 0, cn as c_int, true, sv.as_mut_ptr()) }?;
+                unsafe { sift_rs_granule_strs_range(&v, c as c_int, 0, cn as c_int, true, &mut sv) }?;
                 for k in 0..cn {
                     isnull[k] = sv[k].isnull;
                 }
             }
-            unsafe { sift_rs_granule_tags(&v, c as c_int, tags.as_mut_ptr(), &mut ntags) }?;
+            unsafe { sift_rs_granule_tags(&v, c as c_int, &mut tags) }?;
             let def = &defs[c];
             let label = col_def_label(def);
             let has_path = col_def_has_path(def);

@@ -531,19 +531,18 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let mut out = String::new();
     for_each_part_rs(rel.raw(), |e, pd| unsafe {
         let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
-        let mut dir = ptr::null_mut();
-        sift_rs_point_dir_open(&*rel.raw(), part, cx, &mut dir)?;
+        let dir = sift_rs_point_dir_open(
+            sift_pg_col::host::types::PartReader::borrow(&*rel.raw(), part)?,
+            cx.cast::<sift_abi::HostMemCtx>().as_ref(),
+        )?;
         if !out.is_empty() {
             out.push_str(" | ");
         }
-        if dir.is_null() {
+        let Some(dir) = dir else {
             out.push('-');
             return Ok(());
-        }
-        let pcs = {
-            let dr = &*dir;
-            &dr.cols[..dr.hdr.ncols as usize]
         };
+        let pcs = &dir.cols[..dir.hdr.ncols as usize];
         let cols = sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize);
         for (c, pc) in pcs.iter().enumerate() {
             if c > 0 {

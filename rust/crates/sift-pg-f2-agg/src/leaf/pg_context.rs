@@ -694,7 +694,7 @@ pub(crate) fn sift_f2as_pg_par_ref_unpack(
     (entry, tail)
 }
 pub unsafe fn sift_f2as_pg_store_scan_open(o: *const CSiftStoreScanOpts, err: *mut SiftErrBuf) -> *mut c_void {
-    unsafe { try_pg_or(err, ptr::null_mut(), || sift_f2_store_scan_open(o.cast()).cast()) }
+    unsafe { try_pg_or(err, ptr::null_mut(), || sift_f2_store_scan_open(&*o.cast()).cast()) }
 }
 pub unsafe fn sift_f2as_pg_store_scan_sink(
     o: *const CSiftStoreScanOpts,
@@ -726,7 +726,9 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
         loop {
             let p = *part_io;
             if !p.is_null() {
-                let (st, out) = try_pg_err(err, || sift_f2_store_part_next(p.cast(), b_out.cast()));
+                let (st, out) = try_pg_err(err, || {
+                    sift_f2_store_part_next(sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()), &mut *b_out.cast())
+                });
                 let (SiftStatus::Ok, Some(next_ok)) = (st, out) else {
                     return false;
                 };
@@ -743,7 +745,7 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
                 continue;
             }
             *part_io = ptr::null_mut();
-            let (st, nr_out) = try_pg_err(err, || sift_f2_store_scan_next_run(sc.cast(), false));
+            let (st, nr_out) = try_pg_err(err, || sift_f2_store_scan_next_run(&mut *sc.cast(), false));
             let (SiftStatus::Ok, Some(nr_ptr1)) = (st, nr_out) else {
                 return false;
             };

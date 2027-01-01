@@ -19,17 +19,12 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
             *ok_out = true;
             return Ok(());
         }
-        let mut raw = core::ptr::null_mut();
-        let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            crate::f2::storage::part::base::api::sift_r3_part_read_section(
-                rel.as_ptr(),
-                part.as_ptr(),
-                sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
-                output,
-                &mut raw,
-                eb,
-            )
-        })?;
+        let section = crate::f2::storage::part::base::api::sift_r3_part_read_section(
+            sift_pg_col::host::types::PartReader { rel, part: part.open() },
+            sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
+        )?;
+        let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        let raw = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
         if !raw.is_null()
             && let Some(view) =
                 crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(raw.cast(), len)?

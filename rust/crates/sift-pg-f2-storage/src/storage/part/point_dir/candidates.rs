@@ -8,21 +8,21 @@ pub unsafe fn sift_point_dir_open(
 ) -> *mut CPointDir {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
-            sift_rs_point_dir_open(p_0, p_1, p_2, out)
+            let found = sift_rs_point_dir_open(sift_pg_col::host::types::PartReader::borrow(p_0, p_1)?, p_2.as_ref())?;
+            *out = found.map_or(core::ptr::null_mut(), |dir| dir.into_raw());
+            Ok(())
         })
     }
 }
-pub unsafe fn sift_rs_point_dir_open(
-    rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    cx: *mut HostMemCtx,
-    out_ptr: *mut *mut CPointDir,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_point_dir_open<'a>(
+    reader: sift_pg_col::host::types::PartReader<'a>,
+    cx: Option<&HostMemCtx>,
+) -> Result<Option<sift_pg_base::pg::PgBox<'a, CPointDir>>, sift_host::SiftError> {
     unsafe {
-        *out_ptr = ptr::null_mut();
+        let (rel, part) = (reader.rel, reader.part.raw().as_ptr().cast_const());
         let se = sift_f2d_part_section(part, SEC_POINT);
         if se.is_null() {
-            return Ok(());
+            return Ok(None);
         }
         let ser = *se;
         if ser.len < (core::mem::size_of::<CPointHdr>() as u64) {
@@ -32,27 +32,20 @@ pub unsafe fn sift_rs_point_dir_open(
             core::mem::size_of::<CPointHdr>() + SIFT_POINT_MAX_COLS * core::mem::size_of::<CPointCol>();
         let mut head = [0u8; HEAD_MAX];
         let to_read = ser.len.min(HEAD_MAX as u64);
-        sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-            rel.as_ptr(),
-            part,
-            se,
-            0,
-            to_read,
-            head.as_mut_ptr().cast()
-        ))?;
+        sift_f2d_part_read_sec_bytes_try(rel, reader.part, &*se, 0, &mut head[..to_read as usize])?;
         let hdr = ptr::read_unaligned(head.as_ptr().cast::<CPointHdr>());
         if hdr.magic != SIFT_POINT_MAGIC {
             return Err(corrupt_err("sift: a point directory has a header that is not one"));
         }
         if hdr.version != SIFT_POINT_VERSION {
-            return Ok(());
+            return Ok(None);
         }
         let ncols = usize::from(hdr.ncols);
         if ncols == 0 || ncols > SIFT_POINT_MAX_COLS || ser.len < (8 + ncols * core::mem::size_of::<CPointCol>()) as u64
         {
             return Err(corrupt_err("sift: a point directory has a header that is not one"));
         }
-        let pd = pg_alloc(cx.as_ref(), core::mem::size_of::<CPointDir>(), true).cast::<CPointDir>();
+        let pd = pg_alloc(cx, core::mem::size_of::<CPointDir>(), true).cast::<CPointDir>();
         if pd.is_null() {
             return Err(oom_err());
         }
@@ -76,8 +69,7 @@ pub unsafe fn sift_rs_point_dir_open(
                 return Err(corrupt_err("sift: a point directory has a column past its end"));
             }
         }
-        *out_ptr = pd;
-        Ok(())
+        Ok(sift_pg_base::pg::PgBox::from_raw(pd))
     }
 }
 fn leaf_pred<'a>(
@@ -244,14 +236,13 @@ pub unsafe fn sift_point_dir_cands(
             let mut refs_vec: Vec<u32> = Vec::new();
             for b in buckets {
                 let mut range = [0u32; 2];
-                sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                    rel.as_ptr(),
-                    part,
+                sift_f2d_part_read_sec_bytes_try(
+                    rel,
+                    sift_pg_col::host::types::OpenPart::borrow(part)?,
                     &pdr.sec,
                     u64::from(col.off_buckets) + u64::from(b) * 4,
-                    8,
-                    range.as_mut_ptr().cast()
-                ))?;
+                    crate::storage::abi::plain::records_as_bytes_mut(&mut range),
+                )?;
                 if range[0] > range[1] || range[1] > col.nentries {
                     return Err(corrupt_err("sift: a point directory bucket is past its entries"));
                 }
@@ -264,14 +255,13 @@ pub unsafe fn sift_point_dir_cands(
                 if cnt > 0 {
                     let old_len = refs_vec.len();
                     refs_vec.resize(old_len + cnt, 0);
-                    sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                        rel.as_ptr(),
-                        part,
+                    sift_f2d_part_read_sec_bytes_try(
+                        rel,
+                        sift_pg_col::host::types::OpenPart::borrow(part)?,
                         &pdr.sec,
                         u64::from(col.off_entries) + u64::from(range[0]) * 4,
-                        (cnt as u64) * 4,
-                        refs_vec[old_len..].as_mut_ptr().cast()
-                    ))?;
+                        crate::storage::abi::plain::records_as_bytes_mut(&mut refs_vec[old_len..]),
+                    )?;
                 }
             }
             refs_vec.sort_unstable();
@@ -321,14 +311,13 @@ pub(crate) unsafe fn read_bucket(
     // SAFETY: both reads fill buffers of the size they ask for, and the caller took `dir` and `key` from `part`.
     unsafe {
         let mut range = [0u32; 2];
-        sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-            rel,
-            part,
+        sift_f2d_part_read_sec_bytes_try(
+            &*rel,
+            sift_pg_col::host::types::OpenPart::borrow(part)?,
             &dir.sec,
             u64::from(key.off_buckets) + u64::from(b) * 4,
-            8,
-            range.as_mut_ptr().cast()
-        ))?;
+            crate::storage::abi::plain::records_as_bytes_mut(&mut range),
+        )?;
         if range[0] > range[1] || range[1] > key.nentries {
             return Err(corrupt_err("sift: a point directory bucket is past its entries"));
         }
@@ -338,14 +327,13 @@ pub(crate) unsafe fn read_bucket(
         }
         if cnt > 0 {
             refs.resize(held + cnt, 0);
-            sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                rel,
-                part,
+            sift_f2d_part_read_sec_bytes_try(
+                &*rel,
+                sift_pg_col::host::types::OpenPart::borrow(part)?,
                 &dir.sec,
                 u64::from(key.off_entries) + u64::from(range[0]) * 4,
-                (cnt as u64) * 4,
-                refs[held..].as_mut_ptr().cast()
-            ))?;
+                crate::storage::abi::plain::records_as_bytes_mut(&mut refs[held..]),
+            )?;
         }
         Ok(())
     }

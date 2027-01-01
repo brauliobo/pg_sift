@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{
-    CColDeltaPatch, PG_MAX_ALLOC_SIZE, SEC_GRANULE_STATE, SIFT_CELL_F8, SIFT_CELL_INT, pg_free,
-    sift_f2d_hash_bytes_ext, sift_f2d_part_read_sec_try,
+    CColDeltaPatch, PG_MAX_ALLOC_SIZE, SEC_GRANULE_STATE, SIFT_CELL_F8, SIFT_CELL_INT, sift_f2d_hash_bytes_ext,
+    sift_f2d_part_read_sec_try,
 };
 use crate::f2::storage::common::{corrupt_err, limit_err};
 #[cfg(feature = "testing")]
@@ -14,7 +14,7 @@ use sift_f2_part::granule_state::{
     SIFT_GSTATE_HDR_KNOWN, decode_legacy_entry, finish_digest, project_digest, reserve_digest_slot, valid_entries,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::{host_out, opt_slice, write_slice};
+use sift_pg_base::guard::{opt_slice, write_slice};
 use sift_pg_base::pg::mcxt::pg_alloc_cur;
 use sift_pg_col::host::types::CSiftPart;
 #[cfg(not(feature = "testing"))]
@@ -185,17 +185,13 @@ pub unsafe fn read_granule_states(rel: *mut HostRel, part: *const CSiftPart) -> 
         return Ok(ptr::null_mut());
     }
     f2d_phase_visit(21);
-    let mut raw = ptr::null_mut();
-    // SAFETY: the caller upholds the same contract. A section that was read has `len` bytes.
-    let bytes = unsafe {
-        let len =
-            host_out(0u64, |len, eb| sift_f2d_part_read_sec_try(rel, part, SEC_GRANULE_STATE, len, &mut raw, eb))?;
-        opt_slice(raw.cast::<u8>(), len as usize)
-    };
-    if raw.is_null() {
+    let Some(bytes) = (unsafe {
+        let reader = sift_pg_col::host::types::PartReader::borrow(&*rel, part)?;
+        sift_f2d_part_read_sec_try(reader, SEC_GRANULE_STATE)?
+    }) else {
         return Ok(ptr::null_mut());
-    }
-    let header = GranuleStateHeader::decode(bytes).map_err(|_| invalid())?;
+    };
+    let header = GranuleStateHeader::decode(&bytes).map_err(|_| invalid())?;
     if header.magic != SIFT_GRANULE_STATE_MAGIC || header.flags & !SIFT_GSTATE_HDR_KNOWN != 0 {
         return Err(invalid());
     }
@@ -207,15 +203,13 @@ pub unsafe fn read_granule_states(rel: *mut HostRel, part: *const CSiftPart) -> 
         }
         let states: Vec<_> = states.iter().map(decode_legacy_entry).collect();
         let (section, _) = write_granule_states(&states, &[], header.flags)?;
-        // SAFETY: nothing refers to the bytes any more.
-        unsafe { pg_free(raw) };
         section
     } else {
         let expected = count * size_of::<GranuleState>() + header.col_count as usize * size_of::<GranuleColDigest>();
         if header.version != SIFT_GRANULE_STATE_VERSION || stored != expected {
             return Err(invalid());
         }
-        raw.cast()
+        bytes.into_raw().cast()
     };
     // SAFETY: the section has the length that its header says.
     if !unsafe { GranuleStates::from_section(section) }.is_some_and(|s| valid_entries(s.entries, header.col_count)) {

@@ -1,5 +1,6 @@
 use crate::abi::consts::{SIFT_POINT_ROWS_MAX, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 use crate::host::f2_part::sift_rs_granule_encode;
+use crate::host::types::CColIn;
 use crate::host::types::StringInfoDataC;
 use crate::{common::SIFT_ENC_FRAMED, common::SIFT_ENC_MASK};
 use crate::{
@@ -11,7 +12,6 @@ use crate::{
     host::f2_part::sift_rs_granule_point_str, host::f2_part::sift_rs_granule_point_str_codes,
     host::f2_part::sift_rs_granule_point_strs, host::f2_part::sift_rs_granule_str_codes_cap,
 };
-use crate::{host::types::CColIn, host::types::CGranuleDesc};
 use crate::{host::types::CGranuleIn, host::types::CGranuleView};
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -76,12 +76,9 @@ fn encode_and_open(
         gin.framed = framed;
         let mut out = StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 };
         guard(|| initStringInfo((&raw mut out).cast()))?;
-        let mut desc = CGranuleDesc::default();
-        let enc_res = sift_pg_base::host_result!(sift_rs_granule_encode((&raw mut out).cast(), &gin, (&raw mut desc)));
-        if let Err(e) = enc_res {
+        let desc_val = sift_rs_granule_encode(&mut *(&raw mut out).cast(), &gin).inspect_err(|_| {
             pfree(out.data.cast());
-            return Err(e);
-        }
+        })?;
         let bytes = out.len as u32;
         let raw = {
             let slice = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), bytes as usize);
@@ -89,10 +86,11 @@ fn encode_and_open(
             pfree(out.data.cast());
             v
         };
-        let desc_val = desc;
-        let mut view: CGranuleView = FromZeros::new_zeroed();
-        sift_rs_granule_open(raw.as_ptr().cast(), desc_val.data_len, &desc_val, &raw mut view)?;
-        Ok(EncodedGranule { raw, view: view, bytes })
+        let view: CGranuleView = sift_rs_granule_open(
+            sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u8>(), desc_val.data_len as usize),
+            Some(&desc_val),
+        )?;
+        Ok(EncodedGranule { raw, view, bytes })
     }
 }
 fn framed_case_failures(
@@ -109,7 +107,7 @@ fn framed_case_failures(
         let mut wf = vec![0.0f64; n];
         let mut ws = vec![CStrCell { p: ptr::null(), len: 0, isnull: true }; n];
         if is_str {
-            sift_rs_granule_strs_range(v, 0, 0, n as i32, true, ws.as_mut_ptr())?;
+            sift_rs_granule_strs_range(&*v, 0, 0, n as i32, true, &mut ws)?;
             for r in 0..n {
                 if ws[r].isnull != nl[r] {
                     failures += 1;
@@ -121,7 +119,7 @@ fn framed_case_failures(
                 }
             }
         } else {
-            sift_rs_granule_f8(v, 0, wf.as_mut_ptr(), wn.as_mut_ptr())?;
+            sift_rs_granule_f8(&*v, 0, &mut wf, &mut wn)?;
             for r in 0..n {
                 if wn[r] != nl[r] || (!nl[r] && wf[r].to_bits() != fv[r].to_bits()) {
                     failures += 1;
@@ -142,13 +140,13 @@ fn framed_case_failures(
                 let from = rows[0] as usize;
                 let to = (from + 257).min(n);
                 let mut slice = vec![CStrCell { p: ptr::null(), len: 0, isnull: true }; to - from];
-                sift_rs_granule_strs_range(v, 0, from as i32, to as i32, false, slice.as_mut_ptr())?;
+                sift_rs_granule_strs_range(&*v, 0, from as i32, to as i32, false, &mut slice)?;
                 for j in from..to {
                     if !cell_same(&slice[j - from], &ws[j]) {
                         failures += 1;
                     }
                 }
-                sift_rs_granule_point_strs(v, 0, rows.as_ptr(), m as u16, po.as_mut_ptr())?;
+                sift_rs_granule_point_strs(&*v, 0, &rows[..m], &mut po)?;
                 for j in 0..m {
                     if !cell_same(&po[j], &ws[rows[j] as usize]) {
                         failures += 1;
@@ -167,7 +165,7 @@ fn framed_case_failures(
             } else {
                 let mut po = vec![0.0f64; m];
                 let mut pn = vec![false; m];
-                sift_rs_granule_point_f8(v, 0, rows.as_ptr(), m as u16, po.as_mut_ptr(), pn.as_mut_ptr())?;
+                sift_rs_granule_point_f8(&*v, 0, &rows[..m], &mut po, &mut pn)?;
                 for j in 0..m {
                     let ri = rows[j] as usize;
                     if pn[j] != wn[ri] || (!pn[j] && po[j].to_bits() != wf[ri].to_bits()) {
@@ -341,26 +339,20 @@ fn point_case_failures(kind: i32, pattern: i32, n: usize, nulls: bool, rs: &mut 
                     Ok(fail)
                 }
                 failures += if kind == 1 {
-                    let p = |so: &mut [f64], sp: &mut [bool]| {
-                        sift_rs_granule_point_f8(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr(), sp.as_mut_ptr())
-                    };
-                    let f =
-                        |fo: &mut [f64], fp: &mut [bool]| sift_rs_granule_f8(v, 0, fo.as_mut_ptr(), fp.as_mut_ptr());
+                    let p = |so: &mut [f64], sp: &mut [bool]| sift_rs_granule_point_f8(&*v, 0, &rows[..k], so, sp);
+                    let f = |fo: &mut [f64], fp: &mut [bool]| sift_rs_granule_f8(&*v, 0, fo, fp);
                     cmp_points::<f64>(&rows, n, &mut sn, &mut fn_arr, p, f, |a, b| a.to_bits() == b.to_bits())?
                 } else {
-                    let p = |so: &mut [i64], sp: &mut [bool]| {
-                        sift_rs_granule_point_ints(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr(), sp.as_mut_ptr())
-                    };
-                    let f =
-                        |fo: &mut [i64], fp: &mut [bool]| sift_rs_granule_ints(v, 0, fo.as_mut_ptr(), fp.as_mut_ptr());
+                    let p = |so: &mut [i64], sp: &mut [bool]| sift_rs_granule_point_ints(&*v, 0, &rows[..k], so, sp);
+                    let f = |fo: &mut [i64], fp: &mut [bool]| sift_rs_granule_ints(&*v, 0, fo, fp);
                     cmp_points::<i64>(&rows, n, &mut sn, &mut fn_arr, p, f, |a, b| a == b)?
                 };
             } else {
                 let empty = CStrCell { p: ptr::null(), len: 0, isnull: true };
                 let mut so = vec![empty; k.max(1)];
                 let mut fo = vec![empty; n];
-                sift_rs_granule_point_strs(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr())?;
-                sift_rs_granule_strs_range(v, 0, 0, n as i32, true, fo.as_mut_ptr())?;
+                sift_rs_granule_point_strs(&*v, 0, &rows[..k], &mut so)?;
+                sift_rs_granule_strs_range(&*v, 0, 0, n as i32, true, &mut fo)?;
                 for j in 0..k {
                     if !cell_same(&so[j], &fo[rows[j] as usize]) {
                         failures += 1;

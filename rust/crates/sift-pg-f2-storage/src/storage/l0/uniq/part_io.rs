@@ -18,7 +18,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::kept;
-use sift_pg_base::pg::{McxtOps as _, McxtRef, PgBox, PgMemCtx, PgSlice, PgVec, guard};
+use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx, PgSlice, PgVec, guard};
 use sift_pg_col::host::types::{CGranuleDesc, CSiftF2PartPin, CSiftPart};
 
 const HEADER: usize = size_of::<CUniqFilterHdr>();
@@ -62,15 +62,12 @@ impl<'a> PinnedKeyPart<'a> {
 
     /// The rows of a granule, in memory of the current context.
     fn tids(&self, granule: usize) -> Result<PgSlice<'_, u64>, SiftError> {
-        let rows = self.granules()[granule].nrows as usize;
-        // SAFETY: the part is pinned and has this granule. The new array has an entry for each row.
         unsafe {
-            let (index, dir) = (self.index.as_ptr(), self.granules().as_ptr());
-            let read =
-                |out: &mut *mut u64, err| sift_r3_part_read_tids(index, self.part(), dir, granule as u32, out, err);
-            let tids = host_out(ptr::null_mut(), |out, err| read(out, err))?;
-            PgBox::from_raw(ptr::slice_from_raw_parts_mut(tids, rows))
-                .ok_or_else(|| SiftError::invariant("a granule has no rows"))
+            let reader = sift_pg_col::host::types::PartReader::borrow(&*self.index.as_ptr(), self.part())?;
+            sift_r3_part_read_tids(
+                sift_pg_col::host::types::GranuleReader { reader, dir: self.granules() },
+                granule as u32,
+            )
         }
     }
 
@@ -96,14 +93,9 @@ impl<'a> PinnedKeyPart<'a> {
     }
 
     pub(super) fn filter<'c>(&self, memory: McxtRef<'c>) -> Result<StoredFilter<'c>, SiftError> {
-        let mut len = 0u64;
-        // SAFETY: the part is pinned. The bytes are new memory of this length.
         let section = unsafe {
-            let (index, part, len) = (self.index.as_ptr(), self.part(), &raw mut len);
-            let read = host_out(ptr::null_mut(), |out, err| {
-                sift_r3_part_read_section(index, part, SEC_UNIQUE_FILTER, len, out, err)
-            })?;
-            PgBox::from_raw(ptr::slice_from_raw_parts_mut(read.cast::<u8>(), *len as usize))
+            let reader = sift_pg_col::host::types::PartReader::borrow(&*self.index.as_ptr(), self.part())?;
+            sift_r3_part_read_section(reader, SEC_UNIQUE_FILTER)?
         };
         let Some(blocks) = section.as_deref().and_then(stored_blocks) else { return Ok(StoredFilter::Missing) };
         if !has_room(blocks.len()) {

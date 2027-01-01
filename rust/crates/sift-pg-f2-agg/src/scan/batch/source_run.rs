@@ -76,7 +76,10 @@ unsafe fn cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> {
                 c.row += 1;
             }
             let more = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_f2_storage::storage::store::scan::sift_f2_store_part_next(c.part.cast(), (&raw mut c.b).cast())
+                sift_pg_f2_storage::storage::store::scan::sift_f2_store_part_next(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(c.part.cast()),
+                    &mut *(&raw mut c.b).cast(),
+                )
             })?;
             if !more {
                 return Ok(false);
@@ -136,7 +139,7 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
         if s.next_part == cur_len {
             host_mcxt_reset(s.run_cx)?;
             s.run = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_next_run(s.scan.cast(), s.sorted)
+                sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_next_run(&mut *s.scan.cast(), s.sorted)
             })?
             .cast();
             s.next_part = 0;

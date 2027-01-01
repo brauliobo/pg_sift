@@ -22,7 +22,7 @@ use sift_pg_base::pg::server::table_open;
 use sift_pg_sys::pg::get_attnum;
 use sift_pg_sys::pg::pfree;
 
-pub unsafe fn cm_in_service_major(idx: &HostRel) -> Result<u16, SiftError> {
+pub fn cm_in_service_major(idx: &HostRel) -> Result<u16, SiftError> {
     unsafe {
         let info = cm_rel_info(idx.as_ptr());
         if !info.is_col || crate::host::agg::sift_index_quarantined(idx.as_ptr()) {

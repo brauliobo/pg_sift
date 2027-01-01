@@ -5,7 +5,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::consts::{SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION};
 use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps;
 use crate::f2::storage::root::stor::hooks::{pglz_compress, write_packed_page};
-use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_wire::page::{BLCKSZ, PageWriter, SiftPageType};
 use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_3;
@@ -27,9 +26,7 @@ pub struct PackItem {
 }
 impl PackItem {
     pub fn read(rel: &HostRel, desc: &CPartDesc, part_id: u32) -> Result<Self, SiftError> {
-        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_f2d_part_open_desc_try(rel.as_ptr(), desc, part_id, output, eb)
-        })?;
+        let part = unsafe { sift_f2d_part_open_desc_try(rel, desc, part_id) }?;
         // SAFETY: opened just now, and an inline part holds `inline_len` bytes of its stream.
         let (hdr, inline) = unsafe {
             let p = &*part;

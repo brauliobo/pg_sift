@@ -370,9 +370,10 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     push_pod(&mut s, &slot);
     let secs = [make_sec(SEC_SCHEMA, b"SSSSSSSSSSSSSSSS"), make_sec(SEC_TID_HASH, &s)];
     let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
-    let mut hits = ptr::null_mut();
-    let mut nhits: c_int = 0;
-    unsafe { sift_rs_tid_hash_find(&*rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits) }
+    unsafe {
+        let part = sift_pg_col::host::types::OpenPart::borrow(part)?;
+        sift_rs_tid_hash_find(&*rel, part.into(), 1, tid, None).map(drop)
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone)]

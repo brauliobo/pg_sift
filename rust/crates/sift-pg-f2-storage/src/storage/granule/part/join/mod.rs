@@ -11,7 +11,6 @@ use crate::f2::storage::common::{corrupt_err, scope_free};
 use crate::f2::storage::granule::part::write::{part_add_tstride_section_impl, sift_part_add_section};
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::granule::part::{CTStrideHeader, CTimeStride};
-use crate::f2::storage::part::base::api::open_part;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -128,13 +127,11 @@ fn join_tid_hash(
         Ok(out)
     }
 }
-pub(crate) unsafe fn sift_r3_parts_joinable(
-    rel: *mut HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
+pub(crate) fn sift_r3_parts_joinable(
+    rel: &HostRel,
+    sources: &[sift_pg_col::host::types::OpenPart<'_>],
     freeze: bool,
-    out: *mut bool,
-) -> Result<(), SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         const SHARED_SECTIONS: [u16; 2] = [SEC_SCHEMA, SEC_DICTS];
         const NEVER: [u16; 9] = [
@@ -150,10 +147,8 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
         ];
         let mut base: [Option<&[u8]>; 2] = [None; 2];
         let mut ok = true;
-        let rel = &*rel;
-        let sources = sift_pg_base::guard::opt_slice(src, n as usize);
-        let s0 = open_part(sources[0])?;
-        if n > 1 {
+        let s0 = PartViewRef::from(sources[0]);
+        if sources.len() > 1 {
             for t in 0..SHARED_SECTIONS.len() {
                 base[t] = read_sec(rel, s0, SHARED_SECTIONS[t])?;
             }
@@ -162,7 +157,7 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
             if !ok {
                 break;
             }
-            let si = open_part(raw)?;
+            let si = PartViewRef::from(raw);
             if si.ncols() != s0.ncols()
                 || (!freeze && si.hdr().flags & SIFT_PART_FLAG_UNFROZEN != 0)
                 || [SEC_GRANULE_TSTRIDE, SEC_PREAGG, SEC_KLL].iter().any(|&tag| si.has(tag) != s0.has(tag))
@@ -187,8 +182,7 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
         for p in base.into_iter().flatten() {
             scope_free(p.as_ptr().cast_mut());
         }
-        *out = ok;
-        Ok(())
+        Ok(ok)
     }
 }
 pub unsafe extern "C" fn sift_r3_join_fill(

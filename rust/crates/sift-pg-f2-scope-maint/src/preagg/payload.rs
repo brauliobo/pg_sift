@@ -258,11 +258,11 @@ impl<'a> Payload<'a> {
         index: &HostRel,
         shape: PayloadShape,
     ) -> Result<(*const CSiftPart, SiftPartDesc), SiftError> {
-        let (mut desc, mut part): (SiftPartDesc, *const CSiftPart) = (FromZeros::new_zeroed(), ptr::null());
-        // SAFETY: as in `put`.
-        unsafe {
-            sift_r3_part_in_memory(Some(index), &self.part_in(shape), (&raw mut desc).cast(), (&raw mut part).cast())
-        }?;
+        let (desc, part) = unsafe {
+            let (written, part) = sift_r3_part_in_memory(Some(index), &self.part_in(shape))?;
+            (*ptr::from_ref(&written).cast::<SiftPartDesc>(), part)
+        };
+        let part = part.into_raw().cast_const();
         Ok((part, desc))
     }
 }

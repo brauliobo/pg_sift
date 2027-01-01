@@ -90,13 +90,12 @@ rs_unsafe fn sift_f2_store_scan_morsel(
 );
 rs_unsafe fn sift_f2_store_scan_open(o: *const CSiftStoreScanOpts) -> *mut SiftStoreScan;
 rs_unsafe fn sift_f2_store_zones_exclude(
-    rel: *mut HostRel,
-    store: *const CSiftF2Store,
-    pin: *mut CSiftF2PartPin,
-    preds: *const CColPred,
-    npreds: c_int,
+    rel: &HostRel,
+    store: &CSiftF2Store,
+    pin: &mut CSiftF2PartPin,
+    preds: &[CColPred],
     g: u32,
-    psets: *mut c_void,
+    psets: Option<&mut [u8]>,
 ) -> bool;
 rs_unsafe fn sift_f2_tier_maintain(
     rel: *mut HostRel,
@@ -147,48 +146,21 @@ rs_unsafe fn sift_r3_f2_validation_capture(
 rs_unsafe fn sift_r3_mcxt_current() -> *mut HostMemCtx;
 rs_unsafe fn sift_r3_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx;
 rs_unsafe fn sift_r3_part_open(
-    rel: *mut HostRel,
-    header_blk: u32,
-    part_gen: u64,
-    a3: u32,
-    out: *mut *mut sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-rs_try fn sift_r3_part_open_desc(
-    rel: *mut HostRel,
-    d: *const CPartDesc,
-    a2: u32,
-    out: *mut *mut sift_pg_col::host::types::CSiftPart);
-rs_try fn sift_r3_part_read_section(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-    len_out: *mut u64,
-    out: *mut *mut c_void);
-rs_unsafe fn sift_r3_part_read_section_bytes(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart, sec: *const CSecDirEntry, off: u64, len: u64, dst: *mut u8, err: *mut SiftErrBuf) -> SiftStatus;
+    rel: &HostRel, header_blk: u32, part_gen: u64, part_id: u32
+) -> Result<sift_pg_base::pg::PgBox<'_, sift_pg_col::host::types::CSiftPart>, sift_host::SiftError>;
+rs_unsafe fn sift_r3_part_open_desc(
+    rel: &HostRel, d: CPartDesc, part_id: u32
+) -> Result<sift_pg_base::pg::PgBox<'_, sift_pg_col::host::types::CSiftPart>, sift_host::SiftError>;
+rs_unsafe fn sift_r3_part_read_section(reader: sift_pg_col::host::types::PartReader<'_>, tag: u16) -> Result<Option<sift_pg_base::pg::PgSlice<'_, u8>>, sift_host::SiftError>;
+rs_safe fn sift_r3_part_read_section_bytes(rel: &HostRel, part: sift_pg_col::host::types::OpenPart<'_>, sec: &CSecDirEntry, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError>;
 rs_safe fn exc_payload_one(
     v: &CGranuleView,
     col: c_int,
     row: c_int,
 ) -> Result<(*const c_char, u32), sift_host::SiftError>;
-rs_unsafe fn sift_rs_granule_frame_f8(
-    v: *const CGranuleView,
-    col: c_int,
-    frame: u32,
-    out: *mut f64) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_rs_granule_frame_ref(
-    v: *const CGranuleView,
-    col: c_int,
-    row: u16,
-    ref_out: *mut c_void,
-    framed_out: *mut bool) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_rs_granule_frame_str(
-    v: *const CGranuleView,
-    col: c_int,
-    frame: u32,
-    off: *mut *mut u32,
-    bytes: *mut *mut c_char,
-    n_out: *mut c_int) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_rs_granule_frame_f8(v: &CGranuleView, col: c_int, frame: u32, out: &mut [f64]) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_rs_granule_frame_ref(v: &CGranuleView, col: c_int, row: u16) -> Result<Option<sift_pg_col::host::types::CFrameRef>, sift_host::SiftError>;
+rs_unsafe fn sift_rs_granule_frame_str(v: &CGranuleView, col: c_int, frame: u32) -> Result<(*mut u32, *mut c_char, c_int), sift_host::SiftError>;
 rs_unsafe fn sift_tier_pf_close(pf: *mut SiftTierPrefetch);
 rs_unsafe fn sift_tier_pf_table_step(
     rel: *mut HostRel,

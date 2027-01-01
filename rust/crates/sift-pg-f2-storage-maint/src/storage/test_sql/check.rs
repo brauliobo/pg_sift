@@ -167,8 +167,11 @@ unsafe extern "C" fn first_wide_block_cb(
 fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
-        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)?;
+        let v = sift_rs_granule_open_part(
+            sift_pg_col::host::types::PartReader::borrow(&*rel, part)?,
+            sift_pg_base::guard::opt_slice(rec.cast::<u8>(), gd.data_len as usize),
+            Some(&gd),
+        )?;
         let nchunks = i32::from((&*v.hdr).nchunks);
         let (mut blk, mut stopped) = (INVALID_BLOCK_NUMBER, false);
         sift_rs_granule_visit_wide(SiftRsGranuleVisitWideArgs {

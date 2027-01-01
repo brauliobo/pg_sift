@@ -359,9 +359,7 @@ unsafe fn dv_fold_prepare<'a>(
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let res = (|| -> Result<DvFold<'a>, SiftError> {
-            let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), part_id as u32, output, eb)
-            })?;
+            let part = sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id as u32)?.into_raw();
             let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
             let ngranules = part_ngranules(&*part);
             let grows = scope_alloc((ngranules.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();

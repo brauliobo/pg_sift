@@ -301,25 +301,22 @@ pub unsafe fn sift_rs_part_col_stats(
 ) -> Result<bool, sift_host::SiftError> {
     let part_ptr = ptr::from_ref(part);
     unsafe {
-        if sift_f2d_part_section(part_ptr, SEC_COL_STATS).is_null() {
-            return Ok(false);
-        }
-        let mut blob = ptr::null_mut();
-        let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_f2d_part_read_sec_try(rel.as_ptr(), part_ptr, SEC_COL_STATS, output, &mut blob, eb)
-        })?;
-        let hdr = &*part_ptr.cast::<CPartHeaderData>();
+        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part_ptr)?;
+        let Some(bytes) = sift_f2d_part_read_sec_try(reader, SEC_COL_STATS)? else { return Ok(false) };
+        let hdr = part.hdr();
         let emsg = crate::f2::storage::meta::stats::sift_col_stats_open(
-            blob,
-            len,
+            bytes.as_ptr().cast(),
+            bytes.len() as u64,
             hdr.ncols,
             hdr.ngranules,
             ptr::from_mut(cs).cast(),
         );
         if !emsg.is_null() {
-            let s = core::ffi::CStr::from_ptr(emsg).to_str().unwrap_or("corrupt col stats");
+            let s = sift_pg_base::guard::cstr_or_empty(emsg);
+            let s = if s.is_empty() { "corrupt col stats" } else { s };
             return Err(corrupt_err(format!("{s}.")));
         }
+        let _ = bytes.into_raw();
         Ok(true)
     }
 }
@@ -333,49 +330,26 @@ pub unsafe fn sift_rs_f2_marks_join(
     unsafe {
         let nu = src.len();
         let n = nu as c_int;
-        let read_all_blobs = |tag: u16| -> Result<(Vec<*const c_void>, Vec<u64>, usize), sift_host::SiftError> {
-            let mut blobs: Vec<*const c_void> = vec![ptr::null(); nu];
-            let mut lens: Vec<u64> = vec![0; nu];
-            let mut have = 0usize;
-            for (i, &p) in src.iter().enumerate() {
-                let mut b = ptr::null_mut();
-                let mut l = 0u64;
-                if let Err(e) = sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
-                    rel.as_ptr(),
-                    ptr::from_ref(p),
-                    tag,
-                    &mut l,
-                    &mut b
-                )) {
-                    for pb in &blobs[..i] {
-                        if !pb.is_null() {
-                            pg_free(pb.cast_mut());
-                        }
-                    }
-                    return Err(e);
-                }
-                blobs[i] = b;
-                lens[i] = l;
-                if !b.is_null() {
-                    have += 1;
+        let read_all_blobs = |tag: u16| -> Result<_, sift_host::SiftError> {
+            let mut owners = Vec::with_capacity(nu);
+            let mut blobs = Vec::with_capacity(nu);
+            let mut lens = Vec::with_capacity(nu);
+            for &p in src {
+                let reader = sift_pg_col::host::types::PartReader::borrow(rel, p)?;
+                if let Some(bytes) = sift_f2d_part_read_sec_try(reader, tag)? {
+                    blobs.push(bytes.as_ptr().cast::<c_void>());
+                    lens.push(bytes.len() as u64);
+                    owners.push(bytes);
                 }
             }
-            Ok((blobs, lens, have))
+            Ok((owners, blobs, lens))
         };
-        let (mblobs, mlens, mhave) = read_all_blobs(SEC_MERGEABLE_STATS)?;
-        if mhave == nu && nu > 0 {
+        let (_mergeable, mblobs, mlens) = read_all_blobs(SEC_MERGEABLE_STATS)?;
+        if mblobs.len() == nu && nu > 0 {
             let mut mlen = 0u64;
             let mjoined = sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen);
             if !mjoined.is_null() {
-                sift_part_add_section(
-                    secs.as_mut_ptr().cast(),
-                    nsec,
-                    SEC_MERGEABLE_STATS,
-                    0,
-                    mjoined.cast(),
-                    mlen,
-                    false,
-                );
+                sift_part_add_section(secs, nsec, CCrcSecInput::optional(SEC_MERGEABLE_STATS, mjoined.cast(), mlen));
             }
         }
         let specs = [
@@ -384,21 +358,11 @@ pub unsafe fn sift_rs_f2_marks_join(
             (SEC_TIME_DAYMASK, 0u8),
         ];
         for (tag, flag) in specs {
-            let (blobs, lens, have) = match read_all_blobs(tag) {
-                Ok(v) => v,
-                Err(e) => {
-                    for mb in &mblobs {
-                        if !mb.is_null() {
-                            pg_free(mb.cast_mut());
-                        }
-                    }
-                    return Err(e);
-                }
-            };
-            if have == nu && nu > 0 {
+            let (_sections, blobs, lens) = read_all_blobs(tag)?;
+            if blobs.len() == nu && nu > 0 {
                 let mut len = 0u64;
                 let (mbp, mlp) =
-                    if mhave == nu { (mblobs.as_ptr(), mlens.as_ptr()) } else { (ptr::null(), ptr::null()) };
+                    if mblobs.len() == nu { (mblobs.as_ptr(), mlens.as_ptr()) } else { (ptr::null(), ptr::null()) };
                 let joined = match tag {
                     SEC_KEY_MARKS => sift_key_marks_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len),
                     SEC_COL_STATS => {
@@ -408,22 +372,11 @@ pub unsafe fn sift_rs_f2_marks_join(
                     _ => ptr::null_mut(),
                 };
                 if !joined.is_null() {
-                    sift_part_add_section(secs.as_mut_ptr().cast(), nsec, tag, 0, joined.cast(), len, false);
+                    sift_part_add_section(secs, nsec, CCrcSecInput::optional(tag, joined.cast(), len));
                     *ext_flags |= flag;
                 }
             }
-            for pb in blobs {
-                if !pb.is_null() {
-                    pg_free(pb.cast_mut());
-                }
-            }
         }
-        for mb in mblobs {
-            if !mb.is_null() {
-                pg_free(mb.cast_mut());
-            }
-        }
-        let _ = pg_alloc;
         Ok(())
     }
 }

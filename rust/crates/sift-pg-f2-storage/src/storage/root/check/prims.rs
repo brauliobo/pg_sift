@@ -17,16 +17,12 @@ pub(crate) unsafe fn sift_f2s3_chk_part_open_try<'a>(
     part_id: u32,
 ) -> Result<PartViewRef<'a>, SiftError> {
     unsafe {
-        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
-            crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc(
-                rel.as_ptr(),
-                ptr::from_ref(d).cast(),
-                part_id,
-                p,
-                err,
-            )
-        })?;
-        open_part(part)
+        let part = crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc(
+            rel,
+            &*ptr::from_ref(d).cast(),
+            part_id,
+        )?;
+        open_part(part.into_raw().cast())
     }
 }
 pub(crate) unsafe fn read_open_granule_inner(
@@ -38,23 +34,11 @@ pub(crate) unsafe fn read_open_granule_inner(
     v: &mut CGranuleView,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut raw = ptr::null_mut();
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(
-            rel.as_ptr(),
-            part.as_ptr(),
-            g,
-            want.map_or(ptr::null(), <[bool]>::as_ptr),
-            gd,
-            &mut raw,
-        )?;
-        crate::f2::storage::granule::core::sift_rs_granule_open_part(
-            rel.as_ptr(),
-            part.as_ptr(),
-            raw,
-            gd.data_len,
-            gd,
-            v,
-        )
+        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?;
+        let (_, raw) =
+            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(reader, g, want)?;
+        *v = crate::f2::storage::granule::core::sift_rs_granule_open_part(reader, raw.leak(), Some(gd))?;
+        Ok(())
     }
 }
 pub(crate) use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open as sift_f2s3_chk_chunk_open_try;
@@ -144,9 +128,21 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
         *kv = sift_pg_base::zero::FromZeros::new_zeroed();
 
         if kind == SIFT_CELL_INT as i32 {
-            crate::f2::storage::granule::core::sift_rs_granule_point_ints(v, col, &row, 1, &mut kv.i, &mut kv.isnull)
+            crate::f2::storage::granule::core::sift_rs_granule_point_ints(
+                &*v,
+                col,
+                &[row],
+                core::slice::from_mut(&mut kv.i),
+                core::slice::from_mut(&mut kv.isnull),
+            )
         } else if kind == SIFT_CELL_F8 as i32 {
-            crate::f2::storage::granule::core::sift_rs_granule_point_f8(v, col, &row, 1, &mut kv.f, &mut kv.isnull)
+            crate::f2::storage::granule::core::sift_rs_granule_point_f8(
+                &*v,
+                col,
+                &[row],
+                core::slice::from_mut(&mut kv.f),
+                core::slice::from_mut(&mut kv.isnull),
+            )
         } else {
             let (mut p, mut valid) = (ptr::null(), false);
             let res = crate::f2::storage::granule::codes::sift_rs_granule_point_str(

@@ -474,7 +474,7 @@ pub(super) fn scan_dict_pred_load(
             } else if loaded {
                 cf.fsst_part = sift_pg_col::gran::tramps::gran_result_out(None, ptr::null_mut(), |out| {
                     *out = crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(
-                        (*dict).fsst,
+                        &*(*dict).fsst.cast(),
                         &*from_ref(pred).cast(),
                     )?
                     .cast();

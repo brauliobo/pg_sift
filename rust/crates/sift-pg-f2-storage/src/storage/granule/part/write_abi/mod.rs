@@ -149,7 +149,10 @@ const _: () = assert!(core::mem::size_of::<CGranuleSummaryState>() == 88);
 const _: () = assert!(core::mem::size_of::<CPartCodecs>() == 48);
 const _: () = assert!(core::mem::size_of::<CGranuleSource>() == 24);
 #[inline]
-pub fn col_set_promo(c: *mut CColIn, p: *const CColPromo) {
-    unsafe { (*c.cast::<crate::f2::storage::abi::structs::CSiftColIn>()).promo = p }
+pub fn col_set_promo(c: &mut CColIn, p: Option<&CColPromo>) {
+    unsafe {
+        (*core::ptr::from_mut(c).cast::<crate::f2::storage::abi::structs::CSiftColIn>()).promo =
+            p.map_or(core::ptr::null(), core::ptr::from_ref)
+    }
 }
 pub(crate) use crate::storage::l0::rowbuf::CRows;

@@ -194,7 +194,7 @@ fn sql_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
 }
 unsafe fn sql_open_inspect_major(fcinfo: &HostCallInfo) -> Result<(OpenRel, u16), SiftError> {
     let idx = sql_open_inspect(fcinfo.args().value::<u32>(0))?;
-    let major = unsafe { cm_in_service_major(&idx)? };
+    let major = cm_in_service_major(&idx)?;
     Ok((idx, major))
 }
 unsafe fn sql_conn_state(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {

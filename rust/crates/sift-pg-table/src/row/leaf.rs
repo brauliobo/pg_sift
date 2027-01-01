@@ -38,7 +38,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SEC_GRANULES;
 use sift_pg_base::abi::consts_shared::SEC_ROW_PACK;
 use sift_pg_base::guard::host_out;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::TransactionIdDidAbort;
@@ -277,14 +276,13 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             io.i0 = i32::from((*io.p0.cast::<CSiftPart>()).hdr().ncols);
         },
         2 => unsafe {
-            host_result!(sift_r3_part_read_section_bytes(
-                io.p0.cast(),
-                io.p1.cast(),
-                io.p2.cast(),
+            sift_r3_part_read_section_bytes(
+                &*io.p0.cast(),
+                sift_pg_col::host::types::OpenPart::borrow(io.p1.cast())?,
+                &*io.p2.cast(),
                 io.u64_0,
-                io.u64_1,
-                io.p3.cast(),
-            ))?;
+                sift_pg_base::guard::opt_slice_mut(io.p3.cast(), (io.u64_1) as usize),
+            )?;
         },
         5 => {
             let mut ctx = SysAttrCtxRs {
@@ -474,9 +472,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                 for p in 0..v.npartitions() {
                     let pid = v.partitions()[p].part_id as u32;
                     let _ = v.try_visit_parts(&*rel, p, |d| {
-                        let part = host_out(ptr::null_mut(), |o, eb| {
-                            sift_r3_part_open(rel, d.header_blk, d.part_gen, pid, o, eb)
-                        })?;
+                        let part = sift_r3_part_open(&*rel, d.header_blk, d.part_gen, pid)?.into_raw();
                         let sg = sift_part_section(part, SEC_GRANULES);
                         let st = sift_part_section(part, SEC_TID_HASH);
                         let sp = sift_part_section(part, SEC_ROW_PACK);

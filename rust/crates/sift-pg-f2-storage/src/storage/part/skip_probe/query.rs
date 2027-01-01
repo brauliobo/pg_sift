@@ -150,18 +150,16 @@ pub unsafe fn sift_rs_skip_query(
 }
 
 pub unsafe fn sift_rs_skip_probe_kind(
-    rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    r: *mut CSkipReader,
-    q: *const CSkipQuery,
+    reader: sift_pg_col::host::types::PartReader<'_>,
+    rr: &mut CSkipReader,
+    qr: &CSkipQuery,
     g: u32,
     no_nulls: bool,
-    kind_out: *mut c_int,
-    verdict_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
+    kind_out: &mut c_int,
+) -> Result<c_int, sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::write_opt(kind_out, 0);
-        let (rr, qr) = (&mut *r, &*q);
+        *kind_out = 0;
+        let rel = reader.rel;
         let (mut out, ng) = (SIFT_SKIP_MAY_MATCH, rr.h.ngranules);
         for k in 1..=SKIP_NKINDS {
             let e = qr.ent[k];
@@ -176,24 +174,20 @@ pub unsafe fn sift_rs_skip_probe_kind(
                 if mem.is_null() {
                     return Err(oom_err());
                 }
-                crate::f2::storage::part::base::api::part_read_section_bytes(
-                    rel.as_ptr(),
-                    part,
+                crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
+                    rel,
+                    reader.part,
                     &rr.sec,
                     u64::from(d.meta_off),
-                    bytes as u64,
-                    mem.cast(),
+                    sift_pg_base::guard::opt_slice_mut(mem.cast(), bytes),
                 )?;
                 m.off = mem.cast::<u32>();
                 m.flags = mem.add(((ng as usize) + 1) * 4);
             }
             let fl = *m.flags.add(g as usize);
             if fl == SKIP_GRAN_EMPTY {
-                if !kind_out.is_null() {
-                    *kind_out = c_int::from(d.kind);
-                }
-                *verdict_out = SIFT_SKIP_PRUNE;
-                return Ok(());
+                *kind_out = c_int::from(d.kind);
+                return Ok(SIFT_SKIP_PRUNE);
             }
             if fl != SKIP_GRAN_PRESENT {
                 continue;
@@ -218,13 +212,12 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     }
                     rr.buf_cap = len;
                 }
-                crate::f2::storage::part::base::api::part_read_section_bytes(
-                    rel.as_ptr(),
-                    part,
+                crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
+                    rel,
+                    reader.part,
                     &rr.sec,
                     from,
-                    len,
-                    rr.buf.cast(),
+                    sift_pg_base::guard::opt_slice_mut(rr.buf.cast(), (len) as usize),
                 )?;
                 rr.buf.cast_const()
             } else {
@@ -245,13 +238,12 @@ pub unsafe fn sift_rs_skip_probe_kind(
                         }
                         end = next;
                     }
-                    crate::f2::storage::part::base::api::part_read_section_bytes(
-                        rel.as_ptr(),
-                        part,
+                    crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
+                        rel,
+                        reader.part,
                         &rr.sec,
                         from,
-                        end - from,
-                        sp.bytes.cast(),
+                        sift_pg_base::guard::opt_slice_mut(sp.bytes.cast(), (end - from) as usize),
                     )?;
                     sp.from = from;
                     sp.to = end;
@@ -261,17 +253,13 @@ pub unsafe fn sift_rs_skip_probe_kind(
             let pay = sift_pg_base::guard::opt_slice(pay_ptr, len as usize);
             let v = judge(qr, &d, pay, no_nulls);
             if v == SIFT_SKIP_PRUNE {
-                if !kind_out.is_null() {
-                    *kind_out = c_int::from(d.kind);
-                }
-                *verdict_out = v;
-                return Ok(());
+                *kind_out = c_int::from(d.kind);
+                return Ok(v);
             }
             if v == SIFT_SKIP_ALL_MATCH {
                 out = v;
             }
         }
-        *verdict_out = out;
-        Ok(())
+        Ok(out)
     }
 }

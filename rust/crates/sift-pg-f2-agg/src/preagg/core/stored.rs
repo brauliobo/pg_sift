@@ -43,7 +43,6 @@ use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_tak
 use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::RelFields;
-use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -176,8 +175,7 @@ unsafe fn tracked_part_visible(par: &mut CSiftAggPreagg, desc: *const SiftPartDe
         host_mcxt_reset(par.gcx)?;
         let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.gcx);
         let vis_res = (|| -> Result<bool, SiftError> {
-            let mut part = ptr::null_mut();
-            pg_try(|eb| sift_r3_part_open_desc(par.base.cast(), desc.cast(), SIFT_PART_ID_ANY, &mut part, eb))?;
+            let part = sift_r3_part_open_desc(&*par.base.cast(), &*desc.cast(), SIFT_PART_ID_ANY)?.into_raw();
             if part.is_null() {
                 return Ok(false);
             }
