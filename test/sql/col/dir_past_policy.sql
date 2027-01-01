@@ -1,5 +1,6 @@
 -- A sift_col build or merge has no number of segments it fits the rows to: a table whose rows fill more segments than the 128 the writers of the other index kinds keep a directory within
--- gets them, each cut at the budget of its writer, and the writer holds the same bytes whether the table makes 44 segments or 131. sift.test_col_segment_kb = 1 cuts a segment at
+-- gets them, each cut at the budget of its writer, and the writer holds the same bytes whether the table makes 8 segments or 131. The 8-segment build is there so a leak of each
+-- finished segment is visible: 44 and 88 already sit on the same AllocSet block, and 131 is still under twice that peak. sift.test_col_segment_kb = 1 cuts a segment at
 -- each superblock (256 heap pages: a row of 7 kB to the page, 256 rows to a segment); the directory of 131 is a chain, takes writes without a merge to make room, and a forced
 -- merge of it writes fewer, with the bytes of its writer flat in the segments it reads.
 CREATE EXTENSION pg_sift;
@@ -15,7 +16,7 @@ SET statement_timeout = '120s';
 
 CREATE TABLE peaks (stage text, n int, segs int, min_rows int, max_rows int, scope text, peak bigint);
 
-SELECT s FROM unnest(ARRAY[11264, 22528, 33536]) n, LATERAL unnest(ARRAY[
+SELECT s FROM unnest(ARRAY[2048, 11264, 22528, 33536]) n, LATERAL unnest(ARRAY[
 	'CREATE TABLE w (id int, k int, pad text) WITH (autovacuum_enabled = off, fillfactor = 100)',
 	'ALTER TABLE w ALTER COLUMN pad SET STORAGE PLAIN',
 	format('INSERT INTO w SELECT i, (i::bigint * 7919) %% 1000, repeat(''x'', 7000) FROM generate_series(1, %s) i', n),
@@ -35,10 +36,10 @@ SELECT s FROM unnest(ARRAY[11264, 22528, 33536]) n, LATERAL unnest(ARRAY[
 -- every segment of the build is one superblock, and the largest table makes more than the policy of the other kinds (128)
 SELECT n, segs, min_rows = 256 AND max_rows = 256 AS one_superblock_each, segs > 128 AS past_the_policy FROM peaks WHERE stage = 'build' AND scope = 'col_build' ORDER BY n;
 
--- the bytes of the writer and of the build do not follow the segments: the largest is under twice the smallest (a merge opens at most 64 inputs at a time; col_merge holds the rows of the one segment it writes)
-SELECT stage, scope, max(peak) < 2 * min(peak) AS flat_in_segments FROM peaks WHERE scope <> 'col_merge' GROUP BY stage, scope ORDER BY stage, scope;
+-- the bytes of the writer and of the build do not follow the segments: the largest is under twice the smallest (a merge opens at most 64 inputs at a time, so col_merge_inputs is compared only among builds of more than 64 segments; col_merge holds the rows of the one segment it writes)
+SELECT stage, scope, max(peak) < 2 * min(peak) AS flat_in_segments FROM peaks WHERE scope <> 'col_merge' AND (scope <> 'col_merge_inputs' OR n <> 2048) GROUP BY stage, scope ORDER BY stage, scope;
 
--- the merge of 44, 88 and 131 segments writes the one segment their rows make
+-- the merge of 8, 44, 88 and 131 segments writes the one segment their rows make
 SELECT n, segs = 1 AS one_segment FROM peaks WHERE stage = 'merge' AND scope = 'col_merge' ORDER BY n;
 
 -- the largest index takes writes with its 131 segments: the buffers it seals are promoted and no merge makes room (the other kinds merge from 112)

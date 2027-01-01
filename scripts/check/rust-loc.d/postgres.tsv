@@ -1,6 +1,7 @@
-5451
+5457
 +27	the declarations of the C side of guard
 +1	build fix: the position of a versioned datum is compared with the headers that have it
 +11	revert of f48bafdf25 4b61d2b704 319dd1d563 c125a5c76f
 +12	bug fix: ffi-frame-after-catch C frame runner
 +5	lint: break the planner lines that fail one-statement-per-line
++6	bug fix: segment finish keeps its buffers in the writer context

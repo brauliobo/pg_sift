@@ -1,4 +1,4 @@
-6451
+6422
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error

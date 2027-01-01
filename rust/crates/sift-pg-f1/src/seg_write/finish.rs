@@ -229,6 +229,8 @@ fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
 }
 pub unsafe fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
     unsafe {
+        // Finish buffers belong to the writer; the caller copies the POD entry before the writer context goes.
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.mcxt);
         if w.nsb == 0 {
             return Err(corrupt_err("sift_col: a segment needs at least one unit"));
         }
