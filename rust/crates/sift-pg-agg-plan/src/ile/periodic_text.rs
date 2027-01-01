@@ -419,7 +419,8 @@ pub unsafe fn sift_agg_search_key_first(
 use super::pg::leaf_ptr;
 use core::ptr::NonNull;
 use sift_abi::handles::{SiftHybridRun, SiftIndexState, SiftMatchIter, SiftPlan, SiftRanker, SiftVis};
-struct RsAggText {
+#[derive(Debug)]
+pub struct RsAggText {
     cx: NonNull<sift_abi::HostMemCtx>,
     tmp: Option<NonNull<sift_abi::HostMemCtx>>,
     index: NonNull<HostRel>,
@@ -549,16 +550,16 @@ unsafe extern "C" fn text_scored_next(arg: *mut c_void, key: *mut u64, score: *m
 }
 fn text_heap_begin(
     t: &mut RsAggText,
-    heap: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    plan: NodeOpt<'_>,
+    heap: PgRef<'_, HostRel>,
+    snap: PgRef<'_, sift_abi::HostSnap>,
+    plan: PgRef<'_, SiftPlan>,
 ) -> Result<(), SiftError> {
     let w = native::visibility_raw(
         0,
-        heap,
+        heap.as_ptr(),
         t.index.as_ptr().cast(),
-        snap.cast(),
-        plan.as_ptr(),
+        snap.as_ptr().cast(),
+        plan.as_ptr().cast(),
         core::ptr::null_mut(),
         core::ptr::null_mut(),
         0,
@@ -566,96 +567,94 @@ fn text_heap_begin(
         core::ptr::null_mut(),
     )?;
     t.vis = NonNull::new(u64_ptr(w[0]));
-    t.heap = NonNull::new(heap);
+    t.heap = NonNull::new(heap.as_ptr());
     t.info = NonNull::new(u64_ptr(w[1]));
     t.estate = NonNull::new(u64_ptr(w[2]));
     t.slot = NonNull::new(u64_ptr(w[3]));
     t.tmp = NonNull::new(native::reset_ptr(0, t.cx.as_ptr(), 3)?.cast());
     Ok(())
 }
-pub unsafe fn sift_agg_text_open(
-    spec: *const CSiftAggSpec,
-    heap: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    parent: *mut sift_abi::HostMemCtx,
-) -> *mut PgNode {
-    let parent: *mut PgNode = parent.cast();
+pub unsafe fn sift_agg_text_open<'cx>(
+    spec: &CSiftAggSpec,
+    heap: PgRef<'_, HostRel>,
+    snap: PgRef<'_, sift_abi::HostSnap>,
+    parent: McxtRef<'cx>,
+) -> Result<PgOwned<'cx, RsAggText>, SiftError> {
+    let parent: *mut PgNode = parent.as_ptr().cast();
     // SAFETY: caller provides live `spec`, `heap`, `snap`, and `parent` context.
     unsafe {
-        ile_pg_entry!(ptr::null_mut(), {
-            let cx = native::reset_ptr(0, parent, 2)?;
-            let cx_ref = McxtRef::from_raw(cx.cast());
-            cx_ref.switch(|| -> Result<*mut PgNode, SiftError> {
-                let sp = &*spec;
-                let index = native::close_ptr(2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64)?;
-                leaf::count_scan(index)?;
-                let ist = native::rank_ptr(0, index, cx, 0, 0)?;
-                let narms = list_len(sp.text_queries.cast_const().cast()).max(0) as usize;
-                let scored = native::rank_bool(1, spec as *mut PgNode, core::ptr::null_mut(), 0, 0)?;
-                let t = RsAggText {
-                    cx: NonNull::new(cx.cast()).ok_or_else(|| SiftError::invariant("missing text context"))?,
-                    tmp: None,
-                    index: NonNull::new(index.cast()).ok_or_else(|| SiftError::invariant("missing text index"))?,
-                    heap: None,
-                    ist: NonNull::new(ist.cast()).ok_or_else(|| SiftError::invariant("missing text state"))?,
-                    run: None,
-                    plans: vec![None; narms],
-                    iters: vec![None; narms],
-                    arm_has: vec![false; narms],
-                    arm_pm: vec![empty_page_match(); narms],
-                    page: empty_page_match(),
-                    word: SIFT_OFFMASK_WORDS as i32,
-                    scored,
-                    rank: None,
-                    vis: None,
-                    info: None,
-                    estate: None,
-                    slot: None,
-                };
-                let mut owned = cx_ref.own(t)?;
-                let opaque = owned.as_opaque();
-                let tr = owned.get().ok_or_else(|| SiftError::invariant("agg text state missing"))?;
-                if scored {
-                    if narms != 1 {
-                        return Err(SiftError::invariant("sift agg text score requires a single query arm"));
-                    }
-                    let arm0 = list_first(sp.text_queries.cast_const().cast());
-                    let plan = native::rank_ptr(2, ist, arm0, SIFT_BIND_SCORE, 0)?;
-                    tr.plans[0] = NonNull::new(plan.cast());
-                    if !plan.is_null() {
-                        if native::rank_bool(3, plan, core::ptr::null_mut(), 0, 0)? {
-                            text_heap_begin(tr, heap, snap, PgRef::from_raw(plan))?;
-                        }
-                        tr.rank = NonNull::new(
-                            native::rank_ptr(
-                                4,
-                                plan,
-                                (text_rank_verify as *const ()) as *mut PgNode,
-                                ptr::from_mut(tr).cast::<c_void>(),
-                                0,
-                            )?
-                            .cast(),
-                        );
-                    }
-                } else {
-                    for (i, armi) in
-                        sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sp.text_queries.cast()).take(narms).enumerate()
-                    {
-                        let plan = native::rank_ptr(2, ist, armi, 0, 0)?;
-                        tr.plans[i] = NonNull::new(plan.cast());
-                        if plan.is_null() {
-                            continue;
-                        }
-                        if tr.slot.is_none() && native::rank_bool(3, plan, core::ptr::null_mut(), 0, 0)? {
-                            text_heap_begin(tr, heap, snap, PgRef::from_raw(plan))?;
-                        }
-                        tr.iters[i] = NonNull::new(native::rank_ptr(5, plan, core::ptr::null_mut(), 0, 0)?.cast());
-                        text_arm_next(tr, i)?;
-                    }
+        let cx = native::reset_ptr(0, parent, 2)?;
+        let cx_ref = McxtRef::from_raw(cx.cast());
+        cx_ref.switch(|| {
+            let sp = spec;
+            let index = native::close_ptr(2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64)?;
+            leaf::count_scan(index)?;
+            let ist = native::rank_ptr(0, index, cx, 0, 0)?;
+            let narms = list_len(sp.text_queries.cast_const().cast()).max(0) as usize;
+            let scored = native::rank_bool(1, ptr::from_ref(spec).cast_mut().cast(), core::ptr::null_mut(), 0, 0)?;
+            let t = RsAggText {
+                cx: NonNull::new(cx.cast()).ok_or_else(|| SiftError::invariant("missing text context"))?,
+                tmp: None,
+                index: NonNull::new(index.cast()).ok_or_else(|| SiftError::invariant("missing text index"))?,
+                heap: None,
+                ist: NonNull::new(ist.cast()).ok_or_else(|| SiftError::invariant("missing text state"))?,
+                run: None,
+                plans: vec![None; narms],
+                iters: vec![None; narms],
+                arm_has: vec![false; narms],
+                arm_pm: vec![empty_page_match(); narms],
+                page: empty_page_match(),
+                word: SIFT_OFFMASK_WORDS as i32,
+                scored,
+                rank: None,
+                vis: None,
+                info: None,
+                estate: None,
+                slot: None,
+            };
+            let mut owned = cx_ref.own(t)?;
+
+            let tr = owned.get().ok_or_else(|| SiftError::invariant("agg text state missing"))?;
+            if scored {
+                if narms != 1 {
+                    return Err(SiftError::invariant("sift agg text score requires a single query arm"));
                 }
-                tr.run = NonNull::new(native::rank_ptr(7, cx, core::ptr::null_mut(), 0, 0)?.cast());
-                Ok(opaque.cast())
-            })
+                let arm0 = list_first(sp.text_queries.cast_const().cast());
+                let plan = native::rank_ptr(2, ist, arm0, SIFT_BIND_SCORE, 0)?;
+                tr.plans[0] = NonNull::new(plan.cast());
+                if !plan.is_null() {
+                    if native::rank_bool(3, plan, core::ptr::null_mut(), 0, 0)? {
+                        text_heap_begin(tr, heap, snap, planner::live(plan)?)?;
+                    }
+                    tr.rank = NonNull::new(
+                        native::rank_ptr(
+                            4,
+                            plan,
+                            (text_rank_verify as *const ()) as *mut PgNode,
+                            ptr::from_mut(tr).cast::<c_void>(),
+                            0,
+                        )?
+                        .cast(),
+                    );
+                }
+            } else {
+                for (i, armi) in
+                    sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sp.text_queries.cast()).take(narms).enumerate()
+                {
+                    let plan = native::rank_ptr(2, ist, armi, 0, 0)?;
+                    tr.plans[i] = NonNull::new(plan.cast());
+                    if plan.is_null() {
+                        continue;
+                    }
+                    if tr.slot.is_none() && native::rank_bool(3, plan, core::ptr::null_mut(), 0, 0)? {
+                        text_heap_begin(tr, heap, snap, planner::live(plan)?)?;
+                    }
+                    tr.iters[i] = NonNull::new(native::rank_ptr(5, plan, core::ptr::null_mut(), 0, 0)?.cast());
+                    text_arm_next(tr, i)?;
+                }
+            }
+            tr.run = NonNull::new(native::rank_ptr(7, cx, core::ptr::null_mut(), 0, 0)?.cast());
+            Ok(owned)
         })
     }
 }
@@ -680,62 +679,53 @@ pub unsafe extern "C" fn sift_agg_text_chunk(
         })
     }
 }
-pub unsafe fn sift_agg_text_close(ptr: *mut PgNode) {
-    // SAFETY: `ptr` was returned by `sift_agg_text_open` (`PgOwned<RsAggText>`); ownership ends here.
-    unsafe {
-        ile_pg_entry!((), {
-            if ptr.is_null() {
-                return Ok(());
-            }
-            let owned = PgOwned::<RsAggText>::from_opaque(ptr.cast())?;
-            let Some(t) = owned.take() else {
-                return Ok(());
-            };
-            if t.rank.is_some() {
-                native::visibility(
-                    3,
-                    leaf_ptr(t.rank),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                )?;
-            }
-            for it in t.iters.iter().flatten() {
-                native::visibility(
-                    3,
-                    0,
-                    it.as_ptr().cast(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                )?;
-            }
-            native::visibility(
-                3,
-                0,
-                core::ptr::null_mut(),
-                leaf_ptr(t.slot),
-                leaf_ptr(t.estate),
-                leaf_ptr(t.vis),
-                leaf_ptr(t.run),
-                t.ist.as_ptr(),
-                0,
-                core::ptr::null_mut(),
-            )?;
-            let (index, cx) = (t.index, t.cx);
-            drop(t);
-            leaf::close_index(index.as_ptr().cast(), ACCESS_SHARE_LOCK as u64)?;
-            leaf::delete_context(cx.as_ptr().cast())?;
-            Ok(())
-        })
+pub fn sift_agg_text_close(owned: PgOwned<'_, RsAggText>) -> Result<(), SiftError> {
+    let Some(t) = owned.take() else {
+        return Ok(());
+    };
+    if t.rank.is_some() {
+        native::visibility(
+            3,
+            leaf_ptr(t.rank),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            0,
+            0,
+            core::ptr::null_mut(),
+        )?;
     }
+    for it in t.iters.iter().flatten() {
+        native::visibility(
+            3,
+            0,
+            it.as_ptr().cast(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            0,
+            0,
+            core::ptr::null_mut(),
+        )?;
+    }
+    native::visibility(
+        3,
+        0,
+        core::ptr::null_mut(),
+        leaf_ptr(t.slot),
+        leaf_ptr(t.estate),
+        leaf_ptr(t.vis),
+        leaf_ptr(t.run),
+        t.ist.as_ptr(),
+        0,
+        core::ptr::null_mut(),
+    )?;
+    let (index, cx) = (t.index, t.cx);
+    drop(t);
+    leaf::close_index(index.as_ptr().cast(), ACCESS_SHARE_LOCK as u64)?;
+    leaf::delete_context(cx.as_ptr().cast())?;
+    Ok(())
 }

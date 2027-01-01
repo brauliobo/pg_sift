@@ -27,10 +27,28 @@ pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_text_chunk: sift_pg_agg_plan::ile::periodic_text::sift_agg_text_chunk,
     #[cfg(feature = "host-pg")]
-    sift_agg_text_close: |a0| unsafe { sift_pg_agg_plan::ile::periodic_text::sift_agg_text_close(a0.cast()) },
+    sift_agg_text_close: |state| unsafe {
+        if !state.is_null() {
+            sift_pg_base::pg::frame::global::result_out((), |_| {
+                sift_pg_agg_plan::ile::periodic_text::sift_agg_text_close(sift_pg_base::pg::PgOwned::from_opaque(
+                    state,
+                )?)
+            })
+        }
+    },
     #[cfg(feature = "host-pg")]
-    sift_agg_text_open: |a0, a1, a2, a3| unsafe {
-        sift_pg_agg_plan::ile::periodic_text::sift_agg_text_open(a0, a1, a2, a3).cast()
+    sift_agg_text_open: |spec, heap, snap, parent| unsafe {
+        use sift_pg_base::pg::{McxtOps, McxtRef, planner};
+        sift_pg_base::pg::frame::global::result_out(core::ptr::null_mut(), |out| {
+            *out = sift_pg_agg_plan::ile::periodic_text::sift_agg_text_open(
+                &*spec,
+                planner::live(heap)?,
+                planner::live(snap)?,
+                McxtRef::from_raw(parent),
+            )?
+            .as_opaque();
+            Ok(())
+        })
     },
     #[cfg(feature = "host-pg")]
     agg_planned_qual_may_raise: sift_pg_agg_plan::ile::safety::agg_planned_qual_may_raise,
