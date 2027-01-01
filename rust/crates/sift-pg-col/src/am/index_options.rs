@@ -30,7 +30,7 @@ use crate::host::types::{CDefPair, CReloptDesc, CSiftKeyOrderItem, SiftColSchema
 use crate::leaves::access;
 pub(super) use crate::scope::decl::SIFT_COL_MAX_COLS;
 use crate::track::swap::sift_rs_col_swap_origin;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::handles::SiftColOptions;
@@ -132,8 +132,12 @@ pub unsafe fn sift_r3_opt_register_one_try(kind: u32, d: &CReloptDesc) -> Result
         ))
     }
 }
-pub unsafe fn sift_r3_opt_check_syntax_try(validator_id: c_int, v: *const c_char) -> Result<*const c_char, SiftError> {
+pub unsafe fn sift_r3_opt_check_syntax_try(
+    validator_id: c_int,
+    text: Option<&CStr>,
+) -> Result<*const c_char, SiftError> {
     unsafe {
+        let v = text.map_or(ptr::null(), CStr::as_ptr);
         let mut e: *const c_char = ptr::null();
         match validator_id {
             1 => e = sift_cc_policy_validate_list(v),
@@ -160,7 +164,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(validator_id: c_int, v: *const c_char
                 let pe = sift_kll_spec_parse(v, cols.as_mut_ptr(), (2 * SIFT_KLL_COLUMNS_PER_PART) as u32, &mut n);
                 if !pe.is_null() {
                     let s = sift_pg_base::cstr::cstr_lossy(v);
-                    let em = core::ffi::CStr::from_ptr(pe).to_string_lossy();
+                    let em = CStr::from_ptr(pe).to_string_lossy();
                     let msg = sift_pg_base::cstr::cstring_lossy(format!("invalid sketches option \"{s}\": {em}"));
                     host_result!(sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), ptr::null()))?;
                 }
@@ -203,7 +207,6 @@ pub unsafe fn sift_r3_opt_check_syntax_try(validator_id: c_int, v: *const c_char
                 }
             }
             23 => {
-                let text = (!v.is_null()).then(|| core::ffi::CStr::from_ptr(v));
                 let mut seb = SiftErrBuf::default();
                 if crate::scope_options::checked_scope(text, &mut seb).is_none() {
                     let msg = sift_pg_base::guard::ErrorText::text_bytes(&seb)[0];
@@ -224,13 +227,13 @@ pub unsafe fn sift_r3_opt_check_syntax_try(validator_id: c_int, v: *const c_char
     }
 }
 pub unsafe fn sift_r3_opt_return_col_check_try(
-    r: *mut CSiftColRel,
-    desc: *mut sift_abi::PgTupleDesc,
-    name: *const c_char,
+    rel: &mut CSiftColRel,
+    desc: &sift_abi::PgTupleDesc,
+    name: &CStr,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let rel = &mut *r;
-        let name_b = sift_pg_base::cstr::cstr_bytes(name);
+        let desc = ptr::from_ref(desc).cast_mut();
+        let name_b = name.to_bytes();
         let a = (1..=rel.natts)
             .find(|&i| sift_pg_base::cstr::cstr_bytes(attribute_info(desc, i as i16).name) == name_b)
             .unwrap_or(0);
@@ -253,28 +256,18 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
         Ok(2)
     }
 }
-pub unsafe fn sift_r3_opt_key_order_parse_try(
-    text: *const c_char,
-    items: *mut CSiftKeyOrderItem,
-    n_out: &mut c_int,
-    out_err: &mut *const c_char,
-) -> Result<(), SiftError> {
-    unsafe { sift_rs_key_order_parse(text, items, n_out, false, out_err) }
+pub fn sift_r3_opt_key_order_parse_try(
+    text: &CStr,
+    items: &mut [CSiftKeyOrderItem; sift_abi::format::SIFT_KEY_ORDER_MAX],
+) -> Result<(c_int, *const c_char), SiftError> {
+    let (mut n, mut err) = (0, ptr::null());
+    // SAFETY: the parser has room for the full key order and both outputs.
+    unsafe { sift_rs_key_order_parse(text.as_ptr(), items.as_mut_ptr(), &mut n, false, &mut err) }?;
+    Ok((n, err))
 }
-pub unsafe fn sift_r3_opt_read_fields(
-    o: *mut c_void,
-    compact_l0: &mut c_int,
-    dead_sf: &mut f64,
-    superunit: &mut c_int,
-    key_order_str: &mut *const c_char,
-    track_str: &mut *mut c_char,
-) {
-    let option_fields = unsafe { access::sift_cm_option_fields(o) };
-    *compact_l0 = option_fields.threshold as i32;
-    *dead_sf = option_fields.scale;
-    *superunit = option_fields.superunit as i32;
-    *key_order_str = option_fields.order.cast();
-    *track_str = option_fields.changes.cast();
+pub unsafe fn sift_r3_opt_read_fields(o: &mut SiftColOptions) -> (c_int, f64, c_int, *const c_char, *mut c_char) {
+    let fields = unsafe { access::sift_cm_option_fields(ptr::from_mut(o).cast()) };
+    (fields.threshold as i32, fields.scale, fields.superunit as i32, fields.order.cast(), fields.changes.cast())
 }
 pub unsafe fn sift_r3_opt_untransform_try(datum: usize) -> Result<(*mut CDefPair, c_int), SiftError> {
     let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
@@ -299,11 +292,18 @@ pub unsafe fn sift_r3_opt_is_build_fresh_try(heap: &HostRel, index: &HostRel) ->
         Ok(orig == 0)
     }
 }
-pub unsafe fn sift_r3_opt_alias_notice_try(old_name: *const c_char, new_name: *const c_char) -> Result<(), SiftError> {
-    unsafe { host_result!(access::sift_cm_option_notice(new_name as *mut _, old_name as *mut _)) }
+pub fn sift_r3_opt_alias_notice_try(old_name: &CStr, new_name: &CStr) -> Result<(), SiftError> {
+    // SAFETY: the notice reads both names during this call.
+    unsafe {
+        host_result!(access::sift_cm_option_notice(
+            new_name.as_ptr().cast_mut().cast(),
+            old_name.as_ptr().cast_mut().cast()
+        ))
+    }
 }
-pub unsafe fn sift_r3_opt_removed_notice_try(name: *const c_char) -> Result<(), SiftError> {
-    unsafe { host_result!(access::sift_cm_option_notice(ptr::null_mut(), name as *mut _)) }
+pub fn sift_r3_opt_removed_notice_try(name: &CStr) -> Result<(), SiftError> {
+    // SAFETY: no replacement name means a removal notice.
+    unsafe { host_result!(access::sift_cm_option_notice(ptr::null_mut(), name.as_ptr().cast_mut().cast())) }
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_opt_check_alter_gate_try(validate: bool);

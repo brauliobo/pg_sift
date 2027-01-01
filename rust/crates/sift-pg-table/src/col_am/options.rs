@@ -61,7 +61,7 @@ fn return_walk_impl(
         }
         if let Some((rel, desc)) = &mut target {
             let c_name = CString::new(name_str.as_bytes()).unwrap_or_default();
-            let status = unsafe { sift_r3_opt_return_col_check_try(*rel, desc.as_ptr().cast(), c_name.as_ptr()) }?;
+            let status = unsafe { sift_r3_opt_return_col_check_try(rel, &*desc.as_ptr().cast(), &c_name) }?;
             if status == 1 {
                 return Ok(Some(format!("\"{name_str}\" is not a column of the index")));
             }
@@ -210,7 +210,7 @@ pub unsafe fn sift_rs_col_validate_opt(validator_id: c_int, value: *const c_char
         if validator_id == 23 && (val_str.is_empty() || val_str == "off") {
             return Ok(());
         }
-        let syn_err = sift_r3_opt_check_syntax_try(validator_id, value)?;
+        let syn_err = sift_r3_opt_check_syntax_try(validator_id, (!value.is_null()).then(|| CStr::from_ptr(value)))?;
         check_opt_syntax_err((!syn_err.is_null()).then(|| CStr::from_ptr(syn_err)), opt_name, val_str)
     }
 }
@@ -219,9 +219,7 @@ fn parse_key_order_sub(
 ) -> Result<([CSiftKeyOrderItem; SIFT_KEY_ORDER_MAX], c_int, *const c_char), sift_host::SiftError> {
     let c_sub = CString::new(sub).unwrap_or_default();
     let mut items = [CSiftKeyOrderItem { name: ptr::null_mut(), flags: 0 }; SIFT_KEY_ORDER_MAX];
-    let mut n: c_int = 0;
-    let mut syn_err = ptr::null();
-    unsafe { sift_r3_opt_key_order_parse_try(c_sub.as_ptr(), items.as_mut_ptr(), &mut n, &mut syn_err) }?;
+    let (n, syn_err) = sift_r3_opt_key_order_parse_try(&c_sub, &mut items)?;
     Ok((items, n, syn_err))
 }
 fn check_opt_syntax_err(syn_err: Option<&CStr>, opt_name: &str, val_str: &str) -> Result<(), sift_host::SiftError> {
@@ -284,7 +282,7 @@ fn warn_f2_deprecated_impl(index: &HostRel, before: usize) -> Result<(), sift_ho
             };
             if written {
                 let c_name = CString::new(name).unwrap_or_default();
-                sift_r3_opt_removed_notice_try(c_name.as_ptr())?;
+                sift_r3_opt_removed_notice_try(&c_name)?;
             }
         }
         Ok(())
@@ -323,7 +321,7 @@ pub unsafe fn sift_rs_col_amoptions(
         let mut ko_str = ptr::null();
         let mut track_str = ptr::null_mut();
         if !o.is_null() {
-            sift_r3_opt_read_fields(o, &mut compact_l0, &mut dead_sf, &mut superunit, &mut ko_str, &mut track_str);
+            (compact_l0, dead_sf, superunit, ko_str, track_str) = sift_r3_opt_read_fields(&mut *o.cast());
         }
         if validate && !o.is_null() && compact_l0 != -1 && compact_l0 < 2 {
             return Err(raise_pg_err(
@@ -349,14 +347,14 @@ pub unsafe fn sift_rs_col_amoptions(
             for (name, _) in untransform_pairs(reloptions)? {
                 match name.as_str() {
                     "rollup" => {
-                        sift_r3_opt_alias_notice_try(c"rollup".as_ptr(), c"rollup_leaves".as_ptr())?;
+                        sift_r3_opt_alias_notice_try(c"rollup", c"rollup_leaves")?;
                     }
                     "rollup_dims" => {
-                        sift_r3_opt_alias_notice_try(c"rollup_dims".as_ptr(), c"rollup_columns".as_ptr())?;
+                        sift_r3_opt_alias_notice_try(c"rollup_dims", c"rollup_columns")?;
                     }
                     "key_cut_rows" | "point_columns" | "order_columns" => {
                         let c_name = CString::new(name).unwrap_or_default();
-                        sift_r3_opt_removed_notice_try(c_name.as_ptr())?;
+                        sift_r3_opt_removed_notice_try(&c_name)?;
                     }
                     _ => {}
                 }
@@ -393,7 +391,7 @@ pub unsafe fn sift_rs_col_amoptions(
                     n,
                     autochosen
                 ))?;
-                sift_r3_opt_read_fields(o, &mut compact_l0, &mut dead_sf, &mut superunit, &mut ko_str, &mut track_str);
+                (_, _, _, _, track_str) = sift_r3_opt_read_fields(&mut *o.cast());
             }
         }
         if !o.is_null() && !track_str.is_null() {
