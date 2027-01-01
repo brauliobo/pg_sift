@@ -1,4 +1,4 @@
-use super::key_rels::{Rel, Root, clauses, raw_root};
+use super::key_rels::{Expr, Rel, Root, clauses, raw, raw_root};
 use super::keys_src::*;
 use super::native;
 use crate::abi::consts::{
@@ -14,13 +14,14 @@ use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
 use core::ffi::{c_int, c_void};
-use core::{mem, ptr};
+use core::mem;
+use sift_abi::PgNode;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
-use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::Node;
 use sift_pg_sys::pg as sys;
 /* ---- 2. unique_key ---- */
 pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
@@ -52,15 +53,35 @@ pub fn sift_agg_var_nonnull(root: Root<'_>, rel: Option<Rel<'_>>, var: PgRef<'_,
     }
     Ok(false)
 }
+#[derive(Debug, Copy, Clone, Default)]
+pub(crate) struct UniqueIndexKey<'a> {
+    pub expr: Expr<'a>,
+    pub opno: u32,
+    pub collid: u32,
+    pub null_safe: bool,
+}
+impl<'a> UniqueIndexKey<'a> {
+    /// SAFETY: all expressions belong to the planner for the lifetime of the keys.
+    pub(crate) unsafe fn read(keys: &[CSiftAggKey]) -> Vec<Self> {
+        keys.iter()
+            .map(|k| Self {
+                expr: unsafe { PgRef::from_raw(k.expr.cast()) },
+                opno: k.opno,
+                collid: k.collid,
+                null_safe: k.null_safe,
+            })
+            .collect()
+    }
+}
 fn ukey_is(
-    key: &CSiftAggKey,
+    key: &UniqueIndexKey<'_>,
     varno: u32,
     attno: i16,
-    expr: *const PgNode,
+    expr: Expr<'_>,
     opf: u32,
     coll: u32,
 ) -> Result<bool, SiftError> {
-    let e = pg_fields::strip(key.expr.cast());
+    let e = pg_fields::strip(raw(key.expr));
     if e.is_null() {
         return Ok(false);
     }
@@ -72,7 +93,7 @@ fn ukey_is(
             (vv & 0xffff) as u32 == varno && ((vv >> 16) & 0xffff) as i16 == attno
         }
     } else {
-        let pe = pg_fields::strip(expr.cast());
+        let pe = pg_fields::strip(raw(expr));
         node_tag(e) != TAG_VAR && nodes_equal(e, pe)?
     };
     if !matched {
@@ -82,13 +103,13 @@ fn ukey_is(
         && native_ast::strategy(u32::from(key.opno), u32::from(opf))? as i32 == BTEQUAL_STRATEGY_NUMBER
         && (coll == 0 || key.collid == coll || native_ast::deterministic(u32::from(key.collid))? != 0))
 }
-pub fn unique_index_on(
+pub(crate) fn unique_index_on(
     relid: u32,
     varno: u32,
     nkey: usize,
     nord: usize,
-    keys: &[CSiftAggKey],
-    quals: *const PgList,
+    keys: &[UniqueIndexKey<'_>],
+    quals: PgListRef<'_, Node>,
     max_keys: i32,
 ) -> Result<bool, SiftError> {
     let rel = native::close_ptr(0, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
@@ -111,8 +132,7 @@ pub fn unique_index_on(
             && nkeyatts > 0
             && nkeyatts <= max_keys
             && (fl & 32) != 0
-            && (pred.is_null()
-                || unsafe { planner::implies(PgListRef::from_raw(quals.cast()), PgListRef::from_raw(pred.cast()))? });
+            && (pred.is_null() || unsafe { planner::implies(quals, PgListRef::from_raw(pred.cast()))? });
         if usable {
             let exprs = native::relation_ptr(4, idx, 0)?;
             if !exprs.is_null() {
@@ -120,19 +140,20 @@ pub fn unique_index_on(
             }
             let nulls_not_dist = (fl & 16) != 0;
             let indrelid = im[7] as u32;
-            let (ik, opfs, colls) = unsafe {
+            let (ik, opfs, colls, exprs) = unsafe {
                 let n = nkeyatts as usize;
                 (
                     opt_slice(u64_ptr::<i16>(im[4]), n),
                     opt_slice(u64_ptr::<u32>(im[5]), n),
                     opt_slice(u64_ptr::<u32>(im[6]), n),
+                    PgListRef::<Node>::from_raw(exprs.cast()),
                 )
             };
-            let mut ec_idx = 0i32;
+            let mut ec_idx = 0;
             let mut ok = true;
             for n in 0..(nkeyatts as usize) {
                 let attno = ik[n];
-                let e = if attno == 0 { list_nth(exprs, ec_idx) } else { ptr::null_mut() };
+                let e = if attno == 0 { exprs.get(ec_idx) } else { None };
                 let lim = (nkey + nord).min(keys.len());
                 let mut k = lim;
                 for (i, key) in keys[..lim].iter().enumerate() {
@@ -172,14 +193,14 @@ pub unsafe extern "C" fn sift_agg_unique_key(
 ) -> bool {
     ile_pg_entry!(false, {
         let tot = (nkey.max(0) + nord.max(0)) as usize;
-        let ks = unsafe { opt_slice(keys, tot) };
+        let ks = unsafe { UniqueIndexKey::read(opt_slice(keys, tot)) };
         unique_index_on(
             relid,
             varno,
             nkey.max(0) as usize,
             nord.max(0) as usize,
-            ks,
-            ptr::null(),
+            &ks,
+            PgListRef::NIL,
             INDEX_MAX_KEYS as i32,
         )
     })
@@ -187,13 +208,19 @@ pub unsafe extern "C" fn sift_agg_unique_key(
 pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u32) -> bool {
     ile_pg_entry!(false, {
         let v = native::var_ptr(1, i64::from(attno) as u64, 0, -1i32 as i64 as u64, 0, 0)?;
-        let k = [CSiftAggKey { expr: v.cast(), opno, collid: 0, null_safe: true }];
-        unique_index_on(relid, 1, 1, 0, &k, ptr::null(), 1)
+        let k = [UniqueIndexKey { expr: unsafe { PgRef::from_raw(v.cast()) }, opno, collid: 0, null_safe: true }];
+        unique_index_on(relid, 1, 1, 0, &k, PgListRef::NIL, 1)
     })
 }
-pub fn unique_key_under(relid: u32, varno: u32, keys: &[CSiftAggKey], quals: *const PgList) -> Result<bool, SiftError> {
+pub(crate) fn unique_key_under(
+    relid: u32,
+    varno: u32,
+    keys: &[UniqueIndexKey<'_>],
+    quals: PgListRef<'_, Node>,
+) -> Result<bool, SiftError> {
     let mut all = keys[..keys.len().min(SIFT_AGG_UNIQUE_KEYS)].to_vec();
-    for op in crate::plan::host::client::list_ptrs(quals.cast()) {
+    for item in quals.iter() {
+        let op = raw(item);
         let Some((a0, a1, mut opno, ic)) = opexpr_binary(op) else {
             continue;
         };
@@ -212,7 +239,7 @@ pub fn unique_key_under(relid: u32, varno: u32, keys: &[CSiftAggKey], quals: *co
             && node_tag(e) != TAG_CONST
             && native_ast::volatile(e.cast())? == 0
         {
-            all.push(CSiftAggKey { expr: e.cast(), opno, collid: ic, null_safe: false });
+            all.push(UniqueIndexKey { expr: unsafe { PgRef::from_raw(e.cast()) }, opno, collid: ic, null_safe: false });
         }
     }
     unique_index_on(relid, varno, all.len(), 0, &all, quals, INDEX_MAX_KEYS as i32)
@@ -222,7 +249,7 @@ fn unique_index(index: PgRef<'_, sys::IndexOptInfo>) -> bool {
     index.unique() && index.immediate() && !index.hypothetical() && index.nkeycolumns() > 0
 }
 
-pub fn rel_unique_on_impl(rel: Rel<'_>, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
+pub(crate) fn rel_unique_on_impl(rel: Rel<'_>, keys: &[UniqueIndexKey<'_>]) -> Result<bool, SiftError> {
     let restrictions = rel.baserestrictinfo();
     let mut pinned = Vec::new();
     for item in clauses(restrictions) {
@@ -279,7 +306,7 @@ pub fn rel_unique_on_impl(rel: Rel<'_>, keys: &[CSiftAggKey]) -> Result<bool, Si
                     key,
                     owner.relid(),
                     att,
-                    expr.map_or(ptr::null(), |e| e.as_ptr().cast_const().cast()),
+                    expr,
                     family,
                     coll,
                 )? && (!key.null_safe
@@ -308,14 +335,6 @@ pub fn rel_unique_on_impl(rel: Rel<'_>, keys: &[CSiftAggKey]) -> Result<bool, Si
         return Ok(true);
     }
     Ok(false)
-}
-pub unsafe fn sift_agg_rel_unique_on(
-    rel: *const c_void,
-    n: c_int,
-    keys: *const CSiftAggKey,
-) -> Result<bool, sift_host::SiftError> {
-    let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
-    rel_unique_on_impl(unsafe { planner::live(rel)? }, ks)
 }
 pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> {
     let q = query.as_ptr();
@@ -358,8 +377,9 @@ pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, 
     } else {
         u64_ptr::<PgNode>(native_ast::implicit(quals.cast())?)
     };
-    let mut keys: Vec<CSiftAggKey> = Vec::new();
-    for cl in crate::plan::host::client::list_ptrs(qlist.cast()) {
+    let mut keys = Vec::new();
+    for cl in unsafe { PgListRef::<Node>::from_raw(qlist.cast()) }.iter().flatten() {
+        let cl = cl.as_ptr().cast();
         let Some((a0, a1, _, _)) = opexpr_binary(cl) else {
             continue;
         };
@@ -386,9 +406,9 @@ pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, 
             continue;
         }
         let ic = pg_fields::op_collation(cl.cast()) as u32;
-        keys.push(CSiftAggKey { expr: l.cast(), opno, collid: ic, null_safe: false });
+        keys.push(UniqueIndexKey { expr: unsafe { PgRef::from_raw(l.cast()) }, opno, collid: ic, null_safe: false });
     }
-    Ok(!keys.is_empty() && unique_index_on(relid, 1, keys.len(), 0, &keys, ptr::null(), INDEX_MAX_KEYS as i32)?)
+    Ok(!keys.is_empty() && unique_index_on(relid, 1, keys.len(), 0, &keys, PgListRef::NIL, INDEX_MAX_KEYS as i32)?)
 }
 pub(crate) fn unique_row_bound(rel: Rel<'_>) -> Result<Option<u32>, SiftError> {
     if !rel.indexlist().of::<sys::IndexOptInfo>().any(unique_index) {
@@ -404,8 +424,7 @@ pub(crate) fn unique_row_bound(rel: Rel<'_>) -> Result<Option<u32>, SiftError> {
         let (Some(left), Some(array)) = (args.get(0), args.get(1).and_then(PgRef::cast::<sys::Const>)) else {
             continue;
         };
-        let key =
-            CSiftAggKey { expr: left.as_ptr().cast(), opno: op.opno(), collid: op.inputcollid(), null_safe: false };
+        let key = UniqueIndexKey { expr: Some(left), opno: op.opno(), collid: op.inputcollid(), null_safe: false };
         if !rel_unique_on_impl(rel, &[key])? {
             continue;
         }

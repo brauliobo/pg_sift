@@ -3,11 +3,11 @@ use crate::abi::consts::INDEX_MAX_KEYS;
 use crate::hooks::{sift_agg_forced, sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
 use crate::ile::safety::query_aggs_may_raise_impl;
-use crate::ile::unique_key::unique_index_on;
+use crate::ile::unique_key::{UniqueIndexKey, unique_index_on};
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
-    CSiftAggKey, RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
+    RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_RELABEL as TAG_RELABEL,
     REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR,
     SIFT_AGG_PARAM_ROWS, SIFT_AGG_ROWS_ALL, TAG_COLLATE_EXPR, TAG_SUBQ_PATH,
@@ -333,9 +333,21 @@ fn pg_hooks_ext(
         }
         8 => {
             let eo = nodes::operator(cp);
-            let key =
-                CSiftAggKey { expr: bp.cast(), opno: eo[0] as u32, collid: (eo[2] >> 32) as u32, null_safe: false };
-            out[0] = u64::from(unique_index_on(a as u32, 1, 1, 0, &[key], ptr::null(), INDEX_MAX_KEYS as i32)?);
+            let key = UniqueIndexKey {
+                expr: unsafe { PgRef::from_raw(bp.cast()) },
+                opno: eo[0] as u32,
+                collid: (eo[2] >> 32) as u32,
+                null_safe: false,
+            };
+            out[0] = u64::from(unique_index_on(
+                a as u32,
+                1,
+                1,
+                0,
+                &[key],
+                sift_pg_base::pg::borrow::PgListRef::NIL,
+                INDEX_MAX_KEYS as i32,
+            )?);
         }
         9 => {
             let (cnt, eqc, ckey, prest, crest) = (

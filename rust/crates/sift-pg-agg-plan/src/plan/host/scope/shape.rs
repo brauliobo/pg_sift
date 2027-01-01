@@ -8,7 +8,7 @@ use crate::ile::jsonb::{sift_agg_has_jsonb_srf, sift_agg_quiet_param, sift_agg_s
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
 use crate::ile::safety::agg_aggref_trans_raises;
-use crate::ile::unique_key::{sift_agg_rel_unique_on, sift_agg_unique_key};
+use crate::ile::unique_key::{UniqueIndexKey, rel_unique_on_impl, sift_agg_unique_key};
 use crate::ile::{host_spec, safety};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
@@ -299,11 +299,8 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 }
                 30 => {
                     a.action = unsafe {
-                        sift_agg_rel_unique_on(
-                            (p0).cast_const().cast(),
-                            (a.kind as u64) as i32,
-                            (p1).cast_const().cast(),
-                        )
+                        let keys = crate::guard::opt_slice(p1.cast(), (a.kind as i32).max(0) as usize);
+                        rel_unique_on_impl(sift_pg_base::pg::planner::live(p0)?, &UniqueIndexKey::read(keys))
                     }
                     .map(u64::from)?
                 }

@@ -33,7 +33,7 @@ pub use crate::ile::safety::{agg_node_may_raise, agg_node_null_on_null, agg_plan
 pub use crate::ile::safety::{
     agg_planned_qual_may_raise, agg_planned_rinfos_may_raise, agg_query_has_rls, agg_rel_security_ok, agg_sort_raises,
 };
-pub use crate::ile::unique_key::sift_agg_rel_unique_on;
+
 pub use crate::ile::util::{
     sift_agg_rel_open, sift_agg_rel_ordered, sift_agg_rel_owned, sift_agg_rel_sorted_by, sift_agg_session_dependent,
 };

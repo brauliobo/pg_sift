@@ -1,11 +1,11 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::safety;
-use crate::ile::unique_key::unique_key_under;
+use crate::ile::unique_key::{UniqueIndexKey, unique_key_under};
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
-    CSiftAggKey, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
-    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_VAR as TAG_VAR, TAG_OPER_EXPR, TYPECACHE_EQ_OPR,
+    RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_QUERY as TAG_QUERY,
+    REWRITE_TAG_VAR as TAG_VAR, TAG_OPER_EXPR, TYPECACHE_EQ_OPR,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, group_entry, ungroup_expr_impl};
 use crate::plan::bridge::pg::{
@@ -364,15 +364,17 @@ fn lp_ext_dispatch(
                 let has_sub =
                     if rk == RELKIND_RELATION && inh { catalog::attribute_type(r0[1], 0)?.1 != 0 } else { false };
                 if (rk == RELKIND_RELATION || rk == RELKIND_PARTITIONED_TABLE) && !has_sub {
-                    let key = CSiftAggKey {
-                        expr: lv.cast_const().cast(),
+                    let key = UniqueIndexKey {
+                        expr: unsafe { PgRef::from_raw(lv.cast_const().cast()) },
                         opno: eo[0] as u32,
                         collid: (eo[2] >> 32) as u32,
                         null_safe: false,
                     };
                     let q_quals = make_ands_implicit((read::from_quals(read::query_jointree(ap))).cast())?;
                     let all_q = list_concat(list_copy(crate::pg::node_ptr(in_u64[0]))?, q_quals)?;
-                    out[0] = u64::from(unique_key_under(r0[1] as u32, lno, &[key], all_q.cast())?);
+                    out[0] = u64::from(unique_key_under(r0[1] as u32, lno, &[key], unsafe {
+                        sift_pg_base::pg::borrow::PgListRef::from_raw(all_q.cast())
+                    })?);
                 }
             }
         }

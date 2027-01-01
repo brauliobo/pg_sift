@@ -1,9 +1,11 @@
+use crate::ile::unique_key::UniqueIndexKey;
+use crate::pg::PlanIndexOpt;
+use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgNode};
 use sift_pg_base::pg::borrow::PgRefOpt;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::abi::consts::BTEQUAL_STRATEGY;
 use crate::ile::bounds::Facts;
-use crate::pg::PlanIndexOpt;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
 use crate::plan::consts::{
     BTREE_AM_OID, FIRST_NORMAL_OBJECT_ID, INDEX_VAR, OID_TIMESTAMPTZ_WORD as OID_TIMESTAMPTZ,
@@ -11,15 +13,14 @@ use crate::plan::consts::{
 };
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    CSiftAggKey, ExprMutate, bms_is_member, bms_members, bms_num_members, list_first, list_len, list_make_ptrs,
-    list_member_oid, list_nth, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info, u64_p,
+    ExprMutate, bms_is_member, bms_members, bms_num_members, list_first, list_len, list_make_ptrs, list_member_oid,
+    list_nth, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info, u64_p,
 };
 use crate::plan::pb::{cost, host_ref};
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgNode};
 use sift_cost::join_push::{
     PushProbeStep, push_charge_probe_cost, push_classify_join_vars, push_now_fn_ok, push_now_ts_bounds_ok,
     push_now_ts_op_kind, push_path_costs, push_probe_step, push_query_eligible, push_rows_max, push_skew_charge,
@@ -798,8 +799,13 @@ pub(crate) fn join_push_paths_impl(
             bms_is_member(j.semi_rhs.cast(), di)?
         } else {
             let dcoll = pg_var_info(j.dim_var)?.5;
-            let key =
-                CSiftAggKey { expr: j.dim_var.cast_const().cast(), opno: j.opno, collid: dcoll, null_safe: false };
+            let key = UniqueIndexKey {
+                // SAFETY: the join keeps the dimension column.
+                expr: unsafe { PgRef::from_raw(j.dim_var.cast_const().cast()) },
+                opno: j.opno,
+                collid: dcoll,
+                null_safe: false,
+            };
             crate::ile::unique_key::rel_unique_on_impl(dim_rel, &[key])?
         };
         if !dim_ok {

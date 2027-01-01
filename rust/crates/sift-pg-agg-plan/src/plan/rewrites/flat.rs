@@ -5,6 +5,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::ile::unique_key::UniqueIndexKey;
 use crate::ile::{keys_src, safety};
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
@@ -33,7 +34,7 @@ use sift_plan_ir::pg_ast::PgAstRead;
 use crate::abi::consts::INDEX_MAX_KEYS;
 use crate::ile::unique_key::unique_index_on;
 use crate::plan::abi::rewrite::{
-    CSiftAggKey, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
+    QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_SUBLINK as TAG_SUBLINK,
     REWRITE_TAG_VAR as TAG_VAR, TAG_OPER_EXPR, TYPECACHE_BTREE_OPFAMILY, TYPECACHE_EQ_OPR, TYPECACHE_LT_OPR,
 };
@@ -570,14 +571,14 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
             if !coll_det(coll)? {
                 return Ok(false);
             }
-            keys.push(CSiftAggKey {
-                expr: super::node_ptr(inv).cast_const().cast(),
+            keys.push(UniqueIndexKey {
+                expr: unsafe { PgRef::from_raw(super::node_ptr(inv).cast_const().cast()) },
                 opno: eo[0] as u32,
                 collid: coll,
                 null_safe: false,
             });
         }
-        unique_index_on(relid, 1, keys.len(), 0, &keys, ptr::null(), INDEX_MAX_KEYS as i32)
+        unique_index_on(relid, 1, keys.len(), 0, &keys, PgListRef::NIL, INDEX_MAX_KEYS as i32)
     }
 
     fn tlist_empty_agg_kind(&mut self, s: NodeOpt<'pg>) -> Result<(bool, bool), SiftError> {

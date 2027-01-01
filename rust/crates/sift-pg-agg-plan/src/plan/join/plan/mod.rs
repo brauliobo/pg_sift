@@ -1,3 +1,5 @@
+use crate::ile::unique_key::UniqueIndexKey;
+use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::PgRefOpt;
 #[cfg(feature = "host-pg")]
 pub mod lookup;
@@ -6,10 +8,9 @@ pub use crate::plan::consts::SAGG_J_SEMI_EQUI;
 use crate::plan::consts::{F_JSONB_EQ, OID_BOOL};
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    C_COLLATION_OID, CSiftAggKey, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP, bms_intersect,
-    bms_is_member, bms_is_subset, bms_members, bms_num_members, bms_singleton, list_append, p_u64, pg_equal,
-    pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause, pg_pull_varnos, pg_var_info,
-    u64_p,
+    C_COLLATION_OID, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP, bms_intersect, bms_is_member,
+    bms_is_subset, bms_members, bms_num_members, bms_singleton, list_append, p_u64, pg_equal, pg_expr_type,
+    pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause, pg_pull_varnos, pg_var_info, u64_p,
 };
 use crate::plan::join::search::exports::{
     date_ts_pair, join_dim_rel_ok, join_dim_rel_readable, join_ec_equates, join_for_clauses, join_key_op,
@@ -18,7 +19,6 @@ use crate::plan::join::search::exports::{
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{PgList, PgNode};
 use sift_cost::join_plan::{
     EcMemberIr, JoinDimIr, JoinShapeIr, ROLE_ELEM, ROLE_FACT, ROLE_NONE, RelMask, classify_other_clause,
     eval_equivalence_class, join_can_place_key, join_subqual_cost_ok, jsonb_array_key_types_ok,
@@ -621,13 +621,13 @@ pub fn join_clauses(
 }
 pub fn unique_on_keys(root: *mut PgNode, d: &CSiftAggJoinDim) -> Result<bool, SiftError> {
     let nk = d.nkeys.max(0) as usize;
-    let mut keys = [CSiftAggKey::default(); SIFT_STAR_MAX_KEYS];
+    let mut keys = [UniqueIndexKey::default(); SIFT_STAR_MAX_KEYS];
     let krel_bms = bms_singleton(d.key_relid)?;
     for k in 0..nk {
         let key = if !d.kexpr[k].is_null() { d.kexpr[k].cast_mut() } else { d.key[k].cast_mut() };
         if bms_is_subset(pg_pull_varnos(root, key.cast())?, krel_bms)? {
-            keys[k] = CSiftAggKey {
-                expr: key.cast_const().cast(),
+            keys[k] = UniqueIndexKey {
+                expr: unsafe { PgRef::from_raw(key.cast_const().cast()) },
                 opno: d.kopno[k],
                 collid: d.kcoll[k],
                 null_safe: d.null_safe[k],

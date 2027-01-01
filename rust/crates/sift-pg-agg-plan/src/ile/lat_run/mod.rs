@@ -1,7 +1,8 @@
+use crate::ile::unique_key::UniqueIndexKey;
 mod side;
 use super::exists_raise::keyed_dim_may_raise;
 use super::key_rels::{Expr, KeyShape, Rel, Root, key_rels, key_rows, key_ties, keys_query};
-use super::keys_src::{CSiftAggKey, unique_index_on};
+use super::keys_src::unique_index_on;
 use super::lat_keys::{gated_probe_impl, keys_order, outer_cols_impl, outer_cols_match};
 use super::lat_memo::{
     CSiftAggLatLevels, DimPlan, lat_levels_of_impl, lat_levels_query, lat_lift_columns_impl,
@@ -327,15 +328,15 @@ impl LatPlanHost for IleLatHost<'_> {
         let ix =
             if !ip.is_null() { u64_ptr::<c_void>(native::path_info_raw(ip as *mut _)?[2]) } else { ptr::null_mut() };
         let mut ks = Vec::with_capacity(32);
-        ks.extend(self.t.keys.iter().take(8).map(|tie| CSiftAggKey {
-            expr: tie.key.as_ptr().cast(),
+        ks.extend(self.t.keys.iter().take(8).map(|tie| UniqueIndexKey {
+            expr: Some(tie.key),
             opno: tie.operator,
             collid: tie.collation,
             null_safe: tie.null_safe,
         }));
         let nk_keys = ks.len();
         let src_oid = self.source_oid;
-        let uniq = unique_key_under(src_oid, 1, &ks, self.t.rest.as_ptr().cast())?;
+        let uniq = unique_key_under(src_oid, 1, &ks, self.t.rest)?;
         let subq = pg_fields::subquery(self.lrte.as_ptr().cast());
         let scl = pg_fields::sort(subq.cast()).cast::<c_void>();
         let stl = pg_fields::targets(subq.cast());
@@ -356,11 +357,16 @@ impl LatPlanHost for IleLatHost<'_> {
                 }
                 let eqop = fields::sort_group((sgc).cast())[1] as u32;
                 let vc = pg_fields::var_collation(v.cast()) as u32;
-                ks.push(CSiftAggKey { expr: v.cast(), opno: eqop, collid: vc, null_safe: false });
+                ks.push(UniqueIndexKey {
+                    expr: unsafe { PgRef::from_raw(v.cast()) },
+                    opno: eqop,
+                    collid: vc,
+                    null_safe: false,
+                });
                 no += 1;
             }
             if ok_o {
-                tord = unique_index_on(src_oid, 1, nk_keys, no, &ks, ptr::null(), 32)?;
+                tord = unique_index_on(src_oid, 1, nk_keys, no, &ks, PgListRef::NIL, 32)?;
             }
         }
         let mut rr = false;

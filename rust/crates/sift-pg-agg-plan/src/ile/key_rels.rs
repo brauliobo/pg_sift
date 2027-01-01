@@ -1,9 +1,10 @@
 //! The relations whose rows give the keys of a lateral dimension.
-use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
+use super::keys_src::rel_unique_on_impl;
 use super::lat_keys::{keys_query_build, remap_columns_impl};
 use super::safety::{has_any_param_impl, node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
 use super::{leaf, native};
 use crate::ile::pg::{copy_object, expr_type, remap_var};
+use crate::ile::unique_key::UniqueIndexKey;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::star::{
     SAGG_J_INNER_EQUI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI, star_preserves_dim,
@@ -370,12 +371,12 @@ fn builtin_operators(class: PgRef<'_, sys::EquivalenceClass>) -> bool {
                 .is_some_and(|operator| operator.opno() < FIRST_NORMAL_OID)
         })
 }
-fn class_key(
-    root: Root<'_>,
-    class: PgRef<'_, sys::EquivalenceClass>,
+fn class_key<'a>(
+    root: Root<'a>,
+    class: PgRef<'a, sys::EquivalenceClass>,
     rel: &RelSet,
     have: &RelSet,
-) -> Result<Option<CSiftAggKey>, SiftError> {
+) -> Result<Option<UniqueIndexKey<'a>>, SiftError> {
     if class.ec_has_const() || class.ec_has_volatile() || class.ec_broken() || !builtin_operators(class) {
         return Ok(None);
     }
@@ -406,11 +407,11 @@ fn class_key(
         }
     }
     let builtin = equality != 0 && equality < FIRST_NORMAL_OID;
-    let expr = raw(Some(key)).cast();
-    Ok(builtin.then(|| CSiftAggKey { expr, opno: equality, collid: class.ec_collation(), null_safe: false }))
+    let expr = Some(key);
+    Ok(builtin.then(|| UniqueIndexKey { expr, opno: equality, collid: class.ec_collation(), null_safe: false }))
 }
 /// The key of `rel` in `clause`, compared with columns of `have`.
-fn clause_key(clause: Clause<'_>, rel: &RelSet, have: &RelSet) -> Result<Option<CSiftAggKey>, SiftError> {
+fn clause_key<'a>(clause: Clause<'a>, rel: &RelSet, have: &RelSet) -> Result<Option<UniqueIndexKey<'a>>, SiftError> {
     let (operator, null_safe) = join_key_op(clause)?;
     let operator = operator.filter(|_| !null_safe);
     let Some(operator) = operator.and_then(PgRef::cast::<sys::OpExpr>) else {
@@ -428,7 +429,7 @@ fn clause_key(clause: Clause<'_>, rel: &RelSet, have: &RelSet) -> Result<Option<
         return Ok(None);
     };
     let (opno, collid) = (operator.opno(), operator.inputcollid());
-    Ok(Some(CSiftAggKey { expr: raw(Some(key)).cast(), opno, collid, null_safe: false }))
+    Ok(Some(UniqueIndexKey { expr: Some(key), opno, collid, null_safe: false }))
 }
 /// Whether the relations `have` give a unique key of `rel`; a semijoin needs any key.
 fn has_unique_key(root: Root<'_>, rel: Rel<'_>, have: &RelSet, semi: bool, table: bool) -> Result<bool, SiftError> {

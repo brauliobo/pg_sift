@@ -1,6 +1,5 @@
 use super::exists_rel::{PlainRelDim, exists_plain_rel_dim_impl};
-use super::key_rels::{Clause, Rel, Root, clauses, raw, raw_root};
-use super::keys_src::{CSiftAggKey, unique_index_on};
+use super::keys_src::unique_index_on;
 use super::lat_plan::lateral_join_dim_impl;
 use super::native;
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
@@ -10,6 +9,8 @@ use crate::ile::pg::{
     MutAction, copy_object, list_append, list_copy, list_len, pg_alloc_in, remap_var, reset_subquery, tree_mutate,
     u64_ptr,
 };
+use crate::ile::unique_key::UniqueIndexKey;
+use crate::pg::PlanRootOpt;
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::AGG_REFUSE_JSON_ORDER;
 pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
@@ -671,14 +672,16 @@ pub(crate) fn main_dims_meta(root: Root<'_>, s: &CSiftAggJoinShape) -> Result<Ex
                 let nk = jd.nkeys.clamp(0, 8) as usize;
                 let mut ks = Vec::with_capacity(nk);
                 for k in 0..nk {
-                    ks.push(CSiftAggKey {
-                        expr: if !jd.kexpr[k].is_null() { jd.kexpr[k].cast() } else { jd.key[k].cast() },
+                    ks.push(UniqueIndexKey {
+                        expr: unsafe {
+                            PgRef::from_raw(if !jd.kexpr[k].is_null() { jd.kexpr[k].cast() } else { jd.key[k].cast() })
+                        },
                         opno: jd.kopno[k],
                         collid: jd.kcoll[k],
                         null_safe: jd.null_safe[k],
                     });
                 }
-                ru = unique_index_on(entry.relid(), rti, nk, 0, &ks, ptr::null(), 32)?;
+                ru = unique_index_on(entry.relid(), rti, nk, 0, &ks, sift_pg_base::pg::borrow::PgListRef::NIL, 32)?;
             }
         }
         out.push((
