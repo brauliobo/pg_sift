@@ -331,7 +331,7 @@ unsafe fn gorder_clean_impl(src: &mut SiftColSourceC, c: &ColCursorC) -> Result<
         }
         let mut clean = true;
         let nblocks = src.heap().blocks()?;
-        let vis = &raw const src.visibility;
+        let vis = &src.visibility;
         let mut av = [0u64; SIFT_PAGEMASK_WORDS];
         let sp = sb_pages() as u64;
         for u in 0..nsb {
@@ -344,7 +344,7 @@ unsafe fn gorder_clean_impl(src: &mut SiftColSourceC, c: &ColCursorC) -> Result<
                 return Ok(false);
             }
             let pages = sp.min(nblocks as u64 - first);
-            host_result!(vis_sb_mask_try(vis, sb, av.as_mut_ptr()))?;
+            vis_sb_mask_try(vis, sb, &mut av)?;
             for p in (0..pages).step_by(64) {
                 let rem = pages - p;
                 let need = if rem >= 64 { u64::MAX } else { (1u64 << rem) - 1 };
@@ -425,8 +425,8 @@ pub unsafe fn sift_rs_col_gorder_exact(
                     let mut ok = true;
                     (*x).state = 2;
                     if !keyed {
-                        let vis = &raw const src.visibility;
-                        host_result!(vis_sb_mask_try(vis, sb, (*x).av.as_mut_ptr()))?;
+                        let vis = &src.visibility;
+                        vis_sb_mask_try(vis, sb, &mut (*x).av)?;
                     }
                     if segments_current_impl(src)? {
                         jitter();
@@ -476,7 +476,7 @@ pub unsafe fn sift_rs_col_gorder_exact(
                     if !vis_has_heap(src) {
                         return Ok(-2);
                     }
-                    col_blocks_allvisible_impl(src, Some(seg), &blk, 1, av.as_mut_ptr())?;
+                    col_blocks_allvisible_impl(src, Some(seg), core::slice::from_ref(&blk), &mut av[..1])?;
                     0u32
                 } else {
                     av = (*x).av;

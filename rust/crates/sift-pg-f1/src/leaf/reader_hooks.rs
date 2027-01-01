@@ -59,13 +59,22 @@ pub(crate) unsafe fn text_numeric_try(txt: *const c_char, out: *mut u8) -> Resul
     Ok(c as u32)
 }
 pub(crate) unsafe fn ctest_make_try(
-    def: *const SiftColDef,
-    dict: *mut c_void,
-    p: *const SiftColPredC,
-    t: *mut SiftCTestC,
+    def: &SiftColDef,
+    dict: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::table::col::dict::SiftCDictC>>,
+    p: &SiftColPredC,
+    t: &mut SiftCTestC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::ctest_make(def.cast(), dict.cast(), p.cast(), t.cast(), err) }.0
+    unsafe {
+        pg::raw::ctest_make(
+            ptr::from_ref(def).cast(),
+            dict.map_or(ptr::null_mut(), |d| d.as_ptr().cast()),
+            ptr::from_ref(p).cast(),
+            ptr::from_mut(t).cast(),
+            err,
+        )
+    }
+    .0
 }
 /// The alternatives of a shape test: each is a list of predicates that all have to hold.
 ///

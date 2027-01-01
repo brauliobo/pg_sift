@@ -10,9 +10,9 @@ use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
 use crate::reader::unit::col_f8_from_key;
 use crate::scan::unit::{ScanUnit, col_nwords};
 use crate::scan::{
-    ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, bits_to_flags, cdict_match_try, cseg_dict_inplace, cseg_dict_lazy,
-    cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail, read_fail_hook_try, result_to_status,
-    set_ones, status_out,
+    ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, cdict_match_try, cseg_dict_inplace, cseg_dict_lazy,
+    cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail, result_to_status, set_ones,
+    status_out,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
@@ -122,7 +122,7 @@ impl<'unit> ScanUnit<'unit> {
             let chunk = self.chunk_sel(col, rows)?;
             vec.store = i32::from(def.store);
             vec.n = m;
-            host_result!(read_fail_hook_try(col))?;
+            crate::leaf::pg::test_read_fail(i64::from(col))?;
             if let Some(c) = chunk {
                 if c.n != total {
                     return Err(host_fail(|eb| damage_corrupt_try(c"chunk value count mismatch", eb)));
@@ -168,7 +168,7 @@ impl<'unit> ScanUnit<'unit> {
                                 if !self.cu().istr.is_null() && !(*self.cu().istr.add(col as usize)).dict.is_null() {
                                     (*self.cu().istr.add(col as usize)).dict
                                 } else {
-                                    self.dict(col)?
+                                    self.dict(col)?.map_or(ptr::null_mut(), |d| d.as_ptr())
                                 };
                             crate::table::col::dict::sift_cdict_view(raw_d, self.dict_id(col), d);
                         }

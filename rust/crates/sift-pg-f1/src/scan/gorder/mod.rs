@@ -27,7 +27,6 @@ use core::ptr;
 use sift_abi::col::SIFT_COLK_SCALAR;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 /// The order of two texts, each a pointer and a length, under a collation.
 ///
 /// # Safety

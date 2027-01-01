@@ -3,7 +3,6 @@ use crate::seg::hooks::{seg_checked, seg_direct_result};
 use crate::seg::pagg_super::{self, PageMask};
 use crate::seg::segment::Segment;
 use crate::seg::sets::SETS;
-use crate::seg::sets_exports::key_table;
 use sift_host::SiftError;
 
 macro_rules! seg_try {
@@ -23,16 +22,6 @@ macro_rules! seg_try {
 }
 
 seg_try! {
-    cseg_dict_count_try(seg, col: c_int, op: c_int, c: *const SiftColValueC, rows: *mut u64, out: *mut bool) => {
-        match crate::seg::dict_search_exports::dict_count(seg, col, op, &*c)? {
-            Some(r) => {
-                *rows = r;
-                *out = true;
-            }
-            None => *out = false,
-        }
-        Ok(())
-    };
     cseg_gorder_info_try(seg, col: c_int, entries: *mut u32, values: *mut u32, out: &mut bool) => {
         match crate::seg::gorder::core_exports::gorder_info(seg, col)? {
             Some((e, v)) => {
@@ -175,11 +164,6 @@ seg_reads! {
     cseg_dirty_units_try(dirty: &mut [u64]) -> () => crate::seg::core_exports::cseg_dirty_units;
     cseg_page_mask_try(u: u32) -> Option<PageMask> => pagg_super::page_mask;
     cseg_page_masks_try(first: u32, masks: &mut [PageMask]) -> () => pagg_super::read_page_masks;
-}
-/// The keys of leaf `col`, null when the segment does not keep them.
-#[inline]
-pub(crate) fn cseg_ktab_try(seg: Segment<'_>, col: c_int) -> Result<*const SiftCHistDimC, SiftError> {
-    seg_checked(seg, |seg| Ok(key_table(seg, col)?.map_or(core::ptr::null(), core::ptr::from_ref)))
 }
 /// Defines functions that take damage of the segment for "no".
 macro_rules! seg_asks {

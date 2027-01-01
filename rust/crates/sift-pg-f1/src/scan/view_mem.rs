@@ -25,7 +25,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::{RelFields, borrow::PgRef};
 use sift_pg_col::settings::SIFT_COL_HF_BLOCK_HITS;
 const COLVIEW_DIR_OFF: usize = size_of::<ColViewHdrC>();
 #[repr(C)]
@@ -69,12 +69,13 @@ const fn hash_u32(mut x: u32) -> u32 {
 pub(crate) unsafe fn scan_view_load_impl(
     src: &mut SiftColSourceC,
     heap: &HostRel,
-    view: *const ColViewHdrC,
-    keys: *const SiftKeyRangeC,
+    view: Option<PgRef<'_, ColViewHdrC>>,
+    keys: Option<&SiftKeyRangeC>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if !view.is_null() {
-            let hdr = *view;
+        if let Some(view) = view {
+            let view = view.as_ptr();
+            let hdr = &*view;
             let dir_copy = crate::leaf::pg::dir_copy(view.add(1).cast())?;
             src.dir = dir_copy.cast::<SiftDirSnapshotC>();
             src.heap_sbs = hdr.heap_sbs;
@@ -86,17 +87,17 @@ pub(crate) unsafe fn scan_view_load_impl(
         let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
         let dir = host_out(ptr::null_mut(), |output, err| {
             crate::seg::core_exports::sift_rs_col_dir_read(
-                sift_pg_base::pg::held(index.as_ptr()),
-                if keys.is_null() { 0 } else { 2 },
+                index,
+                if keys.is_some() { 2 } else { 0 },
                 scope,
-                keys.cast(),
+                keys.map_or(ptr::null(), ptr::from_ref).cast(),
                 output,
                 err,
             )
         })?;
         src.dir = dir.cast::<SiftDirSnapshotC>();
         src.heap_sbs = if nblocks == 0 { 0 } else { block_sb(nblocks - 1) + 1 };
-        if !keys.is_null() {
+        if let Some(keys) = keys {
             src.keys = *keys;
         }
         Ok(false)
@@ -105,18 +106,16 @@ pub(crate) unsafe fn scan_view_load_impl(
 pub unsafe fn sift_col_view_size(src: &SiftColSourceC) -> usize {
     unsafe { COLVIEW_DIR_OFF + dir_bytes(&*src.dir) }
 }
-pub(crate) unsafe fn sift_col_view_export(src: &SiftColSourceC, buf: *mut ColViewHdrC) {
+pub(crate) unsafe fn sift_col_view_export(src: &SiftColSourceC, buf: &mut [core::mem::MaybeUninit<u8>]) {
+    let (header, dir) = buf.split_at_mut(COLVIEW_DIR_OFF);
     unsafe {
-        let dir = src.dir.cast::<u8>();
-        let bytes = dir_bytes(&*src.dir);
-        let hdr = buf as *mut ColViewHdrC;
-        *hdr = ColViewHdrC { heap_sbs: src.heap_sbs, ends: true };
-        sift_pg_base::guard::copy_opt(dir.cast::<u8>(), hdr.add(1).cast::<u8>(), bytes);
+        header.as_mut_ptr().cast::<ColViewHdrC>().write_unaligned(ColViewHdrC { heap_sbs: src.heap_sbs, ends: true });
+        dir.copy_from_slice(opt_slice(src.dir.cast(), dir_bytes(&*src.dir)));
     }
 }
 pub(crate) unsafe fn scan_load_wbuf_keys_impl(
     src: &mut SiftColSourceC,
-    keys: *const SiftCWbufKeysC,
+    keys: Option<&SiftCWbufKeysC>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (index, mcxt, schema, dir, own) =
@@ -154,7 +153,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
                 seg,
                 schema,
                 dirver,
-                keys,
+                keys.map_or(ptr::null(), ptr::from_ref),
                 {
                     let _h: *const sift_abi::HostMemCtx = mcxt;
                     _h.as_ref()
@@ -173,7 +172,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
         }
         if partial {
             src.wtok = ptr::null_mut();
-            src.mem_keys = *keys;
+            src.mem_keys = *keys.ok_or_else(|| SiftError::invariant("partial write buffer read without keys"))?;
         }
         src.mem_partial = partial;
         src.mem_loaded = true;
@@ -181,13 +180,9 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
     }
 }
 pub unsafe fn sift_rs_scan_load_wbuf(src: &mut SiftColSourceC) -> Result<(), sift_host::SiftError> {
-    unsafe { scan_load_wbuf_keys_impl(src, ptr::null()) }
+    unsafe { scan_load_wbuf_keys_impl(src, None) }
 }
-pub unsafe fn scan_load_mem_impl(
-    src: &mut SiftColSourceC,
-    preds: *const SiftColPredC,
-    npreds: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn scan_load_mem_impl(src: &mut SiftColSourceC, preds: &[SiftColPredC]) -> Result<(), SiftError> {
     unsafe {
         let (flags, index, mem_partial, mem_loaded, mem_keys) =
             { (src.flags, src.storage(), src.mem_partial, src.mem_loaded, src.mem_keys) };
@@ -200,7 +195,7 @@ pub unsafe fn scan_load_mem_impl(
             let leaf = sift_cwbuf_key_leaf(index.as_ptr());
             if leaf >= 0 {
                 keys.leaf = leaf;
-                for p in opt_slice(preds, npreds.max(0) as usize) {
+                for p in preds {
                     if p.col != leaf || p.nvals < 1 {
                         continue;
                     }
@@ -241,7 +236,7 @@ pub unsafe fn scan_load_mem_impl(
                 }
             }
         }
-        let mut keys_ptr = if has_keys { ptr::from_ref(&keys) } else { ptr::null() };
+        let mut requested = has_keys.then_some(&keys);
         let mut loaded = mem_loaded;
         if mem_partial && !(has_keys && keys.leaf == mem_keys.leaf && keys.lo >= mem_keys.lo && keys.hi <= mem_keys.hi)
         {
@@ -250,10 +245,10 @@ pub unsafe fn scan_load_mem_impl(
             src.mem_loaded = false;
             src.mem_partial = false;
             loaded = false;
-            keys_ptr = ptr::null();
+            requested = None;
         }
         if !loaded {
-            scan_load_wbuf_keys_impl(src, keys_ptr)?;
+            scan_load_wbuf_keys_impl(src, requested)?;
         }
         Ok(())
     }
@@ -294,7 +289,7 @@ fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn col_hf_block(sp: &mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBlockC, SiftError> {
+unsafe fn col_hf_block(sp: &mut SiftColSourceC, blk: u32) -> Result<Option<usize>, SiftError> {
     unsafe {
         let (mut c, hfgen, mcxt) = (sp.hfblocks as *mut ColHfBlocksC, sp.hfgen, sp.mcxt);
         if c.is_null() || (*c).hf_gen != hfgen {
@@ -303,7 +298,7 @@ unsafe fn col_hf_block(sp: &mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
             c = sp.hfblocks as *mut ColHfBlocksC;
         }
         if blk >= HF_SEEN_MAX {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let cr = &mut *c;
         let word = blk / 64;
@@ -321,7 +316,7 @@ unsafe fn col_hf_block(sp: &mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
         let bit = 1u64 << (blk % 64);
         if (seen[word as usize] & bit) == 0 {
             seen[word as usize] |= bit;
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let mut mask = cr.cap - 1;
         let mut i = hash_u32(blk) & mask;
@@ -332,13 +327,13 @@ unsafe fn col_hf_block(sp: &mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
                 break;
             }
             if ent.blk == blk {
-                return Ok(ent);
+                return Ok(Some(i as usize));
             }
             i = (i + 1) & mask;
         }
         if cr.n >= cr.cap / 2 {
             if cr.cap >= HF_BLOCKS_MAX {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             let next_cap = cr.cap * 2;
             hf_blocks_make(sp, next_cap)?;
@@ -353,55 +348,59 @@ unsafe fn col_hf_block(sp: &mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
             ent.used = true;
             ent.blk = blk;
             cr2.n += 1;
-            return Ok(ent);
+            return Ok(Some(i as usize));
         }
         let ent = &mut entries[i as usize];
         ent.used = true;
         ent.blk = blk;
         cr.n += 1;
-        Ok(ent)
+        Ok(Some(i as usize))
+    }
+}
+unsafe fn hf_entry(src: &mut SiftColSourceC, slot: usize) -> &mut ColHfBlockC {
+    unsafe {
+        let cache = &mut *src.hfblocks.cast::<ColHfBlocksC>();
+        &mut opt_slice_mut(cache.e, cache.cap as usize)[slot]
     }
 }
 pub(crate) unsafe fn col_hf_block_any_impl(src: &mut SiftColSourceC, blk: u32) -> Result<bool, SiftError> {
     unsafe {
-        let b = col_hf_block(src, blk)?;
-        if b.is_null() {
-            return col_hf_deleted_impl(src, blk, 1, ptr::null_mut());
-        }
-        let br = &mut *b;
-        if (br.have & HF_ANY) == 0 {
-            br.any = col_hf_deleted_impl(src, blk, 1, ptr::null_mut())?;
-            br.have |= HF_ANY;
-        } else {
+        let Some(slot) = col_hf_block(src, blk)? else { return col_hf_deleted_impl(src, blk, 1, None) };
+        let entry = hf_entry(src, slot);
+        if entry.have & HF_ANY != 0 {
             SIFT_COL_HF_BLOCK_HITS.fetch_add(1, Ordering::Relaxed);
+            return Ok(entry.any);
         }
-        Ok(br.any)
+        let any = col_hf_deleted_impl(src, blk, 1, None)?;
+        let entry = hf_entry(src, slot);
+        entry.any = any;
+        entry.have |= HF_ANY;
+        Ok(any)
     }
 }
 pub(crate) unsafe fn col_hf_block_gone_impl(
     src: &mut SiftColSourceC,
     blk: u32,
-    gone: *mut u64,
+    gone: &mut [u64; SIFT_OFFMASK_WORDS],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let b = col_hf_block(src, blk)?;
-        if !b.is_null() {
-            let br = &*b;
+        let slot = col_hf_block(src, blk)?;
+        if let Some(slot) = slot {
+            let br = hf_entry(src, slot);
             if (br.have & HF_GONE) != 0 {
                 SIFT_COL_HF_BLOCK_HITS.fetch_add(1, Ordering::Relaxed);
-                sift_pg_base::guard::copy_opt(br.gone.as_ptr(), gone, SIFT_OFFMASK_WORDS);
+                *gone = br.gone;
                 return Ok(br.ok);
             }
         }
         let (log, memo) =
             (&mut *src.hflog.cast::<CSiftTombLog>(), (&raw mut src.hfmemo).cast::<CSiftTombMemo>().as_mut());
-        let mask = opt_slice_mut(gone, SIFT_OFFMASK_WORDS);
-        let ok = log.deleted_offsets(src.storage(), &*src.snap, blk, 4096, mask, memo)?;
-        if !b.is_null() {
-            let br = &mut *b;
+        let ok = log.deleted_offsets(src.storage(), &*src.snap, blk, 4096, gone, memo)?;
+        if let Some(slot) = slot {
+            let br = hf_entry(src, slot);
             br.have |= HF_GONE;
             br.ok = ok;
-            sift_pg_base::guard::copy_opt(gone, br.gone.as_mut_ptr(), SIFT_OFFMASK_WORDS);
+            br.gone = *gone;
         }
         Ok(ok)
     }

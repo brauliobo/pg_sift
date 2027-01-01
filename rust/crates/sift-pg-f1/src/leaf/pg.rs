@@ -344,7 +344,7 @@ leaves! {
     status cstring_to_text = sift_pg_f1_cstring_to_text(ptr: *const c_char) -> (out_result: u64);
     status check_maintain = sift_pg_f1_check_maintain(relid: u64) -> ();
     status reader_check_for_interrupts = sift_pg_check_interrupts() -> ();
-    status sb_mask = sift_pg_f1_sb_mask(vis: *const SiftColVisibility, sb: u64, mask: *mut u64) -> ();
+    result sb_mask = sift_pg_f1_sb_mask(vis: *const SiftColVisibility, sb: u64, mask: *mut u64) -> ();
     result filter_page = sift_pg_f1_filter_page(ptr: *const SiftColVisibility, blk: u64, om: *mut u64) -> (out_result: u64);
     result stream = sift_pg_f1_stream(ptr: *const SiftColVisibility, next: *mut c_void, nextarg: *mut c_void, whole: bool) -> (out_result: u64);
     status counters = sift_pg_f1_counters(ptr: *const SiftColVisibility, hp: *mut i64) -> (out_result: u64);
@@ -352,7 +352,7 @@ leaves! {
     result bitmap_insert = sift_pg_f1_bitmap_insert(cx: *mut HostMemCtx, ptr: *mut PgBitmapset, num: i64) -> (out_result: *mut PgBitmapset);
     result cache_create_context_in = sift_pg_f1_cache_create_context_in(parent: *mut HostMemCtx, name: *const c_char) -> (out_result: *mut HostMemCtx);
     status pg_class_aclcheck = sift_pg_f1_pg_class_aclcheck(ptr: *mut HostRel, flags: u64) -> ();
-    status test_read_fail = sift_pg_f1_test_read_fail(col: i64) -> ();
+    result test_read_fail = sift_pg_f1_test_read_fail(col: i64) -> ();
     status test_order_fail = sift_pg_f1_test_order_fail() -> ();
     #[cfg(feature = "testing")]
     result open_gate = sift_pg_f1_open_gate() -> ();

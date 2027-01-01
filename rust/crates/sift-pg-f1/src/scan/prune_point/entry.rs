@@ -10,17 +10,17 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
     group: i64,
     lo: i64,
     hi: i64,
-    keep: *mut u64,
+    keep: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(limit) = gorder_tids_ok(src, c, true) else {
             return Ok(false);
         };
-        let (mut tids, mut n) = (ptr::null_mut(), 0u32);
-        if !cseg_gorder_tids_group_try(Segment::from_raw(c.seg), col, gcol, group, lo, hi, limit, &mut tids, &mut n)? {
+        let seg = Segment::from_raw(c.seg);
+        let Some(tids) = seg_checked(seg, |s| exports::gorder_tids_group(s, col, gcol, group, (lo, hi), limit))? else {
             return Ok(false);
-        }
-        gorder_tids_adopt(src, c, i, keep, tids, n)
+        };
+        gorder_tids_adopt(src, c, i, keep, &tids)
     }
 }
 pub(crate) unsafe fn scan_prune_set_tids_impl(
@@ -28,23 +28,25 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
-    set: *const i64,
-    nset: u32,
-    keep: *mut u64,
+    set: &[i64],
+    keep: &mut [u64],
 ) -> Result<bool, SiftError> {
-    if nset > SIFT_CORDER_MAX_KEYS {
+    if set.len() > SIFT_CORDER_MAX_KEYS as usize {
         return Ok(false);
     }
-    let seg = unsafe { Segment::from_raw(c.seg) };
     unsafe {
-        super::prune_gorder_tids_with(
-            src,
-            c,
-            i,
-            keep,
-            |limit, tids, n| cseg_gorder_tids_keys_try(seg, col, set, nset, limit, tids, n),
-            |limit, tids, n| cseg_gorder_tids_groups_try(seg, col, set, nset, limit, tids, n),
-        )
+        let Some(limit) = gorder_tids_ok(src, c, false) else { return Ok(false) };
+        let seg = Segment::from_raw(c.seg);
+        let tids = match seg_checked(seg, |s| scan::gorder_tids_keys(s, col, set, limit))? {
+            Some(tids) => tids,
+            None => {
+                let Some(tids) = seg_checked(seg, |s| exports::gorder_tids_groups(s, col, set, limit))? else {
+                    return Ok(false);
+                };
+                tids
+            }
+        };
+        gorder_tids_adopt(src, c, i, keep, &tids)
     }
 }
 unsafe fn prune_keys(
@@ -54,35 +56,19 @@ unsafe fn prune_keys(
     i: c_int,
     col: c_int,
     keys: &[i64],
-    keep: *mut u64,
+    keep: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
         if cseg_point_is_tid(seg, col) {
             return prune_point_tids(src, c, i, col, keys, keep);
         }
-        let (mut rows, mut nrows) = (ptr::null_mut(), 0u32);
-        if !cseg_point_rows_try(seg, col, keys.as_ptr(), keys.len() as i32, &mut rows, &mut nrows)? {
-            return Ok(false);
-        }
+        let Some(mut rows) = seg_checked(seg, |s| point_rows(s, col, keys))? else { return Ok(false) };
         if !c.prow.is_null() {
-            let (mut m, mut a, mut b) = (0u32, 0u32, 0u32);
-            loop {
-                if a >= c.nprow || b >= nrows {
-                    break;
-                }
-                let (pa, rb) = (*c.prow.add(a as usize), *rows.add(b as usize));
-                if pa < rb {
-                    a += 1;
-                } else if pa > rb {
-                    b += 1;
-                } else {
-                    *rows.add(m as usize) = rb;
-                    m += 1;
-                    a += 1;
-                    b += 1;
-                }
-            }
-            nrows = m;
+            let mut prev = crate::guard::opt_slice(c.prow, c.nprow as usize).iter().copied().peekable();
+            rows.retain(|r| {
+                while prev.next_if(|v| v < r).is_some() {}
+                prev.next_if_eq(r).is_some()
+            });
         }
         let (nsb, sbdir) = {
             let sg = &*seg;
@@ -91,8 +77,8 @@ unsafe fn prune_keys(
         let nw = col_nwords(nsb as usize);
         let mut has = vec![0u64; nw];
         let mut u = 0u32;
-        for k in 0..nrows {
-            let rk = u64::from(*rows.add(k as usize));
+        for &row in &rows {
+            let rk = u64::from(row);
             u += (u..nsb)
                 .take_while(|&x| {
                     let r = &*sbdir.add(x as usize);
@@ -104,10 +90,10 @@ unsafe fn prune_keys(
             }
         }
         for (w, &hw) in has.iter().enumerate() {
-            *keep.add(w) &= hw;
+            keep[w] &= hw;
         }
-        c.prow = rows;
-        c.nprow = nrows;
+        c.prow = alloc_slice_current(&rows)?;
+        c.nprow = rows.len() as u32;
         c.ppred = i;
         Ok(true)
     }
@@ -118,7 +104,7 @@ pub(crate) unsafe fn scan_prune_places_impl(
     i: c_int,
     col: c_int,
     p: &SiftColPredC,
-    keep: *mut u64,
+    keep: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
         let seg = Segment::from_raw(c.seg);
@@ -131,11 +117,11 @@ pub(crate) unsafe fn scan_prune_places_impl(
         if (flags & SIFT_COLO_POINT_TIDS) == 0 || !c.prow.is_null() || c.ptids || p.nvals != 1 || !op_ok {
             return Ok(false);
         }
-        let mut from = 0u32;
-        let mut to = 0u32;
-        if !cseg_dict_places_try(seg, col, p.op, p.vals, &mut from, &mut to)? {
+        let Some((from, to)) =
+            seg_checked(seg, |s| crate::seg::dict_search_exports::dict_places_range(s, col, p.op, &*p.vals))?
+        else {
             return Ok(false);
-        }
+        };
         let n = to - from;
         let last_ref = &*sbdir.add((nsb - 1) as usize);
         let rows = last_ref.rank_base + u64::from(last_ref.nrows);
@@ -146,22 +132,22 @@ pub(crate) unsafe fn scan_prune_places_impl(
             return Ok(false);
         }
         if (flags & SIFT_COLO_POINT_LAZY) != 0 && !c.others && n >= SIFT_CPOINT_CHUNK_MIN && keep_some(nsb, keep) {
-            let ps = cseg_point_stream_open_places_try(seg, col, from, to)?;
-            if !ps.is_null() {
-                c.ps = ps;
+            let cx = McxtRef::from_raw(ptr::null_mut());
+            if let Some(ps) = seg_checked(seg, |s| point_stream_open_places(s, col, from, to, cx))? {
+                c.ps = ptr::from_mut(ps).cast();
                 point_lazy_adopt(c, i, keep)?;
                 return Ok(true);
             }
         }
         let mut keys = vec![0i64; n as usize];
-        cseg_dict_codes_try(seg, col, from, to, keys.as_mut_ptr())?;
+        seg_checked(seg, |s| dict_codes(s, col, from, to, &mut keys))?;
         prune_keys(src, seg, c, i, col, &keys, keep)
     }
 }
-unsafe fn kept_units(nsb: u32, keep: *const u64) -> u32 {
+fn kept_units(nsb: u32, keep: &[u64]) -> u32 {
     let mut n = 0u32;
     for w in 0..nsb.div_ceil(64) {
-        let mut word = unsafe { *keep.add(w as usize) };
+        let mut word = keep[w as usize];
         if (w + 1) * 64 > nsb {
             word &= (1u64 << (nsb % 64)) - 1;
         }
@@ -176,7 +162,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
     i: c_int,
     col: c_int,
     t: &SiftCTestC,
-    keep: *mut u64,
+    keep: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
         let (schema, nsb, sbdir, flags) = {
@@ -219,33 +205,26 @@ pub(crate) unsafe fn scan_point_count_impl(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     p: &SiftColPredC,
-    rows: *mut u64,
-) -> Result<bool, SiftError> {
+) -> Result<Option<u64>, SiftError> {
     unsafe {
         if cseg_point_count(seg, p.col) == 0 || cseg_point_is_tid(seg, p.col) {
-            return Ok(false);
+            return Ok(None);
         }
         let schema = seg.schema();
-        let def = (*schema).cols_ptr().add(p.col as usize);
+        let def = &(*schema).cols()[p.col as usize];
         let mut t = SiftCTestC::default();
         if (*def).store == SIFT_COLS_STR {
             seg_test_impl(src, seg, def, p, &mut t)?;
         } else {
             src.cnt.tests_made += 1;
-            host_result!(ctest_make_try(def, ptr::null_mut(), p, &mut t))?;
+            host_result!(ctest_make_try(def, None, p, &mut t))?;
         }
         let Some(keys) = scan_point_keys(&t) else {
-            return Ok(false);
+            return Ok(None);
         };
         if keys.len() != 1 {
-            return Ok(false);
+            return Ok(None);
         }
-        let (mut list, mut n) = (ptr::null_mut(), 0u32);
-        let found = cseg_point_rows_try(seg, p.col, keys.as_ptr(), 1, &mut list, &mut n)?;
-        if found {
-            *rows = u64::from(n);
-            pg_free(list);
-        }
-        Ok(found)
+        Ok(seg_checked(seg, |s| point_rows(s, p.col, &keys))?.map(|rows| rows.len() as u64))
     }
 }

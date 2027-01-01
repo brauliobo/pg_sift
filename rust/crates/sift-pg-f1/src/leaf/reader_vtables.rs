@@ -111,7 +111,8 @@ macro_rules! b3_idx_tramp {
 b3_idx_tramp! {
     sift_b3_idx_view_export(impl_p: *mut c_void, buf: *mut c_void) => {
         let r = &*impl_p.cast::<SiftF1IdxC>();
-        crate::scan::view_mem::sift_col_view_export(&*r.cs, buf.cast());
+        let bytes=crate::scan::view_mem::sift_col_view_size(&*r.cs);
+        crate::scan::view_mem::sift_col_view_export(&*r.cs,opt_slice_mut(buf.cast(),bytes));
         Ok(())
     };
     sift_b3_idx_close(impl_p: *mut c_void) => sift_rs_f1_idx_close(&mut *impl_p.cast());
@@ -160,7 +161,11 @@ b3_idx_tramp! { val
     sift_b3_idx_seg_range_count(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, leaf: c_int, range: *const SiftColRangeC, cx: *mut HostMemCtx, rows: *mut u64, read: *mut *mut c_void) -> (bool, false) => {
         let r = &*impl_p.cast::<SiftF1IdxC>();
         if r.sel.compact { Ok(false) } else {
-            crate::common::host_out(false, |output, err| sift_rs_col_unit_seg_range(&r.unit, leaf, range,  sift_pg_base::pg::context(cx) , rows, read, output, err))
+            *read = ptr::null_mut();
+            sift_rs_col_unit_seg_range(&r.unit, leaf, &*range, |sb| {
+                *read = crate::leaf::pg::bitmap_insert(cx, (*read).cast(), i64::from(sb))?.cast();
+                Ok(())
+            }).map(|count| if let Some(n) = count { *rows = n; true } else { false })
         }
     };
     sift_b3_idx_seg_hist(impl_p: *mut c_void, _unit: *const SiftSrcUnitC, dim: c_int, h: *mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_seg_hist(&mut *impl_p.cast(), dim, &mut *h.cast());

@@ -313,7 +313,12 @@ pub(crate) unsafe fn open_pg_try(
                 } else {
                     pg::run(|eb| pg::raw::register_snapshot(snapshot.as_ptr(), eb))?
                 };
-                let leader_end = scan_view_load_impl(src, heap, view.cast(), keys)?;
+                let leader_end = scan_view_load_impl(
+                    src,
+                    heap,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(view.cast()),
+                    keys.as_ref(),
+                )?;
                 sift_pg_base::host_result!(sift_rs_segments_pin(src, flags))?;
                 let dir_ref = &*src.dir.cast::<CSiftDirSnapshot>();
                 let meta_flags =

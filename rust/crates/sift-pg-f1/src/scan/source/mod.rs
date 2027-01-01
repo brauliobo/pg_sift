@@ -9,18 +9,17 @@ use crate::core::{SiftCZoneC, SiftColBatchC};
 use crate::leaf::scan_visibility::{invariant_fail_try, vis_reset_pages};
 use crate::scan::filter::make_test_impl;
 use crate::scan::point_scope::scan_ptid_merge_runs;
-use crate::scan::prune::{sift_rs_scan_keep_cached, sift_rs_scan_prune_segment};
+use crate::scan::prune::{scan_keep_cached_impl, scan_prune_segment_impl};
 use crate::scan::unit::{ScanUnit, col_nwords, col_super_take_impl, segments_current_impl};
 use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
     COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
-    SiftColCountersC, SiftColVisibilityC, bit_test, bits_count, check_access_try, chunk_mcxt, close_pg_try,
-    cseg_dict_search_try, cseg_live_try, cseg_unit_sb, host_fail, jitter, open_pg_try, open_table_pg_try,
-    result_to_status, sb_pages, set_ones, sr_ahead_attach, status_out, test_no_roots,
+    SiftColCountersC, SiftColVisibilityC, bit_test, bits_count, check_access_try, close_pg_try, cseg_dict_search_try,
+    cseg_live_try, cseg_unit_sb, host_fail, jitter, open_pg_try, open_table_pg_try, result_to_status, sb_pages,
+    set_ones, sr_ahead_attach, status_out, test_no_roots,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
-use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -72,14 +71,14 @@ pub(crate) unsafe fn scan_add_mem_impl(
         Ok(())
     }
 }
-unsafe fn same_pred(a: *const SiftColPredC, b: *const SiftColPredC) -> bool {
+unsafe fn same_pred(a: &SiftColPredC, b: &SiftColPredC) -> bool {
     unsafe {
-        if (*a).col != (*b).col || (*a).op != (*b).op || (*a).nvals != (*b).nvals {
+        if a.col != b.col || a.op != b.op || a.nvals != b.nvals {
             return false;
         }
-        for i in 0..(*a).nvals as usize {
-            let va = &*(*a).vals.add(i);
-            let vb = &*(*b).vals.add(i);
+        for i in 0..a.nvals as usize {
+            let va = &*a.vals.add(i);
+            let vb = &*b.vals.add(i);
             if va.len != vb.len {
                 return false;
             }
@@ -93,94 +92,65 @@ unsafe fn same_pred(a: *const SiftColPredC, b: *const SiftColPredC) -> bool {
         true
     }
 }
-unsafe fn test_drop(e: *mut ColTestC) {
+unsafe fn test_drop(e: &mut ColTestC) {
     unsafe {
-        if (*e).seg.is_null() {
+        if e.seg.is_null() {
             return;
         }
-        for i in 0..(*e).pred.nvals as usize {
-            pg_free((*(*e).vals.add(i)).v as *mut u8);
+        for i in 0..e.pred.nvals as usize {
+            pg_free((*e.vals.add(i)).v as *mut u8);
         }
-        pg_free((*e).vals);
-        if !(*e).t.lut.is_null() {
-            pg_free((*e).t.lut.cast_mut());
+        pg_free(e.vals);
+        if !e.t.lut.is_null() {
+            pg_free(e.t.lut.cast_mut());
         }
-        if !(*e).t.set.is_null() {
-            pg_free((*e).t.set.cast_mut());
+        if !e.t.set.is_null() {
+            pg_free(e.t.set.cast_mut());
         }
-    }
-}
-unsafe fn test_copy(
-    src: &mut SiftColSourceC,
-    seg: Segment<'_>,
-    p: *const SiftColPredC,
-) -> Result<*mut ColTestC, SiftError> {
-    unsafe {
-        let ring = &mut src.test_ring.count;
-        let slot = (*ring as usize) % COL_TEST_CACHE;
-        *ring = ring.wrapping_add(1);
-        let tests = src.tests.as_mut_ptr().cast::<ColTestC>();
-        let e = tests.add(slot);
-        if src.ntests == COL_TEST_CACHE as i32 {
-            test_drop(e);
-        } else {
-            src.ntests += 1;
-        }
-        (*e).seg = seg.as_ptr();
-        (*e).pred = *p;
-        let mcxt = src.mcxt;
-        (*e).vals = alloc_in_typed::<SiftColValueC>(mcxt, (*p).nvals.max(1) as usize)?;
-        for i in 0..(*p).nvals as usize {
-            let src_v = &*(*p).vals.add(i);
-            let dst_v = &mut *(*e).vals.add(i);
-            *dst_v = *src_v;
-            let sp = pg_alloc_aligned(mcxt, src_v.len as usize + 1, 8, false)?;
-            if src_v.len > 0 {
-                sift_pg_base::guard::copy_opt(src_v.v as *const u8, sp, src_v.len as usize);
-            }
-            dst_v.v = sp as usize;
-        }
-        (*e).pred.vals = (*e).vals;
-        Ok(e)
     }
 }
 pub(crate) unsafe fn seg_test_impl(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
-    def: *const SiftColDef,
-    p: *const SiftColPredC,
+    def: &SiftColDef,
+    p: &SiftColPredC,
     t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
     unsafe {
-        if (*p).nvals < 1 {
-            let mut d = ptr::null_mut();
-            host_result!(cseg_dict_search_try(seg, (*p).col, (*p).op, &mut d))?;
+        if p.nvals < 1 {
+            let d = cseg_dict_search_try(seg, p.col, p.op)?;
             return make_test_impl(&mut src.cnt.tests_made, def, d, p, t);
         }
-        let ntests: c_int = src.ntests;
-        let tests = src.tests.as_mut_ptr().cast::<ColTestC>();
-        let mut e: *mut ColTestC = ptr::null_mut();
-        for i in 0..ntests as usize {
-            let cand = tests.add(i);
-            if (*cand).seg == seg.as_ptr() && same_pred(&(*cand).pred, p) {
-                e = cand;
-                break;
-            }
-        }
-        if e.is_null() {
+        let tests = crate::guard::opt_slice(src.tests.as_ptr().cast::<ColTestC>(), src.ntests as usize);
+        if let Some(hit) = tests.iter().find(|e| e.seg == seg.as_ptr() && same_pred(&e.pred, p)) {
+            *t = hit.t;
+        } else {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(src.mcxt);
-            let res = (|| -> Result<*mut ColTestC, SiftError> {
-                let ne = test_copy(src, seg, p)?;
-                let mut d = ptr::null_mut();
-                host_result!(cseg_dict_search_try(seg, (*p).col, (*p).op, &mut d))?;
-                make_test_impl(&mut src.cnt.tests_made, def, d, &(*ne).pred, &raw mut (*ne).t)?;
-                Ok(ne)
-            })();
-            drop(_old_mcxt);
-            e = res?;
+            let d = cseg_dict_search_try(seg, p.col, p.op)?;
+            let values = crate::guard::opt_slice(p.vals, p.nvals as usize);
+            let vals = sift_pg_base::pg::mem::alloc_slice_current(values)?;
+            for val in crate::guard::opt_slice_mut(vals, values.len()) {
+                let sp = pg_alloc_aligned(src.mcxt, val.len as usize + 1, 8, false)?;
+                sift_pg_base::guard::copy_opt(val.v as *const u8, sp, val.len as usize);
+                val.v = sp as usize;
+            }
+            let slot = src.test_ring.count as usize % COL_TEST_CACHE;
+            let entry = &mut src.tests[slot];
+            if src.ntests == COL_TEST_CACHE as c_int {
+                test_drop(&mut *entry.as_mut_ptr());
+            }
+            let e = entry.write(ColTestC {
+                seg: seg.as_ptr(),
+                pred: SiftColPredC { vals, ..*p },
+                vals,
+                t: SiftCTestC::default(),
+            });
+            make_test_impl(&mut src.cnt.tests_made, def, d, &e.pred, &mut e.t)?;
+            src.test_ring.count = src.test_ring.count.wrapping_add(1);
+            src.ntests = (src.ntests + 1).min(COL_TEST_CACHE as c_int);
+            *t = e.t;
         }
-        *t = (*e).t;
-        (*t).pred = p;
+        t.pred = p;
         Ok(())
     }
 }
@@ -358,7 +328,10 @@ unsafe fn cursor_heap_top(src: &mut SiftColSourceC) -> Result<(), SiftError> {
         let nseg: c_int = src.nseg;
         let segs: *mut ColCursorC = src.seg;
         if src.chead.is_null() {
-            src.chead = alloc_in_typed::<u64>(chunk_mcxt((segs as *const u8).cast()), nseg.max(1) as usize)?;
+            src.chead = alloc_in_typed::<u64>(
+                crate::leaf::pg::get_memory_chunk_context(segs.cast()) as *mut HostMemCtx,
+                nseg.max(1) as usize,
+            )?;
         }
         let chead = src.chead;
         let mut rank = 0u32;

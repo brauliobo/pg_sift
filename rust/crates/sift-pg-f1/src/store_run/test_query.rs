@@ -266,9 +266,8 @@ pub unsafe fn sift_rs_test_col_zones(
         let src = &mut *src.as_ptr().cast::<SiftColSourceC>();
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit, cb)? {
-            let z: SiftColZoneC =
-                host_out(FromZeros::new_zeroed(), |output, eb| sift_rs_col_zone(&unit, leaf, output, eb))?;
-            let exact = host_out(false, |output, err| sift_rs_col_unit_allvisible(&unit, output, &mut *err))?;
+            let z: SiftColZoneC = sift_rs_col_zone(&unit, leaf)?;
+            let exact = sift_rs_col_unit_allvisible(&unit)?;
             put_row(
                 rsi,
                 [

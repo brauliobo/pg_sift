@@ -179,8 +179,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             let mut zrows = 0u64;
             sift_rs_col_zone_rows(
                 &*sp.colsource,
-                host.zone.as_ptr(),
-                host.nzone,
+                &host.zone[..host.nzone.max(0) as usize],
                 sp.leaf,
                 sp.desc,
                 u64::from(sp.rows),

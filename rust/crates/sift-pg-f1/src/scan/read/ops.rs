@@ -52,8 +52,10 @@ pub unsafe fn sift_rs_col_unit_dict_match(
                 if r.cu().seg.is_null() || r.is_inline(col)? {
                     return Ok(false);
                 }
-                let mut d = ptr::null_mut();
-                host_result!(cseg_dict_search_try(Segment::from_raw(r.cu().seg), col, op, &mut d))?;
+                let Some(dict) = cseg_dict_search_try(Segment::from_raw(r.cu().seg), col, op)? else {
+                    return Ok(false);
+                };
+                let d = dict.as_ptr();
                 if (op as u32) != SIFT_COL_CMP_EQ {
                     host_result!(cdict_match_try(d, op, c, lut))?;
                 } else {
@@ -276,7 +278,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                     if lazy_ok {
                         (*info).dict.id = r.dict_id(col);
                     } else {
-                        let dict = r.dict(col)?;
+                        let dict = r.dict(col)?.map_or(ptr::null_mut(), |d| d.as_ptr());
                         crate::table::col::dict::sift_cdict_view(dict, r.dict_id(col), &raw mut (*info).dict);
                     }
                 }
@@ -314,7 +316,11 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                     (*info).nulls = !isnull.is_null();
                 }
                 if !nulls.is_null() && !isnull.is_null() {
-                    bits_to_flags(nulls, n, isnull);
+                    sift_simd::bits::bits_to_flags(
+                        opt_slice(nulls, n.div_ceil(64) as usize),
+                        n as usize,
+                        opt_slice_mut(isnull, n as usize),
+                    );
                     (*info).nulls = true;
                 }
                 Ok(())

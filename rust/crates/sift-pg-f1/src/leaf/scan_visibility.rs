@@ -11,8 +11,8 @@ use crate::leaf::rollup_callbacks::{sift_col_hf_asked, sift_col_hf_taken};
 pub(crate) use crate::scan::{
     COL_DV_ROW_PRICE, COL_DV_UNIT_PRICE, SIFT_COL_META_FLAG, SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_SNAP_HELD,
 };
-use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC, SiftColRangeC, SiftColVisibilityC};
-use crate::seg::gorder::scan::{gorder_count, gorder_each, gorder_strkeys, gorder_tids};
+use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC, SiftColRangeC, SiftColVisibilityC, sb_pages};
+use crate::seg::gorder::scan::{gorder_each, gorder_strkeys};
 use crate::seg::segment::Segment;
 use crate::store::ops::CSiftDirSnapshot;
 pub(crate) use crate::table::common::SNAPSHOT_MVCC;
@@ -27,7 +27,7 @@ use core::ptr;
 pub(crate) use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 pub(crate) const B3_TOMB_DELETES: i32 = 1;
 pub(crate) const SIFT_TOMB_UNKNOWN: i32 = 2;
 pub(crate) const SIFT_XID_UNKNOWN: c_int = 0;
@@ -83,18 +83,8 @@ pub(crate) fn vis_reset_pages(src: &mut SiftColSourceC) {
 pub(crate) fn test_no_roots() -> bool {
     unsafe { sift_test_no_roots }
 }
-#[inline]
-pub(crate) unsafe fn bits_count(bits: *const u64, nw: u32) -> u32 {
-    sift_simd::bits::bits_count(unsafe { opt_slice(bits, nw as usize) }) as u32
-}
-#[inline]
-pub(crate) unsafe fn bits_to_flags(nulls: *const u64, n: u32, dst: *mut u8) {
-    let n = n as usize;
-    unsafe { sift_simd::bits::bits_to_flags(opt_slice(nulls, n.div_ceil(64)), n, opt_slice_mut(dst, n)) };
-}
-#[inline]
-pub(crate) unsafe fn chunk_mcxt(p: *const c_void) -> *mut HostMemCtx {
-    unsafe { pg::get_memory_chunk_context(p) as *mut HostMemCtx }
+pub(crate) unsafe fn bits_count(sel: &crate::abi::ws::SiftColSelC) -> u32 {
+    sift_simd::bits::bits_count(unsafe { opt_slice(sel.bits, sel.nwords as usize) }) as u32
 }
 #[inline]
 pub(crate) fn gkept_stat_bump(idx: usize) {
@@ -130,10 +120,6 @@ pub(crate) unsafe fn cgord_mem_cap(non_c_str: bool, rows: u64) -> u64 {
     unsafe { pg::cgord_mem_cap(non_c_str, rows) }
 }
 #[inline]
-pub(crate) unsafe fn mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { pg::reader_parent(cx.cast()) as *mut HostMemCtx }
-}
-#[inline]
 pub(crate) fn dir_bytes(d: &crate::abi::src::SiftDirSnapshotC) -> usize {
     size_of::<CSiftDirSnapshot>() + (d.nsegs.max(0) as usize) * size_of::<SiftSegEntry>()
 }
@@ -163,56 +149,6 @@ pub(crate) unsafe fn damage_data_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftSt
 pub(crate) unsafe fn invariant_fail_try(msg: &CStr, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::invariant(msg.as_ptr(), err) }.0
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cseg_gorder_tids_try(
-    seg: Segment<'_>,
-    col: c_int,
-    lo: i64,
-    hi: i64,
-    limit: u32,
-    tids: *mut *mut u64,
-    n: *mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            match gorder_tids(seg, col, false, (lo, hi), limit)? {
-                Some(items) => {
-                    let dst: *mut u64 = crate::table::host_helpers::host_alloc(
-                        ptr::null_mut(),
-                        items.len().max(1) * core::mem::size_of::<u64>(),
-                        8,
-                        false,
-                    )
-                    .cast();
-                    sift_pg_base::guard::write_slice(dst, &items);
-                    *tids = dst;
-                    *n = items.len() as u32;
-                    *out = true;
-                }
-                None => *out = false,
-            }
-            Ok(())
-        })
-    }
-}
-pub(crate) unsafe fn cseg_gorder_count_try(
-    seg: Segment<'_>,
-    col: c_int,
-    is_str: bool,
-    lo: i64,
-    hi: i64,
-    out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = gorder_count(seg, col, is_str, false, lo, hi)?;
-            Ok(())
-        })
-    }
-}
 pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), SiftError> {
     src.hflog = ptr::null_mut();
     src.hf = 0;
@@ -240,96 +176,45 @@ pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), Sift
     }
     Ok(())
 }
+unsafe fn tomb_state(src: &mut SiftColSourceC) -> (&mut CSiftTombLog, &sift_abi::HostSnap, &mut CSiftTombMemo) {
+    unsafe { (&mut *src.hflog.cast(), &*src.snap, &mut *(&raw mut src.hfmemo).cast()) }
+}
 pub(crate) unsafe fn hf_deleted_pg_try(
     src: &mut SiftColSourceC,
     first: u32,
     nblocks: u32,
-    mask: *mut u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    mask: Option<&mut [u64]>,
+) -> Result<bool, SiftError> {
     unsafe {
         if hf_ignore_tombs() {
-            *out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         sift_col_hf_asked += i64::from(nblocks);
-        hf_tomb_call(src, first, nblocks, mask.cast_const(), true, out, err)
+        let (log, snap, memo) = tomb_state(src);
+        log.deleted_blocks(snap, (first, nblocks), mask, Some(memo))
     }
 }
-unsafe fn hf_tomb_call(
-    src: &mut SiftColSourceC,
-    first: u32,
-    nblocks: u32,
-    bits: *const u64,
-    write_mask: bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let (log, memo) =
-                (&mut *src.hflog.cast::<CSiftTombLog>(), (&raw mut src.hfmemo).cast::<CSiftTombMemo>().as_mut());
-            let (blocks, words) = ((first, nblocks), (nblocks as usize).div_ceil(64));
-            *out = if write_mask {
-                let mask = (!bits.is_null()).then(|| crate::guard::opt_slice_mut(bits.cast_mut(), words));
-                log.deleted_blocks(&*src.snap, blocks, mask, memo)?
-            } else {
-                log.deleted_in(&*src.snap, blocks, crate::guard::opt_slice(bits, words), memo)?
-            };
-            Ok(())
-        })
-    }
-}
-pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC, out: &mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
     unsafe {
         if src.hflog.is_null() || (!src.dvov.is_null() && (*src.dvov.cast::<ColDvOvC>()).stale) {
-            *out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         if src.hf == 0 {
             let mut ok = false;
-            let st = sift_rs_col_track_ok(
-                {
-                    let _h: *const sift_abi::HostRel = src.storage().as_ptr();
-                    _h.as_ref()
-                },
-                {
-                    let _h: *const sift_abi::HostRel = src.heap().as_ptr();
-                    _h.as_ref()
-                },
-                {
-                    let _h: *const sift_abi::HostSnap = src.snap;
-                    _h.as_ref()
-                },
-                &mut ok,
-                &mut *err,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::host_result!(sift_rs_col_track_ok(
+                Some(src.storage()),
+                Some(src.heap()),
+                src.snap.as_ref(),
+                &mut ok
+            ))?;
             src.hf = if ok { 1 } else { -1 };
-            if src.hf < 0 {
-                let st = sift_rs_col_track_ask(
-                    {
-                        let _h: *const sift_abi::HostRel = src.storage().as_ptr();
-                        _h.as_ref()
-                    },
-                    {
-                        let _h: *const sift_abi::HostRel = src.heap().as_ptr();
-                        _h.as_ref()
-                    },
-                    &mut *err,
-                );
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+            if !ok {
+                sift_pg_base::host_result!(sift_rs_col_track_ask(Some(src.storage()), Some(src.heap())))?;
             }
         }
         let mut ch = [0u8; 64];
         let lq = pg::dvecs(src.hflog, ch.as_mut_ptr().cast());
-        *out = src.hf > 0 && lq.2 == src.hfgen;
-        SiftStatus::Ok
+        Ok(src.hf > 0 && lq.2 == src.hfgen)
     }
 }
 pub(crate) unsafe fn hf_stamped_pg(src: &SiftColSourceC, stamp: u32) -> bool {
@@ -347,83 +232,46 @@ pub(crate) unsafe fn hf_stamped_pg(src: &SiftColSourceC, stamp: u32) -> bool {
     }
 }
 pub(crate) unsafe fn vis_sb_mask_try(
-    vis: *const SiftColVisibilityC,
+    vis: &SiftColVisibilityC,
     sb: u32,
-    mask: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::sb_mask(vis.cast(), u64::from(sb), mask.cast(), err) }.0
+    mask: &mut crate::seg::pagg_super::PageMask,
+) -> Result<(), SiftError> {
+    unsafe { pg::sb_mask(ptr::from_ref(vis).cast(), u64::from(sb), mask.as_mut_ptr()) }
 }
 pub(crate) unsafe fn tomb_deleted_in_try(
     src: &mut SiftColSourceC,
-    first: u32,
-    nblocks: u32,
-    lacking: *const u64,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { hf_tomb_call(src, first, nblocks, lacking, false, out, err) }
+    sb: u32,
+    lacking: &crate::seg::pagg_super::PageMask,
+) -> Result<bool, SiftError> {
+    let (log, snap, memo) = unsafe { tomb_state(src) };
+    log.deleted_in(snap, (sb * sb_pages(), sb_pages()), lacking, Some(memo))
 }
 pub(crate) unsafe fn cseg_gorder_strkeys_try(
     seg: Segment<'_>,
     col: c_int,
-    r: *const SiftColRangeC,
-    lo: &mut i64,
-    hi: &mut i64,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    rr: &SiftColRangeC,
+) -> Result<Option<(i64, i64)>, SiftError> {
     unsafe {
-        let rr = &*r;
-        crate::guard::run_ffi(err, || {
-            let slo = (!rr.slo.is_null()).then(|| (opt_slice(rr.slo.cast::<u8>(), rr.slolen as usize), rr.slo_excl));
-            let shi = (!rr.shi.is_null()).then(|| (opt_slice(rr.shi.cast::<u8>(), rr.shilen as usize), rr.shi_excl));
-            match gorder_strkeys(seg, col, rr.collid, slo, shi)? {
-                Some((klo, khi)) => {
-                    *lo = klo;
-                    *hi = khi;
-                    *out = true;
-                }
-                None => *out = false,
-            }
-            Ok(())
-        })
+        let slo = (!rr.slo.is_null()).then(|| (opt_slice(rr.slo.cast::<u8>(), rr.slolen as usize), rr.slo_excl));
+        let shi = (!rr.shi.is_null()).then(|| (opt_slice(rr.shi.cast::<u8>(), rr.shilen as usize), rr.shi_excl));
+        gorder_strkeys(seg, col, rr.collid, slo, shi)
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cseg_gorder_each_exact_try(
+pub(crate) fn cseg_gorder_each_exact_try(
     seg: Segment<'_>,
     col: c_int,
     is_str: bool,
-    lo: i64,
-    hi: i64,
-    exact: *const bool,
-    n_out: &mut u64,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut n = 0u64;
-    let st = unsafe {
-        let handle = seg;
-        let exact_sl = opt_slice(exact, handle.nsb as usize);
-        crate::guard::run_ffi(err, || {
-            *ok_out = gorder_each(handle, col, is_str, (lo, hi), u32::MAX, |tid| {
-                let blk = (tid >> 16) as u32;
-                let sb = crate::wbuf::block_sb(blk);
-                let u = crate::seg::core::unit_of_sb(handle, sb);
-                if (u as usize) < exact_sl.len() && exact_sl[u as usize] {
-                    n += 1;
-                }
-            })?;
-            Ok(())
-        })
-    };
-    if st == SiftStatus::Ok {
-        *n_out = n;
-    }
-    st
-}
-pub(crate) unsafe fn read_fail_hook_try(col: c_int, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::test_read_fail(i64::from(col), err) }.0
+    bounds: (i64, i64),
+    exact: &[bool],
+) -> Result<Option<u64>, SiftError> {
+    let mut n = 0;
+    let ok = gorder_each(seg, col, is_str, bounds, u32::MAX, |tid| {
+        let sb = crate::wbuf::block_sb((tid >> 16) as u32);
+        let u = crate::seg::core::unit_of_sb(seg, sb);
+        if exact.get(u as usize) == Some(&true) {
+            n += 1;
+        }
+    })?;
+    Ok(ok.then_some(n))
 }
 pub(crate) use crate::leaf::scan_open::*;

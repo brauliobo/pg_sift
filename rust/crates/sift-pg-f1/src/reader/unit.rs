@@ -5,7 +5,6 @@ use crate::abi::ws::{
     cseg_run_try, sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_rollup,
     sift_rs_col_unit_seg_ktab,
 };
-use crate::common::host_out;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
 use crate::scan::unit::unit_net_rows;
 use crate::table::col::api::SiftColDef;
@@ -73,7 +72,7 @@ fn hist_of(d: &SiftCHistDimC, leaf_of_col: Option<&[c_int]>, h: &mut SiftSrcHist
     true
 }
 unsafe fn unit_exact(unit: &SiftColUnitC) -> Result<bool, SiftError> {
-    host_out(false, |output, err| unsafe { crate::scan::unit::sift_rs_col_unit_allvisible(unit, output, err) })
+    unsafe { crate::scan::unit::sift_rs_col_unit_allvisible(unit) }
 }
 pub(crate) unsafe fn f1_unit_rows_impl(unit: &SiftColUnitC) -> Result<c_int, SiftError> {
     unsafe {
@@ -270,11 +269,7 @@ pub(crate) unsafe fn f1_seg_hist_impl(
     h: &mut MaybeUninit<SiftSrcHistC>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let d: *const SiftCHistDimC =
-            host_out(ptr::null(), |output, err| sift_rs_col_unit_seg_ktab(unit, col, output, err))?;
-        if d.is_null() {
-            return Ok(false);
-        }
-        Ok(hist_of(&*d, leaf_of_col, h.write(FromZeros::new_zeroed())))
+        let Some(d) = sift_rs_col_unit_seg_ktab(unit, col)? else { return Ok(false) };
+        Ok(hist_of(d, leaf_of_col, h.write(FromZeros::new_zeroed())))
     }
 }

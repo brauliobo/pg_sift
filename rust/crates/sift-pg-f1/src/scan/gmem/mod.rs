@@ -7,7 +7,7 @@ use crate::leaf::pg;
 use crate::scan::gorder::{gmem_ranges_impl, gord_mem_text_impl, gorder_cx_impl};
 use crate::scan::{
     ColGOrdMemC, ColMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, bit_test, cbatch_dead, cgord_mem_cap,
-    collate_is_c, gkept_fail_hook_try, gkept_register, gkept_stat_bump, mcxt_parent, sift_cache_adopt_in,
+    collate_is_c, gkept_fail_hook_try, gkept_register, gkept_stat_bump, sift_cache_adopt_in,
 };
 use crate::wbuf::{SiftCWbufTokenC, cache_create_context_try, mcxt_mem_allocated};
 use core::cell::Cell;
@@ -504,7 +504,7 @@ unsafe fn gkept_extend(src: &mut SiftColSourceC, k: *mut GOrdKept) -> Result<boo
         let res = gkept_extend_in(src, &mut *k, sift_pg_base::pg::context(ncx));
         drop(_old_mcxt);
         sift_r3_mcxt_delete(tmp);
-        if mcxt_parent(ncx) != (*k).cx {
+        if pg::reader_parent(ncx.cast()) as *mut HostMemCtx != (*k).cx {
             sift_cache_delete_context(ncx);
         }
         res

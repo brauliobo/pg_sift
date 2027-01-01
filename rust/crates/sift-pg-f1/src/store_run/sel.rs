@@ -221,7 +221,7 @@ unsafe fn srcsel_stored(
     }
 }
 pub(crate) unsafe fn srcsel_vet_needed_impl(cu: &SiftColUnitC) -> Result<bool, SiftError> {
-    let av = host_out(false, |output, err| unsafe { sift_rs_col_unit_allvisible(cu, output, err) })?;
+    let av = unsafe { sift_rs_col_unit_allvisible(cu) }?;
     Ok(!av)
 }
 pub(crate) unsafe fn srcsel_vet_impl(a: &SiftSrcSelC, cu: &SiftColUnitC, bits: &mut [u64]) -> Result<(), SiftError> {

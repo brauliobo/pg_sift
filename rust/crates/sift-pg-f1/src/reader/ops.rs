@@ -1,7 +1,6 @@
 use super::*;
 use crate::common::host_out;
 use core::mem::MaybeUninit;
-use sift_pg_base::host_result;
 pub(crate) unsafe fn sift_rs_f1_idx_read(
     r: &mut SiftF1IdxC,
     leaf: c_int,
@@ -100,8 +99,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
     z: &mut MaybeUninit<SiftSrcZoneC>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut cz = SiftColZoneC::default();
-        host_result!(sift_rs_col_zone(&r.unit, leaf, &mut cz))?;
+        let cz = sift_rs_col_zone(&r.unit, leaf)?;
         z.write(SiftSrcZoneC {
             min: cz.min,
             max: cz.max,
@@ -193,7 +191,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
         if r.sel.compact {
             return Ok(false);
         }
-        host_out(false, |output, err| sift_rs_col_unit_seg_count(&r.unit, leaf, op, c, rows.as_mut_ptr(), output, err))
+        Ok(sift_rs_col_unit_seg_count(&r.unit, leaf, op, c)?.map(|n| rows.write(n)).is_some())
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
@@ -205,7 +203,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
         if r.sel.compact {
             return Ok(false);
         }
-        host_out(false, |output, err| sift_rs_col_unit_seg_elems(&r.unit, p, rows.as_mut_ptr(), output, err))
+        Ok(sift_rs_col_unit_seg_elems(&r.unit, p)?.map(|n| rows.write(n)).is_some())
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_hist(

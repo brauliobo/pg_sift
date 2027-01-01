@@ -1,5 +1,5 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{allocset_create, col_nwords, cseg_zone_try, ctest_make_try, sift_r3_mcxt_reset};
+use crate::abi::ws::{allocset_create, col_nwords, cseg_zone_try, sift_r3_mcxt_reset};
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
@@ -12,8 +12,7 @@ use crate::scan::source::seg_test_impl;
 use crate::scan::{
     COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, ColCursorC,
     PruneRangeC, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS, SiftColZoneTestC, bit_set, bit_test,
-    cseg_gorder_count_try, cseg_gorder_grouped_by, cseg_point_count, cseg_prune_full_try, cseg_prune_sets_try,
-    cseg_set_kinds,
+    cseg_gorder_grouped_by, cseg_point_count, cseg_prune_full_try, cseg_prune_sets_try, cseg_set_kinds,
 };
 use crate::seg::SiftColSegmentC;
 use crate::seg::segment::Segment;
@@ -24,30 +23,23 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
+
 const SIG_TEST_NVALS: c_int = 64;
 struct RangeCols {
     first: Vec<usize>,
     l: Vec<i64>,
     h: Vec<i64>,
 }
-unsafe fn range_cols(
-    ncols: usize,
-    preds: *const SiftColPredC,
-    npreds: usize,
-    range: &[bool],
-    lo: &[i64],
-    hi: &[i64],
-) -> RangeCols {
-    let mut first = vec![0usize; npreds];
-    let mut l = vec![0i64; npreds];
-    let mut h = vec![0i64; npreds];
+fn range_cols(ncols: usize, preds: &[SiftColPredC], range: &[bool], lo: &[i64], hi: &[i64]) -> RangeCols {
+    let mut first = vec![0usize; preds.len()];
+    let mut l = vec![0i64; preds.len()];
+    let mut h = vec![0i64; preds.len()];
     let mut slot = vec![-1i32; ncols];
-    for i in 0..npreds {
+    for i in 0..preds.len() {
         if !range[i] {
             continue;
         }
-        let col = unsafe { (*preds.add(i)).col } as usize;
+        let col = preds[i].col as usize;
         let s = if slot[col] >= 0 {
             slot[col] as usize
         } else {
@@ -67,28 +59,26 @@ unsafe fn range_cols(
 }
 unsafe fn range_hint(
     c: &ColCursorC,
-    preds: *const SiftColPredC,
-    npreds: usize,
+    preds: &[SiftColPredC],
     range: &[bool],
     lo: &[i64],
     hi: &[i64],
 ) -> Result<u32, SiftError> {
     unsafe {
         let ncols = (*(*(c.seg as *const SiftColSegmentC)).schema).ncols();
-        let rc = range_cols(ncols, preds, npreds, range, lo, hi);
+        let rc = range_cols(ncols, preds, range, lo, hi);
         let mut best = u32::MAX;
-        for (i, &is_range) in range.iter().enumerate().take(npreds) {
+        for (i, &is_range) in range.iter().enumerate().take(preds.len()) {
             if is_range && rc.first[i] == i {
-                let mut cnt = u32::MAX;
-                let col = (*preds.add(i)).col;
-                sift_pg_base::host_result!(cseg_gorder_count_try(
+                let col = preds[i].col;
+                let cnt = crate::seg::gorder::scan::gorder_count(
                     Segment::from_raw(c.seg),
                     col,
                     false,
+                    false,
                     rc.l[i],
                     rc.h[i],
-                    &mut cnt
-                ))?;
+                )?;
                 best = best.min(cnt);
             }
         }
@@ -100,34 +90,33 @@ unsafe fn prune_groups(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     c: &mut ColCursorC,
-    preds: *const SiftColPredC,
-    npreds: usize,
+    preds: &[SiftColPredC],
     lo: &[i64],
     hi: &[i64],
     range: &[bool],
-    keep: *mut u64,
+    keep: &mut [u64],
     gdone: &mut [bool],
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = seg.schema().ncols();
-        let rc = range_cols(ncols, preds, npreds, range, lo, hi);
-        for i in 0..npreds {
+        let rc = range_cols(ncols, preds, range, lo, hi);
+        for i in 0..preds.len() {
             if !(range[i] && rc.first[i] == i) {
                 continue;
             }
-            let icol = (*preds.add(i)).col;
-            for e in 0..npreds {
+            let icol = preds[i].col;
+            for e in 0..preds.len() {
                 if !range[e] || gdone[e] || lo[e] != hi[e] {
                     continue;
                 }
-                let ecol = (*preds.add(e)).col;
+                let ecol = preds[e].col;
                 if ecol == icol || !cseg_gorder_grouped_by(seg, icol, ecol) {
                     continue;
                 }
                 if scan_prune_group_tids_impl(src, c, i as i32, icol, ecol, lo[e], rc.l[i], rc.h[i], keep)? {
                     gdone[e] = true;
-                    for (j, gd) in gdone.iter_mut().enumerate().take(npreds) {
-                        if (*preds.add(j)).col == icol {
+                    for (j, gd) in gdone.iter_mut().enumerate().take(preds.len()) {
+                        if preds[j].col == icol {
                             *gd = true;
                         }
                     }
@@ -138,30 +127,18 @@ unsafe fn prune_groups(
         Ok(())
     }
 }
-unsafe fn make_test(
-    src: &mut SiftColSourceC,
-    def: *const SiftColDef,
-    p: *const SiftColPredC,
-    t: *mut SiftCTestC,
-) -> Result<(), SiftError> {
-    unsafe {
-        src.cnt.tests_made += 1;
-        host_result!(ctest_make_try(def, ptr::null_mut(), p, t))?;
-    }
-    Ok(())
-}
 unsafe fn num_test(
     src: &mut SiftColSourceC,
-    def: *const SiftColDef,
-    preds: *const SiftColPredC,
+    def: &SiftColDef,
+    preds: &[SiftColPredC],
     i: usize,
     sig: bool,
     t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (p, nsig) = (preds.add(i), src.nsig as usize);
+        let (p, nsig) = (&preds[i], src.nsig as usize);
         if !sig || (*p).nvals < SIG_TEST_NVALS || i >= nsig {
-            return make_test(src, def, p, t);
+            return crate::scan::filter::make_test_impl(&mut src.cnt.tests_made, def, None, p, t);
         }
         let (sigtest, sigcx) = (src.sigtest, src.sigcx);
         let mut slot = *sigtest.add(i);
@@ -169,7 +146,7 @@ unsafe fn num_test(
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
             let res = (|| -> Result<*mut SiftCTestC, SiftError> {
                 let st_ptr = pg_alloc(ptr::null_mut(), size_of::<SiftCTestC>(), 8, true)? as *mut SiftCTestC;
-                make_test(src, def, p, st_ptr)?;
+                crate::scan::filter::make_test_impl(&mut src.cnt.tests_made, def, None, p, &mut *st_ptr)?;
                 Ok(st_ptr)
             })();
             drop(_old_mcxt);
@@ -191,20 +168,19 @@ fn is_key_test(t: &SiftCTestC) -> bool {
 unsafe fn prune_set_meets(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
-    preds: *const SiftColPredC,
-    npreds: usize,
-    keep: *mut u64,
+    preds: &[SiftColPredC],
+    keep: &mut [u64],
     pr: &PruneRangeC,
     sig: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let cols = seg.schema().cols_ptr();
-        for i in 0..npreds {
+        for i in 0..preds.len() {
             if scan_window_empty(keep, pr) {
                 break;
             }
-            let pi = &*preds.add(i);
-            let def = cols.add(pi.col as usize);
+            let pi = &preds[i];
+            let def = &*cols.add(pi.col as usize);
             if (*def).store != SIFT_COLS_INT || sift_colw_is_wide_pred(&*def, &*pi) {
                 continue;
             }
@@ -214,14 +190,14 @@ unsafe fn prune_set_meets(
                 continue;
             }
             let mut vals = crate::guard::opt_slice(t.set, t.nset as usize).to_vec();
-            for j in 0..npreds {
+            for j in 0..preds.len() {
                 if vals.is_empty() {
                     break;
                 }
                 if j == i {
                     continue;
                 }
-                let pj = &*preds.add(j);
+                let pj = &preds[j];
                 if pj.col != pi.col || sift_colw_is_wide_pred(&*def, &*pj) {
                     continue;
                 }
@@ -241,7 +217,7 @@ unsafe fn prune_set_meets(
                     t.hi = vals[vals.len() - 1];
                 }
                 t.fold_valid = false;
-                cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true)?;
+                cseg_prune_full_try(seg, pi.col, &t, keep, pr, true)?;
             }
         }
         Ok(())
@@ -250,37 +226,36 @@ unsafe fn prune_set_meets(
 unsafe fn prune_preds(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
-    preds: *const SiftColPredC,
-    npreds: usize,
-    keep: *mut u64,
+    preds: &[SiftColPredC],
+    keep: &mut [u64],
     pr: &PruneRangeC,
     sig: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut lo = vec![0i64; npreds.max(1)];
-        let mut hi = vec![0i64; npreds.max(1)];
-        let mut range = vec![false; npreds.max(1)];
-        let mut late = vec![false; npreds.max(1)];
-        let mut gdone = vec![false; npreds.max(1)];
-        let mut set_ptrs = vec![ptr::null::<i64>(); npreds.max(1)];
-        let mut nset = vec![0u32; npreds.max(1)];
+        let mut lo = vec![0i64; preds.len()];
+        let mut hi = vec![0i64; preds.len()];
+        let mut range = vec![false; preds.len()];
+        let mut late = vec![false; preds.len()];
+        let mut gdone = vec![false; preds.len()];
+        let mut set_ptrs = vec![ptr::null::<i64>(); preds.len()];
+        let mut nset = vec![0u32; preds.len()];
         let (cols, flags) = (seg.schema().cols_ptr(), (*(src as *const SiftColSourceC)).flags);
         if !pr.top.is_null() {
-            (*pr.top).others = npreds > 1;
+            (*pr.top).others = preds.len() > 1;
             (*pr.top).rhint = u32::MAX;
         }
         for pass in 0..2 {
             if pass == 1
-                && npreds > 1
+                && preds.len() > 1
                 && !pr.top.is_null()
                 && (flags & SIFT_COLO_POINT_TIDS) != 0
                 && (flags & SIFT_COLO_POINT_ROWS) == 0
             {
                 let mut first: c_int = -1;
                 let mut keys = false;
-                for i in 0..npreds {
-                    let pi = &*preds.add(i);
-                    let def = cols.add(pi.col as usize);
+                for i in 0..preds.len() {
+                    let pi = &preds[i];
+                    let def = &*cols.add(pi.col as usize);
                     if range[i] || sift_colw_is_wide_pred(&*def, &*pi) || cseg_point_count(seg, pi.col) == 0 {
                         continue;
                     }
@@ -298,12 +273,12 @@ unsafe fn prune_preds(
                     hi[i] = t.hi;
                 }
                 if keys {
-                    let rh = range_hint(&*pr.top, preds, npreds, &range, &lo, &hi)?;
+                    let rh = range_hint(&*pr.top, preds, &range, &lo, &hi)?;
                     (*pr.top).rhint = rh;
                 }
             }
-            for i in 0..npreds {
-                let pi = &*preds.add(i);
+            for i in 0..preds.len() {
+                let pi = &preds[i];
                 let def = &*cols.add(pi.col as usize);
                 let has_pt = !pr.top.is_null() && cseg_point_count(seg, pi.col) > 0;
                 if has_pt != (pass == 1) {
@@ -313,11 +288,7 @@ unsafe fn prune_preds(
                     break;
                 }
                 if sift_colw_is_wide_pred(def, pi) {
-                    sift_rs_colw_prune(
-                        seg,
-                        pi,
-                        sift_pg_base::guard::opt_slice_mut(keep, col_nwords(seg.nsb as usize)),
-                    )?;
+                    sift_rs_colw_prune(seg, pi, keep)?;
                     continue;
                 }
                 if pass == 1
@@ -337,8 +308,8 @@ unsafe fn prune_preds(
                     && !pr.top.is_null()
                     && scan_prune_point_impl(src, seg, &mut *pr.top, i as i32, pi.col, &t, keep)?;
                 if !pt_done {
-                    late[i] = npreds > 1 && cseg_set_kinds(seg, pi.col) != 0;
-                    cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, !late[i])?;
+                    late[i] = preds.len() > 1 && cseg_set_kinds(seg, pi.col) != 0;
+                    cseg_prune_full_try(seg, pi.col, &t, keep, pr, !late[i])?;
                 }
                 range[i] = t.kind == COL_TEST_RANGE;
                 lo[i] = t.lo;
@@ -349,41 +320,41 @@ unsafe fn prune_preds(
                 }
             }
         }
-        for (i, &is_late) in late.iter().enumerate().take(npreds) {
+        for (i, &is_late) in late.iter().enumerate().take(preds.len()) {
             if !is_late {
                 continue;
             }
             if scan_window_empty(keep, pr) {
                 break;
             }
-            let pi = &*preds.add(i);
-            let def = cols.add(pi.col as usize);
+            let pi = &preds[i];
+            let def = &*cols.add(pi.col as usize);
             let mut t = SiftCTestC::default();
             if (*def).store == SIFT_COLS_STR {
                 seg_test_impl(src, seg, def, pi, &mut t)?;
             } else {
                 num_test(src, def, preds, i, sig, &mut t)?;
             }
-            cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true)?;
+            cseg_prune_full_try(seg, pi.col, &t, keep, pr, true)?;
         }
         if !pr.top.is_null() {
-            prune_groups(src, seg, &mut *pr.top, preds, npreds, &lo, &hi, &range, keep, &mut gdone)?;
+            prune_groups(src, seg, &mut *pr.top, preds, &lo, &hi, &range, keep, &mut gdone)?;
         }
-        for i in 0..npreds {
+        for i in 0..preds.len() {
             if !range[i] {
                 continue;
             }
             if scan_window_empty(keep, pr) {
                 break;
             }
-            let icol = (*preds.add(i)).col;
+            let icol = preds[i].col;
             let mut t = SiftCTestC::default();
             t.kind = COL_TEST_RANGE;
             t.lo = lo[i];
             t.hi = hi[i];
             let mut n = 1;
-            for j in (i + 1)..npreds {
-                if range[j] && (*preds.add(j)).col == icol {
+            for j in (i + 1)..preds.len() {
+                if range[j] && preds[j].col == icol {
                     t.lo = t.lo.max(lo[j]);
                     t.hi = t.hi.min(hi[j]);
                     range[j] = false;
@@ -391,23 +362,30 @@ unsafe fn prune_preds(
                 }
             }
             if n > 1 && t.lo <= t.hi {
-                cseg_prune_sets_try(seg, icol, &t, keep, pr.ulo, pr.uhi, pr.setcut)?;
+                cseg_prune_sets_try(seg, icol, &t, keep, pr)?;
             }
             if !pr.top.is_null() && !gdone[i] {
                 let _ = scan_prune_range_tids_impl(src, &mut *pr.top, i as i32, icol, t.lo, t.hi, keep)?;
             }
         }
-        prune_set_meets(src, seg, preds, npreds, keep, pr, sig)?;
+        prune_set_meets(src, seg, preds, keep, pr, sig)?;
         if !pr.top.is_null() {
-            for i in 0..npreds {
+            for i in 0..preds.len() {
                 if set_ptrs[i].is_null() {
                     continue;
                 }
                 if scan_window_empty(keep, pr) {
                     break;
                 }
-                let icol = (*preds.add(i)).col;
-                let _ = scan_prune_set_tids_impl(src, &mut *pr.top, i as i32, icol, set_ptrs[i], nset[i], keep)?;
+                let icol = preds[i].col;
+                let _ = scan_prune_set_tids_impl(
+                    src,
+                    &mut *pr.top,
+                    i as i32,
+                    icol,
+                    crate::guard::opt_slice(set_ptrs[i], nset[i] as usize),
+                    keep,
+                )?;
             }
         }
         Ok(())
@@ -417,24 +395,24 @@ unsafe fn prune_zone(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     z: &SiftColPruneC,
-    keep: *mut u64,
+    keep: &mut [u64],
     pr: &PruneRangeC,
 ) -> Result<(), SiftError> {
     unsafe {
         let nsb = seg.nsb;
         let nw = col_nwords(nsb as usize);
-        prune_preds(src, seg, z.preds, z.npreds.max(0) as usize, keep, pr, false)?;
+        prune_preds(src, seg, crate::guard::opt_slice(z.preds, z.npreds.max(0) as usize), keep, pr, false)?;
         if z.any {
             let mut any = vec![0u64; nw];
             let mut kid = vec![0u64; nw];
             for i in 0..(z.nkids.max(0) as usize) {
-                sift_pg_base::guard::copy_opt(keep, kid.as_mut_ptr(), nw);
-                prune_zone(src, seg, &*z.kids.add(i), kid.as_mut_ptr(), pr)?;
+                kid.copy_from_slice(keep);
+                prune_zone(src, seg, &*z.kids.add(i), &mut kid, pr)?;
                 for w in 0..nw {
                     any[w] |= kid[w];
                 }
             }
-            sift_pg_base::guard::copy_opt(any.as_ptr(), keep, nw);
+            keep.copy_from_slice(&any);
         } else {
             for i in 0..(z.nkids.max(0) as usize) {
                 prune_zone(src, seg, &*z.kids.add(i), keep, pr)?;
@@ -451,15 +429,15 @@ unsafe fn pred_bytes(src: &SiftColSourceC, col: c_int) -> bool {
     };
     store != SIFT_COLS_INT && store != SIFT_COLS_F4 && store != SIFT_COLS_F8
 }
-unsafe fn sig_same(src: &SiftColSourceC, p: *const SiftColPredC, n: c_int) -> bool {
+unsafe fn sig_same(src: &SiftColSourceC, p: &[SiftColPredC]) -> bool {
     unsafe {
         let (nsig, sig, sigsrc) =
             { (src.nsig, src.sig as *const SiftColPredC, src.sigsrc as *const *const SiftColValueC) };
-        if nsig != n {
+        if nsig as usize != p.len() {
             return false;
         }
-        for i in 0..(n as usize) {
-            let (a, b) = (&*sig.add(i), &*p.add(i));
+        for (i, b) in p.iter().enumerate() {
+            let a = &*sig.add(i);
             if a.col != b.col || a.op != b.op || a.nvals != b.nvals {
                 return false;
             }

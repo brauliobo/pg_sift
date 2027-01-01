@@ -257,7 +257,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
 struct VetCursor<'a> {
     cu: &'a ColUnitC,
     bits: &'a [u64],
-    av: *const u64,
+    av: Option<&'a [u64]>,
     r: u32,
     p: u32,
     lo: u32,
@@ -265,6 +265,9 @@ struct VetCursor<'a> {
     blk: u32,
 }
 impl VetCursor<'_> {
+    fn visible(&self, page: u32) -> bool {
+        self.av.is_some_and(|words| words[page as usize / 64] & (1u64 << (page % 64)) != 0)
+    }
     fn next(&mut self) -> Result<bool, SiftError> {
         let nw = self.bits.len() as u32;
         while self.r < nw * 64 {
@@ -274,7 +277,7 @@ impl VetCursor<'_> {
             let blk = unsafe { page_block(&self.cu.v, self.cu.sb, self.p)? };
             self.blk = blk;
             let bit_idx = if self.cu.v.keyed { self.p } else { blk & (SIFT_SB_PAGES as u32 - 1) };
-            let allvis = !self.av.is_null() && unsafe { bit_test(self.av, bit_idx) };
+            let allvis = self.visible(bit_idx);
             self.r = sel_next(self.bits, self.hi);
             #[cfg(feature = "testing")]
             let allvis = allvis && !unsafe { sift_test_col_paranoid };
@@ -297,14 +300,18 @@ impl ScanUnit<'_> {
         let hf = self.hf_unit()?;
         let scnt: u32 = sel_bits.iter().map(|w| w.count_ones()).sum();
         let few = hf && !self.cu().lane && !self.cu().v.keyed && !self.cu().av_ready && scnt <= 32;
-        let av = if few { self.allvisible_vm()? } else { self.allvisible()? };
+        if few {
+            self.allvisible_vm()?
+        } else {
+            self.allvisible()?
+        }
         jitter();
         #[cfg(feature = "testing")]
         let paranoid = unsafe { sift_test_col_paranoid };
         #[cfg(not(feature = "testing"))]
         let paranoid = false;
         let unit_av = if !paranoid && !few { self.is_clean()? && self.pages_allvisible()? } else { false };
-        if !paranoid && ((!few && unit_av) || (self.cu().v.keyed && av.is_null())) {
+        if !paranoid && ((!few && unit_av) || (self.cu().v.keyed && self.cu().avk.is_null())) {
             return Ok(scnt);
         }
         if !few && self.cu().marked {
@@ -324,6 +331,7 @@ impl ScanUnit<'_> {
             }
         }
         let (src, cu) = self.parts_mut();
+        let av = cu.visible_pages(few);
         let mut vcur = VetCursor { cu, bits: sel_bits, av, r: sel_next(sel_bits, 0), p: 0, lo: 0, hi: 0, blk: 0 };
         let mut ahead = VetCursor { cu, bits: sel_bits, av, r: vcur.r, p: 0, lo: 0, hi: 0, blk: 0 };
         let mut npages = 0i32;
@@ -371,8 +379,7 @@ impl ScanUnit<'_> {
             }
             src.cnt.rows_vetted += n;
             let mut left = 0;
-            let hf_ok =
-                if hf { unsafe { col_hf_filter_page_impl(src, blk, offmask.as_mut_ptr(), &mut left)? } } else { false };
+            let hf_ok = if hf { unsafe { col_hf_filter_page_impl(src, blk, &mut offmask, &mut left)? } } else { false };
             if hf_ok {
                 src.cnt.rows_log += n;
                 hf_taken_add(n as i64);
@@ -389,7 +396,7 @@ impl ScanUnit<'_> {
                     #[cfg(feature = "testing")]
                     {
                         let bidx = if keyed { p } else { blk & (SIFT_SB_PAGES as u32 - 1) };
-                        if unsafe { sift_test_col_paranoid } && !av.is_null() && unsafe { bit_test(av, bidx) } {
+                        if unsafe { sift_test_col_paranoid } && vcur.visible(bidx) {
                             unsafe { paranoid_report(src, cu, blk, off as u16) };
                             q = sel_next(sel_bits, q + 1);
                             continue;

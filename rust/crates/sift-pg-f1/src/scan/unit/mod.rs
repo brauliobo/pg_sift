@@ -1,27 +1,26 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SiftColUnitC, SiftColZoneC, cseg_zone_try};
 use crate::c::CAbiHost;
-use crate::common::{alloc_zero_in_typed, host_out, palloc_typed, pg_free};
+use crate::common::alloc_zero_in_typed;
 use crate::consts::SIFT_COL_PAD;
 pub use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
 use crate::core::ctest::SiftColPredC;
-use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC, SiftColBatchC, intern_text};
+use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC, intern_text};
 use crate::leaf::scan_visibility::{hf_ignore_tombs, hf_taken_add};
 use crate::pagg::types::SiftCHistDimC;
 use crate::scan::prune_point::scan_point_count_impl;
 use crate::scan::view_mem::{col_hf_block_any_impl, col_hf_block_gone_impl};
 use crate::scan::{
     COLO_TABLE, ColCursorC, ColInlineC, ColUnitC, INL_ID_FLAG, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM, SIFT_SUPER_MAX_FAN,
-    SIFT_SUPER_MIN_FAN, SiftColRangeC, bit_test, cseg_dict_count_try, cseg_dict_counted, cseg_dict_try,
-    cseg_dirty_any_try, cseg_gorder_count_try, cseg_gorder_each_exact_try, cseg_gorder_group, cseg_gorder_info_try,
-    cseg_gorder_strkeys_try, cseg_keyed, cseg_ktab_try, cseg_page_mask_try, cseg_page_masks_try, cseg_super_at,
-    cseg_super_fan, cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_sb, hf_deleted_pg_try, hf_on_pg_try,
-    hf_stamped_pg, jitter, result_to_status, sb_pages, status_out, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
+    SIFT_SUPER_MIN_FAN, SiftColRangeC, bit_test, cseg_dict_counted, cseg_dirty_any_try, cseg_gorder_each_exact_try,
+    cseg_gorder_group, cseg_gorder_strkeys_try, cseg_keyed, cseg_page_mask_try, cseg_page_masks_try, cseg_super_at,
+    cseg_super_fan, cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_sb, hf_on_pg_try, hf_stamped_pg,
+    jitter, result_to_status, sb_pages, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
 use crate::seg::net::{live_dead, net_has};
 use crate::seg::segment::Segment;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_create};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
@@ -166,22 +165,26 @@ impl<'a> ScanUnit<'a> {
             Ok((z.flags & SIFT_COLZ_INLINE) != 0)
         }
     }
-    pub(crate) fn dict(&mut self, col: c_int) -> Result<*mut SiftCDictC, SiftError> {
+    pub(crate) fn dict(
+        &mut self,
+        col: c_int,
+    ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, SiftCDictC>>, SiftError> {
         unsafe {
             if (*(*self.src.schema).cols_ptr().add(col as usize)).store != SIFT_COLS_STR {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
-            if self.cu.seg.is_null() {
-                let batch: *mut SiftColBatchC = self.cu.batch;
-                return Ok(*(*batch).dict.add(col as usize));
-            }
-            if !self.is_inline(col)? {
-                let mut d = ptr::null_mut();
-                host_result!(cseg_dict_try(Segment::from_raw(self.cu.seg), col, &mut d))?;
-                return Ok(d);
-            }
-            let _ = self.chunk(col)?;
-            Ok(if !self.cu.istr.is_null() { (*self.cu.istr.add(col as usize)).dict } else { ptr::null_mut() })
+            let d = if self.cu.seg.is_null() {
+                *(*self.cu.batch).dict.add(col as usize)
+            } else if !self.is_inline(col)? {
+                crate::seg::hooks::seg_checked(Segment::from_raw(self.cu.seg), |s| crate::seg::dict::cseg_dict(s, col))?
+            } else {
+                self.chunk(col)?;
+                if self.cu.istr.is_null() {
+                    return Ok(None);
+                }
+                (*self.cu.istr.add(col as usize)).dict
+            };
+            Ok(sift_pg_base::pg::borrow::PgRef::from_raw(d))
         }
     }
     pub(crate) fn hf_unit(&mut self) -> Result<bool, SiftError> {
@@ -189,7 +192,7 @@ impl<'a> ScanUnit<'a> {
             if self.cu.lane { hf_stamped_impl(self.src, self.cu.xstamp) } else { hf_seg_impl(self.src, self.segment()) }
         }
     }
-    fn allvisible_keyed(&mut self) -> Result<*const u64, SiftError> {
+    fn allvisible_keyed(&mut self) -> Result<(), SiftError> {
         unsafe {
             if !self.cu.av_ready {
                 let flags = self.src.flags;
@@ -199,7 +202,7 @@ impl<'a> ScanUnit<'a> {
                 {
                     self.cu.avk = ptr::null_mut();
                     self.cu.av_ready = true;
-                    return Ok(ptr::null());
+                    return Ok(());
                 }
                 self.cu.marked = !self.cu.lane && hf_seg_impl(self.src, self.segment())?;
                 crate::core::unit::keyed_load_inner(&mut self.cu.v)?;
@@ -210,9 +213,8 @@ impl<'a> ScanUnit<'a> {
                     col_blocks_allvisible_impl(
                         self.src,
                         self.segment(),
-                        self.cu.v.blocks,
-                        self.cu.v.npages,
-                        self.cu.avk,
+                        opt_slice(self.cu.v.blocks, self.cu.v.npages as usize),
+                        opt_slice_mut(self.cu.avk, (self.cu.v.npages as usize).div_ceil(64)),
                     )?;
                 }
                 if !self.cu.seg.is_null() && (flags & COLO_TABLE) == 0 && !segments_current_impl(self.src)? {
@@ -220,10 +222,10 @@ impl<'a> ScanUnit<'a> {
                 }
                 self.cu.av_ready = true;
             }
-            Ok(self.cu.avk)
+            Ok(())
         }
     }
-    pub(crate) fn allvisible_vm(&mut self) -> Result<*const u64, SiftError> {
+    pub(crate) fn allvisible_vm(&mut self) -> Result<(), SiftError> {
         if self.cu.v.keyed {
             return self.allvisible();
         }
@@ -231,16 +233,16 @@ impl<'a> ScanUnit<'a> {
             if !self.cu.avvm_ready {
                 let flags = self.src.flags;
                 if !self.cu.lane {
-                    let vis = &raw const self.src.visibility;
-                    host_result!(vis_sb_mask_try(vis, self.cu.sb, self.cu.avvm.as_mut_ptr()))?;
+                    let vis = &self.src.visibility;
+                    vis_sb_mask_try(vis, self.cu.sb, &mut self.cu.avvm)?;
                 }
                 clear_stale_av_mask(self.src, !self.cu.seg.is_null(), flags, &mut self.cu.avvm)?;
                 self.cu.avvm_ready = true;
             }
-            Ok(self.cu.avvm.as_ptr())
+            Ok(())
         }
     }
-    pub(crate) fn allvisible(&mut self) -> Result<*const u64, SiftError> {
+    pub(crate) fn allvisible(&mut self) -> Result<(), SiftError> {
         if self.cu.v.keyed {
             return self.allvisible_keyed();
         }
@@ -248,9 +250,9 @@ impl<'a> ScanUnit<'a> {
             if !self.cu.av_ready {
                 let flags = self.src.flags;
                 if !self.cu.lane {
-                    let vm = self.allvisible_vm()?;
-                    sift_pg_base::guard::copy_opt(vm, self.cu.av.as_mut_ptr(), SIFT_PAGEMASK_WORDS);
-                    sb_add_log_impl(self.src, self.segment(), self.cu.sb, self.cu.av.as_mut_ptr())?;
+                    self.allvisible_vm()?;
+                    self.cu.av = self.cu.avvm;
+                    sb_add_log_impl(self.src, self.segment(), self.cu.sb, &mut self.cu.av)?;
                     for w in 0..SIFT_PAGEMASK_WORDS {
                         if (self.cu.v.pagemask[w] & !self.cu.av[w]) != 0 && hf_seg_impl(self.src, self.segment())? {
                             self.cu.marked = true;
@@ -260,12 +262,12 @@ impl<'a> ScanUnit<'a> {
                 clear_stale_av_mask(self.src, !self.cu.seg.is_null(), flags, &mut self.cu.av)?;
                 self.cu.av_ready = true;
             }
-            Ok(self.cu.av.as_ptr())
+            Ok(())
         }
     }
     pub(crate) fn is_clean(&mut self) -> Result<bool, SiftError> {
         if !self.cu.clean_ready {
-            let _ = self.allvisible_vm()?;
+            self.allvisible_vm()?;
             unsafe {
                 jitter();
                 let dirty =
@@ -284,27 +286,21 @@ impl<'a> ScanUnit<'a> {
                 && !self.cu.lane
                 && !(!self.cu.seg.is_null() && (flags & COLO_TABLE) == 0 && !segments_current_impl(self.src)?)
             {
-                let vm = self.allvisible_vm()?;
-                return col_sb_covers_impl(self.src, self.segment(), self.cu.sb, vm, self.cu.v.pagemask.as_ptr());
+                self.allvisible_vm()?;
+                return col_sb_covers_impl(
+                    self.src,
+                    self.segment(),
+                    self.cu.sb,
+                    Some(&self.cu.avvm),
+                    &self.cu.v.pagemask,
+                );
             }
-            let av = self.allvisible()?;
+            self.allvisible()?;
             if self.cu.v.keyed {
-                if av.is_null() {
-                    return Ok(true);
-                }
-                for p in 0..self.cu.v.npages {
-                    if !bit_test(av, p) {
-                        return Ok(false);
-                    }
-                }
-                return Ok(true);
+                let Some(words) = self.cu.visible_pages(false) else { return Ok(true) };
+                return Ok((0..self.cu.v.npages).all(|p| words[p as usize / 64] & (1u64 << (p % 64)) != 0));
             }
-            for w in 0..SIFT_PAGEMASK_WORDS {
-                if (self.cu.v.pagemask[w] & !*av.add(w)) != 0 {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
+            Ok(self.cu.v.pagemask.iter().zip(self.cu.av).all(|(&pages, visible)| pages & !visible == 0))
         }
     }
     pub(crate) fn net_rows(&mut self, nrows: u32) -> Result<c_int, SiftError> {
@@ -385,9 +381,7 @@ unsafe fn hf_stamped_impl(src: &mut SiftColSourceC, stamp: u32) -> Result<bool, 
         if !hf_stamped_pg(src, stamp) {
             return Ok(false);
         }
-        let mut on = false;
-        host_result!(hf_on_pg_try(src, &mut on))?;
-        Ok(on)
+        hf_on_pg_try(src)
     }
 }
 unsafe fn hf_seg_impl(src: &mut SiftColSourceC, seg: Option<Segment<'_>>) -> Result<bool, SiftError> {
@@ -397,30 +391,22 @@ unsafe fn hf_seg_impl(src: &mut SiftColSourceC, seg: Option<Segment<'_>>) -> Res
         hf_stamped_impl(src, stamp)
     }
 }
-pub(crate) unsafe fn col_hf_deleted_impl(
-    src: &mut SiftColSourceC,
-    first: u32,
-    nblocks: u32,
-    mask: *mut u64,
-) -> Result<bool, SiftError> {
-    unsafe { host_out(false, |output, err| hf_deleted_pg_try(src, first, nblocks, mask, output, err)) }
-}
+pub(crate) use crate::leaf::scan_visibility::hf_deleted_pg_try as col_hf_deleted_impl;
 pub(crate) unsafe fn col_hf_filter_page_impl(
     src: &mut SiftColSourceC,
     blk: u32,
-    offmask: *mut u64,
-    left: *mut c_int,
+    offmask: &mut [u64; SIFT_OFFMASK_WORDS],
+    left: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut gone = [0u64; SIFT_OFFMASK_WORDS];
-        if !col_hf_block_gone_impl(src, blk, gone.as_mut_ptr())? {
+        if !col_hf_block_gone_impl(src, blk, &mut gone)? {
             return Ok(false);
         }
         let mut n = 0i32;
-        for (w, &gw) in gone.iter().enumerate() {
-            let v = *offmask.add(w) & !gw;
-            *offmask.add(w) = v;
-            n += v.count_ones() as i32;
+        for (word, gw) in offmask.iter_mut().zip(gone) {
+            *word &= !gw;
+            n += word.count_ones() as i32;
         }
         *left = n;
         Ok(true)
@@ -430,14 +416,14 @@ unsafe fn sb_add_log_impl(
     src: &mut SiftColSourceC,
     seg: Option<Segment<'_>>,
     sb: u32,
-    av: *mut u64,
+    av: &mut crate::seg::pagg_super::PageMask,
 ) -> Result<(), SiftError> {
     unsafe {
         if hf_seg_impl(src, seg)? {
             let mut bad = [0u64; SIFT_PAGEMASK_WORDS];
-            let _ = col_hf_deleted_impl(src, sb * sb_pages(), sb_pages(), bad.as_mut_ptr())?;
+            let _ = col_hf_deleted_impl(src, sb * sb_pages(), sb_pages(), Some(&mut bad))?;
             for (w, &bw) in bad.iter().enumerate() {
-                *av.add(w) |= !bw;
+                av[w] |= !bw;
             }
             hf_taken_add(1);
         }
@@ -461,38 +447,26 @@ unsafe fn col_sb_covers_impl(
     src: &mut SiftColSourceC,
     seg: Option<Segment<'_>>,
     sb: u32,
-    vm: *const u64,
-    pm: *const u64,
+    vm: Option<&crate::seg::pagg_super::PageMask>,
+    pm: &crate::seg::pagg_super::PageMask,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut mine = [0u64; SIFT_PAGEMASK_WORDS];
-        let av = if vm.is_null() {
-            let vis = &raw const src.visibility;
-            host_result!(vis_sb_mask_try(vis, sb, mine.as_mut_ptr()))?;
-            mine.as_ptr()
-        } else {
+        let av = if let Some(vm) = vm {
             vm
+        } else {
+            vis_sb_mask_try(&src.visibility, sb, &mut mine)?;
+            &mine
         };
-        let mut missing = false;
-        for w in 0..SIFT_PAGEMASK_WORDS {
-            missing |= (*pm.add(w) & !*av.add(w)) != 0;
-        }
-        if !missing {
+        let lacking = core::array::from_fn(|i| pm[i] & !av[i]);
+        if lacking.iter().all(|&w| w == 0) {
             return Ok(true);
         }
         if !hf_seg_impl(src, seg)? {
             return Ok(false);
         }
-        let mut lacking = [0u64; SIFT_PAGEMASK_WORDS];
-        for (w, slot) in lacking.iter_mut().enumerate() {
-            *slot = *pm.add(w) & !*av.add(w);
-        }
-        if !hf_ignore_tombs() {
-            let mut del = false;
-            host_result!(tomb_deleted_in_try(src, sb * sb_pages(), sb_pages(), lacking.as_ptr(), &mut del))?;
-            if del {
-                return Ok(false);
-            }
+        if !hf_ignore_tombs() && tomb_deleted_in_try(src, sb, &lacking)? {
+            return Ok(false);
         }
         hf_taken_add(1);
         Ok(true)
@@ -511,7 +485,7 @@ unsafe fn col_range_allvisible_impl(
         if !hf_seg_impl(src, seg)? {
             return Ok(false);
         }
-        if col_hf_deleted_impl(src, lo, hi - lo + 1, ptr::null_mut())? {
+        if col_hf_deleted_impl(src, lo, hi - lo + 1, None)? {
             return Ok(false);
         }
         hf_taken_add(1);
@@ -521,18 +495,16 @@ unsafe fn col_range_allvisible_impl(
 pub(crate) unsafe fn col_blocks_allvisible_impl(
     src: &mut SiftColSourceC,
     seg: Option<Segment<'_>>,
-    blocks: *const u32,
-    n: u32,
-    bits: *mut u64,
+    list: &[u32],
+    words: &mut [u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let words = sift_pg_base::guard::opt_slice_mut(bits, (n as usize).div_ceil(64));
-        let list = sift_pg_base::guard::opt_slice(blocks, n as usize);
-        crate::host::vis_visible_blocks(&raw mut (*src).vis, list, words)?;
+        crate::host::vis_visible_blocks(&raw mut src.vis, list, words)?;
         if hf_seg_impl(src, seg)? {
-            for i in 0..n {
-                if !bit_test(bits, i) && !col_hf_block_any_impl(src, *blocks.add(i as usize))? {
-                    *bits.add((i / 64) as usize) |= 1u64 << (i % 64);
+            for (i, &block) in list.iter().enumerate() {
+                let bit = 1u64 << (i % 64);
+                if words[i / 64] & bit == 0 && !col_hf_block_any_impl(src, block)? {
+                    words[i / 64] |= bit;
                     hf_taken_add(1);
                 }
             }
@@ -562,3 +534,16 @@ pub unsafe fn sift_col_unit_net_dead(unit: &SiftColUnitC) -> u32 {
 }
 pub mod seg;
 pub use seg::*;
+
+impl ColUnitC {
+    pub(in crate::scan) fn visible_pages(&self, vm_only: bool) -> Option<&[u64]> {
+        if self.v.keyed {
+            // SAFETY: the unit arena keeps the keyed page bitmap live until the unit is reset.
+            (!self.avk.is_null()).then(|| unsafe { opt_slice(self.avk, (self.v.npages as usize).div_ceil(64)) })
+        } else if vm_only {
+            Some(&self.avvm)
+        } else {
+            Some(&self.av)
+        }
+    }
+}

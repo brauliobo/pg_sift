@@ -7,12 +7,11 @@ pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) 
 }
 pub(crate) use crate::host::sift_col_marks_note;
 pub(crate) use crate::leaf::scan_visibility::{
-    bits_count, bits_to_flags, cbatch_dead, cdict_match_try, cgord_free_cap, cgord_mem_cap, check_access_try,
-    chunk_mcxt, close_pg_try, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_count_try,
-    cseg_gorder_each_exact_try, cseg_gorder_strkeys_try, cseg_gorder_tids_try, cseg_keyed, cseg_unit_of_block,
-    cseg_unit_sb, dir_bytes, dvec_open_try, gkept_fail_hook_try, gkept_register, gkept_stat_bump, hf_deleted_pg_try,
-    hf_on_pg_try, hf_stamped_pg, jitter, mcxt_parent, open_pg_try, open_table_pg_try, pred_is_bound,
-    read_fail_hook_try, sr_ahead_attach, test_no_roots, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
+    bits_count, cbatch_dead, cdict_match_try, cgord_free_cap, cgord_mem_cap, check_access_try, close_pg_try,
+    collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_each_exact_try, cseg_gorder_strkeys_try, cseg_keyed,
+    cseg_unit_of_block, cseg_unit_sb, dir_bytes, dvec_open_try, gkept_fail_hook_try, gkept_register, gkept_stat_bump,
+    hf_on_pg_try, hf_stamped_pg, jitter, open_pg_try, open_table_pg_try, pred_is_bound, sr_ahead_attach, test_no_roots,
+    tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
 pub(crate) use crate::leaf::scope_pairs::{
     scope_columns_try, scope_groups_try, scope_key_pairs_try, scope_members_try,

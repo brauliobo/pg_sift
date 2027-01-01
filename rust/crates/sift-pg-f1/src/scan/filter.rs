@@ -16,7 +16,6 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftCDictC;
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL, SIFT_COLS_STR, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL,
     SIFT_COLTAG_MAX, SIFT_COLTAG_NONE, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
@@ -40,14 +39,14 @@ fn range_any(bits: &[u64], lo: u32, hi: u32) -> bool {
 }
 pub(crate) unsafe fn make_test_impl(
     tests_made: &mut u64,
-    def: *const SiftColDef,
-    dict: *mut SiftCDictC,
-    p: *const SiftColPredC,
-    t: *mut SiftCTestC,
+    def: &SiftColDef,
+    dict: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftCDictC>>,
+    p: &SiftColPredC,
+    t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
     unsafe {
         *tests_made += 1;
-        host_result!(ctest_make_try(def, (dict as *mut u8).cast(), p, t))
+        host_result!(ctest_make_try(def, dict, p, t))
     }
 }
 impl ScanUnit<'_> {
@@ -88,7 +87,7 @@ impl ScanUnit<'_> {
     ) -> Result<bool, SiftError> {
         unsafe {
             let schema: *const SiftColSchema = self.src().schema;
-            let def = (*schema).cols_ptr().add(p.col as usize);
+            let def = &(*schema).cols()[p.col as usize];
             let nulltest = (p.op as u32) == SIFT_COL_CMP_ISNULL || (p.op as u32) == SIFT_COL_CMP_NOTNULL;
             let inl = !nulltest && self.is_inline(p.col)?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.src().arena);
@@ -100,7 +99,7 @@ impl ScanUnit<'_> {
                     let (src, cu) = self.parts_mut();
                     seg_test_impl(src, Segment::from_raw(cu.seg), def, p, &mut t)?;
                 } else {
-                    let d = if nulltest { ptr::null_mut() } else { self.dict(p.col)? };
+                    let d = if nulltest { None } else { self.dict(p.col)? };
                     make_test_impl(&mut self.src_mut().cnt.tests_made, def, d, p, &mut t)?;
                 }
                 let bits = opt_slice_mut(sel.bits, sel.nwords as usize);
@@ -138,7 +137,7 @@ impl ScanUnit<'_> {
                 } else if t.kind != COL_TEST_IS_NULL {
                     bits.fill(0);
                 }
-                sel.count = bits_count(sel.bits, sel.nwords);
+                sel.count = bits_count(sel);
                 Ok(sel.count > 0)
             })();
             drop(_old_mcxt);
@@ -370,7 +369,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
                         x &= x - 1;
                     }
                 }
-                (*sel).count = bits_count((*sel).bits, (*sel).nwords);
+                (*sel).count = bits_count(&*sel);
                 Ok((*sel).count > 0)
             })(),
             out,

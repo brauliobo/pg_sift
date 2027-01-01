@@ -171,14 +171,15 @@ pub unsafe fn sift_rs_col_begin_zones(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
         let body = (|| -> Result<(), SiftError> {
             let ncols = (*(*src).schema).ncols_raw();
-            for i in 0..npreds as usize {
-                let col = (*preds.add(i)).col;
+            let preds = crate::guard::opt_slice(preds, npreds.max(0) as usize);
+            for pred in preds {
+                let col = pred.col;
                 if col < 0 || col >= ncols {
                     return Err(host_fail(|eb| invariant_fail_try(c"sift_col: predicate column out of range", eb)));
                 }
             }
-            let mut cached = false;
-            sift_rs_scan_keep_cached(src, preds, npreds, zones, &mut cached)?;
+            let zones = crate::guard::opt_slice(zones, nzones.max(0) as usize);
+            let cached = scan_keep_cached_impl(src, preds, zones)?;
             let has_bound = !src.bound.is_null();
             src.back = has_bound && best_at_end(src)?;
             src.ptid = ptr::null_mut();
@@ -191,7 +192,7 @@ pub unsafe fn sift_rs_col_begin_zones(
             let ahead_kept: *mut u64 = src.ahead_kept;
             for i in 0..nseg as usize {
                 let c = segs.add(i);
-                sift_rs_scan_prune_segment(src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached)?;
+                scan_prune_segment_impl(src, &mut *c, preds, zones, sb_lo, sb_hi, cached)?;
                 (*c).ahead_kept = ahead_kept;
                 (*c).super_flag = src.super_flag;
                 if !ahead_kept.is_null() {
@@ -201,7 +202,7 @@ pub unsafe fn sift_rs_col_begin_zones(
             if src.ptid_unsorted {
                 scan_ptid_merge_runs(src.ptid, src.nptid);
             }
-            sift_rs_scan_load_mem(src, preds, npreds)?;
+            sift_rs_scan_load_mem(src, preds)?;
             let nmem: c_int = src.nmem;
             let mem: *mut ColMemC = src.mem;
             let order = crate::common::palloc_typed::<*mut ColMemC>(nmem.max(1) as usize)?;
@@ -383,7 +384,7 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
                         crate::guard::opt_slice_mut((*sel).bits, (*sel).nwords as usize),
                     )?;
                 }
-                (*sel).count = bits_count((*sel).bits, (*sel).nwords);
+                (*sel).count = bits_count(&*sel);
                 Ok(())
             })(),
         )
@@ -391,7 +392,7 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
 }
 pub unsafe extern "C" fn sift_col_sel_count(sel: *mut SiftColSelC) -> u32 {
     unsafe {
-        (*sel).count = bits_count((*sel).bits, (*sel).nwords);
+        (*sel).count = bits_count(&*sel);
         (*sel).count
     }
 }

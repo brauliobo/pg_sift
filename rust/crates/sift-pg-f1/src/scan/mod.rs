@@ -1,6 +1,5 @@
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCUnitViewC, SiftCZoneC, SiftColBatchC};
-use crate::pagg::types::SiftCHistDimC;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};

@@ -2,7 +2,6 @@ use crate::abi::F1SchemaView;
 use crate::abi::bm::SIFT_COL_FORMAT_EXCEPT;
 use crate::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
 use crate::col::pg_prim::sift_cpg_rel_name;
-use crate::common::host_out;
 use crate::core::SIFT_COLZ_OVERFLOW;
 use crate::guard::opt_slice;
 use crate::pagg::read::{decode_dim, sift_cpagg_elem_cube};
@@ -41,7 +40,7 @@ fn corrupt_cube(seg: Segment<'_>, u: u32) -> SiftError {
 unsafe fn preagg_unit(unit: &SiftColUnitC) -> Result<Option<(Segment<'_>, u32)>, SiftError> {
     unsafe {
         let Some((seg, u)) = sift_col_unit_stored(unit) else { return Ok(None) };
-        let exact = host_out(false, |output, err| sift_rs_col_unit_allvisible(unit, output, err))?;
+        let exact = sift_rs_col_unit_allvisible(unit)?;
         Ok((exact || sift_col_unit_net_dead(unit) != 0).then(|| (Segment::from_raw(seg), u)))
     }
 }

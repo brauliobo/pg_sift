@@ -129,8 +129,7 @@ pub(crate) unsafe fn colw_ovf_rows_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let nw = sel.nwords as usize;
-        let mut z = SiftColZoneC::default();
-        host_result!(sift_rs_col_zone(unit, col, &mut z))?;
+        let z: SiftColZoneC = sift_rs_col_zone(unit, col)?;
         if !z.has_ovf {
             return Ok(());
         }
@@ -254,7 +253,7 @@ pub(crate) unsafe fn sift_rs_colw_prune(seg: Segment<'_>, p: &SiftColPredC, keep
         let prune = |pred: &SiftColPredC, bits: &mut [u64]| {
             let mut test = SiftCTestC::default();
             let col = &seg.columns()[pred.col as usize];
-            host_result!(ctest_make_try(col, ptr::null_mut(), pred, &mut test))?;
+            host_result!(ctest_make_try(col, None, pred, &mut test))?;
             seg_checked(seg, |s| prune_units(s, pred.col, &test, bits, 0..nsb, &mut [], true))
         };
         if (p.op as u32) == SIFT_COL_CMP_ISNULL || (p.op as u32) == SIFT_COL_CMP_NOTNULL {
