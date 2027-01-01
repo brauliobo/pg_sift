@@ -483,9 +483,7 @@ pub(super) unsafe fn rebaseline_step_rs(
         let heapoid = pg::run(|eb| pg::raw::index_get_relation(u64::from(indexoid), true, eb))? as u32;
         let mut rearmed = false;
         if heapoid != 0 && pg::recovery_in_progress() == 0 {
-            let mut locked = false;
-            crate::col::track::hear::sift_rs_col_hear_lock_briefly(heapoid, SHARE_UPDATE_EXCLUSIVE_LOCK, &mut locked)?;
-            if locked {
+            if crate::col::track::hear::lock_briefly_impl(heapoid, SHARE_UPDATE_EXCLUSIVE_LOCK)? {
                 let index =
                     pg::run(|eb| pg::raw::try_index_open(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?;
                 if !index.is_null() {

@@ -130,30 +130,20 @@ pub(super) fn trk_rechain_rel(relid: u32) -> Result<(), SiftError> {
                     }
                     let log_opt = trk_log_get(idx_r, false)?;
                     let ctid = crate::track::sift_col_track_ctid(idx_r.as_ptr());
-                    let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(idx_r, ctid, o, eb))?;
-                    let (mut w0, mut w1, mut ok0, mut ok1) = (0u32, 0u32, false, false);
-                    let _ = sift_rs_col_hear_all_ok(trigs.cast(), 0, &mut w0, &mut ok0);
-                    let _ = sift_rs_col_hear_all_ok(trigs.cast(), 1, &mut w1, &mut ok1);
+                    let trigs = sift_rs_col_hear_find(idx_r, ctid)?;
+                    let (w0, ok0) = sift_rs_col_hear_all_ok(&trigs, 0);
+                    let (w1, ok1) = sift_rs_col_hear_all_ok(&trigs, 1);
                     let vouched = log_opt.is_some_and(|(_, chan)| {
                         chan.flags == SIFT_TOMB_CURRENT && ok0 && ok1 && w0 == chan.witness[0] && w1 == chan.witness[1]
                     });
-                    let mut plan = HearPlanC::default();
-                    host_result!(sift_rs_col_hear_plan(heap_r, idx_r, trigs, (&raw mut plan).cast()))?;
+                    let plan = sift_rs_col_hear_plan(heap_r, idx_r, &trigs)?;
                     let why = trk_track_deaf(heap_r)?;
-                    let heard = why.is_null()
-                        && !plan.bad
-                        && host_out(false, |o, eb| {
-                            sift_rs_col_hear_apply(heap_r, idx_r, (&raw const plan).cast(), o, eb)
-                        })?;
+                    let heard = why.is_null() && !plan.bad && sift_rs_col_hear_apply(heap_r, idx_r, &plan)?;
                     if vouched && let Some((log_p, chan)) = log_opt {
                         let mut nch = SiftTombChanC::default();
-                        if heard
-                            && let Ok(tr2) =
-                                host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(idx_r, ctid, o, eb))
-                        {
+                        if heard && let Ok(tr2) = sift_rs_col_hear_find(idx_r, ctid) {
                             nch = chan;
-                            let _ = sift_rs_col_hear_witness(tr2.cast(), 0, &mut nch.witness[0]);
-                            let _ = sift_rs_col_hear_witness(tr2.cast(), 1, &mut nch.witness[1]);
+                            nch.witness = [sift_rs_col_hear_witness(&tr2, 0), sift_rs_col_hear_witness(&tr2, 1)];
                         }
                         trk_log_set_chan(idx_r, &*log_p, &nch)?;
                     }
@@ -200,8 +190,7 @@ pub(super) fn trk_index_open(oid: u32, lockmode: c_int) -> Result<OpenIndexGuard
 }
 
 pub(super) fn trk_hear_has_any(index: &HostRel) -> Result<bool, SiftError> {
-    let trigs = host_out(ptr::null_mut(), |o, eb| unsafe { sift_rs_col_hear_find(index, false, o, eb) })?;
-    Ok(!trigs.is_null())
+    Ok(!sift_rs_col_hear_find(index, false)?.is_empty())
 }
 
 #[inline]

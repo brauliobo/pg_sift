@@ -116,7 +116,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_stored_layout(p0: Handle, p1: Handle, out_b0: *mut bool, out_u0: *mut u32, out_u1: *mut u32, eb: ErrorBuf) -> Status;
     pub fn sift_cm_take_leaves(p0: Handle, p1: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_th_direct_parents(u0: u64, out_p0: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_th_list_to_ptr_array(p0: Handle, out_p1: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_th_register_swap_xact(b0: bool);
     pub fn sift_cm_track_context(out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_track_trigger(p0: Handle, fcinfo: Handle, out: *mut u64, eb: ErrorBuf) -> Status;

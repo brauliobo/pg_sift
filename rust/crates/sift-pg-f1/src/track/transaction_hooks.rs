@@ -9,8 +9,8 @@ use crate::col::pg_prim::{
 };
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::col::track::hear::{
-    sift_rs_col_hear_create, sift_rs_col_hear_drop_all, sift_rs_col_hear_find, sift_rs_col_hear_plan,
-    sift_rs_col_hear_read, sift_rs_col_hear_tables,
+    HearPlan, collect_hear_tables, sift_rs_col_hear_create, sift_rs_col_hear_drop_all, sift_rs_col_hear_find,
+    sift_rs_col_hear_plan, sift_rs_col_hear_read,
 };
 use crate::col::track::swap::{
     sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make, sift_rs_col_swap_origin_evidence,
@@ -32,19 +32,6 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 use std::ffi::CString;
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct HearPlanC {
-    pub(crate) make: *mut sift_abi::PgList,
-    pub(crate) enable: *mut sift_abi::PgList,
-    pub(crate) drop: *mut sift_abi::PgList,
-    pub(crate) bad: bool,
-}
-impl Default for HearPlanC {
-    fn default() -> Self {
-        Self { make: ptr::null_mut(), enable: ptr::null_mut(), drop: ptr::null_mut(), bad: false }
-    }
-}
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(super) struct SwapOriginC {
@@ -160,14 +147,12 @@ pub(super) fn trk_log_read_chan(log: &HostF1Log) -> SiftTombChanC {
     chan
 }
 pub(super) fn trk_hear_channel(heap: &HostRel, index: &HostRel) -> Result<[HearC; 2], SiftError> {
-    let mut out_h = [HearC::default(); 2];
     unsafe {
         let ctid = crate::track::sift_col_track_ctid(index.as_ptr());
-        let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(index, ctid, o, eb))?;
+        let trigs = sift_rs_col_hear_find(index, ctid)?;
         let heapoid = sift_cpg_rel_oid(heap.as_ptr());
-        host_result!(sift_rs_col_hear_read(heapoid, index, trigs, out_h.as_mut_ptr().cast()))?;
+        sift_rs_col_hear_read(heapoid, index, &trigs)
     }
-    Ok(out_h)
 }
 pub(super) fn trk_baseline(index: &HostRel, heap: &HostRel, log: &HostF1Log) -> Result<(), SiftError> {
     unsafe {
@@ -228,9 +213,8 @@ pub(super) fn trk_repack_witness(heap: &HostRel, index: &HostRel, witness: &mut 
         let res = (|| -> Result<(), SiftError> {
             if sift_cpg_rel_kind(orig_r.as_ptr()) as u8 == b'i' && sift_cpg_rel_indrelid(orig_r.as_ptr()) == oheap {
                 let ctid = crate::track::sift_col_track_ctid(orig_r.as_ptr());
-                let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(orig_r, ctid, o, eb))?;
-                let mut h = [HearC::default(); 2];
-                host_result!(sift_rs_col_hear_read(oheap, orig_r, trigs, h.as_mut_ptr().cast()))?;
+                let trigs = sift_rs_col_hear_find(orig_r, ctid)?;
+                let h = sift_rs_col_hear_read(oheap, orig_r, &trigs)?;
                 if h[0].ok && h[1].ok {
                     witness[0] = h[0].witness;
                     witness[1] = h[1].witness;
@@ -255,8 +239,7 @@ pub(super) fn trk_can_reuse_origin(heap: &HostRel, index: &HostRel) -> Result<bo
 pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
     let idx_p = index.as_ptr();
     unsafe {
-        let mut may = false;
-        sift_rs_col_hear_may_make(heap, index, concurrent, &mut may)?;
+        let may = sift_rs_col_hear_may_make(heap, index, concurrent)?;
         pg::run(|eb| pg::raw::track_gate(1, eb))?;
         if !may {
             let fc = pg::run(|eb| pg::raw::col_final_name(idx_p.cast(), eb))?;
@@ -283,8 +266,7 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
         if concurrent {
             let heapoid = sift_cpg_rel_oid(heap.as_ptr());
             let ctid = crate::track::sift_col_track_ctid(idx_p);
-            let tbls = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_tables(heapoid, ctid, o, eb))?;
-            for tbl in sift_pg_base::pg::list_oids(tbls.cast()) {
+            for tbl in collect_hear_tables(heapoid, ctid)? {
                 host_result!(sift_rs_col_drain_writers(tbl, SHARE_ROW_EXCLUSIVE_LOCK))?;
             }
         }
@@ -294,7 +276,7 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
         if concurrent {
             let ric = pg::run(|eb| pg::raw::col_ric_origin(idx_p.cast(), eb))? as u32;
             if oid_is_valid(ric) {
-                sift_rs_col_hear_defer_swap(ric, idx_p.cast())?;
+                sift_rs_col_hear_defer_swap(ric, index)?;
             }
         }
         Ok(true)
@@ -331,24 +313,13 @@ pub(super) fn trk_rearm_if_missing(index: &HostRel, heap: &HostRel) -> Result<bo
     if !(trk_index_ready(index) && trk_index_is_valid(index)) {
         return Ok(false);
     }
-    unsafe {
-        let ctid = crate::track::sift_col_track_ctid(index.as_ptr());
-        let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(index, ctid, o, eb))?;
-        let mut plan = HearPlanC::default();
-        let res = host_result!(sift_rs_col_hear_plan(heap, index, trigs, (&raw mut plan).cast()));
-        let _ = pg::run(|eb| pg::raw::list_free_deep(trigs.cast(), eb));
-        res?;
-        Ok(!plan.bad && !plan.make.is_null() && plan.enable.is_null())
-    }
+    let (_, plan) = hear_find_and_plan(index, heap)?;
+    Ok(!plan.bad && !plan.make.is_empty() && plan.enable.is_empty())
 }
-fn hear_find_and_plan(index: &HostRel, heap: &HostRel) -> Result<(bool, HearPlanC), SiftError> {
-    unsafe {
-        let ctid = crate::track::sift_col_track_ctid(index.as_ptr());
-        let trigs = host_out(ptr::null_mut(), |o, eb| sift_rs_col_hear_find(index, ctid, o, eb))?;
-        let mut plan = HearPlanC::default();
-        host_result!(sift_rs_col_hear_plan(heap, index, trigs, (&raw mut plan).cast()))?;
-        Ok((!trigs.is_null(), plan))
-    }
+fn hear_find_and_plan(index: &HostRel, heap: &HostRel) -> Result<(bool, HearPlan), SiftError> {
+    let ctid = unsafe { crate::track::sift_col_track_ctid(index.as_ptr()) };
+    let trigs = sift_rs_col_hear_find(index, ctid)?;
+    Ok((!trigs.is_empty(), sift_rs_col_hear_plan(heap, index, &trigs)?))
 }
 pub(super) fn trk_rearmable(index: &HostRel, heap: &HostRel) -> Result<bool, SiftError> {
     let (has_trigs, plan) = hear_find_and_plan(index, heap)?;
@@ -361,10 +332,10 @@ pub(super) fn trk_rearmable(index: &HostRel, heap: &HostRel) -> Result<bool, Sif
         }
         return Ok(false);
     }
-    let empty = plan.make.is_null() && plan.enable.is_null() && plan.drop.is_null();
+    let empty = plan.make.is_empty() && plan.enable.is_empty() && plan.drop.is_empty();
     Ok(!plan.bad && !empty)
 }
 pub(super) fn trk_rearm_apply(index: &HostRel, heap: &HostRel) -> Result<bool, SiftError> {
     let (_, plan) = hear_find_and_plan(index, heap)?;
-    host_out(false, |o, eb| unsafe { sift_rs_col_hear_apply(heap, index, (&raw const plan).cast(), o, eb) })
+    sift_rs_col_hear_apply(heap, index, &plan)
 }

@@ -170,15 +170,6 @@ SiftStatus sift_r3_th_list_append_ptr(void *list, void *p, bool unique, void **o
 	CF_TRY(err, (*out_list = unique ? list_append_unique_ptr(list, p) : lappend(list, p)));
 }
 SiftStatus
-sift_cm_th_list_to_ptr_array(void *p0, void **out_p1, int64 *out_i0, SiftErrBuf *eb)
-{
-	CF_TRY(eb, int n = list_length(p0);
-	int i = 0;
-	void **arr = n > 0 ? palloc_array(void *, n) : NULL;
-		   foreach_ptr(void, p, (const List *) p0) arr[i++] = p;
-		   (*out_p1 = (void *) arr), (*out_i0 = n));
-}
-SiftStatus
 sift_r3_th_lock_to_arm_heap(void *heap, uint32 relid, SiftErrBuf *err)
 {
 	CF_TRY(err, (!CheckRelationLockedByMe(heap, ShareRowExclusiveLock, true) &&

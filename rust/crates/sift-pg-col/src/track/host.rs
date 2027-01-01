@@ -1,19 +1,19 @@
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_cpg_rel_close, sift_cpg_rel_name,
+    ACCESS_SHARE_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_cpg_rel_close, sift_cpg_rel_name,
     sift_cpg_table_open, sift_r3_raise_err_try,
 };
 use crate::leaves::access;
+use crate::pg_rs_call_out;
 use crate::track::hear::{
-    CHear, CHearPlan, CHearWant, CSiftSwapOrigin, sift_rs_col_hear_create, sift_rs_col_hear_drop_all,
-    sift_rs_col_hear_find, sift_rs_col_hear_lock_briefly, sift_rs_col_hear_plan, sift_rs_col_hear_read,
-    sift_rs_col_open_heap_briefly,
+    CHear, CHearPlan, CHearTrig, CHearWant, CSiftSwapOrigin, HearPlan, lock_briefly_impl, sift_rs_col_hear_create,
+    sift_rs_col_hear_drop_all, sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_open_heap_briefly,
 };
 use crate::track::swap::{
     sift_rs_col_hear_apply, sift_rs_col_hear_may_make, sift_rs_col_hear_remove, sift_rs_col_ric_record,
     sift_rs_col_swap_origin, sift_rs_col_swap_origin_evidence, sift_rs_col_track_awaits_update, sift_rs_col_track_deaf,
     sift_rs_col_track_trigger_index,
 };
-use crate::{pg_rs_call, pg_rs_call_out};
+use core::ffi::CStr;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
@@ -22,27 +22,7 @@ use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::global as pg_global;
-pub fn th_direct_parents(relid: u32) -> Result<(*mut u32, c_int), SiftError> {
-    let (mut c_i0, mut c_p0) = (0i64, ptr::null_mut());
-    unsafe {
-        host_result!(access::sift_cm_th_direct_parents(u64::from(relid), &mut c_p0, &mut c_i0))?;
-    }
-    Ok((c_p0.cast(), c_i0 as c_int))
-}
-pub unsafe fn th_list_to_ptr_array<T>(list: *const sift_abi::PgList) -> Result<(*mut *mut T, c_int), SiftError> {
-    let (mut c_i0, mut c_p1) = (0i64, ptr::null_mut());
-    unsafe {
-        host_result!(access::sift_cm_th_list_to_ptr_array(list as *mut _, &mut c_p1, &mut c_i0))?;
-    }
-    Ok((c_p1.cast(), c_i0 as c_int))
-}
-pub fn th_alloc_want(relid: u32, events: c_int) -> Result<*mut CHearWant, SiftError> {
-    unsafe {
-        let p = crate::pg_prim::palloc_cur_res::<CHearWant>(1, false)?;
-        *p = CHearWant { relid, events };
-        Ok(p)
-    }
-}
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub unsafe fn th_tracks_addresses(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let ops = cm_col_ops(index)?;
@@ -56,9 +36,6 @@ pub unsafe fn th_track_ctid(index: &HostRel) -> Result<bool, SiftError> {
         let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
         Ok(crate::host::agg::sift_rs_col_track_ctid(addrs, rk))
     }
-}
-pub fn th_table_open_nolock(relid: u32) -> Result<*mut HostRel, SiftError> {
-    host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_table_open(relid, NO_LOCK, out, eb) })
 }
 pub use crate::ks::sift_ks_advance_command as sift_r3_th_cci;
 pub unsafe fn th_may_make_heap_check(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
@@ -179,30 +156,28 @@ pub unsafe fn th_out_of_service(rel: &HostRel) -> Result<bool, SiftError> {
         Ok(status != SIFT_FMT_KNOWN as u64)
     }
 }
-pub unsafe fn th_lock_not_avail(
-    msg: *const c_char,
-    detail: *const c_char,
-    hint: *const c_char,
-) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_r3_raise_err_try(4, msg, detail, hint)) }
+pub fn th_lock_not_avail(msg: &CStr, detail: &CStr, hint: &CStr) -> Result<(), SiftError> {
+    unsafe { host_result!(sift_r3_raise_err_try(4, msg.as_ptr(), detail.as_ptr(), hint.as_ptr())) }
 }
-pub unsafe extern "C" fn sift_col_hear_find(index: *mut HostRel, row: bool) -> *mut sift_abi::PgList {
+pub unsafe extern "C" fn sift_col_hear_find(index: *mut HostRel, row: bool) -> *mut PgList {
+    unsafe { pg_rs_call_out(index, ptr::null_mut(), |out, eb| sift_r3_th_find_trigs(index, row, out, eb)) }
+}
+pub unsafe extern "C" fn sift_col_hear_read(heapoid: u32, index: *mut HostRel, trigs: *const PgList, h: *mut CHear) {
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            sift_rs_col_hear_find(&*index, row, core::ptr::from_mut(out).cast(), eb)
+        pg_result(index, || {
+            let values: Vec<_> = sift_pg_base::pg::list_iter::<CHearTrig>(trigs).map(|t| *t).collect();
+            h.cast::<[CHear; 2]>().write(sift_rs_col_hear_read(heapoid, &*index, &values)?);
+            Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_hear_read(
-    heapoid: u32,
-    index: *mut HostRel,
-    trigs: *const sift_abi::PgList,
-    h: *mut CHear,
-) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_col_hear_read(heapoid, &*index, trigs.cast(), h, eb)) };
-}
 pub unsafe extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_col_hear_lock_briefly(relid, mode, out)) }
+    unsafe {
+        pg_global::result_out(false, |out| {
+            *out = lock_briefly_impl(relid, mode)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_col_open_heap_briefly(
     index: *mut HostRel,
@@ -210,8 +185,11 @@ pub unsafe extern "C" fn sift_col_open_heap_briefly(
     what: *const c_char,
 ) -> *mut HostRel {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
-            sift_rs_col_open_heap_briefly(&*index, mode, what, out)
+        pg_result_out(index, ptr::null_mut(), |out| {
+            *out =
+                sift_rs_col_open_heap_briefly(&*index, mode, if what.is_null() { c"" } else { CStr::from_ptr(what) })?
+                    .into_raw();
+            Ok(())
         })
     }
 }
@@ -227,18 +205,44 @@ pub unsafe extern "C" fn sift_col_hear_plan(
     trigs: *const sift_abi::PgList,
 ) -> CHearPlan {
     unsafe {
-        pg_rs_call_out(index, CHearPlan::default(), |out, eb| {
-            sift_rs_col_hear_plan(&*heap, &*index, trigs.cast(), out, eb)
+        pg_result_out(index, CHearPlan::default(), |out| {
+            let values: Vec<_> = sift_pg_base::pg::list_iter::<CHearTrig>(trigs).map(|t| &*t).collect();
+            let plan = sift_rs_col_hear_plan(&*heap, &*index, &values)?;
+            out.bad = plan.bad;
+            for w in plan.make {
+                let p = crate::pg_prim::palloc_cur_res::<CHearWant>(1, false)?;
+                p.write(w);
+                host_result!(sift_r3_th_list_append_ptr(out.make, p.cast(), false, &mut out.make))?;
+            }
+            for (list, items) in [(&mut out.enable, plan.enable), (&mut out.drop, plan.drop)] {
+                for t in items {
+                    host_result!(sift_r3_th_list_append_ptr(*list, ptr::from_ref(t).cast_mut().cast(), false, list))?;
+                }
+            }
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_col_hear_apply(heap: *mut HostRel, index: *mut HostRel, plan: *const CHearPlan) -> bool {
-    unsafe { pg_rs_call_out(index, false, |out, eb| sift_rs_col_hear_apply(&*heap, &*index, plan, out, eb)) }
+    unsafe {
+        pg_result_out(index, false, |out| {
+            let p = &*plan;
+            let actions = HearPlan {
+                make: sift_pg_base::pg::list_iter::<CHearWant>(p.make).map(|w| *w).collect(),
+                enable: sift_pg_base::pg::list_iter::<CHearTrig>(p.enable).map(|t| *t).collect(),
+                drop: sift_pg_base::pg::list_iter::<CHearTrig>(p.drop).map(|t| *t).collect(),
+                bad: p.bad,
+            };
+            *out = sift_rs_col_hear_apply(&*heap, &*index, &actions)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_col_hear_may_make(heap: *mut HostRel, index: *mut HostRel, concurrent: bool) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
-            sift_rs_col_hear_may_make(&*heap, &*index, concurrent, out)
+            *out = sift_rs_col_hear_may_make(&*heap, &*index, concurrent)?;
+            Ok(())
         })
     }
 }
@@ -271,10 +275,6 @@ pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
 }
 pub unsafe extern "C" fn sift_col_swap_origin(heap: *mut HostRel, index: *mut HostRel, triggered: bool) -> u32 {
     unsafe { pg_rs_call_out(index, 0, |out, eb| sift_rs_col_swap_origin(&*heap, &*index, triggered, out, eb)) }
-}
-#[inline]
-pub unsafe fn sift_r3_th_list_free_deep(list: *mut PgList) {
-    unsafe { sift_pg_base::pg::externs::list_free_deep(list.cast()) }
 }
 #[inline]
 pub unsafe fn sift_r3_th_usleep(usec: i64) {

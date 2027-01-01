@@ -10,7 +10,7 @@ pub mod transaction_hooks;
 pub use crate::abi::consts::SIFT_TOMB_UPDATE;
 use crate::bm25::SiftSegEntry;
 pub use crate::consts::SIFT_TOMB_LOCK;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, PgBitmapset};
@@ -31,19 +31,7 @@ pub struct SiftTombChanC {
     pub base_xid: u32,
     pub witness: [u32; 2],
 }
-/// C-ABI mirror of `Hear` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct HearC {
-    pub n: c_int,
-    pub whole: bool,
-    pub ok: bool,
-    pub origin: bool,
-    pub _pad0: u8,
-    pub witness: u32,
-    pub frozen: bool,
-    pub _pad1: [u8; 3],
-}
+pub use crate::col::track::hear::CHear as HearC;
 /// C-ABI mirror of `TrackTrigger` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

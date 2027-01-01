@@ -1,94 +1,58 @@
 use crate::c::sift_host_free;
 use crate::{
-    track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::CHearPlan, track::hear::CSiftSwapOrigin,
-    track::hear::HEAR_EVENT_0, track::hear::HEAR_EVENT_1, track::hear::HEAR_SWAP_REGISTERED, track::hear::HEAR_SWAPS,
+    track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::CSiftSwapOrigin, track::hear::HEAR_EVENT_0,
+    track::hear::HEAR_EVENT_1, track::hear::HEAR_SWAP_REGISTERED, track::hear::HEAR_SWAPS, track::hear::HearPlan,
     track::hear::HearSwapState, track::hear::REINDEX_PAIRS, track::hear::ReindexPair, track::hear::collect_hear_tables,
-    track::hear::extract_trigs, track::hear::extract_wants, track::hear::find_trigs_list, track::hear::hear_read_impl,
     track::hear::heard_whole, track::hear::lock_all_other, track::hear::lock_briefly_impl, track::hear::lock_to_arm,
     track::hear::out_of_service, track::hear::ric_origin_oid, track::hear::sift_r3_th_cci,
     track::hear::sift_r3_th_close_rel_share, track::hear::sift_r3_th_create_trigger,
     track::hear::sift_r3_th_enable_trigger, track::hear::sift_r3_th_is_binary_upgrade,
-    track::hear::sift_r3_th_list_free_deep, track::hear::sift_r3_th_open_copy_origin,
-    track::hear::sift_r3_th_register_swap_xact, track::hear::sift_r3_th_repack_origin_oid,
-    track::hear::sift_r3_th_subscribed, track::hear::sift_r3_th_swap_pre_commit_one,
-    track::hear::sift_r3_th_track_function, track::hear::sift_r3_th_unregister_swap_xact, track::hear::th_depend_index,
-    track::hear::th_lock_not_avail, track::hear::th_may_make_heap_check, track::hear::th_ric_find_origin,
-    track::hear::track_ctid, track::hear::tracks_addresses,
+    track::hear::sift_r3_th_open_copy_origin, track::hear::sift_r3_th_register_swap_xact,
+    track::hear::sift_r3_th_repack_origin_oid, track::hear::sift_r3_th_subscribed,
+    track::hear::sift_r3_th_swap_pre_commit_one, track::hear::sift_r3_th_track_function,
+    track::hear::sift_r3_th_unregister_swap_xact, track::hear::sift_rs_col_hear_find,
+    track::hear::sift_rs_col_hear_read, track::hear::th_depend_index, track::hear::th_lock_not_avail,
+    track::hear::th_may_make_heap_check, track::hear::th_ric_find_origin, track::hear::track_ctid,
+    track::hear::tracks_addresses,
 };
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
-pub unsafe fn sift_rs_col_hear_apply(
-    heap: &HostRel,
-    index: &HostRel,
-    plan: *const CHearPlan,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let p = &*plan;
-            let makes = extract_wants(p.make.cast())?;
-            let enables = extract_trigs(p.enable.cast())?;
-            let drops = extract_trigs(p.drop.cast())?;
-            for &wp in &makes {
-                if !lock_to_arm(heap, (*wp).relid)? {
-                    *out = false;
-                    return Ok(());
-                }
-            }
-            for &tp in &enables {
-                if !lock_to_arm(heap, (*tp).relid)? {
-                    *out = false;
-                    return Ok(());
-                }
-            }
-            for &tp in &drops {
-                if !lock_briefly_impl((*tp).relid, ACCESS_EXCLUSIVE_LOCK)? {
-                    *out = false;
-                    return Ok(());
-                }
-            }
-            for &wp in &makes {
-                let w = *wp;
-                host_result!(sift_r3_th_create_trigger(w.relid, index.as_ptr(), w.events))?;
-            }
-            for &tp in &enables {
-                let t = &*tp;
-                sift_pg_base::host_result!(sift_r3_th_enable_trigger(heap.as_ptr(), t.relid, t.name.as_ptr().cast()))?;
-            }
-            crate::track::hear::drop_triggers_and_cci(index, &drops)?;
-            *out = true;
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_col_hear_may_make(
-    heap: &HostRel,
-    index: &HostRel,
-    concurrent: bool,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        if !lock_all_other(heap, index)? {
-            *out = false;
-            return Ok(());
+pub fn sift_rs_col_hear_apply(heap: &HostRel, index: &HostRel, plan: &HearPlan) -> Result<bool, SiftError> {
+    for relid in plan.make.iter().map(|w| w.relid).chain(plan.enable.iter().map(|t| t.relid)) {
+        if !lock_to_arm(heap, relid)? {
+            return Ok(false);
         }
-        *out = th_may_make_heap_check(heap, index, concurrent)?;
-        Ok(())
     }
+    for t in &plan.drop {
+        if !lock_briefly_impl(t.relid, ACCESS_EXCLUSIVE_LOCK)? {
+            return Ok(false);
+        }
+    }
+    unsafe {
+        for w in &plan.make {
+            host_result!(sift_r3_th_create_trigger(w.relid, index.as_ptr(), w.events))?;
+        }
+        for t in &plan.enable {
+            let name = CStr::from_bytes_until_nul(&t.name).map_err(|_| SiftError::invariant("invalid trigger name"))?;
+            host_result!(sift_r3_th_enable_trigger(heap.as_ptr(), t.relid, name.as_ptr()))?;
+        }
+    }
+    crate::track::hear::drop_triggers_and_cci(index, &plan.drop)?;
+    Ok(true)
+}
+pub fn sift_rs_col_hear_may_make(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
+    Ok(lock_all_other(heap, index)? && unsafe { th_may_make_heap_check(heap, index, concurrent) }?)
 }
 pub unsafe fn sift_rs_col_hear_remove(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let tlist = find_trigs_list(index, false)?;
-        let trigs = extract_trigs(tlist.cast())?;
+        let trigs = sift_rs_col_hear_find(index, false)?;
         for &tp in &trigs {
-            let relid = (*tp).relid;
+            let relid = tp.relid;
             if !lock_briefly_impl(relid, ACCESS_EXCLUSIVE_LOCK)? {
                 let tname_raw = crate::am::relation_access::sift_r3_lock_rel_name_try(relid).unwrap_or(ptr::null_mut());
                 let tname = if tname_raw.is_null() {
@@ -99,13 +63,13 @@ pub unsafe fn sift_rs_col_hear_remove(index: &HostRel) -> Result<(), SiftError> 
                     s
                 };
                 let iname = index.name();
-                let msg = format!(
-                    "could not lock table \"{tname}\" to remove the track_changes triggers of index \"{iname}\"\0"
-                );
+                let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                    "could not lock table \"{tname}\" to remove the track_changes triggers of index \"{iname}\""
+                ));
                 th_lock_not_avail(
-                    msg.as_ptr().cast(),
-                    c"A statement holds it, and this one holds the table of the index, which that statement may be waiting for.".as_ptr(),
-                    c"Run the statement again.".as_ptr(),
+                    &msg,
+                    c"A statement holds it, and this one holds the table of the index, which that statement may be waiting for.",
+                    c"Run the statement again.",
                 )?;
                 return Ok(());
             }
@@ -113,12 +77,9 @@ pub unsafe fn sift_rs_col_hear_remove(index: &HostRel) -> Result<(), SiftError> 
         crate::track::hear::drop_triggers_and_cci(index, &trigs)
     }
 }
-pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let tlist = find_trigs_list(&*copy.cast::<sift_abi::HostRel>(), false)?;
-        let trigs = extract_trigs(tlist.cast())?;
-        let oids: Vec<u32> = trigs.iter().map(|&tp| (*tp).oid).collect();
-        sift_r3_th_list_free_deep(tlist.cast());
+        let oids: Vec<u32> = sift_rs_col_hear_find(copy, false)?.iter().map(|t| t.oid).collect();
         if oids.is_empty() {
             return Ok(());
         }
@@ -126,7 +87,7 @@ pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Res
             sift_r3_th_register_swap_xact();
             HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow_mut() = true);
         }
-        let copy_oid = (*copy.cast::<sift_abi::HostRel>()).oid();
+        let copy_oid = copy.oid();
         HEAR_SWAPS.with(|swaps| {
             swaps.borrow_mut().push(HearSwapState { origin, copy: copy_oid, triggers: oids });
         });
@@ -288,35 +249,25 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
             o.ric = ric != INVALID_OID;
             o.in_service = in_service;
             if in_service {
-                o.tracks_addresses = tracks_addresses(orig.cast())?;
+                o.tracks_addresses = tracks_addresses(&*orig.cast())?;
                 o.ctid = track_ctid(&*orig.cast::<sift_abi::HostRel>())?;
-                let tlist = find_trigs_list(&*orig.cast::<sift_abi::HostRel>(), row)?;
-                let trigs = extract_trigs(tlist.cast())?;
-                let body = (|| -> Result<(), SiftError> {
-                    if let Some(&first) = trigs.first() {
-                        o.first_trigger = (*first).oid;
-                    }
-                    let heap_oid = heap.oid();
-                    o.h = hear_read_impl(heap_oid, index, &trigs)?;
-                    o.per_event_shape = o.h[0].whole && o.h[1].whole;
-                    for &tp in &trigs {
-                        let t = &*tp;
-                        o.per_event_shape &= t.shape && (t.events == HEAR_EVENT_0 || t.events == HEAR_EVENT_1);
-                    }
-                    let own = if o.ctid == row {
-                        hear_read_impl(heap_oid, &*orig.cast::<sift_abi::HostRel>(), &trigs)?
-                    } else {
-                        let own_list = find_trigs_list(&*orig.cast::<sift_abi::HostRel>(), o.ctid)?;
-                        let own_trigs = extract_trigs(own_list.cast())?;
-                        let own_res = hear_read_impl(heap_oid, &*orig.cast::<sift_abi::HostRel>(), &own_trigs);
-                        sift_r3_th_list_free_deep(own_list.cast());
-                        own_res?
-                    };
-                    o.whole = own[0].whole && own[1].whole;
-                    Ok(())
-                })();
-                sift_r3_th_list_free_deep(tlist.cast());
-                body?;
+                let trigs = sift_rs_col_hear_find(&*orig.cast(), row)?;
+                if let Some(&first) = trigs.first() {
+                    o.first_trigger = first.oid;
+                }
+                let heap_oid = heap.oid();
+                o.h = sift_rs_col_hear_read(heap_oid, index, &trigs)?;
+                o.per_event_shape = o.h[0].whole && o.h[1].whole;
+                for t in &trigs {
+                    o.per_event_shape &= t.shape && (t.events == HEAR_EVENT_0 || t.events == HEAR_EVENT_1);
+                }
+                let own = if o.ctid == row {
+                    sift_rs_col_hear_read(heap_oid, &*orig.cast::<sift_abi::HostRel>(), &trigs)?
+                } else {
+                    let own_trigs = sift_rs_col_hear_find(&*orig.cast(), o.ctid)?;
+                    sift_rs_col_hear_read(heap_oid, &*orig.cast(), &own_trigs)?
+                };
+                o.whole = own[0].whole && own[1].whole;
             }
             Ok(())
         })();

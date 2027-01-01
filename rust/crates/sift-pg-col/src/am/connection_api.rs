@@ -1,9 +1,9 @@
 use crate::am::index_api::sift_col_is_index;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_rel_info, option_text, sift_cpg_index_close,
+    ACCESS_SHARE_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_rel_info, option_text, sift_cpg_index_close,
     sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_nblocks,
-    sift_cpg_table_close, sift_r3_raise_err_try,
+    sift_r3_raise_err_try,
 };
 use crate::am::sql::conn_fill_none_try;
 use crate::am::tramps::{CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART};
@@ -144,20 +144,12 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
             let ops = cm_col_ops(&*index)?;
             sift_rs_scope_journal_alter(&*index)?;
             host_result!(access::sift_cm_reconcile((ops as *mut u8).cast(), index.cast()))?;
-            let mut heap = ptr::null_mut();
-            sift_rs_col_open_heap_briefly(
-                &*index,
-                ACCESS_SHARE_LOCK,
-                c"resolve its connections and scopes".as_ptr(),
-                &mut heap,
-            )?;
-            let alter_res = (|| -> Result<(), SiftError> {
-                host_result!(sift_rs_conn_route_alter(heap, index))?;
-                sift_rs_scope_alter(&*heap, &*index)?;
-                host_result!(access::sift_cm_alter_base(index.cast(), heap.cast()))
-            })();
-            sift_cpg_table_close(heap, NO_LOCK);
-            alter_res?;
+            let heap =
+                sift_rs_col_open_heap_briefly(&*index, ACCESS_SHARE_LOCK, c"resolve its connections and scopes")?;
+            host_result!(sift_rs_conn_route_alter(heap.as_ptr(), index))?;
+            sift_rs_scope_alter(&heap, &*index)?;
+            host_result!(access::sift_cm_alter_base(index.cast(), heap.as_ptr().cast()))?;
+            drop(heap);
             let info = cm_rel_info(index);
             let mut rel = info.cache;
             if rel.is_null() {
