@@ -343,9 +343,10 @@ typedef struct RootStageRow {
 	uint64		  tid;
 } RootStageRow;
 SiftStatus f2r_stage_row(Relation rel, const SiftF2Rel *f, ItemPointer tid, RootStageRow *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		/* stage_get may flush and drop the relcache entry */
+		out->stage = sift_stage_get(rel, &f->spec);
 		out->r = sift_col_rel(rel);
 		out->rowcxt = sift_col_rel_rowcxt(out->r);
-		out->stage = sift_stage_get(rel, &f->spec);
 		out->source = out->stage->row_source;
 		out->tid = sift_f2_tid(tid);
 	); }

@@ -439,6 +439,7 @@ TESTING_REGRESS += col/f2/sparse_part_col_delta
 TESTING_REGRESS += col/f2/stage_delta_pin_addr_parity
 TESTING_REGRESS += col/f2/stage_multiflush_partitions
 TESTING_REGRESS += col/f2/stage_spec_abort
+TESTING_REGRESS += col/f2/stage_relcache
 TESTING_REGRESS += col/f2/stage_subxact
 TESTING_REGRESS += col/f2/status_heapref_slab
 TESTING_REGRESS += col/f2/stor_mem
