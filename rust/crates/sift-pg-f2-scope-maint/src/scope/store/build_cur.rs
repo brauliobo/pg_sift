@@ -10,6 +10,7 @@ use sift_f2_scope_store::cur_bridge_alg::{
 pub use sift_f2_scope_store::store_build_cur_abi_types::{
     CCowBlockRef, CDualExclCand, CPartRunSlot, SiftRsF2bBtreeMemoPutArgs, SiftRsF2bFindDupHopArgs,
 };
+use sift_pg_base::backend_cell::StateCell;
 pub(crate) fn sift_rs_f2b_select_dual_excl(cands: &[CDualExclCand]) -> i16 {
     let cs: Vec<DualExclCand> =
         cands.iter().map(|c| DualExclCand { leaf: c.leaf, is_ts: c.is_ts, nrows: c.nrows, nnull: c.nnull }).collect();
@@ -36,27 +37,27 @@ pub(crate) fn sift_rs_f2b_extents_overlap(extents_pairs: &[[u32; 2]], start: u32
 type BtreeMemoKey = (u32, u32, i16, i16);
 type BtreeMemoVal = (u32, u32, u32);
 sift_pg_base::pg_backend_local! {
-    static BRIDGE_HOLDS: RefCell<BridgeHoldStack> = RefCell::new(BridgeHoldStack::new(64));
+    static BRIDGE_HOLDS: StateCell<BridgeHoldStack> = StateCell::new(BridgeHoldStack::new(64));
     static BTREE_MEMO: RefCell<RingMemo<BtreeMemoKey, BtreeMemoVal, 8>> =
         RefCell::new(RingMemo::new());
 }
 pub(crate) fn sift_rs_f2b_bhold_has_room() -> bool {
-    BRIDGE_HOLDS.with(|h| h.borrow().has_room())
+    BRIDGE_HOLDS.with_data(|h| h.has_room())
 }
 pub(crate) fn sift_rs_f2b_bhold_push(slot: i32) {
-    BRIDGE_HOLDS.with(|h| h.borrow_mut().push(slot));
+    BRIDGE_HOLDS.with_data(|h| h.push(slot));
 }
 pub(crate) fn sift_rs_f2b_bhold_defer(slot: i32, subxid: u32) {
-    BRIDGE_HOLDS.with(|h| h.borrow_mut().defer(slot, subxid));
+    BRIDGE_HOLDS.with_data(|h| h.defer(slot, subxid));
 }
 pub(crate) fn sift_rs_f2b_bhold_remove(slot: i32) {
-    BRIDGE_HOLDS.with(|h| h.borrow_mut().remove(slot));
+    BRIDGE_HOLDS.with_data(|h| h.remove(slot));
 }
 pub(crate) fn drain_holds() -> Vec<i32> {
-    BRIDGE_HOLDS.with(|h| h.borrow_mut().drain_all())
+    BRIDGE_HOLDS.with_data(|h| h.drain_all())
 }
 pub(crate) fn subxact_holds(is_abort: bool, my_subid: u32, parent_subid: u32) -> Vec<i32> {
-    BRIDGE_HOLDS.with(|h| h.borrow_mut().on_subxact(is_abort, my_subid, parent_subid))
+    BRIDGE_HOLDS.with_data(|h| h.on_subxact(is_abort, my_subid, parent_subid))
 }
 pub(crate) fn sift_rs_f2b_diff_cow_superseded(
     old_spans: &[CCowBlockRef],
