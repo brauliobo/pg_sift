@@ -50,7 +50,7 @@ col/topn_parallel	0.2
 col/track/alter_deadlock	0.2
 col/track/convert_drop	0.1
 col/track/deferred_constraint_savepoint	0.2
-col/track/drop_lock	0.1
+col/track/drop_lock	0.1	quiet
 col/track/own_baseline	0.4
 col/track/rowkey_alter_deadlock	0.2
 col/track/unchanged_savepoint_truncate	0.1
