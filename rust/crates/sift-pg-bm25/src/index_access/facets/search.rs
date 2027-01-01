@@ -98,13 +98,13 @@ impl SearchPlan<'_> {
         // SAFETY: this value keeps the plan.
         let directory = ReadDirectory { index, version: unsafe { sift_plan_dir_version(self.plan) } };
         let mut rows = VisibleRows::open(table, Some(index), Some(directory), cx)?;
-        let visibility = core::ptr::from_ref(rows.visibility()).cast_mut().cast();
         let mut readable = ReadableRows::open(relations, cx)?;
+        let visibility = core::ptr::from_mut(rows.visibility());
         let found = cx.switch(|| {
             guard(|| unsafe {
                 crate::count::pages_from(
                     self.plan,
-                    visibility,
+                    &mut *visibility,
                     first,
                     |plan, tid, needs_doc| {
                         let key = tid.to_u64();

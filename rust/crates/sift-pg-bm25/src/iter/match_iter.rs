@@ -22,24 +22,27 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
-pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB {
+pub unsafe fn iter_filter_sb(it: &CSiftMatchIter) -> Option<&CSiftFilterSB> {
     // SAFETY: caller guarantees `it` and its `plan` are valid.
     unsafe {
-        let it = &*it;
         let Some(fv) = FilterView::from_raw((&*it.plan).filter.as_ref()) else {
-            return ptr::null();
+            return None;
         };
-        fv.sbs.get(it.flt_pos as usize).map_or(ptr::null(), ptr::from_ref)
+        fv.sbs.get(it.flt_pos as usize)
     }
 }
-pub unsafe fn filter_page_mask(f: *const CSiftFilter, fs_ref: &CSiftFilterSB, page: c_int, mask: *mut u64) -> bool {
-    // SAFETY: caller guarantees `f` and `mask` (at least `SIFT_OFFMASK_WORDS` u64s) are valid.
+pub unsafe fn filter_page_mask(
+    f: Option<&CSiftFilter>,
+    fs_ref: &CSiftFilterSB,
+    page: c_int,
+    mask: &mut OffsetMask,
+) -> bool {
+    // SAFETY: caller guarantees `f` is valid.
     unsafe {
-        let Some(fv) = FilterView::from_raw(f.as_ref()) else {
+        let Some(fv) = FilterView::from_raw(f) else {
             return false;
         };
-        let mask_ref = &mut *mask.cast::<OffsetMask>();
-        fv.apply_page_mask(fs_ref, page as usize, mask_ref)
+        fv.apply_page_mask(fs_ref, page as usize, mask)
     }
 }
 pub unsafe extern "C" fn sift_iter_ranges(
@@ -102,7 +105,7 @@ unsafe fn iter_merge(
         let pos = !sure && p.npleaf > 0;
         let segheap_s = !p.segheap.is_null() && opt_slice(p.segheap, ns)[s];
         let decided = !sure && !it.som.is_null() && !segheap_s;
-        let fs = iter_filter_sb(it);
+        let fs = iter_filter_sb(&*it).map(core::ptr::from_ref);
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         let mut attr = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
         let attrs_sl = opt_slice(p.attrs, p.nattrs.max(0) as usize);
@@ -147,7 +150,7 @@ unsafe fn iter_merge(
                         *mw &= b.offsets[in_blk][k];
                     }
                 }
-                if !fs.is_null() && !filter_page_mask(p.filter, &*fs, page as i32, mask.as_mut_ptr()) {
+                if fs.is_some_and(|f| !filter_page_mask(p.filter.as_ref(), &*f, page as i32, &mut mask)) {
                     page_data = page_data.add(g.w as usize);
                     m &= m - 1;
                     continue;

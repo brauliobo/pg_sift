@@ -10,7 +10,7 @@ use crate::seg_abi::{
 };
 use crate::seg_abi::{OffsetMask, PageMask};
 use crate::segment::{attr_excludes, attr_ncols, block_attr, seg_docs_rs, seg_sb_dirty_rs, sift_seg_attr_page_mask};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -168,7 +168,7 @@ unsafe fn count_group_grouped(
     cc: &mut CountCtx,
     seg: &mut CSiftSegment,
     g: &SiftGrp,
-    fs: *const CSiftFilterSB,
+    fs: Option<&CSiftFilterSB>,
     gcols: &[c_int],
     verify: &mut GroupVerify<'_>,
     gc: &mut CSiftGroupCounts,
@@ -212,7 +212,7 @@ unsafe fn count_group_grouped(
                 let mut unknown = OffsetMask::default();
                 let mut known = OffsetMask::default();
                 sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
-                let mut keep = fs.is_null() || filter_page_mask(plan.filter, &*fs, page as i32, mask.as_mut_ptr());
+                let mut keep = fs.is_none_or(|f| filter_page_mask(plan.filter.as_ref(), f, page as i32, &mut mask));
                 if keep && dirty {
                     keep = seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)? != 0;
                 }
@@ -296,8 +296,8 @@ unsafe fn verify_and_count_group_tid(
     Ok(())
 }
 pub(crate) unsafe fn count_grouped(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
+    plan: &mut CSiftPlan,
+    vis: &mut sift_pg_base::abi::engine::CSiftVis,
     gcols: &[c_int],
     verify: &mut GroupVerify<'_>,
     gc_ref: &mut CSiftGroupCounts,
@@ -306,8 +306,14 @@ pub(crate) unsafe fn count_grouped(
         *gc_ref = CSiftGroupCounts { nkeys: gcols.len() as i32, ..Default::default() };
         let p = &*plan;
         if !p.heap && p.bridge.is_null() && p.npleaf == 0 {
-            let mut cc = CountCtx { plan, vis, tmpcx: ptr::null_mut(), sb: u32::MAX, allvis: PageMask::default() };
-            let it_ptr = iter_begin_rs(plan, false)?;
+            let mut cc = CountCtx {
+                plan: core::ptr::from_mut(plan),
+                vis: core::ptr::from_mut(vis).cast(),
+                tmpcx: ptr::null_mut(),
+                sb: u32::MAX,
+                allvis: PageMask::default(),
+            };
+            let it_ptr = iter_begin_rs(core::ptr::from_mut(plan), false)?;
             let it = &mut *it_ptr;
             let (mut sb, mut total) = (0u32, 0i64);
             let res = (|| -> Result<(), SiftError> {
@@ -318,6 +324,7 @@ pub(crate) unsafe fn count_grouped(
                         if !g.is_null() && (&*g).gid == sb {
                             let seg = (&mut *plan).segments.get_mut(s);
                             total += count_group_grouped(&mut cc, seg, &*g, iter_filter_sb(it), gcols, verify, gc_ref)?;
+                            // iter_filter_sb now returns Option
                         }
                     }
                     let nmhit = (&*plan).nmhit.max(0) as usize;

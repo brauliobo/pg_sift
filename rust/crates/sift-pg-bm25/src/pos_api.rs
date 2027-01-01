@@ -71,18 +71,23 @@ pub(super) unsafe fn post_positions_rs(
     unsafe {
         let cursor = &mut *c;
         if cursor.pos_cache.is_null() {
-            cursor.pos_cache = sift_rs_pos_cache_new();
+            cursor.pos_cache = Box::into_raw(sift_rs_pos_cache_new());
             rs_register_drop(cursor.mcxt, cursor.pos_cache.cast(), pos_cache_drop_void);
         }
         let cache = &mut *cursor.pos_cache;
         let out_ref = &mut *out;
+        let meta = cursor.position_meta();
+        let inline = (!cursor.info.inline_pos.is_null())
+            .then(|| crate::guard::opt_slice(cursor.info.inline_pos, cursor.info.pos_len as usize));
         let mut host = PosCursorHost(cursor);
-        sift_rs_pos_get(cache, &mut host, cursor.position_meta(), cursor.info.inline_pos, rank, |n| {
+        sift_rs_pos_get(cache, &mut host, meta, inline, rank, |n, tmp| {
             if n > out_ref.cap {
                 sift_posbuf_grow(out_ref, n);
             }
             out_ref.n = n;
-            out_ref.v
+            if !tmp.is_empty() {
+                crate::guard::opt_slice_mut(out_ref.v, n as usize).copy_from_slice(tmp);
+            }
         })
     }
 }
@@ -98,7 +103,9 @@ pub unsafe extern "C" fn sift_post_pos_reader(c: *mut SiftPostingCursor, mcxt: *
         let r = &mut *r_ptr;
         let cursor = &*c.cast::<CSiftPostingCursor>();
         r.c = c.cast();
-        let rs = sift_rs_pr_open(cursor.position_meta(), cursor.info.inline_pos);
+        let inline = (!cursor.info.inline_pos.is_null())
+            .then(|| crate::guard::opt_slice(cursor.info.inline_pos, cursor.info.pos_len as usize));
+        let rs = Box::into_raw(sift_rs_pr_open(cursor.position_meta(), inline));
         r.rs = rs;
         rs_register_drop(mcxt, rs.cast(), pr_drop_void);
         r_ptr

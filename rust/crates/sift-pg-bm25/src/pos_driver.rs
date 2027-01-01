@@ -12,42 +12,28 @@ pub struct RsPosReader(pub(crate) PosReaderState);
 
 /* ---- PosCache & PosReader ---- */
 
-pub fn sift_rs_pos_cache_new() -> *mut RsPosCache {
-    Box::into_raw(Box::new(RsPosCache(PosCache::default())))
+pub fn sift_rs_pos_cache_new() -> Box<RsPosCache> {
+    Box::new(RsPosCache(PosCache::default()))
 }
 
-pub unsafe fn sift_rs_pos_get(
+pub fn sift_rs_pos_get(
     cache: &mut RsPosCache,
     host: &mut impl PosIoHost,
     meta: PosMeta,
-    inline_pos: *const u8,
+    inline_pos: Option<&[u8]>,
     rank: u32,
-    reserve_cb: impl FnOnce(u32) -> *mut u32,
+    mut reserve_cb: impl FnMut(u32, &[u32]),
 ) -> Result<(), SiftError> {
-    let inl = if (meta.flags & 0x02) != 0 {
-        // SAFETY: inline positions occupy `meta.poslen` bytes.
-        unsafe { opt_slice(inline_pos, meta.poslen as usize) }
-    } else {
-        &[]
-    };
+    let inl = if (meta.flags & 0x02) != 0 { inline_pos.unwrap_or(&[]) } else { &[] };
     let mut tmp = Vec::new();
     cache.0.positions(host, meta, inl, rank, &mut tmp)?;
-    let dst = reserve_cb(tmp.len() as u32);
-    if !tmp.is_empty() && !dst.is_null() {
-        // SAFETY: `reserve_cb` allocated space for at least `tmp.len()` elements.
-        unsafe { sift_pg_base::guard::write_slice(dst, tmp.as_ref()) };
-    }
+    reserve_cb(tmp.len() as u32, &tmp);
     Ok(())
 }
 
-pub unsafe fn sift_rs_pr_open(meta: PosMeta, inline_pos: *const u8) -> *mut RsPosReader {
-    let inl = if (meta.flags & 0x02) != 0 {
-        // SAFETY: inline positions occupy `meta.poslen` bytes.
-        unsafe { opt_slice(inline_pos, meta.poslen as usize) }
-    } else {
-        &[]
-    };
-    Box::into_raw(Box::new(RsPosReader(PosReaderState::open(meta, inl))))
+pub fn sift_rs_pr_open(meta: PosMeta, inline_pos: Option<&[u8]>) -> Box<RsPosReader> {
+    let inl = if (meta.flags & 0x02) != 0 { inline_pos.unwrap_or(&[]) } else { &[] };
+    Box::new(RsPosReader(PosReaderState::open(meta, inl)))
 }
 
 pub fn sift_rs_pr_next<'a>(r: &'a mut RsPosReader, host: &mut impl PosIoHost) -> Result<&'a [u8], SiftError> {
@@ -87,62 +73,44 @@ pub(super) unsafe fn sift_rs_phrase_filter_group(
     Ok(true)
 }
 
-pub unsafe fn sift_rs_phrase_match_eval(
-    nterms: c_int,
-    order: *const c_int,
-    leaves: *const c_int,
-    offs: *const c_int,
-    mut fetch: impl FnMut(c_int) -> Result<(*const u32, usize), SiftError>,
+pub fn sift_rs_phrase_match_eval(
+    order: &[c_int],
+    leaves: &[c_int],
+    offs: Option<&[c_int]>,
+    mut fetch: impl FnMut(c_int) -> Result<Vec<u32>, SiftError>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `order`, `leaves`, and optional `offs` cover `nterms` entries.
-    unsafe {
-        let nt = nterms.max(0) as usize;
-        let ord = opt_slice(order, nt);
-        if nt == 2 {
-            let i0 = ord[0] as usize;
-            let i1 = ord[1] as usize;
-            let l0 = *leaves.add(i0);
-            let l1 = *leaves.add(i1);
-            let oa = if offs.is_null() { i0 as u32 } else { *offs.add(i0) as u32 };
-            let ob = if offs.is_null() { i1 as u32 } else { *offs.add(i1) as u32 };
-            let (p0, n0) = fetch(l0)?;
-            let (p1, n1) = fetch(l1)?;
-            return Ok(sift_bm25::posting::phrase::phrase_match2(opt_slice(p0, n0), oa, opt_slice(p1, n1), ob));
-        }
-        let mut ptrs = Vec::with_capacity(nt);
-        let mut lens = Vec::with_capacity(nt);
-        let mut ovec = Vec::with_capacity(nt);
-        for &oi in ord {
-            let i = oi as usize;
-            let l = *leaves.add(i);
-            let o = if offs.is_null() { i as u32 } else { *offs.add(i) as u32 };
-            let (p, n) = fetch(l)?;
-            ptrs.push(p);
-            lens.push(n);
-            ovec.push(o);
-        }
-        let mut drive = 0usize;
-        if nt > 0 && lens[0] > 64 {
-            for k in 1..nt {
-                if lens[k] < lens[drive] {
-                    drive = k;
-                }
-            }
-        }
-        let mut slices: Vec<&[u32]> = Vec::with_capacity(nt);
-        let mut doffs: Vec<u32> = Vec::with_capacity(nt);
-        for s in 0..nt {
-            let k = if s == 0 {
-                drive
-            } else if s - 1 < drive {
-                s - 1
-            } else {
-                s
-            };
-            slices.push(opt_slice(ptrs[k], lens[k]));
-            doffs.push(ovec[k]);
-        }
-        let mut scratch = vec![0u32; slices.first().map_or(0, |s| s.len())];
-        Ok(sift_bm25::posting::phrase::phrase_match_n(&slices, &doffs, &mut scratch))
+    let nt = order.len();
+    if nt == 2 {
+        let i0 = order[0] as usize;
+        let i1 = order[1] as usize;
+        let oa = offs.map_or(i0 as u32, |o| o[i0] as u32);
+        let ob = offs.map_or(i1 as u32, |o| o[i1] as u32);
+        return Ok(sift_bm25::posting::phrase::phrase_match2(&fetch(leaves[i0])?, oa, &fetch(leaves[i1])?, ob));
     }
+    let mut fetched: Vec<Vec<u32>> = Vec::with_capacity(nt);
+    let mut ovec = Vec::with_capacity(nt);
+    for &oi in order {
+        fetched.push(fetch(leaves[oi as usize])?);
+        ovec.push(offs.map_or(oi as u32, |o| o[oi as usize] as u32));
+    }
+    let drive = if nt > 0 && fetched[0].len() > 64 {
+        fetched.iter().enumerate().min_by_key(|(_, s)| s.len()).map_or(0, |(i, _)| i)
+    } else {
+        0
+    };
+    let mut slices: Vec<&[u32]> = Vec::with_capacity(nt);
+    let mut doffs: Vec<u32> = Vec::with_capacity(nt);
+    for s in 0..nt {
+        let k = if s == 0 {
+            drive
+        } else if s - 1 < drive {
+            s - 1
+        } else {
+            s
+        };
+        slices.push(&fetched[k]);
+        doffs.push(ovec[k]);
+    }
+    let mut scratch = vec![0u32; slices.first().map_or(0, |s| s.len())];
+    Ok(sift_bm25::posting::phrase::phrase_match_n(&slices, &doffs, &mut scratch))
 }

@@ -82,35 +82,41 @@ unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, si
     // SAFETY: `c` and `ph` are valid for the duration of the phrase match.
     unsafe {
         let n = (&*c.plan).nleaves.max(1) as usize;
-        sift_rs_phrase_match_eval(ph.nterms, ph.order, ph.leaf, ph.offs, |leaf| {
-            let idx = leaf as usize;
-            let stamps = opt_slice_mut(c.stamp, n);
-            let pbs = opt_slice_mut(c.pb, n);
-            if stamps[idx] != c.doc {
-                let posting = opt_slice_mut(c.pc, n)[idx]
-                    .as_mut()
-                    .ok_or_else(|| sift_host::SiftError::invariant("sift: missing phrase posting"))?;
-                let g = &*opt_slice(c.g, n)[idx];
-                let wpage = opt_slice_mut(c.wpage, n);
-                let widx = opt_slice_mut(c.widx, n);
-                let wrank = opt_slice_mut(c.wrank, n);
-                let rank = sift_rs_posctx_rank(
-                    g.pages.as_ptr(),
-                    g.off,
-                    g.w,
-                    g.base,
-                    c.page,
-                    c.off,
-                    &raw mut wpage[idx],
-                    &raw mut widx[idx],
-                    &raw mut wrank[idx],
-                );
-                post_positions_rs(posting.write(), rank, &raw mut pbs[idx])?;
-                stamps[idx] = c.doc;
-            }
-            let pb = &pbs[idx];
-            Ok((pb.v, pb.n as usize))
-        })
+        let nt = ph.nterms.max(0) as usize;
+        sift_rs_phrase_match_eval(
+            opt_slice(ph.order, nt),
+            opt_slice(ph.leaf, nt),
+            (!ph.offs.is_null()).then(|| opt_slice(ph.offs, nt)),
+            |leaf| {
+                let idx = leaf as usize;
+                let stamps = opt_slice_mut(c.stamp, n);
+                let pbs = opt_slice_mut(c.pb, n);
+                if stamps[idx] != c.doc {
+                    let posting = opt_slice_mut(c.pc, n)[idx]
+                        .as_mut()
+                        .ok_or_else(|| sift_host::SiftError::invariant("sift: missing phrase posting"))?;
+                    let g = &*opt_slice(c.g, n)[idx];
+                    let wpage = opt_slice_mut(c.wpage, n);
+                    let widx = opt_slice_mut(c.widx, n);
+                    let wrank = opt_slice_mut(c.wrank, n);
+                    let rank = sift_rs_posctx_rank(
+                        g.pages.as_ptr(),
+                        g.off,
+                        g.w,
+                        g.base,
+                        c.page,
+                        c.off,
+                        &raw mut wpage[idx],
+                        &raw mut widx[idx],
+                        &raw mut wrank[idx],
+                    );
+                    post_positions_rs(posting.write(), rank, &raw mut pbs[idx])?;
+                    stamps[idx] = c.doc;
+                }
+                let pb = &pbs[idx];
+                Ok(opt_slice(pb.v, pb.n as usize).to_vec())
+            },
+        )
     }
 }
 pub(crate) unsafe fn phrases_hold(c: &mut CPosCtx, s: c_int, page: c_int, off: c_int) -> bool {

@@ -457,8 +457,8 @@ pub(crate) unsafe fn cscan_count_rs(
             if grouped {
                 return McxtRef::from_raw((*h).cxt).switch(|| {
                     crate::count::count_grouped(
-                        (*h).plan,
-                        (*h).vis_ptr,
+                        &mut *(*h).plan,
+                        &mut *(*h).vis_ptr.cast(),
                         &(&(*h).gcol)[..(*h).ngcols as usize],
                         &mut |tid, needs_doc, keys, nulls| {
                             let mut doc = ptr::null_mut();
@@ -476,7 +476,14 @@ pub(crate) unsafe fn cscan_count_rs(
             } else {
                 Some(sift_par_next_range as unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool)
             };
-            crate::count::count_ranges((*h).plan, (*h).vis_ptr, (*h).vcb, (*h).varg, next, (*h).par_ptr.cast())
+            crate::count::count_ranges(
+                &mut *(*h).plan,
+                &mut *(*h).vis_ptr.cast(),
+                (*h).vcb,
+                (*h).varg,
+                next,
+                (*h).par_ptr.cast(),
+            )
         })??;
         Ok(())
     }
