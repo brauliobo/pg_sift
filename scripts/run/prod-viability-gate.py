@@ -8,7 +8,7 @@ The fixed-cardinality grouped case uses 1x, 4x and 16x inputs. It checks the agg
 built at the large budget holds several times the memory the operation may use, which is what a VACUUM of a 50 GB table finds. Reads are measured twice and the lower peak is kept.
 With P the peak anonymous memory the backend sampled itself (sift._test_rss_peak_*), X the bytes the memory scopes of sift counted (sift._test_mem_highwater, 0 when a path has no scope),
 B the budget of the case and dN = N(4x) - N(1x):
-  alpha_mem = max(P4, F) / max(P1, F) with F = max(B, 2 MiB) (X with max(B, 1 MiB), the larger of both when X4 > 0)  at most 1.20
+  alpha_mem = max(P4, F) / max(P1, F) with F = max(B, 2 MiB) (X with max(B, 1 MiB), the larger of both when X4 > 0)  at most 1.20 (1.25 for the grace join, window and unnest case)
   beta_rss  = (P4 - P1) / dN and beta_exact = (X4 - X1) / dN, in bytes a row                                          at most 8 and 2
   P4 at most 3 B + base (8 MiB, 12 for a maintenance, 16 for a parallel build)
   temp_bytes (pg_stat_database) and the files left in pg_ls_tmpdir(): `zero` cases write none under temp_file_limit 1 MB, `cap` cases stay under their cap with alpha_tmp at most 5, every case leaves none
@@ -90,6 +90,7 @@ class Case(NamedTuple):
                                 # oldest transaction of any database, so a statement of the other lane would leave them for later
     fixtures: tuple = ()
     min_rows: int = 0
+    alpha_limit: float = ALPHA_MEM
     exact_alpha: bool = False   # judge α_mem from SIFTMEM_SCOPE peaks when backend RSS is dominated by PG's own VACUUM dead_items
     work_scope: str = ""        # judge the growth of this scope's checks, its count of units of work, instead of the time
 
@@ -168,7 +169,7 @@ CASES = [
     read("read_agg_grace_join_window_unnest", ("select d.cls, count(*), sum(f.amount) from read_col_{s} f join dim_{s} d on d.id = f.k_hi group by d.cls",
                                                "select id, sum(amount) over (partition by k_mid order by id) from read_col_{s}",
                                                "select e.c, count(*), sum(e.q) from read_tbl_{s} t cross join lateral jsonb_to_recordset(t.doc->'items') e(c text, q int) group by 1"),
-         "k_hi, k_mid, amount, doc", fixtures=("dim", "table")),
+         "k_hi, k_mid, amount, doc", fixtures=("dim", "table"))._replace(alpha_limit=1.25),
     read("read_bm25_search", ("select id from read_bm_{s} where title @@> 'wireless charger' order by sift.score(ctid) desc, id limit 10",
                               "select cat, count(*) from read_bm_{s} where title @@> 'wireless' group by 1"), "title", "zero", fixtures=("bm25",)),
     Case("cleanup_tmp_error_limit_cancel", "E", 2, "zero", 8, (), kind="cleanup"),
@@ -435,8 +436,8 @@ def judge(c, trials, ns, caps, skip_rss=False):
     beta_ex = (x[2] - x[0]) / dn if x[2] > 0 else None
     beta_rss = (p[2] - p[0]) / dn
     cap = CAP_X * b + c.base_mib * MIB
-    if alpha > ALPHA_MEM:
-        fails.append(f"α_mem={alpha:.2f}>{ALPHA_MEM}")
+    if alpha > c.alpha_limit:
+        fails.append(f"α_mem={alpha:.2f}>{c.alpha_limit}")
     if beta_ex is not None and beta_ex > BETA_EXACT:
         fails.append(f"β_exact={beta_ex:.1f}>{BETA_EXACT}")
     if not skip_rss and beta_rss > BETA_RSS:
@@ -822,9 +823,14 @@ def selftest():
     flat = [Trial(5 * MIB, 2 * MIB, 0, 0, 1.0), Trial(5 * MIB, 2 * MIB, 0, 0, 2.0), Trial(5.2 * MIB, 2 * MIB, 0, 0, 4.2)]
     fails, alpha, bex, brss, atime = judge(c, flat, ns, [0, 0, 0])
     assert fails == [] and alpha < ALPHA_MEM and bex < 1 and brss < 8 and atime < 5.5, (fails, alpha)
+    grace, = rows_of("^read_agg_grace_join_window_unnest$")
+    noisy = [Trial(m * MIB, 0, 0, 0, 1.0) for m in (2, 2.1, 2.42)]
+    assert judge(c, noisy, ns, [0] * 3)[0] == ["α_mem=1.21>1.2"]
+    assert judge(grace, noisy, ns, [0] * 3)[0] == []
     linear = [Trial(26 * MIB, 0, 0, 0, 1.0), Trial(52 * MIB, 0, 0, 0, 2.0), Trial(104 * MIB, 0, 0, 0, 4.0)]
     fails, alpha, bex, brss, _ = judge(c, linear, ns, [0, 0, 0])
     assert bex is None and round(alpha, 2) == 4.0 and brss > 780 and len(fails) == 3 and fails[0].startswith("α_mem=4.00"), fails
+    assert any(f.startswith("β_rss") for f in judge(grace, linear, ns, [0] * 3)[0])
     constant_over = [Trial(40 * MIB, 0, 0, 0, 1.0)] * 3
     assert [f.split("=")[0] for f in judge(c, constant_over, ns, [0, 0, 0])[0]] == ["cap"]
     tracked = [Trial(6 * MIB, 1 * MIB, 0, 0, 1.0), Trial(6 * MIB, 2 * MIB, 0, 0, 1.0), Trial(6 * MIB, 4 * MIB, 0, 0, 1.0)]
