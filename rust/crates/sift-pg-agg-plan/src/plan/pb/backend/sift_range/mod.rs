@@ -77,18 +77,6 @@ pub fn text_operator(operator: u64, function: u64, collation: u64) -> Result<Tex
     let bytes_equal = unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((collation) as u32))) }?;
     Ok(TextOperatorResult { name, bytes_equal })
 }
-#[derive(Debug, Default)]
-pub struct StripOperandsResult {
-    pub left: *mut PgNode,
-    pub right: *mut PgNode,
-}
-pub fn strip_operands(left: *mut PgNode, right: *mut PgNode) -> Result<StripOperandsResult, SiftError> {
-    let p0 = pg::ast_strip_relabel(left);
-    let p1 = if !right.is_null() { pg::ast_strip_relabel(right) } else { ptr::null_mut() };
-    let left = p0;
-    let right = p1;
-    Ok(StripOperandsResult { left, right })
-}
 pub use crate::plan::host::inlines::sift_base_type as base_type;
 #[derive(Debug, Default)]
 pub struct DerivedSourcesResult {

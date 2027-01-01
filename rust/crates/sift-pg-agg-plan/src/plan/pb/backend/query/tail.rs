@@ -1,9 +1,6 @@
 use super::*;
-use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set};
-use core::ptr;
+use crate::plan::host::client::{fd_batch, fd_get, fd_ptr};
 use sift_abi::{PgList, PgNode};
-use sift_pg_base::pg::borrow::PgRefOpt;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OpFuncInfo {
     pub args: *mut PgNode,
@@ -78,9 +75,6 @@ pub fn aggref_info(p0: *const PgNode) -> AggrefInfo {
         location: loc as i64,
     }
 }
-pub fn aggref_set_loc(p0: NodeOpt<'_>, i0: i64) {
-    fd_set(p0.as_ptr(), FD_AGGREF_LOCATION, i0 as u64);
-}
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TleInfo {
     pub expr: *mut PgNode,
@@ -144,35 +138,6 @@ pub fn path_info(p0: *const PgNode) -> PathInfo {
 pub struct PathExtra {
     pub outer: *mut PgNode,
     pub inner: *mut PgNode,
-}
-pub fn path_extra(p0: *const PgNode) -> PathExtra {
-    let pt = node_tags(p0, false).3;
-    let outer = match pt {
-        22 => fd_ptr(p0, FD_PROJECTIONPATH_SUBPATH),
-        20 => fd_ptr(p0, FD_GATHERPATH_SUBPATH),
-        21 => fd_ptr(p0, FD_GATHERMERGEPATH_SUBPATH),
-        36 => fd_ptr(p0, FD_LIMITPATH_SUBPATH),
-        8 => fd_ptr(p0, FD_SUBQUERYSCANPATH_SUBPATH),
-        24 => fd_ptr(p0, FD_SORTPATH_SUBPATH),
-        25 => fd_ptr(p0, FD_INCREMENTALSORTPATH_SPATH_SUBPATH),
-        18 => fd_ptr(p0, FD_MEMOIZEPATH_SUBPATH),
-        28 => fd_ptr(p0, FD_AGGPATH_SUBPATH),
-        19 => fd_ptr(p0, FD_UNIQUEPATH_SUBPATH),
-        17 => fd_ptr(p0, FD_MATERIALPATH_SUBPATH),
-        3 => fd_ptr(p0, FD_BITMAPHEAPPATH_BITMAPQUAL),
-        2 => fd_ptr(p0, FD_INDEXPATH_INDEXINFO),
-        10 => fd_ptr(p0, FD_CUSTOMPATH_CUSTOM_PATHS),
-        11..=13 => fd_ptr(p0, FD_JOINPATH_OUTERJOINPATH),
-        _ => ptr::null_mut(),
-    };
-    let inner = if pt == 2 {
-        fd_ptr(p0, FD_INDEXPATH_INDEXCLAUSES)
-    } else if (11..=13).contains(&pt) {
-        fd_ptr(p0, FD_JOINPATH_INNERJOINPATH)
-    } else {
-        ptr::null_mut()
-    };
-    PathExtra { outer, inner }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlanInfo {

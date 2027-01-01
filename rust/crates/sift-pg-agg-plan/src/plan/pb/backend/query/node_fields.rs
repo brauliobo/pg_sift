@@ -272,9 +272,6 @@ pub fn placeholder_expr(p0: *mut PgNode) -> *mut PgNode {
 pub fn grouping_refs(p0: *mut PgNode) -> *mut PgNode {
     field_pointer(p0, FD_GROUPINGFUNC_REFS)
 }
-pub fn placeholder_id(p0: *mut PgNode) -> u64 {
-    fd_get(p0, FD_PLACEHOLDERVAR_PHID)
-}
 pub(crate) use read::param_kind;
 pub fn stats_kind(stats: Expr<'_>) -> u64 {
     fd_get(stats.as_ptr().cast(), FD_STATISTICEXTINFO_KIND) & 0xFF
@@ -287,9 +284,6 @@ pub fn opfamily(p0: *mut PgNode, i0: i64) -> u64 {
 }
 pub fn set_target_expr(p: *mut PgNode, expr: *mut PgNode) {
     fd_set_ptr(p, FD_TARGETENTRY_EXPR, expr)
-}
-pub fn set_placeholder_expr(p: *mut PgNode, expr: *mut PgNode) {
-    fd_set_ptr(p, FD_PLACEHOLDERVAR_PHEXPR, expr)
 }
 pub fn set_rows(p: NodeOpt<'_>, rows: f64) {
     fd_set(p.as_ptr(), FD_RELOPTINFO_ROWS, rows.to_bits())
