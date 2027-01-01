@@ -177,7 +177,8 @@ pub(crate) fn register_local_pool<P: LocalPool>(
     name: &'static core::ffi::CStr,
     invalidate: Option<unsafe extern "C" fn(u32)>,
 ) -> Result<(), sift_host::SiftError> {
-    let register = || register_pin_cache_kind::<LocalPoolKind<P>>(name, counts, invalidate);
+    let Some(counts) = counts else { return Ok(()) };
+    let register = || register_pin_cache_kind::<LocalPoolKind<P>>(name, Some(counts), invalidate);
     // SAFETY: the closure owns nothing.
     unsafe { crate::scope::store::pg::pg_try_copy(register) }
 }
@@ -202,15 +203,12 @@ pub(crate) unsafe fn drop_if_unchanged(
 }
 fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
     let counts = with_memo(|st| super::hot_cache::registration_counts(&mut st.registered, &mut st.counts));
-    if let Some(mut counts) = counts {
-        // SAFETY: the backend state lives until the backend ends.
-        register_local_pool::<MemoState>(
-            Some(unsafe { counts.as_mut() }),
-            c"scope_tid_memo",
-            Some(memo_invalidate_cb),
-        )?;
-    }
-    Ok(())
+    // SAFETY: the backend state lives until the backend ends.
+    register_local_pool::<MemoState>(
+        counts.map(|mut counts| unsafe { counts.as_mut() }),
+        c"scope_tid_memo",
+        Some(memo_invalidate_cb),
+    )
 }
 pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     p: &crate::scope::store::structs::CScopeParts,
