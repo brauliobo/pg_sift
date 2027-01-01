@@ -557,18 +557,10 @@ pub fn aggresolver_elem_relid(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
 pub fn list2(a0: u64, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::list2(u2p(a0), a1)
 }
-pub fn append(a0: *mut PgNode, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::append(a0, a1)
-}
-pub fn copy_list(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::copy_list(a0)
-}
-pub fn concat(a0: *mut PgNode, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::concat(a0, a1)
-}
-pub fn var_clause(a0: *mut PgNode, i1: i64) -> Result<*mut PgNode, SiftError> {
-    pg::ast_var_clause(a0, i1)
-}
+pub(crate) use pg::{
+    append, ast_make_not as make_not, ast_negate as negate, ast_var_clause as var_clause, bms_add_member, concat,
+    copy_list, parallel_safe as is_parallel_safe,
+};
 pub fn const_value(a0: *mut PgNode) -> Result<u64, SiftError> {
     Ok(read::const_value(a0))
 }
@@ -578,15 +570,6 @@ pub fn bytes_put(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<(), SiftEr
 }
 pub fn col_same(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_agg_col_same(a0, a1)))
-}
-pub fn bms_add_member(a0: *mut PgNode, i1: i64) -> Result<*mut PgNode, SiftError> {
-    pg::bms_add_member(a0, i1)
-}
-pub fn negate(a0: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::ast_negate(a0)
-}
-pub fn make_not(a0: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::ast_make_not(a0)
 }
 pub fn next(a0: *mut PgNode, i1: i64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.cast()).next((i1) as i32) as u64)
@@ -599,9 +582,6 @@ pub fn bms_intersect(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<*mut PgNode, Si
 }
 pub fn varnos(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::ast_varnos(a1.as_ptr(), a0.as_ptr())
-}
-pub fn bms_add_members(a0: *mut PgNode, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::bms_add_members(a0, a1)
 }
 pub fn membership(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).membership())
@@ -637,7 +617,4 @@ pub fn relabel_type(a0: *mut PgNode) -> Result<u64, SiftError> {
 }
 pub fn subplan_init_is_simple(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
     crate::ile::safety::subplan_ok_impl(a0.cast(), a1).map(u64::from)
-}
-pub fn is_parallel_safe(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    pg::parallel_safe(a0, a1)
 }

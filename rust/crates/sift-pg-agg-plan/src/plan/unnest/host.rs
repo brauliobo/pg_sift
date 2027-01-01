@@ -347,9 +347,7 @@ pub fn strip_relabel(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
 pub fn strip_relabel_const(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
     strip_relabel(n)
 }
-pub fn func_args(n: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::ast_func_args(n)
-}
+pub(crate) use pg::{ast_ands_explicit as make_ands_explicit, ast_func_args as func_args};
 pub fn make_var(
     varno: u32,
     attno: i32,
@@ -462,9 +460,6 @@ pub fn make_opclause(
         inputcollid.into(),
         i64::from(set_funcid),
     )
-}
-pub fn make_ands_explicit(l: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::ast_ands_explicit(l)
 }
 pub fn pull_varnos_of_level(root: PlanRootOpt<'_>, n: NodeOpt<'_>, level: i32) -> Result<*mut PgNode, SiftError> {
     pg::ast_varnos_at_level(n.as_ptr(), root.as_ptr().cast(), level.into())

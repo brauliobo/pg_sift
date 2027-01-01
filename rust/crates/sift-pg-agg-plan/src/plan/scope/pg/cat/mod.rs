@@ -105,9 +105,8 @@ pub fn table_open(a: u64) -> Result<*mut PgNode, SiftError> {
 pub fn make_integer(a: u64) -> Result<u64, SiftError> {
     Ok((pg::make_integer(a as i64)?) as usize as u64)
 }
-pub fn empty_target() -> Result<*mut PgNode, SiftError> {
-    pg::empty_target()
-}
+pub(crate) use checks::single_rel_query;
+pub(crate) use pg::{boolean_node, copy_path, copy_target, empty_target, join_rel, target_from_list, unique_path};
 pub fn make_const(
     a: u64,
     value0: u64,
@@ -123,9 +122,6 @@ pub fn index_open(a: u64) -> Result<*mut PgNode, SiftError> {
 }
 pub fn null_const(a: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
     Ok((pg::null_const(a, i64::from(value0 as i32), value1)?) as usize as u64)
-}
-pub fn boolean_node(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::boolean_node(a)
 }
 pub fn relation_open(a: u64) -> Result<*mut PgNode, SiftError> {
     pg::relation_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE, u64::from(3 == 4))
@@ -172,9 +168,6 @@ pub fn relabel(a: NodeOpt<'_>, value1: u64) -> Result<*mut PgNode, SiftError> {
 pub fn target_entry(a: *mut PgNode, value0: u64) -> Result<*mut PgNode, SiftError> {
     pg::target_entry(a, value0 as i64, ptr::null_mut(), 0, 0)
 }
-pub fn single_rel_query(a: *mut PgNode, value0: *mut PgNode, value1: u64) -> Result<*mut PgNode, SiftError> {
-    checks::single_rel_query(a, value0, value1)
-}
 pub fn cat_ap_deparse(a: NodeOpt<'_>, b: u64) -> Result<*mut PgNode, SiftError> {
     pg::deparse(a.as_ptr(), b, 0, 0)
 }
@@ -188,15 +181,9 @@ pub fn tle_by_resno(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
 pub fn eval_const(a: NodeOpt<'_>, b: u64) -> Result<u64, SiftError> {
     Ok(cat_ops::eval_const(a, b)?)
 }
-pub fn join_rel(a: *mut PgNode, value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::join_rel(a, value0)
-}
 pub fn scope_methods() -> Option<PgRef<'static, sift_pg_sys::pg::CustomPathMethods>> {
     // SAFETY: PostgreSQL's method table is static.
     unsafe { PgRef::from_raw(&raw const crate::plan::scope::pg_leaf::sift_agg_scope_path_methods) }
-}
-pub fn target_from_list(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::target_from_list(a)
 }
 pub fn postgres_path(
     a: NodeOpt<'_>,
@@ -224,12 +211,6 @@ pub fn set_reloptinfo_pathlist(a: *mut PgNode, value0: *mut PgNode) -> Result<()
     fd_set_ptr(a, FD_RELOPTINFO_PATHLIST, value0);
     Ok(())
 }
-pub fn copy_path(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::copy_path(a)
-}
-pub fn copy_target(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::copy_target(a)
-}
 pub fn relation_close(a: *mut PgNode) -> Result<(), SiftError> {
     pg::relation_close(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())
@@ -237,12 +218,4 @@ pub fn relation_close(a: *mut PgNode) -> Result<(), SiftError> {
 pub fn source_enter(a: NodeOpt<'_>, value0: u64, value1: NodeOpt<'_>) -> Result<(), SiftError> {
     cat_ops::source_enter(a, value0, value1)?;
     Ok(())
-}
-pub fn unique_path(
-    a: *mut PgNode,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    pg::unique_path(a, value0, value1, value2)
 }

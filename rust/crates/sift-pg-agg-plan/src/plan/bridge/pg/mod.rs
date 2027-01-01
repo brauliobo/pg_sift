@@ -303,23 +303,13 @@ pub fn lappend_int(l: *mut PgNode, v: i32) -> Result<*mut PgNode, SiftError> {
 pub fn lcons(elem: *mut PgNode, l: u64) -> Result<*mut PgNode, SiftError> {
     pg::prepend(l as *mut _, elem)
 }
-pub fn list_concat(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::concat(a, b)
-}
-pub fn list_concat_copy(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::concat_copy(a, b)
-}
-pub fn list_copy(l: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::copy_list(l)
-}
+pub(crate) use pg::{
+    bms_union, concat as list_concat, concat_copy as list_concat_copy, copy_list as list_copy, list1 as list_make1,
+    list3 as list_make3,
+};
+pub(crate) use throwing::ands_implicit as make_ands_implicit;
 pub fn list_copy_head(l: *mut PgNode, n: i32) -> Result<*mut PgNode, SiftError> {
     pg::copy_head(l, i64::from(n))
-}
-pub fn list_make1(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::list1(a)
-}
-pub fn list_make3(a: *mut PgNode, b: *mut PgNode, c: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::list3(a, b, c)
 }
 pub fn rt_fetch(rti: u32, rtable: *mut PgNode) -> Result<*mut PgList, SiftError> {
     list_nth(rtable, (rti as i32) - 1)
@@ -339,9 +329,6 @@ pub fn bms_is_member(x: i32, b: PgSet<'_>) -> Result<bool, SiftError> {
 pub fn bms_is_subset(a: PgSet<'_>, b: PgSet<'_>) -> Result<bool, SiftError> {
     Ok(ap_host::bitmap(a.as_ptr().cast()).subset(ap_host::bitmap(b.as_ptr().cast())))
 }
-pub fn bms_union(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::bms_union(a, b)
-}
 pub fn bms_add_member(b: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> {
     pg::bms_add_member(b, i64::from(x))
 }
@@ -350,9 +337,6 @@ pub fn make_tlist_entry(expr: u64, resno: i16, name: *mut PgNode, junk: bool) ->
 }
 pub fn make_from_expr(fromlist: *mut PgNode, quals: u64) -> Result<*mut PgNode, SiftError> {
     Ok(throwing::from_expr(fromlist, crate::pg::node_ptr(quals))?)
-}
-pub fn make_ands_implicit(q: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(throwing::ands_implicit(q)?)
 }
 pub fn make_ands_explicit(l: *mut PgNode) -> Result<u64, SiftError> {
     Ok((throwing::ands_explicit(l)?) as usize as u64)

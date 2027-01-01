@@ -1,12 +1,11 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
-use crate::pg::NodeOpt;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 pub fn set_distinct_tag(p: *mut PgNode) {
     let t = sift_pg_sys::pg_layout().t_distinctexpr as u32;
     unsafe { ptr::write_unaligned(p.cast::<u32>(), t) };
@@ -20,46 +19,12 @@ pub(crate) fn is_const_list(n: *mut PgNode) -> bool {
     let elements = ap_host::read::array_elements(n);
     ap_host::ptr_list_ptrs(elements).iter().all(|&elem| ap_host::read::node_tag(elem) as i32 == layout.t_const)
 }
-pub fn assign_group_ref(value0: *mut PgNode, value1: *mut PgNode) -> Result<u64, SiftError> {
-    let x = value0;
-    let y = value1;
-    pg::assign_group_ref(x, y)
-}
-pub fn copy(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let p = value0;
-
-    pg::ast_copy(p)
-}
-pub fn equal(value0: *mut PgNode, value1: *mut PgNode) -> Result<u64, SiftError> {
-    let p = value0;
-    let q = value1;
-    pg::ast_equal(p, q)
-}
-pub fn ands_implicit(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let p = value0;
-
-    pg::ast_ands_implicit(p)
-}
-pub fn ands_explicit(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let p = value0;
-
-    pg::ast_ands_explicit(p)
-}
-pub fn and_qual(value0: *mut PgNode, value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let p = value0;
-    let q = value1;
-    pg::ast_and_qual(p, q)
-}
-pub fn make_and(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let p = value0;
-
-    pg::ast_make_and(p)
-}
-pub fn make_or(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let p = value0;
-
-    pg::ast_make_or(p)
-}
+pub(crate) use pg::{
+    assign_group_ref, ast_and_qual as and_qual, ast_ands_explicit as ands_explicit, ast_ands_implicit as ands_implicit,
+    ast_copy as copy, ast_equal as equal, ast_has_vars as has_vars, ast_make_and as make_and, ast_make_or as make_or,
+    ast_mutable as mutable, ast_returns_set as returns_set, ast_sublink as sublink, ast_subplans as subplans,
+    ast_volatile as volatile, ast_window as window, group_clause, sort_expressions, walk_expr_children,
+};
 pub fn mutate_expr_buffer(value0: *mut PgNode, value1: *mut PgNode, value2: u64) -> Result<u64, SiftError> {
     let n = value0;
     let buf = value1;
@@ -94,14 +59,6 @@ pub fn fix_ops(value0: *mut PgNode) -> Result<(), SiftError> {
     pg::ast_fix_ops(p)?;
     Ok(())
 }
-pub fn sublink(value0: *mut PgNode) -> Result<u64, SiftError> {
-    let node = value0;
-    pg::ast_sublink(node)
-}
-pub fn window(value0: *mut PgNode) -> Result<u64, SiftError> {
-    let node = value0;
-    pg::ast_window(node)
-}
 pub fn not_argument(value0: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let p = value0;
@@ -118,14 +75,6 @@ pub fn not_argument(value0: *mut PgNode) -> Result<[u64; 4], SiftError> {
 pub fn leaked_vars(value0: *mut PgNode) -> Result<u64, SiftError> {
     let node = value0;
     pg::ast_leaked_vars(unsafe { PgRef::from_raw(node) })
-}
-pub fn subplans(value0: *mut PgNode) -> Result<u64, SiftError> {
-    let node = value0;
-    pg::ast_subplans(node)
-}
-pub fn has_vars(value0: *mut PgNode) -> Result<u64, SiftError> {
-    let node = value0;
-    pg::ast_has_vars(node)
 }
 pub fn nonnullable(value0: u64) -> Result<*mut PgNode, SiftError> {
     let p0 = u2p(value0);
@@ -148,10 +97,6 @@ pub fn var_clause(value0: *mut PgNode, value1: u64) -> Result<*mut PgNode, SiftE
 
     pg::ast_var_clause(p0, value1 as i64)
 }
-pub fn returns_set(value0: *mut PgNode) -> Result<u64, SiftError> {
-    let node = value0;
-    pg::ast_returns_set(node)
-}
 pub fn sort_expression(value0: u64, value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let x = u2p(value0);
     let y = value1;
@@ -166,10 +111,6 @@ pub fn vars_at_level(value0: *mut PgNode, value2: u64) -> Result<u64, SiftError>
     let node = value0;
     pg::ast_vars_at_level(node, value2 as i64)
 }
-pub fn volatile(value0: *mut PgNode) -> Result<u64, SiftError> {
-    let node = value0;
-    pg::ast_volatile(node)
-}
 pub fn strip_relabel(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let p = value0;
 
@@ -179,11 +120,6 @@ pub fn negate(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let p = value0;
 
     pg::ast_negate(unsafe { PgRef::from_raw(p) })
-}
-pub fn walk_expr_children(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let n = value0;
-
-    pg::walk_expr_children(n)
 }
 pub fn nonjunk_count(value0: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
@@ -203,19 +139,11 @@ pub fn jointree_relids(value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
 
     pg::ast_jointree_relids(p0, 0, 0)
 }
-pub fn group_clause(value0: u64, value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let y = value1;
-    pg::group_clause(value0, y)
-}
 pub fn local_varnos(value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let p0 = ptr::null_mut();
     let p1 = value1;
 
     Ok(if 0 == u64::MAX { pg::ast_varnos(p1, p0)? } else { pg::ast_varnos_at_level(p1, p0, 0)? })
-}
-pub fn mutable(value0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let node = value0.as_ptr();
-    pg::ast_mutable(unsafe { PgRef::from_raw(node) })
 }
 pub fn group_sets(value0: *mut PgNode, value1: u64, value2: u64) -> Result<*mut PgNode, SiftError> {
     let x = value0;
@@ -226,11 +154,6 @@ pub fn deparse(value0: *mut PgNode, value1: u64) -> Result<*mut PgNode, SiftErro
     let x = value0;
 
     pg::deparse(x, value1, 1, 0)
-}
-pub fn sort_expressions(value0: *mut PgNode, value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let x = value0;
-    let y = value1;
-    pg::sort_expressions(x, y)
 }
 pub fn make_const(
     value0: u64,

@@ -494,9 +494,7 @@ pub fn lookup_class(a: u64) -> Result<u64, SiftError> {
     }
     Ok(out)
 }
-pub fn text_cstring(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::text_cstring(a)
-}
+pub(crate) use pg::{index_predicate, relation_indexes, relation_name, text_cstring, text_cstring as text_to_cstring};
 pub fn image_equal(value0: u64, value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
     pg::image_equal(value0, value1, i64::from(value2 != 0), value3 as i64)
 }
@@ -506,26 +504,17 @@ pub fn has_subclass(a: u64) -> Result<u64, SiftError> {
 pub fn attribute_name(a: u64, value0: u64) -> Result<*mut PgNode, SiftError> {
     pg::attribute_name(a, value0 as i64, 0)
 }
-pub fn relation_name(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::relation_name(a)
-}
 pub fn function_info(a: u64) -> Result<u64, SiftError> {
     Ok(pg::function_info(a)?.namespace)
 }
 pub fn index_relation(a: u64) -> Result<u64, SiftError> {
     pg::index_relation(a, 0)
 }
-pub fn text_to_cstring(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::text_cstring(a)
-}
 pub fn attribute_type_of(a: u64, value0: u64) -> Result<u64, SiftError> {
     pg::attribute_type(a, value0 as i64)
 }
 pub fn text_datum(a: *const PgNode) -> Result<u64, SiftError> {
     pg::text_datum(a.cast_mut())
-}
-pub fn relation_indexes(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::relation_indexes(a)
 }
 pub fn set_pathtarget_exprs(value1: *mut PgNode, value2: u64) -> Result<(), SiftError> {
     fd_set(value1, FD_PATHTARGET_EXPRS, value2);
@@ -548,9 +537,6 @@ pub fn distinct_key_of_row(a: NodeOpt<'_>, value0: NodeOpt<'_>) -> Result<u64, S
 }
 pub fn text_with_len(a: NodeOpt<'_>, value0: u64) -> Result<*mut PgNode, SiftError> {
     pg::text_with_len(a.as_ptr(), value0 as i64)
-}
-pub fn index_predicate(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::index_predicate(a)
 }
 pub fn cstring_to_text(a: *const PgNode) -> Result<u64, SiftError> {
     pg::text_datum(a.cast_mut())

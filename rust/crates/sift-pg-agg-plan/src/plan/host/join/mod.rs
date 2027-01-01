@@ -87,25 +87,18 @@ pub fn volatile(a: u64) -> Result<u64, SiftError> {
     let n = u2p(a);
     pg::ast_volatile(n)
 }
-pub fn agg(a: *mut PgNode) -> Result<u64, SiftError> {
-    let n = a;
-    pg::ast_agg(n)
-}
-pub fn window(a: *mut PgNode) -> Result<u64, SiftError> {
-    let n = a;
-    pg::ast_window(n)
-}
-pub fn returns_set(a: *mut PgNode) -> Result<u64, SiftError> {
-    let n = a;
-    pg::ast_returns_set(n)
-}
+pub(crate) use super::exec::runtime::prepare_qual;
+pub(crate) use ext::detoast_range_datum;
+pub(crate) use pg::{
+    ast_agg as agg, ast_ands_implicit as ands_implicit, ast_equal as equal, ast_returns_set as returns_set,
+    ast_sublink as sublink, ast_window as window, bms_add_members as add_members, boolean_node, context_zero,
+    copy_target, create_estate, format_type, init_expr, join_callback as join_cb, join_clause, join_rel, node_string,
+    null_tuple, parallel_inner, project, project_path, restrict_info, result_desc,
+    unique_ptr as list_append_unique_ptr,
+};
 pub fn has_vars(a: u64) -> Result<u64, SiftError> {
     let n = u2p(a);
     pg::ast_has_vars(n)
-}
-pub fn sublink(a: *mut PgNode) -> Result<u64, SiftError> {
-    let n = a;
-    pg::ast_sublink(n)
 }
 pub fn subplans(a: u64) -> Result<u64, SiftError> {
     let n = u2p(a);
@@ -401,9 +394,6 @@ pub fn update_expression(a: *mut PgNode, b: *mut PgNode, c: u64) -> Result<[u64;
     Ok(out)
 }
 pub use crate::pg::node_ptr as u2p;
-pub fn join_cb(idx: u64) -> Result<*mut PgNode, SiftError> {
-    pg::join_callback(idx)
-}
 pub fn bms_singleton(member: u32) -> Result<u64, SiftError> {
     Ok((pg::bms_singleton(member.into())?) as usize as u64)
 }
@@ -413,14 +403,8 @@ pub fn make_integer(a: u64) -> Result<u64, SiftError> {
 pub fn null_const(a: u64) -> Result<*mut PgNode, SiftError> {
     pg::null_const(a, -1, 0)
 }
-pub fn boolean_node(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::boolean_node(a)
-}
 pub fn make_target_entry(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok((pg::target_entry(u2p(a), b as i64, ptr::null_mut(), 0, 0)?) as usize as u64)
-}
-pub fn format_type(a: u64) -> Result<*mut PgNode, SiftError> {
-    pg::format_type(a)
 }
 pub fn family_member(a: u64, b: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
     pg::family_member(a, b, value0, value1 as i64)
@@ -434,9 +418,6 @@ pub fn join_type(a: u64) -> Result<u64, SiftError> {
 pub fn range_empty(a: u64) -> Result<u64, SiftError> {
     pg::range_empty(a)
 }
-pub fn detoast_range_datum(a: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(ext::detoast_range_datum(a)?)
-}
 pub fn tle_by_resno(a: u64, b: u64) -> Result<*mut PgNode, SiftError> {
     Ok(pg::ast_tle_by_resno(u2p(a), b as i64))
 }
@@ -445,9 +426,6 @@ pub fn exprcontext_ecxt_per_tuple_memory(a: u64) -> Result<*mut PgNode, SiftErro
 }
 pub fn query_memory_context() -> Result<u64, SiftError> {
     Ok(scalar_op(operations::join_exec, &[13])?.action)
-}
-pub fn create_estate() -> Result<*mut PgNode, SiftError> {
-    pg::create_estate()
 }
 pub fn template_desc(a: u64) -> Result<*mut PgNode, SiftError> {
     pg::template_desc(a as i64)
@@ -458,29 +436,14 @@ pub fn copy_datum(a: u64, b: u64, value0: u64) -> Result<u64, SiftError> {
 pub fn index_relation(a: u64) -> Result<u64, SiftError> {
     pg::index_relation(a, 0)
 }
-pub fn list_append_unique_ptr(list: *mut PgNode, item: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::unique_ptr(list, item)
-}
 pub fn list_concat_unique_ptr(left: *mut PgNode, right: *mut PgNode) -> Result<*mut sift_abi::PgList, SiftError> {
     Ok(pg::concat_unique(left, right)?.cast())
 }
 pub fn copy_head(list: NodeOpt<'_>, count: i64) -> Result<*mut PgNode, SiftError> {
     pg::copy_head(list.as_ptr(), count)
 }
-pub fn add_members(dst: *mut PgNode, src: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::bms_add_members(dst, src)
-}
 pub fn eval_const(a: NodeOpt<'_>, b: u64) -> Result<*mut PgNode, SiftError> {
     pg::ast_eval_const(u2p(b), a.as_ptr())
-}
-pub fn ands_implicit(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::ast_ands_implicit(a)
-}
-pub fn equal(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    pg::ast_equal(a, b)
-}
-pub fn node_string(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::node_string(a)
 }
 pub fn actual_clauses(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok((pg::ast_actual_clauses(a.as_ptr(), 0)?) as usize as u64)
@@ -512,9 +475,6 @@ pub fn coerceviaio_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
 pub fn booleantest_arg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(fd_get(a.as_ptr(), FD_BOOLEANTEST_ARG))
 }
-pub fn restrict_info(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::restrict_info(a, b)
-}
 pub fn make_and(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::ast_make_and(a.as_ptr())
 }
@@ -532,12 +492,6 @@ pub fn rangetblfunction_funcexpr(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftErro
 }
 pub fn base_rel(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
     pg::base_rel(a, b as i64)
-}
-pub fn join_rel(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::join_rel(a, b)
-}
-pub fn join_clause(a: *mut PgNode, b: *mut PgNode, value0: *mut PgNode) -> Result<u64, SiftError> {
-    pg::join_clause(a, b, value0)
 }
 pub fn adjust_appendrel(
     a: *mut PgNode,
@@ -568,20 +522,6 @@ pub fn pathtarget_exprs(a: *mut PgNode) -> Result<u64, SiftError> {
 pub fn grouppathextradata_havingqual(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
 }
-pub fn copy_target(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::copy_target(a)
-}
-pub fn project_path(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    pg::project_path(a, b, value0, value1)
-}
-pub fn parallel_inner(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::parallel_inner(a)
-}
 pub fn sort_path(
     a: NodeOpt<'_>,
     b: NodeOpt<'_>,
@@ -593,23 +533,11 @@ pub fn sort_path(
 pub fn init_node(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<*mut PgNode, SiftError> {
     pg::init_node(a, b, value0 as i64)
 }
-pub fn result_desc(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::result_desc(a)
-}
-pub fn init_expr(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::init_expr(a, b)
-}
 pub fn eval_qual(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     Ok(super::exec::runtime::eval_qual(a, u2p(b))?)
 }
 pub fn init_qual(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::init_qual(a.as_ptr(), b.as_ptr())
-}
-pub fn prepare_qual(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(super::exec::runtime::prepare_qual(a, b)?)
-}
-pub fn project(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::project(a)
 }
 pub fn expr_context(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::expr_context(a.as_ptr())
@@ -617,17 +545,11 @@ pub fn expr_context(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
 pub fn single_slot(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
     pg::single_slot(a, i64::from(b == 1))
 }
-pub fn null_tuple(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::null_tuple(a)
-}
 pub fn create_context(a: *mut PgNode, b: *const PgNode) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     Ok(pg::create_context(a, b)?.cast())
 }
 pub fn aligned(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
     pg::aligned(a, b, 64, 4)
-}
-pub fn context_zero(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
-    pg::context_zero(a, b)
 }
 pub fn create_child_context(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(pointer_op(operations::join_exec, 8, &[a.as_ptr(), b.as_ptr()])?)

@@ -127,10 +127,11 @@ pub fn operator_commutator(a: u64) -> Result<u64, SiftError> {
 
     Ok(ap.commutator)
 }
-pub fn pathkeys_contained(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    let pb = b;
-    pg::pathkeys_contained(a, pb)
-}
+pub(crate) use checks::{plain_var, query_raises};
+pub(crate) use pg::{
+    ast_has_vars as has_vars, ast_mutable as mutable, ast_strip_coercions as strip_coercions, ast_subplans as subplans,
+    ast_volatile as volatile, pathkeys_contained,
+};
 pub fn parallel_safe(a: NodeOpt<'_>, b: u64) -> Result<u64, SiftError> {
     let pb = p_u64::<c_void>(b);
     pg::parallel_safe(a.as_ptr(), pb.cast())
@@ -567,17 +568,8 @@ pub fn type_is_array(a: u64) -> Result<u64, SiftError> {
 pub fn base_expression_relids(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     expression_operation(a, b, 55)
 }
-pub fn volatile(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::ast_volatile(a)
-}
 pub fn vars_at_level(a: *mut PgNode) -> Result<u64, SiftError> {
     pg::ast_vars_at_level(a, 1)
-}
-pub fn query_raises(a: *mut PgNode) -> Result<u64, SiftError> {
-    checks::query_raises(a)
-}
-pub fn subplans(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::ast_subplans(a)
 }
 pub fn planned_dim_may_raise(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     expression_operation(a, b, 40)
@@ -585,26 +577,14 @@ pub fn planned_dim_may_raise(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
 pub fn pull_vars(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     Ok(ap_host::pull_vars(a.as_ptr(), PVC_RECURSE_PLACEHOLDERS)?)
 }
-pub fn has_vars(a: *mut PgNode) -> Result<u64, SiftError> {
-    pg::ast_has_vars(a)
-}
-pub fn mutable(a: NodeOpt<'_>) -> Result<u64, SiftError> {
-    pg::ast_mutable(a)
-}
 pub fn has_param(a: *mut PgNode) -> Result<u64, SiftError> {
     checks::has_param(PgPtr::new(a))
-}
-pub fn plain_var(a: *mut PgNode) -> Result<u64, SiftError> {
-    checks::plain_var(a)
 }
 pub fn jointree_relids(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::ast_jointree_relids(a, 0, 0)
 }
 pub fn eval_const(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pg::ast_eval_const(a, ptr::null_mut())
-}
-pub fn strip_coercions(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::ast_strip_coercions(a)
 }
 pub fn check_stack() -> Result<(), SiftError> {
     pg::ast_check_stack()?;

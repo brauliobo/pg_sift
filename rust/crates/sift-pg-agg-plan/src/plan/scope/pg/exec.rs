@@ -211,9 +211,7 @@ pub fn pgstat_count_index_scan(a: *mut PgNode) -> Result<(), SiftError> {
     crate::plan::host::inlines::pgstat_count_index_scan(a)?;
     Ok(())
 }
-pub fn init_expr(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::init_expr(a, b)
-}
+pub(crate) use pg::{huge_zero, init_expr};
 pub fn explain_text(a: NodeOpt<'_>, value0: NodeOpt<'_>, value1: NodeOpt<'_>) -> Result<(), SiftError> {
     pg::explain_text(a.as_ptr(), value0.as_ptr(), value1.as_ptr())?;
     Ok(())
@@ -248,15 +246,9 @@ pub fn own(a: *mut PgNode, value0: *mut PgNode, value1: *mut PgNode) -> Result<(
 pub fn scope_shell(a: NodeOpt<'_>, value0: u64, value1: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::scope_shell(a.as_ptr(), value1.as_ptr(), i64::from(value0 != 0))
 }
-pub fn huge_zero(a: NodeOpt<'_>, value0: u64) -> Result<*mut PgNode, SiftError> {
-    pg::huge_zero(a, value0)
-}
 pub fn set_aggspec_scope_weights(a: *mut PgNode, value1: *mut PgNode) -> Result<(), SiftError> {
     fd_set_ptr(a, FD_SIFTAGGSPEC_SCOPE_WEIGHTS, value1);
     Ok(())
-}
-pub fn context_zero(a: *mut PgNode, value0: u64) -> Result<*mut PgNode, SiftError> {
-    pg::context_zero(a, value0)
 }
 pub fn runtime_keys(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<(), SiftError> {
     pg::runtime_keys(a, b, value0 as i64)?;

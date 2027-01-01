@@ -334,16 +334,7 @@ pub fn base_rel(value0: *mut PgNode, value1: u64) -> Result<*mut PgNode, SiftErr
 pub fn compare_total(value0: *mut PgNode, value1: *mut PgNode) -> Result<u64, SiftError> {
     Ok(pg::compare_total(value0, value1)? as u64)
 }
-pub fn grouping_path(
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-    value3: *mut PgNode,
-    value4: u64,
-    value5: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::grouping_path(value0, value1, value2, value3, value4, value5)?)
-}
+pub(crate) use pg::grouping_path;
 pub fn pathkeys_contained(value0: u64, value1: *mut PgNode) -> Result<u64, SiftError> {
     pg::pathkeys_contained(u2p(value0), value1)
 }

@@ -168,11 +168,12 @@ pub fn strip_relabel(n: u64) -> Result<(u64, u64), SiftError> {
     let r = scope_pg::node_tag(n, 1)?;
     Ok((r[0], r[1]))
 }
+pub(crate) use scope_pg::list_delete_ptr;
 pub use scope_pg::{
     bms_add, bms_add_range, bms_copy, bms_count, bms_del, bms_equal, bms_free, bms_intersect, bms_is_empty,
     bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member, bms_union, lappend, lappend_int,
-    lappend_oid, lcons, linitial_set, list_append_unique_oid, list_concat, list_copy, list_copy_tail, list_delete_ptr,
-    list_first, list_free, list_len, list_make1, list_member, list_member_oid, list_member_ptr, list_nth, list_nth_int,
+    lappend_oid, lcons, linitial_set, list_append_unique_oid, list_concat, list_copy, list_copy_tail, list_first,
+    list_free, list_len, list_make1, list_member, list_member_oid, list_member_ptr, list_nth, list_nth_int,
     list_nth_oid,
 };
 #[inline]

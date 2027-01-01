@@ -137,7 +137,8 @@ pub use crate::plan::scope::pg::{
     lappend as list_append, lappend_int as list_append_int, list_concat, list_concat_copy, list_copy, list_free,
     list_member, list_member_oid, list_member_ptr,
 };
-pub use join_host::{bms_singleton, list_append_unique_ptr, list_concat_unique_ptr};
+pub(crate) use join_host::list_append_unique_ptr;
+pub use join_host::{bms_singleton, list_concat_unique_ptr};
 pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = items.iter().map(|&x| x as i64 as u64).collect();
     join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))

@@ -142,9 +142,8 @@ pub fn jpar_dsm_estimate(a: u64, b: u64) -> Result<[*mut PgNode; 4], SiftError> 
     let value = unsafe { sift_jpar_dsm_estimate(a, b as i32) } as *mut PgNode;
     Ok([value, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()])
 }
-pub fn detoast_range_datum(d: u64) -> Result<*mut PgNode, SiftError> {
-    pg::range_value(d)
-}
+pub(crate) use crate::plan::host::inlines::sift_op_strategies as op_strategies;
+pub(crate) use pg::range_value as detoast_range_datum;
 pub fn type_user_compared(a: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::type_user_compared_impl(a as u32)?))
 }
@@ -153,9 +152,6 @@ pub fn btree_pair_user_proc(a: u64, b: u64, value0: u64) -> Result<u64, SiftErro
 }
 pub fn coll_det(a: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_coll_det(a)?))
-}
-pub fn op_strategies(a: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::plan::host::inlines::sift_op_strategies(a)?)
 }
 pub fn int_key(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_int_key(a, b) as u64)
