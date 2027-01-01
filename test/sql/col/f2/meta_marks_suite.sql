@@ -91,7 +91,7 @@ DECLARE via_index text; via_heap text;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = on;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_index;
-	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off;
+	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off; SET LOCAL sift.enable_scan = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_heap;
 	RETURN CASE WHEN via_index = via_heap THEN 'same' ELSE 'DIFFERENT' END;
 END $$;
@@ -322,7 +322,7 @@ DECLARE via_index text; via_heap text;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = on;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_index;
-	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off;
+	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off; SET LOCAL sift.enable_scan = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_heap;
 	RETURN CASE WHEN via_index = via_heap THEN 'same' ELSE 'DIFFERENT: ' || via_index || ' / ' || via_heap END;
 END $$;
@@ -463,7 +463,7 @@ DECLARE via_index text; via_heap text;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = on;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_index;
-	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off;
+	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off; SET LOCAL sift.enable_scan = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_heap;
 	RETURN CASE WHEN via_index = via_heap THEN 'same' ELSE 'DIFFERENT: ' || via_index || ' / ' || via_heap END;
 END $$;
@@ -669,7 +669,7 @@ DECLARE via_index text; via_heap text;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = on;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_index;
-	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off;
+	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off; SET LOCAL sift.enable_scan = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_heap;
 	RETURN CASE WHEN via_index = via_heap THEN 'same' ELSE 'DIFFERENT: ' || via_index || ' / ' || via_heap END;
 END $$;

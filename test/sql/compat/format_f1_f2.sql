@@ -11,7 +11,7 @@ DECLARE via_index text; via_heap text;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = on;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_index;
-	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off;
+	SET LOCAL enable_seqscan = on; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off; SET LOCAL sift.enable_scan = off;
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO via_heap;
 	RETURN CASE WHEN via_index = via_heap THEN 'same' ELSE 'DIFFERENT' END;
 END $$;
@@ -51,6 +51,14 @@ UPDATE c1 SET v = v + 2 WHERE id % 13 = 0;
 DELETE FROM c1 WHERE id % 17 = 0;
 SELECT same('SELECT id, v FROM c1 WHERE g = 3 AND v < 100') AS select_same;
 SELECT same('SELECT id FROM c1 WHERE s LIKE ''x1%''') AS text_same;
+-- Rows still in the write buffer: the LIKE count through the index and over the heap
+SET enable_seqscan = off; SET enable_indexscan = off; SET enable_bitmapscan = on;
+SELECT count(*) AS like_index FROM c1 WHERE s LIKE 'x1%';
+SET enable_seqscan = on; SET enable_indexscan = off; SET enable_bitmapscan = off;
+SET sift.enable_agg = off; SET sift.enable_scan = off;
+SELECT count(*) AS like_heap FROM c1 WHERE s LIKE 'x1%';
+RESET enable_seqscan; RESET enable_indexscan; RESET enable_bitmapscan;
+RESET sift.enable_agg; RESET sift.enable_scan;
 VACUUM c1;
 SELECT same('SELECT id, v FROM c1 WHERE g = 5') AS after_vacuum_same;
 SELECT sift._test_index_format('c1_idx') AS format_major;
