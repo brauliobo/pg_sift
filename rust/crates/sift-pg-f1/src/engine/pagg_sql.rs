@@ -82,8 +82,8 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
             nl[9] = !a.has_sums;
             if a.has_sums {
                 let scale = if def.lane > 0 || def.lanes > 1 { 0 } else { c_int::from(def.scale) };
-                v[8] = w128_numeric(a.sum.lo, a.sum.hi, scale)?;
-                v[9] = w128_numeric(a.sumsq.lo, a.sumsq.hi, 2 * scale)?;
+                v[8] = w128_numeric(a.sum, scale)?;
+                v[9] = w128_numeric(a.sumsq, 2 * scale)?;
                 nl[9] = (a.flags & SIFT_CAGG_SUMSQ_OVF) != 0;
             }
             nl[10] = !is_float;
@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                     if !hd.sum[su].is_null() {
                         let sv = opt_slice(hd.sum[su], ng)[g];
                         let scale = md.map_or(0, |m| c_int::from(m.scale));
-                        v[6] = w128_numeric(sv.lo, sv.hi, scale)?;
+                        v[6] = w128_numeric(sv, scale)?;
                     }
                     if !hd.sumf[su].is_null() {
                         v[7] = sift_cpg_f8_datum(opt_slice(hd.sumf[su], ng)[g]);

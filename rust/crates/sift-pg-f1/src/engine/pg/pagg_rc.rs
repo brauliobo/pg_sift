@@ -112,19 +112,16 @@ pub(crate) unsafe fn key_text(index: &HostRel, def: &SiftColDef, key: i64) -> Re
         Ok(ro.u64s_1 as usize)
     }
 }
-pub(crate) fn w128_numeric(lo: u64, hi: i64, scale: c_int) -> Result<usize, SiftError> {
-    let r =
-        unsafe { pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 4, u64s_0: lo, i64s_0: hi, i32s_2: scale).try_run()? };
+pub(crate) fn w128_numeric(value: crate::core::wide::SiftW128C, scale: c_int) -> Result<usize, SiftError> {
+    let r = unsafe {
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 4, u64s_0: value.lo, i64s_0: value.hi, i32s_2: scale).try_run()?
+    };
     Ok(r.u64s_0 as usize)
 }
-unsafe fn check_arg_required(
-    fcinfo: &sift_abi::HostCallInfo,
-    argno: c_int,
-    func: &str,
-    name: &str,
-) -> Result<(), SiftError> {
-    unsafe {
-        if crate::col::pg_prim::sift_cpg_arg_isnull(fcinfo.as_ptr(), argno) {
+unsafe fn unit_preaggs(fcinfo: &sift_abi::HostCallInfo, hist: bool) -> Result<(), SiftError> {
+    let (func, column) = if hist { ("sift.col_unit_hist", "dim") } else { ("sift.col_unit_agg", "leaf") };
+    for (argno, name) in [(0, "index"), (1, column)] {
+        if unsafe { crate::col::pg_prim::sift_cpg_arg_isnull(fcinfo.as_ptr(), argno) } {
             return pg_error(
                 ERRCODE_NULL_NOT_ALLOWED,
                 &format!("{func}: the argument {name} must not be NULL"),
@@ -132,31 +129,17 @@ unsafe fn check_arg_required(
                 None,
             );
         }
-        Ok(())
     }
+    unsafe { sift_rs_col_unit_pagg_sql(fcinfo, hist) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        pg_global::result(|| {
-            let fcinfo = &*fcinfo;
-            check_arg_required(fcinfo, 0, "sift.col_unit_agg", "index")?;
-            check_arg_required(fcinfo, 1, "sift.col_unit_agg", "leaf")?;
-            sift_rs_col_unit_pagg_sql(fcinfo, false)
-        });
-    }
+    unsafe { pg_global::result(|| unit_preaggs(&*fcinfo, false)) };
     0
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe {
-        pg_global::result(|| {
-            let fcinfo = &*fcinfo;
-            check_arg_required(fcinfo, 0, "sift.col_unit_hist", "index")?;
-            check_arg_required(fcinfo, 1, "sift.col_unit_hist", "dim")?;
-            sift_rs_col_unit_pagg_sql(fcinfo, true)
-        });
-    }
+    unsafe { pg_global::result(|| unit_preaggs(&*fcinfo, true)) };
     0
 }
 /* ---- RangeCount unit sink ---- */
