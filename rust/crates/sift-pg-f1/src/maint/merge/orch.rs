@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
             let ent = &out_sl[j];
             let mut b: SiftBound = FromZeros::new_zeroed();
             let mut ok = false;
-            with_open_seg(index, ent, mcxt, |seg| host_result!(bound_cb(seg, false, &raw mut b, &mut ok)))?;
+            with_open_seg(index, ent, mcxt, |seg| host_result!(bound_cb(seg.as_ptr(), false, &raw mut b, &mut ok)))?;
             if !ok {
                 return Err(SiftError::corrupt_index(format!(
                     "Segment {} is a partition of the key and holds no row.",
@@ -616,7 +616,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                 host_result!(sift_cpg_mcxt_create(cx, c"sift_col scope refill input".as_ptr(), false, &mut seg_cx))?;
             }
             let pass_res = with_open_seg(index, ent, seg_cx, |seg| {
-                let nsb = (&*seg).nsb;
+                let nsb = seg.nsb;
                 let mut last = u32::MAX;
                 let iters = if is_sample { take } else { nsb as usize };
                 for j in 0..iters {
@@ -636,7 +636,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                     let b = sift_cbatch_create(ucx, schema);
                     let dec = {
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ucx);
-                        decode_unit(Segment::from_raw(seg), u, b, None, (ptr::null(), ptr::null_mut()))
+                        decode_unit(seg, u, b, None, (ptr::null(), ptr::null_mut()))
                     };
                     dec?;
                     for (s, mem_slot) in members.iter_mut().enumerate().take(ns) {

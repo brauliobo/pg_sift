@@ -141,14 +141,12 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     continue;
                 }
                 let step = crate::seg::with_open_seg(index, e, cx, |seg| {
-                    let handle = Segment::from_raw(seg);
-                    let exact_kinds = kinds_exact(handle)?;
+                    let exact_kinds = kinds_exact(seg)?;
                     let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
                     let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;
                     let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
-                    let c = pre_census(handle, &*spec, format_minor, 0)?;
-                    let seg_r = &*seg;
-                    let (cv, nsb, s_ncols) = (c, seg_r.nsb, (&*seg_r.schema).ncols());
+                    let c = pre_census(seg, &*spec, format_minor, 0)?;
+                    let (cv, nsb, s_ncols) = (c, seg.nsb, seg.schema().ncols());
                     units += nsb;
                     if sets_ok {
                         sets_units += nsb;
@@ -172,7 +170,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                             continue;
                         }
                         for u in 0..nsb {
-                            let blob = SETS.blob(Segment::from_raw(seg), l as i32, u)?;
+                            let blob = SETS.blob(seg, l as i32, u)?;
                             let mut s = SiftCSetC::default();
                             let open = !blob.is_empty() && sift_cset_open(blob.as_ptr(), blob.len() as u32, &raw mut s);
                             if open {

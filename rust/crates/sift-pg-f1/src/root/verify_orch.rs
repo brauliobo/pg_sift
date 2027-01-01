@@ -398,9 +398,9 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
             host_mcxt_reset(segcx)?;
             if e.kind == SIFT_SEG_IMMUTABLE {
                 crate::seg::with_open_seg(index, e, segcx, |seg| {
-                    let nsb = (&*seg).nsb;
+                    let nsb = seg.nsb;
                     for u in 0..nsb {
-                        decode_unit_full(seg, u, batch)?;
+                        decode_unit_full(seg.as_ptr(), u, batch)?;
                         let br = &*batch;
                         for &k in opt_slice(br.keys, br.nrows as usize) {
                             sift_pg_base::host_result!((cb.put_key)(cv, k))?;

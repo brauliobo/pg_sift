@@ -224,9 +224,9 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
                 continue;
             }
             crate::seg::with_open_seg(index, e, mcxt, |seg| {
-                let nsb = (&*seg).nsb;
+                let nsb = seg.nsb;
                 for u in 0..nsb {
-                    let (rec, len) = cseg_unit(Segment::from_raw(seg), u)?;
+                    let (rec, len) = cseg_unit(seg, u)?;
                     let mut ok = false;
                     unit_tally_cb(rec, len, sc, ch, by, &mut ok);
                     if !ok {
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
                     }
                 }
                 for c in 0..ncols {
-                    let d: *mut SiftCDictC = cseg_dict(Segment::from_raw(seg), c as i32)?;
+                    let d: *mut SiftCDictC = cseg_dict(seg, c as i32)?;
                     if let Some(dr) = d.as_ref() {
                         dn_sl[c] += i64::from(dr.n);
                         db_sl[c] += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;
