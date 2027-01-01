@@ -107,7 +107,7 @@ impl<'a> Evaluation<'a> {
     fn first_input_datum(&self, r: u16) -> Result<(u64, bool), SiftError> {
         let inp = self.x.inputs[0];
         let (val, isnull) = executor::vector_datum(
-            self.inputs[0].cast_mut().cast(),
+            unsafe { PgRef::from_raw(self.inputs[0].cast_mut().cast()) },
             u64::from(r),
             u64::from(inp.typid),
             u64::from(inp.scale as u32),
@@ -117,7 +117,7 @@ impl<'a> Evaluation<'a> {
     fn native_datum(&self, idx: usize, r: u16) -> Result<u64, SiftError> {
         let inp = self.x.inputs[idx];
         executor::native_datum(
-            self.inputs[idx].cast_mut().cast(),
+            unsafe { PgRef::from_raw(self.inputs[idx].cast_mut().cast()) },
             u64::from(r),
             u64::from(inp.typid),
             u64::from(inp.scale as u32),
@@ -158,16 +158,16 @@ impl<'a> Evaluation<'a> {
                 }
             },
             _ => {
-                let cx = executor::tuple_memory(self.x.econtext.cast());
+                let cx = executor::tuple_memory(unsafe { PgRef::from_raw(self.x.econtext.cast()) });
                 // SAFETY: the per-tuple context of the expression is live until the batch ends.
-                let _mcxt = unsafe { PgMcxtGuard::switch(cx.cast()) };
+                let _mcxt = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
                 let (val, isnull) = self.first_input_datum(r)?;
                 if isnull {
                     return Ok(None);
                 }
-                let (data, len) = executor::packed_bytes(val)?;
+                let packed = executor::packed_bytes(val)?;
                 // SAFETY: `packed_bytes` returns `len` bytes in the per-tuple context.
-                unsafe { opt_slice(data.cast(), len as usize) }
+                unsafe { opt_slice(packed.data.cast(), packed.len as usize) }
             }
         };
         Ok((bytes.len() <= VAL_CACHE_MAX_KEY_LEN).then_some(ValueKey::Text(bytes)))
@@ -178,7 +178,13 @@ impl<'a> Evaluation<'a> {
         };
         if self.x.res_native {
             let expr = ptr::from_mut::<CSiftAggPgExpr>(self.x).cast();
-            return executor::put_result(self.x.restype.into(), out.data.cast(), r.into(), val, expr);
+            return executor::put_result(
+                self.x.restype.into(),
+                unsafe { PgRef::from_raw(out.data.cast()) },
+                r.into(),
+                val,
+                unsafe { PgRef::from_raw(expr) },
+            );
         }
         // SAFETY: the output buffer holds a datum for every row of a batch.
         unsafe { out.data.cast::<usize>().add(usize::from(r)).write(val as usize) };

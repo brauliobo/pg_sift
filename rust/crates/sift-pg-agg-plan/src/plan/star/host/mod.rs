@@ -44,14 +44,14 @@ use sift_pg_sys::pg::ScanKeyData;
 pub fn fill_probe_view(lz: NodeOpt<'_>, v: &mut CLazyProbeView) -> Result<(), SiftError> {
     unsafe {
         let m1 = star_lazy::starlazy_spec_fields(lz)?;
-        let m8 = star_lazy::starlazy_col_to_key_fields(lz.as_ptr())?;
+        let m8 = star_lazy::starlazy_col_to_key_fields(lz)?;
         let f1 = star_lazy::starlazy_memo_cap_fields(lz)?;
         let f2 = star_lazy::starlazy_shared_fields(lz)?;
-        let spec = &*m1.1.cast::<SiftRsLazySpecPrefix>();
+        let spec = &*m1.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
         let npay = (m8.0 & 0xffff_ffff) as i32;
         *v = FromZeros::new_zeroed();
         v.lz_raw = lz.as_ptr().cast();
-        v.cx = m1.0.cast();
+        v.cx = m1.0.as_ptr().cast();
         v.dim_cx =
             crate::plan::host::client::fd_ptr(lz.as_ptr(), crate::plan::host::fields::FD_SIFTSTARLAZY_DIM_CX).cast();
         v.nkeys = spec.nkeys;
@@ -70,10 +70,10 @@ pub fn fill_probe_view(lz: NodeOpt<'_>, v: &mut CLazyProbeView) -> Result<(), Si
             v.shared_pay_map[p] = spm[p];
         }
         v.memo = crate::pg::u64_ptr::<*mut CLazyMemoEntry>(m8.3);
-        v.memo_cap = f1[1].cast();
-        v.memo_used = f1[2].cast();
-        v.memo_arena = f1[3].cast();
-        v.memo_arena_used = f1[0].cast();
+        v.memo_cap = f1[1].as_ptr().cast();
+        v.memo_used = f1[2].as_ptr().cast();
+        v.memo_arena = f1[3].as_ptr().cast();
+        v.memo_arena_used = f1[0].as_ptr().cast();
         v.memo_arena_cap = crate::pg::u64_ptr::<u64>(f2.1);
         v.orig_budget = f2.3;
         v.shared_pay_mask = (f2.0 >> 32) as u32;
@@ -115,8 +115,8 @@ pub fn slot_better(
 ) -> Result<bool, SiftError> {
     for i in 0..(spec.ntb as usize) {
         let att = spec.tb_attnum[i] as u64;
-        let a = executor::slot_value(cand.as_ptr(), (att) as i64)?;
-        let b = executor::slot_value(best.as_ptr(), (att) as i64)?;
+        let a = executor::slot_value(unsafe { PgRef::from_raw(cand.as_ptr()) }, (att) as i64)?;
+        let b = executor::slot_value(unsafe { PgRef::from_raw(best.as_ptr()) }, (att) as i64)?;
         let cmp = star_lazy::compare_sort_key(lz, a.0, a.1, b.0, b.1, i as u64)? as i64;
         if cmp != 0 {
             return Ok(cmp < 0);
@@ -230,20 +230,29 @@ pub unsafe fn lazy_probe(
         let m10 = star_lazy::lazy_probe_state(PgRef::from_raw(lz.cast()))?;
         let f4 = star_lazy::lazy_slot_state(PgRef::from_raw(lz.cast()))?;
         let (probe_cx, econtext, lz_slot, best_slot, qual) = (m10[0], f4[0], f4[1], f4[2], f4[3]);
-        let spec = &*m1.1.cast::<SiftRsLazySpecPrefix>();
+        let lazy = PgRef::from_raw(lz.cast());
+        let spec = &*m1.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
+        let keep_winner = |empty: bool| -> Result<bool, SiftError> {
+            if !empty && !slot_better(lazy, spec, lz_slot, best_slot)? {
+                return Ok(false);
+            }
+            crate::plan::host::pg::copy_slot(best_slot.as_ptr(), lz_slot.as_ptr())?;
+            star_lazy::save_tid(lazy)?;
+            Ok(true)
+        };
         let idx_col = {
-            let ptr: *const i16 = arrs[1].cast();
+            let ptr: *const i16 = arrs[1].as_ptr().cast();
             opt_slice(ptr, spec.nkeys.max(0) as usize)
         };
         let eq_proc = {
-            let ptr: *const u32 = arrs[2].cast();
+            let ptr: *const u32 = arrs[2].as_ptr().cast();
             opt_slice(ptr, spec.nkeys.max(0) as usize)
         };
-        let const_skey = arrs[3].cast::<MaybeUninit<ScanKeyData>>();
+        let const_skey = arrs[3].as_ptr().cast::<MaybeUninit<ScanKeyData>>();
         let mut view: CLazyProbeView = FromZeros::new_zeroed();
-        fill_probe_view(PgRef::from_raw(lz.cast()), &mut view)?;
+        fill_probe_view(lazy, &mut view)?;
         let pay_att = {
-            let ptr: *const i16 = arrs[0].cast();
+            let ptr: *const i16 = arrs[0].as_ptr().cast();
             opt_slice(ptr, view.npay.max(0) as usize)
         };
         sift_rs_lazy_maybe_reset(&view, d);
@@ -269,16 +278,7 @@ pub unsafe fn lazy_probe(
             hits += sift_rs_lazy_probe_chunk(&view, d, p, base, out, &mut pending);
             for &slot in &pending.unique_slots[..pending.nunique] {
                 let (hash, keys) = sift_rs_lazy_extract_slot_keys(&view, slot);
-                if let Some(rid) = shared_lookup_host(
-                    &view,
-                    PgRef::from_raw(lz.cast()),
-                    PgRef::from_raw(probe_cx),
-                    PgRef::from_raw(lz_slot),
-                    pay_att,
-                    d,
-                    hash,
-                    &keys,
-                )? {
+                if let Some(rid) = shared_lookup_host(&view, lazy, probe_cx, lz_slot, pay_att, d, hash, &keys)? {
                     (*(*view.memo).add(slot as usize)).row = rid;
                 } else {
                     uncached[nuncached as usize] = slot;
@@ -288,8 +288,8 @@ pub unsafe fn lazy_probe(
             let mut u = 0u32;
             while let Some(&slot) = uncached[..(nuncached as usize)].get(u as usize) {
                 let end_excl = sift_rs_lazy_range_end(&view, &uncached[..nuncached as usize], u);
-                let _ = crate::plan::host::pg::reset_context(probe_cx)?;
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(probe_cx.cast());
+                let _ = crate::plan::host::pg::reset_context(probe_cx.as_ptr())?;
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(probe_cx.as_ptr().cast());
                 if spec.nconst > 0 {
                     sift_pg_base::guard::copy_opt(const_skey, skeys.as_mut_ptr(), spec.nconst as usize);
                 }
@@ -307,13 +307,13 @@ pub unsafe fn lazy_probe(
                     }
                     let ix_rel = m10[2];
                     let ge = star_lazy::btree_strategy_function(
-                        PgRef::from_raw(ix_rel),
+                        ix_rel,
                         lic as u64,
                         u64::from(spec.key_typid[lk]),
                         BT_GE_STRAT,
                     )?;
                     let le = star_lazy::btree_strategy_function(
-                        PgRef::from_raw(ix_rel),
+                        ix_rel,
                         lic as u64,
                         u64::from(spec.key_typid[lk]),
                         BT_LE_STRAT,
@@ -333,29 +333,21 @@ pub unsafe fn lazy_probe(
                         )?;
                     }
                     let _ = star_lazy::rescan(
-                        PgRef::from_raw(lz.cast()),
+                        lazy,
                         PgRef::from_raw(skeys.as_mut_ptr().cast()),
                         (spec.nconst + spec.nkeys + 1) as u64,
                         1,
                     )?;
                     let mut finish_slot = |slot, winner| -> Result<(), SiftError> {
                         let (hash, keys) = sift_rs_lazy_extract_slot_keys(&view, slot);
-                        let rid = finish_winner(
-                            &view,
-                            PgRef::from_raw(lz.cast()),
-                            pay_att,
-                            d,
-                            hash,
-                            &keys,
-                            PgRef::from_raw(winner),
-                        )?;
+                        let rid = finish_winner(&view, lazy, pay_att, d, hash, &keys, PgRef::from_raw(winner))?;
                         (*(*view.memo).add(slot as usize)).row = rid;
                         Ok(())
                     };
                     let (mut rem, mut cur_has_winner) = (slots, false);
                     let forward = 1;
                     while !rem.is_empty() {
-                        if star_lazy::next_slot(PgRef::from_raw(lz.cast()), 1, forward)? == 0 {
+                        if star_lazy::next_slot(lazy, 1, forward)? == 0 {
                             break;
                         }
                         let kd = executor::slot_value(lz_slot, (spec.key_attnum[lk] as u64) as i64)?;
@@ -368,11 +360,11 @@ pub unsafe fn lazy_probe(
                             if ck >= kv {
                                 break;
                             }
-                            finish_slot(s, if cur_has_winner { best_slot } else { ptr::null_mut() })?;
+                            finish_slot(s, if cur_has_winner { best_slot.as_ptr() } else { ptr::null_mut() })?;
                             rem = rest;
                             cur_has_winner = false;
-                            if !best_slot.is_null() {
-                                let _ = crate::plan::host::pg::clear_tuple(best_slot)?;
+                            if !best_slot.is_none() {
+                                let _ = crate::plan::host::pg::clear_tuple(best_slot.as_ptr())?;
                             }
                         }
                         let Some((&cur_slot, rest)) = rem.split_first() else {
@@ -382,30 +374,22 @@ pub unsafe fn lazy_probe(
                         if ck > kv {
                             continue;
                         }
-                        if !qual.is_null() {
-                            let _ = executor::reset_expression_context(econtext)?;
-                            if crate::plan::host::pg::exec_qual(qual, econtext, ptr::null_mut())? == 0 {
+                        if !qual.is_none() {
+                            let _ = executor::reset_expression_context(econtext.as_ptr())?;
+                            if crate::plan::host::pg::exec_qual(qual.as_ptr(), econtext.as_ptr(), ptr::null_mut())? == 0
+                            {
                                 continue;
                             }
                         }
                         if spec.ntb == 0 {
-                            finish_slot(cur_slot, lz_slot)?;
+                            finish_slot(cur_slot, lz_slot.as_ptr())?;
                             rem = rest;
-                        } else if !cur_has_winner
-                            || slot_better(
-                                PgRef::from_raw(lz.cast()),
-                                spec,
-                                PgRef::from_raw(lz_slot),
-                                PgRef::from_raw(best_slot),
-                            )?
-                        {
-                            let _ = crate::plan::host::pg::copy_slot(best_slot, lz_slot)?;
-                            let _ = star_lazy::save_tid(PgRef::from_raw(lz.cast()))?;
+                        } else if keep_winner(!cur_has_winner)? {
                             cur_has_winner = true;
                         }
                     }
                     for &s in rem {
-                        finish_slot(s, if cur_has_winner { best_slot } else { ptr::null_mut() })?;
+                        finish_slot(s, if cur_has_winner { best_slot.as_ptr() } else { ptr::null_mut() })?;
                         cur_has_winner = false;
                     }
                     u = end_excl;
@@ -416,45 +400,29 @@ pub unsafe fn lazy_probe(
                         equality_key(&mut skeys[pos], pos, k, &keys)?;
                     }
                     let _ = star_lazy::rescan(
-                        PgRef::from_raw(lz.cast()),
+                        lazy,
                         PgRef::from_raw(skeys.as_mut_ptr().cast()),
                         (spec.nconst + spec.nkeys) as u64,
                         0,
                     )?;
                     let mut winner = ptr::null_mut::<PgNode>();
-                    while star_lazy::next_slot(PgRef::from_raw(lz.cast()), 0, spec.dir as u32 as u64)? != 0 {
-                        if !qual.is_null() {
-                            let _ = executor::reset_expression_context(econtext)?;
-                            if crate::plan::host::pg::exec_qual(qual, econtext, ptr::null_mut())? == 0 {
+                    while star_lazy::next_slot(lazy, 0, spec.dir as u32 as u64)? != 0 {
+                        if !qual.is_none() {
+                            let _ = executor::reset_expression_context(econtext.as_ptr())?;
+                            if crate::plan::host::pg::exec_qual(qual.as_ptr(), econtext.as_ptr(), ptr::null_mut())? == 0
+                            {
                                 continue;
                             }
                         }
                         if spec.ntb == 0 {
-                            winner = lz_slot.cast();
+                            winner = lz_slot.as_ptr().cast();
                             break;
                         }
-                        if winner.is_null()
-                            || slot_better(
-                                PgRef::from_raw(lz.cast()),
-                                spec,
-                                PgRef::from_raw(lz_slot),
-                                PgRef::from_raw(best_slot),
-                            )?
-                        {
-                            let _ = crate::plan::host::pg::copy_slot(best_slot, lz_slot)?;
-                            let _ = star_lazy::save_tid(PgRef::from_raw(lz.cast()))?;
-                            winner = best_slot.cast();
+                        if keep_winner(winner.is_null())? {
+                            winner = best_slot.as_ptr().cast();
                         }
                     }
-                    let rid = finish_winner(
-                        &view,
-                        PgRef::from_raw(lz.cast()),
-                        pay_att,
-                        d,
-                        hash,
-                        &keys,
-                        PgRef::from_raw(winner.cast()),
-                    )?;
+                    let rid = finish_winner(&view, lazy, pay_att, d, hash, &keys, PgRef::from_raw(winner.cast()))?;
                     (*(*view.memo).add(slot as usize)).row = rid;
                     u += 1;
                 }
@@ -477,15 +445,15 @@ pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
         let fq = unsafe { ptr::read_unaligned(f_u64.cast::<u64>().add(2)) };
         while star_leaves::scan_next_row(scan, slot)? != 0 {
             let _ = crate::plan::host::pg::ast_check_stack()?;
-            let _ = executor::reset_expression_context(ec)?;
-            let _ = crate::plan::host::pg::copy_slot(row, slot)?;
-            if crate::plan::host::pg::exec_qual(crate::pg::node_ptr(fq), ec, ptr::null_mut())? != 0 {
+            let _ = executor::reset_expression_context(ec.as_ptr())?;
+            let _ = crate::plan::host::pg::copy_slot(row.as_ptr(), slot.as_ptr())?;
+            if crate::plan::host::pg::exec_qual(crate::pg::node_ptr(fq), ec.as_ptr(), ptr::null_mut())? != 0 {
                 break;
             }
         }
-        let _ = star_leaves::scan_end(f_u64, scan)?;
-        let _ = crate::plan::host::pg::drop_slot(row)?;
-        let _ = crate::plan::host::pg::drop_slot(slot)?;
+        let _ = star_leaves::scan_end(unsafe { PgRef::from_raw(f_u64) }, scan)?;
+        let _ = crate::plan::host::pg::drop_slot(row.as_ptr())?;
+        let _ = crate::plan::host::pg::drop_slot(slot.as_ptr())?;
         let _ = unsafe { executor::free_expression_context(ec) }?;
     }
     Ok(SSO_EMPTY)

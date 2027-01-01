@@ -23,10 +23,6 @@ pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>
     out
 }
 #[inline]
-pub unsafe fn s1_pg_ptr(f: impl FnOnce() -> Result<*mut PgNode, SiftError>) -> *mut PgNode {
-    unsafe { s1_pg_call(ptr::null_mut(), f) }
-}
-#[inline]
 pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     static VARS: std::sync::OnceLock<(u32, u32, u32)> = std::sync::OnceLock::new();
     if let Some(&v) = VARS.get() {
@@ -57,10 +53,10 @@ pub fn pg_make_op(PgMakeOpArgs { opno, restype, l, r, collid, name, lt, rt }: Pg
     Ok(ast::make_operator(
         u64::from(opno),
         u64::from(restype),
-        l,
-        crate::pg::node_ptr(r),
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(l) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(r)) },
         u64::from(collid),
-        nptr.cast(),
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr.cast()) },
         i64::from(lt),
         i64::from(rt),
     )?)
@@ -94,7 +90,7 @@ pub fn pg_make_const(
         u64::from(ty),
         val,
         u64::from(isnull),
-        crate::pg::node_ptr(u64::from(byval)),
+        byval,
         u64::from(collid),
         u64::from(num_from_i64),
         i64::from(typmod),

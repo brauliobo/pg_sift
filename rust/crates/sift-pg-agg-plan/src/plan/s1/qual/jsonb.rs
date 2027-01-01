@@ -1,297 +1,239 @@
 #![cfg(feature = "host-pg")]
 use super::*;
 use crate::pg::NodeOpt;
+use crate::plan::abi::rewrite::CSiftAggRel;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length};
 use crate::plan::host::inlines::pack;
-use crate::plan::host::{inspect, pg, snapshot};
+use crate::plan::host::{inspect, operations, pg, snapshot};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
-pub fn set_op(a0: *mut PgNode, a1: u64) -> Result<(), SiftError> {
-    fd_set(a0, FD_OPEXPR_OPNO, a1);
-    fd_set(a0, FD_OPEXPR_OPFUNCID, 0);
-    let _ = pg::ast_set_op(a0)?;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+pub fn set_op(a0: NodeOpt<'_>, a1: u64) -> Result<(), SiftError> {
+    fd_set(a0.as_ptr(), FD_OPEXPR_OPNO, a1);
+    fd_set(a0.as_ptr(), FD_OPEXPR_OPFUNCID, 0);
+    let _ = pg::ast_set_op(a0.as_ptr())?;
     Ok(())
 }
-pub fn set_opexpr_args(a0: u64, a1: *mut PgNode) -> Result<u64, SiftError> {
-    fd_set_ptr(u2p(a0), FD_OPEXPR_ARGS, a1);
+pub fn set_opexpr_args(a0: u64, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
+    fd_set_ptr(u2p(a0), FD_OPEXPR_ARGS, a1.as_ptr());
     Ok(a0)
 }
-pub fn features(rel: *const PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let rid = fd_get(rel, FD_SIFTAGGREL_RELID);
-        let tbl = fd_ptr(rel, FD_SIFTAGGREL_TABLE);
-        let cr = fd_ptr(rel, FD_SIFTAGGREL_COLREL);
-        let ops = fd_ptr(rel, FD_SIFTAGGREL_OPS);
-        let jb = fd_ptr(ops, FD_SIFTSTOREOPS_JSONB);
-        let features = inspect::features(ops);
-        let g6 = snapshot::path_settings();
-        let ncr = (g6.flags >> 6) & 1;
-        out[1] = u64::from(!jb.is_null());
-        out[2] = u64::from((features.json & (1 << 15)) != 0 || (!jb.is_null() && (features.json & 2) != 0));
-        out[3] = if !tbl.is_null() { fd_get(tbl, FD_SIFTSTORESCHEMA_LEAVES) } else { fd_get(cr, FD_SIFTCOLREL_SCHEMA) };
-        (rid & 0xFFFF_FFFF) | (u64::from(!tbl.is_null()) << 32) | (ncr << 33)
-    };
-    Ok((out[0], out[1], out[2], out[3]))
+pub fn features(rel: Option<&CSiftAggRel>) -> Result<(u64, u64, u64, u64), SiftError> {
+    let native = (snapshot::path_settings().flags >> 6) & 1;
+    let Some(rel) = rel else { return Ok((native << 33, 0, 0, 0)) };
+    let ops = rel.ops.cast();
+    let table = rel.table.cast::<PgNode>();
+    let col = rel.colrel.cast::<PgNode>();
+    let jsonb = !fd_ptr(ops, FD_SIFTSTOREOPS_JSONB).is_null();
+    let flags = inspect::features(ops).json;
+    let schema =
+        if table.is_null() { fd_get(col, FD_SIFTCOLREL_SCHEMA) } else { fd_get(table, FD_SIFTSTORESCHEMA_LEAVES) };
+    let id = u64::from(rel.relid);
+    Ok((
+        id | (u64::from(!table.is_null()) << 32) | (native << 33),
+        u64::from(jsonb),
+        u64::from(flags & (1 << 15) != 0 || (jsonb && flags & 2 != 0)),
+        schema,
+    ))
 }
-pub fn json_literal(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    let value: Result<u64, SiftError> = {
-        let mut lit = ApLit { kind: 0, b: false, num: ptr::null_mut(), s: ptr::null(), len: 0 };
-        let ap = pg::json_literal(a0, (&raw mut lit).cast())?;
-        if ap == 0 {
-            return {
-                out[0] = (-1i64) as u64;
-                Ok((out[0], out[1], out[2], out[3]))
-            };
-        }
-        match lit.kind {
-            b'z' => Ok(0),
-            b's' => {
-                out[2] = crate::pg::p2u(lit.s);
-                out[3] = lit.len as u32 as u64;
-                Ok(1)
-            }
-            b'b' => {
-                out[2] = u64::from(lit.b);
-                Ok(2)
-            }
-            b'n' => {
-                let na = pg::exact_integer(lit.num.cast())?;
-                out[1..3].copy_from_slice(&[na.exact, na.integer as u64]);
-                Ok(3)
-            }
-            _ => Ok((-1i64) as u64),
-        }
-    };
-    out[0] = value?;
-    Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn json_path_leaf(rel: *const PgNode, a1: u64, a2: u64, i1: i64) -> Result<(u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    out[0] = {
-        pack!(ap, p = [rel.cast_mut(), u2p(a1)], u[1] = [a2], i = [i1]);
-        let r = op_d(8, ap)?;
-        out[1..3].copy_from_slice(&[r.value, r.flags]);
-        r.action
-    };
-    Ok((out[0], out[1], out[2]))
-}
-pub fn json_iter(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    unsafe {
-        let it_a = pg::json_iter(a0)?;
-        let nx = pg::json_next(it_a, core::ptr::null_mut(), 1)?;
-        let cnt = core::ptr::read_unaligned(a0.cast::<u32>()) & 0x0FFF_FFFF;
-        if cnt != 0 && nx.token == 6 {
-            *a1.cast::<*mut PgNode>() = nx.iterator;
-            Ok(1)
-        } else {
-            Ok(0)
-        }
+pub fn json_literal(value: &mut [u64; 8]) -> Result<(u64, u64, u64, u64), SiftError> {
+    let mut lit = ApLit { kind: 0, b: false, num: ptr::null_mut(), s: ptr::null(), len: 0 };
+    if pg::json_literal(value.as_mut_ptr().cast(), (&raw mut lit).cast())? == 0 {
+        return Ok((u64::MAX, 0, 0, 0));
     }
+    Ok(match lit.kind {
+        b'z' => (0, 0, 0, 0),
+        b's' => (1, 0, crate::pg::p2u(lit.s), lit.len as u32 as u64),
+        b'b' => (2, 0, u64::from(lit.b), 0),
+        b'n' => {
+            let na = pg::exact_integer(lit.num.cast())?;
+            (3, na.exact, na.integer as u64, 0)
+        }
+        _ => (u64::MAX, 0, 0, 0),
+    })
 }
-pub fn json_next(a0: *mut PgNode, a1: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    unsafe {
-        let mut out = [0u64; 4];
-
-        out[0] = {
-            let it = *a0.cast::<*mut PgNode>();
-            let ka = pg::json_next(it, core::ptr::null_mut(), 1)?;
-            if ka.token != 1 {
-                *a0.cast::<*mut PgNode>() = ka.iterator;
-                return {
-                    out[0] = 0;
-                    Ok((out[0], out[1], out[2], out[3]))
-                };
-            }
-            let (ks, klen) = (ka.data, ka.len);
-            let va = pg::json_next(ka.iterator, a1, 1)?;
-            *a0.cast::<*mut PgNode>() = va.iterator;
-            out[1..3].copy_from_slice(&[(ks) as usize as u64, klen as u32 as u64]);
-            out[3] = if va.kind == 18 { if (va.flags & 1) != 0 { (va.data) as usize as u64 } else { 1 } } else { 0 };
+pub fn json_path_leaf(rel: Option<&CSiftAggRel>, a1: u64, a2: u64, i1: i64) -> Result<(u64, u64, u64), SiftError> {
+    let mut ap = operations::ApStarPlan::default();
+    pack!(
+        ap,
+        p = [rel.map_or(ptr::null_mut(), |r| core::ptr::from_ref(r).cast_mut().cast()), u2p(a1)],
+        u[1] = [a2],
+        i = [i1]
+    );
+    let r = op_d(8, ap)?;
+    Ok((r.action, r.value, r.flags))
+}
+#[derive(Debug)]
+pub struct JsonMembers<'pg> {
+    iterator: NodeOpt<'pg>,
+}
+impl<'pg> JsonMembers<'pg> {
+    pub fn open(object: NodeOpt<'pg>) -> Result<Option<Self>, SiftError> {
+        let it = pg::json_iter(object.as_ptr())?;
+        let start = pg::json_next(it, ptr::null_mut(), 1)?;
+        let count = unsafe { object.as_ptr().cast::<u32>().read_unaligned() } & 0x0fff_ffff;
+        if count == 0 || start.token != 6 {
+            return Ok(None);
+        }
+        Ok(Some(Self { iterator: unsafe { PgRef::from_raw(start.iterator) } }))
+    }
+    pub fn next(&mut self, value: &mut [u64; 8]) -> Result<Option<(&'pg [u8], u64)>, SiftError> {
+        let key = pg::json_next(self.iterator.as_ptr(), ptr::null_mut(), 1)?;
+        if key.token != 1 {
+            return Ok(None);
+        }
+        let val = pg::json_next(key.iterator, value.as_mut_ptr().cast(), 1)?;
+        let bytes = unsafe {
+            self.iterator = PgRef::from_raw(val.iterator);
+            sift_pg_base::guard::opt_slice(key.data.cast(), key.len as u32 as usize)
+        };
+        let nested = if val.kind != 18 {
+            0
+        } else if val.flags & 1 != 0 {
+            crate::pg::p2u(val.data)
+        } else {
             1
         };
-        Ok((out[0], out[1], out[2], out[3]))
+        Ok(Some((bytes, nested)))
     }
 }
-pub fn json_root(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let ap = pg::json_root(read::const_value(crate::pg::planner_node(&a0)), None)?;
-        out[1..3].copy_from_slice(&[u64::from((ap.flags & 2) != 0), ap.count as u64]);
-        (ap.root) as usize as u64
-    };
-    Ok((out[0], out[1], out[2]))
+pub fn json_root(node: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
+    let ap = pg::json_root(read::const_value(crate::pg::planner_node(&node.as_ptr())), None)?;
+    Ok((crate::pg::p2u(ap.root), u64::from(ap.flags & 2 != 0), ap.count as u64))
 }
 pub fn jsonb_json_root(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     let ap = pg::json_root(read::const_value(crate::pg::planner_node(&a0.as_ptr().cast())), a1)?;
     Ok(u64::from((ap.flags & 8) != 0))
 }
-pub fn path_vars(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let vars = if !a2.is_null() {
-            let va = pg::path_vars(a2)?;
-            if va.ok == 0 {
-                return {
-                    out[0] = 0;
-                    Ok((out[0], out[1]))
-                };
-            }
-            va.vars
-        } else {
-            ptr::null_mut()
-        };
-        let jp = pg::json_path(read::const_value(crate::pg::planner_node(&a0)))?;
-        if (jp.header & 0x8000_0000) != 0 {
-            return {
-                out[0] = 0;
-                Ok((out[0], out[1]))
-            };
+pub fn path_vars<'pg>(
+    node: NodeOpt<'pg>,
+    item: &mut [u64; 12],
+    arg: NodeOpt<'pg>,
+) -> Result<Option<NodeOpt<'pg>>, SiftError> {
+    let vars = if let Some(arg) = arg {
+        let va = pg::path_vars(arg.as_ptr())?;
+        if va.ok == 0 {
+            return Ok(None);
         }
-        pg::path_init(jp.path, a1)?;
-        out[1] = (vars) as usize as u64;
-        1
+        unsafe { PgRef::from_raw(va.vars) }
+    } else {
+        None
     };
-    Ok((out[0], out[1]))
+    let jp = pg::json_path(read::const_value(crate::pg::planner_node(&node.as_ptr())))?;
+    if jp.header & 0x8000_0000 != 0 {
+        return Ok(None);
+    }
+    pg::path_init(jp.path, item.as_mut_ptr().cast())?;
+    Ok(Some(vars))
 }
-pub fn path_next(a0: *mut PgNode, a1: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
-    unsafe {
-        let mut out = [0u64; 4];
-
-        let value: Result<u64, SiftError> = {
-            let na = pg::path_next(a0, a1)?;
-            if na.found == 0 {
-                return {
-                    out[0] = 0;
-                    Ok((out[0], out[1], out[2]))
-                };
-            }
-            if na.kind == 2 {
-                let sa = pg::path_string(a1)?;
-                out[1..3].copy_from_slice(&[(sa.data) as usize as u64, sa.len as u32 as u64]);
-                let sz = pg::json_sizes()?;
-                sift_pg_base::guard::copy_opt(a1.cast::<u8>(), a0.cast::<u8>(), sz.item as usize);
-                Ok(1)
-            } else {
-                let hn = pg::path_has_next(a1)?;
-                Ok(if na.current != 1 && na.kind == 4 && hn == 0 { 2 } else { 0 })
-            }
-        };
-        out[0] = value?;
-        Ok((out[0], out[1], out[2]))
+pub fn path_next(item: &mut [u64; 12], next: &mut [u64; 12]) -> Result<(u64, u64, u64), SiftError> {
+    let step = pg::path_next(item.as_mut_ptr().cast(), next.as_mut_ptr().cast())?;
+    if step.found == 0 {
+        return Ok((0, 0, 0));
+    }
+    if step.kind == 2 {
+        let key = pg::path_string(next.as_mut_ptr().cast())?;
+        *item = *next;
+        return Ok((1, crate::pg::p2u(key.data), key.len as u32 as u64));
+    }
+    let last = pg::path_has_next(next.as_mut_ptr().cast())? == 0;
+    Ok((if step.current != 1 && step.kind == 4 && last { 2 } else { 0 }, 0, 0))
+}
+pub fn path_arg(item: &mut [u64; 12], a1: NodeOpt<'_>, o: &mut [u64; 8]) -> Result<u64, SiftError> {
+    let mut cmp = [0u64; 16];
+    let mut lhs = [0u64; 16];
+    let mut rhs = [0u64; 16];
+    let ga = pg::path_arg(item.as_mut_ptr().cast(), cmp.as_mut_ptr().cast())?;
+    let is_eq = ga == 9;
+    let is_ne = ga == 10;
+    if !is_eq && !is_ne {
+        return Ok(0);
+    }
+    let lr = pg::path_args(cmp.as_mut_ptr().cast(), lhs.as_mut_ptr().cast(), rhs.as_mut_ptr().cast())?;
+    let mut lit = ApLit { kind: 0, b: false, num: ptr::null_mut(), s: ptr::null(), len: 0 };
+    let try_side = |cur: *mut PgNode, cur_code: i64, val: *mut PgNode, lit: &mut ApLit| -> Result<bool, SiftError> {
+        if cur_code != 8 {
+            return Ok(false);
+        }
+        let hn = pg::path_has_next(cur)?;
+        if hn != 0 {
+            return Ok(false);
+        }
+        let la = pg::path_literal(val, a1.as_ptr(), core::ptr::from_mut(lit).cast())?;
+        Ok(la != 0)
+    };
+    if !try_side(lhs.as_mut_ptr().cast(), lr.lhs, rhs.as_mut_ptr().cast(), &mut lit)?
+        && !try_side(rhs.as_mut_ptr().cast(), lr.rhs, lhs.as_mut_ptr().cast(), &mut lit)?
+    {
+        return Ok(0);
+    }
+    o[1] = u64::from(is_ne);
+    o[2] = u64::from(lit.kind);
+    if lit.kind == b'n' {
+        let na = pg::exact_integer(lit.num.cast())?;
+        o[3] = na.exact;
+        o[4] = na.integer as u64;
+    } else {
+        o[3] = 0;
+        o[4] = 0;
+    }
+    o[5] = if lit.kind == b's' { crate::pg::p2u(lit.s) } else { 0 };
+    o[6] = if lit.kind == b's' { lit.len as u32 as u64 } else { 0 };
+    o[7] = u64::from(lit.b);
+    Ok(1)
+}
+pub fn is_not(a0: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
+    if pg::ast_is_not(a0.as_ptr()) != 0 {
+        Ok(unsafe { PgRef::from_raw(pg::ast_not_arg(a0.as_ptr())) })
+    } else {
+        Ok(None)
     }
 }
-pub fn path_arg(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<u64, SiftError> {
-    unsafe {
-        let mut out = [0u64; 4];
-
-        out[0] = {
-            let mut cmp = [0u64; 16];
-            let mut lhs = [0u64; 16];
-            let mut rhs = [0u64; 16];
-            let ga = pg::path_arg(a0, cmp.as_mut_ptr().cast())?;
-            let is_eq = ga == 9;
-            let is_ne = ga == 10;
-            if !is_eq && !is_ne {
-                return {
-                    out[0] = 0;
-                    Ok(out[0])
-                };
-            }
-            let lr = pg::path_args(cmp.as_mut_ptr().cast(), lhs.as_mut_ptr().cast(), rhs.as_mut_ptr().cast())?;
-            let mut lit = ApLit { kind: 0, b: false, num: ptr::null_mut(), s: ptr::null(), len: 0 };
-            let try_side =
-                |cur: *mut PgNode, cur_code: i64, val: *mut PgNode, lit: &mut ApLit| -> Result<bool, SiftError> {
-                    if cur_code != 8 {
-                        return Ok(false);
-                    }
-                    let hn = pg::path_has_next(cur)?;
-                    if hn != 0 {
-                        return Ok(false);
-                    }
-                    let la = pg::path_literal(val, a1, core::ptr::from_mut(lit).cast())?;
-                    Ok(la != 0)
-                };
-            if !try_side(lhs.as_mut_ptr().cast(), lr.lhs, rhs.as_mut_ptr().cast(), &mut lit)?
-                && !try_side(rhs.as_mut_ptr().cast(), lr.rhs, lhs.as_mut_ptr().cast(), &mut lit)?
-            {
-                return {
-                    out[0] = 0;
-                    Ok(out[0])
-                };
-            }
-            let o = {
-                let ptr: *mut u64 = a2.cast();
-                crate::guard::opt_slice_mut(ptr, 8)
-            };
-            o[1] = u64::from(is_ne);
-            o[2] = u64::from(lit.kind);
-            if lit.kind == b'n' {
-                let na = pg::exact_integer(lit.num.cast())?;
-                o[3] = na.exact;
-                o[4] = na.integer as u64;
-            } else {
-                o[3] = 0;
-                o[4] = 0;
-            }
-            o[5] = if lit.kind == b's' { crate::pg::p2u(lit.s) } else { 0 };
-            o[6] = if lit.kind == b's' { lit.len as u32 as u64 } else { 0 };
-            o[7] = u64::from(lit.b);
-            1
-        };
-        Ok(out[0])
-    }
+pub fn lookup_operator<'pg>(
+    memory: McxtRef<'pg>,
+    a0: NodeOpt<'_>,
+    a1: NodeOpt<'_>,
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let oa = pg::lookup_operator(3802, 25, 1, c"->".as_ptr() as *mut PgNode)?;
+        let result: *mut PgNode = pg::make_op(oa, 3802, 0, a0.as_ptr(), a1.as_ptr(), 0, 0, 0)?;
+        unsafe { sift_pg_base::pg::planner::live(result) }
+    })
 }
-pub fn is_not(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if pg::ast_is_not(a0) != 0 { Ok(pg::ast_not_arg(a0)) } else { Ok(core::ptr::null_mut()) }
-}
-pub fn lookup_operator(a0: *mut PgNode, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let oa = pg::lookup_operator(3802, 25, 1, c"->".as_ptr() as *mut PgNode)?;
-    pg::make_op(oa, 3802, 0, a0, a1, 0, 0, 0)
-}
-pub fn jsonb_list_ptr(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let tag = node_tags(a0, false).1;
+pub fn jsonb_list_ptr(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let tag = node_tags(a0.as_ptr(), false).1;
     if tag == 33 {
-        Ok(fd_get(a0, FD_COERCEVIAIO_ARG))
+        Ok(fd_get(a0.as_ptr(), FD_COERCEVIAIO_ARG))
     } else if tag == 10 {
-        let ff = fd_get(a0, FD_FUNCEXPR_FUNCFORMAT);
-        let args = fd_ptr(a0, FD_FUNCEXPR_ARGS);
+        let ff = fd_get(a0.as_ptr(), FD_FUNCEXPR_FUNCFORMAT);
+        let args = fd_ptr(a0.as_ptr(), FD_FUNCEXPR_ARGS);
         if ff != 0 && list_length(args.cast()) == 1 { Ok((list_ptr(args.cast(), 0)) as usize as u64) } else { Ok(0) }
     } else {
         Ok(0)
     }
 }
-pub fn placeholdervar_phnullingrels_fields(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if node_tags(a0, false).1 == 21 && field_pointer(a0, FD_PLACEHOLDERVAR_PHNULLINGRELS).is_null() {
-        Ok(fd_ptr(a0, FD_PLACEHOLDERVAR_PHEXPR))
+pub fn placeholdervar_phnullingrels_fields(a0: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
+    if node_tags(a0.as_ptr(), false).1 == 21 && field_pointer(a0.as_ptr(), FD_PLACEHOLDERVAR_PHNULLINGRELS).is_null() {
+        Ok(unsafe { PgRef::from_raw(fd_ptr(a0.as_ptr(), FD_PLACEHOLDERVAR_PHEXPR)) })
     } else {
-        Ok(core::ptr::null_mut())
+        Ok(None)
     }
 }
-pub fn string_value(a0: *mut PgNode, a1: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let mut out = [core::ptr::null_mut(); 4];
-
-    out[0] = {
-        let ks = inspect::string_value(a1);
-        let ap = pg::json_find(a0, ks)?;
-        out[1] = ap.size;
-        ap.value.cast()
-    };
-    Ok((out[0].cast(), out[1].cast()))
+pub fn string_value<'pg>(
+    payload: &'pg [u8],
+    key: PgRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<Option<&'pg [u8]>, SiftError> {
+    let ks = inspect::string_value(key.as_ptr().cast());
+    let ap = pg::json_find(payload.as_ptr().cast_mut().cast(), ks)?;
+    Ok((!ap.value.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(ap.value.cast(), ap.size as usize) }))
 }
-pub fn jsonb_string_value(a0: *mut PgNode) -> Result<u64, SiftError> {
+pub fn jsonb_string_value(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
         out[0] = {
-            let s = inspect::string_value(a0);
+            let s = inspect::string_value(a0.as_ptr());
             let len = if s.is_null() { 0 } else { CStr::from_ptr(s.cast()).to_bytes().len() };
             out[1] = len as u64;
             (s) as usize as u64
@@ -300,24 +242,24 @@ pub fn jsonb_string_value(a0: *mut PgNode) -> Result<u64, SiftError> {
     }
 }
 pub fn append_json_scan_key(
-    a0: *mut PgNode,
+    a0: NodeOpt<'_>,
     a1: u64,
     a2: u64,
     a3: NodeOpt<'_>,
-    a4: *mut PgNode,
+    a4: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [a0, a3.as_ptr(), a4].map(|p| p.cast::<c_void>()), u[1] = [a1, a2]);
+    let mut ap = operations::ApStarPlan::default();
+    pack!(ap, p = [a0.as_ptr(), a3.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()), u[1] = [a1, a2]);
     let _ = op_d(9, ap)?;
     Ok(())
 }
-pub fn aggrel_relid_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn aggrel_relid_fields(rel: &CSiftAggRel) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<*mut PgNode, SiftError> = {
-        let tbl = fd_ptr(a0.as_ptr(), FD_SIFTAGGREL_TABLE);
-        let idx = fd_ptr(a0.as_ptr(), FD_SIFTAGGREL_INDEX);
-        let cr = fd_ptr(a0.as_ptr(), FD_SIFTAGGREL_COLREL);
+        let tbl = rel.table.cast_mut().cast::<PgNode>();
+        let idx = rel.index.cast_mut().cast::<PgNode>();
+        let cr = rel.colrel.cast_mut().cast::<PgNode>();
         if !tbl.is_null() {
             let natts = fd_get(tbl, FD_SIFTSTORESCHEMA_NATTS);
             let anl = fd_ptr(tbl, FD_SIFTSTORESCHEMA_ATT_NLEAVES);
@@ -333,17 +275,20 @@ pub fn aggrel_relid_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), Sift
     out[0] = value? as usize as u64;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn duplicate_n(a0: *const PgNode, a1: u64) -> Result<*mut PgNode, SiftError> {
-    let s = pg::duplicate_n(a0, a1)?;
-    pg::make_string(s, 0)
+pub fn duplicate_n<'pg>(memory: McxtRef<'pg>, bytes: &[u8]) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let s = pg::duplicate_n(bytes.as_ptr().cast(), bytes.len() as u64)?;
+        let result: *mut PgNode = pg::make_string(s, 0)?;
+        unsafe { sift_pg_base::pg::planner::live(result) }
+    })
 }
-pub fn text_cstring(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
+pub fn text_cstring(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
         let value: Result<u64, SiftError> = {
-            let ct = fd_get(a0, FD_CONST_CONSTTYPE);
-            let cv = fd_get(a0, FD_CONST_CONSTVALUE);
+            let ct = fd_get(a0.as_ptr(), FD_CONST_CONSTTYPE);
+            let cv = fd_get(a0.as_ptr(), FD_CONST_CONSTVALUE);
             if ct == 25 {
                 let raw = crate::pg::u64_const::<u8>(cv);
                 if !raw.is_null() {
@@ -391,21 +336,21 @@ pub fn operator_info(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a0)?;
     Ok(ap.function)
 }
-pub fn subscriptingref_refexpr_fields(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn subscriptingref_refexpr_fields(a0: NodeOpt<'_>) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
     let value: Result<u64, SiftError> = {
-        let tag = node_tags(a0, false).1;
+        let tag = node_tags(a0.as_ptr(), false).1;
         if tag == 37 {
-            let re = fd_get(a0, FD_SUBSCRIPTINGREF_REFEXPR);
-            let ui = fd_get(a0, FD_SUBSCRIPTINGREF_REFUPPERINDEXPR);
-            let ae = fd_ptr(a0, FD_SUBSCRIPTINGREF_REFASSGNEXPR);
-            let li = fd_ptr(a0, FD_SUBSCRIPTINGREF_REFLOWERINDEXPR);
-            let ct = fd_get(a0, FD_SUBSCRIPTINGREF_REFCONTAINERTYPE);
+            let re = fd_get(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFEXPR);
+            let ui = fd_get(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFUPPERINDEXPR);
+            let ae = fd_ptr(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFASSGNEXPR);
+            let li = fd_ptr(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFLOWERINDEXPR);
+            let ct = fd_get(a0.as_ptr(), FD_SUBSCRIPTINGREF_REFCONTAINERTYPE);
             out[1..4].copy_from_slice(&[re, ui, u64::from(!ae.is_null() || !li.is_null())]);
             Ok(ct | (1u64 << 32))
         } else if tag == 46 {
-            out[2] = fd_get(a0, FD_ARRAYEXPR_ELEMENTS);
+            out[2] = fd_get(a0.as_ptr(), FD_ARRAYEXPR_ELEMENTS);
             Ok(2u64 << 32)
         } else {
             Ok(0)
@@ -414,12 +359,12 @@ pub fn subscriptingref_refexpr_fields(a0: *mut PgNode) -> Result<(u64, u64, u64,
     out[0] = value?;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn const_value(a0: *mut PgNode, i1: i64) -> Result<(u64, u64, u64), SiftError> {
+pub fn const_value(a0: NodeOpt<'_>, i1: i64) -> Result<(u64, u64, u64), SiftError> {
     unsafe {
         let mut out = [0u64; 4];
 
         out[0] = {
-            let cv = read::const_value(crate::pg::planner_node(&a0));
+            let cv = read::const_value(crate::pg::planner_node(&a0.as_ptr()));
             let da = sift_pg_base::pg::planner::array_values(cv as usize)?;
             let n = i64::from(da.count);
             if i1 < 0 || i1 >= n {
@@ -447,21 +392,20 @@ pub fn const_value(a0: *mut PgNode, i1: i64) -> Result<(u64, u64, u64), SiftErro
 pub fn family_member() -> Result<u64, SiftError> {
     pg::family_member(1976, 20, 20, 3)
 }
-pub fn member(rel: *const PgNode, i1: i64) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        crate::plan::host::client::bitmap(field_pointer(rel, FD_SIFTAGGREL_NOTNULL).cast()).member((i1) as i32),
-    ))
+pub fn member(rel: Option<&CSiftAggRel>, i1: i64) -> Result<u64, SiftError> {
+    Ok(u64::from(rel.is_some_and(|r| crate::plan::host::client::bitmap(r.notnull.cast_mut().cast()).member(i1 as i32))))
 }
 pub fn subscriptingref_refcontainertype(a0: u64) -> Result<u64, SiftError> {
-    Ok(Ok::<u64, SiftError>(u64::from(
-        node_tags(u2p(a0), false).1 == 37 && fd_get(u2p(a0), FD_SUBSCRIPTINGREF_REFCONTAINERTYPE) == 3802,
-    ))?)
+    Ok(u64::from(node_tags(u2p(a0), false).1 == 37 && fd_get(u2p(a0), FD_SUBSCRIPTINGREF_REFCONTAINERTYPE) == 3802))
 }
 pub(crate) use pg::make_integer;
 pub fn coll_det(a0: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_coll_det(a0)?))
 }
 pub(crate) use pg::json_datum;
-pub fn text_with_len(a0: *mut PgNode, a1: u64) -> Result<*mut PgNode, SiftError> {
-    pg::text_with_len(a0, a1 as i64)
+pub fn text_with_len<'pg>(memory: McxtRef<'pg>, bytes: &[u8]) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let result: *mut PgNode = pg::text_with_len(bytes.as_ptr().cast_mut().cast(), bytes.len() as i64)?;
+        unsafe { sift_pg_base::pg::planner::live(result) }
+    })
 }

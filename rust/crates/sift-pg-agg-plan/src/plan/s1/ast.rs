@@ -12,12 +12,12 @@ use crate::plan::host::inlines::{copy_string, new_node, pack};
 use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
 use crate::plan::tail::rows_out::placeholder_strip_strict;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
 }
@@ -30,63 +30,31 @@ pub fn make_null_test(a0: u64, a1: u64, fl: i64) -> Result<u64, SiftError> {
         { (10, FD_BOOLEANTEST_ARG, FD_BOOLEANTEST_BOOLTESTTYPE, FD_BOOLEANTEST_LOCATION, fl) };
     new_node(tag, [(arg, a0), (kind, a1), (location, offset as u64)]).map(|node| (node) as usize as u64)
 }
-pub fn make_case(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<*mut PgNode, SiftError> {
-    let n = new_node(
-        11,
-        [(FD_CASEEXPR_CASETYPE, a0), (FD_CASEEXPR_CASECOLLID, a1), (FD_CASEEXPR_ARGS, a2), (FD_CASEEXPR_DEFRESULT, a3)],
-    )?;
-    fd_set(n, FD_CASEEXPR_ARG, a4);
-    fd_set(n, FD_CASEEXPR_LOCATION, (-1i64) as u64);
-    Ok(n)
+pub fn make_case<'pg>(
+    memory: McxtRef<'pg>,
+    a0: u64,
+    a1: u64,
+    a2: u64,
+    a3: u64,
+    a4: u64,
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let n = new_node(
+            11,
+            [
+                (FD_CASEEXPR_CASETYPE, a0),
+                (FD_CASEEXPR_CASECOLLID, a1),
+                (FD_CASEEXPR_ARGS, a2),
+                (FD_CASEEXPR_DEFRESULT, a3),
+            ],
+        )?;
+        fd_set(n, FD_CASEEXPR_ARG, a4);
+        fd_set(n, FD_CASEEXPR_LOCATION, (-1i64) as u64);
+        unsafe { sift_pg_base::pg::planner::live(n) }
+    })
 }
-pub fn copy_aggregate(a0: NodeOpt<'_>, a1: u64, a3: NodeOpt<'_>, fl: i64) -> Result<*mut PgNode, SiftError> {
-    let cp = pg::ast_copy(a0.as_ptr())?;
-    if a1 != 0 {
-        fd_set(cp, FD_AGGREF_AGGFNOID, a1);
-    }
-    fd_set(cp, FD_AGGREF_AGGSTAR, u64::from((fl & 1) != 0));
-    if (fl & 2) != 0 {
-        fd_set(cp, FD_AGGREF_AGGFILTER, 0);
-    }
-    if (fl & 4) != 0 {
-        fd_set_ptr(cp, FD_AGGREF_ARGS, ptr::null_mut::<PgNode>());
-        fd_set_ptr(cp, FD_AGGREF_AGGARGTYPES, ptr::null_mut::<PgNode>());
-    } else if (fl & 8) != 0 {
-        let args = crate::plan::host::inlines::sift_agg_arg_list(a3)?;
-        let ta = pg::expression_info(a3.as_ptr())?;
-        let atypes = pg::oid_list(ta.ty)?;
-        fd_set_ptr(cp, FD_AGGREF_ARGS, args.as_ptr());
-        fd_set_ptr(cp, FD_AGGREF_AGGARGTYPES, atypes);
-        fd_set(cp, FD_AGGREF_INPUTCOLLID, ta.collation);
-    } else if (fl & 16) != 0 {
-        let args = read::agg_args(planner_node(&cp)).cast::<c_void>();
-        let tle = list_node(args.cast(), 0).cast();
-        fd_set_ptr(tle, FD_TARGETENTRY_EXPR, a3.as_ptr());
-        let ta = pg::expression_info(a3.as_ptr())?;
-        let atypes = pg::oid_list(ta.ty)?;
-        fd_set_ptr(cp, FD_AGGREF_AGGARGTYPES, atypes);
-    } else if (fl & 32) != 0 {
-        let tle = pg::target_entry(a3.as_ptr(), 1, ptr::null_mut(), 0, 0)?;
-        let args = pg::list1(tle)?;
-        let atypes = pg::oid_list(23)?;
-        fd_set_ptr(cp, FD_AGGREF_ARGS, args);
-        fd_set_ptr(cp, FD_AGGREF_AGGARGTYPES, atypes);
-    } else if (fl & 128) != 0 {
-        let args = read::agg_args(planner_node(&cp)).cast::<c_void>();
-        let tle = list_node(args.cast(), 0).cast();
-        fd_set_ptr(tle, FD_TARGETENTRY_EXPR, a3.as_ptr());
-    }
-    if (fl & 64) != 0 {
-        fd_set(cp, FD_AGGREF_AGGTYPE, 20);
-        fd_set(cp, FD_AGGREF_AGGTRANSTYPE, 20);
-    }
-    let neg1 = (-1i64) as u64;
-    fd_set(cp, FD_AGGREF_AGGNO, neg1);
-    fd_set(cp, FD_AGGREF_AGGTRANSNO, neg1);
-    Ok(cp)
-}
-pub fn make_function(a0: u64, a1: u64, a2: *mut PgNode) -> Result<u64, SiftError> {
-    pg::make_func(a0, a1, a2, 0, 0, 0).map(|n| n as usize as u64)
+pub fn make_function(a0: u64, a1: u64, a2: NodeOpt<'_>) -> Result<u64, SiftError> {
+    pg::make_func(a0, a1, a2.as_ptr(), 0, 0, 0).map(|n| n as usize as u64)
 }
 pub fn type_native(a0: u64) -> Result<(u64, u64), SiftError> {
     let nat = u64::from(crate::plan::node::datum::type_native(a0 as u32)?);
@@ -96,45 +64,60 @@ pub fn type_layout(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::type_layout(a0 as u32)?;
     Ok(((ap.len as u16) as u64) | ((ap.byval & 1) << 16))
 }
-pub fn aggscoperoute_next_fields(a0: NodeOpt<'_>) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
+pub fn aggscoperoute_next_fields<'pg>(a0: NodeOpt<'pg>) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
     let nxt = fd_ptr(a0.as_ptr(), FD_SIFTAGGSCOPEROUTE_NEXT);
     let ks = fd_ptr(a0.as_ptr(), FD_SIFTAGGSCOPEROUTE_KEYS);
-    Ok((nxt, ks))
+    Ok(unsafe { (PgRef::from_raw(nxt), PgRef::from_raw(ks)) })
 }
-pub fn copy(a0: *mut PgNode, i0: i64) -> Result<*mut PgNode, SiftError> {
-    let v = pg::ast_copy(a0)?;
-    let ap = pg::type_base(read::var_type(v) as u32)?;
-    fd_set(v, FD_VAR_VARNO, 1);
-    fd_set(v, FD_VAR_VARNOSYN, 1);
-    fd_set(v, FD_VAR_VARATTNO, i0 as u64);
-    fd_set(v, FD_VAR_VARATTNOSYN, i0 as u64);
-    fd_set(v, FD_VAR_VARTYPE, ap);
-    Ok(v)
+pub fn copy<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, i0: i64) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let v = pg::ast_copy(a0.as_ptr())?;
+        let ap = pg::type_base(read::var_type(v) as u32)?;
+        fd_set(v, FD_VAR_VARNO, 1);
+        fd_set(v, FD_VAR_VARNOSYN, 1);
+        fd_set(v, FD_VAR_VARATTNO, i0 as u64);
+        fd_set(v, FD_VAR_VARATTNOSYN, i0 as u64);
+        fd_set(v, FD_VAR_VARTYPE, ap);
+        unsafe { sift_pg_base::pg::planner::live(v) }
+    })
 }
-pub fn ast_u2p(a0: NodeOpt<'_>, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-    let ok = u64::from(pg::resolve_column(a0.as_ptr(), a1, true, a2)?);
-    if ok != 0 {
-        out[1] = crate::plan::host::inlines::sift_agg_col_input_attno(a2) as u64;
+pub fn ast_u2p(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
+    if !pg::resolve_column(a0.as_ptr(), a1.as_ptr(), true, a2.as_ptr())? {
+        return Ok((0, 0));
     }
-    out[0] = ok;
-    Ok((out[0], out[1]))
+    Ok((1, crate::plan::host::inlines::sift_agg_col_input_attno(a2.as_ptr()) as u64))
 }
-pub fn append_int(a0: *mut PgNode, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<*mut PgNode, SiftError> {
-    let mut l = a0;
-    for x in [a1, a2, a3, a4, a5] {
-        l = pg::append_int(l, x as i32 as i64)?;
-    }
-    Ok(l)
+pub fn append_int<'pg>(
+    memory: McxtRef<'pg>,
+    a0: NodeOpt<'_>,
+    a1: u64,
+    a2: u64,
+    a3: u64,
+    a4: u64,
+    a5: u64,
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let mut l = a0.as_ptr();
+        for x in [a1, a2, a3, a4, a5] {
+            l = pg::append_int(l, x as i32 as i64)?;
+        }
+        unsafe { sift_pg_base::pg::planner::live(l) }
+    })
 }
 pub fn store_settings() -> Result<u64, SiftError> {
     let settings = snapshot::store_settings();
     Ok((settings.block_limits >> 16) & 0xFFFF)
 }
-pub fn copy_entry(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    let cp = pg::copy_entry(a0)?;
-    fd_set_ptr(cp, FD_TARGETENTRY_EXPR, a1.as_ptr());
-    Ok(cp)
+pub fn copy_entry<'pg>(
+    memory: McxtRef<'pg>,
+    a0: NodeOpt<'_>,
+    a1: NodeOpt<'_>,
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let cp = pg::copy_entry(a0)?;
+        fd_set_ptr(cp, FD_TARGETENTRY_EXPR, a1.as_ptr());
+        unsafe { sift_pg_base::pg::planner::live(cp) }
+    })
 }
 pub fn numeric_key(a0: u64, i0: i64) -> Result<(u64, u64), SiftError> {
     let ap = pg::numeric_key(a0, 0, i0)?;
@@ -144,9 +127,9 @@ pub fn single_item_list(a0: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = Ok(pg::list1(u2p(a0))?);
     Ok((value?) as usize as u64)
 }
-pub fn booleantest_arg_fields(a0: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let arg = fd_get(a0, FD_BOOLEANTEST_ARG);
-    let bt = fd_get(a0, FD_BOOLEANTEST_BOOLTESTTYPE);
+pub fn booleantest_arg_fields(a0: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
+    let arg = fd_get(a0.as_ptr(), FD_BOOLEANTEST_ARG);
+    let bt = fd_get(a0.as_ptr(), FD_BOOLEANTEST_BOOLTESTTYPE);
     Ok((bt, arg))
 }
 pub fn ast_append_int(a0: u64, a1: u64) -> Result<u64, SiftError> {
@@ -178,29 +161,18 @@ pub fn make_var(a0: u64, a1: u64, a2: u64, i0: i64, i1: i64) -> Result<u64, Sift
     Ok((value?) as usize as u64)
 }
 pub fn param_or_const_value(a0: u64, a1: u64, a2: u64, i0: i64) -> Result<(u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p = [a0, a1, a2].map(u2p), i = [i0]);
     let r = op_d(1, ap)?;
-    out[1..3].copy_from_slice(&[r.value, r.flags]);
-    out[0] = r.action;
-    Ok((out[0], out[1], out[2]))
+    Ok((r.action, r.value, r.flags))
 }
-pub fn free_list(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let _ = pg::free_list(a0)?;
+pub fn free_list(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let _ = pg::free_list(a0.as_ptr())?;
     Ok(0)
 }
 pub fn pg_layout() -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-    let layout = sift_pg_sys::pg_layout();
-    let iv_ov = u64::from(layout.inner_var as u32) | (u64::from(layout.outer_var as u32) << 32);
-    let idxv = u64::from(layout.index_var as u32);
-    let g3 = snapshot::planner_constants();
-    let utf8 = ((g3.encoding >> 16) & 1) != 0;
-    let maxl = (g3.encoding >> 24) & 0xFF;
-    out[1..3].copy_from_slice(&[iv_ov, idxv]);
-    out[0] = u64::from(utf8 || maxl == 1);
-    Ok(out[0])
+    let encoding = snapshot::planner_constants().encoding;
+    Ok(u64::from(encoding & (1 << 16) != 0 || (encoding >> 24) & 0xff == 1))
 }
 pub fn spec_column(
     spec: &sift_pg_agg_abi::agg::CSiftAggSpec,
@@ -219,68 +191,68 @@ pub fn spec_column(
     op_d(10, ap)?;
     Ok(col)
 }
-pub fn packed_bytes(a0: u64, a1: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    let value: Result<*mut PgNode, SiftError> = {
-        let ap = pg::packed_bytes(a0)?;
-        let len = ap.len as u32;
-        let dst = pg::context_alloc(a1, u64::from(len.max(1)))?;
-        if len > 0 {
-            unsafe { sift_pg_base::guard::copy_opt(ap.data.cast::<u8>(), dst.cast::<u8>(), len as usize) };
-        }
-        out[1] = u64::from(len);
-        Ok(dst)
-    };
-    out[0] = (value?) as usize as u64;
-    Ok((out[0], out[1]))
+pub fn packed_bytes(a0: u64, a1: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
+    let ap = pg::packed_bytes(a0)?;
+    let len = ap.len as u32;
+    let dst = pg::context_alloc(a1.as_ptr(), u64::from(len.max(1)))?;
+    if len > 0 {
+        unsafe { sift_pg_base::guard::copy_opt(ap.data.cast::<u8>(), dst.cast::<u8>(), len as usize) };
+    }
+    Ok((crate::pg::p2u(dst), u64::from(len)))
 }
-pub fn op_strategies(a0: u64) -> Result<*mut PgNode, SiftError> {
-    let ap = crate::plan::host::inlines::sift_op_strategies(a0)?;
-    Ok(ap)
+pub fn op_strategies<'pg>(memory: McxtRef<'pg>, a0: u64) -> Result<NodeOpt<'pg>, SiftError> {
+    memory.switch(|| {
+        let ap = crate::plan::host::inlines::sift_op_strategies(a0)?;
+        let result: *mut PgNode = ap;
+        Ok(unsafe { PgRef::from_raw(result) })
+    })
 }
 pub fn widen(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::widen(a0)?;
     Ok(ap.to_bits())
 }
-pub fn free(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode, a3: u64) -> Result<(), SiftError> {
-    let _ = pg::free(a0)?;
-    let _ = pg::free(a1)?;
-    if a2 != u2p(a3) {
-        let _ = pg::free(a2)?;
+pub fn free(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>, a3: u64) -> Result<(), SiftError> {
+    let _ = pg::free(a0.as_ptr())?;
+    let _ = pg::free(a1.as_ptr())?;
+    if a2.as_ptr() != u2p(a3) {
+        let _ = pg::free(a2.as_ptr())?;
     }
     Ok(())
 }
-pub fn make_or(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let value: Result<*mut PgNode, SiftError> = Ok(pg::ast_make_or(a0)?);
+pub fn make_or(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let value: Result<*mut PgNode, SiftError> = Ok(pg::ast_make_or(a0.as_ptr())?);
     Ok((value?) as usize as u64)
 }
-pub fn mutate_vars_state(a0: *mut PgNode, a2: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [a0], u[1] = [139, (a2) as usize as u64], i = [(-1_i64)]);
-    Ok(op_d(0, ap)?.plan.cast())
+pub fn mutate_vars_state<'pg>(
+    memory: McxtRef<'pg>,
+    a0: NodeOpt<'_>,
+    a2: NodeOpt<'_>,
+) -> Result<NodeOpt<'pg>, SiftError> {
+    memory.switch(|| {
+        let mut ap = crate::plan::host::operations::ApStarPlan::default();
+        pack!(ap, p = [a0.as_ptr()], u[1] = [139, (a2.as_ptr()) as usize as u64], i = [(-1_i64)]);
+        let result: *mut PgNode = op_d(0, ap)?.plan.cast();
+        Ok(unsafe { PgRef::from_raw(result) })
+    })
 }
-pub fn bms_free(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let _ = pg::bms_free(a0)?;
+pub fn bms_free(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let _ = pg::bms_free(a0.as_ptr())?;
     Ok(0)
 }
-pub(crate) fn subplan_paramids(node: *mut PgNode) -> sift_pg_base::pg::ast::PgListIntIter {
-    crate::plan::host::client::list_ints(field_pointer(node, FD_SUBPLAN_PARAMIDS))
+pub(crate) fn subplan_paramids(node: NodeOpt<'_>) -> sift_pg_base::pg::ast::PgListIntIter {
+    crate::plan::host::client::list_ints(field_pointer(node.as_ptr(), FD_SUBPLAN_PARAMIDS))
 }
-pub fn volatile(node: *mut PgNode) -> Result<u64, SiftError> {
-    if pg::ast_volatile(node)? != 0 {
+pub fn volatile(node: NodeOpt<'_>) -> Result<u64, SiftError> {
+    if pg::ast_volatile(node.as_ptr())? != 0 {
         return Ok(1);
     }
-    pg::ast_returns_set(node)
+    pg::ast_returns_set(node.as_ptr())
 }
 pub fn memory_settings() -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let g0 = snapshot::planner_settings();
     let g7 = snapshot::store_settings();
     let hm = pg::hash_limit()?;
-    out[1..4].copy_from_slice(&[g7.slot_sizes & 0xFFFF, (g7.slot_sizes >> 16) & 0xFFFF, g0.work_mem as u64]);
-    out[0] = hm;
-    Ok((out[0], out[1], out[2], out[3]))
+    Ok((hm, g7.slot_sizes & 0xFFFF, (g7.slot_sizes >> 16) & 0xFFFF, g0.work_mem as u64))
 }
 pub fn serial_function_info(a0: u64, a2: u64) -> Result<(u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
@@ -289,17 +261,14 @@ pub fn serial_function_info(a0: u64, a2: u64) -> Result<(u64, u64), SiftError> {
     Ok((r.action, (r.plan) as usize as u64))
 }
 pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let da = fd_get(u2p(a1), FD_AGGREF_AGGDIRECTARGS);
     let dd = fd_ptr(u2p(a1), FD_AGGREF_AGGDISTINCT);
     let lvl = fd_get(u2p(a1), FD_AGGREF_AGGLEVELSUP);
     let spl = fd_get(u2p(a1), FD_AGGREF_AGGSPLIT);
-    out[1..3].copy_from_slice(&[da, list_length(dd.cast())]);
     let ffs =
         unsafe { sift_agg_float_factor_sum(PgRef::from_raw(crate::pg::node_ptr(a1).cast())) }.map(u64::from)? != 0;
     let osa = u64::from(unsafe { pg_try_call(|| sift_agg_osa_eligible(crate::pg::node_ptr(a1).cast())) }?);
-    out[0] = u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1);
-    Ok((out[0], out[1], out[2]))
+    Ok((u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1), da, list_length(dd.cast())))
 }
 pub fn strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = {
@@ -332,16 +301,11 @@ pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     Ok(value? as usize as u64)
 }
 pub fn ast_volatile(a0: u64) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
     let v = pg::ast_volatile(u2p(a0))?;
     if v != 0 {
-        return {
-            out[0] = 1;
-            Ok(out[0])
-        };
+        return Ok(1);
     }
-    out[0] = pg::ast_returns_set(u2p(a0))?;
-    Ok(out[0])
+    Ok(pg::ast_returns_set(u2p(a0))?)
 }
 pub fn make_variable(a1: u64, a2: u64, i0: i64, i1: i64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = Ok(pg::make_var(1, i0, a1, i1, a2, 0)?);
@@ -351,31 +315,33 @@ pub fn ast_type_layout(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::type_layout(a0 as u32)?;
     Ok(((ap.len as u16) as u64) | ((ap.byval & 1) << 16))
 }
-pub fn aggregate_final_info(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<u64, SiftError> {
-    pg::resolve_column(a0, a1, true, a2).map(u64::from)
+pub fn aggregate_final_info(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<u64, SiftError> {
+    pg::resolve_column(a0.as_ptr(), a1.as_ptr(), true, a2.as_ptr()).map(u64::from)
 }
-pub fn mutate_tree(node: *mut PgNode, entry: u32, arg: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let mut args = crate::plan::host::operations::ApStarPlan::default();
-    pack!(args, p = [node], u[1] = [u64::from(entry), (arg) as usize as u64], i = [0]);
-    Ok(op_d(0, args)?.plan.cast())
+pub fn mutate_tree<'pg>(
+    memory: McxtRef<'pg>,
+    node: NodeOpt<'_>,
+    entry: u32,
+    arg: NodeOpt<'_>,
+) -> Result<NodeOpt<'pg>, SiftError> {
+    memory.switch(|| {
+        let mut args = crate::plan::host::operations::ApStarPlan::default();
+        pack!(args, p = [node.as_ptr()], u[1] = [u64::from(entry), (arg.as_ptr()) as usize as u64], i = [0]);
+        let result: *mut PgNode = op_d(0, args)?.plan.cast();
+        Ok(unsafe { PgRef::from_raw(result) })
+    })
 }
 pub fn special_varnos() -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let layout = sift_pg_sys::pg_layout();
     let iv_ov = u64::from(layout.inner_var as u32) | (u64::from(layout.outer_var as u32) << 32);
     let idxv = u64::from(layout.index_var as u32);
-    let g3 = snapshot::planner_constants();
-    let utf8 = ((g3.encoding >> 16) & 1) != 0;
-    let maxl = (g3.encoding >> 24) & 0xFF;
-    out[1..3].copy_from_slice(&[iv_ov, idxv]);
-    out[0] = u64::from(utf8 || maxl == 1);
-    Ok((out[1], out[2]))
+    Ok((iv_ov, idxv))
 }
 pub fn make_constant(
     a0: u64,
     a1: u64,
     a2: u64,
-    a3: *mut PgNode,
+    byval: bool,
     a4: u64,
     a5: u64,
     i0: i64,
@@ -391,7 +357,7 @@ pub fn make_constant(
             } else {
                 a1
             };
-            Ok(pg::make_const(a0, i0, a4, i1, val, 0, u64::from(!a3.is_null()))?)
+            Ok(pg::make_const(a0, i0, a4, i1, val, 0, u64::from(byval))?)
         }
     };
     Ok(value? as usize as u64)
@@ -399,10 +365,10 @@ pub fn make_constant(
 pub fn make_operator(
     a0: u64,
     a1: u64,
-    a2: *mut PgNode,
-    a3: *mut PgNode,
+    a2: NodeOpt<'_>,
+    a3: NodeOpt<'_>,
     a4: u64,
-    a5: *mut PgNode,
+    a5: NodeOpt<'_>,
     i0: i64,
     i1: i64,
 ) -> Result<u64, SiftError> {
@@ -410,64 +376,49 @@ pub fn make_operator(
         let opno = if a0 != 0 {
             a0
         } else {
-            let oa = pg::lookup_operator(i0 as u64, i1 as u64, 0, a5)?;
+            let oa = pg::lookup_operator(i0 as u64, i1 as u64, 0, a5.as_ptr())?;
             oa
         };
-        pg::make_op(opno, a1, 0, a2, a3, 0, a4, 1)
+        pg::make_op(opno, a1, 0, a2.as_ptr(), a3.as_ptr(), 0, a4, 1)
     };
     Ok(value? as usize as u64)
 }
-pub fn interval_constant(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-    if a0.is_null() || node_tags(a0, false).1 != 7 {
-        return {
-            out[0] = 0;
-            Ok(out[0])
-        };
+pub fn interval_constant(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    if a0.is_none() || node_tags(a0.as_ptr(), false).1 != 7 {
+        return Ok(0);
     }
-    let nl = fd_get(a0, FD_CONST_CONSTISNULL);
-    let ty = fd_get(a0, FD_CONST_CONSTTYPE);
+    let nl = fd_get(a0.as_ptr(), FD_CONST_CONSTISNULL);
+    let ty = fd_get(a0.as_ptr(), FD_CONST_CONSTTYPE);
     if nl != 0 || ty != 1186 {
-        return {
-            out[0] = 0;
-            Ok(out[0])
-        };
+        return Ok(0);
     }
-    let interval = inspect::interval(a0);
-    out[0] = u64::from(interval.month == 0 && interval.day == 0 && interval.time == 0);
-    Ok(out[0])
+    let interval = inspect::interval(a0.as_ptr());
+    Ok(u64::from(interval.month == 0 && interval.day == 0 && interval.time == 0))
 }
-pub fn subplan_param_count(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let pids = field_pointer(a0, FD_SUBPLAN_PARAMIDS);
+pub fn subplan_param_count(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    let pids = field_pointer(a0.as_ptr(), FD_SUBPLAN_PARAMIDS);
     Ok(list_length(pids.cast()))
 }
-pub fn subplan_param(a0: *mut PgNode, i1: i64) -> Result<u64, SiftError> {
-    let pids = field_pointer(a0, FD_SUBPLAN_PARAMIDS);
+pub fn subplan_param(a0: NodeOpt<'_>, i1: i64) -> Result<u64, SiftError> {
+    let pids = field_pointer(a0.as_ptr(), FD_SUBPLAN_PARAMIDS);
     Ok(if i1 < 0 { list_length(pids.cast()) } else { crate::plan::host::client::list_int(pids.cast(), i1) })
 }
-pub fn init_expression_state(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-    if a0.is_null() {
-        return {
-            out[0] = 0;
-            Ok(out[0])
-        };
+pub fn init_expression_state(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
+    if a0.is_none() {
+        return Ok(0);
     }
-    let es = field_pointer(a0, FD_PLANSTATE_STATE);
+    let es = field_pointer(a0.as_ptr(), FD_PLANSTATE_STATE);
     let ps = if es.is_null() { ptr::null_mut() } else { field_pointer(es, FD_ESTATE_ES_PLANNEDSTMT) };
     if ps.is_null() {
-        return {
-            out[0] = 0;
-            Ok(out[0])
-        };
+        return Ok(0);
     }
-    let slt = fd_get(a1, FD_SUBPLAN_SUBLINKTYPE);
-    let uht = fd_get(a1, FD_SUBPLAN_USEHASHTABLE);
-    let te = fd_get(a1, FD_SUBPLAN_TESTEXPR);
-    let pp = fd_get(a1, FD_SUBPLAN_PARPARAM);
-    let args = fd_get(a1, FD_SUBPLAN_ARGS);
-    let sp = fd_get(a1, FD_SUBPLAN_SETPARAM);
-    let pid = fd_get(a1, FD_SUBPLAN_PLAN_ID);
+    let slt = fd_get(a1.as_ptr(), FD_SUBPLAN_SUBLINKTYPE);
+    let uht = fd_get(a1.as_ptr(), FD_SUBPLAN_USEHASHTABLE);
+    let te = fd_get(a1.as_ptr(), FD_SUBPLAN_TESTEXPR);
+    let pp = fd_get(a1.as_ptr(), FD_SUBPLAN_PARPARAM);
+    let args = fd_get(a1.as_ptr(), FD_SUBPLAN_ARGS);
+    let sp = fd_get(a1.as_ptr(), FD_SUBPLAN_SETPARAM);
+    let pid = fd_get(a1.as_ptr(), FD_SUBPLAN_PLAN_ID);
     let sps = field_pointer(ps, FD_PLANNEDSTMT_SUBPLANS);
     let pid_i = pid as i64;
     if slt != 2
@@ -479,17 +430,13 @@ pub fn init_expression_state(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, Si
         || pid_i < 1
         || pid_i > list_length(sps.cast()) as i64
     {
-        return {
-            out[0] = 0;
-            Ok(out[0])
-        };
+        return Ok(0);
     }
     let pl = list_node(sps.cast(), pid_i - 1);
-    out[0] = u64::from(field_pointer(pl, FD_PLAN_EXTPARAM).is_null());
-    Ok(out[0])
+    Ok(u64::from(field_pointer(pl, FD_PLAN_EXTPARAM).is_null()))
 }
-pub fn constant_text(a0: *mut PgNode, a1: u64) -> Result<u64, SiftError> {
-    let cv = read::const_value(planner_node(&a0));
+pub fn constant_text(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
+    let cv = read::const_value(planner_node(&a0.as_ptr()));
     if a1 == 0 {
         Ok(cv)
     } else {
@@ -501,20 +448,26 @@ pub fn make_case_when(a0: u64, a1: u64) -> Result<u64, SiftError> {
     Ok((new_node(12, [(FD_CASEWHEN_EXPR, a0), (FD_CASEWHEN_RESULT, a1), (FD_CASEWHEN_LOCATION, (-1i64) as u64)])
         .map(|node| node)?) as usize as u64)
 }
-pub fn make_coalesce(a0: u64, a1: u64, a2: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(new_node(
-        13,
-        [
-            (FD_COALESCEEXPR_COALESCETYPE, a0),
-            (FD_COALESCEEXPR_COALESCECOLLID, a2),
-            (FD_COALESCEEXPR_ARGS, a1),
-            (FD_COALESCEEXPR_LOCATION, (-1i64) as u64),
-        ],
-    )
-    .map(|node| node)?)
+pub fn make_coalesce<'pg>(memory: McxtRef<'pg>, a0: u64, a1: u64, a2: u64) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let result: *mut PgNode = new_node(
+            13,
+            [
+                (FD_COALESCEEXPR_COALESCETYPE, a0),
+                (FD_COALESCEEXPR_COALESCECOLLID, a2),
+                (FD_COALESCEEXPR_ARGS, a1),
+                (FD_COALESCEEXPR_LOCATION, (-1i64) as u64),
+            ],
+        )
+        .map(|node| node)?;
+        unsafe { sift_pg_base::pg::planner::live(result) }
+    })
 }
-pub fn int_list(a0: u64) -> Result<*mut PgNode, SiftError> {
-    pg::int_list(a0 as i32 as i64)
+pub fn int_list<'pg>(memory: McxtRef<'pg>, a0: u64) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let result: *mut PgNode = pg::int_list(a0 as i32 as i64)?;
+        unsafe { sift_pg_base::pg::planner::live(result) }
+    })
 }
 pub fn kind_distinct(a0: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_agg_kind_distinct(a0)))
@@ -540,11 +493,14 @@ pub fn plan_read_column(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
 pub fn generated_variables(a0: u64) -> Result<u64, SiftError> {
     Ok(fd_get(u2p(a0), FD_AGGPLAN_GEN_VARS))
 }
-pub fn make_target(a0: *mut PgNode, fl: i64) -> Result<*mut PgNode, SiftError> {
-    pg::target_entry(a0, fl, ptr::null_mut(), 0, 0)
+pub fn make_target<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>, fl: i64) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let result: *mut PgNode = pg::target_entry(a0.as_ptr(), fl, ptr::null_mut(), 0, 0)?;
+        unsafe { sift_pg_base::pg::planner::live(result) }
+    })
 }
-pub fn list_int(a0: *mut PgNode, i0: i64) -> Result<u64, SiftError> {
-    Ok(crate::plan::host::client::list_int(a0.cast(), i0))
+pub fn list_int(a0: NodeOpt<'_>, i0: i64) -> Result<u64, SiftError> {
+    Ok(crate::plan::host::client::list_int(a0.as_ptr().cast(), i0))
 }
 pub fn parallel_safe(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::parallel_safe(a0.as_ptr(), a1.as_ptr())
@@ -552,34 +508,31 @@ pub fn parallel_safe(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError>
 pub fn aggresolver_elem_relid(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(fd_get(a0.as_ptr(), FD_SIFTAGGRESOLVER_ELEM_RELID))
 }
-pub fn list2(a0: u64, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::list2(u2p(a0), a1)
+pub fn list2<'pg>(memory: McxtRef<'pg>, a0: u64, a1: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let result: *mut PgNode = pg::list2(u2p(a0), a1.as_ptr())?;
+        unsafe { sift_pg_base::pg::planner::live(result) }
+    })
 }
 pub(crate) use pg::{
     append, ast_make_not as make_not, ast_negate as negate, ast_var_clause as var_clause, bms_add_member, concat,
     copy_list, parallel_safe as is_parallel_safe,
 };
-pub fn const_value(a0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(read::const_value(planner_node(&a0)))
+pub fn const_value(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    Ok(read::const_value(planner_node(&a0.as_ptr())))
 }
-pub fn bytes_put(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<(), SiftError> {
-    crate::plan::host::inlines::sift_bytes_put(a0, a1, a2 as u32)?;
+pub fn bytes_put(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64) -> Result<(), SiftError> {
+    crate::plan::host::inlines::sift_bytes_put(a0.as_ptr(), a1.as_ptr(), a2 as u32)?;
     Ok(())
 }
 pub fn col_same(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_agg_col_same(a0, a1)))
 }
-pub fn next(a0: *mut PgNode, i1: i64) -> Result<u64, SiftError> {
-    Ok(crate::plan::host::client::bitmap(a0.cast()).next((i1) as i32) as u64)
+pub fn next(a0: NodeOpt<'_>, i1: i64) -> Result<u64, SiftError> {
+    Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).next((i1) as i32) as u64)
 }
-pub fn plan_init_is_simple(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    crate::ile::safety::initplan_ok_impl(crate::pg::required_node(&a0.cast())?, planner_node(&a1)).map(u64::from)
-}
-pub fn bms_intersect(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::bms_intersect(a0.as_ptr(), a1.as_ptr())
-}
-pub fn varnos(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    pg::ast_varnos(a1.as_ptr(), a0.as_ptr())
+pub fn plan_init_is_simple(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
+    crate::ile::safety::initplan_ok_impl(a0.as_ptr().cast(), planner_node(&a1.as_ptr())).map(u64::from)
 }
 pub fn membership(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).membership())
@@ -587,8 +540,8 @@ pub fn membership(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
 pub fn count(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).count())
 }
-pub fn plain_var(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(ast_helpers::plain_var_impl(a0))
+pub fn plain_var(node: NodeOpt<'_>) -> NodeOpt<'_> {
+    crate::pg::opt_abi(crate::pg::tagged(node).and_then(ast_helpers::plain_var))
 }
 pub fn overlaps(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     Ok(u64::from(
@@ -604,15 +557,18 @@ pub fn set_generated_variables(a0: u64, a1: u64) -> Result<(), SiftError> {
     fd_set(u2p(a0), FD_AGGPLAN_GEN_VARS, a1);
     Ok(())
 }
-pub fn numeric_out(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::numeric_out(read::const_value(planner_node(&a0)))
+pub fn numeric_out<'pg>(memory: McxtRef<'pg>, a0: NodeOpt<'_>) -> Result<PgRef<'pg, PgNode>, SiftError> {
+    memory.switch(|| {
+        let result: *mut PgNode = pg::numeric_out(read::const_value(planner_node(&a0.as_ptr())))?;
+        unsafe { sift_pg_base::pg::planner::live(result) }
+    })
 }
-pub fn relabel_argument(a0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(fd_get(a0, FD_RELABELTYPE_ARG))
+pub fn relabel_argument(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    Ok(fd_get(a0.as_ptr(), FD_RELABELTYPE_ARG))
 }
-pub fn relabel_type(a0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(fd_get(a0, FD_RELABELTYPE_RESULTTYPE))
+pub fn relabel_type(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
+    Ok(fd_get(a0.as_ptr(), FD_RELABELTYPE_RESULTTYPE))
 }
-pub fn subplan_init_is_simple(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    crate::ile::safety::subplan_ok_impl(crate::pg::required_node(&a0.cast())?, planner_node(&a1)).map(u64::from)
+pub fn subplan_init_is_simple(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
+    crate::ile::safety::subplan_ok_impl(a0.as_ptr().cast(), planner_node(&a1.as_ptr())).map(u64::from)
 }

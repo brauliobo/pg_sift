@@ -5,6 +5,7 @@ use crate::plan::s1::exec::star_leaves;
 use crate::plan::views::StarDimView;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Result<bool, SiftError> {
     let x = r.ext();
@@ -52,12 +53,12 @@ pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Res
     let nm = members.len();
     let mut keep = vec![false; nm];
     let ok = star_leaves::scope_probe_members(
-        r.fact_src() as *mut PgNode,
+        unsafe { PgRef::from_raw(r.fact_src() as *mut PgNode) },
         u64::from(xd.scope_summary_oid),
-        kexpr.cast(),
-        members.as_ptr() as *mut PgNode,
+        unsafe { PgRef::from_raw(kexpr.cast()) },
+        unsafe { PgRef::from_raw(members.as_ptr() as *mut PgNode) },
         nm as u64,
-        keep.as_mut_ptr().cast(),
+        unsafe { PgRef::from_raw(keep.as_mut_ptr().cast()) },
         i64::from(xd.scope_ord),
     )? != 0;
     if !ok {
@@ -92,7 +93,7 @@ pub unsafe fn star_map_impl(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUnin
                     star_free_dim(r, d)?;
                     if r.ps(d).is_none() && !r.css().is_null() {
                         let p = star_leaves::list_ptr(r.as_node(), d as u64)?;
-                        r.set_ps(d, PgRef::from_raw(p.cast()));
+                        r.set_ps(d, PgRef::from_raw(p.as_ptr().cast()));
                     }
                     let budget = star_dim_budget_impl(r, d)?;
                     let dim = (&raw mut r.dim[d]).cast();

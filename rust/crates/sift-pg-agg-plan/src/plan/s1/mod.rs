@@ -28,3 +28,26 @@ pub(crate) fn op_e<T: operations::ApAction>(
     op(&mut a)?;
     Ok(a)
 }
+
+#[derive(Debug)]
+pub struct ScanRelation(core::ptr::NonNull<sift_abi::HostRel>);
+impl ScanRelation {
+    pub fn node(&self) -> crate::pg::NodeOpt<'_> {
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.0.as_ptr().cast()) }
+    }
+    fn open(oid: u64, kind: RelationKind) -> Result<Self, SiftError> {
+        use crate::plan::host::pg;
+        let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE;
+        let ptr = match kind {
+            RelationKind::Index => pg::index_open(oid, lock)?,
+            RelationKind::Table => pg::table_open(oid, lock)?,
+            RelationKind::Any => pg::relation_open(oid, lock, 0)?,
+        };
+        core::ptr::NonNull::new(ptr.cast()).map(Self).ok_or_else(|| SiftError::invariant("null scan relation"))
+    }
+}
+enum RelationKind {
+    Index,
+    Table,
+    Any,
+}

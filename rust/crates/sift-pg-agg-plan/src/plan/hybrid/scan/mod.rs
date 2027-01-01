@@ -28,6 +28,7 @@ use sift_abi::pg::{NUMERICOID, TEXTOID, UUIDOID, VARCHAROID, VARHDRSZ};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_derive::CColView;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS;
 const SIFT_COLD_BAD_FLAGS: u32 = (1 << 0) | (1 << 1);
 const GSEL_EMPTY: u32 = 0;
@@ -50,9 +51,9 @@ fn setup_columns(sh: HybShell, st: &mut RustHybState) -> Result<(), SiftError> {
         let (mut covered, mut scored) = (true, false);
         let (indnatts, indkey_p, first_p) = if !is_table {
             (
-                crate::plan::s1::hybrid::exec::scan_catalog(store_index)? as usize,
-                crate::plan::s1::hybrid::exec::index_key_columns(store_index)?.cast::<i16>(),
-                crate::plan::s1::hybrid::exec::col_rel(PgRef::from_raw(store_index))?.cast::<c_int>(),
+                crate::plan::s1::hybrid::exec::scan_catalog(PgRef::from_raw(store_index))? as usize,
+                crate::plan::s1::hybrid::exec::index_key_columns(PgRef::from_raw(store_index))?.as_ptr().cast::<i16>(),
+                crate::plan::s1::hybrid::exec::col_rel(PgRef::from_raw(store_index))?.as_ptr().cast::<c_int>(),
             )
         } else {
             (0, ptr::null_mut(), ptr::null_mut())
@@ -82,8 +83,8 @@ fn setup_columns(sh: HybShell, st: &mut RustHybState) -> Result<(), SiftError> {
                 };
                 let (cflags, num_ok, scale) = if !is_table && leaf >= 0 {
                     let ci = crate::plan::s1::hybrid::exec::column_definition(
-                        sh.as_ptr(),
-                        store_index,
+                        sh,
+                        PgRef::from_raw(store_index),
                         leaf as u32 as u64,
                         u64::from(typid),
                     )?;
@@ -158,8 +159,8 @@ impl ColViews<'_> {
             .filter(|_| r < self.rows)
             .ok_or_else(|| SiftError::invariant("hybrid cell outside its batch"))?;
         let io_out = crate::plan::s1::hybrid::exec::view_value_datum(
-            sh.as_ptr(),
-            cv.as_ptr().cast_mut().cast(),
+            sh,
+            unsafe { PgRef::from_raw(cv.as_ptr().cast_mut().cast()) },
             r as u64,
             u64::from(col.typid),
             i64::from(col.scale),
@@ -257,7 +258,6 @@ fn row_sink(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
     }
 }
 fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
-    let sh_ptr = sh.as_ptr();
     // SAFETY: batch callback guarantees `b`'s arrays cover `b.n` rows.
     unsafe {
         let (slot, chunk_cxt, covered, exact_quals, heap, heapslot, or_rows, out_tid_ptr, ncols, width) = sh
@@ -291,12 +291,7 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
                     continue;
                 }
                 let blk = (tid >> 16) as u32;
-                if crate::plan::s1::hybrid::exec::block_all_visible(
-                    PgRef::from_raw(sh_ptr),
-                    PgRef::from_raw(heap),
-                    u64::from(blk),
-                )? != 0
-                {
+                if crate::plan::s1::hybrid::exec::block_all_visible(sh, PgRef::from_raw(heap), u64::from(blk))? != 0 {
                     vb[r >> 6] |= 1u64 << (r & 63);
                 }
             }
@@ -318,7 +313,7 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
             let maybe_bit = maybe.is_some_and(|m| ((m[r >> 6] >> (r & 63)) & 1) != 0);
             let mut ok = false;
             if columnar && vis_ok && !maybe_bit {
-                let _ = crate::plan::s1::hybrid::exec::set_output_tid(sh_ptr, key)?;
+                let _ = crate::plan::s1::hybrid::exec::set_output_tid(sh, key)?;
                 ok = true;
                 for c in 0..ncols {
                     if !ok {
@@ -326,9 +321,9 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
                     }
                     let col = sh.with_state(|st| st.cols[c])?;
                     if col.kind == HC_CTID {
-                        let _ = executor::set_slot_value(slot, c as u64, out_tid_ptr, false)?;
+                        let _ = executor::set_slot_value(PgRef::from_raw(slot), c as u64, out_tid_ptr, false)?;
                     } else if let Some((d, isnull)) = views.decode_cell(sh, &col, r)? {
-                        let _ = executor::set_slot_value(slot, c as u64, d as u64, isnull)?;
+                        let _ = executor::set_slot_value(PgRef::from_raw(slot), c as u64, d as u64, isnull)?;
                     } else {
                         ok = false;
                     }
@@ -342,26 +337,22 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
                     continue;
                 }
                 key = sh.with_state(|st| st.fetched_tid)?;
-                let _ = crate::plan::s1::hybrid::exec::set_output_tid(sh_ptr, key)?;
+                let _ = crate::plan::s1::hybrid::exec::set_output_tid(sh, key)?;
                 let sc0 = crate::plan::s1::hybrid::exec::float4_datum(&mut [0.0; 4])?;
                 for c in 0..ncols {
                     let col = sh.with_state(|st| st.cols[c])?;
                     if col.kind == HC_SCORE {
-                        let _ = executor::set_slot_value(slot, c as u64, sc0, false)?;
+                        let _ = executor::set_slot_value(PgRef::from_raw(slot), c as u64, sc0, false)?;
                     } else if col.kind == HC_CTID {
-                        let _ = executor::set_slot_value(slot, c as u64, out_tid_ptr, false)?;
+                        let _ = executor::set_slot_value(PgRef::from_raw(slot), c as u64, out_tid_ptr, false)?;
                     } else {
-                        let got = executor::slot_value(heapslot, i64::from(col.attno))?;
-                        let _ = executor::set_slot_value(slot, c as u64, got.0, got.1 != 0)?;
+                        let got = executor::slot_value(PgRef::from_raw(heapslot), i64::from(col.attno))?;
+                        let _ = executor::set_slot_value(PgRef::from_raw(slot), c as u64, got.0, got.1 != 0)?;
                     }
                 }
                 let _ = crate::plan::host::pg::store_virtual(slot)?;
             }
-            let _ = crate::plan::s1::hybrid::exec::or_rows_put(
-                PgRef::from_raw(sh_ptr),
-                PgRef::from_raw(or_rows),
-                PgRef::from_raw(slot),
-            )?;
+            let _ = crate::plan::s1::hybrid::exec::or_rows_put(sh, PgRef::from_raw(or_rows), PgRef::from_raw(slot))?;
             sh.with_state_mut(|st| st.remember_or(key))?;
         }
         let _ = crate::plan::host::pg::clear_tuple(slot)?;
@@ -371,7 +362,6 @@ fn or_sink_scan(sh: HybShell, b: &CSiftHybridBatch) -> Result<(), SiftError> {
     }
 }
 fn fill_chunk(sh: HybShell, ranked: bool) -> Result<(), SiftError> {
-    let sh_ptr = sh.as_ptr();
     let wm = sh.work_mem_kb()?.max(1) as usize;
     let rows_budget = (wm * 1024 / 2).max(64 * 1024);
     let (chunk_cxt, run, plan, scored, rank, k) = sh.with_state_mut(|st| {
@@ -386,19 +376,19 @@ fn fill_chunk(sh: HybShell, ranked: bool) -> Result<(), SiftError> {
         }
         let got = if has_mit {
             if hyb_plan_recheck_needed(plan) {
-                crate::plan::s1::hybrid::exec::emit_chunk(sh_ptr, run, 0, 0, 0)? != 0
+                crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 0, 0, 0)? != 0
             } else {
-                crate::plan::s1::hybrid::exec::emit_chunk(sh_ptr, run, 1, 0, 0)? != 0
+                crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 1, 0, 0)? != 0
             }
         } else {
-            crate::plan::s1::hybrid::exec::emit_chunk(sh_ptr, run, 0, 1, u64::from(scored))? != 0
+            crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 0, 1, u64::from(scored))? != 0
         };
         if !got {
             sh.with_state_mut(|st| st.chunk_buf.chunks_done = true)?;
             break;
         }
         let fb_rank = if ranked { rank } else { 0 };
-        let _ = crate::plan::s1::hybrid::exec::emit_chunk(sh_ptr, run, 2, fb_rank, k as u64)?;
+        let _ = crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 2, fb_rank, k as u64)?;
     }
     sh.with_state_mut(|st| st.chunk_buf.finish(ranked))?;
     Ok(())

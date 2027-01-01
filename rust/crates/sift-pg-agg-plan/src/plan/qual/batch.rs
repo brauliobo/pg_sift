@@ -124,7 +124,7 @@ fn pgqual_add_col(inp: &mut CSiftAggInput, var: PgRef<'_, sys::Var>) -> Result<c
     let datum = vartype == NUMERICOID || cls0 == SAGG_C_NONE;
     let cls = if datum { SAGG_C_DATUM } else { cls0 };
     if crate::plan::s1::qual::store_ops_for_oid(
-        (inp as *mut CSiftAggInput).cast(),
+        unsafe { PgRef::from_raw((inp as *mut CSiftAggInput).cast()) },
         u64::from(vartype),
         u64::from(cls),
         i64::from(att),
@@ -271,7 +271,7 @@ pub fn bq_machine_runs(inp: &CSiftAggInput, clause: u64) -> Result<bool, SiftErr
         return Ok(false);
     }
     let ql = ast::single_item_list(clause)?;
-    Ok(crate::plan::s1::qual::machine_eligible(ptr::null_mut(), ql, u64_p(inp as *const CSiftAggInput), 0)? != 0)
+    Ok(crate::plan::s1::qual::machine_eligible(None, ql, u64_p(inp as *const CSiftAggInput), 0)? != 0)
 }
 pub fn bq_step(clause: u64) -> Result<i64, SiftError> {
     if pgexpr_exec(clause)? {
@@ -403,11 +403,12 @@ pub fn bq_vx_stable(inp: &CSiftAggInput, quals: PgListRef<'_, Node>) -> Result<b
     if mach.is_empty() {
         return Ok(true);
     }
-    let cur = executor::current_context();
-    let tr = crate::plan::host::pg::small_context(cur, c"sift batch qual stage probe".as_ptr().cast())?;
-    let ok = crate::plan::s1::qual::machine_eligible(tr, pg_list(&mach)?, u64_p(inp as *const CSiftAggInput), 1)? != 0;
-    let _ = crate::plan::host::pg::delete_context(tr)?;
-    Ok(ok)
+    sift_pg_base::pg::mcxt::with_current(|cx| {
+        let probe = sift_pg_base::pg::PgMemCtx::small(cx, c"sift batch qual stage probe")?;
+        let memory = unsafe { PgRef::from_raw(probe.mcxt().as_ptr().cast()) };
+        Ok(crate::plan::s1::qual::machine_eligible(memory, pg_list(&mach)?, u64_p(inp as *const CSiftAggInput), 1)?
+            != 0)
+    })
 }
 pub fn bq_runs_pg(inp: &CSiftAggInput, clause_u: u64) -> Result<bool, SiftError> {
     let mut sc = *inp;
@@ -472,7 +473,7 @@ pub fn bq_open_uncast_rs<'a>(
         prep,
         ordered,
     )?;
-    let _ = ast::free_list(u)?;
+    let _ = ast::free_list(unsafe { PgRef::from_raw(u) })?;
     Ok(Some(bq))
 }
 pub fn bq_limit_text_pruning(bq: &mut RustBq<'_>, safe_prefix: c_int, nquals: c_int) {
@@ -503,10 +504,10 @@ pub fn qual_like_exact(pattern: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
     if (ci >> 32) != 0 || ast::pg_layout()? == 0 {
         return Ok(false);
     }
-    let cv = ast::const_value(pat)?;
+    let cv = ast::const_value(unsafe { PgRef::from_raw(pat) })?;
     let dt = executor::packed_bytes(cv)?;
-    // SAFETY: `packed_bytes` returns `dt.1` contiguous bytes at `dt.0`.
-    let bytes = unsafe { crate::guard::opt_slice(dt.0.cast::<u8>().cast_const(), dt.1 as usize) };
+    // SAFETY: `packed_bytes` returns `dt.len` contiguous bytes at `dt.data`.
+    let bytes = unsafe { crate::guard::opt_slice(dt.data.cast::<u8>(), dt.len as usize) };
     Ok(qual_like_exact_bytes(bytes))
 }
 pub fn qual_scankeys<'a>(
@@ -632,9 +633,8 @@ pub fn split_quals(
     run_split_quals(&host, u64_p(quals.as_ptr()))
 }
 pub fn split_quals_columns(in_ptr: NodeOpt<'_>, sq: NodeOpt<'_>) -> Result<(), SiftError> {
-    let txt = crate::plan::s1::qual::aggsplitquals_text(u64_p(sq.as_ptr()))?.cast::<PgList>();
-    for i in 0..(pg_fields::length(txt.cast_const()) as i64) {
-        let tq = pg_fields::nth(txt.cast_const(), i);
+    for clause in crate::plan::s1::qual::aggsplitquals_text(sq).iter().flatten() {
+        let tq = clause.as_ptr();
         let vars = ast::var_clause(tq, 0)?.cast::<PgList>();
         for j in 0..(pg_fields::length(vars.cast_const()) as i64) {
             let v = pg_fields::nth(vars.cast_const(), j);
@@ -651,8 +651,8 @@ pub fn source_over_quals<'a>(
     inp: &CSiftAggInput,
     sq: NodeOpt<'_>,
 ) -> Result<NodeOpt<'a>, SiftError> {
-    let txt = crate::plan::s1::qual::aggsplitquals_text(u64_p(sq.as_ptr()))?;
-    if txt.is_null() {
+    let txt = crate::plan::s1::qual::aggsplitquals_text(sq);
+    if txt.is_empty() {
         return Ok(inner);
     }
     let rs_raw = Box::into_raw(Box::new(RustQualSource::<'_> {
@@ -663,7 +663,8 @@ pub fn source_over_quals<'a>(
         mask: [0u64; SIFT_VEC_WORDS],
     }));
     crate::plan::host::pg::register_drop(cx.as_ptr(), rs_raw.cast(), drop_qual_source)?;
-    let wrapped = crate::plan::s1::qual::wrap_filtered_source(Some(cx), inner, rs_raw.cast())?;
+    let wrapped =
+        crate::plan::s1::qual::wrap_filtered_source(Some(cx), inner, unsafe { PgRef::from_raw(rs_raw.cast()) })?;
     // SAFETY: `rs_raw` was just allocated by `Box::into_raw` and is uniquely accessible here.
     let rs = unsafe { &mut *rs_raw };
     let held_column = |col: &sift_pg_agg_exec::shared::plan::abi_unnest::CSiftAggInCol| {
@@ -672,8 +673,8 @@ pub fn source_over_quals<'a>(
             .position(|c| c.attno == col.attno)
             .map(|i| NonNull::from(&rs.held[i])))
     };
-    rs.bq = bq_open(cx, u64_p(txt), &rs.inp, held_column, None, false)?.as_ptr();
-    Ok(unsafe { PgRef::from_raw(wrapped) })
+    rs.bq = bq_open(cx, u64_p(txt.as_ptr()), &rs.inp, held_column, None, false)?.as_ptr();
+    Ok(wrapped)
 }
 pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
     // SAFETY: `S1Io` pointers are live filtered-source handles passed from the C scan driver.
@@ -716,5 +717,5 @@ pub fn bq_machine_eligible(clause: u64) -> Result<bool, SiftError> {
     Ok(!(native_ast::mutable(clause as *const _)? != 0) && !pgexpr_exec(clause)? && !tree_reads_numeric(clause)?)
 }
 pub fn bq_text_slot(inp: &mut CSiftAggInput, clause: u64, tq_out: NodeOpt<'_>) -> Result<c_int, SiftError> {
-    crate::plan::s1::qual::text_qual_of(inp, crate::pg::node_ptr(clause), tq_out)
+    crate::plan::s1::qual::text_qual_of(inp, unsafe { PgRef::from_raw(crate::pg::node_ptr(clause)) }, tq_out)
 }

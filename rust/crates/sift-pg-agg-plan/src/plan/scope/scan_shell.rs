@@ -462,7 +462,10 @@ pub unsafe fn star_take_row(
     let mut anynull = false;
     let is_per = star_period(xd.mode);
     for k in 0..(xd.nkeys as usize) {
-        let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(slot.cast(), i64::from(xd.kcol[k]))?;
+        let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(
+            unsafe { PgRef::from_raw(slot.cast()) },
+            i64::from(xd.kcol[k]),
+        )?;
         let (v, isnull) = (v_raw as usize, nl != 0);
         if is_per {
             let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) = (isnull, false, false, false, false);
@@ -526,7 +529,10 @@ pub unsafe fn star_take_row(
         return Ok(true);
     }
     for c in 0..(xd.npay as usize) {
-        let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(slot.cast(), i64::from(xd.pcol[c]))?;
+        let (v_raw, nl) = crate::plan::s1::exec::executor::slot_value(
+            unsafe { PgRef::from_raw(slot.cast()) },
+            i64::from(xd.pcol[c]),
+        )?;
         let (v, isnull) = (v_raw as usize, nl != 0);
         if (xd.prow_ref & (1u32 << c)) != 0 {
             rw.pay_null[c] = isnull;

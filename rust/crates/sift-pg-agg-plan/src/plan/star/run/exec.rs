@@ -75,7 +75,9 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
             )
         }?
     {
-        if !r.dim[d].lazy.is_null() && (star_lazy::starlazy_col_to_key_fields(r.dim[d].lazy.cast())?.0 >> 32) != 0 {
+        if !r.dim[d].lazy.is_null()
+            && (star_lazy::starlazy_col_to_key_fields(unsafe { PgRef::from_raw(r.dim[d].lazy.cast()) })?.0 >> 32) != 0
+        {
             r.nshared += 1;
         }
         r.have[d] = true;
@@ -255,9 +257,17 @@ pub fn star_record_and_pair(r: &mut CSiftAggStarRun) -> Result<(), SiftError> {
     }
     r.bytes = r.bytes.max(live + peak);
     if peak > 0 {
-        let _ = star_leaves::budget_update(r.exec_budget().cast(), (&raw mut r.tracked_dim).cast(), live + peak)?;
+        let _ = star_leaves::budget_update(
+            unsafe { PgRef::from_raw(r.exec_budget().cast()) },
+            unsafe { PgRef::from_raw((&raw mut r.tracked_dim).cast()) },
+            live + peak,
+        )?;
     }
-    let _ = star_leaves::budget_update(r.exec_budget().cast(), (&raw mut r.tracked_dim).cast(), live)?;
+    let _ = star_leaves::budget_update(
+        unsafe { PgRef::from_raw(r.exec_budget().cast()) },
+        unsafe { PgRef::from_raw((&raw mut r.tracked_dim).cast()) },
+        live,
+    )?;
     let mut pushes = [false; SIFT_STAR_MAX_DIMS];
     for (d, slot) in pushes.iter_mut().take(ndims).enumerate() {
         *slot = star_filters_fact_impl(r, d)?;

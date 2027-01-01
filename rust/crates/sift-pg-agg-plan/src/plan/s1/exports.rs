@@ -1,7 +1,7 @@
-use crate::pg::{NodeOpt, PlanRootOpt};
+use crate::pg::NodeOpt;
 use crate::plan::expr::{compile as s1_expr, eval};
 use crate::plan::qual::clause as s1_filter;
-use crate::plan::s1::host::{s1_pg_call, s1_pg_ptr};
+use crate::plan::s1::host::s1_pg_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{PgList, PgNode};
@@ -11,26 +11,9 @@ use sift_pg_agg_abi::crt_expr_eval::MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
-pub fn clause_make(
-    cx: *mut PgNode,
-    q: *const PgNode,
-    s: *mut PgNode,
-    o: *mut PgNode,
-    c: NodeOpt<'_>,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        s1_filter::bind_clause(
-            s1_filter::ParamSource::None { canon: PgRef::from_raw(c.as_ptr().cast()) },
-            McxtRef::from_raw(cx.cast()),
-            PgListRef::from_raw(q.cast()),
-            &mut *s.cast(),
-            &mut *o.cast(),
-        )
-    }
-}
 unsafe fn bind_clause_c(
     source: s1_filter::ParamSource<'_>,
-    cx: *mut sift_abi::HostMemCtx,
+    cx: McxtRef<'_>,
     q: NodeOpt<'_>,
     s: NodeOpt<'_>,
     o: NodeOpt<'_>,
@@ -40,7 +23,7 @@ unsafe fn bind_clause_c(
         s1_pg_call(false, || {
             s1_filter::bind_clause(
                 source,
-                McxtRef::from_raw(cx),
+                cx,
                 PgListRef::from_raw(q.as_ptr().cast()),
                 &mut *s.as_ptr().cast(),
                 &mut *o.as_ptr().cast(),
@@ -58,7 +41,7 @@ pub unsafe fn sift_agg_clause_make(
     // SAFETY: forwarded to `bind_clause_c`.
     unsafe {
         let source = s1_filter::ParamSource::None { canon: PgRef::from_raw(c.as_ptr().cast()) };
-        bind_clause_c(source, cx.as_ptr().cast(), q, s, o)
+        bind_clause_c(source, McxtRef::from_raw(cx.as_ptr().cast()), q, s, o)
     }
 }
 pub unsafe extern "C" fn sift_agg_clause_make_params(
@@ -72,7 +55,7 @@ pub unsafe extern "C" fn sift_agg_clause_make_params(
     unsafe {
         bind_clause_c(
             s1_filter::ParamSource::Planner { canon: PgRef::from_raw(c.cast()) },
-            cx.cast(),
+            McxtRef::from_raw(cx.cast()),
             PgRef::from_raw(q),
             PgRef::from_raw(s),
             PgRef::from_raw(o),
@@ -125,7 +108,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_renumber(
     vars: *const PgList,
 ) -> *mut c_void {
     unsafe {
-        s1_pg_ptr(|| {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
             s1_expr::pgexpr_renumber(e as *mut PgNode, u64::from(relid), u64::from(elem_relid), vars as *mut PgNode)
                 .map(|node| crate::pg::node_ptr(node))
         })
@@ -160,13 +143,6 @@ pub unsafe extern "C" fn sift_agg_spec_serial_why(
 ) -> *const c_char {
     unsafe { s1_pg_call(ptr::null(), || s1_expr::spec_serial_why(root, &*s.cast())) }
 }
-pub unsafe fn sift_agg_spec_expr_serial_why(root: PlanRootOpt<'_>, s: NodeOpt<'_>) -> *const c_char {
-    unsafe {
-        s1_pg_call(ptr::null(), || {
-            s1_expr::spec_expr_serial_why(PgRef::from_raw(root.as_ptr().cast()), &*s.as_ptr().cast())
-        })
-    }
-}
 pub unsafe extern "C" fn sift_agg_pgexpr_reset_cache(x: *mut c_void) {
     unsafe {
         s1_pg_call((), || {
@@ -183,7 +159,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_open(
     inp: *const c_void,
 ) -> *mut c_void {
     unsafe {
-        s1_pg_ptr(|| {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx.cast()).ok_or_else(|| SiftError::invalid("sift: null pgexpr context"))?;
             let pin_p: *const sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn = inp.cast();
             let pin = opt_slice(pin_p, (nin.max(0) as usize).min(MAX_COLS));
@@ -229,7 +205,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_bind(
     inp: *mut *const PgNode,
 ) -> *mut PgNode {
     unsafe {
-        s1_pg_ptr(|| {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null pgexpr context"))?;
             let out_p: *mut *const sift_pg_agg_abi::vector::CSiftVec = inp.cast();
             let in_out = opt_slice_mut(out_p, MAX_COLS);
@@ -245,7 +221,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_of(
     pin: *const PgNode,
 ) -> *mut PgNode {
     unsafe {
-        s1_pg_ptr(|| {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null pgexpr context"))?;
             let item = &*it.cast::<s1_expr::CSiftAggPgItem>();
             let pin_p: *const sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn = pin.cast();
@@ -257,27 +233,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_of(
 pub unsafe extern "C" fn sift_agg_has_float_sum_avg(spec: *const c_void) -> bool {
     unsafe { s1_pg_call(false, || s1_expr::has_float_sum_avg(&*spec.cast())) }
 }
-pub unsafe fn sift_vn_derive(
-    d: NodeOpt<'_>,
-    cond: *const *mut PgNode,
-    prefix: NodeOpt<'_>,
-    nprefix: c_int,
-    bs: NodeOpt<'_>,
-    o: NodeOpt<'_>,
-) {
-    unsafe {
-        s1_pg_call((), || {
-            crate::plan::expr::numeric::sift_rs_vn_derive(
-                d.as_ptr().cast(),
-                cond.cast(),
-                prefix.as_ptr().cast(),
-                nprefix,
-                bs.as_ptr().cast(),
-                o.as_ptr().cast(),
-            )
-        });
-    }
-}
 pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(expr: *mut PgNode, rewrite: bool) -> *mut PgNode {
-    unsafe { s1_pg_ptr(|| s1_expr::vn_rewrite_aggs_opts_impl(expr, rewrite)) }
+    unsafe { s1_pg_call(core::ptr::null_mut::<PgNode>(), || s1_expr::vn_rewrite_aggs_opts_impl(expr, rewrite)) }
 }

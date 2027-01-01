@@ -120,21 +120,21 @@ impl S1HybPlanHost<'_> {
         let typid = pg_fields::var_type(v.cast_const()) as u32;
         if ix == 0 && self.is_table {
             let bits = crate::plan::s1::hybrid::index_column_facts(
-                self.scratch.as_ptr(),
+                Some(self.scratch),
                 0,
                 u64::from(typid),
                 attno as u16 as u64,
             )?;
             return Ok(hyb_col_holds(true, attno, typid, (bits & 1) != 0, (bits & 2) != 0, false, false));
         }
-        let ixi = crate::plan::s1::hybrid::store_ops_may_own(crate::pg::node_ptr(ix))?;
+        let ixi = crate::plan::s1::hybrid::store_ops_may_own(unsafe { PgRef::from_raw(crate::pg::node_ptr(ix)) })?;
         let nkey = (ixi.1 >> 32) as usize;
         let keys = unsafe { opt_slice(crate::pg::u64_const::<c_int>(ixi.2), nkey) };
         let Some(col) = keys.iter().position(|&k| k == c_int::from(attno)) else {
             return Ok(false);
         };
         let bits =
-            crate::plan::s1::hybrid::index_column_facts(self.scratch.as_ptr(), colrel, u64::from(typid), col as u64)?;
+            crate::plan::s1::hybrid::index_column_facts(Some(self.scratch), colrel, u64::from(typid), col as u64)?;
         Ok(hyb_col_holds(false, attno, typid, true, false, (bits & 4) != 0, (bits & 8) != 0))
     }
 }
@@ -144,7 +144,7 @@ fn prepare_hybrid(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'_, sys::RelOptI
         return Ok(false);
     }
     for ix in rel.indexlist().of::<sys::IndexOptInfo>() {
-        if (crate::plan::s1::hybrid::store_ops_may_own(raw(ix))?.1 & 1) != 0 {
+        if (crate::plan::s1::hybrid::store_ops_may_own(unsafe { PgRef::from_raw(raw(ix)) })?.1 & 1) != 0 {
             return Ok(true);
         }
     }
@@ -217,7 +217,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         214 => {
             let (parse, bound_params) = (r.subject, r.input);
-            let st = custom_scan::query_has_extern_param(crate::pg::node_ptr(parse))?;
+            let st = custom_scan::query_has_extern_param(unsafe { PgRef::from_raw(crate::pg::node_ptr(parse)) })?;
             let alt = if st.0 != 0 { run_exists_as_arrays(&S1SemiHost, parse)? } else { 0 };
             r.out[0] = alt;
             r.out[1] = u64::from(alt != 0 && bound_params == 0 && st.1 != 0);

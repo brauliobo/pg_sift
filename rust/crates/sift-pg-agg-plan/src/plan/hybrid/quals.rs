@@ -16,6 +16,7 @@ use crate::plan::scope::pg::store;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{PgList, PgNode};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::col::{
@@ -199,13 +200,15 @@ fn ext_eval(
     ext: &mut RustHybExt,
     remaining: &mut usize,
 ) -> Result<(bool, bool), SiftError> {
-    let sh_ptr = sh.as_ptr();
     let cxt_ptr = cxt.as_ptr();
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         ext.preds.clear();
         ext.iin_vals.clear();
-        let ev = executor::evaluate(crate::pg::node_ptr(ext.rhs_state), rt_econtext.as_ptr())?;
+        let ev = executor::evaluate(
+            PgRef::from_raw(crate::pg::node_ptr(ext.rhs_state)),
+            PgRef::from_raw(rt_econtext.as_ptr()),
+        )?;
         if ev.1 != 0 {
             return Ok((true, false));
         }
@@ -213,8 +216,8 @@ fn ext_eval(
         match ext.kind {
             SHQ_IPREFIX | SHQ_IEQ => {
                 let txt = executor::packed_bytes(d)?;
-                let len = txt.1 as usize;
-                let src = opt_slice(txt.0.cast::<u8>().cast_const(), len);
+                let len = txt.len as usize;
+                let src = opt_slice(txt.data.cast::<u8>(), len);
                 let lit = crate::plan::host::pg::context_alloc(cxt_ptr, u64::from((len as u32).max(1)))?.cast::<u8>();
                 let dst = opt_slice_mut(lit, len);
                 let (litlen, verdict) = hybrid_eval_string_core(ext.kind == SHQ_IEQ, ext.fold, src, dst);
@@ -247,8 +250,8 @@ fn ext_eval(
                         continue;
                     }
                     let txt = executor::packed_bytes(els[i] as u64)?;
-                    let len = txt.1 as u32;
-                    let src = opt_slice(txt.0.cast::<u8>().cast_const(), len as usize);
+                    let len = txt.len as u32;
+                    let src = opt_slice(txt.data.cast::<u8>(), len as usize);
                     let cls = hybrid_iin_elem_class_core(src);
                     if cls == 1 {
                         return Ok((false, true));
@@ -281,14 +284,14 @@ fn ext_eval(
             }
             SHQ_ARR_OVERLAP | SHQ_ARR_CONTAINS => {
                 let contains = ext.kind == SHQ_ARR_CONTAINS;
-                let r0 = exec::index_scan_keys(PgRef::from_raw(sh_ptr), d, PgRef::from_raw(cxt_ptr), ext.akind)?;
+                let r0 = exec::index_scan_keys(sh, d, PgRef::from_raw(cxt_ptr), ext.akind)?;
                 let (it, aq) = (r0.0, r0.1);
                 let mut to_heap = false;
                 loop {
                     let stp = exec::array_query_step(
-                        PgRef::from_raw(sh_ptr),
-                        PgRef::from_raw(it),
-                        PgRef::from_raw(aq),
+                        sh,
+                        it,
+                        aq,
                         PgRef::from_raw((remaining as *mut usize).cast()),
                         PgRef::from_raw(cxt_ptr),
                     )?;
@@ -300,13 +303,7 @@ fn ext_eval(
                         break;
                     }
                 }
-                let fin = exec::array_query_finish(
-                    PgRef::from_raw(sh_ptr),
-                    PgRef::from_raw(it),
-                    PgRef::from_raw(aq),
-                    u64::from(to_heap),
-                    PgRef::from_raw(cxt_ptr),
-                )?;
+                let fin = exec::array_query_finish(sh, it, aq, u64::from(to_heap), PgRef::from_raw(cxt_ptr))?;
                 let aq_n = fin.0;
                 let has_null = fin.1 != 0;
                 let sizeof_aq = fin.2 as u32;
@@ -328,8 +325,11 @@ fn ext_eval(
                     });
                     return Ok((false, false));
                 }
-                ext.vals[0][0] =
-                    SiftColValue { v: SiftColValUnion { s: aq.cast() }, len: sizeof_aq, ..SiftColValue::zero() };
+                ext.vals[0][0] = SiftColValue {
+                    v: SiftColValUnion { s: aq.as_ptr().cast() },
+                    len: sizeof_aq,
+                    ..SiftColValue::zero()
+                };
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
                     op: if contains { SIFT_COL_CMP_ARR_CONTAINS } else { SIFT_COL_CMP_ARR_OVERLAP } as i32,
@@ -354,7 +354,7 @@ fn ext_eval(
             SHQ_NE => {
                 ext.vals[0][0] = SiftColValue::zero();
                 let _ = exec::add_array_query(
-                    PgRef::from_raw(sh_ptr),
+                    sh,
                     u64::from(ext.rhs_typid),
                     d,
                     PgRef::from_raw((&raw mut ext.vals[0][0]).cast()),
@@ -382,7 +382,7 @@ fn ext_eval(
                 ext.iin_vals.resize(n, SiftColValue::zero());
                 for (i, &ev_d) in els.iter().enumerate() {
                     let _ = exec::add_array_query(
-                        PgRef::from_raw(sh_ptr),
+                        sh,
                         elem,
                         ev_d as u64,
                         PgRef::from_raw((&raw mut ext.iin_vals[i]).cast()),
@@ -427,7 +427,9 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     let qinfo = pg_fields::nth(cpriv.cast_const(), 1);
     let estc = pg_fields::nth(cpriv.cast_const(), 2).cast::<PgList>();
     let nints = pg_fields::length(ints.cast_const()) as i64;
-    let g = |idx: i64| -> Result<i32, SiftError> { Ok(ast::list_int(ints.cast(), idx)? as i32) };
+    let g = |idx: i64| -> Result<i32, SiftError> {
+        Ok(ast::list_int(unsafe { PgRef::from_raw(ints.cast()) }, idx)? as i32)
+    };
     let dir = g(0)? as u32;
     let host = g(1)? as u32;
     let text_oid = g(2)? as u32;
@@ -443,7 +445,7 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     let mut est = [0.0f64; SIFT_NHYBE];
     for (i, slot) in est.iter_mut().enumerate() {
         let cnode = pg_fields::nth(estc.cast_const(), i as i64);
-        *slot = f64::from_bits(ast::const_value(cnode)?);
+        *slot = f64::from_bits(ast::const_value(unsafe { PgRef::from_raw(cnode) })?);
     }
     let mut queries = Vec::with_capacity(nqueries.max(0) as usize);
     for i in 0..nqueries {
@@ -451,21 +453,24 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
         queries.push(core::ptr::NonNull::new(crate::plan::host::pg::init_expr(qe, sh_ptr)?.cast()));
     }
     let text_index = exec::index_open(u64::from(text_oid))?;
-    let heap_relid = star_leaves::relation_info(heap)?;
+    let heap_relid = star_leaves::relation_info(unsafe { PgRef::from_raw(heap) })?;
     let store_target = if is_table { heap_relid } else { u64::from(store_oid) };
-    let op_res = exec::store_open(sh_ptr, store_target, u64::from(is_table))?;
+    let op_res = exec::store_open(&sh, store_target, u64::from(is_table))?;
     let ops = op_res.0;
-    let tsch_att_first = op_res.1.cast::<c_int>();
-    let store_index =
-        if is_table { core::ptr::null_mut::<PgNode>() } else { exec::index_open(u64::from(store_oid))?.cast() };
-    let res3 = exec::begin_contexts(sh_ptr, text_index, heap)?;
+    let tsch_att_first = op_res.1.as_ptr().cast::<c_int>();
+    let store_index = if is_table {
+        core::ptr::null_mut::<PgNode>()
+    } else {
+        exec::index_open(u64::from(store_oid))?.node().as_ptr().cast()
+    };
+    let res3 = exec::begin_contexts(&sh, text_index.node(), unsafe { PgRef::from_raw(heap) })?;
     let (qual_econtext, rt_econtext, heapslot, cxt) = (res3.0, res3.1, res3.2, res3.3);
 
     let ntl = pg_fields::length(scan_tlist.cast_const()) as usize;
     let mut idx_map = Vec::with_capacity(ntl);
     if !is_table {
-        let indnatts = exec::scan_catalog(store_index.cast())? as usize;
-        let indkey_p = exec::index_key_columns(store_index.cast())?.cast::<i16>();
+        let indnatts = exec::scan_catalog(unsafe { PgRef::from_raw(store_index.cast()) })? as usize;
+        let indkey_p = exec::index_key_columns(unsafe { PgRef::from_raw(store_index.cast()) })?.as_ptr().cast::<i16>();
         // SAFETY: `indkey_p` points to `indnatts` `AttrNumber`s.
         let indkey = unsafe { opt_slice(indkey_p, indnatts) };
         for i in 0..ntl {
@@ -498,7 +503,11 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
         (
             PgListRef::<sift_pg_sys::Node>::from_raw(scan_tlist.cast()),
             PgListRef::<sift_pg_sys::Node>::from_raw(cexprs.cast()),
-            if !is_table { exec::col_rel(PgRef::from_raw(store_index.cast()))?.cast::<c_int>() } else { ptr::null() },
+            if !is_table {
+                exec::col_rel(PgRef::from_raw(store_index.cast()))?.as_ptr().cast::<c_int>()
+            } else {
+                ptr::null()
+            },
         )
     };
     let map_q = |q: u64, target_varno: u64, use_idx_map: bool| -> Result<u64, SiftError> {
@@ -514,9 +523,9 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     for ei in i64::from(nqueries)..total_exprs {
         let qi = ei - i64::from(nqueries);
         let q = native_ast::nth(cexprs.cast_const(), ei);
-        let kind = ast::list_int(qinfo, 3 * qi)? as i32;
-        let col = ast::list_int(qinfo, 3 * qi + 1)? as i32;
-        let third = ast::list_int(qinfo, 3 * qi + 2)? as i32;
+        let kind = ast::list_int(unsafe { PgRef::from_raw(qinfo) }, 3 * qi)? as i32;
+        let col = ast::list_int(unsafe { PgRef::from_raw(qinfo) }, 3 * qi + 1)? as i32;
+        let third = ast::list_int(unsafe { PgRef::from_raw(qinfo) }, 3 * qi + 2)? as i32;
         match kind {
             SHQ_KEYSET => {
                 hint_caps.push(third);
@@ -537,7 +546,8 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
                 }
                 // SAFETY: `first_p` covers `col + 1`.
                 let leaf = unsafe { *first_p.add((col + 1) as usize) };
-                let ci = exec::column_definition(sh_ptr, store_index.cast(), leaf as u32 as u64, 0)?;
+                let ci =
+                    exec::column_definition(sh, unsafe { PgRef::from_raw(store_index.cast()) }, leaf as u32 as u64, 0)?;
                 let has_arrlen = ((ci.0 >> 16) & 1) != 0;
                 pushed.push(q);
                 heap_forms.push(map_q(q, u64::from(outer_var), false)?);
@@ -564,11 +574,15 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
 
     let (table_quals, keys, rtkeys, nkeys, nrt, sizeof_sk, hint_keys, hint_rtkeys, nhint, nhrt) = if is_table {
         let memory = fd_ptr(field_pointer(sh_ptr, FD_PLANSTATE_STATE), FD_ESTATE_ES_QUERY_CXT);
-        let tq = store::compile_quals_in(ops, heap, std_l, core::ptr::null_mut(), memory)?;
+        let tq = store::compile_quals_in(ops.as_ptr(), heap, std_l, core::ptr::null_mut(), memory)?;
         (tq, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     } else {
-        let sk0 = exec::init_scan_keys(sh_ptr, store_index.cast(), std_l)?;
-        let hk0 = exec::init_scan_keys(sh_ptr, store_index.cast(), hint_l)?;
+        let sk0 = exec::init_scan_keys(sh, unsafe { PgRef::from_raw(store_index.cast()) }, unsafe {
+            PgRef::from_raw(std_l)
+        })?;
+        let hk0 = exec::init_scan_keys(sh, unsafe { PgRef::from_raw(store_index.cast()) }, unsafe {
+            PgRef::from_raw(hint_l)
+        })?;
         (
             core::ptr::null_mut(),
             sk0.0,
@@ -582,7 +596,7 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
             (hk0.2 >> 32) as i32,
         )
     };
-    let _ = exec::bind_store_host(sh_ptr, u64::from(host), u64::from(is_table), 1)?;
+    let _ = exec::bind_store_host(sh, u64::from(host), u64::from(is_table), 1)?;
 
     sh.with_state_mut(|st| {
         st.dir = dir;
@@ -601,9 +615,9 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
         st.heap = (heap) as usize as u64;
         st.heap_decide = true;
         st.scan_tlist = core::ptr::NonNull::new(scan_tlist.cast());
-        st.text_index = u64_p(text_index);
+        st.text_index = u64_p(text_index.node().as_ptr());
         st.store_index = u64_p(store_index);
-        st.ops = u64_p(ops);
+        st.ops = u64_p(ops.as_ptr());
         st.tsch_att_first = core::ptr::NonNull::new(tsch_att_first.cast());
         st.queries = queries;
         st.pushed_quals = pushed_l;
@@ -612,10 +626,10 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
         st.residual_state = u64_p(residual_state);
         st.exists_state = u64_p(exists_state);
         st.nexists = ex_forms.len() as i32;
-        st.qual_econtext = core::ptr::NonNull::new(qual_econtext.cast());
-        st.rt_econtext = core::ptr::NonNull::new(rt_econtext.cast());
-        st.heapslot = core::ptr::NonNull::new(heapslot.cast());
-        st.cxt = u64_p(cxt);
+        st.qual_econtext = core::ptr::NonNull::new(qual_econtext.as_ptr().cast());
+        st.rt_econtext = core::ptr::NonNull::new(rt_econtext.as_ptr().cast());
+        st.heapslot = core::ptr::NonNull::new(heapslot.as_ptr().cast());
+        st.cxt = u64_p(cxt.as_ptr());
         st.table_quals = core::ptr::NonNull::new(table_quals.cast());
         st.keys = keys;
         st.rtkeys = rtkeys;
@@ -632,7 +646,6 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
 }
 
 pub fn eval_quals(sh: HybShell, st: &mut RustHybState, work_mem_kb: i64) -> Result<bool, SiftError> {
-    let sh_ptr = sh.as_ptr();
     let (rt_ec, cxt_ptr, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = (
         scan_ptr(st.rt_econtext),
         crate::pg::node_ptr(st.cxt),
@@ -647,7 +660,7 @@ pub fn eval_quals(sh: HybShell, st: &mut RustHybState, work_mem_kb: i64) -> Resu
     );
     let _ = executor::reset_expression_context(rt_ec)?;
     if nrt > 0 {
-        let _ = exec::runtime_keys(rt_ec, rtkeys, nrt as u32 as u64)?;
+        let _ = exec::runtime_keys(unsafe { PgRef::from_raw(rt_ec) }, rtkeys, nrt as u32 as u64)?;
     }
     let scan_keys = if sizeof_sk > 0 {
         let bytes = ((nkeys + nhint).max(1) as usize) * sizeof_sk;
@@ -668,25 +681,25 @@ pub fn eval_quals(sh: HybShell, st: &mut RustHybState, work_mem_kb: i64) -> Resu
     let mut nscan = 0i32;
 
     for k in 0..nkeys {
-        let sk = exec::scan_key_info(sh_ptr, keys, k as u64, store_index, 0)?;
+        let sk = exec::scan_key_info(sh, keys, k as u64, unsafe { PgRef::from_raw(store_index) }, 0)?;
         if (sk.0 & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL_WORD)) == SK_ISNULL {
             return Ok(false);
         }
     }
     for i in 0..nrt {
-        let sk = exec::scan_key_info(sh_ptr, rtkeys, i as u64, core::ptr::null_mut(), 1)?;
+        let sk = exec::scan_key_info(sh, rtkeys, i as u64, None, 1)?;
         let sz = sk.1 as i32;
         if sz > 0 {
             key_scale *= hybrid_key_set_scale(est_rows, sz, acl_max, SIFT_HYB_ARRAY_GUESS);
         }
     }
     for k in 0..nkeys {
-        let sk = exec::scan_key_info(sh_ptr, keys, k as u64, store_index, 0)?;
+        let sk = exec::scan_key_info(sh, keys, k as u64, unsafe { PgRef::from_raw(store_index) }, 0)?;
         let sz = sk.1 as i32;
         if sz > acl_max || sk.2 == 0 {
             exact = false;
         } else {
-            let _ = exec::copy_scan_key(sh_ptr, scan_keys, nscan as u64, keys, k as u64)?;
+            let _ = exec::copy_scan_key(sh, unsafe { PgRef::from_raw(scan_keys) }, nscan as u64, keys, k as u64)?;
             nscan += 1;
         }
     }

@@ -1,6 +1,7 @@
 use crate::hooks;
 use crate::pg::NodeOpt;
 use sift_abi::{HostMemCtx, HostSlot, HostSnap, PgList, PgNode, handles};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys::pg;
 pub(super) fn scan_ptr<T>(p: Option<NonNull<T>>) -> *mut PgNode {
     p.map_or(core::ptr::null_mut(), |v| v.as_ptr().cast())
@@ -407,7 +408,7 @@ impl AggregatePages {
 impl HybShell {
     pub(super) fn begin_pages(self, mode: u64) -> Result<(), SiftError> {
         let plan = self.with_state(|st| st.plan)?;
-        let iter = NonNull::new(exec::iter_begin(self.as_ptr(), plan, mode)?)
+        let iter = NonNull::new(exec::iter_begin(&self, plan, mode)?.as_ptr())
             .ok_or_else(|| SiftError::invalid("sift: null aggregate iterator"))?;
         self.with_state_mut(|st| {
             st.pages = Some(AggregatePages { iter, page: FromZeros::new_zeroed(), word: SIFT_OFFMASK_WORDS as c_int })
@@ -416,7 +417,7 @@ impl HybShell {
 
     pub(super) fn end_pages(self) -> Result<(), SiftError> {
         if let Some(pages) = self.with_state_mut(|st| st.pages.take())? {
-            exec::iter_end(pages.iter.as_ptr())?;
+            exec::iter_end(unsafe { PgRef::from_raw(pages.iter.as_ptr()) })?;
         }
         Ok(())
     }
@@ -461,7 +462,7 @@ impl HybShell {
 
     pub fn shell_fields(self) -> Result<[u64; 24], SiftError> {
         let mut fields = [0u64; 24];
-        crate::plan::s1::hybrid::exec::shell_pointers(self.as_ptr(), fields.as_mut_ptr().cast())?;
+        crate::plan::s1::hybrid::exec::shell_pointers(&self, unsafe { PgRef::from_raw(fields.as_mut_ptr().cast()) })?;
         Ok(fields)
     }
     pub fn work_mem_kb(self) -> Result<i64, SiftError> {
@@ -469,9 +470,11 @@ impl HybShell {
     }
     fn state(self) -> Result<Rc<HybridScanState>, SiftError> {
         let mut fields = [0u64; 24];
-        let rs = crate::plan::s1::hybrid::exec::shell_pointers(self.as_ptr(), fields.as_mut_ptr().cast())?;
+        let rs = crate::plan::s1::hybrid::exec::shell_pointers(&self, unsafe {
+            PgRef::from_raw(fields.as_mut_ptr().cast())
+        })?;
         // SAFETY: clone the registered owner before any call that can close the scan.
-        unsafe { rs.cast::<Rc<HybridScanState>>().as_ref() }
+        unsafe { rs.as_ptr().cast::<Rc<HybridScanState>>().as_ref() }
             .cloned()
             .ok_or_else(|| SiftError::invalid("sift: hybrid state not initialized"))
     }
@@ -500,28 +503,23 @@ impl HybShell {
             range: Cell::new(None),
         })));
         let _ = crate::plan::s1::hybrid::exec::attach_state(
-            self.as_ptr(),
-            raw.cast(),
-            estate.map_or(core::ptr::null_mut(), PgRef::as_ptr),
-            (hyb_state_drop as *const ()) as *mut PgNode,
+            self,
+            unsafe { PgRef::from_raw(raw.cast()) },
+            estate,
+            Some(hyb_state_drop),
         )?;
         Ok(p)
     }
 
     pub fn detach_state(self) -> Result<(), SiftError> {
-        let _ = crate::plan::s1::hybrid::exec::attach_state(
-            self.as_ptr(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-        )?;
+        let _ = crate::plan::s1::hybrid::exec::attach_state(self, None, None, None)?;
         Ok(())
     }
 
     #[inline]
     pub fn set_host_quals(self, host: u32, is_table: bool, exact_quals: bool) -> Result<(), SiftError> {
         let _ = crate::plan::s1::hybrid::exec::bind_store_host(
-            self.as_ptr(),
+            self,
             u64::from(host),
             u64::from(is_table),
             u64::from(exact_quals),
@@ -576,8 +574,8 @@ pub fn hyb_explain_cstr(
 ) -> Result<(), SiftError> {
     crate::plan::s1::hybrid::exec::explain_text(
         Some(es),
-        label.as_ptr().cast_mut().cast(),
-        val.as_ptr().cast_mut().cast(),
+        unsafe { PgRef::from_raw(label.as_ptr().cast_mut().cast()) },
+        unsafe { PgRef::from_raw(val.as_ptr().cast_mut().cast()) },
     )
 }
 pub fn hyb_explain_int(
@@ -597,7 +595,7 @@ pub fn hyb_plan_docs(plan: NodeOpt<'_>) -> Result<f64, SiftError> {
         return Ok(0.0);
     };
     let mut io_f: [f64; 4] = [0.0; 4];
-    crate::plan::s1::hybrid::exec::plan_docs(plan.as_ptr(), &mut io_f)?;
+    crate::plan::s1::hybrid::exec::plan_docs(unsafe { PgRef::from_raw(plan.as_ptr()) }, &mut io_f)?;
     Ok(io_f[0])
 }
 #[inline]
@@ -607,19 +605,19 @@ pub fn hyb_or_taken_max(work_mem_kb: i64) -> usize {
 }
 pub fn hyb_start_or_tail(sh: HybShell, or_col_empty: bool, for_agg: bool) -> Result<(), SiftError> {
     if !or_col_empty {
-        let _ = crate::plan::s1::hybrid::exec::scan_store_quals(sh.as_ptr(), u64::from(for_agg))?;
+        let _ = crate::plan::s1::hybrid::exec::scan_store_quals(sh, u64::from(for_agg))?;
     }
     crate::plan::hybrid::store::hybrid_unscored_plan(sh)?;
     let plan2 = sh.with_state(|st| st.plan)?;
     if hyb_plan_recheck_needed(plan2) {
-        let rk = crate::plan::s1::hybrid::exec::rank_begin(sh.as_ptr(), plan2, 0, 3, 0)?;
+        let rk = crate::plan::s1::hybrid::exec::rank_begin(sh, plan2, 0, 3, 0)?;
         sh.with_state_mut(|st| st.rank = rk)?;
     } else {
         if for_agg {
             sh.begin_pages(0)?;
         } else {
-            let it = exec::iter_begin(sh.as_ptr(), plan2, 0)?;
-            sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = core::ptr::NonNull::new(it.cast())))??;
+            let it = exec::iter_begin(&sh, plan2, 0)?;
+            sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = core::ptr::NonNull::new(it.as_ptr().cast())))??;
         }
     }
     Ok(())

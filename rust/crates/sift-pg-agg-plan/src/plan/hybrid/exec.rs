@@ -17,12 +17,16 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_derive::CColView;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::hybrid_scan::{hybrid_fold_partition_masks, hybrid_row_cmp};
 pub const POINT_BATCH: usize = 256;
 pub fn setup_point_cols(sh: HybShell, st: &mut RustHybState, cols: &[CSiftAggFoldCol]) -> Result<bool, SiftError> {
     let store_index = crate::pg::node_ptr(st.store_index);
-    let indkey_p =
-        if !store_index.is_null() { exec::index_key_columns(store_index)?.cast::<i16>() } else { ptr::null() };
+    let indkey_p = if !store_index.is_null() {
+        exec::index_key_columns(unsafe { PgRef::from_raw(store_index) })?.as_ptr().cast::<i16>()
+    } else {
+        ptr::null()
+    };
     let mut pcs = Vec::with_capacity(cols.len());
     let mut nviews = 0usize;
     for c in cols {
@@ -32,7 +36,7 @@ pub fn setup_point_cols(sh: HybShell, st: &mut RustHybState, cols: &[CSiftAggFol
         } else {
             c.attno
         };
-        let typid = exec::scan_column_type(sh.as_ptr(), attno as u32 as u64)? as u32;
+        let typid = exec::scan_column_type(sh, attno as u32 as u64)? as u32;
         if !sift_planner::hybrid_scan::hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
             return Ok(false);
         }
@@ -235,7 +239,7 @@ fn next_visible_hit(sh: HybShell) -> Result<Option<(u64, f32)>, SiftError> {
         let Some((key, score)) = hybrid_next_hit(sh)? else {
             return Ok(None);
         };
-        if exec::fetch_visible(sh.as_ptr(), key)?.0 != 0 {
+        if exec::fetch_visible(sh, key)?.0 != 0 {
             return Ok(Some((key, score)));
         }
     }
@@ -274,7 +278,7 @@ fn fill_point_row(st: &mut RustHybState, r: usize) -> Result<(), SiftError> {
     // SAFETY: `batch_cx` is a live PostgreSQL `MemoryContext` owned by `st`.
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast()) };
     for c in &mut st.point_cols {
-        let got = executor::slot_value(heapslot, i64::from(c.attno))?;
+        let got = executor::slot_value(unsafe { PgRef::from_raw(heapslot) }, i64::from(c.attno))?;
         let d = got.0;
         let isnull = got.1 != 0;
         if isnull {
@@ -312,12 +316,12 @@ fn fill_point_row(st: &mut RustHybState, r: usize) -> Result<(), SiftError> {
             }
             _ => {
                 let txt = executor::packed_bytes(d)?;
-                let len = txt.1 as u32;
+                let len = txt.len as u32;
                 let cp =
                     crate::plan::host::pg::context_alloc(core::ptr::null_mut(), u64::from(len.max(1)))?.cast::<u8>();
                 if len > 0 {
-                    // SAFETY: `txt.0` holds `len` bytes and `cp` has at least `len` bytes in `batch_cx`.
-                    unsafe { sift_pg_base::guard::copy_opt(txt.0.cast::<u8>().cast_const(), cp, len as usize) };
+                    // SAFETY: `txt.data` holds `len` bytes and `cp` has at least `len` bytes in `batch_cx`.
+                    unsafe { sift_pg_base::guard::copy_opt(txt.data.cast::<u8>().cast_const(), cp, len as usize) };
                 }
                 c.slen[r] = len;
                 c.s[r] = core::ptr::NonNull::new(cp);
@@ -338,11 +342,11 @@ fn flush_point_batch(
         (st.ops, st.fold, scan_ptr(st.batch_cx), st.point_views.as_ptr() as usize as i64);
     let mut io_f: [f64; 4] = [n as f64, 0.0, 0.0, 0.0];
     exec::fold_scored(
-        sh.as_ptr(),
+        sh,
         ops,
         fold,
-        keys.as_ptr() as *mut PgNode,
-        live.as_ptr() as *mut PgNode,
+        unsafe { PgRef::from_raw(keys.as_ptr() as *mut PgNode) },
+        unsafe { PgRef::from_raw(live.as_ptr() as *mut PgNode) },
         views_p,
         scores.as_ptr() as usize as i64,
         &mut io_f,

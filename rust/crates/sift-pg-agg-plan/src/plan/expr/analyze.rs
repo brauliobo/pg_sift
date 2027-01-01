@@ -80,33 +80,44 @@ impl ExprPlanHost for PgExprPlanHost {
         Ok((native_ast::coalesce_args(ce as *const _), native_ast::coalesce_type(ce as *const _) as u32))
     }
     fn relabel_info(&self, rl: u64) -> Result<(u64, u32), SiftError> {
-        Ok((ast::relabel_argument(nptr(rl))?, ast::relabel_type(nptr(rl))? as u32))
+        Ok((
+            ast::relabel_argument(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(rl)) })?,
+            ast::relabel_type(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(rl)) })? as u32,
+        ))
     }
     fn is_zero_interval(&self, c: u64) -> Result<bool, SiftError> {
-        Ok(ast::interval_constant(nptr(c))? != 0)
+        Ok(ast::interval_constant(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(c)) })? != 0)
     }
     fn volatile_or_srf(&self, n: u64) -> Result<bool, SiftError> {
-        Ok(ast::volatile(nptr(n))? != 0)
+        Ok(ast::volatile(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(n)) })? != 0)
     }
     fn initplan_ok(&self, root: u64, p: u64) -> Result<bool, SiftError> {
-        Ok(ast::plan_init_is_simple(nptr(root), nptr(p))? != 0)
+        Ok(ast::plan_init_is_simple(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(root)) }, unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(nptr(p))
+        })? != 0)
     }
     fn lut_subplan_ok(&self, root: u64, sp: u64) -> Result<bool, SiftError> {
-        Ok(ast::subplan_init_is_simple(nptr(root), nptr(sp))? != 0)
+        Ok(ast::subplan_init_is_simple(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(root)) }, unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(nptr(sp))
+        })? != 0)
     }
     fn subplan_param_ids(&self, sp: u64) -> Result<Vec<i32>, SiftError> {
-        let n = ast::subplan_param_count(nptr(sp))? as usize;
+        let n = ast::subplan_param_count(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(sp)) })? as usize;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            out.push(ast::subplan_param(nptr(sp), i as i64)? as i32);
+            out.push(
+                ast::subplan_param(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(sp)) }, i as i64)? as i32
+            );
         }
         Ok(out)
     }
     fn subplan_cache_ok(&self, ps: u64, sp: u64) -> Result<bool, SiftError> {
-        Ok(ast::init_expression_state(nptr(ps), nptr(sp))? != 0)
+        Ok(ast::init_expression_state(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(ps)) }, unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(nptr(sp))
+        })? != 0)
     }
     fn coal_const_val(&self, c: u64, detoast_text: bool) -> Result<u64, SiftError> {
-        ast::constant_text(nptr(c), u64::from(detoast_text))
+        ast::constant_text(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(c)) }, u64::from(detoast_text))
     }
     fn is_parallel_safe(&self, root: u64, n: u64) -> Result<bool, SiftError> {
         Ok(ast::is_parallel_safe(nptr(root), nptr(n))? != 0)

@@ -22,6 +22,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAZY_PERSIST_MAX: usize = 8;
 #[allow(clippy::too_many_arguments)]
@@ -193,7 +194,7 @@ unsafe fn finish_lazy_shared_bind(
         let qst = star_lazy::lazy_slot_state(lz)?[3];
         let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(
             lz,
-            qn.cast(),
+            PgRef::from_raw(qn.cast()),
             qst,
             chosen,
             u64::from(hit),
@@ -213,15 +214,15 @@ pub unsafe fn lazy_shared_bind(
             return Ok(());
         }
         let qcx = star_leaves::estate_es_query_cxt(estate)?;
-        if qcx.is_null() {
+        if qcx.is_none() {
             return Ok(());
         }
         let m1 = star_lazy::starlazy_spec_fields(lz)?;
-        let lz_spec = &*m1.1.cast::<SiftRsLazySpecPrefix>();
-        let m8 = star_lazy::starlazy_col_to_key_fields(lz.as_ptr())?;
+        let lz_spec = &*m1.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
+        let m8 = star_lazy::starlazy_col_to_key_fields(lz)?;
         let npay = (m8.0 & 0xffff_ffff) as usize;
-        let pay_att_p = star_lazy::starlazy_idx_col_fields(lz)?[0].cast::<i16>();
-        let lz_snap = star_lazy::lazy_probe_state(lz)?[1].cast::<sift_abi::HostSnap>();
+        let pay_att_p = star_lazy::starlazy_idx_col_fields(lz)?[0].as_ptr().cast::<i16>();
+        let lz_snap = star_lazy::lazy_probe_state(lz)?[1].as_ptr().cast::<sift_abi::HostSnap>();
         let mut lz_att = [0i16; STAR_MAX_PAY];
         let mut lz_cls = [0u8; STAR_MAX_PAY];
         lz_att[..npay].copy_from_slice(opt_slice(pay_att_p, npay));
@@ -250,7 +251,7 @@ pub unsafe fn lazy_shared_bind(
             }
         });
         if !found {
-            sift_pg_base::pg::McxtRef::from_raw(qcx.cast()).on_reset(lazy_shared_reg_gone, estate.as_ptr().cast())?;
+            sift_pg_base::pg::McxtRef::from_raw(qcx.as_ptr().cast()).on_reset(lazy_shared_reg_gone, estate.as_ptr().cast())?;
         }
         let (mut chosen, mut hit, mut pay_mask) = (0u64, false, 0u32);
         let mut pay_map = [0i8; STAR_MAX_PAY];
@@ -275,10 +276,10 @@ pub unsafe fn lazy_shared_bind(
         }
         if chosen == 0 {
             let (mask, eff) = lazy_shared_init_meta(npay, budget);
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
-            let sh_u64 = crate::plan::host::pg::context_zero(qcx, size_of::<CLazyShared>() as u64)?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.as_ptr().cast());
+            let sh_u64 = crate::plan::host::pg::context_zero(qcx.as_ptr(), size_of::<CLazyShared>() as u64)?;
             let sh = &mut *sh_u64.cast::<CLazyShared>();
-            sh.cx = qcx.cast();
+            sh.cx = qcx.as_ptr().cast();
             sh.snapshot = lz_snap;
             sh.spec = *lz_spec;
             sh.spec.qual_nodes = crate::pg::node_ptr(native_ast::copy(sh.spec.qual_nodes as *const _)?).cast();
@@ -286,10 +287,13 @@ pub unsafe fn lazy_shared_bind(
             sh.pay_attnum[..npay].copy_from_slice(&lz_att[..npay]);
             sh.pay_cls[..npay].copy_from_slice(&lz_cls[..npay]);
             sh.cap = 64;
-            sh.ht = (crate::plan::host::pg::context_zero(qcx, (64 * size_of::<lazy_probe::CLazySharedEnt>()) as u64)?)
-                .cast();
+            sh.ht = (crate::plan::host::pg::context_zero(
+                qcx.as_ptr(),
+                (64 * size_of::<lazy_probe::CLazySharedEnt>()) as u64,
+            )?)
+            .cast();
             sh.arena_cap = 1024;
-            sh.arena = crate::plan::host::pg::context_alloc(qcx, 1024)?.cast();
+            sh.arena = crate::plan::host::pg::context_alloc(qcx.as_ptr(), 1024)?.cast();
             sh.budget = eff;
             drop(_mcxt);
             for (p, slot) in pay_map.iter_mut().take(npay).enumerate() {
@@ -315,7 +319,9 @@ pub fn lazy_trace_var_att(
     var_expr: NodeOpt<'_>,
     srel: u32,
 ) -> Result<Option<(u32, u32, i16)>, SiftError> {
-    let v = star_lazy::star_lazy_resolve_ios_var(cur, var_expr.as_ptr())?.cast::<PgNode>();
+    let v = star_lazy::star_lazy_resolve_ios_var(cur, unsafe { PgRef::from_raw(var_expr.as_ptr()) })?
+        .as_ptr()
+        .cast::<PgNode>();
     if v.is_null() {
         return Ok(None);
     }
@@ -350,9 +356,11 @@ pub unsafe fn star_lazy_try(
         let nk = xd.nkeys as usize;
         let lzcx = crate::plan::host::pg::create_context(cx.as_ptr(), c"sift star lazy lookup".as_ptr().cast())?;
         let mcxt_lz = sift_pg_base::pg::PgMcxtGuard::switch(lzcx.cast());
-        let lz = star_lazy::allocate(PgRef::from_raw(lzcx))?;
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        let lazy = star_lazy::allocate(McxtRef::from_raw(lzcx.cast()))?;
+        let lz = lazy.as_ptr();
         let m1 = star_lazy::starlazy_spec_fields(PgRef::from_raw(lz))?;
-        star_read(x, d as usize, budget, &mut *m1.2.cast())?;
+        star_read(x, d as usize, budget, &mut *m1.2.as_ptr().cast())?;
         let mut kcls = [0u32; STAR_MAX_KEYS];
         let mut knat = [false; STAR_MAX_KEYS];
         for k in 0..nk {
@@ -360,7 +368,7 @@ pub unsafe fn star_lazy_try(
             kcls[k] = ki as u8 as u32;
             knat[k] = ((ki >> 8) & 1) != 0;
         }
-        let sh = &*m1.2.cast::<CSiftStarShape>();
+        let sh = &*m1.2.as_ptr().cast::<CSiftStarShape>();
         let skip_unsafe = crate::plan::fuse::exec_safety::lookup_skip_unsafe(ps.as_ptr(), xd.probed, fact.as_ptr())?;
         if !lazy_try_eligible(
             xd.mode as u8,
@@ -389,12 +397,12 @@ pub unsafe fn star_lazy_try(
             budget,
         )?;
         let _ = star_lazy::set_starlazy_npay(PgRef::from_raw(lz), xd.npay as u64)?;
-        let spec = &mut *m1.1.cast::<SiftRsLazySpecPrefix>();
+        let spec = &mut *m1.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
         spec.nkeys = xd.nkeys;
         for k in 0..nk {
             spec.key_cls[k] = kcls[k] as u8;
         }
-        let pay_att_p = star_lazy::starlazy_idx_col_fields(PgRef::from_raw(lz))?[0].cast::<i16>();
+        let pay_att_p = star_lazy::starlazy_idx_col_fields(PgRef::from_raw(lz))?[0].as_ptr().cast::<i16>();
         let (mut ok, mut heap) = (false, ptr::null_mut::<PgNode>());
         if xd.probed {
             let (inner_v, outer_v, _) = s1_special_vars()?;
@@ -405,7 +413,7 @@ pub unsafe fn star_lazy_try(
                 let limit_ps = pss[ch.limit_idx].as_ptr();
                 let sort_ps = if ch.sort_idx >= 0 { pss[ch.sort_idx as usize].as_ptr() } else { ptr::null_mut() };
                 let inner = pss[ch.scan_idx].as_ptr();
-                let outer_j = crate::pg::node_ptr(star_lazy::planstate_plan_fields(join)?.1);
+                let outer_j = crate::pg::node_ptr(star_lazy::planstate_plan_fields(PgRef::from_raw(join))?.1);
                 let veto = !allow_cube_outer
                     && !outer_j.is_null()
                     && star_lazy::outer_keeps_cubes(PgRef::from_raw(outer_j))? != 0;
@@ -415,11 +423,18 @@ pub unsafe fn star_lazy_try(
                     let sc3 = star_lazy::star_lazy_planstate_plan_fields_1_3(PgRef::from_raw(inner))?;
                     let pix = crate::pg::node_ptr(sc3.0);
                     spec.dir = sc3.3 as u32 as i32;
-                    let (iqo, pq) = if sc3.2 != 0 && star_lazy::planstate_plan_fields(inner)?.0 & 0xff == 2 {
+                    let (iqo, pq) = if sc3.2 != 0
+                        && star_lazy::planstate_plan_fields(PgRef::from_raw(inner))?.0 & 0xff == 2
+                    {
                         let pq0 = star_leaves::planstate_plan_fields(PgRef::from_raw(inner))?;
                         (
-                            star_lazy::star_lazy_rewrite_ios_expr(sc3.1, sc3.2)?.cast::<PgList>(),
-                            star_lazy::star_lazy_rewrite_ios_expr(pq0, sc3.2)?,
+                            with_current(|memory| {
+                                star_lazy::star_lazy_rewrite_ios_expr(memory, sc3.1, sc3.2).map(|node| node.as_ptr())
+                            })?
+                            .cast::<PgList>(),
+                            with_current(|memory| {
+                                star_lazy::star_lazy_rewrite_ios_expr(memory, pq0, sc3.2).map(|node| node.as_ptr())
+                            })?,
                         )
                     } else {
                         (crate::pg::u64_ptr::<PgList>(sc3.1), crate::pg::node_ptr(sc3.2))
@@ -464,7 +479,10 @@ pub unsafe fn star_lazy_try(
                                     }
                                     let mut nlp_att = -1i16;
                                     for ni in 0..nnp {
-                                        let nli = star_lazy::var_attno(pg_fields::nth(nest_params.cast_const(), ni))?;
+                                        let nli = star_lazy::var_attno(PgRef::from_raw(pg_fields::nth(
+                                            nest_params.cast_const(),
+                                            ni,
+                                        )))?;
                                         if nli.0 as i32 == pid {
                                             nlp_att = nli.1 as i16;
                                             break;
@@ -500,7 +518,7 @@ pub unsafe fn star_lazy_try(
                     for k in 0..nk {
                         ok &= lazy_key_type_ok(spec.key_typid[k]);
                     }
-                    let inner_j = crate::pg::node_ptr(star_lazy::planstate_plan_fields(join)?.2);
+                    let inner_j = crate::pg::node_ptr(star_lazy::planstate_plan_fields(PgRef::from_raw(join))?.2);
                     for p in 0..(xd.npay as usize) {
                         if !ok {
                             break;
@@ -534,7 +552,7 @@ pub unsafe fn star_lazy_try(
                         )?;
                     }
                     if ok {
-                        let scix = star_leaves::relation_info(pix)? as u32;
+                        let scix = star_leaves::relation_info(PgRef::from_raw(pix))? as u32;
                         ok = pick_ix(
                             PgRef::from_raw(lz),
                             spec,
@@ -615,22 +633,30 @@ pub unsafe fn star_lazy_try(
                         )?;
                 }
                 if ok {
-                    let cur_tag = star_lazy::planstate_plan_fields(cur)?.0 & 0xff;
+                    let cur_tag = star_lazy::planstate_plan_fields(PgRef::from_raw(cur))?.0 & 0xff;
                     let sc3 = star_lazy::star_lazy_planstate_plan_fields_1_3(PgRef::from_raw(cur))?;
                     let mut quals =
                         ast::copy_list(crate::pg::node_ptr(star_leaves::planstate_plan_fields(PgRef::from_raw(cur))?))?;
                     let mut scix = 0u32;
                     if cur_tag == 1 {
                         quals = ast::concat(quals, ast::copy_list(crate::pg::node_ptr(sc3.1))?)?;
-                        scix = star_leaves::relation_info(crate::pg::node_ptr(sc3.0))? as u32;
+                        scix = star_leaves::relation_info(PgRef::from_raw(crate::pg::node_ptr(sc3.0)))? as u32;
                     } else if cur_tag == 2 {
-                        quals = star_lazy::star_lazy_rewrite_ios_expr((quals) as usize as u64, sc3.2)?;
-                        quals = ast::concat(quals, star_lazy::star_lazy_rewrite_ios_expr(sc3.1, sc3.2)?)?;
-                        scix = star_leaves::relation_info(crate::pg::node_ptr(sc3.0))? as u32;
+                        quals = with_current(|memory| {
+                            star_lazy::star_lazy_rewrite_ios_expr(memory, (quals) as usize as u64, sc3.2)
+                                .map(|node| node.as_ptr())
+                        })?;
+                        quals = ast::concat(
+                            quals,
+                            with_current(|memory| {
+                                star_lazy::star_lazy_rewrite_ios_expr(memory, sc3.1, sc3.2).map(|node| node.as_ptr())
+                            })?,
+                        )?;
+                        scix = star_leaves::relation_info(PgRef::from_raw(crate::pg::node_ptr(sc3.0)))? as u32;
                     } else if cur_tag == 4 {
                         quals = ast::concat(quals, ast::copy_list(crate::pg::node_ptr(sc3.1))?)?;
                         if sc3.3 != 0 {
-                            scix = star_leaves::relation_info(crate::pg::node_ptr(sc3.3))? as u32;
+                            scix = star_leaves::relation_info(PgRef::from_raw(crate::pg::node_ptr(sc3.3)))? as u32;
                         }
                     }
                     if !ups.is_null() && sps.is_null() {
@@ -675,21 +701,15 @@ pub unsafe fn star_lazy_try(
             if !heap.is_null() { f64::from_bits(star_lazy::heap_size(PgRef::from_raw(heap.cast()))?.1) } else { 0.0 };
         if !ok || !lazy_fact_ratio_ok(unfiltered_fact_rows, reltuples) {
             drop(mcxt_lz);
-            let _ = star_lazy::close(lz)?;
+            let _ = star_lazy::close(PgRef::from_raw(lz))?;
             return Ok(false);
         }
         let ix_rel = star_lazy::lazy_probe_state(PgRef::from_raw(lz))?[2];
-        spec.heap_relid = star_leaves::relation_info(heap.cast())? as u32;
+        spec.heap_relid = star_leaves::relation_info(PgRef::from_raw(heap.cast()))? as u32;
         spec.index_relid = star_leaves::relation_info(ix_rel)? as u32;
-        let idx_col_p = star_lazy::starlazy_idx_col_fields(PgRef::from_raw(lz))?[1].cast::<i16>();
+        let idx_col_p = star_lazy::starlazy_idx_col_fields(PgRef::from_raw(lz))?[1].as_ptr().cast::<i16>();
         let lc = (spec.nconst + spec.nkeys - 1) as usize;
-        let indopt = {
-            let ptr: *const i16 = star_lazy::index_shape(PgRef::from_raw(ix_rel))?.2.cast();
-            opt_slice(ptr, lc + 1)
-        }
-        .get(lc)
-        .copied()
-        .unwrap_or(0);
+        let indopt = star_lazy::index_shape(ix_rel)?.options.get(lc).copied().unwrap_or(0);
         let mut col_to_key = [0u8; STAR_MAX_KEYS];
         let (ok_r, lk) = lazy_col_to_key_and_range_ok(
             spec.dir,
@@ -700,19 +720,17 @@ pub unsafe fn star_lazy_try(
             indopt,
             &mut col_to_key[..nk],
         );
-        let c2k_p = crate::pg::u64_ptr::<u8>(star_lazy::starlazy_col_to_key_fields(lz)?.1);
+        let c2k_p = crate::pg::u64_ptr::<u8>(star_lazy::starlazy_col_to_key_fields(PgRef::from_raw(lz))?.1);
         opt_slice_mut(c2k_p, nk).copy_from_slice(&col_to_key[..nk]);
         if ok_r {
             let kt = spec.key_typid[lk];
-            let ge =
-                star_lazy::btree_strategy_function(PgRef::from_raw(ix_rel), lc as u64, u64::from(kt), BT_GE_STRATEGY)?;
-            let le =
-                star_lazy::btree_strategy_function(PgRef::from_raw(ix_rel), lc as u64, u64::from(kt), BT_LE_STRATEGY)?;
+            let ge = star_lazy::btree_strategy_function(ix_rel, lc as u64, u64::from(kt), BT_GE_STRATEGY)?;
+            let le = star_lazy::btree_strategy_function(ix_rel, lc as u64, u64::from(kt), BT_LE_STRATEGY)?;
             if ge != 0 && le != 0 {
                 let _ = star_lazy::set_starlazy_can_range_fields(PgRef::from_raw(lz), ge, le)?;
             }
         }
-        lazy_shared_bind(PgRef::from_raw(lz), PgRef::from_raw(estate), PgRef::from_raw(heap), budget)?;
+        lazy_shared_bind(PgRef::from_raw(lz), estate, PgRef::from_raw(heap), budget)?;
         let sh_ptr = crate::plan::host::exec::leaf::lazy::initialize(PgRef::from_raw(lz), ps, u64::from(xd.probed))?;
         drop(mcxt_lz);
         let _mcxt_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
@@ -733,7 +751,7 @@ pub unsafe extern "C" fn sift_star_lazy_close(lz: *mut c_void) {
     if !lz.is_null() {
         unsafe {
             s1_pg_call((), || {
-                let _ = star_lazy::close(lz.cast())?;
+                let _ = star_lazy::close(PgRef::from_raw(lz.cast()))?;
                 Ok(())
             })
         };
@@ -746,8 +764,8 @@ pub unsafe fn sift_star_lazy_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
     }
     unsafe {
         s1_pg_call(false, || {
-            let sa = star_lazy::starlazy_spec_fields(a)?.1.cast::<SiftRsLazySpecPrefix>();
-            let sb = star_lazy::starlazy_spec_fields(b)?.1.cast::<SiftRsLazySpecPrefix>();
+            let sa = star_lazy::starlazy_spec_fields(a)?.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
+            let sb = star_lazy::starlazy_spec_fields(b)?.1.as_ptr().cast::<SiftRsLazySpecPrefix>();
             lazy_spec_eq(&*sa, &*sb, false)
         })
     }
@@ -760,15 +778,15 @@ pub unsafe fn sift_star_lazy_same_pay(a: NodeOpt<'_>, pa: c_int, b: NodeOpt<'_>,
     unsafe {
         s1_pg_call(false, || {
             let (au, bu) = (a.as_ptr(), b.as_ptr());
-            let na = (star_lazy::starlazy_col_to_key_fields(au)?.0 & 0xffff_ffff) as i32;
-            let nb = (star_lazy::starlazy_col_to_key_fields(bu)?.0 & 0xffff_ffff) as i32;
+            let na = (star_lazy::starlazy_col_to_key_fields(PgRef::from_raw(au))?.0 & 0xffff_ffff) as i32;
+            let nb = (star_lazy::starlazy_col_to_key_fields(PgRef::from_raw(bu))?.0 & 0xffff_ffff) as i32;
             let aa = if pa >= 0 && pa < na {
-                *star_lazy::starlazy_idx_col_fields(PgRef::from_raw(au))?[0].cast::<i16>().add(pa as usize)
+                *star_lazy::starlazy_idx_col_fields(PgRef::from_raw(au))?[0].as_ptr().cast::<i16>().add(pa as usize)
             } else {
                 0
             };
             let ab = if pb >= 0 && pb < nb {
-                *star_lazy::starlazy_idx_col_fields(PgRef::from_raw(bu))?[0].cast::<i16>().add(pb as usize)
+                *star_lazy::starlazy_idx_col_fields(PgRef::from_raw(bu))?[0].as_ptr().cast::<i16>().add(pb as usize)
             } else {
                 0
             };

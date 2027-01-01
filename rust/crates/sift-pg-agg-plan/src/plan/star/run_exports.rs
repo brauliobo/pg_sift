@@ -20,6 +20,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end_masks};
 pub unsafe extern "C" fn sift_agg_star_begin(
     x: *const CSiftAggExt,
@@ -209,7 +210,7 @@ pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> 
     }
     unsafe {
         s1_pg_call(ptr::null(), || {
-            Ok(star_leaves::aggstarrun_css_fields(PgRef::from_raw(r as *mut PgNode))?.cast_const().cast())
+            Ok(star_leaves::aggstarrun_css_fields(PgRef::from_raw(r as *mut PgNode))?.as_ptr().cast_const().cast())
         })
     }
 }
@@ -395,7 +396,11 @@ pub unsafe fn sift_agg_star_close(r: &mut CSiftAggStarRun) {
             }
             r.deferred = -1;
             r.pair_empty = false;
-            let _ = star_leaves::budget_update(r.exec_budget().cast(), (&raw mut r.tracked_dim).cast(), 0)?;
+            let _ = star_leaves::budget_update(
+                PgRef::from_raw(r.exec_budget().cast()),
+                PgRef::from_raw((&raw mut r.tracked_dim).cast()),
+                0,
+            )?;
             let _ = crate::plan::host::pg::reset_context(r.cx().cast())?;
             let _ = star_leaves::mem_trim_os(u64::from(had_radix), r.bytes.max(cxb))?;
             Ok(())

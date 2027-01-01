@@ -50,6 +50,21 @@ impl Drop for PgMcxtGuard {
 /// [`PgMemCtx::reset`] is rejected while one is live.
 pub type McxtRef<'a> = &'a HostMemCtx;
 
+/// Borrows the current backend context for one operation.
+///
+/// ```compile_fail
+/// use sift_pg_base::pg::mcxt::{McxtRef, with_current};
+/// fn escape() -> McxtRef<'static> {
+///     with_current(|cx| cx)
+/// }
+/// ```
+#[inline]
+pub fn with_current<R>(body: impl for<'pg> FnOnce(McxtRef<'pg>) -> R) -> R {
+    crate::backend_cell::assert_backend_thread();
+    // SAFETY: PostgreSQL has a current context on the backend and its borrow cannot escape the call.
+    body(unsafe { McxtRef::from_raw(core::ptr::null_mut()) })
+}
+
 /// [`McxtOps::from_raw`](super::McxtOps::from_raw) as a function: null is the current context.
 ///
 /// # Safety
@@ -206,8 +221,7 @@ pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
 }
 /// A small context below the current one.
 pub fn mcxt_create_small_here(name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
-    // SAFETY: no parent is given.
-    unsafe { mcxt_create_small(core::ptr::null_mut(), name) }
+    with_current(|parent| Ok(PgMemCtx::small(parent, name)?.into_raw()))
 }
 /// A small context below `parent`, or below the current one when `parent` is null.
 ///

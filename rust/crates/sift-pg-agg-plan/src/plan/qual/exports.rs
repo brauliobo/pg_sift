@@ -4,7 +4,7 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::qual::batch;
 use crate::plan::qual::batch_pipe::bq_filter;
 use crate::plan::qual::jsonb::{doc_of, eval, expr_has_jsonb, rel_leaves_schema};
-use crate::plan::s1::host::{s1_pg_call, s1_pg_ptr};
+use crate::plan::s1::host::s1_pg_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, PgList, PgNode};
@@ -28,7 +28,7 @@ pub unsafe extern "C" fn sift_agg_pgqual_prepare(
 ) -> *mut PgNode {
     // SAFETY: caller passes live context, PlanState, and qual list pointers.
     unsafe {
-        s1_pg_ptr(|| {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null pgqual context"))?;
             let ql = PgListRef::<Node>::from_raw(quals.cast());
             batch::pgqual_prepare(cx_r, PgRef::from_raw(ps), ql, ordered)
@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_agg_bq_open(
 ) -> *mut sift_abi::handles::SiftAggBq {
     // SAFETY: caller passes live context, qual list, input, and optional exec pointers.
     unsafe {
-        s1_pg_ptr(|| {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx.cast()).ok_or_else(|| SiftError::invalid("sift: null bq context"))?;
             batch::bq_open_rs(
                 cx_r,
@@ -93,7 +93,11 @@ pub unsafe extern "C" fn sift_agg_bq_open(
 }
 pub unsafe extern "C" fn sift_agg_bq_uncast(quals: *const PgNode) -> *mut PgNode {
     // SAFETY: caller passes a live qual list pointer.
-    unsafe { s1_pg_ptr(|| Ok(batch::bq_uncast(PgListRef::<Node>::from_raw(quals.cast()))?.as_ptr())) }
+    unsafe {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
+            Ok(batch::bq_uncast(PgListRef::<Node>::from_raw(quals.cast()))?.as_ptr())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_bq_open_uncast(
     cx: *mut PgNode,
@@ -106,7 +110,7 @@ pub unsafe extern "C" fn sift_agg_bq_open_uncast(
 ) -> *mut PgNode {
     // SAFETY: caller passes live context, qual list, input, and optional exec pointers.
     unsafe {
-        s1_pg_ptr(|| {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null bq context"))?;
             let ql = PgListRef::<Node>::from_raw(q.cast());
             batch::bq_open_uncast_rs(

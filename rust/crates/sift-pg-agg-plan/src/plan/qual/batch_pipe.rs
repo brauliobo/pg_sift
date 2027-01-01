@@ -27,7 +27,7 @@ use sift_pg_agg_abi::core_filter_eval;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
@@ -122,12 +122,10 @@ impl QualPipeHost for S1QualPipeHost<'_> {
     fn bq_add_text(&self, clause: u64, clause_idx: i32) -> Result<bool, SiftError> {
         // SAFETY: `self.bq` is live for the duration of `run_bq_open`.
         let bq = unsafe { &mut *self.bq };
-        let raw = crate::plan::s1::qual::context_zero(self.cx.as_ptr())?;
-        // SAFETY: `context_zero` allocated the qual in the context of the filter.
-        let qual = unsafe { PgRef::from_raw(raw) }.ok_or_else(|| SiftError::invariant("no text qual"))?;
+        let qual = crate::plan::s1::qual::context_zero(self.context()?)?;
         let sl = bq_text_slot(&mut bq.input, clause, Some(qual))?;
         if sl < 0 {
-            let _ = crate::plan::host::pg::free(raw)?;
+            let _ = crate::plan::host::pg::free(qual.as_ptr())?;
             return Ok(false);
         }
         bq.texts.push(RustBqText { slot: sl, clause_index: clause_idx, qual });
@@ -139,19 +137,23 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         let bq = unsafe { &mut *self.bq };
         let ql = ast::single_item_list(clause)?;
         let input = bq.input_ptr().as_ptr().cast();
-        let out = crate::plan::s1::qual::qual_context_zero(cx.as_ptr(), crate::pg::node_ptr(clause), input)?;
+        let out = crate::plan::s1::qual::qual_context_zero(
+            Some(cx),
+            unsafe { PgRef::from_raw(crate::pg::node_ptr(clause)) },
+            unsafe { PgRef::from_raw(input) },
+        )?;
         // SAFETY: the list was just made in the context of the filter.
         let list: PgListRef<'_, PgNode> = unsafe { PgListRef::from_raw(crate::pg::u64_const(ql)) };
         let slot = out.1 as i64 as i32;
         let program = if bq_machine_eligible(clause)? {
-            let words = crate::plan::s1::qual::compile_machine(cx.as_ptr(), ql, input.expose_provenance() as u64)?;
+            let words = crate::plan::s1::qual::compile_machine(Some(cx), ql, input.expose_provenance() as u64)?;
             // SAFETY: the program was just made in the context of the filter.
             unsafe { PgRef::from_raw(crate::pg::node_ptr(words)) }
         } else {
             None
         };
         let pg = if program.is_none() { Some(pgqual_open(cx, list, &mut bq.input, None)?) } else { None };
-        let _ = ast::free_list(crate::pg::node_ptr(ql))?;
+        let _ = ast::free_list(unsafe { PgRef::from_raw(crate::pg::node_ptr(ql)) })?;
         if slot < 0 {
             return Err(SiftError::invalid("the scan decodes the column of a calendar step"));
         }
@@ -171,7 +173,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         let trial = crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual program".as_ptr().cast())?;
         let ql = pg_list(clauses)?;
         let input = bq.input_ptr().as_ptr().expose_provenance() as u64;
-        let words = crate::plan::s1::qual::compile_machine(trial, ql, input)?;
+        let words = crate::plan::s1::qual::compile_machine(unsafe { PgRef::from_raw(trial) }, ql, input)?;
         // SAFETY: the program lies in `trial`, which stays a child of the context of the filter.
         let program = unsafe { PgRef::from_raw(crate::pg::node_ptr(words)) };
         if program.is_some() {
@@ -186,7 +188,8 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         // SAFETY: `self.bq` is live during `run_bq_open`.
         let input = unsafe { (*self.bq).input_ptr() }.as_ptr().expose_provenance() as u64;
         let tr = crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual probe".as_ptr().cast())?;
-        let ok = crate::plan::s1::qual::machine_eligible(tr, pg_list(clauses)?, input, 0)? != 0;
+        let ok =
+            crate::plan::s1::qual::machine_eligible(unsafe { PgRef::from_raw(tr) }, pg_list(clauses)?, input, 0)? != 0;
         let _ = crate::plan::host::pg::delete_context(tr)?;
         Ok(ok)
     }
@@ -210,7 +213,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         Ok(())
     }
     fn bq_index_lookup(&self, varattno: i16, opno: u32) -> Result<Option<(i16, u32, i32, bool)>, SiftError> {
-        let hdr = crate::plan::s1::qual::index_key_columns(self.index.as_ptr())?;
+        let hdr = crate::plan::s1::qual::index_key_columns(self.index)?;
         if hdr.0 == 0 {
             return Ok(None);
         }
@@ -219,8 +222,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         let keys = unsafe { guard::opt_slice(crate::pg::u64_const::<i16>(hdr.0), nkeys) };
         for (i, &katt) in keys.iter().enumerate() {
             if katt == varattno {
-                let p =
-                    crate::plan::s1::qual::index_expression_operator(self.index.as_ptr(), u64::from(opno), i as i64)?;
+                let p = crate::plan::s1::qual::index_expression_operator(self.index, u64::from(opno), i as i64)?;
                 return Ok(Some(((i + 1) as i16, (p >> 32) as u32, (p & 0xffff) as i16 as i32, amsa)));
             }
         }
@@ -237,17 +239,16 @@ impl QualPipeHost for S1QualPipeHost<'_> {
                     }
                     let ql = ast::single_item_list(iq)?;
                     let mut sc: core_filter_eval::CSiftClause = FromZeros::new_zeroed();
-                    let cur_cx = crate::plan::s1::exec::executor::current_context();
-                    // SAFETY: the context is current and the list was just made in it.
-                    let (cur_cx, ql) =
-                        (McxtRef::from_raw(cur_cx.cast()), PgListRef::from_raw(crate::pg::u64_const(ql)));
-                    if !crate::plan::qual::clause::bind_clause(
-                        crate::plan::qual::clause::ParamSource::None { canon: None },
-                        cur_cx,
-                        ql,
-                        spec,
-                        &mut sc,
-                    )? {
+                    let ql = PgListRef::from_raw(crate::pg::u64_const(ql));
+                    if !sift_pg_base::pg::mcxt::with_current(|cur_cx| {
+                        crate::plan::qual::clause::bind_clause(
+                            crate::plan::qual::clause::ParamSource::None { canon: None },
+                            cur_cx,
+                            ql,
+                            spec,
+                            &mut sc,
+                        )
+                    })? {
                         return Ok(false);
                     }
                     let cp = ast::copy_list(ext.r#where.cast())?;
@@ -269,10 +270,10 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         if !is_txt {
             let ql = crate::pg::node_ptr(ast::single_item_list(clause)?);
             if crate::plan::s1::qual::split_machine_clause(
-                self.cx.as_ptr(),
-                ql,
-                self.split_in.as_ptr(),
-                self.params.as_ptr(),
+                self.cx,
+                unsafe { PgRef::from_raw(ql) },
+                self.split_in,
+                self.params,
                 self.relid,
             )? != 0
             {
@@ -282,10 +283,11 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         if is_txt {
             let batch = native_ast::copy(clause as *const _)?;
             let batch_p = crate::pg::node_ptr(batch);
-            let _ = crate::plan::s1::qual::change_vars(batch_p, self.relid, SIFT_AGG_BQ_RELID)?;
+            let _ =
+                crate::plan::s1::qual::change_vars(unsafe { PgRef::from_raw(batch_p) }, self.relid, SIFT_AGG_BQ_RELID)?;
             // SAFETY: `self.split_in` points to live `CSiftAggInput` during `run_split_quals`.
             if self.root.is_none() || bq_plan_ok(self.root, unsafe { &*self.split_in.as_ptr().cast() }, batch)? {
-                let _ = crate::plan::s1::qual::append(self.split_out.as_ptr(), batch_p)?;
+                let _ = crate::plan::s1::qual::append(self.split_out, unsafe { PgRef::from_raw(batch_p) })?;
                 return Ok(2);
             }
         }
@@ -294,12 +296,12 @@ impl QualPipeHost for S1QualPipeHost<'_> {
     fn split_add_text_and_compile(&self, machine: &[u64], _texts: &[u64]) -> Result<bool, SiftError> {
         let ml = crate::pg::node_ptr(pg_list(machine)?);
         Ok(crate::plan::s1::qual::compile_split_quals(
-            self.cx.as_ptr(),
-            ml,
-            self.split_in.as_ptr(),
+            self.cx,
+            unsafe { PgRef::from_raw(ml) },
+            self.split_in,
             u64_p(self.params.as_ptr()),
             self.relid,
-            self.split_out.as_ptr(),
+            self.split_out,
         )? != 0)
     }
     fn list_len(&self, l: u64) -> Result<usize, SiftError> {
@@ -376,40 +378,19 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         sift_rs_qual_promote_saop_ok(use_or, amsearcharray, ct, et, cls as u32, strat, teq)
     }
     fn build_promoted_op(&self, op: u64, opno: u32, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError> {
-        Ok((crate::plan::s1::qual::type_base(
-            crate::pg::node_ptr(op),
-            u64::from(opno),
-            crate::pg::node_ptr(var),
-            crate::pg::node_ptr(rhs),
-            i64::from(att),
-        )?) as usize as u64)
+        promoted_clause(op, Some(opno), var, att, rhs)
     }
     fn build_promoted_saop(&self, sa: u64, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError> {
-        Ok((crate::plan::s1::qual::qual_type_base(
-            crate::pg::node_ptr(sa),
-            crate::pg::node_ptr(var),
-            crate::pg::node_ptr(rhs),
-            i64::from(att),
-        )?) as usize as u64)
+        promoted_clause(sa, None, var, att, rhs)
     }
 }
-fn vexpr_filter_call(
-    ctx: NodeOpt<'_>,
-    vx_ptr: NodeOpt<'_>,
-    cols: &[CSiftVec],
-    in_mask: &[u64; SIFT_VEC_WORDS],
-    out_mask: &mut [u64; SIFT_VEC_WORDS],
-    n_raw: u16,
-) -> Result<u16, SiftError> {
-    Ok(crate::plan::s1::qual::filter_batch(
-        ctx,
-        vx_ptr,
-        cols.as_ptr() as *mut PgNode,
-        in_mask.as_ptr() as *mut PgNode,
-        out_mask.as_mut_ptr().cast(),
-        u64::from(n_raw),
-    )? as u16)
+fn promoted_clause(clause: u64, op: Option<u32>, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError> {
+    let [expr, var, rhs] = [clause, var, rhs].map(|word| unsafe { PgRef::from_raw(crate::pg::node_ptr(word)) });
+    with_current(|memory| {
+        crate::plan::s1::qual::type_base(memory, expr, op, var, rhs, i64::from(att)).map(|node| u64_p(node.as_ptr()))
+    })
 }
+use crate::plan::s1::qual::filter_batch as vexpr_filter_call;
 pub fn bq_open<'a>(
     cx: PgRef<'a, PgNode>,
     quals: u64,

@@ -1,5 +1,5 @@
 use crate::pg::NodeOpt;
-use sift_abi::handles::{SiftDirSnapshot, SiftIndexState, SiftMatchIter, SiftPar, SiftPlan, SiftQuery, SiftRanker};
+use sift_abi::handles::{SiftDirSnapshot, SiftIndexState, SiftMatchIter, SiftPar, SiftPlan, SiftRanker};
 use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_state_close(a0: *mut SiftIndexState) {
     unsafe { sift_pg_bm25::eval::sift_state_close(a0.cast()) }
@@ -14,23 +14,7 @@ pub unsafe extern "C" fn sift_iter_next(
 ) -> bool {
     unsafe { sift_pg_bm25::eval_api::sift_iter_next(a0.cast(), a1) }
 }
-pub unsafe extern "C" fn sift_plan_bind(
-    a0: *mut SiftIndexState,
-    a1: *mut *mut SiftQuery,
-    a2: core::ffi::c_int,
-    a3: core::ffi::c_int,
-) -> *mut SiftPlan {
-    unsafe { sift_pg_bm25::eval_api::sift_plan_bind(a0.cast(), a1.cast(), a2, a3).cast() }
-}
-pub unsafe extern "C" fn sift_plan_bind_bridge(
-    a0: *mut core::ffi::c_void,
-    a1: *mut *mut core::ffi::c_void,
-    a2: core::ffi::c_int,
-    a3: core::ffi::c_int,
-    a4: *const core::ffi::c_void,
-) -> *mut core::ffi::c_void {
-    unsafe { sift_pg_bm25::eval_api::sift_plan_bind_bridge(a0.cast(), a1.cast(), a2, a3, a4.cast()).cast() }
-}
+pub use sift_pg_bm25::eval_api::{sift_plan_bind, sift_plan_bind_bridge, sift_state_query};
 pub unsafe extern "C" fn sift_plan_dir_version(a0: *const SiftPlan) -> u32 {
     unsafe { sift_pg_bm25::eval_api::sift_plan_dir_version(a0.cast()) }
 }
@@ -59,13 +43,6 @@ pub unsafe extern "C" fn sift_state_open_shared(
     a2: *const core::ffi::c_void,
 ) -> *mut core::ffi::c_void {
     unsafe { sift_pg_bm25::eval_api::sift_state_open_shared(a0.cast(), a1.as_ref(), a2).cast() }
-}
-pub unsafe extern "C" fn sift_state_query(
-    a0: *mut SiftIndexState,
-    a1: *const core::ffi::c_char,
-    a2: core::ffi::c_int,
-) -> *mut SiftQuery {
-    unsafe { sift_pg_bm25::eval_api::sift_state_query(a0.cast(), a1, a2).cast() }
 }
 pub unsafe extern "C" fn sift_iter_end(a0: *mut SiftMatchIter) {
     unsafe { sift_pg_bm25::iter::sift_iter_end(a0.cast()) }

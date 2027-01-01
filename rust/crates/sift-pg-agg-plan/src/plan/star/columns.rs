@@ -72,7 +72,7 @@ impl Hoist {
         }
         let outer = self.subparams.len();
         self.has_subplan = true;
-        self.subparams.extend(ast::subplan_paramids(sp));
+        self.subparams.extend(ast::subplan_paramids(unsafe { PgRef::from_raw(sp) }));
         let out = tree::mutate_expr(sp, &mut |x| if x == sp { Ok(None) } else { self.node(x) })?;
         self.subparams.truncate(outer);
         Ok(Some(out))
@@ -164,7 +164,9 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
         return Ok(None);
     }
     let native = type_native(typid)?;
-    if !(native || key && type_generic(typid)? && genkey_supported(typid)?) || ast::volatile(e.as_ptr())? != 0 {
+    if !(native || key && type_generic(typid)? && genkey_supported(typid)?)
+        || ast::volatile(unsafe { PgRef::from_raw(e.as_ptr()) })? != 0
+    {
         return Ok(None);
     }
     let Some(resolved) = hoist(root.cast(), placeholder_above_join(e)?.as_ptr())? else {
@@ -289,7 +291,7 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
 }
 
 pub(crate) fn column(p: &mut CAggPlan, e: Node) -> Result<Option<CSiftAggCol>, SiftError> {
-    let v = ast::plain_var(e)?;
+    let v = ast::plain_var(unsafe { PgRef::from_raw(e) }).as_ptr();
     if v.is_null() {
         return Ok(None);
     }

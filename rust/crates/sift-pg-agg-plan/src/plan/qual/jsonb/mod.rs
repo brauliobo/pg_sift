@@ -1,5 +1,6 @@
 use crate::plan::abi::rewrite::CSiftAggRel;
 use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::mcxt::with_current;
 #[cfg(feature = "host-pg")]
 pub mod eval;
 use crate::guard::opt_slice;
@@ -237,7 +238,7 @@ pub fn doc_of(rel: Option<&CSiftAggRel>, e: NodeOpt<'_>) -> Result<Option<c_int>
     if vno != rel.relid || vls != 0 || vt != JSONBOID {
         return Ok(None);
     }
-    let att_info = jsonb::aggrel_relid_fields(rel_ptr(Some(rel)))?;
+    let att_info = jsonb::aggrel_relid_fields(rel)?;
     let is_table = !rel.table.is_null();
     let res = unsafe {
         if is_table {
@@ -299,14 +300,14 @@ impl JqHost for S1JqHost<'_, '_> {
                 if (ci >> 32) != 0 {
                     v.flags = 1;
                 } else if v.typid == TEXTOID {
-                    let s = jsonb::text_cstring(e.cast())?;
+                    let s = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
                     v.text = Some(unsafe { opt_slice(crate::pg::u64_const::<u8>(s.0), s.1 as usize) }.to_vec());
                 } else if v.typid == TEXTARRAYOID {
-                    let a = jsonb::text_cstring(e.cast())?;
+                    let a = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
                     v.varno = a.0 as u32 as i32;
                     v.list_len = a.1 as usize;
                 } else if v.typid == JSONBOID {
-                    let j = jsonb::text_cstring(e.cast())?;
+                    let j = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
                     if j.0 != 0 {
                         v.flags = 64 | if j.1 != 0 { 128 } else { 0 };
                         v.num_val = j.2 as i64;
@@ -347,7 +348,7 @@ impl JqHost for S1JqHost<'_, '_> {
             TAG_COERCEVIAIO => {
                 v.kind = 5;
                 v.typid = native_ast::expr_type(e.cast_const())? as u32;
-                v.arg0 = JqNodeId(jsonb::jsonb_list_ptr(e.cast())?);
+                v.arg0 = JqNodeId(jsonb::jsonb_list_ptr(unsafe { PgRef::from_raw(e.cast()) })?);
             }
             TAG_NULLTEST => {
                 let nf = native_ast::null_test(e.cast_const());
@@ -375,7 +376,7 @@ impl JqHost for S1JqHost<'_, '_> {
                 }
             }
             _ => {
-                let ex = jsonb::subscriptingref_refexpr_fields(e.cast())?;
+                let ex = jsonb::subscriptingref_refexpr_fields(unsafe { PgRef::from_raw(e.cast()) })?;
                 let tag = ex.0 >> 32;
                 if tag == 1 {
                     v.kind = 6;
@@ -397,7 +398,7 @@ impl JqHost for S1JqHost<'_, '_> {
         Ok(JqNodeId(native_ast::nth(list.0 as *const _, idx as i64)))
     }
     fn array_text(&mut self, arr: JqNodeId, idx: usize) -> Result<Option<Vec<u8>>, SiftError> {
-        let out = jsonb::const_value(crate::pg::node_ptr(arr.0), idx as i64)?;
+        let out = jsonb::const_value(unsafe { PgRef::from_raw(crate::pg::node_ptr(arr.0)) }, idx as i64)?;
         if out.0 == 0 {
             Ok(None)
         } else {
@@ -436,7 +437,7 @@ impl JqHost for S1JqHost<'_, '_> {
             });
         };
         let vatt = ((pg_fields::var_info(doc.0 as *const _) >> 16) & 0xffff) as i16 as i32;
-        let out = jsonb::json_path_leaf(rel_ptr(self.rel).as_ptr(), path, u64::from(member), i64::from(att))?;
+        let out = jsonb::json_path_leaf(self.rel, path, u64::from(member), i64::from(att))?;
         let leaf = (out.0 & 0xffff_ffff) as i32;
         let b = out.1;
         let cinfo = out.2;
@@ -503,19 +504,16 @@ pub(super) fn leaf_columns(schema: &CSiftColSchema) -> &[CSiftColDef] {
 }
 pub fn rel_leaves_schema(rel: Option<&CSiftAggRel>) -> Result<Option<&CSiftColSchema>, SiftError> {
     let Some(rel) = rel else { return Ok(None) };
-    Ok(unsafe { crate::pg::u64_const::<CSiftColSchema>(jsonb::features(core::ptr::from_ref(rel).cast())?.3).as_ref() })
-}
-pub(super) fn rel_ptr(rel: Option<&CSiftAggRel>) -> Option<PgRef<'_, PgNode>> {
-    rel.and_then(|r| unsafe { PgRef::from_raw(core::ptr::from_ref(r).cast()) })
+    Ok(unsafe { crate::pg::u64_const::<CSiftColSchema>(jsonb::features(Some(rel))?.3).as_ref() })
 }
 pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     expr_has_jsonb_rec(root, 0)
 }
 pub fn cstring_text_datum(s: &[u8]) -> Result<u64, SiftError> {
-    Ok((jsonb::text_with_len(s.as_ptr() as *mut PgNode, s.len() as u64)?) as usize as u64)
+    with_current(|memory| jsonb::text_with_len(memory, s).map(|node| crate::pg::p2u(node.as_ptr())))
 }
 fn make_pg_string(s: &[u8]) -> Result<u64, SiftError> {
-    Ok((jsonb::duplicate_n(s.as_ptr().cast(), s.len() as u64)?) as usize as u64)
+    with_current(|memory| jsonb::duplicate_n(memory, s).map(|node| crate::pg::p2u(node.as_ptr())))
 }
 fn make_pg_int(v: i64) -> Result<u64, SiftError> {
     Ok((jsonb::make_integer(v)?) as usize as u64)

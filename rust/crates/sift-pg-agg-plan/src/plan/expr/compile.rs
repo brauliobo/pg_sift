@@ -12,6 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostPlannerInfo, PgList, PgNode};
 use sift_pg_base::pg::borrow::{PgArray, PgRef, PgRefOpt};
+use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -148,10 +149,10 @@ fn pgexpr_open_pg(
             }?;
         }
     }
-    let _ = executor::finish_tuple_desc(desc)?;
+    let _ = executor::finish_tuple_desc(unsafe { PgRef::from_raw(desc) })?;
     let slot = crate::plan::host::pg::single_slot(desc, 0)?;
-    let ec = executor::expression_context(ps.as_ptr())?.cast::<sift_abi::PgExprContext>();
-    let _ = executor::set_scan_tuple(ec.cast(), slot);
+    let ec = executor::expression_context(ps)?.node().as_ptr().cast::<sift_abi::PgExprContext>();
+    let _ = executor::set_scan_tuple(unsafe { PgRef::from_raw(ec.cast()) }, unsafe { PgRef::from_raw(slot) });
     let state = crate::plan::host::pg::init_expr(e.cast(), ps.as_ptr())?;
     let ety = native_ast::expr_type(e.cast_const())?;
     let tb = ast::type_layout(ety)?;
@@ -273,10 +274,10 @@ pub fn spec_expr_serial_why(root: NodeOpt<'_>, s: &CSiftAggSpec) -> Result<*cons
     let mut route = s.route;
     while !route.is_null() {
         let out = ast::aggscoperoute_next_fields(unsafe { PgRef::from_raw(route.cast()) })?;
-        if leader_only(root_u, out.1)? {
+        if leader_only(root_u, out.1.as_ptr())? {
             return Ok(WHY_COND_UNSAFE.as_ptr());
         }
-        route = out.0.cast();
+        route = out.0.as_ptr().cast();
     }
     if leader_only(root_u, s.vqual.cast())?
         || leader_only(root_u, s.filter.cast())?
@@ -344,7 +345,9 @@ fn renum_step(n: *mut PgNode, ctx: &RenumCtx) -> Result<u64, SiftError> {
                 for (k, w) in crate::plan::host::client::list_ptrs(ctx.vars.cast()).enumerate() {
                     let wp = pg_fields::var_info(w.cast_const());
                     if (wp & 0xffff) as u32 == vno && ((wp >> 16) & 0xffff) as i16 == vatt {
-                        return Ok(Some(ast::copy(x, k as i64 + 1)?));
+                        return Ok(Some(with_current(|memory| {
+                            ast::copy(memory, unsafe { PgRef::from_raw(x) }, k as i64 + 1).map(|node| node.as_ptr())
+                        })?));
                     }
                 }
                 return Err(SiftError::invalid(
@@ -426,29 +429,35 @@ pub fn pgexpr_derive_of(
         return Ok(false);
     }
     let rt = native_ast::base_type(native_ast::expr_type(e.cast_const())? as u32)? as u32;
-    let mut ints = ast::int_list(u64::from(rt))?;
+    let mut ints = with_current(|memory| ast::int_list(memory, u64::from(rt)).map(|node| node.as_ptr()))?;
     let vl = crate::pg::u64_const::<PgList>(vars);
     for i in 0..(pg_fields::length(vl) as i64) {
         let v = pg_fields::nth(vl, i);
         let mut col = CSiftAggCol::default();
-        let res = ast::ast_u2p(rs, v, (&raw mut col).cast())?;
+        let res = ast::ast_u2p(rs, unsafe { PgRef::from_raw(v) }, unsafe { PgRef::from_raw((&raw mut col).cast()) })?;
         if res.0 == 0 {
             return Ok(false);
         }
         if i == 0 {
             d.src = col;
         }
-        ints = ast::append_int(
-            ints,
-            res.1,
-            u64::from(col.typid),
-            col.scale as u32 as u64,
-            u64::from(col.src),
-            col.slot as u32 as u64,
-        )?;
+        ints = with_current(|memory| {
+            ast::append_int(
+                memory,
+                unsafe { PgRef::from_raw(ints) },
+                res.1,
+                u64::from(col.typid),
+                col.scale as u32 as u64,
+                u64::from(col.src),
+                col.slot as u32 as u64,
+            )
+            .map(|node| node.as_ptr())
+        })?;
     }
     let renum = pgexpr_renumber(e, u64::from(relid), elem_relid, crate::pg::node_ptr(vars))?;
-    let item = ast::list2(renum, ints)?.cast::<PgNode>();
+    let item =
+        with_current(|memory| ast::list2(memory, renum, unsafe { PgRef::from_raw(ints) }).map(|node| node.as_ptr()))?
+            .cast::<PgNode>();
     let items = (*items_slot).cast::<PgList>();
     let nitems = pg_fields::length(items.cast_const()) as i64;
     let mut at = nitems;
@@ -622,7 +631,12 @@ pub(crate) fn vn_rewrite_tlist_opts_impl(tlist: *mut PgList, rewrite: bool) -> R
         let sgref = ((flags >> 1) & 0xffff_ffff) as u32;
         let expr = pg_fields::target_expr(te.cast_const()).cast::<c_void>();
         let new_expr = if sgref != 0 { expr } else { vn_rewrite_aggs(expr.cast(), rewrite)?.cast() };
-        out_nodes.push(unsafe { ast::copy_entry(PgRef::from_raw(te.cast()), PgRef::from_raw(new_expr.cast())) }?);
+        out_nodes.push(unsafe {
+            with_current(|memory| {
+                ast::copy_entry(memory, PgRef::from_raw(te.cast()), PgRef::from_raw(new_expr.cast()))
+                    .map(|node| node.as_ptr())
+            })
+        }?);
     }
     pg_list_from_ptrs(&out_nodes)
 }

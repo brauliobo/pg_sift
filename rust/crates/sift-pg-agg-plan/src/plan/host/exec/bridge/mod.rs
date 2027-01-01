@@ -1,5 +1,6 @@
 use crate::pg::NodeOpt;
 use sift_abi::PgNode;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::pnstrdup;
@@ -251,7 +252,16 @@ pub fn make_clause(
     let sp = pg::alloc(ssz as u64)?;
     unsafe { sift_pg_base::guard::copy_opt(spec.cast::<u8>(), sp.cast::<u8>(), ssz) };
     let gt = pg::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
-    crate::plan::s1::exports::clause_make(context.cast(), clause.cast(), sp.cast(), gt.cast(), None).map(u64::from)
+    unsafe {
+        crate::plan::qual::clause::bind_clause(
+            crate::plan::qual::clause::ParamSource::None { canon: None },
+            sift_pg_base::pg::McxtRef::from_raw(context.cast()),
+            sift_pg_base::pg::borrow::PgListRef::from_raw(clause.cast()),
+            &mut *sp.cast(),
+            &mut *gt.cast(),
+        )
+    }
+    .map(u64::from)
 }
 pub fn scan_keys(
     state: *mut PgNode,
@@ -333,7 +343,15 @@ pub fn set_arm_gate(context: *mut PgNode, arms: *mut PgNode, clause: *mut PgNode
         let gt = pg::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
         let old_sp = field_pointer(ar, FD_SIFTAGGSCANARM_SPEC);
         unsafe { sift_pg_base::guard::copy_opt(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
-        crate::plan::s1::exports::clause_make(context.cast(), clause.cast(), ps.cast(), gt.cast(), None)?;
+        unsafe {
+            crate::plan::qual::clause::bind_clause(
+                crate::plan::qual::clause::ParamSource::None { canon: None },
+                sift_pg_base::pg::McxtRef::from_raw(context.cast()),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(clause.cast()),
+                &mut *ps.cast(),
+                &mut *gt.cast(),
+            )
+        }?;
         fd_set_ptr(ar, FD_SIFTAGGSCANARM_SPEC, ps);
         fd_set_ptr(ar, FD_SIFTAGGSCANARM_GATE, gt);
     }

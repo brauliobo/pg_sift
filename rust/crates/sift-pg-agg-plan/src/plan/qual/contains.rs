@@ -1,4 +1,3 @@
-use super::jsonb::rel_ptr;
 use super::jsonb::{C_COLLATION_OID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JTEXT_VATT};
 use crate::guard::opt_slice;
 use crate::hooks::{pg_fields, pg_node_list};
@@ -12,9 +11,10 @@ use crate::plan::qual::jsonb::{
     BOOL_IS_FALSE, BOOL_IS_NOT_TRUE, IS_NOT_NULL_TEST, SIFT_AGG_IXPR_VATT, SIFT_AGG_JTYPE_VATT, VarsState,
     col_def_has_kinds, cstr_opt_ref, cstring_text_datum, doc_of, jq_run, leaf_columns, rel_leaves_schema,
 };
-use crate::plan::s1::ast;
 use crate::plan::s1::host::{PgMakeOpArgs, pg_make_const, pg_make_op};
+use crate::plan::s1::{ast, qual::jsonb};
 use core::ffi::c_int;
+use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRefOpt},
     exprs::unrelabeled,
@@ -77,8 +77,7 @@ impl Lower<'_> {
     }
     fn equals_expr(&self, var: ptr::NonNull<PgNode>, typid: u32, value: u64) -> Result<u64, SiftError> {
         let coll = if typid == TEXTOID { C_COLLATION_OID } else { 0 };
-        let opno =
-            if typid == TEXTOID { TEXT_EQUAL_OPERATOR } else { crate::plan::s1::qual::jsonb::family_member()? as u32 };
+        let opno = if typid == TEXTOID { TEXT_EQUAL_OPERATOR } else { jsonb::family_member()? as u32 };
         let c = pg_make_const(
             typid,
             value,
@@ -106,7 +105,7 @@ impl Lower<'_> {
             let e: *mut PgNode = crate::pg::node_ptr(equals);
             let opno = pg_fields::operator(e.cast_const()) as u32;
             let neg = native_ast::negator(u32::from(opno))? as u32;
-            let _ = crate::plan::s1::qual::jsonb::set_op(e.cast(), u64::from(neg))?;
+            let _ = jsonb::set_op(unsafe { PgRef::from_raw(e.cast()) }, u64::from(neg))?;
         }
         Ok(equals)
     }
@@ -142,22 +141,25 @@ impl Lower<'_> {
     }
     fn numeric_member_test(&self, path: &[Vec<u8>], value: &mut [u64; 8]) -> Result<u64, SiftError> {
         let mut member = native_ast::copy(self.doc.cast_const())?;
-        for k in path {
-            let name = make_varlena_const(TEXTOID, cstring_text_datum(k)?, DEFAULT_COLLATION_OID)?;
-            let args = ast::list2(member, name.as_ptr())?;
-            member = ast::make_function(u64::from(F_JSONB_OBJECT_FIELD), u64::from(JSONBOID), args)?;
+        for key in path {
+            member = member_test(
+                member,
+                F_JSONB_OBJECT_FIELD,
+                JSONBOID,
+                TEXTOID,
+                cstring_text_datum(key)?,
+                DEFAULT_COLLATION_OID,
+            )?;
         }
-        let jb_datum = crate::plan::s1::qual::jsonb::json_datum(value.as_mut_ptr().cast())?;
-        let rhs = make_varlena_const(JSONBOID, jb_datum, 0)?;
-        let args = ast::list2(member, rhs.as_ptr())?;
-        ast::make_function(u64::from(F_JSONB_EQ), u64::from(BOOLOID), args)
+        let datum = jsonb::json_datum(value.as_mut_ptr().cast())?;
+        member_test(member, F_JSONB_EQ, BOOLOID, JSONBOID, datum, 0)
     }
     fn lower_scalar(&mut self, path: &[Vec<u8>], value: &mut [u64; 8], containment: bool) -> Result<bool, SiftError> {
         let leaf = self.path_leaf(path)?;
-        let ri = crate::plan::s1::qual::jsonb::features(rel_ptr(self.rel).as_ptr())?;
+        let ri = jsonb::features(self.rel)?;
         let is_table = ((ri.0 >> 32) & 1) != 0;
         let doc_attno = ((pg_fields::var_info(self.doc.cast_const()) >> 16) & 0xffff) as i16 as i32;
-        let vi = crate::plan::s1::qual::jsonb::json_literal(value.as_mut_ptr().cast())?;
+        let vi = jsonb::json_literal(value)?;
         let kind = vi.0 as i64 as i32;
         let num_ok = (vi.1 & 1) != 0;
         let iv = vi.2 as i64;
@@ -166,8 +168,7 @@ impl Lower<'_> {
                 return Ok(false);
             }
             let pl = keys_to_pg_list(path)?;
-            let mo =
-                crate::plan::s1::qual::jsonb::json_path_leaf(rel_ptr(self.rel).as_ptr(), pl, 1, i64::from(self.att))?;
+            let mo = jsonb::json_path_leaf(self.rel, pl, 1, i64::from(self.att))?;
             let map = (mo.0 & 0xffff_ffff) as i32;
             let parent = (mo.0 >> 32) as i16;
             if map < 0 || parent < 0 {
@@ -239,28 +240,23 @@ impl Lower<'_> {
         }
     }
     fn lower_object(&mut self, path: &[Vec<u8>], obj_ptr: u64) -> Result<bool, SiftError> {
-        let mut it_state = [0u64; 4];
-        if crate::plan::s1::qual::jsonb::json_iter(crate::pg::node_ptr(obj_ptr), it_state.as_mut_ptr().cast())? == 0 {
+        let Some(mut members) = jsonb::JsonMembers::open(unsafe { PgRef::from_raw(crate::pg::node_ptr(obj_ptr)) })?
+        else {
             return Ok(false);
-        }
+        };
         let mut val_buf = [0u64; 8];
-        loop {
-            let step =
-                crate::plan::s1::qual::jsonb::json_next(it_state.as_mut_ptr().cast(), val_buf.as_mut_ptr().cast())?;
-            if step.0 == 0 {
-                return Ok(true);
-            }
-            let kbytes = unsafe { opt_slice(crate::pg::u64_const::<u8>(step.1), step.2 as usize) }.to_vec();
+        while let Some((key, nested)) = members.next(&mut val_buf)? {
             let mut at = path.to_vec();
-            at.push(kbytes);
-            if step.3 != 0 {
-                if step.3 == 1 || !self.lower_object(&at, step.3)? {
+            at.push(key.to_vec());
+            if nested != 0 {
+                if nested == 1 || !self.lower_object(&at, nested)? {
                     return Ok(false);
                 }
             } else if !self.lower_scalar(&at, &mut val_buf, true)? {
                 return Ok(false);
             }
         }
+        Ok(true)
     }
     fn doc_path(&mut self, e: Expr<'_>) -> Result<Option<Vec<Vec<u8>>>, SiftError> {
         let Some((p, _)) = jq_run(2, 0, None, crate::pg::p2u(e.as_ptr()))? else {
@@ -282,7 +278,7 @@ impl Lower<'_> {
         if rc.is_none() {
             return Ok(false);
         }
-        let jb = crate::plan::s1::qual::jsonb::json_root(rc.as_ptr().cast())?;
+        let jb = jsonb::json_root(crate::pg::opt_abi(rc))?;
         if jb.0 == 0 || jb.1 == 0 {
             return Ok(false);
         }
@@ -308,9 +304,8 @@ impl Lower<'_> {
                 return Ok(false);
             }
             let mut val_buf = [0u64; 8];
-            if crate::plan::s1::qual::jsonb::jsonb_json_root(crate::pg::opt_abi(rc), unsafe {
-                PgRef::from_raw(val_buf.as_mut_ptr().cast())
-            })? == 0
+            if jsonb::jsonb_json_root(crate::pg::opt_abi(rc), unsafe { PgRef::from_raw(val_buf.as_mut_ptr().cast()) })?
+                == 0
             {
                 return Ok(false);
             }
@@ -349,7 +344,7 @@ impl Lower<'_> {
             return Ok(false);
         }
         let vatt = ((pg_fields::var_info(lhs.cast_const()) >> 16) & 0xffff) as i16;
-        if crate::plan::s1::qual::jsonb::member(rel_ptr(self.rel).as_ptr(), i64::from(vatt))? != 0 {
+        if jsonb::member(self.rel, i64::from(vatt))? != 0 {
             return Ok(true);
         }
         let sch = rel_leaves_schema(self.rel)?;
@@ -381,12 +376,12 @@ impl Lower<'_> {
                 return Ok(false);
             }
             let ci = pg_fields::const_info(s4.cast_const());
-            if (ci >> 32) != 0 || (ast::const_value(s4.cast())? & 0xff) == 0 {
+            if (ci >> 32) != 0 || (ast::const_value(unsafe { PgRef::from_raw(s4.cast()) })? & 0xff) == 0 {
                 return Ok(false);
             }
-            args.get(2).as_ptr().cast::<PgNode>()
+            crate::pg::opt_abi(args.get(2))
         } else {
-            ptr::null_mut()
+            None
         };
         let pc = pg_fields::strip(args.get(1).as_ptr().cast::<PgNode>().cast()).cast::<PgNode>();
         if pc.is_null()
@@ -397,16 +392,14 @@ impl Lower<'_> {
         }
         let mut jp_v = [0u64; 12];
         let mut jp_nx = [0u64; 12];
-        let init = crate::plan::s1::qual::jsonb::path_vars(pc.cast(), jp_v.as_mut_ptr().cast(), vars_arg)?;
-        if init.0 == 0 {
+        let Some(jp_vars) = jsonb::path_vars(unsafe { PgRef::from_raw(pc) }, &mut jp_v, vars_arg)? else {
             return Ok(false);
-        }
-        let jp_vars = crate::pg::node_ptr(init.1);
+        };
         let Some(mut path) = self.doc_path(args.get(0))? else {
             return Ok(false);
         };
         loop {
-            let st = crate::plan::s1::qual::jsonb::path_next(jp_v.as_mut_ptr().cast(), jp_nx.as_mut_ptr().cast())?;
+            let st = jsonb::path_next(&mut jp_v, &mut jp_nx)?;
             if st.0 == 1 {
                 // SAFETY: `path_next` returns `st.2` valid UTF-8 bytes at `st.1`.
                 path.push(unsafe { opt_slice(crate::pg::u64_const::<u8>(st.1), st.2 as usize) }.to_vec());
@@ -417,8 +410,7 @@ impl Lower<'_> {
             }
         }
         let mut out_jp = [0u64; 8];
-        if crate::plan::s1::qual::jsonb::path_arg(jp_nx.as_mut_ptr().cast(), jp_vars, out_jp.as_mut_ptr().cast())? == 0
-        {
+        if jsonb::path_arg(&mut jp_nx, jp_vars, &mut out_jp)? == 0 {
             return Ok(false);
         }
         let ne = out_jp[1] != 0;
@@ -465,7 +457,10 @@ impl Lower<'_> {
             cw_nodes.push(ast::make_case_when(w_expr, res)?);
         }
         let def = pg_make_const(BOOLOID, 0, -1, 1, true, true, 0, false)?;
-        let ce = ast::make_case(u64::from(BOOLOID), 0, pg_node_list(&cw_nodes, false)?, def, 0)?;
+        let ce = with_current(|memory| {
+            ast::make_case(memory, u64::from(BOOLOID), 0, pg_node_list(&cw_nodes, false)?, def, 0)
+                .map(|node| node.as_ptr())
+        })?;
         self.tests = vec![(ce) as usize as u64];
         Ok(true)
     }
@@ -474,17 +469,17 @@ pub(crate) fn contains_quals<'pg>(
     rel: Option<&CSiftAggRel>,
     clause: Expr<'pg>,
 ) -> Result<PgListRef<'pg, sys::Node>, SiftError> {
-    let ri = crate::plan::s1::qual::jsonb::features(rel_ptr(rel).as_ptr())?;
+    let ri = jsonb::features(rel)?;
     if ri.3 == 0 || ri.1 == 0 {
         return Ok(PgListRef::NIL);
     }
     let e = clause.and_then(unrelabeled);
     let mut l = Lower { rel, relid: ri.0 & 0xffff_ffff, doc: ptr::null_mut(), att: 0, tests: Vec::new() };
-    let not_arg = crate::plan::s1::qual::jsonb::is_not(e.as_ptr().cast())?;
-    let ok = if !not_arg.is_null() {
-        l.lower_negated(crate::pg::planner_node(&not_arg.cast()))?
+    let not_arg = jsonb::is_not(crate::pg::opt_abi(e))?;
+    let ok = if !not_arg.is_none() {
+        l.lower_negated(crate::pg::planner_node(&not_arg.as_ptr().cast()))?
     } else if pg_fields::tag(e.as_ptr().cast()) == TAG_BOOLTEST {
-        let bt = ast::booleantest_arg_fields(e.as_ptr().cast())?;
+        let bt = ast::booleantest_arg_fields(crate::pg::opt_abi(e))?;
         let raw = crate::pg::node_ptr(bt.1);
         let arg = crate::pg::planner_node(&raw);
         match bt.0 {
@@ -513,22 +508,19 @@ pub fn null_test_folded(rel: Option<&CSiftAggRel>, node: Expr<'_>) -> Result<u64
         let arg = crate::pg::node_ptr(native_ast::null_arg(n.cast_const()));
         if ((nf >> 8) & 1) == 0 && pg_fields::tag(arg.cast_const()) == TAG_VAR {
             let vp = pg_fields::var_info(arg.cast_const());
-            let relid = crate::plan::s1::qual::jsonb::features(rel_ptr(rel).as_ptr())?.0 & 0xffff_ffff;
+            let relid = jsonb::features(rel)?.0 & 0xffff_ffff;
             let vno = vp & 0xffff;
             let vatt = ((vp >> 16) & 0xffff) as i16;
             let vls = (vp >> 32) & 0xffff;
             let no_nulling = ((vp >> 48) & 1) != 0;
-            direct_nn = vno == relid
-                && vls == 0
-                && no_nulling
-                && crate::plan::s1::qual::jsonb::member(rel_ptr(rel).as_ptr(), i64::from(vatt))? != 0;
+            direct_nn = vno == relid && vls == 0 && no_nulling && jsonb::member(rel, i64::from(vatt))? != 0;
         }
     }
     let (arg, bt_t) = if is_bt {
-        let bt = ast::booleantest_arg_fields(n.cast())?;
+        let bt = ast::booleantest_arg_fields(unsafe { PgRef::from_raw(n.cast()) })?;
         (crate::pg::node_ptr(bt.1), bt.0 as i32)
     } else {
-        (crate::plan::s1::qual::jsonb::is_not(n.cast())?.cast::<PgNode>(), -1)
+        (jsonb::is_not(unsafe { PgRef::from_raw(n.cast()) })?.as_ptr().cast::<PgNode>(), -1)
     };
     let arg_nt = !arg.is_null()
         && pg_fields::tag(arg.cast_const()) == TAG_NULLTEST
@@ -573,42 +565,51 @@ pub fn map_contains(vs: &VarsState<'_>, e: Expr<'_>) -> Result<u64, SiftError> {
     if pc.is_none() {
         return Ok(0);
     }
-    let jb = crate::plan::s1::qual::jsonb::json_root(pc.as_ptr().cast())?;
+    let jb = jsonb::json_root(crate::pg::opt_abi(pc))?;
     if jb.0 == 0 || jb.1 == 0 || jb.2 == 0 {
         return Ok(0);
     }
-    let relid = crate::plan::s1::qual::jsonb::features(rel_ptr(vs.rel).as_ptr())?.0 & 0xffff_ffff;
-    let mut it_state = [0u64; 4];
-    if crate::plan::s1::qual::jsonb::json_iter(crate::pg::node_ptr(jb.0), it_state.as_mut_ptr().cast())? == 0 {
+    let relid = jsonb::features(vs.rel)?.0 & 0xffff_ffff;
+    let Some(mut members) = jsonb::JsonMembers::open(unsafe { PgRef::from_raw(crate::pg::node_ptr(jb.0)) })? else {
         return Ok(0);
-    }
+    };
     let mut val_buf = [0u64; 8];
     let mut tests = Vec::new();
-    loop {
-        let step = crate::plan::s1::qual::jsonb::json_next(it_state.as_mut_ptr().cast(), val_buf.as_mut_ptr().cast())?;
-        if step.0 == 0 {
-            break;
-        }
-        if step.3 != 0 {
+    while let Some((kbytes, nested)) = members.next(&mut val_buf)? {
+        if nested != 0 {
             return Ok(0);
         }
-        let kbytes = unsafe { opt_slice(crate::pg::u64_const::<u8>(step.1), step.2 as usize) };
-        let kconst = make_varlena_const(TEXTOID, cstring_text_datum(kbytes)?, DEFAULT_COLLATION_OID)?;
-        let arrow = crate::plan::s1::qual::jsonb::lookup_operator(doc.cast(), kconst.as_ptr())?;
-        // SAFETY: `arrow` was just built in the active planner context.
-        let (att, ty) = vs.resolve_member(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(arrow) })?;
+        let (att, ty) = with_current(|memory| {
+            let key = make_varlena_const(memory, TEXTOID, cstring_text_datum(kbytes)?, DEFAULT_COLLATION_OID)?;
+            let arrow = jsonb::lookup_operator(memory, unsafe { PgRef::from_raw(doc) }, Some(key))?;
+            vs.resolve_member(Some(arrow))
+        })?;
         if att == 0 || ty != JSONBOID {
             return Ok(0);
         }
         let v = ast::make_var(relid, u64::from(JSONBOID), 0, i64::from(att), -1)?;
-        let jbd = crate::plan::s1::qual::jsonb::json_datum(val_buf.as_ptr() as *mut PgNode)?;
-        let vc = make_varlena_const(JSONBOID, jbd, 0)?;
-        let fargs = ast::list2(v, vc.as_ptr())?;
-        tests.push(ast::make_function(u64::from(F_JSONB_EQ), u64::from(BOOLOID), fargs)?);
+        let jbd = jsonb::json_datum(val_buf.as_ptr() as *mut PgNode)?;
+        tests.push(member_test(v, F_JSONB_EQ, BOOLOID, JSONBOID, jbd, 0)?);
     }
     pg_node_list(&tests, true)
 }
-fn make_varlena_const(ty: u32, val: u64, collid: u32) -> Result<ptr::NonNull<PgNode>, SiftError> {
-    ptr::NonNull::new(crate::pg::node_ptr(pg_make_const(ty, val, -1, -1, false, false, collid, false)?))
-        .ok_or_else(|| SiftError::invariant("missing document constant"))
+fn member_test(expr: u64, function: u32, result: u32, ty: u32, value: u64, collation: u32) -> Result<u64, SiftError> {
+    with_current(|memory| {
+        let arg = make_varlena_const(memory, ty, value, collation)?;
+        let args = ast::list2(memory, expr, Some(arg))?;
+        ast::make_function(u64::from(function), u64::from(result), Some(args))
+    })
+}
+fn make_varlena_const(
+    memory: sift_pg_base::pg::McxtRef<'_>,
+    ty: u32,
+    val: u64,
+    collid: u32,
+) -> Result<PgRef<'_, PgNode>, SiftError> {
+    use sift_pg_base::pg::McxtOps;
+    memory.switch(|| unsafe {
+        sift_pg_base::pg::planner::live(crate::pg::node_ptr(pg_make_const(
+            ty, val, -1, -1, false, false, collid, false,
+        )?))
+    })
 }

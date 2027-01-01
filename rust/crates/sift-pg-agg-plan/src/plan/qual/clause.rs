@@ -21,6 +21,7 @@ use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CS
 use sift_pg_base::guard;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -55,7 +56,11 @@ struct FBuild<'a> {
 impl FBuild<'_> {
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
         if self.canon.is_some() && !bytes.is_empty() {
-            let _ = ast::bytes_put(self.canon.as_ptr().cast(), bytes.as_ptr() as *mut PgNode, bytes.len() as u64)?;
+            let _ = ast::bytes_put(
+                unsafe { PgRef::from_raw(self.canon.as_ptr().cast()) },
+                unsafe { PgRef::from_raw(bytes.as_ptr() as *mut PgNode) },
+                bytes.len() as u64,
+            )?;
         }
         Ok(())
     }
@@ -87,11 +92,12 @@ impl FBuild<'_> {
         Ok(nf as i32)
     }
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
-        let out = ast::packed_bytes(datum, self.cx.as_ptr().cast())?;
+        let out = ast::packed_bytes(datum, unsafe { PgRef::from_raw(self.cx.as_ptr().cast()) })?;
         Ok(CSiftPredStr { bytes: crate::pg::u64_const::<u8>(out.0), len: out.1 as u32 })
     }
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
-        let list = ast::op_strategies(u64::from(opno))?.cast::<PgList>();
+        let list = with_current(|memory| ast::op_strategies(memory, u64::from(opno)).map(|node| node.as_ptr()))?
+            .cast::<PgList>();
         for st in crate::plan::host::client::list_ints(list.cast()) {
             if let Some(op) = filter_op_of(st) {
                 return Ok(Some(op));
@@ -263,7 +269,7 @@ impl FBuild<'_> {
                     p.kind = k;
                     return Ok(true);
                 }
-                ad = ast::const_value(arg1.cast())?;
+                ad = ast::const_value(PgRef::from_raw(arg1.cast()))?;
                 df = false;
             } else {
                 return Ok(false);
@@ -282,7 +288,12 @@ impl FBuild<'_> {
             let mut k = 0usize;
             let free_arr = |df_flag: bool| -> Result<(), SiftError> {
                 if df_flag {
-                    let _ = ast::free(arr_out.values, arr_out.nulls, arr_out.array, ad)?;
+                    let _ = ast::free(
+                        PgRef::from_raw(arr_out.values),
+                        PgRef::from_raw(arr_out.nulls),
+                        PgRef::from_raw(arr_out.array),
+                        ad,
+                    )?;
                 }
                 Ok(())
             };
@@ -394,7 +405,7 @@ impl FBuild<'_> {
                             let ctype = ci as u32;
                             let cnull = (ci >> 32) != 0;
                             if vtype == TEXTOID && !cnull && ctype == TEXTOID {
-                                let cval = ast::const_value(a1.cast())?;
+                                let cval = ast::const_value(PgRef::from_raw(a1.cast()))?;
                                 let pat = self.str_of(cval)?;
                                 let lit = crate::plan::host::pg::context_alloc(
                                     self.cx.as_ptr().cast(),
@@ -446,7 +457,7 @@ impl FBuild<'_> {
                                         ok = true;
                                     }
                                 } else {
-                                    let cval = ast::const_value(a1.cast())?;
+                                    let cval = ast::const_value(PgRef::from_raw(a1.cast()))?;
                                     let sc = self.spec.get().fcol[pred.vec as usize].scale;
                                     ok = self.set_const(&mut pred, vtype, sc, ctype, false, cval)?;
                                 }
@@ -472,11 +483,11 @@ impl FBuild<'_> {
                     }
                 }
             } else if tag == TAG_BOOLTEST {
-                let bi = ast::booleantest_arg_fields(q_p.cast())?;
+                let bi = ast::booleantest_arg_fields(PgRef::from_raw(q_p.cast()))?;
                 let btt = bi.0 as u32;
                 let arg = crate::pg::node_ptr(bi.1);
                 if btt == BOOL_IS_TRUE && pg_fields::tag(arg.cast_const()) == TAG_CONST {
-                    let cval = ast::const_value(arg.cast())?;
+                    let cval = ast::const_value(PgRef::from_raw(arg.cast()))?;
                     let vec = (cval as i32) - 1;
                     let nf = self.spec.get().nfcols;
                     if vec >= 0 && vec < nf {
@@ -610,12 +621,17 @@ pub fn filter_as_case<'a>(a: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let cw = ast::make_case_when(aggfilter, (arg) as usize as u64)?;
     let cw_list = ast::single_item_list(cw)?;
     let def = pg_make_null_const(ctype, cmod, ccoll)?;
-    let ce = ast::make_case(u64::from(ctype), u64::from(ccoll), cw_list, def, 0)?;
-    let flags = if is_star { 2 | 32 } else { 2 | 16 };
-    let fnoid = if is_star { 2147u64 } else { 0 };
-    // SAFETY: the `CASE` was just made, and the copy of the aggregate lives with it in the context of the planner.
-    unsafe {
-        let copy = ast::copy_aggregate(a, fnoid, PgRef::from_raw(ce), flags)?;
-        Ok(PgRef::from_raw(copy))
-    }
+    use crate::plan::s1::aggregate_nodes::{AggregateArgument, AggregateCopy, copy_aggregate};
+    let copy = with_current(|memory| {
+        let ce = ast::make_case(memory, u64::from(ctype), u64::from(ccoll), cw_list, def, 0)?;
+        let argument = if is_star { AggregateArgument::CountValue(ce) } else { AggregateArgument::Retype(ce) };
+        let change = AggregateCopy {
+            argument,
+            function: if is_star { 2147 } else { 0 },
+            filter: Some(None),
+            ..Default::default()
+        };
+        copy_aggregate(memory, a, change).map(PgRef::as_ptr)
+    })?;
+    Ok(unsafe { PgRef::from_raw(copy) })
 }
