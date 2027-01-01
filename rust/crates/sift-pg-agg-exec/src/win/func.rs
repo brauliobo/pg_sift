@@ -83,22 +83,17 @@ fn lag_value(n: PgRef<'_, c_void>, typid: u32, arg_type: u32, fs: &mut CSiftWinF
     }
     Ok(true)
 }
-pub fn win_pg_catalog_name(wf: PgRef<'_, c_void>) -> Result<*mut core::ffi::c_char, SiftError> {
+pub(super) fn kind_of(
+    wf: PgRef<'_, c_void>,
+    lookup: fn(&core::ffi::CStr) -> Option<u32>,
+) -> Result<Option<u32>, SiftError> {
     let fnoid = node_fields::window(unsafe { live(wf.as_ptr())? })[0] as u32;
     unsafe {
         if c_try(|| get_func_namespace(fnoid))? != PG_CATALOG_NAMESPACE {
-            return Ok(ptr::null_mut());
-        }
-        c_try(|| get_func_name(fnoid))
-    }
-}
-fn kind_of(wf: PgRef<'_, c_void>) -> Result<Option<u32>, SiftError> {
-    unsafe {
-        let name = win_pg_catalog_name(wf)?;
-        if name.is_null() {
             return Ok(None);
         }
-        Ok(sift_rs_win_func_kind_by_name(core::ffi::CStr::from_ptr(name)))
+        let name = c_try(|| get_func_name(fnoid))?;
+        Ok(if name.is_null() { None } else { lookup(core::ffi::CStr::from_ptr(name)) })
     }
 }
 fn int4_arg(
@@ -152,7 +147,7 @@ pub fn sift_agg_win_func_spec(
             if wff[5] != 0 {
                 return Ok(false);
             }
-            let Some(mut kind) = kind_of(wf)? else {
+            let Some(mut kind) = kind_of(wf, sift_rs_win_func_kind_by_name)? else {
                 return Ok(false);
             };
             if kind == SWIN_COUNT && winstar {

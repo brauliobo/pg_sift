@@ -1,5 +1,5 @@
 use crate::abi::vec::SVEC_F64;
-use crate::c::{sift_host_free, sift_host_limit_get};
+use crate::c::sift_host_limit_get;
 use crate::common::pg_alloc_bytes;
 use crate::group::abi::SIFT_SEL_SLACK;
 use crate::views::VecView;
@@ -13,10 +13,10 @@ use crate::win::stream_abi::{
     WinEmitFn, WinNextFn, WinSkipFn, is_range_func, sift_win_frame_dict_stats, sift_win_frame_draining,
     sift_win_frame_free, sift_win_frame_reset, sift_win_needs_frame_buf, slice_bit, win_row_size,
 };
-use core::ffi::c_void;
 use core::mem::size_of;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, PgBox, borrow::PgRef};
 use sift_pg_base::pg::{McxtRef, check_interrupts};
 use sift_simd::bits::mask_to_sel16;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -309,20 +309,20 @@ fn prepare_batch(w: &mut CSiftWindowExec) {
         }
     }
 }
-pub unsafe fn sift_rs_window_create(
-    cxt: McxtRef<'_>,
+pub unsafe fn sift_rs_window_create<'a, S, E>(
+    cxt: McxtRef<'a>,
     sp: &CSiftWindowSpec,
     max_bytes: u64,
     next: Option<WinNextFn>,
     skip: Option<WinSkipFn>,
-    src: *mut u8,
+    src: Option<PgRef<'_, S>>,
     emit: Option<WinEmitFn>,
-    emit_arg: *mut c_void,
-) -> Result<*mut CSiftWindowExec, SiftError> {
+    emit_arg: Option<PgRef<'_, E>>,
+) -> Result<PgBox<'a, CSiftWindowExec>, SiftError> {
     unsafe {
         let alloc = |bytes: usize, align, zero| pg_alloc_bytes(cxt.as_ptr(), bytes, align, zero);
-        let w_ptr = alloc(size_of::<CSiftWindowExec>(), 16, true)?.cast::<CSiftWindowExec>();
-        let w = &mut *w_ptr;
+        let mut owner = cxt.zeroed::<CSiftWindowExec>()?;
+        let w = &mut *owner;
         w.spec = *sp;
         let (np, no, nf) = (sp.n_part.max(0) as usize, sp.n_ord.max(0) as usize, sp.n_funcs.max(0) as usize);
         let ncols = np + no + nf;
@@ -342,9 +342,9 @@ pub unsafe fn sift_rs_window_create(
         w.cxt = cxt.as_ptr();
         w.next = next;
         w.skip = skip;
-        w.src = src;
+        w.src = src.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast());
         w.emit = emit;
-        w.emit_arg = emit_arg;
+        w.emit_arg = emit_arg.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast());
         w.row_size = win_row_size(sp.n_funcs);
         if sift_win_needs_frame_buf(sp) {
             if sp.topk.active {
@@ -354,9 +354,9 @@ pub unsafe fn sift_rs_window_create(
                 ));
             }
             w.max_bytes = max_bytes.max(w.fixed_bytes + 128 * (w.row_size as u64));
-            w.fb = crate::win::frame::sift_rs_win_frame_create(cxt, sp, w.max_bytes)?;
+            w.fb = crate::win::frame::sift_rs_win_frame_create(cxt, sp, w.max_bytes)?.into_raw();
             w.frame_row = PgSlice::alloc(cxt, w.row_size, 0, 16)?;
-            return Ok(w_ptr);
+            return Ok(owner);
         }
         let max_off = sift_host_limit_get(c"win_offset".as_ptr(), SIFT_WIN_MAX_OFFSET) as u32;
         for (f, fn_spec) in opt_slice(sp.funcs, nf).iter().enumerate() {
@@ -410,18 +410,14 @@ pub unsafe fn sift_rs_window_create(
         if sp.mode != SWIN_MODE_WINDOW {
             w.distinct_row = PgSlice::alloc(cxt, w.row_size, 0, 16)?;
         }
-        Ok(w_ptr)
+        Ok(owner)
     }
 }
-pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
-    unsafe {
-        let w = &mut *w_ptr;
-        if !w.fb.is_null() {
-            sift_win_frame_free(w.fb);
-        }
-        w.free_buffers();
-        sift_host_free(w_ptr);
+pub unsafe fn sift_window_free(mut w: PgBox<'_, CSiftWindowExec>) {
+    if let Some(fb) = unsafe { PgBox::from_raw(w.fb) } {
+        unsafe { sift_win_frame_free(fb) };
     }
+    w.free_buffers();
 }
 pub fn sift_rs_window_step(w: &mut CSiftWindowExec) -> Result<bool, SiftError> {
     w.yield_at = w.st.rows_out + 1;

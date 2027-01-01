@@ -43,7 +43,7 @@ pub struct FrameFunc {
     pub full_val: CSiftWinVal,
     pub dict: CSiftWinDict,
 }
-sift_pg_base::from_zeros!(FrameFunc);
+sift_pg_base::from_zeros!(FrameFunc, CSiftWinFrameBuf, CSiftWinVarLoc);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct PeerSpan {
@@ -151,14 +151,13 @@ pub unsafe fn sift_win_needs_frame_buf(spec: &CSiftWindowSpec) -> bool {
         )
     }
 }
-pub unsafe fn sift_rs_win_frame_create(
-    cxt: McxtRef<'_>,
+pub unsafe fn sift_rs_win_frame_create<'a>(
+    cxt: McxtRef<'a>,
     sp: &CSiftWindowSpec,
     max_bytes: u64,
-) -> Result<*mut CSiftWinFrameBuf, SiftError> {
+) -> Result<sift_pg_base::pg::PgBox<'a, CSiftWinFrameBuf>, SiftError> {
     unsafe {
-        let fb_ptr = pg_alloc_bytes(cxt.as_ptr(), size_of::<CSiftWinFrameBuf>(), 16, true)?.cast::<CSiftWinFrameBuf>();
-        let fb = &mut *fb_ptr;
+        let mut fb = cxt.zeroed::<CSiftWinFrameBuf>()?;
         fb.spec = *sp;
         fb.cxt = cxt.as_ptr();
         let parent = cxt;
@@ -177,7 +176,7 @@ pub unsafe fn sift_rs_win_frame_create(
             ff.is_varlena = fn_spec.arg_type == SVEC_STRVIEW || (fn_spec.arg_type == SVEC_DATUM && !ff.typbyval);
             ff.use_dict = fn_spec.arg_type == SVEC_STRVIEW;
         }
-        Ok(fb_ptr)
+        Ok(fb)
     }
 }
 pub fn sift_win_frame_reset(fb: &mut CSiftWinFrameBuf) {
@@ -198,18 +197,14 @@ pub fn sift_win_frame_reset(fb: &mut CSiftWinFrameBuf) {
 pub fn sift_win_frame_dict_stats(fb: &CSiftWinFrameBuf) -> (u64, u64) {
     fb.func.iter().fold((0u64, 0u64), |(h, e), ff| (h + ff.dict.hits, e + ff.dict.entries))
 }
-pub unsafe fn sift_win_frame_free(fb_ptr: *mut CSiftWinFrameBuf) {
-    let Some(fb) = (unsafe { fb_ptr.as_mut() }) else {
-        return;
-    };
-    sift_win_frame_reset(fb);
+pub unsafe fn sift_win_frame_free(mut fb: sift_pg_base::pg::PgBox<'_, CSiftWinFrameBuf>) {
+    sift_win_frame_reset(&mut fb);
     unsafe {
         sift_r3_mcxt_delete(fb.emit_cx);
         sift_r3_mcxt_delete(fb.part_cx);
         fb.func.free();
         sift_host_free(fb.cur);
         sift_host_free(fb.scratch);
-        sift_host_free(fb_ptr);
     }
 }
 pub fn sift_win_frame_draining(fb: &CSiftWinFrameBuf) -> bool {
@@ -218,9 +213,8 @@ pub fn sift_win_frame_draining(fb: &CSiftWinFrameBuf) -> bool {
 fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
     let nf = fb.spec.n_funcs as usize;
     unsafe {
-        let dlocs =
-            pg_alloc_bytes(fb.cxt, nf * size_of::<*mut CSiftWinVarLoc>(), 8, true)?.cast::<*mut CSiftWinVarLoc>();
-        let res = (|| -> Result<(), SiftError> {
+        {
+            let mut dlocs: Vec<&[CSiftWinVarLoc]> = vec![&[]; nf];
             let row_spill = SpillFile::for_query()?;
             let part_cx = McxtRef::from_raw(fb.part_cx);
             for f in 0..nf {
@@ -230,8 +224,7 @@ fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                         Some(file) => file,
                         none => none.insert(SpillFile::for_query()?),
                     };
-                    *dlocs.add(f) =
-                        crate::win::dict::sift_rs_win_dict_spill(&ff.dict, part_cx, var_spill, &mut fb.var_off)?;
+                    dlocs[f] = crate::win::dict::sift_rs_win_dict_spill(&ff.dict, part_cx, var_spill, &mut fb.var_off)?;
                 }
             }
             for i in 0..fb.nrows {
@@ -243,7 +236,7 @@ fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                         continue;
                     }
                     let loc = if ff.use_dict {
-                        *(*dlocs.add(f)).add(cell.arg.as_i64() as u32 as usize)
+                        dlocs[f][cell.arg.as_i64() as u32 as usize]
                     } else {
                         sift_r3_win_var_write(
                             &mut fb.var_spill,
@@ -264,10 +257,7 @@ fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                 row_spill.write(row)?;
             }
             fb.row_spill = Some(row_spill);
-            Ok(())
-        })();
-        sift_host_free(dlocs);
-        res?;
+        }
         if !fb.rows.is_null() {
             sift_host_free(fb.rows);
         }

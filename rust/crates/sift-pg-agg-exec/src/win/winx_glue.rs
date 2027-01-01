@@ -21,7 +21,7 @@ use crate::unnest::leaf::CSiftAggWinx;
 use crate::vexpr::dkey::sift_vexpr_ctx_free;
 use crate::vexpr::eval::{CSiftVexprCtx, new_context};
 use crate::win::datebin::{CSiftWinxFunc, CSiftWinxVal};
-use crate::win::func::win_pg_catalog_name;
+use crate::win::func::kind_of;
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use crate::win::plan_exports::{sift_rs_winx_arg_oid_ok, sift_rs_winx_value_oid_ok};
 use crate::win::stream_abi::{CSiftWinStats, CWinI128};
@@ -58,14 +58,6 @@ fn winx_is_var(kind: u32) -> bool {
 fn winx_is_stddev(kind: u32) -> bool {
     matches!(kind, SWX_STDDEV_POP | SWX_STDDEV_SAMP)
 }
-fn kind_of(wf: PgRef<'_, c_void>) -> Result<Option<u32>, SiftError> {
-    unsafe {
-        let name = win_pg_catalog_name(wf)?;
-        Ok((!name.is_null())
-            .then(|| core::ffi::CStr::from_ptr(name).to_bytes())
-            .and_then(sift_agg_exec::win::plan::winx_kind_by_name))
-    }
-}
 pub fn sift_agg_winx_wanted(funcs: PgListRef<'_, c_void>, custom_frame: bool) -> bool {
     if custom_frame {
         return false;
@@ -74,7 +66,8 @@ pub fn sift_agg_winx_wanted(funcs: PgListRef<'_, c_void>, custom_frame: bool) ->
         pwt_pg_entry(|| {
             let mut want = false;
             for wf in funcs.iter().flatten() {
-                let Some(kind) = kind_of(wf)? else {
+                let Some(kind) = kind_of(wf, |name| sift_agg_exec::win::plan::winx_kind_by_name(name.to_bytes()))?
+                else {
                     return Ok(false);
                 };
                 let wff = node_fields::window(live(wf.as_ptr())?);
@@ -235,7 +228,7 @@ fn func_of(
         *w.arg_slot.add(f) = -1;
         *w.arg_typid.add(f) = 0;
         *shape = CSiftWinShapeFunc::default();
-        let Some(mut kind) = kind_of(wf)? else {
+        let Some(mut kind) = kind_of(wf, |name| sift_agg_exec::win::plan::winx_kind_by_name(name.to_bytes()))? else {
             return Ok(false);
         };
         let wff = node_fields::window(live(wf.as_ptr())?);

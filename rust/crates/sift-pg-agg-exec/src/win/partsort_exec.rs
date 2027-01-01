@@ -12,7 +12,6 @@ use crate::win::partsort::{
     sift_r3_ps_src_next, sift_r3_ps_vtable, sift_win_ps_elem_size, sift_win_ps_type_ok, sv_cmp,
 };
 use crate::win::spill_run::sift_win_spill_put;
-use core::cell::RefCell;
 use core::cmp::Ordering;
 use core::mem::size_of;
 use core::ptr;
@@ -22,7 +21,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::check_interrupts;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
-use sift_vec::VEC_LEN;
+use sift_pg_base::pg::{PgBox, borrow::PgRef};
+use sift_vec::{STRVIEW_INLINE_MAX, VEC_LEN};
 
 #[inline]
 pub(super) fn vec_state_at(v: &VecView<'_>, r: usize) -> u8 {
@@ -173,8 +173,8 @@ fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
                     *valid.add(o) = vstate;
                     if ct == SVEC_STRVIEW && vstate == SIFT_CELL_STATE_VALUE {
                         let sv = &mut *data.cast::<CSiftStrView>().add(o);
-                        if sv.len > 12 {
-                            sv.u.ptr = arena_copy(ps, sv.as_bytes())?.cast();
+                        if sv.len as usize > STRVIEW_INLINE_MAX {
+                            sv.u.ptr = arena_copy(ps, sv.as_bytes())?.as_ptr().cast();
                             strings += u64::from(sv.len);
                         }
                     } else if ct == SVEC_DATUM && !byval && vstate == SIFT_CELL_STATE_VALUE {
@@ -187,7 +187,7 @@ fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
             }
             Ok(())
         })();
-        free_chunks(old);
+        free_chunks(PgBox::from_raw(old));
         res?;
         ps.bytes = ps.row_bytes * (o as u64) + strings;
         ps.n = o as u32;
@@ -199,10 +199,8 @@ fn start_spill(ps: &mut CPartSort) -> Result<(), SiftError> {
     unsafe {
         let take = pg_alloc_bytes(ps.cx, ps.n as usize, 1, true)?;
         let res = (|| -> Result<(), SiftError> {
-            ps.sp = crate::leaf::direct::try_pg(|| {
-                crate::win::spill_run::sift_win_spill_begin(&*ps.cx, &ps.spec, ps.spec.max_bytes)
-            })?
-            .cast();
+            ps.sp =
+                crate::win::spill_run::sift_win_spill_begin(&*ps.cx, &ps.spec, ps.spec.max_bytes)?.into_raw().cast();
             for i in 0..(ps.n as usize) {
                 check_interrupts()?;
                 put_held_row(ps, i)?;
@@ -253,8 +251,8 @@ fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
             sift_pg_base::guard::copy_opt(v.data_mut_ptr().cast::<u8>().add(r * esz), data.add(idx * esz), esz);
             if ct == SVEC_STRVIEW {
                 let sv = &mut *data.cast::<CSiftStrView>().add(idx);
-                if sv.len > 12 {
-                    sv.u.ptr = arena_copy(ps, sv.as_bytes())?.cast();
+                if sv.len as usize > STRVIEW_INLINE_MAX {
+                    sv.u.ptr = arena_copy(ps, sv.as_bytes())?.as_ptr().cast();
                     ps.bytes += u64::from(sv.len);
                 }
             }
@@ -275,11 +273,11 @@ fn sort_rows(ps: &mut CPartSort) -> Result<(), SiftError> {
             *slot = i as u32;
         }
         if ps.spec.n_ord > 0 && n > 1 {
-            let err_slot = RefCell::new(None);
+            let mut err_slot = None;
             let ps_ref: &CPartSort = &*(ps as *const CPartSort);
             let n_ord = ps_ref.spec.n_ord as usize;
             perm.sort_by(|&a, &b| {
-                if err_slot.borrow().is_some() {
+                if err_slot.is_some() {
                     return Ordering::Equal;
                 }
                 for key in opt_slice(ps_ref.spec.ord, n_ord) {
@@ -289,14 +287,14 @@ fn sort_rows(ps: &mut CPartSort) -> Result<(), SiftError> {
                             return if c < 0 { Ordering::Less } else { Ordering::Greater };
                         }
                         Err(e) => {
-                            *err_slot.borrow_mut() = Some(e);
+                            err_slot = Some(e);
                             return Ordering::Equal;
                         }
                     }
                 }
                 a.cmp(&b)
             });
-            if let Some(e) = err_slot.into_inner() {
+            if let Some(e) = err_slot {
                 return Err(e);
             }
         }
@@ -445,7 +443,7 @@ fn ps_next_inner(ps: &mut CPartSort, out: &mut CSiftAggBatch) -> Result<bool, Si
                 if m > 0 {
                     break m;
                 }
-                crate::win::spill_run::sift_win_spill_end(ps.sp.cast());
+                crate::win::spill_run::sift_win_spill_end(PgBox::from_raw(ps.sp.cast()));
                 ps.sp = ptr::null_mut();
                 ps.n = 0;
                 ps.opos = 0;
@@ -493,7 +491,7 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
         let ps = &mut *ps_ptr;
         crate::leaf::direct::sift_leaf_source_close(ps.in_src.cast());
         if !ps.sp.is_null() {
-            crate::win::spill_run::sift_win_spill_end(ps.sp.cast());
+            crate::win::spill_run::sift_win_spill_end(PgBox::from_raw(ps.sp.cast()));
         }
         release_chunks(ps);
         sift_r3_mcxt_delete(ps.bcx);
@@ -503,17 +501,17 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
     }
 }
 
-pub(crate) unsafe fn sift_win_partsort_open(
-    cx: McxtRef<'_>,
-    in_src: *mut CSiftAggSource,
+pub(crate) unsafe fn sift_win_partsort_open<'a>(
+    cx: McxtRef<'a>,
+    in_src: PgRef<'a, CSiftAggSource>,
     sp: &CSiftWinPsSpec,
-) -> Result<*mut CSiftAggSource, SiftError> {
+) -> Result<PgRef<'a, CSiftAggSource>, SiftError> {
     unsafe {
         if sp.ncols as usize > SIFT_AGG_MAX_COLS {
             return Err(SiftError::invariant("window: too many columns to sort"));
         }
         let ps = &mut *crate::abi::vec::allocate(cx.as_ptr(), size_of::<CPartSort>(), 8, true)?.cast::<CPartSort>();
-        ps.in_src = in_src;
+        ps.in_src = in_src.as_ptr();
         ps.cx = cx.as_ptr();
         ps.spec = *sp;
         let (nc, no) = (sp.ncols as usize, sp.n_ord as usize);
@@ -550,6 +548,6 @@ pub(crate) unsafe fn sift_win_partsort_open(
         ps.alloc_output_bufs(cx, nc, no)?;
         sift_r3_ps_vtable(&mut ps.src.next, &mut ps.src.fetch, &mut ps.src.close);
         ps.src.skip = None;
-        Ok(&raw mut ps.src)
+        sift_pg_base::pg::planner::live(&raw mut ps.src)
     }
 }

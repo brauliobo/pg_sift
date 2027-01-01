@@ -31,9 +31,9 @@ use sift_agg_exec::win::spill_codec::{
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
-use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::mcxt::pg_own_box;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
 const VARHDR_BYTES: usize = VARHDRSZ as usize;
 #[repr(C)]
 #[derive(Debug)]
@@ -122,144 +122,133 @@ fn empty_key(kind: SpillKeyKind) -> Result<u64, SiftError> {
         }
     }
 }
-pub unsafe fn sift_win_spill_begin(parent: McxtRef<'_>, spec: &CSiftWinPsSpec, bytes: u64) -> *mut CSiftWinSpill {
+sift_pg_base::from_zeros!(CSiftWinSpill);
+pub unsafe fn sift_win_spill_begin<'a>(
+    parent: McxtRef<'a>,
+    spec: &CSiftWinPsSpec,
+    bytes: u64,
+) -> Result<PgBox<'a, CSiftWinSpill>, SiftError> {
     unsafe {
-        pwt_pg_entry(|| {
-            let cx = c_try(|| sift_mem_allocset_create(parent.as_ptr(), c"sift window spill".as_ptr()))?;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-            let res = (|| -> Result<*mut CSiftWinSpill, SiftError> {
-                let sp = &mut *palloc0(size_of::<CSiftWinSpill>())?.cast::<CSiftWinSpill>();
-                let n_ord = spec.n_ord.max(0) as usize;
-                let nkeys = 2 * n_ord + 1;
-                let mut att = vec![0i16; nkeys];
-                let mut op = vec![0u32; nkeys];
-                let mut coll = vec![0u32; nkeys];
-                let nf = vec![false; nkeys];
-                let ncols = spec.ncols.max(0) as usize;
-                let mut oslots = [0usize; SIFT_AGG_MAX_COLS];
-                let mut odesc = [false; SIFT_AGG_MAX_COLS];
-                let mut onf = [false; SIFT_AGG_MAX_COLS];
-                sp.cx = cx.cast();
-                sp.spec = *spec;
-                sp.keq = palloc0(n_ord.max(1) * FMGR_INFO_SIZE)?.cast();
-                sp.kgt = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
-                sp.klt = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
-                sp.ktype = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
-                sp.row_cx = mcxt_create_small(cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift window spill row")?;
-                sp.prev_cx = mcxt_create_small(cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift window spill peer")?;
-                for c in 0..ncols {
-                    sp.esz[c] = sift_win_ps_elem_size(spec.r#type[c]);
-                    if spec.r#type[c] == SVEC_DATUM && spec.typid[c] != 0 {
-                        let (tl, bv) = pg_type_len_byval(spec.typid[c])?;
-                        sp.typlen[c] = tl;
-                        sp.typbyval[c] = bv;
-                    }
-                }
-                let (ktypes, klts, kgts) =
-                    (opt_slice_mut(sp.ktype, n_ord), opt_slice_mut(sp.klt, n_ord), opt_slice_mut(sp.kgt, n_ord));
-                let spec_ords = opt_slice(spec.ord, n_ord);
-                for (k, ok) in spec_ords.iter().enumerate() {
-                    let kind = spill_key_kind(spec.r#type[ok.slot as usize]);
-                    let typid = if kind == SpillKeyKind::Datum {
-                        c_try(|| getBaseType(ok.typid))?
-                    } else {
-                        spill_value_type(kind, 0)
-                    };
-                    oslots[k] = ok.slot as usize;
-                    odesc[k] = ok.desc;
-                    onf[k] = ok.nulls_first;
-                    ktypes[k] = typid;
-                    if matches!(kind, SpillKeyKind::Text | SpillKeyKind::Numeric | SpillKeyKind::Datum) {
-                        let fdst = sp.keq.add(k * FMGR_INFO_SIZE);
-                        let tc = pwt_type(
-                            typid,
-                            PG_TC_LT_OPR | PG_TC_GT_OPR | PG_TC_EQ_OPR_FINFO,
-                            fdst.cast::<sift_pg_base::sys::pg::FmgrInfo>().as_mut(),
-                            cx.cast::<sift_abi::HostMemCtx>().as_ref(),
-                            true,
-                        )?;
-                        klts[k] = tc[2] as u32;
-                        kgts[k] = tc[3] as u32;
-                    }
-                }
-                let codec = WinSpillCodec::new(
-                    &spec.r#type[..ncols],
-                    &sp.esz[..ncols],
-                    &sp.typbyval[..ncols],
-                    &oslots[..n_ord],
-                    &odesc[..n_ord],
-                    &onf[..n_ord],
+        let cx = c_try(|| sift_mem_allocset_create(parent.as_ptr(), c"sift window spill".as_ptr()))?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+        let mut owner = McxtRef::from_raw(cx.cast()).zeroed::<CSiftWinSpill>()?;
+        let sp = &mut *owner;
+        let n_ord = spec.n_ord.max(0) as usize;
+        let nkeys = 2 * n_ord + 1;
+        let mut att = vec![0i16; nkeys];
+        let mut op = vec![0u32; nkeys];
+        let mut coll = vec![0u32; nkeys];
+        let nf = vec![false; nkeys];
+        let ncols = spec.ncols.max(0) as usize;
+        let mut oslots = [0usize; SIFT_AGG_MAX_COLS];
+        let mut odesc = [false; SIFT_AGG_MAX_COLS];
+        let mut onf = [false; SIFT_AGG_MAX_COLS];
+        sp.cx = cx.cast();
+        sp.spec = *spec;
+        sp.keq = palloc0(n_ord.max(1) * FMGR_INFO_SIZE)?.cast();
+        sp.kgt = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
+        sp.klt = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
+        sp.ktype = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
+        sp.row_cx = mcxt_create_small(cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift window spill row")?;
+        sp.prev_cx = mcxt_create_small(cx.cast::<sift_abi::HostMemCtx>().as_ref(), c"sift window spill peer")?;
+        for c in 0..ncols {
+            sp.esz[c] = sift_win_ps_elem_size(spec.r#type[c]);
+            if spec.r#type[c] == SVEC_DATUM && spec.typid[c] != 0 {
+                let (tl, bv) = pg_type_len_byval(spec.typid[c])?;
+                sp.typlen[c] = tl;
+                sp.typbyval[c] = bv;
+            }
+        }
+        let (ktypes, klts, kgts) =
+            (opt_slice_mut(sp.ktype, n_ord), opt_slice_mut(sp.klt, n_ord), opt_slice_mut(sp.kgt, n_ord));
+        let spec_ords = opt_slice(spec.ord, n_ord);
+        for (k, ok) in spec_ords.iter().enumerate() {
+            let kind = spill_key_kind(spec.r#type[ok.slot as usize]);
+            let typid =
+                if kind == SpillKeyKind::Datum { c_try(|| getBaseType(ok.typid))? } else { spill_value_type(kind, 0) };
+            oslots[k] = ok.slot as usize;
+            odesc[k] = ok.desc;
+            onf[k] = ok.nulls_first;
+            ktypes[k] = typid;
+            if matches!(kind, SpillKeyKind::Text | SpillKeyKind::Numeric | SpillKeyKind::Datum) {
+                let fdst = sp.keq.add(k * FMGR_INFO_SIZE);
+                let tc = pwt_type(
+                    typid,
+                    PG_TC_LT_OPR | PG_TC_GT_OPR | PG_TC_EQ_OPR_FINFO,
+                    fdst.cast::<sift_pg_base::sys::pg::FmgrInfo>().as_mut(),
+                    cx.cast::<sift_abi::HostMemCtx>().as_ref(),
                     true,
-                );
-                sp.raw_keys = codec.raw_keys;
-                let (codec, own) = pg_own_box(cx.cast(), codec)?;
-                sp.codec = codec;
-                sp.codec_own = own.cast();
-                let td = c_try(|| CreateTemplateTupleDesc((2 * n_ord + 2) as i32))?;
-                sp.desc = td.cast();
-                for (k, ok) in spec_ords.iter().enumerate() {
-                    let kind = (&*codec).ord[k].kind;
-                    let vtype = spill_value_type(kind, ktypes[k]);
-                    c_try(|| {
-                        TupleDescInitEntry(td, (2 * k + 1) as i16, ptr::null(), INT2OID, -1, 0);
-                        TupleDescInitEntry(td, (2 * k + 2) as i16, ptr::null(), vtype, -1, 0);
-                    })?;
-                    att[2 * k] = (2 * k + 1) as i16;
-                    op[2 * k] = PG_INT2_LT;
-                    coll[2 * k] = 0;
-                    att[2 * k + 1] = (2 * k + 2) as i16;
-                    op[2 * k + 1] = spill_value_op(kind, ok.desc, klts[k], kgts[k]);
-                    coll[2 * k + 1] = ok.collid;
-                }
-                c_try(|| {
-                    TupleDescInitEntry(td, (2 * n_ord + 1) as i16, ptr::null(), INT8OID, -1, 0);
-                    TupleDescInitEntry(td, (2 * n_ord + 2) as i16, ptr::null(), BYTEAOID, -1, 0);
-                    sift_tupdesc_finalize(&mut *td);
-                })?;
-                att[nkeys - 1] = (2 * n_ord + 1) as i16;
-                op[nkeys - 1] = PG_INT8_LT;
-                coll[nkeys - 1] = 0;
-                let bound = if spec.keep > 0 { spec.keep as i64 } else { -1 };
-                let raw_keys = sp.raw_keys;
-                let ts = if raw_keys {
-                    c_try(|| {
-                        sift_bsort_begin_raw(
-                            cx.cast(),
-                            bytes,
-                            bound,
-                            false,
-                            true,
-                            Some(compare_fixed_row_cb),
-                            codec.cast(),
-                        )
-                    })?
-                    .cast()
-                } else {
-                    c_try(|| {
-                        sift_bsort_begin_tuple(
-                            cx.cast(),
-                            td.cast(),
-                            nkeys as i32,
-                            att.as_ptr(),
-                            op.as_ptr(),
-                            coll.as_ptr(),
-                            nf.as_ptr(),
-                            bytes,
-                            bound,
-                            false,
-                        )
-                    })?
-                    .cast()
-                };
-                sp.ts = ts;
-                sp.slot_in = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
-                let out_ops = if raw_keys { &raw const TTSOpsVirtual } else { &raw const TTSOpsMinimalTuple };
-                sp.slot_out = c_try(|| MakeSingleTupleTableSlot(td, out_ops))?.cast();
-                Ok(ptr::from_mut(sp))
-            })();
-            drop(_old_mcxt);
-            res
-        })
+                )?;
+                klts[k] = tc[2] as u32;
+                kgts[k] = tc[3] as u32;
+            }
+        }
+        let codec = WinSpillCodec::new(
+            &spec.r#type[..ncols],
+            &sp.esz[..ncols],
+            &sp.typbyval[..ncols],
+            &oslots[..n_ord],
+            &odesc[..n_ord],
+            &onf[..n_ord],
+            true,
+        );
+        sp.raw_keys = codec.raw_keys;
+        let (codec, own) = pg_own_box(cx.cast(), codec)?;
+        sp.codec = codec;
+        sp.codec_own = own.cast();
+        let td = c_try(|| CreateTemplateTupleDesc((2 * n_ord + 2) as i32))?;
+        sp.desc = td.cast();
+        for (k, ok) in spec_ords.iter().enumerate() {
+            let kind = (&*codec).ord[k].kind;
+            let vtype = spill_value_type(kind, ktypes[k]);
+            c_try(|| {
+                TupleDescInitEntry(td, (2 * k + 1) as i16, ptr::null(), INT2OID, -1, 0);
+                TupleDescInitEntry(td, (2 * k + 2) as i16, ptr::null(), vtype, -1, 0);
+            })?;
+            att[2 * k] = (2 * k + 1) as i16;
+            op[2 * k] = PG_INT2_LT;
+            coll[2 * k] = 0;
+            att[2 * k + 1] = (2 * k + 2) as i16;
+            op[2 * k + 1] = spill_value_op(kind, ok.desc, klts[k], kgts[k]);
+            coll[2 * k + 1] = ok.collid;
+        }
+        c_try(|| {
+            TupleDescInitEntry(td, (2 * n_ord + 1) as i16, ptr::null(), INT8OID, -1, 0);
+            TupleDescInitEntry(td, (2 * n_ord + 2) as i16, ptr::null(), BYTEAOID, -1, 0);
+            sift_tupdesc_finalize(&mut *td);
+        })?;
+        att[nkeys - 1] = (2 * n_ord + 1) as i16;
+        op[nkeys - 1] = PG_INT8_LT;
+        coll[nkeys - 1] = 0;
+        let bound = if spec.keep > 0 { spec.keep as i64 } else { -1 };
+        let raw_keys = sp.raw_keys;
+        let ts = if raw_keys {
+            c_try(|| {
+                sift_bsort_begin_raw(cx.cast(), bytes, bound, false, true, Some(compare_fixed_row_cb), codec.cast())
+            })?
+            .cast()
+        } else {
+            c_try(|| {
+                sift_bsort_begin_tuple(
+                    cx.cast(),
+                    td.cast(),
+                    nkeys as i32,
+                    att.as_ptr(),
+                    op.as_ptr(),
+                    coll.as_ptr(),
+                    nf.as_ptr(),
+                    bytes,
+                    bound,
+                    false,
+                )
+            })?
+            .cast()
+        };
+        sp.ts = ts;
+        sp.slot_in = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
+        let out_ops = if raw_keys { &raw const TTSOpsVirtual } else { &raw const TTSOpsMinimalTuple };
+        sp.slot_out = c_try(|| MakeSingleTupleTableSlot(td, out_ops))?.cast();
+        Ok(owner)
     }
 }
 unsafe fn encode_row<'a>(
@@ -523,18 +512,20 @@ pub unsafe fn sift_win_spill_read(sp: &mut CSiftWinSpill, m: u16, out: &CSiftWin
         })
     }
 }
-pub unsafe fn sift_win_spill_end(sp: *mut CSiftWinSpill) {
+pub unsafe fn sift_win_spill_end(sp: Option<PgBox<'_, CSiftWinSpill>>) {
+    let Some(sp) = sp else { return };
     unsafe {
         pwt_pg_entry(|| {
-            let sp = &*sp;
             c_try(|| {
                 ExecDropSingleTupleTableSlot(sp.slot_in.cast());
                 ExecDropSingleTupleTableSlot(sp.slot_out.cast());
             })?;
             sift_bsort_end(sp.ts.cast());
+            let (own, cx) = (sp.codec_own, sp.cx);
+            drop(sp);
             c_try(|| {
-                sift_rs_owned_drop(sp.codec_own.cast());
-                MemoryContextDelete(sp.cx);
+                sift_rs_owned_drop(own.cast());
+                MemoryContextDelete(cx);
             })
         });
     }

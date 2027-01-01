@@ -404,9 +404,9 @@ pub fn resize(ps: &mut CPartSort, cap: u32) -> Result<(), sift_host::SiftError> 
         Ok(())
     }
 }
-pub fn arena_copy(ps: &mut CPartSort, bytes: &[u8]) -> Result<*const u8, sift_host::SiftError> {
-    let len_u = bytes.len();
+pub(super) fn arena_copy<'a>(ps: &'a mut CPartSort, bytes: &[u8]) -> Result<&'a [u8], sift_host::SiftError> {
     unsafe {
+        let len_u = bytes.len();
         let mut ch = ps.chunks;
         if ch.is_null() || (*ch).used + len_u > PS_CHUNK {
             let hdr = size_of::<PsChunk>();
@@ -422,21 +422,19 @@ pub fn arena_copy(ps: &mut CPartSort, bytes: &[u8]) -> Result<*const u8, sift_ho
         let dst = ch.cast::<u8>().add(size_of::<PsChunk>() + (*ch).used);
         sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, len_u);
         (*ch).used += len_u;
-        Ok(dst)
+        Ok(crate::guard::opt_slice(dst, len_u))
     }
 }
-pub unsafe fn free_chunks(mut ch: *mut PsChunk) {
+pub(super) unsafe fn free_chunks(mut ch: Option<sift_pg_base::pg::PgBox<'_, PsChunk>>) {
     unsafe {
-        while !ch.is_null() {
-            let next = (*ch).next;
-            sift_host_free(ch);
-            ch = next;
+        while let Some(chunk) = ch {
+            ch = sift_pg_base::pg::PgBox::from_raw(chunk.next);
         }
     }
 }
 pub fn release_chunks(ps: &mut CPartSort) {
     unsafe {
-        free_chunks(ps.chunks);
+        free_chunks(sift_pg_base::pg::PgBox::from_raw(ps.chunks));
         ps.chunks = ptr::null_mut();
         sift_r3_mcxt_reset(ps.part_mem);
     }

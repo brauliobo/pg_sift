@@ -277,7 +277,7 @@ pub struct CSiftWindowExec {
     pub eof: bool,
 }
 #[inline]
-pub(super) fn slice_bit(m: &[u64], i: usize) -> bool {
+pub fn slice_bit(m: &[u64], i: usize) -> bool {
     ((m[i >> 6] >> (i & 63)) & 1) != 0
 }
 #[inline]
@@ -298,6 +298,7 @@ pub(super) fn row_get_res(nfuncs: usize, row: &[u8], f: usize) -> (CSiftWinVal, 
         row[16 + nfuncs * size_of::<CSiftWinVal>() + f] != 0,
     )
 }
+sift_pg_base::from_zeros!(CSiftWindowExec);
 impl CSiftWindowExec {
     #[inline]
     pub(super) fn col(&self, c: usize) -> &[i64] {

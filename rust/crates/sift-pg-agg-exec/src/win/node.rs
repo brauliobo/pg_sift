@@ -47,7 +47,9 @@ impl WindowRun {
     }
     fn close(self) {
         unsafe {
-            sift_window_free(*self.0.as_ref());
+            if let Some(w) = sift_pg_base::pg::PgBox::from_raw(*self.0.as_ref()) {
+                sift_window_free(w);
+            }
             crate::pg::externs::sift_par_host_pfree(self.0.as_ptr().cast());
         }
     }
@@ -155,13 +157,6 @@ unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
         });
     }
 }
-unsafe fn release_handle<T>(slot: &mut *mut T, close: unsafe fn(*mut T)) -> Result<(), SiftError> {
-    let p = core::mem::replace(slot, ptr::null_mut());
-    if !p.is_null() {
-        unsafe { c_try(|| close(p))? };
-    }
-    Ok(())
-}
 fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
     unsafe {
         if let Some(run) = st.run.take() {
@@ -170,8 +165,14 @@ fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
         if let Some(run) = st.winx.take() {
             run.close()?;
         }
-        release_handle(&mut st.parallel, sift_agg_par_win_close)?;
-        release_handle(&mut st.carry, sift_win_carry_free)?;
+        let parallel = core::mem::replace(&mut st.parallel, ptr::null_mut());
+        if !parallel.is_null() {
+            c_try(|| sift_agg_par_win_close(parallel))?;
+        }
+        let carry = core::mem::replace(&mut st.carry, ptr::null_mut());
+        if !carry.is_null() {
+            c_try(|| sift_win_carry_free(carry))?;
+        }
         let sp = &raw mut st.src;
         let cp = &raw mut st.cx;
         c_try(|| sift_agg_release_src_cx(sp, cp))?;
@@ -268,7 +269,7 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
                 let src_ref = PgRef::from_raw(st.src).ok_or_else(|| SiftError::invariant("missing regroup src"))?;
                 let sp = &mut *st.spec;
                 let bgt = sift_work_budget() / 2;
-                st.src = c_try(|| sift_win_regroup_over(McxtRef::from_raw(cx), src_ref, &mut inp, sp, bgt))?;
+                st.src = sift_win_regroup_over(McxtRef::from_raw(cx), src_ref, &mut inp, sp, bgt)?.as_ptr();
             }
             cx
         };
@@ -283,7 +284,7 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
             sift_agg_window_partsort(st.spec, &raw const inp);
             let src = st.src;
             let ps = &(*st.spec).ps;
-            st.src = sift_win_partsort_open(McxtRef::from_raw(cx), src, ps)?;
+            st.src = sift_win_partsort_open(McxtRef::from_raw(cx), live(src)?, ps)?.as_ptr();
         }
         let src = st.src;
         if let Some(wx) = (*st.spec).winx.as_ref() {

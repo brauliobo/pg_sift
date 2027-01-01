@@ -4,34 +4,36 @@ use core::ptr;
 use sift_abi::pg::VARHDRSZ;
 use sift_agg_exec::win::carry::{pg_varlena_header, win_dict_insert_slot, win_dict_probe, win_dict_rehash};
 use sift_ht::hash::hash_bytes;
-use sift_pg_base::pg::{McxtRef, SpillFile};
+use sift_pg_base::pg::{McxtOps, McxtRef, SpillFile};
 /// C-ABI mirror of `SiftWinDict` (`src/agg/win/dict.h`, size 72).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftWinDict {
-    pub vals: *mut *mut u8,
-    pub len: *mut u32,
-    pub hashes: *mut u64,
-    pub ht: *mut u32,
-    pub n: u32,
-    pub cap: u32,
-    pub ht_cap: u32,
-    pub _pad: u32,
-    pub bytes: u64,
-    pub hits: u64,
-    pub entries: u64,
+    pub(crate) vals: *mut *mut u8,
+    len: *mut u32,
+    hashes: *mut u64,
+    ht: *mut u32,
+    pub(super) n: u32,
+    cap: u32,
+    ht_cap: u32,
+    _pad: u32,
+    bytes: u64,
+    pub(super) hits: u64,
+    pub(super) entries: u64,
 }
 pub use crate::win::frame::CSiftWinVarLoc;
 #[inline]
-unsafe fn varlena_meta(t: *const u8) -> (usize, usize) {
+unsafe fn varlena(d: &CSiftWinDict, index: usize) -> (usize, &[u8]) {
     unsafe {
+        let t = *d.vals.add(index);
         let b0 = *t;
-        if (b0 & 1) != 0 {
+        let (hdr, total) = if (b0 & 1) != 0 {
             pg_varlena_header([b0, 0, 0, 0])
         } else {
             let hdr = *(t.cast::<[u8; 4]>());
             pg_varlena_header(hdr)
-        }
+        };
+        (hdr, crate::guard::opt_slice(t, total))
     }
 }
 pub fn sift_win_dict_reset(d: &mut CSiftWinDict) {
@@ -50,19 +52,17 @@ fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
         if d.ht_cap == 0 || d.ht.is_null() {
             return None;
         }
-        let (ht, hashes, lens, vals) = {
+        let (ht, hashes, lens) = {
             let n = d.n as usize;
             (
                 crate::guard::opt_slice(d.ht, d.ht_cap as usize),
                 crate::guard::opt_slice(d.hashes, n),
                 crate::guard::opt_slice(d.len, n),
-                crate::guard::opt_slice(d.vals, n),
             )
         };
         win_dict_probe(ht, hashes, lens, h, needle.len() as u32, |c| {
-            let t = vals[c];
-            let (hdr_len, total) = varlena_meta(t);
-            crate::guard::opt_slice(t.add(hdr_len), total.saturating_sub(hdr_len)) == needle
+            let (hdr, bytes) = varlena(d, c);
+            &bytes[hdr..] == needle
         })
     }
 }
@@ -135,27 +135,23 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
         Ok((code, inc, false))
     }
 }
-pub fn sift_rs_win_dict_spill(
+pub fn sift_rs_win_dict_spill<'a>(
     d: &CSiftWinDict,
-    cx: McxtRef<'_>,
+    cx: McxtRef<'a>,
     var_spill: &SpillFile,
     var_off: &mut i64,
-) -> Result<*mut CSiftWinVarLoc, sift_host::SiftError> {
+) -> Result<&'a [CSiftWinVarLoc], sift_host::SiftError> {
     unsafe {
         let n = d.n as usize;
-        let locs_ptr = crate::common::pg_alloc_bytes(cx.as_ptr(), n * size_of::<CSiftWinVarLoc>(), 8, false)?
-            .cast::<CSiftWinVarLoc>();
-        let vals = if n == 0 { &[] } else { crate::guard::opt_slice(d.vals, n) };
-        let locs = crate::guard::opt_slice_mut(locs_ptr, n);
+        let locs = cx.alloc_zeroed_slice::<CSiftWinVarLoc>(n)?;
         let mut off = *var_off;
-        for c in 0..n {
-            let t = vals[c];
-            let (_, sz) = varlena_meta(t);
-            var_spill.write(crate::guard::opt_slice(t, sz))?;
-            locs[c] = CSiftWinVarLoc { off, len: sz as u32 };
-            off += sz as i64;
+        for (i, loc) in locs.iter_mut().enumerate() {
+            let (_, bytes) = varlena(d, i);
+            var_spill.write(bytes)?;
+            *loc = CSiftWinVarLoc { off, len: bytes.len() as u32 };
+            off += bytes.len() as i64;
         }
         *var_off = off;
-        Ok(locs_ptr)
+        Ok(locs)
     }
 }

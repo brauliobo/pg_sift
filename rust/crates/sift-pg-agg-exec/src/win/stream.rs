@@ -11,10 +11,6 @@ use sift_host::SiftError;
 use sift_pg_base::pg::{SpillFile, check_interrupts};
 
 #[inline]
-pub unsafe fn bit_at(m: *const u64, i: usize) -> bool {
-    ((unsafe { *m.add(i >> 6) } >> (i & 63)) & 1) != 0
-}
-#[inline]
 pub fn wants_row(w: &CSiftWindowExec) -> bool {
     !w.done && w.st.rows_out < w.yield_at
 }
