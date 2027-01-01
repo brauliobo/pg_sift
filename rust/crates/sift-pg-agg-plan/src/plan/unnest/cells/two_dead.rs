@@ -420,7 +420,7 @@ fn dead_resid_ok(x: &CSiftAggExt, mapped_rcol: c_int, ext: &mut CSiftTwoExtPlan)
 pub unsafe fn filter_dims_ok_inner(
     inner: &CSiftAggSpec,
     unused_left_dim: c_int,
-    ext_ptr: *mut CSiftTwoExtPlan,
+    ext: &mut CSiftTwoExtPlan,
     lookup_dims_out: &mut u32,
     dead_left_out: &mut c_int,
     mapped_rcol_out: &mut c_int,
@@ -475,7 +475,6 @@ pub unsafe fn filter_dims_ok_inner(
         }
         let (dl, mut lookup_dims) = (res.dead_left, res.lookup_dims);
         *dead_left_out = dl;
-        let ext = &mut *ext_ptr;
         if !x.resid.is_null() && (dl < 0 || *mapped_rcol_out < 0 || !dead_resid_ok(x, *mapped_rcol_out, ext)?) {
             return Ok(false);
         }
@@ -518,7 +517,7 @@ pub unsafe fn sift_agg_two_filter_dims_ok(
         filter_dims_ok_inner(
             &*inner,
             unused_left_dim,
-            ext,
+            &mut *ext,
             &mut *lookup_dims_out,
             &mut *dead_left_out,
             &mut *mapped_rcol_out,

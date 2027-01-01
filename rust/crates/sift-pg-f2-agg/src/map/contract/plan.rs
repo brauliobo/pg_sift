@@ -49,7 +49,7 @@ unsafe fn sift_agg_elem_filter_only(spec: *const CSiftAggSpec, eev: *const sift_
 }
 #[inline]
 unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(spec, fclause) }
+    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(&*spec, fclause) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_map_elem_filter_only(

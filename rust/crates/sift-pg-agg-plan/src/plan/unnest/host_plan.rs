@@ -166,28 +166,22 @@ pub fn elem_where_may_raise(ew: PgListRef<'_, sift_pg_sys::pg::Node>) -> Result<
     Ok(false)
 }
 pub unsafe fn load_derive_pgexpr(
-    spec_ptr: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     derive_idx: c_int,
     check_list_bounds: bool,
 ) -> Result<Option<CSiftAggPgItem>, SiftError> {
-    if spec_ptr.is_null() {
+    if derive_idx < 0 || derive_idx >= spec.nderive {
         return Ok(None);
     }
-    unsafe {
-        let spec = &*spec_ptr;
-        if derive_idx < 0 || derive_idx >= spec.nderive {
-            return Ok(None);
-        }
-        let d = &spec.derive[derive_idx as usize];
-        if d.kind != SVD_PG_EXPR {
-            return Ok(None);
-        }
-        if check_list_bounds && (d.aux < 0 || d.aux >= i64::from(list_len(spec.pgexpr.cast())?)) {
-            return Ok(None);
-        }
-        let it = pgexpr_item(spec_ptr, d)?;
-        Ok(Some(it))
+    let d = &spec.derive[derive_idx as usize];
+    if d.kind != SVD_PG_EXPR {
+        return Ok(None);
     }
+    if check_list_bounds && (d.aux < 0 || d.aux >= i64::from(list_len(spec.pgexpr.cast())?)) {
+        return Ok(None);
+    }
+    let it = pgexpr_item(spec, d)?;
+    Ok(Some(it))
 }
 pub fn throw_errdata(ed: NodeOpt<'_>) -> Result<(), SiftError> {
     let mut r = requests::PipeExec::default();
@@ -196,12 +190,12 @@ pub fn throw_errdata(ed: NodeOpt<'_>) -> Result<(), SiftError> {
     r.execute()?;
     Ok(())
 }
-pub fn pgexpr_item(spec: *const CSiftAggSpec, d: *const CSiftAggDerive) -> Result<CSiftAggPgItem, SiftError> {
+pub fn pgexpr_item(spec: &CSiftAggSpec, d: &CSiftAggDerive) -> Result<CSiftAggPgItem, SiftError> {
     let mut item = pgexpr_item_zero();
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 1;
-    r.arg0 = spec as *mut PgNode;
-    r.arg1 = d as *mut PgNode;
+    r.arg0 = core::ptr::from_ref(spec).cast_mut().cast();
+    r.arg1 = core::ptr::from_ref(d).cast_mut().cast();
     r.arg2 = (&raw mut item).cast();
     r.execute()?;
     Ok(item)
@@ -286,23 +280,23 @@ pub fn pgexpr_info(
 pub fn clause_bind(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const sift_abi::PgList,
-    spec: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
 ) -> Result<Option<CSiftClause>, SiftError> {
     let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 0;
     r.arg0 = cx.cast();
     r.arg1 = quals as *mut PgNode;
-    r.arg2 = spec as *mut PgNode;
+    r.arg2 = core::ptr::from_ref(spec).cast_mut().cast();
     r.arg3 = (&raw mut clause).cast();
     Ok((r.execute()?.u64s[0] != 0).then_some(clause))
 }
-pub fn xdim_key_col(d: *const CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftError> {
+pub fn xdim_key_col(d: &CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftError> {
     let mut col = CSiftAggCol::default();
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 12;
     r.i32s[1] = k;
-    r.arg0 = d as *mut PgNode;
+    r.arg0 = core::ptr::from_ref(d).cast_mut().cast();
     r.arg1 = (&raw mut col).cast();
     r.execute()?;
     Ok(col)

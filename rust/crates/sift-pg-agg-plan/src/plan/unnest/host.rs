@@ -140,8 +140,12 @@ pub fn agg_type_native(oid: u32) -> Result<bool, SiftError> {
     r.u32s[0] = oid;
     Ok(r.execute(35)?.u64s[0] != 0)
 }
-pub fn agg_key_generic(spec: *const CSiftAggSpec, k: *const CSiftAggCol) -> Result<bool, SiftError> {
-    let r = requests::CatalogCheck { arg0: spec as *mut PgNode, arg1: k as *mut PgNode, ..Default::default() };
+pub fn agg_key_generic(spec: &CSiftAggSpec, k: &CSiftAggCol) -> Result<bool, SiftError> {
+    let r = requests::CatalogCheck {
+        arg0: core::ptr::from_ref(spec).cast_mut().cast(),
+        arg1: core::ptr::from_ref(k).cast_mut().cast(),
+        ..Default::default()
+    };
     Ok(r.execute(36)?.u64s[0] != 0)
 }
 pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {

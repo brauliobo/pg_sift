@@ -226,14 +226,13 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
     }
 }
 unsafe fn spec_ok(
-    spec_ptr: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     allow_vqual: bool,
     allow_month: bool,
     ldim_out: &mut c_int,
     kdim_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let spec = &*spec_ptr;
         let x = spec.ext;
         *ldim_out = -1;
         *kdim_out = -1;
@@ -268,7 +267,7 @@ unsafe fn spec_ok(
         Ok(true)
     }
 }
-pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<bool, SiftError> {
+pub unsafe fn cells_may_raise_inner(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
         let spec = &*spec_ptr;
         let rdim = spec.ext.as_ref().map_or(-1, sift_agg_cells_range_dim);
@@ -279,10 +278,10 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
             if spec.derive[k as usize].kind != SVD_PG_EXPR {
                 continue;
             }
-            if month_expr_derive_inner(spec, k)?.is_some() || month_invariant_derive_inner(spec_ptr, k)? {
+            if month_expr_derive_inner(spec, k)?.is_some() || month_invariant_derive_inner(spec, k)? {
                 continue;
             }
-            let it = pgexpr_item(spec_ptr, &spec.derive[k as usize])?;
+            let it = pgexpr_item(spec, &spec.derive[k as usize])?;
             if !cells_pgexpr_ok_inner(PgRef::from_raw(it.expr.cast()))? {
                 return Ok(true);
             }
@@ -339,19 +338,18 @@ pub unsafe fn sift_agg_elem_filter_only(
     })
 }
 pub unsafe fn elem_cells_ok_f2_inner(
-    spec_ptr: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     ee: NodeOpt<'_>,
     dims: &mut u64,
     allow_vqual: bool,
     allow_month: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let spec = &*spec_ptr;
         let (mut ldim, mut kdim, mut has_month, mut ok) = (-1, -1, false, true);
         let mut jexpr_ok = [false; SIFT_AGG_MAX_KEYS];
         let mut derive_ok = [false; SIFT_AGG_MAX_DERIVE];
         *dims = elem_eval_cols_inner(ee.as_ptr().cast())?;
-        if !spec_ok(spec_ptr, allow_vqual, allow_month, &mut ldim, &mut kdim)? || cells_may_raise_inner(spec_ptr)? {
+        if !spec_ok(spec, allow_vqual, allow_month, &mut ldim, &mut kdim)? || cells_may_raise_inner(spec)? {
             ok = false;
         }
         let rdim = if ok { spec.ext.as_ref().map_or(-1, sift_agg_cells_range_dim) } else { -1 };
@@ -370,7 +368,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 ldim,
                 kdim,
                 is_native: agg_type_native(k.typid)?,
-                is_generic: agg_key_generic(spec_ptr, k)?,
+                is_generic: agg_key_generic(spec, k)?,
                 has_bin: key_bin_idx(spec, i).is_some(),
                 attr_key_ok: attr_col_ok(k, false)?,
             });
@@ -386,7 +384,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                     has_month = true;
                     jexpr_ok[k.slot as usize] = true;
                 } else if rcol_expr_f2_ok(
-                    spec_ptr,
+                    spec,
                     PgRef::from_raw(list_nth((*spec.ext).jexpr.cast(), k.slot)?),
                     ldim,
                     kdim,
@@ -406,7 +404,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                     derive_ok[(k.derive - 1) as usize] = true;
                     continue;
                 }
-                if derive_f2_ok(spec_ptr, k.derive - 1, ldim, kdim, dims)? {
+                if derive_f2_ok(spec, k.derive - 1, ldim, kdim, dims)? {
                     derive_ok[(k.derive - 1) as usize] = true;
                     continue;
                 }
@@ -415,7 +413,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 let mut mr = requests::PlanOutput::default();
                 mr.i32s[0] = 1;
                 mr.i32s[1] = i;
-                mr.arg0 = spec_ptr as *mut PgNode;
+                mr.arg0 = core::ptr::from_ref(spec).cast_mut().cast();
                 if mr.execute()?.u64s[0] != 0 {
                     ok = !has_month;
                     has_month = true;
@@ -434,7 +432,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
             let resid = (*spec.ext).resid;
             for re in crate::plan::unnest::host::list_ptrs(resid.cast()) {
                 if get_base_type(expr_type(re)?)? != BOOLOID
-                    || !rcol_expr_f2_ok(spec_ptr, PgRef::from_raw(re), ldim, kdim, dims, true)?
+                    || !rcol_expr_f2_ok(spec, PgRef::from_raw(re), ldim, kdim, dims, true)?
                 {
                     ok = false;
                     break;
@@ -442,7 +440,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
             }
         }
         if ok {
-            let mut f = filter_cols(spec_ptr, allow_month)?;
+            let mut f = filter_cols(spec, allow_month)?;
             while ok && f != 0 {
                 let idx = f.trailing_zeros() as usize;
                 f &= f - 1;
@@ -470,7 +468,7 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
     allow_month: bool,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        elem_cells_ok_f2_inner(spec, PgRef::from_raw(ee.cast()), &mut *dims, allow_vqual, allow_month)
+        elem_cells_ok_f2_inner(&*spec, PgRef::from_raw(ee.cast()), &mut *dims, allow_vqual, allow_month)
     })
 }
 pub unsafe extern "C" fn sift_agg_elem_cells_ok(
@@ -478,11 +476,13 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok(
     ee: *const SiftAggElemEval,
     dims: *mut u64,
 ) -> bool {
-    pg_call_ret(false, || unsafe { elem_cells_ok_f2_inner(spec, PgRef::from_raw(ee.cast()), &mut *dims, false, false) })
+    pg_call_ret(false, || unsafe {
+        elem_cells_ok_f2_inner(&*spec, PgRef::from_raw(ee.cast()), &mut *dims, false, false)
+    })
 }
-pub unsafe fn sift_agg_cells_vqual_ok(spec: *const CSiftAggSpec, rdim: c_int) -> bool {
-    pg_call_ret(false, || unsafe { cells_vqual_ok_inner(&*spec, rdim) })
+pub unsafe fn sift_agg_cells_vqual_ok(spec: &CSiftAggSpec, rdim: c_int) -> bool {
+    pg_call_ret(false, || unsafe { cells_vqual_ok_inner(spec, rdim) })
 }
-pub unsafe fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_cells_may_raise(spec: &CSiftAggSpec) -> bool {
     pg_call_ret(true, || unsafe { cells_may_raise_inner(spec) })
 }

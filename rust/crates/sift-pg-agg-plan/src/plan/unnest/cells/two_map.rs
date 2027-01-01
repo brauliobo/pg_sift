@@ -254,10 +254,10 @@ impl TwoCover {
     }
 }
 unsafe fn two_map_key(
-    outer_ptr: *const CSiftAggSpec,
+    outer: Option<&CSiftAggSpec>,
     key_idx: c_int,
     in_expr: NodeOpt<'_>,
-    inner_ptr: *const CSiftAggSpec,
+    inner: &CSiftAggSpec,
     sub_tlist: *const PgList,
     inner_tlist: *const PgList,
     rdim: c_int,
@@ -268,11 +268,9 @@ unsafe fn two_map_key(
     is_mon_out: &mut bool,
     key_ecol_out: &mut c_int,
     kp: &mut CSiftTwoKeyPlan,
-    ext_ptr: *mut CSiftTwoExtPlan,
+    ext: &mut CSiftTwoExtPlan,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let inner = &*inner_ptr;
-        let outer = outer_ptr.as_ref();
         let ok = outer.map(|s| &s.keys[key_idx as usize]);
         let has_bin = outer.is_some_and(|s| key_bin_idx(s, key_idx).is_some());
         *kp = CSiftTwoKeyPlan::default();
@@ -282,12 +280,10 @@ unsafe fn two_map_key(
             return Ok(true);
         }
         if allow_ext
-            && !ext_ptr.is_null()
             && !has_bin
             && let Some(cnode) =
                 resolve_const(in_expr, PgRef::from_raw(sub_tlist.cast()), PgRef::from_raw(inner_tlist.cast()))?
         {
-            let ext = &mut *ext_ptr;
             if ext.nconsts as usize >= ext.consts.len() {
                 return Ok(false);
             }
@@ -297,10 +293,10 @@ unsafe fn two_map_key(
             kp.attno = if sn.tag == TAG_VAR { sn.i32s[1] as i16 } else { 0 };
             ext.consts[ext.nconsts as usize] = cnode.cast();
             ext.nconsts += 1;
-            return Ok(!outer_ptr.is_null() || kp.attno >= 1);
+            return Ok(outer.is_some() || kp.attno >= 1);
         }
-        if let Some(o) = ok {
-            if o.derive != 0 || (!allow_ext && (o.scale == SIFT_AGG_SCALE_DATUM || agg_key_generic(outer_ptr, o)?)) {
+        if let Some((outer, o)) = outer.zip(ok) {
+            if o.derive != 0 || (!allow_ext && (o.scale == SIFT_AGG_SCALE_DATUM || agg_key_generic(outer, o)?)) {
                 return Ok(false);
             }
         }
@@ -315,14 +311,9 @@ unsafe fn two_map_key(
         kp.attno = sub_attno as i16;
         let ik = &inner.keys[idx as usize];
         let is_generic = ok.is_some_and(|o| o.scale == SIFT_AGG_SCALE_DATUM)
-            || ok.map_or(Ok(false), |o| agg_key_generic(outer_ptr, o))?
-            || agg_key_generic(inner_ptr, ik)?;
-        let ext = ext_ptr.as_ref();
-        let is_shifted = if let Some(ext) = ext
-            && allow_ext
-            && ext.has_month
-            && ext.month_shifted
-        {
+            || outer.zip(ok).map_or(Ok(false), |(outer, o)| agg_key_generic(outer, o))?
+            || agg_key_generic(inner, ik)?;
+        let is_shifted = if allow_ext && ext.has_month && ext.month_shifted {
             (ik.derive > 0
                 && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0
                 && month_expr_derive_inner(inner, ik.derive - 1)?.is_some())
@@ -333,7 +324,7 @@ unsafe fn two_map_key(
         } else {
             false
         };
-        if allow_month && (month_key_ok(inner_ptr, idx)? || is_shifted) {
+        if allow_month && (month_key_ok(inner, idx)? || is_shifted) {
             if is_generic || ok.is_some_and(|o| o.scale != 0 || o.typid != ik.typid) || has_bin {
                 return Ok(false);
             }
@@ -347,19 +338,13 @@ unsafe fn two_map_key(
             *is_mon_out = true;
             return Ok(true);
         }
-        if allow_ext
-            && let Some(ext) = ext
-            && !has_bin
-            && ik.derive > 0
-            && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) != 0
-        {
+        if allow_ext && !has_bin && ik.derive > 0 && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) != 0 {
             *kp =
                 CSiftTwoKeyPlan { kind: STWO_KEY_DERIVE, idx: ik.derive - 1, dim: 0, pay: 0, attno: sub_attno as i16 };
             *key_ecol_out = -1;
             return Ok(true);
         }
         if allow_ext
-            && let Some(ext) = ext
             && !has_bin
             && ik.derive == 0
             && ik.src == SAGG_SRC_DIM
@@ -373,25 +358,20 @@ unsafe fn two_map_key(
             return Ok(true);
         }
         if allow_ext
-            && let Some(ext) = ext
             && !has_bin
             && ik.derive == 0
             && ik.src == SAGG_SRC_DIM
             && ik.dim == SIFT_AGG_JOINED_DIM
             && PgSet::from_raw(ext.jexpr_keys.cast()).contains(ik.slot as u32)
         {
-            if let Some((dim, pay)) = jexpr_injective_dim_pay_inner(inner.ext, ik.slot, ext.lookup_dims)? {
+            if let Some((dim, pay)) = jexpr_injective_dim_pay_inner(inner.ext.as_ref(), ik.slot, ext.lookup_dims)? {
                 cov.lookup[dim as usize] |= 1u32 << (pay as u32);
             }
             *kp = CSiftTwoKeyPlan { kind: STWO_KEY_JEXPR, idx: ik.slot, dim: 0, pay: 0, attno: sub_attno as i16 };
             *key_ecol_out = -1;
             return Ok(true);
         }
-        if let Some(ext) = ext
-            && ik.derive == 0
-            && ik.src == SAGG_SRC_DIM
-            && ((ext.lookup_dims >> (ik.dim as u32)) & 1) != 0
-        {
+        if ik.derive == 0 && ik.src == SAGG_SRC_DIM && ((ext.lookup_dims >> (ik.dim as u32)) & 1) != 0 {
             let native = agg_type_native(ik.typid)?;
             let datum_ok = allow_ext && ik.scale == SIFT_AGG_SCALE_DATUM && !native;
             if (!datum_ok && (is_generic || ik.scale != 0 || !native))
@@ -509,7 +489,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             return Ok(false);
         }
         let mut inner_elem_dims = 0u64;
-        if !two_inner_ok(inner_ptr, unused_left_dim, allow_vqual, allow_month, true, &mut inner_elem_dims, ext_out)? {
+        if !two_inner_ok(inner, unused_left_dim, allow_vqual, allow_month, true, &mut inner_elem_dims, ext)? {
             return Ok(false);
         }
         ext.base.inner_elem_dims = inner_elem_dims;
@@ -537,11 +517,11 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 && ik.dim == SIFT_AGG_JOINED_DIM
                 && jexpr_keys.contains(ik.slot as u32)
             {
-                if let Some((dim, pay)) = jexpr_injective_dim_pay_inner(inner.ext, ik.slot, ext.lookup_dims)? {
+                if let Some((dim, pay)) = jexpr_injective_dim_pay_inner(inner.ext.as_ref(), ik.slot, ext.lookup_dims)? {
                     ext.lookup_group_pay[dim as usize] |= 1u32 << (pay as u32);
                 }
             } else if allow_month
-                && (month_key_ok(inner_ptr, i)?
+                && (month_key_ok(inner, i)?
                     || (ext.has_month
                         && ext.month_shifted
                         && ((ik.derive > 0 && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0)
@@ -562,10 +542,10 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             let (mut kp, mut kcov) = (CSiftTwoKeyPlan::default(), TwoCover::default());
             let (mut is_mon, mut key_ecol) = (false, 0);
             if !two_map_key(
-                outer_ptr,
+                Some(outer),
                 i,
                 PgRef::from_raw(list_nth(outer_inputs.cast(), ok.attno - 1)?),
-                inner_ptr,
+                inner,
                 sub_tlist,
                 inner_tlist,
                 rdim,
@@ -576,7 +556,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 &mut is_mon,
                 &mut key_ecol,
                 &mut kp,
-                ext_out,
+                ext,
             )? || (is_mon && outer_month_idx >= 0)
             {
                 return Ok(false);
@@ -608,10 +588,10 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 let (mut dummy, mut is_mon) = (-1, false);
                 let mut skp = CSiftTwoKeyPlan::default();
                 if !two_map_key(
-                    ptr::null(),
+                    None,
                     0,
                     PgRef::from_raw(ck),
-                    inner_ptr,
+                    inner,
                     sub_tlist,
                     inner_tlist,
                     rdim,
@@ -622,7 +602,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                     &mut is_mon,
                     &mut dummy,
                     &mut skp,
-                    ext_out,
+                    ext,
                 )? {
                     return Ok(false);
                 }

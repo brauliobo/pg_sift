@@ -380,12 +380,9 @@ fn month_inv_node(expr: Expr<'_>, cols: &[CSiftAggCol], date_attno: i32) -> Resu
 fn volatile(fid: u32) -> Result<bool, SiftError> {
     Ok(i32::from(crate::plan::host::pg::function_info(u64::from(fid))?.volatility as u8 as i8) == PROVOLATILE_VOLATILE)
 }
-pub unsafe fn month_invariant_derive_inner(
-    spec_ptr: *const CSiftAggSpec,
-    derive_idx: c_int,
-) -> Result<bool, SiftError> {
+pub unsafe fn month_invariant_derive_inner(spec: &CSiftAggSpec, derive_idx: c_int) -> Result<bool, SiftError> {
     unsafe {
-        let Some(it) = load_derive_pgexpr(spec_ptr, derive_idx, true)? else {
+        let Some(it) = load_derive_pgexpr(spec, derive_idx, true)? else {
             return Ok(false);
         };
         if it.expr.is_null() || it.nin < 1 || contain_volatile(it.expr.cast())? {
@@ -396,5 +393,10 @@ pub unsafe fn month_invariant_derive_inner(
     }
 }
 pub unsafe extern "C" fn sift_agg_month_invariant_derive(spec: *const CSiftAggSpec, derive_idx: c_int) -> bool {
-    pg_call_ret(false, || unsafe { month_invariant_derive_inner(spec, derive_idx) })
+    pg_call_ret(false, || unsafe {
+        Ok(match spec.as_ref() {
+            Some(spec) => month_invariant_derive_inner(spec, derive_idx)?,
+            None => false,
+        })
+    })
 }

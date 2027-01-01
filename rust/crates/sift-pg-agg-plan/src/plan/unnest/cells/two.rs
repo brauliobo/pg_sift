@@ -377,24 +377,23 @@ fn set_ext_month(
         e.month_const_iv = iv;
     }
 }
-pub fn month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> Result<bool, SiftError> {
+pub fn month_key_ok(spec: &CSiftAggSpec, key_idx: c_int) -> Result<bool, SiftError> {
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 1;
     r.i32s[1] = key_idx;
-    r.arg0 = spec as *mut PgNode;
+    r.arg0 = core::ptr::from_ref(spec).cast_mut().cast();
     Ok(r.execute()?.u64s[0] != 0)
 }
 pub unsafe fn two_inner_ok(
-    inner_ptr: *const CSiftAggSpec,
+    inner: &CSiftAggSpec,
     unused_left_dim: c_int,
     allow_vqual: bool,
     allow_month: bool,
     allow_ext: bool,
     elem_dims: &mut u64,
-    ext_ptr: *mut CSiftTwoExtPlan,
+    ext: &mut CSiftTwoExtPlan,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let inner = &*inner_ptr;
         let x_ptr = inner.ext;
         if !sift_rs_two_inner_header_ok(inner_ptr.as_ref(), allow_vqual, allow_month, allow_ext) {
             return Ok(false);
@@ -410,14 +409,7 @@ pub unsafe fn two_inner_ok(
         let dims_ok = if !allow_ext {
             x_ptr.as_ref().is_some_and(sift_agg_cells_filter_dims)
         } else {
-            filter_dims_ok_inner(
-                &*inner_ptr,
-                unused_left_dim,
-                ext_ptr,
-                &mut lookup_dims,
-                &mut dead_left_dim,
-                &mut mapped_rcol,
-            )?
+            filter_dims_ok_inner(inner, unused_left_dim, ext, &mut lookup_dims, &mut dead_left_dim, &mut mapped_rcol)?
         };
         if !x.unnest
             || x.elem.group_leaf < 0
@@ -459,10 +451,10 @@ pub unsafe fn two_inner_ok(
                 {
                     shifted_derive_mask |= 1u32 << ((k.derive - 1) as u32);
                     nmonth += 1;
-                    set_ext_month(ext_ptr.as_mut(), true, month.unit, month.column, -1, month.pay, month.interval);
+                    set_ext_month(Some(ext), true, month.unit, month.column, -1, month.pay, month.interval);
                     continue;
                 }
-                if cells_derive_inputs_ok_inner(inner_ptr, k.derive - 1, lookup_dims, &mut key_lookup_dims)? {
+                if cells_derive_inputs_ok_inner(inner, k.derive - 1, lookup_dims, &mut key_lookup_dims)? {
                     ext_derive_mask |= 1u32 << ((k.derive - 1) as u32);
                     continue;
                 }
@@ -481,7 +473,7 @@ pub unsafe fn two_inner_ok(
                     covered_jexprs.insert(k.slot);
                     nmonth += 1;
                     set_ext_month(
-                        ext_ptr.as_mut(),
+                        Some(ext),
                         true,
                         month.unit,
                         x.rcol[month.column as usize],
@@ -492,22 +484,20 @@ pub unsafe fn two_inner_ok(
                     continue;
                 }
                 let je = list_nth(x.jexpr.cast(), k.slot)?;
-                if !ext_ptr.is_null()
-                    && dead_left_dim >= 0
+                if dead_left_dim >= 0
                     && mapped_rcol >= 0
                     && let Some(elem_slot) = dead_jexpr_elem_inner(&*x_ptr, mapped_rcol, PgRef::from_raw(je.cast()))?
                 {
-                    if agg_key_generic(inner_ptr, k)? {
+                    if agg_key_generic(inner, k)? {
                         return Ok(false);
                     }
                     *elem_dims |= 1u64 << (elem_slot as u32);
-                    let ext = &*ext_ptr;
                     crate::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr as usize)[k.slot as usize] =
                         elem_slot as i8;
                     covered_jexprs.insert(k.slot);
                     continue;
                 }
-                if cells_jexpr_inputs_ok_inner(inner_ptr, PgRef::from_raw(je), lookup_dims, &mut key_lookup_dims)? {
+                if cells_jexpr_inputs_ok_inner(inner, PgRef::from_raw(je), lookup_dims, &mut key_lookup_dims)? {
                     jexpr_keys = bms_add_member(PgRef::from_raw(jexpr_keys.cast()), k.slot)?.cast();
                     covered_jexprs.insert(k.slot);
                     continue;
@@ -515,7 +505,7 @@ pub unsafe fn two_inner_ok(
                 return Ok(false);
             }
             if k.src == SAGG_SRC_ELEM {
-                if allow_ext && agg_key_generic(inner_ptr, k)? {
+                if allow_ext && agg_key_generic(inner, k)? {
                     return Ok(false);
                 }
                 *elem_dims |= 1u64 << (k.slot as u32);
@@ -525,14 +515,14 @@ pub unsafe fn two_inner_ok(
                 && k.dim == rdim
                 && k.scale == 0
                 && agg_type_native(k.typid)?
-                && !agg_key_generic(inner_ptr, k)?
+                && !agg_key_generic(inner, k)?
             {
                 continue;
             } else if allow_ext
                 && k.src == SAGG_SRC_DIM
                 && ((lookup_dims >> (k.dim as u32)) & 1) != 0
                 && key_bin_idx(inner, i).is_none()
-                && ((k.scale == 0 && agg_type_native(k.typid)? && !agg_key_generic(inner_ptr, k)?)
+                && ((k.scale == 0 && agg_type_native(k.typid)? && !agg_key_generic(inner, k)?)
                     || (k.scale == SIFT_AGG_SCALE_DATUM && !agg_type_native(k.typid)?))
             {
                 key_lookup_dims |= 1u32 << (k.dim as u32);
@@ -543,15 +533,15 @@ pub unsafe fn two_inner_ok(
                 && !k.jsonb_cast
                 && k.jmember == 0
                 && !k.jint
-                && !agg_key_generic(inner_ptr, k)?
+                && !agg_key_generic(inner, k)?
             {
                 if key_bin_idx(inner, i).is_some() {
                     nmonth += 1;
-                    if !allow_month || !month_key_ok(inner_ptr, i)? || nmonth > 1 {
+                    if !allow_month || !month_key_ok(inner, i)? || nmonth > 1 {
                         return Ok(false);
                     }
                     set_ext_month(
-                        ext_ptr.as_mut(),
+                        Some(ext),
                         false,
                         SIFT_MUNIT_MONTH,
                         *k,
@@ -596,15 +586,14 @@ pub unsafe fn two_inner_ok(
             return Ok(false);
         }
         let raises = if !allow_ext {
-            cells_may_raise_inner(inner_ptr)?
+            cells_may_raise_inner(inner)?
         } else {
             two_inner_raises(inner, shifted_derive_mask | ext_derive_mask)?
         };
         if raises || (!allow_ext && *elem_dims == 0) {
             return Ok(false);
         }
-        if allow_ext && !ext_ptr.is_null() {
-            let ext = &mut *ext_ptr;
+        if allow_ext {
             let (other_cols, mut nn_cols, multi_cols) = two_elem_where_cols(PgListRef::from_raw(x.elem_where.cast()))?;
             ext.dead_lookup.raw_elem_cols |= raw_elem_keys | other_cols | nn_cols;
             nn_cols &= !(*elem_dims | other_cols);

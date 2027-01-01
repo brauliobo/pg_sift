@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_un_setup(
                 let d = &spec.derive[k];
                 if d.kind == SVD_PG_EXPR {
                     let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
-                    let it = pgexpr_item(em.spec, d)?;
+                    let it = pgexpr_item(&*em.spec, d)?;
                     let slots =
                         mcxt_alloc(ptr::null_mut(), (it.nin as usize) * size_of::<c_int>(), false)?.cast::<c_int>();
                     opt_slice_mut(em.pgslot, nd)[k] = slots;

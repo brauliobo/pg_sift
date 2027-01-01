@@ -467,8 +467,8 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
         Ok(())
     });
 }
-fn jexpr_build_obj_rcol(x: &CSiftAggExt, n: NodeOpt<'_>) -> Result<c_int, SiftError> {
-    let f = node_inspect(strip_relabel_const(n.as_ptr().cast())?.cast())?;
+fn jexpr_build_obj_rcol(x: &CSiftAggExt, n: *const PgNode) -> Result<c_int, SiftError> {
+    let f = node_inspect(strip_relabel_const(n.cast())?.cast())?;
     if f.tag != TAG_FUNCEXPR
         || f.u32s[0] != F_JSONB_BUILD_OBJECT_ANY
         || f.i32s[1] != 0
@@ -486,78 +486,65 @@ fn jexpr_build_obj_rcol(x: &CSiftAggExt, n: NodeOpt<'_>) -> Result<c_int, SiftEr
     }
     Ok(v.i32s[1] - 1)
 }
-fn is_null_const(n: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let ni = node_inspect(strip_relabel_const(n.as_ptr().cast())?.cast())?;
+fn is_null_const(n: *const PgNode) -> Result<bool, SiftError> {
+    let ni = node_inspect(strip_relabel_const(n.cast())?.cast())?;
     Ok(ni.tag == TAG_CONST && ni.i32s[2] != 0)
 }
 pub unsafe fn jexpr_injective_dim_pay_inner(
-    x_ptr: *const CSiftAggExt,
+    x: Option<&CSiftAggExt>,
     jslot: c_int,
     lookup_dims: u32,
 ) -> Result<Option<(c_int, c_int)>, SiftError> {
-    if x_ptr.is_null() {
+    let Some(x) = x else {
+        return Ok(None);
+    };
+    if jslot < 0 || jslot >= list_len(x.jexpr.cast())? {
         return Ok(None);
     }
-    unsafe {
-        let x = &*x_ptr;
-        if jslot < 0 || jslot >= list_len(x.jexpr.cast())? {
-            return Ok(None);
-        }
-        let expr = strip_relabel_const(list_nth(x.jexpr.cast(), jslot)?.cast())?;
-        let en = node_inspect(expr.cast())?;
-        if en.tag == 0 {
-            return Ok(None);
-        }
-        let rcol = if en.tag == TAG_CASEEXPR {
-            if !en.ptrs[0].is_null() || list_len(en.ptrs[1].cast())? != 1 {
-                return Ok(None);
-            }
-            let w = node_inspect(list_first(en.ptrs[1].cast())?)?;
-            let cond = node_inspect(strip_relabel_const(w.ptrs[0].cast())?.cast())?;
-            if cond.tag != TAG_NULLTEST || cond.i32s[1] != 0 {
-                return Ok(None);
-            }
-            let var = node_inspect(strip_relabel_const(cond.ptrs[0].cast())?.cast())?;
-            if var.tag != TAG_VAR || var.i32s[2] != 0 || var.i32s[1] < 1 || var.i32s[1] > x.nrcol {
-                return Ok(None);
-            }
-            let cond_rcol = var.i32s[1] - 1;
-            if cond.i32s[0] == IS_NULL {
-                if !is_null_const(PgRef::from_raw(w.ptrs[1].cast()))?
-                    || jexpr_build_obj_rcol(x, PgRef::from_raw(en.ptrs[2].cast()))? != cond_rcol
-                {
-                    return Ok(None);
-                }
-            } else if cond.i32s[0] == IS_NOT_NULL {
-                if (!en.ptrs[2].is_null() && !is_null_const(PgRef::from_raw(en.ptrs[2].cast()))?)
-                    || jexpr_build_obj_rcol(x, PgRef::from_raw(w.ptrs[1].cast()))? != cond_rcol
-                {
-                    return Ok(None);
-                }
-            } else {
-                return Ok(None);
-            }
-            cond_rcol
-        } else {
-            jexpr_build_obj_rcol(x, PgRef::from_raw(expr.cast_const().cast()))?
-        };
-        if rcol < 0 || rcol >= x.nrcol {
-            return Ok(None);
-        }
-        let rc = &x.rcol[rcol as usize];
-        if !jexpr_injective_col_ok(
-            rc.derive,
-            rc.src,
-            rc.dim,
-            rc.slot,
-            rc.typid,
-            lookup_dims,
-            SIFT_STAR_MAX_PAY as c_int,
-        ) {
-            return Ok(None);
-        }
-        Ok(Some((rc.dim, rc.slot)))
+    let expr = strip_relabel_const(list_nth(x.jexpr.cast(), jslot)?.cast())?;
+    let en = node_inspect(expr.cast())?;
+    if en.tag == 0 {
+        return Ok(None);
     }
+    let rcol = if en.tag == TAG_CASEEXPR {
+        if !en.ptrs[0].is_null() || list_len(en.ptrs[1].cast())? != 1 {
+            return Ok(None);
+        }
+        let w = node_inspect(list_first(en.ptrs[1].cast())?)?;
+        let cond = node_inspect(strip_relabel_const(w.ptrs[0].cast())?.cast())?;
+        if cond.tag != TAG_NULLTEST || cond.i32s[1] != 0 {
+            return Ok(None);
+        }
+        let var = node_inspect(strip_relabel_const(cond.ptrs[0].cast())?.cast())?;
+        if var.tag != TAG_VAR || var.i32s[2] != 0 || var.i32s[1] < 1 || var.i32s[1] > x.nrcol {
+            return Ok(None);
+        }
+        let cond_rcol = var.i32s[1] - 1;
+        if cond.i32s[0] == IS_NULL {
+            if !is_null_const(w.ptrs[1].cast())? || jexpr_build_obj_rcol(x, en.ptrs[2].cast())? != cond_rcol {
+                return Ok(None);
+            }
+        } else if cond.i32s[0] == IS_NOT_NULL {
+            if (!en.ptrs[2].is_null() && !is_null_const(en.ptrs[2].cast())?)
+                || jexpr_build_obj_rcol(x, w.ptrs[1].cast())? != cond_rcol
+            {
+                return Ok(None);
+            }
+        } else {
+            return Ok(None);
+        }
+        cond_rcol
+    } else {
+        jexpr_build_obj_rcol(x, expr.cast_const().cast())?
+    };
+    if rcol < 0 || rcol >= x.nrcol {
+        return Ok(None);
+    }
+    let rc = &x.rcol[rcol as usize];
+    if !jexpr_injective_col_ok(rc.derive, rc.src, rc.dim, rc.slot, rc.typid, lookup_dims, SIFT_STAR_MAX_PAY as c_int) {
+        return Ok(None);
+    }
+    Ok(Some((rc.dim, rc.slot)))
 }
 fn elem_var_slot(n: *const PgNode, vt: &mut u32) -> Result<c_int, SiftError> {
     let vn = node_inspect(strip_relabel_const(n.cast())?.cast())?;

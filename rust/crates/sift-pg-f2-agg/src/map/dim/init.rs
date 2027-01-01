@@ -42,7 +42,7 @@ use sift_pg_f2_storage::storage::store::op_dispatch_scan::list_free;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 pub(crate) unsafe fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
-    unsafe { sift_agg_cells_attr_input_ok(col) }
+    sift_agg_cells_attr_input_ok(col)
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_map_cells_month_key_ok(spec: *const CSiftAggSpec, idx: c_int) -> bool {

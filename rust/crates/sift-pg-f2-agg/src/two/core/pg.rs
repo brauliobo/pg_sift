@@ -48,7 +48,7 @@ pub(crate) unsafe fn sift_agg_star_dim_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_cells_attr_input_ok(col: *const CSiftAggCol) -> bool {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok(col) }
+    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok(&*col) }
 }
 #[inline]
 pub(crate) unsafe fn sift_preagg_part_open(
