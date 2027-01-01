@@ -547,13 +547,11 @@ fn window_path<'a>(
             sift_agg_win_compatible_order(PgListRef::from_raw(wcs.as_ptr()), PgListRef::from_raw(out_exprs.cast()))?;
         let Some(best_ref) = best.and_then(|i| wcs.get(i)) else {
             if cut_asked(output_rel)? {
-                c_try(|| {
-                    sift_agg_arm_refused_by(
-                        c"window".as_ptr(),
-                        AGG_REFUSE_WINDOW_FIRST as u32,
-                        c"the sub-select has another window function".as_ptr(),
-                    );
-                })?;
+                sift_agg_arm_refused_by(
+                    "window",
+                    AGG_REFUSE_WINDOW_FIRST as u32,
+                    Some("the sub-select has another window function"),
+                )?;
             }
             return Ok(());
         };

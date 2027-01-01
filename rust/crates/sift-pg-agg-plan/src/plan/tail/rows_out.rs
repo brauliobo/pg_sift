@@ -29,8 +29,8 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_RELATION,
     REWRITE_TAG_FROM_EXPR as TAG_FROM_EXPR, REWRITE_TAG_JOIN_EXPR as TAG_JOIN_EXPR, REWRITE_TAG_PHV as TAG_PHV,
-    SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL, SAGG_SRC_DIM, SELF_ITEM_PTR_ATTNO, SIFT_AGG_ARM_TOPN,
-    SIFT_AGG_ELEM_PRESENT, TIDOID, agg_ext_stream, agg_star_preserves_dim, zero_col,
+    SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL, SAGG_SRC_DIM, SELF_ITEM_PTR_ATTNO, SIFT_AGG_ELEM_PRESENT, TIDOID,
+    agg_ext_stream, agg_star_preserves_dim, zero_col,
 };
 use crate::plan::bridge::pg::{
     bms_add_member, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_make_singleton, copy_node, copy_object,
@@ -140,8 +140,8 @@ fn dim_wide_ref(ap: &mut CAggPlan, v: NodeOpt<'_>, entry: u64) -> Result<bool, S
 }
 
 /// Notes why the scan keeps no top-N; the statement keeps its window.
-fn topn_refused(message: NodeOpt<'_>, why: u32) -> Result<[u64; 4], SiftError> {
-    crate::plan::pb::refuse::export_arm_refused_by(SIFT_AGG_ARM_TOPN.as_ptr().cast_mut().cast(), message.node(), why)?;
+fn topn_refused(message: Option<&str>, why: u32) -> Result<[u64; 4], SiftError> {
+    crate::plan::pb::refuse::arm_refused_rs("topn", why, message, false, 0.0)?;
     Ok([0; 4])
 }
 
@@ -167,13 +167,15 @@ fn rows_out_ext(
             };
             let w0 = nodes::window_function(a);
             if b == 0 {
-                let msg = b"a window has PARTITION BY, ORDER BY or a frame that is not all the rows\0";
-                return topn_refused(unsafe { borrow_node(msg.as_ptr().cast_mut()) }, AGG_REFUSE_TOPN_SHAPE);
+                let msg = "a window has PARTITION BY, ORDER BY or a frame that is not all the rows";
+                return topn_refused(Some(msg), AGG_REFUSE_TOPN_SHAPE);
             }
             let fnoid = w0[0] & 0xFFFF_FFFF;
             if ((w0[1] >> 32) & 1) == 0 {
                 return topn_refused(
-                    unsafe { borrow_node(catalog::format_string(function_name(fnoid)?.node())?) },
+                    unsafe {
+                        sift_pg_base::guard::opt_cstr(catalog::format_string(function_name(fnoid)?.node())?.cast())
+                    },
                     AGG_REFUSE_TOPN_SHAPE,
                 );
             }
@@ -182,7 +184,11 @@ fn rows_out_ext(
                 unsafe { (PgRef::from_raw(ag.cast()), PgRef::<sift_pg_sys::PlannerInfo>::from_raw(ap.root.cast())) };
             if !expr.map_or(Ok(false), |ar| compile_agg_native_impl(ap, ar))? {
                 return topn_refused(
-                    unsafe { borrow_node(catalog::pg_try_cat_format_string(function_name(fnoid)?.node())?) },
+                    unsafe {
+                        sift_pg_base::guard::opt_cstr(
+                            catalog::pg_try_cat_format_string(function_name(fnoid)?.node())?.cast(),
+                        )
+                    },
                     AGG_REFUSE_AGGREGATE,
                 );
             }

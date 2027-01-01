@@ -19,9 +19,7 @@ use crate::plan::expr::compile::vn_rewrite_target_opts_impl;
 use crate::plan::fuse::api::fuse_plan_paths;
 use crate::plan::host::rewrite::set;
 use crate::plan::host::{rewrite as nodes, snapshot};
-use crate::plan::pb::exports::{
-    sift_agg_const_key_groupings, sift_agg_const_keys_as_written, sift_agg_const_keys_output,
-};
+use crate::plan::pb::exports::{sift_agg_const_key_groupings, sift_agg_const_keys_as_written};
 use crate::plan::pb::rules_cte::const_keys_number;
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::path_build::spec_collect_params_impl;
@@ -337,18 +335,20 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 )?;
                 let methods = snapshot::plan_methods();
                 let methods = if sp.rows { methods.ordered } else { methods.scan };
-                let mut qual = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(
+                let qual = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(
                     list_nth(crate::pg::planner_list(&crate::pg::node_ptr(b2[2])), 2).as_ptr().cast(),
                     !par_aware,
                 )?;
-                tl = sift_agg_const_keys_output(
-                    crate::pg::opt_abi(Some(root)),
-                    PgRef::from_raw((tl).cast()),
-                    PgRef::from_raw(scan_tlist.cast()),
-                    PgRef::from_raw((&raw mut qual).cast()),
-                )
-                .map(|p| p.cast::<PgNode>())?;
-                scan.output(PgListRef::from_raw(tl.cast()), PgListRef::from_raw(qual.cast()));
+                let (targets, qual) = crate::plan::pb::rules_cte::const_keys_output_rs(
+                    Some(root),
+                    PgListRef::from_raw(tl.cast()),
+                    PgListRef::from_raw(scan_tlist.cast()),
+                    PgRef::from_raw(qual.cast()),
+                )?;
+                scan.output(
+                    PgListRef::from_raw(targets.as_ptr().cast()),
+                    qual.and_then(|n| n.list()).unwrap_or_default(),
+                );
                 set::add_relation(root, sp.relid)?;
                 if sp.text_indexoid != 0 {
                     set::add_relation(root, sp.text_indexoid)?;

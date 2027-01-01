@@ -61,7 +61,6 @@ pub use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
 use sift_pg_base::pg::borrow::{PgArray, PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 pub use sift_plan_ir::rewrite_abi_consts::*;
-pub const SIFT_AGG_ARM_TOPN: &[u8] = b"topn\0";
 pub const SIFT_AGG_ARM_SEARCH: &[u8] = b"search\0";
 pub use sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema;
 pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;

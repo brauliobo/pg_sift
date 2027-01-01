@@ -287,14 +287,8 @@ fn topn_add_path(p: &mut TopNPlan<'_>) -> Result<(), SiftError> {
         let total = if tournament { index_total(p, k, limit)? } else { rows_total(p, k, page)? };
         let emit = if tournament { k.min(rel_rows) } else { page };
         let norm = c_try(|| sift_agg_normal_cost(p.out.as_ptr().cast(), k))?;
-        c_try(|| {
-            sift_agg_arm_priced(c"topn".as_ptr(), total, norm);
-            sift_agg_arm_refused_by(
-                c"topn".as_ptr(),
-                AGG_REFUSE_COST,
-                c"the normal plan with the LIMIT reads fewer rows".as_ptr(),
-            );
-        })?;
+        sift_agg_arm_priced("topn", total, norm)?;
+        sift_agg_arm_refused_by("topn", AGG_REFUSE_COST, Some("the normal plan with the LIMIT reads fewer rows"))?;
         let packed = topn_spec_pack(&p.spec)?;
         let priv_ = c_try(|| {
             lappend(
@@ -420,9 +414,7 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
             let mut nsrc = 0i32;
             let srcs = c_try(|| sift_agg_rel_sources_alloc(root, input_rel, &raw mut nsrc))?;
             if nsrc == 0 {
-                c_try(|| {
-                    sift_agg_refuse(c"topn".as_ptr(), AGG_REFUSE_NO_SOURCE as i32, ptr::null(), 0.0, -1.0);
-                })?;
+                sift_agg_refuse("topn", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0)?;
             }
             let qf = node_fields::query_properties(live(u64_p::<u8>(rtf[0]))?);
             let nsort = list_len(u64_p::<PgList>(qf[3]).as_ref());

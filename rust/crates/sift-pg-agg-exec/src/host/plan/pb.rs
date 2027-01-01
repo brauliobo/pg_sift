@@ -10,15 +10,15 @@ use sift_pg_base::{
 crate::agg_exec_hooks! {
     plan_pb: PlanPbHooks;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_arm_priced(ar: *mut core::ffi::c_void, sc: f64, nm: f64);
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_arm_refused_by(ar: *mut core::ffi::c_void, w: u32, dt: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_arm_priced(arm:&str,sc:f64,nm:f64)->Result<(),SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_arm_refused_by(arm:&str,w:u32,dt:Option<&str>)->Result<(),SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_arm_used(lv: core::ffi::c_int, ar: *mut core::ffi::c_char);
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_group_exprs_of(r:Option<PgRef<'_,sift_abi::HostPlannerInfo>>) -> Result<PgListRef<'_,Node>,SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_spill_cost(s: *mut sift_abi::handles::SiftAggSpec, g: f64, r: f64, nb: *mut f64) -> f64;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_kind_takes(k: u32, t: u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> f64;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_plan_base_relids(r: *mut sift_abi::HostPlannerInfo, l: *mut sift_abi::HostRelOptInfo) -> *mut core::ffi::c_void;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_refuse(ar: *mut core::ffi::c_void, w: u32, dt: *mut core::ffi::c_void, sc: f64, nm: f64);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_refuse(arm:&str,w:u32,dt:Option<&str>,sc:f64,nm:f64)->Result<(),SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_text_qual_of(cl: *mut sift_abi::PgNode, ri: u32, q: *mut sift_abi::handles::SiftTextQual, co: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_base_lead_att(ri:u32,tb:bool,ix:Option<PgRef<'_,sift_abi::HostIndexOptInfo>>) -> Result<i16,SiftError>;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_window_alloc(sp: *mut core::ffi::c_void, np: core::ffi::c_int, no: core::ffi::c_int, nf: core::ffi::c_int);

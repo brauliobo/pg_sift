@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::rules::normal_cost_rs;
+
 use super::{
     Expr, PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, pg_check_interrupts, pg_equal, pg_expr_mut,
@@ -18,7 +18,7 @@ use crate::plan::host::rewrite::throwing;
 use crate::plan::tail::order_push;
 use crate::plan::tail::plan::sift_rs_pt_notnull_relkind_ok;
 use core::ffi::c_char;
-use sift_abi::PgList;
+
 use sift_host::SiftError;
 use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::borrow::{PgCells, PgIntList, PgListRef, PgRef, PgRefOpt};
@@ -200,9 +200,8 @@ fn const_of(mut e: Expr<'_>) -> Option<PgRef<'_, sys::Const>> {
 }
 type GroupingSets<'a> = PgCells<'a, PgIntList<'a>>;
 /// The grouping sets of a query; none when it has no grouping sets clause.
-fn grouping_sets<'a>(query: *mut PgList) -> GroupingSets<'a> {
-    // SAFETY: `grouping_sets` of a planned query is a list of integer lists.
-    unsafe { GroupingSets::from_raw(query.cast()) }
+fn grouping_sets(parse: Option<PgRef<'_, sys::Query>>) -> GroupingSets<'_> {
+    parse.map_or(GroupingSets::NIL, |q| unsafe { GroupingSets::from_raw(q.grouping_sets().as_ptr()) })
 }
 /// The `GROUPING` call that tells whether the scan grouped by a constant key, when it is needed.
 fn output_grouping<'a>(
@@ -234,9 +233,7 @@ pub fn const_keys_as_written_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
     if sp.sets_count == 0 {
         return Ok(true);
     }
-    let pi = query::planner_info(planner_node(&root));
-    let ql = query::query_lists(planner_node(&pi.parse.cast()));
-    let gsets = grouping_sets(ql.grouping_sets);
+    let gsets = grouping_sets(planner_node::<sys::PlannerInfo>(&root).and_then(|r| r.parse()));
     let ori = query::rel_info(planner_node(&out_rel.cast()));
     let target = ori.target;
     let exprs = ori.target_exprs;
@@ -378,14 +375,14 @@ fn phv_mut<'a>(node: Expr<'a>, phvs: &[PgRef<'a, Node>]) -> Result<Expr<'a>, Sif
     pg_expr_mut(node, &mut |child| phv_mut(child, phvs))
 }
 /// The target list and qualification of a scan that tells its constant keys apart by `GROUPING`.
-pub(super) fn const_keys_output_rs<'a>(
+pub(crate) fn const_keys_output_rs<'a>(
     root: Option<PgRef<'a, sys::PlannerInfo>>,
     tlist: PgListRef<'a, Node>,
     scan_tlist: PgListRef<'_, Node>,
     qual: Expr<'a>,
 ) -> Result<(Expr<'a>, Expr<'a>), SiftError> {
     let parse = root.and_then(|root| root.parse());
-    let gsets = grouping_sets(parse.map_or(PgListRef::<Node>::NIL, |parse| parse.grouping_sets()).as_ptr().cast());
+    let gsets = grouping_sets(parse);
     if gsets.is_empty() {
         return Ok((tlist.node(), qual));
     }
@@ -483,12 +480,9 @@ pub fn shared_reduce_ext(op: u32, a: u64, b: u64, c: u64, d: i32, u: &[u64], i: 
     };
     Ok([u64::from(flag), 0, 0, 0])
 }
-pub(super) use backend::sift_range::flatten_join_vars as export_shared_flatten_vars;
+
 pub fn all_rewrite_ext(_: u32, a: u64, b: u64, _: u64, _: i32, _: &[u64], _: &[i32]) -> Result<[u64; 4], SiftError> {
     // SAFETY: the rewrite passes the range table entry of the column.
     let rte = unsafe { PgRef::from_raw(crate::pg::u64_const(a)) };
     Ok([u64::from(rel_att_notnull(rte, b as i16)?), 0, 0, 0])
-}
-pub(crate) fn export_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> Result<f64, SiftError> {
-    Ok(normal_cost_rs(unsafe { PgRef::from_raw(l) }, k))
 }

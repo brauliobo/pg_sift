@@ -1,8 +1,8 @@
 pub use crate::abi::direct_calls::*;
 use crate::abi::par::{CSiftAggParDsmHdr, CSiftAggParShape};
-use crate::abi::pg_leaves::void_ptr;
+
 use crate::abi::win_topn::{CSiftSpoolArena, CSiftSpoolRef};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use sift_abi::handles::SiftSpool;
 use sift_pg_base::sys::pg::FileSet;
 pub use sift_pg_core::sys::runtime::spool::{
@@ -36,18 +36,7 @@ pub unsafe fn sift_spool_delete(ar: *mut CSiftSpoolArena, fs: *mut FileSet, name
     let rf = sift_pg_core::sys::runtime::spool::CSiftSpoolRef { len: r.len, mem: r.mem, first: r.first };
     unsafe { sift_pg_core::sys::runtime::spool::sift_spool_delete(ar.cast(), fs.cast(), name, rf) };
 }
-macro_rules! report {
-    ($name:ident($($arg:ident: $ty:ty),*) => ($($pass:expr),*)) => {
-        #[inline]
-        pub unsafe fn $name($($arg: $ty),*) {
-            unsafe { crate::host::$name($($pass),*) };
-        }
-    };
-}
-report!(sift_agg_arm_priced(arm: *const c_char, cost: f64, normal: f64) => (void_ptr(arm), cost, normal));
-report!(sift_agg_arm_refused_by(arm: *const c_char, code: u32, why: *const c_char) => (void_ptr(arm), code, void_ptr(why)));
-report!(sift_agg_refuse(arm: *const c_char, code: i32, why: *const c_char, a: f64, b: f64) => (void_ptr(arm), code as u32, void_ptr(why), a, b));
-report!(sift_agg_arm_used(qlevel: c_int, arm: *const c_char) => (qlevel, arm.cast_mut()));
+pub use crate::host::{sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_arm_used, sift_agg_refuse};
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub fn sift_agg_test_checkpoint(r: *const crate::abi::par::CSiftAggParRun, handoff: bool);

@@ -59,10 +59,9 @@ pub use crate::plan::pb::exports::card::{
 };
 pub use crate::plan::pb::exports::{
     sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_arm_plan_note, sift_agg_arm_priced_spill,
-    sift_agg_arm_refused_by, sift_agg_arm_refused_rows, sift_agg_arm_used, sift_agg_const_key_groupings,
-    sift_agg_const_keys_as_written, sift_agg_const_keys_output, sift_agg_group_spill_cost, sift_agg_kind_takes,
-    sift_agg_kind_takes_col, sift_agg_make_date_pli, sift_agg_normal_cost, sift_agg_plan_shape, sift_agg_refuse,
-    sift_agg_tid_qual, sift_shared_flatten_join_vars,
+    sift_agg_arm_refused_rows, sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written,
+    sift_agg_group_spill_cost, sift_agg_kind_takes, sift_agg_kind_takes_col, sift_agg_normal_cost, sift_agg_plan_shape,
+    sift_agg_tid_qual,
 };
 pub use crate::plan::pb::misc_plan::sift_is_agg_scan_excl_join_filter;
 pub use crate::plan::pb::read::sift_agg_fetch_cost;

@@ -5,9 +5,9 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_topk_offset_cost: crate::agg::plan::pb::cost_scan::sift_agg_topk_offset_cost,
     #[cfg(feature = "host-pg")]
-    sift_agg_arm_priced: crate::agg::plan::pb::exports::sift_agg_arm_priced,
+    sift_agg_arm_priced: |arm, sc, nm| crate::agg::plan::pb::refuse::arm_priced_spill(arm, 0.0, sc, nm, 0.0, None),
     #[cfg(feature = "host-pg")]
-    sift_agg_arm_refused_by: crate::agg::plan::pb::exports::sift_agg_arm_refused_by,
+    sift_agg_arm_refused_by: |arm, w, dt| crate::agg::plan::pb::refuse::arm_refused_rs(arm, w, dt, false, 0.0),
     #[cfg(feature = "host-pg")]
     sift_agg_arm_used: crate::agg::plan::pb::exports::sift_agg_arm_used,
     #[cfg(feature = "host-pg")]
@@ -21,7 +21,7 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_plan_base_relids: crate::agg::plan::pb::exports::sift_agg_plan_base_relids,
     #[cfg(feature = "host-pg")]
-    sift_agg_refuse: crate::agg::plan::pb::exports::sift_agg_refuse,
+    sift_agg_refuse: crate::agg::plan::pb::refuse::agg_refuse_rs,
     #[cfg(feature = "host-pg")]
     sift_text_qual_of: crate::agg::plan::pb::exports::sift_text_qual_of,
     #[cfg(feature = "host-pg")]

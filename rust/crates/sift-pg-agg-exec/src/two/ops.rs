@@ -18,7 +18,7 @@ use crate::shared::externs::{
 use crate::two::abi::CTwoPlan;
 use crate::two::compile::AGG_REFUSE_TWO_ARMS;
 use crate::vexpr::host::sift_agg_col_order_ok;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
@@ -65,7 +65,7 @@ unsafe fn path_target_set(path: *mut sift_abi::PgNode, pt: *mut c_void) {
 unsafe fn path_safe_set(path: *mut sift_abi::PgNode, safe: bool) {
     unsafe { path.cast::<u8>().add(pg_layout().path_safe).cast::<bool>().write(safe) };
 }
-const ARM_NAME_TWO_LEVEL: *const c_char = c"two_level".as_ptr();
+const ARM_NAME_TWO_LEVEL: &str = "two_level";
 fn preagg_ops(spec: &CSiftAggSpec) -> Result<Option<&crate::abi::win_topn::CSiftPreaggOps>, SiftError> {
     unsafe {
         let ops =
@@ -566,20 +566,19 @@ pub(super) unsafe fn submit_path(
     unsafe {
         if !best.is_null() {
             let cost = path_total_get(best.cast());
+            sift_agg_arm_priced(ARM_NAME_TWO_LEVEL, cost, normal)?;
             c_try(|| {
-                sift_agg_arm_priced(ARM_NAME_TWO_LEVEL, cost, normal);
                 sift_agg_force_price(best.cast());
                 sift_add_path(output_rel, best);
             })?;
         } else if !reason.is_null() {
-            c_try(|| {
-                let code = reason_code as u32;
-                if code == AGG_REFUSE_TWO_ARMS {
-                    sift_agg_refuse(ARM_NAME_TWO_LEVEL, code as i32, reason.cast(), 0.0, -1.0);
-                } else {
-                    sift_agg_arm_refused_by(ARM_NAME_TWO_LEVEL, code, reason.cast());
-                }
-            })?;
+            let code = reason_code as u32;
+            let reason = sift_pg_base::guard::opt_cstr(reason.cast());
+            if code == AGG_REFUSE_TWO_ARMS {
+                sift_agg_refuse(ARM_NAME_TWO_LEVEL, code, reason, 0.0, -1.0)?;
+            } else {
+                sift_agg_arm_refused_by(ARM_NAME_TWO_LEVEL, code, reason)?;
+            }
         }
         Ok(())
     }

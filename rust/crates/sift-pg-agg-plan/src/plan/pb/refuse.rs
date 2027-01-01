@@ -1,6 +1,6 @@
+use super::backend;
 use super::backend::query;
 use super::refuse_why::report_arm;
-use super::{backend, cstr_opt};
 use crate::pg::NodeOpt;
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -264,7 +264,7 @@ pub fn agg_refuse_rs(arm: &str, why: u32, detail: Option<&str>, scan: f64, norma
     report_arm(arm, why, detail, false, scan, normal, None, None)
 }
 
-pub(super) fn arm_priced_spill(
+pub fn arm_priced_spill(
     arm: &str,
     rows: f64,
     scan: f64,
@@ -311,12 +311,6 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
         });
     }
     Ok(())
-}
-
-pub(crate) fn export_arm_refused_by(ar: *mut PgNode, dt: *mut PgNode, w: u32) -> Result<(), SiftError> {
-    // SAFETY: both are C strings or NULL.
-    let (arm, detail) = unsafe { (cstr_opt(ar.cast()), cstr_opt(dt.cast())) };
-    arm_refused_rs(arm.unwrap_or(""), w, detail, false, 0.0)
 }
 
 pub(super) fn export_arm_cand_priced(arm: &str, c: NodeOpt<'_>, sc: f64, nm: f64) -> Result<(), SiftError> {

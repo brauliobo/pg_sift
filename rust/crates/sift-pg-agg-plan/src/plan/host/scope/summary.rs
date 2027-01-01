@@ -12,7 +12,7 @@ use crate::plan::pb::exports::card::{
 use crate::plan::pb::exports::join::{
     sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_union_key_col, sift_scope_read_indexes,
 };
-use crate::plan::pb::exports::sift_agg_arm_priced;
+
 use crate::plan::rewrites::offset_sums::distinct_key_of_row_impl;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
 use core::ffi::c_void;
@@ -91,14 +91,6 @@ pub fn force_price(target: *mut PgNode) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| {
             sift_agg_force_price(target.cast());
-        })
-    }?;
-    Ok(())
-}
-pub fn arm_priced(target: NodeOpt<'_>, value0: u64, value1: u64) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            sift_agg_arm_priced(target.as_ptr().cast(), f64::from_bits(value0), f64::from_bits(value1));
         })
     }?;
     Ok(())

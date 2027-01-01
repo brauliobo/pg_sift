@@ -19,7 +19,7 @@ use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set};
-use crate::plan::pb::exports::sift_agg_make_date_pli;
+use crate::plan::pb::backend::run::path_properties::shift_date;
 use crate::plan::pb::misc_plan::union_day_shifts;
 use crate::plan::rewrites::flat::make_join_expr;
 use core::ffi::c_void;
@@ -289,7 +289,7 @@ pub fn emit_collapsed_body_impl<'pg>(
                         cname.as_bytes(),
                         &col_buf,
                     )?);
-                    (sift_agg_make_date_pli(base, PgRef::from_raw((sv).cast())).map(|p| p.cast::<PgNode>())?).cast()
+                    shift_date(base, PgRef::from_raw(sv.cast()))?.as_ptr().cast()
                 }
                 MergeColStrategy::IntervalShiftValues { .. } => {
                     let wrap = exprs[wrap_arm as usize];

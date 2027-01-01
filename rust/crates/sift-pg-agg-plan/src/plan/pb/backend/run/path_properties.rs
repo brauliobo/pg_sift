@@ -412,9 +412,10 @@ pub(crate) fn place_keys(
     }
     Ok(true)
 }
-pub(crate) fn shift_date(base: NodeOpt<'_>, shift: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn shift_date<'a>(base: NodeOpt<'a>, shift: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let op = pg::lookup_operator(1082, 23, 0, c"+".as_ptr() as *mut PgNode)?;
-    pg::make_op(op, 1082, 0, base.as_ptr(), shift.as_ptr(), 0, 0, 1)
+    let expr = pg::make_op(op, 1082, 0, base.as_ptr(), shift.as_ptr(), 0, 0, 1)?;
+    Ok(unsafe { PgRef::from_raw(expr) })
 }
 pub(crate) fn freg_own(
     context: *mut PgNode,

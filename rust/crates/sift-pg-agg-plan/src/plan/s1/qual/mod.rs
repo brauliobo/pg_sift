@@ -87,22 +87,19 @@ pub fn text_qual_of(
     out: NodeOpt<'_>,
 ) -> Result<i32, SiftError> {
     let mut qbuf = [0u64; 16];
-    let mut col: *const PgNode = ptr::null();
-    let dst = out.map_or(qbuf.as_mut_ptr().cast(), PgRef::as_ptr);
-    if crate::plan::pb::misc_plan::export_text_qual_of(clause, dst.cast(), (&raw mut col).cast(), 1)? == 0 {
+    let dst = out.or_else(|| unsafe { PgRef::from_raw(qbuf.as_mut_ptr().cast()) });
+    let (holds, col) = crate::plan::pb::misc::text_qual_of_rs(crate::pg::planner_node(&clause), 1, dst)?;
+    if !holds {
         return Ok(-1);
     }
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_text(input, col.cast())) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_input_add_text(input, col.as_ptr().cast())) }
 }
 pub fn qual_text_qual_of(clause: NodeOpt<'_>) -> Result<i64, SiftError> {
     let mut qbuf = [0u64; 16];
-    let mut col: *const PgNode = ptr::null();
-    if crate::plan::pb::misc_plan::export_text_qual_of(
-        clause.as_ptr(),
-        qbuf.as_mut_ptr().cast(),
-        (&raw mut col).cast(),
-        1,
-    )? != 0
+    if crate::plan::pb::misc::text_qual_of_rs(crate::pg::tagged(clause), 1, unsafe {
+        PgRef::from_raw(qbuf.as_mut_ptr().cast())
+    })?
+    .0
     {
         return Ok(0);
     }

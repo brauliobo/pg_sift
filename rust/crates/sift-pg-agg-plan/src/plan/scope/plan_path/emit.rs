@@ -510,12 +510,19 @@ pub fn add_path_parts(
         let _ = cat::set_path_pathkeys_fields(PgRef::from_raw(cp), cp_pks as usize as u64, cpaths, cpriv)?;
         let _ = summary::force_price(cp)?;
         let final_tot = custom.path().total_cost().to_bits();
-        let norm = crate::plan::pb::rules_cte::export_normal_cost(out_rel.cast(), -1.0f64)?.to_bits();
+        let norm = crate::plan::pb::rules::normal_cost_rs(PgRef::from_raw(out_rel.cast()), -1.0).to_bits();
         if p.spec.summary_oid != 0 {
             let scope_am = tail::catalog_state()?.0;
             let _ = tail::report_candidate(u64::from(p.spec.summary_oid), scope_am, 0, final_tot, norm)?;
         }
-        let _ = summary::arm_priced(PgRef::from_raw(c"scope".as_ptr() as *mut PgNode), final_tot, norm)?;
+        crate::plan::pb::refuse::arm_priced_spill(
+            "scope",
+            0.0,
+            f64::from_bits(final_tot),
+            f64::from_bits(norm),
+            0.0,
+            None,
+        )?;
         let mut lists = RelationPaths::new(custom.owner());
         custom.publish(&mut lists)
     }

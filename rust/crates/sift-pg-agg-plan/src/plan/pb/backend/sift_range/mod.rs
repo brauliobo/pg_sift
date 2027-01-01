@@ -244,13 +244,14 @@ pub fn type_features(expr: NodeOpt<'_>, type_id: u64) -> Result<TypeFeaturesResu
     };
     Ok(TypeFeaturesResult { class: cls, flags: dk | (av << 1) | (pa << 2) })
 }
-pub fn flatten_join_vars(node: NodeOpt<'_>, relations: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub fn flatten_join_vars<'a>(node: NodeOpt<'a>, relations: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let host = pt::PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
-    Ok(u2p(shared_reduce::flatten_join_vars(
+    let out = u2p(shared_reduce::flatten_join_vars(
         &host,
         (node.as_ptr()) as usize as u64,
         (relations.as_ptr()) as usize as u64,
-    )?))
+    )?);
+    Ok(unsafe { PgRef::from_raw(out) })
 }
 #[derive(Debug, Default)]
 pub struct IndexColumnResult {

@@ -265,13 +265,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
                         run_upper_arms_rs(r_ref, st, in_ref, out_ref, ex, true);
                     } else if st == group_agg {
                         if is_base_rel {
-                            sift_agg_refuse(
-                                crate::host::ffi_input(c"single".as_ptr()),
-                                AGG_REFUSE_NO_SOURCE,
-                                ptr::null_mut(),
-                                0.0,
-                                -1.0,
-                            );
+                            sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0);
                         }
                         sift_agg_live_paths(r_ref, st, in_ref, out_ref, PlanNode::from_raw(ex.cast()), true);
                     }

@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::misc::text_qual_of_rs;
+
 use super::{
     Expr, PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
     PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
@@ -15,7 +15,7 @@ use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{PgList, PgNode};
+use sift_abi::PgList;
 use sift_cost::plan_tail::date_shift;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
@@ -23,40 +23,34 @@ use sift_pg_base::pg::nodes::PgNodeType;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::{self as sys, NodeTag};
 /// # Safety
-/// `node` is NULL or a live node.
-unsafe fn entry_node<'a>(node: *const c_void) -> Expr<'a> {
-    // SAFETY: the caller hands on the node that C gave.
-    unsafe { PgRef::from_raw(node.cast()) }
-}
-/// # Safety
 /// `cs` is NULL or a live node.
 pub unsafe extern "C" fn sift_is_scope_scan(cs: *const c_void) -> bool {
     // SAFETY: the C caller passes a node.
-    is_scope_scan_rs(unsafe { entry_node(cs) })
+    is_scope_scan_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
 }
 /// # Safety
 /// `cs` is NULL or a live node.
 pub unsafe extern "C" fn sift_has_agg_spec(cs: *const c_void) -> bool {
     // SAFETY: the C caller passes a node.
-    has_agg_spec_rs(unsafe { entry_node(cs) })
+    has_agg_spec_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
 }
 /// # Safety
 /// `cs` is NULL or a live node.
 pub unsafe extern "C" fn sift_is_agg_scan_excl_join_filter(cs: *const c_void) -> bool {
     // SAFETY: the C caller passes a node.
-    is_agg_scan_excl_join_filter_rs(unsafe { entry_node(cs) })
+    is_agg_scan_excl_join_filter_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
 }
 /// # Safety
 /// `cs` is NULL or a live node.
 pub unsafe extern "C" fn sift_is_agg_family_scan(cs: *const c_void) -> bool {
     // SAFETY: the C caller passes a node.
-    is_agg_family_scan_rs(unsafe { entry_node(cs) })
+    is_agg_family_scan_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
 }
 /// # Safety
 /// `cs` is NULL or a live node.
 pub unsafe extern "C" fn sift_is_agg_scan(cs: *const c_void) -> bool {
     // SAFETY: the C caller passes a node.
-    is_agg_scan_rs(unsafe { entry_node(cs) })
+    is_agg_scan_rs(unsafe { PgRef::<sys::Node>::from_raw(cs.cast()) })
 }
 /// The plans below a node that keeps them in a list.
 pub(super) fn plan_children(plan: PgRef<'_, sys::Plan>) -> PgListRef<'_, sys::Node> {
@@ -191,9 +185,6 @@ pub fn stmt_collect_derived_rs(stmt: StmtOpt<'_>) -> Result<(Vec<u32>, Vec<u32>)
     let _ = pg_mcxt_delete(unsafe { PgRef::from_raw(scratch.as_ptr()) });
     result
 }
-pub(super) fn make_date_pli_rs(base: NodeOpt<'_>, shift: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    backend::run::path_properties::shift_date(base, shift)
-}
 /// The common base of the day shifted expressions of the arms, and the shift of each arm.
 pub(crate) fn union_day_shifts<'a>(
     exprs: &[NodeOpt<'a>],
@@ -278,16 +269,4 @@ pub fn is_agg_scan_rs<T: PgNodeType>(cs: Option<PgRef<'_, T>>) -> bool {
 }
 pub fn plan_arm_rs<T: PgNodeType>(cs: Option<PgRef<'_, T>>) -> u32 {
     inspect::scan_order(opt_abi(cs)) as u32
-}
-pub(crate) fn export_text_qual_of(cl: *mut PgNode, q: *mut PgNode, co: *mut PgNode, ri: u32) -> Result<u64, SiftError> {
-    // SAFETY: the clause, the qual to fill and the slot for its column are live for this call.
-    let (clause, q, co) = unsafe {
-        let clause = PgRef::from_raw(cl.cast_const().cast());
-        (clause, PgRef::from_raw(q), &mut *co.cast::<*const PgNode>())
-    };
-    let (holds, column) = text_qual_of_rs(clause, ri, q)?;
-    if let Some(column) = column {
-        *co = column.as_ptr().cast_const().cast();
-    }
-    Ok(u64::from(holds))
 }

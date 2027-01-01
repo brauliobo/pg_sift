@@ -101,7 +101,7 @@ rs_unsafe fn sift_agg_semi_paths(
     ex: *mut sift_pg_base::sys::pg::JoinPathExtraData,
 );
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_agg_refuse(ar: *mut c_void, w: u32, dt: *mut c_void, sc: f64, nm: f64);
+rs_safe fn sift_agg_refuse(arm:&str,w:u32,detail:Option<&str>,sc:f64,nm:f64);
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_rel_paths(
     root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,

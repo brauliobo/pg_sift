@@ -11,8 +11,8 @@ use crate::pg::borrow_node;
 use crate::pg::{planner_node, required_node};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_TOPN_SHAPE, CAggPlan, CSiftAggCostIn, RELOPT_BASEREL,
-    RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_DIM, SIFT_AGG_ARM_TOPN,
-    SIFT_AGG_ROWS_ALL, SIFT_AGG_SCORE_ATTNO, SIFT_OPEN_PART_OPS, SIFT_ROWS_MORSELS, agg_refused_at,
+    RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_DIM, SIFT_AGG_ROWS_ALL,
+    SIFT_AGG_SCORE_ATTNO, SIFT_OPEN_PART_OPS, SIFT_ROWS_MORSELS, agg_refused_at,
 };
 use crate::plan::bridge::pg::{
     bms_membership, bms_singleton_member, expr_type_mod_coll, lappend, list_copy_head, list_first, list_len, list_nth,
@@ -430,11 +430,12 @@ pub fn add_rows_paths_impl(
     let f = nodes::query(planner.parse())[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
     if b(13) && b(14) && ((b(12) && !b(5)) || b(8)) {
-        let msg = b"the query has DISTINCT or a set operation\0";
-        crate::plan::pb::refuse::export_arm_refused_by(
-            SIFT_AGG_ARM_TOPN.as_ptr().cast_mut().cast(),
-            msg.as_ptr().cast_mut().cast(),
+        crate::plan::pb::refuse::arm_refused_rs(
+            "topn",
             AGG_REFUSE_TOPN_SHAPE,
+            Some("the query has DISTINCT or a set operation"),
+            false,
+            0.0,
         )?;
         return Ok(());
     }

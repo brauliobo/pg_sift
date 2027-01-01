@@ -13,7 +13,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::join::pg::u64_p;
-use crate::plan::pb::exports::sift_shared_flatten_join_vars;
+use crate::plan::pb::backend::sift_range::flatten_join_vars;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT8OID, NUMERICOID};
@@ -173,10 +173,9 @@ pub(crate) fn shared_reduce_build_impl(
                 if entry.rtekind() == RTEKind::RTE_FUNCTION {
                     for rtf in entry.functions().iter().flatten() {
                         let fe = nodes::range_function(crate::pg::planner_node(&rtf.as_ptr().cast()))[0];
-                        let nf = unsafe {
-                            sift_shared_flatten_join_vars(PgRef::from_raw(fe.cast()), PgRef::from_raw(orig_rt.cast()))
-                        }?;
-                        set::range_function(crate::pg::required_node(&rtf.as_ptr().cast())?, nf);
+                        let nf =
+                            unsafe { flatten_join_vars(PgRef::from_raw(fe.cast()), PgRef::from_raw(orig_rt.cast())) }?;
+                        set::range_function(crate::pg::required_node(&rtf.as_ptr().cast())?, nf.as_ptr());
                     }
                 }
             }
