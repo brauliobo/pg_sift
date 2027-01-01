@@ -103,11 +103,8 @@ pub unsafe extern "C" fn sift_agg_input_holds(inp: *const SiftAggInputC, att: c_
     ile_pg_entry!(false, { unsafe { input_holds_impl(&*inp, att, cls) } })
 }
 pub(crate) fn rel_sorted_by_impl(relid: u32, is_table: bool, atts: &[c_int]) -> Result<bool, SiftError> {
-    let ord = store_order_ops(relid, is_table)?;
-    if ord.is_null() {
-        return Ok(false);
-    }
-    native::store_stats_bool(1, ord, u64::from(relid), u64::from(is_table), atts.as_ptr(), atts.len() as u64, 0)
+    let Some(sorted_by) = order_callback(relid, is_table, |ops| ops.sorted_by)? else { return Ok(false) };
+    unsafe { sift_pg_base::pg::pg_try_call(|| sorted_by(relid, is_table, atts.as_ptr(), atts.len() as c_int)) }
 }
 pub unsafe extern "C" fn sift_agg_rel_sorted_by(relid: u32, is_table: bool, atts: *const c_int, n: c_int) -> bool {
     ile_pg_entry!(false, {
@@ -373,12 +370,18 @@ pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut PgNode) -> bool {
 pub fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*mut PgNode, SiftError> {
     native::store_ptr(2, u64::from(relid), u64::from(is_table))
 }
-pub fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut PgNode, SiftError> {
-    native::store_ptr(3, u64::from(relid), u64::from(is_table))
+pub(crate) fn order_callback<T>(
+    relid: u32,
+    is_table: bool,
+    select: impl FnOnce(&sift_pg_agg_exec::abi::win_topn::CSiftOrderOps) -> Option<T>,
+) -> Result<Option<T>, SiftError> {
+    let order = crate::hooks::store_order_ops(relid, is_table)?;
+    // SAFETY: the registered store owns its immutable callbacks during selection.
+    Ok(unsafe { order.as_ref() }.and_then(select))
 }
 pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
     Ok(!store_ops_for_oid(relid, is_table)?.is_null())
 }
 pub(crate) fn rel_ordered_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
-    Ok(!store_order_ops(relid, is_table)?.is_null())
+    Ok(!crate::hooks::store_order_ops(relid, is_table)?.is_null())
 }

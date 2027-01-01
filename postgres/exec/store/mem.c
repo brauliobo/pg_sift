@@ -540,8 +540,6 @@ SiftStatus sift_ile_store_stats(uint64 arg0, uint64 arg1, uint64 arg2, uint64 ar
 							0)
 			 : arg0 == 0 ? P(const SiftStoreOps, arg1)
 							   ->leaf_holds((Oid)arg2, arg3 != 0, (int)arg4, (SiftAggClass)arg5)
-			 : arg0 == 1
-				 ? P(const SiftOrderOps, arg1)->sorted_by((Oid)arg2, arg3 != 0, P(const int, arg4), (int)arg5)
 			 : arg0 == 2 ? (P(const SiftStoreOps, arg1)->card_view != NULL
 								? U(P(const SiftStoreOps, arg1)->card_view((Oid)arg2, arg3 != 0))
 								: 0)

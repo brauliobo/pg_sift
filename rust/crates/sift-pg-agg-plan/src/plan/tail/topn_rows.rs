@@ -2,7 +2,7 @@
 pub use super::topn_cost::rows_add_impl;
 use super::topn_cost::{heap_fetch_cost, leading_attribute, offset_rows, rows_path, rows_scan_target};
 use crate::hooks::projection_scan_offered;
-use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, store_order_ops};
+use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr};
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_table_qual_cost, source_price};
 use crate::ile::safety::{agg_planned_expr_may_raise, agg_planned_qual_may_raise};
@@ -260,10 +260,7 @@ pub fn rows_index_price_impl(
 ) -> Result<f64, SiftError> {
     let ix_oid = index.indexoid();
     let (root, rel, ix) = (planner.as_ptr(), base.as_ptr().cast(), index.as_ptr());
-    // SAFETY: the store owns its order callbacks throughout planning.
-    let order =
-        unsafe { store_order_ops(ix_oid, false)?.cast::<sift_pg_agg_exec::abi::win_topn::CSiftOrderOps>().as_ref() };
-    let walk = order.and_then(|ops| ops.walk_rows);
+    let walk = crate::ile::util::order_callback(ix_oid, false, |ops| ops.walk_rows)?;
     let can_walk = walk.is_some();
     let r3 = nodes::relation_cost(Some(base));
     let (rows, tuples) = (f64::from_bits(r3[0]), f64::from_bits(r3[1]));

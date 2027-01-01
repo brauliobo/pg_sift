@@ -11,15 +11,13 @@ use crate::plan::bridge::pg_ast::{NodePtr, pg_equal};
 use crate::plan::consts;
 use crate::plan::cte::leaf::{
     FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_ORDER, FD_AP_COLREL, FD_AP_ELEM_REL,
-    FD_AP_GEN, FD_AP_GEN_LOADED, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_MEMBERS, FD_AP_PG_DERIVE, FD_AP_REL, FD_AP_RELID,
-    FD_AP_ROOT, FD_AP_SCH, FD_AP_SPEC, FD_AP_TAB_ATT, FD_AP_UNMATCHED_NULL, FD_AP_WHY, FD_AP_WHY_AT, FD_AP_XSEED,
-    FD_COLREL_JSON, FD_EXT_DIM, FD_EXT_ELEM_FN, FD_EXT_JEXPR, FD_EXT_KEXPR, FD_EXT_NDIMS, FD_EXT_ON, FD_EXT_RESID,
-    FD_EXT_SERIES_LO, FD_EXT_UNNEST, FD_IDXOPT_KEYS, FD_IDXOPT_NCOLS, FD_IDXOPT_PRS, FD_NTEST_ARG, FD_NTEST_ISROW,
-    FD_REL_MAXATT, FD_REL_RELID, FD_REL_RELIDS, FD_SCH_NATTS, FD_SPEC_GEN_WRITTEN, FD_SPEC_GENREF, FD_SPEC_JMEMBERS,
-    FD_XDIM_FIRST_ROW, FD_XDIM_MODE, FD_XDIM_PROBED, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_VAR, PG_AGGKIND_NORMAL,
-    PL_IXPR_VATT, PL_JMEMBER_VATT, PL_JVIRT_VATT, PL_MAX_JMEMBERS, PL_SAGG_E_EACH, PL_SCALE_DATUM, PL_SVD_NUM_EXPR,
-    arr_get, arr_set, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_members, p_lappend, p_list_len,
-    p_list_nth, with_cstr,
+    FD_AP_GEN, FD_AP_GEN_LOADED, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_MEMBERS, FD_AP_REL, FD_AP_RELID, FD_AP_SCH,
+    FD_AP_SPEC, FD_AP_TAB_ATT, FD_AP_UNMATCHED_NULL, FD_AP_WHY, FD_AP_WHY_AT, FD_AP_XSEED, FD_COLREL_JSON,
+    FD_EXT_ELEM_FN, FD_EXT_UNNEST, FD_IDXOPT_KEYS, FD_IDXOPT_NCOLS, FD_IDXOPT_PRS, FD_NTEST_ARG, FD_NTEST_ISROW,
+    FD_REL_MAXATT, FD_REL_RELID, FD_REL_RELIDS, FD_SCH_NATTS, FD_SPEC_JMEMBERS, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP,
+    NK_VAR, PG_AGGKIND_NORMAL, PL_IXPR_VATT, PL_JMEMBER_VATT, PL_JVIRT_VATT, PL_MAX_JMEMBERS, PL_SAGG_E_EACH,
+    PL_SCALE_DATUM, PL_SVD_NUM_EXPR, arr_get, arr_set, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, node_tags,
+    p_bms_members, p_lappend, p_list_len, p_list_nth, with_cstr,
 };
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
@@ -84,17 +82,14 @@ fn unmatched_ns(p: NodeOpt<'_>, e: NodeOpt<'_>) -> Result<bool, SiftError> {
     if x.is_null() || fd_get(p.node(), FD_AP_UNMATCHED_NULL) != 0 {
         return Ok(false);
     }
-    let ndims = fd_get(x, FD_EXT_NDIMS) as usize;
-    let dim_base = fd_addr(x, FD_EXT_DIM);
-    let dim_sz = (expressions::store_sizes()? >> 16) & 0xffff;
-    for d in 0..ndims {
-        let mode = fd_get(dim_base.wrapping_byte_add(d * dim_sz as usize), FD_XDIM_MODE);
-        if run::native_kind(mode)? != 0 {
-            let above = crate::plan::tail::rows_out::placeholder_above_join(e)?;
-            return Ok(checks::nonstrict(above)? != 0);
-        }
-    }
-    Ok(false)
+    // SAFETY: FD_AP_XSEED points to the live extension of this plan.
+    let seed = unsafe { &*x.cast::<sift_pg_agg_abi::agg::CSiftAggExt>() };
+    unmatched_expr(seed, e)
+}
+
+fn unmatched_expr(seed: &sift_pg_agg_abi::agg::CSiftAggExt, expr: NodeOpt<'_>) -> Result<bool, SiftError> {
+    Ok(seed.dim[..seed.ndims as usize].iter().any(|d| run::native_kind(d.mode.into()))
+        && checks::nonstrict(crate::plan::tail::rows_out::placeholder_above_join(expr)?)? != 0)
 }
 
 fn index_expression_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, json_only: bool) -> Result<Option<i32>, SiftError> {
@@ -544,45 +539,31 @@ pub(super) fn gen_raises(aggs: NodeOpt<'_>) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(super) fn keeps_fact(owner: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let p = owner.node();
-    let x = fd_ptr(p, FD_AP_XSEED);
-    let je = child(child(owner, FD_AP_XSEED), FD_EXT_JEXPR);
-    let rt = child(owner, FD_AP_ROOT);
-    let jr = je.is_some() && if rt.is_some() { checks::virtual_opt(rt, je)? != 0 } else { checks::may_raise(je)? != 0 };
-    let ok = (fd_get(x, FD_EXT_SERIES_LO) as i32) <= 0
-        && fd_get(x, FD_EXT_RESID) == 0
-        && fd_get(x, FD_EXT_KEXPR) == 0
-        && !jr;
-    if !ok {
+pub(crate) fn keeps_fact(plan: &CAggPlan, seed: &sift_pg_agg_abi::agg::CSiftAggExt) -> Result<bool, SiftError> {
+    let root = crate::pg::opt_abi(plan.inputs().planner);
+    let join = unsafe { borrow_node(seed.jexpr) };
+    let raises = join.is_some()
+        && if root.is_some() { checks::virtual_opt(root, join)? != 0 } else { checks::may_raise(join)? != 0 };
+    if seed.series.lo > 0 || !seed.resid.is_null() || !seed.kexpr.is_null() || raises {
         return Ok(false);
     }
-    let spec = fd_addr(p, FD_AP_SPEC);
-    for field in [FD_SPEC_GEN_WRITTEN, FD_SPEC_GENREF] {
-        if gen_raises(unsafe { borrow_node(fd_ptr(spec, field)) })? {
+    for aggs in [plan.spec.gen_written, plan.spec.genref] {
+        if gen_raises(unsafe { borrow_node(aggs) })? {
             return Ok(false);
         }
     }
-    let count = fd_get(x, FD_EXT_NDIMS);
-    let mut dims = Vec::with_capacity(count as usize);
-    for b in 0..count {
-        let dim_sz = (expressions::store_sizes()? >> 16) & 0xffff;
-        let dptr = fd_addr(x, FD_EXT_DIM).wrapping_byte_add((b * dim_sz) as usize);
-        let on_val = arr_get(fd_addr(x, FD_EXT_ON), 8, b, false);
-        dims.push((
-            fd_get(dptr, FD_XDIM_MODE),
-            on_val != 0,
-            fd_get(dptr, FD_XDIM_FIRST_ROW) != 0,
-            fd_get(dptr, FD_XDIM_PROBED) != 0,
-        ));
-    }
-    Ok(rules::piped_dims_keep_fact(&dims))
+    let dims = seed.dim[..seed.ndims as usize]
+        .iter()
+        .zip(&seed.on)
+        .map(|(d, on)| (u64::from(d.mode), !on.is_null(), d.first_row, d.probed));
+    Ok(rules::piped_dims_keep_fact(dims))
 }
-fn join_derive_ok(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let Some(seed) = child(plan, FD_AP_XSEED) else { return Ok(true) };
-    if expressions::ext_piped(seed.as_ptr())? != 0 && !keeps_fact(plan)? {
-        let raises = if let Some(root) = child(plan, FD_AP_ROOT) {
-            checks::planned_raises(Some(root), expr)?
+fn join_derive_ok(plan: &CAggPlan, expr: NodeOpt<'_>) -> Result<bool, SiftError> {
+    let Some(seed) = plan.seed() else { return Ok(true) };
+    let inputs = plan.inputs();
+    if (seed.ndims > 0 || seed.series.lo > 0) && !keeps_fact(plan, seed)? {
+        let raises = if inputs.planner.is_some() {
+            checks::planned_raises(crate::pg::opt_abi(inputs.planner), expr)?
         } else {
             checks::may_raise(expr)?
         };
@@ -590,11 +571,11 @@ fn join_derive_ok(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<bool, SiftErro
             return Ok(false);
         }
     }
-    if unmatched_ns(plan, expr)? {
+    if !plan.unmatched_null && unmatched_expr(seed, expr)? {
         return Ok(false);
     }
-    let relid = fd_get(fd_ptr(plan.node(), FD_AP_REL), FD_REL_RELID) as u32;
-    let elem = child(plan, FD_AP_ELEM_REL).map_or(0, |r| fd_get(r.as_ptr(), FD_REL_RELID) as u32);
+    let relid = inputs.base.ok_or_else(|| SiftError::invariant("missing projection relation"))?.relid();
+    let elem = inputs.element.map_or(0, |r| r.relid());
     let vars = expressions::pull_vars(expr)?;
     let ok = node_list(vars).iter().all(|v| {
         let id = read::var_no(v.node()) as u32;
@@ -614,7 +595,7 @@ pub(super) fn derive(
     let plan = unsafe { borrow_node(p) };
     let mut d = zero_derive();
     if !postgres {
-        if fd_get(p, FD_AP_PG_DERIVE) != 0 || !join_derive_ok(plan, e)? {
+        if ap.pg_derive || !join_derive_ok(ap, e)? {
             return Ok(false);
         }
         let Some(rtype) = run::derive_column(plan, e, &mut d, false, key)? else {
@@ -642,7 +623,7 @@ pub(super) fn derive(
     } else {
         return Ok(false);
     }
-    if !join_derive_ok(plan, e)? {
+    if !join_derive_ok(ap, e)? {
         return Ok(fd_get(p, FD_AP_UNMATCHED_NULL) == 0
             && checks::placeholder_below(e)? == 0
             && shape::joined_column(plan, e, key, dst)?);

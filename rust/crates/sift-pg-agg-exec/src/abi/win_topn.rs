@@ -79,7 +79,6 @@ pub struct CSiftOrderOps {
     >,
     pub rows_end: Option<unsafe extern "C" fn(*mut c_void)>,
     pub rows_serves: u8,
-    _pad: [u8; 7],
     pub walk_rows: Option<unsafe extern "C" fn(*const CSiftAggSpec, f64) -> f64>,
     pub topn_open: Option<
         unsafe extern "C" fn(

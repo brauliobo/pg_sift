@@ -53,8 +53,8 @@ pub fn unnest_member_allowed(
 }
 
 /// Pure check for whether a piped join keeps every fact row (`sift_agg_piped_keeps_fact`).
-pub fn piped_dims_keep_fact(dims: &[(u64, bool, bool, bool)]) -> bool {
-    dims.iter().all(|&(mode, has_on, first_row, probed)| {
+pub fn piped_dims_keep_fact(dims: impl IntoIterator<Item = (u64, bool, bool, bool)>) -> bool {
+    dims.into_iter().all(|(mode, has_on, first_row, probed)| {
         (mode == SAGG_J_LEFT_EQUI || mode == SAGG_J_RANGE_LEFT) && !has_on && !first_row && !probed
     })
 }

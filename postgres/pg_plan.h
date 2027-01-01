@@ -761,7 +761,6 @@ extern SiftStatus sift_ap_allow_materialize(void *extra, uint64 *out, SiftErrBuf
 extern SiftStatus sift_ap_unique_subpath(void *path, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_join_type(uint64 kind, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_pushed_down(void *info, void *ids, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_cte_ext_piped(ApCtePredicate *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_index_relation(ApCtePredicate *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_runs_agg(ApCtePredicate *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_cte_relation_stats(ApCtePredicate *a, SiftErrBuf *err);

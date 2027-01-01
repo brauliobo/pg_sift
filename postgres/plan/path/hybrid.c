@@ -687,7 +687,6 @@ AP_PG_CALL(sift_ap_legs_memo_valid, (uint64 generation, bool *valid, SiftErrBuf 
 AP_PG_CALL(sift_ap_legs_memo_next, (int *slot, SiftErrBuf *err),
 		   sift_scope_memo_register(&ap_legs_reg, &ap_legs_kind); *slot = SIFT_CATMEMO_SLOT(legs_memo_ring, lengthof(ap_legs_memo)))
 
-AP_PG_CALL(sift_ap_cte_ext_piped, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = sift_agg_ext_piped((const SiftAggExt *) a->node))
 AP_PG_CALL(sift_ap_cte_index_relation, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = SIFT_U64_PTR(sift_col_is_index((Relation) a->node) ? sift_col_plan_rel((Relation) a->node) : NULL))
 AP_PG_CALL(sift_ap_cte_runs_agg, (ApCtePredicate *a, SiftErrBuf *err), a->predicate = ((ApAdaptiveCx *) a->node)->runs_agg((const PlannedStmt *) a->context))
 AP_PG_CALL(sift_ap_cte_relation_stats, (ApCtePredicate *a, SiftErrBuf *err),

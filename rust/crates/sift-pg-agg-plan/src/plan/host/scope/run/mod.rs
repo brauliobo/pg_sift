@@ -317,8 +317,8 @@ pub(crate) fn set_plan_leaves(
 pub fn is_polymorphic(ty: u32) -> bool {
     matches!(ty, 2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538)
 }
-pub(crate) fn native_kind(node: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(matches!(node, 6 | 7 | 10 | 11)))
+pub(crate) fn native_kind(node: u64) -> bool {
+    matches!(node, 6 | 7 | 10 | 11)
 }
 pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> Result<bool, SiftError> {
     match a.action {

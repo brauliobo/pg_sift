@@ -304,9 +304,6 @@ pub fn resolve_column_rs(
 pub fn gen_raises_rs(aggs: *mut PgNode) -> Result<bool, SiftError> {
     cols::gen_raises(unsafe { borrow_node(aggs) })
 }
-pub fn piped_keeps_fact_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
-    cols::keeps_fact(p)
-}
 pub(crate) fn derived_col_rs(
     ap: &mut CAggPlan,
     expr: Option<PgRef<'_, Node>>,

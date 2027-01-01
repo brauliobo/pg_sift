@@ -26,10 +26,6 @@ pub(crate) fn group_sets<'pg>(node: NodeOpt<'pg>, other: u64) -> Result<NodeOpt<
     let ap = pg::group_sets(gs, gd, other as i64)?;
     Ok(unsafe { PgRef::from_raw(ap) })
 }
-pub(crate) fn ext_piped(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ap = ApCtePredicate { node: node.cast(), ..Default::default() };
-    predicate(ap, operations::ext_piped)
-}
 pub(crate) fn planner_enabled() -> Result<u64, SiftError> {
     let settings = snapshot::planner_settings();
     Ok((settings.flags >> 7) & 1)

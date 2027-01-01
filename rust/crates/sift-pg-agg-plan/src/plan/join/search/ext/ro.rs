@@ -165,10 +165,8 @@ fn piped_raises(
     if !pre_derive_raises(plan, Some(shape), quals)? {
         return Ok(false);
     }
-    // SAFETY: the projection check borrows the live plan for this call.
-    let owner = unsafe { PgRef::from_raw(ptr::from_ref(plan).cast()) };
     Ok(dims.iter().any(|d| !matches!(d.mode, JM_LEFT_EQUI | JM_RANGE_LEFT) || !d.on.is_null())
-        || !crate::plan::cte::cols_api::piped_keeps_fact_rs(owner)?
+        || !crate::plan::cte::cols::keeps_fact(plan, seed)?
         || !shape.series.is_null()
         || !shape.resid.is_null()
         || !shape.splits.is_null())

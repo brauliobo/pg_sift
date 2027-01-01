@@ -15,7 +15,6 @@ macro_rules! pg_operation {
         }
     };
 }
-pg_operation!(ext_piped, sift_ap_cte_ext_piped, ApCtePredicate);
 pg_operation!(index_relation, sift_ap_cte_index_relation, ApCtePredicate);
 pg_operation!(runs_agg, sift_ap_cte_runs_agg, ApCtePredicate);
 pg_operation!(relation_stats, sift_ap_cte_relation_stats, ApCtePredicate);

@@ -13,7 +13,7 @@ pub use crate::hooks::{
     sift_scope_journal_managed, xtime_bound,
 };
 pub use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_desc, sift_agg_topn_explain};
-pub use crate::hooks::{store_caps_intersect, store_ops_for_oid, store_order_ops, store_table_operand_exact};
+pub use crate::hooks::{store_caps_intersect, store_ops_for_oid, store_table_operand_exact};
 pub use crate::ile::dim_keys::sift_agg_dim_keys_plan;
 pub use crate::ile::host_spec::{
     sift_agg_ext_resolve, sift_agg_spec_pack, sift_agg_spec_renames, sift_agg_spec_unpack,

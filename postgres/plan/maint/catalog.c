@@ -136,9 +136,7 @@ sift_ile_store(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *e
 
 	if (arg0 != 1)
 	{
-		out[0] = (arg0 == 0 ? sift_store_ops_any()
-				  : arg0 == 2 ? U(sift_store_ops_for_oid((Oid) arg1, arg2 != 0))
-							  : U(sift_store_order_ops((Oid) arg1, arg2 != 0)));
+		out[0] = arg0 == 0 ? sift_store_ops_any() : U(sift_store_ops_for_oid((Oid) arg1, arg2 != 0));
 		return SIFT_STATUS_OK;
 	}
 	SIFT_HOST_TRY(err, status)

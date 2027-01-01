@@ -38,7 +38,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn store_caps_intersect(a: *const core::ffi::c_void, b: *const core::ffi::c_void, cx: *mut sift_abi::HostMemCtx) -> Result<*const core::ffi::c_void, sift_host::SiftError>;
     [] safe fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*const sift_abi::handles::SiftStoreOps, sift_host::SiftError>;
     [unsafe ] unsafe fn sift_store_ops_require(relid: u32, is_table: bool) -> *const sift_abi::handles::SiftStoreOps;
-    [] safe fn store_order_ops(relid: u32, is_table: bool) -> Result<*const core::ffi::c_void, sift_host::SiftError>;
+    [] safe fn store_order_ops(relid: u32, is_table: bool) -> Result<*const sift_pg_agg_exec::abi::win_topn::CSiftOrderOps, sift_host::SiftError>;
     [unsafe ] unsafe fn store_table_operand_exact(coltype: u32, scale: core::ffi::c_int, operand: *const PgNode, eq: bool) -> Result<bool, sift_host::SiftError>;
     [unsafe ] unsafe fn store_table_qual(t: *const SiftStoreSchema, clause: *mut PgNode) -> Result<*mut PgNode, sift_host::SiftError>;
     [unsafe] unsafe fn sift_worker_subject(index: *mut sift_abi::HostRel) -> *mut core::ffi::c_char;

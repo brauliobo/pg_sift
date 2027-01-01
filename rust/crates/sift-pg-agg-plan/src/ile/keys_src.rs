@@ -5,7 +5,7 @@ use super::util::{rel_owned_impl, rel_row_frac_impl};
 use crate::abi::consts::{
     ACCESS_SHARE_LOCK, NO_LOCK, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, RTE_RELATION,
 };
-use crate::hooks::{pg_fields, sift_rs_table_spec_prune_adjust, store_order_ops};
+use crate::hooks::{pg_fields, sift_rs_table_spec_prune_adjust};
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, node_tag, pg_alloc_in, pg_globals, u64_ptr,
@@ -497,10 +497,7 @@ pub(super) fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftErro
     Ok(source.is_table || index_complete_impl(source.ix.cast())?)
 }
 pub(crate) fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
-    // SAFETY: a store gives static operations, or none.
-    let ops =
-        unsafe { store_order_ops(relid, true)?.cast::<sift_pg_agg_exec::abi::win_topn::CSiftOrderOps>().as_ref() };
-    let Some(lead) = ops.and_then(|ops| ops.lead_att) else { return Ok(0) };
+    let Some(lead) = super::util::order_callback(relid, true, |ops| ops.lead_att)? else { return Ok(0) };
     // SAFETY: the operation takes the oid of any table of its store.
     unsafe { pg_try_call(|| lead(relid, true) as i16) }
 }

@@ -244,12 +244,12 @@ fn cols_unnest_member_and_piped_rules() {
     // Unnest without unnest_keys rejects plain int/bool scalar reads.
     assert!(!unnest_member_allowed(true, false, false, false, false, INT8OID, -1, 0));
 
-    assert!(piped_dims_keep_fact(
-        &[(SAGG_J_LEFT_EQUI, false, false, false), (SAGG_J_RANGE_LEFT, false, false, false),]
-    ));
-    assert!(!piped_dims_keep_fact(&[(SAGG_J_LEFT_EQUI, true, false, false)]));
-    assert!(!piped_dims_keep_fact(&[(SAGG_J_LEFT_EQUI, false, true, false)]));
-    assert!(!piped_dims_keep_fact(&[(1, false, false, false)]));
+    assert!(piped_dims_keep_fact([]));
+    assert!(piped_dims_keep_fact([(SAGG_J_LEFT_EQUI, false, false, false), (SAGG_J_RANGE_LEFT, false, false, false),]));
+    assert!(!piped_dims_keep_fact([(SAGG_J_LEFT_EQUI, true, false, false)]));
+    assert!(!piped_dims_keep_fact([(SAGG_J_LEFT_EQUI, false, true, false)]));
+    assert!(!piped_dims_keep_fact([(SAGG_J_LEFT_EQUI, false, false, true)]));
+    assert!(!piped_dims_keep_fact([(1, false, false, false)]));
 }
 
 /// An in-memory expression tree: node and list handles are small integers.
