@@ -50,13 +50,15 @@ trait PairBlock {}
 impl PairBlock for Members {}
 impl PairBlock for Keys {}
 impl PairBlock for Ordinals {}
+#[repr(C)]
 struct PCol<B: PairBlock> {
     file: i32,
     block: u64,
     tag: [u64; F2B_PCC],
     data: [B; F2B_PCC],
 }
-struct Reads {
+#[repr(C)]
+struct PairPageReads {
     #[cfg(feature = "testing")]
     requests: u64,
     #[cfg(feature = "testing")]
@@ -76,7 +78,7 @@ struct PPages {
     keys: PCol<Keys>,
     ords: PCol<Ordinals>,
     fences: [Members; F2B_LVL],
-    reads: Reads,
+    reads: PairPageReads,
     last: [u64; F2B_LVL],
     base: [u64; F2B_LVL],
     cnt: [u32; F2B_LVL],
@@ -101,7 +103,7 @@ const _: () = {
     #[cfg(not(feature = "testing"))]
     assert!(size_of::<SiftScopePairProbeC>() == 104);
 };
-impl Reads {
+impl PairPageReads {
     fn load<B: PairBlock>(
         &mut self,
         file: i32,
@@ -147,7 +149,7 @@ impl<B: PairBlock> PCol<B> {
         self.block += 1;
         Ok(())
     }
-    fn cached(&mut self, b: u64, reads: &mut Reads, probe: &SiftScopePairProbeC) -> Result<&B, SiftError> {
+    fn cached(&mut self, b: u64, reads: &mut PairPageReads, probe: &SiftScopePairProbeC) -> Result<&B, SiftError> {
         let slot = b as usize & (F2B_PCC - 1);
         let page = &mut self.data[slot];
         reads.load(self.file, b, &mut self.tag[slot], page, probe)?;

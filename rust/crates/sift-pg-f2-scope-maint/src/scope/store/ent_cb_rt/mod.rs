@@ -105,15 +105,8 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
             let n = last_r.n;
             sift_scube_add_rows(&mut *all_p, &*ptr::from_ref(last_r).cast(), ptr::null(), n, &sc.bin_cut);
             if sc.time_leaf >= 0 {
-                sift_smonth_add_rows(
-                    months_p,
-                    sc.shape,
-                    &*ptr::from_ref(last_r).cast(),
-                    ptr::null(),
-                    n,
-                    &sc.bin_cut,
-                );
-                sift_sday_add_rows(days_p, sc.shape, ptr::from_ref(last_r).cast(), ptr::null(), n, sc.bin_cut.as_ptr());
+                sift_smonth_add_rows(months_p, sc.shape, &*ptr::from_ref(last_r).cast(), ptr::null(), n, &sc.bin_cut);
+                sift_sday_add_rows(&mut *days_p, sc.shape, &*ptr::from_ref(last_r).cast(), ptr::null(), n, &sc.bin_cut);
             }
         }
         drop(_mcxt_old_cx);

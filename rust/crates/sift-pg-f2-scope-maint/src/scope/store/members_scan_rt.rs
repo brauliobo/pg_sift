@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_f2s_members_cubes(
     has: &mut [bool],
 ) {
     unsafe {
-        crate::pg_result(p.rel, || {
+        crate::pg_result(p.relation().as_ptr(), || {
             for ((batch, cubes), flags) in members
                 .chunks(SIFT_SCOPE_MEMBERS_BATCH)
                 .zip(out.chunks_mut(SIFT_SCOPE_MEMBERS_BATCH))

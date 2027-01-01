@@ -91,20 +91,20 @@ fn cow_corrupt<'a>(
     rel: Option<&HostRel>,
     root_gen: u64,
     msg: &core::ffi::CStr,
-) -> Result<Option<Directory<'a>>, SiftError> {
+) -> Result<Option<ScopeDirectory<'a>>, SiftError> {
     unsafe {
         sift_f2b_hook_cow_seg_corrupt(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), root_gen, msg.as_ptr())
             .map(|()| None)
     }
 }
-pub(crate) struct Directory<'a> {
+pub(crate) struct ScopeDirectory<'a> {
     pub raw: *const CScopeCowDir,
     pub spans: &'a [CScopeCowSpan],
 }
 pub(crate) unsafe fn open_directory<'a>(
     rel: Option<&HostRel>,
     root: &'a CSiftPart,
-) -> Result<Option<Directory<'a>>, SiftError> {
+) -> Result<Option<ScopeDirectory<'a>>, SiftError> {
     unsafe {
         let Some(sec) = sift_pg_part_section(root, SEC_SCOPE_COW_DIR).as_ref() else { return Ok(None) };
         let root_gen = root.hdr().part_gen;
@@ -171,7 +171,7 @@ pub(crate) unsafe fn open_directory<'a>(
         if Some(nlocal) != data.map(|s| s.len) {
             return cow_corrupt(rel, root_gen, c"Scope chunk directory does not match the root stream.");
         }
-        Ok(Some(Directory { raw: dir, spans }))
+        Ok(Some(ScopeDirectory { raw: dir, spans }))
     }
 }
 pub(crate) unsafe fn sift_scope_cow_has_range(dir: *const CScopeCowDir, off: u64, len: u64, tag: u16) -> bool {

@@ -610,12 +610,12 @@ fn counted<'a>(counts: &mut SiftCacheCounts, head: Option<&'a mut HotHead>) -> O
     }
     head
 }
-pub(crate) struct HotCacheHit<T> {
+pub(crate) struct HotCacheHit<T: ?Sized> {
     pool: NonNull<SiftPinCache>,
     slot: NonNull<SiftCacheSlot>,
     value: NonNull<T>,
 }
-impl<T> HotCacheHit<T> {
+impl<T: ?Sized> HotCacheHit<T> {
     /// # Safety
     /// The backend pool owns the slot and its value. Pin the hit before any other cache operation.
     pub(crate) unsafe fn lookup(
@@ -625,7 +625,12 @@ impl<T> HotCacheHit<T> {
         value: Option<&T>,
     ) -> Option<Self> {
         let head = counted(counts, head)?;
-        Some(Self { pool: NonNull::from(pool), slot: NonNull::from(&mut head.slot), value: NonNull::from(value?) })
+        Some(unsafe { Self::from_slot(pool, &mut head.slot, value?) })
+    }
+    /// # Safety
+    /// The pool owns this live slot and its value until the next cache operation. Pin it first.
+    pub(crate) unsafe fn from_slot(pool: &mut SiftPinCache, slot: &mut SiftCacheSlot, value: &T) -> Self {
+        Self { pool: NonNull::from(pool), slot: NonNull::from(slot), value: NonNull::from(value) }
     }
     pub(crate) fn pin(self) -> Result<PinnedHotValue<T>, sift_host::SiftError> {
         // SAFETY: the backend slot stays live between lookup and pin. Registration runs outside the state borrow.
@@ -643,18 +648,18 @@ pub(crate) fn hit_touched(counts: &mut SiftCacheCounts, pool: &mut SiftPinCache,
     true
 }
 /// A value of a cache, pinned while this holds it.
-pub(crate) struct PinnedHotValue<T> {
+pub(crate) struct PinnedHotValue<T: ?Sized> {
     value: NonNull<T>,
     pin: NonNull<SiftCachePin>,
 }
-impl<T> core::ops::Deref for PinnedHotValue<T> {
+impl<T: ?Sized> core::ops::Deref for PinnedHotValue<T> {
     type Target = T;
     fn deref(&self) -> &T {
         // SAFETY: the pin keeps the value.
         unsafe { self.value.as_ref() }
     }
 }
-impl<T> Drop for PinnedHotValue<T> {
+impl<T: ?Sized> Drop for PinnedHotValue<T> {
     fn drop(&mut self) {
         // SAFETY: this value owns the pin and releases it once.
         unsafe { sift_pin_cache_unpin(self.pin.as_ptr()) };
