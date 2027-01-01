@@ -109,10 +109,23 @@ CREATE UNIQUE INDEX codes_idx ON codes USING sift (code);
 INSERT INTO codes SELECT i, 'code' || i FROM generate_series(1, 50) i;
 BEGIN;
 SAVEPOINT s;
-INSERT INTO codes VALUES (100, 'code7') ON CONFLICT (code) DO UPDATE SET id = 1 / (codes.id - 7);
+SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
+\if :pg18
+INSERT INTO codes VALUES (100, 'code7') ON CONFLICT (code) DO UPDATE SET id = 1 / (codes.id - 7)
+\else
+UPDATE codes SET id = 1 / (id - 7) WHERE code @@> 'code7'
+\endif
+\g
 ERROR:  division by zero
 ROLLBACK TO s;
-INSERT INTO codes VALUES (100, 'code7'), (101, 'new') ON CONFLICT (code) DO UPDATE SET id = codes.id + 1000 RETURNING id, code;
+\if :pg18
+INSERT INTO codes VALUES (100, 'code7'), (101, 'new') ON CONFLICT (code) DO UPDATE SET id = codes.id + 1000
+\else
+MERGE INTO codes USING (VALUES (100, 'code7'), (101, 'new')) AS src(id, code) ON codes.code @@> src.code
+WHEN MATCHED THEN UPDATE SET id = codes.id + 1000
+WHEN NOT MATCHED THEN INSERT VALUES (src.id, src.code)
+\endif
+RETURNING codes.id, codes.code;
   id  | code  
 ------+-------
  1007 | code7

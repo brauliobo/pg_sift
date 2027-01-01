@@ -12,7 +12,12 @@ VACUUM fs;
 SELECT fetch_owned('fs', a.ctid, b.ctid) AS first_row_kept
 FROM fs a, fs b WHERE a.id = 1 AND b.id = 2;
 
+SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
+\if :pg18
 UPDATE fs SET v = v + 1 WHERE id = 1
+\else
+UPDATE fs SET v = fs.v + 1 FROM fs AS old WHERE fs.id = 1 AND old.id = fs.id
+\endif
 RETURNING old.v, length(old.body) AS body_len, (old.doc->>'body' = old.body) AS doc_matches, old.body = repeat(md5('1'), 400) AS body_matches;
 
 CREATE FUNCTION fs_check() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -25,7 +30,11 @@ END $$;
 CREATE TRIGGER fs_before BEFORE UPDATE ON fs FOR EACH ROW EXECUTE FUNCTION fs_check();
 CREATE TRIGGER fs_after AFTER UPDATE ON fs FOR EACH ROW EXECUTE FUNCTION fs_check();
 
+\if :pg18
 UPDATE fs SET v = v + 1 WHERE id = 2
+\else
+UPDATE fs SET v = fs.v + 1 FROM fs AS old WHERE fs.id = 2 AND old.id = fs.id
+\endif
 RETURNING old.v, length(old.body) AS body_len, (old.doc->>'body' = old.body) AS doc_matches, old.body = repeat(md5('2'), 400) AS body_matches;
 
 SELECT id, v, length(body) AS body_len, doc->>'body' = body AS doc_matches FROM fs WHERE id IN (1, 2) ORDER BY id;

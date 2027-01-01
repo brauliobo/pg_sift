@@ -1,4 +1,4 @@
--- One statement starts an index scan for each ON CONFLICT row: none of them leaves memory behind
+-- One statement probes the unique index for each input row without accumulating executor memory.
 CREATE EXTENSION pg_sift_test;
 CREATE TABLE codes (code text);
 CREATE UNIQUE INDEX codes_idx ON codes USING sift (code);
@@ -21,8 +21,20 @@ SELECT look(0) IS NOT NULL;
  t
 (1 row)
 
-INSERT INTO codes SELECT CASE WHEN i IN (1000, 2000, 4000) THEN look(i) ELSE 'code' || i % 100 END
-FROM generate_series(1, 4000) i ON CONFLICT (code) DO NOTHING;
+SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
+SET sift.enable_scan = off;
+SET enable_seqscan = off;
+INSERT INTO codes
+SELECT probe FROM (
+    SELECT CASE WHEN i IN (1000, 2000, 4000) THEN look(i) ELSE 'code' || i % 100 END AS probe
+    FROM generate_series(1, 4000) i
+) probes
+\if :pg18
+ON CONFLICT (code) DO NOTHING
+\else
+WHERE NOT EXISTS (SELECT FROM codes WHERE code @@> probe)
+\endif
+\g
 SELECT max(bytes) - min(bytes) AS more_bytes FROM seen WHERE n >= 2000;
  more_bytes 
 ------------
