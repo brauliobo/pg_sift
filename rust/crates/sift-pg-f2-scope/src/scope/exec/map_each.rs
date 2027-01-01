@@ -391,59 +391,27 @@ pub(crate) fn run_em_presence_dist(
     grp_dist: &mut [u64],
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    if let Some((mo_lo, mo_hi)) = mrange {
-        accumulate_presence_dist(
-            ids,
-            need_mask,
-            grp_masks,
-            grp_idx,
-            ngrps,
-            grp_dist,
-            inexact,
-            |id, present, skip, _unknown, hit| unsafe {
-                pg_scope_em_month_presence(
-                    sc,
-                    id,
-                    mo_lo,
-                    mo_hi,
-                    excl_zero,
-                    need_mask,
-                    grp_masks.as_ptr(),
-                    ngrps as i32,
-                    present,
-                    skip,
-                    hit,
-                )
-            },
-        )
-    } else {
-        let (d_lo, d_hi) = drange.unwrap_or((0, 0));
-        accumulate_presence_dist(
-            ids,
-            need_mask,
-            grp_masks,
-            grp_idx,
-            ngrps,
-            grp_dist,
-            inexact,
-            |id, present, skip, unknown, hit| unsafe {
+    let (lo, hi) = mrange.or(drange).unwrap_or((0, 0));
+    accumulate_presence_dist(
+        ids,
+        need_mask,
+        grp_masks,
+        grp_idx,
+        ngrps,
+        grp_dist,
+        inexact,
+        |id, present, skip, unknown, hit| unsafe {
+            let masks = grp_masks.as_ptr();
+            let count = ngrps as i32;
+            if mrange.is_some() {
+                pg_scope_em_month_presence(sc, id, lo, hi, excl_zero, need_mask, masks, count, present, skip, hit)
+            } else {
                 pg_scope_em_day_presence(
-                    sc,
-                    id,
-                    d_lo,
-                    d_hi,
-                    excl_zero,
-                    need_mask,
-                    grp_masks.as_ptr(),
-                    ngrps as i32,
-                    present,
-                    skip,
-                    unknown,
-                    hit,
+                    sc, id, lo, hi, excl_zero, need_mask, masks, count, present, skip, unknown, hit,
                 )
-            },
-        )
-    }
+            }
+        },
+    )
 }
 #[inline]
 pub(crate) fn mm_any(m: SiftMeasMaskC) -> bool {
