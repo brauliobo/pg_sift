@@ -9,10 +9,10 @@ use crate::ile::host_spec;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL,
-    SIFT_AGG_ARM_SINGLE, agg_ext_piped,
+    SAGG_SRC_ELEM, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
 };
 use crate::plan::bridge::pg::{bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3, list_to_vec};
-use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
+use crate::plan::consts::{AGG_REFUSE_NO_SOURCE, SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS, FD_SIFTSTOREOPS_SCOPE};
 use crate::plan::host::rewrite::{catalog, set};
@@ -265,8 +265,15 @@ pub fn add_join_path_impl(
             let fanout = crate::plan::unnest::plan_cost::elems_per_row(ap)?;
             if fanout > 0.0 {
                 let cells = base_rows * route.share * fanout;
-                extra_total +=
-                    cells * ap.spec.keys.count().max(1) as f64 * crate::plan::bridge::support::cpu_operator_cost();
+                let map = ap.seed().filter(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
+                let lookups = map.map_or(0, |x| {
+                    x.dim[..x.ndims as usize]
+                        .iter()
+                        .filter(|d| d.fsrc[..d.nkeys as usize].contains(&SAGG_SRC_ELEM))
+                        .count()
+                });
+                let ops = ap.spec.keys.count().max(1) as f64 + lookups as f64;
+                extra_total += cells * ops * crate::plan::bridge::support::cpu_operator_cost();
             }
         }
         let cp1 = nodes::path_cost(PgRef::from_raw(cp.cast()));

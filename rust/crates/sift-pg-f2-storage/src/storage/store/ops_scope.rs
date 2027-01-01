@@ -283,10 +283,18 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
                 return Ok(false);
             }
             let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
+            let stamp = scope_memo_stamp(nkeys)?;
+            if let Some((epoch, inval, cid)) = stamp {
+                let mk = memo_key(base_oid, summary_oid, ord, ks);
+                if let Some((ok, r)) = SCOPE_MEMO.with(|m| m.borrow_mut().lookup_rows(epoch, &mk, inval, cid)) {
+                    *stats = r;
+                    return Ok(ok);
+                }
+            }
+            let mut total = ScopeKeyStats::default();
             let mut syn: CSiftScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
             let syn_ref = &mut syn;
-            if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
-                let mut total = ScopeKeyStats::default();
+            let ok = if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
                 for &k in ks {
                     let fk_p = pg_synopsis_find_key(syn_ref, k)?;
                     if !fk_p.is_null() {
@@ -303,40 +311,31 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
                     let share = (total.rows as f64 / syn_ref.covered_base_rows as f64).min(1.0);
                     total.granules = total.granules.max((share * syn_ref.total_granules as f64).ceil() as u64);
                 }
-                *stats = total;
-                return Ok(true);
-            }
-            let stamp = scope_memo_stamp(nkeys)?;
-            if let Some((epoch, inval, cid)) = stamp {
-                let mk = memo_key(base_oid, summary_oid, ord, ks);
-                if let Some((ok, r)) = SCOPE_MEMO.with(|m| m.borrow_mut().lookup_rows(epoch, &mk, inval, cid)) {
-                    *stats = r;
-                    return Ok(ok);
-                }
-            }
-            let mut total = ScopeKeyStats::default();
-            let ok = with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
-                let snap = pg_fresh_snap()?;
-                if snap.is_null() {
-                    return Ok(false);
-                }
-                let res = (|| -> Result<bool, SiftError> {
-                    let unch_unchanged = super::op_dispatch_meta::pairs_unchanged(owner, meta, &*snap, ord)?;
-                    if !unch_unchanged {
+                true
+            } else {
+                with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
+                    let snap = pg_fresh_snap()?;
+                    if snap.is_null() {
                         return Ok(false);
                     }
-                    for &k in ks {
-                        if let Some(rc) = pg_scope_l2_find(meta, k)? {
-                            total.rows += rc.rows;
-                            total.members += rc.members;
-                            total.granules += rc.granules;
+                    let res = (|| -> Result<bool, SiftError> {
+                        let unch_unchanged = super::op_dispatch_meta::pairs_unchanged(owner, meta, &*snap, ord)?;
+                        if !unch_unchanged {
+                            return Ok(false);
                         }
-                    }
-                    Ok(true)
-                })();
-                pg_unreg_snap(snap);
-                res
-            })?;
+                        for &k in ks {
+                            if let Some(rc) = pg_scope_l2_find(meta, k)? {
+                                total.rows += rc.rows;
+                                total.members += rc.members;
+                                total.granules += rc.granules;
+                            }
+                        }
+                        Ok(true)
+                    })();
+                    pg_unreg_snap(snap);
+                    res
+                })?
+            };
             *stats = total;
             if let Some((epoch, inval, cid)) = stamp {
                 let mk = memo_key(base_oid, summary_oid, ord, ks);
@@ -380,23 +379,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
     unsafe {
         run_store(ptr::null_mut(), false, || {
             let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-            let mut syn: CSiftScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
-            let syn_ref = &mut syn;
-            if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
-                let mut pub_v = false;
-                for &k in ks {
-                    if pg_synopsis_may_have_key(syn_ref, k)? {
-                        pub_v = true;
-                        break;
-                    }
-                }
-                published.write(pub_v);
-                dirty_members.write(0);
-                if !dirty_lookup_pages.is_null() {
-                    dirty_lookup_pages.write(0.0);
-                }
-                return Ok(true);
-            }
             let stamp = scope_memo_stamp(nkeys)?;
             if let Some((epoch, inval, cid)) = stamp {
                 let mk = memo_key(base_oid, summary_oid, ord, ks);
@@ -412,47 +394,57 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
             let mut pub_v = false;
             let mut dm_v: c_int = 0;
             let mut pages_v = 0.0f64;
-            let ok = with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
-                let snap = pg_fresh_snap()?;
-                pub_v = false;
-                dm_v = 0;
-                pages_v = 0.0;
-                let res = (|| -> Result<bool, SiftError> {
-                    for &k in ks {
-                        if pg_scope_l2_find(meta, k)?.is_some() {
-                            pub_v = true;
-                            break;
-                        }
+            let mut syn: CSiftScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
+            let syn_ref = &mut syn;
+            let ok = if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
+                for &k in ks {
+                    if pg_synopsis_may_have_key(syn_ref, k)? {
+                        pub_v = true;
+                        break;
                     }
-                    if !snap.is_null() {
-                        let (ed_valid, ed_changed) = super::op_dispatch_meta::pair_edits(owner, meta, &*snap, ks, ord)?;
-                        if !ed_valid {
-                            dm_v = -1;
-                        } else {
-                            dm_v = ed_changed as c_int;
-                            if dm_v > 0 && !dirty_lookup_pages.is_null() {
-                                let (th_joined, th_pages, th_rows, th_via) =
-                                    super::op_dispatch_meta::join_stats(owner, ord)?;
-                                if th_joined {
-                                    let ri_pages = super::types::sift_store_pages(owner);
-                                    pages_v = twohop_dirty_lookup_pages_cost(
-                                        ri_pages as f64,
-                                        th_pages,
-                                        th_rows,
-                                        th_via as f64,
-                                        dm_v,
-                                    );
+                }
+                true
+            } else {
+                with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
+                    let snap = pg_fresh_snap()?;
+                    let res = (|| -> Result<bool, SiftError> {
+                        for &k in ks {
+                            if pg_scope_l2_find(meta, k)?.is_some() {
+                                pub_v = true;
+                                break;
+                            }
+                        }
+                        if !snap.is_null() {
+                            let (ed_valid, ed_changed) =
+                                super::op_dispatch_meta::pair_edits(owner, meta, &*snap, ks, ord)?;
+                            if !ed_valid {
+                                dm_v = -1;
+                            } else {
+                                dm_v = ed_changed as c_int;
+                                if dm_v > 0 && !dirty_lookup_pages.is_null() {
+                                    let (th_joined, th_pages, th_rows, th_via) =
+                                        super::op_dispatch_meta::join_stats(owner, ord)?;
+                                    if th_joined {
+                                        let ri_pages = super::types::sift_store_pages(owner);
+                                        pages_v = twohop_dirty_lookup_pages_cost(
+                                            ri_pages as f64,
+                                            th_pages,
+                                            th_rows,
+                                            th_via as f64,
+                                            dm_v,
+                                        );
+                                    }
                                 }
                             }
                         }
+                        Ok(true)
+                    })();
+                    if !snap.is_null() {
+                        pg_unreg_snap(snap);
                     }
-                    Ok(true)
-                })();
-                if !snap.is_null() {
-                    pg_unreg_snap(snap);
-                }
-                res
-            })?;
+                    res
+                })?
+            };
             published.write(pub_v);
             dirty_members.write(dm_v);
             if !dirty_lookup_pages.is_null() {

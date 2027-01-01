@@ -416,7 +416,9 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
     };
     let want_dist_days = has_member_distinct && months.partial > 0;
     let map_slots = if p.spec.map_each { p.spec.nmap_active.max(1) } else { 1 };
-    let mask_granules = if p.spec.list_cube { 0 } else { stats.map_or(0, |s| s.granules) };
+    let direct_key = !p.spec.has_member_rel && p.pairs_member_att == 0;
+    let key_cube = direct_key && p.spec.map_each && !has_member_distinct && p.spec.dim_mask == 0;
+    let mask_granules = if p.spec.list_cube || key_cube { 0 } else { stats.map_or(0, |s| s.granules) };
     let rows = f64::from_bits(scope_pg::relation_paths(p.fact.as_ptr().cast())?.3).max(1.0);
     let share = stats.map_or(1.0, |s| (s.rows as f64 / rows).min(1.0));
     let dist_day_members = if let Some(s) = stats.filter(|s| s.members > 0) {
@@ -430,7 +432,6 @@ pub(super) fn price_with_stats(p: &ScopePlan<'_>, stats: Option<ScopeKeyStats>) 
     } else {
         fact_ndv(p, p.layout.member_col)?
     };
-    let direct_key = !p.spec.has_member_rel && p.pairs_member_att == 0;
     let whole = p.layout.has_entity_month && months.whole > 0 && months.partial == 0;
     let scalar = p.spec.dim_mask == 0 && (whole || (direct_key && want_dist_days && p.layout.has_em_day_masks));
     let mut dimension_bins = 0.0;
